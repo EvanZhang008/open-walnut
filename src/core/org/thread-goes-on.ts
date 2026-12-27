@@ -31,7 +31,7 @@ import { readsOneBox } from './reads-nothing.js';
 import { isTold, type ThreadReply } from './thread-requests.js';
 import { Edit } from './thread-requests-edit.js';
 import { waitingDecisions, type WaitingDecisions } from './thread-decision-waits.js';
-import { readOlder } from './thread-sweep-batch.js';
+import { pressOlder } from './thread-sweep-batch.js';
 import { sweepUnseen } from './thread-sweep.js';
 import { exchangesOf, nodeShared, readAfter, seenFrom, summaryReadText } from './thread-view.js';
 import { heldNamedOf, type OrgThread, type ThreadMessage, type ThreadsFile, type ThreadWriter } from './threads-model.js';
@@ -82,7 +82,7 @@ function saidBy(t: OrgThread, all: readonly ThreadReply[], d: WaitingDecisions, 
 }
 
 /** `t` with its last answer before his message `his` read by it; the same `t` when that answer is read already. Pure. */
-export function goesOnFrom(t: OrgThread, his: string | undefined, by: ThreadWriter, shared: ReadonlySet<string>, now: number, requests: boolean): OrgThread | { why: GoesOnRefusal } {
+export function goesOnFrom(t: OrgThread, his: string | undefined, by: ThreadWriter, shared: ReadonlySet<string>, now: number): OrgThread | { why: GoesOnRefusal } {
   const h = his === undefined ? undefined : t.messages.find((m) => m.id === his);
   const waits = waitingDecisions(t, h?.at);
   const unread = sweepUnseen(t, now, shared).filter((x) => !waits.says(x.id, x.at, wordsOf(t, x)));
@@ -102,19 +102,19 @@ export function goesOnFrom(t: OrgThread, his: string | undefined, by: ThreadWrit
   const filedAt = seenFrom(answer ?? replyOfBox(all, u, word) ?? { at: u.at });
   if (!(u.id === 'description' ? readAfter({ at: u.at, text: summaryReadText(t), filedAt }, h.at) : readAfter({ at: u.at, text: word, filedAt }, h.at))) return { why: 'too_soon' };
   if (heldNamedOf(t, { ack_answers: [u] }, by).length) return { why: 'his_to_read' };
-  const next = readOlder(t, [u], h.at, shared, { requests, by });
+  const next = pressOlder(t, [u], h.at, shared, by);
   return next === t ? t : byHisReply(t, next);
 }
 
 /** `goesOnFrom` for each thread asked, in the node's file. Pure. */
-export function goesOnIn(file: ThreadsFile, asks: readonly GoesOnAsk[], by: ThreadWriter, now: number, requests: boolean): { file: ThreadsFile; read: string[]; refused: Array<{ thread: string; why: GoesOnRefusal }> } {
+export function goesOnIn(file: ThreadsFile, asks: readonly GoesOnAsk[], by: ThreadWriter, now: number): { file: ThreadsFile; read: string[]; refused: Array<{ thread: string; why: GoesOnRefusal }> } {
   const shared = nodeShared(file.threads);
   const next = new Map<string, OrgThread>();
   const refused: Array<{ thread: string; why: GoesOnRefusal }> = [];
   for (const a of asks) {
     const t = file.threads.find((x) => x.id === a.thread);
     if (!t || t.closed) continue;
-    const r = goesOnFrom(t, a.his, by, shared, now, requests);
+    const r = goesOnFrom(t, a.his, by, shared, now);
     if ('why' in r) refused.push({ thread: a.thread, why: r.why });
     else if (r !== t) next.set(t.id, r);
   }
@@ -124,9 +124,9 @@ export function goesOnIn(file: ThreadsFile, asks: readonly GoesOnAsk[], by: Thre
 /** Write it on `taskId`'s threads; answers what was left off, and why. */
 export async function readByHisWords(taskId: string, asks: readonly GoesOnAsk[], now: number): Promise<Array<{ thread: string; why: GoesOnRefusal }>> {
   if (!asks.length) return [];
-  const [store, { threadsRequestsNow }] = await Promise.all([import('./threads-store.js'), import('./thread-requests-switch.js')]);
+  const store = await import('./threads-store.js');
   return store.writeThreadsFor(taskId, (cur) => {
-    const r = goesOnIn(cur, asks, `task:${taskId}`, now, threadsRequestsNow());
+    const r = goesOnIn(cur, asks, `task:${taskId}`, now);
     return { file: r.file, out: r.refused, ...(r.read.length ? { changed: { kind: 'swept' as const } } : {}) };
   });
 }

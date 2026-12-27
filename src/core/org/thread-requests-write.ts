@@ -1,5 +1,5 @@
 /**
- * The write side of requests and replies (experiment threads_requests, thread-requests.ts): one pure
+ * The write side of requests and replies (thread-requests.ts): one pure
  * layer every write of a node's threads goes through (threads-store.ts mutateThreads), so no door is
  * missed. It reads what the write left (and the file before it) and:
  *
@@ -922,7 +922,7 @@ function actOnKnown(e: Edit, agent: boolean, shared: () => ReadonlySet<string>):
  * `after` (a thread as a press at `at` left its read marks, `before` as it was) with the replies that
  * press read marked acted on, exactly as the store's own write marks them for `acts.seen`
  * (actOnPress): for a write that reads words outside the store's press door (the sweep's
- * "Acknowledge all before", thread-sweep-batch.ts readOlder), so a request's status
+ * "Acknowledge all before", thread-sweep-batch.ts pressOlder), so a request's status
  * (thread-requests.ts requestStatus) and the read marks say the same. A thread with no numbers yet
  * gets none here: its replies are filed, read marks and all, by the write's own numbering
  * (withRequests). `after` itself when no reply was marked. Pure but for the switch heldReply reads.

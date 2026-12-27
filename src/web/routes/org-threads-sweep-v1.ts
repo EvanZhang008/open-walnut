@@ -20,8 +20,8 @@
  * before that moment (thread-sweep.ts olderAcks, the rule the page counts by). `node`: the cards of
  * that node's Threads view, exactly the ones its list route answers as shown (viewOlder); `all`:
  * every node's. `ack-older` marks exactly those words read (core/org/thread-sweep-batch.ts): it
- * closes nothing itself, changes no state, and leaves every decision his; with threads_requests in
- * force the replies those words are get his Acknowledge's mark too. A card whose every answer is then
+ * closes nothing itself, changes no state, and leaves every decision his; the replies those words
+ * are get his Acknowledge's mark too. A card whose every answer is then
  * seen may close at its node's next turn end, as when he acknowledges cards one by one
  * (thread-settle.ts). `undo` takes one batch back, each mark where it still stands as the batch
  * left it; a card Walnut closed as settled since is opened again first and counted with the rest
@@ -49,11 +49,10 @@ import { isFollower } from '../../core/server-role.js'
 import { doneForNothing } from '../../core/org/thread-groups.js'
 import { sharedAnswers, shownToHim } from '../../core/org/thread-view.js'
 import { withKnownAwaits } from '../../core/org/thread-ack.js'
-import { threadsRequestsNow } from '../../core/org/thread-requests-switch.js'
 import { keepOneIn, parseKeepOne, HIS_WORD_MS, KEEP_ONE_MAX, type HisWord } from '../../core/org/thread-keep-one.js'
 import { olderAcks } from '../../core/org/thread-sweep.js'
 import { status5Adder } from '../../core/org/thread-status5-served.js'
-import { numbersDueIn, readOlderIn, undoOlderIn, type SweepRead, type SweepTarget, type SweepWrite } from '../../core/org/thread-sweep-batch.js'
+import { numbersDueIn, readOlderIn, undoOlderIn, type SweepRead, type SweepTarget } from '../../core/org/thread-sweep-batch.js'
 import { findSweepBatch, keepSweepBatch, leaveSweepBatch, oneSweepUndo } from '../../core/org/thread-sweep-batch-store.js'
 import { sweepSince } from '../../core/org/thread-sweep-moment.js'
 import { nodeThreadsView } from '../../core/org/node-view.js'
@@ -189,8 +188,6 @@ orgThreadsSweepV1Router.post('/org/threads-sweep/ack-older', route(async (req, r
   const byTask = new Map<string, Map<string, boolean>>()
   for (const t of found.targets) (byTask.get(t.task) ?? byTask.set(t.task, new Map()).get(t.task)!).set(t.thread, t.own)
   const at = new Date().toISOString()
-  // threads_requests as the store's write reads it: the replies read get his Acknowledge's mark too.
-  const w: SweepWrite = { requests: threadsRequestsNow(), by }
   const read: SweepRead[] = []
   let answers = 0
   let partial = found.partial
@@ -198,12 +195,12 @@ orgThreadsSweepV1Router.post('/org/threads-sweep/ack-older', route(async (req, r
     // Out of time, or a leader switch's stop began: what is left stays unread, and the answer says so.
     if (Date.now() >= until || homeWritesStopped()) { partial = true; break }
     // One locked write per node: what is older is decided again from the file as it is under the lock.
-    // A node no write has numbered since threads_requests came on gets its numbers by a first write
+    // A node no write has numbered gets its numbers by a first write
     // that changes nothing of its own, so the batch's record holds every mark the batch sets (numbersDueIn).
     for (const first of [true, false]) {
       const made = await writeThreadsFor(task, (cur) => {
-        if (first && w.requests && numbersDueIn(cur, wanted, since, Date.now())) return { file: cur, out: { read: [] as SweepRead[], answers: 0, again: true } }
-        const r = readOlderIn(cur, wanted, since, at, Date.now(), w)
+        if (first && numbersDueIn(cur, wanted, since, Date.now())) return { file: cur, out: { read: [] as SweepRead[], answers: 0, again: true } }
+        const r = readOlderIn(cur, wanted, since, at, Date.now(), by)
         return { file: r.file, out: { read: r.read, answers: r.answers, again: false }, ...(r.read.length ? { changed: { kind: 'swept' as const } } : {}) }
       })
       read.push(...made.read)
@@ -271,7 +268,7 @@ orgThreadsSweepV1Router.post('/org/threads-sweep/keep-one', route(async (req, re
   // As ack-older: a node with threads not numbered yet gets their numbers by a first write, so the record holds every mark.
   for (const first of [true, false]) {
     out = await writeThreadsFor(node, (cur) => {
-      if (first && threadsRequestsNow() && numbersDueIn(cur, wanted, new Date(Date.now() + 1).toISOString(), Date.now())) return { file: cur, out: null }
+      if (first && numbersDueIn(cur, wanted, new Date(Date.now() + 1).toISOString(), Date.now())) return { file: cur, out: null }
       const r = keepOneIn(cur, asks, at, Date.now(), word)
       return { file: r.file, out: r, ...(r.kept.length ? { changed: { kind: 'swept' as const } } : {}) }
     })

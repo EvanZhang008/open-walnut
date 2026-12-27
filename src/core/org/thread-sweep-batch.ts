@@ -12,7 +12,7 @@
  * card that still owes him an answer back to working. A thread with any unseen words from the moment
  * on, a closed one, or one merged or moved away is left as it is; a decision's own box is never read.
  *
- * With threads_requests in force (`requests`) the replies those words are get the mark his
+ * The replies those words are get the mark his
  * Acknowledge gives them, by the requests layer's own rule for a press (thread-requests-write.ts
  * pressActsOn), so a request's status and the read marks say the same. A session's batch (`by` not
  * him) reads no holding words with real words, which are his own to read (threads-model.ts
@@ -56,9 +56,6 @@ export type SweepStood = Pick<OrgThread, 'updatedAt' | 'by' | 'known'>;
 /** One thread a batch read: what it named, what that changed, and what stood on it then that a close by Walnut since would write over (`stood`). */
 export interface SweepRead { task: string; thread: string; acks: Array<{ id: string; at: string }>; record: AckUndo; stood: SweepStood }
 
-/** Who makes a batch and under which layer: `requests`, threads_requests is in force (the caller reads the switch); `by`, its caller (absent: him). */
-export interface SweepWrite { requests?: boolean; by?: ThreadWriter }
-
 const NONE: ReadonlySet<string> = new Set();
 const NODE_ENTRIES: ReadonlySet<string> = new Set(NODE_ENTRY_IDS);
 const bare = (t: OrgThread): OrgThread => { const { ackUndo: _records, ...rest } = t; return rest; };
@@ -70,11 +67,9 @@ export const stoodOn = (t: OrgThread): SweepStood => ({ updatedAt: t.updatedAt, 
  * `t` with exactly `acks` read at `at`: the answers (ACK_ANSWERS_MAX at a time), then the node's own
  * entries on their own, so each keeps its read mark whatever else the card holds (named beside the
  * last answer of an answered card, ackAnswersOn leaves them to the close this write never makes).
- * One the thread no longer draws as named is skipped. With `w.requests`, the replies those words are
- * are marked as his Acknowledge marks them (pressActsOn; a session's as a session's). `t` itself when
- * nothing was read. Pure.
+ * One the thread no longer draws as named is skipped. `t` itself when nothing was read. Pure.
  */
-export function readOlder(t: OrgThread, acks: ReadonlyArray<{ id: string; at: string }>, at: string, shared: ReadonlySet<string>, w: SweepWrite = {}): OrgThread {
+export function readOlder(t: OrgThread, acks: ReadonlyArray<{ id: string; at: string }>, at: string, shared: ReadonlySet<string>): OrgThread {
   let cur = t;
   const answers = acks.filter((a) => !NODE_ENTRIES.has(a.id));
   for (let i = 0; i < answers.length; i += ACK_ANSWERS_MAX) {
@@ -86,7 +81,13 @@ export function readOlder(t: OrgThread, acks: ReadonlyArray<{ id: string; at: st
     const read = ackAnswersOn(cur, entries, at, shared);
     if (read.ok && !read.none && read.entriesRead) cur = { ...cur, entriesRead: read.entriesRead };
   }
-  return cur !== t && w.requests ? pressActsOn(t, cur, acks, at, !!w.by && w.by !== 'human', () => shared) : cur;
+  return cur;
+}
+
+/** readOlder, and the replies those words are marked as `by`'s Acknowledge marks them (pressActsOn). Pure. */
+export function pressOlder(t: OrgThread, acks: ReadonlyArray<{ id: string; at: string }>, at: string, shared: ReadonlySet<string>, by: ThreadWriter): OrgThread {
+  const cur = readOlder(t, acks, at, shared);
+  return cur !== t ? pressActsOn(t, cur, acks, at, by !== 'human', () => shared) : cur;
 }
 
 /**
@@ -116,7 +117,7 @@ function marksMoved(before: OrgThread, after: OrgThread, acks: ReadonlyArray<{ i
  * session's batch the holding words that are his own to read (heldNamedOf). `read`: one row per
  * thread it changed, for the batch. `file` itself when it changed nothing. Pure.
  */
-export function readOlderIn(file: ThreadsFile, wanted: ReadonlyMap<string, boolean>, since: string, at: string, now: number, w: SweepWrite = {}): { file: ThreadsFile; read: SweepRead[]; answers: number } {
+export function readOlderIn(file: ThreadsFile, wanted: ReadonlyMap<string, boolean>, since: string, at: string, now: number, by: ThreadWriter = 'human'): { file: ThreadsFile; read: SweepRead[]; answers: number } {
   const read: SweepRead[] = [];
   let answers = 0;
   const ownShared = nodeShared(file.threads);
@@ -125,10 +126,10 @@ export function readOlderIn(file: ThreadsFile, wanted: ReadonlyMap<string, boole
     const own = wanted.get(t.id);
     if (own === undefined || gone(t)) return t;
     const named = olderAcks(t, since, now, own ? ownShared : NONE);
-    const his = new Set(heldNamedOf(t, { ack_answers: named }, w.by ?? 'human').map((h) => h.id));
+    const his = new Set(heldNamedOf(t, { ack_answers: named }, by).map((h) => h.id));
     const acks = his.size ? named.filter((a) => !his.has(a.id)) : named;
     if (!acks.length) return t;
-    const next = readOlder(t, acks, at, shared, w);
+    const next = pressOlder(t, acks, at, shared, by);
     const record = next === t ? undefined : recordPress(bare(t), bare(next), at, acks.map((a) => a.id)).ackUndo?.at(-1);
     if (!record) return t;
     read.push({ task: file.taskId, thread: t.id, acks, record, stood: stoodOn(next) });

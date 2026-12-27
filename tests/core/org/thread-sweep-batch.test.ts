@@ -7,8 +7,6 @@
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { setChoiceReadsRead, setHoldingAckRead, setReadsNothingRead } from '../../../src/core/org/thread-view'
-import { setReplyIsCard } from '../../../src/core/org/reply-is-card-switch'
-import { setReplyTag } from '../../../src/core/org/reply-card-switch'
 import type { OrgThread, ThreadsFile } from '../../../src/core/org/threads-model'
 import { requestsOf, type ThreadReply } from '../../../src/core/org/thread-requests'
 import { FIRST_MARKS, pressActsOn, withRequests } from '../../../src/core/org/thread-requests-write'
@@ -34,8 +32,8 @@ const NEW_Q = '2026-12-14T09:00:00.000Z'
 const NEW_A = '2026-12-14T09:05:00.000Z'
 const NODE = 'task-allotment'
 
-beforeAll(() => { setReplyIsCard(true); setReplyTag(true); setReadsNothingRead(() => true); setChoiceReadsRead(() => true) })
-afterAll(() => { setReplyIsCard(false); setReplyTag(false); setReadsNothingRead(() => false); setChoiceReadsRead(() => false); return forgetSweepBatches() })
+beforeAll(() => { setReadsNothingRead(() => true); setChoiceReadsRead(() => true) })
+afterAll(() => { setReadsNothingRead(() => false); setChoiceReadsRead(() => false); return forgetSweepBatches() })
 beforeEach(() => forgetSweepBatches())
 
 type Msg = OrgThread['messages'][number]
@@ -245,8 +243,8 @@ describe('undoOlderIn', () => {
   })
 })
 
-describe('with threads_requests in force', () => {
-  /** `f` as its node's first write under the switch leaves it: every thread numbered, its answers its replies. */
+describe('the marks on the replies a batch read', () => {
+  /** `f` as its node's first write leaves it: every thread numbered, its answers its replies. */
   const numbered = (f: ThreadsFile): ThreadsFile => withRequests({ ...f, threads: [] }, f, { node: NODE, marks: FIRST_MARKS, at: OLD_A }).file
   const statuses = (t: OrgThread): string[] => requestsOf(t).map((r) => r.status)
   const repliesOf = (t: OrgThread): ThreadReply[] => t.messages.flatMap((m) => (m as { replies?: ThreadReply[] }).replies ?? [])
@@ -255,7 +253,7 @@ describe('with threads_requests in force', () => {
     const f = numbered(file(older(), withUpdate(), newer()))
     expect(numbersDueIn(f, all(f), SINCE, NOW)).toBe(false)
     expect(statuses(byId(f, OLD))).toEqual(['fyi'])
-    const made = readOlderIn(f, all(f), SINCE, AT, NOW, { requests: true })
+    const made = readOlderIn(f, all(f), SINCE, AT, NOW)
     expect(made.read.map((r) => r.thread)).toEqual([OLD, TWO])
     expect(made.answers).toBe(3)
     expect(repliesOf(byId(made.file, OLD)).map((r) => r.acted)).toEqual([{ at: AT, how: 'ack' }])
@@ -264,10 +262,6 @@ describe('with threads_requests in force', () => {
     // Still only marks: no close, no state, and the card with newer words is not written at all.
     for (const id of [OLD, TWO]) expect({ state: byId(made.file, id).state, closed: byId(made.file, id).closed }).toEqual({ state: 'answered', closed: undefined })
     expect(byId(made.file, NEWER)).toBe(byId(f, NEWER))
-    // Without the layer the same batch leaves the replies as they were: the request still reads unseen.
-    const plain = readOlderIn(f, all(f), SINCE, AT, NOW)
-    expect(statuses(byId(plain.file, OLD))).toEqual(['fyi'])
-    expect(marks(byId(plain.file, OLD))).toEqual([AT])
 
     const back = undoOlderIn(made.file, made.read)
     expect(back).toMatchObject({ cards: 2, answers: 3, gone: 0 })
@@ -277,7 +271,7 @@ describe('with threads_requests in force', () => {
 
   it('undo keeps a reply the node filed under the same request since, and a mark he made again himself', () => {
     const f = numbered(file(older()))
-    const made = readOlderIn(f, all(f), SINCE, AT, NOW, { requests: true })
+    const made = readOlderIn(f, all(f), SINCE, AT, NOW)
     const later = '2026-12-14T12:05:00.000Z'
     const first = repliesOf(byId(f, OLD))[0]!.name
     const more: ThreadReply = { name: `${first}-later`, at: later, filedAt: later, kind: 'update', text: 'The heap is turned.', from: 'answer' }
@@ -322,12 +316,12 @@ describe('a session\'s batch', () => {
     setHoldingAckRead(() => '2026-12-01T00:00:00.000Z')
     try {
       const f = file(beds())
-      const his = readOlderIn(f, all(f), SINCE, AT, NOW, { by: 'human' })
+      const his = readOlderIn(f, all(f), SINCE, AT, NOW, 'human')
       // Both read (the holding words by their own time, as their box's Acknowledge marks them).
       expect(marks(his.file.threads[0]!).every(Boolean)).toBe(true)
       expect(his.read[0]!.acks.map((a) => a.id).sort()).toEqual([HELD_Q, REAL_Q])
       for (const by of ['agent', 'task:task-allotment'] as const) {
-        const made = readOlderIn(f, all(f), SINCE, AT, NOW, { by })
+        const made = readOlderIn(f, all(f), SINCE, AT, NOW, by)
         expect(marks(made.file.threads[0]!), by).toEqual([undefined, AT])
         expect(made.read[0]!.acks.map((a) => a.id), by).toEqual([REAL_Q])
         expect(made.answers, by).toBe(1)
