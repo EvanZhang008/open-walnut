@@ -155,6 +155,7 @@ describe('the switch case, replayed', () => {
 describe('his request in needs, then a card of the node\'s own for the same task (the threads inspection, item 9)', () => {
   let fence = ''
   let his = ''
+  let second = ''
   const OTHER = { separate_reason: 'The sprinkler valve is another decision, about another task.' }
 
   it('his card is one of the asks the node\'s own second card is told of', async () => {
@@ -176,16 +177,17 @@ describe('his request in needs, then a card of the node\'s own for the same task
       reply: 'Order larch posts for the orchard fence? I recommend it: a third cheaper than oak and it lasts as long.',
       options: choiceOptions('Larch (recommended)', 'Oak'),
     }
-    // Before 2026-11-24 his card was no ask of the node's own, so only the sprinkler card was named. The same question
-    // with the same choices is refused; one in other words is the node's to see (2026-12-23: shared words took two reviews for one).
+    // Before 2026-11-24 his card was no ask of the node's own, so only the sprinkler card was named. The same question with
+    // the same choices is written too (2026-12-26: one turned away can cost him the question), and the answer names his card.
     const unnamed = await op('thread_create', { ...draft, reply: 'Order oak or larch posts for the orchard fence? I recommend larch: it lasts as long and costs a third less.' })
-    expect(unnamed.ok).toBe(false)
-    expect((unnamed as { message: string }).message).toContain(his)
+    expect(unnamed.ok, JSON.stringify(unnamed)).toBe(true)
+    second = (unnamed as { result: { thread: { id: string } } }).result.thread.id
+    expect(JSON.stringify(unnamed)).toMatch(new RegExp(`still asks him these too: [^.]*${his}`))
   })
 
   it('named, his old card closes, marked with the card that asks now, and one card asks it', async () => {
     const made = await op('thread_create', {
-      title: 'Orchard fence: larch or oak posts?', from: 'task', tasks: [fence], ...KIND, ...OTHER, supersedes: [his],
+      title: 'Orchard fence: larch or oak posts?', from: 'task', tasks: [fence], ...KIND, ...OTHER, supersedes: [his, second],
       text: 'Order larch posts for the orchard fence (a third cheaper, lasts as long as oak)? I recommend it.',
       reply: 'Order larch posts for the orchard fence? I recommend it: a third cheaper than oak and it lasts as long.',
       options: choiceOptions('Larch (recommended)', 'Oak'),
@@ -197,6 +199,7 @@ describe('his request in needs, then a card of the node\'s own for the same task
     expect(askedNowOn(old)).toBe(fresh)
     expect(old.reply ?? '').not.toMatch(/Asked now in/)
     expect(old.options).toBeUndefined()
+    expect(askedNowOn(await thread(second))).toBe(fresh)
     const open = (await readThreads(taskId)).threads.filter((t) => !t.closed && t.state === 'needs' && t.tasks?.includes(fence))
     expect(open.map((t) => t.id)).toEqual([fresh])
   })

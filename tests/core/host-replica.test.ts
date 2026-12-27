@@ -407,8 +407,12 @@ describe('a changed manifest goes as its changes since the one the host took', (
     const swapText = (rel: string, from: string, to: string) => {
       const abs = path.join(NOTES_DIR, rel)
       const st = fs.statSync(abs)
-      fs.writeFileSync(abs, fs.readFileSync(abs, 'utf8').replace(from, to))
-      fs.utimesSync(abs, st.atime, st.mtime)
+      // The disk stamps changes by the kernel's clock tick, a few ms long: until the tick moved on from the
+      // last change's, this one has its ctime (10 s passed for asLongAgo's clock, not for the disk's).
+      do {
+        fs.writeFileSync(abs, fs.readFileSync(abs, 'utf8').replace(from, to))
+        fs.utimesSync(abs, st.atime, st.mtime)
+      } while (fs.statSync(abs).ctimeMs === st.ctimeMs)
       touched.add(abs)
       return sha12(fs.readFileSync(abs, 'utf8'))
     }
