@@ -22,7 +22,7 @@ export interface Repick { was: string; options: string[]; askId?: string }
 /** A decision he made, as its options are drawn, each with its detail: the one he picked, by its label, and where another goes while it can still be his (repickAt). */
 export interface Chose { options: AskChoice[]; pick?: string; change?: { re: string; replies: string[] } }
 
-type Said = { id: string; at: string; text?: string; quoted?: true; images?: string[]; via?: string; answers?: { ask_id: string }; took?: { askId?: string }; onQuestion?: OnQuestion; repick?: Repick; beside?: true; delivery?: { withdrawn?: true; by?: string }; answer?: { at: string }; replies?: ThreadReply[] };
+type Said = { id: string; at: string; text?: string; re?: string; reReplies?: string[]; quoted?: true; images?: string[]; via?: string; answers?: { ask_id: string }; took?: { askId?: string }; onQuestion?: OnQuestion; repick?: Repick; beside?: true; delivery?: { withdrawn?: true; by?: string }; answer?: { at: string }; replies?: ThreadReply[] };
 export interface RepickThread { messages: readonly Said[]; opener?: { replies?: ThreadReply[] }; state?: string; askId?: string; closed?: unknown; replyAt?: string; reply_by?: string; by?: string; updatedAt?: string }
 
 /** `repick` as read from disk; undefined when it is no such record. Pure. */
@@ -135,10 +135,16 @@ export function repickOn(t: RepickThread, askId?: string, held = false): { re: s
 /** repickOn for the decision `asked` puts to him, picked on in this visit: `t` is the row his card holds; none for a letter or a Board choice. Pure. */
 export const repickHeld = (t: RepickThread, asked: { askId?: string }) => (asked.askId ? repickOn(t, asked.askId, true) : null);
 
-/** His picks another one took the place of (`repick`), by message id: the options say which one stands, so no line of his own says an older one. What he sent with one, words or a picture, keeps it (2026-12-27: a picture went with its pick). Pure. */
+/** repickHeld for every decision of `t` something acted on, by its id: what a card drawn as it stood at his press says of the thread as it is. None: no such decision. Pure. */
+export function repicksHeld(t: RepickThread): Record<string, { re: string; replies: string[] } | null> | undefined {
+  const ids = new Set(actedAsks(t).flatMap(({ r }) => r.askId ?? []));
+  return ids.size ? Object.fromEntries([...ids].map((askId) => [askId, repickHeld(t, { askId })])) : undefined;
+}
+
+/** His picks another one took the place of (`repick`), by message id: the options say which one stands, so no line of his own says an older one. What he sent with one, words or a picture, keeps it (2026-12-27: a picture went with its pick). A pick on a question kept open names no id, only the reply that asks it: one sent to that very reply is of the same question (2026-12-27: the first pick came up under the options as he changed it). Pure. */
 export function changedPicks(t: Pick<RepickThread, 'messages'>): ReadonlySet<string> {
-  return new Set(t.messages.flatMap(({ repick, at, delivery }) => (repick?.askId && !delivery?.withdrawn
-    ? t.messages.filter((m) => m.at < at && !m.images?.length && personsReply(m) && [answeredAsk(m), m.repick?.askId].includes(repick.askId) && pickedAlone(m, repick.options, undefined)).map((m) => m.id) : [])));
+  return new Set(t.messages.flatMap(({ repick, at, delivery, re, reReplies }) => (repick?.askId && !delivery?.withdrawn
+    ? t.messages.filter((m) => m.at < at && !m.images?.length && personsReply(m) && ([answeredAsk(m), m.repick?.askId].includes(repick.askId) || (!!re && m.re === re && !!m.reReplies?.some((name) => reReplies?.includes(name)))) && pickedAlone(m, repick.options, undefined)).map((m) => m.id) : [])));
 }
 
 export type PickNow = NonNullable<ReturnType<typeof pickOf>> & { options: string[]; decision?: string };

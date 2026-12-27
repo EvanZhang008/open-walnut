@@ -276,6 +276,7 @@ export const ASK_ID_READERS: Readonly<Record<string, { how: 'own' | 'carries' | 
   'src/core/org/thread-repick.ts#actedAsks': { how: 'own', why: 'the question of the thread whose pick he changes, by the id his page showed on it' },
   'src/core/org/thread-repick.ts#repickAt': { how: 'own', why: 'the question the card holds in the visit he picked in, against the thread\'s own reply that asks it' },
   'src/core/org/thread-repick.ts#repickHeld': { how: 'own', why: 'the question the card drew as he picked, by its own id' },
+  'src/core/org/thread-repick.ts#repicksHeld': { how: 'own', why: 'each question of the thread he picked on, by its own id, for the page that drew them' },
   'src/core/org/thread-repick.ts#changedPicks': { how: 'other', why: 'his own messages on one question of the thread: which one took the place of which' },
   'src/core/org/thread-repick.ts#repickBy': { how: 'own', why: 'his changed pick keeps the id of the question it is on' },
   'src/core/same-ask.ts#answerHolds': { how: 'other', why: 'an answer to a task\'s ask against the decision a fold kept (card-decision.ts threadDecisionsOf gives only certain ids)' },

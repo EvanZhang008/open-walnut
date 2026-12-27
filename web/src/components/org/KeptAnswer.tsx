@@ -24,6 +24,7 @@ import { typedIn, type StaySent } from './stay-sent';
 import { FollowUp } from './thread-card-answer';
 import { decisionDraftKey } from './thread-box-draft';
 import type { BoxReplyTo } from './thread-box-reply';
+import { pickPlaceOn, usePickChange } from './pick-change';
 import { flat, type CardBox } from './thread-card-boxes-model';
 import { DECISION_FIELD } from './thread-decision-words';
 
@@ -45,11 +46,11 @@ export function useAnsweredHere(): { held: <P extends { key: string; p: Box; gav
 /** The choices and the field of the question that the words `p` of box `b` ask. `gave`: he answered it here (useAnsweredHere). */
 export function AskedHere({ t, b, p, to, gave, onGave }: { t: OrgThread; b: Box; p: Box; to: BoxReplyTo; gave: OrgThread | undefined; onGave: (t: OrgThread, on: boolean) => void }) {
   const now = useMemo(() => askedIn(t, b, p), [t, b, p]), asked = gave ?? now;
-  return asked ? <KeptAnswer key={asked.ask} t={asked} to={to} onGave={(on) => onGave(asked, on)} /> : null;
+  return asked ? <KeptAnswer key={asked.ask} t={asked} live={t} to={to} onGave={(on) => onGave(asked, on)} /> : null;
 }
 
-/** `t`: the thread as it asks this one question (askedAs). `onGave`: his answer went from here, or did not go after all. */
-function KeptAnswer({ t, to, onGave }: { t: OrgThread; to: BoxReplyTo; onGave: (on: boolean) => void }) {
+/** `t`: the thread as it asks this one question (askedAs); `live`: as the card draws it now. `onGave`: his answer went from here, or did not go after all. */
+function KeptAnswer({ t, live, to, onGave }: { t: OrgThread; live: OrgThread; to: BoxReplyTo; onGave: (on: boolean) => void }) {
   const fields = useAnswerFields(true);
   const [here, setGave] = useState<DecidedWith & { typed?: StaySent | undefined }>(), there = gaveHere(t), picked = there?.acted?.pick?.label;
   // Answered on another card while he looks: greyed the same way, with that pick (answered-there-stay.ts).
@@ -66,10 +67,19 @@ function KeptAnswer({ t, to, onGave }: { t: OrgThread; to: BoxReplyTo; onGave: (
     try { ok = await to.answer(box, text, images); return ok; } finally { if (ok) setGave({ ...now, typed: typed && { ...typed, accepted: true } }); else { setGave(undefined); onGave(false); standReady?.(null); } }
   };
   const typed = withOption(fields, (text, images) => send(text, images));
+  // Another option is his pick while the agent has written nothing since, as in the decision's own box: marked from his press, the one before it again when it did not go.
+  const was = gave?.pick, place = was ? pickPlaceOn(live, t) : null;
+  const mark = (from: string, label: string) => setGave((now) => (now?.pick === from ? { ...now, pick: label } : now));
+  const change = usePickChange(options, was && place ? async (label) => {
+    mark(was, label);
+    const ok = await to.pick(place, label, was).catch(() => false);
+    if (!ok) mark(label, was);
+    return ok;
+  } : undefined);
   return (
     <AnswerFieldsContext.Provider value={fields}>
       <div ref={root} className="ask-card-answer org-thread-box-choices" data-testid="org-thread-kept-answer" data-answered={gave ? '' : undefined}>
-        {options.length > 0 && <DecidedPick.Provider value={gave}><AskOptions testId="org-thread-options" disabled={!!gave} {...(recommended ? { recommended } : {})}
+        {options.length > 0 && <DecidedPick.Provider value={gave}><AskOptions testId="org-thread-options" disabled={!!gave} {...change} {...(recommended ? { recommended } : {})}
           options={options.map((o) => ({ value: o.id, label: o.label, ...(o.detail ? { title: o.detail } : {}) }))}
           onPick={(id, words, images) => { const { label } = options.find((o) => o.id === id)!; return send(optionWithWords(label, words), images, label, words).catch(() => false); }} /></DecidedPick.Provider>}
         <StayInRow.Provider value><div className="org-thread-box-field"><HeldField t={t} kept={{ held: !!gave, words: gave?.typed }} field={

@@ -2,7 +2,8 @@
  * A decision he has not made stays on his card after a plain reply of the agent (src/core/org/undecided.ts): the agent asks,
  * then writes an ordinary answer marked answered, then done; the question and its choices wait on, through a reload too, and
  * his pick ends it. The agent alone ends one in three ways: void with its reason, on a card that stays or by a close, and
- * another question in its place, also by the card line of the very turn that asked the first. At 1568 and 390 px. Fake data only; the Claude CLI alone is mocked.
+ * another question in its place, also by the card line of the very turn that asked the first. And a pick of his can be changed at
+ * once, whatever else on the card he has not read (CHANGES). At 1568 and 390 px. Fake data only; the Claude CLI alone is mocked.
  */
 import fs from 'node:fs'
 import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test'
@@ -12,7 +13,7 @@ import { pinPageFlags } from './page-flags'
 import { isolateUiPrefs } from './todo-panel-helpers'
 import { holdServerFlags, type RestoreServerFlags } from './server-flags'
 import { PROD } from './thread-leave-stay-helpers'
-import { removeTask, send, writeLeadThreads } from './thread-reply-card-helpers'
+import { removeTask, send, startNode, writeLeadThreads } from './thread-reply-card-helpers'
 
 const PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
@@ -40,6 +41,35 @@ const card = (w: number, c: Which) => {
       replies: [{ name: 'A1', id: id.replace('th-', 'rp-'), at: ago(79), filedAt: ago(79), kind: 'answer', text: 'Three times their own height.', from: 'answer', acted: { how: 'ack', at: ago(70) } }] }] }
 }
 
+/** What else a card holds beside the decision he picks on: nothing, an answer or an update he has not read, or a second open decision (he picks on the newest, or on the older one). */
+const CHANGES = ['alone', 'answer', 'update', 'two', 'older'] as const
+type Change = (typeof CHANGES)[number]
+const VIEWS = ['list', 'conversation'] as const
+type View = (typeof VIEWS)[number]
+const POTS = ['Zinc', 'Clay', 'Wood']
+const changeId = (w: number, v: View, k: Change) => `th-0000000e${w === 390 ? 'd' : 'c'}${VIEWS.indexOf(v)}0${CHANGES.indexOf(k)}`
+const changeQ = (w: number, v: View, k: Change) => `Which ${{ alone: 'tub', answer: 'trough', update: 'pail', two: 'crate', older: 'barrel' }[k]} for the ${v === 'list' ? 'thyme' : 'sage'}${w === 390 ? ' cuttings' : ''}?`
+/** The changes stand in lists of their own, one a width and a view: the rows of the cards above stay in the part of their list that is drawn. */
+const changeNodes = new Map<string, { lead: string; sid: string }>()
+const changeCard = (lead: string, w: number, v: View, k: Change, i: number) => {
+  const id = changeId(w, v, k), key = id.slice(3), two = k === 'two' || k === 'older'
+  const said = (n: number, name: string, min: number, text: string, more: object) => ({ id: `rp-${key}${n}${name.slice(1)}`, name, at: ago(min), filedAt: ago(min), kind: 'answer', text, from: 'answer', placed: true, ...more })
+  const his = (n: number, min: number, text: string, replies: object[]) => ({ id: `tm-${key}${n}`, at: ago(min), text, asks: text, via: 'chat', req: 100 + i * 3 + n, round: 'A', readsNothing: true, replies })
+  const ask = { kind: 'ask', from: 'ask', ask: changeQ(w, v, k), options: POTS, by: `task:${lead}` }
+  const other = { ...ask, ask: `Where does the ${k === 'older' ? 'hose' : 'rake'} hang${w === 390 ? ' now' : ''}${v === 'list' ? '' : ' then'}?`, options: ['By the door', 'In the shed'] }
+  // Of two, the older one is kept open beside the one the thread waits on.
+  const [first, last] = k === 'older' ? [ask, other] : [other, ask]
+  // The older one has its choices in its Request while the agent is at work again with both kept open (KeptAnswer.tsx).
+  const waits = k === 'older' ? { state: 'working', reply: 'The mulch is on its way.' } : { state: 'needs', needsAt: ago(30 + i), ask: last.ask, askId: `ak-${key}2`, reply: `About it: ${last.ask}`, options: last.options.map((label, n) => ({ id: `o${n + 1}`, label })) }
+  return { id, title: `Pots ${k}`, titled: true, createdAt: ago(200 + i), updatedAt: ago(30 + i), by: `task:${lead}`, ...waits, replyAt: ago(30 + i), latest: 'Pots', user_kind: KIND.user_kind, user_kind_why: KIND.user_kind_why,
+    messages: [
+      ...(k === 'alone' ? [] : [his(1, 190, 'How do the beds look?', [two
+        ? said(1, 'A1', 120 + i, `About it: ${first.ask}`, { ...first, askId: `ak-${key}1`, undecided: true, keptOpen: ago(30 + i) })
+        : said(1, 'A1', 120 + i, 'The beds are dug over and the paths are swept.', k === 'update' ? { kind: 'update', from: 'update' } : {})])]),
+      his(2, 180, 'What do we plant the herbs in?', [said(2, 'A1', 30 + i, `About it: ${last.ask}`, { ...last, askId: `ak-${key}2`, ...(k === 'older' ? { undecided: true, keptOpen: ago(30 + i) } : {}) })]),
+    ] }
+}
+
 test.setTimeout(180_000)
 test.beforeAll(async ({ request }) => {
   test.setTimeout(300_000)
@@ -54,6 +84,15 @@ test.beforeAll(async ({ request }) => {
   await send(request, 'post', '/api/sessions/quick-start', { cwd: `${fixtureRoot}/projects/walnut`, message: 'snapshot-clean-turn:Started.', taskId: lead })
   await expect.poll(async () => (sid = (await (await request.get(`/api/tasks/${lead}`)).json()).task?.session_id ?? ''), { timeout: 90_000 }).not.toBe('')
   await send(request, 'patch', `/api/tasks/${lead}`, { threads_only: true })
+  for (const w of WIDTHS) for (const v of VIEWS) {
+    const at = `Pots ${w} ${v} ${STAMP}`
+    made.push((await send<{ task: { id: string } }>(request, 'post', '/api/tasks', { title: `Shelf ${at}`, project: at, source: 'local' })).task.id)
+    const node = (await send<{ task: { id: string } }>(request, 'post', '/api/v1/org/contact', { to: at })).task.id
+    made.push(node)
+    writeLeadThreads(walnutHome, node, CHANGES.map((k, i) => changeCard(node, w, v, k, i)))
+    changeNodes.set(`${w}${v}`, { lead: node, sid: await startNode(request, node) })
+    await send(request, 'patch', `/api/tasks/${node}`, { threads_only: true })
+  }
 })
 test.afterAll(async ({ request }) => { await release?.(request); for (const id of [...made].reverse()) await removeTask(request, id) })
 
@@ -110,7 +149,9 @@ for (const w of WIDTHS) {
     await waits(); await shot('4-reloaded')
     await choices(c).nth(1).click()
     await expect.poll(() => says(request, w, 'pick'), { timeout: 30_000 }).not.toBe('decide')
-    await expect(pressable(c)).toHaveCount(0)
+    // Greyed where it stands with his pick marked, and another one still his to press, the agent's words he has not read beside it.
+    await expect(choices(c).and(page.locator('[data-chosen]'))).toHaveText(new RegExp(DAYS[1]!))
+    await expect(pressable(c)).toHaveCount(DAYS.length)
     await shot('5-picked')
     // His pick answered: over one with no answer yet the same question goes on no other card, and the next test asks it on three.
     await agentWrites(request, w, 'pick', { state: 'answered', reply: 'The bulbs go in on the day you picked.' })
@@ -192,5 +233,64 @@ for (const w of WIDTHS) {
     await expect(pressable(c)).toHaveText([/Mend it/, /Buy one/])
     await c.getByText(qOf(w, 'line')).first().scrollIntoViewIfNeeded()
     await shot('14-the-first-replaced')
+  })
+}
+
+// 2026-12-27: with anything else unread on the card, the choices went dead at his pick until the page was drawn anew.
+for (const w of WIDTHS) for (const v of VIEWS) for (const k of CHANGES) {
+  test(`change ${w} ${v} ${k}: his pick can be changed at once, twice, and nothing moves`, async ({ page, request }) => {
+    const id = changeId(w, v, k), q = changeQ(w, v, k), { lead, sid } = changeNodes.get(`${w}${v}`)!
+    await page.setViewportSize({ width: w, height: 900 })
+    await isolateUiPrefs(page); await pinPageFlags(page, [...ON, 'threads_time_view'], []); await seedColumns(page, [sid])
+    await loadHome(page)
+    const pane = page.locator(`.main-page-session-column .session-panel[data-session-id="${sid}"]`).getByTestId('threads-only-view')
+    let c: Locator
+    if (v === 'conversation') {
+      await pane.getByTestId('org-threads-view-time').click()
+      await pane.getByTestId('org-threads-time-conversation').click()
+      c = pane.locator(`[data-testid="thread-time-item"][data-thread-id="${id}"]`).filter({ has: page.getByText(q) }).first()
+      // The older ones are drawn as the end of the list comes near.
+      await expect(async () => { if (!(await c.count())) await pane.getByTestId('thread-time-item').last().scrollIntoViewIfNeeded(); expect(await c.count()).toBe(1) }).toPass({ timeout: 60_000 })
+    } else {
+      c = pane.locator(`[data-testid="org-thread"][data-thread-id="${id}"]:not([data-copy])`)
+      await expect(c).toHaveCount(1, { timeout: 30_000 })
+      const show = c.getByTestId('org-thread-show')
+      if (await show.count()) await show.first().click()
+    }
+    const option = (label: string) => c.getByTestId('org-answer-option').filter({ hasText: label })
+    await expect(option('Zinc')).toBeVisible({ timeout: 30_000 })
+    // The list alone is scrolled, and he presses where the option is: scrolling an element into view also moves what is inside a box that hides its overflow.
+    await expect(async () => {
+      const off = await option('Zinc').evaluate((el) => {
+        let list = el.parentElement
+        while (list && !(/auto|scroll/.test(getComputedStyle(list).overflowY) && list.scrollHeight > list.clientHeight)) list = list.parentElement
+        const at = el.getBoundingClientRect(), was = list?.scrollTop ?? 0
+        list?.scrollBy(0, at.top - innerHeight / 2)
+        return Math.abs((list?.scrollTop ?? 0) - was)
+      })
+      expect(off, 'the list stands').toBeLessThan(2)
+    }).toPass({ timeout: 30_000 })
+    const press = async (label: string) => { const b = (await option(label).boundingBox())!; await page.mouse.click(b.x + b.width / 2, b.y + b.height / 2) }
+    const shot = async (name: string) => { await page.screenshot({ path: `${SHOTS}/change-${w}-${v}-${k}-${name}.png` }) }
+    const tops = () => c.getByTestId('org-answer-option').evaluateAll((all) => all.map((el) => Math.round(el.getBoundingClientRect().top)))
+    const was = await tops()
+    await shot('0')
+    const picked = async (label: string) => {
+      await expect(option(label)).toHaveAttribute('data-chosen', 'true')
+      for (const p of POTS) await expect(option(p), `${p} can be pressed once ${label} is picked`).toBeEnabled({ timeout: 10_000 })
+      expect(await tops(), 'no choice moved').toEqual(was)
+      await expect.poll(async () => {
+        const { threads } = await (await request.get(`/api/v1/tasks/${lead}/threads`)).json() as { threads: Array<{ id: string; messages: Array<{ replies?: Array<{ ask?: string; acted?: { pick?: { label: string } } }> }> }> }
+        return threads.find((x) => x.id === id)?.messages.flatMap((m) => m.replies ?? []).filter((r) => r.ask === q).map((r) => r.acted?.pick?.label)
+      }, { timeout: 15_000 }).toEqual([label])
+    }
+    await press('Zinc')
+    await shot('1-picked')
+    await picked('Zinc')
+    await press('Clay')
+    await picked('Clay')
+    await press('Wood')
+    await picked('Wood')
+    await shot('2-changed')
   })
 }

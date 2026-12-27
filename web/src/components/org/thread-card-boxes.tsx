@@ -91,7 +91,7 @@ import { sentFromIn } from '@/utils/composer-caret-keep';
 import { boxFootOf, boxesInTimeOrder, compactCountsOf, compactLineOf, decisionUnder, doneLineOf, readsWithOf, earlierName, earlierNew, earlierNewTitle, loadEarlierName, readByCard, timeLineOf, type CardBox, type CardBoxes } from './thread-card-boxes-model';
 import { DecisionBox, type DecisionParts } from './thread-decision-box';
 import { ChangePickContext } from './decided-parts';
-import { repickHeld, type RepickThread } from '../../../../src/core/org/thread-repick';
+import { pickPlaceOn } from './pick-change';
 import { eachOf } from './request-each';
 import { useBoxesInSight } from './thread-card-boxes-sight';
 import { useKeysBelow, useKeysFoot } from './keys-below';
@@ -244,7 +244,7 @@ function DecisionRow({ b, words: drawWords, t: live, at, parts: partsNow, onShow
   const hadMenu = useStayHeld(t.id, menuPlaceOf(snooze));
   const stay = { attrs: decided ? STAY_GREYED : { ...greyAttr(grey), ...attrs }, label: <DecisionLabel threadId={t.id} past={decided} place={place} /> };
   // Another option is his pick while the agent has written nothing since, on the greyed card too.
-  const pickTo = useContext(ChangePickContext), picked = at?.decided?.pick, to = picked && pickTo ? repickHeld(live as RepickThread, t) : null;
+  const pickTo = useContext(ChangePickContext), picked = at?.decided?.pick, to = picked && pickTo ? pickPlaceOn(live, t) : null;
   // `when`: the time the decision was put to him (`at`), or its task's report said more under it since (`saidAt`), never his message's it answers (`asked`: 2026-12-24).
   // One tree, answered or not: his words in its Reply and his focus in them outlive the moment the thread moves on.
   return <>{over}<DecisionBox root={root} reply={{ ...taken, key: answered ? taken.key : taken.key && REPLY_ROOM, field: answered || taken.keeps ? taken.field : null }} menu={snooze || hadMenu ? <CardBoxMenu label="More for this decision" onShow={null} snooze={snooze} off={snooze ? null : hadMenu} /> : null} parts={stayInField && (gone || decided) ? open : parts} description={description} lead={over ? null : answers ? <>{lead}{answers}</> : lead} label={says || heads ? null : DECISION_HEAD} when={b.saidAt ?? b.at ? clock(b.saidAt ?? b.at, now) : undefined} status={status} stay={stay} decided={at?.decided && { past: !!decided, typed: at.decided.typed, ...(at.decided.pick ? { pick: at.decided.pick } : {}), ...(to ? { change: (label) => leave.words('choice', label, () => pickTo!(to, label, picked)) } : {}) }} /></>;
@@ -537,7 +537,7 @@ function BoxesGround({ t, boxes: given, description: described, now, state, leav
   let first: FirstDrawn | null = null;
   // threads_request_response: what he is done with is one line in its place (request-folds.tsx), never behind Load earlier.
   const inPlace = folds && !!heads;
-  const lines = useLines();
+  const lines = useLines(), pickHere = useContext(ChangePickContext);
   const foldThese = useFoldAway(t.id, groundRef, inPlace), late: string[] = [];
   usePinnedName(groundRef, !!heads, !!stay);
   useTableEdges(groundRef);
@@ -690,7 +690,7 @@ function BoxesGround({ t, boxes: given, description: described, now, state, leav
   // Its room is there from the start: the key comes with the first he is done with, under his own press.
   // A box that holds only his answer to a decision that stands greyed here is no Request to open: its room came over what he reads as the reply did.
   const all = inPlace && inLine.some((x) => x.b.kind !== 'decision' && (!pictures.length || standingIn(x.b).length > 0) && !!headOfBox(heads, x.b)) ? lines.key || <></> : null;
-  return (<LinesProvider value={lines.value}><ChangePickContext.Provider value={reply?.pick ?? null}>
+  return (<LinesProvider value={lines.value}><ChangePickContext.Provider value={reply?.pick ?? pickHere}>
     {descriptionRow}
     <div ref={groundRef} className={['org-thread-boxes-ground', (decision || drawn.some((b) => b.kind === 'decision')) && 'has-decision', placed?.some((x) => x.decided) && 'is-answered', heads && 'is-requests', stacked && 'is-stacked'].filter(Boolean).join(' ')} data-testid="org-thread-boxes" {...(formal ? { 'data-formal': '' } : {})}>
       {all && <div className="org-request-all-row">{all}</div>}

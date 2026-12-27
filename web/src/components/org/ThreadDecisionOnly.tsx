@@ -29,6 +29,8 @@ import { WordsAtEnd, sendsFrom, type BoxReplyTo } from './thread-box-reply';
 import { ThreadCardId, useLeaveCard } from './useLeaveCard';
 import type { OrgThreadsState } from './useOrgThreads';
 import { asStored } from './request-stored-words';
+import { ChangePickContext } from './decided-parts';
+import { withRepicks } from './pick-change';
 
 const flat = (s: string | undefined): string => (s ?? '').replace(/\s+/gu, ' ').trim();
 
@@ -61,7 +63,8 @@ export function ThreadDecisionOnly({ t: live, owner, shared, state, onFollowUp, 
   const stay = useAckStaysFor(live.id).stays.get(live.id);
   // What he chose on stands as it asked him then: a list draws a greyed card's newest words, and a chat card is one
   // message, so a later one of its thread put its own words under the old question (2026-12-24).
-  const t = stay?.whole && stay.said ? stay.row : live;
+  // Another option is still his pick by the thread as it is now (pick-change.ts).
+  const pressed = stay?.whole && stay.said ? stay.row : null, t = useMemo(() => (pressed ? withRepicks(pressed, live) : live), [pressed, live]);
   const leave = useLeaveCard(state, t.id);
   const oneCard = useExperimental('threads_one_card');
   const askThreads = useExperimental('ask_threads');
@@ -91,13 +94,15 @@ export function ThreadDecisionOnly({ t: live, owner, shared, state, onFollowUp, 
   // One he answered in this item stands where he answered it, though the thread asks nothing now (thread-decided.ts).
   const stands = decidedStands(useAckStaysList(), useContext(ThreadCardId)) && !!stay;
   if (!kind && !stands) return null;
+  // How his words go from here where the place gives no Reply of its own (a chat card): another option goes the same way.
+  const own = reply || !onFollowUp ? null : { owner, ...sendsFrom(leave, t, (text, images, box) => onFollowUp(t.id, text, images, box)) };
   return (
-    <div className="org-thread thread-decision-only" data-testid="thread-decision-only" {...(greyed ? STAY_GREYED : {})}>
+    <ChangePickContext.Provider value={own?.pick ?? null}><div className="org-thread thread-decision-only" data-testid="thread-decision-only" {...(greyed ? STAY_GREYED : {})}>
       <CardDecisionBoxes kind={kind} t={t} owner={owner} boxes={boxes} {...(heldItem ? { heldItem } : {})} heldWords={heldWords} leave={leave} onFollowUp={onFollowUp} state={state}
         saidAbove={says ? drawn : said}
         // In a list each item is a part of its thread, and the list says which draws these.
-        field={reply || !onFollowUp ? null : <WordsAtEnd t={t} asks={!!kind} boxes={null} to={{ owner, ...sendsFrom(leave, t, (text, images, box) => onFollowUp(t.id, text, images, box)) }} />}
+        field={own && <WordsAtEnd t={t} asks={!!kind} boxes={null} to={own} />}
         box={{ t, now, state, leave, tasks, description: null, describedAbove: true, decides: true, ...(reply ? { reply } : {}), ...(owner ? { node: owner.id } : {}) }} />
-    </div>
+    </div></ChangePickContext.Provider>
   );
 }

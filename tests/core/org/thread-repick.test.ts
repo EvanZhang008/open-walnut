@@ -159,6 +159,10 @@ describe('what counts as his pick, and as the node having written', () => {
     expect(over([his('Patch it\n\nBefore it rains', 20), changed('Replace the sheet', 15)])).toEqual([])
     // Nor does a picture he sent with one go (2026-12-27).
     expect(over([his('Patch it', 20, { images: ['/tmp/garden/roof.png'] }), changed('Replace the sheet', 15), changed('Patch it', 12)])).toEqual(['tm-0000e1c15'])
+    // On a question kept open his first pick names the reply it was put in, no id of its own (2026-12-27).
+    const kept = (text: string, min: number, name: string, more: object = {}) => his(text, min, { answers: undefined, took: undefined, onQuestion: undefined, re: M1, reReplies: [name], ...more })
+    expect(over([kept('Patch it', 20, 'A1'), changed('Replace the sheet', 15, { re: M1, reReplies: ['A1'] })])).toEqual(['tm-0000e1c20'])
+    expect(over([kept('Patch it', 20, 'A2'), changed('Replace the sheet', 15, { re: M1, reReplies: ['A1'] })])).toEqual([])
     // The change he took back before it went takes no one's place.
     expect(over([his('Patch it', 20), changed('Replace the sheet', 15, { delivery: { withdrawn: true } })])).toEqual([])
   })

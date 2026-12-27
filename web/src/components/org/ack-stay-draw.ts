@@ -13,6 +13,7 @@ import { asAsked, asksHim, withGave, type AskedRow } from './kept-question';
 import type { StayHold } from './thread-moves';
 import { REPLIED_WORD } from './stay-words';
 import { leftOnPress } from './thread-pressed';
+import { withRepicks } from './pick-change';
 import { DECISION_BOX, NO_STAYS, ackedNow, cardGreyed, greyedAgain, greyedOn, greysSome, hisDoing, newerForHim, placeAfterUndo, placeOf, placeOnly, placeWithReads, readBase, refuseChoice, readOf, rowOf, undoAnswered, undoAtOnce, undoRefused, undoStay, withSummaryOf, type AckStays, type FiledPress, type Stay } from './ack-stay';
 
 /** `id` is no longer greyed, its card and its boxes: news on it. The timer goes on for the others, and ends with the last. Pure. */
@@ -355,7 +356,7 @@ function rowDrawn(t: OrgThread, s: Stay): OrgThread {
   if (placeOnly(s)) return s.undoOut || (t.closed && !s.row.closed && s.ownClose) ? s.row : t;
   if (s.whole) return greyedLive(t, s);
   const p = pictureOf(s);
-  return p ? withLeft(p, t) : s.kept ? inPlace(asAtPress(t, s.row), s.row) : asAtPress(t, s.row);
+  return p ? withRepicks(withLeft(p, t), t) : s.kept ? inPlace(asAtPress(t, s.row), s.row) : asAtPress(t, s.row);
 }
 
 /**

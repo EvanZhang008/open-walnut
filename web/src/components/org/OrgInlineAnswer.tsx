@@ -40,6 +40,7 @@ import { log } from '@/utils/log';
 import { openLetterFor } from './org-answer-shape';
 import { useHoldsPresses } from './useAckStay';
 import { useDecided } from './useDecided';
+import { usePickChange } from './pick-change';
 import { decidesHere } from '@open-walnut/thread-view';
 import { AskOptions } from './ask-options';
 import { answerMessage, formOptions, inlineShape, type AskOption } from './org-ask-form';
@@ -75,23 +76,16 @@ export function ThreadOptions({ thread, onAnswer }: {
   const sig = `${thread.id}:${options.map((o) => `${o.id}=${o.label}`).join('|')}`;
   const [busy, setBusy] = useState<string | null>(null);
   const decided = useDecided(thread.id);
-  const [failed, setFailed] = useState<string | null>(null), last = useRef(0);
+  const change = usePickChange(options, decided?.change);
   if (!options.length) return null;
   const recommended = options.find((o) => o.recommended)?.id;
-  // Another option as his pick: his last press says how it went.
-  const change = async (label: string) => {
-    const mine = (last.current += 1);
-    setFailed(null);
-    const ok = await decided!.change!(label).catch(() => false);
-    if (mine === last.current) setFailed(ok ? null : label);
-  };
   return (
     <DecidedPick.Provider value={decided}><AskOptions
       testId="org-thread-options"
       options={options.map((o) => ({ value: o.id, label: o.label, ...(o.detail ? { title: o.detail } : {}) }))}
       {...(recommended ? { recommended } : {})}
       disabled={busy === sig}
-      {...(decided?.change ? { onChange: (id: string) => void change(options.find((o) => o.id === id)!.label), failed: options.find((o) => o.label === failed)?.id ?? null } : {})}
+      {...change}
       onPick={async (id, words, images) => {
         const o = options.find((x) => x.id === id);
         if (!o || busy === sig) return false;
