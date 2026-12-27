@@ -4,6 +4,7 @@ import { Command } from 'commander';
 import { registerCommands } from './commands/index.js';
 import { outputJson } from './utils/json-output.js';
 import { initLogging } from './logging/index.js';
+import { writeLogEntry } from './logging/logger.js';
 import { formatBuildVersion, getBuildInfo } from './lib/build-info.js';
 import { cliCallerFromEnv, setProcessCaller } from './lib/caller-name.js';
 import { markPracticeRun } from './lib/practice-run.js';
@@ -46,6 +47,12 @@ program
   .option('--json', 'Output as JSON', false);
 
 registerCommands(program);
+
+// Commander gives `walnut logs --json` to the program's own --json, never to the one the command
+// declares: the command then printed plain text (2026-12-27). It reaches both.
+program.hook('preAction', (_program, command) => {
+  if (program.opts<GlobalOptions>().json && command.options.some((o) => o.attributeName() === 'json')) command.setOptionValue('json', true);
+});
 
 // Unknown-command guidance. Commander's default for a stray argument is
 // "error: too many arguments" — which tells an agent (or a human) nothing about
@@ -120,4 +127,17 @@ program.action(async () => {
   }
 });
 
-await program.parseAsync(process.argv);
+// A command that fails says why in one line; the stack goes to the log. A server keeps the whole error:
+// what reads its output is a service log.
+const SERVERS = new Set(['web', 'serve', 'mcp', 'session-server', 'host-server', 'leader']);
+try {
+  await program.parseAsync(process.argv);
+} catch (err) {
+  if (SERVERS.has(args.find((a) => !a.startsWith('-')) ?? '') || args.includes('--_child')) throw err;
+  writeLogEntry({
+    time: new Date().toISOString(), level: 'error', subsystem: 'cli', message: 'command failed',
+    command: args.find((a) => !a.startsWith('-')), error: err instanceof Error ? err.stack ?? err.message : String(err),
+  });
+  console.error(`error: ${err instanceof Error ? err.message : String(err)}`);
+  process.exit(1);
+}

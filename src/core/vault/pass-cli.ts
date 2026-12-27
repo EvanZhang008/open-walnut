@@ -21,6 +21,7 @@
  * terminal or an agent's context. An item asks the person unless it allows agents; the wait
  * shows on stderr, and Ctrl-C withdraws the ask.
  */
+import { unknownOption } from '../../ops/arg-hints.js'
 import { ASK_AGAIN_MS, askOnce, definiteRefusal, waitThroughRestart } from '../../lib/wait-through-restart.js'
 import { spawn } from 'node:child_process'
 import os from 'node:os'
@@ -89,7 +90,7 @@ export function parsePassArgv(argv: readonly string[]): ParsedPass {
   const [sub, ...rest] = argv
   if (sub === 'sync-bitwarden') {
     const bad = rest.find((a) => a !== '--json')
-    if (bad) return { ok: false, error: `unknown option ${bad}` }
+    if (bad) return { ok: false, error: unknownOption(bad, PASS_USAGE) }
     return { ok: true, kind: 'sync-bitwarden', json: rest.includes('--json') }
   }
   if (sub === 'save') return parseSave(rest)
@@ -116,7 +117,7 @@ export function parsePassArgv(argv: readonly string[]): ParsedPass {
       else if (a === '--task') task = true
       else if (a === '--once') once = true
       else if (a === '--json') json = true
-      else if (a.startsWith('-')) return { ok: false, error: `unknown option ${a}` }
+      else if (a.startsWith('-')) return { ok: false, error: unknownOption(a, PASS_USAGE) }
       else if (sub === 'run') return { ok: false, error: 'put the command after --' }
       else words.push(a)
     } catch (err) {
@@ -162,7 +163,7 @@ function parseSave(rest: readonly string[]): ParsedPass {
       args.approval = { id: v.slice(0, at), token: v.slice(at + 1) }
     } else if (a === '--json') json = true
     else if (a === '--password' || a.startsWith('--password=')) return { ok: false, error: 'never put a password on the command line: pipe it with --password-stdin, or use --generate' }
-    else return { ok: false, error: `unknown option ${a}` }
+    else return { ok: false, error: unknownOption(a, PASS_USAGE) }
   }
   if (String(args.purpose ?? '').trim().length < 4) return { ok: false, error: '--purpose "<why>" is required: the person reads it' }
   if (generate && stdin) return { ok: false, error: 'give --generate or --password-stdin, not both' }

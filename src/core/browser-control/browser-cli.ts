@@ -3,6 +3,7 @@
  * (commands/browser.ts) and the hosts' CLI (providers/wn-cli.ts), which differ only in how they
  * call an op. Every action is the `browser` op (ops/browser.ts); a screenshot is saved as a file.
  */
+import { unknownOption } from '../../ops/arg-hints.js'
 import { definiteRefusal, waitThroughRestart } from '../../lib/wait-through-restart.js'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -145,7 +146,7 @@ export function parseBrowserArgv(argv: string[]): ParsedBrowser {
         const m = /^(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)$/.exec(val())
         if (!m) return { ok: false, error: '--at takes X,Y' }
         args.x = Number(m[1]); args.y = Number(m[2])
-      } else if (w.startsWith('--')) return { ok: false, error: `unknown option ${w}` }
+      } else if (w.startsWith('--')) return { ok: false, error: unknownOption(w, BROWSER_USAGE) }
       else words.push(w)
     } catch (err) { return { ok: false, error: (err as Error).message } }
   }

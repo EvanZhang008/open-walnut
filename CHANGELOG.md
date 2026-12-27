@@ -6,6 +6,19 @@ breaking changes).
 
 ## [Unreleased]
 
+### Changed
+
+- A command refuses an option it does not have and names the closest one it has. `add`, `tasks`,
+  `done`, `recall`, `projects`, `sessions`, `start` and `guide` used to drop it without a word, so an
+  old `add "title" -c Work` saved the task in the Inbox: write `--project Work`
+- `subtask` names the commands that do its work now, and exits 1
+
+### Fixed
+
+- `logs --json` prints JSON lines
+- A command that fails says why in one line, as `lists` does when Microsoft To-Do is not set up
+
+
 ## [0.6.53] - 2026-12-23
 
 ### Added

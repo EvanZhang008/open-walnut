@@ -113,6 +113,26 @@ export function editDistance(a: string, b: string): number {
   return d[a.length][b.length]
 }
 
+/** Command options of an older version, and what says the same now (categories became projects). */
+const RETIRED_OPTIONS: Record<string, string> = { '--category': '--project', '-c': '--project' }
+
+/**
+ * The words for an option a command does not have, with the closest one it has. `known`: its
+ * options, or its usage text, whose every `--word` counts.
+ */
+export function unknownOption(typed: string, known: readonly string[] | string): string {
+  const name = typed.split('=')[0]
+  const options = typeof known === 'string' ? known.match(/--[a-z][\w-]*/g) ?? [] : known
+  const letters = name.replace(/^-+/, '').length
+  const [best] = letters < 2 ? [] : options
+    .map((o) => ({ o, d: letters > 2 && o.startsWith(name) ? 0 : editDistance(name.toLowerCase(), o.toLowerCase()) }))
+    .sort((a, b) => a.d - b.d)
+  const retired = RETIRED_OPTIONS[name]
+  // One slip in a short word, up to three in a long one.
+  const near = retired && options.includes(retired) ? retired : best && best.d <= Math.min(3, Math.max(1, Math.floor(letters / 3))) ? best.o : undefined
+  return `unknown option ${name}${near ? ` (did you mean ${near}?)` : ''}`
+}
+
 /**
  * Usual other names for a declared key, the way models and people reach for
  * them. A name listed for several keys counts only where the op declares exactly

@@ -321,42 +321,16 @@ export function registerCommands(program: Command): void {
       await runAuth(cmd.optsWithGlobals());
     });
 
-  // -- Subtask commands --
+  // -- Subtask commands: removed, kept out of --help; each names what does it now --
   const subtaskCmd = program
-    .command('subtask')
-    .description('Manage subtasks on a task');
-
-  subtaskCmd
-    .command('add <task_id> <title>')
-    .description('Add a subtask to a task')
-    .action(async (taskId: string, title: string, _options: Record<string, unknown>, cmd: Command) => {
-      const { runSubtaskAdd } = await import('./subtask.js');
-      await runSubtaskAdd(taskId, title, cmd.optsWithGlobals());
+    .command('subtask', { hidden: true })
+    .description('Removed: a subtask is a task with a parent');
+  for (const [name, args] of [['add', '<task_id> <title>'], ['done', '<task_id> <subtask_id>'], ['rm', '<task_id> <subtask_id>'], ['list', '<task_id>']] as const) {
+    subtaskCmd.command(`${name} ${args}`).action(async (task: string, rest: unknown) => {
+      const { runRemovedSubtask } = await import('./subtask.js');
+      runRemovedSubtask(name, task, typeof rest === 'string' ? rest : '');
     });
-
-  subtaskCmd
-    .command('done <task_id> <subtask_id>')
-    .description('Toggle a subtask done/not-done')
-    .action(async (taskId: string, subtaskId: string, _options: Record<string, unknown>, cmd: Command) => {
-      const { runSubtaskDone } = await import('./subtask.js');
-      await runSubtaskDone(taskId, subtaskId, cmd.optsWithGlobals());
-    });
-
-  subtaskCmd
-    .command('rm <task_id> <subtask_id>')
-    .description('Remove a subtask')
-    .action(async (taskId: string, subtaskId: string, _options: Record<string, unknown>, cmd: Command) => {
-      const { runSubtaskRemove } = await import('./subtask.js');
-      await runSubtaskRemove(taskId, subtaskId, cmd.optsWithGlobals());
-    });
-
-  subtaskCmd
-    .command('list <task_id>')
-    .description('List subtasks of a task')
-    .action(async (taskId: string, _options: Record<string, unknown>, cmd: Command) => {
-      const { runSubtaskList } = await import('./subtask.js');
-      await runSubtaskList(taskId, cmd.optsWithGlobals());
-    });
+  }
 
   // -- List management commands --
   const listsCmd = program

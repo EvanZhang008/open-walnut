@@ -1,37 +1,19 @@
-import type { GlobalOptions } from '../core/types.js';
+/** `walnut subtask`: removed. A subtask is a task with a parent; each old form names the command that does it now. */
 
-/**
- * Legacy subtask commands — subtasks are now child tasks in the plugin system.
- * These stubs remain to prevent CLI crashes if the commands are still registered.
- */
+export type RemovedSubtaskCommand = 'add' | 'done' | 'rm' | 'list';
 
-export async function runSubtaskAdd(
-  _taskId: string,
-  _title: string,
-  _globalOptions: GlobalOptions,
-): Promise<void> {
-  console.log('Subtask commands have been removed. Use child tasks instead (open-walnut add --parent <id>).');
-}
+/** Pasted into a shell as it stands: nothing in the title runs. */
+const shellQuote = (text: string): string => `'${text.replace(/'/g, `'\\''`)}'`;
 
-export async function runSubtaskDone(
-  _taskId: string,
-  _subtaskId: string,
-  _globalOptions: GlobalOptions,
-): Promise<void> {
-  console.log('Subtask commands have been removed. Use child tasks instead.');
-}
+const NOW: Record<RemovedSubtaskCommand, (task: string, rest: string) => string> = {
+  add: (task, title) => `walnut add ${shellQuote(title)}\n  walnut tools call task_update --id NEW_TASK_ID --parent_task_id ${task}`,
+  done: (_task, subtask) => `walnut done ${subtask}`,
+  rm: (_task, subtask) => `walnut tools call task_delete --id ${subtask}`,
+  list: (task) => `walnut tools call task_list --parent_task_id ${task}`,
+};
 
-export async function runSubtaskRemove(
-  _taskId: string,
-  _subtaskId: string,
-  _globalOptions: GlobalOptions,
-): Promise<void> {
-  console.log('Subtask commands have been removed. Use child tasks instead.');
-}
-
-export async function runSubtaskList(
-  _taskId: string,
-  _globalOptions: GlobalOptions,
-): Promise<void> {
-  console.log('Subtask commands have been removed. Use child tasks instead.');
+/** Exit 1: a script that still calls it must not read "removed" as done. */
+export function runRemovedSubtask(command: RemovedSubtaskCommand, task: string, rest = ''): void {
+  console.error(`error: walnut subtask was removed: a subtask is a task of its own now. Use:\n  ${NOW[command](task, rest)}`);
+  process.exitCode = 1;
 }

@@ -69,11 +69,7 @@ function readAndPrintLines(filePath: string, options: LogsOptions): number {
       }
       printed++;
     } catch {
-      // Skip unparseable lines
-      if (options.json) {
-        console.log(line);
-        printed++;
-      }
+      // No log entry (a write cut short): left out, with --json too, so every line printed is JSON.
     }
   }
 
@@ -86,7 +82,7 @@ export async function runLogs(options: LogsOptions): Promise<void> {
   if (!options.follow) {
     const count = readAndPrintLines(logPath, options);
     if (count === 0) {
-      console.log('No log entries found. Start the server with `open-walnut web` to generate logs.');
+      console.error('No log entries found. Start the server with `open-walnut web` to generate logs.');
     }
     return;
   }
@@ -140,7 +136,7 @@ export async function runLogs(options: LogsOptions): Promise<void> {
           console.log(formatLogLine(entry));
         }
       } catch {
-        if (options.json) console.log(line);
+        // Not a log entry: left out, as above.
       }
     }
   }, 1000);

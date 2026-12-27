@@ -28,6 +28,7 @@ import os from 'node:os'
 import path from 'node:path'
 import type { GatewayError, GatewayErrorCode, GatewayOp, GatewayRequest, GatewayResponse } from './gateway-core.js'
 import { EXTERNAL_CALLER_SID, wellKnownGatewaySocketPaths } from './gateway-core.js'
+import { unknownOption } from '../ops/arg-hints.js'
 import { senderFields } from '../lib/cli-sender.js'
 import { saysAskAgain } from './follower-gateway-core.js'
 import {
@@ -140,7 +141,7 @@ export function parseWalnutCliArgs(argv: string[]): WalnutCliParsed {
         const v = Number(rest[++i])
         if (!Number.isFinite(v) || v <= 0) return { kind: 'usage-error', message: '--timeout needs seconds > 0' }
         timeoutSecs = Math.min(v, WAIT_MAX_TIMEOUT_SECS)
-      } else if (a.startsWith('--')) return { kind: 'usage-error', message: `unknown flag: ${a}` }
+      } else if (a.startsWith('--')) return { kind: 'usage-error', message: unknownOption(a, ['--json', '--any', '--all', '--timeout']) }
       else if (!ids.includes(a)) ids.push(a)
     }
     if (ids.length === 0) return { kind: 'usage-error', message: 'wait requires <task-id | rq-id> [...]' }

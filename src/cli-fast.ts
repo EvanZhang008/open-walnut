@@ -27,6 +27,8 @@
 // First: refuses Node before any other module loads (src/lib/entry-runtime.ts).
 import './lib/entry-runtime.js';
 import { formatBuildVersion, getBuildInfo } from './lib/build-info.js';
+import { DATA_COMMANDS, parseCommandArgs, usageLine } from './lib/command-flags.js';
+import { unknownOption } from './ops/arg-hints.js';
 import { cliCallerFromEnv, setProcessCaller } from './lib/caller-name.js';
 import { markPracticeRun } from './lib/practice-run.js';
 
@@ -58,26 +60,16 @@ const globals = { json };
 const named = cliCallerFromEnv();
 setProcessCaller(sub === 'trigger-check' ? 'trigger-check' : named.kind, sub === 'trigger-check' ? { ...(named.task ? { task: named.task } : {}) } : named);
 
-/** Positional args (flag values are handled per-command, minimal grammar). */
-function positional(list: string[]): string[] {
-  const out: string[] = [];
-  for (let i = 0; i < list.length; i++) {
-    if (list[i].startsWith('-')) { i++; continue; } // skip flag + its value
-    out.push(list[i]);
+/** This command's own words (src/lib/command-flags.ts); an option it does not have ends here, exit 1. */
+function parse(command: keyof typeof DATA_COMMANDS): { args: string[]; value: (long: string) => string | undefined } {
+  const spec = DATA_COMMANDS[command];
+  if (args.includes('--help') || args.includes('-h')) {
+    console.log(usageLine(command, spec));
+    process.exit(0);
   }
-  return out;
-}
-
-/** `--flag value` lookup supporting both long and short names. */
-function flagValue(list: string[], ...names: string[]): string | undefined {
-  for (let i = 0; i < list.length; i++) {
-    if (names.includes(list[i])) return list[i + 1];
-  }
-  return undefined;
-}
-
-function hasFlag(list: string[], ...names: string[]): boolean {
-  return list.some((a) => names.includes(a));
+  const parsed = parseCommandArgs(args, spec);
+  if (!parsed.ok) usageError(`${parsed.message}\n${usageLine(command, spec)}`);
+  return parsed;
 }
 
 /** Missing-argument error in commander's voice, exit 1. */
@@ -91,6 +83,8 @@ function usageError(message: string): never {
 // CommonJS module cannot await at its top level. tests/scripts/cli-fast-build-ratchet.test.ts
 // keeps it that way.
 async function main(): Promise<void> {
+  // An option before the command name belongs to no command here (--json is taken off above).
+  if (subIdx > 0) usageError(unknownOption(rest[0], ['--json', '--version', '--help']));
   // A practice session's calls say so (lib/practice-run.ts), before any of them is made.
   if (sub && LITE_COMMANDS.has(sub)) await markPracticeRun();
   switch (sub) {
@@ -100,6 +94,7 @@ async function main(): Promise<void> {
       break;
     }
     case 'guide': {
+      parse('guide');
       const { runGuide } = await import('./commands/guide.js');
       await runGuide(globals);
       break;
@@ -117,34 +112,35 @@ async function main(): Promise<void> {
       break;
     }
     case 'add': {
-      const [title] = positional(args);
+      const { args: [title], value } = parse('add');
       if (!title) usageError("missing required argument 'title'");
       const { runAdd } = await import('./commands/add.js');
       await runAdd(title, {
-        priority: flagValue(args, '--priority', '-p') ?? 'none',
-        list: flagValue(args, '--list', '-l'),
-        project: flagValue(args, '--project'),
-        due: flagValue(args, '--due', '-d'),
+        priority: value('--priority') ?? 'none',
+        list: value('--list'),
+        project: value('--project'),
+        due: value('--due'),
       }, globals);
       break;
     }
     case 'tasks': {
+      const { value } = parse('tasks');
       const { runTasks } = await import('./commands/tasks.js');
       await runTasks({
-        status: flagValue(args, '--status', '-s'),
-        project: flagValue(args, '--project'),
+        status: value('--status'),
+        project: value('--project'),
       }, globals);
       break;
     }
     case 'done': {
-      const [id] = positional(args);
+      const { args: [id] } = parse('done');
       if (!id) usageError("missing required argument 'id'");
       const { runDone } = await import('./commands/done.js');
       await runDone(id, globals);
       break;
     }
     case 'recall': {
-      const [query] = positional(args);
+      const { args: [query] } = parse('recall');
       if (!query) usageError("missing required argument 'query'");
       const { runRecall } = await import('./commands/recall.js');
       await runRecall(query, globals);
@@ -153,26 +149,29 @@ async function main(): Promise<void> {
     case 'trigger-check': {
       const [template, params] = args;
       if (!template) usageError("missing required argument 'template'");
+      if (template.startsWith('-')) usageError(`${unknownOption(template, ['--json'])}\nusage: walnut trigger-check <template> ['{params}']`);
       const { runTriggerCheck } = await import('./commands/trigger-check.js');
       await runTriggerCheck(template, params);
       break;
     }
     case 'projects': {
+      parse('projects');
       const { runProjects } = await import('./commands/projects.js');
       await runProjects(globals);
       break;
     }
     case 'sessions': {
+      parse('sessions');
       const { runSessions } = await import('./commands/sessions.js');
       await runSessions(globals);
       break;
     }
     case 'start': {
-      const [taskId] = positional(args);
+      const { args: [taskId], value } = parse('start');
       if (!taskId) usageError("missing required argument 'task_id'");
       const { runStart } = await import('./commands/start.js');
       await runStart(taskId, {
-        message: flagValue(args, '--message'),
+        message: value('--message'),
       }, globals);
       break;
     }

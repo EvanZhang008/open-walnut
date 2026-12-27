@@ -15,6 +15,7 @@
 
 import { z } from 'zod'
 import type { GlobalOptions } from '../core/types.js'
+import { unknownOption } from '../ops/arg-hints.js'
 import { answerForShell } from '../lib/tool-answer-fit.js'
 import { noteSessionAnswered, noteSessionFailure } from '../providers/session-no-answer.js'
 import {
@@ -49,7 +50,7 @@ function parseFlagArgs(
     if (flag === '--json' && !input.json) { output.json = true; continue }
     const key = flag.slice(2).replace(/-/g, '_')
     const schema = input[key]
-    if (!schema) return `unknown flag --${flag.slice(2)} for this op (see \`walnut tools help\`)`
+    if (!schema) return `${unknownOption(flag, Object.keys(input).map((k) => `--${k}`))} for this op (see \`walnut tools help\`)`
     const t = fieldType(schema as ZodLike).type
     if (t === 'boolean') {
       // --force or --force true/false
@@ -107,7 +108,19 @@ async function runToolsCommand(argv: string[], globals: GlobalOptions): Promise<
     return
   }
 
+  if (sub === 'list' && (args.includes('--help') || args.includes('-h'))) {
+    const { helpText } = await import('../providers/wn-cli.js')
+    console.log(helpText('tools'))
+    return
+  }
+
   if (sub === 'list' || sub === undefined) {
+    const stray = args.find((a) => a.startsWith('-') && a !== '--readonly' && a.split('=')[0] !== '--group')
+    if (stray) {
+      console.error(`error: ${unknownOption(stray, ['--readonly', '--group', '--json'])}\nusage: walnut tools list [--group <group>] [--readonly] [--json]`)
+      process.exitCode = 1
+      return
+    }
     const readonly = args.includes('--readonly')
     // --group <group> (or --group=<group>): one group of the catalog (src/ops/op-groups.ts).
     const groupAt = args.indexOf('--group')

@@ -41,6 +41,7 @@
  * away and this host kept a note of the step, offline-host-core.ts holdWrite); 130 stopped with
  * Ctrl-C, the ask withdrawn. So `walnut approve "…" && deploy` runs only on a yes.
  */
+import { unknownOption } from '../../ops/arg-hints.js'
 import { askOnce, definiteRefusal, waitThroughRestart } from '../../lib/wait-through-restart.js'
 import { approvalDigest } from './digest.js'
 import { randomBytes } from 'node:crypto'
@@ -226,7 +227,7 @@ export function parseApproveArgv(argv: readonly string[]): ParsedApprove | { ok:
       continue
     }
     if (a === '--') { words.push(...argv.slice(i + 1)); break }
-    if (a.startsWith('--')) return { ok: false, error: `unknown option ${a}` }
+    if (a.startsWith('--')) return { ok: false, error: unknownOption(a, APPROVE_USAGE) }
     words.push(a)
   }
   if (screenPass && (singleUse || requestOnly || approvalId)) return { ok: false, error: '--screen-pass asks and waits in one run: no --single-use, --request-only or --approval' }
