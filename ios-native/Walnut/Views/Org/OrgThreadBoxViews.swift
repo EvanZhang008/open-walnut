@@ -502,8 +502,9 @@ struct OrgThreadBoxRow: View {
     /// the agent's next message ends the press's own hold (`OrgAckStay`), and grey means one thing.
     private var handled: Bool { below.map { status($0) == .acknowledged } == true && live == nil && !snoozed && !line }
 
-    /// Never the one he just acknowledged: it greys where it stands.
-    private func couldBeLine(_ k: OrgBoxBelow) -> Bool { asLine && !boxStayed && OrgKeysBelow.quiet(box, status: status(k)) }
+    /// Never the one he just acknowledged: it greys where it stands. Nor one that says why it asks no more: nothing else
+    /// on the card tells him.
+    private func couldBeLine(_ k: OrgBoxBelow) -> Bool { asLine && !boxStayed && box.over == nil && OrgKeysBelow.quiet(box, status: status(k)) }
 
     /// The box's last line: none on a decision, and none under live words no longer being written
     /// (they wait a moment for the stored answer, which brings its own).
@@ -600,6 +601,12 @@ struct OrgThreadBoxRow: View {
                 .markdownBodyFont(.subheadline)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .accessibilityIdentifier("org.thread.box.text")
+        }
+        if let over = box.over {
+            Text(MarkdownParser.inline(over)).font(.footnote).foregroundStyle(Theme.secondaryOnCard)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .handlingFilePathLinks()
+                .accessibilityIdentifier("org.thread.box.over")
         }
         if let ids = box.handedTo, !ids.isEmpty {
             Text(MarkdownParser.inline("Handed to \(ids.map { taskOf($0)?.title ?? $0 }.joined(separator: ", "))"))

@@ -18,6 +18,9 @@ enum OrgStatusWords {
     static let replied = "Replied"
     /// He took one of its options: "Chose <the option>".
     static let chose = "Chose"
+    /// Before the reason a question is over, on one he answered and on one the agent took back (web request-decided.ts).
+    static let reason = "Reason"
+    static let noLongerAsked = "No longer asked"
 
     /// "Snoozed until today, 3:00 PM"; "Snoozed" alone with no time, or once it has passed. Pure.
     static func snoozedUntil(_ until: String?, now: Date) -> String {

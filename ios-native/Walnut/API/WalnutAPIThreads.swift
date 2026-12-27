@@ -125,7 +125,13 @@ struct OrgThreadMessage: Codable, Equatable, Identifiable {
 /// One message of the node as its thread stores it (server thread-requests.ts ThreadReply). `id`
 /// (`rp-...`) is what his Acknowledge of it names, `name` ("A1") what his reply to it names.
 struct OrgThreadReply: Codable, Equatable {
-    struct Acted: Codable, Equatable { let at: String; var how: String? = nil }
+    struct Acted: Codable, Equatable {
+        struct Pick: Codable, Equatable { let label: String }
+        let at: String
+        var how: String? = nil
+        /// The option he took.
+        var pick: Pick? = nil
+    }
     var id: String? = nil
     var name: String? = nil
     let at: String
@@ -144,13 +150,16 @@ struct OrgThreadReply: Codable, Equatable {
     /// A decision's question, where it has one beside its words, and its choices by their labels.
     var ask: String? = nil
     var options: [String]? = nil
+    /// Why its question asks him no more though nothing on this card says so: he answered it on another card, or the
+    /// agent took it back.
+    var voidWhy: String? = nil
     /// Put aside until a time.
     var snoozed: OrgThread.Snoozed? = nil
     /// It only tells how the work goes ("on it"): nothing for him to read or press.
     var told: Bool? = nil
     var onlyTells: Bool { told == true || kind == "working" }
 
-    private enum CodingKeys: String, CodingKey { case id, name, at, text, kind, from, sid, host, answers = "for", handedTo, acted, ask, options, snoozed, told }
+    private enum CodingKeys: String, CodingKey { case id, name, at, text, kind, from, sid, host, answers = "for", handedTo, acted, ask, options, voidWhy, snoozed, told }
 }
 
 /// One question of his on a thread: his messages (`tm-`) that ask it, in order, what the agent calls it,

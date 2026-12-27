@@ -173,6 +173,7 @@ enum OrgThreadItems {
             var b = OrgThreadBoxes.Box(key: lines.first?.id ?? x.id, kind: kind(x.reply), messages: lines,
                                        text: x.reply?.text.trimmingCharacters(in: .whitespacesAndNewlines) ?? question, at: x.at, asked: lines.first?.at)
             b.question = x.reply?.kind == "ask" ? x.reply?.ask : nil
+            b.over = x.decision ? nil : over(x.reply, in: t)
             b.picked = picks.intersection(lines.map(\.id))
             b.status = closed ? "acknowledged" : x.status
             if b.status == "acknowledged" { b.did = did(x.reply, in: t) }
@@ -245,14 +246,22 @@ enum OrgThreadItems {
     }
 
     /// What he did on the node's message `r`: his words in place of an option are a reply (the server stores
-    /// both as his answer, at the time of his message). Nil: a plain Acknowledge, or nothing.
+    /// both as his answer, at the time of his message). One he answered on another card has no message of his here:
+    /// the option is the question's own record. Nil: a plain Acknowledge, or nothing.
     static func did(_ r: OrgThreadReply?, in t: OrgThread) -> OrgStatusWords.Did? {
         guard let r, let acted = r.acted else { return nil }
         if acted.how == "reply" { return .replied }
         guard acted.how == "choice" else { return nil }
-        guard let said = t.messages.first(where: { $0.at == acted.at })?.text else { return .chose(nil) }
+        guard let said = t.messages.first(where: { $0.at == acted.at })?.text else { return .chose(acted.pick?.label) }
         // An option takes the words he typed with it: they stand under it in his message.
         return r.options?.first { said == $0 || said.hasPrefix("\($0)\n") }.map { .chose($0) } ?? .replied
+    }
+
+    /// Why the question of `r` asks him no more, in the web's words (request-decided.ts `over`): the server's one
+    /// sentence, on one he answered elsewhere the card and his choice, on one the agent took back its reason.
+    private static func over(_ r: OrgThreadReply?, in t: OrgThread) -> String? {
+        guard let r, let why = r.voidWhy?.trimmingCharacters(in: .whitespacesAndNewlines), !why.isEmpty else { return nil }
+        return "\(r.kind == "ask" && did(r, in: t) != nil ? OrgStatusWords.reason : OrgStatusWords.noLongerAsked): \(why)"
     }
 
     /// His messages that are an option of the decision right before them, to the letter: `did` says them on it

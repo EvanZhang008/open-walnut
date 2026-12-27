@@ -69,6 +69,42 @@ final class OrgDecisionStagesTests: XCTestCase {
         XCTAssertNil(try XCTUnwrap(OrgThreadItems.boxes(t, decides: true)?.decision).asks(on: t))
     }
 
+    /// He answered it on another card: this one says so, what he chose and where, asks nothing and has no key to press.
+    func testAQuestionAnsweredOnAnotherCardSaysSoHere() throws {
+        for (name, card, before, after, pick, question, line) in [
+            ("2a", "other", "asked", "after-his-pick", "Wire", "Wire or wood for the fence?", #"Reason: You answered this on "Spring budget": Wire."#),
+            ("2c", "above", "asked", "after-his-answer-below", "Repair", "New pump or repair the old one?", #"Reason: You answered this on "The well" of "Water at the well": Repair."#),
+        ] {
+            let was = try row(name, card, before), now = try row(name, card, after)
+            XCTAssertNil(try XCTUnwrap(OrgThreadItems.boxes(was, decides: true)?.decision).over, "\(name): it says why it is over while it waits")
+            let b = try XCTUnwrap(OrgThreadItems.boxes(now, decides: now.state == "needs"))
+            XCTAssertNil(b.decision, "\(name): it asks him still")
+            let all = b.open + b.earlier, box = try XCTUnwrap(all.first { $0.over != nil }, "\(name): nothing says he answered it")
+            XCTAssertEqual(box.over, line)
+            XCTAssertEqual(box.did, .chose(pick), name)
+            XCTAssertEqual(box.asks(on: now), question, name)
+            XCTAssertFalse(all.contains { $0.ack != nil }, "\(name): a key on a card that has nothing for him")
+        }
+        // The card he picked on says it by his choice alone.
+        let picked = try XCTUnwrap(OrgThreadItems.boxes(try row("2a", "picked", "after-his-pick"), decides: false))
+        XCTAssertFalse((picked.open + picked.earlier).contains { $0.over != nil })
+    }
+
+    /// The same row as the server keeps one the agent took back: its reason, never his answer.
+    func testAQuestionTakenBackSaysWhy() throws {
+        var t = try row("2a", "other", "after-his-pick")
+        t.opener?.replies = OrgThreadReplies((t.opener?.replies?.list ?? []).map { r in
+            guard r.voidWhy != nil else { return r }
+            var r = r
+            r.acted = .init(at: r.at, how: "legacy")
+            r.voidWhy = "The deer are gone"
+            return r
+        })
+        let b = try XCTUnwrap(OrgThreadItems.boxes(t, decides: false)), box = try XCTUnwrap((b.open + b.earlier).first { $0.over != nil })
+        XCTAssertEqual(box.over, "No longer asked: The deer are gone")
+        XCTAssertNil(box.did)
+    }
+
     /// The card `name` of a case as the phone reads it at `stage`.
     private func row(_ caseName: String, _ name: String, _ stage: String) throws -> OrgThread {
         let cases = try ThreadDecisionStages.json.split(separator: "\n").map {
