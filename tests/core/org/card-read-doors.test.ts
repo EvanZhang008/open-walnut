@@ -2,15 +2,12 @@
  * Every door that hands agent words to the user as an ask reads the card it hands him
  * (src/core/org/card-whole.ts readCardAtDoor: by meaning, and it only tells), and hands the checks of
  * fields (user_kind, options) the card's parts. Class guards, read from the source: a new door that hands
- * him a card and reads nothing fails here until it does, or says why. The last block is the one read
- * that asks a session again: its turn-end ask lines (src/core/sessions/unclear-ask.ts).
+ * him a card and reads nothing fails here until it does, or says why.
  * No door reads the words of a card for a phrase (2026-12-23, the user: no checks that look for words).
  */
 import { describe, it, expect } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
-import { FOR_USER_PROMPT, readStatusReport } from '../../../src/core/session-hooks/builtins.js'
-import { __resetUnclearAsk, askAgainIfUnclear, askCardText, judgeAskCard, setAskJudgeOverride, turnEndAskProblem, unclearAskRetry } from '../../../src/core/sessions/unclear-ask.js'
 
 const SRC = path.resolve(__dirname, '../../../src')
 const files = (dir: string): string[] => fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
@@ -167,104 +164,5 @@ describe('every door that hands him a card reads it', () => {
     expect(route).not.toMatch(/unclear/i)
     // The links check never refuses (the leader answers a worker's question first).
     expect(src('ops/link-check.ts')).not.toMatch(/permissionDecision/)
-  })
-})
-
-describe('the turn-end ask is read as a newcomer reads it, and asked again at most once', () => {
-  const report = (ask: string, ask_more = '') => ({ state: 'needs' as const, at: '2026-11-21T09:00:00.000Z', ask, ask_more, ask_options: [{ label: 'I pressed Touch ID and clicked Done' }] })
-  const CLICK = 'In the Browser view click Take over, confirm with Touch ID, then click Done, ok?'
-
-  it('its fixes go back to the session; PASS, an error or an answer with no fix lines pass', async () => {
-    let seen = ''
-    setAskJudgeOverride(async (card) => { seen = card; return '- Say what the Browser view is and attach a screenshot of the Take over button' })
-    try {
-      expect(await turnEndAskProblem(report(CLICK, 'The shop keeps 293 old passwords'))).toMatch(/could not answer it from the card\. Fix: - Say what the Browser view is/)
-      expect(seen).toBe(askCardText(report(CLICK, 'The shop keeps 293 old passwords')))
-      // The same ask already stored is not judged again (a quiet turn asks the same).
-      expect(await turnEndAskProblem(report(CLICK), CLICK)).toBeNull()
-      setAskJudgeOverride(async () => 'PASS')
-      expect(await turnEndAskProblem(report('Restart the Mac now to finish the update? It takes 5 minutes.'))).toBeNull()
-      setAskJudgeOverride(async () => { throw new Error('no model') })
-      expect(await judgeAskCard('Question: x')).toBeNull()
-      setAskJudgeOverride(async () => 'It looks fine to me.')
-      expect(await judgeAskCard('Question: x')).toBeNull()
-    } finally { setAskJudgeOverride(null) }
-  })
-
-  it('no words alone send an ask back: with no model, any ask goes as written', async () => {
-    setAskJudgeOverride(async () => { throw new Error('no model') })
-    try { for (const ask of ['Put it here, ok?', 'Go ahead with this plan?', 'OK?']) expect(await turnEndAskProblem(report(ask)), ask).toBeNull() } finally { setAskJudgeOverride(null) }
-  })
-
-  it('a second miss is kept: the rewrite is never judged, and the same ask is not sent back twice', async () => {
-    __resetUnclearAsk()
-    let asked = 0, judged = 0
-    setAskJudgeOverride(async () => { judged++; return '- Say what the Browser view is' })
-    const run = () => askAgainIfUnclear({ sessionId: 's-1', taskId: 't-1', report: report(CLICK), answer: '', prompt: 'PROMPT', ask: async () => { asked++; return 'again' }, read: () => report('Click Take over in it, ok?') })
-    try {
-      expect((await run()).ask).toBe('Click Take over in it, ok?')
-      expect((await run()).ask).toBe(CLICK)
-      expect([asked, judged]).toEqual([1, 1])
-    } finally { setAskJudgeOverride(null); __resetUnclearAsk() }
-  })
-
-  // 2026-12-26: a rewrite was kept whenever it parsed, so one with its kind left out became a wait on the lead, or a
-  // result to read, and the question he was about to see was gone.
-  const WATER = 'FOR_USER_ASK: Water the ferns by hand while the pump is out?'
-  const KIND = 'FOR_USER_ASK_OWN: user_own: it is his garden'
-  const secondAnswer = async (lines: string[]) => {
-    __resetUnclearAsk()
-    let kept = ''
-    setAskJudgeOverride(async () => '- Say what the Browser view is')
-    try {
-      const first = report(CLICK)
-      const got = await askAgainIfUnclear({ sessionId: 's-1', taskId: 't-1', report: first, answer: '', prompt: 'PROMPT', ask: async () => lines.join('\n'), read: (a) => readStatusReport(a) as never, onRewrite: (a) => { kept = a } })
-      return { first, got: got as import('../../../src/core/user-status.js').StatusReport, kept }
-    } finally { setAskJudgeOverride(null); __resetUnclearAsk() }
-  }
-
-  it.each([
-    ['its ask names no kind', ['FOR_USER_STATE: needs-you', WATER]],
-    ['its ask names a kind there is none of', ['FOR_USER_STATE: needs-you', WATER, 'FOR_USER_ASK_OWN: gardening']],
-    ['it needs him and leaves its question out', ['FOR_USER_STATE: needs-you', 'FOR_USER_ASK: none', KIND]],
-    ['it waits and does not say on what', ['FOR_USER_STATE: waiting', WATER, KIND]],
-    ['it waits on him, with no question', ['FOR_USER_STATE: waiting', 'FOR_USER_WAITING_ON: you: say when']],
-    ['it waits on something of no known kind', ['FOR_USER_STATE: waiting', 'FOR_USER_WAITING_ON: the ferns']],
-    ['it waits on a time', ['FOR_USER_STATE: waiting', 'FOR_USER_WAITING_ON: time: tomorrow at nine']],
-    ['it waits on something other', ['FOR_USER_STATE: waiting', 'FOR_USER_WAITING_ON: other: the ferns']],
-    ['it holds no state', [WATER, KIND]],
-  ])('the first question stays when the second answer cannot be read: %s', async (_shape, lines) => {
-    const { first, got, kept } = await secondAnswer(lines)
-    expect(got).toBe(first)
-    expect(kept).toBe('')
-  })
-
-  it.each([
-    ['a readable question', ['FOR_USER_STATE: needs-you', WATER, KIND], { state: 'needs', ask: 'Water the ferns by hand while the pump is out?' }],
-    ['a wait on its lead', ['FOR_USER_STATE: waiting', 'FOR_USER_WAITING_ON: lead: the merge'], { state: 'waiting', waiting_kind: 'lead' }],
-    ['an ask addressed to its lead', ['FOR_USER_STATE: needs-you', 'FOR_USER_ASK: lead: merge the pump change'], { state: 'waiting', waiting_kind: 'lead' }],
-    ['a wait outside', ['FOR_USER_STATE: waiting', 'FOR_USER_WAITING_ON: outside: the pump delivery'], { state: 'waiting', waiting_kind: 'outside' }],
-    ['its own work', ['FOR_USER_STATE: working', 'FOR_USER_NOW: planting'], { state: 'working' }],
-    ['done', ['FOR_USER_STATE: done'], { state: 'done' }],
-  ])('a second answer that says plainly what it is replaces the first: %s', async (_shape, lines, want) => {
-    const { got, kept } = await secondAnswer(lines)
-    expect(got).toMatchObject(want)
-    expect(kept).toBe(lines.join('\n'))
-  })
-
-  it('the retry names the reason and asks every line again', () => {
-    expect(unclearAskRetry('PROMPT', 'Not shown to the user: X.')).toMatch(/^PROMPT\n\nYour FOR_USER_ASK was not shown to the user\. Not shown to the user: X\. Answer every line again/)
-  })
-
-  it('every reader of the status lines, and every place that asks for them, hands the ask to the read', () => {
-    for (const { f, s } of all) {
-      const reads = [...s.matchAll(/=\s*(?:statusOwned \? null : )?readStatusReport\(/g)].length
-      if (!reads) continue
-      expect([...s.matchAll(/askAgainIfUnclear\(/g)].length, `${f}: ${reads} status read(s), each needs askAgainIfUnclear`).toBe(reads)
-    }
-    const askers = all.filter(({ s }) => /requestTurnCompleteSelfReport\(/.test(s) && /FOR_USER_PROMPT/.test(s))
-    expect(askers.map((a) => a.f).sort()).toEqual(['core/session-hooks/builtins.ts', 'core/sessions/status-question.ts'])
-    for (const { f, s } of askers) expect(s, f).toMatch(/askAgainIfUnclear\(/)
-    expect(FOR_USER_PROMPT).toContain('FOR_USER_ASK_OPTIONS:')
   })
 })

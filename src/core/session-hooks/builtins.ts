@@ -482,8 +482,8 @@ ${withStatus ? FOR_USER_PROMPT : ''}${opts?.memory ? agentMemoryPrompt(opts.memo
  *  missing this list makes the new label bleed into the previous field. */
 /** The four lines every task's status is shown from (src/core/user-status.ts). The user reads
  *  them on the Board, the Org page and the phone, so the plain-words rule is the point. */
-/** The summary fallback's second question about an unclear ask: short, its recap and phase wait on it. */
-const UNCLEAR_ASK_TIMEOUT_MS = 60_000;
+/** The summary fallback's second question about an ask (org/own-card-asks.ts): short, its recap and phase wait on it. */
+const ASK_AGAIN_TIMEOUT_MS = 60_000;
 
 export const FOR_USER_PROMPT = `Then these lines on how this task stands FOR THE USER, who reads them on their board without opening the session. Plain words a non-engineer understands: no codenames, abbreviations, ticket or test-run labels, commit hashes, file names or internal ids; one short sentence each.
 FOR_USER_STATE: one of needs-you | working | waiting | done. First: when this turn answered the user's message or showed them something to read (an answer, a walkthrough, a result they asked for) and the task is not finished, it is needs-you, whatever the task waits on next; say that wait in FOR_USER_NEXT. A turn your wait clock or a trigger woke that only checked and found nothing new for the user (routine progress they did not ask to hear) shows them nothing: it is waiting (on what it still waits for) or working. needs-you also when the next move is the user's: something only they can give (input, a file or text to paste, a review, a decision, an approval, a login, an action on their device), even with no rush; a wait on the user is ALWAYS needs-you, never waiting (waiting takes the task off their list). A question for your lead or another task is waiting, not needs-you; so is a failure of the machine (a full disk, a Walnut restart, a lost connection to a host): that is waiting on machine, which Walnut and your lead retry once it clears. working while the task's own work goes on: you carry on by yourself right now, or a build, test run, CI run, deploy or land of your own change, or a subagent of yours, runs and you act on it when it ends (a background command, a trigger you armed on it or your wait clock brings you back). The work is not finished, so it is working even while your session sits idle; never park the task on it (no wait:true, no phase=WAITING: arm its watch with watches:"own"); say what runs in FOR_USER_NOW. waiting ONLY when nothing of this turn is for the user to read and the task is really blocked outside its own work: on a person (a CR or PR review, an approval, a Slack or mail reply), another team's pipeline, another task or your lead, or a time you were told to wait for; arm a trigger on it. done when what the task asked for is finished.
@@ -1063,7 +1063,6 @@ export async function runTriage(p: OnTurnCompletePayload, opts: { final?: boolea
 
     let existingNote = '';
     let promptedTitle = '';
-    let prevStatusAsk: string | undefined;
     let links: { kind: string; target: string; name: string; user: boolean }[] = [];
     let taskPhase = '';
     let selfReport = '';
@@ -1085,7 +1084,6 @@ export async function runTriage(p: OnTurnCompletePayload, opts: { final?: boolea
         const taskRow = await getTask(taskId);
         existingNote = (taskRow.note ?? '').trim();
         promptedTitle = (taskRow.title ?? '').trim();
-        prevStatusAsk = taskRow.status_report?.ask;
         const { linkTagViews } = await import('../link-tags.js');
         const auto = new Set(taskRow.auto_links ?? []);
         links = linkTagViews(taskRow.tags, taskRow.link_names).map((v) => ({ kind: v.kind, target: v.target, name: v.name, user: !auto.has(v.target) }));
@@ -1311,18 +1309,14 @@ export async function runTriage(p: OnTurnCompletePayload, opts: { final?: boolea
     // (a1b) The task's status for the user (FOR_USER_*): what the Board, the Org page and the
     // phone show, derived together with live facts in src/core/user-status.ts.
     let statusReport = statusOwned ? null : readStatusReport(selfReport);
-    // An ask the user could not read on its own is asked once more, as the status question does (unclear-ask.ts).
+    // An ask put beside a card of its own threads that waits on him is asked once more, as the status question does (org/own-card-asks.ts).
     if (statusReport) {
-      const [{ askAgainIfUnclear }, { buildStatusPrompt }] = await Promise.all([import('../sessions/unclear-ask.js'), import('../sessions/status-question.js')]);
+      const [{ askAgainBesideOwnCard }, { buildStatusPrompt }] = await Promise.all([import('../org/own-card-asks.js'), import('../sessions/status-question.js')]);
       const lang = nonEnglishUiLanguage(uiLanguage);
-      let said = selfReport;
-      const again = { sessionId: p.sessionId, taskId,
+      statusReport = (await askAgainBesideOwnCard({ sessionId: p.sessionId, taskId, report: statusReport, answer: selfReport,
         prompt: buildStatusPrompt(FOR_USER_PROMPT, promptedTitle, lang ? uiLanguageName(lang) : undefined),
-        ask: (q: string) => sessionRunner.requestTurnCompleteSelfReport(p.sessionId, q, UNCLEAR_ASK_TIMEOUT_MS), read: readStatusReport,
-        turnRunning: () => sessionRunner.isTurnRunning(p.sessionId) };
-      statusReport = await askAgainIfUnclear({ ...again, report: statusReport, answer: selfReport, prevAsk: prevStatusAsk, onRewrite: (a) => { said = a; } });
-      // Nor is one put beside a card of its own threads that waits on him, as the status question asks (org/own-card-asks.ts).
-      statusReport = (await (await import('../org/own-card-asks.js')).askAgainBesideOwnCard({ ...again, report: statusReport, answer: said })).report;
+        ask: (q: string) => sessionRunner.requestTurnCompleteSelfReport(p.sessionId, q, ASK_AGAIN_TIMEOUT_MS), read: readStatusReport,
+        turnRunning: () => sessionRunner.isTurnRunning(p.sessionId) })).report;
     }
     // (a1d) Its own MEMORY.md: the entry or rewrite it gave, under the row lock, within the limit
     // (sessions/agent-memory.ts). A rewrite of a file that changed since the ask is skipped.

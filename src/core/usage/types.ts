@@ -32,7 +32,7 @@ export type UsageSource =
   | 'host-learning' // what a host is used for, learned from its sessions
   | 'privacy-check' // whether a new task is private before its first push to an outside service
   | 'outbound-check' // whether a post or mail about to leave reads as a personal matter (core/outbound)
-  | 'ask-check' // whether a task's ask reads on its own before the user sees it (core/sessions/unclear-ask.ts)
+  | 'ask-check' // retired: older rows only (whether a task's ask read on its own, removed 2026-12-27)
   | 'thread-join-check' // whether a message joined to a thread by timing is that thread's subject (core/org/thread-join-check.ts)
   | 'same-ask-meaning' // whether a new ask of the user is a decision his team already asks him, in other words (core/same-ask-meaning.ts)
   | 'thread-answered-check' // past kind: whether a node's reply answered a question of his (the answered check, removed 2026-12-19 with threads_each_question); old usage records carry it

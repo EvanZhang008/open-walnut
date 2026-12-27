@@ -66,8 +66,7 @@
  * The turn-end door (sessions/status-question.ts, a task's status answer and an org node's question in
  * its chat alike: a node's question is its status answer) cannot refuse, the session's words at its
  * turn end are its report. So a NEW ask there that repeats one is not stored at once: the session is
- * asked the status lines once more with the same line (askAgainIfRepeat, the way an ask he could not
- * read is asked again, unclear-ask.ts), and its second answer is kept: no ask when his answer covers
+ * asked the status lines once more with the same line (askAgainIfRepeat), and its second answer is kept: no ask when his answer covers
  * it, the same ask when it is another decision. That question is a side question for a native
  * session and never enters its conversation, so a session that left the ask out is then told in its
  * conversation where he answered, once its report is stored (a Walnut note that starts a turn while

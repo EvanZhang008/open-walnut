@@ -412,21 +412,15 @@ export async function askStatus(taskId: string, sessionId: string, turnEndedMs: 
     let read = readStatusReport(answer);
     // What the session is told once its report is stored (ask-repeat.ts: an ask he answered, left out when asked again).
     let afterStore: (() => Promise<void>) | undefined;
-    // An ask the user could not read on its own is asked once more, with what to fix (unclear-ask.ts).
     if (read) {
-      const { askAgainIfUnclear } = await import('./unclear-ask.js');
-      // Its thread lines stay the first answer's: the second question is about the ask.
-      let said = answer;
-      read = await askAgainIfUnclear({ sessionId, taskId, report: read, answer, prompt, prevAsk: task.status_report?.ask,
-        ask: (p) => sessionRunner.requestTurnCompleteSelfReport(sessionId, p, STATUS_TIMEOUT_MS), read: readStatusReport,
-        turnRunning: () => sessionRunner.isTurnRunning(sessionId), onRewrite: (a) => { said = a; } });
-      // Nor is one put beside a card of its own threads that waits on him: it says which it is (org/own-card-asks.ts).
-      const own = await (await import('../org/own-card-asks.js')).askAgainBesideOwnCard({ sessionId, taskId, report: read, answer: said, prompt,
+      // An ask put beside a card of its own threads that waits on him is asked once more: it says which it is
+      // (org/own-card-asks.ts). Its thread lines stay the first answer's: the second question is about the ask.
+      const own = await (await import('../org/own-card-asks.js')).askAgainBesideOwnCard({ sessionId, taskId, report: read, answer, prompt,
         ask: (p) => sessionRunner.requestTurnCompleteSelfReport(sessionId, p, STATUS_TIMEOUT_MS), read: readStatusReport, turnRunning: () => sessionRunner.isTurnRunning(sessionId) });
-      read = own.report; said = own.lines ?? said;
+      read = own.report;
       // An ask that repeats a decision he answered on a card elsewhere is asked once more too, with
       // where he answered and what he chose (ask-repeat.ts, experiment asks_once_across_org).
-      const again = await (await import('../ask-repeat.js')).askAgainIfRepeat({ sessionId, taskId, report: read, answer: said, prompt, prev: task.status_report,
+      const again = await (await import('../ask-repeat.js')).askAgainIfRepeat({ sessionId, taskId, report: read, answer: own.lines ?? answer, prompt, prev: task.status_report,
         ask: (p) => sessionRunner.requestTurnCompleteSelfReport(sessionId, p, STATUS_TIMEOUT_MS), read: readStatusReport,
         midTurn: askedMidTurn, turnRunning: () => sessionRunner.isTurnRunning(sessionId), inConversation: !sideOnly });
       // Given while a turn runs: not stored, that turn's own end is asked and checked.

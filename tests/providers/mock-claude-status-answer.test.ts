@@ -13,7 +13,6 @@ import path from 'node:path'
 import { sideQuestionAnswer } from './mock-claude-side-answer.mjs'
 import { FOR_USER_PROMPT, buildSelfReportPrompt, readStatusReport } from '../../src/core/session-hooks/builtins.js'
 import { buildStatusPrompt } from '../../src/core/sessions/status-question.js'
-import { unclearAskRetry } from '../../src/core/sessions/unclear-ask.js'
 
 const ROOT = path.resolve(import.meta.dirname, '../..')
 
@@ -24,9 +23,6 @@ const STATUS_PROMPTS: Record<string, Array<[string, () => string]>> = {
   ],
   'src/core/session-hooks/builtins.ts': [
     ['the summary with the status lines', () => buildSelfReportPrompt('', 'Fixture task', { status: true })],
-  ],
-  'src/core/sessions/unclear-ask.ts': [
-    ['the unclear-ask retry', () => unclearAskRetry(buildStatusPrompt(FOR_USER_PROMPT, 'Fixture task'), 'It named no kind.')],
   ],
 }
 /** Files that name FOR_USER_PROMPT without building a question from it. */
@@ -63,7 +59,6 @@ describe('the mock CLI answers the status lines wherever Walnut asks for them', 
       }
     }
     walk(path.join(ROOT, 'src'))
-    // unclear-ask.ts rebuilds a prompt its caller passes in, so it never names the constant.
     const missing = files.filter((f) => !STATUS_PROMPTS[f] && !NOT_A_QUESTION.has(f))
     expect(missing, 'list each new prompt in STATUS_PROMPTS so the mock is checked against it').toEqual([])
   })

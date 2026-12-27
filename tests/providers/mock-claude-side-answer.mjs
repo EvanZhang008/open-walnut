@@ -47,7 +47,7 @@ export function sideQuestionAnswer(q) {
   const caption = q.match(/^Caption YOUR change to `([^`]+)`/);
   if (caption) return `Updates \`${caption[1]}\`.`;
   // Every question that asks for the status lines (FOR_USER_PROMPT: the turn-end status question,
-  // the summary when it carries them, the unclear-ask retry) gets them. Echoing a title there left
+  // the summary when it carries them, a question asked again) gets them. Echoing a title there left
   // every fixture turn reading "Waiting: its report on the turn that just ended" for the summary's
   // whole quiet window (2026-11-23: two browser specs' hand-back checks red for weeks).
   const threads = rewordedThreadLines(q);

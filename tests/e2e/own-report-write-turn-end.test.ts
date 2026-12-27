@@ -60,7 +60,6 @@ describe('a line the task wrote itself in its turn', () => {
     const fake = { sessionId: SID, askSideQuestion: vi.fn(async () => ANSWER), detach: () => {}, kill: () => {}, get active() { return false } }
     ;(sessionRunner as unknown as { sessions: Map<string, unknown> }).sessions.set(SID, fake)
     expect(await askStatus(taskId, SID, end)).toBe(true)
-    // The unclear-ask check may ask once more (unclear-ask.ts); the own write stands either way.
     expect(fake.askSideQuestion).toHaveBeenCalled()
 
     const t = await getTask(taskId)
