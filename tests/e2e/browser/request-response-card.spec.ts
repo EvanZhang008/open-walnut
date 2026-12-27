@@ -785,8 +785,9 @@ for (const w of WIDTHS) {
       await expect(options.locator('[data-chosen="true"]')).toHaveText('Wait until Monday')
       await still(page, other, name, w)
     }
+    // Under his eyes it stays as it stood, greyed; drawn anew it is the kept answer.
+    await same(other.getByTestId('org-thread-options'), '12-twin-live')
     const made = other.getByTestId('org-thread-decided-options')
-    await same(made, '12-twin-live')
 
     await openCard(page, w, there.id)
     await expect(other.getByTestId('org-thread-box-line')).toContainText('Chose Wait until Monday')
