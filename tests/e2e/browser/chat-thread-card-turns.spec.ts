@@ -30,7 +30,7 @@ const REST = 'The second bed takes ten minutes more.'
 const made: string[] = []
 const gates = gatesOf(STAMP)
 let release: RestoreServerFlags | null = null
-// In order: each turns the server's own switches for its walk, and one beside it would read the other's.
+// In order: each turns the server's own switches for its walk.
 test.describe.configure({ mode: 'default' })
 
 test.beforeAll(async ({ request }) => {
@@ -87,9 +87,11 @@ async function heldDecision(page: Page, title: string, gate: string, after: stri
   await say(['<walnut-card open="{thread}"/>', HOSE, '<walnut-card thread="{thread}" state="answered" title="Tulip bulbs" latest="They came this morning"/>'], await open(`${gate}1`), 'are the bulbs here?')
   await expect(cards.first()).toHaveAttribute('data-foot', 'ack', { timeout: 90_000 })
   const id = (await cards.first().getAttribute('data-thread-id'))!
-  const line = `<walnut-card thread="${id}" state="needs" ask="Which day do we plant the bulbs?" options="1 November; 15 November" kind="user_own" why="only you know your free days" latest="Pick a planting day"/>`
+  // Its own question: one he answered on another card is not asked again, in any task of his.
+  const ask = `Which day do we plant the ${gate} bulbs?`
+  const line = `<walnut-card thread="${id}" state="needs" ask="${ask}" options="1 November; 15 November" kind="user_own" why="only you know your free days" latest="Pick a planting day"/>`
   const last = await open(`${gate}2`, false)
-  await say([`<walnut-card open="${id}"/>`, 'Which day do we plant the bulbs? The soil is ready on both. Once you pick, I plant them that morning.', line, '', `Next [[gate]] ${REST}`, ...after.map((l) => l.replaceAll('{it}', id))], last, 'when do we plant them?')
+  await say([`<walnut-card open="${id}"/>`, `${ask} The soil is ready on both. Once you pick, I plant them that morning.`, line, '', `Next [[gate]] ${REST}`, ...after.map((l) => l.replaceAll('{it}', id))], last, 'when do we plant them?')
   await expect(cards).toHaveCount(2, { timeout: 90_000 })
   const card = cards.nth(1)
   const choices = card.getByTestId('org-answer-option').filter({ visible: true })
@@ -370,7 +372,7 @@ test('a choice that did not reach the agent, thrown away: the card asks him agai
   await expect(discard).toBeVisible({ timeout: 90_000 })
   await page.reload()
   // The turns before it are folded away then: his card is the one that asks this, no longer the second one.
-  const again = cards.filter({ hasText: 'Which day do we plant the bulbs?' }), options = again.getByTestId('org-answer-option').filter({ visible: true })
+  const again = cards.filter({ hasText: /Which day do we plant the \S+ bulbs\?/ }), options = again.getByTestId('org-answer-option').filter({ visible: true })
   await expect(again.getByTestId('lost-choice-discard'), 'after a reload too').toBeVisible({ timeout: 60_000 })
   await expect(again).toContainText('Not delivered')
   await expect(again).not.toContainText('Chose')
@@ -393,7 +395,7 @@ test('a press on a card\'s title opens that thread\'s card under the row above t
   await card.getByTestId('chat-thread-card-title').click()
   await expect(float).toBeVisible()
   await expect(float).toContainText('Tulip bulbs')
-  await expect(float).toContainText('Which day do we plant the bulbs?')
+  await expect(float).toContainText(/Which day do we plant the \S+ bulbs\?/)
   // Pressed again after it was closed, it opens again.
   await page.keyboard.press('Escape')
   await expect(float).toHaveCount(0)
