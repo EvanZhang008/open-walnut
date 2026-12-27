@@ -150,10 +150,10 @@ describe('no card kind draws its head line again as a box\'s opening', () => {
   it('a latest its decision box draws whole: the head takes the next line, never the box\'s question', () => {
     const t = { title: 'Compost order', state: 'needs', ask: 'Order 180 litres of compost or 240?', reply: 'Two sizes fit the bed.', latest: 'Waiting on your pick of the compost size', latest_at: LATEST_AT }
     const boxes = { decision: { text: 'Waiting on your pick of the compost size' }, open: [] }
-    expect(headTldrOf(t, { drawn: drawnOnNodeCard({ boxes, decision: {}, question: t.ask }), desc: DESC })).toBe('Two sizes fit the bed.')
-    expect(headTldrOf(t, { drawn: drawnOnPoppedCard({ ask: null, boxes, question: t.ask }), desc: DESC })).toBe('Two sizes fit the bed.')
+    expect(headTldrOf(t, { drawn: drawnOnNodeCard({ boxes, decision: {}, questions: [t.ask] }), desc: DESC })).toBe('Two sizes fit the bed.')
+    expect(headTldrOf(t, { drawn: drawnOnPoppedCard({ ask: null, boxes, questions: [t.ask] }), desc: DESC })).toBe('Two sizes fit the bed.')
     // With nothing else left: no line.
-    expect(headTldrOf({ ...t, reply: undefined }, { drawn: drawnOnNodeCard({ boxes, decision: {}, question: t.ask }), desc: DESC })).toBe(null)
+    expect(headTldrOf({ ...t, reply: undefined }, { drawn: drawnOnNodeCard({ boxes, decision: {}, questions: [t.ask] }), desc: DESC })).toBe(null)
   })
 })
 

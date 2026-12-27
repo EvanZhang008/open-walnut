@@ -98,7 +98,7 @@ const CASES: Kind[] = [
   { kind: 'node card, a CJK title its ask holds with new words', t: { title: '\u6d47\u82d7\u5e8a\u7684\u6c34\u91cf', state: 'needs', ask: '\u4eca\u665a\u6d47\u82d7\u5e8a\u7684\u6c34\u91cf\u5417' }, drawn: drawnOnNodeCard({}), line: '\u4eca\u665a\u6d47\u82d7\u5e8a\u7684\u6c34\u91cf\u5417' },
   // The user's correction of 2026-12-18: the thread's own latest, always, whatever the boxes say.
   { kind: 'node card, its own latest over an ask and boxes', t: { title: 'Compost order', state: 'needs', ask: 'Order 180 litres of compost or 240?', reply: 'Two sizes fit the bed.', latest: 'Waiting on your pick of the compost size' },
-    drawn: drawnOnNodeCard({ latest: 'Waiting on your pick of the compost size', boxes: { decision: { text: 'Waiting on your pick of the compost size' }, open: [] }, decision: {}, question: 'Order 180 litres of compost or 240?' }), line: 'Two sizes fit the bed.' },
+    drawn: drawnOnNodeCard({ latest: 'Waiting on your pick of the compost size', boxes: { decision: { text: 'Waiting on your pick of the compost size' }, open: [] }, decision: {}, questions: ['Order 180 litres of compost or 240?'] }), line: 'Two sizes fit the bed.' },
   // 2026-12-19 (head-line-box-echo-guard.test.ts): a latest its box draws whole gives way to the next of its chain; a latest beside other words stays.
   { kind: 'node card, its own latest over an ask and a box that says more', t: { title: 'Compost order', state: 'needs', ask: 'Order 180 litres of compost or 240?', reply: 'Two sizes fit the bed.', latest: 'Waiting on your pick of the compost size' },
     drawn: drawnOnNodeCard({ boxes: { decision: { text: 'Two sizes fit the bed.' }, open: [] }, decision: {} }), line: 'Waiting on your pick of the compost size' },
@@ -160,7 +160,7 @@ describe('every card kind hands its head the words it draws', () => {
     const chat = read('web/src/components/sessions/chat-thread-card.tsx')
     expect(chat).toContain('<CardHeadName t={t} drawn={headDrawn} desc={headDesc} line={headLine} />')
     // Its words while drawn (none while its fold is shut, review r1 of 2026-12-19).
-    expect(chat).toContain('const headDrawn = drawnOnChatCard({ words: wordsDrawn, description: !folded && !light ? description?.text : null });')
+    expect(chat).toContain('const headDrawn = drawnOnChatCard({ words: wordsDrawn, description: !folded && !light ? description?.text : null, questions: t && decides ? questionsDrawn(t, !t.heldAsk, t.heldAsk?.ask) : [] });')
   })
   it('no CardHeadName anywhere without its card\'s drawn words, made by its kind\'s helper', () => {
     const dirs = ['web/src/components/org', 'web/src/components/sessions']

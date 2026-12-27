@@ -169,8 +169,8 @@ function shapeAnswer(req: Request, res: Response, work: Work5): void {
   const kind = header(req, CALLER_KIND_HEADER)
   const drawn = !header(req, 'x-walnut-caller-sid') && (!kind || kind === 'person') && replyIsCardNow()
   // One reply is one text to him, its newest (thread-one-wording.ts): said so before its Requests are made of it and it is judged.
-  const kept = (body: unknown) => (his ? onThreads(withoutFullTold(body), newestWords) : withoutFullTold(body))
-  res.json = (body: unknown) => json(drawn ? drawnBody(kept(body)) : kept(body))
+  const worded = (body: unknown) => (his ? onThreads(body, newestWords) : body)
+  res.json = (body: unknown) => json(drawn ? drawnBody(withoutFullTold(worded(body))) : withoutFullTold(worded(body)))
 }
 
 /**
