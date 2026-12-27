@@ -42,6 +42,7 @@ describe('shutdownCheckApplies', () => {
     for (const over of [
       { archived: true }, { taskId: undefined }, { type: 'triage' },
       { status_changed_by: 'user' }, { stopRequest: { id: 'r1', requestedAt: 'x', state: 'pending' } },
+      { personStop: { id: 'ps-1', at: '2026-11-04T20:20:00Z', by: 'person', how: 'turn' } },
       { status_reason: 'remote_unreachable' },
       { status_reason: 'expected_teardown' }, { status_reason: 'idle_timeout' },
       { status_reason: 'user_stopped' }, { status_reason: 'user_terminated' },

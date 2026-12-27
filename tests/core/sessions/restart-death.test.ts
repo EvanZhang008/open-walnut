@@ -92,6 +92,14 @@ describe('restartWitness', () => {
     expect(restartWitness(rec({ archived: true }), 'reconnect', null, NOW)).toBeNull()
   })
 
+  it('never a session a person stopped and has not spoken to since', () => {
+    const stop = { id: 'ps-1', at: '2026-11-04T20:20:00Z', how: 'turn' } as const
+    for (const how of ['reconnect', 'report', 'boot'] as const) {
+      expect(restartWitness(rec({ personStop: { ...stop, by: 'person' } }), how, Date.parse('2026-11-04T20:26:00Z'), NOW), how).toBeNull()
+    }
+    expect(restartWitness(rec(), 'reconnect', null, NOW)).toBe('reconnect')
+  })
+
   // 2026-12-26: seven sessions of a rebooted host, each stopped once days before, were never taken on.
   it('a finished stop of an earlier life hides no death: the record keeps it for good', () => {
     for (const state of ['confirmed', 'failed'] as const) {

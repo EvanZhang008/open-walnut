@@ -21,6 +21,7 @@ import { _resetHostJudgedRunnerForTesting } from '../../src/providers/host-judge
 import { HOST_REFUSED_REASON, REDELIVER_MS, _waitingForTesting, handHeldToHost, redeliverWaitingFor } from '../../src/providers/host-judged-send.js'
 import { _resetJudgeOfForTesting, noteHostJudged } from '../../src/core/sessions/judge-of.js'
 import { _setActiveLeaderSideForTesting } from '../../src/core/session-channel/leader-boot.js'
+import { _resetPersonStopForTesting } from '../../src/core/sessions/person-stop.js'
 import { _resetHostSessionTasksForTesting } from '../../src/core/session-channel/leader-tasks.js'
 import { _resetRemoteJudgedSessionsForTesting } from '../../src/providers/remote-judged-session.js'
 import type { LeaderSide } from '../../src/core/session-channel/leader-side.js'
@@ -48,10 +49,10 @@ function fakeSide(start: Mode) {
   return { sent, state }
 }
 
-async function hostRow(sid = HOST_SID) {
+async function hostRow(sid = HOST_SID, over: Record<string, unknown> = {}) {
   await applyHanded({
     hostId: 'devbox', renames: [], cursor: { logId: 'L', seq: 1 },
-    rows: [{ sid, born: true, patch: { claudeSessionId: sid, taskId: '', project: 'p', host: 'devbox', judge: 'host', process_status: 'idle', startedAt: 'x', lastActiveAt: 'x', messageCount: 0 } }],
+    rows: [{ sid, born: true, patch: { claudeSessionId: sid, taskId: '', project: 'p', host: 'devbox', judge: 'host', process_status: 'idle', startedAt: 'x', lastActiveAt: 'x', messageCount: 0, ...over } }],
   })
   noteHostJudged(sid, 'devbox')
 }
@@ -62,6 +63,7 @@ beforeEach(async () => {
   _resetRemoteJudgedSessionsForTesting()
   _resetHostJudgedRunnerForTesting()
   _resetHostSessionTasksForTesting()
+  _resetPersonStopForTesting()
 })
 afterEach(async () => {
   vi.useRealTimers()
@@ -97,6 +99,26 @@ describe('a line that did not reach its host', () => {
     expect(await redeliverWaitingFor('devbox')).toBe(0)
     await settle(20)
     expect(side.sent).toHaveLength(2)
+  })
+
+  it("tells the host which person's stop the person's words ended here, whatever sends the lines", async () => {
+    const h = harness()
+    h.runner.init()
+    await h.runner.initialized
+    const stop = { id: 'ps-1', at: '2026-12-27T10:00:00Z', by: 'person' as const, how: 'turn' as const }
+    await hostRow(HOST_SID, { personStop: stop })
+    const { enqueueMessage } = await import('../../src/core/session-message-queue.js')
+    const { endPersonStop } = await import('../../src/core/sessions/person-stop.js')
+    const side = fakeSide('ok')
+    await enqueueMessage(HOST_SID, 'a note', { id: 'qm-ps-1', sentBy: 'agent' })
+    bus.emit(EventNames.SESSION_SEND, { sessionId: HOST_SID, message: 'a note' }, ['*'], { source: 'session' })
+    await vi.waitFor(() => expect(side.sent).toHaveLength(1))
+    expect(side.sent[0].body.personSpoke).toBeUndefined()
+    expect(await endPersonStop(HOST_SID, 'a test')).toBe(true)
+    await enqueueMessage(HOST_SID, 'go on', { id: 'qm-ps-2', sentBy: 'person' })
+    bus.emit(EventNames.SESSION_SEND, { sessionId: HOST_SID, message: 'go on' }, ['*'], { source: 'session' })
+    await vi.waitFor(() => expect(side.sent).toHaveLength(2))
+    expect(side.sent[1].body.personSpoke).toBe('ps-1')
   })
 
   it('a try that never left (no link to the host) logs info, not a warn per try; one with no answer still warns', async () => {
