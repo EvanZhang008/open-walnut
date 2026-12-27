@@ -35,6 +35,7 @@ import { llamaModelPaths, llamaServerPath } from '../../src/core/stt/llama-runti
 import { pcmToWav } from '../../src/core/stt/wav-segment.js';
 import { createEmbedder } from '../../src/lib/hybrid-search/embedder.js';
 import type { Config } from '../../src/core/types.js';
+import { quotedStrings } from '../helpers/source-literals.js';
 
 const { usableCores } = await vi.importActual<typeof import('../../src/lib/usable-cores.js')>('../../src/lib/usable-cores.js');
 
@@ -197,7 +198,7 @@ describe('every local model on a server with one core', () => {
   it('knows every engine the settings offer', () => {
     // A new engine joins LOCAL (its threads follow usableCores) or NOT_ON_THE_CPU.
     const types = fs.readFileSync(new URL('../../src/core/types.ts', import.meta.url), 'utf8');
-    const offered = [.../^ {4}engine\?: ('qwen'.*);$/m.exec(types)![1].matchAll(/'([^']+)'/g)].map((m) => m[1]);
+    const offered = quotedStrings(/^ {4}engine\?: ('qwen'.*);$/m.exec(types)![1]);
     expect([...Object.keys(LOCAL), ...NOT_ON_THE_CPU].sort()).toEqual(offered.sort());
   });
 
