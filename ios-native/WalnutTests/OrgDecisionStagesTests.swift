@@ -124,6 +124,11 @@ final class OrgDecisionStagesTests: XCTestCase {
         ("6-old-post-beside", [("both-unread", [seeds, labels], labels), ("the-newer-acknowledged", [seeds], seeds), ("all-acknowledged", [], nil)]),
         ("6-old-answer", [("both-unread", [lid, hinge], hinge), ("the-newer-acknowledged", [lid], lid), ("all-acknowledged", [], nil)]),
         ("6-one-answer-twice", [("the-later-unread", [leak], leak), ("all-acknowledged", [], nil)]),
+        // The summary says an answer, and a first post written long before it: one box each.
+        ("6-old-answer-summary", [("both-unread", [lid, hinge], lid), ("the-older-acknowledged", [hinge], hinge), ("all-acknowledged", [], nil)]),
+        ("6-old-post-summary", [("the-old-words-unread", [seeds], seeds), ("all-acknowledged", [], nil)]),
+        // Not numbered yet, as the first list of it is: the server lists nothing and the boxes of old draw both.
+        ("6-not-numbered", [("both-unread", [lid, hinge], lid), ("the-older-acknowledged", [hinge], hinge), ("all-acknowledged", [], nil)]),
     ]
 
     /// Every message he has not read stands open with its own Acknowledge, no text stands twice, what he read stays on the
@@ -151,8 +156,9 @@ final class OrgDecisionStagesTests: XCTestCase {
                 let seen = try XCTUnwrap(drawn(was).open.first { $0.text == now.press }?.ack, when)
                 let guess = OrgThreadModel.optimistic(was, .edit(.ackAnswers([seen])), now: Date())
                 XCTAssertEqual(asking(guess), next.unread, "\(when): before the server's answer")
-                // One closed at his press is drawn whole, as it was.
-                for t in [guess, after] where t.closed == nil {
+                // One closed at his press is drawn whole, as it was. One the server numbers at that press is drawn anew: what he read goes to Earlier.
+                let numbered = !was.messages.contains { $0.req == nil }
+                for t in numbered ? [guess, after] : [guess] where t.closed == nil {
                     let held = OrgAckStay.asAtPress(t, was, boxes: [seen.id]), all = drawn(held).open.compactMap(\.text)
                     XCTAssertEqual(asking(held), now.unread, "\(when): greyed where it stood")
                     XCTAssertEqual(Set(all).count, all.count, "\(when): a text stands twice")

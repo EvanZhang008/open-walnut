@@ -118,17 +118,18 @@ enum OrgThreadItems {
         if let held = served[OrgAckStay.decisionBox] {
             out.append(Item(id: OrgAckStay.decisionBox, at: t.replyAt ?? out.last?.at ?? t.createdAt, status: held))
         }
-        return once(out.enumerated().sorted { $0.element.at != $1.element.at ? $0.element.at < $1.element.at : $0.offset < $1.offset }.map(\.element))
+        return once(listed: listed != nil, out.enumerated().sorted { $0.element.at != $1.element.at ? $0.element.at < $1.element.at : $0.offset < $1.offset }.map(\.element))
     }
 
     /// `items` with a reply filed twice (under two of his messages, or as the answer and as the update)
     /// once, where the later one stands: the same words within a minute (server one-reply.ts sameEnd,
-    /// web request-each.ts eachOf). It is unread while either is, and his press names both.
-    private static func once(_ items: [Item]) -> [Item] {
+    /// web request-each.ts eachOf). It is unread while either is, and his press names both. `listed`: of the words the server
+    /// lists apart, a first post and the summary that says it are one whenever each was written.
+    private static func once(listed: Bool, _ items: [Item]) -> [Item] {
         var out: [Item] = []
         for var x in items {
             if let r = x.reply, r.kind != "ask", !r.text.isEmpty,
-               let i = out.lastIndex(where: { $0.reply.map { $0.kind != "ask" && same($0.text, r.text) } == true && near($0.at, x.at) }) {
+               let i = out.lastIndex(where: { $0.reply.map { $0.kind != "ask" && same($0.text, r.text) } == true && (near($0.at, x.at) || (listed && $0.name == nil && x.name == nil)) }) {
                 var before = out.remove(at: i)
                 x.copies = before.copies
                 before.copies = []
