@@ -218,6 +218,8 @@ export async function deliverMovedFollowUp(input: {
   filedLate?: boolean;
   /** The box of his card it was typed in (threads_box_input): it never reads more than that box there (reads-nothing.ts typedInBox). */
   box?: import('./thread-box-follow-up.js').BoxRef;
+  /** What his press answers (box-ref.ts PressRef). */
+  press?: import('./box-ref.js').PressRef;
 }): Promise<void> {
   const store = await import('./threads-store.js');
   const fileOnly = async (): Promise<void> => {
@@ -229,7 +231,7 @@ export async function deliverMovedFollowUp(input: {
     // task below `from`, an answer he has not read keeps it listed there (review F4). Delivered and told.
     const at = input.at ?? new Date().toISOString();
     const typedIn = input.fileOnly ? { delivery: { state: 'delivered' as const, at, via: input.from, told: true } } : {};
-    if (words) await store.fileThreadMessage(input.node, { text: words.text, images: words.images, via: 'follow-up', threadId: input.threadId, key: input.key, at, ...typedIn, ...(input.fileOnly ? { notLive: true as const } : {}), ...(input.fileOnly && input.filedLate ? { filedLate: {} } : {}), ...(input.box ? { re: input.box.re } : {}) });
+    if (words) await store.fileThreadMessage(input.node, { text: words.text, images: words.images, via: 'follow-up', threadId: input.threadId, key: input.key, at, ...typedIn, ...(input.fileOnly ? { notLive: true as const } : {}), ...(input.fileOnly && input.filedLate ? { filedLate: {} } : {}), ...(input.box ? { re: input.box.re } : {}), ...(input.press ? { press: input.press } : {}) });
   };
   if (input.fileOnly) {
     await fileOnly().catch((err) => log.task.warn('org threads: moved follow-up not filed', { threadId: input.threadId, node: input.node, error: err instanceof Error ? err.message : String(err) }));
@@ -245,7 +247,7 @@ export async function deliverMovedFollowUp(input: {
     const { prepareHintedSend } = await import('../hints/hint-send.js');
     const { sendMessageToSession } = await import('../session-message-queue.js');
     // Already filed (under `key`): the holder's own capture finds it filed and only says so.
-    const prepared = await prepareHintedSend(s.claudeSessionId, s, input.message, { sentBy: 'person', threadId: input.threadId, threadKey: input.key, clock, ...(input.box ? { threadBox: input.box } : {}) });
+    const prepared = await prepareHintedSend(s.claudeSessionId, s, input.message, { sentBy: 'person', threadId: input.threadId, threadKey: input.key, clock, ...(input.box ? { threadBox: input.box } : {}), ...(input.press ? { threadPress: input.press } : {}) });
     clock.mark('hints');
     // Under its key, the id it was filed under, so the row is that message (org/reply-queued.ts),
     // unless the key is a queue row's id already (a chat send's, hint-send.ts rowId: that row went to

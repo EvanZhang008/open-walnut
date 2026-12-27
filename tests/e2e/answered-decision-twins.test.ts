@@ -393,7 +393,7 @@ describe('a pick with a condition under it', () => {
     const D: Decision = { ask: 'Is the old fence taken down now?', picks: ['Yes', 'No'] }
     const shed = await node('Shed'), hedge = await node('Hedge', shed.id), post = await node('Post', shed.id)
     const above = await asking(shed, 'The fence', D), below = await asking(hedge, 'The hedge', D)
-    await says(hedge, below, 'Yes\nbut only after the hedge is cut')
+    await says(hedge, below, 'Yes\n\nbut only after the hedge is cut')
     await ended(shed, above)
     const r = await question(shed, above, D)
     expect(r.acted?.pick?.label).toBe('Yes')

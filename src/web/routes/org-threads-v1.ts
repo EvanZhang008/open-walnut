@@ -763,7 +763,7 @@ orgThreadsV1Router.post('/tasks/:id/threads', leaderOnly, route(async (req, res)
     // `threadReplies`: the decision whose pick he changes, his alone to change (core/org/thread-repick.ts). `threadReply`: the id of the one reply he pressed Reply on.
     const box = boxRefOf(b.threadRe, b.threadReAt, by === 'human' ? b.threadReplies : undefined, by === 'human' ? b.threadReply : undefined)
     const boxed = box ? await (await import('../../core/org/thread-capture.js')).boxFields({ threadId: thread!, box, ...(notLive ? { fileOnly: true } : {}) }) : {}
-    const r = await replyOnThread({ viewer: task.id, node: there.node, threadId: thread!, text, images, by, at: atIso, ...(notLive ? { notLive: true as const } : {}), ...boxed, ...(str(b, 'ask_id') ? { askId: str(b, 'ask_id') } : {}), ...(str(b, 'key') ? { key: str(b, 'key') } : {}) })
+    const r = await replyOnThread({ viewer: task.id, node: there.node, threadId: thread!, text, images, by, at: atIso, ...(notLive ? { notLive: true as const } : {}), ...boxed, ...(str(b, 'ask_id') ? { askId: str(b, 'ask_id') } : {}), ...(str(b, 'threadPick') ? { pick: str(b, 'threadPick') } : {}), ...(str(b, 'key') ? { key: str(b, 'key') } : {}) })
     const owner = (await poppedOne({ node: r.node, thread: r.thread })).owner
     res.status(r.created ? 201 : 200).json({ task_id: task.id, thread: await inItsTree(r.node, r.thread), message: r.message, created: r.created, duplicate: r.duplicate, owner, delivery: r.message.delivery })
     return

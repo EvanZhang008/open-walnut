@@ -255,7 +255,7 @@ describe('the code that could lose the box', () => {
 
   it('every hop that carries a send\'s thread id on carries its box too', () => {
     const SITE = /\?\s*\{\s*threadId(?::\s*[\w.]+)?\s*[,}]|typeof [\w.]+\.threadId === 'string' \? \{ threadId/g
-    const BOX = /threadRe|threadBox|boxWire|threadBoxOf|boxFields|\bbox\b|\bre:/
+    const BOX = /threadRe|threadBox|boxWire|followUpWire|threadBoxOf|boxFields|\bbox\b|\bre:/
     const bare: Record<string, number> = {}
     let carried = 0
     for (const { f, code, raw } of files) {
@@ -279,7 +279,7 @@ describe('the code that could lose the box', () => {
   it('a box goes through a daemon only once it says thread-box-v1; else the send is not sent', () => {
     // Every send through a daemon: the companion's relay (bridgeRequest 'session.message') and a replica's follower.send.
     const SEND = /bridgeRequest\w*\(\s*[\w.]+,\s*'session\.message'|\.call\(\s*'follower\.send'/g
-    const BOX = /threadRe|threadBox|boxWire|threadBoxOf|\bbox\b/
+    const BOX = /threadRe|threadBox|boxWire|followUpWire|threadBoxOf|\bbox\b/
     const withBox: string[] = []
     for (const { f, raw } of files) {
       for (const m of raw.matchAll(SEND)) {

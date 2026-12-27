@@ -76,7 +76,7 @@ import { withFileLock } from '../utils/file-lock.js';
 import { CLOUD_MODE, SEND_QUEUE_DIR } from '../constants.js';
 import { writeJsonFile } from '../utils/fs.js';
 import { log } from '../logging/index.js';
-import { boxOfWire, boxWire } from './org/box-ref.js';
+import { followUpWire } from './org/box-ref.js';
 import { readSendOutcome, unknownFateMessage } from './send-outcomes.js';
 import { removeHeldImages, storeHeldImages, withImagePaths, type SessionImage } from './sessions/cloud-images.js';
 
@@ -142,6 +142,8 @@ export interface QueuedSessionSend {
   threadReAt?: string;
   threadReplies?: string;
   threadReply?: string;
+  threadAsk?: string;
+  threadPick?: string;
   /**
    * The route judged the words the person's own (core/sessions/send-sent-by.ts routeIsPerson): only
    * then does a direct delivery of the row save them for the leader's Threads. Rows from older
@@ -167,6 +169,8 @@ export interface BankOptions {
   threadReAt?: string;
   threadReplies?: string;
   threadReply?: string;
+  threadAsk?: string;
+  threadPick?: string;
   person?: true;
   sentFrom?: string;
 }
@@ -242,7 +246,7 @@ export async function enqueueSessionSend(
     ...(opts.macLinkDown ? { macLinkDown: true } : {}),
     ...(behindMac ? { behindMac: true } : {}),
     ...(images.length ? { heldImages: images.map((img) => img.mediaType) } : {}),
-    ...(opts.threadId ? { threadId: opts.threadId, ...boxWire(boxOfWire(opts)) } : {}),
+    ...(opts.threadId ? { threadId: opts.threadId, ...followUpWire(opts) } : {}),
     ...(opts.person === true ? { person: true as const } : {}),
     ...(opts.person === true && typeof opts.sentFrom === 'string' ? { sentFrom: opts.sentFrom } : {}),
   };

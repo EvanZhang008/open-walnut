@@ -3897,7 +3897,7 @@ Each execution host's daemon dials OUT to the cloud companion over
 can talk to live sessions even when the primary box is asleep. On the
 primary box the same endpoints serve directly — no bridge involved.
 
-- `POST /api/v1/sessions/:id/messages` body `{ "text": "...", "images"?, "messageId"?, "voice"?, "threadId"?, "threadRe"?, "threadReAt"?, "threadReply"?, "savedClaim"? }` →
+- `POST /api/v1/sessions/:id/messages` body `{ "text": "...", "images"?, "messageId"?, "voice"?, "threadId"?, "threadRe"?, "threadReAt"?, "threadReply"?, "threadAsk"?, "threadPick"?, "savedClaim"? }` →
   `202 { "messageId" }`. The message is delivered into the running CLI
   session (mid-turn sends are fine — the session reads them between turns).
   - `deliveredTo` (additive, 2026-11): the session the message went to, when it is not
@@ -3914,6 +3914,9 @@ primary box the same endpoints serve directly — no bridge involved.
     middle older than that relays the words alone, so a client may still announce
     the thread first with `PUT /tasks/:id/threads/:thread/follow-ups/:messageId`
     (below) and send with that `messageId`.
+  - `threadAsk`, `threadPick` (additive, 2026-12-27), beside `threadId`: the id of the decision his press answers, as his
+    card drew it, and the label of the option he pressed (none: words of his own). The server credits that decision alone, also
+    when the thread asks another by now. Without them his words are read against what the thread asks as they are filed.
   - `threadRe`, `threadReAt` (additive, 2026-12; experiment `threads_box_input`), beside `threadId`:
     the box of that thread's card the person typed in. `threadRe` is the box's ack id (a `tm-...` id
     of his last message in it, or `"opener"` / `"description"` for the node's own box), `threadReAt`

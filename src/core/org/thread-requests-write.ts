@@ -23,7 +23,7 @@
  *    reply its id (thread-message-numbers.ts), and what a door named by id (`items`) is set.
  * Pure: the caller hands the marks it holds and keeps the ones returned.
  */
-import { joinsAfter, placeOf, typedAt } from './same-question.js';
+import { answeredAsk, joinsAfter, namesAnother, placeOf, typedAt } from './same-question.js';
 import { askInWords, summaryUnsaid } from './thread-status5.js';
 import { actMarked, movedAway, type OrgThread, type ThreadsFile } from './threads-model.js';
 import { cardView, exchangesOf, heldForHisAct, sharedAnswers, summaryUnread } from './thread-view.js';
@@ -40,7 +40,7 @@ import { repeatsDecision } from './thread-card-boxes.js';
 import { reworded, isOpenerCopy, type ItemStamps } from './thread-message-fields.js';
 import { readsAsPlainReaction } from './plain-reaction.js';
 import { decidesInWords } from './thread-decision-words.js';
-import { answersPlace, pickedAlone } from './thread-repick.js';
+import { pickedAlone } from './thread-repick.js';
 import { waitingDecisions } from './thread-decision-waits.js';
 import { FIRST_ROUND, answeredByHim, isTold, answerMark, answerReply, actSettlesDecision, decisionSettled, askStands, carriesWords, isPointerThread, normalizeRequestFields, openerReply, postReplies, requestKey, requestOn, requestsOf, roundLetter, standingAsk, validTno, actedOn, type ReplyAct, type RequestFields, type RequestThread, type ThreadReply } from './thread-requests.js';
 import { Edit, type Msg } from './thread-requests-edit.js';
@@ -208,7 +208,7 @@ export function withRequests(cur: ThreadsFile, next: ThreadsFile, o: WithRequest
   if (!o.move) for (const e of live) if (acting(e)) keepChoices(e, curThreads.get(e.t.id));
   const reactions = numberRequests(live, marks, curThreads, heldBefore);
   const again: AskedAgain = (e, askId, since) => askedAgain(curThreads.get(e.t.id), askId, since);
-  for (const e of live) if (acting(e)) { keepPicked(e, curThreads.get(e.t.id), o.at, again); if (o.over) fileAskOver(e, curThreads.get(e.t.id), o.over, o.node, o.at); settlePlace(e, curThreads.get(e.t.id), placedElsewhere(e, live, o.over), o.at); }
+  for (const e of live) if (acting(e)) { keepAnswered(e, curThreads.get(e.t.id), o.at); if (o.over) fileAskOver(e, curThreads.get(e.t.id), o.over, o.node, o.at); settlePlace(e, curThreads.get(e.t.id), placedElsewhere(e, live, o.over), o.at); }
   // His act on a card (a press, or words or a choice of his) reads what he acts on alone: words there with no reply of their own get one first.
   for (const e of live) if (acting(e) && curThreads.has(e.t.id) && (o.acts?.thread === e.t.id || e.msgs.some((m) => !curMsgs.has(m.id)))) fileUnrecorded(e);
   let sharedNow: ReadonlySet<string> | undefined;
@@ -291,7 +291,7 @@ function keepDecisions(e: Edit, before: OrgThread | undefined, at: string): void
   if (his && !answerBeforeAskNow()) decideInWords(e, before);
   // The task's own question shows on the card by its place, not by the card's state: his words after it answer it all the
   // same (ask-threads.ts repliedSinceAsk), on the message that keeps it.
-  const place = his && answerBeforeAskNow() && before.state !== 'needs' ? before.reportAsk : undefined, said = place && answerOf(e, before, place.at);
+  const place = his && answerBeforeAskNow() && before.state !== 'needs' ? before.reportAsk : undefined, said = place && answerOf(e, before, place.at, place.id);
   if (said) for (const key of e.keys()) {
     const head = e.head(key), replies = head?.replies() ?? [];
     const its = (r: ThreadReply) => r.kind === 'ask' && r.askId === place.id && !decisionSettled(r);
@@ -452,9 +452,9 @@ function decisionEnded(e: Edit, before: OrgThread): ThreadReply['acted'] | null 
 }
 
 /** The words of his this write put on the thread since (`since`) the decision `before` waited on was asked. */
-function answerOf(e: Edit, before: OrgThread, since = before.needsAt): Msg | undefined {
+function answerOf(e: Edit, before: OrgThread, since = before.needsAt, id = before.state === 'needs' ? before.askId : undefined): Msg | undefined {
   const known = new Set(before.messages.map((m) => m.id));
-  return e.msgs.find((x) => !known.has(x.id) && !x.inBox && !x.re && !(since && since > x.at));
+  return e.msgs.find((x) => !known.has(x.id) && !x.inBox && !x.re && !(since && since > x.at) && !(id && namesAnother(x, id)));
 }
 
 /** Whether this write put an answer on a message of the thread that `before` did not hold. Pure. */
@@ -474,7 +474,7 @@ interface NewGroup { e: Edit; at: string; msgs: number[]; opener: boolean }
 interface Reaction { e: Edit; id: string; how: 'choice' | 'reaction'; ask?: { key: string; name: string; askId?: string } | { askId?: string }; again?: true }
 
 /** A decision open on a thread: its choices' labels, from when it was asked, and the reply that keeps it (none: the thread's own, not filed yet). */
-interface OpenAsk { labels: string[]; at: string; reply?: { key: string; name: string }; askId?: string }
+interface OpenAsk { labels: string[]; at: string; reply?: { key: string; name: string }; askId?: string; ask?: string }
 
 /**
  * The decisions open on a thread as this write finds them: each request's stored decision that still
@@ -489,7 +489,7 @@ function openAsks(e: Edit, before: OrgThread | undefined): OpenAsk[] {
     const replies = e.head(key)?.replies() ?? [];
     const r = (before ? standingAsk(replies, before) : null) ?? standingAsk(replies, e.t);
     if (!r?.options?.length) continue;
-    out.push({ labels: r.options, at: r.at, reply: { key, name: r.name }, ...(r.askId ? { askId: r.askId } : {}) });
+    out.push({ labels: r.options, at: r.at, reply: { key, name: r.name }, ...(r.askId ? { askId: r.askId } : {}), ...(r.ask ? { ask: r.ask } : {}) });
   }
   // The thread's own decision, unless a request holds it already (stored once: standing, it is above;
   // answered there, by his words in its own box, it asks nothing any more).
@@ -497,7 +497,7 @@ function openAsks(e: Edit, before: OrgThread | undefined): OpenAsk[] {
   for (const t of [before, e.t]) {
     if (!t || t.state !== 'needs' || t.closed || !t.options?.length) continue;
     if (stored.some((r) => (t.askId ? r.askId === t.askId : !r.askId && decisionSettled(r)))) continue;
-    out.push({ labels: t.options.map((o) => o.label), at: t.needsAt ?? t.createdAt, ...(t.askId ? { askId: t.askId } : {}) });
+    out.push({ labels: t.options.map((o) => o.label), at: t.needsAt ?? t.createdAt, ...(t.askId ? { askId: t.askId } : {}), ...(t.ask ? { ask: t.ask } : {}) });
   }
   return out;
 }
@@ -515,7 +515,7 @@ function askNamedBy(m: Msg, asks: readonly OpenAsk[]): OpenAsk | null {
   if (m.inBox || m.answer || m.images?.length || !m.text?.trim()) return null;
   let hit: OpenAsk | null = null;
   for (const a of asks) {
-    if (a.at > m.at || !pickedAlone(m.text, a.labels)) continue;
+    if (a.at > m.at || (a.askId && namesAnother(m, a.askId)) || !pickedAlone(m, a.labels, a.ask)) continue;
     if (!hit || (!!a.reply && !hit.reply) || (!!a.reply === !!hit.reply && a.at > hit.at)) hit = a;
   }
   return hit;
@@ -692,22 +692,20 @@ function fileHeldAsk(e: Edit, held: NonNullable<OrgThread['reportAsk']>, m: Msg,
 }
 
 /**
- * The question of the card's place that he picked on (answersPlace) is kept with his pick. One new in this write settles it as
- * the act it is (placeReactions). One stored before 2026-12-27, whose question was kept nowhere, has it filed and settled by the
- * card's next write, and stands in its Request.
+ * The question a send of his, new in this write, says it answers (OnQuestion.named; `answers`) is kept with that answer: one the
+ * card only showed as its task's, or shows no more, is filed as the message it was, and his words settle that one alone,
+ * with the option he pressed or in words of his own. The option alone settles it as the act it is (placeReactions).
  */
-function keepPicked(e: Edit, before: OrgThread | undefined, at: string, again: AskedAgain): void {
-  const held = before?.reportAsk;
-  if (!held?.ask || before!.state === 'needs') return;
-  const known = new Set(before!.messages.map((m) => m.id));
-  const m = [...e.msgs].reverse().find((x) => answersPlace(x, held) && (!known.has(x.id) || x.at > held.at));
-  if (!m) return;
-  if (!known.has(m.id)) { fileHeldAsk(e, held, m, at); return; }
-  if (e.keys().some((k) => e.head(k)?.replies().some((r) => r.kind === 'ask' && r.askId === held.id && (r.at >= held.at || (r.acted?.at ?? '') >= m.at)))) return;
-  fileHeldAsk(e, held, m, at);
-  actOnAsk(e, held.id, m, again);
-  const i = e.msgs.findIndex((x) => x.id === m.id), on = m.req === undefined ? {} : askedIn(e, e.msgs[i]!);
-  if (on.sameAs) e.setMessage(i, on);
+function keepAnswered(e: Edit, before: OrgThread | undefined, at: string): void {
+  const known = new Set((before?.messages ?? []).map((m) => m.id)), places = before?.reportAsk ? [before.reportAsk, ...(before.reportAsk.was ?? [])] : [];
+  for (const m of e.msgs) {
+    const id = known.has(m.id) || !(m.onQuestion?.named || (m.answers && !m.answers.stale)) ? undefined : answeredAsk(m);
+    if (!id) continue;
+    const held = places.find((p) => p.id === id && !!p.ask);
+    if (held) fileHeldAsk(e, held, m, at);
+    const its = m.answers || !personsReply(m) ? undefined : newestAsk(e, id);
+    if (its) actOnAskReply(e, its.key, its.r.name, m, m.onQuestion?.pick !== undefined);
+  }
 }
 
 /** Whether the task's question `id`, gone from the card `e`, is asked at another place now: on another card, or by a card as its own. Not by `e` itself once words of his ended it there (thread-return.ts endedReportAsk): it holds the id and asks nothing. */
@@ -857,7 +855,7 @@ function actOnAsk(e: Edit, askId: string | undefined, m: Msg, again: AskedAgain)
     done = true;
   }
   if (done) return;
-  if (askId && personsReply(m) && !m.answers?.stale) {
+  if (askId && personsReply(m) && (!m.answers?.stale || m.onQuestion?.named)) {
     const was = newestAsk(e, askId);
     if (was && was.r.acted!.at < m.at && (pickedIn(was.r, m) || again(e, askId, was.r.acted!.at))) actOnAskReply(e, was.key, was.r.name, m, true);
     if (was) return;

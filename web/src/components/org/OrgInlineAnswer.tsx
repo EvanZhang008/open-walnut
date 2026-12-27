@@ -311,8 +311,8 @@ function SessionAnswer({ alert, failure, onSend, sessionId, summary, shape, thre
   // A failed session: its probe says so, or the task's status names the failure as its ask.
   const failed = alert.kind === 'error' || alert.source === 'error';
   if (!sessionId) return <div className="org-answer-note">It has no session to answer. Open it to start one.</div>;
-  const reply = (text: string, images?: ImageAttachment[], said?: string): Promise<boolean> => settled((settle) => {
-    void send(sessionId, text, images, threadId ? { threadId } : undefined).catch(() => false).then((ok) => {
+  const reply = (text: string, images?: ImageAttachment[], said?: string, pick?: string): Promise<boolean> => settled((settle) => {
+    void send(sessionId, text, images, threadId ? { threadId, ...(alert.itemId ? { threadPress: { ask: alert.itemId, ...(pick === undefined ? {} : { pick }) } } : {}) } : undefined).catch(() => false).then((ok) => {
       log.info('org-page', 'org alert answered', { taskId: alert.taskId, shape, sessionId, ok, images: images?.length ?? 0 });
       settle(ok ? undefined : { message: 'Not sent. Try again.' });
     });
@@ -348,7 +348,7 @@ function SessionAnswer({ alert, failure, onSend, sessionId, summary, shape, thre
     <>
       {failed && <AskOptions testId="org-answer-retry" options={[{ value: 'retry', label: 'Retry', title: 'Start the failed session again' }]} alone onPick={async () => { retry(); return true; }} />}
       {(shape === 'yes_no' || shape === 'single') && options.length > 0 && (
-        <AskOptions testId="org-answer-form" options={options.map((o) => ({ value: o.id, label: o.label, ...(o.detail ? { title: o.detail } : {}) }))} {...(recommended ? { recommended } : {})} onPick={(id, words, images) => reply(answerMessage(alert.form, summary, { picked: [id], words }), images, options.find((o) => o.id === id)?.label)} />
+        <AskOptions testId="org-answer-form" options={options.map((o) => ({ value: o.id, label: o.label, ...(o.detail ? { title: o.detail } : {}) }))} {...(recommended ? { recommended } : {})} onPick={(id, words, images) => reply(answerMessage(alert.form, summary, { picked: [id], words }), images, options.find((o) => o.id === id)?.label, options.find((o) => o.id === id)?.label)} />
       )}
       {shape === 'multi' && options.length > 0 && (
         <div className="org-answer-multi" data-testid="org-answer-multi">

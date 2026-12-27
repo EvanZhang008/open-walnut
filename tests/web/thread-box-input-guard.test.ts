@@ -167,7 +167,7 @@ describe('every writer of a card\'s Follow up passes the box through', () => {
     const ask = codeAlone(read('web/src/components/org/ThreadAskCard.tsx'))
     expect(ask).toMatch(/async \(threadId: string, text: string, images\?: ImageAttachment\[\], box\?: ThreadBox[,)]/)
     expect(ask).toMatch(/threadFollowUp\(send, sessionId\)\(threadId, text, images, box[,)]/)
-    expect(ask, 'the list his card drew at his press rides on too').toMatch(/threadFollowUp\(send, sessionId\)\(threadId, text, images, box, undefined, seen\)/)
+    expect(ask, 'the list his card drew at his press, and the question it answers, ride on too').toMatch(/threadFollowUp\(send, sessionId\)\(threadId, text, images, box, undefined, seen, press\)/)
   })
 
   it('the check sees a new writer that drops the box', () => {

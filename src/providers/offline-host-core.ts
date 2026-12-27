@@ -33,7 +33,7 @@ import type { EnvelopeKit, EnvelopeOutcome } from '../core/peers/envelope-kit.js
 import type { PeerHandOff, SendRules } from '../core/sessions/send-rules.js'
 import { createOfflineJournal } from './offline-journal-core.js'
 import { hostActsOf, hostActsWords } from './away-host-answers-core.js'
-import { boxOfWire, boxWire } from '../core/org/box-ref.js'
+import { followUpWire } from '../core/org/box-ref.js'
 import type { BoardOffline, OfflineSliceBoard } from './offline-board-core.js'
 import type { StateFileWriter } from './state-file-writer-core.js'
 import type { HostReplica } from './host-replica-core.js'
@@ -5026,7 +5026,7 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
 
   /** A person's message being delivered now, by home, session and message id (a retry waits for it). */
   const humanInFlight = new Map<string, Promise<GatewayResult>>()
-  async function deliverHuman(home: string, sid: string, text: unknown, given: unknown, sender: { threadId?: unknown; person?: unknown; threadRe?: unknown; threadReAt?: unknown; threadReplies?: unknown; threadReply?: unknown; handOff?: unknown; handOffFrom?: unknown } = {}): Promise<GatewayResult> {
+  async function deliverHuman(home: string, sid: string, text: unknown, given: unknown, sender: { threadId?: unknown; person?: unknown; threadRe?: unknown; threadReAt?: unknown; threadReplies?: unknown; threadReply?: unknown; threadAsk?: unknown; threadPick?: unknown; handOff?: unknown; handOffFrom?: unknown } = {}): Promise<GatewayResult> {
     try {
       if (!slices.get(home)) return fail('not_found', 'this host holds no copy for that Walnut')
       if (!sessionOf(home, sid)) return fail('not_found', 'no session of that Walnut with that id on this host')
@@ -5040,7 +5040,7 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
       const thread = sender.threadId
       const keep = sender.person === true
       // With the thread, the box of its card it was typed in (threads_box_input), so the server files it reading nothing more.
-      const heard = keep ? { person: true as const, words: body, ...(typeof thread === 'string' && /^th-[a-f0-9]{6,32}$/.test(thread) ? { threadId: thread, ...boxWire(boxOfWire(sender)) } : {}) } : {}
+      const heard = keep ? { person: true as const, words: body, ...(typeof thread === 'string' && /^th-[a-f0-9]{6,32}$/.test(thread) ? { threadId: thread, ...followUpWire(sender) } : {}) } : {}
       // A session's task start that continued a session here (replica/away-starts.ts): the work it hands
       // on rides the record, named by the session that started it, a session of this Walnut here, so the
       // server hands its thread on when it drains it, as its start route does (handOffOfHostDelivery).

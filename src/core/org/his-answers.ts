@@ -18,13 +18,12 @@
  * (`answers`) or keeps what it took off the card (`took`), as it was read until then. Pure.
  */
 import type { DecisionWords } from '../ask-decision.js';
-import { optionNamedBy } from '../ask-options.js';
 import { cardAnswerWordsOn } from '../user-status.js';
 import { decisionsAsked, sameDecisionExactly, threadWords } from './ask-alike.js';
 import { certainAskId, holdsDecisionId, holdsDecisionIdCertainly, marksAskId, replyAsksDecision, wordsOnlyAskId } from './ask-id-words.js';
 import { decisionNamedIn, decisionReply, hisOwnMessage } from './thread-answer-facts.js';
 import { choicesOf } from './thread-ask-choices.js';
-import { optionOf, pickOf, pickSaid } from './thread-repick.js';
+import { optionOf, pickOf, waysRead } from './thread-repick.js';
 import { answeredByHim, decisionSettled, validReplies, type ThreadReply } from './thread-requests.js';
 import type { OrgThread, ThreadMessage } from './threads-model.js';
 import { asksDecision } from './undecided.js';
@@ -53,8 +52,8 @@ export interface AnsweredAsk {
 export function hisChoice({ ask, pick, chose }: Pick<AnsweredAsk, 'ask' | 'pick' | 'chose'>): string {
   if (pick === undefined) return cardAnswerWordsOn(chose, [ask]);
   // The frame may quote the question in other words than the record keeps: what stands after it names the choice.
-  const said = pickSaid(chose, [pick])?.words;
-  return said && !optionNamedBy(said, [{ value: pick, label: pick }]) ? said.trim() : pick;
+  const flat = (s: string) => s.replace(/\s+/g, ' ').trim().toLowerCase(), said = waysRead(chose).find((w) => flat(w).startsWith(flat(pick)));
+  return said && flat(said) !== flat(pick) ? said.trim() : pick;
 }
 
 const QUESTION_BACK = /[?\uff1f]\s*$/;
@@ -88,7 +87,7 @@ function kept(t: OrgThread, r: ThreadReply, asks: readonly ThreadReply[]): Answe
   const its = words(r);
   // A press on a report's card from before 2026-12-27 is filed as a plain reply with no pick, and an asking message may keep its
   // choices apart (choicesOf): the choice his words name, alone or with words of his under it, is his pick.
-  const pick = r.acted.pick?.label ?? pickOf(r, t.messages)?.label ?? optionOf(said?.text, its.options);
+  const pick = r.acted.pick?.label ?? pickOf(r, t.messages)?.label ?? optionOf(said, its.options, its.ask);
   // His words stand on the card he wrote them on: another card his answer ended too keeps what he wrote under his pick, else has none to tell.
   const chose = said?.text?.trim() || (pick && r.acted.there?.words) || pick;
   if (!chose || !(pick || r.acted.ended) || asksBack(chose, pick)) return null;
@@ -105,7 +104,7 @@ function kept(t: OrgThread, r: ThreadReply, asks: readonly ThreadReply[]): Answe
 function marked(t: OrgThread, m: ThreadMessage, asks: readonly ThreadReply[]): AnsweredAsk | null | undefined {
   const named = decisionNamedIn(m), took = m.took, options = took?.options?.map((o) => o.label), id = named ?? (took && certainAskId(took));
   if (!id || m.answers?.stale || !decisionReply(m)) return undefined;
-  const pick = options && optionOf(m.text, options);
+  const pick = options && optionOf(m, options, took?.ask);
   // No mark of the decision: only one of its choices says he answered it.
   if (!named && !pick) return undefined;
   // The card's own record of that question says he has not answered it.

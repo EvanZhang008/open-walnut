@@ -30,11 +30,11 @@ const labelled = (r: ThreadReply, label: string | undefined): Picked | undefined
 export const pickAdded = (r: ThreadReply, at: string, pick: Picked): ThreadReply => choseOn(r, r.acted?.at ?? at, pick.id ? pick : labelled(r, pick.label) ?? pick);
 
 /** The choice of `r` his message `m` is, alone or with words of his under it. */
-export const pickedIn = (r: ThreadReply, m: Pick<ThreadMessage, 'text' | 'delivery'>): Picked | undefined =>
-  (personsReply(m) ? labelled(r, optionOf(m.text, choicesOf(r).map((c) => c.label))) : undefined);
+export const pickedIn = (r: ThreadReply, m: Pick<ThreadMessage, 'text' | 'delivery' | 'onQuestion'>): Picked | undefined =>
+  (personsReply(m) ? labelled(r, optionOf(m, choicesOf(r).map((c) => c.label), r.ask)) : undefined);
 
 /** The asking message `r` settled by his message `m`: the choice it names is his pick. */
-export const settledBy = (r: ThreadReply, m: Pick<ThreadMessage, 'at' | 'text' | 'delivery'>): ThreadReply => choseOn(r, m.at, pickedIn(r, m), personsReply(m));
+export const settledBy = (r: ThreadReply, m: Pick<ThreadMessage, 'at' | 'text' | 'delivery' | 'onQuestion'>): ThreadReply => choseOn(r, m.at, pickedIn(r, m), personsReply(m));
 
 /** `t` with each reply as `f` gives it; `t` itself when none changed. Pure. */
 export const withReplies = (t: OrgThread, f: (r: ThreadReply) => ThreadReply): OrgThread => {

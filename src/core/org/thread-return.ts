@@ -34,7 +34,7 @@ import { answerBeforeAskNow } from './answer-before-ask-switch.js';
 import { pickedOf, unansweredOf, type Status5Thread } from './thread-status5.js';
 import { reachedAt } from './thread-reply-standing.js';
 import { threadAskText } from './thread-view.js';
-import { optionOf } from './thread-repick.js';
+import { optionWithin } from './thread-repick.js';
 
 const ms = (iso: string | undefined): number => { const n = Date.parse(iso ?? ''); return Number.isFinite(n) ? n : 0; };
 
@@ -77,9 +77,9 @@ export function owedSinceAsk(t: OrgThread, picksToo = false): OrgThread['message
   return t.messages.filter((m) => owed.includes(m.id) && reachedAt(m) > since && (!m.delivery?.by || m.delivery.by === 'human'));
 }
 
-/** His words name one of the choices his card shows, as a press sends it, whichever door it came through (thread-repick.ts pickSaid; with or without words of his own under it). Pure. */
+/** His words are one of the choices his card shows, for a send that names no question (thread-repick.ts optionWithin; with or without words of his own under it). Pure. */
 export function picksChoice(t: Pick<OrgThread, 'options' | 'letter' | 'reportAsk'>, text: string): boolean {
-  return optionOf(text, [...[...(t.options ?? []), ...(t.letter?.options ?? [])].map((o) => o.label), ...(t.reportAsk?.options ?? [])]) !== undefined;
+  return optionWithin(text, [...[...(t.options ?? []), ...(t.letter?.options ?? [])].map((o) => o.label), ...(t.reportAsk?.options ?? [])]) !== undefined;
 }
 
 /**

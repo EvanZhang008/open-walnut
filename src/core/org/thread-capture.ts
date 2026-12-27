@@ -31,13 +31,14 @@ import { asksDecision, endsUndecided } from './undecided.js';
 import { asksBranchOut, branchFromOf, branchOutRequest } from './thread-branch-out.js';
 import { userWordsOf } from './thread-row-words.js';
 import { boxQuestionOf, type BoxRef } from './thread-box-follow-up.js';
-import { NO_REPLY } from './box-ref.js';
+import { NO_REPLY, type PressRef } from './box-ref.js';
 import { boxInputOn } from './box-input-switch.js';
 import { requestResponseNow } from './request-response-switch.js';
 import { saidNoteOf, type SaidNote } from './thread-capture-said.js';
 import { mergedAway } from './thread-merged-record.js';
 import { answerBeforeAskNow } from './answer-before-ask-switch.js';
 import { asksThere, picksChoice } from './thread-return.js';
+import { pressedQuestion } from './pressed-question.js';
 import { pressOf, pressedOnThread } from './thread-pressed.js';
 import { pressedButtonLine, type PressedButton } from '../pressed-button.js';
 
@@ -136,10 +137,11 @@ async function askThreadCapture(taskId: string, input: CaptureInput, words: NonN
     key: input.key ?? `fu-${messageId}`, ...(input.sid ? { sid: input.sid } : {}),
     // A filing only (a drained send): not live from his card (threads-model.ts ThreadMessage.notLive).
     ...(input.fileOnly ? { notLive: true as const } : {}),
+    ...(input.threadId && input.press ? { press: input.press } : {}),
     ...await boxFields(input),
     newThreadId: newThreadId(), messageId, at, lang: await walnutLetterLanguage(),
   };
-  const ended = answerBeforeAskNow() && endsAskThread(target, words.text, !!input.box);
+  const ended = answerBeforeAskNow() && endsAskThread(target, words.text, !!input.box, input.press);
   const pressed = ended || input.box ? undefined : pressedOnThread(target, words.text);
   return {
     hint: { threadId: target.id, title: target.title, created: false, duplicate: false, followUp: !!input.threadId, open: [], closed: [], ...(ended ? { endedAsk: true as const, endedOnly: true as const } : {}), ...(pressed ? { pressed } : {}) },
@@ -156,9 +158,12 @@ type CaptureInput = Parameters<typeof prepareThreadCapture>[0];
  * His words on a thread Walnut opened for the task's question, which it still asks him there with choices, pick none of
  * them: they ended that question. Not once he answered it, nor typed in one box of its card (a question about that box). Pure.
  */
-function endsAskThread(t: OrgThread, text: string, inBox: boolean): boolean {
+function endsAskThread(t: OrgThread, text: string, inBox: boolean, press?: PressRef): boolean {
   const options = t.reportAsk?.options ?? [];
   if (!isAskThread(t) || !options.length || inBox || repliedSinceAsk(t, t.reportAsk!.at)) return false;
+  // His page says which question he answers and with what: another than this one, or an option of it, ends nothing here.
+  const named = pressedQuestion(t, text, press);
+  if (named && (!named.waits || named.pick !== undefined)) return false;
   const said = cardAnswerFit([t], text)?.card.words ?? text;
   return !pickedLabel(said, options) && !picksChoice(t, said);
 }
@@ -234,6 +239,8 @@ export async function prepareThreadCapture(input: {
   fileOnly?: boolean;
   /** The box of the named thread's card it was typed in (threads_box_input; thread-box-follow-up.ts BoxRef). */
   box?: BoxRef;
+  /** The question his press answers and the option he pressed, as his page drew them (box-ref.ts). */
+  press?: PressRef;
 }): Promise<ThreadCapture | null> {
   const task = input.task;
   // Off as a whole (the experiment threads): no message is filed, and his words switch no task's Threads.
@@ -278,6 +285,7 @@ export async function prepareThreadCapture(input: {
     ...(input.fileOnly ? { notLive: true as const } : {}),
     // Typed in one box of the named card (threads_box_input): filed with that box.
     ...await boxFields(input),
+    ...(input.threadId && input.press ? { press: input.press } : {}),
     newThreadId: newThreadId(), messageId, at,
     // The title the store will give a picture alone, in the letter language.
     lang: await walnutLetterLanguage(),
@@ -296,7 +304,7 @@ export async function prepareThreadCapture(input: {
       hint: { threadId: away.id, title: away.title, created: false, duplicate: false, followUp: true, open: [], closed: [], movedTo },
       async commit() {
         const { deliverMovedFollowUp } = await import('./thread-follow.js');
-        await deliverMovedFollowUp({ node: movedTo.task, threadId: away.id, title: away.title, message, key, from: task.id, filed: false, ...(input.box ? { box: input.box } : {}), ...(input.fileOnly ? { fileOnly: true, at, ...(input.filedLate ? { filedLate: true } : {}) } : {}) });
+        await deliverMovedFollowUp({ node: movedTo.task, threadId: away.id, title: away.title, message, key, from: task.id, filed: false, ...(input.box ? { box: input.box } : {}), ...(input.press ? { press: input.press } : {}), ...(input.fileOnly ? { fileOnly: true, at, ...(input.filedLate ? { filedLate: true } : {}) } : {}) });
       },
     };
   }
@@ -316,8 +324,8 @@ export async function prepareThreadCapture(input: {
         // words reached a session already, and nothing about it is told again (review F4).
         const typedHere: ThreadDelivery = { state: 'delivered', at, via: task.id, told: true };
         const filing = input.fileOnly
-          ? store.fileThreadMessage(below.node, { text: words.text, images: words.images, via: 'follow-up', threadId: below.thread.id, at, key: draft.key!, notLive: true, delivery: typedHere, ...(draft.re ? { re: draft.re } : {}), ...(draft.fromCard ? { fromCard: draft.fromCard } : {}), ...(input.filedLate ? { filedLate: {} } : {}) })
-          : import('./thread-reply.js').then(({ replyOnThread }) => replyOnThread({ viewer: task.id, node: below.node, threadId: below.thread.id, text: words.text, images: words.images, by: 'human', at, key: draft.key!, viewerHeard: true, ...(draft.re ? { re: draft.re } : {}), ...(draft.reReplies ? { reReplies: draft.reReplies } : {}), ...(draft.reReply ? { reReply: draft.reReply } : {}), ...(draft.fromCard ? { fromCard: draft.fromCard } : {}) }));
+          ? store.fileThreadMessage(below.node, { text: words.text, images: words.images, via: 'follow-up', threadId: below.thread.id, at, key: draft.key!, notLive: true, delivery: typedHere, ...(draft.press ? { press: draft.press } : {}), ...(draft.re ? { re: draft.re } : {}), ...(draft.fromCard ? { fromCard: draft.fromCard } : {}), ...(input.filedLate ? { filedLate: {} } : {}) })
+          : import('./thread-reply.js').then(({ replyOnThread }) => replyOnThread({ viewer: task.id, node: below.node, threadId: below.thread.id, text: words.text, images: words.images, by: 'human', at, key: draft.key!, viewerHeard: true, ...(draft.press ? { askId: draft.press.ask, ...(draft.press.pick ? { pick: draft.press.pick } : {}) } : {}), ...(draft.re ? { re: draft.re } : {}), ...(draft.reReplies ? { reReplies: draft.reReplies } : {}), ...(draft.reReply ? { reReply: draft.reReply } : {}), ...(draft.fromCard ? { fromCard: draft.fromCard } : {}) }));
         await filing.catch((err) => log.session.warn('org threads: reply below not filed', { taskId: task.id, error: err instanceof Error ? err.message : String(err) }));
       },
     };
@@ -345,6 +353,8 @@ export async function prepareThreadCapture(input: {
   const said = card ? await saidNoteOf(task.id, cur, planned.file, planned.message.id, at) : undefined;
   // Kept on the message as it was filed (`took`): his reply from a card above is filed before this send. A letter's answer says its press itself (letter-ops.ts).
   const pressed = planned.message.via !== 'letter' ? pressOf(boxThread, planned.message) : undefined;
+  // His answer to a question the card asks no more leaves the one it asks now with him.
+  const answersAnother = !planned.message.re && pressedQuestion(boxThread, words.text, input.press)?.waits === false;
   const hint: ThreadHintState = {
     threadId: planned.thread.id, title: planned.thread.title, created: planned.created, duplicate: planned.duplicate,
     followUp: !!input.threadId && !planned.created,
@@ -356,7 +366,7 @@ export async function prepareThreadCapture(input: {
     ...(planned.created && planned.thread.chatOnly ? { chatNote: true } : {}),
     ...(waits ? { waits: waits.id } : {}),
     ...(about ? { box: about } : {}),
-    ...(answerBeforeAskNow() && planned.thread.state !== 'needs' && (planned.message.chose || asksThere(boxThread) || endsUndecided(boxThread, planned.message) || endsAskThread(boxThread, words.text, !!input.box)) && !planned.message.picked ? { endedAsk: true as const } : {}),
+    ...(answerBeforeAskNow() && planned.thread.state !== 'needs' && (planned.message.chose || asksThere(boxThread) || endsUndecided(boxThread, planned.message) || endsAskThread(boxThread, words.text, !!input.box, input.press)) && !answersAnother && !planned.message.picked ? { endedAsk: true as const } : {}),
     ...(pressed ? { pressed } : {}),
     ...(branched ? { branchedOut: { id: branched.id, title: branched.title } } : {}),
   };

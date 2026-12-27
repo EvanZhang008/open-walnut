@@ -247,7 +247,7 @@ export function placeAsk(file: ThreadsFile, ask: TaskAsk | null, at: string, nam
   return {
     ...file,
     threads: file.threads.map((t) => {
-      if (t.id === target) return said ? sayOnPlace(t, ask, ask.reported ?? at, at) : held?.id === target && !anew ? t : { ...t, reportAsk: askPlaceOf(ask, at) };
+      if (t.id === target) return said ? sayOnPlace(t, ask, ask.reported ?? at, at) : held?.id === target && !anew ? t : { ...t, reportAsk: placeAfter(t.reportAsk, askPlaceOf(ask, at)) };
       // A thread that holds it and cannot be moved from (no other one takes it) keeps it.
       if (!target && t.reportAsk?.id === ask.id && !other(t) && !endedUnanswered(t)) return t;
       return withoutPlace(t);
@@ -368,6 +368,15 @@ export function askPlaceOf(ask: TaskAsk, at: string): ThreadReportAsk {
   const words = askPlaceWords(ask);
   const options = ask.asked?.yesNo ? choiceShapes([], 'yes_no').map((o) => o.label) : taskAskWords(ask).options;
   return { id: ask.id, at, ...(words ? { ask: words } : {}), ...(options?.length ? { options: [...options] } : {}), ...(ask.explained !== undefined ? { explained: ask.explained } : {}) };
+}
+
+/** At most this many questions a place remembers of those before it. */
+const PLACE_WAS_MAX = 3;
+/** The place `next` where `was` stood: it remembers the questions it takes the place of (ThreadReportAsk.was), each once and none with its own id. Pure. */
+function placeAfter(was: ThreadReportAsk | undefined, next: ThreadReportAsk): ThreadReportAsk {
+  if (!was) return next;
+  const { was: older = [], ...one } = was, all = [one, ...older].filter((p) => p.id !== next.id).slice(0, PLACE_WAS_MAX);
+  return all.length ? { ...next, was: all } : next;
 }
 
 /**

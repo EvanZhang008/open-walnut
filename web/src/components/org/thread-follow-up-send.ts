@@ -12,6 +12,7 @@ import { replyOnOrgThread } from '@/api/org-threads';
 import type { SessionSendOptions } from '@/hooks/useSessionSend';
 import { log } from '@/utils/log';
 import { SERVER_UPDATING, serverTakes, THREAD_BOX_BELOW_CAP, THREAD_BOX_CAP } from '@/utils/server-sends';
+import type { PressRef } from '../../../../src/core/org/box-ref';
 import type { AckSeen } from './thread-left';
 import { randomId } from '@/utils/random-id';
 
@@ -28,8 +29,10 @@ export interface ThreadBox { re: string; at?: string; replies?: string[]; /** Th
  * choice or reply on a card waiting on his decision names every entry the card's boxes drew at his
  * press (the AckSeen list "Acknowledge all" would send then); the server reads them with his answer,
  * in the same write (src/core/org/choice-reads-seen.ts). A server that does not know it reads as before.
+ * `press`: the question his press or his words answer and the option he pressed, as the card drew them: another may have taken
+ * its place by then, and the server credits the one he saw (src/core/org/pressed-question.ts).
  */
-export type OnFollowUp = ((threadId: string, text: string, images?: ImageAttachment[], box?: ThreadBox, onAnswer?: (messageId: string) => void, seen?: readonly AckSeen[]) => Promise<boolean>) | null;
+export type OnFollowUp = ((threadId: string, text: string, images?: ImageAttachment[], box?: ThreadBox, onAnswer?: (messageId: string) => void, seen?: readonly AckSeen[], press?: PressRef) => Promise<boolean>) | null;
 
 type Send = (sessionId: string, message: string, images?: ImageAttachment[], opts?: SessionSendOptions) => Promise<boolean>;
 
@@ -49,10 +52,10 @@ const SAYS_WHY = /^Not sent: /;
  * would read the whole card. Then nothing is sent and the send throws FollowUpRefused with why.
  */
 export function threadFollowUp(send: Send, sessionId: string): NonNullable<OnFollowUp> {
-  return async (threadId, text, images, box, onAnswer, seen) => {
+  return async (threadId, text, images, box, onAnswer, seen, press) => {
     if (box && !(await serverTakes(THREAD_BOX_CAP))) throw new FollowUpRefused(SERVER_UPDATING);
     let why: string | null = null;
-    const ok = await send(sessionId, text, images, { threadId, ...(onAnswer ? { onAnswer } : {}), ...(seen?.length ? { threadSeen: seen } : {}), ...(box ? { threadBox: box, onRefused: (reason: string) => { if (SAYS_WHY.test(reason)) why = reason; } } : {}) });
+    const ok = await send(sessionId, text, images, { threadId, ...(onAnswer ? { onAnswer } : {}), ...(seen?.length ? { threadSeen: seen } : {}), ...(press ? { threadPress: press } : {}), ...(box ? { threadBox: box, onRefused: (reason: string) => { if (SAYS_WHY.test(reason)) why = reason; } } : {}) });
     if (!ok && why) throw new FollowUpRefused(why);
     return ok;
   };
@@ -67,14 +70,14 @@ export function threadFollowUp(send: Send, sessionId: string): NonNullable<OnFol
  * never answer the decision (`askId`), and go only to a server that takes a box here: any other would
  * read them as the decision's answer. Not sent: throws FollowUpRefused with why.
  */
-export async function replyBelow(to: { viewer: string; owner: string; threadId: string; askId?: string }, keys: Map<string, string>, text: string, images: ImageAttachment[] | undefined, from: { seen?: readonly AckSeen[]; box?: ThreadBox }): ReturnType<typeof replyOnOrgThread> {
+export async function replyBelow(to: { viewer: string; owner: string; threadId: string; askId?: string }, keys: Map<string, string>, text: string, images: ImageAttachment[] | undefined, from: { seen?: readonly AckSeen[]; box?: ThreadBox; press?: PressRef }): ReturnType<typeof replyOnOrgThread> {
   if (from.box && !(await serverTakes(THREAD_BOX_BELOW_CAP))) throw new FollowUpRefused(SERVER_UPDATING);
   const what = `${from.box?.re ?? ''}\u0000${text}\u0000${(images ?? []).map((i) => uploadedImageName(i) ?? `${i.mediaType}:${i.data.length}:${i.data.slice(-32)}`).join('|')}`;
   const key = keys.get(what) ?? `pr-${randomId().replace(/-/g, '').slice(0, 24)}`;
   keys.set(what, key);
   try {
     const pictures = images?.length ? await buildImageRefsPayload(images) : undefined;
-    const back = await replyOnOrgThread(to.viewer, to.threadId, text, from.box ? undefined : to.askId, key, pictures, from.seen, to.owner, from.box);
+    const back = await replyOnOrgThread(to.viewer, to.threadId, text, from.box ? undefined : from.press ?? (to.askId ? { ask: to.askId } : undefined), key, pictures, from.seen, to.owner, from.box);
     keys.delete(what);
     return back;
   } catch (err) {
@@ -85,8 +88,8 @@ export async function replyBelow(to: { viewer: string; owner: string; threadId: 
 
 /** A reference card's Follow up from a task that leads the thread's owner (`viewer`). `askId`: the decision the card showed. */
 export function leaderFollowUp(viewer: string, owner: string, askId: string | undefined, keys: Map<string, string>): NonNullable<OnFollowUp> {
-  return async (threadId, text, images, box, onAnswer, seen) => {
-    const back = await replyBelow({ viewer, owner, threadId, askId }, keys, text, images, { seen, box });
+  return async (threadId, text, images, box, onAnswer, seen, press) => {
+    const back = await replyBelow({ viewer, owner, threadId, askId }, keys, text, images, { seen, box, press });
     if (back.message) onAnswer?.(back.message.id);
     return true;
   };

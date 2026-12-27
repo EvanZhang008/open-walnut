@@ -68,6 +68,8 @@ const CARRIED: Record<string, string> = {
 
 /** Fields that cannot explain a referent: ids, times, flags, counts, fixed labels. */
 const CANNOT_EXPLAIN = new Set([
+  // The id his press sends with his answer: never drawn.
+  't.askId',
   // `t.reportAsk`: when a task's own decision was asked (ThreadDecisionOnly.tsx compares the times), never words; a task's own ask reaches the face through askFaceIn.
   't.reportAsk',
   't.id', 't.closed', 't.owner', 't.watched', 't.updatedAt', 't.state', 't.status5', 't.snoozed', 't.ackedAt', 't.openedAgain',

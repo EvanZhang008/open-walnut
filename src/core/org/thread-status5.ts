@@ -364,7 +364,8 @@ export function statusItemsOf(t: Status5Thread, { boxes: withBoxes = true }: { b
     if (!over) {
       out.push({ key: DECISION_KEY, item: { author: 'node', kind: 'ask', decision: true }, boxes: [DECISION_KEY] });
       // The same question by its id, held by the task's report while the node wrote on under it: its first post waits with it, in its box.
-      if (post && post.asks.askId && post.asks.askId === t.askId) {
+      // Never one he answered: asked again after that, the asking he answered is over (2026-12-27: it opened whole again, "Needs you", with its options off).
+      if (post && post.asks.askId && post.asks.askId === t.askId && !decisionSettled(post.asks)) {
         const { item: said } = post;
         said.item = { ...said.item, decision: true };
         said.boxes = [DECISION_KEY];

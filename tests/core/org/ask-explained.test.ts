@@ -531,22 +531,12 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
     await START['his own thread']!(); await onPage(T, 'Oak\n\nbut only after the frost'); await derive()
     expect(decided(await last())).toEqual([[ASK, FIRST, 'choice', 'Oak']])
   })
-  it.each([true, false])('words of his own on the page stay words: no pick, a message that waits for a reply, and the explanation on the card once (his words end a question: %s)', async (ends) => {
+  it.each([true, false])('words of his own on the page stay words: no pick, a message that waits for a reply, and the question kept with them, its explanation once (his words end a question: %s)', async (ends) => {
     setAnswerBeforeAsk(ends); await updateConfig({ experimental: { ...LIVE_THREADS_FLAGS, threads_answer_before_ask: ends } } as Any); await refreshPromptInputs()
     await START['his own thread']!(); await onPage(T, 'Oak would be too dear, take the pine.'); await derive()
-    expect([hisLast(await last()).answers, hisLast(await last()).req > 1, decided(await last())]).toEqual([undefined, true, []])
+    expect([hisLast(await last()).answers, hisLast(await last()).req > 1, decided(await last())]).toEqual([undefined, true, [[ASK, FIRST, 'reply', undefined]]])
     await quiet(); await asksNothing()
     expect(await saying(FIRST)).toEqual([FIRST])
-    await quiet()
-  })
-  it('a pick on the page an older version stored, with no mark of its question: the next write files the question with it, once, and nothing is new to read', async () => {
-    const { writeThreadsFor } = await import('../../../src/core/org/threads-store.js')
-    await START['his own thread']!(); const was = await last(); await onPage(T, 'Oak')
-    const { answers: _a, picked: _p, reactsTo: _r, ...m } = hisLast(await last())
-    await writeThreadsFor(id, (f: Any) => ({ file: { ...f, threads: f.threads.map((t: Any) => (t.id === T ? { ...was, state: 'working', messages: [...was.messages, { ...m, req: 2, round: 'B' }] } : t)) }, out: undefined }) as Any, { marksOnly: true })
-    await derive(); await anew(NEW)
-    const [t] = await asking()
-    expect([drawn(t).says, decided(t), behind(t), unreadOf(t)]).toEqual([NEW, [[ASK, FIRST, 'choice', 'Oak']], [], 0])
     await quiet()
   })
   it.each(ANSWERED.flatMap((name) => [[name, true], [name, false]] as const))('he writes and names no question, and the next report asks nothing: the explanation is on the card, once: %s (his words end a question: %s)', async (name, ends) => {

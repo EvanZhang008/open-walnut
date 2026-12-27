@@ -25,7 +25,7 @@ import { onKept, sendSessionMessage, type SendAck } from '@/api/session-send';
 import { dictationField } from '@/utils/dictation-takes';
 import { applyLateKept, composerSendError, shownSendError, type SendErrorState } from '@/components/sessions/send-acceptance';
 import { parseNotSignedIn } from '../../../src/core/agents/engine-sign-in-words';
-import { boxWire, seenWire } from '../../../src/core/org/box-ref';
+import { boxWire, pressWire, seenWire, type PressRef } from '../../../src/core/org/box-ref';
 import { dueForAutoRetry, expiredAutoRetry, nextAutoRetryExpiry, sameWaitingSend, waitsForConnectionAfter } from './send-auto-retry';
 import { clientBudgets, eventStart, type BudgetMeasure } from '@/utils/client-budgets';
 
@@ -64,6 +64,8 @@ export interface SessionSendOptions {
    * `threadSeen` (core/org/box-ref.ts seenWire); a server that does not know it reads as before.
    */
   threadSeen?: ReadonlyArray<{ id: string; at: string }>;
+  /** With `threadId`: the question he answers and the option he pressed, as the card drew them (core/org/box-ref.ts PressRef). */
+  threadPress?: PressRef;
   /** The RPC refused it: its error's words (a box send says why on its "Not sent" line, thread-follow-up-send.ts). */
   onRefused?: (reason: string) => void;
   /**
@@ -587,7 +589,7 @@ export function useSessionSend(activeSessionId: string | null, options?: {
         ...(opts?.switchEngine ? { switchEngine: opts.switchEngine } : {}),
         ...(opts?.threadId ? { threadId: opts.threadId } : {}),
         ...(opts?.threadId ? boxWire(opts.threadBox) : {}),
-        ...(opts?.threadId ? seenWire(opts.threadSeen) : {}),
+        ...(opts?.threadId ? { ...seenWire(opts.threadSeen), ...pressWire(opts.threadPress) } : {}),
         ...(opts?.draftOrigin?.saved ? { savedClaim: opts.draftOrigin.saved } : {}),
       };
       // The recordings dictated into the draft and its own text: Voice Accuracy pairs them exactly.

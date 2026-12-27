@@ -43,7 +43,9 @@ export function answersIn(t: Pick<OrgThread, 'opener' | 'messages'>): ReadonlyMa
 /** What of his answer `text` the options do not say already: the words he sent with the one he picked, all of it where none is marked. Pure. */
 export function besidePick(text: string, pick: string | undefined): string {
   if (!pick) return text;
-  return waysRead(text).map((w) => optionAndWords(w.trim())).find(({ label }) => label.trim() === pick.trim())?.words ?? text;
+  const ways = waysRead(text).map((w) => w.trim());
+  // The option and his words as the page writes them: a paragraph under it, or, in a task's own form, after it (user-status.ts askAnswerText).
+  return ways.map(optionAndWords).find(({ label }) => label.trim() === pick.trim())?.words ?? ways.find((w) => w.startsWith(`${pick.trim()}. `))?.slice(pick.trim().length + 2) ?? text;
 }
 
 /** The box of the question whose answer box `b`, the agent's words alone, came on: said there after it, and before he wrote again. They stand right after his words, in that question's card. */

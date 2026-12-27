@@ -28,7 +28,7 @@
 import { createHash } from 'node:crypto'
 import { log } from '../../logging/index.js'
 import { appendForMac, evictOldestForMac, tellMacJournalDue } from '../companion-journal.js'
-import { boxOfWire, boxWire } from '../org/box-ref.js'
+import { followUpWire } from '../org/box-ref.js'
 
 export const SESSION_SEND_DIRECT = 'session-send-direct'
 
@@ -50,6 +50,9 @@ export interface SentWithoutLeader {
   threadReAt?: string
   threadReplies?: string
   threadReply?: string
+  /** What his press answers (org/box-ref.ts PressRef). */
+  threadAsk?: string
+  threadPick?: string
   /** When the phone's send reached the companion (ms, this box's clock). */
   madeAt: number
   /** Which way it went: the host's direct path, or the host that judges the session. */
@@ -76,7 +79,7 @@ export async function noteSentWithoutLeader(s: SentWithoutLeader): Promise<void>
     const opId = sentWithoutLeaderOpId(s.sessionId, s.messageId)
     const r = appendForMac({
       kind: 'session-send-direct', sessionId: s.sessionId, messageId: s.messageId, text: s.text,
-      ...(s.threadId ? { threadId: s.threadId, ...boxWire(boxOfWire(s)) } : {}), madeAt: s.madeAt, how: s.how, person: true,
+      ...(s.threadId ? { threadId: s.threadId, ...followUpWire(s) } : {}), madeAt: s.madeAt, how: s.how, person: true,
       ...(s.pictures ? { pictures: s.pictures } : {}),
     }, { opId, limit: true, coalesce: false })
     if (!r) {

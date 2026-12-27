@@ -8,6 +8,7 @@ import type { AskOption, UserStatus } from '../user-status.js';
 import { cardAnswerReadings } from '../user-status.js';
 import { buttonsIn, type PressedButton } from '../pressed-button.js';
 import { cardAnswerFit } from './card-answer-thread.js';
+import { pressedQuestion } from './pressed-question.js';
 import { optionOf } from './thread-repick.js';
 import type { ThreadCapture, ThreadHintState } from './thread-capture.js';
 import type { OrgThread, ThreadMessage } from './threads-model.js';
@@ -36,9 +37,13 @@ export function pressedOnThread(t: OrgThread, text: string, took?: ThreadMessage
 }
 
 /** His press as his filed message `m` keeps it: a pick, or one that changes his earlier pick on that decision (thread-repick.ts). */
-export function pressOf(t: OrgThread, m: Pick<ThreadMessage, 'text' | 'took' | 'repick'>): PressedButton | undefined {
+export function pressOf(t: OrgThread, m: Pick<ThreadMessage, 'text' | 'took' | 'repick' | 'onQuestion'>): PressedButton | undefined {
+  // A question the card asks no more, which his page still drew: said with its words, for the card shows another by now.
+  const { named, askId, pick } = m.onQuestion ?? {};
+  const on = named && askId && pick !== undefined && !m.repick ? pressedQuestion(t, m.text, { ask: askId, pick }) : undefined;
+  if (on && !on.waits) return { on: 'decision card', options: on.options.map((label) => ({ label })), picked: [pick!], ...(on.ask ? { ask: on.ask } : {}) };
   if (!m.repick) return m.took && pressedOnThread(t, m.text, m.took);
-  const { was, options } = m.repick, picked = optionOf(m.text, options);
+  const { was, options } = m.repick, picked = optionOf(m, options, undefined);
   return picked ? { on: 'decision card', options: options.map((label) => ({ label })), picked: [picked], was } : undefined;
 }
 

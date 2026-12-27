@@ -1,0 +1,57 @@
+/**
+ * Which question of a card his press, or his words in a decision's own field, answer (2026-12-27: his page still drew "Who
+ * carries the boards in?" while the task asked about something else with the same options, and his "Oak" was stored as his
+ * answer to that one, which he had never seen). The page says it: the question by its id, and the option he pressed
+ * (box-ref.ts PressRef). A send with no id that quotes the question (`Answer to "<question>": Oak`, user-status.ts
+ * askAnswerText) says it by those words, exactly. Any other send says nothing here, and is read as it always was. Pure.
+ */
+import { optionNamedBy } from '../ask-options.js';
+import { cardAnswerReadings } from '../user-status.js';
+import type { PressRef } from './box-ref.js';
+import { taskAskWaits } from './thread-decision-waits.js';
+import { optionWithin, pickOf, type RepickThread } from './thread-repick.js';
+import { validReplies, type ThreadReply } from './thread-requests.js';
+import type { OrgThread, ThreadReportAsk } from './thread-types.js';
+
+/** The question he answers: whether it waits on him now, the option he pressed, and, for one the card holds as asked before, that asking. */
+export interface PressedQuestion { id?: string; waits: boolean; pick?: string; /** The option and no word more. */ alone: boolean; asked?: ThreadReply; /** Its words. */ ask?: string; options: readonly string[] }
+
+interface Question { id?: string; ask?: string; options: readonly string[]; waits: boolean; asked?: ThreadReply }
+
+const flat = (s: string | undefined): string => (s ?? '').replace(/\s+/g, ' ').trim();
+/** The same words, one of them maybe cut short with an ellipsis (a summary is). */
+const sameWords = (a: string | undefined, b: string | undefined): boolean => {
+  const [x, y] = [flat(a), flat(b)], cut = (s: string, whole: string) => s.endsWith('\u2026') && s.length > 20 && whole.startsWith(s.slice(0, -1).trimEnd());
+  return !!x && !!y && (x === y || cut(x, y) || cut(y, x));
+};
+const sameId = (a: string | undefined, b: string): boolean => !!a && a.toLowerCase() === b.toLowerCase();
+
+/** The questions of `t`, those that wait on him first, then the newest. */
+function questionsOf(t: OrgThread): Question[] {
+  const place = (p: ThreadReportAsk, waits: boolean): Question => ({ id: p.id, ...(p.ask ? { ask: p.ask } : {}), options: p.options ?? [], waits });
+  const own: Question[] = t.state === 'needs' ? [{ ...(t.askId ? { id: t.askId } : {}), ...(t.ask ? { ask: t.ask } : {}), options: (t.options ?? []).map((o) => o.label), waits: true }] : [];
+  const asks = [t.opener, ...t.messages].flatMap((h) => (h?.replies?.length ? validReplies(h.replies) : [])).filter((r) => r.kind === 'ask' && !!r.askId).sort((a, b) => b.at.localeCompare(a.at));
+  const waits = taskAskWaits(t), its = t.reportAsk ? [place(t.reportAsk, waits)] : [];
+  return [...own, ...(waits ? its : []), ...asks.map((r): Question => ({ id: r.askId!, ...(r.ask ? { ask: r.ask } : {}), options: r.options ?? [], waits: false, asked: r })), ...(waits ? [] : its), ...(t.reportAsk?.was ?? []).map((p) => place(p, false))];
+}
+
+/** The question of `t` his words `text` answer; undefined: neither the send nor its words name one. */
+export function pressedQuestion(t: OrgThread, text: string, press?: PressRef): PressedQuestion | undefined {
+  const all = questionsOf(t), frames = cardAnswerReadings(text);
+  const byId = press && all.find((x) => sameId(x.id, press.ask));
+  const quoted = frames.flatMap((f) => { const x = all.find((y) => sameWords(y.ask, f.ask)); return x ? [{ x, words: f.words }] : []; })[0];
+  const q = byId ?? quoted?.x;
+  // An id and quoted words that are both none of the card's: another question, whatever waits here now.
+  if (!q) return press && frames.length ? { id: press.ask, waits: false, alone: false, options: [] } : undefined;
+  const said = [text, ...frames.filter((f) => sameWords(q.ask, f.ask)).map((f) => f.words)];
+  const pressed = press?.pick === undefined ? undefined : optionNamedBy(press.pick, q.options.map((label) => ({ value: label, label })));
+  const hit = said.map((words) => ({ words, pick: optionWithin(words, q.options) })).find((x) => x.pick !== undefined);
+  const pick = pressed ?? hit?.pick;
+  return { ...(q.id ? { id: q.id } : {}), waits: q.waits, ...(pick !== undefined ? { pick } : {}), alone: pick !== undefined && said.some((w) => flat(w).toLowerCase() === flat(pick).toLowerCase()), ...(q.asked ? { asked: q.asked } : {}), ...(q.ask ? { ask: q.ask } : {}), options: q.options };
+}
+
+/** What his press on a question he picked on before changes: the option that stood, as another pick from its own card says it (thread-repick.ts). */
+export function repickedBy(t: RepickThread, q: PressedQuestion | undefined): { was: string; options: string[]; askId?: string } | undefined {
+  const was = q?.asked && !q.waits && q.pick !== undefined ? pickOf(q.asked, t.messages)?.label : undefined;
+  return was !== undefined && was !== q!.pick ? { was, options: [...q!.options], ...(q!.id ? { askId: q!.id } : {}) } : undefined;
+}

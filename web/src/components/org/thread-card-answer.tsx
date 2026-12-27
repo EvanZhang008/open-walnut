@@ -269,14 +269,14 @@ export function useThreadChoice(t: OrgThread, onAnswer: OnAnswer, state: OrgThre
   const seenNow = useSeenAtPress(t.id);
   // One kept open while the agent is at work again is answered by its own name (kept-question.ts); what else the card shows stays his to read.
   const kept = keptQuestionOf(t);
-  const give = async (how: 'choice' | 'reply', text: string, images?: ImageAttachment[], draft?: string): Promise<true | { why?: string | undefined }> => {
+  const give = async (how: 'choice' | 'reply', text: string, images?: ImageAttachment[], draft?: string, pick?: string): Promise<true | { why?: string | undefined }> => {
     if (!onAnswer) return {};
     setFailed(false);
     // What he had before him as he began is what his words read (words-begun.ts): what came as he typed stays his to read.
     const seen = seenNow(draft);
     let why: string | undefined;
     const ok = await leave.words(how, text, async () => {
-      const r = await onAnswer(t.id, text, images, kept?.box, undefined, kept ? undefined : seen).catch((e: unknown): WordsSent => ({ ok: false, ...(e instanceof FollowUpRefused ? { why: e.message } : {}) }));
+      const r = await onAnswer(t.id, text, images, kept?.box, undefined, kept ? undefined : seen, kept || !t.askId ? undefined : { ask: t.askId, ...(pick === undefined ? {} : { pick }) }).catch((e: unknown): WordsSent => ({ ok: false, ...(e instanceof FollowUpRefused ? { why: e.message } : {}) }));
       if (typeof r !== 'boolean') why = r.why;
       return r;
     }, images?.length ?? 0);
@@ -284,7 +284,7 @@ export function useThreadChoice(t: OrgThread, onAnswer: OnAnswer, state: OrgThre
     return ok || { why };
   };
   return {
-    answer: async (label, words, images) => { const r = await give('choice', optionWithWords(label, words), images); if (r !== true) setFailed(r.why ?? true); return r === true; },
+    answer: async (label, words, images) => { const r = await give('choice', optionWithWords(label, words), images, undefined, label); if (r !== true) setFailed(r.why ?? true); return r === true; },
     reply: async (text, images, draft) => { const r = await give('reply', text, images, draft); if (r !== true && r.why) throw new FollowUpRefused(r.why); return r === true; },
     failed: failed || leave.failure?.how === 'choice', sent: sentFor === t.updatedAt && !held, leave, seenNow,
   };

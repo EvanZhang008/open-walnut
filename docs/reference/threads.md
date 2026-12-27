@@ -1337,9 +1337,12 @@ its words, when a reply opens it more than once), at most 6, each a line of its 
   updates, for he pressed nothing on them. A place an older version made has no `explained`: the first pass fills it in. Words that stand again leave Earlier
   (`standAgain`), and the name of the message that left is given to no other (`namedTo`); words that land after he answered are kept there with the question he
   answered (`keepWithAnswered`). His pick files the question with the explanation he decided on (`fileHeldAsk`), so one asked anew says its own and that one stays with
-  his answer. A pick on the page is stored as one from any other card (`answers`, set by `fileMessage`), though the page sends it in the frame `Answer to "<question>": Oak`: one reader
-  takes the option out of his words (`thread-repick.ts` `pickSaid`), an exact one alone, and one test says he answered the question on a place (`answersPlace`: words of his own that name none are no
-  answer to it). A pick stored before that has its question filed at the card's next write (`keepPicked`). A place that goes, or is made anew, with words no message says leaves them behind Earlier (`settlePlace`). The words of a question he answered are never the
+  his answer. A send from a decision's own controls says which question it answers and which option he pressed (`threadAsk`, `threadPick`;
+  `ask_id` and `threadPick` on a card of a task below), as the page drew them, so another question that took its place meanwhile is never answered by it: `pressed-question.ts` finds that question on
+  the card (one the place asked before is kept there, `reportAsk.was`), `fileMessage` keeps it on his message (`onQuestion` with `named`, and `pick`), and `keepAnswered` files it with his answer; the one that
+  waits is left as it is. A send with no id that quotes the question exactly (`Answer to "<question>": Oak`) names it by those words; one with neither (the phone's thread cards, an older page) is read by
+  what the card asks as it is filed, and no question is filed for it. An option is what the page says it is, whatever words go with it; words alone are an option only when they are its whole label, or the label
+  with a paragraph under it (`thread-repick.ts` `optionOf`, the one reader). A place that goes, or is made anew, with words no message says leaves them behind Earlier (`settlePlace`). The words of a question he answered are never the
   next one's (`anothersWords`), and what the agent said last, when its report says the very same, is drawn once (`heldOn`).
   A decision on a needs thread is still its task's to hold (`thread-held-decision.ts`), whether its
   report asked it first, never asked it, or asks another decision now: a teammate's same ask folds

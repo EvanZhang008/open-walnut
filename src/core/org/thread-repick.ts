@@ -32,33 +32,45 @@ export function validRepick(raw: unknown): Repick | undefined {
   return { was: x.was, options: x.options, ...(typeof x.askId === 'string' ? { askId: x.askId } : {}) };
 }
 
-/** Each way his words read: as they stand, and without the frame the page sends his answer to a task's own question in (`Answer to "<question>": Oak`, user-status.ts askAnswerText). Pure. */
-export const waysRead = (text: string): string[] => [text, ...cardAnswerReadings(text).map((r) => r.words)];
-
+const flat = (s: string | undefined): string => (s ?? '').replace(/\s+/g, ' ').trim();
 /**
- * The option of `labels` his words are, alone or with words of his under it (option-words.ts), with those words as they read
- * then. THE one reader of a pick, whichever door it came through (2026-12-27: the frame was read by one reader of his answers
- * alone, so his pick on the page of a report's question was none to the card, which kept neither question nor explanation). Pure.
+ * Each way his words read: as they stand, and without the frame the page sends his answer to a task's own question in (`Answer to
+ * "<question>": Oak`, user-status.ts askAnswerText), whole and around `ask` alone: words around a quoted option are no frame
+ * (`not "the cheap one": Oak`). `ask` undefined: any frame, for a reader that knows the option already. Pure.
  */
-export function pickSaid(text: string | undefined, labels: readonly string[]): { label: string; words: string } | undefined {
-  const options = labels.map((label) => ({ value: label, label }));
-  for (const words of waysRead(text ?? '')) {
-    const label = optionNamedBy(words, options) ?? optionNamedBy(words.trim().split('\n', 1)[0]!, options);
-    if (label !== undefined) return { label, words };
-  }
-  return undefined;
+export const waysRead = (text: string, ask?: string | null): string[] => [text, ...cardAnswerReadings(text).filter((r) => ask === undefined || (!!ask && flat(r.ask) === flat(ask))).map((r) => r.words)];
+
+/** The option of `labels` that `words` are, whole, alone or with a paragraph of his under it, as the page writes an option and his words (web option-words.ts). Pure. */
+export function optionWithin(words: string, labels: readonly string[]): string | undefined {
+  const options = labels.map((label) => ({ value: label, label })), t = words.trim(), i = t.indexOf('\n\n');
+  return optionNamedBy(t, options) ?? (i > 0 ? optionNamedBy(t.slice(0, i), options) : undefined);
 }
-export const optionOf = (text: string | undefined, labels: readonly string[]): string | undefined => pickSaid(text, labels)?.label;
-/** His words are one of `labels` and nothing more. Pure. */
-export const pickedAlone = (text: string | undefined, labels: readonly string[]): boolean => { const options = labels.map((label) => ({ value: label, label })); return waysRead(text ?? '').some((w) => optionNamedBy(w, options) !== undefined); };
+
+/** What a message of his says of the option he picked. */
+type Pressed = Pick<Said, 'text' | 'onQuestion'>;
+/**
+ * The option of `labels` his message `m` picked on the question `ask`. THE one reader of a pick, whichever door it came through:
+ * what the page said he pressed (OnQuestion.pick), whatever words went with it; a send that named its question and no option
+ * picked none; else, from before that and from a door that says neither, his words when they are the option (optionWithin). Pure.
+ */
+export function optionOf(m: Pressed | undefined, labels: readonly string[], ask: string | undefined): string | undefined {
+  if (!m) return undefined;
+  if (m.onQuestion?.named) return m.onQuestion.pick === undefined ? undefined : optionWithin(m.onQuestion.pick, labels);
+  return waysRead(m.text ?? '', ask ?? null).map((w) => optionWithin(w, labels)).find((l) => l !== undefined);
+}
+/** His message is one of `labels` and nothing more. Pure. */
+export const pickedAlone = (m: Pressed, labels: readonly string[], ask: string | undefined): boolean => {
+  const pick = optionOf(m, labels, ask);
+  return pick !== undefined && waysRead(m.text ?? '', m.onQuestion?.named ? undefined : ask ?? null).some((w) => flat(w).toLowerCase() === flat(pick).toLowerCase());
+};
 
 /**
- * His message `m` is his answer to the task's own question on a card's place: it names that question (every pick does since
- * 2026-12-27, fileMessage), or, stored before that, it is one of its options and he wrote it on that question. Words of his own that
- * name none may be about anything on the card: the question waits on (thread-goes-on.test.ts). THE one test of it. Pure.
+ * His message `m` is his answer to the task's own question on a card's place: the send named that question (OnQuestion.named, or
+ * the id a press on another card's copy of it sends: `answers`). Words that name none may be about anything on the card: the
+ * question waits on (thread-goes-on.test.ts). THE one test of it. Pure.
  */
-export const answersPlace = (m: Pick<Said, 'text' | 'answers' | 'took' | 'onQuestion' | 'delivery'>, place: { id: string; options?: readonly string[] }): boolean =>
-  answersAsk(m, place.id) && (!!m.answers || pickSaid(m.text, place.options ?? []) !== undefined);
+export const answersPlace = (m: Pick<Said, 'answers' | 'took' | 'onQuestion' | 'delivery'>, place: { id: string }): boolean =>
+  answersAsk(m, place.id) && (!!m.answers || !!m.onQuestion?.named);
 
 /** The message of his that settled `r`, by its time; none when he took it back, or it is not among `messages`. */
 const settledIt = (r: ThreadReply, messages: readonly Said[]): Said | undefined => messages.find((m) => m.at === r.acted?.at && !m.delivery?.withdrawn && personsReply(m));
@@ -67,11 +79,11 @@ const settledIt = (r: ThreadReply, messages: readonly Said[]): Said | undefined 
 export function pickOf(r: ThreadReply, messages: readonly Said[]): { label: string; by: Said } | undefined {
   if (!r.options?.length || (r.acted?.how !== 'choice' && r.acted?.how !== 'reply')) return undefined;
   const { acted, options } = r;
-  const by = settledIt(r, messages), said = by && (acted.pick?.label ?? optionOf(by.text, options));
+  const by = settledIt(r, messages), said = by && (acted.pick?.label ?? optionOf(by, options, r.ask));
   if (by) return said ? { label: said, by } : undefined;
   const names = (m: Said): boolean => !!r.askId && [answeredAsk(m), m.repick?.askId].includes(r.askId);
   const near = (m: Said): boolean => acted.how === 'choice' && m.at >= r.at && Math.abs(Date.parse(m.at) - Date.parse(acted.at)) < 60_000;
-  const picks = (of: (m: Said) => boolean) => messages.flatMap((m) => { const label = !m.delivery?.withdrawn && personsReply(m) && of(m) ? optionOf(m.text, options) : undefined; return label ? [{ label, by: m }] : []; });
+  const picks = (of: (m: Said) => boolean) => messages.flatMap((m) => { const label = !m.delivery?.withdrawn && personsReply(m) && of(m) ? optionOf(m, options, r.ask) : undefined; return label ? [{ label, by: m }] : []; });
   const newest = (list: ReturnType<typeof picks>) => list.reduce<(typeof list)[number] | undefined>((a, b) => (!a || b.by.at >= a.by.at ? b : a), undefined);
   return newest(picks(names)) ?? newest(picks(near));
 }
@@ -113,7 +125,7 @@ export const repickHeld = (t: RepickThread, asked: { askId?: string }) => (asked
 /** His picks another one took the place of (`repick`), by message id: the options say which one stands, so no line of his own says an older one. What he sent with one, words or a picture, keeps it (2026-12-27: a picture went with its pick). Pure. */
 export function changedPicks(t: Pick<RepickThread, 'messages'>): ReadonlySet<string> {
   return new Set(t.messages.flatMap(({ repick, at, delivery }) => (repick?.askId && !delivery?.withdrawn
-    ? t.messages.filter((m) => m.at < at && !m.images?.length && personsReply(m) && [answeredAsk(m), m.repick?.askId].includes(repick.askId) && pickedAlone(m.text, repick.options)).map((m) => m.id) : [])));
+    ? t.messages.filter((m) => m.at < at && !m.images?.length && personsReply(m) && [answeredAsk(m), m.repick?.askId].includes(repick.askId) && pickedAlone(m, repick.options, undefined)).map((m) => m.id) : [])));
 }
 
 export type PickNow = NonNullable<ReturnType<typeof pickOf>> & { options: string[]; decision?: string };
@@ -134,6 +146,6 @@ export function pickNow(t: RepickThread, askId?: string, until?: string): PickNo
 /** What `text`, sent to the box `re` naming the replies `names`, changes: his pick on the decision among them, when it names another of its options. Pure. */
 export function repickBy(t: RepickThread, re: string, names: readonly string[], text: string): Repick | undefined {
   const r = holdersOf(t).find((h) => h.re === re)?.replies.find((x) => x.kind === 'ask' && names.includes(x.name));
-  const pick = r && pickOf(r, t.messages), next = r && optionOf(text, r.options ?? []);
+  const pick = r && pickOf(r, t.messages), next = r && optionOf({ text }, r.options ?? [], r.ask);
   return pick && next && next !== pick.label ? { was: pick.label, options: r.options!, ...(r.askId ? { askId: r.askId } : {}) } : undefined;
 }

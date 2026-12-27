@@ -50,7 +50,7 @@ import type { StepClock } from '../../lib/step-clock.js'
 // 130 ms, and no line said where those went.
 import { sendSteps } from '../../core/sessions/send-steps.js'
 import { followUpThreadOf } from '../../core/org/thread-follow-up-intent.js'
-import { boxRefOf } from '../../core/org/box-ref.js'
+import { boxRefOf, pressOfWire } from '../../core/org/box-ref.js'
 
 /**
  * v4 uuid, and ONLY v4. The value becomes the CLI's own transcript-line uuid
@@ -287,6 +287,7 @@ export function registerSessionChatRpc(): void {
     // Before the retry branch: a Retry or a resend after a lost receipt finds the same answer.
     const namedThread = followUpThreadOf(data.threadId)
     const namedBox = namedThread ? boxRefOf(data.threadRe, data.threadReAt, data.threadReplies, data.threadReply) : undefined
+    const namedPress = namedThread ? pressOfWire(data) : undefined
     const answer = record?.taskId
       ? await (await import('../../core/org/follow-up-answer.js')).answerFollowUp({
         taskId: record.taskId, text: data.message as string, person, ...(namedThread ? { threadId: namedThread } : {}), ...(namedBox ? { inBox: true } : {}),
@@ -416,7 +417,7 @@ export function registerSessionChatRpc(): void {
       // Sent from a thread's Follow up on the Org page's Threads (core/org/thread-capture.ts), and
       // the box of its card it was typed in (threads_box_input: additive, an unknown one is ignored).
       ...(namedThread ? { threadId: namedThread } : {}),
-      ...(namedBox ? { threadBox: namedBox } : {}),
+      ...(namedBox ? { threadBox: namedBox } : {}), ...(namedPress ? { threadPress: namedPress } : {}),
       // A Retry that falls through to a fresh enqueue: its words were filed when first sent.
       ...(typeof data.retryOf === 'string' && data.retryOf ? { threads: false } : {}),
     })

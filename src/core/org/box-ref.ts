@@ -127,6 +127,27 @@ export function boxOfWire(x: BoxWireIn): BoxRef | undefined {
 }
 
 /**
+ * What his press, or his words in a decision's own field, answer, as the page drew it: the question by its id, and the option he
+ * pressed, whatever words he sent with it. The server credits that question alone (picked-question.ts; 2026-12-27: a page that
+ * still drew the question before sent "Oak", and it was stored as his answer to the one that had taken its place). On the wire
+ * `threadAsk` and `threadPick`, beside `threadId`; a hop that drops them leaves the words, read as an older page's are.
+ */
+export interface PressRef { ask: string; pick?: string }
+export interface PressWire { threadAsk?: string; threadPick?: string }
+export type PressWireIn = { threadAsk?: unknown; threadPick?: unknown } | null | undefined;
+const LABEL_MAX = 400;
+
+/** A press as sent, or none: an id with no space in it, and a label. Anything else is ignored, never refused. Pure. */
+export function pressRefOf(ask: unknown, pick?: unknown): PressRef | undefined {
+  if (typeof ask !== 'string' || !/^\S{1,200}$/.test(ask)) return undefined;
+  return { ask, ...(typeof pick === 'string' && pick.trim() && pick.length <= LABEL_MAX ? { pick } : {}) };
+}
+export const pressWire = (p: PressRef | undefined): PressWire => (p ? { threadAsk: p.ask, ...(p.pick !== undefined ? { threadPick: p.pick } : {}) } : {});
+export const pressOfWire = (x: PressWireIn): PressRef | undefined => (x ? pressRefOf(x.threadAsk, x.threadPick) : undefined);
+/** All a Follow up says beside its thread, box and press, from one frame or record onto the next. Pure. */
+export const followUpWire = (x: BoxWireIn & PressWireIn): BoxWire & PressWire => ({ ...boxWire(boxOfWire(x)), ...pressWire(pressOfWire(x)) });
+
+/**
  * One entry his card drew at his press. No server reads such a list any more: his answer to a decision
  * reads that decision alone (choice-reads-seen.ts). This type and `seenWire` stay only while the page's
  * code still imports them (web/src/hooks/useSessionSend.ts); the page sends no list either.
@@ -138,8 +159,8 @@ export function seenWire(seen: readonly SeenRef[] | undefined): { threadSeen?: s
   return seen?.length ? { threadSeen: seen.map((s) => `${s.id}@${s.at}`).join(',') } : {};
 }
 
-/** The box a frame or a record carries as a send's option (hints/hint-send.ts threadBox), {} for none. Pure. */
-export function threadBoxOf(x: BoxWireIn): { threadBox?: BoxRef } {
-  const b = boxOfWire(x);
-  return b ? { threadBox: b } : {};
+/** The box and the press a frame or a record carries as a send's options (hints/hint-send.ts threadBox, threadPress), {} for none. Pure. */
+export function threadBoxOf(x: BoxWireIn & PressWireIn): { threadBox?: BoxRef; threadPress?: PressRef } {
+  const b = boxOfWire(x), p = pressOfWire(x);
+  return { ...(b ? { threadBox: b } : {}), ...(p ? { threadPress: p } : {}) };
 }

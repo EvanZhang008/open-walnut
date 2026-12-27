@@ -26,8 +26,8 @@ export async function applySessionSendDirect(ctx: V2Context, record: V2Record): 
   const { followUpThreadOf } = await import('../org/thread-follow-up-intent.js');
   const thread = followUpThreadOf(threadId);
   // The box of its card it was typed in (org/box-ref.ts): it never reads more than that box.
-  const { boxOfWire } = await import('../org/box-ref.js');
-  const box = thread ? boxOfWire(record as { threadRe?: unknown; threadReAt?: unknown; threadReplies?: unknown; threadReply?: unknown }) : undefined;
+  const { boxOfWire, pressOfWire } = await import('../org/box-ref.js');
+  const box = thread ? boxOfWire(record as { threadRe?: unknown; threadReAt?: unknown; threadReplies?: unknown; threadReply?: unknown }) : undefined, press = thread ? pressOfWire(record as { threadAsk?: unknown; threadPick?: unknown }) : undefined;
   const at = typeof madeAt === 'number' && Number.isFinite(madeAt) && madeAt > 0 ? madeAt + ctx.offset : ctx.at;
   // First, so a filing that fails leaves the task his. A session not known here yet is no task's: asked again below.
   const { personMessageDelivered } = await import('../sessions/person-delivery.js');
@@ -36,7 +36,7 @@ export async function applySessionSendDirect(ctx: V2Context, record: V2Record): 
   // Pictures the host saved beside the words (the host route: sent-without-leader.ts `pictures`).
   const pictures = (record as { pictures?: unknown }).pictures;
   const out = await fileDeliveredSend({
-    sessionId, messageId, text, at, ...(thread ? { threadId: thread } : {}), ...(box ? { box } : {}),
+    sessionId, messageId, text, at, ...(thread ? { threadId: thread } : {}), ...(box ? { box } : {}), ...(press ? { press } : {}),
     ...(typeof pictures === 'number' && pictures > 0 ? { pictures } : {}),
   });
   // The companion's journal drains apart from the host's, which may not have named the session to

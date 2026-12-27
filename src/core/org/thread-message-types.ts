@@ -191,8 +191,9 @@ export interface ThreadMessage extends ReplyCardMessageFields, RequestFields {
  */
 export interface TookDecision { state?: ThreadState; ask?: string; options?: AskOption[]; askId?: string; askIdByWords?: string; needsAt?: string }
 
-/** A question he wrote on (ThreadMessage.onQuestion): its own id, or for one with none his message it stood under. `thanks`: he only thanked for it, which stands with it and answers nothing. */
-export interface OnQuestion { askId?: string; under?: string; thanks?: true }
+/** A question he wrote on (ThreadMessage.onQuestion): its own id, or for one with none his message it stood under. `thanks`: he only thanked for it, which stands with it and answers nothing.
+ * `named`: the send itself said which question it was, by its id or by quoting it (pressed-question.ts), so it is no guess from what the card asked by then; `pick`: the option he pressed, whatever words he sent with it. Both added 2026-12-27. */
+export interface OnQuestion { askId?: string; under?: string; thanks?: true; named?: true; pick?: string }
 
 /**
  * A reply's way to the owner's session (experiment threads_pop_up): `pending` (filed, not sent

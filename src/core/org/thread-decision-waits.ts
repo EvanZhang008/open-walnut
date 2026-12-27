@@ -32,7 +32,7 @@ export interface WaitingDecisions {
 
 /** The question of the task's report waits on him on `t`, which may be stored in another state: he answered it not yet, or not before `at` (when given: his words from then on are what is being judged). Pure. */
 export function taskAskWaits(t: OrgThread, at?: string): boolean {
-  return !!t.reportAsk && openNotWaiting(t) && !repliedSinceAsk(at === undefined ? t : { messages: t.messages.filter((m) => m.at < at) }, t.reportAsk.at);
+  return !!t.reportAsk && openNotWaiting(t) && !repliedSinceAsk(at === undefined ? t : { reportAsk: t.reportAsk, messages: t.messages.filter((m) => m.at < at) }, t.reportAsk.at);
 }
 
 /** The question `t` asks him now, as his words on it keep it (ThreadMessage.onQuestion): the thread's own while it waits on him, else its task's while that one does; never the id an older decision left there. `thanks`: they only thank for it. Pure. */

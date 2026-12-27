@@ -35,6 +35,8 @@ export interface DeliveredSend {
   threadId?: string;
   /** With it, the box of its card it was typed in (box-ref.ts): filed with that box, so it reads nothing more. */
   box?: import('./box-ref.js').BoxRef;
+  /** With it, what his press answers (box-ref.ts PressRef). */
+  press?: import('./box-ref.js').PressRef;
   /** When it was sent, on this leader's clock. */
   at: number;
   /** Pictures it carried that its text does not name (the host route's journal record). */
@@ -64,7 +66,7 @@ export async function fileDeliveredSend(input: DeliveredSend): Promise<'filed' |
   const nodeTurnEnd = record.turnEnds?.last;
   const capture = (decides = false) => prepareThreadCapture({
     task, message: words, inChat: true, key: input.messageId, sid: input.sessionId, now: input.at, fileOnly: true,
-    ...(input.threadId ? { threadId: input.threadId, ...(input.box ? { box: input.box } : {}) } : {}),
+    ...(input.threadId ? { threadId: input.threadId, ...(input.box ? { box: input.box } : {}), ...(input.press ? { press: input.press } : {}) } : {}),
     ...(decides ? {} : { filedLate: nodeTurnEnd ? { nodeTurnEnd } : {} }),
   });
   // A turn of the node ended after it: its answer is in the session now (a read in the background, bounded there).

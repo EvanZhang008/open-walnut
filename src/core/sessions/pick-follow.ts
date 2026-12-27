@@ -171,7 +171,7 @@ export async function tellPick(task: Task, f: PickFollow, all: readonly Task[], 
   // Its pointer to this card is still to be told, with these words.
   const ref = task.status_report?.decision_owner;
   if (ref && !ref.told_at && pointsAtCard(ref, node, card.id, threads ?? []) && hisRepliesSince(card, ref).length) return false;
-  const was = last && (now ? optionOf(last.text, now.options) : last.text);
+  const was = last && (now ? optionOf(last, now.options, undefined) : last.text);
   // The pick it was told is no choice of this question, and neither has an id: another decision.
   if (!f.decision && now && last && !was) return false;
   // The same option, with nothing more under it than the task heard: what it was told stands.

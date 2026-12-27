@@ -42,6 +42,7 @@ import { askThreadsNow, holdsAskThreads, keepsThreads, setAskThreads, type Threa
 import { openNotWaiting, snoozedNow, watchedNow } from './thread-view.js';
 import { deliveryOpen, waitsForAnswer } from './thread-answer-facts.js';
 import { typedInBox } from './reads-nothing.js';
+import { namesAnother } from './same-question.js';
 import { isAskThread } from './ask-thread-mark.js';
 export { isAskThread };
 
@@ -163,9 +164,10 @@ export function askPlacesOf(task: PlacedTask | null | undefined, threads: readon
  * one box of the card (reads-nothing.ts typedInBox): a question about that box, the decision still
  * his to make (2026-12-07). Pure.
  */
-export function repliedSinceAsk(t: Pick<OrgThread, 'messages'>, askedAt: string | undefined): boolean {
+export function repliedSinceAsk(t: Pick<OrgThread, 'messages'> & Partial<Pick<OrgThread, 'reportAsk'>>, askedAt: string | undefined): boolean {
   if (!askedAt) return false;
-  return t.messages.some((m) => m.at > askedAt && !typedInBox(m) && m.delivery?.state !== 'dropped' && (!m.delivery?.by || m.delivery.by === 'human'));
+  // What he said to another question, by the send's own word, is none to this one (pressed-question.ts).
+  return t.messages.some((m) => m.at > askedAt && !(t.reportAsk && namesAnother(m, t.reportAsk.id)) && !typedInBox(m) && m.delivery?.state !== 'dropped' && (!m.delivery?.by || m.delivery.by === 'human'));
 }
 
 /**

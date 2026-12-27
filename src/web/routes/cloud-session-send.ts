@@ -20,7 +20,7 @@ import {
 import { inHostTerms } from '../../core/hosts/host-display-name.js'
 import { CloudImageError, type SessionImage } from '../../core/sessions/cloud-images.js'
 import { log } from '../../logging/index.js'
-import { boxHopRefusal, boxWire, THREAD_BOX_CAP, type BoxRef } from '../../core/org/box-ref.js'
+import { boxHopRefusal, boxWire, pressWire, THREAD_BOX_CAP, type BoxRef, type PressRef } from '../../core/org/box-ref.js'
 import {
   MAC_BRIDGE_ALIAS, sendError, untilDeadline, notConnectedSentence, relayFailureSentence, stillHandingOverSentence,
   unbankSend, drainBankedSends, NOT_SAVED_SENTENCE,
@@ -99,6 +99,8 @@ export interface SendHeard {
   sentFrom?: string
   /** The box of the thread's card it was typed in (threads_box_input): rides every hop below, so the leader files it with its box (core/org/thread-box-follow-up.ts). */
   threadBox?: BoxRef
+  /** What his press answers: rides the same hops (core/org/box-ref.ts PressRef). */
+  threadPress?: PressRef
 }
 
 export async function cloudSend(
@@ -178,10 +180,10 @@ async function cloudSendOnce(
   order: { behind: boolean; answerBy: number },
   heard: SendHeard,
 ): Promise<void> {
-  const { threadId, person, threadBox, sentFrom } = heard
+  const { threadId, person, threadBox, threadPress, sentFrom } = heard
   const from = person && sentFrom ? { sentFrom } : {}
   // The box rides as the wire's two fields (session-chat.ts threadRe, threadReAt).
-  const box = threadId ? boxWire(threadBox) : {}
+  const box = threadId ? { ...boxWire(threadBox), ...pressWire(threadPress) } : {}
   const projected = await resolveHostOrAnswer(res, sessionId)
   if (!projected) return
   const host = projected.host
@@ -535,7 +537,7 @@ async function sendThroughHost(
     // Queued on the host, which files nothing (a follower): a person's words are saved for the leader's Threads.
     const { noteSentWithoutLeader } = await import('../../core/sessions/sent-without-leader.js')
     // Its pictures went beside the words (the host saved them), so the record says so (org/follow-up-answer.ts).
-    await noteSentWithoutLeader({ sessionId, messageId, text, madeAt: sent.acceptedAt, how: 'host', person: sent.person === true, ...(sent.threadId ? { threadId: sent.threadId, ...boxWire(sent.threadBox) } : {}), ...(images.length ? { pictures: images.length } : {}) })
+    await noteSentWithoutLeader({ sessionId, messageId, text, madeAt: sent.acceptedAt, how: 'host', person: sent.person === true, ...(sent.threadId ? { threadId: sent.threadId, ...boxWire(sent.threadBox), ...pressWire(sent.threadPress) } : {}), ...(images.length ? { pictures: images.length } : {}) })
   } else if (a.maybeTaken) await queue.markSendOutcome(sessionId, messageId, 'maybe-relayed')
   res.status(a.status).json(a.body)
   return true

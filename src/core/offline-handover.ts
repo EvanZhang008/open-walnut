@@ -1700,15 +1700,15 @@ function v2Scope(record: V2Record): { sessionId?: string; taskId?: string } {
  * is logged by ids and never fails or holds the record. The host delivers only to a session it
  * holds, which its own journal named before this record, so the session is known here.
  */
-async function fileHostDelivery(sessionId: string, record: { messageId: string; at: number; words?: string; threadId?: string; threadRe?: unknown; threadReAt?: unknown; threadReplies?: unknown; threadReply?: unknown }, offset: number): Promise<void> {
+async function fileHostDelivery(sessionId: string, record: { messageId: string; at: number; words?: string; threadId?: string; threadRe?: unknown; threadReAt?: unknown; threadReplies?: unknown; threadReply?: unknown; threadAsk?: unknown; threadPick?: unknown }, offset: number): Promise<void> {
   const ids = { sessionId, messageId: record.messageId, chars: (record.words ?? '').length };
   try {
     const { followUpThreadOf } = await import('./org/thread-follow-up-intent.js');
     const thread = followUpThreadOf(record.threadId);
     // The box of its card it was typed in (org/box-ref.ts): it never reads more than that box.
-    const box = thread ? (await import('./org/box-ref.js')).boxOfWire(record) : undefined;
+    const refs = await import('./org/box-ref.js'), box = thread ? refs.boxOfWire(record) : undefined, press = thread ? refs.pressOfWire(record) : undefined;
     const { fileDeliveredSend } = await import('./org/delivered-send-filing.js');
-    const out = await fileDeliveredSend({ sessionId, messageId: record.messageId, text: record.words ?? '', at: record.at + offset, ...(thread ? { threadId: thread } : {}), ...(box ? { box } : {}) });
+    const out = await fileDeliveredSend({ sessionId, messageId: record.messageId, text: record.words ?? '', at: record.at + offset, ...(thread ? { threadId: thread } : {}), ...(box ? { box } : {}), ...(press ? { press } : {}) });
     log.session.info('offline handover: a person\'s message a host delivered is filed in its Threads', { ...ids, thread: thread ?? null, out });
   } catch (err) {
     log.session.warn('offline handover: a person\'s message a host delivered was not filed in its Threads', { ...ids, error: err instanceof Error ? err.name : 'error' });

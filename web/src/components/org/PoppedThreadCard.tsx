@@ -230,7 +230,7 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
   const seenNow = useSeenAtPress(t.id);
   // `box`: typed in that box (thread-box-reply.tsx), so it names the box, and neither the decision nor what the card showed. The why it was not sent, thrown.
   // `says`: said under the card as sent words (none: the Reply they went from says them).
-  const post = async (text: string, images: ImageAttachment[] | undefined, from: { seen?: Parameters<NonNullable<OnAnswer>>[5]; box?: ThreadBox }, says?: Pick<SentHere, 'says' | 'box'>): Promise<OrgThread> => {
+  const post = async (text: string, images: ImageAttachment[] | undefined, from: { seen?: Parameters<NonNullable<OnAnswer>>[5]; box?: ThreadBox; press?: Parameters<NonNullable<OnAnswer>>[6] }, says?: Pick<SentHere, 'says' | 'box'>): Promise<OrgThread> => {
     const out: SentHere | null = !says ? null : { ...says, m: { id: localId(randomId()), at: new Date().toISOString(), text, via: 'follow-up' }, sending: true };
     if (out) setSent((was) => [...was, out]);
     const settled = (m?: OrgThreadMessage) => setSent((was) => { const mine = was.find((x) => x.m.id === out?.m.id); return [...was.filter((x) => x !== mine), ...(m && mine && !mine.box ? [{ m, says: mine.says, ...(mine.whole === undefined ? {} : { whole: mine.whole }) }] : [])]; });
@@ -244,7 +244,7 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
     try { return { ok: true, saved: await post(text, images, from, { says }) }; } catch (err) { return { ok: false, why: (err as FollowUpRefused).message }; }
   };
   // His answer to its decision (thread-card-answer.tsx DecisionChoices, as on every card), and what says why it did not go.
-  const answerBelow: OnAnswer = (_id, text, images, box, _on, seen) => sayBelow(text, images, { seen, ...(box ? { box } : {}) }, pressSaid(asks, 'answer', text).text);
+  const answerBelow: OnAnswer = (_id, text, images, box, _on, seen, press) => sayBelow(text, images, { seen, ...(press ? { press } : {}), ...(box ? { box } : {}) }, pressSaid(asks, 'answer', text).text);
   const answers = useAnswerFields(true);
   // Its keys below, in a list that holds his presses: what he sends from its field at the end stands in the line under it, as on
   // the node's own cards, and the field takes his next words at once. Else under the card.
