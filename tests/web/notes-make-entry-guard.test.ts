@@ -49,6 +49,8 @@ const WHOLE = { notes: [{ id: 'n_rose', title: 'Rose garden', path: 'plants/rg-1
 const FROM_FILES = { notes: [{ id: '', title: 'rg-1', path: 'plants/rg-1.md', name: 'rg-1' }], unfinished: 'indexing' }
 /** After a start, until the server has looked for files changed while it was down. */
 const SCANNING = { notes: [{ id: 'n_shed', title: 'Shed', path: 'shed.md', name: 'shed' }], unfinished: 'scanning' }
+/** Its title cannot be its file's name. */
+const SLASHED = { id: 'n_tcp', title: 'TCP/IP notes', path: 'work/TCP-IP notes.md', name: 'TCP-IP notes' }
 const listOf = (body: { notes: unknown[]; unfinished?: string }) => ({ notes: body.notes, unfinished: body.unfinished ?? null })
 
 let dom: ReturnType<typeof parseHTML>
@@ -137,6 +139,25 @@ describe('a followed [[link]]', () => {
       await p.show(WHOLE)
       expect(p.opened, event).toEqual([])
     }
+  })
+
+  it('is let go by no key held down, and by no Cmd or Ctrl alone', async () => {
+    const p = await place(FROM_FILES)
+    await p.click('Rose garden')
+    for (const init of [{ key: 'Enter', repeat: true }, { key: 'Meta' }, { key: 'Control' }]) await press('keydown', init)
+    await p.show(WHOLE)
+    expect(p.opened).toEqual([['plants/rg-1.md']])
+    await p.show(FROM_FILES)
+    await p.click('Rose garden')
+    await press('keydown', { key: 'k', metaKey: true })
+    await p.show(WHOLE)
+    expect(p.opened, 'a shortcut is another key').toHaveLength(1)
+  })
+
+  it('to a title with a / of its own opens that note; a path comes before a title', async () => {
+    const p = await place({ notes: [SLASHED, { id: 'n_ip', title: 'Other', path: 'CI/CD.md', name: 'CD' }, { id: 'n_ci', title: 'CI/CD', path: 'work/ci.md', name: 'ci' }] })
+    for (const name of ['TCP/IP notes', 'TCP/IP notes#Ports', 'CI/CD', 'work/New one']) await p.click(name)
+    expect(p.opened).toEqual([['work/TCP-IP notes.md'], ['work/TCP-IP notes.md'], ['CI/CD.md'], ['work/New one.md', { mayCreate: true }]])
   })
 
   it('is let go by no press of its own double click', async () => {
@@ -259,11 +280,11 @@ describe('a list that offers to make a note', () => {
   })
 
   it("the command palette: no offer for a note's file name either, only for a name no note has", async () => {
-    api.list = WHOLE
+    api.list = { notes: [...WHOLE.notes, SLASHED] }
     const { CommandPalette } = await import('../../web/src/components/notes/CommandPalette')
     await draw(CommandPalette, { onNavigate: () => {}, onCreate: () => {} })
     await act(async () => { dom.window.dispatchEvent(Object.assign(new dom.window.Event('keydown'), { ctrlKey: true, key: 'k' })) })
-    for (const [name, offered] of [['rg-1', false], ['rose garden', false], ['Rose garden# tips', true]] as const) {
+    for (const [name, offered] of [['rg-1', false], ['rose garden', false], ['TCP/IP notes', false], ['TCP/UDP notes', true], ['Rose garden# tips', true]] as const) {
       await type(name)
       await pass(1_000)
       expect(words().includes('Create note'), name).toBe(offered)

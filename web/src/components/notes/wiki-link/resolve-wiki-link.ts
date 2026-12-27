@@ -6,7 +6,8 @@
  * `path`; the id never appears in link text.
  *
  *   1. Path form `[[folder/Title]]` (target contains `/`) → match by exact path
- *      (case-insensitive, `.md` optional), collision-free.
+ *      (case-insensitive, `.md` optional), collision-free. No note at that path: it may be a title
+ *      with a `/` of its own ("TCP/IP notes"), so the name form is next.
  *   2. Name form `[[Title]]` → match by `title` or basename:
  *        - exactly one  → resolved
  *        - multiple     → ambiguous (caller shows a disambiguation picker)
@@ -64,7 +65,6 @@ function findTarget(target: string, notes: NoteListItem[], moves: MoveMap | null
       if (byPath.length === 1) return { kind: 'resolved', note: byPath[0] };
       if (byPath.length > 1) return { kind: 'ambiguous', candidates: byPath };
     }
-    return { kind: 'unresolved' };
   }
 
   // 2. Name form — match title or basename.

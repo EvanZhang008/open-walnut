@@ -8,6 +8,8 @@ import { resolveWikiLinkTarget } from './resolve-wiki-link';
 export interface FollowOptions { mayCreate?: true }
 export type FollowLink = (path: string, opts?: FollowOptions) => void;
 
+const MODIFIERS = new Set(['Meta', 'Control', 'Alt', 'Shift']);
+
 /**
  * Follow a clicked `[[link]]`: open its note, let the person pick among several, or, when no note has
  * the name, open it to be written (the wiki way).
@@ -15,7 +17,8 @@ export type FollowLink = (path: string, opts?: FollowOptions) => void;
  * While the notes list cannot say that a note is not there (NotesList.unfinished, or no connection to
  * hear of a new one) a link it does not have opens nothing yet: it is followed when a whole list comes,
  * unless the person has pressed anything else by then (they moved on, and the page would turn under
- * their hands). The second press of a double click is no other press.
+ * their hands). The second press of a double click is no other press, nor is a key held down, or one
+ * that does nothing by itself (Cmd or Ctrl, on the way to another app).
  */
 export function useFollowWikiLink({ list, navigate, onAmbiguous, onUnknown }: {
   list: NotesList;
@@ -32,6 +35,7 @@ export function useFollowWikiLink({ list, navigate, onAmbiguous, onUnknown }: {
     // Which click of a row a press is comes with its mousedown; a touch that scrolls has none.
     const other = (e: Event) => {
       const mine = waiting.current;
+      if (e.type === 'keydown' && ((e as KeyboardEvent).repeat || MODIFIERS.has((e as KeyboardEvent).key))) return;
       if (mine && e.type === 'pointerdown') mine.pressed = true;
       else if (mine && e.type === 'mousedown' && (e as MouseEvent).detail > 1) mine.pressed = false;
       else drop();
