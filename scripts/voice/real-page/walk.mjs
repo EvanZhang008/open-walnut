@@ -3,8 +3,8 @@
 //   the person says a sentence (transcribed, sent) -> a short acknowledgement is said -> the answer is
 //   read -> the person talks over it (it stops, their words are sent) -> a second acknowledgement ->
 //   a later answer -> a lone "Stop." (it stops, nothing is sent; needs the stop word, --stt) -> the
-//   person begins a sentence and leaves the session in the middle of it -> back there, a line over the
-//   box says what was heard and not sent, and its button puts the words in the box.
+//   engine is slow over a sentence and the person adds a few words meanwhile: the sentence is sent,
+//   the words added wait in a line over the box, not sent, and its button puts them in the box.
 // Real: the page, its microphone, the browser's echo cancelling, the talk-over rules, the stop word.
 // Stand-ins, as in every take of the harness: the session (its replies are put in by hand), the words
 // a take is transcribed to (the true words of the file played), the answer's voice (files), and the
@@ -17,15 +17,15 @@ import path from 'node:path'
 const FIRST = { file: 'person-rms-p2.wav', text: 'Can you tell me which file you changed first and why you wanted to start with that one?', draft: 'Can you tell me which file you changed first and why you wanted to start with that one' }
 const OVER = { file: 'voice-near.wav', text: 'Wait, stop for a second. I have a question about that.', draft: 'Wait, stop for a second. I have a question about that' }
 const STOP = { file: 'person-rms-stop.wav', text: 'Stop.', draft: 'Stop' }
-/** The first sentence again, left in the middle: what the take that ends there is transcribed to (a stand-in, as every take's words). */
-const LEFT = { file: FIRST.file, text: 'Can you tell me which file you changed first', draft: 'Can you tell me which file you changed first' }
+/** What the person adds while the engine is slow over a sentence (the file of OVER; heard aside, so by the pass that drafts). */
+const ADDED = OVER
 /** The acknowledgement of the first and of the second message; make-speech.sh makes their files (speech-texts.json). */
 export const ACKS = ['Okay, let me look at which file came first.', 'Let me look at that question.']
 /** How far into an answer the person talks over it, and says the lone "Stop.". */
 const OVER_AT_MS = 8000
 const STOP_AT_MS = 6000
-/** How far into that sentence the person leaves the session. */
-const LEAVE_AT_MS = 3000
+/** How long the engine takes over the sentence they add words to: longer than those words. */
+const SLOW_TAKE_MS = 7000
 /** A clip that comes within this long after the word began is a clip of the word. */
 const STOP_READ_MS = 3500
 
@@ -87,34 +87,46 @@ export async function walk(h) {
     return step(`${name}: said to its end`, speaking && (await p.leave('speaking', 15_000)), { speaking, then: await p.phase() })
   }
 
+  /** The set-up dialog a fresh Walnut greets with, over the page: "Not now", as a person would. It comes when its data has, so it is looked for a while. */
+  const notNow = async (timeout) => {
+    const button = `[...document.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Not now')`
+    if (await p.until(button, timeout)) await page.evaluate(`${button}?.click()`).catch(() => {})
+  }
+
   /**
-   * 5. The person begins a sentence and leaves the session in the middle of it (a page of the sidebar), then
-   * comes back (the browser's Back): a line over the box says what was heard and not sent, nothing went to the
-   * session, and "Add to draft" puts the words in the box.
+   * 5. The engine is slow over a sentence (a cold or busy one is), and the person adds a few words meanwhile, then
+   * says no more: the sentence is sent, and the words added wait in a line over the box, not sent. "Add to draft"
+   * puts them in the box.
    */
-  const leavesMidSentence = async (sentBefore) => {
+  const addsWordsUnsent = async (sentBefore) => {
     await h.airQuiet()
+    await notNow(500)
     if (!step('voice mode listens again', await p.reach('listening', 15_000), { phase: await p.phase() })) return false
-    run.say = LEFT
-    const v = h.voice('near', 'flow', LEFT.file)
+    run.say = FIRST
+    run.slowTake = SLOW_TAKE_MS
+    run.slowTakeAt = null
+    let v = h.voice('near', 'flow', FIRST.file)
     await v.done
-    await h.sleep(Math.max(0, began(v) + LEAVE_AT_MS - Date.now()))
-    const hearing = await p.ev(`document.querySelector('[data-testid="voice-status"]')?.getAttribute('title') ?? null`)
-    const to = await p.ev(`(() => { const a = [...document.querySelectorAll('a.sidebar-link[href]')].find((x) => !x.getAttribute('href').startsWith('/sessions') && x.getAttribute('aria-current') !== 'page'); a?.click(); return a?.getAttribute('href') ?? null })()`)
-    const gone = !!to && (await p.until(`!document.querySelector('[data-testid="voice-bar"]')`, 5000))
-    if (!step('the person begins a sentence and leaves the session in the middle of it', gone, { said: LEFT.text, to, afterVoiceStartMs: Date.now() - began(v), status: hearing, voiceError: v.error })) return false
-    await h.airQuiet()
-    await page.evaluate('history.back()')
+    // The engine has the sentence (the page shows it is being read): only now do they add to it.
+    for (const end = Date.now() + 30_000; Date.now() < end && !run.slowTakeAt && !run.fatal; await h.sleep(50));
+    if (!step('the person says a sentence, and the engine is slow over it', !!run.slowTakeAt && (await p.phase()) === 'transcribing', { said: FIRST.text, phase: await p.phase(), voiceError: v.error })) return false
+    run.say = ADDED
+    v = h.voice('near', 'halt', ADDED.file)
+    await v.done
+    const sent = await p.until(`(window.__voiceSends ?? []).length >= ${sentBefore + 1}`, SLOW_TAKE_MS + 20_000)
+    if (!step('the sentence is sent once the engine is done', sent && (await p.sends()).length === sentBefore + 1, { sent: await p.sends(), addedAfterEngineBeganMs: began(v) - run.slowTakeAt, addedMs: v.ms, engineMs: SLOW_TAKE_MS, phase: await p.phase() })) return false
     const panel = `document.querySelector('.session-panel[data-session-id="${h.session}"]')`
     const line = `${panel}?.querySelector('[data-testid="voice-aside"]')`
-    const told = await p.until(`${line}?.textContent.includes(${JSON.stringify(`Heard, not sent: "${LEFT.text}"`)})`, 30_000)
-    if (!step('back in the session, a line over the box says what was heard and not sent', told && (await p.sends()).length === sentBefore, { line: await p.ev(`${line}?.textContent ?? null`), sent: (await p.sends()).length, voiceMode: await p.phase() })) return false
+    const told = await p.until(`${line}?.textContent.includes(${JSON.stringify(`Heard, not sent: "${ADDED.draft}"`)})`, 30_000)
+    if (!step('the words they added wait in a line over the box, not sent', told && (await p.sends()).length === sentBefore + 1, { line: await p.ev(`${line}?.textContent ?? null`), sent: (await p.sends()).length, phase: await p.phase() })) return false
     // Long enough on the screen for the one who watches the video.
-    await h.sleep(2500)
+    await h.sleep(3000)
     await page.evaluate(`[...${line}.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Add to draft')?.click()`)
     const box = `${panel}?.querySelector('textarea')?.value`
-    const inBox = await p.until(`(${box} ?? '').includes(${JSON.stringify(LEFT.text)}) && !${line}`, 5000)
-    return step('"Add to draft" puts the words in the box, and nothing is sent', inBox && (await p.sends()).length === sentBefore, { box: await p.ev(`${box} ?? null`), sent: (await p.sends()).length })
+    const inBox = await p.until(`(${box} ?? '').includes(${JSON.stringify(ADDED.draft)}) && !${line}`, 5000)
+    const done = step('"Add to draft" puts them in the box, and they are still not sent', inBox && (await p.sends()).length === sentBefore + 1, { box: await p.ev(`${box} ?? null`), sent: (await p.sends()).length })
+    await h.sleep(2000)
+    return done
   }
 
   let ok = false
@@ -124,8 +136,7 @@ export async function walk(h) {
     await page.goto(`${h.app}/sessions?id=${h.session}`)
     const entry = `document.querySelector('.session-panel[data-session-id="${h.session}"] [data-testid="voice-talk-entry"]')`
     const ready = (await p.until('window.__capturedWs && window.__capturedWs.readyState === WebSocket.OPEN', 30_000)) && (await p.until('(window.__mockStreamSubscribed ?? 0) > 0', 15_000)) && (await p.until(`${entry} && !${entry}.disabled`, 30_000))
-    // A fresh Walnut greets with its set-up dialog over the page: "Not now", as a person would.
-    await page.evaluate(`[...document.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Not now')?.click()`).catch(() => {})
+    await notNow(6000)
     await h.sleep(500)
     if (ready) await page.evaluate(`${entry}.click()`)
     if (!step('voice mode opens and listens', ready && (await p.reach('listening', 30_000)), { mic: (await p.ev('window.__mic?.[0]?.given')) ?? null })) return
@@ -170,7 +181,7 @@ export async function walk(h) {
       const done = await logLine((l) => left(l) && l.data?.event === 'speech-done', laterAt, 90_000)
       step('a lone "Stop." over it', false, { why: 'not tried: the stop word needs a speech engine (--stt)' })
       step('the later answer is read to its end instead', !!done, { phase: await p.phase() })
-      await leavesMidSentence(2)
+      await addsWordsUnsent(2)
       return
     }
     await h.sleep(Math.max(0, laterAt + STOP_AT_MS - Date.now()))
@@ -196,7 +207,7 @@ export async function walk(h) {
     await h.sleep(5000)
     const resumed = (await logs()).some((l) => heard && l.t > heard.t && /^\[voice\] (transcribing|listening) -> speaking/.test(l.text))
     ok = step('nothing is sent, and the answer stays stopped', !!heard && (await p.sends()).length === 2 && !resumed, { sent: (await p.sends()).length, phase: await p.phase(), resumed })
-    ok = (await leavesMidSentence(2)) && ok
+    ok = (await addsWordsUnsent(2)) && ok
   }
   await go().catch((e) => step('the walk broke off', false, { error: String(e?.stack ?? e).slice(0, 400) }))
   await h.sleep(2000)

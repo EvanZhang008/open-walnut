@@ -383,7 +383,14 @@ async function setup(mic, noWords, duck, stt = null) {
       }
       // `stt`: what a take after the first message transcribes to in this scenario (a lone "Stop.").
       // `run.say` (the walk): the true words of the file the room plays now.
-      if (at.startsWith('/api/stt/transcribe')) { const text = run.say?.text ?? (noWords && run.firstSent ? '' : stt && run.firstSent ? stt.text : 'What is on today?'); run.transcribed.push(text); return await json({ text, durationMs: 900, recordingId: 'rec-voice-1' }) }
+      // `run.slowTake` (the walk): the engine takes this long over the next take, as a cold or busy one does.
+      if (at.startsWith('/api/stt/transcribe')) {
+        const text = run.say?.text ?? (noWords && run.firstSent ? '' : stt && run.firstSent ? stt.text : 'What is on today?')
+        run.transcribed.push(text)
+        const slow = run.slowTake
+        if (slow) { run.slowTake = null; run.slowTakeAt = Date.now(); await sleep(slow) }
+        return await json({ text, durationMs: slow ?? 900, recordingId: 'rec-voice-1' })
+      }
       // The stop word's clips (the experiment voice_stop_word): read by a real speech engine through stt-stand-in.py, as the server's own engine would.
       if (at.startsWith('/api/v1/stt/draft')) {
         const body = request.postData ?? (await s('Fetch.getRequestPostData', { requestId })).postData
@@ -394,6 +401,10 @@ async function setup(mic, noWords, duck, stt = null) {
           .catch((e) => { run.unreadClips++; throw e })
         run.stopClips.push({ at: t, ms: Date.now() - t, text: DEFER ? null : got.text, n: got.n ?? null })
         return await json(got)
+      }
+      // (Before a slow take nothing is heard ahead of its end: the take waits for the slow engine, as it would.)
+      if (at.startsWith('/api/stt/draft') && run.slowTake && /"final"\s*:\s*true/.test(request.postData ?? (await s('Fetch.getRequestPostData', { requestId })).postData ?? '')) {
+        return await s('Fetch.fulfillRequest', { requestId, responseCode: 503, responseHeaders: [{ name: 'content-type', value: 'application/json' }], body: Buffer.from(JSON.stringify({ error: 'busy' })).toString('base64') })
       }
       if (at.startsWith('/api/stt/draft')) return await json({ text: run.say?.draft ?? (noWords && run.firstSent ? '' : stt && run.firstSent ? stt.draft : 'What is on'), durationMs: 300 })
       // `run.ack` (the walk): the quick acknowledgement is on, and its sentence is the one given.
