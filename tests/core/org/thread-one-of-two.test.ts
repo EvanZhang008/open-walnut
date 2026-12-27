@@ -162,6 +162,33 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
     expect([before.status[rp(2)], now.status[rp(2)], now.status[rp(1)] === 'read', now.waits]).toEqual(['read', 'read', false, before.waits])
   })
 
+  // As a line with continues="#1" and its turn's end stored it (one-answer-two-lines.test.ts): the older line of the Request holds the turn's own copy.
+  const ACKED = { acted: PRESSED }, lines = (older: Raw = {}, newest: Raw = {}, more: Raw[] = []): Raw => beans({}, {}, { messages: [
+    his(1, [reply(1, 20, SAID, { name: 'A2', said: true, placed: true, sid: 'sess-bed', host: 'shed', ...older })], { answerFiled: answerMark({ text: SAID, at: at(20) }) }),
+    his(2, [reply(2, 20, SAID, { from: 'summary', said: true, placed: true, at: '2026-12-01T08:20:00.200Z', ...newest })], { req: 1 }), his(3, more) ] })
+  it.each([
+    ['both unread', {}, {}, true, 1], ['the older read', ACKED, {}, true, 0], ['the newest read', {}, ACKED, true, 0], ['both read', ACKED, ACKED, false, 0],
+  ] as const)('under two lines of one Request, %s: one message under the newest line, with the session that said it, his to read unless both were read', async (_what, older, newest, unread, fewer) => {
+    await put(lines(older, newest))
+    const before = await stored(), was = await read()
+    const { plan, wrote } = await step({})
+    expect([plan.one_of_two!.refused, plan.not_adding_up.count, wrote.before.unread - wrote.after.unread]).toEqual([[], 0, fewer])
+    const t = await stored(), is = await read()
+    expect(says(t)).toEqual([{ under: 1, id: rp(2), for: undefined }])
+    expect([t.messages[0].replies ?? [], t.messages[1].replies[0]]).toMatchObject([[], { id: rp(2), name: 'A1', sid: 'sess-bed', host: 'shed', at: '2026-12-01T08:20:00.200Z' }])
+    expect([is.status[rp(2)] === 'read', is.waits]).toEqual([unread, was.waits])
+    // The next write files the copy no more.
+    await patchThread(N, T, { latest: 'Beans are planned' } as never, BY)
+    expect(says(await stored())).toHaveLength(1)
+    await undo()
+    expect((await stored()).messages).toEqual(before.messages)
+  })
+
+  it('the same words of two turns under two lines of one Request are two answers', async () => {
+    await put(lines({ at: at(18), msgId: 'msg-one' }, { msgId: 'msg-two' }))
+    expect((await dry({})).one_of_two!.refused.map((x) => x.why)).toEqual(['two_answers'])
+  })
+
   it('refuses with why, by id, and does the rest', async () => {
     const more = beans({}, {}, { messages: [
       his(1, [reply(1, 20, SAID), reply(4, 21, 'The poles are ash.', { name: 'A2' }), reply(5, 22, SAID, { name: 'A3' })]), his(2, [reply(2, 20, SAID)]),
