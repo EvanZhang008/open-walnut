@@ -90,7 +90,7 @@ export function replyFromBox(leave: CardLeave, t: OrgThread, b: Box & AsBegun, t
 export const sendsFrom = (leave: CardLeave, t: OrgThread, post: (text: string, images?: ImageAttachment[], box?: ThreadBox) => Promise<boolean>): Pick<BoxReplyTo, 'send' | 'pick' | 'answer'> => ({
   send: (b, text, images) => replyFromBox(leave, t, b, text, (box) => post(text, images, box)),
   pick: (at, label, stands) => sendPick(`${t.id}\n${at.re}\n${at.replies?.join(' ') ?? ''}`, label, stands, () => post(label, undefined, at)),
-  answer: (box, text, images) => leave.boxWords({ re: box.re, seen: null }, text, () => post(text, images, box)),
+  answer: (box, text, images) => leave.boxWords({ re: box.re, answers: true, seen: null }, text, () => post(text, images, box)),
 });
 
 /** All the height `el` takes in a column, its margins too. */

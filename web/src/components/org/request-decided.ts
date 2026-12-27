@@ -25,7 +25,7 @@ import { replyStatusOf } from './conversation-status';
 import { answersIn } from './decision-answer';
 import { NO_LONGER_ASKED, asksNow, endedOf, sameQuestion, type Ended, type EndedHow } from './decision-ended';
 import { openerBoxOf } from './request-more-answers';
-import { keptQuestionOf } from './kept-question';
+import { besideBox } from './kept-question';
 import { ownPart } from './request-runs';
 import { bare, standsIn } from '../../../../src/core/org/thread-text-stands';
 import { flat, type CardBoxes } from './thread-card-boxes-model';
@@ -201,11 +201,8 @@ const ASKS: ReadonlySet<string> = new Set<MessageStatus5>(['decide', 'wait']);
  * (2026-12-26). One asked in another task (`askedIn`) is answered there, and the card says where. `boxes` itself with none. Pure.
  */
 export function withQuestionAtHome<B extends CardBoxes<OrgThreadMessage>>(boxes: B, t: OrgThread): B {
-  // One kept open while the agent is at work again is the decision's box (kept-question.ts): any other kept beside it is a message of its Request.
-  const boxed = boxes.decision && keptQuestionOf(t)?.box;
-  if ((boxes.decision && !boxed) || t.closed || t.askedIn) return boxes;
-  const open = [...(t.opener ? [{ ...(t.opener as Keeps), id: 'opener' }] : []), ...(t.messages as Keeps[])]
-    .flatMap((m) => (m.replies ?? []).filter((r) => r.kind === 'ask' && !(boxed?.re === m.id && boxed?.replies?.includes(r.name)) && asksNow(r, m.replies!, t) && ASKS.has(replyStatusOf(t as Parameters<typeof replyStatusOf>[0], r, true))).map((r) => ({ r, under: m.id! })));
+  // One is the decision's box; any other kept beside it is a message of its Request.
+  const open = besideBox(t, !!boxes.decision).filter(({ r }) => ASKS.has(replyStatusOf(t as Parameters<typeof replyStatusOf>[0], r, true)));
   type Box = B['open'][number];
   let out: B = boxes;
   for (const { r, under } of open) {
@@ -214,7 +211,9 @@ export function withQuestionAtHome<B extends CardBoxes<OrgThreadMessage>>(boxes:
     const says = (text: string | undefined): boolean => flat(ownPart(text ?? '')) === flat(words);
     const names = !!ask && !flat(words).includes(ask) ? { decided: ask } : {}, asks = { ...names, asks: true as const };
     const all = [...out.earlier, ...out.open];
-    const home = all.find((b) => b.messages.some((m) => m.id === under)) ?? (under === 'opener' ? openerBoxOf(out) : undefined);
+    // The first post can be the decision's own box: a question beside that one is a message of its own, never a part of it.
+    const post = under === 'opener' ? openerBoxOf(out) : undefined;
+    const home = all.find((b) => b.messages.some((m) => m.id === under)) ?? (post === out.decision ? undefined : post);
     if (!home) { out = { ...out, open: [{ key: under, ackId: under, kind: 'opener', messages: [], text: words, at: r.at, ack: null, ...asks } as Box, ...out.open] }; continue; }
     const now: Box = says(home.text) ? { ...home, ...asks }
       : { ...home, more: [...(home.more ?? []).filter((x) => !says(x.text)), { at: r.at, text: words, ...(r.sid ? { sid: r.sid } : {}), ...(r.host ? { host: r.host } : {}), ...asks }].sort((x, y) => x.at.localeCompare(y.at)) };

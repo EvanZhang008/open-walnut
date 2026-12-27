@@ -85,9 +85,16 @@ Two more rules the user set and every part below serves:
   the one the card draws first; its words, choices, id and time go together. A task that points at one of two
   decisions of a card follows that one, and a reply of his is told to it only when it is to that one: it names it, or
   names none while no other question waits there and stands in no other Request of the card, and never words
-  that question outlived (`card-pointer.ts` `hisRepliesSince`, `tests/core/org/pointed-replies.test.ts`). `thread_get` keeps the stored `state` and `reply` and gives the kept
+  that question outlived (`card-pointer.ts` `hisRepliesSince`, `tests/core/org/pointed-replies.test.ts`). An answer
+  from a question's own field on the page is that question's (`thread-picked.ts` `answeredInBox`), also of an older one
+  the card keeps, and a pointer follows its question to the card a split took it to. `thread_get` keeps the stored `state` and `reply` and gives the kept
   question in `ask` and `options`, with `ask_id` and `asked_at` for such a card alone; a question that is over
   is in neither read, but for the one his words with no answer yet came on (`ask_replied` in `thread_get`). `tests/core/org/waiting-decision.test.ts`, `tests/core/org/waiting-decision-readers-guard.test.ts`.
+- **A card draws every decision it keeps** (2026-12-27): with two cards merged, or two asked in turn, the box of the
+  decision holds the card's own question (else the newest it keeps), and each other one stands in its Request with its
+  words, its choices and its own state, until he answers it, its agent ends it, or another is asked in its place.
+  What stands outside that box has one rule, `web/src/components/org/kept-question.ts` `besideBox`;
+  `tests/core/org/two-decisions-one-card.test.ts`, `tests/e2e/browser/thread-two-decisions-merged.spec.ts`.
 - **One decision is asked once, wherever it is asked** (2026-12-26): every write ends with one look
   (`endDecided`): his answer to a decision (the same id, for certain) ends it on every card that holds it, left
   open or not; a card that only points at a task's question (`askedIn`) never keeps it as its own; a merge or

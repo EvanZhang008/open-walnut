@@ -30,6 +30,9 @@ const headsOf = (t: AskingThread): Array<{ replies?: unknown }> => [t.opener, ..
 /** Left open undecided, `r` stands by its own mark, beside any other question of its request. Pure. */
 export const standsAlone = (r: ThreadReply, t: Pick<AskingThread, 'state' | 'askId' | 'closed'>): boolean => !!r.undecided && !!r.keptOpen && askStands(r, t as never);
 
+/** `r` stands left open beside the question `t` itself waits on him with (in needs, or a task's question shown on it): one of its own, never that one. Pure. */
+export const leftBeside = (r: ThreadReply, t: Pick<AskingThread, 'state' | 'askId' | 'closed'>): boolean => standsAlone(r, t) && !(!!r.askId && r.askId === t.askId);
+
 /** The decisions a write of the agent left open on `t`, which wait on him whatever its state says; one in words, that he acknowledged, waits no more. Pure. */
 export function keptDecisions(t: AskingThread): ThreadReply[] {
   if (t.closed || isPointerThread(t as never)) return [];

@@ -23,6 +23,7 @@ import { cardView, seenFrom, summaryAt, type CardEntry, type CardView, type View
 import { descriptionOf, flat, reportSaidOn, splitEarlier, type Described } from './thread-reply-view.js';
 import { decisionSettled, requestsOf, standingAsk, type RequestThread, type ThreadReply } from './thread-requests.js';
 import { bare, says as saysIt, standsIn } from './thread-text-stands.js';
+import { leftBeside } from './undecided.js';
 
 /**
  * The thread asked his decision after its summary was written (`needsAt` after `replyAt`): the
@@ -94,11 +95,11 @@ export function questionMessage(t: Parameters<typeof decisionsSaid>[0], id: stri
 }
 /** `r` puts the question `ask`, word for word, the marks of its look aside. */
 const sameAsked = (r: ThreadReply, ask: string | undefined): boolean => !!ask?.trim() && flat(bare(r.ask ?? '')) === flat(bare(ask));
-/** The decision `t` asks him now: the message that stands, or the one its own question was put with (questionMessage) where none does or that one is newer: an older asking left open never speaks for it. None for a task's ask it holds, which is drawn from that. Pure. */
+/** The decision `t` asks him now: the message that stands, or the one its own question was put with (questionMessage) where none does or that one is newer: a question left open beside it never speaks for it (2026-12-27: of two cards merged, the newer question stood over the older one's words, and the older stood nowhere). None for a task's ask it holds, which is drawn from that. Pure. */
 export function decisionMessage(t: DecisionShape & { messages?: readonly unknown[] }): DecisionSaid | null {
   if (t.closed || t.state !== 'needs' || drawnFromReport(t)) return null;
   const x = t as unknown as RequestThread;
-  const a = requestsOf(x).map((v) => standingAsk(v.replies, x)).find((r) => !!r);
+  const a = requestsOf(x).map((v) => standingAsk(v.replies, x)).find((r) => !!r && !leftBeside(r, x));
   const own = questionMessage(x, x.askId, x.ask);
   return (a && !(own && own.reply.at > a.at) ? decisionsSaid(x).find(({ reply: r }) => r.name === a.name && r.at === a.at && r.askId === a.askId) : own) ?? null;
 }

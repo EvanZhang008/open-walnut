@@ -8,6 +8,7 @@
  */
 import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
 import { keptQuestion, standingQuestions } from '../../../../src/core/org/kept-served';
+import { leftBeside } from '../../../../src/core/org/undecided';
 import { itemAsked } from '../../../../src/core/org/thread-picked';
 import { choicesOf } from '../../../../src/core/org/thread-ask-choices';
 import { decisionsSaid, inDecision } from '../../../../src/core/org/choice-reads';
@@ -58,10 +59,32 @@ function asks(t: Asks): Asks {
   return newest ? askedAs(t, newest.r, newest.under) : t;
 }
 
-/** Every question `t` asks him that a card draws with a field of its own: the one it waits on (`asks`: this place draws it), and each it keeps open, also of a `t` read as it asks the newest of those (asAsked). Pure. */
+/** `t` with the decision it names itself, also of a `t` read as it asks a question it keeps (asAsked): every other question is read by that one. */
+const ownOf = (t: OrgThread): OrgThread => { const kept = keptQuestionOf(t); return kept ? { ...t, askId: kept.of } : t; };
+
+/**
+ * Each question `t` keeps open beside the one its decision's box draws (`boxed`: the card draws that box), with the message it was
+ * put under: THE rule for what asks him outside that box, whatever the thread stands in. The box draws the thread's own question
+ * while it waits on him (needs, or its task's question on it), else the newest it keeps (2026-12-27: with two cards merged, the
+ * thread was in needs and the older question was drawn nowhere, for only the second case was read). Pure.
+ */
+export function besideBox(t: OrgThread, boxed: boolean): ReturnType<typeof standingQuestions> {
+  if (t.closed || t.askedIn) return [];
+  const own = ownOf(t), all = standingQuestions(own), box = keptQuestionOf(t)?.box;
+  if (!boxed) return all;
+  return all.filter(({ r, under }) => (box ? !(box.re === under && box.replies?.includes(r.name)) : leftBeside(r, own) && !itemAsked(own as never, r)));
+}
+
+/** Whether the reply `r` of `t` is one of those: a question that stands beside its decision's box, so nothing done to that box is done to it. Pure. */
+export function drawnBeside(t: OrgThread): (r: ThreadReply) => boolean {
+  const all = besideBox(t, true).map((x) => x.r);
+  return (r) => all.some((x) => x.name === r.name && x.at === r.at && x.askId === r.askId);
+}
+
+/** Every question `t` asks him that a card draws with a field of its own: the one it waits on (`asks`: this place draws it), and each it keeps open beside that. Pure. */
 export function askedNow(t: OrgThread, asks: boolean): OrgThread[] {
-  const kept = keptQuestionOf(t), own = kept ? { ...t, askId: kept.of } : t;
-  return [...(asks ? [asAsked(t)] : []), ...(t.closed || t.askedIn || (t.state === 'needs' && !kept) ? [] : standingQuestions(own).map((x) => askedAs(own, x.r, x.under)))];
+  const own = ownOf(t), waits = t.state === 'needs' && !keptQuestionOf(t);
+  return [...(asks ? [asAsked(t)] : []), ...besideBox(t, asks || waits).map((x) => askedAs(own, x.r, x.under))];
 }
 
 /** The questions a card of `t` draws whole, each in its box, for the line under its title (thread-tldr.ts inQuestion): never one its title says, which the box leaves out; a question it keeps open, with the words it was put with. `asks`: as askedNow reads it; `held`: the task's own ask its decision box draws. Pure. */

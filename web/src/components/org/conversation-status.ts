@@ -18,6 +18,8 @@
  * only derived) gets none here, and the card keeps today's word. Pure.
  */
 import { isTold, REQUEST_STATUSES, standingAsk, type RequestStatus, type ThreadReply, type ThreadRequestView } from '../../../../src/core/org/thread-requests';
+import { standsAlone } from '../../../../src/core/org/undecided';
+import { drawnBeside } from './kept-question';
 import { withoutUnnamed } from './request-unnamed';
 import { asksInBox, endedOf, type Ended, type EndedMessages } from './decision-ended';
 import { decidesNow, DECISION_KEY, MESSAGE_STATUSES5, messageStatus, moreUrgent5, OPENER_KEY, statusItemsOf, STATUS5_WORDS, THREAD_STATUSES5, type MessageStatus5, type Status5, type ThreadStatus5 } from '../../../../src/core/org/thread-status5';
@@ -381,7 +383,8 @@ function servedBoxStatus(t: OrgThread & { status5: Status5 }, c: ThreadConversat
   const itemsOf = (xs: ReturnType<typeof read>[]): { from?: SnoozeItem[]; soon?: true } => (xs.every((x) => !!x.id && REPLY_ID_RE.test(x.id)) ? { from: xs.map((x) => ({ id: x.id!, words: (x.r.from === 'opener' ? opener?.text : undefined) ?? x.r.text })) } : { soon: true });
   const read = (r: ThreadReply, all: readonly ThreadReply[]) => {
     const post = r.from === 'opener' ? opener : undefined;
-    const stands = r.kind === 'ask' && standingAsk(all, t) === r;
+    // Two questions of one Request can both wait: one left open beside the newest stands by its own mark.
+    const stands = r.kind === 'ask' && (standingAsk(all, t) === r || standsAlone(r, t));
     const id = r.id ?? post?.id;
     const status = replyStatusOf(t, r, stands);
     const until = status === 'wait' ? (r.snoozed ?? post?.snoozed)?.until : undefined;
@@ -390,7 +393,8 @@ function servedBoxStatus(t: OrgThread & { status5: Status5 }, c: ThreadConversat
   const urgent = (xs: ReturnType<typeof read>[]) => MESSAGE_STATUSES5.flatMap((s) => xs.filter((x) => x.status === s))[0];
   const said = (x: { status: MessageStatus5; until?: string }) => (x.status === 'acknowledged' && (b.readKey ?? !!b.ack) ? { status: 'read' as const } : { status: x.status, ...(x.until ? { until: x.until } : {}) });
   if (b.kind === 'decision') {
-    const standing = c.requests.flatMap((r) => r.replies.filter((x) => x.kind === 'ask' && standingAsk(r.replies, t) === x).map((x) => read(x, r.replies)));
+    // Its own question alone: each other one says its own word, and is put aside by itself, where it stands.
+    const apart = drawnBeside(t), standing = c.requests.flatMap((r) => r.replies.map((x) => read(x, r.replies))).filter((x) => x.stands && !apart(x.r));
     const asked = urgent(standing);
     return served[DECISION_KEY] ? { status: served[DECISION_KEY] } : asked ? { ...said(asked), ...itemsOf(standing.filter((x) => x.status === asked.status)) } : { status: t.closed ? 'acknowledged' : 'decide' };
   }
@@ -410,7 +414,8 @@ function servedBoxStatus(t: OrgThread & { status5: Status5 }, c: ThreadConversat
   // What else the box says beside its words (`more`): a key for one of them says that one's status, never that of the words over it.
   const beside = b.more?.length ? from.filter((x) => (x.status === 'read' || x.status === 'wait') && b.more!.some((m) => flat(ownOf(m.text)) === flat(ownOf(x.r.text)))) : [];
   // The question he is asked, where it has no box of its own: it is this one's (request-decided.ts withQuestionAtHome).
-  const asking = asksInBox(b) ? from.filter((x) => x.stands) : [];
+  const putHere = asksInBox(b) ? [...(b.asks ? [b.text ?? ''] : []), ...(b.more ?? []).flatMap((m) => (m.asks ? [m.text] : []))].map((x) => flat(ownOf(x))) : [];
+  const asking = from.filter((x) => x.stands && putHere.includes(flat(ownOf(x.r.text) || (x.r.ask ?? ''))));
   // Where this card draws it in one, the Request it is the reply in waits for him all the same: nothing in it but words he has not read goes before that,
   // so it is never "Acknowledged", in no fold and not grey while the question waits (2026-12-26, the user). One that answers none of his (ThreadReply.noAnswer) is no reply of it.
   // Where each message is an item of its own (the Time view by conversation), the question is one too, and this one asks nothing.

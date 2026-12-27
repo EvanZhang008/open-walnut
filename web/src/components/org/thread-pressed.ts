@@ -10,7 +10,7 @@ import { exchangesOf, summaryAt, waitsForAnswer } from '@open-walnut/thread-view
 import { decisionBoxSeen } from '../../../../src/core/org/choice-reads';
 import { repeatsSeen } from '../../../../src/core/org/choice-reads-seen';
 import { DECISION_KEY, messageStatus, status5Of, statusItemsOf, type Served5, type Status5Thread, type ThreadStatus5 } from '../../../../src/core/org/thread-status5';
-import { asksHim, keptQuestionOf } from './kept-question';
+import { asksHim, drawnBeside, keptQuestionOf } from './kept-question';
 import { heardOn } from './thread-drawn-now';
 import { answersReadOn, type AckSeen } from './thread-left';
 
@@ -54,11 +54,13 @@ const answeredByServer = (items: readonly Served5[], p: Press): boolean => {
   return its.length > 0 && its.every((x) => !!x.item.acted);
 };
 /** The press reads what its box had said by the time it showed, as the server reads it (thread-requests-write.ts actOn): two updates of a card the agent opened stand in one box, and his press on the first read both here, so the card said Done with one unread (2026-12-25). Pure. */
-const readBy = (t: OrgThread, on: readonly Press[]) => (x: Served5): boolean => on.some((p) => {
+const readBy = (t: OrgThread, on: readonly Press[], beside = drawnBeside(t)) => (x: Served5): boolean => on.some((p) => {
   const at = saidAt(x);
   // The summary he saw, whatever box its words stand in: the server reads it by where it came from (thread-requests-write.ts saidIn). Not with his answer to a decision: news beside it stays his.
   if (p.id === 'description' && p.at && at === p.at && x.reply?.r.from === 'summary' && !on.some((o) => o.id === DECISION_KEY)) return true;
   if (!x.boxes?.includes(p.id)) return false;
+  // The list names one box for every question that stands: his answer to the one drawn there is none to another (2026-12-27: the card greyed whole with the second still to answer).
+  if (p.id === DECISION_KEY && x.reply && x.item.kind === 'ask' && beside(x.reply.r)) return false;
   if (!p.at || !at || at <= p.at) return true;
   // The very words its answer showed, filed a moment after them.
   const shown = t.messages.find((m) => m.id === p.id)?.answer;
@@ -92,8 +94,8 @@ export function pressedOn(t: OrgThread, pressed: Pressed, at: string): OrgThread
   if (toRead && !toRead.size) return null;
   // His words on the whole card answer its decision, so they read the words it stands with too.
   const on = card ? saidWithDecision(t) : toRead ? [...toRead].map((id): Press => ({ id })) : standing(t, pressed as readonly Press[]);
-  const ids = new Set(on.map((p) => p.id)), reads1 = readBy(t, on);
-  const hit = items.filter((x) => x.item.author === 'node' && !x.item.acted && (card || reads1(x)));
+  const ids = new Set(on.map((p) => p.id)), beside = drawnBeside(t), reads1 = readBy(t, on, beside);
+  const hit = items.filter((x) => x.item.author === 'node' && !x.item.acted && (card ? !(x.item.kind === 'ask' && x.reply && beside(x.reply.r)) : reads1(x)));
   const answered = card || ids.has(DECISION_KEY);
   const reads = on.filter((p) => p.id !== DECISION_KEY);
   // A box with no time shown is read as it stands (the server's AckSeen: no `at`, no check).

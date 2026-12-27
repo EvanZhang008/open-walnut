@@ -21,7 +21,7 @@ import { choiceReadsRead } from '../../../../src/core/org/reads-nothing';
  * reads (none: it draws none), and its key on the page (`key`: thread-card-boxes.tsx `data-entry`;
  * where the focus follows from, ack-stay-focus.ts boxPressOf).
  */
-export interface HeardBox { re: string; /** The replies of it his words name (box-ref.ts BoxRef). */ replies?: readonly string[]; /** The one reply his send names by its id (box-ref.ts BoxRef). */ reply?: string; seen: AckSeen | null; key?: string; /** Pictures went with his words, or alone. */ pictures?: true }
+export interface HeardBox { re: string; /** They answer a question of its own field, which says them (KeptAnswer.tsx): no message of theirs is drawn beside it on the way. */ answers?: true; /** The replies of it his words name (box-ref.ts BoxRef). */ replies?: readonly string[]; /** The one reply his send names by its id (box-ref.ts BoxRef). */ reply?: string; seen: AckSeen | null; key?: string; /** Pictures went with his words, or alone. */ pictures?: true }
 
 /** The id of his words drawn before the server files them (heardOn): never a message of the server's. */
 const LOCAL_WORDS = 'local-';
@@ -88,7 +88,7 @@ export function heardOn(t: OrgThread, saved?: OrgThread, words?: string, at: str
   const local = { id: localId(at), at, text: words ?? '', via: 'follow-up' as const, ...(box ? { readsNothing: true as const, ...inRequest(rest, box) } : pick ? { chose: true as const, notLive: true as const, readsNothing: true as const } : {}) };
   // The record the server answered with is the owner's own: what the list adds (its owner, can_answer_now) stays (thread-row-merge.ts).
   const merged = saved ? withRecord(rest, saved)
-    : (words?.trim() || box?.pictures) && !filed(rest.messages, words ?? '', at) ? { ...rest, messages: [...rest.messages, local] } : rest;
+    : !box?.answers && (words?.trim() || box?.pictures) && !filed(rest.messages, words ?? '', at) ? { ...rest, messages: [...rest.messages, local] } : rest;
   if (box) return saved ? merged : boxFollowUpOn(merged, box.seen, at, shared);
   return merged.state === 'needs' || merged.state === 'answered' || merged.state === 'pending' || merged.state === 'new' ? { ...merged, state: 'working' } : merged;
 }
