@@ -50,7 +50,7 @@ final class VoiceModeAwayUITests: VoiceModeUITestBase {
         turnOff.tap()
         XCTAssertNotNil(waitForLabel(stripStatus, containing: ["Voice is off"], timeout: 5), "it does not say it is off")
         XCTAssertEqual(strip.frame.minY, before.minY, accuracy: 1, "the panel jumped")
-        XCTAssertFalse(turnOff.isHittable, "it offers to turn off what is off")
+        XCTAssertFalse(turnOff.exists, "it offers to turn off what is off")
         attach(app, "\(name)-2-turned-off")
         app.buttons["Done"].firstMatch.tap()
         XCTAssertTrue(strip.waitForNonExistence(timeout: 10), "the strip outlived its panel")
@@ -70,11 +70,10 @@ final class VoiceModeAwayUITests: VoiceModeUITestBase {
 
     @MainActor
     func testEveryPanelSaysItIsOnInTheDark() throws {
-        defer { XCUIDevice.shared.appearance = .light }
+        // XCUIDevice's own switch leaves the app light (runs 52178369387 and 52184151192), so the
+        // simulator is dark before the run: ios-fleet-test.sh run -- bash tests/fleet/run-dark.sh.
+        try XCTSkipUnless(UIScreen.main.traitCollection.userInterfaceStyle == .dark, "the simulator is light: run this through tests/fleet/run-dark.sh")
         try openTheSession(handsFree: true)
-        // Once the app is up: set before the launch, the app opened light (run 52178369387).
-        XCUIDevice.shared.appearance = .dark
-        sleep(2)
         try walkThePanels("dark")
     }
 
@@ -86,19 +85,23 @@ final class VoiceModeAwayUITests: VoiceModeUITestBase {
 
     @MainActor
     private func walkThePanels(_ look: String) throws {
-        for panel in ["controls", "queue", "plan", "changes"] {
+        for panel in ["controls", "queue", "plan"] {
             openPanel("session.\(panel)")
             assertStrip("\(look)-\(panel)")
             closePanel()
         }
+        openPanel("session.changes")
+        assertStrip("\(look)-changes")
+        let file = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "changes.file.")).firstMatch
+        XCTAssertTrue(file.waitForExistence(timeout: 15), "no changed file")
+        file.tap()
+        XCTAssertTrue(element(app, "diff.line.n1").waitForExistence(timeout: 20), "the changed file did not open")
+        assertStrip("\(look)-changes-one-file")
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        XCTAssertTrue(file.waitForExistence(timeout: 10), "no way back to the changed files")
+        closePanel()
         openPanel("session.files")
         assertStrip("\(look)-files")
-        let file = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "session.files.file.")).firstMatch
-        if file.waitForExistence(timeout: 15), file.isHittable {
-            file.tap()
-            sleep(2)
-            assertStrip("\(look)-files-one-file")
-        }
         closePanel()
         openPanel("session.taskDetails")
         assertStrip("\(look)-task")
@@ -226,8 +229,9 @@ final class VoiceModeAwayUITests: VoiceModeUITestBase {
     private func openPanel(_ item: String) {
         app.buttons["session.menu"].tap()
         let row = app.buttons[item]
-        XCTAssertTrue(row.waitForExistence(timeout: 10), "no \(item) in the menu")
-        if !row.isHittable { app.swipeUp() }
+        // The menu is still opening when its rows appear: a swipe then lands on one of them.
+        XCTAssertTrue(waitToMatch(row, "isHittable == true", timeout: 10), "no \(item) in reach in the menu")
+        XCTAssertTrue(waitStill(row), "the menu did not hold still")
         row.tap()
         sleep(1)
     }

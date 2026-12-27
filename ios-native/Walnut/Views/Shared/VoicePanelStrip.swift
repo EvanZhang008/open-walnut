@@ -217,23 +217,26 @@ struct VoicePanelStrip: View {
         .font(.callout)
     }
 
-    /// Keeps its room once voice mode is off.
+    /// Once voice mode is off only its room is left: no key to see, to tap or for VoiceOver to read.
+    @ViewBuilder
     private var offKey: some View {
-        Button(action: turnOff) {
-            Text("Turn off voice")
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(Color.primary)
-                .padding(.horizontal, 16)
-                // A half-height sheet is drawn at 96% on iOS 26: 44 pt on the screen takes 46 here.
-                .frame(minHeight: 46)
-                .background(Capsule().fill(Self.key))
-                .contentShape(Capsule())
+        if status == nil {
+            offKeyFace.hidden()
+        } else {
+            Button(action: turnOff) { offKeyFace.contentShape(Capsule()) }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("voicePanel.turnOff")
         }
-        .buttonStyle(.plain)
-        .fixedSize()
-        .opacity(status == nil ? 0 : 1)
-        .disabled(status == nil)
-        .accessibilityHidden(status == nil)
-        .accessibilityIdentifier("voicePanel.turnOff")
+    }
+
+    private var offKeyFace: some View {
+        Text("Turn off voice")
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(Color.primary)
+            .padding(.horizontal, 16)
+            // A half-height sheet is drawn at 96% on iOS 26: 44 pt on the screen takes 46 here.
+            .frame(minHeight: 46)
+            .background(Capsule().fill(Self.key))
+            .fixedSize()
     }
 }
