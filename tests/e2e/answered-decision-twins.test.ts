@@ -808,17 +808,22 @@ describe('a report that asks what a card of the task above asks', () => {
     expect(later.filter((x) => !x.includes('the card you pointed at has ended'))).toEqual([])
     expect(later.length).toBeLessThanOrEqual(how === 'is closed' ? 1 : 0)
   })
-  it('he writes there that he looks first, which decides nothing, then that card goes out of his sight: the question has a card of its own', async () => {
-    const D: Decision = { ask: 'Which fork turns the heap?', picks: ['The wide fork', 'The narrow fork'] }
+  // One rule for a card he sees and one he does not: his words there were told to the task, which reads them itself.
+  it.each(['the wide fork please', 'Neither, buy a new one', 'Wait, let me look at both first'])('he types "%s" on the card above, then that card goes out of his sight: the task was told his words once and Walnut asks nothing in its place', async (words) => {
+    const D: Decision = { ask: `Which fork turns the heap, after "${words}"?`, picks: ['The wide fork', 'The narrow fork'] }
     const shed = await node('Shed'), fork = await node('Fork', shed.id)
     const above = await asking(shed, 'The forks', D)
     went(await reportAsks(fork, D))
     await behind(fork, shed, above)
-    await says(shed, above, 'Wait, let me look at both first')
+    await says(shed, above, words)
     await vi.waitFor(async () => expect(await notesOn(fork, above)).toHaveLength(1), SOON)
     await outOfSight(shed)
-    expect(await waits(fork, (await reportCard(fork, D)).id)).toBe(true)
-    expect((await statusOf(fork))?.state).toBe('needs')
+    await syncUserStatuses(new Set([fork.id]))
+    await runStandingAsks()
+    await passed()
+    expect((await cardsOf(fork)).filter((t) => !t.closed && asksHim(t))).toEqual([])
+    expect((await statusOf(fork))?.sameAsk).toMatchObject({ id: shed.id, answered: true })
+    expect(await notesOn(fork, above)).toHaveLength(1)
   })
   it('that card comes back in his sight: it alone asks him, and once it is out of it again the task has the same card back', async () => {
     const D: Decision = { ask: 'Which trellis is painted this month?', picks: ['The rose trellis', 'The pea trellis'] }
