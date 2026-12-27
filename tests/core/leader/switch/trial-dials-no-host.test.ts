@@ -402,6 +402,7 @@ const PROGRAM_FROM_ELSEWHERE: Record<string, { n: number; why: string; ssh?: tru
   'src/core/blocking-calls.ts': { n: 1, why: '`lsof` (utils/lsof-program.ts), this process\'s own files' },
   'src/core/observability/disk-burst.ts': { n: 1, why: '`lsof` (utils/lsof-program.ts), this machine\'s open files' },
   'src/lib/home-processes.ts': { n: 1, why: '`lsof` or `ps`, this machine\'s processes' },
+  'src/lib/practice-run.ts': { n: 1, why: '`ps` (psProgram()), a `walnut` command\'s own parents on a Mac' },
   'src/core/file-pool-watch.ts': { n: 1, why: '`sample`, `lsof` or `/bin/sh` reading /proc: this process\'s own threads and files' },
   'src/lib/hybrid-search/embedder.ts': { n: 1, why: 'forks its embed worker' },
   'src/commands/demo-process.ts': { n: 1, why: '`ps` (psProgram(): /bin/ps, or the leader-switch rehearsal\'s plain copy), a demo process\'s start' },
