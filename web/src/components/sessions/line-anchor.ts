@@ -162,12 +162,22 @@ function firstCharBelow(node: Text, edge: number): { offset: number; top: number
   return top === null ? null : { offset: lo, top };
 }
 
+/** The overflow-x of a box that cuts what goes past its sides. */
+const CUTS_SIDES = new Set(['auto', 'scroll', 'hidden', 'clip']);
+
 /**
  * The first line the reader sees in `root` under `edge` (on screen), drawn above `bottom`: the character
  * starting it (a picture: itself, offset 0) and that line's top on screen; null when none is. Also the
  * line a card he reads, cut by a list's top edge, holds inside the part he looks at (scroll-anchor-rows.ts).
+ *
+ * What a box that scrolls sideways has out of view beside it is not seen: in a narrow chat a table's
+ * last column stood wholly past the table's edge, ten lines tall, and one of its lines was kept as
+ * the top one; full screen drew that cell on one line, and the row the reader saw went 139 px up
+ * (2026-12-27, WebKit, fullscreen-reading-place-walk.ts).
  */
 export function topLineIn(root: Node, edge: number, bottom: number): { node: Node; offset: number; top: number } | null {
+  // The boxes that cut their content at their sides around the node walked to, outermost first.
+  const cuts: Array<{ el: Element; left: number; right: number }> = [];
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, {
     acceptNode(n) {
       if (n.nodeType === Node.TEXT_NODE) return (n as Text).data.trim() ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT;
@@ -181,8 +191,13 @@ export function topLineIn(root: Node, edge: number, bottom: number): { node: Nod
       // comment card, a passage's live line). Those layers come before the rows in the chat box, so a
       // card's text under the edge was taken before the row's beside it, and the column's cards go
       // when full screen ends: the line went with them (2026-12-20, exit from mid-history).
-      const pos = getComputedStyle(n as Element).position;
+      const style = getComputedStyle(n as Element);
+      const pos = style.position;
       if (pos === 'sticky' || pos === 'fixed' || pos === 'absolute') return NodeFilter.FILTER_REJECT;
+      while (cuts.length && !cuts[cuts.length - 1]!.el.contains(n)) cuts.pop();
+      const cut = cuts[cuts.length - 1];
+      if (cut && r.width > 0 && (r.left >= cut.right || r.right <= cut.left)) return NodeFilter.FILTER_REJECT;
+      if (r.width > 0 && CUTS_SIDES.has(style.overflowX)) cuts.push({ el: n as Element, left: Math.max(r.left, cut?.left ?? -Infinity), right: Math.min(r.right, cut?.right ?? Infinity) });
       // A picture is the top line by the same rule as text: more than half of it below the edge.
       if (REPLACED.has((n as Element).tagName)) return r.height > 0 && showsBelow(r, edge) ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT;
       return NodeFilter.FILTER_SKIP;

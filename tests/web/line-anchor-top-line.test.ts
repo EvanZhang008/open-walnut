@@ -61,7 +61,7 @@ beforeAll(() => {
   const dom = parseHTML('<html><body></body></html>');
   Object.assign(globalThis, {
     window: dom.window, document: dom.document, Node: dom.window.Node, NodeFilter, HTMLElement: dom.window.HTMLElement,
-    getComputedStyle: (el: Element) => ({ position: el.getAttribute('data-position') ?? 'static' }),
+    getComputedStyle: (el: Element) => ({ position: el.getAttribute('data-position') ?? 'static', overflowX: el.getAttribute('data-overflow-x') ?? 'visible' }),
   });
   Object.assign(document, { createRange: () => new FakeRange(), createTreeWalker: treeWalker });
 });
@@ -128,6 +128,29 @@ describe('readLineAnchor', () => {
     const b = readLineAnchor(el)!;
     expect(b.node).toBe(img);
     expect(b.dy).toBe(-4);
+  });
+
+  // 2026-12-27, WebKit, a narrow chat: the row at the top had its first cell's words above the edge and
+  // its last cell, ten lines tall, wholly past the table's right side. A line of that cell was kept.
+  it('passes over a cell a box that scrolls sideways has out of view: the line is the one in sight below', () => {
+    const { el, second } = box(180);
+    el.removeChild(el.firstChild!);
+    const table = document.createElement('table'), cell = document.createElement('td');
+    const words = document.createTextNode('w'.repeat(10 * LINE_CHARS));
+    const at = (left: number, right: number) => () => ({ ...rect(-100, 10 * LINE), left, right, width: right - left }) as DOMRect;
+    table.setAttribute('data-overflow-x', 'auto');
+    table.getBoundingClientRect = at(0, 220);
+    cell.getBoundingClientRect = at(232, 315);
+    lineTops.set(words, -100);
+    cell.appendChild(words); table.appendChild(cell); el.insertBefore(table, el.firstChild);
+    expect(readLineAnchor(el)!.node).toBe(second);
+    // Scrolled into view, even in part, the cell's line at the top is the one read.
+    cell.getBoundingClientRect = at(150, 233);
+    expect(readLineAnchor(el)!.node).toBe(words);
+    // A box that lets its content past its sides hides none of it; what stands after the table is not in it.
+    cell.getBoundingClientRect = at(232, 315);
+    table.setAttribute('data-overflow-x', 'visible');
+    expect(readLineAnchor(el)!.node).toBe(words);
   });
 
   // 2026-12-20, Chromium, the heavy Home (fullscreen-reading-place-walk.ts, exit from mid-history):
