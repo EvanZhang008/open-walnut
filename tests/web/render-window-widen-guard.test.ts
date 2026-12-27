@@ -16,6 +16,9 @@ import { describe, expect, it } from 'vitest'
 
 const DIR = path.resolve(__dirname, '../../web/src/components/sessions')
 
+/** Leaving the live end: the write itself, or taking the box for a jump, which makes it (checked below). */
+const LEAVES_END = /isAtBottom\.current = false|\btakeBox(?:ForJump)?\(el\)/
+
 /** A widening that needs no `isAtBottom = false`, keyed by text on its own line, with why. */
 const EXEMPT: Record<string, string> = {
   'setTruncationOffset((t) => (count > t ? count : t))': 'the showRows definition; each caller leaves the live end',
@@ -45,13 +48,16 @@ describe('render window widenings', () => {
         if (!widens || /^\s*(\/\/|\*)/.test(line) || /showRows?\??:|const showRows|showRow: /.test(line)) return
         sites++
         const before = lines.slice(Math.max(0, i - 14), i + 1).join('\n')
-        if (/isAtBottom\.current = false/.test(before)) return
+        if (LEAVES_END.test(before)) return
         if (LEAVES_THE_END.test(before)) return
         if (Object.keys(EXEMPT).some((k) => line.includes(k))) return
         if (lines.slice(Math.max(0, i - 14), i).some((l) => l.includes(STACK_MODE_MARK))) return
         offenders.push(`${file}:${i + 1}: ${line.trim()}`)
       })
     }
+    const chat = fs.readFileSync(path.join(DIR, 'SessionChatHistory.tsx'), 'utf8')
+    expect(chat, 'taking the box for a jump leaves the live end').toMatch(/const takeBoxForJump = [^\n]*\n(?:[^\n]*\n){0,4}?\s*isAtBottom\.current = false;/)
+    expect(chat, 'Back takes the box the same way').toContain('takeBox: takeBoxForJump')
     expect(sites).toBeGreaterThanOrEqual(7)
     expect(offenders, 'set isAtBottom.current = false before widening, or add the site to EXEMPT with why').toEqual([])
   })

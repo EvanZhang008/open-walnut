@@ -15,6 +15,7 @@ import { createRoot } from '../../web/node_modules/react-dom/client.js'
 import type { SessionHistoryMessage } from '../../web/src/types/session'
 
 const { useJumpBack } = await import('../../web/src/components/sessions/useJumpBack')
+const { JUMP_QUIET_MS, startJump } = await import('../../web/src/components/sessions/jump-landing')
 
 const ROW = 100
 const BOX = 450
@@ -55,10 +56,11 @@ function Chat({ page, rows = messages }: { page: string; rows?: SessionHistoryMe
   const rowsBelow = useRef(0)
   rowsBelow.current = rows.length - win.to
   back = useJumpBack({
-    containerRef, isAtBottom, messages: rows, pageKey: page, drawnRows, rowsBelow,
+    containerRef, messages: rows, pageKey: page, drawnRows, rowsBelow,
     // The window draws the row asked for and rows below it, as the chat's does.
     showRows: (from) => setWin((w) => (w.parts ? { ...w, parts: w.whole ?? w.parts } : { from: Math.min(w.from, from), to: Math.max(w.to, from + 20) })),
     toLiveEnd: () => { liveEnd++ }, onBack: () => {},
+    beginJump: (el) => startJump(el, () => isAtBottom.current, () => {}), onceRowsDrawn: (then) => { requestAnimationFrame(() => requestAnimationFrame(then)) }, takeBox: () => { isAtBottom.current = false },
   })
   return createElement('div', { ref: containerRef, className: 'box' }, (win.parts ?? rowsFrom(win.from, win.to)).map((p, k) => elementOf(p, rows, k)))
 }
@@ -174,6 +176,30 @@ describe('Back to where I was', () => {
     following.current = true
     await go()
     expect(followedAtMove).toEqual([false])
+  })
+
+  // Back is a jump like any other (jump-landing.ts): looked at again once the box is still, and his to stop.
+  it.each([
+    ['rows drawn above on the way are made up for', false, -30],
+    ['but not once he acted', true, -30 + 10 * ROW],
+  ])('%s', async (_name, acts, top) => {
+    vi.useFakeTimers()
+    try {
+      box.scrollTop = 10 * ROW + 30
+      await act(async () => { back.arm() })
+      box.scrollTop = 0
+      await go()
+      if (acts) {
+        // Pressed after Back, on the page's clock.
+        vi.advanceTimersByTime(1)
+        const wheel = new window.Event('wheel')
+        Object.defineProperty(wheel, 'timeStamp', { value: performance.now() })
+        await act(async () => { box.dispatchEvent(wheel) })
+      }
+      await show(50)
+      await act(async () => { vi.advanceTimersByTime(JUMP_QUIET_MS + 1) })
+      expect(topOf('[data-message-id="m70"]')).toBe(top)
+    } finally { vi.useRealTimers() }
   })
 
   it('the end of the rows drawn, with rows held below it, is a place like any other', async () => {

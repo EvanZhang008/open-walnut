@@ -2052,14 +2052,6 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   const landingOwnedRef = useRef(() => onQuestionPageRef.current || readingPlace.held.current);
   const currentKeyRef = useRef(currentKey);
   currentKeyRef.current = currentKey;
-  // "Back to where I was", armed by a jump for one press.
-  const { canGoBack, arm: armJumpBack, jumpBack } = useJumpBack({
-    containerRef, isAtBottom, messages, pageKey: currentKey, showRows,
-    drawnRows: windowEnd.domRows, rowsBelow: windowEnd.below, toLiveEnd: () => goLiveEnd.current(),
-    // The reader leaves the jump's target: where Back lands is their place (reader-anchor.ts).
-    onBack: () => readerAnchor.at(null),
-  });
-
   /** Anchor per user-row id — the one thing that knows a row's thread before the
    *  transcript does (the id IS the uuid we pre-assigned for that line). */
   const anchorByRowId = useMemo(() => {
@@ -2443,6 +2435,15 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   }, []);
   // Whatever a load changes: the rows, or that it is over.
   useEffect(goOnPending, [goOnPending, messages, loading, phase2Pending, olderHidden, olderWindowed, olderPageSeq]);
+
+  // "Back to where I was", armed by a jump for one press.
+  const { canGoBack, arm: armJumpBack, jumpBack } = useJumpBack({
+    containerRef, messages, pageKey: currentKey, showRows,
+    drawnRows: windowEnd.domRows, rowsBelow: windowEnd.below, toLiveEnd: () => goLiveEnd.current(),
+    beginJump, takeBox: takeBoxForJump, onceRowsDrawn,
+    // The reader leaves the jump's target: where Back lands is their place (reader-anchor.ts).
+    onBack: () => readerAnchor.at(null),
+  });
 
   /** Jump to a place in the transcript: reveal its message (the render window is
    *  a tail slice), then centre it — the PASSAGE when there is one, the row
