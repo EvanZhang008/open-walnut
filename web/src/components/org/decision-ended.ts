@@ -15,7 +15,7 @@ import { REPLIED_WORD, choseWord } from './stay-words';
 export type EndedHow = 'replied' | 'history';
 /** Keyed as `status5.messages` and `status5.boxes` are: a reply's rp-, the first post's own id, `opener`. */
 export type EndedMessages = Record<string, EndedHow>;
-export interface Ended { how: EndedHow; /** The label of the option he picked; none: words of his own. */ pick?: string; /** Another question came after it. */ newer?: true; /** His answer did not reach the agent: what is said in its place (thread-line-over.ts LostAnswer). */ lost?: string }
+export interface Ended { how: EndedHow; /** The label of the option he picked; none: words of his own. */ pick?: string; /** Another question came after it. */ newer?: true; /** The same question was put in other words after it, and those hold his answer. */ reworded?: true; /** His answer did not reach the agent: what is said in its place (thread-line-over.ts LostAnswer). */ lost?: string }
 
 type Holder = { id?: string; replies?: ThreadReply[] };
 const holdersOf = (t: Pick<OrgThread, 'opener' | 'messages'>): Holder[] => [...(t.opener ? [t.opener as Holder] : []), ...(t.messages as readonly Holder[])];
@@ -49,8 +49,8 @@ export function endedOf(t: OrgThread & { status5?: object & { ended?: EndedMessa
   const replies = on?.replies ?? [], asked = r ?? replies.find((x) => x.id === key);
   // Told of the first post itself: the question is that post, kept as a reply under it.
   const pick = (asked && pickKept(asked, replies)) ?? (replies.some((x) => x.id === key) ? undefined : replies.find((x) => x.kind === 'ask' && !!x.acted?.pick)?.acted?.pick);
-  const lost = (asked ? sameQuestion(asked, replies) : replies).some((x) => isLost(t, x)) ? (t as MayBeLost).lost!.word : undefined;
-  return { how, ...(pick ? { pick: pick.label } : {}), ...(lost ? { lost } : {}) };
+  const same = asked ? sameQuestion(asked, replies) : replies, lost = same.some((x) => isLost(t, x)) ? (t as MayBeLost).lost!.word : undefined;
+  return { how, ...(asked && same.some((x) => x.at > asked.at) ? { reworded: true } : {}), ...(pick ? { pick: pick.label } : {}), ...(lost ? { lost } : {}) };
 }
 
 /** What a question the agent took back says of it, whole: its word and the agent's own reason. */

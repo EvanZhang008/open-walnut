@@ -16,8 +16,8 @@ interface Answered { p: Pick<CardBox<OrgThreadMessage>, 'text' | 'answered' | 'c
 /** More words than any line holds: the line cuts them itself. */
 const WORDS = 40;
 
-/** It is a decision, and he answered it: by a pick or in his own words. */
-export const isAnswered = ({ p, each }: Answered): boolean => !!p.answered?.length || each.ended?.how === 'replied';
+/** It is a decision, and he answered it: by a pick or in his own words. An older wording of one is none: it is one decision, and one line. */
+export const isAnswered = ({ p, each }: Answered): boolean => !!p.answered?.length || (each.ended?.how === 'replied' && !each.ended.reworded);
 
 /** The question it asked, else the first words of what asked it. */
 export const askedLine = ({ p, each }: Answered): string => firstWords(each.ask?.trim() || (p.text ?? ''), WORDS);

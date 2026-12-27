@@ -119,7 +119,7 @@ function lessPicture(d: Decided, b: Box, t: OrgThread): Box | null {
   if (own) {
     // The last thing said besides, with the key that reads it; else his words alone, as they stood at his press.
     const next = [...(more ?? [])].reverse().find((r) => !r.note), [ack, ...also] = next ? eachOf(t, b, next).acks : [];
-    Object.assign(left, { decided: undefined, chose: undefined, answered: undefined, over: undefined, entry: undefined, ack: null, also: undefined, unread: undefined }, without(left),
+    Object.assign(left, { decided: undefined, chose: undefined, answered: undefined, over: undefined, entry: undefined, ack: null, also: undefined, unread: undefined, more: undefined }, without(left),
       next ? { ...(ack ? { ack } : {}), ...(also.length ? { also } : {}) } : { text: undefined, ...(was ? { kind: was.kind, waits: was.waits } : {}) });
   }
   return left.text?.trim() || left.live || left.more || left.handedTo?.length || left.messages.some((m) => !left.inDecision?.includes(m.id)) ? left : null;
