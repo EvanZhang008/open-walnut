@@ -41,9 +41,10 @@ export type RestartWitness = 'reconnect' | 'daemon_restarted' | 'connection_lost
  * How the death was found: across a reconnect pull, in a daemon's report, or by a host's own repair
  * of its rows (`boot`, session-channel/host-stale-repair.ts): a row this host runs and judges that
  * still read live while its CLI was gone, last seen before this service started (a reboot or a
- * restart of the service killed it; nothing here watched it die).
+ * restart of the service killed it; nothing here watched it die), or in an ACP session's journal,
+ * whose open turn a starting service closed (`journal`, cut-acp-turns.ts): that line is the witness.
  */
-export type DeathFoundBy = 'reconnect' | 'report' | 'boot'
+export type DeathFoundBy = 'reconnect' | 'report' | 'boot' | 'journal'
 
 const isLive = (r: Pick<SessionRecord, 'process_status'>): boolean =>
   r.process_status === 'running' || r.process_status === 'idle'
@@ -76,6 +77,7 @@ export function restartWitness(
     // Seen alive within a day: a record stuck at running for longer is no work in flight.
     if (!Number.isFinite(seen) || now - seen > RESCUABLE_STOPPED_WINDOW_MS) return null
     if (how === 'reconnect') return 'reconnect'
+    if (how === 'journal') return record.process_status === 'running' ? 'service_restarted' : null
     // A host's own row (its runtime is in its service's process, so the service's start is its
     // daemon's): seen last before this service started, so it died while nothing here watched it,
     // the startup reconciler's rule on the leader. Only a death found soon after that start: the

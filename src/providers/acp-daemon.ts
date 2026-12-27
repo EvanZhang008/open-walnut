@@ -1351,7 +1351,7 @@ export function createAcpDaemon<W>(deps: AcpDaemonDeps<W>) {
 
   /**
    * A surviving worker an earlier daemon here started: adopted when the process at its pid still
-   * is that worker (its start time) and its pipe is there; else its journal is closed as a crash.
+   * is that worker (its start time) and its pipe is there; else its journal is closed as cut by the restart.
    */
   /** One adoption, settled: its row leaves the kept rows unless it stays open. */
   function adoptOne(sid: string, row: Exclude<PidRow, number>, psTries = ADOPT_PS_TRIES): Promise<void> {
@@ -1399,7 +1399,9 @@ export function createAcpDaemon<W>(deps: AcpDaemonDeps<W>) {
       same = false
     }
     if (!same) {
-      await repairJournalTailAsync(journalPath, 'worker-crash')
+      // A reboot (or whatever ended this service) took it: what a worker on this service's own pipes reads
+      // after a restart too, so restart recovery takes its turn on (core/sessions/cut-acp-turns.ts).
+      await repairJournalTailAsync(journalPath, 'daemon-restart')
       void removeSurviveFiles(paths)
       void unregisterRun(registryDir, 'acp', sid)
       log('info', 'acp: surviving worker gone while no daemon ran', { sid, pid: row.pid })

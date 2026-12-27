@@ -975,6 +975,7 @@ let usageLimitWaitHandle: { stop: () => void } | null = null
 let threadAiHandles: Array<{ stop: () => void }> = []
 /** Primary box only: re-resumes sessions whose host/daemon died under them. */
 let autoRecoverHandle: { stop: () => void } | null = null
+let stopCutAcpTurns: (() => void) | null = null
 /** Primary box only: daily retirement of completed pins (core/task-pin-retirement.ts). */
 let pinRetirementHandle: import('../core/periodic-task.js').PeriodicHandle | null = null
 let budgetLettersHandle: import('../core/periodic-task.js').PeriodicHandle | null = null
@@ -4806,6 +4807,13 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
       log.web.info('auto-recover startup catch-up', { candidates: reconciledDead.length, taken, picked })
     }
     startupPhase(`session reconcile done (${reconnectable.length} reconnectable)`)
+    // Codex and the other ACP engines have no process id the sweep above could find dead (cut-acp-turns.ts).
+    const { startCutAcpTurns } = await import('../core/sessions/cut-acp-turns.js')
+    const { noteRestartDeath } = await import('../core/sessions/restart-death.js')
+    stopCutAcpTurns = startCutAcpTurns({
+      startedAt: bootStartedAt,
+      noteDeath: (row) => noteRestartDeath(row, 'journal', 'cut-acp-turns', bootStartedAt),
+    })
   } catch (err) {
     log.session.warn('session reconciliation failed on startup', {
       error: err instanceof Error ? err.message : String(err),
@@ -9614,6 +9622,8 @@ export async function stopServer(opts: { dropConnections?: boolean; reason?: str
     turnRunHandle.stop()
     turnRunHandle = null
   }
+  stopCutAcpTurns?.()
+  stopCutAcpTurns = null
   if (autoRecoverHandle) {
     autoRecoverHandle.stop()
     autoRecoverHandle = null

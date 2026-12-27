@@ -154,6 +154,25 @@ describe('a surviving ACP worker across a daemon kill', () => {
     expect(logs.some((l) => l.msg === 'acp: answer to a request of an earlier daemon life')).toBe(true)
   }, 60_000)
 
+  it('gone with the machine (a reboot takes the worker too): its turn reads cut by the restart, not a crash of its own', async () => {
+    const d = dirs('g')
+    const a = await daemonProc(d)
+    expect((await a.ask<{ ok: boolean }>({ op: 'start', params: params(d, 'sid-g1', true) })).ok).toBe(true)
+    void a.ask({ op: 'op', sid: 'sid-g1', workerOp: 'prompt', params: { commandId: 'acp-prompt:qm-g', walnutMessageId: 'qm-g', text: 'status-slow-tool-long' } }).catch(() => null)
+    await until(() => metas(d, 'sid-g1', 'turn-started').length > 0 || metas(d, 'sid-g1', 'prompt-accepted').length > 0)
+    const row = (JSON.parse(fs.readFileSync(path.join(d.daemon, 'acp-workers.json'), 'utf8')) as Record<string, { pid: number }>)['sid-g1']!
+    if (!(row.pid > 1)) throw new Error('no worker pid')
+    pids.add(row.pid)
+    await a.kill()
+    process.kill(-row.pid, 'SIGKILL')
+    await until(() => !groupAlive(row.pid), 10_000)
+    const b = inProcess(d)
+    await b.startupRepair()
+    await until(() => metas(d, 'sid-g1', 'turn-interrupted').length === 1)
+    expect(metas(d, 'sid-g1', 'turn-interrupted')[0].event.reason).toBe('daemon-restart')
+    expect(b.workers.has('sid-g1')).toBe(false)
+  }, 40_000)
+
   it('a worker on stdio (no survive: an older server) dies with its daemon and its turn is repaired, as before', async () => {
     const d = dirs('b')
     const a = await daemonProc(d)

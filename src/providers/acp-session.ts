@@ -3104,7 +3104,10 @@ export class AcpSession {
       if (v <= this._committedV) return
       const sessionId = this.trackingId()
       const processStatus = isError ? 'error' : 'idle'
-      const patch: Partial<SessionRecord> = {
+      // A restart cut this turn and restart recovery takes it on: the row reads as one it found itself (sessions/cut-acp-turns.ts).
+      const cut = event.type === 'turn-interrupted' && event.reason === 'daemon-restart'
+        ? await (await import('../core/sessions/cut-acp-turns.js')).takeCutTurn(sessionId) : null
+      const patch: Partial<SessionRecord> = cut ? { ...cut, consumedOffset: v } : {
         consumedOffset: v,
         process_status: processStatus,
         activity: undefined,

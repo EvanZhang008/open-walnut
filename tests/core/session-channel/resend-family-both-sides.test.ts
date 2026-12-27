@@ -38,6 +38,8 @@ const FAMILY: Record<string, string> = {
   // 2026-12-05: clouddev rebooted under three running host-judged sessions; restart recovery ran on the
   // leader only, which skips a host's rows, so none was resumed.
   'src/core/session-auto-recover': 'startSessionAutoRecover',
+  // 2026-12-27: a Codex turn a restart cut read "running" for good.
+  'src/core/sessions/cut-acp-turns': 'startCutAcpTurns',
 }
 
 /** Modules that ask judgedHere* and are not members: why each is right as it is. */

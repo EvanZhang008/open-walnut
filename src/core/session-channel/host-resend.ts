@@ -316,6 +316,20 @@ export async function startHostResendFamily(o: { say?: Say; reapsGate?: import('
     stopReaps = () => reaps.stop()
     return () => reaps.stop()
   })
+  // A row last seen before this service (its session runtime) started died while nothing here
+  // watched it: a restart's death, which recovery takes on before the row is written stopped.
+  // Not while an older leader recovers this host's rows itself (sessions/restart-recovery-side.ts):
+  // offered again if the leader's word comes later (reofferRefusedDeaths).
+  const serviceStartedAt = Date.now() - process.uptime() * 1000
+  const noteDeath = async (row: SessionRecord, how: 'boot' | 'journal', source: string): Promise<boolean> => {
+    if (!(await import('../sessions/restart-recovery-side.js')).leaderLeavesRecoveryToHost()) { refusedForWord.add(row.claudeSessionId); return false }
+    return (await import('../sessions/restart-death.js')).noteRestartDeath(row, how, source, serviceStartedAt)
+  }
+  // A turn of Codex (any ACP engine) a restart cut: such a row has no process id to find dead (sessions/cut-acp-turns.ts).
+  await step('cut-acp-turns', async () => {
+    const { startCutAcpTurns } = await import('../sessions/cut-acp-turns.js')
+    return startCutAcpTurns({ startedAt: serviceStartedAt, noteDeath: (row) => noteDeath(row, 'journal', 'cut-acp-turns') })
+  })
   // The health monitor's stale-process repair, for this host's own rows (the monitor runs on no replica).
   await step('stale-repair', async () => {
     const [{ createHostStaleRepair, runnerLiveness }, { listSessions, updateSessionRecord, settleStoppedPrompt }, { rowOwnedHere, thisHostKey }, { engineCaps }] = await Promise.all([
@@ -327,14 +341,7 @@ export async function startHostResendFamily(o: { say?: Say; reapsGate?: import('
       probes: (row) => engineCaps(row.engine).sidLivenessProbe,
       write: (sid, patch) => updateSessionRecord(sid, patch),
       settle: (sid, requestId) => settleStoppedPrompt(sid, requestId),
-      // A row last seen before this service (its session runtime) started died while nothing here
-      // watched it: a restart's death, which recovery takes on before the row is written stopped.
-      // Not while an older leader recovers this host's rows itself (sessions/restart-recovery-side.ts).
-      noteDeath: async (row) => {
-        // Offered again if the leader's word comes later (reofferRefusedDeaths).
-        if (!(await import('../sessions/restart-recovery-side.js')).leaderLeavesRecoveryToHost()) { refusedForWord.add(row.claudeSessionId); return false }
-        return (await import('../sessions/restart-death.js')).noteRestartDeath(row, 'boot', 'host-stale-repair', Date.now() - process.uptime() * 1000)
-      },
+      noteDeath: (row) => noteDeath(row, 'boot', 'host-stale-repair'),
       log: say,
     })
     repair.start()

@@ -575,7 +575,7 @@ describe('one side across releases (sessions/restart-recovery-side.ts)', () => {
     expect(hostResend).toMatch(/caps\.includes\(LEADER_HOST_RECOVERY_CAP\)/)
     expect(hostResend).toMatch(/onConfigCopyChanged\(/)
     // The stale repair stamps no death while an older leader recovers this host's rows.
-    expect(hostResend).toMatch(/noteDeath: async \(row\) => \{\n[^\n]*\n\s*if \(!\(await import\('\.\.\/sessions\/restart-recovery-side\.js'\)\)\.leaderLeavesRecoveryToHost\(\)\) \{ refusedForWord\.add\(row\.claudeSessionId\); return false \}/)
+    expect(hostResend).toMatch(/const noteDeath = async \(row[^\n]*\n\s*if \(!\(await import\('\.\.\/sessions\/restart-recovery-side\.js'\)\)\.leaderLeavesRecoveryToHost\(\)\) \{ refusedForWord\.add\(row\.claudeSessionId\); return false \}/)
     // wouldAttempt asks the one rule.
     expect(code('src/core/session-auto-recover.ts')).toContain("if (recoveryJudgedElsewhere(record)) return { ok: false, reason: 'judged-elsewhere' }")
   })
@@ -607,7 +607,7 @@ describe('ratchet: a recovery the leader runs alone has its counterpart on a hos
       expect(named, `${row.job}: name the host-side file that recovers a host's own rows in its why`).toBeTruthy()
       expect(read(`src/core/${named}`), `${row.job}: ${named} starts restart recovery`).toMatch(/startSessionAutoRecover\(/)
     }
-    expect(hostResend).toMatch(/noteDeath: async \(row\) =>[\s\S]{0,500}noteRestartDeath\(row, 'boot'/)
+    expect(hostResend).toMatch(/const noteDeath = async \(row[\s\S]{0,500}noteRestartDeath\(row, how/)
     expect(hostResend).toMatch(/resumeUnfinished\(\)/)
   })
 
@@ -619,6 +619,7 @@ describe('ratchet: a recovery the leader runs alone has its counterpart on a hos
     'src/core/sessions/restart-death.ts': 'the witness rule both sides ask',
     'src/core/session-snapshot-apply.ts': 'the session classes\' snapshot apply, run by whichever server judges the session',
     'src/core/phase.ts': 'the death edge\'s hold: on a host its taskSideOnLeader branch asks the host\'s own recovery',
+    'src/core/sessions/cut-acp-turns.ts': 'an ACP turn a restart cut, looked for by whichever server judges the session',
     'src/core/sessions/task-start.ts': 'a start\'s death, asked of the recovery of the server that started it',
     'src/core/session-channel/host-resend.ts': 'the host side',
   }
