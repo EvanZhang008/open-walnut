@@ -12,6 +12,7 @@ import { besideOwn, ownWords } from '../../web/src/components/org/request-more-a
 import { headOfBox, requestHeads } from '../../web/src/components/org/request-runs'
 import { answeredWith } from '../../web/src/components/org/request-stored-words'
 import { answeredAtWords } from '../../web/src/components/org/request-answered-words'
+import { waitsOn } from '../../web/src/components/org/waits-on'
 import { itemsOfThread } from '../../web/src/components/org/thread-time-model'
 import type { CardBox } from '../../web/src/components/org/thread-card-boxes-model'
 import type { OrgThread } from '../../src/core/org/threads-model'
@@ -57,9 +58,18 @@ describe.each(Object.keys(VIEWS))('words stored as a reply, in %s', (view) => {
     for (const own of [old('On it.', at(290), { interim: true }), old(TRAYS, at(200)), undefined]) {
       const raw = thread({ messages: [his(10, 300, { ...(own ? { answer: own } : {}), replies: [told('C1', at(290), 'On it.'), reply('C2', at(200), TRAYS)] }), his(11, 250, { answer: old(TRAYS, at(200, 1)) })] })
       expect(says(raw, view)).toEqual([['10', 'On it.', 'acknowledged'], ['10', TRAYS, 'read']])
-      // Nobody answered the later one: "No reply yet".
+      // Nobody answered the later one: "No reply yet", on the line it folds to as well.
+      expect(raw.messages.map(waitsOn(raw as never) as never)).toEqual([false, true])
       expect(VIEWS[view]!(raw).boxes.filter((b) => b.kind === 'waiting').map((b) => [b.messages.map((m) => (m as Row).req), b.waits, answeredWith(raw as never, b)])).toEqual([[[11], undefined, undefined]])
     }
+  })
+
+  // 2026-12-27, seven on two of his cards: each had its answer, under what he wrote next, and the server lists none of them.
+  it('his words on a decision whose answer stands under his next message do not say No reply yet', () => {
+    const act = { ...his(0, 120, { text: 'South, but is it dry enough?', answer: old(TRAYS, at(100, 1)) }), req: undefined, reactsTo: { req: 10 }, answers: { ask_id: ASK.askId } }
+    const raw = thread({ messages: [his(10, 300, { replies: [asks('C1', at(200), WHY)] }), act, his(11, 110, { replies: [reply('D1', at(100), TRAYS)] })] })
+    expect(waitsOn({ ...raw, status5: { thread: 'done', messages: {} } } as never)(act as never)).toBe(false)
+    expect(waitsOn({ ...raw, status5: { thread: 'done', messages: {}, unanswered: [act.id] } } as never)(act as never)).toBe(true)
   })
 
   it('one answer that is a reply of two questions stands under the newest, once, with one key for both, unread while either is; the other names that Request', () => {

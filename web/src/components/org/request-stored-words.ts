@@ -117,6 +117,18 @@ export function answeredWith(t: OrgThread, b: Pick<Box, 'messages'>): string | u
   return (b.messages as readonly Msg[]).map((m) => homes.get(m.id) ?? (m.req === undefined ? undefined : also.get(requestOf(m)))).filter(Boolean).pop();
 }
 
+type Mine = (x: Said) => boolean;
+const ofOthers = (xs: readonly Said[] | undefined, mine: Mine, slot: FromWrite, near: Kept['near']): boolean => !!xs?.some((x) => !mine(x) && near(x.r, slot));
+/** The words in the old place of a message (`slot`) are the reply of another one, whole or a part of it, of the same moment. */
+const ofAnother = ({ by, all, near }: Pick<Kept, 'by' | 'all' | 'near'>, mine: Mine, slot: FromWrite, words: string, ms: number): boolean =>
+  ofOthers(by.get(words), mine, slot, near) || ofOthers(all.filter((x) => Math.abs(x.ms - ms) <= SAME_END_MS && saysNote(x.r.text, words)), mine, slot, near);
+
+/** The old place of `m` says only what another message of his was answered with, so nothing stands under `m` (asStored). */
+export function saysAnothers(t: OrgThread, m: OrgThreadMessage): boolean {
+  const a = m.answer, words = wordsOf(a?.text);
+  return !!a && !!words && !splitEarlier(a.text!).note && ofAnother(keptOf(t), (x) => x.m.id === m.id, a as FromWrite, words, Date.parse(a.at));
+}
+
 /** Two boxes with these same words have them of two turns (one-reply.ts twoTurns): two answers, never one drawn twice. */
 export function ofTwoTurns(t: OrgThread, a: Pick<Box, 'messages' | 'text'>, b: Pick<Box, 'messages'>): boolean {
   const said = keptOf(t).by.get(wordsOf(a.text)) ?? [], under = (x: Pick<Box, 'messages'>): Said[] => said.filter(({ m }) => x.messages.some((y) => y.id === m.id));
@@ -178,14 +190,14 @@ export function asStored(boxes: CardBoxes<OrgThreadMessage>, t: OrgThread): { bo
     const old = its.reduce((was, m, i) => (!!m?.answer && (m.answer.text === b.text || wordsOf(m.answer.text) === words) ? i : was), -1), slot = old < 0 ? b : { ...its[old]!.answer!, at: b.at }, ms = Date.parse(b.at);
     const { note } = splitEarlier(b.text!);
     const mine = ({ m }: Said): boolean => b.messages.some((x) => x.id === m.id);
-    const from = (xs: readonly Said[] | undefined): boolean => !!xs?.some((x) => !mine(x) && near(x.r, slot));
+    const from = (xs: readonly Said[] | undefined): boolean => ofOthers(xs, mine, slot, near);
     // Its own reply says these words, unless that one is of another moment and the very same words of this moment are another message's reply
     // (2026-12-26: "Done." said twice, the one he had not read was drawn under his next message, which had a "Done." of its own later).
     const twin = !note && from(by.get(words)) && !by.get(words)!.some((x) => mine(x) && sameEnd(x.r.at, slot.at));
     const at = twin ? -1 : its.findIndex((m) => holds(m, text, words));
     // What it was told on the way, its answer with another Request: waiting for nothing where the server says so.
     if (at >= 0) return upTo(b.kind === 'holding' && b.waits !== false && answeredWith(t, b) ? settled(b) : b, at, text);
-    const elsewhere = !note && (from(by.get(words)) || from(all.filter((x) => Math.abs(x.ms - ms) <= SAME_END_MS && saysNote(x.r.text, words))));
+    const elsewhere = !note && ofAnother({ by, all, near }, mine, slot, words, ms);
     // The decision and more, of one moment: one message, said whole by the decision's box.
     const decided = !elsewhere && !note && !!decision?.text?.trim() && sameEnd(decision.at, b.at) && within(text, decision.text.trim());
     if (!elsewhere && !decided) return [b];

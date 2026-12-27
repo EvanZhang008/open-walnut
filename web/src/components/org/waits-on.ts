@@ -4,8 +4,9 @@
  * after a reload. Before it, a second test read the words around the sentence: a line of the agent's that named none of his took
  * "No reply yet" away until he loaded the page again. It waits when one of these holds:
  *  - it is on the server's list of what nobody answered (thread-status5.ts Status5.unanswered), whatever was said after it. That list
- *    reads replies alone, so one whose answer stands in the place answers had before replies is answered, as he sees it. A server that
- *    serves no list: the same judge, asked here;
+ *    reads replies alone, so one whose answer stands in the place answers had before replies is answered, as he sees it. Another
+ *    message's words in that place are drawn under that one, so nothing stands here and it waits (2026-12-27: it folded with no
+ *    word at all): only where the server lists it, for his words on a decision are often answered under the next ones. A server that serves no list: the same judge, asked here;
  *  - he just sent it, it asks for an answer, and the server has not filed it (thread-drawn-now.ts isLocalWords);
  *  - it is his answer to a decision, in words of his own, and nobody said anything on it yet: an act on that decision to the server,
  *    so on no list. An option alone says nothing that waits.
@@ -19,6 +20,7 @@ import { status5Of, type Status5Thread } from '../../../../src/core/org/thread-s
 import type { ServedStatus5 } from './conversation-status';
 import { answersIn, saidWith } from './decision-answer';
 import { optionAndWords, pressSaid } from './option-words';
+import { saysAnothers } from './request-stored-words';
 import { isLocalWords } from './thread-drawn-now';
 
 type Req = { req?: number; reqNode?: string };
@@ -49,7 +51,7 @@ export function waitsOn(t: OrgThread): (m: OrgThreadMessage) => boolean {
   const served = (t as ServedStatus5).status5 ?? status5Of(t as unknown as Status5Thread, 0);
   const listed = new Set(served.unanswered), answers = new Set(answersOwed(t));
   const pickAlone = (text: string): boolean => { const x = pressSaid(t, 'answer', text); return !!x.pick && !x.words; };
-  const is = (m: OrgThreadMessage): boolean => (listed.has(m.id) || answers.has(m.id) ? !!(m as Msg).replies?.length || !hasOwnAnswer(m) : isLocalWords(m) && asksAnswer(m) && !pickAlone(m.text));
+  const is = (m: OrgThreadMessage): boolean => (listed.has(m.id) || answers.has(m.id) ? !!(m as Msg).replies?.length || !hasOwnAnswer(m) || (listed.has(m.id) && saysAnothers(t, m)) : isLocalWords(m) && asksAnswer(m) && !pickAlone(m.text));
   KEPT.set(t, is);
   return is;
 }
