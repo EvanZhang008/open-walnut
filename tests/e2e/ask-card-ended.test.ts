@@ -21,7 +21,7 @@
  * What's real: server, task store, threads store, the report route, the status sync. Mocked:
  * constants, the Claude CLI (no session runs), the send into a session (kept, to read the note).
  */
-import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
+import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from 'vitest'
 import fs from 'node:fs/promises'
 import type { AddressInfo } from 'node:net'
 import { createMockConstants } from '../helpers/mock-constants.js'
@@ -77,9 +77,13 @@ async function popUp(on: boolean): Promise<void> {
   await vi.waitFor(() => expect(threadsPopUpNow()).toBe(on), { timeout: 5000 })
 }
 
+/** The tasks of the case that runs now. */
+const made: string[] = []
+
 /** A task that keeps Threads, in the lead's team or outside it. */
 async function keeper(title: string, over: Record<string, unknown> = {}, inTeam = true): Promise<string> {
   const id = (await addTask({ title, ...(inTeam ? { project: PROJECT, parent_task_id: lead } : {}) } as never)).task.id
+  made.push(id)
   await updateTaskRaw(id, { threads_on: true, phase: 'IN_PROGRESS', ...over } as never, { source: 'test' })
   return id
 }
@@ -113,6 +117,7 @@ async function pointing(at?: { holder: string; project: string; task: Record<str
   const title = `Bed number ${nn}`
   const holder = at?.holder ?? await keeper(`Planner of bed ${nn}`)
   const id = (await addTask({ title, project: at?.project ?? PROJECT, parent_task_id: at?.holder ?? lead } as never)).task.id
+  made.push(id)
   const sid = `${String(n).padStart(8, '0')}-aaaa-4bbb-8ccc-dddddddddddd`
   await createSessionRecord(sid, id, at?.project ?? PROJECT, WALNUT_HOME)
   await updateSessionRecord(sid, { process_status: 'idle' } as never)
@@ -223,6 +228,17 @@ beforeAll(async () => {
 afterAll(async () => {
   await stopServer()
   await fs.rm(WALNUT_HOME, { recursive: true, force: true }).catch(() => {})
+})
+
+// Each case's tasks go with it: every pass reads every task there is, so 190 cases' worth of them made
+// the file run 10 minutes on CI, and its shard over the job's limit (2026-12-27).
+afterEach(async () => {
+  for (const id of made.splice(0).reverse()) {
+    const task = await getTask(id).catch(() => null)
+    if (!task) continue // the case deleted it
+    if (task.session_id) await updateSessionRecord(task.session_id, { process_status: 'stopped' } as never)
+    await deleteTask(id)
+  }
 })
 
 describe('a subtask told of his words still waits on the card, and the card is', () => {
