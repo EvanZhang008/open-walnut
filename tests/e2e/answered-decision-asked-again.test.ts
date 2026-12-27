@@ -420,6 +420,33 @@ describe('a decision he answered can still be asked', () => {
     refused(await cardAsks(gate, await plainCard(gate, 'By the gate'), D), D.picks[0])
   })
 
+  // 2026-12-27: words he writes under a decision put it behind him on that card; the agent answers him first, and asks
+  // again when it still needs his pick. That second ask is a new one, never one he answered.
+  it.each([
+    ['its own card', false],
+    ['another card of the task', true],
+  ])('he wrote words that pick nothing and the agent answered him: %s asks the decision again at once', async (_where, beside) => {
+    const WORDS = 'wait, let me look at both of them first'
+    const D: Decision = { ask: `Which barrow carries the gravel${beside ? ' to the pond' : ''}?`, picks: ['The steel barrow', 'The wooden barrow'] }
+    const { w, id } = await answered(beside ? 'Pond gravel' : 'Gravel', D, WORDS)
+    expect(asksHim(await cardOf(w, id)), 'the decision is behind him on that card').toBe(false)
+    const on = beside ? await plainCard(w, 'The barrows') : id
+    went(await cardAsks(w, on, D))
+    expect(asksHim(await cardOf(w, on))).toBe(true)
+  })
+
+  it('another task that asks it is told once what he wrote, and decides itself whether to ask', async () => {
+    const WORDS = 'wait, let me look at both of them first'
+    const D: Decision = { ask: 'Which barrow carries the sand?', picks: ['The steel barrow', 'The wooden barrow'] }
+    await answered('Sand', D, WORDS)
+    const other = await node('Barrows')
+    const card = await plainCard(other, 'The barrow shed')
+    const first = await cardAsks(other, card, D)
+    refused(first, WORDS)
+    expect(JSON.parse(first.text).error.message).toContain(`he wrote "${WORDS}"`)
+    went(await cardAsks(other, card, D))
+  })
+
   it('his words that end as a question answer nothing', async () => {
     const D: Decision = { ask: 'Which shed gets the new roof felt?', picks: ['The tool shed', 'The wood shed'] }
     await answered('Roof felt', D, 'Which one leaks more?', true)
@@ -549,11 +576,12 @@ describe('what he answered a private task, told to another task that writes abou
     for (const word of [WORDS, title, d.ask]) expect(r.text).not.toContain(word)
   }
 
-  it('a choice on another task\'s Board names it by its ids; the task itself still reads his words', async () => {
+  it('a choice on another task\'s Board names it by its ids; the task itself, which read his words, asks again at once', async () => {
     const D: Decision = { ask: 'What name goes on the hidden plaque?', picks: ['The old name', 'No name'] }
     const t = await secret('Plaque bed', D)
     byIds(await boardAsks(await node('Path plan'), D, t.w), t, 'Plaque bed', D)
-    refused(await cardAsks(t.w, await plainCard(t.w, 'Engraver'), D), WORDS)
+    // His words pick neither choice: the task he wrote them to is not turned away (2026-12-27).
+    went(await cardAsks(t.w, await plainCard(t.w, 'Engraver'), D))
   })
 
   it('so does a report another task writes for it', async () => {

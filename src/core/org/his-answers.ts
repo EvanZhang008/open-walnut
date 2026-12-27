@@ -79,6 +79,15 @@ export const askingNow = (threads: readonly OrgThread[]): Asking[] =>
 export const asksAnew = (x: Asking, a: AnsweredAsk): boolean => later(x.at, a.at)
   && ((a.certain && !!a.decision && x.id?.toLowerCase() === a.decision.toLowerCase()) || (!!a.options && sameDecisionExactly(x, { ask: a.ask, options: a.options })));
 
+/**
+ * Whether the answer decides its question: a choice of his does. Words of his that pick nothing ("wait, let me look first")
+ * put the decision behind him on the card he wrote them on and no further: no other place ends by them (answered-there.ts
+ * givenOn), and the task he wrote them to, which read them and answered him, is never turned away when it asks again
+ * (ask-repeat.ts answersFor; 2026-12-27: a card he had answered "wait" on was refused its own question). Another task that
+ * asks it is still told once what he wrote. Pure.
+ */
+export const decides = (a: Pick<AnsweredAsk, 'pick'>): boolean => a.pick !== undefined;
+
 /** The answer the asking message `r` of `t` keeps, or null. */
 function kept(t: OrgThread, r: ThreadReply, asks: readonly ThreadReply[]): AnsweredAsk | null {
   if (!r.acted || !answeredByHim(r)) return null;

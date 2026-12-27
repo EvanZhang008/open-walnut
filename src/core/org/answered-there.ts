@@ -11,7 +11,7 @@
 import { withoutCredentials } from '../credential-text.js';
 import type { DecisionWords } from '../ask-decision.js';
 import { sameDecisionExactly } from './ask-alike.js';
-import { answeredAsksOn, hisChoice, type AnsweredAsk } from './his-answers.js';
+import { answeredAsksOn, decides, hisChoice, type AnsweredAsk } from './his-answers.js';
 import { owesHim as owes } from './thread-answer-ack.js';
 import { hisOwnMessage } from './thread-answer-facts.js';
 import { choicesOf } from './thread-ask-choices.js';
@@ -53,7 +53,7 @@ const sameQuestion = (a: AnsweredAsk, b: AnsweredAsk): boolean => a.at !== b.at 
  */
 export function givenOn(was: OrgThread | undefined, t: OrgThread): Array<Pick<AnswerThere, 'said' | 'was'>> {
   // Only a choice of his ends another place: what else he writes there ("wait, let me think") is for the card he wrote it on.
-  const now = t === was ? [] : answeredAsksOn(t).flatMap((said) => { const m = said.pick === undefined ? undefined : t.messages.find((x) => x.at === said.at && hisOwnMessage(x)); return m ? [{ said, m }] : []; });
+  const now = t === was ? [] : answeredAsksOn(t).filter(decides).flatMap((said) => { const m = t.messages.find((x) => x.at === said.at && hisOwnMessage(x)); return m ? [{ said, m }] : []; });
   if (!now.length) return [];
   const had = new Set(was?.messages.map((m) => m.id)), before = was ? answeredAsksOn(was) : [];
   return now.flatMap(({ said, m }) => { const old = before.find((b) => sameQuestion(b, said)); return old ? [{ said, was: old.at }] : had.has(m.id) ? [] : [{ said }]; });

@@ -107,7 +107,7 @@ import { THREAD_ID_RE, ThreadError, threadIdNow, type OrgThread, type ThreadWrit
 import { sameDecisionExactly, threadWords } from './org/ask-alike.js';
 import { writerTask } from './org/thread-named-verdict.js';
 import { choiceShapes } from './org/ask-card.js';
-import { answeredAsksOn, asksAnew, asksBack, askingNow, hisChoice, type Asking } from './org/his-answers.js';
+import { answeredAsksOn, asksAnew, asksBack, askingNow, decides, hisChoice, type Asking } from './org/his-answers.js';
 import { ASK_ANSWER_HOLD_MS, SAME_ASK_REASON_MIN, SameAskError, askKey, askWords, outletVerb, askByIds, readsPlace, sameAskReasonOf, sameAskText, taskNamed, type AnswerDecision, type AskOutlet, type TreeAsk } from './same-ask.js';
 import type { StatusReport } from './user-status.js';
 import { sameTaskArea } from './router/same-area.js';
@@ -274,10 +274,13 @@ export function privacyAllows(writer: Task, a: Pick<HisAnswer, 'tasks'>, byId: R
 
 /**
  * The answers `writer` may be told of: each on its own Threads, marked `own` (never an open ask there: that is its own to
- * keep), and another's only where the privacy rule allows (privacyAllows). Pure.
+ * keep), and another's only where the privacy rule allows (privacyAllows). `reader`: the task that writes the ask, when it
+ * writes it for `writer`. Words of his that pick nothing never count against the task he wrote them to when it asks itself:
+ * it read them and answered him, and what it asks after is a new ask (his-answers.ts decides). Pure.
  */
-export function answersFor(writer: Task, answers: readonly HisAnswer[], byId: ReadonlyMap<string, Task>, projects: Projects): HisAnswer[] {
-  return answers.flatMap((a): HisAnswer[] => (a.node === writer.id ? (a.open ? [] : [{ ...a, own: true }]) : privacyAllows(writer, a, byId, projects) ? [a] : []));
+export function answersFor(writer: Task, answers: readonly HisAnswer[], byId: ReadonlyMap<string, Task>, projects: Projects, reader = writer.id): HisAnswer[] {
+  const own = (a: HisAnswer): HisAnswer[] => (a.open || (reader === writer.id && !decides(a)) ? [] : [{ ...a, own: true }]);
+  return answers.flatMap((a): HisAnswer[] => (a.node === writer.id ? own(a) : privacyAllows(writer, a, byId, projects) ? [a] : []));
 }
 
 /** The place of `a` as a refusal names it. Pure. */
@@ -352,7 +355,7 @@ interface Lookup {
  * the Threads above the writer are read too, whatever they list. Never throws.
  */
 export async function repeatOf(
-  writerId: string, ask: AskWords | readonly AskWords[], opts: { everything?: readonly Task[]; deadlineMs?: number; nowMs?: number; standing?: boolean; tree?: boolean } = {},
+  writerId: string, ask: AskWords | readonly AskWords[], opts: { everything?: readonly Task[]; deadlineMs?: number; nowMs?: number; standing?: boolean; tree?: boolean; /** The task that writes the ask, when it is not `writerId`. */ reader?: string } = {},
 ): Promise<RepeatFound | null> {
   const list: readonly AskWords[] = Array.isArray(ask) ? (ask as readonly AskWords[]) : [ask as AskWords];
   const asks = list.filter((a) => !!a.text?.trim());
@@ -413,7 +416,7 @@ async function readPlaces(everything: readonly Task[]): Promise<HisAnswer[]> {
 /** An open ask counts while its task is at work. */
 const atWorkIn = (byId: ReadonlyMap<string, Task>) => (id: string): boolean => { const t = byId.get(id); return !!t && t.phase !== 'COMPLETE' && t.status !== 'done'; };
 
-async function lookup(writerId: string, opts: { everything?: readonly Task[]; tree?: boolean }): Promise<Lookup | null> {
+async function lookup(writerId: string, opts: { everything?: readonly Task[]; tree?: boolean; reader?: string }): Promise<Lookup | null> {
   const { taskStoreSnapshot, getStoreProjects } = await import('./task-manager.js');
   const everything = opts.everything ?? await taskStoreSnapshot();
   const byId = tasksByIdOf(everything);
@@ -435,7 +438,7 @@ async function lookup(writerId: string, opts: { everything?: readonly Task[]; tr
   const atWork = atWorkIn(byId);
   const counts = (a: HisAnswer) => !a.open || (atWork(a.node) && (!a.tasks.includes(writerId) || tree.has(treeKey(a.node, a.threadId))) && (!!a.threadId || !near.has(a.node)));
   const inTree = (a: HisAnswer) => !!a.open && tree.has(treeKey(a.node, a.threadId)) && counts(a);
-  const told = answersFor(writer, found.filter(counts), byId, projects), has = new Set(told);
+  const told = answersFor(writer, found.filter(counts), byId, projects, opts.reader), has = new Set(told);
   return { writer, answers: [...told, ...found.filter((a) => inTree(a) && !has.has(a))], own, byId, tree };
 }
 
@@ -530,7 +533,7 @@ export async function refuseRepeat(
   const found = await repeatOf(taskId, texts.map((t, i) => ({
     text: t, ...(options.length ? { options } : {}), ...(decision?.kind === 'yes_no' ? { yesNo: true } : {}), ...(t === question ? {} : { beside: true }),
     decisionId: i === 0 ? decision?.id ?? null : null, ...(decision?.said ? { said: true } : {}), ...(i > 0 && !asksBack(t) ? { exact: true } : {}),
-  })), { everything, standing });
+  })), { everything, standing, reader: readerId });
   if (!found) return refuseAfterEnd(taskId, texts, what, everything, readerId);
   await refuseFound(taskId, found, outletVerb(what), what, everything, readerId);
 }
@@ -573,11 +576,11 @@ export async function refuseAnsweredOnCard(taskId: string, card: OrgThread, by: 
   // `waiting`: the card as it already waits on him. New words under the question it has put nothing new before him.
   if (waiting && sameDecisionExactly(threadWords(waiting), asks)) return;
   // The open route takes no `ask`, so a new card's question is often its title.
-  const found = await repeatOf(taskId, { text: asks.ask?.trim() || card.title, options: asks.options, certain: true }, { standing: true });
-  if (!found) return;
-  const { taskStoreSnapshot } = await import('./task-manager.js');
   // The task that writes reads it, which is not always the one these Threads are of.
   const readerId = writerTask(by) ?? taskId;
+  const found = await repeatOf(taskId, { text: asks.ask?.trim() || card.title, options: asks.options, certain: true }, { standing: true, reader: readerId });
+  if (!found) return;
+  const { taskStoreSnapshot } = await import('./task-manager.js');
   await refuseFound(taskId, found, 'Not handed to the user', 'card', await taskStoreSnapshot(), readerId).catch((err) => {
     if (!(err instanceof SameAskError)) throw err;
     const refused = new ThreadError('same_ask', 409, err.message);
