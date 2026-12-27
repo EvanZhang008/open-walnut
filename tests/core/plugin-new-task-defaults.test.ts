@@ -509,12 +509,23 @@ describe('a task the companion journaled while this server was away', () => {
     expect(pushed.map((t) => t.id)).not.toContain('host-local-5');
   });
 
+  it('a subtask whose parent is gone by the drain is held, though its record says it was not to stay local: the parent decided', async () => {
+    installPlugin(PLUGIN_ID, () => ({}));
+    await ensureProject(PROJECT, PLUGIN_ID);
+    const { createDevice, listDeviceRecords } = await import('../../src/core/device-auth.js');
+    await createDevice('pier-phone');
+    const actor = { kind: 'device', deviceId: (await listDeviceRecords()).find((d) => d.name === 'pier-phone')!.id };
+    await drainOf([create(8, 'host-orphan-8', { actor, notLocal: true, placement: { project: PROJECT, parentTaskId: 'gone-parent-1' } })], [], 'build-box');
+    expect(await getTask('host-orphan-8')).toMatchObject({ source: 'local', sync_hold: { state: 'unjudged' } });
+    expect(pushed.map((t) => t.id)).not.toContain('host-orphan-8');
+  });
+
   it('from a host that says it: its quick start is local, one whose maker picked the service is pushed, a plain create too; the host and the drain are the real ones', async () => {
     const { createAskLaunch } = await import('../../src/replica/ask-launch.js');
     const { createWritePort } = await import('../../src/replica/write-port.js');
     const { linkWrite } = await import('../../src/replica/ws-writes.js');
     const { CREATE_LOCAL_CAP } = await import('../../src/replica/away-create-placement.js');
-    const { JHOME, journalTmpDir, cleanupJournalDirs, journalHost, jslice, journalLines } = await import('../helpers/offline-journal-harness.js');
+    const { JHOME, journalTmpDir, cleanupJournalDirs, journalHost, jslice } = await import('../helpers/offline-journal-harness.js');
     installPlugin(PLUGIN_ID, () => ({}));
     await ensureProject(PROJECT, PLUGIN_ID);
     const { createDevice, listDeviceRecords } = await import('../../src/core/device-auth.js');
@@ -553,7 +564,7 @@ describe('a task the companion journaled while this server was away', () => {
       expect(await ask('/sessions/quick-start', { pinTier: null, sync: 'project' })).toBe(200);
       expect(await port.taskCreate(write(), actor, { title: 'Buy rope', project: PROJECT })).toMatchObject({ status: 201 });
       launch.stop();
-      const records = journalLines(dir).map((l) => JSON.parse(l) as Record<string, unknown>).filter((r) => typeof r.seq === 'number');
+      const records = host.drain(JHOME, ['task-create']).records as unknown as Array<Record<string, unknown>>;
       expect(records.map((r) => [r.localOnly, r.notLocal])).toEqual([[true, undefined], [undefined, true], [undefined, true]]);
       const [local, picked, plain] = records.map((r) => r.taskId as string);
       await drainOf(records, [], 'build-box');

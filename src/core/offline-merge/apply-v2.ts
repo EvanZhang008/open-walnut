@@ -484,7 +484,8 @@ async function createTask(
     ...(str(fields.sprint) ? { sprint: String(fields.sprint) } : {}),
     ...(stampedFolder ?? {}),
     ...(pluginOnly ? { plugin_only: pluginOnly } : {}),
-    ...localChoiceOf(ctx, record),
+    // Its parent, whose own choice it would have taken (a subtask of a local task is local), is gone: nobody can say.
+    ...(parentEntry && record.localOnly !== true ? { localUnknown: true as const } : localChoiceOf(ctx, record)),
     explicitId: id,
     ...(record.opId ? { createdByOp: record.opId } : {}),
     // The moment it was made where it was made (a phone's task keeps its time).

@@ -105,6 +105,19 @@ describe('a new ask while the Mac is away', () => {
     launch.stop()
   })
 
+  it('a session\'s launch on a host server that cannot say it is local is refused before anything is made; a person\'s goes, held by the Mac', async () => {
+    const session = { kind: 'session' as const, sid: 'dddddddd-4444-4444-8444-000000000001' }
+    const older = harness({ actorOf: () => session })
+    const refused = await send(older, createAskLaunch(older.deps), '/sessions/quick-start', ASK)
+    expect(refused).toMatchObject({ status: 503 })
+    expect(older.creates).toEqual([])
+    expect(older.calls).toEqual([])
+    const newer = harness({ actorOf: () => session, capabilities: () => ['replica-start-v1', 'follower-create-local-v1'] })
+    expect(await send(newer, createAskLaunch(newer.deps), '/sessions/quick-start', ASK)).toMatchObject({ status: 200 })
+    const picked = harness({ actorOf: () => session })
+    expect(await send(picked, createAskLaunch(picked.deps), '/sessions/quick-start', { ...ASK, taskMeta: { ...ASK.taskMeta, sync: 'project' } })).toMatchObject({ status: 200 })
+  })
+
   it('the phone\'s launch answers 201 in the frozen v1 shape; a picked model, effort and mode ride along', async () => {
     const h = harness()
     const launch = createAskLaunch(h.deps)
@@ -118,7 +131,7 @@ describe('a new ask while the Mac is away', () => {
 
   it('the Mac\'s start-mode ceiling: a session asks at most its own mode; the person (a device) is not capped', async () => {
     // A default session asking bypass: the Mac's 403, nothing checked, nothing made.
-    const session = { actorOf: () => ({ kind: 'session' as const, sid: 'sess-default' }), startCaller: { sessionMode: async () => 'default', vouchedJob: () => null } }
+    const session = { capabilities: () => ['replica-start-v1', 'follower-create-local-v1'], actorOf: () => ({ kind: 'session' as const, sid: 'sess-default' }), startCaller: { sessionMode: async () => 'default', vouchedJob: () => null } }
     const refused = harness(session)
     const r = await send(refused, createAskLaunch(refused.deps), '/sessions/quick-start', { ...ASK, mode: 'bypass' })
     expect(r).toEqual({ status: 403, body: { error: { code: 'bad_request', message: 'A default session cannot start a task in bypass mode. Change the caller\'s mode first.' } } })

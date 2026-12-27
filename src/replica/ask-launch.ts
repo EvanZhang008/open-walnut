@@ -41,6 +41,7 @@ import type { NextFunction, Request, RequestHandler, Response } from 'express'
 import type { SessionRecord, Task } from '../core/types.js'
 import { askProjectFor } from '../core/sessions/ask-list.js'
 import { migrateFocusTier } from '../core/types.js'
+import { CREATE_LOCAL_CAP } from './away-create-placement.js'
 import { needsLeaderAnswer, refusalAnswer, type PortAnswer, type WriteActor, type WritePort } from './write-port.js'
 import { noActorAnswer } from './write-actor.js'
 import { awayStartCaller, capAwayStart, type StartCallerDeps } from './start-ceiling.js'
@@ -387,6 +388,11 @@ export function createAskLaunch(deps: AskLaunchDeps): AskLaunch {
     if (deps.capabilities()?.includes(REPLICA_START_CAP) !== true) return needsLeaderAnswer('daemon_needs_upgrade', 'This host\'s Walnut server cannot start an ask yet; it updates on your Mac\'s next connect.')
     const actor = deps.actorOf(req)
     if (!actor) return noActorAnswer(req)
+    // The leader holds a person's record that cannot say the launch is local; a session's it takes as asked (apply-v2.ts localChoiceOf).
+    const localOnly = launchStaysLocal(v1 ? undefined : b.taskMeta)
+    if (localOnly && actor.kind !== 'device' && deps.capabilities()?.includes(CREATE_LOCAL_CAP) !== true) {
+      return needsLeaderAnswer('daemon_needs_upgrade', 'This host\'s Walnut server cannot keep a task local yet; it updates on your Mac\'s next connect.')
+    }
     const { frameStartText } = await import('../core/sessions/send-frame.js')
     const { startRouteSource } = await import('../core/sessions/send-sent-by.js')
     const message = frameStartText(typeof b.message === 'string' ? b.message : '', {
@@ -430,7 +436,7 @@ export function createAskLaunch(deps: AskLaunchDeps): AskLaunch {
       return refusalAnswer(checked.code, checked.message, checked.detail, checked.retryAfterMs)
     }
     // The task (the same op id: a retry finds the first create), filed as the Mac files an ask.
-    const made = await deps.port.taskCreate(w, actor, { title, project, ...meta }, { localOnly: launchStaysLocal(v1 ? undefined : b.taskMeta) })
+    const made = await deps.port.taskCreate(w, actor, { title, project, ...meta }, { localOnly })
     if (made.answered || made.status >= 300) return made
     const task = made.body.task as Task & Record<string, unknown>
     const taskId = String(task.id)
