@@ -62,7 +62,7 @@ describe('the lines of words not sent', () => {
     lines.spoke('a')
     expect(lines.all().map((l) => l.id)).toEqual([kept, sound, other])
     // What came of it replaces the line, in its session.
-    lines.replace(sound, words('found after all'))
+    lines.reword(sound, words('found after all'))
     done()
     lines.spoke('a')
     expect(lines.all().map((l) => [l.id, l.words, l.sessionId])).toEqual([[kept, 'one', 'a'], [sound, 'found after all', 'a'], [other, null, 'b']])
@@ -74,7 +74,7 @@ describe('the lines of words not sent', () => {
     const lines = new UnsentLines()
     const id = lines.add(take(), none, null)
     lines.remove(id)
-    lines.replace(id, words('late'))
+    lines.reword(id, words('late'))
     expect(lines.all()).toEqual([])
     expect(lines.hearing(id)).toBeNull()
   })

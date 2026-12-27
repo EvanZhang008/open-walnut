@@ -1014,9 +1014,9 @@ export function useVoiceConversation(
       (result) => {
         const words = (result.text ?? '').trim();
         take.recordingId ??= result.recordingId;
-        unsentLines.replace(id, words ? { note: notSentNote(words), words } : { note: NO_WORDS_NOTE, words: null });
+        unsentLines.reword(id, words ? { note: notSentNote(words), words } : { note: NO_WORDS_NOTE, words: null });
       },
-      () => unsentLines.replace(id, { note: MAY_HOLD_WORDS_NOTE, words: null }),
+      () => unsentLines.reword(id, { note: MAY_HOLD_WORDS_NOTE, words: null }),
     ).finally(done);
   }, []);
 

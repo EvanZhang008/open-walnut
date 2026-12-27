@@ -65,7 +65,7 @@ export class UnsentLines {
   }
 
   /** The line `id` says something else now (its take was heard again); nothing when it is gone. */
-  replace(id: number, text: UnsentLineText): void {
+  reword(id: number, text: UnsentLineText): void {
     if (!this.takes.has(id)) return;
     this.set(this.lines.map((l) => (l.id === id ? { ...text, id, sessionId: l.sessionId } : l)));
   }
