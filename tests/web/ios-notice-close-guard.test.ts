@@ -139,6 +139,7 @@ const OWN_XMARK: Record<string, { count: number; why: string }> = {
   'Core/MenuSymbols.swift': { count: 1, why: 'draws nothing: the Discard recording menu row\'s symbol, read at launch so a long press finds it warm' },
   'Views/Chat/Camera/CameraCaptureView.swift': { count: 1, why: 'the camera\'s own close, on a full screen' },
   'Views/Chat/PillSheet.swift': { count: 1, why: 'a sheet\'s toolbar close' },
+  'Views/Org/OrgLightBar.swift': { count: 1, why: 'the lighter Threads sheet\'s own way out, the round X of its bar' },
   'Talk/TalkPanel.swift': { count: 1, why: 'the Talk panel\'s close, a sheet of its own' },
   'Markdown/FormatDrawer.swift': { count: 1, why: 'the format drawer\'s close, a panel over the keyboard' },
   'Views/Shared/ComposerSuggestList.swift': { count: 1, why: 'closes the suggestion list, a menu' },

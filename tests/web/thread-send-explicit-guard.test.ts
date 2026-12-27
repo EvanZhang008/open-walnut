@@ -34,7 +34,7 @@ const THREAD_SENDS: Record<string, { n: number; why: string }> = {
   'web/src/hooks/useSessionSend.ts': { n: 1, why: 'Retry of a failed send names the thread its first try named' },
   'ios-native/Walnut/Views/Org/OrgThreadsView.swift': { n: 1, why: 'a thread card\'s Follow up box' },
   'ios-native/Walnut/Views/Org/OrgThreadsSends.swift': { n: 2, why: 'what that box and a card\'s option buttons send' },
-  'ios-native/Walnut/Views/Org/OrgThreadsLight.swift': { n: 2, why: 'the lighter page: a choice of an older question on the card, and his own answer from its writing sheet' },
+  'ios-native/Walnut/Views/Org/OrgThreadsLight.swift': { n: 1, why: 'the lighter page: his own answer to a question of a card, from its writing sheet' },
   'ios-native/Walnut/Views/Org/OrgThreadsStore.swift': { n: 2, why: 'the store behind those two: it announces the Follow up, then sends it' },
 }
 
