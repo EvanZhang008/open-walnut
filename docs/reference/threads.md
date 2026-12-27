@@ -516,6 +516,8 @@ install with Threads on has it (`threads_requests` ended on, 2026-12-25).
   are ones an older version's act covered. A press on his message or on the first post, as of a time later than those words, reads them with the replies of that box
   (`thread-press-replies.ts`, 2026-12-27: they were left unread and named by nobody). Where a message newer than it took the place of a later reply of its
   Request (`acted.in`), it never comes back to him: it says "See newer message", a line among the others. A reply that says one sentence of it is not its record.
+  The one-shape step `old_texts` (`thread-text-said.ts`, run by hand) gives each of them a message of its own where that changes nothing he sees, and names the rest with why. No new code may read or write the answer kept on his message or the card's summary: the messages are read (`requestsOf`), and
+  `tests/core/org/old-text-places-ratchet.test.ts` names each file that still does, a list that only shrinks.
   A first post filed beside a question of its own moment says its own reading wherever that question has a box apart from it (kept open while the
   thread stands elsewhere, or asked by the task's item, or on a page whose Requests are off); "Needs you" stands on the question (2026-12-27).
   One stored reply is one text on the page (`thread-one-wording.ts` `oneText`, 2026-12-27): the copy kept as the first post, or as the answer

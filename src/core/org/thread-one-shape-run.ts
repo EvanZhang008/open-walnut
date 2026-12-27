@@ -32,6 +32,8 @@
  *   (thread-placed-list.ts), and keeps it there; the write puts each under that message's Request, as it is.
  * - `one_request` is named alone too: its dry run is given pairs of his messages, by id, whose two Requests are one question
  *   (thread-one-request.ts), and keeps them there, with what each was called; the write makes the two one, under the first's title.
+ * - `old_texts` is named alone too: a first post or an answer that no message says gets a message of its own (thread-text-said.ts). Its
+ *   report names, too, the messages two copies of which say other words.
  * - `asked_time` is named alone too, with nothing to look for: a question put otherwise while he was waited on gets its own time.
  * - What each step left of each thread it changed is written down beside the copy (thread-one-shape-back.ts), before the write.
  * - Taken back from there, step by step from the last, after a dry run of its own: each message that still is as this change left it is what it was before; what
@@ -58,6 +60,7 @@ import type { Rewording, RewordItem } from './thread-reworded-list.js';
 import type { OnePair, PairItem } from './thread-one-of-two.js';
 import { chatAnswerFor, type ChatAnswerFound, type ChatAnswerItem } from './thread-chat-answers.js';
 import type { OnePlaced, PlaceItem } from './thread-placed-list.js';
+import type { CopyApart, TextLeft } from './thread-text-said.js';
 import { newStayKept, withTitles, type JoinItem, type OneJoined } from './thread-one-request.js';
 import { mergedLost, type LostInput, type LostOf, type LostReport } from './thread-merged-lost.js';
 import { itemAnswer } from './thread-item-answers.js';
@@ -143,6 +146,12 @@ export interface ShapeReport {
   notes?: { cut: Listed<MessageRef>; unread: number; threads: number; left: Listed<MessageRef> };
   /** Messages `summary_reply` makes of a summary no message says: how many he has not read, on open and on closed threads; and the threads whose summary stays without one, and why. */
   summaries?: { put: Listed<MessageRef>; unread: number; unread_closed: number; open: number; closed: number; left: Listed<{ node: string; thread: string; why: string }> };
+  /**
+   * Messages `old_texts` makes of a first post or an answer no message says (`under`: the first post or his message it stands on): how many
+   * he has not read, on open and on closed threads; the texts left without one, with why and how long; and `copies_apart`, the
+   * messages two copies of which say other words: where, how long each is stored and how long a reader is given it.
+   */
+  texts?: { put: Listed<MessageRef & { under: string; characters: number }>; first_posts: number; answers: number; unread: number; unread_closed: number; open: number; closed: number; left: Listed<ThreadRef & TextLeft> & { why: Record<string, number> }; copies_apart: Listed<ThreadRef & CopyApart> };
   /** What is gone of the decisions he settled, as this run looked for it (the dry run of `questions` alone), and what of it is put on its thread. */
   questions_lost?: QuestionsReport; questions?: QuestionsPut;
   /** Threads no reader takes: they stay as stored. */
@@ -431,6 +440,7 @@ export const runOneShape = (o: { dryRun?: boolean; dryRunAt?: string; nodes?: re
       left: listed(threads.flatMap(({ at: on, is }) => (is.summary?.left ? [{ ...on, why: is.summary.left }] : []))),
     };
   }
+  if (asked.includes('old_texts')) out.texts = textsOf(threads);
   if (asked.includes('asked_time')) out.timed = threads.flatMap(({ at: on, is }) => (is.timed ? [{ reply: is.timed, ...on }] : []));
   out.not_adding_up = listed(faults); out.no_reader = listed(noReader); out.ms = Date.now() - t0;
   log.task.info('org threads: brought to one shape', { by: o.by, dryRun: out.dry_run, ...out.nodes, joined: out.joined.count, notAdding: faults.length, ms: out.ms });
@@ -482,6 +492,16 @@ function answeredOf(threads: Worked['made'], nowhere: readonly AnsweredItem[]): 
   };
 }
 
+/** The texts of these threads that got a message, and those that have none still. */
+export function textsOf(threads: ReadonlyArray<{ at: ThreadRef; is: Pick<InShape, 'texts' | 'apart'> }>): NonNullable<ShapeReport['texts']> {
+  const put = threads.flatMap(({ at, is }) => (is.texts?.put ?? []).map((x) => ({ ...at, ...x }))), left = threads.flatMap(({ at, is }) => (is.texts?.left ?? []).map((x) => ({ ...at, ...x }))), count = (f: (x: (typeof put)[number]) => boolean): number => put.filter(f).length;
+  return {
+    put: listed(put.map(({ node, thread, reply, under, characters }) => ({ node, thread, reply, under, characters }))), first_posts: count((x) => x.under === 'opener'), answers: count((x) => x.under !== 'opener'),
+    unread: count((x) => x.unread && x.open), unread_closed: count((x) => x.unread && !x.open), open: count((x) => x.open), closed: count((x) => !x.open),
+    left: { ...listed(left), why: whyOf(left) }, copies_apart: listed(threads.flatMap(({ at, is }) => (is.apart ?? []).map((x) => ({ ...x, ...at })))),
+  };
+}
+
 /** What came back of his decisions on these threads. */
 function questionsPut(threads: Worked['made']): QuestionsPut {
   const each = threads.flatMap(({ at, is }) => (is.questions ? [{ at, q: is.questions, closed: isRaw(is.made.closed) }] : [])), count = (xs: readonly string[]) => xs.reduce<Record<string, number>>((n, x) => ({ ...n, [x]: (n[x] ?? 0) + 1 }), {});
@@ -509,7 +529,8 @@ function putIn(threads: Worked['made']): BackPut {
   return out;
 }
 
-const listedTwo = (two: ReadonlyArray<MessageRef & { why: string }>): Two => ({ ...listed(two), why: two.reduce<Record<string, number>>((n, x) => ({ ...n, [x.why]: (n[x.why] ?? 0) + 1 }), {}) });
+const whyOf = (xs: ReadonlyArray<{ why: string }>): Record<string, number> => xs.reduce<Record<string, number>>((n, x) => ({ ...n, [x.why]: (n[x.why] ?? 0) + 1 }), {});
+const listedTwo = (two: ReadonlyArray<MessageRef & { why: string }>): Two => ({ ...listed(two), why: whyOf(two) });
 const noTwice = (): Twice => ({ joined: listed([]), joined_unread: 0, stay_two: listedTwo([]) });
 /** What the change made of these threads, by message. */
 function tell(out: ShapeReport, threads: Worked['made']): void {

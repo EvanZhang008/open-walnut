@@ -39,6 +39,10 @@
  *                                                his messages that read as answered by nobody and are not, by id: a reply
  *                                                under another request of the thread answers it too, or it asked for
  *                                                nothing; then with dry_run_at written, no word, act, read mark or time
+ *     { step: "old_texts", dry_run: true }       first posts and answers no message says, by the message each gets; then with
+ *                                                dry_run_at each gets it, to the letter, as old as it is, where nothing he
+ *                                                sees changes. `texts.left` names those left as they are, with why, and
+ *                                                `texts.copies_apart` the messages stored twice in other words, by id and length
  *     { step: "reword", dry_run: true, reword: [{ thread, reply, from, to }] }   at most 50 messages of the node, by id,
  *                                                each with words that stand in it once and what they become; then with
  *                                                dry_run_at put so there and wherever the thread keeps that same message,
