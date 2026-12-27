@@ -41,6 +41,11 @@ describe('a done card he has nothing to read on has no Acknowledge, the quiet on
     expect(drawn({ messages: card({}).messages.map(({ readAt: _r, ...m }) => m) })).toBe(true)
     expect(drawn({ doneAt: undefined })).toBe(true)
   })
+  it('one the server calls done has none, with no done time of its own: he answered its question on another card (2026-12-27)', () => {
+    const served = (thread: string) => ({ doneAt: undefined, status5: { thread, messages: {}, boxes: {} } })
+    expect(drawn(served('done'))).toBe(false)
+    for (const other of ['decide', 'read', 'wip', 'wait']) expect(drawn(served(other)), other).toBe(true)
+  })
 })
 
 describe('an unread answer drawn as its own entry reads on its own in every open state (threads_reply_is_card, U1)', () => {

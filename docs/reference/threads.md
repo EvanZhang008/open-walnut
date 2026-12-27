@@ -1601,7 +1601,8 @@ until then `thread_update` had no done, a status rule read every reply but holdi
 to read", and a link in a done line turned it back to answered). It reads that reply alone: any other
 unread reply stays his to read, and a decision still waits for his choice (`actSettlesDecision`). A done
 reply stored before 2026-12-23 stays as it was stored. A done card with nothing unread draws no
-Acknowledge at its foot either, on the web or the phone (`thread-card-ack.ts` `doneAndRead`). What is still his keeps a done answered: a decision
+Acknowledge at its foot either, on the web or the phone (`thread-card-ack.ts` `doneAndRead`); nor does one
+the server calls Done with no done time of its own, as a card whose question he answered on another card (2026-12-27). What is still his keeps a done answered: a decision
 not made, an earlier answer or update he has not read (`stillHis`, so no clock closes the card
 with it), a result an earlier message of the same turn gave there (`cardsWithWords`, `src/core/org/turn-words.ts`), and words the Done
 check (`done-has-result.ts`, `doneReadKind`) read as asking him. The same words said again as a result are
