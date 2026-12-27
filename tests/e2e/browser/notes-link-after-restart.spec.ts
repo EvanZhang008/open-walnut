@@ -75,15 +75,17 @@ const editorOf = (page: Page) => page.locator('.notes-editor-pane .notes-editor 
 const pathOf = (page: Page) => new URL(page.url()).searchParams.get('path')
 const onDisk = (rel: string) => fs.access(path.join(home, 'notes', rel)).then(() => true, () => false)
 
-/** Page scripts: the page's own socket fails to open while `__noSocket` is set, and `__sockets` counts those that opened. */
+/** Page scripts: the page's own socket fails to open while `__noSocket` is set, `__sockets` counts those that opened, and `__closed` those of them that ended. */
 function holdSocket() {
-  const w = window as unknown as { __noSocket?: boolean; __sockets: number; WebSocket: typeof WebSocket }
+  const w = window as unknown as { __noSocket?: boolean; __sockets: number; __closed: number; WebSocket: typeof WebSocket }
   const Real = w.WebSocket
-  w.__sockets = 0
+  w.__sockets = w.__closed = 0
   w.WebSocket = class extends Real {
     constructor(url: string | URL, protocols?: string | string[]) {
       super(w.__noSocket ? 'ws://127.0.0.1:1/' : url, protocols)
-      this.addEventListener('open', () => { w.__sockets += 1 })
+      let opened = false
+      this.addEventListener('open', () => { opened = true; w.__sockets += 1 })
+      this.addEventListener('close', () => { if (opened) w.__closed += 1 })
     }
   }
 }
@@ -261,3 +263,60 @@ for (const [clicks, title, rel, words] of [
     expect(pathOf(page)).toBe(`From ${title}.md`)
   })
 }
+
+/** Page scripts: the browser's word that the caret moved comes late, as on a busy page, while `__caretLate` is set. */
+function lateCaret() {
+  window.addEventListener('selectionchange', (e) => { if ((window as unknown as { __caretLate?: boolean }).__caretLate) e.stopImmediatePropagation() }, true)
+}
+const caretLate = (page: Page, late: boolean) => page.evaluate((on) => { (window as unknown as { __caretLate: boolean }).__caretLate = on }, late)
+
+/** A page on a note with a link to no note and a last line, with the caret in its first line; then the last line is pressed. */
+async function pressLastLine(page: Page, request: APIRequestContext, name: string): Promise<{ missing: ReturnType<Page['locator']>; last: ReturnType<Page['locator']> }> {
+  await page.addInitScript(holdSocket)
+  await page.addInitScript(lateCaret)
+  expect((await request.put(api(`/content/${encodeURIComponent(name)}.md`), { data: { content: `---\ntitle: ${name}\n---\nThe first line.\n\nSee [[${name} to come]].\n\nThe last line.\n` } })).ok()).toBe(true)
+  // The scan of the start is asked for, so the list is whole and the link is drawn as leading nowhere.
+  expect((await request.get(api('/list?scanned=1'))).ok()).toBe(true)
+  await page.goto(`http://127.0.0.1:${vitePort}/notes?path=${encodeURIComponent(`${name}.md`)}`)
+  const missing = editorOf(page).locator(`.notes-wikilink-missing[data-wikilink-target="${name} to come"]`)
+  await expect(missing).toBeVisible({ timeout: 180_000 })
+  await editorOf(page).locator('p').first().click()
+  await page.keyboard.press('Home')
+  await page.keyboard.type('Here is ')
+  await expect(editorOf(page).locator('p').first()).toHaveText('Here is The first line.')
+  const last = editorOf(page).locator('p').last()
+  await caretLate(page, true)
+  await last.click()
+  await page.keyboard.press('End')
+  return { missing, last }
+}
+/** The caret's move is told now, and words typed: they stand in the line that was pressed, on the page and then on disk. */
+async function typedInLastLine(page: Page, last: ReturnType<Page['locator']>): Promise<void> {
+  await caretLate(page, false)
+  await page.keyboard.type(' And more.')
+  await expect(last).toHaveText('The last line. And more.')
+  await expect(editorOf(page).locator('p').first()).toHaveText('Here is The first line.')
+}
+async function lastLineSaved(name: string): Promise<void> {
+  if (!running.has('api')) await start('api')
+  await expect.poll(() => fs.readFile(path.join(home, 'notes', `${name}.md`), 'utf8'), { message: 'saved', timeout: 60_000 }).toContain('The last line. And more.')
+}
+
+test('a press in the text as the connection drops: the words typed next stand where it was, and no link is drawn anew', async ({ page, request }) => {
+  const { missing, last } = await pressLastLine(page, request, 'Walled garden')
+  const closed = () => page.evaluate(() => (window as unknown as { __closed: number }).__closed)
+  const before = await closed()
+  await stop('api')
+  await expect.poll(closed).toBeGreaterThan(before)
+  await typedInLastLine(page, last)
+  await expect(missing).toBeVisible()
+  await lastLineSaved('Walled garden')
+})
+
+test('a press in the text as the note a link lacked comes: the words typed next stand where it was', async ({ page, request }) => {
+  const { missing, last } = await pressLastLine(page, request, 'Kitchen garden')
+  expect((await request.put(api(`/content/${encodeURIComponent('Kitchen garden to come')}.md`), { data: { content: '---\ntitle: Kitchen garden to come\n---\nIt came.\n' } })).ok()).toBe(true)
+  await expect(missing, 'the links are drawn anew').toHaveCount(0, { timeout: 60_000 })
+  await typedInLastLine(page, last)
+  await lastLineSaved('Kitchen garden')
+})

@@ -146,37 +146,46 @@ describe('notes corpus store', () => {
     expect(store.notesListCorpus.get()).toEqual(A)
   })
 
-  it('a list held over a lost connection says that it may miss notes until it is asked for again after it', async () => {
+  it('a list held over a lost connection is not current until it is asked for again after it, and nothing is drawn for that', async () => {
     store.wireNotesCorpusEvents()
     await store.notesListCorpus.ensure()
+    expect(store.listIsCurrent()).toBe(true)
+    const held = store.notesListCorpus.get()
+    const drawn = vi.fn()
+    const stopReading = store.notesListCorpus.subscribe(drawn)
     // Asked before the connection went, answered after: from before it all the same.
     let answer!: (v: unknown) => void
     api.fetchNotesList.mockImplementationOnce(() => new Promise((r) => { answer = r }) as never)
     void store.notesListCorpus.refetch()
     ws.setState('disconnected')
-    expect(store.notesListCorpus.get()).toEqual({ ...A, unfinished: 'scanning' })
+    expect([store.listIsCurrent(), store.listIsCurrent(true)]).toEqual([false, false])
+    expect(store.notesListCorpus.get(), 'the same list').toBe(held)
+    expect(drawn).not.toHaveBeenCalled()
     answer(B)
     await vi.advanceTimersByTimeAsync(0)
-    expect(store.notesListCorpus.get()).toEqual({ ...B, unfinished: 'scanning' })
-    // An answer asked for since is as whole as the server says, and is an old one again once the page is connected.
+    expect(store.listIsCurrent(true)).toBe(false)
+    // An answer asked for since is current to whom it answers, and an old one again once the page is connected.
     await store.notesListCorpus.refetch()
-    expect(store.notesListCorpus.get()).toEqual(A)
+    expect([store.listIsCurrent(), store.listIsCurrent(true)]).toEqual([false, true])
+    drawn.mockClear()
     ws.setState('connected')
-    expect(store.notesListCorpus.get()).toEqual({ ...A, unfinished: 'scanning' })
+    expect(store.listIsCurrent()).toBe(false)
+    expect(drawn).not.toHaveBeenCalled()
     await vi.advanceTimersByTimeAsync(0)
-    expect(store.notesListCorpus.get()).toEqual(A)
+    expect(store.listIsCurrent()).toBe(true)
+    stopReading()
   })
 
-  it('so does one held over a sleep, when the socket is silent and not known to be dead', async () => {
+  it('nor is one held over a sleep, when the socket is silent and not known to be dead', async () => {
     store.wireNotesCorpusEvents()
     await store.notesListCorpus.ensure()
     api.fetchNotesList.mockClear()
     ws.emit('_ws:reconnected', { resync: 'visible' })
-    expect(store.notesListCorpus.get(), 'a socket that spoke a moment ago').toEqual(A)
+    expect(store.listIsCurrent(), 'a socket that spoke a moment ago').toBe(true)
     ws.emit('_ws:reconnected', { resync: 'visible', early: true })
-    expect(store.notesListCorpus.get()).toEqual({ ...A, unfinished: 'scanning' })
+    expect(store.listIsCurrent()).toBe(false)
     await vi.advanceTimersByTimeAsync(0)
-    expect(store.notesListCorpus.get()).toEqual(A)
+    expect(store.listIsCurrent()).toBe(true)
     expect(api.fetchNotesList).toHaveBeenCalledTimes(1)
   })
 

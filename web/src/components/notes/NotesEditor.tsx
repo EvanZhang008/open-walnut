@@ -30,6 +30,7 @@ import { WikiLinkClickExtension, WIKI_LINK_REFRESH } from './wiki-link/WikiLinkC
 import { WikiLinkDisambiguation } from './wiki-link/WikiLinkDisambiguation';
 import { resolveWikiLinkTarget } from './wiki-link/resolve-wiki-link';
 import { useFollowWikiLink, type FollowLink } from './wiki-link/useFollowWikiLink';
+import { redraw } from './extensions/redraw';
 import { tableExtensions } from './extensions/table-kit';
 import { ListAutoJoin } from './extensions/list-auto-join';
 import { EmptyAwareTaskItem } from './extensions/empty-task-item';
@@ -562,7 +563,7 @@ export function NotesEditor({ content, readOnly = false, onDirty, placeholder, c
   // The notes list came or changed: links are drawn again, so a missing one shows as missing.
   useEffect(() => {
     if (!editor || editor.isDestroyed) return;
-    editor.view.dispatch(editor.state.tr.setMeta(WIKI_LINK_REFRESH, true).setMeta('addToHistory', false));
+    redraw(editor.view, (tr) => tr.setMeta(WIKI_LINK_REFRESH, true));
   }, [editor, wikiLinkNotes]);
 
   // Read only <-> editable without remounting (the phone's Edit / Done). Going

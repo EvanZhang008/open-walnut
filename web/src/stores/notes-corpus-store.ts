@@ -14,9 +14,10 @@
  * title or tags may have changed) refreshes both, debounced past the server's
  * index reconcile; `notes:index-ready` (the server's index is whole again: a list read before it
  * has file names for titles) refreshes both at once. A WebSocket reconnect refreshes both, since
- * events were missed while it was down, and from the moment it went down until that refresh is
- * answered the list says that it may miss notes (NotesList.unfinished 'scanning'). Readers always see
- * the last good value while a refresh is in flight (stale-while-revalidate); nothing ever blocks on it.
+ * events were missed while it was down. Readers always see the last good value while a
+ * refresh is in flight (stale-while-revalidate); nothing ever blocks on it. Whoever would make a note
+ * because the list lacks it asks `listIsCurrent` first: from the moment the socket went down until that
+ * refresh is answered, a note that came meanwhile is not in it.
  */
 import { useEffect, useSyncExternalStore } from 'react';
 import { wsClient } from '@/api/ws';
@@ -37,10 +38,11 @@ class Corpus<T, O extends CorpusFetchOptions = CorpusFetchOptions> {
   private stale = false;
   private renewing: AbortController | null = null;
   private unanswered: O | null = null;
-  /** How often the page was out of touch with the server: an answer asked for before the last time is an old one. */
+  /** How often the page was out of touch with the server, now and when the value held was asked for. */
   private gaps = 0;
+  private gapsAtAsk = 0;
 
-  constructor(private readonly load: (opts?: O) => Promise<T>, private readonly mayMiss: (value: T) => T = (value) => value) {}
+  constructor(private readonly load: (opts?: O) => Promise<T>) {}
 
   subscribe = (fn: () => void): (() => void) => {
     this.listeners.add(fn);
@@ -63,7 +65,8 @@ class Corpus<T, O extends CorpusFetchOptions = CorpusFetchOptions> {
     const mine = this.load(opts)
       .then((v) => {
         if (this.inflight !== mine) return v; // reset meanwhile
-        this.value = this.gaps === gaps ? v : this.mayMiss(v);
+        this.value = v;
+        this.gapsAtAsk = gaps;
         this.stale = false;
         this.notify();
         return v;
@@ -94,15 +97,9 @@ class Corpus<T, O extends CorpusFetchOptions = CorpusFetchOptions> {
     void askUntilAnswered(ask, { signal: ac.signal }).then(() => { if (this.renewing === ac) this.unanswered = null; }).catch(() => {});
   }
 
-  /** The page is, or was, out of touch with the server: what came meanwhile is not in the value held. */
-  outOfTouch(): void {
-    this.gaps += 1;
-    if (this.value === null) return;
-    const value = this.mayMiss(this.value);
-    if (value === this.value) return;
-    this.value = value;
-    this.notify();
-  }
+  /** The page is, or was, out of touch with the server: what came meanwhile is not in the value held. Nothing drawn changes by it. */
+  outOfTouch(): void { this.gaps += 1; }
+  get missedSome(): boolean { return this.gapsAtAsk !== this.gaps; }
 
   /** Renew a little later, coalescing a burst of change events into one request. */
   scheduleRefresh(delayMs: number): void {
@@ -133,6 +130,7 @@ class Corpus<T, O extends CorpusFetchOptions = CorpusFetchOptions> {
     this.wanted = this.stale = false;
     this.renewing?.abort();
     this.unanswered = null;
+    this.gapsAtAsk = this.gaps;
     this.lastRecheck = 0;
     this.inflight = null;
     if (this.refreshTimer) { clearTimeout(this.refreshTimer); this.refreshTimer = null; }
@@ -144,14 +142,17 @@ class Corpus<T, O extends CorpusFetchOptions = CorpusFetchOptions> {
   }
 }
 
-export const notesListCorpus = new Corpus<NotesList, NotesListFetchOptions>(
-  (opts) => fetchNotesList(opts),
-  (list) => (list.unfinished ? list : { ...list, unfinished: 'scanning' }),
-);
+export const notesListCorpus = new Corpus<NotesList, NotesListFetchOptions>((opts) => fetchNotesList(opts));
 export const noteTagsCorpus = new Corpus<TagCount[]>((opts) => fetchTags(opts));
 
 /** The list again, once the server has looked for files changed while it was down: for a name it lacks that someone wants opened or made. */
 export const renewListAfterScan = (): void => notesListCorpus.renew({ scanned: true });
+
+/**
+ * Whether a whole list held may say now that no note has a name. `answered`: it came since that was asked,
+ * so it needs no connection; one held before is only as of now while the page would hear of a new note.
+ */
+export const listIsCurrent = (answered = false): boolean => !notesListCorpus.missedSome && (answered || wsClient.state === 'connected');
 
 let wired = false;
 /** Subscribe the corpora to the server's change signals. Idempotent; runs on first use. */

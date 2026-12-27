@@ -22,6 +22,7 @@ import type { Node as PMNode } from '@tiptap/pm/model';
 import { Plugin, PluginKey, TextSelection } from '@tiptap/pm/state';
 import type { EditorView } from '@tiptap/pm/view';
 import { Decoration, DecorationSet } from '@tiptap/pm/view';
+import { redraw } from './redraw';
 import { loadMath, mathStatus, renderMath, shouldLoadMath, type MathStatus } from './math-katex';
 import './math-render.css';
 
@@ -283,7 +284,7 @@ export const MathRender = Extension.create({
             void loadMath().then(() => {
               waiting = false;
               if (view.isDestroyed) return;
-              view.dispatch(view.state.tr.setMeta(MATH_RENDER_KEY, { repaint: true } satisfies MathMeta).setMeta('addToHistory', false));
+              redraw(view, (tr) => tr.setMeta(MATH_RENDER_KEY, { repaint: true } satisfies MathMeta));
             });
           };
           ensureLoaded();

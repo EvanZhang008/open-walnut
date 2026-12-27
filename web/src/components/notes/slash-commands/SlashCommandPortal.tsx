@@ -10,7 +10,7 @@ import type { Editor } from '@tiptap/core';
 import type { Task } from '@open-walnut/core';
 import { resolveWikiLinkTarget } from '../wiki-link/resolve-wiki-link';
 import type { NotesList } from '@/api/notes-v2';
-import { NO_NOTES_LIST_YET } from '@/stores/notes-corpus-store';
+import { listIsCurrent, NO_NOTES_LIST_YET } from '@/stores/notes-corpus-store';
 import type { SlashCommandState, NoteSlashCommand, SlashRange } from './types';
 import { SlashCommandMenu } from './SlashCommandMenu';
 import { TaskSearchPanel } from './TaskSearchPanel';
@@ -135,7 +135,8 @@ export function SlashCommandPortal({ editor, state, tasks, focusedTaskId, wikiLi
       .run();
 
     // A name no note seems to have: the link is the same either way, and the list learns whether one does.
-    if (wikiLinkNotes && resolveWikiLinkTarget(noteName, wikiLinkNotes).kind === 'unknown') onWikiLinkUnknown?.();
+    const kind = wikiLinkNotes && resolveWikiLinkTarget(noteName, wikiLinkNotes).kind;
+    if (kind === 'unknown' || (kind === 'unresolved' && !listIsCurrent())) onWikiLinkUnknown?.();
     onClose();
   }, [editor, onClose, wikiLinkNotes, onWikiLinkUnknown]);
 
