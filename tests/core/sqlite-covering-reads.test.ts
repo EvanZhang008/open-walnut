@@ -35,7 +35,7 @@ import { createSearchIndex, docStampsOfKind, type SearchIndex } from '../../src/
 import { docCards } from '../../src/lib/hybrid-search/db.js'
 import { createWriter } from '../../src/lib/hybrid-search/writer.js'
 import { replicaStates, replicaStatesOf } from '../../src/lib/hybrid-search/replica.js'
-import { answerSearchOp } from '../../src/lib/hybrid-search/search-worker-core.js'
+import { answerSearchOp, RECALL_IDS_SQL } from '../../src/lib/hybrid-search/search-worker-core.js'
 import { UsageTracker } from '../../src/core/usage/tracker.js'
 import { buildLateIndexesNow, lateIndexesOf } from '../../src/lib/sqlite-late-index.js'
 
@@ -329,6 +329,18 @@ describe('search index: the vector state reads never read a vector', () => {
       expect(p.plan, p.sql).toMatch(/USING COVERING INDEX doc_vec_seq0|USING INDEX doc_vec_zero/)
       expect(p.plan, p.sql).not.toMatch(/USING PRIMARY KEY|USING INDEX doc_vec_seq0/)
     }
+  })
+
+  it('lists a borrower\'s recall docs by age from indexes, never by reading and sorting whole docs', () => {
+    index = createSearchIndex({ dbPath: ':memory:' })
+    seed(index)
+    const plan = planOf(index.db, RECALL_IDS_SQL.replace('?', '10'))
+    expect(plan).toMatch(/SCAN doc USING (COVERING )?INDEX doc_updated_id/)
+    expect(plan).toMatch(/USING COVERING INDEX doc_vec_seq0/)
+    expect(plan).not.toMatch(/TEMP B-TREE/)
+    const byHand = index.db.prepare('SELECT id FROM doc WHERE id IN (SELECT doc_id FROM doc_vec WHERE +seq = 0) ORDER BY updated_at DESC, id DESC').all() as Array<{ id: number }>
+    expect(byHand.length).toBeGreaterThan(0)
+    expect(answerSearchOp(index.db, { op: 'recallIds', max: 1_000 })).toEqual(byHand.map((r) => r.id))
   })
 
   it('reads the same on a file without them (INDEXED BY waits), then through them', async () => {

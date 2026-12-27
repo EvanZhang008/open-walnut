@@ -34,8 +34,8 @@ export const BORROWED_RECALL_MAX_DOCS = 5_000;
 /** How long the worker reads a borrower's recall at most before answering what it has. */
 export const BORROWED_RECALL_WORK_MS = 250;
 
-/** The borrower's docs a recall reads: its newest with vectors, at most `max` (index.ts). */
-export type RecallIds = (max: number) => number[];
+/** The borrower's docs a recall reads: its newest with vectors, at most `max` (index.ts, read off the loop). Null when they could not be read in time. */
+export type RecallIds = (max: number) => Promise<number[] | null>;
 
 /** What an index with its own embedder lends: the embedder and the model its vectors are in. */
 export interface EmbedderLoan {
@@ -65,7 +65,8 @@ export function borrowedEmbedder(loan: EmbedderLoan, dbPath: string | undefined,
   const ownRecall = async (vec: Int8Array, k: number): Promise<{ hits: RecallHit[]; partial: boolean; missing?: boolean }> => {
     const none = { hits: [], partial: false };
     if (!own.recallRead || !dbPath || !recallIds) return none;
-    const ids = recallIds(BORROWED_RECALL_MAX_DOCS);
+    const ids = await recallIds(BORROWED_RECALL_MAX_DOCS);
+    if (!ids || disposed) return { ...none, missing: true };
     if (ids.length === 0) return none;
     const read = await own.recallRead(vec, ids, RESCORE_BUDGET_MS, BORROWED_RECALL_WORK_MS, dbPath, reads);
     if (!read || disposed) return { ...none, missing: true };

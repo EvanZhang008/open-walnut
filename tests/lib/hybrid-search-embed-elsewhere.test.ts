@@ -264,8 +264,11 @@ describe('an index that borrows this model', () => {
   it('says so when its own recall was not read, instead of answering that nothing is near', async () => {
     const vec = vecOf('kitten');
     const lender = { embedQuery: async () => ({ vec, recall: [] }), recallRead: async () => null } as unknown as Embedder;
-    const borrowed = borrowedEmbedder({ embedder: lender, modelId: 'fake/text', dims: 4 }, path.join(makeDir(), 'b.sqlite'), () => [1]);
+    const borrowed = borrowedEmbedder({ embedder: lender, modelId: 'fake/text', dims: 4 }, path.join(makeDir(), 'b.sqlite'), async () => [1]);
     expect(await borrowed.embedQuery('feline', 1_000, 5)).toMatchObject({ recall: [], recallMissing: true });
+    // Its docs could not be listed in time: the same, never an empty recall that reads as complete.
+    const unlisted = borrowedEmbedder({ embedder: lender, modelId: 'fake/text', dims: 4 }, path.join(makeDir(), 'c.sqlite'), async () => null);
+    expect(await unlisted.embedQuery('feline', 1_000, 5)).toMatchObject({ recall: [], recallMissing: true });
   });
 });
 

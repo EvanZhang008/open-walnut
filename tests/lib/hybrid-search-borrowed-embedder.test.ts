@@ -80,7 +80,14 @@ describe('an index that borrows another index\'s embedder', () => {
     // No keyword lane reaches either document.
     const query = 'orchard fruit picking season'
     expect(borrower.search(query, { kinds: ['thread'] })).toEqual([])
+    // No statement of the search reads the vectors' table on the loop: listing the recall's docs there
+    // held every request about 310 ms on an index of real size (2026-12-27).
+    const onLoop: string[] = []
+    const prepare = borrower.db.prepare.bind(borrower.db)
+    const spy = vi.spyOn(borrower.db, 'prepare').mockImplementation((sql: string) => { onLoop.push(sql); return prepare(sql) })
     const hits = await borrower.searchSemantic(query, { kinds: ['thread'], semanticDeadlineMs: 5_000 })
+    spy.mockRestore()
+    expect(onLoop.filter((sql) => /doc_vec/.test(sql))).toEqual([])
     expect(hits.map((h) => h.ref).sort()).toEqual(['n/th-1/m1', 'n/th-2/m2'])
     for (const h of hits) {
       expect(h.semantic).toBe('ok')

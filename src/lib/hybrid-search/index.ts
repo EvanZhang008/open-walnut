@@ -73,7 +73,7 @@ import { isSqliteBusy } from '../sqlite.js';
 import { lateIndexBuild } from '../sqlite-late-index.js';
 import { createEmbedder, embedFailureKind, RESCORE_BUDGET_MS, type EmbedCounts, type Embedder, type RescoreStats } from './embedder.js';
 import type { EmbedElsewhere, EmbedSpace, PassageSource } from './embed-elsewhere.js';
-import { createVectorReads } from './vector-reads.js';
+import { createVectorReads, withinMs } from './vector-reads.js';
 import { sampleStoredPassages, type StoredPassage } from './stored-passages.js';
 import { readMaxCosines } from './doc-vec-cosine.js';
 import { borrowedEmbedder, embedderLoanOf, registerEmbedderLoan } from './borrowed-embedder.js';
@@ -760,10 +760,9 @@ export function createSearchIndex(options: SearchIndexOptions): SearchIndex {
         } catch { /* busy, or closed: kept next time */ }
       },
     })
-    : loan ? borrowedEmbedder(loan, options.dbPath !== ':memory:' ? options.dbPath : undefined, (max) => (
-      // The borrower's recall candidates: its docs with vectors, newest first (two index reads, no vector).
-      db.prepare('SELECT id FROM doc WHERE id IN (SELECT doc_id FROM doc_vec WHERE seq = 0) ORDER BY updated_at DESC LIMIT ?')
-        .all(max) as Array<{ id: number }>).map((r) => r.id), vectorReads) : null;
+    : loan ? borrowedEmbedder(loan, options.dbPath !== ':memory:' ? options.dbPath : undefined,
+      // On the search worker: on the loop this read held every request about 310 ms a thread search (2026-12-27).
+      (max) => withinMs(searchReader.read({ op: 'recallIds', max }), RESCORE_BUDGET_MS), vectorReads) : null;
   let closed = false;
   const whenUnlocked = async <T>(write: () => T): Promise<T> => {
     const since = Date.now();

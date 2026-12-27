@@ -36,7 +36,9 @@ export type SearchOp =
    *  passage, stopping at that time (epoch ms). Asked of the vector worker only (vector-reads.ts). */
   | { op: 'cosines'; vec: Int8Array; ids: number[]; firstOnlyUntil?: number }
   /** The index's `k` docs nearest to `vec` (doc-matrix.ts). The vector worker's too. */
-  | { op: 'recall'; vec: Int8Array; k: number };
+  | { op: 'recall'; vec: Int8Array; k: number }
+  /** The `max` newest docs that have vectors, newest first: what a borrower's recall reads (borrowed-embedder.ts). */
+  | { op: 'recallIds'; max: number };
 
 export interface KeywordAnswer { hits: KeywordHit[]; scopeIds: number[] | null }
 
@@ -46,7 +48,16 @@ export type SearchOpAnswer<O extends SearchOp> =
       : O extends { op: 'export' } ? ReplicaDoc[]
         : O extends { op: 'cosines' } ? RecallRead
           : O extends { op: 'recall' } ? Array<{ docId: number; cos: number }>
-            : Array<StoredDoc | null>;
+            : O extends { op: 'recallIds' } ? number[]
+              : Array<StoredDoc | null>;
+
+/**
+ * The newest docs that have vectors. Walked in doc_updated_id's order, which stops at the limit: left to
+ * itself SQLite read every doc's whole row, its long texts with it, to sort them (88 to 1,194 ms against
+ * 6 on 20,000 docs with long notes).
+ */
+export const RECALL_IDS_SQL = `SELECT id FROM doc INDEXED BY doc_updated_id
+  WHERE id IN (SELECT doc_id FROM doc_vec WHERE seq = 0) ORDER BY updated_at DESC, id DESC LIMIT ?`;
 
 /** A connection's matrix (doc-matrix.ts), by vector length. */
 const matrices = new WeakMap<SearchDb, { dims: number; matrix: DocMatrix }>();
@@ -83,6 +94,8 @@ export function answerSearchOp<O extends SearchOp>(db: SearchDb, req: O): Search
       matrix.readNow(db);
       return matrix.nearest(req.vec, req.k) as SearchOpAnswer<O>;
     }
+    case 'recallIds':
+      return (db.prepare(RECALL_IDS_SQL).all(req.max) as Array<{ id: number }>).map((r) => r.id) as SearchOpAnswer<O>;
   }
 }
 
