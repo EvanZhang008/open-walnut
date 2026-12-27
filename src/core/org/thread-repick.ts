@@ -22,7 +22,7 @@ export interface Repick { was: string; options: string[]; askId?: string }
 /** A decision he made, as its options are drawn, each with its detail: the one he picked, by its label, and where another goes while it can still be his (repickAt). */
 export interface Chose { options: AskChoice[]; pick?: string; change?: { re: string; replies: string[] } }
 
-type Said = { id: string; at: string; text?: string; images?: string[]; via?: string; answers?: { ask_id: string }; took?: { askId?: string }; onQuestion?: OnQuestion; repick?: Repick; quoted?: { pick?: string }; delivery?: { withdrawn?: true; by?: string }; answer?: { at: string }; replies?: ThreadReply[] };
+type Said = { id: string; at: string; text?: string; images?: string[]; via?: string; answers?: { ask_id: string }; took?: { askId?: string }; onQuestion?: OnQuestion; repick?: Repick; beside?: true; delivery?: { withdrawn?: true; by?: string }; answer?: { at: string }; replies?: ThreadReply[] };
 export interface RepickThread { messages: readonly Said[]; opener?: { replies?: ThreadReply[] }; state?: string; askId?: string; closed?: unknown; replyAt?: string; reply_by?: string; by?: string; updatedAt?: string }
 
 /** `repick` as read from disk; undefined when it is no such record. Pure. */
@@ -47,14 +47,14 @@ export function optionWithin(words: string, labels: readonly string[]): string |
 }
 
 /** What a message of his says of the option he picked. */
-type Pressed = Pick<Said, 'text' | 'onQuestion'>;
+type Pressed = Pick<Said, 'text' | 'onQuestion' | 'beside'>;
 /**
  * The option of `labels` his message `m` picked on the question `ask`. THE one reader of a pick, whichever door it came through:
- * what the page said he pressed (OnQuestion.pick), whatever words went with it; a send that named its question and no option
- * picked none; else, from before that and from a door that says neither, his words when they are the option (optionWithin). Pure.
+ * what the page said he pressed, or the agent quoted of his chat words (OnQuestion.pick), whatever words went with it; a send
+ * that named its question and no option picked none, nor do chat words kept beside it (asked-answer.ts); else, from before that and from a door that says neither, his words when they are the option (optionWithin). Pure.
  */
 export function optionOf(m: Pressed | undefined, labels: readonly string[], ask: string | undefined): string | undefined {
-  if (!m) return undefined;
+  if (!m || m.beside) return undefined;
   if (m.onQuestion?.named) return m.onQuestion.pick === undefined ? undefined : optionWithin(m.onQuestion.pick, labels);
   return waysRead(m.text ?? '', ask ?? null).map((w) => optionWithin(w, labels)).find((l) => l !== undefined);
 }
@@ -80,10 +80,6 @@ export const labelSaid = (words: string, labels: readonly string[]): string | un
   return hits.length === 1 ? hits[0] : undefined;
 };
 
-/** The option of `labels` his message is: what the agent quoted of his chat words, else its own words (optionOf). None for chat words kept beside the question (asked-answer.ts). */
-export const optionIn = (m: Pressed & Pick<Said, 'quoted'> & { beside?: true }, labels: readonly string[], ask: string | undefined): string | undefined =>
-  (m.beside ? undefined : m.quoted ? labels.find((l) => l === m.quoted!.pick) : optionOf(m, labels, ask));
-
 /** The message of his that settled `r`, by its time; none when he took it back, or it is not among `messages`. */
 const settledIt = (r: ThreadReply, messages: readonly Said[]): Said | undefined => messages.find((m) => m.at === r.acted?.at && !m.delivery?.withdrawn && personsReply(m));
 
@@ -91,11 +87,11 @@ const settledIt = (r: ThreadReply, messages: readonly Said[]): Said | undefined 
 export function pickOf(r: ThreadReply, messages: readonly Said[]): { label: string; by: Said } | undefined {
   if (!r.options?.length || (r.acted?.how !== 'choice' && r.acted?.how !== 'reply')) return undefined;
   const { acted, options } = r;
-  const by = settledIt(r, messages), said = by && (acted.pick?.label ?? optionIn(by, options, r.ask));
+  const by = settledIt(r, messages), said = by && (acted.pick?.label ?? optionOf(by, options, r.ask));
   if (by) return said ? { label: said, by } : undefined;
   const names = (m: Said): boolean => !!r.askId && [answeredAsk(m), m.repick?.askId].includes(r.askId);
   const near = (m: Said): boolean => acted.how === 'choice' && m.at >= r.at && Math.abs(Date.parse(m.at) - Date.parse(acted.at)) < 60_000;
-  const picks = (of: (m: Said) => boolean) => messages.flatMap((m) => { const label = !m.delivery?.withdrawn && personsReply(m) && of(m) ? optionIn(m, options, r.ask) : undefined; return label ? [{ label, by: m }] : []; });
+  const picks = (of: (m: Said) => boolean) => messages.flatMap((m) => { const label = !m.delivery?.withdrawn && personsReply(m) && of(m) ? optionOf(m, options, r.ask) : undefined; return label ? [{ label, by: m }] : []; });
   const newest = (list: ReturnType<typeof picks>) => list.reduce<(typeof list)[number] | undefined>((a, b) => (!a || b.by.at >= a.by.at ? b : a), undefined);
   return newest(picks(names)) ?? newest(picks(near));
 }

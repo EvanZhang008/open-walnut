@@ -29,9 +29,10 @@ import { eachMessageRead } from './reads-nothing.js';
 import { keptDecisions } from './undecided.js';
 import { nameIt, unnamedAnswer } from './unnamed-answer.js';
 import type { OrgThread } from './threads-model.js';
+import type { OnQuestion } from './thread-message-types.js';
 
 /** A thread as the rule reads it (threads-model.ts OrgThread, or a read of one). */
-export type OwedThread = { state?: string; messages: ReadonlyArray<{ id: string; at: string; text?: string; answer?: unknown; replies?: readonly unknown[]; quoted?: { pick?: string } }> };
+export type OwedThread = { state?: string; messages: ReadonlyArray<{ id: string; at: string; text?: string; answer?: unknown; replies?: readonly unknown[]; quoted?: true; onQuestion?: OnQuestion }> };
 
 /** Why a question of his is owed: only holding words under it, or nothing at all. */
 export type OwedWhy = 'holding' | 'none';
@@ -113,7 +114,7 @@ export function pickRefusal(t: OwedThread & { id: string }, what: string): OwedR
   const picked = pickedOf(t as unknown as Status5Thread), his = t.messages.find((m) => m.id === picked[picked.length - 1]);
   if (!his) return null;
   const closing = what === 'closed' ? `; or close with close_why` : '';
-  return { code: 'no_answer', status: 409, message: `Not ${what}: he ${his.quoted && !his.quoted.pick ? 'answered' : 'picked'} ${JSON.stringify(clip(his.text ?? '', QUOTE_MAX))} on ${t.id}, and you have not said what came of it. Say it in your chat reply above its card line or by ${answerCall(t.id, '<what was done>')}${closing}.` };
+  return { code: 'no_answer', status: 409, message: `Not ${what}: he ${his.quoted && his.onQuestion?.pick === undefined ? 'answered' : 'picked'} ${JSON.stringify(clip(his.text ?? '', QUOTE_MAX))} on ${t.id}, and you have not said what came of it. Say it in your chat reply above its card line or by ${answerCall(t.id, '<what was done>')}${closing}.` };
 }
 
 /** The answers under his messages on `t` that he is not through with (unread, or put aside until later), oldest first, by id. Pure. */

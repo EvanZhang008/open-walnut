@@ -33,7 +33,7 @@ import { waitsOn } from './waits-on';
 
 interface Asked { ask: string; text: string; first?: true; /** Put otherwise since, and all of it stands in those words. */ within?: true; words: string; at: string; under?: string; chose?: Chose; answered?: readonly OrgThreadMessage[]; /** The agent took it back, and why. */ over?: string }
 type Keeps = { id?: string; replies?: ThreadReply[] };
-type Said = { at: string; text?: string; answers?: { ask_id: string }; took?: { askId?: string }; onQuestion?: OnQuestion; quoted?: { pick?: string }; beside?: true };
+type Said = { at: string; text?: string; answers?: { ask_id: string }; took?: { askId?: string }; onQuestion?: OnQuestion; quoted?: true; beside?: true };
 
 /** What an option is known by: its id, else its label. */
 const keyOf = (c: AskChoice): string => c.id ?? c.label;

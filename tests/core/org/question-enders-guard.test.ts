@@ -37,7 +37,6 @@ const ENDERS: Readonly<Record<string, How>> = {
   'org/thread-requests-replies.ts#wasAsked': 'defines',
   'org/thread-requests-write.ts#keepDecisions': 'words',
   'org/thread-requests-write.ts#keepWords': 'carries',
-  'org/thread-requests-write.ts#fileHeldAsk': 'words',
   'org/thread-requests-write.ts#actOnAsk': 'press',
   'org/thread-requests-write.ts#actOnAskReply': 'press',
   'org/thread-return.ts#endedReportAsk': 'defines',
@@ -73,7 +72,7 @@ describe('every place that ends a question he was asked', () => {
 
   it('asks the one judge where his words end it', () => {
     const words = Object.entries(ENDERS).filter(([, how]) => how === 'words').map(([k]) => k)
-    expect(words.length).toBeGreaterThan(3)
+    expect(words.length).toBeGreaterThan(2)
     expect(words.filter((k) => !JUDGE.test(found.get(k) ?? ''))).toEqual([])
   })
 

@@ -57,7 +57,8 @@ import { doneLines, endsMatter, hisInTurn, partWords, replyPartText, REPLY_PART_
 import { handedThisTurn } from './thread-handed-on.js';
 import { noteLinesSpoken } from './lines-spoken.js';
 import { writtenAsOne } from './thread-filings.js';
-import { answerSaid, answersNow, toAnswer } from './answer-said.js';
+import { linesAnswering, writeAnswers } from './reply-card-answers.js';
+import { sawMessage, seenUpTo, type ReplySaw } from './reply-card-saw.js';
 import { keepsThreads } from './keeps-threads.js';
 import { closedByHim, opensForNews } from './thread-closed-by.js';
 import { threadTitleOf } from './request-titles.js';
@@ -71,7 +72,7 @@ import { opAskedThisTurn, opSummaryAsLatest, opWroteThisTurn, writeStaysUp, type
 import type { ReplyTurn } from './thread-question.js';
 import { beforeOwnReply, type TurnOwn } from './thread-answer-write.js';
 import type { ForNowTurn } from './thread-for-now.js';
-import { fenceTurn, fencedTurn, queuedLines, queuedUnread, queueUnsure, surelyQueued, surelyWaiting, type QueuedLines } from './reply-queued.js';
+import { fenceTurn, fencedTurn, queuedLines, queueUnsure, surelyQueued, surelyWaiting } from './reply-queued.js';
 import { keepReadMark, noteRead, noteTurnRead, readBefore, replyTurnOf, resetReadMarks, turnAgain, type ReadMarkRecord } from './reply-turn-read.js';
 import { turnThreadsOn, writtenByTurn } from './turn-wrote.js';
 import { endCardWrite } from './reply-card-end.js';
@@ -84,22 +85,8 @@ export type { CardRefusal } from './reply-card-told.js';
 export { opWroteThisTurn } from './reply-card-op.js';
 export { holdCards, noteStopCheck } from './reply-card-held.js';
 export { readBefore, replyTurnOf, type ReadMarkRecord } from './reply-turn-read.js';
+export { seenUpTo, type ReplySaw } from './reply-card-saw.js';
 const cut = (s: string, max: number) => s.slice(0, cutEnd(s, max));
-
-/**
- * What the reply saw: an answered message always; any other unless it is a line of his still in the
- * session's queue (`queued`, reply-queued.ts: per message, a line it cannot place fences its whole
- * thread), or it was filed after the turn ended (`endedAt`).
- */
-export interface ReplySaw { queued: QueuedLines; endedAt?: string }
-
-const sawMessage = (t: OrgThread, m: ThreadMessage, saw: ReplySaw): boolean => !!m.answer || (!queuedUnread(t, saw.queued, m) && !(saw.endedAt && m.at > saw.endedAt));
-
-/** The thread's newest message the reply saw ('' for none): a newer one fences the line out. Pure. */
-export function seenUpTo(t: OrgThread, saw: ReplySaw): string {
-  for (let i = t.messages.length - 1; i >= 0; i--) if (sawMessage(t, t.messages[i], saw)) return t.messages[i].id;
-  return '';
-}
 
 type LineFields = Pick<StatusReport, 'threads' | 'thread_titles' | 'threads_seen'>;
 
@@ -231,9 +218,8 @@ export async function applyReplyCards(input: { task: Task; sessionId: string; re
     const store = await import('./threads-store.js');
     // Each line as it names a thread now (an id a merge put under another thread names that one).
     let nowFile = await store.readThreads(task.id);
-    // His words on a line that are about a decision of its thread (answer-said.ts) close nothing, so every reader below files the line's own words.
-    const asks = (c: CardTag): CardTag => { const t = c.words ? nowFile.threads.find((x) => x.id === threadIdNow(nowFile, c.thread)) : undefined; return t && answersNow(t, c) ? toAnswer(c) : c; };
-    reads = reads.map((r) => ({ ...r, cards: r.cards.map(asks) })); read = reads[reads.length - 1]; mine.cards = mine.cards.map(asks);
+    // His words on a line that are about a decision of its thread close nothing (reply-card-answers.ts).
+    reads = reads.map((r) => ({ ...r, cards: linesAnswering(nowFile, r.cards) })); read = reads[reads.length - 1]; mine.cards = linesAnswering(nowFile, mine.cards);
     pairsRow = { ...pairsRow, ...turnJoinsRow(turnLinesNow(nowFile, reads)) };
     const saidNow = cardsNowRead(nowFile, read.cards);
     const said = saidNow.cards;
@@ -326,11 +312,7 @@ async function writeCards(x: { joinHis?: (file: ThreadsFile, decided?: boolean) 
     // The node spoke for these threads now, whatever each line comes to: Walnut's own judges leave them alone for this reply (lines-spoken.ts).
     noteLinesSpoken(task.id, older.cards.flatMap((c) => (c.merge ? [c.thread, c.merge] : [c.thread])));
     const by = `task:${task.id}` as const;
-    // First, so what the turn's lines write next stands beside a question that is over.
-    for (const c of older.cards.filter((y) => y.words && !y.merge && !y.close && !closesNow(y))) {
-      const no = await answerSaid(task.id, c.thread, c.words!, { writer: task.id, ...(c.answersId ? { decision: c.answersId } : {}) });
-      if (no) refuse(refusal.words(c, no.why)); else { applied.push(c.thread); if (c.keptOpen) refuse(refusal.keptOpen(c)); }
-    }
+    await writeAnswers(task.id, older.cards, applied, refuse); // first: his words that answer a decision
     const saidOut: SaidRefusal[] = [...mine.said]; // the places the store refused, those of a decision stored early first (reply-held-decision.ts)
     // The merge lines first, a line's under= that is his follow-up's merge too (writeMerges); a decision one carried only when it went through (`unridden`).
     const joined = await (await import('./reply-card-merged.js')).writeMerges({ task, sessionId, cards: older.cards, turn: x.turn, applied, closing, refuse, unridden });

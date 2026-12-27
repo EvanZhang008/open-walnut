@@ -16,7 +16,7 @@
  * notOpenReason). The names say "below" for where this began (threads_explicit_open: a lead's line on
  * its task below).
  */
-import { answerSaid, answersNow, toAnswer } from './answer-said.js';
+import { answeredBelow } from './reply-card-answers.js';
 import { readBefore } from './reply-turn-read.js';
 import { writtenByTurn } from './turn-wrote.js';
 import { replyPartText } from './reply-part.js';
@@ -158,13 +158,7 @@ export async function linesForBelow(task: Pick<Task, 'id'>, sessionId: string, c
       // The turn's answers there for other Requests than the line's: before it, or after a line that opens a closed card.
       const also = await writtenByTurn(mark, () => writeAlso(node, [{ ...c, thread: t.id }], mark.at, { said: saidOut }, { newsOnly: true, ...(readTo ? { readTo } : {}) }));
       let closed = false;
-      // Read again now: a turn beside this one may have written it since.
-      if (c.words && answersNow((await store.readThreads(node)).threads.find((x) => x.id === t.id) ?? t, c)) {
-        c = toAnswer(c);
-        const no = await answerSaid(node, t.id, c.words!, { writer: task.id, ...(c.answersId ? { decision: c.answersId } : {}) });
-        if (no) refuse(refusal.words(c, no.why)); else if (c.keptOpen) refuse(refusal.keptOpen(c));
-        c = (({ words: _w, keptOpen: _k, ...rest }) => rest as CardTag)(c);
-      }
+      c = await answeredBelow(node, t, c, task.id, refuse);
       if (closesNow(c)) try {
         const said = saidThere(c, t.id, true);
         const after = await writtenByTurn(mark, () => store.patchThread(node, t.id, { close: 'acked', user_words: c.words, ...closeReply(c) }, by, source, { turnAt: mark.at, ...(hisWords ? { hisWords } : {}), ...(said ? { said, saidOut } : {}) }));

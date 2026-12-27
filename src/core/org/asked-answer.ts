@@ -9,7 +9,7 @@
  *    kept on the card as his message, marked `beside` (ThreadMessage), and the question stays with its choices.
  *  - The agent says that they answer it, and with which words (`answerSaid`: words="..." on its line, thread_update
  *    user_words, thread_file answers): Walnut checks that he wrote them after he was asked, and the message is his answer.
- *    A choice is his pick there only when the words it quotes are that choice, whole (`quoted`).
+ *    A choice is his pick there only when the words it quotes are that choice, whole: kept as a press is (`onQuestion`), marked `quoted`.
  *  - A label alone is no exception (2026-12-27: "Yes" to another question of the chat became his Yes to "Shall I burn down
  *    the old shed?", on the one card that turn wrote).
  *
@@ -63,7 +63,7 @@ const typedThere = (m: Pick<ThreadMessage, 'via' | 'mergedFrom'>): boolean => (m
  * reads it as an answer. As it is when he typed it there, when it names the decision it answers, and on a card that asks nothing.
  */
 export function judged(t: OrgThread, m: ThreadMessage): ThreadMessage {
-  if (!eachMessageRead() || m.beside || m.inBox || typedThere(m) || !personsReply(m) || decisionNamedIn(m)) return m;
+  if (!eachMessageRead() || m.beside || m.inBox || typedThere(m) || !personsReply(m) || decisionNamedIn(m) || m.onQuestion?.named) return m;
   return waitingOnCard(t).length ? { ...m, beside: true } : m;
 }
 
@@ -97,12 +97,12 @@ export function whichDecision(t: OrgThread, id?: string): { w: Waiting } | { why
  */
 export function answeredWith(t: OrgThread, w: Waiting, id: string, words: string, at: string, was?: ThreadMessage): OrgThread {
   const own = !was && w.kind === 'own' && t.state === 'needs' && (!w.r || !w.r.undecided), { options: _o, ...asked } = t;
-  const pick = labelSaid(words, w.labels), old = was?.quoted?.pick;
+  const pick = labelSaid(words, w.labels), old = was?.onQuestion?.pick;
   let m: ThreadMessage | undefined;
   const messages = t.messages.map((x) => {
     if (x.id !== id) return x;
     const { beside: _b, ...rest } = x;
-    return (m = { ...rest, quoted: pick === undefined ? {} : { pick }, ...(w.id ? { answers: { ask_id: w.id } } : {}), ...(pick === undefined ? {} : { picked: true as const }),
+    return (m = { ...rest, quoted: true, onQuestion: { ...(w.id ? { askId: w.id } : {}), named: true, ...(pick === undefined ? {} : { pick }) }, ...(w.id ? { answers: { ask_id: w.id } } : {}), ...(pick === undefined ? {} : { picked: true as const }),
       ...(old && pick && old !== pick ? { repick: { was: old, options: [...w.labels], ...(w.id ? { askId: w.id } : {}) } } : {}) });
   });
   if (!m) return t;

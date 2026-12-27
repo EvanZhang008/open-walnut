@@ -261,7 +261,8 @@ describe.each([['the JSON files', false], ['the database', true]] as const)('a d
     const t = await thread(id), m = t.messages.find((x) => x.text === newer)!, q = (await questions(id))[0]!
     expect([t.closed, q.acted, m.answers?.ask_id]).toEqual([undefined, { at: m.at, how: 'reply', ended: true }, q.askId])
     // The page reads the agent's quote on the message: no older choice is marked as his pick (request-decided.ts).
-    expect((await shown(id) as unknown as { messages: Array<{ text: string; quoted?: unknown }> }).messages.find((x) => x.text === newer)?.quoted).toEqual({})
+    expect((await shown(id) as unknown as { messages: Array<{ text: string; quoted?: true; onQuestion?: object }> }).messages.find((x) => x.text === newer)).toMatchObject({ quoted: true, onQuestion: { askId: q.askId, named: true } })
+    expect(m.onQuestion?.pick).toBeUndefined()
     await over(id)
   }, 180_000)
 

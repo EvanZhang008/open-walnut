@@ -35,6 +35,9 @@ const NOT_CARD: Readonly<Record<string, string>> = {
   'thread-repick.ts#validRepick': 'a pick he changed names the decision it was made on, as stored',
   'asked-answer.ts#answeredWith': 'a pick he changed in the chat names the decision it was made on',
   'thread-repick.ts#repickBy': 'a pick he changed names the decision it was made on',
+  'pressed-question.ts#repickedBy': 'a pick he changed from an older page names the decision it was made on',
+  'threads-model.ts#fileMessage': 'his message names the question his send says it answers (OnQuestion)',
+  'thread-capture.ts#prepareThreadCapture': 'his press on a card of a task below carries the question it names, for that card to file with it',
   'core/approvals/led-state.ts#journalLedAskState': 'an approval\'s journal row',
 }
 

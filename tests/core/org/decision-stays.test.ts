@@ -446,7 +446,7 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
       expect(await open()).toHaveLength(1)
     })
 
-    it.each([['his', { kind: 'his', words: 'You answered: Oak', pick: { id: 'oak', label: 'Oak' } }], ['for him', { kind: 'for_him', words: 'Bed B answered: Oak' }], ['moot', { kind: 'moot', words: 'It was withdrawn.' }]] as const)('a letter whose card a plain line moved on waits there still, and ends with the letter: %s', async (_how, end) => {
+    it.each([['his', { kind: 'his', words: 'You answered: Oak', pick: { id: 'oak', label: 'Oak' } }], ['for him', { kind: 'for_him', words: 'Bed B answered: Oak' }], ['withdrawn, and why', { kind: 'moot', words: 'It was withdrawn.', why: 'The bed is filled.' }]] as const)('a letter whose card a plain line moved on waits there still, and ends with the letter: %s', async (_how, end) => {
       // As a card the node opened for a question of its own reads after the same line: one Request that needs him.
       await opens(LETTER); await node({ state: 'working', reply: 'I am filling the bed.' })
       expect([(await waits()).requests, (await open()).map((w) => w.kind)]).toEqual([1, ['letter']])
@@ -454,6 +454,15 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
       expect([(await waits()).requests, await open()]).toEqual([0, []])
       await node({ state: 'answered', done: true, reply: 'The path is swept.' })
       expect((await waits()).requests).toBe(0)
+    })
+
+    it('a letter that is only gone was decided by nobody: its question is the card\'s own then, and his chat words the agent quotes end it', async () => {
+      await opens(LETTER); await node({ state: 'working', reply: 'I am filling the bed.' })
+      await writeThreadsFor(N, (cur) => ({ file: settleLetterThread(cur, ID, { kind: 'moot', words: 'It was withdrawn.' } as never, new Date().toISOString())!.file, out: null }))
+      expect([(await waits()).requests, (await open()).map((w) => w.kind)]).toEqual([1, ['own']])
+      await turn(['Oak, it lasts longer'])
+      expect(await said('Oak, it lasts longer')).toBeNull()
+      expect([(await waits()).decide, await open()]).toEqual([0, []])
     })
 
     it('one decision on two cards: his words, on the agent\'s word, end it on both', async () => {

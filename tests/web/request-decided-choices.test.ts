@@ -12,7 +12,7 @@ const CHOICES = [{ label: 'Sow now', id: 'now', detail: 'The soil is at 12 degre
 const LABELS = CHOICES.map((c) => c.label)
 
 /** What the box of the decision draws as its choices, the decision stored as `reply` under his message, which `said` follow. */
-const drawn = (reply: object, said: Array<{ text: string; at?: string; answers?: { ask_id: string }; quoted?: { pick?: string }; beside?: true }> = [], beside: object[] = []) => {
+const drawn = (reply: object, said: Array<{ text: string; at?: string; answers?: { ask_id: string }; quoted?: true; beside?: true }> = [], beside: object[] = []) => {
   const messages = [
     { id: 'tm-1', at: AT, text: 'What about the beans?', replies: [{ name: 'A1', at: AT, filedAt: AT, kind: 'ask', from: 'ask', text: WORDS, ask: ASK, askId: 'ask-1', ...reply }, ...beside] },
     ...said.map((m, i) => ({ id: `tm-${i + 2}`, at: LATER, ...m })),
@@ -62,7 +62,7 @@ describe('the choices of a decision he made', () => {
 
   it('chat words the agent quoted name a pick only where the question keeps it: his changed mind marks no older choice, and words beside the question none', () => {
     const words = { acted: { at: LATER, how: 'reply', ended: true }, options: LABELS, choices: CHOICES }, his = { answers: { ask_id: 'ask-1' } }
-    expect(drawn(words, [{ text: 'Wait', at: '2026-01-01T09:30:00.000Z', quoted: { pick: 'Wait' }, ...his }, { text: 'Sow now\nno, let me think', quoted: {}, ...his }])).toEqual({ options: CHOICES })
+    expect(drawn(words, [{ text: 'Wait', at: '2026-01-01T09:30:00.000Z', quoted: true, ...his }, { text: 'Sow now\nno, let me think', quoted: true, ...his }])).toEqual({ options: CHOICES })
     expect(drawn({ ...words, acted: { at: LATER, how: 'choice' } }, [{ text: 'Wait', beside: true }])?.pick).toBeUndefined()
   })
 

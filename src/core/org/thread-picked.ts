@@ -9,7 +9,7 @@
 import { choicesIn, choicesOf, type AskChoice, type Picked } from './thread-ask-choices.js';
 import { BOARD_CHOICE_REF, holdsHeld, liveHeld, markOf, type HeldKind } from './held-marks.js';
 import { personsReply } from './thread-answer-facts.js';
-import { optionIn, pickOf, type RepickThread } from './thread-repick.js';
+import { optionOf, pickOf, type RepickThread } from './thread-repick.js';
 import { answeredByHim, askStands, type ThreadReply } from './thread-requests.js';
 import type { ThreadMessage } from './thread-message-types.js';
 import type { OrgThread } from './thread-types.js';
@@ -29,12 +29,12 @@ const labelled = (r: ThreadReply, label: string | undefined): Picked | undefined
 /** The same, `r` settled by a choice already with no word of which one: when it was stays. */
 export const pickAdded = (r: ThreadReply, at: string, pick: Picked): ThreadReply => choseOn(r, r.acted?.at ?? at, pick.id ? pick : labelled(r, pick.label) ?? pick);
 
-/** The choice of `r` his message `m` is, alone or with words of his under it; of his chat words, the one the agent quoted (optionIn). */
-export const pickedIn = (r: ThreadReply, m: Pick<ThreadMessage, 'text' | 'delivery' | 'onQuestion' | 'quoted' | 'beside'>): Picked | undefined =>
-  (personsReply(m) ? labelled(r, optionIn(m, choicesOf(r).map((c) => c.label), r.ask)) : undefined);
+/** The choice of `r` his message `m` is, alone or with words of his under it; of his chat words, the one the agent quoted (optionOf). */
+export const pickedIn = (r: ThreadReply, m: Pick<ThreadMessage, 'text' | 'delivery' | 'onQuestion' | 'beside'>): Picked | undefined =>
+  (personsReply(m) ? labelled(r, optionOf(m, choicesOf(r).map((c) => c.label), r.ask)) : undefined);
 
 /** The asking message `r` settled by his message `m`: the choice it names is his pick. */
-export const settledBy = (r: ThreadReply, m: Pick<ThreadMessage, 'at' | 'text' | 'delivery' | 'onQuestion' | 'quoted' | 'beside'>): ThreadReply => choseOn(r, m.at, pickedIn(r, m), personsReply(m));
+export const settledBy = (r: ThreadReply, m: Pick<ThreadMessage, 'at' | 'text' | 'delivery' | 'onQuestion' | 'beside'>): ThreadReply => choseOn(r, m.at, pickedIn(r, m), personsReply(m));
 
 /** `t` with each reply as `f` gives it; `t` itself when none changed. Pure. */
 export const withReplies = (t: OrgThread, f: (r: ThreadReply) => ThreadReply): OrgThread => {

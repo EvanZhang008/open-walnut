@@ -153,7 +153,7 @@ const QUEUED_READERS: Record<string, Record<string, string>> = {
   queuedUnread: {
     'src/core/org/reply-card-stop.ts > check': 'owedMessage skips his queued lines',
     'src/core/org/reply-card-decision.ts > readAllSinceAsk': 'the same reading, per owed message',
-    'src/core/org/reply-card.ts > sawMessage': 'the one predicate every card-line pairing reads',
+    'src/core/org/reply-card-saw.ts > sawMessage': 'the one predicate every card-line pairing reads',
     'src/core/org/reply-queued.ts > fenceTurn': 'the turn\'s fence names the messages it says, inside the turn\'s window',
     'src/core/sessions/status-thread-question.ts > listForQuestion': 'the newest message the session read, per message',
   },
@@ -213,7 +213,7 @@ describe('every pairing of a turn\'s words with his messages reads the queue per
     const calls = lines.filter((l) => /\b(turnMessages|hisInTurn|filePartAnswers|noteRead)\(/.test(l))
     expect(calls.length).toBeGreaterThanOrEqual(4)
     for (const l of calls) expect(l, l.trim()).toMatch(/sawMessage\(t, m, (?:x\.)?saw\)/)
-    expect(code('src/core/org/reply-card.ts')).toMatch(/const sawMessage = \(t: OrgThread, m: ThreadMessage, saw: ReplySaw\): boolean => !!m\.answer \|\| \(!queuedUnread\(t, saw\.queued, m\)/)
+    expect(code('src/core/org/reply-card-saw.ts')).toMatch(/const sawMessage = \(t: OrgThread, m: ThreadMessage, saw: ReplySaw\): boolean => !!m\.answer \|\| \(!queuedUnread\(t, saw\.queued, m\)/)
   })
 
   it('only reply-queued.ts reads the threads hint off queue rows, and nobody fences a whole thread', () => {
