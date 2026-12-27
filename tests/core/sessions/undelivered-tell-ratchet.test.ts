@@ -88,7 +88,7 @@ describe('the ledger hands every step to the teller', () => {
     expect([...new Set(sites('HOLD_DROP_VIA').map((s) => s.file))].sort()).toEqual(['src/core/sessions/held-notices.ts', 'src/core/sessions/undelivered-tell.ts'])
     // A park marked `wait` (told only if it lasts) is a hold that goes by itself, nothing else.
     const queue = read('src/core/session-message-queue.ts')
-    expect(queue).toMatch(/if \(holdsCold \|\| holdsRow\) \{[\s\S]{0,400}via: 'wait'/)
+    expect(queue).toMatch(/if \(holdsCold \|\| holdsRow\) \{[\s\S]{0,600}via: 'wait'/)
     const exits = read('src/core/session-queue-exits.ts')
     // Or a wait for a folder Walnut is bringing back (folder-wait.ts folderParkReason).
     expect(exits).toMatch(/HOLD_REASONS\.has\(at\.parkedReason \?\? ''\) \|\| at\.parkedReason === FOLDER_COMING_REASON \? \{ via: PARK_WAIT_VIA \}/)

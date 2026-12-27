@@ -574,8 +574,9 @@ const JUDGED_CLEAN = new Map<string, string>([
 /** Every function the guard reads at a conditional write in src/ today; one more or fewer changes it.
  *  92: applySnapshot's patch is a function since 2026-12-25 (the patch built before the write, with or without its
  *  time by what the row reads); its predicate is one of CHANGES_OUTSIDE.
- *  93: seedStoppedBeforeHandOver (host-start-seed.ts) makes two conditional writes, one site in JUDGED_CLEAN. */
-const CHECKED = 93 + JUDGED_CLEAN.size
+ *  93: seedStoppedBeforeHandOver (host-start-seed.ts) makes two conditional writes, one site in JUDGED_CLEAN.
+ *  96: a person's Stop writes, ends and takes back its mark (sessions/person-stop.ts). */
+const CHECKED = 96 + JUDGED_CLEAN.size
 
 /** An argument as written, through `x as T`, `x satisfies T` and parentheses. */
 const unwrap = (e: ts.Expression): ts.Expression => {

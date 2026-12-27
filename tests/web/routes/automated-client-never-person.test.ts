@@ -23,7 +23,7 @@ import path from 'node:path'
 import type { Request } from 'express'
 import { withAutomatedClient } from '../../../src/core/sessions/automated-client.js'
 import { withTestRun } from '../../../src/core/test-run.js'
-import { routeIsPerson, routeSource, socketIsPerson, socketSource, startRouteSource } from '../../../src/core/sessions/send-sent-by.js'
+import { routeIsPerson, routeSource, routeStopper, socketIsPerson, socketSource, socketStopper, startRouteSource } from '../../../src/core/sessions/send-sent-by.js'
 import { requestCaller } from '../../../src/core/sessions/request-caller.js'
 import { callerSidOrOutside, changedBy, wordsCallerSid } from '../../../src/web/routes/changed-by.js'
 import { isPersonCaller, isPersonInOwnWindow, isPersonWriting, noSessionIsPerson, noSessionReaches } from '../../../src/web/routes/person-caller.js'
@@ -74,6 +74,8 @@ const FORMS: Record<string, (r: Req) => boolean | Promise<boolean>> = {
   startRouteSource: (r) => startRouteSource('quick-start', r) === 'quick-start',
   rpcCallerIsPerson: (r) => withRpcCaller(isPersonCaller(r), () => rpcCallerIsPerson()),
   socketIsPerson: (r) => withRpcCaller(isPersonCaller(r), () => socketIsPerson()),
+  routeStopper: (r) => routeStopper(r) === 'person',
+  socketStopper: (r) => withRpcCaller(isPersonCaller(r), () => socketStopper() === 'person'),
   socketSource: (r) => withRpcCaller(isPersonCaller(r), () => socketSource('ui') === 'ui'),
   isPersonAtThisMachine: (r) => isPersonAtThisMachine(r),
   isPersonAtLeaderMachine: (r) => isPersonAtLeaderMachine(r),
