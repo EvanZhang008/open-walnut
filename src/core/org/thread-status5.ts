@@ -36,7 +36,7 @@ import { keptDecisions, standsAlone } from './undecided.js';
 import { unrecordedOf } from './thread-unrecorded.js';
 import { descriptionOf, flat, splitEarlier } from './thread-reply-view.js';
 import { standsIn } from './thread-text-stands.js';
-import { hisOpener, keptReading, setHisByActs, snoozedNow, summaryUnread } from './thread-view.js';
+import { cardHost, hisOpener, keptReading, setHisByActs, snoozedNow, summaryUnread } from './thread-view.js';
 import { reachedAt } from './thread-reply-standing.js';
 import { asksAnswer, handOffOf, holdReplaced, personsReply } from './thread-answer-facts.js';
 import { pickedIn } from './thread-picked.js';
@@ -400,20 +400,21 @@ export function statusItemsOf(t: Status5Thread, { boxes: withBoxes = true }: { b
 const isMessage = (t: Status5Thread, text: string | undefined): boolean => !text?.trim() || [t.opener, ...t.messages].some((m) => { const said: unknown = (m as { replies?: unknown } | undefined)?.replies; return Array.isArray(said) && said.some((r: { text?: unknown }) => r?.text === text); });
 /**
  * Status5.unrecorded: a first post or an answer kept as words alone (thread-unrecorded.ts) and a summary no message says, read or
- * not, by the rule statusItemsOf counts the unread ones by. One text is one entry: the summary's, unless only the other is unread.
- * A read summary under a standing question is not told: such words are that question's. `unread`: statusItemsOf counts the summary
- * unread. Undefined: there are none. Pure.
+ * not, by the rule statusItemsOf counts the unread ones by, each under the id a press on it is taken by (thread-answer-ack.ts): a
+ * summary that is an answer or the first post (cardHost) is that message there, never the summary. A read summary under a standing
+ * question is not told: such words are that question's. `unread`: statusItemsOf counts the summary unread. Undefined: there are
+ * none, or a message of the node's has no number yet: the next write makes its reply, and till then it could not be named here. Pure.
  */
-function unrecordedWords(t: Status5Thread, unread: boolean): Record<string, MessageStatus5> | undefined {
-  const alone = unrecordedOf(t), out: Record<string, MessageStatus5> = {};
-  for (const u of alone) out[u.under] = u.read ? 'acknowledged' : 'read';
+function unrecordedWords(t: Status5Thread, unread: boolean, now: number): Record<string, MessageStatus5> | undefined {
+  const post = t.opener as (NonNullable<RequestThread['opener']> & { by?: string }) | undefined;
+  if ((post?.text?.trim() && post.req === undefined && !hisOpener(post as never)) || t.messages.some((m) => m.req === undefined && !!m.answer?.text.trim())) return undefined;
+  const out: Record<string, MessageStatus5> = {};
+  for (const u of unrecordedOf(t)) out[u.under] = u.read ? 'acknowledged' : 'read';
   // His own words, as how he answered a letter, are none of the node's.
   if (unread || (t.reply_by !== 'human' && t.state !== 'needs' && !isMessage(t, t.reply) && summaryUnsaid(t))) {
-    const same = alone.filter((u) => saysSummary(t, u.text));
-    if (unread || same.every((u) => u.read)) {
-      for (const u of same) delete out[u.under];
-      out[SUMMARY_KEY] = unread ? 'read' : 'acknowledged';
-    }
+    const host = cardHost(t as never, now);
+    if (!host) out[SUMMARY_KEY] = unread ? 'read' : 'acknowledged';
+    else if (unread) for (const id of host.opener ? [OPENER_KEY] : host.messages.map((m) => m.id)) if (id in out) out[id] = 'read';
   }
   return Object.keys(out).length ? out : undefined;
 }
@@ -567,7 +568,7 @@ export function status5Of(t: Status5Thread, now: number, children: readonly Thre
   // One whose box says a word of the node's has that word for its answer; words that say they answer none are none, for a question that needs its own.
   const { own } = answerStands(t);
   const unanswered = (waits.size ? t.messages.map((m) => m.id) : []).filter((b) => waits.has(b) && ((boxes[b] !== 'read' && boxes[b] !== 'decide') || (own(b) && !told.has(b))));
-  const unrecorded = pointer ? undefined : unrecordedWords(t, items.some((x) => x.boxes?.includes(SUMMARY_KEY)));
+  const unrecorded = pointer ? undefined : unrecordedWords(t, items.some((x) => x.boxes?.includes(SUMMARY_KEY)), now);
   return { thread: s, messages, boxes, ...(unrecorded ? { unrecorded } : {}), ...(Object.keys(over).length ? { ended: over } : {}), ...(unanswered.length ? { unanswered } : {}) };
 }
 

@@ -32,7 +32,7 @@ import { ensureProjectLead } from '../../src/core/org/org-store.js'
 import { requestResponseNow } from '../../src/core/org/request-response-switch.js'
 import { createSessionRecord, updateSessionRecord } from '../../src/core/session-tracker.js'
 import { LIVE_THREADS_FLAGS } from '../helpers/live-threads-flags.js'
-import { answerMark } from '../../src/core/org/answer-mark.js'
+import { STORED_ROWS, storedAt } from '../helpers/unrecorded-rows.js'
 
 type Raw = Record<string, any>
 type Node = { id: string; sid: string }
@@ -83,13 +83,13 @@ async function picks(n: Node, card: string, label: string): Promise<void> {
 }
 const list = (n: Node, query: string): Promise<Raw> => call('GET', `/api/v1/tasks/${n.id}/threads?${query}`)
 const cardOf = async (n: Node, card: string): Promise<Raw> => (await list(n, 'open=1&answer_max=200')).threads.find((t: Raw) => t.id === card)
-async function start(name: string, n: Node, title: string, cards: Record<string, string>): Promise<(stage: string) => Promise<void>> {
+async function start(name: string, n: Node, title: string, cards: Record<string, string>): Promise<(stage: string, open?: Raw) => Promise<void>> {
   const c: Case = { name, task: n.id, session: n.sid, title, cards, stages: [] }
   cases.push(c)
   // The status report reaches the cards a moment after its answer (status-threads.ts).
-  return async (stage) => {
-    await new Promise((r) => setTimeout(r, 1000))
-    c.stages.push({ name: stage, open: await list(n, 'open=1&answer_max=200'), closed: await list(n, 'closed=1&limit=30&answer_max=120') })
+  return async (stage, open) => {
+    if (!open) await new Promise((r) => setTimeout(r, 1000))
+    c.stages.push({ name: stage, open: open ?? await list(n, 'open=1&answer_max=200'), closed: await list(n, 'closed=1&limit=30&answer_max=120') })
   }
 }
 /** The questions a card puts to him, by the server's own word: their own text, and their choices. */
@@ -260,9 +260,8 @@ describe('what he answered', () => {
 })
 
 describe('what he has not read yet', () => {
-  /** His Acknowledge of one message, as the phone sends it: a reply by its name, words no reply records by where they stand and their time. */
-  const ack = (n: Node, card: string, one: { req: number; name: string } | { id: string; at: string }) =>
-    call('PATCH', `/api/v1/tasks/${n.id}/threads/${card}`, 'name' in one ? { ack_replies: [one] } : { ack_answers: [one] })
+  /** His Acknowledge of one message, as the phone sends it: by its name. */
+  const ack = (n: Node, card: string, one: { req: number; name: string }) => call('PATCH', `/api/v1/tasks/${n.id}/threads/${card}`, { ack_replies: [one] })
   /** The card asks him to read, and what of it he has not read, oldest first. */
   const asksToRead = async (n: Node, card: string, unread: string[]) => {
     const t = await cardOf(n, card)
@@ -350,72 +349,36 @@ describe('what he has not read yet', () => {
    * Words of the task no message of the list holds. No write makes them since 2026-12-26 (thread-summary-said.ts, thread-unrecorded.ts), so the
    * row is put down as an older version stored it, before this server first reads the task; the reads and his presses are the real ones.
    */
-  const min = (ago: number) => new Date(Date.now() - ago * 60_000).toISOString()
-  const HIS = { acted: { at: min(40), how: 'ack', by: 'human' } }
-  const reply = (id: string, name: string, ago: number, text: string, from: string, more: Raw = {}) =>
-    ({ at: min(ago), text, kind: from === 'answer' ? 'answer' : 'update', from, name, id: `rp-0000000000${id}`, filedAt: min(ago), ...more })
-  const post = (by: string, text: string, replies?: Raw[]) => ({ text, at: min(90), from: 'node', by, req: 1, round: 'A', ...(replies ? { replies } : {}) })
-  const his = (id: string, ago: number, text: string, more: Raw) => ({ id: `tm-0000000000${id}`, at: min(ago), text, via: 'chat', req: 2, round: 'A', ...more })
-  const read = (by: string, text: string) => post(by, text, [reply('0c', 'A1', 90, text, 'opener', HIS)])
-  const TAP = 'The tap of the water butt is changed and holds. The lid is on.', SEEDS = 'I sorted the seed box: eleven kinds are past their year.'
-  const LID = 'The lid fits and is on.', HINGE = 'The hinge needs a longer screw.', SORT = 'The labels are written.', LONG = `The hose reaches every bed. ${'It runs along the wall, under the bench and past the shed. '.repeat(6)}`.trim(), LEAK = 'It leaks at the second joint.'
-  /** What he presses, by its words, and the moment after it. */
-  type Press = { text: string; left: string[]; stage: string }
-  const last = (text: string): Press[] => [{ text, left: [], stage: 'all-acknowledged' }]
-  const STORED: Array<{ name: string; title: string; row: (by: string) => Raw; unread: string[]; listed: Raw | undefined; first: string; presses: Press[]; after: string }> = [
-    { // A summary, with a message beside it that says one sentence of it.
-      name: '6-old-summary', title: 'Fix the water butt', unread: [TAP], listed: { description: 'read' }, first: 'the-old-words-unread', presses: last(TAP), after: 'done',
-      row: (by) => ({ title: 'Water butt', state: 'answered', reply: TAP, replyAt: min(30), reply_by: by, opener: read(by, 'I am looking at the water butt.'), messages: [his('a6', 60, 'Is the lid on?', { replies: [reply('0a', 'A1', 50, 'The lid is on.', 'answer', HIS)] })] }),
-    },
-    { // A first post, on a card still at work.
-      name: '6-old-post', title: 'Sort the seed box', unread: [SEEDS], listed: { opener: 'read' }, first: 'the-old-words-unread', presses: last(SEEDS), after: 'wip',
-      row: (by) => ({ title: 'Seed box', state: 'working', opener: post(by, SEEDS), messages: [] }),
-    },
-    { // A first post with an unread update beside it: his press on the update files the post as a message of its own, still his to read.
-      name: '6-old-post-beside', title: 'Label the seed box', unread: [SEEDS, SORT], listed: { opener: 'read' }, first: 'both-unread', after: 'wip',
-      presses: [{ text: SORT, left: [SEEDS], stage: 'the-newer-acknowledged' }, ...last(SEEDS)],
-      row: (by) => ({ title: 'Seed labels', state: 'working', opener: post(by, SEEDS, [reply('0b', 'A2', 60, SORT, 'summary')]), messages: [] }),
-    },
-    { // An answer kept on his message alone, with a later one beside it: the same.
-      name: '6-old-answer', title: 'Fit the lid', unread: [LID, HINGE], listed: { 'tm-0000000000a6': 'read' }, first: 'both-unread', after: 'done',
-      presses: [{ text: HINGE, left: [LID], stage: 'the-newer-acknowledged' }, ...last(LID)],
-      row: (by) => ({ title: 'The lid', state: 'answered', opener: read(by, 'I am fitting the lid.'), messages: [his('a6', 60, 'Does the lid fit?', { answer: { text: LID, at: min(55) }, answerFiled: answerMark({ text: LID, at: min(55) }), replies: [reply('0a', 'A1', 50, HINGE, 'answer')] })] }),
-    },
-    { // One long answer to two of his messages, read, kept as a message under the second: no words of their own under the first.
-      name: '6-one-answer-twice', title: 'Lay the hose', unread: [LEAK], listed: undefined, first: 'the-later-unread', presses: last(LEAK), after: 'done',
-      row: (by) => ({ title: 'The hose', state: 'answered', opener: read(by, 'I am laying the hose.'), messages: [
-        his('a6', 62, 'Does it reach the far bed?', { answer: { text: LONG, at: min(55) }, readAt: min(40) }),
-        his('b6', 60, 'And the near one?', { answer: { text: LONG, at: min(55) }, readAt: min(40), replies: [reply('0a', 'A1', 55, LONG, 'answer', HIS), reply('0b', 'A2', 45, LEAK, 'answer')] }),
-      ] }),
-    },
-  ]
-  /** All he has to read there, oldest first: the messages by their status, and the words the server lists beside them. */
-  const toRead = (t: Raw): string[] => {
-    const heads = [{ ...t.opener, id: 'opener', answer: { text: t.opener.text, at: t.opener.at } }, ...t.messages, { id: 'description', answer: { text: t.reply, at: t.replyAt } }] as Raw[]
-    return heads.flatMap((m) => [...(m.replies ?? []).filter((r: Raw) => t.status5.messages[r.id ?? t.opener.id] === 'read'), ...(t.status5.unrecorded?.[m.id] === 'read' ? [m.answer] : [])])
-      .sort((a: Raw, b: Raw) => a.at.localeCompare(b.at)).map((x: Raw) => x.text)
+  /** Every word of the task on the card: the messages, and those the server lists apart (all of them on a card with no numbers yet), with what a press on it names. */
+  const wordsOf = (t: Raw) => {
+    const post = t.opener ? [{ ...t.opener, id: 'opener', answer: { text: t.opener.text, at: t.opener.at } }] : [], listed = t.status5.unrecorded
+    return [...post, ...t.messages, { id: 'description', answer: { text: t.reply, at: t.replyAt } }].flatMap((m: Raw) => [
+      ...(m.replies ?? []).map((r: Raw) => ({ text: r.text, at: r.at, unread: t.status5.messages[r.id ?? t.opener.id] === 'read', reply: { req: m.req, name: r.name } })),
+      ...((listed ? listed[m.id] === 'read' : m.answer && m.req === undefined && !m.replies && t.status5.boxes[m.id] === 'read') ? [{ text: m.answer.text, at: m.answer.at, unread: true, mark: { id: m.id, at: m.answer.at } }] : []),
+    ]).sort((a: Raw, b: Raw) => a.at.localeCompare(b.at)) as Raw[]
   }
-  /** What his Acknowledge of `text` names there. */
-  const named = (t: Raw, text: string): { req: number; name: string } | { id: string; at: string } => {
-    for (const m of [t.opener, ...t.messages]) for (const r of m.replies ?? []) if (r.text === text) return { req: m.req, name: r.name }
-    if (t.opener.text === text) return { id: 'opener', at: t.opener.at }
-    const m = t.messages.find((x: Raw) => x.answer?.text === text)
-    return m ? { id: m.id, at: m.answer.at } : { id: 'description', at: t.replyAt }
+  const toRead = (t: Raw): string[] => [...new Set(wordsOf(t).filter((w) => w.unread).map((w) => w.text as string))]
+  /** His Acknowledge of `text`, as the phone sends it: every place it stands unread in, in one write. */
+  const acks = (t: Raw, text: string) => {
+    const at = wordsOf(t).filter((w) => w.unread && w.text === text), ack_replies = at.flatMap((w) => w.reply ?? []), ack_answers = at.flatMap((w) => w.mark ?? [])
+    return { ...(ack_replies.length ? { ack_replies } : {}), ...(ack_answers.length ? { ack_answers } : {}) }
   }
 
-  it.each(STORED)('$name: each of such words is his to read once, and his press on one reads that one', async ({ name, title, row, unread, listed, first, presses, after }) => {
+  it.each(STORED_ROWS)('$name: each of such words is his to read once, and his press on one reads that one', async ({ name, title, row, unread, listed, first, presses, after }) => {
     const n = await withSession(title), card = 'th-0000000000a6', by = `task:${n.id}`
     await fs.mkdir(`${WALNUT_HOME}/org/threads`, { recursive: true })
-    await fs.writeFile(`${WALNUT_HOME}/org/threads/${n.id}.json`, JSON.stringify({ version: 1, taskId: n.id, threads: [{ id: card, titled: true, by, tno: 1, nextN: 9, createdAt: min(90), updatedAt: min(30), ...row(by) }] }))
+    await fs.writeFile(`${WALNUT_HOME}/org/threads/${n.id}.json`, JSON.stringify({ version: 1, taskId: n.id, threads: [{ id: card, titled: true, by, tno: 1, nextN: 9, createdAt: storedAt(90), updatedAt: storedAt(30), ...row(by) }] }))
     const save = await start(name, n, title, { reads: card })
-    const t = await cardOf(n, card)
+    // The first list he opens: this server files a card not numbered yet right after that answer.
+    const list1 = await list(n, 'open=1&answer_max=200'), t = list1.threads.find((x: Raw) => x.id === card)
     expect({ thread: t.status5.thread, unread: toRead(t), listed: t.status5.unrecorded }).toEqual({ thread: 'read', unread, listed })
+    await save(first, list1)
     // The read of the one card says what the list says.
-    expect((await call('GET', `/api/v1/tasks/${n.id}/threads/${card}`)).thread.status5).toEqual(t.status5)
-    await save(first)
+    if (listed) expect((await call('GET', `/api/v1/tasks/${n.id}/threads/${card}`)).thread.status5).toEqual(t.status5)
+    let shown = t
     for (const { text, left, stage } of presses) {
-      await ack(n, card, named(await cardOf(n, card), text))
-      const now = await cardOf(n, card)
+      await call('PATCH', `/api/v1/tasks/${n.id}/threads/${card}`, acks(shown, text))
+      const now = shown = await cardOf(n, card)
       expect({ stage, thread: now.status5.thread, unread: toRead(now) }).toEqual({ stage, thread: left.length ? 'read' : after, unread: left })
       await save(stage)
     }

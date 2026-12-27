@@ -481,7 +481,7 @@ install with Threads on has it (`threads_requests` ended on, 2026-12-25).
   decide with choices, read for a task's held ask in words) on every answer of the threads routes that
   carries a thread (`ended`, additive too: how each question that waits no more ended, `replied` or `history`, by message id
   and `opener`; a message with an entry is never told as Acknowledged, for he pressed no such thing; `unrecorded`, additive and only on a card that has some: the words no message of the list holds,
-  read or acknowledged each, by the id his Acknowledge names them by, a message of his, `opener` or `description`; its judge is `thread-unrecorded.ts`, and the phone draws exactly those), by one serializer (`thread-status5-served.ts` withStatus5Answer, applied in `org-threads-v1.ts` shapeAnswer inside `route()`), shown by
+  read or acknowledged each, by the id his Acknowledge names them by, a message of his, `opener` or `description`; its judge is `thread-unrecorded.ts`, and the phone draws exactly those; a card with a message not numbered yet has none), by one serializer (`thread-status5-served.ts` withStatus5Answer, applied in `org-threads-v1.ts` shapeAnswer inside `route()`), shown by
   thread_get and thread_list; the web card's head word reads it first (`conversation-status.ts`
   threadStatusOf; with `threads_keys_below` it says read exactly when a message of the card has a key
   to read it with, cardHeadStatus), each box reads its message's (`boxStatusOf`: Snoozed with its end time), and the list reads again at the soonest
