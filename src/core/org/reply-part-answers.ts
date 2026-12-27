@@ -58,6 +58,7 @@ import { beforeOwnReply, earlierTurnAnswer, type TurnOwn } from './thread-answer
 import { endsMatter, heldFills, itsRequestOnly, owedBefore, partMessageIds, REPLY_PART_MAX, replyPartText, turnMessages } from './reply-part.js';
 import { asksOwnAnswer, fullAnswer, lastFullAt, owedPlain } from './thread-answer-earlier.js';
 import { closesNow } from './reply-card-decision.js';
+import { questionsOn } from './asked-answer.js';
 import { joined, turnPieces, type TurnLine, type TurnPiece } from './turn-words.js';
 import { HANDED_TO_MAX, handedAsksOf, handedByStatelessLine, handedThisTurn } from './thread-handed-on.js';
 import { cardStreamNow } from './card-stream-switch.js';
@@ -66,7 +67,6 @@ import { log } from '../../logging/index.js';
 import type { SaidLine } from './reply-said.js';
 import type { AskedBy, CardReply } from './thread-requests-replies.js';
 import type { SaidRefusal } from './thread-requests-said.js';
-import { descriptionOf } from './thread-reply-view.js';
 
 /** A line in these states holds the work: its part is a holding answer (ThreadAnswer.interim), not the result. */
 const HOLDING: ReadonlySet<string> = new Set(['working', 'waiting', 'pending']);
@@ -217,7 +217,8 @@ function keepAskedWords(replies: Map<string, CardReply>, file: ThreadsFile, card
 function sayingStanding(file: ThreadsFile, cards: readonly CardTag[], standing: ReadonlySet<string> | undefined): readonly CardTag[] {
   if (!standing?.size) return cards;
   return cards.map((c) => {
-    const whole = c.state === 'needs' && standing.has(c.thread) && !replyPartText(c.part) ? descriptionOf(file.threads.find((t) => t.id === c.thread) ?? {}) : undefined;
+    const on = c.state === 'needs' && standing.has(c.thread) && !replyPartText(c.part) ? file.threads.find((t) => t.id === c.thread) : undefined;
+    const whole = on && questionsOn(on).find((r) => !r.askId || r.askId === on.askId)?.text;
     if (!whole) return c;
     const { summary: _in, ...line } = c;
     return { ...line, part: whole };
