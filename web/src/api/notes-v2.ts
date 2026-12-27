@@ -314,8 +314,9 @@ export async function fetchForwardLinks(notePath: string): Promise<ForwardLink[]
  * The vault's notes. `unfinished`: why the list cannot say that a note is not there. The server made
  * it from the files, whose names are not the notes' titles ('indexing', 'index_failed'; also before
  * the first list came), or it has yet to look for files changed while it was down ('scanning': whole
- * but for those, and it looks at once when it is asked with `scanned`). Whatever would draw a note as
- * missing, or make one, for what the list lacks asks `resolveWikiLinkTarget`, which answers 'unknown' then.
+ * but for those, and it looks at once when it is asked with `scanned`). Whatever would make a note for
+ * what the list lacks asks `resolveWikiLinkTarget`, which answers 'unknown' then; a link is drawn by
+ * `drawnAsMissing`.
  */
 export interface NotesList {
   notes: NoteListItem[];

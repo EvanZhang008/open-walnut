@@ -28,7 +28,7 @@ import { WikiLinkExtension } from './wiki-link/WikiLinkExtension';
 import { WikiLinkAutocomplete } from './wiki-link/WikiLinkAutocomplete';
 import { WikiLinkClickExtension, WIKI_LINK_REFRESH } from './wiki-link/WikiLinkClickExtension';
 import { WikiLinkDisambiguation } from './wiki-link/WikiLinkDisambiguation';
-import { resolveWikiLinkTarget } from './wiki-link/resolve-wiki-link';
+import { drawnAsMissing } from './wiki-link/resolve-wiki-link';
 import { useFollowWikiLink, type FollowLink } from './wiki-link/useFollowWikiLink';
 import { redraw } from './extensions/redraw';
 import { tableExtensions } from './extensions/table-kit';
@@ -275,9 +275,10 @@ export function NotesEditor({ content, readOnly = false, onDirty, placeholder, c
   const isMissingLink = useLeanCallback((target: string): boolean | null => {
     const bare = target.replace(/#.*$/, '').trim();
     if (!bare || /\.(?!md$)[A-Za-z0-9]{1,5}$/i.test(bare)) return null;
-    const { kind } = resolveWikiLinkTarget(target, notesListRef.current);
-    if (kind === 'unresolved') onWikiLinkMissingRef.current?.();
-    return kind === 'unknown' ? null : kind === 'unresolved';
+    const missing = drawnAsMissing(target, notesListRef.current);
+    // A list from before the server's scan is asked for again when that has ended.
+    if (missing && !notesListRef.current.unfinished) onWikiLinkMissingRef.current?.();
+    return missing;
   }, []);
 
   // Ref so the paste/drop closures (built once) always see the current path.

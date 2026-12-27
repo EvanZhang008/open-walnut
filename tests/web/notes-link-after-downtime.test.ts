@@ -165,6 +165,23 @@ it('the scan by the clock runs after one asked for too: it finds what came betwe
   expect(titles(await list())).toEqual(['Garden', 'Herb bed', 'Rose garden'])
 })
 
+it('links are drawn by the list as it is until the first scan has ended: only the note that came changes its look, and a press asks first all the same', async () => {
+  const { drawnAsMissing } = await import('../../web/src/components/notes/wiki-link/resolve-wiki-link')
+  const { notesListCorpus } = await import('../../web/src/stores/notes-corpus-store')
+  const page = await openPage()
+  const looks = () => ['Garden', 'Rose garden', 'Nobody'].map((name) => drawnAsMissing(name, notesListCorpus.get()!))
+  expect(notesListCorpus.get()).toMatchObject({ unfinished: 'scanning' })
+  expect(looks()).toEqual([false, true, true])
+  await page.press('Rose garden') // drawn as leading nowhere
+  await vi.waitFor(async () => { await act(async () => {}); expect(page.opened).not.toEqual([]) })
+  expect(page.opened).toEqual([['plants/rg-1.md']])
+  expect(net.asked).toContain('/api/notes-v2/list?scanned=1')
+  expect(notesListCorpus.get()).toMatchObject({ unfinished: null })
+  expect(looks()).toEqual([false, false, true])
+  const { notes } = notesListCorpus.get()!
+  for (const unfinished of ['indexing', 'index_failed'] as const) expect(drawnAsMissing('Nobody', { notes, unfinished }), 'a list with no titles').toBeNull()
+})
+
 it('the first scan tells the pages though nothing changed: a link to no note is known to be one from then on', async () => {
   await fs.rm(path.join(NOTES_DIR, 'plants/rg-1.md'))
   const page = await openPage()

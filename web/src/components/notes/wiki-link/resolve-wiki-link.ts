@@ -13,8 +13,8 @@
  *        - multiple     → ambiguous (caller shows a disambiguation picker)
  *        - none         → unresolved (caller may create / navigate-by-name)
  *   3. None, in a list that is unfinished (NotesList.unfinished): unknown. The note may be there,
- *      so nothing is made and nothing is drawn as missing (2026-12-26: a click on such a link
- *      during an index build made a second note of the same name).
+ *      so nothing is made (2026-12-26: a click on such a link during an index build made a second
+ *      note of the same name). How such a link is drawn: drawnAsMissing.
  *
  * Once the notes and artifacts are one tree, a path form written before the move (its old
  * folder) points where that note is now, through the server's move map that rides the notes
@@ -87,6 +87,17 @@ export function mayOfferNew(name: string, list: NotesList): boolean {
   if (!name.trim()) return false;
   const { kind } = resolveWikiLinkTarget(name, list);
   return kind === 'unresolved' || (kind === 'unknown' && list.unfinished === 'scanning');
+}
+
+/**
+ * How a link is drawn: true for one that leads nowhere, null when that is not known (the list has no
+ * titles). A list from before the server looked for files changed while it was down is drawn as it is: it
+ * is so for half a minute after every start, and every such link on screen would change its look twice.
+ * Pressed, the link has the server look first all the same (useFollowWikiLink).
+ */
+export function drawnAsMissing(target: string, list: NotesList): boolean | null {
+  const { kind } = resolveWikiLinkTarget(target, list);
+  return kind === 'unknown' ? (list.unfinished === 'scanning' ? true : null) : kind === 'unresolved';
 }
 
 /** Why a list that shows no note cannot say "no notes found", or null when it can. */

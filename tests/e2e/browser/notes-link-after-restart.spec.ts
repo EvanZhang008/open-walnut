@@ -96,7 +96,7 @@ function holdSocket() {
   }
 }
 
-/** A name no note has, linked in every page: it is drawn as missing by a whole list only. */
+/** A name no note has, linked in every page: it is drawn as missing. */
 const NOWHERE = 'Nowhere at all'
 /** The part of a link that is drawn: an alias stands alone, with the brackets and the name hidden. */
 const linkIn = (page: Page, title: string) => editorOf(page).locator(`.notes-wikilink-ref[data-wikilink-target="${title}"]:not(.notes-wikilink-syntax)`).first()
@@ -118,14 +118,21 @@ async function openFrom(page: Page, c: Case): Promise<void> {
   await page.goto(noteUrl(fromOf(c)))
   await expect(linkIn(page, NOWHERE), 'the page holds a whole list').toHaveClass(missing, { timeout: 180_000 })
 }
-/** The server goes down, every case's note is written, and it is up again, with none of them in its rows. */
-async function comeWhileDown(request: APIRequestContext, cases: Case[]): Promise<void> {
+/** The page has asked the server for the list by itself, and was answered. */
+const listed = (page: Page) => page.waitForResponse((r) => new URL(r.url()).pathname === '/api/notes-v2/list' && r.ok(), { timeout: 120_000 })
+/**
+ * The server goes down, every case's note is written, and it is up again, with none of them in its rows.
+ * `connected`: a page that is connected again by then, and has the list of now.
+ */
+async function comeWhileDown(request: APIRequestContext, cases: Case[], connected?: Page): Promise<void> {
   await stop('api')
   for (const { title, rel } of cases) {
     await fs.mkdir(path.dirname(path.join(home, 'notes', rel)), { recursive: true })
     await fs.writeFile(path.join(home, 'notes', rel), `---\nid: n_${path.basename(rel, '.md').replace('-', '')}\ntitle: ${title}\n---\nThe words of ${title}.\n`)
   }
+  const again = connected && listed(connected)
   await start('api')
+  await again
   const found = await titles(request)
   for (const { title } of cases) expect(found, 'the server has yet to find the note').not.toContain(title)
 }
@@ -138,26 +145,37 @@ async function openedTheOne(page: Page, { title, rel }: Case): Promise<void> {
 /**
  * One page through a restart, for several cases: it is connected again, and before each case it holds the
  * list of a server that has yet to look (`unfinished: 'scanning'`). The first case has the server look, so
- * for the later ones every list but the one a press asks for (`scanned`) is answered as before that.
- * `at(c)` opens the page of a case.
+ * for the later ones a list is answered as before that, but for the one a press asks for (`scanned`).
+ * `at(c)` opens the page of a case; what is asked from then on may have the server look.
  */
 async function overOneRestart(page: Page, request: APIRequestContext, cases: Case[]): Promise<(c: Case) => Promise<void>> {
   await writeFroms(request, cases)
   await openFrom(page, cases[0]!)
   let early: string | null = null
-  await page.route((url) => url.pathname === '/api/notes-v2/list' && !url.searchParams.has('scanned'), (route) => (early ? route.fulfill({ contentType: 'application/json', body: early }) : route.continue()))
-  await comeWhileDown(request, cases)
+  let looks = false
+  let looking = 0
+  await page.route((url) => url.pathname === '/api/notes-v2/list', async (route) => {
+    if (early && !(looks && route.request().url().includes('scanned='))) return route.fulfill({ contentType: 'application/json', body: early })
+    looking += 1
+    try { await route.fulfill({ response: await route.fetch() }) } catch { await route.abort() } finally { looking -= 1 }
+  })
+  await comeWhileDown(request, cases, page)
   early = await (await request.get(api('/list'))).text()
   expect(JSON.parse(early)).toMatchObject({ unfinished: 'scanning' })
   return async (c) => {
     if (pathOf(page) !== `${fromOf(c)}.md`) {
+      looks = false
+      await expect.poll(() => looking, 'the answers to the case before are in').toBe(0)
       // Opening the palette asks for the list again.
+      const again = listed(page)
       await page.keyboard.press('ControlOrMeta+k')
+      await again
       await page.locator('.notes-cmdk input').fill(fromOf(c))
       await page.locator('.notes-cmdk-item:not(.notes-cmdk-create)').filter({ hasText: fromOf(c) }).first().click()
       await expect.poll(() => pathOf(page)).toBe(`${fromOf(c)}.md`)
     }
-    await expect(linkIn(page, NOWHERE), 'the list the page holds is of before the scan').not.toHaveClass(missing, { timeout: 60_000 })
+    await expect(linkIn(page, c.title), 'the list the page holds is of before the scan').toHaveClass(missing, { timeout: 60_000 })
+    looks = true
   }
 }
 
@@ -283,7 +301,7 @@ test('while its note is looked for: a double click opens it as one click does, a
     open()
     await answered
   }
-  await page.route((url) => url.pathname === '/api/notes-v2/list' && url.searchParams.has('scanned'), async (route) => { asked += 1; await held; await route.continue() })
+  await page.route((url) => url.pathname === '/api/notes-v2/list' && url.searchParams.has('scanned'), async (route) => { asked += 1; await held; await route.fallback() })
 
   for (const c of CLICKS) {
     await test.step(`${c.clicks} clicks on ${wordsOf(c)}`, async () => {
@@ -327,7 +345,7 @@ test('a press in the text just before the connection drops, or its links are dra
   await page.addInitScript(holdSocket)
   await page.addInitScript(lateCaret)
   const put = async (name: string, words: string) => expect((await request.put(api(`/content/${encodeURIComponent(name)}.md`), { data: { content: `---\ntitle: ${name}\n---\n${words}\n` } })).ok()).toBe(true)
-  await put('Walled garden', `The first line.\n\nSee [[Kitchen garden]] and [[${NOWHERE}]].\n\nThe last line.`)
+  await put('Walled garden', `The first line.\n\nSee [[Kitchen garden]], [[Ice garden]] and [[${NOWHERE}]].\n\nThe last line.`)
   expect((await request.get(api('/list?scanned=1'))).ok()).toBe(true)
   await page.goto(noteUrl('Walled garden'))
   await expect(linkIn(page, 'Kitchen garden')).toHaveClass(missing, { timeout: 180_000 })
@@ -362,13 +380,26 @@ test('a press in the text just before the connection drops, or its links are dra
     await stop('api')
     await expect.poll(closed).toBeGreaterThan(before)
     await type(' And more.', 'The last line. And more.', 'Here is The first line.')
-    for (const name of ['Kitchen garden', NOWHERE]) await expect(linkIn(page, name)).toHaveClass(missing)
+    for (const name of ['Kitchen garden', 'Ice garden', NOWHERE]) await expect(linkIn(page, name)).toHaveClass(missing)
   })
-  await test.step('the server is back: the words are saved, and the page holds a whole list again', async () => {
+  await test.step('the server is back and then looks for new notes: only the link to the one that came changes its look, and the words are saved', async () => {
+    // Every other link of the page, whenever it is drawn as leading somewhere.
+    await page.evaluate((names) => {
+      const w = window as unknown as { __changed: string[] }
+      w.__changed = []
+      new MutationObserver(() => {
+        for (const name of names) if (document.querySelector(`.notes-wikilink-ref[data-wikilink-target="${name}"]:not(.notes-wikilink-missing)`)) w.__changed.push(name)
+      }).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['class'] })
+    }, ['Kitchen garden', NOWHERE])
+    await fs.writeFile(path.join(home, 'notes', 'ig-1.md'), '---\nid: n_ig1\ntitle: Ice garden\n---\nIt came.\n')
+    const again = listed(page)
     await start('api')
-    await expect(linkIn(page, NOWHERE), 'until the server looked').not.toHaveClass(missing, { timeout: 60_000 })
+    await again
+    await expect(linkIn(page, 'Ice garden'), 'until the server looked').toHaveClass(missing)
     expect((await request.get(api('/list?scanned=1'))).ok()).toBe(true)
-    await expect(linkIn(page, 'Kitchen garden')).toHaveClass(missing, { timeout: 60_000 })
+    await expect(linkIn(page, 'Ice garden')).not.toHaveClass(missing, { timeout: 60_000 })
+    expect(await page.evaluate(() => (window as unknown as { __changed: string[] }).__changed)).toEqual([])
+    for (const name of ['Kitchen garden', NOWHERE]) await expect(linkIn(page, name)).toHaveClass(missing)
     await saved('Here is The first line.', 'The last line. And more.')
   })
   await test.step('the note a link lacked comes', async () => {
