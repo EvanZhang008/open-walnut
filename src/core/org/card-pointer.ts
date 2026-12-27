@@ -290,10 +290,10 @@ function wasOn(card: OrgThread, r: ThreadReply): boolean {
 }
 
 /** He answered `r` by `m`, as the card's record of that question says: the time of both. */
-const endedBy = (r: ThreadReply, m: ThreadMessage): boolean => answeredByHim(r) && r.acted!.at === m.at;
+const endedWith = (r: ThreadReply, m: ThreadMessage): boolean => answeredByHim(r) && r.acted!.at === m.at;
 /** `m` ended the pointed question itself, by its id (by its words where the pointer has none). */
 const endedPointed = (card: OrgThread, ref: DecisionPointer, m: ThreadMessage): boolean =>
-  questionsOn(card).some(({ r, as }) => endedBy(r, m) && (ref.decisionId ? cardDecisionIdOf(as)?.toLowerCase() === ref.decisionId.toLowerCase() : isPointed(as, ref)));
+  questionsOn(card).some(({ r, as }) => endedWith(r, m) && (ref.decisionId ? cardDecisionIdOf(as)?.toLowerCase() === ref.decisionId.toLowerCase() : isPointed(as, ref)));
 
 /**
  * Whether a reply of his on the card is to the pointed decision (2026-12-27, a review: a card held two, he
@@ -330,7 +330,7 @@ function answersPointed(card: OrgThread, ref: DecisionPointer): (m: ThreadMessag
     return waiting.size <= (known || own ? 0 : 1);
   };
   /** Certain to be to it: it names it, was filed on it, or ended it. */
-  const sure = (m: ThreadMessage): boolean => { const id = namedBy(card, m); return (!!id && !!named(m, id)) || its.some((q) => endedBy(q.r, m)); };
+  const sure = (m: ThreadMessage): boolean => { const id = namedBy(card, m); return (!!id && !!named(m, id)) || its.some((q) => endedWith(q.r, m)); };
   return (m) => {
     // Answered in its own field, it is to that question and to no other, whatever else the card asked him then.
     const field = answeredInBox(card, m);
@@ -338,7 +338,7 @@ function answersPointed(card: OrgThread, ref: DecisionPointer): (m: ThreadMessag
     const id = namedBy(card, m), by = id ? named(m, id) : undefined;
     // What he only had before him as he wrote tells which question his words are not to; the rest is read below.
     if (by === false || (by && decisionNamedOn(card, m))) return by;
-    if (its.some((q) => endedBy(q.r, m))) return true;
+    if (its.some((q) => endedWith(q.r, m))) return true;
     const before = its.filter((q) => q.r.at <= m.at);
     // Marked as left open (undecided.ts), it is ended by the words the card says ended it, and by none before them.
     const outlived = ({ r }: StoredQuestion): boolean => !!r.undecided && (!decisionSettled(r) || (answeredByHim(r) && r.acted!.at > m.at));
