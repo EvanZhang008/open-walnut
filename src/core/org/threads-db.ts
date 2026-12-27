@@ -76,6 +76,10 @@ let generation = 0
 /** Which open of the file the handle is: state built on an earlier one (a test's wiped home) is stale. */
 export function threadsDbGeneration(): number { return generation }
 
+let closes = 0
+/** How often it was closed. A write under way when it was belongs to nobody; one under way when the file was wiped still goes out, for it holds the only copy. */
+export function threadsDbCloses(): number { return closes }
+
 function open(): DatabaseType {
   fs.mkdirSync(path.dirname(threadsDbPath()), { recursive: true })
   // Every transaction of this connection begins IMMEDIATE. Each one writes, and most read first (a
@@ -122,6 +126,9 @@ export function closeThreadsDb(): void {
   if (!db) return
   try { db.close() } catch { /* already closed */ }
   db = null
+  // What was begun on this open is stale from here, not from the next open on.
+  generation += 1
+  closes += 1
 }
 
 export function getMeta(key: string): string | undefined {

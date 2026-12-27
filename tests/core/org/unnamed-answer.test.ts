@@ -15,6 +15,7 @@ import { WALNUT_HOME } from '../../../src/constants.js'
 import { updateConfig } from '../../../src/core/config-manager.js'
 import { status5Of } from '../../../src/core/org/thread-status5.js'
 import { closeThreadsDb } from '../../../src/core/org/threads-db.js'
+import { flushThreadsExports } from '../../../src/core/org/threads-sync.js'
 import { _resetThreadsBackendForTesting } from '../../../src/core/org/threads-backend.js'
 import { byMessage, partAnswers } from '../../../src/core/org/reply-part-answers.js'
 import { noteRead, resetReadMarks } from '../../../src/core/org/reply-turn-read.js'
@@ -37,6 +38,8 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
   const first = (n: number, min: number, asks: string): Raw => ({ id: tm(n), at: at(min), text: asks, asks, via: 'chat', req: n, round: String.fromCharCode(64 + n), answer: { text: `Answer ${n}.`, at: at(min + 1) },
     replies: [{ name: `${String.fromCharCode(64 + n)}1`, id: rp(n), at: at(min + 1), filedAt: at(min + 1), kind: 'answer', text: `Answer ${n}.`, from: 'answer', placed: true, acted: { at: at(min + 2), how: 'ack' } }] })
   beforeEach(async () => {
+    // The last case's write of its cards to the file may be under way (threads-sync.ts scheduleExport): it would land over what this one puts there.
+    await flushThreadsExports()
     resetReadMarks(); closeThreadsDb(); _resetThreadsBackendForTesting(false)
     await fsp.rm(WALNUT_HOME, { recursive: true, force: true }); await fsp.mkdir(dir, { recursive: true })
     await updateConfig({ experimental: { ...LIVE_THREADS_FLAGS } } as never); await refreshPromptInputs()

@@ -17,6 +17,7 @@ import { splitBack } from '../../../src/core/org/thread-merge-back.js'
 import { runOneShape, takeOneShapeBack } from '../../../src/core/org/thread-one-shape-run.js'
 import { status5Of, summaryUnsaid, statusItemsOf, unansweredOf } from '../../../src/core/org/thread-status5.js'
 import { closeThreadsDb } from '../../../src/core/org/threads-db.js'
+import { flushThreadsExports } from '../../../src/core/org/threads-sync.js'
 import { _resetThreadsBackendForTesting } from '../../../src/core/org/threads-backend.js'
 import { mergeThread, patchThread, readThreads, setThreadAnswers, storedThreads } from '../../../src/core/org/threads-store.js'
 import { refreshPromptInputs } from '../../../src/core/sessions/prompt-inputs.js'
@@ -47,6 +48,8 @@ afterAll(async () => { closeThreadsDb(); _resetThreadsBackendForTesting(undefine
 
 describe.each([['files', false], ['the database', true]] as const)('on %s', (_name, onDb) => {
   beforeEach(async () => {
+    // The last case's write of its cards to the file may be under way (threads-sync.ts scheduleExport): it would land over what this one puts there.
+    await flushThreadsExports()
     closeThreadsDb(); _resetThreadsBackendForTesting(false)
     await fsp.rm(WALNUT_HOME, { recursive: true, force: true }); await fsp.mkdir(dir, { recursive: true })
     await live()

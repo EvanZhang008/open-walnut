@@ -21,6 +21,7 @@ import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
 import { closeThreadsDb } from '../../../src/core/org/threads-db.js'
 import { _resetThreadsBackendForTesting } from '../../../src/core/org/threads-backend.js'
 import { fileThreadMessage, patchThread, readThreads } from '../../../src/core/org/threads-store.js'
+import { flushThreadsExports } from '../../../src/core/org/threads-sync.js'
 import { keptDecisions } from '../../../src/core/org/undecided.js'
 import { refreshPromptInputs } from '../../../src/core/sessions/prompt-inputs.js'
 import { addTask, getTask, updateTaskRaw } from '../../../src/core/task-manager.js'
@@ -110,6 +111,8 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
     await seed(); await ask(); await plain()
     const id = 'ask-other3', t = await thread(ID)
     const file = (await threads()).map((x) => (x.id === ID ? { ...t, reportAsk: { id, at: ago(1), ask: Q, options: PICKS } } : x))
+    // A write of the database to this file may be under way (threads-sync.ts scheduleExport): it would land over the one below.
+    await flushThreadsExports()
     closeThreadsDb(); _resetThreadsBackendForTesting(false)
     await fsp.writeFile(path.join(WALNUT_HOME, 'org', 'threads', `${N}.json`), JSON.stringify({ version: 1, taskId: N, threads: file }))
     await updateTaskRaw(N, { phase: 'NEED_ACTION', status_report: report(Q, id), user_status: { state: 'needs', source: 'session', ask: Q, decision: { id, key: `${id}|` } } } as never, { source: 'test' })

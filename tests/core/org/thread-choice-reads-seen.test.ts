@@ -16,6 +16,7 @@ vi.mock('../../../src/constants.js', () => createMockConstants('walnut-choice-re
 
 import { WALNUT_HOME } from '../../../src/constants.js'
 import { closeThreadsDb } from '../../../src/core/org/threads-db.js'
+import { flushThreadsExports } from '../../../src/core/org/threads-sync.js'
 import { _resetThreadsBackendForTesting } from '../../../src/core/org/threads-backend.js'
 import * as store from '../../../src/core/org/threads-store.js'
 import type { OrgThread } from '../../../src/core/org/threads-model.js'
@@ -67,6 +68,8 @@ const choose = (text: string, seen?: object[], extra: object = {}) => store.file
 
 describe.each([['files', false], ['the database', true]] as const)('his answer to a decision, on %s', (_name, onDb) => {
   beforeEach(async () => {
+    // The last case's write of its cards to the file may be under way (threads-sync.ts scheduleExport): it would land over what this one puts there.
+    await flushThreadsExports()
     closeThreadsDb()
     _resetThreadsBackendForTesting(onDb)
     await fsp.rm(WALNUT_HOME, { recursive: true, force: true })

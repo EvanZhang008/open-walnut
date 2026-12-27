@@ -27,7 +27,7 @@ import { log } from '../../logging/index.js'
 import { isSqliteBusy } from '../../lib/sqlite.js'
 import { withFileLock } from '../../utils/file-lock.js'
 import { writeTextFile } from '../../utils/fs.js'
-import { dbNodes, dirtyNodes, dropExpired, loadNode, markDirty, nodeRow, readEveryNodeOffThread, readStored, replaceNode, setJsonMark, snapshotOf, storedNode, threadsDb, threadsDbGeneration, positionsOf, unchangedText, writeNode, type NodeRows, type NodeSnapshot } from './threads-db.js'
+import { dbNodes, dirtyNodes, dropExpired, loadNode, markDirty, nodeRow, readEveryNodeOffThread, readStored, replaceNode, setJsonMark, snapshotOf, storedNode, threadsDb, threadsDbCloses, threadsDbGeneration, positionsOf, unchangedText, writeNode, type NodeRows, type NodeSnapshot } from './threads-db.js'
 import { BOOT_DECODE_SLICE_MS, yieldLoopTurn, yieldPastTimersAndIo } from '../task-store-load.js'
 import { disarmThreadsBootRead, threadsBootHoldGivenUp, threadsBootReadArmed, threadsBootReadGate } from './threads-boot-arm.js'
 import { mergeThreadsConflict } from './threads-merge.js'
@@ -305,6 +305,7 @@ function runExport(node: string): Promise<void> {
 
 async function exportNow(node: string): Promise<void> {
   const gen = stateGen
+  const closes = threadsDbCloses()
   fresh()
   if (gen !== stateGen) return
   lastAt.set(node, Date.now())
@@ -334,6 +335,8 @@ async function exportNow(node: string): Promise<void> {
       if (st === 'unknown') throw new Error('the threads file cannot be read')
       if (st && !(row?.hash && row.mtime === st.mtimeMs && row.size === st.size)
         && sha256(await fs.readFile(p, 'utf8')) !== row?.hash) { outside = true; return }
+      // The database was closed while this waited: the file is no longer this open's to write (the node stays dirty).
+      if (closes !== threadsDbCloses()) return
       await writeTextFile(p, text)
       moved(node)
       const after = await fs.stat(p)

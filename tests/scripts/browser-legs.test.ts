@@ -15,7 +15,7 @@ import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { parse as parseYaml } from 'yaml'
 import {
-  DEFAULT_SECONDS_PER_TEST, LEG_BUDGET_SECONDS, MAX_LEGS, TEST_DIR, WALL_FACTOR, WORKERS, compareWithList, deal, fileArg, listedFiles, legSeconds, legsNeeded, plan, readTimes, specFiles, timesFromReports, weigh,
+  DEFAULT_SECONDS_PER_TEST, LEG_BUDGET_SECONDS, MAX_LEGS, TEST_DIR, TIMES_FILE, WALL_FACTOR, WORKERS, compareWithList, deal, fileArg, listedFiles, legSeconds, legsNeeded, plan, readTimes, specFiles, timesFromReports, weigh,
 } from '../../scripts/browser-legs.mjs'
 import { HOST_FIXTURE_CALL, SIGN_IN_CALL, specsCalling } from '../e2e/browser/one-at-a-time-specs'
 import { sideConfigSpecs } from '../e2e/browser/side-config-specs'
@@ -28,7 +28,7 @@ const ci = parseYaml(fs.readFileSync(path.join(ROOT, '.github/workflows/ci.yml')
   jobs: Record<string, { name?: string; needs?: string | string[]; outputs?: Record<string, string>; strategy?: { matrix?: { shard?: unknown } }; steps: Step[] }>
 }
 /** The legs CI runs: the plan's own count, which ci.yml reads from job browser-legs on every run. */
-const LEGS = legsNeeded().legs as number
+const LEGS = legsNeeded().legs as number // null when none fits
 const CLI = path.join(ROOT, 'scripts/browser-legs.mjs')
 const needsOf = (job: string) => [ci.jobs[job]!.needs ?? []].flat()
 type Spec = { file: string; group: 'host' | 'signIn' | 'parallel'; tests: number }
@@ -83,7 +83,8 @@ describe('deal', () => {
 })
 
 describe('the plan for ci.yml\'s browser legs', () => {
-  const legs = plan(LEGS)
+  // With no count that fits, the case below says so; the split of the most legs keeps this file running till then.
+  const legs = plan(LEGS ?? MAX_LEGS)
 
   it('runs every spec file once', () => {
     const files = legs.flatMap((l) => l.files)
@@ -106,7 +107,7 @@ describe('the plan for ci.yml\'s browser legs', () => {
   })
 
   it('keeps every leg inside its budget: the plan adds a leg when one outgrows it', () => {
-    expect(LEGS, `not even ${MAX_LEGS} browser legs fit the budget: raise MAX_LEGS with the browser job's max-parallel for a pull request`).not.toBeNull()
+    expect(LEGS, `not even ${MAX_LEGS} browser legs fit the budget: put the newest main CI run's times in ${TIMES_FILE} first (artifact browser-spec-times); if that is not enough, raise MAX_LEGS with the browser job's max-parallel for a pull request`).not.toBeNull()
     expect(LEGS).toBeLessThanOrEqual(MAX_LEGS)
     // The fewest that fit: one leg fewer runs over (or leaves a leg empty).
     if (LEGS > 1) expect(legsNeeded(ROOT, LEGS - 1).legs).toBeNull()
