@@ -467,6 +467,8 @@ yet. "Every experiment on" turns it on.
   (`thread-unrecorded.ts`) is unread until an old mark or a press of his says he read it, counts for its card, and has its own Acknowledge.
   A first post filed beside a question of its own moment says its own reading wherever that question has a box apart from it (kept open while the
   thread stands elsewhere, or asked by the task's item); "Needs you" stands on the question (2026-12-27).
+  One stored reply is one text on the page, its newest (`thread-one-wording.ts`, 2026-12-27): the copy kept as the first post, or as the answer
+  on his message, is served with the words its reply says now, told by the id or mark they share and never by how alike they read.
   His Acknowledge reads a question in words
   (an ask with no choices) like any reply for him; one with choices only his choice reads
   (`thread-requests-ack.ts`). His Snooze of the node's messages rides the thread PATCH:

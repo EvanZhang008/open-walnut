@@ -136,6 +136,7 @@ import { cardStreamNow } from '../../core/org/card-stream-switch.js'
 import { turnCardsRead } from '../../core/org/turn-cards-read.js'
 import { queuedOnThreads, queuedServed, queuedSessionsOf } from '../../core/org/turn-queued.js'
 import { onThreads, servedAsking } from '../../core/org/kept-served.js'
+import { newestWords } from '../../core/org/thread-one-wording.js'
 import { answerDeltaWhenAsked } from './threads-delta-answer.js'
 import { answerUnchangedWhenKnown } from './threads-known-digest.js'
 import { answerPageWhenAsked, pageAsked } from './threads-page-answer.js'
@@ -164,7 +165,9 @@ function shapeAnswer(req: Request, res: Response, work: Work5): void {
   // A decision it keeps while the agent goes on is served to him as the card asks it (kept-served.ts), judged first as stored. An agent reads what is stored: its own write's receipt says what it wrote.
   const his = !header(req, 'x-walnut-caller-sid')
   const asked = (body: unknown) => sent(his ? onThreads(body, servedAsking) : body)
-  const json = add ? (body: unknown) => asked(withStatus5Answer(body, add)) : asked
+  // One reply is one text to him, its newest (thread-one-wording.ts), judged as it is drawn.
+  const worded = (body: unknown) => (his ? onThreads(body, newestWords) : body)
+  const json = (body: unknown) => asked(add ? withStatus5Answer(worded(body), add) : worded(body))
   const kind = header(req, CALLER_KIND_HEADER)
   const drawn = !header(req, 'x-walnut-caller-sid') && (!kind || kind === 'person') && replyIsCardNow()
   res.json = (body: unknown) => json(drawn ? drawnBody(withoutFullTold(body)) : withoutFullTold(body))

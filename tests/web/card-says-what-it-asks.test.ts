@@ -69,6 +69,7 @@ const { ThreadItem } = await import('../../web/src/components/org/OrgThreads')
 const { useAckStay } = await import('../../web/src/components/org/useAckStay')
 const { ConversationList } = await import('../../web/src/components/org/ThreadTimeList')
 const { status5Of } = await import('../../src/core/org/thread-status5')
+const { newestWords } = await import('../../src/core/org/thread-one-wording')
 const { setReadsNothingRead } = await import('../../src/core/org/thread-view')
 const { REPLY_IS_CARD_NEEDS } = await import('../../src/core/org/thread-reply-view')
 const { WALNUT_HOME } = await import('../../src/constants.js')
@@ -110,7 +111,8 @@ beforeEach(async () => {
 })
 afterEach(async () => { await clear(); for (const k of Object.keys(flags)) delete flags[k] })
 
-const served = async (): Promise<Served> => (await store.readThreads(NODE)).threads.map((t) => ({ ...t, status5: status5Of(t as never, Date.now()) }))[0] as never
+/** The thread as the route serves it (org-threads-v1.ts shapeAnswer). */
+const served = async (): Promise<Served> => (await store.readThreads(NODE)).threads.map((x) => newestWords(x)).map((t) => ({ ...t, status5: status5Of(t as never, Date.now()) }))[0] as never
 let writes: Promise<unknown>[] = []
 const update = (id: string, patch: object, card?: string, opts?: { saved?: (t: unknown) => void; skipped?: (s: unknown[]) => void }) => { const w = write(id, patch, card, opts); writes.push(w); return w }
 const write = async (_id: string, patch: object, _card?: string, opts?: { saved?: (t: unknown) => void; skipped?: (s: unknown[]) => void }) => {
@@ -304,5 +306,30 @@ describe('the first post of a card, beside a question that has a box of its own,
     expect((await served()).status5.messages['rp-0000000000a1']).toBe('decide')
     expect(drawn().filter((e) => words(e).startsWith(POST))).toEqual([])
     expect(words(host)).toContain(POST)
+  })
+})
+
+describe('one stored reply is one text on the card, its newest', () => {
+  const FIRST = 'The beds are dug. Rosa waters the ferns until Friday, twice a day.', NEWEST = 'The beds are dug. Rosa waters the ferns until Sunday, as the heat stays.'
+  const its = (more: Raw = {}): Raw => reply('A1', NEWEST, 300, { kind: 'update', from: 'opener', ...more })
+  const count = (text: string) => words(host).split(text).length - 1
+  const SHAPES: Record<string, () => Raw> = {
+    'the first post, its reply written again': () => card({ opener: post({ id: 'rp-0000000000a1', text: FIRST, replies: [its()] }) }),
+    'the first post, its reply written again, and the summary': () => card({ reply: NEWEST, replyAt: at(280), opener: post({ id: 'rp-0000000000a1', text: FIRST, replies: [its({ at: at(280) })] }) }),
+    'the first post, its summary kept again later with the same words': () => card({ reply: NEWEST, replyAt: at(290), opener: post({ id: 'rp-0000000000a1', text: NEWEST, replies: [its()] }) }),
+    'the first post, its reply filed as the summary': () => card({ reply: NEWEST, replyAt: at(290), opener: post({ id: 'rp-0000000000a1', text: NEWEST, replies: [its({ from: 'summary', at: at(290) })] }) }),
+    'the answer kept on his message, its reply written again': () => card({ messages: [kept([reply('A1', NEWEST, 190)], { answer: { text: FIRST, at: at(190) }, answerFiled: answerMark({ text: FIRST, at: at(190) }) })] }),
+  }
+  it.each((['list', 'by conversation', 'above a chat, opened whole'] as View[]).flatMap((v) => Object.keys(SHAPES).map((how) => [how, v] as const)))('%s, %s: drawn once, read with one press', async (how, v) => {
+    view = v; await put(SHAPES[how]!()); await draw()
+    expect([count(NEWEST), count(FIRST), saysOf(NEWEST)]).toEqual([1, 0, ['unread']])
+    await press(NEWEST)
+    expect([count(NEWEST), count(FIRST), saysOf(NEWEST)]).toEqual([1, 0, ['read']])
+    expect((await served()).status5.thread).toBe('done')
+  })
+
+  it('two replies of their own stay two, however alike they read', async () => {
+    await put(card({ opener: post({ id: 'rp-0000000000a1', text: FIRST, replies: [its({ text: FIRST }), reply('A2', NEWEST, 100)] }) })); await draw()
+    expect([saysOf(FIRST), saysOf(NEWEST)]).toEqual([['unread'], ['unread']])
   })
 })

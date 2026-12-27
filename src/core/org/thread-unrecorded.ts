@@ -9,6 +9,7 @@
  */
 import { FIRST_ROUND, hisOwnAct, isTold, oldAnswerSays, postAsk, requestsOf, validReplies, type RequestThread, type ThreadReply } from './thread-requests.js';
 import { standsIn } from './thread-text-stands.js';
+import { newestWords } from './thread-one-wording.js';
 import { exchangesOf, hisOpener, keptReading } from './thread-view.js';
 
 /** `under`: his message's id, or 'opener': what a press on it names, with its own time. */
@@ -16,7 +17,8 @@ export interface Unrecorded { under: string; at: string; text: string; read: boo
 type Slot = { text: string; at: string; interim?: boolean };
 
 const READING = {
-  of: (t: RequestThread): readonly Unrecorded[] => {
+  of: (stored: RequestThread): readonly Unrecorded[] => {
+    const t = newestWords(stored);
     const post = t.opener as (NonNullable<RequestThread['opener']> & { id?: string }) | undefined;
     // A thread with no numbers yet is read from these very words (requestsOf derives them), each a reply there.
     const slots: Array<{ under: string; slot: Slot; replies: readonly ThreadReply[] }> = [];
