@@ -5,6 +5,7 @@
  */
 
 import type { VoiceConversation } from '../../hooks/useVoiceConversation';
+import { NoticeClose } from '@/components/common/NoticeClose';
 import type { VoicePhase } from '../../voice/conversation-machine';
 import { ICON_CLOSE } from '@/components/common/Icons';
 import '@/styles/voice-conversation.css';
@@ -150,7 +151,7 @@ export function VoiceNotice({ voice }: { voice: VoiceConversation }) {
           {aside.words
             ? <button type="button" className="btn btn-sm" onClick={() => voice.asideKeep(aside.id)}>Add to draft</button>
             : <button type="button" className="btn btn-sm" onClick={() => voice.asideRetry(aside.id)}>Try again</button>}
-          <button type="button" className="btn btn-sm" onClick={() => voice.asideDismiss(aside.id)}>Dismiss</button>
+          <NoticeClose onClose={() => voice.asideDismiss(aside.id)} />
         </div>
       ))}
     </>

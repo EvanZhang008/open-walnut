@@ -27,7 +27,7 @@ const OWNERS: Record<string, { owner: string; teardown: RegExp }> = {
   },
   'web/src/voice/voice-mic.ts': {
     owner: 'web/src/hooks/useVoiceConversation.ts',
-    teardown: /return \(\) => stop\(\);\s*\}, \[sessionId, stop\]\);/,
+    teardown: /return \(\) => close\(false\);\s*\}, \[sessionId, close\]\);/,
   },
   'web/src/components/chat/camera/useClipRecorder.ts': {
     owner: 'web/src/components/chat/camera/useClipRecorder.ts',
