@@ -20,6 +20,7 @@ import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
 import { holdsWords, sameEnd, twoTurns } from '../../../../src/core/org/one-reply';
 import { earlierHeadFor, notesIn, splitEarlier } from '../../../../src/core/org/thread-reply-view';
 import { hisOwnAct, isAnswerToHim, type ThreadReply } from '../../../../src/core/org/thread-requests';
+import { replyOfSummary } from '../../../../src/core/org/thread-one-wording';
 import { isOpenerCopy } from '../../../../src/core/org/thread-message-fields';
 import { asksNow } from './decision-ended';
 import { ownPart, storedOwn } from './request-runs';
@@ -39,7 +40,7 @@ export const openerBoxOf = (b: CardBoxes<OrgThreadMessage>): Box | undefined => 
 
 export function withMoreAnswers(boxes: CardBoxes<OrgThreadMessage>, t: OrgThread, stored: ReturnType<typeof storedOwn> = storedOwn(!!boxes.decision)): CardBoxes<OrgThreadMessage> {
   const byId = new Map((t.messages as readonly Msg[]).map((m) => [m.id, m]));
-  const opener = t.opener as { replies?: ThreadReply[] } | undefined;
+  const opener = t.opener as { replies?: ThreadReply[] } | undefined, summary = replyOfSummary(t);
   const all = [...(boxes.decision ? [boxes.decision] : []), ...boxes.earlier, ...boxes.open];
   const drawn = all.flatMap((b) => (b.text?.trim() ? [b.text] : []));
   const said: Array<{ b: Box; text: string; words: string; at: string }> = [], byWords = new Map<string, typeof said>();
@@ -52,7 +53,7 @@ export function withMoreAnswers(boxes: CardBoxes<OrgThreadMessage>, t: OrgThread
   // are not this reply, nor is an older note at the end of an update of that moment, nor a first post that says more: its key does not read this
   // (2026-12-26: one he had not read, under his eighth message, was drawn nowhere but in the first post).
   const another = (d: (typeof said)[number], b: Box, r: ThreadReply, k: string): boolean => d.b !== b
-    && (!d.b.messages.length ? (!!d.at && !sameEnd(d.at, r.at)) || (d.b.kind === 'opener' && r.kind !== 'ask' && d.words !== k) || (d.b.kind === 'update' && !within(ownPart(d.text), ownPart(r.text) || r.ask?.trim() || '')) : !sameEnd(d.at, r.at) || d.b.messages.some((m) => byId.get(m.id)?.replies?.some((y) => flat(ownPart(y.text)) === d.words && (d.words !== k || twoTurns(y, r)))));
+    && (!d.b.messages.length ? (!!d.at && !sameEnd(d.at, r.at) && !(d.b.kind === 'update' && r === summary && d.words === k)) || (d.b.kind === 'opener' && r.kind !== 'ask' && d.words !== k) || (d.b.kind === 'update' && !within(ownPart(d.text), ownPart(r.text) || r.ask?.trim() || '')) : !sameEnd(d.at, r.at) || d.b.messages.some((m) => byId.get(m.id)?.replies?.some((y) => flat(ownPart(y.text)) === d.words && (d.words !== k || twoTurns(y, r)))));
   const stands = (b: Box, r: ThreadReply, text: string): boolean => {
     const k = flat(text), here = (d: (typeof said)[number]): boolean => !another(d, b, r, k);
     // The very words first: the look inside longer ones is the slow part.
