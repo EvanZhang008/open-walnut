@@ -468,6 +468,8 @@ struct OrgThreadBoxRow: View {
         switch box.kind {
         // A summary a newer one replaced: the node's earlier update, never a part of another box.
         case .update where box.history: return "AI\u{2019}s earlier update"
+        // A question he answered keeps the name it was asked under.
+        case .update where question != nil: return "AI asks"
         case .update: return "AI\u{2019}s update"
         case .opener: return OrgThreadModel.openedThis(thread.opener, by: name)
         case .answer where box.messages.isEmpty && box.named != nil: return "AI\u{2019}s reply"
