@@ -226,6 +226,10 @@ export interface FallbackContext {
   handedOn?: EnvelopeHandedOn[];
   /** The message never reached the target, for this reason (its row was parked): said instead of any quote. */
   notDelivered?: string;
+  /** The message is dropped now: its words go back to the asker, who decides. */
+  dropped?: { text?: string };
+  /** The message's own id, for the ledger's `told` (else the request's). */
+  messageId?: string;
   /** Collects the notices instead of sending each (the deadline sweep: one message per asker, NoticeBatch). */
   batch?: NoticeBatch;
 }
@@ -451,7 +455,7 @@ async function mayQuoteTarget(request: SessionRequest): Promise<boolean> {
   }
 }
 
-async function askerTaskIsComplete(fromSessionId: string): Promise<boolean> {
+export async function askerTaskIsComplete(fromSessionId: string): Promise<boolean> {
   try {
     const { getSessionByClaudeId } = await import('../session-tracker.js');
     const taskId = (await getSessionByClaudeId(fromSessionId))?.taskId;
@@ -613,8 +617,25 @@ export async function notifyRequesterGroup(
  * or still queued) and whose message then stopped waiting on its folder (folder-wait.ts
  * endFolderWaits): the asker hears once that it was not delivered after all.
  */
-export async function notifyFolderWaitEnded(request: SessionRequest, why: string): Promise<boolean> {
-  return deliverSettled(request, [], { why, stillQueued: false }, 'error', {});
+export async function notifyFolderWaitEnded(request: SessionRequest, why: string, context: Pick<FallbackContext, 'dropped' | 'messageId'> = {}): Promise<boolean> {
+  return deliverSettled(request, [], { why, stillQueued: false }, 'error', context);
+}
+
+/**
+ * The ledger's `told` of a notice that a message did not reach its target: written where the notice
+ * goes, so no caller can leave it out (2026-12-24: the end of a folder's wait told an asker and wrote
+ * nothing, and the audit read the message as dropped in silence).
+ */
+function recordAskersTold(rows: readonly SessionRequest[], u: { why: string; stillQueued: boolean }, context: FallbackContext): void {
+  void import('./delivery-ledger.js').then(({ recordSenderTold }) => {
+    for (const r of rows) {
+      const id = (rows.length === 1 ? context.messageId : undefined) ?? r.messageId;
+      if (id) void recordSenderTold({
+        id, told: r.fromSessionId, via: context.dropped ? 'void' : 'request', ...(r.toSessionId ? { sessionId: r.toSessionId } : {}), ...(r.toTaskId ? { taskId: r.toTaskId } : {}),
+        why: `its request ${r.id} was answered: ${u.stillQueued ? 'not delivered yet' : 'not delivered'}: ${u.why}`,
+      });
+    }
+  }).catch(() => {});
 }
 
 /** The notice of requests already settled: `request` is its subject, `also` the others of the same asker and edge. */
@@ -673,8 +694,9 @@ async function deliverSettled(
     if (undelivered) {
       const text = buildUndeliveredNotification(settled, {
         title: targetTitle, sessionId: request.toSessionId, taskId: request.toTaskId,
-      }, undelivered.why, undelivered.stillQueued, alsoUnanswered);
+      }, undelivered.why, undelivered.stillQueued, alsoUnanswered, context.dropped);
       if (context.batch) {
+        recordAskersTold([request, ...also], undelivered, context);
         context.batch.add({ origin, text, hold: false, requestIds: [request.id, ...also.map((r) => r.id)] });
         return true;
       }
@@ -686,6 +708,7 @@ async function deliverSettled(
         requestId: request.id, alsoRequestIds: also.map((r) => r.id), fromSessionId: request.fromSessionId, toSessionId: origin.claudeSessionId,
         outcome, delivery, stillQueued: undelivered.stillQueued, why: undelivered.why.slice(0, 200),
       });
+      recordAskersTold([request, ...also], undelivered, context);
       return true;
     }
     // Where the work went, when the target handed it on (request-handoff.ts).

@@ -21,6 +21,7 @@ import { STEP_MEANING } from '../../../src/core/sessions/undelivered-tell.js'
 import { parkMeansNeverRan } from '../../../src/core/sessions/undelivered-requests.js'
 import { HOST_REFUSED_REASON } from '../../../src/providers/host-judged-send.js'
 import { HOLD_REASONS } from '../../../src/core/relay-fates.js'
+import { callsOf } from '../../helpers/source-calls.js'
 
 const ROOT = path.resolve(import.meta.dirname, '..', '..', '..')
 const read = (f: string) => fs.readFileSync(path.join(ROOT, f), 'utf-8')
@@ -63,7 +64,7 @@ describe('every ledger step has a meaning for the sender', () => {
 describe('the ledger hands every step to the teller', () => {
   it('one observer, called for each step once it is written, installed by the ledger\'s start', () => {
     const src = read('src/core/sessions/delivery-ledger.ts')
-    expect(src).toMatch(/await fsp\.appendFile\(fileOf\(row\.at\)[^\n]*\n\s*try \{ stepObserver\?\.\(row\); \}/)
+    expect(src).toMatch(/await fsp\.appendFile\(fileOf\(row\.at\)[^\n]*\n\s*try \{ stepObserver\?\.\(row, lost, fromHost\); \}/)
     expect(src).toContain('stepObserver = observeDeliveryStep;')
     // The only step not written (so not told) is the second report of one park.
     const body = src.slice(src.indexOf('export function recordDelivery('), src.indexOf('export function recordQueuedRow('))
@@ -108,13 +109,34 @@ describe('the ledger hands every step to the teller', () => {
     // through its request (no tell is queued there: its asker's notice).
     expect(srcFiles().filter((f) => /step: 'told'/.test(read(f)))).toEqual(['src/core/sessions/delivery-ledger.ts'])
     expect([...new Set(sites('recordSenderTold\\(').map((s) => s.file))].sort()).toEqual([
-      'src/core/sessions/delivery-ledger.ts', 'src/core/sessions/held-notices-store.ts', 'src/core/sessions/undelivered-requests.ts', 'src/core/sessions/undelivered-tell.ts',
+      'src/core/sessions/delivery-ledger.ts', 'src/core/sessions/held-notices-store.ts', 'src/core/sessions/session-request-notify.ts',
     ])
+    // Every undelivered notice of a request is sent by deliverSettled, which writes it: no caller can leave it out
+    // (2026-12-24: the end of a folder's wait told the asker and wrote nothing).
+    const settled = read('src/core/sessions/session-request-notify.ts')
+    expect(sites('buildUndeliveredNotification\\(').map((s) => s.file).sort()).toEqual(['src/core/session-requests.ts', 'src/core/sessions/session-request-notify.ts'])
+    const branch = settled.slice(settled.indexOf('const text = buildUndeliveredNotification('), settled.indexOf('// Where the work went, when the target handed it on'))
+    expect(branch.match(/return true;/g)?.length).toBe(2)
+    expect(branch.match(/recordAskersTold\(\[request, \.\.\.also\]/g)?.length).toBe(2)
     // The hold's own tells never count as a row's park or void told (a note that rides a row later is told of it).
     const teller = read('src/core/sessions/undelivered-tell.ts')
     expect(teller).toMatch(/if \(l\.via === 'note-wait' \|\| l\.via === 'note-void'\) continue;/)
     const held = read('src/core/sessions/held-notices.ts')
     expect([...held.matchAll(/\}, \{ via: '(note-wait|note-void)', sessionId: sid \}\);/g)].map((m) => m[1]).sort()).toEqual(['note-void', 'note-wait'])
+  })
+
+  it('no message is dropped before its sender is told, with its words', () => {
+    // 2026-12-27: a message was dropped on its third day; its sender had to be told first, and was not.
+    const drops = sites("noteQueueExit\\([^)]*'dropped'")
+    expect(drops.map((s) => s.file), 'a new way to drop a queued message tells its sender first: tellBeforeDrop (undelivered-tell.ts)').toEqual(['src/core/sessions/delivery-retry.ts'])
+    const retry = read('src/core/sessions/delivery-retry.ts')
+    const fn = retry.slice(retry.indexOf('async function retireRows('), retry.indexOf('\n}\n', retry.indexOf('async function retireRows(')))
+    expect(fn.indexOf('await tellBeforeDrop(')).toBeGreaterThan(0)
+    expect(fn.indexOf('await tellBeforeDrop(')).toBeLessThan(fn.indexOf('await mutateStore('))
+    // Any other way out unsent (a Discard, a host's drop) carries the words with its step.
+    expect(read('src/core/session-queue-exits.ts')).toMatch(/left === 'removed' \|\| left === 'dropped' \? lostWordsOf\(before\.message/)
+    // A held note the hold drops gives its words back too.
+    expect(callsOf(read('src/core/sessions/held-notices.ts'), 'queueTell').filter((c) => /kind: 'dropped'/.test(c)).map((c) => /original: words/.test(c))).toEqual([true])
   })
 
   it('every way a queued "still waits" tell is taken back says so in the ledger (`untold`)', () => {

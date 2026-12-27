@@ -238,8 +238,10 @@ export async function discardQueued(sessionId: string, messageId: string, caller
     judge(here)
     return deleteMessage(sessionId, messageId, { discarded: true, exit: removalExit(caller) })
   }
+  // A person's click asks the host nothing more: the row as his panel last read it.
+  const rows = callerIsPerson(caller) ? lastRows.get(sessionId) : (await hostParkedRows(sessionId)).rows
+  const listed = rows?.find((r) => r.id === messageId)
   if (!callerIsPerson(caller)) {
-    const listed = (await hostParkedRows(sessionId)).rows.find((r) => r.id === messageId)
     if (!listed) return false
     judge(listed)
   }
@@ -248,7 +250,10 @@ export async function discardQueued(sessionId: string, messageId: string, caller
   // records it, and a reply row he deleted himself is withdrawn at once (org/thread-reply.ts).
   const exit = removalExit(caller)
   const { recordQueueExits } = await import('../session-queue-exits.js')
-  void recordQueueExits([{ step: 'removed', id: messageId, sessionId, ...(exit.why ? { why: exit.why } : {}), ...(exit.via ? { via: exit.via } : {}) }])
+  // Its words, for its sender: whichever of the two steps comes first tells.
+  const { lostWordsOf } = await import('./lost-words.js')
+  const lost = listed?.sentBy === 'agent' ? lostWordsOf(listed.message) : []
+  void recordQueueExits([{ step: 'removed', id: messageId, sessionId, ...(exit.why ? { why: exit.why } : {}), ...(exit.via ? { via: exit.via } : {}), ...(lost.length ? { lost } : {}) }])
   return true
 }
 

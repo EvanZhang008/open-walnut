@@ -500,6 +500,10 @@ export async function deliverLetterToOrigin(
     // delivery would only echo its own words back as a new message.
     if (human.by?.sessionId === sid) return { status: 'skipped', reason: 'answered_by_origin', sessionId: sid };
 
+    // Another task's answer: the ledger names it, so it hears of an answer dropped unread.
+    const sentBy = async (id: string | undefined) => {
+      if (human.by) (await import('../sessions/delivery-ledger.js')).recordEnvelopeSent(id, sid, text, 'peer', record.taskId);
+    };
     const { picturesHeader } = await import('../answer-pictures.js');
     const { oneCardOn } = await import('../org/one-card.js');
     const text = buildLetterDeliveryText(letter, { ...human, wordsLine: await oneCardOn() }, await picturesHeader(human.images));
@@ -520,6 +524,7 @@ export async function deliverLetterToOrigin(
         messageId: parked.id,
         pendingTool: record.pendingPermission.toolName ?? 'unknown',
       });
+      await sentBy(parked.id);
       return {
         status: 'deferred', reason: 'origin_awaiting_permission', sessionId: sid, messageId: parked.id,
       };
@@ -556,6 +561,7 @@ export async function deliverLetterToOrigin(
     log.notif.info('human-inbox: answer delivered to origin session', {
       letterId: letter.id, sessionId: sid, messageId,
     });
+    await sentBy(messageId);
     return { status: 'queued', sessionId: sid, ...(messageId ? { messageId } : {}) };
   } catch (err) {
     log.notif.error('human-inbox: delivery failed', {

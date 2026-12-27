@@ -23,6 +23,7 @@
  * target waited 15 minutes or 10 wait (hold-limits.ts QUIET_NOTE_BATCH); its sender is told when it
  * cannot go then (held-notices-sweep.ts deliverDueQuietNotes).
  */
+import { clipLostText } from './lost-words.js';
 import {
   DROP_TELL_KEY, FOLD_PARTS_MAX, HOLD_MAX_MS, QUIET_NOTE_KEY, batchDue, expiredByAge, fateOf, held, heldTellOf, metaOf, persist, queueTell, quietWatched, walnutsOwn,
   quietWaitWhyOf, recordFate, setFolded, setPushedOutHandler, slotOf, storeLoading, taken, takeTells, waitingNote, mergeOlder,
@@ -102,9 +103,11 @@ export function dropParts(sid: string, parts: readonly unknown[], why: string, n
     void import('./delivery-ledger.js').then((l) => l.recordDelivery({ step: 'dropped', id: m.mid, sessionId: sid, why, via: HOLD_DROP_VIA })).catch(() => {});
     log.session.info('held note dropped unread', { messageId: m.mid, sessionId: sid, fromSessionId: m.from, taskId: m.task, why });
     if (!m.from) continue;
+    const text = (p as { text?: unknown }).text;
+    const words = typeof text === 'string' ? clipLostText(text) : '';
     queueTell({
       kind: 'dropped', callerSid: m.from, op: 'task_send', taskId: m.task ?? '', reason: `${noteLabel(m)}: ${why}`,
-      at: now, tries: 0, mid: m.mid, ...(m.fromTask ? { fromTask: m.fromTask } : {}),
+      at: now, tries: 0, mid: m.mid, ...(words ? { original: words } : {}), ...(m.fromTask ? { fromTask: m.fromTask } : {}),
     }, { via: 'note-void', sessionId: sid });
     queued = true;
   }
@@ -123,10 +126,16 @@ export function dropParts(sid: string, parts: readonly unknown[], why: string, n
 export const TELL_CHOICE = 'Choose one now: send it again with task_send wake=true so its reader gets it at once, '
   + 'or hand it to your own lead (task_send to the task above you) if someone must act on it. Doing nothing leaves it unread.';
 /** The envelope's note on every tell: it asks the sender to act. */
+/** The note on a tell that puts an earlier one right: nothing to choose. */
+export const TELL_RIGHT_NOTE = 'a correction: nothing to choose, and nothing to send again';
 export const TELL_NOTE = 'your words did not reach their reader: a request to you, choose what happens to them';
 
 /** The rider outcome of each kind of tell (wake-policy.ts NOTICE_RIDES, history-walnut-riders.ts, iOS). */
 export const TELL_OUTCOME: Record<TellKind, string> = { dropped: 'note-dropped', waiting: 'note-held' };
+
+/** The most of their own words one notice gives back to a sender. */
+const TELL_WORDS_MAX = 12_000;
+const ELSEWHERE = '\n  (its words are in your own conversation, where you sent it)';
 
 /** What a held tell names of each note (PartMeta.told). */
 type ToldItem = NonNullable<PartMeta['told']>[number];
@@ -136,26 +145,39 @@ type ToldItem = NonNullable<PartMeta['told']>[number];
  * still wait past the max hold (`holdMinutes`). Re-rendered from the part's `told` when one of
  * them leaves it (forgetWaitingTells).
  */
-export function renderTell(list: readonly ToldItem[], holdMinutes: number): string {
-  const notice = (kind: TellKind, lines: string[]) => buildWalnutMessage({
+export function renderTell(all: readonly ToldItem[], holdMinutes: number): string {
+  // A drop and the word that it was not one, held together: only the newer is true.
+  const list = all.filter((t, i) => !(t.subject === 'message' && t.mid && all.some((u, j) => j > i && u.mid === t.mid && u.subject === 'message' && !!u.stays !== !!t.stays)));
+  const notice = (kind: TellKind, lines: string[], note = TELL_NOTE) => buildWalnutMessage({
     kind: 'notification',
-    attrs: { from: 'Walnut', outcome: TELL_OUTCOME[kind], note: TELL_NOTE },
-    body: [...lines, TELL_CHOICE].join('\n'),
+    attrs: { from: 'Walnut', outcome: TELL_OUTCOME[kind], note },
+    body: [...lines, ...(note === TELL_NOTE ? [TELL_CHOICE] : [])].join('\n'),
   });
-  const line = (t: ToldItem) => callerItemLine({ callerSid: t.callerSid, op: t.op ?? 'task_send', taskId: t.taskId, reason: t.reason });
+  // The words given back share one bound: a sender with many lost at once reads the first ones here.
+  let room = TELL_WORDS_MAX;
+  const words = (text: string): string => {
+    room -= text.length;
+    return room < 0 ? ELSEWHERE : `\n  What you sent:\n${text.replace(/^/gm, '  > ')}`;
+  };
+  const line = (t: ToldItem) => callerItemLine({ callerSid: t.callerSid, op: t.op ?? 'task_send', taskId: t.taskId, reason: t.reason })
+    + (t.original ? words(t.original) : '');
   const notes = list.filter((t) => t.subject !== 'message');
   const dropped = notes.filter((t) => (t.kind ?? 'dropped') === 'dropped');
   const waiting = notes.filter((t) => t.kind === 'waiting');
   const out: string[] = [];
   // Messages of the sender's set aside or voided unsent (sessions/undelivered-tell.ts): each line says what next.
   const voided = list.filter((t) => t.subject === 'message' && (t.kind ?? 'dropped') === 'dropped');
-  const aside = list.filter((t) => t.subject === 'message' && t.kind === 'waiting');
+  const aside = list.filter((t) => t.subject === 'message' && t.kind === 'waiting' && !t.stays);
+  const right = list.filter((t) => t.stays);
+  if (right.length) {
+    out.push(notice('waiting', [`${right.length === 1 ? 'A message' : `${right.length} messages`} you sent still ${right.length === 1 ? 'goes' : 'go'} out:`, ...right.map(line)], TELL_RIGHT_NOTE));
+  }
   if (voided.length) {
     const one = voided.length === 1;
     out.push(notice('dropped', [
       `${one ? 'A message' : `${voided.length} messages`} you sent ${one ? 'was' : 'were'} NOT delivered, and ${one ? 'it' : 'they'} will not be:`,
-      ...voided.map(line),
-      'Correct anything you said on the belief that it arrived; a task that is closed now takes it once it is open again, else send it to whoever does that work now.',
+      ...voided.map((t) => line(t) + (t.original ? '' : ELSEWHERE)),
+      'If it no longer matters, or you already sent it again, let it go. Correct anything you said on the belief that it arrived; a task that is closed now takes it once it is open again, else send it to whoever does that work now.',
     ]));
   }
   if (aside.length) {
@@ -191,6 +213,7 @@ export function renderTell(list: readonly ToldItem[], holdMinutes: number): stri
 export function forgetWaitingTells(mids: readonly string[]): boolean {
   if (!mids.length) return false;
   const gone = new Set(mids);
+  const stale = (t: ToldItem) => !!t && t.kind === 'waiting' && !t.stays && !!t.mid && gone.has(t.mid);
   let changed = false;
   const back: string[] = [];
   for (const [sid, slot] of held) {
@@ -201,9 +224,9 @@ export function forgetWaitingTells(mids: readonly string[]): boolean {
     for (const p of h.parts) {
       const m = metaOf(p) as PartMeta & { text?: string; minutes?: number };
       const told = m.told ?? [];
-      const keep = told.filter((t) => !(t && t.kind === 'waiting' && t.mid && gone.has(t.mid)));
+      const keep = told.filter((t) => !stale(t));
       if (keep.length === told.length) { parts.push(p); continue; }
-      for (const t of told) if (t && t.kind === 'waiting' && t.mid && gone.has(t.mid)) back.push(t.mid);
+      for (const t of told) if (stale(t)) back.push(t.mid!);
       touched = true;
       if (!keep.length) continue;
       m.told = keep;

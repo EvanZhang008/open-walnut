@@ -1779,6 +1779,8 @@ async function replyOnce(
           taskId: origin.taskId, messageId: deliveryId, fromLeader,
           ...(input.liveOnly ? { liveOnly: input.liveOnly } : {}),
         }));
+        const { recordEnvelopeSent } = await import('./delivery-ledger.js');
+        recordEnvelopeSent(messageId, origin.claudeSessionId, answerText(), answerSource, origin.taskId);
       } finally {
         // Delivered, or failed in front of the replier (which sends again): owed no more either way.
         if (owed) await clearReplyOutbox(id, deliveryId).catch(() => {});

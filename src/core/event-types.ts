@@ -560,7 +560,9 @@ export interface SessionQueueLeftEvent {
    * line from a park), `parked` (set aside where it is, with why; `via: wait` for a hold on its own
    * clock). Read only for the ids in messageIds. An older leader skips a step it does not know.
    */
-  exits: Record<string, { step: 'removed' | 'dropped' | 'read' | 'written' | 'queued' | 'parked'; why?: string; via?: string }>;
+  exits: Record<string, { step: 'removed' | 'dropped' | 'read' | 'written' | 'queued' | 'parked'; why?: string; via?: string;
+    /** removed, dropped: who sent the words that left unsent, and the words (sessions/lost-words.ts); an older host sends none. */
+    lost?: Array<{ from?: string; fromTask?: string; title?: string; requestId?: string; note?: true; text: string }> }>;
 }
 
 export interface SessionBatchCompletedEvent {

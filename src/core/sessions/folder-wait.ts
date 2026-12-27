@@ -322,8 +322,8 @@ export async function endFolderWaits(sessionId: string, why: string, ids?: reado
     if (!id) continue
     try {
       const request = await getSessionRequest(id)
-      if (request?.status === 'pending') await notifyRequesterFallback(request, 'error', { notDelivered: why })
-      else if (request?.status === 'expired') await notifyFolderWaitEnded(request, why)
+      if (request?.status === 'pending') await notifyRequesterFallback(request, 'error', { notDelivered: why, messageId: row.id })
+      else if (request?.status === 'expired') await notifyFolderWaitEnded(request, why, { messageId: row.id })
     } catch (err) {
       log.session.warn('folder wait ended: telling the asker failed', { sessionId, messageId: row.id, requestId: id, error: err instanceof Error ? err.message : String(err) })
     }

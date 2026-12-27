@@ -28,12 +28,13 @@
  * and its sender told (2026-11-23, the Reflection audit: a note to a task that completed without
  * ever reading it) (held-notices-sweep.ts deliverDueQuietNotes).
  */
+import { QUIET_NOTES_OUTCOME, noteHead, quoteLine } from './quiet-note-words.js';
 import { buildWalnutMessage } from '../peers/walnut-message-tag.js';
 import { holdFoldedNotice, noteKnown } from './held-notices.js';
 import { QUIET_NOTE_KEY, WHOLE_HELD_MAX_BYTES, keptWhole, storeLoading, storeOpened, wholeBytesHeld } from './held-notices-store.js';
 
 /** The rider outcome (lib/history-walnut-riders.ts RIDER_NOTICE_OUTCOMES, iOS riderOutcomes). */
-export const QUIET_NOTES_OUTCOME = 'quiet-notes';
+export { QUIET_NOTES_OUTCOME };
 const NOTE = 'notes that asked for no reply, held instead of starting a turn each: not a request';
 
 /** A script's note that says it needs no answer: its last sentence says so. */
@@ -76,10 +77,6 @@ export interface QuietNotePart {
   whole?: boolean;
 }
 
-function hhmm(ms: number): string {
-  return `${new Date(ms).toISOString().slice(11, 16)} UTC`;
-}
-
 /** A sentence this long said again is a repeat; a short one ("Done.") is news in its own note. */
 const REPEAT_MIN = 16;
 /** The most of one note's words a held notice keeps (a `whole` note is kept as sent). */
@@ -106,11 +103,11 @@ function quotedLines(p: QuietNotePart, said: Set<string>): string[] {
     const chars = [...p.text];
     const cutBefore = p.whole === undefined && chars.length === QUIET_NOTE_TEXT_MAX + 1;
     const text = cutBefore ? `${chars.slice(0, QUIET_NOTE_TEXT_MAX).join('')}…` : p.text;
-    const lines = text.split('\n').map((l) => (l ? `> ${l}` : '>'));
+    const lines = text.split('\n').map(quoteLine);
     return cutBefore ? [...lines, `(cut to ${QUIET_NOTE_TEXT_MAX} characters when it was held, by an earlier Walnut that did not keep notes whole)`] : lines;
   }
   const text = [...p.text].length > QUIET_NOTE_TEXT_MAX ? `${[...p.text].slice(0, QUIET_NOTE_TEXT_MAX).join('')}…` : p.text;
-  return text.split('\n').map((l) => freshSentences(l, said)).filter((l) => l.trim()).map((l) => `> ${l}`);
+  return text.split('\n').map((l) => freshSentences(l, said)).filter((l) => l.trim()).map(quoteLine);
 }
 
 /**
@@ -122,8 +119,7 @@ export function renderQuietNotes(from: string, parts: readonly QuietNotePart[], 
   const said = new Set<string>();
   const blocks = parts.map((p) => {
     const lines = quotedLines(p, said);
-    const head = `${hhmm(p.at)}${p.title ? ` · ${p.title.replace(/\s+/g, ' ').trim()}` : ''}`;
-    return [head, ...lines].join('\n');
+    return [noteHead(p.at, p.title), ...lines].join('\n');
   });
   const count = parts.length === 1 ? 'A note' : `${parts.length} notes`;
   return buildWalnutMessage({

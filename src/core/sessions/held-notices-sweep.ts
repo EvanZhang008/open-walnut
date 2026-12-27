@@ -329,7 +329,7 @@ export async function flushDropTells(now = Date.now()): Promise<number> {
       // It names the notes it tells of: dropped in turn (this session gone too), their fates say so.
       const notes = list.map((t) => ({
         callerSid: t.callerSid, op: t.op, reason: t.reason, taskId: t.taskId, kind: t.kind ?? 'dropped' as TellKind,
-        ...(t.mid ? { mid: t.mid } : {}), ...(t.fromTask ? { fromTask: t.fromTask } : {}), ...(t.subject ? { subject: t.subject } : {}),
+        ...(t.mid ? { mid: t.mid } : {}), ...(t.fromTask ? { fromTask: t.fromTask } : {}), ...(t.subject ? { subject: t.subject } : {}), ...(t.original ? { original: t.original } : {}), ...(t.stays ? { stays: t.stays } : {}),
       }));
       const text = renderTell(notes, minutes);
       const task = list.find((t) => t.fromTask)?.fromTask;

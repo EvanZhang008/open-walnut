@@ -22,23 +22,27 @@ import type { QueuedMessage, QueueStore } from './session-queue-store.js';
 import { HOLD_REASONS } from './relay-fates.js';
 import { FOLDER_COMING_REASON } from './sessions/folder-gone-words.js';
 import type { SessionQueueLeftEvent } from './event-types.js';
+import { lostWordsOf, type LostWords } from './sessions/lost-words.js';
 
 /**
  * Where each row was, by id: its session, its status, why it was parked, and `transit` for a row on
  * its way between queues (session-queue-transit.ts: an engine switch's or a host hand's), kept under
- * the session it was taken from.
+ * the session it was taken from. `message`: an agent's
+ * words, for their sender when it leaves unsent; never a person's (he may have pasted an envelope).
  */
-export type RowPlaces = Map<string, { sid: string; status: QueuedMessage['status']; parkedReason?: string; transit?: 'switch' | 'host'; parkedAt?: string }>;
+export type RowPlaces = Map<string, { sid: string; status: QueuedMessage['status']; parkedReason?: string; transit?: 'switch' | 'host'; parkedAt?: string; message?: string }>;
+
+const agentWords = (m: QueuedMessage) => (m.sentBy === 'agent' ? { message: m.message } : {});
 
 export function placesOf(s: QueueStore): RowPlaces {
   const out: RowPlaces = new Map();
   for (const t of Object.values(s.transit ?? {})) {
-    for (const m of t.rows ?? []) out.set(m.id, { sid: t.from, status: m.status, transit: t.kind });
+    for (const m of t.rows ?? []) out.set(m.id, { sid: t.from, status: m.status, transit: t.kind, ...agentWords(m) });
   }
   // A row in a queue is where it is, whatever a transit also names.
   for (const [sid, rows] of Object.entries(s.queues)) {
     for (const m of rows ?? []) {
-      out.set(m.id, { sid, status: m.status, ...(m.parkedReason ? { parkedReason: m.parkedReason } : {}), ...(m.parkedAt ? { parkedAt: m.parkedAt } : {}) });
+      out.set(m.id, { sid, status: m.status, ...agentWords(m), ...(m.parkedReason ? { parkedReason: m.parkedReason } : {}), ...(m.parkedAt ? { parkedAt: m.parkedAt } : {}) });
     }
   }
   return out;
@@ -47,7 +51,7 @@ export function placesOf(s: QueueStore): RowPlaces {
 /** `silent`: the way out says nothing of it (a host giving back a line its leader delivers itself). */
 export type ExitStep = 'removed' | 'dropped' | 'read' | 'written' | 'silent';
 export type ExitNote = { step: ExitStep; why?: string; via?: string };
-export interface QueueExit { step: Exclude<ExitStep, 'silent'> | 'queued' | 'parked'; id: string; sessionId: string; why?: string; via?: string }
+export interface QueueExit { step: Exclude<ExitStep, 'silent'> | 'queued' | 'parked'; id: string; sessionId: string; why?: string; via?: string; lost?: LostWords[] }
 
 /** The ledger's `via` of a park that goes by itself: a hold on its own clock (relay-fates.ts HOLD_REASONS), or a wait for a folder Walnut is bringing back. */
 export const PARK_WAIT_VIA = 'wait';
@@ -86,7 +90,10 @@ export function exitsBetween(was: RowPlaces, now: QueueStore): QueueExit[] {
     // In its delivery's hands, or a host hand its host took (the host records its steps): not an exit here.
     if (!step && (before.status === 'processing' || before.transit === 'host')) continue;
     const what = before.status === 'parked' && before.parkedReason ? `parked: ${before.parkedReason}` : before.status;
-    out.push({ step: step?.step ?? 'removed', id, sessionId: before.sid, why: (step?.why ?? `left the queue unsent (it was ${what})`).slice(0, 200), ...(step?.via ? { via: step.via } : {}) });
+    const left = step?.step ?? 'removed';
+    // Out unsent: who sent it and its words go with the step, as the row is gone (undelivered-tell.ts).
+    const lost = left === 'removed' || left === 'dropped' ? lostWordsOf(before.message ?? '') : [];
+    out.push({ step: left, id, sessionId: before.sid, why: (step?.why ?? `left the queue unsent (it was ${what})`).slice(0, 200), ...(step?.via ? { via: step.via } : {}), ...(lost.length ? { lost } : {}) });
   }
   // A note for a row this write left where it was (a recheck under the lock kept it) is not for a later write.
   for (const id of [...named.keys()]) if (after.has(id)) named.delete(id);
@@ -121,7 +128,7 @@ export function recordQueueExits(exits: readonly QueueExit[]): Promise<void> {
   for (const e of exits) {
     const ev = bySession.get(e.sessionId) ?? { sessionId: e.sessionId, messageIds: [], exits: {} };
     ev.messageIds.push(e.id);
-    ev.exits[e.id] = { step: e.step, ...(e.why ? { why: e.why } : {}), ...(e.via ? { via: e.via } : {}) };
+    ev.exits[e.id] = { step: e.step, ...(e.why ? { why: e.why } : {}), ...(e.via ? { via: e.via } : {}), ...(e.lost ? { lost: e.lost } : {}) };
     bySession.set(e.sessionId, ev);
   }
   // Resolves once every event is out: the queue's write resolves its callers after that, so a

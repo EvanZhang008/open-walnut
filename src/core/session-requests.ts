@@ -1272,11 +1272,13 @@ export function buildUndeliveredNotification(
   stillQueued = false,
   /** Other requests of the same asker whose messages did not reach it either: one notice names them. */
   also?: ReadonlyArray<{ id: string; preview: string }>,
+  /** Walnut takes the message out of the queue: nothing sends it any more, so its words go back to the asker. */
+  dropped?: { text?: string },
 ): string {
   const next = target.taskId ? [`  walnut tools call task_get '{"id":"${target.taskId}"}'          # its task state`] : [];
   // Another process has the session open (the user's terminal, most often): the
   // task is in use, not broken, and the reason says so in plain words.
-  const held = isHeldElsewhereReason(why);
+  const held = !dropped && isHeldElsewhereReason(why);
   return buildWalnutMessage({
     kind: 'notification',
     attrs: {
@@ -1297,7 +1299,11 @@ export function buildUndeliveredNotification(
           : 'Your message was NOT DELIVERED: no turn ran on it in that session, so it has not read your request.',
       `Why: ${why.replace(/\s+/g, ' ').trim()}`,
       ...(kit.alsoLine(also, 'whose messages did not reach it either') ? [kit.alsoLine(also, 'whose messages did not reach it either') as string] : []),
-      held
+      ...(dropped?.text ? [`What you sent:\n${dropped.text}`] : []),
+      dropped
+        ? 'Walnut now takes it out of that session\'s queue, and nothing sends it after this. You decide, now: '
+          + 'if it still matters and you have not already sent it again, send it with task_send; if it does not, let it go.'
+        : held
         ? 'If you send it again yourself instead, it may run twice.'
         : stillQueued
           ? 'It goes out by itself once that session can take it.'

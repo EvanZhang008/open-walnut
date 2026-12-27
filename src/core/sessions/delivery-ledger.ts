@@ -39,6 +39,7 @@ import { log } from '../../logging/index.js';
 import { bus, EventNames, type BusEvent } from '../event-bus.js';
 import { eventData } from '../event-types.js';
 import { observeDeliveryStep, startUndeliveredTell } from './undelivered-tell.js';
+import { lostWordsOf, readLostWords, type LostWords } from './lost-words.js';
 import { TURN_ENDS_KEPT, TurnReads, turnCutShort, type TurnEnd, type TurnFailure } from './delivery-turns.js';
 import { isQuietTurn, quietTurnKind } from './quiet-turn.js';
 import { noteStartHasIt } from './voice-ack-hold.js';
@@ -134,7 +135,7 @@ export const SAME_PARK_MS = 15_000;
  * message set aside or voided unsent are told there (sessions/undelivered-tell.ts), so no way of
  * parking or dropping a message can skip telling them.
  */
-let stepObserver: ((line: DeliveryLine) => void) | null = null;
+let stepObserver: ((line: DeliveryLine, lost?: readonly LostWords[], fromHost?: boolean) => void) | null = null;
 
 /**
  * Two reports of one park: the same `via`, and the same reason (the batch-failure event's error text
@@ -147,8 +148,8 @@ function samePark(a: { why?: string; via?: string }, b: { why?: string; via?: st
   return x === y || (!!x && !!y && (x.startsWith(y) || y.startsWith(x)));
 }
 
-/** Append one step. Never throws; resolves once it is written (tests await it). */
-export function recordDelivery(line: Omit<DeliveryLine, 'at'> & { at?: string }): Promise<unknown> {
+/** Append one step (`lost`: the words that left unsent, handed to their sender's tell and never written here). Never throws; resolves once it is written (tests await it). */
+export function recordDelivery(line: Omit<DeliveryLine, 'at'> & { at?: string }, lost?: readonly LostWords[], fromHost = false): Promise<unknown> {
   const row: DeliveryLine = { at: line.at ?? new Date().toISOString(), ...line } as DeliveryLine;
   if (row.title) row.title = row.title.replace(/\s+/g, ' ').slice(0, 120);
   if (row.id) {
@@ -160,7 +161,7 @@ export function recordDelivery(line: Omit<DeliveryLine, 'at'> & { at?: string })
     lastStep.delete(row.id);
     lastStep.set(row.id, { step: row.step, at, ...(row.why ? { why: row.why } : {}), ...(row.via ? { via: row.via } : {}) });
   }
-  return inOrder(row.step, () => append(row), row.id);
+  return inOrder(row.step, () => append(row, lost, fromHost), row.id);
 }
 
 /** One write of the ledger, after every write asked before it. */
@@ -169,7 +170,7 @@ function inOrder(step: DeliveryStep | 'turn end' | 'seed', write: () => Promise<
   return chain;
 }
 
-async function append(row: DeliveryLine): Promise<void> {
+async function append(row: DeliveryLine, lost?: readonly LostWords[], fromHost = false): Promise<void> {
   if (!row.taskId && row.sessionId && taskOfSession) {
     const taskId = await taskOf(row.sessionId);
     if (taskId) row.taskId = taskId;
@@ -177,7 +178,7 @@ async function append(row: DeliveryLine): Promise<void> {
   turns.note(row);
   await fsp.mkdir(DELIVERY_LEDGER_DIR(), { recursive: true });
   await fsp.appendFile(fileOf(row.at), `${JSON.stringify(row)}\n`, 'utf-8');
-  try { stepObserver?.(row); } catch { /* best effort */ }
+  try { stepObserver?.(row, lost, fromHost); } catch { /* best effort */ }
 }
 
 /** Which messages the turn running in each session took, and which only failed turns read. */
@@ -220,6 +221,16 @@ export function recordSenderTold(t: { id: string; told: string; via: ToldVia; wh
     step: 'told', id: t.id, told: t.told, via: t.via, why: t.why.replace(/\s+/g, ' ').slice(0, 200),
     ...(t.sessionId ? { sessionId: t.sessionId } : {}), ...(t.taskId ? { taskId: t.taskId } : {}),
   });
+}
+
+/**
+ * The `sent` step of a session's message that task_send does not write (a reply, a task's answer to a
+ * letter), read from the envelope it goes in: without it nobody could say who sent a row a host drops.
+ */
+export function recordEnvelopeSent(id: string | undefined, sessionId: string, text: string, source: string, taskId?: string): void {
+  const by = lostWordsOf(text).find((l) => l.from);
+  if (!id || !by) return;
+  void recordDelivery({ step: 'sent', id, sessionId, from: by.from, source, ...(taskId ? { taskId } : {}), ...(by.fromTask ? { fromTaskId: by.fromTask } : {}), ...(by.title ? { title: by.title } : {}) });
 }
 
 /**
@@ -323,7 +334,7 @@ export function onDeliveryEvent(event: BusEvent): Promise<unknown> | undefined {
         return [recordDelivery({
           at, step: e.step, id, sessionId: d.sessionId,
           ...(typeof e.why === 'string' ? { why: e.why.slice(0, 200) } : {}), ...(typeof e.via === 'string' ? { via: e.via.slice(0, 40) } : {}),
-        })];
+        }, readLostWords(e.lost), event.source === 'host-channel')];
       }));
     }
     case EventNames.SESSION_QUEUED_CANCELLED: {
@@ -521,6 +532,27 @@ export async function readDeliveryLines(days = 3, nowMs = Date.now()): Promise<D
       // Never a long parse on the event loop: other requests go between chunks.
       if (++n % 500 === 0) await new Promise((r) => setImmediate(r));
     }
+  }
+  return out;
+}
+
+/** Every line of the days the ledger keeps that names one of `ids`, oldest first: a look back past what the teller holds. */
+export async function readDeliveryLinesOf(ids: ReadonlySet<string>, nowMs = Date.now()): Promise<DeliveryLine[]> {
+  const out: DeliveryLine[] = [];
+  for (let i = DELIVERY_KEEP_DAYS - 1; i >= 0; i--) {
+    const day = new Date(nowMs - i * 24 * 3600_000).toISOString().slice(0, 10);
+    const raw = await fsp.readFile(path.join(DELIVERY_LEDGER_DIR(), `${day}.ndjson`), 'utf-8').catch(() => '');
+    // Found by the id in the text, so a day is never parsed whole; other requests go between days.
+    for (const id of ids) {
+      for (let at = raw.indexOf(`"${id}"`); at !== -1; at = raw.indexOf(`"${id}"`, at + 1)) {
+        const start = raw.lastIndexOf('\n', at) + 1;
+        const end = raw.indexOf('\n', at);
+        try { out.push(JSON.parse(raw.slice(start, end === -1 ? undefined : end)) as DeliveryLine); } catch { /* a torn last line */ }
+        if (end === -1) break;
+        at = end;
+      }
+    }
+    await new Promise((r) => setImmediate(r));
   }
   return out;
 }

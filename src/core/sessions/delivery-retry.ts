@@ -267,10 +267,9 @@ export async function personWaitRule(sessionId: string): Promise<PersonWaitRule 
  * in use, is retired once the message is as old as Walnut's own held notices live
  * (SET_ASIDE_RETIRE_MS, 3 days), and at least RETIRE_AFTER_MS after its park. No person retries an
  * agent's note days later: before this such rows waited for good (2026-12-11, delivery.stuck: four
- * agent notes to two open tasks whose folders were gone had waited 18 and 21 days). Its sender was
- * told when it was parked (undelivered-tell.ts), and its request settles in the same write
- * (setFate); a server restarted since may not tell the `dropped` step again (that teller reads back
- * two days). A person's own words stay, and so does a row a Stop set aside: each waits in its chat
+ * agent notes to two open tasks whose folders were gone had waited 18 and 21 days). Its sender is told
+ * before it goes, with its words (undelivered-tell.ts tellBeforeDrop), whatever its park told, and its
+ * request settles in the same write (setFate). A person's own words stay, and so does a row a Stop set aside: each waits in its chat
  * with Retry and Discard (delivery-stuck.ts lists them as spared).
  */
 export const SET_ASIDE_RETIRE_MS = HOLD_MAX_MS;
@@ -301,15 +300,25 @@ async function retireRows(sessionId: string, rows: QueuedMessage[], now: number)
   const why = alone
     ? `${alone.why}, so nothing waits on it`
     : `no clock of Walnut's sends it and nobody retried it in ${Math.round(SET_ASIDE_RETIRE_MS / 86_400_000)} days`;
-  const ids = new Set(rows.filter(due).map((r) => r.id));
+  if (!rows.some(due)) return [];
+  // Read again: this lap's copy may be minutes old, and a sender told of a drop acts on it.
+  const going = ((await readQueueFileFresh()).queues[sessionId] ?? []).filter(due);
+  if (going.length === 0) return [];
+  // Its sender hears it first, with its own words, and decides: a row whose sender could not be told stays.
+  const { keptAfterTell, tellBeforeDrop } = await import('./undelivered-tell.js');
+  const ids = await tellBeforeDrop(sessionId, going, `not delivered: ${why}`, ownOnly);
   if (ids.size === 0) return [];
   const { noteQueueExit } = await import('../session-queue-exits.js');
   const { fateOf, setFate } = await import('../relay-fates.js');
+  let kept: string[] = [];
   const gone = await mutateStore((s) => {
     const queue = s.queues[sessionId];
+    kept = [];
     if (!queue) return [];
     // Read again under the lock: only a row still parked by an agent and still due goes.
     const out = queue.filter((m) => ids.has(m.id) && due(m)).map((m) => m.id);
+    // Told, and still here after all (a Retry came in between); one a person discarded meanwhile is gone as told.
+    kept = queue.filter((m) => ids.has(m.id) && !out.includes(m.id)).map((m) => m.id);
     if (out.length === 0) return out;
     for (const m of queue) {
       if (out.includes(m.id)) noteQueueExit(m.id, 'dropped', { why: `not delivered: ${why} (it was parked: ${m.parkedReason ?? 'no reason kept'})` });
@@ -319,6 +328,7 @@ async function retireRows(sessionId: string, rows: QueuedMessage[], now: number)
     for (const id of out) if (fateOf(s, id)) setFate(s, id, 'removed');
     return out;
   });
+  keptAfterTell(sessionId, kept);
   if (gone.length > 0) log.session.info('parked messages retired: nothing delivers them', { sessionId, why, messageIds: gone });
   return gone;
 }

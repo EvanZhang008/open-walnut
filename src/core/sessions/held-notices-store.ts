@@ -8,7 +8,7 @@
  *   { version: 1,
  *     sessions: { <session id>: { <key>: { text, at, whileOpen?, parts?, dropped?, partsAt? } } },
  *     fates:    { <message id>: { state: 'delivered' | 'dropped', at, sid, why?, row? } },
- *     tells?:   [ { callerSid, op, taskId, reason, at, tries, mid?, fromTask?, kind?, subject? } ] }   (senders still to be told)
+ *     tells?:   [ { callerSid, op, taskId, reason, at, tries, mid?, fromTask?, kind?, subject?, original? } ] }   (senders still to be told)
  * Only the server opens it (openStore, at boot on the leader): a process that never opened it
  * keeps its notices in memory as before and never writes the file. A missing file, or one in a
  * shape this version does not read (an older or a newer release's, set aside first), reads as empty.
@@ -155,6 +155,10 @@ export interface DropTell {
    * or still holds.
    */
   subject?: 'message';
+  /** It puts an earlier tell right, so it is said even once the message is delivered (never taken back). */
+  stays?: true;
+  /** `dropped`: the sender's own words, given back with the tell (lost-words.ts). */
+  original?: string;
 }
 
 /**
@@ -537,7 +541,7 @@ export function queueTell(t: DropTell & { mid: string }, told: ToldStep): void {
  */
 export function forgetQueuedTells(mids: readonly string[]): boolean {
   const gone = new Set(mids);
-  const taken = (t: DropTell) => t.subject === 'message' && t.kind === 'waiting' && !!t.mid && gone.has(t.mid);
+  const taken = (t: DropTell) => t.subject === 'message' && t.kind === 'waiting' && !t.stays && !!t.mid && gone.has(t.mid);
   const back = tells.filter(taken).map((t) => t.mid!);
   if (!back.length) return false;
   tells.splice(0, tells.length, ...tells.filter((t) => !taken(t)));
@@ -690,6 +694,8 @@ function validTell(v: unknown): DropTell | null {
     ...(typeof t.fromTask === 'string' ? { fromTask: t.fromTask } : {}),
     ...(t.kind === 'waiting' || t.kind === 'dropped' ? { kind: t.kind } : {}),
     ...(t.subject === 'message' ? { subject: 'message' as const } : {}),
+    ...(t.stays === true ? { stays: true as const } : {}),
+    ...(typeof t.original === 'string' ? { original: t.original } : {}),
   };
 }
 

@@ -16,10 +16,15 @@
  *              park on a gone folder that comes back by itself are told only if still set aside
  *              WAIT_TELL_MS later (2026-11-24: a 21-second folder wait told "not delivered" made its
  *              sender resend).
- *   voided     `dropped`, `removed`, `cancelled`: told at once, "not delivered, and it will not be".
+ *   voided     `dropped`, `removed`, `cancelled`: told at once, "not delivered, and it will not be",
+ *              with the message's own words (a cancel gave them back to the person who stopped it), so
+ *              its sender decides: send it again or let it go. Told
+ *              even when its park was told before. A message Walnut itself retires is told BEFORE it
+ *              leaves the queue (tellBeforeDrop): not told, it stays (2026-12-27, the user's rule).
  *              A note the hold dropped itself (`via: hold`) is told by the hold (held-notices.ts
  *              dropParts), never twice.
- * A message's sender is its `sent` or `held` step's session; the notes that rode it (`carried`)
+ * A message's sender is its `sent` or `held` step's session, looked for in all the days the ledger
+ * keeps (recall) and then in the row's own words (lost-words.ts); the notes that rode it (`carried`)
  * share its fate, and their senders are told too. A peer's ask with an open request is answered
  * through the request (its asker's notice: session-request-notify.ts), never a second notice: a
  * void settles it as not delivered; a park on this server's queue for a reason that proves it never
@@ -33,6 +38,7 @@
 import { watchLoop } from '../watch-guard/loops.js';
 import { log } from '../../logging/index.js';
 import { homeWritesStopped } from '../../lib/leader-clocks.js';
+import { wordsOf, type LostWords } from './lost-words.js';
 import type { DeliveryLine, DeliveryStep } from './delivery-ledger.js';
 
 /** What each ledger step means for a message's sender. */
@@ -60,13 +66,14 @@ interface Known {
   origin?: DeliveryLine;
   /** Its newest step that says where it is (not `sent`, not bookkeeping). */
   last?: DeliveryLine;
-  /** Written or read: it reached its session, so a later exit is no "not delivered". */
-  delivered?: true;
+  /**
+   * It reached its session, so a later exit is no "not delivered". `written` alone proves nothing once
+   * the queue has the row back (its process ended with the line unread): only `read` is final.
+   */
+  delivered?: 'written' | 'read';
   /** Its sender was told of a park / a void. */
   toldPark?: true;
   toldVoid?: true;
-  /** Its ask was answered "not delivered yet" (a park the clock retries): a void must say it after all. */
-  requestYet?: true;
   /** Held notes that rode it. */
   riders?: Set<string>;
 }
@@ -112,11 +119,13 @@ function index(l: DeliveryLine): void {
       if (l.via === 'note-wait' || l.via === 'note-void') continue;
       if (l.via === 'void') k.toldVoid = true;
       else k.toldPark = true;
-      if (l.via === 'request' && /not delivered yet/.test(l.why ?? '')) k.requestYet = true;
       continue;
     }
+    // A drop's tell taken back: the row was kept (keptAfterTell), so its next drop is told.
+    if (l.step === 'untold') delete k.toldVoid;
     if (l.step === 'untold' || l.step === 'marked') continue;
-    if (STEP_MEANING[l.step] === 'delivered') k.delivered = true;
+    if (STEP_MEANING[l.step] === 'delivered') k.delivered = l.step === 'read' || k.delivered === 'read' ? 'read' : 'written';
+    else if (k.delivered === 'written' && (l.step === 'queued' || l.step === 'parked' || l.step === 'failed')) delete k.delivered;
     // `sent` names who sent it, never where it is (as the ledger's own state reads it).
     if (l.step !== 'sent' && (!k.last || k.last.at <= l.at)) k.last = l;
   }
@@ -138,12 +147,12 @@ function load(): Promise<void> {
 }
 
 /** The ledger's step observer (installed by startDeliveryLedger). Never throws; steps are handled in order. */
-export function observeDeliveryStep(line: DeliveryLine): void {
+export function observeDeliveryStep(line: DeliveryLine, lost?: readonly LostWords[], fromHost = false): void {
   chain = chain.then(async () => {
     await load();
     const hadOrigin = !!(line.id && known.get(line.id)?.origin);
     index(line);
-    await act(line, hadOrigin);
+    await act(line, hadOrigin, lost, fromHost);
   }).catch((err) => log.session.warn('undelivered tell: a step could not be handled', {
     step: line.step, messageId: line.id, error: err instanceof Error ? err.message : String(err),
   }));
@@ -158,7 +167,106 @@ async function forgetNotYet(ids: readonly string[]): Promise<void> {
   if (held || queued) await store.persist();
 }
 
-async function act(line: DeliveryLine, hadOrigin = true): Promise<void> {
+/**
+ * What the ledger says of a message this teller holds nothing of: it was sent before the days read at
+ * boot (LOAD_DAYS), and a message is retired on its third day (2026-12-27: dropped, its sender unknown).
+ */
+async function recall(ids: readonly string[]): Promise<void> {
+  const look = async (some: readonly string[]) => {
+    const missing = some.filter((id) => !known.get(id)?.origin && !recalled.has(id));
+    if (!missing.length) return;
+    const { readDeliveryLinesOf } = await import('./delivery-ledger.js');
+    for (const l of await readDeliveryLinesOf(new Set(missing))) index(l);
+    // Each message is looked for once: a row no session sent has no `sent` step to find.
+    if (recalled.size > KNOWN_MAX) recalled.clear();
+    for (const id of missing) recalled.add(id);
+  };
+  await look(ids);
+  await look(ids.flatMap((id) => [...(known.get(id)?.riders ?? [])]));
+}
+const recalled = new Set<string>();
+
+/**
+ * Tell the senders of `rows`, which Walnut is about to drop from `sessionId`'s queue, BEFORE it does:
+ * the notice is on disk (in the sender's queue, or the tells' file) when this resolves. Returns the ids
+ * that may go: told, or with no session to tell. A row that could not be told stays for the next lap.
+ * `onHost`: a host keeps no ledger and no tells, so every row may go: its leader tells from the step,
+ * which carries the words (session-queue-exits.ts `lost`).
+ */
+export async function tellBeforeDrop(sessionId: string, rows: readonly Pick<Row, 'id' | 'message'>[], why: string, onHost: boolean): Promise<Set<string>> {
+  const may = new Set<string>();
+  if (onHost) return new Set(rows.map((r) => r.id));
+  const { lostWordsOf } = await import('./lost-words.js');
+  const next = chain.then(async () => {
+    await load();
+    await recall(rows.map((r) => r.id));
+    for (const row of rows) {
+      try {
+        const line: DeliveryLine = { at: new Date().toISOString(), step: 'dropped', id: row.id, sessionId, why };
+        await tellVoid(line, lostWordsOf(row.message));
+        may.add(row.id);
+      } catch (err) {
+        const k = known.get(row.id);
+        if (k) delete k.toldVoid;
+        log.session.warn('undelivered tell: a message about to be dropped stays: its sender could not be told', { messageId: row.id, sessionId, error: err instanceof Error ? err.message : String(err) });
+      }
+    }
+    // Not on disk (a full disk): they stay; the next lap finds them told and tries the write again.
+    if (may.size && !await (await import('./held-notices-store.js')).persist()) may.clear();
+  });
+  chain = next.catch(() => {});
+  await next;
+  return may;
+}
+
+/**
+ * Rows told as dropped that their queue kept after all (a person's Retry came in between): the sender
+ * hears that they go out, so it does not send them twice, and the next drop of one is told again.
+ */
+export function keptAfterTell(sessionId: string, ids: readonly string[]): void {
+  if (!ids.length) return;
+  chain = chain.then(async () => {
+    const [{ queueTell }, { flushTellsSoon }, { recordSenderUntold }] = await Promise.all([import('./held-notices-store.js'), import('./held-notices.js'), import('./delivery-ledger.js')]);
+    for (const id of ids) {
+      const k = known.get(id);
+      const from = k?.origin?.from;
+      if (!k?.toldVoid) continue;
+      delete k.toldVoid;
+      recordSenderUntold([id]);
+      if (!from || !SESSION_ID.test(from)) continue;
+      const line: DeliveryLine = { at: '', step: 'queued', id, sessionId };
+      queueTell({
+        kind: 'waiting', subject: 'message', stays: true, callerSid: from, op: 'task_send', taskId: k.origin?.taskId ?? '', at: Date.now(), tries: 0, mid: id,
+        reason: `${labelOf(id, k.origin!, line)}: a notice that it was dropped is wrong: it was retried at that moment. Do not send it again`,
+        ...(k.origin?.fromTaskId ? { fromTask: k.origin.fromTaskId } : {}),
+      }, { via: 'park', sessionId });
+    }
+    flushTellsSoon();
+  }).catch((err) => log.session.warn('undelivered tell: a kept message could not be put right with its sender', { sessionId, error: err instanceof Error ? err.message : String(err) }));
+}
+
+/** A message voided unsent: every sender in it hears it, with its words. The caller looked it up (recall). */
+async function tellVoid(line: DeliveryLine, lost: readonly LostWords[] = [], fromHost = false): Promise<void> {
+  const k = entry(line.id!);
+  if (k.delivered) return;
+  // No step says who sent it (a reply writes none; an old one is past the ledger's days): its own words do.
+  const first = lost.find((l) => !l.note && l.from);
+  if (!k.origin && first && (!fromHost || await hostMayName(first, line.sessionId))) {
+    k.origin = { at: '', step: 'sent', id: line.id, from: first.from, ...(first.fromTask ? { fromTaskId: first.fromTask } : {}), ...(first.title ? { title: first.title } : {}), ...(first.requestId ? { requestId: first.requestId } : {}) };
+  }
+  await forgetNotYet([line.id!, ...(k.riders ?? [])]);
+  await tell(line, 'void', undefined, Date.now(), lost);
+}
+
+/** A host's word on who sent a row is taken only where a request of that sender to that session says so too. */
+async function hostMayName(words: LostWords, sessionId: string | undefined): Promise<boolean> {
+  if (!words.requestId || !sessionId) return false;
+  const { getSessionRequest } = await import('../session-requests.js');
+  const r = await getSessionRequest(words.requestId).catch(() => undefined);
+  return !!r && r.toSessionId === sessionId && r.fromSessionId === words.from;
+}
+
+async function act(line: DeliveryLine, hadOrigin = true, lost?: readonly LostWords[], fromHost = false): Promise<void> {
   const meaning = STEP_MEANING[line.step];
   // Its sender's step came after it was set aside or voided (the send records `sent` once it returns).
   if ((line.step === 'sent' || line.step === 'held') && line.id && !hadOrigin) {
@@ -179,8 +287,8 @@ async function act(line: DeliveryLine, hadOrigin = true): Promise<void> {
     const { HOLD_DROP_VIA } = await import('./held-notices.js');
     // A note the hold dropped is told there; a message that reached its session is not "not delivered".
     if (line.via === HOLD_DROP_VIA || known.get(line.id)?.delivered) return;
-    await forgetNotYet([line.id, ...(known.get(line.id)?.riders ?? [])]);
-    await tell(line, 'void');
+    await recall([line.id]);
+    await tellVoid(line, lost, fromHost);
     return;
   }
   if (meaning !== 'set-aside') return;
@@ -234,7 +342,7 @@ function voidWords(line: DeliveryLine, why: string): string {
  * (`park`, `wait`) or voided. Once per message and kind, marked only once its sender is known
  * (a `sent` step that comes later tells then: act); each tell recorded `told`.
  */
-async function tell(line: DeliveryLine, kind: 'park' | 'wait' | 'void', row?: Row, now = Date.now()): Promise<void> {
+async function tell(line: DeliveryLine, kind: 'park' | 'wait' | 'void', row?: Row, now = Date.now(), lost: readonly LostWords[] = []): Promise<void> {
   const id = line.id!;
   const k = entry(id);
   const flag = kind === 'void' ? 'toldVoid' : 'toldPark';
@@ -263,11 +371,12 @@ async function tell(line: DeliveryLine, kind: 'park' | 'wait' | 'void', row?: Ro
     const from = origin.from;
     if (!from || !SESSION_ID.test(from) || from === line.sessionId) continue;
     const said = s.rode ? `it rode message ${id}, which is ${words}` : words;
-    if (!s.rode && origin.requestId && await answeredByRequest(origin.requestId, line, kind, why, sk, row)) continue;
+    const original = kind === 'void' ? wordsOf(lost, from, origin.title, !!s.rode) : undefined;
+    if (!s.rode && origin.requestId && await answeredByRequest(origin.requestId, line, kind, why, original, row)) continue;
     queueTell({
       kind: kind === 'void' ? 'dropped' : 'waiting', subject: 'message', callerSid: from, op: 'task_send',
       taskId: line.taskId ?? origin.taskId ?? '', reason: `${labelOf(s.mid, origin, line)}: ${said}`,
-      at: now, tries: 0, mid: s.mid, ...(origin.fromTaskId ? { fromTask: origin.fromTaskId } : {}),
+      at: now, tries: 0, mid: s.mid, ...(origin.fromTaskId ? { fromTask: origin.fromTaskId } : {}), ...(original ? { original } : {}),
     }, { via: kind, ...(line.sessionId ? { sessionId: line.sessionId } : {}) });
     queued++;
   }
@@ -278,27 +387,29 @@ async function tell(line: DeliveryLine, kind: 'park' | 'wait' | 'void', row?: Ro
 }
 
 /**
- * A peer's ask with a request: answered through it, never a second notice. True when the request
- * speaks for the message: a void settles an open one as not delivered, and tells one already
- * answered "not delivered yet" (or past its deadline as still on its way) that it was not after all;
- * a park on this server's queue that proves it never ran is answered where it parked.
+ * A peer's ask with a request: told through it, never by a second notice. True when the request speaks
+ * for the message: a void settles an open one as not delivered, and tells one told before of its park
+ * (or past its deadline) that the message is dropped now, with its words; a park on this server's
+ * queue that proves it never ran is answered where it parked. False when the notice reached no session
+ * (the tell's own way finds the sender's task's newer one).
  */
-async function answeredByRequest(requestId: string, line: DeliveryLine, kind: 'park' | 'wait' | 'void', why: string, k: Known, row?: Row): Promise<boolean> {
+async function answeredByRequest(requestId: string, line: DeliveryLine, kind: 'park' | 'wait' | 'void', why: string, original?: string, row?: Row): Promise<boolean> {
   const { getSessionRequest } = await import('../session-requests.js');
   const request = await getSessionRequest(requestId).catch(() => undefined);
   if (!request) return false;
   if (kind === 'void') {
+    // Answered by its target all the same: nobody waits on the message.
+    if (request.status === 'replied') return true;
+    // Its asker's task was complete: the tell's own way looks again (it may be open by now).
+    if (request.status === 'withdrawn') return false;
     const notify = await import('./session-request-notify.js');
-    let told = false;
-    if (request.status === 'pending') told = await notify.notifyRequesterFallback(request, 'error', { notDelivered: why });
-    else if (request.status === 'expired' || (request.status === 'notified' && k.requestYet)) told = await notify.notifyFolderWaitEnded(request, why);
-    // Answered by its target, withdrawn, or already told it was not delivered: nothing more to say.
-    else return true;
-    if (told) {
-      const { recordSenderTold } = await import('./delivery-ledger.js');
-      void recordSenderTold({ id: line.id!, ...(line.sessionId ? { sessionId: line.sessionId } : {}), told: request.fromSessionId, via: 'void', why: `its request ${requestId} was answered: not delivered: ${why}` });
-    }
-    return true;
+    // A finished asker is never woken for it: the tell's own way records it instead.
+    if (request.status !== 'pending' && await notify.askerTaskIsComplete(request.fromSessionId)) return false;
+    const context = { dropped: { ...(original ? { text: original } : {}) }, messageId: line.id! };
+    const told = request.status === 'pending'
+      ? await notify.notifyRequesterFallback(request, 'error', { notDelivered: why, ...context })
+      : await notify.notifyFolderWaitEnded(request, why, context);
+    return told || (await getSessionRequest(requestId).catch(() => undefined))?.status === 'replied';
   }
   if (request.status !== 'pending') return true;
   const { parkAnsweredByRequest } = await import('./undelivered-requests.js');
@@ -354,6 +465,7 @@ export function _settledForTesting(): Promise<unknown> {
 export function _resetUndeliveredTellForTesting(): void {
   known.clear();
   waits.clear();
+  recalled.clear();
   loaded = null;
   chain = Promise.resolve();
   if (sweep) clearInterval(sweep);
