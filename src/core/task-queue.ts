@@ -67,6 +67,7 @@ import type { CarriedReport } from './offline-merge/carried-report.js';
 import { _clearCompanionBasesForTesting, companionBaseOf, forgetCompanionBases, putCompanionBases, wholeBaseRow, writtenBaseRow } from './companion-bases.js';
 import { COMPANION_TASK_FIELDS } from './offline-merge/companion-task-fields.js';
 import { macMergesCompanionFields } from './companion-journal.js';
+import { rowNeedsWholeCreate } from './leader/primary-task-fields.js';
 
 /** Placeholder sessionId for box-level `server.*` relay actions (routines-v1 uses the same). */
 const SERVER_RELAY_SID = '__server__';
@@ -168,7 +169,7 @@ const liveInFlight = new Map<string, number>();
 let liveOps = 0;
 
 /** Creates of tasks born here whose op is on its way (the Mac, the journal or the queue takes it next). */
-const createsInFlight = new Set<string>();
+const createsInFlight = new Map<string, Promise<void>>();
 
 /**
  * While a task's create is on its way, every later write of that task waits for the one before it,
@@ -448,29 +449,38 @@ export async function dispatchTaskOp(input: TaskOpInput): Promise<void> {
   if (heldId) holdLive(heldId);
   // Taken before the first await too: a start that follows the create at once finds it made here.
   const creating = op.type === 'create' && heldId && !createsInFlight.has(heldId) ? heldId : undefined;
-  if (creating) createsInFlight.add(creating);
+  let created: (() => void) | undefined;
+  if (creating) createsInFlight.set(creating, new Promise<void>((resolve) => { created = resolve; }));
   // In line behind the task's create and the writes made since, or behind the same order set before
   // (taken before any await, in call order).
   const order = orderOf(op);
   const line = heldId ?? order;
   let handedOver: (() => void) | undefined;
   const ahead = line ? pendingInLine.get(line) : undefined;
-  const mine = line && (creating || order || ahead) ? new Promise<void>((resolve) => { handedOver = resolve; }) : undefined;
+  // A write that waits for a create it names holds its own task's line too: a later one (the undo of a
+  // move under a task just made) never reaches the Mac ahead of it.
+  const named = namedTasks(op);
+  const waits = named.some((id) => createsInFlight.has(id));
+  const mine = line && (creating || order || ahead || waits) ? new Promise<void>((resolve) => { handedOver = resolve; }) : undefined;
   if (line && mine) pendingInLine.set(line, mine);
   liveOps++;
   try {
     if (ahead) await ahead;
+    // A parent or a dependency made here goes before the write that names it: the Mac drops a link to a
+    // task it does not have yet. Only creates are waited for, and a create names older tasks alone.
+    for (const id of named) await createsInFlight.get(id);
     // An older op for the same task still queued goes first: the Mac applies them in
     // the order they were made (a newer edit ahead of an older one of the same field
     // would read as two writers), so this one joins the queue behind it.
-    if (await queuedForSameTask(op) || await behindOlderOrder(op)) {
+    if (await queuedForSameTask(op) || await behindOlderOrder(op) || await behindNamedCreate(named)) {
       await enqueue(op);
       void flushTaskQueue();
       return;
     }
     // Records of this task still in the journal go first too: this one joins them, or
     // waits in the queue until the Mac took them (flushTaskQueue holds it).
-    if (heldId && (await journaledTaskIds()).has(heldId)) {
+    const journaled = await journaledTaskIds();
+    if ((heldId && journaled.has(heldId)) || named.some((id) => journaled.has(id))) {
       if (await journalOp(op)) dropAhead(op);
       else await enqueue(op);
       return;
@@ -498,7 +508,7 @@ export async function dispatchTaskOp(input: TaskOpInput): Promise<void> {
   } finally {
     // Applied, refused, or queued (a queued op holds the task from its file).
     if (heldId) releaseLive(heldId);
-    if (creating) createsInFlight.delete(creating);
+    if (creating) { createsInFlight.delete(creating); created?.(); }
     if (line && mine) {
       if (pendingInLine.get(line) === mine) pendingInLine.delete(line);
       handedOver?.();
@@ -572,6 +582,8 @@ export function createRecordOf(task: Task): { fields: Record<string, unknown>; p
 
 /** Slice 3d: a task born here while the Mac does not answer goes into the journal as `task-create`. */
 async function journalCreate(op: Extract<TaskOp, { type: 'create' }>): Promise<boolean> {
+  // Its local-only mark and the like ride the whole row alone: the queue keeps it, and a start kept for it waits (asked-starts.ts).
+  if (rowNeedsWholeCreate(op.task)) return false;
   try {
     const { journalTaskCreate } = await import('./companion-journal.js');
     // A worker's subtask in its own project carries the session, so the Mac's drain files it
@@ -631,6 +643,21 @@ async function queuedForSameTask(op: TaskOp): Promise<boolean> {
   return (await listQueuedOps()).some((q) => taskIdOf(q) === id && !(phaseOnly && isAppendedNote(q)));
 }
 
+/** The other tasks a write names: a parent it sets, the tasks it depends on. */
+function namedTasks(op: TaskOp): string[] {
+  if (op.type !== 'create' && op.type !== 'update') return [];
+  const row = op.type === 'create' ? op.task
+    : { parent_task_id: op.fields?.parent_task_id?.value, depends_on: op.fields?.depends_on?.value };
+  const ids = [row.parent_task_id, ...(Array.isArray(row.depends_on) ? row.depends_on : [])];
+  return [...new Set(ids.filter((id): id is string => typeof id === 'string' && id !== '' && id !== op.task.id))];
+}
+
+/** One of `named` waits in the queue to be made on the Mac: the write that names it waits behind it. */
+async function behindNamedCreate(named: readonly string[]): Promise<boolean> {
+  if (!named.length || (await queuedTaskOpCount()) === 0) return false;
+  return (await listQueuedOps()).some((q) => q.type === 'create' && named.includes(q.task.id));
+}
+
 /** Which order an order op sets, as the Mac groups it (task-manager.ts reorderTasks); none for a task's op. */
 function orderOf(op: TaskOp): string | undefined {
   if (op.type === 'reorder-pins') return 'order:pins';
@@ -680,6 +707,8 @@ export async function flushTaskQueue(): Promise<number> {
       return 0; // no queue dir yet — nothing has ever failed
     }
     const journaled = names.length ? await journaledTaskIds() : new Set<string>();
+    // Tasks whose write this sweep holds: their later ones, and the ones that name them, wait too.
+    const held = new Set<string>(journaled);
     for (const name of names.slice(0, FLUSH_BATCH_MAX)) {
       const file = path.join(TASK_QUEUE_DIR, name);
       let op: TaskOp;
@@ -696,7 +725,7 @@ export async function flushTaskQueue(): Promise<number> {
       }
       // Its task's journal records are older: the Mac takes those first (the ack flushes again).
       const opTask = taskIdOf(op);
-      if (opTask && journaled.has(opTask)) continue;
+      if (opTask && (held.has(opTask) || namedTasks(op).some((id) => held.has(id)))) { held.add(opTask); continue; }
       const outcome = await sendOp(op, flush);
       if (outcome !== 'applied' && outcome !== 'rejected') stopped = true;
       if (outcome === 'retry') break; // bridge down — the rest would fail too

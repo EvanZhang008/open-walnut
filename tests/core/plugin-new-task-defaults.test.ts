@@ -409,6 +409,30 @@ describe('a task created from the phone (cloud outbox op) is defaulted like any 
       expect(pushed.map((t) => t.sprint)).toEqual(['Sprint 42']);
     }, { timeout: 10_000, interval: 10 });
     expect(hookCalls).toEqual([{ taskId: 'phone-task-1', reason: 'created' }]);
+
+    // One made local only on the companion stays here: nothing of it is pushed.
+    await applyTaskOp({
+      opId: 'phone-create-2', type: 'create', at: now,
+      task: {
+        id: 'phone-task-2', title: 'Kept off the tracker', status: 'todo', phase: 'TODO',
+        priority: 'none', project: PROJECT, source: 'local', session_ids: [],
+        sync_hold: { target: PLUGIN_ID, state: 'chosen', by: 'user', at: now },
+        description: '', summary: '', note: '', created_at: now, updated_at: now,
+      } as never,
+    } as never);
+    expect(await getTask('phone-task-2')).toMatchObject({ source: 'local', sync_hold: { state: 'chosen', target: PLUGIN_ID } });
+    expect(pushed.map((t) => t.id)).not.toContain('phone-task-2');
+
+    // Nor one a plugin keeps for itself.
+    await applyTaskOp({
+      opId: 'phone-create-3', type: 'create', at: now,
+      task: {
+        id: 'phone-task-3', title: 'A plugin run', status: 'todo', phase: 'TODO', priority: 'none', project: PROJECT,
+        source: 'local', session_ids: [], plugin_only: OTHER_ID, description: '', summary: '', note: '', created_at: now, updated_at: now,
+      } as never,
+    } as never);
+    expect(await getTask('phone-task-3')).toMatchObject({ source: 'local', plugin_only: OTHER_ID });
+    expect(pushed.map((t) => t.id)).not.toContain('phone-task-3');
     expect((await getTask('phone-task-1'))?.sprint).toBe('Sprint 42');
   });
 });

@@ -675,7 +675,9 @@ companion, as a host's own Walnut server's refusal already does (`follower-gatew
 for a Mac whose own-task closes are held here (`holdsOwnCloses`): to an older one the companion would
 complete the caller's own task with no check. When the companion takes nothing (`tookNothing`), the session
 hears this host's first answer. A field the Mac never takes from the companion (`director`, `report`)
-refuses the write there whole (`backup-gateway.ts` TASK_FIELDS_FOR_PRIMARY). `tests/e2e/companion-close-mac-away-live-e2e.test.ts` runs it whole.
+refuses the write there whole (`backup-gateway.ts` TASK_FIELDS_FOR_PRIMARY). The companion's own task routes
+refuse the same kind of update, and a task it makes with a field a journal record does not carry (a local-only
+mark, `director`, `pure_leader`) goes to the Mac as its whole row (`src/core/leader/primary-task-fields.ts`). `tests/e2e/companion-close-mac-away-live-e2e.test.ts` runs it whole.
 
 **A start asked while the Mac is away runs once when it is back** (2026-12-03: a session's task_create
 reached the companion, the task was made, its start answered "start it with task_start once your Mac

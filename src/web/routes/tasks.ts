@@ -9,6 +9,7 @@ import { matchParentRef, refNamesId } from '../../lib/id-ref.js'
 import { armKept, keepStoreWork, keptWork } from '../../lib/kept-work.js'
 import { VALID_PHASES, phaseWriteFields } from '../../core/phase.js'
 import { OrgNodeDirectorError, parseDirectorInput } from '../../core/task-director.js'
+import { updateRefusalHere } from '../../core/leader/primary-task-fields.js'
 import {
   addTask,
   listTasks,
@@ -1662,6 +1663,8 @@ tasksRouter.patch('/:id', async (req: Request, res: Response, next: NextFunction
     }
     const directorParse = parseDirectorInput(req.body.director)
     if (!directorParse.ok) { res.status(400).json({ error: directorParse.error }); return }
+    const primaryOnly = updateRefusalHere(req.body)
+    if (primaryOnly) { res.status(501).json({ error: primaryOnly, code: 'not_supported_cloud' }); return }
     if (req.body.wait_until !== undefined
         && !(typeof req.body.wait_until === 'string' && (req.body.wait_until === '' || Number.isFinite(Date.parse(req.body.wait_until))))) {
       res.status(400).json({ error: 'wait_until must be an ISO-8601 datetime, or "" to clear' })

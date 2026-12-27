@@ -3427,14 +3427,15 @@ apiV1Router.patch('/tasks/:id', async (req: Request, res: Response, next: NextFu
       sendError(res, 400, 'bad_request', 'parent_task_id must be a task id, or "" to release the task from its leader')
       return
     }
-    // The task outbox carries none of these back to the primary: answered as saved
-    // here, a replica would show a change the primary never hears of.
-    const primaryOnly = { parent_task_id: 'Leaders and workers', director: 'Directors', threads_on: 'Threads', threads_only: 'Threads' }
-    const primaryWords = Object.entries(primaryOnly).filter(([f]) => (req.body as Record<string, unknown> | undefined)?.[f] !== undefined).map(([, words]) => words)
-    if (CLOUD_MODE && primaryWords.length) {
-      sendError(res, 501, 'not_supported_cloud', `${[...new Set(primaryWords)].join(', ')} are set on the primary box only; nothing was saved`)
+    // The task outbox carries no parent link back to the primary, so a replica
+    // would show a leader the primary never hears of.
+    if (CLOUD_MODE && parentTaskId !== undefined) {
+      sendError(res, 501, 'not_supported_cloud', 'Leaders and workers are set on the primary box only')
       return
     }
+    // Nor these (core/leader/primary-task-fields.ts).
+    const primaryOnly = (await import('../../core/leader/primary-task-fields.js')).updateRefusalHere(req.body)
+    if (primaryOnly) { sendError(res, 501, 'not_supported_cloud', primaryOnly); return }
     // pinned / focus_tier: the pinned board's own write, applied after the fields
     // below. They used to be dropped with a 200 (task-pin-patch.ts).
     const { parsePinPatch, checkPinPatch, applyPinPatch } = await import('./task-pin-patch.js')

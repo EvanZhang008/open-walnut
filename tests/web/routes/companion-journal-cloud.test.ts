@@ -65,6 +65,7 @@ vi.mock('../../../src/web/routes/v1-control-relay.js', async (orig) => {
 })
 
 import { WALNUT_HOME } from '../../../src/constants.js'
+import { PRIMARY_ONLY_UPDATE_FIELDS } from '../../../src/core/leader/primary-task-fields.js'
 import { startServer, stopServer } from '../../../src/web/server.js'
 import { _resetDeviceAuthForTesting } from '../../../src/core/device-auth.js'
 import { _resetCloudIngestForTesting, postToCloudJournal, postToCloudReplica } from '../../../src/core/cloud-ingest.js'
@@ -493,5 +494,90 @@ describe('a restart', () => {
       answer({ ok: true, result: { applied: false, reason: 'unchanged' } })
       relayOverride = null
     }
+  })
+})
+
+describe('what a journal record does not carry', () => {
+  const awayMac = (async () => ({ ok: false, failure: { kind: 'bridge_offline', message: 'the Mac is away', notSent: true } })) as Relay
+
+  it('a task made local only keeps that mark on its way to the Mac: the whole row waits in the queue, no record of it (2026-12-27)', async () => {
+    relayOverride = awayMac
+    try {
+      expect(macDrains('task-create')).toBe(true)
+      const body = { title: 'Acme payroll questions', project: 'Acme' }
+      const made = await call('/api/v1/tasks', { method: 'POST', body: JSON.stringify({ ...body, local: true }) })
+      expect(made.status).toBe(201)
+      const { id } = made.body.task
+      const [op] = await waitFor(async () => { const q = await queuedFor(id); return q.length ? q : null }, 'the create in the queue')
+      expect(op).toMatchObject({ type: 'create', task: { sync_hold: { state: 'chosen', by: 'user' } } })
+      expect(recordsFor(id)).toEqual([])
+      // Every other create goes into the journal as before.
+      const plain = await createTask({ ...body, title: 'Acme picnic' })
+      await waitFor(() => recordsFor(plain.id).length === 1, 'the plain create in the journal')
+      const lead = await createTask({ ...body, title: 'Acme launch lead', director: 'yes' })
+      await waitFor(async () => (await queuedFor(lead.id)).length === 1, 'the director\'s create in the queue')
+      expect((await queuedFor(lead.id))[0]).toMatchObject({ task: { director: 'yes' } })
+      // A task that names it waits behind it, and so does the one that names that task: never ahead in the journal.
+      const child = await createTask({ ...body, title: 'Acme payroll follow up', parent_task_id: id })
+      const last = await createTask({ ...body, title: 'Acme payroll check', depends_on: [child.id] })
+      await waitFor(async () => (await queuedFor(last.id)).length === 1, 'the tasks that name it in the queue')
+      expect([child.id, last.id].flatMap(recordsFor)).toEqual([])
+      const sentOrder: string[] = []
+      relayOverride = (async (action, _sid, params) => {
+        if (action === 'server.tasks.apply') sentOrder.push((params as { op: { task: { id: string } } }).op.task.id)
+        return { ok: true, result: { applied: true, reason: 'created' } }
+      }) as Relay
+      await waitFor(async () => { await flushTaskQueue(); return sentOrder.includes(last.id) }, 'the queue to reach the Mac')
+      expect(sentOrder.filter((x) => [id, child.id, last.id].includes(x))).toEqual([id, child.id, last.id])
+      // One that names a task whose record the Mac has not taken joins the journal behind it.
+      relayOverride = awayMac
+      const under = await createTask({ ...body, title: 'Acme picnic food', parent_task_id: plain.id })
+      await waitFor(() => recordsFor(under.id).length === 1, 'the subtask of the journaled task in the journal')
+      // And one that cannot ride the journal waits for that record, though the Mac answers.
+      const kept = await createTask({ ...body, title: 'Acme picnic budget', parent_task_id: plain.id, director: 'no' })
+      await waitFor(async () => (await queuedFor(kept.id)).length === 1, 'the whole row in the queue')
+      sentOrder.length = 0
+      relayOverride = (async (_a, _s, params) => { const t = (params as { op?: { task?: { id: string } } })?.op?.task; if (t) sentOrder.push(t.id); return { ok: true, result: { applied: true } } }) as Relay
+      await flushTaskQueue()
+      expect(sentOrder).not.toContain(kept.id)
+      expect(await queuedFor(kept.id)).toHaveLength(1)
+    } finally { relayOverride = null }
+  })
+
+  it('a task moved under one just made and moved back out: the Mac hears of both, in that order', async () => {
+    const child = await createTask({ title: 'Acme moved about', project: 'Acme' })
+    await postToCloudJournal('offline.drain', { home: '/x', kinds: [...APPLIED_V2_KINDS] })
+      .then((d) => postToCloudJournal('offline.ack', { home: '/x', seqs: d.records.map((r: { seq: number }) => r.seq), now: Date.now() }))
+    expect(recordsFor(child.id)).toEqual([])
+    let made: () => void = () => {}
+    const held = new Promise<void>((resolve) => { made = resolve })
+    const sent: string[] = []
+    relayOverride = (async (action, _sid, params) => {
+      if (action !== 'server.tasks.apply') return { ok: true, result: { started: true } }
+      const op = (params as { op: { type: string; task: Task } }).op
+      if (!['Acme new parent', 'Acme moved about'].includes(op.task.title)) return { ok: true, result: { applied: true } } // queued by a test before
+      if (op.type === 'create') await held
+      sent.push(op.type === 'create' ? `create ${op.task.title}` : `${op.task.title} under ${op.task.parent_task_id || 'nothing'}`)
+      return { ok: true, result: { applied: true } }
+    }) as Relay
+    try {
+      const parent = await createTask({ title: 'Acme new parent', project: 'Acme' })
+      expect((await patch(child.id, { parent_task_id: parent.id })).status).toBe(200)
+      expect((await patch(child.id, { parent_task_id: '' })).status).toBe(200)
+      await sleep(300)
+      expect(sent).toEqual([])
+      made()
+      await waitFor(() => sent.length >= 3, 'the create and both moves to reach the Mac')
+      expect(sent).toEqual(['create Acme new parent', `Acme moved about under ${parent.id}`, 'Acme moved about under nothing'])
+    } finally { made(); relayOverride = null }
+  })
+
+  it('an update naming a field the Mac never takes from here is refused, and nothing of it is written', async () => {
+    for (const field of Object.keys(PRIMARY_ONLY_UPDATE_FIELDS)) {
+      const value = field === 'director' ? 'no' : field === 'cwd' ? '/srv/acme' : true
+      const r = await patch(B, { title: 'Not kept', [field]: value })
+      expect(r, field).toMatchObject({ status: 501, body: { code: 'not_supported_cloud' } })
+    }
+    expect((await call(`/api/tasks/${B}`)).body.task.title).not.toBe('Not kept')
   })
 })

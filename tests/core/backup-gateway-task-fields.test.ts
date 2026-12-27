@@ -9,6 +9,7 @@ import { describe, expect, it } from 'vitest'
 import { createBackupGateway, TASK_FIELDS_FOR_PRIMARY, type BackupGatewayDeps, type GatewayRequestFrame } from '../../src/core/leader/backup-gateway.js'
 import type { BackupLeader } from '../../src/core/leader/backup-leader.js'
 import { CLOSE_OP_INPUTS } from '../../src/ops/close-call.js'
+import { PRIMARY_ONLY_UPDATE_FIELDS, WHOLE_ROW_CREATE_FIELDS } from '../../src/core/leader/primary-task-fields.js'
 import { QUEUEABLE_TASK_FIELDS } from '../../src/providers/offline-host-core.js'
 
 /** Words of the call itself, no task field: which task, the close gate's, the park gate's. */
@@ -64,10 +65,32 @@ describe('the companion takes a task write only when the Mac will', () => {
     const body = /const \{([^}]*)\} = \(req\.body \?\? \{\}\)/.exec(route)![1]!
     const names = body.split(',').map((p) => p.trim().split(':')[0]!.trim()).filter(Boolean)
     expect(names).toEqual(expect.arrayContaining(['title', 'director', 'threads_on']))
-    const refused = [...(/primaryOnly = \{([^}]*)\}/.exec(route)![1]!).matchAll(/([a-z_]+): '/g)].map((m) => m[1]!)
-    const known = new Set<string>([...QUEUEABLE_TASK_FIELDS, ...OF_THE_PATCH, ...refused])
-    expect(refused).toContain('director')
-    expect(route).toMatch(/if \(CLOUD_MODE && primaryWords\.length\)/)
+    const known = new Set<string>([...QUEUEABLE_TASK_FIELDS, ...OF_THE_PATCH, ...Object.keys(PRIMARY_ONLY_UPDATE_FIELDS)])
     expect(names.filter((n) => !known.has(n))).toEqual([])
+  })
+
+  it('every field an update of a task may set is one the Mac merges, refused on the companion, or named here', () => {
+    const src = fs.readFileSync('src/core/task-manager.ts', 'utf8')
+    const body = /export interface UpdateTaskInput \{([\s\S]*?)\n\}/.exec(src)![1]!
+    const names = [...body.matchAll(/^  (\w+)\??:/gm)].map((m) => m[1]!)
+    expect(names).toEqual(expect.arrayContaining(['title', 'director', 'pr_wake']))
+    /** Another way to write a merged field. */
+    const WRITES_MERGED = ['add_tags', 'remove_tags', 'set_tags', 'add_link_tags', 'remove_link_tags', 'add_link_names', 'add_depends_on', 'remove_depends_on', 'set_depends_on']
+    const known = new Set<string>([...QUEUEABLE_TASK_FIELDS, ...WRITES_MERGED, ...Object.keys(PRIMARY_ONLY_UPDATE_FIELDS)])
+    expect(names.filter((n) => !known.has(n)), 'the Mac would never hear of it: merge it, or add it to PRIMARY_ONLY_UPDATE_FIELDS').toEqual([])
+  })
+
+  it('every field a create of a task may set is in the journal record, sends the whole row, or is named here', () => {
+    const src = fs.readFileSync('src/core/task-manager.ts', 'utf8')
+    const body = /export interface AddTaskInput \{([\s\S]*?)\n\}/.exec(src)![1]!
+    const names = [...body.matchAll(/^  (\w+)\??:/gm)].map((m) => m[1]!)
+    expect(names).toEqual(expect.arrayContaining(['title', 'source', 'director', 'cwd']))
+    const ELSEWHERE: Record<string, string> = {
+      source: 'a local choice is the row\'s sync_hold here', program_run: 'its tag', program_owner: 'stamped on the leader alone',
+      cwd: 'the Mac works a session\'s folder out again as it makes the task; the web and the phone send none', cwd_place: 'with cwd',
+      asyncPush: 'how the call runs', _skipPluginOps: 'how the call runs', explicitId: 'the record\'s task id', createdByOp: 'the record\'s op id', createdAt: 'the record\'s time',
+    }
+    const known = new Set<string>([...QUEUEABLE_TASK_FIELDS, ...WHOLE_ROW_CREATE_FIELDS, ...Object.keys(ELSEWHERE)])
+    expect(names.filter((n) => !known.has(n)), 'a create kept in the journal would lose it: add it to WHOLE_ROW_CREATE_FIELDS').toEqual([])
   })
 })

@@ -430,7 +430,9 @@ export async function applyTaskOp(op: TaskOp): Promise<ApplyTaskOpResult> {
     // companion holds.
     let bornSource = primarySource;
     let bornHold: Task['sync_hold'];
-    if (primarySource !== 'local') {
+    // A task a plugin keeps for itself goes nowhere, as addTask makes it.
+    if (rest.plugin_only) bornSource = 'local';
+    else if (primarySource !== 'local') {
       const { getConfig } = await import('./config-manager.js');
       const { decideBirth } = await import('./private-tasks/birth.js');
       const { privacyJudgeAvailable } = await import('./private-tasks/sync-gate.js');
