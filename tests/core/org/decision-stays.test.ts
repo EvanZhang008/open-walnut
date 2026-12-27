@@ -339,6 +339,15 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
       }
     })
 
+    it('the question of his task\'s report keeps the explanation he decided on with the chat answer the agent marks', async () => {
+      const explained = `Larch is cheaper, oak lasts longer.\n\n${Q}`
+      await put([{ ...card(ID, 1, 'Raised bed'), reportAsk: { id: 'ask-beans1', at: ago(40), ask: Q, options: PICKS, explained } }]); await turn(['Oak'])
+      expect((await open()).map((w) => w.kind)).toEqual(['report'])
+      expect(await said('Oak')).toBeNull()
+      const q = (await asks()).filter((r) => r.askId === 'ask-beans1')
+      expect([q.map((r) => [r.text, r.acted?.pick?.label]), await open()]).toEqual([[[explained, 'Oak']], []])
+    })
+
     it('an answer the agent marked waits for no reply, and the next question follows it; the same one again waits for what came of it', async () => {
       for (const words of ['Oak', 'the darker one, please']) {
         await put([card(ID, 1, 'Raised bed')]); await ask(); await turn([words]); expect(await said(words), words).toBeNull()
