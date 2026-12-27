@@ -464,6 +464,40 @@ final class VoiceKeptTakesTests: XCTestCase {
         XCTAssertNil(r.voice.stoppedReading)
     }
 
+    /// "Stop." over the reading stops it and is no message. It was his one word at the cut, so the
+    /// line goes with the next thing he says.
+    func testAStopAloneOverTheReadingIsNotSentAndTheLineGoesWithHisNextWords() async {
+        let r = rig()
+        defer { r.voice.shutDown() }
+        r.voice.stopsOnAPhrase = { true }
+        r.hears = ["Stop.", "Start with the logs"]
+        await listening(r)
+        r.voice.observe(rows: [answer], streaming: false)
+        await waitUntil("read") { r.voice.phase == .speaking }
+        r.speaker.reading?.spoken = NSRange(location: 4, length: 6)
+        let cut = r.speaker.reading
+        r.voice.bargeIn()
+        await waitUntil("listening on after the stop") { r.voice.phase == .listening && r.mics.count == 3 }
+        XCTAssertEqual(r.sent, [], "the stop went to the session")
+        XCTAssertEqual(r.voice.stoppedReading, cut)
+        await say(r)
+        XCTAssertNil(r.voice.stoppedReading, "the line stayed through the next thing he said")
+        await waitUntil("his next words sent") { r.sent == ["Start with the logs"] }
+    }
+
+    /// A sentence with a stop in it is a sentence, and "stop" with no voice to stop is a message.
+    func testOtherStopsAreStillSent() async {
+        let r = rig()
+        defer { r.voice.shutDown() }
+        r.voice.stopsOnAPhrase = { true }
+        r.hears = ["Stop."]
+        await listening(r)
+        await say(r)
+        await waitUntil("sent") { r.sent == ["Stop."] }
+        for words in ["Stop the server first.", "Don't stop.", "Top.", ""] { XCTAssertFalse(StopPhrase.matches(words), words) }
+        for words in ["Stop.", "Hold on!", "That's enough.", "\u{505c}\u{4e00}\u{4e0b}\u{3002}"] { XCTAssertTrue(StopPhrase.matches(words), words) }
+    }
+
     func testTheNextReadingTakesTheLinesPlace() async {
         let r = rig()
         defer { r.voice.shutDown() }

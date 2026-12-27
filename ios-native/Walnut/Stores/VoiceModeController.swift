@@ -170,6 +170,7 @@ final class VoiceModeController {
     /// otherwise.
     @ObservationIgnored var saidOver: String?
     @ObservationIgnored var takeSaidOver: String?
+    @ObservationIgnored var stopsOnAPhrase: () -> Bool = { ServerClientSettings.shared.isOn(StopPhrase.experiment) }
     /// The person opened this take (a tap, or talking over the voice): it may hold words
     /// the detector cannot hear, so nothing on its way gives way over it.
     @ObservationIgnored var takeFromTap = false
@@ -407,7 +408,7 @@ final class VoiceModeController {
                     if pausesIfEmpty {
                         listensOnItsOwn = false
                     } else {
-                        resumeIfQuiet()
+                        listenOnAfterTheCut()
                     }
                     return
                 }
@@ -419,8 +420,21 @@ final class VoiceModeController {
             }
             liveWords.clear()
             noteHeard(text, over: over)
+            // "Stop." alone over an answer did its work as the voice stopped: no message for the session.
+            if over != nil, stopsOnAPhrase(), StopPhrase.matches(text) {
+                AppLog.info("voice-mode", "only asked the voice to stop", [:])
+                listenOnAfterTheCut()
+                return
+            }
             await deliver(text, pausesIfEmpty: pausesIfEmpty)
         }
+    }
+
+    /// A take held nothing to send: listen on. An answer the person cut off while it is still
+    /// written is awaited no more (words sent during it end that turn, `streamTurnSentDuring`).
+    private func listenOnAfterTheCut() {
+        if let turn = streamTurn, turn.cut, !turn.over { awaitingAnswer = false }
+        resumeIfQuiet()
     }
 
     /// A saved take the person retried from the notice rows.

@@ -491,6 +491,27 @@ final class VoiceModeStreamingTests: XCTestCase {
         XCTAssertEqual(r.cuts.count, 1)
     }
 
+    /// "Stop." (or nothing at all) said over an answer still being written: it listens on at once,
+    /// not only when that answer is done; nothing is sent and nothing more of it is read.
+    func testAStopAloneWhileTheTurnIsWrittenListensOnAtOnce() async {
+        for heard in ["Stop.", ""] {
+            let r = rig()
+            defer { r.voice.shutDown() }
+            r.voice.stopsOnAPhrase = { true }
+            await sentOnce(r)
+            r.voice.observe(rows: [asked], streaming: true, liveText: "One. Two", turnEnds: 0)
+            await waitUntil("read") { r.speaker.said == ["One."] }
+            r.words = heard
+            r.voice.bargeIn()
+            await waitUntil("listening on after \"\(heard)\"") { r.voice.phase == .listening && r.mics.count == 3 }
+            r.voice.observe(rows: [asked], streaming: true, liveText: "One. Two. Three. ", turnEnds: 0)
+            r.voice.observe(rows: [asked, row("a1", "assistant", "One. Two. Three.")], streaming: false, turnEnds: 1)
+            XCTAssertEqual(r.sent, ["Turn on the lights"])
+            XCTAssertEqual(r.speaker.said, ["One."], "the cut answer was read on")
+            XCTAssertEqual(r.voice.phase, .listening)
+        }
+    }
+
     func testAMultiParagraphTurnCutInItsFirstPartIsNotReadOnWhenItsRowsLand() async {
         let r = rig()
         defer { r.voice.shutDown() }
