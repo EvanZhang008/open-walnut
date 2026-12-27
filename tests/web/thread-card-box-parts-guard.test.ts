@@ -140,12 +140,12 @@ describe('a box draws his messages, one answer, its keys and its time line', () 
     // The carried note never asks to be open: unread is a mark behind Earlier, nothing more.
     expect(MODEL).toMatch(/out\.push\(\{ key: NOTE_KEY, text: note, \.\.\.\(at \? \{ under: at \} : \{\}\), \.\.\.\(summaryUnread\(t\) && !t\.closed && !noteSeen\(t\) && t\.entriesRead\?\.description !== at \? \{ unread: true as const \} : \{\}\) \}\);/)
     expect(MODEL).not.toMatch(/leavesWith|openShown|besideItsLead/)
-    // The compact card draws the newest open box alone, the others counted (the boxes as drawn: a greyed box he acknowledged stays among them, thread-box-pictures.ts).
+    // The compact card draws one open box alone, the newest he has not read (threads_request_response), else the newest, the others counted (the boxes as drawn: a greyed box he acknowledged stays among them, thread-box-pictures.ts).
     expect(VIEW).toMatch(/const pictured = useMemo\(\(\) => picturedBoxes\(boxes\.open, /)
     expect(VIEW).toMatch(/function picturedBoxes\([^\n]*\n  return withStayPictures\(open, /)
     // With a stored compact drawn (threads_compact) the replies inside its one box are no boxes of their own: the same list with them folded in, and the list itself with none (thread-compact-model.ts openWithFold).
     expect(VIEW).toMatch(/const boxed = useMemo\(\(\) => openWithFold\(pictured, fold\), \[pictured, fold\]\);/)
-    expect(VIEW).toMatch(/const open = newestOnly \? \[asRequests \? newestForHim\(boxed\) : boxed\[boxed\.length - 1\]!\] : boxed;/)
+    expect(VIEW).toMatch(/const open = newestOnly \? \[stacked \? newestForHim\(boxed\) : boxed\[boxed\.length - 1\]!\] : boxed;/)
     expect(read('web/src/components/org/thread-compact-model.ts')).toMatch(/if \(!fold\) return open as CardBox<M>\[\];/)
     // No box carries another's Acknowledge id: only its own (the close motion takes one box per press).
     expect(row).toMatch(/data-ack-id=\{ack \? b\.ackId : undefined\}/)
@@ -163,7 +163,7 @@ describe('a box draws his messages, one answer, its keys and its time line', () 
     expect(VIEW).toMatch(/aria-label=\{earlierName\(hidden\.length, fresh\)\}/)
     expect(VIEW).toMatch(/\{b\.unread && !grey && <i className="task-unread-dot org-thread-box-unread" role="img" aria-label="Not read yet"/)
     // The compact card has no Earlier row: its one line that opens the card whole carries the same dot (review of 2026-12-06, M1).
-    expect(VIEW).toMatch(/const line = compact \? compactLineOf\(counts\.others, counts\.earlier, fresh\) : null;/)
+    expect(VIEW).toMatch(/const line = compact \? compactLineOf\(counts\.others, counts\.earlier, fresh, newestOnly && open\[0\] !== boxed\[boxed\.length - 1\]\) : null;/)
     // Counted as before the read holding boxes went behind Earlier (review of 2026-12-08, P3b).
     expect(VIEW).toMatch(/const counts = compactCountsOf\(\{ open: boxed, earlier: boxes\.earlier \}, open\.length\);/)
     expect(VIEW).toMatch(/\{line\.text\}\{line\.dot && <EarlierNew n=\{fresh\} \/>\}/)

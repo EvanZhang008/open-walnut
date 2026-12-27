@@ -178,6 +178,7 @@ describe('the boxes of a card', () => {
   it('the compact card above a chat: one line that opens the card whole, with the one dot while Earlier holds what he has not read, and no line with nothing to count (review of 2026-12-06, M1)', () => {
     // Other open boxes, nothing unread behind Earlier: the line as it was.
     expect(compactLineOf(1, 0, 0)).toEqual({ text: '1 earlier answer', dot: false })
+    expect(compactLineOf(1, 0, 0, true), 'one said after it').toEqual({ text: '1 more message', dot: false })
     expect(compactLineOf(2, 3, 0)).toEqual({ text: '2 earlier answers', dot: false })
     // Both: one line, the answers' words, with the dot; its name says both.
     expect(compactLineOf(1, 1, 1)).toEqual({ text: '1 earlier answer', dot: true, label: '1 earlier answer; Earlier, 1 entry, 1 unread' })

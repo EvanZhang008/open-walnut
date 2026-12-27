@@ -11,6 +11,8 @@
  *  4. An option picked, then the news over it acknowledged, at once or once he comes back: no Acknowledge is left beside "Acknowledged".
  *  5. What he is through with is a line the moment a card opens (1568 and 390 wide), whatever else keeps its Request whole: a decision in a box
  *     of its own, a question nobody answered beside words that only tell how the work goes, news after a first post with no record.
+ *  6. The short card above a chat (1568 and 390 wide): the newest answer acknowledged greys where it stands, and with the card drawn
+ *     anew the older one he has not read is there with its own key, till none is left; "Needs you" is never over nothing.
  *
  * Stills: test-results/request-greyed/<step>-<width>.png.
  */
@@ -20,6 +22,8 @@ import { discoverBrowserFixture } from './codex-test-audit'
 import { loadHome, seedColumns } from './draft-helpers'
 import { isolateUiPrefs } from './todo-panel-helpers'
 import { pinPageFlags } from './page-flags'
+import { closeMenus, pickMode } from './chat-cards-mode-helpers'
+import { MOCK_SESSION_ID, mockSession, open, waitForWs } from './mock-session-harness'
 import { holdServerFlags, type RestoreServerFlags } from './server-flags'
 import { removeTask, send, writeLeadThreads } from './thread-reply-card-helpers'
 import { PROD } from './thread-leave-stay-helpers'
@@ -38,6 +42,8 @@ const now = Date.now()
 const at = (minAgo: number) => new Date(now - minAgo * 60_000).toISOString()
 const made: string[] = []
 const lead = { task: '', sid: '' }
+/** A lead whose chat is on the page (mocked), its thread above it; one per width, for each reads its own. */
+const chats = LOOKS.map((s) => ({ s, task: '', project: `Short card ${s.w} ${STAMP}` }))
 let releaseServer: RestoreServerFlags | undefined
 
 type Said = readonly [minAgo: number, text: string, read: boolean]
@@ -93,6 +99,13 @@ const through = (s: Size) => {
   ]
 }
 
+/** One question of his with three answers, none read. */
+const HOSES = ['The front hose is mended.', 'The back hose has a new tap.', 'Both hoses hold their water.'] as const
+const hoses = (s: Size) => ({
+  id: threadId(s, 1), title: `Mend the hoses ${STAMP}`, titled: true, state: 'answered', createdAt: at(60), updatedAt: at(5), reply: HOSES[2], replyAt: at(5),
+  messages: [{ ...asked(s, 71, 71, 50, 'mend both hoses', 'Mend both hoses', [[40, HOSES[0], false], [20, HOSES[1], false], [5, HOSES[2], false]]), sid: MOCK_SESSION_ID, answer: { text: HOSES[2], at: at(5), sid: MOCK_SESSION_ID } }],
+})
+
 test.setTimeout(240_000)
 test.beforeAll(async ({ request }) => {
   test.setTimeout(300_000)
@@ -103,6 +116,12 @@ test.beforeAll(async ({ request }) => {
   lead.task = (await send<{ task: { id: string } }>(request, 'post', '/api/v1/org/contact', { to: PROJECT })).task.id
   made.push(lead.task)
   writeLeadThreads(walnutHome, lead.task, SIZES.flatMap((s) => [benches(s, 1), benches(s, 2), ...Object.values(VENTS).map((n) => vent(s, n))]).concat(LOOKS.flatMap(through) as never[]))
+  for (const c of chats) {
+    made.push((await send<{ task: { id: string } }>(request, 'post', '/api/tasks', { title: `Shed ${STAMP}`, project: c.project, source: 'local' })).task.id)
+    c.task = (await send<{ task: { id: string } }>(request, 'post', '/api/v1/org/contact', { to: c.project })).task.id
+    made.push(c.task)
+    writeLeadThreads(walnutHome, c.task, [hoses(c.s)])
+  }
   await send(request, 'post', '/api/sessions/quick-start', { cwd: `${fixtureRoot}/projects/walnut`, message: 'snapshot-clean-turn:Started.', taskId: lead.task })
   await expect.poll(async () => (lead.sid = (await (await request.get(`/api/tasks/${lead.task}`)).json()).task?.session_id ?? ''), { timeout: 90_000 }).not.toBe('')
   await send(request, 'patch', `/api/tasks/${lead.task}`, { threads_only: true })
@@ -295,4 +314,38 @@ for (const s of LOOKS) test(`what he is through with is a line as its card opens
   await item.scrollIntoViewIfNeeded()
   expect(await names(item)).toEqual([expect.stringMatching(/^1 update/), expect.stringMatching(/^The first bed is covered\./)])
   await still(page, '5-post-conversation', s)
+})
+
+for (const c of chats) test(`the short card above a chat: the newest acknowledged, the older one he has not read stands there with its key (${c.s.w})`, async ({ page }) => {
+  await pinPageFlags(page, [...PAGE_ON, 'top_thread', 'threads_modes', 'reply_thread_line'], [])
+  await mockSession(page, Array.from({ length: 8 }, (_v, n) => ({ role: n % 2 ? 'assistant' : 'user', msgId: `sc-${n}`, timestamp: at(90 - n), text: n % 2 ? 'The shed is swept. SC_LAST' : 'how is the shed' })), 'idle', undefined, { taskId: c.task, project: c.project }, { 'session:send': {} })
+  const chat = await open(page)
+  await waitForWs(page)
+  await expect(chat).toContainText('SC_LAST', { timeout: 60_000 })
+  const panel = page.locator(`.session-panel[data-session-id="${MOCK_SESSION_ID}"]`)
+  await pickMode(page, panel, 'on')
+  await closeMenus(page)
+  await page.setViewportSize({ width: c.s.w, height: c.s.h })
+  const top = panel.getByTestId('top-thread')
+  const show = top.getByTestId('top-thread-show')
+  if (await show.isVisible().catch(() => false)) await show.click()
+  const card = top.locator(`[data-testid="org-thread"][data-thread-id="${threadId(c.s, 1)}"]:not([data-copy])`)
+  await expect(card).toBeVisible({ timeout: 30_000 })
+  const key = card.getByRole('button', { name: 'Acknowledge', exact: true }), tops = () => card.evaluate((el) => [...el.querySelectorAll('[data-testid="org-thread-entry"], .org-thread-bubble, .org-thread-entry-meta')].map((x) => Math.round(x.getBoundingClientRect().top)))
+  for (const [i, words] of [...HOSES].reverse().entries()) {
+    await expect(card, 'one message, and it says it is his to read').toContainText(words)
+    await expect(card.getByTestId('org-thread-state')).toContainText('Needs you')
+    for (const other of HOSES) if (other !== words) await expect(card).not.toContainText(other)
+    await expect(key).toHaveCount(1)
+    await still(page, `6-short-${i + 1}-before`, c.s)
+    const was = await tops()
+    await key.click()
+    await expect(card.getByRole('button', { name: 'Undo', exact: true })).toBeVisible()
+    await expect(card, 'greyed where it stands, whole').toContainText(words)
+    expect(await tops(), 'his press moves nothing').toEqual(was)
+    await still(page, `6-short-${i + 1}-greyed`, c.s)
+    await card.getByTestId('thread-ack-stay-clear').click()
+    if (i < 2) await expect(card).not.toContainText(words)
+  }
+  await expect(top, 'nothing is left for him').toHaveCount(0)
 })

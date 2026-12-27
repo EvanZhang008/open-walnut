@@ -275,10 +275,11 @@ export const loadEarlierName = (open: boolean, n: number, unread: number): strin
  * read (its newest box's Acknowledge reads that too). Nothing else to count: "Earlier · N" with the
  * dot while something there is unread, else no line (the card as it was). Both at once are one line:
  * the answers' words, with the dot. `label`: its name for a screen reader when the dot says more
- * than its words. Pure.
+ * than its words. `later`: one of the others was said after the one drawn (his question nobody answered, after the answer he has
+ * not read), so they are no "earlier answers". Pure.
  */
-export function compactLineOf(others: number, earlier: number, unread: number): { text: string; dot: boolean; label?: string } | null {
-  const answers = `${others} earlier ${others === 1 ? 'answer' : 'answers'}`;
+export function compactLineOf(others: number, earlier: number, unread: number, later = false): { text: string; dot: boolean; label?: string } | null {
+  const answers = later ? `${others} more ${others === 1 ? 'message' : 'messages'}` : `${others} earlier ${others === 1 ? 'answer' : 'answers'}`;
   if (others > 0) return unread > 0 ? { text: answers, dot: true, label: `${answers}; ${earlierName(earlier, unread)}` } : { text: answers, dot: false };
   return unread > 0 ? { text: `Earlier · ${earlier}`, dot: true, label: earlierName(earlier, unread) } : null;
 }

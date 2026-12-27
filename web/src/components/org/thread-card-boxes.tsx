@@ -374,7 +374,7 @@ export function useCardBoxes(t: OrgThread, card: CardView<OrgThreadMessage> | nu
   }, [t, card, shared, decision, now, cardReads]);
 }
 
-/** The one box a compact card draws of its Requests: the newest that holds something for him (its head says Needs you, so it is in sight), else the newest. */
+/** The one box a compact card draws (threads_request_response): the newest that holds something for him (its head says Needs you, so it is in sight), else the newest. */
 const newestForHim = (boxes: readonly Box[]): Box => [...boxes].reverse().find((b) => b.kind === 'decision' || (!!b.ack && !b.live)) ?? boxes[boxes.length - 1]!;
 
 /** The open boxes with the ones his press greyed drawn as they stood at it (withStayPictures). */
@@ -479,9 +479,9 @@ function BoxesGround({ t, boxes: given, description: described, now, state, leav
   // Combined, his questions would be one card: a Request keeps its own.
   const fold = heads && combined?.parts.some((b) => b.messages.length) ? null : combined;
   const boxed = useMemo(() => openWithFold(pictured, fold), [pictured, fold]);
-  // Compact: the newest box alone, the others counted (the replies inside a combined box are no boxes of their own).
+  // Compact: one box alone, the newest he has not read, else the newest; the others counted (the replies inside a combined box are no boxes of their own).
   const newestOnly = !!compact && boxes.open.length - (pictured.length - boxed.length) > 1;
-  const open = newestOnly ? [asRequests ? newestForHim(boxed) : boxed[boxed.length - 1]!] : boxed;
+  const open = newestOnly ? [stacked ? newestForHim(boxed) : boxed[boxed.length - 1]!] : boxed;
   // Its boxes with their own Acknowledge, compact or not, told to its list: his choice on its decision greys the card whole only with none (useAckStay.tsx hold).
   const noteDrawn = useContext(AckStayDrawnContext);
   // An answer still written is no answer to read yet (card-live-thread.ts): never counted.
@@ -675,7 +675,7 @@ function BoxesGround({ t, boxes: given, description: described, now, state, leav
   const topRowAtPress = useStayHeld(t.id, hidden.length > 0);
   const earlierRow = hidden.length > 0 && !compact && !inPlace && (!atTop || topRowAtPress);
   // Compact: no Earlier row; one line that opens the card whole counts the other boxes and carries the dot.
-  const line = compact ? compactLineOf(counts.others, counts.earlier, fresh) : null;
+  const line = compact ? compactLineOf(counts.others, counts.earlier, fresh, newestOnly && open[0] !== boxed[boxed.length - 1]) : null;
   const descriptionRow = !describedAbove && (description || ((formal || below) && !compact && !ownDescriptionOf(t))) ? <ThreadDescriptionRow t={t} state={state} description={description} source={threadSummarySource(t)} /> : null;
   if (!drawn.length && !before.length) return descriptionRow;
   // Its room is there from the start: the key comes with the first he is done with, under his own press.

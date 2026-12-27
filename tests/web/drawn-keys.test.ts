@@ -6,7 +6,7 @@ import { withRepliesPressed, pressedReplies } from '../../src/core/org/thread-pr
 import { namingReplies } from '../../web/src/api/org-threads'
 import { ackAnswersPatch } from '../../web/src/components/org/thread-card-ack'
 import { conversationsOf } from '../../web/src/components/org/conversation-status'
-import { holdsUnread, namedAsDrawn } from '../../web/src/components/org/drawn-keys'
+import { holdsUnread, namedAsDrawn, withUnreadDrawn } from '../../web/src/components/org/drawn-keys'
 import { acksOf } from '../../web/src/components/org/request-one-answer'
 import { boxesOfCard } from '../../web/src/components/org/thread-card-boxes-model'
 import { partStandingOf, pressUndoOf } from '../../web/src/components/sessions/chat-thread-card-model'
@@ -59,10 +59,13 @@ describe('the key of a card that draws one message', () => {
     const t = served({ ...raw(), messages: [m] })
     expect(sent(acksOf(compact(t).open.at(-1)!))).toEqual({ ack_answers: [{ id: 'tm-0000000000d1', at: at(3) }] })
   })
-  it('with the drawn one read and an older one not, the card has no key that would read it unseen', () => {
+  it('with the newest read and an older one not, no key reads it unseen: it is drawn, with the key that reads it alone', () => {
     const replies = [reply(1, 1, FIRST), reply(3, 3, NEWEST, { acted: { at: at(5), how: 'ack' } })]
     const t = served({ ...raw(), messages: [{ ...raw().messages[0]!, readAt: at(5), replies }] })
     expect(compact(t).open.some((b) => b.ack)).toBe(false)
     expect(holdsUnread(conversationsOf(t))).toBe(true)
+    const next = withUnreadDrawn(boxesOfCard(t, cardView(t, NONE, { reply: true }), NONE, false, NOW), t, conversationsOf(t)).open.filter((b) => b.ack)
+    expect(next.map((b) => [b.text, b.messages.map((m) => m.id)])).toEqual([[FIRST, ['tm-0000000000d1']]])
+    expect(sent(acksOf(next[0]!))).toEqual({ ack_replies: [{ req: 4, name: 'A1', words: FIRST }] })
   })
 })

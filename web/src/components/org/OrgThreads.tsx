@@ -163,7 +163,7 @@ import { heldRows, holdWritten, useHeldRows } from './thread-words-held';
 import { repliedIn, replyRows, useReplyHeld } from './thread-reply-held';
 import { CardIdWordsOf, useRowWords, messageRowsOf, saysToHim } from './card-id-words';
 import { requestBoxes } from './request-one-answer';
-import { holdsUnread, namedAsDrawn } from './drawn-keys';
+import { holdsUnread, withUnreadDrawn } from './drawn-keys';
 import { ackAnswersPatch, cardAckDrawn, cardAckPatch, cardDrawn, everyBoxAck, everyCardAckSeen } from './thread-card-ack';
 // threads_ack_every_card: the page's flag into the card models (ack-every-card.ts).
 import './ack-every-card-switch';
@@ -413,10 +413,10 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
   const requestsOn = useExperimental('threads_request_response');
   const once = useKeysBelow() && requestsOn && !compact;
   const rowsNow = useMemo(() => messageRowsOf(everyOn ? everyBoxAck(drawnBoxes) : drawnBoxes, rowWords, ownKey), [everyOn, drawnBoxes, rowWords, ownKey]);
-  // Compact, it draws one message, and its key names that one (drawn-keys.ts).
+  // Compact, it draws one message, one he has not read while there is one, and its key names that one (drawn-keys.ts).
   const one = requestsOn && boxed && !!compact;
   const conv = useConversations(once || one ? t : undefined);
-  const boxes = useMemo(() => (once ? requestBoxes(rowsNow, readThread, conv) : one ? namedAsDrawn(rowsNow, t, conv) : rowsNow), [once, one, rowsNow, t, readThread, conv]);
+  const boxes = useMemo(() => (once ? requestBoxes(rowsNow, readThread, conv) : one ? withUnreadDrawn(rowsNow, t, conv) : rowsNow), [once, one, rowsNow, t, readThread, conv]);
   // It waits on his decision: said once, to its own "Acknowledge n replies" and to its boxes (a combined box asks whether that key is drawn).
   const decides = !!decisionKind;
   // A boxed card never loses its only Acknowledge (review round 1, M2): with no box carrying one, the

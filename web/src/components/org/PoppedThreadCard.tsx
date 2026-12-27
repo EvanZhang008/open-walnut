@@ -80,6 +80,7 @@ import { boxKeysOf } from './thread-box-draft';
 import { ackEachBox, CardAckAll } from './CardAckAll';
 import { KEYS_BELOW_CARD, useKeysBelow } from './keys-below';
 import { requestBoxes } from './request-one-answer';
+import { withUnreadDrawn } from './drawn-keys';
 import { poppedCardAck } from './thread-card-ack';
 import { heldDecisionOf } from './thread-decision-words';
 import type { DecisionParts } from './thread-decision-box';
@@ -197,10 +198,12 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
   // Its own Acknowledge (the result it carries, footKey below) reads an unread row that only repeats its head (messageRowsOf).
   const ownKey = boxed && !!carriedAck && saysToHim(built, rowWords);
   // threads_request_response: as the node's own card draws them (request-one-answer.ts requestBoxes).
-  const asRequests = useExperimental('threads_request_response') && keysBelow;
+  const requestsOn = useExperimental('threads_request_response'), asRequests = requestsOn && keysBelow;
+  // Where it does not (above a chat), each box is one message and its key reads that one, as on the node's own short card (drawn-keys.ts). Not with the card's own Acknowledge, which reads them all.
+  const each = requestsOn && boxed && !keysBelow && !carriedAck;
   const rows = useMemo(() => messageRowsOf(built, rowWords, ownKey), [built, rowWords, ownKey]);
-  const conv = useConversations(asRequests ? boxThread : undefined);
-  const boxes = useMemo(() => (asRequests ? requestBoxes(rows, boxThread, conv) : rows), [asRequests, rows, boxThread, conv]);
+  const conv = useConversations(asRequests ? boxThread : each ? t : undefined);
+  const boxes = useMemo(() => (asRequests ? requestBoxes(rows, boxThread, conv) : each ? withUnreadDrawn(rows, t, conv) : rows), [asRequests, each, rows, boxThread, t, conv]);
   const footKey = cardAckKept(boxed, boxes) && !!carriedAck && saysToHim(built, rowWords);
   const headStatus = useHeadStatus(t);
   const badge = useHeadBadge(listBadge, headStatus);
