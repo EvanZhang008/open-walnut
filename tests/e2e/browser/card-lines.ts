@@ -10,7 +10,7 @@ const HEAD = { title: '.org-thread-title, .thread-time-head, .chat-thread-card-h
 /** The rows of its messages, which start on one line. */
 const ROWS = {
   name: '.org-request-title', about: '.org-request-about', his: '.org-request-said .session-msg-user', words: '.org-request-words', time: '.org-request-foot > .org-request-when, .org-request-said > .org-request-when',
-  /* A card in the chat has one edge for its head and its words. */ chat: '.chat-thread-card-head', handled: '.org-request-fold-key', choices: '[data-testid="org-answer-option"]', said: '[data-testid="chat-thread-card-words"], [data-testid="org-thread-compact-words"]',
+  /* A card in the chat has one edge for its head and its words. */ chat: '.chat-thread-card-head', handled: '.org-request-fold-key', choices: '[data-testid="org-answer-option"]', question: '[data-testid="org-thread-decision-question"]', said: '[data-testid="chat-thread-card-words"], [data-testid="org-thread-compact-words"]',
 }
 /** Those of them that run to the end of the message, and its keys: they end on one line. */
 const ENDS = { his: ROWS.his, words: ROWS.words, keys: '.org-request-foot-end', choices: ROWS.choices }

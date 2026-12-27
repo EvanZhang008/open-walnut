@@ -20,6 +20,7 @@ import { boxOfWire, boxWire } from '../../src/core/org/box-ref.js'
 import { forgetBoxInput } from '../../src/core/org/box-input-switch.js'
 import { updateConfig } from '../../src/core/config-manager.js'
 import { THREAD_REPLY_MAX, clipTo } from '../../src/core/org/thread-answer-max.js'
+import { unrecordedOf } from '../../src/core/org/thread-unrecorded'
 import { status5Of } from '../../src/core/org/thread-status5.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
 import { replyTargetOf, sentRepliesOf } from '../../web/src/components/sessions/chat-card-reply-model'
@@ -86,6 +87,7 @@ describe.each(['And how deep is it?', 'ok, thanks'])('his Reply "%s" on a card i
 
 describe('his Reply on a card whose answer is in no box of its thread any more', () => {
   type R = { id: string; name: string; text: string; min: number; from?: string }
+  const POST = 'first post'
   const kept = (r: R) => ({ id: r.id, name: r.name, kind: 'answer', text: r.text, at: ago(r.min), filedAt: ago(r.min), from: r.from ?? 'answer', placed: true })
   /** A thread the agent opened: what it said under its first post, his question, and its answers there; the newest has the box. */
   const opened = (id: string, first: R[], answers: R[]) => ({
@@ -107,7 +109,12 @@ describe('his Reply on a card whose answer is in no box of its thread any more',
     await cap!.commit({ told: false })
     closeThreadsDb()
     const after = await read(id)
-    const ids = (t: OrgThread) => { const m = status5Of(t as never, Date.now()).messages; return Object.keys(m).filter((k) => k.startsWith('rp-') && m[k] === 'read').sort() }
+    // What asks him to read it, each once. The first post here has no reply of its own, so it asks by the thread (thread-unrecorded.ts), and by an
+    // id once his Reply filed it, unread still (2026-12-27, thread-unrecorded-write.ts): the same words, never one more.
+    const ids = (t: OrgThread) => {
+      const m = status5Of(t as never, Date.now()).messages, post = (t.opener as { id?: string }).id
+      return [...unrecordedOf(t as never).filter((u) => !u.read).map((u) => (u.under === 'opener' ? POST : u.under)), ...Object.keys(m).filter((k) => k.startsWith('rp-') && m[k] === 'read').map((k) => (k === post ? POST : k))].sort()
+    }
     return { key, before: ids(before), after: ids(after), his: after.messages.find((m) => m.text === 'And how deep is it?')! }
   }
   const NEWER = 'Two of them fail again.'
@@ -122,7 +129,7 @@ describe('his Reply on a card whose answer is in no box of its thread any more',
   it('other words of that very moment under the first post are another answer; words the thread does not hold read nothing', async () => {
     const r = await reply((k) => [{ id: `rp-side${k}`, name: 'A1', text: 'The log is in the folder.', min: 45 }], (k) => [{ id: `rp-new${k}`, name: 'A1', text: NEWER, min: 30 }], 'Done, all green.', 45)
     expect(r.his.replyTo).toBeUndefined()
-    expect(r.before).toEqual([`rp-new${r.key}`, `rp-side${r.key}`])
+    expect(r.before).toEqual([POST, `rp-new${r.key}`, `rp-side${r.key}`])
     expect(r.after).toEqual(r.before)
   })
 
@@ -136,6 +143,6 @@ describe('his Reply on a card whose answer is in no box of its thread any more',
     const whole = `The run is over. ${'Bed after bed is dug and level. '.repeat(400)}`.trim()
     const r = await reply(() => [], (k) => [{ id: `rp-mine${k}`, name: 'A1', text: clipTo(whole, THREAD_REPLY_MAX), min: 45 }, { id: `rp-new${k}`, name: 'A2', text: NEWER, min: 30 }], whole, 45)
     expect(r.his.replyTo?.id).toBe(`rp-mine${r.key}`)
-    expect(r.after).toEqual([`rp-new${r.key}`])
+    expect(r.after).toEqual([POST, `rp-new${r.key}`])
   })
 })

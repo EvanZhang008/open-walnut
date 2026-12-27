@@ -965,16 +965,13 @@ async function hostWalk(p: Page, where: Host): Promise<void> {
   const all = await ackLeft(p, root, [H.long, ...H.p])
   expect(all).toContain(H.long)
   expect(all.length).toBeGreaterThanOrEqual(3)
-  // The node's other view in this panel, the card above the chat (TopThread), which a jump asked of
-  // every view of the node would step to the jump's thread. Said outright per host, never skipped:
-  //  - beside the chat the top draws none of the threads again (SessionActionStrip.tsx topShown: the
-  //    list shows them all), so none is there, before and after every jump;
-  //  - Threads only keeps it mounted with the chat the list stands in place of, out of sight: it holds the thread it held.
-  const top = p.locator(`${panelSel()} [data-testid="top-thread"][data-thread-id]`)
-  await expect(top, where === 'pane' ? 'no thread card above the chat while its list is beside it' : 'the card above the chat is kept with the chat the list stands in place of').toHaveCount(where === 'pane' ? 0 : 1)
-  const topWas = where === 'pane' ? null : await top.getAttribute('data-thread-id')
-  if (where === 'only') expect(topWas, 'the card above the chat names its thread').toBeTruthy()
-  const topStill = async () => { if (topWas === null) await expect(top).toHaveCount(0); else await expect(top).toHaveAttribute('data-thread-id', topWas) }
+  // The node's other view in this panel, the card above the chat (TopThread), which a jump asked of every view of
+  // the node would step to the jump's thread: the list shows every thread, so the top draws none of them again, before
+  // and after every jump. Beside the chat, and in Threads only too (2026-12-27, SessionPanel.tsx `threadsListed`: that
+  // host kept the card behind the list, and one press opened it in both).
+  const top = p.locator(`${panelSel()} [data-testid="top-thread"]`)
+  const topStill = () => expect(top, 'no thread card above the chat while its list is on screen').toHaveCount(0)
+  await topStill()
   // The mark a jump asked of every view of the node would leave on a card (thread-focus.ts askThreadFocus): the sweep's jump leaves none.
   const marked = p.locator('.org-thread.is-focused, .org-thread[data-focused="true"]')
   // What the scroller says a header covers of its top (Threads only: the see-through session header).
@@ -992,7 +989,7 @@ async function hostWalk(p: Page, where: Host): Promise<void> {
     const id = await sweepTo(p, all.filter((x) => !seen.has(x)), keyIn)
     seen.add(id)
     await expect.poll(() => ringed(p), { timeout: 5_000 }).toEqual([id])
-    // No other view took the jump: one ring in the whole page, no jump mark on any card, the card above the chat as it was.
+    // No other view took the jump: one ring in the whole page, no jump mark on any card, no card above the chat.
     await expect(marked).toHaveCount(0)
     await topStill()
     // Its top is in view, below the bar; the bar is inside the scroller and clear of the panel's header.
@@ -1011,7 +1008,7 @@ async function hostWalk(p: Page, where: Host): Promise<void> {
   // Scrolled: the bar stood at one height through every jump that scrolled the list under it.
   expect(stuckAt.length, 'the list scrolled under the bar').toBeGreaterThan(0)
   expect(new Set(stuckAt).size, `the bar stays where it is while the list scrolls (${stuckAt.join(', ')})`).toBe(1)
-  // Past the time a thread line's mark would stay: still none anywhere, and the card above the chat as it was.
+  // Past the time a thread line's mark would stay: still none anywhere, and no card above the chat.
   await framesDrawn(p, 30)
   await expect(marked).toHaveCount(0)
   await topStill()

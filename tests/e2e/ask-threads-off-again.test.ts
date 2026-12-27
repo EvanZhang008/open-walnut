@@ -174,7 +174,12 @@ describe('a standing ask whose place sits on a closed thread', () => {
       await derive(id)
       const his = by === 'human' || reacted
       if (!his) await vi.waitFor(async () => { await derive(id); expect(askItem(await getTask(id))?.threadId).toBeTruthy() }, { timeout: 8000 })
-      else await derive(id)
+      else {
+        await derive(id)
+        // The place is looked at behind the pass that derived the status, and the first look writes what the report says under its
+        // question on the place (report-said.ts placedBefore, 2026-12-27): the reason is told after that write.
+        await vi.waitFor(() => expect(info.mock.calls.some(([msg, data]) => msg === 'ask threads: an ask is not on a thread' && (data as { taskId?: string })?.taskId === id && (data as { why?: string }).why === 'closed_by_him')).toBe(true), { timeout: 8000 })
+      }
       const threads = (await readThreads(id)).threads
       const holder = threads.find((x) => x.reportAsk?.id === askId)!
       if (!his) {
@@ -184,7 +189,7 @@ describe('a standing ask whose place sits on a closed thread', () => {
       } else {
         expect(holder.id).toBe('th-5a5a000' + n)
         expect(threads.filter((x) => x.askThread)).toEqual([])
-        expect(info.mock.calls.some(([msg, data]) => msg === 'ask threads: an ask is not on a thread' && (data as { taskId?: string; why?: string })?.taskId === id && (data as { why?: string }).why === 'closed_by_him')).toBe(true)
+        expect(holder.closed).toMatchObject({ how: 'acked', by })
       }
     }
   })

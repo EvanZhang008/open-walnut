@@ -858,10 +858,11 @@ test('N (card V): a thread\'s own decision: one field, the decision\'s, the deci
     const boxes = boxesOf(card)
     // The decision was asked before his follow-up: it is the first box, his follow-up after it.
     await expect(boxes.first()).toHaveAttribute('data-kind', 'decision')
-    // Its question, which the title does not say, in the box (B1), whole: the head's line (what he decides, one plain
-    // line cut short) never stands in for it (thread-tldr.ts questionSaysTitle, review r1 of 2026-12-18).
-    await expect(card.getByTestId('org-thread-tldr')).toHaveText('Deep, flat or some of each?')
+    // Its question, which the title does not say, in the box (B1), whole, and nowhere else on the card: the line under
+    // the title is never a question the card draws in a box (thread-tldr.ts inQuestion, 2026-12-27; before, it said it too).
     await expect(box.getByTestId('org-thread-decision-question')).toHaveText('Deep, flat or some of each?')
+    await expect(card.getByText('Deep, flat or some of each?')).toHaveCount(1)
+    await expect(card.getByTestId('org-thread-tldr')).toHaveCount(0)
     // The card's tools in its foot: Snooze and the Watch eye, outside the box.
     await expect(card.getByTestId('org-thread-watch')).toHaveCount(1)
     // One field per card (2026-12-19; before, each box had its own, of one look: S2): the follow-up box
