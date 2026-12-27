@@ -252,13 +252,15 @@ async function deliver(sid: string, host: string, o: DeliverOpts): Promise<void>
   const goesNow = taken.lines.some((m) => !heldOf(m))
   const kick = o.kick || goesNow || !!waiting.get(sid)?.kick
   if (taken.lines.length === 0 && !kick) { void settle(sid); return }
+  // The rows remember it across a restart of this server between the person's words and their way there.
+  const spoke = spokenStop(sid) ?? taken.lines.findLast((m) => m.endsStop)?.endsStop
   const payload: Record<string, unknown> = {
     ...(o.body ?? { sessionId: sid, message: '' }),
     sessionId: sid,
     queued: [] as QueuedLine[],
     busSource: (o.body?.busSource as string | undefined) ?? o.source,
     ...(kick ? {} : { holdOnly: true }),
-    ...(spokenStop(sid) ? { personSpoke: spokenStop(sid) } : {}),
+    ...(spoke ? { personSpoke: spoke } : {}),
   }
   const w = stateOf(sid)
   // The send this kick stands for: its task input edge waits for the host to take it.

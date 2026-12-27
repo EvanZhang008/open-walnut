@@ -4675,7 +4675,7 @@ export interface SessionRecord {
    *  person's words start work in it again. `how`: the running turn, or the whole session; `by`
    *  'stand-in': a browser under automation or a test run pressed it. Written by the stop itself and
    *  cleared by a person's word, never by a status write, a snapshot or a turn's end. */
-  personStop?: { id: string; at: string; by: 'person' | 'stand-in'; how: 'turn' | 'session' };
+  personStop?: { id: string; at: string; by: 'person' | 'stand-in'; how: 'turn' | 'session'; /** A whole-session stop pressed over a turn's: that one stands again if the host refuses this one. */ over?: { id: string; at: string; by: 'person' | 'stand-in' } };
   stopRequest?: { id: string; requestedAt: string; state: 'pending' | 'confirmed' | 'failed'; error?: string; /** Failed because the host refused it (sessions/stop-refusals.ts): nothing was stopped. */ refused?: true };
   /** The stop its completed task decided that has not reached its CLI yet (sessions/task-complete-stop.ts):
    *  'turn_end', it completed its own task mid-turn and is stopped when that turn ends (watched again

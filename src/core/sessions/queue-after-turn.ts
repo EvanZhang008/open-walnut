@@ -240,7 +240,13 @@ export async function releaseAfterTurn(sessionId: string, opts?: { viaEvent?: bo
     source: releasedRowSource(next),
     ...(next.sentAs?.endsWait ? { endsWait: true } : {}),
     unpark: true,
+    atTurnEnd: true,
   });
+  // Stopped while this row was on its way out: held with the rest.
+  if (!sent.sent && await (await import('./person-stop.js')).personStopNow(sessionId)) {
+    await setAsideAfterTurnHolds(sessionId, true);
+    return 'stopped';
+  }
   releasedAt.set(sessionId, Date.now());
   if (sent.sent) log.session.info('queue after turn: held message released', { sessionId, messageId: next.id });
   return 'released';

@@ -21,12 +21,12 @@ import {
 } from '../../../src/core/session-message-queue.js';
 import { createSessionRecord, getSessionByClaudeId, updateSessionRecord, _resetSessionTrackerForTesting } from '../../../src/core/session-tracker.js';
 import { getSessionQueuePayload } from '../../../src/core/sessions/session-extras.js';
-import { PERSON_STOP_REASON } from '../../../src/core/relay-fates.js';
+import { AFTER_TURN_REASON, PERSON_STOP_REASON } from '../../../src/core/relay-fates.js';
 import { sweepColdHolds, stopColdHold } from '../../../src/core/sessions/cold-hold.js';
 import { sendQueuedNow } from '../../../src/core/sessions/send-now.js';
 import { _clearHeldNotices } from '../../../src/core/sessions/held-notices.js';
 import {
-  carryPersonStop, endPersonStop, endsPersonStop, GO_ON_SOURCES, heldByPersonStop, markPersonStop, personStopNow, _resetPersonStopForTesting,
+  carryPersonStop, endPersonStop, endsPersonStop, GO_ON_SOURCES, heldByPersonStop, markPersonStop, personStopNow, undoPersonStop, _resetPersonStopForTesting,
 } from '../../../src/core/sessions/person-stop.js';
 import { noteNothingWakes, _resetNothingWakesForTesting } from '../../../src/core/sessions/nothing-wakes.js';
 import { queuedEventRow, wakeKey, wakeRowId } from '../../../src/core/sessions/event-rows.js';
@@ -223,6 +223,35 @@ describe('a stop that is over lets everything go', () => {
     await endPersonStop(SID, 'a Retry');
     const { spokenStop } = await import('../../../src/core/sessions/person-stop.js');
     expect(spokenStop(SID)).toBe('stop-1');
+  });
+});
+
+describe('a stop that did not happen', () => {
+  it('a refused stop of the whole session leaves the stop of its turn before it, and what that held', async () => {
+    await stopped();
+    const first = await personStopNow(SID);
+    await sendMessageToSession(SID, 'Carry on', { source: 'peer', taskId: 't-stop' });
+    await markPersonStop(SID, 'person', 'session');
+    expect((await personStopNow(SID))?.id).not.toBe(first!.id);
+    expect(await undoPersonStop(SID, 'its host refused the stop')).toBe('stands');
+    expect(await personStopNow(SID)).toEqual(first);
+    await sweepColdHolds();
+    expect(await rows()).toEqual([{ text: 'Carry on', status: 'parked', reason: PERSON_STOP_REASON }]);
+  });
+
+  it('with no stop before it, its mark goes', async () => {
+    await markPersonStop(SID, 'person', 'session');
+    expect(await undoPersonStop(SID, 'its host refused the stop')).toBe('over');
+    expect(await personStopNow(SID)).toBeNull();
+    expect(await undoPersonStop(SID, 'its host refused the stop')).toBe('none');
+  });
+
+  it('a row let go at the turn\'s end, as Stop is pressed, does not end the stop', async () => {
+    await enqueueMessage(SID, 'Carry on', { id: 'qm-after', sentBy: 'person', heldReason: AFTER_TURN_REASON });
+    await stopped();
+    expect(await sendQueuedNow({ messageId: 'qm-after', sessionId: SID, source: 'mobile', unpark: true, atTurnEnd: true })).toMatchObject({ sent: false });
+    expect(await personStopNow(SID)).not.toBeNull();
+    expect(kicks).toEqual([]);
   });
 });
 

@@ -83,7 +83,10 @@ export async function markPersonStop(sessionId: string, by: 'person' | 'stand-in
   // Its host writes it when the stop gets there (the same handler, on that host).
   if (judgeOf(sessionId) === 'host') return;
   const { updateSessionRecordConditionally } = await import('../session-tracker.js');
-  const personStop: PersonStop = { id: randomUUID(), at: new Date().toISOString(), by, how };
+  // The whole session stopped after its turn was: a host that refuses the second leaves the first (undoPersonStop).
+  const turn = how === 'session' ? await personStopNow(sessionId) : null;
+  const over = turn?.how === 'turn' ? { id: turn.id, at: turn.at, by: turn.by } : undefined;
+  const personStop: PersonStop = { id: randomUUID(), at: new Date().toISOString(), by, how, ...(over ? { over } : {}) };
   await updateSessionRecordConditionally(sessionId, { personStop }, () => true, { judgeStub: true });
   log.session.info('a person stopped the session: it waits for a person\'s word', { sessionId, how, by });
   // Its host writes same-host messages into it by its own copy: that copy goes now, not with the next event.
@@ -116,6 +119,21 @@ export async function endPersonStop(sessionId: string, why: string): Promise<boo
   (await import('./cold-hold.js')).noteColdHold(sessionId);
   (await import('../host-slice-sync.js')).pushHostSliceForSession(sessionId);
   return true;
+}
+
+/**
+ * The whole-session stop did not happen: its mark goes, and what it held may go. A turn's stop it was
+ * pressed over stands again ('stands'): the person ended that turn, and has not spoken since.
+ */
+export async function undoPersonStop(sessionId: string, why: string): Promise<'over' | 'stands' | 'none'> {
+  const stop = await personStopNow(sessionId);
+  if (!stop?.over) return await endPersonStop(sessionId, why) ? 'over' : 'none';
+  const { updateSessionRecordConditionally } = await import('../session-tracker.js');
+  const personStop: PersonStop = { ...stop.over, how: 'turn' };
+  await updateSessionRecordConditionally(sessionId, { personStop }, (row) => row.personStop?.id === stop.id, { judgeStub: true });
+  log.session.info('a person\'s stop is over; the stop of its turn before it stands', { sessionId, why, stoppedAt: stop.over.at });
+  (await import('../host-slice-sync.js')).pushHostSliceForSession(sessionId);
+  return 'stands';
 }
 
 /**

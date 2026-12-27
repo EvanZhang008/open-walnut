@@ -36,6 +36,7 @@ const ENTRY = 'sendMessageToSession'
 const ALLOWED_MODULES: Record<string, string> = {
   './event-bus.js': 'the in-process bus itself',
   './sessions/engine-switch.js': 'active session for a switched task: in-memory switch state and the local session store (waits only while a switch of this task runs)',
+  './sessions/person-stop.js': 'a person\'s Stop on the local session record, cleared there by the person\'s own send',
   './session-tracker.js': 'session record from the local sessions store',
   './sessions/delivery-ledger.js': 'the delivery ledger: one line appended to a local file, never awaited',
   './router/delivery-scope.js': 'pure check of the router wake grant on the record',
@@ -89,6 +90,7 @@ const ALLOWED_AWAITS: Record<string, string> = {
   'pendingHeldNotices': 'held-notices.ts: in-memory notices (the first send after boot waits for the local held-notices file to be read)',
   'prepareQueuedHintedSend': 'hint-send.ts: local hint registry and session record',
   '(await import(\'./hints/hint-send.js\')).withSentFromNet': 'hint-send.ts: the kept config in memory (the sent-from hint\'s switch), only on a person\'s line',
+  'personStopHolds': 'person-stop.ts: the stop on the local session record, cleared there by a person\'s own send',
   'enqueueMessage': 'this file: the local queue store write',
   'validateInboxMessageBoundary': 'item-execution.ts: local inbox store (inbox item sends only)',
   'sessionStops.fence': 'session-stop.ts: the stop request on the local session record',

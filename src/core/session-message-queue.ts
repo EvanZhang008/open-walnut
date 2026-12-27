@@ -51,6 +51,7 @@ import { AUTOMATED_SEND_SOURCE, PERSON_SEND_SOURCES, TEST_RUN_SEND_SOURCE, isPer
 import { standInSourceOf } from './sessions/stand-in-client.js';
 import { frameAsWalnut, frameForSource, frameLooseText } from './sessions/send-frame.js';
 import { composeLine, inLineOrder, personRowsFirst } from './sessions/person-words-first.js';
+import { spokenStop } from './sessions/person-stop.js';
 import { notePersonRow } from './sessions/ack-on-person-rows.js';
 import { ambientTestRun } from './test-run.js';
 import { dropRepeatedHintBlocks, foldTidyIntoThreads, hintBlocksIn, replaceHintedText } from './hints/hint-format.js';
@@ -200,6 +201,7 @@ export async function enqueueMessage(
     ...(inherited ? { lineUuid: inherited, lineTries: 1 } : {}),
     ...(inherited && typeof opts?.lineAt === 'number' ? { lineAt: opts.lineAt } : {}),
     ...(opts?.closesPrompt ? { closesPrompt: true as const } : {}),
+    ...(spokenStop(sessionId) ? { endsStop: spokenStop(sessionId) } : {}),
     ...(opts?.sentBy ? { sentBy: opts.sentBy } : {}),
     ...(standIn ? { standIn } : {}),
     ...(opts?.sentAs && opts.sentBy === 'agent' && !standIn ? { sentAs: opts.sentAs } : {}),

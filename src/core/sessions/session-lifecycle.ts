@@ -35,7 +35,7 @@ import { isHostAwayError } from '../hosts/remote-read-error.js';
 import { providerHistoryOptions } from './history-copy-first.js';
 import { keepStoreWork } from '../../lib/kept-work.js';
 import { textMoved, type TextMovedError } from '../text-version.js';
-import { endPersonStop, heldByPersonStop, keepsStopped, markPersonStop, type StoppedBy } from './person-stop.js';
+import { endPersonStop, heldByPersonStop, keepsStopped, markPersonStop, undoPersonStop, type StoppedBy } from './person-stop.js';
 
 // ── Shared helpers (moved from src/web/routes/sessions.ts) ──────────────────
 
@@ -930,7 +930,7 @@ export async function terminateSession(
     try {
       const request = await sessionStops.request(sessionId, opts.by);
       // The host refused it: the session runs on, so nobody's messages wait for a word.
-      if (byPerson && request.state === 'failed' && await endPersonStop(sessionId, 'its host refused the stop')) {
+      if (byPerson && request.state === 'failed' && await undoPersonStop(sessionId, 'its host refused the stop') === 'over') {
         await (await import('./cold-hold.js')).releaseAndSend(sessionId, 'its host refused the stop');
       }
       const { isHostLostStopError } = await import('./host-lost.js');
@@ -1232,8 +1232,9 @@ export async function retrySession(sessionId: string, opts: { person?: boolean }
   }
 
   // A person's Retry is their word after their own Stop (person-stop.ts); an agent's would start work in it, or a new session.
-  if (opts.person) await endPersonStop(sessionId, 'a Retry');
-  else if (heldByPersonStop(record)) throw new SessionControlError('The user stopped this session: it goes on when they write to it', 409, { code: 'person_stopped' });
+  if (!opts.person && heldByPersonStop(record)) throw new SessionControlError('The user stopped this session: it goes on when they write to it', 409, { code: 'person_stopped' });
+  // A host that judges it hears so with a send, also when nothing waits in this queue: what the stop held is in the host's.
+  const tellsHost = !!opts.person && await endPersonStop(sessionId, 'a Retry') && judgeOf(sessionId) === 'host';
 
   // "Prompt is too long": a reconnect cannot help, a compaction can. Retry from any surface (the
   // banner's Compact and resend, the phone, an agent) compacts and resends (context-full-recovery.ts).
@@ -1285,10 +1286,10 @@ export async function retrySession(sessionId: string, opts: { person?: boolean }
       log.session.info('session retry: reconnected (process alive)', {
         sessionId, taskId: record.taskId, turnRunning, pending: pendingMsgs.length, ...(updated ? {} : { runsAgain: true }),
       });
-      if (pendingMsgs.length > 0) {
+      if (pendingMsgs.length > 0 || tellsHost) {
         bus.emit(EventNames.SESSION_SEND, { sessionId, taskId: record.taskId, message: '' }, ['session-runner'], { source: 'retry' });
-        return { status: 'resuming', sessionId, restoredMessages: pendingMsgs.length };
       }
+      if (pendingMsgs.length > 0) return { status: 'resuming', sessionId, restoredMessages: pendingMsgs.length };
       return { status: 'reconnected', sessionId };
     }
 
@@ -1317,6 +1318,7 @@ export async function retrySession(sessionId: string, opts: { person?: boolean }
         log.session.info('session retry: re-processing pending queue messages', { sessionId, taskId: record.taskId, count: pendingMsgs.length });
         return { status: 'resuming', sessionId, restoredMessages: pendingMsgs.length };
       }
+      if (tellsHost) bus.emit(EventNames.SESSION_SEND, { sessionId, taskId: record.taskId, message: '' }, ['session-runner'], { source: 'retry' });
       // Nothing queued. Retry used to enqueue the literal word 'continue' here,
       // which put a prompt the human never wrote into the agent's mouth (user
       // report 2026-09-03: "I only clicked retry and it sends a continue — I

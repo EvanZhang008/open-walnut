@@ -982,8 +982,8 @@ describe('Retry finishes a failed hard Stop cancellation without sending it agai
     expect(retry).toMatch(/throw new SessionControlError\('Could not finish cancelling queued messages[^\n]+503\)/)
     const web = readFileSync(path.resolve(__dirname, '../../src/web/routes/sessions.ts'), 'utf8')
     const mobile = readFileSync(path.resolve(__dirname, '../../src/web/routes/session-lifecycle-v1.ts'), 'utf8')
-    expect(web).toMatch(/sessionsRouter\.post\('\/:sessionId\/retry'[\s\S]*?await retrySession\(sessionId\)/)
-    expect(mobile).toMatch(/retrySession\(sessionId\)/)
+    expect(web).toMatch(/sessionsRouter\.post\('\/:sessionId\/retry'[\s\S]*?await retrySession\(sessionId, /)
+    expect(mobile).toMatch(/retrySession\(sessionId[,)]/)
   })
 
   it('real Retry reports a persistent cancellation deletion failure instead of resuming', async () => {

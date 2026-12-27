@@ -510,8 +510,8 @@ export const sessionStops = new SessionStopCoordinator({
     const { mutateStore } = await import('../session-queue-store.js')
     if (rows) await (await import('../session-queue-park.js')).refenceRows(sid, rows.from, fence)
     // The host refused it and the session runs on: over before its rows go, or they would wait for a word (person-stop.ts).
-    if (rows) await (await import('./person-stop.js')).endPersonStop(sid, 'its host refused the stop')
-    const freed = rows ? (await (await import('./cold-hold.js')).releaseColdHolds(sid, 'its host refused the stop')).count : 0
+    const stopEnd = rows ? await (await import('./person-stop.js')).undoPersonStop(sid, 'its host refused the stop') : 'none'
+    const freed = rows && stopEnd !== 'stands' ? (await (await import('./cold-hold.js')).releaseColdHolds(sid, 'its host refused the stop')).count : 0
     const only = rows ? new Set(rows.ids) : null
     let back = 0
     const { STOP_PARKED_REASON } = await import('../relay-fates.js')
