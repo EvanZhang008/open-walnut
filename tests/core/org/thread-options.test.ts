@@ -16,7 +16,7 @@ import { opsWhereRuleIsUnread } from './thread-rule-places.js'
 import { setOneCard } from '../../../src/core/org/one-card.js'
 import { emptyThreads, fileMessage, normalizeThreads, openThread, patchRewordsAsk, ThreadError, updateThread, type OrgThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
 import { sameOptions } from '../../../src/core/org/thread-return.js'
-import { hasOtherChoices, notItsItem } from '../../../src/core/org/held-over.js'
+import { hasOtherChoices, notItsChoices } from '../../../src/core/org/held-over.js'
 import { offersMore, sameDecisionExactly } from '../../../src/core/org/ask-alike.js'
 
 const at = (min: number) => new Date(Date.UTC(2026, 10, 20, 6, min)).toISOString()
@@ -140,7 +140,7 @@ describe('the pick\'s mark in a label makes no other choice, wherever a stored l
     const its = [{ id: 'a', label: 'Oak (recommended)' }, { id: 'b', label: 'Larch' }]
     expect(hasOtherChoices(item(its), 'letter')).toBe(false)
     expect(hasOtherChoices(item([its[0]!, { id: 'b', label: 'Ash' }]), 'letter')).toBe(true)
-    expect(notItsItem(item(its), { ask: 'Which wood for the raised bed by the wall?', options: ['Oak', 'Larch'] })).toBe(false)
+    expect(notItsChoices(['Oak', 'Larch'], item(its), 'letter')).toBe(false)
   })
 
   it('a decision asked on two cards is one', () => {

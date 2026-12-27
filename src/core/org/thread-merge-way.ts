@@ -47,6 +47,7 @@ import { isDecisionId, sameTaskDecision, type DecisionWords } from '../ask-decis
 import type { OrgThread, ThreadWriter } from './threads-model.js';
 import { namedVerdict, writerTask } from './thread-named-verdict.js';
 import { certainAskId } from './ask-id-words.js';
+import { liveHeld } from './held-marks.js';
 import { LEFT_OPEN_ARG } from './thread-agent-files-switch.js';
 
 /**
@@ -302,7 +303,8 @@ export function carriedDecision(into: OrgThread, from: OrgThread, one: { certain
     next = {
       ...next, state: 'needs',
       ...(from.ask && !into.ask ? { ask: from.ask } : {}),
-      ...(from.options?.length ? { options: from.options } : {}),
+      // A card whose letter or Board choice waits keeps that item, its question and its choices: the caller said the two are one decision.
+      ...(from.options?.length && !liveHeld(into, 'letter') && !liveHeld(into, 'choice') ? { options: from.options } : {}),
       // Its id goes with how it was given (ask-id-words.ts): a mark of `into`'s own never stays on it.
       ...(from.askId ? { askId: from.askId, askIdByWords: from.askIdByWords } : {}),
       ...(from.askOwner && !into.askOwner ? { askOwner: from.askOwner } : {}),

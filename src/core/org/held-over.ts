@@ -1,11 +1,13 @@
 /**
- * A card asks him one thing at a time: a question of the card's own takes the place of the item it holds, a decision
- * letter or a Board choice (held-marks.ts), and that item is over (2026-12-25: a card held an unanswered letter, its
+ * A card asks him one thing at a time: another decision on a card that holds an item, a decision letter or a Board
+ * choice (held-marks.ts), takes its place, and that item is over. Only the write's own `decision: "new"` says so, never its
+ * words or choices compared with the item's: a card written again in other words took his unanswered letter away
+ * (2026-12-27). A write that changes the card and does not say is refused (thread-return.ts returnLack). (2026-12-25: a card held an unanswered letter, its
  * agent wrote another decision on it with other choices, and both stood. The page drew the letter's buttons under the new words, so his press would
  * have answered the old letter: a yes to a deletion nobody asked him about there).
  *
  * Read by the one place a threads file is written (threads-store.ts mutateThreads), so no writer is left out: a
- * thread_update, a card line, a merge. The write that puts the question up stops
+ * thread_update, a card line. The write that puts the question up stops
  * before a byte is written, the item is ended at its source, and the same write goes on with the item off the card: he
  * never sees both, and never the new question while the old one can be answered. An item that cannot be ended, or that he
  * has just answered, refuses the question. The task's own question, which Walnut places, never ends an item (notItsItem).
@@ -15,7 +17,7 @@
  */
 import { log } from '../../logging/index.js';
 import { plainLabels } from '../../lib/card-question.js';
-import { oneDecision } from '../ask-decision.js';
+import { holdsDecisionIdCertainly } from './ask-id-words.js';
 import { liveHeld, type HeldKind } from './held-marks.js';
 import type { OrgThread, ThreadsFile } from './threads-model.js';
 
@@ -31,34 +33,26 @@ const labels = (options: ReadonlyArray<{ label: string }> | readonly string[] | 
 /** The item by its own id: the letter's, or the Board's task and the choice's. */
 export const itemKey = (t: Pick<OrgThread, 'letter' | 'choice'>, kind: HeldKind): string => (kind === 'letter' ? `letter:${t.letter!.id}` : `choice:${t.choice!.board}/${t.choice!.id}`);
 
-/** `o` are choices other than the item's. */
-const others = (o: Parameters<typeof labels>[0], item: Parameters<typeof labels>[0]): boolean => !!o?.length && labels(o) !== labels(item);
-
-/**
- * The card asks him something else than its item now, by this write. `prev`: the card that held the item before it; none,
- * the item came in with it, and only choices beside the item's tell. The same words and choices again are the item's, and
- * so is what the write itself calls the same decision while it brings no other choices. A card that held both before (stored
- * before this rule) and asks as it did is left: his pin on it withdraws nothing. Pure.
- */
-function asksBeside(prev: OrgThread | undefined, t: OrgThread, kind: HeldKind, says: 'same' | 'new' | undefined): boolean {
-  if (t.closed || t.movedTo || t.mergedInto || t.state !== 'needs') return false;
-  if (hasOtherChoices(t, kind)) return !(prev && liveHeld(prev, kind) && hasOtherChoices(prev, kind) && labels(prev.options) === labels(t.options) && flat(prev.ask) === flat(t.ask));
-  if (says === 'same' || !prev) return false;
-  if (flat(t.ask) !== flat(prev.ask) && !!t.ask?.trim() && !oneDecision({ ask: prev.ask }, { ask: t.ask })) return true;
-  return says === 'new' && (flat(t.ask) !== flat(prev.ask) || flat(t.reply) !== flat(prev.reply));
+/** The write says the card asks another decision than its item (`decision: "new"`), and changed what it asks. Pure. */
+function asksBeside(prev: OrgThread | undefined, t: OrgThread, says: 'same' | 'new' | undefined): boolean {
+  if (says !== 'new' || t.closed || t.movedTo || t.mergedInto || t.state !== 'needs') return false;
+  return flat(t.ask) !== flat(prev?.ask) || flat(t.reply) !== flat(prev?.reply) || labels(t.options) !== labels(prev?.options);
 }
 
 /**
- * The task's own question is another one than the item the card still holds: it goes on another card or on none. Walnut
+ * The task's own question is not the item the card still holds, by their ids: it goes on another card or on none. Walnut
  * places it by its own rule, so nobody said the item is over, and he may only have asked about it there. Pure.
  */
-export const notItsItem = (t: OrgThread, ask: { ask?: string | null; options?: ReadonlyArray<string> | null }): boolean =>
-  KINDS.some((kind) => liveHeld(t, kind) && (others(ask.options ?? undefined, t[kind]!.options) || !oneDecision({ ask: t.ask || t.title }, { ask: ask.ask })));
+export const notItsItem = (t: OrgThread, ask: { id?: string | null }): boolean =>
+  (liveHeld(t, 'letter') || liveHeld(t, 'choice')) && !holdsDecisionIdCertainly(t, ask.id) && !(liveHeld(t, 'choice') && ask.id === itemKey(t, 'choice'));
+
+/** What the item asks him is what its own buttons say: these choices are others. Pure. */
+export const notItsChoices = (options: unknown, t: OrgThread, kind: HeldKind): boolean => Array.isArray(options) && options.length > 0 && labels(options) !== labels(t[kind]?.options);
 
 /** Choices of its own beside the item's, on a card that waits on him: whatever ends the item ends nothing else. Pure. */
-export const hasOtherChoices = (t: OrgThread, kind: HeldKind): boolean => t.state === 'needs' && others(t.options, t[kind]?.options);
+export const hasOtherChoices = (t: OrgThread, kind: HeldKind): boolean => t.state === 'needs' && notItsChoices(t.options, t, kind);
 
-/** The items the write that made `after` of `before` puts another question over. Pure. */
+/** The items the write that made `after` of `before` says another decision takes the place of. Pure. */
 export function itemsOver(before: ThreadsFile, after: ThreadsFile, decides?: Decides): ItemOver[] {
   const out: ItemOver[] = [];
   for (const t of after.threads) {
@@ -66,7 +60,7 @@ export function itemsOver(before: ThreadsFile, after: ThreadsFile, decides?: Dec
       if (!liveHeld(t, kind)) continue;
       const key = itemKey(t, kind);
       const prev = before.threads.find((x) => !!x[kind] && itemKey(x, kind) === key && !x.movedTo);
-      if (prev !== t && asksBeside(prev, t, kind, decides?.get(t.id))) out.push({ kind, key, card: { id: t.id, title: t.title } });
+      if (prev !== t && asksBeside(prev, t, decides?.get(t.id))) out.push({ kind, key, card: { id: t.id, title: t.title } });
     }
   }
   return out;

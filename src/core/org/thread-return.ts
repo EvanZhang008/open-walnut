@@ -31,6 +31,7 @@ import { oneDecision } from '../ask-decision.js';
 import { plainLabels } from '../../lib/card-question.js';
 import { isAskThread } from './ask-thread-mark.js';
 import { liveHeld } from './held-marks.js';
+import { notItsChoices } from './held-over.js';
 import { answerBeforeAskNow } from './answer-before-ask-switch.js';
 import { pickedOf, unansweredOf, type Status5Thread } from './thread-status5.js';
 import { reachedAt } from './thread-reply-standing.js';
@@ -111,6 +112,9 @@ export function endedUnanswered(t: OrgThread, picksToo = false): boolean {
 const asksSameQuestion = (t: OrgThread, patch: ThreadPatch): boolean =>
   oneDecision({ ask: threadAskText(t) }, { ask: threadAskText({ ask: patch.ask ?? t.ask, reply: typeof patch.reply === 'string' ? patch.reply : t.reply }) });
 
+/** The write brings choices that are not those of the letter or Board choice whose buttons are on the card. Pure. */
+const otherChoicesOverItem = (cur: OrgThread, patch: ThreadPatch): boolean => (['letter', 'choice'] as const).some((kind) => liveHeld(cur, kind) && notItsChoices(patch.options, cur, kind));
+
 /** Whether the write's choices are the card's, by id where it gives one and by label (their order is no change, nor the pick's mark in one: plainLabels). */
 export function sameOptions(next: readonly unknown[], cur: ReadonlyArray<{ id: string; label: string }>): boolean {
   const labelOf = (o: unknown) => String((typeof o === 'string' ? o : (o as { label?: unknown } | null)?.label) ?? '');
@@ -122,7 +126,7 @@ export function sameOptions(next: readonly unknown[], cur: ReadonlyArray<{ id: s
 /**
  * What a node's write that puts the card before him lacks, or null: `answer` (his reply ended the decision
  * there and has none yet, nor does this write come with it: threads_answer_before_ask), `decision` (live buttons are on it, its
- * summary or choices change, and the write says not whether it is still that decision), `new` (another
+ * summary, question or choices change, and the write says not whether it is still that decision, or says it is with other choices), `new` (another
  * decision than this card asked before: a card line's opens its own card, reply-card-decision.ts; an op's goes
  * on this one, but over live buttons: returnRefusal). `handsToUser`: the write moves the card into needs. Pure.
  */
@@ -130,12 +134,13 @@ export function returnLack(cur: OrgThread, patch: ThreadPatch, by: ThreadWriter,
   if (by === 'human') return null;
   const first = answerBeforeAskNow() && handsToUser;
   if (first && !answered && askedBefore(cur) && owedSinceAsk(cur, asksSameQuestion(cur, patch)).length > 0) return 'answer';
-  if (patch.decision === 'same') return null;
+  // A press there answers the item, so "the same decision" with other choices says two things (2026-12-27).
+  if (patch.decision === 'same') return otherChoicesOverItem(cur, patch) ? 'decision' : null;
   // Only a write that keeps it in needs: answering him (answered), stepping aside (pending) never asks.
   if (!handsToUser && !(cur.state === 'needs' && (patch.state === undefined || patch.state === 'needs'))) return null;
   // Choices replaced by others (taking them off, or adding them where there were none, keeps the decision).
   const choices = Array.isArray(patch.options) && patch.options.length > 0 && !!cur.options?.length && !sameOptions(patch.options, cur.options);
-  const changed = choices || (liveButtons(cur) && typeof patch.reply === 'string' && patch.reply.trim() !== (cur.reply ?? '').trim());
+  const changed = choices || (liveButtons(cur) && (['reply', 'ask'] as const).some((k) => typeof patch[k] === 'string' && patch[k].trim() !== (cur[k] ?? '').trim()));
   if (patch.decision !== 'new') return changed && liveButtons(cur) ? 'decision' : null;
   // His reply ended the one before: the next one, called new or not, goes on the card that holds his words and their answer.
   if (first && !liveButtons(cur)) return null;
@@ -160,6 +165,9 @@ export function answerFirstWords(cur: OrgThread): string {
 export function returnRefusal(cur: OrgThread, patch: ThreadPatch, by: ThreadWriter, handsToUser: boolean, answered = false): string | null {
   const lack = returnLack(cur, patch, by, handsToUser, answered);
   if (lack === 'answer') return `Not handed to the user: ${answerFirstWords(cur)} In your chat reply, answer him in words, then the card line of ${cur.id} with needs="you" and its options when a decision is still needed (by thread_update: state "done" with the answer in reply, then the decision).`;
+  if (lack === 'decision' && patch.decision === 'same') {
+    return `Not written: decision "same" keeps this card's ${liveHeld(cur, 'letter') ? `letter (${cur.letter!.id})` : 'Board choice'} and its choices, and yours are others. Leave the choices out, or say decision "new" for another question (the one before is over then).`;
+  }
   if (lack === 'decision') {
     return `Not written: this card holds the live buttons of ${liveHeld(cur, 'letter') ? `its letter (${cur.letter!.id})` : 'its Board choice'}, and its words or choices changed. `
       + 'Say decision "same" when it still asks that decision, or "new" when it is another one (the one before is over then), so what they press answers what they read.';

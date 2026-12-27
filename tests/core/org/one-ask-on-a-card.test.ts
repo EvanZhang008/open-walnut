@@ -4,8 +4,9 @@
  * his press under the new question would have answered the old letter. And hours later the letter was settled, which
  * closed the card that was asking its own question by then, with Walnut's "Settled: ..." line left for him to read.
  *
- * For both items a card can hold (a decision letter, a Board choice), on both thread stores: the new question takes the
- * item off the card and ends the item itself in the same write; the same question again leaves it; an item that cannot be ended refuses
+ * For both items a card can hold (a decision letter, a Board choice), on both thread stores: a question the write calls new
+ * takes the item off the card and ends the item itself in the same write; the same decision in any other words
+ * leaves it, and so does a merge (2026-12-27: his unanswered letter went because its card was written anew); an item that cannot be ended refuses
  * the new question; and an item that ends by itself ends nothing else. A temp home, no server, no session.
  */
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -180,6 +181,31 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
       await expect(press()).resolves.toBeDefined()
     })
 
+    it('the same decision in quite other words, the choices left out: the item stays his to answer', async () => {
+      await handsOn(); await ask({ decision: 'same', ask: 'Shall I take the saw to the bushes by the lane?' })
+      expect(live(await card())).toBe(true)
+      await expect(press()).resolves.toBeDefined()
+      await sync()
+      expect(live(await card())).toBe(false)
+      expect(waits(await card())).toEqual([])
+    })
+
+    it('"the same decision" with other choices says two things: refused with both ways out, nothing written, the item stays', async () => {
+      await handsOn()
+      const was = await card()
+      for (const patch of [{ ...NEW }, { options: NEW.options }]) await expect(ask({ ...patch, decision: 'same' })).rejects.toThrow(/decision "same" keeps this card's.*Leave the choices out, or say decision "new"/)
+      expect(await card()).toEqual(was)
+      await expect(press()).resolves.toBeDefined()
+    })
+
+    it('a write that changes the question alone and does not say which decision it is: refused, the item stays', async () => {
+      await handsOn()
+      const was = await card()
+      await expect(store.patchThread(node, item.threadId, { state: 'needs', ...KIND, ask: 'Shall I take the saw to the bushes by the lane?' } as ThreadPatch, by())).rejects.toThrow(/Say decision "same".*"new"/)
+      expect(await card()).toEqual(was)
+      await expect(press()).resolves.toBeDefined()
+    })
+
     it('an item that cannot be ended: the new question is refused with why, and he is asked the old one alone', async () => {
       await handsOn()
       const was = await card()
@@ -230,15 +256,18 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
       await expect(press()).resolves.toBeDefined()
     })
 
-    it('a merge that brings another decision takes its place', async () => {
+    it('a merge said to be one decision keeps the item, its question and its choices', async () => {
       await handsOn()
       const other = await store.fileThreadMessage(node, { text: NEW.ask, via: 'chat', at: new Date().toISOString() } as never)
       await store.patchThread(node, other.thread.id, { state: 'needs', reply: WHY, ...KIND, ...NEW } as ThreadPatch, by())
       await store.mergeThread(node, other.thread.id, item.threadId, by(), { sameDecision: true } as never)
       const t = await card()
-      expect(t.options?.map((o) => o.label)).toEqual(NEW.options.map((o) => o.label))
-      expect(live(t)).toBe(false)
-      await expect(press()).rejects.toThrow()
+      expect(t).toMatchObject({ state: 'needs', ask: OLD.ask })
+      expect(t.options?.map((o) => o.label) ?? OLD.labels).toEqual(OLD.labels)
+      expect(live(t)).toBe(true)
+      await expect(press()).resolves.toBeDefined()
+      await sync()
+      expect(waits(await card())).toEqual([])
     })
 
     it('a card that `supersedes` this one ends the item with it, by the same act', async () => {

@@ -50,7 +50,7 @@ describe('his words take the card off Needs you, and it comes back after them', 
   it('back to needs with no word on his message goes through, and never quotes him back', () => {
     const { file, id } = letterThread()
     const after = fileMessage(file, { text: HIS_QUESTION, via: 'follow-up', threadId: id, at: at(20, 6) }).file
-    const t = updateThread(after, id, { state: 'needs', reply: 'Approve running it? I recommend it.', decision: 'same', ...KIND }, TASK, at(20, 7)).thread
+    const t = updateThread(after, id, { state: 'needs', reply: 'Approve running it? I recommend it.', decision: 'same', ...KIND, options: undefined }, TASK, at(20, 7)).thread
     expect(t.state).toBe('needs')
     expect(t.reply).toBe('Approve running it? I recommend it.')
   })
@@ -67,7 +67,7 @@ describe('his words take the card off Needs you, and it comes back after them', 
   it('the same decision again opens with the decision and what was done since he wrote, never his words', () => {
     const { file, id } = letterThread()
     const after = fileMessage(file, { text: HIS_QUESTION, via: 'follow-up', threadId: id, at: at(20, 6) }).file
-    const t = updateThread(after, id, { state: 'needs', reply: 'Approve running start_sprinkler with the shared garden key? I recommend it.', since_you_wrote: 'It is a bug: the timer gave up after 2 minutes and never retried.', decision: 'same', ...KIND }, TASK, at(20, 7)).thread
+    const t = updateThread(after, id, { state: 'needs', reply: 'Approve running start_sprinkler with the shared garden key? I recommend it.', since_you_wrote: 'It is a bug: the timer gave up after 2 minutes and never retried.', decision: 'same', ...KIND, options: undefined }, TASK, at(20, 7)).thread
     expect(t.state).toBe('needs')
     expect(t.reply!.split('\n')[0]).toBe('Approve running start_sprinkler with the shared garden key? I recommend it.')
     expect(t.reply).not.toContain(HIS_QUESTION.slice(0, 20))
@@ -197,7 +197,7 @@ describe('review of 2026-11-21: ordinary writes still go', () => {
   it('a button he clicked is his answer, not words to start the next card from', () => {
     const { file, id } = letterThread()
     const clicked = fileMessage(file, { text: 'Approve, run this one', via: 'follow-up', threadId: id, at: at(5, 0) }).file
-    const t = updateThread(clicked, id, { state: 'needs', reply: 'Approve running it on the second region too? I recommend it.', decision: 'same', ...KIND }, TASK, at(5, 5)).thread
+    const t = updateThread(clicked, id, { state: 'needs', reply: 'Approve running it on the second region too? I recommend it.', decision: 'same', ...KIND, options: undefined }, TASK, at(5, 5)).thread
     expect(t.state).toBe('needs')
     expect(t.reply).not.toMatch(/You wrote/)
   })

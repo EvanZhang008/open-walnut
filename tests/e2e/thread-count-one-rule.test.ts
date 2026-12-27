@@ -160,6 +160,8 @@ describe('the 2026-11-21 VP: a withdrawn letter, the same thread asked again, hi
     // He writes on it ("what are you talking about"); the task withdraws the letter and asks again on the same thread.
     expect((await api('POST', `/tasks/${ids.vp}/threads`, { text: 'What are you talking about?', thread })).status).toBe(200)
     expect((await api('POST', `/human-inbox/${letter}/settle`, { reason: 'The question was unclear; asked again in the same thread with screenshots' }, ids.ownerSid)).status).toBe(200)
+    // The card follows its letter a moment later: until then it holds the letter's choices, and others are refused.
+    await vi.waitFor(async () => expect((await readThreads(ids.owner)).threads.find((t) => t.id === thread)?.letter?.done).toBe(true), { timeout: 10_000, interval: 50 })
     const asked = await api('PATCH', `/tasks/${ids.owner}/threads/${thread}`, {
       title: 'Same Wi-Fi browser sign-in: which settings page holds the button?', state: 'needs',
       reply: 'Two places, screenshots attached: All devices, or the Tunnel tab. Which one?',

@@ -38,7 +38,7 @@ const LISTED: Readonly<Record<string, readonly [number, string]>> = {
   'src/core/org/thread-return.ts': [1, 'the question a card asked last, against a write\'s'],
   'src/core/org/thread-task-ask.ts': [3, 'a card in needs, against what a task it names asks'],
   // A card in needs, or the item it holds.
-  'src/core/org/held-over.ts': [2, 'the question of a letter or a choice, against a write\'s'],
+  'src/core/org/held-over.ts': [1, 'whether a write called new changed what the card asks'],
   'src/core/org/thread-merge-way.ts': [1, 'the question of a card in needs, for a merge'],
   // No question is said.
   'src/core/org/threads-model.ts': [2, 'whether a write words the card anew'],
