@@ -45,7 +45,7 @@ import { createSessionRecord, updateSessionRecord } from '../../src/core/session
 import { askThreadsNow } from '../../src/core/org/keeps-threads.js'
 import { choiceReadsNow } from '../../src/core/org/choice-reads-switch.js'
 import { eachMessageRead } from '../../src/core/org/reads-nothing.js'
-import { patchThread, readThreads } from '../../src/core/org/threads-store.js'
+import { openNodeThread, readThreads } from '../../src/core/org/threads-store.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
 import { askAgainIfRepeat, asksOnceOn } from '../../src/core/ask-repeat.js'
 import type { StatusReport } from '../../src/core/user-status.js'
@@ -389,12 +389,15 @@ describe('a decision he answered can still be asked', () => {
     went(await cardAsks(w, id, D))
   })
 
-  it('same_ask_reason lets it through at once', async () => {
+  it('same_ask_reason lets a new card through at once', async () => {
     const D: Decision = { ask: 'Which hose goes to the lower beds?', picks: ['The long green one', 'The short one'] }
+    const E: Decision = { ask: 'Which tap feeds the lower beds?', picks: ['The yard tap', 'The barn tap'] }
     const { w } = await answered('Hoses', D)
-    // The card's route and op take no reason since 2026-12-26: there the same write again is the way. The store's own door reads one.
-    const card = await plainCard(w, 'Hose burst')
-    const now = await patchThread(w.id, card, { state: 'needs', ask: D.ask, reply: REPLY, options: D.picks.map((label) => ({ label })), ...KIND, same_ask_reason: 'The long hose he chose burst this morning, so the choice is open again.' }, `task:${w.id}`, undefined, { author: true })
+    await answered('Taps', E)
+    // A card's update takes no reason since 2026-12-26: there the same write again is the way. A new card's door reads one.
+    const card = (d: Decision, more: object = {}) => ({ title: d.ask, text: REPLY, from: 'task', state: 'needs', options: d.picks.map((label) => ({ label })), ...KIND, ...more }) as never
+    await expect(openNodeThread(w.id, card(D), `task:${w.id}`)).rejects.toMatchObject({ code: 'same_ask' })
+    const now = await openNodeThread(w.id, card(E, { same_ask_reason: 'The barn tap he chose froze this morning, so the choice is open again.' }), `task:${w.id}`)
     expect(now.state).toBe('needs')
   })
 

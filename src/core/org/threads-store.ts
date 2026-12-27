@@ -1064,7 +1064,7 @@ export async function patchThread(taskId: string, id: string, patch: ThreadPatch
       const dry = updateThread(await readThreads(taskId), id, rest, by, new Date().toISOString(), source, { ...(door.author ? { author: true } : {}), ...(door.withAnswer ? { answered: true } : {}), ...(door.noteMade ? { noteMade: door.noteMade } : {}) }).thread;
       await refuseCitedWords(taskId, rest);
       await (await import('./thread-supersede.js')).refuseOverHisReply(taskId, by, dry, door.answers);
-      await (await import('../ask-repeat.js')).refuseAnsweredOnCard(taskId, dry, by, rest);
+      await (await import('../ask-repeat.js')).refuseAnsweredOnCard(taskId, dry, by);
       // The card it makes, read by meaning (card-whole.ts), with the kind it names (card-kind-read.ts).
       judged = await readHandedCard(taskId, dry, door, false, rest);
       replaced = await (await import('./thread-supersede.js')).ownSuperseded(taskId, by, rest, id);
@@ -1072,7 +1072,7 @@ export async function patchThread(taskId: string, id: string, patch: ThreadPatch
       const dry = updateThread(await readThreads(taskId), id, rest, by, new Date().toISOString(), source, door.author ? { author: true } : {}).thread;
       // A card already waiting on him that now asks another thing is put before him anew: what he answered is
       // read as for a card handed to him (2026-12-27: a waiting card changed to a decision he had answered).
-      await (await import('../ask-repeat.js')).refuseAnsweredOnCard(taskId, dry, by, rest, cur);
+      await (await import('../ask-repeat.js')).refuseAnsweredOnCard(taskId, dry, by, {}, cur);
       // A question already waiting on him, reworded by its author: the card he reads after this write, read the
       // same way.
       if (door.author && await cardWholeOn()) judged = await readHandedCard(taskId, dry, door, false, rest);
