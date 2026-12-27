@@ -73,9 +73,9 @@ describe('after he picked an option', () => {
   })
 
   it('only "on it" since: WIP; put off by the agent: Snoozed', async () => {
-    await says('state="wip"', { state: 'working', reply: 'Digging the row by the wall.' })
+    await says('state="wip" needs="nothing"', { state: 'working', reply: 'Digging the row by the wall.' })
     expect(await page()).toMatchObject({ group: 'WIP', head: 'WIP', listed: false })
-    await says('state="snoozed"', { state: 'pending', reply: 'The seeds come on Friday.' })
+    await says('state="snoozed" needs="nothing"', { state: 'pending', reply: 'The seeds come on Friday.' })
     expect(await page()).toMatchObject({ group: 'Snoozed', head: 'Snoozed', listed: false })
   })
 

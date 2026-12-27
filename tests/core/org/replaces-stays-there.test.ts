@@ -92,7 +92,7 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
 
     it('his words there got only "on it"', async () => {
       const c = await card()
-      await turn(c, 'I am looking at it.', 'state="wip" continues="#1"', 15)
+      await turn(c, 'I am looking at it.', 'state="wip" needs="nothing" continues="#1"', 15)
       const said = told(await turn(c, NEW, 'state="done" replaces="#1"', 1)), now = await kept(c)
       expect([now[0]!.at(-1)![0], now[0]!.at(-1)!.length, now[1], now[2]]).toEqual([NEW, 2, [], []])
       expect(said).toHaveLength(1)

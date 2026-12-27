@@ -956,7 +956,9 @@ function findLast<T>(xs: readonly T[], f: (x: T) => boolean): number { for (let 
  * thread's first post, when this is its request.
  */
 export function fileOne(head: HeadRef, round: string, filing: Filing, at: string, saidOn: boolean, his: () => readonly string[], post?: { text: string; at: string }): void {
-  const merged = (r: ThreadReply): ReplySays => mergedSays(saidOn ? r : { kind: r.kind, told: r.told }, ev);
+  // The same write read again (a turn's end, after a restart) says what its line said when it was stored: words that only told stay so.
+  const saidThen = (r: ThreadReply): boolean => saidOn && !!r.said && isTold(r) && !!ev.said && ev.kind === 'update' && sameWrite(r, ev);
+  const merged = (r: ThreadReply): ReplySays => (saidThen(r) ? r : mergedSays(saidOn ? r : { kind: r.kind, told: r.told }, ev));
   const { now, to, named: _named, alone, saidAt = filing.at, ...whole } = filing;
   // Capped like an answer slot (the chat keeps the whole reply).
   // A decision holds two of them: its own words and what the task's report says under it (report-said.ts), neither cut for the other.

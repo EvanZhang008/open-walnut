@@ -1029,6 +1029,8 @@ orgThreadsV1Router.patch('/tasks/:id/threads/:thread', leaderOnly, route(async (
   }
   // The node's word for finished with nothing new for him: answered on disk, a state every release knows (core/org/thread-done-kind.ts).
   if ((patch.state as string | undefined) === 'done') { patch.state = 'answered'; if (by !== 'human') patch.done = true }
+  // Its words while the work goes on are his to read (core/org/reply-said.ts).
+  if (b.news === true && by !== 'human') patch.news = true
   // A merged id names the thread it is under now (threadIdNow), as every other id here does.
   if (patch.branch_of && THREAD_ID_RE.test(patch.branch_of)) patch.branch_of = await threadIdNowOrBelow(task.id, patch.branch_of)
   // An Undo of a move puts back who hung it there and how (a page from before the card's one Undo route still sends it), never his move.

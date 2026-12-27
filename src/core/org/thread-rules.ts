@@ -27,11 +27,11 @@ export const GOES_ON = 'plainly go on from it (he asks further, or says ok)';
  * each with its why; then the sentence SAID_RULE goes before. Before, six states each said both facts at once. A done
  * line asks him to read when it says nothing else: a forgotten word costs him a press, never an answer he does not see.
  * 2026-12-23: what he picked, carried out, came back as a card to read, so he acknowledged his own choice. 2026-12-24:
- * a card read finished for six days while what he had chosen was done by nobody.
+ * a card read finished for six days while what he had chosen was done by nobody. 2026-12-27: plain wip and snoozed were never
+ * shown to him, and 9 of one day's 11 such replies were news (losses, causes found): one rule for every state, reply-said.ts.
  */
 export const LINE_FACTS = 'state: wip, snoozed (on others or a time; until="4h" wakes you then) or done; only started or waiting on him is not done: he would think it over. '
-  + 'A done line asks him to read, so no answer goes unseen; needs="nothing" on it only for what he knows: what he picked, done as he picked, or a result he acknowledged. '
-  + 'Plain wip or snoozed counts as handled, he never sees it: a result there says needs="you". ';
+  + 'A line\'s words ask him to read them, in any state, and so does done, so nothing goes unseen; needs="nothing" only for what he need not read: a step of the work, what he picked, done as he picked, or a result he acknowledged. ';
 
 /**
  * What a thread's description is (2026-12-23, the user, on one that read "a review is written, send it?":

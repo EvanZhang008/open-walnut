@@ -44,7 +44,7 @@ import { linesLostTold, readRefusals, refusal, lineAnswers, resetToldRefusals, t
 import { unwrittenOf, type LineOutcome, type LineUnwritten } from '../sessions/status-thread-line.js';
 import { noteCarded, queueCardWrite } from '../sessions/status-thread-carded.js';
 import { cardStreamNow } from './card-stream-switch.js';
-import { saidLinesNow, withAnswered, withStored } from './reply-said.js';
+import { newsAtWork, saidLinesNow, withAnswered, withStored } from './reply-said.js';
 import type { SaidRefusal } from './thread-requests-said.js'; import { idsLeft } from './request-by-id.js';
 import { cardReadNow } from './card-read-now.js';
 import { saysOfHis } from './request-words-write.js';
@@ -158,7 +158,7 @@ export function cardLines(file: ThreadsFile, cards: readonly CardTag[], saw: Rep
       // The Done check's verdict on the words it read (the reply's part or its summary: reply-part.ts doneLines) wins: read `handed`, they hold the work (`held`: told there).
       const doneHeld = doneHeldLine(file.taskId, t.id, replyPartText(c.part) || c.summary) && !!held?.add(t.id);
       const state = (c.aside ? 'waiting' : c.state) as ThreadLineState;
-      threads.push({ ...mark, title: t.title, state, ...(progress ? { progress } : {}), ...(part.part ? { part: true as const } : {}), ...(c.update ? { update: true as const } : {}), ...(latest ? { latest } : {}), ...(doneHeld ? { doneHeld: true as const } : {}) });
+      threads.push({ ...mark, title: t.title, state, ...(progress ? { progress } : {}), ...(part.part ? { part: true as const } : {}), ...(progress && newsAtWork(c) ? { update: true as const } : {}), ...(latest ? { latest } : {}), ...(doneHeld ? { doneHeld: true as const } : {}) });
     }
     // A line's title is written whenever it says another one (2026-12-21: no subject is kept from a rename).
     // A Request's title names an untitled thread too, and no other (request-titles.ts).

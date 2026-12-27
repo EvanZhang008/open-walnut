@@ -42,6 +42,8 @@ export interface CardTag {
   state?: CardState;
   /** With waiting or `aside`: when the wait ends, as written ("4h", an ISO time). */
   until?: string;
+  /** A wip or snoozed line that said needs="nothing": its words only tell how the work goes. Without it they are his to read (core/org/reply-said.ts onlyTold). */
+  nothing?: true;
   /** With `update`: the line said snoozed, not wip, so its thread waits once he has read these words. */
   aside?: true;
   title?: string;

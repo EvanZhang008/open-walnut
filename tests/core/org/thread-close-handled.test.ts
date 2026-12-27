@@ -131,6 +131,30 @@ describe.each([['files', false], ['the database', true]] as const)('an agent clo
     expect(replies(await read(asked)).slice(0, 2).map((r) => r.acted)).toEqual([undefined, undefined])
   })
 
+  it('words written while the work goes on, under his question: unread they hold a close as an answer does; told ones leave the question open; on a card where he asked nothing they go with the close', async () => {
+    const ask = async () => (await store.fileThreadMessage(NODE, { text: 'How is the pump?', via: 'threads', at: new Date(Date.now() - 60_000).toISOString() })).thread.id
+    const close = (id: string) => store.patchThread(NODE, id, { close: 'acked', close_why: WHY }, by())
+    const wip = await ask()
+    await store.patchThread(NODE, wip, { state: 'working', reply: FIRST, news: true }, by())
+    let t = await read(wip)
+    expect([t.state, says(t), replies(t).map((r) => [r.kind, r.told])]).toEqual(['working', ['read', 'read'], [['update', undefined]]])
+    await expect(close(wip)).rejects.toMatchObject({ code: 'no_answer', message: expect.stringContaining('he has not read your answer') })
+    await store.patchThread(NODE, wip, { ack_replies: [{ req: t.messages[0]!.req!, name: replies(t)[0]!.name }] } as never, 'human')
+    t = await read(wip)
+    expect([says(t).at(-1), t.closed]).toEqual(['acknowledged', undefined])
+    await close(wip)
+    expect((await read(wip)).closed).toMatchObject({ why: WHY })
+    const told = await ask()
+    await store.patchThread(NODE, told, { state: 'working', reply: FIRST }, by())
+    t = await read(told)
+    expect([replies(t).map((r) => [r.told, r.acted?.how, r.text]), says(t).at(-1)]).toEqual([[[true, 'told', FIRST]], 'acknowledged'])
+    await expect(close(told)).rejects.toMatchObject({ code: 'no_answer', message: expect.stringContaining('has no answer yet') })
+    const own = (await store.openNodeThread(NODE, { title: 'Greenhouse hose', text: FIRST, reply: FIRST, from: 'node', state: 'answered' }, by())).id
+    await store.patchThread(NODE, own, { state: 'working', reply: SECOND, news: true }, by())
+    await close(own)
+    expect((await read(own)).closed!.unread).toHaveLength(2)
+  })
+
   it('a card kept open by such an answer is still in his pile of stale cards', async () => {
     const { thread: { id }, message } = await store.fileThreadMessage(NODE, { text: 'How is the pump?', via: 'chat', at: new Date(Date.now() - 60_000).toISOString() })
     await store.setThreadAnswers(NODE, new Map([[message.id, { text: FIRST, at: new Date().toISOString() }]]))

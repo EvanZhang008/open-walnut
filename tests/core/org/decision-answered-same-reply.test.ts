@@ -80,7 +80,7 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
   it('with no answer in the reply, or only word that the work goes on, the decision stays refused', async () => {
     expect(await turn(decision())).toContain('has no answer yet')
     expect([(await card(second)).options, await owed()]).toEqual([undefined, 1])
-    expect(await turn(onFirst('Looking into what the pipe means.', 'state="wip"'), decision())).toContain('has no answer yet')
+    expect(await turn(onFirst('Looking into what the pipe means.', 'state="wip" needs="nothing"'), decision())).toContain('has no answer yet')
     expect([(await card(second)).options, await owed()]).toEqual([undefined, 1])
   })
 

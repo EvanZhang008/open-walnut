@@ -43,11 +43,12 @@ const said = (kind: SaidLine['kind'] | 'told', extra: Partial<SaidLine> = {}, th
 describe('a line\'s word, built from the line', () => {
   it('each state says its kind; a merge alone says none', () => {
     const read = readCardTags([
-      `<walnut-card thread="${T}" state="waiting" continues="#1"/>`,
+      `<walnut-card thread="${T}" state="snoozed" needs="nothing" continues="#1"/>`,
       `<walnut-card thread="${OTHER}" state="done" needs="nothing" replaces="#2 A1"/>`,
     ].join('\n'), { said: true })
     expect(saidOfLines(read.cards)).toEqual([{ thread: T, ...TOLD, reqs: [1] }, { thread: OTHER, kind: 'answer', done: true, replaces: { req: 2, name: 'A1' } }])
-    expect(saidOfLine({ thread: T, state: 'working' })).toEqual({ thread: T, ...TOLD })
+    expect(saidOfLine({ thread: T, state: 'working', nothing: true })).toEqual({ thread: T, ...TOLD })
+    expect(saidOfLine({ thread: T, state: 'working' })).toEqual({ thread: T, kind: 'update' })
     expect(saidOfLine({ thread: T, state: 'answered' })).toEqual({ thread: T, kind: 'answer' })
     expect(saidOfLine({ thread: T, state: 'needs', ask: 'Now?' })).toEqual({ thread: T, kind: 'ask' })
     expect(saidOfLine({ thread: T, merge: OTHER })).toBeNull()
@@ -61,20 +62,21 @@ describe('a line\'s word, built from the line', () => {
 })
 
 /** His reply's words above a line, read the way the turn's end reads them, and the line's word for the write (reply-card.ts saidLinesNow). */
-const lineSaid = (state: string) => saidOfLines(readCardTags(`<walnut-card thread="${T}" state="${state}"/>`, { said: true }).cards)
+const lineSaid = (state: string, more = '') => saidOfLines(readCardTags(`<walnut-card thread="${T}" state="${state}"${more}/>`, { said: true }).cards)
 /** The line's part as the turn's end files it under his message: holding words for working and update alike (reply-part-answers.ts HOLDING). */
 const part = (text: string) => (x: ThreadsFile) => put(x, withAnswer(get(x, T), 'tm-f00001', text, 5, { part: true, interim: true }))
 
 describe('C1 and C2 as the layer sees them: the line, read, then the write it makes', () => {
-  it('C1: 160 characters of holding words with state working are no card: #1 stays in progress, by the wip its slot keeps as by the word of its line', () => {
+  it('C1: 160 characters of holding words that say nothing for him are no card: #1 stays in progress, by the wip its slot keeps as by the word of its line', () => {
     const words = 'OK, I\'ll check the soil pH in beds 1 to 3 this afternoon with the new test kit, and once the readings are in I will tell you which beds need lime.'.padEnd(160, '.')
     expect(words.length).toBe(160)
-    expect(replies(write(asked(), part(words), 5, lineSaid('working')))).toEqual([{ req: 1, name: 'A1', kind: 'told', said: true }])
+    expect(replies(write(asked(), part(words), 5, lineSaid('wip', ' needs="nothing"')))).toEqual([{ req: 1, name: 'A1', kind: 'told', said: true }])
     expect(replies(write(asked(), part(words), 5))).toEqual([{ req: 1, name: 'A1', kind: 'told', said: false }])
   })
 
-  it('C2: "Bed 3 planted." with state update is an update card; held by a wip line it only tells', () => {
+  it('C2: "Bed 3 planted." on a wip line is an update card; held by a wip line it only tells', () => {
     expect(replies(write(asked(), part('Bed 3 planted.'), 5, lineSaid('update')))).toEqual([{ req: 1, name: 'A1', kind: 'update', said: true }])
+    expect(replies(write(asked(), part('Bed 3 planted.'), 5, lineSaid('wip')))).toEqual([{ req: 1, name: 'A1', kind: 'update', said: true }])
     expect(replies(write(asked(), part('Bed 3 planted.'), 5))).toEqual([{ req: 1, name: 'A1', kind: 'told', said: false }])
   })
 

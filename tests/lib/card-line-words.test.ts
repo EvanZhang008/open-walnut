@@ -17,14 +17,18 @@ describe('a card line in the few words', () => {
     ['state="done"', 'state="answered"'],
     ['state="done" needs="you"', 'state="answered"'],
     ['state="done" needs="nothing"', 'state="done" needs="nothing"'],
-    ['state="wip" needs="nothing"', 'state="working"'],
-    ['state="snoozed" needs="nothing"', 'state="waiting"'],
     [`needs="you" ${ASK}`, `state="needs" ${ASK}`],
     [`state="wip" needs="you" ${ASK}`, `state="needs" ${ASK}`],
     [`state="snoozed" needs="you" ${ASK}`, `state="needs" ${ASK}`],
   ])('%s reads as %s', (few, older) => {
     expect(card(few)).toBeDefined()
     expect(card(few)).toEqual(card(older))
+  })
+
+  it('at work or snoozed with nothing for him says so of its words, and only there', () => {
+    expect(card('state="wip" needs="nothing"')).toEqual({ ...card('state="working"')!, nothing: true })
+    expect(card('state="snoozed" needs="nothing"')).toEqual({ ...card('state="waiting"')!, nothing: true })
+    for (const line of ['state="wip"', 'state="working"', 'state="wip" needs="you"', 'state="done" needs="nothing"']) expect(card(line)).not.toHaveProperty('nothing')
   })
 
   it('a snoozed line he has to read is the same news, marked to wait once he has', () => {

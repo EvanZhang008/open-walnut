@@ -80,12 +80,12 @@ describe('a line for a thread another node holds', () => {
 
     // 2026-12-24: a task handed a thread wrote each step above its working line, and each one took the
     // place of the whole table the holder had just written, unread, as one more reply for him to read.
-    it('a working or waiting line is no news: the holder\'s words stay, only the TL;DR moves; an update or a result is written', async () => {
+    it('a working or waiting line that says nothing for him: the holder\'s words stay, only the TL;DR moves; its words without that, or a result, are written', async () => {
       const id = await childThread({ state: 'answered', reply: table })
       for (const state of ['working', 'waiting']) {
         const told: LineRefusal[] = []
         // No reply is written, so no word of its place is judged or told; a wait with no time hears when it is woken.
-        await write([{ thread: id, part: step, latest: `Pond pumps: two of four checked (${state})`, state, continues: [57] }], told)
+        await write([{ thread: id, part: step, latest: `Pond pumps: two of four checked (${state})`, state, nothing: true, continues: [57] }], told)
         const t = await threadOf(CHILD, id)
         expect(t.reply, state).toBe(table)
         expect(t.latest).toBe(`Pond pumps: two of four checked (${state})`)
@@ -93,9 +93,9 @@ describe('a line for a thread another node holds', () => {
         expect(told, state).toEqual(state === 'waiting' ? [expect.objectContaining({ kind: 'until', key: 'until:none', thread: id, notice: true })] : [])
       }
       // A progress line with only a summary says it as the TL;DR.
-      await write([{ thread: id, state: 'working', summary: 'Pond pumps: three of four checked' }])
+      await write([{ thread: id, state: 'working', nothing: true, summary: 'Pond pumps: three of four checked' }])
       expect(await threadOf(CHILD, id)).toMatchObject({ reply: table, latest: 'Pond pumps: three of four checked' })
-      await write([{ thread: id, part: step, state: 'working', update: true }])
+      await write([{ thread: id, part: step, state: 'working' }])
       expect((await threadOf(CHILD, id)).reply).toContain(step)
       await write([{ thread: id, part: 'All four pumps run.', state: 'answered' }])
       expect((await threadOf(CHILD, id)).reply).toContain('All four pumps run.')
@@ -122,20 +122,23 @@ describe('a line for a thread another node holds', () => {
       expect(JSON.stringify(t)).not.toContain('"how":"done"')
     })
 
-    it('a progress line on a thread Walnut settled moves its TL;DR alone, however much it says, and the answer he read stays', async () => {
+    it('a line with nothing for him on a thread Walnut settled moves its TL;DR alone, however much it says, and the answer he read stays; plain words at work open it', async () => {
       const settled = { how: 'acked', at: at(2), by: 'agent', settled: 'answered' }
       const close = async (id: string) => writeThreadsFor(CHILD, (cur) => ({ file: { ...cur, threads: cur.threads.map((t) => (t.id === id ? { ...t, state: 'answered', reply: table, closed: settled } as unknown as OrgThread : t)) }, out: undefined }))
       const bare = await childThread(); await close(bare)
-      await write([{ thread: bare, part: 'On it.', latest: 'Pond pump: a second look at the seal', state: 'working' }])
+      await write([{ thread: bare, part: 'On it.', latest: 'Pond pump: a second look at the seal', state: 'working', nothing: true }])
       expect(await threadOf(CHILD, bare)).toMatchObject({ reply: table, latest: 'Pond pump: a second look at the seal', closed: { settled: 'answered' } })
       const more = await childThread(); await close(more)
-      await write([{ thread: more, part: step, latest: 'Pond pump: the seal leaks again', state: 'working' }])
+      await write([{ thread: more, part: step, latest: 'Pond pump: the seal leaks again', state: 'working', nothing: true }])
       expect(await threadOf(CHILD, more)).toMatchObject({ reply: table, latest: 'Pond pump: the seal leaks again', state: 'answered', closed: { settled: 'answered' } })
       // The result opens it, with the answer he reads next.
       await write([{ thread: more, part: step, state: 'answered' }])
       const t = await threadOf(CHILD, more)
       expect(t).toMatchObject({ state: 'answered' })
       expect(t.closed).toBeUndefined()
+      const lost = await childThread(); await close(lost)
+      await write([{ thread: lost, part: step, state: 'working' }])
+      expect((await threadOf(CHILD, lost)).closed).toBeUndefined()
     })
   })
 
@@ -161,7 +164,7 @@ describe('a line for a thread another node holds', () => {
     expect(closed.messages.some((m) => m.text === 'the pond pump works now, close that card')).toBe(true)
     expect((await readThreads(CHILD)).threads.find((x) => x.id === from)?.mergedInto?.id).toBe(into)
     // A line naming the merged id writes the thread it went into, as the holder's own line would.
-    await linesForBelow({ id: LEAD }, 'sid-lead', [{ thread: from, state: 'working', summary: 'Thinning the pads and the plants together.' } as CardTag], () => {}, { at: at(9) })
+    await linesForBelow({ id: LEAD }, 'sid-lead', [{ thread: from, state: 'working', nothing: true, summary: 'Thinning the pads and the plants together.' } as CardTag], () => {}, { at: at(9) })
     expect((await threadOf(CHILD, into)).latest).toBe('Thinning the pads and the plants together.')
   })
 

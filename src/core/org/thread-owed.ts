@@ -18,12 +18,13 @@
  *  - He pressed a choice and the agent said nothing after it (thread-status5.ts pickedOf): a done or a close with no words
  *    would take his pick off the list with nobody acting on it (2026-12-26). One that says something, or why it closes, goes through.
  *  - His question was answered and he has not read it (2026-12-26, his lead: five cards were closed so in two days, ten
- *    answers with them; off his list, he believes nobody answered). thread-status5.ts says what he has not read; news of the
- *    work holds no close, and a merge takes what is unread along.
+ *    answers with them; off his list, he believes nobody answered). thread-status5.ts says what he has not read; words that only
+ *    tell how the work goes hold no close, and a merge takes what is unread along. 2026-12-27: words of a wip line
+ *    end his question's wait, so unread they hold it as well: a close over "on it" would leave him no answer.
  * Pure.
  */
 import { holdsHeld, liveHeld } from './held-marks.js';
-import { requestOn } from './thread-requests.js';
+import { isTold, requestOn } from './thread-requests.js';
 import { pickedOf, status5Of, unansweredOf, type Status5, type Status5Thread } from './thread-status5.js';
 import { eachMessageRead } from './reads-nothing.js';
 import { keptDecisions } from './undecided.js';
@@ -117,9 +118,9 @@ export function pickRefusal(t: OwedThread & { id: string }, what: string): OwedR
   return { code: 'no_answer', status: 409, message: `Not ${what}: he ${his.quoted && his.onQuestion?.pick === undefined ? 'answered' : 'picked'} ${JSON.stringify(clip(his.text ?? '', QUOTE_MAX))} on ${t.id}, and you have not said what came of it. Say it in your chat reply above its card line or by ${answerCall(t.id, '<what was done>')}${closing}.` };
 }
 
-/** The answers under his messages on `t` that he is not through with (unread, or put aside until later), oldest first, by id. Pure. */
+/** The answers under his messages on `t` that he is not through with (unread, or put aside until later), oldest first, by id: words written while the work goes on too, for they end his question's wait (thread-status5.ts coveredIn). Pure. */
 export function unreadAnswers(t: OwedThread): string[] {
-  const under = t.messages.flatMap((m) => ((m.replies ?? []) as ReadonlyArray<{ id?: string; kind?: string }>).filter((r) => r.kind === 'answer'));
+  const under = t.messages.flatMap((m) => ((m.replies ?? []) as ReadonlyArray<{ id?: string; kind?: string; told?: boolean; noAnswer?: true }>).filter((r) => r.kind === 'answer' || (r.kind === 'update' && !isTold(r) && !r.noAnswer)));
   if (!under.length) return [];
   const { messages } = status5Of(t as unknown as Status5Thread, Date.now());
   return under.flatMap((r) => (r.id && messages[r.id] && messages[r.id] !== 'acknowledged' ? [r.id] : []));

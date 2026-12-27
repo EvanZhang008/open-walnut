@@ -91,4 +91,6 @@ export const INSTRUCTION_CHANGES: readonly InstructionChange[] = [
   // thread-rules.ts: his chat words answer a decision when the session says so (org/asked-answer.ts), so they may go on its card.
   { on: '2026-12-27', meaning: '9bdda04fa4b6', why: 'he answered in the chat and the card asked on for ever' },
   { on: '2026-12-27', meaning: '45420ed87b87', why: 'his words on a waiting decision end nothing by themselves now, so they may go on its card' },
+  // thread-rules.ts LINE_FACTS: the words of a wip or snoozed line are his to read too (org/reply-said.ts onlyTold).
+  { on: '2026-12-27', meaning: '20b8c00e482e', why: 'losses and causes found, written on a plain wip line, were never shown to him' },
 ];

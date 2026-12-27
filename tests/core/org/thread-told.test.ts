@@ -93,14 +93,24 @@ describe('what a write stores', () => {
   it('a summary whose write says nothing of it is his to read, however short', () => {
     expect(says(write(asked, { ...asked, reply: 'Digging now.', replyAt: at(2), reply_by: 'agent' }, 2))).toEqual([['update', undefined, undefined]])
   })
-  it("a line's working and waiting, and a thread handed to someone: told; its state update: news", () => {
+  it("words of a line at work are news, and only told when it says nothing for him; a state write of Walnut's own only tells", () => {
     switches(true)
-    expect((['working', 'waiting'] as const).map((state) => saidOfLines([{ thread: asked.id, state } as never])[0])).toEqual([{ thread: asked.id, ...TOLD }, { thread: asked.id, ...TOLD }])
+    expect((['working', 'waiting'] as const).map((state) => saidOfLines([{ thread: asked.id, state, nothing: true } as never])[0])).toEqual([{ thread: asked.id, ...TOLD }, { thread: asked.id, ...TOLD }])
+    expect((['working', 'waiting'] as const).map((state) => saidOfLines([{ thread: asked.id, state } as never])[0])).toEqual([{ thread: asked.id, kind: 'update' }, { thread: asked.id, kind: 'update' }])
     expect(saidOfPatch(asked.id, { state: 'pending' })).toEqual([{ thread: asked.id, ...TOLD }])
+    expect(saidOfPatch(asked.id, { state: 'pending', news: true })).toEqual([{ thread: asked.id, kind: 'update', op: true }])
     const long = 'The bed is half dug, and the rest waits for the roots to come out of the clay at the far end, as we said it would last week.'
     const line = (tag: object) => says(write(asked, { ...asked, reply: long, replyAt: at(2), reply_by: 'agent' }, 2, { said: saidOfLines([{ thread: asked.id, ...tag } as never]) }))
-    expect(line({ state: 'working' })).toEqual([['update', true, 'told']])
-    expect(line({ state: 'working', update: true })).toEqual([['update', undefined, undefined]])
+    expect(line({ state: 'working', nothing: true })).toEqual([['update', true, 'told']])
+    expect(line({ state: 'working' })).toEqual([['update', undefined, undefined]])
+  })
+  it('the same turn read again keeps what its line said when it was stored: told words stay told; the same words in a later turn are news', () => {
+    switches(true)
+    const words = 'Nine plums froze.', wip = (nothing: boolean) => saidOfLines([{ thread: asked.id, state: 'working', ...(nothing ? { nothing: true } : {}) } as never])
+    const first = write(asked, { ...asked, reply: words, replyAt: at(2), reply_by: 'agent' }, 2, { said: wip(true) })
+    expect(says(first)).toEqual([['update', true, 'told']])
+    expect(says(answer(first, { text: words, interim: true, part: true } as never, 2, { said: wip(false) } as never))).toEqual([['update', true, 'told']])
+    expect(says(write(first, { ...first, reply: words, replyAt: at(2), reply_by: 'agent' }, 9, { said: wip(false), spoke: new Set([asked.id]) } as never))).toEqual([['update', true, 'told']])
   })
   it('the words that grew into the result are his to read', () => {
     const first = answer(asked, { text: 'The bed is dug.', interim: true }, 2)

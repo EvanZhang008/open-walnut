@@ -1,9 +1,12 @@
 /**
  * What a card line says of its reply : the kind
  * the agent gave it and the requests it names, so the requests layer (thread-requests-replies.ts
- * fileReplies) takes the agent's word: plain wip or snoozed only tells how the work goes, everything
- * else is his to read. A write that says nothing of its words is his to read too, however short
+ * fileReplies) takes the agent's word: words are his to read in every state, unless the line says needs="nothing"
+ * (onlyTold, the one judge of it). A write that says nothing of its words is his to read too, however short
  * (2026-12-25: not pressed means not read, so no length decides what he sees).
+ *
+ * 2026-12-27: until then plain wip or snoozed only told, and he never saw it. Agents put bare steps in the thread's one
+ * line by now, so the words they wrote there were news: of one day's 11 such replies 9 were (losses, causes found, a decision).
  *
  * Built once per line when a turn's lines are read (reply-card.ts, reply-card-decision.ts) and passed
  * with every write the line makes, through each door's own options (threads-store.ts WriteOpts.said:
@@ -56,12 +59,19 @@ export interface SaidLine extends ReplySays {
   left?: true;
 }
 
-/** What each state says: words that only tell (no card), the result, a decision; a working line marked `update` is news. */
-const SAYS_OF_STATE: Readonly<Record<string, ReplySays>> = { working: TOLD, waiting: TOLD, answered: { kind: 'answer' }, done: { kind: 'answer' }, needs: { kind: 'ask' } };
+/** THE judge of whether a line's words only tell how the work goes, so he is not asked to read them: a wip or snoozed line that says needs="nothing". Pure. */
+export const onlyTold = (c: Pick<CardTag, 'state' | 'nothing' | 'update'>): boolean => atWork(c) && !!c.nothing && !c.update;
+const atWork = (c: Pick<CardTag, 'state'>): boolean => c.state === 'working' || c.state === 'waiting';
+/** A line's words are news while the work goes on. Pure. */
+export const newsAtWork = (c: Pick<CardTag, 'state' | 'nothing' | 'update'>): boolean => atWork(c) && !onlyTold(c);
+
+/** What each state says: news while the work goes on, the result, a decision. */
+const NEWS: ReplySays = { kind: 'update' };
+const SAYS_OF_STATE: Readonly<Record<string, ReplySays>> = { working: NEWS, waiting: NEWS, answered: { kind: 'answer' }, done: { kind: 'answer' }, needs: { kind: 'ask' } };
 
 /** A line's word on its reply, or null for a line that says no state (a merge alone). Pure. */
 export function saidOfLine(c: CardTag): SaidLine | null {
-  const says: ReplySays | undefined = c.update ? { kind: 'update' } : c.state ? SAYS_OF_STATE[c.state] : undefined;
+  const says: ReplySays | undefined = onlyTold(c) ? TOLD : c.state ? SAYS_OF_STATE[c.state] : undefined;
   if (!says || c.merge) return null;
   return { thread: c.thread, ...says, ...(c.state === 'done' ? { done: true as const } : {}), ...(c.continues?.length ? { reqs: [...c.continues] } : {}), ...(c.kept ? { kept: true as const } : {}), ...(c.state === 'needs' && c.also?.length ? { alone: true as const } : {}), ...(c.replaces ? { replaces: { ...c.replaces } } : {}) };
 }
@@ -82,12 +92,14 @@ export { TELLS };
 
 /**
  * What a thread_update says of the words it writes, in the line's own terms, so both doors read one way:
- * done is finished with nothing new for him; working, or pending (someone else has it), only tells, as a
- * wip or snoozed line does. Any other state says nothing here, and the kind is the rule's. Pure.
+ * done is finished with nothing new for him; working, or pending (someone else has it), is news when the op says
+ * so (`news`) and else only tells: Walnut's own writes and a status question's line move a state, and ask him
+ * nothing. Any other state says nothing here, and the kind is the rule's. Pure.
  */
-export function saidOfPatch(thread: string, p: { state?: string; done?: true }): SaidLine[] | undefined {
+export function saidOfPatch(thread: string, p: { state?: string; done?: true; news?: true }): SaidLine[] | undefined {
   if (p.done) return [{ thread, kind: 'answer', done: true, op: true }];
-  return p.state !== undefined && TELLS.has(p.state) ? [{ thread, ...TOLD }] : undefined;
+  if (p.state === undefined || !TELLS.has(p.state)) return undefined;
+  return [{ thread, ...(onlyTold({ state: 'working', ...(p.news ? {} : { nothing: true }) }) ? TOLD : { ...NEWS, op: true }) }];
 }
 
 /** The word one thread's line gave, of the words a write carries. Pure. */

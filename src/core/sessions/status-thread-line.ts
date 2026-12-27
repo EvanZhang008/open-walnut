@@ -160,7 +160,7 @@ export function lineOutcome(t: OrgThread, line: StatusThreadLine, taskId?: strin
     return onCard ? { patch: { ...p.patch, reopen: true }, why: 'written' } : { patch: null, why: 'same' };
   }
   // His "ok, thanks" on the answered card is his act, not a request (org/thread-settle.ts standsAfterAct).
-  if ((line.state === 'working' || line.state === 'waiting') && standsAfterAct(t)) return { patch: null, why: 'same' };
+  if ((line.state === 'working' || line.state === 'waiting') && standsAfterAct(t) && !(line.update && line.part && newWords(t, line.progress))) return { patch: null, why: 'same' };
   const plan = linePatch(t, line, taskId, settled);
   if (!t.doneAt || t.closed || line.state === 'done' || plan.patch?.close) return plan;
   return { patch: { ...(plan.patch ?? {}), line_done: false }, why: 'written' };

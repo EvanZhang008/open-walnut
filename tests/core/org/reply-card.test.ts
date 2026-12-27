@@ -71,7 +71,9 @@ describe('a card line is the status question\'s line, written in the reply', () 
     const f = twoThreads()
     const seeds = f.threads[1].id
     const asked = viaStatusQuestion(f, (ref) => [`FOR_USER_THREAD: ${ref(seeds)} | ${state} | Two suppliers compared; the order goes out Friday.`])
-    const tagged = viaReply(f, [`<walnut-card thread="${seeds}" state="${state}" summary="Two suppliers compared; the order goes out Friday."/>`])
+    // A question's line at work only tells; a card line says so.
+    const quiet = state === 'working' || state === 'waiting' ? ' needs="nothing"' : '';
+    const tagged = viaReply(f, [`<walnut-card thread="${seeds}" state="${{ working: 'wip', waiting: 'snoozed', answered: 'answered', done: 'done' }[state]}"${quiet} summary="Two suppliers compared; the order goes out Friday."/>`])
     expect(tagged.fields).toEqual(asked)
     expect(tagged.refused).toEqual([])
     expect(tagged.spoke).toEqual([{ id: seeds, upTo: f.threads[1].messages[0].id }])
@@ -103,7 +105,7 @@ describe('a card line is the status question\'s line, written in the reply', () 
     ])
     const tagged = viaReply(f, [
       `<walnut-card thread="${fence.id}" state="done" needs="nothing" summary="Two metres, posts are set." seen="yes"/>`,
-      `<walnut-card thread="${seeds.id}" state="working" summary="Comparing two suppliers." title="Spring seed order"/>`,
+      `<walnut-card thread="${seeds.id}" state="wip" needs="nothing" summary="Comparing two suppliers." title="Spring seed order"/>`,
     ])
     expect(tagged.fields).toEqual(asked)
     const after = new Map(written(f, tagged.fields).threads.map((t) => [t.id, t]))

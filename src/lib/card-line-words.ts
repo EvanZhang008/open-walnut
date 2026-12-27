@@ -5,7 +5,8 @@
  * Before, one of six words said both at once, and which of them raised a card was a thing to know by heart.
  *
  * Left out, needs= is what costs him least when it was forgotten: a done line asks him to read (a press, never an
- * answer he does not see), a wip or snoozed one asks nothing.
+ * answer he does not see), and so do the words of a wip or snoozed one (CardTag `nothing`, core/org/reply-said.ts onlyTold); with
+ * no words it asks nothing.
  *
  * The ONE place they meet the six older words, which every reader behind the parser goes on using and an older
  * session goes on writing: a new pair is read as the older word that does the same, an older word as it always was.

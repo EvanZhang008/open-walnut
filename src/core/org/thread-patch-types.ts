@@ -96,6 +96,8 @@ export interface ThreadPatch {
   line_done?: boolean;
   /** From the node, with state answered: finished with nothing new for him (thread_update state done). Stores `doneAt`, its words acknowledged (reply-said.ts saidOfPatch); ignored from him. */
   done?: true;
+  /** From the node, with state working or pending: its words are his to read (reply-said.ts saidOfPatch), as a card line's are; ignored from him. */
+  news?: true;
   /** A status line's words go over a result of the node's, a reply of its own on the thread: marked as `wordsOver` (thread-words-over.ts); only with `line` (never an op's). */
   words_over?: true;
   /** The thread (th-...) or named parent (tp-...) it branched from, "" takes it out: stored as `branchOf` by threads-store.ts (thread-layers.ts), never by updateThread. */

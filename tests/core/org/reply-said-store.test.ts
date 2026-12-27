@@ -185,20 +185,22 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     })
 
     it('two messages of one turn, a result then done: the card is his to read', () => {
-      const line = (state: string) => readCardTags(`${state === 'done' ? 'The drain is cleared.' : 'Bed 3 has rust: the cause is the drain.'}\n<walnut-card thread="th-aaaaaaaaaaaa" state="${state}"${state === 'done' ? ' needs="nothing"' : ''}/>`, { said: true, reply: true })
+      const line = (state: string, more = '') => readCardTags(`${state === 'done' ? 'The drain is cleared.' : 'Bed 3 has rust: the cause is the drain.'}\n<walnut-card thread="th-aaaaaaaaaaaa" state="${state}"${state === 'done' ? ' needs="nothing"' : more}/>`, { said: true, reply: true })
       const [first, last] = [line('answered'), line('done')]
       const states = (...msgs: Array<typeof last>) => cardsWithWords({ threads: [] } as unknown as ThreadsFile, msgs.at(-1)!.cards, linesByMessage(msgs.map((m) => m.cards))).cards.map((c) => c.state)
       expect(states(first, last)).toEqual(['answered'])
-      expect(states(line('working'), last)).toEqual(['done'])
+      expect(states(line('wip'), last), 'its words at work are news too').toEqual(['answered'])
+      expect(states(line('wip', ' needs="nothing"'), last)).toEqual(['done'])
     })
 
     it('a result on his question\'s thread, joined into one that ends done: the card is his to read', () => {
       const [bed, drain] = ['th-aaaaaaaaaaaa', 'th-bbbbbbbbbbbb']
       const after = { threads: [{ id: bed, was: [drain], messages: [] }] } as unknown as ThreadsFile
       const last = { thread: bed, state: 'done', part: 'The drain is cleared.' } as const
-      const states = (state: 'answered' | 'working') => cardsWithWords(after, [last], linesByMessage([[{ thread: drain, state, part: 'Bed 3 has rust: the cause is the drain.' }], [last]])).cards.map((c) => [c.thread, c.state])
+      const states = (state: 'answered' | 'working', more = {}) => cardsWithWords(after, [last], linesByMessage([[{ thread: drain, state, ...more, part: 'Bed 3 has rust: the cause is the drain.' }], [last]])).cards.map((c) => [c.thread, c.state])
       expect(states('answered')).toEqual([[bed, 'answered']])
-      expect(states('working')).toEqual([[bed, 'done']])
+      expect(states('working')).toEqual([[bed, 'answered']])
+      expect(states('working', { nothing: true })).toEqual([[bed, 'done']])
     })
 
     it('pending never hides an update he has not read, also when it says its words again', async () => {

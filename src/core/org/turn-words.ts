@@ -21,6 +21,7 @@ import { mergeLineRefused } from './thread-agent-files-switch.js';
 import { Edit } from './thread-requests-edit.js';
 import { validateSaid } from './thread-requests-said.js';
 import { threadIdNow, type OrgThread, type ThreadsFile } from './threads-model.js';
+import { newsAtWork } from './reply-said.js';
 import { says } from './thread-text-stands.js';
 
 /** One line of the turn, as the threads were before its merges: its message (`msg`) and its place in the turn (`at`). */
@@ -134,10 +135,10 @@ const ownPiece = (p: TurnPiece): boolean => !p.c.merge && !!p.c.state && p.c.thr
 const leftState = (p: TurnPiece): string | undefined => (!p.c.merge && p.c.state && p.c.thread !== p.to && !plainStateLine(p.c) ? p.c.state : undefined);
 
 /**
- * Words that are news for him: an answer's, or an update's. A done line they join says nothing new only of its own
+ * Words that are news for him: an answer's, an update's, or those of a line at work that does not say they are nothing for him (reply-said.ts). A done line they join says nothing new only of its own
  * words, so the card is his to read.
  */
-const isNews = (p: TurnPiece): boolean => !p.c.merge && (p.c.state === 'answered' || !!p.c.update);
+const isNews = (p: TurnPiece): boolean => !p.c.merge && (p.c.state === 'answered' || !!p.c.update || (newsAtWork(p.c) && !!p.text.trim()));
 /**
  * What a line says once it holds words an earlier line of the turn gave as news. A working or waiting line that ends the
  * turn after a result (a done line's too) or a decision's words is an update: news while the work goes on (2026-12-24:
@@ -227,7 +228,7 @@ export const ownPieces = (every: readonly TurnPiece[], t: OrgThread | undefined,
 /** The turn's answer for one Request, beside the line written: its words with what their lines say of them. */
 function besideLine(on: readonly TurnPiece[]): CardTag {
   const { c } = on.at(-1)!;
-  return { thread: c.thread, state: c.state, ...(c.update ? { update: true as const } : {}), ...saysOfAll(c, on), ...saidOfRequests(on), ...joined(on) };
+  return { thread: c.thread, state: c.state, ...(c.update ? { update: true as const } : {}), ...(c.nothing ? { nothing: true as const } : {}), ...saysOfAll(c, on), ...saidOfRequests(on), ...joined(on) };
 }
 
 /** The line written on the thread, with the place its words (`on`) name and the turn's other answers there. What it says of his newest message itself comes first. */

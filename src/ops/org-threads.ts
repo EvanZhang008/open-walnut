@@ -120,7 +120,7 @@ const keysOf = (input: Record<string, unknown>): string[] => Object.keys(input)
 
 /** The older words stay taken, unsaid: a session of before writes them (lib/card-line-words.ts). */
 const stateArg = (older: readonly string[]) => z.enum([...new Set([...LINE_STATES, ...older])] as [string, ...string[]]).optional()
-const NEEDS_ARG = z.enum(NEEDS_WORDS).optional().describe('"you": he reads or chooses; "nothing", on done: what he picked, or acknowledged')
+const NEEDS_ARG = z.enum(NEEDS_WORDS).optional().describe('"you": he reads or chooses; "nothing": only a step of the work, or what he picked or acknowledged')
 /** The two facts as the one state the store takes, in the one mapping a card line has. */
 function olderStateIn(patch: Record<string, unknown>): void {
   if (patch.state === undefined && patch.needs === undefined) return
@@ -365,7 +365,10 @@ defineOp({
     const id = await ownTask(args, call)
     const { task: _t, id: threadId, ...patch } = args as Record<string, unknown>
     if (patch.known === true) patch.known = 'all'
+    // Words while the work goes on are his to read unless it says needs "nothing", as on a card line (core/org/reply-said.ts).
+    const { state: stands, needs } = patch
     olderStateIn(patch)
+    if (['wip', 'snoozed', 'working', 'waiting', 'pending'].includes(String(stands)) && !patch.ask && !patch.options && needs !== 'nothing' && String(patch.reply ?? '').trim()) { patch.news = true; patch.state = stands === 'wip' || stands === 'working' ? 'working' : 'pending' }
     if (patch.state === 'waiting') patch.state = 'pending'
     // The thread's one line is stored as its latest line (core/org/thread-latest-write.ts applyLatest).
     if (patch.tldr !== undefined) { patch.latest = patch.tldr; delete patch.tldr }

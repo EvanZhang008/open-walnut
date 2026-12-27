@@ -40,6 +40,26 @@ describe('thread_update known', () => {
     expect(sent).toMatchObject({ state: 'pending' })
   })
 
+  it('words while the work goes on are his to read unless it says needs nothing, as on a card line; with no words it says nothing of them', async () => {
+    const op = getOp('thread_update')!
+    const send = async (args: Record<string, unknown>) => {
+      let sent: Record<string, unknown> = {}
+      const call = async (_m: string, path: string, body?: unknown) => {
+        if (path.includes('/threads/')) { sent = body as Record<string, unknown>; return { thread: { id: 'th-aaaaaaaaaaaa', title: 'x', state: 'working' } } }
+        return { task: { id: 'lead-1' } }
+      }
+      await (op.handler as (a: unknown, c: unknown) => Promise<unknown>)({ id: 'th-aaaaaaaaaaaa', task: 'lead-1', ...args }, call).catch(() => undefined)
+      return [sent.state, sent.news, sent.needs]
+    }
+    const reply = 'Nine plums froze.'
+    expect(await send({ state: 'wip', reply })).toEqual(['working', true, undefined])
+    expect(await send({ state: 'wip', needs: 'you', reply })).toEqual(['working', true, undefined])
+    expect(await send({ state: 'snoozed', reply })).toEqual(['pending', true, undefined])
+    expect(await send({ state: 'wip', needs: 'nothing', reply })).toEqual(['working', undefined, undefined])
+    expect(await send({ state: 'wip', tldr: 'Digging' })).toEqual(['working', undefined, undefined])
+    expect(await send({ state: 'done', reply })).toEqual(['answered', undefined, undefined])
+  })
+
   it('thread_split reads into as merge_into', () => {
     expect(getOp('thread_split')!.renamedInput).toEqual(expect.arrayContaining([{ from: 'into', to: 'merge_into' }]))
   })

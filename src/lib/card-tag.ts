@@ -208,6 +208,7 @@ function parseCardLine(raw: string, opts: CardReadOptions = {}): LineRead {
   // Its state in the words he sees, or in the older ones: every rule below reads the older (card-line-words.ts).
   const older = olderState({ state: got.get('state') ?? '', needs: got.get('needs'), asks: ASKS.some((x) => got.has(x)), ends: got.has('words') }, !!opts.said);
   if ('error' in older) return { error: `${got.get('thread') ?? 'a card line'}: ${older.error}` };
+  const nothing = got.get('needs') === 'nothing' && (older.state === 'working' || older.state === 'waiting');
   got.delete('needs');
   const until = got.get('until');
   if (until !== undefined && (older.state === 'needs' || !['snoozed', 'waiting'].includes(got.get('state') ?? ''))) return { error: `${got.get('thread') ?? 'a card line'}: until (when the wait ends) goes with state="snoozed" only` };
@@ -229,7 +230,7 @@ function parseCardLine(raw: string, opts: CardReadOptions = {}): LineRead {
     return mergeLine(thread, merge, got, opts, NEEDS_ONLY, (id, ends) => stateLine(id, ends as ReadonlyMap<Attribute, string>, opts));
   }
   const read = stateLine(thread, got, opts);
-  return 'card' in read ? { cards: [aside ? { ...read.card, aside } : read.card] } : read;
+  return 'card' in read ? { cards: [aside || nothing ? { ...read.card, ...(aside ? { aside } : {}), ...(nothing ? { nothing } : {}) } : read.card] } : read;
 }
 
 /** A line with no merge, its attributes read (parseCardLine): its state and what goes with it. Pure. */

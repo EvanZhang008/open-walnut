@@ -77,7 +77,9 @@ const WRITERS: Record<string, { by: (id: string) => Promise<unknown>; refuses?: 
   'the late answer of the chat': { by: (id) => under(id, NEWS) },
   'a reply\'s part under his message': { by: (id) => under(id, NEWS, { part: true }, { said: [{ thread: id, kind: 'answer' }] }) },
   'an answered card line': { by: (id) => line(id, 'answered', NEWS), told: true },
-  'a wip card line that says update': { by: (id) => line(id, 'working', NEWS, { update: true }), told: true },
+  'a wip card line\'s words': { by: (id) => line(id, 'working', NEWS), told: true },
+  'a snoozed card line\'s words': { by: (id) => line(id, 'waiting', NEWS), told: true },
+  'thread_update wip, its words his to read': { by: (id) => node(id, { state: 'working', reply: NEWS, news: true }), refuses: true },
 }
 /** What is not his to read: how the work goes, the same words again, and words finished with nothing new. */
 const TELLS: Record<string, (id: string) => Promise<unknown>> = {
@@ -88,7 +90,7 @@ const TELLS: Record<string, (id: string) => Promise<unknown>> = {
   'the card\'s own words again': (id) => node(id, { state: 'answered', reply: FIRST }).catch((e) => expect(e).toMatchObject({ code: 'he_has_it' })),
   'a TL;DR': (id) => node(id, { latest: 'Front bed: both rows are marked' }),
   'a holding answer': (id) => under(id, 'On it.', { interim: true }, { said: [{ thread: id, kind: 'update', told: true }] }),
-  'a wip card line': (id) => line(id, 'working', `Halfway through. ${NEWS}`),
+  'a wip card line with nothing for him': (id) => line(id, 'working', `Halfway through. ${NEWS}`, { nothing: true }),
 }
 
 afterAll(async () => {
