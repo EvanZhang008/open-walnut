@@ -14,6 +14,7 @@ vi.mock('../../../src/constants.js', () => createMockConstants('walnut-kept-serv
 import { WALNUT_HOME } from '../../../src/constants.js'
 import { updateConfig } from '../../../src/core/config-manager.js'
 import { setAnswerBeforeAsk } from '../../../src/core/org/answer-before-ask-switch.js'
+import { letterOutcome } from '../../../src/core/human-inbox/letter-threads.js'
 import { openLetterThread, settleLetterThread } from '../../../src/core/org/letter-thread-model.js'
 import { asStored, onThreads, servedAsking } from '../../../src/core/org/kept-served.js'
 import { closeThreadsDb } from '../../../src/core/org/threads-db.js'
@@ -47,7 +48,7 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
   const ask = (q = Q, words = WHY, picks = ['Larch', 'Oak']) => node({ state: 'needs', ask: q, reply: words, options: picks, user_kind: 'user_own', user_kind_why: 'It is his garden.' })
   const says = (text: string, more: Raw = {}) => fileThreadMessage(N, { text, at: new Date().toISOString(), via: 'follow-up', threadId: ID, sid: SID, ...more } as never)
 
-  it('a plain write takes the question of a letter that still waits no more than any other: it goes with an answer, or as he puts the letter away; a letter only gone leaves it his', async () => {
+  it('a plain write takes the question of a letter that still waits no more than any other: it goes with an answer, as he puts the letter away, or as its asker ends it with a reason, which it then says; a letter only gone leaves it his', async () => {
     const at = ago(50), made = openLetterThread({ version: 1, taskId: N, threads: [] } as never, { letter: { id: 'lt-00000000-0000-4000-8000-000000000001', task: N, subject: Q, detail: WHY, options: [{ id: 'a', label: 'Larch' }, { id: 'b', label: 'Oak' }], createdAt: Date.parse(at) }, by: `task:${N}` as never, at }).file
     closeThreadsDb(); _resetThreadsBackendForTesting(false)
     await fsp.writeFile(path.join(WALNUT_HOME, 'org', 'threads', `${N}.json`), JSON.stringify(made))
@@ -64,7 +65,13 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
       const was = [done.opener, ...done.messages].flatMap((h: Raw) => h.replies ?? []).find((r: Raw) => r.ask === Q || r.text === WHY) as Raw
       if (how === 'choice') expect(was.acted).toMatchObject({ how }); else expect(was.kind === 'answer' || was.acted?.how === 'legacy').toBe(true)
     }
-    const gone = settleLetterThread({ version: 1, taskId: N, threads: [structuredClone(t)] } as never, id, { kind: 'moot', words: 'It was withdrawn.' } as never, ago(1))!.thread as Raw
+    const why = 'The boards are bought.', letter = { id: 'lt-00000000-0000-4000-8000-000000000001', subject: Q, thread: [] }
+    for (const end of [letterOutcome({ ...letter, answered: { actionId: 'withdrawn', label: 'Withdrawn', at: Date.now(), freeText: why } } as never, 'withdrawn'), letterOutcome({ ...letter, settled: { reason: why, at: Date.now() }, archived: true, archivedReason: 'settled' } as never, 'withdrawn')]) {
+      const ended = settleLetterThread({ version: 1, taskId: N, threads: [structuredClone(t)] } as never, id, end as never, ago(1))!.thread as Raw
+      expect([keptDecisions(ended as never).length, servedAsking(ended) === ended]).toEqual([0, true])
+      expect([ended.opener, ...ended.messages].flatMap((h: Raw) => h.replies ?? []).map((x: Raw) => x.voidWhy).filter(Boolean)).toEqual([why])
+    }
+    const gone = settleLetterThread({ version: 1, taskId: N, threads: [structuredClone(t)] } as never, id, { kind: 'moot', words: 'Its letter is no longer in the inbox: nothing to decide here.' } as never, ago(1))!.thread as Raw
     expect([gone.letter.done, keptDecisions(gone as never).length, (servedAsking(gone) as Raw).state]).toEqual([true, 1, 'needs'])
   })
 

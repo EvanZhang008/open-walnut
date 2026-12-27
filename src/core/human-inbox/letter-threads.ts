@@ -76,7 +76,7 @@ export function letterHisWords(l: Pick<LetterRecord, 'id' | 'subject' | 'answere
 export function letterOutcome(l: LetterRecord, withdrawnId: string): LetterOutcome | null {
   const a = l.answered;
   if (a) {
-    if (a.actionId === withdrawnId) return { kind: 'moot', words: `Withdrawn by the task that asked: ${clip(a.freeText?.trim() || 'nothing to decide.', 300)}` };
+    if (a.actionId === withdrawnId) return { kind: 'moot', words: `Withdrawn by the task that asked: ${clip(a.freeText?.trim() || 'nothing to decide.', 300)}`, ...(a.freeText?.trim() ? { why: clip(a.freeText, 300) } : {}) };
     const said = `${a.label}${a.freeText?.trim() ? ` (${clip(a.freeText, 300)})` : ''}`;
     return a.by?.sessionId
       ? { kind: 'for_him', words: `Answered for you by ${a.by.name || 'another task'}: ${said}` }
@@ -89,7 +89,7 @@ export function letterOutcome(l: LetterRecord, withdrawnId: string): LetterOutco
       ? { kind: 'for_him', words: `Answered for you by ${last.by.name || 'another task'}: ${words}` }
       : { kind: 'his', words: `You wrote back: ${words}` };
   }
-  if (l.settled) return { kind: 'moot', words: `Settled: ${clip(l.settled.reason, 300)}` };
+  if (l.settled) return { kind: 'moot', words: `Settled: ${clip(l.settled.reason, 300)}`, ...(l.settled.reason.trim() ? { why: clip(l.settled.reason, 300) } : {}) };
   if (l.archived) return { kind: 'moot', words: 'Archived in the inbox: nothing to decide here.', byHim: !l.archivedReason };
   return null;
 }
