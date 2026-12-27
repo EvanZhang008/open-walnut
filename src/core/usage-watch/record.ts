@@ -205,7 +205,7 @@ export type ToolErrorVia = 'hook' | 'client' | 'gateway'
  * The gateway tells every such call, the hook only the one its agent read: told once.
  */
 export const BAD_ARGS_CODE = 'bad_args'
-const BAD_ARGS_CODES: ReadonlySet<string> = new Set([BAD_ARGS_CODE, 'invalid_arguments', 'invalid_args'])
+export const BAD_ARGS_CODES: ReadonlySet<string> = new Set([BAD_ARGS_CODE, 'invalid_arguments', 'invalid_args'])
 
 /** The session a call is kept under when no session made it (a bare `walnut`, a script). */
 export const NO_SESSION_SID = 'no-session'

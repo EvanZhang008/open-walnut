@@ -46,8 +46,8 @@ export function toolErrorsReport(opts: { range: ReportRange; by: ErrorGroup; ses
 } {
   const now = opts.now ?? Date.now()
   const since = now - RANGE_HOURS[opts.range].hours * 3_600_000
-  const read = readToolErrors({ since, ...(opts.session ? { session: opts.session } : {}) })
-  const all = read.filter((r) => (!opts.op || r.op === opts.op) && (!opts.code || r.code === opts.code))
+  const read = readToolErrors({ since, ...(opts.session ? { session: opts.session } : {}), ...(opts.op ? { op: opts.op } : {}) })
+  const all = read.filter((r) => !opts.code || r.code === opts.code)
   const groups = new Map<string, ToolErrorRow[]>()
   const hosts = new Map<string, number>()
   for (const r of all) {

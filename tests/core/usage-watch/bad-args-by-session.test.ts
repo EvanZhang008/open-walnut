@@ -170,6 +170,54 @@ describe('how agents use a tool is read from the calls sessions made', () => {
     expect(line).not.toContain('bad_input')
   })
 
+  // 2026-12-27, 03:05 UTC: task_list rang as "Agents often call a tool wrong", and 14 of its 15 wrong
+  // calls were one session's, 12 of them one shell loop of 2.5 seconds.
+  describe('the alarm says whose calls they were', () => {
+    const NOW = Date.now()
+    const OTHER = '0a1b2c3d-0000-4ebb-b45f-05ed25fdefb9'
+    const wrong = (sid: string, at: number, code = BAD_ARGS_CODE, taskId?: string, op = 'task_list') =>
+      recordToolError({ sid, ...(taskId ? { taskId } : {}), host: 'clouddev', op, client: 'cli', code, at }, 'client')
+    const lineOf = (op = 'task_list') => {
+      flushUsage()
+      return alarmLine({ def: ALARM, inst: { id: 'usage.bad_args{x}', defId: 'usage.bad_args', value: 24.5 } as never }, { kind: 'op', name: op }, NOW)
+    }
+
+    it('one session\'s loop reads as one session, with its task and the minute', () => {
+      for (let i = 0; i < 12; i++) wrong(SID, NOW - 3_600_000 + i * 200, BAD_ARGS_CODE, TASK)
+      wrong(SID, NOW - 5 * 3_600_000)
+      wrong(SID, NOW - 7 * 3_600_000)
+      wrong(OTHER, NOW - 9 * 3_600_000)
+      // Not of this count: another tool's, a script's, one older than the day, and a rule's refusal.
+      wrong(OTHER, NOW - 60_000, BAD_ARGS_CODE, undefined, 'task_get')
+      wrong(NO_SESSION_SID, NOW - 60_000)
+      wrong(OTHER, NOW - 30 * 3_600_000)
+      wrong(OTHER, NOW - 60_000, 'same_ask')
+      expect(lineOf()).toBe(`24.5 % of sessions' calls in the last 24 h; 14 of the 15 wrong calls came from one session, ${SID} (task ${TASK}), 12 of them within one minute.`)
+    })
+
+    it('many sessions read as many, and slips far apart as no loop', () => {
+      for (let s = 0; s < 9; s++) wrong(`${s}`.repeat(8), NOW - (s + 1) * 3_600_000)
+      wrong('0'.repeat(8), NOW - 11 * 3_600_000)
+      wrong('0'.repeat(8), NOW - 12 * 3_600_000)
+      expect(lineOf()).toContain('; the 11 wrong calls came from 9 sessions, at most 3 from one.')
+      for (let i = 0; i < 12; i++) wrong(SID, NOW - (i + 1) * 3_600_000, BAD_ARGS_CODE, undefined, 'task_get')
+      expect(lineOf('task_get')).toContain(`; 12 of the 12 wrong calls came from one session, ${SID}.`)
+    })
+
+    it('a refusal of the arguments that keeps its own code counts for its session, through the gateway too', async () => {
+      calls(12, { ...REFUSED, code: 'missing_title' }, agent)
+      calls(30, REFUSED, { host: 'clouddev' })
+      await settle()
+      flushUsage()
+      const line = alarmLine({ def: ALARM, inst: { id: 'usage.bad_args{x}', defId: 'usage.bad_args', value: 60 } as never }, { kind: 'op', name: 'thread_create' })
+      expect(line).toContain(`error code missing_title; 12 of the 12 wrong calls came from one session, ${SID} (task ${TASK}), 12 of them within one minute.`)
+    })
+
+    it('no usage alarm\'s title says who called: only its line knows', () => {
+      for (const d of USAGE_ALARMS) expect(d.title, d.id).not.toMatch(/\b(agents|sessions)\b/i)
+    })
+  })
+
   it.each([['', 'a bare walnut'], ['external', 'the gateway\'s own name for no session']])('through the gateway, sid %j (%s) is no session', async (sid) => {
     for (let i = 0; i < 12; i++) await badCall(sid, 'clouddev')
     await settle()

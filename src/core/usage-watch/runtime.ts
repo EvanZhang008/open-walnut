@@ -7,6 +7,7 @@ import { loopFailed, watchLoop, type WatchLoop } from '../watch-guard/loops.js'
 import { log } from '../../logging/index.js'
 import { OWN_FAULT_CLASSES, type UsageKind } from './agg.js'
 import { flushEvents, flushUsage, setWatchedOps, startUsageRecorder, stopUsageRecorder } from './record.js'
+import { wrongCallersLine } from './wrong-callers.js'
 import { eventsLine, leadFor, routeUsageAlarm, sendDueNotes, type RouteDeps } from './route.js'
 import { usageTargetOf } from '../health-monitor/usage-alarms.js'
 import type { RouteAlarmInput, RouteAlarmResult } from '../health-monitor/types.js'
@@ -79,7 +80,7 @@ const SHARE_MS = 24 * 3_600_000
 /** The alarm is judged up to a few minutes after its period ended. */
 const PERIOD_SLACK_MS = 5 * 60_000
 
-/** An alarm's line: its count, and what the calls it counted failed with. */
+/** An alarm's line: its count, what the calls it counted failed with, and for calls made wrong, who made them. */
 export function alarmLine(input: Pick<RouteAlarmInput, 'def' | 'inst'>, target: { kind: UsageKind; name: string }, now = Date.now()): string {
   const { def, inst } = input
   const share = def.unit.startsWith('%')
@@ -91,7 +92,8 @@ export function alarmLine(input: Pick<RouteAlarmInput, 'def' | 'inst'>, target: 
   // The last minute's calls are in the count and not on disk yet.
   flushEvents()
   const detail = eventsLine(target.kind, target.name, PROBLEMS_OF[inst.defId] ?? [], read)
-  return detail ? `${counted}; ${clause(detail)}.` : `${counted}.`
+  const callers = inst.defId === 'usage.bad_args' ? wrongCallersLine(target.name, read.since) : null
+  return `${[counted, ...(detail ? [clause(detail)] : []), ...(callers ? [callers] : [])].join('; ')}.`
 }
 
 /** An alarm's unit for its count: one "confirmed cut", "error in 6 h"; a share stays as it is. */

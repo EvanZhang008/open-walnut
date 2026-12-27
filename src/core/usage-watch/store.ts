@@ -265,12 +265,13 @@ export function addClientFailures(rows: ReadonlyArray<{ sid: string; id: string;
   })
 }
 
-/** The failed calls since `since`, newest first, at most `limit`, of one session (an id or its start) when named. */
-export function readToolErrors(filter: { since: number; session?: string; limit?: number }): ToolErrorRow[] {
+/** The failed calls since `since`, newest first, at most `limit`, of one session (an id or its start) or one op when named. */
+export function readToolErrors(filter: { since: number; session?: string; op?: string; limit?: number }): ToolErrorRow[] {
   return withStore([], (d) => {
     const where = ['at >= ?']
     const args: unknown[] = [filter.since]
     if (filter.session) { where.push('(sid = ? OR sid LIKE ? OR task_id = ? OR task_id LIKE ?)'); args.push(filter.session, `${filter.session}%`, filter.session, `${filter.session}%`) }
+    if (filter.op) { where.push('op = ?'); args.push(filter.op) }
     const rows = d.prepare(`SELECT at, sid, task_id, host, op, client, code FROM tool_errors WHERE ${where.join(' AND ')} ORDER BY at DESC LIMIT ?`)
       .all(...args, Math.min(filter.limit ?? MAX_TOOL_ERRORS, MAX_TOOL_ERRORS)) as Array<Record<string, unknown>>
     return rows.map((r) => ({

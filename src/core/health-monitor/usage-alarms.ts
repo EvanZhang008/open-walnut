@@ -39,8 +39,8 @@ export const USAGE_ALARMS: readonly AlarmDef[] = [
   },
   {
     id: 'usage.bad_args',
-    title: 'Agents often call a tool wrong',
-    description: 'Calls this tool refused for their arguments, as a share of the calls sessions made to it in 24 hours (10 or more): its description or its shape leads agents to call it wrong. Calls no session made (a script, a trigger\'s check) are counted apart in its report.',
+    title: 'A tool is often called wrong',
+    description: 'Calls this tool refused for their arguments, as a share of the calls sessions made to it in 24 hours (10 or more). Its note says whose they were: many sessions\' means its description or its shape leads them there, one session\'s is most often one mistake in a loop. Calls no session made (a script, a trigger\'s check) are counted apart in its report.',
     metric: 'usage.op.bad_args_pct{op=*}', kind: 'gauge', stat: 'last', periodMin: 5, comparison: '>=', threshold: 20,
     evaluationPeriods: 1, datapointsToAlarm: 1, missing: 'notBreaching', unit: '% of sessions\' calls', action: route,
   },
