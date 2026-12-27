@@ -121,6 +121,17 @@ final class VoiceQuickAckTests: XCTestCase {
         XCTAssertEqual(r.mics, 0, "the mic opened while the session worked")
     }
 
+    /// Turned off while his words were turned into text: they go out, and nothing is said for them.
+    func testTurnedOffWhileSendingSendsAndSaysNothing() async {
+        let r = await Rig()
+        r.voice.shutDown()
+        await r.voice.deliverRecovered("look at the deploy")
+        await settle()
+        XCTAssertEqual(r.plain, ["look at the deploy"])
+        XCTAssertTrue(r.speaker.said.isEmpty)
+        XCTAssertEqual(r.mics, 0, "the mic opened after voice mode was turned off")
+    }
+
     func testTheAnswersFirstSentenceWaitsForItAndIsNotCutOffByIt() async {
         let r = await Rig()
         defer { r.voice.shutDown() }

@@ -156,28 +156,28 @@ struct TaskDetailSheet: View {
             .navigationDestination(for: WalnutSession.self) { session in
                 SessionConversationView(session: session)
             }
-            .sheet(isPresented: $showNewSession) {
+            .panel(isPresented: $showNewSession) {
                 NewSessionSheet(task: current) { session in
                     navPath.append(session)
                 }
                 .presentationDetents([.medium, .large])
             }
-            .sheet(isPresented: $showDuePicker) { duePickerSheet }
+            .panel(isPresented: $showDuePicker) { duePickerSheet }
             // Every sheet the task page raises hangs here, on its root, never inside the scroll
             // content: raised from there, a sheet was rebuilt the moment its text field took focus,
             // so the first tap on the project search lost the keyboard and reset the list
             // (2026-11-08, lane B simulator logs). Guard: tests/web/quick-question-name-guard.test.ts.
-            .sheet(isPresented: $showProjectPicker) {
+            .panel(isPresented: $showProjectPicker) {
                 TaskProjectPicker(current: current.project, voiceKey: "task:\(task.id)") { picked in
                     if picked != current.project { apply(.init(project: picked)) }
                 }
             }
-            .sheet(item: $fieldEdit) { edit in
+            .panel(item: $fieldEdit) { edit in
                 TaskFieldEditorSheet(edit: edit, taskId: task.id) { content in
                     detailController.save(edit.field, content, from: edit.from)
                 }
             }
-            .sheet(item: $openedTask) { target in
+            .panel(item: $openedTask) { target in
                 TaskSessionSheet(target: target)
                     .presentationDetents([.large])
                     .presentationDragIndicator(.visible)

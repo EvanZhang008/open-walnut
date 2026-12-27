@@ -96,7 +96,7 @@ struct TalkSetupView: View {
         // An opaque bar with a hard edge: scrolled text never shows through the title.
         .toolbarBackground(.visible, for: .navigationBar)
         .talkHardTopEdge()
-        .sheet(isPresented: $showingUnsent) { TalkUnsentList(talk: talk) }
+        .panel(isPresented: $showingUnsent) { TalkUnsentList(talk: talk) }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { mic = TalkSession.systemMicAccess() }
         }
@@ -637,7 +637,7 @@ struct TalkUnsentSheetModifier: ViewModifier {
                 offerIfNew()
                 Task { await talk.resendKept(source: "app-active"); await followHeldSends() }
             }
-            .sheet(isPresented: $showing, onDismiss: markOffered) { TalkUnsentList(talk: talk) }
+            .panel(isPresented: $showing, onDismiss: markOffered) { TalkUnsentList(talk: talk) }
     }
 }
 

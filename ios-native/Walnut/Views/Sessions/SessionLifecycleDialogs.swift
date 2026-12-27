@@ -16,7 +16,7 @@ struct SessionLifecycleDialogs: ViewModifier {
             // A small sheet with Walnut's mic (an alert hosts none). Both answers end the draft; a
             // push that closed the sheet leaves it, so the next Rename opens on his words
             // (SessionConversationView fills it only when empty).
-            .sheet(isPresented: $showRename) {
+            .panel(isPresented: $showRename) {
                 DictatedTextPrompt(
                     title: "Rename Session", placeholder: "Title", text: $renameDraft,
                     surface: "session-rename:\(lifecycle.sessionId)", box: "session-rename",

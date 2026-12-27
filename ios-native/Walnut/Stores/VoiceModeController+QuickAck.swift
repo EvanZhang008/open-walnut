@@ -33,7 +33,8 @@ extension VoiceModeController {
     /// when the session says its own first sentence.
     func beginAck(_ words: String) -> String? {
         dropAck()
-        guard handsFree, let quickAck, quickAck.isOn else { return nil }
+        // Turned off while his words were turned into text: they are sent, and nothing is said.
+        guard !isClosed, handsFree, let quickAck, quickAck.isOn else { return nil }
         let id = SendRetryPolicy.newMessageId()
         askForAck(words, messageID: id, busy: latestStreaming)
         return id

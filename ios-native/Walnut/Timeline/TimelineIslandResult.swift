@@ -356,7 +356,7 @@ struct IslandResultSheet: View {
         let holder = Holder()
         let sheet = IslandResultSheet(storeKey: storeKey, result: result, send: send,
                                       close: { holder.controller?.dismiss(animated: true) })
-        let controller = UIHostingController(rootView: sheet)
+        let controller = UIHostingController(rootView: sheet.voicePanelStrip())
         controller.modalPresentationStyle = .pageSheet
         if let presentation = controller.sheetPresentationController {
             presentation.detents = [.medium(), .large()]

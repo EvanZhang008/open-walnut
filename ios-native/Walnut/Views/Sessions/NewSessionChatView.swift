@@ -223,18 +223,18 @@ struct NewSessionChatView: View {
             }
         }
         .onDisappear { pageLeft() }
-        .sheet(isPresented: $showProjectPicker) {
+        .panel(isPresented: $showProjectPicker) {
             TaskProjectPicker(current: project, voiceKey: "new-session", listsRegistry: projectFirstOn) { picked in
                 project = picked
                 if projectFirstOn { firstDraft.pickProject(picked, firstContext) }
             }
         }
-        .sheet(isPresented: $showWhere) {
+        .panel(isPresented: $showWhere) {
             WhereSheet(draft: $firstDraft, ctx: firstContext, options: options)
                 .presentationDetents([.height(WhereSheet.height), .large])
                 .presentationDragIndicator(.visible)
         }
-        .sheet(isPresented: $showPathPicker) {
+        .panel(isPresented: $showPathPicker) {
             SessionPathPicker(
                 options: options,
                 initialPath: cwd,

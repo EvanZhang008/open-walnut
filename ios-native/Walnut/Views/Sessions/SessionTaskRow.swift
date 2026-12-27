@@ -67,7 +67,7 @@ struct SessionTaskRow: View {
             }
         }
         .task { await resolve() }
-        .sheet(isPresented: $showDetail) {
+        .panel(isPresented: $showDetail) {
             // TaskDetailSheet needs the store in its environment; without a
             // resolved row it still works off a minimal id+title snapshot
             // (its own TaskDetailController fetches the full record).

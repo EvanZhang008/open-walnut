@@ -261,7 +261,7 @@ struct SessionConversationView: View {
                 await OrgThreadsStore.forNode(taskId).warm()
             }
             // A sheet he closed hands no thread on to a later Threads only page.
-            .sheet(isPresented: $showThreads, onDismiss: { sheetLink = nil }) {
+            .panel(isPresented: $showThreads, onDismiss: { sheetLink = nil }) {
                 if let taskId = session.taskId {
                     TaskThreadsSheet(taskId: taskId, name: (linkedTask ?? fetchedTask)?.title ?? session.taskTitle ?? "Task",
                                      sessionId: session.id, turnOff: { await turnThreads(on: false, alertOnFailure: false) })
@@ -379,28 +379,28 @@ struct SessionConversationView: View {
                 sessionMenu
             }
         }
-        .sheet(isPresented: $showInfo) {
+        .panel(isPresented: $showInfo) {
             SessionInfoSheet(session: session, processStatus: store.processStatus)
                 .presentationDetents([.medium, .large])
                 .presentationDragIndicator(.visible)
         }
-        .sheet(isPresented: $showControls) {
+        .panel(isPresented: $showControls) {
             SessionControlsSheet(session: session)
                 .presentationDetents([.medium, .large])
                 .presentationDragIndicator(.visible)
         }
-        .sheet(isPresented: $showNote) {
+        .panel(isPresented: $showNote) {
             SessionNoteSheet(sessionId: session.id)
                 .presentationDetents([.medium, .large])
                 .presentationDragIndicator(.visible)
         }
-        .sheet(isPresented: $showLatestUpdate) {
+        .panel(isPresented: $showLatestUpdate) {
             let update = lifecycle.detail?.session.latestUpdate
             SessionLatestUpdateSheet(overall: update?.overall, latest: update?.latest, updatedAt: lifecycle.detail?.session.latestUpdateAt)
                 .presentationDetents([.medium, .large])
                 .presentationDragIndicator(.visible)
         }
-        .sheet(isPresented: $showFork) {
+        .panel(isPresented: $showFork) {
             SessionForkSheet(session: session) { forked in
                 forkedSession = forked
             }
@@ -410,7 +410,7 @@ struct SessionConversationView: View {
         // Every task capability in place — a session IS a task. The sheet's
         // own controller fetches the full record, so a placeholder row (task
         // filtered out of the list projection) still opens fully functional.
-        .sheet(isPresented: $showTask) {
+        .panel(isPresented: $showTask) {
             if let taskId = session.taskId, tasksStore != nil {
                 TaskDetailSheet(task: linkedTask ?? SessionTaskRow.placeholder(id: taskId, title: session.taskTitle))
                     .presentationDetents([.medium, .large])
@@ -419,7 +419,7 @@ struct SessionConversationView: View {
                     .presentationBackground(Color(uiColor: .systemGroupedBackground))
             }
         }
-        .sheet(isPresented: $showMemory) {
+        .panel(isPresented: $showMemory) {
             if let taskId = session.taskId {
                 AgentMemorySheet(taskId: taskId, isMain: linkedTask?.orgRole == "main")
                     .presentationDetents([.medium, .large])
@@ -441,26 +441,26 @@ struct SessionConversationView: View {
             if shown { UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil) }
         }
         // Wave-2 extras: queue / plan / side questions / files.
-        .sheet(isPresented: $showQueue) {
+        .panel(isPresented: $showQueue) {
             SessionQueueSheet(queue: queue, turnRunning: store.streaming,
                               onUndo: { gone in Task { await undoWithdraw(gone) } })
                 .presentationDetents([.medium, .large])
                 .presentationDragIndicator(.visible)
         }
-        .sheet(item: $managingQueueRow) { ref in
+        .panel(item: $managingQueueRow) { ref in
             SessionQueuedMessageSheet(queue: queue, rowID: ref.id, turnRunning: store.streaming)
                 .presentationDetents([.medium, .large])
                 .presentationDragIndicator(.visible)
         }
-        .sheet(isPresented: $showPlan) {
+        .panel(isPresented: $showPlan) {
             SessionPlanSheet(sessionId: session.id)
         }
-        .sheet(isPresented: $showSideQuestions) {
+        .panel(isPresented: $showSideQuestions) {
             SideQuestionsSheet(sessionId: session.id)
                 .presentationDetents([.medium, .large])
                 .presentationDragIndicator(.visible)
         }
-        .sheet(isPresented: $showFiles) {
+        .panel(isPresented: $showFiles) {
             switch filesPage {
             case .browse:
                 SessionFilesSheet(session: session)

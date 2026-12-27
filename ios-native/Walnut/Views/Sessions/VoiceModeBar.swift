@@ -29,6 +29,7 @@ struct VoiceModeBar: View {
     let onExit: () -> Void
 
     @ScaledMetric(relativeTo: .body) private var micSize: CGFloat = 64
+    @Environment(\.voicePanels) private var panels
 
     var body: some View {
         bar
@@ -37,7 +38,13 @@ struct VoiceModeBar: View {
             .onChange(of: voice.phase == .listening && voice.recorder.elapsed < 600, initial: true) { _, awake in
                 UIApplication.shared.isIdleTimerDisabled = awake
             }
-            .onDisappear { UIApplication.shared.isIdleTimerDisabled = false }
+            // A panel over this bar says voice mode is on, and turns it off, in its place.
+            .onAppear { VoiceOnAir.shared.on(.init(voice: voice, inside: panels, working: working, needsAnswer: needsAnswer, turnOff: onExit)) }
+            .onChange(of: [working, needsAnswer]) { _, _ in VoiceOnAir.shared.session(of: voice, working: working, needsAnswer: needsAnswer) }
+            .onDisappear {
+                UIApplication.shared.isIdleTimerDisabled = false
+                VoiceOnAir.shared.off(voice)
+            }
     }
 
     private var bar: some View {

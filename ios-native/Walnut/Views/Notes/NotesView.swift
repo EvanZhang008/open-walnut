@@ -109,7 +109,7 @@ struct FolderContentView: View {
         }
         // A small sheet with Walnut's mic (an alert hosts none); the name stays in this view's
         // state until Create or Cancel, so a push that closes the sheet keeps it.
-        .sheet(isPresented: $showCreate) {
+        .panel(isPresented: $showCreate) {
             DictatedTextPrompt(
                 title: "New Note",
                 message: isRoot ? "Created at the top level." : "Created in \(folderPath.components(separatedBy: "/").last ?? folderPath).",

@@ -77,7 +77,7 @@ struct EmailItemCard: View {
                 UIAccessibility.post(notification: .announcement, argument: "\(item.subject): \(receipt.label)")
             }
         }
-        .sheet(item: $selectorAction, onDismiss: {
+        .panel(item: $selectorAction, onDismiss: {
             if let action = pendingConfirmationAction {
                 pendingConfirmationAction = nil; confirmationAction = action
             }
@@ -87,7 +87,7 @@ struct EmailItemCard: View {
                 store.setDraft(draft, key: key); pendingConfirmationAction = action; selectorAction = nil
             }.presentationDetents([.large]).presentationDragIndicator(.visible)
         }
-        .sheet(item: $confirmationAction) { action in
+        .panel(item: $confirmationAction) { action in
             InboxItemConfirmation(key: key, item: item, action: action, onOpenTask: onOpenTask)
                 .presentationDetents([.large]).presentationDragIndicator(.visible)
         }

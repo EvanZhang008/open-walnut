@@ -94,6 +94,7 @@ final class PreviewDockFloorGuardTests: XCTestCase {
         "Views/Sessions/Changes/SessionChangesSheet.swift": (1, .notUnderSeat("a sheet")),
         "Views/Sessions/Changes/SessionFileDiffView.swift": (1, .notUnderSeat("inside the Changes sheet")),
         "Views/Approvals/ApprovalSheet.swift": (1, .notUnderSeat("a sheet")),
+        "Views/Shared/VoicePanelStrip.swift": (1, .notUnderSeat("the foot of a sheet, a cover or an open drawer")),
         "Timeline/TimelineComponentCells.swift": (1, .notUnderSeat("the activity sheet")),
         "Views/Sessions/AskQuestionHarnessView.swift": (1, .notUnderSeat("a DEBUG harness root: no tab view, no seat")),
     ]

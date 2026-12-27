@@ -233,6 +233,14 @@ message on agent `general`).
   switch for it: to take it out, remove the `isIdleTimerDisabled` lines in
   `Walnut/Views/Sessions/VoiceModeBar.swift`; a phone that locks by itself then ends the recording.
 
+## Voice mode under a panel
+
+A panel or a drawer over the page covers the voice bar while voice mode goes on. Its foot then says
+what voice mode is doing (Listening, Sending, Working on it, Waiting for you, Speaking, Voice is paused) with **Turn
+off voice**, one tap (`Walnut/Views/Shared/VoicePanelStrip.swift`). Raise a sheet with `.panel(` and a
+full-screen page with `.coverPanel(`, never SwiftUI's own `.sheet(` or `.fullScreenCover(`: those two
+carry the strip (guard: `tests/ios/voice-panel-strip-guard.test.ts`).
+
 ## Flight recorder (field diagnostics)
 
 TestFlight builds can't be attached to with a debugger, so the app records what

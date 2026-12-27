@@ -461,12 +461,12 @@ struct MainTabView: View {
             if tab != .inbox { inbox.forgetKeptRows() }
         }
         // A tap on the lock-screen work card: its list, over whichever tab is in front.
-        .sheet(item: Binding(get: { workCardLink.pending }, set: { workCardLink.pending = $0 })) { list in
+        .panel(item: Binding(get: { workCardLink.pending }, set: { workCardLink.pending = $0 })) { list in
             // Full height: a short list on a half sheet left the blurred chat showing through.
             WorkCardSheet(list: list)
                 .presentationDetents([.large])
         }
-        .sheet(item: Binding(get: { approvals.presented }, set: { approvals.presented = $0 })) { approval in
+        .panel(item: Binding(get: { approvals.presented }, set: { approvals.presented = $0 })) { approval in
             ApprovalSheet(approval: approval)
                 .holdsNavigation(approval.isPending, until: .answered)
         }

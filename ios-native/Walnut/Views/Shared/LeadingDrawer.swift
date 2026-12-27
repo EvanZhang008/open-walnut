@@ -227,12 +227,14 @@ struct LeadingDrawerHost<Drawer: View>: ViewModifier {
                 // (the lesson `BoardBandBar.card` records), so a shut drawer folds to
                 // one element first and that element is what gets hidden.
                 drawer()
+                    .voicePanelStrip(isOpen: model.mounted)
                     .opacity(model.mounted ? 1 : 0)
                     .accessibilityElement(children: model.mounted ? .contain : .ignore)
                     .accessibilityHidden(!model.mounted)
             } else if model.mounted {
                 // Rides the shell's slide; a fade on top of it would read as lag.
                 drawer()
+                    .voicePanelStrip()
                     .transition(.identity)
             } else {
                 Color.clear

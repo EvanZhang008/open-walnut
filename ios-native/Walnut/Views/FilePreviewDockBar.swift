@@ -101,7 +101,7 @@ struct FilePreviewDockOverlay: View {
                 )
                 withTransaction(Transaction(animation: curve)) { keyboardUp = false }
             }
-        .sheet(item: $reopened) { target in
+        .panel(item: $reopened) { target in
             HTMLFilePreviewSheet(target: target)
         }
     }

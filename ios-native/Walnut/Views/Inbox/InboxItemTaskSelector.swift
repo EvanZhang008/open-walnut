@@ -136,7 +136,7 @@ struct InboxItemTaskSelector: View {
             }
             .onAppear { acceptingInput = true; searchFocused = true }
             .onDisappear { acceptingInput = false }
-            .sheet(item: $openedTask) { destination in TaskSessionSheet(target: destination).presentationDetents([.large]) }
+            .panel(item: $openedTask) { destination in TaskSessionSheet(target: destination).presentationDetents([.large]) }
             .navigationDestination(item: $preview) { candidate in
                 InboxItemTaskPreview(key: key, candidate: candidate, onOpenTask: onOpenTask)
             }

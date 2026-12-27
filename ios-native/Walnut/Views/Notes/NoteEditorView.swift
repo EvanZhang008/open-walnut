@@ -105,7 +105,7 @@ struct NoteDetailView: View {
                 Task { await flushSave() }
             }
         }
-        .sheet(isPresented: $showRawEditor, onDismiss: adoptRawEdits) {
+        .panel(isPresented: $showRawEditor, onDismiss: adoptRawEdits) {
             RawMarkdownSheet(path: path, text: $rawContent)
         }
         .confirmationDialog("Delete this note?", isPresented: $showDeleteConfirm, titleVisibility: .visible) {

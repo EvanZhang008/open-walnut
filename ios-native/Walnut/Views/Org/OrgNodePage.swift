@@ -338,7 +338,7 @@ struct OrgNodePage: View {
         // one tapped again, a push while Tasks or Brief is in front): the page takes it from the
         // mailbox it observes, its view comes forward and its thread is read afresh, then shown.
         .onChange(of: link.pending) { takeLinkRequest() }
-        .sheet(item: $cover) { cover in
+        .panel(item: $cover) { cover in
             coverView(cover)
                 .presentationDetents([.large])
                 .presentationDragIndicator(.visible)

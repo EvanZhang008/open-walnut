@@ -1,0 +1,238 @@
+import SwiftUI
+
+/// The voice mode that is on, for everything that can cover its bar.
+///
+///   voice bar  --on/off-->  VoiceOnAir  --live-->  the strip at the foot of a panel or a drawer
+///
+/// A panel over the page hides the voice bar while it goes on listening and reading, so each panel says
+/// so at its foot and turns it off with one tap (2026-12-27).
+@Observable
+@MainActor
+final class VoiceOnAir {
+    static let shared = VoiceOnAir()
+
+    struct Live {
+        let voice: VoiceModeController
+        /// The panels the voice bar's own page stands in: they do not cover it.
+        let inside: [UUID]
+        /// The session is in a turn right now.
+        var working: Bool
+        /// It is stopped on a card for the person.
+        var needsAnswer: Bool
+        let turnOff: () -> Void
+    }
+
+    /// Oldest first: a session opened in a sheet over another can have its own, and the one under it
+    /// goes on once that sheet closes.
+    private(set) var lives: [Live] = []
+    var isOn: Bool { !lives.isEmpty }
+
+    func on(_ live: Live) {
+        off(live.voice)
+        lives.append(live)
+    }
+
+    func session(of voice: VoiceModeController, working: Bool, needsAnswer: Bool) {
+        guard let i = lives.firstIndex(where: { $0.voice === voice }) else { return }
+        lives[i].working = working
+        lives[i].needsAnswer = needsAnswer
+    }
+
+    func off(_ voice: VoiceModeController) {
+        lives.removeAll { $0.voice === voice }
+    }
+
+    /// The newest voice mode `panel` covers.
+    func covered(by panel: UUID) -> Live? {
+        lives.last { !$0.inside.contains(panel) }
+    }
+}
+
+/// What the strip says voice mode is doing: the voice bar's phases in a word or two.
+enum VoicePanelStatus: Equatable {
+    case listening, sending, working, needsAnswer, speaking, paused
+
+    init(
+        phase: VoiceModeController.Phase, handsFree: Bool, sayingAck: Bool, pausedByPerson: Bool, working: Bool, needsAnswer: Bool = false
+    ) {
+        // As the bar: a card that waits for the person comes before any progress.
+        if needsAnswer, phase == .waiting || phase == .ready { self = .needsAnswer; return }
+        switch phase {
+        case .listening: self = .listening
+        case .transcribing: self = .sending
+        case .waiting: self = .working
+        // Its short first sentence is no answer: the work goes on under it.
+        case .speaking: self = sayingAck ? .working : .speaking
+        case .ready:
+            if handsFree { self = pausedByPerson ? .paused : .listening } else { self = working ? .working : .paused }
+        }
+    }
+
+    var words: String {
+        switch self {
+        case .listening: "Listening"
+        case .sending: "Sending"
+        case .working: "Working on it"
+        case .needsAnswer: "Waiting for you"
+        case .speaking: "Speaking"
+        case .paused: "Voice is paused"
+        }
+    }
+
+    /// The strip's layout is made for these, so it never changes height from one phase to the next.
+    static let longest = [VoicePanelStatus.paused, .needsAnswer].map(\.words)
+
+    var icon: String {
+        switch self {
+        case .listening, .sending, .working, .needsAnswer: "mic"
+        case .speaking: "waveform"
+        case .paused: "mic.slash"
+        }
+    }
+}
+
+extension EnvironmentValues {
+    /// The panels a view stands in, outermost first.
+    @Entry var voicePanels: [UUID] = []
+    /// The panel a view stands in shows the strip now.
+    @Entry var voiceStripShown = false
+}
+
+extension View {
+    /// A sheet that says at its foot that voice mode is on under it. Every sheet of the app is one
+    /// (guard: tests/ios/voice-panel-strip-guard.test.ts).
+    func panel<Content: View>(
+        isPresented: Binding<Bool>, onDismiss: (() -> Void)? = nil, @ViewBuilder content: @escaping () -> Content
+    ) -> some View {
+        sheet(isPresented: isPresented, onDismiss: onDismiss) { content().voicePanelStrip() }
+    }
+
+    func panel<Item: Identifiable, Content: View>(
+        item: Binding<Item?>, onDismiss: (() -> Void)? = nil, @ViewBuilder content: @escaping (Item) -> Content
+    ) -> some View {
+        sheet(item: item, onDismiss: onDismiss) { content($0).voicePanelStrip() }
+    }
+
+    /// The same for a page over the whole screen.
+    func coverPanel<Content: View>(
+        isPresented: Binding<Bool>, onDismiss: (() -> Void)? = nil, @ViewBuilder content: @escaping () -> Content
+    ) -> some View {
+        fullScreenCover(isPresented: isPresented, onDismiss: onDismiss) { content().voicePanelStrip() }
+    }
+
+    /// The strip at the foot of this view while it covers the voice bar. `isOpen`: a drawer stays
+    /// built while it is shut.
+    func voicePanelStrip(isOpen: Bool = true) -> some View {
+        modifier(VoicePanelStripModifier(isOpen: isOpen))
+    }
+}
+
+private struct VoicePanelStripModifier: ViewModifier {
+    let isOpen: Bool
+    @State private var id = UUID()
+    /// Turned off here: the strip stays, greyed, until the panel closes, so nothing in it jumps.
+    @State private var wentOff = false
+    @Environment(\.voicePanels) private var panels
+
+    func body(content: Content) -> some View {
+        let live = isOpen ? VoiceOnAir.shared.covered(by: id) : nil
+        let shown = isOpen && (live != nil || wentOff && !VoiceOnAir.shared.isOn)
+        content
+            .environment(\.voicePanels, panels + [id])
+            .environment(\.voiceStripShown, shown)
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                if shown {
+                    VoicePanelStrip(status: live?.status) {
+                        wentOff = true
+                        live?.turnOff()
+                    }
+                }
+            }
+            .onChange(of: VoiceOnAir.shared.isOn) { _, on in if on { wentOff = false } }
+            .onChange(of: isOpen) { _, open in if !open { wentOff = false } }
+    }
+}
+
+@MainActor
+private extension VoiceOnAir.Live {
+    var status: VoicePanelStatus {
+        VoicePanelStatus(
+            phase: voice.phase, handsFree: voice.handsFree, sayingAck: voice.isSayingAck,
+            pausedByPerson: voice.pausedByPerson, working: working, needsAnswer: needsAnswer)
+    }
+}
+
+extension View {
+    /// Edge to edge, but above the strip: for a system page (the camera) with its own keys at its foot.
+    func fillsPanelAboveVoiceStrip() -> some View { modifier(FillsPanel()) }
+}
+
+private struct FillsPanel: ViewModifier {
+    @Environment(\.voiceStripShown) private var stripShown
+
+    func body(content: Content) -> some View {
+        content.ignoresSafeArea(edges: stripShown ? [.top, .horizontal] : .all)
+    }
+}
+
+/// "Listening    Turn off voice".
+struct VoicePanelStrip: View {
+    /// nil: it was turned off here.
+    let status: VoicePanelStatus?
+    let turnOff: () -> Void
+
+    private static let ground = Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? .secondarySystemBackground : .systemBackground })
+    private static let key = Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? .systemGray3 : .systemGray5 })
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 10) { words.fixedSize(); Spacer(minLength: 8); offKey }
+            // The largest text sizes: one under the other.
+            VStack(alignment: .leading, spacing: 8) { words; offKey }
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(.leading, 18)
+        .padding(.trailing, 10)
+        .padding(.vertical, 6)
+        .background { Self.ground.ignoresSafeArea(edges: .bottom) }
+        .overlay(alignment: .top) { Divider() }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("voicePanel.strip")
+    }
+
+    private var words: some View {
+        HStack(spacing: 10) {
+            Image(systemName: status?.icon ?? "mic.slash")
+                .foregroundStyle(status == .listening ? Theme.danger : Color.secondary)
+                .frame(minWidth: 22)
+                .accessibilityHidden(true)
+            ZStack(alignment: .leading) {
+                ForEach(VoicePanelStatus.longest, id: \.self) { Text($0).hidden().accessibilityHidden(true) }
+                Text(status?.words ?? "Voice is off")
+                    .foregroundStyle(status == nil ? Color.secondary : Color.primary)
+                    .accessibilityIdentifier("voicePanel.status")
+            }
+            .fontWeight(.semibold)
+        }
+        .font(.callout)
+    }
+
+    /// Keeps its room once voice mode is off.
+    private var offKey: some View {
+        Button(action: turnOff) {
+            Text("Turn off voice")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(Color.primary)
+                .padding(.horizontal, 16)
+                .frame(minHeight: 44)
+                .background(Capsule().fill(Self.key))
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .fixedSize()
+        .opacity(status == nil ? 0 : 1)
+        .disabled(status == nil)
+        .accessibilityHidden(status == nil)
+        .accessibilityIdentifier("voicePanel.turnOff")
+    }
+}

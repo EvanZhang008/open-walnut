@@ -360,7 +360,7 @@ struct ChatView: View {
         // The first-message prompts are small sheets with Walnut's mic (an alert hosts none); their
         // words are kept per chat in the draft store (`PromptDraft`), so a push that closes one keeps
         // them, and one chat's prompt (or a take finishing late) never touches another's words.
-        .sheet(item: $sessionlessAsk) { ask in
+        .panel(item: $sessionlessAsk) { ask in
             let key = Self.askFirstMessageKey(ask.id)
             DictatedTextPrompt(
                 title: ask.title, message: "This conversation has not started yet. Its first message starts it.",
@@ -385,7 +385,7 @@ struct ChatView: View {
             if request != nil { openLinkedOrgNode() }
         }
         .onAppear { if orgLink.pending != nil { openLinkedOrgNode() } }
-        .sheet(item: $sessionlessOrgNode) { node in
+        .panel(item: $sessionlessOrgNode) { node in
             let key = Self.orgFirstMessageKey(node.id)
             DictatedTextPrompt(
                 title: node.name, message: "No chat with \(node.name) yet. Its first message starts one.",
@@ -1103,6 +1103,7 @@ struct ChatView: View {
     private var drawerLayer: some View {
         ChatDrawer(suppressTaps: $suppressDrawerTaps, close: { setDrawer(open: false) }, openAsk: openAsk,
                    isOpen: drawer > 0, openOrgNode: openOrgNode, showChat: showChat)
+            .voicePanelStrip(isOpen: drawer > 0)
             .frame(width: drawerWidth)
             .frame(maxHeight: .infinity, alignment: .top)
             .background {

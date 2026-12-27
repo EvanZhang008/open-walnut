@@ -6,7 +6,7 @@ import XCTest
 final class VoiceModeAwayUITests: VoiceModeUITestBase {
     private var app: XCUIApplication!
 
-    /// A panel hides the voice bar, and nothing about listening changes under it.
+    /// A panel hides the voice bar: its foot says voice mode is on, and nothing about listening changes.
     @MainActor
     func testUnderAPanelItListensAndSends() throws {
         try openTheSession(handsFree: true)
@@ -18,13 +18,109 @@ final class VoiceModeAwayUITests: VoiceModeUITestBase {
         let done = app.buttons["Done"]
         XCTAssertTrue(done.waitForExistence(timeout: 10), "the panel did not open")
         sleep(1)
-        attach(app, "panel-1-just-opened")
+        assertStrip("panel-1-just-opened")
         sleep(14)
-        attach(app, "panel-2-after-his-pause")
+        assertStrip("panel-2-after-his-pause")
         done.tap()
         XCTAssertTrue(done.waitForNonExistence(timeout: 10), "the panel did not close")
+        XCTAssertTrue(turnOff.waitForNonExistence(timeout: 5), "the strip outlived its panel")
         XCTAssertTrue(said.waitForExistence(timeout: 2), "what he said under the panel was not sent")
         attach(app, "panel-3-closed")
+    }
+
+    /// One tap in a panel turns it off: the strip says so in its place, nothing in the panel moves, and
+    /// what he was saying waits in the session's box.
+    @MainActor
+    func testAPanelTurnsItOffInOneTap() throws { try turnItOffInAPanel("off") }
+
+    /// The size where one state's words fit beside the button and another's do not.
+    @MainActor
+    func testAPanelTurnsItOffInOneTapInLargeType() throws {
+        try turnItOffInAPanel("off-large", ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityM"])
+    }
+
+    @MainActor
+    private func turnItOffInAPanel(_ name: String, _ arguments: [String] = []) throws {
+        try openTheSession(handsFree: true, arguments)
+        listen()
+        openPanel("session.controls")
+        assertStrip("\(name)-1-on")
+        let strip = element(app, "voicePanel.strip")
+        let before = strip.frame
+        turnOff.tap()
+        XCTAssertNotNil(waitForLabel(stripStatus, containing: ["Voice is off"], timeout: 5), "it does not say it is off")
+        XCTAssertEqual(strip.frame.minY, before.minY, accuracy: 1, "the panel jumped")
+        XCTAssertFalse(turnOff.isHittable, "it offers to turn off what is off")
+        attach(app, "\(name)-2-turned-off")
+        app.buttons["Done"].firstMatch.tap()
+        XCTAssertTrue(strip.waitForNonExistence(timeout: 10), "the strip outlived its panel")
+        assertOffAndKept("\(name)-3-back")
+        // The next panel says nothing of a voice mode that is off.
+        openPanel("session.controls")
+        sleep(1)
+        XCTAssertFalse(strip.exists, "voice mode is off")
+    }
+
+    /// Every panel of the session page, the drawer, a panel over a panel and one with the keyboard up.
+    @MainActor
+    func testEveryPanelSaysItIsOn() throws {
+        try openTheSession(handsFree: true)
+        try walkThePanels("light")
+    }
+
+    @MainActor
+    func testEveryPanelSaysItIsOnInTheDark() throws {
+        XCUIDevice.shared.appearance = .dark
+        defer { XCUIDevice.shared.appearance = .light }
+        try openTheSession(handsFree: true)
+        try walkThePanels("dark")
+    }
+
+    @MainActor
+    func testEveryPanelSaysItIsOnInLargeType() throws {
+        try openTheSession(handsFree: true, ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXL"])
+        try walkThePanels("large")
+    }
+
+    @MainActor
+    private func walkThePanels(_ look: String) throws {
+        for panel in ["controls", "queue", "plan", "changes"] {
+            openPanel("session.\(panel)")
+            assertStrip("\(look)-\(panel)")
+            closePanel()
+        }
+        openPanel("session.files")
+        assertStrip("\(look)-files")
+        let file = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "session.files.file.")).firstMatch
+        if file.waitForExistence(timeout: 15), file.isHittable {
+            file.tap()
+            sleep(2)
+            assertStrip("\(look)-files-one-file")
+        }
+        closePanel()
+        openPanel("session.taskDetails")
+        assertStrip("\(look)-task")
+        let project = element(app, "task.prop.project")
+        let strip = element(app, "voicePanel.strip")
+        let band = { [app = app!] in app.navigationBars.allElementsBoundByIndex.last!.frame.maxY...(strip.frame.minY - 8) }
+        XCTAssertTrue(scrollList(app, project, band: band) { distanceIntoBand($0, band()) }, "the task's last rows do not come up over the strip")
+        project.tap()
+        let search = element(app, "task.project.search")
+        XCTAssertTrue(search.waitForExistence(timeout: 10), "no project picker")
+        assertStrip("\(look)-task-second-panel")
+        search.tap()
+        XCTAssertTrue(keyboardComes(app), "no keyboard")
+        sleep(1)
+        assertStrip("\(look)-task-second-panel-keyboard")
+        XCTAssertLessThanOrEqual(turnOffInFront.frame.maxY, keyboardTop(app) ?? 0, "the keyboard covers it")
+        app.navigationBars.buttons["Cancel"].firstMatch.tap()
+        sleep(1)
+        closePanel()
+        openDrawer()
+        assertStrip("\(look)-drawer")
+        element(app, "tasks.drawer.scrim").tap()
+        XCTAssertTrue(status.waitForExistence(timeout: 10), "voice mode ended on the way")
+        attach(app, "\(look)-back-on-the-page")
     }
 
     /// Another session takes the page: voice mode is off, and what he said is with the session he
@@ -103,6 +199,42 @@ final class VoiceModeAwayUITests: VoiceModeUITestBase {
     // MARK: - Steps
 
     private var status: XCUIElement { element(app, "voiceMode.status") }
+    private var stripStatus: XCUIElement { element(app, "voicePanel.status") }
+    private var turnOff: XCUIElement { app.buttons["voicePanel.turnOff"].firstMatch }
+    /// The strip of the panel in front: the one under it has its own, covered.
+    private var turnOffInFront: XCUIElement {
+        app.buttons.matching(identifier: "voicePanel.turnOff").allElementsBoundByIndex.last { $0.isHittable } ?? turnOff
+    }
+
+    /// The foot of what is in front says what voice mode does, whole and in reach.
+    @MainActor
+    private func assertStrip(_ shot: String) {
+        XCTAssertTrue(turnOff.waitForExistence(timeout: 10), "\(shot): nothing says voice mode is on")
+        sleep(1)
+        attach(app, shot)
+        let off = turnOffInFront
+        XCTAssertTrue(off.isHittable, "\(shot): Turn off voice is out of reach")
+        XCTAssertGreaterThanOrEqual(drawnPoints(off.frame.height), 44, "\(shot): the button is small")
+        XCTAssertTrue(app.frame.contains(off.frame), "\(shot): the button is cut")
+        let words = ["Listening", "Sending", "Working on it", "Waiting for you", "Speaking", "Voice is paused"]
+        XCTAssertTrue(words.contains(stripStatus.label), "\(shot): it says \(stripStatus.label)")
+    }
+
+    @MainActor
+    private func openPanel(_ item: String) {
+        app.buttons["session.menu"].tap()
+        let row = app.buttons[item]
+        XCTAssertTrue(row.waitForExistence(timeout: 10), "no \(item) in the menu")
+        if !row.isHittable { app.swipeUp() }
+        row.tap()
+        sleep(1)
+    }
+
+    @MainActor
+    private func closePanel() {
+        app.navigationBars.buttons["Done"].firstMatch.tap()
+        XCTAssertTrue(turnOff.waitForNonExistence(timeout: 10), "the panel did not close, or its strip outlived it")
+    }
 
     /// The sentence the demo hears in every take, as a message: a bubble is a text view, while the
     /// words waiting on the bar are static texts.
@@ -111,11 +243,11 @@ final class VoiceModeAwayUITests: VoiceModeUITestBase {
     }
 
     @MainActor
-    private func openTheSession(handsFree: Bool) throws {
+    private func openTheSession(handsFree: Bool, _ arguments: [String] = []) throws {
         let audio = try XCTUnwrap(Bundle(for: Self.self).path(forResource: "talk-en", ofType: "caf"))
         app = UITestLaunch.launch([
             UITestLaunch.serverURLArgument, Self.demoURL, "-walnut.deviceToken", Self.demoToken,
-        ] + (handsFree ? ["-walnut.debug.demoExperiments", "voice_conversation", "-walnut.debug.talkReplayFile", audio] : []))
+        ] + (handsFree ? ["-walnut.debug.demoExperiments", "voice_conversation", "-walnut.debug.talkReplayFile", audio] : []) + arguments)
         XCTAssertTrue(app.tab(.tasks).waitForExistence(timeout: 60), "the demo never opened")
         app.tab(.tasks).tap()
         if !element(app, "tasks.drawer.scrim").waitForExistence(timeout: 3) { openDrawer() }

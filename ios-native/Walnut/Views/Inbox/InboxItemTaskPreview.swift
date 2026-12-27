@@ -38,7 +38,7 @@ struct InboxItemTaskPreview: View {
             .barPage(Color(uiColor: .systemBackground))
             .toolbarColorScheme(colorScheme, for: .navigationBar)
             .task(id: candidate.id) { await load() }
-            .sheet(item: $openedTask) { destination in TaskSessionSheet(target: destination).presentationDetents([.large]) }
+            .panel(item: $openedTask) { destination in TaskSessionSheet(target: destination).presentationDetents([.large]) }
     }
     private func load() async {
         failed = false

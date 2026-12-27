@@ -52,7 +52,7 @@ describe('quick question and CEO display names', () => {
     const scrollEnd = detail.indexOf('            .task {', scrollStart);
     expect(scrollStart).toBeGreaterThan(0);
     expect(scrollEnd).toBeGreaterThan(scrollStart);
-    const raises = /\.(?:sheet|fullScreenCover)\(/g;
+    const raises = /\.(?:sheet|fullScreenCover|panel|coverPanel)\(/g;
     for (const m of detail.matchAll(raises)) {
       expect(m.index! > scrollEnd, `${sheetFile} raises a sheet inside its scroll content`).toBe(true);
     }
@@ -74,7 +74,7 @@ describe('quick question and CEO display names', () => {
     };
     // The properties card is drawn through the page's own builder; its view is checked too.
     for (const name of [...viewNames, 'TaskPropertiesList', 'TaskPropertyCard']) {
-      expect(structSource(name), `${name} sits in the task page's scroll content and raises its own sheet`).not.toMatch(/\.(?:sheet|fullScreenCover)\(/);
+      expect(structSource(name), `${name} sits in the task page's scroll content and raises its own sheet`).not.toMatch(/\.(?:sheet|fullScreenCover|panel|coverPanel)\(/);
     }
   });
 

@@ -119,15 +119,15 @@ struct FilePathLinkHandling: ViewModifier {
             })
             // A sheet is set only once its lookup ended, so this cancels nothing the sheet itself needs.
             .onDisappear { pathLookup?.cancel() }
-            .sheet(item: $htmlTarget) { HTMLFilePreviewSheet(target: $0) }
+            .panel(item: $htmlTarget) { HTMLFilePreviewSheet(target: $0) }
             .sessionFileSheet(item: $textTarget) { target in
                 SessionFileViewer(name: target.ref.displayName, path: target.ref.path,
                                   host: target.host ?? "", ref: target.ref,
                                   cwd: target.cwd, sessionID: target.sessionID,
                                   hostNote: target.hostNote, missingNote: target.missing)
             }
-            .sheet(item: $dirTarget) { DirectoryPreviewSheet(target: $0) }
-            .sheet(item: $taskTarget) { destination in
+            .panel(item: $dirTarget) { DirectoryPreviewSheet(target: $0) }
+            .panel(item: $taskTarget) { destination in
                 TaskSessionSheet(target: destination)
                     .presentationDetents([.large])
                     .presentationDragIndicator(.visible)

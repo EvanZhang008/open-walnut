@@ -103,7 +103,7 @@ struct SessionChangesPage: View {
                 ReviewBar(count: review.comments.count) { showReview = true }
             }
         }
-        .sheet(isPresented: $showReview, onDismiss: {
+        .panel(isPresented: $showReview, onDismiss: {
             // Back to the conversation, where the review now is.
             if closeAfterReview { dismiss() }
         }) {

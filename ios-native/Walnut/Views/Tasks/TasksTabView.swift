@@ -77,7 +77,7 @@ struct TasksTabView: View {
             draftTabBarHidden = true
             drawer.setOpen(false)
         }
-        .sheet(item: $router.draftSeed, onDismiss: {
+        .panel(item: $router.draftSeed, onDismiss: {
             let returnsToBoard = draftReturnsToBoard
             draftReturnsToBoard = false
             draftReturnTask = Task { @MainActor in

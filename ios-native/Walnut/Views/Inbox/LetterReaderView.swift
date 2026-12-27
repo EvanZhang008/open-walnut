@@ -151,7 +151,7 @@ struct LetterReaderView: View {
         .navigationDestination(item: $openedSession) { session in
             SessionConversationView(session: session)
         }
-        .sheet(item: $openedTask) { destination in
+        .panel(item: $openedTask) { destination in
             TaskSessionSheet(target: destination)
                 .presentationDetents([.large])
                 .presentationDragIndicator(.visible)

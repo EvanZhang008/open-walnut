@@ -297,7 +297,7 @@ struct TasksView: View {
                     .accessibilityIdentifier("sessions.new")
                 }
             }
-            .sheet(item: $selected) { task in
+            .panel(item: $selected) { task in
                 TaskDetailSheet(task: task)
                     .presentationDetents([.medium, .large])
                     .presentationDragIndicator(.visible)

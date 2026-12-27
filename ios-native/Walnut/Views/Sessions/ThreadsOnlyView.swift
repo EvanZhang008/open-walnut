@@ -89,7 +89,7 @@ struct ThreadsOnlyView: View {
                     if !store.loading { await store.load() }
                 }
             }
-            .sheet(item: $cover) { cover in
+            .panel(item: $cover) { cover in
                 switch cover {
                 case .task(let target):
                     TaskSessionSheet(target: target)

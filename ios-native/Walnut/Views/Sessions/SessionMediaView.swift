@@ -251,7 +251,7 @@ private struct SessionFileSheet<Item: Identifiable, Sheet: View>: ViewModifier {
     @State private var media = SessionMediaPresentation()
 
     func body(content: Content) -> some View {
-        content.sheet(item: $item, onDismiss: media.teardown) { item in
+        content.panel(item: $item, onDismiss: media.teardown) { item in
             sheet(item).environment(media)
         }
     }

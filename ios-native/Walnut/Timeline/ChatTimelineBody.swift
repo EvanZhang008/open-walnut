@@ -132,7 +132,7 @@ struct ChatTimelineBody: View {
         // banks the scroll position and leaves the report in the app-level dock
         // bar; REOPENING is presented by `FilePreviewDockOverlay`, so it works
         // from any tab and not just from the page the link was on.
-        .sheet(item: $previewTarget) { target in
+        .panel(item: $previewTarget) { target in
             HTMLFilePreviewSheet(target: target)
         }
         // No cwd/sessionID here: the Personal AI chat has no working directory of
@@ -143,13 +143,13 @@ struct ChatTimelineBody: View {
                               host: target.host ?? "", ref: target.ref,
                               hostNote: target.hostNote, missingNote: target.missing)
         }
-        .sheet(item: $dirTarget) { target in
+        .panel(item: $dirTarget) { target in
             DirectoryPreviewSheet(target: target)
         }
-        .sheet(item: $activityDetail) { detail in
+        .panel(item: $activityDetail) { detail in
             TimelineActivitySheet(detail: detail)
         }
-        .sheet(item: $openedTask) { destination in
+        .panel(item: $openedTask) { destination in
             TaskSessionSheet(target: destination)
                 .presentationDetents([.large])
                 .presentationDragIndicator(.visible)

@@ -61,7 +61,7 @@ struct SavedMessagesStrip: View {
                 // Deleted on another device while it was being edited: the editor goes.
                 if let base = editBase, !items.contains(where: { $0.id == base.id }) { endEdit() }
             }
-            .sheet(item: $sendAllAsk) { ask in
+            .panel(item: $sendAllAsk) { ask in
                 SavedSendAllSheet(items: ask.items) {
                     let list = ask.items
                     Task { _ = await model.send(list, via: sendWords) }

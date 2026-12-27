@@ -60,7 +60,7 @@ struct SetupView: View {
             } message: {
                 Text(alertMessage ?? "")
             }
-            .sheet(isPresented: $showScanner) {
+            .panel(isPresented: $showScanner) {
                 QRScannerSheet { payload in
                     applyPairingText(payload, autoConnect: true)
                 }

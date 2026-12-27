@@ -103,7 +103,7 @@ struct TaskThreadsSheet: View {
                 if !store.loading { await store.load() }
             }
         }
-        .sheet(item: $cover) { cover in
+        .panel(item: $cover) { cover in
             coverView(cover)
                 .presentationDetents([.large])
                 .presentationDragIndicator(.visible)

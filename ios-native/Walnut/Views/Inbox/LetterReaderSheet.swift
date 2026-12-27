@@ -36,6 +36,6 @@ struct LetterReaderSheet: View {
 extension View {
     /// Present a tapped letter link's letter over this view.
     func letterReaderSheet(_ target: Binding<LetterOpenTarget?>) -> some View {
-        sheet(item: target) { LetterReaderSheet(target: $0) }
+        panel(item: target) { LetterReaderSheet(target: $0) }
     }
 }

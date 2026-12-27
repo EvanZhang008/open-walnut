@@ -59,10 +59,10 @@ struct TimelineHarnessView: View {
         }
         .navigationTitle("Timeline Harness")
         .navigationBarTitleDisplayMode(.inline)
-        .sheet(item: $activityDetail) { detail in
+        .panel(item: $activityDetail) { detail in
             TimelineActivitySheet(detail: detail)
         }
-        .sheet(isPresented: $showsTableLetter) {
+        .panel(isPresented: $showsTableLetter) {
             ScrollView {
                 LetterMarkdownBody(markdown: store.tableLetter)
                     .padding(16)

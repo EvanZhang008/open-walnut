@@ -189,7 +189,7 @@ struct InboxItemConfirmation: View {
                 do { try await Task.sleep(for: .seconds(max(0, expires.timeIntervalSinceNow))) } catch { return }
                 store.expirePlan(key, planId: plan.id)
             }
-            .sheet(item: $openedTask) { destination in
+            .panel(item: $openedTask) { destination in
                 TaskSessionSheet(target: destination).presentationDetents([.large])
             }
         }

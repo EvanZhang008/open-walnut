@@ -36,7 +36,7 @@ struct PluginAppsSettingsSection: View {
 extension View {
     /// The plugin Apps page, full screen, presented by the page that holds the Settings List.
     func pluginAppsCover(isPresented: Binding<Bool>) -> some View {
-        fullScreenCover(isPresented: isPresented) { PluginAppsView() }
+        coverPanel(isPresented: isPresented) { PluginAppsView() }
     }
 }
 

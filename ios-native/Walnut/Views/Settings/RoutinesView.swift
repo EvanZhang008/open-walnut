@@ -274,13 +274,13 @@ struct RoutinesView: View {
         .onChange(of: scenePhase) { _, phase in
             if phase == .active, loaded { Task { await load() } }
         }
-        .sheet(item: $editing) { target in
+        .panel(item: $editing) { target in
             switch target {
             case .new: RoutineEditorSheet(job: nil) { created($0) }
             case .edit(let job): RoutineEditorSheet(job: job) { saved($0) }
             }
         }
-        .sheet(item: $openedTask) { destination in
+        .panel(item: $openedTask) { destination in
             TaskSessionSheet(target: destination)
                 .presentationDetents([.large])
                 .presentationDragIndicator(.visible)

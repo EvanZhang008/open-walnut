@@ -127,7 +127,7 @@ struct ChatDrawer: View {
         .accessibilityIdentifier("chat.drawer")
         // Renames ask in a small sheet with Walnut's mic (an alert hosts none); a push that closes
         // it keeps his words for the same chat (`renameDrafts`).
-        .sheet(item: $renameTarget) { target in
+        .panel(item: $renameTarget) { target in
             let key = Self.renameKey(conversation: target.id)
             DictatedTextPrompt(
                 title: "Rename Conversation", placeholder: "Title", text: renameBinding(key),
@@ -158,7 +158,7 @@ struct ChatDrawer: View {
         } message: {
             Text(verbatim: "This permanently deletes \"\(deleteTarget?.title ?? "this conversation")\" and its history.")
         }
-        .sheet(item: $renameAskTarget) { target in
+        .panel(item: $renameAskTarget) { target in
             let key = Self.renameKey(ask: target.id)
             DictatedTextPrompt(
                 title: "Rename Conversation", placeholder: "Title", text: renameBinding(key),
@@ -189,7 +189,7 @@ struct ChatDrawer: View {
         } message: {
             Text(verbatim: "This permanently deletes \"\(deleteAskTarget?.title ?? "this conversation")\" and its history, on this phone and on the Mac.")
         }
-        .sheet(item: $newDirectorFor) { target in
+        .panel(item: $newDirectorFor) { target in
             NewDirectorPrompt(
                 target: target,
                 onCancel: {

@@ -770,7 +770,7 @@ struct ComposerBar: View {
         // gesture that dismisses it mid-shot). Both exits lower the flag and
         // NOTHING else touches the draft: a cancel returns to exactly the text and
         // attachments the user left, which is this composer's standing rule.
-        .fullScreenCover(isPresented: $showCamera, onDismiss: { cameraModel = nil }) {
+        .coverPanel(isPresented: $showCamera, onDismiss: { cameraModel = nil }) {
             Group {
                 if let cameraModel {
                     CameraCaptureView(model: cameraModel)
@@ -782,7 +782,7 @@ struct ComposerBar: View {
                         },
                         onCancel: { showCamera = false }
                     )
-                    .ignoresSafeArea()
+                    .fillsPanelAboveVoiceStrip()
                 }
             }
             // A photo being taken (or taken and not yet used) is nowhere else: a push waits
@@ -2886,7 +2886,7 @@ struct ComposerView: View {
         ) { text, images in
             await Self.sendKeepingWords(chat, text, images)
         }
-        .sheet(isPresented: $showVoiceAsk) {
+        .panel(isPresented: $showVoiceAsk) {
             NavigationStack {
                 VoiceAskPage(agentID: chat.activeAgentID, agentName: chat.activeAgentName, draftKey: chatDraftKey)
             }

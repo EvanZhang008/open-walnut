@@ -101,12 +101,12 @@ struct CalendarTabView: View {
         // `CalendarChrome.floatingControlClearance` so the last row can still be
         // read and tapped under the pill.
         .overlay(alignment: .bottomLeading) { todayButton }
-        .sheet(item: $selectedTask) { task in
+        .panel(item: $selectedTask) { task in
             TaskSessionSheet(target: TaskOpenTarget(id: task.id, title: task.title))
                 .presentationDetents([.large])
                 .presentationDragIndicator(.visible)
         }
-        .sheet(item: $createDraft) { draft in
+        .panel(item: $createDraft) { draft in
             CalendarCreateSheet(
                 draft: draft,
                 calendar: calendar,
@@ -117,7 +117,7 @@ struct CalendarTabView: View {
             .presentationDetents([.medium, .large])
             .presentationDragIndicator(.visible)
         }
-        .sheet(isPresented: $showFilter) {
+        .panel(isPresented: $showFilter) {
             CalendarFilterSheet(filter: $filter, tasks: tasks.tasks)
                 .presentationDetents([.medium, .large])
                 .presentationDragIndicator(.visible)

@@ -1069,7 +1069,7 @@ struct BoardBandBar: View {
         // so a flow (or VoiceOver) matching the WORD "Filters" would otherwise find two.
         .accessibilityLabel(drawing ? "Filters" : "")
         .accessibilityValue(drawing ? "\(grouping.label), \(dateFilter.label)" : "")
-        .sheet(isPresented: $showFiltersSheet) { filtersSheet }
+        .panel(isPresented: $showFiltersSheet) { filtersSheet }
     }
 
     /// The 34pt circle, identical in both presentations.

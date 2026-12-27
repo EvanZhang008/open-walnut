@@ -69,7 +69,7 @@ struct SessionQueueSheet: View {
             .accessibilityIdentifier("session.queue.list")
             .refreshable { await queue.refresh() }
             .task { await queue.refresh() }
-            .sheet(item: $managing) { ref in
+            .panel(item: $managing) { ref in
                 SessionQueuedMessageSheet(queue: queue, rowID: ref.id, turnRunning: turnRunning)
                     .presentationDetents([.medium, .large])
                     .presentationDragIndicator(.visible)

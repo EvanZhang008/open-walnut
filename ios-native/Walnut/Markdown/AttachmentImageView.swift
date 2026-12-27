@@ -508,7 +508,7 @@ struct AttachmentImageView: View {
                     .aspectRatio(contentMode: .fit)
                     .clipShape(Theme.Radius.shape(Theme.Radius.md))
                     .onTapGesture { showViewer = true }
-                    .fullScreenCover(isPresented: $showViewer) {
+                    .coverPanel(isPresented: $showViewer) {
                         ImageViewer(image: image)
                     }
             } else if failed {
@@ -579,7 +579,7 @@ struct SourceFileImageView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .contentShape(Rectangle())
                     .onTapGesture { showViewer = true }
-                    .fullScreenCover(isPresented: $showViewer) { ImageViewer(image: image) }
+                    .coverPanel(isPresented: $showViewer) { ImageViewer(image: image) }
                     .accessibilityElement()
                     .accessibilityLabel((path as NSString).lastPathComponent)
                     .accessibilityIdentifier("session.files.viewer.image")

@@ -138,7 +138,7 @@ struct WorkCardSheet: View {
             // A task finished or started from here (its detail sheet) moves the numbers and the card now.
             .onChange(of: tasks.tasks.map(\.phase)) { _, _ in Task { await card.refresh() } }
             // A task tap opens its conversation, as everywhere outside the Tasks tab.
-            .sheet(item: $opened) { t in
+            .panel(item: $opened) { t in
                 TaskSessionSheet(target: t)
                     .presentationDetents([.large])
                     .presentationDragIndicator(.visible)

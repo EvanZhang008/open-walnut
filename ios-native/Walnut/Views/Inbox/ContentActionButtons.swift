@@ -39,7 +39,7 @@ struct ContentActionButtons: View {
                    busy: draftBusy) { newTask() }
             if outcome != nil { statusSeat }
         }
-        .sheet(isPresented: $writingNote) {
+        .panel(isPresented: $writingNote) {
             CeoNoteSheet(item: item, identifier: identifier) { note, pictures in talkToCeo(note: note, pictures: pictures) }
                 .presentationDetents([.medium, .large])
         }

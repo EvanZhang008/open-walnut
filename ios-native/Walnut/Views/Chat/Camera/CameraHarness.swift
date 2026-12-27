@@ -37,7 +37,7 @@ struct CameraHarnessView: View {
                 .accessibilityIdentifier("camera.harness.open")
                 .padding(.bottom, 80)
         }
-        .fullScreenCover(isPresented: $open) {
+        .coverPanel(isPresented: $open) {
             CameraCaptureView(model: makeModel())
         }
     }

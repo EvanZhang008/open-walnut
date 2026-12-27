@@ -197,7 +197,7 @@ struct PillChip: View {
                 )
                 .walnutTouchOutset(outset)
                 .disabled(!state.takesTaps)
-                .sheet(isPresented: $sheetShown, onDismiss: sheetClosed) {
+                .panel(isPresented: $sheetShown, onDismiss: sheetClosed) {
                     PillMenuSheet(title: sheetTitle, menu: menu, sessionID: sheetSessionID, onSelect: onSelect)
                         .presentationDetents([.large])
                         .presentationDragIndicator(.visible)
