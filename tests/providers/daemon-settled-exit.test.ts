@@ -67,8 +67,10 @@ describe('settledTurnEnd', () => {
     expect(settled(turn(BG_STARTED))).toBe(false)
     expect(settled(turn(CRON_CREATE, CRON_OK))).toBe(false)
     expect(settled(turn(WAKEUP))).toBe(false)
-    // The command finished before the end: nothing left.
-    expect(settled([...turn(BG_STARTED), BG_DONE])).toBe(true)
+    // The command finished and the turn that told the model ended: nothing left.
+    expect(settled([...turn(BG_STARTED), BG_DONE, ...turn()])).toBe(true)
+    // It ended and the process died before that turn: the model never heard (untoldBg).
+    expect(settled([...turn(BG_STARTED), BG_DONE])).toBe(false)
   })
 
   it('an open turn, a failed turn, a prompt open, or a result another process wrote is not', () => {

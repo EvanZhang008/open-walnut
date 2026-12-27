@@ -48,6 +48,7 @@ const NOT_OUTLIVING: Record<string, string> = {
   turnActive: 'the turn itself, not work after it',
   pendingPermission: 'a prompt the user answers',
   gatingBgCount: 'work that holds the turn open (a Workflow, a foreground task): the turn is not over',
+  untoldBgCount: 'work that already ended (a CLI alive starts a turn to tell the model): read only at a death',
   lastResult: 'the last turn result',
   pid: 'the process id',
   exitCode: 'how the process ended',

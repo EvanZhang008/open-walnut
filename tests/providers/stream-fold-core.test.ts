@@ -275,7 +275,7 @@ describe('stream-fold-core', () => {
         turnActive: 'the dead process\'s turn ended with it',
         sawAnchor: 'per turn', lastResult: 'per turn', sawNormalResult: 'per turn', followupResult: 'per turn',
         trailingIdle: 'per turn', failedLocalCommand: 'per turn', commandFailureHeld: 'per turn', settledCommandFailure: 'per turn',
-        bgTasks: 'background tasks die with the process', seenInLevel: 'with bgTasks', teamActive: 'a team dies with the process',
+        bgTasks: 'background tasks die with the process', untoldBg: 'with bgTasks: the resumed CLI is told of the restart, or begins a turn', seenInLevel: 'with bgTasks', teamActive: 'a team dies with the process',
         pendingCronCreates: 'a create still waiting for its result died with the process',
       }
       // Every field of the FoldState interface, read from its source.

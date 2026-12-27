@@ -91,6 +91,20 @@ describe('restartWitness', () => {
     expect(restartWitness(rec({ stopRequest: { id: 'r1', requestedAt: '2026-11-04T20:20:00Z', state: 'pending' } }), 'reconnect', null, NOW)).toBeNull()
     expect(restartWitness(rec({ archived: true }), 'reconnect', null, NOW)).toBeNull()
   })
+
+  // 2026-12-26: seven sessions of a rebooted host, each stopped once days before, were never taken on.
+  it('a finished stop of an earlier life hides no death: the record keeps it for good', () => {
+    for (const state of ['confirmed', 'failed'] as const) {
+      const again = rec({ stopRequest: { id: 'r1', requestedAt: '2026-11-01T20:20:00Z', state } })
+      expect(restartWitness(again, 'reconnect', null, NOW), state).toBe('reconnect')
+      expect(restartWitness(again, 'report', Date.parse('2026-11-04T20:26:00Z'), NOW), state).toBe('daemon_restarted')
+    }
+    // While it stands, the row itself says who ended it (session-stop.ts confirm).
+    expect(restartWitness(rec({
+      process_status: 'stopped', status_reason: 'user_terminated', status_changed_by: 'user',
+      stopRequest: { id: 'r1', requestedAt: '2026-11-04T20:20:00Z', state: 'confirmed' },
+    }), 'reconnect', null, NOW)).toBeNull()
+  })
 })
 
 // ── Ratchet: every place that writes a dead CLI's status ──────────────────────

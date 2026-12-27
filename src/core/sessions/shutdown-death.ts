@@ -46,7 +46,9 @@ const TURN_END_REASONS: ReadonlySet<string> = new Set(['normal_completion', 'tur
  */
 export function shutdownCheckApplies(record: SessionRecord, processDied = false): boolean {
   if (process.env.WALNUT_SHUTDOWN_CHECK === '0') return false
-  if (record.archived || record.stopRequest || !record.taskId) return false
+  // Only a stop still on its way: a finished one stays on the record for good (restart-death.ts), and while
+  // it stands the row reads stopped by the user (below).
+  if (record.archived || record.stopRequest?.state === 'pending' || !record.taskId) return false
   if (record.type && record.type !== 'interactive') return false
   if (record.status_changed_by === 'user') return false
   const reason: string = record.status_reason ?? ''

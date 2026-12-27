@@ -1378,6 +1378,62 @@ describe('assembleSnapshot — detachedBgCount', () => {
   })
 })
 
+// 2026-12-26: a host going down stopped a session's land before its CLI; the CLI wrote these lines and
+// died, and the fold read nothing in flight.
+describe('assembleSnapshot — untoldBgCount: a background task whose end the model never heard', () => {
+  const untold = (s: FoldState): number | undefined => assembleSnapshot({ foldState: s, pendingCtrl: null, dead: true, pid: null, exitCode: -1 }).untoldBgCount
+  const started = JSON.stringify({ type: 'system', subtype: 'task_started', task_id: 'b1', is_backgrounded: true })
+  const idle = [userEvent(), started, resultEvent(), stateEvent('idle')]
+
+  it('counts an end written while no turn was open, once, whatever line says it first', () => {
+    expect(untold(fold(idle))).toBeUndefined()
+    const cut = fold([...idle, taskDone('b1', 'stopped'), taskUpdated('b1', { status: 'killed' }), bgTasksChanged([])])
+    expect(untold(cut)).toBe(1)
+    expect(detached(cut)).toBe(0)
+    expect(cut.turnActive).toBe(false)
+    expect(untold(fold([...idle, bgTasksChanged(['b1']), bgTasksChanged([])]))).toBe(1)
+  })
+
+  it('a turn that begins after it tells the model, and an end inside a turn is told there', () => {
+    for (const begins of [initEvent(), stateEvent('running'), userEvent()]) {
+      expect(untold(fold([...idle, taskDone('b1'), begins]))).toBeUndefined()
+    }
+    expect(untold(fold([userEvent(), started, taskDone('b1', 'stopped'), resultEvent(), stateEvent('idle')]))).toBeUndefined()
+  })
+
+  it('counts a Workflow the host stopped: it alone held the finished turn open', () => {
+    const flow = JSON.stringify({ type: 'system', subtype: 'task_started', task_id: 'w1' })
+    const open = fold([userEvent(), started, flow, resultEvent(), stateEvent('idle')])
+    expect(open.turnActive).toBe(true)
+    expect(untold(foldLine(open, taskDone('w1', 'stopped'), open.v + 1))).toBe(1)
+    expect(untold(fold([userEvent(), started, flow, resultEvent(), stateEvent('idle'), taskDone('b1', 'stopped'), taskDone('w1', 'stopped')]))).toBe(2)
+    // One that ends while the model works is told in that turn.
+    expect(untold(fold([userEvent(), flow, taskDone('w1'), resultEvent(), stateEvent('idle')]))).toBeUndefined()
+  })
+
+  it('a task someone stopped by itself is no lost work: the CLI runs no turn after its answer (2.1.355)', () => {
+    const answer = (request_id: string) => JSON.stringify({ type: 'control_response', response: { subtype: 'success', request_id, response: {} } })
+    const ended = [...idle, taskUpdated('b1', { status: 'killed' }), taskDone('b1', 'stopped'), bgTasksChanged([])]
+    expect(untold(fold([...ended, answer('stp-1-ab'), stateEvent('idle')]))).toBeUndefined()
+    expect(untold(fold([...ended, answer('ctx-1-ab')]))).toBe(1)
+  })
+
+  it('one a level lists again after its end is counted as running only', () => {
+    const s = fold([...idle, bgTasksChanged(['b1']), bgTasksChanged([]), bgTasksChanged(['b1'])])
+    expect(untold(s)).toBeUndefined()
+    expect(detached(s)).toBe(1)
+  })
+
+  it('is news for the server, and a checkpoint of an older daemon folds on', () => {
+    const at = (s: FoldState) => ({ ...assembleSnapshot({ foldState: s, pendingCtrl: null, dead: false, pid: 1, exitCode: null }), v: 1 })
+    const old = fold(idle)
+    delete old.untoldBg
+    const cut = foldLine(old, taskDone('b1', 'stopped'), old.v + 1)
+    expect(untold(cut)).toBe(1)
+    expect(snapshotDiffers({ ...at(cut), untoldBgCount: undefined }, at(cut))).toBe(true)
+  })
+})
+
 describe('foldLine — is_backgrounded arrives TOP-LEVEL on task_started (local_bash shape)', () => {
   function taskStartedBackgrounded(taskId: string): string {
     return JSON.stringify({

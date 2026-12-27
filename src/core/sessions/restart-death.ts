@@ -58,7 +58,12 @@ export function restartWitness(
   daemonStartedAt: number | null,
   now = Date.now(),
 ): RestartWitness | null {
-  if (record.archived || record.stopRequest) return null
+  // A stop still on its way to the host: this death may be it. A finished one is no reason by itself: the
+  // record keeps it for good, and while a confirmed one stands the row reads stopped by the user (the next
+  // line); one that failed left the session at work, taking messages.
+  // 2026-12-26: a host rebooted under seven sessions stopped once days before and at work again since;
+  // none was taken on, and one land stood still for 17 hours.
+  if (record.archived || record.stopRequest?.state === 'pending') return null
   // A stop someone asked for, or one Walnut meant (idle reap, completion teardown).
   if (record.status_changed_by === 'user') return null
   if (record.status_reason === 'expected_teardown') return null

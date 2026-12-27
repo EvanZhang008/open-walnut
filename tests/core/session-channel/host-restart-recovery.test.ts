@@ -36,6 +36,7 @@ import { createHostStaleRepair } from '../../../src/core/session-channel/host-st
 import { BOOT_POLICY } from '../../../src/core/boot-policy.js'
 import { _resetRestartRecoverySideForTesting, noteHostRecoversRestarts, noteLeaderLeavesRecovery } from '../../../src/core/sessions/restart-recovery-side.js'
 import type { SessionRecord, TaskPhase } from '../../../src/core/types.js'
+import { assembleSnapshot, foldLines } from '../../../src/providers/daemon-fold.js'
 
 const ROOT = path.resolve(import.meta.dirname, '..', '..', '..')
 const read = (f: string): string => fs.readFileSync(path.join(ROOT, f), 'utf8')
@@ -166,6 +167,36 @@ function repairOf(w: World) {
 }
 
 describe('a host recovers its own rows that a reboot killed', () => {
+  // 2026-12-26: a session whose land ran in the background when its host rebooted read as idle and as
+  // stopped (a Stop from three days before), so nothing woke it and the land stood still for 17 hours.
+  it('a row stopped once, at work again since, is resumed for the background command that ended with the host', async () => {
+    asHost(HOST)
+    noteLeaderLeavesRecovery(true)
+    const w = new World()
+    w.row('landing', { stopRequest: { id: 'stop-1', requestedAt: '2026-12-02T16:27:06Z', state: 'confirmed' } })
+    const j = (o: Record<string, unknown>): string => JSON.stringify(o)
+    const fold = foldLines([
+      j({ type: 'system', subtype: 'init' }), j({ type: 'user', message: { role: 'user', content: 'land it' } }),
+      j({ type: 'system', subtype: 'task_started', task_id: 'b1', is_backgrounded: true }),
+      j({ type: 'result', subtype: 'success', is_error: false }), j({ type: 'system', subtype: 'session_state_changed', state: 'idle' }),
+      // What the CLI writes as the host goes down, in this order; no turn follows.
+      j({ type: 'system', subtype: 'task_notification', task_id: 'b1', status: 'stopped' }),
+      j({ type: 'system', subtype: 'task_updated', task_id: 'b1', patch: { status: 'killed' } }),
+      j({ type: 'system', subtype: 'background_tasks_changed', tasks: [] }),
+    ].join('\n') + '\n')
+    const snapshot = assembleSnapshot({ foldState: fold, pendingCtrl: null, dead: true, pid: null, exitCode: -1 })
+    const h = startSessionAutoRecover(CFG, { ...w.deps(), fetchSnapshot: async () => snapshot })
+    try {
+      const repair = repairOf(w)
+      await repair.sweep()
+      expect(await repair.sweep()).toEqual(['landing'])
+      await w.advance(60_000)
+      expect(w.records.get('landing')!.restartLoss).toMatchObject({ verdict: 'resume', lost: ['background'], backgroundCount: 1 })
+      expect(w.sends).toHaveLength(1)
+      expect(w.handBacks).toEqual([])
+    } finally { h.stop() }
+  })
+
   it('each own running row whose CLI is gone gets a restartLoss and one resume; a copied row is left alone', async () => {
     asHost(HOST)
     noteLeaderLeavesRecovery(true)

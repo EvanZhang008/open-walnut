@@ -42,6 +42,9 @@ export interface SessionSnapshot {
    *  background command is running, not idle). Optional so snapshots from
    *  pre-field daemons (absent = undefined) keep the old idle behavior. */
   detachedBgCount?: number
+  /** Background tasks that ended after the model's turn, with no turn since (FoldState.untoldBg): the
+   *  model never heard of their end. Absent from an older daemon. */
+  untoldBgCount?: number
   teamActive: boolean
   /** A CronCreate succeeded and no CronDelete removed it — the CLI's cron
    *  scheduler (/loop) is armed, so idle reapers must treat this session as
@@ -112,6 +115,13 @@ export interface FoldState {
   commandFailureHeld?: boolean
   settledCommandFailure?: boolean
   bgTasks: Record<string, { terminal: boolean; isBackgrounded: boolean; endedPerLevel?: boolean; toolUseId?: string }>
+  /** Background tasks whose end the model has not heard: they ended after the model's own turn, and no turn
+   *  began since. A live CLI begins one at once to say so, so an entry lasts only when the process died
+   *  first: a host going down stops the commands before the CLI, which writes `stopped` for each and
+   *  dies (2026-12-26: a land read as nothing in flight, and its session was never resumed). The one end
+   *  no turn follows is a stop_task's, whose answer clears it. Optional:
+   *  a checkpoint an older daemon wrote has none. */
+  untoldBg?: Record<string, 1>
   /** Level universe for the #870 reconciliation: ids ever listed by a
    *  background_tasks_changed snapshot. Only these may be absent-marked
    *  (a live sync subagent is legitimately absent from every level payload). */
@@ -230,6 +240,7 @@ export function foldLine(state: FoldState, rawLine: string, lineEndV: number, pa
     commandFailureHeld: state.commandFailureHeld,
     settledCommandFailure: state.settledCommandFailure,
     bgTasks: state.bgTasks,
+    untoldBg: state.untoldBg,
     seenInLevel: state.seenInLevel,
     teamActive: state.teamActive,
     cronIds: state.cronIds,
@@ -263,6 +274,7 @@ export function foldLine(state: FoldState, rawLine: string, lineEndV: number, pa
   //   'CronCreate' / 'CronDelete' → cron gate, same in-assistant-line shape as
   //     the team markers (the CronCreate confirmation tool_result rides a
   //     '"type":"user"' line, already a needle).
+  //   '"stp-' → the answer to a stop of one background task (untoldBg)
   // The skip is gated on '"type":"' so it only applies to lines we positively
   // recognize as compact-typed JSON — what JSON.stringify emits, which is what
   // both the CLI's stream-json stdout and appendUserMarker write. A
@@ -276,6 +288,7 @@ export function foldLine(state: FoldState, rawLine: string, lineEndV: number, pa
     && rawLine.indexOf('TeamDelete') === -1
     && rawLine.indexOf('CronCreate') === -1
     && rawLine.indexOf('CronDelete') === -1
+    && rawLine.indexOf('"stp-') === -1
     && rawLine.indexOf('local_command_outcome') === -1) return next
   try { parsed = (parseLine ? parseLine() : JSON.parse(rawLine)) as { [k: string]: unknown } } catch { return next }
   if (!parsed || typeof parsed !== 'object') return next
@@ -562,6 +575,18 @@ export function foldLine(state: FoldState, rawLine: string, lineEndV: number, pa
   const settled = !!(next.lastResult && ((next.lastResult.isError && (!next.failedLocalCommand || (next.sawNormalResult && gatingCount(next.bgTasks) === 0 && !next.teamActive && (!next.commandFailureHeld || next.followupResult))))
     || ((next.trailingIdle || next.followupResult) && gatingCount(next.bgTasks) === 0 && !next.teamActive)))
   next.turnActive = next.sawAnchor && !settled
+  // The model is told by the turn after an end (its start drops lastResult). It had finished its own
+  // turn when no turn was open, or when only gating work (a Workflow) still held that turn open. A
+  // stop someone made of one task (stop_task, id `stp-`, claude-code-session.ts stopBackgroundTask)
+  // runs no turn after it: its answer says that end is news to nobody.
+  const answer = type === 'control_response' ? parsed.response as { subtype?: string; request_id?: unknown } | undefined : undefined
+  if (!next.lastResult || type === 'result' || (answer?.subtype === 'success' && String(answer.request_id).startsWith('stp-'))) next.untoldBg = undefined
+  else if (state.lastResult && (!state.turnActive || state.trailingIdle || state.followupResult) && next.bgTasks !== state.bgTasks) {
+    for (const id of Object.keys(next.bgTasks)) {
+      const was = state.bgTasks[id]
+      if (was && bgInFlight(was) && !bgInFlight(next.bgTasks[id]!)) next.untoldBg = { ...next.untoldBg, [id]: 1 }
+    }
+  }
   return next
 }
 
@@ -590,8 +615,8 @@ export function detachedBgIdsOf(s: Pick<FoldState, 'bgTasks'> | null | undefined
  * snapshot and the status read, so the reap judges a death by the same reading of the stream
  * (daemon-core.ts reapSession). The turn this process ran last ended (`turnActive` false) with a
  * result that is no failure, written by THIS process (past `fromOffset`, where it started writing),
- * and nothing it would have run on is left: no background task (gating or detached), no team, no
- * armed cron or wakeup, no permission prompt open. Then the death lost nothing and is no crash,
+ * and nothing it would have run on is left: no background task (gating or detached), none whose end
+ * the model never heard (untoldBg), no team, no armed cron or wakeup, no permission prompt open. Then the death lost nothing and is no crash,
  * whatever ended the process. Anything else may have lost work (2026-12-12 review: a turn that
  * backgrounded a command ends in result and idle while the command still runs; its CLI dying
  * takes the command, and any cron, with it). `bornMs`, the stream file's birth, dates a carried job
@@ -601,6 +626,7 @@ export function settledTurnEnd(s: FoldState, o: { fromOffset: number; pendingCtr
   if (s.turnActive || !s.lastResult || s.lastResult.isError || s.lastResult.endOffset <= o.fromOffset) return false
   if (o.pendingCtrl || s.teamActive || s.settledCommandFailure) return false
   for (const id of Object.keys(s.bgTasks)) if (bgInFlight(s.bgTasks[id]!)) return false
+  if (Object.keys(s.untoldBg ?? {}).length > 0) return false
   if (cronLiveUntil(s.cronIds, o.nowMs, o.bornMs ?? 0) > 0 || Object.keys(s.pendingCronCreates).length > 0) return false
   // A death found late (`lastWriteMs`: the CLI's last write to its stream or stderr) is judged at
   // that write, not at the reap: the wakeup is pending when it was due after it. A wakeup that
@@ -640,6 +666,9 @@ export function assembleSnapshot(input: {
   let gating = 0
   for (const id of Object.keys(s.bgTasks)) if (bgInFlight(s.bgTasks[id]) && !s.bgTasks[id].isBackgrounded) gating++
   const detached = detachedBgIdsOf(s).length
+  // One a level listed again after its end is in flight, and counted there.
+  let untold = 0
+  for (const id of Object.keys(s.untoldBg ?? {})) if (!s.bgTasks[id] || !bgInFlight(s.bgTasks[id])) untold++
   const ctrl = input.pendingCtrl
   return {
     v: s.v,
@@ -654,6 +683,7 @@ export function assembleSnapshot(input: {
       : null,
     gatingBgCount: gating,
     detachedBgCount: detached,
+    ...(untold > 0 ? { untoldBgCount: untold } : {}),
     teamActive: s.teamActive,
     cronActive: cronUntil > 0,
     cronUntil: cronUntil > 0 ? cronUntil : null,
@@ -678,6 +708,7 @@ export function snapshotDiffers(a: SessionSnapshot, b: SessionSnapshot): boolean
   if (a.cliState !== b.cliState || a.turnActive !== b.turnActive
     || a.gatingBgCount !== b.gatingBgCount
     || (a.detachedBgCount ?? 0) !== (b.detachedBgCount ?? 0)
+    || (a.untoldBgCount ?? 0) !== (b.untoldBgCount ?? 0)
     || a.teamActive !== b.teamActive
     || a.cronActive !== b.cronActive
     || (a.cronUntil ?? null) !== (b.cronUntil ?? null)

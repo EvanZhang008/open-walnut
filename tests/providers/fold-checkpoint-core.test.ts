@@ -292,6 +292,7 @@ describe('fold checkpoint', () => {
     const logic = [
       body(fold, 'export function initialFoldState'),
       body(fold, 'export function foldLine'),
+      body(fold, 'function bgInFlight'),
       // What foldLine reads from module scope: the end of a confirmed cron job.
       body(fold, 'function timeMsOf'),
       body(fold, 'export function lineTimeMs'),
@@ -333,7 +334,10 @@ describe('fold checkpoint', () => {
     // which the new logic reads as a job of unknown age and dates when the daemon first sees it
     // (settleCronAges): a format 8 checkpoint loads as it is, and the format stays, so an upgrade does
     // not fold every live stream from byte 0 again.
-    expect({ format: FOLD_CHECKPOINT_FORMAT, logicHash }).toEqual({ format: 8, logicHash: '1640549011522ed7' })
+    // 2026-12-27: foldLine keeps untoldBg, the background tasks that ended after the model's turn with
+    // no turn since. A format 8 checkpoint has none: it folds on from there and counts the ends still
+    // to come, and an older daemon drops the field, so the format stays.
+    expect({ format: FOLD_CHECKPOINT_FORMAT, logicHash }).toEqual({ format: 8, logicHash: '7d4fc2892347b73e' })
 
     // The factory's own FORMAT is the one written.
     fs.writeFileSync(jsonl, content(20))

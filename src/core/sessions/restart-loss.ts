@@ -5,7 +5,8 @@
  * death, never from a time threshold:
  *   - the daemon's fold over the session's stream file (Walnut's own format,
  *     kept on disk across a reboot): a turn still open, background commands
- *     still running, an armed ScheduleWakeup, an armed /loop cron, an open
+ *     still running (or ended with the host, before the model heard of it: a host
+ *     going down stops the commands first), an armed ScheduleWakeup, an armed /loop cron, an open
  *     permission prompt;
  *   - when the daemon cannot fold it (host offline, file gone, old daemon), the
  *     record's last projected status, which the same fold wrote while it lived;
@@ -51,7 +52,7 @@ export function factsFromSnapshot(snap: SessionSnapshot, lastActiveMs: number): 
     source: 'fold',
     turnActive: !!snap.turnActive,
     pendingPermission: !!snap.pendingPermission,
-    backgroundCount: (snap.gatingBgCount ?? 0) + (snap.detachedBgCount ?? 0),
+    backgroundCount: (snap.gatingBgCount ?? 0) + (snap.detachedBgCount ?? 0) + (snap.untoldBgCount ?? 0),
     wakeupArmed: wakeupAt > 0 && Number.isFinite(lastActiveMs) && wakeupAt > lastActiveMs,
     cronActive: !!snap.cronActive,
     teamActive: !!snap.teamActive,

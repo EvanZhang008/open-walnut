@@ -41,11 +41,16 @@ describe('shutdownCheckApplies', () => {
   it('never a stop someone meant, an archived record, a session with no task or not interactive', () => {
     for (const over of [
       { archived: true }, { taskId: undefined }, { type: 'triage' },
-      { status_changed_by: 'user' }, { stopRequest: { at: 'x' } },
+      { status_changed_by: 'user' }, { stopRequest: { id: 'r1', requestedAt: 'x', state: 'pending' } },
       { status_reason: 'remote_unreachable' },
       { status_reason: 'expected_teardown' }, { status_reason: 'idle_timeout' },
       { status_reason: 'user_stopped' }, { status_reason: 'user_terminated' },
     ] as Array<Partial<SessionRecord>>) expect(shutdownCheckApplies(rec(over)), JSON.stringify(over)).toBe(false)
+  })
+  it('a finished stop of an earlier life is no reason to skip it', () => {
+    for (const state of ['confirmed', 'failed'] as const) {
+      expect(shutdownCheckApplies(rec({ stopRequest: { id: 'r1', requestedAt: 'x', state } })), state).toBe(true)
+    }
   })
   it("checks a turn-end label the runner wrote for a death the edge reports", () => {
     expect(shutdownCheckApplies(rec({ status_reason: 'normal_completion' } as Partial<SessionRecord>))).toBe(false)
