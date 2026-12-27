@@ -47,6 +47,7 @@ const WRITERS: Record<string, { role: Role; why: string }> = {
   'web/src/components/org/OrgTaskRail.tsx: if (el && bodyRef.current) bodyRef.current.scrollTop += el.getBoundingClientRect().top - bodyRef.current.getBoundingClientRect().top;': { role: 'own box', why: 'the task rail' },
   'web/src/components/org/thread-reply-card.tsx: useEffect(() => { setWhole(false); if (fold.ref.current) fold.ref.current.scrollTop = 0; }, [text, setWhole, fold.ref]);': { role: 'own box', why: 'a reply\'s folded box inside a card' },
   'web/src/components/org/thread-reply-card.tsx: if (fold.whole && fold.ref.current) fold.ref.current.scrollTop = 0;': { role: 'own box', why: 'a reply\'s folded box inside a card' },
+  'web/src/components/sessions/ThreadsOnlyView.tsx: root.scrollTop = stood.current;': { role: 'keeper', why: 'WebKit makes the list\'s box anew as the chat comes beside it, at its top: back where it stood, in the same commit' },
   'web/src/components/sessions/ThreadCommentCard.tsx: for (const b of list.splice(0)) if (Math.abs(b.el.scrollTop - b.after) < 1) b.el.scrollTop = b.before;': { role: 'own box', why: 'a review comment card in a file view' },
   'web/src/components/sessions/ThreadCommentCard.tsx: if (body) body.scrollTop = body.scrollHeight;': { role: 'own box', why: 'a review comment card\'s own body' },
   'web/src/components/sessions/ThreadCommentCard.tsx: card.scrollIntoView({ block: \'nearest\', inline: \'nearest\' });': { role: 'own box', why: 'a review comment card in a file view' },

@@ -352,6 +352,7 @@ for (const width of [1568, 390]) {
       await expect(mine, 'and the chat goes there').toBeInViewport({ ratio: 0.9 })
       await atRest(chat)
       await expect(mine, 'and stays there while the chat still loads').toBeInViewport({ ratio: 0.9 })
+      if (width === 1568) await expect(bubble, 'beside it, the card he pressed is still in his view').toBeInViewport()
       await shot(page, `${name}-1-landed`)
       const was = await topOf(chat, `lg-u${OLDER}`)
       land()

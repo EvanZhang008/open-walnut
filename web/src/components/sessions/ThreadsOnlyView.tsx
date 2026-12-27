@@ -47,6 +47,7 @@ import { ThreadsSearchHost, ThreadsSearchKey, ThreadsSearchRow } from '@/compone
 import { useThreadsViewSearch } from '@/components/org/useThreadsViewSearch';
 import { dropOnlySend, filedUnder, leftAsChat, placeOnlySend, useOnlySends, type OnlySend } from './threads-only-sends';
 import { flyInto, flyMerged, markLanded, sentBubble } from './threads-only-motion';
+import { markProgrammaticScroll } from '@/utils/programmatic-scroll';
 import '@/styles/org-threads.css';
 import { ChatBeside } from '@/components/org/thread-chat-beside';
 import '@/styles/threads-only.css';
@@ -115,6 +116,8 @@ function ThreadsOnlyList({ task, sessionId, chatShown, barBack, onShowChat, onNa
   const foldMemory = useFoldMemory('threads-only', 'folds', task.id);
   const rootRef = useRef<HTMLDivElement>(null);
   const [narrow, setNarrow] = useState(false);
+  /** The list's own scroll, as he left it. */
+  const stood = useRef(0);
   // The chat has the whole column: the list waits behind it as he left it, scroll, folds and words, never made anew.
   const covered = chatShown && narrow;
   const showChat = useLeanCallback(() => onShowChat(true), []);
@@ -224,10 +227,21 @@ function ThreadsOnlyList({ task, sessionId, chatShown, barBack, onShowChat, onNa
     if (!root) return;
     let frame = 0;
     const soon = () => { cancelAnimationFrame(frame); frame = requestAnimationFrame(() => snapshot.current()); };
-    root.addEventListener('scroll', soon, { passive: true });
+    const scrolled = () => { stood.current = root.scrollTop; soon(); };
+    root.addEventListener('scroll', scrolled, { passive: true });
     root.addEventListener('click', soon);
-    return () => { cancelAnimationFrame(frame); root.removeEventListener('scroll', soon); root.removeEventListener('click', soon); };
+    return () => { cancelAnimationFrame(frame); root.removeEventListener('scroll', scrolled); root.removeEventListener('click', soon); };
   }, []);
+  // The chat comes beside the list, or goes: its column turns into a grid or back (threads-only.css), and WebKit makes
+  // every box in it anew, the list at its very top (2026-12-27: a press on his words showed them in the chat, and the card
+  // he had pressed was 2,300 px down). Back where it stood before a frame is drawn; the list's own hold (useThreadsHold.ts)
+  // makes up for what its new width wraps.
+  useLayoutEffect(() => {
+    const root = rootRef.current;
+    if (!root || stood.current <= 0 || root.scrollTop > 0) return;
+    markProgrammaticScroll(root);
+    root.scrollTop = stood.current;
+  }, [chatShown, narrow]);
   // The chat takes the column, or gives it back: the cards' places are read anew.
   useLayoutEffect(() => { snapshot.current(); }, [covered]);
   const followUp = useMemo(() => threadFollowUp(send, sessionId), [send, sessionId]);
