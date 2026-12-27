@@ -9,7 +9,6 @@
  * new duty needs no code of its own outside its manifest and what it runs
  * (tests/core/org/org-duties-registry.test.ts fails for a manifest the registry misses).
  */
-import type { Task } from '../../types.js';
 
 export type DutyRole = 'main' | 'lead';
 
@@ -38,4 +37,3 @@ export interface NodeDutyState {
   by_name?: string;
 }
 
-export type NodeDuties = NonNullable<Task['org_duties']>;

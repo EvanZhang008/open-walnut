@@ -32,7 +32,7 @@ import { isKnown, placedSinceAck, resultOver } from './thread-known.js';
 import { eachMessageRead, statusReads } from './reads-nothing.js';
 import { fillsRoom } from './thread-answer-max.js';
 import { answerStands } from './request-groups.js';
-import { keptDecisions, standsAlone } from './undecided.js';
+import { standsAlone } from './undecided.js';
 import { unrecordedOf } from './thread-unrecorded.js';
 import { descriptionOf, flat, splitEarlier } from './thread-reply-view.js';
 import { standsIn } from './thread-text-stands.js';
@@ -250,7 +250,6 @@ function coveredIn(t: Status5Thread, requests: readonly RequestView[], hisIn: Re
   const under = (r: ThreadReply, id: string) => also.set(r, [...(also.get(r) ?? []), id]);
   let unrecorded: boolean | undefined;
   const alone = () => (unrecorded ??= summaryUnsaid(t, requests, true));
-  const byId = messagesById(t);
   for (const v of requests) {
     const his = hisIn.get(v)!;
     if (!his.length) continue;

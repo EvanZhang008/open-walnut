@@ -1,12 +1,12 @@
 /**
  * Work handed on with his own words takes the thread those words are on (experiment
- * threads_hand_quoted; src/core/org/thread-hand-quote.ts quotedThreads). The decision alone, pure:
+ * threads_hand_quoted; src/core/org/thread-hand-quote.ts quotedMatches). The decision alone, pure:
  * which of the caller's threads a handed text quotes his waiting words from. The routes and the
  * moves are in tests/e2e/thread-hand-quoted.test.ts.
  */
 import { describe, expect, it } from 'vitest'
 import { emptyThreads, fileMessage, mergeThreads, setAnswers, type OrgThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
-import { QUOTE_MIN_WIDTH, quoteSettleDecision, quoteTokens, quotedThreads } from '../../../src/core/org/thread-hand-quote.js'
+import { QUOTE_MIN_WIDTH, quoteSettleDecision, quoteTokens, quotedMatches } from '../../../src/core/org/thread-hand-quote.js'
 import type { HandQuoteMark } from '../../../src/core/org/threads-model.js'
 import { awaitingMessages, awaitingThreads } from '../../../src/core/org/thread-handoff.js'
 
@@ -17,7 +17,7 @@ const at = (minAgo: number) => new Date(NOW - minAgo * 60_000).toISOString()
 
 const ask = (f: ThreadsFile, text: string, minAgo: number, threadId?: string) => fileMessage(f, { text, via: 'chat', at: at(minAgo), ...(threadId ? { threadId } : {}) })
 const patched = (f: ThreadsFile, id: string, patch: Partial<OrgThread>): ThreadsFile => ({ ...f, threads: f.threads.map((t) => (t.id === id ? { ...t, ...patch } : t)) })
-const taken = (f: ThreadsFile, text: string, target = TARGET) => quotedThreads({ threads: f.threads, text, nowMs: NOW, target }).map((t) => t.id)
+const taken = (f: ThreadsFile, text: string, target = TARGET) => quotedMatches({ threads: f.threads, text, nowMs: NOW, target }).map((x) => x.thread.id)
 
 describe('the text as the rule reads it', () => {
   it('words lower case with their end marks off, quote marks and line edges apart; `>` prefixes, list markers and fenced code gone', () => {

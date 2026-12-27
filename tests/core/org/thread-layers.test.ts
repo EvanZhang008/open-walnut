@@ -8,7 +8,7 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { branchFor, branchesAfterMerge, LayerRefusal, nameParent, normalizeBranchOf, openedForBranch, renameParent, splitBranch, withBranch, type ThreadBranchOf } from '../../../src/core/org/thread-layers.js'
 import { setBranchKeepsParent, threadsLayersFlag } from '../../../src/core/org/thread-layers-switch.js'
-import { moveTargets, parentLines, parentTarget, rootParents, threadParents } from '../../../src/core/org/thread-layers-view.js'
+import { parentLines, parentTarget, rootParents, threadParents } from '../../../src/core/org/thread-layers-view.js'
 import { NO_OTHER_UNDER_PARENT } from '../../../src/core/org/thread-card-words.js'
 import { groupThreads, threadCounts } from '../../../src/core/org/thread-groups.js'
 import { mergeThreads, moveThreadIn, normalizeThreads, splitThreadMessage, type OrgThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
@@ -224,34 +224,6 @@ describe('the store', () => {
     const f = withBranch(file([beds, soil]), soil.id, branchFor(file([beds, soil]), soil.id, { id: beds.id, via: 'moved' }, 'human', AT), { by: 'human', at: AT })
     expect(f.threads[1].updatedAt).toBe(soil.updatedAt)
     expect(withBranch(f, soil.id, null, { by: 'agent', at: AT }).threads[1]).toEqual(soil)
-  })
-
-  it('Move under lists every thread that would make no cycle, a sub-thread with none of its own too, and no closed one it would be refused under', () => {
-    const beds = thread('Raised beds', 'working', 30)
-    const soil = thread('Soil', 'answered', 20, { branchOf: under(beds) })
-    const lawn = thread('Lawn', 'working', 10)
-    const done = thread('Fence', 'answered', 5, { closed: { how: 'acked', at: AT, by: 'human' } })
-    expect(moveTargets([beds, soil, lawn, done], lawn.id).map((t) => t.id)).toEqual([beds.id, soil.id])
-    expect(moveTargets([beds, soil, lawn, done], soil.id).map((t) => t.id).sort()).toEqual([beds.id, lawn.id].sort())
-    // Nothing below the thread is offered, at any depth: soil is a parent now, and it hangs under beds.
-    const mix = thread('Compost mix', 'answered', 4, { branchOf: under(soil) })
-    expect(moveTargets([beds, soil, mix, lawn], beds.id).map((t) => t.id)).toEqual([lawn.id])
-    expect(moveTargets([beds, soil, mix, lawn], soil.id).map((t) => t.id)).toEqual([beds.id, lawn.id])
-    // A parent he closed takes no thread (branchFor refuses it): offered only to the one that hangs there now, as the menu marks it.
-    const shut = { ...beds, closed: done.closed }
-    expect(moveTargets([shut, soil, lawn], lawn.id).map((t) => t.id)).toEqual([soil.id])
-    expect(moveTargets([shut, soil, lawn], soil.id).map((t) => t.id)).toEqual([beds.id, lawn.id])
-    for (const id of moveTargets([shut, soil, mix, lawn], lawn.id).map((t) => t.id)) expect(branchFor(file([shut, soil, mix, lawn]), lawn.id, { id, via: 'moved' }, 'human', AT)?.id).toBe(id)
-  })
-
-  it('Move under lists the parents first, then the other threads newest change first', () => {
-    const beds = thread('Raised beds', 'working', 300)
-    const soil = thread('Soil', 'answered', 290, { branchOf: under(beds) })
-    const old = thread('Fence paint', 'working', 200)
-    const fresh = thread('Rain barrel', 'working', 5)
-    const mid = thread('Seed order', 'working', 60)
-    const me = thread('Lawn', 'working', 1)
-    expect(moveTargets([old, soil, fresh, beds, me, mid], me.id).map((t) => t.title)).toEqual(['Raised beds', 'Rain barrel', 'Seed order', 'Fence paint', 'Soil'])
   })
 
   it('threads_branch_keeps_parent on: a session\'s sub-card under a card Walnut closed opens that card again within the day; his own close, his own move and an old close stay', () => {

@@ -168,11 +168,6 @@ export function orgDisplayTitle(task: { title: string; project?: string; org_rol
     ? askProjectDisplay(task.title) : task.title;
 }
 
-/** Hidden from the task lists (the board, the dashboard): the chat slot and the org chart show them. */
-export function isHiddenOrgNode(task: { org_role?: string }): boolean {
-  return isOrgNode(task);
-}
-
 /** A task a plugin keeps to its own view (Task.plugin_only): no general surface shows or counts it. */
 export function isPluginOnlyTask(task: { plugin_only?: string }): boolean {
   return typeof task.plugin_only === 'string' && task.plugin_only.length > 0;

@@ -7,9 +7,9 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { readCardTags } from '../../../src/lib/card-tag.js'
 import { threadsLayersFlag } from '../../../src/core/org/thread-layers-switch.js'
-import { branchesAfterMerge, THREADS_LAYERS_OFF } from '../../../src/core/org/thread-layers.js'
-import { branchCandidates, oneLayer, underAlready, underRefusal } from '../../../src/core/org/thread-under.js'
-import { judgeInput, readJudgement, repeatCandidates, type RepeatCandidate } from '../../../src/core/org/thread-audit-rules.js'
+import { branchesAfterMerge } from '../../../src/core/org/thread-layers.js'
+import { oneLayer, underAlready } from '../../../src/core/org/thread-under.js'
+import { repeatCandidates } from '../../../src/core/org/thread-audit-rules.js'
 import { joinRefusal } from '../../../src/core/org/thread-one-matter.js'
 import { mergeThreads, normalizeThreads, type OrgThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
 import { mergeStored, messagesOn, numbered } from '../../helpers/numbered-threads.js'
@@ -57,31 +57,6 @@ describe('the card line reads under="th-..."', () => {
 })
 
 describe('where a branch may go', () => {
-  it('any open thread of the node, one waiting on his decision included; never itself, one of its own branches, or a closed one', () => {
-    const hull = thread('Hull paint for the dinghy', { state: 'needs', ask: 'Which paint?', updatedAt: at(5) })
-    const mast = thread('Mast step repair', { updatedAt: at(4) })
-    const shut = thread('Old winch', { closed: { how: 'acked', at: at(2), by: 'human' } })
-    const made = thread('How many coats on the keel?', { createdAt: at(6) })
-    const kid = thread('Primer brand', { branchOf: under(made) })
-    expect(branchCandidates([hull, mast, shut, made, kid], made).map((t) => t.id)).toEqual([hull.id, mast.id])
-  })
-
-  it('underRefusal: the store\'s own words, and off it refuses before anything is written', () => {
-    const hull = thread('Hull paint for the dinghy')
-    const made = thread('How many coats on the keel?')
-    const shut = thread('Old winch', { closed: { how: 'acked', at: at(2), by: 'human' } })
-    const f = file([hull, made, shut])
-    expect(underRefusal(f, made.id, hull.id, BY, at(9))).toBe(THREADS_LAYERS_OFF)
-    layersOn()
-    expect(underRefusal(f, made.id, hull.id, BY, at(9))).toBeNull()
-    expect(underRefusal(f, made.id, shut.id, BY, at(9))).toMatch(/is closed/)
-    expect(underRefusal(f, made.id, 'th-0000000000ff', BY, at(9))).toMatch(/No thread/)
-    // A merged id names the thread it went into.
-    const rudder = thread('Rudder')
-    const merged = mergeThreads(file([hull, made, rudder]), hull.id, made.id, BY, at(10)).file
-    expect(underRefusal(merged, rudder.id, hull.id, BY, at(11))).toBeNull()
-  })
-
   it('underAlready: a line given again names a thread its thread hangs under already, right under it or deeper', () => {
     const hull = thread('Hull paint')
     const coats = thread('Coats on the keel', { branchOf: under(hull) })
@@ -142,14 +117,6 @@ describe('the thread check knows layers', () => {
     expect(pairOf(own)).toEqual([])
     // A thread outside the layer still pairs.
     expect(pairOf([...own, names(twin, hull, coats, primer)]).length).toBe(3)
-  })
-
-  it('the turn end\'s judge is asked a fourth word only when it is passed, and reads it only then', () => {
-    const c = { key: 'k', a: { thread: thread('Hull paint'), taskId: NODE }, b: { thread: thread('Coats'), taskId: NODE }, why: 'meaning', score: 0 } as RepeatCandidate
-    expect(judgeInput([c], 'M')).not.toMatch(/BRANCH/)
-    expect(judgeInput([c], 'M', { branch: true })).toMatch(/SAME\|BRANCH\|DIFFERENT\|UNSURE/)
-    expect(readJudgement('1 BRANCH: a follow-up of the paint job', 1)).toEqual([null])
-    expect(readJudgement('1 BRANCH: a follow-up of the paint job', 1, { branch: true })).toEqual([{ verdict: 'branch', reason: 'a follow-up of the paint job' }])
   })
 })
 

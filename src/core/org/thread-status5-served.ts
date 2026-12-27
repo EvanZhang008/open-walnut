@@ -6,7 +6,7 @@
  * Additive: a client that does not know it ignores it. Off: no field at all, the answers as before.
  */
 import { log } from '../../logging/index.js';
-import { conversationStatusNow, conversationStatusOn } from './conversation-status-switch.js';
+import { conversationStatusNow } from './conversation-status-switch.js';
 import { status5Of, STATUS5_WORDS, type Status5, type Status5Thread, type ThreadStatus5, type Work5 } from './thread-status5.js';
 
 export { conversationStatusOn } from './conversation-status-switch.js';

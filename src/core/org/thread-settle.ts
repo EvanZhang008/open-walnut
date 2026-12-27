@@ -37,7 +37,7 @@ import { holdsForHim, type Status5Thread } from './thread-status5.js';
 import { keptDecisions } from './undecided.js';
 import { closedByHim, reopened, settledByWalnut } from './thread-closed-by.js';
 import { branchKeepsParentNow } from './thread-layers-switch.js';
-import { hasOpenSubCard, openSubCards, withOpenSubCards } from './thread-layers-view.js';
+import { hasOpenSubCard, withOpenSubCards } from './thread-layers-view.js';
 import type { SettleOpts } from './thread-settle-types.js';
 export type { SettleTask, ThreadExtras, SettleOpts } from './thread-settle-types.js';
 

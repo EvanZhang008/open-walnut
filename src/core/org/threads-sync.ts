@@ -34,7 +34,7 @@ import { mergeThreadsConflict } from './threads-merge.js'
 import { CLOSED_KEEP_MS, closedSinceMs, normalizeThreads, ThreadError, type OrgThread, type ThreadsFile } from './threads-model.js'
 import { copyCallerCounter, registerMemoryHolder, OBJECT_BYTES, jsonCellCount } from '../observability/memory-ledger.js'
 import { freezeReadForTests } from './frozen-read.js'
-import { forgetLooks, lookIsRecent, noteListed, noteLook, recentListing, recentLook } from './threads-file-looks.js'
+import { forgetLooks, noteListed, noteLook, recentListing, recentLook } from './threads-file-looks.js'
 import { inReadScope, onceInRead } from '../read-scope.js'
 
 export const TASK_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/
@@ -164,7 +164,7 @@ export async function dbPrefetchFileChecks(nodes: Iterable<string>): Promise<voi
   if (!inReadScope()) return
   fresh()
   // A node a read would take a recent look of (threads-file-looks.ts) needs no stat.
-  const wanted = [...new Set(nodes)].filter((n) => TASK_ID_RE.test(n) && !writing.has(n) && !lookIsRecent(n))
+  const wanted = [...new Set(nodes)].filter((n) => TASK_ID_RE.test(n) && !writing.has(n) && !recentLook(n))
   await Promise.all(wanted.map((n) => statForRead(n, threadsJsonFile(n))))
 }
 

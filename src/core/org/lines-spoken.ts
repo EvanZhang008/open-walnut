@@ -38,5 +38,3 @@ export function linesSpokenSince(taskId: string, sinceMs: number): Set<string> {
   return out;
 }
 
-/** Tests only. */
-export function resetLinesSpoken(): void { spoke.clear(); }

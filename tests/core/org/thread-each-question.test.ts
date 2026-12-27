@@ -14,7 +14,7 @@ import {
   emptyThreads, fileMessage, SAME_CONVERSATION_MS, setAnswers, updateThread,
   type OrgThread, type ThreadsFile,
 } from '../../../src/core/org/threads-model.js'
-import { asksQuestion, isPlainReaction, isReactionOnly, ownQuestionOf } from '../../../src/core/org/thread-question.js'
+import { asksQuestion, isPlainReaction, ownQuestionOf } from '../../../src/core/org/thread-question.js'
 
 const TASK = 'fence-each-question'
 const NODE = `task:${TASK}` as const
@@ -89,12 +89,6 @@ describe('asksQuestion: a question of its own, by form', () => {
       expect(isPlainReaction(r), r).toBe(true)
       expect(asksQuestion(r), r).toBe(false)
     }
-  })
-
-  it('a message of nothing but reaction words, however many, reacts only', () => {
-    for (const r of ['ok', 'OK!', 'ok got it, thanks', 'done. thanks!', 'cool thanks', '\u597d\u7684 \u8c22\u8c22']) expect(isReactionOnly(r), r).toBe(true)
-    // A word that names something, a question, or a word that only starts like one of them.
-    for (const r of ['ok got it, thanks, the lathe one makes sense', 'thanks, all three make sense', 'ok?', 'okra', 'good grief', '-', '']) expect(isReactionOnly(r), r).toBe(false)
   })
 })
 

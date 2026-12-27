@@ -239,7 +239,3 @@ export function subjectPairs<T extends OrgThread>(node: AreaScoped, threads: rea
   return { held, carried };
 }
 
-/** The node's threads that wait behind a task's own thread (subjectPairs `held`), by thread id. Pure. */
-export function heldResults<T extends OrgThread>(node: AreaScoped, threads: readonly T[], byId: ReadonlyMap<string, AskTask>, facts: AskPointerFacts): Map<string, ThreadAskedIn> {
-  return subjectPairs(node, threads, byId, facts).held;
-}

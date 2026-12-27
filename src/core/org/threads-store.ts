@@ -30,7 +30,7 @@ import { withWaitTime } from './thread-wait-time.js';
 import { walnutLetterLanguage as letterLang } from '../human-inbox/walnut-letters/languages.js';
 import {
   ackSeenFor, checkMovable, markSnoozesEnded, putSnoozes, heldNamedOf, patchCarriesMore, addMovedMessages, carryHisWords, withHisWordsFrom, closeAskOf, credentialFreeTitles, notReacted, reactedSince, deliveryOpen, emptyThreads, enteredNeeds, fileMessage, keepMergedIds, markClosesTold, markWipTold, markRechecked, mergeThreads, movedAway, moveStands, deliverySid, moveThreadIn, moveThreadOut, normalizeThreads, openThread, patchHandsToUser, patchRewordsAsk, relocateThreadOut, sentToSession, setAnswers, splitMessageInto, splitThreadMessage, stampLegacyReplyAt, sweepClosed, ThreadError, threadIdNow, updateThread, HAND_QUOTE_MARKS_MAX,
-  type HandQuoteMark, type QuoteKept,
+  type HandQuoteMark,
   type FileMessageInput, type FileMessageResult, type MergeOptions, type MoveEnd, type OpenThreadInput, type ThreadAskOwner, type ThreadMoveKind, type ThreadSnoozed, type OrgThread, type UpdateOpts, type ThreadAnswer, type ThreadDelivery, type ThreadMessage, type ThreadPatch, type ThreadState, type ThreadWipTold, type ThreadRecheck, type ThreadsFile, type ThreadTextSource, type ThreadWriter,
   type MergedId,
 } from './threads-model.js';

@@ -2,8 +2,7 @@
  * The marks and records other thread modules write on a stored thread (thread-types.ts OrgThread),
  * apart from their rules: each is re-exported by the module that owns it.
  */
-import type { ThreadTextSource, ThreadWriter } from './thread-message-types.js';
-import type { ThreadPatch } from './thread-patch-types.js';
+import type { ThreadWriter } from './thread-message-types.js';
 
 // card-full-told.ts
 

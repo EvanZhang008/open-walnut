@@ -158,7 +158,7 @@ describe('every way a card that asks is written reaches the take', () => {
 
   it('the one write of a threads file emits the change the status sync re-derives the task on', () => {
     const store = code(readFileSync(path.join(ROOT, 'src/core/org/threads-store.ts'), 'utf8'))
-    const body = store.slice(store.indexOf('async function mutateThreads'), store.indexOf('function enteredStamped'))
+    const body = store.slice(store.indexOf('async function mutateThreads'), store.indexOf('export async function writeThreadsFor'))
     expect(body).toContain('if (identity && !told) emit({ taskId, ...identity })')
     expect(store).toMatch(/bus\.emit\(EventNames\.ORG_THREADS_CHANGED/)
     const sync = code(readFileSync(path.join(ROOT, 'src/core/user-status-sync.ts'), 'utf8'))

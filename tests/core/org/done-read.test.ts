@@ -30,7 +30,6 @@ import type { LateUndo } from '../../../src/core/org/done-turn-end.js'
 import { resetToldRefusals } from '../../../src/core/org/reply-card-told.js'
 import { clearRiding, pendingRiding } from '../../../src/core/sessions/status-riding.js'
 import { resetLineAsks } from '../../../src/core/sessions/status-thread-asked.js'
-import { dayOf, normalizeAudit, recordDoneReads } from '../../../src/core/org/thread-audit-store.js'
 
 const TASK = 'orchard-done-read'
 const SID = 'orchard-done-session'
@@ -170,12 +169,5 @@ describe('the Done check read at the turn\'s end', () => {
     const { cards, keys } = doneCardsToRead(TASK, THREADS, LINES)
     for (let i = 0; i <= DONE_READ_TRIES; i++) noteDoneRead(TASK, cards, keys, { verdicts: null, called: false, ms: 0 })
     expect(doneCardsToRead(TASK, THREADS, LINES).cards).toHaveLength(1)
-  })
-
-  it('the day rows count timeouts apart', () => {
-    const now = Date.parse(END)
-    let f = recordDoneReads(normalizeAudit(null), TASK, ['none'], 8000, now, { timedOut: true })
-    f = recordDoneReads(f, TASK, ['result'], 900, now)
-    expect(f.days[dayOf(now)][TASK]).toMatchObject({ done: { none: 1, result: 1 }, doneTimedOut: 1, doneMs: 8_900 })
   })
 })

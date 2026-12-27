@@ -50,7 +50,7 @@ import { ORGANIZE_ACTIONS } from '../../../src/core/org/organize/registry.js'
 import { CLOSE_READ_MAX, CLOSE_READS_MAX, type CloseResult } from '../../../src/core/org/organize/close.action.js'
 import { CLOSE_WHY } from '../../../src/core/org/organize/closed-words.js'
 import { unseenWordsOf } from '../../../src/core/org/organize/guards.js'
-import { applyMerge, listMerges, mergePairs, mergePairsInTurns } from '../../../src/core/org/organize/merge.action.js'
+import { applyMerge, listMerges, mergePairsInTurns } from '../../../src/core/org/organize/merge.action.js'
 import { splitBack } from '../../../src/core/org/thread-merge-back.js'
 import { organizePreview, previewShared } from '../../../src/core/org/organize/preview.js'
 import type { OrganizeAction, OrganizeActionId } from '../../../src/core/org/organize/types.js'
@@ -328,12 +328,11 @@ describe('merge', () => {
     expect(await run(['SURE', 'SURE', 'SURE'])).toEqual({ asked: 3, merged: 1, proposed: [] })
   }, 60_000)
 
-  it('mergePairsInTurns answers the pairs mergePairs does, and stops at `max`', async () => {
+  it('mergePairsInTurns stops at `max`, best first', async () => {
     const [from, into] = pair()
     const file = await seed([from, into, seen('Compost bins turning schedule'), seen('Compost bins turning by hand')])
-    const all = mergePairs(NODE, file, { ctx: { now: NOW } })
+    const all = (await mergePairsInTurns(NODE, file, { ctx: { now: NOW }, max: 10 })).pairs
     expect(all.length).toBe(2)
-    expect((await mergePairsInTurns(NODE, file, { ctx: { now: NOW }, max: 10 })).pairs.map((p) => p.key)).toEqual(all.map((p) => p.key))
     expect(await mergePairsInTurns(NODE, file, { ctx: { now: NOW }, max: 1 })).toMatchObject({ pairs: [{ key: all[0]!.key }], cut: false })
   }, 60_000)
 

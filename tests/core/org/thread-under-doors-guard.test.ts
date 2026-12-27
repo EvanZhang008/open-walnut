@@ -26,7 +26,7 @@ const SRC = path.join(ROOT, 'src')
 
 const KNOWS = 'knows'
 /** What proves a body reads the layers. */
-const LAYER_READ = /under=|branch_of|underNow\(|threadsLayersNow\(|oneLayer\(|branchCandidates\(|\{ branch \}|\.under\b/
+const LAYER_READ = /under=|branch_of|underNow\(|threadsLayersNow\(|oneLayer\(|\{ branch \}|\.under\b/
 
 const PERFORMERS: Record<string, string> = {
   'src/core/org/reply-card-merged.ts writeMerges mergeAcrossNodes': 'the reply\'s merge lines as the session gave them; a line\'s under= is read before them (thread-followup-joins.ts joinLines, threads_followup_joins), else written by writeCards\' under loop',
@@ -186,7 +186,7 @@ describe('every door for a thread that shares a matter with an open one knows th
   })
 
   it('every door that knows the layers names the ways in the one-matter rule\'s words, never "the same question again"', () => {
-    // 2026-12-02 review: "the same question again" for the join put "how a part works" under the thread, against his rule (thread-asks.ts).
+    // 2026-12-02 review: "the same question again" for the join put "how a part works" under the thread, against his rule.
     const OLD = /same question (?:again|twice)|asks? one (?:of your open threads )?again|another question of (?:one's|its|that|a thread's|[$]\{[^}]+\}'s) matter/i
     for (const [k, why] of [...Object.entries(PERFORMERS), ...Object.entries(WORDS)]) {
       if (why !== KNOWS) continue

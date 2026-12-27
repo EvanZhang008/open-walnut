@@ -52,7 +52,7 @@ import type { OrgThread, ThreadsFile } from '../threads-model.js';
 import { validMerges, withStale } from './merge-record.js';
 import { outdatedOf } from './outdated.js';
 import {
-  askedByNode, askedKey, askedNow, runOf, STALE_KEEP_MS, validStale, withStaleRun,
+  askedByNode, askedKey, askedNow, runOf, validStale, withStaleRun,
   type StaleCard, type StalePreview, type StaleRecord, type StaleRow, type StaleSent, type StaleSentRow,
 } from './stale-record.js';
 import { NEVER_ALWAYS, WHO_MAX, WHO_TITLE_MAX, type OrganizeAction, type PreviewShared, type PreviewWho } from './types.js';
@@ -62,8 +62,6 @@ export type { StaleCard, StalePreview, StaleRow, StaleSent };
 /** The send source of the request, and the outcome of its notification (sessions/wake-policy.ts NOTICE_WAKES). */
 export const ORGANIZE_STALE_SOURCE = 'organize-stale';
 export const ORGANIZE_STALE_OUTCOME = 'threads-stale';
-/** How long a card stays asked and a run's result is answered again. */
-export const STALE_SENT_KEEP_MS = STALE_KEEP_MS;
 const RUN_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,79}$/;
 const DAYS = TIDY_STALE_MS / (24 * 3_600_000);
 

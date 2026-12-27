@@ -14,10 +14,11 @@
  * few steps one that is not, changed in place and grown.
  */
 import { describe, expect, it } from 'vitest'
-import { MAX_KEY_HOLDERS, MAX_OWN_MATTERS, allMatterKeysOfTask, askMatter, matterIndex, matterKeysOfTask } from '../../src/core/ask-matter.js'
+import { MAX_KEY_HOLDERS, MAX_OWN_MATTERS, allMatterKeysOfTask, askMatter, matterIndex } from '../../src/core/ask-matter.js'
 import type { Task } from '../../src/core/types.js'
 
 const KEY_RE = /^(?=[^\d]*\d)[a-z0-9][a-z0-9_.#/-]{4,}$/
+const matterKeysOfTask = (t: Task) => { const keys = allMatterKeysOfTask(t); return keys.length <= MAX_OWN_MATTERS ? keys : [] }
 function before(everything: readonly Task[]) {
   const holders = new Map<string, number>()
   const isOpen = (t: Task) => t.phase !== 'COMPLETE' && t.status !== 'done'

@@ -8,7 +8,7 @@
  * three outcomes:
  *
  *   merge   an ask that serves that thread's work: one thread (a card line's merge, thread_update merge_into);
- *   under   a separate question of it (thread-asks.ts): a branch, drawn as a row of the parent's card
+ *   under   a separate question of it: a branch, drawn as a row of the parent's card
  *           (a card line's under="th-...", thread_update or thread_create branch_of);
  *   apart   another matter: its own card (a card line's apart="<why>").
  *
@@ -20,49 +20,13 @@
  * Walnut's own merges read so they never pair or merge what a node or Walnut placed as two questions
  * of one matter. tests/core/org/thread-under-doors-guard.test.ts lists every door. Pure but for the switch.
  */
-import { branchFor, LayerRefusal, rootOf, THREADS_LAYERS_OFF, threadsLayersNow, type BranchVia } from './thread-layers.js';
-import { aboveOf, belowOf, layerTree } from './thread-layers-view.js';
-import { threadIdNow, type OrgThread, type ThreadsFile, type ThreadWriter } from './threads-model.js';
-import { waitsOnHisDecision } from './thread-one-matter.js';
+import { rootOf, threadsLayersNow } from './thread-layers.js';
+import { aboveOf } from './thread-layers-view.js';
+import { threadIdNow, type OrgThread, type ThreadsFile } from './threads-model.js';
 import { closedByHim } from './thread-closed-by.js';
 
 /** The third word is offered (threads_layers on): off, every door knows merge and apart only, as before. */
 export const underNow = (): boolean => threadsLayersNow();
-
-/**
- * The threads `t` may go under, newest first: open on this node (a closed thread is never offered;
- * a line may still name one Walnut closed by itself, which stays closed: thread-closed-by.ts), not `t`, not moved, merged or folded under a decision, and
- * nothing below `t` (no cycle). A thread waiting on his decision is one (a merge never
- * goes there: thread-for-now.ts joinCandidates). Pure.
- */
-export function branchCandidates(threads: readonly OrgThread[], t: Pick<OrgThread, 'id'>): OrgThread[] {
-  const below = belowOf(layerTree(threads), t.id);
-  return threads
-    .filter((x) => x.id !== t.id && !x.closed && !x.movedTo && !x.mergedInto && !below.has(x.id))
-    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
-}
-
-/** A candidate as the hold names it: id and title, and when it waits on his decision, that only a branch goes there. */
-export function candidateWords(c: Pick<OrgThread, 'id' | 'title' | 'state' | 'options' | 'letter' | 'choice'>): string {
-  return `${c.id} ${JSON.stringify(c.title)}${waitsOnHisDecision(c) ? ' (waits on his decision: under only)' : ''}`;
-}
-
-/**
- * Why a line's under="..." would not be written, in the store's own words, or null when it would:
- * the switch off, or what branchFor refuses (no such thread, closed, one below it already). The
- * thread it names is read as it is now (a merged id names the thread it went into). Pure but for
- * the switch.
- */
-export function underRefusal(file: Pick<ThreadsFile, 'threads'>, threadId: string, under: string, by: ThreadWriter, at: string): string | null {
-  if (!underNow()) return THREADS_LAYERS_OFF;
-  try {
-    branchFor(file, threadId, { id: threadIdNow(file, under), via: (by === 'human' ? 'moved' : 'said') satisfies BranchVia }, by, at);
-    return null;
-  } catch (err) {
-    if (err instanceof LayerRefusal) return err.message;
-    throw err;
-  }
-}
 
 /**
  * The thread a line's under="..." names (read as it is now) is one he

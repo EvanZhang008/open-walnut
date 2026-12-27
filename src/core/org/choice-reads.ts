@@ -19,7 +19,7 @@ import type { AckSeen } from './thread-answer-ack.js';
 import { holdsItem } from './held-marks.js';
 import { eachMessageRead } from './reads-nothing.js';
 import { isOpenerCopy } from './thread-message-fields.js';
-import { cardView, joinedNoteUnread, seenFrom, summaryAt, type CardEntry, type CardView, type ViewMessage, type ViewThread } from './thread-view.js';
+import { cardView, seenFrom, summaryAt, type CardEntry, type CardView, type ViewMessage, type ViewThread } from './thread-view.js';
 import { descriptionOf, flat, reportSaidOn, splitEarlier, type Described } from './thread-reply-view.js';
 import { decisionSettled, requestsOf, standingAsk, type RequestThread, type ThreadReply } from './thread-requests.js';
 import { bare, says as saysIt, standsIn } from './thread-text-stands.js';

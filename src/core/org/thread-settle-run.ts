@@ -12,7 +12,7 @@
 import { tasksByIdOf } from '../task-tree-index.js';
 import { log } from '../../logging/index.js';
 import { beforeHisOpenWord, doneDayFile, OPEN_WORD_MS, settleFile, type SettleOpts, type SettleTask, type ThreadExtras } from './thread-settle.js';
-import { actMarked, type OrgThread, type ThreadsFile } from './threads-model.js';
+import { actMarked, type ThreadsFile } from './threads-model.js';
 import type { Task } from '../types.js';
 import { keepsThreads } from './keeps-threads.js';
 import { experimentCache } from '../experimental-cache.js';

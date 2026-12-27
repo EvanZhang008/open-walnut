@@ -87,5 +87,3 @@ export async function runHeldWake(nodes: readonly Task[], nowMs = Date.now()): P
   return woken;
 }
 
-/** For tests: forget the wakes of this process. */
-export const resetHeldWake = (): void => { wokeAt.clear(); listless.clear(); };

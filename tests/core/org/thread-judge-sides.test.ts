@@ -6,7 +6,7 @@
  * new cards were read as one far-away card of a task below. Invented garden data.
  */
 import { describe, expect, it } from 'vitest'
-import { judgeInput, pairRows, shownPairs, type RepeatCandidate, type RepeatSide } from '../../../src/core/org/thread-audit-rules.js'
+import { pairRows, shownPairs, type RepeatCandidate, type RepeatSide } from '../../../src/core/org/thread-audit-rules.js'
 import { mergeInput, type MergePair } from '../../../src/core/org/organize/merge.action.js'
 import type { OrgThread } from '../../../src/core/org/threads-model.js'
 
@@ -30,12 +30,10 @@ describe('every pair prompt keeps a card that comes back on its side', () => {
     expect(shown).toEqual([[p.id, q.id], [p.id, r.id], [s.id, q.id]])
   })
 
-  it('the judge\'s prompt and the Organize key\'s merge prompt both do', () => {
+  it('the Organize key\'s merge prompt does', () => {
     const pairs = [pair(q, p), pair(p, r), pair(p, s)]
-    for (const input of [judgeInput(pairs, '<<k>>'), mergeInput(pairs.map((c) => ({ c }) as unknown as MergePair), '<<k>>')]) {
-      const shown = rows(input)
-      expect(shown.map(([, b]) => b.includes('Hose reel'))).toEqual([true, true, true])
-    }
+    const shown = rows(mergeInput(pairs.map((c) => ({ c }) as unknown as MergePair), '<<k>>'))
+    expect(shown.map(([, b]) => b.includes('Hose reel'))).toEqual([true, true, true])
     expect(pairRows(pairs, '<<k>>')).toContain('1. A: Title: Shed door')
   })
 })

@@ -16,7 +16,7 @@ import * as store from '../../../src/core/org/threads-store.js'
 import { emptyThreads, fileMessage, normalizeThreads, openThread, relocateThreadOut, updateThread, ThreadError, type ThreadsFile } from '../../../src/core/org/threads-model.js'
 import { setThreadsPopUp, stampAskIds } from '../../../src/core/org/thread-popup-rules.js'
 import { threadCounts } from '../../../src/core/org/thread-groups.js'
-import { viewersOf, ownersBelow } from '../../../src/core/org/thread-popup.js'
+import { viewersOf } from '../../../src/core/org/thread-popup.js'
 import { orgPlaces } from '../../../src/core/org/thread-follow.js'
 import { answeredText, ANSWERED_MAX } from '../../../src/core/org/thread-answered-notes.js'
 import type { Task } from '../../../src/core/types.js'
@@ -156,8 +156,6 @@ describe('the pure rules', () => {
     const byId = new Map(all.map((x) => [x.id, x] as const))
     expect([...viewersOf(byId.get('trays')!, byId, p)].sort()).toEqual(['main', 'plan', 'vp'])
     expect([...viewersOf(byId.get('trays')!, byId, null)].sort()).toEqual(['plan', 'vp'])
-    expect(ownersBelow('plan', all, p).map((x) => x.id)).toEqual(['trays'])
-    expect(ownersBelow('main', all, p).map((x) => x.id).sort()).toEqual(['garden', 'plan', 'trays', 'vp'])
   })
 
   it('the leaders\' riding line folds past its cap', () => {

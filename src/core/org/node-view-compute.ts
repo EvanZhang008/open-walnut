@@ -123,8 +123,6 @@ export function aroundRowReads(t: Task): string {
 }
 
 let computations = 0;
-/** How many views were computed so far (the shared view's guard tests and the bench count them). */
-export function nodeViewComputations(): number { return computations; }
 
 /**
  * The view, computed now, and what it read. `tasks`: the list to read rows on (the store's

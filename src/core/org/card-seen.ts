@@ -12,8 +12,7 @@
  * drew it (`row`: the reply row's own message id). The thread is the one the card names (the reply's
  * own, as it was when drawn): two cards of one row stay two after a later merge (review r2 L3); the
  * server keeps it only while that id is one of the node's threads or in one's `was`. A reply of the
- * request layer records that row (thread-requests.ts ThreadReply.msgId, when known), so the Threads
- * page finds the same mark from a reply (replySeenMarkOf, by the thread's ids). It records only his
+ * request layer records that row (thread-requests.ts ThreadReply.msgId, when known). It records only his
  * Acknowledge: his choice and his reply come from their own stores (SeenFacts), never from a caller's
  * word. Every mark records its writer (`by`): a session may write one too (agent parity), kept beside
  * his, never in place of it; only his own (`by` human) greys his card.
@@ -88,21 +87,6 @@ const better = (a: SeenMark, b: SeenMark | null): boolean =>
 export function seenMarkOf(marks: readonly SeenMark[] | null | undefined, c: CardRef): SeenMark | null {
   let best: SeenMark | null = null;
   for (const m of marks ?? []) if (m.thread === c.thread && m.row === c.row && better(m, best)) best = m;
-  return best;
-}
-
-/**
- * The mark of the card a reply of the request layer was drawn on in the chat (its `msgId`, the chat
- * row's message id, when the store knows it); null: none, or no row known (never matched by words). Pure.
- */
-export function replySeenMarkOf(marks: readonly SeenMark[] | null | undefined, thread: { id: string; was?: readonly string[] | undefined }, reply: { msgId?: string | undefined }): SeenMark | null {
-  if (!reply.msgId) return null;
-  let best: SeenMark | null = null;
-  // The card named the thread as it was then: its id now, or one merged into it since.
-  for (const id of [thread.id, ...(thread.was ?? [])]) {
-    const m = seenMarkOf(marks, { thread: id, row: reply.msgId });
-    if (m && better(m, best)) best = m;
-  }
   return best;
 }
 

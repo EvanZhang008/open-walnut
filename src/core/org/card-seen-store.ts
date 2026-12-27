@@ -35,7 +35,7 @@
  * kept as written (review r2 S4).
  *
  * A read answers from an in-memory copy kept by the file's inode, mtime and size (a write renames a new file in): one parse per change of
- * the file, however many chats and counts read it (review r2 S6; cardSeenOfMany reads several nodes at once).
+ * the file, however many chats and counts read it (review r2 S6).
  */
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -253,12 +253,6 @@ export async function cardSeenRead(node: string, threads: Threads): Promise<Card
     r = await readOrNone(node);
   }
   return { marks: marksOn(r, threads), since: 'marks' in r ? r.since : null };
-}
-
-/** Several nodes' marks from one read of the file (the counts across nodes), by node. Never throws. */
-export async function cardSeenOfMany(nodes: ReadonlyArray<{ node: string; threads: Threads }>): Promise<Map<string, SeenMark[]>> {
-  const r = await readOrNone(nodes[0]?.node ?? '');
-  return new Map(nodes.map(({ node, threads }) => [node, marksOn(r, threads)]));
 }
 
 /** A write of a card's mark: the mark, or the card's thread is none of the node's. */

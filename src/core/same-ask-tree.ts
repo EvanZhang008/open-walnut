@@ -25,7 +25,7 @@ import type { Task } from './types.js';
 import { sameTaskArea } from './router/same-area.js';
 import { taskIsOpen as open, teammatesIndex, treeAround } from './task-tree-index.js';
 import { askDecisionQuestion } from './ask-decision.js';
-import { askMatter, matterIndex, matterKeysInText, matterNamedIn, matterWords, sharedMatter } from './ask-matter.js';
+import { askMatter, matterIndex, matterNamedIn, matterWords, sharedMatter } from './ask-matter.js';
 import {
   FOLDABLE_SOURCES, askByIds, askKey, outletVerb, taskNamed, type AskOutlet, answeredAskMessage, ownAskMessage, answerFor, answersOf, findSameAsk, SameAskError, sameAskText, sameAskMessage, sameAskReasonOf, type AnswerDecision, type RelativeAsk, type TreeAsk,
 } from './same-ask.js';

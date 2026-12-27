@@ -14,7 +14,7 @@
 import crypto from 'node:crypto';
 import { answerObject } from './answer-json.js';
 import type { CallModel, Finding } from './judge.js';
-import { normalizeForQuote, quoteHolds } from './judge.js';
+import { normalizeForQuote } from './judge.js';
 import { readReflectionState, updateReflectionState } from './state.js';
 import { ASKED_SYSTEM, askedBlock, askedKey, askedOf, type Asked } from './step-asked.js';
 import { log } from '../../../logging/index.js';

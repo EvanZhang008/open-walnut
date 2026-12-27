@@ -87,11 +87,6 @@ export function startOrgNodeSoon(taskId: string, why: OrgStartWhy): void {
   });
 }
 
-/** Whether a start for this node is queued or running here. */
-export function orgStartQueued(taskId: string): boolean {
-  return queued.has(taskId);
-}
-
 async function hasConversation(task: Task): Promise<boolean> {
   if (task.session_id || task.exec_session_id) return true;
   const { taskConversation } = await import('../sessions/task-session-claim.js');

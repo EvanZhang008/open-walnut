@@ -5,7 +5,7 @@
  */
 import { describe, it, expect } from 'vitest'
 import {
-  AVATAR_CHARACTERS, AVATAR_COLORS, allPresets, assignAvatars, fittingCharacter, orgAvatarNodes, orgAvatars,
+  AVATAR_CHARACTERS, AVATAR_COLORS, assignAvatars, fittingCharacter, orgAvatarNodes, orgAvatars,
   parsePreset, presetId, presetSvg, type AvatarTask,
 } from '../../../src/core/org/avatars/index.js'
 import { avatarValue, checkAvatarSvg, svgsInReply } from '../../../src/core/org/avatars/avatar-store.js'
@@ -30,9 +30,7 @@ function org(extra: AvatarTask[] = []): AvatarTask[] {
 
 describe('presets', () => {
   it('every character in every colour draws one square SVG that passes the stored-picture checks', () => {
-    const all = allPresets()
-    expect(all).toHaveLength(AVATAR_CHARACTERS.length * AVATAR_COLORS.length)
-    expect(new Set(all).size).toBe(all.length)
+    const all = AVATAR_CHARACTERS.flatMap((c) => AVATAR_COLORS.map((_, i) => presetId(c.id, i)))
     for (const id of all) {
       const svg = presetSvg(id)
       expect(svg, id).toMatch(/^<svg [^>]*viewBox="0 0 100 100"/)

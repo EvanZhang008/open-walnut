@@ -204,7 +204,6 @@ export function guardWrite(before: File, after: File, ctx: GuardContext): void {
     }) };
   }
   const was = new Map(before.threads.map((t) => [t.id, t] as const));
-  const shared = sharedAnswers(before.threads);
   /** The cards this write took away as cards on purpose: each merged into another. */
   const gone = new Set<string>();
   /** The cards one was merged into. */

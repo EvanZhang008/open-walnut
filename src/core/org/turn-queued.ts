@@ -207,5 +207,3 @@ export function startTurnQueued(): { stop: () => void } {
   };
 }
 
-/** Tests only: forget the rows he took out of every queue. */
-export function forgetWithdrawnForTesting(): void { withdrawn.clear(); }

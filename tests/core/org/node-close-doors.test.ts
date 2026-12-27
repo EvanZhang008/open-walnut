@@ -87,7 +87,7 @@ const AUTOMATIC: Record<string, { n: number; via: ReadonlyArray<readonly [string
   'src/core/org/thread-settle.ts': { n: 1, via: [['src/core/org/thread-settle-run.ts', 'settleFile'], ['src/core/org/thread-settle-run.ts', 'doneDayFile']] },
   'src/core/org/ask-threads.ts': { n: 1, via: [['src/core/org/thread-report-ask.ts', 'closeEndedAskThreads']] },
   'src/core/human-inbox/sign-in-card.ts': { n: 1, via: [['src/core/human-inbox/letter-threads.ts', 'syncSignInCard'], ['src/core/human-inbox/sign-in-refresh.ts', 'syncSignInCard'], ['src/core/human-inbox/sign-in-renewed.ts', 'syncSignInCard']] },
-  'src/core/org/held-thread-model.ts': { n: 1, via: [['src/core/org/letter-thread-model.ts', 'settleHeldThread'], ['src/core/org/choice-thread-model.ts', 'settleHeldThread'], ['src/core/org/held-his-words.ts', 'settleHeldThread']] },
+  'src/core/org/held-thread-model.ts': { n: 1, via: [['src/core/org/letter-thread-model.ts', 'settleHeldThread'], ['src/core/org/held-his-words.ts', 'settleHeldThread']] },
   'src/core/org/thread-ended.ts': { n: 1, via: [['src/core/org/thread-answers.ts', 'closeEndedThreads']] },
   'src/core/org/thread-ack.ts': { n: 1, via: [['src/core/org/thread-ack.ts', 'ackPlace']] },
   'src/core/org/organize/close.action.ts': { n: 1, via: [['src/core/org/organize/close.action.ts', 'closeFile']] },

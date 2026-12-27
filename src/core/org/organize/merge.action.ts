@@ -113,20 +113,6 @@ export function mergeRefusal(from: OrgThread, into: OrgThread, file: Pick<Thread
 /** A pair this action may propose: which card moves, which stays, and what both read as. */
 export interface MergePair { key: string; from: OrgThread; into: OrgThread; sig: string; found: DupSource; c: RepeatCandidate }
 
-/**
- * The pairs of the node's own threads worth proposing, best first. `meaning`: pairs a small model read
- * as possibly one subject; `merges`: what he skipped; `judged`: the thread check's record (a pair the
- * node kept apart on purpose). Pure but for the switches the card's view reads.
- */
-export function mergePairs(node: string, file: Pick<ThreadsFile, 'taskId' | 'threads'>, opts: PairsOpts): MergePair[] {
-  const out: MergePair[] = [];
-  for (const c of candidatesOf(node, file, opts)) {
-    const p = pairOf(c, file, opts);
-    if (p) out.push(p);
-  }
-  return out;
-}
-
 interface PairsOpts { ctx: GuardContext; meaning?: ReadonlyArray<readonly [string, string]>; merges?: OrganizeMerges; judged?: Readonly<Record<string, JudgedPair>> }
 
 const candidatesOf = (node: string, file: Pick<ThreadsFile, 'taskId' | 'threads'>, opts: PairsOpts): RepeatCandidate[] =>
@@ -144,8 +130,9 @@ function pairOf(c: RepeatCandidate, file: Pick<ThreadsFile, 'taskId' | 'threads'
 }
 
 /**
- * mergePairs for a server that has other requests to answer: the first `max` pairs, best first,
- * letting the event loop go on every PAIRS_PER_TURN candidates (each check runs the merge dry), and
+ * The pairs of the node's own threads worth proposing, the first `max`, best first. `meaning`: pairs a
+ * small model read as possibly one subject; `merges`: what he skipped; `judged`: the pairs the node
+ * kept apart on purpose. The server has other requests to answer, so it lets the event loop go on every PAIRS_PER_TURN candidates (each check runs the merge dry), and
  * stopping at `until` (ms) with what it has (`cut`).
  */
 export async function mergePairsInTurns(node: string, file: Pick<ThreadsFile, 'taskId' | 'threads'>, opts: PairsOpts & { max: number; until?: number }): Promise<{ pairs: MergePair[]; cut: boolean }> {

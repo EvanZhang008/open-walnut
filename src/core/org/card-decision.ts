@@ -78,24 +78,13 @@ export function decisionOn(threads: readonly OrgThread[], ask: DecisionWords | n
 }
 
 /**
- * The decision id a card line's needs write gives its thread (reply-card-decision.ts applyNeedsCard): the
- * task's own decision when the line asks it (its report's ask, or one it stopped asking within
- * ASK_MEMORY_MS), else the one the thread already waits on him for when the line asks that again,
- * else a new one. Pure but for the new id.
- */
-export function cardDecisionId(
-  before: OrgThread | undefined, card: { ask?: string; options?: readonly string[] }, report: StatusReport | null | undefined, nowMs = Date.now(),
-): string {
-  return cardDecision(before, card, report, nowMs).id;
-}
-
-/**
- * cardDecisionId with how it was given (ask-id-words.ts): the task's id for certain when the line names
+ * The decision id a card line's needs write gives its thread (reply-card-decision.ts applyNeedsCard) and
+ * how it was given (ask-id-words.ts): the task's id for certain when the line names
  * it (decision="ask-...", ask-alike.ts declaresTaskDecision) or asks it word
  * for word (sameDecisionExactly); the card's own id for certain when it asks its own decision again;
  * the task's id by likeness of words (no certain match anywhere: two show); the card's own as it was
  * given; or minted. decision="same" alone is thread-return.ts's (this card's own decision again) and
- * gives nothing here.
+ * gives nothing here. Pure but for the new id.
  */
 export function cardDecision(
   before: OrgThread | undefined, card: DecisionLine, report: StatusReport | null | undefined, nowMs = Date.now(),

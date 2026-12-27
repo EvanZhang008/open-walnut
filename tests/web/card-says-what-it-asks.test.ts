@@ -144,7 +144,8 @@ const words = (el: Element | null | undefined) => (el?.textContent ?? '').replac
 const put = async (t: object) => { await fsp.mkdir(`${WALNUT_HOME}/org/threads`, { recursive: true }); await fsp.writeFile(`${WALNUT_HOME}/org/threads/${NODE}.json`, JSON.stringify({ version: 1, taskId: NODE, threads: [t] })) }
 
 const { openLetterThread, settleLetterThread } = await import('../../src/core/org/letter-thread-model.js')
-const { choiceOutcome, openChoiceThread, settleChoiceThread } = await import('../../src/core/org/choice-thread-model.js')
+const { choiceOutcome, openChoiceThread } = await import('../../src/core/org/choice-thread-model.js')
+const { settleHeldThread } = await import('../../src/core/org/held-thread-model.js')
 const { letterOutcome } = await import('../../src/core/human-inbox/letter-threads.js')
 const LT = 'lt-00000000-0000-4000-8000-000000000001'
 const Q = 'Larch or oak for the raised bed?', WHY = 'Larch is cheaper; oak lasts longer.'
@@ -204,7 +205,7 @@ describe('a decision that waits on him can be answered where it stands', () => {
     const why = 'The boards are bought.', letter = { id: LT, subject: Q, thread: [] }
     const ENDS: Array<[() => Raw, (t: Raw) => Raw | undefined]> = [
       [letterCard, (t) => settleLetterThread({ version: 1, taskId: NODE, threads: [t] } as never, ID, letterOutcome({ ...letter, answered: { actionId: 'withdrawn', label: 'Withdrawn', at: Date.now(), freeText: why } } as never, 'withdrawn')!, at(0))?.thread as Raw],
-      [boardCard, (t) => settleChoiceThread({ version: 1, taskId: NODE, threads: [t] } as never, ID, choiceOutcome({ over: true, option: '', text: why, text_by: 'agent' }), at(0))?.thread as Raw],
+      [boardCard, (t) => settleHeldThread({ version: 1, taskId: NODE, threads: [t] } as never, ID, 'choice', choiceOutcome({ over: true, option: '', text: why, text_by: 'agent' }), at(0))?.thread as Raw],
     ]
     for (const [make, end] of ENDS) {
       await clear(); await emptyHome(); inInbox(false)

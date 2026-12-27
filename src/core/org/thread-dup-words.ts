@@ -5,7 +5,6 @@
  * (thread-audit-store.ts). A new source or reason fails tests/core/org/thread-dup-words-guard.test.ts
  * until it has words here. Pure; it imports one module that imports nothing.
  */
-import { joinWords } from './thread-agent-files-switch.js';
 
 /** What nominated a pair for the judge, best first: a pair found two ways keeps the better one. */
 /** `made` comes only from older rows (the check of a card being made, removed 2026-12-26). */
@@ -53,5 +52,3 @@ export function reasonWords(code: DupReason, detail?: string): string {
   return detail ? `${base}: ${detail}` : base;
 }
 
-/** A card as a refusal names it: its id and title, and its task when it is not the node's own. */
-export interface NamedCard { id: string; title: string; taskId?: string; taskTitle?: string }

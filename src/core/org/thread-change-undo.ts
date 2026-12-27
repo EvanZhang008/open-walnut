@@ -21,7 +21,7 @@ import { keptSteps, stepKeys, takeStepOff, withKeptSteps } from './thread-kept-f
 import { splitBack, undoRefusal, wayHome } from './thread-merge-back.js';
 import { CHANGE_GONE, MOVE_UNDONE, noUndo as no, said, WORDS_BACK } from './thread-undo-words.js';
 import { changeRecords, mergeMarks, undoableChanges, type ChangeKind, type TakenFrom, type UndoableChange } from './thread-undoable.js';
-import { fallbackTitle, mergeThreads, splitThreadMessage, ThreadError, withoutMessages, type OrgThread, type ThreadMessage, type ThreadsFile, type ThreadWriter } from './threads-model.js';
+import { fallbackTitle, mergeThreads, splitThreadMessage, ThreadError, withoutMessages, type OrgThread, type ThreadsFile, type ThreadWriter } from './threads-model.js';
 import { repliedTo, withoutCarried } from './thread-requests-replies.js';
 import { mergedTurnWrites } from './turn-write-mark.js';
 

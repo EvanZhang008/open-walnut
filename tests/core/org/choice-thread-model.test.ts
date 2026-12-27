@@ -5,7 +5,8 @@
  * card read (thread-view.ts threadGroupOf / groupThreads / threadStateOf).
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { choiceHisWords, choiceOutcome, choiceThreadId, holdsChoice, normalizeThreadChoice, openChoiceThread, settleChoiceThread } from '../../../src/core/org/choice-thread-model.js'
+import { choiceHisWords, choiceOutcome, choiceThreadId, holdsChoice, normalizeThreadChoice, openChoiceThread } from '../../../src/core/org/choice-thread-model.js'
+import { settleHeldThread } from '../../../src/core/org/held-thread-model.js'
 import { setAnswerBeforeAsk } from '../../../src/core/org/answer-before-ask-switch.js'
 import { setChoiceReads } from '../../../src/core/org/choice-reads-switch.js'
 import { settleHeldInWords } from '../../../src/core/org/held-his-words.js'
@@ -59,22 +60,22 @@ describe('one thread per Board choice', () => {
 describe('the thread says how its choice ended', () => {
   it('his own answer closes it as known, with what he chose', () => {
     const r = open()
-    const out = settleChoiceThread(r.file, r.thread.id, choiceOutcome({ option: 'later', label: 'Next week' }), at(5))!
+    const out = settleHeldThread(r.file, r.thread.id, 'choice', choiceOutcome({ option: 'later', label: 'Next week' }), at(5))!
     expect(out.thread).toMatchObject({ state: 'answered', reply: 'You answered: Next week', closed: { how: 'acked', by: 'human' }, choice: { done: true } })
     expect(holdsChoice(out.thread)).toBe(false)
   })
 
   it('an agent\'s answer for him stays open as news; words alone are quoted', () => {
     const r = open()
-    const out = settleChoiceThread(r.file, r.thread.id, choiceOutcome({ option: '', text: 'Wait for rain', text_by: 'task:task-vp', text_by_name: 'the Garden VP' }), at(5))!
+    const out = settleHeldThread(r.file, r.thread.id, 'choice', choiceOutcome({ option: '', text: 'Wait for rain', text_by: 'task:task-vp', text_by_name: 'the Garden VP' }), at(5))!
     expect(out.thread.closed).toBeUndefined()
     expect(out.thread.reply).toBe('Answered for you by the Garden VP: “Wait for rain”')
   })
 
   it('a choice gone from the Board drops it; the experiment off sets it aside and on again opens it', () => {
     const r = open()
-    expect(settleChoiceThread(r.file, r.thread.id, { kind: 'moot', words: 'Gone' }, at(5))!.thread.closed?.how).toBe('dropped')
-    const off = settleChoiceThread(r.file, r.thread.id, { kind: 'off' }, at(5))!
+    expect(settleHeldThread(r.file, r.thread.id, 'choice', { kind: 'moot', words: 'Gone' }, at(5))!.thread.closed?.how).toBe('dropped')
+    const off = settleHeldThread(r.file, r.thread.id, 'choice', { kind: 'off' }, at(5))!
     expect(off.thread.choice?.off).toBe(true)
     const again = openChoiceThread(off.file, input())
     expect(again.changed).toBe('reopened')
@@ -85,7 +86,7 @@ describe('the thread says how its choice ended', () => {
   it('a thread its node moved on (no longer in needs) is left as it is, only its choice reads ended', () => {
     const r = open()
     const moved: ThreadsFile = { ...r.file, threads: [{ ...r.thread, state: 'working' }] }
-    expect(settleChoiceThread(moved, r.thread.id, { kind: 'moot', words: 'Gone' }, at(5))!.thread).toEqual({ ...moved.threads[0], choice: { ...moved.threads[0]!.choice, done: true } })
+    expect(settleHeldThread(moved, r.thread.id, 'choice', { kind: 'moot', words: 'Gone' }, at(5))!.thread).toEqual({ ...moved.threads[0], choice: { ...moved.threads[0]!.choice, done: true } })
   })
 })
 

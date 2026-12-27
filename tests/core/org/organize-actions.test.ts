@@ -19,7 +19,7 @@ import { ORGANIZE_ACTIONS, actionList, organizeAction } from '../../../src/core/
 import { NEVER_ALWAYS, ORGANIZE_ACTION_IDS, ORGANIZE_ID } from '../../../src/core/org/organize/types.js'
 import { closeEligible, closeFile, closeInput, closeStay, organizeClosed, readCloseRead } from '../../../src/core/org/organize/close.action.js'
 import { CLOSE_WHY, organizeClosedReason } from '../../../src/core/org/organize/closed-words.js'
-import { FOUND_WORDS, KEEPS_WORDS, mergedPairs, mergePairs, mergeRefusal, proposalsOf, readMergePairs, type MergePair } from '../../../src/core/org/organize/merge.action.js'
+import { FOUND_WORDS, KEEPS_WORDS, mergedPairs, mergePairsInTurns, mergeRefusal, proposalsOf, readMergePairs, type MergePair } from '../../../src/core/org/organize/merge.action.js'
 import { PROPOSALS_MAX, SKIPPED_MAX, readPairLine, shownProposal, skippedStands, validMerges, withoutProposal, withProposals, withSkipped, type OrganizeMerges, type StoredProposal } from '../../../src/core/org/organize/merge-record.js'
 import { STALE_PROMPT_DEFAULT, notAskedYet, runIdOf, staleCardsOf, staleMessage, staleRows, type StaleRow, type Target } from '../../../src/core/org/organize/stale.action.js'
 import { STALE_ASKED_MAX, STALE_KEEP_MS, STALE_RUNS_MAX, askedByNode, askedKey, askedNow, prunedStale, runOf, validStale, withStaleRun, type StaleRecord } from '../../../src/core/org/organize/stale-record.js'
@@ -267,25 +267,27 @@ describe('merge', () => {
     expect(mergeRefusal(open, plain, fileOf([plain, open]), CTX)).not.toBeNull()
   })
 
-  it('mergePairs proposes a pair whose titles share telling words, and never a decision thread', () => {
+  const pairsOf = async (file: Parameters<typeof mergePairsInTurns>[1], merges?: OrganizeMerges) => (await mergePairsInTurns(NODE, file, { ctx: CTX, merges, max: 10 })).pairs
+
+  it('proposes a pair whose titles share telling words, and never a decision thread', async () => {
     const [a, b, d, other] = [night(), again(), needs('Greenhouse heater trips decision'), seen('Compost bins turning')]
-    const pairs = mergePairs(NODE, fileOf([a, b, d, other]), { ctx: CTX })
+    const pairs = await pairsOf(fileOf([a, b, d, other]))
     expect(pairs.map((p) => [p.key, p.found])).toEqual([[pairKey(a.id, b.id), 'words']])
     expect([pairs[0]!.from.id, pairs[0]!.into.id].sort()).toEqual([a.id, b.id].sort())
   })
 
-  it('a pair he kept apart is left out while both cards read the same, and proposed again once one changed', () => {
+  it('a pair he kept apart is left out while both cards read the same, and proposed again once one changed', async () => {
     const [a, b] = [night(), again()]
     const key = pairKey(a.id, b.id)
     const sig = pairSigEitherHash({ a: { thread: a, taskId: NODE }, b: { thread: b, taskId: NODE } })
     const merges: OrganizeMerges = { at: ago(10), proposals: [], skipped: { [key]: { sig, at: ago(10), by: 'human' } } }
-    expect(mergePairs(NODE, fileOf([a, b]), { ctx: CTX }).map((p) => p.sig)).toEqual([sig])
-    expect(mergePairs(NODE, fileOf([a, b]), { ctx: CTX, merges })).toEqual([])
+    expect((await pairsOf(fileOf([a, b]))).map((p) => p.sig)).toEqual([sig])
+    expect((await pairsOf(fileOf([a, b]), merges))).toEqual([])
     const retitled = { ...a, title: 'Greenhouse heater trips every night' }
-    expect(mergePairs(NODE, fileOf([retitled, b]), { ctx: CTX, merges }).map((p) => p.key)).toEqual([key])
+    expect((await pairsOf(fileOf([retitled, b]), merges)).map((p) => p.key)).toEqual([key])
     // A new summary on the card that stays (one on the card that moves is held by the merge's own sight rule).
     const resummed = { ...a, reply: 'The greenhouse heater trips when the pump starts with it.', replyAt: a.messages[0]!.answer!.at }
-    expect(mergePairs(NODE, fileOf([resummed, b]), { ctx: CTX, merges }).map((p) => p.key)).toEqual([key])
+    expect((await pairsOf(fileOf([resummed, b]), merges)).map((p) => p.key)).toEqual([key])
   })
 
   it('the model answer is read per pair: SURE, UNSURE or DIFFERENT, why, and what he keeps', () => {

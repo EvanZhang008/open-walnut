@@ -34,7 +34,7 @@ import { readTurnBlocks } from '../../lib/card-turn-blocks.js'; import { turnJoi
 import { unpairedOf } from './turn-unpaired.js';
 import { cutEnd } from '../text-cut.js';
 import type { Task } from '../types.js';
-import { answeredHere, applyCloseCard, applyNeedsCard, asksStanding, cardsNow, cardsNowRead, closeKey, closesNow, droppedWhy, lineSlot, needsKey, notOpenReason, unclosed, upAlready, turnLinesNow } from './reply-card-decision.js';
+import { answeredHere, applyCloseCard, applyNeedsCard, asksStanding, cardsNow, cardsNowRead, closesNow, droppedWhy, lineSlot, needsKey, notOpenReason, unclosed, upAlready, turnLinesNow } from './reply-card-decision.js';
 import type { StatusReport } from '../user-status.js';
 import {
   applyThreadLines, PROGRESS_MAX, wroteSinceAnswer,

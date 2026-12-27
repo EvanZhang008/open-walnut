@@ -23,7 +23,6 @@ import type { ReplyThread } from './reply-thread.js';
  * (reply-thread-index.ts ReplyRow) typed as a thread that is not named here.
  */
 export const ROW_LINE_FIELDS = ['thread', 'wrote'] as const;
-export type RowLineField = typeof ROW_LINE_FIELDS[number];
 
 /**
  * One held row's lines: its message id and the fields it has now. `tools`: the row is a tool row.

@@ -92,7 +92,7 @@ import { openingStartsAt, openingsAlone } from './card-open-inline.js';
 import { fewWords, LINE_STATES, olderState } from './card-line-words.js';
 import { CONTINUES_MAX, requestPlaces, requestTitled, saidPlaces } from './card-said-places.js';
 import { addTailLines, mergeLine, namedTwice, onePerThread, setParts, type LineRead, type TailLine } from './card-merge-line.js';
-import type { CardFault, CardRead, CardReadOptions, CardTag, CardUnread } from './card-tag-types.js';
+import type { CardRead, CardReadOptions, CardTag, CardUnread } from './card-tag-types.js';
 
 export type { CardFault, CardRead, CardReadOptions, CardTag, CardUnread } from './card-tag-types.js';
 export { CONTINUES_MAX };

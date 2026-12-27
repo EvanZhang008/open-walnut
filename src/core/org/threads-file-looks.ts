@@ -30,21 +30,12 @@ const lookFreshMs = (): number => override ?? envMs() ?? (TEST_PROCESS ? 0 : LOO
 /** When each node's file was last found as the database holds it (unchanged, or read back in). */
 const lookedAt = new Map<string, number>()
 let listed: { at: number; nodes: string[] } | null = null
-const stats = { looked: 0, recent: 0 }
 
-/** recentLook's answer without counting it: a read's prefetch asking which files it need not stat (threads-sync.ts). */
-export function lookIsRecent(node: string, now = Date.now()): boolean {
+/** A look at `node`'s file made recently enough for a read to take it (threads-sync.ts). */
+export function recentLook(node: string, now = Date.now()): boolean {
   const at = lookedAt.get(node)
   const window = lookFreshMs()
   return at !== undefined && window > 0 && now - at >= 0 && now - at < window
-}
-
-/** A look at `node`'s file made recently enough for a read to take it (counted either way). */
-export function recentLook(node: string, now = Date.now()): boolean {
-  const recent = lookIsRecent(node, now)
-  if (recent) stats.recent++
-  else stats.looked++
-  return recent
 }
 
 /** `node`'s file was found as the database holds it, by a look that started at `at`. */
@@ -68,8 +59,6 @@ export function forgetLooks(): void {
   listed = null
 }
 
-/** For tests: how many reads looked at a node's file, and how many took a recent look instead. */
-export const _threadFileLooksForTesting = (): Readonly<typeof stats> => ({ ...stats })
 /** For tests: the window (undefined: the default, off in tests); every look forgotten. */
 export function _setThreadFileLookFreshForTesting(ms?: number): void {
   override = ms

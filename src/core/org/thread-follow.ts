@@ -30,7 +30,7 @@ import { isRowId } from '../session-queue-store.js';
 import type { Task } from '../types.js';
 import { projectOrInbox, sameProject } from '../inbox-project.js';
 import { leadsAlso, orgDisplayTitle, pickLead, pickMain, successorOf } from './org-tree.js';
-import { isOpen, threadIdNow, type MoveEnd, type OrgThread, type ThreadMoveKind, type ThreadWriter } from './threads-model.js';
+import { isOpen, type MoveEnd, type OrgThread, type ThreadMoveKind, type ThreadWriter } from './threads-model.js';
 import { keepsThreads, threadsOnNow } from './keeps-threads.js';
 import { marksOnly } from '../../lib/threads-change.js';
 
@@ -391,7 +391,7 @@ const DEBOUNCE_MS = 5_000;
 const SCAN_MS = 10 * 60_000;
 
 /** The running follow loop's test seams (startThreadFollow), null while none runs. */
-let loopSeams: { settle: () => Promise<void>; hold: () => () => void } | null = null;
+let loopSeams: { settle: () => Promise<void> } | null = null;
 
 /**
  * Tests: run the follow loop's waiting pass now and resolve once no pass waits or runs, so a test
@@ -400,14 +400,6 @@ let loopSeams: { settle: () => Promise<void>; hold: () => () => void } | null = 
  */
 export async function settleThreadFollowForTest(): Promise<void> {
   await loopSeams?.settle();
-}
-
-/**
- * Tests: the follow loop starts no pass until the returned release (a pass asked for meanwhile runs
- * then), so a test's own hand-off is not raced by the pass its change set off.
- */
-export function holdThreadFollowForTest(): () => void {
-  return loopSeams?.hold() ?? (() => {});
 }
 
 /**
@@ -423,14 +415,10 @@ export function startThreadFollow(opts: { debounceMs?: number; firstMs?: number 
   let again = false;
   /** The pass running now (settleThreadFollowForTest waits for it). */
   let current: Promise<void> | null = null;
-  /** Holds of a test (holdThreadFollowForTest), and whether a pass was asked for under them. */
-  let held = 0;
-  let heldPass = false;
   const debounce = opts.debounceMs ?? DEBOUNCE_MS;
   const nodeKeys = new Map<string, string>();
   const pass = async (): Promise<void> => {
     if (stopped) return;
-    if (held > 0) { heldPass = true; return; }
     if (running) { again = true; return; }
     running = true;
     current = (async () => {
@@ -491,19 +479,10 @@ export function startThreadFollow(opts: { debounceMs?: number; firstMs?: number 
     settle: async (): Promise<void> => {
       // A pass a change asked for meanwhile is run too; a bounded number of rounds, as settleUserStatusSync.
       for (let i = 0; i < 8; i++) {
-        if (timer && held === 0) { clearTimeout(timer); timer = null; void pass(); }
+        if (timer) { clearTimeout(timer); timer = null; void pass(); }
         if (current) { await current; continue; }
-        if (!timer || held > 0) return;
+        if (!timer) return;
       }
-    },
-    hold: (): (() => void) => {
-      held++;
-      let done = false;
-      return () => {
-        if (done) return;
-        done = true;
-        if (--held === 0 && heldPass) { heldPass = false; schedule(); }
-      };
     },
   };
   loopSeams = seams;

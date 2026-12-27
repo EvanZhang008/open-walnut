@@ -6,7 +6,7 @@
  * pick after it, and one he took back before it went (thread-take-back.ts). No pick is kept where he answered in words of
  * his own, or another task answered for him. Pure.
  */
-import { choicesIn, choicesOf, type AskChoice, type Picked } from './thread-ask-choices.js';
+import { choicesIn, choicesOf, type Picked } from './thread-ask-choices.js';
 import { BOARD_CHOICE_REF, holdsHeld, liveHeld, markOf, type HeldKind } from './held-marks.js';
 import { personsReply } from './thread-answer-facts.js';
 import { optionOf, pickOf, type RepickThread } from './thread-repick.js';

@@ -12,10 +12,9 @@
  *  - a test that waits (vi.waitFor) for a moved thread to arrive and then reads the source's side or
  *    a move's note (`movedTo`, `?closed=1`, `pendingStatusNote(`) settles the loop between the two
  *    (settleThreadFollowForTest);
- *  - (until 2026-12-22) a test that listed tasks on a thread and then handed a request on held the
- *    loop (holdThreadFollowForTest). Since Walnut moves no thread after its work (a listing or a
- *    hand-off moves nothing: thread-follow.ts planThreadFollows), there is no move left to race, and
- *    such a test settles the pass to show the thread stays.
+ *  - a test that lists tasks on a thread and then hands a request on settles the pass to show the
+ *    thread stays: Walnut moves no thread after its work (thread-follow.ts planThreadFollows), so
+ *    since 2026-12-22 there is no move left to race.
  */
 import { describe, expect, it } from 'vitest'
 import { execFileSync } from 'node:child_process'
@@ -77,6 +76,6 @@ describe('a thread move is read whole, and a hand-off is not raced by the follow
         ...movesReadByTheirCopy(src).map((l) => `${f}:${l}: settle the follow loop before reading the move's later steps`),
       ]
     })
-    expect(found, 'src/core/org/thread-follow.ts settleThreadFollowForTest / holdThreadFollowForTest').toEqual([])
+    expect(found, 'src/core/org/thread-follow.ts settleThreadFollowForTest').toEqual([])
   })
 })

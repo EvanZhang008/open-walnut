@@ -28,7 +28,7 @@ import { inReplyTurn, type ReplyTurn } from './thread-question.js';
 import { splitOutRun } from './thread-join-check.js';
 import { apartOutTo } from './reply-thread.js';
 import { apartOwnCardFlag } from './reply-card-apart-switch.js';
-import { ThreadError, withoutJoin, type OrgThread, type ThreadApartOut, type ThreadMessage, type ThreadsFile, type ThreadWriter } from './threads-model.js';
+import { withoutJoin, type OrgThread, type ThreadApartOut, type ThreadMessage, type ThreadsFile, type ThreadWriter } from './threads-model.js';
 import type { LetterLang } from '../human-inbox/walnut-letters/languages.js';
 import type { CardTag } from '../../lib/card-tag.js';
 import type { LineRefusal } from './reply-card-told.js';

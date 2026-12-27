@@ -40,7 +40,7 @@ import { answersOf, askWords, FOLDABLE_SOURCES, sameAskReworded, sameAskText, wi
 import { memoryOf, statusDecision } from '../ask-decision.js';
 import { threadAskText, type ThreadAskedIn } from './thread-view.js';
 import type { OrgThread, ThreadAskOwner } from './threads-model.js';
-import { askTasksById, asksOnThread, heldCandidate, subjectPairs, type CarriedResult } from './thread-subject-pairs.js';
+import { askTasksById, asksOnThread, subjectPairs, type CarriedResult } from './thread-subject-pairs.js';
 import { clockAt, type ViewClock } from './view-clock.js';
 import { matchIdRef } from '../../lib/id-ref.js';
 
@@ -193,13 +193,9 @@ export function threadAskedIn(
 /**
  * The node's threads as he reads them: one in needs whose decision a task already asks, and a
  * result a linked task's own thread holds (thread-subject-pairs.ts), read `pending` with that task (`askedIn`);
- * every other thread as stored. Pure.
+ * every other thread as stored. `carried`: the results of tasks below listed above the node
+ * (thread-subject-pairs.ts carriedResults, `carry` only). Pure.
  */
-export function withAskPointers<T extends OrgThread>(node: AreaScoped, threads: readonly T[], tasks: readonly AskTask[], facts: AskPointerFacts = {}): Array<T & { askedIn?: ThreadAskedIn }> {
-  return askPointerView(node, threads, tasks, facts).threads;
-}
-
-/** withAskPointers, with the results of tasks below listed above the node (thread-subject-pairs.ts carriedResults, `carry` only). Pure. */
 export function askPointerView<T extends OrgThread>(node: AreaScoped, threads: readonly T[], tasks: readonly AskTask[], facts: AskPointerFacts = {}): { threads: Array<T & { askedIn?: ThreadAskedIn }>; carried: CarriedResult[] } {
   const byId = askTasksById(tasks);
   const { held, carried } = subjectPairs(node, threads, byId, facts);
@@ -219,32 +215,6 @@ export function pointerTaskIds(threads: readonly Pick<OrgThread, 'closed' | 'sta
     for (const id of t.tasks ?? []) ids.add(id);
   }
   return ids;
-}
-
-/**
- * What the pointers of these threads read of the tasks, as one string: a cache of counts built
- * with withAskPointers is current only while this is unchanged (a linked task completing or asking
- * another decision changes it, no thread write needed).
- */
-export function askPointerSignature(threads: readonly OrgThread[], tasks: readonly AskTask[], facts: AskPointerFacts = {}): string {
-  const ids = pointerTaskIds(threads);
-  // A result held by a task's own thread reads its linked tasks too (thread-subject-pairs.ts).
-  const now = facts.nowMs ?? Date.now();
-  const results = threads.filter((t) => heldCandidate(t, now));
-  for (const t of results) for (const id of t.tasks ?? []) ids.add(id);
-  // With `carry`, a result below may answer any open thread of the node that names a task.
-  if (facts.carry) for (const t of threads) if (!t.closed && t.state !== 'needs') for (const id of t.tasks ?? []) ids.add(id);
-  if (!ids.size) return '';
-  const byId = tasksByIdOf(tasks);
-  // A task under a linked one that asks him on a thread of its own now may hold a result too (ownThreadTasks).
-  const below = results.length || facts.carry ? tasks.filter(asksOnThread).map((x) => `${x.id}:${x.parent_task_id ?? ''}/${x.user_status?.ask ?? ''}`).sort().join('\n+') : '';
-  return [...ids].sort().map((id) => {
-    const x = byId.get(id);
-    const s = x?.user_status;
-    const settled = answersOf(x).map((a) => `${a.key}@${a.at}${a.withdrawn ? '!' : ''}`).join(',') + `|${(x?.asks_withdrawn ?? []).map((w) => w.at).join(',')}`;
-    const memory = x ? memoryOf(x.status_report) : null;
-    return `${id}:${x ? `${x.phase ?? ''}/${x.status ?? ''}/${s?.state ?? ''}/${s?.source ?? ''}/${decisionOf(x) ?? ''}/${s?.ask ?? ''}/${x.router_area_id ?? ''}/${settled}/${memory?.id ?? ''}@${memory?.at ?? ''}/${facts.personAt?.(id) ?? ''}` : '-'}`;
-  }).join('\n') + (below ? `\n+${below}` : '');
 }
 
 /**

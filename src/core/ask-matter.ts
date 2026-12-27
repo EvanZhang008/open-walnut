@@ -6,7 +6,7 @@
  * same-ask fold compares words inside one team, so neither saw the other.
  *
  * A matter key is an id a person tells two of them apart by (`TKT-1101`, `ENG-12`, a ticket's
- * UUID): a task's own link tags of those kinds (matterKeysOfTask) and its id, and any such key of
+ * UUID): a task's own link tags of those kinds (allMatterKeysOfTask) and its id, and any such key of
  * an open task named in an ask's words (matterKeysInText): an ask naming the task that asks it
  * points at that ask. A task holding many of them (a triage leader that
  * tracks every ticket) has no matter of its own: only the keys its ask names count for it. Pure.
@@ -55,12 +55,6 @@ export function allMatterKeysOfTask(task: Pick<Task, 'tags'>): string[] {
   return [...out];
 }
 
-/** The matter a task is about: its keys, or none when it tracks more than MAX_OWN_MATTERS. */
-export function matterKeysOfTask(task: Pick<Task, 'tags'>): string[] {
-  const keys = allMatterKeysOfTask(task);
-  return keys.length <= MAX_OWN_MATTERS ? keys : [];
-}
-
 /** Keys as they are asked for: whether there is any (`size` may count a key twice), and whether one is among them. */
 export interface KeySet { readonly size: number; has(key: string): boolean }
 
@@ -95,7 +89,7 @@ function rowKeys(t: Task): readonly string[] {
   if (Object.isFrozen(t)) keysOfRow.set(t, keys);
   return keys;
 }
-/** matterKeysOfTask, from the kept keys. */
+/** The matter a task is about, from the kept keys: none when it tracks more than MAX_OWN_MATTERS. */
 const ownRowKeys = (t: Task): readonly string[] => { const keys = rowKeys(t); return keys.length <= MAX_OWN_MATTERS ? keys : NO_KEYS; };
 
 let keptIdKeys: { shape: number; ids: ReadonlySet<string> } | null = null;

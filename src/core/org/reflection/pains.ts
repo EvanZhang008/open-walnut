@@ -86,7 +86,6 @@ export interface PainEntry {
  * reflection audit (`by`: who runs it).
  */
 export type PainGuard = { kind: 'external'; host?: string; repo?: string; how?: string } | { kind: 'audit'; by?: string };
-export interface PainFile { schemaVersion: 1; nodeId: string; nodeName: string; updatedAt: string; entries: PainEntry[] }
 
 /** One guard test's last run (scripts/pain-guards.mjs). */
 /** ci_only: a browser spec, which only CI's browser jobs run. */

@@ -40,7 +40,7 @@ import { _dropNodeThreadsForTesting, childrenByParent, completeStatusFacts, read
 import { askKey, FOLDABLE_SOURCES } from '../../src/core/same-ask.js'
 import { noteStandingSwitches } from '../../src/core/sessions/standing-asks.js'
 import { bindDecisionOwnerNow } from '../../src/core/decision-owner.js'
-import { cardDecisionId } from '../../src/core/org/card-decision.js'
+import { cardDecision } from '../../src/core/org/card-decision.js'
 import { keepThreadDecisions } from '../../src/core/org/thread-popup-rules.js'
 import type { OrgThread, ThreadMessage } from '../../src/core/org/threads-model.js'
 import type { Task } from '../../src/core/types.js'
@@ -150,7 +150,7 @@ describe('a fold under a decision its holder carries on a needs thread', () => {
   for (const [name, mate] of Object.entries(TEAMMATES)) {
     it(`${name}: the report asked it first; reworded on the thread under its id, it stays folded, and his answer there settles it`, async () => {
       let tasks = await foldedFirst(name, EN)
-      // The card line put it on its thread under the report's id (cardDecisionId), the report asks nothing of its own now.
+      // The card line put it on its thread under the report's id (cardDecision), the report asks nothing of its own now.
       tasks = swap(tasks, (t) => moved(t, EN.ask))
       holderThreads(thread(TH, { state: 'needs', ask: EN.onThread, askId: D }))
       tasks = await settle(tasks, NOW + 60_000, mate.facts?.(EN.ask))
@@ -209,8 +209,8 @@ describe('a fold under a decision its holder carries on a needs thread', () => {
         noteStandingSwitches(false)
         let tasks = await foldedFirst(name, { ask: first, onThread: first, other: second })
         tasks = swap(tasks, (t) => moved(t, first))
-        // The card line's id for it: a new decision, never the report's (cardDecisionId).
-        const id = cardDecisionId(undefined, { ask: second }, of(tasks, 'holder').status_report)
+        // The card line's id for it: a new decision, never the report's (cardDecision).
+        const id = cardDecision(undefined, { ask: second }, of(tasks, 'holder').status_report).id
         expect(id).not.toBe(D)
         for (const askId of [id, undefined]) {
           holderThreads(thread(TH, { state: 'needs', ask: second, ...(askId ? { askId } : {}) }))

@@ -37,7 +37,6 @@ import { buildWalnutMessage } from '../peers/walnut-message-tag.js';
 import { WORDS_ON_NO_CARD, type CardRead, type CardTag } from '../../lib/card-tag.js';
 import { LATER_WORDS_ON_NO_CARD } from '../../lib/card-merge-line.js';
 import { closeKey, needsKey } from './reply-card-decision.js';
-import { THREAD_REPLY_MAX } from './threads-model.js';
 import { clause } from '../../utils/format.js';
 import { joinWords } from './thread-agent-files-switch.js';
 import { underNow } from './thread-under.js';
@@ -213,7 +212,7 @@ export const LINE_TOLD_TEXTS = {
   /** A close on his words (state done with words) the store refused (reply-card-decision.ts applyCloseCard). */
   close: (thread: string, why: string) => `${thread} was not closed. ${period(why)}${/\buser_words\b/.test(why) ? ' In a card line user_words is words="...".' : ''} Give it a line with its own state, or its line again with words="..." quoting him exactly.`,
   needs: (thread: string, why: string) => `the decision on ${thread} was not put to him. ${period(why)}${/\buser_kind\b/.test(why) ? ' In a card line user_kind is kind="..." and user_kind_why is why="...".' : ''}${/\boptions\b/.test(why) ? ' In a card line they are options="first; second", 1 to 5, the one you recommend first.' : ''} Its card line again, with that fixed.`,
-  /** A line's under="..." the store refused (thread-under.ts underRefusal: the switch, or the layer's own rules). */
+  /** A line's under="..." the store refused (thread-layers.ts branchFor). */
   under: (thread: string, why: string) => `${thread} was not put under another thread: ${period(why)} Give it a line with its own state, or under="th-..." naming an open thread.`,
 } as const;
 

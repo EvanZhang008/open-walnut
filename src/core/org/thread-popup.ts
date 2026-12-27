@@ -80,31 +80,11 @@ export function viewersOf(owner: Task, byId: ReadonlyMap<string, Task>, places: 
   return out;
 }
 
-/** The open tasks that keep Threads and whose threads `viewerId` reads; `among`: only these ids (the ones holding threads). Pure. */
-export function ownersBelow(viewerId: string, all: readonly Task[], places: OrgPlaces | null, among?: ReadonlySet<string>): Task[] {
-  return keepersBelow(viewerId, all, places, among).filter(openTask);
-}
-
 /** The tasks that keep Threads whose threads `viewerId` reads, the completed ones too (readForAbove picks which are read). Pure. */
 export function keepersBelow(viewerId: string, all: readonly Task[], places: OrgPlaces | null, among?: ReadonlySet<string>, known?: ReadonlyMap<string, Task>): Task[] {
   const byId = known ?? tasksByIdOf(all);
   const pool = among ? [...among].map((id) => byId.get(id)).filter((t): t is Task => !!t) : all;
   return pool.filter((t) => t.id !== viewerId && keepsThreads(t) && viewersOf(t, byId, places).has(viewerId));
-}
-
-/**
- * The open tasks that keep Threads around `taskId`: those that read its threads (viewersOf, nearest
- * first), then those whose threads it reads (ownersBelow). The tree a merge_into reaches
- * (thread-tree-merge.ts); `among`: only these ids (the ones holding threads).
- */
-export async function threadTreeOf(taskId: string, among?: ReadonlySet<string>): Promise<Task[]> {
-  const c = await context();
-  const self = c.byId.get(taskId);
-  if (!self) return [];
-  const above = [...viewersOf(self, c.byId, c.places)].map((id) => c.byId.get(id))
-    .filter((t): t is Task => !!t && (!among || among.has(t.id)) && keepsThreads(t) && openTask(t));
-  const seen = new Set(above.map((t) => t.id));
-  return [...above, ...ownersBelow(taskId, c.all, c.places, among).filter((t) => !seen.has(t.id))];
 }
 
 /**
@@ -380,7 +360,7 @@ export async function findThreadOwner(viewerId: string, threadId: string, reach:
     if (t) return { node: owner.id, task: owner, thread: t };
   }
   // A result it carries (thread-subject-pairs.ts) lives on a task its own open threads name, often a
-  // completed one ownersBelow leaves out: those few files before a read of every node.
+  // completed one: those few files before a read of every node.
   const named = new Set((await store.readThreads(viewerId)).threads.flatMap((x) => (x.closed ? [] : x.tasks ?? [])));
   for (const id of named) {
     if (tried.has(id) || id === viewerId || !holders.has(id)) continue;

@@ -98,7 +98,7 @@ describe('no list draws a thread inside another thread\'s card', () => {
   })
 
   it('the parent of a thread is read in one place: the line and the Tree', () => {
-    const readers = files.filter((f) => /\b(threadParents|parentLines|moveTargets)\b/.test(codeOf(read(f))))
+    const readers = files.filter((f) => /\b(threadParents|parentLines)\b/.test(codeOf(read(f))))
     expect(readers.sort()).toEqual([...PARENT_READERS].sort())
   })
 

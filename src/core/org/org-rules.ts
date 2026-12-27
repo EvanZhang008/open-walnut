@@ -165,4 +165,3 @@ export function readableItems(list: readonly OrgRuleItem[]): { items: OrgRuleIte
   return { items, over };
 }
 
-export const orgRulesEmpty = (doc: OrgRulesDoc): boolean => !doc.rules.length && !doc.memory.length;

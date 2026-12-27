@@ -15,7 +15,7 @@
 import type { OrgThread, ThreadsFile, ThreadWriter } from './threads-model.js';
 import { clipTo as clip } from './thread-answer-max.js';
 import type { HisHeldWords } from './held-his-words.js';
-import { heldThreadId, holdsHeld, openHeldThread, settleHeldThread, type HeldOutcome } from './held-thread-model.js';
+import { heldThreadId, holdsHeld, openHeldThread, type HeldOutcome } from './held-thread-model.js';
 import { BOARD_CHOICE_REF } from './held-marks.js';
 import type { ThreadChoice } from './thread-mark-types.js';
 export type { ThreadChoice } from './thread-mark-types.js';
@@ -110,7 +110,3 @@ export function choiceHisWords(board: string, id: string, answer: { option: stri
 /** Names his answer in words, so its message is filed once and found again (its session is stamped once it is delivered). Pure. */
 export const choiceWordsKey = (board: string, id: string, at: string): string => `${choiceThreadId(board, id)}:${at}`;
 
-/** The choice no longer waits on him: its thread says how it ended (held-thread-model.ts settleHeldThread; with his own words, held-his-words.ts). */
-export function settleChoiceThread(file: ThreadsFile, threadId: string, outcome: ChoiceOutcome, at: string): { file: ThreadsFile; thread: OrgThread } | null {
-  return settleHeldThread(file, threadId, 'choice', outcome, at);
-}

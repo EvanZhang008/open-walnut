@@ -172,8 +172,6 @@ export const AVATAR_CHARACTERS: readonly Character[] = [
 
 const BY_ID = new Map(AVATAR_CHARACTERS.map((c) => [c.id, c]));
 
-export function avatarCharacter(id: string): Character | undefined { return BY_ID.get(id); }
-
 function blobPath(): string {
   const kt = 0.6, kb = 0.78, { ry } = B;
   return `M${cx} ${n(cy - ry)}`

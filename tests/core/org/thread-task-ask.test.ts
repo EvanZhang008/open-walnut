@@ -9,13 +9,16 @@
  * results. Chinese test data is written with \u escapes (the two titles of his 2026-11-24 report).
  */
 import { describe, it, expect } from 'vitest'
-import { askOwnerKept, askOwnerOf, askOwnerTask, askPointerSignature, sameThreadDecision, threadAskedIn, withAskPointers } from '../../../src/core/org/thread-task-ask.js'
+import { askOwnerKept, askOwnerOf, askOwnerTask, askPointerView, sameThreadDecision, threadAskedIn } from '../../../src/core/org/thread-task-ask.js'
 import { ownThreadTaskIds } from '../../../src/core/org/thread-subject-pairs.js'
 import { askKey } from '../../../src/core/same-ask.js'
 import { shownToHim, threadOverdue, watchingOf } from '../../../src/core/org/thread-view.js'
 import { threadCounts } from '../../../src/core/org/thread-groups.js'
 import type { OrgThread } from '../../../src/core/org/threads-model.js'
 import type { Task } from '../../../src/core/types.js'
+
+/** The node's threads as he reads them (askPointerView). */
+const withAskPointers = (...args: Parameters<typeof askPointerView>) => askPointerView(...args).threads
 
 const NOW = Date.parse('2026-11-15T12:00:00Z')
 const iso = (hoursAgo: number) => new Date(NOW - hoursAgo * 3600_000).toISOString()
@@ -218,11 +221,6 @@ describe('owner: a decision settled there stays settled', () => {
     expect(threadAskedIn(unlike, NODE, byId(t), { nowMs: NOW })).toBeNull()
     expect(withAskPointers(NODE, [unlike], [t], { nowMs: NOW })[0].state).toBe('needs')
   })
-
-  it('the signature moves when an answer is recorded or taken back', () => {
-    const a = askPointerSignature([unlike], [settled()])
-    expect(askPointerSignature([unlike], [settled({ ask_answered: answer() } as Partial<Task>)])).not.toBe(a)
-  })
 })
 
 describe('his own word in the task after it asked: settled there, never asked again', () => {
@@ -283,10 +281,6 @@ describe('his own word in the task after it asked: settled there, never asked ag
       expect(threadAskedIn(linked, NODE, byId(other), wrote(iso(1))), source).toBeNull()
     }
   })
-
-  it('the signature moves with his word', () => {
-    expect(askPointerSignature([named], [stopped(lastAsk)], wrote(iso(2)))).not.toBe(askPointerSignature([named], [stopped(lastAsk)], { nowMs: NOW }))
-  })
 })
 
 describe('the owner over a write that does not name it again (askOwnerKept)', () => {
@@ -334,15 +328,6 @@ describe('the read every surface shares', () => {
   it('no overdue ask on the pointer: the task asking it is checked on its own clock', () => {
     expect(threadOverdue(thread(), NOW)?.why).toBe('needs')
     expect(threadOverdue(withAskPointers(NODE, [thread()], [task('t-owner')])[0], NOW)).toBeNull()
-  })
-
-  it('the signature moves with what a pointer reads of its tasks, so a cached count is never stale', () => {
-    const a = askPointerSignature([thread()], [task('t-owner')])
-    expect(askPointerSignature([thread()], [task('t-owner', { phase: 'COMPLETE' })])).not.toBe(a)
-    expect(askPointerSignature([thread()], [task('t-owner', { user_status: { state: 'needs', source: 'session', ask: REVIEW_ASK, decision: { id: 'ask-cccccc', key: 'k' } } } as Partial<Task>)])).not.toBe(a)
-    expect(askPointerSignature([thread()], [task('t-owner'), task('t-unrelated', { phase: 'COMPLETE' })])).toBe(a)
-    // In progress: nothing of it is for him, so nothing is read. (A result reads its linked tasks: heldResults.)
-    expect(askPointerSignature([thread({ state: 'working' })], [task('t-owner')])).toBe('')
   })
 })
 
@@ -442,14 +427,5 @@ describe('a result waiting to be read, beside the card of the task it was handed
     // The subtask's thread holds the lead's result too.
     const out = withAskPointers(NODE, [result()], tasks, { nowMs: NOW, threadsOf: (id: string) => (id === 't-sub' ? [pick()] : undefined) })
     expect(out[0].askedIn).toMatchObject({ task: 't-sub', via: 'thread' })
-  })
-
-  it('the count cache follows the tasks a result is linked to', () => {
-    const done = result()
-    expect(askPointerSignature([done], [asker('t-owner')], { nowMs: NOW })).not.toBe('')
-    expect(askPointerSignature([done], [asker('t-owner')], { nowMs: NOW })).not.toBe(askPointerSignature([done], [quiet()], { nowMs: NOW }))
-    // A task under the linked one starts asking.
-    const sub = (t: Task) => ({ ...t, parent_task_id: 't-owner' }) as Task
-    expect(askPointerSignature([done], [quiet(), sub(asker('t-sub'))], { nowMs: NOW })).not.toBe(askPointerSignature([done], [quiet(), sub(quiet('t-sub'))], { nowMs: NOW }))
   })
 })

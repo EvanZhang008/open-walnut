@@ -6,7 +6,5 @@
 import { experimentCache } from '../experimental-cache.js';
 
 const flag = experimentCache('threads_request_readable');
-export const threadsReadableOn = flag.on;
 export const threadsReadableNow = flag.now;
 export const setThreadsReadable = flag.set;
-export const forgetThreadsReadable = flag.forget;

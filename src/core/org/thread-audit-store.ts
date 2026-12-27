@@ -83,7 +83,6 @@ export function keptApart(j: Pick<JudgedPair, 'apart'> | undefined, eitherSig: s
 export interface AuditFile { version: 1; nodes: Record<string, NodeAudit>; days: Record<string, Record<string, DayCounts>> }
 
 export const auditFilePath = (): string => path.join(WALNUT_HOME, 'org', 'thread-audit.json');
-const emptyFile = (): AuditFile => ({ version: 1, nodes: {}, days: {} });
 export const emptyNode = (): NodeAudit => ({ told: {}, judged: {} });
 
 /** The fields of a node only the retired thread check read: dropped on read, so a write leaves them out. */
@@ -137,7 +136,7 @@ export function trimAudit(file: AuditFile, now: number): AuditFile {
 }
 
 /** One read of the Done check: its lines' classes, its milliseconds, and how it ended. */
-interface DoneRead { kinds: readonly string[]; ms: number; late?: boolean; timedOut?: boolean }
+interface DoneRead { kinds: readonly string[]; ms: number; timedOut?: boolean }
 
 /** `row` with one more read of the Done check counted. Pure. */
 function withDoneRead(row: DayCounts | undefined, r: DoneRead): DayCounts {
@@ -147,14 +146,6 @@ function withDoneRead(row: DayCounts | undefined, r: DoneRead): DayCounts {
   const next: DayCounts = { ...base, done, doneMs: (base.doneMs ?? 0) + r.ms };
   if (r.timedOut) next.doneTimedOut = (base.doneTimedOut ?? 0) + 1;
   return next;
-}
-
-/**
- * The file with one read of the Done check on its node's day row: one count per line by its class,
- * and the read counted as late (its verdict after the Stop check) or timed out (no answer by its cap). Pure.
- */
-export function recordDoneReads(file: AuditFile, taskId: string, kinds: readonly string[], ms: number, now: number, how: { timedOut?: boolean } = {}): AuditFile {
-  return trimAudit(withDoneReads(file, new Map([[doneKey(dayOf(now), taskId), [{ kinds, ms, ...how }]]])), now);
 }
 
 // ── The Done check's reads, gathered between writes ──

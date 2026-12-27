@@ -31,5 +31,3 @@ export function turnCardsRead(taskId: string): Record<string, number> | undefine
   return counts?.size ? Object.fromEntries(counts) : undefined;
 }
 
-/** Tests only. */
-export function forgetTurnCardsRead(): void { read.clear(); }

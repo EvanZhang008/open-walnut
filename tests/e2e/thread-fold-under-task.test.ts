@@ -6,7 +6,7 @@
  *
  *   Orchard VP (his request, its result in, naming the task) ─ "Ten panel designs" (Threads on, its card asks him)
  *
- * The VP's result waits behind the task's card (thread-task-ask.ts heldResults) on every surface
+ * The VP's result waits behind the task's card (thread-subject-pairs.ts subjectPairs) on every surface
  * that reads it: GET .../threads (`shown`, `counted`, `shown_count`), GET .../threads/:id, the
  * Board's thread states and the VP's `user_status.threads`. While the task asks, only its card is
  * in his sight; once he answers there, nothing of the subject is, until the VP writes its card

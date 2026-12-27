@@ -17,7 +17,7 @@ import type { BoardFile } from '../boards/board-store.js';
 import type { WholeDoor } from './card-whole.js';
 import type { OrgThread } from './threads-model.js';
 import type { NodeAudit } from './thread-audit-store.js';
-import type { OwedCard, OwedDoor, OwedEntry, OwedPass } from './card-owed.js';
+import type { OwedCard, OwedDoor, OwedEntry } from './card-owed.js';
 import { normalizeAskRead, type AskReadMark } from './ask-read-mark.js';
 
 /** `<task>/<id>`: a thread or a choice. */

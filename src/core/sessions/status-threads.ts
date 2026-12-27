@@ -41,7 +41,7 @@ import { answerSteps } from './status-thread-pre.js';
 import { CARD_KEEPS_LINE, cardPart } from './status-thread-card.js';
 import { ASKED_MARK, askedRule, noteLineAsks, REFUSED_RULE, refusedMark } from './status-thread-asked.js';
 // The line-to-write rule lives in status-thread-line.ts; its names stay importable from here.
-import type { OwnThreadWrite, OwnWriteRefused, OwnWritesOut } from '../org/threads-store.js';
+import type { OwnThreadWrite, OwnWritesOut } from '../org/threads-store.js';
 import type { TurnBound } from '../org/reply-card-op.js';
 import type { SaidLine } from '../org/reply-said.js';
 import type { SaidRefusal } from '../org/thread-requests-said.js';

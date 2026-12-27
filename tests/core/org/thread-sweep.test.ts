@@ -6,7 +6,7 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { setChoiceReadsRead, setHoldingAckRead, setReadsNothingRead, type ViewMessage } from '../../../src/core/org/thread-view'
-import { SWEEP_ID, ackBeforeLabel, olderAcks, olderWords, sweepCount, sweepUnseen, sweepWords, unseenAt, type SweepCard, type SweepThread } from '../../../src/core/org/thread-sweep'
+import { SWEEP_ID, ackBeforeLabel, olderAcks, olderWords, sweepCount, sweepUnseen, sweepWords, type SweepCard, type SweepThread } from '../../../src/core/org/thread-sweep'
 
 /** threads_holding_ack came on long before every word below. */
 const HOLDING_SINCE = '2026-11-01T00:00:00.000Z'
@@ -41,7 +41,10 @@ const bothAnswers = () => thread('answered', [
 /** A card waiting on his decision whose question is its summary: nothing on it to acknowledge. */
 const decision = () => thread('needs', [ask('tm-00000000a006', OLD_Q, 'Plan the greenhouse heater for winter')], { reply: 'Gas or electric for the greenhouse heater?', replyAt: OLD_A, replyIs: 'reply', needsAt: OLD_A } as Partial<SweepThread>)
 
-describe('unseenAt', () => {
+/** When he could first see the newest words on a card he has not read. */
+const unseenAt = (t: SweepThread, now: number) => sweepUnseen(t, now).map((u) => u.seen).sort().at(-1) ?? null
+
+describe('what is unseen on a card, and since when', () => {
   it('names the experiment', () => { expect(SWEEP_ID).toBe('threads_sweep') })
 
   it('is the time of the newest unread answer, and null when every answer is read', () => {

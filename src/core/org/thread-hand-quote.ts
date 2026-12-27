@@ -99,17 +99,12 @@ export interface QuoteMatch { thread: OrgThread; messages: string[] }
  * caller, closed ones too (their answers say when it last spoke). `target`: the task the work goes
  * to; a thread that lists it already is left out. Pure: the lead replays it on real rows.
  */
-function quotedMatches(input: { threads: readonly OrgThread[]; text: string; nowMs: number; target: string }): QuoteMatch[] {
+export function quotedMatches(input: { threads: readonly OrgThread[]; text: string; nowMs: number; target: string }): QuoteMatch[] {
   const hay = quoteTokens(input.text);
   return awaitingMessages(input.threads, input.nowMs)
     .filter(({ thread }) => !(thread.tasks ?? []).includes(input.target))
     .map(({ thread, messages }) => ({ thread, messages: messages.filter((m) => quotesMessage(hay, m)).map((m) => m.id) }))
     .filter((x) => x.messages.length);
-}
-
-/** quotedMatches' threads alone. Pure. */
-export function quotedThreads(input: { threads: readonly OrgThread[]; text: string; nowMs: number; target: string }): OrgThread[] {
-  return quotedMatches(input).map((x) => x.thread);
 }
 
 /** quotedMatches now, with the switch read from the config; none with threads_hand_quoted off. */

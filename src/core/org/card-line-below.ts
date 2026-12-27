@@ -27,9 +27,8 @@ import { refusal, type LineRefusal } from './reply-card-told.js';
 import { saysOfHis, writeRequestWords } from './request-words-write.js';
 import type { CardTag } from '../../lib/card-tag.js';
 import { noteLineWrote, type TurnBound } from './reply-card-op.js';
-import { movedAway, threadIdNow, type OrgThread, type ThreadPatch, type ThreadsFile } from './threads-model.js';
-import { closedWhy, closeReply, closesNow, needsPatch, notOpenReason, unclosed } from './reply-card-decision.js';
-import { mergeLineRefused, mergeLineRefusal } from './thread-agent-files-switch.js';
+import { movedAway, threadIdNow, type OrgThread, type ThreadPatch } from './threads-model.js';
+import { closedWhy, closeReply, closesNow, needsPatch, unclosed } from './reply-card-decision.js';
 import { closedByHim, opensForNews } from './thread-closed-by.js';
 import { descriptionOf } from './thread-reply-view.js';
 import { ownPlaces, writeAlso } from './thread-requests-also.js';
@@ -129,7 +128,6 @@ export async function linesForBelow(task: Pick<Task, 'id'>, sessionId: string, c
   const { tellHolder } = await import('./thread-holder-told.js');
   const by = `task:${task.id}` as const;
   const mark = { sid: sessionId, at: opts.at ?? new Date().toISOString() };
-  const now = opts.at ? Date.parse(opts.at) : Date.now();
   const readTo = readBefore(sessionId); // this turn's own reading is noted once its lines are written
   const taken = new Set<CardTag>();
   // What a merge there carried: its words, filed as his answer on the thread it went into, and a decision it carried, written there (as reply-card-merged.ts writeMerges does on this node).

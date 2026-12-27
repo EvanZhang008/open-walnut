@@ -388,27 +388,3 @@ export function parentTarget(line: Pick<ParentLine, 'id' | 'held' | 'siblings'>,
  */
 export const takesThreads = (t: Parameters<typeof isGroupThread>[0] & { closed?: unknown }): boolean => !t.closed || isGroupThread(t) || settledByWalnut(t as Parameters<typeof settledByWalnut>[0]);
 
-/**
- * The parents a thread may move under (the card menu's Move under...): every one that would make no
- * cycle, so never itself or anything below it, and that takes threads (takesThreads); the one it hangs
- * under now whatever it is, as the menu marks it. A thread under another is offered too, with or
- * without threads of its own. The parents come first (they already carry branches), then the other
- * threads, newest change first. Pure.
- */
-export function moveTargets<T extends LayerThread & Parameters<typeof takesThreads>[0]>(all: readonly T[], threadId: string): Array<{ id: string; title: string; named: boolean }> {
-  const own = ownOf(all);
-  const byId = new Map(own.map((t) => [t.id, t] as const));
-  const parents = threadParents(all);
-  const now = parents.get(threadId)?.id;
-  const below = belowOf(layerTree(own), threadId);
-  const may = (id: string): boolean => {
-    const t = byId.get(id);
-    return id !== threadId && !below.has(id) && (id === now || !t || takesThreads(t));
-  };
-  const out = new Map<string, { id: string; title: string; named: boolean }>();
-  for (const p of parents.values()) if (may(p.id)) out.set(p.id, p);
-  const others = own.filter((t) => !t.closed && !out.has(t.id) && may(t.id));
-  others.sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : a.updatedAt > b.updatedAt ? -1 : 0));
-  for (const t of others) out.set(t.id, { id: t.id, title: t.title, named: false });
-  return [...out.values()];
-}

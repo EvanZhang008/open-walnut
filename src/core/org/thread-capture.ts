@@ -15,7 +15,7 @@ import type { Task } from '../types.js';
 import { walnutLetterLanguage } from '../human-inbox/walnut-letters/languages.js';
 import {
   fileMessage, isOpen, lastUserAt, movedAway, SAME_CONVERSATION_MS, newThreadId, newThreadMessageId, reactedSince, sortedThreads,
-  type FileMessageInput, type OrgThread, type ThreadCloseHow, type ThreadDelivery, type ThreadsFile, type ThreadState, type ThreadVia, type ThreadWriter,
+  type FileMessageInput, type OrgThread, type ThreadCloseHow, type ThreadDelivery, type ThreadsFile, type ThreadState, type ThreadWriter,
 } from './threads-model.js';
 import { exchangesOf, snoozedNow, watchedNow, summaryBehindHim, summaryOwed } from './thread-view.js';
 import { keepsThreads, threadsOnNow } from './keeps-threads.js';

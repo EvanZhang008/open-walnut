@@ -13,7 +13,7 @@ import { changedForHimAt, choiceLeftUnread, decidesHere, hasUnreadReply, inOneRe
 import { STATUS5_WORDS } from './status-words.js';
 import { inAcknowledged, isKnown, placedSinceAck, resultOver } from './thread-known.js';
 import { doneGroupShown, doneKind } from './thread-done-kind.js';
-import { atWork, backingNode, nodeWorks, withTasks, workingByTaskOn, type WorkingTasks } from './thread-at-work.js';
+import { atWork, nodeWorks, withTasks, workingByTaskOn, type WorkingTasks } from './thread-at-work.js';
 import { questionOwed, threadStatus, type Status5Thread } from './thread-status5.js';
 import { statusReads } from './reads-nothing.js';
 import { asksDecision, type AskingThread } from './undecided.js';
@@ -30,7 +30,7 @@ export { atWork, backingNode, handedWorkOf, nodeWorks, setHandedWorkRead, setWor
 // A thread's group is its status's group (experiment threads_conversation_status, thread-status5.ts).
 export { setStatusReads } from './reads-nothing.js';
 // Threads under a parent (experiment threads_layers): the one rule of the line a card carries and of the menu's places (thread-layers-view.ts).
-export { branchesDrawn, moveTargets, parentLines, parentTarget, threadParents, type BranchFrom, type BranchVia, type LayerParent, type ParentLine, type ParentTarget, type ThreadBranchOf } from './thread-layers-view.js';
+export { branchesDrawn, parentLines, parentTarget, threadParents, type BranchFrom, type BranchVia, type LayerParent, type ParentLine, type ParentTarget, type ThreadBranchOf } from './thread-layers-view.js';
 
 /**
  * The group a thread is drawn in, in his own words (2026-11-20, the user: "No Need you, Done,

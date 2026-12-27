@@ -22,8 +22,6 @@ import { COMPLETE_CLOSES_MAX, completeCloseFile, completeTaskStay } from './thre
 const flag = experimentCache('threads_complete_task_closes');
 /** The switch as last read. */
 export const completeClosesNow = flag.now;
-/** Tests only. */
-export const forgetCompleteCloses = flag.forget;
 
 let running: Promise<number> | null = null;
 
@@ -90,5 +88,3 @@ export function noteCompleteClosesSwitch(on: boolean): void {
   void import('../task-manager.js').then(async (m) => closeCompletedTaskThreads(await m.taskStoreSnapshot())).catch(() => {});
 }
 
-/** Tests only. */
-export function resetCompleteClosesRun(): void { seen = undefined; }

@@ -8,7 +8,7 @@
  *
  * The decision is known by its id: the thread stores the decision id it carries (OrgThread.askId,
  * a report's `ask-...` id: the task's own when the line asked it, a new one otherwise;
- * card-decision.ts cardDecisionId, thread-report-ask.ts markThreadDecision), and a fold keeps the id of the
+ * card-decision.ts cardDecision, thread-report-ask.ts markThreadDecision), and a fold keeps the id of the
  * decision it folded under (SameAskFold.decision). With no id on one side (a thread an older build
  * wrote, a fold made before), only the same words in other words count (ask-decision.ts
  * oneDecision), never shared words: two decisions on one subject stay two. The rules, read by every fold:

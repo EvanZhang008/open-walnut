@@ -134,16 +134,6 @@ export function assignAvatars(nodes: readonly AvatarNode[]): Map<string, AvatarP
   return out;
 }
 
-/** Every preset, character by character in its own colour first: the picker's grid. */
-export function allPresets(): string[] {
-  const own = AVATAR_CHARACTERS.map((c) => presetId(c.id, c.color));
-  const others: string[] = [];
-  for (const c of AVATAR_CHARACTERS) {
-    for (let i = 1; i < AVATAR_COLORS.length; i++) others.push(presetId(c.id, (c.color + i) % AVATAR_COLORS.length));
-  }
-  return [...own, ...others];
-}
-
 /** The task fields the avatars read. */
 export interface AvatarTask {
   id: string;

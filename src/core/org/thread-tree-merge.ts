@@ -12,7 +12,7 @@
 import type { Task } from '../types.js';
 import type { ThreadDoor } from './threads-store.js';
 import { orgDisplayTitle } from './org-tree.js';
-import { checkMovable, mergeThreads, movedAway, moveThreadIn, ThreadError, threadIdNow, withHisWordsFrom, type MergeOptions, type MoveEnd, type OrgThread, type ThreadWriter } from './threads-model.js';
+import { checkMovable, mergeThreads, movedAway, moveThreadIn, ThreadError, withHisWordsFrom, type MergeOptions, type MoveEnd, type OrgThread, type ThreadWriter } from './threads-model.js';
 
 export interface TreeMergeResult {
   /** The merged thread, where it lives now. */

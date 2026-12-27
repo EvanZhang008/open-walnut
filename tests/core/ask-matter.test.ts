@@ -3,7 +3,7 @@
  * a task is tagged with, and those an ask's words name. Ids and hosts are invented.
  */
 import { describe, it, expect } from 'vitest'
-import { askMatter, matterIndex, matterKeysOfTask, matterKeysInText, MAX_OWN_MATTERS, MAX_KEY_HOLDERS, matterWords } from '../../src/core/ask-matter.js'
+import { allMatterKeysOfTask, askMatter, matterIndex, matterKeysInText, MAX_OWN_MATTERS, MAX_KEY_HOLDERS, matterWords } from '../../src/core/ask-matter.js'
 import { matterReportsOf } from '../../src/core/same-ask-tree.js'
 import type { Task } from '../../src/core/types.js'
 
@@ -11,13 +11,13 @@ const task = (id: string, tags: string[], extra: Partial<Task> = {}) => ({ id, t
 
 describe('matter keys', () => {
   it('reads ids from ticket, issue and review tags, a URL by its id segment', () => {
-    expect(matterKeysOfTask(task('a', ['ticket:TKT-1101', 'ticket:https://tickets.example.com/00000000-0000-4000-8000-000000000101', 'issue:https://example.com/org/app/issues/42', 'project:alpha', 'sev:2'])))
+    expect(allMatterKeysOfTask(task('a', ['ticket:TKT-1101', 'ticket:https://tickets.example.com/00000000-0000-4000-8000-000000000101', 'issue:https://example.com/org/app/issues/42', 'project:alpha', 'sev:2'])))
       .toEqual(['tkt-1101', '00000000-0000-4000-8000-000000000101', 'app/issues/42'])
   })
 
   it('a task tracking many tickets has no matter of its own', () => {
     const many = Array.from({ length: MAX_OWN_MATTERS + 1 }, (_, i) => `ticket:TKT-130${i}`)
-    expect(matterKeysOfTask(task('lead', many))).toEqual([])
+    expect(matterIndex([task('lead', many)]).own('lead')).toEqual([])
   })
 
   it('finds a known key as a whole token in any language, never inside a longer id or a plain word', () => {
@@ -47,7 +47,7 @@ describe('matter keys', () => {
     const many = matterIndex(Array.from({ length: 8 }, (_, i) => task(`m${i}-0000`, [`ticket:TKT-17${i}0`])))
     const digest = Array.from({ length: 8 }, (_, i) => `TKT-17${i}0`).join(', ')
     expect([...askMatter('m0-0000', `Open tickets: ${digest}`, many)]).toEqual(['tkt-1700', 'm0-0000'])
-    expect(matterKeysOfTask(task('pr', ['pr:https://example.com/org/app/pull/12']))).toEqual(['org/app/pull/12'.split('/').slice(-3).join('/')])
+    expect(allMatterKeysOfTask(task('pr', ['pr:https://example.com/org/app/pull/12']))).toEqual(['org/app/pull/12'.split('/').slice(-3).join('/')])
   })
 })
 

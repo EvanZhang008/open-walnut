@@ -65,11 +65,3 @@ export function outdatedOf(t: OutdatedShape): ThreadOutdated | undefined {
   return outdatedHolds(t) ? t.outdated : undefined;
 }
 
-/** `t` as read from disk: its record whole and still standing, else without one. Pure. */
-export function withValidOutdated<T extends OutdatedShape>(t: T): T {
-  if (t.outdated === undefined) return t;
-  const kept = validOutdated(t.outdated);
-  if (kept && outdatedHolds({ ...t, outdated: kept })) return { ...t, outdated: kept };
-  const { outdated: _gone, ...rest } = t;
-  return rest as T;
-}

@@ -13,5 +13,3 @@ const flag = experimentCache('threads_card_stream');
 export const setCardStream = flag.set;
 /** The experiment as last read: by the prompt rule and by every reader that keeps a reply with an opening line whole off every card. */
 export const cardStreamNow = flag.now;
-/** Tests only: back to the boot state. */
-export const forgetCardStream = flag.forget;

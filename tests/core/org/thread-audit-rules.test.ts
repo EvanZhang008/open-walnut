@@ -1,11 +1,11 @@
 /**
  * The shared pair rules (src/core/org/thread-audit-rules.ts): the candidate pairs and their caps,
- * what the judge reads and how its answer is read, and a merge's direction.
+ * what a small model reads of them, and a merge's direction.
  * Invented orchard and fence data.
  */
 import { describe, expect, it } from 'vitest'
 import {
-  cardText, judgeInput, readJudgement, repeatCandidates, repeatFinding,
+  cardText, pairRows, readNumbered, repeatCandidates, repeatFinding,
 } from '../../../src/core/org/thread-audit-rules.js'
 import type { TreeThreads } from '../../../src/core/org/thread-same-subject.js'
 import { firstSentence } from '../../../src/core/org/ask-card.js'
@@ -59,7 +59,7 @@ describe('repeat candidates', () => {
   })
 })
 
-describe('the judge', () => {
+describe('what the model reads', () => {
   const pair = repeatCandidates(NODE, tree([
     thread('th-j1', 'Pear orchard irrigation timer drifts at night', { ask: 'Fix the timer', reply: 'The timer loses ten minutes a night. A new battery is ordered.' }),
     thread('th-j2', 'Irrigation timer drift in the pear orchard'),
@@ -67,16 +67,16 @@ describe('the judge', () => {
   it('reads titles, asks and the first summary sentence only, with the markers stripped from the cards', () => {
     expect(firstSentence('The timer loses ten minutes a night. A new battery is ordered.')).toBe('The timer loses ten minutes a night.')
     expect(firstSentence('\u5b9a\u65f6\u5668\u6bcf\u665a\u6162\u5341\u5206\u949f\u3002\u65b0\u7535\u6c60\u5df2\u8ba2\u3002')).toBe('\u5b9a\u65f6\u5668\u6bcf\u665a\u6162\u5341\u5206\u949f\u3002')
-    const text = judgeInput(pair, '<<mk>>')
+    const text = pairRows(pair, '<<mk>>')
     expect(text).toContain('1. A: Title: ')
     expect(text).toContain('Ask: Fix the timer')
     expect(text).toContain('Summary: The timer loses ten minutes a night.')
     expect(text).not.toContain('A new battery')
     expect(cardText(thread('th-j3', 'Gate <<mk>> latch'), '<<mk>>')).toBe('Title: Gate latch | Summary: The east fence is mended with cedar posts and the gate latches again.')
   })
-  it('reads one verdict per numbered line, first one wins, a missing one is null', () => {
-    const v = readJudgement('1 SAME: one timer, told twice\n**2. DIFFERENT** - two gates\n2 SAME: again\nnoise', 3)
-    expect(v).toEqual([{ verdict: 'same', reason: 'one timer, told twice' }, { verdict: 'different', reason: 'two gates' }, null])
+  it('reads one word per numbered line, first one wins, a missing one is null', () => {
+    const v = readNumbered('1 SAME: one timer, told twice\n**2. DIFFERENT** - two gates\n2 SAME: again\nnoise', 3, ['SAME', 'DIFFERENT'])
+    expect(v).toEqual([{ word: 'SAME', reason: 'one timer, told twice' }, { word: 'DIFFERENT', reason: 'two gates' }, null])
   })
   it('across tasks the node\'s card merges into the task\'s, unless only the node\'s waits on him: then the task\'s moves', () => {
     const cross = repeatCandidates(NODE, tree([thread('th-k1', 'Cider press repair parts list')], { id: 'below-1', below: true, threads: [thread('th-k2', 'Cider press repair parts list ordered')] }), NOW)[0]

@@ -39,7 +39,7 @@ export interface SweepUnseen { id: string; at: string; seen: string }
 
 const NONE: ReadonlySet<string> = new Set();
 const NODE_ENTRIES: ReadonlySet<string> = new Set(['opener', 'description']);
-/** What unseenAt answers for words with no time on record: before every moment. */
+/** The moment read for words with no time on record: before every moment. */
 export const SWEEP_NO_TIME = new Date(0).toISOString();
 
 /** `a` is before `b`, by the clock when both are times, else as written; no time on record is before everything. Pure. */
@@ -119,15 +119,6 @@ export function sweepUnseen(t: SweepThread, now: number, shared: ReadonlySet<str
 function newestAt(unseen: readonly SweepUnseen[]): string | null {
   if (!unseen.length) return null;
   return unseen.reduce((last, u) => (isBefore(last, u.seen) ? u.seen : last), '') || SWEEP_NO_TIME;
-}
-
-/**
- * When the newest words on this card he has not read were written (ISO: when he could first see them,
- * thread-view.ts seenFrom), or null when there are none. Words with no time on record read as
- * SWEEP_NO_TIME. `shared`: as sweepUnseen.
- */
-export function unseenAt(t: SweepThread, now: number, shared: ReadonlySet<string> = NONE): string | null {
-  return newestAt(sweepUnseen(t, now, shared));
 }
 
 /** The served status of a thread that waits on his decision (thread-status5.ts THREAD_STATUSES5). */

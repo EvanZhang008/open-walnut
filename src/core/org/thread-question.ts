@@ -22,11 +22,6 @@ export function isPlainReaction(text: string): boolean {
   return PLAIN_REACTION.test(text.trim());
 }
 
-/** Nothing but such words, however many ("ok got it, thanks"): each a whole word, with spaces or stops between. */
-const REACTIONS_ONLY = new RegExp(String.raw`^(?:(?:${REACTION_WORDS})(?:$|[\s,.!\uff0c\u3002\uff01~]+))+$`, 'i');
-export function isReactionOnly(text: string): boolean {
-  return REACTIONS_ONLY.test(text.trim());
-}
 
 const CJK = /[\u3400-\u9fff\uf900-\ufaff]/g;
 /** Where a clause starts: the message's start, a stop or comma, or a joining word ("and", "so", ...). */

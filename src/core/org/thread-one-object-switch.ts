@@ -9,4 +9,3 @@ const flag = experimentCache('threads_one_matter_open');
 export const oneMatterOpenOn = flag.on;
 export const oneMatterOpenNow = flag.now;
 export const setOneMatterOpen = flag.set;
-export const forgetOneMatterOpen = flag.forget;

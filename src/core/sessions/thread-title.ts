@@ -294,7 +294,3 @@ export function __resetThreadTitlerForTesting(): void {
   idleWaiters = [];
 }
 
-/** Test-only: the current concurrency, to assert the cap. */
-export function __threadTitleRunningForTesting(): number {
-  return running;
-}

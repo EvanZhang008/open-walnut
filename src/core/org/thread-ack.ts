@@ -23,7 +23,7 @@ import { hisSnoozeRuns, ThreadError, updateThread, type OrgThread, type ThreadPa
 import { deliverableLine } from '../task-deliverable.js';
 import { ackOutcome, ackWhy, type AckOutcome, type AckReading, type AckTask } from './thread-ack-outcome.js';
 import { ACK_PLACES, ackHoldsResult, isKnown, KNOWN_CLOSE_MS, knownStep, placedSinceAck, saidMoreSinceAck, type AckPlace, type AckWaits } from './thread-known.js';
-import { cardView, hasThreadNews, PLACE_WHY_MAX, sharedAnswers, snoozedNow, watchedNow } from './thread-view.js';
+import { hasThreadNews, PLACE_WHY_MAX, sharedAnswers, snoozedNow, watchedNow } from './thread-view.js';
 import { owesHim } from './thread-answer-ack.js';
 import { holdsForHim, type Status5Thread } from './thread-status5.js';
 import { pointInTime } from '../time-words.js';

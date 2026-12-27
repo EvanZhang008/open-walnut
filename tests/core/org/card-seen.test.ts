@@ -1,7 +1,7 @@
 /**
  * A card's seen mark: the one rule of whether a card is seen (src/core/org/card-seen.ts cardSeen),
  * how a card is named (cardRefOf), a mark kept only whole (normalizeSeenMark) and found
- * (seenMarkOf, replySeenMarkOf), and a reply seen by its box's read wherever he made it (replySeen);
+ * (seenMarkOf), and a reply seen by its box's read wherever he made it (replySeen);
  * and the store (src/core/org/card-seen-store.ts): one mark per card and writer (a session's never
  * replaces nor undoes his), a mark read under the thread its card named while that id lives here
  * (merged, moved), re-homed with a moved thread, pruned when its thread or its task is gone, capped
@@ -22,8 +22,8 @@ vi.mock('../../../src/core/task-manager.js', async (importOriginal) => ({
 }))
 
 import { WALNUT_HOME } from '../../../src/constants.js'
-import { HUMAN_BY, SEEN_UNDO_MS, boxReadByHim, cardRefOf, cardSeen, markedBeforeBox, normalizeSeenMark, replySeen, replySeenMarkOf, seenKeyOf, seenMarkOf, type SeenMark } from '../../../src/core/org/card-seen.js'
-import { CARD_SEEN_VERSION, CardSeenNewer, MAX_MARKS, _cardSeenParsesForTesting, cardSeenFile, cardSeenOf, cardSeenOfMany, cardSeenRead, markCardSeen, threadKnownOn, unmarkCardSeen, type StoredMark } from '../../../src/core/org/card-seen-store.js'
+import { HUMAN_BY, SEEN_UNDO_MS, boxReadByHim, cardRefOf, cardSeen, markedBeforeBox, normalizeSeenMark, replySeen, seenKeyOf, seenMarkOf, type SeenMark } from '../../../src/core/org/card-seen.js'
+import { CARD_SEEN_VERSION, CardSeenNewer, MAX_MARKS, _cardSeenParsesForTesting, cardSeenFile, cardSeenOf, cardSeenRead, markCardSeen, threadKnownOn, unmarkCardSeen, type StoredMark } from '../../../src/core/org/card-seen-store.js'
 import type { OrgThread } from '../../../src/core/org/threads-model.js'
 
 const T = 'th-00000000ab01'
@@ -84,15 +84,6 @@ describe('naming a card and its mark', () => {
     expect(seenMarkOf(null, { thread: T, row: 'msg-garden-1' })).toBeNull()
     expect(seenKeyOf(a)).toBe(seenKeyOf(a2))
     expect(seenKeyOf(a)).not.toBe(seenKeyOf(b))
-  })
-  it('a reply finds the mark of the chat row it was drawn on; with no row known, none (never by words)', () => {
-    const all = [mark('msg-garden-1'), mark('msg-garden-2')]
-    expect(replySeenMarkOf(all, { id: T }, { msgId: 'msg-garden-2' })).toEqual(all[1])
-    expect(replySeenMarkOf(all, { id: T }, { msgId: 'msg-garden-9' })).toBeNull()
-    expect(replySeenMarkOf(all, { id: T }, {})).toBeNull()
-    expect(replySeenMarkOf(all, { id: 'th-00000000ab02' }, { msgId: 'msg-garden-1' })).toBeNull()
-    // A card drawn for a thread merged since: found from the thread it went into, by its `was`.
-    expect(replySeenMarkOf(all, { id: 'th-00000000ab02', was: [T] }, { msgId: 'msg-garden-1' })).toEqual(all[0])
   })
 })
 
@@ -204,7 +195,6 @@ describe('the store of seen marks', () => {
     await markCardSeen('bed-lead', { thread: B, row: 'msg-1' }, 'human', after)
     const read = await cardSeenOf('bed-lead', after)
     expect(rows(read).sort()).toEqual([`${A}/msg-1`, `${A}/msg-2`, `${B}/msg-1`])
-    expect(replySeenMarkOf(read, after[1]!, { msgId: 'msg-2' })?.thread).toBe(A)
   })
 
   it('a card of a thread the node does not hold is refused, read inside the lock (a thread made meanwhile is known: review r2 S5)', async () => {
@@ -346,17 +336,17 @@ describe('the store of seen marks', () => {
     expect(JSON.parse(await fs.readFile(cardSeenFile(), 'utf8')).since).toBe(first.since)
   })
 
-  it(`reads parse the file once per change, and several nodes are read from one parse (${MAX_MARKS} marks measured)`, async () => {
+  it(`reads parse the file once per change, whichever node is asked (${MAX_MARKS} marks measured)`, async () => {
     const marks: StoredMark[] = Array.from({ length: MAX_MARKS }, (_, i) => ({ ...mark(`msg-${i}`, AT, HUMAN_BY, i % 2 ? A : B), node: i % 2 ? 'bed-lead' : 'herb-lead' }))
     await fs.mkdir(path.dirname(cardSeenFile()), { recursive: true })
     await fs.writeFile(cardSeenFile(), JSON.stringify({ v: CARD_SEEN_VERSION, since: AT, marks }))
     const p0 = _cardSeenParsesForTesting()
     const t0 = performance.now()
-    const many = await cardSeenOfMany([{ node: 'bed-lead', threads: [thread(A)] }, { node: 'herb-lead', threads: [thread(B)] }])
+    const beds = await cardSeenOf('bed-lead', [thread(A)])
     const ms = performance.now() - t0
     console.info(`card seen store: one read of ${MAX_MARKS} marks took ${ms.toFixed(1)} ms`)
-    expect(many.get('bed-lead')).toHaveLength(MAX_MARKS / 2)
-    expect(many.get('herb-lead')).toHaveLength(MAX_MARKS / 2)
+    expect(beds).toHaveLength(MAX_MARKS / 2)
+    expect(await cardSeenOf('herb-lead', [thread(B)])).toHaveLength(MAX_MARKS / 2)
     for (let i = 0; i < 5; i++) await cardSeenOf('bed-lead', [thread(A)])
     expect(_cardSeenParsesForTesting() - p0).toBe(1)
     await markCardSeen('bed-lead', { thread: A, row: 'msg-new' }, 'human', [thread(A)])

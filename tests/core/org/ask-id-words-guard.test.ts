@@ -1,7 +1,7 @@
 /**
  * Every writer of a card's decision id says how it decides (src/core/org/ask-id-words.ts
  * ASK_ID_WRITERS). 2026-12-15: a card line given another question's decision id because their words
- * looked alike (card-decision.ts cardDecisionId) made a merge read two decisions as one, and one
+ * looked alike (card-decision.ts cardDecision) made a merge read two decisions as one, and one
  * was gone. An id given by likeness carries a mark (`askIdByWords`) the merge reads as no match.
  *
  * Read from the source: every write of `askId`, `askIdByWords` or `askOwner` as an object key or an
