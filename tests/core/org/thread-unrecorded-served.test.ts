@@ -13,8 +13,6 @@ import { WALNUT_HOME } from '../../../src/constants.js';
 import { closeThreadsDb } from '../../../src/core/org/threads-db.js';
 import { _resetThreadsBackendForTesting } from '../../../src/core/org/threads-backend.js';
 import * as store from '../../../src/core/org/threads-store.js';
-import { setThreadsRequests } from '../../../src/core/org/thread-requests-switch.js';
-import { setReplyIsCard } from '../../../src/core/org/reply-is-card-switch.js';
 import { newestWords } from '../../../src/core/org/thread-one-wording.js';
 import { status5Of, type Status5Thread } from '../../../src/core/org/thread-status5.js';
 import { answerMark } from '../../../src/core/org/answer-mark.js';
@@ -96,8 +94,8 @@ const MADE: Array<[string, Raw]> = [];
 
 describe('each word served as unread is taken by the write under its id, and no other changes', () => {
   let count = 0;
-  beforeAll(() => { setThreadsRequests(true); setReplyIsCard(true); _resetThreadsBackendForTesting(false); });
-  afterAll(async () => { setThreadsRequests(false); setReplyIsCard(undefined as never); _resetThreadsBackendForTesting(undefined); closeThreadsDb(); await fsp.rm(WALNUT_HOME, { recursive: true, force: true }); });
+  beforeAll(() => { _resetThreadsBackendForTesting(false); });
+  afterAll(async () => { _resetThreadsBackendForTesting(undefined); closeThreadsDb(); await fsp.rm(WALNUT_HOME, { recursive: true, force: true }); });
   const put = async (row: Raw) => {
     const node = `node-unrecorded-${++count}`;
     await fsp.mkdir(`${WALNUT_HOME}/org/threads`, { recursive: true });
