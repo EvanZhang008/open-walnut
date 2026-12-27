@@ -25,6 +25,7 @@ const ATTACH = /\{\s*\.\.\.[\w.]+,[^\n]*?\banswer:\s|[{,]\s*answer:\s*[\w?.]+\.a
 const WRITERS: Record<string, string> = {
   'src/core/org/thread-answer-write.ts:fileAnswer': 'the answers job, the turn end\'s filing (setThreadAnswers), the answered check (answerOne) and a summary over a holding part (updateThread) all keep answers here',
   'src/core/org/thread-answer-off.ts:carryAnswer': 'a move run again, or its messages added back (threads-model.ts mergeMovedCopy)',
+  'src/core/org/thread-requests-replies.ts:placedUnder': 'the step `placed`, by hand: the copy of a moved reply\'s words goes with it (thread-placed-list.ts refuses the reply first)',
 }
 
 /** Lines that set `answer` but attach none: they keep, clip or encode the answer the message already holds. */

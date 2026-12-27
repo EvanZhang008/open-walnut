@@ -12,12 +12,13 @@
  *
  * Refused, and named with why: a reply or a message that is not on the thread, the thread's first post, a decision that
  * waits on him, one under that Request already, a message with no number or of another node's numbering, one he wrote after
- * the reply, a reply another message names (`named`: the name would name nothing there), one that corrects a reply of the Request it
- * leaves, and one whose move would change
- * how anything else of the thread reads.
+ * the reply, one the node took that very answer off, or a later one (`taken_off`: thread-answer-off.ts), a reply another
+ * message names (`named`: the name would name nothing there), one that corrects a reply of the Request it leaves, and one
+ * whose move would change how anything else of the thread reads.
  */
 import { requestKey } from './thread-requests.js';
 import { placedUnder } from './thread-requests-replies.js';
+import { answerMayAttach, type ThreadAnswerOff } from './thread-answer-off.js';
 import { messageStatus, statusItemsOf, type Status5Thread } from './thread-status5.js';
 import { waitsOn } from './thread-merged-back.js';
 import { countThread, isRaw, refOf, repliesIn, same, withHeads, type Joined, type Raw } from './thread-one-shape.js';
@@ -25,7 +26,7 @@ import { namesIt, type Placed, type ReadBy } from './thread-one-shape-once.js';
 import type { OrgThread } from './threads-model.js';
 
 export interface PlaceItem { thread: string; reply: string; message: string }
-export const NOT_PLACED = ['reply_not_found', 'message_not_found', 'first_post', 'a_decision', 'already_there', 'no_number', 'another_node', 'before_message', 'named', 'corrects', 'would_change_more'] as const;
+export const NOT_PLACED = ['reply_not_found', 'message_not_found', 'first_post', 'a_decision', 'already_there', 'no_number', 'another_node', 'before_message', 'taken_off', 'named', 'corrects', 'would_change_more'] as const;
 type Why = (typeof NOT_PLACED)[number];
 /** `from`, `to`: the numbers of his Requests it leaves and goes to. */
 export interface OnePlaced { reply: string; message: string; from: number; to: number }
@@ -58,6 +59,7 @@ function place(t: Raw, reply: string, message: string, read: ReadBy, now: number
   if (from === to) return 'already_there';
   if ((it.head.reqNode ?? '') !== (on.reqNode ?? '')) return 'another_node';
   if (Date.parse(String(on.at)) > Date.parse(it.r.at)) return 'before_message';
+  if (!answerMayAttach(on as { answerOff?: ThreadAnswerOff }, it.r)) return 'taken_off';
   // Under a name of its own nobody there names, so whoever names it now would name nothing.
   if (namesIt(it, { head: on, r: { ...it.r, name: '' } }, all, heads, named)) return 'named';
   // What it corrects would read as the node's current answer again.

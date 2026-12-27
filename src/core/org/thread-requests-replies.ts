@@ -46,6 +46,7 @@ import type { OrgThread } from './threads-model.js';
 import { descriptionOf, earlierNoteOf, EARLIER_HEADS, EARLIER_LABEL, notesIn, splitEarlier } from './thread-reply-view.js';
 import { CUT_MARK } from './thread-answer-max.js';
 import { THREAD_ANSWER_MAX } from './thread-answer-write.js';
+import { answerMayAttach } from './thread-answer-off.js';
 import { sameDoor, sameEnd, type FromWrite } from './one-reply.js';
 import { actedOn, answerMark, answerSays, oldAnswerSays, decisionSettled, carriesWords, FIRST_ROUND, higherSays, isTold, replyPlace, sayingNow, TOLD, wasQuestion, requestKey, requestOn, splitRequestKey, standingAsk, validReplies, type ReplyKind, type ReplySays, type RequestThread, type ThreadReply } from './thread-requests.js';
 import { keepAsWaited, stillWaiting, toldAt, unnamedAnswer, type WaitingSaid } from './unnamed-answer.js';
@@ -461,7 +462,7 @@ export function placedUnder(t: OrgThread, from: string, to: string, id: string, 
   const { noAnswer: _none, othersWaited: _told, ...said } = r;
   moveReply(e, { key: from, r }, to, { ...said, for: r.for?.filter((n) => requestKey(n, splitRequestKey(to).node || undefined) !== to) }, i);
   const slot = e.msgs.find((m) => m.req !== undefined && requestKey(m.req, m.reqNode) === from && m.answer && says(m.answer.text, r.text));
-  if (slot && !e.msgs[i]!.answer) {
+  if (slot && !e.msgs[i]!.answer && answerMayAttach(e.msgs[i]!, slot.answer!)) {
     const read = slot.readAt && !e.msgs[i]!.readAt ? { readAt: slot.readAt } : {};
     e.setMessage(i, { answer: slot.answer, answerFiled: slot.answerFiled ?? answerMark(slot.answer!), ...read });
   }

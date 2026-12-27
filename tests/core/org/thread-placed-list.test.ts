@@ -14,6 +14,9 @@ import { WALNUT_HOME } from '../../../src/constants.js'
 import { updateConfig } from '../../../src/core/config-manager.js'
 import { answerMark } from '../../../src/core/org/answer-mark.js'
 import { runOneShape, takeOneShapeBack } from '../../../src/core/org/thread-one-shape-run.js'
+import { answerSig } from '../../../src/core/org/thread-answer-off.js'
+import { requestKey } from '../../../src/core/org/thread-requests.js'
+import { placedUnder } from '../../../src/core/org/thread-requests-replies.js'
 import { status5Of } from '../../../src/core/org/thread-status5.js'
 import { closeThreadsDb } from '../../../src/core/org/threads-db.js'
 import { _resetThreadsBackendForTesting } from '../../../src/core/org/threads-backend.js'
@@ -51,11 +54,12 @@ const read = async () => { const t = (await readThreads(N)).threads[0]!, s = sta
 afterAll(async () => { closeThreadsDb(); _resetThreadsBackendForTesting(undefined); await fsp.rm(WALNUT_HOME, { recursive: true, force: true }).catch(() => {}) })
 
 describe.each([['files', false], ['the database', true]] as const)('on %s', (_name, onDb) => {
-  beforeEach(async () => {
+  const fresh = async () => {
     closeThreadsDb(); _resetThreadsBackendForTesting(false)
     await fsp.rm(WALNUT_HOME, { recursive: true, force: true }); await fsp.mkdir(dir, { recursive: true })
     await updateConfig({ experimental: { ...LIVE_THREADS_FLAGS } } as never); await refreshPromptInputs()
-  })
+  }
+  beforeEach(fresh)
   const put = async (t: Raw) => { await fsp.writeFile(path.join(dir, `${N}.json`), JSON.stringify({ version: 1, taskId: N, threads: [t] })); if (onDb) { _resetThreadsBackendForTesting(true); await readThreads(N) } }
 
   it.each([
@@ -149,6 +153,21 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
     const { plan } = await step({}, { reply: rp(3) })
     expect([plan.placed!.moved, plan.placed!.refused.map((x) => x.why)]).toEqual([[], ['corrects', 'named']])
     expect(under(await stored())).toMatchObject({ [rp(3)]: 3, [rp(4)]: 3 })
+  })
+
+  it('an answer the node took off his message never goes back under it; another, later one goes', async () => {
+    const off = (replyAt: string, text: string): Raw => { const t = hose(); t.messages[1].answerOff = { at: at(40), by: BY, replyAt, sig: answerSig(text) }; return t }
+    await put(off(at(21), SAID))
+    const { plan } = await step({})
+    expect([plan.placed!.moved, plan.placed!.refused.map((x) => x.why)]).toEqual([[], ['taken_off']])
+    expect([under(await stored())[rp(4)], (await read()).waits]).toEqual([3, [tm(2)]])
+    // Over the copy of its words alone the same check stands: placedUnder is the one that writes it.
+    const bare = placedUnder(off(at(21), SAID) as never, requestKey(3), requestKey(2), rp(4), tm(2)) as unknown as Raw
+    expect(bare.messages[1].answer).toBeUndefined()
+    await fresh()
+    await put(off(at(12), 'The hose is new.'))
+    expect((await step({})).plan.placed!.refused).toEqual([])
+    expect([under(await stored())[rp(4)], (await read()).waits]).toEqual([2, []])
   })
 
   it('is never made without its name', async () => {
