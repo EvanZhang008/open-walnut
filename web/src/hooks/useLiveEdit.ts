@@ -31,6 +31,7 @@ import { untilComposed } from '@/utils/until-composed';
 import { getHostStatus } from '@/hooks/useHostStatus';
 import { hostDisplayLabel } from '@/utils/host-display-label';
 import { computeContentHashClient } from '@/utils/content-hash';
+import { pauseBeforeRead } from '@/components/notes/unsaved-words';
 import { deadlineSignal } from '../utils/deadline-signal';
 
 /** Keystroke → disk settle window. Long enough that a typing burst is one write,
@@ -45,8 +46,6 @@ export const CONFIG_WRITE_DEBOUNCE_MS = 2500;
 /** A write that finds the file busy re-checks this soon (not the full debounce —
  *  the user already waited it out once). */
 const BUSY_RECHECK_MS = 150;
-/** Pull + merge + write cycles allowed for ONE conflict before giving up. */
-export const MAX_MERGE_ATTEMPTS = 3;
 /** Toolbar receipt lifetime. */
 export const LIVE_RECEIPT_MS = 4000;
 const FILE_TARGET_TOOLS = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit']);
@@ -238,15 +237,13 @@ export type ConflictDecision =
   | { action: 'give-up' };
 
 /**
- * What to do about a 409. `attempt` counts the pull/merge/write cycles ALREADY
- * performed for this collision, so the first 409 arrives as 0 and at most
- * MAX_MERGE_ATTEMPTS cycles ever run. The bound matters: without it a file two
- * writers are both hammering turns into an endless cycle, and every cycle costs
- * a read AND a write.
+ * What to do about a 409: text that merges is written, however often the two writers have met. Only
+ * the same lines changed is the person's to settle. (Four meetings in a row used to pause saving and
+ * ask which version to keep, with nothing to choose between.) Two writers hammering one file are kept
+ * apart by a growing pause before each read (pauseBeforeRead), never by giving up.
  */
-export function decideAfterConflict(merge: MergeResult, attempt: number): ConflictDecision {
+export function decideAfterConflict(merge: MergeResult): ConflictDecision {
   if (!merge.ok) return { action: 'give-up' };
-  if (attempt >= MAX_MERGE_ATTEMPTS) return { action: 'give-up' };
   return { action: 'write-merged', merged: merge.merged };
 }
 
@@ -720,8 +717,7 @@ export function useLiveEdit(opts: UseLiveEditOptions): LiveEdit {
   scheduleRef.current = schedule;
 
   /**
-   * 409 → pull disk, merge, apply, write the merge. Bounded by
-   * MAX_MERGE_ATTEMPTS; anything it can't resolve becomes the explicit-Save
+   * 409 → pull disk, merge, apply, write the merge, until it lands. What does not merge becomes the explicit-Save
    * conflict UI with live mode paused for this file.
    */
   const resolveConflict = useCallback(async (rec: PendingWrite, _currentHash: string, attempt: number) => {
@@ -759,7 +755,9 @@ export function useLiveEdit(opts: UseLiveEditOptions): LiveEdit {
     // No known base ⇒ our lock refers to bytes we never held (a restored stale
     // draft). A merge would be a guess, and a guessed merge is data loss.
     // (baseContentRef null is the same marker, set by the restore itself.)
-    if (base == null || o.baseContentRef.current == null || attempt >= MAX_MERGE_ATTEMPTS) { giveUp(); return; }
+    if (base == null || o.baseContentRef.current == null) { giveUp(); return; }
+    await pauseBeforeRead(attempt);
+    if (!isCurrent(rec)) return; // another file by now: this one's draft has the words
 
     let disk;
     try {
@@ -803,7 +801,7 @@ export function useLiveEdit(opts: UseLiveEditOptions): LiveEdit {
     }
 
     const ours = o.getText() ?? rec.text;
-    const decision = decideAfterConflict(threeWayMerge(base, ours, disk.content), attempt);
+    const decision = decideAfterConflict(threeWayMerge(base, ours, disk.content));
     // The disk bytes are real information either way — the pane's notion of
     // "what is on disk" should not stay wrong just because we can't fold it in.
     o.onDiskContent(disk.content, disk.contentHash, disk.size);
@@ -963,7 +961,7 @@ export function useLiveEdit(opts: UseLiveEditOptions): LiveEdit {
         // Only a real collision is worth merging. The other two reasons mean the
         // REQUEST was rejected, not that the file moved: merging would re-read
         // disk, find it unchanged, produce our own text back, and send the same
-        // rejected shape again — MAX_MERGE_ATTEMPTS times, ending in a conflict
+        // rejected shape again and again, or end in a conflict
         // banner blaming an agent that never touched the file. Say the true thing
         // once instead.
         if (err.reason !== 'stale-lock') {

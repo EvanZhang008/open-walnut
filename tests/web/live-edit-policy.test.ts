@@ -4,9 +4,8 @@
  *
  * These are separated from the React hook because each one is a rule that costs
  * real data when it is wrong:
- *  - decideAfterConflict is the only thing bounding the pull/merge/write retry
- *    loop; without the bound, two writers racing on one file turn the editor
- *    into an infinite read+write generator.
+ *  - decideAfterConflict asks the person only about lines both sides changed; a
+ *    text that merges is written, however often the two writers have met.
  *  - agentPathMatches decides whether an agent's write is even ABOUT the open
  *    file. Too loose and every write in the repo triggers a re-read of an
  *    unrelated file; too strict and the pull silently never fires on a remote
@@ -18,7 +17,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import {
-  decideAfterConflict, agentPathMatches, MAX_MERGE_ATTEMPTS, agentToolMayChangeFile,
+  decideAfterConflict, agentPathMatches, agentToolMayChangeFile,
   liveSuspensionKey, isLiveSuspended, suspendLiveEdit, resumeLiveEdit, clearLiveSuspensions,
   noteFileDeleted, isRecentlyDeleted, noteWritten, freshestBase,
   LIVE_WRITE_DEBOUNCE_MS,
@@ -31,28 +30,14 @@ describe('decideAfterConflict', () => {
   const clean = threeWayMerge('a\nb\n', 'A\nb\n', 'a\nB\n');
   const conflicted = threeWayMerge('a\nb\n', 'OURS\nb\n', 'THEIRS\nb\n');
 
-  it('writes the merged text on the first 409 (no cycle has run yet)', () => {
+  it('writes the merged text, however often the two have met', () => {
     expect(clean.ok).toBe(true);
-    expect(decideAfterConflict(clean, 0)).toEqual({ action: 'write-merged', merged: 'A\nB\n' });
+    expect(decideAfterConflict(clean)).toEqual({ action: 'write-merged', merged: 'A\nB\n' });
   });
 
-  it('gives up on a conflicting merge, however early the attempt', () => {
+  it('gives up on a conflicting merge', () => {
     expect(conflicted.ok).toBe(false);
-    expect(decideAfterConflict(conflicted, 0)).toEqual({ action: 'give-up' });
-  });
-
-  it('gives up once the attempts are exhausted, even for a clean merge', () => {
-    // The bound is what stops a file two writers are hammering from becoming an
-    // endless read+write cycle.
-    expect(decideAfterConflict(clean, MAX_MERGE_ATTEMPTS)).toEqual({ action: 'give-up' });
-    expect(decideAfterConflict(clean, MAX_MERGE_ATTEMPTS + 5)).toEqual({ action: 'give-up' });
-  });
-
-  it('allows exactly MAX_MERGE_ATTEMPTS cycles, then stops', () => {
-    const allowed = [0, 1, 2, 3, 4]
-      .filter((attempt) => decideAfterConflict(clean, attempt).action === 'write-merged');
-    expect(allowed).toEqual([0, 1, 2]);
-    expect(allowed).toHaveLength(MAX_MERGE_ATTEMPTS);
+    expect(decideAfterConflict(conflicted)).toEqual({ action: 'give-up' });
   });
 });
 

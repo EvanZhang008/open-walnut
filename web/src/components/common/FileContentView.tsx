@@ -538,10 +538,6 @@ export function FileContentView({
   // reordered around it.
   const liveRef = useRef<LiveEdit | null>(null);
 
-  // Which editor is mounted, as a ref: applyEditorText runs from async
-  // continuations and needs to know how the apply will echo (see below).
-  const wysiwygRef = useRef(false);
-
   /** Record the buffer as the pending draft (debounced write to IndexedDB). */
   const captureDraft = useCallback((text: string) => {
     pendingDraftRef.current = {
@@ -563,17 +559,11 @@ export function FileContentView({
       if (editorRef.current) editorRef.current.setValue(text, base);
       else { draftRef.current = text; draftBaseRef.current = base ?? text; }
     } finally {
-      if (wysiwygRef.current) {
-        // TipTap's setContent({emitUpdate:false}) emits nothing now, but a late
-        // normalization transaction can still arrive — so the flag lives one
-        // macrotask for that editor only.
-        setTimeout(() => { applyingRef.current = false; }, 0);
-      } else {
-        // CodeMirror ran its update listener synchronously inside dispatch, so
-        // the echo is over. Resetting NOW (not next macrotask) keeps a keystroke
-        // that lands in the same tick — IME commit, paste — armed for the write.
-        applyingRef.current = false;
-      }
+      // Both editors have taken the text by now, and what comes next is the person's: a key right
+      // behind the apply that was taken for its echo was never saved, and the line said Saving until
+      // the next key (2026-12-27). A late clean-up of TipTap's own arms a write that finds nothing
+      // new and does not go out (useLiveEdit flush).
+      applyingRef.current = false;
     }
     // The draft must follow the buffer whichever editor echoed: the WYSIWYG one
     // deliberately emits nothing for a programmatic apply, so without this a
@@ -1065,7 +1055,6 @@ export function FileContentView({
   // plain markdown, read-only render for HTML (iframe) and MDX. Source tab /
   // non-renderable text: CodeMirror. Non-editable files keep the read views.
   const editingWysiwyg = canEdit && canWysiwyg && !showSource;
-  wysiwygRef.current = editingWysiwyg;
   const editingSource = canEdit && (showSource || !isRenderable);
   const editing = editingWysiwyg || editingSource;
   const showPreview = isRenderable && !showSource && !editingWysiwyg;
