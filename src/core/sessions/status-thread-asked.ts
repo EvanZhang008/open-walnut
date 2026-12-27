@@ -67,7 +67,7 @@ const UP_ASK_MAX = 160;
  * twice. Each is named by its card, and one said again all the same names that card in
  * FOR_USER_ASK_SAME, the field for every ask it is told of: until 2026-12-25 its own cards had a field
  * of their own, and a session said "different" of the other tasks' asks while it asked its card's
- * decision again. A report that asks beside one all the same is asked once more (org/own-card-asks.ts). Pure.
+ * decision again. The session's word decides: a report that asks beside one all the same is kept, and both show. Pure.
  */
 export function decisionsUpPart(asks: ReadonlyArray<{ ask: string; thread: string }>): string {
   const quoted = asks.slice(0, UP_MAX).map((a) => { const w = a.ask.replace(/\s+/g, ' ').trim(); return `${a.thread} "${w.slice(0, cutEnd(w, UP_ASK_MAX))}"`; });

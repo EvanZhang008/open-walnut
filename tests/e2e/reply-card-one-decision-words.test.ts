@@ -62,7 +62,7 @@ describe('a decision a card asks, asked again in the status answer with no id', 
     await vi.waitFor(async () => { expect(ownAsk(await task())).toEqual([]) }, { timeout: 10_000, interval: 200 })
   }, 60_000)
 
-  it('reworded: asked once more which it is; kept as another both show, and naming the card then makes one card', async () => {
+  it('reworded: asked once and kept as said, both show; naming the card at the next turn makes one card', async () => {
     // A subject of its own first: his next messages go there, never onto the card they are about.
     await say('When should the shed be painted?')
     let rows = await cliTakes()
@@ -77,7 +77,9 @@ describe('a decision a card asks, asked again in the status answer with no id', 
     const prompts: string[] = []
     flow.statusAnswer = (prompt: string) => { prompts.push(prompt); return asking('Which wood should the orchard fence posts be: larch or oak?', 'Larch (recommended) | Oak') }
     await questionAfter(await turnEnds(rows, `Both last.\n\n${line(fence, CARD, 'Larch (recommended); Oak')}`))
-    expect(prompts.filter((q) => q.includes('Cards of your own threads already wait on his decision'))).toHaveLength(1)
+    // One status question for the turn, which names the card: its answer is not asked about again.
+    expect(prompts).toHaveLength(1)
+    expect(prompts[0]).toContain(`${fence} "${CARD}"`)
     // Stored as said: the card and the task's own ask both wait on him (alike words join nothing).
     expect((await task()).status_report?.ask).toBe('Which wood should the orchard fence posts be: larch or oak?')
     expect((await waitingOnHim()).some((t) => t.id === fence)).toBe(true)

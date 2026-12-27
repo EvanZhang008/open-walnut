@@ -169,13 +169,11 @@ async function cardBy(id: string, by: ThreadWriter, k: string, crop: string, rep
 }
 
 /** Each way the task's own session writes a card that asks `reply` with the bed choices. */
-const WAYS: Record<string, (id: string, sid: string, k: string, crop: string, reply: string, apart?: string) => Promise<string>> = {
-  'thread_create into needs': async (id, sid, k, crop, reply, apart) => {
+const WAYS: Record<string, (id: string, sid: string, k: string, crop: string, reply: string) => Promise<string>> = {
+  'thread_create into needs': async (id, sid, k, crop, reply) => {
     const open = await call(`/tasks/${id}/threads/open`, 'POST', {
       title: `${crop} bed`, text: `The ${crop} of row ${k} are ready to go out.`, from: 'node', state: 'needs',
       reply, options: choiceOptions(...BEDS), user_kind: 'user_own', user_kind_why: 'It is his own garden',
-      // Said to be another decision than the one the report asks (own-card-asks.ts): asked back without it.
-      ...(apart ? { same_ask_reason: apart } : {}),
     }, sid)
     expect(open.status, message(open)).toBe(201)
     return open.body.thread.id as string
@@ -246,7 +244,7 @@ describe("a card that asks the task's own decision while the status reads it as 
     const sid = 'standing-take-4'
     const id = await taskWithSession('Squash beds 4', sid)
     const { request, askId } = await standingQuestion('4', id, sid, 'squash')
-    const card = await WAYS['thread_create into needs'](id, sid, '4', 'squash', reworded('4', 'squash'), 'The session takes it for another one.')
+    const card = await WAYS['thread_create into needs'](id, sid, '4', 'squash', reworded('4', 'squash'))
     await expectNotJoined(id, card, askId, question('4', 'squash'), 'reworded')
     // Two places he sees until the session says it is that decision: the card and his request card.
     expect(await waiting(id)).toEqual([card, request].sort())
@@ -262,7 +260,7 @@ describe("a card that asks the task's own decision while the status reads it as 
     const sid = 'standing-take-5'
     const id = await taskWithSession('Squash beds 5', sid)
     const { request, askId } = await standingQuestion('5', id, sid, 'squash')
-    const card = await WAYS['thread_create into needs'](id, sid, '5', 'squash', otherSubject('5'), 'It is about another crop.')
+    const card = await WAYS['thread_create into needs'](id, sid, '5', 'squash', otherSubject('5'))
     await expectNotJoined(id, card, askId, question('5', 'squash'), 'other subject')
     expect(await waiting(id)).toEqual([card, request].sort())
     await deriveSettled(id)
