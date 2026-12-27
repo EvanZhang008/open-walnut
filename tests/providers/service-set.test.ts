@@ -262,6 +262,7 @@ describe('flag off: the default set\'s files are byte for byte what they were', 
   // again when a switch began to wait for a handover's old version to end and a hand-back wrote its answer last,
   // and again when a hand-back began to refuse a version that died in its trial (HANDOVER_FAILED_EXIT excepted).
   // The boot script and the launchers again on 2026-12-23: they give the service USER and LOGNAME (lib/account-env.ts).
+  // The launchers again on 2026-12-27: they look for a request twice a second, and for the old process's end ten times.
   const GOLDEN = {
     unit: 'b8ff0f68dca72e2a7566f2b35cb1d85a92a7ea994248c54b28744f9082c19838',
     unitLauncher: 'fcc4edd6641c2dac43bfad5c60f6a67e06d852d90e48afcbd0e61b3a16d01fbc',
@@ -270,9 +271,9 @@ describe('flag off: the default set\'s files are byte for byte what they were', 
     plistLauncher: 'b758bb2e54d3b2e0774077686487b93c474debfc06011635b1954d5358e89c1d',
     bootScript: '8468ea2a3a9a5f57ed30cdd7098281a2b167293b04c46c917222156d67da83d9',
     // The launcher script (createLauncherControl().render): systemd and launchd write the same text.
-    launcherSystemd: 'a5cfe45c44c88b210f147caa24a968159a9a8c6828069ac63821a98f14355dd3',
-    launcherLaunchd: 'a5cfe45c44c88b210f147caa24a968159a9a8c6828069ac63821a98f14355dd3',
-    launcherCron: '63d3bc6fca88ff5066f0bb05a78144a7f21785fae452004698e8afb4a0d69a1c',
+    launcherSystemd: '57a196072edcd11b97c19c689575abcc635273e2c2804b4625bf1c386d27f05b',
+    launcherLaunchd: '57a196072edcd11b97c19c689575abcc635273e2c2804b4625bf1c386d27f05b',
+    launcherCron: '5be2fcbf9be9e262a9974dd530f801ef1a8e43137b7124b9e9c376280c8ce5ed',
   }
   const linux: DaemonServiceConfig = { platform: 'linux', home: '/home/walnut', executable: '/home/walnut/.local/share/open-walnut/daemon/versions/abc/daemon', args: ['--service'], runtimeDir: '/tmp/open-walnut', stateDir: '/home/walnut/.local/share/open-walnut/daemon', path: '/usr/local/bin:/usr/bin:/bin' }
   const mac: DaemonServiceConfig = { ...linux, platform: 'darwin', home: '/Users/walnut', stateDir: '/Users/walnut/Library/Application Support/Open Walnut/Daemon', executable: '/Users/walnut/Library/Application Support/Open Walnut/Daemon/versions/abc/daemon' }

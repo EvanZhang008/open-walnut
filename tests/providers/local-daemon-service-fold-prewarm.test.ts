@@ -36,7 +36,7 @@ vi.mock('../../src/providers/fold-prewarm.js', async (importOriginal) => {
 })
 
 import { LocalDaemon } from '../../src/providers/local-daemon.js'
-import { FOLD_PREWARM_MIN_BYTES, foldPrewarmLogLine, type FoldPrewarmReport } from '../../src/providers/fold-prewarm.js'
+import { FOLD_PREWARM_LEFT_BYTES, foldPrewarmLogLine, type FoldPrewarmReport } from '../../src/providers/fold-prewarm.js'
 import { programRegistryFile, serviceRegistryFile } from '../../src/providers/session-registry-path.js'
 const { holdServiceRuntime, _resetServiceRuntimeForTesting } = await import('../../src/core/server-role.js')
 
@@ -62,11 +62,11 @@ afterEach(() => {
   fs.rmSync(root, { recursive: true, force: true })
 })
 
-/** A made-up registry at `file` naming one stream past the prewarm size. */
+/** A made-up registry at `file` naming one stream with more to fold than a start of the same build does itself. */
 function writeRegistry(file: string, sid: string): void {
   const jsonl = path.join(root, `${sid}.jsonl`)
   fs.writeFileSync(jsonl, '')
-  fs.truncateSync(jsonl, FOLD_PREWARM_MIN_BYTES + 1)
+  fs.truncateSync(jsonl, FOLD_PREWARM_LEFT_BYTES + 1)
   fs.writeFileSync(file, JSON.stringify({ version: 1, sessions: { [sid]: { jsonlPath: jsonl } } }))
 }
 
