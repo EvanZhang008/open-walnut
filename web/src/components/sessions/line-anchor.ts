@@ -166,6 +166,16 @@ function firstCharBelow(node: Text, edge: number): { offset: number; top: number
 const CUTS_SIDES = new Set(['auto', 'scroll', 'hidden', 'clip']);
 
 /**
+ * Whether `el`, drawn at `r`, is wholly past the sides of `cut`, its words too: a line of a diff is a box
+ * as wide as the code block, and its long line goes on past that box and stays in sight once scrolled to.
+ */
+function pastSides(el: Element, r: DOMRect, cut: { left: number; right: number }, rtl: boolean): boolean {
+  if (r.left < cut.right && r.right > cut.left) return false;
+  const over = Math.max(0, el.scrollWidth - r.width);
+  return rtl ? r.left - over >= cut.right || r.right <= cut.left : r.left >= cut.right || r.right + over <= cut.left;
+}
+
+/**
  * The first line the reader sees in `root` under `edge` (on screen), drawn above `bottom`: the character
  * starting it (a picture: itself, offset 0) and that line's top on screen; null when none is. Also the
  * line a card he reads, cut by a list's top edge, holds inside the part he looks at (scroll-anchor-rows.ts).
@@ -196,7 +206,7 @@ export function topLineIn(root: Node, edge: number, bottom: number): { node: Nod
       if (pos === 'sticky' || pos === 'fixed' || pos === 'absolute') return NodeFilter.FILTER_REJECT;
       while (cuts.length && !cuts[cuts.length - 1]!.el.contains(n)) cuts.pop();
       const cut = cuts[cuts.length - 1];
-      if (cut && r.width > 0 && (r.left >= cut.right || r.right <= cut.left)) return NodeFilter.FILTER_REJECT;
+      if (cut && r.width > 0 && pastSides(n as Element, r, cut, style.direction === 'rtl')) return NodeFilter.FILTER_REJECT;
       if (r.width > 0 && CUTS_SIDES.has(style.overflowX)) cuts.push({ el: n as Element, left: Math.max(r.left, cut?.left ?? -Infinity), right: Math.min(r.right, cut?.right ?? Infinity) });
       // A picture is the top line by the same rule as text: more than half of it below the edge.
       if (REPLACED.has((n as Element).tagName)) return r.height > 0 && showsBelow(r, edge) ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT;

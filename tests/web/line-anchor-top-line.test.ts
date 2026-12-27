@@ -147,7 +147,17 @@ describe('readLineAnchor', () => {
     // Scrolled into view, even in part, the cell's line at the top is the one read.
     cell.getBoundingClientRect = at(150, 233);
     expect(readLineAnchor(el)!.node).toBe(words);
-    // A box that lets its content past its sides hides none of it; what stands after the table is not in it.
+    // Scrolled past, as a long line of a diff is: its box is out of view on the left, its words go on into view.
+    cell.getBoundingClientRect = at(-300, -80);
+    Object.defineProperty(cell, 'scrollWidth', { configurable: true, value: 220 });
+    expect(readLineAnchor(el)!.node).toBe(second);
+    Object.defineProperty(cell, 'scrollWidth', { configurable: true, value: 500 });
+    expect(readLineAnchor(el)!.node).toBe(words);
+    // What stands after the table is not in it, wherever it is across the page.
+    cell.getBoundingClientRect = at(232, 315);
+    (second.parentElement as HTMLElement).getBoundingClientRect = () => ({ ...rect(180, 3 * LINE), left: 232, right: 400, width: 168 }) as DOMRect;
+    expect(readLineAnchor(el)!.node).toBe(second);
+    // A box that lets its content past its sides hides none of it.
     cell.getBoundingClientRect = at(232, 315);
     table.setAttribute('data-overflow-x', 'visible');
     expect(readLineAnchor(el)!.node).toBe(words);
