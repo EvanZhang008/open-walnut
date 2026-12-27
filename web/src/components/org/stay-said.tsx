@@ -1,8 +1,9 @@
 /**
  * A decision's own field while his choice or reply holds the card greyed (useAckStay.tsx hold): the
  * field's own box as he left it. His typed words stay IN it (how many pictures went with them too),
- * greyed and not editable, exactly as the field showed them at his press: the textarea's place, size and
- * scroll read at his press (fieldAtPress), so the same lines show, wrapped the same; where its keys were
+ * greyed and not editable, in the textarea's place and size read at his press (fieldAtPress), so they wrap
+ * as he saw them, from his first line on (2026-12-27: longer ones showed their last lines, their start gone,
+ * where a Request's Reply shows the same words from their start); where its keys were
  * (the send key) one quiet "Sent", inside the room the keys had, so nothing lies over his words; the
  * stay's word ("Replied") with its Clear all stands in the card's tools row (stay-label.tsx CardStayTools;
  * 2026-12-11 picture review: "Replied" lay over his last line and the result was said twice). After a
@@ -49,13 +50,12 @@ function textPlace(field: HTMLElement | null): CSSProperties | null {
   const f = { left: o.left + over.clientLeft, top: o.top + over.clientTop };
   const r = ta.getBoundingClientRect();
   const cs = getComputedStyle(ta);
-  // The box's whole height (the textarea itself sank to one line once his send emptied it), its words
-  // at the end as the field showed them, scrolled to his last line.
+  // The box's whole height: the textarea itself sank to one line once his send emptied it.
   return { position: 'absolute', left: r.left - f.left, top: 0, width: r.width, bottom: 0, paddingLeft: cs.paddingLeft, paddingRight: cs.paddingRight, paddingTop: cs.paddingTop, paddingBottom: cs.paddingBottom, lineHeight: cs.lineHeight, fontSize: cs.fontSize };
 }
 
-/** His textarea at his press, in the field's own box (its border box): place, size, scroll, the room the keys had beside it, and its type. */
-interface FieldAtPress { left: number; top: number; width: number; height: number; scrolled: number; room: number; type: CSSProperties }
+/** His textarea at his press, in the field's own box (its border box): place, size, the room the keys had beside it, and its type. */
+interface FieldAtPress { left: number; top: number; width: number; height: number; room: number; type: CSSProperties }
 
 /** The live field's textarea read now, while it holds his words (none when empty or not drawn). `live`: the field's holder. */
 function fieldAtPress(live: HTMLElement | null): FieldAtPress | null {
@@ -68,13 +68,13 @@ function fieldAtPress(live: HTMLElement | null): FieldAtPress | null {
   const r = ta.getBoundingClientRect();
   const cs = getComputedStyle(ta);
   return {
-    left: r.left + ta.clientLeft - f.left, top: r.top + ta.clientTop - f.top, width: ta.clientWidth, height: ta.clientHeight, scrolled: ta.scrollTop, room: f.right - r.right,
+    left: r.left + ta.clientLeft - f.left, top: r.top + ta.clientTop - f.top, width: ta.clientWidth, height: ta.clientHeight, room: f.right - r.right,
     type: { paddingLeft: cs.paddingLeft, paddingRight: cs.paddingRight, paddingTop: cs.paddingTop, paddingBottom: cs.paddingBottom, font: cs.font, lineHeight: cs.lineHeight, letterSpacing: cs.letterSpacing, wordSpacing: cs.wordSpacing, overflowWrap: cs.overflowWrap as CSSProperties['overflowWrap'], wordBreak: cs.wordBreak as CSSProperties['wordBreak'], tabSize: cs.tabSize },
   };
 }
 
 /** Where his words and "Sent" go in the held box: his textarea's place at his press (`at`), else laid at the box's end (textPlace). */
-function heldPlace(box: HTMLElement | null, at: FieldAtPress | null): { said: CSSProperties; foot?: CSSProperties; scrolled?: number } | null {
+function heldPlace(box: HTMLElement | null, at: FieldAtPress | null): { said: CSSProperties; foot?: CSSProperties } | null {
   const over = box?.querySelector<HTMLElement>('.thread-stay-over');
   if (!at || !over) { const said = textPlace(box); return said ? { said } : null; }
   // From the box's inner edge (its 1 px border is the field's own); "Sent" no wider than the keys' room, less the box's own edge.
@@ -82,7 +82,6 @@ function heldPlace(box: HTMLElement | null, at: FieldAtPress | null): { said: CS
   return {
     said: { position: 'absolute', boxSizing: 'border-box', left: at.left - over.clientLeft, top: at.top - over.clientTop, width: at.width, height: at.height, overflow: 'hidden', whiteSpace: 'pre-wrap', ...at.type },
     foot: { maxWidth: Math.max(0, at.room - edge), overflow: 'hidden' },
-    scrolled: at.scrolled,
   };
 }
 
@@ -125,8 +124,6 @@ export function HeldField({ t, field, kept }: { /** The thread as the decision i
   useLayoutEffect(() => { setPlace(held ? heldPlace(box.current, words ? atPress.current : null) : null); if (!held) atPress.current = null; }, [held]);
   // He picked, and the row under it says so (`data-empty`): the field itself stays in sight, greyed, its own word in it, with
   // nothing drawn over it (thread-stay-field.css; 2026-12-24, QA: its word drawn here too stood twice, one over the other).
-  // The same lines as at his press: the textarea's own scroll.
-  useLayoutEffect(() => { if (said.current && place?.scrolled !== undefined) said.current.scrollTop = place.scrolled; }, [place]);
   // One tree held or not (its wrappers laid out as nothing while live: thread-stay-field.css), so the
   // field is never mounted anew at his send: it keeps the height it had at his press (ReplyComposer holdHeight).
   // Live again after his Undo of the whole card: this field's place is where its label stood (held, below), so it says "Undone" (undoneLive).
@@ -135,7 +132,7 @@ export function HeldField({ t, field, kept }: { /** The thread as the decision i
     <div ref={box} className="thread-stay-field" data-testid="thread-stay-field" data-held="" data-empty={!words && inRow ? '' : undefined} {...(more ? { style: { paddingBottom: more } } : {})}>
       <div className="thread-stay-under" aria-hidden="true" inert>{field}</div>
       <div className={`thread-stay-over ${alone && words && ownWords(words) ? 'is-bubble' : 'wn-input is-line'}`} data-testid="thread-stay-box">
-        <div ref={said} className="thread-stay-said" data-testid={words ? 'thread-stay-said' : undefined} {...whole.attrs} {...(place ? { style: more && typeof place.said.height === 'number' ? { ...place.said, height: place.said.height + more } : place.said, 'data-placed': place.scrolled !== undefined ? 'press' : '' } : {})}>
+        <div ref={said} className="thread-stay-said" data-testid={words ? 'thread-stay-said' : undefined} {...whole.attrs} {...(place ? { style: more && typeof place.said.height === 'number' ? { ...place.said, height: place.said.height + more } : place.said, 'data-placed': '' } : {})}>
           {words && ownWords(words) && <span data-testid="thread-stay-said-words">{ownWords(words)}</span>}
           {words && words.pictures > 0 && <span className="thread-stay-said-pictures" data-testid="thread-stay-said-pictures">{picturesWord(words.pictures)}</span>}
         </div>

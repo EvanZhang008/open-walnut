@@ -295,7 +295,7 @@ for (const { theme, k, words, lines } of REPLY_WALKS) {
     else expect(fieldLines, 'the field grew to three lines or more').toBeGreaterThanOrEqual(3)
     const shotName = lines === 'one line' ? `${theme}-line` : lines.includes(GROUPED) ? `${theme}-grouped` : theme
     // Where his words show in the field at his press: the textarea's text box in its card, and its scroll.
-    const atPress = await field.evaluate((el) => { const c = el.closest('[data-testid="org-thread"]')!.getBoundingClientRect(); const r = el.getBoundingClientRect(); return { left: r.left + el.clientLeft - c.left, top: r.top + el.clientTop - c.top, width: el.clientWidth, height: el.clientHeight, scrollTop: el.scrollTop } })
+    const atPress = await field.evaluate((el) => { const c = el.closest('[data-testid="org-thread"]')!.getBoundingClientRect(); const r = el.getBoundingClientRect(); return { left: r.left + el.clientLeft - c.left, top: r.top + el.clientTop - c.top, width: el.clientWidth, height: el.clientHeight } })
     await shot(card, `${shotName}-1-before`)
     const posted = page.waitForResponse((r) => r.request().method() === 'POST' && new URL(r.url()).pathname === `/api/v1/tasks/${ids.lead}/threads` && r.ok(), { timeout: 30_000 })
     // What has a box now, the field's controls row (a query container) among it.
@@ -318,10 +318,15 @@ for (const { theme, k, words, lines } of REPLY_WALKS) {
     await expect(card.locator('.ask-card-tools [data-testid="thread-ack-stay-label"]'), 'the stay word in the card\'s tools row').toHaveText(REPLIED_WORD)
     await expect(card.getByTestId('thread-ack-stay-label')).toHaveText(REPLIED_WORD)
     await expect(card.getByText(SENT_WORD, { exact: true }), 'the result said once').toHaveCount(1)
-    // His words exactly as the field showed them at his press: its text box and its scroll.
+    // His words in the text box the field had at his press, from his first line on: what does not fit goes on under Show all.
     const held = await said.evaluate((el) => { const c = el.closest('[data-testid="org-thread"]')!.getBoundingClientRect(); const r = el.getBoundingClientRect(); return { left: r.left - c.left, top: r.top - c.top, width: r.width, height: r.height, scrollTop: el.scrollTop } })
-    for (const k of ['left', 'top', 'width', 'height', 'scrollTop'] as const) expect(Math.abs(held[k] - atPress[k]), `his words' ${k} as at his press (${atPress[k]}, now ${held[k]})`).toBeLessThanOrEqual(1)
+    for (const k of ['left', 'top', 'width', 'height'] as const) expect(Math.abs(held[k] - atPress[k]), `his words' ${k} as at his press (${atPress[k]}, now ${held[k]})`).toBeLessThanOrEqual(1)
+    expect(held.scrollTop, 'his first line is the first one shown').toBe(0)
+    const cut = await said.evaluate((el) => el.scrollHeight > el.clientHeight + 1)
+    await expect(card.getByTestId('org-sent-whole'), 'the key to the rest, where there is more').toHaveCount(cut ? 1 : 0)
+    if (cut) expect(await said.evaluate((el) => getComputedStyle(el).maskImage), 'it fades at its end, never at its start').toMatch(/^linear-gradient\(rgb\(0, 0, 0\) calc\(100% - 28px\)/)
     expect(await wordsCovered(said), 'nothing lies over his words').toEqual([])
+    expect(await card.getByTestId('org-sent-whole').evaluateAll((els) => els.filter((el) => { const r = el.getBoundingClientRect(), foot = el.parentElement!.getBoundingClientRect(); return r.left < foot.left - 0.5 || r.right > foot.right + 0.5 }).length), 'the key whole').toBe(0)
     // D: the options drawn, greyed and inert, none marked after typed words.
     const options = decision.getByTestId('org-answer-option')
     await expect(options).toHaveCount(OPTIONS.length)
@@ -674,7 +679,8 @@ function wordsCovered(said: Locator): Promise<string[]> {
     for (const e of Array.from(card.querySelectorAll<HTMLElement>('*'))) {
       if (e.contains(words) || words.contains(e) || getComputedStyle(e).visibility !== 'visible' || e.closest('[aria-hidden="true"]')) continue
       const r = e.getBoundingClientRect()
-      if (r.width && r.height && Math.min(r.right, w.right) - Math.max(r.left, w.left) > 1 && Math.min(r.bottom, w.bottom) - Math.max(r.top, w.top) > 1) out.push(e.dataset.testid ?? (e.className || (e.textContent ?? '').trim().slice(0, 40)))
+      const wide = Math.min(r.right, w.right) - Math.max(r.left, w.left)
+      if (r.width && r.height && wide > 1 && Math.min(r.bottom, w.bottom) - Math.max(r.top, w.top) > 1) out.push(`${e.dataset.testid ?? (e.className || (e.textContent ?? '').trim().slice(0, 40))}: ${wide.toFixed(1)} of its ${r.width.toFixed(1)} px`)
     }
     return out
   })
