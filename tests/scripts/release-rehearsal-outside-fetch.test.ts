@@ -73,7 +73,7 @@ describe('outsideFetch', () => {
 
 describe('every outside GET of the rehearsals goes through outsideFetch', () => {
   it('the registry reads try again past a 504', async () => {
-    const tags = fakeFetch([504], { latest: '1.2.3' })
+    const tags = fakeFetch([504], { 'dist-tags': { latest: '1.2.3' } })
     expect(await publishedTags({ fetchImpl: tags.impl, waits: [0] } as never)).toEqual({ latest: '1.2.3' })
     expect(tags.calls).toHaveLength(2)
     const doc = fakeFetch([502], { version: '1.2.3', dist: { tarball: 't' } })
@@ -103,6 +103,17 @@ describe('every outside GET of the rehearsals goes through outsideFetch', () => 
     expect(outsideCall('await fetch(url)')).toBe(true)
     // A loopback-looking host name is still outside.
     expect(outsideCall('await fetch(`http://127.0.0.1.example.com/x`)')).toBe(true)
+  })
+
+  // The registry does not cache its dist-tags address and answered a CI machine 429 there for
+  // three and a half minutes (2026-12-27, CI run 52127612006); the package's document holds the
+  // same tags and is cached.
+  it("no rehearsal asks npm's own registry for its uncached dist-tags address", () => {
+    const offenders = fs.readdirSync(DIR).filter((f) => f.endsWith('.mjs')).flatMap((f) =>
+      fs.readFileSync(path.join(DIR, f), 'utf8').split('\n')
+        .filter((line) => !/^\s*(\*|\/\*|\/\/)/.test(line) && /outsideFetch\(.*\/-\/package\//.test(line))
+        .map((line) => `${f}: ${line.trim()}`))
+    expect(offenders).toEqual([])
   })
 
   it('no rehearsal or release download script calls fetch for an outside service directly', () => {

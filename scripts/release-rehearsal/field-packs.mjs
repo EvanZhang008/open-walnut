@@ -50,11 +50,16 @@ export function fieldVersions(versions) {
   return { release: `${next}-rehearsal.1`, next: `${next}-rehearsal.2` }
 }
 
-/** The registry's dist-tags for open-walnut (`latest`, and `nightly` when there is one). */
+/**
+ * The registry's dist-tags for open-walnut (`latest`, and `nightly` when there is one), read from
+ * the package's document. The document comes from the registry's cache; `/-/package/<name>/dist-tags`
+ * does not (cf-cache-status DYNAMIC), and it answered a CI machine 429 for all of outsideFetch's
+ * waits (2026-12-27, CI run 52127612006).
+ */
 export async function publishedTags({ upstream = UPSTREAM, fetchImpl = fetch, waits } = {}) {
-  const res = await outsideFetch(`${upstream}/-/package/open-walnut/dist-tags`, {}, { timeoutMs: 30_000, fetchImpl, waits })
+  const res = await outsideFetch(`${upstream}/open-walnut`, { headers: { accept: 'application/vnd.npm.install-v1+json' } }, { timeoutMs: 30_000, fetchImpl, waits })
   if (!res.ok) throw new Error(`the registry answered HTTP ${res.status} for open-walnut's dist-tags`)
-  const tags = await res.json()
+  const tags = (await res.json())?.['dist-tags']
   if (typeof tags?.latest !== 'string' || compareVersions(tags.latest, tags.latest) === null) throw new Error(`the registry names no latest open-walnut (${JSON.stringify(tags)})`)
   return tags
 }
