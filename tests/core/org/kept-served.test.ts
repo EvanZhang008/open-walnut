@@ -47,6 +47,25 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
   const ask = (q = Q, words = WHY, picks = ['Larch', 'Oak']) => node({ state: 'needs', ask: q, reply: words, options: picks, user_kind: 'user_own', user_kind_why: 'It is his garden.' })
   const says = (text: string, more: Raw = {}) => fileThreadMessage(N, { text, at: new Date().toISOString(), via: 'follow-up', threadId: ID, sid: SID, ...more } as never)
 
+  it('a plain write takes the question of a letter that still waits no more than any other: it goes with the letter, or with his answer', async () => {
+    const at = ago(50), made = openLetterThread({ version: 1, taskId: N, threads: [] } as never, { letter: { id: 'lt-00000000-0000-4000-8000-000000000001', task: N, subject: Q, detail: WHY, options: [{ id: 'a', label: 'Larch' }, { id: 'b', label: 'Oak' }], createdAt: Date.parse(at) }, by: `task:${N}` as never, at }).file
+    closeThreadsDb(); _resetThreadsBackendForTesting(false)
+    await fsp.writeFile(path.join(WALNUT_HOME, 'org', 'threads', `${N}.json`), JSON.stringify(made))
+    if (onDb) { _resetThreadsBackendForTesting(true); await readThreads(N) }
+    const id = (await stored()).id as string, write = (patch: Raw, by: string) => patchThread(N, id, patch as never, by as never, by === 'human' ? undefined : { sid: SID, host: '__local__' }, { author: by !== 'human' } as never)
+    await write({ watch: true }, 'human')
+    await write({ reply: LATER, state: 'answered' }, `task:${N}`)
+    const t = await stored()
+    expect(keptDecisions(t as never).map((r) => r.ask ?? r.text)).toHaveLength(1)
+    expect(servedAsking(t)).toMatchObject({ state: 'needs', options: [{ label: 'Larch' }, { label: 'Oak' }] })
+    for (const [end, how] of [[{ kind: 'moot', words: 'It was withdrawn.' }, 'none'], [{ kind: 'for_him', words: 'Another task answered.' }, 'none'], [{ kind: 'his', words: 'You answered: Oak', pick: { id: 'b', label: 'Oak' } }, 'choice']] as Array<[object, string]>) {
+      const done = settleLetterThread({ version: 1, taskId: N, threads: [structuredClone(t)] } as never, id, end as never, ago(1))!.thread as Raw
+      expect([keptDecisions(done as never).length, servedAsking(done) === done]).toEqual([0, true])
+      const was = [done.opener, ...done.messages].flatMap((h: Raw) => h.replies ?? []).find((r: Raw) => r.ask === Q || r.text === WHY) as Raw
+      if (how === 'choice') expect(was.acted).toMatchObject({ how }); else expect(was.kind === 'answer' || was.acted?.how === 'legacy').toBe(true)
+    }
+  })
+
   it.each([['answered', {}], ['done', { done: true }], ['working', { state: 'working' }]])('a plain write as %s: served as asking, stored as it was, and the way back is exact', async (_how, over) => {
     await ask(); await node({ state: 'answered', reply: LATER, ...over })
     const t = await stored(), before = structuredClone(t), kept = keptDecisions(t as never)[0]!

@@ -36,7 +36,7 @@ export function keepUndecided(e: Edit, before: OrgThread, at: string, his: boole
   const said = own && which ? answer.words(which.at) : undefined;
   for (const key of e.keys()) {
     const head = e.head(key), replies = head?.replies() ?? [];
-    const stood = undecidedOn(before, was.head(key)?.replies() ?? []);
+    const stood = undecidedOn(before, was.head(key)?.replies() ?? [], e.t);
     const next = replies.map((r) => {
       if (r.kind !== 'ask' || decisionSettled(r)) return r;
       if (said && same(r, which!)) return answer.settle(r, said);

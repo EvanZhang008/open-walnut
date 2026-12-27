@@ -15,7 +15,8 @@ import { closeWhyOf } from './thread-node-close.js';
 import { clipTo as clip } from './thread-answer-max.js';
 import { holdsHeld, liveHeld, markOf, type HeldKind, type Marks } from './held-marks.js';
 import type { Picked } from './thread-ask-choices.js';
-import { itemPicked, itemPickMoved, type ItemEnd } from './thread-picked.js';
+import { wasAsked } from './thread-requests-replies.js';
+import { itemOver, itemPicked, itemPickMoved, type ItemEnd } from './thread-picked.js';
 
 // The reads of whether a thread still holds its item are pure, for the web too (held-marks.ts).
 export { holdsHeld, liveHeld, type HeldKind };
@@ -87,7 +88,8 @@ export function settleHeldThread(file: ThreadsFile, threadId: string, kind: Held
   // It asks a question of its own by now (held-over.ts): only the item ends.
   if (!holdsHeld(cur, kind) || hasOtherChoices(cur, kind)) {
     if (outcome.kind === 'off') return null;
-    const ended = { ...cur, [kind]: { ...mark, done: true } } as OrgThread;
+    // Left open while the thread stood elsewhere (undecided.ts), its question goes with it, for him to answer nowhere any more.
+    const ended = { ...(outcome.kind === 'his' ? cur : itemOver(cur, kind, (r) => wasAsked(r, at))), [kind]: { ...mark, done: true } } as OrgThread;
     // The line Walnut opened it with said it waits for his pick (its time is the card's own): it goes; one its node wrote since stays.
     if (ended.latest_at === cur.createdAt) { delete ended.latest; delete ended.latest_at; delete ended.latestSaid; delete ended.latestCut; }
     return swap(outcome.kind === 'his' ? itemPicked(ended, kind, outcome, at, cur.reply) : ended);

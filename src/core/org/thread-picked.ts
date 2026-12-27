@@ -96,6 +96,12 @@ export function itemPicked(t: OrgThread, kind: HeldKind, end: ItemEnd, at: strin
   return q ? withReplies(t, (r) => (r === q ? choseOn(r, at, pickOn(r, kind, { ...end, pick: pickIn(end) }, said), end.kind === 'his') : r)) : t;
 }
 
+/** The letter or Board choice of `t` ended with no answer of his: its question, left open while the thread stood elsewhere, ends with it as `over` gives it (2026-12-27). Pure. */
+export function itemOver(t: OrgThread, kind: HeldKind, over: (r: ThreadReply) => ThreadReply): OrgThread {
+  const q = itemQuestion(t, kind);
+  return q?.undecided && askStands(q, t) ? withReplies(t, (r) => (r === q ? over(r) : r)) : t;
+}
+
 /** The option of his that an item's end names; none when he wrote back, or it was not he who answered. */
 export const pickIn = (end: ItemEnd): Picked | undefined => (end.kind === 'his' ? end.pick : undefined);
 

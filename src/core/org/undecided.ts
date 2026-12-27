@@ -10,8 +10,8 @@
  *
  * Any other write that would end it, whatever state it gives the card, marks its reply `undecided` and keeps it open
  * (`keptOpen`); such a reply stands whatever is answered after it (thread-requests.ts askStands, standingAsk). The mark is the
- * write's: a question that had left him before this rule stays gone. A letter, a Board choice and the question of a task's
- * report end by their own item, never by this. A close that ended one holds after a reopen too: the agent asks it again as a new
+ * write's: a question that had left him before this rule stays gone. The question of a task's report ends by its own item,
+ * never by this; a letter and a Board choice end by theirs too (held-thread-model.ts settleHeldThread), and are left open like any other until then. A close that ended one holds after a reopen too: the agent asks it again as a new
  * hand-over (thread-closed-by.ts closedUpdate), or it is history; his Undo of his own close alone brings it back. Pure but for the switch, browser-safe.
  */
 import { eachMessageRead } from './reads-nothing.js';
@@ -41,18 +41,23 @@ export const heldOnClose = (t: AskingThread): ThreadReply[] => (t.closed ? keptD
 /** `t` asks him a decision of its own now: it is in needs, or one was left open on it. */
 export const asksDecision = (t: AskingThread): boolean => !t.closed && (t.state === 'needs' || keptDecisions(t).length > 0);
 
-/** The question of an item with an end of its own: the live letter or Board choice the thread waited with, or its task's report. */
-export function ofItem(r: ThreadReply, t: AskingThread): boolean {
+/**
+ * The question of an item with an end of its own: the live letter or Board choice the thread waited with, or its task's report. `after`: the
+ * thread as a write leaves it. A letter or a choice that write did not end still waits on him, so the write takes its question no more than any
+ * other (2026-12-27: an agent's plain answer took a waiting letter's question off his card).
+ */
+export function ofItem(r: ThreadReply, t: AskingThread, after?: AskingThread): boolean {
   if (t.reportAsk && r.askId === t.reportAsk.id) return true;
-  const live = (i: { done?: boolean } | undefined) => !!i && !i.done;
-  return t.state === 'needs' && (live(t.letter) || live(t.choice)) && (!r.askId || !t.askId || r.askId === t.askId);
+  type Item = { done?: boolean; off?: boolean } | undefined;
+  const live = (i: Item, now?: Item) => !!i && !i.done && !(after && !!now && !now.done && !now.off);
+  return t.state === 'needs' && (live(t.letter, after?.letter) || live(t.choice, after?.choice)) && (!r.askId || !t.askId || r.askId === t.askId);
 }
 
-/** The decisions that waited on him on `before`, by the head they stand under, that no item ends: what a plain write may not take. */
-export function undecidedOn(before: AskingThread, replies: readonly ThreadReply[]): ThreadReply | null {
+/** The decisions that waited on him on `before`, by the head they stand under, that no item ends: what a plain write may not take (`after`: the thread as it leaves it). */
+export function undecidedOn(before: AskingThread, replies: readonly ThreadReply[], after?: AskingThread): ThreadReply | null {
   if (!eachMessageRead()) return null;
   const r = standingAsk(replies, before as never);
-  return r && askStands(r, before as never) && !ofItem(r, before) ? r : null;
+  return r && askStands(r, before as never) && !ofItem(r, before, after) ? r : null;
 }
 
 /** The write says the question is void, on a card that stays open: a new `outdated` line, on one that leaves him. */
