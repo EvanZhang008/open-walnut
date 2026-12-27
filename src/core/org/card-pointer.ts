@@ -21,6 +21,7 @@ import { threadIdNow, type OrgThread, type ThreadMessage } from './threads-model
 import { asksHim, decisionsAsked, inNeeds } from './ask-alike.js';
 import { shownAskId } from './ask-id-words.js';
 import { askThreadsServed } from './ask-threads.js';
+import { answeredAsksOn, picksNone } from './his-answers.js';
 import { answeredAsk, headsOf } from './same-question.js';
 import { answeredInBox, decisionNamedOn, repliesToDecision } from './thread-picked.js';
 import { answeredByHim, askStands, decisionSettled, requestOn, validReplies, wasQuestion, type ThreadReply } from './thread-requests.js';
@@ -379,16 +380,26 @@ export const hisAnswersSince = (card: OrgThread, ref: DecisionPointer): string[]
   hisRepliesSince(card, ref).map((m) => m.text.replace(/\s+/g, ' ').trim());
 
 /**
+ * He answered the pointed decision on the card since the pointer was set, as the one reader of his answers says
+ * (his-answers.ts): words of his that pick none of its choices, or ask back, decide nothing past the card he wrote them on.
+ */
+const decidedThere = (card: OrgThread, ref: DecisionPointer): boolean => answeredAsksOn(card).some((a) => !picksNone(a) && (!ref.at || a.at >= ref.at)
+  && ((!!ref.decisionId && a.decision.toLowerCase() === ref.decisionId.toLowerCase()) || askKey(a.ask) === ref.askKey));
+
+/**
  * Where a pointer to a card stands: the card still asks that decision; else answered, when he
  * replied to it there since the pointer was set (hisAnswersSince), whatever it asks now or whether
- * it was closed; else nothing, and the writer's own ask comes back.
+ * it was closed; else nothing, and the writer's own ask comes back. A card out of his sight
+ * (askThreadsServed) asks him nothing, but what he decided on it stays decided (2026-12-27: Threads were
+ * turned off on the task above after he answered there, and the task below asked him that again).
  */
 export function cardPointed(owner: Task, rows: readonly OrgThread[], stored: DecisionPointer): PointedAsk | undefined {
   const ref = pointerNow(stored, rows);
-  const card = askThreadsServed(owner, rows).find((t) => t.id === ref.thread);
+  const card = rows.find((t) => t.id === ref.thread);
   if (!card) return undefined;
-  if (!hisAnswersSince(card, ref).length) {
-    const live = owner.phase !== 'COMPLETE' && owner.status !== 'done' && !card.closed && !card.movedTo;
+  const seen = askThreadsServed(owner, [card]).length > 0;
+  if (!(seen ? hisAnswersSince(card, ref).length : decidedThere(card, ref))) {
+    const live = seen && owner.phase !== 'COMPLETE' && owner.status !== 'done' && !card.closed && !card.movedTo;
     // Told that the sign-in card was over: nothing tells it the next end, though the card opens again.
     const over = !!ref.told_at && isSignInCard(card);
     const asks = live && !over ? asksPointed(card, ref) : undefined;

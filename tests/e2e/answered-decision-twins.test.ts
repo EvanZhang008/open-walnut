@@ -777,6 +777,49 @@ describe('a report that asks what a card of the task above asks', () => {
     await outOfSight(shed, false)
     await ended(shed, above)
   })
+  // 2026-12-27: his answer was read only while he sees the card it is on, so the task asked him again what he had answered there.
+  it.each<[string, (shed: Node, above: string) => Promise<void>]>([
+    ['goes out of his sight', (shed) => outOfSight(shed)],
+    ['is closed', async (shed, above) => went(await call('PATCH', `/api/v1/tasks/${shed.id}/threads/${above}`, { close: 'dropped', close_why: 'He chose, and it is done.' }, shed.sid))],
+  ])('he answers on the card above, then that card %s: the task is told once and never asks him that again', async (how, gone) => {
+    const D: Decision = { ask: `Which spade is sharpened, one that ${how}?`, picks: ['The long spade', 'The border spade'] }
+    const shed = await node('Shed'), spade = await node('Spade', shed.id)
+    const above = await asking(shed, 'The spades', D)
+    went(await reportAsks(spade, D))
+    await behind(spade, shed, above)
+    await says(shed, above, D.picks[0]!)
+    await vi.waitFor(async () => expect(await notesOn(spade, above)).toHaveLength(1), SOON)
+    await gone(shed, above)
+    const quiet = async (): Promise<void> => {
+      await syncUserStatuses(new Set([spade.id]))
+      await runStandingAsks()
+      await passed()
+      expect((await cardsOf(spade)).filter((t) => !t.closed && asksHim(t))).toEqual([])
+      expect((await statusOf(spade))?.sameAsk).toMatchObject({ id: shed.id, answered: true })
+    }
+    await quiet()
+    // Nor once its next report asks nothing.
+    went(await call('PUT', `/api/v1/tasks/${spade.id}/report`, WORKS, spade.sid))
+    await passed()
+    expect((await cardsOf(spade)).filter((t) => !t.closed && asksHim(t))).toEqual([])
+    expect((await statusOf(spade))?.state).not.toBe('needs')
+    // One that waits on a card is told once more when that card closes (card-answered.ts), never his answer again.
+    const [, ...later] = await notesOn(spade, above)
+    expect(later.filter((x) => !x.includes('the card you pointed at has ended'))).toEqual([])
+    expect(later.length).toBeLessThanOrEqual(how === 'is closed' ? 1 : 0)
+  })
+  it('he writes there that he looks first, which decides nothing, then that card goes out of his sight: the question has a card of its own', async () => {
+    const D: Decision = { ask: 'Which fork turns the heap?', picks: ['The wide fork', 'The narrow fork'] }
+    const shed = await node('Shed'), fork = await node('Fork', shed.id)
+    const above = await asking(shed, 'The forks', D)
+    went(await reportAsks(fork, D))
+    await behind(fork, shed, above)
+    await says(shed, above, 'Wait, let me look at both first')
+    await vi.waitFor(async () => expect(await notesOn(fork, above)).toHaveLength(1), SOON)
+    await outOfSight(shed)
+    expect(await waits(fork, (await reportCard(fork, D)).id)).toBe(true)
+    expect((await statusOf(fork))?.state).toBe('needs')
+  })
   it('that card comes back in his sight: it alone asks him, and once it is out of it again the task has the same card back', async () => {
     const D: Decision = { ask: 'Which trellis is painted this month?', picks: ['The rose trellis', 'The pea trellis'] }
     const shed = await node('Shed'), pea = await node('Pea', shed.id)
