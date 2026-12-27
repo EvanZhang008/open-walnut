@@ -44,7 +44,8 @@ final class OrgDecisionStagesTests: XCTestCase {
             let was = try row(name, card, before)
             var now = try row(name, card, after)
             let late = OrgThreadReply(id: "rp-000000000009", name: "A9", at: "2099-01-01T00:00:00.000Z", text: "The gate is shut.", kind: "answer")
-            now.opener?.replies = OrgThreadReplies((now.opener?.replies?.list ?? []) + [late])
+            let stood = now.opener?.replies?.list ?? []
+            now.opener?.replies = OrgThreadReplies(stood + [late])
             var s = OrgAckStay.Stays()
             s.choose(was, word: "Chose", owed: owed, at: Date())
             s.settle([now])
