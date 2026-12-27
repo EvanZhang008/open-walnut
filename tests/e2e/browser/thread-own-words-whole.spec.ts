@@ -166,6 +166,9 @@ for (const [s, [w, h]] of SIZES.entries()) for (const [v, view] of VIEWS.entries
   }
   /** The question, its greyed options and his answer `lines` are in one box, with no press; each of his lines stands on the page once. */
   const together = async (c: Card, lines: string[], as: string, yet: boolean) => {
+    // Once the agent replied, what he answered is a line with his answer at its end: one press opens it.
+    const line = cards(c).locator('[data-testid="org-request-read"].is-answered [aria-expanded="false"], [data-testid="org-request-read"].is-answered[aria-expanded="false"]')
+    if (!yet) { await expect.soft(line, `${as} ${c}: one line`).toHaveCount(1); if (await line.count()) await line.first().click(); await framesDrawn(page, 20) }
     const box = cards(c).getByTestId('org-thread-entry').filter({ hasText: ASK })
     await expect.soft(box, `${as} ${c}: one box has the question`).toHaveCount(1)
     if (await box.count() !== 1) return

@@ -187,7 +187,10 @@ describe.each([['the agent opened the thread with', true], ['asked under words o
   it('keeps his answer when the agent asks the next one: each stands in its own question', async () => {
     const x = new Thread(post).answers(OWN, 30).ask(20, 'Who opens the gate?', 'The gate is locked on Thursdays.')
     await draw(x)
-    expect(count(OWN), host.textContent!).toBe(1)
+    // The next question is the agent's word on his answer: nothing says it waits (2026-12-27, three real cards).
+    expect(count('No reply yet'), host.textContent!).toBe(0)
+    await openLines()
+    together(ASK, OWN)
     x.answers('the porter has the key', 15).replies(NEWS, 10)
     await draw(x)
     expect(count(OWN), host.textContent!).toBe(1)
@@ -312,19 +315,17 @@ it('a few made at random: each of his answers is on the card once, in one box wi
 describe('he waits, and it is said in sight', () => {
   const SECOND = 'Who opens the gate?', PORTER = 'the porter does it'
   const waits = () => expect(count('No reply yet'), host.textContent!).toBe(1)
-  it('two decisions answered one after the other, the agent replied to neither: the newest stands whole with his answer, the older is a line that says he waits', async () => {
+  it('two decisions answered one after the other, the agent said nothing on the newest: it stands whole with his answer and says he waits, the older is a line with his answer', async () => {
     await draw(new Thread(true).answers(OWN, 40).ask(30, SECOND, 'The gate is locked at six.').answers(PORTER, 20))
-    // Two sentences wait: one is said on the line it is folded into, one beside its own time. No name says it.
-    expect(count('No reply yet'), host.textContent!).toBe(2)
-    const line = entries(WORDS)[0]!
-    expect(line.querySelector('[data-testid="org-thread-box-line"] .org-request-state')?.textContent, line.textContent!).toBe('No reply yet')
+    waits()
+    expect(answered(), host.textContent!).toEqual([[ASK, `Replied: ${OWN}`]])
     const newer = together(SECOND, PORTER)
     expect(newer.querySelector('[data-testid="org-request-state"]')?.textContent, newer.textContent!).toBe('')
     expect(newer.querySelector('[data-testid="org-request-answered"] .org-request-when')?.textContent, newer.textContent!).toContain('No reply yet')
-    // Opened, it says it beside its time in place of the line.
-    await act(async () => { line.querySelector('[data-testid="org-thread-box-line"]')!.dispatchEvent(new (window as Loose).Event('click', { bubbles: true })) })
-    expect(count('No reply yet', together(ASK, OWN)), host.textContent!).toBe(1)
-    expect(count('No reply yet'), host.textContent!).toBe(2)
+    // Opened, the older has his answer in it and waits for nothing.
+    await openLines()
+    expect(together(ASK, OWN).textContent!.split('No reply yet')[0]).toContain(PORTER)
+    waits()
   })
   it.each([['the agent opened the thread with', true], ['asked under words of his', false]])('his Clear all folds no decision he waits on: one %s', async (_name, post) => {
     const x = new Thread(post).answers(OWN, 30)

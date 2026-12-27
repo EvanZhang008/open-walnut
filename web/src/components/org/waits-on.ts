@@ -28,11 +28,11 @@ type Msg = OrgThreadMessage & Req & { replies?: ThreadReply[]; reactsTo?: Req };
 function answersOwed(t: OrgThread): string[] {
   if (t.closed) return [];
   const acts = t.messages as readonly Msg[], same = (a: Req | undefined, b: Req | undefined): boolean => a?.req !== undefined && a.req === b?.req && a.reqNode === b?.reqNode;
-  // Said on it: under it, or in the Request it is an act on, before his next act there, which has what comes then. The next question, and words that only tell how the work goes, answer nothing.
+  // Said on it: under it, or in the Request it is an act on, before his next act there, which has what comes then. The next question is a word on it, as the server has it (2026-12-27: three real cards stood open for an answer the agent had gone on from); words that only tell how the work goes are not.
   const met = (m: Msg): boolean => {
     const on = m.req === undefined ? m.reactsTo : m, next = acts.filter((x) => x.at > m.at && same(x.reactsTo, on)).map((x) => x.at).sort()[0] ?? '9999';
     return ([t.opener, ...acts] as ReadonlyArray<Msg | null | undefined>).some((h) => !!h && (h === m || same(h, on))
-      && !!h.replies?.some((r) => r.at > m.at && (h === m || r.at < next) && r.kind !== 'ask' && !r.noAnswer && !isTold(r)));
+      && !!h.replies?.some((r) => r.at > m.at && (h === m || r.at < next) && !r.noAnswer && !isTold(r)));
   };
   return [...answersIn(t)].flatMap(([r, said]) => {
     const labels = new Set(choicesOf(r).map((c) => c.label.trim())), pickAlone = (text: string): boolean => { const { label, words } = optionAndWords(text.trim()); return !words.trim() && labels.has(label.trim()); };
