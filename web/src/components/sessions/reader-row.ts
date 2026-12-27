@@ -5,6 +5,8 @@
  * render-window.ts `bound`).
  */
 
+import { chatRoom } from '@/utils/chat-room';
+
 /** A row of the chat's history, as these read it. */
 type Row = { msgId?: string; walnutMessageId?: string; role?: string };
 
@@ -260,6 +262,8 @@ export function topRowDrift(el: HTMLElement, kept: TopRow, domRows: ReadonlyArra
   const now = row.getBoundingClientRect();
   const own = indexAttr(row) === at && wearsId(row) === kept.ownId && isFold(row) === kept.fold;
   const keptEnd = kept.top + kept.height;
+  // Where a row that is not back in its old place goes: under the header, which lies over the box's top.
+  const roomTop = chatRoom(el).top - boxTop;
   const to = (top: number, r = now) => ({ by: r.top - boxTop - top, own });
 
   // The row itself, with its end above the box: the reader was in the running turn's steps below it, so
@@ -275,14 +279,14 @@ export function topRowDrift(el: HTMLElement, kept: TopRow, domRows: ReadonlyArra
     // Not a later turn's steps: that begins at a person's message right after an answer.
     const next = after.findIndex((r, i) => i > 0 && wearsId(r) && wearsId(after[i - 1]!) && domRows?.[indexAttr(r)]?.role === 'user');
     const steps = under < 0 ? undefined : after.slice(0, next < 0 ? under : Math.min(under, next)).filter((r) => !wearsId(r)).at(-1);
-    return steps ? to(0, steps.getBoundingClientRect()) : to(kept.top);
+    return steps ? to(roomTop, steps.getBoundingClientRect()) : to(kept.top);
   }
   if (own && now.height >= kept.height) return to(kept.top);
   // A run or a fold that took in older rows in front: what the reader saw is as far from its end.
   if (!own && !kept.ownId && !wearsId(row) && isFold(row) === kept.fold && now.height >= kept.height) return to(keptEnd - now.height);
   // Shorter than it was, or gone into another row: that row, in view.
-  const top = own ? kept.top : Math.max(0, kept.top);
-  return to(top + now.height > 0 ? top : 0);
+  const top = own ? kept.top : Math.max(roomTop, kept.top);
+  return to(top + now.height > roomTop ? top : roomTop);
 }
 /**
  * The row the window keeps on screen (render-window.ts `bound.focus`), as an index into `rows`:

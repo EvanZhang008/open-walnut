@@ -228,9 +228,19 @@ test.describe('Outline over a lazy tail', () => {
     await openOutline(panel.locator('.session-toc'))
     await panel.locator('.session-toc-back').click()
   }
+  /** A reader for expect.poll: what `read` says once two polls in a row say the same. A smooth scroll passes the right place on its way to a wrong one. */
+  const still = <T>(read: () => Promise<T>) => {
+    let last: string | undefined
+    return async () => {
+      const now = await read()
+      const same = JSON.stringify(now) === last
+      last = JSON.stringify(now)
+      return same ? now : null
+    }
+  }
   const expectAt = async (call: Locator, was: number) => {
     await expect(call).toBeInViewport({ timeout: 20_000 })
-    await expect.poll(async () => Math.abs(await topOf(call) - was)).toBeLessThanOrEqual(2)
+    await expect.poll(still(async () => Math.abs(await topOf(call) - was))).toBeLessThanOrEqual(2)
   }
 
   for (const [name, target, words] of [
@@ -321,7 +331,17 @@ test.describe('Outline over a lazy tail', () => {
     await fold.locator(':scope > .tool-run-toggle').click()
     await expect(call).toHaveCount(0)
     await pressBack(panel)
-    await expect.poll(async () => Math.abs(await topOf(fold))).toBeLessThanOrEqual(2)
+    // The header lies over the top of the chat here, so its top is not where he sees it.
+    expect(await history.evaluate((el) => parseFloat(getComputedStyle(el).scrollPaddingTop))).toBeGreaterThan(40)
+    // Its line stands right under the header, which lies over the top of the box, and nothing covers it.
+    await page.mouse.move(0, 0)
+    const line = fold.locator(':scope > .tool-run-toggle')
+    await expect.poll(still(() => line.evaluate((el) => {
+      const box = el.closest('.session-history')!
+      const r = el.getBoundingClientRect()
+      const room = box.getBoundingClientRect().top + parseFloat(getComputedStyle(box).scrollPaddingTop)
+      return { off: Math.round(r.top - room), seen: el.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)) }
+    }))).toEqual({ off: expect.closeTo(0, -1), seen: true })
   })
 
   // Long words end the running turn's fold, so its first calls are a fold above them that wears the
@@ -346,6 +366,6 @@ test.describe('Outline over a lazy tail', () => {
     // The same calls. They are in a fold of their own by now, so its one line more is above them.
     await expect(call).toBeInViewport({ timeout: 20_000 })
     const line = await history.locator('[data-testid="turn-fold"] > .tool-run-toggle').last().evaluate((el) => el.getBoundingClientRect().height)
-    await expect.poll(async () => Math.abs(await topOf(call) - was)).toBeLessThanOrEqual(line + 12)
+    await expect.poll(still(async () => Math.abs(await topOf(call) - was))).toBeLessThanOrEqual(line + 12)
   })
 })

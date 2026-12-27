@@ -19,6 +19,8 @@ const { JUMP_QUIET_MS, startJump } = await import('../../web/src/components/sess
 
 const ROW = 100
 const BOX = 450
+/** The header lies over the top of the box: its scroll padding (chat-room.ts). */
+const HEADER = 84
 const messages = Array.from({ length: 100 }, (_, i) => ({ role: 'user', text: `row ${i}`, timestamp: '', msgId: `m${i}` })) as unknown as SessionHistoryMessage[]
 
 let back: ReturnType<typeof useJumpBack>
@@ -67,7 +69,7 @@ function Chat({ page, rows = messages }: { page: string; rows?: SessionHistoryMe
 
 beforeAll(() => {
   const dom = parseHTML('<!DOCTYPE html><html><head></head><body></body></html>')
-  Object.assign(globalThis, { window: dom.window, document: dom.document, Node: dom.window.Node, CSS: { escape: (x: string) => x }, IS_REACT_ACT_ENVIRONMENT: true })
+  Object.assign(globalThis, { window: dom.window, document: dom.document, Node: dom.window.Node, CSS: { escape: (x: string) => x }, getComputedStyle: () => ({ scrollPaddingTop: `${HEADER}px`, scrollPaddingBottom: '0px' }), IS_REACT_ACT_ENVIRONMENT: true })
   const proto = (dom.window as unknown as { Element: { prototype: Element } }).Element.prototype
   const isBox = (el: Element) => el.className === 'box'
   const size = (name: string, read: (el: Element) => number) => Object.defineProperty(proto, name, { configurable: true, get(this: Element) { return read(this) } })
@@ -297,10 +299,10 @@ describe('Back to a screen of a turn\'s steps', () => {
     expect(topOf(sel.replace(/\d+/, (n) => String(Number(n) + 5)))).toBe(-900)
   })
 
-  it.each(kinds)('%s; shut in the turn\'s fold since: the fold, at the top', async (_kind, steps, sel) => {
+  it.each(kinds)('%s; shut in the turn\'s fold since: the fold, under the header', async (_kind, steps, sel) => {
     await showParts([...before, asked, ...steps, ...after])
     await leaveAndBack(sel, -900, () => showParts([...older, ...before, asked, fold(31), ...after]))
-    expect(topOf(FOLD_SEL(31))).toBe(0)
+    expect(topOf(FOLD_SEL(31))).toBe(HEADER)
   })
 
   it.each([
@@ -321,11 +323,24 @@ describe('Back to a screen of a turn\'s steps', () => {
     expect(topOf(FOLD_SEL(31))).toBe(-30)
   })
 
-  it('rows with ids, shut in the turn\'s fold since: the fold, at the top', async () => {
+  // Under the header is only for a row he would not see; one lower down stays as far down as it was.
+  it('calls that began lower down, shut in a fold since: the fold where they began', async () => {
+    await showParts([...before, asked, run(31), ...after])
+    await leaveAndBack(RUN_SEL(31), 200, () => showParts([...older, ...before, asked, fold(31), ...after]))
+    expect(topOf(FOLD_SEL(31))).toBe(200)
+  })
+
+  it('an open fold with its line behind the header, shut since: its line under the header', async () => {
+    await showParts([...before, asked, fold(31, live)])
+    await leaveAndBack(FOLD_SEL(31), -30, () => showParts([...older, ...before, asked, { ...fold(31), h: 60 }, { i: 90, id: true, h: 8000 }]))
+    expect(topOf(FOLD_SEL(31))).toBe(HEADER)
+  })
+
+  it('rows with ids, shut in the turn\'s fold since: the fold, under the header', async () => {
     const steps = rowsFrom(31, 40)
     await showParts([...before, asked, ...steps, ...after])
     await leaveAndBack('[data-message-id="m33"]', -30, () => showParts([...older, ...before, asked, fold(31), ...after]))
-    expect(topOf(FOLD_SEL(31))).toBe(0)
+    expect(topOf(FOLD_SEL(31))).toBe(HEADER)
   })
 
   it('a reply still streaming, saved since: the same words, to the pixel', async () => {
@@ -348,11 +363,11 @@ describe('Back to a screen of a turn\'s steps', () => {
     await leaveAndBack(LIVE, -900, () => showParts([...older, ...before, asked, ...steps, { h: 200 }]))
     expect(topOf(LIVE)).toBe(-900)
   })
-  it.each(running)('running calls %s, the turn ended and shut since: its fold, at the top', async (_kind, steps) => {
+  it.each(running)('running calls %s, the turn ended and shut since: its fold, under the header', async (_kind, steps) => {
     await showParts([...before, asked, ...steps])
     const words = steps.filter((p) => p.id)
     await leaveAndBack(LIVE, -900, () => showParts([...older, ...before, asked, ...words, fold(31), { i: 90, id: true, h: 8000 }]))
-    expect(topOf(FOLD_SEL(31))).toBe(0)
+    expect(topOf(FOLD_SEL(31))).toBe(HEADER)
   })
   it.each(running)('running calls %s, the turn ended and its fold open: the same calls', async (_kind, steps) => {
     await showParts([...before, asked, ...steps])
@@ -389,7 +404,7 @@ describe('Back to a screen of a turn\'s steps', () => {
     it('the turn ended and shut: the fold under the words, not the first one', async () => {
       await showParts([...start, live])
       await leaveAndBack(LIVE, -900, () => showParts([...older, ...earlier, asked, ...shut, answer]))
-      expect(topOf(FOLD_SEL(37))).toBe(0)
+      expect(topOf(FOLD_SEL(37))).toBe(HEADER)
     })
 
     it('the turn ended and shut, and more turns came after it: still its fold', async () => {
@@ -400,7 +415,7 @@ describe('Back to a screen of a turn\'s steps', () => {
         ...older, ...earlier, asked, ...shut, { i: 90, id: true },
         { i: 91, id: true }, fold(92), { i: 93, id: true }, { i: 94, id: true }, fold(95), { i: 96, id: true, h: 8000 },
       ]))
-      expect(topOf(FOLD_SEL(37))).toBe(0)
+      expect(topOf(FOLD_SEL(37))).toBe(HEADER)
     })
   })
 })
