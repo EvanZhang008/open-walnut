@@ -311,7 +311,7 @@ final class ThreadsModesUITests: XCTestCase {
         let tokenField = app.secureTextFields["setup.token"]
         if tokenField.waitForExistence(timeout: 5) {
             tokenField.tap()
-            tokenField.typeText(token)
+            tokenField.typeWhole(token)
             app.buttons["setup.connect"].tap()
         }
         return app
@@ -383,7 +383,7 @@ final class ThreadsModesUITests: XCTestCase {
         // (CI run 47479103309). A tap at its middle does not ask for a hit point.
         field.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         XCTAssertTrue(waitToMatch(field, "hasKeyboardFocus == true", timeout: 10), "the message box did not take the keyboard")
-        field.typeText(text)
+        field.typeWhole(text)
         let send = element(app, "chat.send")
         XCTAssertTrue(send.waitForExistence(timeout: 5), "no Send key")
         send.tap()
@@ -558,7 +558,7 @@ final class ThreadsModesUITests: XCTestCase {
         let input = element(app, ThreadFollowUpID.of(Self.lightID, "input"))
         XCTAssertTrue(bringIntoSight(app, input), "no Follow up box in sight")
         input.tap()
-        input.typeText("Which lamp should I buy?")
+        input.typeWhole("Which lamp should I buy?")
         state.holdWrites = true
         let before = state.answeredWrites
         element(app, ThreadFollowUpID.of(Self.lightID, "send")).tap()

@@ -132,7 +132,7 @@ final class ThreadPushHoldUITests: ThreadPushUITestCase {
         bringIntoView(followUpBox(thread))
         touch(input)
         clear(input)
-        input.typeText("First words")
+        input.typeWhole("First words")
         followUp(thread, "send").tap()
         // On its way (the receipt takes `sendSeconds`): he leaves the page.
         back()

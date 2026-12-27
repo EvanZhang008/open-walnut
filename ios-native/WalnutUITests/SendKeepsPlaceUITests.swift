@@ -162,7 +162,7 @@ final class SendKeepsPlaceUITests: XCTestCase {
             field.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
             _ = app.keyboards.element.waitForExistence(timeout: 8)
         }
-        field.typeText(words)
+        field.typeWhole(words)
         let sendButton = app.buttons["chat.send"]
         XCTAssertTrue(sendButton.waitForExistence(timeout: 10), "no Send button")
         sendButton.tap()

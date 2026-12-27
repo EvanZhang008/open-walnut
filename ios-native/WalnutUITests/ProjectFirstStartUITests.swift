@@ -358,7 +358,7 @@ final class ProjectFirstStartUITests: XCTestCase {
         XCTAssertTrue(waitToMatch(whereRow, "label == 'Where: Mac, Auto · New worktree'"), whereRow.label)
         let composer = element(app, "chat.composer")
         composer.tap()
-        composer.typeText("Tidy the photo grid code")
+        composer.typeWhole("Tidy the photo grid code")
         let send = element(app, "chat.send")
         XCTAssertTrue(waitToMatch(send, "isEnabled == true"), "Start task is off")
         send.tap()

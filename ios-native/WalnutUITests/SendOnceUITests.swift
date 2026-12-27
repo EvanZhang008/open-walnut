@@ -486,7 +486,7 @@ final class SendOnceUITests: XCTestCase {
             field.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
             _ = app.keyboards.element.waitForExistence(timeout: 8)
         }
-        field.typeText(text)
+        field.typeWhole(text)
         let send = app.buttons["chat.send"]
         XCTAssertTrue(send.waitForExistence(timeout: 10), "no send button")
         send.tap()

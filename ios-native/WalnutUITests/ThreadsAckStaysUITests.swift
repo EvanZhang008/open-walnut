@@ -140,7 +140,7 @@ final class ThreadsAckStaysUITests: XCTestCase {
         let tokenField = app.secureTextFields["setup.token"]
         if tokenField.waitForExistence(timeout: 5) {
             tokenField.tap()
-            tokenField.typeText(token)
+            tokenField.typeWhole(token)
             app.buttons["setup.connect"].tap()
         }
         return app
@@ -317,7 +317,7 @@ final class ThreadsAckStaysUITests: XCTestCase {
         XCTAssertTrue(bringIntoSight(app, inputA), "the first card's Follow up is not in sight")
         inputA.tap()
         XCTAssertTrue(keys.waitForExistence(timeout: 8), "no keyboard for the Follow up")
-        inputA.typeText("Two boxes")
+        inputA.typeWhole("Two boxes")
         let ackA = inside(cardA, "org.thread.box.ack").firstMatch
         XCTAssertTrue(bringAboveKeyboard(app, ackA, avoiding: inputA), "the first card's Acknowledge is not in sight above the keyboard")
         ackA.tap()

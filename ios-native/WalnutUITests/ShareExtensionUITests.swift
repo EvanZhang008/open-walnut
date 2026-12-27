@@ -77,7 +77,7 @@ final class ShareExtensionUITests: XCTestCase {
         snap("sheet-to-ceo")
         let message = field(photos)
         message.tap()
-        message.typeText("Can we go here for the long weekend?")
+        message.typeWhole("Can we go here for the long weekend?")
         XCTAssertTrue(waitForValue(message, "Can we go here for the long weekend?"))
         let mic = element(photos, "share.mic")
         mic.tap()
@@ -117,7 +117,7 @@ final class ShareExtensionUITests: XCTestCase {
         let row = element(photos, "share.picker.row.\(config.taskId)")
         if !row.waitForExistence(timeout: 5) {
             search.tap()
-            search.typeText("groceries")
+            search.typeWhole("groceries")
         }
         XCTAssertTrue(row.waitForExistence(timeout: 15), "the task is not in the list")
         snap("picker-found")
@@ -125,7 +125,7 @@ final class ShareExtensionUITests: XCTestCase {
         XCTAssertTrue(waitToMatch(element(photos, "share.recipient"), NSPredicate(format: "label CONTAINS %@", config.taskTitle)), "the pick did not stick")
         let words = field(photos)
         words.tap()
-        words.typeText("Recipes for these")
+        words.typeWhole("Recipes for these")
         XCTAssertTrue(waitForValue(words, "Recipes for these"))
         snap("sheet-to-task")
         let sends1 = state().count
@@ -145,7 +145,7 @@ final class ShareExtensionUITests: XCTestCase {
         let away = field(photos)
         XCTAssertTrue(away.waitForExistence(timeout: 20))
         away.tap()
-        away.typeText("Sent while away")
+        away.typeWhole("Sent while away")
         XCTAssertTrue(waitForValue(away, "Sent while away"))
         element(photos, "share.send").tap()
         XCTAssertTrue(element(photos, "share.kept").waitForExistence(timeout: 60), "no Kept while Walnut was away")

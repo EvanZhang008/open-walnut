@@ -1040,7 +1040,7 @@ final class ModelPillHealUITests: XCTestCase {
         XCTAssertTrue(field.waitForExistence(timeout: 10), "no composer to type into")
         field.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         XCTAssertTrue(app.keyboards.element.waitForExistence(timeout: 10), "the composer took no focus")
-        field.typeText("hello")
+        field.typeWhole("hello")
         let send = app.buttons["chat.send"]
         XCTAssertTrue(send.waitForExistence(timeout: 10), "no send button")
         waitStill(send)

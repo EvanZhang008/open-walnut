@@ -161,6 +161,24 @@ func waitStill(_ element: XCUIElement, timeout: TimeInterval = 5) -> Bool {
     return false
 }
 
+extension XCUIElement {
+    /// Types `text`, then waits until the field shows all of it, as a person sees their words before they press Send.
+    ///
+    /// `typeText` returns once its key events are sent, and the app takes them in one by one: on a slow machine the tap after
+    /// it reached a field that held "F" of "Fetch the docs page instead" (2026-12-27, CI run 52064224695,
+    /// PermissionOptionsUITests), and that is what was sent. A secure field shows a dot for each letter, and a field may correct
+    /// a word, so as many letters as were typed count too. It only waits: the test's own check says what is wrong when the text never came.
+    /// `tests/web/ios-ui-test-typing-guard.test.ts` fails on a tap that comes right after a bare `typeText`.
+    func typeWhole(_ text: String, timeout: TimeInterval = 5) {
+        let hint = placeholderValue ?? ""
+        typeText(text)
+        _ = pollUntil(timeout: timeout) {
+            let shown = readOnce(self)?.value as? String ?? ""
+            return shown.contains(text) || (shown != hint && shown.count >= text.count)
+        }
+    }
+}
+
 /// How long a finger stays down in a long press, whatever the call site asks for.
 ///
 /// A long press needs the app to see the touch begin, run its recognizer's half second, and only

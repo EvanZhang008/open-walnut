@@ -247,7 +247,7 @@ final class InboxItemLayoutUITests: XCTestCase {
         let find = InboxItemActionsUITests.element(app, "inbox.item.mail-2.find_task")
         InboxItemActionsUITests.reveal(app, find); find.tap()
         let search = InboxItemActionsUITests.element(app, "inbox.item.tasks.search")
-        XCTAssertTrue(search.waitForExistence(timeout: 15)); search.tap(); search.typeText("Review the update")
+        XCTAssertTrue(search.waitForExistence(timeout: 15)); search.tap(); search.typeWhole("Review the update")
         let preview = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "inbox.item.tasks.preview.")).firstMatch
         XCTAssertTrue(preview.waitForExistence(timeout: 15)); preview.tap()
         InboxItemActionsUITests.element(app, "inbox.item.taskPreview.open").tap()

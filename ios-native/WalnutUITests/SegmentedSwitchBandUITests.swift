@@ -58,7 +58,7 @@ class SegmentedSwitchBandUITests: XCTestCase {
         let tokenField = app.secureTextFields["setup.token"]
         if tokenField.waitForExistence(timeout: 5) {
             tokenField.tap()
-            tokenField.typeText(token)
+            tokenField.typeWhole(token)
             app.buttons["setup.connect"].tap()
         }
         XCTAssertTrue(app.tabBars.firstMatch.waitForExistence(timeout: 60), "the paired app never opened")

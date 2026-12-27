@@ -108,7 +108,7 @@ final class SavedMessagesUITests: XCTestCase {
         XCTAssertTrue(editor.waitForExistence(timeout: 15), "the editor did not open")
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 10), "the editor never took the keyboard")
         try await clear(editor, of: app, words: Self.second)
-        editor.typeText(Self.secondEdited)
+        editor.typeWhole(Self.secondEdited)
         try await stub.screenshot(app, "saved-06-editing")
         let save = element(app, "saved-edit-save")
         XCTAssertTrue(waitToMatch(save, "isEnabled == true"), "Save changes is not available")

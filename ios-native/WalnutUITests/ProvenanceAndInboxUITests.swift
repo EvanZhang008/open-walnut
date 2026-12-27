@@ -463,7 +463,7 @@ final class ProvenanceAndInboxUITests: XCTestCase {
         if !app.keyboards.element.waitForExistence(timeout: 10) {
             field.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         }
-        field.typeText(text)
+        field.typeWhole(text)
         let sendButton = app.buttons["chat.send"]
         XCTAssertTrue(sendButton.waitForExistence(timeout: 15), "no send button")
         sendButton.tap()

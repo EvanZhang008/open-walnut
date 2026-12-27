@@ -102,7 +102,7 @@ final class ThreadCardsQuietUnderTaskFeedUITests: XCTestCase {
         let app = UITestLaunch.launch(["-walnut.serverUrl", fixture!.url, "-walnut.deviceToken", token,
                                        "-walnut.debugThreadsPerf", "YES", "-walnut.debugTasksTick", "1"])
         let field = app.secureTextFields["setup.token"]
-        if field.waitForExistence(timeout: 3) { field.tap(); field.typeText(token); app.buttons["setup.connect"].tap() }
+        if field.waitForExistence(timeout: 3) { field.tap(); field.typeWhole(token); app.buttons["setup.connect"].tap() }
         let menu = app.buttons["chat.menu"]
         XCTAssertTrue(menu.waitForExistence(timeout: 30))
         menu.tap()

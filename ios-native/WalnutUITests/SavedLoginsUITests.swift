@@ -104,10 +104,10 @@ final class SavedLoginsUITests: XCTestCase {
         let url = app.textFields["setup.serverURL"]
         XCTAssertTrue(url.waitForExistence(timeout: 20), "no pairing screen")
         url.tap()
-        url.typeText(server)
+        url.typeWhole(server)
         let field = app.secureTextFields["setup.token"]
         field.tap()
-        field.typeText(token)
+        field.typeWhole(token)
         app.buttons["setup.connect"].tap()
         XCTAssertTrue(app.tabBars.firstMatch.waitForExistence(timeout: 30), "pairing through the form failed")
     }

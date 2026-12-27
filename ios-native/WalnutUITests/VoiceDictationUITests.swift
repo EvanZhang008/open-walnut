@@ -214,7 +214,7 @@ final class VoiceDictationUITests: XCTestCase {
         let composer = all("chat.composer", in: app).firstMatch
         XCTAssertTrue(composer.waitForExistence(timeout: 30), "no chat composer")
         composer.tap()
-        composer.typeText("Typed first")
+        composer.typeWhole("Typed first")
         let mic = app.buttons["chat.mic"]
         XCTAssertTrue(mic.waitForExistence(timeout: 10))
         mic.tap()

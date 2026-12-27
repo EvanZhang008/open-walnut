@@ -38,7 +38,7 @@ final class DirectorsUITests: XCTestCase {
         let tokenField = app.secureTextFields["setup.token"]
         if tokenField.waitForExistence(timeout: 5) {
             tokenField.tap()
-            tokenField.typeText(token)
+            tokenField.typeWhole(token)
             app.buttons["setup.connect"].tap()
         }
         return app
@@ -141,7 +141,7 @@ final class DirectorsUITests: XCTestCase {
         XCTAssertTrue(field.waitForExistence(timeout: 5), "the New Director sheet did not open")
         XCTAssertTrue(element(app, "chat.newDirector.project").waitForExistence(timeout: 5), "no project picker for a VP of two projects")
         field.tap()
-        field.typeText("Release notes")
+        field.typeWhole("Release notes")
         Thread.sleep(forTimeInterval: 0.5)
         attach(app, "ios-directors-new-sheet")
         app.buttons["chat.newDirector.confirm"].tap()

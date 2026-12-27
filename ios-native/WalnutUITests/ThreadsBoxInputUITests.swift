@@ -121,7 +121,7 @@ final class ThreadsBoxInputUITests: XCTestCase {
         let tokenField = app.secureTextFields["setup.token"]
         if tokenField.waitForExistence(timeout: 5) {
             tokenField.tap()
-            tokenField.typeText(token)
+            tokenField.typeWhole(token)
             app.buttons["setup.connect"].tap()
         }
         return app
@@ -220,7 +220,7 @@ final class ThreadsBoxInputUITests: XCTestCase {
         XCTAssertTrue(bringAboveKeyboard(app, input), "the box's field is not in sight")
         input.tap()
         XCTAssertTrue(app.keyboards.element.waitForExistence(timeout: 8), "no keyboard for the box's field")
-        input.typeText("Is it rated for hot water?")
+        input.typeWhole("Is it rated for hot water?")
         XCTAssertTrue(waitForValue(input, "Is it rated for hot water?"), "his words are not in the box's field")
         let send = element(app, "org.thread.boxFollowUp.\(Self.boxed).tm-e10101.send")
         XCTAssertTrue(bringAboveKeyboard(app, send, avoiding: input), "the box's Send is not in sight above the keyboard")
@@ -258,7 +258,7 @@ final class ThreadsBoxInputUITests: XCTestCase {
         XCTAssertTrue(bringAboveKeyboard(app, input), "the first box's field is not in sight")
         input.tap()
         XCTAssertTrue(app.keyboards.element.waitForExistence(timeout: 8), "no keyboard for the box's field")
-        input.typeText("Is it rated for hot water?")
+        input.typeWhole("Is it rated for hot water?")
         XCTAssertTrue(waitForValue(input, "Is it rated for hot water?"), "his words are not in the box's field")
         let send = element(app, "org.thread.boxFollowUp.\(Self.boxed).tm-e10101.send")
         XCTAssertTrue(bringAboveKeyboard(app, send, avoiding: input), "the box's Send is not in sight above the keyboard (top \(keyboardTop(app) ?? -1))")

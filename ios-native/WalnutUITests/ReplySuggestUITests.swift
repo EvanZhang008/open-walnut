@@ -99,7 +99,7 @@ final class ReplySuggestUITests: XCTestCase {
         XCTAssertTrue(review.waitForExistence(timeout: 15), "the session's commands never came")
         XCTAssertTrue(element(app, "composer.suggest.row.command:deploy-check").waitForExistence(timeout: 15))
         try await stub.screenshot(app, "\(shots)-slash-list")
-        field.typeText("re")
+        field.typeWhole("re")
         XCTAssertTrue(waitUntil(timeout: 5) { !self.element(app, "composer.suggest.row.command:deploy-check").exists },
                       "typing did not narrow the commands")
         review.tap()

@@ -148,7 +148,7 @@ final class ThreadsPressMacAwayUITests: XCTestCase {
         let field = app.secureTextFields["setup.token"]
         if field.waitForExistence(timeout: 5) {
             field.tap()
-            field.typeText(token)
+            field.typeWhole(token)
             app.buttons["setup.connect"].tap()
         }
         XCTAssertTrue(card(D.long).waitForExistence(timeout: 45), "the Threads page did not open")

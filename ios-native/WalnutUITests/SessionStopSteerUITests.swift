@@ -61,7 +61,7 @@ final class SessionStopSteerUITests: XCTestCase {
         let search = app.searchFields["Search tasks & sessions"]
         XCTAssertTrue(search.waitForExistence(timeout: 30), "no search on the board")
         search.tap()
-        search.typeText("Rebuild the search")
+        search.typeWhole("Rebuild the search")
         let hit = app.staticTexts.matching(
             NSPredicate(format: "label CONTAINS[c] %@", "Rebuild the search index")).firstMatch
         XCTAssertTrue(hit.waitForExistence(timeout: 20), "no hit for the long session")
@@ -152,7 +152,7 @@ final class SessionStopSteerUITests: XCTestCase {
         editor.tap()
         longPress(editor, 1.0)
         if app.menuItems["Select All"].waitForExistence(timeout: 2) { app.menuItems["Select All"].tap() }
-        editor.typeText("Skip the shards older than a week")
+        editor.typeWhole("Skip the shards older than a week")
         element(app, "session.queue.save").tap()
         XCTAssertTrue(element(app, "session.queue.edit.text").waitForNonExistence(timeout: 10), "Save left the sheet up")
         let edited = elements(app, beginningWith: "session.queue.row.").firstMatch
@@ -432,7 +432,7 @@ final class SessionStopSteerUITests: XCTestCase {
         editor.tap()
         longPress(editor, 1.0)
         if app.menuItems["Select All"].waitForExistence(timeout: 2) { app.menuItems["Select All"].tap() }
-        editor.typeText("Then check the archive from last year")
+        editor.typeWhole("Then check the archive from last year")
         // Closing with words not saved asks before it throws them away.
         app.buttons["Close"].tap()
         let keep = app.buttons["Keep editing"]

@@ -51,7 +51,7 @@ final class ChatPlaceUITests: XCTestCase {
             tokenField.tap()
             tokenField.typeText(token)
             let name = app.textFields["setup.deviceName"]
-            if name.exists { name.tap(); name.typeText("lane-b") }
+            if name.exists { name.tap(); name.typeWhole("lane-b") }
             app.buttons["setup.connect"].tap()
         }
         // The chat, or the session the last run left open over it (put back on launch).

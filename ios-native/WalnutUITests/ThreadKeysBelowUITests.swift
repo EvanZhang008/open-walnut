@@ -210,7 +210,7 @@ final class ThreadKeysBelowUITests: XCTestCase {
         let tokenField = app.secureTextFields["setup.token"]
         if tokenField.waitForExistence(timeout: 5) {
             tokenField.tap()
-            tokenField.typeText(token)
+            tokenField.typeWhole(token)
             app.buttons["setup.connect"].tap()
         }
         XCTAssertTrue(element(app, "org.thread.\(thread)").waitForExistence(timeout: 45), "no card \(thread)")
@@ -645,7 +645,7 @@ final class ThreadKeysBelowUITests: XCTestCase {
         let field = card.descendants(matching: .any)["org.thread.description.input"].firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 8), "no field for it")
         XCTAssertTrue(poll { keyboardTop(app) != nil }, "the field did not take the keyboard")
-        field.typeText("A hose that reaches the back beds")
+        field.typeWhole("A hose that reaches the back beds")
         shot(app, "1-writing")
         card.buttons["org.thread.description.send"].firstMatch.tap()
         let row = card.buttons["org.thread.description"].firstMatch

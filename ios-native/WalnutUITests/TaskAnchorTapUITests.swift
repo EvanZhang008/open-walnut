@@ -140,7 +140,7 @@ final class TaskAnchorTapUITests: XCTestCase {
             tokenField.tap()
             tokenField.typeText(token)
             let name = app.textFields["setup.deviceName"]
-            if name.exists { name.tap(); name.typeText("lane-b") }
+            if name.exists { name.tap(); name.typeWhole("lane-b") }
             app.buttons["setup.connect"].tap()
         }
         waitForChatOrSession(app)
@@ -606,7 +606,7 @@ final class TaskAnchorTapUITests: XCTestCase {
             tokenField.tap()
             tokenField.typeText(real.token)
             let name = app.textFields["setup.deviceName"]
-            if name.exists { name.tap(); name.typeText("lane-b") }
+            if name.exists { name.tap(); name.typeWhole("lane-b") }
             app.buttons["setup.connect"].tap()
         }
         let deadline = Date().addingTimeInterval(60)

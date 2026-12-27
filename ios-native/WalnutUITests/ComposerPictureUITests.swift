@@ -43,7 +43,7 @@ extension LetterReplyUITests {
         XCTAssertTrue(field.waitForExistence(timeout: 30), "no composer on the Chat page")
         let words = "Does this look right?"
         field.tap()
-        field.typeText(words)
+        field.typeWhole(words)
 
         element(app, "chat.plus").tap()
         let camera = element(app, "chat.camera")

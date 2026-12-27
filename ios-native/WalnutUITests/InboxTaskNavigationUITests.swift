@@ -19,7 +19,7 @@ final class InboxTaskNavigationUITests: XCTestCase {
         let field = element(app, "inbox.letter.replyField")
         XCTAssertTrue(field.waitForExistence(timeout: 10))
         field.tap()
-        field.typeText("Keep this reply while I check the task.")
+        field.typeWhole("Keep this reply while I check the task.")
         let title = app.buttons["inbox.letter.taskTitle"]
         XCTAssertTrue(title.waitForExistence(timeout: 5), "the task title is not a button")
         title.tap()

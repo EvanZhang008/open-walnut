@@ -45,7 +45,7 @@ final class RoutinesUITests: XCTestCase {
         let tokenField = app.secureTextFields["setup.token"]
         if tokenField.waitForExistence(timeout: 5) {
             tokenField.tap()
-            tokenField.typeText(token)
+            tokenField.typeWhole(token)
             app.buttons["setup.connect"].tap()
         }
         XCTAssertTrue(app.tabBars.firstMatch.waitForExistence(timeout: 60), "the app never opened")
@@ -287,7 +287,7 @@ final class RoutinesUITests: XCTestCase {
         let tokenField = app.secureTextFields["setup.token"]
         if tokenField.waitForExistence(timeout: 5) {
             tokenField.tap()
-            tokenField.typeText(token)
+            tokenField.typeWhole(token)
             app.buttons["setup.connect"].tap()
         }
         XCTAssertTrue(app.tabBars.firstMatch.waitForExistence(timeout: 60), "the app never opened")
@@ -433,7 +433,7 @@ final class RoutinesUITests: XCTestCase {
         let save = app.buttons["routines.editor.save"]
         XCTAssertFalse(save.isEnabled, "Create is on for an empty routine")
         name.tap()
-        name.typeText("Stretch break")
+        name.typeWhole("Stretch break")
         XCTAssertTrue(waitToMatch(save, "isEnabled == false"), "Create is on with nothing to send")
         let sends = app.textFields["routines.editor.sends"].exists ? app.textFields["routines.editor.sends"] : app.textViews["routines.editor.sends"]
         sends.tap()
@@ -844,7 +844,7 @@ final class RoutinesUITests: XCTestCase {
         let tokenField = app.secureTextFields["setup.token"]
         if tokenField.waitForExistence(timeout: 5) {
             tokenField.tap()
-            tokenField.typeText(token)
+            tokenField.typeWhole(token)
             app.buttons["setup.connect"].tap()
         }
         XCTAssertTrue(app.tabBars.firstMatch.waitForExistence(timeout: 60), "the app never opened")

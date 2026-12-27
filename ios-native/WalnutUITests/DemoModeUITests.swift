@@ -163,7 +163,7 @@ final class DemoModeUITests: XCTestCase {
         let search = app.searchFields["Search tasks & sessions"]
         XCTAssertTrue(search.waitForExistence(timeout: 30), "no search on the board")
         search.tap()
-        search.typeText("pricing")
+        search.typeWhole("pricing")
         let hit = app.staticTexts.matching(
             NSPredicate(format: "label CONTAINS[c] %@", "Redesign the pricing page")).firstMatch
         XCTAssertTrue(hit.waitForExistence(timeout: 20), "no hit for pricing")
@@ -179,7 +179,7 @@ final class DemoModeUITests: XCTestCase {
         element(app, "newSessionChat.quickDir").tap()
         let composer = element(app, "chat.composer")
         composer.tap()
-        composer.typeText("Plan the garden layout")
+        composer.typeWhole("Plan the garden layout")
         element(app, "chat.send").tap()
         XCTAssertTrue(pill.waitForNonExistence(timeout: 30), "the draft stayed up after send")
         let title = app.buttons["session.title"]
@@ -443,7 +443,7 @@ final class DemoModeUITests: XCTestCase {
         element(app, "newSessionChat.quickDir").tap()
         let composer = element(app, "chat.composer")
         composer.tap()
-        composer.typeText("Plan the garden layout before the weekend")
+        composer.typeWhole("Plan the garden layout before the weekend")
         element(app, "chat.send").tap()
         XCTAssertTrue(element(app, "newSessionChat.launching").waitForExistence(timeout: 2),
                       "send must show the conversation while the create call is still pending")
@@ -494,7 +494,7 @@ final class DemoModeUITests: XCTestCase {
         composer.tap()
         XCTAssertTrue(waitToMatch(composer, "value == '' OR value == 'Describe the first task…'", timeout: 5),
                       "the fixture draft must be empty before entering the test message")
-        composer.typeText(message)
+        composer.typeWhole(message)
         let send = element(app, "chat.send")
         send.tap()
         XCTAssertTrue(app.navigationBars["Starting session…"].waitForNonExistence(timeout: 15))
@@ -627,7 +627,7 @@ final class DemoModeUITests: XCTestCase {
         let composer = element(app, "chat.composer")
         XCTAssertTrue(composer.waitForExistence(timeout: 20), "no chat composer")
         composer.tap()
-        composer.typeText("How are the kitchen quotes going?")
+        composer.typeWhole("How are the kitchen quotes going?")
         let send = app.buttons["chat.send"]
         XCTAssertTrue(send.waitForExistence(timeout: 10))
         send.tap()
@@ -696,7 +696,7 @@ final class DemoModeUITests: XCTestCase {
         let draftComposer = element(app, "chat.composer")
         XCTAssertTrue(draftComposer.waitForExistence(timeout: 10), "no composer on the create page")
         draftComposer.tap()
-        draftComposer.typeText("Order new garden hose")
+        draftComposer.typeWhole("Order new garden hose")
         XCTAssertTrue(waitToMatch(saveTodo, "isEnabled == true"), "Save as todo stayed dimmed with words typed")
         saveTodo.tap()
         XCTAssertTrue(element(app, "newSessionChat.pathPill").waitForNonExistence(timeout: 10),
@@ -866,7 +866,7 @@ final class DemoModeUITests: XCTestCase {
         if !search.waitForExistence(timeout: 5) { app.swipeDown() }
         XCTAssertTrue(search.waitForExistence(timeout: 10), "no search field on the board")
         search.tap()
-        search.typeText("crash")
+        search.typeWhole("crash")
         let inline = element(app, "tasks.row.t-upload-crash")
         XCTAssertTrue(inline.waitForExistence(timeout: 20), "search did not find the finished upload crash fix")
         // The keyboard covers the lower half, where `scrollTo` drags: its Search key

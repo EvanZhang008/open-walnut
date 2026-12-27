@@ -174,7 +174,7 @@ final class AskThreadRowUITests: XCTestCase {
         let tokenField = app.secureTextFields["setup.token"]
         if tokenField.waitForExistence(timeout: 5) {
             tokenField.tap()
-            tokenField.typeText("chat-place-fixture")
+            tokenField.typeWhole("chat-place-fixture")
             app.buttons["setup.connect"].tap()
         }
         let tasks = app.tab(.tasks)

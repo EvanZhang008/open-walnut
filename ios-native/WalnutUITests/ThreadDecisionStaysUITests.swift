@@ -261,7 +261,7 @@ final class ThreadDecisionStaysUITests: XCTestCase {
         let field = app.secureTextFields["setup.token"]
         if field.waitForExistence(timeout: 5) {
             field.tap()
-            field.typeText(token)
+            field.typeWhole(token)
             app.buttons["setup.connect"].tap()
         }
         let there = element(card).waitForExistence(timeout: 45)

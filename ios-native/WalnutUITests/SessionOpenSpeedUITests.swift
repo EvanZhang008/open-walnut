@@ -104,7 +104,7 @@ final class SessionOpenSpeedUITests: XCTestCase {
         let token = "chat-place-fixture"
         let app = UITestLaunch.launch(["-walnut.serverUrl", fixture!.url, "-walnut.deviceToken", token])
         let field = app.secureTextFields["setup.token"]
-        if field.waitForExistence(timeout: 3) { field.tap(); field.typeText(token); app.buttons["setup.connect"].tap() }
+        if field.waitForExistence(timeout: 3) { field.tap(); field.typeWhole(token); app.buttons["setup.connect"].tap() }
         app.leaveChatPeerForTheChat()
         return app
     }

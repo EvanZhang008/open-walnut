@@ -186,7 +186,7 @@ final class ThreadsListPerfUITests: XCTestCase {
         let tokenField = app.secureTextFields["setup.token"]
         if tokenField.waitForExistence(timeout: 5) {
             tokenField.tap()
-            tokenField.typeText(token)
+            tokenField.typeWhole(token)
             app.buttons["setup.connect"].tap()
         }
         XCTAssertTrue(element(app, "org.thread.\(opened)").waitForExistence(timeout: 60), "the heavy list did not show")

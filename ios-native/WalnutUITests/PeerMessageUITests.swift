@@ -235,7 +235,7 @@ final class PeerMessageUITests: XCTestCase {
         XCTAssertTrue(descriptions(app).firstMatch.waitForExistence(timeout: 20))
         _ = try request("send-fault?on=1", method: "POST")
         let composer = element(app, "chat.composer")
-        composer.tap(); composer.typeText("Normal retry message.")
+        composer.tap(); composer.typeWhole("Normal retry message.")
         app.buttons["chat.send"].tap()
         let failed = app.textViews.matching(NSPredicate(format: "value CONTAINS 'Normal retry message.'")).firstMatch
         XCTAssertTrue(failed.waitForExistence(timeout: 20))
