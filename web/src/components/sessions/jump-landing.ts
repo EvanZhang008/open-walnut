@@ -45,11 +45,11 @@ const FINISH_WRITES = 4;
 
 /** When he made the press or key the page was told of last. */
 let toldAt: number | null = null;
-/** What it was on. */
-let toldOn: EventTarget | null = null;
+/** What it was on, by a weak reference: a last press outlives its chat, and an element held here keeps a closed column's whole DOM. */
+let toldOn: WeakRef<EventTarget> | null = null;
 if (typeof window !== 'undefined') {
   // His own only: a click the page makes itself is stamped when it is made, late.
-  const told = (e: Event) => { if (e.isTrusted) { toldAt = inputPressedAt(e); toldOn = e.target; } };
+  const told = (e: Event) => { if (e.isTrusted) { toldAt = inputPressedAt(e); toldOn = e.target ? new WeakRef(e.target) : null; } };
   for (const t of ['pointerdown', 'click', 'keydown']) window.addEventListener(t, told, { capture: true, passive: true });
 }
 /** When he made the press a jump begun now answers: the last one told, for whoever asks for the jump is called from it. */
@@ -178,7 +178,7 @@ export function startJump(box: HTMLElement, gone: () => boolean, missing: (why: 
     if (e.detail < 2) { end(); return; }
     clearTimeout(mousePress);
     // It was not meant for what has come under the pointer since: no word is selected there, and nothing pressed.
-    if (e.target === pressedOn) return;
+    if (e.target && e.target === pressedOn?.deref()) return;
     e.preventDefault();
     document.addEventListener('click', (click) => { if (click.detail >= 2) { click.preventDefault(); click.stopPropagation(); } }, { capture: true, once: true });
   };
