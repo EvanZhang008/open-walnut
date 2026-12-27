@@ -45,12 +45,16 @@ export interface Each {
   untouched?: true;
   /** He is through with it by no press of his (words that only tell, or what the task's own later word ended): a line of it counts an update. */
   passed?: true;
+  /** The node said a later message says it all again (core/org/thread-covered.ts, thread-settled-list.ts). */
+  later?: true;
   /** The thread keeps no record of it (a first post whose own is gone from a long thread), so nothing says a status of it, and no answer he has not read says these words. */
   unkept?: true;
 }
 
-export const eachWord = (s: MessageStatus5, ended?: Ended, replied = false): string =>
-  (s !== 'acknowledged' ? STATUS5_WORDS[s] : ended ? endedWord(ended) : replied ? REPLIED_WORD : STATUS5_WORDS[s]);
+/** A message whose words a later one says again, so he has nothing to read in it: he pressed nothing, so never "Acknowledged" (2026-12-27). */
+export const SAID_LATER_WORD = 'Said again later';
+export const eachWord = (s: MessageStatus5, ended?: Ended, replied = false, later = false): string =>
+  (s !== 'acknowledged' ? STATUS5_WORDS[s] : ended ? endedWord(ended) : replied ? REPLIED_WORD : later ? SAID_LATER_WORD : STATUS5_WORDS[s]);
 
 interface Held { holders: readonly Holds[]; readAs: ReadonlyMap<ThreadReply, ThreadReply> }
 const AS_STORED: Held['readAs'] = new Map();
@@ -137,5 +141,5 @@ export function eachOf(t: OrgThread, b: Pick<Box, 'messages'>, p: Pick<Box, 'tex
   const ended = ends.find((e) => e.how === 'replied') ?? ends[0];
   const replied = status === 'acknowledged' && base.length > 0 && base.every(({ r }) => r.acted?.how === 'reply' || r.acted?.how === 'reaction');
   const read = status === 'acknowledged' ? all.filter(({ r }) => r.kind !== 'ask' && !!r.acted && r.acted.how !== 'told' && r.acted.how !== 'done').map((x) => (x.m.req !== undefined && !isOpenerCopy(x.r) ? name(x).id : x.r.id)).filter((id) => id !== undefined) : [];
-  return { ...(status ? { status } : {}), ...(read.length ? { unread: read } : {}), ...(ended ? { ended } : {}), ...(own?.r.kind === 'ask' && own.r.ask ? { ask: own.r.ask } : {}), acks, ...(own ? { own: name(own) } : {}), ...(own?.r.id && own.r.kind !== 'ask' ? { reply: { id: own.r.id, at: own.r.at } } : {}), ...(replied ? { replied } : {}), ...(status === 'acknowledged' && own && !hisOwnAct(own.r.acted?.how) && (p.none || own.r.stoodUnder) ? { untouched: true as const } : {}), ...(status === 'acknowledged' && !ended && (base.length > 0 ? base.every(({ r }) => r.acted?.how === 'told' || r.acted?.how === 'done') : old.length > 0 && !old.some((m) => m.readAt)) ? { passed: true as const } : {}), ...(unrecorded && !status ? { unkept: true as const } : {}) };
+  return { ...(status ? { status } : {}), ...(read.length ? { unread: read } : {}), ...(ended ? { ended } : {}), ...(own?.r.kind === 'ask' && own.r.ask ? { ask: own.r.ask } : {}), acks, ...(own ? { own: name(own) } : {}), ...(own?.r.id && own.r.kind !== 'ask' ? { reply: { id: own.r.id, at: own.r.at } } : {}), ...(replied ? { replied } : {}), ...(status === 'acknowledged' && own?.r.acted?.how === 'done' && (own.r.acted.in ?? '') > own.r.at ? { later: true as const } : {}), ...(status === 'acknowledged' && own && !hisOwnAct(own.r.acted?.how) && (p.none || own.r.stoodUnder) ? { untouched: true as const } : {}), ...(status === 'acknowledged' && !ended && (base.length > 0 ? base.every(({ r }) => r.acted?.how === 'told' || r.acted?.how === 'done') : old.length > 0 && !old.some((m) => m.readAt)) ? { passed: true as const } : {}), ...(unrecorded && !status ? { unkept: true as const } : {}) };
 }

@@ -454,7 +454,7 @@ export function holdsOf(t: OrgThread, b: Box, greyed: Greyed): BoxHolds {
   return { left: left.length || !servedIn(all) ? namesOf(all, left, b.ack && !b.live && !greyed(b.ack) ? [b] : []) : [], had };
 }
 
-const didOf = (x: Each): Did => ({ ...(x.untouched || x.unkept || x.passed ? { none: true as const } : {}), word: eachWord(x.status ?? 'acknowledged', x.ended, x.replied), ...(x.ended?.pick || x.ended?.lost ? { chose: true } : {}) });
+const didOf = (x: Each): Did => ({ ...(x.untouched || x.unkept || x.passed ? { none: true as const } : {}), word: eachWord(x.status ?? 'acknowledged', x.ended, x.replied, x.later), ...(x.ended?.pick || x.ended?.lost ? { chose: true } : {}) });
 /** What he did with each Response of box `b`, for the line it folds to. */
 export const didIn = (t: OrgThread, b: Box): Did[] => piecesOf(t, b).filter((x) => !!x.p.text?.trim()).map((x) => didOf(x.each));
 

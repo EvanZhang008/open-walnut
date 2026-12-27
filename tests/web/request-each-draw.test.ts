@@ -174,13 +174,15 @@ describe('each Response of a Request', () => {
   })
 
   // A short "ok, thanks" is kept as `reaction`: it said Replied till the page was opened anew, then Acknowledged (2026-12-26).
-  it('one he wrote back on says "Replied", one he acknowledged "Acknowledged"', () => {
-    const how = (act: string) => {
-      const row = { ...ELEVEN, messages: [{ ...his, replies: replies.map((r) => (r.name === 'E10' ? { ...r, acted: { how: act, at: at(20) } } : r)) }, yes] }
+  it('one he wrote back on says "Replied", one he acknowledged "Acknowledged", one a later message says again neither', () => {
+    const how = (act: string, over: object = {}) => {
+      const row = { ...ELEVEN, messages: [{ ...his, replies: replies.map((r) => (r.name === 'E10' ? { ...r, acted: { how: act, at: at(20), ...over } } : r)) }, yes] }
       const t = { ...row, status5: status5Of(row as never, NOW) } as never
       const e = eachOf(t, { messages: [his] as never }, { text: SAID[9]![2], at: at(60) } as never)
-      return eachWord(e.status!, e.ended, e.replied)
+      return eachWord(e.status!, e.ended, e.replied, e.later)
     }
+    // He pressed nothing on it (2026-12-27: his older replies said Acknowledged).
+    expect(how('done', { in: at(30) })).toBe('Said again later')
     expect([how('reply'), how('reaction'), how('ack')]).toEqual(['Replied', 'Replied', 'Acknowledged'])
   })
 
