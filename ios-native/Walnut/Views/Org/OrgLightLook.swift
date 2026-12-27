@@ -32,8 +32,8 @@ enum OrgLightLook {
             }
             return UIColor(patternImage: picture)
         }
-        let light = tile(UIColor(white: 0.925, alpha: 1), UIColor(white: 0.898, alpha: 1))
-        let dark = tile(UIColor(white: 0.165, alpha: 1), UIColor(white: 0.2, alpha: 1))
+        let light = tile(UIColor(white: 0.925, alpha: 1), UIColor(white: 0.898, alpha: 1)) // ui-standard-ok: the stripes' two greys
+        let dark = tile(UIColor(white: 0.165, alpha: 1), UIColor(white: 0.2, alpha: 1)) // ui-standard-ok: the stripes' two greys
         return UIColor { $0.userInterfaceStyle == .dark ? dark : light }
     }()
 }
@@ -59,7 +59,7 @@ struct OrgLightStripes: UIViewRepresentable {
 
 /// The page's keys: a white capsule with an ink edge (Acknowledge, Next), the same filled (the floating key, Send), and a
 /// quiet word (Reply, Undo).
-struct OrgLightKeyStyle: ButtonStyle {
+struct OrgLightKeyStyle: ButtonStyle { // ui-standard-ok: the page's approved keys, an ink edge on white, which the family has no role for
     enum Look { case outlined, filled, quiet, tinted }
     let look: Look
     @Environment(\.isEnabled) private var enabled

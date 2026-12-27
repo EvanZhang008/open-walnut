@@ -147,7 +147,7 @@ private struct OrgLightList: View {
         }
         .frame(height: min(height, max(whole, 44)))
         .background(OrgLightLook.floating)
-        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .clipShape(Theme.Radius.shape(Theme.Radius.notice))
         .shadow(color: .black.opacity(0.19), radius: 17, y: 10)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("org.threads.list")
@@ -164,7 +164,7 @@ private struct OrgLightList: View {
             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
             .padding(.horizontal, 8)
             .padding(.vertical, 5)
-            .background(here ? Color(uiColor: .systemGray5) : .clear, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+            .background(here ? Color(uiColor: .systemGray5) : .clear, in: Theme.Radius.shape(Theme.Radius.sm))
             .padding(.horizontal, 6)
             .contentShape(Rectangle())
         }

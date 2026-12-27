@@ -18,7 +18,7 @@ struct OrgLightGroupHead: View {
             }
             .padding(.horizontal, 14)
             .frame(minHeight: 44)
-            .background(OrgLightLook.floating, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
+            .background(OrgLightLook.floating, in: Theme.Radius.shape(Theme.Radius.md))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

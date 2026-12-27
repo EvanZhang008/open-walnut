@@ -523,7 +523,7 @@ final class TimelineCollectionController: UIViewController {
         if let cell = cv.cellForItem(at: IndexPath(item: i, section: 0)) {
             let mark = UIView(frame: cell.bounds)
             mark.backgroundColor = UIColor(Theme.tint).withAlphaComponent(0.16)
-            mark.layer.cornerRadius = 12
+            mark.layer.cornerRadius = Theme.Radius.md
             mark.isUserInteractionEnabled = false
             cell.addSubview(mark)
             UIView.animate(withDuration: 0.5, delay: 1.2) { mark.alpha = 0 } completion: { _ in mark.removeFromSuperview() }
