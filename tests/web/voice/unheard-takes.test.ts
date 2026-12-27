@@ -174,6 +174,23 @@ describe('a take that was not heard', () => {
   })
 })
 
+describe('a take whose words went out before its recording was kept', () => {
+  it('is saved by the next page and not told as unsent', async () => {
+    const at = browser()
+    const before = takes(at)
+    const sentOne = before.unheard.add(clip('sent as a message'))
+    before.unheard.sent(sentOne)
+    before.unheard.add(clip('never sent'))
+    await vi.waitFor(() => expect([...at.kept.values()].map((k) => !!(k as { sent?: boolean }).sent).sort()).toEqual([false, true]))
+    at.pageGone()
+    const after = takes(at)
+    await after.unheard.takeUp()
+    expect(after.deps.save).toHaveBeenCalledTimes(2)
+    expect(at.kept.size).toBe(0)
+    expect(after.unheard.leftByEarlierPage()).toHaveLength(1)
+  })
+})
+
 describe('a take still being said', () => {
   it('is in the browser as far as it got, is handed over by the next page when this one goes away, and never by this one', async () => {
     const at = browser()

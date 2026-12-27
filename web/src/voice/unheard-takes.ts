@@ -34,7 +34,7 @@ export interface Unheard {
   inBrowser?: boolean;
 }
 
-interface StoredTake { audio: string; format: string; updatedAt: number }
+interface StoredTake { audio: string; format: string; updatedAt: number; /** Its words went out as a message. */ sent?: boolean }
 
 export interface UnheardDeps {
   /** Hear a recording the server does not have (it keeps it from then on). */
@@ -117,6 +117,19 @@ export class UnheardTakes {
     return take;
   }
 
+  /**
+   * The words of this take went out as a message while its recording is still only here: a page that
+   * takes it up later (this one reloaded before the recording was kept) saves it and says nothing of it.
+   */
+  sent(take: Unheard): void {
+    this.keeping = this.keeping.then(async () => {
+      const key = this.waiting.get(take);
+      const kept = key ? await this.deps.store.get(key) : null;
+      // (Still this page's: one handed to the server meanwhile is no longer in the browser.)
+      if (key && kept && this.waiting.get(take) === key) await this.deps.store.put(key, { ...kept, sent: true });
+    }).catch(() => {});
+  }
+
   /** This take, heard. A failure leaves it kept, for the next try. */
   async hear(take: Unheard): Promise<TranscribeResult> {
     // On its way to the server: it has an id once that is done.
@@ -178,7 +191,8 @@ export class UnheardTakes {
         if (!kept) continue;
         const { recordingId } = await this.deps.save(kept.audio, kept.format);
         await this.deps.store.delete(key);
-        this.handedOver.push({ blob: new Blob([]), format: kept.format, recordingId });
+        // One whose words went out is only kept: nothing to tell.
+        if (!kept.sent) this.handedOver.push({ blob: new Blob([]), format: kept.format, recordingId });
       } catch {
         // Away, or this one is refused: the others still go; it waits for the next reconnect or page.
       } finally {

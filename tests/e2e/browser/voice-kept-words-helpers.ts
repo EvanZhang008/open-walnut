@@ -332,6 +332,37 @@ export function registerVoiceKeptWordsScenarios(): void {
     expect(sound.loud, measured).toBeGreaterThan(to - from - 300)
   })
 
+  test('a sentence that goes on across the moment the engine is done is one take, not split at a gap between two words', async ({ page }) => {
+    test.skip(!hasFfmpeg(), 'the take is decoded with ffmpeg, which this machine has not')
+    await setup(page, { serverVoice: true })
+    const takesHeard = await keepTakesHeard(page)
+    await page.route('**/api/stt/draft', (route) => (route.request().postDataJSON().final ? route.fulfill({ status: 500, json: { error: 'busy' } }) : route.fulfill({ json: { text: '', durationMs: 5 } })))
+    await engineIsSlow(page, 1_500, 'What is on today?', 'And tomorrow, in the afternoon?')
+    await openVoice(page)
+    const bar = page.getByTestId('voice-bar')
+    await talkAndPause(page)
+    await expect(bar).toHaveAttribute('data-phase', 'transcribing', { timeout: 20_000 })
+    // The first words of what they go on to say, then the gap between two words: the engine is done within it.
+    await micGain(page, LOUD)
+    await page.waitForTimeout(600)
+    await micGain(page, QUIET)
+    await expect(bar).toHaveAttribute('data-phase', 'waiting', { timeout: 20_000 })
+    await page.waitForTimeout(150)
+    await micGain(page, LOUD)
+    await expect(page.getByTestId('voice-status')).toHaveAttribute('title', 'Hearing you, pause to send', { timeout: 10_000 })
+    await page.waitForTimeout(400)
+    await micGain(page, QUIET)
+    await expect.poll(async () => (await sends(page)).length, { timeout: 20_000 }).toBe(2)
+    const takes = await takesHeard()
+    expect(takes).toHaveLength(2)
+    const sound = loudMs(takes[1]!)
+    console.log(`[across the gap] the next take holds ${JSON.stringify(sound)}`)
+    // Both halves are in it: the 600 ms before the gap and what came after.
+    expect(sound.loud).toBeGreaterThan(600 + 400 - 200)
+    // Nothing of it was left aside.
+    await expect(page.getByTestId('voice-aside')).toHaveCount(0)
+  })
+
   test('a few words said while the engine reads the take before, and nothing after, wait over the box', async ({ page }) => {
     await setup(page, { serverVoice: true })
     let aside = false
