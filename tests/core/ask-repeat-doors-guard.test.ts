@@ -114,12 +114,13 @@ describe('every door that asks him a decision reads what he answered', () => {
     // Right after the other refusal of a card about his answers, on the card as the write leaves it.
     expect(store.match(/refuseOverHisReply\(taskId, by, dry, (?:opts|door)\.answers\);\n[^\n]*refuseAnsweredOnCard\(taskId, dry, by, (?:input|rest)\);/g)).toHaveLength(2)
     // And where a card already waiting on him has its question or choices changed: that asks him another thing.
-    expect(store).toMatch(/if \(patchRewordsAsk\(cur, \{ \.\.\.rest, reply: undefined \}\)\) await \(await import\('\.\.\/ask-repeat\.js'\)\)\.refuseAnsweredOnCard\(taskId, dry, by, rest\);/)
+    expect(store).toMatch(/\} else if \(cur && patchRewordsAsk\(cur, rest\)\) \{\n[^\n]*\n(?:\s*\/\/[^\n]*\n)*\s*await \(await import\('\.\.\/ask-repeat\.js'\)\)\.refuseAnsweredOnCard\(taskId, dry, by, rest, cur\);/)
     expect(store.match(/refuseAnsweredOnCard\(/g)).toHaveLength(3)
     // Only what he answered (`standing`: never an open ask, never the model), only for certain; the user's own writes never.
     const src = code('src/core/ask-repeat.ts')
     const door = src.slice(src.indexOf('export async function refuseAnsweredOnCard('), src.indexOf('async function refuseAfterEnd('))
     expect(door).toMatch(/if \(by === 'human' \|\| sameAskReasonOf\(input\)\) return;/)
+    expect(door).toMatch(/if \(waiting && sameDecisionExactly\(threadWords\(waiting\), asks\)\) return;/)
     expect(door).toMatch(/repeatOf\(taskId, \{[^\n]*certain: true \}, \{ standing: true \}\)/)
     // A held reply's line is tried before its turn's end, which nobody is told of: that try spends nothing.
     expect(code('src/core/org/reply-held-decision.ts')).toMatch(/catch \(err\) \{[\s\S]*?refusalUnread\(err\);/)

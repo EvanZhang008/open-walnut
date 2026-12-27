@@ -554,9 +554,11 @@ export function refusalUnread(err: unknown): void {
  * for word, choices too, what he answered: refused once (409 `same_ask`), the same write again goes through, as one with
  * `same_ask_reason` does at once. Throws only that ThreadError.
  */
-export async function refuseAnsweredOnCard(taskId: string, card: OrgThread, by: ThreadWriter, input: { same_ask_reason?: unknown }): Promise<void> {
+export async function refuseAnsweredOnCard(taskId: string, card: OrgThread, by: ThreadWriter, input: { same_ask_reason?: unknown }, waiting?: OrgThread): Promise<void> {
   if (by === 'human' || sameAskReasonOf(input)) return;
   const asks = threadWords(card);
+  // `waiting`: the card as it already waits on him. New words under the question it has put nothing new before him.
+  if (waiting && sameDecisionExactly(threadWords(waiting), asks)) return;
   // The open route takes no `ask`, so a new card's question is often its title.
   const found = await repeatOf(taskId, { text: asks.ask?.trim() || card.title, options: asks.options, certain: true }, { standing: true });
   if (!found) return;
