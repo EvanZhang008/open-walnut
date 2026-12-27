@@ -186,11 +186,10 @@ export interface RowFocus { id?: string; at: number }
  * The element a jump's row is drawn in, or null when it is not drawn: its own element by id, else
  * the row it is drawn inside (a run of tool calls, the calls split off a row's words), the last
  * row at or before its index. Indexes count in the rows the DOM was drawn from (`domRows`), whose
- * rows up to `drawnEnd` are drawn. `folds`: a turn's fold holds its rows too, shut or open, and the
- * innermost of the rows it names is the one.
+ * rows up to `drawnEnd` are drawn.
  */
 export function focusElement(
-  el: HTMLElement, focus: RowFocus, domRows: ReadonlyArray<Row> | null, drawnEnd: number, folds = false,
+  el: HTMLElement, focus: RowFocus, domRows: ReadonlyArray<Row> | null, drawnEnd: number,
 ): HTMLElement | null {
   if (focus.id) {
     const own = el.querySelector<HTMLElement>(`[data-message-id="${CSS.escape(focus.id)}"]`);
@@ -200,45 +199,81 @@ export function focusElement(
   if (at < 0 || at >= drawnEnd) return null;
   let best: HTMLElement | null = null;
   let bestAt = -1;
-  for (const r of el.querySelectorAll<HTMLElement>(folds ? PLACE_ROWS : '[data-msg-index]')) {
-    const i = indexAttr(r);
-    if (Number.isInteger(i) && i >= 0 && i <= at && (i > bestAt || (folds && i === bestAt))) { best = r; bestAt = i; }
+  for (const r of el.querySelectorAll<HTMLElement>('[data-msg-index]')) {
+    const i = Number(r.getAttribute('data-msg-index'));
+    if (Number.isInteger(i) && i <= at && i > bestAt) { best = r; bestAt = i; }
   }
   return best;
 }
 /** The index a row wears (a turn's fold: its first row's), in the rows the DOM was drawn from. */
 const indexAttr = (r: Element): number => Number(r.getAttribute('data-msg-index') ?? r.getAttribute('data-turn-fold-index'));
-
-/** The row at the box's top, whatever it is: a run of calls or of system lines has no message id. */
-export interface TopRow extends RowFocus { top: number; height: number }
-
-/** The row at the top of the box, else the last row drawn (the reader is in the live turn under it). */
-export function topRowOf(el: HTMLElement, domRows: ReadonlyArray<Row> | null): TopRow | null {
-  let row = rowAtTop(el);
-  if (!row || (!row.hasAttribute('data-message-id') && indexAttr(row) < 0)) {
-    row = [...el.querySelectorAll<HTMLElement>(PLACE_ROWS)].filter((r) => indexAttr(r) >= 0 && r.getBoundingClientRect().height > 0).at(-1) ?? null;
+/** Of `rows`, the one with the highest index up to `at`; of several with that index the last, the innermost. */
+function lastRowAt(rows: Iterable<HTMLElement>, at: number): HTMLElement | null {
+  let best: HTMLElement | null = null;
+  for (const r of rows) {
+    const i = indexAttr(r);
+    if (Number.isInteger(i) && i >= 0 && i <= at && (!best || i >= indexAttr(best))) best = r;
   }
+  return best;
+}
+const isFold = (r: Element) => r.hasAttribute('data-turn-fold-index');
+const wearsId = (r: Element) => r.hasAttribute('data-message-id');
+
+/**
+ * The row a jump leaves from (useJumpBack.ts). Many rows wear an index and no message id: a run of
+ * calls or of system lines, a turn's fold, the calls split off a message's words. Those calls wear the
+ * index of the words above them, so `ownId` says whether the row itself wore the id: with none, the id
+ * only says what the index is by now.
+ */
+export interface TopRow extends RowFocus { ownId: boolean; fold: boolean; top: number; height: number }
+
+/**
+ * The row at the top of the box. The running turn's rows have no name of their own: no index, or a fold
+ * with none (-1) or the index of the person's message before it. For those it is the last named row
+ * above them, whose bottom is then above the box.
+ */
+export function topRowOf(el: HTMLElement, domRows: ReadonlyArray<Row> | null): TopRow | null {
+  const named = [...el.querySelectorAll<HTMLElement>(PLACE_ROWS)].filter((r) => indexAttr(r) >= 0 && r.getBoundingClientRect().height > 0);
+  let row: HTMLElement | null | undefined = rowAtTop(el);
+  const place = row ? named.indexOf(row) : -1;
+  if (row && place > 0 && isFold(row) && indexAttr(named[place - 1]!) === indexAttr(row)) row = named[place - 1];
+  else if (place < 0) row = named.at(-1);
   if (!row) return null;
   const at = indexAttr(row);
   const id = row.getAttribute('data-message-id') ?? rowIdOf(domRows?.[at]);
   const r = row.getBoundingClientRect();
-  return { ...(id ? { id } : {}), at, top: r.top - el.getBoundingClientRect().top, height: r.height };
+  return { ...(id ? { id } : {}), at, ownId: wearsId(row), fold: isFold(row), top: r.top - el.getBoundingClientRect().top, height: r.height };
 }
 
 /**
- * How far the box is off a row kept by `topRowOf` (px), or null when the row and what holds it are not
- * drawn. A run that took in older calls since keeps its end where it was; a row inside a shut fold, or
- * one shut since, is that fold, at the box's top when it would end above it. `own`: it is the row itself.
+ * How far the box is off a row kept by `topRowOf` (px), or null when neither the row nor what holds it
+ * is drawn. `own`: found itself, so no other row need be drawn for it.
  */
 export function topRowDrift(el: HTMLElement, kept: TopRow, domRows: ReadonlyArray<Row> | null, drawnEnd: number): { by: number; own: boolean } | null {
-  const row = focusElement(el, kept, domRows, drawnEnd, true);
+  const at = kept.id && domRows ? indexOfRowId(domRows, kept.id) : kept.at;
+  if (at < 0 || at >= drawnEnd) return null;
+  const rows = [...el.querySelectorAll<HTMLElement>(PLACE_ROWS)];
+  const row = (kept.ownId ? rows.find((r) => r.getAttribute('data-message-id') === kept.id) : undefined)
+    ?? lastRowAt(kept.fold ? rows.filter(isFold) : rows, at);
   if (!row) return null;
-  const r = row.getBoundingClientRect();
-  const own = (!!kept.id && row.getAttribute('data-message-id') === kept.id)
-    || indexAttr(row) === (kept.id && domRows ? indexOfRowId(domRows, kept.id) : kept.at);
-  const run = row.hasAttribute('data-msg-index') && !row.hasAttribute('data-message-id');
-  const top = own ? kept.top : run && r.height >= kept.height ? kept.top + kept.height - r.height : Math.max(0, kept.top);
-  return { by: r.top - el.getBoundingClientRect().top - (top + r.height > 0 ? top : 0), own };
+  const boxTop = el.getBoundingClientRect().top;
+  const now = row.getBoundingClientRect();
+  const own = indexAttr(row) === at && wearsId(row) === kept.ownId && isFold(row) === kept.fold;
+  const keptEnd = kept.top + kept.height;
+  const to = (top: number, r = now) => ({ by: r.top - boxTop - top, own });
+
+  // The row itself. When its end was above the box, the reader was in the running turn's steps below it.
+  // That turn may have ended and its steps be one shut fold by now: the fold then, not the answer under it.
+  if (own && keptEnd <= 0) {
+    const steps = rows.slice(rows.indexOf(row) + 1).find((r) => !wearsId(r) && !row.contains(r))?.getBoundingClientRect();
+    return steps && steps.bottom - now.top + kept.top <= 0 ? to(0, steps) : to(kept.top);
+  }
+  if (own && now.height >= kept.height) return to(kept.top);
+  // A run or a fold that took in older rows in front: what the reader saw is as far from its end.
+  if (!own && !kept.ownId && !wearsId(row) && isFold(row) === kept.fold && now.height >= kept.height) return to(keptEnd - now.height);
+  // Shorter than it was, or gone into another row: that row, in view.
+  const top = own ? kept.top : Math.max(0, kept.top);
+  return to(top + now.height > 0 ? top : 0);
 }
 /**
  * The row the window keeps on screen (render-window.ts `bound.focus`), as an index into `rows`:

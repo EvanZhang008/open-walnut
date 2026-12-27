@@ -21,8 +21,13 @@ const BOX = 450
 const messages = Array.from({ length: 100 }, (_, i) => ({ role: 'user', text: `row ${i}`, timestamp: '', msgId: `m${i}` })) as unknown as SessionHistoryMessage[]
 
 let back: ReturnType<typeof useJumpBack>
-/** The rows drawn; `run`: those rows are one run of calls, with an index and no id; `fold`: one shut fold. */
-interface Win { from: number; to: number; run?: [number, number]; fold?: [number, number] }
+/**
+ * An element of the chat. `i`: the index it wears (none: a row of the running turn). `id`: it wears its
+ * message's id too, or the id given (a reply still streaming has an id and no index). `fold`: a turn's fold, ROW for its line plus what it holds. `h`: its own height.
+ */
+interface Part { i?: number; id?: boolean | string; fold?: boolean; h?: number; in?: Part[] }
+/** What is drawn: every row from `from` to `to` its own element, or `parts`; `whole`: what a move of the window draws. */
+interface Win { from: number; to: number; parts?: Part[]; whole?: Part[] }
 let draw: (window: Win) => void
 let box: HTMLElement
 let liveEnd = 0
@@ -32,20 +37,12 @@ let followedAtMove: boolean[] = []
 let frames: Array<() => void> = []
 let root: { render: (n: unknown) => void; unmount: () => void } | null = null
 
-/** What the window draws: each row its own element, but a run and a shut fold are one. */
-function elements({ from, to, run, fold }: Win, rows: SessionHistoryMessage[]) {
-  const out = []
-  for (let i = from; i < to; i++) {
-    const held = [run, fold].find((g) => g && i >= g[0] && i < g[1])
-    if (!held) { out.push(createElement('div', { key: i, 'data-msg-index': i, 'data-message-id': rows[i]!.msgId, 'data-h': ROW })); continue }
-    const end = Math.min(held[1], to)
-    out.push(createElement('div', held === run
-      ? { key: 'run', 'data-msg-index': i, 'data-h': (end - i) * ROW }
-      : { key: 'fold', 'data-turn-fold-index': i, 'data-h': ROW }))
-    i = end - 1
-  }
-  return out
-}
+const elementOf = (p: Part, rows: SessionHistoryMessage[], key: number): unknown => createElement('div', {
+  key, 'data-h': p.h ?? ROW,
+  ...(p.i === undefined ? {} : { [p.fold ? 'data-turn-fold-index' : 'data-msg-index']: p.i }),
+  ...(p.id ? { 'data-message-id': typeof p.id === 'string' ? p.id : rows[p.i!]!.msgId } : {}),
+}, p.in?.map((x, k) => elementOf(x, rows, k)))
+const rowsFrom = (from: number, to: number): Part[] => Array.from({ length: to - from }, (_, k) => ({ i: from + k, id: true }))
 
 function Chat({ page, rows = messages }: { page: string; rows?: SessionHistoryMessage[] }) {
   const [win, setWin] = useState<Win>({ from: 60, to: 100 })
@@ -60,10 +57,10 @@ function Chat({ page, rows = messages }: { page: string; rows?: SessionHistoryMe
   back = useJumpBack({
     containerRef, isAtBottom, messages: rows, pageKey: page, drawnRows, rowsBelow,
     // The window draws the row asked for and rows below it, as the chat's does.
-    showRows: (from) => setWin((w) => ({ ...w, from: Math.min(w.from, from), to: Math.max(w.to, from + 20) })),
+    showRows: (from) => setWin((w) => (w.parts ? { ...w, parts: w.whole ?? w.parts } : { from: Math.min(w.from, from), to: Math.max(w.to, from + 20) })),
     toLiveEnd: () => { liveEnd++ }, onBack: () => {},
   })
-  return createElement('div', { ref: containerRef, className: 'box' }, elements(win, rows))
+  return createElement('div', { ref: containerRef, className: 'box' }, (win.parts ?? rowsFrom(win.from, win.to)).map((p, k) => elementOf(p, rows, k)))
 }
 
 beforeAll(() => {
@@ -72,14 +69,20 @@ beforeAll(() => {
   const proto = (dom.window as unknown as { Element: { prototype: Element } }).Element.prototype
   const isBox = (el: Element) => el.className === 'box'
   const size = (name: string, read: (el: Element) => number) => Object.defineProperty(proto, name, { configurable: true, get(this: Element) { return read(this) } })
-  const tall = (el: Element) => Number(el.getAttribute('data-h'))
+  const own = (el: Element) => Number(el.getAttribute('data-h') ?? 0)
+  const tall = (el: Element): number => own(el) + sum([...el.children])
   const sum = (els: Element[]) => els.reduce((n, el) => n + tall(el), 0)
+  const topOfEl = (el: Element): number => {
+    if (isBox(el)) return 0
+    const parent = el.parentElement!
+    const all = [...parent.children]
+    return topOfEl(parent) + (isBox(parent) ? -parent.scrollTop : own(parent)) + sum(all.slice(0, all.indexOf(el)))
+  }
   size('clientHeight', (el) => (isBox(el) ? BOX : tall(el)))
   size('clientWidth', () => 500)
   size('scrollHeight', (el) => sum([...el.children]))
   proto.getBoundingClientRect = function (this: Element) {
-    const all = isBox(this) ? [] : [...this.parentElement!.children]
-    const top = isBox(this) ? 0 : sum(all.slice(0, all.indexOf(this))) - this.parentElement!.scrollTop
+    const top = topOfEl(this)
     const height = isBox(this) ? BOX : tall(this)
     return { x: 0, y: top, left: 0, top, right: 500, bottom: top + height, width: 500, height } as DOMRect
   }
@@ -106,7 +109,9 @@ afterEach(async () => {
   vi.unstubAllGlobals()
 })
 
-const show = (from: number, to = 100, held: Pick<Win, 'run' | 'fold'> = {}) => act(async () => { draw({ from, to, ...held }) })
+const show = (from: number, to = 100) => act(async () => { draw({ from, to }) })
+const showParts = (parts: Part[], whole?: Part[]) => act(async () => { draw({ from: 0, to: 100, parts, ...(whole ? { whole } : {}) }) })
+const useRows = (rows: SessionHistoryMessage[]) => act(async () => { root!.render(createElement(Chat, { page: 'main', rows })) })
 const go = async () => {
   await act(async () => { back.jumpBack() })
   while (frames.length) await act(async () => { for (const f of frames.splice(0)) f() })
@@ -146,55 +151,11 @@ describe('Back to where I was', () => {
     expect(onScreen()).toEqual(['m70', -30])
   })
 
-  // A run of 60 calls, 900 px of it above the box: no message id anywhere on screen.
-  it.each([
-    ['still drawn', 0, 100],
-    ['every older row drawn above it since', 20, 100],
-    ['the window left it', 0, 25],
-  ])('a screen that is all one run of calls, to the pixel: %s', async (_name, from, to) => {
-    await show(from, 100, { run: [30, 90] })
-    box.scrollTop = (30 - from) * ROW + 900
-    expect(topOf('[data-msg-index="30"]')).toBe(-900)
-    await act(async () => { back.arm() })
-    expect(back.canGoBack).toBe(true)
-    await show(0, to, { run: [30, 90] })
-    box.scrollTop = 0
-    // The window then draws the run whole, as its next steps do.
-    await act(async () => { back.jumpBack() })
-    if (to < 90) await show(0, 100, { run: [30, 90] })
-    while (frames.length) await act(async () => { for (const f of frames.splice(0)) f() })
-    expect(topOf('[data-msg-index="30"]')).toBe(-900)
-  })
-
-  it('a run that took in older calls since: the same calls, so the same end', async () => {
-    await show(40, 100, { run: [40, 90] })
-    box.scrollTop = 900
-    await act(async () => { back.arm() })
-    await show(0, 100, { run: [30, 90] })
-    box.scrollTop = 0
-    await go()
-    expect(topOf('[data-msg-index="30"]')).toBe(-900 - 10 * ROW)
-  })
-
-  it.each([
-    ['the rows on screen', {}],
-    ['a run of calls', { run: [66, 80] as [number, number] }],
-  ])('shut in a fold since: that fold, at the top (%s)', async (_name, held) => {
-    await show(0, 100, held)
-    box.scrollTop = 70 * ROW + 30
-    await act(async () => { back.arm() })
-    await show(0, 100, { fold: [65, 85] })
-    box.scrollTop = 0
-    await go()
-    expect(topOf('[data-turn-fold-index="65"]')).toBe(0)
-  })
-
   it('every row it was kept by gone from the chat: as far down as it was', async () => {
     await show(0)
     box.scrollTop = 70 * ROW + 30
     await act(async () => { back.arm() })
-    const others = messages.map((m, i) => ({ ...m, msgId: `other${i}` }))
-    await act(async () => { root!.render(createElement(Chat, { page: 'main', rows: others })) })
+    await useRows(messages.map((m, i) => ({ ...m, msgId: `other${i}` })))
     box.scrollTop = 0
     await go()
     expect(box.scrollTop).toBe(70 * ROW + 30)
@@ -244,5 +205,135 @@ describe('Back to where I was', () => {
     await act(async () => { back.arm() })
     await act(async () => { root!.render(createElement(Chat, { page: 'a question' })) })
     expect(back.canGoBack).toBe(false)
+  })
+})
+
+/**
+ * Every kind of row that can be at the top of a screen with no message id on it, by what became of the
+ * chat before Back. Each chat: 30 rows, the person's message (30), the turn's steps, then rows 90 to 99.
+ */
+describe('Back to a screen of a turn\'s steps', () => {
+  const RUN = 60 * ROW
+  const before = rowsFrom(20, 30)
+  const older = rowsFrom(0, 20)
+  const asked: Part = { i: 30, id: true }
+  const after = rowsFrom(90, 100)
+  const run = (i: number, h = RUN): Part => ({ i, h })
+  const fold = (i: number, ...held: Part[]): Part => ({ i, fold: true, in: held })
+  /** Steps still running: calls the transcript has no row for yet. */
+  const live: Part = { h: RUN }
+  const RUN_SEL = (i: number) => `[data-msg-index="${i}"]:not([data-message-id])`
+  const FOLD_SEL = (i: number) => `[data-turn-fold-index="${i}"]`
+  const settle = async () => { while (frames.length) await act(async () => { for (const f of frames.splice(0)) f() }) }
+  /** Scroll the element to `top`, leave by a jump, change the chat, press Back. */
+  const leaveAndBack = async (sel: string, top: number, change: () => Promise<unknown>) => {
+    box.scrollTop += topOf(sel)! - top
+    expect(topOf(sel)).toBe(top)
+    await act(async () => { back.arm() })
+    expect(back.canGoBack).toBe(true)
+    await change()
+    box.scrollTop = 0
+    await act(async () => { back.jumpBack() })
+    await settle()
+  }
+
+  // The steps as the saved turn draws them, and what names the row the reader is in.
+  const kinds: Array<[string, Part[], string]> = [
+    ['calls alone', [run(31)], RUN_SEL(31)],
+    ['words, then their calls (one index, the words have the id)', [{ i: 31, id: true, h: 300 }, run(31)], RUN_SEL(31)],
+    ['calls alone, in an open fold', [fold(31, run(31))], RUN_SEL(31)],
+    ['words, then their calls in an open fold', [{ i: 31, id: true }, fold(31, run(31))], RUN_SEL(31)],
+    ['words and their calls, both in an open fold', [fold(31, { i: 31, id: true }, run(31))], RUN_SEL(31)],
+    ['a second run, after words', [run(31, 300), { i: 40, id: true }, run(41)], RUN_SEL(41)],
+  ]
+  const cells = kinds.flatMap(([kind, steps, sel]) => {
+    const chat = [...before, asked, ...steps, ...after]
+    const full = [...older, ...chat]
+    return ([
+      ['nothing changed', () => Promise.resolve()],
+      ['older rows drawn above it', () => showParts(full)],
+      ['the window left it', () => showParts(older, full)],
+    ] as Array<[string, () => Promise<unknown>]>).map(([since, change]) => ({ kind, since, chat, sel, change }))
+  })
+  it.each(cells)('$kind; $since: to the pixel', async ({ chat, sel, change }) => {
+    await showParts(chat)
+    await leaveAndBack(sel, -900, change)
+    expect(topOf(sel)).toBe(-900)
+  })
+
+  it.each(kinds)('%s; an older page came in, so every index moved: to the pixel', async (_kind, steps, sel) => {
+    const later = (p: Part): Part => ({ ...p, ...(p.i === undefined ? {} : { i: p.i + 5 }), ...(p.in ? { in: p.in.map(later) } : {}) })
+    await showParts([...before, asked, ...steps, ...rowsFrom(90, 95)])
+    await leaveAndBack(sel, -900, async () => {
+      await useRows([...messages.slice(0, 5).map((m, i) => ({ ...m, msgId: `page${i}` })), ...messages.slice(0, 95)])
+      await showParts([...before, asked, ...steps, ...rowsFrom(90, 95)].map(later))
+    })
+    expect(topOf(sel.replace(/\d+/, (n) => String(Number(n) + 5)))).toBe(-900)
+  })
+
+  it.each(kinds)('%s; shut in the turn\'s fold since: the fold, at the top', async (_kind, steps, sel) => {
+    await showParts([...before, asked, ...steps, ...after])
+    await leaveAndBack(sel, -900, () => showParts([...older, ...before, asked, fold(31), ...after]))
+    expect(topOf(FOLD_SEL(31))).toBe(0)
+  })
+
+  it.each([
+    ['a run', [run(35)], [run(32, RUN + 3 * ROW)], RUN_SEL(35), RUN_SEL(32)],
+    ['a run in an open fold', [fold(35, run(35))], [fold(32, run(32, RUN + 3 * ROW))], RUN_SEL(35), RUN_SEL(32)],
+  ] as Array<[string, Part[], Part[], string, string]>)('%s that took in three older calls since: the same calls', async (_kind, steps, grown, sel, now) => {
+    await showParts([...steps, ...after])
+    await leaveAndBack(sel, -900, () => showParts([...older, ...before, asked, ...grown, ...after]))
+    expect(topOf(now)).toBe(-900 - 3 * ROW)
+  })
+
+  it.each([
+    ['still shut', [fold(31)]],
+    ['opened since', [fold(31, run(31))]],
+  ])('a shut fold at the top, %s: where it was', async (_since, steps) => {
+    await showParts([...before, asked, fold(31), { i: 90, id: false, h: 600 }])
+    await leaveAndBack(FOLD_SEL(31), -30, () => showParts([...older, ...before, asked, ...steps, { i: 90, id: false, h: 600 }]))
+    expect(topOf(FOLD_SEL(31))).toBe(-30)
+  })
+
+  it('rows with ids, shut in the turn\'s fold since: the fold, at the top', async () => {
+    const steps = rowsFrom(31, 40)
+    await showParts([...before, asked, ...steps, ...after])
+    await leaveAndBack('[data-message-id="m33"]', -30, () => showParts([...older, ...before, asked, fold(31), ...after]))
+    expect(topOf(FOLD_SEL(31))).toBe(0)
+  })
+
+  it('a reply still streaming, saved since: the same words, to the pixel', async () => {
+    await showParts([...before, asked, { id: 'm90', h: RUN }])
+    await leaveAndBack('[data-message-id="m90"]', -900, () => showParts([...older, ...before, asked, { i: 90, id: true, h: RUN + 500 }]))
+    expect(topOf('[data-message-id="m90"]')).toBe(-900)
+  })
+
+  // The running turn: its fold wears the index of the row before it, or -1, or it has no fold at all.
+  const LIVE = '[data-h="6000"]:not([data-msg-index])'
+  const running: Array<[string, Part[]]> = [
+    ['in a fold with the index of the message before it', [fold(30, live)]],
+    ['in a fold with the index of its first saved call', [fold(31, run(31, 200), live)]],
+    ['in a fold with no index', [fold(-1, live)]],
+    ['with no fold', [live]],
+    ['after words that are saved', [{ i: 31, id: true, h: 300 }, live]],
+  ]
+  it.each(running)('running calls %s, still running: to the pixel', async (_kind, steps) => {
+    await showParts([...before, asked, ...steps])
+    await leaveAndBack(LIVE, -900, () => showParts([...older, ...before, asked, ...steps, { h: 200 }]))
+    expect(topOf(LIVE)).toBe(-900)
+  })
+  it.each(running)('running calls %s, the turn ended and shut since: its fold, at the top', async (_kind, steps) => {
+    await showParts([...before, asked, ...steps])
+    const words = steps.filter((p) => p.id)
+    await leaveAndBack(LIVE, -900, () => showParts([...older, ...before, asked, ...words, fold(31), { i: 90, id: true, h: 8000 }]))
+    expect(topOf(FOLD_SEL(31))).toBe(0)
+  })
+  it.each(running)('running calls %s, the turn ended and its fold open: the same calls', async (_kind, steps) => {
+    await showParts([...before, asked, ...steps])
+    const words = steps.filter((p) => p.id)
+    const saved = run(31, steps[0]!.in?.some((p) => p.i === 31) ? RUN + 200 : RUN)
+    const line = steps.some((p) => p.fold)
+    await leaveAndBack(LIVE, -900, () => showParts([...older, ...before, asked, ...words, line ? fold(31, saved) : saved, { i: 90, id: true, h: 8000 }]))
+    expect(topOf(RUN_SEL(31))).toBe(-900 - (saved.h! - RUN))
   })
 })

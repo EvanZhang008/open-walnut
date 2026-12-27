@@ -15,11 +15,12 @@
  * day's row is what made the order look impossible, and clicking it loads the full
  * history and lands on the row.
  */
-import { expect, test, type Locator, type Page } from '@playwright/test'
+import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test'
 import fs from 'node:fs/promises'
 import { openOutline } from './outline-helpers'
 import { taskRowFromSearch } from './home-search-open'
 import { openAllTurnFolds } from './turn-fold-helpers'
+import { captureWs, injectEvent } from './ws-capture-helpers'
 
 const SESSION_ID = 'pw-outline-window-session'
 const TASK_ID = 'pw-task-outline-window'
@@ -161,66 +162,154 @@ test.describe('Outline over a lazy tail', () => {
   })
 
   // Tool calls have no message id, so a screen full of them gave Back nothing to go to: the button
-  // showed, and its press moved nothing.
-  for (const [name, target] of [['a reply already drawn', 'run-a-41'], ['a reply not drawn yet', 'run-a-1']] as const) {
-    test(`Back to a screen that is all tool calls, from ${name}`, async ({ page, request }) => {
-      const at = (i: number) => new Date(Date.UTC(2026, 10, 16, 8, 0, i)).toISOString()
-      const messages: Array<Record<string, unknown>> = []
-      for (let n = 0; n < 44; n++) {
-        messages.push({ role: 'user', text: `run question ${n}`, timestamp: at(messages.length), msgId: `run-u-${n}` })
-        if (n === 40) {
-          for (let c = 0; c < 60; c++) {
-            messages.push({
-              role: 'assistant', text: '', timestamp: at(messages.length), msgId: `run-c-${c}`,
-              tools: [{ name: 'Bash', toolUseId: `run-tool-${c}`, input: { command: `echo step ${c}` }, result: `step ${c}` }],
-            })
-          }
-        }
-        messages.push({ role: 'assistant', text: `run answer ${n}\n\n${'A line of the answer. '.repeat(40)}`, timestamp: at(messages.length), msgId: `run-a-${n}` })
-      }
-      await page.route(`**/api/sessions/${SESSION_ID}/history**`, async (route) => {
-        const streams = new URL(route.request().url()).searchParams.get('source') === 'streams'
-        await route.fulfill({ json: { messages, total: messages.length, ...(streams ? { firstPaintSource: 'snapshot' } : { cursor: messages.length }) } })
-      })
-      const res = await request.patch(`/api/sessions/${SESSION_ID}`, {
-        data: { pinned_messages: [{ msgId: target, role: 'assistant', label: 'the pin', timestamp: at(0), pinnedAt: new Date().toISOString() }] },
-      })
-      expect(res.ok(), await res.text()).toBe(true)
+  // showed, and its press moved nothing. Then, with words before the calls, it went to the words, and
+  // from a turn still running to the person's last question.
+  type Message = Record<string, unknown>
+  const at = (i: number) => new Date(Date.UTC(2026, 10, 16, 8, 0, i)).toISOString()
+  const LONG = 'A line of the answer. '.repeat(40)
+  const SHORT = 'Let me run these.'
+  const bash = (c: number) => ({ name: 'Bash', toolUseId: `run-tool-${c}`, input: { command: `echo step ${c}` }, result: `step ${c}` })
+  /** `turns` questions with a long answer each; `callsIn`: that turn has 60 calls before its answer, the first after `words`. */
+  const chat = (turns: number, callsIn = -1, words = ''): Message[] => {
+    const messages: Message[] = []
+    const add = (m: Message) => messages.push({ ...m, timestamp: at(messages.length) })
+    for (let n = 0; n < turns; n++) {
+      add({ role: 'user', text: `run question ${n}`, msgId: `run-u-${n}` })
+      if (n === callsIn) for (let c = 0; c < 60; c++) add({ role: 'assistant', text: c ? '' : words, msgId: `run-c-${c}`, tools: [bash(c)] })
+      add({ role: 'assistant', text: `run answer ${n}\n\n${LONG}`, msgId: `run-a-${n}` })
+    }
+    return messages
+  }
+  /** The chat's history is what `rows` says at each read. */
+  const serve = (page: Page, rows: () => Message[]) => page.route(`**/api/sessions/${SESSION_ID}/history**`, async (route) => {
+    const q = new URL(route.request().url()).searchParams
+    const all = rows()
+    const since = q.get('since')
+    await route.fulfill({ json: since !== null
+      ? { messages: all.slice(Number(since)), cursor: all.length, delta: true }
+      : { messages: all, total: all.length, ...(q.get('source') === 'streams' ? { firstPaintSource: 'snapshot' } : { cursor: all.length }) } })
+  })
+  const pin = async (request: APIRequestContext, msgId: string) => {
+    const res = await request.patch(`/api/sessions/${SESSION_ID}`, {
+      data: { pinned_messages: [{ msgId, role: 'assistant', label: 'the pin', timestamp: at(0), pinnedAt: new Date().toISOString() }] },
+    })
+    expect(res.ok(), await res.text()).toBe(true)
+  }
+  /** Where the call's line is in the box, px from its top. */
+  const topOf = (call: Locator) => call.evaluate((el) => el.getBoundingClientRect().top - el.closest('.session-history')!.getBoundingClientRect().top)
+  /** Up into the middle of the calls: only calls on screen, no row with a message id. Then the outline opens. */
+  const readCalls = async (page: Page, panel: Locator, call: Locator): Promise<number> => {
+    const history = panel.locator('.session-history')
+    await history.hover()
+    await expect(async () => {
+      const [row, box] = [await call.boundingBox(), (await history.boundingBox())!]
+      const off = row ? row.y - (box.y + box.height / 2) : -400
+      if (Math.abs(off) > 60) await page.mouse.wheel(0, Math.max(-400, Math.min(400, off)))
+      expect(Math.abs(off)).toBeLessThanOrEqual(60)
+    }).toPass({ timeout: 30_000 })
+    await openOutline(panel.locator('.session-toc'))
+    let was = await topOf(call)
+    await expect.poll(async () => { const before = was; was = await topOf(call); return was - before }).toBe(0)
+    expect(await history.evaluate((el) => {
+      const box = el.getBoundingClientRect()
+      return [...el.querySelectorAll('[data-message-id]')].filter((r) => {
+        const b = r.getBoundingClientRect()
+        return b.height > 0 && b.bottom > box.top && b.top < box.bottom
+      }).length
+    }), 'no row with a message id is on screen').toBe(0)
+    return was
+  }
+  const jumpAway = async (panel: Locator, target: string, call: Locator) => {
+    await panel.locator('.session-toc-row').first().click()
+    await expect(panel.locator(`[data-message-id="${target}"]`)).toBeInViewport({ timeout: 30_000 })
+    await expect(call).not.toBeInViewport()
+  }
+  const pressBack = async (panel: Locator) => {
+    await openOutline(panel.locator('.session-toc'))
+    await panel.locator('.session-toc-back').click()
+  }
+  const expectAt = async (call: Locator, was: number) => {
+    await expect(call).toBeInViewport({ timeout: 20_000 })
+    await expect.poll(async () => Math.abs(await topOf(call) - was)).toBeLessThanOrEqual(2)
+  }
+
+  for (const [name, target, words] of [
+    ['calls alone, from a reply already drawn', 'run-a-41', ''],
+    ['calls alone, from a reply not drawn yet', 'run-a-1', ''],
+    ['a line of words before the calls', 'run-a-41', SHORT],
+    ['a long note before the calls', 'run-a-41', `${SHORT}\n\n${LONG}\n\n${LONG}`],
+  ] as const) {
+    test(`Back to a screen that is all tool calls: ${name}`, async ({ page, request }) => {
+      const messages = chat(44, 40, words)
+      await serve(page, () => messages)
+      await pin(request, target)
       await page.goto('/')
       const panel = await openSession(page, 'run answer 43')
-      const history = panel.locator('.session-history')
       await openAllTurnFolds(panel)
       await panel.getByRole('button', { name: 'Ran 60 commands', exact: true }).click()
-
-      // Up into the middle of the calls: only calls on screen, no row with a message id.
+      // Short words are a note in the fold, one more line to open; long ones stand above it as they are.
+      if (words === SHORT) await panel.locator('[data-testid="folded-words"] > .tool-run-toggle').click()
+      await expect(panel.locator('[data-message-id="run-c-0"]')).toHaveCount(words ? 1 : 0)
       const call = panel.getByText('echo step 30', { exact: false }).first()
-      await history.hover()
-      await expect(async () => {
-        const [row, box] = [await call.boundingBox(), (await history.boundingBox())!]
-        const off = row ? row.y - (box.y + box.height / 2) : -400
-        if (Math.abs(off) > 60) await page.mouse.wheel(0, Math.max(-400, Math.min(400, off)))
-        expect(Math.abs(off)).toBeLessThanOrEqual(60)
-      }).toPass({ timeout: 30_000 })
-      const toc = panel.locator('.session-toc')
-      await openOutline(toc)
-      const topOf = () => call.evaluate((el) => el.getBoundingClientRect().top - el.closest('.session-history')!.getBoundingClientRect().top)
-      let was = await topOf()
-      await expect.poll(async () => { const before = was; was = await topOf(); return was - before }).toBe(0)
-      expect(await history.evaluate((el) => {
-        const box = el.getBoundingClientRect()
-        return [...el.querySelectorAll('[data-message-id]')].filter((r) => {
-          const b = r.getBoundingClientRect()
-          return b.height > 0 && b.bottom > box.top && b.top < box.bottom
-        }).length
-      }), 'no row with a message id is on screen').toBe(0)
-
-      await toc.locator('.session-toc-row').first().click()
-      await expect(panel.locator(`[data-message-id="${target}"]`)).toBeInViewport({ timeout: 30_000 })
-      await expect(call).not.toBeInViewport()
-      await openOutline(toc)
-      await toc.locator('.session-toc-back').click()
-      await expect(call).toBeInViewport({ timeout: 20_000 })
-      await expect.poll(async () => Math.abs(await topOf() - was)).toBeLessThanOrEqual(2)
+      const was = await readCalls(page, panel, call)
+      await jumpAway(panel, target, call)
+      await pressBack(panel)
+      await expectAt(call, was)
     })
   }
+
+  test('Back to the calls of a running turn: while it runs, once it ended, and once its steps are shut', async ({ page, request }) => {
+    await captureWs(page)
+    const saved = chat(12)
+    let rows = saved
+    await serve(page, () => rows)
+    await page.route(`**/api/sessions/${SESSION_ID}`, async (route) => {
+      const res = await route.fetch()
+      const json = await res.json() as { session: Message }
+      await route.fulfill({ response: res, json: { ...json, session: { ...json.session, process_status: 'running' } } })
+    })
+    // The answer right above the question, so the turn's fold is on screen there too.
+    await pin(request, 'run-a-11')
+    await page.goto('/')
+    const panel = await openSession(page, 'run answer 11')
+    const history = panel.locator('.session-history')
+    const event = (name: string, data: Message) => injectEvent(page, name, { sessionId: SESSION_ID, taskId: TASK_ID, ...data })
+    rows = [...saved, { role: 'user', text: 'run question 12', msgId: 'run-u-12', timestamp: at(100) }]
+    await event('session:batch-completed', { count: 1 })
+    await expect(history).toContainText('run question 12')
+    for (let c = 0; c < 60; c++) {
+      const { name, toolUseId, input, result } = bash(c)
+      await event('session:tool-use', { toolName: name, toolUseId, input, msgId: `run-c-${c}` })
+      await event('session:tool-result', { toolUseId, result })
+    }
+    await openAllTurnFolds(panel)
+    await panel.getByRole('button', { name: 'Ran 60 commands', exact: true }).click()
+    const call = panel.getByText('echo step 30', { exact: false }).first()
+
+    const was = await readCalls(page, panel, call)
+    await jumpAway(panel, 'run-a-11', call)
+    await pressBack(panel)
+    await expectAt(call, was)
+
+    // The turn ends while he is away.
+    await openOutline(panel.locator('.session-toc'))
+    await jumpAway(panel, 'run-a-11', call)
+    const turn = chat(1, 0).slice(1).map((m, i) => ({ ...m, timestamp: at(101 + i) }))
+    rows = [...rows, ...turn.slice(0, -1), { ...turn.at(-1), msgId: 'run-a-12', text: `run answer 12\n\n${`${LONG}\n\n`.repeat(8)}` }]
+    await event('session:result', { result: 'done', isError: false })
+    await event('session:batch-completed', { count: 1 })
+    await expect(history).toContainText('run answer 12')
+    await expect(history.locator('.session-live-row')).toHaveCount(0)
+    await pressBack(panel)
+    await expectAt(call, was)
+
+    // And once more, with the turn's steps shut before he comes back.
+    await openOutline(panel.locator('.session-toc'))
+    await jumpAway(panel, 'run-a-11', call)
+    const fold = history.locator('[data-testid="turn-fold"]').last()
+    await fold.locator(':scope > .tool-run-toggle').click()
+    await expect(call).toHaveCount(0)
+    await pressBack(panel)
+    await expect.poll(async () => Math.abs(await topOf(fold))).toBeLessThanOrEqual(2)
+  })
 })

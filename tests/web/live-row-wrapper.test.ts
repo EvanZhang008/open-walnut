@@ -29,6 +29,7 @@ const E2E_NAMING = [
   'browser/mid-stream-message.spec.ts',
   'browser/session-live-turn-fold.spec.ts',
   'browser/session-neighbor-fold.spec.ts',
+  'browser/session-outline-window.spec.ts',
   'browser/session-status-store.spec.ts',
   'browser/stream-disclosure-handover.spec.ts',
   'browser/streaming-block-vanish.spec.ts',
