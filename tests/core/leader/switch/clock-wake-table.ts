@@ -199,6 +199,7 @@ export const WAKE_CLOCKS: Record<string, Wake[]> = {
 }
 
 export const WAKE_REARMING: Record<string, Wake[]> = {
+  'src/core/sessions/cut-acp-turns.ts': [['light', 'five looks in the first 3 minutes after a start, then never again: each reads the running ACP rows from the record cache and the end of their journals']],
   'src/core/org/thread-recheck.ts': [UNREAD],
   'src/core/push/quiet-hold.ts': [['light', 'the moment a quiet hold that follows a macOS Focus stops holding phone pushes (armLapse): one timer, armed only while such a hold is on; at a wake its tick reads quiet from memory and, only when pushes are held, sends the one catch-up push (at most 50 held items looked up), then arms again']],
   'src/providers/spawn-pool.ts': [['light', 'the wait for the pool thread\'s answer to a signal (watchSignal): armed only while a signal handed to the thread is unanswered; its tick reads two counters and arms again, or ends a thread that stayed silent and answers the calls that waited on it: memory only, no file read or written']],

@@ -98,7 +98,7 @@ const CALL_SITES: Record<string, Record<string, [Way, number]>> = {
   'src/core/session-channel/host-boot.ts': { acpState: ['host-side', 1], status: ['host-side', 2] },
   'src/core/session-health-monitor.ts': { getState: ['gated', 1] },
   'src/core/session-reconcile.ts': { getState: ['gated', 1] },
-  'src/core/sessions/auto-recover-env.ts': { 'cron.supervision': ['gated', 1], getState: ['gated', 1] },
+  'src/core/sessions/auto-recover-env.ts': { acpState: ['gated', 1], 'cron.supervision': ['gated', 1], getState: ['gated', 1] },
   'src/core/sessions/cancel-pending-start.ts': { cancelPendingStart: ['gated', 1] },
   'src/core/sessions/host-work.ts': { getState: ['gated', 1] },
   'src/core/sessions/owner-stop.ts': { acpStop: ['gated', 1], stop: ['gated', 2] },
@@ -123,7 +123,7 @@ const CALL_SITES: Record<string, Record<string, [Way, number]>> = {
 /** file -> [how many `.send(<variable>,` call sites, what the variable can name]. */
 const VARIABLE_SENDS: Record<string, [number, string]> = {
   'src/providers/acp-ask-once.ts': [2, 'the ACP commands of an AcpSession (legacy-only: never built for a host-judged session)'],
-  'src/providers/daemon-connection.ts': [7, 'the link handing its own send to helpers (updates, replica pushes, net, transfers): each helper\'s commands are counted in its own file, and this send runs the gate'],
+  'src/providers/daemon-connection.ts': [8, 'the link handing its own send to helpers (updates, replica pushes, net, transfers, the read of a cut ACP turn\'s journal): each helper\'s commands are counted in its own file, and this send runs the gate'],
   'src/providers/service-set-move-link.ts': [2, 'a service set move\'s own link (maintenance); its session reads take judgedHereRecords (service-set-move-checks.ts)'],
   'src/providers/service-set-move-checks.ts': [1, 'cli.holder of the move\'s sessions, judgedHereRecords only'],
   'src/providers/outbound-attachments.ts': [1, 'uploads of a message\'s files (upload.part): host-local work'],

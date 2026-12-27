@@ -340,6 +340,7 @@ const STOPPED_WRITES: Record<string, { count: number; why: string }> = {
   'src/core/session-channel/host-stale-repair.ts': { count: 1, why: `${PATCH}; the stop keeps the prompt for a rescue (dead includes "no answer"), settled after it only when the process is known gone (settleStoppedPrompt)` },
   'src/core/session-health-monitor.ts': { count: 6, why: PATCH },
   'src/core/session-reconciler.ts': { count: 1, why: PATCH },
+  'src/core/sessions/cut-acp-turns.ts': { count: 1, why: PATCH },
   'src/core/sessions/session-lifecycle.ts': { count: 3, why: PATCH },
   'src/core/sessions/session-enrich.ts': { count: 1, why: PATCH },
   'src/core/sessions/session-stop.ts': { count: 2, why: PATCH },

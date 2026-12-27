@@ -1160,16 +1160,9 @@ export class AcpSession {
         }
         this.persistPendingPermission()
       }
-      // Bus event names line up with EventNames values — emit directly.
-      // Destinations MUST mirror the native emit contract: streaming events go
-      // to 'main-ai' ONLY (the sole browser broadcast path). '*' would ALSO hit
-      // the 'web-ui' subscriber's broadcastEvent → every delta reaches the
-      // browser twice → each chunk renders doubled ("II'm'm Cod Codexex").
-      const destinations = acpEventDestinations(name)
       // A restart cut this turn: restart recovery is offered it before anyone hears its end (commitTerminal).
       if (name === 'session:result' && this.cutByRestart(record)) { cutEnd = full; continue }
-      bus.emit(name as Parameters<typeof bus.emit>[0], full as never, destinations,
-        name === 'session:permission-request' ? { urgency: 'urgent' } : undefined)
+      this.tell(name, full)
     }
 
     if (record.kind === 'meta'
@@ -3083,6 +3076,18 @@ export class AcpSession {
     this._seenV = Math.max(this._seenV, record.consumedOffset)
   }
 
+  /** Emit one normalized event on the bus. */
+  private tell(name: string, full: Record<string, unknown>): void {
+    // Bus event names line up with EventNames values — emit directly.
+    // Destinations MUST mirror the native emit contract: streaming events go
+    // to 'main-ai' ONLY (the sole browser broadcast path). '*' would ALSO hit
+    // the 'web-ui' subscriber's broadcastEvent → every delta reaches the
+    // browser twice → each chunk renders doubled ("II'm'm Cod Codexex").
+    const destinations = acpEventDestinations(name)
+    bus.emit(name as Parameters<typeof bus.emit>[0], full as never, destinations,
+      name === 'session:permission-request' ? { urgency: 'urgent' } : undefined)
+  }
+
   /** The turn a starting service closed because a restart took its worker (sessions/cut-acp-turns.ts). */
   private cutByRestart(record: JournalRecord): boolean {
     return record.kind === 'meta' && record.event.type === 'turn-interrupted' && record.event.reason === 'daemon-restart'
@@ -3117,7 +3122,7 @@ export class AcpSession {
       // any other turn's end first, that end made the row idle and recovery refused it (2026-12-27).
       const cut = v > this._committedV && !isError && this.cutByRestart(record)
         ? await (await import('../core/sessions/cut-acp-turns.js')).takeCutTurn(sessionId, 'journal', 'acp-attach') : null
-      if (cutEnd) bus.emit('session:result' as Parameters<typeof bus.emit>[0], { ...cutEnd, ...(cut ? { processDied: true } : {}) } as never, acpEventDestinations('session:result'))
+      if (cutEnd) this.tell('session:result', { ...cutEnd, ...(cut ? { processDied: true } : {}) })
       if (v <= this._committedV) return
       const processStatus = isError ? 'error' : 'idle'
       const patch: Partial<SessionRecord> = cut ? { ...cut, consumedOffset: v } : {

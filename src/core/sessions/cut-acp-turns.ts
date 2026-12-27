@@ -52,8 +52,8 @@ export async function takeCutTurn(
     if (!row || !still(row)) return null
     const { noteRestartDeath } = await import('./restart-death.js')
     if (await noteRestartDeath(row, how, source)) return cutTurnPatch()
-    const { getSessionAutoRecover } = await import('../session-auto-recover.js')
-    return getSessionAutoRecover()?.holdsHandBack(row) ? {} : null
+    const { turnRunOf } = await import('./turn-run.js')
+    return (await turnRunOf(row, { failed: true })).waits.some((w) => w.reason === 'restart_recovery') ? {} : null
   } catch (err) {
     log.session.warn('restart: a cut turn could not be given to recovery; it ends as any other', {
       sessionId, source, error: err instanceof Error ? err.message : String(err),
@@ -128,8 +128,8 @@ export interface CutAcpTurnsDeps {
 }
 
 async function judgedRows(): Promise<SessionRecord[]> {
-  const [{ listSessions }, { judgedHereRecords }] = await Promise.all([import('../session-tracker.js'), import('./judge-of.js')])
-  return judgedHereRecords(await listSessions())
+  const [{ listSessionsWhere }, { judgedHereRecords }] = await Promise.all([import('../session-tracker.js'), import('./judge-of.js')])
+  return judgedHereRecords(await listSessionsWhere((s) => s.process_status === 'running' && !s.archived && isAcpEngine(s.engine)))
 }
 
 /** One look at every such row. Returns the sessions whose turn a restart cut. */

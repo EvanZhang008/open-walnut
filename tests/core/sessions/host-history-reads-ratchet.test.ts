@@ -152,6 +152,7 @@ type AcpNameCls =
   | 'routed'   // the routed reader itself
   | 'worker'   // the daemon that runs the worker on its host: it writes and repairs the journal there
   | 'gate'     // the follower check that lets a host read its own journal
+  | 'cut'      // reads only how the last turn ended, of rows this server judges, on their host (no history)
   | 'skips'    // lists the streams dir and leaves the journals alone (retention, compaction)
   | 'field'    // carries the recorded path (the row, its replication, its owner, the live session); opens nothing
 
@@ -162,6 +163,7 @@ const ACP_NAME_FILES: Record<string, { cls: AcpNameCls; count: number; why: stri
   'src/providers/follower-reads-core.ts': { cls: 'gate', count: 1, why: 'a session\'s own journal passes the owner check' },
   'src/providers/stream-compact-core.ts': { cls: 'skips', count: 1, why: 'compaction leaves the journals out' },
   'src/providers/acp-session.ts': { cls: 'field', count: 6, why: 'the live session keeps and reports the path the worker answered' },
+  'src/core/sessions/cut-acp-turns.ts': { cls: 'cut', count: 4, why: 'did a restart cut the last turn: judgedHereRecords on this machine, or over the link that found the worker gone (daemon-connection.ts skips host-judged rows)' },
   'src/core/session-tracker.ts': { cls: 'field', count: 4, why: 'stores the path on the row' },
   'src/core/types.ts': { cls: 'field', count: 1, why: 'the row\'s field' },
   'src/core/sessions/session-row-owner.ts': { cls: 'field', count: 1, why: 'the field is the host\'s to write' },
