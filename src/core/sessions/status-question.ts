@@ -188,12 +188,14 @@ async function boundReport(current: Task, sessionId: string, report: StatusRepor
   const { taskStoreSnapshot } = await import('../task-manager.js');
   // One a card of a task above or below asks him already, word for word, waits behind that card (decision-twins.ts).
   if (!report.same_as) return (await import('./decision-twins.js')).pointedAtTwin(current, report, await taskStoreSnapshot());
-  const { bindDecisionOwnerNow, unboundReason } = await import('../decision-owner.js');
+  const { bindDecisionOwnerNow, ownCardAsks, unboundReason } = await import('../decision-owner.js');
   const all = await taskStoreSnapshot();
   const bound = await bindDecisionOwnerNow(current, report, all);
   if (bound) return bound;
   // An invalid pointer cannot hide an ask. Keep the task's words without the reference.
   const { same_as: named, decision_owner: owner, ...local } = report;
+  // A card of its own that asks him: what it said holds, and that card takes the ask when it is the same (org/thread-report-ask.ts).
+  if (await ownCardAsks(current.id, named!)) return local;
   const why = await unboundReason(current, named!, all, sessionId);
   // Kept on the report with the ask, so the same ask naming the same place again is not told again.
   const same_as_unbound = unboundMark(named!, local);

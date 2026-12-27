@@ -544,6 +544,19 @@ describe('only his answer to the pointed decision tells the subtask', () => {
     })
   }
 
+  it('a card of its own that asks him, named at a turn end: nothing is said of it, and a card of its own that asks no more still is', async () => {
+    const s = await subtask('Dahlia bed')
+    await putCard(s.id, card(s.id, 'th-ca0d00b1', 'ask-dahl0001', 'Lift the dahlias before the frost or leave them in?'))
+    const said = (same: string) => readStatusReport(`FOR_USER_STATE: needs-you\nFOR_USER_ASK: ${s.title} cannot start until you have said how.\nFOR_USER_ASK_OWN: irreversible: ${KIND.user_kind_why}\nFOR_USER_ASK_SAME: ${same}\nFOR_USER_NOW: ready to dig`)!
+    const { pendingRiding } = await import('../../src/core/sessions/status-riding.js')
+    expect(await applyStatusAnswer(s.id, s.sid, said('th-ca0d00b1'), Date.now())).toBeTruthy()
+    expect(pendingRiding(s.sid)?.text ?? '').not.toContain('does not hold')
+    expect((await getTask(s.id)).status_report?.same_as_unbound).toBeUndefined()
+    await changeCard(s.id, 'th-ca0d00b1', { state: 'answered' })
+    expect(await applyStatusAnswer(s.id, s.sid, said('th-ca0d00b1'), Date.now() + 1000)).toBeTruthy()
+    expect(pendingRiding(s.sid)?.text ?? '').toContain('does not hold')
+  })
+
   it('pointed at again at a turn end while the card asks it again: a fresh pointer, and his pick is told once', async () => {
     const s = await askedBack('Thyme step', 'th-ca0d0052', 'ask-thym0001', 'Plant the thyme on the step or in the wall?')
     const told = (await getTask(s.id)).status_report!.decision_owner!

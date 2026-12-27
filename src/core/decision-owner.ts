@@ -13,7 +13,7 @@ import { askKey, FOLDABLE_SOURCES } from './same-ask.js';
 import { leadsOver, tasksByIdOf, treeAround } from './same-ask-tree.js';
 import { sameTaskArea } from './router/same-area.js';
 import { reportDecision, type StatusDecision } from './ask-decision.js';
-import { THREAD_ID_RE, type OrgThread } from './org/threads-model.js';
+import { THREAD_ID_RE, threadIdNow, type OrgThread } from './org/threads-model.js';
 import { askThreadsServed } from './org/ask-threads.js';
 import { askedInstead, askedOnThrough, cardAsk, cardAsking, cardNow, cardPointed, cardStillAsks, cardsFor, goneOn, openCardsOf, pointerTo, pointsAtCard, type DecisionPointer, type PointedAsk } from './org/card-pointer.js';
 import { decisionOnThread, holderThreadsOf, type HolderThreads, type ThreadDecision } from './org/thread-held-decision.js';
@@ -384,6 +384,18 @@ async function bindLetter(task: Task, report: StatusReport, letter: string, all:
   const at = await letterFor(task, letter, report.session_id ?? task.session_id, all);
   if ('why' in at) return null;
   return { ...report, same_as: letter, decision_owner: { taskId: letter, letter, askKey: askKey(report.ask ?? ''), at: new Date().toISOString(), ...at } };
+}
+
+/**
+ * `sameAs` names a card of the task itself that asks him now, by the id it has now: its decision is before him there, as the
+ * task said. No pointer (a task waits on no card of its own), and nothing that fails to hold either. Never throws.
+ */
+export async function ownCardAsks(taskId: string, sameAs: string): Promise<boolean> {
+  const named = sameAs.toLowerCase();
+  if (!THREAD_ID_RE.test(named)) return false;
+  const mine = await (await import('./org/threads-store.js')).readThreads(taskId).catch(() => null);
+  const card = mine?.threads.find((t) => t.id === threadIdNow(mine, named));
+  return !!card && cardStillAsks(card);
 }
 
 /**
