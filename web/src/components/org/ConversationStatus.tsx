@@ -210,7 +210,7 @@ export function useHeadLine(given: OrgThread | null | undefined, { ask, drawn, d
   const t = useLostMarked(given);
   const on = useCardNames() && !!t && !off;
   // The card makes its list anew on every render: the memo reads its words.
-  const said = [...drawn, drawn.decisionWords, drawn.descriptionWords, drawn.questionWords, ...(drawn.replyWords ?? [])].map((d) => d ?? '').join('\u0000');
+  const said = [...drawn, drawn.decisionWords, drawn.descriptionWords, ...(drawn.questionWords ?? []), ...(drawn.replyWords ?? [])].map((d) => d ?? '').join('\u0000');
   // Only the description's time is read (freshLatest): the memo keys on it.
   const descAt = desc?.at;
   // eslint-disable-next-line react-hooks/exhaustive-deps -- `said` stands for `drawn`

@@ -38,7 +38,7 @@ import { DecisionChoices, FieldLine, GoesTo, type OnAnswer } from './thread-card
 import { noteOf, useFieldSaid } from './thread-sending';
 import { useFootField } from './card-foot-field';
 import { decisionOf, lockOf, sendTargetOf, targetLineOf } from './card-field-target';
-import { asAsked, asksHim } from './kept-question';
+import { asAsked, asksHim, questionsDrawn } from './kept-question';
 import { useFieldLock } from './card-field-lock';
 import type { Task } from '@open-walnut/core';
 import { useOpenTask } from '@/hooks/useOpenTask';
@@ -356,9 +356,7 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
   const [earlierOpen, setEarlierOpen] = useState(false);
   const earlier = useMemo(() => [earlierOpen, setEarlierOpen] as const, [earlierOpen]);
   const question = t.heldAsk?.ask || asks.ask?.trim() || t.title;
-  // The question its decision box draws whole (none its title says).
-  const boxQuestion = decides && !(names && questionSaysTitle(question, t.title)) ? question : null;
-  const headDrawn = drawnOnPoppedCard(boxed ? { ask: decides ? null : askRow, detail: heldWords?.detail, boxes, earlierOpen, question: boxQuestion, description: description?.text } : { ask: askRow, detail: detailShown, summary: card?.summary.whole ? card.summary.text : null, entries: entriesDrawn });
+  const headDrawn = drawnOnPoppedCard(boxed ? { ask: decides ? null : askRow, detail: heldWords?.detail, boxes, earlierOpen, questions: questionsDrawn(t, decides && !t.heldAsk, decides ? t.heldAsk?.ask : undefined), description: description?.text } : { ask: askRow, detail: detailShown, summary: card?.summary.whole ? card.summary.text : null, entries: entriesDrawn });
   // The description it draws, its time: the head's line and the folded row read its latest by it (freshLatest).
   const desc = card?.summary.whole ? card.summary : null;
   // The line its head draws (useHeadLine, the one CardHeadName below draws), the one its boxes and summary read (bodyWithoutHead).

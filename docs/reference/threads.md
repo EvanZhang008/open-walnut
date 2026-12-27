@@ -469,6 +469,7 @@ yet. "Every experiment on" turns it on.
   thread stands elsewhere, or asked by the task's item); "Needs you" stands on the question (2026-12-27).
   One stored reply is one text on the page, its newest (`thread-one-wording.ts`, 2026-12-27): the copy kept as the first post, or as the answer
   on his message, is served with the words its reply says now, told by the id or mark they share and never by how alike they read.
+  The line under a card's title is never a question the card draws in a box (`thread-tldr.ts` `inQuestion`, 2026-12-27): the question says it, and a row that draws no question keeps the line.
   His Acknowledge reads a question in words
   (an ask with no choices) like any reply for him; one with choices only his choice reads
   (`thread-requests-ack.ts`). His Snooze of the node's messages rides the thread PATCH:

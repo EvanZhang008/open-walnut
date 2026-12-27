@@ -350,3 +350,27 @@ describe('one stored reply is one text on the card, its newest', () => {
     expect([saysOf(FIRST), saysOf(NEWEST)]).toEqual([['unread'], ['unread']])
   })
 })
+
+describe('the line under the title is never the question the card draws', () => {
+  const lineOf = () => words(host.querySelector('[data-testid="org-thread-tldr"]'))
+  const asked = (more: Raw = {}): Raw => ({ ...plainCard(OPTS), title: 'Raised bed', ...more })
+  const SHAPES: Array<[string, string, () => Raw]> = [
+    ['with no line of its own', 'needs', () => asked()],
+    ['with the question kept as its line', 'needs', () => asked({ latest: Q, latest_at: at(10) })],
+    ['with the question kept as its line, and left open', 'answered', () => asked({ latest: `**${Q}**`, latest_at: at(10) })],
+    ['a letter with no line of its own', 'needs', () => ({ ...letterCard(), title: 'Raised bed' })],
+  ]
+  it.each((['list', 'above a chat, opened whole', 'popped out'] as View[]).flatMap((v) => SHAPES.map(([how, state, make]) => [how, v, state, make] as const)))('%s, %s: it stands once', async (_how, v, state, make) => {
+    view = v; inInbox(true); await hold(make(), state, false); await draw()
+    expect(words(host).split(Q).length - 1).toBe(1)
+    expect(lineOf()).toBe('')
+    expect(answers().length).toBeGreaterThan(0)
+  })
+
+  it('says a line of its own as ever, and a row that draws no question says what it asks', async () => {
+    await hold(asked({ latest: 'The beds are dug; the wood is next.', latest_at: at(10) }), 'needs', false); await draw()
+    expect(lineOf()).toBe('The beds are dug; the wood is next.')
+    const { headTldrOf, drawnOnFoldedRow } = await import('../../web/src/components/org/thread-tldr')
+    expect(headTldrOf({ title: 'Raised bed', state: 'needs', ask: Q } as never, { drawn: drawnOnFoldedRow() })).toBe(Q)
+  })
+})

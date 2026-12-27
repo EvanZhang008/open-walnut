@@ -14,7 +14,9 @@ import { decisionsSaid, inDecision } from '../../../../src/core/org/choice-reads
 import type { ThreadReply } from '../../../../src/core/org/thread-requests';
 import type { CardView } from '../../../../src/core/org/thread-view';
 import { boxesOfCard, repeatsTitle, type CardBoxes } from './thread-card-boxes-model';
+import { ownQuestionOf } from './thread-decision-words';
 import type { ThreadBox } from './thread-follow-up-send';
+import { questionSaysTitle } from './thread-tldr';
 
 /** Such a question: its words, when it was put, and the box his answer to it names (the server knows it by nothing else while the thread waits on nothing). */
 export interface KeptQuestion {
@@ -61,6 +63,10 @@ export function askedNow(t: OrgThread, asks: boolean): OrgThread[] {
   const kept = keptQuestionOf(t), own = kept ? { ...t, askId: kept.of } : t;
   return [...(asks ? [asAsked(t)] : []), ...(t.closed || t.askedIn || (t.state === 'needs' && !kept) ? [] : standingQuestions(own).map((x) => askedAs(own, x.r, x.under)))];
 }
+
+/** The questions a card of `t` draws whole, each in its box, for the line under its title (thread-tldr.ts inQuestion): never one its title says, which the box leaves out. `asks`: as askedNow reads it; `held`: the task's own ask its decision box draws. Pure. */
+export const questionsDrawn = (t: OrgThread, asks: boolean, held?: string): string[] =>
+  [held, ...askedNow(t, asks).map((x) => ownQuestionOf(x))].filter((q): q is string => !!q?.trim() && !questionSaysTitle(q, t.title));
 
 /** `t` as it asks the one question `r`, kept under the message `under`: with that one's choices, and answered by its name, whatever else the thread asks. Pure. */
 export function askedAs(t: OrgThread, r: ThreadReply, under: string): OrgThread {

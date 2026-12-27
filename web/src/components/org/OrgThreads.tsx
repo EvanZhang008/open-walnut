@@ -77,7 +77,7 @@ import { ThreadOriginFilter, useThreadOrigin } from './ThreadOriginFilter';
 import { ThreadState } from './ThreadState';
 import { CardHeadName, useCardNames, useConversations, useHeadBadge, useHeadStatus, useHeadLine, useStayHeld, useStayLive } from './ConversationStatus';
 import { ThreadIdMark } from './ThreadIdMark';
-import { bodyWithoutHead, bodyWithoutTitle, drawnOnNodeCard, entryWords, everyBoxText, questionSaysTitle, sameWords } from './thread-tldr';
+import { bodyWithoutHead, bodyWithoutTitle, drawnOnNodeCard, entryWords, everyBoxText, sameWords } from './thread-tldr';
 import { cardDescriptionOf } from './thread-description';
 import { PoppedThreadCard } from './PoppedThreadCard';
 import { noteInTriage } from './thread-triage';
@@ -105,7 +105,7 @@ import { ThreadOutdated } from './ThreadOutdated';
 import { MergedThreadRow } from './MergedThreadRow';
 import { Answer, CardEarlierOpen, CardHeadLine, CardWords, titleOnly } from './thread-card-text';
 import { AskedIn, FollowUp, NeedsAnswer, NoSessionReply, ThreadTools, type OnFollowUp } from './thread-card-answer';
-import { asAsked, asksHim } from './kept-question';
+import { asAsked, asksHim, questionsDrawn } from './kept-question';
 import { CardDecisionBoxes, decisionKindOf, type DecisionKind } from './thread-card-decision';
 import { CardBoxFootAck, useCardBoxes } from './thread-card-boxes';
 import { KeepReading } from './keep-reading';
@@ -124,7 +124,7 @@ import { useFootSent } from './foot-sent';
 import { boxesBesideSent, standingOf, useSends } from './sent-in-place';
 import { KEYS_BELOW_CARD, KeysBelowPlace, useKeysBelow } from './keys-below';
 import { takesBoxInput } from '../../../../src/core/org/thread-box-follow-up';
-import { heldDecisionOf, ownQuestionOf } from './thread-decision-words';
+import { heldDecisionOf } from './thread-decision-words';
 import { resolveTaskSessionId } from '@/utils/session-status';
 import { backingNode, THREAD_GROUPS, ackCardLine, backFromKnown, doneKind, drawnGroups, groupThreads, handedWorkOf, inAcknowledged, isKnown, resultOver } from '@open-walnut/thread-groups';
 import { ThreadParentLine, useParentLine } from './ThreadParentLine';
@@ -512,8 +512,6 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
   // Its boxes behind Load earlier, open or not: kept here, so its head counts them only while they show (thread-card-text.tsx CardEarlierOpen).
   const [earlierOpen, setEarlierOpen] = useState(false);
   const earlier = useMemo(() => [earlierOpen, setEarlierOpen] as const, [earlierOpen]);
-  // The question its decision box draws whole (thread-card-decision.tsx ownQuestion): none it drops as its title's.
-  const boxQuestion = boxed && decisionKind && decisionKind !== 'held' ? ownQuestionOf(asks) : undefined;
   // Every whole text the card draws besides its title: its head's line is none of them whole (thread-tldr.ts drawnOnNodeCard).
   // Folded in Watching it draws its head alone; its latest line counts only while the head draws it.
   const headDrawn = drawnOnNodeCard({
@@ -521,7 +519,7 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
     decision: decisionKind ? { detail: heldWords?.detail, summary: desc?.text } : null,
     held: held && !boxed ? heldText : null, description: description?.text,
     entries: boxed ? null : [...(drawn ? entryWords(entries, holding) : []), held && heldWords?.boxReply], earlierOpen,
-    question: boxQuestion && !(names && questionSaysTitle(boxQuestion, t.title)) ? boxQuestion : null,
+    questions: boxed ? questionsDrawn(t, !!decisionKind && !held, decisionKind && held ? held.ask : undefined) : [],
   });
   // Folded, its row skips the same box sentences its open head does (thread-tldr.ts everyBoxText): one line both ways.
   const headBoxWords = useMemo(() => everyBoxText(boxed ? boxes : null), [boxed, boxes]);

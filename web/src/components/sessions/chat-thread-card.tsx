@@ -67,6 +67,7 @@ import { log } from '@/utils/log';
 import { THREAD_GONE_HINT } from '@/utils/thread-link-facts';
 import { useOrgThreads } from '@/components/org/useOrgThreads';
 import { threadBadge } from '@/components/org/thread-badge';
+import { questionsDrawn } from '@/components/org/kept-question';
 import { useAtWork } from '@/components/org/at-work-hooks';
 import { ThreadState, wordInRoom } from '@/components/org/ThreadState';
 import { stateWordOf } from '@/components/org/stay-words';
@@ -402,7 +403,7 @@ export function ChatThreadCard({ piece, rowAt, rowId, nth, headElsewhere, rowThr
   // Its head's line (CardHeadName below, the same call), and its words as drawn under it: never opening with that line again (thread-tldr.ts bodyWithoutHead).
   // Its words count only while drawn: a fold shut draws none, so its head keeps its line (review r1 of 2026-12-19, P2).
   const wordsDrawn = folded && !opened ? null : shown;
-  const headDrawn = drawnOnChatCard({ words: wordsDrawn, description: !folded && !light ? description?.text : null });
+  const headDrawn = drawnOnChatCard({ words: wordsDrawn, description: !folded && !light ? description?.text : null, questions: t && decides ? questionsDrawn(t, !t.heldAsk, t.heldAsk?.ask) : [] });
   const lineNow = useHeadLine(t, { drawn: headDrawn, desc: headDesc });
   const lineThen = names && piece.tag?.latest && !sameWords(piece.tag.latest, shown) ? piece.tag.latest : null;
   // One he chose on keeps the line it had at his press, whatever its thread says since.
