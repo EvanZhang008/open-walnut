@@ -52,6 +52,8 @@ enum OrgThreadItems {
     }
 
     static func isReply(_ id: String) -> Bool { Name(id) != nil }
+    /// `id` names words the server lists apart from the messages (`status5.unrecorded`).
+    static func lists(_ id: String, _ t: OrgThread) -> Bool { t.status5?.unrecorded?[id] != nil }
 
     /// The name of the reply `r` kept under a message (or first post) numbered `req` by `node`.
     private static func nameOf(_ r: OrgThreadReply, _ req: Int?, _ node: String?) -> String? {
@@ -72,8 +74,11 @@ enum OrgThreadItems {
             if cut, words.hasSuffix("\u{2026}") { words.removeLast() }
             return words.isEmpty || said.contains { $0.contains(words) || (!$0.isEmpty && words.contains($0)) }
         }
-        func unnamed(_ text: String, at: String, kind: String, from: String, head: String, unread: Bool, _ m: OrgThreadMessage? = nil) -> Item {
-            Item(id: "\(from)-\(head)", at: at, reply: OrgThreadReply(at: at, text: text, kind: kind, from: from, sid: m?.answer?.sid, host: m?.answer?.host),
+        // A server that lists those words (`status5.unrecorded`) says which they are and how each stands: they are
+        // drawn, and nothing it does not name.
+        let listed = t.status5?.unrecorded
+        func unnamed(_ text: String, at: String, kind: String, from: String, head: String, unread: Bool, told: Bool? = nil, _ m: OrgThreadMessage? = nil) -> Item {
+            Item(id: "\(from)-\(head)", at: at, reply: OrgThreadReply(at: at, text: text, kind: kind, from: from, sid: m?.answer?.sid, host: m?.answer?.host, told: told),
                  head: head, req: m?.req, reqNode: m?.reqNode, status: unread && t.closed == nil ? "read" : "acknowledged")
         }
         func add(_ replies: OrgThreadReplies?, under head: String, req: Int?, node: String?) -> Bool {
@@ -85,17 +90,28 @@ enum OrgThreadItems {
             }
             return true
         }
+        if let status = listed?["opener"], let o = t.opener {
+            out.append(unnamed(o.text, at: o.at, kind: "update", from: "opener", head: "opener", unread: status == "read"))
+        }
         guard add(t.opener?.replies, under: "opener", req: t.opener?.req, node: t.opener?.reqNode) else { return nil }
         for m in t.messages {
             out.append(Item(id: m.id, at: m.at, message: m))
             guard add(m.replies, under: m.id, req: m.req, node: m.reqNode) else { return nil }
-            if let a = m.answer, a.interim != true, !recorded(a.text, cut: a.clipped == true) {
+            if let listed {
+                if let status = listed[m.id], let a = m.answer {
+                    out.append(unnamed(a.text, at: a.at, kind: "answer", from: "answer", head: m.id, unread: status == "read", told: a.interim, m))
+                }
+            } else if let a = m.answer, a.interim != true, !recorded(a.text, cut: a.clipped == true) {
                 if said.isEmpty { return nil }
                 out.append(unnamed(a.text, at: a.at, kind: "answer", from: "answer", head: m.id, unread: (m.readAt ?? "") < a.at, m))
             }
         }
         let summary = OrgThreadEntries.splitEarlier(OrgThreadEntries.descriptionOf(t)).head
-        if t.state != "needs", !recorded(summary, cut: OrgThreadEntries.descriptionCut(t)), !t.messages.contains(where: { $0.answer.map { own($0.text) == own(summary) } == true }) {
+        if let listed {
+            if let status = listed["description"] {
+                out.append(unnamed(summary, at: OrgThreadEntries.describedAt(t) ?? t.createdAt, kind: "update", from: "summary", head: "description", unread: status == "read"))
+            }
+        } else if t.state != "needs", !recorded(summary, cut: OrgThreadEntries.descriptionCut(t)), !t.messages.contains(where: { $0.answer.map { own($0.text) == own(summary) } == true }) {
             guard !said.isEmpty, let at = OrgThreadEntries.describedAt(t) else { return nil }
             out.append(unnamed(summary, at: at, kind: "update", from: "summary", head: "description", unread: OrgThreadEntries.descriptionUnread(t)))
         }
@@ -330,6 +346,7 @@ enum OrgThreadItems {
             if r.acted == nil { r.acted = .init(at: now, how: how) }
             return true
         }
+        for id in ids where lists(id, t) { t.status5?.unrecorded?[id] = "acknowledged" }
         return t
     }
 
@@ -389,6 +406,20 @@ enum OrgThreadItems {
         if let r = find(t.opener?.replies, t.opener?.req, t.opener?.reqNode) { return r }
         for m in t.messages { if let r = find(m.replies, m.req, m.reqNode) { return r } }
         return nil
+    }
+
+    /// `t` with the words `id`, which his press read and no message holds, listed as on `was`. A press of his on another
+    /// message, before the server read this one, files them as a message of their own: that one is left out, for they are drawn here.
+    static func relisting(_ t: inout OrgThread, _ id: String, as was: OrgThread) {
+        if !lists(id, t) {
+            let said = id == "opener" ? was.opener.map { ($0.at, $0.text) } : was.messages.first { $0.id == id }?.answer.map { ($0.at, $0.text) }
+            let filed = { (r: OrgThreadReply) in said.map { $0.0 == r.at && same($0.1, r.text) } == true }
+            t.opener?.replies?.list.removeAll(where: filed)
+            for i in t.messages.indices { t.messages[i].replies?.list.removeAll(where: filed) }
+        }
+        var words = t.status5?.unrecorded ?? [:]
+        words[id] = was.status5?.unrecorded?[id]
+        t.status5?.unrecorded = words
     }
 
     /// `live` with the replies `ids`, which his presses read, drawn as before them (`OrgAckStay.asAtPress`).

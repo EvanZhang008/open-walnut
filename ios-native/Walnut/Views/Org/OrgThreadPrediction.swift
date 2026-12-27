@@ -52,7 +52,7 @@ extension OrgThreadModel {
             // Server boxFollowUpOn: the box reads as its Acknowledge would; with nothing left to read
             // the card is the node's turn (his question now waits), never closed by his words.
             let seen = seen.map { [$0] } ?? []
-            if let one = seen.first, OrgThreadItems.isReply(one.id) {
+            if let one = seen.first, OrgThreadItems.isReply(one.id) || OrgThreadItems.lists(one.id, thread) {
                 t.status5 = thread.status5
                 return OrgThreadItems.afterWords(t, on: one.ids, now: at)
             }

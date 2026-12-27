@@ -572,6 +572,7 @@ enum OrgAckStay {
             if let w = then[t.messages[i].id], w.readAt != t.messages[i].readAt { t.messages[i].readAt = w.readAt }
         }
         if !boxes.isSubset(of: Set(then.keys)) { t.entriesRead = was.entriesRead }
+        for id in boxes where OrgThreadItems.lists(id, was) { OrgThreadItems.relisting(&t, id, as: was) }
         return t
     }
 

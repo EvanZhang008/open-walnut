@@ -471,6 +471,13 @@ enum OrgThreadEntries {
         ackEach(t, entries: entries, holding: holding) && unreadReplyOf(h) && h.messages.last != nil
     }
 
+    /// How many Acknowledges the card's entries and holding rows draw.
+    static func ackKeys(_ b: Body, thread t: OrgThread) -> Int {
+        let n = b.entries.count, k = b.holding.count
+        return b.holding.filter { holdAcknowledges($0, thread: t, entries: n, holding: k) }.count
+            + b.entries.filter { entryAcknowledges($0, thread: t, entries: n, holding: k) }.count
+    }
+
     /// The edit that reads those holding words (`ack_answers`, as of their own time).
     static func holdAckEdit(_ h: OrgThreadModel.Exchange) -> OrgThreadEdit? {
         guard let id = h.messages.last?.id, let at = h.answer?.at else { return nil }

@@ -319,7 +319,10 @@ struct OrgThread: Codable, Equatable, Identifiable {
     /// `decision`): decide, read, wip, wait or acknowledged. Served, it is the phone's only rule for
     /// where a card is grouped and what each conversation says; a server before it sends none.
     /// `messages`: each message's own, by its id (`tm-`, `rp-`): decide, read, wait or acknowledged.
-    struct Status5: Codable, Equatable { var thread: String? = nil; var boxes: [String: String]? = nil; var messages: [String: String]? = nil }
+    /// `unrecorded`: the words of the node no message of the list holds (additive, 2026-12-27; server
+    /// thread-status5.ts), by the id his Acknowledge names them by (his message's, `opener`, `description`): read or
+    /// acknowledged. Only on a card that has some; an older server sends none.
+    struct Status5: Codable, Equatable { var thread: String? = nil; var boxes: [String: String]? = nil; var messages: [String: String]? = nil; var unrecorded: [String: String]? = nil }
     var status5: Status5? = nil
     /// His questions here that an agent gave a title, by when each was first asked (additive, 2026-12-25,
     /// experiment threads_request_response; server core/org/requests-served.ts, which alone decides which

@@ -459,12 +459,14 @@ final class OrgKeysBelowTests: XCTestCase {
         XCTAssertEqual(head(boxes([box("tm-aaaa01", ack: false)])), .wip, "nothing on the card to press")
         XCTAssertEqual(head(boxes([box("tm-aaaa01", ack: false)]), key: true), .read, "the card's own Acknowledge")
         XCTAssertEqual(head(boxes([box("tm-aaaa01")])), .read)
+        XCTAssertEqual(OrgKeysBelow.headStatus(served: "read", boxes: nil, closed: false, snoozed: false, cardKey: false, whole: true), .wip, "a card that draws no conversation")
+        XCTAssertEqual(OrgKeysBelow.headStatus(served: "read", boxes: nil, closed: false, snoozed: false, cardKey: true, whole: true), .read)
     }
 
     /// The same walk: both its conversations said "Replied" and "WIP", its head still "Needs you".
     func testTheHeadSaysWIPOnceHisFollowUpAnsweredTheLastThatAsked() {
         func head(_ served: String, followed: Bool) -> OrgKeysBelow.Status? {
-            OrgKeysBelow.headStatus(served: served, boxes: nil, closed: false, snoozed: false, cardKey: false, whole: true, followed: followed)
+            OrgKeysBelow.headStatus(served: served, boxes: boxes([box("tm-aaaa01")]), closed: false, snoozed: false, cardKey: false, whole: true, followed: followed)
         }
         XCTAssertEqual(head("read", followed: true), .wip)
         XCTAssertEqual(head("read", followed: false), .read)

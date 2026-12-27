@@ -1744,8 +1744,12 @@ struct OrgThreadCard: View {
 
     /// The card's status: the server's, agreeing with its conversations. Nil when the server serves none.
     private var cardStatus: OrgKeysBelow.Status? {
-        OrgKeysBelow.headStatus(served: t.status5?.thread, boxes: boxes, closed: closed, snoozed: snoozed, cardKey: cardAckDrawn,
+        OrgKeysBelow.headStatus(served: t.status5?.thread, boxes: boxes, closed: closed, snoozed: snoozed, cardKey: keyBesideBoxes,
                                 decided: keysBelow && choiceHeld, whole: t.status5?.boxes != nil, followed: followedAll)
+    }
+    /// A key that ends "Needs you" outside its boxes: the card's own Acknowledge, an approval's, and with the card drawn without boxes an entry's.
+    private var keyBesideBoxes: Bool {
+        cardAckDrawn || !approvals.isEmpty || (boxes == nil && entries.map { OrgThreadEntries.ackKeys($0, thread: t) > 0 } == true)
     }
     /// His Follow up answered the last of its conversations that asked for him; greyed, it keeps its place.
     private var followedAll: Bool { !(keysBelow ? ackStayedBoxes : ackFollowedBoxes).isEmpty && othersWait == false }

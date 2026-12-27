@@ -106,6 +106,98 @@ final class OrgDecisionStagesTests: XCTestCase {
         XCTAssertNil(box.did)
     }
 
+    private static let two = "Two rows of beans fit on the south side.", three = "Three rows fit if the path moves by a foot.", seed = "The seed for three rows is 12."
+    private static let net = "The net for the beans is ordered.", poles = "The poles are in."
+    private static let tap = "The tap of the water butt is changed and holds. The lid is on.", seeds = "I sorted the seed box: eleven kinds are past their year."
+    private static let poles7 = "The poles reach the top wire.", nets = "The nets are in and hold."
+    private static let labels = "The labels are written.", lid = "The lid fits and is on.", hinge = "The hinge needs a longer screw.", leak = "It leaks at the second joint."
+    /// What he has to read on his card at each moment of a case, oldest first, and the message he presses for the next one.
+    private static let reading: [(name: String, moments: [(stage: String, unread: [String], press: String?)])] = [
+        ("5", [("three-unread", [two, three, seed], seed), ("the-newest-acknowledged", [two, three], two), ("one-left", [three], three), ("all-acknowledged", [], nil)]),
+        ("6", [("two-unread", [net, poles], poles), ("only-the-older-update", [net], net), ("all-acknowledged", [], nil)]),
+        // Only a line of progress, then the answer; and a message that says what the line under the title says.
+        ("7", [("only-progress", [], nil), ("answered", [poles7], poles7), ("all-acknowledged", [], nil)]),
+        ("8", [("the-line-alone", [nets], nets), ("all-acknowledged", [], nil)]),
+        // Words an older version stored that no message of the card holds: the server lists them (`status5.unrecorded`).
+        ("6-old-summary", [("the-old-words-unread", [tap], tap), ("all-acknowledged", [], nil)]),
+        ("6-old-post", [("the-old-words-unread", [seeds], seeds), ("all-acknowledged", [], nil)]),
+        ("6-old-post-beside", [("both-unread", [seeds, labels], labels), ("the-newer-acknowledged", [seeds], seeds), ("all-acknowledged", [], nil)]),
+        ("6-old-answer", [("both-unread", [lid, hinge], hinge), ("the-newer-acknowledged", [lid], lid), ("all-acknowledged", [], nil)]),
+        ("6-one-answer-twice", [("the-later-unread", [leak], leak), ("all-acknowledged", [], nil)]),
+    ]
+
+    /// Every message he has not read stands open with its own Acknowledge, no text stands twice, what he read stays on the
+    /// card, and the head says Needs you while there is one and only then. 2026-12-27: the phone worked out from the word of
+    /// a box which of its words are unread; it drew an unread answer as read, and a long one a second time.
+    func testEveryUnreadMessageHasItsOwnAcknowledge() throws {
+        for (name, moments) in Self.reading {
+            for (stage, unread, _) in moments {
+                let t = try row(name, "reads", stage), b = drawn(t), when = "\(name), \(stage)", all = (b.open + b.earlier).compactMap(\.text)
+                XCTAssertEqual(asking(t), unread, when)
+                XCTAssertEqual(Set(all).count, all.count, "\(when): a text stands twice")
+                for said in moments[0].unread { XCTAssertTrue(all.contains(said), "\(when): he read it and it is gone: \(said)") }
+                let head = OrgKeysBelow.headStatus(served: t.status5?.thread, boxes: b.isEmpty ? nil : b, closed: false, snoozed: false, cardKey: false, whole: true)
+                XCTAssertEqual(head?.asksHim, !unread.isEmpty, when)
+            }
+        }
+    }
+
+    /// His press reads that one message at once and no other, what he pressed keeps its place greyed, and the server's next
+    /// answer brings nothing back.
+    func testAPressReadsThatMessageAloneAndNothingSpringsBack() throws {
+        for (name, moments) in Self.reading {
+            for (now, next) in zip(moments, moments.dropFirst()) where now.press != nil {
+                let was = try row(name, "reads", now.stage), after = try row(name, "reads", next.stage), when = "\(name), \(now.stage)"
+                let seen = try XCTUnwrap(drawn(was).open.first { $0.text == now.press }?.ack, when)
+                let guess = OrgThreadModel.optimistic(was, .edit(.ackAnswers([seen])), now: Date())
+                XCTAssertEqual(asking(guess), next.unread, "\(when): before the server's answer")
+                // One closed at his press is drawn whole, as it was.
+                for t in [guess, after] where t.closed == nil {
+                    let held = OrgAckStay.asAtPress(t, was, boxes: [seen.id]), all = drawn(held).open.compactMap(\.text)
+                    XCTAssertEqual(asking(held), now.unread, "\(when): greyed where it stood")
+                    XCTAssertEqual(Set(all).count, all.count, "\(when): a text stands twice")
+                }
+            }
+        }
+    }
+
+    /// Both pressed before the server answered the first: his press on the one filed the other as a message of its own.
+    func testTwoPressesInARowDrawEachMessageOnce() throws {
+        for name in ["6-old-post-beside", "6-old-answer"] {
+            let was = try row(name, "reads", "both-unread"), pressed = drawn(was).open.compactMap(\.ack)
+            XCTAssertEqual(pressed.count, 2, name)
+            let held = OrgAckStay.asAtPress(try row(name, "reads", "all-acknowledged"), was, boxes: Set(pressed.map(\.id)))
+            XCTAssertEqual(drawn(held).open.compactMap { $0.ack?.id }, pressed.map(\.id), name)
+            let b = drawn(held), all = (b.open + b.earlier).compactMap(\.text)
+            XCTAssertEqual(Set(all).count, all.count, "\(name): a text stands twice")
+        }
+    }
+
+    /// The words a server lists apart from the messages, and only those; one that lists none is an older one, read as before.
+    func testOnlyTheWordsTheServerListsStandBesideTheMessages() throws {
+        var t = try row("6-one-answer-twice", "reads", "the-later-unread")
+        t.status5?.unrecorded = ["description": "acknowledged"]
+        XCTAssertFalse(try XCTUnwrap(OrgThreadItems.of(t)).contains { $0.head == "tm-0000000000a6" }, "an answer the server does not name")
+        // A press that reads another message changes no word of the list.
+        let after = OrgThreadItems.reading(t, ids: ["tm-0000000000a6"], now: "2099-01-01T00:00:00.000Z")
+        XCTAssertEqual(after.status5?.unrecorded, ["description": "acknowledged"])
+    }
+
+    /// Drawn without boxes, a card at work has no Acknowledge of its own: the unread entry's is the key its "Needs you" stands by.
+    func testACardWithoutBoxesHasItsEntrysKey() throws {
+        var t = try row("6-old-answer", "reads", "both-unread")
+        t.state = "working"
+        let keys = OrgThreadEntries.ackKeys(OrgThreadEntries.body(t, shared: [], now: Date()), thread: t)
+        XCTAssertEqual(keys, 1)
+        XCTAssertEqual(OrgKeysBelow.headStatus(served: t.status5?.thread, boxes: nil, closed: false, snoozed: false, cardKey: keys > 0, whole: true), .read)
+    }
+
+    /// The texts with an Acknowledge, as the card draws them.
+    private func asking(_ t: OrgThread) -> [String] { drawn(t).open.filter { $0.ack != nil }.compactMap(\.text) }
+    private func drawn(_ t: OrgThread) -> OrgThreadBoxes.Boxes {
+        OrgThreadBoxes.of(t, shared: [], decision: t.state == "needs", now: Date(), byReply: true)
+    }
+
     /// The card `name` of a case as the phone reads it at `stage`.
     private func row(_ caseName: String, _ name: String, _ stage: String) throws -> OrgThread {
         let cases = try ThreadDecisionStages.json.split(separator: "\n").map {

@@ -47,10 +47,7 @@ struct OrgThreadEntriesBlock: View {
     /// A holding row's key that is the card's one way to say "read" (a card at work has no Acknowledge of
     /// its own) is drawn primary; one beside others is quiet (web thread-reply-entries.tsx holdPrimary).
     private var holdPrimary: Bool {
-        let n = parts.entries.count, k = parts.holding.count
-        let keys = parts.holding.filter { OrgThreadEntries.holdAcknowledges($0, thread: thread, entries: n, holding: k) }.count
-            + parts.entries.filter { OrgThreadEntries.entryAcknowledges($0, thread: thread, entries: n, holding: k) }.count
-        return keys == 1 && !OrgThreadTriage.showsAcknowledge(thread)
+        OrgThreadEntries.ackKeys(parts, thread: thread) == 1 && !OrgThreadTriage.showsAcknowledge(thread)
     }
 
     var body: some View {

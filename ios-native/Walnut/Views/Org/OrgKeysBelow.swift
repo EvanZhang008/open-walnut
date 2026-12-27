@@ -95,14 +95,14 @@ enum OrgKeysBelow {
     static let noReplyWords = "No reply yet"
 
     /// The card's own status: the server's (`status5`), made to agree with its conversations: it asks
-    /// him to read exactly when one of them does, or the card draws an Acknowledge of its own
+    /// him to read exactly when one of them does, or the card draws a key outside them
     /// (`cardKey`). `decided`: he answered its decision just now, and the row still says as before his
     /// press. `followed`: he wrote on in the last conversation that asked, and the row is kept as it was. `whole`: the server judged each conversation too (`status5.boxes`), so its word stands where a key ends it. Nil: the server serves none, so the card keeps its old word (web cardHeadStatus). Pure.
     static func headStatus(served: String?, boxes: OrgThreadBoxes.Boxes?, closed: Bool, snoozed: Bool, cardKey: Bool, decided: Bool = false, whole: Bool = false, followed: Bool = false) -> Status? {
         guard let said = served.flatMap(Status.init(rawValue:)) else { return nil }
         if followed, said == .read { return .wip }
-        // Nothing on the card to press for it: the word would ask for nothing (`keyed`).
-        let keyless = said == .read && !cardKey && boxes.map { !$0.hasAck && $0.decision == nil } == true
+        // Nothing on the card to press for it: the word would ask for nothing (`keyed`). `boxes` nil: it draws none, so `cardKey` alone tells.
+        let keyless = said == .read && !cardKey && boxes?.hasAck != true && boxes?.decision == nil
         if whole, !decided, !keyless { return said }
         if boxes?.decision != nil, !closed, !decided { return .decide }
         let asks = !closed && (boxes?.open.contains { $0.ack != nil } ?? false)
