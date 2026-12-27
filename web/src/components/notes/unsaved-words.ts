@@ -38,6 +38,19 @@ export function mergeOver(base: string | null, sent: readonly SentText[], ours: 
   return threeWayMerge(given + from, given + ours, theirs, { idFrom: 'theirs' });
 }
 
+/**
+ * The pause before the note is read again when saves met another writer `merges` times in a row and the
+ * words merged every time. It stands before the read, and what was read is saved at once: a pause
+ * between the two is a gap for the other writer to come first again. Never given up: two writers who
+ * leave each other's lines alone are no conflict, however often they meet (2026-12-27: the fourth
+ * meeting in a row showed the conflict banner, and the words stayed out of the note though they merged).
+ */
+export const pauseBeforeRead = async (merges: number): Promise<void> => {
+  // Not a round number, so a writer on a steady beat does not meet it every time.
+  const ms = merges < 3 ? 0 : Math.min(130 * 2 ** (merges - 3), 1_700);
+  if (ms) await new Promise((r) => { setTimeout(r, ms); });
+};
+
 /** Editors whose panel shows the note as raw text: puts the raw text not flushed yet into the editor. */
 const rawText = new WeakMap<Editor, () => void>();
 

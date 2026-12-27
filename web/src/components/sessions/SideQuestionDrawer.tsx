@@ -308,7 +308,7 @@ function SideQuestionDrawerBody({
   // Session note — the same control the main composer has, on the THREAD. Before a
   // thread exists there is nothing to annotate, so the pill is simply absent (an
   // empty sid is never written: the pill/bar only render with a live thread).
-  const noteState = useSessionNote(activeThreadSid ?? '', threadRecord?.human_note);
+  const noteState = useSessionNote(activeThreadSid ?? '', threadRecord?.human_note, undefined, !!threadRecord);
   // A side thread is a FORK, so it always runs the parent's engine — the model
   // pill and its picker read the same capability view as the main composer.
   const engineUi = engineCaps(engine, useEngineCatalog());

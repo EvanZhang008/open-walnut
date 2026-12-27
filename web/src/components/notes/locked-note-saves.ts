@@ -20,12 +20,11 @@ import '@/api/vault-live';
 import { holdUnsavedWork } from '@/utils/unsaved-work';
 import { operationErrorWords } from '@/utils/operation-error-words';
 import { log } from '@/utils/log';
+import { splitFrontmatter } from './frontmatter';
+import { pauseBeforeRead } from './unsaved-words';
 
 export const SHOW_SUB = 'Enter your master password to show this locked note. Walnut keeps its text encrypted, so agents cannot read it.';
 export const CONFLICT_WORDS = 'This note changed in another window, and the two versions could not be merged. The editor shows yours.';
-
-/** Merges in a row for one edit before it waits as a conflict. */
-export const MAX_MERGES = 3;
 
 /** An edit to save: the text, and the text and file hash it was made on (the merge base). */
 export interface LockedEdit { text: string; base: string; hash: string }
@@ -65,16 +64,20 @@ export function mergeEdit(edit: LockedEdit, theirs: string): string | null {
 /** Save an edit no editor holds, merged with the newest text when another save came first. */
 async function saveDetached(path: string, edit: LockedEdit): Promise<'saved' | 'kept' | 'conflict'> {
   let cur = edit;
-  for (let i = 0; i <= MAX_MERGES; i++) {
+  for (let merges = 0; ; merges++) {
     const r = await sendLockedEdit(path, cur.text, cur.hash);
     if (r.status === 'saved') return 'saved';
     if (r.status !== 'stale') return 'kept';
-    if (r.theirs.content === cur.text) return 'saved';
-    const merged = mergeEdit(cur, r.theirs.content);
+    let { theirs } = r;
+    if (merges >= 3) {
+      await pauseBeforeRead(merges);
+      try { theirs = await lockedNotesApi.read(path); } catch { return 'kept'; }
+    }
+    if (theirs.content === cur.text) return 'saved';
+    const merged = mergeEdit(cur, theirs.content);
     if (merged == null) return 'conflict';
-    cur = { text: merged, base: r.theirs.content, hash: r.theirs.contentHash };
+    cur = { text: merged, base: theirs.content, hash: theirs.contentHash };
   }
-  return 'conflict';
 }
 
 /**
@@ -111,6 +114,14 @@ export function keepUnsavedEdit(path: string, edit: LockedEdit): void {
   wire();
   waiting.set(path, { edit, owner: null, busy: false, conflict: false });
   flushUnsavedEdits();
+}
+
+/** Another text of `path` with no version of its own (it was kept from before the note was locked): it waits below the one that waits already. */
+export function keepOtherText(path: string, text: string): void {
+  const e = waiting.get(path);
+  if (e?.owner) { setTimeout(() => keepOtherText(path, text), 1_000); return; } // a panel's save is out: after it
+  if (!e) { keepUnsavedEdit(path, { text, base: '', hash: 'before-lock' }); return; }
+  if (!e.edit.text.includes(text)) keepUnsavedEdit(path, { ...e.edit, text: `${e.edit.text.replace(/\n*$/, '')}\n\n${splitFrontmatter(text).body}` });
 }
 
 /** A panel's save about to go out, written here first; `settleSending` gets its answer. */

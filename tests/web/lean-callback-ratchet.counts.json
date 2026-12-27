@@ -349,7 +349,7 @@
   "web/src/hooks/useLiveEdit.ts": [17, 0],
   "web/src/hooks/useModalOverlay.ts": [1, 0],
   "web/src/hooks/useNavigationPreference.ts": [5, 0],
-  "web/src/hooks/useNoteContent.ts": [7, 0],
+  "web/src/hooks/useNoteContent.ts": [6, 0],
   "web/src/hooks/useNotesTree.ts": [6, 0],
   "web/src/hooks/useOrdering.ts": [3, 0],
   "web/src/hooks/usePersistentState.ts": [1, 0],

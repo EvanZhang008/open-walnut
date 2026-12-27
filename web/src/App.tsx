@@ -45,6 +45,7 @@ import { CreatePluginPage } from './pages/CreatePluginPage';
 import { PopoutRoot } from './popout/PopoutRoot';
 import { isPopoutPath, OPEN_TASK_CHANNEL } from './popout/openPopout';
 import { scheduleNotesPrefetch } from './utils/notes-prefetch';
+import { RecoverUnsavedNotes } from './components/notes/RecoverUnsavedNotes';
 import { useTaskLinkClickFallback } from './hooks/useTaskLinkClickFallback';
 import { useAgentLinkClickFallback, useOpenLetterRequests } from './utils/open-anywhere';
 import { AnywhereFileViewer } from './components/common/AnywhereFileViewer';
@@ -209,6 +210,7 @@ export function App() {
     <AppShell>
       <DebugCrashProbe />
       <StaleBuildPill />
+      <RecoverUnsavedNotes />
       <LinkCaptureHost />
       <PluginDialogHost />
       <PasswordsUnlockHost />

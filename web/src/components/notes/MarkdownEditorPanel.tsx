@@ -794,7 +794,7 @@ export function ReloadBanner({
     <div className={`notes-reload-banner ${conflict ? 'conflict' : ''}`} role="status" data-walnut-unsaved={conflict ? HELD_UNSAVED : undefined}>
       <span className="notes-reload-banner-text">
         {conflict
-          ? 'This note was changed elsewhere while you were typing. Your last unsaved edit may be lost — load the latest version?'
+          ? <>{message ? `Could not keep your text in a note of its own: ${message} ` : 'The lines you were typing in were changed elsewhere. '}Your text stays here, unsaved. Load latest shows the other version and keeps yours in a note of its own.</>
           : 'This note changed on disk. Reload to see the latest?'}
       </span>
       <div className="notes-reload-banner-actions">

@@ -236,6 +236,11 @@ describe('hidden notes', () => {
     expect(codeOf(await v1('POST', '/notes', { path: 'journal/Made by agent.md', content: marked }, AGENT))).toBe('hidden_note_text')
     expect(codeOf(await http('PUT', '/api/notes-v2/content/journal/Made by agent.md', { content: marked }, AGENT))).toBe('hidden_note_text')
     expect(codeOf(await http('PUT', '/api/file-content', { path: path.join(notesRoot(), 'journal/Made by agent.md'), content: marked }))).toBe('hidden_note_text')
+    // The person's own page may: "Load latest" keeps a hidden note's unsaved text in a note beside it, hidden too.
+    const kept = 'journal/Quiet week (restored).md'
+    expect((await v1('POST', '/notes', { path: kept, content: marked })).status).toBe(201)
+    expect(noteProtection(await fsp.readFile(path.join(notesRoot(), kept), 'utf8'))).toBe('hidden')
+    await fsp.rm(path.join(notesRoot(), kept))
     expect(fs.existsSync(path.join(notesRoot(), 'journal/Made by agent.md'))).toBe(false)
   })
 

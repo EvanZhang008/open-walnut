@@ -8,7 +8,8 @@ import {
 import { log } from '@/utils/log';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { leftText, saveDepartedNote, saveLeftText, takeBack, type LeftText, type OutSave } from '@/components/notes/departed-note-save';
-import { mergeOver, sameText, UNREAD_HASH, type SentText } from '@/components/notes/unsaved-words';
+import { mergeOver, sameText, UNREAD_HASH, pauseBeforeRead, type SentText } from '@/components/notes/unsaved-words';
+import { dropCopy, keepCopy, keepCopyIfSlow } from '@/components/notes/unsaved-copies';
 import { dropHeld, heldDraft, holdDepartedText, setHeld } from '@/hooks/useNoteGone';
 import type { PendingExternalChange } from '@/hooks/useNoteContent';
 import { showInEditor } from '@/components/notes/editor-merge';
@@ -47,8 +48,6 @@ const DEBOUNCE_MS = 500;
 /** The scratchpad's note, and the doc key its full screen and pop-out editors carry. */
 const NOTE_PATH = 'global-notes.md';
 const DOC_ID = 'notes/global';
-/** Merges after 409s in a row before the text is held instead. */
-const MAX_MERGES = 3;
 
 export function useGlobalNotes(): UseGlobalNotesReturn {
   const [content, setContent] = useState('');
@@ -171,6 +170,7 @@ export function useGlobalNotes(): UseGlobalNotesReturn {
     visitRef.current++;
     sentRef.current = [];
     dirty.current = false;
+    dropCopy(surfaceIdRef.current); // the text on its way has its own
     setContent(md); // opened again before it lands, the note shows this text
     showLeft(t);
   }, []);
@@ -206,10 +206,12 @@ export function useGlobalNotes(): UseGlobalNotesReturn {
     if (pendingRef.current?.kind === 'deleted') showPending(null); // merged, or saved or let go on the Notes page
     setLoadError(null);
     setLoaded(true);
+    if (dirty.current) keepCopy(surfaceIdRef.current, NOTE_PATH, { md: text, base: theirs.content, hash: theirs.contentHash });
+    else dropCopy(surfaceIdRef.current);
     if (dirty.current) {
       editSeqRef.current++;
       if (ed) scheduleSaveRef.current();
-      else { dirty.current = false; showLeft(saveLeftText(NOTE_PATH, { text, base: theirs.content, hash: theirs.contentHash }, [])); }
+      else { dirty.current = false; showLeft(saveLeftText(NOTE_PATH, { text, base: theirs.content, hash: theirs.contentHash }, [])); dropCopy(surfaceIdRef.current); }
     }
     return true;
   }, []);
@@ -358,12 +360,15 @@ export function useGlobalNotes(): UseGlobalNotesReturn {
    */
   const mergeTriesRef = useRef(0);
   const mergeOrHold = useLeanCallback(async (visit: number) => {
+    await pauseBeforeRead(mergeTriesRef.current);
     const theirs = await fetchGlobalNotes();
     if (visitRef.current !== visit) return; // closed meanwhile: its text went on without this editor
-    if (++mergeTriesRef.current <= MAX_MERGES && takeIn(theirs)) { lastSaveFailedRef.current = false; return; }
+    mergeTriesRef.current++;
+    if (takeIn(theirs)) { lastSaveFailedRef.current = false; return; }
     mergeTriesRef.current = 0;
     holdDepartedText(NOTE_PATH, { md: full(bodyOf(editorRef.current!)), base: landedText(), hash: contentHashRef.current, stillThere: true });
     showHeld();
+    dropCopy(surfaceIdRef.current); // the held text has its own
   }, []);
 
   const performSave = useCallback((md: string) => {
@@ -389,9 +394,12 @@ export function useGlobalNotes(): UseGlobalNotesReturn {
     // saveGlobalNotes announces the write on the shared doc-saved signal, so the
     // /notes editor (or a Files-panel view) holding this same file converges
     // without waiting for the server's echo.
+    const from = { base: landedText(), hash: contentHashRef.current };
     const result = saveGlobalNotes(text, contentHashRef.current ?? undefined, surfaceIdRef.current);
     const out = { md: text, result };
     outRef.current = out;
+    const answered = keepCopyIfSlow(surfaceIdRef.current, NOTE_PATH, { md: text, ...from });
+    let merged = false;
     result
       .then(({ contentHash: newHash }) => {
         if (!here()) return;
@@ -401,6 +409,7 @@ export function useGlobalNotes(): UseGlobalNotesReturn {
         sentRef.current = [];
         lastSaveFailedRef.current = false;
         mergeTriesRef.current = 0;
+        dropCopy(surfaceIdRef.current);
         // Only mark clean if no keystrokes landed while the PUT was in flight —
         // those aren't in `md` and still need their own save (rescheduled below).
         if (editSeqRef.current === seqAtSerialize) dirty.current = false;
@@ -423,14 +432,16 @@ export function useGlobalNotes(): UseGlobalNotesReturn {
       })
       .catch(async (err) => {
         if (!here()) return;
+        keepCopy(surfaceIdRef.current, NOTE_PATH, { md: text, ...from });
         if (err?.status === 409) {
-          try { await mergeOrHold(visit); return; } catch { /* the note could not be read: this save is tried again */ }
+          try { await mergeOrHold(visit); merged = true; return; } catch { /* the note could not be read: this save is tried again */ }
           if (!here()) return;
         }
         lastSaveFailedRef.current = true;
         setSaveError(err instanceof Error ? err.message : 'Save failed');
       })
       .finally(() => {
+        answered();
         inFlightRef.current = false;
         if (outRef.current === out) outRef.current = null;
         savingRef.current = false;
@@ -439,7 +450,7 @@ export function useGlobalNotes(): UseGlobalNotesReturn {
         // Keystrokes (or a failed save) left us dirty — schedule the next
         // attempt. Back off to 5s after a failure so a persistent 5xx doesn't
         // become a 2-req/s retry storm.
-        if (dirty.current) scheduleSaveRef.current(lastSaveFailedRef.current ? 5000 : DEBOUNCE_MS);
+        if (dirty.current) scheduleSaveRef.current(lastSaveFailedRef.current ? 5000 : merged ? 0 : DEBOUNCE_MS);
       });
   }, []);
 
@@ -511,6 +522,7 @@ export function useGlobalNotes(): UseGlobalNotesReturn {
       leftRef.current = null;
       takeBack(left);
       sentRef.current = left.sent;
+      keepCopy(surfaceIdRef.current, NOTE_PATH, { md: left.text, base: left.base, hash: left.hash }); // its copy goes with it
     }
 
     editSeqRef.current++;

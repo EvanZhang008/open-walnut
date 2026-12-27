@@ -3,7 +3,8 @@ import { useSetOnChange } from '@/hooks/useSetOnChange';
 import { updateSession } from '@/api/sessions';
 import { keepSavingOver, movedText, stopSaving, unsavedText } from '@/api/keep-saving';
 import { WriteSuperseded } from '@/api/write-retry';
-import { forgetHeld, heldDraft, setHeld } from '@/hooks/useNoteGone';
+import { dropHeld, heldDraft, holdOver, onFieldText } from '@/hooks/useNoteGone';
+import { dropCopy, keepCopy, keepCopyIfSlow } from '@/components/notes/unsaved-copies';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { computeContentHashClient } from '@/utils/content-hash';
 import { threeWayMerge } from '@open-walnut/three-way-merge';
@@ -27,6 +28,8 @@ export function tidyNote(value: string): string {
 }
 
 const saveKey = (sessionId: string) => `session-note:${sessionId}`;
+/** What the server has not taken has a copy in storage too (unsaved-copies.ts). */
+const copyOf = (sessionId: string) => `save:${saveKey(sessionId)}`;
 /** The text of an earlier visit still on its way: shown, so what is typed next contains it. */
 const onItsWay = (sessionId: string) => { const t = unsavedText(saveKey(sessionId)); return new Set(t === undefined ? [] : [t]); };
 
@@ -39,7 +42,8 @@ export interface SessionNoteState {
   finish: () => void;
 }
 
-export function useSessionNote(sessionId: string, initialNote?: string, onNoteChanged?: () => void): SessionNoteState {
+/** `read`: the session's record is here, so no `initialNote` means it has no note (and not that nobody knows yet). */
+export function useSessionNote(sessionId: string, initialNote?: string, onNoteChanged?: () => void, read = initialNote !== undefined): SessionNoteState {
   // A note still on its way to the server (closed during a restart) shows again, not the older one.
   const [note, setNote] = useSetOnChange(unsavedText(saveKey(sessionId)) ?? initialNote ?? '');
   const [saveStatus, setSaveStatus] = useSetOnChange<SessionNoteState['saveStatus']>('idle');
@@ -106,12 +110,28 @@ export function useSessionNote(sessionId: string, initialNote?: string, onNoteCh
     // A save refused, or never answered, after the note closed. (No note yet where it had one: the
     // session is still being read.)
     const held = unsavedText(saveKey(sessionId)) === undefined ? heldDraft(saveKey(sessionId)) : undefined;
-    if (held && (initialNote !== undefined || !held.base)) { forgetHeld(saveKey(sessionId)); meet(held.base ?? '', held.md, next); }
-  }, [sessionId, initialNote]);
+    if (held && (read || !held.base)) {
+      keepCopy(copyOf(sessionId), saveKey(sessionId), { md: held.md, base: held.base, hash: null });
+      dropHeld(saveKey(sessionId));
+      meet(held.base ?? '', held.md, next);
+    }
+  }, [sessionId, initialNote, read]);
+
+  // The text a page that is gone left of this note (recover-unsaved.ts), met here as when the note opens on it.
+  // While the session is still being read it is held instead, and the read above meets it.
+  useEffect(() => (!read ? undefined : onFieldText(saveKey(sessionId), (left) => {
+    if (noteRef.current !== lastSavedRef.current || unsavedText(saveKey(sessionId)) !== undefined) return false;
+    keepCopy(copyOf(sessionId), saveKey(sessionId), { md: left.md, base: left.base, hash: null });
+    meet(left.base ?? '', left.md, lastSavedRef.current);
+    return true;
+  })), [sessionId, read]);
 
   /** `base`: the version `value` was made from, when the box may not show it yet (a merge). */
   const saveNote = useCallback(async (value: string, base = lastSavedRef.current) => {
+    if (value === base && sendingRef.current === null) dropCopy(copyOf(sessionId));
     if (value === base || value === sendingRef.current) return;
+    const words = { md: value, base, hash: null };
+    const answered = keepCopyIfSlow(copyOf(sessionId), saveKey(sessionId), words);
     sendingRef.current = value;
     const sent = sentRef.current;
     sent.add(value);
@@ -120,9 +140,11 @@ export function useSessionNote(sessionId: string, initialNote?: string, onNoteCh
     try {
       const { text: landed } = await keepSavingOver(saveKey(sessionId), { text: value, base, hash: computeContentHashClient(base) }, 'a session note',
         (text, expectedHash) => updateSession(sessionId, { human_note: text, expectedHash }), { ours: (t) => sent.has(t), alone: gone });
+      answered();
+      if (unsavedText(saveKey(sessionId)) === undefined) dropCopy(copyOf(sessionId)); // else a newer text's
       // A text of this note held meanwhile (an earlier visit's save gave up) is in the one that landed.
       const held = heldDraft(saveKey(sessionId));
-      if (held && sent.has(held.md)) forgetHeld(saveKey(sessionId));
+      if (held && sent.has(held.md)) dropHeld(saveKey(sessionId));
       // The answer can come long after (a restart): the panel may show another session by then.
       if (sessionRef.current !== sessionId) return;
       if (landed === value) { meetingRef.current = null; pastRef.current.add(base); moveTo(landed); }
@@ -132,12 +154,17 @@ export function useSessionNote(sessionId: string, initialNote?: string, onNoteCh
       savedIndicatorRef.current = setTimeout(() => setSaveStatus('idle'), 2000);
       onNoteChanged?.();
     } catch (err) {
+      answered();
       if (err instanceof WriteSuperseded) return;
       if (gone()) {
         // No box shows it any more: kept for when the note is opened again.
-        if (unsavedText(saveKey(sessionId)) === undefined) setHeld(saveKey(sessionId), { md: value, base, hash: null, stillThere: true });
+        if (unsavedText(saveKey(sessionId)) === undefined) {
+          holdOver(saveKey(sessionId), { md: value, base, hash: null, stillThere: true }, (t) => sent.has(t));
+          dropCopy(copyOf(sessionId)); // the hold has its own
+        }
         return;
       }
+      keepCopy(copyOf(sessionId), saveKey(sessionId), words);
       sentRef.current.delete(value);
       const theirs = movedText(err);
       if (theirs) { setSaveStatus('idle'); meet(lastSavedRef.current, noteRef.current, theirs.text); return; }
@@ -155,10 +182,13 @@ export function useSessionNote(sessionId: string, initialNote?: string, onNoteCh
     debounceRef.current = setTimeout(() => saveNote(value, madeFrom), 1000);
   }, [saveNote]);
 
+  /** The box shows what is saved: no copy is left of what was typed and taken back. */
+  const settled = () => { if (sendingRef.current === null && meetingRef.current === null) dropCopy(copyOf(sessionId)); };
+
   const finish = useLeanCallback(() => {
     clearTimeout(debounceRef.current);
     // Opened and closed with no edit: nothing to write, not even the tidy-up.
-    if (noteRef.current === lastSavedRef.current && sendingRef.current === null) return;
+    if (noteRef.current === lastSavedRef.current && sendingRef.current === null) { settled(); return; }
     const tidy = tidyNote(noteRef.current);
     if (tidy !== noteRef.current) setNote(tidy);
     void saveNote(tidy);
@@ -167,6 +197,7 @@ export function useSessionNote(sessionId: string, initialNote?: string, onNoteCh
   /** The panel closed inside the autosave's delay: what was typed is saved now. */
   const flush = useLeanCallback(() => {
     if (noteRef.current !== lastSavedRef.current) void saveNote(noteRef.current);
+    else settled();
   }, []);
 
   useEffect(() => {

@@ -4885,7 +4885,7 @@ function sentLockedNoteError(res: Response, err: unknown): boolean {
  * id at create time (same invariant as notes-v2 — the returned contentHash
  * always reflects the bytes on disk) and fires the NOTES_UPDATED reconcile.
  */
-async function writeNote(filePath: string, notePath: string, content: string): Promise<{ contentHash: string; updatedAt: string }> {
+async function writeNote(filePath: string, notePath: string, content: string, by: { person?: boolean } = {}): Promise<{ contentHash: string; updatedAt: string }> {
   // A body sent without an id keeps the note's current one (withNoteId).
   let current: string | null = null
   if (!readId(parseFrontmatter(content).data)) {
@@ -4894,7 +4894,7 @@ async function writeNote(filePath: string, notePath: string, content: string): P
   const { content: finalContent } = withNoteId(content, current, noteRelOf(filePath))
   // Only Walnut's Lock writes a locked note's file (docs/reference/locked-notes.md): checked on
   // the bytes that land too, after the id went in (400 locked_note_text).
-  assertNotLockedText(finalContent)
+  assertNotLockedText(finalContent, by)
   await fsp.mkdir(path.dirname(filePath), { recursive: true })
   await fsp.writeFile(filePath, finalContent, 'utf-8')
   const stat = await fsp.stat(filePath)
@@ -5000,7 +5000,9 @@ apiV1Router.post('/notes', async (req: Request, res: Response, next: NextFunctio
     if (!fullPath) { sendError(res, 400, 'bad_request', 'invalid path'); return }
     const filePath = fullPath.endsWith('.md') ? fullPath : fullPath + '.md'
     // A new note is never a locked note's file, made up or copied (docs/reference/locked-notes.md).
-    assertNotLockedText(body)
+    // The person's own window may keep a hidden note's text beside it (hidden too), as its PUT may.
+    const by = { person: isPersonInOwnWindow(req) }
+    assertNotLockedText(body, by)
 
     // Create-only: never silently overwrite (use PUT for updates). Under the same
     // lock as the PUT, so "does it exist" and "write it" cannot straddle another
@@ -5013,7 +5015,7 @@ apiV1Router.post('/notes', async (req: Request, res: Response, next: NextFunctio
       } catch (err) {
         if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err
       }
-      return writeNote(filePath, notePath, body)
+      return writeNote(filePath, notePath, body, by)
     })
     if (!created) {
       sendError(res, 409, 'conflict', 'Note already exists')

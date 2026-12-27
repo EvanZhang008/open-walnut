@@ -18,7 +18,8 @@ import { putCachedNote } from '@/stores/note-content-cache';
 import { log } from '@/utils/log';
 import { heldPaths, holdDepartedText, keepBeside, moveHeld, trackSave } from '@/hooks/useNoteGone';
 import { keepUnsavedEdit } from './locked-note-saves';
-import { mergeOver, sameText, type SentText } from './unsaved-words';
+import { dropCopy, keepCopy } from './unsaved-copies';
+import { mergeOver, pauseBeforeRead, sameText, type SentText } from './unsaved-words';
 
 /** The text left behind, and the bytes and hash it was made from. */
 export interface DepartedEdit { text: string; base: string | null; hash: string | null }
@@ -37,8 +38,6 @@ export interface LeftText extends DepartedEdit {
   done: Promise<{ beside: string | null }>;
 }
 
-/** Merges in a row before the text is kept beside the note instead. */
-const MAX_MERGES = 3;
 let seq = 0;
 
 function newLeft(path: string, edit: DepartedEdit, sent: readonly SentText[]): LeftText {
@@ -79,10 +78,11 @@ async function bring(t: LeftText, out: OutSave | null = null): Promise<string | 
       if (status === 410 && t.path !== at) { tries--; continue; } // renamed while this was out: it goes to the new name
       if (status !== 409) throw err;
     }
+    await pauseBeforeRead(tries);
     const theirs = await send(() => fetchNoteContent(t.path));
     // An earlier attempt landed and only its answer was lost.
     if (sameText(theirs.content, cur.text)) return null;
-    const merge = tries < MAX_MERGES ? mergeOver(cur.base, t.sent, cur.text, theirs.content) : null;
+    const merge = Date.now() < giveUpAt ? mergeOver(cur.base, t.sent, cur.text, theirs.content) : null;
     if (!merge?.ok) {
       const to = await keepBeside(t.path, t.text, send);
       if (!to) throw new Error('Every restored name of this note is taken.');
@@ -108,6 +108,7 @@ const onItsWay = new Map<string, LeftText>();
 export function saveLeftText(path: string, edit: DepartedEdit, sent: readonly SentText[], out: OutSave | null = null): LeftText {
   const t = newLeft(path, edit, sent);
   onItsWay.set(path, t);
+  keepCopy(t.key, path, { md: edit.text, base: edit.base, hash: edit.hash });
   const landing = trackSave(path, bring(t, out));
   t.done = landing.catch((e) => {
     if (t.taken) return null;
@@ -119,6 +120,7 @@ export function saveLeftText(path: string, edit: DepartedEdit, sent: readonly Se
     return null;
   }).then((beside) => {
     if (onItsWay.get(t.path) === t) onItsWay.delete(t.path);
+    dropCopy(t.key);
     return { beside };
   });
   return t;

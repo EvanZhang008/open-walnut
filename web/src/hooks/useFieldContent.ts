@@ -3,7 +3,8 @@ import type { Editor } from '@tiptap/core';
 import { markdownKeepingSource } from '@/components/notes/editor-keep-source';
 import { keepSavingOver, movedText, stopSaving, unsavedText } from '@/api/keep-saving';
 import { WriteSuperseded } from '@/api/write-retry';
-import { forgetHeld, heldDraft, setHeld } from '@/hooks/useNoteGone';
+import { besideOf, dropHeld, heldDraft, holdOver, keepBeside, onFieldText, setHeld } from '@/hooks/useNoteGone';
+import { dropCopy, keepCopy, keepCopyIfSlow } from '@/components/notes/unsaved-copies';
 import type { PendingExternalChange } from '@/hooks/useNoteContent';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { showInEditor } from '@/components/notes/editor-merge';
@@ -12,6 +13,8 @@ import { log } from '@/utils/log';
 
 /** The field's saves share one key: a newer text takes the place of an older one still being tried. */
 const saveKey = (key: string | null) => (key === null ? null : `field:${key}`);
+/** What the server has not taken of a field has one copy too (unsaved-copies.ts), whichever visit sent it. */
+const copyOf = (field: string): string => `save:${field}`;
 
 /**
  * useFieldContent — a save/load adapter that lets ANY flat markdown field (a task
@@ -31,7 +34,7 @@ const saveKey = (key: string | null) => (key === null ? null : `field:${key}`);
  * CHANGED ELSEWHERE while text here is unsaved: `initial` comes in new, and the two are merged
  * three ways and saved. The same lines changed: the text stays in the editor, held
  * (useNoteGone.ts: leaving the field or reloading keeps it) with a banner, and nothing is sent
- * until a later edit merges or he loads the latest. A save refused after the field closed is held too.
+ * until a later edit merges or he loads the latest (his text is then in a note of its own). A save refused after the field closed is held too.
  *
  * @param key      stable identity of the field (taskId+':desc', memory path…). A
  *                 change re-loads. Null = nothing to edit (renders nothing).
@@ -56,7 +59,7 @@ export function useFieldContent(
   onEditorUpdate: (editor: Editor) => void;
   /** Text held because the same lines changed elsewhere: its banner (ReloadBanner). */
   pendingExternal: PendingExternalChange | null;
-  /** The banner's button: let the held text go and show the latest. */
+  /** The banner's button: show the latest; the held text goes in a note of its own, which the banner then names. */
   applyExternalChange: () => void;
 } {
   // A text of this field still on its way to the server (it was closed during a restart) shows again.
@@ -64,6 +67,8 @@ export function useFieldContent(
   const [saveStatus, setSaveStatus] = useState<'saved' | 'saving' | 'error' | 'idle'>('idle');
   const [pendingExternal, setPendingExternal] = useState<PendingExternalChange | null>(null);
   const pendingRef = useRef<PendingExternalChange | null>(null);
+  /** The note the text "Load latest" took out went to. Nothing waits on it: apart from pendingExternal. */
+  const [kept, setKept] = useState<PendingExternalChange | null>(null);
   const dirtyRef = useRef(false);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const editorRef = useRef<Editor | null>(null);
@@ -121,14 +126,18 @@ export function useFieldContent(
     const base = savedRef.current;
     const hash = hashRef.current;
     const seq = ++sendSeqRef.current;
+    const words = { md, base, hash: hash ?? null };
+    const answered = keepCopyIfSlow(copyOf(field), saveKey(field)!, words);
     const sent = sentRef.current;
     sent.add(md.trim());
     const gone = () => goneRef.current || keyRef.current !== field;
     keepSavingOver(saveKey(field)!, { text: md, base, hash }, 'a text field', write, { ours: (t) => sent.has(t.trim()), alone: gone })
       .then(({ answer: res, text: landed, over }) => {
+        answered();
+        if (unsavedText(saveKey(field)) === undefined) dropCopy(copyOf(field)); // else a newer text's
         // A text of this editor held meanwhile (an earlier visit's save gave up) is in the one that landed.
         const held = heldDraft(saveKey(field)!);
-        if (held && sent.has(held.md.trim())) forgetHeld(saveKey(field)!);
+        if (held && sent.has(held.md.trim())) dropHeld(saveKey(field)!);
         // The answer can come long after (a restart): the editor may show another field by then.
         if (keyRef.current !== field) return;
         const next = (res as { contentHash?: string } | undefined)?.contentHash;
@@ -151,15 +160,18 @@ export function useFieldContent(
         setContent(md);
       })
       .catch((err) => {
+        answered();
         if (err instanceof WriteSuperseded) return;
         if (gone()) {
           // No editor holds it any more: kept for when the field is opened again. A newer text of
           // it on its way looks after itself.
           if (unsavedText(saveKey(field)) !== undefined) return;
-          setHeld(saveKey(field)!, { md, base, hash: hash ?? null, stillThere: true });
+          holdOver(saveKey(field)!, { md, base, hash: hash ?? null, stillThere: true }, (t) => sent.has(t.trim()));
+          dropCopy(copyOf(field)); // the hold has its own
           log.warn('frontend', 'the last save of a field was refused, its text is held', { key: field, error: String(err) });
           return;
         }
+        keepCopy(copyOf(field), saveKey(field)!, words);
         const conflict = (err as { status?: number } | undefined)?.status === 409;
         if (conflict && hashRef.current !== hash) {
           // An earlier save of ours, or a merge, moved the base while this one was out.
@@ -187,18 +199,20 @@ export function useFieldContent(
       theirsRef.current = newest;
       stopSaving(saveKey(field)!); // a save still being tried again would write over what the banner asks about
       dirtyRef.current = false;
-      setHeld(saveKey(field)!, { md: ours, base: savedRef.current, hash: hashRef.current ?? null, stillThere: true });
+      setHeld(saveKey(field)!, { ...heldDraft(saveKey(field)!), md: ours, base: savedRef.current, hash: hashRef.current ?? null, stillThere: true });
+      dropCopy(copyOf(field));
       show(ours);
       setSaveStatus('idle');
       if (!pendingRef.current) showPending({ kind: 'conflict', path: field });
       return;
     }
-    forgetHeld(saveKey(field)!);
+    if (merge.merged !== theirs) keepCopy(copyOf(field), saveKey(field)!, { md: merge.merged, base: theirs, hash: hash ?? null });
+    dropHeld(saveKey(field)!);
     if (pendingRef.current) showPending(null);
     moveTo(theirs, hash);
     dirtyRef.current = merge.merged !== theirs;
     show(merge.merged);
-    if (dirtyRef.current) { setSaveStatus('saving'); send(merge.merged, save); } else setSaveStatus('saved');
+    if (dirtyRef.current) { setSaveStatus('saving'); send(merge.merged, save); } else { dropCopy(copyOf(field)); setSaveStatus('saved'); }
   }, []);
 
   // Re-seed when the field identity changes; a change from elsewhere meets text not saved yet.
@@ -237,7 +251,7 @@ export function useFieldContent(
       const md = editorText();
       if (md === null) { setSaveStatus('idle'); return; }
       if (pendingRef.current) { reconcile(md, theirsRef.current ?? undefined); return; } // held: this edit may have made it merge
-      if (md === savedRef.current) { dirtyRef.current = false; setSaveStatus('saved'); return; }
+      if (md === savedRef.current) { dirtyRef.current = false; dropCopy(copyOf(keyRef.current!)); setSaveStatus('saved'); return; }
       send(md, save);
     }, DEBOUNCE_MS);
   }, []);
@@ -261,24 +275,58 @@ export function useFieldContent(
       if (md === null) return;
       if (pendingRef.current) setHeld(saveKey(keyRef.current)!, { ...heldDraft(saveKey(keyRef.current)!)!, md });
       else if (md !== savedRef.current) send(md, save);
+      else dropCopy(copyOf(keyRef.current!)); // typed back to what is saved
     };
   }, [save]);
   useEffect(() => () => { goneRef.current = true; }, []);
 
-  const applyExternalChange = useLeanCallback(() => {
-    if (!pendingRef.current || keyRef.current === null) return;
-    editorText(); // the raw view's last keys go too, instead of coming back over the latest
+  // The text a page that is gone left of this field (recover-unsaved.ts), met here as when the field opens on it.
+  useEffect(() => (key === null ? undefined : onFieldText(saveKey(key)!, (left) => {
+    if (dirtyRef.current || pendingRef.current || left.base === null || unsavedText(saveKey(key)) !== undefined) return false;
+    const now = { text: savedRef.current, hash: hashRef.current };
+    sentRef.current = new Set();
+    savedRef.current = left.base;
+    hashRef.current = left.hash ?? undefined;
+    reconcile(left.md, now);
+    return true;
+  })), [key]);
+
+  const loadingLatestRef = useRef(false);
+  const applyExternalChange = useLeanCallback(async () => {
+    const field = keyRef.current;
+    if (!pendingRef.current || field === null || loadingLatestRef.current) return;
+    loadingLatestRef.current = true;
     if (timerRef.current) { clearTimeout(timerRef.current); timerRef.current = null; }
-    stopSaving(saveKey(keyRef.current)!); // the words let go of here are not sent again
-    forgetHeld(saveKey(keyRef.current)!);
-    showPending(null);
-    dirtyRef.current = false;
-    const { text, hash } = theirsRef.current ?? latestRef.current;
-    moveTo(text, hash);
-    sentRef.current = new Set(); // the words let go of are in no text from here on
-    show(text);
-    setSaveStatus('idle');
+    // The raw view's last keys go too, instead of coming back over the latest.
+    const words = () => editorText() ?? heldDraft(saveKey(field)!)?.md;
+    const ours = words();
+    const here = () => !goneRef.current && keyRef.current === field && pendingRef.current !== null;
+    let to: string | null = null;
+    try {
+      // In a note of its own first; when it cannot be, it stays here.
+      if (ours != null && ours !== (theirsRef.current ?? latestRef.current).text) {
+        to = await keepBeside(besideOf(saveKey(field)!), ours);
+        if (!to) throw new Error('every name for it is taken.');
+      }
+      if (!here()) return;
+      if (words() !== ours) { saveSoon(); return; } // typed since: that is in no note yet, so it stays
+      const { text, hash } = theirsRef.current ?? latestRef.current;
+      stopSaving(saveKey(field)!); // the words let go of here are not sent again
+      dropHeld(saveKey(field)!);
+      dropCopy(copyOf(field));
+      showPending(null);
+      dirtyRef.current = false;
+      moveTo(text, hash);
+      sentRef.current = new Set(); // the words let go of are in no text from here on
+      show(text);
+      setSaveStatus('idle');
+      if (to) setKept({ kind: 'kept', path: field, message: to });
+    } catch (err) {
+      const why = err instanceof Error ? err.message : String(err);
+      log.warn('frontend', 'the latest was not loaded: the unsaved text of a field could not be kept in a note', { key: field, error: why });
+      if (here()) showPending({ kind: 'conflict', path: field, message: why || 'The server did not answer.' });
+    } finally { loadingLatestRef.current = false; }
   }, []);
 
-  return { content, saveStatus, onEditorUpdate, pendingExternal, applyExternalChange };
+  return { content, saveStatus, onEditorUpdate, pendingExternal: pendingExternal ?? kept, applyExternalChange };
 }

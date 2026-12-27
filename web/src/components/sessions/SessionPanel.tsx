@@ -1333,7 +1333,7 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
   const planHeadRef = useHeaderFit();
   const [notesOpen, setNotesOpen] = useState(false);
   // Shared note state feeding both the pill (empty) and the bar (has note)
-  const noteState = useSessionNote(sessionId, session?.human_note);
+  const noteState = useSessionNote(sessionId, session?.human_note, undefined, !!session);
   // Pinned messages (the timeline outline) + the rewind entry point. Both reach
   // the memoized transcript rows through context, never props.
   const pinsApi = useSessionPins(sessionId, session?.pinnedMessages);

@@ -50,6 +50,8 @@ const NOTICES_OUT_OF_SIGHT = [
   // reason through (each is listed here as the content-actions.ts line).
   'utils/content-actions.ts :: answer.testRun ? `Sent to the stand-in for ${who} (test run)` : `Sent to ${who}` :: out-of-sight',
   'components/content/ContentActionsHost.tsx :: t.title :: t.toastReason',
+  // Text a window that is gone left unsaved, put in a note of its own as the app starts.
+  'components/notes/RecoverUnsavedNotes.tsx :: titleOf(path) :: out-of-sight',
   // The undo stack's toast, shown only for an entry whose result is hidden (UNDO_HIDDEN below).
   'undo/TaskUndoContext.tsx :: entry.title :: undo-of-hidden',
 ].sort()

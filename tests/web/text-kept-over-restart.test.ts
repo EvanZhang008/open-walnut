@@ -26,6 +26,13 @@ const server = vi.hoisted(() => ({
   loseCreate: false,
   /** The next save of a session note or a task's field lands and its answer is lost. */
   loseAnswer: false,
+  /** Runs as each save of a note reaches the server: another writer who comes first every time. */
+  beforeSave: null as null | ((path: string) => void),
+  /** A status every save of a note is refused with, and how many reached the server. */
+  answers: 0,
+  saves: 0,
+  /** Saves of a note wait for this. */
+  hang: null as null | Promise<void>,
   /** How long a read of a note takes. */
   readMs: 0,
   /** The raw view on screen, and the rendered editors, newest last. */
@@ -53,7 +60,12 @@ vi.mock('@/api/notes-v2', () => ({
   },
   saveNoteContent: async (p: string, content: string, expected?: string) => {
     answer();
+    server.beforeSave?.(p);
     const now = server.notes.get(p);
+    if (server.hang) await server.hang;
+    if (server.answers) throw await refused(server.answers);
+    server.saves++;
+    if (now?.includes('walnut_locked: 1')) throw await refused(423);
     if (expected && now == null) throw await refused(410);
     if (expected && hashOf(now!) !== expected) throw await refused(409);
     server.notes.set(p, content);
@@ -74,6 +86,7 @@ vi.mock('@/api/notes', () => ({
     answer(); const content = server.notes.get('global-notes.md') ?? ''; return { content, contentHash: hashOf(content) }; },
   saveGlobalNotes: async (content: string, expected?: string) => {
     answer();
+    server.beforeSave?.('global-notes.md');
     if (expected && hashOf(server.notes.get('global-notes.md') ?? '') !== expected) throw await refused(409);
     server.notes.set('global-notes.md', content); return { contentHash: hashOf(content) }; },
 }));
@@ -181,6 +194,8 @@ const { forgetHeld, heldDraft, holdDepartedText, setHeld } = await import('../..
 const { KEEP_SAVING_LIMIT_MS, keepSaving } = await import('../../web/src/api/keep-saving');
 const { WriteSuperseded } = await import('../../web/src/api/write-retry');
 const { listUnsavedWork } = await import('../../web/src/utils/unsaved-work');
+const { copiesLeft, copiesSettled, newPageForTests, setCopiesAdapterForTests } = await import('../../web/src/components/notes/unsaved-copies');
+const { recoverUnsavedNotes, resetRecoverForTests } = await import('../../web/src/components/notes/recover-unsaved');
 const { clearNoteContentCache } = await import('../../web/src/stores/note-content-cache');
 
 const RESTART_MS = 10_000;
@@ -218,7 +233,7 @@ beforeAll(() => {
 });
 beforeEach(() => {
   vi.useFakeTimers();
-  Object.assign(server, { up: true, history: [], rpc: null, loseCreate: false, loseAnswer: false, readMs: 0, raw: null, editors: [] });
+  Object.assign(server, { beforeSave: null, answers: 0, saves: 0, hang: null, up: true, history: [], rpc: null, loseCreate: false, loseAnswer: false, readMs: 0, raw: null, editors: [] });
   for (const m of [server.notes, server.created, server.sessionNotes]) m.clear();
   clearNoteContentCache();
 });
@@ -601,7 +616,7 @@ describe('a note left right after typing, or changed elsewhere meanwhile', () =>
       await page.close();
     });
 
-    it(`${view}: "Load latest" lets go of the words there at the press, not of a key typed since`, async () => {
+    it(`${view}: "Load latest" puts the words there at the press in a note of their own, and leaves a key typed since`, async () => {
       const p = `latest-${view}.md`;
       server.notes.set(p, 'old\n');
       const page = await openPage(p, view);
@@ -619,7 +634,98 @@ describe('a note left right after typing, or changed elsewhere meanwhile', () =>
       await wait(3_000);
       expect(page.text()).toBe('theirs\n');
       expect(server.notes.get(p)).toBe('theirs\n');
-      expect(page.note().pendingExternal).toBeNull();
+      expect(server.created.get(`latest-${view} (restored).md`)).toContain('typed\n');
+      expect(server.created.get(`latest-${view} (restored 2).md`)).toContain('typed, and the last\n');
+      expect(page.note().pendingExternal).toMatchObject({ kind: 'kept', message: `latest-${view} (restored 2).md` });
+      await page.close();
+    });
+
+    it(`${view}: "Load latest" that cannot keep the words leaves them in the editor and says why`, async () => {
+      const p = `nokeep-${view}.md`;
+      server.notes.set(p, 'old\n');
+      const page = await openPage(p, view);
+      server.notes.set(p, 'theirs\n');
+      await page.type('typed\n');
+      await wait(3_000);
+      server.up = false;
+      await act(async () => { page.note().applyExternalChange(); });
+      await wait(3_000);
+      expect(page.text()).toBe('typed\n');
+      expect(page.note().pendingExternal).toMatchObject({ kind: 'conflict', message: 'Failed to fetch' });
+      server.up = true;
+      await act(async () => { page.note().applyExternalChange(); });
+      await wait(3_000);
+      expect(page.text()).toBe('theirs\n');
+      expect(server.created.get(`nokeep-${view} (restored).md`)).toContain('typed\n');
+      await page.close();
+    });
+
+    it(`${view}: "Load latest" on a note locked meanwhile puts no plain text of it in another note`, async () => {
+      const p = `lockd-${view}.md`;
+      server.notes.set(p, 'old\n');
+      const page = await openPage(p, view);
+      server.notes.set(p, 'theirs\n');
+      await page.type('secret\n');
+      await wait(3_000);
+      expect(page.note().pendingExternal).toMatchObject({ kind: 'conflict' });
+      server.notes.set(p, '---\nwalnut_locked: 1\n---\nsealed\n');
+      await act(async () => { page.note().applyExternalChange(); });
+      await wait(3_000);
+      expect([...server.created.keys()].filter((at) => at.startsWith('lockd'))).toEqual([]);
+      const { takeUnsavedEdit } = await import('../../web/src/components/notes/locked-note-saves');
+      expect(takeUnsavedEdit(p)?.text).toBe('secret\n');
+      await page.close();
+    });
+
+    it(`${view}: "Load latest" pressed right after a key keeps that key's words and shows the latest`, async () => {
+      const p = `quick-${view}.md`;
+      server.notes.set(p, 'old\n');
+      const page = await openPage(p, view);
+      server.notes.set(p, 'theirs\n');
+      await page.type('typed\n');
+      await wait(3_000);
+      await page.type('typed on\n');
+      await act(async () => { page.note().applyExternalChange(); });
+      await wait(3_000);
+      expect(page.text()).toBe('theirs\n');
+      expect(server.created.get(`quick-${view} (restored).md`)).toContain('typed on\n');
+      expect(page.note().pendingExternal).toMatchObject({ kind: 'kept' });
+      await page.close();
+    });
+
+    it(`${view}: a server that fails after a merge is asked again at the usual pace`, async () => {
+      const p = `storm-${view}.md`;
+      server.notes.set(p, 'one\n\ntwo\n');
+      const page = await openPage(p, view);
+      server.notes.set(p, 'one, theirs\n\ntwo\n');
+      let n = 0;
+      server.beforeSave = () => { if (++n > 1) server.up = false; };
+      await page.type('one\n\ntwo typed\n');
+      await wait(600);
+      server.answers = 500;
+      let asked = 0;
+      server.beforeSave = () => { asked++; };
+      await wait(5_000);
+      expect(asked).toBeLessThan(12);
+      server.answers = 0;
+      server.up = true;
+      await wait(3_000);
+      expect(server.notes.get(p)).toBe('one, theirs\n\ntwo typed\n');
+      await page.close();
+    });
+
+    it(`${view}: another writer first at eight saves in a row, never on the same line: no conflict, and the words land`, async () => {
+      const p = `busy-${view}.md`;
+      server.notes.set(p, 'one\n\ntwo\n\nthree\n');
+      const page = await openPage(p, view);
+      let n = 0;
+      server.beforeSave = (at) => { if (at === p && n < 8) server.notes.set(p, server.notes.get(p)!.replace(/^one.*/, `one ${++n}`)); };
+      await page.type('one\n\ntwo\n\nthree typed\n');
+      const seen = new Set<string>();
+      for (let i = 0; i < 40; i++) { await wait(500); seen.add(page.note().pendingExternal?.kind ?? 'none'); }
+      expect(server.notes.get(p)).toBe('one 8\n\ntwo\n\nthree typed\n');
+      expect(page.text()).toBe('one 8\n\ntwo\n\nthree typed\n');
+      expect([...seen]).toEqual(['none']);
       await page.close();
     });
   }
@@ -1023,6 +1129,17 @@ describe('the scratchpad, a field and a session note changed elsewhere while tex
     await pad.close();
   });
 
+  it('scratchpad: another writer first at eight saves in a row, never on the same line: not held, and the words land', async () => {
+    const { pad, ed, type } = await scratchpad('one\n\ntwo\n\nthree\n');
+    let n = 0;
+    server.beforeSave = () => { if (n < 8) server.notes.set(G, server.notes.get(G)!.replace(/^one.*/, `one ${++n}`)); };
+    await type('one\n\ntwo\n\nthree, mine\n');
+    for (let i = 0; i < 40; i++) { await wait(500); expect(pad.out.current.pendingExternal).toBeNull(); }
+    expect(server.notes.get(G)).toBe('one 8\n\ntwo\n\nthree, mine\n');
+    expect(ed.md).toBe('one 8\n\ntwo\n\nthree, mine\n');
+    await pad.close();
+  });
+
   it('scratchpad: the same line changed: held with its banner, over a reopening too, and saved beside on a press', async () => {
     const { pad, type } = await scratchpad('old\n');
     server.notes.set(G, 'theirs\n');
@@ -1323,10 +1440,29 @@ describe('a save already sent never goes over what another writer wrote meanwhil
     expect(disk.text).toBe('agent');
     await act(async () => { field.out.current.applyExternalChange(); });
     expect(ed.md).toBe('agent');
+    expect([...server.created].find(([at]) => at.startsWith('Kept text/'))?.[1], 'what it took out has a note of its own').toContain('mine, more');
+    expect(field.out.current.pendingExternal).toMatchObject({ kind: 'kept' });
     await refresh();
     await type('agent, and mine');
     await wait(5_000);
     expect(disk.text).toBe('agent, and mine');
+    await field.close();
+  });
+
+  it('a task field: "Load latest" that cannot keep the text leaves both texts where they are', async () => {
+    const disk = { text: 'old' };
+    const { field, ed, type } = await openTaskField('v-nokeep', disk);
+    disk.text = 'agent';
+    await type('mine');
+    await wait(5_000);
+    server.up = false;
+    await act(async () => { field.out.current.applyExternalChange(); });
+    await wait(1_000);
+    server.up = true;
+    await wait(5_000);
+    expect(disk.text).toBe('agent');
+    expect(ed.md).toBe('mine');
+    expect(field.out.current.pendingExternal).toMatchObject({ kind: 'conflict', message: 'Failed to fetch' });
     await field.close();
   });
 
@@ -1654,6 +1790,335 @@ describe('text from elsewhere reaches the open field\'s editor', () => {
     expect(server.notes.get(G)).toBe('theirs\n');
     forgetHeld(G);
     await pad.close();
+  });
+});
+
+describe('the page goes with words unsaved (a crash, a closed window): the next one brings them back', () => {
+  const disk = new Map<string, import('../../web/src/components/notes/unsaved-copies').UnsavedCopy>();
+  beforeEach(() => {
+    disk.clear();
+    newPageForTests();
+    resetRecoverForTests();
+    setCopiesAdapterForTests({
+      get: async (k) => disk.get(k) ?? null,
+      put: async (k, r) => { disk.set(k, r); },
+      delete: async (k) => { disk.delete(k); },
+      keysWithPrefix: async (prefix) => [...disk.keys()].filter((k) => k.startsWith(prefix)),
+      agesOldestFirst: async () => [...disk].map(([key, r]) => ({ key, updatedAt: r.updatedAt })),
+    });
+  });
+  const G = 'global-notes.md';
+  /** Open the note at `path`, type `md`, and let the page go without a word: no unmount, no flush. */
+  async function typedAndGone(path: string, before: string, md: string, meanwhile: () => void) {
+    server.notes.set(path, before);
+    const note = mount(useNoteContent);
+    await note.show(path);
+    const ed = liveEditor(before);
+    meanwhile();
+    ed.md = md;
+    await act(async () => { note.out.current.onEditorUpdate(ed as never); });
+    await wait(3_000);
+    await copiesSettled();
+    newPageForTests();
+    forgetHeld(path);
+    clearNoteContentCache();
+    // The old page's own timers stop with it.
+    vi.clearAllTimers();
+  }
+  const nextPage = async () => {
+    const told: string[] = [];
+    const done = recoverUnsavedNotes((r) => told.push(r.beside));
+    await wait(10_000);
+    await done;
+    await copiesSettled();
+    return told;
+  };
+
+  it('a save the server never answered: the words are in the note', async () => {
+    await typedAndGone('gone.md', 'one\n\ntwo\n', 'one\n\ntwo typed\n', () => { server.up = false; });
+    server.up = true;
+    server.notes.set('gone.md', 'one, theirs\n\ntwo\n');
+    expect(await nextPage()).toEqual([]);
+    expect(server.notes.get('gone.md')).toBe('one, theirs\n\ntwo typed\n');
+    expect(disk.size, 'nothing is left to bring back again').toBe(0);
+  });
+
+  it('a conflict nobody settled: the words are beside the note, and the person is told where', async () => {
+    await typedAndGone('fight.md', 'old\n', 'typed\n', () => { server.notes.set('fight.md', 'theirs\n'); });
+    expect(await nextPage()).toEqual(['fight (restored).md']);
+    expect(server.notes.get('fight.md')).toBe('theirs\n');
+    expect(server.created.get('fight (restored).md')).toContain('typed\n');
+    expect(disk.size).toBe(0);
+  });
+
+  it('a note deleted meanwhile: the words are in a note of their own', async () => {
+    await typedAndGone('cut.md', 'old\n', 'typed\n', () => { server.notes.set('cut.md', 'theirs\n'); });
+    server.notes.delete('cut.md');
+    expect(await nextPage()).toEqual(['cut (restored).md']);
+    expect(server.created.get('cut (restored).md')).toContain('typed\n');
+    expect(server.notes.has('cut.md'), 'the deleted note stays deleted').toBe(false);
+  });
+
+  it('the scratchpad, held over the same line: the words are beside it', async () => {
+    server.notes.set(G, 'old\n');
+    const pad = mount(useGlobalNotes);
+    await pad.show();
+    const ed = liveEditor('old\n');
+    server.notes.set(G, 'theirs\n');
+    ed.md = 'mine\n';
+    await act(async () => { pad.out.current.onEditorUpdate(ed as never); });
+    await wait(3_000);
+    await copiesSettled();
+    newPageForTests();
+    forgetHeld(G);
+    vi.clearAllTimers();
+    expect(await nextPage()).toEqual(['global-notes (restored).md']);
+    expect(server.created.get('global-notes (restored).md')).toContain('mine\n');
+  });
+
+  /** The task field of the page that is on now, over `disk`. */
+  const openField = async (key: string, disk: { text: string }) => {
+    const save = async (body: string, expected?: string) => {
+      answer();
+      judge(disk.text, body, expected);
+      disk.text = body;
+      return { contentHash: computeContentHashClient(body) };
+    };
+    const field = mount((text: string) => useFieldContent(key, text, save, { contentHash: computeContentHashClient(text) }));
+    await field.show(disk.text);
+    const ed = liveEditor(disk.text);
+    return { field, ed, refresh: () => field.show(disk.text), type: async (text: string) => { ed.md = text; await act(async () => { field.out.current.onEditorUpdate(ed as never); }); } };
+  };
+  /** A copy a page that is gone left. */
+  const left = (path: string, words: { md: string; base: string | null; hash: string | null; older?: string[] }) =>
+    disk.set('gonepage x', { key: 'gonepage x', path, updatedAt: 1, ...words });
+
+  it('two texts of one note: both come back', async () => {
+    server.notes.set('both.md', 'now\n');
+    left('both.md', { md: 'newest\n', base: 'old\n', hash: hashOf('old\n'), older: ['older\n'] });
+    expect((await nextPage()).sort()).toEqual(['both (restored 2).md', 'both (restored).md']);
+    expect([...server.created.values()].join()).toContain('newest\n');
+    expect([...server.created.values()].join()).toContain('older\n');
+    expect(disk.size).toBe(0);
+  });
+
+  it('two texts of a field that is not open: the newest shows when it opens, the older has a note', async () => {
+    left('field:f1', { md: 'mine', base: 'old', hash: null, older: ['earlier'] });
+    expect(await nextPage()).toEqual(['Kept text/f1 (restored).md']);
+    expect(server.created.get('Kept text/f1 (restored).md')).toContain('earlier');
+    const f1 = { text: 'old' };
+    const { field } = await openField('f1', f1);
+    await wait(3_000);
+    expect(f1.text).toBe('mine');
+    await field.close();
+  });
+
+  it('a field open as its text comes back shows it, and saves it merged', async () => {
+    const f2 = { text: 'one, agent\n\ntwo' };
+    const { field, ed, type } = await openField('f2', f2);
+    left('field:f2', { md: 'one\n\ntwo, mine', base: 'one\n\ntwo', hash: computeContentHashClient('one\n\ntwo') });
+    expect(await nextPage()).toEqual([]);
+    expect(f2.text).toBe('one, agent\n\ntwo, mine');
+    await type(`${f2.text}, more`);
+    await wait(3_000);
+    expect(f2.text).toBe('one, agent\n\ntwo, mine, more');
+    expect(ed.md).toBe(f2.text);
+    await field.close();
+  });
+
+  it('a field being typed in as its text comes back: that text has a note of its own', async () => {
+    const f3 = { text: 'old' };
+    const { field, type } = await openField('f3', f3);
+    server.up = false;
+    await type('typed now');
+    left('field:f3', { md: 'left behind', base: 'old', hash: null });
+    const going = nextPage();
+    server.up = true;
+    expect(await going).toEqual(['Kept text/f3 (restored).md']);
+    expect(server.created.get('Kept text/f3 (restored).md')).toContain('left behind');
+    await wait(5_000);
+    expect(f3.text).toBe('typed now');
+    await field.close();
+  });
+
+  it('a session note open as its text comes back shows it, and saves it', async () => {
+    server.sessionNotes.set('s9', 'one\n\ntwo');
+    const note = mount(useSessionNote);
+    await note.show('s9', 'one\n\ntwo');
+    left('session-note:s9', { md: 'one\n\ntwo, mine', base: 'one\n\ntwo', hash: null });
+    expect(await nextPage()).toEqual([]);
+    expect(note.out.current.note).toBe('one\n\ntwo, mine');
+    expect(server.sessionNotes.get('s9')).toBe('one\n\ntwo, mine');
+    await note.close();
+  });
+
+  it('words merged into the note and then deleted again leave no copy', async () => {
+    server.notes.set('undone.md', 'one\n\ntwo\n');
+    const note = mount(useNoteContent);
+    await note.show('undone.md');
+    const ed = liveEditor('one\n\ntwo\n');
+    server.notes.set('undone.md', 'one, theirs\n\ntwo\n');
+    server.beforeSave = () => { server.beforeSave = null; server.answers = 0; };
+    ed.md = 'one\n\ntwo typed\n';
+    await act(async () => { note.out.current.onEditorUpdate(ed as never); });
+    await wait(501);
+    ed.md = 'one, theirs\n\ntwo\n';
+    await act(async () => { note.out.current.onEditorUpdate(ed as never); });
+    await wait(3_000);
+    await copiesSettled();
+    expect(server.notes.get('undone.md')).toBe('one, theirs\n\ntwo\n');
+    expect(disk.size).toBe(0);
+    await note.close();
+  });
+
+  it('a save nobody answered yet has a copy', async () => {
+    server.notes.set('slow.md', 'old\n');
+    const note = mount(useNoteContent);
+    await note.show('slow.md');
+    const ed = liveEditor('old\n');
+    let land!: () => void;
+    server.hang = new Promise<void>((r) => { land = r; });
+    ed.md = 'typed\n';
+    await act(async () => { note.out.current.onEditorUpdate(ed as never); });
+    await wait(2_000);
+    await copiesSettled();
+    expect([...disk.values()].map((c) => c.md)).toEqual(['typed\n']);
+    server.hang = null;
+    land();
+    await wait(1_000);
+    await copiesSettled();
+    expect(server.notes.get('slow.md')).toBe('typed\n');
+    expect(disk.size).toBe(0);
+    await note.close();
+  });
+
+  it('a note left while its save is out: no copy is written once the words went on without it', async () => {
+    for (const [p, locks] of [['leave.md', false], ['leave-locked.md', true]] as const) {
+      server.notes.set(p, 'old\n');
+      const note = mount(useNoteContent);
+      await note.show(p);
+      const ed = liveEditor('old\n');
+      let land!: () => void;
+      server.hang = new Promise<void>((r) => { land = r; });
+      ed.md = 'typed\n';
+      await act(async () => { note.out.current.onEditorUpdate(ed as never); });
+      await wait(700);
+      await note.close();
+      await wait(3_000);
+      if (locks) server.notes.set(p, '---\nwalnut_locked: 1\n---\nsealed\n');
+      server.hang = null;
+      land();
+      await wait(5_000);
+      await copiesSettled();
+      expect([...disk.values()].map((c) => c.md), p).toEqual([]);
+      if (!locks) expect(server.notes.get(p)).toBe('typed\n');
+    }
+  });
+
+  it('a session note the server does not take has a copy, also when its text just came back', async () => {
+    server.sessionNotes.set('s10', 'one');
+    const note = mount(useSessionNote);
+    await note.show('s10', undefined);
+    left('session-note:s10', { md: 'one, mine', base: 'one', hash: null });
+    server.up = false;
+    expect(await nextPage()).toEqual([]);
+    expect([...disk.values()].map((c) => c.md), 'the session is still being read').toEqual(['one, mine']);
+    await note.show('s10', 'one');
+    await wait(40_000);
+    await copiesSettled();
+    expect(note.out.current.note).toBe('one, mine');
+    expect([...disk.values()].map((c) => c.md)).toEqual(['one, mine']);
+    server.up = true;
+    await wait(30_000);
+    await copiesSettled();
+    expect(server.sessionNotes.get('s10')).toBe('one, mine');
+    expect(disk.size).toBe(0);
+    await act(async () => { note.out.current.handleChange('one, mine, more'); });
+    server.up = false;
+    await wait(3_000);
+    await copiesSettled();
+    expect([...disk.values()].map((c) => c.md)).toEqual(['one, mine, more']);
+    server.up = true;
+    await wait(30_000);
+    await copiesSettled();
+    expect(disk.size).toBe(0);
+    await note.close();
+  });
+
+  it('a session that has no note yet: its text that comes back shows, and is saved', async () => {
+    const note = mount((sid: string, read: boolean) => useSessionNote(sid, undefined, undefined, read));
+    await note.show('s11', false);
+    left('session-note:s11', { md: 'first words', base: '', hash: null });
+    expect(await nextPage()).toEqual([]);
+    await note.show('s11', true);
+    await wait(5_000);
+    expect(note.out.current.note).toBe('first words');
+    expect(server.sessionNotes.get('s11')).toBe('first words');
+    await copiesSettled();
+    expect(disk.size).toBe(0);
+    await note.close();
+  });
+
+  it('a session note typed back to what is saved leaves no copy as it closes', async () => {
+    server.sessionNotes.set('s12', 'one');
+    const note = mount(useSessionNote);
+    await note.show('s12', 'one');
+    server.up = false;
+    await act(async () => { note.out.current.handleChange('one, typed'); });
+    await wait(130_000);
+    await copiesSettled();
+    expect(disk.size).toBe(1);
+    server.up = true;
+    await act(async () => { note.out.current.handleChange('one'); });
+    await act(async () => { note.out.current.finish(); });
+    await note.close();
+    await wait(3_000);
+    await copiesSettled();
+    expect(disk.size).toBe(0);
+  });
+
+  it('a text held for a session note is kept when another one is held after it', async () => {
+    server.sessionNotes.set('s13', 'one');
+    const note = mount(useSessionNote);
+    await note.show('s13', undefined);
+    holdDepartedText('session-note:s13', { md: 'earlier words', base: 'one', hash: null });
+    server.up = false;
+    await act(async () => { note.out.current.handleChange('other words'); });
+    await note.close();
+    await wait(130_000);
+    expect(heldDraft('session-note:s13')).toMatchObject({ md: 'other words', older: ['earlier words'] });
+    forgetHeld('session-note:s13');
+  });
+
+  it('a note locked meanwhile: no plain text of it goes into another note, or stays in storage', async () => {
+    server.notes.set('sec.md', '---\nwalnut_locked: 1\n---\nsealed\n');
+    left('sec.md', { md: 'secret typed\n', base: 'secret\n', hash: hashOf('secret\n'), older: ['secret older\n'] });
+    expect(await nextPage()).toEqual([]);
+    expect([...server.created.keys()]).toEqual([]);
+    expect(disk.size).toBe(0);
+    const { takeUnsavedEdit } = await import('../../web/src/components/notes/locked-note-saves');
+    const waits = takeUnsavedEdit('sec.md')!.text;
+    expect(waits).toContain('secret typed');
+  });
+
+  it('a save that landed leaves no copy, and a page that is alive keeps its own', async () => {
+    server.notes.set('fine.md', 'old\n');
+    const note = mount(useNoteContent);
+    await note.show('fine.md');
+    const ed = liveEditor('old\n');
+    server.up = false;
+    ed.md = 'typed\n';
+    await act(async () => { note.out.current.onEditorUpdate(ed as never); });
+    await wait(2_000);
+    await copiesSettled();
+    expect([...disk.values()].map((c) => c.md)).toEqual(['typed\n']);
+    expect(await copiesLeft(), 'its own is no page\'s that is gone').toEqual([]);
+    server.up = true;
+    await wait(2_000);
+    await copiesSettled();
+    expect(server.notes.get('fine.md')).toBe('typed\n');
+    expect(disk.size).toBe(0);
+    await note.close();
   });
 });
 

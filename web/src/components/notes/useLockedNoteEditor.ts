@@ -18,9 +18,10 @@ import type { Editor } from '@tiptap/core';
 import { splitFrontmatter, joinFrontmatter } from './frontmatter';
 import { markdownKeepingSource } from './editor-keep-source';
 import { mergeIntoEditor, showInEditor } from './editor-merge';
+import { pauseBeforeRead } from './unsaved-words';
 import { isHiddenNote } from './locked-note';
 import {
-  MAX_MERGES, SHOW_SUB, holdSending, keepUnsavedEdit, mergeEdit, onLockedNotePathChange, releaseSending,
+  SHOW_SUB, holdSending, keepUnsavedEdit, mergeEdit, onLockedNotePathChange, releaseSending,
   sendLockedEdit, settleSending, takeUnsavedEdit, type LockedEdit,
 } from './locked-note-saves';
 import { withPasswordsUnlock } from '@/components/passwords/with-passwords-unlock';
@@ -151,13 +152,15 @@ export function useLockedNoteEditor(notePath: string) {
     const disk = diskRef.current!;
     const editor = editorRef.current && !editorRef.current.isDestroyed ? editorRef.current : null;
     const ours = editor ? joinFrontmatter(disk.frontmatter, markdownKeepingSource(editor, disk.seed)) : (loadedRef.current ?? edit.text);
-    const m = mergesRef.current++ < MAX_MERGES ? mergeIntoEditor(editor, edit.base, ours, theirs.content) : null;
-    if (!m?.ok) { enterConflict({ theirs, base: edit.base, hash: edit.hash }); return false; }
+    const m = mergeIntoEditor(editor, edit.base, ours, theirs.content);
+    if (!m.ok) { enterConflict({ theirs, base: edit.base, hash: edit.hash }); return false; }
     diskRef.current = { base: theirs.content, hash: theirs.contentHash, frontmatter: m.frontmatter, seed: m.body };
     if (!editor) { loadedRef.current = m.merged; setEditorDoc({ body: m.body, gen: ++genRef.current }); }
     setUpdatedAt(theirs.updatedAt);
     dirtyRef.current = m.merged !== theirs.content;
     if (!dirtyRef.current) { setSaveStatus('idle'); return true; }
+    // Two windows that leave each other's lines alone are no conflict, however often they meet.
+    mergesRef.current++;
     return save();
   }, []);
 
@@ -184,7 +187,22 @@ export function useLockedNoteEditor(notePath: string) {
       setSaveStatus(dirtyRef.current ? 'idle' : 'saved');
       return true;
     }
-    if (r.status === 'stale') return mergeTheirs(edit, r.theirs);
+    if (r.status === 'stale') {
+      let { theirs } = r;
+      if (mergesRef.current >= 3) {
+        dirtyRef.current = true; // hidden during the pause, the text is unsaved, and hide keeps it
+        await pauseBeforeRead(mergesRef.current);
+        try { if (live(epoch)) theirs = await lockedNotesApi.read(path); }
+        catch (err) {
+          if (!live(epoch)) return false;
+          setSaveStatus('error');
+          setError(words(err));
+          return false;
+        }
+        if (!live(epoch)) return false;
+      }
+      return mergeTheirs(edit, theirs);
+    }
     dirtyRef.current = true;
     setSaveStatus('error');
     setError(r.status === 'locked' ? 'Passwords is locked in this window. Your change is kept and saved once you unlock.' : r.message);

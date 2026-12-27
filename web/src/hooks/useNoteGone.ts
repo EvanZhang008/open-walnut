@@ -1,7 +1,10 @@
 import { useState, useRef } from 'react';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { createNote, fetchNoteContent } from '@/api/notes-v2';
-import { withoutNoteId } from '@/components/notes/frontmatter';
+import { splitFrontmatter, withoutNoteId } from '@/components/notes/frontmatter';
+import { noteProtectionOf } from '@/components/notes/locked-note';
+import { keepOtherText } from '@/components/notes/locked-note-saves';
+import { dropCopy, keepCopy } from '@/components/notes/unsaved-copies';
 import { KEEP_SAVING_LIMIT_MS, untilAnswered } from '@/api/keep-saving';
 import { log } from '@/utils/log';
 import type { PendingExternalChange } from '@/hooks/useNoteContent';
@@ -40,7 +43,8 @@ export interface HeldDraft {
 /**
  * Held text of deleted notes, by path: kept for the life of the tab. A module, not a mount, and
  * mirrored into sessionStorage (never synced to other browsers), so a full reload (a deploy's
- * auto-reload, the person's own) brings it back instead of dropping it.
+ * auto-reload, the person's own) brings it back instead of dropping it. The tab gone too, its copy
+ * in storage has it (components/notes/unsaved-copies.ts).
  */
 const HELD_KEY = 'walnut.notes.held-drafts';
 
@@ -63,6 +67,17 @@ function readHeld(): Map<string, HeldDraft> {
 }
 
 const heldDrafts = readHeld();
+/** The texts this page found held as it started (a reload): theirs is the copy of the page before it. */
+const heldFromStart = new Map([...heldDrafts].map(([path, d]) => [path, new Set([d.md, ...(d.older ?? [])])]));
+/** This page had `md` from its start, so it was saved, let go or is held here since: an older copy of it says nothing new. */
+export const hadFromStart = (path: string, md: string): boolean => heldFromStart.get(path)?.has(md) === true;
+
+const FIELD = /^(field|session-note):/;
+/** Held text's key of a text field or a session's note, which is no file in Notes and has no place beside it. */
+export const isFieldKey = (path: string): boolean => FIELD.test(path);
+/** The note a text goes beside: a field's text gets a note of its own in "Kept text". */
+export const besideOf = (path: string): string =>
+  (isFieldKey(path) ? `Kept text/${path.replace(FIELD, '').replace(/\.md$/i, '').replace(/[/:]+/g, ' ')}.md` : path);
 
 function writeHeld(): void {
   const s = heldStore();
@@ -79,17 +94,32 @@ export function heldDraft(path: string): HeldDraft | undefined { return heldDraf
 /** Every note (and field key) with held text. */
 export function heldPaths(): string[] { return [...heldDrafts.keys()]; }
 
-/** End a hold whose text is saved or let go; nothing goes beside it (a field has no such place). */
-export function forgetHeld(path: string): void { if (heldDrafts.delete(path)) writeHeld(); }
+/** End a hold whose text is saved or let go; its older texts are the caller's (dropHeld). */
+export function forgetHeld(path: string): void {
+  if (!heldDrafts.delete(path)) return;
+  writeHeld();
+  dropCopy(`held:${path}`);
+}
 
-export function setHeld(path: string, draft: HeldDraft): void { heldDrafts.set(path, draft); writeHeld(); }
+export function setHeld(path: string, draft: HeldDraft): void {
+  heldDrafts.set(path, draft);
+  writeHeld();
+  keepCopy(`held:${path}`, path, draft);
+}
+
+/** Hold a field's `draft` in place of the text held before it; that one is kept with it unless `had` says the draft contains it. */
+export function holdOver(path: string, draft: HeldDraft, had: (text: string) => boolean): void {
+  const before = heldDrafts.get(path);
+  if (before && had(before.md)) { setHeld(path, { ...draft, ...(before.older ? { older: before.older } : {}) }); return; }
+  addHeld(path, draft);
+}
 
 /** The note was renamed: its held text goes with it. */
 export function moveHeld(from: string, to: string): void {
   const held = heldDrafts.get(from);
   if (!held) return;
-  forgetHeld(from);
   addHeld(to, held);
+  forgetHeld(from);
 }
 
 /** Hold a new text for the note; a different one held before it is kept with it, never replaced. */
@@ -103,15 +133,30 @@ function addHeld(path: string, draft: HeldDraft): void {
 export function dropHeld(path: string): void {
   const held = heldDrafts.get(path);
   if (!held) return;
-  heldDrafts.delete(path);
-  writeHeld();
-  void (async () => {
-    const giveUpAt = Date.now() + KEEP_SAVING_LIMIT_MS;
-    for (const md of held.older ?? []) {
-      const to = await keepBeside(path, md, (call) => untilAnswered(call, giveUpAt)).catch(() => null);
-      if (!to) addHeld(path, { md, base: null, hash: null, stillThere: true });
-    }
-  })();
+  void keepAllBeside(path, held.older ?? []); // writes their copies first
+  forgetHeld(path);
+}
+
+let besideSeq = 0;
+/** Keep each of `texts` beside the note; one that cannot be is held. The notes they are in. */
+export async function keepAllBeside(path: string, texts: readonly string[]): Promise<string[]> {
+  const giveUpAt = Date.now() + KEEP_SAVING_LIMIT_MS;
+  const batch = ++besideSeq;
+  const owner = (i: number) => `beside:${batch}:${i}`;
+  texts.forEach((md, i) => keepCopy(owner(i), path, { md, base: null, hash: null }));
+  const made: string[] = [];
+  for (const [i, md] of texts.entries()) {
+    let locked = false;
+    const to = await keepBeside(besideOf(path), md, (call) => untilAnswered(call, giveUpAt))
+      .catch((err) => { locked = (err as { status?: unknown } | null)?.status === 423; return null; });
+    if (to) made.push(to);
+    else if (locked) keepOtherText(path, md);
+    // An open field would not see a hold: the copy stays, and the next page tries again.
+    else if (isFieldKey(path)) { log.warn('notes', 'a text of a field could not be kept in a note of its own, its copy stays', { path }); continue; }
+    else addHeld(path, { md, base: null, hash: null, stillThere: true });
+    dropCopy(owner(i));
+  }
+  return made;
 }
 
 /** Saves of each note still out: one refused (410) holds its text, so until it answers the tab stays. */
@@ -141,10 +186,28 @@ async function createOnce(path: string, content: string): Promise<{ contentHash:
   }
 }
 
-/** `dir/Name (restored).md`, `dir/Name (restored 2).md`, ...: where held text goes when its name is taken. */
-export function restoredPathFor(path: string, attempt: number): string {
+/** `dir/Name (restored).md`, `dir/Name (restored 2).md`, ...: where held text goes when its name is taken. After five, the time it is kept. */
+export function restoredPathFor(path: string, attempt: number, at = new Date()): string {
   const base = path.replace(/\.md$/i, '');
+  if (attempt > 5) {
+    const two = (n: number) => String(n).padStart(2, '0');
+    const day = `${at.getFullYear()}-${two(at.getMonth() + 1)}-${two(at.getDate())}`;
+    return `${base} (restored ${day} ${two(at.getHours())}.${two(at.getMinutes())}.${two(at.getSeconds())}${attempt > 6 ? ` ${attempt - 5}` : ''}).md`;
+  }
   return `${base} (restored${attempt > 1 ? ` ${attempt}` : ''}).md`;
+}
+
+/** Open fields, by key: each takes a text of its field that comes back while it is open (true), or cannot now. */
+const openFields = new Map<string, (draft: HeldDraft) => boolean>();
+export function onFieldText(key: string, take: (draft: HeldDraft) => boolean): () => void {
+  openFields.set(key, take);
+  return () => { if (openFields.get(key) === take) openFields.delete(key); };
+}
+/** Give a field its text of a page that is gone: to its open editor, held for when it opens, or (that editor is busy) kept in a note, named. */
+export async function giveFieldText(key: string, draft: HeldDraft): Promise<string | null> {
+  const open = openFields.get(key);
+  if (!open) { holdDepartedText(key, draft); return null; }
+  return open(draft) ? null : (await keepAllBeside(key, [draft.md]))[0] ?? null;
 }
 
 /** Hold text of a note no editor shows, for when it is opened again. */
@@ -156,10 +219,17 @@ export function holdDepartedText(path: string, draft: HeldDraft): void {
 /**
  * Keep `text` beside its note as "Name (restored).md", or the next free name; the path it has, or
  * null when all are taken. A name that already holds this text is it: an earlier create landed and
- * only its answer was lost. `send` makes each call (the default: once).
+ * only its answer was lost. `send` makes each call (the default: once). Refused (423) when the note is
+ * locked by now: agents and search read every plain note, so no text of a locked one goes into one.
  */
 export async function keepBeside(path: string, text: string, send: <T>(call: () => Promise<T>) => Promise<T> = (call) => call()): Promise<string | null> {
-  for (let attempt = 1; attempt <= 5; attempt++) {
+  const now = await send(() => fetchNoteContent(path)).catch((err) => {
+    if ([404, 410].includes(Number((err as { status?: unknown } | null)?.status))) return null;
+    throw err;
+  });
+  const parts = now && splitFrontmatter(now.content);
+  if (parts && noteProtectionOf(parts.frontmatter, parts.body) === 'locked') throw Object.assign(new Error('this note is locked now.'), { status: 423 });
+  for (let attempt = 1; attempt <= 8; attempt++) {
     const to = restoredPathFor(path, attempt);
     if (await send(() => createOnce(to, text))) return to;
     if (withoutNoteId((await send(() => fetchNoteContent(to))).content) === withoutNoteId(text)) return to;

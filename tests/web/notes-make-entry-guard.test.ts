@@ -360,6 +360,7 @@ const ENTRIES: Record<string, string> = {
   'hooks/useNoteContent.ts useNoteContent: saveNoteContent': 'saves the open note; with no hash only a note that mayCreate said yes to, or one read as empty',
   'components/notes/vault-raw-io.ts (module): saveNoteContent': 'saves the open note, by the hash of its own read',
   'components/notes/departed-note-save.ts bring: saveNoteContent': 'saves words left behind in a note that was open, by the hash of its read',
+  'components/notes/recover-unsaved.ts hand: createNote': 'words of a note whose first save never landed, left by a page that is gone; create-only',
   'hooks/useNoteGone.ts createOnce: createNote': 'the read of that very file said it is not there, or text is kept beside it; create-only',
 }
 
