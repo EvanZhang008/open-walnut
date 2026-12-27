@@ -102,10 +102,10 @@ function List({ t, k }: { t: object; k: string }) {
   const all = list.state.threads!
   return list.provide(createElement('ul', { className: 'org-threads is-keys-below-list' }, all.map((x: Loose) => createElement(ThreadItem, { key: k + x.id, t: x, all, shared: new Set(), tasks: [], state: list.state, onFollowUp: async () => true, name: 'Garden', now: NOW, snoozed: false, owner: undefined, foldable: false, inList: true } as never)))) as never
 }
-async function show(x: Thread, k = ''): Promise<void> { cur = x; if (!vi.isFakeTimers()) vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(Date.parse(x.t.updatedAt) + 30_000); await act(async () => { root!.render(createElement(MemoryRouter, null, createElement(List, { t: x.page, k }))) }); await act(async () => { await new Promise((r) => setTimeout(r, 5)) }) }
-async function reload(x: Thread): Promise<void> { await act(async () => { root!.unmount() }); await new Promise((r) => setTimeout(r, 5)); root = createRoot(host); await show(x) }
+async function show(x: Thread, k = ''): Promise<void> { cur = x; if (!vi.isFakeTimers()) vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(Date.parse(x.t.updatedAt) + 30_000); await act(async () => { root!.render(createElement(MemoryRouter, null, createElement(List, { t: x.page, k }))) }); await act(async () => { await new Promise((r) => { setTimeout(r, 0) }) }) }
+async function reload(x: Thread): Promise<void> { await act(async () => { root!.unmount() }); await new Promise((r) => { setTimeout(r, 0) }); root = createRoot(host); await show(x) }
 const choose = async (x: Thread, words: string, min: number, how = 'reply') => {
-  await act(async () => { const done = list.state.leave(x.id, how, words, 'card-1'); await new Promise((r) => setTimeout(r, 30)); done(true); await new Promise((r) => setTimeout(r, 5)) })
+  await act(async () => { const done = list.state.leave(x.id, how, words, 'card-1'); await new Promise((r) => { setTimeout(r, 0) }); done(true); await new Promise((r) => { setTimeout(r, 0) }) })
   x.answers(words, min); await show(x)
 }
 afterEach(() => { vi.useRealTimers() })
