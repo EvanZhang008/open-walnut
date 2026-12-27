@@ -1483,7 +1483,8 @@ function explicitDecisionOwner(task: Task, report: Task['status_report'] | null,
 /** The task `report` left the decision to asks him something now; read where explicitDecisionOwner found it is not the pointed ask. Never what that task left for him at its close (heldAsk): words of no decision. */
 function ownerAsksOther(report: Task['status_report'] | null, facts: StatusFacts): boolean {
   const ref = report?.decision_owner;
-  const s = isTaskPointer(ref) ? facts.tasksById?.get(ref.taskId)?.user_status : undefined;
+  const pointed = isTaskPointer(ref) ? facts.tasksById?.get(ref.taskId) : undefined;
+  const s = pointed?.user_status;
   // A prompt, a failure or an approval only covers the ask its report still holds.
   return s?.state === 'needs' && !!s.ask && !s.heldAsk && !!s.source && !['prompt', 'error', 'approval'].includes(s.source);
 }

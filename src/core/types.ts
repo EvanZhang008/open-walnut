@@ -1323,6 +1323,8 @@ export interface Task {
   /** Its asks of the user it was told another place asks already (sessions/standing-asks.ts), one
    *  entry per pair. */
   standing_asks?: import('./sessions/task-record-types.js').StandingAsk[] | null;
+  /** Up to which answer of the user's (its time) its status question listed them (recent-answers.ts). */
+  answers_listed_at?: string | null;
   /** Cards it pointed its decision at and was told of: his later words there reach it too
    *  (sessions/card-answered.ts). */
   card_follows?: import('./sessions/task-record-types.js').CardFollow[] | null;

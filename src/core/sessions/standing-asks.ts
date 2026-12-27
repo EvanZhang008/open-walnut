@@ -232,10 +232,10 @@ export function followsNothing(task: Pick<Task, 'status_report'>, m: StandingAsk
  * (team-stop.ts), an Org node while the org is off (its note would be refused), nor a snoozed one, which
  * is not reminded before its date (snooze.ts).
  */
-function mayWake(all: readonly Task[], orgOn: boolean, nowMs: number): (task: Task) => boolean {
+function mayWake(all: readonly Task[], orgOff: boolean, nowMs: number): (task: Task) => boolean {
   const stopped = new Set(all.flatMap((t) => (t.team_stop?.members ?? []).map((m) => m.id)));
   const byId = tasksByIdOf(all);
-  return (t) => !t.plugin_only && !stopped.has(t.id) && !(!orgOn && isOrgNode(t)) && !snoozedUntil(t, byId, nowMs);
+  return (t) => !t.plugin_only && !stopped.has(t.id) && !(orgOff && isOrgNode(t)) && !snoozedUntil(t, byId, nowMs);
 }
 
 let inEndedPass = false;
@@ -261,7 +261,7 @@ async function endedPass(nowMs: number): Promise<string[]> {
     // Through the module, so a read that fails is seen as one (never an empty list).
     const store = await import('../org/threads-store.js');
     const threadsOf = threadsReader((node) => store.readThreads(node));
-    const wakes = mayWake(everything, await (await import('../org/org-enabled.js')).isOrgEnabled(), nowMs);
+    const wakes = mayWake(everything, !(await (await import('../org/org-enabled.js')).isOrgEnabled()), nowMs);
     const at = new Date(nowMs).toISOString();
     const samePlace = (k: StandingAsk, m: StandingAsk) => k.node === m.node && (k.threadId ?? '') === (m.threadId ?? '') && !k.ended;
     // One write of the task's marks, read under the row's lock; false: nothing written.

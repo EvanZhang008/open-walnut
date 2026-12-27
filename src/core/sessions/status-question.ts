@@ -387,6 +387,8 @@ export async function askStatus(taskId: string, sessionId: string, turnEndedMs: 
     // The asks its tree already holds, so it does not ask the user the same again (same-ask.ts).
     const { sameAskQuestionFor } = await import('../same-ask-tree.js');
     const sameAsk = await sameAskQuestionFor(taskId);
+    // What he answered on other tasks' cards since it was last listed, once (recent-answers.ts).
+    const recent = await (await import('../recent-answers.js')).recentAnswersFor(task);
     // Its open threads, each asked where it stands (status-thread-question.ts).
     const { threadQuestionFor } = await import('./status-thread-question.js');
     const { readThreadLines } = await import('./status-threads.js');
@@ -399,11 +401,13 @@ export async function askStatus(taskId: string, sessionId: string, turnEndedMs: 
     const handed = handedAskQuestion(await handedAsksOf(taskId));
     // After a turn its own trigger or clock opened: the wait its lead already knows (org/own-turns.ts).
     const { sameWaitQuestion, withSameWait } = await import('../org/own-turns.js'), sameWait = sameWaitQuestion(taskId);
-    const prompt = buildStatusPrompt(FOR_USER_PROMPT, task.title, lang ? uiLanguageName(lang) : undefined) + sameAsk + handed + sameWait + owed.block + threads.block;
+    const prompt = buildStatusPrompt(FOR_USER_PROMPT, task.title, lang ? uiLanguageName(lang) : undefined) + sameAsk + handed + recent.block + sameWait + owed.block + threads.block;
     // A native session is asked a side question, which never enters its conversation (askSideQuestion).
     const sideOnly = !!sessionRunner.findSessionByClaudeId(sessionId);
     // The answer read: the first, or the second one kept after an ask he answered elsewhere (below).
     let answer = (await sessionRunner.requestTurnCompleteSelfReport(sessionId, prompt, STATUS_TIMEOUT_MS)).trim();
+    // Nothing answered: the question may never have reached it, and his answers are listed again.
+    if (answer) await recent.listed();
     // The question reached the session: the refusals its rows said are told (status-thread-asked.ts).
     if (threads.toldRows.length) {
       const { toldOnRows } = await import('./status-thread-asked.js');

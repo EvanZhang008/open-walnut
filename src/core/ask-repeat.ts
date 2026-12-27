@@ -9,8 +9,8 @@
  * words refused questions that were other decisions, and each rule added for a case it missed made
  * one more). A question that says word for word what he answered elsewhere, with no id, is written: he may be asked twice,
  * and no question of a task is ever turned away for its words. What helps a task not to ask
- * again is its status question, which lists what he is asked already and what he answered
- * (same-ask-tree.ts sameAskQuestionFor).
+ * again is its status question, which lists what he is asked already (same-ask-tree.ts sameAskQuestionFor)
+ * and, once, what he answered (recent-answers.ts).
  *
  * His answer is read from the thread records the readers already share (threads-store.ts readThreads:
  * one parse per node per version), never copied into a store of its own, and by one reader
@@ -53,7 +53,7 @@
  * marks cannot say: a lead's or Main's card that retells a private subtask without listing it, and
  * his own typed words (`chose`) on a card that is not private: both are read by the task that is told.
  *
- * Cost: nothing for a write that names no id. Else one read of every node's threads (shared, version-checked,
+ * Cost: nothing for a write that names no id. Else, as for each status question, one read of every node's threads (shared, version-checked,
  * READ_BATCH at a time) and a pass over their cards whose result is kept per parsed list; that lookup has a deadline
  * (REPEAT_DEADLINE_MS) and, missed or failed, answers null: the ask goes as today. Once-only counts live in memory (a restart may refuse
  * one more time: bounded, and the same write again still goes through).
@@ -245,17 +245,25 @@ export async function answeredAlready(
   writerId: string, named: NamedDecision, opts: { everything?: readonly Task[]; deadlineMs?: number; nowMs?: number; /** The task that writes the ask, when it is not `writerId`. */ reader?: string } = {},
 ): Promise<AnsweredFound | null> {
   if (!named.id || !named.said) return null;
+  const read = await answersToldTo(writerId, opts);
+  const answer = read && answerNamed(named, read.answers, opts.nowMs);
+  return answer ? { answer, nodeTitle: read!.byId.get(answer.node)?.title ?? answer.node } : null;
+}
+
+/**
+ * The answers of his that `writerId` may be told of (answersFor), of every age, or null: the experiment off, a task
+ * gone, or the deadline missed. Also what its status question lists (recent-answers.ts). Never throws.
+ */
+export async function answersToldTo(
+  writerId: string, opts: { everything?: readonly Task[]; deadlineMs?: number; reader?: string } = {},
+): Promise<{ answers: HisAnswer[]; byId: ReadonlyMap<string, Task> } | null> {
   try {
     if (!(await asksOnceOn())) return null;
     const started = Date.now();
     const ms = opts.deadlineMs ?? REPEAT_DEADLINE_MS;
     const read = await withDeadline(lookup(writerId, opts), ms);
-    if (!read) {
-      if (Date.now() - started >= ms) log.task.warn('ask-repeat: degraded, the lookup missed its deadline', { taskId: writerId, ms: Date.now() - started });
-      return null;
-    }
-    const answer = answerNamed(named, read.answers, opts.nowMs);
-    return answer && { answer, nodeTitle: read.byId.get(answer.node)?.title ?? answer.node };
+    if (!read && Date.now() - started >= ms) log.task.warn('ask-repeat: degraded, the lookup missed its deadline', { taskId: writerId, ms: Date.now() - started });
+    return read;
   } catch (err) {
     log.task.warn('ask-repeat: degraded, the lookup failed', { taskId: writerId, error: err instanceof Error ? err.message : String(err) });
     return null;

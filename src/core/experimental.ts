@@ -831,8 +831,8 @@ export const EXPERIMENTAL_FEATURES = [
     id: 'asks_once_across_org',
     category: 'teams',
     name: 'A decision is put to you once, in any team',
-    summary: 'An agent that names a decision you answered in the last 7 days is told your answer instead.',
-    description: 'You answer a decision on one task\'s card, and another task needs the same one. With this on, a task that puts a decision before you naming one you answered (by its id) is held back once and told where: the card, what it asked and what you chose; asked again, it goes through. The wording of two questions is never compared, so a question no agent says is the same is always put to you, at worst a second time. Nothing on a private task\'s card is told to another task.',
+    summary: 'An agent that names a decision you answered in the last 7 days is told your answer; each task hears them once.',
+    description: 'You answer a decision on one task\'s card, and another task needs the same one. With this on, each task is given the answers of the last 7 days it may know once, at the end of a turn, so it can go by them. A task that puts a decision before you naming one you answered (by its id) is held back once and told where: the card, what it asked and what you chose; asked again, it goes through. The wording of two questions is never compared, so a question no agent says is the same is always put to you, at worst a second time. Nothing on a private task\'s card is told to another task.',
     default: false,
   },
   {
