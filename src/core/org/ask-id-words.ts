@@ -274,6 +274,7 @@ export const ASK_ID_READERS: Readonly<Record<string, { how: 'own' | 'carries' | 
   'src/core/org/thread-picked.ts#decisionNamedOn': { how: 'own', why: 'the question of this card that keeps his message as its answer' },
   'src/core/org/thread-picked.ts#pickBefore': { how: 'own', why: 'a changed pick he took back, on the question of this thread it was on' },
   'src/core/org/thread-repick.ts#validRepick': { how: 'own', why: 'the record of a changed pick as read from disk' },
+  'src/core/org/thread-repick.ts#putElsewhere': { how: 'own', why: 'the question whose box his message was put in, against another of the same thread' },
   'src/core/org/thread-repick.ts#pickOf': { how: 'other', why: 'a question of the thread against his own messages in it: the one that answered it' },
   'src/core/org/thread-repick.ts#pickNow': { how: 'own', why: 'the question of the thread his pick stands on, given with that pick' },
   'src/core/org/thread-repick.ts#actedAsks': { how: 'own', why: 'the question of the thread whose pick he changes, by the id his page showed on it' },
