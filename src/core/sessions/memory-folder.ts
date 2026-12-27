@@ -67,7 +67,7 @@ export { isAppendedFile } from './agent-memory-limits.js'
  */
 const RECOVERED_RE = /^recovered-2026-12-11[bc]?\.md$/
 /** A note of the node's that counts toward OWN_NOTE_FILES_MAX. */
-const countsAsNote = (f: { name: string; walnut: boolean }): boolean => !f.walnut && !RECOVERED_RE.test(f.name)
+export const countsAsNote = (f: { name: string; walnut: boolean }): boolean => !f.walnut && !RECOVERED_RE.test(f.name)
 /** A file Walnut writes: a moved block, the kept lines moved out of MEMORY.md, the lines its rewrites left out, or an earlier part of those two. */
 const isWalnutFile = (name: string): boolean => !!walnutFolderBlock(name) || isAppendedFile(name)
 

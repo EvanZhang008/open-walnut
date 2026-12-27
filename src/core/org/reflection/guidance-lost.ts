@@ -11,6 +11,7 @@
  * alignment with his rules) are never asked back.
  */
 import { createHash } from 'node:crypto';
+import fsp from 'node:fs/promises';
 import type { Task } from '../../types.js';
 import { answerObject } from './answer-json.js';
 import { log } from '../../../logging/index.js';
@@ -21,7 +22,8 @@ import { checkCached, checkStepOf, verdictOf } from './step-gate.js';
 import { hisRecordedWords, quotesSomeone } from './guidance-merge.js';
 import { QUOTE_SPAN_RE } from './guidance-budget.js';
 import { isHisLine, userName } from './his-lines.js';
-import { appendDayNote, DROPPED_FORM, guidanceFileOf, readGuidanceStrict, restoreGuidanceLines, waitingFileOf, withoutDropped, type GuidanceLine } from './records.js';
+import { ownNotesText } from './own-notes.js';
+import { appendDayNote, DROPPED_FORM, guidanceFileOf, readGuidanceStrict, reflectionDayFileOf, restoreGuidanceLines, waitingFileOf, withoutDropped, type GuidanceLine } from './records.js';
 import { limitsLeft as readLimitsLeft, type LimitLeft } from './guidance-check.js';
 import { localDate, noteTeamWrote, readReflectionState, SET_ASIDE_MAX, updateReflectionState } from './state.js';
 import { readOrgRules } from '../org-rules-store.js';
@@ -188,7 +190,7 @@ export function lostNote(file: string, since: string, left: readonly string[], n
     ...(restored.length ? [
       `Since ${since}, your team guidance lost ${restored.length === 1 ? 'a line' : 'lines'} of the user's own (his words or a rule he gave) that no line keeps now. Walnut put ${restored.length === 1 ? 'it' : 'them'} back in ${file}, word for word; every other change of yours stands:`,
       ...restored.map((x) => `- ${x}`),
-      'His words and rules never leave to make room: shorten the words around a quote or other lines, or move such a line word for word into your ORG rules. A line the user deletes himself in Walnut\'s editor is never put back; if he asked you to remove it, delete it again: removed a second time, it stays out.',
+      'His words and rules never leave to make room: shorten the words around a quote or other lines, move such a line word for word into your ORG rules, or keep the quote word for word in your MEMORY.md and the rule here in your own words. A line the user deletes himself in Walnut\'s editor is never put back; if he asked you to remove it, delete it again: removed a second time, it stays out.',
     ] : []),
     ...(his.length ? [
       `Since ${since}, your team guidance lost ${his.length === 1 ? 'a line that holds' : 'lines that hold'} the user's own words:`,
@@ -263,9 +265,14 @@ export async function tellLostGuidance(node: Task, deps: Pick<TidyDeps, 'send' |
     });
   let file = normalizeForQuote(keptTexts.join('\n'));
   // Gone: a quote of it no longer in the file (a line shortened around its quote keeps it: review of the 12-12 diff).
-  const quoteGone = (t: string) => !kept.has(normalizeForQuote(t)) && quotedSpansOf(t).some((q) => !file.includes(q));
+  // Nor is one whose words the node keeps in its own notes, as it is told to: its rule is weighed below like any other's,
+  // by meaning, and one no line says any more is named and kept beside the file, never the old line put back.
+  const outOfFile = (t: string) => !kept.has(normalizeForQuote(t)) && quotedSpansOf(t).some((q) => !file.includes(q));
+  const notes = before.some((t) => his(t) && outOfFile(t)) ? await ownNotesText(node.id) : '';
+  const quoteGone = (t: string) => !kept.has(normalizeForQuote(t)) && quotedSpansOf(t).some((q) => !file.includes(q) && !notes.includes(q));
+  const inNotes = before.filter((t) => his(t) && outOfFile(t) && !quoteGone(t));
   const heldHis = new Set<string>();
-  for (const t of before.filter((x) => his(x) && quoteGone(x))) {
+  for (const t of before.filter((x) => his(x) && outOfFile(x))) {
     const outside = outsideQuotes(t);
     // Not put back when what it says outside the quotes is held. No verdict holds only one the check named before: any
     // other goes back, and is read with the rest of the lines later (review of the 12-23 change: one failed call lost it for good).
@@ -337,8 +344,10 @@ export async function tellLostGuidance(node: Task, deps: Pick<TidyDeps, 'send' |
   const sentencesOut = [...out.dropped, ...guardedAll.filter((g) => !guarded.includes(g))];
   const droppedRules = deps.callModel ? sentencesOut.flatMap((x) => (/[;\uff1b]/.test(x) && clausesLeft([x], keptTexts).length ? clausesLeft([x], keptTexts) : [x])) : sentencesOut;
   // The rules beside a quote of his are weighed as clauses of their own: a line shortened around its quote keeps the
-  // quote and can still drop a rule.
-  const aroundQuotes = before.filter((t) => his(t) && !kept.has(normalizeForQuote(t)) && !hisLeft.includes(t) && !heldHis.has(t)).map((t) => t.replace(QUOTE_SPAN_RE, '; '));
+  // quote and can still drop a rule. A quote only its notes hold is weighed with them: the sessions read no note, so a
+  // rule that stood only inside it must still be said by a line here.
+  const aroundQuotes = before.filter((t) => his(t) && !kept.has(normalizeForQuote(t)) && !hisLeft.includes(t) && !heldHis.has(t))
+    .map((t) => t.replace(QUOTE_SPAN_RE, (q) => (inNotes.includes(t) ? `; ${q.slice(1, -1)}; ` : '; ')));
   // A clause a kept line lost is weighed too, by the same call (said in other words there is no loss); with no
   // meaning check, a clause said shorter would read as lost, so only whole sentences are named.
   const whole = new Set(sentencesOut.map((x) => normalizeForQuote(x)));
@@ -357,7 +366,16 @@ export async function tellLostGuidance(node: Task, deps: Pick<TidyDeps, 'send' |
     s.lostTold = [...(s.lostTold ?? []).map((t) => (dueSet.has(t.text) ? { ...t, again: true } : t)),
       ...told.map((text) => ({ at: new Date(nowMs).toISOString(), text }))].slice(-100);
   };
+  // Said in the day's record with the whole line, once a day, before the mark moves: a note can be deleted later, the
+  // record stays. One that cannot be written stops the pass, so the mark stays and the next pass tries again.
+  const sayInNotes = async () => {
+    const day = localDate(nowMs);
+    const said = inNotes.length ? await fsp.readFile(reflectionDayFileOf(node.id, day), 'utf-8').catch(() => '') : '';
+    const unsaid = inNotes.filter((t) => !said.includes(t));
+    if (unsaid.length) await appendDayNote(node.id, nodeName, day, `His words moved to the node's own notes: ${unsaid.length} guidance line${unsaid.length === 1 ? '' : 's'} quoting him left the file with the quote kept in its notes, so not put back: ${unsaid.map((t) => `"${t}"`).join('; ')}.`, nowMs);
+  };
   const quiet = async () => {
+    await sayInNotes();
     await markGuidanceSeen(node.id, nowMs, read);
     if (due.length) await updateReflectionState(node.id, (s) => { settle(s, []); }, nowMs);
     return false;
@@ -381,7 +399,7 @@ export async function tellLostGuidance(node: Task, deps: Pick<TidyDeps, 'send' |
   // Quote marks in it change nothing: a label he quoted is no one else's words (review of that change's fix).
   const mine = (t: string) => { const h = hisLine.get(normalizeForQuote(t)); return !!h && isHisLine({ text: '', from: h.from }, name); };
   const quotedMine = quotedGone.filter(mine);
-  const hisPlain = before.filter((t) => !isHeld(t) && (!kept.has(normalizeForQuote(t)) || keptBy.has(t)) && mine(t) && !hisLeft.includes(t)
+  const hisPlain = before.filter((t) => !isHeld(t) && (!kept.has(normalizeForQuote(t)) || keptBy.has(t)) && mine(t) && !hisLeft.includes(t) && !inNotes.includes(t)
     && dropped.some((x) => gone.has(x) && normalizeForQuote(t).includes(normalizeForQuote(x))));
   const ownLines = [...hisPlain, ...quotedMine];
   const droppedAgain = ownLines.filter((t) => putOnce.has(normalizeForQuote(t)));
@@ -406,7 +424,8 @@ export async function tellLostGuidance(node: Task, deps: Pick<TidyDeps, 'send' |
   // A line the step check holds is kept there too, whole: it stays out of the list as written, and a rule it holds
   // beside the step is not gone (2026-12-23, a real run: "never write a key into a document" was in neither file).
   const heldGone = before.filter((t) => isHeld(t) && !kept.has(normalizeForQuote(t)));
-  const ofHis = (t: string) => his(t) || hisLine.has(normalizeForQuote(t)) || hisGone.includes(t);
+  // A rule of a line of his whose quote its notes keep is his too: the node cannot drop it on purpose.
+  const ofHis = (t: string) => his(t) || hisLine.has(normalizeForQuote(t)) || hisGone.includes(t) || inNotes.some((x) => normalizeForQuote(x).includes(normalizeForQuote(t)));
   const aside = [...new Set([...lost, ...hisGone, ...heldGone])].flatMap((t) => { const text = ofHis(t) ? t : withoutDropped(t, onPurpose); return text ? [{ text, ...(ofHis(t) ? { his: true } : {}) }] : []; });
   if (aside.length) {
     const at = new Date(nowMs).toISOString();
@@ -421,6 +440,7 @@ export async function tellLostGuidance(node: Task, deps: Pick<TidyDeps, 'send' |
   const again = stillGone.filter((x) => gone.has(x));
   if (!told.length && !hisGone.length && !left.length && !named.length && !again.length && !aside.length) return quiet();
   const count = told.length + hisGone.length + left.length + named.length + again.length;
+  await sayInNotes();
   const ok = await deps.send(node, lostNote(guidanceFileOf(node.id), lastSeen(node.id, seen.at), left.map((text) => lostWords({ text, part: partOf.get(text) })), named, again, hisGone, told, waitingFileOf(node.id)), `Team guidance: ${count} line(s) left it`).catch(() => false);
   // Put back but not said: kept to be said on the next pass that sends, never lost with the failed send.
   await updateReflectionState(node.id, (s) => { if (ok) delete s.limitsToTell; else if (told.length) s.limitsToTell = told.slice(-50); }, nowMs);

@@ -324,7 +324,7 @@ export async function tellQuotedOver(node: Task, deps: TidyDeps, nowMs: number):
   const note = [
     `${cut.length} line${cut.length === 1 ? '' : 's'} of your team guidance that quote the user ${cut.length === 1 ? 'reaches' : 'reach'} no session: the lines quoting someone have ${GUIDANCE_QUOTED_ROOM} characters of the hint to themselves, and these come after that room is spent:`,
     ...cut.map((c) => `- line ${c.line}: ${c.text}`),
-    `His words are his: never say them shorter yourself. Ask him whether a quote may be shortened, or keep his words in your own notes and state the rule in a line of your own words. In ${guidanceFileOf(node.id)} (on the machine Walnut's server runs on). No reply is needed.`,
+    `His words are his: never say them shorter yourself. Ask him whether a quote may be shortened, or keep his words word for word in your MEMORY.md and state the rule in a line of your own words. In ${guidanceFileOf(node.id)} (on the machine Walnut's server runs on). No reply is needed.`,
   ].join('\n');
   const ok = await deps.send(node, note, `Team guidance: ${cut.length} quoted line(s) reach no session`).catch(() => false);
   if (ok) {
