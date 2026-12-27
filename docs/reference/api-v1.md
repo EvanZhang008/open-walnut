@@ -166,6 +166,7 @@ path on the companion".
 | POST | `/api/v1/conversations/:id/messages` | Send a message (starts an agent turn) |
 | GET | `/api/v1/conversations/:id/stream?agentId=` | SSE stream of the current turn |
 | GET | `/api/v1/sessions/launch-options` | Hosts + frequent dirs for creating a session (cloud relays to the primary) |
+| GET | `/api/v1/sessions/launch-mode` | The engine and permission mode a start would run in (cloud relays to the primary) |
 | POST | `/api/v1/sessions` | Create a Claude Code session on a chosen host/path (cloud relays to the primary) |
 | PATCH | `/api/v1/tasks/:id` | Update task fields (status/priority/due_date/start_date/end_date/project/title/description) |
 | GET | `/api/v1/sessions/:id/model-options` | Selectable models + current model/effort for the picker (cloud relays to the primary, except a session the cloud runs itself; from the primary's last push while it is away) |
@@ -4461,6 +4462,18 @@ host's SSH daemon). Works on BOTH boxes:
   - `dirs`: the user's frequent working directories (same store as the web
     launcher's suggestions), best first, capped at 30. `host` is `""` for
     local paths.
+- `GET /api/v1/sessions/launch-mode?host=&cwd=&project=&taskId=&model=&engine=&walnutAgent=&fromProject=`
+  (additive, 2026-12) → `{ "engine", "mode", "preset"?, "source", "degraded"? }`
+  - What a `POST /api/v1/sessions` with the same fields and no `mode` runs in:
+    the engine, and its permission mode. Every field is optional and means what
+    it means there. A draft shows this, and sends `mode` only when the user picked one.
+  - `source`: `project` (its default mode), `settings` (the engine's own on that
+    host), `walnut` / `fallback` (nothing names one), `engine` (the engine
+    decides by a rule not read here: show no mode).
+  - `preset`: Codex's own preset (`read-only`, `agent`, `agent-full-access`).
+  - `degraded: true`: the host's settings could not be read; show no mode.
+  - Unknown or disabled host → `404 not_found`. While the primary is away →
+    `503 bridge_offline`. Older servers answer `404`: show no mode.
 - `POST /api/v1/sessions` body `{ "cwd", "host"?, "message"?, "taskId"?,
   "model"?, "mode"?, "overrideReadiness"? }` → `201 { "sessionId", "taskId", "title" }`
   - `cwd` (required): absolute working path on the chosen host (must start

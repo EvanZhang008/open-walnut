@@ -93,7 +93,7 @@ extension WalnutAPI {
     }
 
     /// Each value escaped whole: a "+", "&" or "#" typed in a search stays the text.
-    private static func queryString(_ items: [URLQueryItem]) -> String {
+    static func queryString(_ items: [URLQueryItem]) -> String {
         // ASCII only: `.alphanumerics` keeps accented and CJK letters raw, which no URL takes.
         let allowed = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~,")
         return items.map { "\($0.name)=\(($0.value ?? "").addingPercentEncoding(withAllowedCharacters: allowed) ?? "")" }

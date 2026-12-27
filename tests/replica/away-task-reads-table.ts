@@ -78,6 +78,7 @@ export const AWAY_TASK_READS: Readonly<Record<string, AwayTaskReadDecision>> = {
   'GET /api/sessions/claude-default-efforts': { answer: 'unchanged', why: 'Claude Code\'s own effort per model, as this replica\'s copy of the recent session records shows it' },
   'GET /api/sessions/host-model-catalogs': { answer: 'unchanged', why: 'model catalogs from the config copy, as before' },
   'GET /api/sessions/ask-walnut-launch': { answer: 'unchanged', why: 'the Ask Walnut launch picks from the copies, as before' },
+  'GET /api/v1/sessions/launch-mode': { answer: 'unchanged', why: 'a new read (2026-12-27): 503 away, since the start would run on the Mac\'s settings' },
   'GET /api/v1/sessions/launch-options': { answer: 'unchanged', why: 'launch options from the config copy, as before' },
   'GET /api/sessions/list-dirs': { answer: 'leader', why: 'route-table.ts needs_leader files_need_mac' },
   'GET /api/v1/sessions/list-dirs': { answer: 'leader', why: 'route-table.ts needs_leader files_need_mac' },

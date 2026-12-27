@@ -53,6 +53,7 @@ import { logRouteError } from './route-error-log.js'
 import { Router, type Request, type Response, type NextFunction } from 'express'
 import { CLOUD_MODE } from '../../constants.js'
 import { hasCapability } from '../../core/capabilities.js'
+import { isFollower } from '../../core/server-role.js'
 // The 503 sentence lives in its own module because the control routes answer the
 // same outage and must not drift from this wording.
 import { bridgeOfflineMessage } from './bridge-offline-copy.js'
@@ -373,6 +374,28 @@ sessionLaunchV1Router.get('/sessions/launch-options', async (_req: Request, res:
     }
     res.json(await computeLaunchOptions())
   } catch (err) {
+    next(err)
+  }
+})
+
+// GET /api/v1/sessions/launch-mode: the engine and permission mode a start with these fields runs in
+// when it names no mode. A replica forwards it to the Mac like any v1 read; reached here on one, the
+// Mac is away, and this box's own settings are not what the start would run in.
+sessionLaunchV1Router.get('/sessions/launch-mode', async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    if (isFollower()) { sendError(res, 503, 'bridge_offline', bridgeOfflineMessage(null, 0)); return }
+    const text = (key: string): string | undefined => {
+      const value = req.query[key]
+      return typeof value === 'string' && value.trim() && value.length <= 4096 ? value.trim() : undefined
+    }
+    const { mobileLaunchMode } = await import('../../core/sessions/mobile-launch-mode.js')
+    res.json(await mobileLaunchMode({
+      host: text('host'), cwd: text('cwd'), project: text('project'), taskId: text('taskId'),
+      model: text('model'), ...(text('engine') === 'claude' ? { engine: 'claude' as const } : {}),
+      walnutAgent: text('walnutAgent') === 'true', fromProject: text('fromProject') === 'true',
+    }))
+  } catch (err) {
+    if (err instanceof QuickStartError) { sendLaunchError(res, err); return }
     next(err)
   }
 })

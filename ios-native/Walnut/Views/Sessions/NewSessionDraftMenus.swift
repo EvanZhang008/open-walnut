@@ -58,16 +58,18 @@ extension NewSessionChatView {
         ], token: draftMenuToken)
     }
 
-    /// Every permission mode, the current one checked, headed like the live
+    /// The engine's permission modes, the current one checked, headed like the live
     /// composer's mode menu ("Mode: Bypass").
-    static func modeMenu(selected: NewSessionSheet.PermissionMode) -> PillMenu {
-        let items = NewSessionSheet.PermissionMode.allCases.map { m in
+    static func modeMenu(_ permission: DraftPermission) -> PillMenu {
+        let items = DraftPermission.choices(permission.engine).map { m in
             PillMenu.Item(
-                title: m.label, choice: .mode(m.rawValue), checked: m == selected,
+                title: DraftPermission.label(m, engine: permission.engine), choice: .mode(m.rawValue),
+                // Codex's read-only is no choice of this menu: nothing is checked then.
+                checked: DraftPermission.label(m, engine: permission.engine) == permission.label,
                 accessibilityID: "newSessionChat.mode.\(m.rawValue)"
             )
         }
-        return PillMenu(sections: [.init(title: ComposerControlsModel.heading("Mode", current: selected.label), items: items)],
+        return PillMenu(sections: [.init(title: ComposerControlsModel.heading("Mode", current: permission.label), items: items)],
                         token: draftMenuToken)
     }
 }

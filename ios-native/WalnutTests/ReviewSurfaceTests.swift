@@ -127,13 +127,11 @@ final class ReviewSurfaceTests: XCTestCase {
 
     // MARK: - Demo New Session
 
-    func testTheDemoOpensNewSessionWithNoFolderAndTheDefaultMode() {
-        let demo = NewSessionChatView.draftStart(inDemo: true)
-        XCTAssertFalse(demo.preselectFolder)
-        XCTAssertEqual(demo.mode, .default)
-        let real = NewSessionChatView.draftStart(inDemo: false)
-        XCTAssertTrue(real.preselectFolder)
-        XCTAssertEqual(real.mode, .bypass)
+    func testTheDemoOpensNewSessionWithNoFolderAndTheDefaultMode() throws {
+        XCTAssertFalse(NewSessionChatView.preselectsFolder(inDemo: true))
+        XCTAssertTrue(NewSessionChatView.preselectsFolder(inDemo: false))
+        XCTAssertTrue(try source("Walnut/Demo/DemoServer.swift").contains(#"["mode": "default", "preset": "agent", "source": "fallback"]"#),
+                      "a demo start would open on a mode that does not ask")
     }
 
     // MARK: - Durable voice history
@@ -291,7 +289,7 @@ final class ReviewSurfaceTests: XCTestCase {
         XCTAssertLessThan(linked.lowerBound, chips.lowerBound)
         XCTAssertLessThan(chips.lowerBound, empty.lowerBound)
         XCTAssertTrue(draft.contains(".padding(.top, dynamicTypeSize.isAccessibilitySize ? 8 : 120)"))
-        XCTAssertFalse(NewSessionChatView.draftStart(inDemo: true).preselectFolder)
+        XCTAssertFalse(NewSessionChatView.preselectsFolder(inDemo: true))
     }
     /// The microphone string names the same destination as Health and Places,
     /// and the speech service the server may use (PRIVACY.md, "Your server").

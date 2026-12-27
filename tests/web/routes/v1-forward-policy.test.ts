@@ -88,6 +88,8 @@ describe('companionAnswers: the routes the companion keeps', () => {
     ['DELETE', '/tasks/t1'],
     ['PUT', '/focus/reorder'],
     ['GET', '/usage/overview'],
+    // The mode a start runs in is the Mac's settings, never the companion's.
+    ['GET', '/sessions/launch-mode'],
     // The vault's ciphertext for a device that opens it itself (routes/vault-sealed-v1.ts).
     ['GET', '/vault/sealed'],
     ['POST', '/vault/sealed/items'],

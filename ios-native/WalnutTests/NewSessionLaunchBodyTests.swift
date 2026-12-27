@@ -218,10 +218,10 @@ final class NewSessionLaunchBodyTests: XCTestCase {
     /// The mode menu lists every mode the launch can carry, by its wire spelling,
     /// so a pick round-trips into the create call unchanged.
     func testDraftModeMenuListsEveryModeByItsWireSpelling() {
-        let items = NewSessionChatView.modeMenu(selected: .plan).sections.flatMap(\.items)
+        let items = NewSessionChatView.modeMenu(DraftPermission(picked: .plan)).sections.flatMap(\.items)
         XCTAssertEqual(items.map(\.choice), NewSessionSheet.PermissionMode.allCases.map { .mode($0.rawValue) })
         XCTAssertEqual(items.filter(\.checked).map(\.title), ["Plan"])
-        XCTAssertEqual(NewSessionChatView.modeMenu(selected: .plan).sections.map(\.title), ["Mode: Plan"])
+        XCTAssertEqual(NewSessionChatView.modeMenu(DraftPermission(picked: .plan)).sections.map(\.title), ["Mode: Plan"])
         for case .mode(let raw) in items.map(\.choice) {
             XCTAssertNotNil(NewSessionSheet.PermissionMode(rawValue: raw), "\(raw) must parse back")
         }

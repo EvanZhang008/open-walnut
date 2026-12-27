@@ -17,8 +17,8 @@ struct NewSessionSheet: View {
     private let api = WalnutAPI()
 
     /// Permission modes the CLI accepts, in safest→loosest order. Raw values
-    /// are the wire contract (POST /api/v1/sessions `mode`); `bypass` is the
-    /// server default and matches the web launcher's behavior.
+    /// are the wire contract (POST /api/v1/sessions `mode`). A start that names none
+    /// runs in what `DraftPermission` shows.
     enum PermissionMode: String, CaseIterable, Identifiable {
         // Full CLI set. `dontAsk` and `auto` are camelCase on the wire — they are
         // the CLI's own spellings, so the raw values must not be lowercased.
@@ -55,20 +55,19 @@ struct NewSessionSheet: View {
     @State private var selectedHost: String = ""   // "" = the primary box
     @State private var path: String = ""
     @State private var message: String = ""
-    @State private var mode: PermissionMode = NewSessionChatView.draftStart(inDemo: DemoMode.isActive).mode
+    /// The mode picked here; nil: the task's project's default or the engine's own, which
+    /// `launchMode` says (`DraftPermission`), and the create call leaves it to the server.
+    @State private var mode: PermissionMode?
+    @State private var launchMode: EngineLaunchMode?
     /// The host and folder the sheet itself put in (its preselect), for `edited`.
     @State private var offeredHost = ""
     @State private var offeredPath = ""
-    private let initialMode = NewSessionChatView.draftStart(inDemo: DemoMode.isActive).mode
 
     /// Something he wrote or picked that Start has not taken yet: a push waits for it.
     private var edited: Bool {
         !message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            || mode != initialMode || selectedHost != offeredHost || path != offeredPath
+            || mode != nil || selectedHost != offeredHost || path != offeredPath
     }
-    /// The user picked the mode here: until then the picker shows the task's project's
-    /// default mode (its launch defaults) and the create call leaves it to the server.
-    @State private var modeTouched = false
     @State private var creating = false
     @State private var createError: String?
     /// Start waits for words still being spoken or transcribed into the first
@@ -141,6 +140,9 @@ struct NewSessionSheet: View {
             }
             .dictationSendGate(sendGate)
             .task { await loadOptions() }
+            .readsLaunchMode(LaunchModeQuery(
+                host: selectedHost, cwd: path.trimmingCharacters(in: .whitespaces), taskId: task?.id
+            ), into: $launchMode)
             // Mid-create dismissal would orphan the launch stash and skip the
             // conversation push (the created session would look "lost" until
             // the list refreshes) — hold the sheet for the ~1s the POST takes.
@@ -175,17 +177,19 @@ struct NewSessionSheet: View {
     private var modeSection: some View {
         Section {
             WalnutSegmentedPicker("Permissions", selection: Binding(
-                get: { shownMode },
-                set: { mode = $0; modeTouched = true }
-            ), items: PermissionMode.allCases.map { ($0, $0.label) }, identifier: "newSession.mode")
+                get: { permission.mode },
+                set: { mode = $0 }
+            ), items: DraftPermission.choices(permission.engine).map {
+                (Optional($0), DraftPermission.label($0, engine: permission.engine))
+            }, identifier: "newSession.mode")
         } header: {
             Text("Permission Mode")
         } footer: {
             VStack(alignment: .leading, spacing: 4) {
-                Text(shownMode.blurb)
+                Text(permission.mode?.blurb ?? "Not known yet: the engine's own settings on that computer decide.")
                 // Where the values come from when the task's project set them, and the
                 // engine a phone launch cannot run (the model is left to the server).
-                if let line = launchDefaults?.line(modeTouched: modeTouched, modelTouched: false) {
+                if let line = launchDefaults?.line(modeTouched: mode != nil, modelTouched: false, answer: launchMode) {
                     Text(line).accessibilityIdentifier("newSession.projectDefaults")
                 }
             }
@@ -193,9 +197,11 @@ struct NewSessionSheet: View {
     }
 
     /// The task's project's launch defaults (engine, model, mode); nil when it sets none.
-    private var launchDefaults: DraftLaunchDefaults? { tasks.launchDefaults(task?.project)?.onHost(selectedHost) }
+    private var launchDefaults: DraftLaunchDefaults? { tasks.launchDefaults(task?.project)?.running(launchMode) }
 
-    private var shownMode: PermissionMode { modeTouched ? mode : launchDefaults?.mode ?? mode }
+    private var permission: DraftPermission {
+        DraftPermission(picked: mode, project: launchDefaults?.mode, server: launchMode, engine: launchDefaults?.engine ?? "claude")
+    }
 
     private var pathSection: some View {
         Section {
@@ -442,9 +448,9 @@ struct NewSessionSheet: View {
             offeredHost = selectedHost
             offeredPath = path
             didPreselect = true
-        } else if NewSessionChatView.draftStart(inDemo: DemoMode.isActive).preselectFolder,
+        } else if NewSessionChatView.preselectsFolder(inDemo: DemoMode.isActive),
                   let top = opts.dirs.first {
-            // The global default; never in the demo (see `draftStart`).
+            // The global default; never in the demo (see `preselectsFolder`).
             selectedHost = top.host
             path = top.cwd
             offeredHost = selectedHost
@@ -551,9 +557,8 @@ struct NewSessionSheet: View {
                 host: selectedHost,
                 message: firstMessage,
                 taskId: task?.id,
-                // bypass = the server default; send nil so old servers
-                // (pre-mode contract) behave identically.
-                mode: DraftLaunchDefaults.wireMode(picked: shownMode, touched: modeTouched, defaults: launchDefaults)
+                mode: permission.wire,
+                namesClaude: launchDefaults?.yieldedEngine != nil
             )
             // The project's engine issues its own session ids (Codex): wait for the task's session.
             guard let sessionId = launched.sessionId else {
@@ -578,7 +583,7 @@ struct NewSessionSheet: View {
             // race the consume on the same MainActor turn.
             SessionLaunchContext.stash(sessionId: created.sessionId, message: firstMessage)
             AppLog.info("session", "created session", [
-                "sessionId": created.sessionId, "host": selectedHost, "mode": shownMode.rawValue,
+                "sessionId": created.sessionId, "host": selectedHost, "mode": permission.mode?.rawValue ?? "not known",
             ])
             // Synthesize the row locally — the projection sweep may lag a
             // few seconds; the conversation view only needs id/host/status.
@@ -595,7 +600,7 @@ struct NewSessionSheet: View {
                 host: selectedHost,
                 processStatus: "idle",
                 model: nil,
-                mode: shownMode == .bypass ? nil : shownMode.rawValue,
+                mode: permission.mode?.rawValue,
                 startedAt: now,
                 lastActiveAt: now,
                 messageCount: 0,

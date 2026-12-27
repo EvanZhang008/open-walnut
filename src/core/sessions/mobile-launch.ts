@@ -35,8 +35,9 @@ import {
   rememberedAskModel,
   resolveLaunchAskAgent,
 } from './ask-launch-plan.js';
+import { engineHostBlocker } from '../transfer/planner.js';
 import { voiceReplyBlock } from './voice-reply.js';
-import { pickLaunchDefaults, type LaunchSourceRecord } from './project-launch-defaults.js';
+import { launchNamesOwnPair, pickLaunchDefaults, projectLaunchDefaultsOf, type LaunchSourceRecord } from './project-launch-defaults.js';
 import { log } from '../../logging/index.js';
 
 /** Launch-time permission modes — the full registry set (core/types.ts). */
@@ -366,6 +367,10 @@ export async function performMobileLaunch(
   const ask = input.walnutAgent ? await planMobileAsk(input) : undefined;
   // The task's project's launch defaults (project-launch-defaults.ts), for a launch that is no ask.
   const pick = ask ? undefined : await mobileLaunchDefaults(input);
+  if (pick?.unheard) {
+    throw new QuickStartError(
+      `${input.host} has not said yet whether it runs ${engineCaps(pick.unheard).displayName}, this project's engine. Try again in a moment, or pick a Claude model to start Claude Code there.`, 409);
+  }
   const engine = pick ? pick.engine : input.engine;
   const preassignedSessionId = engineCaps(engine).idProvisioning === 'provider-issued' ? undefined : randomUUID();
   // A task with a ready isolated workspace launches in it (core/workspaces/launch.ts).
@@ -436,16 +441,20 @@ export async function performMobileLaunch(
  * task's own for a launch from a task, else the one the draft picked. An engine that issues its
  * own session ids runs only for a client that takes a reply without one (`sessionIdOptional`).
  */
-async function mobileLaunchDefaults(input: MobileLaunchInput): Promise<{
+export async function mobileLaunchDefaults(
+  input: Pick<MobileLaunchInput, 'taskId' | 'project' | 'host' | 'engine' | 'model' | 'mode' | 'sessionIdOptional'>,
+): Promise<{
   engine: SessionEngine | undefined; model?: string; mode?: string; source: LaunchSourceRecord;
+  /** The project's engine, when the host has not said whether it runs it: Claude Code would only be a guess. */
+  unheard?: SessionEngine;
 }> {
   const { getTask } = await import('../task-manager.js');
   const project = input.taskId ? (await getTask(input.taskId).catch(() => null))?.project : input.project;
-  const pick = await pickLaunchDefaults({
-    config: await getConfig(), project, host: input.host,
-    named: { engine: input.engine, model: input.model, mode: input.mode }, decidesFallback: false,
-  });
+  const named = { engine: input.engine, model: input.model, mode: input.mode };
+  const unheard = input.host && input.sessionIdOptional && !launchNamesOwnPair(named) ? await unheardProjectEngine(project, input.host) : undefined;
+  const pick = await pickLaunchDefaults({ config: await getConfig(), project, host: input.host, named, decidesFallback: false });
   const mode = input.mode ?? pick.mode;
+  if (unheard && pick.source.engine !== 'project') return { engine: undefined, ...(mode ? { mode } : {}), source: pick.source, unheard };
   if (pick.source.engine === 'project' && engineCaps(pick.engine).idProvisioning === 'provider-issued' && !input.sessionIdOptional) {
     log.web.info('phone launch: the project\'s default engine issues its own session ids, which this client cannot open; it runs on Claude Code', {
       project, engine: pick.engine,
@@ -457,6 +466,20 @@ async function mobileLaunchDefaults(input: MobileLaunchInput): Promise<{
   if (pick.source.engine !== 'project') return { engine: input.engine, ...(mode ? { mode } : {}), source: pick.source };
   const model = pick.model && !isAcpEngine(pick.engine) ? resolveModelSwitchValue(pick.model) ?? undefined : pick.model;
   return { engine: pick.engine, ...(model ? { model } : {}), ...(mode ? { mode } : {}), source: pick.source };
+}
+
+/**
+ * The project's engine when `host` has not said whether it runs it. Asked for here: the launch path
+ * reads only what is already known (default-engine.ts), which a restart empties, so a draft that said
+ * Codex would start Claude Code in another permission mode.
+ */
+async function unheardProjectEngine(project: string | undefined, host: string): Promise<SessionEngine | undefined> {
+  const engine = (await projectLaunchDefaultsOf(project)).engine;
+  if (!engine || !isAcpEngine(engine) || engineHostBlocker(engine, host)) return undefined;
+  const { cachedHostEngineAvailability, hostEnginesAvailability, hostEnginesFresh, saysNotInstalled } = await import('../agents/host-engines.js');
+  if (!hostEnginesFresh(host)) await hostEnginesAvailability(host).catch(() => {});
+  const said = cachedHostEngineAvailability(host, engine);
+  return said?.installed || saysNotInstalled(said) ? undefined : engine;
 }
 
 /**

@@ -10,6 +10,11 @@ extension DemoServer {
         if match2(r, "POST", s, "sessions") { return createSession(r) }
         if match2(r, "GET", s, "sessions", "launch-options") { return .encoded(DemoFixtures.launchOptions(clockNow)) }
         if match2(r, "GET", s, "sessions", "list-dirs") { return listDirs(r) }
+        if match2(r, "GET", s, "sessions", "launch-mode") {
+            let ofTask = r.query["taskId"].flatMap { id in withState { state in state.taskIndex(id).map { state.tasks[$0].project } } }
+            let own = DemoFixtures.launchDefaults[ofTask ?? r.query["project"] ?? ""]?.defaultMode
+            return .object(["engine": "claude", "mode": own ?? "default", "source": own == nil ? "fallback" : "project"])
+        }
         guard s.count >= 2 else { return nil }
         let id = s[1]
         if id == Self.laneSessionID { return routeLaneSession(r, action: s.count > 2 ? s[2] : "") }
@@ -361,6 +366,9 @@ extension DemoServer {
             let picked = r.string("project")?.trimmingCharacters(in: .whitespaces) ?? ""
             let project = ask ? "Ask Walnut" : picked.isEmpty ? Self.project(forCwd: cwd) : picked
             var taskID = r.string("taskId")
+            // As the server's start: the mode it names, else its project's, else one that asks.
+            let filed = taskID.flatMap { state.taskIndex($0) }.map { state.tasks[$0].project } ?? picked
+            let mode = r.string("mode") ?? (ask ? nil : DemoFixtures.launchDefaults[filed]?.defaultMode) ?? "default"
             let title = message.isEmpty ? "New session" : Self.titleFrom(message)
             if taskID == nil || state.taskIndex(taskID!) == nil {
                 let task = DemoTask(
@@ -378,7 +386,7 @@ extension DemoServer {
             let id = state.nextID("s")
             state.sessions.append(DemoSession(
                 id: id, title: title, taskId: taskID, host: host, processStatus: "idle",
-                model: Self.launchModel(r.string("model")), mode: r.string("mode") ?? "bypass",
+                model: Self.launchModel(r.string("model")), mode: mode,
                 startedAt: now, lastActiveAt: now, cwd: cwd, description: nil, transcript: []
             ))
             if let t = state.taskIndex(taskID!) { state.tasks[t].sessionIds.append(id) }

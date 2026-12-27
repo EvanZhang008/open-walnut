@@ -75,14 +75,16 @@ struct NewSessionChatView: View {
     @State var loadFailed: String?
     @State var cwd = ""
     @State var host = ""
-    @State private var mode: NewSessionSheet.PermissionMode = NewSessionChatView.draftStart(inDemo: DemoMode.isActive).mode
+    /// The permission mode picked here; nil: the project's default or the engine's own, which
+    /// `launchMode` says (`DraftPermission`).
+    @State private var mode: NewSessionSheet.PermissionMode?
+    @State private var launchMode: EngineLaunchMode?
     @State private var model: String?
     /// The reasoning effort picked in the model sheet's Effort column; nil = Default (no --effort,
     /// Claude Code's own setting decides).
     @State var effort: String?
-    /// The user picked the mode / the model here: until then the pills show the project's
-    /// launch defaults (`launchDefaults`) and the create call leaves them to the server.
-    @State private var modeTouched = false
+    /// The user picked the model here: until then the pill shows the project's
+    /// launch defaults (`launchDefaults`) and the create call leaves it to the server.
     @State private var modelTouched = false
     @State private var showPathPicker = false
     @State var creating = false
@@ -113,7 +115,6 @@ struct NewSessionChatView: View {
     /// The folder the draft itself put in (its preselect), for `picksEdited`.
     @State private var offeredCwd = ""
     @State private var offeredHost = ""
-    private let initialMode = NewSessionChatView.draftStart(inDemo: DemoMode.isActive).mode
     /// The new-task sheet's mode, project and Where while the experiment `project_first_start`
     /// is on (`ProjectFirstPage`), and the one it opened on (nil until seeded).
     @State var firstDraft = ProjectFirstDraft()
@@ -131,9 +132,9 @@ struct NewSessionChatView: View {
     /// His words are kept in the draft store; these are not, so a push waits for them.
     private var picksEdited: Bool {
         if projectFirstOn {
-            return firstDraft != firstDraftOffered || mode != initialMode || model != nil || effort != nil || !syncLocal
+            return firstDraft != firstDraftOffered || mode != nil || model != nil || effort != nil || !syncLocal
         }
-        return cwd != offeredCwd || host != offeredHost || mode != initialMode || model != nil || effort != nil
+        return cwd != offeredCwd || host != offeredHost || mode != nil || model != nil || effort != nil
             || !project.isEmpty || !syncLocal
     }
 
@@ -246,6 +247,7 @@ struct NewSessionChatView: View {
             }
         }
         .task { await loadOptions() }
+        .readsLaunchMode(launchModeQuery, into: $launchMode)
         .task {
             // The experiment, read once for the page; then, for the sheet only, the projects'
             // code sources. Today's draft that opened before the read takes its preselect now.
@@ -340,7 +342,7 @@ struct NewSessionChatView: View {
                 }
                 // Where the pills' values come from when the project set them (its
                 // launch defaults), and the engine a phone launch cannot run.
-                if let line = launchDefaults?.line(modeTouched: modeTouched, modelTouched: modelTouched) {
+                if let line = launchDefaults?.line(modeTouched: mode != nil, modelTouched: modelTouched, answer: launchMode) {
                     Label(line, systemImage: "slider.horizontal.3")
                         .font(.caption)
                         .foregroundStyle(.secondary)
@@ -557,15 +559,15 @@ struct NewSessionChatView: View {
 
     private var launchModePill: some View {
         PillChip(
-            text: shownMode.label,
+            text: permission.label ?? ComposerModeModel.placeholderLabel,
             glyph: .chevron,
             state: launchPillState,
             wraps: false,
             rawID: false,
-            menu: Self.modeMenu(selected: shownMode),
+            menu: Self.modeMenu(permission),
             menuID: "launchMode",
             accessibilityID: "newSessionChat.modePill",
-            accessibilityLabel: "Permission mode: \(shownMode.label)\(launchDefaults?.mode != nil && !modeTouched ? ", project default" : "")",
+            accessibilityLabel: "Permission mode: \(permission.label ?? "not known yet")\(launchDefaults?.mode != nil && mode == nil ? ", project default" : "")",
             onSelect: { choice, _ in pick(choice) },
             onPresentedChange: { _, _ in }
         )
@@ -603,14 +605,32 @@ struct NewSessionChatView: View {
     /// Its engine, model and mode for a new task; nil when it sets none, and in Quick chat, whose
     /// ask runs with Walnut's own (the pills then show only what is picked here).
     private var launchDefaults: DraftLaunchDefaults? {
+        projectDefaults?.running(launchMode, modelTouched: modelTouched)
+    }
+    /// The same as the project set them, whatever this start's computer has.
+    private var projectDefaults: DraftLaunchDefaults? {
         if projectFirstOn && firstDraft.mode == .chat { return nil }
-        return tasks?.launchDefaults(launchProject)?.onHost(projectFirstOn ? firstDraft.host : host)
+        return tasks?.launchDefaults(launchProject)
     }
 
-    /// What the pills show: the pick, else the project's default, else the draft's start.
-    var shownMode: NewSessionSheet.PermissionMode {
-        modeTouched ? mode : launchDefaults?.mode ?? mode
+    /// What this start may do: the pick, else the project's default, else what the server says.
+    var permission: DraftPermission {
+        DraftPermission(picked: mode, project: launchDefaults?.mode, server: launchMode, engine: launchEngine)
     }
+    /// The engine this start runs on: the project's, until a Claude model is picked over it.
+    private var launchEngine: String {
+        modelTouched ? "claude" : launchDefaults?.engine ?? "claude"
+    }
+    private var launchModeQuery: LaunchModeQuery {
+        let target = launchTarget
+        if target == .quickChat { return LaunchModeQuery(model: modelTouched ? model : nil, quickChat: true) }
+        // From the project's own defaults, never the answer's: a read cannot change what it asks.
+        let pair = DraftLaunchDefaults.wirePair(picked: model, touched: modelTouched, defaults: projectDefaults)
+        return LaunchModeQuery(
+            host: target?.host ?? "", cwd: target?.cwd ?? "", project: isTaskless ? project : "", taskId: taskId,
+            model: pair.model, namesClaude: pair.namesClaude, fromProject: target?.isProjectStart == true)
+    }
+    /// What the model pill shows: the pick, else the project's default.
     var shownModel: String? {
         modelTouched ? model : launchDefaults?.shownModel ?? model
     }
@@ -620,11 +640,10 @@ struct NewSessionChatView: View {
         case .model(let id):
             model = id.isEmpty ? nil : id
             // The project's own model picked again is still the project's (its engine, its line).
-            modelTouched = !DraftLaunchDefaults.keepsProjectPair(picked: model, defaults: launchDefaults)
+            modelTouched = !DraftLaunchDefaults.keepsProjectPair(picked: model, defaults: projectDefaults)
         case .mode(let raw):
             if let picked = NewSessionSheet.PermissionMode(rawValue: raw) {
                 mode = picked
-                modeTouched = true
             }
         case .effort(let raw):
             effort = raw.isEmpty ? nil : raw
@@ -833,7 +852,7 @@ struct NewSessionChatView: View {
 
     /// Today's draft's preselect (never the sheet's, which seeds its own place).
     private func preselectFolder(_ dirs: [SessionLaunchOptions.Dir]) {
-        guard !projectFirstOn, Self.draftStart(inDemo: DemoMode.isActive).preselectFolder,
+        guard !projectFirstOn, Self.preselectsFolder(inDemo: DemoMode.isActive),
               !didPreselect, cwd.isEmpty, let top = Self.preselectedDir(dirs) else { return }
         cwd = top.cwd
         host = top.host
@@ -842,12 +861,10 @@ struct NewSessionChatView: View {
         didPreselect = true
     }
 
-    /// What a fresh draft opens on. In the demo: no folder picked and the Default
-    /// mode, so a sample chore does not open on a code folder with Bypass (App
-    /// Store gate, r5b). Everywhere else: the first quick chip, and Bypass.
-    static func draftStart(inDemo: Bool) -> (preselectFolder: Bool, mode: NewSessionSheet.PermissionMode) {
-        inDemo ? (false, .default) : (true, .bypass)
-    }
+    /// A fresh draft opens on the first quick chip's folder. In the demo no folder is picked, so
+    /// a sample chore does not open on a code folder (App Store gate, r5b; the demo server's
+    /// starts ask, so the mode is Default there).
+    static func preselectsFolder(inDemo: Bool) -> Bool { !inDemo }
 
     /// The folder a fresh draft opens on: the first quick chip, so the lit chip and
     /// the preselect are one fact; the listing's head only when the row is empty.
@@ -936,7 +953,7 @@ struct NewSessionChatView: View {
             return leaveLaunch(fromComposer: fromComposer)
         }
         let runHost = target.host
-        let wireMode = DraftLaunchDefaults.wireMode(picked: shownMode, touched: modeTouched, defaults: launchDefaults)
+        let permission = permission
         do {
             let launched: SessionLaunched
             switch target {
@@ -949,10 +966,9 @@ struct NewSessionChatView: View {
                     // toolbar entrance) keeps the server's own behaviour: it creates the
                     // task that owns the new session.
                     taskId: taskId,
-                    // bypass is the server default; send nil so an older server
-                    // behaves identically. What the project's launch defaults decide is
-                    // left to the server, which applies and records them.
-                    mode: wireMode,
+                    // Only a pick: what the project's launch defaults or the engine's own
+                    // settings decide is left to the server, which applies and records it.
+                    mode: permission.wire,
                     model: pair.model,
                     effort: effort,
                     // Only for a task-less draft, and only when picked: absent keeps the
@@ -964,12 +980,12 @@ struct NewSessionChatView: View {
             case .project(let pick):
                 // A fresh workspace from the project's code source: the server names the folder.
                 launched = try await api.launchFromProject(
-                    pick, message: wireText, mode: wireMode, model: pair.model, effort: effort,
+                    pick, message: wireText, mode: permission.wire, model: pair.model, effort: effort,
                     syncToProject: syncService != nil && !syncLocal, namesClaude: pair.namesClaude
                 )
             case .quickChat:
                 // An ask of Walnut: no folder, no task of his; the model only when picked here.
-                let asked = try await api.launchQuickChat(message: wireText, model: modelTouched ? model : nil, mode: wireMode)
+                let asked = try await api.launchQuickChat(message: wireText, model: modelTouched ? model : nil, mode: permission.wire)
                 launched = SessionLaunched(sessionId: asked.sessionId, taskId: asked.taskId, title: asked.title)
             }
             // The project's engine issues its own session ids (Codex), or a start from a project
@@ -1022,7 +1038,7 @@ struct NewSessionChatView: View {
             pendingLaunch = nil
             NewSessionLaunchWords.release(draftKey: ContentActionLink.newSessionDraftKey)
             AppLog.info("session", "created session from chat draft", [
-                "sessionId": created.sessionId, "host": runHost, "mode": shownMode.rawValue,
+                "sessionId": created.sessionId, "host": runHost, "mode": permission.mode?.rawValue ?? "not known",
                 "model": shownModel ?? "default",
                 // Logged because "which task owns this session" is the thing that used
                 // to be silently nothing on every draft.
@@ -1042,7 +1058,7 @@ struct NewSessionChatView: View {
                 // paint a working badge on a CLI that hasn't spawned.
                 processStatus: "idle",
                 model: shownModel,
-                mode: shownMode == .bypass ? nil : shownMode.rawValue,
+                mode: permission.mode?.rawValue,
                 startedAt: now,
                 lastActiveAt: now,
                 messageCount: 0,

@@ -48,7 +48,8 @@ final class ProjectLaunchDefaultsUITests: XCTestCase {
         let modePill = element(app, "newSessionChat.modePill")
         let modelPill = element(app, "newSessionChat.modelPill")
         XCTAssertTrue(modePill.waitForExistence(timeout: 10))
-        // Inbox sets none: the global start, no line.
+        // Inbox sets none: the mode the server says its start runs in, no line.
+        XCTAssertTrue(waitToMatch(modePill, NSPredicate(format: "label == %@", "Permission mode: Default"), timeout: 10), modePill.label)
         XCTAssertFalse(modePill.label.contains("project default"), modePill.label)
         XCTAssertFalse(element(app, "newSessionChat.projectDefaults").exists)
         sleep(1)

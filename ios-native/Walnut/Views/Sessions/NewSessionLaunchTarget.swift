@@ -24,6 +24,12 @@ extension NewSessionChatView {
             }
         }
 
+        /// It starts from the project's code source, whose folder the server names.
+        var isProjectStart: Bool {
+            if case .project = self { return true }
+            return false
+        }
+
         /// The project the new task is filed under; nil = the Inbox (or an ask's own).
         var project: String? {
             switch self {

@@ -60,6 +60,13 @@ afterEach(async () => {
   await fs.rm(WALNUT_HOME, { recursive: true, force: true }).catch(() => {});
 });
 
+describe('GET /sessions/launch-mode on a REPLICA', () => {
+  it('says the Mac is away instead of answering with its own settings', async () => {
+    const res = await request(createApp()).get('/api/v1/sessions/launch-mode?cwd=/tmp')
+    expect([res.status, res.body.error.code]).toEqual([503, 'bridge_offline'])
+  })
+})
+
 describe('GET /sessions/launch-options on a REPLICA', () => {
   it('relays to the primary daemon (__local__) and returns its result', async () => {
     const options = {

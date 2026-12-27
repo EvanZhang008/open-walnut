@@ -60,27 +60,45 @@ final class ProjectLaunchDefaultsTests: XCTestCase {
     }
 
     func testLineNamesAnotherEngine() {
-        XCTAssertEqual(defaults(engine: "codex", model: "gpt-5.5", mode: "plan")?.line(modeTouched: false, modelTouched: false),
+        let codex = EngineLaunchMode(engine: "codex", mode: "plan", source: "project")
+        XCTAssertEqual(defaults(engine: "codex", model: "gpt-5.5", mode: "plan")?.line(modeTouched: false, modelTouched: false, answer: codex),
                        "New tasks in Walnut start on Codex in Plan with gpt-5.5 (project defaults).")
         XCTAssertEqual(defaults(engine: "codex", model: nil, mode: "plan")?.line(modeTouched: false, modelTouched: true),
                        "New tasks in Walnut start in Plan (project defaults).",
                        "a model picked here is Claude Code's, so the project's engine is no longer the line's")
     }
 
-    func testAnotherEngineGivesWayOnARemoteHost() {
+    /// The line and the pill say one mode, in the engine's words.
+    func testLineSaysTheModeAsThePillDoes() {
+        let codex = EngineLaunchMode(engine: "codex", mode: "accept", source: "project")
+        let project = defaults(engine: "codex", model: nil, mode: "accept")
+        XCTAssertEqual(project?.line(modeTouched: false, modelTouched: false, answer: codex), "New tasks in Walnut start on Codex in Approve for me (project defaults).")
+        XCTAssertEqual(project?.line(modeTouched: false, modelTouched: false), "New tasks in Walnut start on Codex (project defaults).", "not known yet")
+    }
+
+    func testAnotherEngineGivesWayWhereTheServerStartsClaudeCode() {
         let codex = defaults(engine: "codex", model: "gpt-5.5", mode: "plan")
-        XCTAssertEqual(codex?.onHost(""), codex, "the primary machine runs it")
-        XCTAssertEqual(codex?.onHost("__local__"), codex)
-        let remote = codex?.onHost("clouddev")
+        func says(_ engine: String, mode: String = "plan") -> EngineLaunchMode { .init(engine: engine, mode: mode, source: "project") }
+        XCTAssertEqual(codex?.running(says("codex")), codex, "that computer has it, a remote one too")
+        XCTAssertEqual(codex?.running(nil), codex, "not known yet: the project's own words stand")
+        XCTAssertEqual(codex?.running(says("claude"), modelTouched: true), codex, "a model picked here names Claude Code itself")
+        let remote = codex?.running(says("claude"))
         XCTAssertNil(remote?.engine)
         XCTAssertNil(remote?.shownModel, "never Codex's model on Claude Code")
         XCTAssertEqual(remote?.mode, .plan, "the mode still applies")
         XCTAssertEqual(remote?.line(modeTouched: false, modelTouched: false),
-                       "New tasks in Walnut start in Plan (project defaults). Codex, the default engine of Walnut, runs only on the main computer, so a session on this host starts Claude Code.")
+                       "New tasks in Walnut start in Plan (project defaults). Codex, the default engine of Walnut, is not available on this computer now, so a session here starts Claude Code.")
         let pair = DraftLaunchDefaults.wirePair(picked: nil, touched: false, defaults: remote)
         XCTAssertNil(pair.model)
-        XCTAssertFalse(pair.namesClaude)
-        XCTAssertEqual(defaults()?.onHost("clouddev"), defaults(), "Claude Code runs on every host")
+        XCTAssertTrue(pair.namesClaude, "the start runs what the draft shows")
+    }
+
+    /// The list on the phone may be older than the server, whose project mode is the one applied.
+    func testTheServersProjectModeWinsOverTheListHere() {
+        let cached = defaults(mode: "plan")
+        XCTAssertEqual(cached?.running(.init(mode: "bypass", source: "project")).mode, .bypass)
+        XCTAssertNil(cached?.running(.init(mode: "bypass", source: "settings")).mode, "the project sets none any more")
+        XCTAssertEqual(cached?.running(nil).mode, .plan)
     }
 
     func testEveryEngineHasItsName() {
@@ -125,19 +143,6 @@ final class ProjectLaunchDefaultsTests: XCTestCase {
     }
 
     // MARK: - What the create call sends
-
-    func testUntouchedModeLeavesTheProjectsToTheServer() {
-        XCTAssertNil(DraftLaunchDefaults.wireMode(picked: .accept, touched: false, defaults: defaults()))
-        // No project mode: as before (bypass absent, another start mode named).
-        XCTAssertNil(DraftLaunchDefaults.wireMode(picked: .bypass, touched: false, defaults: nil))
-        XCTAssertEqual(DraftLaunchDefaults.wireMode(picked: .plan, touched: false, defaults: nil), "plan")
-    }
-
-    func testPickedModeIsSentAndBypassOverAProjectModeIsNamed() {
-        XCTAssertEqual(DraftLaunchDefaults.wireMode(picked: .plan, touched: true, defaults: defaults()), "plan")
-        XCTAssertEqual(DraftLaunchDefaults.wireMode(picked: .bypass, touched: true, defaults: defaults()), "bypass")
-        XCTAssertNil(DraftLaunchDefaults.wireMode(picked: .bypass, touched: true, defaults: nil))
-    }
 
     func testUntouchedPairLeavesTheProjectsToTheServer() {
         let pair = DraftLaunchDefaults.wirePair(picked: "sonnet", touched: false, defaults: defaults())

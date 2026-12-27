@@ -315,8 +315,8 @@ struct WalnutAPI {
     /// Create a Claude Code session on the chosen host + path. `host` "" or
     /// nil = the primary box (Mac). `taskId` links the session to an existing
     /// task instead of creating a new one. Empty `message` = spawn idle.
-    /// `mode` = permission mode (bypass/accept/default/plan); nil = server
-    /// default (bypass — same as the web launcher). `model` = a catalog id or a
+    /// `mode` = permission mode (bypass/accept/default/plan); nil = the
+    /// project's mode, else the engine's own (`DraftPermission`). `model` = a catalog id or a
     /// legacy alias; nil (or "default") = the server's own default, so an old
     /// client's behavior is unchanged. `project` files the task the launch creates
     /// (ignored when `taskId` links an existing one); nil = Inbox, the server default.
