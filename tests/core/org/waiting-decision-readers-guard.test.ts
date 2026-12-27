@@ -1,5 +1,5 @@
 /**
- * "What does this card ask him" has one answer, src/core/org/waiting-decision.ts (2026-12-27: a card kept a decision while its
+ * "What does this card ask him" has one answer, src/core/org/kept-served.ts (2026-12-27: a card kept a decision while its
  * agent answered something else there, and a task that waited on it, and the card's own Needs you, said that answer as the
  * question). So a file that takes the question off a card itself fails here:
  *  - it reads the card's stored words as a question (threadAskText), or falls from the card's `ask` to its `reply` or title;
@@ -23,7 +23,7 @@ export function questionReads(rel: string, source: string): number {
 }
 
 const LISTED: Readonly<Record<string, readonly [number, string]>> = {
-  'src/core/org/waiting-decision.ts': [1, 'the one answer'],
+  'src/core/org/kept-served.ts': [1, 'the one answer'],
   'src/core/org/thread-view.ts': [1, 'threadAskText itself: the words of a card as stored'],
   // Each question as its card asks it (askingCard, decisionsAsked), compared or keyed.
   'src/core/org/ask-alike.ts': [1, 'one question compared with another'],
@@ -52,7 +52,7 @@ it('only the listed files read a card\'s stored words as a question', () => {
     if (n) found.set(rel, n)
   }
   const off = [...new Set([...found.keys(), ...Object.keys(LISTED)])].filter((rel) => (found.get(rel) ?? 0) !== (LISTED[rel]?.[0] ?? 0))
-    .map((rel) => `${rel}: ${found.get(rel) ?? 0} reads, ${LISTED[rel]?.[0] ?? 0} listed. What a card asks him is waitingDecision or askingCard (src/core/org/waiting-decision.ts)`)
+    .map((rel) => `${rel}: ${found.get(rel) ?? 0} reads, ${LISTED[rel]?.[0] ?? 0} listed. What a card asks him is waitingDecision or askingCard (src/core/org/kept-served.ts)`)
   expect(off).toEqual([])
 })
 

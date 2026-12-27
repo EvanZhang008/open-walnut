@@ -37,7 +37,7 @@ const READS: Readonly<Record<string, number>> = {
   'src/core/org/undecided-write.ts#keepUndecided': 2,
   'src/core/org/asked-answer.ts#waitingOnCard': 2,
   'src/core/org/asked-answer.ts#chatAnswered': 2,
-  'src/core/org/waiting-decision.ts#asQuestion': 3,
+  'src/core/org/kept-served.ts#asQuestion': 3,
   'src/core/org/kept-served.ts#servedAsking': 2,
   'src/core/org/same-question.ts#placeOf': 2,
   'src/core/org/pressed-question.ts#questionsOf': 3,

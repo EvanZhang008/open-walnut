@@ -38,7 +38,7 @@ import { nameParent, rootOf, WALNUT_PLACES, withBranch, WALNUT_WRITER, type Thre
 import { isGroupThread, layerTree, rootsOf } from './thread-layers-view.js';
 import { threadIdNow, type OrgThread, type ThreadsFile } from './threads-model.js';
 import { holdsHisWords } from './thread-agent-files.js';
-import { waitingDecision } from './waiting-decision.js';
+import { waitingDecision } from './kept-served.js';
 
 /** Walnut's own `via`: only this module writes it, with the key (thread-layers.ts WALNUT_PLACES; tests/core/org/thread-layers-one-level.test.ts). */
 export const AUTO_VIA = 'walnut' as const;

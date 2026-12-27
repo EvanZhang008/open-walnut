@@ -24,7 +24,7 @@ import { askThreadsServed } from './ask-threads.js';
 import { decisionNamedIn, decisionReply } from './thread-answer-facts.js';
 import { validReplies } from './thread-requests.js';
 import { threadAskText } from './thread-view.js';
-import { askingCard, asQuestion } from './waiting-decision.js';
+import { askingCard, asQuestion } from './kept-served.js';
 
 export type DecisionPointer = NonNullable<StatusReport['decision_owner']>;
 /**
@@ -174,7 +174,7 @@ export function askedInstead(owner: Task, rows: readonly OrgThread[], ref: Decis
   return (asksHim(card) ? [card] : filedInstead(served, card)).flatMap(decisionsAsked).map((c) => cardAsk(owner, c));
 }
 
-/** A card as the fold reads a shown ask: the decision that waits on it (waiting-decision.ts), never what its agent said since. */
+/** A card as the fold reads a shown ask: the decision that waits on it (kept-served.ts), never what its agent said since. */
 export function cardAsk(owner: Task, of: OrgThread): PointedAsk {
   const card = askingCard(of) ?? of;
   const id = cardDecisionIdOf(card);

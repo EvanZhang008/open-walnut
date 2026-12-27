@@ -7,7 +7,7 @@
 import { shownAskId } from '../org/ask-id-words.js';
 import { threadAskText } from '../org/thread-view.js';
 import { movedAway, threadIdNow, type OrgThread } from '../org/threads-model.js';
-import { askingCard } from '../org/waiting-decision.js';
+import { askingCard } from '../org/kept-served.js';
 import type { StandingAsk } from './task-record-types.js';
 
 /** What a place asks him under another id in other words; `more`: what he reads under them; `card`: a card filed instead of the marked one (org/card-pointer.ts filedInstead). */

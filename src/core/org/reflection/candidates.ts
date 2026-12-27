@@ -55,7 +55,7 @@ export interface ReflectionThread {
   state?: string; closed?: boolean; reply?: string; replyAt?: string; replySid?: string; updatedAt?: string; options?: CardOption[];
   /** The decision the card asks (minted once per ask), and whether its card shows another's words (a task's ask, a letter, a choice). */
   askId?: string; cardOfOther?: boolean;
-  /** The decision that waits on him there while `reply` says something newer (org/waiting-decision.ts): the card he reads (asRead). */
+  /** The decision that waits on him there while `reply` says something newer (org/kept-served.ts): the card he reads (asRead). */
   kept?: Pick<ReflectionThread, 'reply' | 'replyAt' | 'options' | 'askId'>;
 }
 

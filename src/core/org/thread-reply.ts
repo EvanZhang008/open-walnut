@@ -311,7 +311,7 @@ async function sendRepliesTimed(s: SessionRecord, owner: string, going: Array<{ 
     ? wordsOf(going[0].message, header)
     : going.map((g) => `In thread ${g.thread.id} ${q(g.thread.title)}:\n${follows(g)}${pressedIn(g)}${wordsOf(g.message, header)}`).join('\n\n');
   const { rideLine } = await import('../sessions/status-riding.js');
-  const { waitingDecision } = await import('./waiting-decision.js');
+  const { waitingDecision } = await import('./kept-served.js');
   for (const g of going) {
     if (!g.message.answers?.stale) continue;
     const now = waitingDecision(g.thread)?.ask;

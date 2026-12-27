@@ -1,5 +1,5 @@
 /**
- * Every place that says what a card asks him says the decision that waits on it (src/core/org/waiting-decision.ts), never what its
+ * Every place that says what a card asks him says the decision that waits on it (src/core/org/kept-served.ts), never what its
  * agent said since. 2026-12-27: an agent asked "stop from afar, carry on or not?" on a card, then answered another request there.
  * The card kept the decision, yet a task that waited on it read "Waiting on: the same decision in ...: <the later answer>", and
  * the Needs you of the card's own task said that answer too. Each reader is asked here on one card of that shape (the question put
@@ -18,7 +18,7 @@ import { resolveDecisionOwner } from '../../../src/core/decision-owner.js'
 import { cardAnswerFit } from '../../../src/core/org/card-answer-thread.js'
 import { threadDecisionsOf } from '../../../src/core/org/card-decision.js'
 import { cardAsk, cardPointed, cardsFor, onceAsked, pointerTo, type DecisionPointer } from '../../../src/core/org/card-pointer.js'
-import { asStored, servedAsking } from '../../../src/core/org/kept-served.js'
+import { asStored, servedAsking, waitingDecision } from '../../../src/core/org/kept-served.js'
 import { threadCardText } from '../../../src/core/org/reflection/candidates.js'
 import { threadsFromRecords } from '../../../src/core/org/reflection/inputs.js'
 import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
@@ -27,7 +27,6 @@ import { threadCounts } from '../../../src/core/org/thread-groups.js'
 import { layerCard } from '../../../src/core/org/thread-layers-auto-rules.js'
 import type { OrgThread } from '../../../src/core/org/threads-model.js'
 import { asksDecision } from '../../../src/core/org/undecided.js'
-import { waitingDecision } from '../../../src/core/org/waiting-decision.js'
 import { threadPushContent } from '../../../src/core/push/thread-push.js'
 import { askKey } from '../../../src/core/same-ask.js'
 import { threadItemText } from '../../../src/core/sessions/owed-waits.js'

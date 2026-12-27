@@ -17,7 +17,7 @@ import { tasksByIdOf } from '../task-tree-index.js';
 import type { Task } from '../types.js';
 import type { OrgThread } from '../org/threads-model.js';
 import { asksDecision, keptDecisions } from '../org/undecided.js';
-import { waitingDecision } from '../org/waiting-decision.js';
+import { waitingDecision } from '../org/kept-served.js';
 
 const ITEM_MAX = 300;
 

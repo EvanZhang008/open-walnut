@@ -81,7 +81,7 @@ Two more rules the user set and every part below serves:
   later answer as the question. Every place that says what waits on him (a task's status and its counts, a
   task waiting on the same decision and the key its pointer keeps, a push, what holds a close, the lists of
   open questions agents are checked against, the reflection, `thread_get` and `thread_list`) reads
-  `src/core/org/waiting-decision.ts`: the card's own question in `needs`, else the newest it keeps, which is
+  `src/core/org/kept-served.ts`: the card's own question in `needs`, else the newest it keeps, which is
   the one the card draws first; its words, choices, id and time go together. A task that points at one of two
   decisions of a card follows that one. `thread_get` keeps the stored `state` and `reply` and gives the kept
   question in `ask` and `options`, with `ask_id` and `asked_at` for such a card alone; a question that is over

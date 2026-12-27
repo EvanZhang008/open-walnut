@@ -5,7 +5,7 @@
  * leaves it to that place.
  *
  *  - a card in needs on a node's Threads (openOn): open, here, with the question it asks
- *    (org/waiting-decision.ts; a card with none is known by its title, read by the model only:
+ *    (org/kept-served.ts; a card with none is known by its title, read by the model only:
  *    `byTitle`); a card he snoozed still holds its decision (he put it off, he is not asked it again
  *    elsewhere); never a letter's or a Board choice's card (their own doors hold those), a pointer to
  *    another task's ask or a card holding a task's own question (that task's status is read), or a
@@ -25,7 +25,7 @@ import type { HisAnswer } from './ask-repeat.js';
 import { isSignInCard, shows } from './human-inbox/sign-in-card.js';
 import { cardStillAsks } from './org/card-pointer.js';
 import { snoozedNow } from './org/thread-view.js';
-import { waitingDecision } from './org/waiting-decision.js';
+import { waitingDecision } from './org/kept-served.js';
 import { SAME_ASK_MIN_WORDS, askKey, askWords, sameAskReworded, sameAskText } from './same-ask.js';
 
 /** The id an open ask is known by in the lookup: it has no answered decision yet. */

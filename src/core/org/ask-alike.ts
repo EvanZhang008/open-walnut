@@ -10,7 +10,7 @@ import type { OrgThread } from './threads-model.js';
 import { isDecisionId, sameOwnDecision, type AskMemory, type DecisionWords } from '../ask-decision.js';
 import { threadAskText } from './thread-task-ask.js';
 import { asksDecision, keptDecisions } from './undecided.js';
-import { asQuestion } from './waiting-decision.js';
+import { asQuestion } from './kept-served.js';
 
 /** What of a decision line is compared. */
 export interface DecisionLine { thread?: string; ask?: string; options?: readonly string[]; decision?: string; decisionId?: string }
@@ -40,7 +40,7 @@ export const inNeeds = (t: OrgThread): boolean => t.state === 'needs' && asksHim
 export const asksHim = (t: OrgThread): boolean => !t.closed && !t.movedTo && !t.askOwner && asksDecision(t);
 
 /**
- * `t` once for each decision it waits on him for, as the card that asks that one (waiting-decision.ts): itself in needs, then each
+ * `t` once for each decision it waits on him for, as the card that asks that one (kept-served.ts): itself in needs, then each
  * left open on it, the newest first, as the card draws them (2026-12-26: a card that kept a decision was not known to hold it, so
  * the task's report put the same one there again, and he answered one while the other went on asking). Pure.
  */

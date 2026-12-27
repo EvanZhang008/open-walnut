@@ -15,7 +15,7 @@ import { deliveryOpen, heldOpen } from '../core/org/thread-answer-facts.js'
 import { briefSectionsBlock } from '../core/sessions/brief-structure.js'
 import { requestOn, type ThreadReply } from '../core/org/thread-requests.js'
 import { isOpenerCopy } from '../core/org/thread-message-fields.js'
-import { askBesideReply, waitingDecision } from '../core/org/waiting-decision.js'
+import { askBesideReply, waitingDecision } from '../core/org/kept-served.js'
 import { STATUS5_WORDS, type Status5 } from '../core/org/thread-status5.js'
 import { ANSWER_CEILING_CHARS, CONTENT_MAX_CHARS, cutMark, type OpAnswer } from './answer.js'
 // Note for the coordinator: src/ops/answer-text.ts (the shared short/cut helpers) did not exist when
@@ -165,7 +165,7 @@ export function threadReceipt(t: ThreadLike | undefined): Obj | undefined {
   }
 }
 
-/** The question an agent's read gives beside the card's reply: the decision that waits on the user there (core/org/waiting-decision.ts), or one asked in another task. Never one that is over. */
+/** The question an agent's read gives beside the card's reply: the decision that waits on the user there (core/org/kept-served.ts), or one asked in another task. Never one that is over. */
 const askShown = (t: ThreadLike): string | undefined =>
   askBesideReply(t as OrgThread) ?? (t.askedIn && !t.closed ? t.ask : undefined)
 

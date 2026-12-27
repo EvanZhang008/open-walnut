@@ -7,7 +7,7 @@
 import type { SpokenMessage } from './signals.js';
 import type { ReflectionThread } from './candidates.js';
 import { validReplies } from '../thread-requests.js';
-import { waitingDecision } from '../waiting-decision.js';
+import { waitingDecision } from '../kept-served.js';
 
 /** Each rules part is cut to this, so one judge call stays near its budget whatever the files grow to. */
 export const RULES_PART_MAX = 8000;

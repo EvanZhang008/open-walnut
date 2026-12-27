@@ -18,7 +18,7 @@ import { questionOwed, threadStatus, type Status5Thread } from './thread-status5
 import { statusReads } from './reads-nothing.js';
 import type { ThreadEntered } from './thread-entered.js';
 import { asksDecision, type AskingThread } from './undecided.js';
-import { waitingDecision } from './waiting-decision.js';
+import { waitingDecision } from './kept-served.js';
 
 // The web reads a thread he acknowledged at work (isKnown) through this module (@open-walnut/thread-groups), the one it groups by.
 // It reads which items a thread holds here too (thread-holds.ts), the server's rule for the same.

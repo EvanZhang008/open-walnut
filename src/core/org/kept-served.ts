@@ -8,10 +8,13 @@
  * The web tells the two apart (the agent's newer words keep a box and an Acknowledge of their own), so a page's answer carries
  * what is stored under `storedAs`, and the web's door reads the card by it (web/src/api/org-threads.ts asStored). Pure, browser-safe.
  */
+import { shownAskId, withAskId } from './ask-id-words.js';
 import { choicesIn, choicesOf } from './thread-ask-choices.js';
 import { markOf, type HeldKind } from './held-marks.js';
 import { itemAsked } from './thread-picked.js';
 import { askStands, isPointerThread, type ThreadReply } from './thread-requests.js';
+import type { OrgThread } from './thread-types.js';
+import { threadAskText } from './thread-view.js';
 
 /** `r` asks him now: it stands (askStands), and is not an earlier wording of it. Asked again under one id, only the last wording waits, as standingAsk has it. Pure. */
 export const asksNow = (r: ThreadReply, beside: readonly ThreadReply[], t: object): boolean => askStands(r, t as Parameters<typeof askStands>[1]) && !beside.some((x) => x !== r && x.kind === 'ask' && x.askId === r.askId && x.at > r.at);
@@ -39,7 +42,7 @@ export const keepsItem = (t: object, kind: HeldKind): boolean => keptQuestion(t)
 export type StoredAs = Record<string, unknown>;
 
 type Kept = NonNullable<ReturnType<typeof keptQuestion>>;
-/** The question `t` keeps that asks him now: what it is served as, and what every other place says waits on it (waiting-decision.ts). While the agent has words of his to read (`working`) it is the agent's move, as stored: only a decision marked as left open (undecided.ts) still asks him then. Pure. */
+/** The question `t` keeps that asks him now: what it is served as, and what every other place says waits on it (waitingDecision, below). While the agent has words of his to read (`working`) it is the agent's move, as stored: only a decision marked as left open (undecided.ts) still asks him then. Pure. */
 export function keptAsked(t: object): Kept | undefined {
   const kept = keptQuestion(t as Card);
   return kept && (kept.r.undecided || (t as Card).state !== 'working') && (kept.r.ask?.trim() || kept.r.text.trim()) ? kept : undefined;
@@ -90,4 +93,62 @@ export function onThreads<B>(body: B, f: (t: object) => object): B {
   const thread = one(b.thread), threads = Array.isArray(b.threads) ? b.threads.map(one) : b.threads;
   const same = thread === b.thread && (!Array.isArray(threads) || threads.every((t, i) => t === (b.threads as unknown[])[i]));
   return same ? body : { ...body, ...(b.thread !== undefined ? { thread } : {}), ...(b.threads !== undefined ? { threads } : {}) };
+}
+
+/*
+ * The decision that waits on a card: the one answer to "what does this card ask him", for every place that says it (his Needs you
+ * and its counts, a task that waits on the same decision, a push, the lists agents read, the reflection).
+ *
+ * 2026-12-27: an agent put a decision on a card, then answered another request there. The decision stayed his, but stored the card
+ * says that later answer (`reply`), and each reader of the stored card took it for the question: "Waiting on: the same decision in
+ * ...: <the later answer>". So no reader takes the question off a card's `ask`, `reply`, `options` or `needsAt` itself
+ * (tests/core/org/waiting-decision-readers-guard.test.ts): it is the card's own while it waits (needs), else the question it keeps,
+ * the newest of several, which the card draws first (keptAsked).
+ */
+
+/** `t` as the card that asks the question `r` it keeps, in the shape of a card in needs: that one's words, choices, time and id, an id given by likeness of words marked as the card marks its own. Never stored. Pure. */
+export function asQuestion(t: OrgThread, r: ThreadReply, choices = choicesAsked(t, { r })): OrgThread {
+  const { askId: own, askIdByWords: mark, ...card } = t;
+  const as: OrgThread = {
+    ...card, state: 'needs', ask: r.ask?.trim() || undefined, reply: r.text.trim() || undefined, replyAt: r.at, needsAt: r.at,
+    options: choices.map((c, i) => ({ ...c, id: c.id ?? String(i + 1) })),
+  };
+  if (!r.askId) return as;
+  return r.askIdAlike ? withAskId(as, r.askId, 'words') : { ...as, askId: r.askId, ...(mark && r.askId === own ? { askIdByWords: mark } : {}) };
+}
+
+/** `t` as it asks him the decision that waits on it: itself in needs, else as the question it keeps. Undefined: it asks nothing. Pure. */
+export function askingCard(t: OrgThread): OrgThread | undefined {
+  if (t.closed) return undefined;
+  if (t.state === 'needs') return t;
+  const kept = keptAsked(t);
+  return kept && asQuestion(t, kept.r, choicesAsked(t, kept));
+}
+
+export interface WaitingDecision {
+  /** The question in one line: its own line, else its words' first sentence. Null: it was put with neither (its title names it). */
+  ask: string | null;
+  /** The words it was put with. */
+  words?: string;
+  options: NonNullable<OrgThread['options']>;
+  /** Its decision id; none when likeness of words gave it (ask-id-words.ts shownAskId). */
+  id?: string;
+  /** When it was put before him. */
+  at?: string;
+  /** The card's own `reply` says something newer than this question. */
+  kept: boolean;
+}
+
+/** The decision that waits on him on `t`. Pure. */
+export function waitingDecision(t: object): WaitingDecision | undefined {
+  const as = askingCard(t as OrgThread), id = as && shownAskId(as);
+  return as && {
+    ask: threadAskText(as), ...(as.reply ? { words: as.reply } : {}), options: as.options ?? [], ...(id ? { id } : {}), ...(as.needsAt ? { at: as.needsAt } : {}), kept: as !== t,
+  };
+}
+
+/** The question that waits on `t`, for a text that also gives the card's stored `reply`: of one it keeps, its words, which that reply does not say; else the line the card holds, if any. Undefined: none waits, or the reply is the question. Pure. */
+export function askBesideReply(t: Pick<OrgThread, 'state' | 'ask'>): string | undefined {
+  const d = waitingDecision(t);
+  return (d?.kept ? d.ask : d && t.ask) || undefined;
 }

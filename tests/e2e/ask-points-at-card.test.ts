@@ -18,6 +18,7 @@ import fs from 'node:fs/promises'
 import type { AddressInfo } from 'node:net'
 import { createMockConstants } from '../helpers/mock-constants.js'
 import { mockLocalDaemonReader } from '../helpers/mock-local-daemon-reader.js'
+import { LIVE_THREADS_FLAGS } from '../helpers/live-threads-flags.js'
 
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-ask-points-at-card-e2e'))
 vi.mock('../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader())
@@ -724,5 +725,43 @@ describe('only his answer to the pointed decision tells the subtask', () => {
     expect(sentTo(s.sid)).toHaveLength(1)
     expect(sentTo(s.sid)[0]!.text).toContain('Keypad.')
     expect(sentTo(s.sid)[0]!.text).not.toContain('hunter2')
+  })
+})
+
+/** 2026-12-27: the lead asked on its card, then answered another request there. The card kept the decision (org/undecided.ts), and both statuses said that later answer as the question. */
+describe('the lead answers something else on the card that asks', () => {
+  const Q = 'Stop the pump from afar, carry on or not?', LATER = 'The seed list is sorted by month now.', ID = 'th-0a5ced000001'
+  // A kept decision counts for him with the switches production has on; last here, for the file's other cases run without them.
+  beforeAll(() => setSwitches({ ...LIVE_THREADS_FLAGS }))
+  /** That card after the write: its question kept under its message, the later answer as its summary. */
+  const kept = (c: OrgThread): Partial<OrgThread> => ({
+    state: 'working', ask: undefined, reply: LATER, replyAt: ago(2), messages: [{ id: 'tm-0a5ced000001', at: ago(32), text: 'How is the pump?', via: 'chat', req: 1, round: 'A', replies: [
+      { name: 'A1', id: 'rp-0a5ced000001', at: c.needsAt!, filedAt: c.needsAt!, kind: 'ask', text: `${Q} The hose is loose.`, from: 'ask', askId: c.askId, options: ['Carry on', 'Not now'], undecided: true, keptOpen: ago(2) },
+    ] }] as unknown as OrgThread['messages'],
+  })
+
+  it('the task that waits on it, the lead and thread_get go on naming the decision', async () => {
+    const [before, after] = [await subtask('Fix the hose'), await subtask('Fill the tank')]
+    const c = { ...card(lead, ID, 'ask-pump01', Q, []), ask: undefined, reply: `${Q} The hose is loose.`, options: [{ id: '1', label: 'Carry on' }, { id: '2', label: 'Not now' }] } as OrgThread
+    // The lead's one card: its Needs you names the newest that waits.
+    await writeThreadsFor(lead, (cur) => ({ file: { ...cur, threads: [c] }, out: null, changed: { kind: 'updated', threadId: ID } }))
+    expect((await pointAt(before, ID)).status).toBe(200)
+    await changeCard(lead, ID, kept(c))
+    // One points there only now: the key it keeps is the decision's too.
+    expect((await pointAt(after, ID)).status).toBe(200)
+    for (const s of [before, after]) {
+      await pointsAt(s, ID)
+      const t = await getTask(s.id)
+      expect(t.user_status?.sameAsk?.ask, s.title).toBe(Q)
+      expect(t.user_status?.waitingOn, s.title).toContain(Q)
+      expect(t.user_status?.waitingOn, s.title).not.toContain(LATER)
+      expect(t.status_report?.decision_owner).toMatchObject({ decisionId: 'ask-pump01', askKey: askKey(Q) })
+    }
+    expect((await getTask(lead)).user_status?.threads).toMatchObject({ id: ID, ask: Q })
+    const read = JSON.parse((await call('GET', `/api/v1/tasks/${lead}/threads?ids=${ID}&rows=lean`, undefined, before.sid)).text)
+    expect(read.threads[0]).toMatchObject({ id: ID, ask: Q, reply: LATER })
+    await changeCard(lead, ID, { closed: closedMark() })
+    await settle()
+    expect((await getTask(lead)).user_status?.threads?.id).not.toBe(ID)
   })
 })
