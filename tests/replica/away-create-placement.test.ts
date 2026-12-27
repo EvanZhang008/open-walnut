@@ -212,6 +212,7 @@ describe('what a create says about outside services', () => {
     const parents: Record<string, Partial<TaskRow>> = {
       'mlocal-0001': { source: 'local', sync_hold: { state: 'chosen' } }, 'mlead-0001': { source: 'local', org_role: 'lead' },
       'msynced-0001': { source: 'tracker' }, 'mchecking-0001': { source: 'local', sync_hold: { state: 'checking' } },
+      'munseen-0001': {},
     }
     for (const [id, extra] of Object.entries(parents)) r.copy.set(id, { id, title: 'Parent', phase: 'TODO', project: 'Marina', ...extra } as TaskRow)
     const under = async (parent_task_id: string, project: string) => {
@@ -224,5 +225,9 @@ describe('what a create says about outside services', () => {
     expect(await under('mlead-0001', 'Marina')).toBe('not local')
     expect(await under('msynced-0001', 'Marina')).toBe('not local')
     expect(await under('mchecking-0001', 'Marina')).toBe('no word')
+    // A copy that does not carry the parent's source (a host that keeps no full copy), and a parent made away: this host cannot know.
+    expect(await under('munseen-0001', 'Marina')).toBe('no word')
+    await r.port.taskCreate(r.write(), PHONE, { title: 'Made away', project: 'Marina' }, { localOnly: true })
+    expect(await under(r.records().at(-1).taskId, 'Marina')).toBe('no word')
   })
 })

@@ -341,13 +341,17 @@ export function createWritePort(deps: WritePortDeps): WritePort {
   /**
    * What a create that asked for nothing says about outside services. A subtask filed in its parent's
    * project takes the parent's choice (task-manager.ts addTask parentHere), as this host shows it now: the
-   * parent can be gone or moved by the drain. One still being checked says nothing, and the leader decides.
+   * parent can be gone or moved by the drain. One still being checked, or whose choice this host cannot see, says
+   * nothing, and the leader decides.
    */
   async function asItsParent(placement: { parentTaskId?: string; project?: string; inheritedProject?: string }): Promise<{ local_only?: true; not_local?: true }> {
-    const parent = placement.parentTaskId ? await deps.task(placement.parentTaskId) : null
+    if (!placement.parentTaskId) return { not_local: true }
+    const parent = await deps.task(placement.parentTaskId)
     const project = (v: unknown) => projectOrInbox(typeof v === 'string' ? v : undefined).trim().toLowerCase()
     const named = placement.project ?? placement.inheritedProject
-    if (parent?.source !== 'local' || parent.org_role === 'lead' || (named !== undefined && project(named) !== project(parent.project))) return { not_local: true }
+    // No copy of it, one without its source (a host that keeps no full copy), or one made away and not taken yet.
+    if (typeof parent?.source !== 'string') return {}
+    if (parent.source !== 'local' || parent.org_role === 'lead' || (named !== undefined && project(named) !== project(parent.project))) return { not_local: true }
     const state = (parent.sync_hold as { state?: string } | undefined)?.state
     return state === 'checking' || state === 'unjudged' ? {} : { local_only: true }
   }
