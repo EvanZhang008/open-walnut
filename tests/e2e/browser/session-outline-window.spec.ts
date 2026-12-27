@@ -299,6 +299,42 @@ test.describe('Outline over a lazy tail', () => {
     })
     expect(res.ok(), await res.text()).toBe(true)
   }
+
+  // Which folds hold a row was read off the folds drawn so far, before the row's own was: a jump to a step never drawn
+  // opened nothing, waited, and said "Couldn't show this message in the chat."; the second press went there.
+  test('a pin on a step in a fold never drawn yet: one press opens the fold and goes there, and he may shut it', async ({ page, request }) => {
+    const rows: Message[] = Array.from({ length: 40 }, (_, n) => [
+      { role: 'user', text: `fold question ${n}`, msgId: `fold-u-${n}` },
+      ...[0, 1].map((k) => ({ role: 'assistant', text: `fold step ${n}.${k}`, msgId: `fold-s-${n}-${k}` })),
+      { role: 'assistant', text: `fold answer ${n}\n\n${LONG}`, msgId: `fold-a-${n}` },
+    ]).flat().map((m, i) => ({ ...m, timestamp: at(i) }))
+    await serve(page, () => rows)
+    await pin(request, 'fold-s-5-1')
+    await page.goto('/')
+    const panel = await openSession(page, 'fold answer 39')
+    const history = panel.locator('.session-history')
+    await atRest(history)
+    const step = history.locator('[data-message-id="fold-s-5-1"]')
+    await expect(history.locator('[data-message-id="fold-a-5"]'), 'its turn is not drawn').toHaveCount(0)
+
+    await openOutline(panel.locator('.session-toc'))
+    await panel.locator('.session-toc-item').first().click()
+    await expect(step).toBeInViewport({ timeout: 20_000 })
+    await atRest(history)
+    await expect(step).toBeInViewport()
+    await expect(page.locator('.thread-toast')).toHaveCount(0)
+
+    // Asked for by that jump alone: shut by him, no later draw of the chat opens it again.
+    const fold = history.locator('[data-testid="turn-fold"]', { has: page.locator('[data-message-id="fold-s-5-1"]') })
+    await fold.locator(':scope > .tool-run-toggle').click()
+    await expect(step).toHaveCount(0)
+    await openOutline(panel.locator('.session-toc'))
+    await panel.locator('.session-toc-back').click()
+    await expect(history.locator('[data-message-id="fold-a-39"]')).toBeInViewport({ timeout: 20_000 })
+    await atRest(history)
+    await expect(step).toHaveCount(0)
+  })
+
   /** Where the call's line is in the box, px from its top. */
   const topOf = (call: Locator) => call.evaluate((el) => el.getBoundingClientRect().top - el.closest('.session-history')!.getBoundingClientRect().top)
   /** Up into the middle of the calls: only calls on screen, no row with a message id. Then the outline opens. */

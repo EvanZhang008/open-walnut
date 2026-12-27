@@ -24,9 +24,8 @@ const listeners = new Set<() => void>();
 const subscribe = (fn: () => void) => { listeners.add(fn); return () => { listeners.delete(fn); }; };
 const notify = () => { for (const fn of listeners) fn(); };
 
-/** Open one fold (no-op when it is open). */
+/** Open one fold, and tell every row of it. */
 export function openTurnFold(key: string): void {
-  if (opened.has(key)) return;
   opened.add(key);
   notify();
 }

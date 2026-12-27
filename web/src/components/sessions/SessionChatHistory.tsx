@@ -114,6 +114,7 @@ import { isSidePage, useTreeHalf } from './tree-half-context';
 import { placeKeyOf, readerPlaceKey } from './reading-place';
 import { useReadingPlace } from './useReadingPlace';
 import { useJumpBack } from './useJumpBack';
+import { useUnfoldRow } from './useUnfoldRow';
 import { toldAsHeld, useLineAnchor } from './useLineAnchor';
 import { watchStill } from '@/utils/still-watch';
 import { useRowLinesAsk, useTurnWroteRefresh } from './useTurnWroteRefresh';
@@ -126,7 +127,7 @@ import { saidByVoice, useReadAloud } from '../../voice/read-aloud-rows';
 import { chunkByKind, EMPTY_STEP_GROUP, foldsAsOne, leadingStepGroup, settleWords, stepGroups, type StepGroup, type StepKind } from './stream-step-groups';
 import { GROUPABLE_TOOLS, isOutboundSendCall } from '@/stream/tool-merge';
 import { isEnvelopeOnly, parseSessionEnvelopes, saidAloudOnly, type EnvelopeSegment } from '@open-walnut/history-session-envelope';
-import { NoActionMark, ProcessFoldRow, ReaderOpenedFolds, carryTurnFold, drawnFoldBody, foldIsOpen, openTurnFold, openTurnFoldAsDrawn, turnFoldKey, wordsFoldKey } from './TurnFolds';
+import { NoActionMark, ProcessFoldRow, ReaderOpenedFolds, carryTurnFold, drawnFoldBody, foldIsOpen, openTurnFoldAsDrawn, turnFoldKey, wordsFoldKey } from './TurnFolds';
 import { RowDisclosureScope, disclosureIds, rowIsOpen, rowsOpened } from './row-disclosure';
 import { noteLiveRow, takesOpenedRow, type LiveRows } from './opened-live-rows';
 import { useKeepEqual } from '@/utils/keep-equal';
@@ -2107,22 +2108,17 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
     (rowId: string | undefined): string => rowThreadInfo(rowId)?.key ?? ROOT_THREAD_KEY,
     [rowThreadInfo],
   );
-  /** Row id → the process / no-action fold it renders inside, filled as rows render. */
-  // Row id → the folds it sits in (a step can sit in a process fold inside a turn's fold).
-  const turnFoldOfRow = useRef(new Map<string, Set<string>>());
-  const markFolded = (rowId: string, key: string) => {
-    const keys = turnFoldOfRow.current.get(rowId);
-    if (keys) keys.add(key); else turnFoldOfRow.current.set(rowId, new Set([key]));
-  };
+  /** The folds a row asked for sits in (a step can sit in a process fold inside a turn's fold) open as they are drawn. */
+  const { ask: unfoldRow, holds: foldHolds } = useUnfoldRow();
   /** A jump into a folded question's turns shows them first (the row has to be there to land on). */
-  const revealFolded = useCallback((rowId: string) => {
+  const revealFolded = useCallback((rowId: string, jump: JumpLanding | null) => {
     // A row inside a closed process or no-action fold is not rendered either.
-    for (const key of turnFoldOfRow.current.get(rowId) ?? []) openTurnFold(key);
+    unfoldRow(rowId, jump);
     const key = rowThreadKey(rowId);
     if (!convMode || key === ROOT_THREAD_KEY) return;
     const group = foldGroupOf(threadTree, key);
     setFoldOverrides((m) => (m.get(group) === true ? m : new Map(m).set(group, true)));
-  }, [convMode, rowThreadKey, threadTree]);
+  }, [convMode, rowThreadKey, threadTree, unfoldRow]);
 
   // ── Stack: which page is on screen ─────────────────────────────────────────
   // The stack (useThreadStack, owned by the panel) says which page is on screen;
@@ -2518,7 +2514,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
     }
     // The window moves to the row, from the turn's start (render-window.ts `bound`).
     showRows(from, index);
-    revealFolded(msgId);
+    revealFolded(msgId, jump);
     if (opts?.quiet) {
       lastUserInput.current = Date.now();
       landed();
@@ -6056,14 +6052,14 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
     const m = (part as Extract<HistoryPart, { kind: 'msg' }>).m;
     const rowId = m.msgId ?? m.walnutMessageId;
     const key = wordsFoldKey(rowId ?? idOf(part));
-    if (rowId) markFolded(rowId, key);
+    if (rowId) foldHolds(rowId, key);
     return <FoldedWordsRow key={`words-${idOf(part)}`} foldKey={key} text={m.text ?? ''}>{renderHistoryPart(part)}</FoldedWordsRow>;
   };
   const markAll = (items: readonly Item[], key: string) => {
     for (const { part } of items) {
       // A jump to the words of a row lands on them, never opens the fold its calls are in.
       if (part.kind === 'msg' && part.toolsAfter) continue;
-      for (const m of rowsOf(part)) { const id = m.msgId ?? m.walnutMessageId; if (id) markFolded(id, key); }
+      for (const m of rowsOf(part)) { const id = m.msgId ?? m.walnutMessageId; if (id) foldHolds(id, key); }
     }
   };
   /** One row as it renders on its own; a row an Asked-from list follows hangs the list. */
