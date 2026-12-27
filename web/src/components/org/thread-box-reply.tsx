@@ -79,7 +79,7 @@ export interface BoxReplyTo {
 export function replyFromBox(leave: CardLeave, t: OrgThread, b: Box & AsBegun, text: string, send: (box?: ThreadBox) => Promise<boolean>): Promise<boolean> {
   const ref = boxReplyRef(t, b);
   return ref
-    ? leave.boxWords({ re: ref.re, ...(ref.replies ? { replies: ref.replies } : {}), seen: readsNone(ref) || (ref.at === undefined && !ref.replies?.length) ? null : b.ack, key: b.key }, text, () => send(ref))
+    ? leave.boxWords({ re: ref.re, ...(ref.replies ? { replies: ref.replies } : {}), ...(ref.reply ? { reply: ref.reply } : {}), seen: readsNone(ref) || (ref.at === undefined && !ref.replies?.length) ? null : b.ack, key: b.key }, text, () => send(ref))
     : leave.words('follow-up', text, () => send());
 }
 

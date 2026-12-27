@@ -56,8 +56,13 @@ export function headsOf(messages: readonly AskedMessage[]): ReadonlyMap<string, 
   return out;
 }
 
-/** Where he typed a message: the box and the replies of it he named. */
-interface TypedIn { re?: string; reReplies?: readonly string[]; replyTo?: { id: string } }
+/**
+ * Where he typed a message: the box and the replies of it he named, by name or (`pressedReply`) by the id in `replyTo`. A
+ * `replyTo` with no such mark is what the server took his words for a reply to, never what he chose (ThreadMessage.pressedReply).
+ */
+interface TypedIn { re?: string; reReplies?: readonly string[]; replyTo?: { id: string }; pressedReply?: true }
+/** The id of the reply he chose. Pure. */
+const pressedOn = (m: TypedIn): string | undefined => (m.pressedReply ? m.replyTo?.id : undefined);
 /** What a message keeps of the question he wrote it on (ThreadMessage.onQuestion; `answers`: the id his send named), and the questions put to him under it. */
 interface WithAsks extends AskedMessage, TypedIn {
   at?: string;
@@ -103,10 +108,12 @@ const repliedUnder = (messages: readonly WithAsks[], m: WithAsks): string | unde
  * The words of the agent's that `m` is a reply to, where they answer none of his (ThreadReply.noAnswer): the store keeps them under a
  * message of his, a place only, and the card draws them as an item of their own. What he types on that item, or at the card's foot
  * under it, is in no Request of his (2026-12-27: it was filed in the Request of that message, so two questions he had put in two
- * places were one that waited, and words that named neither answered both). Pure.
+ * places were one that waited, and words that named neither answered both). By what he chose alone: a line from the Reply of the
+ * question they are kept under names only that question, and the server takes it for a reply to the newest words there, these
+ * (2026-12-27: read as his choice, his next line there got a number of its own). Pure.
  */
 const onKeptWords = (messages: readonly WithAsks[], m: WithAsks): string | undefined => {
-  const to = m.replyTo?.id, names = to ? [] : named(m), box = names.length ? messages.find((x) => x.id === m.re) : undefined;
+  const to = pressedOn(m), names = to ? [] : named(m), box = names.length ? messages.find((x) => x.id === m.re) : undefined;
   const its = (x: WithAsks): boolean => x === box || (box?.req !== undefined && x.req === box.req && x.reqNode === box.reqNode);
   if (!to && !box) return undefined;
   const on = messages.flatMap((x) => (x.id === m.id || (!to && !its(x)) ? [] : (x.replies ?? []).filter((r) => (to ? r.id === to : names.includes(r.name ?? '')))));

@@ -54,21 +54,35 @@ const boxesOf = (t: Raw): string[][] => requestGroups(t as never).map((g) => [..
 const without = (boxes: string[][], less: readonly string[]): string[][] => boxes.map((b) => b.filter((id) => !less.includes(id))).filter((b) => b.length).sort((a, b) => a[0]!.localeCompare(b[0]!))
 const kept = (t: Raw): Array<{ m: Raw; r: Raw }> => t.messages.flatMap((m: Raw) => (m.replies ?? []).filter((r: Raw) => r.noAnswer).map((r: Raw) => ({ m, r })))
 
-/** What his send names, as the page has it: a box of his by its last reply, the item of words that name none, or no box. */
+/** What his send names, as the page has it: a box of his by its last reply, the item of words that name none (by name and id, or from a chat card by id alone), a box alone, or no box. */
 type On = { re: string; reReplies?: string[]; reReply?: { id: string } } | null
-async function his(text: string, on: On): Promise<string> {
-  const now = tick(), before = await thread()
-  const drawn = on && heardOn(before as never, undefined, text, now, { re: on.re, ...(on.reReplies ? { replies: on.reReplies } : {}), seen: null }) as unknown as Raw
-  const { message } = await fileThreadMessage(N, { text, at: now, via: 'follow-up', threadId: ID, sid: SID, ...on } as never)
-  const after = await thread(), id = (message as Raw).id as string
-  expect(without(boxesOf(after), [id]), `"${text}" moves no other`).toEqual(boxesOf(before))
-  if (drawn) {
-    // As the page draws it at his press, before the server has it, and as it is after a reload.
-    const guess = drawn.messages.at(-1).id as string, mates = (t: Raw, x: string) => boxesOf(t).find((b) => b.includes(x))!.filter((y) => y !== x)
-    expect(mates(drawn, guess), `"${text}" at his press`).toEqual(mates(after, id))
-  }
-  return id
+/** `on` as the page's own drawing takes it. */
+const heard = (on: NonNullable<On>) => ({ re: on.re, ...(on.reReplies ? { replies: on.reReplies } : {}), ...(on.reReply ? { reply: on.reReply.id } : {}), seen: null })
+const file = async (text: string, now: string, on: On): Promise<string> => ((await fileThreadMessage(N, { text, at: now, via: 'follow-up', threadId: ID, sid: SID, ...on } as never)).message as Raw).id
+/** Which messages share a number, the ids `named` names said by those names. */
+const numbersOf = (t: Raw, named: ReadonlyMap<string, string> = new Map()): string[][] => {
+  const by = new Map<string, string[]>()
+  for (const m of t.messages) if (m.req !== undefined) by.set(`${m.reqNode ?? ''}#${m.req}`, [...(by.get(`${m.reqNode ?? ''}#${m.req}`) ?? []), named.get(m.id) ?? m.id])
+  return [...by.values()].map((ids) => ids.sort()).sort((a, b) => a[0]!.localeCompare(b[0]!))
 }
+/** He sends `texts` one after another from one field, each before the server has answered the one before it. Their ids. */
+async function quick(texts: readonly string[], on: On): Promise<string[]> {
+  const before = await thread(), times: string[] = []
+  let drawn = before
+  for (const text of texts) { times.push(tick()); if (on) drawn = heardOn(drawn as never, undefined, text, times.at(-1), heard(on)) as unknown as Raw }
+  const ids: string[] = []
+  for (const [i, text] of texts.entries()) ids.push(await file(text, times[i]!, on))
+  const after = await thread()
+  expect(without(boxesOf(after), ids), `"${texts}" moves no other`).toEqual(boxesOf(before))
+  if (on) {
+    // As the page draws them from his press on, before the server has them, and as they are after a reload.
+    const names = new Map(drawn.messages.slice(-ids.length).map((m: Raw, i: number) => [m.id, ids[i]!] as const)), mates = (boxes: string[][]) => ids.map((id) => boxes.find((b) => b.includes(id))!)
+    expect(mates(boxesOf({ ...drawn, messages: drawn.messages.map((m: Raw) => ({ ...m, id: names.get(m.id) ?? m.id })) })), `"${texts}" at his press`).toEqual(mates(boxesOf(after)))
+    expect(mates(numbersOf(drawn, names as never)), `"${texts}" by number at his press`).toEqual(mates(numbersOf(after)))
+  }
+  return ids
+}
+const his = async (text: string, on: On): Promise<string> => (await quick([text], on))[0]!
 
 const DOORS = ['thread_update', 'line', 'turn end'] as const
 type Door = (typeof DOORS)[number]
@@ -77,9 +91,10 @@ let ended = ''
 /** The agent says `text` by `door`, naming the requests `reqs`; it had read all he wrote. A thread_update names none, and `fresh` says its turn was on a message of his. */
 async function says(door: Door, text: string, reqs: number[], fresh = false): Promise<void> {
   const readTo = new Date(clock).toISOString(), after = ended || at(30), now = tick()
-  ended = now
   const base = { state: 'answered', reply: text }
+  // Said while its turn goes on: that turn ends later, and is on what he wrote before these words too.
   if (door === 'thread_update' && !reqs.length) { await patchThread(N, ID, base as never, BY, SRC, { author: true, readTo } as never); return }
+  ended = now
   const said = [{ thread: ID, kind: 'answer', readTo, ...(reqs.length ? { reqs } : door === 'line' || !fresh ? { answeredNone: true } : {}) }] as never, saidOut: Raw[] = []
   await patchThread(N, ID, { ...base, reply_is: 'reply' } as never, BY, SRC, { author: true, line: true, said, saidOut: saidOut as never })
   if (door !== 'turn end') return
@@ -104,7 +119,38 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
   const reqOf = async (id: string): Promise<number> => (await thread()).messages.find((m: Raw) => m.id === id).req
   /** On the words that name none, as his Reply there and the card's own field under it name them. */
   const onKept = ({ m, r }: { m: Raw; r: Raw }): On => ({ re: m.id, reReplies: [r.name], reReply: { id: r.id } })
+  /** The same words from their card in the chat, which knows the reply by its id alone. */
+  const onKeptById = ({ m, r }: { m: Raw; r: Raw }): On => ({ re: m.id, reReply: { id: r.id } })
   const inBox = (n: number): On => ({ re: tm(n), reReply: { id: rp(n) } })
+  /** A box whose reply the page names too (`#5 A3`, thread-card-boxes-model.ts boxRefOf). */
+  const inBoxByName = (n: number): On => ({ re: tm(n), reReplies: [`${String.fromCharCode(64 + n)}1`], reReply: { id: rp(n) } })
+  const numbers = async (ids: readonly string[]): Promise<number[]> => Promise.all(ids.map(reqOf))
+  /** Two questions wait, and words that name neither are kept under the newer one. */
+  const twoWait = async (): Promise<{ valve: string; m: Raw; r: Raw }> => {
+    await his('Which shelf was wet?', inBox(1))
+    const valve = await his('Is the valve warm?', inBox(2))
+    await says('line', 'The lower shelf was wet, the upper one stayed dry all along.', [])
+    const [k] = kept(await thread())
+    expect(k!.m.id).toBe(valve)
+    return { valve, ...k! }
+  }
+
+  it.each([['one after the other', false], ['the second before the first is filed', true]] as const)('two lines from the Reply of a question that waits, words that name none kept under it, are one there: %s', async (_how, both) => {
+    const { valve } = await twoWait(), on: On = { re: valve }, says2 = ['I mean the red valve.', 'The one by the door.']
+    const ids = both ? await quick(says2, on) : [await his(says2[0]!, on), await his(says2[1]!, on)]
+    const [a, b] = await numbers(ids)
+    expect(a).toBe(b)
+    expect(boxesOf(await thread()).find((x) => x.includes(valve))).toEqual(expect.arrayContaining([valve, ...ids]))
+  })
+  it.each([['by name and id', onKept], ['from their chat card, by id alone', onKeptById]] as const)('after a line in that Reply, one on the kept words %s is in no Request of his', async (_how, on) => {
+    const { valve, m, r } = await twoWait()
+    const line = await his('I mean the red valve.', { re: valve }), tap = await his('Is the tap by the wall shut?', on({ m, r }))
+    expect(boxesOf(await thread()).find((b) => b.includes(tap))).toEqual([tap])
+    // Two more on that item are one with it, and the Reply of the question still takes its own.
+    const [more] = await quick(['The one with the blue tag.'], on({ m, r })), back = await his('It is by the door.', { re: valve }), box = boxesOf(await thread())
+    expect(box.find((b) => b.includes(tap))).toEqual([tap, more].sort())
+    expect(box.find((b) => b.includes(valve))).toEqual(expect.arrayContaining([valve, line, back]))
+  })
 
   it.each(['thread_update', 'line'] as const)('the walk of 2026-12-27: a line at the foot under words that named none, a Reply in the first box, and one more that names none by %s', async (door) => {
     const shelf = await his('Which shelf was wet?', inBox(1)), valve = await his('Is the valve warm?', inBox(2))
@@ -135,14 +181,24 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
     for (let k = 0; k < 14; k++) {
       const t = await thread(), boxes = boxesOf(t), aside = kept(t), what = pick(6)
       if (what < 3) {
-        const on = what === 0 ? null : what === 1 && aside.length ? onKept(aside[pick(aside.length)]!) : inBox(pick(2) + 1)
-        const text = `Question ${k} of bed ${no}?`, id = await his(text, on), its = boxesOf(await thread()).find((b) => b.includes(id))!
-        log.push(`${k} his ${id} ${JSON.stringify(on)}`)
-        if (on && !on.reReplies) expect(its, `${log.join('\n')}`).toContain(on.re)
-        if (on?.reReplies) expect(its, `${log.join('\n')}`).not.toContain(on.re)
+        // On words that name none, by name or from their chat card; from the Reply of the question they are kept under, or of one that has none; or in no box.
+        const words = aside.length ? aside[pick(aside.length)]! : undefined, box = pick(4), onAside = what === 1 && !!words
+        // Not in no box right after one that waits from an earlier turn: two such lines in a row are drawn as one until one is answered (request-groups.ts `loose`), an older rule.
+        const last = waits.get(t.messages.at(-1)!.id), row = !!last && !last.endsWith(` ${turns}`)
+        const on = what === 0 && !row ? null : onAside ? (pick(2) ? onKept : onKeptById)(words) : box === 3 && words ? { re: words.m.id } : (pick(2) ? inBox : inBoxByName)((box % 2) + 1)
+        log.push(`${k} his ${JSON.stringify(on)}`)
+        // One line, or two in a row before the server has the first.
+        const ids = await quick(pick(3) ? [`Question ${k} of bed ${no}?`] : [`Question ${k} of bed ${no}?`, `And the other half of ${k}?`], on), its = boxesOf(await thread()).find((b) => b.includes(ids[0]!))!
+        log.push(`  ${ids.join(', ')}`)
+        expect(its, log.join('\n')).toEqual(expect.arrayContaining(ids))
+        if (on) expect(new Set(await numbers(ids)).size, `one number for what he typed in one Reply\n${log.join('\n')}`).toBe(1)
+        if (on && !onAside) expect(its, log.join('\n')).toContain(on.re)
+        if (on && onAside) expect(its, log.join('\n')).not.toContain(on.re)
         // Asked together: in one box, with no words of the agent's between.
-        home.set(id, home.get(its.find((x) => home.has(x)) ?? '') ?? `box of ${k}`)
-        waits.set(id, `${home.get(id)}, turn ${turns}`)
+        for (const id of ids) {
+          home.set(id, home.get(its.find((x) => home.has(x)) ?? '') ?? `box of ${k}`)
+          waits.set(id, `${home.get(id)}, turn ${turns}`)
+        }
       } else {
         const open = [...waits.keys()], several = what === 5 && open.length > 1, chosen = what === 3 || !open.length ? [] : several ? open.filter(() => pick(2)).slice(0, 3) : [open[pick(open.length)]!]
         // Those asked together before one it names too: named alone, its answer stands for them only once the thread is handed back (unnamed-answer.test.ts).
@@ -155,7 +211,7 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
         log.push(`${k} agent ${door} names ${names.join(',') || 'none'}`)
         // Named, the messages of those numbers and no other; naming none, all that were asked together where nothing else waits.
         for (const id of open) if (names.length ? reqs.includes(await reqOf(id)) : its ? waits.get(id) === its : units.size === 1) waits.delete(id)
-        turns++
+        if (door !== 'thread_update' || names.length) turns++
         expect(boxesOf(await thread()), `no box changes by the agent's words\n${log.join('\n')}`).toEqual(boxes)
       }
       await waiting([...waits.keys()], log.join('\n'))

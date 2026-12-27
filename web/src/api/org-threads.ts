@@ -54,6 +54,8 @@ export interface OrgThreadMessage {
   re?: string;
   /** The one reply he wrote it on (src/core/org/threads-model.ts fileMessage). */
   replyTo?: { thread: string; id: string };
+  /** His send named that reply itself (src/core/org/thread-message-types.ts). */
+  pressedReply?: true;
   /** Typed in one box, kept when that box is gone and `re` with it (src/core/org/reads-nothing.ts typedInBox). */
   inBox?: true;
   /** His choice on the decision (threads_choice_reads_box): it read the decision's box alone (src/core/org/choice-reads.ts). */

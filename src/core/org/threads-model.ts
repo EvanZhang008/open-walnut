@@ -1110,8 +1110,10 @@ export function fileMessage(file: ThreadsFile, input: FileMessageInput): FileMes
   // A Reply from one card of the retired request view reads those replies' old entries alone; any other box what its Acknowledge drew.
   const live = !input.notLive && !input.filedLate;
   // The one reply he pressed Reply on, or that box drew, named on his message: the requests layer reads that one (thread-requests-write.ts boxReplies), as its old entry is read here.
-  const drawn = !box ? null : (input.reReply && replyNamed(named!, input.reReply)) || (live && !input.reReplies?.length && input.reAt !== undefined ? replyDrawn(named!, box, input.reAt) : null);
+  const pressed = box && input.reReply ? replyNamed(named!, input.reReply) : null;
+  const drawn = !box ? null : pressed || (live && !input.reReplies?.length && input.reAt !== undefined ? replyDrawn(named!, box, input.reAt) : null);
   if (drawn) message.replyTo = { thread: named!.id, id: drawn.id };
+  if (pressed) message.pressedReply = true;
   // On a card his words open again the id says it all: the names beside it would answer a decision that card asked.
   if (box && input.reReplies?.length && !(reopened && drawn)) message.reReplies = input.reReplies;
   const boxSeen = !box || !live ? null

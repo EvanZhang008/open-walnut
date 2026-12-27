@@ -109,6 +109,12 @@ export interface ThreadMessage extends ReplyCardMessageFields, RequestFields {
    */
   reReplies?: string[];
   /**
+   * With `replyTo`: his send named that reply, by its id (FileMessageInput.reReply), so it is what he typed on. Absent, it is
+   * what Walnut took his words for a reply to (thread-message-numbers.ts boxTarget), or a row from before 2026-12-27, which
+   * may be either: no box is chosen by it (same-question.ts typedAt). Additive: an older release keeps it unread.
+   */
+  pressedReply?: true;
+  /**
    * Beside `reReplies` NO_REPLY (box-ref.ts): when the chat card he pressed Reply on was written, the time of its row.
    * That card's words are no whole reply of the thread (an earlier part of one, or words it holds no more), so no reply
    * names the card, and this does: his words stand under it after a reload too (web chat-card-reply-model.ts

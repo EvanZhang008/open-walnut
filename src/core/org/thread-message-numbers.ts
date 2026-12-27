@@ -467,6 +467,8 @@ function stamp(w: Work, s: ItemStamps, at: string): void {
   for (const m of s.messages ?? []) {
     const it = byId.get(m.id);
     if (!it || ofNode(it) || m.replyTo === undefined) continue;
-    if (m.replyTo === null) set(it, { replyTo: undefined }); else if (validItemRef(m.replyTo)) set(it, { replyTo: m.replyTo });
+    // Set by a door, it is no more the one he chose (ThreadMessage.pressedReply).
+    const chosen = { pressedReply: undefined } as Partial<Rec>;
+    if (m.replyTo === null) set(it, { replyTo: undefined, ...chosen }); else if (validItemRef(m.replyTo)) set(it, { replyTo: m.replyTo, ...(m.replyTo.id === it.get().replyTo?.id ? {} : chosen) });
   }
 }

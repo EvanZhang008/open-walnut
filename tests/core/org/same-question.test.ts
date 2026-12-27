@@ -8,7 +8,7 @@
  */
 import { describe, expect, it } from 'vitest'
 import type { OrgThread, ThreadMessage } from '../../../src/core/org/threads-model.js'
-import { headsOf, saidAgain, typedAt } from '../../../src/core/org/same-question.js'
+import { headsOf, joinsAfter, saidAgain, typedAt } from '../../../src/core/org/same-question.js'
 import { withRequestWords, type RequestWords } from '../../../src/core/org/request-words-write.js'
 import { threadStatus } from '../../../src/core/org/thread-status5.js'
 import { requestsOf, type RequestThread, type ThreadReply } from '../../../src/core/org/thread-requests.js'
@@ -152,15 +152,28 @@ describe('typed on words that answer none of his (kept under his message, drawn 
   const box = answered(1, 10, 'How deep do the tulips go?', '15 cm.')
   const kept = { ...box, replies: [...box.replies!, reply('A2', 14, 'The bed was measured.', none)] } as Msg
   const typed = (extra: object) => msg(2, 20, 'And the roses?', { re: box.id, ...extra } as Partial<Msg>)
-  it.each([['by the reply he pressed', { replyTo: { thread: T, id: 'rp-none' } }], ['by the name his send gave', { reReplies: ['A2'] }]])('is in no box of his, known %s', (_how, extra) => {
+  it.each([['by the reply he pressed', { replyTo: { thread: T, id: 'rp-none' }, pressedReply: true }], ['by the name his send gave', { reReplies: ['A2'] }]])('is in no box of his, known %s', (_how, extra) => {
     expect(typedAt([kept, typed(extra)], typed(extra)).re).toBe('rp-none')
   })
-  it.each([['the answer beside it', { reReplies: ['A1'] }], ['both', { reReplies: ['A1', 'A2'] }], ['none by name', {}]])('typed on %s, it is in the box it names', (_how, extra) => {
+  it.each([['the answer beside it', { reReplies: ['A1'] }], ['both', { reReplies: ['A1', 'A2'] }], ['none by name', {}], ['both, the later kept as what he replied to', { reReplies: ['A1', 'A2'], replyTo: { thread: T, id: 'rp-none' } }], ['the question alone, the words the server took it for a reply to', { replyTo: { thread: T, id: 'rp-none' } }]])('typed on %s, it is in the box it names', (_how, extra) => {
     expect(typedAt([kept, typed(extra)], typed(extra)).re).toBe(box.id)
   })
   it('one filed in that box before this rule is not taken for one the agent said he asked again', () => {
     const old = typed({ sameAs: box.id, reReplies: ['A2'] })
     expect(saidAgain([kept, old], old)).toEqual([])
     expect(headsOf([kept, old]).get(old.id)).toBe(box.id)
+  })
+  it('one stored under the summary before this rule, and filed in his question by it, is read as it was: never one asked again', () => {
+    const old = typed({ re: 'description', sameAs: box.id, replyTo: { thread: T, id: 'rp-none' } })
+    expect(typedAt([kept, old], old).re).toBe(box.id)
+    expect(saidAgain([kept, old], old)).toEqual([])
+  })
+  it('two lines typed in the box of the question go together, whatever the first was taken for a reply to', () => {
+    const first = typed({ replyTo: { thread: T, id: 'rp-none' } }), next = msg(3, 21, 'The old ones.', { re: box.id } as Partial<Msg>)
+    expect(joinsAfter([kept, first, next], first, next)).toBe(true)
+  })
+  it('a line on the question and one on the words that answer none do not', () => {
+    const first = typed({ replyTo: { thread: T, id: 'rp-none' } }), next = msg(3, 21, 'And the tap?', { re: box.id, replyTo: { thread: T, id: 'rp-none' }, pressedReply: true } as Partial<Msg>)
+    expect(joinsAfter([kept, first, next], first, next)).toBe(false)
   })
 })

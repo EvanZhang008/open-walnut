@@ -20,10 +20,12 @@ import { coveredTop } from '@/utils/open-at-newest';
 import { drawnRun } from './drawn-open';
 import { filedAs, pairSends, sentNow, settle, unansweredYet, type SentInPlace } from './sent-in-place';
 import { askedOn, heardOn } from './thread-drawn-now';
+import { boxReplyRef } from './box-reply-ref';
 import { wordsRefOf, type CardBox } from './thread-card-boxes-model';
 import { pinEnd, pinnedOf } from './keys-below';
 import type { useCardFieldSlot } from './card-field-slot';
 import { useCardStaying } from './useAckStay';
+import type { ThreadBox } from './thread-follow-up-send';
 import { sentLine, type SentLine } from './thread-sending';
 
 /** The words of a send are this card's to pair (sent-in-place.ts sendOf): the same words the thread holds already are another send's. */
@@ -39,10 +41,19 @@ export function withFootSent(t: OrgThread, sent: readonly SentInPlace[]): OrgThr
     if (mine.some((m) => m.id === s.filed)) s.held = true;
     if (s.held || mine.length) continue;
     const { heldAsk } = out;
-    out = heardOn(out, undefined, s.words, s.at, s.re ? { re: s.re, seen: null, ...(s.images ? { pictures: true as const } : {}) } : undefined, undefined, NOT_FILED);
+    out = heardOn(out, undefined, s.words, s.at, s.re ? { re: s.re, ...(s.replies ? { replies: s.replies } : {}), ...(s.reply ? { reply: s.reply } : {}), seen: null, ...(s.images ? { pictures: true as const } : {}) } : undefined, undefined, NOT_FILED);
     if (heldAsk) out = { ...out, heldAsk };
   }
   return out;
+}
+/**
+ * The record of `words` he sends from the card's foot, a reply to box `to` (none: to the card). All his send names is kept on it:
+ * by the message alone his line was drawn in the Request of that message, and left it once filed (2026-12-27).
+ */
+export function footSent(t: OrgThread, words: string, images: readonly ImageAttachment[] | undefined, to: CardBox<OrgThreadMessage> | null): SentInPlace {
+  const ref: ThreadBox | undefined = to ? boxReplyRef(t, to) ?? wordsRefOf(t, to) : undefined, s = sentNow(t, words, { from: 'foot', images, ...(ref ? { re: ref.re, replies: ref.replies, reply: ref.reply } : {}) });
+  s.run = (ref && askedOn(t, ref).sameAs && drawnRun(t.id, to!.key)) || s.key;
+  return s;
 }
 export const useFootSent = (t: OrgThread, sent: readonly SentInPlace[]): OrgThread => useMemo(() => withFootSent(t, sent), [t, sent]);
 
@@ -169,10 +180,7 @@ export function useFootSends(t: OrgThread, { slot, sent }: Pick<ReturnType<typeo
     /** He sends `words`, a reply to box `to` (none: to the card). Null: not drawn as a message. */
     send: (words: string, images: readonly ImageAttachment[] | undefined, to: CardBox<OrgThreadMessage> | null): SentInPlace | null => {
       if (!on || t.closed) return null;
-      const ref = to ? wordsRefOf(t, to) : undefined, re = ref?.re;
-      const s = sentNow(t, words, { from: 'foot', images, re });
-      const asked = !!ref && !!askedOn(t.messages, ref).sameAs;
-      s.run = (asked && drawnRun(t.id, to!.key)) || s.key;
+      const s = footSent(t, words, images, to);
       const card = cardNow(), end = card && endInList(card);
       const el = card && Array.from(card.querySelectorAll('textarea[data-draft-key]')).find((x) => x.getAttribute('data-draft-key') === key), list = el && scrollerOf(el), unread = list ? unreadInSight(list) : [];
       if (card) stays.current = end || !el ? { s, el: card, was: end, unread } : { s, el, was: placeInList(el), unread };
