@@ -11554,6 +11554,13 @@ export class DaemonConnection {
               })
 
             } else if (result.errorKind === 'no_worker') {
+              // Its turn ran and its worker is gone with its host's restart: restart recovery is offered it
+              // before the relabel, as a Claude Code session's death is below (sessions/cut-acp-turns.ts).
+              const cut = s.process_status === 'running'
+                ? await (await import('../core/sessions/cut-acp-turns.js')).takeCutTurn(s.claudeSessionId, 'reconnect', 'daemon-reconnect:acp',
+                  (row) => row.statusRevision === s.statusRevision && row.acpRuntimeId === s.acpRuntimeId && row.lastAcceptedAcpCommandId === s.lastAcceptedAcpCommandId) : null
+              // Taken by another finder, which writes the row.
+              if (cut && !cut.process_status) continue
               const updated = await updateSessionRecordConditionally(s.claudeSessionId, {
                 process_status: 'idle',
                 errorMessage: undefined,
@@ -11562,6 +11569,7 @@ export class DaemonConnection {
                 last_status_change: new Date().toISOString(),
                 status_reason: 'daemon_reported_exit',
                 status_changed_by: 'daemon',
+                ...(cut ?? {}),
               }, (current) => !current.archived
                 && current.statusRevision === s.statusRevision
                 && current.acpRuntimeId === s.acpRuntimeId

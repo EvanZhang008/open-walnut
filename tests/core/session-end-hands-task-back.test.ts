@@ -400,6 +400,21 @@ describe('ACP reconnect hands the task back', () => {
     expect((await getTask(taskId)).phase).toBe('IN_PROGRESS')
   })
 
+  it('a worker gone while its turn ran, found at a reconnect, is given to restart recovery: the task stays', async () => {
+    const taskId = await seedAcp()
+    const { startSessionAutoRecover, resolveAutoRecoverConfig } = await import('../../src/core/session-auto-recover.js')
+    const { getSessionByClaudeId } = await import('../../src/core/session-tracker.js')
+    const recovery = startSessionAutoRecover({ ...resolveAutoRecoverConfig(), delayMs: 600_000 },
+      { fetchSnapshot: async () => null, recoveryOwner: async () => 'server' } as never)
+    try {
+      await reconnect(async () => ({ ok: false, errorKind: 'no_worker' }))
+      expect(await getSessionByClaudeId('sid-acp')).toMatchObject({ process_status: 'stopped', status_reason: 'server_restart' })
+      expect(recovery.instance.hasPending('sid-acp')).toBe(true)
+      expect((await getTask(taskId)).phase).toBe('IN_PROGRESS')
+      await vi.waitFor(() => expect(recovery.instance.queuedIds()).toEqual(['sid-acp']))
+    } finally { recovery.stop() }
+  })
+
   it.each(['revision', 'runtime', 'command'] as const)('rejects a stale missing-worker probe after a newer %s', async (change) => {
     const taskId = await seedAcp()
     const { getSessionByClaudeId } = await import('../../src/core/session-tracker.js')

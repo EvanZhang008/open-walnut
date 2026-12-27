@@ -15317,7 +15317,12 @@ export class SessionRunner {
               }).catch(() => {}))
             }
 
-            if (cliSession || acpSession || sdkSession) {
+            // (Its object is not in the map yet when it read this end while it attached.)
+            if (!cliSession && result?.processDied && result.stopReason) {
+              // A restart cut this turn and restart recovery has it (sessions/cut-acp-turns.ts): the session
+              // object writes the row stopped with the turn's end. Idle here would end that recovery.
+              log.session.info('turn end of an ACP turn a restart cut: restart recovery has it; the runner writes no status', { sessionId })
+            } else if (cliSession || acpSession || sdkSession) {
               // (A held object with no status of its own, a test's stand-in, reads 'stopped' as before.)
               const liveStatus: ProcessStatus = acpSession ? 'idle' : sdkSession ? 'stopped' : (cliSession?.processStatus ?? 'stopped')
               // After this session's own status commits issued before the turn's end (statusCommitsBefore),

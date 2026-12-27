@@ -308,6 +308,7 @@ export const STARTERS: Record<string, [StarterKind, string, string?]> = {
   'src/core/sessions/safeguard-switch.ts': ['stopped', 'Bus subscriber with held-turn timers that switch model and resend after a refusal; the handle clears them.', 'safeguardSwitchHandle.stop()'],
   'src/core/sessions/thread-takeaway.ts': ['stopped', 'Bus subscriber on session:result that writes thread takeaways via a fast model; stopped in the thread AI handles loop.', 'for (const h of threadAiHandles) h.stop()'],
   'src/core/sessions/thread-title.ts': ['stopped', 'Bus subscriber on session:result that writes thread titles via a fast model; stopped in the thread AI handles loop.', 'for (const h of threadAiHandles) h.stop()'],
+  'src/core/sessions/cut-acp-turns.ts': ['stopped', 'Five looks in the first 3 minutes for ACP turns a restart cut: each writes its row stopped and offers it to restart recovery; its stop ends the timer and the look under way.', 'stopCutAcpTurns?.()'],
   'src/core/sessions/usage-limit-wait.ts': ['stopped', 'Bus subscriber with wait timers that resume a session after a usage limit resets; the handle stops it.', 'usageLimitWaitHandle.stop()'],
   'src/core/stt/auto-setup.ts': ['gated', 'Boot setup of the speech model with a retry setTimeout; the retry tick returns when homeWritesStopped() (auto-setup.ts:274).'],
   'src/core/stt/compare/nightly.ts': ['none', 'Daily 03:00 setTimeout that runs a voice comparison; it writes only stt-compare/, which is machine-local, and fires once a day.'],
@@ -353,6 +354,7 @@ export const STARTERS: Record<string, [StarterKind, string, string?]> = {
  * name), one entry a timer in source order, kinds as CLOCKS. Read from the source on 2026-11-25 (review round 2).
  */
 export const REARMING: Record<string, Clock[]> = {
+  'src/core/sessions/cut-acp-turns.ts': [['stopped', 'Five looks in the first 3 minutes for ACP turns a restart cut; stopCutAcpTurns ends the timer and the look under way.', 'stopCutAcpTurns?.()']],
   'src/core/org/thread-recheck.ts': [['stopped', 'stopped by stopServer before the final batch', 'threadAnswersHandle.stop(']],
   'src/core/push/quiet-hold.ts': [['none', 'The moment a quiet hold that follows a macOS Focus stops holding phone pushes (12 hours from the Focus\'s start, armLapse): it sends the one catch-up push, which the outward doors guard, and rewrites local/quiet-held-push.json (machine-local); no leader data.']],
   'src/providers/spawn-pool.ts': [['none', 'The wait for the pool thread\'s answer to a signal (watchSignal, POOL_KILL_ACK_MS), armed again while the thread told something or made start progress: memory only; a thread that stays silent is ended as a death and its lost children signalled by pid. It writes nothing.']],

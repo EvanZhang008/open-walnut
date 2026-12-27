@@ -16,8 +16,10 @@
  *   at the start   each row judged here, "running", last seen before this service started, whose journal's
  *                  last turn a restart closed ──► noteDeath (restart-death.ts, found by 'journal'), then the row
  *                  is written stopped and its task handed back unless recovery holds it
- *   attached first (its page was open): the same line, read by the session object (acp-session.ts commitTerminal),
- *                  goes the same way
+ *                  (its read position past that line, so opening its page does not read the end again)
+ *   attached first (its page was open, or only the service restarted): the same line, read by the session object
+ *                  (acp-session.ts commitTerminal), goes the same way, before the turn's end is told to anyone
+ *   a reconnect    found its worker gone while its turn ran (daemon-connection.ts): the same
  */
 import type { SessionRecord } from '../types.js'
 import { isAcpEngine } from '../agents/engine-registry.js'
@@ -35,28 +37,46 @@ function cutTurnPatch(): Partial<SessionRecord> {
   }
 }
 
-/** The session object read the line first: what to write when restart recovery takes it on, else null. */
-export async function takeCutTurn(sessionId: string): Promise<Partial<SessionRecord> | null> {
-  const { getSessionByClaudeId } = await import('../session-tracker.js')
-  const row = await getSessionByClaudeId(sessionId).catch(() => null)
-  if (!row) return null
-  const { noteRestartDeath } = await import('./restart-death.js')
-  return await noteRestartDeath(row, 'journal', 'acp-attach') ? cutTurnPatch() : null
+/**
+ * A session object read the line, or a reconnect found the worker gone: what to write when restart recovery
+ * has this death, else null (the turn ends as any other). Nothing to write when another finder gave it first:
+ * that one writes the row, or the session is already on its way back. `still`: the row is the one the caller
+ * judged (a new turn may have started since). Never throws.
+ */
+export async function takeCutTurn(
+  sessionId: string, how: 'journal' | 'reconnect', source: string, still: (row: SessionRecord) => boolean = () => true,
+): Promise<Partial<SessionRecord> | null> {
+  try {
+    const { getSessionByClaudeId } = await import('../session-tracker.js')
+    const row = await getSessionByClaudeId(sessionId)
+    if (!row || !still(row)) return null
+    const { noteRestartDeath } = await import('./restart-death.js')
+    if (await noteRestartDeath(row, how, source)) return cutTurnPatch()
+    const { getSessionAutoRecover } = await import('../session-auto-recover.js')
+    return getSessionAutoRecover()?.holdsHandBack(row) ? {} : null
+  } catch (err) {
+    log.session.warn('restart: a cut turn could not be given to recovery; it ends as any other', {
+      sessionId, source, error: err instanceof Error ? err.message : String(err),
+    })
+    return null
+  }
 }
 
-/** Did a restart close the last turn of this journal? False while a turn is open, or when it cannot be read. */
-export async function restartClosedLastTurn(journalPath: string, from = 0): Promise<boolean> {
+/** Where reading goes on after the line with which a restart closed this journal's last turn. Null: a turn is open or ended otherwise, or it cannot be read. */
+export async function restartClosedLastTurn(journalPath: string, from = 0): Promise<number | null> {
   const { META_ONLY, walkJournal } = await import('../../providers/acp-worker/journal.js')
   let cut = false
+  let after: number | null = null
   try {
-    await walkJournal(journalPath, (record) => {
+    const read = await walkJournal(journalPath, (record, at) => {
+      if (cut) after ??= at
       if (record.kind !== 'meta') return
       const { event } = record
-      if (event.type === 'turn-interrupted') cut = event.reason === 'daemon-restart'
-      else if (event.type === 'prompt-intent' || event.type === 'prompt-accepted' || event.type === 'turn-started' || event.type === 'turn-ended') cut = false
+      if (event.type === 'turn-interrupted') { cut = event.reason === 'daemon-restart'; after = null }
+      else if (event.type === 'prompt-intent' || event.type === 'prompt-accepted' || event.type === 'turn-started' || event.type === 'turn-ended') { cut = false; after = null }
     }, { ...META_ONLY, from })
-  } catch { return false }
-  return cut
+    return cut ? after ?? read : null
+  } catch { return null }
 }
 
 export interface CutAcpTurnsDeps {
@@ -68,6 +88,8 @@ export interface CutAcpTurnsDeps {
   startedAt: number
   closed?: typeof restartClosedLastTurn
   looksMs?: readonly number[]
+  /** The service is stopping: recovery is gone, so a row left running is the next start's to find. */
+  stopped?(): boolean
 }
 
 async function judgedRows(): Promise<SessionRecord[]> {
@@ -79,12 +101,15 @@ async function judgedRows(): Promise<SessionRecord[]> {
 export async function lookForCutAcpTurns(d: CutAcpTurnsDeps): Promise<string[]> {
   const found: string[] = []
   for (const row of await (d.rows ?? judgedRows)()) {
+    if (d.stopped?.()) break
     if (row.archived || row.process_status !== 'running' || !isAcpEngine(row.engine) || !onThisMachine(row) || !row.acpJournalPath) continue
     if (Date.parse(row.last_status_change ?? '') >= d.startedAt) continue
-    if (!await (d.closed ?? restartClosedLastTurn)(row.acpJournalPath, row.consumedOffset ?? 0)) continue
+    const end = await (d.closed ?? restartClosedLastTurn)(row.acpJournalPath, row.consumedOffset ?? 0)
+    if (end === null) continue
     const { emitSessionStatusChanged, updateSessionRecordConditionally } = await import('../session-tracker.js')
     const recovered = await d.noteDeath(row).catch(() => false)
-    const written = await updateSessionRecordConditionally(row.claudeSessionId, cutTurnPatch(),
+    if (!recovered && d.stopped?.()) break
+    const written = await updateSessionRecordConditionally(row.claudeSessionId, (now) => ({ ...cutTurnPatch(), consumedOffset: Math.max(end, now.consumedOffset ?? 0) }),
       (now) => now.process_status === 'running' && now.last_status_change === row.last_status_change)
     log.session.info('restart: a turn it cut was found in the session\'s journal', {
       sessionId: row.claudeSessionId, taskId: row.taskId ?? null, engine: row.engine, recovered, written: !!written,
@@ -109,7 +134,7 @@ export function startCutAcpTurns(d: CutAcpTurnsDeps): () => void {
     const at = looks.shift()
     if (at === undefined || stopped) return
     timer = setTimeout(() => {
-      void lookForCutAcpTurns(d)
+      void lookForCutAcpTurns({ ...d, stopped: () => stopped })
         .catch((err) => { log.session.warn('restart: the look for cut turns failed', { error: err instanceof Error ? err.message : String(err) }) })
         .finally(() => next(at))
     }, at - last)

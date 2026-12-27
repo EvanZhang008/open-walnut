@@ -1107,6 +1107,7 @@ export class AcpSession {
     // The turn's error is the CLI's missing sign-in: the engine and host ride its session:error (the chat offers Settings).
     const signIn = record.kind === 'meta' && record.event.type === 'error' && (record.event as { errorKind?: string }).errorKind === 'auth_required'
       ? this.signInFacts() : null
+    let cutEnd: Record<string, unknown> | undefined
     for (const { name, payload } of this.normalizer.normalize(record)) {
       const full: Record<string, unknown> = { ...payload, sessionId: this.trackingId(), taskId: this.taskId }
       if ((name === 'session:result' || name === 'session:error') && v > this._committedV && this._turnRows.length > 0
@@ -1165,6 +1166,8 @@ export class AcpSession {
       // the 'web-ui' subscriber's broadcastEvent → every delta reaches the
       // browser twice → each chunk renders doubled ("II'm'm Cod Codexex").
       const destinations = acpEventDestinations(name)
+      // A restart cut this turn: restart recovery is offered it before anyone hears its end (commitTerminal).
+      if (name === 'session:result' && this.cutByRestart(record)) { cutEnd = full; continue }
       bus.emit(name as Parameters<typeof bus.emit>[0], full as never, destinations,
         name === 'session:permission-request' ? { urgency: 'urgent' } : undefined)
     }
@@ -1175,7 +1178,7 @@ export class AcpSession {
       // The wake is queued before the turn's end moves the cursor past the record that told the
       // end: a restart in between reads that record again instead of losing the wake.
       this.firePendingWake()
-      this.commitTerminal(v, record)
+      this.commitTerminal(v, record, cutEnd)
     }
     // A status question is a turn of the provider's too: an end told at its end waits for it.
     if (record.kind === 'meta' && record.event.type === 'control-ended' && !this._turnActive) this.firePendingWake()
@@ -3080,9 +3083,16 @@ export class AcpSession {
     this._seenV = Math.max(this._seenV, record.consumedOffset)
   }
 
+  /** The turn a starting service closed because a restart took its worker (sessions/cut-acp-turns.ts). */
+  private cutByRestart(record: JournalRecord): boolean {
+    return record.kind === 'meta' && record.event.type === 'turn-interrupted' && record.event.reason === 'daemon-restart'
+  }
+
+  /** `cutEnd`: the session:result of a turn a restart cut, told here, once restart recovery was offered it. */
   private commitTerminal(
     v: number,
     record: Extract<JournalRecord, { kind: 'meta' }>,
+    cutEnd?: Record<string, unknown>,
   ): void {
     const event = record.event
     if (event.type !== 'turn-ended' && event.type !== 'turn-interrupted') return
@@ -3101,12 +3111,15 @@ export class AcpSession {
     const takenAt = commandId ? this._promptTakenAt.get(commandId) : undefined
     if (commandId) { this._sentOverPersonEnd.delete(commandId); this._promptTakenAt.delete(commandId) }
     this._cursorCommit = this._cursorCommit.then(async () => {
-      if (v <= this._committedV) return
       const sessionId = this.trackingId()
+      // A restart cut this turn and restart recovery takes it on: the row reads as one it found itself, and the
+      // turn's end is told as a death (processDied), which hands no task back while recovery has it. Told as
+      // any other turn's end first, that end made the row idle and recovery refused it (2026-12-27).
+      const cut = v > this._committedV && !isError && this.cutByRestart(record)
+        ? await (await import('../core/sessions/cut-acp-turns.js')).takeCutTurn(sessionId, 'journal', 'acp-attach') : null
+      if (cutEnd) bus.emit('session:result' as Parameters<typeof bus.emit>[0], { ...cutEnd, ...(cut ? { processDied: true } : {}) } as never, acpEventDestinations('session:result'))
+      if (v <= this._committedV) return
       const processStatus = isError ? 'error' : 'idle'
-      // A restart cut this turn and restart recovery takes it on: the row reads as one it found itself (sessions/cut-acp-turns.ts).
-      const cut = event.type === 'turn-interrupted' && event.reason === 'daemon-restart'
-        ? await (await import('../core/sessions/cut-acp-turns.js')).takeCutTurn(sessionId) : null
       const patch: Partial<SessionRecord> = cut ? { ...cut, consumedOffset: v } : {
         consumedOffset: v,
         process_status: processStatus,

@@ -52,11 +52,17 @@ describe('what the journal says', () => {
     ['nothing yet', '', false],
   ])('%s', async (_what, text, cut) => {
     await fsp.writeFile(journal(), text)
-    expect(await restartClosedLastTurn(journal())).toBe(cut)
+    expect(await restartClosedLastTurn(journal())).toBe(cut ? Buffer.byteLength(text) : null)
   })
 
   it('a journal that cannot be read says nothing', async () => {
-    expect(await restartClosedLastTurn(path.join(WALNUT_HOME, 'none.jsonl'))).toBe(false)
+    expect(await restartClosedLastTurn(path.join(WALNUT_HOME, 'none.jsonl'))).toBeNull()
+  })
+
+  it('what follows the line that closed the turn is still to be read', async () => {
+    const upToCut = ACCEPTED + cutBy('daemon-restart')
+    await fsp.writeFile(journal(), upToCut + meta({ type: 'background-work', running: [], finished: [] }))
+    expect(await restartClosedLastTurn(journal())).toBe(Buffer.byteLength(upToCut))
   })
 })
 
@@ -65,7 +71,11 @@ describe('the look after a start', () => {
     await fsp.writeFile(journal(), ACCEPTED + cutBy('daemon-restart'))
     expect(await lookForCutAcpTurns(deps())).toEqual([SID])
     expect(noted).toEqual([`${SID}:running`])
-    expect(await getSessionByClaudeId(SID)).toMatchObject({ process_status: 'stopped', status_reason: 'server_restart' })
+    expect(await getSessionByClaudeId(SID)).toMatchObject({
+      process_status: 'stopped', status_reason: 'server_restart',
+      // Past the line that closed the turn: a page opened before the resume does not read that end again.
+      consumedOffset: Buffer.byteLength(ACCEPTED + cutBy('daemon-restart')),
+    })
     expect(await lookForCutAcpTurns(deps())).toEqual([])
   })
 
@@ -79,6 +89,14 @@ describe('the look after a start', () => {
     await updateSessionRecord(SID, { engine: 'codex', process_status: 'idle' })
     expect(await lookForCutAcpTurns(deps())).toEqual([])
     expect(noted).toEqual([])
+  })
+
+  it('a stopping service writes nothing recovery did not take: the next start finds it', async () => {
+    await fsp.writeFile(journal(), ACCEPTED + cutBy('daemon-restart'))
+    let stopping = false
+    const found = await lookForCutAcpTurns({ ...deps(), noteDeath: async () => { stopping = true; return false }, stopped: () => stopping })
+    expect(found).toEqual([])
+    expect(await getSessionByClaudeId(SID)).toMatchObject({ process_status: 'running' })
   })
 
   it('looks again, for the journal is closed beside the start', async () => {
