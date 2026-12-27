@@ -17,6 +17,9 @@ enum OrgLightLook {
     /// What floats over the page: the bar's keys and the list.
     static let floating = Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? .tertiarySystemGroupedBackground : .init(white: 0.99, alpha: 1) })
 
+    /// The stripes' own ground, plain under what he did: those words stand on no line.
+    static let handled = UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 0.165, alpha: 1) : UIColor(white: 0.91, alpha: 1) } // ui-standard-ok: the stripes' ground
+
     /// One tile of the stripes, for light and for dark. Drawn once.
     static let stripes: UIColor = {
         func tile(_ ground: UIColor, _ line: UIColor) -> UIColor {
@@ -34,8 +37,8 @@ enum OrgLightLook {
             }
             return UIColor(patternImage: picture)
         }
-        let light = tile(UIColor(white: 0.925, alpha: 1), UIColor(white: 0.898, alpha: 1)) // ui-standard-ok: the stripes' two greys
-        let dark = tile(UIColor(white: 0.165, alpha: 1), UIColor(white: 0.2, alpha: 1)) // ui-standard-ok: the stripes' two greys
+        let light = tile(handled.resolvedColor(with: .init(userInterfaceStyle: .light)), UIColor(white: 0.898, alpha: 1)) // ui-standard-ok: the stripes' two greys
+        let dark = tile(handled.resolvedColor(with: .init(userInterfaceStyle: .dark)), UIColor(white: 0.2, alpha: 1)) // ui-standard-ok: the stripes' two greys
         return UIColor { $0.userInterfaceStyle == .dark ? dark : light }
     }()
 }
@@ -90,10 +93,11 @@ extension ButtonStyle where Self == OrgLightKeyStyle {
 struct OrgLightStatus: View {
     let words: String
     let asks: Bool
+    var strong = false
     var body: some View {
         HStack(spacing: 6) {
             Circle().fill(asks ? Theme.danger : .clear).frame(width: 6, height: 6)
-            Text(words).font(.subheadline.weight(asks ? .semibold : .regular)).lineLimit(1)
+            Text(words).font(.subheadline.weight(asks || strong ? .semibold : .regular)).lineLimit(1)
         }
         .accessibilityElement(children: .combine)
     }

@@ -214,7 +214,7 @@ struct OrgLightMenu: View {
 
     var body: some View {
         Menu {
-            if writes != nil { Button("Reply to thread", systemImage: "arrowshape.turn.up.left", action: onWrite).accessibilityIdentifier("org.thread.reply") }
+            if let writes { Button(OrgLight.hasWords(writes) ? "Draft to thread" : "Reply to thread", systemImage: "arrowshape.turn.up.left", action: onWrite).accessibilityIdentifier("org.thread.reply") }
             if thread.closed == nil {
                 Section("Snooze this thread") {
                     ForEach(OrgLight.snoozes(now: Date()), id: \.label) { s in
@@ -360,7 +360,7 @@ private struct OrgLightCardAck: View {
         }
         .padding(EdgeInsets(top: 7, leading: 11, bottom: 8, trailing: 11))
         .modifier(OrgLightInk(on: ended != nil))
-        .background { if ended != nil { OrgLightStripes() } else { OrgLightLook.reply } }
+        .background { if ended != nil { Color(uiColor: OrgLightLook.handled) } else { OrgLightLook.reply } }
         .clipShape(OrgLightLook.box)
         .modifier(OrgLightMark(id: id, part: .keys))
     }

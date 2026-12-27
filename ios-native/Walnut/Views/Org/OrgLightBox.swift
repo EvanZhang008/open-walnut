@@ -166,7 +166,7 @@ struct OrgLightBox: View {
             }
             .padding(EdgeInsets(top: 7, leading: 11, bottom: 8, trailing: 11))
             .frame(maxWidth: .infinity, alignment: .leading)
-            .overlay(alignment: .top) { if ended == nil { Rectangle().fill(Color(uiColor: .separator)).frame(height: 0.5) } }
+            .modifier(OrgLightFoot(handled: ended != nil))
             .modifier(OrgLightMark(id: id, part: .keys))
         }
     }
@@ -225,7 +225,7 @@ struct OrgLightBox: View {
     private func decision(_ d: OrgLightCard.Decision) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 6) {
-                OrgLightStatus(words: ended.map { $0.snoozed ? $0.word : "Decided" } ?? (d.options.isEmpty ? "Your answer" : "Choose one"), asks: ended == nil)
+                OrgLightStatus(words: ended.map { $0.snoozed ? $0.word : "Decided" } ?? (d.options.isEmpty ? "Your answer" : "Choose one"), asks: ended == nil, strong: ended?.snoozed == false)
                     .accessibilityIdentifier("org.thread.box.status")
                 Spacer(minLength: 0)
                 // Words he had begun when he chose stay his, to send as a reply.
@@ -245,6 +245,7 @@ struct OrgLightBox: View {
             .overlay { OrgLightLook.box.strokeBorder(ended == nil ? Color(uiColor: .label) : Color(uiColor: .systemGray3), lineWidth: OrgLightLook.edge) }
         }
         .padding(EdgeInsets(top: 4, leading: 11, bottom: 11, trailing: 11))
+        .modifier(OrgLightFoot(handled: ended != nil))
     }
 
     private func choice(_ o: OrgThread.Option) -> some View {
@@ -288,6 +289,16 @@ struct OrgLightBox: View {
         .disabled(ended != nil)
         .accessibilityIdentifier(ended == nil ? "org.thread.option.own" : replied != nil ? "org.thread.acked" : "org.thread.option.left")
         .modifier(OrgLightMark(id: id, part: .choice("\nown")))
+    }
+}
+
+/// The end of a reply, where its keys are: a line over them, and plain ground under what he did.
+private struct OrgLightFoot: ViewModifier {
+    let handled: Bool
+    func body(content: Content) -> some View {
+        content
+            .background { if handled { Color(uiColor: OrgLightLook.handled) } }
+            .overlay(alignment: .top) { if !handled { Rectangle().fill(Color(uiColor: .separator)).frame(height: 0.5) } }
     }
 }
 
@@ -367,8 +378,8 @@ struct OrgLightReplyKey: View {
         if holds || !onlyDraft {
             Button(action: action) {
                 HStack(spacing: 4) {
-                    if holds { Image(systemName: "pencil").font(.footnote.weight(.semibold)) }
                     Text(holds ? OrgLight.draftWord(notSent: page?.look.unsent.contains(draft) == true) : "Reply")
+                    if holds { Image(systemName: "pencil").font(.footnote.weight(.semibold)) }
                 }
                 .frame(minWidth: 60)
             }

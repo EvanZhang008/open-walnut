@@ -123,7 +123,10 @@ private struct OrgLightList: View {
                     ForEach(groups) { g in
                         Text(g.head).font(.subheadline.weight(.semibold)).padding(.horizontal, 14).padding(.top, 12).padding(.bottom, 3)
                             .accessibilityAddTraits(.isHeader)
-                        ForEach(g.replies) { r in row(r).id(r.id) }
+                        ForEach(g.replies) { r in
+                            row(r).id(r.id)
+                            if r.id != g.replies.last?.id { Rectangle().fill(Color(uiColor: .separator)).frame(height: 0.5).padding(.horizontal, 14) }
+                        }
                     }
                 }
                 .padding(.bottom, 6)
