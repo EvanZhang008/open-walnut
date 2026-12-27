@@ -15085,6 +15085,13 @@ export class SessionRunner {
           if (stop && await personStopHolds(sendData.sessionId, sendData.atTurnEnd ? 'turn-end' : sendSource)) {
             const held = await holdQueueForPersonStop(sendData.sessionId)
             log.session.info('person stop: a send starts nothing', { sessionId: sendData.sessionId, source: sendSource, held })
+            // Attached all the same when that is what its leader asked for (an open panel reads the
+            // controls off the worker): the hand-out gives a stopped session no row (markNextProcessing).
+            if (sendData.attaches && !this.stoppedSince(takenIn, sendData.sessionId)) {
+              await this.findOrAttachAcpSession(sendData.sessionId).catch((err) => {
+                log.session.warn('person stop: the stopped session was not attached', { sessionId: sendData.sessionId, error: err instanceof Error ? err.message : String(err) })
+              })
+            }
             break
           }
           // Over with this send: what it held goes in with it.

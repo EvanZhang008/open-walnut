@@ -80,7 +80,7 @@ describe('the runner starts a CLI of a session only where the hand-over to its h
 const ATTACHES: Record<string, [number, string]> = {
   // The runner's own entries.
   'src/providers/claude-code-session.ts#findOrAttachAcpSession': [1, 'the public attach: asks (attaching, bounded for a read), answers the host\'s proxy once handed'],
-  'src/providers/claude-code-session.ts#init': [1, 'the bus handler, SESSION_SEND\'s ACP branch: asked just before (acpResumesOnHost)'],
+  'src/providers/claude-code-session.ts#init': [2, 'the bus handler, SESSION_SEND\'s ACP branch: asked just before (acpResumesOnHost); a session its person stopped, handed over by its leader: through findOrAttachAcpSession'],
   'src/providers/claude-code-session.ts#processNextNow': [1, 'asked just before (resumeAtRestOnHost, attaching)'],
   'src/providers/claude-code-session.ts#requestTurnCompleteSelfReport': [1, 'a self-report asks the session that just ended a turn: it stays where it ran'],
   'src/providers/claude-code-session.ts#performNativeReinitialize': [1, 'a Restart stays legacy, as a native one does'],

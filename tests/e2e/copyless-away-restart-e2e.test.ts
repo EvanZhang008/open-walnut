@@ -11,11 +11,13 @@
  *        wait (the CLI rides the restart, and a `needs_leader {why: 'service_starting'}` the new
  *        service answers before it is seated), each is journaled once, lands on the Mac once
  *        when it is back, and the sessions' CLIs are the same processes after both restarts.
- *   T1   a trigger fires while the Mac is away into a live session and into one its person
- *        stopped: the service delivers into the live one, and wakes the stopped one with it on
- *        the host; each fire reaches its session once, away or after the return, never twice, and
- *        the Mac's transcript holds each once. No call or fire of that time is the daemon's own
- *        away answer (G1).
+ *   T1   a trigger fires while the Mac is away into a live session, into one another session
+ *        stopped, and into one its person stopped: the service delivers into the live one, wakes the
+ *        one an agent stopped with it on the host, and leaves the person's alone
+ *        (src/core/sessions/person-stop.ts): its fire waits for them on the Mac, held in its queue.
+ *        Each other fire reaches its session once, away or after the return, never twice, and the
+ *        Mac's transcript holds each once. No call or fire of that time is the daemon's own away
+ *        answer (G1).
  *
  * Run time about 4 minutes (boot and switch about 40 s, T1 about 2 minutes: the host offers an
  * unclaimed fire once a minute, R4 about 1 minute).
@@ -35,7 +37,7 @@ import { newCallId } from '../../src/lib/op-call-id.js'
 
 const show = (label: string, v: unknown) => process.stdout.write(`copyless-away-restart-e2e: ${label} ${JSON.stringify(v).slice(0, 1500)}\n`)
 const said = (r: CallerAnswer) => `${r.stdout}\n${r.stderr}`
-const FIRE = { live: 'The live watch fired.', stopped: 'The quiet watch fired.' } as const
+const FIRE = { live: 'The live watch fired.', stopped: 'The quiet watch fired.', held: 'The held watch fired.' } as const
 
 describe.skipIf(!BUN)('a host\'s one service without a copy, restarted or fired at while its leader is away', () => {
   let k: CopylessCluster
@@ -43,6 +45,7 @@ describe.skipIf(!BUN)('a host\'s one service without a copy, restarted or fired 
   /** Started on the service without a copy, so the Mac's messages reach them (their callers run in a turn). */
   let live: HostTask
   let quiet: HostTask
+  let ours: HostTask
   let worker: HostTask
   const recordsOf = (callId: string) => hostJournal(c).filter((r) => String(r.opId ?? '').startsWith(`${callId}-`))
   /** Puts the Mac to sleep and waits out its quiet window: the host's service answers alone from then on. */
@@ -61,6 +64,7 @@ describe.skipIf(!BUN)('a host\'s one service without a copy, restarted or fired 
     await switchToCopyless(c, warm.sid)
     live = await startOnHost(k, 'Host watcher', 'hello watcher')
     quiet = await startOnHost(k, 'Host sleeper', 'hello sleeper')
+    ours = await startOnHost(k, 'Host stopped by its person', 'hello stopped')
     worker = await startOnHost(k, 'Host caller', 'hello caller')
     const set = await c.mac('PUT', `/api/v1/tasks/${worker.task}/board`, { html: '<h2>Plan</h2><walnut-thread id="away"></walnut-thread>' })
     expect(set.status, JSON.stringify(set.json)).toBeLessThan(300)
@@ -68,12 +72,12 @@ describe.skipIf(!BUN)('a host\'s one service without a copy, restarted or fired 
 
   afterAll(async () => { await c?.stop() }, 120_000)
 
-  it('T1: a fire while the Mac is away reaches a live session and a stopped one, each once', async () => {
+  it('T1: a fire while the Mac is away reaches a live session and one an agent stopped, each once, and waits for the person who stopped theirs', async () => {
     keepLogsOnFailure(() => c, 'copyless-t1')
     // Each session arms its own trigger (session "this": its task), whose check fires once its file appears.
-    const gates = { live: path.join(k.hostCwd, 'gate-live'), stopped: path.join(k.hostCwd, 'gate-stopped') }
+    const gates = { live: path.join(k.hostCwd, 'gate-live'), stopped: path.join(k.hostCwd, 'gate-stopped'), held: path.join(k.hostCwd, 'gate-held') }
     const triggers: Record<string, string> = {}
-    for (const [name, s] of [['live', live], ['stopped', quiet]] as const) {
+    for (const [name, s] of [['live', live], ['stopped', quiet], ['held', ours]] as const) {
       const check = path.join(k.hostCwd, `check-${name}.sh`)
       fs.writeFileSync(check, `if [ -f ${gates[name]} ]; then echo '{"fire":true,"items":[{"id":"${name}-1"}]}'; else echo '{"fire":false}'; fi\n`, { mode: 0o755 })
       const caller = await startSessionCaller(k, s)
@@ -87,10 +91,15 @@ describe.skipIf(!BUN)('a host\'s one service without a copy, restarted or fired 
       expect(triggers[name]).not.toBe('')
       await caller.stop()
     }
-    // The person stops the sleeper's session (the session panel's Stop): its CLI ends, its conversation is kept.
-    const stop = await c.mac('POST', `/api/sessions/${quiet.sid}/terminate`, {})
+    // Another session stops the sleeper's (its CLI ends, its conversation is kept); the person stops
+    // the third one (the session panel's Stop).
+    const agent = await startSessionCaller(k, worker)
+    const byAgent = await agent.call('task_stop', { id: quiet.task })
+    expect(byAgent.code, said(byAgent)).toBe(0)
+    await agent.stop()
+    const stop = await c.mac('POST', `/api/sessions/${ours.sid}/terminate`, {})
     expect(stop.status, JSON.stringify(stop.json)).toBe(200)
-    await waitFor(() => (sessionCliPid(c, quiet.sid) === 0 ? true : null), 60_000, 'the stopped session\'s CLI to end')
+    for (const s of [quiet, ours]) await waitFor(() => (sessionCliPid(c, s.sid) === 0 ? true : null), 60_000, 'the stopped session\'s CLI to end')
     // One check of each with no fire yet, while the Mac answers.
     await sleep(12_000)
     const from = Date.now()
@@ -101,6 +110,9 @@ describe.skipIf(!BUN)('a host\'s one service without a copy, restarted or fired 
       await waitFor(() => (deliveries(c, quiet.sid, FIRE.stopped) > 0 ? true : null), 150_000, 'the fire to wake the stopped session while the Mac is away')
       // Woken on the host: its CLI runs again, for the fire.
       expect(sessionCliPid(c, quiet.sid)).toBeGreaterThan(0)
+      // The person's stop: the host was offered the fire and left it for the Mac, and nothing runs there.
+      await waitFor(() => (c.logs({ whole: true }).replica.includes('the user stopped that session') ? true : null), 150_000, 'the host to leave the held fire for the Mac')
+      expect({ fires: deliveries(c, ours.sid, FIRE.held), cli: sessionCliPid(c, ours.sid) }).toEqual({ fires: 0, cli: 0 })
       const lines = logSince(c, from)
       show('fire lines', lines.filter((l) => /trigger/.test(String(l.msg))).map((l) => `${l.msg} ${l.reason ?? l.error ?? ''}`).slice(0, 30))
       expect(lines.filter((l) => l.msg === 'trigger: host resume failed')).toEqual([])
@@ -124,7 +136,12 @@ describe.skipIf(!BUN)('a host\'s one service without a copy, restarted or fired 
       show(`the ${name} fire`, seen)
       expect(seen).toEqual({ host: 1, mac: 1 })
     }
-  }, 600_000)
+    // The person's: still stopped with the Mac back, and its fire is kept in its queue, shown as held.
+    const rows = (await c.mac('GET', `/api/v1/sessions/${ours.sid}/queue`)).json.messages as Array<{ text?: string; message?: string; status?: string }>
+    show('the held fire', rows)
+    expect(rows.filter((m) => JSON.stringify(m).includes(FIRE.held)).map((m) => m.status)).toEqual(['parked'])
+    expect({ fires: deliveries(c, ours.sid, FIRE.held), cli: sessionCliPid(c, ours.sid) }).toEqual({ fires: 0, cli: 0 })
+  }, 900_000)
 
   it('R4: the service ended by hand during a call, the Mac away: each call ends ok, is journaled once and lands once', async () => {
     keepLogsOnFailure(() => c, 'copyless-r4')

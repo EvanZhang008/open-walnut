@@ -333,7 +333,7 @@ export function createHostSessionRoutes(o: HostRoutesOptions): HostSessionRoutes
       return { status: 200, body: { ok: false, error: `the resume's lines were not queued: ${errText(err)}`, why: 'resume_failed' } }
     }
     try { await o.taken?.(sid) } catch (err) { o.log?.('warn', 'host sessions: a resume could not ready its session here', { sessionId: sid, error: errText(err) }) }
-    o.emit('session:send', { sessionId: sid, message: '' }, source)
+    o.emit('session:send', { sessionId: sid, message: '', attaches: true }, source)
     o.log?.('info', 'host sessions: a session its leader ran is resumed here', { sessionId: sid, lines: lines.length })
     return { status: 200, body: { ok: true, sessionId: sid, title: '' } }
   }

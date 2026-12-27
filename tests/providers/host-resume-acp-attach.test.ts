@@ -13,7 +13,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createMockConstants } from '../helpers/mock-constants.js'
 
 const fake = vi.hoisted(() => ({
-  built: [] as Array<{ cfg: Record<string, unknown>; detach: ReturnType<typeof import('vitest').vi.fn>; kill: ReturnType<typeof import('vitest').vi.fn> }>,
+  built: [] as Array<{ cfg: Record<string, unknown>; detach: ReturnType<typeof import('vitest').vi.fn>; kill: ReturnType<typeof import('vitest').vi.fn>; send: ReturnType<typeof import('vitest').vi.fn> }>,
   gate: null as Promise<void> | null,
 }))
 // A read waits for the host's first report at most this long here (claude-code-session.ts READ_HANDOVER_WAIT_MS).
@@ -52,7 +52,7 @@ vi.mock('../../src/providers/acp-session.js', async (importOriginal) => {
       this.sessionId = String(this.cfg.providerSessionId)
       return this.sessionId
     }
-    async send(): Promise<void> {}
+    send = v.fn(async () => {})
     async abortTurn(): Promise<void> {}
   }
   return { ...real, AcpSession: FakeAcpSession }
@@ -69,6 +69,8 @@ import { _resetRemoteJudgedSessionsForTesting, noteLiveState } from '../../src/p
 import { bus, EventNames } from '../../src/core/event-bus.js'
 import type { LeaderSide } from '../../src/core/session-channel/leader-side.js'
 import { updateSessionRecord } from '../../src/core/session-tracker.js'
+import { enqueueMessage, getQueue } from '../../src/core/session-message-queue.js'
+import { markPersonStop, personStopNow } from '../../src/core/sessions/person-stop.js'
 
 const RUNTIME = 'acp-8899aabbccddeeff'
 
@@ -289,5 +291,38 @@ describe('a host taking a resume lets go of an old object of the session first (
     h.runner.resumeView().dropDeadWrapper(SID)
     expect(live.detach).not.toHaveBeenCalled()
     expect(attach(h).acpSessions.get(SID)).toBe(live)
+  })
+})
+
+describe('a host taking a session its person stopped (the panel opened on it)', () => {
+  /** As the host's runner gets it (host-routes.ts resume): the stop on the row, another task's line waiting. */
+  async function stoppedByPerson(): Promise<Harness> {
+    setHostJudgeProbe(() => false)
+    _setHostSwitchForTesting(null)
+    const h = await stoppedAcp()
+    await markPersonStop(SID, 'person', 'session')
+    await enqueueMessage(SID, 'carry on with the next part')
+    return h
+  }
+
+  it('is attached, so the panel has its controls; nothing in line goes to it and the stop stands', async () => {
+    const h = await stoppedByPerson()
+    bus.emit(EventNames.SESSION_SEND, { sessionId: SID, message: '', attaches: true }, ['session-runner'], { source: 'host-resume' })
+    await vi.waitFor(() => expect(attach(h).acpSessions.has(SID)).toBe(true))
+    // The attach's own drain runs right after it.
+    await settle(200)
+    expect(fake.built).toHaveLength(1)
+    expect(fake.built[0].cfg).toMatchObject({ runtimeId: RUNTIME, providerSessionId: SID })
+    expect(fake.built[0].send).not.toHaveBeenCalled()
+    expect((await getQueue(SID)).map((m) => [m.message, m.status])).toEqual([['carry on with the next part', 'parked']])
+    expect(await personStopNow(SID)).not.toBeNull()
+  })
+
+  it('any other kick of it brings no worker up', async () => {
+    await stoppedByPerson()
+    bus.emit(EventNames.SESSION_SEND, { sessionId: SID, message: '' }, ['session-runner'], { source: 'delivery-retry' })
+    await vi.waitFor(async () => expect((await getQueue(SID)).map((m) => m.status)).toEqual(['parked']))
+    await settle(200)
+    expect(fake.built).toEqual([])
   })
 })

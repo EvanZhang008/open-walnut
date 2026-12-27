@@ -243,6 +243,11 @@ export interface SessionSendEvent {
   personSpoke?: string;
   /** Walnut's own release of a row held for the turn's end: whoever wrote it, it is no word after a Stop pressed since. */
   atTurnEnd?: true;
+  /**
+   * The leader handed this session over to be attached (a panel opened on it), words or none: in one a
+   * person stopped, an ACP session's worker comes up for its controls and nothing in line goes to it.
+   */
+  attaches?: true;
   /** When it was sent (ms, this server's clock), for one that waited for this server (phase.ts sentAt). */
   sentAt?: number;
 }

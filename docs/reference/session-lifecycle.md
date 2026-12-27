@@ -19,6 +19,7 @@ _Moved from the root `AGENTS.md` on 2026-11-11; the root file keeps a one-line s
 - **What ends it**: a person's message, a letter they answer, Send now, Retry, Continue now, or starting the task again. A session its host runs and judges hears it from the leader with the next send (`SessionSendEvent.personSpoke`). The word outlives a restart of the leader on the row it came with (`QueuedMessage.endsStop`), and a Retry sends it with nothing else queued. A whole-session stop its host refused ends too, for the session ran on; a turn's stop it was pressed over stands again (`undoPersonStop`). An agent's call, a client's own repeat of a send, and a Restart do not. A browser under automation or a test run ends only a Stop such a client made.
 - **What sets no mark**: a reboot, a crash, a time limit, another task's `task_stop`, an engine switch, a lane's own turn change. Those sessions come back as before.
 - **What a CLI starts by itself** (an armed `/loop`, a wakeup, a background command that ends) never passes Walnut's queue: a person's Stop on a session with such work ends its process.
+- **Opening the panel is no wake**: a stopped ACP session its leader hands to its host is still attached there (`SessionSendEvent.attaches`), so its worker comes up and the panel has its mode and model; no row in line goes to it.
 - Guard: `tests/core/sessions/person-stop-guard.test.ts` sends every source named in `src/` into a stopped session and fails on one that gets a turn out of it.
 
 ## A session never stays stuck on "Prompt is too long"

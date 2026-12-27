@@ -503,7 +503,7 @@ describe('a start that resumes a session the leader ran', () => {
     expect(emitted).toEqual([
       { name: 'enqueue', data: { sid, lines }, source: 'ui' },
       { name: 'taken', data: { sid }, source: '' },
-      { name: 'session:send', data: { sessionId: sid, message: '' }, source: 'ui' },
+      { name: 'session:send', data: { sessionId: sid, message: '', attaches: true }, source: 'ui' },
     ])
     expect(seenAtStart).toBeNull()
   })
