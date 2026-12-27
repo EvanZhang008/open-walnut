@@ -1,0 +1,71 @@
+/**
+ * Which decision a card line asks, read against the one its thread holds: that one again, or another. THE one place for both
+ * (reply-card-decision.ts writes the line by it: asksStanding, needsPatch, applyNeedsCard). Pure.
+ */
+import { answersOnly, optionsChanged, pointsElsewhere, sameOwnDecision } from '../ask-decision.js';
+import { cutEnd } from '../text-cut.js';
+import type { CardTag } from '../../lib/card-tag.js';
+import { boldQuestionIn, namesNoQuestion, withItsQuestion } from '../../lib/card-question.js';
+import { descriptionNow } from './reply-is-card-switch.js';
+import { replyPartText } from './reply-part.js';
+import { THREAD_ASK_MAX, type OrgThread } from './threads-model.js';
+
+/** What a decision line reads of its thread. */
+export type DecisionThread = Pick<OrgThread, 'id' | 'title' | 'titled' | 'state' | 'closed'> & Partial<Pick<OrgThread, 'ask' | 'reply' | 'lineReplyAt' | 'reply_sid' | 'reportAsk' | 'reportAskedAt' | 'opener' | 'options' | 'needsAt' | 'replyAt' | 'messages' | 'letter' | 'askId'>>;
+
+/**
+ * The decision this line asks is already up on its thread (the same question and choices): the
+ * check at the turn's end wrote it and its hold was lost (a check that outlived its time, a restart
+ * between the two), or an earlier turn's line is repeated. Written again it is refused as an ask
+ * already up, or rewrites a card he has seen. Pure.
+ */
+export function askedAlready(t: Pick<OrgThread, 'state' | 'closed' | 'ask' | 'options'>, c: CardTag): boolean {
+  if (t.closed || t.state !== 'needs' || !sameAskAs(t, c)) return false;
+  return sameChoices(t, c);
+}
+
+/** The line asks the question its thread asks, or asked last (his answer leaves it there). Pure. */
+export const sameAskAs = (t: Pick<OrgThread, 'ask'>, c: Pick<CardTag, 'ask'>): boolean => (t.ask ?? '').trim() === (c.ask ?? '').slice(0, cutEnd(c.ask ?? '', THREAD_ASK_MAX)).trim();
+
+/** The line names the card's choices, label for label. Pure. */
+export const sameChoices = (t: Pick<OrgThread, 'options'>, c: Pick<CardTag, 'options'>): boolean =>
+  JSON.stringify((t.options ?? []).map((o) => o.label)) === JSON.stringify(c.options ?? []);
+
+/** The words a decision line gives: its summary, else those above it. */
+export const lineWords = (c: CardTag): string => c.summary?.trim() || replyPartText(c.part);
+
+/** The line gave no ask= of its own: its question is one its words ask, or its latest line (lib/card-question.ts). */
+export const asksNothingNew = (c: CardTag): boolean => c.decision !== 'new' && namesNoQuestion(c, lineWords(c));
+
+/** His messages on the thread, as he wrote them. */
+export const hisWords = (t: DecisionThread): string[] => (t.messages ?? []).map((m) => m.text);
+
+/**
+ * The line read on its thread: a question of his that its words say again is none of its own (lib/card-question.ts), and one
+ * it calls new that waits there in these very words is that one, asked again (2026-12-26: read as up already, its new words were dropped).
+ */
+export const onItsThread = (t: DecisionThread, line: CardTag): CardTag => {
+  const { decision, ...same } = line, c = decision === 'new' && askedAlready(t, line) ? same : line;
+  return withItsQuestion(c, lineWords(c), hisWords(t));
+};
+
+/** The line gives these choices, in any order. */
+export const theseChoices = (labels: readonly string[], c: CardTag): boolean =>
+  !!labels.length && JSON.stringify([...labels].sort()) === JSON.stringify([...(c.options ?? [])].sort());
+
+/**
+ * The line asks another decision than the one that waits on `t`, so it takes that one's place, in the turn whose op asked the
+ * first too (2026-12-27: the line yielded to that op, its words were filed as a plain answer, and he was never asked the second).
+ * Its own question says so when it is not that one's (ask-decision.ts sameOwnDecision): its ask=, or the bold one over a plain yes
+ * and no, which fit any question; so do words that name another order, review or link. A line that names no question is known by
+ * its choices: that one's, worded shorter too, or none, only draw the card. Pure.
+ */
+export function asksAnother(t: DecisionThread, line: CardTag): boolean {
+  const c = onItsThread(t, line), words = lineWords(c), labels = (t.options ?? []).map((o) => o.label), given = c.options ?? [];
+  if (t.closed || t.state !== 'needs' || (c.decision === 'same' && (!c.decisionId || c.decisionId.toLowerCase() === t.askId?.toLowerCase()))) return false;
+  if (c.decision !== 'new' && sameAskAs(t, c) && theseChoices(labels, c)) return false;
+  if (c.decision === 'new' || pointsElsewhere(`${t.ask ?? ''}\n${descriptionNow(t) ?? ''}`, `${c.ask ?? ''}\n${words}`)) return true;
+  const own = asksNothingNew(c) ? (given.length && given.every(answersOnly) ? boldQuestionIn(words, hisWords(t)) : undefined) : c.ask;
+  if (own && t.ask?.trim()) return !sameOwnDecision({ ask: t.ask, options: labels }, { ask: own, options: given });
+  return !!given.length && optionsChanged({ kind: 'single', options: labels }, { ask_kind: 'single', ask_options: given.map((label, i) => ({ id: `o${i}`, label })) });
+}

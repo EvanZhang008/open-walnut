@@ -23,7 +23,7 @@ import { itemQuestion, settledBy, withReplies } from './thread-picked.js';
 import { labelSaid } from './thread-repick.js';
 import { decisionNamedIn, personsReply } from './thread-answer-facts.js';
 import { taskAskWaits } from './thread-decision-waits.js';
-import { decisionSettled, requestsOf, type RequestThread, type ThreadReply } from './thread-requests.js';
+import { decisionSettled, requestsOf, validReplies, type RequestThread, type ThreadReply } from './thread-requests.js';
 import { endedReportAsk } from './thread-return.js';
 import { liveHeld } from './held-marks.js';
 import type { ThreadMessage } from './thread-message-types.js';
@@ -57,6 +57,16 @@ export function waitingOnCard(t: OrgThread): Waiting[] {
 
 /** He typed `m` on the card it is on, or to the letter that holds: about what it asks him (one a merge brought was typed elsewhere). */
 const typedThere = (m: Pick<ThreadMessage, 'via' | 'mergedFrom'>): boolean => (m.via === 'follow-up' || m.via === 'letter') && !m.mergedFrom;
+
+/**
+ * The question his message `m` ended on `t`, as `t` was before it: the one whose field he wrote in, else the card's own, else
+ * the only one left open. Undefined where it is not known which. Pure.
+ */
+export function endedWait(t: OrgThread, m: Pick<ThreadMessage, 're' | 'reReplies'>): Waiting | undefined {
+  // Two messages may each hold an "A2": the name is the reply's within the message he wrote under.
+  const on = waitingOnCard(t), under = m.re === 'opener' ? t.opener : t.messages.find((x) => x.id === m.re), field = validReplies(under?.replies).filter((r) => m.reReplies?.includes(r.name));
+  return on.find((w) => w.r && field.some((r) => sameReply(r, w.r!))) ?? on.find((w) => !w.r?.undecided) ?? (on.length === 1 ? on[0] : undefined);
+}
 
 /**
  * His message `m` as it stands on `t`, which it reached by a door of the chat: marked `beside` where `t` asks him, so nothing

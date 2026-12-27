@@ -24,6 +24,7 @@ import { readThreads } from '../../src/core/org/threads-store.js'
 import { settleUserStatusSync, syncUserStatuses } from '../../src/core/user-status-sync.js'
 import { isDecisionId } from '../../src/core/ask-decision.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
+import { requestsOf } from '../../src/core/org/thread-requests.js'
 import { executeOp } from '../../src/ops/executor.js'
 import { LOCAL_ORIGIN } from '../../src/lib/caller-origin.js'
 import { cliStarts, cliTakes, filedUnderNow, flow, of, questionAfter, say, setTag, startFlow, stopFlow, turnEnds } from '../helpers/reply-card-flow.js'
@@ -163,7 +164,7 @@ describe('a decision a card of the turn puts to him is shown once', () => {
     expect(read).not.toContain('was not written')
   }, 90_000)
 
-  it('a card line that asks about another order than the card describes: the card keeps the op\'s decision, and the session is told so', async () => {
+  it('a card line that asks about another order than the card describes: it takes that one\'s place, with its own words, and his press is for it', async () => {
     const labels: [string, string] = ['Approve', 'Not now']
     const { rows, card } = await opens('Can you order the tulips?', 'Tulips for the front bed')
     const summary = 'Approve order GDN-101, 30 dollars of tulips? My pick: approve, they arrive before the frost.'
@@ -173,14 +174,14 @@ describe('a decision a card of the turn puts to him is shown once', () => {
     const other = 'Approve order GDN-202, a 900 dollar greenhouse?'
     await questionAfter(await turnEnds(rows, `Both orders are ready.\n\n${line(card, other, labels)}`))
 
-    // His Approve is for what the card describes: the other order's question is never put over it.
+    // The second question asks under its own words, never over the first one's (2026-12-27: it was lost with a note to the session); the first stays, replaced.
     const t = of((await readThreads(taskId)).threads, card)!
-    expect(t.ask ?? '').toBe('')
-    expect(t.reply).toContain('GDN-101')
-    expect(t.askId).toBe(up.askId)
+    expect([t.ask, t.reply]).toEqual([other, 'Both orders are ready.'])
+    expect(t.askId).not.toBe(up.askId)
+    expect(requestsOf(t).flatMap((r) => r.replies).filter((r) => r.kind === 'ask').map((r) => [r.text.includes('GDN-101'), r.acted?.how])).toEqual([[true, 'legacy'], [false, undefined]])
     const read = await presses(card, 'Approve')
-    expect(read).toContain(yieldedText(card))
-    expect(read).not.toContain('GDN-202')
+    expect(read).toContain('GDN-202')
+    expect(read).not.toContain(yieldedText(card))
   }, 90_000)
 
   it('the status answer in the card line\'s own words, naming no id, lands on that card', async () => {

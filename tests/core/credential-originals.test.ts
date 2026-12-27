@@ -476,6 +476,7 @@ const MASKERS: Record<string, string> = {
   'src/core/sessions/status-push.ts': 'exit: status words a follower hears',
   'src/core/task-deliverable.ts': 'exit: an agent readback',
   'src/core/org/recent-work.ts': 'exit: a team digest',
+  'src/core/org/thread-capture.ts': 'exit: the question his words ended, named in the note the session reads with them, cut as it is written',
   'src/core/org/thread-return.ts': 'exit: his words quoted in a refusal the session reads, cut as it is written',
   'src/core/org/team-asks.ts': 'exit: a team digest',
   'src/core/org/title-said.ts': 'exit: only compares two lines, on each read; the masked words go nowhere',

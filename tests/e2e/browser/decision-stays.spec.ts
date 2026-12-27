@@ -2,7 +2,7 @@
  * A decision he has not made stays on his card after a plain reply of the agent (src/core/org/undecided.ts): the agent asks,
  * then writes an ordinary answer marked answered, then done; the question and its choices wait on, through a reload too, and
  * his pick ends it. The agent alone ends one in three ways: void with its reason, on a card that stays or by a close, and
- * another question in its place. At 1568 and 390 px. Fake data only; the Claude CLI alone is mocked.
+ * another question in its place, also by the card line of the very turn that asked the first. At 1568 and 390 px. Fake data only; the Claude CLI alone is mocked.
  */
 import fs from 'node:fs'
 import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test'
@@ -19,12 +19,14 @@ const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
 const SHOTS = process.env.STAYS_SHOTS ?? 'test-results/decision-stays'
 const ON = [...PROD, 'threads_keys_below', 'threads_ack_clear', 'threads_cards_tree', 'threads_conversation_status', 'threads_requests', 'threads_request_response', 'threads_answer_before_ask', 'threads_reply_is_card', 'threads_reply_tag', 'threads_reply_said', 'threads_ack_boxes', 'threads_node_closes_finished', 'threads_organize']
 const WIDTHS = [1568, 390] as const
-const DAYS = ['Saturday', 'Sunday'], Q = 'Which day do we plant the tulips?'
+const DAYS = ['Saturday', 'Sunday']
 /** The card he picks on, and one for each end that is the agent's. */
-const CARDS = ['pick', 'void', 'close', 'next'] as const
+const CARDS = ['pick', 'void', 'close', 'next', 'line'] as const
 type Which = (typeof CARDS)[number]
-const NAMES: Record<Which, string> = { pick: 'Tulips', void: 'Crocus', close: 'Dahlia', next: 'Iris' }
+const NAMES: Record<Which, string> = { pick: 'Tulips', void: 'Crocus', close: 'Dahlia', next: 'Iris', line: 'Lily' }
 const idOf = (w: number, c: Which = 'pick') => `th-0000000e${w === 390 ? 'b' : 'a'}00${CARDS.indexOf(c)}`
+/** Each card asks its own: one he answered is not asked again word for word on another card. */
+const qOf = (w: number, c: Which) => `Which day do we plant the ${NAMES[c].toLowerCase()} ${w === 390 ? 'in the pots' : 'by the wall'}?`
 const KIND = { user_kind: 'user_own', user_kind_why: 'He plants them himself, on a day he is free' }
 const now = Date.now(), ago = (m: number) => new Date(now - m * 60_000).toISOString()
 const made: string[] = []
@@ -73,7 +75,7 @@ async function agentWrites(request: APIRequestContext, w: number, c: Which, patc
   const res = await request.patch(`/api/v1/tasks/${lead}/threads/${idOf(w, c)}`, { headers: { 'x-walnut-caller-sid': sid }, data: patch })
   expect(res.status(), await res.text()).toBe(code)
 }
-const asks = (request: APIRequestContext, w: number, c: Which, q = Q, labels = DAYS) => agentWrites(request, w, c, { state: 'needs', ask: q, reply: q, options: labels.map((label) => ({ label })), ...KIND })
+const asks = (request: APIRequestContext, w: number, c: Which, q = qOf(w, c), labels = DAYS) => agentWrites(request, w, c, { state: 'needs', ask: q, reply: q, options: labels.map((label) => ({ label })), ...KIND })
 const says = async (request: APIRequestContext, w: number, c: Which) => {
   const { threads } = await (await request.get(`/api/v1/tasks/${lead}/threads`)).json() as { threads: Array<{ id: string; status5?: { thread: string } }> }
   return threads.find((x) => x.id === idOf(w, c))?.status5?.thread
@@ -91,7 +93,7 @@ for (const w of WIDTHS) {
     let c = await shown(page, w, 'pick')
     const shot = (name: string) => c.screenshot({ path: `${SHOTS}/${w}-${name}.png` })
     const waits = async () => {
-      await expect(c).toContainText(Q)
+      await expect(c).toContainText(qOf(w, 'pick'))
       await expect(choices(c)).toHaveText(DAYS.map((d) => new RegExp(d)))
       expect(await says(request, w, 'pick')).toBe('decide')
     }
@@ -157,8 +159,38 @@ for (const w of WIDTHS) {
     // The page drawn anew folds what is over into one line.
     await later.getByRole('button', { name: /^Acknowledged/ }).first().click()
     await expect(later.getByTestId('org-thread-taken-back')).toHaveText(/: The bulbs were sold$/)
-    await expect(later).toContainText(Q)
+    await expect(later).toContainText(qOf(w, 'void'))
     await later.getByTestId('org-thread-taken-back').scrollIntoViewIfNeeded()
     await shot(later, '10-void-later')
+  })
+
+  test(`${w}: one question waits and the line of that turn's reply asks another: the first is replaced, the second asks, a reload too`, async ({ page, request }) => {
+    await asks(request, w, 'line')
+    await start(page, w)
+    let c = await shown(page, w, 'line')
+    const shot = (name: string) => c.screenshot({ path: `${SHOTS}/${w}-${name}.png` })
+    await expect(pressable(c)).toHaveText(DAYS.map((d) => new RegExp(d)), { timeout: 30_000 })
+    await shot('11-one-waits')
+    const WORDS = 'The watering can leaks at the seam.', NEXT = 'Mend the can or buy a new one?'
+    await send(request, 'post', `/api/v1/sessions/${sid}/messages`, { text: `snapshot-clean-turn:${WORDS}\n\n<walnut-card thread="${idOf(w, 'line')}" needs="you" ask="${NEXT}" options="Mend it; Buy one" kind="${KIND.user_kind}" why="${KIND.user_kind_why}" latest="The can leaks"/>` })
+    const second = async () => {
+      await expect(pressable(c)).toHaveText([/Mend it/, /Buy one/], { timeout: 30_000 })
+      await expect(c.getByText(WORDS, { exact: true }).and(page.locator(':visible'))).toHaveCount(1)
+      expect(await says(request, w, 'line')).toBe('decide')
+    }
+    await second(); await shot('12-second-asks')
+    await loadHome(page)
+    c = await shown(page, w, 'line')
+    await second(); await shot('13-second-asks-reloaded')
+    // The first is over: it stands and says so, with nothing to press (the page draws no choices on a question that was replaced: request-decided.ts), in the fold of what is over, or in his Request folded whole.
+    const over = c.getByRole('button', { name: /^Acknowledged/ }), request1 = c.getByText('How deep the bulbs go').first()
+    if (!(await over.count())) await request1.click()
+    if (await over.count()) await over.first().click()
+    await expect(c).toContainText(qOf(w, 'line'))
+    // "Replaced" where the second was asked under the same words of his, else only over (decision-ended.ts endedOf).
+    await expect(c).toContainText(/Replaced by a newer question|No longer asked/)
+    await expect(pressable(c)).toHaveText([/Mend it/, /Buy one/])
+    await c.getByText(qOf(w, 'line')).first().scrollIntoViewIfNeeded()
+    await shot('14-the-first-replaced')
   })
 }

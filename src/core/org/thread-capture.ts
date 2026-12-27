@@ -15,7 +15,7 @@ import type { Task } from '../types.js';
 import { walnutLetterLanguage } from '../human-inbox/walnut-letters/languages.js';
 import {
   fileMessage, isOpen, lastUserAt, movedAway, SAME_CONVERSATION_MS, newThreadId, newThreadMessageId, reactedSince, sortedThreads,
-  type FileMessageInput, type OrgThread, type ThreadCloseHow, type ThreadDelivery, type ThreadsFile, type ThreadState, type ThreadWriter,
+  type FileMessageInput, type OrgThread, type ThreadCloseHow, type ThreadDelivery, type ThreadMessage, type ThreadsFile, type ThreadState, type ThreadWriter,
 } from './threads-model.js';
 import { exchangesOf, snoozedNow, watchedNow, summaryBehindHim, summaryOwed } from './thread-view.js';
 import { keepsThreads, threadsOnNow } from './keeps-threads.js';
@@ -27,6 +27,9 @@ import { cardAnswerFit, cardAnswerThread, pickedLabel } from './card-answer-thre
 import { threadsSwitchedText, threadsSwitchIn, type ThreadsWordSwitch } from './threads-word-switch.js';
 import { threadsLayersNow } from './thread-layers-switch.js';
 import { asksDecision, endsUndecided } from './undecided.js';
+import { endedWait } from './asked-answer.js';
+import { nothingLeft, withoutCredentials } from '../credential-text.js';
+import { cutToWidth } from '../../lib/thread-latest.js';
 import { asksBranchOut, branchFromOf, branchOutRequest } from './thread-branch-out.js';
 import { userWordsOf } from './thread-row-words.js';
 import { boxQuestionOf, type BoxRef } from './thread-box-follow-up.js';
@@ -74,6 +77,8 @@ export interface ThreadHintState {
   switched?: ThreadsWordSwitch;
   /** His words ended the decision that waited on him there (threads_answer_before_ask, thread-return.ts). */
   endedAsk?: true;
+  /** The question they ended, on one line (endedQuestionOf). Absent: it is not known which. */
+  endedQuestion?: string;
   /** Only that is told: the task keeps no Threads, so where his words were filed means nothing to it (askThreadCapture). */
   endedOnly?: true;
   /** His message pressed one of the card's buttons (thread-pressed.ts): the line that says so names them all (pressed-button.ts). */
@@ -141,7 +146,7 @@ async function askThreadCapture(taskId: string, input: CaptureInput, words: NonN
   const ended = answerBeforeAskNow() && endsAskThread(target, words.text, !!input.box, input.press);
   const pressed = ended || input.box ? undefined : pressedOnThread(target, words.text);
   return {
-    hint: { threadId: target.id, title: target.title, created: false, duplicate: false, followUp: !!input.threadId, open: [], closed: [], ...(ended ? { endedAsk: true as const, endedOnly: true as const } : {}), ...(pressed ? { pressed } : {}) },
+    hint: { threadId: target.id, title: target.title, created: false, duplicate: false, followUp: !!input.threadId, open: [], closed: [], ...(ended ? { endedAsk: true as const, endedOnly: true as const, ...endedQuestionOf(target) } : {}), ...(pressed ? { pressed } : {}) },
     ...(ended ? {} : { silent: true as const }),
     async commit() {
       await store.fileThreadMessage(taskId, draft).catch((err) => log.session.warn('org threads: reply on an ask thread not filed', { taskId, threadId: target.id, error: err instanceof Error ? err.message : String(err) }));
@@ -363,7 +368,7 @@ export async function prepareThreadCapture(input: {
     ...(planned.created && planned.thread.chatOnly ? { chatNote: true } : {}),
     ...(waits ? { waits: waits.id } : {}),
     ...(about ? { box: about } : {}),
-    ...(answerBeforeAskNow() && planned.thread.state !== 'needs' && (planned.message.chose || asksThere(boxThread) || endsUndecided(boxThread, planned.message) || endsAskThread(boxThread, words.text, !!input.box, input.press)) && !answersAnother && !planned.message.picked ? { endedAsk: true as const } : {}),
+    ...(answerBeforeAskNow() && planned.thread.state !== 'needs' && (planned.message.chose || asksThere(boxThread) || endsUndecided(boxThread, planned.message) || endsAskThread(boxThread, words.text, !!input.box, input.press)) && !answersAnother && !planned.message.picked ? { endedAsk: true as const, ...endedQuestionOf(boxThread, planned.message) } : {}),
     ...(pressed ? { pressed } : {}),
     ...(branched ? { branchedOut: { id: branched.id, title: branched.title } } : {}),
   };
@@ -439,9 +444,21 @@ function windowMs(name: string, fallback: number): number {
  * (2026-12-24). Told only "ask again only if one is still needed", the models answered and stopped.
  */
 const ENDED_ASK_RULE = 'Answer each thing he says first. If the matter still waits on him then (a question, "let me understand first", "not yet"), end that same reply with the decision asked again, fitted to his words: else the card reads finished and nobody raises it again. If his words settled or dropped it, ask nothing. The question back with no answer reads as his words being ignored. Only what he said yes to is a yes.';
-export const ENDED_ASK_WORDS = `It ended the decision that waited there. ${ENDED_ASK_RULE}`;
+/** `question`: the one they ended, so the agent asks that one again and no other (2026-12-27: it was told only that one had ended). */
+const endedWords = (what: string, question?: string): string => `${what}${question ? `: "${question}"` : '.'} ${ENDED_ASK_RULE}`;
+export const endedAskWords = (question?: string): string => endedWords('It ended the decision that waited there', question);
+export const ENDED_ASK_WORDS = endedAskWords();
 /** The same to a task that keeps no Threads: his words are on the question it asked him. */
-export const ENDED_QUESTION_WORDS = `His words ended the question you had waiting on him. ${ENDED_ASK_RULE}`;
+export const endedQuestionWords = (question?: string): string => endedWords('His words ended the question you had waiting on him', question);
+export const ENDED_QUESTION_WORDS = endedQuestionWords();
+
+/** The named question at most: 80 letters, a wide one (Chinese) counted as two, cut at a word (thread-latest.ts cutToWidth). */
+export const ENDED_QUESTION_MAX = 80;
+/** The question his message ended on `t`, for the note: a code or password in it is masked as in the title beside it, and one of nothing else, or a card with only a title, names none. Pure. */
+function endedQuestionOf(t: OrgThread, m: Pick<ThreadMessage, 're' | 'reReplies'> = {}): Pick<ThreadHintState, 'endedQuestion'> {
+  const w = endedWait(t, m), ask = w && (w.r || w.kind === 'report' || t.ask?.trim()) ? withoutCredentials(w.ask) : '';
+  return nothingLeft(ask) ? {} : { endedQuestion: cutToWidth(ask.replace(/"/g, "'"), ENDED_QUESTION_MAX) };
+}
 
 /**
  * What the `threads` hint tells the node about this message: where it was filed, and for a new
@@ -450,7 +467,7 @@ export const ENDED_QUESTION_WORDS = `His words ended the question you had waitin
  * text itself should be concise also"; it was 5.4 KB a message, 63% of it rules the prompt has.
  */
 export function threadHintText(s: ThreadHintState): string {
-  if (s.endedOnly) return ENDED_QUESTION_WORDS;
+  if (s.endedOnly) return endedQuestionWords(s.endedQuestion);
   if (s.pressedOnly && s.pressed) return pressedButtonLine(s.pressed);
   let text: string;
   if (s.switched) return threadsSwitchedText(s.switched);
@@ -484,7 +501,8 @@ export function threadHintText(s: ThreadHintState): string {
     if (s.open.length) text += ` Open: ${s.open.map((t) => `${t.id} ${q(t.title)}`).join('; ')}.`;
   } else text = `filed under thread ${s.threadId} ${q(s.title)}${n}.`;
   if (s.pressed) text += ` ${pressedButtonLine(s.pressed)}`;
-  if (s.endedAsk) text += ` ${ENDED_ASK_WORDS}`;
+  // The line of a button he pressed names the question over it already.
+  if (s.endedAsk) text += ` ${endedAskWords(s.pressed?.ask?.trim() ? undefined : s.endedQuestion)}`;
   if (s.closed.length) text += ` Closed since: ${s.closed.map((t) => `${t.id}${t.by === 'human' ? ' (by him)' : ''}`).join(', ')}.`;
   // The line his reply ends with, its thread filled in (the rule is in the prompt); none for a chat-only note.
   if (!(s.created && s.chatNote)) text += cardLineWords(s);

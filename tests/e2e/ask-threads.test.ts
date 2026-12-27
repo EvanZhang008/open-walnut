@@ -211,7 +211,7 @@ describe('answers_ask from its lead', () => {
 })
 
 describe('threads_answer_before_ask: his words on the card of a task with Threads off', () => {
-  const RULE = 'His words ended the question you had waiting on him. Answer each thing he says first'
+  const RULE = (ask: string) => `His words ended the question you had waiting on him: "${ask}" Answer each thing he says first`
   it('a question back tells the session it is answered first; a pick says nothing more', async () => {
     setAnswerBeforeAsk(true)
     try {
@@ -226,7 +226,7 @@ describe('threads_answer_before_ask: his words on the card of a task with Thread
         expect((await post(`/sessions/${sid}/messages`, 'POST', { text: `Answer to "${ask}": ${words}` })).status).toBe(202)
         const sent = (await getQueue(sid)).map((m) => m.message).join('\n')
         expect(sent).toContain(words.split('\n')[0])
-        expect(sent.includes(RULE)).toBe(told)
+        expect([sent.includes(RULE(ask)), sent.includes('His words ended')]).toEqual([told, told])
       }
     } finally { setAnswerBeforeAsk(false) }
   })
