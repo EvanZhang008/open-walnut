@@ -91,6 +91,8 @@ export interface UseSessionHistoryReturn {
    *  read failed — SSH down / daemon timeout). Value = underlying reason.
    *  Content is shown; caller renders a degraded-connectivity banner. */
   stale: string | null;
+  /** The same, from the first failed read on: `stale` waits a while, for its banner not to blink. */
+  lastGood: boolean;
   /** Non-null while the host is still sending this history (a slow link that
    *  answers; the server's read goes on and the next request joins it). Value =
    *  the host's label. What is shown stays; the caller says it is loading. */
@@ -1492,5 +1494,5 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
 
   // The storage said why it cannot be read: no blip to wait out, so its words show at once.
   const storedNow = stale && storedHistoryFailure(stale) ? stale : null;
-  return { messages, loading, phase2Pending, firstCheckPending, olderLoading, error, stale: storedNow ?? staleBanner, forkBoundaryIndex, earlierInSource, earlierNotReadable, retryEarlier, olderHidden, olderWindowed, olderUnavailable, olderUnavailableWhy, olderPageSeq, loadFullHistory, initialUserText, gaps: shownGaps, gapStatus, fillHistoryGap, loadingFrom };
+  return { messages, loading, phase2Pending, firstCheckPending, olderLoading, error, stale: storedNow ?? staleBanner, lastGood: !!stale, forkBoundaryIndex, earlierInSource, earlierNotReadable, retryEarlier, olderHidden, olderWindowed, olderUnavailable, olderUnavailableWhy, olderPageSeq, loadFullHistory, initialUserText, gaps: shownGaps, gapStatus, fillHistoryGap, loadingFrom };
 }

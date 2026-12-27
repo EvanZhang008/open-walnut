@@ -309,7 +309,7 @@ test.beforeAll(async ({ request }) => {
  * tail, as it does of a chat this long, so "Load earlier turns" stands above; `older`: what a read of the whole answers then;
  * `without`: a row it holds nowhere.
  */
-interface Served { tail?: number; older?: 'fails'; without?: string }
+interface Served { tail?: number; older?: 'fails'; without?: string; /** The host is away: what is served is the last copy read. */ stale?: true }
 /** The page loaded anew on the long chat, drawn from what it kept (`cold`: it kept nothing), its read of the history held until `land`. */
 async function openLong(page: Page, request: APIRequestContext, mode: Mode, width: number, cold = false, served: Served = {}) {
   const errors: string[] = []
@@ -326,7 +326,7 @@ async function openLong(page: Page, request: APIRequestContext, mode: Mode, widt
       const tail = served.tail && (q.has('tail') || q.get('source') === 'streams') ? served.tail : 0
       if (served.tail && !tail && served.older === 'fails') { await route.fulfill({ status: 500, json: { error: 'the garden shed is shut' } }).catch(() => {}); return }
       const all = (q.get('raw') === '1' ? LONG_RAW : LONG_ROWS).filter((row) => row.msgId !== served.without)
-      await route.fulfill({ json: { messages: tail ? all.slice(-tail) : all, cursor: all.length, total: all.length, delta: false } }).catch(() => {})
+      await route.fulfill({ json: { messages: tail ? all.slice(-tail) : all, cursor: all.length, total: all.length, delta: false, ...(served.stale ? { stale: true, staleReason: 'host away' } : {}) } }).catch(() => {})
       return
     }
     const messages = since !== null ? LONG_ROWS.slice(Number(since)) : q.get('raw') === '1' ? LONG_RAW : q.get('source') === 'streams' ? LONG_ROWS.slice(-400) : LONG_ROWS
@@ -468,6 +468,7 @@ for (const loaded of [false, true]) {
 
 for (const [name, served, words] of [
   ['the older rows cannot be loaded', { tail: TAIL, older: 'fails' }, NOT_LOADED],
+  ['the host is away, and the copy shown lacks his message', { without: `lg-u${OLDER}`, stale: true }, NOT_LOADED],
   ['no row of the whole history is his message', { without: `lg-u${OLDER}` }, NOT_FOUND],
 ] as const) {
   test(`${name}: he is told that, and the chat stays at its end`, async ({ page, request }) => {

@@ -1053,7 +1053,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   // A reader shows the publisher's history; until the publisher's first commit it
   // is still loading (never an empty session).
   const history = readTimeline ? (shared?.history ?? { ...ownHistory, loading: true, firstCheckPending: true }) : ownHistory;
-  const { messages: historyRows, loading, phase2Pending, firstCheckPending, olderLoading, error, stale, loadingFrom, forkBoundaryIndex: loadedForkBoundary, earlierInSource, earlierNotReadable, retryEarlier, olderHidden, olderWindowed, olderUnavailable, olderUnavailableWhy, olderPageSeq, loadFullHistory, gaps, gapStatus, fillHistoryGap } = history;
+  const { messages: historyRows, loading, phase2Pending, firstCheckPending, olderLoading, error, stale, lastGood, loadingFrom, forkBoundaryIndex: loadedForkBoundary, earlierInSource, earlierNotReadable, retryEarlier, olderHidden, olderWindowed, olderUnavailable, olderUnavailableWhy, olderPageSeq, loadFullHistory, gaps, gapStatus, fillHistoryGap } = history;
   // Rows still in Claude Code's queue have no place yet (stream/chat-order.ts):
   // the bubbles show them, after the live output, until the CLI takes them.
   const { rows: loadedMessages, queued: queuedRows } = useMemo(() => splitQueuedTail(historyRows), [historyRows]);
@@ -1126,7 +1126,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
     : null),
   // eslint-disable-next-line react-hooks/exhaustive-deps -- the fields, not the hook's fresh object
   [publishTimeline, ownHistory.messages, ownHistory.loading, ownHistory.phase2Pending, ownHistory.firstCheckPending, ownHistory.olderLoading, ownHistory.error,
-    ownHistory.stale, ownHistory.loadingFrom, ownHistory.forkBoundaryIndex, ownHistory.earlierInSource, ownHistory.earlierNotReadable, ownHistory.olderHidden, ownHistory.olderWindowed,
+    ownHistory.stale, ownHistory.lastGood, ownHistory.loadingFrom, ownHistory.forkBoundaryIndex, ownHistory.earlierInSource, ownHistory.earlierNotReadable, ownHistory.olderHidden, ownHistory.olderWindowed,
     ownHistory.olderUnavailable, ownHistory.olderUnavailableWhy, ownHistory.olderPageSeq, ownHistory.gaps, ownHistory.gapStatus,
     ownStream.blocks, ownStream.isStreaming, ownStream.completedLen]);
   useLayoutEffect(() => { if (published && publishTimeline) publishTimeline.set(published); }, [published, publishTimeline]);
@@ -2394,11 +2394,11 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   useEffect(() => () => jumping.current?.end(), [sessionId]);
 
   /** Why a row that is not among those held is not: its history is still loading, older rows are not loaded, a part of it
-   *  cannot be read, or, with the whole of it held, the row is gone. Only the last may be said as a fact. */
+   *  cannot be read (what is shown may be an older copy: `lastGood`), or, with the whole of it held, the row is gone. Only the last may be said as a fact. */
   const whyNotHeld = useLeanCallback((): 'loading' | 'older' | 'unread' | 'gone' => {
     if (loading || phase2Pending) return 'loading';
     if (olderHidden > 0 || olderWindowed) return 'older';
-    return error || olderUnavailable || earlierNotReadable || earlierInSource ? 'unread' : 'gone';
+    return error || lastGood || gaps?.length || olderUnavailable || earlierNotReadable || earlierInSource ? 'unread' : 'gone';
   }, []);
   /** Goes on with a jump whose row was not held: lands it, loads what is older, or says why it cannot. */
   const goOnPending = useLeanCallback(() => {
