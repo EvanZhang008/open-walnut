@@ -221,6 +221,18 @@ Info.plist ↔ Swift constant pinning) and `tests/voice/voice-quickaction-e2e.sh
 (real app + real mic + isolated server; asserts the transcript arrives as a user
 message on agent `general`).
 
+## Voice mode when Walnut is left or the phone locks
+
+- Leaving Walnut or locking the phone ends what voice mode records. Hands-free sends the words
+  already said and listens again on the way back. A recording opened with a tap becomes text that
+  waits on the voice bar with **Send again**; it never goes by itself
+  (`VoiceModeController`, `VoiceRecorder.stopAsLeft`). Dictation in the message box is
+  not voice mode: it goes on behind a locked screen.
+- Because a lock ends the recording, the screen stays on while voice mode listens, for 10 minutes
+  at most. The keyboard key closes voice mode, and the phone locks as usual again. There is no
+  switch for it: to take it out, remove the `isIdleTimerDisabled` lines in
+  `Walnut/Views/Sessions/VoiceModeBar.swift`; a phone that locks by itself then ends the recording.
+
 ## Flight recorder (field diagnostics)
 
 TestFlight builds can't be attached to with a debugger, so the app records what
