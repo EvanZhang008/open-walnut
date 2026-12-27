@@ -14,7 +14,9 @@
  * and whoever asks where the work stands (turn-said.ts).
  *
  * How it ended goes on the memory of the decision (`last_ask.over`), and from there on its card (org/ask-threads.ts).
- * A question kept on another place (`decision_owner`) is that place's to end.
+ * A question kept on another place (`decision_owner`) is that place's to end, but for one a card of the task's own holds now
+ * (thread-report-ask.ts askHereOf: that place went out of his sight): it is kept as any other, with the place it was left to,
+ * so it is left to it again once he sees it (2026-12-27: the next report dropped it, and no card asked him anywhere).
  */
 import type { Task } from './types.js';
 import type { StatusReport } from './user-status.js';
@@ -23,12 +25,15 @@ import { besideQuestion } from './turn-said.js';
 import { closeWhyOf } from './org/thread-node-close.js';
 
 /** What he did about the open question since it was asked. */
-export interface AskFacts { onCard?: boolean; inChat?: boolean; /** He closed its card. */ closed?: boolean; /** Who answered it for him. */ forHim?: string }
+export interface AskFacts { /** A card of the task's own holds it now. */ onOwnCard?: boolean; onCard?: boolean; inChat?: boolean; /** He closed its card. */ closed?: boolean; /** Who answered it for him. */ forHim?: string }
 
-/** The report asks him a question of its own that can be lost: never one another place holds, nor a line he wrote himself. Pure. */
+/** The report asks him a question that can be lost: never a line he wrote himself. Pure. */
 export function openQuestion(r: StatusReport | null | undefined): r is StatusReport & { ask: string } {
-  return r?.state === 'needs' && !!r.ask?.trim() && !r.kindless_ask && r.by !== 'human' && !(r.decision_owner && !r.decision_owner.apart);
+  return r?.state === 'needs' && !!r.ask?.trim() && !r.kindless_ask && r.by !== 'human';
 }
+
+/** The report leaves its question to another place, which holds it unless a card of the task's own does. Pure. */
+export const leftElsewhere = (r: StatusReport): boolean => !!r.decision_owner && !r.decision_owner.apart;
 
 /** Whether `report` leaves the question `prev` asks without a word: only then are the facts read. Pure. */
 export const leavesQuestion = (report: StatusReport, prev: StatusReport | null | undefined): prev is StatusReport & { ask: string } =>
@@ -40,7 +45,7 @@ export const leavesQuestion = (report: StatusReport, prev: StatusReport | null |
  */
 export function withOpenQuestion(report: StatusReport, prev: StatusReport | null | undefined, facts: AskFacts, by: string, at: string): { report: StatusReport; kept?: true; over?: AskOver } {
   const { close_why, ...said } = report;
-  if (!leavesQuestion(said, prev)) return { report: said };
+  if (!leavesQuestion(said, prev) || (leftElsewhere(prev) && !facts.onOwnCard)) return { report: said };
   const why = closeWhyOf(close_why);
   const end = (over: Omit<AskOver, 'at'>) => ({ report: said, over: { ...over, at } });
   if (facts.onCard) return end({ why: ASK_OVER.card });
@@ -74,10 +79,12 @@ export async function askFactsOf(task: Pick<Task, 'id' | 'session_id' | 'session
   const since = decisionSinceOf(prev) ?? prev.at;
   const given = answerFor(answersOf(task), prev.ask, Date.now(), answerContextOf(prev));
   const { readThreads } = await import('./org/threads-store.js');
-  const threads = (await readThreads(task.id).catch(() => null))?.threads ?? [];
+  const file = await readThreads(task.id).catch(() => null), threads = file?.threads ?? [];
   // What he typed on a card reaches the session too, about that card: only the chat's own input counts as said in the chat.
   const sessions = await listSessionsForTasks(new Set([task.id]), new Set([task.session_id, ...(task.session_ids ?? [])].filter((x): x is string => !!x))).catch(() => []);
   return {
+    // Unread, it is kept: asked twice at worst, never nowhere.
+    onOwnCard: !file || threads.some((t) => !!t.reportAsk && t.reportAsk.id === prev.ask_id && !t.movedTo),
     onCard: threads.some((t) => (t.reportAsk?.id === prev.ask_id && repliedSinceAsk(t, since)) || t.messages.some((m) => !!m.answers && m.answers.ask_id === prev.ask_id && !m.answers.stale && !m.delivery?.withdrawn && m.at > since)),
     inChat: sessions.some((s) => Date.parse(s.chatInputAt ?? '') > Date.parse(since)),
     closed: threads.some((t) => isCardOfAsk(t, prev.ask_id) && !t.movedTo && closedOnHisWord(t) && t.closed!.at > since),

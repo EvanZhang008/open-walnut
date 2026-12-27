@@ -125,10 +125,11 @@ export async function applyStatusAnswer(
  * it wrote itself earlier kept while it still asks it, a handed or thread-carried ask read as such,
  * stamped, its decision kept across rewordings, and admitted only if this turn asked it. Null: kept out.
  * `o.unbound` is set when the place it named was no pointer: a line for the session, once per ask and place.
+ * `o.stays`: the question it left to another place is on a card of its own now, and stays there as it is (open-ask-kept.ts).
  */
 async function turnEndReport(
   current: Task, sessionId: string, settled: StatusReport, prev: StatusReport | undefined, rec: SessionRecord | null,
-  stamp: (r: StatusReport) => StatusReport, o: { taskId: string; holdsAsk: boolean; midTurn?: boolean; unbound?: string },
+  stamp: (r: StatusReport) => StatusReport, o: { taskId: string; holdsAsk: boolean; midTurn?: boolean; unbound?: string; stays?: true },
 ): Promise<StatusReport | null> {
   const { taskId } = o;
   let report = settled;
@@ -136,7 +137,7 @@ async function turnEndReport(
   const { keepOwnAskWrite, cardForOwnAsk } = await import('./own-ask-write.js');
   report = keepOwnAskWrite(report, prev, sessionId, rec?.humanInputAt);
   // A question he has not answered outlives an answer that asks nothing, whoever wrote it (open-ask-kept.ts).
-  const { askFactsOf, askStamped, leavesQuestion, withOpenQuestion } = await import('../open-ask-kept.js');
+  const { askFactsOf, askStamped, leavesQuestion, leftElsewhere, withOpenQuestion } = await import('../open-ask-kept.js');
   const facts = leavesQuestion(report, prev) ? await askFactsOf(current, prev) : {};
   const open = withOpenQuestion(report, prev, facts, `task:${taskId}`, report.at);
   report = open.report;
@@ -169,6 +170,8 @@ async function turnEndReport(
   const { admitTurnEndAsk } = await import('./turn-end-ask.js');
   const admitted = await admitTurnEndAsk(report, prev, { taskId, sessionId, compactedAt: rec?.lastCompactAt, midTurn: o.midTurn });
   if (!admitted) return null;
+  // Kept as it was, with the place it was left to: this answer named none, so there is none to bind or to tell it of.
+  if (open.kept && leftElsewhere(admitted) && !settled.same_as) { o.stays = true; return admitted; }
   // Left to the place it named another way (a place it follows): used all the same.
   return boundReport(current, sessionId, unused && admitted.same_as !== settled.same_as ? notUsed(admitted, prev, settled.same_as!, unused, o) : admitted, prev, o);
 }
@@ -286,7 +289,7 @@ async function saveStatusAnswer(
   const scope = await (await import('../org/thread-report-ask.js')).askScopeNow(current, report);
   // The turn's own reply on that card is the question's text: the card asks it then, and the place finds it there (org/ask-on-reply.ts).
   if (holdsAsk && !opts.midTurn) await (await import('../org/ask-on-reply.js')).askOnTurnReply({ taskId, sid: sessionId, report, turn: bound.since ? { since: bound.since, endedMs: turnEndOf(sessionId, rec, turnEndedMs) } : undefined, scope, lines: threadFields.threads });
-  await applyThreadLines(taskId, threadFields, holdsAsk ? report : null, undefined, sessionId, scope, undefined, bound);
+  await applyThreadLines(taskId, threadFields, derive.stays ? null : holdsAsk ? report : null, undefined, sessionId, scope, undefined, bound);
   // A card line that put this decision up after askOnNeedsThread read the threads (a write past the
   // question's wait): read again now that the answer is stored, so the two meet without waiting for
   // the next status answer (org/thread-report-ask.ts askNowOnThread; review 2026-11-25).

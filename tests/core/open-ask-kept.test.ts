@@ -85,6 +85,27 @@ describe('a report that asks nothing', () => {
   })
 })
 
+// 2026-12-27: the card it was left to went out of his sight, a card of the task's own asked it, and the next report dropped it.
+describe('a question left to another place that a card of the task\'s own holds now (onOwnCard)', () => {
+  const left = asks({ same_as: 'x', decision_owner: { taskId: 'x', askKey: 'k', thread: 'th-above001' } })
+  it('is kept with the place it was left to, so it can be left to it again', () => {
+    const r = next(plain(), left, { onOwnCard: true }), stored = askStamped(r.report, left, r)
+    expect(r.kept).toBe(true)
+    for (const k of ASK_FIELDS) expect([k, stored[k]]).toEqual([k, left[k]])
+    expect(stored.decision_owner).toEqual(left.decision_owner)
+  })
+  it('ends as any other, and says how', () => {
+    const r = next(plain(), left, { onOwnCard: true, onCard: true })
+    expect(r).toMatchObject({ report: plain(), over: { why: ASK_OVER.card } })
+    expect(askStamped(r.report, left, r)).toMatchObject({ last_ask: { id: 'ask-garden01', over: { why: ASK_OVER.card } } })
+    expect(askStamped(r.report, left, r)).not.toHaveProperty('decision_owner')
+  })
+  it('held by no card of its own, it is that place\'s to end; a line he wrote himself is never kept', () => {
+    expect(next(plain(), left, { onCard: true, inChat: true })).toEqual({ report: plain() })
+    expect(next(plain(), { ...left, by: 'human' }, { onOwnCard: true })).toEqual({ report: plain() })
+  })
+})
+
 it('a report with a question of its own replaces the one before', () => {
   const now = plain({ state: 'needs', ask: 'Which fence is painted?' })
   expect(leavesQuestion(now, asks())).toBe(false)

@@ -38,6 +38,7 @@ import type { OrgThread } from '../../src/core/org/threads-model.js'
 import { asksOnceOn } from '../../src/core/ask-repeat.js'
 import { runCardAnswers } from '../../src/core/sessions/card-answered.js'
 import { runStandingAsks } from '../../src/core/sessions/standing-asks.js'
+import { ridingLine } from '../../src/core/sessions/status-riding.js'
 import { boxWire } from '../../src/core/org/box-ref.js'
 import { asAsked, keptQuestionOf } from '../../web/src/components/org/kept-question.js'
 
@@ -665,6 +666,8 @@ describe('a pick he takes back, on a question a report asked and its card holds'
 
 /** The card above waits on him for the decision first, then the task below asks it in its report. */
 describe('a report that asks what a card of the task above asks', () => {
+  /** The task's word on its work, which asks nothing. */
+  const WORKS = { state: 'working', next: 'Sweep the path meanwhile' }
   async function behind(w: Node, holder: Node, card: string): Promise<void> {
     await vi.waitFor(async () => expect((await getTask(w.id)).status_report?.decision_owner).toMatchObject({ taskId: holder.id, thread: card }), SOON)
     await vi.waitFor(async () => { const s = await statusOf(w); expect(s?.state).not.toBe('needs'); expect(s?.sameAsk?.id).toBe(holder.id) }, SOON)
@@ -748,10 +751,11 @@ describe('a report that asks what a card of the task above asks', () => {
   })
   // 2026-12-27, QA: the task waited behind the card above, then that card went out of his sight. The task read Needs you, and
   // its question had no card anywhere.
-  const outOfSight = (w: Node, off = true) => updateTaskRaw(w.id, { threads_on: !off } as never, { source: 'test' })
+  /** As he does it, through the route: a raw write tells the status sync nothing, and only another change's pass would read it. */
+  const outOfSight = async (w: Node, off = true): Promise<void> => went(await call('PATCH', `/api/v1/tasks/${w.id}`, { threads_on: !off }))
   /** `w` asks `d` in its report and waits behind the card of `holder`, which then goes out of his sight: the card of its own it gets. */
-  async function ownCardBack(w: Node, holder: Node, above: string, d: Decision): Promise<string> {
-    went(await reportAsks(w, d))
+  async function ownCardBack(w: Node, holder: Node, above: string, d: Decision, asks: (w: Node, d: Decision) => Promise<void> = async () => went(await reportAsks(w, d))): Promise<string> {
+    await asks(w, d)
     await behind(w, holder, above)
     await outOfSight(holder)
     await vi.waitFor(async () => expect((await statusOf(w))?.state).toBe('needs'), SOON)
@@ -801,8 +805,68 @@ describe('a report that asks what a card of the task above asks', () => {
     went(await reportAsks(heap, D))
     await behind(heap, shed, above)
     went(await call('PATCH', `/api/v1/tasks/${shed.id}/threads/${above}`, { close: 'dropped', close_why: 'The heap has its own task for this.' }, shed.sid))
-    expect(await waits(heap, (await reportCard(heap, D)).id)).toBe(true)
+    const own = (await reportCard(heap, D)).id
+    expect(await waits(heap, own)).toBe(true)
+    // Its next report asks nothing: the question stays there.
+    went(await call('PUT', `/api/v1/tasks/${heap.id}/report`, WORKS, heap.sid))
+    await passed()
+    expect(await waits(heap, own)).toBe(true)
   })
+  const turnEnds = async (w: Node, said: object): Promise<void> => { const at = new Date().toISOString(); expect(await applyStatusAnswer(w.id, w.sid, { ...said, at, turn_ended_at: at } as never, Date.now())).toBe(true) }
+  /** How the task asks, and says next where its work stands, which asks nothing: set by the task itself, or said at its turns' ends. */
+  const NO_ASK: Array<[string, (w: Node, d: Decision) => Promise<void>, (w: Node) => Promise<void>]> = [
+    ['set by the task', async (w, d) => went(await reportAsks(w, d)), async (w) => went(await call('PUT', `/api/v1/tasks/${w.id}/report`, WORKS, w.sid))],
+    ['said at a turn\'s end', (w, d) => turnEnds(w, { state: 'needs', ask: d.ask, ask_kind: 'single', ask_options: d.picks.map((label) => ({ label })) }), (w) => turnEnds(w, WORKS)],
+  ]
+  // 2026-12-27, a review: the report's question counted as the other place's still, so the next report dropped it and its card closed.
+  it.each(NO_ASK)('its next report asks nothing (%s): the question stays on the card it got, and is left to the card above once he sees that one again', async (how, asks, works) => {
+    const D: Decision = { ask: `Which path is swept, ${how}?`, picks: ['The long path', 'The short path'] }
+    const shed = await node('Shed'), path = await node('Path', shed.id)
+    const above = await asking(shed, 'The paths', D), card = await ownCardBack(path, shed, above, D, asks)
+    const { ask_id: id, decision_owner: left } = (await getTask(path.id)).status_report!
+    await works(path)
+    await passed()
+    expect(await waits(path, card)).toBe(true)
+    expect((await stored(path, card)).closed).toBeUndefined()
+    expect((await getTask(path.id)).status_report).toMatchObject({ ask: D.ask, ask_id: id, same_as: shed.id, decision_owner: left, turn_said: { state: 'working' } })
+    // Its session named no place: it is told of none that does not hold.
+    expect(ridingLine(path.sid, `same-as:${path.id}`)).toBeUndefined()
+    await outOfSight(shed, false)
+    await behind(path, shed, above)
+    await vi.waitFor(async () => expect((await stored(path, card)).closed?.why).toContain('It is asked on "The paths"'), SOON)
+  })
+  it.each(NO_ASK)('he answers it on the card it got, and its next report asks nothing (%s): the card says he answered it there', async (how, asks, works) => {
+    const D: Decision = { ask: `Which bucket is for the ash, ${how}?`, picks: ['The zinc bucket', 'The old pail'] }
+    const shed = await node('Shed'), ash = await node('Ash', shed.id)
+    const above = await asking(shed, 'The ash', D), card = await ownCardBack(ash, shed, above, D, asks)
+    await says(ash, card, D.picks[0]!)
+    await works(ash)
+    await vi.waitFor(async () => expect((await getTask(ash.id)).status_report?.last_ask?.over?.why).toBe('You answered it on this card.'), SOON)
+    expect((await getTask(ash.id)).status_report?.ask).toBeUndefined()
+    await passed()
+    expect((await stored(ash, card)).closed?.why ?? 'You answered it on this card.').toBe('You answered it on this card.')
+    expect(await waits(ash, card)).toBe(false)
+  })
+  // 2026-12-27, a review: both cards asked him for up to a minute, until the sweep that reads every status again. Three times
+  // over, each way well within that minute; with a turn running above, the status of that task does not move at all.
+  it.each([['at rest', 'stopped'], ['in a turn', 'running']])('the card above goes out of his sight and comes back, its task %s: one place asks him within seconds', async (how, process) => {
+    const D: Decision = { ask: `Which net covers the cherries, ${how}?`, picks: ['The fine net', 'The wide net'] }
+    const shed = await node('Shed'), cherry = await node('Cherry', shed.id)
+    const above = await asking(shed, 'The cherries', D)
+    went(await reportAsks(cherry, D))
+    await behind(cherry, shed, above)
+    await updateSessionRecord(shed.sid, { process_status: process } as never)
+    await vi.waitFor(async () => expect((await statusOf(shed))?.state).toBe(process === 'running' ? 'working' : 'needs'), SOON)
+    const took: number[] = [], soon = { timeout: 8_000, interval: 50 }
+    for (let i = 0; i < 3; i++) for (const off of [true, false]) {
+      const from = Date.now()
+      await outOfSight(shed, off)
+      await vi.waitFor(async () => expect((await statusOf(cherry))?.sameAsk?.id).toBe(off ? undefined : shed.id), soon)
+      await vi.waitFor(async () => expect((await cardsOf(cherry)).filter((t) => !t.closed && asksHim(t))).toHaveLength(off ? 1 : 0), soon)
+      took.push(Date.now() - from)
+    }
+    console.info(`ONE PLACE, ${how}: ${took.join(', ')} ms`)
+  }, 90_000)
   it('a card above that lists the task only retells its question: the task asks it, and the two never leave it to each other', async () => {
     const D: Decision = { ask: 'Which hose waters the far bed?', picks: ['The red hose', 'The long hose'] }
     const shed = await node('Shed'), hose = await node('Hose', shed.id)
