@@ -385,6 +385,35 @@ describe('the task above and the task below', () => {
     expect(await notesOn(shed, aboveA)).toEqual([])
   })
 
+  // A follow was kept per card: the answer to a card's second decision took the place of the first one's, whose change was never told.
+  it.each([
+    ['words of his own', 'Neither grey nor white, bark chips'],
+    ['a choice', 'White'],
+  ])('two decisions of one card, each answered: a change of the first is told though the second was answered since, in %s', async (how, second) => {
+    const A: Decision = { ask: `What is planted along the nursery wall (${how})?`, picks: ['Hazel', 'Currants'] }
+    const B: Decision = { ask: `Which gravel goes on the nursery path (${how})?`, picks: ['Grey', 'White'] }
+    const shed = await node('Shed'), nursery = await node('Nursery', shed.id)
+    const aboveA = await asking(shed, 'The wall', A), aboveB = await asking(shed, 'The path', B)
+    const card = await asking(nursery, 'Nursery', A)
+    await mergeThread(nursery.id, await asking(nursery, 'Nursery path', B), card, 'human', { sameDecision: true } as never)
+    const a = await question(nursery, card, A), b = await question(nursery, card, B)
+    const marks = async (words: string, decision?: string): Promise<void> => {
+      await send(nursery, words)
+      await vi.waitFor(async () => expect((await readThreads(nursery.id)).threads.some((t) => t.messages.some((m) => m.text === words)), 'his chat words are kept').toBe(true), SOON)
+      went(await call('PATCH', `/api/v1/tasks/${nursery.id}/threads/${card}`, { user_words: words, reply: 'I go by that.', decision }, nursery.sid))
+    }
+    await marks('Hazel', a.askId)
+    await ended(shed, aboveA)
+    await marks(second, b.askId)
+    await ended(shed, aboveB)
+    await vi.waitFor(async () => expect(await notesOn(shed, card)).toHaveLength(2), SOON)
+    await vi.waitFor(async () => expect((await getTask(shed.id)).pick_follows?.filter((f) => f.threadId === card && !f.owed).map((f) => f.decision).sort()).toEqual([a.askId, b.askId].sort()), SOON)
+    await marks('Currants', a.askId)
+    await vi.waitFor(async () => expect((await notesOn(shed, card)).filter((m) => noteOf(m).includes('it is now "Currants"'))).toHaveLength(1), SOON)
+    await passed()
+    expect(await notesOn(shed, card)).toHaveLength(3)
+  })
+
   it.each([
     ['words, then a choice', 'Neither one, leave the grass as it is', 'Hazel', 'it is now "Hazel"'],
     ['words, then other words', 'Neither one, leave the grass as it is', 'On second thought, plant yew there', 'now he wrote: "On second thought, plant yew there"'],
@@ -649,6 +678,33 @@ describe('a report that asks what a card of the task above asks', () => {
     await behind(rake, shed, above)
     await says(shed, above, D.picks[0]!)
     await vi.waitFor(async () => expect(await notesOn(rake, above)).toHaveLength(1), SOON)
+  })
+  // The change of an answer in words came twice: as his new words on the card it points at, and as another answer standing there.
+  it.each([
+    ['a choice, then words', 'The oak barrow', 'Neither, borrow the neighbour\'s'],
+    ['words, then other words', 'Neither, borrow the neighbour\'s', 'Mend both on Saturday'],
+    ['words, then a choice', 'Neither, borrow the neighbour\'s', 'The oak barrow'],
+    ['a choice, then another', 'The oak barrow', 'The tin barrow'],
+  ])('he changes his answer in the chat above and the agent says so (%s): the task waiting behind that card is told the change once', async (how, first, second) => {
+    const D: Decision = { ask: `Which barrow is mended first (${how})?`, picks: ['The oak barrow', 'The tin barrow'] }
+    const shed = await node('Shed'), rake = await node('Rake', shed.id)
+    const above = await asking(shed, 'The barrows', D)
+    went(await reportAsks(rake, D))
+    await behind(rake, shed, above)
+    const marks = async (words: string): Promise<void> => {
+      await send(shed, words)
+      await vi.waitFor(async () => expect((await readThreads(shed.id)).threads.some((t) => t.messages.some((m) => m.text === words)), 'his chat words are kept').toBe(true), SOON)
+      went(await call('PATCH', `/api/v1/tasks/${shed.id}/threads/${above}`, { user_words: words, reply: 'I go by that.' }, shed.sid))
+    }
+    const settled = async (): Promise<void> => { await passed(); await runCardAnswers(); await runCardAnswers(); await passed() }
+    await marks(first)
+    await vi.waitFor(async () => expect(await notesOn(rake, above)).toHaveLength(1), SOON)
+    await settled()
+    expect(await notesOn(rake, above)).toHaveLength(1)
+    await marks(second)
+    await vi.waitFor(async () => expect(await notesOn(rake, above)).toHaveLength(2), SOON)
+    await settled()
+    expect(await notesOn(rake, above)).toHaveLength(2)
   })
   it('said at a turn\'s end: the same', async () => {
     const D: Decision = { ask: 'Which ladder goes to the orchard?', picks: ['The long ladder', 'The short ladder'] }

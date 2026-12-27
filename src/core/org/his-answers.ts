@@ -103,10 +103,11 @@ function kept(t: OrgThread, r: ThreadReply, asks: readonly ThreadReply[]): Answe
   const chose = said?.text?.trim() || (pick && r.acted.there?.words) || pick;
   // The agent said these words of his answer this very question (asked-answer.ts answeredWith names it on his message): one
   // sentence may stand under two questions of a card, and the word for one says nothing of the other.
-  const marked = !pick && !!said?.quoted && !!said.onQuestion?.named && (said.onQuestion.askId ? said.onQuestion.askId.toLowerCase() === r.askId?.toLowerCase() : asks.filter((x) => x.acted?.at === at).length === 1);
+  const id = idOf(r), named = said && decisionNamedIn(said);
+  const marked = !pick && !!said?.quoted && !!said.onQuestion?.named && (named ? !!id && named.toLowerCase() === id.toLowerCase() : asks.filter((x) => x.acted?.at === at).length === 1);
   // Words that end as a question asked back, unless the agent read them and said they answer it.
   if (!chose || !(pick || r.acted.ended) || (!marked && asksBack(chose, pick))) return null;
-  const id = idOf(r), ask = its.ask?.trim() || said?.took?.ask?.trim();
+  const ask = its.ask?.trim() || said?.took?.ask?.trim();
   if (!ask) return null;
   // Asked again since, answered or not: that asking is the one to read.
   if (asks.some((x) => x !== r && later(x.at, at) && ((!!id && idOf(x).toLowerCase() === id.toLowerCase()) || sameDecisionExactly(words(x), its)))) return null;

@@ -634,7 +634,7 @@ async function followHisPick(taskId: string, a: HisAnswer, holds: boolean): Prom
   // On its own card another pick of his reaches it as his message.
   if (a.own) return;
   const m = await import('./sessions/pick-follow.js');
-  await (holds ? m.followPick(taskId, { node: a.node, threadId: a.threadId, at: a.at, decision: a.decision, ask: askKey(a.ask) }) : m.endPick(taskId, a.node, a.threadId));
+  await (holds ? m.followPick(taskId, { node: a.node, threadId: a.threadId, at: a.at, decision: a.decision, ask: askKey(a.ask) }) : m.endPick(taskId, a.node, a.threadId, a.decision));
 }
 
 /**

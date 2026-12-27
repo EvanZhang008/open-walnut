@@ -32,8 +32,13 @@ const KEPT_MAX = 10;
 const LABEL_MAX = 80;
 const WORDS_MAX = 400;
 
-/** The pick the task was told of there; one it is still owed is its own record. */
-const on = (f: PickFollow, node: string, threadId: string): boolean => !f.owed && f.node === node && f.threadId === threadId;
+/**
+ * The pick the task was told of there, to that decision: a card can hold several, each followed by itself (one follow a card had the
+ * answer to its second decision take the place of the first one's, whose change was then never told). With no id on either side it
+ * is the card's one follow. One it is still owed is its own record.
+ */
+const on = (f: PickFollow, node: string, threadId: string, decision?: string): boolean =>
+  !f.owed && f.node === node && f.threadId === threadId && (!decision || !f.decision || f.decision === decision);
 const owedOf = (f: PickFollow, node: string, threadId: string, at: string): boolean => f.owed?.at === at && f.node === node && f.threadId === threadId;
 /** The newest told, and every one still owed. */
 const newest = (list: readonly PickFollow[]): PickFollow[] => { const old = new Set(list.filter((f) => !f.owed).slice(0, -KEPT_MAX)); return list.filter((f) => !old.has(f)); };
@@ -43,14 +48,15 @@ const flat = (s: string | undefined): string => (s ?? '').replace(/\s+/g, ' ').t
 const moreThan = (p: PickNow): boolean => flat(p.by.text).toLowerCase() !== flat(p.label).toLowerCase();
 
 /** His answer that stands on a card: the message of his it is, and the pick it is, or none for words of his own the agent said answer it. */
-interface Stands { id: string; text: string; pick?: PickNow }
+interface Stands { id: string; at: string; text: string; decision?: string; pick?: PickNow }
 /** What stands on `card` to `decision` (any of the card, with none), as of his word at `until`: his pick, or such words. One answer stands for a question, the newest. */
 function standsOn(card: OrgThread, decision?: string, until?: string): Stands | undefined {
   const pick = pickOn(card, decision, until);
-  if (pick) return { id: pick.by.id, text: pick.by.text ?? '', pick };
   const said = answeredAsksOn(card).filter((a) => a.marked && (!decision || a.decision === decision) && (!until || a.at <= until)).at(-1);
   const m = said && card.messages.find((x) => x.at === said.at && !!x.quoted);
-  return m ? { id: m.id, text: m.text } : undefined;
+  // No id says which decision: the newer of the two is the card's answer.
+  if (pick && !(m && !decision && m.at > pick.by.at)) return { id: pick.by.id, at: pick.by.at, text: pick.by.text ?? '', ...(pick.decision ? { decision: pick.decision } : {}), pick };
+  return m ? { id: m.id, at: m.at, text: m.text, ...(said.decision ? { decision: said.decision } : {}) } : undefined;
 }
 
 async function write(taskId: string, change: (cur: Task) => Partial<Task> | null): Promise<boolean> {
@@ -77,10 +83,10 @@ export async function followPick(taskId: string, told: { node: string; threadId?
     const card = threads.find((t) => t.id === threadId);
     const pick = card && standsOn(card, decision, at);
     if (!card || !pick) return;
-    decision ??= pick.pick?.decision;
+    decision ??= pick.decision;
     const to: PickFollow = { node: told.node, threadId: card.id, ...(decision ? { decision } : {}), pick: pick.id };
     // Told of that answer, however it was, it is owed it no more.
-    const heard = (f: PickFollow): boolean => on(f, to.node, to.threadId) || (at !== undefined && owedOf(f, to.node, to.threadId, at));
+    const heard = (f: PickFollow): boolean => on(f, to.node, to.threadId, to.decision) || (at !== undefined && owedOf(f, to.node, to.threadId, at));
     await write(taskId, (cur) => ({ pick_follows: newest([...(cur.pick_follows ?? []).filter((f) => !heard(f)), to]) }));
     // What he changed while the task was being told.
     if (standsOn(card, decision)?.id !== pick.id) void (await import('./card-answered.js')).tellCardFollowers(to.node, to.threadId).catch(() => {});
@@ -107,8 +113,8 @@ export async function moveOwed(taskId: string, node: string, said: readonly Answ
 }
 
 /** The task's own ask went through though he had answered one like it there: its decision is another one. Never throws. */
-export async function endPick(taskId: string, node: string, threadId: string): Promise<void> {
-  await write(taskId, (cur) => (cur.pick_follows?.some((f) => on(f, node, threadId)) ? { pick_follows: cur.pick_follows.filter((f) => !on(f, node, threadId)) } : null))
+export async function endPick(taskId: string, node: string, threadId: string, decision?: string): Promise<void> {
+  await write(taskId, (cur) => (cur.pick_follows?.some((f) => on(f, node, threadId, decision)) ? { pick_follows: cur.pick_follows.filter((f) => !on(f, node, threadId, decision)) } : null))
     .catch((err: unknown) => log.task.warn('pick follow: not ended', { taskId, threadId, error: err instanceof Error ? err.message : String(err) }));
 }
 
@@ -197,10 +203,14 @@ export async function tellPick(task: Task, f: PickFollow, all: readonly Task[], 
   if (!f.decision && now && last && !was) return false;
   // The same option, with nothing more under it than the task heard: what it was told stands.
   const same = !!now && was === now.label && (!moreThan(now) || flat(now.by.text) === flat(last?.text));
-  const to = same ? null : await sessionToTell(task, all);
-  if (!same && !to) return false;
-  const move = (from: string, next: string) => write(task.id, (cur) => (cur.pick_follows?.some((x) => on(x, f.node, f.threadId) && x.pick === from)
-    ? { pick_follows: cur.pick_follows.map((x) => (on(x, f.node, f.threadId) ? { ...x, pick: next } : x)) } : null));
+  // Its follow of that card told it these very words as his newest there (card-answered.ts): his chat words reach the card a moment
+  // before the agent's word that they answer it, and one message of his is told once.
+  const heard = !!stands && !!task.card_follows?.some((c) => c.node === f.node && c.threadId === f.threadId && c.at === stands.at);
+  const to = same || heard ? null : await sessionToTell(task, all);
+  if (!same && !heard && !to) return false;
+  const mine = (x: PickFollow): boolean => on(x, f.node, f.threadId, f.decision) && x.decision === f.decision;
+  const move = (from: string, next: string) => write(task.id, (cur) => (cur.pick_follows?.some((x) => mine(x) && x.pick === from)
+    ? { pick_follows: cur.pick_follows.map((x) => (mine(x) ? { ...x, pick: next } : x)) } : null));
   // Marked first: two passes never send two notes.
   if (!(await move(f.pick, pick)) || !to) return false;
   const hidden = !(await mayBeTold(task, node, card.tasks, all));
