@@ -5,6 +5,7 @@
  * once; nothing moves, nothing is new, and what he had half typed stays. The page drawn anew shows the same. For a card the
  * report made, and for one the agent had put up before, in every view. Real server, real reports, invented garden words.
  */
+import fs from 'node:fs'
 import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test'
 import { LIVE_THREADS_FLAGS } from '../../helpers/live-threads-flags.js'
 import { discoverBrowserFixture } from './codex-test-audit'
@@ -21,7 +22,7 @@ const FLAGS = [...PROD, 'ask_threads', 'threads_cards_tree', 'threads_conversati
 const SIZES = [[1568, 995], [390, 844]] as const
 const VIEWS = ['list', 'time', 'conversation'] as const
 /** One question a card, each a matter of its own: the same one asked by two tasks is refused at the report's door. */
-const ASKS: Record<string, string> = { '0report': 'Which wood for the shop fence?', '1report': 'Who paints the long bench?', '0agent': 'Where does the ladder hang?', '1agent': 'When is the hedge cut?', '0same': 'What goes under the gate post?', '1same': 'Which side does the gate open to?', '0next': 'Who carries the boards in?', '1next': 'Where do the old posts go?', '0own': 'What are the new posts cut from?', '1own': 'Which boards close the gap by the shed?' }
+const ASKS: Record<string, string> = { '0report': 'Which wood for the shop fence?', '1report': 'Who paints the long bench?', '0agent': 'Where does the ladder hang?', '1agent': 'When is the hedge cut?', '0same': 'What goes under the gate post?', '1same': 'Which side does the gate open to?', '0next': 'Who carries the boards in?', '1next': 'Where do the old posts go?', '0own': 'What are the new posts cut from?', '1own': 'Which boards close the gap by the shed?', '0left': 'What holds the gate shut?', '1left': 'Which hinge goes on the shed door?' }
 const HALF = 'I would rather'
 const KIND = { user_kind: 'spending', user_kind_why: 'the dearer one costs twice the budget he set' }
 const FIRST = 'Larch is the cheaper one. Oak lasts twice as long at the gate.'
@@ -50,8 +51,8 @@ let release: RestoreServerFlags | undefined
 const report = (request: APIRequestContext, n: Omit<Node, 'card'>, more: string) =>
   request.put(`/api/v1/tasks/${n.task}/report`, { data: { state: 'needs', ask: n.ask, ask_more: more, ask_kind: 'single', ask_options: ['Larch', 'Oak'], ...KIND }, headers: { 'x-walnut-caller-sid': n.sid } })
     .then(async (res) => { expect(res.ok(), await res.text()).toBe(true) })
-type Row = { reportAsk?: { explained?: string }; id: string; title: string; state: string; closed?: unknown; heldAsk?: unknown; ask?: string; opener?: { replies?: Reply[] }; messages: Array<{ replies?: Reply[] }> }
-type Reply = { kind: string; text: string; acted?: { how?: string; pick?: { label: string } } }
+type Row = { reportAsk?: { explained?: string; explainedAt?: string }; id: string; title: string; state: string; closed?: unknown; heldAsk?: unknown; ask?: string; opener?: { replies?: Reply[] }; messages: Array<{ replies?: Reply[] }> }
+type Reply = { kind: string; text: string; filedAt?: string; acted?: { how?: string; pick?: { label: string } } }
 const cardsOf = async (request: APIRequestContext, task: string): Promise<Row[]> => ((await (await request.get(`/api/v1/tasks/${task}/threads`)).json()) as { threads: Row[] }).threads.filter((t) => !t.closed)
 
 /** The server's flags for these walks, in place of the ones held before. */
@@ -65,13 +66,13 @@ test.beforeAll(async ({ request }) => {
   if (PORT === 3456) throw new Error('never production')
   const { walnutHome } = await discoverBrowserFixture(PORT)
   await hold(request, walnutHome, true)
-  for (const [s] of SIZES.entries()) for (const how of [...MADE, ...ANSWERED, 'own'] as const) {
+  for (const [s] of SIZES.entries()) for (const how of [...MADE, ...ANSWERED, 'own', 'left'] as const) {
     // An ordinary task with Threads: a lead's own question takes no place on a card.
     const task = (await send<{ task: { id: string } }>(request, 'post', '/api/tasks', { title: `Mend the fence ${s}${how}`, project: `Fence ${STAMP}`, source: 'local' })).task.id
     made.push(task)
     const sid = await startNode(request, task), ask = ASKS[`${s}${how}`]!
     await send(request, 'patch', `/api/tasks/${task}`, { threads_on: true, threads_only: true })
-    if (how === 'next' || how === 'same' || how === 'own') { nodes.set(`${s}${how}`, { task, sid, card: '', ask }); continue }
+    if (how === 'next' || how === 'same' || how === 'own' || how === 'left') { nodes.set(`${s}${how}`, { task, sid, card: '', ask }); continue }
     const own = how !== 'report' ? await nodeOpens(request, task, { title: `Garden ${how} ${STAMP}`, text: FIRST, state: 'needs', ask, options: [{ label: 'Larch' }, { label: 'Oak' }], ...KIND }) : ''
     if (own) await nodeSays(request, task, own, { state: 'needs', ask, reply: FIRST, options: [{ label: 'Larch' }, { label: 'Oak' }], ...KIND })
     await report(request, { task, sid, ask }, FIRST)
@@ -305,4 +306,56 @@ for (const [s, [w, h]] of SIZES.entries()) test(`he picks on his own thread on t
   for (const x of partsOf(now)) check((await times(card, x)) === 1, `"${x.slice(0, 40)}" stands ${await times(card, x)} times, not once`)
   check(JSON.stringify(await answered()) === JSON.stringify([[FIRST, 'choice', 'Oak']]), `his answer and what he decided on: ${JSON.stringify(await answered())}`)
   expect(faults).toEqual([])
+})
+
+// 2026-12-27: an older version kept the last report's words on the card's place alone, and the card went on drawing the ones before.
+for (const [s, [w, h]] of SIZES.entries()) test(`a card an older version left with the words before its last report says the last ones, and keeps the others behind Earlier: ${w}`, async ({ page, request }) => {
+  test.setTimeout(420_000)
+  const n = nodes.get(`${s}left`)!, now = SAID[2]!, { walnutHome } = await discoverBrowserFixture(PORT), file = `${walnutHome}/org/threads/${n.task}.json`
+  await report(request, n, FIRST)
+  await expect.poll(async () => (n.card = (await cardsOf(request, n.task)).find((t) => !!t.heldAsk)?.id ?? ''), { timeout: 60_000 }).not.toBe('')
+  await report(request, n, now)
+  await expect.poll(async () => (await cardsOf(request, n.task)).find((t) => t.id === n.card)?.reportAsk?.explained, { timeout: 60_000 }).toBe(now)
+  await page.setViewportSize({ width: w, height: h })
+  await isolateUiPrefs(page)
+  await pinPageFlags(page, FLAGS, [])
+  await seedColumns(page, [n.sid])
+  await loadHome(page)
+  const pane = page.locator(`.main-page-session-column .session-panel[data-session-id="${n.sid}"]`).getByTestId('threads-only-view')
+  // The same card as this version leaves it, first: what it draws of the older words is what the other one is to draw.
+  const card0 = pane.locator(`[data-testid="org-thread"][data-thread-id="${n.card}"]:not([data-copy])`).first()
+  await expect(card0.locator('[data-decision-box]')).toContainText(partsOf(now)[1], { timeout: 60_000 })
+  const today = await card0.getByTestId('org-request-read').allInnerTexts()
+  await shot(page, `${w}-left-today`)
+  // As that version left it: the first post and the message that asks say the first report's words.
+  // The file follows the database some time later, so the place is the one the server has.
+  const all = JSON.parse(fs.readFileSync(file, 'utf8')) as { threads: Row[] }, card = all.threads.find((t) => t.id === n.card)! as Row & { opener: { text: string; replies: Reply[] } }
+  card.reportAsk = (await cardsOf(request, n.task)).find((t) => t.id === n.card)!.reportAsk
+  card.opener = { ...card.opener, text: FIRST, replies: card.opener.replies.filter((r) => r.kind === 'ask').map((r) => ({ ...r, text: FIRST })) }
+  fs.writeFileSync(file, JSON.stringify(all))
+  await loadHome(page)
+  for (const view of VIEWS) {
+    await pane.getByTestId(view === 'list' ? 'org-threads-view-list' : 'org-threads-view-time').click()
+    if (view !== 'list') await pane.getByTestId(`org-threads-time-${view === 'time' ? 'thread' : 'conversation'}`).click()
+    const its = pane.locator(`[data-testid="${view === 'conversation' ? 'thread-time-item' : 'org-thread'}"][data-thread-id="${n.card}"]:not([data-copy])`).filter({ has: page.locator('[data-decision-box]') }).first(), box = its.locator('[data-decision-box]')
+    await expect(box, view).toContainText(partsOf(now)[1], { timeout: 60_000 })
+    await shot(page, `${w}-left-${view}`)
+    for (const x of partsOf(now)) expect(await times(its, x), `${view}: ${x}`).toBe(1)
+    for (const x of partsOf(FIRST)) expect(await times(its, x), `${view}: the older words are not in sight`).toBe(0)
+    await expect(box.getByTestId('org-answer-option')).toHaveText(['Larch', 'Oak'])
+    if (view !== 'list') continue
+    expect(await its.getByTestId('org-request-read').allInnerTexts(), 'the older words stand as on a card of today').toEqual(today)
+    expect(today).toHaveLength(1)
+    await its.getByTestId('org-request-read').first().click()
+    await expect(its.getByText(partsOf(FIRST)[1]), 'they are read there, whole').toBeVisible()
+    await shot(page, `${w}-left-${view}-earlier`)
+    await its.getByTestId('org-request-read').first().click()
+  }
+  // Told at each read and never written: the older words have the time of the report that replaced them, not the time of a write.
+  const [older] = (await cardsOf(request, n.task)).find((t) => t.id === n.card)!.opener!.replies!.filter((r) => r.kind === 'update')
+  expect(older, 'nothing is written').toMatchObject({ text: FIRST, filedAt: card.reportAsk!.explainedAt })
+  // His pick answers the question he saw.
+  await pane.getByTestId('org-threads-view-list').click()
+  await pane.locator(`[data-testid="org-thread"][data-thread-id="${n.card}"]:not([data-copy])`).getByTestId('org-answer-option').filter({ hasText: 'Oak' }).click()
+  await expect.poll(async () => (await cardsOf(request, n.task)).filter((t) => t.id === n.card).flatMap((t) => [t.opener, ...t.messages].flatMap((m) => m?.replies ?? [])).filter((r) => r.kind === 'ask').map((r) => r.acted?.pick?.label), { timeout: 60_000 }).toEqual(['Oak'])
 })

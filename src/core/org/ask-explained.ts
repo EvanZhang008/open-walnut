@@ -20,8 +20,7 @@ import { askTakenOf, takenWords, type AskTaken } from './ask-taken-report.js';
 import { decisionOn, inNeeds } from './card-decision.js';
 import { questionAt } from './choice-reads.js';
 import { reportSaidOn } from './thread-reply-view.js';
-import { keepBehindOwn, keepWithAnswered, saidUnder, saysElse, sayUnderOpen, sayUnderQuestion } from './report-said.js';
-import { personsReply } from './thread-answer-facts.js';
+import { heAnswered, keepBehindOwn, keepWithAnswered, saidUnder, saysElse, sayUnderOpen, sayUnderQuestion } from './report-said.js';
 import { validReplies } from './thread-requests.js';
 import { standsIn } from './thread-text-stands.js';
 import type { OrgThread, ThreadsFile } from './threads-model.js';
@@ -29,10 +28,6 @@ import type { OrgThread, ThreadsFile } from './threads-model.js';
 /** Some message of the node on `t` says these words, read or not. */
 const saidOn = (t: OrgThread, words: string): boolean =>
   [t.opener, ...t.messages].some((m) => validReplies((m as { replies?: unknown } | undefined)?.replies).some((r) => standsIn(words, r.text)));
-
-/** He answered the decision `askId` on `t` once the report had asked it. */
-const heAnswered = (t: OrgThread, askId: string | undefined, asked: string): boolean =>
-  !!askId && t.messages.some((m) => m.answers?.ask_id === askId && !m.answers.stale && !m.delivery?.withdrawn && personsReply(m) && m.at >= asked);
 
 /**
  * `file` with the explanation of `taken` on the card that asks it; the same file when he has it, or when the card asks that

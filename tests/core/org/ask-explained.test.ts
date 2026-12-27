@@ -19,11 +19,13 @@ import { setAnswerBeforeAsk } from '../../../src/core/org/answer-before-ask-swit
 import { explainOnCard } from '../../../src/core/org/ask-explained.js'
 import { openAskThreadAsReport } from '../../../src/core/org/ask-thread-open.js'
 import { questionAt } from '../../../src/core/org/choice-reads.js'
-import { withReport } from '../../../src/core/org/report-said.js'
+import { servedAsking } from '../../../src/core/org/kept-served.js'
+import { saidNewest, withReport } from '../../../src/core/org/report-said.js'
 import { boxesOfCard } from '../../../src/core/org/thread-card-boxes.js'
 import { descriptionOf, reportSaidOn } from '../../../src/core/org/thread-reply-view.js'
 import { standsIn } from '../../../src/core/org/thread-text-stands.js'
 import { cardView, changedForHimAt } from '../../../src/core/org/thread-view.js'
+import { status5Of } from '../../../src/core/org/thread-status5.js'
 import { __resetOwnCardAsks, askAgainBesideOwnCard } from '../../../src/core/org/own-card-asks.js'
 import { applyNeedsCard, upAlready } from '../../../src/core/org/reply-card-decision.js'
 import { keepAskOnThread, withHeldAsk } from '../../../src/core/org/thread-report-ask.js'
@@ -462,6 +464,81 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
     expect(behind(await last()), 'read by no press of his').toEqual([[NEW, 'legacy']])
     await later(); await report(NEW)
     expect(behind(await last())).toEqual([[CODE, 'legacy']])
+  })
+  // A card whose last report came before its asking message followed the report (2026-12-27): the new words are on its place alone.
+  const OLD = 'The yard has larch and oak in stock. Larch is the cheaper of the two and lasts about ten years; oak lasts twice as long, and both can come on Friday.'
+  const LEFT_BEFORE = { 'the card Walnut opened': [NEW], 'his own thread': [NEW], 'the agent\'s card': [OLD, NEW], 'a question left open under later words': [OLD, NEW] } as const
+  type Left = keyof typeof LEFT_BEFORE
+  const rewrite = async (f: (t: Any) => Any) => { const { writeThreadsFor } = await import('../../../src/core/org/threads-store.js'); await writeThreadsFor(id, (cur: Any) => ({ file: { ...cur, threads: cur.threads.map((t: Any) => (t.closed ? t : f(t))) }, out: undefined }) as Any, { marksOnly: true }) }
+  /** The card `name` as that version left it, with `explained` on its place. */
+  const leftBefore = async (name: Left, explained: string | null = NEW, more: (t: Any) => Any = (t) => t) => {
+    await START[name](); await later()
+    if (name.startsWith('the card') || name === 'his own thread') await derive()
+    await rewrite((t) => {
+      const r = replies(t).find((x) => x.kind === 'ask'), askId = t.reportAsk?.id ?? r.askId, at = t.reportAsk?.at ?? r.at
+      const asks = { ...(r ?? { name: 'A1', id: 'rp-0c0c0c0c0c01', at, filedAt: at, kind: 'ask', from: 'ask', ask: ASK, options: OPTIONS, askId, placed: true }), text: OLD }
+      const say = (m: Any) => (m.replies?.includes(r) ? { ...m, replies: m.replies.map((x: Any) => (x === r ? asks : x)) } : m)
+      return more({ ...t, ...(t.reply === FIRST ? { reply: OLD } : {}), ...(t.opener ? { opener: { ...say(t.opener), text: OLD } } : {}),
+        messages: t.messages.map((m: Any, i: number) => (!r && !i ? { ...m, replies: [asks] } : say(m))),
+        reportAsk: { id: askId, at, ask: ASK, options: OPTIONS, ...(explained === null ? {} : { explained }), explainedAt: new Date(Date.now()).toISOString() } })
+    })
+  }
+  /** As the threads routes serve his cards (org-threads-v1.ts shapeAnswer), each beside the one stored. */
+  const served = async () => (withHeldAsk(await task(), (await stored()) as Any) as Any[]).filter((t) => !t.closed).map((t) => ({ was: t, t: servedAsking(saidNewest(t)) as Any }))
+  it.each(Object.keys(LEFT_BEFORE) as Left[])('a card an older version left with the words before its last report draws the newest, on read alone: %s', async (name) => {
+    await leftBefore(name)
+    const raw = JSON.stringify(await stored()), [{ was, t }] = await served() as Any, page = drawn(t)
+    expect(drawn(was).says, 'before').not.toContain(NEW)
+    expect(page.says).toBe(LEFT_BEFORE[name].join('\n\n'))
+    // Its own older words are read, whole and once, where a card of today has them; nothing is newly unread.
+    expect(replies(t).filter((r) => r.text.includes(OLD)).map((r) => [r.kind, r.acted?.how])).toEqual([LEFT_BEFORE[name].length > 1 ? ['ask', undefined] : ['update', 'legacy']])
+    expect([unreadOf(t), page.open.filter((x) => x.includes(OLD)), page.earlier.filter((x) => x.includes(OLD))]).toEqual([unreadOf(was), [], []])
+    expect([t.askId, t.needsAt, replies(t).filter((r) => r.kind === 'ask').map((r) => [r.id, r.at])]).toEqual([(servedAsking(was) as Any).askId, (servedAsking(was) as Any).needsAt, replies(was).filter((r) => r.kind === 'ask').map((r) => [r.id, r.at])])
+    // Each message has an id, the same at every read, and a status by it: the page gives one with none no line.
+    const ids = replies(t).map((r) => r.id), [once] = await served() as Any
+    expect([new Set(ids).size, ids.every((x) => /^rp-[0-9a-f]{12}$/.test(x)), replies(once.t).map((r) => r.id)]).toEqual([ids.length, true, ids])
+    expect(ids.filter((x) => !(x in status5Of(t, Date.now()).messages))).toEqual([])
+    expect(saidNewest(t), 'said once').toBe(t)
+    expect(JSON.stringify(await stored()), 'nothing is written').toBe(raw)
+  })
+  const same: Record<string, [string | null, ((t: Any) => Any)?]> = {
+    'the report said the same words': [OLD], 'the words are part of what is drawn': ['Larch is the cheaper of the two'], 'the report said nothing under it': [''], 'the place keeps no words': [null],
+    'the report said the question alone': [ASK],
+    'he answered it': [NEW, (t) => ({ ...t, messages: [...t.messages, { id: 'tm-0c0c0c0c0c02', at: new Date().toISOString(), text: 'Oak', via: 'follow-up', answers: { ask_id: t.reportAsk.id } }] })],
+    'it is settled': [NEW, (t) => acted(t, { acted: { at: new Date().toISOString(), how: 'choice', pick: { label: 'Oak' } } })],
+    'it was taken back': [NEW, (t) => acted(t, { voidWhy: 'The yard burned down', acted: { at: new Date().toISOString(), how: 'void' } })],
+    'the thread asks another question': [NEW, (t) => ({ ...t, state: 'needs', ask: 'Nails or screws?', askId: 'ask-other0', reply: 'Both hold.' })],
+    'the agent asked it again since': [NEW, (t) => acted(t, { at: new Date(Date.now() + 1000).toISOString() })],
+    'the card is closed': [NEW, (t) => ({ ...t, closed: { how: 'dropped', at: new Date().toISOString(), by: 'agent' } })],
+  }
+  const acted = (t: Any, more: Any) => { const say = (m: Any) => (m?.replies ? { ...m, replies: m.replies.map((r: Any) => (r.kind === 'ask' ? { ...r, ...more } : r)) } : m); return { ...t, ...(t.opener ? { opener: say(t.opener) } : {}), messages: t.messages.map(say) } }
+  it.each(Object.keys(same).flatMap((why) => (['the card Walnut opened', 'his own thread'] as const).map((name) => [why, name] as const)))('such a card draws as stored where %s: %s', async (why, name) => {
+    const [explained, more] = same[why]!
+    await leftBefore(name, explained)
+    for (const t of await stored()) { const now = more && t.reportAsk ? more(t) : t; expect(saidNewest(now)).toBe(now) }
+  })
+  it.each(['the card Walnut opened', 'his own thread'] as const)('his Reply to the older words, and his pick on such a card, are filed as on any other: %s', async (name) => {
+    await leftBefore(name)
+    const [{ t }] = await served() as Any, on = [{ ...t.opener, id: 'opener' }, ...t.messages].find((m: Any) => m.replies?.some((r: Any) => r.text === OLD)), old = on.replies.find((r: Any) => r.text === OLD)
+    await fileThreadMessage(id, { threadId: t.id, text: 'Which yard is this?', via: 'follow-up', at: new Date().toISOString(), re: on.id, reReplies: [old.name] } as Any)
+    expect((await stored()).find((x) => x.id === t.id).messages.at(-1)).toMatchObject({ text: 'Which yard is this?', by: 'human' })
+    await later(); await answers(t.id, t.askId)
+    const after = (await stored()).find((x) => x.id === t.id)
+    expect(replies(after).filter((r) => r.kind === 'ask').map((r) => r.acted?.pick?.label)).toEqual(['Oak'])
+    // What he decided on is on the card, and nothing is his to read by it.
+    expect(replies(after).some((r) => r.text.includes(NEW)) || after.reportAsk?.explained === NEW).toBe(true)
+    expect(unreadOf(after)).toBe(0)
+  })
+  it.each(['the card Walnut opened', 'his own thread'] as const)('the next report takes the place of what he was shown, and no words are lost: %s', async (name) => {
+    await leftBefore(name); await later(); await report(CODE)
+    const [{ t }] = await served() as Any
+    expect(drawn(t).says).toBe(CODE)
+    for (const w of [OLD, NEW]) expect(replies(t).filter((r) => r.text === w).map((r) => r.acted?.how), w).toEqual(['legacy'])
+    // The first words once more: they stand again.
+    await later(); await report(OLD)
+    const [now] = await served() as Any
+    expect(drawn(now.t).says).toBe(OLD)
+    expect(replies(now.t).filter((r) => r.text === OLD && r.stoodUnder)).toEqual([])
   })
   it('one behind Earlier that he replied to stays, though its words stand again', async () => {
     await START['the card Walnut opened']!(); await later(); await report(NEW); const [c] = await asking()

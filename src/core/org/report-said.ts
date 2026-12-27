@@ -29,6 +29,7 @@ import { replyHead } from './thread-latest-write.js';
 import { THREAD_REPLY_MAX } from './thread-answer-max.js';
 import { descriptionOf, joinedNote, ownWordsOf, redescribed, replyKeyOf, reportSaidOn, splitEarlier } from './thread-reply-view.js';
 import { norm, says, standsIn } from './thread-text-stands.js';
+import { personsReply } from './thread-answer-facts.js';
 import { openedForAsk } from './held-marks.js';
 import { withoutOpeningTags } from '../../lib/card-open-inline.js';
 import type { ReportSaid } from './thread-reply-fields.js';
@@ -58,10 +59,10 @@ function saying(r: ThreadReply, text: string): ThreadReply {
 }
 
 /** Words of a report that others took the place of: behind Earlier, alone and once, read, for no question of his. */
-function keptBehind(e: Edit, head: HeadRef | null, askId: string | undefined, text: string, said: string, at: string): void {
+function keptBehind(e: Edit, head: HeadRef | null, askId: string | undefined, text: string, said: string, at: string, id?: string): void {
   const to = head ?? (e.latestRead() ? e.head(e.latestRead()!) : null);
   if (!to || e.keys().some((k) => e.head(k)!.replies().some((r) => norm(r.text) === norm(text)))) return;
-  fileCarried(to, e.round(to.key, FIRST_ROUND), { at: said, filedAt: at, kind: 'update', from: 'summary', text, noAnswer: true, placed: true, acted: { at, how: 'legacy' }, stoodUnder: askId ?? e.t.id });
+  fileCarried(to, e.round(to.key, FIRST_ROUND), { at: said, filedAt: at, kind: 'update', from: 'summary', text, noAnswer: true, placed: true, acted: { at, how: 'legacy' }, stoodUnder: askId ?? e.t.id, ...(id ? { id } : {}) });
 }
 
 /** `now` stands under the question `askId`: a copy behind Earlier of words it says leaves, so opened, no words stand twice (2026-12-27: A, B, A). One he replied to, acted on or marked unread stays. */
@@ -72,6 +73,41 @@ export function standAgain(e: Edit, askId: string | undefined, now: string): voi
     const head = e.head(k)!;
     if (head.replies().some(again)) head.drop(again);
   }
+}
+
+/** He answered the decision `askId` on `t` once the report had asked it. */
+export const heAnswered = (t: OrgThread, askId: string | undefined, asked: string): boolean =>
+  !!askId && t.messages.some((m) => m.answers?.ask_id === askId && !m.answers.stale && !m.delivery?.withdrawn && personsReply(m) && m.at >= asked);
+
+/** The words of the message `r`, which asks the question `id` on `t`, are the agent's own: the card asks it by itself. Else they are its report's. */
+function agentAsked(t: OrgThread, id: string, r: ThreadReply): boolean {
+  const held = (t as { heldAsk?: { was?: string } }).heldAsk;
+  return !!r.keptOpen || (held ? held.was === 'needs' : t.askId === id);
+}
+/**
+ * `t` as a card of today says its report's question: an older version kept what the report said last on the card's place alone
+ * (`reportAsk.explained`), and the message that asks still says the words before, which the decision is drawn from (2026-12-27).
+ * Read so where a thread is served to him, and by the next report's write; nothing stored changes by it. The report's own message
+ * says the new words and its older ones are behind Earlier, read, as sayOnPlace leaves them; a card its agent asked on says its own,
+ * then the report's (withReport). The older words have an id of their own, the same at every read: a message with none has no line on the card. Nothing is unread by it. `t` itself where any message says the new words, the agent asked again
+ * after them, or the question is answered, void, or not what the thread asks. Same in, same out. Pure.
+ */
+export function saidNewest<T extends OrgThread>(t: T): T {
+  const place = t.reportAsk, text = place?.explained?.trim(), held = (t as { heldAsk?: { was?: string; reply?: string } }).heldAsk;
+  if (!place || !text || t.closed || norm(text) === norm(place.ask ?? '') || heAnswered(t, place.id, place.at)) return t;
+  const e = new Edit(t), said = place.explainedAt ?? place.at, asks = isAsk(place.id), head = headWith(e, asks), r = head?.replies().filter(asks).pop();
+  const another = t.state === 'needs' && !held && !!t.askId && t.askId !== place.id;
+  if (!head || !r || r.voidWhy || r.at > said || (another && !r.keptOpen) || norm(r.text).includes(norm(text)) || saidOnCard(e, text, held ? held.reply ?? '' : undefined)) return t;
+  // Whose words the message says: the agent's, where the card asks by itself.
+  if (agentAsked(t, place.id, r)) {
+    if (!held && t.state === 'needs') return sayUnderQuestion(t, text, said, said) as T;
+    replaceIn(head, (x) => x.name === r.name, (x) => saying(x, withReport(r.text, text, place.ask)));
+    return e.t as T;
+  }
+  if (openedForAsk(t) === place.id && e.t.opener) e.replaceOpener({ ...e.t.opener, text });
+  replaceIn(head, (x) => x.name === r.name, (x) => saying(x, text));
+  if (norm(r.text) !== norm(place.ask ?? '') && !standsIn(r.text, text)) keptBehind(e, head, place.id, r.text, r.at, said, `rp-${replyKeyOf(r.id ?? place.id)}${replyKeyOf(r.text).slice(0, 4)}`);
+  return e.t as T;
 }
 
 /** What the report said last under the question `id` that `t` holds or was opened for, as the card has it: its own message where Walnut opened the card for it, else the place's. */
@@ -88,8 +124,9 @@ export const placeWords = (place: { ask?: string; explained?: string }): string 
  */
 const placedBefore = (t: OrgThread, id: string): boolean => t.reportAsk?.id === id && t.reportAsk.explained === undefined && (openedForAsk(t) !== id || !headWith(new Edit(t), isAsk(id)));
 /** The report says something else under the question `ask` than the card has: never nothing, and never words the card has cut short. Also when the card's place has none kept: they are filled in, so the next ones are told from them. */
-export function saysElse(t: OrgThread, ask: { id: string; explained?: string }): boolean {
-  if (ask.explained !== undefined && placedBefore(t, ask.id)) return true;
+export function saysElse(stored: OrgThread, ask: { id: string; explained?: string }): boolean {
+  if (ask.explained !== undefined && placedBefore(stored, ask.id)) return true;
+  const t = saidNewest(stored);
   const was = ask.explained ? saidOnPlace(t, ask.id) : undefined;
   return !!was && !says(ask.explained!, was.text) && !(t.reportAsk?.id === ask.id && norm(t.reportAsk.explained ?? '') === norm(ask.explained!));
 }
@@ -97,21 +134,22 @@ export function saysElse(t: OrgThread, ask: { id: string; explained?: string }):
  * `t`, which holds its report's question `ask`, with what the report of `said` says under it, in the place of what it said
  * before: in the message that asks and in the first post that is that question. The words before are behind Earlier, whole.
  */
-export function sayOnPlace(t: OrgThread, ask: { id: string; ask: string; explained?: string }, said: string, at: string): OrgThread {
+export function sayOnPlace(stored: OrgThread, ask: { id: string; ask: string; explained?: string }, said: string, at: string): OrgThread {
+  // From what he was shown, so the words an older version kept on the place alone go behind Earlier too.
+  const t = saidNewest(stored);
   const was = saidOnPlace(t, ask.id), text = ask.explained!;
   const e = new Edit({ ...t, reportAsk: { ...t.reportAsk!, explained: text, ...(said > t.reportAsk!.at ? { explainedAt: said } : {}) } });
   const its = openedForAsk(t) === ask.id, asks = isAsk(ask.id), head = headWith(e, asks);
-  if (its) {
-    e.replaceOpener({ ...e.t.opener!, text });
-    if (head) replaceIn(head, asks, (r) => saying(r, text));
-  }
+  if (its) e.replaceOpener({ ...e.t.opener!, text });
+  // On his own thread too, where a pick he took back left the message that asks.
+  if (head) replaceIn(head, (r) => asks(r) && (its || !agentAsked(t, ask.id, r)), (r) => saying(r, text));
   if (was?.text && norm(was.text) !== norm(ask.ask) && !standsIn(was.text, text)) keptBehind(e, head, ask.id, was.text, was.at, at);
   standAgain(e, ask.id, text);
   return e.t;
 }
 
-/** Some words of the card `e` say `text`, read or not. */
-const saidOnCard = (e: Edit, text: string): boolean => standsIn(text, descriptionOf(e.t) ?? '') || e.keys().some((k) => e.head(k)!.replies().some((r) => standsIn(text, r.text)));
+/** Some words of the card `e` say `text`, read or not. `own`: its summary, where it is served with its report's words in that (heldOn). */
+const saidOnCard = (e: Edit, text: string, own = descriptionOf(e.t) ?? ''): boolean => standsIn(text, own) || e.keys().some((k) => e.head(k)!.replies().some((r) => standsIn(text, r.text)));
 
 /** `t` with `text`, what a report of `said` says under the question `askId`, whose card the agent wrote itself since: that is the newer word, so these are behind Earlier. `t` itself when the card says them, read or not. */
 export function keepBehindOwn(t: OrgThread, askId: string | undefined, text: string, said: string, at: string): OrgThread {

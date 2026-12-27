@@ -1413,6 +1413,8 @@ its words, when a reply opens it more than once), at most 6, each a line of its 
   content words count (`oneDecision`, the rule of every fold between two tasks). His message on the
   thread that carries the decision is his answer to it (`repliedOnThread`); one on another thread
   of the holder is not. A change of the holder's Threads re-derives the tasks folded under it.
+  A card an older version left with the last report's words on its place alone is served to him, and read by the next report's write,
+  as one of today (`report-said.ts` saidNewest, in the routes' `shapeAnswer`): nothing stored changes by the read (2026-12-27).
 - **The send-back.** The session's Stop hook hands Walnut the shape of the reply's last 16 lines
   (`last_lines` of `open_items`: a line of words is `x`, only a card line is whole, every line of a
   tag over several, and the 16 lines reach back to such a tag's start). The turn is held

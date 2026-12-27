@@ -133,6 +133,7 @@ import { turnCardsRead } from '../../core/org/turn-cards-read.js'
 import { queuedOnThreads, queuedServed, queuedSessionsOf } from '../../core/org/turn-queued.js'
 import { onThreads, servedAsking } from '../../core/org/kept-served.js'
 import { newestWords } from '../../core/org/thread-one-wording.js'
+import { saidNewest } from '../../core/org/report-said.js'
 import { answerDeltaWhenAsked } from './threads-delta-answer.js'
 import { answerUnchangedWhenKnown } from './threads-known-digest.js'
 import { answerPageWhenAsked, pageAsked } from './threads-page-answer.js'
@@ -165,7 +166,8 @@ function shapeAnswer(req: Request, res: Response, work: Work5): void {
   const kind = header(req, CALLER_KIND_HEADER)
   const drawn = !header(req, 'x-walnut-caller-sid') && (!kind || kind === 'person')
   // One reply is one text to him, its newest (thread-one-wording.ts): said so before its Requests are made of it and it is judged.
-  const worded = (body: unknown) => (his ? onThreads(body, newestWords) : body)
+  // And its task's question says what the report said last under it, on a card an older version left with the words before (report-said.ts).
+  const worded = (body: unknown) => (his ? onThreads(body, (t) => newestWords(saidNewest(t as OrgThread))) : body)
   res.json = (body: unknown) => json(drawn ? drawnBody(withoutFullTold(worded(body))) : withoutFullTold(worded(body)))
 }
 
