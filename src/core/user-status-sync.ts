@@ -690,7 +690,12 @@ async function readRoutines(kind: 'triggers' | 'schedules' | 'checks'): Promise<
     const { triggerRunState } = await import('./cron/trigger-run-state.js');
     // Never behind the store's lock: every recorded trigger check holds it (ops.listKept).
     const { jobs } = await listRoutines(true, { kept: true });
-    for (const job of jobs as import('./cron/types.js').CronJob[]) {
+    const listed = jobs as import('./cron/types.js').CronJob[];
+    // The list comes with the next to run first, so two triggers of a task changed places each time one
+    // ran its check, and a status whose lines only moved was written and sent again. Oldest first instead;
+    // schedules keep the soonest first (that time is in their line).
+    if (!schedules) listed.sort((a, b) => (a.createdAtMs ?? 0) - (b.createdAtMs ?? 0) || (a.id < b.id ? -1 : 1));
+    for (const job of listed) {
       const target = (job.executor?.config as { target?: unknown } | undefined)?.target;
       // Every executor kind that wakes the task its config names (routine-wake-target.ts).
       if (!wakesTask(job) || typeof target !== 'string' || !job.enabled) continue;
