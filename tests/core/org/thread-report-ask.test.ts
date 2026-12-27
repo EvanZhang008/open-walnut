@@ -185,6 +185,10 @@ describe('the place, once per decision', () => {
     // What stands under the question, whole: its place is made anew when it changes.
     expect(reportAskOf({ ...r, ask_more: ' Deep trays fit the shelf. ' })?.explained).toBe('Deep trays fit the shelf.')
     expect(reportAskOf({ ...r, same_as: 'task-b' })).toBeNull()
+    // The task it left it to was found to ask something else: its own again (sessions/owner-reask.ts).
+    const left = { taskId: 'task-b', askKey: 'k' }
+    expect(reportAskOf({ ...r, same_as: 'task-b', decision_owner: left })).toBeNull()
+    expect(reportAskOf({ ...r, same_as: 'task-b', decision_owner: { ...left, apart: 'other' } })?.id).toBe('ask-aaaa01')
     expect(reportAskOf({ ...r, kindless_ask: true })).toBeNull()
     expect(reportAskOf({ ...r, ask_id: undefined })).toBeNull()
     expect(reportAskOf({ state: 'waiting', at: T(10) })).toBeNull()

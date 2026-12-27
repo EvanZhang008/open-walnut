@@ -37,6 +37,7 @@ import { repickOn, type RepickThread } from '../../src/core/org/thread-repick.js
 import type { OrgThread } from '../../src/core/org/threads-model.js'
 import { asksOnceOn } from '../../src/core/ask-repeat.js'
 import { runCardAnswers } from '../../src/core/sessions/card-answered.js'
+import { runStandingAsks } from '../../src/core/sessions/standing-asks.js'
 import { boxWire } from '../../src/core/org/box-ref.js'
 import { asAsked, keptQuestionOf } from '../../web/src/components/org/kept-question.js'
 
@@ -744,6 +745,63 @@ describe('a report that asks what a card of the task above asks', () => {
     went(await reportAsks(crate, D))
     expect(await waits(crate, (await reportCard(crate, D)).id)).toBe(true)
     expect((await getTask(crate.id)).status_report?.decision_owner).toBeUndefined()
+  })
+  // 2026-12-27, QA: the task waited behind the card above, then that card went out of his sight. The task read Needs you, and
+  // its question had no card anywhere.
+  const outOfSight = (w: Node, off = true) => updateTaskRaw(w.id, { threads_on: !off } as never, { source: 'test' })
+  /** `w` asks `d` in its report and waits behind the card of `holder`, which then goes out of his sight: the card of its own it gets. */
+  async function ownCardBack(w: Node, holder: Node, above: string, d: Decision): Promise<string> {
+    went(await reportAsks(w, d))
+    await behind(w, holder, above)
+    await outOfSight(holder)
+    await vi.waitFor(async () => expect((await statusOf(w))?.state).toBe('needs'), SOON)
+    return (await reportCard(w, d)).id
+  }
+  it('the card it waits behind goes out of his sight: the task reads Needs you, and its question has a card of its own, also after the timed pass', async () => {
+    const D: Decision = { ask: 'Which gate is oiled before the frost?', picks: ['The yard gate', 'The field gate'] }
+    const shed = await node('Shed'), gate = await node('Gate', shed.id)
+    const above = await asking(shed, 'The gates', D), card = await ownCardBack(gate, shed, above, D)
+    await runStandingAsks()
+    expect(await waits(gate, card)).toBe(true)
+    expect((await cardsOf(gate)).filter(asksHim)).toHaveLength(1)
+    // He answers it there, as on any card: the one above does not ask it again once he sees it.
+    await says(gate, card, D.picks[1]!)
+    await ended(gate, card)
+    await outOfSight(shed, false)
+    await ended(shed, above)
+  })
+  it('that card comes back in his sight: it alone asks him, and once it is out of it again the task has the same card back', async () => {
+    const D: Decision = { ask: 'Which trellis is painted this month?', picks: ['The rose trellis', 'The pea trellis'] }
+    const shed = await node('Shed'), pea = await node('Pea', shed.id)
+    const above = await asking(shed, 'The trellis', D), card = await ownCardBack(pea, shed, above, D)
+    await outOfSight(shed, false)
+    await behind(pea, shed, above)
+    await vi.waitFor(async () => expect((await stored(pea, card)).closed?.why).toContain('It is asked on "The trellis"'), SOON)
+    await outOfSight(shed)
+    expect((await reportCard(pea, D)).id).toBe(card)
+  })
+  it('a turn that runs meanwhile does not close the card it got, and one place asks after that turn', async () => {
+    const D: Decision = { ask: 'Which cloche covers the lettuce?', picks: ['The glass cloche', 'The mesh cloche'] }
+    const shed = await node('Shed'), bed = await node('Bed', shed.id)
+    const above = await asking(shed, 'The lettuce', D), card = await ownCardBack(bed, shed, above, D)
+    await updateSessionRecord(bed.sid, { process_status: 'running' } as never)
+    await vi.waitFor(async () => expect((await statusOf(bed))?.state).toBe('working'), SOON)
+    await passed()
+    expect((await stored(bed, card)).reportAsk?.id).toBe((await getTask(bed.id)).status_report?.ask_id)
+    expect((await stored(bed, card)).closed).toBeUndefined()
+    await outOfSight(shed, false)
+    await updateSessionRecord(bed.sid, { process_status: 'stopped' } as never)
+    await behind(bed, shed, above)
+    await vi.waitFor(async () => expect((await stored(bed, card)).closed).toBeDefined(), SOON)
+  })
+  it('the task above closes its card with no answer of his: the question has a card of its own', async () => {
+    const D: Decision = { ask: 'Which sieve is used for the compost?', picks: ['The fine sieve', 'The coarse sieve'] }
+    const shed = await node('Shed'), heap = await node('Heap', shed.id)
+    const above = await asking(shed, 'The compost', D)
+    went(await reportAsks(heap, D))
+    await behind(heap, shed, above)
+    went(await call('PATCH', `/api/v1/tasks/${shed.id}/threads/${above}`, { close: 'dropped', close_why: 'The heap has its own task for this.' }, shed.sid))
+    expect(await waits(heap, (await reportCard(heap, D)).id)).toBe(true)
   })
   it('a card above that lists the task only retells its question: the task asks it, and the two never leave it to each other', async () => {
     const D: Decision = { ask: 'Which hose waters the far bed?', picks: ['The red hose', 'The long hose'] }

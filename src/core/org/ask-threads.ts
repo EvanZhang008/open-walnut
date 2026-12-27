@@ -230,11 +230,15 @@ export function askThreadsWriteView(stored: ThreadsFile, on = askThreadsNow()): 
   };
 }
 
-/** The decision a stored report asks him, its id and words; null for none, or one another task holds (thread-report-ask.ts reportAskOf). Pure. */
-export function reportOwnDecision(r: StatusReport | null | undefined): { id: string; ask: string } | null {
+/** The decision a stored report asks him, its id and words, also one it left to another place (same_as, decision_owner); null for none. Pure. */
+export function reportQuestion(r: StatusReport | null | undefined): { id: string; ask: string } | null {
   const d = reportDecision(r);
-  if (!d || !r?.ask?.trim() || r.same_as || r.decision_owner || r.kindless_ask) return null;
-  return { id: d.id, ask: r.ask.trim() };
+  return d && r?.ask?.trim() && !r.kindless_ask ? { id: d.id, ask: r.ask.trim() } : null;
+}
+
+/** reportQuestion, but null for one its report leaves to another place (thread-report-ask.ts askHereOf: his here again once that place asks him no more). One found to ask something else (`apart`) is none. Pure. */
+export function reportOwnDecision(r: StatusReport | null | undefined): { id: string; ask: string } | null {
+  return (r?.decision_owner ? !r.decision_owner.apart : !!r?.same_as) ? null : reportQuestion(r);
 }
 
 /**
@@ -249,7 +253,7 @@ export function reportOwnDecision(r: StatusReport | null | undefined): { id: str
 export function standingAskId(s: UserStatus | null | undefined, report: StatusReport | null | undefined): string | undefined {
   if (!s || s.state !== 'needs' || s.source !== 'session' || s.decision || s.heldAsk || !s.ask || report?.state !== 'needs') return undefined;
   const flat = (x: string | undefined) => (x ?? '').replace(/\s+/g, ' ').trim();
-  const reported = reportOwnDecision(report);
+  const reported = reportQuestion(report);
   return reported && flat(reported.ask) === flat(s.ask) ? reported.id : undefined;
 }
 

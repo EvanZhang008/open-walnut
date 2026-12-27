@@ -44,7 +44,7 @@ import { ownItemOf } from '../action-needed.js';
 import { answerContextOf, answerFor, answersOf } from '../same-ask.js';
 import { placesAskOnThread } from '../sessions/status-threads.js';
 import { mayPlaceAsk } from './ask-place-brake.js';
-import { askedElsewhere, askNotPlaced, askScopeOf, closeEndedAskThreads, repliedSinceAsk, reportOwnDecision, standingAskId, type AskNotPlacedWhy, type AskScope } from './ask-threads.js';
+import { askedElsewhere, askNotPlaced, askScopeOf, closeEndedAskThreads, repliedSinceAsk, reportOwnDecision, reportQuestion, standingAskId, type AskNotPlacedWhy, type AskScope } from './ask-threads.js';
 
 export { repliedSinceAsk };
 import { askThreadsNow, threadsOnNow } from './keeps-threads.js';
@@ -111,11 +111,24 @@ export function taskAskNow(t: Pick<Task, 'phase' | 'status' | 'user_status'> | n
 }
 
 /** The decision a stored report asks him: its id and words; null for none, or one another task holds. Pure. */
-export function reportAskOf(r: StatusReport | null | undefined): TaskAsk | null {
-  const d = reportOwnDecision(r);
+export const reportAskOf = (r: StatusReport | null | undefined): TaskAsk | null => askOfReport(r, reportOwnDecision(r));
+
+function askOfReport(r: StatusReport | null | undefined, d: { id: string; ask: string } | null): TaskAsk | null {
   if (!d || !r) return null;
   const since = askBegan(r);
   return { ...d, ...(since ? { since } : {}), asked: { ...reportWords(r, d.id), ...(r.ask_kind === 'yes_no' ? { yesNo: true as const } : {}) }, explained: saidUnder(r.ask_more) };
+}
+
+/**
+ * The question of the task's report that a card of its own may hold: its own (reportAskOf), or one it left to another place
+ * (same_as, decision_owner), unless its status waits on that place (`sameAsk`). The status alone reads what he is asked there
+ * now, at every change of it (same-ask.ts foldSameAsk), so a place that went out of his sight after the report was set counts
+ * as one that was out of it before (2026-12-27: Threads were turned off on the task above, the task below read Needs you, and
+ * its question had no card anywhere). Pure.
+ */
+function askHereOf(task: AskingTask | null | undefined): TaskAsk | null {
+  const r = task?.status_report, own = reportAskOf(r);
+  return own ?? (task?.user_status && !task.user_status.sameAsk ? askOfReport(r, reportQuestion(r)) : null);
 }
 
 /**
@@ -424,7 +437,7 @@ export function withHeldAsk<T extends OrgThread>(task: AskingTask | null | undef
   if (!ask) {
     // No ask on the status while a turn answers his question from one of a card's boxes: that card
     // keeps the decision its task's report still asks (held-through-box.ts; 2026-12-08 review, C2).
-    const reported = on && threads.some((t) => !!t.reportAsk) ? reportAskOf(task?.status_report) : null;
+    const reported = on && threads.some((t) => !!t.reportAsk) ? askHereOf(task) : null;
     if (!reported) return [...threads];
     return threads.map((t) => {
       const at = t.reportAsk && askedSince(task, t, reported);
@@ -434,7 +447,7 @@ export function withHeldAsk<T extends OrgThread>(task: AskingTask | null | undef
     });
   }
   // A standing ask is placed under its report's decision (standingAskId); its card keeps the item's id.
-  const reported = reportAskOf(task?.status_report), placedId = placedAskId(task!, ask, reported) ?? ask.id, asked = reported?.asked ? { asked: reported.asked } : {};
+  const reported = askHereOf(task), placedId = placedAskId(task!, ask, reported) ?? ask.id, asked = reported?.asked ? { asked: reported.asked } : {};
   // A card keeps that very decision open (a place from before the report's was taken off): it is asked there alone, by its own message.
   const kept = threads.some((t) => t.reportAsk?.id === placedId) ? decisionOn(threads, taskAskWords({ ...ask, id: placedId, ...asked })) : null;
   if (kept && kept.as !== kept.card) return [...threads];
@@ -462,7 +475,9 @@ export async function keepAskOnThread(task: AskingTask, threads?: readonly OrgTh
     if (await (await import('./ask-taken.js')).askAgainIfCardLeft(task, threads)) return true;
   }
   const now = taskAskNow(task);
-  const reported = reportAskOf(task.status_report);
+  const here = askHereOf(task), own = !!reportAskOf(task.status_report);
+  // One left to another place is his here once the status asks it, by its id.
+  const reported = own || (here && now?.id === here.id) ? here : null;
   // A status a step behind its report never places an older decision; none at all clears the places.
   const placedId = placedAskId(task, now, reported);
   // Compared with the threads as its report asks it (taskAskWords), whatever words the status shows.
@@ -474,6 +489,8 @@ export async function keepAskOnThread(task: AskingTask, threads?: readonly OrgTh
     const store = await import('./threads-store.js');
     let list = threads;
     const read = async () => (list ??= (await store.readThreads(task.id)).threads);
+    // The status says neither (a turn runs, he snoozed it, its report is an older one): a card that holds it keeps it.
+    if (here && !reported && (await read()).some((t) => t.reportAsk?.id === here.id)) return false;
     // The report stops asking its decision when a card the task's own session put in needs is that
     // decision, whatever door wrote the card (2026-12-15 replay: its thread_create into needs left the
     // ask standing beside the card), and whatever the status reads now: judged by the report's own
@@ -494,8 +511,8 @@ export async function keepAskOnThread(task: AskingTask, threads?: readonly OrgTh
     const placed = ask && !carried ? ask : null;
     const placeKey = task.status_report?.at ?? '';
     // ask_threads (ask-threads.ts): the same rule, run on the file as read, says whether anything moves.
-    const own = await askScopeNow(task, task.status_report);
-    const scope = carried ? askedElsewhere(own, ask!.id, placeKey, carried.id) : own;
+    const base = reported ? askScopeOf(task, task.status_report) : await askScopeNow(task, task.status_report);
+    const scope = carried ? askedElsewhere(base, ask!.id, placeKey, carried.id) : base;
     if (scope) {
       const file: ThreadsFile = { version: 1, taskId: task.id, threads: [...(await read())] };
       const next = store.askThreadsPlaced(task.id, file, placed, new Date().toISOString(), undefined, scope);
