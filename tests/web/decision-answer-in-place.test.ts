@@ -155,7 +155,7 @@ describe.each([['the agent opened the thread with', true], ['asked under words o
     it('is one line over the reply he has not read, which stands whole; pressed, it is whole again with the reply right after his answer', async () => {
       await draw(new Thread(post).answers(sent, 30).replies(NEWS, 20))
       expect(answered(), host.textContent!).toEqual([[ASK, pick ? `Chose ${pick}: ${said}` : `Replied: ${said}`]])
-      expect([count(WORDS), count(NEWS), count('No reply yet')], host.textContent!).toEqual([0, 1, 0])
+      expect([entries(WORDS).length, count(NEWS), count('No reply yet')], host.textContent!).toEqual([0, 1, 0])
       expect(host.querySelectorAll('[data-testid="org-thread-decided-options"]').length).toBe(0)
       await openLines()
       const text = together(ASK, said).textContent!
