@@ -9,11 +9,8 @@
  * and the node's note names the question in a few words, cut by width and bytes. Every way a box is
  * lost or refused: tests/core/org/thread-box-lost-guard.test.ts. Invented garden data.
  */
-import { afterEach, describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { emptyThreads, fileMessage, mergeThreads, normalizeThreads, setAnswers, splitThreadMessage, type OrgThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
-import { setReplyIsCard } from '../../../src/core/org/reply-is-card-switch.js'
-import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
-import { setOneMatter } from '../../../src/core/org/one-matter-switch.js'
 import { cardView, listedForHim } from '../../../src/core/org/thread-view.js'
 import { ackAnswersOn } from '../../../src/core/org/thread-answer-ack.js'
 import { boxQuestionOf, boxRefOf, cut, namesBoxOf, withLiveRe, BOX_CLAUSE_MAX_BYTES, BOX_WORDS_MAX, BOX_WORDS_MAX_BYTES } from '../../../src/core/org/thread-box-follow-up.js'
@@ -24,8 +21,6 @@ import { widthUnits } from '../../../src/lib/thread-latest.js'
 const T0 = Date.UTC(2026, 11, 7, 9, 0)
 const at = (min: number) => new Date(T0 + min * 60_000).toISOString()
 const NODE = 'lead-garden'
-const inForce = (on: boolean) => { setReplyIsCard(on); setReplyTag(on); setOneMatter(on) }
-afterEach(() => inForce(false))
 
 const TOMATO = 'Plant the tomatoes in the south bed, about sixty centimetres apart, once the nights stay above ten degrees.'
 const BASIL = 'Basil goes between them: it keeps the whitefly off and likes the same water.'
@@ -49,7 +44,6 @@ function twoBoxes(): { f: ThreadsFile; id: string; q1: string; q2: string } {
 
 describe('a Follow up from one box', () => {
   it('two unread boxes: a Follow up from the first reads it alone, the second keeps its Acknowledge and the card stays listed for him', () => {
-    inForce(true)
     const { f, id, q1, q2 } = twoBoxes()
     expect(entries(one(f, id))).toEqual([q1, q2])
     const r = fileMessage(f, { text: 'How deep should the holes be?', via: 'follow-up', at: at(5), threadId: id, re: q1, reAt: at(1) })
@@ -68,7 +62,6 @@ describe('a Follow up from one box', () => {
   })
 
   it('from the last unread box: the card is the node\'s turn again (working), as an acknowledged card that still owes him an answer', () => {
-    inForce(true)
     const { f, id, q1, q2 } = twoBoxes()
     const first = fileMessage(f, { text: 'How deep should the holes be?', via: 'follow-up', at: at(5), threadId: id, re: q1, reAt: at(1) })
     const r = fileMessage(first.file, { text: 'Can the basil go in now?', via: 'follow-up', at: at(6), threadId: id, re: q2, reAt: at(2) })
@@ -78,7 +71,6 @@ describe('a Follow up from one box', () => {
   })
 
   it('a box whose question still waits draws no Acknowledge: its Follow up reads nothing', () => {
-    inForce(true)
     const { f, id, q1, q2 } = twoBoxes()
     const waiting = fileMessage(f, { text: 'Water them how often?', via: 'chat', at: at(3), threadId: id })
     const r = fileMessage(answered(waiting.file, id), { text: 'In the morning or the evening?', via: 'follow-up', at: at(4), threadId: id, re: waiting.message.id })
@@ -89,7 +81,6 @@ describe('a Follow up from one box', () => {
   })
 
   it('a box this thread does not hold is refused, the send files and reads nothing; on a card waiting on his decision the box is kept and the decision stays', () => {
-    inForce(true)
     const { f, id, q1, q2 } = twoBoxes()
     const foreign = fileMessage(f, { text: 'And the peppers?', via: 'follow-up', at: at(5), threadId: id, re: 'tm-0123456789ab', reAt: at(1) })
     expect(foreign.message.re).toBeUndefined()
@@ -108,7 +99,6 @@ describe('a Follow up from one box', () => {
   })
 
   it('a send that names no box files exactly as before (the same reads, the same state)', () => {
-    inForce(true)
     const { f, id } = twoBoxes()
     const plain = fileMessage(f, { text: 'How deep should the holes be?', via: 'follow-up', at: at(5), threadId: id })
     const t = one(plain.file, id)
@@ -119,7 +109,6 @@ describe('a Follow up from one box', () => {
   })
 
   it('the node\'s own boxes: a summary box is named "description" and read as its Acknowledge reads it', () => {
-    inForce(true)
     const { f, id } = twoBoxes()
     expect(namesBoxOf(one(f, id), 'description')).toBe(false)
     expect(namesBoxOf({ messages: [], reply: 'The beds are ready.' }, 'description')).toBe(true)
@@ -149,7 +138,6 @@ describe('the box a send names, as it came', () => {
 
 describe('never a dangling box id', () => {
   it('kept through the normalizer while it names a box of its thread', () => {
-    inForce(true)
     const { f, id, q1 } = twoBoxes()
     const r = fileMessage(f, { text: 'How deep should the holes be?', via: 'follow-up', at: at(5), threadId: id, re: q1, reAt: at(1) })
     const back = normalizeThreads(JSON.parse(JSON.stringify(r.file)), NODE)
@@ -157,7 +145,6 @@ describe('never a dangling box id', () => {
   })
 
   it('a split that takes his message out: the box it named is not on the new thread, so it is dropped', () => {
-    inForce(true)
     const { f, id, q1 } = twoBoxes()
     const r = fileMessage(f, { text: 'How deep should the holes be?', via: 'follow-up', at: at(5), threadId: id, re: q1, reAt: at(1) })
     const split = splitThreadMessage(r.file, id, r.message.id, 'human', at(6))
@@ -172,7 +159,6 @@ describe('never a dangling box id', () => {
   })
 
   it('a merge keeps an id of his message that came along, and drops a node box (its opener and summary were the other thread\'s)', () => {
-    inForce(true)
     const { f, id, q1 } = twoBoxes()
     const r = fileMessage(f, { text: 'How deep should the holes be?', via: 'follow-up', at: at(5), threadId: id, re: q1, reAt: at(1) })
     const other = fileMessage(r.file, { text: 'When do the beans go in?', via: 'chat', at: at(7) })
@@ -216,7 +202,6 @@ describe('the node hears which question', () => {
     expect(boxQuestionOf({ messages: [], reply: '   ' }, 'description')).toBeNull()
   })
   it('names the question of the box: the first message of the exchange that holds it, or the node\'s own words', () => {
-    inForce(true)
     const { f, id, q1 } = twoBoxes()
     expect(boxQuestionOf(one(f, id), q1)).toEqual({ kind: 'his', words: 'Where do the tomatoes go?' })
     expect(boxQuestionOf({ messages: [], reply: TOMATO }, 'description')).toEqual({ kind: 'description', words: cut(TOMATO) })
@@ -226,10 +211,8 @@ describe('the node hears which question', () => {
 })
 
 describe('his new question from a box, the card still answered for its other box: the node still owes it', () => {
-  it('on an answered card and on a pending one: unanswered (replyStanding), overdue on the reply clock, and in what a Stop asks for', async () => {
+  it('on an answered card and on a pending one: unanswered (replyStanding), and overdue on the reply clock', async () => {
     const { replyStanding, threadOverdue } = await import('../../../src/core/org/thread-view.js')
-    const { unrepliedThreads } = await import('../../../src/core/org/thread-summary-stop.js')
-    inForce(true)
     const { f, id, q1 } = twoBoxes()
     for (const state of ['answered', 'pending'] as const) {
       const start = { ...f, threads: f.threads.map((t) => (t.id === id ? { ...t, state } : t)) }
@@ -240,7 +223,6 @@ describe('his new question from a box, the card still answered for its other box
       // ...and every reader of "the node owes him an answer" still sees his new question.
       expect(replyStanding(t).unanswered, state).toBe(true)
       expect(threadOverdue(t, Date.parse(at(5)) + 6 * 3600_000)?.why, state).toBe('reply')
-      expect(unrepliedThreads([t], Date.parse(at(6))).map((x) => x.id), state).toEqual([id])
       // Once the node answers it, none of them asks any more.
       const answeredNow = one(setAnswers(r.file, new Map([[r.message.id, { text: 'Twice the depth of the pot.', at: at(7) }]])).file, id)
       expect(replyStanding(answeredNow).unanswered, state).toBe(false)
@@ -249,24 +231,20 @@ describe('his new question from a box, the card still answered for its other box
 })
 
 // Review round 2 of the box fields (S2): the owed rule is the card's, by exchange and time, never per message.
-describe('a box message the node owes nothing on: no reminder, no Stop ask', () => {
+describe('a box message the node owes nothing on: no reminder', () => {
   const overdueAt = async (t: OrgThread, hours: number) => (await import('../../../src/core/org/thread-view.js')).threadOverdue(t, T0 + hours * 3600_000, undefined, () => undefined)
   it('"ok thanks" in box A while box B is unread: the card stays answered and is never overdue, as the same thanks from the card\'s own field', async () => {
     const { boxAskWaits } = await import('../../../src/core/org/reads-nothing.js')
-    const { unrepliedThreads } = await import('../../../src/core/org/thread-summary-stop.js')
-    inForce(true)
     const { f, id, q1 } = twoBoxes()
     const r = fileMessage(f, { text: 'ok thanks', via: 'follow-up', at: at(5), threadId: id, re: q1, reAt: at(1) })
     const t = one(r.file, id)
     expect(t.state).toBe('answered')
     expect(boxAskWaits(t)).toBe(false)
     for (const h of [1, 6, 25, 49]) expect(await overdueAt(t, h), `+${h} h`).toBeNull()
-    expect(unrepliedThreads([{ ...t, state: 'pending' }], T0 + 3600_000)).toEqual([])
   })
   it('two questions in one box in a row, the node\'s one reply filed under the later: nothing is owed', async () => {
     const { boxAskWaits } = await import('../../../src/core/org/reads-nothing.js')
     const { replyStanding } = await import('../../../src/core/org/thread-view.js')
-    inForce(true)
     const { f, id, q1 } = twoBoxes()
     const a = fileMessage(f, { text: 'How deep should the holes be?', via: 'follow-up', at: at(5), threadId: id, re: q1, reAt: at(1) })
     const b = fileMessage(a.file, { text: 'And how far apart?', via: 'follow-up', at: at(5.3), threadId: id, re: a.message.id })
@@ -278,7 +256,6 @@ describe('a box message the node owes nothing on: no reminder, no Stop ask', () 
   })
   it('a box question the node answered, then his thanks from that box: nothing owed (his thanks is no question, its time no ask)', async () => {
     const { boxAskWaits } = await import('../../../src/core/org/reads-nothing.js')
-    inForce(true)
     const { f, id, q1 } = twoBoxes()
     const r = fileMessage(f, { text: 'How deep should the holes be?', via: 'follow-up', at: at(5), threadId: id, re: q1, reAt: at(1) })
     const done = answered(answer(r.file, r.message.id, 'Twice the depth of the pot.', 9), id)
@@ -300,7 +277,6 @@ describe('a box message the node owes nothing on: no reminder, no Stop ask', () 
   })
   it('a real question from a box with no answer still counts, and stops counting once answered', async () => {
     const { boxAskWaits } = await import('../../../src/core/org/reads-nothing.js')
-    inForce(true)
     const { f, id, q1 } = twoBoxes()
     const r = fileMessage(f, { text: 'How deep should the holes be?', via: 'follow-up', at: at(5), threadId: id, re: q1, reAt: at(1) })
     const t = one(r.file, id)
@@ -317,7 +293,6 @@ describe('a box message the node owes nothing on: no reminder, no Stop ask', () 
 // Review round 2 (S4): the card began to wait on his decision between its draw and his send from a box.
 describe('a box send on a card waiting on his decision', () => {
   it('is filed on the thread as his question, not the decision\'s answer: needs and its options stay, that box alone read', () => {
-    inForce(true)
     const { f, id, q1, q2 } = twoBoxes()
     const asked = { ...f, threads: f.threads.map((t) => (t.id === id ? { ...t, state: 'needs' as const, options: ['South bed', 'North bed'] } : t)) }
     const r = fileMessage(asked, { text: 'How deep should the holes be?', via: 'follow-up', at: at(30), threadId: id, re: q1, reAt: at(1) })

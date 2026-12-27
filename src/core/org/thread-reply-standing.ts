@@ -2,7 +2,7 @@
  * Has his last message on a thread had its reply? The one rule every reader of "no reply" asks
  * (tests/core/org/thread-reply-standing-guard.test.ts lists them): the overdue clock and its card
  * line (thread-view.ts threadOverdue, overdueLine, shownToHim), the reminder
- * (thread-recheck.ts), the reply a Stop hold asks for (thread-summary-stop.ts), and
+ * (thread-recheck.ts), and
  * the owed-question rule behind thread_get's and thread_list's "with no answer yet" count
  * (thread-owed.ts, which every refusal of a close names too).
  *

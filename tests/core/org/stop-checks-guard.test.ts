@@ -22,18 +22,15 @@
 import { describe, it, expect } from 'vitest'
 import fs from 'node:fs'
 import { CARD_STOP_LINES, cardStopEnd, cardStopReason } from '../../../src/core/org/reply-card-stop.js'
-import { unrepliedReason } from '../../../src/core/org/thread-summary-stop.js'
-import type { OrgThread } from '../../../src/core/org/threads-model.js'
 
 const ROUTE = 'src/web/routes/api-v1.ts'
 
-type Kind = 'answers' | 'off' | 'lines'
+type Kind = 'answers' | 'lines'
 /** Every check the Stop hook runs, in the route's order, with the file that holds its texts. */
 const CHECKS: Record<string, { file: string; kind: Kind }> = {
   unansweredAtStop: { file: 'src/core/sessions/unanswered-at-stop.ts', kind: 'answers' },
   askUnansweredAtStop: { file: 'src/core/sessions/ask-unanswered.ts', kind: 'answers' },
   owedAtStop: { file: 'src/core/sessions/user-asks.ts', kind: 'answers' },
-  unrepliedAtStop: { file: 'src/core/org/thread-summary-stop.ts', kind: 'off' },
   cardLinesAtStop: { file: 'src/core/org/reply-card-stop.ts', kind: 'lines' },
   replyLanguageAtStop: { file: 'src/core/sessions/reply-language-stop.ts', kind: 'answers' },
   // His own words the turn took, answered with the agent-ack line alone (2026-12-03).
@@ -72,8 +69,6 @@ function routeChecks(): string[] {
   return [...body.matchAll(/^\s*\w+: \(\) => ([A-Za-z_$][\w$]*)\(/gm)].map((m) => m[1])
 }
 
-const thread = (id: string, title: string): OrgThread => ({ id, title, titled: true, state: 'answered', reply: 'Two metres.', messages: [{ id: 'm1', text: 'How tall?', via: 'chat', at: '2026-11-25T10:00:00.000Z' }], createdAt: '2026-11-25T10:00:00.000Z', updatedAt: '2026-11-25T10:01:00.000Z' } as OrgThread)
-
 describe('every check of the Stop hook is classified', () => {
   it('the route runs exactly the checks listed here, in this order', () => {
     expect(routeChecks()).toEqual(Object.keys(CHECKS))
@@ -81,7 +76,7 @@ describe('every check of the Stop hook is classified', () => {
 
   it('every reason the route sends back comes from one of them', () => {
     const joined = /const reason = \[([^\]]+)\]/.exec(stopBranch())?.[1] ?? ''
-    expect(joined.split(',').map((x) => x.trim())).toEqual(['language?.reason', 'ack?.reason', 'requests?.reason', 'asks?.reason', 'owed?.reason', 'summaries?.reason', 'cards?.reason'])
+    expect(joined.split(',').map((x) => x.trim())).toEqual(['language?.reason', 'ack?.reason', 'requests?.reason', 'asks?.reason', 'owed?.reason', 'cards?.reason'])
   })
 })
 
@@ -91,24 +86,6 @@ describe('a check that asks for an answer names no thread write', () => {
       expect(codeOf(c.file)).not.toMatch(THREAD_WRITE)
     })
   }
-})
-
-describe('the no-reply check is never run for a session that writes card lines', () => {
-  const src = fs.readFileSync(CHECKS.unrepliedAtStop.file, 'utf8')
-  const fn = src.slice(src.indexOf('export async function unrepliedAtStop('))
-
-  it('its texts ask for thread_update, which is why it is off there (the words stay for a session with the tag off)', () => {
-    const t = thread('th-0000000000a1', 'Orchard fence')
-    expect(unrepliedReason([t])).toMatch(THREAD_WRITE)
-  })
-
-  it('it answers nothing for such a session before it reads a thread or builds a text', () => {
-    const gate = fn.indexOf('.tagsReplies(task)) return null')
-    expect(gate, 'the gate').toBeGreaterThan(0)
-    for (const later of ['readThreads(taskId)', 'unrepliedReason(']) {
-      expect(fn.indexOf(later), later).toBeGreaterThan(gate)
-    }
-  })
 })
 
 describe('the card line check sends back only lines to write', () => {
