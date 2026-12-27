@@ -11,6 +11,7 @@
 
 import { Extension } from '@tiptap/core';
 import { Plugin, PluginKey } from '@tiptap/pm/state';
+import { tellOnChange } from './tell-on-change';
 
 export interface TagRange {
   from: number;
@@ -55,8 +56,7 @@ export const TagTrigger = Extension.create<TagTriggerOptions>({
   },
 
   addProseMirrorPlugins() {
-    const { onStateChange } = this.options;
-    let lastPhase = 'closed';
+    const tell = tellOnChange(this.options.onStateChange);
 
     return [
       new Plugin({
@@ -67,21 +67,20 @@ export const TagTrigger = Extension.create<TagTriggerOptions>({
               const { state } = view;
               const { selection } = state;
               if (!selection.empty) {
-                if (lastPhase !== 'closed') { lastPhase = 'closed'; onStateChange({ phase: 'closed' }); }
+                tell({ phase: 'closed' });
                 return;
               }
               const pos = selection.$from;
               const textBefore = pos.parent.textContent.slice(0, pos.parentOffset);
               const idx = findTagTrigger(textBefore);
               if (idx < 0) {
-                if (lastPhase !== 'closed') { lastPhase = 'closed'; onStateChange({ phase: 'closed' }); }
+                tell({ phase: 'closed' });
                 return;
               }
               const query = textBefore.slice(idx + 1);
               const from = pos.start() + idx;
               const to = pos.start() + pos.parentOffset;
-              lastPhase = 'searching';
-              onStateChange({ phase: 'searching', range: { from, to }, query });
+              tell({ phase: 'searching', range: { from, to }, query });
             },
           };
         },

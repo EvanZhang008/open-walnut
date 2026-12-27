@@ -13,6 +13,7 @@
 
 import { Extension } from '@tiptap/core';
 import { Plugin, PluginKey } from '@tiptap/pm/state';
+import { tellOnChange } from '../extensions/tell-on-change';
 import type { SlashCommandState } from './types';
 
 export interface SlashCommandOptions {
@@ -55,15 +56,8 @@ export const SlashCommandExtension = Extension.create<SlashCommandOptions>({
   },
 
   addProseMirrorPlugins() {
-    const { onStateChange } = this.options;
-    let active = false;
-
-    function close() {
-      if (active) {
-        active = false;
-        onStateChange({ phase: 'closed' });
-      }
-    }
+    const tell = tellOnChange(this.options.onStateChange);
+    const close = () => tell({ phase: 'closed' });
 
     return [
       new Plugin({
@@ -93,8 +87,7 @@ export const SlashCommandExtension = Extension.create<SlashCommandOptions>({
               // fires (for inline Reference entries) but block commands are hidden.
               const atBlockStart = textBefore.slice(0, slashIdx).trim().length === 0;
 
-              active = true;
-              onStateChange({
+              tell({
                 phase: 'commands',
                 range: { from: absoluteSlashPos, to: absoluteCursorPos },
                 query,

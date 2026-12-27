@@ -96,6 +96,31 @@ function holdSocket() {
   }
 }
 
+/** Page scripts: `__draws` counts how often React drew the page. */
+function countDraws() {
+  const w = window as unknown as { __draws: number; __REACT_DEVTOOLS_GLOBAL_HOOK__: unknown }
+  w.__draws = 0
+  w.__REACT_DEVTOOLS_GLOBAL_HOOK__ = {
+    supportsFiber: true, renderers: new Map(), inject: () => 1, checkDCE: () => {}, onCommitFiberUnmount: () => {}, onPostCommitFiberRoot: () => {},
+    onCommitFiberRoot: () => { w.__draws += 1 },
+  }
+}
+/** About three seconds of the screen's frames. */
+const FRAMES = 180
+/** How often the page drew itself over so many frames. */
+const drawsInFrames = (page: Page, frames = FRAMES) => page.evaluate((n) => new Promise<number>((resolve) => {
+  const w = window as unknown as { __draws: number }
+  const before = w.__draws
+  const step = () => { if (n-- > 0) requestAnimationFrame(step); else resolve(w.__draws - before) }
+  requestAnimationFrame(step)
+}), frames)
+/**
+ * The most a page may draw itself meanwhile with a list open and nobody doing anything. Only ever lower it.
+ * What else is on the page draws now and then, by the clock; a page that goes round draws several times in
+ * each frame, on a slow machine too, and answers no key (2026-12-27: Enter in the [[ list picked nothing).
+ */
+const MAX_DRAWS_AT_REST = FRAMES / 3
+
 /** A name no note has, linked in every page: it is drawn as missing. */
 const NOWHERE = 'Nowhere at all'
 /** The part of a link that is drawn: an alias stands alone, with the brackets and the name hidden. */
@@ -243,7 +268,7 @@ test('right after a restart, each way to a name opens the note that came meanwhi
   })
 })
 
-test('before a page is connected again, each way to a name opens the note that came meanwhile', async ({ context, request }) => {
+test('six pages with a list open rest and answer Enter; and before a page is connected again, each way to a name opens the note that came meanwhile', async ({ context, request }) => {
   const TAKES: Array<Case & { place: string; take: (page: Page, title: string) => Promise<void> }> = [
     // First: opening it asks for the list, which has the note once another press had the server look.
     { place: 'Create note in Ctrl+K', title: 'Plum tree', rel: 'plants/pt-1.md', take: createInPalette },
@@ -257,13 +282,39 @@ test('before a page is connected again, each way to a name opens the note that c
   ]
   // A page for each: what one is answered the others do not hear, with no connection.
   await context.addInitScript(holdSocket)
-  await writeFroms(request, TAKES)
-  const pages = await Promise.all(TAKES.map(async (c) => {
+  await context.addInitScript(countDraws)
+  const MORE: Case[] = [{ title: 'Elm gate', rel: 'plants/eg-1.md' }, { title: 'Rye field', rel: 'plants/rf-1.md' }]
+  await writeFroms(request, [...TAKES, ...MORE])
+  const all = await Promise.all([...TAKES, ...MORE].map(async (c) => {
     const page = await context.newPage()
     await openFrom(page, c)
     await page.evaluate(() => { (window as unknown as { __noSocket: boolean }).__noSocket = true })
     return page
   }))
+  const pages = all.slice(0, TAKES.length)
+  for (const { what, typed, row, puts } of [
+    { what: 'the [[ list', typed: `[[${fromOf(MORE[0]!)}`, row: '.notes-wikilink-item', puts: `[[${fromOf(MORE[0]!)}]]` },
+    { what: 'the slash menu', typed: '/head', row: '.notes-slash-item', puts: null },
+  ]) {
+    await test.step(`${what} open in six pages at once: no page draws itself again and again, and Enter picks`, async () => {
+      for (const page of all) {
+        await endOfNote(page)
+        await page.keyboard.press('Enter')
+        await page.keyboard.type(typed)
+        await expect(page.locator(row).first()).toBeVisible()
+      }
+      const draws = await Promise.all(all.map((page) => drawsInFrames(page)))
+      expect.soft(Math.max(...draws), `draws of each page: ${draws.join(', ')}`).toBeLessThanOrEqual(MAX_DRAWS_AT_REST)
+      for (const page of all) {
+        await page.keyboard.press('Enter')
+        await expect(page.locator(row)).toHaveCount(0)
+        if (puts) await expect(editorOf(page)).toContainText(puts)
+        else await expect(editorOf(page).locator('h1, h2, h3').last()).toBeVisible()
+      }
+    })
+  }
+  for (const page of all.slice(pages.length)) await page.close()
+  for (const c of TAKES) await expect.poll(() => fs.readFile(path.join(home, 'notes', `${fromOf(c)}.md`), 'utf8'), { message: 'saved', timeout: 60_000 }).toContain(`[[${fromOf(MORE[0]!)}]]`)
   const sockets = (page: Page) => page.evaluate(() => (window as unknown as { __sockets: number }).__sockets)
   await comeWhileDown(request, TAKES)
   for (const [i, c] of TAKES.entries()) {

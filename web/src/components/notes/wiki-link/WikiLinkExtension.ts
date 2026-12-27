@@ -5,6 +5,7 @@
 
 import { Extension } from '@tiptap/core';
 import { Plugin, PluginKey } from '@tiptap/pm/state';
+import { tellOnChange } from '../extensions/tell-on-change';
 
 export interface WikiLinkRange {
   from: number;
@@ -67,8 +68,7 @@ export const WikiLinkExtension = Extension.create<WikiLinkOptions>({
   },
 
   addProseMirrorPlugins() {
-    const { onStateChange } = this.options;
-    let lastPhase: string = 'closed';
+    const tell = tellOnChange(this.options.onStateChange);
 
     return [
       new Plugin({
@@ -81,10 +81,7 @@ export const WikiLinkExtension = Extension.create<WikiLinkOptions>({
 
               // Only handle cursor selections (not ranges)
               if (!selection.empty) {
-                if (lastPhase !== 'closed') {
-                  lastPhase = 'closed';
-                  onStateChange({ phase: 'closed' });
-                }
+                tell({ phase: 'closed' });
                 return;
               }
 
@@ -94,10 +91,7 @@ export const WikiLinkExtension = Extension.create<WikiLinkOptions>({
               const triggerIdx = findWikiLinkTrigger(textBefore, textAfter);
 
               if (triggerIdx < 0) {
-                if (lastPhase !== 'closed') {
-                  lastPhase = 'closed';
-                  onStateChange({ phase: 'closed' });
-                }
+                tell({ phase: 'closed' });
                 return;
               }
 
@@ -105,8 +99,7 @@ export const WikiLinkExtension = Extension.create<WikiLinkOptions>({
               const absoluteFrom = pos.start() + triggerIdx;
               const absoluteTo = pos.start() + pos.parentOffset;
 
-              lastPhase = 'searching';
-              onStateChange({
+              tell({
                 phase: 'searching',
                 range: { from: absoluteFrom, to: absoluteTo },
                 query,
