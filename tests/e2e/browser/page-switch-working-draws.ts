@@ -167,7 +167,7 @@ interface Switched {
    * mount was not heard), the components that were there before and rendered in each commit after
    * the mount (-1 for a commit whose read failed), and the counted draws after the mount.
    */
-  task: { commits: number; rendered: number[]; draws: Record<string, number> }
+  task: { commits: number; rendered: number[]; by: Record<string, number>; draws: Record<string, number> }
   /**
    * What the page holds on Org once the switch is over: the hook queues with an update React has
    * not rendered, the updates in them, and both by component and hook place (`Name#place`: the
@@ -249,7 +249,7 @@ function installLab({ streams, top, after, period }: { streams: Record<string, u
   // A marked click, watched to the commit that puts Org's page in the document and on to the end
   // of the task that commit is made in: the observer's callback runs once that task's own work is
   // done, after every commit React makes in it and before any other task.
-  let watched: { out: { task: { commits: number; rendered: number[] } }; atMount: Record<string, number> | null } | null = null
+  let watched: { out: { task: { commits: number; rendered: number[]; by: Record<string, number> } }; atMount: Record<string, number> | null } | null = null
   document.addEventListener('click', (e) => {
     if (!e.isTrusted || !w.__switchMarked) return
     w.__switchMarked = false
@@ -257,7 +257,7 @@ function installLab({ streams, top, after, period }: { streams: Record<string, u
     const before = { ...counts }
     const out = {
       at: performance.now(), commitAt: -1, draws: {} as Record<string, number>, toMount: {} as Record<string, number>,
-      task: { commits: 0, rendered: [] as number[], draws: {} as Record<string, number> },
+      task: { commits: 0, rendered: [] as number[], by: {} as Record<string, number>, draws: {} as Record<string, number> },
     }
     w.__switch = out
     const mine = { out, atMount: null as Record<string, number> | null }
@@ -290,7 +290,7 @@ function installLab({ streams, top, after, period }: { streams: Record<string, u
    * leaves a flag on a fiber whose body it ran. A fiber is reached only through a parent whose
    * child list was made anew for this commit, so each one seen was worked on in it.
    */
-  const renderedIn = (root: any): number => {
+  const renderedIn = (root: any, by: Record<string, number>): number => {
     let n = 0
     const stack: any[] = [root.current]
     for (let i = 0; stack.length && i < 400_000; i++) {
@@ -298,7 +298,11 @@ function installLab({ streams, top, after, period }: { streams: Record<string, u
       const prev = next?.alternate
       // No fiber before: mounted in this commit.
       if (!next || !prev) continue
-      if ((next.tag === 0 || next.tag === 11 || next.tag === 15) && (next.flags & 1) !== 0) n++
+      if ((next.tag === 0 || next.tag === 11 || next.tag === 15) && (next.flags & 1) !== 0) {
+        n++
+        const name = nameOf(next.type)
+        by[name] = (by[name] ?? 0) + 1
+      }
       if (next.child !== prev.child) for (let c = next.child; c; c = c.sibling) stack.push(c)
     }
     return n
@@ -373,7 +377,7 @@ function installLab({ streams, top, after, period }: { streams: Record<string, u
       return
     }
     mine.out.task.commits++
-    try { mine.out.task.rendered.push(renderedIn(root)) } catch { mine.out.task.rendered.push(-1) }
+    try { mine.out.task.rendered.push(renderedIn(root, mine.out.task.by)) } catch { mine.out.task.rendered.push(-1) }
   }
   let hook: any
   Object.defineProperty(window, '__REACT_DEVTOOLS_GLOBAL_HOOK__', {
@@ -558,7 +562,7 @@ export function defineSwitchWorkingDrawsTest({ switches }: { switches: number })
       const read = await page.evaluate((i) => {
         /* eslint-disable @typescript-eslint/no-explicit-any */
         const w = window as any
-        const z = w.__switch as { at: number; commitAt: number; draws: Record<string, number>; toMount: Record<string, number>; task: { commits: number; rendered: number[]; draws: Record<string, number> } }
+        const z = w.__switch as { at: number; commitAt: number; draws: Record<string, number>; toMount: Record<string, number>; task: { commits: number; rendered: number[]; by: Record<string, number>; draws: Record<string, number> } }
         const c = w.__clicks[i] as ClickRecord
         return {
           ...z, paint: c.paint, settled: c.settled, from: c.from, paintAt: c.paintAt,
@@ -581,6 +585,7 @@ export function defineSwitchWorkingDrawsTest({ switches }: { switches: number })
     const redone: string[] = []
     const unread: string[] = []
     const over: string[] = []
+    let partsSaid = false
     const holding: string[] = []
     const mayHold = HELD_AT_REST[browserName]
     if (!mayHold) throw new Error(`no ceiling of what the page may hold for ${browserName}`)
@@ -614,6 +619,11 @@ export function defineSwitchWorkingDrawsTest({ switches }: { switches: number })
           ['runs of the panel bodies from the click to the mount', bodies, BODIES_TO_MOUNT],
         ]
         for (const [what, got, most] of held) if (got > most) over.push(`switch ${n}: ${what}: ${got}, at most ${most}`)
+        // Which components they are, once a run: the sum alone names no change that added some.
+        if (held[1]![1] > held[1]![2] && !partsSaid) {
+          partsSaid = true
+          over.push(`switch ${n}: rendered again after the mount, by part: ${Object.entries(task.by).sort(([a, x], [b, y]) => y - x || a.localeCompare(b)).map(([name, k]) => `${name} ${k}`).join(', ')}`)
+        }
       }
       // What the page holds on Org now the switch is over.
       const left = read.held
