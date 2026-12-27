@@ -17,6 +17,7 @@
  */
 import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test'
 import fs from 'node:fs/promises'
+import { atRest } from './chat-jump-helpers'
 import { openOutline } from './outline-helpers'
 import { taskRowFromSearch } from './home-search-open'
 import { openAllTurnFolds } from './turn-fold-helpers'
@@ -367,5 +368,74 @@ test.describe('Outline over a lazy tail', () => {
     await expect(call).toBeInViewport({ timeout: 20_000 })
     const line = await history.locator('[data-testid="turn-fold"] > .tool-run-toggle').last().evaluate((el) => el.getBoundingClientRect().height)
     await expect.poll(still(async () => Math.abs(await topOf(call) - was))).toBeLessThanOrEqual(line + 12)
+  })
+})
+
+test.describe('On a screen of two pixels to one', () => {
+  test.setTimeout(120_000)
+  test.use({ deviceScaleFactor: 2 })
+
+  // A slow frame holds the page up while the browser scrolls on without it: the page hears of no scroll, the jump took that
+  // for the end of its way, and what it then wrote came on top of the scroll still under way. The chat stood past its place.
+  // Seen on a screen of two pixels to one only (his): at one to one the same steps never showed it.
+  test('slow frames on the way: a jump and its Back stand where they go, not past it', async ({ page, request }) => {
+    const res = await request.patch(`/api/sessions/${SESSION_ID}`, {
+      data: { pinned_messages: [120, 200].map((n) => ({ msgId: replyUuid(n), role: 'assistant', label: `outline filler reply ${n}`, pinnedAt: new Date().toISOString() })) },
+    })
+    expect(res.ok(), await res.text()).toBe(true)
+    await page.goto('/')
+    const panel = await openSession(page)
+    const history = panel.locator('.session-history')
+    const toc = panel.locator('.session-toc')
+    await history.hover()
+    await page.mouse.wheel(0, -1_500)
+    await openOutline(toc)
+    await atRest(history)
+    /** How far row `id`, or the first one on screen, is under the top of the part he reads in, and its middle from that part's. */
+    const stands = (id?: string) => history.evaluate((el, id) => {
+      const style = getComputedStyle(el)
+      const box = el.getBoundingClientRect()
+      const top = box.top + (parseFloat(style.scrollPaddingTop) || 0)
+      const bottom = box.bottom - (parseFloat(style.scrollPaddingBottom) || 0)
+      const rows = [...el.querySelectorAll<HTMLElement>('[data-message-id]')]
+      const row = (id ? rows.find((r) => r.dataset.messageId === id) : rows.find((r) => r.getBoundingClientRect().bottom > top))!
+      const at = row.getBoundingClientRect()
+      return { id: row.dataset.messageId!, top: at.top - top, middle: (at.top + at.bottom - top - bottom) / 2 }
+    }, id)
+    /** On the chat's next way, part of it done: the page is slow for some frames and hears of no scroll, for longer than the
+     *  jump takes for quiet. (Which of its timer and the next frame's scroll comes first is else the browser's to say.) */
+    const slowFrames = () => history.evaluate((el) => {
+      const from = el.scrollTop
+      delete el.dataset.held
+      el.addEventListener('scroll', function on() {
+        if (Math.abs(el.scrollTop - from) < 300) return
+        el.removeEventListener('scroll', on)
+        const until = performance.now() + 400
+        const deaf = (e: Event) => { if (e.target === el) e.stopImmediatePropagation() }
+        window.addEventListener('scroll', deaf, true)
+        requestAnimationFrame(function slow(now) {
+          if (now > until) { window.removeEventListener('scroll', deaf, true); el.dataset.held = 'yes'; return }
+          const t = performance.now(); while (performance.now() - t < 80);
+          requestAnimationFrame(slow)
+        })
+      })
+    })
+
+    const go = async (to: Locator, slow: boolean) => {
+      await openOutline(toc)
+      if (slow) await slowFrames()
+      await to.click()
+      if (slow) await expect(history).toHaveAttribute('data-held', 'yes')
+      await atRest(history)
+    }
+    const row = (n: number) => toc.locator('.session-toc-row', { hasText: `outline filler reply ${n}` }).first()
+
+    const was = await stands()
+    await go(row(120), false)
+    await go(toc.locator('.session-toc-back'), true)
+    expect(Math.abs((await stands(was.id)).top - was.top), 'Back').toBeLessThanOrEqual(2)
+    await go(row(120), false)
+    await go(row(200), true)
+    expect(Math.abs((await stands(replyUuid(200))).middle), 'the jump').toBeLessThanOrEqual(2)
   })
 })

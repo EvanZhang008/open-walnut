@@ -39,6 +39,8 @@ export const JUMP_QUIET_MS = 150;
 const DRAWN_WITHIN_FRAMES = 120;
 /** Off its place by no more than this, it has landed (the box scrolls in whole px). */
 const LANDED_PX = 2;
+/** Writes a jump finishes with, at most: past these something else holds the box, and it is left there. */
+const FINISH_WRITES = 4;
 
 /** When he made the press or key the page was told of last. */
 let toldAt: number | null = null;
@@ -130,9 +132,26 @@ export function startJump(box: HTMLElement, gone: () => boolean, missing: (why: 
   };
   const look = () => {
     moving = false;
-    const by = gone() ? 0 : short();
-    end();
-    if (Math.abs(by) > LANDED_PX) box.scrollTo({ top: box.scrollTop + by, behavior: 'instant' });
+    if (gone() || Math.abs(short()) <= LANDED_PX) { end(); return; }
+    // No scroll heard of is not no scroll under way: while a slow frame holds the page up, the browser scrolls on without
+    // it, and adds the way it went to whatever is written meanwhile, some frames late. The box went to its aim and past
+    // it by as much (2026-12-27: up to the end of the chat, which then followed its end). So the scroll is ended first,
+    // what is left is measured once the box stands where it stood a frame ago, and it is over once it stands at its aim.
+    box.scrollTo({ top: box.scrollTop, behavior: 'instant' });
+    let stood = NaN;
+    let writes = 0;
+    const finish = () => {
+      if (over) return;
+      if (box.scrollTop === stood) {
+        const by = gone() ? 0 : short();
+        if (Math.abs(by) <= LANDED_PX || writes === FINISH_WRITES) { end(); return; }
+        writes += 1;
+        box.scrollTo({ top: box.scrollTop + by, behavior: 'instant' });
+      }
+      stood = box.scrollTop;
+      requestAnimationFrame(finish);
+    };
+    requestAnimationFrame(finish);
   };
   const onScroll = () => { if (moving) { clearTimeout(timer); timer = setTimeout(look, JUMP_QUIET_MS); } };
   // The press or key that asked for the jump is still being told (a listener added now can hear it).

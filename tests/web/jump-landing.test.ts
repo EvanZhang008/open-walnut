@@ -58,6 +58,10 @@ const act = (on: EventTarget, type: string) => {
 }
 const ACTS = [['wheel', 'box'], ['touchstart', 'box'], ['pointerdown', 'page'], ['keydown', 'page']] as const
 
+let frames: (() => void)[] = []
+const frame = () => { for (const f of frames.splice(0)) f() }
+beforeEach(() => { frames = []; vi.stubGlobal('requestAnimationFrame', (f: () => void) => frames.push(f)) })
+
 describe('a jump until it has landed', () => {
   it('says how far a row and a passage still are, and that one not drawn is nowhere', () => {
     const { box, row } = chat()
@@ -93,11 +97,53 @@ describe('a jump until it has landed', () => {
     vi.advanceTimersByTime(JUMP_QUIET_MS - 1)
     expect(writes, 'not while it is on its way').toHaveLength(1)
     vi.advanceTimersByTime(1)
-    expect(writes.slice(1)).toEqual([{ top: LANDED, behavior: 'instant' }])
+    frame(); frame(); frame()
+    expect(writes.slice(1), 'its own scroll ended, then the rest').toEqual([{ top: 7_000, behavior: 'instant' }, { top: LANDED, behavior: 'instant' }])
     // It is over: what moves the chat later is not the jump's.
     scrollTo(box, 1_000)
     vi.advanceTimersByTime(10_000)
-    expect(writes).toHaveLength(2)
+    frame()
+    expect(writes).toHaveLength(3)
+  })
+
+  // 2026-12-27: a slow frame held the page up while the browser scrolled on without it: no scroll was heard of, and the way
+  // it went came on top of what the jump wrote. The chat stood past the row by as much, up to its end.
+  describe('while a slow frame hides the scroll still under way', () => {
+    /** Quiet at 7,000, with the browser further on by `pieces`, told in the frames that come. */
+    const held = (pieces: number[]) => {
+      const c = chat()
+      const jump = startJump(c.box, () => false, missing)
+      jump.go(c.aim, 'smooth')
+      scrollTo(c.box, 7_000)
+      vi.advanceTimersByTime(JUMP_QUIET_MS)
+      const next = () => { const by = pieces.shift(); if (by) scrollTo(c.box, c.box.scrollTop + by); frame() }
+      return { ...c, jump, next }
+    }
+
+    it.each([[[-1_500]], [[-1_500, -400]], [[0, -1_500]], [[-1_500, 0, -400]]])('it ends at its aim, never past it (%j)', (pieces) => {
+      const { box, writes, next } = held(pieces)
+      for (let i = 0; i < 9; i += 1) next()
+      expect(box.scrollTop).toBe(LANDED)
+      expect(writes.at(-1)).toEqual({ top: LANDED, behavior: 'instant' })
+      expect(frames).toEqual([])
+    })
+
+    it('a box that something else moves in every frame is let go', () => {
+      const { box, jump, writes } = held([])
+      box.scrollTo = ((to: { top: number }) => { writes.push(to); box.scrollTop = 7_000 }) as never
+      for (let i = 0; i < 100 && frames.length; i += 1) frame()
+      expect(frames).toEqual([])
+      expect(jump.wanted()).toBe(false)
+    })
+
+    it('and an act of his meanwhile leaves the chat where it is', () => {
+      const { box, jump, next } = held([-1_500])
+      next()
+      act(box, 'wheel')
+      for (let i = 0; i < 9; i += 1) next()
+      expect(jump.wanted()).toBe(false)
+      expect(box.scrollTop).toBe(5_500)
+    })
   })
 
   it.each([
@@ -157,10 +203,6 @@ describe('any act of his ends it', () => {
 })
 
 describe('a chat that is not drawn yet', () => {
-  let frames: (() => void)[] = []
-  const frame = () => { for (const f of frames.splice(0)) f() }
-  beforeEach(() => { frames = []; vi.stubGlobal('requestAnimationFrame', (f: () => void) => frames.push(f)) })
-
   it('is gone to at once when it is, else in the frame that draws it, once', () => {
     const { box, draw } = chat(), go = vi.fn()
     startJump(box, () => false, missing).whenDrawn(go)

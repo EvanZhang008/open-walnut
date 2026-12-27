@@ -199,7 +199,8 @@ describe('Back to where I was', () => {
         await act(async () => { box.dispatchEvent(wheel) })
       }
       await show(50)
-      await act(async () => { vi.advanceTimersByTime(JUMP_QUIET_MS + 1) })
+      // Still for that long, and then the few frames in which the jump sees that the box stands.
+      await act(async () => { vi.advanceTimersByTime(JUMP_QUIET_MS + 100) })
       expect(topOf('[data-message-id="m70"]')).toBe(top)
     } finally { vi.useRealTimers() }
   })
