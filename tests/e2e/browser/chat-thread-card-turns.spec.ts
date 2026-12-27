@@ -30,6 +30,9 @@ const REST = 'The second bed takes ten minutes more.'
 const made: string[] = []
 const gates = gatesOf(STAMP)
 let release: RestoreServerFlags | null = null
+// In order: each turns the server's own switches for its walk, and one beside it would read the other's.
+test.describe.configure({ mode: 'default' })
+
 test.beforeAll(async ({ request }) => {
   test.setTimeout(300_000)
   const { walnutHome } = await discoverBrowserFixture(Number(process.env.PW_TEST_PORT ?? 3457))
