@@ -96,3 +96,47 @@ describe('a calm machine before every xcodebuild of a test lane', () => {
     expect(lines.some((l) => /^\. .*machine-gate-wait\.sh"$/.test(l))).toBe(true)
   })
 })
+
+describe('a GitHub runner waits for a fresh simulator to settle', () => {
+  /** A fake `top`: each call prints two samples, the second with the next idle value of `idles` (the last one repeats). */
+  function settle(idles: string[], env: Record<string, string> = {}) {
+    const bin = path.join(dir, 'bin')
+    fs.mkdirSync(bin, { recursive: true })
+    fs.writeFileSync(path.join(dir, 'idles'), idles.join('\n') + '\n')
+    fs.writeFileSync(path.join(bin, 'top'), [
+      '#!/bin/bash',
+      `n=$(( $(cat "${dir}/tops" 2>/dev/null || echo 0) + 1 )); echo $n > "${dir}/tops"`,
+      `v=$(sed -n "\${n}p" "${dir}/idles"); [ -n "$v" ] || v=$(tail -1 "${dir}/idles")`,
+      'for i in 99.99 "$v"; do printf "Processes: 500 total\\nCPU usage: 1.0%% user, 1.0%% sys, %s%% idle \\n\\n%%CPU  COMMAND\\n88.1  fontd\\n12.0  launchd_sim\\n" "$i"; done',
+    ].join('\n'), { mode: 0o755 })
+    const r = spawnSync('/bin/bash', ['-c', `. "${LIB}"; uitest_fresh_sim_settle; echo RETURNED`], {
+      encoding: 'utf8',
+      env: { PATH: guardedPath([bin], '/usr/bin:/bin'), HOME: dir, GITHUB_ACTIONS: 'true', WALNUT_UITEST_SETTLE_POLL: '0', ...env },
+    })
+    const tops = fs.existsSync(path.join(dir, 'tops')) ? Number(fs.readFileSync(path.join(dir, 'tops'), 'utf8')) : 0
+    return { status: r.status, out: r.stdout + r.stderr, tops }
+  }
+
+  it('starts the tests after two calm reads in a row, and says what was busy', () => {
+    const r = settle(['3.20', '61.00', '20.00', '55.10', '70.00'])
+    expect(r.status).toBe(0)
+    expect(r.tops).toBe(5)
+    expect(r.out).toMatch(/simulator settling, \d+s: 3% idle; fontd 88\.1%, launchd_sim 12\.0%/)
+    expect(r.out).toContain('the simulator settled after')
+    expect(r.out).toContain('RETURNED')
+  })
+
+  it('starts them when the wait runs out, and at once where the CPU cannot be read', () => {
+    const busy = settle(['4.00'], { WALNUT_UITEST_SETTLE_WAIT: '0' })
+    expect(busy).toMatchObject({ status: 0, tops: 1 })
+    expect(busy.out).toContain('still busy after')
+    expect(settle(['']).out).toContain('the CPU could not be read: the tests start now')
+  })
+
+  it('waits on no other machine, and runs right before the tests', () => {
+    expect(settle(['4.00'], { GITHUB_ACTIONS: '' })).toMatchObject({ status: 0, tops: 0 })
+    const lines = fs.readFileSync(RUNNER, 'utf8').split('\n')
+    const at = lines.findIndex((l) => /^run_heavy bash "\$XCBB" test-without-building\b/.test(l))
+    expect(lines[at - 2]).toBe('uitest_fresh_sim_settle')
+  })
+})

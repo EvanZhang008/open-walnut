@@ -51,3 +51,30 @@ uitest_machine_gate() {
   [ -z "$said" ] || printf '==> %s goes on: %s\n' "$what" "$out"
   return 0
 }
+
+# uitest_fresh_sim_settle: on a GitHub runner, wait until the simulator's first-boot work is over.
+# A runner boots a simulator nothing ran on before, and `bootstatus -b` returns while its services
+# still build their caches. A test started then shares three cores with them: on 2026-12-26 (run
+# 51964015510, UI shard 7) the shard's first test ran 27 s after that boot, the app's main thread
+# hung 10 s in the font parser, then held a 2.5 s long press until its end was 9.7 s late, so the
+# press was a tap. The wait ends once two reads in a row find half of the CPU idle; when it runs out the
+# tests start as before. Each read prints the busiest processes, so a slow start says what held it.
+# Knobs: WALNUT_UITEST_SETTLE_WAIT (seconds, default 240), WALNUT_UITEST_SETTLE_POLL (default 10).
+uitest_fresh_sim_settle() {
+  [ "${GITHUB_ACTIONS:-}" = true ] || return 0
+  local start end now out idle busy calm=0
+  start=$(date +%s); end=$(( start + ${WALNUT_UITEST_SETTLE_WAIT:-240} ))
+  while :; do
+    # The second sample: the first counts since boot.
+    out=$(top -l 2 -s 3 -n 5 -o cpu -stats cpu,command 2>/dev/null | awk '/^Processes:/{n++} n==2')
+    idle=$(printf '%s\n' "$out" | sed -n 's/^CPU usage:.* \([0-9]*\)[.0-9]*% idle.*/\1/p')
+    busy=$(printf '%s\n' "$out" | awk 'f && NF>1 {c=$1; $1=""; printf "%s%s %s%%", (n++ ? "," : ""), $0, c} /^%CPU/{f=1}')
+    now=$(date +%s)
+    [ -n "$idle" ] || { printf '==> the CPU could not be read: the tests start now\n'; return 0; }
+    printf '==> simulator settling, %ss: %s%% idle;%s\n' "$(( now - start ))" "$idle" "$busy"
+    if [ "$idle" -ge 50 ]; then calm=$(( calm + 1 )); else calm=0; fi
+    [ "$calm" -lt 2 ] || { printf '==> the simulator settled after %ss\n' "$(( now - start ))"; return 0; }
+    [ "$now" -lt "$end" ] || { printf '==> still busy after %ss: the tests start now\n' "$(( now - start ))"; return 0; }
+    sleep "${WALNUT_UITEST_SETTLE_POLL:-10}"
+  done
+}
