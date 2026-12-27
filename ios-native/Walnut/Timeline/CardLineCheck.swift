@@ -25,6 +25,8 @@ enum CardLineCheck {
     private static let decisions: Set<String> = ["same", "new"]
     /// A task's decision by its id (the server's `DECISION_ID`).
     private static let decisionID = InternalLines.js(#"^[aA][sS][kK]-[a-zA-Z0-9]{4,12}\z"#)
+    /// The decision his `words` answer, a task's or a card's own (the server's `WAITING_ID`).
+    private static let waitingID = InternalLines.js(#"^(?:[aA][sS][kK]|[aA][kK])-[a-zA-Z0-9]{4,12}\z"#)
     /// A wait's end: "4h", a date, an ISO time (the server's `UNTIL`).
     private static let untilForm = InternalLines.js(#"^(?:[0-9]+(?:\.[0-9]+)?\s*[mhdMHD]|[0-9]{4}-[0-9]{2}-[0-9]{2}(?:[T ][0-9]{2}:[0-9]{2}\S*)?)\z"#)
     /// A request's number as a line names it, "#57" (the server's `REQUEST_NO`).
@@ -76,11 +78,12 @@ enum CardLineCheck {
         let state = said == "update" ? "working" : said
         if let seen = got["seen"], seen != "yes" { return nil }
         let needs = state == "needs"
-        if got["words"] != nil, state != "done" { return nil }
-        if !needs, needsOnly.contains(where: { got[$0] != nil }) { return nil }
+        // Beside his words a decision's id says which one they answer, whatever the state.
+        let names = !(got["words"] ?? "").isEmpty && InternalLines.test(waitingID, got["decision"] ?? "")
+        if !needs, needsOnly.contains(where: { got[$0] != nil && !(names && $0 == "decision") }) { return nil }
         // With no question of its own its one line of what is newest is the question.
         if needs, ["ask", "latest", "title"].allSatisfy({ (got[$0] ?? "").isEmpty }) { return nil }
-        if let decision = got["decision"], !decisions.contains(decision), !InternalLines.test(decisionID, decision) { return nil }
+        if let decision = got["decision"], !names, !decisions.contains(decision), !InternalLines.test(decisionID, decision) { return nil }
         if let under = got["under"] {
             guard InternalLines.test(threadID, under), under != thread, got["apart"] == nil else { return nil }
         }

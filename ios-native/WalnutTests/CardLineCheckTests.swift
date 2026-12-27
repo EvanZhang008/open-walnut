@@ -31,8 +31,21 @@ final class CardLineCheckTests: XCTestCase {
         XCTAssertEqual(read(#"merge="th-0000000fe002" state="done""#)?.saidAnswered, true)
     }
 
+    /// His words beside any state answer the thread's waiting decision, with its id or without (the server's `names`).
+    func testHisWordsAnswerADecisionWithAnyState() {
+        for (line, want) in [(#"state="wip" words="By hand, please." latest="By hand""#, "working"), (#"state="snoozed" words="By hand""#, "waiting"),
+                             (#"state="wip" needs="you" words="By hand""#, "working"), (#"state="done" words="By hand" decision="ak-a1b2c3""#, "done"),
+                             (#"state="wip" words="By hand" decision="ask-a1b2c3""#, "working"), (#"state="snoozed" user_words="By hand" decision="AK-a1b2""#, "waiting"),
+                             (#"words="By hand" decision="ak-a1b2" \#(Self.ask)"#, nil), (#"needs="you" words="By hand" decision="ak-a1b2" \#(Self.ask)"#, "needs"),
+                             // The id needs his words, and only the id goes with them.
+                             (#"state="wip" decision="ask-a1b2c3""#, nil), (#"state="wip" words="" decision="ask-a1b2c3""#, nil),
+                             (#"state="wip" words="By hand" decision="same""#, nil), (#"state="wip" words="By hand" decision="ask-a1b2c3" kind="user_own""#, nil)] {
+            XCTAssertEqual(read(line)?.state, want, line)
+        }
+    }
+
     func testWhatTheServerRefusesIsNoLine() {
-        for line in [#"needs="him" state="wip""#, #"needs="nothing" \#(Self.ask)"#, #"needs="you""#, #"state="open""#, "", #"state="wip" words="close it""#,
+        for line in [#"needs="him" state="wip""#, #"needs="nothing" \#(Self.ask)"#, #"needs="you""#, #"state="open""#, "",
                      #"state="snoozed" until="later""#, #"state="wip" until="4h""#, #"state="snoozed" until="4h" \#(Self.ask)"#,
                      #"needs="you" options="Larch; Oak""#, ##"state="wip" replaces="#57""##] {
             XCTAssertNil(read(line), line)
