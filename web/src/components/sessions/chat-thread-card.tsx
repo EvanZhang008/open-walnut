@@ -126,7 +126,7 @@ const GOING_LINE = { kind: 'line', words: 'Still working on this reply. Its butt
 /** Said only once it lasts: most turns end within this of their last words. */
 const GOING_AFTER_MS = 4_000;
 
-export function ChatThreadCard({ piece, rowAt, rowId, nth, asksElsewhere, rowThreads, rowCards, rowStreaming, scope, streaming, md }: {
+export function ChatThreadCard({ piece, rowAt, rowId, nth, headElsewhere, rowThreads, rowCards, rowStreaming, scope, streaming, md }: {
   piece: Extract<ChatPiece, { kind: 'card' }>;
   /** The reply row's time: an answer read from the row is filed at it. */
   rowAt: string;
@@ -134,7 +134,7 @@ export function ChatThreadCard({ piece, rowAt, rowId, nth, asksElsewhere, rowThr
   rowId?: string | undefined;
   /** Its place among the row's cards of its thread (rowPlacesOf). */
   nth: number;
-  asksElsewhere: boolean;
+  headElsewhere: boolean;
   /** The row's thread entries as served (`thread`, `wrote`): the one of this thread names when its turn filed the part (ReplyThread.turnAt). */
   rowThreads?: readonly ReplyThread[] | undefined;
   /** The threads the row draws full cards for, by the ids it names: a card whose thread was merged into one of them leaves its decision to that card. */
@@ -226,7 +226,8 @@ export function ChatThreadCard({ piece, rowAt, rowId, nth, asksElsewhere, rowThr
   const conv = useConversations(bare ? undefined : t);
   // With a newer card of its thread below, its head says what it said then, never the thread's state and line
   // now over older words (2026-12-23: a read answer read "Needs you" once the thread asked him something later).
-  const past = cardsDrawn.newer.some((c) => !c.light);
+  // So it is too where another card of the same reply says the thread's state (rowPlacesOf).
+  const past = headElsewhere || cardsDrawn.newer.some((c) => !c.light);
   const badgeNow = useHeadBadge(fullBadge, useHeadStatus(bare ? undefined : t));
   // Until the turn's end stores this part, the thread's state and line are those of the reply before: its head
   // says neither, from its opening line on (2026-12-23: "Need you to read" over a new question, with nothing to
@@ -372,7 +373,7 @@ export function ChatThreadCard({ piece, rowAt, rowId, nth, asksElsewhere, rowThr
   // Merged into another thread: that thread's own card in this reply asks it, else the last one merged into it.
   const cardsHere = rowCards?.split(' ') ?? [];
   const asksLater = at.id !== piece.thread && (cardsHere.includes(at.id) || cardsHere.slice(cardsHere.lastIndexOf(piece.thread) + 1).some((id) => threadNow(id, chatThreads).thread.id === at.id));
-  const asksIt = !!t && boxed && !!Decision && !bare && !going && (!past || chosen) && !asksLater && !asksElsewhere;
+  const asksIt = !!t && boxed && !!Decision && !bare && !going && (!past || chosen) && !asksLater && !headElsewhere;
   const decides = asksIt && !past && offersDecision(t) && !t.askedIn;
   // An end line that does not read says no state: only the same question opening both tells then (same-ask.ts).
   const asked = piece.tag && piece.tag.state !== 'needs' ? null : piece.tag && at.id === piece.thread ? { at: turnAt ?? rowAt } : {};

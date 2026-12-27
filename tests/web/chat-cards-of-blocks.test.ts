@@ -75,13 +75,13 @@ describe('the chat cards of a reply of several blocks', () => {
     const places = rowPlacesOf(cards), at = cards.map((c) => places.get(c)!)
     expect(new Set(at.map((x) => pressKey(id, endedAt, x.nth))).size).toBe(cards.length)
     expect(new Set(at.map((x) => seenRowOf('msg-1', endedAt, x.nth))).size).toBe(cards.length)
-    const asks = cards.filter((_c, i) => !at[i]!.asksElsewhere).map((c) => c.text)
+    const asks = cards.filter((_c, i) => !at[i]!.headElsewhere).map((c) => c.text)
     expect(asks).toEqual([blocks.some(([words]) => words === ASK) ? ASK : SEAL])
   })
 
   it('one card of a thread in a reply keeps the marks it had: its row alone', () => {
     const [card] = chatCards(`<walnut-card open="th-00000000ef01"/>\n${PUMP}\n<walnut-card thread="th-00000000ef01" state="done"/>`)!.pieces
-    expect(rowPlacesOf([card!]).get(card!)).toEqual({ nth: 0, asksElsewhere: false })
+    expect(rowPlacesOf([card!]).get(card!)).toEqual({ nth: 0, headElsewhere: false })
     expect([pressKey('th-1', 'at-1'), seenRowOf('msg-1', 'at-1', 0), seenRowOf(undefined, 'at-1', 0)]).toEqual(['th-1\nat-1', 'msg-1', 'at:at-1'])
   })
 })

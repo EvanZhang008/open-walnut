@@ -349,16 +349,16 @@ const marks = new Map<string, ChatCardMarks>();
 const listeners = new Set<() => void>();
 const tell = () => { for (const fn of [...listeners]) fn(); };
 
-/** Of one reply's cards of a thread, one per stored reply: how many stand above it, and whether another of them asks his decision. */
-export interface RowPlace { nth: number; asksElsewhere: boolean }
+/** Of one reply's cards of a thread, one per stored reply: how many stand above it, and whether another of them says the thread's state and asks his decision. */
+export interface RowPlace { nth: number; headElsewhere: boolean }
 
-/** Where each card of a reply stands among those of its thread there. His decision is asked by the card whose line asks it, else by the last. Pure. */
+/** Where each card of a reply stands among those of its thread there. The thread's state and his decision are on the card whose line asks it, else on the last. Pure. */
 export function rowPlacesOf(pieces: ReadonlyArray<Readonly<ChatPiece>>): ReadonlyMap<Readonly<ChatPiece>, RowPlace> {
   const by = new Map<string, Extract<ChatPiece, { kind: 'card' }>[]>();
   for (const p of pieces) if (p.kind === 'card') by.set(p.thread, [...(by.get(p.thread) ?? []), p]);
   return new Map([...by.values()].flatMap((cards) => {
-    const asks = cards.filter((p) => p.tag?.state === 'needs').at(-1) ?? cards.filter((p) => !lightPartOf(p, p.text)).at(-1);
-    return cards.map((p, nth) => [p, { nth, asksElsewhere: !!asks && asks !== p }] as const);
+    const head = cards.filter((p) => p.tag?.state === 'needs').at(-1) ?? cards.filter((p) => !lightPartOf(p, p.text)).at(-1);
+    return cards.map((p, nth) => [p, { nth, headElsewhere: !!head && head !== p }] as const);
   }));
 }
 
