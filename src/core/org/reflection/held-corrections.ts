@@ -11,6 +11,7 @@
  * between taking them out and the send loses them, unmarked in the record: one correction too few
  * is the lesser harm than the same one twice in a lead's chat.
  */
+import { leftOutLine, withoutHeldStep } from './step-left-out.js';
 import type { Task } from '../../types.js';
 import { log } from '../../../logging/index.js';
 import type { CallModel, Finding } from './judge.js';
@@ -164,8 +165,9 @@ export async function sendHeld(
       const g = await checkCached(node.id, h.text, checkStepOf(deps), nowMs, asked).catch(() => ({ steps: [], why: '', by: 'failed' as const }));
       // One the check cannot judge now stays held for a later pass; the others go.
       if (verdictOf(g) === 'failed') continue;
-      // Whole or not at all: a held one goes as the fixed note, with none of its words.
-      checked.push({ ...h, checked: true, ...(g.steps.length ? { text: gatedPoint(g.steps), gated: true as const } : {}) });
+      // Held for one step of several: the rest goes, that step left out (step-left-out.ts). Else as the fixed note, with none of its words.
+      const rest = g.steps.length && deps.callModel ? await withoutHeldStep(h.text, g.steps, deps.callModel, (t) => checkCached(node.id, t, checkStepOf(deps), nowMs, asked), node.id) : null;
+      checked.push({ ...h, checked: true, ...(rest ? { text: `${rest} ${leftOutLine(g.steps)}` } : g.steps.length ? { text: gatedPoint(g.steps), gated: true as const } : {}) });
     }
     if (!checked.length) continue;
     // A chat's hourly send is taken before any model call: within the hour nothing is asked (given back when nothing goes).

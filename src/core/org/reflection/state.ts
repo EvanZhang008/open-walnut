@@ -28,7 +28,11 @@ export interface ReflectionState {
    * - `chatSends`: on a Main or lead task's own state, the corrections sent to its chat today (the
    *   user's own chat), from any node's reflection: at most CHAT_SENDS_PER_DAY_MAX, one an hour.
    */
-  day: { date: string; calls: number; asks?: number; budgetLeft?: string[]; budgetLeftCount?: number; leftSaid?: string; chatSends?: number };
+  day: { date: string; calls: number; asks?: number; budgetLeft?: string[]; budgetLeftCount?: number; leftSaid?: string; chatSends?: number; /** Calls that read his messages for what they mean (words-read.ts). */ reads?: number; readNote?: boolean };
+  /** His messages from here on are read for what they mean (words-read.ts): a day before the first pass that did it, never moved. */
+  wordsFrom?: string;
+  /** What one no word list picked read as, by its candidate key: read once. */
+  wordsRead?: Record<string, { at: string; as: import('./words-read.js').ReadAs }>;
   /** Guidance lines the reflection wrote (normalized text), to see which ones the user deleted since. */
   written: string[];
   /** Guidance lines someone removed: never written again (normalized text). */
@@ -224,6 +228,8 @@ export interface SentCorrection {
 
 /** Longer than the user's messages are kept (user-asks: open 7 days, then closed 30), so one is never judged twice. */
 export const SEEN_KEEP_MS = 45 * 24 * 3600_000;
+/** What a message of his read as is kept past the judging window (candidates.ts MOMENT_MAX_AGE_MS, and a server that stood still): it is read once, and one that waits for the judge keeps its signal. */
+export const WORDS_READ_KEPT_MS = 14 * 24 * 3600_000;
 export const SKILLS_PER_DAY_MAX = 1;
 /**
  * Judge calls one node may spend in a day once it is settled; past it the rest wait for a later pass. 64 since 2026-12-18
@@ -470,6 +476,8 @@ function normalize(raw: unknown, nowMs: number): ReflectionState {
       ? { coveredFailed: { date: (r.coveredFailed as { date: string }).date, n: (r.coveredFailed as { n: number }).n } } : {}),
     ...(typeof r.callsFrom === 'string' ? { callsFrom: r.callsFrom } : {}),
     ...(Array.isArray(r.held) ? { held: r.held.filter((h): h is HeldCorrection => !!h && typeof h.taskId === 'string' && typeof h.at === 'string' && typeof h.text === 'string' && typeof h.date === 'string' && typeof h.entryAt === 'string').slice(-100) } : {}),
+    ...(typeof r.wordsFrom === 'string' ? { wordsFrom: r.wordsFrom } : {}),
+    ...(r.wordsRead && typeof r.wordsRead === 'object' ? { wordsRead: Object.fromEntries(Object.entries(r.wordsRead).filter(([, v]) => !!v && typeof v.as === 'string' && nowMs - Date.parse(v.at) < WORDS_READ_KEPT_MS)) } : {}),
     ...(Array.isArray(r.sent) ? { sent: (r.sent as SentCorrection[]).filter((x) => !!x && typeof x.taskId === 'string' && typeof x.title === 'string' && typeof x.at === 'string' && typeof x.text === 'string' && Number.isInteger(x.looks)) } : {}),
     ...(typeof r.lastChatSendAt === 'string' ? { lastChatSendAt: r.lastChatSendAt } : {}),
     ...(r.cardCorrection && typeof r.cardCorrection === 'object' ? { cardCorrection: Object.fromEntries(Object.entries(r.cardCorrection as Record<string, unknown>)

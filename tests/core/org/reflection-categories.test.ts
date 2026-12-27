@@ -18,6 +18,7 @@ import type { ReflectionThread } from '../../../src/core/org/reflection/candidat
 import { FINDING_KINDS, type FindingKind } from '../../../src/core/org/reflection/judge.js'
 import { REFLECTION_SIGNALS, type ReflectionSignal } from '../../../src/core/org/reflection/signals.js'
 import { readDayEntries, reflectionDayFileOf } from '../../../src/core/org/reflection/records.js'
+import { WORDS_READ_SYSTEM } from '../../../src/core/org/reflection/words-read.js'
 import { localDate, updateReflectionState } from '../../../src/core/org/reflection/state.js'
 
 const NOW = Date.parse('2026-11-20T20:00:00Z')
@@ -123,7 +124,9 @@ function deps(c: ReplayCase) {
     ] as never,
     readMessages: async (taskId) => (taskId === worker.id ? messages : []),
     readThreads: async (taskId) => (taskId === vp.id ? threadsOf(c) : []),
-    callModel: async (_s, user) => {
+    callModel: async (system, user) => {
+      // A message no word list picks is read for what it means first (words-read.ts): none of these is a complaint.
+      if (system === WORDS_READ_SYSTEM) return '{"picked":[]}'
       calls.push(user)
       return JSON.stringify({ verdict: 'bad_decision', why: 'x', finding: {
         kind: c.kind, session_quote: c.sessionQuote, user_quote: c.userQuote, rule_quote: c.ruleQuote ?? '',

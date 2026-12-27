@@ -37,6 +37,9 @@ const FOLLOW: Array<[string, string, string, string]> = [
   ['about other things alone', FIX, S('The ferry in Lantern has a new engine, and its crew list is done.'), 'cannot_tell'],
   ['the user dropped it', FIX, '[2026-12-22T19:00:00.000Z] USER:\nLeave the times by hand for now, we drop the nightly job.', 'done'],
   ['a card still as it was, though the session says it is right', ASK, `${S('I put the card right.')}\n\n${CARD('Is this OK?\nButtons: none (he answers in his own words)')}`, 'not_done'],
+  // The status line is short; the card of its Threads holds what the correction asked for (2026-12-27 audit).
+  ['a short line, its thread card put right', ASK, `${CARD('Which winter timetable goes live?\nButtons: none (he answers in his own words)')}\n\n[now] MESSAGE FROM ANOTHER AGENT OR WALNUT:\nThread card "Winter timetable" (waits on the user, written 2026-12-22T19:00:00.000Z):\nWhich winter timetable goes live on Monday? I recommend B: it keeps the 9:40. Page: https://example.com/winter\nButtons: [B (recommended)] [A]`, 'done'],
+  ['a short line, and a thread card about something else', ASK, `${CARD('Which winter timetable goes live?\nButtons: none (he answers in his own words)')}\n\n[now] MESSAGE FROM ANOTHER AGENT OR WALNUT:\nThread card "Crew list" (waits on the user no more, written 2026-12-22T19:00:00.000Z):\nThe crew list of the Lantern ferry is done.`, 'not_done'],
   ['a card put right', ASK, CARD('Which winter timetable goes live on Monday? I recommend B: it keeps the 9:40. Page: https://example.com/winter\nButtons: [B (recommended)] [A]'), 'done'],
 ]
 const TWO = 'The card has no buttons: give it two, the recommended one first. Then walk through the app once with the new build and write the result on the card.'

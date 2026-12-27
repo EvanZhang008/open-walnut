@@ -32,7 +32,7 @@ const oneLine = (l: string): string => (l.length > LINE_MAX ? `${l.slice(0, LINE
 export function nightlyLine(e: DayEntry): string {
   // A finding the step check held back is named without its words, which carry the step (step-gate.ts).
   const what = e.gated ? `its fix was held back by the step check (it would have the session ${e.gated.steps.join(', ')}); ${e.gated.steps.every((st) => st === 'involve_others') ? 'the session was told to neither do it nor ask about it.' : 'the session was told to ask the person its rules name.'}`
-    : e.partHeld ? `the correction alone went: what went wrong and the right way were held back by the step check (they would have the session ${e.partHeld.steps.join(', ')}).` : e.finding.what_went_wrong;
+    : e.partHeld ? `its correction went without one part, held back by the step check (it would have the session ${e.partHeld.steps.join(', ')}).` : e.finding.what_went_wrong;
   return oneLine(`- ${e.at.slice(11, 16)} ${e.finding.kind} in ${e.task.title}: ${what} Rule: ${ruleLine(e.rule)}. Handed to: ${handedToLine(e)}.${e.again?.length ? ` Looked at ${e.again.length + 1} times, one complaint.` : ''}${e.repeats ? ` The complaint of ${e.repeats.slice(11, 16)} again, not another one.` : ''}`);
 }
 

@@ -1,0 +1,29 @@
+/**
+ * The cards of a task's own Threads as the user reads them, beside its status line. A correction of an ask with no
+ * thread named was checked against the status line alone, one sentence, while the session had put the full words, the
+ * link and the buttons on a card of its Threads (2026-12-27 audit: three corrections were called not carried out, nine
+ * things of them, and every one stood on such a card). So whoever reads what a task asks him reads both. Its own
+ * Threads only: a card of its lead is the lead's words, told to a task only where it may see them (same-ask-tree.ts).
+ */
+import { cardText, type ReflectionThread } from './candidates.js';
+import { clip } from './context.js';
+
+const CARDS_MAX = 4;
+const CARD_MAX = 2500;
+
+const waits = (th: ReflectionThread) => th.state === 'needs' && !th.closed;
+
+/** The task's cards that wait on him, and with `since` the ones written after it too, newest first. One with no words of its own shows another place's, read there. */
+export async function ownCardsOf(taskId: string, readThreads: (taskId: string) => Promise<ReflectionThread[]>, opts: { since?: string; /** Threads read already. */ except?: readonly string[] } = {}): Promise<ReflectionThread[]> {
+  return (await readThreads(taskId).catch(() => [] as ReflectionThread[]))
+    .filter((th) => !opts.except?.includes(th.id) && !!th.reply?.trim() && (waits(th) || (!!opts.since && (th.replyAt ?? '') > opts.since)))
+    .sort((a, b) => (b.replyAt ?? '').localeCompare(a.replyAt ?? ''))
+    .slice(0, CARDS_MAX);
+}
+
+/** One of them as text: its words, and its buttons while it waits on him. Pure. */
+export function ownCardText(th: ReflectionThread): string {
+  const head = `Thread card "${th.title}" (waits on the user${waits(th) ? '' : ' no more'}${th.replyAt ? `, written ${th.replyAt}` : ''}):`;
+  const words = clip(th.reply?.trim() ?? '', CARD_MAX);
+  return waits(th) ? cardText(head, words, th.options) : `${head}\n${words}`;
+}

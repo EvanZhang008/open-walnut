@@ -131,8 +131,8 @@ describe('a correction that went', () => {
     for (const pair of [[x, y], [y, x]]) {
       const got = readFollowUp(JSON.stringify({ items: [{ n: 1, things: pair.map((state) => ({ what: `the ${state} one`, state, quote: REPLY })) }] }), 1, REPLY)![0]!
       expect(got.state).toBe(x)
-      // Once the lead is told nobody looks again, so it hears of each thing that is not done.
-      expect(got.open).toHaveLength(x !== 'not_done' || y === 'not_done' ? 0 : y === 'done' ? 1 : 2)
+      // Once the lead is told nobody looks again, so it hears of each thing that is not done; the last look's record names them too (12-27).
+      expect(got.open).toHaveLength(x === 'done' || y === 'not_done' ? 0 : y === 'done' ? 1 : 2)
     }
   })
 

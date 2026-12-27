@@ -45,7 +45,9 @@ import { writeWaitingFile } from './guidance-waiting.js';
 import { cardStillLacks, datedQuoteLine, handledSince, oldMomentLine, STALE_MOMENT_MS, quoteTimeOf, type AskNow, type LetterText, type TaskOutcome } from './moment-age.js';
 import { askedOfMessages } from './step-asked.js';
 import { cardAnswerReadings } from '../../user-status.js';
-import { checkCached, checkStepOf, findingInstruction, gatedNote, gateText, resetForGateVersion, STEP_CHECK_FAILED, STEP_CHECK_HELD, stepWords, verdictOf as stepVerdict, type GateResult, type StepCheck } from './step-gate.js';
+import { readPlainWords, WORDS_FIRST_MS } from './words-read.js';
+import { leftOutLine, withoutHeldStep } from './step-left-out.js';
+import { checkCached, checkStepOf, findingInstruction, gatedNote, gateText, resetForGateVersion, STEP_CHECK_FAILED, STEP_CHECK_HELD, stepWords, verdictOf as stepVerdict, type GatedStep, type GateResult, type StepCheck } from './step-gate.js';
 
 /** The session's text turns read before the moment: anger is often about a run of turns, not the last one. */
 const TURNS_BEFORE: Record<ReflectionSignal, number> = {
@@ -97,7 +99,7 @@ function unsafeText(f: Finding): string | null {
   return screenSkillWrite([f.correction, f.guidance, f.skill?.description ?? '', f.skill?.text ?? ''].join('\n\n'), 'reflection finding');
 }
 
-function correctionText(node: Task, nodeName: string, c: Candidate, f: Finding, said: { at: string; momentAt: string }, nowMs: number, where: 'recent' | 'earlier' | 'task' = 'recent'): string {
+function correctionText(node: Task, nodeName: string, c: Candidate, f: Finding, said: { at: string; momentAt: string }, nowMs: number, where: 'recent' | 'earlier' | 'task' = 'recent', leftOut?: readonly GatedStep[]): string {
   // A thread's title is free text someone wrote: it rides a correction only when the injection screen passes it.
   const title = c.thread && !screenSkillWrite(c.thread.title, 'reflection thread title') ? c.thread.title : '';
   return [
@@ -105,8 +107,9 @@ function correctionText(node: Task, nodeName: string, c: Candidate, f: Finding, 
     '',
     f.correction,
     '',
-    `What went wrong: ${f.what_went_wrong}`,
-    `The right way: ${f.correct_action}`,
+    ...(f.what_went_wrong ? [`What went wrong: ${f.what_went_wrong}`] : []),
+    ...(f.correct_action ? [`The right way: ${f.correct_action}`] : []),
+    ...(leftOut?.length ? [leftOutLine(leftOut)] : []),
     `You said: "${f.session_quote}"`,
     ...(f.user_quote ? [datedQuoteLine(f.user_quote, said.at, nowMs)] : []),
     ...(f.rule_quote ? [`The rule: "${f.rule_quote}"`] : []),
@@ -170,7 +173,7 @@ export async function judgeInputOf(node: Task, c: Candidate, deps: Pick<ReflectD
     turnsText: renderTurns(turns), ...(later.length ? { laterText: renderTurns(later) } : {}), momentAt: c.to,
     // The agent's words: its turns, the ask it put to him, the card asks he answered.
     // Quotes are checked against the turns judged: LATER is read for already_fixed, never quoted as the decision.
-    sessionText: [...(c.ask?.text ? [c.ask.text] : []), ...cardAsks, ...turns.filter((t) => t.role === 'assistant').map((t) => t.text)].join('\n\n'),
+    sessionText: [...(c.ask?.text ? [c.ask.text] : []), ...(c.ownCards ?? []), ...cardAsks, ...turns.filter((t) => t.role === 'assistant').map((t) => t.text)].join('\n\n'),
     // What he said up to the moment, and only that: a later message of his is a candidate of its own.
     // His messages are his record even where the transcript clipped them, so they count too.
     // A card answer's ask is the agent's words, never his: only his words are quotable as his.
@@ -179,7 +182,7 @@ export async function judgeInputOf(node: Task, c: Candidate, deps: Pick<ReflectD
       ...c.messages.map((m) => parseCardAnswer(m.text)?.words ?? m.text), ...(c.evidence ?? []).map((m) => m.text),
     ].join('\n\n'),
     saidSources: [...turns.filter((t) => t.role === 'user' && t.at <= c.to), ...c.messages, ...(c.evidence ?? [])].map((m) => ({ at: m.at, text: m.text })),
-    ...(c.ask?.text ? { askText: c.ask.text } : {}),
+    ...(c.ask?.text ? { askText: c.ask.text } : {}), ...(c.ownCards?.length ? { ownCards: c.ownCards } : {}),
     // One written after this ask did not stand when the session asked.
     ...(elsewhere.length ? { askedElsewhere: elsewhere.filter((a) => !a.at || a.at <= c.to).slice(0, ASKED_ELSEWHERE_MAX) } : {}),
     ...(c.evidence ? { evidenceText: c.evidence.map((m: SpokenMessage) => `[${m.at}] ${m.text}`).join('\n\n') } : {}),
@@ -321,7 +324,8 @@ export async function reflectOnCandidate(
   let asked: string[] | undefined;
   const correctionCheck = async (text: string) => checkCached(node.id, text, checkStep, now, asked ??= await hisMessagesFor(c, deps));
   let gated: GateResult | null = null;
-  // The correction alone went: the step check held only what went wrong or "the right way" (bareCorrection).
+  // The correction without the step the check held (step-left-out.ts): what goes in its place.
+  let part: { f: Finding; g: GateResult } | null = null;
   let corrected: DayEntry['corrected'] = 'already_fixed';
   let held: DayEntry['held'];
   let notSent: DayEntry['notSent'];
@@ -375,9 +379,14 @@ export async function reflectOnCandidate(
       // No verdict (the check failed): nothing of it goes now; it is held and checked again at its send.
       if (stepVerdict(g) === 'failed') { checkFailed = true; corrected = 'held'; held = 'check_failed'; }
       else {
-        // Whole or not at all: every part of it that would go was read, and one step anywhere holds all of it (12-23, the
-        // user: judge by meaning, never cut a sentence out).
-        if (g.steps.length) gated = g;
+        // Every part of it that would go was read, and one step anywhere holds all of it as written (12-23, the user: judge
+        // by meaning, never cut a sentence out). What it asks besides goes when a model can write it without that step.
+        if (g.steps.length) {
+          // Its diagnosis and "the right way" name the step as often as the correction does: neither goes along.
+          const less = (correction: string): Finding => ({ ...f, correction, what_went_wrong: '', correct_action: '' });
+          const rest = await withoutHeldStep(f.correction, g.steps, deps.callModel, (t) => correctionCheck(findingInstruction(less(t))), node.id);
+          if (rest) part = { f: less(rest), g }; else gated = g;
+        }
         // A step his own rule settled is said in the record with the rule (review of 57063edbcd).
         if (g.settled?.length) settledBy = g.settled;
         // So is a step he asked for, with his words.
@@ -387,8 +396,8 @@ export async function reflectOnCandidate(
         else {
           thisPass.add(c.task.id);
           const where = r.check === 'session_changed' ? 'earlier' : c.sessionId ? 'recent' : 'task';
-          const text = gated ? gatedNote(nodeName, gated.steps, f.session_quote) : correctionText(node, nodeName, c, f, said, now, where);
-          const title = gated ? `${nodeName}'s reflection: ${gated.steps.every((st) => st === 'involve_others') ? 'a step neither to take nor to ask about' : 'a step to ask about, not to take'}` : `${nodeName}'s reflection: ${f.correct_action.slice(0, 120)}`;
+          const text = gated ? gatedNote(nodeName, gated.steps, f.session_quote) : correctionText(node, nodeName, c, part?.f ?? f, said, now, where, part?.g.steps);
+          const title = gated ? `${nodeName}'s reflection: ${gated.steps.every((st) => st === 'involve_others') ? 'a step neither to take nor to ask about' : 'a step to ask about, not to take'}` : `${nodeName}'s reflection: ${(part ? part.f.correction : f.correct_action).slice(0, 120)}`;
           // A held correction is not called sent: only the check's note went (2026-11-29 audit: the record read "sent").
           // Its send begins: from here a restart that cuts the pass never sends it again, as it may have gone.
           await closeKept(node.id, c.key, deps.nowMs());
@@ -399,11 +408,11 @@ export async function reflectOnCandidate(
             const within = !!lastCard && now - Date.parse(lastCard) < CARD_CORRECTION_GAP_MS;
             await updateReflectionState(node.id, (s) => {
               (s.cardCorrected ??= {})[cardKey] = new Date(now).toISOString();
-              (s.cardCorrection ??= {})[cardKey] = { text: f.correction.slice(0, 1500), n: within ? (s.cardCorrection?.[cardKey]?.n ?? 1) + 1 : 1, card: cardWordsKey(c), ...(gated ? { gated: true as const } : {}), ...(within && s.cardCorrection?.[cardKey]?.told ? { told: true as const } : {}) };
+              (s.cardCorrection ??= {})[cardKey] = { text: (part?.f ?? f).correction.slice(0, 1500), n: within ? (s.cardCorrection?.[cardKey]?.n ?? 1) + 1 : 1, card: cardWordsKey(c), ...(gated ? { gated: true as const } : {}), ...(within && s.cardCorrection?.[cardKey]?.told ? { told: true as const } : {}) };
             }, now);
           }
           if (corrected === 'sent') {
-            await noteSent(node.id, [{ taskId: c.task.id, title: c.task.title, at: new Date(now).toISOString(), text: askedOf(f), ...cardOf(c) }], now)
+            await noteSent(node.id, [{ taskId: c.task.id, title: c.task.title, at: new Date(now).toISOString(), text: askedOf(part?.f ?? f), ...cardOf(c) }], now)
               .catch((err) => log.task.warn('reflection: a sent correction is not kept to look at again', { nodeId: node.id, taskId: c.task.id, error: err instanceof Error ? err.message : String(err) }));
           }
         }
@@ -445,6 +454,7 @@ export async function reflectOnCandidate(
     at: new Date(now).toISOString(), signal: c.signal, task: { id: c.task.id, title: c.task.title }, ...(c.thread ? { thread: c.thread } : {}),
     finding: f, ...(saidAt ? { saidAt } : {}), corrected, ...(held ? { held } : {}), ...(notSent ? { notSent } : {}), ...(notSent === 'handled_since' && proof.quote ? { handledQuote: proof.quote } : {}), ...(earlierSession ? { earlierSession } : {}),
     ...(gated ? { gated: { steps: [...gated.steps], why: gated.why, by: gated.by } } : {}),
+    ...(part ? { partHeld: { steps: [...part.g.steps], why: part.g.why, by: part.g.by } } : {}),
     ...(settledBy ? { settledBy } : {}),
     ...(c.folded?.length ? { together: c.folded.length + 1 } : {}), ...(first ? { repeats: complaintOf(first.entry) } : {}),
     rule, ...(corrected === 'sent' || corrected === 'gated_note' ? { handedTo: { taskId: c.task.id, title: c.task.title } } : {}),
@@ -452,7 +462,7 @@ export async function reflectOnCandidate(
   // His complaint goes to the pain registry too (pains.ts): never for an ask he has not answered.
   if (f.user_quote && c.messages.length && !first?.entry.pain) {
     // Its cause is filed only when it passes the check: otherwise it says that a step was held back.
-    const causeOk = !gated && stepVerdict(await stepCheck(f.what_went_wrong)) === 'pass';
+    const causeOk = !gated && !part && stepVerdict(await stepCheck(f.what_went_wrong)) === 'pass';
     const painOf = causeOk ? f : { ...f, what_went_wrong: '(not filed here: the step check held back the fix it implied, or could not check it)' };
     const pain = await recordPain(node, nodeName, c, painOf, rule, now).catch((err) => {
       log.task.warn('reflection: pain not recorded', { nodeId: node.id, taskId: c.task.id, error: err instanceof Error ? err.message : String(err) });
@@ -464,7 +474,7 @@ export async function reflectOnCandidate(
   // Every hold waits for the task's next send, with the others held for it. A held one keeps only the
   // check's note when the check held its instruction; one not checked yet is checked at its send.
   if (held) {
-    const text = gated ? gatedPoint(gated.steps) : heldPoint(f, saidAt);
+    const text = gated ? gatedPoint(gated.steps) : heldPoint(part?.f ?? f, saidAt);
     await holdCorrection(node, nodeName, c.task.title, { taskId: c.task.id, at: entry.at, date: localDate(now), entryAt: entry.at, text, saidAt, ...(checkFailed ? {} : { checked: true as const }), ...(checkFailed && asked?.length ? { asked } : {}), ...(gated ? { gated: true as const } : cardOf(c)) }, now)
       .catch((err) => log.task.warn('reflection: a held correction was not kept', { nodeId: node.id, taskId: c.task.id, error: err instanceof Error ? err.message : String(err) }));
   }
@@ -586,7 +596,7 @@ export async function reflectForNode(node: Task, nodeName: string, all: readonly
   }
   // Read and kept in one write: a node seen for the first time keeps the `since` of this pass, never
   // a new "now" at every pass (2026-11-19 on production: a node with no guidance file saved nothing).
-  const state = await updateReflectionState(node.id, (s) => { s.callsFrom ??= new Date(now).toISOString(); return structuredClone(s); }, now);
+  const state = await updateReflectionState(node.id, (s) => { s.callsFrom ??= new Date(now).toISOString(); s.wordsFrom ??= new Date(now - WORDS_FIRST_MS).toISOString(); return structuredClone(s); }, now);
   const callsMax = dailyCallsMax(state.callsFrom, now);
   // The day's calls open by the hour (pacedCalls). His own words and the asks that wait on him each have their own, so
   // neither takes the other's; his words are judged first (2026-12-23, the user's lead, for the user).
@@ -597,7 +607,10 @@ export async function reflectForNode(node: Task, nodeName: string, all: readonly
   const result: ReflectResult = { candidates: 0, judged: 0, skipped: 0, findings: [] };
   // The moments the budget left on an earlier pass are read however old they are by now: none is lost to its age.
   const waiting = new Set(Object.keys(state.leftAt ?? {}).filter((k) => !state.seen[k]));
-  const { candidates: found, quiet } = await collectCandidates(node, all, since, new Set(Object.keys(state.seen)), deps, waiting, state.readTo);
+  const { candidates: picked, quiet, plain } = await collectCandidates(node, all, since, new Set(Object.keys(state.seen)), deps, waiting, state.readTo, state.wordsRead, state.wordsFrom);
+  const read = await readPlainWords(node.id, plain, deps.callModel, now);
+  if (read.note) await appendDayNote(node.id, nodeName, localDate(now), read.note, now).catch(() => {});
+  const found = [...picked, ...read.moments];
   // To the hour: a write of the whole state every pass for this one time is not worth it.
   if (!(now - Date.parse(state.readTo ?? '') < READ_TO_EVERY_MS)) await updateReflectionState(node.id, (s) => { s.readTo = new Date(now).toISOString(); }, now);
   await markSeen(node.id, quiet, 'no_signal', now);

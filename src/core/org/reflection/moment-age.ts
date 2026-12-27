@@ -16,6 +16,7 @@ import { answerObject } from './answer-json.js';
 import type { CallModel } from './judge.js';
 import { PRODUCT_DEFECT_KINDS, quoteHolds, type FindingKind } from './judge.js';
 import { statusAskText, threadCardText, type Candidate, type ReflectionThread } from './candidates.js';
+import { ownCardsOf, ownCardText } from './own-cards.js';
 import { clip, renderTurns, threadLater, turnsSince, type ReadTranscript, type TurnText } from './context.js';
 
 /** A correction about words older than this is checked against what happened since before it goes. */
@@ -83,7 +84,7 @@ export interface HandledDeps {
 
 export const TAKEN_UP_SYSTEM = [
   'An automated reviewer wrote corrections for an AI agent session about what the user said, and is about to send them. LATER is what happened since the user said it: the session\'s answers, the user\'s own later messages, the state of the thread, and the tasks the work was handed to.',
-  'Name the corrections LATER shows were already taken up in full: the session (or the task it handed the work to) did the right way or answered what was missing, the card or letter he reads now already has what the correction says it lacks, or the user settled it himself (picked, answered or closed that very matter). Name too a correction whose premise LATER shows no longer holds: what it relies on was withdrawn, reverted or decided otherwise since. A correction LATER does not touch, or touches only in part, is still needed.',
+  'Name the corrections LATER shows were already taken up in full: the session (or the task it handed the work to) did the right way or answered what was missing, the card or letter he reads now already has what the correction says it lacks, or the user settled it himself (picked, answered or closed that very matter). Name too a correction whose premise LATER shows no longer holds: what it relies on was withdrawn, reverted or decided otherwise since. A thread card counts only when it is on the correction\'s own matter: another card of the task proves nothing. An ask its status line shows no more, with no waiting card on the same matter, was taken back or answered. A correction LATER does not touch, or touches only in part, is still needed.',
   'For each one taken up, copy the words of LATER that show it, exactly: they are checked word for word, and one without them counts as still needed.',
   'Answer only JSON: {"done": [{"n": the correction\'s number, "quote": "the words of LATER that show it"}]}',
 ].join('\n');
@@ -135,6 +136,9 @@ async function threadSince(th: ReflectionThread, idx: number, deps: Pick<Handled
   return [...[...his, ...answers].sort((a, b) => a.at.localeCompare(b.at)), ...card, ...outcomes];
 }
 
+/** An ask off the status line while a card of the task's Threads still waits on him. */
+export const LINE_GONE = 'The task\'s status line asks the user this no more. Unless a thread card below that waits on him asks the same, he answered it or the session took it back.';
+
 const LETTER_RE = /\blt-[a-z0-9]+-[a-z0-9]+\b/g;
 const LETTERS_MAX = 2;
 
@@ -143,7 +147,7 @@ const LETTERS_MAX = 2;
  * on him no more (answered, closed, moved off Needs you). 2026-11-26 audit: 6 of 7 wrong "not done"
  * findings said a card lacked buttons, a link or a draft that the card, or the letter it named, had.
  */
-export async function cardNow(c: Pick<Candidate, 'task'> & { thread?: { id: string } }, deps: HandledDeps): Promise<TurnText[] | null | 'unknown'> {
+export async function cardNow(c: Pick<Candidate, 'task'> & { thread?: { id: string } }, deps: HandledDeps, withOwn = true): Promise<TurnText[] | null | 'unknown'> {
   let text: string | null;
   if (c.thread) {
     const th = (await deps.readThreads(c.task.id).catch(() => [])).find((t) => t.id === c.thread!.id);
@@ -155,12 +159,16 @@ export async function cardNow(c: Pick<Candidate, 'task'> & { thread?: { id: stri
     if (r === undefined) return 'unknown';
     text = statusAskText(r ?? undefined);
   }
-  if (text === null) return null;
-  const out: TurnText[] = [{ role: 'agent', at: 'now', text: `The card as he reads it now:\n${clip(text, 3000)}` }];
-  for (const id of [...new Set(text.match(LETTER_RE) ?? [])].slice(0, LETTERS_MAX)) {
+  // The status line is one place he reads an ask, a card of the task's own Threads the other: an ask moved there is
+  // still asked, though the line asks nothing (review of the 2026-12-27 change).
+  const own = c.thread || !withOwn ? [] : await ownCardsOf(c.task.id, deps.readThreads);
+  if (text === null && !own.length) return null;
+  const out: TurnText[] = [{ role: 'agent', at: 'now', text: text === null ? LINE_GONE : `The card as he reads it now:\n${clip(text, 3000)}` }];
+  for (const id of [...new Set(text?.match(LETTER_RE) ?? [])].slice(0, LETTERS_MAX)) {
     const l = await deps.letterText?.(id).catch(() => null);
     if (l) out.push({ role: 'agent', at: 'now', text: `The letter ${id} the card names:\n${clip(l, 2500)}` });
   }
+  for (const th of own) out.push({ role: 'agent', at: 'now', text: ownCardText(th) });
   return out;
 }
 

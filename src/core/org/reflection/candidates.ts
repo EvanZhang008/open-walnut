@@ -23,6 +23,8 @@ import { dutyOn } from '../duties/node-duties.js';
 import type { Task } from '../../types.js';
 import { log } from '../../../logging/index.js';
 import { lastAssistantBefore, threadLater, threadTurns, turnsAround, type ReadTranscript, type TurnText } from './context.js';
+import { ownCardsOf, ownCardText } from './own-cards.js';
+import { type PlainMessage, type ReadAs } from './words-read.js';
 import { manyRoundWindows, messageSignals, parseCardAnswer, type ReflectionSignal, type RoundsWindow, type SpokenMessage } from './signals.js';
 import { asksForEnglish, readsNotChinese, wantsChinese } from './language.js';
 import { managedTasks, managerOf } from './team.js';
@@ -90,6 +92,8 @@ export interface Candidate {
   later?: TurnText[];
   /** needs_ask: the ask Needs you showed him, and its decision. */
   ask?: { text: string; decisionId?: string };
+  /** needs_ask on the status line: the task's own thread cards that wait on him beside it (own-cards.ts). */
+  ownCards?: string[];
   /** needs_ask: his messages of the last EVIDENCE_MS in the task and the threads that went to it. */
   evidence?: SpokenMessage[];
   /** wrong_language: the answer measured. */
@@ -178,7 +182,7 @@ async function sessionOfMessage(task: Task, m: { sid?: string; at: string }, dep
   return now().catch(() => '');
 }
 
-interface Pass { now: number; floor: string; /** When the switch went on: nothing before it is judged, waiting or not. */ since: string; /** Moments left waiting for a judge call: read past the window, never lost to age. */ waiting: ReadonlySet<string>; seen: ReadonlySet<string>; lang: boolean; deps: CandidateDeps; out: Candidate[]; quiet: string[]; threadsOf: (taskId: string) => Promise<ReflectionThread[]> }
+interface Pass { now: number; floor: string; /** When the switch went on: nothing before it is judged, waiting or not. */ since: string; /** Moments left waiting for a judge call: read past the window, never lost to age. */ waiting: ReadonlySet<string>; seen: ReadonlySet<string>; lang: boolean; deps: CandidateDeps; out: Candidate[]; quiet: string[]; /** His messages no word list picked, and what those read before read as (words-read.ts). */ plain: PlainMessage[]; readAs: Readonly<Record<string, { as: ReadAs }>>; /** His messages from here on are read for what they mean. */ wordsFrom: string; threadsOf: (taskId: string) => Promise<ReflectionThread[]> }
 /** What every candidate of one place shares: its task, session, thread. */
 type Place = Pick<Candidate, 'task' | 'sessionId' | 'thread' | 'hold'>;
 
@@ -198,15 +202,23 @@ async function signalStep(
   if (p.seen.has(key) || p.now - Date.parse(m.at) < ANSWER_GRACE_MS) return false;
   const card = parseCardAnswer(m.text);
   const words = card?.words ?? m.text;
+  const make = (signals: ReflectionSignal[], how = ''): Candidate => ({
+    key, ...withAlso(signals), ...place, messages: [m], from: m.at, to: m.at, ...extra,
+    why: `${signals.join(', ')}${how}${card ? ' (in a card answer)' : ''}${place.thread ? ' in a thread' : ''}`,
+  });
+  // No word list picked it: read for what it means, once (words-read.ts).
+  const plain = (): boolean => {
+    const as = p.readAs[key]?.as;
+    if (as && as !== 'none') { p.out.push(make([as], ' (read)')); return true; }
+    if (!as && m.at > p.wordsFrom) p.plain.push({ key, at: m.at, words, before: card ? async () => card.ask : before, make: (signal) => make([signal], ' (read)') });
+    return false;
+  };
   const every = messageSignals(words);
-  if (!every.length) return false;
+  if (!every.length) return plain();
   // Only an overrule depends on the turn before, and only then is it read. Unknown (no transcript): no overrule can be told.
   const signals = card || every.includes('overruled') ? messageSignals(words, (card ? card.ask : await before()) ?? '') : every;
-  if (!signals.length) { p.quiet.push(key); return false; }
-  p.out.push({
-    key, ...withAlso(signals), ...place, messages: [m], from: m.at, to: m.at, ...extra,
-    why: `${signals.join(', ')}${card ? ' (in a card answer)' : ''}${place.thread ? ' in a thread' : ''}`,
-  });
+  if (!signals.length) return plain();
+  p.out.push(make(signals));
   return true;
 }
 
@@ -437,11 +449,13 @@ async function needsAskCandidate(task: Task, node: Task, all: readonly Task[], p
     .map((m) => ({ ...m, text: m.text.length > EVIDENCE_TEXT_MAX ? `${m.text.slice(0, EVIDENCE_TEXT_MAX)} [...]` : m.text, said: m.said.slice(0, EVIDENCE_TEXT_MAX) }));
   const text = form ? statusAskText(r)!
     : card ? cardText(`Thread card: ${card.title}`, card.reply || words, card.options) : cardText('', words, undefined);
+  // What he reads beside the status line: a card of its own Threads may hold what the line leaves out (2026-12-27 audit).
+  const ownCards = (await ownCardsOf(task.id, p.threadsOf)).map(ownCardText);
   const sessionId = r.askSessionId ?? '';
   const at = askAt ?? new Date(p.now).toISOString();
   return {
     key, signal: 'needs_ask', task, sessionId, ...(sessionId ? {} : { hold: 'no_asking_session' }), messages: [], from: at, to: at, cardId: decisionId ?? sha12(words),
-    ask: { text, ...(decisionId ? { decisionId } : {}) }, evidence, why: `needs_ask${decisionId ? ` (decision ${decisionId})` : ''}`,
+    ask: { text, ...(decisionId ? { decisionId } : {}) }, ...(ownCards.length ? { ownCards } : {}), evidence, why: `needs_ask${decisionId ? ` (decision ${decisionId})` : ''}`,
   };
 }
 
@@ -450,12 +464,12 @@ async function needsAskCandidate(task: Task, node: Task, all: readonly Task[], p
  * them, `readTo`: a server that stood still for days misses none written just before), less the keys `seen`. `quiet` are keys a second look dropped, for the caller to mark seen. Reads only.
  */
 export async function collectCandidates(
-  node: Task, all: readonly Task[], since: string, seen: ReadonlySet<string>, deps: CandidateDeps, waiting: ReadonlySet<string> = new Set(), readTo?: string,
-): Promise<{ candidates: Candidate[]; quiet: string[] }> {
+  node: Task, all: readonly Task[], since: string, seen: ReadonlySet<string>, deps: CandidateDeps, waiting: ReadonlySet<string> = new Set(), readTo?: string, readAs: Readonly<Record<string, { as: ReadAs }>> = {}, wordsFrom = '',
+): Promise<{ candidates: Candidate[]; quiet: string[]; plain: PlainMessage[] }> {
   const now = deps.nowMs();
   const threadsCache = new Map<string, Promise<ReflectionThread[]>>();
   const p: Pass = {
-    now, seen, since, waiting, deps, out: [], quiet: [],
+    now, seen, since, waiting, deps, out: [], quiet: [], plain: [], readAs, wordsFrom,
     floor: new Date(Math.max(Date.parse(since), Math.min(now, readTo ? Date.parse(readTo) : now) - MOMENT_MAX_AGE_MS)).toISOString(),
     lang: wantsChinese(await deps.replyLanguage().catch(() => null)),
     threadsOf: (id) => {
@@ -481,5 +495,5 @@ export async function collectCandidates(
     await guarded(o.id, () => threadCardCandidates(o, p));
   }
   for (const t of mine) await guarded(t.id, async () => { const c = await needsAskCandidate(t, node, all, p); if (c) p.out.push(c); });
-  return { candidates: p.out, quiet: p.quiet };
+  return { candidates: p.out, quiet: p.quiet, plain: p.plain };
 }

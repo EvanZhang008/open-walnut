@@ -17,6 +17,9 @@
  * said (built_different), the same thing shows more than once (duplicate_display); an ask that
  * reached Needs you (needs_ask, pipeline candidates.ts); an answer in the wrong language
  * (wrong_language, language.ts, judged by no model).
+ *
+ * A message with none of these words is read by a model for what it means (words-read.ts, 2026-12-27): never add a word
+ * here for a complaint that was missed.
  */
 
 export const REFLECTION_SIGNALS = [

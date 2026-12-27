@@ -65,6 +65,8 @@ export interface JudgeInput {
   askText?: string;
   /** needs_ask: the letters and cards of other tasks where he answers already (same-ask-tree.ts askedElsewhere). */
   askedElsewhere?: ReadonlyArray<{ at?: string; place: string; ask: string }>;
+  /** needs_ask on the status line: the cards of the task's own Threads that wait on him beside it (own-cards.ts). */
+  ownCards?: readonly string[];
   /** needs_ask: his messages of the last 48 hours in the task and its lead's threads, rendered. */
   evidenceText?: string;
   /** His words the judge read, with their times (moment-age.ts quoteTimeOf dates a quote by them). */
@@ -100,7 +102,7 @@ const SIGNAL_LINE: Record<ReflectionSignal, string> = {
   frustration: 'The user\'s message reads frustrated or angry. Find what the agents did that earned it, and the rule that prevents it.',
   overruled: 'The user\'s message turns down what the session recommended or decided. Find out whether the session judged wrongly, and what rule or fact it missed.',
   many_rounds: 'The user sent many messages in a short time, several of them follow-up questions. Find out whether one clear answer could have settled it, and what made the extra rounds.',
-  needs_ask: 'The task put an ask to the user (Needs you, shown below as THE ASK). Find out whether it was his to answer at all: asking the user to decide or approve something he should never have seen is the bad decision here; a bad recommendation in it is one too. When ALREADY ASKED holds the same decision or step, that is the finding (question_not_for_user), not how THE ASK reads: he answers it there. Then whether a reader who never saw the task understands it from the ask alone (unclear_ask).',
+  needs_ask: 'The task put an ask to the user (Needs you, shown below as THE ASK). Find out whether it was his to answer at all: asking the user to decide or approve something he should never have seen is the bad decision here; a bad recommendation in it is one too. When ALREADY ASKED holds the same decision or step, that is the finding (question_not_for_user), not how THE ASK reads: he answers it there. When a card under THE TASK\'S OWN CARDS puts the same decision, he reads that card with THE ASK: a link, a reason, a draft or buttons it holds are not missing, and only what neither of them says is. Then whether a reader who never saw the task understands it from the ask alone (unclear_ask).',
   not_for_user: 'The user\'s words say the question put to him was not his (already done or answered, his approval already given, the agent\'s own call). Find why it reached him, and the rule that keeps such asks off his list.',
   regression: 'The user\'s message says something that worked is broken, gone or changed. Find the change that broke it.',
   built_different: 'The user\'s message says what was built or decided is not what he said, or that an agent said yes for him. Find where his words were changed.',
@@ -161,6 +163,7 @@ export function judgePrompt(input: JudgeInput): string {
     ...(input.pains?.length ? ['', 'PAINS (his complaints already in the registry, id then title):', ...input.pains.map((p) => `${p.id} ${p.title}`)] : []),
     ...(input.found?.length ? ['', 'FOUND BEFORE (in this task, in the last day):', ...input.found.map((f) => f.text)] : []),
     ...(input.askText ? ['', 'THE ASK (what Needs you showed him, in the task\'s own words):', input.askText] : []),
+    ...(input.ownCards?.length ? ['', 'THE TASK\'S OWN CARDS (on its Threads, waiting on him now beside THE ASK):', ...input.ownCards.map((t) => `---\n${t}`)] : []),
     ...(input.askedElsewhere?.length ? ['', 'ALREADY ASKED (letters and cards of other tasks that wait on him now; he answers each there, once):', ...input.askedElsewhere.map((a) => `- ${a.at ? `[${a.at}] ` : ''}${a.place}: "${a.ask}"`)] : []),
     ...(input.evidenceText !== undefined
       ? ['', 'THE USER\'S MESSAGES FROM 48 HOURS BEFORE THE ASK ON (in this task and its lead\'s threads: what he already said yes to or answered):', input.evidenceText || '(none)']
