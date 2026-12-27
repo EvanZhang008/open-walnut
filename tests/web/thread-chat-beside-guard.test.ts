@@ -105,9 +105,11 @@ describe('Show in chat wherever there is a way to the chat, and only there', () 
 
   it('the box reads the context: no way to a chat, no button and no Show in chat item', () => {
     const boxes = code(`${ORG}/thread-card-boxes.tsx`)
-    expect(boxes.match(/const bringChat = useBringChat\(\), beside = !!bringChat;/g)).toHaveLength(2)
-    // Every jump hands the way on.
-    expect(boxes.match(/showInChat\([^;]*?, bringChat, gone\)/g)).toHaveLength(boxes.match(/showInChat\(/g)!.length)
+    // One way from a card to the chat, for every kind of box: it reads the context and hands the way on.
+    expect(boxes.match(/beside: !!bringChat,/g)).toHaveLength(1)
+    expect(boxes.match(/useBringChat\(\)/g)).toHaveLength(1)
+    expect(boxes.match(/showInChat\(/g)).toHaveLength(1)
+    expect(boxes).toMatch(/showInChat\([^;]*?, bringChat,\s/)
     expect(boxes).toMatch(/<Bubble key=\{m\.id\} m=\{m\} t=\{t\} onShow=\{beside \? show : null\} \/>/)
     // The menu's row, only for a box with a message of his to go to.
     expect(boxes).toMatch(/toChat = beside && !!his;/)

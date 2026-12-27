@@ -64,9 +64,8 @@ const WRITERS: Record<string, { role: Role; why: string; n?: number }> = {
   'web/src/components/sessions/SessionChatHistory.tsx: if (p.row?.isConnected) el.scrollTop += p.row.getBoundingClientRect().top - el.getBoundingClientRect().top - p.top;': { role: 'older hold', why: 'a window step\'s rows (experiment chat_render_window_bound off)' },
   'web/src/components/sessions/SessionChatHistory.tsx: else el.scrollTop = el.scrollHeight - p.dist;': { role: 'older hold', why: 'a window step\'s distance from the end (experiment chat_render_window_bound off)' },
   'web/src/components/sessions/SessionChatHistory.tsx: el.scrollTop = el.scrollHeight - p.dist;': { role: 'older hold', why: 'a window step\'s distance from the end, when none of its rows is drawn any more' },
-  'web/src/components/sessions/SessionChatHistory.tsx: el.scrollTop += roomMiddleShift(rr, chatRoom(el));': { role: 'moves', why: 'the comment card\'s passage brought to the middle: a jump' },
   'web/src/components/sessions/SessionChatHistory.tsx: box.scrollTop += delta;': { role: 'older hold', why: 'a fold above the reader: the first row on screen' },
-  'web/src/components/sessions/jump-landing.ts: box.scrollTo({ top: box.scrollTop + short(), behavior });': { role: 'moves', why: 'a jump to a message or a passage (the hold is told its target first, `at`), and Back from one (it lets go of it, `at(null)`)' },
+  'web/src/components/sessions/jump-landing.ts: box.scrollTo({ top: box.scrollTop + short(), behavior });': { role: 'moves', why: 'a jump to a message or a passage (the hold is told its target first, `at`), Back from one (it lets go of it, `at(null)`), and the passage of a comment card' },
   'web/src/components/sessions/jump-landing.ts: if (Math.abs(by) > LANDED_PX) box.scrollTo({ top: box.scrollTop + by, behavior: \'instant\' });': { role: 'moves', why: 'the rest of a jump whose smooth scroll was cut short, once; the hold was told its target (`at`)' },
   'web/src/components/sessions/jump-landing.ts: if (moving) box.scrollTo({ top: box.scrollTop, behavior: \'instant\' });': { role: 'his input', why: 'his act on the way: the smooth scroll stops where it is' },
   'web/src/components/sessions/SessionDiffView.tsx: cell.scrollIntoView({ block: \'center\' });': { role: 'own box', why: 'the diff view' },
@@ -378,9 +377,8 @@ describe('every scroll write in a session chat\'s code', () => {
     const centred = files.filter((f) => disk.read(f).split('\n').some((raw) => !comment(raw.trim()) && CENTRES.test(raw)))
     expect(centred.filter((f) => !OWN[f]), 'a scroll that centres its target in the chat box by itself: a target taller than the room starts behind the card over the box\'s top. Ask chat-room.ts: jumpBlock for scrollIntoView, roomMiddleShift for a passage').toEqual([])
     expect(Object.keys(OWN).filter((f) => !centred.includes(f)), 'an entry with no centring left').toEqual([])
-    // The chat's own jumps ask it.
-    const chat = disk.read(CHAT)
-    expect(chat.match(/roomMiddleShift\(\w+, chatRoom\(el\)\)/g)?.length).toBe(1)
+    // The chat's own jumps ask it, all through their one owner.
+    expect(disk.read(CHAT)).not.toMatch(/roomMiddleShift/)
     const jump = disk.read('web/src/components/sessions/jump-landing.ts')
     expect(jump).toMatch(/jumpBlock\(row, box\) === 'start' \? r\.top - room\.top : roomMiddleShift\(r, room\)/)
     expect(jump).toMatch(/roomMiddleShift\(rect, chatRoom\(box\)\)/)

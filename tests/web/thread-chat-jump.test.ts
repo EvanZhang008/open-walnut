@@ -1,109 +1,101 @@
 /**
  * A press on his words in a thread card goes to that message in the chat wherever the chat is
  * (web/src/components/org/thread-chat-jump.ts showInChat): on screen it moves at once; under the
- * Threads or put away, the page's own switch brings it first and it moves once it is drawn. The one
- * question is whether the chat is on screen, never how wide the window is.
+ * Threads or put away, the page's own switch brings it. The one question is whether the chat is on
+ * screen, never how wide the window is. The chat itself waits until it is drawn (jump-landing.test.ts)
+ * and says whether it can go there: it alone knows what it has not loaded.
  */
 import { parseHTML } from 'linkedom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-type Row = { role: string; text: string; timestamp: string }
-const held: { rows: Row[] | undefined } = { rows: undefined }
-vi.mock('../../web/src/cache/session-cache', () => ({ getHistoryCache: () => (held.rows ? { messages: held.rows } : undefined) }))
-
-const { showInChat } = await import('../../web/src/components/org/thread-chat-jump')
+import { showInChat } from '../../web/src/components/org/thread-chat-jump'
+import type { RowAsk, RowMissing } from '../../web/src/utils/chat-row-jump'
+import type { SessionHistoryMessage } from '../../web/src/types/session'
 
 const SID = 'sid-garden'
 const AT = '2026-12-26T10:00:00.000Z'
 const HIS = { text: 'Which bed do the beans go in?', at: AT }
-const row = (text: string, role = 'user'): Row => ({ role, text, timestamp: AT })
+const row = (text: string, role = 'user') => ({ role, text, timestamp: AT }) as SessionHistoryMessage
 
 let shown = false
-let frames: Array<() => void> = []
-let jumps: number[] = []
-type Asked = { messageIndex: number } | { find: (rows: Row[]) => number | null; missing: () => void }
-let asked: Asked[] = []
-const missing = vi.fn()
-let card: Element
-const frame = () => { const now = frames; frames = []; for (const f of now) f() }
+/** What the chat answers: null, it takes the jump. */
+let answer: RowMissing | null = null
+let asked: Extract<RowAsk, { find: unknown }>[] = []
+const missing = vi.fn(), bring = vi.fn()
+let card: Element, chat: Element
 
 beforeEach(() => {
-  shown = false; frames = []; jumps = []; asked = []; missing.mockClear()
-  held.rows = [row('Good morning'), row(HIS.text), row('The south bed.', 'assistant')]
+  shown = false; answer = null; asked = []; missing.mockClear(); bring.mockClear()
   const { document, window } = parseHTML(`<!DOCTYPE html><html><body>
     <div class="session-panel" data-session-id="${SID}"><ul><li id="card"></li></ul><div class="session-history"></div></div>
   </body></html>`)
   vi.stubGlobal('document', document)
   vi.stubGlobal('CustomEvent', window.CustomEvent)
   vi.stubGlobal('CSS', { escape: (s: string) => s })
-  vi.stubGlobal('requestAnimationFrame', (f: () => void) => { frames.push(f); return frames.length })
   card = document.querySelector('#card')!
-  const chat = document.querySelector('.session-history')!
+  chat = document.querySelector('.session-history')!
   ;(chat as unknown as { getClientRects: () => unknown[] }).getClientRects = () => (shown ? [{}] : [])
-  chat.addEventListener('expand-to-message', (e) => { const ask = (e as CustomEvent<Asked>).detail; asked.push(ask); if ('messageIndex' in ask) jumps.push(ask.messageIndex) })
+  chat.addEventListener('expand-to-message', (e) => {
+    const ask = (e as CustomEvent<RowAsk>).detail
+    if (!('find' in ask)) throw new Error('asked for a row by its place')
+    asked.push(ask)
+    if (answer) ask.missing(answer)
+    else e.preventDefault()
+  })
 })
 afterEach(() => { vi.unstubAllGlobals() })
 
 describe('from his words in a card to the chat', () => {
-  it('a chat on screen moves at once, and nothing is switched', () => {
+  it('a chat on screen is asked, and nothing is switched', () => {
     shown = true
-    const bring = vi.fn()
-    expect(showInChat(SID, HIS, card, bring, missing)).toBe(true)
-    expect(jumps).toEqual([1])
+    showInChat(SID, HIS, card, bring, missing)
+    expect(asked).toHaveLength(1)
     expect(bring).not.toHaveBeenCalled()
-  })
-
-  it('a chat not on screen is brought first, and moves only once it is drawn', () => {
-    const bring = vi.fn()
-    expect(showInChat(SID, HIS, card, bring, missing)).toBe(true)
-    expect(bring).toHaveBeenCalledTimes(1)
-    frame(); frame()
-    expect(jumps, 'a box that is not drawn cannot be scrolled').toEqual([])
-    shown = true
-    frame()
-    expect(jumps).toEqual([1])
-    frame()
-    expect(jumps, 'once').toEqual([1])
-  })
-
-  it('goes to where the message is when the chat comes, not where it was at the press', () => {
-    showInChat(SID, HIS, card, () => { held.rows = [row('An older one'), ...held.rows!] }, missing)
-    shown = true
-    frame()
-    expect(jumps).toEqual([2])
-  })
-
-  it('a message the chat does not hold: he stays on the card', () => {
-    const bring = vi.fn()
-    expect(showInChat(SID, { ...HIS, text: 'Another question' }, card, bring, missing)).toBe(false)
-    expect(bring).not.toHaveBeenCalled()
-    expect(asked).toEqual([])
-  })
-
-  it('a chat with no rows yet: it is shown, and asked to go to the message once they land', () => {
-    held.rows = undefined
-    const bring = vi.fn(() => { shown = true })
-    expect(showInChat(SID, HIS, card, bring, missing), 'not said to be missing').toBe(true)
-    frame()
-    expect(bring).toHaveBeenCalledTimes(1)
-    const [ask] = asked
-    if (!ask || !('find' in ask)) throw new Error('the chat was not asked to look for it')
-    expect(ask.find([])).toBeNull()
-    expect(ask.find([row('Good morning'), row(HIS.text)])).toBe(1)
     expect(missing).not.toHaveBeenCalled()
-    ask.missing()
-    expect(missing).toHaveBeenCalledTimes(1)
   })
 
-  it('no way to a chat that is not on screen: it says so, and nothing moves later', () => {
-    expect(showInChat(SID, HIS, card, null, missing)).toBe(false)
-    expect(frames).toEqual([])
+  it('a chat not on screen is asked, and brought', () => {
+    showInChat(SID, HIS, card, bring, missing)
+    expect(asked).toHaveLength(1)
+    expect(bring).toHaveBeenCalledTimes(1)
   })
 
-  it('a chat that never comes is let go', () => {
-    expect(showInChat(SID, HIS, card, () => {}, missing)).toBe(true)
-    for (let i = 0; i < 500 && frames.length; i += 1) frame()
-    expect(frames, 'no frame asked for any more').toEqual([])
-    expect(jumps).toEqual([])
+  it('it looks for his message among whatever rows the chat holds then', () => {
+    showInChat(SID, HIS, card, bring, missing)
+    const { find } = asked[0]!
+    expect(find([])).toBeNull()
+    expect(find([row('Good morning'), row(HIS.text)])).toBe(1)
+    expect(find([row('An older one'), row('Good morning'), row(HIS.text), row('The south bed.', 'assistant')])).toBe(2)
+  })
+
+  it('told later that it is not there: the card is told', () => {
+    showInChat(SID, HIS, card, bring, missing)
+    asked[0]!.missing('unread')
+    expect(missing.mock.calls).toEqual([['unread']])
+  })
+
+  it.each(['gone', 'unread'] as const)('a chat that says at once it cannot (%s): he stays on the card, told once', (why) => {
+    answer = why
+    showInChat(SID, HIS, card, bring, missing)
+    expect(bring).not.toHaveBeenCalled()
+    expect(missing.mock.calls).toEqual([[why]])
+  })
+
+  it('no way to a chat that is not on screen, or no chat of that session: it says so, and nothing is asked', () => {
+    showInChat(SID, HIS, card, null, missing)
+    showInChat('sid-other', HIS, card, bring, missing)
+    showInChat(null, HIS, card, bring, missing)
+    expect(missing.mock.calls).toEqual([['gone'], ['gone'], ['gone']])
+    expect(asked).toEqual([])
+    expect(bring).not.toHaveBeenCalled()
+  })
+
+  it('a chat that does not hear the ask: said, never silent', () => {
+    const deaf = chat.cloneNode(true) as Element
+    ;(deaf as unknown as { getClientRects: () => unknown[] }).getClientRects = () => []
+    chat.replaceWith(deaf)
+    showInChat(SID, HIS, card, bring, missing)
+    expect(missing.mock.calls).toEqual([['gone']])
+    expect(bring).not.toHaveBeenCalled()
   })
 })

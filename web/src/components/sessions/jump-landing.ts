@@ -8,7 +8,10 @@
  * The reader's own act ends it, from the press on: his wheel or finger on the chat, a key, a press
  * anywhere on the page. The chat is his then: a scroll on its way stops where it is, and history that
  * lands later takes him nowhere (2026-12-27: a key typed on the way, and the chat ran on for 9,404 px;
- * a pin on a message still to load took him away from the one he had pressed since).
+ * a pin on a message still to load took him away from the one he had pressed since). "From the press on" is by when he
+ * pressed, not by when the page got to it (`pressToldAt`): a page busy for a second with his press tells it a key of his
+ * late, and that key came after the press (2026-12-27: the chat still went 9,428 px). A chat that is not on screen yet
+ * (under the Threads on a phone) is waited for by the jump too (`whenDrawn`).
  *
  * The jump scrolls smoothly, over tens of thousands of px in a long chat, and any write of the box's
  * offset on the way stops it there: rows that a pass already on its way draws above (the render
@@ -18,14 +21,27 @@
  * (reader-anchor.ts).
  */
 import { inputPressedAt } from '@/utils/input-time';
+import { log } from '@/utils/log';
 import { onReaderInput } from '@/utils/reader-hold-input';
 import { chatRoom, jumpBlock, roomMiddleShift, type Edges } from '@/utils/chat-room';
 import { READER_SCROLL_EVENT } from './phone-session-layer';
 
 /** The box is still once no scroll came for this long. */
 export const JUMP_QUIET_MS = 150;
+/** Frames a chat asked for has to be drawn in: far more than the page's switch takes. */
+const DRAWN_WITHIN_FRAMES = 120;
 /** Off its place by no more than this, it has landed (the box scrolls in whole px). */
 const LANDED_PX = 2;
+
+/** When he made the press or key the page was told of last. */
+let toldAt: number | null = null;
+if (typeof window !== 'undefined') {
+  // His own only: a click the page makes itself is stamped when it is made, late.
+  const told = (e: Event) => { if (e.isTrusted) toldAt = inputPressedAt(e); };
+  for (const t of ['pointerdown', 'click', 'keydown']) window.addEventListener(t, told, { capture: true, passive: true });
+}
+/** When he made the press a jump begun now answers: the last one told, for whoever asks for the jump is called from it. */
+const pressToldAt = (): number => toldAt ?? performance.now();
 
 /**
  * The box is a jump's: whatever keeps a chat at its end hears it, as it hears the find bar and the phone's title tap.
@@ -53,19 +69,21 @@ export type JumpAim = () => number | null;
 export interface JumpLanding {
   /** Whether the jump may still move the chat: not once the reader acted, or another jump began. */
   wanted(): boolean;
+  /** Runs `then` once the box is drawn: at once when it is, else in the frame that draws it. Never once the jump is over. */
+  whenDrawn(then: () => void): void;
   /**
    * Scrolls the box by what `aim` says, asked again once a smooth scroll is still (a row drawn again is another
    * element). One that is not smooth is there at once, and the jump is over: what scrolls next (a question's card
-   * coming into view beside its passage) stands. `once`: an offset he goes back to, which no row keeps: not asked again.
+   * coming into view beside its passage) stands.
    */
-  go(aim: JumpAim, behavior: ScrollBehavior, once?: boolean): void;
+  go(aim: JumpAim, behavior: ScrollBehavior): void;
   /** Over: a scroll on its way stops where it is, and nothing is watched any more. */
   end(): void;
 }
 
-/** Starts a jump in `box`, at the press. `gone`: the chat is somewhere else's to place by now (it follows its end again, its page is away). */
+/** Starts a jump in `box`, from the press that asks for it. `gone`: the chat is somewhere else's to place by now (it follows its end again, its page is away). */
 export function startJump(box: HTMLElement, gone: () => boolean): JumpLanding {
-  const startedAt = performance.now();
+  const pressedAt = pressToldAt();
   let over = false;
   /** On its way, until the box is still. */
   let moving = false;
@@ -96,21 +114,29 @@ export function startJump(box: HTMLElement, gone: () => boolean): JumpLanding {
   };
   const onScroll = () => { if (moving) { clearTimeout(timer); timer = setTimeout(look, JUMP_QUIET_MS); } };
   // The press or key that asked for the jump is still being told (a listener added now can hear it).
-  const onAct = (e: Event) => { if (inputPressedAt(e) > startedAt) end(); };
+  const onAct = (e: Event) => { if (inputPressedAt(e) > pressedAt) end(); };
   const offBox = onReaderInput(box, onAct);
   document.addEventListener('pointerdown', onAct, true);
   document.addEventListener('keydown', onAct, true);
   box.addEventListener('scroll', onScroll, { passive: true });
 
+  const whenDrawn = (then: () => void, frames = DRAWN_WITHIN_FRAMES) => {
+    if (over) return;
+    if (box.getClientRects().length > 0) { then(); return; }
+    if (frames > 0) { requestAnimationFrame(() => whenDrawn(then, frames - 1)); return; }
+    log.warn('session', 'jump: the chat asked for was never drawn');
+    end();
+  };
+
   return {
     wanted: () => !over,
-    go: (to, behavior, once) => {
+    whenDrawn: (then) => whenDrawn(then),
+    go: (to, behavior) => {
       if (over) return;
       aim = to;
       box.scrollTo({ top: box.scrollTop + short(), behavior });
       if (behavior !== 'smooth') { end(); return; }
       moving = true;
-      if (once) aim = null;
       onScroll();
     },
     end,

@@ -24,6 +24,9 @@
  * A jump has one owner from the press to the landing (jump-landing.ts, 2026-12-27): a press before the chat has any row
  * goes there once they land; a key while the chat is on its way stops it there; a pin whose message is still to load
  * takes him nowhere once he scrolled or pressed another; and a jump to a passage cut short on its way is finished.
+ * His message is not said to be missing while older rows are not loaded: they are, for this press; only when they cannot
+ * be is he told so. A key made while the page is busy with his press ends the jump too. Back is what he was reading, where
+ * it stood on the screen; and the find bar, waiting for an old turn, gives way to a pin he presses.
  *
  * The chat's rows are mocked (mock-session-harness.ts), long enough that his message is far from the chat's end;
  * the threads are the server's, invented. JUMP_SHOTS=<dir>: pictures.
@@ -37,8 +40,9 @@ import { pickCards } from './chat-cards-mode-helpers'
 import { framesDrawn } from './thread-close-motion-helpers'
 import { TIME_FLAGS } from './thread-time-helpers'
 import { removeTask, send, writeLeadThreads } from './thread-reply-card-helpers'
-import { atRest, expectMarked, marks, readingAt, topOf, watchMarks } from './chat-jump-helpers'
+import { atRest, expectMarked, gapOf, marks, readingAt, topOf, watchMarks } from './chat-jump-helpers'
 import { openOutline } from './outline-helpers'
+import { findChord } from './page-find-helpers'
 import { taskRowFromSearch } from './home-search-open'
 import { cardOpenLine } from '../../../src/lib/card-tag'
 
@@ -300,8 +304,14 @@ test.beforeAll(async ({ request }) => {
   })))
 })
 
+/**
+ * What the server gives of the long chat once the page is loaded anew. `tail`: only its last rows to a read that asks for a
+ * tail, as it does of a chat this long, so "Load earlier turns" stands above; `older`: what a read of the whole answers then;
+ * `without`: a row it holds nowhere.
+ */
+interface Served { tail?: number; older?: 'fails'; without?: string }
 /** The page loaded anew on the long chat, drawn from what it kept (`cold`: it kept nothing), its read of the history held until `land`. */
-async function openLong(page: Page, request: APIRequestContext, mode: Mode, width: number, cold = false) {
+async function openLong(page: Page, request: APIRequestContext, mode: Mode, width: number, cold = false, served: Served = {}) {
   const errors: string[] = []
   page.on('pageerror', (e) => errors.push(e.message))
   await send(request, 'patch', `/api/tasks/${longTask}`, { threads_on: true, threads_only: false })
@@ -312,6 +322,13 @@ async function openLong(page: Page, request: APIRequestContext, mode: Mode, widt
     const q = new URL(route.request().url()).searchParams
     if (held && (cold || q.get('source') !== 'streams')) await held
     const since = q.get('since')
+    if (held && since === null && (served.tail || served.without)) {
+      const tail = served.tail && (q.has('tail') || q.get('source') === 'streams') ? served.tail : 0
+      if (served.tail && !tail && served.older === 'fails') { await route.fulfill({ status: 500, json: { error: 'the garden shed is shut' } }).catch(() => {}); return }
+      const all = (q.get('raw') === '1' ? LONG_RAW : LONG_ROWS).filter((row) => row.msgId !== served.without)
+      await route.fulfill({ json: { messages: tail ? all.slice(-tail) : all, cursor: all.length, total: all.length, delta: false } }).catch(() => {})
+      return
+    }
     const messages = since !== null ? LONG_ROWS.slice(Number(since)) : q.get('raw') === '1' ? LONG_RAW : q.get('source') === 'streams' ? LONG_ROWS.slice(-400) : LONG_ROWS
     // The page may be gone by the time a held read is let go.
     await route.fulfill({ json: { messages, cursor: LONG_ROWS.length, total: LONG_ROWS.length, delta: since !== null } }).catch(() => {})
@@ -424,6 +441,70 @@ test('a chat with none of its rows yet: the first press waits for them and goes 
   expect(errors).toEqual([])
 })
 
+const NOT_FOUND = "Couldn't find this message in the chat."
+const NOT_LOADED = "Couldn't load the earlier part of the chat to find this message."
+/** Older than the rows the first read brings: his message is not among them. */
+const TAIL = 200
+
+for (const loaded of [false, true]) {
+  test(`his message is older than the rows the chat holds, pressed ${loaded ? 'with "Load earlier turns" above them' : 'before it has any'}: they are loaded, and the chat goes to it`, async ({ page, request }) => {
+    const { chat, bubble, land, errors } = await openLong(page, request, 'beside', 1568, true, { tail: TAIL })
+    if (loaded) {
+      land()
+      await expect(chat.getByRole('button', { name: 'Load earlier turns' })).toBeAttached({ timeout: 30_000 })
+      await atRest(chat)
+      await expect(chat.locator(`[data-message-id="lg-u${OLDER}"]`)).toHaveCount(0)
+    }
+    await bubble.click({ position: { x: 14, y: 14 } })
+    if (!loaded) land()
+    await expectMarked(page, `lg-u${OLDER}`)
+    await atRest(chat)
+    await expect(chat.locator(`[data-message-id="lg-u${OLDER}"]`).first()).toBeInViewport({ ratio: 0.9 })
+    await expect(page.getByText(NOT_FOUND)).toHaveCount(0)
+    await shot(page, `older-${loaded ? 'loaded' : 'cold'}`)
+    expect(errors).toEqual([])
+  })
+}
+
+for (const [name, served, words] of [
+  ['the older rows cannot be loaded', { tail: TAIL, older: 'fails' }, NOT_LOADED],
+  ['no row of the whole history is his message', { without: `lg-u${OLDER}` }, NOT_FOUND],
+] as const) {
+  test(`${name}: he is told that, and the chat stays at its end`, async ({ page, request }) => {
+    const { chat, bubble, land } = await openLong(page, request, 'beside', 1568, true, served)
+    await bubble.click({ position: { x: 14, y: 14 } })
+    land()
+    await expect(page.getByText(words)).toBeVisible({ timeout: 15_000 })
+    await atRest(chat)
+    expect(await marks(page)).toEqual([])
+    expect(await gapOf(chat)).toBeLessThanOrEqual(4)
+  })
+}
+
+for (const [mode, width] of [['beside', 1568], ['only', 390]] as const) {
+  test(`${width} wide: a key he makes while the page is still busy with his press ends the jump`, async ({ page, request }) => {
+    const { chat, bubble, land } = await openLong(page, request, mode, width)
+    land()
+    if (mode === 'beside') await atRest(chat)
+    const from = await chat.evaluate((el) => el.scrollTop)
+    await page.evaluate(() => window.addEventListener('click', () => {
+      console.log('[pw] busy with the press')
+      const since = performance.now()
+      while (performance.now() - since < 1_200);
+    }, { capture: true, once: true }))
+    const busy = page.waitForEvent('console', { predicate: (m) => m.text() === '[pw] busy with the press' })
+    const pressed = bubble.click({ position: { x: 14, y: 14 }, noWaitAfter: true })
+    await busy
+    await page.keyboard.press('x')
+    await pressed
+    await expect(chat).toBeVisible()
+    await atRest(chat)
+    expect(await marks(page), 'it went to no message').toEqual([])
+    if (mode === 'beside') expect(Math.abs((await chat.evaluate((el) => el.scrollTop)) - from), 'the chat moved after his key').toBeLessThanOrEqual(2)
+    else await expect(chat.locator(`[data-message-id="lg-u${OLDER}"]`).first()).not.toBeInViewport()
+  })
+}
+
 test('a key he types while the chat is on its way to a message stops it there', async ({ page, request, browserName }) => {
   const { panel, chat, bubble, land } = await openLong(page, request, 'beside', 1568)
   land()
@@ -472,6 +553,10 @@ async function openPinned(page: Page, request: APIRequestContext) {
   const press = async (n: number) => { await openOutline(toc); await toc.locator('.session-toc-row').nth(n).click() }
   return {
     chat, passage: panel.locator(`[data-message-id="${replyId(150)}"]`), loaded: () => press(1),
+    back: async () => { await openOutline(toc); await page.getByText('Back to where I was').first().click(); await atRest(chat) },
+    /** From now on its history is held back until `land`; `waits`: one read of it was asked for. */
+    hold: () => { held = new Promise<void>((done) => { open = done }) },
+    waits: () => expect.poll(() => asked).toBeGreaterThan(0),
     /** The pin whose message is not loaded: `land` lets its history in. */
     unloaded: async () => {
       held = new Promise<void>((done) => { open = done })
@@ -503,6 +588,47 @@ test('a pin still to load: he presses another meanwhile, which is the last word'
   await atRest(chat)
   await land()
   await expect(passage).toBeInViewport()
+})
+
+for (const end of [true, false]) {
+  test(`Back from a jump: ${end ? 'the end of the chat, which he was at' : 'the line he was reading, where it stood'}`, async ({ page, request }) => {
+    const { passage, chat, loaded, back } = await openPinned(page, request)
+    if (!end) {
+      const box = (await chat.boundingBox())!
+      await page.mouse.move(box.x + box.width / 3, box.y + box.height / 2)
+      await page.mouse.wheel(0, -900)
+      await atRest(chat)
+    }
+    const reads = (await readingAt(chat))!
+    const stood = await topOf(chat, reads)
+    await loaded()
+    await expect(passage).toBeInViewport({ timeout: 15_000 })
+    await atRest(chat)
+    await back()
+    expect(await readingAt(chat)).toBe(reads)
+    expect(Math.abs((await topOf(chat, reads)) - stood), 'where it stood on the screen').toBeLessThanOrEqual(2)
+    if (end) expect(await gapOf(chat)).toBeLessThanOrEqual(4)
+  })
+}
+
+test('the find bar waits for an old turn to load, and he presses a pin: the pin is the last word, and the bar waits no more', async ({ page, request }) => {
+  const { passage, chat, hold, waits, loaded, land } = await openPinned(page, request)
+  hold()
+  await chat.click({ position: { x: 5, y: 200 } })
+  await findChord(page)
+  await page.locator('.page-find input').fill('outline filler reply 3')
+  const note = page.locator('.page-find .page-find-note')
+  await expect(page.locator('.page-find .fv-search-count')).toHaveText(/\d+ (of|\/) ?\d+|\d+/, { timeout: 15_000 })
+  await page.keyboard.press('Enter')
+  await waits()
+  await expect(note).toContainText('Showing that turn')
+  await loaded()
+  await expect(passage).toBeInViewport({ timeout: 15_000 })
+  await expect(page.getByText('Showing that turn')).toHaveCount(0)
+  await atRest(chat)
+  await land()
+  await expect(passage).toBeInViewport()
+  await expect(page.getByText('no longer in the transcript')).toHaveCount(0)
 })
 
 test('a jump to a passage cut short on its way is finished', async ({ page, request }) => {

@@ -72,6 +72,7 @@ import { computeRenderWindow, type RenderWindowAnchor } from './render-window';
 import { takeGrowthTurn } from './growth-turns';
 import { useWindowEnd, useWindowEndCommit } from './useWindowEnd';
 import { useExperimental } from '@/hooks/useExperimental';
+import { placeRowId, placeShift, readerPlaceIn, type ReaderPlace as ReadingLines } from './reader-place';
 import { cutClampOf, placeAfterScroll, placeIn, placeToPut, putPlaceBack, stepFromTopOfAll, takePlace, type ReaderPlace } from './reader-row';
 import { useLateDrawHold } from './late-draw-hold';
 import { LIVE_ROW_CLASS, useReaderAnchor } from './reader-anchor';
@@ -167,8 +168,8 @@ import { blockTagKeys, headsBySeq, isQuestionRow, keysBySeq, parseQuestionTag, q
 import { liveAskKeyOf, strictAsksOf } from '@/utils/ask-answer';
 import { isLaterReplyPart, splitIndexOf, splitTaggedReplies } from '@/utils/tagged-reply-split';
 import { ThreadResolvedStrip } from './ThreadResolvedStrip';
-import { markChatRow, type RowAsk } from '@/utils/chat-row-jump';
-import { chatRoom, roomMiddleShift } from '@/utils/chat-room';
+import { chatRoom } from '@/utils/chat-room';
+import { markChatRow, type FindRow, type RowAsk, type RowMissing } from '@/utils/chat-row-jump';
 import { useThreadToast } from './ThreadPanelToast';
 import { useThreadLanding } from '@/hooks/useThreadLanding';
 import { markFlagsOf, useAnsweringKeys, useThreadMarks } from '@/hooks/useThreadMarks';
@@ -1007,12 +1008,16 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   // home page shows up to three sessions side by side, and they must be able to
   // paint their own pins without deleting each other's (see pin-highlights.ts).
   const quotePanelKey = useMemo(() => `${sessionId}:${nextQuotePanelSeq++}`, [sessionId]);
-  /** scrollTop the last outline jump left from — armed for one "Back". */
-  const jumpReturnTop = useRef<number | null>(null);
+  /** What he was reading when the last jump left it, for one "Back": the lines and where they stood, never an
+   *  offset, which means another place once the jump drew rows above. */
+  const jumpReturn = useRef<ReadingLines | null>(null);
   const [canGoBack, setCanGoBack] = useSetOnChange<boolean>(false);
-  /** A jump whose target row is outside the loaded tail: parked here while the
-   *  full history loads, finished by the effect next to jumpToPlace. */
-  const pendingJump = useRef<{ jump: JumpLanding | null; msgId: string | null; find?: (rows: readonly SessionHistoryMessage[]) => number | null; quote?: SessionPinnedQuote; via: string; armBack?: boolean; quiet?: boolean; onMissing?: () => void; stillWanted?: () => boolean; heldAtRequest: number } | null>(null);
+  /** A jump whose target row is not held yet: parked here while the history loads, finished by `goOnPending`.
+   *  `olderAsked`: what was held when it last asked for older rows. */
+  const pendingJump = useRef<{
+    jump: JumpLanding | null; find: FindRow; land: (index: number) => void; msgId: string | null; via: string;
+    quiet?: boolean; onMissing?: (why: RowMissing) => void; stillWanted?: () => boolean; olderAsked: { pages: number; rows: number } | null;
+  } | null>(null);
 
   // ── blockIndexMap: assigns each optimistic message a fixed position in the streaming timeline ──
   // Key: queueId, Value: blocks.length at creation time. Set once, never updated.
@@ -2052,11 +2057,11 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   const landingOwnedRef = useRef(() => onQuestionPageRef.current || readingPlace.held.current);
   const currentKeyRef = useRef(currentKey);
   currentKeyRef.current = currentKey;
-  // A remembered scrollTop belongs to the page it was taken on: another page's
+  // A remembered place belongs to the page it was taken on: another page's
   // "Back to where I was" would scroll to a place that page never had. Before
   // paint, so the new page never shows the old page's Back for a frame.
   useLayoutEffect(() => {
-    jumpReturnTop.current = null;
+    jumpReturn.current = null;
     setCanGoBack(false);
   }, [currentKey]);
 
@@ -2374,28 +2379,79 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
     // The window opens no rows above while a jump is on its way (STEP_SCROLL_QUIET_MS).
     lastScrollAt.current = Date.now();
   }, []);
+  /** What waits for its row gives way to what he asked for since. The find bar shows that it waits: it is told. */
+  const dropPending = useLeanCallback(() => {
+    const was = pendingJump.current;
+    pendingJump.current = null;
+    was?.jump?.end();
+    if (was?.quiet) was.onMissing?.('left');
+  }, []);
   const beginJump = useLeanCallback((el: HTMLElement): JumpLanding => {
     jumping.current?.end();
-    pendingJump.current = null;
+    dropPending();
     return jumping.current = startJump(el, () => isAtBottom.current || !isShown(shownSignal));
   }, []);
   useEffect(() => () => jumping.current?.end(), [sessionId]);
 
+  /** Why a row that is not among those held is not: its history is still loading, older rows are not loaded, a part of it
+   *  cannot be read, or, with the whole of it held, the row is gone. Only the last may be said as a fact. */
+  const whyNotHeld = useLeanCallback((): 'loading' | 'older' | 'unread' | 'gone' => {
+    if (loading || phase2Pending) return 'loading';
+    if (olderHidden > 0 || olderWindowed) return 'older';
+    return error || olderUnavailable || earlierNotReadable || earlierInSource ? 'unread' : 'gone';
+  }, []);
+  /** Goes on with a jump whose row was not held: lands it, loads what is older, or says why it cannot. */
+  const goOnPending = useLeanCallback(() => {
+    const pending = pendingJump.current;
+    if (!pending) return;
+    // Asked for by something that no longer wants it (the find bar moved on or
+    // closed), or he acted since his press: rendering hundreds of old rows for nobody is the one thing to avoid.
+    if ((pending.jump && !pending.jump.wanted()) || (pending.stillWanted && !pending.stillWanted())) {
+      pending.jump?.end();
+      pendingJump.current = null;
+      return;
+    }
+    const found = pending.find(messages);
+    if (found !== null) {
+      pendingJump.current = null;
+      pending.land(found);
+      return;
+    }
+    const why = whyNotHeld();
+    if (why === 'loading') return;
+    // A transcript past the byte ceiling comes a page at a time: while the last load added rows and more lie above,
+    // keep going. One that added nothing (it failed) ends the jump instead of retrying forever.
+    const asked = pending.olderAsked;
+    if (why === 'older' && (!asked || (olderPageSeq !== asked.pages && messages.length > asked.rows))) {
+      pending.olderAsked = { pages: olderPageSeq, rows: messages.length };
+      loadFullHistory();
+      return;
+    }
+    pendingJump.current = null;
+    pending.jump?.end();
+    log.warn('session', 'jump: message not in the rows this chat could load', {
+      sessionId, msgId: pending.msgId, via: pending.via, why, rows: messages.length,
+    });
+    pending.onMissing?.(why === 'gone' ? 'gone' : 'unread');
+  }, []);
+  // Whatever a load changes: the rows, or that it is over.
+  useEffect(goOnPending, [goOnPending, messages, loading, phase2Pending, olderHidden, olderWindowed, olderPageSeq]);
+
   /** Jump to a place in the transcript: reveal its message (the render window is
    *  a tail slice), then centre it — the PASSAGE when there is one, the row
-   *  otherwise — and flash it. The pre-jump scrollTop is remembered so "Back" can
+   *  otherwise — and flash it. What he was reading is remembered so "Back" can
    *  undo a jump; losing your reading place is the cost of a look otherwise.
    *  Shared by the outline's pins, the stack's pop fallback and the linear view's
    *  gutter bars, which all name a place the same way. `via` only labels the log
    *  lines. */
-  const jumpToPlace = useCallback((
+  const jumpToPlace = useLeanCallback((
     msgId: string, quote: SessionPinnedQuote | undefined, via: string,
     opts?: {
       armBack?: boolean; onLanded?: () => void; stillWanted?: () => boolean;
       /** Render the row only: no scroll, no flash (the find bar scrolls to its match). */
       quiet?: boolean;
-      /** The row is not in the transcript, even after loading all of it. */
-      onMissing?: () => void;
+      /** The jump cannot go there. */
+      onMissing?: (why: RowMissing) => void;
       /** The jump this goes on with: its row was still to load. */
       jump?: JumpLanding | null;
     },
@@ -2408,35 +2464,29 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
     const landed = () => opts?.onLanded?.();
     const el = containerRef.current;
     if (!el || !msgId || (opts?.quiet && opts.stillWanted && !opts.stillWanted())) { landed(); return; }
-    const index = messages.findIndex((m) => (m.msgId ?? m.walnutMessageId) === msgId);
-    if (index < 0) {
-      // The loaded rows are a TAIL window; a pin on an older message is a real
-      // destination the window just does not hold yet. Fetch the rest (the same
-      // request the "Load earlier turns" button makes) and finish the jump when
-      // the row lands (the effect below). A row that is not there even then (a
-      // /compact rewrote it) is logged, not silently ignored.
-      if (olderHidden > 0 || olderWindowed) {
-        log.info('session', 'pin jump: target is outside the loaded tail — loading the full history first', {
-          sessionId, msgId, via,
-        });
-        // The jump is his press's from now on: any act of his while the rows load ends it, as on its way.
-        const jump = opts?.quiet ? null : beginJump(el);
-        pendingJump.current = {
-          jump, msgId, quote, via, armBack, quiet: opts?.quiet, onMissing: opts?.onMissing, stillWanted: opts?.stillWanted,
-          heldAtRequest: messages.length,
-        };
-        loadFullHistory();
-        landed();
-        return;
-      }
-      log.warn('session', 'pin jump: message not in the loaded transcript', { sessionId, msgId, via });
-      opts?.onMissing?.();
+    const find: FindRow = (rows) => { const at = rows.findIndex((m) => (m.msgId ?? m.walnutMessageId) === msgId); return at < 0 ? null : at; };
+    const index = find(messages);
+    if (index === null) {
+      // The rows held are a TAIL window; a pin on an older message is a real
+      // destination the window just does not hold yet: the rest is loaded (the same
+      // request the "Load earlier turns" button makes) and the jump goes on when
+      // the row lands. A row that is not there even then (a /compact rewrote it) is
+      // logged, not silently ignored.
+      // The jump is his press's from now on: any act of his while the rows load ends it, as on its way.
+      const jump = opts?.quiet ? null : opts?.jump ?? beginJump(el);
+      // The find bar asks again for the row it waits for: the same request.
+      if (opts?.quiet && pendingJump.current?.msgId !== msgId) dropPending();
+      pendingJump.current = {
+        jump, msgId, find, via, quiet: opts?.quiet, onMissing: opts?.onMissing, stillWanted: opts?.stillWanted, olderAsked: null,
+        land: () => jumpToPlace(msgId, quote, via, { armBack, quiet: opts?.quiet, onMissing: opts?.onMissing, stillWanted: opts?.stillWanted, jump }),
+      };
+      goOnPending();
       landed();
       return;
     }
     if (armBack && !opts?.quiet) {
-      jumpReturnTop.current = el.scrollTop;
-      setCanGoBack(true);
+      jumpReturn.current = readerPlaceIn(el);
+      setCanGoBack(jumpReturn.current !== null);
     }
     // A jump is the user leaving the live tail on purpose; without this the
     // follow-bottom paths would drag them straight back down on the next delta.
@@ -2524,7 +2574,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
       });
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the anchor is one object for the component's life
-  }, [messages, sessionId, quotePaint, olderHidden, olderWindowed, loadFullHistory, revealFolded, showRows, adoptPlace]);
+  }, [messages, sessionId, quotePaint, revealFolded, showRows, adoptPlace]);
 
   // A row asked for by its place in the history (utils/chat-row-jump.ts: "my messages", a thread card's Show in chat)
   // is the same jump as every other. Drawn already, it was scrolled to with nothing told: a chat following its end
@@ -2549,66 +2599,28 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
       });
     });
   }, []);
-  const jumpToAsked = useLeanCallback((ask: RowAsk) => {
-    if ('messageIndex' in ask) { jumpToRow(ask.messageIndex); return; }
-    const index = ask.find(messages);
+  /** True when the chat takes it; else it said why (`missing`), or has no box to move. */
+  const jumpToAsked = useLeanCallback((ask: RowAsk): boolean => {
+    if ('messageIndex' in ask) { jumpToRow(ask.messageIndex); return true; }
     const el = containerRef.current;
-    if (index !== null) jumpToRow(index);
-    else if (!el || !(loading || phase2Pending)) ask.missing();
-    else {
-      const jump = beginJump(el);
-      pendingJump.current = { jump, msgId: null, find: ask.find, via: 'row', onMissing: ask.missing, heldAtRequest: messages.length };
-    }
+    if (!el) return false;
+    const why = ask.find(messages) === null ? whyNotHeld() : null;
+    if (why === 'gone' || why === 'unread') { ask.missing(why); return false; }
+    const jump = beginJump(el);
+    // Looked for once the chat is drawn: it may take rows while it comes.
+    jump.whenDrawn(() => {
+      pendingJump.current = { jump, msgId: null, find: ask.find, via: 'row', onMissing: ask.missing, olderAsked: null, land: (index) => jumpToRow(index, jump) };
+      goOnPending();
+    });
+    return true;
   }, []);
   useEffect(() => {
     const el = containerRef.current;
     if (!el) return;
-    const handler = (e: Event) => jumpToAsked((e as CustomEvent<RowAsk>).detail);
+    const handler = (e: Event) => { if (jumpToAsked((e as CustomEvent<RowAsk>).detail)) e.preventDefault(); };
     el.addEventListener('expand-to-message', handler);
     return () => el.removeEventListener('expand-to-message', handler);
   }, [jumpToAsked]);
-
-  // The second half of a jump to an unloaded row: the full history has landed (or
-  // the load ended without it). Keyed on `messages` because that is what the load
-  // replaces; `phase2Pending` false + no row = the load is over and the row is
-  // gone for good (a rewrite), so the pending jump is dropped rather than left
-  // armed to fire on some unrelated later refetch.
-  useEffect(() => {
-    const pending = pendingJump.current;
-    if (!pending) return;
-    // Asked for by something that no longer wants it (the find bar moved on or
-    // closed), or he acted since his press: rendering hundreds of old rows for nobody is the one thing to avoid.
-    if ((pending.jump && !pending.jump.wanted()) || (pending.stillWanted && !pending.stillWanted())) {
-      pending.jump?.end();
-      pendingJump.current = null;
-      return;
-    }
-    const found = pending.find ? pending.find(messages) ?? -1 : messages.findIndex((m) => (m.msgId ?? m.walnutMessageId) === pending.msgId);
-    if (found >= 0) {
-      pendingJump.current = null;
-      if (pending.msgId === null) { jumpToRow(found, pending.jump); return; }
-      jumpToPlace(pending.msgId, pending.quote, pending.via, {
-        armBack: pending.armBack !== false, quiet: pending.quiet, onMissing: pending.onMissing, stillWanted: pending.stillWanted, jump: pending.jump,
-      });
-      return;
-    }
-    if (!phase2Pending) {
-      // A transcript past the byte ceiling comes a page at a time: while the last
-      // load added rows and more lie above, keep going. A load that added nothing
-      // (failed, or at the start) ends the jump instead of retrying forever.
-      if (olderWindowed && messages.length > pending.heldAtRequest) {
-        pending.heldAtRequest = messages.length;
-        loadFullHistory();
-        return;
-      }
-      pendingJump.current = null;
-      pending.jump?.end();
-      log.warn('session', 'pin jump: message not in the transcript even after loading the full history', {
-        sessionId, msgId: pending.msgId, via: pending.via,
-      });
-      pending.onMissing?.();
-    }
-  }, [messages, phase2Pending, olderWindowed, loadFullHistory, jumpToPlace, jumpToRow, sessionId]);
 
   // ── Cmd+F across the whole session (utils/session-find.ts) ──
   // The find bar asks this timeline which rows are above what it renders, and
@@ -2676,16 +2688,28 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
     jumpToPlace(pin.msgId, pin.quote, pinKey, opts);
   }, [pinsApi.pins, jumpToPlace]);
 
-  const jumpBack = useCallback(() => {
+  const jumpBack = useLeanCallback(() => {
     const el = containerRef.current;
-    const top = jumpReturnTop.current;
-    if (!el || top === null) return;
-    jumpReturnTop.current = null;
+    const place = jumpReturn.current;
+    if (!el || !place) return;
+    jumpReturn.current = null;
     setCanGoBack(false);
+    const jump = beginJump(el);
     // The reader leaves the jump's target: where Back lands is their place (reader-anchor.ts).
     readerAnchor.at(null);
-    beginJump(el).go(() => top - el.scrollTop, 'smooth', true);
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- the anchor is one object for the component's life
+    takeBoxForJump(el);
+    // The jump may have taken what he was reading out of the drawn rows; what is no row of the history is at its live end.
+    const id = placeRowId(place);
+    const at = messages.findIndex((m) => (m.msgId ?? m.walnutMessageId) === id);
+    const index = at < 0 ? messages.length - 1 : at;
+    if (index >= 0) showRows(index, index);
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        if (!jump.wanted()) return;
+        takeBoxForJump(el);
+        jump.go(() => placeShift(el, place)?.by ?? null, 'smooth');
+      });
+    });
   }, []);
 
   /**
@@ -5267,19 +5291,21 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
     cardRevealHeld.current = true;
     if (onScreen) { requestAnimationFrame(release); return; }
     if (drawn) {
+      const jump = beginJump(el);
       requestAnimationFrame(() => {
-        if (!current()) return;
+        if (!current()) { jump.end(); return; }
         const at = quotePaint.locatePin(passage);
-        const rr = passageRectBack(el, at);
-        if (!at || !rr || !(rr.width || rr.height)) {
+        const by = () => passageBy(el, passageRectBack(el, quotePaint.locatePin(passage)));
+        if (!at || by() === null) {
           // Folded away by the switch itself: the jump unfolds it first.
-          jumpToPlace(passage.msgId, passage.quote, `card:${via}`, { armBack: false, onLanded: release, stillWanted: current });
+          jumpToPlace(passage.msgId, passage.quote, `card:${via}`, { armBack: false, onLanded: release, stillWanted: current, jump });
           return;
         }
-        isAtBottom.current = false;
-        lastUserInput.current = Date.now();
-        el.scrollTop += roomMiddleShift(rr, chatRoom(el));
-        flashRange(at);
+        if (jump.wanted()) {
+          takeBoxForJump(el);
+          jump.go(by, 'auto');
+          flashRange(at);
+        }
         releaseCardReveal();
       });
       return;

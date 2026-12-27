@@ -2,13 +2,19 @@
  * A jump in a session chat has one owner from the press to the landing (jump-landing.ts): it ends with the message or the
  * passage where the jump puts it, and never moves the chat once the reader acted. 2026-12-27: the first press on an older
  * message, on a page just loaded, left the chat some 20,900 px from the row it had marked (whatever keeps a loading chat
- * at its end had not been told of the jump), and a key typed while the chat was on its way let it run on for 9,404 px.
+ * at its end had not been told of the jump), and a key typed while the chat was on its way let it run on for 9,404 px;
+ * a key made while the page was still busy with his press was taken for one made before it (9,428 px).
  * The chat's own part, in a browser: tests/e2e/browser/thread-jump-one-on-screen.spec.ts.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { JUMP_QUIET_MS, passageBy, rowBy, startJump, tellJump } from '../../web/src/components/sessions/jump-landing'
-import { pinBottomWhileLoading } from '../../web/src/components/sessions/load-bottom-pin'
 import { READER_SCROLL_EVENT } from '../../web/src/components/sessions/phone-session-layer'
+import { pinBottomWhileLoading } from '../../web/src/components/sessions/load-bottom-pin'
+
+/** What the page hears of every press and key, as the module listens to it from the start. */
+const told: Record<string, (e: { isTrusted: boolean; timeStamp: number }) => void> = {}
+vi.stubGlobal('window', { addEventListener: (type: string, f: (typeof told)[string]) => { told[type] = f } })
+const { JUMP_QUIET_MS, passageBy, rowBy, startJump, tellJump } = await import('../../web/src/components/sessions/jump-landing')
+vi.unstubAllGlobals()
 
 const rect = (top: number, height: number) => ({ top, bottom: top + height, height, left: 0, right: 0, width: 100 })
 /** Where the chat stands with its row in the middle. */
@@ -24,14 +30,17 @@ function chat() {
     scrollTo: (to: { top: number; behavior?: string }) => { writes.push(to); if (to.behavior !== 'smooth') box.scrollTop = to.top },
   })
   const row = { getBoundingClientRect: () => rect(5_000 - box.scrollTop, 100) }
+  let drawn = true
   const el = box as unknown as HTMLElement
-  return { box: el, writes, row: row as unknown as Element, aim: () => rowBy(el, row as unknown as Element) }
+  Object.assign(box, { getClientRects: () => (drawn ? [{}] : []) })
+  return { box: el, draw: (is: boolean) => { drawn = is }, writes, row: row as unknown as Element, aim: () => rowBy(el, row as unknown as Element) }
 }
 const scrollTo = (box: HTMLElement, top: number) => { box.scrollTop = top; box.dispatchEvent(new Event('scroll')) }
 
 let page: EventTarget
 beforeEach(() => {
   vi.useFakeTimers()
+  told.click!({ isTrusted: true, timeStamp: performance.now() })
   page = new EventTarget()
   vi.stubGlobal('document', page)
   vi.stubGlobal('getComputedStyle', () => ({ scrollPaddingTop: '0px', scrollPaddingBottom: '0px' }))
@@ -89,12 +98,11 @@ describe('a jump until it has landed', () => {
   })
 
   it.each([
-    ['it landed', () => false, false, LANDED],
-    ['the chat is placed by something else by then', () => true, false, 7_000],
-    ['it went back to an offset, which no row keeps', () => false, true, 7_000],
-  ] as const)('writes nothing more when %s', (_why, gone, once, top) => {
+    ['it landed', () => false, LANDED],
+    ['the chat is placed by something else by then', () => true, 7_000],
+  ] as const)('writes nothing more when %s', (_why, gone, top) => {
     const { box, writes, aim } = chat()
-    startJump(box, gone).go(aim, 'smooth', once)
+    startJump(box, gone).go(aim, 'smooth')
     scrollTo(box, top)
     vi.advanceTimersByTime(10_000)
     expect(writes).toHaveLength(1)
@@ -125,14 +133,65 @@ describe('any act of his ends it', () => {
     expect(writes).toEqual([])
   })
 
-  it('not the press that asked for it, still being told', () => {
-    vi.advanceTimersByTime(100)
+  /** `type` made at `at`, told now. */
+  const late = (type: string, at: number) => { const e = new Event(type); Object.defineProperty(e, 'timeStamp', { value: at }); page.dispatchEvent(e) }
+
+  it('counted from his press, not from when a busy page got to it: a key made in between ends it, one before it does not', () => {
+    vi.advanceTimersByTime(1_000)
+    const pressed = performance.now()
+    vi.advanceTimersByTime(1_200)
+    told.click!({ isTrusted: true, timeStamp: pressed })
+    // A click the page makes itself says nothing of his press.
+    told.click!({ isTrusted: false, timeStamp: performance.now() })
     const { box } = chat()
-    const press = new Event('pointerdown')
-    Object.defineProperty(press, 'timeStamp', { value: performance.now() - 5 })
     const jump = startJump(box, () => false)
-    page.dispatchEvent(press)
-    expect(jump.wanted()).toBe(true)
+    late('pointerdown', pressed - 80)
+    late('keydown', pressed)
+    expect(jump.wanted(), 'the press that asked for it, still being told').toBe(true)
+    late('keydown', pressed + 450)
+    expect(jump.wanted()).toBe(false)
+  })
+})
+
+describe('a chat that is not drawn yet', () => {
+  let frames: (() => void)[] = []
+  const frame = () => { for (const f of frames.splice(0)) f() }
+  beforeEach(() => { frames = []; vi.stubGlobal('requestAnimationFrame', (f: () => void) => frames.push(f)) })
+
+  it('is gone to at once when it is, else in the frame that draws it, once', () => {
+    const { box, draw } = chat(), go = vi.fn()
+    startJump(box, () => false).whenDrawn(go)
+    expect(go).toHaveBeenCalledTimes(1)
+    draw(false)
+    startJump(box, () => false).whenDrawn(go)
+    frame(); frame()
+    expect(go, 'a box that is not drawn cannot be scrolled').toHaveBeenCalledTimes(1)
+    draw(true)
+    frame(); frame()
+    expect(go).toHaveBeenCalledTimes(2)
+  })
+
+  it('takes him nowhere once he acted while it came', () => {
+    const { box, draw } = chat(), go = vi.fn()
+    draw(false)
+    const jump = startJump(box, () => false)
+    jump.whenDrawn(go)
+    act(page, 'keydown')
+    draw(true)
+    frame()
+    expect(go).not.toHaveBeenCalled()
+    expect(jump.wanted()).toBe(false)
+  })
+
+  it('is let go when it never comes', () => {
+    const { box, draw } = chat(), go = vi.fn()
+    draw(false)
+    const jump = startJump(box, () => false)
+    jump.whenDrawn(go)
+    for (let i = 0; i < 500 && frames.length; i += 1) frame()
+    expect(frames, 'no frame asked for any more').toEqual([])
+    expect(go).not.toHaveBeenCalled()
+    expect(jump.wanted()).toBe(false)
   })
 })
 

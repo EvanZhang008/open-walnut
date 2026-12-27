@@ -24,13 +24,25 @@ export function showChatRow(history: Element, index: number): void {
   history.dispatchEvent(new CustomEvent<RowAsk>('expand-to-message', { detail: { messageIndex: index }, bubbles: false }));
 }
 
-/** What the chat is asked: a row of the history it holds, or one to look for in a history still to load. */
-export type RowAsk = { messageIndex: number } | { find: (rows: readonly SessionHistoryMessage[]) => number | null; missing: () => void };
+/**
+ * Why a chat cannot go to a row: its whole history does not hold it (`gone`), or part of that history could not be read, so
+ * nobody knows (`unread`). `left`: he went somewhere else in the chat before its row was loaded (told to the find bar).
+ */
+export type RowMissing = 'gone' | 'unread' | 'left';
+/** The place of the row looked for among the rows a chat holds; null when it is not among them. */
+export type FindRow = (rows: readonly SessionHistoryMessage[]) => number | null;
+/** What the chat is asked: a row of the history it holds, or one to look for, in the older part it has not loaded too. */
+export type RowAsk = { messageIndex: number } | { find: FindRow; missing: (why: RowMissing) => void };
 
 /**
- * The same for a chat with no rows yet: it goes to the row `find` gives once its history lands (any act of his before
- * that ends it), and says `missing` when the whole of it does not hold one.
+ * The same for a row to look for: the chat goes to the one `find` gives, once it is drawn and its history (the first rows,
+ * or the older ones it loads for this) holds it; any act of his before that ends it. Only the chat knows what it has not
+ * loaded, so it alone says `missing`. False when it said so at once: then nothing will move.
  */
-export function showChatRowOnceLoaded(history: Element, find: (rows: readonly SessionHistoryMessage[]) => number | null, missing: () => void): void {
-  history.dispatchEvent(new CustomEvent<RowAsk>('expand-to-message', { detail: { find, missing }, bubbles: false }));
+export function findChatRow(history: Element, find: FindRow, missing: (why: RowMissing) => void): boolean {
+  let said = false;
+  const detail: RowAsk = { find, missing: (why) => { said = true; missing(why); } };
+  const taken = !history.dispatchEvent(new CustomEvent<RowAsk>('expand-to-message', { detail, bubbles: false, cancelable: true }));
+  if (!taken && !said) missing('gone');
+  return taken;
 }

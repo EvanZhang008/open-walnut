@@ -40,4 +40,6 @@ export const readingAt = (chat: Locator) => chat.evaluate((box) => {
   const middle = top + height / 2
   return [...box.querySelectorAll<HTMLElement>('[data-message-id]')].find((el) => { const r = el.getBoundingClientRect(); return r.height > 0 && r.bottom >= middle })?.dataset.messageId ?? null
 })
+/** How far the chat is from its end. */
+export const gapOf = (chat: Locator) => chat.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight)
 export const topOf = (chat: Locator, id: string) => chat.locator(`[data-message-id="${id}"]`).first().evaluate((el) => Math.round(el.getBoundingClientRect().top))

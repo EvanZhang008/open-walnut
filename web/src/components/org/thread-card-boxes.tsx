@@ -49,7 +49,7 @@
  * place of the newest of them (ThreadCompactBox.tsx; which boxes: thread-compact-model.ts). The boxes
  * themselves are unchanged: the card's own "Acknowledge n replies" and the stay read them as before.
  */
-import { useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react';
+import { useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode, type RefObject } from 'react';
 import type { Task } from '@open-walnut/core';
 import { cardView, hisOpener, type CardView } from '@open-walnut/thread-view';
 import { choicesAsked } from '../../../../src/core/org/thread-ask-choices';
@@ -135,6 +135,17 @@ type Line = { b: Box; earlier: boolean };
 
 /** Said where he clicked when the chat on screen holds no row of his message (the panel's toast, as useThreadLanding's jump). */
 export const CHAT_ROW_GONE_TEXT = "Couldn't find this message in the chat.";
+/** The same when a part of that chat could not be read: it may be there. */
+export const CHAT_ROW_UNREAD_TEXT = "Couldn't load the earlier part of the chat to find this message.";
+/** From a card (`from`) to his message in the chat of the session that answered it, else the card's own. */
+function useToHis(chatSid: string | null | undefined, from: RefObject<Element | null>) {
+  const toast = useThreadToast(), bringChat = useBringChat();
+  return {
+    beside: !!bringChat,
+    toHis: (m: OrgThreadMessage, b?: Box) => showInChat(b?.exchange?.answer?.sid ?? chatSid, m, from.current, bringChat,
+      (why) => toast.show({ text: why === 'gone' ? CHAT_ROW_GONE_TEXT : CHAT_ROW_UNREAD_TEXT, toastReason: 'failure', ms: 4000 })),
+  };
+}
 
 function sourceOfBox(b: Box, t: OrgThread) {
   // The node's earlier update: the card's summary, written by its node.
@@ -267,14 +278,9 @@ function CardBoxRow({ b, t, now, state, leave, tasks, earlier, chatSid, status, 
   const pressed = useStayHeld(t.id, ack);
   const stands = ack ?? (alone ? pressed : null);
   const stay = useBoxStay(t.id, stands?.id, stands?.at);
-  const toast = useThreadToast();
-  const bringChat = useBringChat(), beside = !!bringChat;
+  const { beside, toHis } = useToHis(chatSid, ref);
   useBoxSeen(ref, b, t, state, earlier);
-  const show = (m: OrgThreadMessage | undefined) => {
-    // The session that answered his messages here, else the card's own.
-    const gone = () => toast.show({ text: CHAT_ROW_GONE_TEXT, toastReason: 'failure', ms: 4000 });
-    if (!m || !showInChat(b.exchange?.answer?.sid ?? chatSid, m, ref.current, bringChat, gone)) gone();
-  };
+  const show = (m: OrgThreadMessage | undefined) => { if (m) toHis(m, b); };
   const his = b.messages[b.messages.length - 1], toChat = beside && !!his;
   // His messages it draws (bubblesOf).
   const bubbles = bubblesOf(reply.stands?.length ? b.messages.filter((m) => !reply.stands!.includes(m)) : b.messages, t, !!b.text?.trim() || live);
@@ -501,12 +507,7 @@ function BoxesGround({ t, boxes: given, description: described, now, state, leav
   }, [noteDrawn, t.id, acks]);
   // Counted as before the read holding boxes went behind Earlier (compactCountsOf): the same line for the same card.
   const counts = compactCountsOf({ open: boxed, earlier: boxes.earlier }, open.length);
-  const bringChat = useBringChat(), beside = !!bringChat;
-  const toast = useThreadToast();
-  const showHis = (m: OrgThreadMessage, b?: Box) => {
-    const gone = () => toast.show({ text: CHAT_ROW_GONE_TEXT, toastReason: 'failure', ms: 4000 });
-    if (!showInChat(b?.exchange?.answer?.sid ?? chatSid, m, groundRef.current, bringChat, gone)) gone();
-  };
+  const { beside, toHis: showHis } = useToHis(chatSid, groundRef);
   // Each box's own status (cardBoxStatus): none with the switch off, or on a thread with no request data the server served no status for.
   const conv = useConversations(t);
   const readsWith = (b: Box) => (below ? readsWithOf(boxes, b) ?? undefined : undefined);

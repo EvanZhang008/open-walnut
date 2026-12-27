@@ -11,6 +11,7 @@
  * chat's rows. Stepping onto a hidden one asks the chat to show that row (load
  * it, render it, open its fold); once it is visible the page find takes it over.
  */
+import type { RowMissing } from './chat-row-jump';
 
 /** What a mounted chat tells the find bar about its own rows. */
 export interface SessionFindBridge {
@@ -26,10 +27,11 @@ export interface SessionFindBridge {
   positionOf(id: string, timestamp: string): number | null;
   /** Show this row: load older history first when it is not held, render it,
    *  open its fold. Quiet: no scroll and no flash, the find bar scrolls to its
-   *  match. `onMissing` when the row is not in the transcript even after the
-   *  load; `stillWanted` false once the bar moved on or closed, and a load still
+   *  match. `onMissing` when it cannot: the row is not in the transcript even
+   *  after the load, that load failed, or a jump of his took its place (`why`);
+   *  `stillWanted` false once the bar moved on or closed, and a load still
    *  running then shows nothing. */
-  reveal(id: string, onMissing: () => void, stillWanted: () => boolean): void;
+  reveal(id: string, onMissing: (why: RowMissing) => void, stillWanted: () => boolean): void;
   /** Open the folded message cards of this row (its words can sit in a card's
    *  body); false when it has none still closed. */
   openFolds(id: string): boolean;

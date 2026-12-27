@@ -264,6 +264,15 @@ export function placeShift(box: HTMLElement, place: ReaderPlace): { by: number; 
   return null;
 }
 
+/** The message the place is in or nearest under, by its id: what a chat that draws it no more has to draw again. */
+export function placeRowId(place: ReaderPlace): string | null {
+  for (const { row, el } of [...place.lines, ...place.rows]) {
+    const id = (row ?? el).closest<HTMLElement>('[data-message-id]')?.dataset.messageId;
+    if (id) return id;
+  }
+  return null;
+}
+
 /** The place stands: `mark` is drawn as `el` now, and the marks before it, drawn no more, are let go of. */
 export function keepFrom(box: HTMLElement, place: ReaderPlace, mark: Mark, el: Element): void {
   if (mark.el !== el) {

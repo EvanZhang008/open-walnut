@@ -1041,11 +1041,13 @@ export function PageFind() {
       id: row.id, occurrence: to.occurrence, fromEnd: row.count - 1 - to.occurrence,
       skip: folded ? matchesOfRow(ctrl.matchRanges(), row.id).length : 0, folded, foldsAsked: 0, rounds: 0, dir, at: Date.now(),
       asked: Date.now(),
-      again: () => bridge.reveal(row.id, () => {
+      again: () => bridge.reveal(row.id, (why) => {
         if (revealRef.current !== ask) return;
         stopReveal();
         onHiddenRef.current = null;
-        setNotice('That turn is no longer in the transcript');
+        // He went to another place in the chat meanwhile: that is where he is, and there is nothing to say.
+        if (why === 'left') return;
+        setNotice(why === 'gone' ? 'That turn is no longer in the transcript' : 'That turn could not be loaded');
         setRetry((n) => n + 1);
       }, () => openRef.current && revealRef.current === ask),
     };
