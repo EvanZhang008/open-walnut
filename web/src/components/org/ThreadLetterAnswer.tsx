@@ -27,10 +27,14 @@ import { asAsked } from './kept-question';
 export const answersLetter = (t: Pick<OrgThread, 'letter' | 'closed' | 'state'>): boolean =>
   !!t.letter && !t.letter.done && !t.letter.off && !t.closed && t.state === 'needs';
 
+const UNHEARD = () => () => {};
+
 /** Whether the letter of `t` can be answered as a letter: `loading` until the inbox said, and `gone` once it says the letter waits for nothing. */
 function useLetterWaits(t: OrgThread, asks: boolean): 'open' | 'loading' | 'gone' {
-  const held = useChoiceHeld(t.id), greyed = useCardGreyed(t.id), past = !!useDecided(t.id)?.past;
-  const snap = useSyncExternalStore(subscribeLetters, getLetterSnapshot, getLetterSnapshot);
+  // Every card of the list asks this: one with no letter listens to nothing, so a press on another card never draws it (threads-pane-press-draws.test.ts).
+  const id = asks ? t.id : '';
+  const held = useChoiceHeld(id), greyed = useCardGreyed(id), past = !!useDecided(id)?.past;
+  const snap = useSyncExternalStore(asks ? subscribeLetters : UNHEARD, getLetterSnapshot, getLetterSnapshot);
   const [fresh, setFresh] = useState(false);
   useEffect(() => {
     if (!asks) return;
