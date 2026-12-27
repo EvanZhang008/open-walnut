@@ -472,13 +472,28 @@ describe('the tasks a written status makes read it again (same-ask followers)', 
     expect(followers.of('h1')).toEqual(['f1', 'f2'])
     expect(followers.of('nobody')).toEqual([])
     // The experiment on: the pass writes f2 onto its copy, now folded under h2, and `plain` under h1.
-    followers.moved('f2', fold('h2'))
-    followers.moved('plain', fold('h1'))
+    followers.moved(row('f2', fold('h2')))
+    followers.moved(row('plain', fold('h1')))
     expect(followers.of('h1')).toEqual(['f1', 'plain'])
     expect(followers.of('h2').sort()).toEqual(['f2', 'f3'])
     // A status with no fold follows nobody.
-    followers.moved('f1', { state: 'working' } as UserStatus)
+    followers.moved(row('f1', { state: 'working' } as UserStatus))
     expect(followers.of('h1')).toEqual(['plain'])
+  })
+
+  // 2026-12-27: a task whose question had come back to it (its status names no holder then) waited up to a minute, until the
+  // sweep, to be left to that place again.
+  it('a task whose report leaves its question to a holder follows it, also while its status asks him itself', () => {
+    const left = (id: string, holder: string, status?: UserStatus) => ({ ...row(id, status), status_report: { state: 'needs', ask: 'Approve?', at: '2026-12-19T00:00:00.000Z', decision_owner: { taskId: holder, askKey: 'approve' } } }) as Task
+    const asks = { state: 'needs', source: 'session', ask: 'Approve?' } as UserStatus
+    const board = [row('h1'), left('f1', 'h1', asks), row('h2'), left('f2', 'h1', fold('h2')), { ...left('done', 'h1'), phase: 'COMPLETE' } as Task]
+    const facts = buildBoardFacts(board, false)
+    expect([...facts.sameAskFollowers]).toEqual([['h1', ['f1']], ['h2', ['f2']]])
+    // The pass writes the two onto its copies: the status first, then where the report leaves it.
+    const followers = sameAskFollowersOf(facts)
+    followers.moved({ ...board[1]!, user_status: fold('h2') })
+    followers.moved({ ...board[3]!, user_status: asks })
+    expect([followers.of('h1'), followers.of('h2')]).toEqual([['f2'], ['f1']])
   })
 
   it('a pass that writes a holder\'s status marks the tasks folded under it, with the experiment off', async () => {
@@ -488,6 +503,19 @@ describe('the tasks a written status makes read it again (same-ask followers)', 
       { id: follower.id, patch: { user_status: fold(holder.id) } },
       { id: holder.id, patch: { user_status: STALE } },
     ])
+    const marked: string[] = []
+    expect(await syncUserStatuses(new Set([holder.id]), Date.now(), (id) => marked.push(id))).toBe(1)
+    expect(marked).toContain(follower.id)
+    expect(marked).not.toContain(other.id)
+  })
+
+  it('and a task that asks him itself, whose report leaves its question to that holder', async () => {
+    const [holder, follower, other] = await tasks(3)
+    const at = new Date().toISOString()
+    await updateTaskRaw(follower.id, { status_report: { state: 'needs', ask: 'Approve?', at, decision_owner: { taskId: holder.id, askKey: 'approve', thread: 'th-gone0001' } } } as never, { emitEvent: false, push: false })
+    await syncUserStatuses(null)
+    expect((await getTask(follower.id)).user_status?.sameAsk).toBeUndefined()
+    await updateTasksBulk([{ id: holder.id, patch: { user_status: STALE } }])
     const marked: string[] = []
     expect(await syncUserStatuses(new Set([holder.id]), Date.now(), (id) => marked.push(id))).toBe(1)
     expect(marked).toContain(follower.id)

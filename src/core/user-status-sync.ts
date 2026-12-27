@@ -36,7 +36,7 @@ import { phaseForReport } from './sessions/report-phase.js';
 import { claimsWorkNothingWakes, deriveUserStatus, dueStatus, fallbackUserState, needsCategoryOf, reportIsCurrent, rollUpAsks, taskThreadNeeds, TURN_TO_READ, wakesByItself, type UserStatus, type UserStatusInput, type WorkStatus } from './user-status.js';
 import { answeredAbove, answerContextOf, answerFor, answersOf, askKey, foldSameAsk, withdrawnAtOf, type RelativeAsk } from './same-ask.js';
 import { groupByParent, relativeAsksOver, tasksByIdOf, tasksByParentOf, treeAround } from './same-ask-tree.js';
-import { boardFactsOf, boardIdsOf, childrenInPass, layeredTasksById, seenInPass, type ChildrenOf, type PassOverlay } from './board-status-facts.js';
+import { boardFactsOf, boardIdsOf, childrenInPass, layeredTasksById, seenInPass, waitsBehind, type ChildrenOf, type PassOverlay } from './board-status-facts.js';
 import { sameTaskArea } from './router/same-area.js';
 import { askMatter, matterNamedIn, sharedMatter, type MatterIndex } from './ask-matter.js';
 import { ownerChain, pointedLettersOf, resolveDecisionOwner } from './decision-owner.js';
@@ -215,7 +215,7 @@ export interface StatusFacts {
   /** Every task's matter (ask-matter.ts) and the asks shown now, for a fold across teams by matter. */
   matter?: MatterIndex;
   shownAsks?: readonly Task[];
-  /** Task id -> the tasks whose status as the pass began folds under it (board-status-facts.ts sameAskFollowers). */
+  /** Task id -> the tasks that waited behind it as the pass began (board-status-facts.ts sameAskFollowers). */
   sameAskFollowers?: ReadonlyMap<string, readonly string[]>;
   /** Session id -> its newest parked message (never delivered): why, and when it was parked. */
   undelivered?: Map<string, { reason: string; at: string }>;
@@ -1179,8 +1179,8 @@ export async function readFoldEvidence(facts: StatusFacts, targets: readonly Tas
 }
 
 /**
- * Per holder, the tasks whose fold or pointer names it: a change of its Threads
- * is theirs to read again, though its own status may not move (ORG_THREADS_CHANGED below).
+ * Per holder, the tasks that wait behind it (board-status-facts.ts waitsBehind): a change of its Threads, or of
+ * whether it keeps them, is theirs to read again, though its own status may not move (onEvent below).
  */
 const foldedUnder = new Map<string, Set<string>>();
 
@@ -1192,7 +1192,7 @@ function foldHolders(facts: StatusFacts, targets: readonly Task[], ids: Readonly
   for (const t of byId.values()) {
     if (t.phase === 'COMPLETE' || t.status === 'done') continue;
     if (t.user_status?.state === 'needs' && keepsThreads(t) && !t.org_role) named.add(t.id);
-    const holder = t.user_status?.sameAsk?.id ?? (t.status_report?.state === 'needs' ? t.status_report.decision_owner?.taskId : undefined);
+    const holder = waitsBehind(t);
     if (holder) (foldedUnder.get(holder) ?? foldedUnder.set(holder, new Set()).get(holder)!).add(t.id);
   }
   const out = new Map<string, Task>();
@@ -1673,12 +1673,12 @@ function noteIfNothingWakes(task: Task, input: UserStatusInput, facts: StatusFac
 }
 
 /**
- * Who folds under a task (same-ask.ts) as the pass sees it at each write: the board's index as the pass
+ * Who waits behind a task (board-status-facts.ts waitsBehind) as the pass sees it at each write: the board's index as the pass
  * began (board-status-facts.ts sameAskFollowers), with each status this pass wrote onto its copy (the
  * experiment on) moved to where it now points. The same tasks a walk of every task in the pass would
  * find at that write, without the walk per written status. Exported for tests.
  */
-export function sameAskFollowersOf(facts: Pick<StatusFacts, 'sameAskFollowers'>): { of: (holder: string) => string[]; moved: (id: string, next: UserStatus) => void } {
+export function sameAskFollowersOf(facts: Pick<StatusFacts, 'sameAskFollowers'>): { of: (holder: string) => string[]; moved: (written: Task) => void } {
   const base = facts.sameAskFollowers ?? new Map<string, readonly string[]>();
   const moved = new Map<string, string | undefined>();
   return {
@@ -1687,7 +1687,7 @@ export function sameAskFollowersOf(facts: Pick<StatusFacts, 'sameAskFollowers'>)
       if (!moved.size) return [...listed];
       return [...listed.filter((id) => !moved.has(id)), ...[...moved].flatMap(([id, to]) => (to === holder ? [id] : []))];
     },
-    moved: (id, next) => { moved.set(id, next.sameAsk?.id); },
+    moved: (written) => { moved.set(written.id, waitsBehind(written)); },
   };
 }
 
@@ -1763,7 +1763,7 @@ async function derivePass(
   /** A status was stored: with the experiment on, the tasks above it read it from the pass's own copy. Returns the one before. */
   const landed = (task: Task, next: UserStatus): UserStatus | undefined => {
     const prior = task.user_status;
-    if (facts.followWorkers) { task.user_status = next; followers.moved(task.id, next); }
+    if (facts.followWorkers) { task.user_status = next; followers.moved(task); }
     return prior;
   };
   /** One status written alone (updateTaskRaw), as a chunk that failed writes them. */
@@ -2216,6 +2216,8 @@ function onEvent(event: { name: string; data: unknown; source?: string; late?: t
       lane(d.task?.parent_task_id);
       // Thread ask pointers depend on linked task decisions, not only thread-file writes.
       if (typeof d.task?.id === 'string') ownerThreadsChanged(d.task.id, lane);
+      // Its cards go out of his sight or come back with its Threads, and its own status may not move: who waits behind one reads it again.
+      if (typeof d.task?.id === 'string') for (const id of foldedUnder.get(d.task.id) ?? []) lane(id);
       // letters_as_threads: a task whose thread holds a letter stopped keeping Threads or finished: the letter counts again.
       if (typeof d.task?.id === 'string' && lettersAsThreadsNow() && holdsLettersNow(d.task.id)) dropSlow('letters');
       return;

@@ -35,11 +35,21 @@ export interface BoardFacts {
   hasMain: boolean;
   /** The teammates index of the same-ask fold, per whether Threads are on, which widens it (same-ask-tree.ts relativeAsksTeammates). */
   teammates: (withThreads: boolean) => (task: Task) => Task[];
-  /** Task id -> the tasks whose stored status folds under it (`user_status.sameAsk.id`), in board order: they read its status again when it changes. */
+  /** Task id -> the tasks that wait behind it (waitsBehind), in board order: they read its status again when it changes. */
   sameAskFollowers: ReadonlyMap<string, readonly string[]>;
 }
 
 const closed = (t: Task): boolean => t.phase === 'COMPLETE' || t.status === 'done';
+
+/**
+ * The task (or letter) whose place `t` leaves its question to: the one its status folds under, else the one its report
+ * names, also while its status asks him itself because that place does not (2026-12-27: read from the status alone, a task
+ * whose card above came back in his sight went on asking beside it until the sweep). Pure.
+ */
+export function waitsBehind(t: Task): string | undefined {
+  if (closed(t)) return undefined;
+  return t.user_status?.sameAsk?.id ?? (t.status_report?.state === 'needs' ? t.status_report.decision_owner?.taskId : undefined);
+}
 
 /** The board's facts worked out from `everything`, `orgOn`: the org is enabled (org/org-enabled.ts). */
 export function buildBoardFacts(everything: readonly Task[], orgOn: boolean): BoardFacts {
@@ -69,7 +79,7 @@ export function buildBoardFacts(everything: readonly Task[], orgOn: boolean): Bo
   }
   const sameAskFollowers = new Map<string, string[]>();
   for (const t of everything) {
-    const holder = t.user_status?.sameAsk?.id;
+    const holder = waitsBehind(t);
     if (holder) (sameAskFollowers.get(holder) ?? sameAskFollowers.set(holder, []).get(holder)!).push(t.id);
   }
   const teammatesOf = new Map<boolean, (task: Task) => Task[]>();
