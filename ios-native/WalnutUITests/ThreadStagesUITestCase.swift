@@ -180,6 +180,8 @@ class ThreadStagesUITestCase: XCTestCase {
         private var reads = 0
         private var send: [String: Any]?
         private var acks: [String]?
+        /// Switches beside those the real server had on.
+        var also: [String: Any] = [:]
 
         init(_ name: String) throws {
             let lines = try ThreadDecisionStages.json.split(separator: "\n").map {
@@ -270,7 +272,7 @@ class ThreadStagesUITestCase: XCTestCase {
                     return (200, ["mode": "LIVE", "cloud": false, "version": "0.0.0-fixture", "serverTime": ISO8601DateFormatter().string(from: Date()),
                                   "capabilities": switches["capabilities"] ?? []] as [String: Any])
                 case ("GET", "/api/v1/config"):
-                    return (200, ["config": ["experimental": switches["experimental"] ?? [:]], "sendCapabilities": switches["sendCapabilities"] ?? []] as [String: Any])
+                    return (200, ["config": ["experimental": (switches["experimental"] as? [String: Any] ?? [:]).merging(also) { $1 }], "sendCapabilities": switches["sendCapabilities"] ?? []] as [String: Any])
                 case ("GET", "/api/v1/tasks"):
                     return (200, ["tasks": [row], "syncedAt": ISO8601DateFormatter().string(from: Date())] as [String: Any])
                 case ("GET", own):

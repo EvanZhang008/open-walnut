@@ -17,6 +17,10 @@ final class WalkData: @unchecked Sendable {
     /// One question of his in two messages, and one with a title alone.
     static let boatAbout = "Which day the small boat is free, and how many people and dogs it takes"
     static let boatWords = ["Is the small boat free in June?", "How many can sail on it?"], bikeWords = "Why does the blue bike skip gears?"
+    /// The lighter page's own: the long reply, and a card that comes while he looks.
+    static let essay = "th-7e0000d1", arrival = "th-7e0000d2"
+    static let essayTitle = "How each bed is watered", essayEnd = "That is all of it: nine beds, about an hour on a dry day."
+    static let arrivalTitle = "Deck chairs for the lawn"
     static let boatTitle = "Plan the boat trip in June", bikeTitle = "Blue bike skips gears"
     /// When they were merged: once for the run, as a server keeps it (a new time each read is another merge).
     static let mergedAt = (iso(340 - 30 * 6.5), iso(20))
@@ -69,7 +73,27 @@ final class WalkData: @unchecked Sendable {
     private var made = 0
     private var cards: [Card] = []
 
-    init() { cards = invented() }
+    /// The lighter page (`ThreadsLightUITests`): its switch is on, and beside the walk's cards stand a reply of about 900
+    /// words and a twelfth request on the long card. `only`: Threads take the chat's place; else they are a sheet over it,
+    /// off till the session's menu turns them on.
+    private let light: Bool, only: Bool
+    private var threadsOn: Bool
+
+    init(light: Bool = false, only: Bool = true) {
+        self.light = light
+        self.only = only
+        threadsOn = only
+        cards = invented()
+        if light { cards = lighter(cards) }
+    }
+
+    /// What waits for him: his decisions, and the replies he has not read.
+    var waits: (decide: Int, read: Int) {
+        locked {
+            let all = cards.filter { $0.closed == nil }.flatMap(\.asked).flatMap(\.replies)
+            return (all.filter(\.decides).count, all.filter { $0.acted == nil && !$0.decides }.count)
+        }
+    }
 
     private var away = false
     private var refused: [[String: Any]] = []
@@ -187,6 +211,24 @@ final class WalkData: @unchecked Sendable {
             return card
         }
         return [long, counter, table, chinese, boat, names] + others + [bike]
+    }
+
+    private func lighter(_ cards: [Card]) -> [Card] {
+        var out = cards
+        out[0].asked.insert(ask(12, 20, "Where does the rain barrel go?", say("A1", 18, "Under the left gutter, on four flat stones.", read: true)), at: 10)
+        let beds = ["north bed", "south bed", "herb corner", "berry row", "rose border", "vine wall", "seedling table", "compost edge", "pond side"]
+        var plan = ["Here is the whole watering plan, bed by bed, for a dry summer."]
+        for (i, bed) in beds.enumerated() {
+            plan.append("## \(i + 1). The \(bed)")
+            plan.append("Water the \(bed) early, before the sun reaches it, so the leaves are dry by noon and the soil keeps what it gets. In a dry week give it \(10 + i) litres every second day; after rain, wait until the top two fingers of soil are dry again. Watch the lowest leaves first: they hang before the others do, and one good watering in the evening brings them back by the morning.")
+            plan.append("- **Mulch:** \(3 + i % 3) centimetres of straw, kept a hand away from the stems.\n- **Hose:** the soaker, \(15 + i * 2) minutes, never the spray.\n- **Check:** lift the mulch once a week and look for slugs.")
+        }
+        plan.append(Self.essayEnd)
+        var beds5 = Card(id: Self.essay, title: "Watering plan", latest: "Nine beds, each its own rhythm", state: "answered",
+                         asked: [ask(1, 26, "How should each bed be watered this summer?", say("A1", 24, plan.joined(separator: "\n\n")))])
+        beds5.requests = [(asked: [0], title: Self.essayTitle, about: nil)]
+        out.insert(beds5, at: 1)
+        return out
     }
 
     /// The task's chat: a reply that ends with a thread's card line, which the phone leaves out.
@@ -314,7 +356,7 @@ final class WalkData: @unchecked Sendable {
             guard let c = cards.firstIndex(where: { $0.id == json["threadId"] as? String }), let text = json["text"] as? String else { return }
             let now = Self.iso(0), re = json["threadRe"] as? String
             var his = Asked(id: newID("tm"), at: now, text: text)
-            if re == nil, cards[c].state == "needs" {
+            if re == nil, cards[c].asked.contains(where: { $0.replies.contains(where: \.decides) }) {
                 each(c, { _, r in r.decides }) { $0.acted = (at: now, how: "choice") }
             } else {
                 his.req = (cards[c].asked.compactMap(\.req).max() ?? 0) + 1
@@ -352,14 +394,22 @@ final class WalkData: @unchecked Sendable {
         }
     }
 
+    /// A card of its own, new since he opened the page.
+    func fileNewCard() {
+        locked {
+            cards.insert(Card(id: Self.arrival, title: Self.arrivalTitle, latest: "Two are on sale", state: "answered",
+                              asked: [ask(1, 1, "Find two deck chairs.", say("A1", 0, "Two folding ones are on sale until Sunday, 35 each."))]), at: 0)
+        }
+    }
+
     // MARK: - The fixture
 
-    private static func taskRow() -> [String: Any] {
+    private func taskRow() -> [String: Any] {
         var row = ChatPlaceFixtureServer.taskRow(id: Self.taskID, title: "Weekend projects", phase: "IN_PROGRESS")
         row["session_ids"] = [Self.sessionID]
         row["session_id"] = Self.sessionID
-        row["threads_on"] = true
-        row["threads_only"] = true
+        row["threads_on"] = locked { threadsOn }
+        if only { row["threads_only"] = true }
         return row
     }
 
@@ -383,12 +433,15 @@ final class WalkData: @unchecked Sendable {
                     "threads_reply_is_card": true, "threads_reply_tag": true, "threads_one_matter": true,
                     "threads_card_boxes": true, "threads_ack_stays": true,
                     "threads_box_input": true, "threads_keys_below": true, "threads_feed_stable": true,
-                    "threads_conversation_status": true, "threads_ack_clear": true,
+                    "threads_conversation_status": true, "threads_ack_clear": true, "threads_phone_light": data.light,
                 ]], "sendCapabilities": ["thread-box-v1"]] as [String: Any])
             case ("GET", "/api/v1/tasks"):
-                return (200, ["tasks": [Self.taskRow()], "syncedAt": Self.iso(0)] as [String: Any])
+                return (200, ["tasks": [data.taskRow()], "syncedAt": Self.iso(0)] as [String: Any])
             case ("GET", task):
-                return (200, ["task": Self.taskRow()])
+                return (200, ["task": data.taskRow()])
+            case ("PATCH", task):
+                if let on = json["threads_on"] as? Bool { data.locked { data.threadsOn = on } }
+                return (200, ["task": data.taskRow()])
             case ("GET", "/api/v1/sessions/\(Self.sessionID)"):
                 return (200, ChatPlaceFixtureServer.sessionDetail(Self.sessionID, task: Self.taskID, title: "Weekend projects"))
             case ("GET", "\(task)/threads"):
