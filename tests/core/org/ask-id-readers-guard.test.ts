@@ -61,6 +61,7 @@ const READS: Readonly<Record<string, number>> = {
   'src/core/org/thread-status5.ts#statusItemsOf': 2,
   'src/core/org/thread-take-back.ts#sameAsking': 2,
   'src/core/org/thread-take-back.ts#decisionBack': 2,
+  'src/core/org/thread-repick.ts#pickOf': 2,
   'src/core/org/thread-repick.ts#pickNow': 3,
   'src/core/org/thread-requests-write.ts#actOnAsk': 2,
   'src/core/org/thread-requests-write.ts#openAsks': 3,
