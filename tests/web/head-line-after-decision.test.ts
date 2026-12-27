@@ -29,6 +29,18 @@ describe('the line under a card\'s title', () => {
     expect(line(thread(acted, { latest: undefined, latest_at: undefined, description: undefined })), 'never a title alone').toBe('Chose On Monday')
     expect(line(thread(acted, { state: 'needs', ask: 'Who opens the gate?' })), 'the next question is in its own box').toBe('Chose On Monday')
   })
+  it('says it of a choice stored before the thread kept which one: his message names it (2026-12-27: it read "Replied" once drawn anew)', () => {
+    const old = (words: string) => {
+      const t = thread({ how: 'choice', at: at(9) }, { status5: { ended: { 'rp-1': 'replied' } } }) as never as { messages: Array<{ replies?: object[] }> }
+      t.messages[0]!.replies = t.messages[0]!.replies!.map((r) => ({ ...r, options: ['On Monday', 'On Tuesday'] }))
+      t.messages.push({ id: 'm2', at: at(9), text: words, via: 'thread' } as never)
+      return t as never as Parameters<typeof endedOf>[0]
+    }
+    const says = (t: ReturnType<typeof old>) => endedWord(endedOf(t, 'rp-1', (t.messages[0] as never as { replies: never[] }).replies[0])!)
+    expect(says(old('On Monday'))).toBe('Replied (Chose On Monday)')
+    expect(line(old('On Monday') as never)).toBe('Chose On Monday')
+    expect(says(old('Let us ask the gardener first')), 'words that name none of them pick none').toBe('Replied')
+  })
   it('asks him nothing he has answered in his own words', () => {
     const acted = { how: 'reply', at: at(9), ended: true }
     expect(line(thread(acted))).toBe(ABOUT)

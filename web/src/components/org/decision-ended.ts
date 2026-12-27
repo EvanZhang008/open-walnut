@@ -7,6 +7,7 @@
  */
 import type { OrgThread } from '@/api/org-threads';
 import { asksNow } from '../../../../src/core/org/kept-served';
+import { pickLabelOf } from '../../../../src/core/org/thread-repick';
 import type { ThreadReply } from '../../../../src/core/org/thread-requests';
 import { isLost, type MayBeLost } from '../../../../src/core/org/thread-line-over';
 import { OPENER_KEY } from '../../../../src/core/org/thread-status5';
@@ -32,8 +33,11 @@ export function sameQuestion(r: ThreadReply, beside: readonly ThreadReply[]): Th
   return all;
 }
 
-/** The option he picked on the question `r`: as it keeps it, else as the same question put otherwise does. */
-export const pickKept = (r: ThreadReply, beside: readonly ThreadReply[]) => r.acted?.pick ?? sameQuestion(r, beside).find((x) => x.acted?.pick)?.acted?.pick;
+/** The option he picked on the question `r`: as it keeps it, else as the same question put otherwise does, else, for a choice from before a question kept one, as his message names it (2026-12-27: it read "Replied" once the page was drawn anew). */
+const pickedOn = (t: Pick<OrgThread, 'messages'>, r: ThreadReply, beside: readonly ThreadReply[]): string | undefined => {
+  const same = sameQuestion(r, beside);
+  return same.find((x) => x.acted?.pick)?.acted!.pick!.label ?? same.map((x) => pickLabelOf(x, t.messages)).find(Boolean);
+};
 
 /** How the message under `key` ended; undefined: it did not, it asked nothing, or the server does not say. `r`: its reply, when the caller has it. */
 export function endedOf(t: OrgThread & { status5?: object & { ended?: EndedMessages } }, key: string | undefined, r?: ThreadReply): Ended | undefined {
@@ -48,9 +52,9 @@ export function endedOf(t: OrgThread & { status5?: object & { ended?: EndedMessa
   const on = holdersOf(t).find((h) => (r ? h.replies?.includes(r) : h.replies?.some((x) => x.id === key)) || (h === t.opener && (key === OPENER_KEY || key === h.id)));
   const replies = on?.replies ?? [], asked = r ?? replies.find((x) => x.id === key);
   // Told of the first post itself: the question is that post, kept as a reply under it.
-  const pick = (asked && pickKept(asked, replies)) ?? (replies.some((x) => x.id === key) ? undefined : replies.find((x) => x.kind === 'ask' && !!x.acted?.pick)?.acted?.pick);
+  const pick = (asked && pickedOn(t, asked, replies)) ?? (replies.some((x) => x.id === key) ? undefined : replies.filter((x) => x.kind === 'ask').map((x) => pickLabelOf(x, t.messages)).find(Boolean));
   const same = asked ? sameQuestion(asked, replies) : replies, lost = same.some((x) => isLost(t, x)) ? (t as MayBeLost).lost!.word : undefined;
-  return { how, ...(asked && same.some((x) => x.at > asked.at) ? { reworded: true } : {}), ...(pick ? { pick: pick.label } : {}), ...(lost ? { lost } : {}) };
+  return { how, ...(asked && same.some((x) => x.at > asked.at) ? { reworded: true } : {}), ...(pick ? { pick } : {}), ...(lost ? { lost } : {}) };
 }
 
 /** What a question the agent took back says of it, whole: its word and the agent's own reason. */

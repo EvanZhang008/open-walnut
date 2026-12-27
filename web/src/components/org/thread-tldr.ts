@@ -20,6 +20,7 @@ import { descriptionOf, summaryIsMessage, type Described } from '../../../../src
 import { ELLIPSIS, FILLER, HELD_WORDS, fillerAround, same, tldrSaid, weight, wordsIn } from '../../../../src/core/org/title-said';
 import { freshLatest } from './thread-reply-card-model';
 import { lastDecided, lineOver } from '../../../../src/core/org/thread-line-over';
+import { pickLabelOf } from '../../../../src/core/org/thread-repick';
 import { choseWord } from './stay-words';
 import { ownDescriptionOf } from './thread-description';
 import type { WentWords } from '../../../../src/core/org/thread-went-words';
@@ -324,7 +325,7 @@ function chainLine(given: HeadThread, { ask, drawn = [], desc: drawnDesc }: Head
   const echoed = !!kept && wholeOf(kept, replies);
   if (kept && !echoed) return kept;
   // He has decided what that line asked: until the node writes the next, it says what he chose.
-  const decided = lastDecided(t), pick = decided?.acted?.pick?.label, chose = pick ? said(withoutCredentials(choseWord(pick))) : null;
+  const decided = lastDecided(t), pick = decided && pickLabelOf(decided, t.messages), chose = pick ? said(withoutCredentials(choseWord(pick))) : null;
   if (chose && lineOver(t)) return chose;
   const own = withoutCredentials((ask ?? (t.state === 'needs' ? t.ask : undefined)) ?? '').trim();
   const asked = own ? said(askLine(own)) : null;

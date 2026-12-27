@@ -23,7 +23,7 @@ import { decisionsAsked, sameDecisionExactly, threadWords } from './ask-alike.js
 import { certainAskId, holdsDecisionId, holdsDecisionIdCertainly, marksAskId, replyAsksDecision, wordsOnlyAskId } from './ask-id-words.js';
 import { decisionNamedIn, decisionReply, hisOwnMessage } from './thread-answer-facts.js';
 import { choicesOf } from './thread-ask-choices.js';
-import { optionOf, pickOf, waysRead } from './thread-repick.js';
+import { optionOf, pickLabelOf, waysRead } from './thread-repick.js';
 import { answeredByHim, decisionSettled, validReplies, type ThreadReply } from './thread-requests.js';
 import type { OrgThread, ThreadMessage } from './threads-model.js';
 import { asksDecision } from './undecided.js';
@@ -98,7 +98,7 @@ function kept(t: OrgThread, r: ThreadReply, asks: readonly ThreadReply[]): Answe
   const its = words(r);
   // A press on a report's card from before 2026-12-27 is filed as a plain reply with no pick, and an asking message may keep its
   // choices apart (choicesOf): the choice his words name, alone or with words of his under it, is his pick.
-  const pick = r.acted.pick?.label ?? pickOf(r, t.messages)?.label ?? optionOf(said, its.options, its.ask);
+  const pick = pickLabelOf(r, t.messages) ?? optionOf(said, its.options, its.ask);
   // His words stand on the card he wrote them on: another card his answer ended too keeps what he wrote under his pick, else has none to tell.
   const chose = said?.text?.trim() || (pick && r.acted.there?.words) || pick;
   // The agent said these words of his answer this very question (asked-answer.ts answeredWith names it on his message): one

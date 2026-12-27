@@ -98,6 +98,9 @@ export function pickOf(r: ThreadReply, messages: readonly Said[]): { label: stri
   return newest(picks(names)) ?? newest(picks(near));
 }
 
+/** The label of the option he picked on `r`: as the question keeps it, else, for a choice made before it kept one, as his message names it (pickOf). Pure. */
+export const pickLabelOf = (r: ThreadReply, messages: readonly unknown[] | undefined): string | undefined => r.acted?.pick?.label ?? pickOf(r, (messages ?? []) as readonly Said[])?.label;
+
 const holdersOf = (t: RepickThread) => [{ re: 'opener', replies: t.opener?.replies ?? [] }, ...t.messages.map((m) => ({ re: m.id, replies: m.replies ?? [] }))];
 
 /**
