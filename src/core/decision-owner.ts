@@ -6,6 +6,7 @@
  * Every kind of place in POINTER_KINDS has an end that reaches the task: a note, or its own ask back on
  * him (tests/e2e/ask-points-at-letter.test.ts fails for a kind with neither).
  */
+import { threadsOnNow } from './org/keeps-threads.js';
 import type { Task } from './types.js';
 import type { StatusReport, UserStatus } from './user-status.js';
 import { askKey, FOLDABLE_SOURCES } from './same-ask.js';
@@ -17,7 +18,6 @@ import { askThreadsServed } from './org/ask-threads.js';
 import { askedInstead, askedOnThrough, cardAsk, cardAsking, cardNow, cardPointed, cardStillAsks, cardsFor, goneOn, openCardsOf, pointerTo, pointsAtCard, type DecisionPointer, type PointedAsk } from './org/card-pointer.js';
 import { decisionOnThread, holderThreadsOf, type HolderThreads, type ThreadDecision } from './org/thread-held-decision.js';
 import { LETTER_REFUSALS, letterFor, letterIdOf, letterPointed, lettersOnCard, readPointedLetters, type LettersOf } from './sessions/letter-pointer.js';
-import { replyTagNow } from './org/reply-card-switch.js';
 import { mayBeTold } from './sessions/card-end.js';
 import { standingPassKnownOff } from './sessions/standing-asks.js';
 import { passReader } from './sessions/standing-reads.js';
@@ -246,7 +246,7 @@ export async function movedOwner(task: Task, all: readonly Task[]): Promise<Move
 export function followedPointer(ask: PointedAsk, all: readonly Task[]): DecisionPointer {
   const { thread, ...pointer } = pointerTo(ask);
   // A card's own time: what he wrote there while it was read is his reply to it.
-  return thread && (tasksByIdOf(all).get(ask.id)?.org_role || !replyTagNow()) ? { ...pointer, thread, ...(ask.since ? { at: ask.since } : {}) } : pointer;
+  return thread && (tasksByIdOf(all).get(ask.id)?.org_role || !threadsOnNow()) ? { ...pointer, thread, ...(ask.since ? { at: ask.since } : {}) } : pointer;
 }
 
 export function bindDecisionOwner(task: Task, report: StatusReport, all: readonly Task[], threadsOf?: HolderThreadsOf, lettersOf?: LettersOf): StatusReport | null {

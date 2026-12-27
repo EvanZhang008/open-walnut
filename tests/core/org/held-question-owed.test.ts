@@ -62,7 +62,7 @@ describe('M1: a held question is never filled while a newer message of his waits
     expect(mark).toBe(at(1))
     // The restart empties the memory; the session record keeps the mark (reply-turn-read.ts keepReadMark).
     resetReadMarks()
-    const turn = replyTurnOf('S1', {}, Date.parse(at(10)), { threadsReadAt: mark })
+    const turn = replyTurnOf('S1', Date.parse(at(10)), { threadsReadAt: mark })
     expect(turn.after).toBe(at(1))
     const [q1, q2] = thread(fileParts(g, `${GREEN}\n<walnut-card thread="${id}" state="answered"/>`, turn), id).messages
     expect(q2.answer?.text).toBe(GREEN)
@@ -73,7 +73,7 @@ describe('M1: a held question is never filled while a newer message of his waits
     const { f, id } = held()
     const g = askGate(f, id, 5)
     endTurnN(g, id, true)
-    const turn = replyTurnOf('S1', {}, Date.parse(at(10)))
+    const turn = replyTurnOf('S1', Date.parse(at(10)))
     const [q1, q2] = thread(fileParts(g, `${GREEN}\n<walnut-card thread="${id}" state="answered"/>`, turn), id).messages
     expect(q2.answer?.text).toBe(GREEN)
     expect(q1.answer?.text).toBe(HOLD)
@@ -84,7 +84,7 @@ describe('M1: a held question is never filled while a newer message of his waits
     const mark = endTurnN(f, id, false)
     const g = askGate(f, id, 8)
     resetReadMarks()
-    const turn = replyTurnOf('S1', {}, Date.parse(at(10)), { threadsReadAt: mark })
+    const turn = replyTurnOf('S1', Date.parse(at(10)), { threadsReadAt: mark })
     const [q1, q2] = thread(fileParts(g, `${GREEN}\n<walnut-card thread="${id}" state="answered"/>`, turn), id).messages
     expect(q2.answer?.text).toBe(GREEN)
     expect(q1.answer?.text).toBe(HOLD)

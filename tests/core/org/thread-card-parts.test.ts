@@ -10,16 +10,10 @@
  * Without the reply option the card reads as before. Seeded as the write side stores it, with the
  * switch in force so a follow-up's reading-nothing mark is read (review round 3, S3). Invented data.
  */
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { setReplyIsCard } from '../../../src/core/org/reply-is-card-switch'
-import { setReplyTag } from '../../../src/core/org/reply-card-switch'
-import { setOneMatter } from '../../../src/core/org/one-matter-switch'
+import { describe, expect, it } from 'vitest'
 import { cardView, hasThreadNews, sharedAnswers, unreactedAnswers, type ViewThread } from '../../../src/core/org/thread-view'
 import { ackAnswerOn } from '../../../src/core/org/thread-answer-ack'
 
-const inForce = (on: boolean) => { setReplyIsCard(on); setReplyTag(on); setOneMatter(on) }
-beforeEach(() => inForce(true))
-afterEach(() => inForce(false))
 const T0 = Date.UTC(2026, 11, 3, 9, 0)
 const at = (min: number) => new Date(T0 + min * 60_000).toISOString()
 type A = { text: string; at: string; part?: boolean; interim?: boolean }

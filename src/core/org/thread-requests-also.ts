@@ -11,7 +11,6 @@
 import type { CardTag } from '../../lib/card-tag.js';
 import { closesNow } from '../../lib/card-turn.js';
 import { replyPartText } from './reply-part.js';
-import { replyIsCardNow } from './reply-is-card-switch.js';
 import { saidOfLine } from './reply-said.js';
 import { waitsForAnswer } from './thread-answer-facts.js';
 import { answerMark, FIRST_ROUND, isPointerThread, isTold, requestKey, splitRequestKey, type RequestThread, type ThreadReply } from './thread-requests.js';
@@ -26,7 +25,7 @@ import { turnWritingNow } from './turn-wrote.js';
 import { keepAsWaited, unnamedAnswer, whichText } from './unnamed-answer.js';
 
 /** `at`: the turn's end. `filedAt`: the write's time. `newsOnly`: a done line's words are a result he has not read (card-line-below.ts saidThere). `readTo`: what the turn before this one had read (SaidLine.readTo). */
-interface AlsoWrite { at: string; filedAt: string; homes: () => RequestHomes; saidOn: boolean; turn: TurnWrite | null; newsOnly?: boolean; readTo?: string; unread?: Unread; unsure?: Unsure }
+interface AlsoWrite { at: string; filedAt: string; homes: () => RequestHomes; turn: TurnWrite | null; newsOnly?: boolean; readTo?: string; unread?: Unread; unsure?: Unsure }
 /** The threads where nothing says which of his lines the session took (reply-queued.ts queueUnsure). */
 type Unsure = (t: OrgThread) => boolean;
 /** His messages the turn had not read, beside those the store knows of (thread-requests-edit.ts unreadByNode): still in the session's queue. */
@@ -95,7 +94,7 @@ export function withAlso(t: OrgThread, also: readonly CardTag[], own: CardTag | 
     const byEnd = (keys: ReadonlySet<string>) => e.msgs.flatMap((m, i) => (m.req !== undefined && keys.has(requestKey(m.req, m.reqNode)) && m.at <= w.at && !unreadByNode(m) ? [i] : []));
     // The reply hangs on his newest message there the turn could have read.
     const to = byEnd(new Set([key])).at(-1);
-    fileOne(head, e.round(key, FIRST_ROUND), { ...ev, ...(to !== undefined && to !== head.last() ? { to } : {}) }, w.filedAt, w.saidOn, () => []);
+    fileOne(head, e.round(key, FIRST_ROUND), { ...ev, ...(to !== undefined && to !== head.last() ? { to } : {}) }, w.filedAt, true, () => []);
     const now = e.head(key)!.replies().filter((r) => r.at === w.at && r.text === text).at(-1);
     if (now) { filed.push({ key, name: now.name, named: !!place }); taken.add(`${key} ${now.name}`); last.set(key, text); }
     if (said.kind !== 'answer' || ev.noAnswer) continue;
@@ -178,7 +177,7 @@ export async function writeAlso(node: string, cards: readonly CardTag[], at: str
       if (!t) return { file: cur, out: undefined };
       if (t.closed && !last) { closed.push(c); return { file: cur, out: undefined }; }
       const { also, ...own } = c;
-      const got = withAlso(t, also ?? [], own.state === 'needs' || own.merge || closesNow(own) ? null : own, { at, filedAt: new Date().toISOString(), homes: () => requestHomes(cur.threads), saidOn: replyIsCardNow(), turn, ...how });
+      const got = withAlso(t, also ?? [], own.state === 'needs' || own.merge || closesNow(own) ? null : own, { at, filedAt: new Date().toISOString(), homes: () => requestHomes(cur.threads), turn, ...how });
       out.said.push(...got.refused);
       if (!also && standsThere(got.t, c, { since })) stored.add(c.thread);
       if (got.t === t) return { file: cur, out: undefined };

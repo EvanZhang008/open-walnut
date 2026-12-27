@@ -40,13 +40,12 @@ const DERIVE = code(read('src/core/session-hooks/derive/session.ts'))
 
 /** Each term of the settle's own condition, and why an end it is false for leaves no mark behind. */
 const SETTLE_TERMS: Record<string, string> = {
-  asks: 'a task the status question asks no threads of writes no card lines, so no thread of his is marked there (forNowMark needs the card lines on)',
   '!outrun': 'an end older than one already written: the newer end ran the settle, after it read the same messages',
 }
 /** Each early return of the one entry, and why that end leaves no mark behind. */
 const RETURNS: Record<string, string> = {
   'if (!task || !sessionId) return Promise.resolve(undefined);': 'no task\'s turn: no thread of a task is marked by it',
-  'if (!notes && !asks) return Promise.resolve(undefined);': 'a task that keeps no Threads: no thread is filed there, so none is marked',
+  'return Promise.resolve(undefined);': 'a task that keeps no Threads: no thread is filed there, so none is marked',
 }
 /** The ends the derivation hands to no filing hook (derive/session.ts), and why the mark does not outlive them. */
 const NO_HOOK: Record<string, string> = {

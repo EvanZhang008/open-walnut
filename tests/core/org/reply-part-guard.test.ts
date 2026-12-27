@@ -135,7 +135,7 @@ describe('class guard: a line\'s words become a description only through the rep
 
   it('every op and route that writes a description from a caller is named', () => {
     expect(opWritersSet()).toEqual(Object.keys(OP_WRITERS).sort())
-    expect(body(read(`${ORG}/reply-card.ts`), 'cardLines')).toMatch(/const opLatest = opWrote && part\?\.part \? opSummaryAsLatest\(t\) : undefined;/)
+    expect(body(read(`${ORG}/reply-card.ts`), 'cardLines')).toMatch(/const opLatest = opWrote && part\.part \? opSummaryAsLatest\(t\) : undefined;/)
   })
 
   it('every place a line\'s words go into a line is named, and none named is gone', () => {
@@ -149,10 +149,10 @@ describe('class guard: a line\'s words become a description only through the rep
     const card = body(read(`${ORG}/reply-card.ts`), 'cardLines')
     // The turn's one read of his messages there (hisInTurn), read once and handed to partWords (it also marks answeredNone).
     expect(card).toMatch(/const his = hisInTurn\(t, turn, /)
-    expect(card).toMatch(/replyIsCardNow\(\) \? partWords\(c, his, /)
-    expect(card).toMatch(/const progress = part \? part\.progress/)
+    expect(card).toMatch(/const read = partWords\(c, his, /)
+    expect(card).toMatch(/const progress = part\.progress/)
     const plan = body(read(`${SESSIONS}/status-thread-line.ts`), 'planThreadWrites')
-    expect(plan).toMatch(/replyIsCard && side && found \? statusLineWords\(given\)/)
+    expect(plan).toMatch(/side && found \? statusLineWords\(given\)/)
     expect(plan.indexOf('statusLineWords(')).toBeLessThan(plan.indexOf('lineOutcome('))
     const patch = body(read(`${SESSIONS}/status-thread-line.ts`), 'linePatch')
     // The chat reply itself is never composed above a result.

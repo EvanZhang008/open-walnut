@@ -21,7 +21,7 @@
  */
 import type { OrgThread } from './threads-model.js';
 import type { Described } from './thread-reply-view.js';
-import { descriptionNow } from './reply-is-card-switch.js';
+import { descriptionOf } from './thread-reply-view.js';
 import { firstSentenceLatest } from '../../lib/thread-latest.js';
 import type { SessionRecord } from '../types.js';
 import { latestEnd, turnBegan } from '../sessions/turn-ends.js';
@@ -56,8 +56,8 @@ export function answerBound(sid: string, rec: Pick<SessionRecord, 'turnEnds'> | 
 
 /** A line that says what the op left standing: its state, and its words if it gives any (`waiting` is pending). Pure. */
 export function saysWhatStands(t: Pick<OrgThread, 'state'> & Described, state: string, words: string | undefined): boolean {
-  // A long reply's part reads as the same words as the whole it stands as while the switch is in force (reply-is-card-switch.ts descriptionNow).
-  return (state === 'waiting' ? 'pending' : state) === t.state && (!words || words === descriptionNow(t));
+  // A long reply's part reads as the same words as the whole it stands as (thread-reply-view.ts descriptionOf).
+  return (state === 'waiting' ? 'pending' : state) === t.state && (!words || words === descriptionOf(t));
 }
 
 /**
@@ -106,7 +106,7 @@ export async function writeStaysUp(taskId: string, stays: readonly StaysUp[]): P
 
 /**
  * The summary the session's own thread_update wrote this turn, as the short line beside the reply's
- * part (threads_reply_is_card, review round 2, S5): its first sentence, cut to the latest line's
+ * part (review round 2, S5): its first sentence, cut to the latest line's
  * width (lib/thread-latest.ts). Pure.
  */
 export function opSummaryAsLatest(t: Pick<OrgThread, 'reply'>): string | undefined {

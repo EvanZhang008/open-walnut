@@ -121,6 +121,13 @@ describe('every sentence of the reminder has a row', () => {
   const end = start + bodyOf(src.slice(start), 'threadRecheckBody').length
   const lines = sourceLiterals(src).filter((l) => l.start > start && l.start < end && l.quote === '`' && l.body.startsWith('- ${t.id}'))
 
+  it('each sentence of threadRecheckBody matches exactly one row, and each row one sentence', () => {
+    expect(lines.length).toBeGreaterThan(0)
+    expect(lines.length).toBe(Object.keys(SENTENCES).length)
+    for (const l of lines) expect(Object.keys(SENTENCES).filter((k) => l.body.includes(k)), l.body).toHaveLength(1)
+    for (const k of Object.keys(SENTENCES)) expect(lines.filter((l) => l.body.includes(k)), k).toHaveLength(1)
+  })
+
   const now = Date.parse(day(12, 0))
   const base: ThreadOverdue = { why: 'reply', since: day(9, 0), dueAt: day(9, 30), showAt: day(10, 0), unanswered: false, hisAt: day(9, 0) }
   for (const [words, row] of Object.entries(SENTENCES)) {

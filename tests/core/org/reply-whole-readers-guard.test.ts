@@ -71,21 +71,19 @@ describe('a reply whole is read only through descriptionOf', () => {
     expect(route.match(/\breplyWhole\b/g)?.length).toBe(3)
     expect(route).toMatch(/\.\.\.withoutWhole\(t\),/)
     expect(route.match(/\(answerMax === undefined \? t : withoutWhole\(t\)\)/g)?.length).toBe(2)
-    // The readers named in the design: the card view, the line pipeline's compares (only while the switch is in force).
+    // The readers named in the design: the card view, the line pipeline's compares.
     for (const [f, re] of [
       ['src/core/org/thread-reply-view.ts', /const stored = descriptionOf\(t\)/],
-      ['src/core/org/reply-card-op.ts', /words === descriptionNow\(t\)/],
-      ['src/core/sessions/status-thread-line.ts', /const stands = \(t \? descriptionNow\(t\) : undefined\) \?\? ''/],
-      ['src/core/sessions/status-thread-line.ts', /\(descriptionNow\(t\) \?\? ''\)\.trim\(\) === reply\.trim\(\)/],
+      ['src/core/org/reply-card-op.ts', /words === descriptionOf\(t\)/],
+      ['src/core/sessions/status-thread-line.ts', /const stands = \(t \? descriptionOf\(t\) : undefined\) \?\? ''/],
+      ['src/core/sessions/status-thread-line.ts', /\(descriptionOf\(t\) \?\? ''\)\.trim\(\) === reply\.trim\(\)/],
       ['src/core/org/threads-model.ts', /const desc = descriptionOf\(cur\);[\s\S]{0,400}if \(opts\.noteMade \|\| \(!same && \(whole \? full !== desc : text !== cur\.reply\)\)\) \{/],
     ] as const) expect(code(f), f).toMatch(re)
   })
 })
 
 /**
- * Every call of the two readers (review round 1, S7): descriptionOf, the description whole, and
- * descriptionNow, the same only while the switch is in force (else `reply` alone, as before the
- * experiment). A new caller fails until it is listed with why: a reader that hands the whole to a
+ * Every call of descriptionOf, the description whole (review round 1, S7). A new caller fails until it is listed with why: a reader that hands the whole to a
  * small model, an agent's answer or a push would grow it eight times.
  */
 const CALLERS: Record<string, [number, string]> = {
@@ -95,17 +93,16 @@ const CALLERS: Record<string, [number, string]> = {
   'src/core/org/thread-one-body.ts descriptionOf': [3, 'the opening write\'s one message, and whether a later write asks it in other words: compared on the server and never handed on'],
   'src/core/org/thread-answered-readable.ts descriptionOf': [1, 'whether a card holds something to read: never answered with nothing to read (its description whole, or an answer)'],
   'src/core/human-inbox/sign-in-card.ts descriptionOf': [1, 'the sign-in card: whether it says today\'s sign-ins already, so a list longer than `reply` holds is not written again at each look'],
-  'src/core/org/thread-requests.ts descriptionOf': [1, 'threads_requests: a decision from before numbers read as its ask reply, the words the card shows for it'],
-  'src/core/org/thread-requests-write.ts descriptionOf': [2, 'threads_requests: the summaries of the threads a merge or split moved messages between, so a carried note is no new reply; and whether the summary he read says the answer he replied to (saidIn)'],
-  'src/core/org/thread-requests-replies.ts descriptionOf': [7, 'threads_requests: the summary filed as a reply (its words, and whether a write changed them; one no message says, fileSummary), the unread words a write took off the card (replacedWords), the words of the cards a merge made one (fileMergedWords), the card a carried note\'s words are found on, for its time and its session, and a decision\'s words as its ask reply, capped like an answer'],
+  'src/core/org/thread-requests.ts descriptionOf': [1, 'a decision from before numbers read as its ask reply, the words the card shows for it'],
+  'src/core/org/thread-requests-write.ts descriptionOf': [2, 'the summaries of the threads a merge or split moved messages between, so a carried note is no new reply; and whether the summary he read says the answer he replied to (saidIn)'],
+  'src/core/org/thread-requests-replies.ts descriptionOf': [7, 'the summary filed as a reply (its words, and whether a write changed them; one no message says, fileSummary), the unread words a write took off the card (replacedWords), the words of the cards a merge made one (fileMergedWords), the card a carried note\'s words are found on, for its time and its session, and a decision\'s words as its ask reply, capped like an answer'],
   'src/core/org/thread-reply-view.ts descriptionOf': [6, 'reportSaidOn: whether the description is still the one made with the report\'s part, by its digest; ownWordsOf: the card\'s own words of it; replyDescription: the card view\'s description (cardView with the reply option); summaryHost: which answer the description is, compared whole; summaryIsMessage: whether it is a message filed again, compared whole, for the head line only; withoutCarriedNote: whether a whole is kept beside the summary, then its note stays'],
-  'src/core/org/reply-is-card-switch.ts descriptionOf': [1, 'descriptionNow itself'],
   'src/core/org/thread-card-boxes.ts descriptionOf': [2, 'a boxed card\'s read update and its decision\'s question, and whether the summary already says the earlier note (historyOf): the description\'s head (splitEarlier), as the card view reads it'],
   'src/core/org/threads-model.ts descriptionOf': [2, 'a part compares with the whole it would replace, and any write with the summary\'s own words less its note; and a summary that answers his message fills it whole (updateThread)'],
-  'src/core/sessions/status-thread-line.ts descriptionNow': [3, 'newWords, the settled onCard compare and same: the line pipeline\'s compares'],
-  'src/core/org/reply-card-op.ts descriptionNow': [1, 'saysWhatStands: a line that says what the op left standing'],
-  'src/core/org/reply-card-decision.ts descriptionNow': [4, 'asksStanding, standingNews and askedAgainWhole: the decision that stands, or that he wrote on, whole, beside what a line asking it again says; giveLineQuestion: whether the line\'s question names another order, review or link than the description he reads under it'],
-  'src/core/org/card-whole.ts descriptionNow': [1, 'the card check reads the summary the card draws (threadFace): while the switch is in force a part kept whole beside its head is read whole, never the head cut short; handed only to the fast model in the card read, which reads at most FACE_MAX'],
+  'src/core/sessions/status-thread-line.ts descriptionOf': [3, 'newWords, the settled onCard compare and same: the line pipeline\'s compares'],
+  'src/core/org/reply-card-op.ts descriptionOf': [1, 'saysWhatStands: a line that says what the op left standing'],
+  'src/core/org/reply-card-decision.ts descriptionOf': [4, 'asksStanding, standingNews and askedAgainWhole: the decision that stands, or that he wrote on, whole, beside what a line asking it again says; giveLineQuestion: whether the line\'s question names another order, review or link than the description he reads under it'],
+  'src/core/org/card-whole.ts descriptionOf': [1, 'the card check reads the summary the card draws (threadFace): a part kept whole beside its head is read whole, never the head cut short; handed only to the fast model in the card read, which reads at most FACE_MAX'],
   'src/core/org/choice-reads.ts descriptionOf': [1, 'the decision\'s own words when no unread entry holds them (decisionWordsOf): the description\'s head, the one pick the card and the server\'s read of his choice share'],
   'src/core/org/thread-box-follow-up.ts descriptionOf': [1, 'the few words of the summary box a box\'s Follow up follows, for the node\'s note (boxQuestionOf, cut)'],
   'src/core/org/thread-done-marks.ts descriptionOf': [1, 'whether the description is the words the node said are not for him (done), so its read mark goes with them'],
@@ -132,16 +129,14 @@ const ROW_SPREADS: Array<[RegExp, string]> = [
 ]
 
 describe('the readers of the description are listed, and no answer carries the whole by a spread', () => {
-  it('every call of descriptionOf and descriptionNow is listed with how many and why', () => {
+  it('every call of descriptionOf is listed with how many and why', () => {
     const found: Record<string, number> = {}
     for (const f of [...walk('src'), ...walk('web/src')]) {
       const c = code(f)
       // A function of its own of the same name (ops/arg-hints.ts reads a schema's description) is not this one.
-      if (!/thread-reply-view|reply-is-card-switch|@open-walnut\/thread-view/.test(c) && !f.endsWith('thread-reply-view.ts')) continue
-      for (const name of ['descriptionOf', 'descriptionNow']) {
-        const n = [...c.matchAll(new RegExp(`(?<!function |const )\\b${name}\\(`, 'g'))].length
-        if (n) found[`${f} ${name}`] = n
-      }
+      if (!/thread-reply-view|@open-walnut\/thread-view/.test(c) && !f.endsWith('thread-reply-view.ts')) continue
+      const n = [...c.matchAll(/(?<!function |const )\bdescriptionOf\(/g)].length
+      if (n) found[`${f} descriptionOf`] = n
     }
     expect(found, 'a new reader of the description: list it in CALLERS with why').toEqual(Object.fromEntries(Object.entries(CALLERS).map(([k, [n]]) => [k, n])))
   })

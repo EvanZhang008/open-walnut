@@ -44,7 +44,7 @@ import { log } from '../../logging/index.js'
 import { body, header, param, resolveTask, RouteError } from './board-v1.js'
 import { sendV1Error as sendError } from './v1-control-relay.js'
 import { sendOwnAnswer } from '../middleware/coded-refusal-answer.js'
-import { BRIEF_OFF_KEPT_NOTE, BRIEF_OFF_NOTE, briefOffNote, briefOffOn } from '../../core/org/brief-off.js'
+import { BRIEF_OFF_NOTE, briefOffOn } from '../../core/org/brief-off.js'
 
 export const briefV1Router = Router()
 
@@ -158,11 +158,11 @@ interface BriefOff { on: boolean; note: string }
 
 /** The switch brief_off and its note by this server's own config. */
 async function briefOffHere(): Promise<BriefOff> {
-  return { on: await briefOffOn(), note: briefOffNote() }
+  return { on: await briefOffOn(), note: BRIEF_OFF_NOTE }
 }
 
 /**
- * The switch brief_off and its note (which follows threads_kept_by_walnut) as the Mac has them: its
+ * The switch brief_off and its note as the Mac has them: its
  * own config, or on a replica its copy of the Mac's settings, the one source a GET and a PUT both
  * read. Null: a replica that keeps no such copy.
  */
@@ -172,7 +172,7 @@ async function briefOffAtMac(): Promise<BriefOff | null> {
   const mac = await readConfigCopy().catch(() => null)
   if (!mac) return null
   const flags = mac.experimental as Parameters<typeof experimentalEnabled>[0]
-  return { on: experimentalEnabled(flags, 'brief_off'), note: experimentalEnabled(flags, 'threads_kept_by_walnut') ? BRIEF_OFF_KEPT_NOTE : BRIEF_OFF_NOTE }
+  return { on: experimentalEnabled(flags, 'brief_off'), note: BRIEF_OFF_NOTE }
 }
 
 briefV1Router.put('/tasks/:id/brief', route(async (req, res) => {

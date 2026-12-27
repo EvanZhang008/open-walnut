@@ -14,20 +14,12 @@ export type ThreadLineState = typeof THREAD_LINE_STATES[number];
  */
 export interface StatusThreadLine {
   id: string; title: string; state: ThreadLineState; progress?: string; upTo?: string; hisAt?: string;
-  /** threads_reply_is_card: `progress` is the session's chat reply itself, the description whole (org/reply-part.ts): never judged as a summary, never composed above a result. */
+  /** `progress` is the session's chat reply itself, the description whole (org/reply-part.ts): never judged as a summary, never composed above a result. */
   part?: true;
   /** The line said update: a working line whose words are news for him (lib/card-tag.ts), never only how the work goes. */
   update?: true;
-  /** threads_reply_is_card: the card's one line of what is newest (org/thread-latest-write.ts). */
+  /** The card's one line of what is newest (org/thread-latest-write.ts). */
   latest?: string;
-  /**
-   * A reply's card line with no words of its own whose turn answered a message of his there with the
-   * node's words, which the answers job files under that message after this write (org/thread-answers.ts):
-   * the line is not nothing_to_read (readablePlan). Set only by the card turn-end door (org/reply-card.ts cardLines,
-   * its `said`: a message of the turn has words beside its card lines, threads_reply_is_card off; on, a line's part
-   * is its words, filed by reply-part-answers.ts, and a line with none has none).
-   */
-  filed?: true;
   /**
    * The Done check read this line's words as only handing the work on or holding it (org/done-has-result.ts
    * kind `handed`): its verdict wins, so the words are holding words (readablePlan), never the description

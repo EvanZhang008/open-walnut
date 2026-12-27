@@ -1,6 +1,6 @@
 /**
- * The thread Walnut opened for his chat message, still unplaced (experiment threads_one_matter,
- * thread-one-matter.ts), is placed by the turn that answers it, and only by the session's own word
+ * The thread Walnut opened for his chat message, still unplaced
+ * (thread-one-matter.ts), is placed by the turn that answers it, and only by the session's own word
  * (2026-12-19: the agent alone files his messages; once a Stop hold and a model judge placed such a
  * thread when the session did not, and both are gone):
  *
@@ -23,7 +23,7 @@
  * runs here.
  */
 import { log } from '../../logging/index.js';
-import { keptApartPair, oneMatterNow, waitsOnHisDecision } from './thread-one-matter.js';
+import { keptApartPair, waitsOnHisDecision } from './thread-one-matter.js';
 export { forNowMark, keptApartPair } from './thread-one-matter.js';
 import { cardReadNow } from './card-read-now.js';
 import { proposalOf, proposeJoin, settleProposals } from './thread-for-now-propose.js';
@@ -159,26 +159,19 @@ export function unreadByTurn(t: Pick<OrgThread, 'messages'>, turn: Pick<ReplyTur
  * the mark. A chat-only thread is the turn's lines' to open, join or leave as chat (thread-chat-first.ts).
  * A mark from an earlier turn goes. One whose messages this end never read (still queued, or filed
  * after it) keeps its mark for the turn that reads them. Any other is a card already (a write of the
- * node's made it one: thread-chat-only-write.ts): its mark goes. No judge reads any. Never throws;
- * with the switch off, only the marks left from when it was on go.
+ * node's made it one: thread-chat-only-write.ts): its mark goes. No judge reads any. Never throws.
  */
 export async function settleForNow(input: ForNowTurn): Promise<void> {
   try {
-    const [store, { turnLinesNow }, { turnReplyTexts }, { replyIsCardNow }, { readTurnBlocks }] = await Promise.all([import('./threads-store.js'), import('./reply-card-decision.js'), import('../../lib/card-turn.js'), import('./reply-is-card-switch.js'), import('../../lib/card-turn-blocks.js')]);
+    const [store, { turnLinesNow }, { turnReplyTexts }, { readTurnBlocks }] = await Promise.all([import('./threads-store.js'), import('./reply-card-decision.js'), import('../../lib/card-turn.js'), import('../../lib/card-turn-blocks.js')]);
     const file = await store.readThreads(input.taskId);
-    // Switched off with marks still on: they go, so the line under his message is drawn again (web hidden-card-lines-model.ts filedRow).
-    if (!oneMatterNow()) {
-      const left = file.threads.filter((t) => t.forNow).map((t) => t.id);
-      if (left.length) await writeMarks(input.taskId, left, new Map());
-      return;
-    }
     // Every message of the turn, oldest first: the reply a Stop check held, then its answer. Each message's
     // lines name their threads as they are now (a merged id names the thread it is under), message by
     // message: one list over the whole turn would keep only the last line per thread and lose an earlier reason.
-    // Read as the turn end's write reads them (reply-card.ts applyReplyCards: with threads_reply_is_card a line counts
+    // Read as the turn end's write reads them (reply-card.ts applyReplyCards: a line counts
     // wherever it stands, by pairs), and the Stop check's lines that write took (`held`) first: never fewer lines than
     // the store wrote (2026-12-17 QA: a line with words after it was written, read here by the tail rule as none, and his follow-up was kept as chat).
-    const reads = [...(input.held?.length ? [{ cards: [...input.held] }] : []), ...readTurnBlocks(turnReplyTexts(input, true), cardReadNow(replyIsCardNow())).reads];
+    const reads = [...(input.held?.length ? [{ cards: [...input.held] }] : []), ...readTurnBlocks(turnReplyTexts(input), cardReadNow()).reads];
     const now = turnLinesNow(file, reads).flatMap((r) => r.cards);
     const row = (provisional: string, more: Record<string, unknown>) => log.task.info('one matter: placed', { taskId: input.taskId, provisional, stopRan: input.stopRan, ...more });
     // The node's apart on a thread Walnut placed under a parent once its mark had gone takes that placement off too,

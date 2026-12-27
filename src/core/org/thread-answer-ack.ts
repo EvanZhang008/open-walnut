@@ -1,5 +1,5 @@
 /**
- * He acknowledged one answer on a card (experiment threads_reply_is_card, phase 2): the thread's
+ * He acknowledged one answer on a card (phase 2): the thread's
  * `ack_answer: "<tm id>"`. The exchange that message belongs to reads as of now (`readAt` on its
  * messages), so its entry leaves the card's body for the conversation's Earlier fold and every
  * other entry stays (thread-card-entries.ts). The one rule for it: the store (threads-store.ts
@@ -347,10 +347,9 @@ export interface AckPlan { seen: AckSeen[]; fields: AckFields; closes: boolean; 
  * store reads the card before the lock to know whether the press is the card's close (that picks the
  * close's own path), and decides again here from the card as it is now: an answer or a message of
  * his that came in between changes it (review of 2026-12-06). A close that no longer holds goes back
- * to the answers named, read only; a card that still owes him an answer goes back to working
- * (`owedToWork`: threads_reply_is_card in force). `closes`: the press is still the card's close. Pure.
+ * to the answers named, read only; a card that still owes him an answer goes back to working. `closes`: the press is still the card's close. Pure.
  */
-export function ackPatchNow<P extends AckFields & { close?: string; state?: string }>(t: (ViewThread & { state?: string; closed?: unknown }) | undefined, shared: ReadonlySet<string>, rest: P, plan: AckPlan, at: string, owedToWork: boolean): { patch: P; closes: boolean } {
+export function ackPatchNow<P extends AckFields & { close?: string; state?: string }>(t: (ViewThread & { state?: string; closed?: unknown }) | undefined, shared: ReadonlySet<string>, rest: P, plan: AckPlan, at: string): { patch: P; closes: boolean } {
   if (!t || t.closed) return { patch: rest, closes: plan.closes };
   if (plan.closes && plan.leaves?.(t)) { const { close: _close, ...r } = rest; return { patch: { ...r, ...plan.fields } as P, closes: false }; }
   const acked = ackAnswersOn(t, plan.seen, at, shared, plan.own);
@@ -359,7 +358,7 @@ export function ackPatchNow<P extends AckFields & { close?: string; state?: stri
   const closes = plan.closes && ackClosesCard(t, acked);
   let patch = rest;
   if (plan.closes && !closes) { const { close: _c, ...r } = rest; patch = { ...r, ...plan.fields } as P; }
-  const owed = owedToWork && !closes && !patch.close && patch.state === undefined ? ackOwedState(t, acked, shared) : undefined;
+  const owed = !closes && !patch.close && patch.state === undefined ? ackOwedState(t, acked, shared) : undefined;
   return { patch: owed ? { ...patch, state: owed } : patch, closes };
 }
 
@@ -395,7 +394,7 @@ export function ackOwedState(t: ViewThread & { state?: string; closed?: unknown 
 
 /**
  * His Acknowledge of the whole card (`close: "acked"`) when the card still owes him an answer
- * (owesHim: a question of his on holding words, threads_reply_is_card, review round 3, M3; or with
+ * (owesHim: a question of his on holding words, review round 3, M3; or with
  * none yet, 2026-12-06): the answers the card draws, as it draws them (each entry's message and
  * time), so they are read and the card stays open, the question owed. Null when it owes him nothing
  * (the close goes on as before); empty when the card draws no answer of his to read. Pure.
@@ -417,7 +416,7 @@ export function cardCloseNow<P extends AckFields & { close?: string; state?: str
   const { close: _c, ...open } = rest;
   if (!seen.length) return { patch: { ...open, ...(t.state === 'answered' && rest.state === undefined ? { state: 'working' } : {}) } as P, closes: false };
   const fields = { ack_answers: [...(rest.ack_answers ?? []), ...seen] };
-  return ackPatchNow(t, shared, { ...open, ...fields } as P, { seen: fields.ack_answers, fields, closes: false }, at, true);
+  return ackPatchNow(t, shared, { ...open, ...fields } as P, { seen: fields.ack_answers, fields, closes: false }, at);
 }
 
 /** The answers `card` draws, as it draws them (each entry's message and time): what his Acknowledge of the whole card reads. Pure. */

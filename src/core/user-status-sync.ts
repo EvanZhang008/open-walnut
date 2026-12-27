@@ -48,7 +48,6 @@ import { wakesTask, wakeWordsOf } from './routines/routine-wake-target.js';
 import { isExternalImportTask, isProgramRunTask, type Task } from './types.js';
 import type { ThreadCounts } from './org/thread-view.js';
 import { holderThreadsOf, holdsOnThread, repliedOnThread, threadRelatives, type HolderThreads } from './org/thread-held-decision.js';
-import { replyTagNow } from './org/reply-card-switch.js';
 import type { OutlivingSource } from './sessions/outliving-work.js';
 import { snoozedUntil } from './snooze.js';
 import { isQuietTurn } from './sessions/quiet-turn.js';
@@ -56,7 +55,7 @@ import { workspaceHoldAsk } from './workspaces/decisions.js';
 import { orgEnabledCached } from './org/org-enabled.js';
 import { decisionAnswered } from './human-inbox/open-decision.js';
 import { allEndedAtMs, ownWorkInFlight, sessionWorkEndedAtMs, triggerWatchesOwnWork } from './task-wait-wake.js';
-import { askThreadsNow, keepsThreads, threadsForEveryTask } from './org/keeps-threads.js';
+import { askThreadsNow, keepsThreads, threadsForEveryTask, threadsOnNow } from './org/keeps-threads.js';
 import { askPlacesOf, holdsAskThreadsOnly, setAskThreadsSwitch, standingAskId } from './org/ask-threads.js';
 import { heldLetterIds, holdsLettersNow, isLetterThread, lettersAsThreadsNow } from './human-inbox/letter-threads.js';
 import { briefOffNow, setBriefOff } from './org/brief-off.js';
@@ -222,7 +221,7 @@ export interface StatusFacts {
   undelivered?: Map<string, { reason: string; at: string }>;
   /** Main, a lead or a task with Threads on -> what its Threads hold for the user (org/thread-groups.ts threadCounts). */
   threads?: Map<string, ThreadCounts>;
-  /** threads_reply_tag: what a fold's holder's threads carry (org/thread-held-decision.ts; readFoldEvidence). */
+  /** What a fold's holder's threads carry (org/thread-held-decision.ts; readFoldEvidence). */
   holderThreads?: Map<string, HolderThreads>;
   /** The letters pointers name (sessions/letter-pointer.ts; readFoldEvidence). */
   pointedLetters?: LettersOf;
@@ -1126,9 +1125,9 @@ export function completeStatusFacts(facts: StatusFacts, everything: readonly Tas
   facts.board = snapshot ? everything : undefined;
   facts.tasksById = !snapshot ? new Map(everything.map((t) => [t.id, t] as const))
     : overlay.size ? layeredTasksById(tasksByIdOf(everything), overlay) : tasksByIdOf(everything);
-  // threads_reply_tag: a decision a needs thread of a teammate carries is a fold target too (org/thread-held-decision.ts).
-  const mates = board.teammates(replyTagNow());
-  facts.relativeAsks = relativeAsksOver(overlay.size ? (t) => mates(t).map(seen) : mates, replyTagNow() ? (t) => threadRelatives(t, facts.holderThreads?.get(t.id)) : undefined);
+  // A decision a needs thread of a teammate carries is a fold target too (org/thread-held-decision.ts).
+  const mates = board.teammates(threadsOnNow());
+  facts.relativeAsks = relativeAsksOver(overlay.size ? (t) => mates(t).map(seen) : mates, (t) => threadRelatives(t, facts.holderThreads?.get(t.id)));
   facts.matter = board.matter;
   facts.shownAsks = overlay.size ? board.shownAsks.map(seen) : board.shownAsks;
   facts.sameAskFollowers = board.sameAskFollowers;
@@ -1151,14 +1150,14 @@ export async function readFoldEvidence(facts: StatusFacts, targets: readonly Tas
   // A task holding a withdrawal too: a person writing in it after it lifts it (same-ask.ts answerHolds).
   for (const t of targets) if (answersOf(t).some((a) => a.withdrawn)) ids.add(t.id);
   facts.personInputAt = new Map();
-  // threads_reply_tag: a decision on a needs thread of a task is still that task's, and a teammate's
+  // A decision on a needs thread of a task is still that task's, and a teammate's
   // same ask folds under it (org/thread-held-decision.ts): the holders folds and pointers name, at
   // every hop, and every task waiting on him that may carry one. Empty with the experiment off.
   // A task a pointer to a card names is read whatever the experiment (org/card-pointer.ts), at every hop:
   // a pass over the last task of a chain alone has none of those in between among its targets.
   const holders = foldHolders(facts, targets, ids);
   const carded = new Set([...targets, ...holders].flatMap((t) => (t.status_report?.decision_owner?.thread ? [t.status_report.decision_owner.taskId] : [])));
-  facts.holderThreads = await timedRead(took, 'holder-threads', () => holderThreadsOf(replyTagNow() ? holders : holders.filter((t) => carded.has(t.id)), nodeThreadRows, carded));
+  facts.holderThreads = await timedRead(took, 'holder-threads', () => holderThreadsOf(holders, nodeThreadRows, carded));
   facts.pointedLetters = await timedRead(took, 'pointed-letters', () => safely('pointed-letters', () => readPointedLetters(pointedLettersOf([...targets, ...holders])), undefined));
   facts.toldPlaces = await timedRead(took, 'told-places', () => safely('told-places', () => readToldPlaces(targets, boardOf(facts)), undefined));
   if (!ids.size) return;
@@ -1180,7 +1179,7 @@ export async function readFoldEvidence(facts: StatusFacts, targets: readonly Tas
 }
 
 /**
- * Per holder, the tasks whose fold or pointer names it (threads_reply_tag): a change of its Threads
+ * Per holder, the tasks whose fold or pointer names it: a change of its Threads
  * is theirs to read again, though its own status may not move (ORG_THREADS_CHANGED below).
  */
 const foldedUnder = new Map<string, Set<string>>();
@@ -1354,7 +1353,7 @@ function shownStatusOf(
     personInputAt: (id) => facts.personInputAt?.get(id),
     stillAsks: (id, ask, decision) => stillAsksOf(facts.tasksById?.get(id), ask, nowMs, facts.holderThreads?.get(id), decision),
     repliedThere: (id, ask, decision) => repliedOnThread(facts.tasksById?.get(id), facts.holderThreads?.get(id), ask, decision),
-    foldsDecision: replyTagNow(),
+    foldsDecision: threadsOnNow(),
     nowIso: new Date(nowMs).toISOString(),
     relatives: foldRelatives(task, facts, withAsks),
     selfCreatedAt: task.created_at,
@@ -2127,17 +2126,9 @@ async function experimentSwitched(): Promise<boolean> {
   askThreadsSeen = askThreads;
   setAskThreadsSwitch(askThreads);
   if (askThreadsMoved) threadsChanged();
-  // Walnut keeps the Threads (org/threads-kept.ts): read by the prompt, the hints and the status question.
-  const { setThreadsKept } = await import('./org/threads-kept.js');
-  setThreadsKept(experimentalEnabled(flags, 'threads_kept_by_walnut'));
-  // Holding words he can read (org/holding-ack-switch.ts) are in force with the reply as the card, whose
-  // switches are set below: what was in force is read before any of them moves.
+  // Holding words he can read (org/holding-ack-switch.ts): what was in force, read before its switches move.
   const holdingAck = await import('./org/holding-ack-switch.js');
   const holdWas = holdingAck.holdingAckSince();
-  // A reply is its thread's reply (org/reply-card-switch.ts): read by the prompt, the hint and the status question.
-  (await import('./org/reply-card-switch.js')).setReplyTag(experimentalEnabled(flags, 'threads_reply_tag'));
-  // The reply is the card (org/reply-is-card-switch.ts): read by the prompt, the card line reader and the status question.
-  (await import('./org/reply-is-card-switch.js')).setReplyIsCard(experimentalEnabled(flags, 'threads_reply_is_card'));
   // His choice reads the decision's box alone (org/choice-reads-switch.ts): a box it left unread keeps its card listed and counted.
   const choiceReads = experimentalEnabled(flags, 'threads_choice_reads_box');
   const choiceReadsMoved = choiceReadsSeen !== undefined && choiceReadsSeen !== choiceReads;
@@ -2146,9 +2137,6 @@ async function experimentSwitched(): Promise<boolean> {
   if (choiceReadsMoved) threadsChanged();
   // Each thread's words open with a line naming it, so its card shows them as written (org/card-stream-switch.ts): read by the prompt.
   (await import('./org/card-stream-switch.js')).setCardStream(experimentalEnabled(flags, 'threads_card_stream'));
-  // One matter, one card (org/thread-one-matter.ts): read by the prompt, the note on his message and every merge.
-  const oneMatter = await import('./org/thread-one-matter.js');
-  oneMatter.setOneMatter(experimentalEnabled(flags, 'threads_one_matter'));
   // Holding words he can read get their own Acknowledge, from the moment the switch came on for this
   // install (recorded beside it in config.yaml, experimental_on): a move changes what every card counts.
   await syncHoldingAck(holdingAck, config, flags, holdWas, isFallbackConfig(config));
@@ -2165,8 +2153,6 @@ async function experimentSwitched(): Promise<boolean> {
   (await import('./org/thread-at-work-switch.js')).setAtWorkSwitch(experimentalEnabled(flags, 'threads_working_by_task'));
   // Threads lists that keep still (org/thread-entered.ts): read by the store's stamp on every write.
   (await import('./org/thread-feed-switch.js')).setFeedStableSwitch(experimentalEnabled(flags, 'threads_feed_stable'));
-  // Numbered requests and replies (org/thread-requests-write.ts): read by every threads write.
-  (await import('./org/thread-requests-switch.js')).setThreadsRequests(experimentalEnabled(flags, 'threads_requests'));
   // Each thread's five-status on every threads answer (org/thread-status5-served.ts): read by the threads routes' answer shaper.
   (await import('./org/conversation-status-switch.js')).setConversationStatus(experimentalEnabled(flags, 'threads_conversation_status'));
   // His messages the agent says are one question (org/same-question.ts): read by the line reader and every reading of a thread's requests.
@@ -2305,7 +2291,7 @@ function onEvent(event: { name: string; data: unknown; source?: string; late?: t
       if (typeof d.taskId === 'string') { threadsChanged(d.taskId); markNow(d.taskId); } else { threadsChanged(); markAll(); }
       // A node whose thread names that task may list its result (org/thread-subject-pairs.ts carried).
       if (typeof d.taskId === 'string' && popUpNow()) ownerThreadsChanged(d.taskId, mark);
-      // threads_reply_tag: a fold under a decision its thread carries reads that thread (org/thread-held-decision.ts).
+      // A fold under a decision its thread carries reads that thread (org/thread-held-decision.ts).
       // A pointer to a card reads that card whatever the experiment.
       if (typeof d.taskId === 'string') for (const id of foldedUnder.get(d.taskId) ?? []) mark(id);
       // His later words there reach the tasks that follow that card (sessions/card-answered.ts). A merge names the card that stays.

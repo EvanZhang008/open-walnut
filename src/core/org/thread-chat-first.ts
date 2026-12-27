@@ -138,7 +138,7 @@ const saidIn = (t: OrgThread): Said[] =>
 export const chatLeftKey = (sid: string, upTo: string): string => `chat-left:${sid}:${upTo}`;
 
 /** The end had reply words: only such an end places or removes (a cut-off, failed or settled-only end, or one with none, keeps the marks for the next). */
-const hadWords = (input: ForNowTurn): boolean => input.judge && turnReplyTexts(input, true).some((t) => !!t?.trim());
+const hadWords = (input: ForNowTurn): boolean => input.judge && turnReplyTexts(input).some((t) => !!t?.trim());
 
 /**
  * The joins of this end that come first: each chat-only thread of his this turn read whose words the turn's

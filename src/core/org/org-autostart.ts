@@ -23,7 +23,6 @@ import { log } from '../../logging/index.js';
 import type { Task } from '../types.js';
 import { isOrgEnabled, isOrgNode } from './org-enabled.js';
 import { briefOffNow } from './brief-off.js';
-import { threadsKeptNow } from './threads-kept.js';
 import { STATUS_QUESTION } from '../../lib/internal-lines.js';
 
 /** The start's source: framed as Walnut's own note in the session (send-frame.ts). */
@@ -48,10 +47,8 @@ export function orgStartMessage(task: Pick<Task, 'org_role' | 'title' | 'org_nam
   if (briefOffNow()) {
     return [
       `Walnut started your session in the background: you are ${who}.`,
-      // Walnut keeps the threads from the status answer (threads-kept.ts): reading them is enough.
-      threadsKeptNow()
-        ? `First read your teams (org_get) and Threads (thread_list): your line for each goes in ${STATUS_QUESTION}.`
-        : 'First read your teams with org_get, then bring your Threads up to date (thread_list, thread_update) so the user sees where his requests stand.',
+      // Walnut keeps the threads from the status answer (sessions/status-threads.ts): reading them is enough.
+      `First read your teams (org_get) and Threads (thread_list): your line for each goes in ${STATUS_QUESTION}.`,
       'Nobody waits on an answer to this note: when that is done, end your turn. The user and your teams reach you here.',
     ].join(' ');
   }

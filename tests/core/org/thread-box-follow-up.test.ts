@@ -179,8 +179,8 @@ describe('the node hears which question', () => {
   it('a few words of his question, one line, only on a message that names a box', () => {
     const plain = threadHintText(base)
     const boxed = threadHintText({ ...base, box: { kind: 'his', words: cut('Where do the tomatoes go?\nand how far apart?') } })
-    expect(plain).toBe('a follow-up in thread th-0123456789ab "Tomato bed", filed there.')
-    expect(boxed).toBe(`${plain} It follows his question "Where do the tomatoes go? and how far\u2026".`)
+    expect(plain).toBe('a follow-up in thread th-0123456789ab "Tomato bed", filed there. End your reply with: <walnut-card thread="th-0123456789ab" state="done"/> (reply state: wip, snoozed, done).')
+    expect(boxed).toBe(plain.replace(' End your reply', ' It follows his question "Where do the tomatoes go? and how far\u2026". End your reply'))
     expect(boxed).not.toMatch(/\n/)
   })
   it('what it adds is at most BOX_CLAUSE_MAX_BYTES, whatever the script, and no clause for a question of pictures alone', () => {

@@ -2,7 +2,7 @@
  * The inputs of a session's default instructions that live outside the task (session-context.ts
  * defaultInstructions): the user's profile (USER.md), the Reply language and the other settings
  * read with it, and the experiment switches the prompt reads synchronously: task_threads (every
- * task keeps Threads), threads_modes (Threads only), threads_kept_by_walnut, threads_reply_tag, threads_reply_is_card, threads_card_stream, threads_each_question, ask_threads,
+ * task keeps Threads), threads_modes (Threads only), threads_card_stream, ask_threads,
  * threads_card_full and brief_off (the wording of the Threads and Brief rules), and which tasks
  * have an open subtask (org/leads-others.ts: who reads the charter's bullets for a leader). Every switch the prompt builder reads
  * synchronously is set here (tests/core/sessions/prompt-switches-guard.test.ts). Each is a cached copy; whoever builds a prompt, compares one against the current
@@ -15,16 +15,11 @@
 import { currentApprovalsAsk, currentOutwardLanguage, currentRealUseWatch, currentReplyLanguage, refreshReplyLanguage } from './reply-language-context.js'
 import { currentUserProfile, refreshUserProfile, type UserProfile } from './user-profile-context.js'
 import { askThreadsNow, setThreadsForEveryTask, setThreadsModes, setThreadsOn, threadsForEveryTask, threadsModesOn, threadsOnNow } from '../org/keeps-threads.js'
-import { setThreadsKept } from '../org/threads-kept.js'
-import { replyTagNow, setReplyTag } from '../org/reply-card-switch.js'
-import { replyIsCardNow, setReplyIsCard } from '../org/reply-is-card-switch.js'
 import { setCardStream } from '../org/card-stream-switch.js'
 import { briefOffNow, setBriefOff } from '../org/brief-off.js'
-import { oneMatterNow, setOneMatter } from '../org/thread-one-matter.js'
 import { setAskThreadsSwitch } from '../org/ask-threads.js'
 import { setAtWorkSwitch } from '../org/thread-at-work-switch.js'
 import { setFeedStableSwitch } from '../org/thread-feed-switch.js'
-import { setThreadsRequests, threadsRequestsNow } from '../org/thread-requests-switch.js'
 import { setConversationStatus } from '../org/conversation-status-switch.js'
 import { requestResponseNow, setRequestResponse } from '../org/request-response-switch.js'
 import { setHeldNotesVisible } from './held-notes-switch.js'
@@ -50,17 +45,11 @@ async function readSwitches(): Promise<void> {
     if (isFallbackConfig(config)) return
     setThreadsForEveryTask(experimentalEnabled(flags, 'task_threads'))
     setThreadsModes(experimentalEnabled(flags, 'threads_modes'))
-    setThreadsKept(experimentalEnabled(flags, 'threads_kept_by_walnut'))
-    setReplyTag(experimentalEnabled(flags, 'threads_reply_tag'))
-    setReplyIsCard(experimentalEnabled(flags, 'threads_reply_is_card'))
     setCardStream(experimentalEnabled(flags, 'threads_card_stream'))
     setBriefOff(experimentalEnabled(flags, 'brief_off'))
-    setOneMatter(experimentalEnabled(flags, 'threads_one_matter'))
     setAskThreadsSwitch(experimentalEnabled(flags, 'ask_threads'))
     setAtWorkSwitch(experimentalEnabled(flags, 'threads_working_by_task'))
     setFeedStableSwitch(experimentalEnabled(flags, 'threads_feed_stable'))
-    // Numbered requests and replies (org/thread-requests-write.ts): read by every threads write.
-    setThreadsRequests(experimentalEnabled(flags, 'threads_requests'))
     // Each thread's five-status on every threads answer (org/thread-status5-served.ts): read by the threads routes' answer shaper.
     setConversationStatus(experimentalEnabled(flags, 'threads_conversation_status'))
     // His messages the agent says are one question (org/same-question.ts): read by the line reader and every reading of a thread's requests.
@@ -114,10 +103,8 @@ export function promptInputsKey(): string {
   if (id === undefined) profileIds.set(profile, id = ++profileSeq)
   const flags = [
     threadsOnNow(), threadsForEveryTask(), threadsModesOn(), askThreadsNow(), briefOffNow(),
-    // The said sentences ride with the reply as the card; the other two are what it asks first (org/reply-is-card-switch.ts).
-    replyIsCardNow(), replyTagNow(), oneMatterNow(),
     currentApprovalsAsk(), currentRealUseWatch(),
-    promptRollback(), ownReadbackEnabled(), requestResponseNow(), threadsRequestsNow(), nodeClosesNow(), pureLeaderNow(), cardFullNow(),
+    promptRollback(), ownReadbackEnabled(), requestResponseNow(), nodeClosesNow(), pureLeaderNow(), cardFullNow(),
   ].map((on) => (on ? 1 : 0)).join('')
   return `${flags}|${id}|${openParentsGeneration()}|${currentReplyLanguage() ?? ''}|${JSON.stringify(currentOutwardLanguage())}`
 }

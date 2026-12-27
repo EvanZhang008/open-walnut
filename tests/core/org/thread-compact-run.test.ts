@@ -404,7 +404,7 @@ describe('N1: what is off is named, switch by switch', () => {
   it('everything on: nothing is missing', async () => {
     expect(await compactOffWhy()).toBeNull()
     expect(await compactOn()).toBe(true)
-    expect([...COMPACT_NEEDS]).toEqual(['threads_card_boxes', 'threads_reply_is_card', 'threads_reply_tag', 'threads_one_matter'])
+    expect([...COMPACT_NEEDS]).toEqual(['threads_card_boxes'])
   })
 
   it('Threads off: Compact is off with them, and the words say to turn Threads on', async () => {

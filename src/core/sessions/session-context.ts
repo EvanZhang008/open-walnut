@@ -104,9 +104,7 @@ import { askThreadsNow, keepsThreads, threadsOnNow, threadsOnlyFor } from '../or
 import { withNodeCloses } from '../org/thread-node-close.js'
 import { PROOF_IN_PLACE_RULE, proofInPlaceRule, THREAD_ONE_PLACE_RULE, SAID_AT, SAID_RULE, REQUEST_RULE, withCardRead, ORG_LAST, TASK_LAST, threadsRules } from '../org/thread-rules.js'
 import { cardFullNow } from '../org/card-full-switch.js'
-import { replyIsCardNow } from '../org/reply-is-card-switch.js'
 import { requestResponseNow } from '../org/request-response-switch.js'
-import { threadsRequestsNow } from '../org/thread-requests-switch.js'
 import { TEAM_CHARTER, TEAM_CHARTER_NODE, TEAM_CHARTER_PURE_LEADER, TEAM_CHARTER_WORKER } from '../team-charter.js'
 import { leadsOthersNow } from '../org/leads-others.js'
 import { log } from '../../logging/index.js'
@@ -540,7 +538,7 @@ const ORG_MANUALS = (task: OrgRoleTask): string => {
  */
 export const withSaid = (text: string): string =>
   // split/join, never a replacement string: a `$` in a rule's words would be read as a pattern.
-  replyIsCardNow() && threadsRequestsNow() && text.includes(SAID_AT)
+  text.includes(SAID_AT)
     ? text.split(SAID_AT).join(SAID_RULE + (requestResponseNow() ? REQUEST_RULE : '') + SAID_AT)
     : text
 

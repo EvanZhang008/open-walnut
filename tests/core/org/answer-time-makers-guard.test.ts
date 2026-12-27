@@ -101,7 +101,7 @@ describe('every maker of a thread answer files at a time the chat card can find'
     // The end's mark: its time is the turn's end, and it names the turn's reply row (turn-wrote.ts withMark), so the read places it on that row.
     expect(card).toMatch(/writtenByTurn\(\{\s*sid:\s*sessionId,\s*at:\s*endAt,\s*row\s*\}/)
     // The parts are filed inside that door (writeCards runs within it) at the turn's upper bound, read from the same end time.
-    expect(card).toMatch(/replyTurnOf\(sessionId,\s*task,\s*input\.endedAt \? Date\.parse\(input\.endedAt\)/)
+    expect(card).toMatch(/replyTurnOf\(sessionId,\s*input\.endedAt \? Date\.parse\(input\.endedAt\)/)
     expect(card).toMatch(/filePartAnswers\(\{/)
     const parts = src.code(`${DIR}/reply-part-answers.ts`)
     expect(parts).toMatch(/partAnswers\(x\.file,\s*x\.cards,\s*x\.saw,\s*turn,\s*turn\.upTo\b/)

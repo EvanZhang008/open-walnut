@@ -8,16 +8,10 @@
  * Acknowledge (his answers with the node entries, "Acknowledge all") reads exactly what it read before.
  * Invented data.
  */
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { setReplyIsCard } from '../../../src/core/org/reply-is-card-switch'
-import { setReplyTag } from '../../../src/core/org/reply-card-switch'
-import { setOneMatter } from '../../../src/core/org/one-matter-switch'
+import { describe, expect, it } from 'vitest'
 import { ackAnswersOn, ackClosesCard, ackLeavesOwed, ownBoxPress, type AnswersAck } from '../../../src/core/org/thread-answer-ack'
 import { cardView, summaryUnread, type ViewMessage, type ViewThread } from '../../../src/core/org/thread-view'
 
-const inForce = (on: boolean) => { setReplyIsCard(on); setReplyTag(on); setOneMatter(on) }
-beforeEach(() => inForce(true))
-afterEach(() => inForce(false))
 const T0 = Date.UTC(2026, 11, 5, 9, 0)
 const at = (min: number) => new Date(T0 + min * 60_000).toISOString()
 type A = { text: string; at: string; part?: boolean; interim?: boolean }

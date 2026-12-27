@@ -159,8 +159,8 @@ describe('each reader of his messages on a thread says which "he reacted" it mea
     expect([...new Set(raw)].sort()).toEqual(Object.keys(RAW_MARK).sort())
     // An act on one box (readsOneBox: typed in one, or his choice on the decision): no receipt whatever the switch (thread-box-lost-guard.test.ts, one-box-acts-guard.test.ts).
     expect(code('src/core/org/reads-nothing.ts')).toMatch(/return readsOneBox\(m\) \|\| \(m\.readsNothing === true && inForce\(\)\);/)
-    // The server hands its switch in where the switch is defined.
-    expect(code('src/core/org/reply-is-card-switch.ts')).toMatch(/setReadsNothingRead\(replyIsCardNow\)/)
+    // The server asks whether Threads are on; the page hands in its own flags.
+    expect(code('src/core/org/reads-nothing.ts')).toMatch(/let inForce: \(\) => boolean = threadsOnNow;/)
   })
 
   /**

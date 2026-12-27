@@ -7,13 +7,13 @@
  * `listByQuote` lists the task on the threads his quoted words are on (threads_hand_quoted).
  * The outcome and its lines are in thread-handoff.ts.
  */
+import { keepsThreads } from './keeps-threads.js';
 import { log } from '../../logging/index.js';
 import type { Task } from '../types.js';
 import { isOpen, threadIdNow, type OrgThread, type ThreadWriter } from './threads-model.js';
 import { AWAITING_NAMED_MAX, HAND_QUOTE_WINDOW_MS, awaitingThreads, handOffParties } from './thread-handoff.js';
 import { handedTaskLine, type HandOffResult } from './thread-handoff-line.js';
 import { handOffTo, isNode, type FollowTask } from './thread-follow.js';
-import { asksThreads } from '../sessions/status-threads.js';
 
 /** Every route that hands work to another task, and so may hand a thread on with it (guard test). */
 export const HANDOFF_ROUTES = [
@@ -230,7 +230,7 @@ export async function holdForHandOff(h: { fromId: string; t: OrgThread; to: read
 const listsTask = (target: FollowTask): boolean => !isNode(target);
 
 /** Walnut reads no card line of such a task, so the thread it is handed is written by the tool alone. */
-const byToolOnly = (target: FollowTask): { byTool?: true } => (asksThreads(target) ? {} : { byTool: true });
+const byToolOnly = (target: FollowTask): { byTool?: true } => (keepsThreads(target) ? {} : { byTool: true });
 
 /**
  * The named path for one thread: it stays on the caller's Threads and lists the target, whatever

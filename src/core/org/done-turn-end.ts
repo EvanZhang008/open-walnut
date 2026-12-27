@@ -12,7 +12,6 @@ import type { OrgThread } from './threads-model.js';
 import type { CardTag } from '../../lib/card-tag.js';
 import { refusal, type LineRefusal } from './reply-card-told.js';
 import { doneLines } from './reply-part.js';
-import { replyIsCardNow } from './reply-is-card-switch.js';
 import { doneLineKey, doneReadKind, type LineLike, type ThreadLike } from './done-has-result.js';
 
 /** The fields of a card a state line writes: its description, who wrote it and when, its state, and what setReply cleared with new words (the latest line, words over). */
@@ -93,7 +92,7 @@ export function doneHeldLine(taskId: string, threadId: string, words: string | u
 
 /** The threads whose done line the Done check read as asking him something: never taken as nothing new for him. Pure but for the reads kept. */
 export function doneAsksHim(taskId: string, cards: readonly CardTag[]): Set<string> {
-  return new Set((replyIsCardNow() ? doneLines(cards) : cards).filter((c) => c.state === 'done' && doneReadKind(taskId, c.thread, c.summary) === 'asks').map((c) => c.thread));
+  return new Set(doneLines(cards).filter((c) => c.state === 'done' && doneReadKind(taskId, c.thread, c.summary) === 'asks').map((c) => c.thread));
 }
 
 /**

@@ -14,8 +14,6 @@
  * the node's first write with the switch on), with the marks the whole file leaves. The numbers it
  * gives are the store's: every other thread holds only numbered words, so it starts no request.
  */
-import { replyIsCardNow } from './reply-is-card-switch.js';
-import { threadsRequestsNow } from './thread-requests-switch.js';
 import { isPointerThread, requestNumberOf, validTno } from './thread-requests.js';
 import type { NumberMarks } from './thread-requests-write.js';
 import type { ThreadsFile } from './threads-model.js';
@@ -59,7 +57,6 @@ export function numberingSlice(cur: ThreadsFile, planned: ThreadsFile, node: str
  * undefined while the contract is not in force. Never throws: a step that fails names no number.
  */
 export async function saidNoteOf(node: string, cur: ThreadsFile, planned: ThreadsFile, messageId: string, at: string): Promise<SaidNote | undefined> {
-  if (!replyIsCardNow() || !threadsRequestsNow()) return undefined;
   try {
     const [{ withRequests }, { loadNumberMarks, numberMarksNow }] = await Promise.all([import('./thread-requests-write.js'), import('./thread-numbers.js')]);
     await loadNumberMarks(node);

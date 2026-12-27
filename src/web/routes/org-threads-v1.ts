@@ -101,7 +101,6 @@ import { answerReplacedInRequests } from '../../core/org/thread-answer-replaced.
 import { cardHost, cardView, changedForHimAt, holdReplaced, inViewMemo, listedForHim, newViewMemo, sharedAnswers, shownToHim } from '../../core/org/thread-view.js'
 import { withResultSince } from '../../core/org/still-waits.js'
 import { drawnSummary, type Described } from '../../core/org/thread-reply-view.js'
-import { replyIsCardNow } from '../../core/org/reply-is-card-switch.js'
 import { CALLER_KIND_HEADER } from '../../lib/cli-sender.js'
 import { entryInputsFor, threadGroupFields } from '../../core/org/thread-group-fields.js'
 import { conversationStatusNow } from '../../core/org/conversation-status-switch.js'
@@ -149,7 +148,7 @@ export const orgThreadsV1Router = Router()
  * What every answer of these routes carries. Never a card's `fullTold` (card-full-told.ts): it is
  * Walnut's own bookkeeping, and no read carries it, the phone's, the web's and an agent's thread_get
  * and thread_list alike. And a client's read (the web, the phone: no caller session) gets each
- * thread as it is drawn while threads_reply_is_card is in force (drawnSummary: the summary without
+ * thread as it is drawn (drawnSummary: the summary without
  * its carried earlier note, the note in its own field) and with its Requests (requestsField); an agent's thread_get and thread_list keep
  * the stored text, and so does every read with the switch off (its cards draw the note inside the
  * summary), and a call the CLI marks as no person's (a script, an agent's job: review round 1 of
@@ -168,7 +167,7 @@ function shapeAnswer(req: Request, res: Response, work: Work5): void {
   const asked = (body: unknown) => sent(his ? onThreads(body, servedAsking) : body)
   const json = add ? (body: unknown) => asked(withStatus5Answer(body, add)) : asked
   const kind = header(req, CALLER_KIND_HEADER)
-  const drawn = !header(req, 'x-walnut-caller-sid') && (!kind || kind === 'person') && replyIsCardNow()
+  const drawn = !header(req, 'x-walnut-caller-sid') && (!kind || kind === 'person')
   // One reply is one text to him, its newest (thread-one-wording.ts): said so before its Requests are made of it and it is judged.
   const worded = (body: unknown) => (his ? onThreads(body, newestWords) : body)
   res.json = (body: unknown) => json(drawn ? drawnBody(withoutFullTold(worded(body))) : withoutFullTold(worded(body)))
@@ -295,10 +294,10 @@ async function callerTurn(req: Request, task: Task, by: ThreadWriter): Promise<R
   // Only the node's own session: another node's or his own merge stays as it was.
   if (!sid || by !== `task:${task.id}`) return undefined
   const { replyTurnOf } = await import('../../core/org/reply-card.js')
-  // threads_reply_is_card: after a restart the turn starts at the session record's read mark (reply-turn-read.ts).
-  const rec = replyIsCardNow() ? await (await import('../../core/session-tracker.js')).getSessionByClaudeId(sid).catch(() => null) : undefined
+  // After a restart the turn starts at the session record's read mark (reply-turn-read.ts).
+  const rec = await (await import('../../core/session-tracker.js')).getSessionByClaudeId(sid).catch(() => null)
   // His messages still in its queue are named on it: this turn never read them (core/org/reply-queued.ts fenceTurn).
-  return (await import('../../core/org/reply-queued.js')).fencedTurn(replyTurnOf(sid, task, Date.now(), rec), task.id)
+  return (await import('../../core/org/reply-queued.js')).fencedTurn(replyTurnOf(sid, Date.now(), rec), task.id)
 }
 
 async function writerOf(req: Request): Promise<ThreadWriter> {
@@ -485,7 +484,6 @@ orgThreadsV1Router.get('/tasks/:id/threads', leaderOnly, route(async (req, res) 
   // phone's read fits what the companion carries back from the Mac; an answer his card shows (not
   // reacted to yet) stays whole, and `GET .../threads/:thread` gives one thread whole.
   const answerMax = positive(req.query.answer_max)
-  const replyIsCard = answerMax !== undefined && await (await import('../../core/org/reply-is-card-switch.js')).replyIsCardOn()
   const popUp = !closedOnly && !askOnly && await threadsPopUpOn()
   // Every node below this one reads (`owners`), for the feed's records of its threads on this list.
   const poppedRead = popUp ? await poppedIndex({ onlyViewer: task.id, answerable: true, reader: 'above-list' }) : null
@@ -536,7 +534,7 @@ orgThreadsV1Router.get('/tasks/:id/threads', leaderOnly, route(async (req, res) 
   const out = inViewMemo(vm, () => [
     ...threads.map((t) => ({
       ...layers?.get(t.id),
-      ...markShared(answerMax === undefined ? t : clipAnswers(t, shared, answerMax, replyIsCard), shared, t),
+      ...markShared(answerMax === undefined ? t : clipAnswers(t, shared, answerMax), shared, t),
       // A done thread (thread-done-kind.ts) counts for nothing, so a client that lists by `shown` (the
       // phone groups by state and has no Done group of its own) lists it out of his open cards too:
       // its count and its list agree. The web draws it in its own group from the thread itself.
@@ -603,13 +601,13 @@ function withoutWhole<T extends { replyWhole?: string; reportSaid?: unknown; rep
   return head
 }
 
-function clipAnswers(t: OrgThread, shared: ReadonlySet<string>, max: number, reply = false): OrgThread {
-  // threads_reply_is_card: the answer that is the card's description is on the card too, whole.
-  const card = cardView(t, shared, { reply })
+function clipAnswers(t: OrgThread, shared: ReadonlySet<string>, max: number): OrgThread {
+  // The answer that is the card's description is on the card too, whole.
+  const card = cardView(t, shared, { reply: true })
   // The answer the summary is (summaryHost, holding words included) is never cut: a client that reads
   // a cut copy would draw the summary beside it as words of its own (2026-12-05, the phone).
   const host = cardHost(t)
-  const onCard = new Set([...card.unread, ...(reply && card.summary.exchange ? [card.summary.exchange] : []), ...(host ? [host] : [])].flatMap((x) => x.messages.map((m) => m.id)))
+  const onCard = new Set([...card.unread, ...(card.summary.exchange ? [card.summary.exchange] : []), ...(host ? [host] : [])].flatMap((x) => x.messages.map((m) => m.id)))
   return {
     ...withoutWhole(t),
     messages: t.messages.map((m) => (m.answer && !onCard.has(m.id) && Array.from(m.answer.text).length > max
@@ -1072,7 +1070,7 @@ orgThreadsV1Router.patch('/tasks/:id/threads/:thread', leaderOnly, route(async (
   if (b.reopen === true) patch.reopen = true
   // Checked by the one reader of a choice's options (core/org/thread-options.ts).
   if (b.options !== undefined) patch.options = b.options
-  // Several answers he read, each as his card drew it (core/org/thread-answer-ack.ts; threads_reply_is_card).
+  // Several answers he read, each as his card drew it (core/org/thread-answer-ack.ts).
   if (b.ack_answers !== undefined) {
     // Its own code: the card says it can never go, where every other refusal says try again (thread-write-failure.tsx).
     if (Array.isArray(b.ack_answers) && b.ack_answers.length > ACK_ANSWERS_MAX) throw new RouteError(400, 'too_many', `ack_answers names ${b.ack_answers.length} answers: at most ${ACK_ANSWERS_MAX} in one call. Send them in several.`)
@@ -1127,7 +1125,6 @@ orgThreadsV1Router.patch('/tasks/:id/threads/:thread', leaderOnly, route(async (
     // Checked before anything of this call is written, as the items door checks them (POST /org/thread-items).
     const alone = mergeInto ? 'merge_into (this thread is gone after the merge)' : joinFor ? 'a branch_of that joins this thread to another' : patch.unack !== undefined ? 'unack (an Undo goes alone)' : null
     if (alone) throw new ThreadError('bad_input', 400, `snooze_replies does not go with ${alone}: send it in a call of its own.`)
-    await itemsDoor!.itemsWritable()
   }
   // Only a snooze: the items door's write alone, on the record where the thread lives.
   const snoozeOnly = !!snoozes && !Object.keys(patch).length

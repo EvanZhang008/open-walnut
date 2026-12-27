@@ -1,6 +1,6 @@
 /**
  * A decision a needs thread of a task carries is that task's to hold, for every teammate whose
- * same ask folds under it (experiment threads_reply_tag; reviews 2026-11-25). A card line puts a
+ * same ask folds under it (reviews 2026-11-25). A card line puts a
  * decision on a thread (reply-card-decision.ts applyNeedsCard), and a report's ask that is that decision
  * moves there (thread-report-ask.ts askNowOnThread, askOnNeedsThread). A teammate folded under it
  * (same-ask.ts, a decision_owner pointer or the words) then lost its holder and showed the decision
@@ -26,7 +26,6 @@ import { isDecisionId, memoryOf, oneDecision } from '../ask-decision.js';
 import { askKey, type RelativeAsk } from '../same-ask.js';
 import type { Task } from '../types.js';
 import type { OrgThread } from './threads-model.js';
-import { replyTagNow } from './reply-card-switch.js';
 
 /**
  * One decision a thread of the task carries: the thread, its question, the decision id it stores
@@ -65,7 +64,7 @@ function reportIdOf(task: HolderTask, ask: string): string | undefined {
  * only one. Null otherwise, and with the experiment off. Pure.
  */
 export function decisionOnThread(task: HolderTask | null | undefined, held: HolderThreads | null | undefined, want: DecisionRef | null): ThreadDecision | null {
-  if (!task || !held || !replyTagNow() || closed(task)) return null;
+  if (!task || !held || closed(task)) return null;
   const open = held.decisions.filter((d) => d.open);
   if (!want) return open.length === 1 ? open[0]! : null;
   return open.find((d) => carries(d, want)) ?? null;
@@ -80,7 +79,7 @@ export function holdsOnThread(task: HolderTask | null | undefined, held: HolderT
 
 /** His newest message of his own on the thread of the holder that carries (or carried) this decision; none on any other thread. Pure. */
 export function repliedOnThread(task: HolderTask | null | undefined, held: HolderThreads | null | undefined, ask: string, decision?: string): string | undefined {
-  if (!task || !held || !replyTagNow()) return undefined;
+  if (!task || !held) return undefined;
   const id = decision ?? reportIdOf(task, ask);
   let at: string | undefined;
   for (const d of held.decisions) if (d.heAt && (!at || d.heAt > at) && carries(d, { ...(id ? { id } : {}), ask })) at = d.heAt;
@@ -89,7 +88,7 @@ export function repliedOnThread(task: HolderTask | null | undefined, held: Holde
 
 /** The decisions its open needs threads carry, as a teammate's fold reads a shown ask (same-ask-tree.ts relativeAsksIndex). Pure. */
 export function threadRelatives(task: Pick<Task, 'id' | 'title' | 'created_at' | 'phase' | 'status'>, held: HolderThreads | null | undefined): RelativeAsk[] {
-  if (!held || !replyTagNow() || closed(task)) return [];
+  if (!held || closed(task)) return [];
   return held.decisions.filter((d) => d.open).map((d) => ({
     id: task.id, title: task.title, ask: d.ask, ...(task.created_at ? { createdAt: task.created_at } : {}),
     ...(d.id ? { decision: { id: d.id, key: d.id } } : {}),
@@ -106,10 +105,9 @@ export type ThreadRows = (task: Task) => Promise<readonly OrgThread[] | null>;
  */
 export async function holderThreadsOf(tasks: ReadonlyArray<Task | undefined>, rows?: ThreadRows, pointed?: ReadonlySet<string>): Promise<Map<string, HolderThreads>> {
   const out = new Map<string, HolderThreads>();
-  if (!replyTagNow() && !pointed?.size) return out;
   try {
     const [{ placesAskOnThread }, { threadDecisionsOf }] = await Promise.all([import('../sessions/status-threads.js'), import('./card-decision.js')]);
-    const hasDecisions = (t: Task) => replyTagNow() && !closed(t) && placesAskOnThread(t);
+    const hasDecisions = (t: Task) => !closed(t) && placesAskOnThread(t);
     const asking = tasks.filter((t): t is Task => !!t && (hasDecisions(t) || !!pointed?.has(t.id)));
     if (!asking.length) return out;
     const read: ThreadRows = rows ?? (async (t) => (await (await import('./threads-store.js')).readThreads(t.id)).threads);

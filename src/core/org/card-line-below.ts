@@ -21,7 +21,6 @@ import { readBefore } from './reply-turn-read.js';
 import { writtenByTurn } from './turn-wrote.js';
 import { replyPartText } from './reply-part.js';
 import { saidLinesNow, withStored, type SaidLine } from './reply-said.js';
-import { replyIsCardNow } from './reply-is-card-switch.js';
 import { type SaidRefusal } from './thread-requests-said.js';
 import { idsLeft } from './request-by-id.js';
 import { refusal, type LineRefusal } from './reply-card-told.js';
@@ -46,7 +45,7 @@ import type { Task } from '../types.js';
  * Written there, a progress note was one more reply for him to read and took the place of the whole one the
  * holder had just written (2026-12-24; docs/reference/threads.md, "Progress is one line").
  */
-const noNews = (c: CardTag): boolean => !c.merge && !c.words && !c.update && (c.state === 'working' || c.state === 'waiting') && replyIsCardNow();
+const noNews = (c: CardTag): boolean => !c.merge && !c.words && !c.update && (c.state === 'working' || c.state === 'waiting');
 const wordsOf = (c: CardTag): string => replyPartText(c.part) || c.summary?.trim() || '';
 /** The line's TL;DR; a progress line that gives only a summary says it there. */
 const tldrOf = (c: CardTag): string | undefined => c.latest ?? (noNews(c) ? c.summary?.trim() || undefined : undefined);

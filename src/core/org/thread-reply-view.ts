@@ -1,5 +1,5 @@
 /**
- * What a card's description is with threads_reply_is_card on (thread-view.ts cardView, its `reply`
+ * What a card's description is, the reply being the card (thread-view.ts cardView, its `reply`
  * option; the web and the phone say whether the switch is on): the reply is the card, so the
  * description is the newer of the node's stored description (`reply`, the reply's part a card line
  * wrote, or an older summary) and its newest answer under a message of his, shown whole. A reply
@@ -12,13 +12,9 @@ import { experimentalEnabled, type ExperimentalFlags } from '../experimental.js'
 import { summaryAt } from './thread-reply-standing.js';
 import type { ReportSaid } from './thread-reply-fields.js';
 
-/** The experiments threads_reply_is_card is in force only with: the card line it is read from, and one matter, one card. */
-export const REPLY_IS_CARD_NEEDS = ['threads_reply_tag', 'threads_one_matter'] as const;
-type ReplyIsCardId = 'threads_reply_is_card' | typeof REPLY_IS_CARD_NEEDS[number];
-
-/** threads_reply_is_card is in force: it is on, and so is each experiment it needs. The server's switch (reply-is-card-switch.ts) asks this. Pure. */
-export function replyIsCardWith(on: (id: ReplyIsCardId) => boolean): boolean {
-  return on('threads_reply_is_card') && REPLY_IS_CARD_NEEDS.every((id) => on(id));
+/** The reply is the card wherever Threads are on: what the web asks of its own flags. Pure. */
+export function replyIsCardWith(on: (id: 'threads') => boolean): boolean {
+  return on('threads');
 }
 
 /** The same from the config's experiment flags (the web: useExperimentalFlags()). Pure. */
@@ -27,17 +23,11 @@ export function replyIsCardIn(flags: ExperimentalFlags | undefined): boolean {
 }
 
 /**
- * threads_card_stream is in force: it is on and threads_reply_is_card is in force (each thread's
- * words open with an opening line, read by pairs; a reply that holds one is never filed whole). The
- * one rule the server's switch (card-stream-switch.ts), the prompt rule and the web ask. Pure.
+ * threads_card_stream is on: each thread's words open with an opening line, read by pairs, and a
+ * reply that holds one is never filed whole. Pure.
  */
-export function cardStreamWith(on: (id: ReplyIsCardId | 'threads_card_stream') => boolean): boolean {
-  return on('threads_card_stream') && replyIsCardWith(on);
-}
-
-/** The same from the config's experiment flags (the web: useExperimentalFlags()). Pure. */
 export function cardStreamIn(flags: ExperimentalFlags | undefined): boolean {
-  return cardStreamWith((id) => experimentalEnabled(flags, id));
+  return experimentalEnabled(flags, 'threads_card_stream');
 }
 
 /** How one card's description reads with the switch on. */
@@ -142,7 +132,7 @@ const besideReply = (t: Described): boolean => !!t.replyKey && t.replyKey === re
 export const asideStale = (t: Described): boolean => (t.replyWhole !== undefined || t.replyEarlier !== undefined || t.replyKey !== undefined) && !besideReply(t);
 
 /**
- * A card's description whole: the reply's part kept whole (`replyWhole`, threads_reply_is_card) when
+ * A card's description whole: the reply's part kept whole (`replyWhole`) when
  * it is longer than `reply` holds and was written beside this `reply`, else `reply`. `reply` stays
  * what every other reader knows (at most THREAD_REPLY_MAX); only the readers that need the reply
  * itself ask here (tests/core/org/reply-whole-readers-guard.test.ts). Pure.

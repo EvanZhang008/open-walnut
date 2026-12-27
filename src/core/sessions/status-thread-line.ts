@@ -31,7 +31,7 @@ import { withoutEarlier } from '../org/thread-one-matter.js';
 import { lineWordsCurrentNow, ownResult, wordsOverOrigin } from '../org/thread-words-over.js';
 import { cardHolds, keepsCardWords, withoutRestated } from './status-thread-card.js';
 import { opWroteThisTurn, saysWhatStands, type TurnBound } from '../org/reply-card-op.js';
-import { descriptionNow, replyIsCardNow } from '../org/reply-is-card-switch.js';
+import { descriptionOf } from '../org/thread-reply-view.js';
 import { endsMatter, statusLineWords } from '../org/reply-part.js';
 import { asksAnswer, waitsForAnswer } from '../org/thread-answer-facts.js';
 import { cutToWidth } from '../../lib/thread-latest.js';
@@ -46,7 +46,7 @@ export { THREAD_LINE_STATES, type ThreadLineState, type StatusThreadLine, type S
 // The experiment's switch lives with its mark (the model reads it there); its names stay importable from here.
 export { lineWordsCurrentNow, setLineWordsCurrent } from '../org/thread-words-over.js';
 
-/** What the answer said beside its lines (threads_kept_by_walnut): titles for untitled threads, the threads whose answer he reacted to. */
+/** What the answer said beside its lines: titles for untitled threads, the threads whose answer he reacted to. */
 export interface ThreadMarks { titles?: readonly ThreadMark[]; seen?: readonly ThreadMark[] }
 
 /**
@@ -63,7 +63,7 @@ export interface ThreadMarks { titles?: readonly ThreadMark[]; seen?: readonly T
  *                  its thread, or a reopen a line does not make); its reason rides on the outcome (withStoreRefusals)
  *   yielded        a status answer's line for a thread the session's own op wrote in the turn the answer is
  *                  about (org/reply-card-op.ts): the op stands, and the session is told (status-threads.ts)
- *   answer_in_reply a status answer's answered or done line (threads_reply_is_card) for a thread whose newest
+ *   answer_in_reply a status answer's answered or done line for a thread whose newest
  *                  message of his still waits for its answer, which no part gave (answerInReply): the
  *                  thread keeps its state, and the session is told its answer goes in its reply (status-threads.ts)
  *   nothing_to_read an answered or done line with no words of its own (none, or ones the Done check read as handed on) for a
@@ -98,8 +98,8 @@ const flat = (s: string): string => s.replace(/\s+/g, ' ').trim();
 export function newWords(t: Described | undefined, words: string | undefined): boolean {
   const w = flat(words ?? '');
   if (!w) return false;
-  // A long reply's part compares whole while the switch is in force (reply-is-card-switch.ts descriptionNow).
-  const stands = (t ? descriptionNow(t) : undefined) ?? '';
+  // A long reply's part compares whole (thread-reply-view.ts descriptionOf).
+  const stands = (t ? descriptionOf(t) : undefined) ?? '';
   return w !== flat(stands) && w !== flat(withoutEarlier(stands));
 }
 
@@ -156,7 +156,7 @@ export function lineOutcome(t: OrgThread, line: StatusThreadLine, taskId?: strin
     // Its result was settled by his own word: the line's news replaces it (lineSummary keeps none).
     const p = lineOutcome(open, line, taskId, true);
     if (!p.patch) return p;
-    const onCard = p.patch.reply !== undefined && p.patch.reply !== descriptionNow(t);
+    const onCard = p.patch.reply !== undefined && p.patch.reply !== descriptionOf(t);
     return onCard ? { patch: { ...p.patch, reopen: true }, why: 'written' } : { patch: null, why: 'same' };
   }
   // His "ok, thanks" on the answered card is his act, not a request (org/thread-settle.ts standsAfterAct).
@@ -265,7 +265,7 @@ function overResult(t: OrgThread, words: string): LinePlan {
   return lineMay(t, patch) ? wrote(patch) : none('acked');
 }
 
-/** The reasons a line that writes nothing else still writes its latest line on (threads_reply_is_card). */
+/** The reasons a line that writes nothing else still writes its latest line on. */
 const LATEST_ALONE: ReadonlySet<LineReason> = new Set<LineReason>(['same', 'kept_result', 'acked']);
 
 /**
@@ -282,7 +282,7 @@ function withReplyMarks(t: OrgThread, line: StatusThreadLine, plan: LinePlan): L
 }
 
 /**
- * threads_reply_is_card: a status answer's answered or done line would mark this thread over while
+ * A status answer's answered or done line would mark this thread over while
  * his newest message there that asks for an answer (org/thread-answer-facts.ts asksAnswer: not a
  * letter's, not a plain reaction) still waits for it (waitsForAnswer: none, or only holding words):
  * no part of a reply answered it, so the card would read answered with nothing to read. Its state
@@ -306,12 +306,11 @@ export function answerInReply(t: OrgThread, line: Pick<StatusThreadLine, 'state'
  * words as its description (a working or waiting line's words are no result, review r1 B M2): its
  * summary, or a status answer's words, its latest line even when equal to the card's and so left off
  * the write (A M1). A line with none is not written (nothing_to_read, told). A card already answered and
- * empty stays as it is. A reply's line whose turn's words the answers job files under his message next
- * (`filed`) is written as planned. What the words say is judged by the state the line gives, and by the
+ * empty stays as it is. What the words say is judged by the state the line gives, and by the
  * Done check alone: a line it read as handing on or holding (`doneHeld`) writes them nowhere, is judged
  * as a line with no words but its latest line, and closes nothing (nothing_to_read, 2026-12-12). Pure.
  */
-export function readablePlan(t: OrgThread, line: Pick<StatusThreadLine, 'state' | 'progress' | 'latest' | 'part' | 'filed' | 'doneHeld'>, plan: LinePlan): LinePlan | 'nothing_to_read' {
+export function readablePlan(t: OrgThread, line: Pick<StatusThreadLine, 'state' | 'progress' | 'latest' | 'part' | 'doneHeld'>, plan: LinePlan): LinePlan | 'nothing_to_read' {
   const held = !!line.doneHeld && endsMatter(line.state) && !!plan.patch?.reply;
   // A close under words the Done check read `handed` closes nothing: the work is not
   // done, so the card stays as it was and the session is told (nothing_to_read), as for an answered line (review r2 of the fix, M2).
@@ -322,8 +321,7 @@ export function readablePlan(t: OrgThread, line: Pick<StatusThreadLine, 'state' 
   const said = held ? line.latest : line.progress?.trim() || line.latest;
   const words = endsMatter(line.state) ? (line.part && !held ? line.progress : said?.trim() || undefined) : undefined;
   const verdict = answeredReadable(t, after, words);
-  // Its words are the turn's reply, filed under his message by the answers job right after (line.filed).
-  if ('refuse' in verdict) return line.filed && !held && !(line.part && !!line.progress && line.doneHeld) ? plan : 'nothing_to_read';
+  if ('refuse' in verdict) return 'nothing_to_read';
   // Read `handed` by the Done check, the line marks nothing answered either: only what else it writes goes on (2026-12-12).
   if (!('fill' in verdict)) return held ? doneOff(t, plan, p!) : plan;
   return { ...plan, patch: { ...(p ?? {}), reply: verdict.fill }, why: 'written' };
@@ -341,8 +339,8 @@ export function stateOnlyLine(line: StatusThreadLine): StatusThreadLine {
   return rest;
 }
 
-/** The line's plan ends the thread (a close, or answered where it was not) and says nothing: no words, no reply of its turn to be filed there, no new one line. Pure. */
-const endsWordless = (t: OrgThread, line: StatusThreadLine, plan: LinePlan): boolean => endsMatter(line.state) && !line.part && !line.filed && !line.progress?.trim()
+/** The line's plan ends the thread (a close, or answered where it was not) and says nothing: no words, no new one line. Pure. */
+const endsWordless = (t: OrgThread, line: StatusThreadLine, plan: LinePlan): boolean => endsMatter(line.state) && !line.part && !line.progress?.trim()
   && !(line.latest?.trim() && cutToWidth(line.latest) !== (t.latest ?? '')) && (!!plan.patch?.close || (plan.patch?.state === 'answered' && t.state !== 'answered'));
 
 /** A line the Done check read `handed`, its words and its state left off: what else it writes, or nothing to read (told). Pure. */
@@ -375,7 +373,7 @@ function withoutReply(p: ThreadPatch): ThreadPatch {
 
 /** Nothing new: the same state and words again never move its clock or its place in the list. */
 function same(t: OrgThread, state: OrgThread['state'], reply: string | undefined): boolean {
-  return t.state === state && (!reply || (descriptionNow(t) ?? '').trim() === reply.trim());
+  return t.state === state && (!reply || (descriptionOf(t) ?? '').trim() === reply.trim());
 }
 
 /**
@@ -420,7 +418,6 @@ export function planThreadWrites(file: ThreadsFile, lines: readonly StatusThread
     const t = file.threads.find((x) => x.id === m.id);
     return t && !t.closed && t.state !== 'needs' && !movedSince(t, m.upTo) ? t : undefined;
   };
-  const replyIsCard = replyIsCardNow();
   for (const m of marks.titles ?? []) {
     const t = file.threads.find((x) => x.id === m.id && !x.closed && !movedSince(x, m.upTo));
     // Any title it gives is written, a rename too and on a card waiting on him (2026-12-21: no subject is kept
@@ -435,15 +432,15 @@ export function planThreadWrites(file: ThreadsFile, lines: readonly StatusThread
   for (const said of lines) {
     const given = stateOnly ? stateOnlyLine(said) : said;
     const found = file.threads.find((x) => x.id === given.id);
-    // threads_reply_is_card: a status answer's words are the latest line, never the description (org/reply-part.ts).
-    const line = withDoneHeld(file.taskId, replyIsCard && side && found ? statusLineWords(given) : given);
+    // A status answer's words are the latest line, never the description (org/reply-part.ts).
+    const line = withDoneHeld(file.taskId, side && found ? statusLineWords(given) : given);
     const note = (why: LineReason) => outcomes.push({ id: line.id, why, news: newWords(found, line.progress) });
     if (!found) { note('no_thread'); continue; }
     if (movedSince(found, line.upTo)) { note('he_wrote_since'); continue; }
     const t = found;
     // One turn writes a thread through one path: the op of the turn this answer is about stands.
     if (opWroteThisTurn(t, op)) { note(saysWhatStands(t, line.state, line.progress) ? 'same' : 'yielded'); continue; }
-    if (replyIsCard && side && answerInReply(t, line)) { outcomes.push({ id: t.id, why: 'answer_in_reply', news: true }); continue; }
+    if (side && answerInReply(t, line)) { outcomes.push({ id: t.id, why: 'answer_in_reply', news: true }); continue; }
     // A done line for his reaction on the card (reactedOnItsCard) closes it as answered (review r31 r1, m2).
     const reacted = reactedOnItsCard(t);
     const own = !t.closed && line.state === 'done' && !ackHoldsResult(t) && (seen.has(t.id) || reacted) && !wroteSinceQuestion(file, line.hisAt) && (t.state === 'answered' || reacted) && !nodeOpened(t);
@@ -452,7 +449,7 @@ export function planThreadWrites(file: ThreadsFile, lines: readonly StatusThread
     // Done or closed with no words, over a choice he pressed that nothing was said of since: it keeps its state, and is told which.
     const pick = endsWordless(t, line, planned) ? pickRefusal(t, planned.patch?.close ? 'closed' : 'marked done') : null;
     if (pick) { outcomes.push({ id: t.id, why: 'nothing_to_read', news: true, store: { code: pick.code, text: pick.message } }); continue; }
-    const plan = readablePlan(t, line, replyIsCard ? withReplyMarks(t, line, planned) : planned);
+    const plan = readablePlan(t, line, withReplyMarks(t, line, planned));
     if (plan === 'nothing_to_read') { outcomes.push({ id: t.id, why: 'nothing_to_read', news: true }); continue; }
     if (!plan.patch) {
       if (ackHoldsResult(t)) held.push(t.id);
@@ -466,7 +463,7 @@ export function planThreadWrites(file: ThreadsFile, lines: readonly StatusThread
     const onCard = line.part ? { patch: { reply: words, reply_is: 'reply' as const } } : lineSummary(t, words);
     const back: ThreadPatch = { state: 'answered', ...onCard.patch, ...(patch.latest !== undefined ? { latest: patch.latest } : {}) };
     // No fallback that would leave it answered with nothing to read: the store applies a line's writes as planned (threads-model.ts updateThread `line`).
-    const readable = line.filed || !('refuse' in answeredReadable(t, { ...t, ...back }, back.reply));
+    const readable = !('refuse' in answeredReadable(t, { ...t, ...back }, back.reply));
     // A line the Done check read `handed` never falls back to answered with its words (review r2 of the fix, B1; it closes nothing in readablePlan).
     const fallback = patch.close && !line.doneHeld && !same(t, 'answered', back.reply) && lineMay(t, back) && readable ? back : undefined;
     const w: OwnThreadWrite = { id: t.id, patch, ...(fallback ? { fallback } : {}) };

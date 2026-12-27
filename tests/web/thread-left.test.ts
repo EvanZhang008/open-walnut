@@ -51,7 +51,7 @@ const atWork = (over: Partial<OrgThread> = {}): OrgThread => ({
   id: 'th-hose', title: 'Hose reel', state: 'working', createdAt: '2026-12-01T07:50:00.000Z', updatedAt: T0,
   messages: [{ id: 'tm-hose', at: '2026-12-01T07:50:00.000Z', text: 'Is the hose reel fixed?', via: 'chat', answer: { at: T0, text: 'The reel is fixed: a new washer is in.', part: true } }], ...over,
 } as unknown as OrgThread)
-const READS = ['threads_reply_is_card', 'threads_reply_tag', 'threads_one_matter']
+const READS = ['threads']
 /** The group a thread is drawn in among `rows`, as the lists group them. */
 const groupIn = (rows: readonly OrgThread[], id: string) => {
   const now = Date.parse('2026-12-01T08:01:00.000Z')

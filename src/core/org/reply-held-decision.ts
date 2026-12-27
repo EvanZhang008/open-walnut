@@ -18,7 +18,6 @@ import { holdsCards, noteAskedEarly } from './reply-card-held.js';
 import { turnBound } from './reply-card-op.js';
 import type { CardStop } from './reply-card-stop.js';
 import { refusal, type LineRefusal } from './reply-card-told.js';
-import { replyIsCardNow } from './reply-is-card-switch.js';
 import { replyPartText } from './reply-part.js';
 import { asksAboutDecision } from './thread-decision-words.js';
 import type { OrgThread, ThreadMessage } from './threads-model.js';
@@ -68,7 +67,7 @@ export function askHeldDecisions(input: { sid: string; reply: string | undefined
         // The turn's end took the check's lines meanwhile: it writes them all.
         if (!holdsCards(sid)) return;
         const file = await store.readThreads(taskId);
-        const c = readTurnBlocks([reply], cardReadNow(replyIsCardNow())).reads.flatMap((r) => cardsNow(file, r.cards)).find((x) => needsKey(x) === needsKey(wait));
+        const c = readTurnBlocks([reply], cardReadNow()).reads.flatMap((r) => cardsNow(file, r.cards)).find((x) => needsKey(x) === needsKey(wait));
         // One that answers the question before it first (words=): the turn's end writes both, in that order.
         if (!c || c.words || !(c.summary?.trim() || replyPartText(c.part))) continue;
         // He settled this very question before it was stored: the turn's end, which knows what the reply saw, decides.

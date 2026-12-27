@@ -30,8 +30,8 @@ import { withoutOwnAsk } from '../org/ask-taken-report.js';
 import { askThreadsServed, isCardOfAsk } from '../org/ask-threads.js';
 import { asksOwn, decisionOn, reportWords } from '../org/card-decision.js';
 import { cardAsk, pointerTo, pointsAtCard, type DecisionPointer } from '../org/card-pointer.js';
+import { threadsOnNow } from '../org/keeps-threads.js';
 import { eachMessageRead } from '../org/reads-nothing.js';
-import { replyTagNow } from '../org/reply-card-switch.js';
 import type { OrgThread } from '../org/threads-model.js';
 import { askKey, sameAskReasonOf } from '../same-ask.js';
 import { taskByIdIn, treeAround } from '../same-ask-tree.js';
@@ -53,7 +53,7 @@ let line: Promise<unknown> = Promise.resolve();
 /** His answers on the cards of `node` changed (threads-store.ts, after the write): carried to every other place that asks the same. Never throws. */
 export function answersMovedOn(node: string, moved: AnswersMoved): Promise<void> {
   const run = async (): Promise<void> => {
-    if (!eachMessageRead() || !replyTagNow() || !(await asksOnceOn())) return;
+    if (!eachMessageRead() || !(await asksOnceOn())) return;
     if (moved.back.length) await takeBack(node, moved.back);
     if (moved.given.length) await endTwins(node, moved.given);
   };
@@ -207,7 +207,7 @@ async function reportAsksAgain(task: Task, gone: readonly TakenThere[]): Promise
 export async function pointedAtTwin(task: Task, report: StatusReport, all: readonly Task[], input?: { same_ask_reason?: unknown } | null): Promise<StatusReport> {
   try {
     const prev = task.status_report;
-    if (!asksOwn(report) || report.ask_distinct || sameAskReasonOf(input) || (asksOwn(prev) && askKey(prev.ask) === askKey(report.ask)) || !replyTagNow() || !(await asksOnceOn())) return report;
+    if (!asksOwn(report) || report.ask_distinct || sameAskReasonOf(input) || (asksOwn(prev) && askKey(prev.ask) === askKey(report.ask)) || !threadsOnNow() || !(await asksOnceOn())) return report;
     const { readThreads, threadTaskIds } = await import('../org/threads-store.js');
     const holders = new Set(await threadTaskIds()), words = reportWords(report, report.ask_said ? report.ask_id : undefined);
     // A yes or no is the same question on a card that offers those two and on one that offers none (answered-twins.ts askedAs).

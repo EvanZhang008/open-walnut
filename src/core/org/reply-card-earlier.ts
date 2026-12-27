@@ -1,6 +1,6 @@
 /**
  * Every card of a turn that has no words of its own speaks for the words the turn gave its thread
- * (experiment threads_reply_is_card; fix pass 1 of the build, then review round 1, 2026-12-02).
+ * (fix pass 1 of the build, then review round 1, 2026-12-02).
  * A line the Stop check held (held lines keep no part: the hook's shape has no words), or a line of
  * the final message with no words above it, has lost its part. Without this, a result the session
  * wrote above a line that a hold then sent back never reached its card, and a turn ending on a
@@ -53,7 +53,7 @@ const wholeText = (text: string): string => replyPartText(withoutWalnutControl(t
  * another thread speaks for that thread, as the cards do. Pure but for the switch.
  */
 export function partsFromTurn(cards: readonly CardTag[], replies: readonly string[], file?: ThreadsFile): CardTag[] {
-  const { reads, texts } = readTurnBlocks(replies, cardReadNow(true)), messages = texts.map((x) => x ?? '');
+  const { reads, texts } = readTurnBlocks(replies, cardReadNow()), messages = texts.map((x) => x ?? '');
   // Named as the threads are now, the one way every reader names them (reply-card-decision.ts turnLinesNow).
   const byMessage = file ? turnLinesNow(file, reads) : reads;
   const at = messages.map((m) => wholeText(m) !== '').lastIndexOf(true);

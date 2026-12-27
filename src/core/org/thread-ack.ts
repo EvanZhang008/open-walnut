@@ -24,7 +24,6 @@ import { deliverableLine } from '../task-deliverable.js';
 import { ackOutcome, ackWhy, type AckOutcome, type AckReading, type AckTask } from './thread-ack-outcome.js';
 import { ACK_PLACES, ackHoldsResult, isKnown, KNOWN_CLOSE_MS, knownStep, placedSinceAck, saidMoreSinceAck, type AckPlace, type AckWaits } from './thread-known.js';
 import { cardView, hasThreadNews, PLACE_WHY_MAX, sharedAnswers, snoozedNow, watchedNow } from './thread-view.js';
-import { replyIsCardNow } from './reply-is-card-switch.js';
 import { owesHim } from './thread-answer-ack.js';
 import { holdsForHim, type Status5Thread } from './thread-status5.js';
 import { pointInTime } from '../time-words.js';
@@ -265,15 +264,14 @@ export const OWED_WHY = 'your question on it has no answer yet';
 type Settle = { step: 'rewait' | 'tell' | 'show' | 'close' } | { step: 'place'; to: AckPlace; why: string; owed?: true };
 
 /**
- * A question of his on `t` has no answer yet (threads_reply_is_card in force, thread-answer-ack.ts
+ * A question of his on `t` has no answer yet (thread-answer-ack.ts
  * owesHim): Walnut never closes the card and never tells the node "nothing on it is open"
  * (ackDoneLine), and nothing on it is timed here; it places the card at work, state `working` too,
  * so it leaves Acknowledged and the ordinary reply clock reminds the node of his question (review of
- * 2026-12-06). Off, as before. The switch is read as the rest of the owes rule reads it
- * (replyIsCardNow: threads-store.ts, thread-owed.ts). Pure.
+ * 2026-12-06). Pure.
  */
 function owedNow(t: OrgThread): boolean {
-  return replyIsCardNow() && owesHim(t);
+  return owesHim(t);
 }
 
 /** Who did it, as his card says it: "you" is for what he pressed himself. */

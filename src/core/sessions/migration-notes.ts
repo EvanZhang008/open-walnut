@@ -21,8 +21,6 @@
  */
 import { AGENT_OPENS_MARK, SAID_MARK } from '../org/thread-rules.js';
 import { threadsOnNow } from '../org/keeps-threads.js';
-import { threadsRequestsNow } from '../org/thread-requests-switch.js';
-import { replyIsCardNow } from '../org/reply-is-card-switch.js';
 import type { ExperimentalFeatureId } from '../experimental.js';
 import type { Due } from './instruction-diff.js';
 
@@ -61,8 +59,8 @@ export const MIGRATION_NOTES: readonly MigrationNote[] = [
   },
   {
     id: 'threads_requests',
-    flags: ['threads_requests', 'threads_reply_is_card'],
-    inForce: () => threadsRequestsNow() && replyIsCardNow(),
+    flags: ['threads'],
+    inForce: threadsOnNow,
     rule: SAID_MARK,
     swapper: 'withSaid',
     text: 'Threads now number what the user asks: each thread has a number (T12) and each request in it one too '

@@ -3,9 +3,8 @@
  * close): one JSON file per task at `WALNUT_HOME/user-asks/<taskId>.json`, written under the file
  * lock. Only the leader keeps them; a companion files and reads none.
  *
- * Main and the VPs are left out while their Threads (org/threads-model.ts) file every message of
- * his; with threads_chat_first on they are not (org/thread-chat-first.ts: a message no line takes
- * stays chat, on no thread), so they keep them too. A plugin's own task never does.
+ * Main and the VPs keep them too: a message of his no card line takes stays chat, on no thread
+ * (org/thread-chat-first.ts). A plugin's own task never does.
  */
 import { watchLoop, type WatchLoop } from '../watch-guard/loops.js';
 import path from 'node:path';
@@ -15,8 +14,7 @@ import { WALNUT_HOME } from '../../constants.js';
 import { log } from '../../logging/index.js';
 import { readJsonFile, updateJsonFile } from '../../utils/fs.js';
 import type { SessionRecord, Task } from '../types.js';
-import { keepsThreads, threadsOnNow } from '../org/keeps-threads.js';
-import { chatFirstInForce } from '../org/thread-one-matter.js';
+import { keepsThreads } from '../org/keeps-threads.js';
 import { orgEnabledCached } from '../org/org-enabled.js';
 import { requeueTaskSearch } from '../search/task-requeue.js';
 import { filedCount,
@@ -98,11 +96,9 @@ async function mutate(taskId: string, fn: (cur: UserAsksFile) => UserAsksFile): 
   return out;
 }
 
-/** A task whose chat Walnut files the user's messages for: Main and a lead only where threads_chat_first acts (see the header; thread-one-matter.ts chatFirstInForce). */
+/** A task whose chat Walnut files the user's messages for: every one but a plugin's own (see the header). */
 export function filesUserAsks(task: Pick<Task, 'org_role' | 'plugin_only'> | null | undefined): boolean {
-  if (!task || task.plugin_only) return false;
-  // Threads off as a whole: nothing else keeps his words to Main or a lead.
-  return (task.org_role !== 'main' && task.org_role !== 'lead') || chatFirstInForce() || !threadsOnNow();
+  return !!task && !task.plugin_only;
 }
 
 export interface UserAskCapture {

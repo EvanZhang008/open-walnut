@@ -49,8 +49,6 @@ import { itemsRefusal, type ItemStamps } from './thread-message-fields.js';
 import { actedOn, replyBox, type ThreadReply } from './thread-requests.js';
 import { noteThreadsWritten } from './threads-written.js';
 import { advanceNumberMarks, keepNumberMarks, loadNumberMarks, numberMarksNow } from './thread-numbers.js';
-import { threadsRequestsNow } from './thread-requests-switch.js';
-import { replyIsCardNow } from './reply-is-card-switch.js';
 import { withQuietRead } from './thread-done-marks.js';
 import { withCloseHandled } from './thread-close-handled.js';
 import { saidOfPatch, type SaidLine } from './reply-said.js';
@@ -83,11 +81,9 @@ import { withNewsOpening } from './news-opens-card.js';
 import { askThreadsView, askThreadsWriteView, type AskScope } from './ask-threads.js';
 import { keepThreadDecisions, stampAskIds, threadsPopUpNow } from './thread-popup-rules.js';
 import { giveOwnCardsDecisions } from './card-decision.js';
-import { replyTagNow } from './reply-card-switch.js';
 import type { ReplyTurn } from './thread-question.js';
 import { takenOut, withBranchBefore } from './thread-branch-before.js';
 import { chatOnlyAfterWrite } from './thread-chat-only-write.js';
-import { readReplyIsCardOwn } from './reply-is-card-switch.js';
 import { choiceReadsOn } from './choice-reads-switch.js';
 import { liveLetter } from './letter-thread-model.js';
 import { cardKey, cardWholeOn, noteGapTold, readCardAtDoor, threadFace, wholeSig, wholeUnderLock, type DoorRead } from './card-whole.js';
@@ -279,7 +275,7 @@ interface WriteOpts {
   over?: AskScope['over'];
   /** What the write says of the decision it puts on a thread: the same as before or another (held-over.ts). */
   decides?: Decides;
-  /** What a door sets by id on one thread (thread-message-numbers.ts): set by the requests layer, so nothing with the switch off. */
+  /** What a door sets by id on one thread (thread-message-numbers.ts): set by the requests layer. */
   items?: ItemStamps | null;
   /** Gets the places of those words the write refused (thread-requests-said.ts), once it is down: the turn's end tells them. */
   saidOut?: SaidRefusal[];
@@ -323,24 +319,20 @@ async function mutateThreads<R>(taskId: string, mutate: (cur: ThreadsFile) => { 
   onOnly();
   // A write lands after the filings a send left pending on this node (thread-filings.ts).
   await filingsSettled(taskId);
-  // threads_requests: every write numbers what is new and files the replies and his acts it made
+  // Every write numbers what is new and files the replies and his acts it made
   // (thread-requests-write.ts), on the file as the write left it. The switch as last read (set at
   // boot and on every config change, like threads_feed_stable); the marks as the process holds them,
   // advanced inside the step (under the node's lock), kept on disk after.
-  const requests = threadsRequestsNow();
   const itemsEnded = new Set<string>();
-  // The lines' own word on their replies; off, the layer never hears one (the brake is here, not only at the reader).
-  // On, a write no line spoke for passes [] (stored marks still act); off, null (they are kept and ignored).
-  // An op's done, and what a merge leaves open, are words of their own, on whatever the switch: with it off only those pass.
-  const ownSaid = opts.said?.filter((s) => s.done || s.left);
-  const said = !requests ? null : replyIsCardNow() ? opts.said ?? [] : ownSaid?.length ? ownSaid : null;
+  // The lines' own word on their replies: a write no line spoke for passes [] (stored marks still act).
+  const said = opts.said ?? [];
   // The places of the lines' words this write refused (thread-requests-said.ts): the last run of the step's, handed to `saidOut` once the write is down.
   let saidRefused: SaidRefusal[] = [], saidAnswered: string[] = [];
-  if (requests) await loadNumberMarks(taskId);
+  await loadNumberMarks(taskId);
   const reqAt = new Date().toISOString();
-  const keptMarks = requests ? numberMarksNow(taskId) : null;
+  const keptMarks = numberMarksNow(taskId);
   // What his tasks ask is read before the lock: the step itself waits on nothing (undecided-write.ts endDecided).
-  const points = requests && eachMessageRead() && !opts.marksOnly ? await pointersOf(taskId, (await readThreads(taskId)).threads) : undefined;
+  const points = eachMessageRead() && !opts.marksOnly ? await pointersOf(taskId, (await readThreads(taskId)).threads) : undefined;
   const standIn = !!ambientStandIn();
   // Its threads are about to change: no pointer of another node reads the copy kept of them.
   forgetPointerThreads(taskId);
@@ -383,7 +375,7 @@ async function mutateThreads<R>(taskId: string, mutate: (cur: ThreadsFile) => { 
   }
   // threads_request_readable: his new words this write files; the requests they joined get their
   // readable version once he stops typing.
-  const readable = requests && threadsReadableNow();
+  const readable = threadsReadableNow();
   const hear = readable && opts.heard !== false && !opts.move;
   let heard: HeardWords[] = [];
   const marks = opts.marksOnly;
@@ -396,7 +388,7 @@ async function mutateThreads<R>(taskId: string, mutate: (cur: ThreadsFile) => { 
     const made = written = stepAll(read);
     if (marks) marks.moved = !onlyMarksMoved(read, made);
     identity = opts.identityTold === true ? null : identityChange(read, made);
-    answers = !requests || standIn || opts.move ? null : answersMoved(read.threads, made.threads);
+    answers = standIn || opts.move ? null : answersMoved(read.threads, made.threads);
     return made;
   };
   const stepAll = (read: ThreadsFile): ThreadsFile => {
@@ -416,11 +408,6 @@ async function mutateThreads<R>(taskId: string, mutate: (cur: ThreadsFile) => { 
   };
   const stepRequests = (read: ThreadsFile): ThreadsFile => {
     const made = stepCore(read);
-    if (!requests) {
-      const file = opts.covers ? opts.covers(made, new Date().toISOString()) : made;
-      if (file !== made) out = freshOut(out, file);
-      return file;
-    }
     const r = withRequests(read, made, { node: taskId, marks: numberMarksNow(taskId), at: reqAt, acts: opts.acts ?? null, move: opts.move ?? null, said, asked: opts.asked ?? null, over: opts.over, spoke: opts.spoke, readTo: opts.readTo, items: opts.items ?? null, turn, standIn, twins: (live, before) => endTwins(live, before, reqAt, { standIn, there: opts.there }), ...(points ? { points } : {}) });
     advanceNumberMarks(taskId, r.marks);
     saidRefused = r.refused; saidAnswered = r.answered;
@@ -448,9 +435,9 @@ async function mutateThreads<R>(taskId: string, mutate: (cur: ThreadsFile) => { 
     if (made !== res.file) { res.file = made; res.out = freshOut(res.out, made) as R; }
     out = res.out;
     entered = enteredNeeds(cur, res.file);
-    // threads_reply_tag: a decision id names the decision only while the thread asks it (thread-popup-rules.ts),
+    // A decision id names the decision only while the thread asks it (thread-popup-rules.ts),
     // and a card its own session puts before him has one (card-decision.ts).
-    const file = replyTagNow() ? giveOwnCardsDecisions(cur, keepThreadDecisions(cur, res.file)) : res.file;
+    const file = giveOwnCardsDecisions(cur, keepThreadDecisions(cur, res.file));
     // A decision waiting on him gets its id, so a reply names the ask it answers (thread-popup.ts).
     // Each thread this write moved to another group says since when (thread-entered.ts: his lists' order).
     // Off: no stamp (the write costs what it did before the experiment); a stamp left from a time it
@@ -487,8 +474,8 @@ async function mutateThreads<R>(taskId: string, mutate: (cur: ThreadsFile) => { 
   if (identity && !told) emit({ taskId, ...identity });
   if (opts.saidOut) toldAnew(opts.saidOut, saidAnswered, saidRefused);
   if (answers) { const moved = answers; void import('../sessions/decision-twins.js').then((m) => m.answersMovedOn(taskId, moved)).catch(() => {}); }
-  const left = keptMarks ? numberMarksNow(taskId) : null;
-  if (keptMarks && left && (left.req > keptMarks.req || left.thread > keptMarks.thread)) {
+  const left = numberMarksNow(taskId);
+  if (left.req > keptMarks.req || left.thread > keptMarks.thread) {
     // A lost mark only ever starts higher: the next write reads the highest number its threads hold too.
     await keepNumberMarks(taskId, left).catch((err) => log.task.warn('thread numbers not kept', { taskId, error: err instanceof Error ? err.message : String(err) }));
   }
@@ -717,10 +704,8 @@ export async function threadHolder(taskId: string, threadId: string): Promise<{ 
 
 export async function fileThreadMessage(taskId: string, input: FileMessageInput, hops = 0): Promise<FileMessageResult & { node: string }> {
   const lang = input.lang ?? await letterLang();
-  // threads_reply_is_card as it is set now: the filing rules below read it (threads-model.ts
-  // readsNothingNow, which needs threads_reply_tag and threads_one_matter too, as the status sync last set them).
-  // threads_choice_reads_box too: his choice on a decision reads its box alone (threads-model.ts fileMessage `chose`).
-  await Promise.all([readReplyIsCardOwn(), choiceReadsOn()]);
+  // threads_choice_reads_box as it is set now: his choice on a decision reads its box alone (threads-model.ts fileMessage `chose`).
+  await choiceReadsOn();
   // A Follow up on a thread that moved on (a card opened before the move): his words go to the
   // thread where it lives now, never a new thread here (thread-follow.ts). Judged under the lock,
   // on the file as it is then, so a move that lands while this write waits is seen.
@@ -1053,9 +1038,9 @@ export async function patchThread(taskId: string, id: string, patch: ThreadPatch
   const placing = ackMod && (place !== undefined || placeWhy !== undefined) ? ackMod.checkPlace(by, place, placeWhy, rest) : null;
   // Placed in Closed: its close, with every close check (his pin, a reply on its way, nothing unseen).
   if (placing?.to === 'closed') rest.close = 'acked';
-  // threads_reply_is_card: his Acknowledge of a card that still owes him an answer reads the answers
+  // His Acknowledge of a card that still owes him an answer reads the answers
   // it draws and leaves it open (thread-answer-ack.ts owedCardAck, owesHim; review round 3, M3).
-  const pressSeen = by === 'human' && rest.close === 'acked' && replyIsCardNow() ? await owedAckKeepsCard(taskId, id, rest) : null;
+  const pressSeen = by === 'human' && rest.close === 'acked' ? await owedAckKeepsCard(taskId, id, rest) : null;
   // His Acknowledge by reply name is one act: the old read marks of the same words go with it, so the
   // phone, the counts and the tab dots agree with the retired request view (thread-requests-ack.ts).
   const namedSeen = ackSeenOf(rest);
@@ -1141,8 +1126,8 @@ export async function patchThread(taskId: string, id: string, patch: ThreadPatch
   const undone: ReturnType<typeof walnutPlacementsUndone> = [];
   const branched: string[] = [];
   // What the writing session's last ended turn read (reply-turn-read.ts): a full summary also answers his messages up to it.
-  // Only with the reply as the card (threads_reply_is_card): off, the answers job files the chat reply as before (review r1, M1).
-  const readTo = by !== 'human' && source?.sid && replyIsCardNow() ? readBefore(source.sid) : undefined;
+  // Only with the reply as the card: off, the answers job files the chat reply as before (review r1, M1).
+  const readTo = by !== 'human' && source?.sid ? readBefore(source.sid) : undefined;
   const branchOpened: { parent: string | null } = { parent: null };
   const coverMod = rest.covers !== undefined ? await import('./thread-keep-one.js') : null;
   const coveredMod = coverMod && await import('./thread-covered.js');
@@ -1168,7 +1153,7 @@ export async function patchThread(taskId: string, id: string, patch: ThreadPatch
     if (itemsNo) throw new ThreadError(itemsNo.code, itemsNo.status, itemsNo.message);
     // His answers read, or his Acknowledge of the whole card, decided again from the card as it is
     // now (thread-answer-ack.ts ackPatchNow, cardCloseNow): a question of his filed since keeps it open.
-    const acking = ackPlan ? ackPatchNow(before, sharedAnswers(cur.threads), rest, ackPlan, at, replyIsCardNow())
+    const acking = ackPlan ? ackPatchNow(before, sharedAnswers(cur.threads), rest, ackPlan, at)
       : pressSeen ? cardCloseNow(before, sharedAnswers(cur.threads), rest, pressSeen, at) : { patch: coversAlone ? {} : rest, closes: true };
     // He knows where it stands: it goes to Acknowledged and the node decides where it goes (thread-known.ts).
     // Acknowledged already by now (a double click, or the node just placed it): his ack closes it.
@@ -1410,7 +1395,7 @@ async function undoAckPress(taskId: string, id: string, patch: ThreadPatch, by: 
 }
 
 /**
- * A press on a card as threads_requests keeps it (thread-requests-write.ts): the answers acknowledged,
+ * A press on a card as the requests layer keeps it (thread-requests-write.ts): the answers acknowledged,
  * or the whole card he acknowledged or closed. The write marks them only where it changed what a
  * press changes. One rule for his press and a session's (round 3, N6): the boxes an Acknowledge names
  * (`ack_answers`, `ack_answer`) mark their requests whether or not `ack_replies` rides with them; a

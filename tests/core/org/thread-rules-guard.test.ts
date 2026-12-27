@@ -32,6 +32,26 @@ const okElsewhere = (f: ThreadsFile, min: number): ThreadsFile => {
 }
 
 describe('every place a node reads it carries it', () => {
+  // 2026-11-25: the hint's one more sentence gives the card line for that thread and no rule of its own.
+  it('the threads hint gives where his message went, then the card line, and says nothing else', async () => {
+    const { cardTagLine } = await import('../../../src/lib/card-tag.js')
+    // A thread that has its title.
+    const follow = { ...hint, created: false, followUp: true }
+    expect(threadHintText(follow)).toBe(`a follow-up in thread ${follow.threadId} "Small model", filed there. End your reply with: ${cardTagLine(follow.threadId)} (reply state: wip, snoozed, done).`)
+    // A new thread: its title is the line's, so the title is never asked by thread_update beside it
+    // (2026-11-25: the hint asked for the title by thread_update and for the line, in one breath).
+    // A merge into an open one is the one thread_update call (thread-agent-files-switch.ts joinWords), never a merge line.
+    for (const s of [hint, { ...hint, open: [] }]) {
+      const asked = threadHintText({ ...s, card: true })
+      expect(asked).toContain(`End your reply with: ${cardTagLine(s.threadId).replace('/>', ' title="..."/>')} (reply state: wip, snoozed, done; title: a short one of your own).`)
+      expect(asked).not.toMatch(/give it a short title/i)
+      expect(asked).not.toContain('merge="th-...')
+      const mergeOffer = ` Same subject as an open one: thread_update {"id":"${s.threadId}","merge_into":"th-..."} instead.`
+      expect(asked.includes(mergeOffer)).toBe(s.open.length > 0)
+      expect(asked.replace(mergeOffer, '')).not.toContain('thread_update')
+    }
+  })
+
   it('the threads hint on each of his messages never says the old "close it yourself when he says so"', () => {
     for (const s of [hint, { ...hint, created: false, followUp: true }, { ...hint, open: [] }]) {
       expect(threadHintText(s)).not.toMatch(/close it yourself only when he says/i)

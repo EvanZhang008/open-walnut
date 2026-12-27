@@ -24,7 +24,6 @@ import type { OrgThread } from './threads-model.js';
 import { askKey, readsPlace, sameAskReasonOf, SAME_ASK_REASON_MIN } from '../same-ask.js';
 import { readDeclared } from '../ask-decision.js';
 import { asideNotByHim, askedOnThreads, asksOwn, needsThreadOf, reportWords } from './card-decision.js';
-import { replyTagOn } from './reply-card-switch.js';
 import { log } from '../../logging/index.js';
 
 export interface OwnCard { id: string; title: string; ask: string; /** The tasks it lists: whether its words may be told is asked of them too. */ tasks?: readonly string[] }
@@ -63,7 +62,7 @@ const settled = (taskId: string, cards: readonly OwnCard[], report: StatusReport
   && cards.every((c) => !!told.get(taskId)?.has(askKey(c.ask)));
 
 async function besideNow(taskId: string, report: StatusReport): Promise<{ cards: OwnCard[]; prev: StatusReport | null }> {
-  if (!asksOwn(report) || !(await replyTagOn())) return { cards: [], prev: null };
+  if (!asksOwn(report)) return { cards: [], prev: null };
   const [{ getTask }, { readThreads }] = await Promise.all([import('../task-manager.js'), import('./threads-store.js')]);
   const task = await getTask(taskId).catch(() => null);
   if (!task) return { cards: [], prev: null };

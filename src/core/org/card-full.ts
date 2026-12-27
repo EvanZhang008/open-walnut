@@ -32,7 +32,6 @@ import { FULL_ANSWERED_RULES, FULL_ASK_RULES, FULL_MAX_TOKENS } from './card-ful
 import { askGap, askNote, readAsk, type AskRead } from './card-ask.js';
 import { cardView, hasThreadNews, hasUnreadReply } from './thread-view.js';
 import { hisRowsOnCard, movedFromWords, relatedTitles, type RelatedTitles } from './card-face.js';
-import { replyIsCardNow } from './reply-is-card-switch.js';
 import { cardWordsOf } from './thread-one-matter.js';
 import { splitEarlier } from './thread-reply-view.js';
 import { keepFullTold, sameGap, TOLD_WINDOW_MS } from './card-full-told.js';
@@ -83,15 +82,14 @@ export async function tellLineCuts(input: { taskId: string; sessionId: string; c
  * merge landing in between is judged as the write's words (a rare false alarm of the same class, accepted). Pure.
  */
 export function answeredFace(t: OrgThread, before?: OrgThread | null, related: RelatedTitles = {}): CardFace {
-  // threads_reply_is_card: the card draws every unread exchange whole, so the face reads the same view (thread-view.ts cardView `reply`).
-  const reply = replyIsCardNow();
-  const card = cardView(t, undefined, reply ? { reply: true } : undefined);
+  // The card draws every unread exchange whole, so the face reads the same view (thread-view.ts cardView `reply`).
+  const card = cardView(t, undefined, { reply: true });
   const words = (x: (typeof card.unread)[number]) => (x.answer?.text ?? x.opener?.text ?? '').trim();
   const shown = card.unread.filter((x) => words(x) && words(x) !== card.summary.text);
   const under = shown.filter((x) => !stoodBefore(x, before)).map(words);
   const { head: main, note: earlier } = splitEarlier(card.summary.text, before === undefined ? undefined : before ? cardWordsOf(before) : '');
   const older = [earlier, card.summary.earlier?.trim(), ...shown.filter((x) => stoodBefore(x, before)).map(words)].filter(Boolean).join('\n\n');
-  const hisRows = reply ? hisRowsOnCard(t, card) : [];
+  const hisRows = hisRowsOnCard(t, card);
   const movedFrom = related.movedFrom ?? movedFromWords(t);
   return withExtras({ title: t.title, summary: [main, ...under].join('\n\n'), ...(older ? { earlier: older } : {}) }, { ...related, ...(movedFrom ? { movedFrom } : {}), hisRows });
 }
@@ -175,7 +173,7 @@ export async function cardFullSettled(): Promise<void> { while (pending.size) aw
 /** The words the session is told, the model's words for what is unsaid in them. Pure. */
 export function fullNote(thread: string, missing: string, reply = false): string {
   const head = `${thread} is written and his card shows it, but read alone it leaves unsaid: ${missing.replace(/[.\s]+$/, '')}. `;
-  // threads_reply_is_card: the card is the reply itself, so the fix is the next reply for it, never a summary written apart.
+  // The card is the reply itself, so the fix is the next reply for it, never a summary written apart.
   if (reply) return `${head}His card is your reply itself: say that in your next reply for it, its line under it, each thing named with what it is.`;
   return head + `Write the whole picture with thread_update {"id":"${thread}","reply":"..."}: up to 2,000 characters, lists welcome, each thing named with what it is.`;
 }

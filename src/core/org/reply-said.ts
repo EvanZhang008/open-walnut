@@ -22,14 +22,10 @@
  * to the caller's own list, handed beside the words (WriteOpts.saidOut), once the write is down: the
  * turn's end gathers its doors' lists, and the Stop check's (reply-card-held.ts), and tells them to
  * the session once (reply-card.ts, reply-card-told.ts).
- *
- * In force only with the reply as the card (reply-is-card-switch.ts replyIsCardNow): with the
- * card a separate summary, the chat's answer read files the whole reply where no line's place reaches.
  */
 import type { CardTag } from '../../lib/card-tag.js';
 import { TELLS } from './threads-model-facts.js';
 import { TOLD, type ReplySays } from './thread-requests.js';
-import { replyIsCardNow } from './reply-is-card-switch.js';
 
 /** One line's word on its reply. */
 export interface SaidLine extends ReplySays {
@@ -77,9 +73,8 @@ export function saidOfLines(cards: readonly CardTag[]): SaidLine[] {
   return [...by.values()];
 }
 
-/** The lines' words with the switch on, else none: what a door is handed. `asks`: threads whose done line asks him something (doneAsksHim): a result, his to read. */
-export function saidLinesNow(cards: readonly CardTag[], asks?: ReadonlySet<string>): SaidLine[] | undefined {
-  if (!replyIsCardNow()) return undefined;
+/** The lines' words: what a door is handed. `asks`: threads whose done line asks him something (doneAsksHim): a result, his to read. */
+export function saidLinesNow(cards: readonly CardTag[], asks?: ReadonlySet<string>): SaidLine[] {
   return saidOfLines(cards).map((s) => { if (!s.done || !asks?.has(s.thread)) return s; const { done: _d, ...rest } = s; return rest; });
 }
 

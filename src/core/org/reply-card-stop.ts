@@ -1,13 +1,12 @@
 /**
- * A reply's card lines, read before its turn ends (experiment threads_reply_tag, reply-card-switch.ts;
- * 2026-11-25, the user: Walnut checks the format when the turn ends and sends a wrong or missing line
+ * A reply's card lines, read before its turn ends (2026-11-25, the user: Walnut checks the format when the turn ends and sends a wrong or missing line
  * back in the same turn). The session's Stop hook hands Walnut the shape of the reply's last lines with
  * its card lines whole (providers/stop-unanswered-hook.ts LAST_LINES_SCRIPT; never his words), and
  * Walnut answers block for two things only (2026-12-23, the user: no pile of checks over an agent's
  * words; thirteen kinds went back before):
  *  - `unread`: a card line cannot be read (lib/card-tag.ts names what is wrong);
  *  - `missing`: a message of his that this turn read was filed under an open thread of the task, and the
- *    reply holds no card line for that thread (with threads_reply_is_card: no message of the turn since
+ *    reply holds no card line for that thread (no message of the turn since
  *    his message reached it does, turnLinesSoFar, reachedTurn), nor did this session write that thread
  *    since (wroteSince).
  * It writes nothing: the lines it read are kept for the turn's end (reply-card-held.ts), which writes
@@ -31,15 +30,14 @@ import { CARD_TAG_NAME, cardTagLine, CARD_TAG_FORM, type CardTag } from '../../l
 import { readTurnBlocks } from '../../lib/card-turn-blocks.js';
 import { NO_TURN_WINDOW, turnWindowOf, type TurnWindow } from '../session-hooks/turn-window.js';
 import { cameAfter, reachedTurn, wroteSince } from './reply-turn-reached.js';
-import { asksThreads } from '../sessions/status-threads.js';
+import { keepsThreads } from './keeps-threads.js';
 import { log } from '../../logging/index.js';
-import { holdCards, noteStopCheck, readBefore, replyTurnOf } from './reply-card.js';
+import { holdCards, noteStopCheck, readBefore, replyTurnOf, type ReadMarkRecord } from './reply-card.js';
+import type { Task } from '../types.js';
 import { queuedLines, queuedUnread } from './reply-queued.js';
 import { cardsNow, lineSlot, turnLinesNow, notOpenReason } from './reply-card-decision.js';
 import { namedLinesNow } from './reply-card-named.js';
 import { noteLineAsks } from '../sessions/status-thread-asked.js';
-import { replyTagOn } from './reply-card-switch.js';
-import { replyIsCardNow } from './reply-is-card-switch.js';
 import { cardReadNow } from './card-read-now.js';
 import type { OrgThread, ThreadMessage, ThreadsFile } from './threads-model.js';
 import { lastTurnEnd, recordedEndBefore } from '../sessions/turn-ends.js';
@@ -87,11 +85,11 @@ export function owedMessage(t: OrgThread, sid: string, nowMs: number, readBefore
 
 /**
  * Where the turn owed a line starts (decision B): the turn's own start (reply-turn-read.ts replyTurnOf:
- * the memory, else with threads_reply_is_card the session record's read mark, so a restart does not
+ * the memory, else the session record's read mark, so a restart does not
  * owe a line for an earlier turn's message), else what readBefore knows (the stored report's turn end).
  */
-export function owedFrom(sid: string, task: Parameters<typeof replyTurnOf>[1], nowMs: number, rec?: Parameters<typeof replyTurnOf>[3]): string | undefined {
-  return replyTurnOf(sid, task, nowMs, rec).after ?? readBefore(sid, task.status_report);
+export function owedFrom(sid: string, task: Pick<Task, 'status_report'>, nowMs: number, rec?: ReadMarkRecord | null): string | undefined {
+  return replyTurnOf(sid, nowMs, rec).after ?? readBefore(sid, task.status_report);
 }
 
 const windowLost = (sid: string, err: unknown) => log.task.warn('reply card lines: the turn\'s earlier messages could not be read, the reply\'s last lines alone are', { sessionId: sid, error: errorText(err) });
@@ -110,12 +108,12 @@ function windowNow(sid: string): TurnWindow {
  * or name a thread here, never write or refuse one (the shape alone does that, as before). Only a
  * message holding a tag is read. Any error: none, logged, and the shape alone is read as before. Never throws.
  */
-function turnLinesSoFar(sid: string, win: TurnWindow, file: ThreadsFile, replyIsCard: boolean): Array<{ card: CardTag; seq: number }> {
+function turnLinesSoFar(sid: string, win: TurnWindow, file: ThreadsFile): Array<{ card: CardTag; seq: number }> {
   try {
     const tagged = win.messages.filter((x) => x.text.includes(`<${CARD_TAG_NAME}`));
     const texts = tagged.map((x) => x.text);
     if (!texts.length) return [];
-    const { reads, of } = readTurnBlocks(texts, cardReadNow(replyIsCard));
+    const { reads, of } = readTurnBlocks(texts, cardReadNow());
     return turnLinesNow(file, reads).flatMap((r, i) => r.cards.map((card) => ({ card, seq: tagged[of[i]!]!.seq })));
   } catch (err) {
     windowLost(sid, err);
@@ -168,7 +166,7 @@ async function check(sid: string, tail: string, nowMs: number, turn: { gaveUp: b
   const prevMem = lastTurnEnd(sid);
   const win = windowNow(sid);
   const { isFollower } = await import('../server-role.js');
-  if (isFollower() || !(await replyTagOn())) return null;
+  if (isFollower()) return null;
   const { getSessionByClaudeId } = await import('../session-tracker.js');
   const rec = await getSessionByClaudeId(sid).catch(() => null);
   const taskId = rec?.taskId;
@@ -177,11 +175,10 @@ async function check(sid: string, tail: string, nowMs: number, turn: { gaveUp: b
   const prevEnd = endOf(prevMem ?? recordedEndBefore(rec, nowMs));
   const { listTasksByIds } = await import('../task-manager.js');
   const task = (await listTasksByIds([taskId]).catch(() => []))[0];
-  if (!task || task.phase === 'COMPLETE' || !asksThreads(task)) return null;
-  // threads_reply_is_card: lines are read wherever they stand; the shape holds no words, so no part is kept (the turn's end reads them).
-  const replyIsCard = replyIsCardNow();
+  if (!task || task.phase === 'COMPLETE' || !keepsThreads(task)) return null;
+  // Lines are read wherever they stand; the shape holds no words, so no part is kept (the turn's end reads them).
   // Read with the turn's end's options (card-read-now.ts), so a line the end takes is never held here; state="update" reads as working.
-  const { reads } = readTurnBlocks([tail], cardReadNow(replyIsCard));
+  const { reads } = readTurnBlocks([tail], cardReadNow());
   // Several blocks of one thread: its last line is the thread's, as at the turn's end.
   const lines = reads.flatMap((r) => r.cards), at = new Map(lines.map((c, i) => [lineSlot(c), i]));
   const read = { ...reads.at(-1)!, cards: lines.filter((c, i) => at.get(lineSlot(c)) === i).map(({ part: _p, ...c }) => c) };
@@ -190,8 +187,8 @@ async function check(sid: string, tail: string, nowMs: number, turn: { gaveUp: b
   // His lines still in the session's queue: this turn never read them (reply-queued.ts).
   const queued = await queuedLines(sid);
   // Every message of the turn so far: a line in any of them places his thread (the turn's end reads them all:
-  // thread-for-now.ts settleForNow) and, with threads_reply_is_card (whose end writes them all), names it.
-  const turnLines = turnLinesSoFar(sid, win, file, replyIsCard);
+  // thread-for-now.ts settleForNow) and names it.
+  const turnLines = turnLinesSoFar(sid, win, file);
   // The shape is lossy by nature (an older hook keeps only a tag's first line, the 16-line window,
   // a line over its byte limit): a start with no end in it may be a whole tag in the reply. Never
   // sent back nor noted from here; the turn's end reads the whole reply and tells one that is truly
@@ -204,9 +201,9 @@ async function check(sid: string, tail: string, nowMs: number, turn: { gaveUp: b
   const now = namedLinesNow(cardsNow(file, read.cards));
   holdCards(sid, now, nowMs, turn);
   const named = new Set(now.map((c) => c.thread));
-  // threads_reply_is_card: a line may stand anywhere, and the shape holds only the reply's last lines,
+  // A line may stand anywhere, and the shape holds only the reply's last lines,
   // so a line owed is asked only when the shape is the whole reply (the status question asks the rest).
-  const owedKnown = !replyIsCard || tail.split('\n').length < SHAPE_LINES;
+  const owedKnown = tail.split('\n').length < SHAPE_LINES;
   const from = owedFrom(sid, task, nowMs, rec);
   for (const t of file.threads) {
     if (!owedKnown) break;
@@ -214,9 +211,9 @@ async function check(sid: string, tail: string, nowMs: number, turn: { gaveUp: b
     if (owesNoLine(t) || t.closed || t.movedTo || named.has(t.id) || things.some((x) => x.thread === t.id) || read.unread.some((u) => u.thread === t.id) || read.errors.some((e) => e.includes(t.id))) continue;
     const m = owedMessage(t, sid, nowMs, from, (x) => queuedUnread(t, queued, x));
     if (!m) continue;
-    // Only what came after his message reached the turn answers it: an earlier message's line (threads_reply_is_card), or a write of the thread.
+    // Only what came after his message reached the turn answers it: an earlier message's line, or a write of the thread.
     const reached = reachedTurn(win, m);
-    if (replyIsCard && turnLines.some((l) => l.card.thread === t.id && cameAfter(reached, l.seq))) continue;
+    if (turnLines.some((l) => l.card.thread === t.id && cameAfter(reached, l.seq))) continue;
     if (wroteSince(t, sid, m, { after: prevEnd, reached })) continue;
     things.push({ key: `missing:${t.id}:${m.id}`, thread: t.id, line: CARD_STOP_LINES.missing(t) });
   }

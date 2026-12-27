@@ -88,7 +88,6 @@ const { ReplyThreadContext } = await import('../../web/src/components/sessions/r
 const { useAckStay } = await import('../../web/src/components/org/useAckStay')
 const { status5Of, STATUS5_WORDS } = await import('../../src/core/org/thread-status5')
 const { setReadsNothingRead } = await import('../../src/core/org/thread-view')
-const { REPLY_IS_CARD_NEEDS } = await import('../../src/core/org/thread-reply-view')
 const { openLetterThread } = await import('../../src/core/org/letter-thread-model.js')
 const { openChoiceThread } = await import('../../src/core/org/choice-thread-model.js')
 const { WALNUT_HOME } = await import('../../src/constants.js')
@@ -145,8 +144,8 @@ const clear = async () => { if (root) { await act(async () => { root!.unmount() 
 beforeAll(() => setReadsNothingRead(() => true))
 afterAll(() => setReadsNothingRead(() => false))
 beforeEach(async () => {
-  Object.assign(flags, Object.fromEntries(REPLY_IS_CARD_NEEDS.map((k) => [k, true])), {
-    threads_reply_is_card: true, threads_card_boxes: true, threads_box_input: true, threads_one_card: true, threads_conversation_status: true, threads_requests: true, threads_fold_by_state: true,
+  Object.assign(flags, {
+    threads: true, threads_card_boxes: true, threads_box_input: true, threads_one_card: true, threads_conversation_status: true, threads_requests: true, threads_fold_by_state: true,
     threads_ack_stays: true, threads_ack_clear: true, threads_keys_below: true, threads_request_response: true, threads_ack_every_card: true, threads_answer_before_ask: true, letters_as_threads: true, threads_time_view: true, threads_chat_cards: true,
   })
   await updateConfig({ experimental: { ...LIVE_THREADS_FLAGS, threads_sqlite: false } })

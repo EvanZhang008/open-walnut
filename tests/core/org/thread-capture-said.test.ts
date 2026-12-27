@@ -13,17 +13,13 @@ import { threadHintText, type ThreadHintState } from '../../../src/core/org/thre
 import { numberingSlice, saidNoteOf } from '../../../src/core/org/thread-capture-said.js'
 import { threadOfHintText } from '../../../src/core/org/reply-thread.js'
 import { emptyThreads, fileMessage, type ThreadsFile } from '../../../src/core/org/threads-model.js'
-import { setReplyIsCard } from '../../../src/core/org/reply-is-card-switch.js'
-import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
-import { setOneMatter } from '../../../src/core/org/thread-one-matter.js'
-import { setThreadsRequests } from '../../../src/core/org/thread-requests-switch.js'
 import { _forgetNumberMarks } from '../../../src/core/org/thread-numbers.js'
 import { withRequests, FIRST_MARKS } from '../../../src/core/org/thread-requests-write.js'
 
 const bytes = (s: string) => Buffer.byteLength(s, 'utf8')
-const base: ThreadHintState = { threadId: 'th-aaaaaa02', title: 'Bulb depth', created: false, followUp: false, duplicate: false, open: [], closed: [], card: true }
+const base: ThreadHintState = { threadId: 'th-aaaaaa02', title: 'Bulb depth', created: false, followUp: false, duplicate: false, open: [], closed: [] }
 
-afterEach(() => { setReplyIsCard(false); setReplyTag(false); setOneMatter(false); setThreadsRequests(false); _forgetNumberMarks() })
+afterEach(() => { _forgetNumberMarks() })
 
 describe('the note says his number and update only with the contract in force', () => {
   const shapes: Array<[string, ThreadHintState]> = [
@@ -59,7 +55,6 @@ describe('the note says his number and update only with the contract in force', 
     expect(threadHintText({ ...base, said: { req: 3 } })).toMatch(/^filed under thread th-aaaaaa02 "Bulb depth" as #3\. End your reply with: /)
     expect(threadHintText({ ...base, followUp: true, said: { req: 4 } })).toMatch(/^a follow-up in thread th-aaaaaa02 "Bulb depth", filed there as #4\. /)
     // The for-now hold is gone (2026-12-19): a new thread reads the same with one matter on.
-    setOneMatter(true)
     expect(threadHintText({ ...base, created: true, said: { req: 58 } })).toMatch(/^filed as new thread th-aaaaaa02 \(#58\)\. /)
     expect(threadHintText({ ...base, created: true, branchedOut: { id: 'th-aaaaaa01', title: 'Bulbs' }, said: { req: 59 } })).toMatch(/^filed as new thread th-aaaaaa02 \(#59\), a sub-thread he branched out of th-aaaaaa01 /)
     // The reader of a hint's thread knows each head as before (reply-thread.ts).
@@ -70,10 +65,8 @@ describe('the note says his number and update only with the contract in force', 
 describe('the number is the one the store\'s own step gives', () => {
   const at = '2026-12-10T09:00:00.000Z'
   const empty = emptyThreads('t-garden')
-  const inForce = () => { setOneMatter(true); setReplyTag(true); setReplyIsCard(true); setThreadsRequests(true) }
 
   it('in force: his first message is #1, and his next one on that thread takes the number withRequests gives it', async () => {
-    inForce()
     const one = fileMessage(empty, { text: 'How deep do bulbs go?', via: 'chat', at, newThreadId: 'th-aaaaaa02', messageId: 'tm-1' })
     expect(await saidNoteOf('t-garden', empty, one.file, one.message.id, at)).toEqual({ req: 1 })
     const stored = withRequests(empty, one.file, { node: 't-garden', marks: FIRST_MARKS, at }).file

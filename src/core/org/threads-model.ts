@@ -88,7 +88,6 @@ import { marksAskId } from './ask-id-words.js';
 import { BRANCH_OUT, type PressRef } from './box-ref.js';
 import { isLateFor, placedByTime, withLateMessage } from './thread-late.js';
 import { readsAsPlainReaction, readsAsThanks } from './plain-reaction.js';
-import { replyIsCardNow } from './reply-is-card-switch.js';
 import { ackAnswersOn, ackAsMarks, ackOwedState, ackSeenOf, ownBoxPress, type AckSeen } from './thread-answer-ack.js';
 import { hisLastAt, reachedAt } from './thread-reply-standing.js';
 import { sameDecisionWords } from '../ask-decision.js';
@@ -307,7 +306,7 @@ export function newThreadId(): string { return `th-${crypto.randomBytes(6).toStr
 /**
  * A new thread holding one message of his: the ONE place such a thread is made (fileMessage, the
  * split; tests/core/org/thread-for-now.test.ts counts its callers and refuses a thread literal with
- * his message anywhere else). `filed`: Walnut filed his message here, so with threads_one_matter the
+ * his message anywhere else). `filed`: Walnut filed his message here, so the
  * thread is still unplaced until the turn that answers it places it (forNowMark, thread-for-now.ts).
  * `split`: the node took the message out of another thread, which placed it. Pure but for the switch.
  */
@@ -875,7 +874,7 @@ export interface FileMessageInput {
   /** The node session it goes to (its answer is read there). */
   sid?: string;
   /**
-   * Its session ends its reply with card lines for its threads (reply-card.ts tagsReplies, the same
+   * Its session ends its reply with card lines for its threads (keeps-threads.ts keepsThreads, the same
    * condition its turn end settles under): only then is a new thread of his chat words chat only
    * (thread-one-matter.ts forNowMark). The send path sets it (thread-capture.ts).
    */
@@ -964,8 +963,7 @@ function latestAnswered(file: ThreadsFile, at: string): OrgThread | undefined {
 }
 
 /**
- * His message reads nothing before it (`readsNothing`): threads_reply_is_card in force, as last read
- * (reply-is-card-switch.ts), and it is not a plain reaction (plain-reaction.ts readsAsPlainReaction:
+ * His message reads nothing before it (`readsNothing`): it is not a plain reaction (plain-reaction.ts readsAsPlainReaction:
  * his "ok, thanks" or "looks good, thanks" still reads the answer; review round 3, S4). A follow-up is
  * another question, never his receipt for the answers before it (2026-12-03, the user, paraphrased:
  * every follow-up's answer must be read, not only the last). His answer to a decision waiting on him
@@ -974,7 +972,7 @@ function latestAnswered(file: ThreadsFile, at: string): OrgThread | undefined {
  * what the card showed (reads-nothing.ts readsNothingOnItsThread, 2026-12-04).
  */
 export function readsNothingNow(text: string, into?: Pick<OrgThread, 'state'>): boolean {
-  return replyIsCardNow() && !readsAsPlainReaction(text) && into?.state !== 'needs';
+  return !readsAsPlainReaction(text) && into?.state !== 'needs';
 }
 
 /**
@@ -1232,7 +1230,7 @@ export function fileMessage(file: ThreadsFile, input: FileMessageInput): FileMes
       : keepsDecision ? added
       // He spoke again in it: a thread answered, waiting on him or pending is the node's turn again.
       : { ...added, ...(reopened || target.state === 'answered' || target.state === 'needs' || target.state === 'pending' ? { state: 'working' as ThreadState } : {}) };
-    // He named this thread himself: that places it (threads_one_matter), no turn end judges it again.
+    // He named this thread himself: that places it, no turn end judges it again.
     if (named) { delete next.forNow; delete next.chatOnly; }
     const filed = next.messages[next.messages.length - 1];
     return { file: replace(file, next, input.at), thread: next, message: filed, created: false, duplicate: false, ...(reopened ? { joined: 'reopened' as const } : {}) };
@@ -1861,7 +1859,7 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
   if (next.state !== 'needs') delete next.options;
   if (patch.tasks !== undefined) { const l = taskList(patch.tasks); if (l.length) next.tasks = l; else delete next.tasks; }
   if (patch.add_tasks?.length) next.tasks = taskList([...(next.tasks ?? []), ...patch.add_tasks]);
-  // One answer read (threads_reply_is_card, thread-answer-ack.ts): its exchange as of now, no other.
+  // One answer read (thread-answer-ack.ts): its exchange as of now, no other.
   // A node's write of it rests on his word, as `known` does: his words asking for it,
   // or his reaction since.
   const seen = ackSeenFor(next, patch, by);
@@ -2072,7 +2070,7 @@ export function mergeThreads(file: ThreadsFile, fromId: string, intoId: string, 
     try { mergeThreads(file, f, i, by, at, { ...opts, trial: true, sameDecision }); return null; } catch (err) { return (err as Error).message; }
   }, { by, node: file.taskId, stated });
   if (way) throw refuse(way.refusal, new ThreadError('bad_input', 409, way.message));
-  // threads_one_matter: his words never join a thread waiting on his decision (thread-one-matter.ts).
+  // His words never join a thread waiting on his decision (thread-one-matter.ts).
   // A card that waits on him for the same decision is no loose words of his: it goes under the one that stays.
   // So is his request holding the task's own question (thread-merge-way.ts askPlaceOn): it gives way here
   // only once the way rule found the pair one decision for certain or as stated, and it stays then.

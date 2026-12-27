@@ -204,3 +204,17 @@ describe('the writes, under the model\'s own checks', () => {
     expect(planThreadWrites(f, [], [], { titles: [{ id: fence.id, title: 'Another name' }] }).writes).toEqual([{ id: fence.id, patch: { title: 'Another name' } }])
   })
 })
+
+describe('what a thread keeper reads', () => {
+  it('every other note a thread keeper reads asks for no write each turn', () => {
+    setBriefOff(true)
+    const t = { id: 'th-aaaaaa01', title: 'Orchard fence', state: 'working' as const, messages: [{ id: 'tm-1', at: at(0), text: 'how tall?', via: 'chat' as const }], createdAt: at(0), updatedAt: at(0) }
+    const body = threadRecheckBody([{ thread: t as never, overdue: { why: 'reply', since: at(0), dueAt: at(30), showAt: at(40), unanswered: true } }, { thread: t as never, overdue: { why: 'reply', since: at(0), dueAt: at(30), showAt: at(40), unanswered: false } }], Date.parse(at(45)))
+    const start = orgStartMessage({ org_role: 'lead', title: 'Garden VP', project: 'Garden' } as never, 'Garden VP')
+    for (const [name, text] of [['recheck', body], ['start', start], ['brief off', BRIEF_OFF_NOTE]] as const) {
+      expect(text, name).not.toMatch(/thread_update with the summary|bring your Threads up to date|keep each thread current with thread_update|pending if/)
+      // Where the lines go, said plainly (2026-11-24: "at this turn's end" was read as the end of the reply).
+      expect(text, name).toContain(STATUS_QUESTION)
+    }
+  })
+})

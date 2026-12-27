@@ -1,7 +1,7 @@
 /**
  * An answer under a message of his that the node has since corrected in the requests layer
- * (experiment threads_requests; thread-requests.ts ThreadReply `replaces`). The card that draws his
- * messages and their answers (thread-view.ts exchangesOf, with threads_reply_is_card in force) reads
+ * (thread-requests.ts ThreadReply `replaces`). The card that draws his
+ * messages and their answers (thread-view.ts exchangesOf) reads
  * it as history, as it reads holding words a later result replaced (thread-answer-facts.ts
  * holdReplaced): the request view folds it under the newer reply's Earlier, and the card never draws
  * it beside that reply.
@@ -10,10 +10,8 @@
  * store kept A1 under A2, but the card drew A1's answer box beside the corrected one, before and after
  * a reload. A run with replaces="#1" drew one only because he had read A1 before the correction.
  *
- * Read only with the reply as the card in force (each side hands its reader in:
- * setAnswerReplacedRead; the server's reply-is-card-switch.ts, the web's reads-nothing-switch.ts): a slot
- * rewrite files `replaces` with it off too, and with it off the card, its counts and every
- * close that asks whether an answer is unseen read as before (review r1, B1).
+ * Read only while Threads are on (the web hands its own reader in, setAnswerReplacedRead:
+ * reads-nothing-switch.ts).
  *
  * What is replaced is the reply THIS slot was filed as, never any reply that happens to hold the same
  * words (review r1, B1):
@@ -34,11 +32,12 @@
  */
 import { answerMark } from './answer-mark.js';
 import { isReadOnlyThread, keptReadsSwitch } from './thread-kept.js';
+import { threadsOnNow } from './keeps-threads.js';
 
-let inForce: () => boolean = () => false;
+let inForce: () => boolean = threadsOnNow;
 keptReadsSwitch(() => inForce());
 
-/** Where the switch is read: the server and the web each hand theirs in. */
+/** Where the page reads it: its own flags. The server asks threadsOnNow. */
 export function setAnswerReplacedRead(fn: () => boolean): void {
   inForce = fn;
 }

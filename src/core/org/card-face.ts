@@ -3,7 +3,7 @@
  * false alarms of one day were one class: the model called something "not written on the card" that
  * the card shows, because the face it read did not hold it). Two kinds of words are added to the face,
  * both drawn by the web card (OrgThreads.tsx):
- *   - his own messages, which the card draws as rows while threads_reply_is_card is in force
+ *   - his own messages, which the card draws as rows
  *     (thread-reply-entries.tsx: an entry's messages, a holding row, and the "You asked" line), so
  *     "your two sentences" can be placed;
  *   - the thread it hangs under, one line "Parent: <title>" (ThreadParentLine.tsx), "Asks again about
@@ -21,7 +21,6 @@ import { threadFace, type CardFace } from './card-whole.js';
 import { cardFullNow } from './card-full-switch.js';
 import { threadsLayersNow } from './thread-layers-switch.js';
 import { branchesDrawn, threadParents } from './thread-layers-view.js';
-import { replyIsCardNow } from './reply-is-card-switch.js';
 import { cardMessages, cardView, type CardView } from './thread-view.js';
 import type { OrgThread, ThreadMessage } from './threads-model.js';
 
@@ -146,7 +145,7 @@ export async function relatedTitles(taskId: string, t: OrgThread): Promise<Relat
 export function askFaceIn(all: readonly OrgThread[], t: OrgThread, flags: FaceFlags): CardFace {
   if (!flags.full) return threadFace(t);
   // A card that shows a task's own ask draws none of his rows (OrgThreads.tsx: `held`).
-  const card = replyIsCardNow() && !t.reportAsk ? cardView(t, undefined, { reply: true }) : null;
+  const card = !t.reportAsk ? cardView(t, undefined, { reply: true }) : null;
   const rows = card ? hisRowsOnCard(t, card) : [];
   const posts = card ? postsOnCard(t, card) : [];
   return threadFace(t, { ...relatedOf(all, t, flags.layered, flags.auto), ...(rows.length ? { hisRows: rows } : {}), ...(posts.length ? { posts } : {}) });
@@ -156,7 +155,7 @@ export function askFaceIn(all: readonly OrgThread[], t: OrgThread, flags: FaceFl
  * The node's own words a card that asks him draws whole beside its summary (2026-12-17: a text he approves,
  * too long for the summary's 2,000 characters, stood whole in the thread's first post and was refused for
  * not being on the card): its first post while he has not read it, as the web card draws it (OrgThreads.tsx
- * cardDrawn: an `opener` entry of cardEntriesOf, while threads_reply_is_card is in force), whole, unless it
+ * cardDrawn: an `opener` entry of cardEntriesOf), whole, unless it
  * is the summary itself. Its gates are the web's, read the safe way: none on a card asked in a task or held
  * from one, where cardDrawn draws no entry; the third, a card he acknowledged at work (knownHere), is a
  * pending card, which no door reads (it reads a card waiting on him). Only the first post: an answer

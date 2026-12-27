@@ -248,7 +248,7 @@ describe('one threads note per message', () => {
     const kinds = plan.carried.map((c) => c.kind);
     expect(kinds.filter((k) => k.startsWith('threads'))).toEqual(['threads']);
     const threads = plan.carried.find((c) => c.kind === 'threads')!;
-    expect(threads.text).toBe('filed under thread th-aaaaaaaaaaaa "Logo". Also threads to tidy: th-bbbbbbbbbbbb (needs a title).');
+    expect(threads.text).toBe('filed under thread th-aaaaaaaaaaaa "Logo". End your reply with: <walnut-card thread="th-aaaaaaaaaaaa" state="done"/> (reply state: wip, snoozed, done). Also threads to tidy: th-bbbbbbbbbbbb (needs a title).');
     expect(plan.after.join('\n').match(/Walnut \(threads/g)).toEqual(['Walnut (threads']);
     expect(plan.after.join('\n')).toContain(threads.text);
     expect(Object.keys(plan.told)).toEqual(expect.arrayContaining(['threads', 'threads-tidy']));

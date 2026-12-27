@@ -6,7 +6,7 @@
  * read, went with that check, removed 2026-12-19.) Invented garden data. The round-3 cases
  * (the window, the restart, the held groups, the answered card) are in held-question-owed.test.ts.
  */
-import { afterEach, describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { byMessage, partAnswers } from '../../../src/core/org/reply-part-answers.js'
 import { turnMessages } from '../../../src/core/org/reply-part.js'
 import { replyTurnOf } from '../../../src/core/org/reply-card.js'
@@ -17,14 +17,9 @@ import { heldOpen, mayFillHeld, waitsForAnswer } from '../../../src/core/org/thr
 import { hisWordOpen } from '../../../src/core/org/thread-ended.js'
 import { waitsOnHim } from '../../../src/core/org/thread-settle.js'
 import { threadRead } from '../../../src/ops/org-answer-shapes.js'
-import { setReplyIsCard } from '../../../src/core/org/reply-is-card-switch.js'
-import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
-import { setOneMatter } from '../../../src/core/org/one-matter-switch.js'
 
 const at = (min: number) => new Date(Date.UTC(2026, 11, 3, 9, min)).toISOString()
 const BY = 'task:lead-1' as const
-const inForce = (on: boolean) => { setReplyIsCard(on); setReplyTag(on); setOneMatter(on) }
-afterEach(() => inForce(false))
 const cardsOf = (reply: string) => readCardTags(reply, { reply: true }).cards
 const fileParts = (f: ThreadsFile, reply: string, turn: { after?: string; upTo: string }) =>
   setAnswers(f, byMessage(partAnswers(f, cardsOf(reply), () => true, turn, turn.upTo), { sid: 'S1', host: '__local__' })).file
@@ -33,7 +28,6 @@ const HOLD = 'Looking into the fence height.'
 
 /** q1 "how tall should the fence be?" held by a working line. */
 function held(): { f: ThreadsFile; id: string } {
-  inForce(true)
   const f = fileMessage(emptyThreads('lead-1'), { text: 'how tall should the fence be?', via: 'chat', sid: 'S1', at: at(1) }).file
   const id = f.threads[0].id
   return { f: fileParts(f, `${HOLD}\n<walnut-card thread="${id}" state="working"/>`, { after: at(0), upTo: at(2) }), id }
@@ -109,15 +103,12 @@ describe('M1: a later answer never lands under an older held question it does no
 
 describe('M2: with the turn start unknown, the part goes under his newest message at most', () => {
   it("after a restart the start is the session record's read mark, never a turn's end; with none it stays unknown (round 3, M1)", () => {
-    inForce(true)
-    const report = { session_id: 'S-own', turn_ended_at: at(45) } as never
-    expect(replyTurnOf('S-own', { status_report: report }, Date.parse(at(50)), { threadsReadAt: at(40) }).after).toBe(at(40))
-    expect(replyTurnOf('S-own', { status_report: report }, Date.parse(at(50))).after).toBeUndefined()
-    expect(replyTurnOf('S-own', {}, Date.parse(at(50)), { threadsReadAt: 'not a time' }).after).toBeUndefined()
+    expect(replyTurnOf('S-own', Date.parse(at(50)), { threadsReadAt: at(40) }).after).toBe(at(40))
+    expect(replyTurnOf('S-own', Date.parse(at(50))).after).toBeUndefined()
+    expect(replyTurnOf('S-own', Date.parse(at(50)), { threadsReadAt: 'not a time' }).after).toBeUndefined()
   })
 
   it('repro C: q1 answered long ago by a description only never takes the answer meant for q2', () => {
-    inForce(true)
     let f = fileMessage(emptyThreads('lead-1'), { text: 'how tall should the fence be?', via: 'chat', at: at(1) }).file
     const id = f.threads[0].id
     f = updateThread(f, id, { reply: 'Two metres, welded mesh.', state: 'answered' }, BY, at(2)).file
@@ -127,7 +118,6 @@ describe('M2: with the turn start unknown, the part goes under his newest messag
   })
 
   it("a new session's first turn: only the newest unanswered message, written after the thread's last answer", () => {
-    inForce(true)
     let f = fileMessage(emptyThreads('lead-1'), { text: 'which hedge?', via: 'chat', at: at(1) }).file
     const id = f.threads[0].id
     f = fileMessage(f, { text: 'and how wide?', via: 'chat', threadId: id, at: at(3) }).file
@@ -136,7 +126,6 @@ describe('M2: with the turn start unknown, the part goes under his newest messag
   })
 
   it('no start known and his newest message already has its answer: no message takes the part', () => {
-    inForce(true)
     let f = fileMessage(emptyThreads('lead-1'), { text: 'which hedge?', via: 'chat', at: at(1) }).file
     const id = f.threads[0].id
     f = setAnswers(f, new Map([[f.threads[0].messages[0].id, { text: 'Beech.', at: at(2) }]])).file
@@ -144,7 +133,6 @@ describe('M2: with the turn start unknown, the part goes under his newest messag
   })
 
   it('a message filed before the description was written is not this turn\'s', () => {
-    inForce(true)
     let f = fileMessage(emptyThreads('lead-1'), { text: 'which hedge?', via: 'chat', at: at(1) }).file
     const id = f.threads[0].id
     f = updateThread(f, id, { reply: 'Beech, planted in March.', state: 'answered' }, BY, at(2)).file

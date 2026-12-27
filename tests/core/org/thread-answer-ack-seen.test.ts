@@ -29,6 +29,23 @@ describe('Acknowledge all reads only the entries drawn', () => {
     expect(acked).toMatchObject({ ok: true, last: true, skipped: [] })
   })
 
+  it('race: an answer filed after the draw stays on the card, and the card does not close', () => {
+    const seen = drawn(twoAnswered)
+    const later = { ...twoAnswered, messages: [...twoAnswered.messages, { id: 'tm-c3', at: at(4), text: 'And the pump?', readsNothing: true as const, answer: { text: 'A 2000 l/h pump.', at: at(5), part: true } }] }
+    const acked = ackAnswersOn(later, seen, at(10))
+    expect(acked.ok && acked.last).toBe(false)
+    expect(acked.ok && entries({ ...later, messages: acked.messages }).map((e) => e.ackId)).toEqual(['tm-c3'])
+  })
+
+  it('race: an answer filed in place of the drawn one is refused as changed, never read unseen', () => {
+    const seenAt = twoAnswered.messages[0].answer!.at
+    const replaced = { ...twoAnswered, messages: twoAnswered.messages.map((m, i) => (i === 0 ? { ...m, answer: { text: 'About 1.5 metres: the far end is deeper.', at: at(6), part: true } } : m)) }
+    expect(ackAnswerOn(replaced, 'tm-a1', at(10), undefined, seenAt)).toMatchObject({ ok: false, code: 'thread_changed', status: 409 })
+    const all = ackAnswersOn(replaced, drawn(twoAnswered), at(10))
+    expect(all).toMatchObject({ ok: true, last: false, skipped: [{ id: 'tm-a1', code: 'thread_changed' }] })
+    expect(all.ok && entries({ ...replaced, messages: all.messages }).map((e) => e.ackId)).toEqual(['tm-a1'])
+  })
+
   it('a description entry he saw is read with the card; one written since is not', () => {
     const described = thread([{ id: 'tm-a1', at: at(0), text: 'How deep is the pond?', answer: { text: 'About 1.2 metres.', at: at(1), part: true } }], { reply: 'The pump arrives Friday.', replyAt: at(8) })
     const seen = drawn(described)
@@ -52,6 +69,10 @@ describe('one reply to several of his messages is one entry (S4)', () => {
     expect(acked).toMatchObject({ ok: true, last: true })
   })
 
+  it('three questions answered in three turns: three entries', () => {
+    const t = thread(['tm-a1', 'tm-b2', 'tm-c3'].map((id, i) => ({ id, at: at(i * 2), text: `question ${i + 1}`, readsNothing: i ? true as const : undefined, answer: { text: `answer ${i + 1}`, at: at(i * 2 + 1), part: true } })))
+    expect(entries(t).map((e) => e.text)).toEqual(['answer 1', 'answer 2', 'answer 3'])
+  })
 })
 
 describe('the HTTP shape', () => {

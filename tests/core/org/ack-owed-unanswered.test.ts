@@ -200,15 +200,13 @@ describe('decided again under the write lock (threads-store.ts patchThread, ackP
   })
 
   it('owed when read and still owed: back to working', () => {
-    expect(ackPatchNow(card(), new Set(), { ack_answers: SEEN }, plan(false), at(10), true).patch).toEqual({ ack_answers: SEEN, state: 'working' })
-    // threads_reply_is_card not in force: read only, as before.
-    expect(ackPatchNow(card(), new Set(), { ack_answers: SEEN }, plan(false), at(10), false).patch).toEqual({ ack_answers: SEEN })
+    expect(ackPatchNow(card(), new Set(), { ack_answers: SEEN }, plan(false), at(10)).patch).toEqual({ ack_answers: SEEN, state: 'working' })
   })
 
   it("the card's close when read, a question of his filed before the write: no close, read, back to working", () => {
     const before = { ...card(), messages: [card().messages[0]!] }
-    expect(ackPatchNow(before, new Set(), { close: 'acked' }, plan(true), at(10), true)).toEqual({ patch: { close: 'acked' }, closes: true })
-    expect(ackPatchNow(card(), new Set(), { close: 'acked' }, plan(true), at(10), true)).toEqual({ patch: { ack_answers: SEEN, state: 'working' }, closes: false })
+    expect(ackPatchNow(before, new Set(), { close: 'acked' }, plan(true), at(10))).toEqual({ patch: { close: 'acked' }, closes: true })
+    expect(ackPatchNow(card(), new Set(), { close: 'acked' }, plan(true), at(10))).toEqual({ patch: { ack_answers: SEEN, state: 'working' }, closes: false })
   })
 
   it("his card-wide close (close: acked alone), a question of his filed between the read and the write: no close, what he pressed on read, back to working (cardCloseNow)", () => {

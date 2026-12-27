@@ -135,9 +135,8 @@ describe('the turn a late end reads starts where it began, never after its own e
     const { file } = garden()
     // A newer end read his message of 28 (the mark), then an older end that ended at 25 is heard.
     noteRead(SID, { ...file, threads: file.threads.map((t) => ({ ...t, messages: t.messages.map((m) => ({ ...m, sid: SID })) })) }, () => true)
-    const task = { status_report: undefined }
-    expect(replyTurnOf(SID, task, ms(25)).after).toBeUndefined()
-    expect(replyTurnOf(SID, task, ms(35)).after).toBe(at(28))
+    expect(replyTurnOf(SID, ms(25)).after).toBeUndefined()
+    expect(replyTurnOf(SID, ms(35)).after).toBe(at(28))
   })
 })
 

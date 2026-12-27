@@ -1,5 +1,5 @@
 /**
- * A reply that only hands his request on is no answer to it (threads_reply_is_card, 2026-12-03: a
+ * A reply that only hands his request on is no answer to it (2026-12-03: a
  * lead's reply said it had passed a new complaint of his to a task; filed as that message's answer,
  * the card no longer read as his question still waiting, and Walnut's own merge moved it onto an
  * older answered card of the task). Such a reply is holding words, the one fact every reader already
@@ -37,7 +37,6 @@
  * handOffHold; the notes are made only at the doors above; every write of a thread's task list is listed).
  */
 import type { OrgThread, ThreadAnswer, ThreadMessage, ThreadPatch } from './threads-model.js';
-import { replyIsCardNow } from './reply-is-card-switch.js';
 import { isInterim, waitsForAnswer } from './thread-answer-facts.js';
 
 /** Messages remembered, at most (the oldest go first). */
@@ -162,10 +161,9 @@ export function handedByStatelessLine(t: Pick<OrgThread, 'state' | 'lineState'>,
  * because its turn handed the thread on (thread-answer-write.ts setAnswers asks it for every
  * answer it files): `a` as given, or `a` marked `interim` with `handedTo` (the tasks the hand-off
  * gave the work to, else the thread's own). `upTo`: the end of the turn the answer is from, on the
- * server's clock. Switch off: `a` as given. Pure but for the switch and the record.
+ * server's clock. Pure but for the record.
  */
 export function handOffHold(t: Pick<OrgThread, 'state' | 'tasks' | 'lineState'>, m: Pick<ThreadMessage, 'id' | 'via'>, a: ThreadAnswer, upTo?: string): ThreadAnswer {
-  if (!replyIsCardNow()) return a;
   const handed = handedOnFor(m.id, upTo);
   if (!holdsHandOff(t, m, a, handed)) return a;
   const to = [...new Set(handed!.length ? handed! : t.tasks ?? [])].slice(0, HANDED_TO_MAX);
@@ -180,11 +178,10 @@ export function handOffHold(t: Pick<OrgThread, 'state' | 'tasks' | 'lineState'>,
  * turn's end, and the hand-off settles after it, thread-hand-quote-settle.ts). The same rule and the
  * same fields as handOffHold (holdsHandOff; `interim` with `handedTo`), so every reader sees one kind of
  * holding words. Never an answer the answered check judged his answer (`judged`), a line's part, a
- * letter's answer or holding words already. Switch off (threads_reply_is_card): `t` as given. Pure but
- * for the switch.
+ * letter's answer or holding words already. Pure.
  */
 export function heldAfterHandOff(t: OrgThread, ids: ReadonlySet<string>, tasks: readonly string[], asks: readonly string[] = []): OrgThread {
-  if (!replyIsCardNow() || !ids.size) return t;
+  if (!ids.size) return t;
   const to = [...new Set(tasks.filter(Boolean))].slice(0, HANDED_TO_MAX);
   const asked = [...new Set(asks.filter(Boolean))].slice(0, HANDED_TO_MAX);
   let hit = false;

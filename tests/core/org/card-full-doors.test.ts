@@ -97,19 +97,18 @@ describe('every write that can put a session\'s summary in his sight is read', (
       .filter((u) => /[(=]/.test(u.line) && !u.line.startsWith('export const PROGRESS_MAX'))
       .map((u) => `${u.f}: ${u.line}`)
     expect(uses.sort()).toEqual([
-      'core/org/reply-card.ts: const progress = part ? part.progress ?? \'\' : c.summary ? cut(c.summary, max ?? PROGRESS_MAX) : \'\';',
       // threads_reply_is_card: a line's words through partWords (reply-part.ts), with the same length; its cut is told.
       // A part in the turn that handed his request on keeps only its latest line (thread-handed-on.ts handedThisTurn),
       // and a bare hold on a card Walnut closed is its latest line only (thread-closed-by.ts).
-      'core/org/reply-card.ts: const read = replyIsCardNow() ? partWords(c, his, max ?? PROGRESS_MAX) : null;',
-      'core/org/reply-card.ts: if (part?.cut) refused.push(refusal.cut(t.id, part.cut, part.part ? REPLY_PART_MAX : max ?? PROGRESS_MAX, t.id, part.part ? \'part\' : \'summary\'));',
+      'core/org/reply-card.ts: const read = partWords(c, his, max ?? PROGRESS_MAX);',
+      'core/org/reply-card.ts: if (part.cut) refused.push(refusal.cut(t.id, part.cut, part.part ? REPLY_PART_MAX : max ?? PROGRESS_MAX, t.id, part.part ? \'part\' : \'summary\'));',
       'core/sessions/status-threads.ts: const max = opts.max ?? PROGRESS_MAX;',
       // Not a summary: what a waiting thread waits on, on its status row.
       'core/sessions/status-threads.ts: return { ...asState(report, \'waiting\'), waiting_kind: \'outside\', waiting_on: on.slice(0, cutEnd(on, PROGRESS_MAX)) };',
     ])
     // Both doors pass it, and tell what goes over it.
-    expect(src('core/org/reply-card.ts')).toMatch(/cardLines\([^\n]*await \(await import\('\.\/card-full\.js'\)\)\.lineSummaryMax\(\)(?:, x\.turn(?:, x\.newer(?:, x\.said(?:, x\.held)?)?)?)?\)/)
-    expect(src('core/org/reply-card.ts')).toMatch(/if \((?:!part && )?max && c\.summary && progress\.length < c\.summary\.length\) refused\.push\(refusal\.cut\(/)
+    expect(src('core/org/reply-card.ts')).toMatch(/cardLines\([^\n]*await \(await import\('\.\/card-full\.js'\)\)\.lineSummaryMax\(\)(?:, x\.turn(?:, x\.newer(?:, x\.held)?)?)?\)/)
+    expect(src('core/org/reply-card.ts')).toMatch(/if \(part\.cut\) refused\.push\(refusal\.cut\(t\.id, part\.cut, part\.part \? REPLY_PART_MAX : max \?\? PROGRESS_MAX/)
     const q = src('core/sessions/status-question.ts')
     expect(q).toMatch(/readThreadLines\(answer, threads\.refs, \{ \.\.\.\(max \? \{ max, cuts \} : \{\}\) \}\)/)
     expect(q).toMatch(/if \(max && cuts\.length\) await full\.tellLineCuts\(/)
@@ -122,7 +121,7 @@ describe('every write that can put a session\'s summary in his sight is read', (
     expect(full).toMatch(/const face = answeredFace\(after, input\.before \?\? null, await relatedTitles\(taskId, after\)\);/)
     // The answered rules, or with threads_ask_is_needs the same rules with the ask line (card-full-rules.ts).
     expect(full).toMatch(/judgeCardWhole\(face, taskId, now, \{ rules: FULL_ANSWERED_RULES/)
-    expect(full).toMatch(/const card = cardView\(t, undefined, reply \? \{ reply: true \} : undefined\)/)
+    expect(full).toMatch(/const card = cardView\(t, undefined, \{ reply: true \}\)/)
     // A card that asks him: its doors read it by the stricter rules while the switch is on.
     expect(src('core/org/card-whole.ts')).toMatch(/askReadNow\(\)[\s\S]{0,900}judgeCardWhole\(face, taskId, now, \{ ref: key, \.\.\.\(full \?\? \{\}\) \}\)/)
   })

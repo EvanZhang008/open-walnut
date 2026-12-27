@@ -9,7 +9,6 @@ import { lastWordRow, spanEndsInAnswer } from '../../lib/turn-end-marker.js';
 import { readCardTags } from '../../lib/card-tag.js';
 import { readNamesThread } from '../../lib/card-turn.js';
 import { cardStreamNow } from './card-stream-switch.js';
-import { replyIsCardNow } from './reply-is-card-switch.js';
 import { cardReadNow } from './card-read-now.js';
 import { isEngineRow } from '../sessions/engine-error-row.js';
 import { readAboutTag, stripAboutTag } from './message-about.js';
@@ -90,7 +89,7 @@ export function turnOpensCards(rows: readonly AnswerRow[], at: number): boolean 
 
 /**
  * Whether the turn of reply row `at` holds a card line that names a thread (an opening line, a state
- * or merge line, read or not), threads_reply_is_card in force (reply-is-card-switch.ts replyIsCardNow):
+ * or merge line, read or not):
  * then every word of the turn above or inside a line is that line's part, filed on the thread it names
  * (reply-part-answers.ts), and the reply is no one's whole answer. 2026-12-16, a lead's own threads:
  * his message on Y waited, the next reply held parts for X1 and X2 only, and the words of a reply row
@@ -101,7 +100,7 @@ export function turnOpensCards(rows: readonly AnswerRow[], at: number): boolean 
  * Pure but for the switch.
  */
 export function turnNamesThreads(rows: readonly AnswerRow[], at: number, own?: string): boolean {
-  return replyIsCardNow() && turnLinesHold(rows, at, own ? (r) => r.cards.some((c) => !!c.merge) || namedThreadsOf(r).some((t) => t !== own) : readNamesThread);
+  return turnLinesHold(rows, at, own ? (r) => r.cards.some((c) => !!c.merge) || namedThreadsOf(r).some((t) => t !== own) : readNamesThread);
 }
 
 /**

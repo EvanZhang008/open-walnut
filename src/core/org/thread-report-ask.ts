@@ -47,7 +47,7 @@ import { mayPlaceAsk } from './ask-place-brake.js';
 import { askedElsewhere, askNotPlaced, askScopeOf, closeEndedAskThreads, repliedSinceAsk, reportOwnDecision, standingAskId, type AskNotPlacedWhy, type AskScope } from './ask-threads.js';
 
 export { repliedSinceAsk };
-import { askThreadsNow } from './keeps-threads.js';
+import { askThreadsNow, threadsOnNow } from './keeps-threads.js';
 import { personsReply } from './thread-answer-facts.js';
 import { heldOn } from './held-ask-view.js';
 import { saidUnder, sayOnPlace, saysElse } from './report-said.js';
@@ -56,7 +56,6 @@ import { notItsItem } from './held-over.js';
 import { askSinceOf } from '../sessions/user-spoke.js';
 import { log } from '../../logging/index.js';
 import { oneCardNow } from './one-card.js';
-import { replyTagNow, replyTagOn } from './reply-card-switch.js';
 import { rethrowFrozenWrite } from './frozen-read.js';
 import { askHeldThroughBox, askedSince } from './held-through-box.js';
 import { answersPlace } from './thread-repick.js';
@@ -147,7 +146,7 @@ function askBegan(r: StatusReport): string | undefined {
  * another than the task's open ask's. Never throws; true when it wrote.
  */
 export async function declareTaskDecision(taskId: string, card: DecisionLine & { thread: string }): Promise<boolean> {
-  if (!card.decisionId || !(await replyTagOn())) return false;
+  if (!card.decisionId) return false;
   try {
     const [{ getTask }, store] = await Promise.all([import('../task-manager.js'), import('./threads-store.js')]);
     const report = (await getTask(taskId).catch(() => null))?.status_report;
@@ -165,12 +164,12 @@ export async function declareTaskDecision(taskId: string, card: DecisionLine & {
 }
 
 /**
- * Store on an open needs thread the decision id it carries (threads_reply_tag on only), with how it
+ * Store on an open needs thread the decision id it carries, with how it
  * was given (`how`, ask-id-words.ts): an id it already holds for certain stays certain. Quiet but
  * for one change event, so a status pass reads it. Never throws; true when it wrote.
  */
 export async function markThreadDecision(taskId: string, threadId: string, id: string, how: AskIdHow): Promise<boolean> {
-  if (!replyTagNow() || !isDecisionId(id)) return false;
+  if (!isDecisionId(id)) return false;
   try {
     const { writeThreadsFor } = await import('./threads-store.js');
     return await writeThreadsFor(taskId, (cur) => {
@@ -580,7 +579,7 @@ export function takeRefusedTold(taskId: string, card: string | null, ask?: strin
  * session had left FOR_USER_ASK out. The report door runs it for a named card. Never throws.
  */
 export async function askOnNeedsThread(taskId: string, report: StatusReport): Promise<StatusReport> {
-  if (report.state !== 'needs' || !report.ask?.trim() || !(await replyTagOn())) return report;
+  if (report.state !== 'needs' || !report.ask?.trim() || !threadsOnNow()) return report;
   const given = report;
   try {
     const { readThreads } = await import('./threads-store.js');
@@ -627,7 +626,6 @@ export async function askOnNeedsThread(taskId: string, report: StatusReport): Pr
  * Never throws; true when the report changed.
  */
 export async function askNowOnThread(taskId: string, only?: (t: OrgThread) => boolean): Promise<boolean> {
-  if (!(await replyTagOn())) return false;
   try {
     const [{ getTask, updateTaskRaw }, store] = await Promise.all([import('../task-manager.js'), import('./threads-store.js')]);
     const task = await getTask(taskId).catch(() => null);

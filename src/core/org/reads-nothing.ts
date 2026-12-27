@@ -1,10 +1,8 @@
 /**
  * His message filed as reading nothing before it (ThreadMessage.readsNothing, threads-model.ts
- * readsNothingNow), read only while threads_reply_is_card is in force (review round 3, S3): every
- * place that skips such a message as a receipt, or honours it, asks here, so data written while the
- * switch was on reads as today once it is off. Each side hands its reader of the switch in
- * (setReadsNothingRead): the server's (reply-is-card-switch.ts replyIsCardNow), the web's experiment
- * flags (web/src/components/org/reads-nothing-switch.ts).
+ * readsNothingNow), read only while Threads are on (review round 3, S3): every place that skips such a
+ * message as a receipt, or honours it, asks here. The web hands in its own reader (setReadsNothingRead:
+ * web/src/components/org/reads-nothing-switch.ts).
  *
  * Two questions, one place (tests/core/org/thread-reaction-readers-guard.test.ts lists every reader):
  *  - readsNothingOnItsThread: on its own thread. A Follow up he typed on that thread's card
@@ -37,17 +35,18 @@
 import { asksAnswer, personsReply } from './thread-answer-facts.js';
 import { reachedAt, replyStanding, type StandingThread } from './thread-reply-standing.js';
 import { keptReadsSwitch } from './thread-kept.js';
+import { threadsOnNow } from './keeps-threads.js';
 
-let inForce: () => boolean = () => false;
+let inForce: () => boolean = threadsOnNow;
 keptReadsSwitch(() => inForce());
 
-/** Where the switch is read: the server and the web each hand theirs in. */
+/** Where the page reads it: its own flags. The server asks threadsOnNow. */
 export function setReadsNothingRead(fn: () => boolean): void {
   inForce = fn;
 }
 
 /**
- * threads_reply_is_card is in force, as the side reading it handed in: also what a reply he has not
+ * Threads are on, as the side reading it handed in: also what a reply he has not
  * read asks before it keeps its card in his sight (thread-view.ts hasUnreadReply), so both read the
  * switch the same way on the server and on the web.
  */

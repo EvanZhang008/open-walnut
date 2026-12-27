@@ -1,8 +1,7 @@
 /**
  * The switch of the experiment `threads_holding_ack` (experimental.ts): holding words he can read
  * (thread-answer-facts.ts readableWords) are read like an answer, with their own Acknowledge. In
- * force only while threads_card_boxes is on and the reply is the card (reply-is-card-switch.ts
- * replyIsCardNow): the boxes draw it, and only the reply as the card writes holding words.
+ * force only while threads_card_boxes is on: the boxes draw it.
  *
  * The moment it came on for this install is recorded in config.yaml beside the switch
  * (`experimental_on.threads_holding_ack`, an ISO time): written by the status sync on the config read
@@ -18,7 +17,6 @@
  */
 import { switchesMoved } from '../switch-epoch.js';
 import { experimentCache } from '../experimental-cache.js';
-import { replyIsCardNow, replyIsCardOn } from './reply-is-card-switch.js';
 import { HELD_READ_BY_HIM_KEY, heldReadMoment, setHeldReadRecorded, setHoldingAckRead } from './thread-answer-facts.js';
 
 export { HELD_READ_BY_HIM_KEY };
@@ -36,7 +34,7 @@ let heldRecorded: string | undefined;
 export const cardBoxesNow = (): boolean => boxes.now();
 
 /** In force, as last read: the experiment, the boxes, and the reply as the card. */
-export const holdingAckNow = (): boolean => flag.now() && boxes.now() && replyIsCardNow();
+export const holdingAckNow = (): boolean => flag.now() && boxes.now();
 
 /**
  * The moment to keep, and what config.yaml should say, from the switch as now read (`inForce`) and the
@@ -114,7 +112,7 @@ export async function readHoldingAck(readConfig: () => Promise<{ experimental_on
   const config = await readConfig();
   if (isFallback(config)) return false;
   const was = holdingAckSince();
-  const [on, boxed] = await Promise.all([flag.on(), boxes.on(), replyIsCardOn()]);
+  const [on, boxed] = await Promise.all([flag.on(), boxes.on()]);
   setHoldingAck(on, boxed);
   const recorded = config.experimental_on?.[HOLDING_ACK_ID];
   setHoldingAck(on, boxed, holdingAckMoment(holdingAckNow(), recorded === undefined ? was : recorded, new Date().toISOString()).since);

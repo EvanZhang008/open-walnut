@@ -3,7 +3,6 @@ import { readTurnBlocks } from '../../lib/card-turn-blocks.js';
 import { readNamesThread, turnReplyTexts, turnTextOutsidePairs } from '../../lib/card-turn.js';
 import { cardStreamNow } from './card-stream-switch.js';
 import { cardReadNow } from './card-read-now.js';
-import { replyIsCardNow } from './reply-is-card-switch.js';
 
 /**
  * The text outside every part of a turn whose lines are its threads' words (ReplyTurn.unpaired): one
@@ -15,11 +14,8 @@ import { replyIsCardNow } from './reply-is-card-switch.js';
  */
 export function unpairedOf(input: { reply: string | undefined; replies?: readonly string[]; settledOnly?: boolean }): string | undefined {
   if (input.settledOnly) return undefined;
-  const isCard = replyIsCardNow();
-  const stream = cardStreamNow();
-  if (!isCard && !stream) return undefined;
-  const { reads, texts, of } = readTurnBlocks(turnReplyTexts(input, isCard), cardReadNow(true));
+  const { reads, texts, of } = readTurnBlocks(turnReplyTexts(input), cardReadNow());
   const last = of.indexOf(of.at(-1)!);
-  const opened = stream && reads.some((r) => r.opens?.length);
-  return opened || (isCard && reads.some(readNamesThread)) ? turnTextOutsidePairs(reads.slice(last), texts.slice(last)) : undefined;
+  const opened = cardStreamNow() && reads.some((r) => r.opens?.length);
+  return opened || reads.some(readNamesThread) ? turnTextOutsidePairs(reads.slice(last), texts.slice(last)) : undefined;
 }

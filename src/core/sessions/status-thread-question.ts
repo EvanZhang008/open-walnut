@@ -3,13 +3,12 @@
  * and the write side): which of a task's threads the question lists, from its threads file and the
  * memory earlier questions and turns left. status-threads.ts re-exports these names.
  */
+import { keepsThreads } from '../org/keeps-threads.js';
 import { log } from '../../logging/index.js';
 import type { Task } from '../types.js';
 import { askQuestionStands, lastUserAt, sortedThreads, type OrgThread, type ThreadsFile } from '../org/threads-model.js';
 import { openNotWaiting, sharedAnswers } from '../org/thread-view.js';
 import { ackHoldsResult } from '../org/thread-known.js';
-import { linesAreCards } from '../org/threads-kept.js';
-import { replyTagNow } from '../org/reply-card-switch.js';
 import { heldAsChat } from '../org/thread-agent-files-switch.js';
 import { joinedToAsk } from './status-thread-split.js';
 import { heldTitleOf, nearAll } from './status-thread-title.js';
@@ -19,7 +18,7 @@ import { byNeed, lastListed, noteListed } from './status-thread-pick.js';
 import { cardedNow, cardsWritten } from './status-thread-carded.js';
 import { opWroteThisTurn, type TurnBound } from '../org/reply-card-op.js';
 import { queuedLines, queuedUnread, type QueuedLine, type QueuedLines } from '../org/reply-queued.js';
-import { answersHeWroteAfter, asksThreads, HIS_SHOWN_MAX, threadQuestionBlock, type HisWords, type ListedThread, type ThreadRef, type ThreadRefs } from './status-threads.js';
+import { answersHeWroteAfter, HIS_SHOWN_MAX, threadQuestionBlock, type HisWords, type ListedThread, type ThreadRef, type ThreadRefs } from './status-threads.js';
 
 /**
  * The threads as the question lists them, and his messages since the oldest answer he wrote after
@@ -40,7 +39,6 @@ export function listForQuestion(file: ThreadsFile, open: readonly OrgThread[], n
   };
   const shared = sharedAnswers(file.threads);
   const card = (t: OrgThread) => { const c = cardWords(t, shared); return c ? { card: c } : {}; };
-  if (!linesAreCards()) return { listed: open.map((t) => ({ ...t, ...hasOf(t), ...card(t), upTo: upTo(t), hisAt })), his: [] };
   let since = '';
   const listed = open.map((t) => {
     const after = answersHeWroteAfter(file, t);
@@ -97,7 +95,7 @@ export function threadQuestionOf(whole: ThreadsFile, task: Pick<Task, 'org_role'
   if ((carded.length || byOp.length) && !open.length) return { block: '', refs: new Map() };
   // An untitled thread's possible subjects come with it, a decision waiting on him too (no line is
   // asked for it), listed only right after it (review 2026-11-24: never for a rank of its own).
-  const near = linesAreCards() ? nearAll(file, open, now) : new Map<string, string[]>();
+  const near = nearAll(file, open, now);
   const beside = new Set([...near.values()].flat());
   for (const t of open) beside.delete(t.id);
   const { listed, his } = listForQuestion(file, [...open, ...sorted.filter((t) => beside.has(t.id))], near, beside, mem.queued);
@@ -110,7 +108,7 @@ export function threadQuestionOf(whole: ThreadsFile, task: Pick<Task, 'org_role'
 
 /** What the status question adds for `task`: '' and no refs for a task it does not ask. `at`: the session asked. Never throws. */
 export async function threadQuestionFor(task: Pick<Task, 'id' | 'org_role' | 'threads_on'>, langName?: string, at: { sessionId?: string; bound?: TurnBound } = {}): Promise<{ block: string; refs: ThreadRefs; toldRows: string[] }> {
-  if (!asksThreads(task)) return { block: '', refs: new Map(), toldRows: [] };
+  if (!keepsThreads(task)) return { block: '', refs: new Map(), toldRows: [] };
   try {
     const { readThreads } = await import('../org/threads-store.js');
     // The card lines of the turn that just ended are written first (status-thread-carded.ts). A write
@@ -120,7 +118,7 @@ export async function threadQuestionFor(task: Pick<Task, 'id' | 'org_role' | 'th
     // When the threads were read: a message of his after it is newer than this listing (lineNeed).
     const readAt = Date.now();
     const file = await readThreads(task.id);
-    const carded = replyTagNow() && written ? cardedNow(task.id, file.threads) : new Set<string>();
+    const carded = written ? cardedNow(task.id, file.threads) : new Set<string>();
     // The card lines this session's turn end did not write, said on their rows (org/reply-card-told.ts).
     const refused = refusedRowsFor(task.id, at.sessionId, readAt);
     const queued = at.sessionId ? await queuedLines(at.sessionId) : new Map<string, QueuedLine[]>();

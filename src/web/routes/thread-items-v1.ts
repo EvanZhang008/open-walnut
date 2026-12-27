@@ -1,5 +1,5 @@
 /**
- * The fields of one thread's messages a door sets by id (experiment threads_requests; stage 1 of his
+ * The fields of one thread's messages a door sets by id (stage 1 of his
  * thread design, core/org/thread-message-numbers.ts): a reply's TL;DR, reply-to or snooze, a message
  * of his reply-to, the thread's artifacts. Written by the requests layer in the thread's one write
  * (threads-store.ts mutateThreads, `items`), under the node's lock; nothing else of the card moves.
@@ -11,8 +11,7 @@
  *     check: true checks it all and writes nothing (thread_update asks it before its own write).
  *
  * The fields are set where the thread lives now (thread-id-place.ts livesOn: a thread moved to another
- * node, or merged into another, is written there, 2026-12-21). 409 requests_off while threads_requests
- * is off (nothing is written); 409 thread_changed when it moved or merged under the write (naming
+ * node, or merged into another, is written there, 2026-12-21). 409 thread_changed when it moved or merged under the write (naming
  * where); 404 when the thread or a
  * named message is not on that node. The check runs under the node's lock, inside the write
  * (thread-message-fields.ts itemsRefusal), and the answer is 200 only when the stored thread holds
@@ -24,7 +23,6 @@ import { isFollower } from '../../core/server-role.js'
 import { THREAD_ID_RE, THREAD_MESSAGE_ID_RE, ThreadError, parseSnoozeUntil, threadIdNow, type OrgThread } from '../../core/org/threads-model.js'
 import { readThreads, writeThreadsFor } from '../../core/org/threads-store.js'
 import { livesOn } from '../../core/org/thread-id-place.js'
-import { threadsRequestsNow, threadsRequestsOn } from '../../core/org/thread-requests-switch.js'
 import { ITEM_TLDR_MAX, REPLY_ID_RE, THREAD_ARTIFACTS_MAX, artifactsOf, itemsRefusal, stampsHeld, validItemRef, validTldr, type ItemRef, type ItemStamps } from '../../core/org/thread-message-fields.js'
 import { inItsTree } from '../../core/org/thread-layers-served.js'
 import { body, RouteError } from './board-v1.js'
@@ -124,11 +122,6 @@ async function nodeOf(req: Request, raw: unknown) {
   return nodeTask(req)
 }
 
-/** The switch both readings agree on (the config now, and the one the write funnel goes by: threads-store.ts mutateThreads), else refused. */
-export async function itemsWritable(): Promise<void> {
-  if (!(await threadsRequestsOn()) || !threadsRequestsNow()) throw new RouteError(409, 'requests_off', 'Message fields (a reply\'s TL;DR, reply-to or snooze, a thread\'s artifacts) are kept only with numbered requests on (experiment threads_requests); nothing was written.')
-}
-
 /**
  * Write `stamps` on node `taskId`'s thread, checked again under the node's lock on the file the write
  * holds (a move, a merge or a reply gone since refuses it, nothing written), and answered only when the
@@ -154,7 +147,6 @@ threadItemsV1Router.post('/org/thread-items', route(async (req, res) => {
   if (isFollower()) throw new RouteError(501, 'needs_leader', 'Threads are kept on the primary; this server holds no copy.')
   const b = body(req)
   const task = await nodeOf(req, b.node)
-  await itemsWritable()
   if (typeof b.thread !== 'string' || !THREAD_ID_RE.test(b.thread)) throw new RouteError(400, 'bad_request', 'thread must be a thread id (th-...)')
   // Where the thread lives now: a thread moved to another node, or merged into another, is set there.
   const node = await livesOn(task.id, b.thread)

@@ -1,6 +1,6 @@
 /**
  * Which decision a card of the task carries, and whether the task's own ask is that decision
- * (threads_reply_tag on, reply-card-switch.ts). Split from thread-report-ask.ts, which places the
+ * (with Threads on). Split from thread-report-ask.ts, which places the
  * task's ask on a thread and writes the joins; the rules it and the card line's write
  * (reply-card-decision.ts applyNeedsCard) read are here.
  *
@@ -26,6 +26,7 @@
  * status question lists it, askedOnThreads), and the two are one. A miss shows a decision twice; a guess hid one. A teammate's fold reads the certain
  * id (thread-held-decision.ts, through threadDecisionsOf). Pure.
  */
+import { threadsOnNow } from './keeps-threads.js';
 import type { StatusReport } from '../user-status.js';
 import type { Task } from '../types.js';
 import type { OrgThread, ThreadsFile } from './threads-model.js';
@@ -33,7 +34,6 @@ import { ASK_MEMORY_MS, isDecisionId, memoryOf, mintAskId, oneDecision, type Ask
 import { asksHim, asksItsOwnAgain, decisionsAsked, declaresTaskDecision, inNeeds, lineAlike, lineExactly, offersMore, sameDecisionExactly, threadWords, type DecisionLine } from './ask-alike.js';
 import { placesAskOnThread } from '../sessions/status-threads.js';
 import { askThreadsServed } from './ask-threads.js';
-import { replyTagNow } from './reply-card-switch.js';
 import { snoozedNow } from './thread-view.js';
 import { threadAskText } from './thread-task-ask.js';
 import { hisOwnMessage } from './thread-answer-facts.js';
@@ -57,7 +57,7 @@ export const asideNotByHim = (t: OrgThread, now: number = Date.now()): boolean =
 
 /**
  * The open thread that already carries this decision waiting on him, in needs or left open by a plain
- * reply (ask-alike.ts decisionsAsked), or null (threads_reply_tag on only): the one holding its id for certain (holdsDecisionId), or asking the same question with the
+ * reply (ask-alike.ts decisionsAsked), or null (always null with Threads off): the one holding its id for certain (holdsDecisionId), or asking the same question with the
  * same choices word for word (ask-alike.ts sameDecisionExactly), never one whose words merely look
  * alike. Never one an agent put aside (asideNotByHim): a decision on a card out of his sight is
  * asked nowhere (2026-12-15 review). Pure.
@@ -66,7 +66,7 @@ export const needsThreadOf = (threads: readonly OrgThread[], ask: DecisionWords 
 
 /** needsThreadOf, and the card as it asks that very decision (`as`; the card itself for its own in needs). Pure. */
 export function decisionOn(threads: readonly OrgThread[], ask: DecisionWords | null | undefined): { card: OrgThread; as: OrgThread } | null {
-  if (!replyTagNow() || !ask?.ask?.trim()) return null;
+  if (!threadsOnNow() || !ask?.ask?.trim()) return null;
   const now = Date.now(), asked = threads.filter((t) => asksHim(t) && !asideNotByHim(t, now)).flatMap((card) => decisionsAsked(card).map((as) => ({ card, as })));
   // One left open and asked again with a choice it does not offer is not that one: he would never see the new choice.
   const own = asked.find(({ card, as }) => holdsDecisionId(as, ask.id) && (as === card || !offersMore(ask, threadWords(as)))) ?? asked.find(({ as }) => sameDecisionExactly(threadWords(as), ask));
@@ -123,7 +123,7 @@ export function openTaskAsk(report: StatusReport | null | undefined): AskMemory 
  * waits on him for (decisionsAsked), and each other thread that stores a decision id (his answer there is read by it). Pure.
  */
 export function threadDecisionsOf(task: Pick<Task, 'org_role' | 'threads_on'> | null | undefined, threads: readonly OrgThread[]): ThreadDecision[] {
-  if (!replyTagNow() || !placesAskOnThread(task)) return [];
+  if (!placesAskOnThread(task)) return [];
   const out: ThreadDecision[] = [];
   // A task that keeps no Threads of its own reads only the threads Walnut opened for its questions (ask-threads.ts).
   for (const t of askThreadsServed(task, threads)) {
@@ -158,7 +158,7 @@ export function askedOnThreads(task: Pick<Task, 'org_role' | 'threads_on'> | nul
 
 /** The decisions his reply ended on the task's threads with no answer to it yet, for the same status question (status-thread-asked.ts endedPart). Pure. */
 export function endedOnThreads(task: Pick<Task, 'org_role' | 'threads_on'> | null | undefined, threads: readonly OrgThread[]): string[] {
-  if (!replyTagNow() || !placesAskOnThread(task)) return [];
+  if (!placesAskOnThread(task)) return [];
   return askThreadsServed(task, threads).filter((t) => endedUnanswered(t)).map((t) => threadAskText(t)?.trim() || t.title);
 }
 

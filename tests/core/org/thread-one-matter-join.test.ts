@@ -4,11 +4,9 @@
  * reply (the kept card stays answered), and the join that is refused (a thread waiting on his decision).
  * Invented garden data.
  */
-import { afterEach, describe, expect, it } from 'vitest'
-import { joinRefusal, setOneMatter, waitsOnHisDecision } from '../../../src/core/org/thread-one-matter.js'
+import { describe, expect, it } from 'vitest'
+import { joinRefusal, waitsOnHisDecision } from '../../../src/core/org/thread-one-matter.js'
 import { mergedState } from '../../../src/core/org/thread-question.js'
-import { setThreadsKept } from '../../../src/core/org/threads-kept.js'
-import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
 import { threadHintText, type ThreadHintState } from '../../../src/core/org/thread-capture.js'
 import { mergeThreads, ThreadError, type OrgThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
 
@@ -19,17 +17,12 @@ const msg = (id: string, at: string, text: string, answered = false) => ({ id, a
 const thread = (id: string, extra: Partial<OrgThread> = {}): OrgThread => ({ id, title: `Card ${id}`, state: 'answered', createdAt: AT, updatedAt: AT, messages: [], ...extra } as OrgThread)
 const file = (threads: OrgThread[]): ThreadsFile => ({ version: 1, taskId: 'node-garden', threads })
 
-afterEach(() => { setOneMatter(false); setThreadsKept(false); setReplyTag(false) })
 
 describe('the note on his message', () => {
   const open = [{ id: 'th-bbbbbbbbbbbb', title: 'Pear pruning', state: 'answered' as const }, { id: 'th-cccccccccccc', title: 'Soil test', state: 'answered' as const }]
-  const note: ThreadHintState = { threadId: 'th-aaaaaaaaaaaa', title: 'x', created: true, followUp: false, duplicate: false, open, closed: [], card: true, untitled: true }
-  it('the same words with the switch on and off: the join is the call, never a line\'s merge=, and no "for now"', () => {
-    setThreadsKept(true)
-    const off = threadHintText(note)
-    setOneMatter(true)
+  const note: ThreadHintState = { threadId: 'th-aaaaaaaaaaaa', title: 'x', created: true, followUp: false, duplicate: false, open, closed: [], untitled: true }
+  it('the join is the call, never a line\'s merge=, and no "for now"', () => {
     const on = threadHintText(note)
-    expect(on).toBe(off)
     expect(on).toContain('filed as new thread th-aaaaaaaaaaaa.')
     expect(on).toContain('Same subject as an open one: thread_update {"id":"th-aaaaaaaaaaaa","merge_into":"th-..."} instead.')
     expect(on).not.toContain('for now')
@@ -47,5 +40,23 @@ describe('the join in the reply that answers it', () => {
     expect(mergedState(earlier, { state: 'answered' }, turn)).toEqual({ state: 'working' })
     // A turn whose start is not known (after a restart) proves nothing: as before.
     expect(mergedState(inTurn, { state: 'answered' }, { sid: SID, upTo: turn.upTo })).toEqual({ state: 'working' })
+  })
+  it('a thread waiting on his decision takes no join of his words', () => {
+    expect(waitsOnHisDecision(thread('th-1', { state: 'needs' }))).toBe(true)
+    expect(waitsOnHisDecision(thread('th-1', { options: [{ id: 'o1', label: 'Larch' }] as OrgThread['options'] }))).toBe(true)
+    expect(waitsOnHisDecision(thread('th-1', { letter: { id: 'lt-1' } as OrgThread['letter'] }))).toBe(true)
+    expect(waitsOnHisDecision(thread('th-1'))).toBe(false)
+    const his = thread('th-aaaaaaaaaaaa', { state: 'working', messages: [msg('tm-000000000003', AT, 'Is a three metre ladder enough?')] })
+    const ladder = thread('th-dddddddddddd', { state: 'needs', options: [{ id: 'o1', label: 'Borrow' }, { id: 'o2', label: 'Buy' }] as OrgThread['options'] })
+    const f = file([his, ladder])
+    expect(joinRefusal(his, ladder, 'task:node-garden', false)).toMatch(/waits on his decision.*leave them apart/)
+    expect(() => mergeThreads(f, his.id, ladder.id, 'task:node-garden', AT)).toThrow(ThreadError)
+    // His own words asking to combine them, him, and a node's own post move as before.
+    expect(joinRefusal(his, ladder, 'task:node-garden', true)).toBeNull()
+    expect(joinRefusal(his, ladder, 'human', false)).toBeNull()
+    // A thread the node opened that holds a reply of his is his words too (review 2026-11-30).
+    expect(joinRefusal({ ...his, opener: { text: 'Ladder note', at: AT, from: 'task' } as OrgThread['opener'] }, ladder, 'task:node-garden', false)).toMatch(/waits on his decision/)
+    expect(joinRefusal({ ...his, messages: [], opener: { text: 'Ladder note', at: AT, from: 'task' } as OrgThread['opener'] }, ladder, 'task:node-garden', false)).toBeNull()
+    // A node filing his free words onto it goes through (the user, 12-21: freedom first): thread_file has no refusal.
   })
 })

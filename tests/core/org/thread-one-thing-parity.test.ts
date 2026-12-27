@@ -12,23 +12,17 @@
  * answeredUpTo) and `press` (what his Acknowledge of what the card draws does: the card closes, or
  * stays and goes to `state`) are pinned where a case gives them (2026-12-06, a card that owes him).
  */
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
 import { cardView, exchangesOf, heldOpen, listedForHim, summaryUnread, type ViewMessage, type ViewThread } from '../../../src/core/org/thread-view.js'
 import { drawnSummary, summaryHost } from '../../../src/core/org/thread-reply-view.js'
 import { ackAnswersOn, ackClosesCard, ackLeavesOwed } from '../../../src/core/org/thread-answer-ack.js'
-import { setReplyIsCard } from '../../../src/core/org/reply-is-card-switch.js'
-import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
-import { setOneMatter } from '../../../src/core/org/one-matter-switch.js'
 
 type T = ViewThread<ViewMessage> & { id: string; state: string }
 type Case = { name: string; thread: T; expected: { reply_of: string | null; summaryUnread: boolean; listed: boolean; entries: Array<{ kind: string; key: string; ackId?: string }>; heldOpen: boolean[]; known: boolean[]; drawn: { reply: string | null; replyEarlier: string | null }; boxes: { open: number; earlierNew: number }; asks?: string[]; press?: { seen: Array<{ id: string; at: string }>; now: string; closes: boolean; state: string } } }
 const file = JSON.parse(fs.readFileSync(path.resolve(__dirname, '../../fixtures/thread-one-thing/cases.json'), 'utf8')) as { now: string; cases: Case[] }
 
-const inForce = (on: boolean) => { setReplyIsCard(on); setReplyTag(on); setOneMatter(on) }
-beforeEach(() => inForce(true))
-afterEach(() => inForce(false))
 
 describe('one reply is one thing: the shared cases', () => {
   it('holds every member: the reported card, one question and its answer, the held question (M3, same request or not, answered or pending), the summary older than an answer (M1), the carried note, an older answer of the same words (M5)', () => {

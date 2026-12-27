@@ -9,18 +9,16 @@
  * session had ever answered in (2026-11-25, a live session was sent back for a thread its turn never
  * touched).
  *
- * threads_reply_is_card (review round 3, M1): the mark is kept on the session record too
+ * The mark is kept on the session record too
  * (`threadsReadAt`), so after a restart the turn still starts at what the last turn read, never at
  * when it ended: a message he typed while that turn ran, which it never saw, is the next turn's. With
  * no mark at all the start is unknown, and a part goes under his newest unanswered message at most
- * (reply-part.ts turnMessages). With the switch off the turn starts as it always did (M2): the memory,
- * else this session's stored report's turn end, and the record's mark is neither written nor read.
+ * (reply-part.ts turnMessages).
  */
-import type { SessionRecord, Task } from '../types.js';
+import type { SessionRecord } from '../types.js';
 import type { StatusReport } from '../user-status.js';
 import type { OrgThread, ThreadMessage, ThreadsFile } from './threads-model.js';
 import type { ReplyTurn } from './thread-question.js';
-import { replyIsCardNow } from './reply-is-card-switch.js';
 
 const readUpTo = new Map<string, string>();
 const READ_MAX = 500;
@@ -49,11 +47,10 @@ export function readBefore(sessionId: string, report?: Pick<StatusReport, 'sessi
 /**
  * The turn of `sessionId` whose reply ends now (thread-question.ts ReplyTurn): his messages to it
  * after what the last ended turn read, up to `upToMs`. Read before this turn's own reading is noted.
- * `rec`: the session's record, whose mark (`threadsReadAt`) stands in for the memory after a restart,
- * read only with threads_reply_is_card in force.
+ * `rec`: the session's record, whose mark (`threadsReadAt`) stands in for the memory after a restart.
  */
-export function replyTurnOf(sessionId: string, task: Pick<Task, 'status_report'>, upToMs: number, rec?: ReadMarkRecord | null): ReplyTurn {
-  const mark = replyIsCardNow() ? readUpTo.get(sessionId) ?? storedMark(rec) : readBefore(sessionId, task.status_report);
+export function replyTurnOf(sessionId: string, upToMs: number, rec?: ReadMarkRecord | null): ReplyTurn {
+  const mark = readUpTo.get(sessionId) ?? storedMark(rec);
   const upTo = new Date(upToMs).toISOString();
   // A mark at or past this end: a newer turn's end was read first (a late end, org/turn-end-late.ts),
   // so where this turn began is unknown, never after its own end.
@@ -78,12 +75,12 @@ export function noteRead(sessionId: string, file: ThreadsFile, saw: (t: OrgThrea
 }
 
 /**
- * threads_reply_is_card: keep the mark that moved on the session's record, for the turn after a
+ * Keep the mark that moved on the session's record, for the turn after a
  * restart. Off: nothing is written. Never throws (a session with no record keeps none: its first
  * turn after a restart starts unknown).
  */
 export async function keepReadMark(sessionId: string, at: string | undefined): Promise<void> {
-  if (!at || !replyIsCardNow()) return;
+  if (!at) return;
   try {
     const { updateSessionRecord } = await import('../session-tracker.js');
     await updateSessionRecord(sessionId, { threadsReadAt: at });

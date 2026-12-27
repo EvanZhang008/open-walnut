@@ -116,6 +116,29 @@ describe('placementLines: the turn\'s lines as the placement reads them (review 
   })
 })
 
+describe('the note on his message', () => {
+  const base: ThreadHintState = { threadId: 'th-p1', title: 'compost', created: true, duplicate: false, followUp: false, open: [{ id: 'th-acme', title: 'Acme order', state: 'answered' }], closed: [], said: { req: 12 } }
+
+  it('a chat-only thread: no id offered, no placement ask, no open list', () => {
+    const text = threadHintText({ ...base, chatNote: true })
+    expect(text).toBe('his message (#12) is chat until a thread takes it.')
+    expect(text).not.toContain('End with')
+    expect(text).not.toContain('Open:')
+  })
+
+  it('a chat-only note still names a decision waiting on him and the threads closed since (review F6)', () => {
+    const text = threadHintText({ ...base, chatNote: true, open: [...base.open, { id: 'th-venue', title: 'Venue', state: 'needs' }], closed: [{ id: 'th-old', title: 'Old', how: 'acked', by: 'human' }] } as ThreadHintState)
+    expect(text).toBe('his message (#12) is chat until a thread takes it. th-venue waits on him: if this answers it, say so there. Closed since: th-old (by him).')
+  })
+
+  it('a card of his message (no chat-only mark): no for-now word, and a merge is the call', () => {
+    const text = threadHintText(base)
+    expect(text).toMatch(/^filed as new thread th-p1 \(#12\)\. Open: th-acme "Acme order"\. End your reply with: /)
+    expect(text).toContain('Same subject as an open one: thread_update {"id":"th-p1","merge_into":"th-..."} instead.')
+    expect(text).not.toContain('merge="')
+  })
+})
+
 describe('filesUserAsks: every task keeps his unanswered messages, a plugin task never', () => {
   it('Main, a lead and any other task; a plugin task never', () => {
     expect(filesUserAsks({})).toBe(true)

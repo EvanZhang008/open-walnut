@@ -56,9 +56,21 @@ describe('what the node is told', () => {
     open: [{ id: 'th-bbbbbbbbbbbb', title: 'Hints: built in or yours', state: 'working' }], closed: [],
   }
 
+  /** The line that ends the reply, for a thread that has its title. */
+  const LINE = ' End your reply with: <walnut-card thread="th-aaaaaaaaaaaa" state="done"/> (reply state: wip, snoozed, done).'
+
+  it('a new thread: its id, the open ones, how to merge into one of them, and to give it a title', () => {
+    const text = threadHintText(base)
+    expect(text).toBe('filed as new thread th-aaaaaaaaaaaa. Open: th-bbbbbbbbbbbb "Hints: built in or yours". '
+      + 'End your reply with: <walnut-card thread="th-aaaaaaaaaaaa" state="done" title="..."/> (reply state: wip, snoozed, done; title: a short one of your own). '
+      + 'Same subject as an open one: thread_update {"id":"th-aaaaaaaaaaaa","merge_into":"th-..."} instead.')
+    // No open threads: only the line is asked.
+    expect(threadHintText({ ...base, open: [] })).toBe('filed as new thread th-aaaaaaaaaaaa. End your reply with: <walnut-card thread="th-aaaaaaaaaaaa" state="done" title="..."/> (reply state: wip, snoozed, done; title: a short one of your own).')
+  })
+
   it('a follow-up: filed under the thread, no merge asked', () => {
     const text = threadHintText({ ...base, created: false, followUp: true })
-    expect(text).toBe('a follow-up in thread th-aaaaaaaaaaaa "Org page threads", filed there.')
+    expect(text).toBe(`a follow-up in thread th-aaaaaaaaaaaa "Org page threads", filed there.${LINE}`)
     expect(text).not.toContain('merge_into')
   })
 
@@ -68,17 +80,17 @@ describe('what the node is told', () => {
 
   it('names the threads he closed since the node was last told', () => {
     const text = threadHintText({ ...base, closed: [{ id: 'th-dddddddddddd', title: 'Done thing', how: 'acked', by: 'human' }] })
-    expect(text).toMatch(/ Closed since: th-dddddddddddd \(by him\)\.$/)
+    expect(text).toMatch(/ Closed since: th-dddddddddddd \(by him\)\. End your reply with: /)
   })
 
-  it('a repeat is named as one, with nothing to do', () => {
+  it('a repeat is named as one, with its line alone to do', () => {
     const text = threadHintText({ ...base, duplicate: true, created: false })
-    expect(text).toBe('already filed under thread th-aaaaaaaaaaaa "Org page threads".')
+    expect(text).toBe(`already filed under thread th-aaaaaaaaaaaa "Org page threads".${LINE}`)
   })
 
   it('is one or two lines: the rules for keeping threads are in the prompt, not the hint', () => {
     const text = threadHintText({ ...base, closed: [{ id: 'th-dddddddddddd', title: 'Done thing', how: 'acked', by: 'human' }] })
-    expect(text.length).toBeLessThan(300)
+    expect(text.length).toBeLessThan(400)
     expect(text).not.toMatch(/state \(working|Walnut puts your chat reply/)
   })
 })

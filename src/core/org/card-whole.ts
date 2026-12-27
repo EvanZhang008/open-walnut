@@ -37,7 +37,7 @@ import type { AskReadMark } from './ask-read-mark.js';
 import type { KindClaim } from './card-kind-read.js';
 import { THREAD_ANSWER_MAX } from './thread-answer-max.js';
 import type { Described } from './thread-reply-view.js';
-import { descriptionNow } from './reply-is-card-switch.js';
+import { descriptionOf } from './thread-reply-view.js';
 import { gapLine } from './card-whole-words.js';
 // The door's words live apart (card-whole-words.ts); every caller still imports them from here.
 export * from './card-whole-words.js';
@@ -53,7 +53,7 @@ export interface CardFace {
   buttons?: readonly ChoiceShape[];
   /**
    * The node's own posts the card draws whole beside its summary (card-face.ts postsOnCard: its first
-   * post and answers he has not read, while threads_reply_is_card draws them): a long text he approves
+   * post and answers he has not read): a long text he approves
    * stands there when the summary cannot hold it (2026-12-17: a 3,000-character reply he was asked to
    * approve was refused twice for not being in a summary of at most 2,000).
    */
@@ -130,13 +130,12 @@ export const POSTS_LABEL = 'Posts drawn in full on the card (the assistant\'s ow
  * A thread's card as he reads it (part by part): its title, its
  * question, its summary (with none, the first line of its first post) and its choices, and (card-face.ts,
  * while threads_card_full is on) the parts the card draws beside them. The summary is the one the card
- * draws: while threads_reply_is_card is in force a reply's part kept whole beside its bounded head
- * (reply-is-card-switch.ts descriptionNow), never the head alone, which reads as a text cut short; off,
- * the head the card draws. Pure but for the switch.
+ * draws: a reply's part kept whole beside its bounded head (thread-reply-view.ts descriptionOf), never
+ * the head alone, which reads as a text cut short. Pure.
  */
 export function threadFace(t: Described & { title: string; ask?: string; opener?: { text: string }; options?: unknown }, extras?: FaceExtras & Pick<CardFace, 'posts'>): CardFace {
   const opener = t.opener?.text ?? '';
-  const reply = descriptionNow(t);
+  const reply = descriptionOf(t);
   const summary = reply?.trim() ? reply : opener.trim().split('\n').find((l) => l.trim()) ?? '';
   const posts = extras?.posts?.filter((p) => p.trim()) ?? [];
   return withExtras({ title: t.title, ...(t.ask ? { question: t.ask } : {}), summary, buttons: choiceShapes(t.options), ...(posts.length ? { posts } : {}) }, extras);

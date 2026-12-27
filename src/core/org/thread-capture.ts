@@ -20,13 +20,12 @@ import {
 import { exchangesOf, snoozedNow, watchedNow, summaryBehindHim, summaryOwed } from './thread-view.js';
 import { keepsThreads, threadsOnNow } from './keeps-threads.js';
 import { askThreadsOn, holdsAskThreadsOnly, isAskThread, repliedSinceAsk } from './ask-threads.js';
-import { threadsKeptNow } from './threads-kept.js';
 import { heldAsChat, joinWords } from './thread-agent-files-switch.js';
 import { cardTagLine } from '../../lib/card-tag.js';
 import { letterThreadId } from './letter-thread-model.js';
 import { cardAnswerFit, cardAnswerThread, pickedLabel } from './card-answer-thread.js';
 import { threadsSwitchedText, threadsSwitchIn, type ThreadsWordSwitch } from './threads-word-switch.js';
-import { followUpJoinsNow, threadsLayersNow } from './thread-layers-switch.js';
+import { threadsLayersNow } from './thread-layers-switch.js';
 import { asksDecision, endsUndecided } from './undecided.js';
 import { asksBranchOut, branchFromOf, branchOutRequest } from './thread-branch-out.js';
 import { userWordsOf } from './thread-row-words.js';
@@ -73,8 +72,6 @@ export interface ThreadHintState {
   joined?: 'reopened' | 'reaction';
   /** His words switched this task's Threads off or back on (threads-word-switch.ts): nothing was filed. */
   switched?: ThreadsWordSwitch;
-  /** Its session ends its reply with a card line for this thread (threads_reply_tag, reply-card.ts). */
-  card?: boolean;
   /** His words ended the decision that waited on him there (threads_answer_before_ask, thread-return.ts). */
   endedAsk?: true;
   /** Only that is told: the task keeps no Threads, so where his words were filed means nothing to it (askThreadCapture). */
@@ -268,11 +265,10 @@ export async function prepareThreadCapture(input: {
   // His answer from a card names no thread: it goes under the one that asked it, never a new one (card-answer-thread.ts).
   const cardThread = !input.threadId && !letterThread && words.via === 'chat' ? cardAnswerThread(cur.threads.filter((t) => !movedAway(t)), words.text) : null;
   const named = input.threadId ?? letterThread?.id ?? cardThread?.id;
-  // Its session ends its reply with card lines (threads_reply_tag): the note asks for one, and with threads_chat_first the store marks his new thread chat only (asksLines).
-  const card = await cardLineAsked(task);
+  // Its session ends its reply with card lines: the store marks his new thread chat only (asksLines).
   const draft: FileMessageInput = {
     text: words.text, images: words.images, via: input.threadId ? 'follow-up' : words.via,
-    ...(card ? { asksLines: true } : {}),
+    asksLines: true,
     ...(words.about ? { about: words.about } : {}),
     ...(words.letter ? { letter: words.letter } : {}),
     ...(cardThread ? { onCard: true } : {}),
@@ -351,7 +347,7 @@ export async function prepareThreadCapture(input: {
   const boxThread = cur.threads.find((t) => t.id === (branched ? branched.id : planned.thread.id)) ?? planned.thread;
   // A reply on a card of a task below is on its thread before its task is woken (thread-reply.ts): a duplicate here, which hears its question all the same.
   const about = planned.message.re ? boxQuestionOf(boxThread, planned.message.re) : null;
-  const said = card ? await saidNoteOf(task.id, cur, planned.file, planned.message.id, at) : undefined;
+  const said = await saidNoteOf(task.id, cur, planned.file, planned.message.id, at);
   // Kept on the message as it was filed (`took`): his reply from a card above is filed before this send. A letter's answer says its press itself (letter-ops.ts).
   const pressed = planned.message.via !== 'letter' ? pressOf(boxThread, planned.message) : undefined;
   // His answer to a question the card asks no more leaves the one it asks now with him.
@@ -363,7 +359,7 @@ export async function prepareThreadCapture(input: {
     ...(follows ? { follows: { id: follows.id, title: follows.title } } : {}),
     open: open.map((t) => ({ id: t.id, title: t.title, state: t.state, ...(snoozedNow(t, nowMs) ? { snoozedUntil: t.snoozed!.until } : {}), ...(watchedNow(t) ? { watchedBy: t.watched!.by } : {}) })),
     closed: closed.map((t) => ({ id: t.id, title: t.title, how: t.closed!.how, by: t.closed!.by })),
-    ...(card ? { card: true, ...(planned.thread.titled ? {} : { untitled: true }), ...(said ? { said } : {}) } : {}),
+    ...(planned.thread.titled ? {} : { untitled: true }), ...(said ? { said } : {}),
     ...(planned.created && planned.thread.chatOnly ? { chatNote: true } : {}),
     ...(waits ? { waits: waits.id } : {}),
     ...(about ? { box: about } : {}),
@@ -400,16 +396,6 @@ export async function prepareThreadCapture(input: {
       }
     },
   };
-}
-
-/** threads_reply_tag: whether this task's session says where a thread stands with a card line (reply-card.ts). Never throws. */
-async function cardLineAsked(task: Pick<Task, 'org_role'> & { threads_on?: boolean }): Promise<boolean> {
-  try {
-    if (!(await (await import('./reply-card-switch.js')).replyTagOn())) return false;
-    return (await import('./reply-card.js')).tagsReplies(task);
-  } catch {
-    return false;
-  }
 }
 
 /** His words switch the task's Threads: the same write as its ⋮ menu's Turn off / Turn on Threads, nothing filed. */
@@ -486,7 +472,7 @@ export function threadHintText(s: ThreadHintState): string {
   else if (s.created && s.branchedOut) {
     // His Branch out made it a sub-thread: no merge offered, which would undo it.
     text = `filed as new thread ${s.threadId}${nNew}, a sub-thread he branched out of ${s.branchedOut.id} ${q(s.branchedOut.title)}: keep it apart.${s.box ? boxWords(s.box) : ''}`;
-  } else if (s.created && s.card && s.chatNote) {
+  } else if (s.created && s.chatNote) {
     // His message is chat until a thread takes it: thread_create opens one for it, so no id is offered (thread-explicit-open.ts).
     text = `his message${nNew} is chat until a thread takes it.`;
     // A decision waiting on him: his words may answer it, and only the node's line there says so.
@@ -494,22 +480,14 @@ export function threadHintText(s: ThreadHintState): string {
     if (waits) text += ` ${waits} waits on him: if this answers it, say so there.`;
   } else if (s.created) {
     text = `filed as new thread ${s.threadId}${s.follows ? ` (asks again about closed ${s.follows.id} ${q(s.follows.title)})` : ''}${nNew}.`;
-    // Walnut keeps the threads (threads-kept.ts): its title comes with the status answer, so only a merge is the node's.
-    const kept = threadsKeptNow();
-    const open = s.open.map((t) => `${t.id} ${q(t.title)}`).join('; ');
-    // A card line asked: its title and a merge are said once, with the line below, never as a
-    // thread_update beside it (2026-11-25: "Give it a short title (thread_update). End your reply
-    // with: ..." asked for the title in two places).
-    if (s.card) text += s.open.length ? ` Open: ${open}.` : '';
-    else text += s.open.length
-      ? ` Open: ${open}. ${threadsLayersNow() ? `Serves its work: thread_update merge_into; ${followUpJoinsNow() ? 'a separate piece of work of one: branch_of with separate_reason' : 'a separate question of one: branch_of'}` : 'Same subject as one: thread_update merge_into'}${kept ? '' : '; else give it a short title'}.`
-      : kept ? '' : ' Give it a short title (thread_update).';
+    // Its title and a merge are said once, with the line below, never as a thread_update beside it (2026-11-25).
+    if (s.open.length) text += ` Open: ${s.open.map((t) => `${t.id} ${q(t.title)}`).join('; ')}.`;
   } else text = `filed under thread ${s.threadId} ${q(s.title)}${n}.`;
   if (s.pressed) text += ` ${pressedButtonLine(s.pressed)}`;
   if (s.endedAsk) text += ` ${ENDED_ASK_WORDS}`;
   if (s.closed.length) text += ` Closed since: ${s.closed.map((t) => `${t.id}${t.by === 'human' ? ' (by him)' : ''}`).join(', ')}.`;
-  // threads_reply_tag: the line his reply ends with, its thread filled in (the rule is in the prompt); none for a chat-only note.
-  if (s.card && !(s.created && s.chatNote)) text += cardLineWords(s);
+  // The line his reply ends with, its thread filled in (the rule is in the prompt); none for a chat-only note.
+  if (!(s.created && s.chatNote)) text += cardLineWords(s);
   return text;
 }
 

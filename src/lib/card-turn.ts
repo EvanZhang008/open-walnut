@@ -143,10 +143,9 @@ export function readNamesThread(r: Pick<CardRead, 'cards' | 'opens' | 'unread'>)
 }
 
 /**
- * The turn's messages its lines are read from, oldest first, the reply last: every one with
- * `everyMessage` (threads_reply_is_card), else the reply alone, as is a turn end read with no words
- * (`wordless`, `settledOnly`). Pure.
+ * The turn's messages its lines are read from, oldest first, the reply last; the reply alone for a
+ * turn end read with no words (`wordless`, `settledOnly`). Pure.
  */
-export function turnReplyTexts(input: { reply: string | undefined; replies?: readonly string[]; wordless?: boolean; settledOnly?: boolean }, everyMessage: boolean): Array<string | undefined> {
-  return everyMessage && !input.wordless && !input.settledOnly && (input.replies?.length ?? 0) > 1 ? [...input.replies!.slice(0, -1), input.reply] : [input.reply];
+export function turnReplyTexts(input: { reply: string | undefined; replies?: readonly string[]; wordless?: boolean; settledOnly?: boolean }): Array<string | undefined> {
+  return !input.wordless && !input.settledOnly && (input.replies?.length ?? 0) > 1 ? [...input.replies!.slice(0, -1), input.reply] : [input.reply];
 }

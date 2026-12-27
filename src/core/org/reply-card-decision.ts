@@ -1,6 +1,6 @@
 /**
- * A decision line (`state="needs"`) as the thread writes it stands for (experiment threads_reply_tag;
- * reply-card.ts reads the lines at the turn's end, reply-card-stop.ts before it). Every write goes
+ * A decision line (`state="needs"`) as the thread writes it stands for
+ * (reply-card.ts reads the lines at the turn's end, reply-card-stop.ts before it). Every write goes
  * through the code that owns it, never a second copy of its rules:
  *  - the decision itself is the thread_update op's own write (threads-store.ts patchThread), so
  *    every refusal of that op holds;
@@ -20,7 +20,7 @@ import { answerFirstWords, lastHisMessage, owedSinceAsk, returnLack, wroteSinceN
 import { linesNow, patchHandsToUser, THREAD_ASK_MAX, THREAD_TITLE_MAX, threadIdNow, ThreadError, type OrgThread, type ThreadPatch, type ThreadsFile } from './threads-model.js';
 import { closedByHim, opensForNews } from './thread-closed-by.js';
 import { noteLineWrote, opAskedThisTurn, opWroteThisTurn, type TurnBound } from './reply-card-op.js';
-import { descriptionNow, replyIsCardNow } from './reply-is-card-switch.js';
+import { descriptionOf } from './thread-reply-view.js';
 import { ownWordsOf, reportSaidOn } from './thread-reply-view.js';
 import { endsMatter, replyPartText } from './reply-part.js';
 import { answerBeforeAskNow } from './answer-before-ask-switch.js';
@@ -195,19 +195,18 @@ export const saysTheDecision = (t: DecisionThread | undefined, line: Pick<CardTa
 export function needsPatch(t: DecisionThread, line: CardTag, op?: TurnBound): ThreadPatch {
   const c = onItsThread(t, line);
   const ask = cut(c.ask ?? '', THREAD_ASK_MAX);
-  // threads_reply_is_card: with no summary of its own, the reply's words above the line are the decision's description (reply-part.ts).
-  const replyIsCard = replyIsCardNow();
+  // With no summary of its own, the reply's words above the line are the decision's description (reply-part.ts).
   const title = threadTitleOf(c, t);
   if (asksStanding(t, c, op)) {
-    return { state: 'needs', ask: t.ask?.trim() ? t.ask : ask, ...standingNews(t, c), ...(replyIsCard && c.latest ? { latest: c.latest } : {}), ...(title ? { title: cut(title, THREAD_TITLE_MAX) } : {}) };
+    return { state: 'needs', ask: t.ask?.trim() ? t.ask : ask, ...standingNews(t, c), ...(c.latest ? { latest: c.latest } : {}), ...(title ? { title: cut(title, THREAD_TITLE_MAX) } : {}) };
   }
-  const part = replyIsCard && !c.summary?.trim() ? replyPartText(c.part) : '';
+  const part = !c.summary?.trim() ? replyPartText(c.part) : '';
   const stored = t.options ?? [];
   const again = askedAgainWhole(t, c);
   const kept = JSON.stringify(stored.map((o) => o.label)) === JSON.stringify(c.options ?? []) && stored.findIndex((o) => o.recommended) <= 0;
   return {
     state: 'needs', ask, ...(c.summary?.trim() ? { reply: c.summary } : part ? { reply: part, reply_is: 'reply' as const } : summaryIsTheDecisions(t) ? {} : { reply: '' }), ...again,
-    ...(replyIsCard && c.latest ? { latest: c.latest } : {}),
+    ...(c.latest ? { latest: c.latest } : {}),
     ...(c.options?.length && !kept && !again?.options ? { options: c.options.map((label, i) => ({ label, ...(i === 0 ? { recommended: true } : {}) })) } : {}),
     ...(c.kind ? { user_kind: c.kind } : {}), ...(c.why ? { user_kind_why: c.why } : {}),
     ...(c.since ? { since_you_wrote: c.since } : {}), ...(c.decision ? { decision: c.decision } : {}),
@@ -269,7 +268,7 @@ const theseChoices = (labels: readonly string[], c: CardTag): boolean =>
 export function asksStanding(t: DecisionThread, line: CardTag, op?: TurnBound): boolean {
   const c = onItsThread(t, line);
   if (t.closed || t.state !== 'needs' || t.reportAsk || c.decision === 'new' || !theseChoices((t.options ?? []).map((o) => o.label), c)) return false;
-  const said = descriptionNow(t) ?? '', words = lineWords(c);
+  const said = descriptionOf(t) ?? '', words = lineWords(c);
   const same = sameAskAs(t, c) || (asksNothingNew(c) && ((!!words && standsIn(words, said))
     || ((opAskedThisTurn(t, op) || opWroteThisTurn(t, op)) && !pointsElsewhere(`${t.ask ?? ''}\n${said}`, `${c.ask ?? ''}\n${words}`))));
   return same && wordsThenAsk(said, words).length <= THREAD_ANSWER_MAX;
@@ -278,7 +277,7 @@ export function asksStanding(t: DecisionThread, line: CardTag, op?: TurnBound): 
 /** What this line adds to the decision that stands on `t`: its words after that one's, and its pick when it is another choice. Nothing: the card says it all. */
 function standingNews(t: DecisionThread, c: CardTag): Pick<ThreadPatch, 'reply' | 'reply_is' | 'options'> {
   // The card's own words, never its report's part: what a line says goes with them, and is newer than the report (report-said.ts).
-  const said = reportSaidOn(t) ? ownWordsOf(t) : descriptionNow(t) ?? '', words = lineWords(c), stored = t.options ?? [];
+  const said = reportSaidOn(t) ? ownWordsOf(t) : descriptionOf(t) ?? '', words = lineWords(c), stored = t.options ?? [];
   const reply = !words || words === t.ask?.trim() ? said : wordsThenAsk(said, words);
   return {
     ...(reply === said ? {} : { reply, reply_is: 'reply' as const }),
@@ -307,7 +306,7 @@ function askedAgainWhole(t: DecisionThread, c: CardTag): Pick<ThreadPatch, 'ask'
   const asked = [t.opener, ...(t.messages ?? [])].flatMap((m) => validReplies((m as { replies?: unknown } | undefined)?.replies)).filter((r) => r.kind === 'ask').reduce<ThreadReply | undefined>((a, r) => (a && a.at > r.at ? a : r), undefined);
   // Any words of his end it there: it is not made while they ask about it (thread-decision-words.ts), and is once he pressed or said what he wants.
   if (!asked || (asked.acted && !(asked.acted.how === 'reply' && (t.messages ?? []).some((m) => m.at > asked.at && asksAboutDecision(m.text))))) return undefined;
-  const stored = choicesOf(asked), said = descriptionNow(t) ?? '', words = lineWords(c);
+  const stored = choicesOf(asked), said = descriptionOf(t) ?? '', words = lineWords(c);
   if (!theseChoices(stored.map((o) => o.label), c) || !summaryIsTheDecisions({ ...t, options: stored as never }) || pointsElsewhere(said, `${c.ask ?? ''}\n${words}`)) return undefined;
   const leads = stored.filter((o) => o.detail && !standsIn(o.detail, said)).map((o) => `- ${o.label}: ${o.detail}`).join('\n');
   const older = (same ? [said] : [t.ask?.trim() ?? '', said, leads]).filter((p) => p && !standsIn(p, words)).join('\n\n'), reply = [words, older].filter(Boolean).join('\n\n');
@@ -328,7 +327,7 @@ async function giveLineQuestion(taskId: string, card: CardTag): Promise<string |
   const [{ writeThreadsFor }, { askNowOnThread }] = await Promise.all([import('./threads-store.js'), import('./thread-report-ask.js')]);
   const wrote = await writeThreadsFor(taskId, (cur) => {
     const t = cur.threads.find((x) => x.id === card.thread);
-    if (!t || !asksHim(t) || t.ask?.trim() || !sameChoices(t, card) || pointsElsewhere(descriptionNow(t) ?? '', ask)) return { file: cur, out: false };
+    if (!t || !asksHim(t) || t.ask?.trim() || !sameChoices(t, card) || pointsElsewhere(descriptionOf(t) ?? '', ask)) return { file: cur, out: false };
     return { file: { ...cur, threads: cur.threads.map((x) => (x === t ? { ...t, ask } : x)) }, out: true, changed: { kind: 'updated', threadId: t.id } };
   }).catch(() => false);
   // The task's own ask, when its report asks it in these words already, is the card's from now on.

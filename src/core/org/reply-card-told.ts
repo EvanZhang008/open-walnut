@@ -41,7 +41,6 @@ import { THREAD_REPLY_MAX } from './threads-model.js';
 import { clause } from '../../utils/format.js';
 import { joinWords } from './thread-agent-files-switch.js';
 import { underNow } from './thread-under.js';
-import { replyIsCardNow } from './reply-is-card-switch.js';
 import type { SaidRefusal } from './thread-requests-said.js';
 import type { GoesOnRefusal } from './thread-goes-on.js';
 import { LINE_TOLD, LINE_TOLD_ALWAYS, lineWordsCurrentNow, type LineOutcome, type LineUnwrittenReason } from '../sessions/status-thread-line.js';
@@ -166,7 +165,7 @@ export const refusal = {
   /** state="done" with words that answer the thread's decision: they are kept as his answer, and no card closes by surprise (answer-said.ts). */
   keptOpen: (c: CardTag): LineRefusal => ({ kind: 'said', thread: c.thread, key: `kept-open:${c.thread}:${c.words}`, reason: `words="..." on ${c.thread} is kept as his answer; ${c.thread} stays open, its reply is his to read. To close it because he asked: thread_update {"id":"${c.thread}","close":"acked","user_words":"<his words>"}.`, notice: true }),
   /** Written, but a line's summary was over what a card holds and lost its end (card-full.ts lineSummaryMax). `name`: its thread, or a new thread's title. */
-  /** `inReply` (threads_reply_is_card): the words were a card line's, whose card is the reply; a part's words or a summary's say where they go then. */
+  /** `inReply`: the words were a card line's, whose card is the reply; a part's words or a summary's say where they go then. */
   cut: (name: string, length: number, max: number, thread?: string, inReply?: 'part' | 'summary' | 'turn'): LineRefusal => ({
     kind: 'cut', key: `cut:${thread ?? name}:${length}`, ...(thread ? { thread } : {}),
     reason: inReply === 'turn'
@@ -197,7 +196,7 @@ export function unwrittenText(thread: string, why: LineUnwrittenReason | undefin
 
 /** A line whose words the Done check read as only handing the work on: they are on no card, and what to give instead. */
 export const nothingText = (thread: string, undone: boolean): string =>
-  `the words of the line for ${thread} only say the work was passed on or is under way, so ${undone ? 'they were taken off the card again, and it holds what it held before that line' : 'they were not written on the card'}. If nothing is in for him yet, its line with state="snoozed" (others or a time have it) or state="wip"; ${underNow() ? `if it serves the work of another open thread, ${joinWords(thread)}; if a separate question of it, add under="th-..."` : `if it is the same matter as another open thread, ${joinWords(thread)}`}; if the result is in, ${replyIsCardNow() ? 'say it in the reply above the same line' : 'the same line again with summary="<the result>"'}.`;
+  `the words of the line for ${thread} only say the work was passed on or is under way, so ${undone ? 'they were taken off the card again, and it holds what it held before that line' : 'they were not written on the card'}. If nothing is in for him yet, its line with state="snoozed" (others or a time have it) or state="wip"; ${underNow() ? `if it serves the work of another open thread, ${joinWords(thread)}; if a separate question of it, add under="th-..."` : `if it is the same matter as another open thread, ${joinWords(thread)}`}; if the result is in, say it in the reply above the same line.`;
 
 const period = (s: string) => (/[.!?]$/.test(s) ? s : `${s}.`);
 

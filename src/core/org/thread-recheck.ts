@@ -47,7 +47,6 @@ import { experimentalEnabled, type ExperimentalFeatureId } from '../experimental
 import { keepsThreads } from './keeps-threads.js';
 import { handedWorkOf, threadTaskIds, type WorkingTasks } from './thread-at-work.js';
 import type { HandedWorkOf } from './handed-work-read.js';
-import { threadsKeptNow } from './threads-kept.js';
 import { STATUS_QUESTION } from '../../lib/internal-lines.js';
 import { THREADS_WRITE_END, THREADS_WRITE_END_SHORT } from '../../lib/turn-end-marker.js';
 import { standingLine } from '../hints/standing-lines.js';
@@ -108,11 +107,8 @@ const HELD_LISTED = 3;
 /** How a held question gets its answer: the same words for every state. */
 const HELD_ANSWER_HOW = 'the reply with its line, done with the result (snoozed if a team has it).';
 const cutWords = (s: string, max: number): string => (s.length > max ? `${s.slice(0, cutEnd(s, max - 1))}\u2026` : s);
-/**
- * Where a thread's line is written: in the status question when Walnut keeps the threads from its
- * answer (threads-kept.ts), else by the node's own thread_update. One wording for every line of the note.
- */
-const lineWhere = (kept: boolean = threadsKeptNow()): string => (kept ? `in ${STATUS_QUESTION}` : 'with thread_update');
+/** Where a thread's line is written. One wording for every line of the note. */
+const LINE_WHERE = `in ${STATUS_QUESTION}`;
 
 /** What a reason reads beside the thread: the node whose Threads these are and the clock. */
 export interface NoteReasonContext {
@@ -236,17 +232,15 @@ export function threadRecheckBody(due: readonly DueThread[], nowMs: number, extr
   const lines = due.map((d) => ({ ...d, his: d.named ? d.thread.messages.filter((m) => d.named!.includes(m.id)) : waitsOnNode(d.thread) })).filter((d) => d.his.length).map(({ thread: t, overdue: o, his }) => {
     const ago = agoWords(nowMs - Date.parse(o.since));
     const hisAgo = agoWords(nowMs - Date.parse(o.hisAt ?? o.since));
-    // Walnut keeps the threads from the status answer (threads-kept.ts): the line is the write.
-    // threads_reply_is_card: his question holds only the node's holding words ("on it"): it still waits for its answer.
+    // Walnut keeps the threads from the status answer: the line is the write.
+    // His question holds only the node's holding words ("on it"): it still waits for its answer.
     // By its own words (review round 3, M3): on a card already answered it is not the result he read.
     if (o.holding) {
       const held = his.map((m) => q(cutWords(m.text, HELD_WORDS_MAX)));
       const asked = held.length > 1 ? `his questions ${held.slice(-HELD_LISTED).join(', ')} have` : `his question ${held[0] ?? q(t.title)} has`;
       return `- ${t.id} ${q(t.title)}: ${asked} only your holding words so far (state ${t.state}, nothing new since ${ago}). Give him the answer to it now: ${HELD_ANSWER_HOW}`;
     }
-    return threadsKeptNow()
-      ? `- ${t.id} ${q(t.title)}: his last message (${hisAgo}) has no reply on this thread (state ${t.state}). Answer it now; its line (${lineWhere(true)}) sets its summary and state (snoozed if a team has it); a decision for him is thread_update with needs you.`
-      : `- ${t.id} ${q(t.title)}: his last message (${hisAgo}) has no reply on this thread (state ${t.state}). Answer it now: thread_update with the summary and done, needs you for a decision, or snoozed if it only went to a team.`;
+    return `- ${t.id} ${q(t.title)}: his last message (${hisAgo}) has no reply on this thread (state ${t.state}). Answer it now; its line (${LINE_WHERE}) sets its summary and state (snoozed if a team has it); a decision for him is thread_update with needs you.`;
   });
   // Each reason's head once, then the overdue lines' own; with no line of another reason, the head it always was.
   const heads = [...new Set(extra.map((l) => l.reason))].map((name) => reasonOf(name).head);

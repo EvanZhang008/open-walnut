@@ -8,10 +8,10 @@
  */
 import { log } from '../../logging/index.js';
 import { hasCardLine } from '../../lib/card-tag.js';
-import { asksThreads } from '../sessions/status-threads.js';
+import { keepsThreads } from './keeps-threads.js';
 import type { Task } from '../types.js';
 
-/** The words a turn end is read with: its last words and, with threads_reply_is_card, every message of the turn. */
+/** The words a turn end is read with: its last words and every message of the turn. */
 export interface TurnEndText { reply: string | undefined; replies?: readonly string[] }
 
 /** One row when `words` hold a card line that is not read, with `why`. */
@@ -26,8 +26,7 @@ export function noteLinesNotRead(taskId: string, sessionId: string, words: TurnE
  */
 export async function linesOff(task: Task, sessionId: string, words: TurnEndText): Promise<string | null> {
   const { isFollower } = await import('../server-role.js');
-  const { replyTagOn } = await import('./reply-card-switch.js');
-  const why = isFollower() ? 'a follower reads no lines' : !(await replyTagOn()) ? 'threads_reply_tag is off' : !asksThreads(task) ? 'the task asks no card lines' : null;
+  const why = isFollower() ? 'a follower reads no lines' : !keepsThreads(task) ? 'the task keeps no Threads' : null;
   if (why) noteLinesNotRead(task.id, sessionId, words, why);
   return why;
 }

@@ -27,7 +27,7 @@ vi.mock('../../../src/core/companion-journal.js', async (orig) => ({
 import express from 'express'
 import request from 'supertest'
 import { addTask, updateTaskRaw } from '../../../src/core/task-manager.js'
-import { BRIEF_OFF_KEPT_NOTE } from '../../../src/core/org/brief-off.js'
+import { BRIEF_OFF_NOTE } from '../../../src/core/org/brief-off.js'
 import { closeDb } from '../../../src/core/task-db.js'
 import { briefV1Router } from '../../../src/web/routes/brief-v1.js'
 
@@ -55,9 +55,9 @@ describe('brief_off on a replica: one source for the read and the write', () => 
       box.copy = { experimental: { threads: true, brief_off: true, ...old } }
       const read = await request(app).get(`/api/v1/tasks/${lead}/brief`).set('x-walnut-caller-sid', SID)
       expect(read.status).toBe(200)
-      expect(read.body).toMatchObject({ off: true, note: BRIEF_OFF_KEPT_NOTE })
+      expect(read.body).toMatchObject({ off: true, note: BRIEF_OFF_NOTE })
       const write = await request(app).put(`/api/v1/tasks/${lead}/brief`).send({ content: '## Needs you\nNone' })
-      expect(write.body).toMatchObject({ off: true, written: false, note: BRIEF_OFF_KEPT_NOTE })
+      expect(write.body).toMatchObject({ off: true, written: false, note: BRIEF_OFF_NOTE })
     }
   })
 

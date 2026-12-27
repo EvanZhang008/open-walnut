@@ -32,13 +32,10 @@ import { log } from '../../logging/index.js';
 import { experimentCache } from '../experimental-cache.js';
 import { EXPERIMENTAL_FEATURES } from '../experimental.js';
 import { homeWritesStopped } from '../../lib/leader-clocks.js';
-import { readReplyIsCardOwn, replyIsCardOn } from './reply-is-card-switch.js';
 import { sharedAnswers } from './thread-view.js';
 import type { OrgThread, ThreadsFile, ThreadWriter } from './threads-model.js';
 import { ANSWER_RETURN_MS, fitToCaller } from '../fast-model-call.js';
 import { ambientAnswerBy } from '../../lib/answer-by.js';
-import { replyTagOn } from './reply-card-switch.js';
-import { oneMatterOn } from './one-matter-switch.js';
 import { auditRead, newMarker } from './thread-audit-call.js';
 import { COMPACT_ID, compactParts, compactPlan, compactPlanOf, compactWithoutSpentUndo, compactWords, compactWordsMiss, partRef, type CompactMiss, sameParts, undoneRecord, undoneRefs, withoutCompact, type CompactPart, type ThreadCompact } from './thread-compact.js';
 
@@ -90,12 +87,12 @@ const threadsWhole = experimentCache('threads');
  * the config now.
  */
 export async function compactOn(): Promise<boolean> {
-  const [on, boxed, card] = await Promise.all([flag.on(), boxes.on(), replyIsCardOn()]);
-  return on && boxed && card;
+  const [on, boxed] = await Promise.all([flag.on(), boxes.on()]);
+  return on && boxed;
 }
 
 /** The switches Compact needs beside its own, in the order they are named: the boxed card, the reply as the card and what that one needs. */
-export const COMPACT_NEEDS = ['threads_card_boxes', 'threads_reply_is_card', 'threads_reply_tag', 'threads_one_matter'] as const;
+export const COMPACT_NEEDS = ['threads_card_boxes'] as const;
 /** A switch by its name and its config.yaml key: the parts of Threads have no row in Settings (2026-12-19). */
 const switchKey = (id: string): string => `"${EXPERIMENTAL_FEATURES.find((f) => f.id === id)?.name ?? id}" (experimental.${id}: true)`;
 
@@ -109,7 +106,7 @@ export const THREADS_OFF_WHY = 'Threads are off. Turn Threads on in Settings, Ex
  * config.yaml key, never one that is already on.
  */
 export async function compactOffWhy(): Promise<string | null> {
-  const [whole, on, ...needs] = await Promise.all([threadsWhole.on(), flag.on(), boxes.on(), readReplyIsCardOwn(), replyTagOn(), oneMatterOn()]);
+  const [whole, on, ...needs] = await Promise.all([threadsWhole.on(), flag.on(), boxes.on()]);
   if (!whole) return `Compact is off: ${THREADS_OFF_WHY}`;
   if (!on) return `Compact is off: it is turned off for this Walnut. Set ${switchKey(COMPACT_ID)} in config.yaml to turn it on.`;
   const missing = COMPACT_NEEDS.filter((_id, i) => !needs[i]).map(switchKey);
