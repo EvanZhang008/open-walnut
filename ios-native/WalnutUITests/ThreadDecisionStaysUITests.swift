@@ -101,7 +101,7 @@ final class ThreadDecisionStaysUITests: XCTestCase {
         shot("3-2-after-the-first-pick")
         // The card stays as it stood at his press for the visit: a Yes or No of another question never comes under his finger.
         chosen("Yes", of: hedge, card, "after his first pick")
-        XCTAssertEqual(options(on: card).count, 0, "after his first pick: the older question's choices came where he had just pressed")
+        XCTAssertEqual(live(on: card), [], "after his first pick: the older question's choices came where he had just pressed")
         try reopen(data, on: card)
         shot("3-3-the-older-one-live")
         asks(path, card, "opened again after his first pick")
@@ -188,7 +188,7 @@ final class ThreadDecisionStaysUITests: XCTestCase {
 
     /// The card puts nothing to him: no choice on it, and the server does not say it waits on his decision.
     private func asksNoMore(_ card: String, _ when: String, _ data: Served) {
-        XCTAssertEqual(options(on: card).allElementsBoundByIndex.map(\.label), [], "\(when): choices on a question he answered")
+        XCTAssertEqual(live(on: card), [], "\(when): choices on a question he answered")
         XCTAssertNotEqual(data.status(card), "decide", "\(when): the server says it waits on his decision")
     }
 
@@ -283,6 +283,14 @@ final class ThreadDecisionStaysUITests: XCTestCase {
     private func element(_ card: String) -> XCUIElement { app.descendants(matching: .any)["org.thread.\(card)"].firstMatch }
     private func options(on card: String) -> XCUIElementQuery {
         element(card).buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'org.thread.option.' AND identifier != 'org.thread.option.own' AND identifier != 'org.thread.option.left'"))
+    }
+    /// The choices he can press. A greyed one is still a button in the tree, inside the row that says "Chose" or "Not chosen".
+    private func live(on card: String) -> [String] {
+        let answered = element(card).descendants(matching: .any)
+            .matching(NSPredicate(format: "identifier IN {'org.thread.acked', 'org.thread.option.left'}")).allElementsBoundByIndex.map(\.frame)
+        return options(on: card).allElementsBoundByIndex.filter { o in
+            !answered.contains { $0.insetBy(dx: -1, dy: -1).contains(CGPoint(x: o.frame.midX, y: o.frame.midY)) }
+        }.map(\.label)
     }
     private func option(_ label: String, on card: String) -> XCUIElement {
         options(on: card).matching(NSPredicate(format: "label CONTAINS %@", label)).firstMatch
