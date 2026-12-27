@@ -224,6 +224,55 @@ final class ThreadsLightUITests: ThreadStagesUITestCase {
         press("org.thread.write.close")
         XCTAssertTrue(pollUntil(timeout: 5) { foot.label.hasPrefix("Draft to thread") }, "the foot says \(foot.label)")
         shot("69-draft-to-the-thread")
+
+        // Sent, and its sheet closed before the server answers: that send closes nothing he opened since.
+        fixture?.holdAnswers { method, path in method == "POST" && path.hasSuffix("/messages") }
+        foot.tap()
+        press("org.thread.write.send")
+        press("org.thread.write.close")
+        XCTAssertTrue(el("org.thread.write.input").waitForNonExistence(timeout: 5), "Close left the sheet up")
+        goes(to: D.essayTitle)
+        press("org.threads.go")
+        rest(1.5)
+        try tap(XCTUnwrap(topmost(["org.thread.box.reply"]), "no Reply on the long one"))
+        write("Straw or bark", "70-writing-while-the-other-goes")
+        fixture?.releaseHeld()
+        rest(3)
+        XCTAssertTrue(el("org.thread.write.input").exists, "the send that ended closed the sheet he writes in")
+        XCTAssertTrue(waitForValueContaining(el("org.thread.write.input"), "Straw or bark", timeout: 3), "his words are gone")
+        shot("70-still-writing")
+    }
+
+    // MARK: - A push, and a question put aside
+
+    /// A push brings him to its thread, far down the page, and he stays there. Its question put aside alone greys where it
+    /// stands, its choices with it, and comes back by its Undo: nothing moves.
+    func testAPushLandsOnItsThreadAndAQuestionPutAsideMovesNothing() throws {
+        let data = WalkData(light: true)
+        try launch(data, push: D.bike)
+        XCTAssertTrue(el("org.threads.count").waitForExistence(timeout: 30), "the page did not open")
+        rest(4)
+        shot("71-from-a-push")
+        XCTAssertTrue([topmost(["org.thread.title"])?.label, readOnce(el("org.threads.pinned"))?.label].contains("Bike repair"), "it stands at another card than the one the push named")
+
+        goes(to: "Find a new top for the kitchen counter.", "Kitchen counter")
+        let had = count, before = reads()
+        try tap(XCTUnwrap(topmost(["org.thread.box.more"]), "no three dots on the question"))
+        let hour = app.buttons["In 1 hour"].firstMatch
+        XCTAssertTrue(hour.waitForExistence(timeout: 5), "a question cannot be put aside")
+        shot("72-snooze-this-reply")
+        hour.tap()
+        XCTAssertTrue(pollUntil(timeout: 10) { self.count != had }, "the count did not take his snooze")
+        rest(1)
+        shot("73-a-question-put-aside")
+        same(before, reads(), "put aside")
+        XCTAssertTrue(element(D.counter).descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Snoozed until'")).firstMatch.exists, "it does not say until when")
+        XCTAssertNil(topmost(["org.thread.option."]), "a second copy of the question still asks")
+        try tap(XCTUnwrap(topmost(["org.thread.ackUndo"]), "no Undo on the question he put aside"))
+        XCTAssertTrue(pollUntil(timeout: 10) { self.count == had }, "Undo did not give it back")
+        rest(1)
+        same(before, reads(), "taken back")
+        shot("74-taken-back")
     }
 
     // MARK: - Two questions on one card
@@ -284,11 +333,12 @@ final class ThreadsLightUITests: ThreadStagesUITestCase {
     private static let asking = keys + ["org.thread.box.status"]
     private static let words = ["org.thread.box.asks", "org.thread.box.bubble", "org.thread.box.text"]
 
-    private func launch(_ data: WalkData) throws {
+    /// `push`: the thread the tapped notification names.
+    private func launch(_ data: WalkData, push: String = D.long) throws {
         fixture = try data.serve()
         let token = "chat-place-fixture"
         app = UITestLaunch.launch(["-walnut.serverUrl", try XCTUnwrap(fixture).url, "-walnut.deviceToken", token,
-                                   "-walnut.debugThreadPush", "\(D.taskID) \(D.long)"])
+                                   "-walnut.debugThreadPush", "\(D.taskID) \(push)"])
         let field = app.secureTextFields["setup.token"]
         if field.waitForExistence(timeout: 5) {
             field.tap()

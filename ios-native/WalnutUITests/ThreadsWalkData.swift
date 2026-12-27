@@ -38,8 +38,12 @@ final class WalkData: @unchecked Sendable {
         let id: String, name: String, at: String, text: String, kind: String
         var options: [String] = []
         var acted: (at: String, how: String)?
+        /// Put aside alone, until then.
+        var snoozed: String?
+        /// It waits for him now.
+        var waits: Bool { acted == nil && snoozed == nil }
         /// His decision, still to make.
-        var decides: Bool { kind == "ask" && acted == nil }
+        var decides: Bool { kind == "ask" && waits }
     }
 
     /// One message of his. `req`: its number, none for his choice, which asks nothing.
@@ -64,7 +68,8 @@ final class WalkData: @unchecked Sendable {
         /// What the agent calls his questions: which of `asked` are one, by place (server requests-served.ts).
         var requests: [(asked: [Int], title: String, about: String?)] = []
 
-        var unread: Bool { asked.contains { $0.replies.contains { $0.acted == nil } } }
+        var unread: Bool { asked.contains { $0.replies.contains(where: \.waits) } }
+        var aside: Bool { asked.contains { $0.replies.contains { $0.acted == nil && $0.snoozed != nil } } }
         var owed: Bool { asked.contains { $0.req != nil && $0.replies.isEmpty } }
         var updated: String { asked.flatMap { [$0.at] + $0.replies.map(\.at) }.max() ?? WalkData.iso(0) }
     }
@@ -91,7 +96,7 @@ final class WalkData: @unchecked Sendable {
     var waits: (decide: Int, read: Int) {
         locked {
             let all = cards.filter { $0.closed == nil }.flatMap(\.asked).flatMap(\.replies)
-            return (all.filter(\.decides).count, all.filter { $0.acted == nil && !$0.decides }.count)
+            return (all.filter(\.decides).count, all.filter { $0.waits && !$0.decides }.count)
         }
     }
 
@@ -257,12 +262,12 @@ final class WalkData: @unchecked Sendable {
         var words: [String: String] = [:], boxes: [String: String] = [:]
         for m in c.asked {
             words[m.id] = "acknowledged"
-            for r in m.replies { words[r.id] = r.decides ? "decide" : r.acted == nil ? "read" : "acknowledged" }
+            for r in m.replies { words[r.id] = r.decides ? "decide" : r.waits ? "read" : r.acted == nil ? "wait" : "acknowledged" }
             if m.replies.contains(where: \.decides) { boxes["decision"] = "decide" }
-            boxes[m.id] = m.replies.contains { $0.acted == nil && !$0.decides } ? "read" : m.req != nil && m.replies.isEmpty ? "wip" : "acknowledged"
+            boxes[m.id] = m.replies.contains { $0.waits && !$0.decides } ? "read" : m.req != nil && m.replies.isEmpty ? "wip" : "acknowledged"
         }
-        let status = c.closed != nil ? "done" : boxes["decision"] ?? (c.unread ? "read" : c.state == "working" ? "wip" : "done")
-        let groups = ["decide": "needs", "read": "read", "wip": "working", "done": c.closed == nil ? "finished" : "done"]
+        let status = c.closed != nil ? "done" : boxes["decision"] ?? (c.unread ? "read" : c.aside ? "wait" : c.state == "working" ? "wip" : "done")
+        let groups = ["decide": "needs", "read": "read", "wip": "working", "wait": "waiting", "done": c.closed == nil ? "finished" : "done"]
         let forHim = status == "decide" || status == "read"
         var t: [String: Any] = [
             "id": c.id, "title": c.title, "latest": c.latest, "state": c.state, "messages": c.asked.map(json),
@@ -270,7 +275,7 @@ final class WalkData: @unchecked Sendable {
             "createdAt": c.asked.first?.at ?? c.updated, "updatedAt": c.updated, "shown": forHim, "counted": forHim,
             "ackUndo": c.presses.map { ["at": $0.at, "boxes": $0.boxes] as [String: Any] },
         ]
-        if let ask = c.asked.flatMap(\.replies).first(where: \.decides) {
+        if let ask = c.asked.flatMap(\.replies).first(where: { $0.kind == "ask" && $0.acted == nil }) {
             t.merge(["one_card": true, "options": c.options, "ask": ask.text, "reply": ask.text, "replyAt": ask.at]) { $1 }
         }
         // Two threads were merged into the long card: his eighth and ninth requests came with one, nothing with the other.
@@ -306,6 +311,7 @@ final class WalkData: @unchecked Sendable {
             var one: [String: Any] = ["id": r.id, "name": r.name, "at": r.at, "filedAt": r.at, "text": r.text, "kind": r.kind,
                                       "from": r.kind == "update" ? "summary" : r.kind]
             if !r.options.isEmpty { one["options"] = r.options }
+            if let until = r.snoozed { one["snoozed"] = ["until": until, "at": r.at] }
             if let acted = r.acted { one["acted"] = ["at": acted.at, "how": acted.how] }
             return one
         }
@@ -339,7 +345,10 @@ final class WalkData: @unchecked Sendable {
                 guard let req = r["req"] as? Int, let name = r["name"] as? String else { return nil }
                 return "#\(req) \(name)"
             }
-            // The card's own key reads all it draws; any other write (a snooze, a watch) changes nothing here.
+            for one in (json["snooze_replies"] as? [[String: Any]]) ?? [] {
+                each(c, { _, r in r.id == one["id"] as? String }) { $0.snoozed = one["for"] as? String }
+            }
+            // The card's own key reads all it draws; any other write (the card's snooze, a watch) changes nothing here.
             let whole = json["close"] as? String == "acked", now = Self.iso(0)
             guard whole || !names.isEmpty else { return true }
             each(c, { name, r in r.acted == nil && r.kind != "ask" && (whole || names.contains(name)) }) { $0.acted = (at: now, how: "ack") }
