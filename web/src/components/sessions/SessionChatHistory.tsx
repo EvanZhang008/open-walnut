@@ -143,7 +143,7 @@ import { cardRowsOf, liveCardKeys } from './kept-cards';
 import { windowFromId } from './written-replies-model';
 import { HiddenOnlyReply } from './hidden-card-lines';
 import { HiddenAsides } from './hidden-asides';
-import { foldPlace, joinedRows, readReaderView, restoreReaderRow, rowKeysAttr, rowsAsDrawn, type HeldBefore, type ReaderView } from './fold-reader-hold';
+import { foldPlace, holdAfterScroll, joinedRows, readReaderView, restoreReaderRow, rowKeysAttr, rowsAsDrawn, type HeldBefore, type ReaderHold, type ReaderView } from './fold-reader-hold';
 import { lastRowOfTurn, shapeTurns, turnRows, watchedTurn, type PagedTurnShape as TurnShape } from '@/utils/turn-shape';
 import { noActionRows, stripTurnMarker } from '@/utils/turn-end-marker';
 import { detectOutboundCalls, hasOutboundCalls, walnutToolView, type OutboundSend } from './session-outbound';
@@ -960,6 +960,8 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   // `waits`: taken in a commit for the pass it asks next (an older page's), which the restore of
   // that same commit leaves for it.
   const stepPlace = useRef<(ReaderPlace & { sid: string; step: number; waits?: boolean; growth?: boolean }) | null>(null);
+  /** The row a render holds until it commits (readerHold below): kept current by scrolling as the place above is. */
+  const renderHold = useRef<{ at: ReaderHold | null } | null>(null);
   /** Keep the reader's place through a change about to open rows above them. */
   const holdPlace = (waits = false) => {
     const el = containerRef.current;
@@ -4160,6 +4162,8 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
       if (!isAtBottom.current && Date.now() >= ignoreScrollUntil.current) moved();
       const p = stepPlace.current;
       if (p) Object.assign(p, placeAfterScroll(el, p, windowBoundOn));
+      const hold = renderHold.current;
+      if (hold?.at) hold.at = holdAfterScroll(el, hold.at);
     };
     const inputs = ['wheel', 'touchmove', 'keydown', 'pointerdown'] as const;
     el.addEventListener('scroll', onScroll, { passive: true });
@@ -6124,7 +6128,8 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   const deniedNow = useMemo(() => new Set(deniedSeenKey ? deniedSeenKey.split(' ') : []), [deniedSeenKey]);
   const toolDecisions = useSessionToolDecisions(sessionId);
   // The row to hold, from this render only: a render that never commits leaves none behind.
-  const readerHold: { at: { key: string; top: number } | null } = { at: null };
+  const readerHold: { at: ReaderHold | null } = { at: null };
+  renderHold.current = readerHold;
   const foldRowsNow = new Map<string, Set<SessionHistoryMessage>>();
   // Rows drawn as their own message row this render (they wear their id; a row
   // derived into a run, its reasoning say, borrows its source's id and must not).
@@ -6572,8 +6577,9 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   // goes back where the reader saw it (a scroll write, so a reader at the bottom,
   // whom the follow-bottom paths keep there, is left alone).
   const absorbedNow = shownHiddenBlocks.size;
-  const hold = readerHold.at;
   useLayoutEffect(() => {
+    const hold = readerHold.at;
+    renderHold.current = null;
     committedFoldRows.current = foldRowsNow;
     committedLiveRows.current = liveRowsNow;
     committedRows.current = { messages, from: hiddenCount, blocks };

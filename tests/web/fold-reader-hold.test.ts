@@ -8,7 +8,7 @@
  */
 import { describe, expect, it } from 'vitest'
 import {
-  foldPlace, joinedRows, keysOfElement, readReaderView, restoreReaderRow, rowKeysAttr, rowsAsDrawn,
+  foldPlace, holdAfterScroll, joinedRows, keysOfElement, readReaderView, restoreReaderRow, rowKeysAttr, rowsAsDrawn,
   type HeldBefore, type ReaderView,
 } from '@/components/sessions/fold-reader-hold'
 
@@ -192,5 +192,20 @@ describe('keys on the DOM', () => {
     const b2 = box([run])
     restoreReaderRow(b2, { key: 't:z', top: 1000 })
     expect(b2.scrollTop).toBe(800)
+  })
+
+  it('a render under way holds the row on screen now, not the one read before the box scrolled', () => {
+    const jumpedTo = el({ messageId: 'to' }, -16000, -15800)
+    const readBefore = el({ messageId: 'from' }, 1050, 1250)
+    const b = box([jumpedTo, readBefore])
+    const hold = readReaderView(b).anchor!
+    expect(hold).toEqual({ key: 'm:from', top: 1050 })
+    for (const row of [jumpedTo, readBefore]) row.move(17100)
+    expect(holdAfterScroll(b, hold)).toEqual({ key: 'm:to', top: 1100 })
+  })
+
+  it('with no row on screen the hold stays as it was', () => {
+    const hold = { key: 'm:p', top: 1150 }
+    expect(holdAfterScroll(box([]), hold)).toBe(hold)
   })
 })

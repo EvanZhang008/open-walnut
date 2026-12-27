@@ -42,6 +42,9 @@ export function rowKeysAttr(toolUseIds: Iterable<string | undefined>, msgIds: It
   return keys.length > 0 ? keys.join(' ') : undefined;
 }
 
+/** A row and where its top stood on screen. */
+export interface ReaderHold { key: string; top: number }
+
 export interface ReaderView {
   top: number;
   bottom: number;
@@ -50,7 +53,7 @@ export interface ReaderView {
   /** History index (`data-msg-index`) -> its box. */
   indices: Map<number, Box>;
   /** The row the reader reads: the innermost one across the top edge, else the first below it. */
-  anchor: { key: string; top: number } | null;
+  anchor: ReaderHold | null;
 }
 
 /** A row with less than this in view is not what the reader is reading. */
@@ -153,8 +156,15 @@ export function rowsAsDrawn<R>(rows: readonly R[], then: HeldBefore<R>): { keys:
   return keys.length + indices.length > 0 ? { keys, indices } : null;
 }
 
+/**
+ * The row to hold in a render that has not committed yet, once the box scrolled: the one read now. A window step is drawn
+ * while the page goes on, and a jump that landed meanwhile was taken back to the row read before it, some 19,000 px away
+ * (2026-12-27).
+ */
+export const holdAfterScroll = (box: HTMLElement, hold: ReaderHold): ReaderHold => readReaderView(box).anchor ?? hold;
+
 /** Put the held row back where it was; of two copies (a block and its twin), the nearer one. */
-export function restoreReaderRow(box: HTMLElement, hold: { key: string; top: number }): void {
+export function restoreReaderRow(box: HTMLElement, hold: ReaderHold): void {
   let delta: number | null = null;
   for (const el of Array.from(box.querySelectorAll<HTMLElement>(KEYED))) {
     if (!keysOfElement(el).includes(hold.key)) continue;
