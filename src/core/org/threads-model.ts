@@ -62,7 +62,7 @@ import { answerBeforeAskNow } from './answer-before-ask-switch.js';
 import { judged } from './asked-answer.js';
 import { forNowMark, joinRefusal, waitsOnHisDecision } from './thread-one-matter.js';
 import type { AskOption } from '../user-status.js';
-import { AskOptionsError, threadOptionsOf } from './thread-options.js';
+import { AskOptionsError, optionsAsStored, threadOptionsOf } from './thread-options.js';
 import { tookOf, validOnQuestion, validTook } from './thread-take-back.js';
 import { repickBy, validRepick, type RepickThread } from './thread-repick.js';
 import { pressedQuestion, repickedBy } from './pressed-question.js';
@@ -1606,7 +1606,7 @@ export function patchRewordsAsk(cur: Pick<OrgThread, 'state' | 'closed' | 'ask' 
   if (cur.state !== 'needs' || cur.closed || patch.close || (patch.state !== undefined && patch.state !== 'needs')) return false;
   const reworded = (now: string | undefined, was: string | undefined): boolean => now !== undefined && now.trim() !== (was ?? '').trim();
   return reworded(patch.ask, cur.ask) || reworded(patch.reply, cur.reply)
-    || (patch.options !== undefined && JSON.stringify(choiceShapes(patch.options)) !== JSON.stringify(choiceShapes(cur.options)));
+    || (patch.options !== undefined && JSON.stringify(choiceShapes(optionsAsStored(patch.options))) !== JSON.stringify(choiceShapes(optionsAsStored(cur.options))));
 }
 
 /** updateThread's options. `answered`: the write comes with the answer to his words, a card line whose reply part is filed under them at the turn's end (reply-card-decision.ts). `noteMade`: words that do not fit in this summary, to be a message of their own (thread-merge-left.ts leftWrite); no other note is made. */

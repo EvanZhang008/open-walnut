@@ -5,6 +5,7 @@
  */
 import crypto from 'node:crypto';
 import { experimentalEnabled } from '../experimental.js';
+import { plainLabels } from '../../lib/card-question.js';
 import { switchesMoved } from '../switch-epoch.js';
 import { isDecisionId, mintAskId, pointsElsewhere, oneDecision } from '../ask-decision.js';
 import { threadAskText } from './thread-task-ask.js';
@@ -34,7 +35,7 @@ export async function threadsPopUpOn(): Promise<boolean> {
  * worded anew costs him a second look; the other way costs his consent.
  */
 function asksAnother(prev: OrgThread, t: OrgThread): boolean {
-  const labels = (x: OrgThread) => (x.options ?? []).map((o) => o.label.trim()).sort().join('\n');
+  const labels = (x: OrgThread) => plainLabels((x.options ?? []).map((o) => o.label)).sort().join('\n');
   if ((!prev.ask?.trim() || !t.ask?.trim()) && prev.options?.length && t.options?.length && labels(prev) !== labels(t)) return true;
   if (!t.ask?.trim()) return false;
   const about = (x: OrgThread) => `${x.ask ?? ''}\n${x.reply ?? ''}`;

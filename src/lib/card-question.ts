@@ -35,6 +35,16 @@ export const asksHimIn = (words: string, his: readonly string[] = []): boolean =
 export const unmarked = (label: string): string => label.replace(/\s*\(recommended\)\s*/gi, ' ').trim();
 
 /**
+ * The labels of one question's choices as they are stored: the pick's mark off each, but where the mark alone tells two
+ * apart. THE one reading for every place that compares a question's labels: an agent writes the mark again each time, a
+ * stored label has none (2026-12-27: the same choices, marked, read as other ones, and the question he had was gone). Pure.
+ */
+export const plainLabels = (labels: readonly string[]): string[] => {
+  const all = labels.map((l) => l.replace(/\s+/g, ' ').trim());
+  return all.map((l) => { const plain = unmarked(l); return !plain || all.some((x) => x !== l && x === plain) ? l : plain; });
+};
+
+/**
  * The choices of a line's options="...": split on ";" (a full-width one too), the recommended one first. A choice marked the
  * status answer's way, "Oak (recommended)", is that one: the mark comes off its label and it goes first (2026-11-25, a live
  * session: his button read "Raised bed (recommended)", marked twice). A card's stored labels are compared with a line's by

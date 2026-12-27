@@ -10,7 +10,7 @@
  */
 import type { AskOption } from '../user-status.js';
 import { AskOptionsError, checkChoiceCount, readAskOptions, recommendedFirst } from '../ask-options.js';
-import { unmarked } from '../../lib/card-question.js';
+import { plainLabels } from '../../lib/card-question.js';
 
 /**
  * A thread's options from a write: none for absent or [], else 1 to ASK_OPTIONS_MAX. Throws AskOptionsError. A label that
@@ -21,12 +21,13 @@ export function threadOptionsOf(raw: unknown): AskOption[] {
   const list = readAskOptions(raw, 'options');
   if (list.length) checkChoiceCount(list, 'options');
   const picked = list.some((o) => o.recommended);
-  return recommendedFirst(list.map((o) => {
-    const label = unmarked(o.label);
-    // Two choices of one name are told apart by the mark alone: it stays.
-    if (!label || label === o.label || list.some((x) => x !== o && x.label === label)) return o;
-    return { ...o, label, ...(picked ? {} : { recommended: true }) };
-  }));
+  const plain = plainLabels(list.map((o) => o.label));
+  return recommendedFirst(list.map((o, i) => (plain[i] === o.label ? o : { ...o, label: plain[i]!, ...(picked ? {} : { recommended: true }) })));
+}
+
+/** A write's choices as they would be stored, to be compared with the stored ones; as they came where no write takes them. Pure. */
+export function optionsAsStored(raw: unknown): unknown {
+  try { return threadOptionsOf(raw); } catch { return raw; }
 }
 
 export { AskOptionsError };

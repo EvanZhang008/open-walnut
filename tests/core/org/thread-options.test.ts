@@ -14,7 +14,10 @@ import { THREADS_OPTIONS_RULE } from '../../../src/core/org/thread-rules.js'
 import { THREADS_RULE_FORMS } from '../../../src/core/sessions/session-context.js'
 import { opsWhereRuleIsUnread } from './thread-rule-places.js'
 import { setOneCard } from '../../../src/core/org/one-card.js'
-import { emptyThreads, fileMessage, normalizeThreads, openThread, ThreadError, updateThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
+import { emptyThreads, fileMessage, normalizeThreads, openThread, patchRewordsAsk, ThreadError, updateThread, type OrgThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
+import { sameOptions } from '../../../src/core/org/thread-return.js'
+import { hasOtherChoices, notItsItem } from '../../../src/core/org/held-over.js'
+import { offersMore, sameDecisionExactly } from '../../../src/core/org/ask-alike.js'
 
 const at = (min: number) => new Date(Date.UTC(2026, 10, 20, 6, min)).toISOString()
 const KIND = { user_kind: 'user_own', user_kind_why: 'It is his own notes and how he keeps them' }
@@ -111,6 +114,40 @@ describe('a thread\'s options', () => {
     const off = JSON.parse(JSON.stringify(needs)) as ThreadsFile
     off.threads[0].state = 'answered'
     expect(normalizeThreads(off, 'lead-1').threads[0].options).toBeUndefined()
+  })
+})
+
+// 2026-12-27: a stored label has no mark, an agent writes it again each time: compared as they came, the same choices were other ones.
+describe('the pick\'s mark in a label makes no other choice, wherever a stored label meets a written one', () => {
+  const stored = threadOptionsOf(['Oak (recommended)', 'Larch']), marked = ['Larch', 'Oak (recommended)']
+  const item = (options: object[]) => ({ state: 'needs', title: 'Wood', ask: 'Which wood for the raised bed by the wall?', options: stored, letter: { id: 'l1', options } }) as unknown as OrgThread
+
+  it('the same choices again are the card\'s, and a rewording only where one changed', () => {
+    expect(sameOptions(marked, stored)).toBe(true)
+    expect(sameOptions(['Larch', 'Oak'], [{ id: 'o1', label: 'Oak (recommended)' }, { id: 'o2', label: 'Larch' }])).toBe(true)
+    expect(sameOptions(['Larch', 'Ash (recommended)'], stored)).toBe(false)
+    const cur = { state: 'needs', options: stored } as unknown as OrgThread
+    expect(patchRewordsAsk(cur, { options: ['Oak (recommended)', 'Larch'] })).toBe(false)
+    expect(patchRewordsAsk(cur, { options: ['Oak', 'Larch (recommended)'] })).toBe(true)
+  })
+
+  it('two told apart by the mark alone stay two', () => {
+    expect(sameOptions(['Oak', 'Oak (recommended)'], [{ id: 'o1', label: 'Oak' }, { id: 'o2', label: 'Oak (recommended)' }])).toBe(true)
+    expect(sameOptions(['Oak', 'Larch'], [{ id: 'o1', label: 'Oak' }, { id: 'o2', label: 'Oak (recommended)' }])).toBe(false)
+  })
+
+  it('a letter\'s choices, marked in the letter, are the card\'s own', () => {
+    const its = [{ id: 'a', label: 'Oak (recommended)' }, { id: 'b', label: 'Larch' }]
+    expect(hasOtherChoices(item(its), 'letter')).toBe(false)
+    expect(hasOtherChoices(item([its[0]!, { id: 'b', label: 'Ash' }]), 'letter')).toBe(true)
+    expect(notItsItem(item(its), { ask: 'Which wood for the raised bed by the wall?', options: ['Oak', 'Larch'] })).toBe(false)
+  })
+
+  it('a decision asked on two cards is one', () => {
+    const ask = 'Which wood?'
+    expect(sameDecisionExactly({ ask, options: marked }, { ask, options: stored.map((o) => o.label) })).toBe(true)
+    expect(offersMore({ ask, options: marked }, { ask, options: ['Oak', 'Larch'] })).toBe(false)
+    expect(offersMore({ ask, options: [...marked, 'Ash'] }, { ask, options: ['Oak', 'Larch'] })).toBe(true)
   })
 })
 

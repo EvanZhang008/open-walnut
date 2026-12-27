@@ -28,6 +28,7 @@
 import type { OrgThread, ThreadPatch, ThreadWriter } from './threads-model.js';
 import { withoutCredentials } from '../credential-text.js';
 import { oneDecision } from '../ask-decision.js';
+import { plainLabels } from '../../lib/card-question.js';
 import { isAskThread } from './ask-thread-mark.js';
 import { liveHeld } from './held-marks.js';
 import { answerBeforeAskNow } from './answer-before-ask-switch.js';
@@ -110,11 +111,12 @@ export function endedUnanswered(t: OrgThread, picksToo = false): boolean {
 const asksSameQuestion = (t: OrgThread, patch: ThreadPatch): boolean =>
   oneDecision({ ask: threadAskText(t) }, { ask: threadAskText({ ask: patch.ask ?? t.ask, reply: typeof patch.reply === 'string' ? patch.reply : t.reply }) });
 
-/** Whether the write's choices are the card's, by id where it gives one and by label (their order is no change). */
+/** Whether the write's choices are the card's, by id where it gives one and by label (their order is no change, nor the pick's mark in one: plainLabels). */
 export function sameOptions(next: readonly unknown[], cur: ReadonlyArray<{ id: string; label: string }>): boolean {
-  const labelOf = (o: unknown) => String((typeof o === 'string' ? o : (o as { label?: unknown } | null)?.label) ?? '').replace(/\s+/g, ' ').trim();
+  const labelOf = (o: unknown) => String((typeof o === 'string' ? o : (o as { label?: unknown } | null)?.label) ?? '');
   const idOf = (o: unknown) => (o as { id?: unknown } | null)?.id;
-  return next.length === cur.length && cur.every((c) => next.some((o) => labelOf(o) === c.label.trim() && (typeof idOf(o) !== 'string' || idOf(o) === c.id)));
+  const given = plainLabels(next.map(labelOf)), has = plainLabels(cur.map((c) => c.label));
+  return next.length === cur.length && cur.every((c, i) => next.some((o, j) => given[j] === has[i] && (typeof idOf(o) !== 'string' || idOf(o) === c.id)));
 }
 
 /**

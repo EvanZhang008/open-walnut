@@ -88,6 +88,19 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
     expect([q.ask, (q.choices ?? q.options).map((o: any) => o.label ?? o)]).toEqual([Q, PICKS])
   })
 
+  it.each([
+    ['as labels', ['Larch', 'Oak (recommended)'], ['Larch', 'Oak (recommended)']],
+    ['the mark in the option\'s own field first', [{ label: 'Oak', recommended: true }, { label: 'Larch' }], ['Oak (recommended)', 'Larch']],
+    ['the mark dropped', ['Oak (recommended)', 'Larch'], ['Larch', 'Oak']],
+  ])('the same choices again with the pick\'s mark in a label, under new words and no question: it asks on (%s)', async (_how, first, again) => {
+    await ask(Q, ID, first as never)
+    await node({ state: 'needs', reply: 'The timber yard closes on Friday.', options: again })
+    expect(await waits()).toEqual(WAITS)
+    expect((await thread()).ask).toBe(Q)
+    const open = (await asks()).filter((r) => !r.acted)
+    expect(open.map((r) => [r.ask, (r.choices ?? r.options).map((o: any) => o.label ?? o).sort()])).toEqual([[Q, PICKS]])
+  })
+
   it('his pick on it ends it, after a plain reply too', async () => {
     await ask(); await node({ state: 'answered', done: true, reply: 'The soil came today.' })
     const [q] = await asks(), box = heads(await thread()).find((m) => validReplies(m.replies).some((r) => r.name === q.name))!

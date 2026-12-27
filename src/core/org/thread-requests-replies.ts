@@ -61,7 +61,7 @@ import { numbersKept } from './thread-readable.js';
 import { exchangesOf, summaryUnread, type ViewThread } from './thread-view.js';
 import type { TurnWrite } from './turn-write-mark.js';
 import { oneMessage } from './thread-one-body.js';
-import { unmarked } from '../../lib/card-question.js';
+import { plainLabels, unmarked } from '../../lib/card-question.js';
 import { CUT_MIN, norm, says, standsIn, withoutAsk } from './thread-text-stands.js';
 import { hisTimes, sameQuestion } from './thread-said-twice.js';
 import { isOpenerCopy } from './thread-message-fields.js';
@@ -938,19 +938,19 @@ const fromBoth = (a: ReplySays & { from: ThreadReply['from'] }, b: typeof a): Th
  */
 const asksSame = (r: ThreadReply, ev: ReplyEvent): boolean => {
   const whole = !!r.choices && !!ev.choices;
-  const list = (x: ThreadReply | ReplyEvent): string => (whole ? choicesOf(x).map((c) => choiceSig({ ...c, label: unmarked(c.label) })) : (x.options ?? []).map(unmarked)).sort().join('\u0001');
+  const list = (x: ThreadReply | ReplyEvent): string => (whole ? choicesOf(x).map((c) => choiceSig({ ...c, label: unmarked(c.label) })) : plainLabels(x.options ?? [])).sort().join('\u0001');
   return same(r.text, ev.text) && (!r.ask || same(r.ask, ev.ask ?? '')) && (!choicesOf(r).length || list(r) === list(ev));
 };
 /** The same question with words added: all it said stands in the new asking. One message, of the time it grew, as an answer that grows (2026-12-26). */
 const asksMore = (r: ThreadReply, ev: ReplyEvent): boolean => !r.acted && standsIn(r.text, ev.text) && asksSame({ ...r, text: ev.text }, ev);
 /** Its question and each of its choices stand in the new asking: taking the new ones over them loses no word. */
 function keepsAsk(r: ThreadReply, ev: ReplyEvent): boolean {
-  return (!r.ask || standsIn(r.ask, ev.ask ?? '')) && (r.options ?? []).every((o) => !!ev.options?.includes(o));
+  return (!r.ask || standsIn(r.ask, ev.ask ?? '')) && plainLabels(r.options ?? []).every((o) => plainLabels(ev.options ?? []).includes(o));
 }
 
 /** It says its question and nothing else, and `ev` puts that very decision again: the question stays its `ask`, so no word is lost. */
 const onlyAsks = (r: ThreadReply, ev: ReplyEvent): boolean => !!r.ask && !!r.askId && r.askId === ev.askId && norm(r.text) === norm(r.ask) && norm(ev.ask ?? '') === norm(r.ask) && !r.acted
-  && JSON.stringify([...(r.options ?? [])].sort()) === JSON.stringify([...(ev.options ?? [])].sort());
+  && JSON.stringify(plainLabels(r.options ?? []).sort()) === JSON.stringify(plainLabels(ev.options ?? []).sort());
 
 /** One turn's write: the same stored time (a chat row's), or the same chat message or op call. THE test for "the same turn", never minutes. A decision is read by sameDoor alone: its time is when the thread began to wait, however often it is asked again. */
 export const sameWrite = (r: FromWrite, ev: FromWrite): boolean => r.at === ev.at || sameDoor(r, ev);

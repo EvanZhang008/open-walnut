@@ -7,6 +7,7 @@
  * still read to keep the id of a decision its own card asks again in other words (card-decision.ts). Pure.
  */
 import type { OrgThread } from './threads-model.js';
+import { plainLabels } from '../../lib/card-question.js';
 import { isDecisionId, sameOwnDecision, type AskMemory, type DecisionWords } from '../ask-decision.js';
 import { threadAskText } from './thread-task-ask.js';
 import { asksDecision, keptDecisions } from './undecided.js';
@@ -20,15 +21,15 @@ const norm = (s: string | null | undefined) => (s ?? '').replace(/\s+/g, ' ').tr
 /** The same question with the same choices, word for word once case and spaces are set aside, in any order (2026-12-27): one decision for certain. One choice more or fewer is another. Pure. */
 export function sameDecisionExactly(a: DecisionWords, b: DecisionWords): boolean {
   if (!norm(a.ask) || norm(a.ask) !== norm(b.ask)) return false;
-  const oa = (a.options ?? []).map(norm).sort();
-  const ob = (b.options ?? []).map(norm).sort();
+  const oa = plainLabels(a.options ?? []).map(norm).sort();
+  const ob = plainLabels(b.options ?? []).map(norm).sort();
   return oa.length === ob.length && oa.every((o, i) => o === ob[i]);
 }
 
 /** `now` offers a choice `was` does not: shown as `was`, he would never see it. Pure. */
 export const offersMore = (now: DecisionWords, was: DecisionWords): boolean => {
-  const had = new Set((was.options ?? []).map(norm));
-  return (now.options ?? []).some((o) => !had.has(norm(o)));
+  const had = new Set(plainLabels(was.options ?? []).map(norm));
+  return plainLabels(now.options ?? []).some((o) => !had.has(norm(o)));
 };
 
 const memWords = (mem: Pick<AskMemory, 'ask' | 'options'>): DecisionWords => ({ ask: mem.ask, ...(mem.options?.length ? { options: mem.options } : {}) });

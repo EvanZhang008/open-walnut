@@ -51,6 +51,7 @@ import type { ThreadWriter } from './thread-message-types.js';
 import { fileCarried, fileReplies, fileSummary, wasAsked, type AskedBy } from './thread-requests-replies.js';
 import { fileUnrecorded } from './thread-unrecorded-write.js';
 import { placeWords, settlePlace, settleReport, standAgain } from './report-said.js';
+import { plainLabels } from '../../lib/card-question.js';
 import { endDecided, askSameOnce, keepMoved, keepUndecided, type PointsThere } from './undecided-write.js';
 import { wasAnsweredThere, type TwinsEnd } from './answered-there.js';
 import { wroteSinceNeeds } from './thread-return.js';
@@ -688,9 +689,9 @@ function newestAsk(e: Edit, askId: string): { key: string; r: ThreadReply } | un
  */
 function fileHeldAsk(e: Edit, held: NonNullable<OrgThread['reportAsk']>, m: Msg, at: string): void {
   // With the words it was asked with, which he decided on: the place says the next asking's from then on (report-said.ts placeWords).
-  const text = (held.explainedAt ?? '') > m.at ? held.ask! : placeWords(held), now = { text, ask: held.ask }, choices = JSON.stringify(held.options ?? []);
+  const text = (held.explainedAt ?? '') > m.at ? held.ask! : placeWords(held), now = { text, ask: held.ask }, choices = JSON.stringify(plainLabels(held.options ?? []));
   const last = newestAsk(e, held.id)?.r;
-  if (last ? !decisionSettled(last) || (sameQuestion(last, now) && JSON.stringify(last.options ?? []) === choices) : e.keys().some((k) => e.head(k)?.replies().some((r) => r.askId === held.id))) return;
+  if (last ? !decisionSettled(last) || (sameQuestion(last, now) && JSON.stringify(plainLabels(last.options ?? [])) === choices) : e.keys().some((k) => e.head(k)?.replies().some((r) => r.askId === held.id))) return;
   // Under what was asked before it, never the Request a pick stored with a number of its own opened.
   const own = m.req === undefined ? null : requestKey(m.req, m.reqNode);
   const key = [e.latestRead(), e.askedBy(held.at)].find((k) => k && k !== own) ?? e.latest(), head = key ? e.head(key) : null;

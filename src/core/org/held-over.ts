@@ -14,6 +14,7 @@
  * the choice marked over on its Board, each with why, their words kept and no press of his taken any more.
  */
 import { log } from '../../logging/index.js';
+import { plainLabels } from '../../lib/card-question.js';
 import { oneDecision } from '../ask-decision.js';
 import { liveHeld, type HeldKind } from './held-marks.js';
 import type { OrgThread, ThreadsFile } from './threads-model.js';
@@ -25,7 +26,7 @@ export type Decides = ReadonlyMap<string, 'same' | 'new'>;
 
 const KINDS = ['letter', 'choice'] as const;
 const flat = (s: string | undefined): string => (s ?? '').replace(/\s+/g, ' ').trim();
-const labels = (options: ReadonlyArray<{ label: string }> | readonly string[] | undefined): string => (options ?? []).map((o) => flat(typeof o === 'string' ? o : o.label)).sort().join('\n');
+const labels = (options: ReadonlyArray<{ label: string }> | readonly string[] | undefined): string => plainLabels((options ?? []).map((o) => (typeof o === 'string' ? o : o.label))).sort().join('\n');
 
 /** The item by its own id: the letter's, or the Board's task and the choice's. */
 export const itemKey = (t: Pick<OrgThread, 'letter' | 'choice'>, kind: HeldKind): string => (kind === 'letter' ? `letter:${t.letter!.id}` : `choice:${t.choice!.board}/${t.choice!.id}`);
