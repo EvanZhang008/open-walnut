@@ -267,6 +267,37 @@ describe('row 4: the subtask asks, he answers its card, then a card of the paren
   it('it is refused, naming his choice', () => refused(above, D.picks[0]))
 })
 
+describe('a card already waiting on him for another thing is changed to a decision he answered', () => {
+  const OTHER: Decision = { ask: 'Which hinge goes on the cold frame lid?', picks: ['Brass', 'Steel'] }
+  it('on a card of the parent, after he answered the subtask\'s card: refused, naming his choice', async () => {
+    const D: Decision = { ask: 'When is the hedge by the gate cut?', picks: ['This week', 'After the frost'] }
+    const shed = await node('Shed')
+    const hedge = await node('Hedge', shed.id)
+    const waiting = await plainCard(shed, 'The cold frame')
+    went(await cardAsks(shed, waiting, OTHER))
+    went(await reportAsks(hedge, D))
+    await pick(hedge, (await reportCard(hedge, D)).id, D.picks[0])
+    await goesOn(hedge)
+    refused(await cardAsks(shed, waiting, D), D.picks[0])
+    // The card still asks him what it asked.
+    expect((await stored(shed, waiting)).ask).toBe(OTHER.ask)
+  })
+  it('on another card of the same task: refused; new words under the question it has, or a question he did not answer, go through', async () => {
+    const D: Decision = { ask: 'How deep is the trench for the pipe dug?', picks: ['Two spades', 'Three spades'] }
+    const shed = await node('Shed')
+    const first = await plainCard(shed, 'The pipe')
+    went(await cardAsks(shed, first, D))
+    await pick(shed, first, D.picks[0])
+    await acts(shed, first)
+    const waiting = await plainCard(shed, 'The lid')
+    went(await cardAsks(shed, waiting, OTHER))
+    expect((await cardAsks(shed, waiting, D)).status).toBe(409)
+    went(await call('PATCH', `/api/v1/tasks/${shed.id}/threads/${waiting}`, { state: 'needs', reply: 'The lid is 80 cm wide, so either hinge fits.' }, shed.sid))
+    went(await cardAsks(shed, waiting, { ask: 'Which hinge goes on the cold frame lid, now that it is wider?', picks: ['Brass', 'Steel', 'Two of each'] }))
+    expect(asksHim(await stored(shed, waiting))).toBe(true)
+  })
+})
+
 describe('row 5, the control: as row 4, with the subtask named on the parent\'s card', () => {
   const D: Decision = { ask: 'Which wood is the new garden bench made of?', picks: ['Larch from the mill', 'The old oak boards'] }
   it('the card stays pending and says where it is decided', async () => {

@@ -1068,11 +1068,14 @@ export async function patchThread(taskId: string, id: string, patch: ThreadPatch
       // The card it makes, read by meaning (card-whole.ts), with the kind it names (card-kind-read.ts).
       judged = await readHandedCard(taskId, dry, door, false, rest);
       replaced = await (await import('./thread-supersede.js')).ownSuperseded(taskId, by, rest, id);
-    } else if (cur && door.author && patchRewordsAsk(cur, rest)) {
+    } else if (cur && patchRewordsAsk(cur, rest)) {
+      const dry = updateThread(await readThreads(taskId), id, rest, by, new Date().toISOString(), source, door.author ? { author: true } : {}).thread;
+      // A card already waiting on him that now asks another thing is put before him anew: what he answered is
+      // read as for a card handed to him (2026-12-27: a waiting card changed to a decision he had answered).
+      if (patchRewordsAsk(cur, { ...rest, reply: undefined })) await (await import('../ask-repeat.js')).refuseAnsweredOnCard(taskId, dry, by, rest);
       // A question already waiting on him, reworded by its author: the card he reads after this write, read the
       // same way.
-      const dry = updateThread(await readThreads(taskId), id, rest, by, new Date().toISOString(), source, { author: true }).thread;
-      if (await cardWholeOn()) judged = await readHandedCard(taskId, dry, door, false, rest);
+      if (door.author && await cardWholeOn()) judged = await readHandedCard(taskId, dry, door, false, rest);
     }
     // The asks it names beyond its own, while this thread waits on him after the write (handed to him
     // now, or already there): stepped aside on their own node, or refused by name (thread-supersede.ts).

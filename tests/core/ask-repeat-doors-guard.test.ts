@@ -108,12 +108,14 @@ describe('every door that asks him a decision reads what he answered', () => {
     expect(filesWith(/\brepeatOf\(/)).toEqual(['src/core/ask-repeat.ts'])
   })
 
-  it('the card door reads what he answered at both ways a card is put before him, and nothing but that', () => {
+  it('the card door reads what he answered at each way a card is put before him, and nothing but that', () => {
     expect(filesWith(/\brefuseAnsweredOnCard\(/).filter((f) => f !== 'src/core/ask-repeat.ts')).toEqual(['src/core/org/threads-store.ts'])
     const store = code('src/core/org/threads-store.ts')
     // Right after the other refusal of a card about his answers, on the card as the write leaves it.
-    expect(store.match(/refuseOverHisReply\(taskId, by, dry\);\n[^\n]*refuseAnsweredOnCard\(taskId, dry, by, (?:input|rest)\);/g)).toHaveLength(2)
-    expect(store.match(/refuseAnsweredOnCard\(/g)).toHaveLength(2)
+    expect(store.match(/refuseOverHisReply\(taskId, by, dry, (?:opts|door)\.answers\);\n[^\n]*refuseAnsweredOnCard\(taskId, dry, by, (?:input|rest)\);/g)).toHaveLength(2)
+    // And where a card already waiting on him has its question or choices changed: that asks him another thing.
+    expect(store).toMatch(/if \(patchRewordsAsk\(cur, \{ \.\.\.rest, reply: undefined \}\)\) await \(await import\('\.\.\/ask-repeat\.js'\)\)\.refuseAnsweredOnCard\(taskId, dry, by, rest\);/)
+    expect(store.match(/refuseAnsweredOnCard\(/g)).toHaveLength(3)
     // Only what he answered (`standing`: never an open ask, never the model), only for certain; the user's own writes never.
     const src = code('src/core/ask-repeat.ts')
     const door = src.slice(src.indexOf('export async function refuseAnsweredOnCard('), src.indexOf('async function refuseAfterEnd('))
