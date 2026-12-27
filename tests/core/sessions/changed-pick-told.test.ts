@@ -35,7 +35,7 @@ import { askKey } from '../../../src/core/same-ask.js'
 import { createSessionRecord, updateSessionRecord } from '../../../src/core/session-tracker.js'
 import { tellFoldAnswered } from '../../../src/core/sessions/ask-answer.js'
 import { runCardAnswers, tellCardAnswered, tellCardFollowers } from '../../../src/core/sessions/card-answered.js'
-import { oweAnswer } from '../../../src/core/sessions/pick-follow.js'
+import { followsAnswerOf, oweAnswer } from '../../../src/core/sessions/pick-follow.js'
 import { __resetStandingAsks, followed, runStandingEnded, standingTellOn } from '../../../src/core/sessions/standing-asks.js'
 import { addTask, getTask, listTasks, updateTaskRaw } from '../../../src/core/task-manager.js'
 
@@ -422,5 +422,25 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     await owes()
     const now = (await getTask(other.id)).pick_follows!
     expect([now.length, now.filter((f) => f.owed).length]).toEqual([11, 1])
+  })
+})
+
+// A card's followers hear his new words there, and a task that follows his answer hears a change of it: one message of his goes by
+// one of the two. The pick rule takes an answer only to the decision the task follows; the same question asked again holds a new id.
+describe('which answers of his on a card the pick rule tells a task', () => {
+  const task = (decision?: string, owed = false) => ({ pick_follows: [{ node: 'shed', threadId: 'th-a1', pick: 'tm-1', ...(decision ? { decision } : {}), ...(owed ? { owed: { at: '2026-01-01T00:00:00.000Z', key: 'k', ask: 'a', cards: [] } } : {}) }] })
+  const answer = (id?: string) => (id ? { answers: { ask_id: id } } : {})
+  it.each([
+    ['his answer to the decision it follows', task('ask-oak'), 'shed', 'th-a1', answer('ASK-OAK'), true],
+    ['his answer to another decision of that card', task('ask-oak'), 'shed', 'th-a1', answer('ask-elm'), false],
+    ['a follow from before decisions had ids', task(), 'shed', 'th-a1', answer('ask-elm'), true],
+    ['an answer that names no decision', task('ask-oak'), 'shed', 'th-a1', answer(), true],
+    ['a choice pressed on the question it follows, named only as the question he wrote on', task('ask-oak'), 'shed', 'th-a1', { onQuestion: { askId: 'ask-oak', named: true, pick: 'Oak' } }, true],
+    ['a choice pressed on the same question asked again, named only as the question he wrote on', task('ask-oak'), 'shed', 'th-a1', { onQuestion: { askId: 'ask-elm', named: true, pick: 'Elm' } }, false],
+    ['another card of that task', task('ask-oak'), 'shed', 'th-b2', answer('ask-oak'), false],
+    ['an answer it is still owed the first note of', task('ask-oak', true), 'shed', 'th-a1', answer('ask-oak'), false],
+    ['no follow at all', {}, 'shed', 'th-a1', answer('ask-oak'), false],
+  ])('%s', (_what, t, node, thread, m, is) => {
+    expect(followsAnswerOf(t as never, node, thread, m)).toBe(is)
   })
 })

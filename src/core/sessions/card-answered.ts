@@ -236,9 +236,9 @@ async function tellFollowed(task: Task, f: CardFollow, all: readonly Task[], thr
   const { card, end, lost, lists, readIt } = read;
   const over = endsForGood(end);
   // An answer of his is told by that one rule, however he gave it (pick-follow.ts): a choice, or words the agent said answer it.
-  const follows = !!task.pick_follows?.some((p) => p.node === f.node && p.threadId === f.threadId);
-  const picks = follows ? pickNow(card as unknown as RepickThread, f.decision)?.options : undefined;
-  const replies = untold(card, f).filter((m) => !follows || !(m.quoted || (picks && optionOf(m, picks, undefined))));
+  const picks = pickNow(card as unknown as RepickThread, f.decision)?.options;
+  const { followsAnswerOf } = await import('./pick-follow.js');
+  const replies = untold(card, f).filter((m) => !((m.quoted || (picks && optionOf(m, picks, undefined))) && followsAnswerOf(task, f.node, f.threadId, m)));
   const ref = task.status_report?.decision_owner;
   const held = pointsAtCard(ref, f.node, f.threadId, (await threadsOf(f.node)) ?? []) ? ref : undefined;
   // It asks him in other words, and the standing pass reads whether that is the decision (owner-reask.ts): that pass tells the task, or nobody has to.

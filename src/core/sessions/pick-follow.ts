@@ -18,6 +18,8 @@ import { log } from '../../logging/index.js';
 import type { AnswerThere, TakenThere } from '../org/answered-there.js';
 import { hisRepliesSince, pointsAtCard } from '../org/card-pointer.js';
 import { answeredAsksOn, hisChoice } from '../org/his-answers.js';
+import { namesAnother } from '../org/same-question.js';
+import { decisionNamedIn } from '../org/thread-answer-facts.js';
 import { optionOf, pickNow, type PickNow, type RepickThread } from '../org/thread-repick.js';
 import type { OrgThread } from '../org/threads-model.js';
 import { askKey } from '../same-ask.js';
@@ -93,6 +95,18 @@ export async function followPick(taskId: string, told: { node: string; threadId?
   } catch (err) {
     log.task.warn('pick follow: the pick a task was told of is not followed', { taskId, holder: told.node, threadId: told.threadId ?? null, error: err instanceof Error ? err.message : String(err) });
   }
+}
+
+/**
+ * Whether an answer of his on a card (`m`: a choice, or words the agent said answer a decision) is this rule's to tell `task`: the task
+ * follows his answer to the decision `m` names there. One to another decision of that card (the same question asked again holds a new
+ * id) is told as his new words there (card-answered.ts): this rule reads the followed decision alone and would never tell it. Pure.
+ */
+export function followsAnswerOf(task: Pick<Task, 'pick_follows'>, node: string, threadId: string, m: Parameters<typeof decisionNamedIn>[0] & Parameters<typeof namesAnother>[0]): boolean {
+  // The decision it names: as his answer (a choice pressed, words the agent marked), else as the question he wrote it on.
+  const named = decisionNamedIn(m)?.toLowerCase();
+  const its = (decision: string): boolean => (named ? decision.toLowerCase() === named : !namesAnother(m, decision));
+  return !!task.pick_follows?.some((p) => !p.owed && p.node === node && p.threadId === threadId && (!p.decision || its(p.decision)));
 }
 
 /** The task is to be told those answers of his (PickFollow.owed), whatever happens next. */
@@ -205,7 +219,8 @@ export async function tellPick(task: Task, f: PickFollow, all: readonly Task[], 
   const same = !!now && was === now.label && (!moreThan(now) || flat(now.by.text) === flat(last?.text));
   // Its follow of that card told it these very words as his newest there (card-answered.ts): his chat words reach the card a moment
   // before the agent's word that they answer it, and one message of his is told once.
-  const heard = !!stands && !!task.card_follows?.some((c) => c.node === f.node && c.threadId === f.threadId && c.at === stands.at);
+  // Only an answer newer than the one this rule told it: an older one that stands again (he took the change back) is news.
+  const heard = !!stands && !!last && last.at < stands.at && !!task.card_follows?.some((c) => c.node === f.node && c.threadId === f.threadId && c.at === stands.at);
   const to = same || heard ? null : await sessionToTell(task, all);
   if (!same && !heard && !to) return false;
   const mine = (x: PickFollow): boolean => on(x, f.node, f.threadId, f.decision) && x.decision === f.decision;
@@ -226,10 +241,10 @@ export async function tellPick(task: Task, f: PickFollow, all: readonly Task[], 
   return true;
 }
 
-/** Whether the task was told before of his pick that stands at `at` on that card: its own record, which a restart keeps (ask-repeat.ts). */
+/** Whether the task was told before of his answer that stands at `at` on that card (a pick, or words the agent said answer it): its own record, which a restart keeps (ask-repeat.ts). */
 export async function heardPick(taskId: string, told: { node: string; threadId: string; at: string; decision?: string }): Promise<boolean> {
   const [{ readThreads }, { getTask }] = await Promise.all([import('../org/threads-store.js'), import('../task-manager.js')]);
   const card = (await readThreads(told.node)).threads.find((t) => t.id === told.threadId);
-  const pick = card && pickOn(card, told.decision, told.at);
-  return !!pick && !!(await getTask(taskId)).pick_follows?.some((f) => on(f, told.node, told.threadId) && f.pick === pick.by.id);
+  const stands = card && standsOn(card, told.decision, told.at);
+  return !!stands && !!(await getTask(taskId)).pick_follows?.some((f) => on(f, told.node, told.threadId, told.decision) && f.pick === stands.id);
 }
