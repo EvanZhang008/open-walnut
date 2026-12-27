@@ -1,0 +1,134 @@
+/**
+ * A person pressed Stop: the session stays stopped until a person speaks to it again (2026-12-27, a
+ * clean install of 0.6.53: the user stopped a Codex session at 15:22:46, Walnut's own "nothing will wake
+ * this session" note went in at 15:26:51, and it went on and committed code; a Claude Code session did
+ * the same). A Stop of the running turn left nothing on the record that said a person made it, so every
+ * reminder, trigger, clock, ended command and recovery woke the session as if it had only paused.
+ *
+ *   Stop (web, phone, "stop the session")  ──► SessionRecord.personStop, before anything is interrupted
+ *   any send that is not a person's        ──► held in the queue (PERSON_STOP_REASON), shown there with why;
+ *                                              its sender is told. Nothing is dropped
+ *   a send that only says "go on"          ──► not made (GO_ON_SOURCES): there is no word of anyone in it
+ *   a person speaks (a message, a letter's answer, Send now, Retry)
+ *                                          ──► the mark goes, and what was held goes in with their words
+ *
+ * Why other tasks' messages and fired triggers wait instead of waking it: whoever sent them cannot know
+ * the person stopped the work, and a lead that says "carry on" is exactly what the person stopped. Why
+ * they are kept: they are someone's words, and the person decides with them in view.
+ *
+ * A stop nobody pressed (a reboot, a crash, a time limit, an engine switch, another task's task_stop) sets
+ * no mark, so what brings such a session back is as it was.
+ *
+ * Where it is held: ONE judgment, heldByPersonStop, asked at the two places every turn passes: the send
+ * (session-message-queue.ts sendMessageToSession, and the runner's SESSION_SEND for a kick with no words)
+ * and the queue's hand-out to the CLI (markProcessing, markNextProcessing). The hand-out gives a stopped
+ * session nothing whoever asks, so a new way of waking a session is held without knowing this file exists
+ * (tests/core/sessions/person-stop-guard.test.ts). What a CLI starts by itself (a background command that
+ * ends, a wakeup, a /loop) ends with its process: such a Stop ends the process (claude-code-session.ts
+ * interruptTurnInPlace).
+ *
+ * The mark is the row's judge's to write (session-row-owner.ts). On the leader a host-run session's mark
+ * is the host's copy, so a person's word there is remembered here (`ended`) until the copy says so too.
+ */
+import { randomUUID } from 'node:crypto';
+import { log } from '../../logging/index.js';
+import type { SessionRecord } from '../types.js';
+import { AUTOMATED_SEND_SOURCE, isPersonSource, TEST_RUN_SEND_SOURCE } from './send-sent-by.js';
+
+/** Who made a turn stop (SessionInterruptEvent.stoppedBy): only the first two keep the session stopped. */
+export type StoppedBy = 'person' | 'stand-in' | 'agent' | 'walnut';
+export type PersonStop = NonNullable<SessionRecord['personStop']>;
+
+/**
+ * Sends of Walnut's own whose only content is "go on": after a person's Stop they say nothing, now or
+ * later, so they are not kept. Everything else is held. A new source is held unless it is added here.
+ */
+export const GO_ON_SOURCES: ReadonlySet<string> = new Set([
+  'nothing-wakes', 'auto-continue', 'auto-recover', 'idle-compact', 'context-compact',
+]);
+
+/** Stops whose session a person spoke to since, by session: a host-run session's copy still names them. */
+const ended = new Map<string, string>();
+const ENDED_MAX = 2_000;
+
+/** The one judgment: a person stopped this session and nobody spoke to it since. */
+export function heldByPersonStop(row: Pick<SessionRecord, 'claudeSessionId' | 'personStop'> | null | undefined): PersonStop | null {
+  const stop = row?.personStop;
+  return stop && ended.get(row!.claudeSessionId) !== stop.id ? stop : null;
+}
+
+/** heldByPersonStop on the record as it is now; a record that cannot be read holds nothing. */
+export async function personStopNow(sessionId: string): Promise<PersonStop | null> {
+  const { getSessionByClaudeId } = await import('../session-tracker.js');
+  return heldByPersonStop(await getSessionByClaudeId(sessionId).catch(() => null));
+}
+
+/**
+ * A send of `source` is the word a stop waits for: a person's. A browser under automation or a test
+ * run ends only a stop such a client made, never the user's own.
+ */
+export function endsPersonStop(stop: PersonStop, source: string | undefined): boolean {
+  if (isPersonSource(source) || source === 'web-ui-retry') return true;
+  return stop.by === 'stand-in' && (source === AUTOMATED_SEND_SOURCE || source === TEST_RUN_SEND_SOURCE);
+}
+
+/** Whether a stop so made keeps the session stopped. */
+export function keepsStopped(by: StoppedBy | undefined): by is 'person' | 'stand-in' {
+  return by === 'person' || by === 'stand-in';
+}
+
+/** Write the mark. Called before the stop acts, so nothing the stopped turn's end sets off gets in. */
+export async function markPersonStop(sessionId: string, by: 'person' | 'stand-in', how: PersonStop['how']): Promise<void> {
+  const { judgeOf } = await import('./judge-of.js');
+  // Its host writes it when the stop gets there (the same handler, on that host).
+  if (judgeOf(sessionId) === 'host') return;
+  const { updateSessionRecordConditionally } = await import('../session-tracker.js');
+  const personStop: PersonStop = { id: randomUUID(), at: new Date().toISOString(), by, how };
+  await updateSessionRecordConditionally(sessionId, { personStop }, () => true, { judgeStub: true });
+  log.session.info('a person stopped the session: it waits for a person\'s word', { sessionId, how, by });
+}
+
+/** The task went on in another session (`to`) by something other than a person's hand: the stop goes along. */
+export async function carryPersonStop(from: SessionRecord, to: string): Promise<void> {
+  const stop = heldByPersonStop(from);
+  if (stop) await markPersonStop(to, stop.by, stop.how);
+}
+
+/** A person spoke to it (or its stop did not happen): the mark goes. What it held goes out with the caller's send. */
+export async function endPersonStop(sessionId: string, why: string): Promise<boolean> {
+  const { getSessionByClaudeId, updateSessionRecordConditionally } = await import('../session-tracker.js');
+  const stop = heldByPersonStop(await getSessionByClaudeId(sessionId).catch(() => null));
+  if (!stop) return false;
+  if (ended.size >= ENDED_MAX) ended.delete(ended.keys().next().value!);
+  ended.set(sessionId, stop.id);
+  const { judgeOf } = await import('./judge-of.js');
+  if (judgeOf(sessionId) !== 'host') {
+    // Only this stop: one pressed meanwhile is a new one and stands.
+    await updateSessionRecordConditionally(sessionId, { personStop: undefined }, (row) => row.personStop?.id === stop.id, { judgeStub: true });
+  }
+  log.session.info('a person\'s stop is over', { sessionId, why, stoppedAt: stop.at });
+  return true;
+}
+
+/**
+ * May a send of `source` start work in this session now? A person's word ends the stop and goes; any
+ * other is held while it stands. Null: go.
+ */
+export async function personStopHolds(sessionId: string, source: string | undefined): Promise<PersonStop | null> {
+  const stop = await personStopNow(sessionId);
+  if (!stop) return null;
+  if (!endsPersonStop(stop, source)) return stop;
+  await endPersonStop(sessionId, `a message (${source})`);
+  return null;
+}
+
+/** personStopHolds for a button with no message behind it (Continue now): `by` pressed it. Null: go. */
+export async function personStopHoldsPress(sessionId: string, by: StoppedBy, what: string): Promise<PersonStop | null> {
+  const stop = await personStopNow(sessionId);
+  if (!stop || (by !== 'person' && !(by === 'stand-in' && stop.by === 'stand-in'))) return stop;
+  await endPersonStop(sessionId, what);
+  return null;
+}
+
+/** Test seam. */
+export function _resetPersonStopForTesting(): void { ended.clear(); }

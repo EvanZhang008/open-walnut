@@ -221,6 +221,11 @@ export async function releaseAfterTurn(sessionId: string, opts?: { viaEvent?: bo
   } catch {
     return 'stopping';
   }
+  // A person stopped it: the turn's end is no word of theirs (person-stop.ts).
+  if (await (await import('./person-stop.js')).personStopNow(sessionId)) {
+    await setAsideAfterTurnHolds(sessionId, true);
+    return 'stopped';
+  }
   const { setAsideHeld } = await import('../session-queue-park.js');
   await setAsideHeld(sessionId, fence);
   const next = held.find((row) => (row.stopFence ?? null) === fence);
@@ -242,9 +247,9 @@ export async function releaseAfterTurn(sessionId: string, opts?: { viaEvent?: bo
 }
 
 /** A person's Stop came: every row held for the turn's end is set aside like the rest. */
-export async function setAsideAfterTurnHolds(sessionId: string): Promise<number> {
+export async function setAsideAfterTurnHolds(sessionId: string, byPerson = false): Promise<number> {
   const { setAsideHeld } = await import('../session-queue-park.js');
-  return setAsideHeld(sessionId);
+  return setAsideHeld(sessionId, undefined, byPerson);
 }
 
 function onTurnEnd(event: BusEvent): void {

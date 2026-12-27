@@ -14,7 +14,7 @@ import type { MessageParam } from '../../model/model.js'
 import type { DisplayMessageBlock } from '../../core/types.js'
 import type { CompactionResult } from '../../core/chat-history.js'
 import { registerMethod, broadcastEvent } from '../ws/handler.js'
-import { socketSource } from '../../core/sessions/send-sent-by.js'
+import { socketSource, socketStopper } from '../../core/sessions/send-sent-by.js'
 import { bus, EventNames } from '../../core/event-bus.js'
 import { usageTracker } from '../../core/usage/index.js'
 import * as chatHistory from '../../core/chat-history.js'
@@ -597,6 +597,8 @@ export function registerChatRpc(): void {
   registerMethod('chat:stop', async (payload: unknown) => {
     const { agentId: stopAgentId, conversationId: stopConvId } = (payload ?? {}) as { agentId?: string; conversationId?: string }
     const effectiveAgentId = stopAgentId ? validateAgentId(stopAgentId) : 'general'
+    // Read while the call is open (person-stop.ts).
+    const stoppedBy = socketStopper()
     // The turn runs in a `claude` CLI, which no AbortController can reach —
     // interrupt the lane's session through the canonical bus path. Unconditional:
     // the lookup is one indexed sqlite read and resolves null for a conversation
@@ -606,7 +608,7 @@ export function registerChatRpc(): void {
         ? validateConversationId(stopConvId)
         : await getActiveConversationId(effectiveAgentId)
       const { interruptLaneForConversation } = await import('../../core/sessions/personal-ai-lane.js')
-      await interruptLaneForConversation(effectiveAgentId, conversationId)
+      await interruptLaneForConversation(effectiveAgentId, conversationId, stoppedBy)
     } catch (err) {
       // A failed lane stop must never surface as an RPC error — the client's stop
       // is done either way.

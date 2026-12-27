@@ -1443,7 +1443,7 @@ export async function handleSessionControlRelay(
       }
       case 'terminate': {
         const { terminateSession } = await import('./session-lifecycle.js');
-        result = await terminateSession(sessionId, { force: p.force === true }) as unknown as Record<string, unknown>;
+        result = await terminateSession(sessionId, { force: p.force === true, ...(p.person !== false ? { by: 'human' } : {}) }) as unknown as Record<string, unknown>;
         break;
       }
       case 'restart': {
@@ -1453,7 +1453,7 @@ export async function handleSessionControlRelay(
       }
       case 'retry': {
         const { retrySession } = await import('./session-lifecycle.js');
-        result = await retrySession(sessionId) as unknown as Record<string, unknown>;
+        result = await retrySession(sessionId, { person: p.person !== false }) as unknown as Record<string, unknown>;
         break;
       }
       case 'recheck': {
@@ -1463,7 +1463,7 @@ export async function handleSessionControlRelay(
       }
       case 'interrupt': {
         const { interruptSession } = await import('./session-lifecycle.js');
-        result = await interruptSession(sessionId, 'mobile-control-bridge') as unknown as Record<string, unknown>;
+        result = await interruptSession(sessionId, 'mobile-control-bridge', p.person !== false ? 'person' : 'agent') as unknown as Record<string, unknown>;
         break;
       }
       case 'permission': {

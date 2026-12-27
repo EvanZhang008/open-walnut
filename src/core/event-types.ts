@@ -247,6 +247,9 @@ export interface SessionSendEvent {
  *  interrupts AND delivers the queued message. */
 export interface SessionInterruptEvent {
   sessionId: string;
+  /** Who stops it (sessions/person-stop.ts): after a person's Stop only a person's words start work in
+   *  the session again. Required, so every new way of stopping a turn says which it is. */
+  stoppedBy: 'person' | 'stand-in' | 'agent' | 'walnut';
 }
 
 export interface SessionStartedEvent {

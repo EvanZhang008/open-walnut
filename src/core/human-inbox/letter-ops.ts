@@ -518,6 +518,8 @@ export async function deliverLetterToOrigin(
       // No deadline: a raw enqueue starts its store at once, and a store under way is answered by
       // its own outcome, never "timed out" (lib/send-deadline.ts); the store bounds itself.
       const parked = await enqueueMessage(sid, frameForSource(text, human.by ? 'peer' : 'human-inbox'), { ...(rowId ? { id: rowId } : {}), ...relayedRowOpts(options.relayed, sid), sentBy: human.by ? 'agent' : 'person' });
+      // The raw enqueue passes no send: a person's answer ends their Stop here (sessions/person-stop.ts).
+      if (!human.by) await (await import('../sessions/person-stop.js')).personStopHolds(sid, 'human-inbox');
       log.notif.info('human-inbox: answer queued without dispatch — origin awaits a permission prompt', {
         letterId: letter.id,
         sessionId: sid,

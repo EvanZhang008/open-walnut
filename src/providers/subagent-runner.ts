@@ -109,7 +109,7 @@ export class SubagentRunner {
       run.completedAt = new Date().toISOString();
       cancelled++;
       if (run.sessionId) {
-        bus.emit(EventNames.SESSION_INTERRUPT, { sessionId: run.sessionId }, ['session-runner'], { source: 'subagent-runner' });
+        bus.emit(EventNames.SESSION_INTERRUPT, { sessionId: run.sessionId, stoppedBy: 'walnut' }, ['session-runner'], { source: 'subagent-runner' });
       }
       log.subagent.info('cancelled run for task', { runId: run.runId, agentId: run.agentId, taskId });
     }

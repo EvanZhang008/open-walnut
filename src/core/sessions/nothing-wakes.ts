@@ -100,6 +100,8 @@ export async function noteNothingWakes(
     if (report.state !== 'working' && !(report.state === 'waiting' && report.waiting_kind === 'own')) return false;
     const at = Date.parse(report.at);
     if (!Number.isFinite(at) || now() - at > NOTHING_WAKES_FRESH_MS) return false;
+    // A person stopped it: that nothing wakes it is what they asked for (person-stop.ts).
+    if (await (await import('./person-stop.js')).personStopNow(sessionId)) return false;
     const last = told.get(sessionId);
     if (last !== undefined && now() - last < NOTHING_WAKES_REPEAT_MS) return false;
     // Marked before the send: a failed send is not retried in a loop by the next pass.

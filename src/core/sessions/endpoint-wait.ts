@@ -46,6 +46,7 @@ import { endpointWaitEnabled, endpointGaveUpWords } from './endpoint-unreachable
 
 export { endpointWaitEnabled, endpointGaveUpWords }
 import { AUTO_CONTINUE_SOURCE } from '../session-auto-continue.js'
+import { heldByPersonStop } from './person-stop.js'
 import { isQuietTurn } from './quiet-turn.js'
 import { noteTurnAttempt, turnRetryEnded, type TurnRetrier } from './turn-run.js'
 import { eventRowId, wakeKey, wakeRowId } from './event-rows.js'
@@ -619,7 +620,7 @@ async function defaultHoldsOff(rec: SessionRecord): Promise<string | null> {
 }
 
 const personStopped = (rec: SessionRecord): boolean =>
-  rec.status_changed_by === 'user' || rec.status_reason === 'user_stopped' || rec.status_reason === 'user_terminated'
+  !!heldByPersonStop(rec) || rec.status_changed_by === 'user' || rec.status_reason === 'user_stopped' || rec.status_reason === 'user_terminated'
 
 /** The same check for every wait that continues a session by itself (sessions/usage-limit-wait.ts too). */
 export const sessionWaitHoldsOff = defaultHoldsOff

@@ -86,7 +86,8 @@ export interface AwaySendsDeps {
   /** A task by an id or a unique prefix (4 or more), as the Mac resolves one; `ambiguous`: a prefix of several. */
   findTask(ref: string): Promise<{ task?: TaskRow; ambiguous?: boolean }>
   /** A session as the copy holds it (title, task, whether an ACP engine runs it), or null. */
-  session(sid: string): Promise<{ title?: string; taskId?: string; acp?: boolean } | null>
+  /** `personStopped`: a person stopped it and nobody spoke to it since (core/sessions/person-stop.ts). */
+  session(sid: string): Promise<{ title?: string; taskId?: string; acp?: boolean; personStopped?: boolean } | null>
   /** A reply request as the copy holds it, or null. */
   requestCopy(id: string): Promise<Record<string, unknown> | null>
   /** When the newest whole round of the requests copy was made (the leader's clock), or null: none known. */
@@ -336,13 +337,17 @@ export function awaySends(deps: AwaySendsDeps): RequestHandler {
       title: me.title, shortId: sid.slice(0, 8), sessionId: sid, ...(me.taskId ? { taskId: me.taskId } : {}),
       host: view.host, ...(ask ? { requestId: ask.id } : {}),
     }, { title: str(b.title) || undefined })
+    // A person stopped it, by this host's own row (person-stop.ts): the leader's queue holds the message for them.
+    if (target.sid && (await deps.session(target.sid))?.personStopped) {
+      return online ? serverDelivers('The user stopped that session; your Mac holds the message for their next words there.') : hold(w, sid, b, mid, 'target_not_started')
+    }
     // A session this host judges: its runner watches the CLI before the line goes in (host-judged-lines.ts).
     await attachJudgeFirst(target.sid ?? null, 'away-sends')
     const raw = await w.call('follower.peer', {
       kind: 'send', online, ...(stopped !== undefined ? { resume: true } : {}), fromSessionId: sid, ...(target.sid ? { toSessionId: target.sid } : {}), ...(target.taskId ? { toTaskId: target.taskId } : {}),
       text: envelope, dupText: text, messageId: mid, ...(ask ? { ask } : {}), ...(handOff ? { handOff } : {}),
     }, { timeoutMs: stopped !== undefined ? RESUME_TIMEOUT_MS : PEER_TIMEOUT_MS })
-    if (stopped !== undefined && notStarted(raw)) return hold(w, sid, b, mid, 'target_not_started')
+    if (notStarted(raw)) return hold(w, sid, b, mid, 'target_not_started')
     const r = peerAnswer(raw)
     if (!r.ok) return r.answer
     // Held once already (this call asked again after its hold): the hold's own answer.
@@ -436,7 +441,8 @@ export function wireAwaySends(o: {
       const [{ getSessionByClaudeId }, { engineCaps }] = await Promise.all([import('../core/session-tracker.js'), import('../core/agents/engine-registry.js')])
       const rec = await getSessionByClaudeId(sid).catch(() => null)
       if (!rec) return null
-      return { ...(rec.title ? { title: rec.title } : {}), ...(rec.taskId ? { taskId: rec.taskId } : {}), ...(engineCaps(rec.engine).runtimeKind === 'native' ? {} : { acp: true }) }
+      const { heldByPersonStop } = await import('../core/sessions/person-stop.js')
+      return { ...(heldByPersonStop(rec) ? { personStopped: true } : {}), ...(rec.title ? { title: rec.title } : {}), ...(rec.taskId ? { taskId: rec.taskId } : {}), ...(engineCaps(rec.engine).runtimeKind === 'native' ? {} : { acp: true }) }
     },
     requestCopy: async (id) => ((await (await import('../core/session-requests.js')).getSessionRequest(id).catch(() => undefined)) ?? null) as Record<string, unknown> | null,
     requestsAsOf: () => copyRoundAsOf('requests'),

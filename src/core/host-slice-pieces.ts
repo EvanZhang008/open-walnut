@@ -167,6 +167,8 @@ export function sessionPiece(s: SessionRecord, x: SessionExtras): Piece<OfflineS
     // An ACP session's `walnut` names itself by its worker's runtime id (acp-caller-sid.ts).
     ...(s.acpRuntimeId && s.acpRuntimeId !== s.claudeSessionId ? { runtimeId: s.acpRuntimeId } : {}),
     ...hostSessionFlags(s, x.listable),
+    // A person stopped it: this host writes nothing into it but their own words (sessions/person-stop.ts).
+    ...(s.personStop ? { personStop: s.personStop.id } : {}),
   } as OfflineSliceSession;
   made.sessions += 1;
   const piece = { obj, json: JSON.stringify(obj) };

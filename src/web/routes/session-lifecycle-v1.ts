@@ -44,7 +44,8 @@ import { handsToAppErrorHandler } from '../middleware/link-failure-answer.js'
 import { callerUnprovenOf } from '../../lib/caller-unproven.js'
 import { callerSidHeader, callerSidOrOutside, changedBy } from './changed-by.js'
 import { isPersonWriting } from './person-caller.js'
-import { routeSource } from '../../core/sessions/send-sent-by.js'
+import { routeIsPerson, routeSource, routeStopper } from '../../core/sessions/send-sent-by.js'
+import { keepsStopped } from '../../core/sessions/person-stop.js'
 
 export const sessionLifecycleV1Router = Router()
 
@@ -488,11 +489,11 @@ sessionLifecycleV1Router.post('/sessions/:id/retry', async (req: Request, res: R
     const sessionId = validSid(req, res)
     if (!sessionId) return
     if (CLOUD_MODE) {
-      await relayControlAction(res, 'retry', sessionId, undefined, 200)
+      await relayControlAction(res, 'retry', sessionId, { person: routeIsPerson(req) }, 200)
       return
     }
     const { retrySession } = await import('../../core/sessions/session-lifecycle.js')
-    await runLocal(res, next, 200, () => retrySession(sessionId))
+    await runLocal(res, next, 200, () => retrySession(sessionId, { person: routeIsPerson(req) }))
   } catch (err) {
     next(err)
   }
@@ -529,15 +530,15 @@ sessionLifecycleV1Router.post('/sessions/:id/interrupt', async (req: Request, re
       const route = await ops.hostRoute(sessionId)
       if (route.kind === 'refuse') { sendError(res, route.status, route.code, route.message); return }
       if (route.kind === 'operated') {
-        const a = await ops.interruptViaHost(route.t)
+        const a = await ops.interruptViaHost(route.t, routeStopper(req))
         res.status(a.status).json(a.body)
         return
       }
-      await relayControlAction(res, 'interrupt', sessionId, undefined, 200)
+      await relayControlAction(res, 'interrupt', sessionId, { person: keepsStopped(routeStopper(req)) }, 200)
       return
     }
     const { interruptSession } = await import('../../core/sessions/session-lifecycle.js')
-    await runLocal(res, next, 200, () => interruptSession(sessionId, 'mobile'))
+    await runLocal(res, next, 200, () => interruptSession(sessionId, 'mobile', routeStopper(req)))
   } catch (err) {
     next(err)
   }

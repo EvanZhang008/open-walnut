@@ -57,7 +57,7 @@ import { readAcpSessionHistoryState } from '../../providers/acp-session-history.
 import type { ImagePayload } from './images.js'
 import { quickStartSession, QuickStartError } from '../../core/sessions/quick-start.js'
 import { quickStartBodyFromProject } from '../../core/workspaces/project-source.js'
-import { routeSource, startRouteSource } from '../../core/sessions/send-sent-by.js'
+import { routeIsPerson, routeSource, routeStopper, startRouteSource } from '../../core/sessions/send-sent-by.js'
 import { workspaceLaunchPlan } from '../../core/workspaces/launch.js'
 import {
   ASK_HOST_REFUSAL,
@@ -2951,7 +2951,8 @@ sessionsRouter.post('/:sessionId/interrupt', async (req: Request, res: Response,
       return
     }
     log.web.info('session interrupt via REST', { sessionId })
-    bus.emit(EventNames.SESSION_INTERRUPT, { sessionId }, ['session-runner'], { source: 'api' })
+    const { interruptSession } = await import('../../core/sessions/session-lifecycle.js')
+    await interruptSession(sessionId, 'api', routeStopper(req))
     res.json({ ok: true })
   } catch (err) {
     next(err)
@@ -3822,7 +3823,7 @@ sessionsRouter.post('/:sessionId/execute', async (req: Request, res: Response, n
 sessionsRouter.post('/:sessionId/retry', async (req: Request, res: Response, next: NextFunction) => {
   try {
     const sessionId = req.params.sessionId as string
-    const result = await retrySession(sessionId)
+    const result = await retrySession(sessionId, { person: routeIsPerson(req) })
     res.json(result)
   } catch (err) {
     if (err instanceof SessionControlError) {
@@ -3869,6 +3870,14 @@ sessionsRouter.post('/:sessionId/usage-limit', async (req: Request, res: Respons
     if (!waiter) {
       res.status(409).json({ error: 'the usage-limit wait is not running on this server', code: 'usage_limit_wait_off' })
       return
+    }
+    if (action === 'continue') {
+      // The person's Continue now ends their own Stop; an agent's does not (core/sessions/person-stop.ts).
+      const { personStopHoldsPress } = await import('../../core/sessions/person-stop.js')
+      if (await personStopHoldsPress(sessionId, routeStopper(req), 'Continue now')) {
+        res.status(409).json({ error: 'the user stopped this session: it goes on when they write to it', code: 'person_stopped' })
+        return
+      }
     }
     const out = await waiter.act(sessionId, action)
     if (!out.ok) {

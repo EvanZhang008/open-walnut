@@ -26,12 +26,16 @@
  *    quiet notes held for a session's next message by the same rule (held-notices-sweep.ts);
  *  - a person's Send now on one of them, or an agent's (send-now.ts): every held row goes with it.
  * A Stop sets them aside like every row it stops (session-queue-park.ts setAsideHeld).
+ *
+ * What other senders write into a session a person stopped (person-stop.ts) is held beside them under
+ * PERSON_STOP_REASON and goes out the same way, but no clock, count or warm cache ends that hold: only
+ * a person's word does, and until then the session's cold holds wait with it.
  */
 import { watchLoop, type WatchLoop } from '../watch-guard/loops.js';
 import { log } from '../../logging/index.js';
 import { bus, EventNames } from '../event-bus.js';
 import { demoAdmissionClosed } from './demo-admission.js';
-import { COLD_HOLD_REASON } from '../relay-fates.js';
+import { COLD_HOLD_REASON, PERSON_STOP_REASON } from '../relay-fates.js';
 import { leaveParked } from '../queue-held-spans.js';
 import { mutateStore, readQueueFileFresh, type QueuedMessage } from '../session-queue-store.js';
 import { homeWritesStopped } from '../../lib/leader-clocks.js';
@@ -54,6 +58,14 @@ export function isColdHold(row: Pick<QueuedMessage, 'status' | 'parkedReason'>):
   return row.status === 'parked' && row.parkedReason === COLD_HOLD_REASON;
 }
 
+/** Held because a person stopped the session (person-stop.ts): no clock ends it, only a person's word. */
+export function isPersonStopHold(row: Pick<QueuedMessage, 'status' | 'parkedReason'>): boolean {
+  return row.status === 'parked' && row.parkedReason === PERSON_STOP_REASON;
+}
+
+/** Every row that goes in with the session's next wake: the two holds are released together, in one line. */
+const isWakeHold = (row: Pick<QueuedMessage, 'status' | 'parkedReason'>): boolean => isColdHold(row) || isPersonStopHold(row);
+
 /** When a held row goes out at the latest (epoch ms): its own park time plus the max hold. */
 export function coldHoldReleaseAt(row: Pick<QueuedMessage, 'parkedAt' | 'enqueuedAt'>): number {
   const at = Date.parse(row.parkedAt ?? row.enqueuedAt);
@@ -67,6 +79,10 @@ export function coldHoldReleaseAt(row: Pick<QueuedMessage, 'parkedAt' | 'enqueue
 export function presentColdHold<T extends Pick<QueuedMessage, 'status' | 'parkedReason' | 'parkedAt' | 'enqueuedAt'>>(
   row: T, heldFirst?: Pick<QueuedMessage, 'parkedAt' | 'enqueuedAt'>,
 ): T & { heldReason?: string; heldRetryAt?: string; coldHold?: true } {
+  if (isPersonStopHold(row)) {
+    const { parkedAt: _at, parkedReason, ...waiting } = row;
+    return { ...waiting, status: 'pending', heldReason: `${parkedReason}.` } as unknown as T & { heldReason?: string };
+  }
   if (!isColdHold(row)) return row;
   const { parkedAt: _p, parkedReason: _r, ...rest } = row;
   // Every held row of the session goes when the oldest one does; the panel shows that time in the
@@ -165,12 +181,12 @@ export interface ColdRelease {
 export async function releaseColdHolds(sessionId: string, why: string): Promise<ColdRelease> {
   // Read first: nearly every send finds nothing held, and then writes nothing.
   const { getQueue } = await import('../session-message-queue.js');
-  if (!(await getQueue(sessionId)).some(isColdHold)) return { count: 0 };
+  if (!(await getQueue(sessionId)).some(isWakeHold)) return { count: 0 };
   const now = Date.now();
   const sends = await mutateStore((s) => {
     const out: Array<{ id: string; source: string; endsWait?: true }> = [];
     for (const row of s.queues[sessionId] ?? []) {
-      if (!isColdHold(row)) continue;
+      if (!isWakeHold(row)) continue;
       out.push({ id: row.id, source: row.coldSend?.source ?? 'cold-hold', ...(row.coldSend?.endsWait ? { endsWait: true as const } : {}) });
       leaveParked(row, now);
       row.status = 'pending';
@@ -288,11 +304,19 @@ export async function sweepColdHolds(now = Date.now(), early = 0): Promise<void>
     const store = readQueue ? await readQueueFileFresh() : { queues: {} as Record<string, QueuedMessage[]> };
     const { waitsWhenCold } = await import('./wake-policy.js');
     const { judgedHere } = await import('./judge-of.js');
+    const { personStopNow } = await import('./person-stop.js');
     for (const [sid, rows] of Object.entries(store.queues)) {
-      const held = rows.filter(isColdHold);
-      if (held.length === 0) continue;
+      if (!rows.some(isWakeHold)) continue;
       holding++;
       queueMayHold = true;
+      // A person stopped it: nothing held goes until they speak. Once they did (on another server, or
+      // before a restart cut their send off), what waited for that goes.
+      if (await personStopNow(sid)) continue;
+      if (rows.some(isPersonStopHold)) {
+        await releaseAndSend(sid, 'the person\'s stop is over').catch((err) => log.session.warn('person stop: held messages could not be sent', { sessionId: sid, error: err instanceof Error ? err.message : String(err) }));
+        continue;
+      }
+      const held = rows.filter(isColdHold);
       // Another server judges it (its host, or the leader that took it back from this host): that
       // one's hold sends it (handed-holds.ts, handed-holds-back.ts), never a second send from here.
       if (!judgedHere(sid)) continue;
@@ -316,7 +340,7 @@ export async function sweepColdHolds(now = Date.now(), early = 0): Promise<void>
 /** Sessions whose queue holds a cold-held row (a restart's leftovers). */
 export async function sessionsWithColdHolds(): Promise<string[]> {
   const store = await readQueueFileFresh();
-  return Object.entries(store.queues).filter(([, rows]) => rows.some(isColdHold)).map(([sid]) => sid);
+  return Object.entries(store.queues).filter(([, rows]) => rows.some(isWakeHold)).map(([sid]) => sid);
 }
 
 /** Boot: a restart's held rows are looked at now and by the sweep; a row past its max hold goes at once. */

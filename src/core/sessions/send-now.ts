@@ -10,6 +10,7 @@
 import { bus, EventNames } from '../event-bus.js';
 import { findQueuedMessage, unparkMessage } from '../session-message-queue.js';
 import { log } from '../../logging/index.js';
+import { PERSON_STOP_REASON } from '../relay-fates.js';
 
 export interface DeliveryWait {
   /** queued: in line, nothing holds it; waiting: the host did not take it in time, sent
@@ -40,7 +41,9 @@ export async function deliveryWaitOf(messageId: string): Promise<DeliveryWait | 
   if (!row) return null;
   const { sessionId } = row;
   // Held for a cold session's next wake (cold-hold.ts): it waits, and says until when at the latest.
-  const { isColdHold, heldViewOf } = await import('./cold-hold.js');
+  const { isColdHold, isPersonStopHold, heldViewOf } = await import('./cold-hold.js');
+  // In a session a person stopped (person-stop.ts): it goes in with their next message.
+  if (isPersonStopHold(row)) return { state: 'waiting', messageId, sessionId, reason: row.parkedReason ?? PERSON_STOP_REASON };
   if (isColdHold(row)) {
     const shown = await heldViewOf(sessionId, messageId);
     return { state: 'waiting', messageId, sessionId, reason: shown?.heldReason ?? row.parkedReason ?? '', ...(shown?.heldRetryAt ? { retryAt: shown.heldRetryAt } : {}) };
@@ -76,6 +79,8 @@ export async function sendQueuedNow(input: {
   messageId: string; sessionId?: string; taskId?: string; message?: string; source: string; unpark?: boolean;
   /** Stop the running turn first, so the row goes out in a fresh one (a person's "Send now" while the session works). */
   interrupt?: boolean;
+  /** The client sends it again by itself (a lost answer, a reconnect): nobody spoke, so it ends no person's Stop. */
+  byItself?: boolean;
   /** The send ends its task's wait (a hold's release of a reply: QueuedMessage.sentAs). */
   endsWait?: boolean;
 }): Promise<SendNowResult> {
@@ -90,10 +95,13 @@ export async function sendQueuedNow(input: {
   }
   if (!row || (input.sessionId && row.sessionId !== input.sessionId)) return { sent: false, why: 'gone' };
   // A row held for a cold session's next wake goes now, every held row of its session with it, in
-  // one line, for anyone's Send now (cold-hold.ts).
-  const { isColdHold, releaseColdHolds } = await import('./cold-hold.js');
+  // one line, for anyone's Send now (cold-hold.ts). In a session a person stopped only a person's Send
+  // now is the word it waits for (person-stop.ts); an agent's leaves the row held and says why.
+  const { isColdHold, isPersonStopHold, releaseColdHolds } = await import('./cold-hold.js');
+  const { personStopHolds } = await import('./person-stop.js');
+  if (await personStopHolds(row.sessionId, input.byItself ? 'auto-resend' : input.source)) return { sent: false, why: 'parked', reason: PERSON_STOP_REASON };
   // Released already (the sweep, another send) counts too: the row is in line, this only asks for the drain.
-  const cold = isColdHold(row) ? await releaseColdHolds(row.sessionId, 'send now') : null;
+  const cold = isColdHold(row) || isPersonStopHold(row) ? await releaseColdHolds(row.sessionId, 'send now') : null;
   if (cold) {
     bus.emit(EventNames.SESSION_SEND, {
       sessionId: row.sessionId, taskId: input.taskId, message: input.message || row.message,

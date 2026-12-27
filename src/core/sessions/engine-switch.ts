@@ -54,6 +54,7 @@ import { recordedSessionMode } from './acp-recorded-mode.js';
 import { hostGone } from './host-lost.js';
 import { revokedWhy } from '../session-channel/revoked-hosts.js';
 import { writeMarksWhenHere } from './held-session-marks.js';
+import { carryPersonStop } from './person-stop.js';
 import { briefOf, hostPath, landHeldRows, releaseMoveHeld, releaseMoveHeldRows, stashSwitchContext, takeQueuedRows, untilRowHere, writeTaskTranscript, type HeldRow } from './engine-switch-io.js';
 import { newSwitchProgress, pauseForRestart, type SwitchProgress } from './engine-switch-restart.js';
 import { interruptedByShutdown } from '../server-stopping.js';
@@ -934,6 +935,8 @@ async function handOver(
   }).catch((err: unknown) => {
     log.session.warn('engine switch: the new session\'s switch mark could not be written', { taskId, sessionId, error: errClause(err) });
   });
+  // A task the person stopped stays stopped wherever something other than them moves it (person-stop.ts).
+  if (state.by !== 'human') await carryPersonStop(old, sessionId).catch((err: unknown) => log.session.warn('engine switch: the person\'s stop was not carried over', { taskId, sessionId, error: errClause(err) }));
   await tracker.updateSessionRecord(old.claudeSessionId, { supersededBy: sessionId }).catch(() => {});
   const { retargetRequestsToSession } = await import('../session-requests.js');
   const movedRequests = await retargetRequestsToSession(old.claudeSessionId, sessionId).catch(() => 0);
@@ -1276,7 +1279,7 @@ async function switchWords(state: EngineSwitchState): Promise<string> {
 async function stopTurnForSwitch(sessionId: string): Promise<void> {
   const { bus, EventNames } = await import('../event-bus.js');
   const tracker = await import('../session-tracker.js');
-  bus.emit(EventNames.SESSION_INTERRUPT, { sessionId }, ['session-runner'], { source: 'engine-switch' });
+  bus.emit(EventNames.SESSION_INTERRUPT, { sessionId, stoppedBy: 'walnut' }, ['session-runner'], { source: 'engine-switch' });
   const until = Date.now() + switchTurnStopMs;
   while (Date.now() < until) {
     await new Promise((r) => setTimeout(r, 250));

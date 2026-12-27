@@ -123,6 +123,22 @@ export function socketIsPerson(): boolean {
 }
 
 /**
+ * Who presses Stop through a route (SessionInterruptEvent.stoppedBy, person-stop.ts): the same reading
+ * as a send's, so whoever's words end a Stop is whoever's Stop keeps the session stopped.
+ */
+export function routeStopper(req: RouteRequest): 'person' | 'stand-in' | 'agent' {
+  if (headerOf(req, 'x-walnut-caller-sid')) return 'agent';
+  if (ambientStandIn()) return 'stand-in';
+  return routeIsPerson(req) ? 'person' : 'agent';
+}
+
+/** routeStopper for a socket call. */
+export function socketStopper(): 'person' | 'stand-in' | 'agent' {
+  if (ambientStandIn()) return 'stand-in';
+  return socketIsPerson() ? 'person' : 'agent';
+}
+
+/**
  * routeSource for a socket call: the person's own socket sends as `personSource`, a stand-in (a browser
  * under automation, a test run) as its own source, as its HTTP send does, and any other socket as an
  * agent. A stand-in's send is never `api-agent`: that one is a task's send, which reopens a finished

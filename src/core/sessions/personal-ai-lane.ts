@@ -155,6 +155,7 @@ export async function archiveLaneForConversation(
 export async function interruptLaneForConversation(
   agentId: string,
   conversationId: string,
+  stoppedBy: 'person' | 'stand-in' | 'agent',
 ): Promise<string | null> {
   const lane = personalAiLaneKey(agentId, conversationId);
   try {
@@ -163,7 +164,7 @@ export async function interruptLaneForConversation(
     if (record.process_status !== 'running' && record.process_status !== 'idle') return null;
     bus.emit(
       EventNames.SESSION_INTERRUPT,
-      { sessionId: record.claudeSessionId },
+      { sessionId: record.claudeSessionId, stoppedBy },
       ['session-runner'],
       { source: 'personal-ai-lane' },
     );

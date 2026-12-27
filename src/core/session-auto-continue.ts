@@ -49,6 +49,7 @@ import { endpointWaitEnabled, matchesEndpointUnreachable, matchesEndpointDropped
 import { endpointWaitCause, endpointWaitTakes, isEndpointUnreachableError, type EndpointResultFacts } from './sessions/endpoint-wait-takes.js'
 import { noteTurnAttempt, type TurnRetrier } from './sessions/turn-run.js'
 import { isQuietTurn } from './sessions/quiet-turn.js'
+import { heldByPersonStop } from './sessions/person-stop.js'
 
 export function matchesRetryExhaustion(text: string | null | undefined): boolean {
   if (!text) return false
@@ -341,6 +342,13 @@ export class SessionAutoContinue {
         this.releaseHeld(sessionId, false)
         releaseSlot()
         log.session.info('auto-continue aborted — session archived', { sessionId, taskId })
+        return
+      }
+
+      if (heldByPersonStop(rec)) {
+        this.releaseHeld(sessionId, false)
+        releaseSlot()
+        log.session.info('auto-continue aborted: a person stopped the session', { sessionId, taskId })
         return
       }
 

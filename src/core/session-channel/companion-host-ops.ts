@@ -46,6 +46,7 @@ import { callArgsOut } from './host-calls.js'
 import { NOT_OWN_SESSION, hostSessionsOff, type LiveState } from './host-api.js'
 import type { SessionRecord } from '../types.js'
 import type { SessionImage } from '../sessions/cloud-images.js'
+import type { StoppedBy } from '../sessions/person-stop.js'
 
 const MAC_ALIAS = '__local__'
 /**
@@ -373,10 +374,10 @@ export async function sendViaHost(t: OperatedSession, o: { text: string; message
 }
 
 /** The phone's Stop: the running turn only. */
-export async function interruptViaHost(t: OperatedSession, timeoutMs = 15_000): Promise<HostAnswer> {
+export async function interruptViaHost(t: OperatedSession, stoppedBy: StoppedBy, timeoutMs = 15_000): Promise<HostAnswer> {
   const sid = t.row.claudeSessionId
   const wasRunning = t.live?.turnRunning ?? t.live?.inTurn ?? t.row.process_status === 'running'
-  const r = await call(t, '/host-api/sessions/interrupt', { sessionId: sid, busSource: 'mobile' }, timeoutMs)
+  const r = await call(t, '/host-api/sessions/interrupt', { sessionId: sid, stoppedBy, busSource: 'mobile' }, timeoutMs)
   return r.ok ? { status: 200, body: { status: 'interrupted', sessionId: sid, wasRunning: wasRunning === true, viaHost: true } } : r.answer
 }
 

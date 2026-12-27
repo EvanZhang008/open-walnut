@@ -51,6 +51,7 @@ import { bus, EventNames } from './event-bus.js'
 import type { BusEvent } from './event-bus.js'
 import type { RestartLossCause, SessionRecord, SessionRestartLoss, StatusReason } from './types.js'
 import { heldBySwitch } from './sessions/switch-hold.js'
+import { heldByPersonStop } from './sessions/person-stop.js'
 import { hostRecoveryOf, recoveryJudgedElsewhere, whenHostRecoveryKnown } from './sessions/restart-recovery-side.js'
 import { judgedByHost, thisHostKey } from './sessions/session-row-owner.js'
 import type { SessionSnapshot } from '../providers/daemon-fold.js'
@@ -93,7 +94,7 @@ export function restartResumeKey(sid: string): string {
 }
 
 /** Why schedule() did not take a session on. */
-export type SkipReason = 'disabled' | 'already-tracked' | 'already-decided' | 'archived' | 'not-infra' | 'no-task' | 'not-interactive' | 'session-budget' | 'leader-switch' | 'judged-elsewhere'
+export type SkipReason = 'disabled' | 'already-tracked' | 'already-decided' | 'archived' | 'person-stopped' | 'not-infra' | 'no-task' | 'not-interactive' | 'session-budget' | 'leader-switch' | 'judged-elsewhere'
 
 /** An unstamped record the startup reconciler just marked holds its phase this
  *  long, so its own hand-back cannot beat the classification that follows. */
@@ -222,6 +223,8 @@ export class SessionAutoRecover {
     if (!this.enabled) return { ok: false, reason: 'disabled' }
     if (this.tracked(record.claudeSessionId)) return { ok: false, reason: 'already-tracked' }
     if (record.archived) return { ok: false, reason: 'archived' }
+    // A person stopped it: its process ending later is nothing to bring back (sessions/person-stop.ts).
+    if (heldByPersonStop(record)) return { ok: false, reason: 'person-stopped' }
     // One side recovers each session, the one that judges it (sessions/judge-of.ts): on the leader every
     // session but a host's, on a host that runs its sessions only its own rows. So a death both sides
     // hear (a host's row the channel copies to the leader) is never resumed twice.
@@ -868,7 +871,7 @@ export class SessionAutoRecover {
         log.session.info('restart recovery: dropped, the other side recovers it now', { sessionId: sid, host: rec.host ?? null })
         return
       }
-      if (this.withdrawn.delete(sid) || !rec || rec.archived || !loss || loss.state !== 'queued' || !rec.taskId) {
+      if (this.withdrawn.delete(sid) || !rec || rec.archived || heldByPersonStop(rec) || !loss || loss.state !== 'queued' || !rec.taskId) {
         log.session.info('restart recovery: dropped, record changed', { sessionId: sid, state: loss?.state ?? null })
         await this.settleHeld(sid, rec && !rec.archived ? 'deliver' : { park: notStartedReason('the session was archived') })
         return

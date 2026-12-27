@@ -131,7 +131,7 @@ async function expectFollowUpAnswered(ws: WebSocket, sid: string, text: string):
 }
 
 const savedDisableSearch = process.env.WALNUT_DISABLE_SEARCH
-const TASKS = ['001', '002', '003', '004', '005', '006', '007', '008', '009', '010', '011', '012']
+const TASKS = ['001', '002', '003', '004', '005', '006', '007', '008', '009', '010', '011', '012', '013']
 
 beforeAll(async () => {
   // Search indexing is unrelated here, and stopServer waits for any embedding in
@@ -212,6 +212,45 @@ describe('turn stop keeps the CLI process alive', () => {
       expect(daemonCmds(sid, 'start')).toBe(1)
       expect(daemonCmds(sid, 'send')).toBeGreaterThanOrEqual(1)
       expect((await getSessionByClaudeId(sid))!.pid).toBe(pidBefore)
+    } finally {
+      ws.close()
+    }
+  }, 40000)
+
+  // 2026-12-27: a Claude Code and a Codex session the user had stopped went on about four minutes later,
+  // woken by Walnut's own reminder (src/core/sessions/person-stop.ts).
+  it('after a person\'s Stop another task\'s message and a trigger wait, and go in with the person\'s next words', async () => {
+    const ws = await connectWs()
+    try {
+      const sid = await startLongTurn(ws, 'int-alive-013', 'snapshot-long-turn:60000:text')
+      await waitForStreamedText(sid, 1)
+      const stoppedTurn = waitForWsEvent(ws, 'session:result', (d) => d.sessionId === sid, 10000)
+      expect((await sendWsRpc(ws, 'session:interrupt', { sessionId: sid })).ok).toBe(true)
+      expect((await stoppedTurn).data!.interrupted).toBe(true)
+      await untilSessionSettled(sid, { timeout: 5000, statuses: ['idle'], what: 'idle record' })
+      expect((await getSessionByClaudeId(sid))!.personStop).toMatchObject({ by: 'person' })
+
+      const { sendMessageToSession, getQueue } = await import('../../src/core/session-message-queue.js')
+      const { PERSON_STOP_REASON } = await import('../../src/core/relay-fates.js')
+      const written = daemonCmds(sid, 'send')
+      const taskId = 'int-alive-013'
+      await sendMessageToSession(sid, 'snapshot-clean-turn:from another task', { source: 'peer', taskId })
+      await sendMessageToSession(sid, 'snapshot-clean-turn:from a trigger', { source: 'cron', taskId })
+      await expect(sendMessageToSession(sid, 'keep going', { source: 'nothing-wakes', taskId })).rejects.toThrow()
+      await delay(1500)
+      expect((await getQueue(sid)).map((m) => [m.status, m.parkedReason])).toEqual([['parked', PERSON_STOP_REASON], ['parked', PERSON_STOP_REASON]])
+      expect(daemonCmds(sid, 'send')).toBe(written)
+      expect(daemonCmds(sid, 'start')).toBe(1)
+      expect((await getSessionByClaudeId(sid))!.process_status).toBe('idle')
+
+      const answer = waitForWsEvent(ws, 'session:result', (d) => d.sessionId === sid && d.interrupted !== true, 15000)
+      expect((await sendWsRpc(ws, 'session:send', { sessionId: sid, message: 'snapshot-clean-turn:go on now' })).ok).toBe(true)
+      expect((await answer).data!.isError).toBe(false)
+      expect((await getSessionByClaudeId(sid))!.personStop).toBeUndefined()
+      await waitUntil(async () => (await getQueue(sid)).length === 0, 5000, 'nothing left in the queue')
+      const lines = daemon.getCommandHistoryFor('send').filter((c) => c.payload.sid === sid).slice(written).map((c) => JSON.stringify(c.payload)).join('\n')
+      for (const words of ['from another task', 'from a trigger', 'go on now']) expect(lines).toContain(words)
+      expect(lines).not.toContain('keep going')
     } finally {
       ws.close()
     }

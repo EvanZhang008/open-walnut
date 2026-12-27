@@ -90,6 +90,7 @@ export const OFFLINE_HOST_STATE: Record<string, { fold: string } | { stays: stri
   relayGone: { stays: 'keyed by request id and message id' },
   peerSends: { stays: 'the peer throttle, keyed by the sending session' },
   peerDups: { stays: 'keyed by sender, target and text' },
+  spokenSince: { stays: 'keyed by session id' },
 }
 
 /**
@@ -106,6 +107,8 @@ export interface OfflineSliceSession {
    * `walnut` names itself by it (core/sessions/acp-caller-sid.ts), and `callerSidOf` maps it back.
    */
   runtimeId?: string
+  /** A person stopped it (the stop's id, core/sessions/person-stop.ts): only their own words are written into it. */
+  personStop?: string
   /** The instruction notice for a session spawned before its default instructions changed, sent only while it is due, and the key naming that (instruction-notice.ts). */
   taskRoutingPolicy?: string; taskRoutingDue?: string
   /**
@@ -384,7 +387,7 @@ export type HoldWhen = 'nothing_took' | 'nobody_leads' | 'kept_local'
 
 // noticeLeftOut: the line went without its instruction notice, which the server's path just gave (daemon-core.ts createNoticeOnce).
 /** `code`: why a stopped session was not started (daemon-session-resume.ts), for the logs. `mayHaveRun`: a relay sent and never answered (hub_timeout): it may have been written there, so it is never sent again blindly. */
-export type DeliverResult = { ok: true; noticeLeftOut?: true } | { ok: false; reason: string; mayHaveRun?: true; code?: string }
+export type DeliverResult = { ok: true; noticeLeftOut?: true } | { ok: false; reason: string; mayHaveRun?: true; code?: string; personStopped?: true }
 
 /**
  * An answer relayed to its asker's host (followerRelayReply, opReply): where it went, under which
@@ -1728,7 +1731,28 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
     return missing.length ? `${text}\n\n${missing.join('\n\n')}` : text
   }
 
+  /**
+   * A person stopped this session (core/sessions/person-stop.ts): nothing goes into it here but their own
+   * words, which end the stop for this host at once (the leader hears of them from the record). Every
+   * write into a session here passes one of the two functions below, so the rule stands once. The caller
+   * leaves the message to the leader, whose queue holds it.
+   */
+  const spokenSince = new Map<string, string>()
+  function heldForPerson(home: string, sid: string, person: boolean | undefined): DeliverResult | null {
+    const stop = sessionOf(home, sid)?.personStop
+    if (!stop || spokenSince.get(sid) === stop) return null
+    if (person) {
+      spokenSince.set(sid, stop)
+      if (spokenSince.size > 200) spokenSince.delete(spokenSince.keys().next().value as string)
+      return null
+    }
+    deps.log('info', 'offline host: a person stopped this session; the message is left to the leader', { home, sid })
+    return { ok: false, reason: 'the user stopped this session', personStopped: true }
+  }
+
   async function deliverWithTaskRouting(home: string, sid: string, text: string, messageId: string, o?: { resend?: boolean; person?: boolean }): Promise<DeliverResult> {
+    const held = heldForPerson(home, sid, o?.person)
+    if (held) return held
     const routed = withTaskRouting(home, sid, withReplyTail(home, sid, text), false, o?.person)
     const delivered = o?.resend ? await deps.deliver(sid, routed.text, messageId, { resend: true }) : await deps.deliver(sid, routed.text, messageId)
     // A notice the daemon left out (the server's path gave it) is the server's to record.
@@ -1737,6 +1761,8 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
   }
 
   async function resumeWithTaskRouting(home: string, sid: string, text: string, messageId: string, taskId: string, person = false): Promise<DeliverResult> {
+    const held = heldForPerson(home, sid, person)
+    if (held) return held
     const routed = withTaskRouting(home, sid, withReplyTail(home, sid, text), false, person)
     const resumed = await whileResuming(home, sid, () => deps.resume!(home, sid, routed.text, messageId, taskId))
     if (resumed.ok && routed.due) markRouted(sid, messageId, routed.due)
@@ -2688,7 +2714,7 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
         })
       }
       const delivered = await deliverReply(home, answer)
-      return delivered.ok ? ok({}) : fail('internal', `delivery to the asking session failed: ${delivered.reason}`)
+      return delivered.ok ? ok({}) : delivered.personStopped ? notStarted(delivered.reason) : fail('internal', `delivery to the asking session failed: ${delivered.reason}`)
     })
     // A retry of this same call came while the first ran: asked again, it answers from the first's record.
     if (sent === 'again') return opReply(home, callerSid, args, text, also)
@@ -2802,7 +2828,7 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
       }, { title: typeof args.title === 'string' ? args.title : undefined })
       const delivered = await deliverPeer(home, { fromSessionId: callerSid, toSessionId: to.sid, toTaskId: target.taskId, envelope, messageId: mid, row, online: false, handOff: rules.handOffOf(args, !!row), start })
       if (!delivered.ok && delivered.mayHaveRun) return startMayHaveRun('message')
-      if (!delivered.ok) return start ? notStarted(delivered.reason) : fail('internal', `delivery failed: ${delivered.reason}`)
+      if (!delivered.ok) return start || delivered.personStopped ? notStarted(delivered.reason) : fail('internal', `delivery failed: ${delivered.reason}`)
       deps.log('info', 'offline host: message delivered', { home, from: callerSid, to: to.sid, requestId: row?.id, messageId: mid, started: start })
       return ok({
         delivery: 'queued', offline: true, targetSessionId: to.sid, targetTitle: to.title ?? null,
@@ -2821,7 +2847,8 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
     }
     const denied = admitWrite(callerSid) ?? roomFor(home)
     if (denied) return denied
-    return sendTo({ sid: target.sid!, title: target.title }, false)
+    const sent = await sendTo({ sid: target.sid!, title: target.title }, false)
+    return isNotStarted(sent) ? needsServer('The user stopped the target session; keeping the message for their next words there') : sent
   }
 
   // ── same-host messages while the server answers (handleLocal) ──
@@ -3291,8 +3318,8 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
   ): Promise<GatewayResult> {
     const str = (v: unknown) => (typeof v === 'string' ? v : '')
     const { online, from, to, text, mid, leave, start } = p
-    const notWritten = (r: { reason: string; mayHaveRun?: true; code?: string }, what: 'message' | 'answer', words: string) => (r.mayHaveRun ? startMayHaveRun(what)
-      : start ? notStarted(r.reason, r.code) : online ? leave(`this host could not write it (${r.reason})`) : fail('internal', `${words}: ${r.reason}`))
+    const notWritten = (r: { reason: string; mayHaveRun?: true; code?: string; personStopped?: true }, what: 'message' | 'answer', words: string) => (r.mayHaveRun ? startMayHaveRun(what)
+      : start ? notStarted(r.reason, r.code) : online ? leave(`this host could not write it (${r.reason})`) : r.personStopped ? notStarted(r.reason, r.code) : fail('internal', `${words}: ${r.reason}`))
     if (req.kind === 'send') {
       const ask = req.ask && typeof req.ask === 'object' && !Array.isArray(req.ask) ? req.ask as Record<string, unknown> : null
       const rqId = ask ? str(ask.id) : ''
@@ -5092,7 +5119,7 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
         if (denied) return denied
         const mid = messageId(d.messageId)
         const delivered = await deliverWithTaskRouting(home, d.toSid, d.text, mid)
-        if (!delivered.ok) return fail('internal', `delivery failed: ${delivered.reason}`)
+        if (!delivered.ok) return fail(delivered.personStopped ? 'not_running' : 'internal', `delivery failed: ${delivered.reason}`)
         append(home, {
           kind: 'delivery', fromSessionId: typeof d.fromSessionId === 'string' ? d.fromSessionId : '', toSessionId: d.toSid,
           messageId: mid, ...(typeof d.requestId === 'string' ? { requestId: d.requestId } : {}), ...(d.reply === true ? { reply: true } : peerOfText(d.text)),
@@ -5142,7 +5169,7 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
       const mid = messageId(d.messageId)
       // A leader's delivery from another host: the leader's own send route handed the thread on already.
       const delivered = await deliverPeer(home, { fromSessionId: from.sid, toSessionId: targetSid, toTaskId: target.taskId, envelope, messageId: mid, row, online: false, handOff: undefined, ...(opId ? { opId } : {}) })
-      if (!delivered.ok) return fail('internal', `delivery failed: ${delivered.reason}`)
+      if (!delivered.ok) return fail(delivered.personStopped ? 'not_running' : 'internal', `delivery failed: ${delivered.reason}`)
       deps.log('info', 'offline host: leader delivered a peer message', { home, from: from.sid, fromHost: from.host, to: targetSid, requestId: row?.id, messageId: mid })
       return ok({
         delivery: 'queued', targetSessionId: targetSid, targetTitle: target.title ?? null,

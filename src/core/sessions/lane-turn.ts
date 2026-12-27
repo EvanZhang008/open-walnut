@@ -51,6 +51,7 @@ import {
 import { releaseTurnSlotWhile } from '../turn-slot.js';
 import { LaneTurnJoins, MAX_JOINS_PER_TURN, type LaneTurnJoiner } from './lane-turn-joins.js';
 import { drawnBefore } from './caught-up.js';
+import { personStopHolds } from './person-stop.js';
 
 export type { LaneTurnJoiner } from './lane-turn-joins.js';
 
@@ -668,6 +669,8 @@ export async function runLaneTurn(
         : await withCatchUpContext(agentId, conversationId, sessionId, message);
       try {
         const { sendMessageToSession } = await import('../session-message-queue.js');
+        // A person stopped this conversation: a turn nobody typed is refused, never waited for (person-stop.ts).
+        if (await personStopHolds(sessionId, opts.source)) throw new Error('the person stopped this conversation; it goes on with their next message');
         sendStarted = true;
         const queued = await sendMessageToSession(sessionId, caught.message, { source: opts.source });
         void keepStoreWork(fileLaneWords(sessionId, message, opts.source));

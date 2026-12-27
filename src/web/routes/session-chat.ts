@@ -40,7 +40,7 @@ import { attachmentHeaderBlock } from '../../lib/attachment-headers.js'
 import { attributedUnlessAutomated } from '../../core/sessions/send-frame.js'
 import { rpcCallerIsPerson } from '../ws/rpc-caller.js'
 import { ambientStandIn } from '../../core/sessions/stand-in-client.js'
-import { resendSource, socketSource } from '../../core/sessions/send-sent-by.js'
+import { resendSource, socketSource, socketStopper } from '../../core/sessions/send-sent-by.js'
 import { OUTSIDE_CALLER_SID } from './changed-by.js'
 import { oneSendAtATime, sameSendSettled } from '../../core/sessions/send-once.js'
 import { readHostOf } from '../../core/sessions/session-row-owner.js'
@@ -332,7 +332,7 @@ export function registerSessionChatRpc(): void {
       // this very id (core/sessions/send-now.ts, shared with message_send_now).
       const { sendQueuedNow } = await import('../../core/sessions/send-now.js')
       const again = await sendQueuedNow({
-        sessionId: data.sessionId, messageId: data.retryOf, taskId: record?.taskId,
+        sessionId: data.sessionId, messageId: data.retryOf, taskId: record?.taskId, byItself: data.autoResend === true,
         message: data.message as string, source: resendSource(person), unpark: person && data.autoResend !== true,
       })
       if (again.sent) return { messageId: data.retryOf }
@@ -545,7 +545,17 @@ export function registerSessionChatRpc(): void {
     // Bare turn-stop: no message, no queue drain — just stop the running turn.
     // The runner's SESSION_INTERRUPT handler routes CLI/SDK/ACP appropriately.
     log.web.info('session interrupt via RPC', { sessionId: data.sessionId })
-    bus.emit(EventNames.SESSION_INTERRUPT, { sessionId: data.sessionId }, ['session-runner'], { source: 'web-ui' })
+    // Who pressed it is read here, while the call is open: a person's Stop keeps the session stopped (person-stop.ts).
+    const stoppedBy = socketStopper()
+    const { interruptSession } = await import('../../core/sessions/session-lifecycle.js')
+    const { SessionControlError } = await import('../../core/sessions/session-controls.js')
+    try {
+      await interruptSession(data.sessionId, 'web-ui', stoppedBy)
+    } catch (err) {
+      // A session just starting has no record yet, but its runner knows it: the Stop still goes there.
+      if (!(err instanceof SessionControlError && err.statusCode === 404)) throw err
+      bus.emit(EventNames.SESSION_INTERRUPT, { sessionId: data.sessionId, stoppedBy }, ['session-runner'], { source: 'web-ui' })
+    }
     return { ok: true }
   })
 

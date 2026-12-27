@@ -110,7 +110,7 @@ describe('POST /api/v1/sessions/:id/interrupt on a REPLICA', () => {
     expect(res.status).toBe(200)
     expect(res.body).toEqual({ status: 'interrupted', sessionId: SID, wasRunning: true })
     expect(bridgeRequestMock).toHaveBeenCalledWith(
-      '__local__', 'session.control', { action: 'interrupt', sessionId: SID }, 30_000,
+      '__local__', 'session.control', { action: 'interrupt', sessionId: SID, params: { person: true } }, 30_000,
     )
   })
 

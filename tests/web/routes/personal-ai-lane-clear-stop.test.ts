@@ -225,7 +225,7 @@ describe('POST /api/v1/conversations/:id/stop reaches the lane', () => {
     expect(res.status).toBe(200)
     // Frozen response shape — the lane id is logged, not added to the contract.
     expect(Object.keys(res.body).sort()).toEqual(['questionCancelled', 'stopped'])
-    expect(interrupts).toEqual([{ sessionId: LANE_SID }])
+    expect(interrupts).toEqual([{ sessionId: LANE_SID, stoppedBy: 'person' }])
   })
 
   it('does not throw and reports normally when there is no lane', async () => {
@@ -253,7 +253,7 @@ describe('POST /api/v1/conversations/:id/stop reaches the lane', () => {
     const conv = await createConversation('general', 'Idle lane')
     await seedLane(conv.id, 'idle')
     await request(createApp()).post(`/api/v1/conversations/${conv.id}/stop`).expect(200)
-    expect(interrupts).toEqual([{ sessionId: LANE_SID }])
+    expect(interrupts).toEqual([{ sessionId: LANE_SID, stoppedBy: 'person' }])
   })
 
   it('never sends a process signal — the stop goes over the bus only', async () => {

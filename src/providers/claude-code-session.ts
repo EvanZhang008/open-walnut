@@ -263,6 +263,8 @@ import { clearModeUntold, markModeUntold, modeIsUntold, savedModeToStartIn } fro
 import { takeModelHeldForSpawn } from '../core/sessions/model-held-for-spawn.js'
 import type { RespawnOpts } from '../core/sessions/prompt-refresh-respawn.js'
 import { noteLiveSession } from './claude-code-session-census.js'
+import { keepsStopped, markPersonStop, personStopHolds } from '../core/sessions/person-stop.js'
+import { holdQueueForPersonStop } from '../core/session-queue-park.js'
 
 /** stale-notice.ts, loaded when a line is written (its imports reach most of the core). */
 const dropStaleNotices: typeof import('../core/sessions/stale-notice.js').dropStaleNotices = async (...args) =>
@@ -6272,9 +6274,13 @@ export class ClaudeCodeSession {
   get stopEpoch(): number { return this._stopEpoch }
   private _stopEpoch = 0
 
+  /** This stop is a person's, and the session stays stopped (sessions/person-stop.ts): what its CLI would start by itself ends too. */
+  private _staysStopped = false
+
   /** `afterSpawn`: a person's Stop, which waits for a start on its way; else it makes room for another message. */
-  interrupt(afterSpawn = false): Promise<void> {
+  interrupt(afterSpawn = false, staysStopped = false): Promise<void> {
     if (afterSpawn) this._stopByPerson = true
+    this._staysStopped = staysStopped || (!!this._interruptPromise && this._staysStopped)
     if (this._interruptPromise) return this._interruptPromise
     this._stopByPerson = afterSpawn
     this._stopEpoch++
@@ -6292,7 +6298,8 @@ export class ClaudeCodeSession {
 
   private async interruptTurnInPlace(): Promise<boolean> {
     if (!this._transport?.hasPipe) return false
-    if (this._processStatus !== 'running') return true
+    // An armed /loop leaves the process idle and fires by itself: only the process's end stops it.
+    if (this._processStatus !== 'running') return !(this._staysStopped && this.outlivingWork.length > 0)
     // A settled turn whose session still runs (detached command, armed wakeup, team
     // poll loop) has no turn to abort. On CLI 2.1.280 the interrupt left a
     // run_in_background command alive, so stopping that work needs the process stop.
@@ -6337,8 +6344,9 @@ export class ClaudeCodeSession {
     if (timer) clearTimeout(timer)
     // Work the aborted turn leaves running (a detached command, an armed wakeup, a team)
     // keeps the session 'running' for good, so waiting for it to stop is pointless.
-    // A /loop leaves the process idle between fires, so it does not keep the session running here.
-    const workOutlivesTurn = this.outlivingWork.some((s) => s !== 'loop')
+    // A /loop leaves the process idle between fires, so it does not keep the session running here; its
+    // next fire would undo a person's Stop, so there it counts.
+    const workOutlivesTurn = this.outlivingWork.some((s) => s !== 'loop' || this._staysStopped)
     if (!consumed || workOutlivesTurn || !(await this.waitUntilStopped(until))) {
       log.session.warn('interrupt: turn did not settle, stopping process', {
         sessionId: this.claudeSessionId, taskId: this.taskId, pid: this.pid, resultConsumed: consumed, workOutlivesTurn,
@@ -15069,6 +15077,13 @@ export class SessionRunner {
           // and every send but a person's while it is held: not made here, its messages wait
           // (sessions/mac-resume-hold.ts).
           if (await (await import('../core/sessions/mac-resume-hold.js')).macToolsResumeHeld(sendData.sessionId, sendSource)) break
+          // A person stopped this session: nothing but a person's word starts work in it, a kick that
+          // carries no words included (sessions/person-stop.ts). What is in line waits, shown as held.
+          if (await personStopHolds(sendData.sessionId, sendSource)) {
+            const held = await holdQueueForPersonStop(sendData.sessionId)
+            log.session.info('person stop: a send starts nothing', { sessionId: sendData.sessionId, source: sendSource, held })
+            break
+          }
           if (this.stoppedSince(takenIn, sendData.sessionId)) break
           // The send is what a waiting task waited for (a reply, a finished subtask): task-wait-resume.ts.
           const endsWait = sendData.endsWait === true
@@ -15136,9 +15151,15 @@ export class SessionRunner {
 
         case EventNames.SESSION_INTERRUPT: {
           // Bare Stop does not drain messages queued before the interruption.
-          const { sessionId } = eventData<'session:interrupt'>(event)
+          const { sessionId, stoppedBy } = eventData<'session:interrupt'>(event)
           if (!sessionId) break
-          log.session.info('bare interrupt requested', { sessionId })
+          log.session.info('bare interrupt requested', { sessionId, stoppedBy })
+          // Marked before anything is stopped, so nothing the stopped turn's end sets off gets in.
+          const stays = keepsStopped(stoppedBy)
+          if (stays) {
+            await markPersonStop(sessionId, stoppedBy, 'turn')
+              .catch((err) => log.session.error('person stop: the mark was not written; Walnut may wake the session again', { sessionId, error: err instanceof Error ? err.message : String(err) }))
+          }
           const acp = this.findAcpSession(sessionId)
           if (acp) {
             // A send the budget held must not go out after the Stop either.
@@ -15155,7 +15176,7 @@ export class SessionRunner {
             catch (err) { log.session.warn('bare interrupt: sdk interrupt failed', { sessionId, error: err instanceof Error ? err.message : String(err) }) }
             break
           }
-          await this.interruptNativeSession(sessionId)
+          await this.interruptNativeSession(sessionId, 'stop', stays)
         }
           break
 
@@ -18015,7 +18036,7 @@ export class SessionRunner {
   }
 
   /** `send-now`: a send that interrupts the turn to go out itself, which cancels no batch still preparing. */
-  private interruptNativeSession(sessionId: string, why: 'stop' | 'send-now' = 'stop'): Promise<void> {
+  private interruptNativeSession(sessionId: string, why: 'stop' | 'send-now' = 'stop', staysStopped = false): Promise<void> {
     this.cancelHeldSendRetry(sessionId)
     this.cancelBudgetRetry(sessionId)
     // Marked before any wrapper lookup: the delivery may not have found or built its wrapper yet.
@@ -18026,7 +18047,7 @@ export class SessionRunner {
     const session = this.findSessionByClaudeId(sessionId)
     if (!session) return Promise.resolve()
     const interruptedBatch = this.batchMessageIds.get(sessionId)
-    const stopped = why === 'stop' ? session.interrupt(true) : undefined
+    const stopped = why === 'stop' ? session.interrupt(true, staysStopped) : undefined
     void stopped?.catch(() => {})
     const pending = Promise.resolve().then(async () => {
       await session.awaitSpawn()

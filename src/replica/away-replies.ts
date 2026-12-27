@@ -189,7 +189,7 @@ async function replyOne(ctx: ReplyContext, { find }: Requests, id: string, words
       : null
     return relayed ?? notHere(ctx, why, mayHold, askerHere ? 'asker_not_running' : 'asker_elsewhere')
   }
-  return (await answerAsker(ctx, given))!
+  return await answerAsker(ctx, given) ?? notHere(ctx, `The user stopped the asking session (${asker.slice(0, 8)})`, mayHold, 'asker_not_running')
 }
 
 /**
@@ -199,13 +199,15 @@ async function replyOne(ctx: ReplyContext, { find }: Requests, id: string, words
 async function answerAsker(ctx: ReplyContext, a: { id: string; asker: string; askerTask?: string; title: string | null; text: string; mid: string; part: number | undefined; rest: string[]; start?: boolean }): Promise<PortAnswer | null> {
   const { b, me, sid, online, deps } = ctx
   const { id, asker, askerTask, title, text, mid, part, rest } = a
+  // A person stopped it (person-stop.ts): the leader's queue holds the answer for their next words there.
+  if ((await deps.session(asker))?.personStopped) return null
   // A session this host judges: its runner watches the CLI before the line goes in (host-judged-lines.ts).
   await attachJudgeFirst(asker, 'away-replies')
   const raw = await ctx.w.call('follower.peer', {
     kind: 'reply', online, ...(a.start ? { resume: true } : {}), ...(part === undefined ? {} : { part }), fromSessionId: sid, toSessionId: asker, requestId: id, text, messageId: mid,
     ...(me.taskId ? { replierTaskId: me.taskId } : {}), ...(b.score !== undefined ? { score: b.score } : {}), ...(rest.length ? { alsoSettle: rest } : {}),
   }, { timeoutMs: a.start ? RESUME_TIMEOUT_MS : ctx.timeoutMs })
-  if (a.start && notStarted(raw)) return null
+  if (notStarted(raw)) return null
   const r = ctx.peerAnswer(raw)
   if (!r.ok) return r.answer
   // Held once already (this call asked again after its hold): the hold's own answer.

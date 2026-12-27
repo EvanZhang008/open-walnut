@@ -11,7 +11,7 @@ import { randomUUID } from 'node:crypto';
 import { noteQueueExit } from './session-queue-exits.js';
 import { log } from '../logging/index.js';
 import { compareEnqueueOrder, mutateStore, readQueueFileFresh, type QueuedMessage } from './session-queue-store.js';
-import { AFTER_TURN_REASON, COLD_HOLD_REASON, START_RECOVERY_HELD_REASON, STOP_PARKED_REASON } from './relay-fates.js';
+import { AFTER_TURN_REASON, COLD_HOLD_REASON, PERSON_STOP_REASON, START_RECOVERY_HELD_REASON, STOP_PARKED_REASON } from './relay-fates.js';
 import { leaveParked, parkRow } from './queue-held-spans.js';
 import { folderParkReason, waitsForFolder } from './sessions/folder-wait.js';
 import { FOLDER_COMING_REASON } from './sessions/folder-gone-words.js';
@@ -448,12 +448,31 @@ export async function settleStartRecoveryHeld(sessionId: string, how: 'deliver' 
   return moved;
 }
 
+/** Hold `row` until a person speaks to the session they stopped (sessions/person-stop.ts), in place. */
+export function holdForPersonStop(row: QueuedMessage, at?: string): void {
+  const send = row.coldSend ?? row.sentAs;
+  parkRow(row, PERSON_STOP_REASON, at);
+  if (send) row.coldSend = send;
+}
+
+/** Hold every row still in line in a session a person stopped; returns how many. */
+export async function holdQueueForPersonStop(sessionId: string): Promise<number> {
+  const n = await mutateStore((s) => {
+    const rows = (s.queues[sessionId] ?? []).filter((m) => m.status === 'pending');
+    for (const row of rows) holdForPersonStop(row);
+    return rows.length;
+  });
+  if (n > 0) log.session.info('person stop: queued messages wait for a person\'s word', { sessionId, count: n });
+  return n;
+}
+
 /**
  * Rows lined up for after the running turn, or held for a cold session's next wake, that a Stop came ahead of: parked under the
  * stop's reason, like every other row a stop sets aside. With `keepFence` given (even
- * null), only the rows queued before the latest stop are set aside.
+ * null), only the rows queued before the latest stop are set aside. `byPerson`: a person stopped the
+ * turn: what they lined up waits for their Send now, what others wrote goes in with their next words.
  */
-export async function setAsideHeld(sessionId: string, keepFence?: string | null): Promise<number> {
+export async function setAsideHeld(sessionId: string, keepFence?: string | null, byPerson = false): Promise<number> {
   const parkedAt = new Date().toISOString();
   const n = await mutateStore((s) => {
     let count = 0;
@@ -461,7 +480,8 @@ export async function setAsideHeld(sessionId: string, keepFence?: string | null)
       // Rows held for a cold session's next wake (sessions/cold-hold.ts) are held the same way.
       if (row.status !== 'parked' || (row.parkedReason !== AFTER_TURN_REASON && row.parkedReason !== COLD_HOLD_REASON)) continue;
       if (keepFence !== undefined && (row.stopFence ?? null) === keepFence) continue;
-      parkRow(row, STOP_PARKED_REASON, parkedAt);
+      if (byPerson && row.sentBy !== 'person') holdForPersonStop(row, parkedAt);
+      else parkRow(row, STOP_PARKED_REASON, parkedAt);
       count++;
     }
     return count;

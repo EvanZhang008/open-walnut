@@ -35,6 +35,8 @@ export interface AwayTriggerSession {
   aside?: boolean
   noResume?: boolean
   acp?: boolean
+  /** A person stopped it and nobody spoke to it since (core/sessions/person-stop.ts). */
+  personStopped?: boolean
 }
 
 export interface AwayTriggerDeliveryDeps {
@@ -53,16 +55,18 @@ const str = (v: unknown): string => (typeof v === 'string' ? v.trim() : '')
 
 export function createAwayTriggerDelivery(deps: AwayTriggerDeliveryDeps) {
   /** The session of `taskId` on this host that takes the fire, by this server's copies. */
-  async function pick(taskId: string, liveSids: readonly string[]): Promise<HostTriggerTarget> {
+  async function pick(taskId: string, liveSids: readonly string[]): Promise<HostTriggerTarget & { personStopped?: boolean }> {
     const task = await deps.task(taskId)
     const live = new Set(liveSids)
-    const here = (await deps.sessionsOfTask(taskId))
+    const sessions = await deps.sessionsOfTask(taskId)
+    const here = sessions
       .filter((s) => !!deps.hostKey && str(s.host) === deps.hostKey)
       // Newest first, as the host's copy lists them.
       .sort((a, b) => str(b.lastActiveAt).localeCompare(str(a.lastActiveAt)))
       .map((s) => ({ sid: s.sid, live: live.has(s.sid), ...(s.aside ? { aside: true } : {}), ...(s.noResume ? { noResume: true } : {}), ...(s.acp ? { acp: true } : {}) }))
     const slot = str(task?.session_id)
-    return pickHostTriggerTarget(task ? { phase: str(task.phase), ...(slot ? { session_id: slot } : {}) } : undefined, here, { resume: true })
+    const t = pickHostTriggerTarget(task ? { phase: str(task.phase), ...(slot ? { session_id: slot } : {}) } : undefined, here, { resume: true })
+    return t.ok && sessions.some((s) => s.sid === t.sid && s.personStopped) ? { ...t, personStopped: true } : t
   }
 
   /** One `trigger-delivery` event: pick, answer once. */
@@ -77,7 +81,8 @@ export function createAwayTriggerDelivery(deps: AwayTriggerDeliveryDeps) {
       if (!deps.hostKey) throw new Error('this server does not know this host\'s name')
       const live = Array.isArray(event.live) ? event.live.filter((x): x is string => typeof x === 'string') : []
       const t = await pick(taskId, live)
-      params = t.ok ? { deliveryId, sid: t.sid, resume: t.resume } : { deliveryId, declined: t.reason }
+      // A person stopped it (person-stop.ts): the fire stays the leader's, whose queue holds it for them.
+      params = t.ok && t.personStopped ? { deliveryId, declined: 'the user stopped that session' } : t.ok ? { deliveryId, sid: t.sid, resume: t.resume } : { deliveryId, declined: t.reason }
     } catch (err) {
       params = { deliveryId, error: err instanceof Error ? err.message : String(err) }
     }
@@ -118,14 +123,14 @@ export function wireAwayTriggerDelivery(o: {
     request: o.request,
     log: o.log,
     sessionsOfTask: async (taskId) => {
-      const [{ getSessionsForTask, isListableSession }, { hostSessionFlags, inHostCopy }] = await Promise.all([
-        import('../core/session-tracker.js'), import('../core/host-slice.js'),
+      const [{ getSessionsForTask, isListableSession }, { hostSessionFlags, inHostCopy }, { heldByPersonStop }] = await Promise.all([
+        import('../core/session-tracker.js'), import('../core/host-slice.js'), import('../core/sessions/person-stop.js'),
       ])
       const now = Date.now()
       // The sessions the host's copy would hold: recent, not archived, a CLI's.
       return (await getSessionsForTask(taskId)).filter((r) => inHostCopy(r, now)).map((r) => ({
         sid: r.claudeSessionId, host: r.host ?? null, ...(r.lastActiveAt ? { lastActiveAt: r.lastActiveAt } : {}),
-        ...hostSessionFlags(r, isListableSession(r)),
+        ...hostSessionFlags(r, isListableSession(r)), ...(heldByPersonStop(r) ? { personStopped: true } : {}),
       }))
     },
   })

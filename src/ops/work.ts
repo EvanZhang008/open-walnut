@@ -177,6 +177,7 @@ function sendOutcome(body: unknown, args: Record<string, unknown>) {
         + (b.stoppedTarget ? ` ${stoppedTargetAnswerLine(b.stoppedTarget as Parameters<typeof stoppedTargetAnswerLine>[0])}` : '')
       : `Message queued for ${b.targetTaskId || b.taskId || target}${args.force === true ? ' (forced: if it was complete, this reopens it)' : ''}. Accepted for delivery, not a completed reply. Do NOT resend.`
         + (b.resumed === true ? ' Its session was stopped on this host, and was started again with it.' : '')
+        + (typeof b.personStoppedAt === 'string' ? ` The user stopped that session (${b.personStoppedAt}), so it is held there, not read yet: it goes in with the user's next message in it. Until then no reply comes and nothing else wakes it; do not work around the stop.` : '')
         + (waiting ? ` ${waiting}` : '') + (said ? ` ${said}` : '')
         + (b.stoppedTarget ? ` ${stoppedTargetAnswerLine(b.stoppedTarget as Parameters<typeof stoppedTargetAnswerLine>[0])}` : '')
         + (typeof b.targetDeliverable === 'string' && b.targetDeliverable && !args.in_reply_to

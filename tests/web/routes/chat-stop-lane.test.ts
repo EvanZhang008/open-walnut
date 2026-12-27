@@ -98,7 +98,7 @@ describe('chat:stop with a lane session', () => {
     await seedLane(conv.id, 'running')
 
     await callStop({ agentId: 'general', conversationId: conv.id })
-    expect(interrupts).toEqual([{ sessionId: LANE_SID }])
+    expect(interrupts).toEqual([{ sessionId: LANE_SID, stoppedBy: 'person' }])
   })
 
   it("falls back to the agent's ACTIVE conversation when the payload omits one", async () => {
@@ -109,7 +109,7 @@ describe('chat:stop with a lane session', () => {
     await seedLane(active, 'running')
 
     await callStop({})
-    expect(interrupts).toEqual([{ sessionId: LANE_SID }])
+    expect(interrupts).toEqual([{ sessionId: LANE_SID, stoppedBy: 'person' }])
   })
 
   it('does not interrupt a lane belonging to a DIFFERENT conversation', async () => {

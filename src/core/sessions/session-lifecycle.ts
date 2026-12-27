@@ -35,6 +35,7 @@ import { isHostAwayError } from '../hosts/remote-read-error.js';
 import { providerHistoryOptions } from './history-copy-first.js';
 import { keepStoreWork } from '../../lib/kept-work.js';
 import { textMoved, type TextMovedError } from '../text-version.js';
+import { endPersonStop, keepsStopped, markPersonStop, type StoppedBy } from './person-stop.js';
 
 // ── Shared helpers (moved from src/web/routes/sessions.ts) ──────────────────
 
@@ -885,6 +886,8 @@ export async function terminateSession(
   if (judgeOf(sessionId) === 'host') return (await import('./host-judged-controls.js')).terminateOnHost(sessionId, opts);
 
   const { sessionRunner } = await import('../../providers/claude-code-session.js');
+  // Refused below for its crons, nothing is stopped and nothing is marked.
+  const byPerson = opts.by === 'human';
 
   // A durable cron is shared by the whole directory, so it is not deleted when the process terminates.
   if (!opts.force && sessionRunner.isCronArmed?.(sessionId)) {
@@ -897,6 +900,9 @@ export async function terminateSession(
       { code: 'cron_owner' },
     );
   }
+
+  // Marked before anything ends: from here only a person's word starts work in it (person-stop.ts).
+  if (byPerson) await markPersonStop(sessionId, 'person', 'session');
 
   const acpLive = sessionRunner.findAcpSession(sessionId);
   if (acpLive) {
@@ -923,6 +929,8 @@ export async function terminateSession(
     let confirmed = false;
     try {
       const request = await sessionStops.request(sessionId, opts.by);
+      // The host refused it: the session runs on, so nobody's messages wait for a word.
+      if (byPerson && request.state === 'failed') await endPersonStop(sessionId, 'its host refused the stop');
       const { isHostLostStopError } = await import('./host-lost.js');
       const lost = request.state === 'pending' && isHostLostStopError(request.error)
         ? (await getSessionByClaudeId(sessionId))?.hostLost : undefined;
@@ -1010,17 +1018,18 @@ export interface InterruptResult {
 /**
  * Stop the session's running turn and nothing else: no message, no queue drain, and the
  * process stays alive (terminateSession kills it). The runner's SESSION_INTERRUPT handler
- * routes CLI / SDK / ACP. Shared by the phone's /api/v1 route and the cloud control relay.
+ * routes CLI / SDK / ACP, and marks a person's Stop (person-stop.ts) where the session is judged.
+ * Shared by the web's socket and REST routes, the phone's /api/v1 route and the cloud control relay.
  */
-export async function interruptSession(sessionId: string, source: string): Promise<InterruptResult> {
+export async function interruptSession(sessionId: string, source: string, stoppedBy: StoppedBy): Promise<InterruptResult> {
   const { getSessionByClaudeId } = await import('../session-tracker.js');
   const record = await getSessionByClaudeId(sessionId);
   if (!record) throw new SessionControlError('Session not found', 404);
-  log.session.info('session interrupt requested', { sessionId, source });
+  log.session.info('session interrupt requested', { sessionId, source, stoppedBy });
   // A Stop is the person taking the session back: what they lined up for the turn's end
   // waits for their word (Send all / Send now) instead of starting by itself.
-  await (await import('./queue-after-turn.js')).setAsideAfterTurnHolds(sessionId);
-  bus.emit(EventNames.SESSION_INTERRUPT, { sessionId }, ['session-runner'], { source });
+  await (await import('./queue-after-turn.js')).setAsideAfterTurnHolds(sessionId, keepsStopped(stoppedBy));
+  bus.emit(EventNames.SESSION_INTERRUPT, { sessionId, stoppedBy }, ['session-runner'], { source });
   return { status: 'interrupted', sessionId, wasRunning: record.process_status === 'running' };
 }
 
@@ -1198,7 +1207,7 @@ async function connectSessionHostForRetry(record: SessionRecord): Promise<void> 
  *       resumable and clear the error ('resumable'). Nothing is sent.
  *   (4) never initialized OR conversation never persisted → archive + new session.
  */
-export async function retrySession(sessionId: string): Promise<RetryResult> {
+export async function retrySession(sessionId: string, opts: { person?: boolean } = {}): Promise<RetryResult> {
   const { getSessionByClaudeId, updateSessionRecordConditionally, emitSessionStatusChanged } = await import('../session-tracker.js');
   const record = await getSessionByClaudeId(sessionId);
   if (!record) throw new SessionControlError('Session not found', 404);
@@ -1217,6 +1226,9 @@ export async function retrySession(sessionId: string): Promise<RetryResult> {
   if (!record.taskId) {
     throw new SessionControlError('Session has no associated task', 400);
   }
+
+  // A person's Retry is their word after their own Stop (person-stop.ts); an agent's sends nothing then.
+  if (opts.person) await endPersonStop(sessionId, 'a Retry');
 
   // "Prompt is too long": a reconnect cannot help, a compaction can. Retry from any surface (the
   // banner's Compact and resend, the phone, an agent) compacts and resends (context-full-recovery.ts).

@@ -113,6 +113,10 @@ function landed(write: { failed?: boolean }): void {
  * its retry like every record the leader could not apply (offline-handover.ts), never acked without it.
  */
 export async function personMessageDelivered(input: { sessionId: string; taskId?: string; source?: string; at: number; via: string }): Promise<void> {
+  // They spoke to a session they had stopped, by a way this server did not see (person-stop.ts).
+  const { endPersonStop, personStopNow } = await import('./person-stop.js')
+  const stop = await personStopNow(input.sessionId)
+  if (stop && input.at > Date.parse(stop.at)) await endPersonStop(input.sessionId, `a message delivered without this server (${input.via})`)
   const { sessionId, at, via, source = PERSON_DELIVERY_SOURCE } = input
   const { getSessionByClaudeId } = await import('../session-tracker.js')
   const record = await getSessionByClaudeId(sessionId)

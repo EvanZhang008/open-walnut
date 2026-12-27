@@ -195,6 +195,8 @@ export interface SessionSendResult {
   queueDepth?: number;
   /** Present when expect_reply registered a request. */
   requestId?: string;
+  /** A person stopped the target's session at this time (sessions/person-stop.ts): the message is held and goes in with their next words there. */
+  personStoppedAt?: string;
   /** The target stood on an error (sessions/stopped-target.ts): since when, why, and what the send did. */
   stoppedTarget?: import('./stopped-target.js').StoppedSession & {
     outcome: Exclude<import('./stopped-target.js').StoppedPlan['kind'], 'none'>;
@@ -225,6 +227,12 @@ export interface SessionSendResult {
 }
 
 const shortId = (sid: string): string => sid.slice(0, 8);
+
+/** What a send's answer says of a target a person stopped (sessions/person-stop.ts). */
+async function personStoppedAt(sid: string): Promise<{ personStoppedAt?: string }> {
+  const stop = await (await import('./person-stop.js')).personStopNow(sid);
+  return stop ? { personStoppedAt: stop.at } : {};
+}
 
 /**
  * The ask of the user that the target holds open, when the sender stands above it (a lead, VP or
@@ -1360,6 +1368,7 @@ async function performPlainSendOnce(input: SessionSendInput, throttled: { undo?:
     ...(request?.carries?.length ? { handedOn: request.carries } : {}),
     ...(request?.handOnRefused?.length ? { handOnRefused: request.handOnRefused } : {}),
     ...(messageId ? { messageId } : {}),
+    ...(await personStoppedAt(targetSid)),
     ...(await stoppedTargetAnswer(stoppedPlan, request?.id ?? messageId ?? rowId, caller, input.title, !!request).catch(() => ({}))),
   };
 }
@@ -1848,5 +1857,6 @@ async function replyOnce(
     ...(onward ? { answeredFor: onward.chain.map((r) => r.id) } : {}),
     ...(sameAs ? { sameAnswerAs: sameAs } : {}),
     ...(messageId ? { messageId } : {}),
+    ...(await personStoppedAt(originSid)),
   };
 }

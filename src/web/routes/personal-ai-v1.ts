@@ -43,6 +43,7 @@
  * Frozen-contract note: everything here is additive (docs/reference/api-v1.md).
  */
 
+import { routeStopper } from '../../core/sessions/send-sent-by.js'
 import { logRouteError } from './route-error-log.js'
 import { Router, type Request, type Response, type NextFunction } from 'express'
 import { CLOUD_MODE } from '../../constants.js'
@@ -600,7 +601,7 @@ personalAiV1Router.post('/conversations/:id/stop', async (req: Request, res: Res
     let laneInterrupted: string | null = null
     try {
       const { interruptLaneForConversation } = await import('../../core/sessions/personal-ai-lane.js')
-      laneInterrupted = await interruptLaneForConversation(agentId, conversationId)
+      laneInterrupted = await interruptLaneForConversation(agentId, conversationId, routeStopper(req))
     } catch (err) {
       // Never fail the client's stop over the lane half.
       log.web.warn('api-v1 stop: lane interrupt failed', {

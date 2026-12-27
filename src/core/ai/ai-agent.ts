@@ -224,7 +224,7 @@ async function runTurn(call: AgentCall, permissions: AgentPermissions): Promise<
     if (call.oneShot) {
       void retireLane(call.lane, 'ai_run_cancelled').catch(() => undefined)
     } else if (laneSessionId) {
-      bus.emit(EventNames.SESSION_INTERRUPT, { sessionId: laneSessionId }, ['session-runner'], { source: 'ai-run' })
+      bus.emit(EventNames.SESSION_INTERRUPT, { sessionId: laneSessionId, stoppedBy: 'walnut' }, ['session-runner'], { source: 'ai-run' })
     }
   }
   const watch = (sessionId: string) => {

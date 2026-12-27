@@ -50,6 +50,8 @@ export const SESSION_FIELD_OWNER = {
   // session to that host (sessions/session-lifecycle.ts terminateSession), whose stop coordinator
   // keeps it on its own row and fences its own queue with it (session-stop.ts).
   stopRequest: H,
+  // A person's Stop is marked where it is carried out too (sessions/person-stop.ts).
+  personStop: H,
   // The leader's: set by a person (any screen) or by the leader's own hooks.
   // The hints a send carries are planned where the send is made, on the leader (hints/hint-send.ts).
   output_mode_injected: L, hintState: L,

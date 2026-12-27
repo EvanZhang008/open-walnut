@@ -137,7 +137,7 @@ export function drainLaneGate(opts: {
   };
 
   const interrupt = (): void => {
-    bus.emit(EventNames.SESSION_INTERRUPT, { sessionId: sid }, ['session-runner'], { source: 'lane-turn-drain' });
+    bus.emit(EventNames.SESSION_INTERRUPT, { sessionId: sid, stoppedBy: 'walnut' }, ['session-runner'], { source: 'lane-turn-drain' });
   };
   const end = (how: string): void => {
     if (done) return;

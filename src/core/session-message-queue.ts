@@ -34,7 +34,7 @@ import { noteRecentHumanMessage } from './recent-task-touch.js';
 import { log } from '../logging/index.js';
 import { lineUuidFor, noteLineCarries, splitBatchAtUuid } from '../providers/batch-uuid.js';
 import {
-  fateOf, isPhoneMessageId, isTriggerFireMessageId, noteDelivered, setFate, withdrawIn, STOP_PARKED_REASON,
+  fateOf, isPhoneMessageId, isTriggerFireMessageId, noteDelivered, setFate, withdrawIn, PERSON_STOP_REASON, STOP_PARKED_REASON,
   type RelayFate, type WithdrawState,
 } from './relay-fates.js';
 import { parkRow } from './queue-held-spans.js';
@@ -75,6 +75,7 @@ export {
   START_RECOVERY_HELD_REASON, holdForStartRecovery, startRecoveryHeld, sessionsWithStartRecoveryHeld, settleStartRecoveryHeld, removeStartRecoveryRows,
   migrateSessionQueue, rollbackSessionQueueMigration, type SessionQueueMigration,
 } from './session-queue-park.js';
+import { holdForPersonStop } from './session-queue-park.js';
 // The lines that went out (session-queue-lines.ts): rows the CLI took, rows put back unconfirmed.
 export { removeTaken, requeueUnanswered, revertIfQueued, settledLineUuid, unmarkUnwritten } from './session-queue-lines.js';
 
@@ -468,6 +469,14 @@ export async function sendMessageToSession(
   // the deadline shut) takes the marks back; one after it keeps them, the row went in.
   let stored = false;
   try {
+    // A person stopped this session: only a person's words start work in it (sessions/person-stop.ts).
+    // Theirs end that here, before any note or row of this send is decided; any other is held below.
+    const { GO_ON_SOURCES, personStopHolds } = await import('./sessions/person-stop.js');
+    const personStop = await personStopHolds(sessionId, opts?.source);
+    if (personStop && GO_ON_SOURCES.has(opts?.source ?? '')) {
+      log.session.info('person stop: a send that only says go on is not made', { sessionId, source: opts?.source, stoppedAt: personStop.at });
+      throw new SendNoLongerWantedError();
+    }
     // The router's wake passes only inside router/wake.ts's own grant, into a router session.
     const { assertAreaDelivery } = await import('./router/delivery-scope.js');
     const scopedArea = assertAreaDelivery(areaRecord, sessionId, opts?.source, opts?.messageId);
@@ -483,7 +492,9 @@ export async function sendMessageToSession(
     // session reads them at its next step, as it reads his chat. 2026-12-02: his card reply "need to
     // wait after i alignwiht design" was held 936 s while the session wrote code for 15 minutes. A
     // wait he asks for himself comes from his phone's send (source mobile, afterTurn), and is kept.
-    const heldForTurn = !heldForMove && opts?.afterTurn === true && opts?.interrupt !== true && opts?.source !== 'ui' && await holdsForRunningTurn(sessionId)
+    // Its answer to an open prompt, and a move's hold, are another matter: the row goes with those.
+    const heldForStop = personStop && !heldForMove ? PERSON_STOP_REASON : undefined;
+    const heldForTurn = !heldForMove && !heldForStop && opts?.afterTurn === true && opts?.interrupt !== true && opts?.source !== 'ui' && await holdsForRunningTurn(sessionId)
       ? AFTER_TURN_REASON : undefined;
     // A task that moved since its session was told rides a place note on this
     // message, in the same row, so it never costs a turn (sessions/place-notice.ts).
@@ -617,14 +628,14 @@ export async function sendMessageToSession(
     // they go out with it in one line.
     const coldHold = await import('./sessions/cold-hold.js');
     const { waitsWhenCold } = await import('./sessions/wake-policy.js');
-    const mayWait = !opts?.wakeReason && !opts?.interrupt && !opts?.closesPrompt && !heldForMove && !heldForTurn && !scopedArea
+    const mayWait = !opts?.wakeReason && !opts?.interrupt && !opts?.closesPrompt && !heldForMove && !heldForStop && !heldForTurn && !scopedArea
       && !slashCommand && !personWords
       && !opts?.messageId?.startsWith('qm-inbox-') && !opts?.messageId?.startsWith('qm-route-') && waitsWhenCold(framedBody, opts?.source);
     // The hold takes at most COLD_HOLD_MAX_COUNT rows: the one that would be the last goes now, the others in front of it.
     const heldCold = mayWait && await coldHold.sessionIsCold(sessionId) && !(await coldHold.holdIsFull(sessionId)) ? coldHold.COLD_HOLD_REASON : undefined;
     // Not in front of a slash command (it must start its line), nor for a move or a running turn's
     // hold: those rows wait for the next line that goes, or the sweep sends them.
-    const released = heldCold || heldForMove || heldForTurn || bare ? null : await coldHold.releaseColdHolds(sessionId, 'a message that goes now');
+    const released = heldCold || heldForMove || heldForStop || heldForTurn || bare ? null : await coldHold.releaseColdHolds(sessionId, 'a message that goes now');
     opts?.clock?.mark('enqueue.cold');
     let msg: QueuedMessage;
     try {
@@ -643,7 +654,7 @@ export async function sendMessageToSession(
         ...(opts?.source ? { sentAs: { source: opts.source, ...(opts.endsWait ? { endsWait: true as const } : {}) } } : {}),
         ...(opts?.dictation && hisWords ? { dictation: opts.dictation } : {}),
         ...(heldForMove || heldForTurn ? { heldReason: heldForMove ?? heldForTurn } : {}),
-        ...(heldCold ? { heldReason: heldCold, coldSend: { source: opts?.source ?? 'unknown', ...(opts?.endsWait ? { endsWait: true as const } : {}) } } : {}),
+        ...(heldCold || heldForStop ? { heldReason: heldForStop ?? heldCold, coldSend: { source: opts?.source ?? 'unknown', ...(opts?.endsWait ? { endsWait: true as const } : {}) } } : {}),
         ...(opts?.source ? { source: opts.source } : {}), ...(opts?.taskId ? { taskId: opts.taskId } : {}),
         ...(opts?.standIn ? { standIn: opts.standIn } : {}),
         ...(opts?.clock ? { clock: opts.clock } : {}),
@@ -703,16 +714,17 @@ export async function sendMessageToSession(
     // A repeat collapsed onto a row already queued is no hold of this call.
     const holdsRow = heldForTurn !== undefined && msg.status === 'parked' && msg.parkedReason === heldForTurn;
     if (holdsRow) noteAfterTurnHold(sessionId);
-    const holdsCold = heldCold !== undefined && coldHold.isColdHold(msg);
+    const holdsStop = heldForStop !== undefined && coldHold.isPersonStopHold(msg);
+    const holdsCold = holdsStop || (heldCold !== undefined && coldHold.isColdHold(msg));
     const heldShown = holdsCold ? await coldHold.heldViewOf(sessionId, msg.id) : undefined;
     if (holdsCold) {
       coldHold.noteColdHold(sessionId);
-      log.session.info('cold hold: message held for the session\'s next wake', { sessionId, messageId: msg.id, source });
+      log.session.info(holdsStop ? 'person stop: message held until a person speaks to the session' : 'cold hold: message held for the session\'s next wake', { sessionId, messageId: msg.id, source });
     }
     // A row held here is a step of its own in the delivery ledger (sessions/delivery-ledger.ts), so a wait
     // of up to the hold's max (15 minutes) reads as held, and why, not as queued (2026-11-23 audit).
     if (holdsCold || holdsRow) {
-      const why = holdsCold ? `held for the session's next wake (it is cold), at the latest ${heldShown?.heldRetryAt ?? 'within 15 minutes'}` : 'held for the end of the running turn';
+      const why = holdsStop ? 'held: a person stopped the session, and it goes in with their next message' : holdsCold ? `held for the session's next wake (it is cold), at the latest ${heldShown?.heldRetryAt ?? 'within 15 minutes'}` : 'held for the end of the running turn';
       void import('./sessions/delivery-ledger.js').then((l) => l.recordDelivery({ step: 'parked', id: msg.id, sessionId, why, via: 'wait' })).catch(() => {});
     }
 
@@ -799,6 +811,18 @@ function parkAutomatedOnRevoked(queue: QueuedMessage[], host: string | null): vo
 }
 
 /**
+ * A session a person stopped (sessions/person-stop.ts) is handed nothing, whoever asks: a person's
+ * word ends the stop before its row comes here. The last gate, and the one a new way of waking a
+ * session meets without knowing of it.
+ */
+async function personStopped(sessionId: string): Promise<boolean> {
+  return !!(await (await import('./sessions/person-stop.js')).personStopNow(sessionId));
+}
+function parkForPersonStop(queue: QueuedMessage[]): void {
+  for (const m of queue) if (m.status === 'pending') holdForPersonStop(m);
+}
+
+/**
  * Mark the next deliverable run of 'pending' messages for a session as 'processing'.
  * Returns the messages that were marked (the batch to send to Claude).
  * Returns empty array if no pending messages.
@@ -832,6 +856,7 @@ export async function markProcessing(
   // A stopping Demo hands no row to a live write or a cold --resume: the rows stay pending (sessions/demo-admission.ts).
   if (demoAdmissionClosed()) return [];
   const revokedOn = await revokedHostOfSession(sessionId);
+  const stoppedByPerson = await personStopped(sessionId);
   // A session spawned before its default instructions changed learns the changed
   // lines on the first line frozen for it (sessions/instruction-notice.ts). Read before the lock, and
   // only when a fresh row waits to be frozen.
@@ -854,6 +879,7 @@ export async function markProcessing(
     }
     if (queue.length === 0) { delete s.queues[sessionId]; return []; }
     parkAutomatedOnRevoked(queue, revokedOn);
+    if (stoppedByPerson) parkForPersonStop(queue);
     if (stopFence !== undefined) {
       for (const message of queue) {
         if (message.status !== 'pending' || (message.stopFence ?? null) === stopFence) continue;
@@ -966,11 +992,13 @@ export async function markNextProcessing(sessionId: string): Promise<QueuedMessa
   if (demoAdmissionClosed()) return [];
   const routing = await pendingTaskRouting(sessionId);
   const revokedOn = await revokedHostOfSession(sessionId);
+  const stoppedByPerson = await personStopped(sessionId);
   const picked = await mutateStore((s) => {
     if (demoAdmissionClosed()) return null;
     const queue = s.queues[sessionId];
     if (!queue) return null;
     parkAutomatedOnRevoked(queue, revokedOn);
+    if (stoppedByPerson) parkForPersonStop(queue);
     if (queue.some((message) => message.status === 'processing')) return null;
 
     const next = queue.find((message) => message.status === 'pending');

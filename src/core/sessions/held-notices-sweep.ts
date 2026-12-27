@@ -56,6 +56,7 @@ import { isAcpEngine } from '../agents/engine-registry.js';
 import { dropWant, startToolRunning, stopToolRunning, wantTool } from './tool-running.js';
 import { COLD_HOLD_MAX_MS, HOLD_EARLY_MS, HOLD_LAP_MS, RIDER_DROP_AFTER_MS, TELL_AFTER_BASE_MS } from './hold-limits.js';
 import type { SessionRecord } from '../types.js';
+import { personStopNow } from './person-stop.js';
 
 const SWEEP_MS = 10 * 60_000;
 /**
@@ -1026,6 +1027,8 @@ export async function deliverDueQuietNotes(now = Date.now(), early = 0, onCapped
   for (const { sid, oldest } of due) {
     let target = targetName(sid, undefined, undefined);
     try {
+      // A person stopped it: the notes ride their next message, as every held note does (person-stop.ts).
+      if (await personStopNow(sid)) { retryLater(sid, now); continue; }
       // The tells' clock is TELL_AFTER_BASE_MS; when things go is COLD_HOLD_MAX_MS (quietDueAt, QUIET_NOTE_BATCH).
       const out = await lookAtQuiet(sid, now, early, TELL_AFTER_BASE_MS, started < QUIET_DELIVERIES_PER_LAP, (t) => { target = t; });
       failingSince.delete(sid);
