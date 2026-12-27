@@ -47,6 +47,7 @@ import { threadsKeptNow } from '../../src/core/org/threads-kept.js'
 import { replyTagNow } from '../../src/core/org/reply-card-switch.js'
 import { beginQuietTurn, endQuietTurn } from '../../src/core/sessions/quiet-turn.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
+import { status5Of } from '../../src/core/org/thread-status5.js'
 import { cardOf } from '../helpers/reply-card-flow.js'
 import { withAfterPick } from '../helpers/choice-card.js'
 
@@ -73,15 +74,6 @@ async function typeIntoChat(text: string, threadId?: string): Promise<string> {
   await removeProcessed(LEAD_SID, rows.map((r) => r.id))
   expect(await getQueue(LEAD_SID)).toEqual([])
   return rows[0].message
-}
-
-/** The note Walnut sends the session for a decision line it did not write (reply-card-told.ts decisionNote), taken off the queue as the session's next turn takes it. */
-async function takeRefusedNote(thread: string): Promise<void> {
-  await vi.waitFor(async () => { expect(await getQueue(LEAD_SID)).toHaveLength(1) }, { timeout: 20_000, interval: 300 })
-  const rows = await markNextProcessing(LEAD_SID)
-  expect(rows[0].message).toContain('outcome="card-line-late"')
-  expect(rows[0].message).toContain(`the decision on ${thread} was not put to him`)
-  await removeProcessed(LEAD_SID, rows.map((r) => r.id))
 }
 
 let seq = 0
@@ -197,7 +189,8 @@ describe('a reply is its thread\'s reply', () => {
 
   // 2026-11-29, real use: two cards showed him their question twice and nothing else. A decision
   // line with no words of its own had written its question over the full words the thread had.
-  it('a decision line with no words about it is never put to him over an earlier result or over nothing; with them it is', async () => {
+  // 2026-12-26: such a decision is put to him (turned away, he never saw it), beside those words, never over them.
+  it('a decision line with no words about it is put to him with its choices, and the earlier result stays his to read; with words they stand under it', async () => {
     const first = await typeIntoChat('What about a water butt by the shed?')
     const butt = await filedUnder(first)
     const full = 'A 200 litre butt fits by the shed door and fills from its gutter; the oak one lasts longer and costs 40 more than the plastic one.'
@@ -209,12 +202,11 @@ describe('a reply is its thread\'s reply', () => {
     const line = `<walnut-card thread="${butt}" state="needs" ask="Oak or plastic for the water butt?" options="Buy the plastic butt; Buy the oak butt" kind="spending" why="The oak one costs 40 more than the budget he set"/>`
     // A reply of lines only: no words stand above the decision.
     await turn(second, `<walnut-card thread="${order}" state="working" title="Order the water butt"/>\n${line}`)
-    // The turn's end was read (the other line's title is written), so the line had its chance.
-    await vi.waitFor(async () => { expect((await threadOf(order)).title).toBe('Order the water butt') }, { timeout: 20_000, interval: 300 })
-    await new Promise((r) => setTimeout(r, 1500))
-    // Not put to him: what the thread says is its earlier result, not this decision's background. Nothing changed.
-    expect(await threadOf(butt)).toMatchObject({ state: 'answered', reply: full })
-    await takeRefusedNote(butt)
+    await vi.waitFor(async () => { expect(await threadOf(butt)).toMatchObject({ state: 'needs', ask: 'Oak or plastic for the water butt?', options: [{ label: 'Buy the plastic butt' }, { label: 'Buy the oak butt' }] }) }, { timeout: 20_000, interval: 300 })
+    // Two messages on the card, each with its own word: the result he has not read, whole, and the decision.
+    const t = await threadOf(butt), of = status5Of(t, Date.now()).messages
+    expect(t.messages.flatMap((m) => m.replies ?? []).map((x) => [x.text, of[x.id!]])).toEqual([[full, 'read'], ['Oak or plastic for the water butt?', 'decide']])
+    expect(await getQueue(LEAD_SID), 'nothing was refused').toHaveLength(0)
     // The same decision with what it is about: put to him, those words under the question.
     const SUMMARY = 'The oak butt lasts longer and costs 40 more than the plastic one; both fit by the shed door.'
     const again = await typeIntoChat('So which one do I pick?')
@@ -226,11 +218,8 @@ describe('a reply is its thread\'s reply', () => {
     const lid = await filedUnder(third)
     expect(lid).not.toBe(butt)
     await turn(third, `<walnut-card thread="${lid}" state="needs" title="Butt lid" ask="A hinged lid or a loose one?" options="Buy the hinged lid; Buy the loose lid" kind="spending" why="The hinged lid costs 15 more than he set"/>`)
-    await new Promise((r) => setTimeout(r, 1500))
-    const after = await threadOf(lid)
-    expect(after.state).not.toBe('needs')
-    expect(after.reply ?? '').not.toContain('A hinged lid or a loose one?')
-    await takeRefusedNote(lid)
+    await vi.waitFor(async () => { expect(await threadOf(lid)).toMatchObject({ state: 'needs', ask: 'A hinged lid or a loose one?', options: [{ label: 'Buy the hinged lid' }, { label: 'Buy the loose lid' }] }) }, { timeout: 20_000, interval: 300 })
+    expect(await getQueue(LEAD_SID), 'nothing was refused').toHaveLength(0)
   }, 90_000)
 
   it('the session\'s merge call joins his new message to the thread it belongs to', async () => {
