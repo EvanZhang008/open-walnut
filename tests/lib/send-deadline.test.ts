@@ -142,6 +142,7 @@ describe('a dropped send takes its marks back', () => {
     expect(workerToldLead('worker', 'lead')).toBe(false);
     noteSent('worker', 'lead', 3_000);
     const stale = noteSent('worker', 'lead', 3_500);
+    noteSent('lead', 'worker', 3_700);
     noteSent('worker', 'lead', 4_000);
     stale(); // a later stamp came since: kept
     expect(workerToldLead('worker', 'lead')).toBe(true);

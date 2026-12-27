@@ -320,6 +320,8 @@ describe('the hub CLI (src/commands/tools.ts)', () => {
       [['call', 'search', '@/nope/acme-args.json'], 'args_file', 1],
       [['call', 'search', '--nope', 'x'], 'usage_error', 1],
       [['call', 'no_such_op', '{}'], 'unknown_op', 1],
+      // Words that look like a cut price are no error of their own: the op is what is wrong.
+      [['call', 'no_such_op', '{"text":"tea .99"}'], 'unknown_op', 1],
       [['call', 'no_such_op', '--q', 'x'], 'unknown_op', 1],
     ]
     for (const [argv, code, exit] of cases) {

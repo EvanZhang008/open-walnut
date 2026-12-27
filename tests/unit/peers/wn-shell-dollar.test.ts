@@ -124,12 +124,15 @@ describe('the CLI (wn-cli.ts) sends the text it was given', () => {
     return { ...r, received: gw.received() };
   }
 
-  it('a payload from a file or stdin arrives as written', async () => {
+  it('words that look like a cut price arrive as written, from a file and typed on the command line', async () => {
     const file = path.join(dir, 'args.json');
     fs.writeFileSync(file, JSON.stringify({ to: 't_9f3a', title: 'Tea', text: 'oolong .99' }));
     const r = await call('/bin/sh', `tools call task_send @${file}`);
     expect(r.code, r.err).toBe(0);
     expect(r.received).toContain('oolong .99');
+    const typed = await call('/bin/sh', `tools call task_send '{"to":"t_9f3a","title":"Ratio","text":"the ratio is .99 now"}'`);
+    expect(typed.code, typed.err).toBe(0);
+    expect(typed.received).toContain('ratio is .99');
   }, 120_000);
 
   it.each(shells)('%s, single quotes or a quoted heredoc: the amount arrives whole', async (shell) => {
