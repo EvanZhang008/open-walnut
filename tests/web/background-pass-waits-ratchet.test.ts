@@ -34,7 +34,7 @@ const TIMER_READS: Record<string, { count: number; why: string }> = {
   'web/src/components/actions/SessionActionStrip.tsx': { count: 1, why: 'the room the row above the chat left, taken away 150 ms after his scroll stopped, once, and only while such room is kept' },
   'web/src/hooks/useMenuPlacement.ts': { count: 1, why: 'an open menu placed again once its lost anchor had time to come back' },
   'web/src/hooks/useThreadMarks.ts': { count: 1, why: 'a chat\'s first passage marks, in the task after its rows mount' },
-  'web/src/components/sessions/jump-landing.ts': { count: 1, why: 'a jump he pressed for: where what it goes to stands, once, 150 ms after its scroll stopped; any later act of his ends it first' },
+  'web/src/components/sessions/jump-landing.ts': { count: 2, why: 'a jump he pressed for: where what it goes to stands, once, 150 ms after its scroll stopped; any later act of his ends it first, a mouse press at the end of its own task' },
   'web/src/hooks/useThreadLanding.ts': { count: 1, why: 'the landing place saved 300 ms after his scroll stopped' },
   'web/src/hooks/useArmAfterAppear.ts': { count: 1, why: 'a card\'s control armed once its row stops moving (100 ms checks for the card\'s life, phone layout only)' },
   'web/src/utils/composer-caret-keep.ts': { count: 1, why: 'the caret\'s place after his own send, one task after the reply box lost the focus on a page with a frame: only then does the page say the frame has it, and a later answer would send his next keys nowhere' },

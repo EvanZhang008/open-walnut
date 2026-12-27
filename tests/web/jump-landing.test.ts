@@ -11,7 +11,7 @@ import { READER_SCROLL_EVENT } from '../../web/src/components/sessions/phone-ses
 import { pinBottomWhileLoading } from '../../web/src/components/sessions/load-bottom-pin'
 
 /** What the page hears of every press and key, as the module listens to it from the start. */
-const told: Record<string, (e: { isTrusted: boolean; timeStamp: number }) => void> = {}
+const told: Record<string, (e: { isTrusted: boolean; timeStamp: number; target?: EventTarget }) => void> = {}
 vi.stubGlobal('window', { addEventListener: (type: string, f: (typeof told)[string]) => { told[type] = f } })
 const { JUMP_QUIET_MS, passageBy, rowBy, startJump, tellJump } = await import('../../web/src/components/sessions/jump-landing')
 vi.unstubAllGlobals()
@@ -199,6 +199,60 @@ describe('any act of his ends it', () => {
     expect(jump.wanted(), 'the press that asked for it, still being told').toBe(true)
     late('keydown', pressed + 450)
     expect(jump.wanted()).toBe(false)
+  })
+})
+
+// 2026-12-27: a list that asks for a jump shuts on the first click, so the second of a double click fell on the chat and was
+// taken for an act of his: Back stopped on its way, some 5,000 to 75,000 px short, 10 times of 10, and was gone from the list.
+describe('the second click of the double click that asked for it', () => {
+  const chatText = new EventTarget()
+  /** An event of the mouse after the press that asked for the jump, on `target`, heard by the page first. */
+  const mouse = (type: string, detail: number, target: EventTarget = chatText) => {
+    const e = new Event(type, { cancelable: true })
+    for (const [k, value] of Object.entries({ timeStamp: performance.now(), detail, target, pointerType: 'mouse' })) Object.defineProperty(e, k, { value })
+    page.dispatchEvent(e)
+    return e
+  }
+  const onItsWay = () => {
+    const back = new EventTarget()
+    told.click!({ isTrusted: true, timeStamp: performance.now(), target: back })
+    const c = chat()
+    const jump = startJump(c.box, () => false, missing)
+    jump.go(c.aim, 'smooth')
+    scrollTo(c.box, 7_000)
+    vi.advanceTimersByTime(20)
+    return { ...c, jump, back }
+  }
+
+  it('is no act of his: the jump goes on, and what came under the pointer is not pressed', () => {
+    const { jump, writes } = onItsWay()
+    mouse('pointerdown', 0)
+    expect(mouse('mousedown', 2).defaultPrevented, 'no word selected').toBe(true)
+    vi.advanceTimersByTime(20)
+    expect(mouse('click', 2).defaultPrevented).toBe(true)
+    expect(jump.wanted()).toBe(true)
+    expect(writes).toHaveLength(1)
+    expect(mouse('click', 2).defaultPrevented, 'that one click only').toBe(false)
+  })
+
+  it('on what he pressed first it is that one\'s own to act on', () => {
+    const { jump, back } = onItsWay()
+    mouse('pointerdown', 0, back)
+    expect(mouse('mousedown', 2, back).defaultPrevented).toBe(false)
+    expect(mouse('click', 2, back).defaultPrevented).toBe(false)
+    expect(jump.wanted()).toBe(true)
+  })
+
+  it('a click that begins anew ends the jump, and so does a press the page is told of in no other way', () => {
+    const anew = onItsWay()
+    mouse('pointerdown', 0)
+    expect(mouse('mousedown', 1).defaultPrevented).toBe(false)
+    expect(anew.jump.wanted()).toBe(false)
+    expect(anew.writes.slice(1)).toEqual([{ top: 7_000, behavior: 'instant' }])
+    const prevented = onItsWay()
+    mouse('pointerdown', 0)
+    vi.advanceTimersByTime(1)
+    expect(prevented.jump.wanted()).toBe(false)
   })
 })
 

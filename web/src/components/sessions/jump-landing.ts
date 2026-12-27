@@ -11,7 +11,8 @@
  * a pin on a message still to load took him away from the one he had pressed since). "From the press on" is by when he
  * pressed, not by when the page got to it (`pressToldAt`): a page busy for a second with his press tells it a key of his
  * late, and that key came after the press (2026-12-27: the chat still went 9,428 px). A chat that is not on screen yet
- * (under the Threads on a phone) is waited for by the jump too (`whenDrawn`).
+ * (under the Threads on a phone) is waited for by the jump too (`whenDrawn`). The second click of a double click is no act
+ * of its own but the rest of the press that asked for the jump (`onMouseDown`).
  *
  * The jump scrolls smoothly, over tens of thousands of px in a long chat, and any write of the box's
  * offset on the way stops it there: rows that a pass already on its way draws above (the render
@@ -44,9 +45,11 @@ const FINISH_WRITES = 4;
 
 /** When he made the press or key the page was told of last. */
 let toldAt: number | null = null;
+/** What it was on. */
+let toldOn: EventTarget | null = null;
 if (typeof window !== 'undefined') {
   // His own only: a click the page makes itself is stamped when it is made, late.
-  const told = (e: Event) => { if (e.isTrusted) toldAt = inputPressedAt(e); };
+  const told = (e: Event) => { if (e.isTrusted) { toldAt = inputPressedAt(e); toldOn = e.target; } };
   for (const t of ['pointerdown', 'click', 'keydown']) window.addEventListener(t, told, { capture: true, passive: true });
 }
 /** When he made the press a jump begun now answers: the last one told, for whoever asks for the jump is called from it. */
@@ -107,12 +110,14 @@ export interface JumpLanding {
  */
 export function startJump(box: HTMLElement, gone: () => boolean, missing: (why: RowMissing) => void): JumpLanding {
   const pressedAt = pressToldAt();
+  const pressedOn = toldOn;
   let over = false;
   /** On its way, until the box is still. */
   let moving = false;
   let taken = false;
   let aim: JumpAim | null = null;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let mousePress: ReturnType<typeof setTimeout> | undefined;
 
   /** As far as the box can go. */
   const short = (): number => {
@@ -123,9 +128,11 @@ export function startJump(box: HTMLElement, gone: () => boolean, missing: (why: 
     if (over) return;
     over = true;
     clearTimeout(timer);
+    clearTimeout(mousePress);
     box.removeEventListener('scroll', onScroll);
     offBox();
     document.removeEventListener('pointerdown', onAct, true);
+    document.removeEventListener('mousedown', onMouseDown, true);
     document.removeEventListener('keydown', onAct, true);
     // A scroll to where the box is ends the smooth one under way, in every engine.
     if (moving) box.scrollTo({ top: box.scrollTop, behavior: 'instant' });
@@ -155,9 +162,29 @@ export function startJump(box: HTMLElement, gone: () => boolean, missing: (why: 
   };
   const onScroll = () => { if (moving) { clearTimeout(timer); timer = setTimeout(look, JUMP_QUIET_MS); } };
   // The press or key that asked for the jump is still being told (a listener added now can hear it).
-  const onAct = (e: Event) => { if (inputPressedAt(e) > pressedAt) end(); };
+  const onAct = (e: Event) => {
+    if (inputPressedAt(e) <= pressedAt) return;
+    // Which click of a double click it is, only the mousedown says: it comes in this same task, or never (a press that
+    // something prevented), and then this was an act of his.
+    if (e.type === 'pointerdown' && (e as PointerEvent).pointerType === 'mouse') { clearTimeout(mousePress); mousePress = setTimeout(end); return; }
+    end();
+  };
+  // A list that asks for a jump shuts on the press, so the second click of a double click lands on the chat, which has
+  // left by then: the jump stopped wherever it had come to (2026-12-27). The browser counts the clicks (`detail`), by
+  // the system's own setting of how soon and how near makes a double click. A first click is always an act of his, so
+  // a later one met here goes on from the press that asked for the jump.
+  const onMouseDown = (e: MouseEvent) => {
+    if (inputPressedAt(e) <= pressedAt) return;
+    if (e.detail < 2) { end(); return; }
+    clearTimeout(mousePress);
+    // It was not meant for what has come under the pointer since: no word is selected there, and nothing pressed.
+    if (e.target === pressedOn) return;
+    e.preventDefault();
+    document.addEventListener('click', (click) => { if (click.detail >= 2) { click.preventDefault(); click.stopPropagation(); } }, { capture: true, once: true });
+  };
   const offBox = onReaderInput(box, onAct);
   document.addEventListener('pointerdown', onAct, true);
+  document.addEventListener('mousedown', onMouseDown, true);
   document.addEventListener('keydown', onAct, true);
   box.addEventListener('scroll', onScroll, { passive: true });
 

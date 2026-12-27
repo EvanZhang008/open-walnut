@@ -162,6 +162,68 @@ test.describe('Outline over a lazy tail', () => {
     }, was!), { timeout: 20_000 }).toBeLessThanOrEqual(2)
   })
 
+  // The outline shuts on the first click of a double click, so the second lands on the chat, on its way by then. It was taken
+  // for the reader's own act, which ends a jump: the chat stood wherever it had come to, with no Back to press again.
+  test('a double click on Back, and on a row, goes where one click goes; a click of its own stops the chat', async ({ page, request }) => {
+    const res = await request.patch(`/api/sessions/${SESSION_ID}`, {
+      data: { pinned_messages: [120, 200].map((n) => ({ msgId: replyUuid(n), role: 'assistant', label: `outline filler reply ${n}`, pinnedAt: new Date().toISOString() })) },
+    })
+    expect(res.ok(), await res.text()).toBe(true)
+    await page.goto('/')
+    const panel = await openSession(page)
+    const history = panel.locator('.session-history')
+    const toc = panel.locator('.session-toc')
+    await history.hover()
+    await page.mouse.wheel(0, -1_500)
+    await openOutline(toc)
+    await atRest(history)
+    const back = toc.locator('.session-toc-back')
+    const row = (n: number) => toc.locator('.session-toc-row', { hasText: `outline filler reply ${n}` }).locator('.session-toc-item')
+    const top = (id: string) => history.evaluate((el, id) => el.querySelector(`[data-message-id="${id}"]`)!.getBoundingClientRect().top - el.getBoundingClientRect().top, id)
+    const first = await history.evaluate((el) => [...el.querySelectorAll<HTMLElement>('[data-message-id]')].find((r) => r.getBoundingClientRect().top > el.getBoundingClientRect().top)!.dataset.messageId!)
+    const was = await top(first)
+    /** Presses `on`, waits until the chat is on its way, and presses the same spot again: as click `count` of one double click. */
+    const twice = async (on: Locator, count: number) => {
+      await openOutline(toc)
+      const at = (await on.boundingBox())!
+      await page.mouse.move(at.x + at.width / 2, at.y + at.height / 2)
+      const from = await history.evaluate((el) => {
+        const box = el as HTMLElement
+        delete box.dataset.under
+        document.addEventListener('mousedown', () => document.addEventListener('mousedown', (e) => { box.dataset.under = String(box.contains(e.target as Node) && !(e.target as Element).closest('.session-toc')) }, { capture: true, once: true }), { capture: true, once: true })
+        return el.scrollTop
+      })
+      await page.mouse.down()
+      await page.mouse.up()
+      await history.evaluate((el, from) => new Promise<void>((on) => { const look = () => { if (Math.abs(el.scrollTop - from) > 200) on(); else requestAnimationFrame(look) }; look() }), from)
+      await page.mouse.down({ clickCount: count })
+      await page.mouse.up({ clickCount: count })
+      await expect(history, 'the second click was on the chat itself').toHaveAttribute('data-under', 'true')
+      await atRest(history)
+    }
+
+    await openOutline(toc)
+    await row(120).click()
+    await atRest(history)
+    await twice(back, 2)
+    expect(Math.abs(await top(first) - was), 'Back').toBeLessThanOrEqual(2)
+    expect(await page.evaluate(() => getSelection()!.toString()), 'no word of the chat is selected').toBe('')
+
+    await twice(row(120), 2)
+    await expect(history.locator(`[data-message-id="${replyUuid(120)}"]`)).toBeInViewport()
+    await openOutline(toc)
+    await back.click()
+    await atRest(history)
+    expect(Math.abs(await top(first) - was), 'Back from a row he clicked twice').toBeLessThanOrEqual(2)
+
+    // Two clicks the system does not take for one double click: the second is his own act.
+    await openOutline(toc)
+    await row(120).click()
+    await atRest(history)
+    await twice(back, 1)
+    expect(Math.abs(await top(first) - was), 'stopped on its way').toBeGreaterThan(200)
+  })
+
   // Tool calls have no message id, so a screen full of them gave Back nothing to go to: the button
   // showed, and its press moved nothing. Then, with words before the calls, it went to the words, and
   // from a turn still running to the person's last question.
