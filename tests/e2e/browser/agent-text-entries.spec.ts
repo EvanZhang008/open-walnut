@@ -261,6 +261,9 @@ test('Needs you row: its ask opens the file by pointer and Enter, and the row ne
   await click(page, link)
   await expectImage(page)
   await closeFile(page)
+  // As after every other close here: a drag begun the moment the viewer went stopped at its first letter
+  // on the nightly's fast machine (three nights, 2026-12-26 and 27), before a person's hand could start one.
+  await rowUntouched(page, card, sids.needs)
   const acrossLink = await line.evaluate((el) => {
     const words = el.ownerDocument.createTreeWalker(el, NodeFilter.SHOW_TEXT).nextNode()!
     const range = el.ownerDocument.createRange()
