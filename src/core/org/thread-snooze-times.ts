@@ -117,9 +117,9 @@ export function snoozeRaisedNote(t: OrgThread, asked: string | undefined, by: st
     ? `A snooze you set lasts at least ${SNOOZE_MIN_MS / 60_000} minutes, for each one is a turn of yours: you are woken at ${s.until}.` : undefined;
 }
 
-/** What the session is told when the thread it gave a time is one he put aside himself, whose time stands (threads-model.ts hisSnoozeRuns), or none. Pure. */
+/** What the session is told when the thread it gave a time is one he put aside himself, whose time stands (threads-model.ts hisSnoozeRuns), or none (one this write set on his words has its own: snooze-said.ts). Pure. */
 export function hisSnoozeNote(t: OrgThread, asked: string | undefined, by: string): string | undefined {
-  if (asked === undefined || by === 'human' || !hisSnoozeRuns(t, t.updatedAt)) return undefined;
+  if (asked === undefined || by === 'human' || !hisSnoozeRuns(t, t.updatedAt) || (t.snoozed!.wordsAt && t.snoozed!.at === t.updatedAt)) return undefined;
   return `He put this thread aside himself until ${t.snoozed!.until}: that stands, and you are woken then.`;
 }
 

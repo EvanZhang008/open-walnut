@@ -54,7 +54,14 @@ function aboutOn(file: ThreadsFile, threadId: string, words: string, decision?: 
 }
 
 /** How long his chats may take to be read for his words, all together: a host that hangs must not hold a turn's end, and a call (10 s, ops/executor.ts) is answered well inside its limit. */
-const CHAT_READ_MS = 5_000;
+export const CHAT_READ_MS = 5_000;
+
+/** Why `words` were found in no message of his (`unread`: his chat could not be read). Pure. */
+export const notHisWords = (words: string, unread: boolean): string => {
+  const quoted = JSON.stringify(words.slice(0, 60));
+  if (unread) return `his chat could not be read just now to find ${quoted}: give it again in your next reply`;
+  return mustBeWhole(words) ? `no message of his says just ${JSON.stringify(words)}, and a quote under 6 letters must be all he wrote: quote the whole message` : `no message of his says ${quoted}: quote one message of his, exactly`;
+};
 
 const sameWords = (a: string, b: string): boolean => quotesHim(a, b) && quotesHim(b, a);
 
@@ -71,10 +78,8 @@ export async function answerSaid(taskId: string, threadId: string, words: string
   const found = await Promise.all([...new Set([taskId, o.writer])].map((task) => hisWordsOn(task, words, first.w.at, until)));
   const his = found.find((x): x is HisWords => !!x && x !== 'unread' && x.at > first.w.at), unread = found.includes('unread'), early = found.some((x) => !!x && x !== 'unread');
   const stands = first.was ? 'his answer there stands' : `${threadId} still asks him`;
-  if (!his) return { why: unread ? `his chat could not be read just now to find ${JSON.stringify(words.slice(0, 60))}: give it again in your next reply; ${stands}`
-    : early ? `he wrote those words before ${first.was ? 'his answer there' : 'it was asked, so they answer another question'}: quote what he wrote after it; ${stands}`
-      : mustBeWhole(words) ? `no message of his says just ${JSON.stringify(words)}, and a quote under 6 letters must be all he wrote: quote the whole message; ${stands}`
-        : `no message of his says ${JSON.stringify(words.slice(0, 60))}: quote one message of his, exactly; ${stands}` };
+  if (!his) return { why: !unread && early ? `he wrote those words before ${first.was ? 'his answer there' : 'it was asked, so they answer another question'}: quote what he wrote after it; ${stands}`
+    : `${notHisWords(words, unread)}; ${stands}` };
   const late = (): Unended | null => (Date.now() < by ? null : { why: `this call ran out of time before it was written: give it again; ${stands}` });
   const tooLate = late();
   if (tooLate) return tooLate;

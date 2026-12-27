@@ -95,6 +95,7 @@ import { nodeThreadsView } from '../../core/org/node-view.js'
 import { inItsTree, inTheirTree, layerFields } from '../../core/org/thread-layers-served.js'
 import { opTurn, writtenByTurn } from '../../core/org/turn-wrote.js'
 import { hisSnoozeNote, snoozeRaisedNote } from '../../core/org/thread-snooze-times.js'
+import { snoozeSaid, snoozeStandsNote } from '../../core/org/snooze-said.js'
 import { waitNote } from '../../core/org/thread-wait-time.js'
 import { resolveThreadAnswers } from '../../core/org/thread-answers.js'
 import { answerReplacedInRequests } from '../../core/org/thread-answer-replaced.js'
@@ -1133,6 +1134,14 @@ orgThreadsV1Router.patch('/tasks/:id/threads/:thread', leaderOnly, route(async (
   // user_words with no close, merge or read of his: they answer the decision that waits here (core/org/answer-said.ts). Refused, nothing of the call
   // is written; where none waits, all else of it is, and the answer says so: no words of the agent's are lost over one field too many.
   let unasked: string | undefined
+  // With a snooze they say until when, and answer nothing: the snooze is then his own (core/org/snooze-said.ts).
+  let snoozeSaidAt: string | undefined
+  if (by.startsWith('task:') && !mergeInto && patch.user_words && patch.snooze?.trim() && !WORDS_FOR_OTHER.some((k) => k !== 'covers' && patch[k] !== undefined)) {
+    const { user_words: when, decision: which } = patch
+    if (which !== undefined && which !== 'same' && which !== 'new') throw new ThreadError('bad_input', 400, 'user_words with snooze say until when he waits, and answer no decision: leave decision out, or send his answer in a call of its own.')
+    delete patch.user_words
+    if (was) snoozeSaidAt = await snoozeSaid(was, when, [there?.node ?? task.id, task.id])
+  }
   if (by.startsWith('task:') && !mergeInto && patch.user_words && !WORDS_FOR_OTHER.some((k) => patch[k] !== undefined)) {
     const { user_words: hisAnswer, decision: which } = patch
     delete patch.user_words
@@ -1153,7 +1162,7 @@ orgThreadsV1Router.patch('/tasks/:id/threads/:thread', leaderOnly, route(async (
     if (titleOnly) thread = await writeRequestCalls(...titledAt)
     else if (snoozeOnly) thread = await itemsDoor!.writeItemStamps(there.node, snoozes!)
     else if (!thread) {
-      const write = () => patchThread(there.node, id, patch, by, source, { author: true, told, gapOut: gaps, hisWords, ...items })
+      const write = () => patchThread(there.node, id, patch, by, source, { author: true, told, gapOut: gaps, hisWords, ...(snoozeSaidAt ? { snoozeSaidAt } : {}), ...items })
       thread = await writtenByTurn(opTurn(source, 'thread_update', req.headers['x-walnut-op-id']), write)
       if (snoozes) itemsDoor!.heldOrRefused(thread, snoozes)
       await noteNodeHandOff(task.id, by, was, patch, thread)
@@ -1164,13 +1173,13 @@ orgThreadsV1Router.patch('/tasks/:id/threads/:thread', leaderOnly, route(async (
     log.task.info('org thread updated on its owner', { taskId: task.id, owner: there.node, threadId: id, by, fields: Object.keys(patch), snoozed: snoozes?.replies.length, titled: titles?.length })
     // Still a result carried here: its card keeps `carries` (its Acknowledge), as the list reads it.
     const carries = (await nodeThreadsView(task.id, { reader: 'web' })).carried.find((c) => c.thread.id === id)?.carries
-     res.json({ task_id: task.id, thread: { ...await poppedOne({ node: there.node, thread: await projected(there.node, thread) }), ...(carries ? { carries } : {}) }, ...cardNote(unasked, snoozeRaisedNote(thread, patch.snooze, by), hisSnoozeNote(thread, patch.snooze, by), waitNote(thread, patch, by)), ...(snoozeOnly || titleOnly ? {} : await cardRead(there.node, thread)), ...titlesDone, ...(heard.skipped?.length ? { skipped: heard.skipped } : {}), ...(await updateToFix(by, patch, thread, gaps)), ...(await otherAsks(there.node, by, patch.state === 'needs', thread, patch)) })
+     res.json({ task_id: task.id, thread: { ...await poppedOne({ node: there.node, thread: await projected(there.node, thread) }), ...(carries ? { carries } : {}) }, ...cardNote(unasked, snoozeRaisedNote(thread, patch.snooze, by), hisSnoozeNote(thread, patch.snooze, by), snoozeStandsNote(thread, patch, by), waitNote(thread, patch, by)), ...(snoozeOnly || titleOnly ? {} : await cardRead(there.node, thread)), ...titlesDone, ...(heard.skipped?.length ? { skipped: heard.skipped } : {}), ...(await updateToFix(by, patch, thread, gaps)), ...(await otherAsks(there.node, by, patch.state === 'needs', thread, patch)) })
     return
   }
   if (snoozeOnly) thread = await itemsDoor!.writeItemStamps(task.id, snoozes!)
   else if (Object.keys(patch).length) {
     // reply_turn_threads: the calling session's turn is linked to what it wrote (core/org/turn-wrote.ts).
-    const write = () => patchThread(task.id, id, patch, by, source, { author: true, told, gapOut: gaps, ...items })
+    const write = () => patchThread(task.id, id, patch, by, source, { author: true, told, gapOut: gaps, ...(snoozeSaidAt ? { snoozeSaidAt } : {}), ...items })
     thread = await writtenByTurn(opTurn(source, 'thread_update', req.headers['x-walnut-op-id']), write)
     if (snoozes) itemsDoor!.heldOrRefused(thread, snoozes)
     await noteNodeHandOff(task.id, by, was, patch, thread)
@@ -1214,7 +1223,7 @@ orgThreadsV1Router.patch('/tasks/:id/threads/:thread', leaderOnly, route(async (
   if (!thread) throw new RouteError(400, 'bad_request', 'Nothing to change: pass title, ask, ask_owner, state, reply, latest, description, options, tasks, add_tasks, known, ack_answer, ack_answers, ack_replies, close, reopen, snooze, snooze_replies, watch, watch_at, request or merge_into.')
   log.task.info('org thread updated', { taskId: task.id, threadId: id, by, fields: Object.keys(patch), mergeInto, mergedOn: mergedOn?.task, snoozed: snoozes?.replies.length, titled: titles?.length })
   // Additive: `merged_on` names the task holding the merged thread when it is not this one.
-  res.json({ task_id: task.id, thread: await projected(mergedOn?.task ?? task.id, thread), ...(merged ? { merged } : {}), ...(mergedOn ? { merged_on: mergedOn } : {}), ...cardNote(unasked, leftUnsaid, snoozeRaisedNote(thread, patch.snooze, by), hisSnoozeNote(thread, patch.snooze, by), merged ? undefined : waitNote(thread, patch, by), merged ? undefined : await askedBeside(req, task, by, patch, thread)), ...(merged || snoozeOnly || titleOnly ? {} : await cardRead(task.id, thread)), ...titlesDone, ...(heard.skipped?.length ? { skipped: heard.skipped } : {}), ...(await updateToFix(by, patch, thread, gaps)), ...(await otherAsks(task.id, by, patch.state === 'needs', thread, patch)) })
+  res.json({ task_id: task.id, thread: await projected(mergedOn?.task ?? task.id, thread), ...(merged ? { merged } : {}), ...(mergedOn ? { merged_on: mergedOn } : {}), ...cardNote(unasked, leftUnsaid, snoozeRaisedNote(thread, patch.snooze, by), hisSnoozeNote(thread, patch.snooze, by), snoozeStandsNote(thread, patch, by), merged ? undefined : waitNote(thread, patch, by), merged ? undefined : await askedBeside(req, task, by, patch, thread)), ...(merged || snoozeOnly || titleOnly ? {} : await cardRead(task.id, thread)), ...titlesDone, ...(heard.skipped?.length ? { skipped: heard.skipped } : {}), ...(await updateToFix(by, patch, thread, gaps)), ...(await otherAsks(task.id, by, patch.state === 'needs', thread, patch)) })
 }))
 
 orgThreadsV1Router.post('/tasks/:id/threads/:thread/split', leaderOnly, route(async (req, res) => {

@@ -3051,6 +3051,10 @@ unread stayed under Waiting with nobody told.
   neither the task's question on the card nor a decision a write left open. The card Walnut opens for a task's question waits
   on him, so it gets no default wait, and one given before ends with nobody woken. (Such a card is stored `pending`: Walnut's
   4 h wait hid the question a minute after it was asked, and a longer one followed each that ended.)
+- **His words are his own snooze too** (`snooze-said.ts`, 2026-12-27): he wrote "wait for Monday to review it", and the agent's
+  snooze left the card under Needs you. `thread_update` with `snooze` and `user_words` stores the snooze as his press does (`by`
+  human, `wordsAt` when he wrote them), once Walnut has found the words in a message of his of the last 24 hours. They answer no
+  decision, and the same words put a card aside once. Without them the answer says that the card stays, and how it would go.
 - **Once**: `snoozed.ended` is written on the snooze before the note goes (`pending` until it went, tried
   again after 10 minutes, with the same note and id: the queue takes an id once); a new snooze has none.
   Several due for one session are one note. It wakes a parked task for one turn: when that turn changed nothing on

@@ -1611,7 +1611,7 @@ export function patchRewordsAsk(cur: Pick<OrgThread, 'state' | 'closed' | 'ask' 
 
 /** updateThread's options. `answered`: the write comes with the answer to his words, a card line whose reply part is filed under them at the turn's end (reply-card-decision.ts). `noteMade`: words that do not fit in this summary, to be a message of their own (thread-merge-left.ts leftWrite); no other note is made. */
 /** `turnAt`: the end of the turn whose line this is (closeAskOf). */
-export interface UpdateOpts { noteMade?: string; turnAt?: string; line?: boolean; author?: boolean; readTo?: string; answered?: boolean }
+export interface UpdateOpts { noteMade?: string; turnAt?: string; line?: boolean; author?: boolean; readTo?: string; answered?: boolean; snoozeSaidAt?: string }
 
 /** New choices under new words and no `ask`: the question of the choices before goes with them, or he would answer it by the new buttons. Pure. */
 function withoutOldQuestion(t: OrgThread, patch: ThreadPatch, by: ThreadWriter): ThreadPatch {
@@ -1842,13 +1842,15 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
   // Real news takes a snooze off: the thread now waits on him (needs) or its result is in (answered).
   if (next.snoozed && next.state !== cur.state && (next.state === 'needs' || next.state === 'answered')) delete next.snoozed;
   // One he set and that still runs is his: only he moves it or ends it (news took it off above).
+  // On his words (`opts.snoozeSaidAt`, snooze-said.ts) it is his own, over one of his that is older than them, or that the same words set.
+  const saidAt = opts.snoozeSaidAt && (cur.snoozed?.by !== 'human' || (cur.snoozed.wordsAt ?? cur.snoozed.at) <= opts.snoozeSaidAt) ? opts.snoozeSaidAt : undefined, his = by === 'human' || !!saidAt;
   if (patch.snooze_undo !== undefined && by === 'human') undoneSnooze(next, at);
-  else if (patch.snooze !== undefined && (by === 'human' || !hisSnoozeRuns(next, at))) {
+  else if (patch.snooze !== undefined && (his || !hisSnoozeRuns(next, at))) {
     if (!patch.snooze.trim()) delete next.snoozed;
     else {
       if (cur.closed && !patch.reopen) throw new ThreadError('thread_closed', 409, `Thread ${id} is closed: there is nothing to snooze.`);
       const until = parseSnoozeUntil(patch.snooze, at);
-      next.snoozed = { until: by === 'human' ? until : new Date(Math.max(Date.parse(until), Date.parse(at) + SNOOZE_MIN_MS)).toISOString(), at, by, ...(by === 'human' ? snoozeOver(cur, at) : {}) };
+      next.snoozed = { until: his ? until : new Date(Math.max(Date.parse(until), Date.parse(at) + SNOOZE_MIN_MS)).toISOString(), at, by: his ? 'human' : by, ...(his ? snoozeOver(cur, at) : {}), ...(saidAt ? { wordsAt: saidAt } : {}) };
     }
   }
   if (patch.options !== undefined) {

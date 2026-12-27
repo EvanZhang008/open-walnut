@@ -784,6 +784,8 @@ export interface ThreadDoor {
   apartWhy?: string;
   /** His message holding the close's quoted words, read on the writer's own node (any task writes any thread): filed here first (threads-model.ts withHisWordsFrom). */
   hisWords?: Pick<ThreadMessage, 'at' | 'text' | 'via'>;
+  /** He said until when in his own words, at this time: the patch's `snooze` is his (snooze-said.ts). */
+  snoozeSaidAt?: UpdateOpts['snoozeSaidAt'];
   /**
    * Message fields set by id in the same write (the thread PATCH's `snooze_replies`, threads_conversation_status):
    * refused under the lock as the items door refuses them (thread-message-fields.ts itemsRefusal), so a
@@ -1141,7 +1143,7 @@ export async function patchThread(taskId: string, id: string, patch: ThreadPatch
     if (door.hisWords && rest.user_words) cur = withHisWordsFrom(cur, id, rest.user_words, door.hisWords);
     if (carryLang) cur = carryHisWords(cur, id, rest.user_words, by, at, carryLang, (t) => !!closeAskOf(t, rest.user_words, door.turnAt));
     const r = held.reading ? ack!.ackKnown(cur, id, at)
-      : Object.keys(acking.patch).length || !before ? updateThread(cur, id, acking.patch, by, at, source, { ...(door.author ? { author: true } : {}), ...(door.withAnswer ? { answered: true } : {}), ...(door.noteMade ? { noteMade: door.noteMade } : {}), ...(door.turnAt ? { turnAt: door.turnAt } : {}), ...(readTo ? { readTo } : {}) }) : { file: cur, thread: before };
+      : Object.keys(acking.patch).length || !before ? updateThread(cur, id, acking.patch, by, at, source, { ...(door.author ? { author: true } : {}), ...(door.withAnswer ? { answered: true } : {}), ...(door.noteMade ? { noteMade: door.noteMade } : {}), ...(door.turnAt ? { turnAt: door.turnAt } : {}), ...(door.snoozeSaidAt ? { snoozeSaidAt: door.snoozeSaidAt } : {}), ...(readTo ? { readTo } : {}) }) : { file: cur, thread: before };
     // The card waiting on him as written under the lock, against the one read above: never a model call.
     let next = stillWhole(taskId, r.thread, judged, r.file.threads);
     if (ackMod) next = ackMod.nodePlaced(before, next, placing, at, by !== 'human' && rest.state === 'pending');

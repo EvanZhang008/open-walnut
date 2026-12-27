@@ -859,7 +859,7 @@ export function snoozedNow(t: ViewThread, now: number = Date.now()): boolean {
  * (thread-report-ask.ts), or one a write left open (undecided.ts). 2026-12-26: Walnut's own 4 h wait was put on the card
  * opened for a task's question, and the question went off his page a minute after it was asked, for he had snoozed nothing.
  */
-const questionLeft = (t: ViewThread): boolean => !!t.heldAsk || !!t.reportAsk || [t.opener, ...t.messages].some((h) => ((h as { replies?: Array<Parameters<typeof waitsByMark>[0]> } | undefined)?.replies ?? []).some(waitsByMark));
+export const questionLeft = (t: ViewThread): boolean => !!t.heldAsk || !!t.reportAsk || [t.opener, ...t.messages].some((h) => ((h as { replies?: Array<Parameters<typeof waitsByMark>[0]> } | undefined)?.replies ?? []).some(waitsByMark));
 /** Holds something he has not read that keeps the card in his sight whatever its state, over a node's own wait too. */
 export const staysToRead = (t: ViewThread, now: number = Date.now()): boolean => hasUnreadReply(t, {}, now) || choiceLeftUnread(t) || newsLeft(t);
 

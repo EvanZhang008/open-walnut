@@ -326,11 +326,11 @@ const UPDATE_INPUT = {
   answer_off: z.string().max(40).optional().describe('His message (tm-...) with a wrong answer from Walnut: it comes off for good'),
   close: z.enum(['acked', 'dropped']).optional().describe('acked (finished) or dropped (not wanted); progress he has not read counts as handled. Refused over an unread answer or a decision of his: off his list, he believes nobody answered.'),
   close_why: z.string().max(200).optional().describe('With close: why it is over, in one line'),
-  user_words: z.string().max(500).optional().describe('His exact words. Alone or with your reply: they answer the decision waiting here, which ends (decision: its id, if several wait). With close: asking for it, from his latest message here, after all else said in it (merge the thread holding them first). With merge_into: asking to combine them'),
+  user_words: z.string().max(500).optional().describe('His exact words. Alone or with your reply: they answer the decision waiting here, which ends (decision: its id, if several wait). With close: asking for it, from his latest message here, after all else said in it (merge the thread holding them first). With snooze: his "wait until": it leaves Needs you, its decision unanswered. With merge_into: asking to combine them'),
   reopen: z.boolean().optional().describe('Reopen a closed thread'),
   place: z.enum(ACK_PLACES).optional().describe('After his Acknowledge, when his card asks where it goes: closed (over), waiting (on something outside) or working, with place_why'),
   place_why: z.string().max(PLACE_WHY_MAX).optional().describe('What it waits on, or why over'),
-  snooze: z.string().max(40).optional().describe('Hide until a time or duration ("4h", "3d", max a year) that wakes you, or news; "" ends it'),
+  snooze: z.string().max(40).optional().describe('Hide until a time or duration ("4h", "3d", max a year) that wakes you, or news; "" ends it. On his word: user_words'),
   watch: z.boolean().optional().describe('true adds it to his Watching group, false takes it off; never unwatch or close his'),
   watch_at: z.string().max(40).optional().describe('Its place in Watching (ISO time, oldest first)'),
   // The Organize key's stale request (core/org/organize/outdated.ts). A plain string, no union (thread-op-size.test.ts).
@@ -384,9 +384,9 @@ defineOp({
         + `Two calls: thread_update ${JSON.stringify({ id: threadId, merge_into: patch.merge_into, left_open: patch.left_open ?? '...' })}, then thread_update ${callArgs({ id: patch.merge_into, ...rest })}.`)
     }
     let body: PatchAnswer
-    // One reply that holds the older ones needs no words of his (thread-covered.ts); given with it, they are for a close or an Acknowledge in this call.
+    // One reply that holds the older ones needs no words of his (thread-covered.ts); given with it, they are for a close, an Acknowledge or a snooze in this call.
     const forOther = patch.close !== undefined || patch.known !== undefined || patch.ack_answer !== undefined || patch.ack_answers !== undefined
-    if (typeof patch.covers === 'string' && !forOther) delete patch.user_words
+    if (typeof patch.covers === 'string' && !forOther && !patch.snooze) delete patch.user_words
     try {
       // The Outdated flag has its own route (routes/org-organize-v1.ts): the thread's PATCH body does not carry it.
       const { outdated, artifacts, ...rest } = patch

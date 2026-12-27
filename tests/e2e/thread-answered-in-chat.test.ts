@@ -351,6 +351,104 @@ describe.each([['the JSON files', false], ['the database', true]] as const)('a d
     await over(other); await once(other, told)
   }, 240_000)
 
+  describe('he says until when a card may wait (thread_update snooze with user_words, src/core/org/snooze-said.ts)', () => {
+    const later = (ms: number) => new Date(Date.now() + ms).toISOString()
+    const DAY = 86_400_000
+    const told = (r: unknown) => JSON.stringify(r)
+    const isAside = async (id: string) => { expect((await shown(id)).status5.thread, 'Snoozed on his page').toBe('wait'); expect(await waitingOnHim()).not.toContain(id) }
+    const saysInChat = async (words: string, ...texts: string[]) => {
+      for (const text of [...texts, words]) await say(text)
+      await questionAfter(await turnEnds(await cliTakesAndAnswers(), 'All right.'))
+    }
+    /** What is stored, without the two times that differ from press to press. */
+    const kept = async (id: string) => { const { at: _a, wordsAt: _w, over: _o, ...s } = (await thread(id)).snoozed! as unknown as Record<string, unknown>; return s }
+
+    it('the card leaves Needs you as by his own press, its question and choices kept, and comes back at the time; the same words put it away once', async () => {
+      const id = await asked(`Trellis${N}`, `Is the trellis willow or maple${N}?`, ['Willow', 'Maple']), twin = await asked(`Awning${N}`, `Is the awning red or blue${N}?`, ['Red', 'Blue'])
+      const words = `wait for monday to look at the trellis${N}`, until = later(3 * DAY)
+      await saysInChat(words)
+      // Without his words it is the agent's own wait: written, the card stays with him, and the answer says how it would go.
+      const own = await op('thread_update', { id, state: 'snoozed', snooze: until })
+      expect(own.ok, told(own)).toBe(true)
+      expect(told(own)).toContain('stays under Needs you'); expect(told(own)).toContain('user_words')
+      await asksOn(id)
+
+      const his = await op('thread_update', { id, snooze: until, user_words: words })
+      expect(his.ok, told(his)).toBe(true)
+      expect(told(his)).toContain('Put aside as his own Snooze'); expect(told(his)).not.toContain('answered nothing')
+      await isAside(id)
+      expect((await questions(id)).map((r) => [r.acted, r.options?.length]), 'the decision is not answered').toEqual([[undefined, 2]])
+      const press = await fetch(`${flow.base}/api/v1/tasks/${flow.taskId}/threads/${twin}`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ snooze: until }) })
+      expect(press.status).toBe(200)
+      expect(await kept(id), 'stored as his press stores it').toEqual(await kept(twin))
+
+      // The same words again set another time (the agent read the day wrong), and it comes back by itself then.
+      expect((await op('thread_update', { id, snooze: later(2_500), user_words: words })).ok).toBe(true)
+      await isAside(id)
+      await vi.waitFor(() => asksOn(id), { timeout: 20_000, interval: 250 })
+      expect((await shown(id)).options ?? (await questions(id))[0]!.options, 'with its choices').toHaveLength(2)
+      const again = await op('thread_update', { id, snooze: later(DAY), user_words: words })
+      expect([again.ok, told(again)]).toEqual([false, expect.stringContaining('he said nothing newer about it')])
+      await asksOn(id)
+    }, 240_000)
+
+    it('an unread answer beside the decision is kept unread; his Unsnooze brings both back; new words of the agent end the wait as they end his own', async () => {
+      const id = await asked(`Rain barrel${N}`, `Is the barrel oak or plastic${N}?`, ['Oak', 'Plastic']), words = `leave the barrel until tomorrow${N}`
+      await chats(id, [`How big is the barrel${N}?`], 'state="done" latest="Size told"', 'It holds two hundred litres, enough for a dry week.')
+      const unread = async () => { const t = await thread(id); return [t.opener, ...t.messages].flatMap((m) => validReplies((m as { replies?: unknown } | undefined)?.replies)).filter((r) => !r.acted).map((r) => r.kind).sort() }
+      const before = await unread()
+      expect(before).toEqual(expect.arrayContaining(['ask', 'answer']))
+      await saysInChat(words)
+      const his = await op('thread_update', { id, snooze: '1d', user_words: words, state: 'snoozed' })
+      expect(his.ok, told(his)).toBe(true)
+      await isAside(id)
+      expect(await unread()).toEqual(before)
+      const back = await fetch(`${flow.base}/api/v1/tasks/${flow.taskId}/threads/${id}`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ snooze: '' }) })
+      expect(back.status).toBe(200)
+      await asksOn(id)
+      expect(await unread()).toEqual(before)
+
+      expect((await op('thread_update', { id, snooze: '1d', user_words: words })).ok).toBe(true)
+      await isAside(id)
+      expect((await op('thread_update', { id, reply: `The plastic barrel is sold out${N}, so only the oak one is left to buy.` })).ok).toBe(true)
+      await asksOn(id)
+    }, 240_000)
+
+    it('a card with only an unread answer, and a card of another task by words he wrote in the caller\'s chat', async () => {
+      const id = await asked(`Hose${N}`, `Is the hose green or black${N}?`, ['Green', 'Black']), words = `the hose can wait till friday${N}`
+      await fileThreadMessage(otherId, { text: words, images: [], via: 'chat', sid: OTHER_SID, at: new Date().toISOString() } as never)
+      const far = await executeOp('thread_update', { id, snooze: '2d', user_words: words }, { apiBase: `${flow.base}/api/v1`, callerSid: OTHER_SID, origin: LOCAL_ORIGIN })
+      expect(far.ok, told(far)).toBe(true)
+      await isAside(id)
+      expect((await kept(id)).by).toBe('human')
+
+      const only = await asked(`Rake${N}`, `Is the rake wide or narrow${N}?`, ['Wide', 'Narrow']), wait = `the rake later this week${N}`
+      await chats(only, ['Wide'], 'state="done" words="Wide" latest="Wide"', 'The wide rake is ordered and comes on Friday.')
+      expect((await shown(only)).status5.thread).toBe('read')
+      await saysInChat(wait)
+      expect(told(await op('thread_update', { id: only, snooze: '2d' }))).toContain('stays under Needs you')
+      expect((await shown(only)).status5.thread).toBe('read')
+      expect((await op('thread_update', { id: only, snooze: '2d', user_words: wait })).ok).toBe(true)
+      await isAside(only)
+    }, 240_000)
+
+    it('words that are not his, too old, or given with a decision\'s id: nothing is written', async () => {
+      const id = await asked(`Shears${N}`, `Are the shears long or short${N}?`, ['Long', 'Short']), old = `the shears next week${N}`
+      await fileThreadMessage(otherId, { text: old, images: [], via: 'chat', sid: OTHER_SID, at: later(-DAY - 60_000) } as never)
+      await fileThreadMessage(flow.taskId, { text: old, images: [], via: 'chat', sid: SID, at: later(-DAY - 60_000) } as never)
+      const before = await thread(id)
+      for (const [args, why] of [
+        [{ user_words: 'he will look on monday' }, 'no message of his says'], [{ user_words: old }, 'more than 24 hours ago'],
+        [{ user_words: old, decision: (await questions(id))[0]!.askId }, 'answer no decision'],
+      ] as const) {
+        const no = await op('thread_update', { id, snooze: '3d', reply: 'Waiting until then.', ...args })
+        expect([no.ok, told(no)], why).toEqual([false, expect.stringContaining(why)])
+      }
+      expect(await thread(id)).toEqual(before)
+      await asksOn(id)
+    }, 120_000)
+  })
+
   it('a decision letter\'s card asks on, and the agent is told the letter\'s own door', async () => {
     const subject = `Cedar or beech for the seat${N}?`
     await say(`Look at the seat${N}.`)

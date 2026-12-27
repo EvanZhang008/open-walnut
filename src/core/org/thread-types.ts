@@ -112,6 +112,8 @@ export interface ThreadSnoozed {
   ended?: { at: string; pending?: true; note?: string };
   /** On one he set: the snooze that still ran then, whoever set it, which his Undo puts back. */
   over?: Omit<ThreadSnoozed, 'over'>;
+  /** On one of his that he set by his words, not by the button (snooze-said.ts): when he wrote them. */
+  wordsAt?: string;
   /** Nobody chose this time: a session left the thread waiting without one (thread-wait-time.ts). How many such in a row: its wake leaves the next one. */
   byDefault?: number;
   /** With `byDefault`: the time is that of the clock its parked task comes back by, so it wakes nobody (thread-wait-settle.ts). */
