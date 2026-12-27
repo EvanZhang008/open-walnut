@@ -3,7 +3,8 @@
  *
  * The server's index has rows at its start, so nothing is built, and its scan for changed files runs half
  * a minute later. A link pressed before that opened an empty page for a second note of the same name, and
- * a new note picked by that name (the [[ list, Ctrl+K, the slash menu) must not make one either.
+ * a new note picked by that name (the [[ list, Ctrl+K, the slash menu) must not make one either. Nor may
+ * a press before the page is connected again, by the list it held from before the stop.
  *
  * Its own servers (plugin-restart-server.ts): the api process is stopped and started again under the page.
  */
@@ -73,21 +74,36 @@ const editorOf = (page: Page) => page.locator('.notes-editor-pane .notes-editor 
 const pathOf = (page: Page) => new URL(page.url()).searchParams.get('path')
 const onDisk = (rel: string) => fs.access(path.join(home, 'notes', rel)).then(() => true, () => false)
 
+/** Page scripts: the page's own socket fails to open while `__noSocket` is set, and `__sockets` counts those that opened. */
+function holdSocket() {
+  const w = window as unknown as { __noSocket?: boolean; __sockets: number; WebSocket: typeof WebSocket }
+  const Real = w.WebSocket
+  w.__sockets = 0
+  w.WebSocket = class extends Real {
+    constructor(url: string | URL, protocols?: string | string[]) {
+      super(w.__noSocket ? 'ws://127.0.0.1:1/' : url, protocols)
+      this.addEventListener('open', () => { w.__sockets += 1 })
+    }
+  }
+}
+
 /**
  * A page on a note with a link to `title`; then the server goes down, `title` is written at `rel`, and
- * the server is up again under the page, with the note in none of its rows yet.
+ * the server is up again under the page, with the note in none of its rows yet. `connected` false (with
+ * holdSocket): the page is not connected again.
  */
-async function comesWhileDown(page: Page, request: APIRequestContext, title: string, rel: string): Promise<void> {
+async function comesWhileDown(page: Page, request: APIRequestContext, title: string, rel: string, { words = `See [[${title}]].`, connected = true } = {}): Promise<void> {
   const titles = async () => ((await (await request.get(api('/list'))).json()).notes as Array<{ title: string }>).map((n) => n.title)
   const from = `From ${title}`
-  expect((await request.put(api(`/content/${encodeURIComponent(from)}.md`), { data: { content: `---\ntitle: ${from}\n---\nSee [[${title}]].\n` } })).ok()).toBe(true)
+  expect((await request.put(api(`/content/${encodeURIComponent(from)}.md`), { data: { content: `---\ntitle: ${from}\n---\n${words}\n` } })).ok()).toBe(true)
   await expect.poll(titles).toContain(from)
   await page.goto(`http://127.0.0.1:${vitePort}/notes?path=${encodeURIComponent(`${from}.md`)}`)
   await expect(editorOf(page)).toContainText('See', { timeout: 180_000 })
+  if (!connected) await page.evaluate(() => { (window as unknown as { __noSocket: boolean }).__noSocket = true })
   await stop('api')
   await fs.mkdir(path.dirname(path.join(home, 'notes', rel)), { recursive: true })
   await fs.writeFile(path.join(home, 'notes', rel), `---\nid: n_${path.basename(rel, '.md').replace('-', '')}\ntitle: ${title}\n---\nThe words of ${title}.\n`)
-  const listed = page.waitForResponse((r) => new URL(r.url()).pathname === '/api/notes-v2/list' && r.ok(), { timeout: 120_000 })
+  const listed = connected && page.waitForResponse((r) => new URL(r.url()).pathname === '/api/notes-v2/list' && r.ok(), { timeout: 120_000 })
   await start('api')
   await listed // the page is connected again, and has asked for the list by itself
   expect(await titles(), 'the server has yet to find the note').not.toContain(title)
@@ -150,3 +166,97 @@ test('Link new note in the slash menu right after a restart writes a link that l
   await links.last().click()
   await openedTheOne(page, 'Seed list', 'plants/sl-1.md')
 })
+
+const TAKES: Array<[place: string, title: string, rel: string, take: (page: Page, title: string) => Promise<void>]> = [
+  ['a pressed link', 'Fern bank', 'plants/fb-1.md', async (page, title) => {
+    await editorOf(page).locator(`.notes-wikilink-ref[data-wikilink-target="${title}"]`).click()
+  }],
+  ['Create in the [[ list', 'Moss wall', 'plants/mw-1.md', async (page, title) => {
+    await editorOf(page).click()
+    await page.keyboard.press('ControlOrMeta+End')
+    await page.keyboard.type(` [[${title}`)
+    await page.locator('.notes-wikilink-panel .notes-wikilink-create').click()
+  }],
+  ['Create note in Ctrl+K', 'Plum tree', 'plants/pt-1.md', async (page, title) => {
+    await page.keyboard.press('ControlOrMeta+k')
+    await page.locator('.notes-cmdk input').fill(title)
+    await page.locator('.notes-cmdk-create').click()
+  }],
+  ['Link new note in the slash menu, then its link', 'Bean row', 'plants/br-1.md', async (page, title) => {
+    await editorOf(page).click()
+    await page.keyboard.press('ControlOrMeta+End')
+    await page.keyboard.press('Enter')
+    await page.keyboard.type('/note')
+    await page.locator('.notes-slash-item').filter({ hasText: /link/i }).first().click()
+    await page.locator('.notes-task-search input').fill(title)
+    await page.locator('.notes-task-search-item').filter({ hasText: `Link new note "${title}"` }).click()
+    await editorOf(page).locator(`.notes-wikilink-ref[data-wikilink-target="${title}"]`).last().click()
+  }],
+]
+for (const [place, title, rel, take] of TAKES) {
+  test(`${place}, before the page is connected again, opens the note that came meanwhile`, async ({ page, request }) => {
+    await page.addInitScript(holdSocket)
+    await comesWhileDown(page, request, title, rel, { connected: false })
+    const sockets = () => page.evaluate(() => (window as unknown as { __sockets: number }).__sockets)
+    const before = await sockets()
+    await take(page, title)
+    await openedTheOne(page, title, rel)
+    expect(await sockets(), 'it was not connected').toBe(before)
+  })
+}
+
+/** The part of a link that is drawn: an alias stands alone, with the brackets and the name hidden. */
+const linkIn = (page: Page, title: string) => editorOf(page).locator(`.notes-wikilink-ref[data-wikilink-target="${title}"]:not(.notes-wikilink-syntax)`).first()
+
+/** Holds the answer a pressed link waits for, until the returned function is called. */
+async function holdAnswer(page: Page): Promise<() => void> {
+  let release!: () => void
+  const held = new Promise<void>((resolve) => { release = resolve })
+  await page.route((url) => url.pathname === '/api/notes-v2/list' && url.searchParams.has('scanned'), async (route) => { await held; await route.continue() })
+  return release
+}
+
+for (const [clicks, title, rel, words] of [
+  [2, 'Ivy arch', 'plants/ia-1.md', 'See [[Ivy arch]].'],
+  [3, 'Oak bench', 'plants/ob-1.md', 'See [[Oak bench]].'],
+  [2, 'Yew hedge', 'plants/yh-1.md', 'See [[Yew hedge|the long green hedge]].'],
+] as const) {
+  test(`${clicks} clicks on ${words} while its note is looked for open it, as one does`, async ({ page, request }) => {
+    await comesWhileDown(page, request, title, rel, { words })
+    const release = await holdAnswer(page)
+    await linkIn(page, title).click({ clickCount: clicks })
+    release()
+    await openedTheOne(page, title, rel)
+  })
+}
+
+test('a double click on Create in the [[ list while the note is looked for opens it, as one does', async ({ page, request }) => {
+  await comesWhileDown(page, request, 'Fig wall', 'plants/fw-1.md')
+  const release = await holdAnswer(page)
+  await editorOf(page).click()
+  await page.keyboard.press('ControlOrMeta+End')
+  await page.keyboard.type(' [[Fig wall')
+  await page.locator('.notes-wikilink-panel .notes-wikilink-create').dblclick()
+  release()
+  await openedTheOne(page, 'Fig wall', 'plants/fw-1.md')
+})
+
+for (const [clicks, title, rel, words] of [
+  [1, 'Rose bed', 'plants/rb-1.md', 'See [[Rose bed]] there.'],
+  [2, 'Lily pond', 'plants/lp-1.md', 'See [[Lily pond]] there.'],
+  [1, 'Tall grass', 'plants/tg-1.md', 'See [[Tall grass|the meadow]] there.'],
+] as const) {
+  test(`words typed after ${clicks} click(s) on ${words} stand after the link, and the page stays`, async ({ page, request }) => {
+    await comesWhileDown(page, request, title, rel, { words })
+    const release = await holdAnswer(page)
+    await linkIn(page, title).click({ clickCount: clicks })
+    await page.keyboard.type(' and more')
+    const answered = page.waitForResponse((r) => r.url().includes('scanned=1'))
+    release()
+    await answered
+    const kept = words.replace(']]', ']] and more')
+    await expect.poll(() => fs.readFile(path.join(home, 'notes', `From ${title}.md`), 'utf8'), 'saved').toContain(kept)
+    await expect(editorOf(page)).toContainText('and more')
+    expect(pathOf(page)).toBe(`From ${title}.md`)
+  })
+}

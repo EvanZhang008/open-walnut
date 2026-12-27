@@ -139,6 +139,20 @@ describe('a followed [[link]]', () => {
     }
   })
 
+  it('is let go by no press of its own double click', async () => {
+    const p = await place(FROM_FILES)
+    await p.click('Rose garden')
+    for (const detail of [2, 3]) { await press('pointerdown'); await press('mousedown', { detail }) }
+    await p.show(WHOLE)
+    expect(p.opened).toEqual([['plants/rg-1.md']])
+    // A double click somewhere else begins with a first one.
+    await p.show(FROM_FILES)
+    await p.click('Rose garden')
+    for (const detail of [1, 2]) { await press('pointerdown'); await press('mousedown', { detail }) }
+    await p.show(WHOLE)
+    expect(p.opened, 'moved on').toHaveLength(1)
+  })
+
   it('to a heading opens the note it is in; a name with a # of its own is a name', async () => {
     const p = await place({ notes: [...WHOLE.notes, { id: 'n_c', title: 'C', path: 'C.md', name: 'C' }] })
     await p.click('Rose garden#Watering')
@@ -259,7 +273,7 @@ describe('a list that offers to make a note', () => {
 
 /** Each way to make a note for a name, by the function it is in, with how it knows that no note has it. */
 const ENTRIES: Record<string, string> = {
-  'components/notes/wiki-link/useFollowWikiLink.ts follow: mayCreate': "resolveWikiLinkTarget said 'unresolved'",
+  'components/notes/wiki-link/useFollowWikiLink.ts decide: mayCreate': "resolveWikiLinkTarget said 'unresolved', by a list that is as of now",
   'components/notes/wiki-link/WikiLinkAutocomplete.tsx WikiLinkAutocomplete: onCreateNew': 'only an offer (mayOfferNew): the name chosen is followed (useFollowWikiLink)',
   'components/notes/CommandPalette.tsx CommandPalette: onCreate': 'its search answered, and useFollowWikiLink found no note of the name',
   'pages/NotesPage.tsx handleFollowLink: createPathsRef.add': 'told by the followed link (mayCreate)',

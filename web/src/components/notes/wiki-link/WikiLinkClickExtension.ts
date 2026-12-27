@@ -9,15 +9,17 @@
  * untouched):
  *   1. Decorations: wrap each `[[…]]` run in a styled inline span so it looks
  *      and behaves like a link (cursor:pointer, accent color).
- *   2. handleClick: when a decorated span is clicked, extract the target text
- *      (the part before a real `|alias`) and hand it to `onLinkClick`. React
- *      resolves Title→note from the already-loaded list and navigates (or shows
- *      a disambiguation picker for an ambiguous bare `[[Title]]`).
+ *   2. pressLink: when a decorated span is clicked (once, or again in a double or
+ *      triple click), extract the target text (the part before a real `|alias`)
+ *      and hand it to `onLinkClick`. React resolves Title→note from the
+ *      already-loaded list and navigates (or shows a disambiguation picker for an
+ *      ambiguous bare `[[Title]]`). It may have to ask the server first, so the
+ *      caret goes after the link: what is typed meanwhile is not typed into it.
  */
 
 import { Extension } from '@tiptap/core';
 import { Plugin, PluginKey, TextSelection } from '@tiptap/pm/state';
-import { Decoration, DecorationSet } from '@tiptap/pm/view';
+import { Decoration, DecorationSet, type EditorView } from '@tiptap/pm/view';
 
 export interface WikiLinkClickOptions {
   /** Called with the raw target text (before any `|alias`) when a wiki-link is clicked. */
@@ -30,7 +32,7 @@ export interface WikiLinkClickOptions {
   isMissing?: (target: string) => boolean | null;
 }
 
-const WIKI_LINK_CLICK_KEY = new PluginKey('wikiLinkClick');
+const WIKI_LINK_CLICK_KEY = new PluginKey<DecorationSet>('wikiLinkClick');
 /** Meta on a transaction that asks the links to be drawn again (the notes list changed). */
 export const WIKI_LINK_REFRESH = 'wikiLinkRefresh';
 
@@ -107,6 +109,17 @@ export function hiddenRunAt(doc: import('@tiptap/pm/model').Node, pos: number): 
   return found;
 }
 
+/** Follow the link a press landed on, if any; `true` takes the press from the editor (no word of the link gets selected). */
+function pressLink(view: EditorView, pos: number, event: MouseEvent, onLinkClick: (target: string) => void): boolean {
+  const target = (event.target as HTMLElement | null)?.closest('.notes-wikilink-ref')?.getAttribute('data-wikilink-target');
+  if (!target) return false;
+  event.preventDefault();
+  const end = WIKI_LINK_CLICK_KEY.getState(view.state)?.find(pos, pos, (spec: WikiDecoSpec) => !!spec.target)[0]?.to;
+  if (end !== undefined) view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, end)));
+  onLinkClick(target);
+  return true;
+}
+
 export const WikiLinkClickExtension = Extension.create<WikiLinkClickOptions>({
   name: 'wikiLinkClick',
 
@@ -145,16 +158,9 @@ export const WikiLinkClickExtension = Extension.create<WikiLinkClickOptions>({
           decorations(state) {
             return WIKI_LINK_CLICK_KEY.getState(state);
           },
-          handleClick(view, _pos, event) {
-            const el = (event.target as HTMLElement | null)?.closest('.notes-wikilink-ref');
-            const target = el?.getAttribute('data-wikilink-target');
-            if (target) {
-              event.preventDefault();
-              onLinkClick(target);
-              return true; // tell ProseMirror we handled it
-            }
-            return false;
-          },
+          handleClick: (view, pos, event) => pressLink(view, pos, event, onLinkClick),
+          handleDoubleClick: (view, pos, event) => pressLink(view, pos, event, onLinkClick),
+          handleTripleClick: (view, pos, event) => pressLink(view, pos, event, onLinkClick),
         },
       }),
     ];

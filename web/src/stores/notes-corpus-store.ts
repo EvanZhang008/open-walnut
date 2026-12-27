@@ -14,8 +14,9 @@
  * title or tags may have changed) refreshes both, debounced past the server's
  * index reconcile; `notes:index-ready` (the server's index is whole again: a list read before it
  * has file names for titles) refreshes both at once. A WebSocket reconnect refreshes both, since
- * events were missed while it was down. Readers always see the last good value while a
- * refresh is in flight (stale-while-revalidate); nothing ever blocks on it.
+ * events were missed while it was down, and from the moment it went down until that refresh is
+ * answered the list says that it may miss notes (NotesList.unfinished 'scanning'). Readers always see
+ * the last good value while a refresh is in flight (stale-while-revalidate); nothing ever blocks on it.
  */
 import { useEffect, useSyncExternalStore } from 'react';
 import { wsClient } from '@/api/ws';
@@ -36,8 +37,10 @@ class Corpus<T, O extends CorpusFetchOptions = CorpusFetchOptions> {
   private stale = false;
   private renewing: AbortController | null = null;
   private unanswered: O | null = null;
+  /** How often the page was out of touch with the server: an answer asked for before the last time is an old one. */
+  private gaps = 0;
 
-  constructor(private readonly load: (opts?: O) => Promise<T>) {}
+  constructor(private readonly load: (opts?: O) => Promise<T>, private readonly mayMiss: (value: T) => T = (value) => value) {}
 
   subscribe = (fn: () => void): (() => void) => {
     this.listeners.add(fn);
@@ -56,10 +59,11 @@ class Corpus<T, O extends CorpusFetchOptions = CorpusFetchOptions> {
   refetch(opts?: O): Promise<T> {
     this.wanted = true;
     if (this.inflight) return this.inflight;
+    const { gaps } = this;
     const mine = this.load(opts)
       .then((v) => {
         if (this.inflight !== mine) return v; // reset meanwhile
-        this.value = v;
+        this.value = this.gaps === gaps ? v : this.mayMiss(v);
         this.stale = false;
         this.notify();
         return v;
@@ -88,6 +92,16 @@ class Corpus<T, O extends CorpusFetchOptions = CorpusFetchOptions> {
       return this.refetch(all);
     };
     void askUntilAnswered(ask, { signal: ac.signal }).then(() => { if (this.renewing === ac) this.unanswered = null; }).catch(() => {});
+  }
+
+  /** The page is, or was, out of touch with the server: what came meanwhile is not in the value held. */
+  outOfTouch(): void {
+    this.gaps += 1;
+    if (this.value === null) return;
+    const value = this.mayMiss(this.value);
+    if (value === this.value) return;
+    this.value = value;
+    this.notify();
   }
 
   /** Renew a little later, coalescing a burst of change events into one request. */
@@ -130,7 +144,10 @@ class Corpus<T, O extends CorpusFetchOptions = CorpusFetchOptions> {
   }
 }
 
-export const notesListCorpus = new Corpus<NotesList, NotesListFetchOptions>((opts) => fetchNotesList(opts));
+export const notesListCorpus = new Corpus<NotesList, NotesListFetchOptions>(
+  (opts) => fetchNotesList(opts),
+  (list) => (list.unfinished ? list : { ...list, unfinished: 'scanning' }),
+);
 export const noteTagsCorpus = new Corpus<TagCount[]>((opts) => fetchTags(opts));
 
 /** The list again, once the server has looked for files changed while it was down: for a name it lacks that someone wants opened or made. */
@@ -152,16 +169,21 @@ export function wireNotesCorpusEvents(): void {
     notesListCorpus.scheduleRefresh(0);
     noteTagsCorpus.scheduleRefresh(0);
   });
+  // Events were missed while the socket was down: refresh what someone holds.
+  const backInTouch = () => {
+    notesListCorpus.outOfTouch();
+    notesListCorpus.scheduleRefresh(0);
+    noteTagsCorpus.scheduleRefresh(0);
+  };
   let wasConnected = wsClient.state === 'connected';
   wsClient.onConnectionChange((state) => {
     const connected = state === 'connected';
-    if (connected && !wasConnected) {
-      // Events were missed while the socket was down: refresh what someone holds.
-      notesListCorpus.scheduleRefresh(0);
-      noteTagsCorpus.scheduleRefresh(0);
-    }
+    if (connected && !wasConnected) backInTouch();
+    else if (!connected && wasConnected) notesListCorpus.outOfTouch();
     wasConnected = connected;
   });
+  // Back in front after a sleep: the socket said nothing for long, and may be dead though it is not closed.
+  wsClient.onEvent('_ws:reconnected', (data) => { if ((data as { early?: boolean } | null)?.early) backInTouch(); });
 }
 
 /** Before the first list came: it cannot say that a note is not there. */
