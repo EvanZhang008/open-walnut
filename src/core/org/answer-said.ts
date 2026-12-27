@@ -7,6 +7,7 @@
  *  - a decision waits there: they answer it.
  *  - they stand in a message that answered one there already (the same line again, two turns at once): nothing changes.
  *  - its newest question holds an answer from his chat, and these are newer: they take that answer's place (he changed his mind).
+ *    Not on a "done" line that names no decision: "close that card" after his answer closes it, and his answer stays what it was.
  *  - else they answer nothing (`none`), and a line's state="done" closes the card as he asked.
  * In the first three a line never closes the card, whatever state it gives: he may have a reply there to read.
  */
@@ -29,8 +30,8 @@ function answering(t: OrgThread, decision?: string): (m: ThreadMessage) => boole
 }
 
 /** The line's words are about a decision of its thread `t` (the first three above): it closes nothing. Never a merge's words. Pure. */
-export const answersNow = (t: OrgThread, c: Pick<CardTag, 'words' | 'merge'>): boolean => !!c.words && !c.merge && !t.closed
-  && (waitingOnCard(t).length > 0 || t.messages.some((m) => m.quoted && quotesHim(m.text, c.words)) || !!chatAnswered(t));
+export const answersNow = (t: OrgThread, c: Pick<CardTag, 'words' | 'merge' | 'state' | 'answersId'>): boolean => !!c.words && !c.merge && !t.closed
+  && (waitingOnCard(t).length > 0 || t.messages.some((m) => m.quoted && quotesHim(m.text, c.words)) || ((c.state !== 'done' || !!c.answersId) && !!chatAnswered(t, c.answersId)));
 
 /** Such a line as the reply it is, its words filed as any reply's (no `close`: turn-words.ts closing). `keptOpen`: it said "done", and the agent is told that its card stays open. Pure. */
 export function toAnswer(c: CardTag): CardTag {

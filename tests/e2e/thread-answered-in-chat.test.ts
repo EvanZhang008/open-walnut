@@ -222,12 +222,20 @@ describe.each([['the JSON files', false], ['the database', true]] as const)('a d
     const id = await asked(`Gate wood${N}`, `Is the gate willow or maple${N}?`, ['Willow', 'Maple']), newer = `actually, maple please${N}`
     await chats(id, ['Willow'], 'state="wip" words="Willow" latest="On it"')
     expect((await questions(id))[0]!.acted).toMatchObject({ how: 'choice', pick: { label: 'Willow' } })
-    await chats(id, [newer], `state="done" words="${newer}" latest="Maple"`, 'I changed the order to maple.')
+    await chats(id, [newer], `state="wip" words="${newer}" latest="Maple"`, 'I changed the order to maple.')
     const t = await thread(id), m = t.messages.find((x) => x.text === newer)!, q = (await questions(id))[0]!
     expect([t.closed, q.acted, m.answers?.ask_id]).toEqual([undefined, { at: m.at, how: 'reply', ended: true }, q.askId])
     // The page reads the agent's quote on the message: no older choice is marked as his pick (request-decided.ts).
     expect((await shown(id) as unknown as { messages: Array<{ text: string; quoted?: unknown }> }).messages.find((x) => x.text === newer)?.quoted).toEqual({})
     await over(id)
+  }, 180_000)
+
+  it('he asks to close it after his answer in the chat: it closes, and his answer stays his pick', async () => {
+    const id = await asked(`Shed door${N}`, `Is the shed door willow or maple${N}?`, ['Willow', 'Maple']), ends = `that is all, close the shed door card${N}`
+    await chats(id, ['Willow'], 'state="wip" words="Willow" latest="On it"')
+    await chats(id, [ends], `state="done" words="${ends}" latest="Closed"`, 'Closed.')
+    expect((await thread(id)).closed?.how).toBe('acked')
+    expect((await questions(id))[0]!.acted).toMatchObject({ how: 'choice', pick: { label: 'Willow' } })
   }, 180_000)
 
   it('he pressed on the card, or it asks nothing: a done line with his words closes it, as ever', async () => {
