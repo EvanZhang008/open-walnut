@@ -109,9 +109,11 @@
    number keys press them (thread-sweep-frame.tsx SWEEP_OPTION): a CSS counter said 1 on every option of a card. A pseudo-element of the option itself cannot hold it: its
    `::before` is its line of why (ask-card.css, `[data-detail]`) and on a phone its touch room
    (buttons.css), its `::after` says "Recommended" (inline-answer.css). */
-/* By the card's room too, seen only with the focus: their room stays as the line's does (above). */
+/* By the card's room too, seen only with the focus: their room stays as the line's does (above). Its edge takes no height
+   of the option's line: an option with a line of why was 2px taller with it, and the card shrank by that as his answer took
+   the sweep off it (2026-12-27). */
 :is(.org-thread, .thread-time-item)[data-sweep-room] .org-answer-options .org-answer-option-n {
-  display: inline-block; order: -1; flex: none; box-sizing: border-box; min-width: 18px; padding: 0 4px;
+  display: inline-block; order: -1; flex: none; box-sizing: border-box; min-width: 18px; margin-block: -1px; padding: 0 4px;
   border: 1px solid currentColor; border-radius: var(--radius-xs);
   font-size: var(--font-size-xs); font-weight: 500; line-height: 16px; text-align: center; opacity: 0.75;
   visibility: hidden;
