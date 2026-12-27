@@ -13,6 +13,7 @@
  */
 import { execFile } from 'node:child_process'
 import { readFile } from 'node:fs/promises'
+import { psProgram } from '../utils/ps-program.js'
 
 export const PRACTICE_LABEL = 'practice-in-'
 const MAX_DEPTH = 40
@@ -33,7 +34,7 @@ async function readLinux(pid: number): Promise<ParentProcess | null> {
 
 function readPs(pid: number): Promise<ParentProcess | null> {
   return new Promise((resolve) => {
-    execFile('/bin/ps', ['-Eww', '-o', 'ppid=', '-o', 'command=', '-p', String(pid)], { timeout: 2_000, maxBuffer: 4 << 20 }, (err, out) => {
+    execFile(psProgram(), ['-Eww', '-o', 'ppid=', '-o', 'command=', '-p', String(pid)], { timeout: 2_000, maxBuffer: 4 << 20 }, (err, out) => {
       if (err) { resolve(null); return }
       const sid = / WALNUT_SESSION_ID=(\S+)/.exec(out)?.[1]
       resolve({ ppid: Number.parseInt(out.trim(), 10), ...(sid ? { sid } : {}) })
