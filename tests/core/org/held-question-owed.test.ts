@@ -10,7 +10,6 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { byMessage, partAnswers } from '../../../src/core/org/reply-part-answers.js'
 import { noteRead, replyTurnOf, resetReadMarks } from '../../../src/core/org/reply-turn-read.js'
-import { inReplyTurn } from '../../../src/core/org/thread-question.js'
 import { readCardTags } from '../../../src/lib/card-tag.js'
 import { emptyThreads, fileMessage, setAnswers, updateThread, type OrgThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
 import { cardView, threadOverdue } from '../../../src/core/org/thread-view.js'
@@ -18,14 +17,10 @@ import { doneKind } from '../../../src/core/org/thread-done-kind.js'
 import { settleVerdict } from '../../../src/core/org/thread-settle.js'
 import { threadRecheckBody, threadsDueRecheck } from '../../../src/core/org/thread-recheck.js'
 import { ackAnswersOn, ackClosesCard, owedCardAck } from '../../../src/core/org/thread-answer-ack.js'
-import { setReplyIsCard } from '../../../src/core/org/reply-is-card-switch.js'
-import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
-import { setOneMatter } from '../../../src/core/org/one-matter-switch.js'
 
 const at = (min: number) => new Date(Date.UTC(2026, 11, 3, 9, min)).toISOString()
 const BY = 'task:lead-1' as const
-const inForce = (on: boolean) => { setReplyIsCard(on); setReplyTag(on); setOneMatter(on) }
-afterEach(() => { inForce(false); resetReadMarks() })
+afterEach(() => { resetReadMarks() })
 const cardsOf = (reply: string) => readCardTags(reply, { reply: true }).cards
 const fileParts = (f: ThreadsFile, reply: string, turn: { after?: string; upTo: string }) =>
   setAnswers(f, byMessage(partAnswers(f, cardsOf(reply), () => true, turn, turn.upTo), { sid: 'S1', host: '__local__' })).file
@@ -35,7 +30,6 @@ const GREEN = 'Paint the gate green.'
 
 /** q1 "how tall should the fence be?" held by a working line of an earlier turn. */
 function held(): { f: ThreadsFile; id: string } {
-  inForce(true)
   const f = fileMessage(emptyThreads('lead-1'), { text: 'how tall should the fence be?', via: 'chat', sid: 'S1', at: at(1) }).file
   const id = f.threads[0].id
   return { f: fileParts(f, `${HOLD}\n<walnut-card thread="${id}" state="working"/>`, { after: at(0), upTo: at(2) }), id }
@@ -97,20 +91,6 @@ describe('M1: a held question is never filled while a newer message of his waits
   })
 })
 
-describe('M2: with the switch off the turn starts as main\'s', () => {
-  it('no read mark and no turn end reach the start; a question typed during the previous turn stays in the answered check', () => {
-    inForce(false)
-    const report = { session_id: 'S-other', turn_ended_at: at(30) } as never
-    // The record's mark is ignored: main has no start for a session whose report names another.
-    const turn = replyTurnOf('S1', { status_report: report }, Date.parse(at(10)), { threadsReadAt: at(6) })
-    expect(turn.after).toBeUndefined()
-    // His question typed at 5, while the turn before (ended at 6) ran and before it read it: in this turn.
-    expect(inReplyTurn({ sid: 'S1', at: at(5) }, turn)).toBe(true)
-    // This session's own report is main's start, as before.
-    expect(replyTurnOf('S1', { status_report: { session_id: 'S1', turn_ended_at: at(4) } as never }, Date.parse(at(10)), { threadsReadAt: at(6) }).after).toBe(at(4))
-  })
-})
-
 describe('S1: one result fills only the questions held together', () => {
   it('case R: q1 and q2 held in different turns; the result fills q2 only, q1 stays owed until the next result', () => {
     const { f, id } = held()
@@ -124,7 +104,6 @@ describe('S1: one result fills only the questions held together', () => {
   })
 
   it('two questions one part held together are filled together by the next result', () => {
-    inForce(true)
     let f = fileMessage(emptyThreads('lead-1'), { text: 'how tall should the fence be?', via: 'chat', sid: 'S1', at: at(1) }).file
     const id = f.threads[0].id
     f = fileMessage(f, { text: 'and which wire?', via: 'chat', sid: 'S1', threadId: id, at: at(2) }).file

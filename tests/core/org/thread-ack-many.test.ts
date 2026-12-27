@@ -17,7 +17,6 @@ import { ACK_ANSWERS_MAX, ackAnswerOn, ackAnswersOn, parseAckAnswers } from '../
 import { cardsWorkedOut, exchangesWorkedOut, type ViewMessage, type ViewThread } from '../../../src/core/org/thread-view.js'
 import { ACK_REPLIES_MAX, parseAckReplies, requestsOf } from '../../../src/core/org/thread-requests.js'
 import { unrecordedOf } from '../../../src/core/org/thread-unrecorded.js'
-import { setThreadsRequests } from '../../../src/core/org/thread-requests-switch.js'
 import { updateConfig } from '../../../src/core/config-manager.js'
 
 const NODE = 'node-ack-many', MANY = 66
@@ -30,10 +29,8 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     await fsp.mkdir(WALNUT_HOME, { recursive: true })
     await updateConfig({ experimental: { threads_ack_stays: true } })
     _resetThreadsBackendForTesting(db)
-    setThreadsRequests(true)
   })
   afterAll(async () => {
-    setThreadsRequests(false)
     _resetThreadsBackendForTesting(undefined)
     closeThreadsDb()
     await fsp.rm(WALNUT_HOME, { recursive: true, force: true }).catch(() => {})

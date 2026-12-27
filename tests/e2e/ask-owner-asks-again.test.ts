@@ -61,7 +61,6 @@ import { runCardAnswers } from '../../src/core/sessions/card-answered.js'
 import { settleUserStatusSync, syncUserStatuses } from '../../src/core/user-status-sync.js'
 import { sendLetter } from '../../src/core/human-inbox/store.js'
 import type { NewLetter } from '../../src/core/human-inbox/types.js'
-import { replyTagNow } from '../../src/core/org/reply-card-switch.js'
 import { ENGINE_SWITCHED_PREFIX } from '../../src/core/sessions/engine-switch-marker.js'
 import { setBoardHtml } from '../../src/core/boards/board-store.js'
 import { askKey } from '../../src/core/same-ask.js'
@@ -188,7 +187,7 @@ beforeAll(async () => {
   orchard = (await addTask({ title: 'Orchard lead', project: 'Orchard' })).task.id
   await updateTaskRaw(orchard, { threads_on: true, phase: 'IN_PROGRESS' } as never, { source: 'test' })
   await setSwitches({ ask_threads: true, threads_reply_tag: true, asks_once_across_org: true, asks_standing_tell: true, asks_same_by_meaning: true })
-  await vi.waitFor(async () => expect(replyTagNow() && await asksOnceOn() && await standingTellOn() && await meaningCheckOn()).toBe(true), { timeout: 5000 })
+  await vi.waitFor(async () => expect(await asksOnceOn() && await standingTellOn() && await meaningCheckOn()).toBe(true), { timeout: 5000 })
 }, 120_000)
 
 afterAll(async () => {

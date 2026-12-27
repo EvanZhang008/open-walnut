@@ -90,7 +90,6 @@ const { createRoot } = await import('../../web/node_modules/react-dom/client.js'
 const { MemoryRouter } = await import('../../web/node_modules/react-router-dom')
 const { ThreadItem } = await import('../../web/src/components/org/OrgThreads')
 const { DECISION_KINDS } = await import('../../web/src/components/org/thread-card-decision')
-const { REPLY_IS_CARD_NEEDS } = await import('../../src/core/org/thread-reply-view')
 const { applyApprovalEvent, approvalsSnapshot, resetApprovalsForTest } = await import('../../web/src/components/approvals/approvals-store')
 const { initDraftSync, readDraft } = await import('../../web/src/utils/drafts')
 const { wrapLocalStorageWrites } = await import('../../web/src/utils/ui-prefs-sync')
@@ -139,7 +138,7 @@ beforeEach(() => {
   host = document.createElement('div')
   document.body.appendChild(host)
   root = createRoot(host)
-  Object.assign(flags, Object.fromEntries(REPLY_IS_CARD_NEEDS.map((k) => [k, true])), { threads_reply_is_card: true, threads_card_boxes: true, threads_box_input: true, threads_one_card: true, ask_threads: true })
+  Object.assign(flags, { threads: true }, { threads_reply_is_card: true, threads_card_boxes: true, threads_box_input: true, threads_one_card: true, ask_threads: true })
 })
 afterEach(async () => {
   if (root) { await act(async () => { root!.unmount() }); root = null }

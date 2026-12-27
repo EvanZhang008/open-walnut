@@ -9,9 +9,6 @@ import { actedOn, hisOwnAct, normalizeRequestFields, requestsOf, stillHis, TOLD,
 import { withRequests } from '../../../src/core/org/thread-requests-write.js'
 import { normalizeThreads } from '../../../src/core/org/threads-model.js'
 import { status5Of, type Status5Thread } from '../../../src/core/org/thread-status5.js'
-import { setOneMatter } from '../../../src/core/org/one-matter-switch.js'
-import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
-import { replyIsCardNow, setReplyIsCard } from '../../../src/core/org/reply-is-card-switch.js'
 import { saidOfLines, saidOfPatch } from '../../../src/core/org/reply-said.js'
 import { seeded } from '../../helpers/made-up-threads.js'
 
@@ -39,7 +36,7 @@ const asBefore = (t: Thread): Thread => {
 const read = (t: Thread): Thread => normalizeThreads({ version: 1, taskId: 'garden', threads: [structuredClone(t)] }, 'garden').threads[0]! as unknown as Thread
 const stable = (x: any): any => (Array.isArray(x) ? x.map(stable) : x && typeof x === 'object' ? Object.fromEntries(Object.keys(x).sort().map((k) => [k, stable(x[k])])) : x)
 
-const switches = (on: boolean) => { for (const set of [setReplyIsCard, setReplyTag, setOneMatter]) set(on) }
+const switches = (on: boolean) => { for (const set of []) set(on) }
 afterEach(() => switches(false))
 
 describe('a reply as an older build kept it', () => {
@@ -98,7 +95,6 @@ describe('what a write stores', () => {
   })
   it("a line's working and waiting, and a thread handed to someone: told; its state update: news", () => {
     switches(true)
-    expect(replyIsCardNow()).toBe(true)
     expect((['working', 'waiting'] as const).map((state) => saidOfLines([{ thread: asked.id, state } as never])[0])).toEqual([{ thread: asked.id, ...TOLD }, { thread: asked.id, ...TOLD }])
     expect(saidOfPatch(asked.id, { state: 'pending' })).toEqual([{ thread: asked.id, ...TOLD }])
     const long = 'The bed is half dug, and the rest waits for the roots to come out of the clay at the far end, as we said it would last week.'

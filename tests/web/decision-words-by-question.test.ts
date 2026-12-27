@@ -77,7 +77,6 @@ const dom = parseHTML('<!DOCTYPE html><html><head></head><body></body></html>')
 const { createRoot } = await import('../../web/node_modules/react-dom/client.js')
 const { MemoryRouter } = await import('../../web/node_modules/react-router-dom')
 const { ThreadItem } = await import('../../web/src/components/org/OrgThreads')
-const { REPLY_IS_CARD_NEEDS } = await import('../../src/core/org/thread-reply-view')
 const { GONE_LINE } = await import('../../web/src/components/org/card-field-target')
 const { initDraftSync, readDraft, writeDraft } = await import('../../web/src/utils/drafts')
 const { wrapLocalStorageWrites } = await import('../../web/src/utils/ui-prefs-sync')
@@ -108,7 +107,7 @@ beforeEach(() => {
   host = document.createElement('div')
   document.body.appendChild(host)
   root = createRoot(host)
-  for (const k of [...REPLY_IS_CARD_NEEDS, 'threads_one_card', 'ask_threads', 'threads_choice_reads_box', 'threads_box_input', 'threads_card_boxes', 'threads_ack_stays', 'threads_reply_is_card',
+  for (const k of ['threads', 'threads_one_card', 'ask_threads', 'threads_choice_reads_box', 'threads_box_input', 'threads_card_boxes', 'threads_ack_stays', 'threads_reply_is_card',
     'threads_ack_clear', 'threads_keys_below', 'threads_request_response', 'threads_ack_every_card', 'threads_conversation_status', 'threads_requests']) flags[k] = true
 })
 afterEach(async () => {

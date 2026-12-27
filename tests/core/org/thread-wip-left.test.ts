@@ -5,7 +5,6 @@
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { setConversationStatus } from '../../../src/core/org/conversation-status-switch.js'
-import { setThreadsRequests } from '../../../src/core/org/thread-requests-switch.js'
 import { threadsDueRecheck } from '../../../src/core/org/thread-recheck.js'
 import { emptyThreads, updateThread, type OrgThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
 import { taskLines } from '../../../src/core/task-lines.js'
@@ -18,8 +17,8 @@ const MIN = 60_000
 const iso = (min: number) => new Date(T0 + min * MIN).toISOString()
 const NOBODY = new Set<string>()
 
-beforeEach(() => { setThreadsRequests(true); setConversationStatus(true) })
-afterEach(() => { setThreadsRequests(false); setConversationStatus(false) })
+beforeEach(() => { setConversationStatus(true) })
+afterEach(() => { setConversationStatus(false) })
 
 /** His ask, read by the node and answered with "on it" only. */
 const wip = (over: Partial<OrgThread> = {}): OrgThread => ({

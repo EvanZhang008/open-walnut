@@ -31,7 +31,6 @@ import { ensureMainTask, ensureProjectLead } from '../../src/core/org/org-store.
 import { readThreads } from '../../src/core/org/threads-store.js'
 import { cardView } from '../../src/core/org/thread-view.js'
 import { threadsPopUpNow } from '../../src/core/org/thread-popup.js'
-import { replyIsCardNow } from '../../src/core/org/reply-is-card-switch.js'
 import { choiceReadsNow } from '../../src/core/org/choice-reads-switch.js'
 import { cardBoxesNow } from '../../src/core/org/holding-ack-switch.js'
 import { patchThread } from '../../src/core/org/threads-store.js'
@@ -97,7 +96,7 @@ beforeAll(async () => {
   server = await startServer({ port: 0, dev: true })
   port = (server.address() as { port: number }).port
   expect((await flags(true)).status).toBe(200)
-  await vi.waitFor(() => expect(threadsPopUpNow() && replyIsCardNow() && choiceReadsNow() && cardBoxesNow()).toBe(true), { timeout: 5000 })
+  await vi.waitFor(() => expect(threadsPopUpNow() && choiceReadsNow() && cardBoxesNow()).toBe(true), { timeout: 5000 })
   await ensureMainTask()
   const vp = await ensureProjectLead('Garden')
   lead = (await addTask({ title: 'Plan the beds', project: 'Garden', parent_task_id: vp.id })).task.id

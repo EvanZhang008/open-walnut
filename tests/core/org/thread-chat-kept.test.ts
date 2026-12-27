@@ -18,8 +18,6 @@ import { closeThreadsDb } from '../../../src/core/org/threads-db.js'
 import { _resetThreadsBackendForTesting } from '../../../src/core/org/threads-backend.js'
 import { emptyThreads, fileMessage, type ThreadsFile } from '../../../src/core/org/threads-model.js'
 import { readThreads, writeThreadsFor } from '../../../src/core/org/threads-store.js'
-import { setOneMatter } from '../../../src/core/org/thread-one-matter.js'
-import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
 import { settleForNow } from '../../../src/core/org/thread-for-now.js'
 import { clearRiding } from '../../../src/core/sessions/status-riding.js'
 import { CHAT_KEPT_DAYS, CHAT_KEPT_MAX, boundChatKept, chatKeyOf, noteChatKept, normalizeChatKept, readChatKept } from '../../../src/core/org/thread-chat-kept.js'
@@ -58,11 +56,10 @@ const bench = async (taskId: string) => dayCounts((await readThreads(taskId)).th
 
 beforeAll(async () => {
   closeThreadsDb(); await fs.rm(WALNUT_HOME, { recursive: true, force: true })
-  setOneMatter(true); setReplyTag(true)
 })
 afterEach(() => { clearRiding() })
 afterAll(async () => {
-  setOneMatter(false); setReplyTag(false); clearRiding()
+  clearRiding()
   _resetThreadsBackendForTesting(undefined); closeThreadsDb(); await fs.rm(WALNUT_HOME, { recursive: true, force: true }).catch(() => {})
 })
 

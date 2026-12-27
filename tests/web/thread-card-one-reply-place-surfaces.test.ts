@@ -62,7 +62,6 @@ const { ChatThreadCard } = await import('../../web/src/components/sessions/chat-
 const { ChatCardReplyRow } = await import('../../web/src/components/sessions/chat-card-reply-row')
 const { ReplyThreadContext } = await import('../../web/src/components/sessions/reply-thread-line')
 const { SessionThreadsPane } = await import('../../web/src/components/sessions/SessionThreadsPane')
-const { REPLY_IS_CARD_NEEDS } = await import('../../src/core/org/thread-reply-view')
 const { ID, NOW, SESSION, SHAPES, TASK, at, baseThread, inside, owner, placesIn, usable, wrongOf } = await import('./helpers/reply-place-walk')
 
 const SWITCHES = ['threads_box_input', 'threads_card_boxes', 'threads_ack_stays', 'threads_reply_is_card'] as const
@@ -105,7 +104,7 @@ afterEach(async () => {
 
 const setFlags = (combo: Record<string, boolean>) => {
   for (const k of Object.keys(flags)) delete flags[k]
-  Object.assign(flags, Object.fromEntries(REPLY_IS_CARD_NEEDS.map((k) => [k, true])), {
+  Object.assign(flags, { threads: true }, {
     threads_one_card: true, ask_threads: true, threads_choice_reads_box: true, threads_chat_cards: true,
   }, combo)
 }

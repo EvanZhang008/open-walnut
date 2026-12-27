@@ -5,10 +5,6 @@
  */
 import { describe, expect, it } from 'vitest'
 import { updateThread, type OrgThread } from '../../src/core/org/threads-model'
-import { setOneMatter } from '../../src/core/org/thread-one-matter'
-import { setReplyTag } from '../../src/core/org/reply-card-switch'
-import { setReplyIsCard } from '../../src/core/org/reply-is-card-switch'
-import { setThreadsKept } from '../../src/core/org/threads-kept'
 import { planThreadWrites } from '../../src/core/sessions/status-threads'
 import { endedOf, endedWord } from '../../web/src/components/org/decision-ended'
 import { headTldrOf, type CardDrawn, type HeadThread } from '../../web/src/components/org/thread-tldr'
@@ -91,9 +87,8 @@ describe('what the node wrote stays in the store, and the page alone judges it',
   })
   it('a card line that says it again carries it, with new words or alone', () => {
     const say = (t: unknown, progress?: string) => {
-      setThreadsKept(true); setReplyIsCard(true); setReplyTag(true); setOneMatter(true)
       const f = { version: 1, taskId: 'node', threads: [{ createdAt: at(6), ...(t as object) }] } as never
-      try { return planThreadWrites(f, [{ id: 'th-van', state: 'answered', latest: 'Pick a day for the van', ...(progress ? { progress } : {}) }] as never, [], {}).writes.map((w) => (w.patch as { latest?: string }).latest) } finally { setThreadsKept(false); setReplyIsCard(false); setReplyTag(false); setOneMatter(false) }
+      try { return planThreadWrites(f, [{ id: 'th-van', state: 'answered', latest: 'Pick a day for the van', ...(progress ? { progress } : {}) }] as never, [], {}).writes.map((w) => (w.patch as { latest?: string }).latest) } finally { }
     }
     expect(say(thread(CHOSE), WORDS.reply)).toEqual(['Pick a day for the van'])
     expect(say(thread(CHOSE, { reply: WORDS.reply, replyAt: at(9), reply_by: 'task:node' }))).toEqual(['Pick a day for the van'])

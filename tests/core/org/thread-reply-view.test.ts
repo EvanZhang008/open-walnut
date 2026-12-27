@@ -4,20 +4,14 @@
  * his message, whole, and the answer that is the description is not listed again. Off: as before.
  * Invented garden data.
  */
-import { describe, it, expect, afterEach } from 'vitest'
+import { describe, it, expect } from 'vitest'
 import { cardView, STAND_IN_MAX } from '../../../src/core/org/thread-view.js'
-import { setReplyIsCard } from '../../../src/core/org/reply-is-card-switch.js'
-import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
-import { setOneMatter } from '../../../src/core/org/thread-one-matter.js'
 import { replyIsCardIn } from '../../../src/core/org/thread-view.js'
-import { replyIsCardNow } from '../../../src/core/org/reply-is-card-switch.js'
 import type { OrgThread } from '../../../src/core/org/threads-model.js'
 import { fullNote } from '../../../src/core/org/card-full.js'
 import { THREADS_BY_RUN } from '../../../src/core/experimental.js'
 
 const at = (min: number) => new Date(Date.UTC(2026, 11, 2, 9, min)).toISOString()
-afterEach(() => { setReplyIsCard(false); setReplyTag(false); setOneMatter(false) })
-const replyIsCard = (on = true) => { setReplyIsCard(on); setReplyTag(on); setOneMatter(on) }
 
 const TABLE = '| Case | Height |\n|---|---|\n| Deer | 2 m |\n| Rabbits | 1 m |'
 const ANSWER = `The fence height by case:\n\n${TABLE}\n\n${'The posts go in on Monday. '.repeat(20).trim()}`
@@ -78,7 +72,6 @@ describe('the card with the switch on', () => {
 
 describe('the checks that read the description read the reply card', () => {
   it('the card-full note asks for the next reply, not a summary apart', () => {
-    replyIsCard()
     expect(fullNote('th-aaaaaaaaaaaa', 'which posts', true)).toContain('His card is your reply itself')
     expect(fullNote('th-aaaaaaaaaaaa', 'which posts', true)).not.toContain('thread_update')
     expect(fullNote('th-aaaaaaaaaaaa', 'which posts')).toContain('thread_update')

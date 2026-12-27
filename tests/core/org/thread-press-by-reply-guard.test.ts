@@ -19,7 +19,6 @@ import * as store from '../../../src/core/org/threads-store.js'
 import type { OrgThread, ThreadPatch } from '../../../src/core/org/threads-model.js'
 import { parseAckAnswers } from '../../../src/core/org/thread-answer-ack.js'
 import { setHeldReadRecorded, setHoldingAckRead } from '../../../src/core/org/thread-answer-facts.js'
-import { setThreadsRequests } from '../../../src/core/org/thread-requests-switch.js'
 import { REPLY_KINDS } from '../../../src/core/org/thread-requests.js'
 import { statusItemsOf, type Status5Thread } from '../../../src/core/org/thread-status5.js'
 
@@ -60,8 +59,8 @@ const KINDS: Record<string, () => OrgThread> = {
 let NODE = 'node-press'
 let n = 0
 const now = async () => (await store.readThreads(NODE)).threads.find((t) => t.id === ID)!
-/** Stored as it is: the write's own numbering files nothing more. */
-const put = async (t: OrgThread) => { setThreadsRequests(false); await store.writeThreadsFor(NODE, (cur) => ({ file: { ...cur, threads: [t] }, out: null, changed: { kind: 'updated' as const, threadId: ID } })); setThreadsRequests(true) }
+/** Stored as it is: no write of it numbers or files anything more. */
+const put = (t: OrgThread) => store.rewriteThreads(NODE, () => ({ file: { version: 1, taskId: NODE, threads: [t] }, ids: new Set([t.id]) }))
 const unreadOf = (t: OrgThread) => statusItemsOf(t as unknown as Status5Thread).filter((x) => x.reply && x.item.author === 'node' && !x.item.decision && !x.item.acted)
 /** His message asking for it, after everything said. */
 const asked = (t: OrgThread, min = 60): OrgThread => ({ ...t, messages: [...t.messages, { id: WORD, req: 9, round: 'C', via: 'chat', at: at(min), text: HIS } as never] })
@@ -76,7 +75,6 @@ const PRESSES: Record<string, { by: string; patch: (id: string, seenAt: string) 
 }
 
 afterAll(async () => {
-  setThreadsRequests(false)
   _resetThreadsBackendForTesting(undefined)
   closeThreadsDb()
   await fsp.rm(WALNUT_HOME, { recursive: true, force: true }).catch(() => {})
@@ -89,7 +87,6 @@ describe.each([['the JSON files', false], ['the database', true]] as const)('a p
     await fsp.rm(WALNUT_HOME, { recursive: true, force: true })
     await fsp.mkdir(WALNUT_HOME, { recursive: true })
     _resetThreadsBackendForTesting(db)
-    setThreadsRequests(true)
   })
 
   it.each(Object.keys(KINDS))('%s: every name of its box reads it, whoever presses', async (kind) => {

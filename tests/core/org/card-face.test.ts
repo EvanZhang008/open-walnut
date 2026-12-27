@@ -17,9 +17,6 @@ import { clearWholeVerdicts, cardFaceText, FACE_MAX, threadFace, WHOLE_RULES, wh
 import { askFaceFor, askFaceIn, faceFlags, faceFlagsNow, ROWS_MAX, ROW_CHARS_MAX } from '../../../src/core/org/card-face.js'
 import { setExperimentConfigReader } from '../../../src/core/experimental-cache.js'
 import { setAuditReadOverride } from '../../../src/core/org/thread-audit-call.js'
-import { setReplyIsCard } from '../../../src/core/org/reply-is-card-switch.js'
-import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
-import { setOneMatter } from '../../../src/core/org/one-matter-switch.js'
 import { emptyThreads, openThread, type OrgThread } from '../../../src/core/org/threads-model.js'
 import { writeThreadsFor } from '../../../src/core/org/threads-store.js'
 import { WRITE_CASES } from '../../helpers/card-full-cases.js'
@@ -29,7 +26,6 @@ const AT = '2026-12-01T10:00:00.000Z'
 const TASK = 'orchard-task'
 const BY = `task:${TASK}`
 const at = (min: number) => new Date(Date.parse(AT) + min * 60_000).toISOString()
-const inForce = (on: boolean) => { setReplyIsCard(on); setReplyTag(on); setOneMatter(on) }
 
 const cardOf = (input: string): string => /<<[0-9a-f]+>> card\n([\s\S]*)\n<<[0-9a-f]+>> end/.exec(input)?.[1] ?? ''
 const inputs: string[] = []
@@ -39,7 +35,7 @@ beforeEach(async () => {
   setAuditReadOverride('whole', async (input) => { inputs.push(input); return 'Cannot place: nothing\nWHOLE' })
   await fs.rm(WALNUT_HOME, { recursive: true, force: true })
 })
-afterEach(() => { setAuditReadOverride('whole', null); clearWholeVerdicts(); inForce(false) })
+afterEach(() => { setAuditReadOverride('whole', null); clearWholeVerdicts() })
 afterAll(async () => { await fs.rm(WALNUT_HOME, { recursive: true, force: true }) })
 
 /** An answered card with his messages as rows: each answered by its own part, the newest answer its reply. */
@@ -57,7 +53,6 @@ function card(over: Record<string, unknown> = {}, texts = ['Plant the pears on t
 
 describe('his own messages on the card are in the face the model reads', () => {
   it('a summary that says "your two sentences" is read with the two messages that are rows on the card', () => {
-    inForce(true)
     const face = answeredFace(card())
     expect(face.hisRows).toEqual(['Plant the pears on the east side.', 'Water them twice a week.'])
     const text = cardFaceText(face)
@@ -66,21 +61,13 @@ describe('his own messages on the card are in the face the model reads', () => {
   })
 
   it('two messages answered at once are one exchange: both rows', () => {
-    inForce(true)
     const t = card({}, ['Plant the pears on the east side.', 'Water them twice a week.'])
     const same = { text: 'Done: both.', at: at(6), part: true }
     t.messages = t.messages.map((m) => ({ ...m, answer: same }))
     expect(answeredFace(t).hisRows).toEqual(['Plant the pears on the east side.', 'Water them twice a week.'])
   })
 
-  it('only while the card draws them as rows: with the experiment off, he reads them in the folded conversation', () => {
-    expect(answeredFace(card()).hisRows).toBeUndefined()
-    inForce(true)
-    expect(answeredFace(card()).hisRows).toHaveLength(2)
-  })
-
   it('the newest ROWS_MAX rows, each cut to ROW_CHARS_MAX; the first message the cap cut keeps its "You asked" line', () => {
-    inForce(true)
     const texts = Array.from({ length: ROWS_MAX + 3 }, (_, i) => `Message ${i} ${'x'.repeat(ROW_CHARS_MAX * 2)}`)
     const rows = answeredFace(card({}, texts)).hisRows!
     // His first message (its row was cut by the cap) stands as the card's own line at 240, then the newest rows.
@@ -97,7 +84,6 @@ describe('his own messages on the card are in the face the model reads', () => {
   })
 
   it('his first message, when no row holds it (he read its answer), is the card\'s "You asked" line, cut at 240', () => {
-    inForce(true)
     const t = card({}, [`First ${'y'.repeat(500)}`, 'Water them twice a week.'])
     t.messages[0] = { ...t.messages[0]!, readAt: at(30) }
     const rows = answeredFace(t).hisRows!
@@ -108,13 +94,8 @@ describe('his own messages on the card are in the face the model reads', () => {
   })
 
   it('an answer shown under a row but covered by a newer summary is on the face too', () => {
-    inForce(true)
     const face = answeredFace(card())
     expect(face.summary).toContain('Noted: Plant the pears on the east side.')
-  })
-
-  it('a card without rows reads exactly as before (the same signature)', () => {
-    expect(answeredFace(card())).toEqual({ title: 'Orchard plan', summary: expect.any(String) })
   })
 })
 
@@ -158,7 +139,7 @@ describe('the thread a card hangs under, asks again about or moved from is in th
   it('a card with none of them is read as before: its face has no such part', async () => {
     const t = await seeded(() => ({}))
     await readAnswered({ taskId: TASK, before: undefined, after: t, door: 'thread_update' })
-    expect(cardOf(inputs[0]!)).toBe('Title: Pump sizes\nSummary:\nThe AB build takes the 2 inch pump.')
+    expect(cardOf(inputs[0]!)).toBe('Title: Pump sizes\nSummary:\nThe AB build takes the 2 inch pump.\n\nWhat size?')
   })
 })
 
@@ -184,7 +165,6 @@ describe('a card that asks him is read with the same parts', () => {
   })
 
   it('his rows while the experiment draws them, and nothing extra for a card with none of the parts', async () => {
-    inForce(true)
     const rows = askFaceIn([], card(), { full: true, layered: true, auto: true })
     expect(rows.hisRows).toEqual(['Plant the pears on the east side.', 'Water them twice a week.'])
     const plain = card({ title: 'Pump sizes', reply: 'Which build?', messages: [] })
@@ -213,7 +193,6 @@ describe('a card that asks him is read with the same parts', () => {
 
 describe('the card\'s own words never lose to the extras', () => {
   it('a 5,500-character summary with buttons and five 400-character rows still shows every button, and the extras come last', () => {
-    inForce(true)
     const rows = Array.from({ length: ROWS_MAX }, (_, i) => `Row ${i} ${'z'.repeat(ROW_CHARS_MAX)}`)
     const face = threadFace(
       { title: 'Pump sizes', ask: 'Which build?', reply: `${'Long summary line. '.repeat(290)}`, options: [{ id: 'a', label: 'Build AB', detail: 'the 2 inch pump' }, { id: 'b', label: 'Build CD', detail: 'the 3 inch pump' }] },
@@ -230,7 +209,6 @@ describe('the card\'s own words never lose to the extras', () => {
   })
 
   it('a card that shows a task\'s own ask draws none of his rows', () => {
-    inForce(true)
     const held = card({ reportAsk: { id: 'ask-1', at: AT } })
     expect(askFaceIn([], held, { full: true, layered: true, auto: true }).hisRows).toBeUndefined()
     expect(askFaceIn([], card(), { full: true, layered: true, auto: true }).hisRows).toHaveLength(2)
@@ -242,7 +220,6 @@ describe('only the words of the write are judged: what stood on the card before 
   const of = (shape: string) => WRITE_CASES.find((c) => c.shape === shape)!
 
   it('an answer the card held before the write is read as "Earlier", never as the summary', () => {
-    inForce(true)
     for (const shape of ['a', 'b', 'c', 'e']) {
       const { before, after } = of(shape)
       const older = before.messages[0]!.answer!.text
@@ -256,7 +233,6 @@ describe('only the words of the write are judged: what stood on the card before 
   })
 
   it('the node\'s own first post, written days before the write, is read as "Earlier" too', () => {
-    inForce(true)
     for (const shape of ['g', 'h', 'i']) {
       const { before, after } = of(shape)
       const face = answeredFace(after, before)
@@ -269,7 +245,6 @@ describe('only the words of the write are judged: what stood on the card before 
   })
 
   it('an answer this write filed under his message stays the words under judgement', () => {
-    inForce(true)
     const { before, after } = of('f')
     const face = answeredFace(after, before)
     expect(face.summary).toBe(after.messages[0]!.answer!.text)
@@ -280,7 +255,6 @@ describe('only the words of the write are judged: what stood on the card before 
   })
 
   it('a new card, or one read with no card before it, keeps every answer in the summary, as before', () => {
-    inForce(true)
     const { after } = of('b')
     for (const before of [null, undefined]) {
       const face = answeredFace(after, before)

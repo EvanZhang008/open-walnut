@@ -17,8 +17,8 @@ vi.mock('../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader())
 
 import { readThreads } from '../../src/core/org/threads-store.js'
 import { answerBeforeAskNow } from '../../src/core/org/answer-before-ask-switch.js'
-import { replyIsCardNow } from '../../src/core/org/reply-is-card-switch.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
+import { threadsOnNow } from '../../src/core/org/keeps-threads.js'
 import { withAfterPick } from '../helpers/choice-card.js'
 import { cliStarts, cliTakes, flow, of, opensHisChat, questionAfter, say, setTag, startFlow, stopFlow, stopHook, turnEnds } from '../helpers/reply-card-flow.js'
 
@@ -66,7 +66,7 @@ describe('a decision he wrote back on instead of picking', () => {
   it('the first decision goes up on its thread', async () => {
     // As his install runs: the reply's words above a card line are the answer under his message.
     await setTag(true, { threads_one_card: true, threads_one_matter: true, threads_reply_is_card: true, threads_answer_before_ask: true })
-    await vi.waitFor(() => { expect(answerBeforeAskNow() && replyIsCardNow()).toBe(true) }, { timeout: 5000 })
+    await vi.waitFor(() => { expect(answerBeforeAskNow() && threadsOnNow()).toBe(true) }, { timeout: 5000 })
     await say('One big pot or three small ones for the basil? Put it to me as a decision.')
     const rows = await cliTakes()
     // His message is chat until the session takes it: it opens it as the card the decision goes up on.

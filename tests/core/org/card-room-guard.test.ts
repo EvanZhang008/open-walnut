@@ -28,9 +28,6 @@ import { askFaceIn } from '../../../src/core/org/card-face.js'
 import { wordsRefusal } from '../../../src/core/org/card-kind-read.js'
 import { setExperimentConfigReader } from '../../../src/core/experimental-cache.js'
 import { setAuditReadOverride } from '../../../src/core/org/thread-audit-call.js'
-import { setReplyIsCard } from '../../../src/core/org/reply-is-card-switch.js'
-import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
-import { setOneMatter } from '../../../src/core/org/one-matter-switch.js'
 import { emptyThreads, openThread, type OrgThread } from '../../../src/core/org/threads-model.js'
 import { THREAD_ANSWER_MAX, THREAD_REPLY_MAX } from '../../../src/core/org/thread-answer-max.js'
 import { replyKeyOf } from '../../../src/core/org/thread-reply-view.js'
@@ -40,7 +37,6 @@ import { LETTER_BODY_MAX_BYTES } from '../../../src/core/human-inbox/types.js'
 const REPO = path.resolve(__dirname, '../../..')
 const AT = '2026-12-17T10:00:00.000Z'
 const TASK = 'orchard-task'
-const inForce = (on: boolean) => { setReplyIsCard(on); setReplyTag(on); setOneMatter(on) }
 const FLAGS = { full: true, layered: false, auto: false }
 
 /**
@@ -84,7 +80,7 @@ beforeEach(async () => {
   setExperimentConfigReader(async () => ({ experimental: { threads_card_full: true, threads_card_whole: true } }))
   await fsp.rm(WALNUT_HOME, { recursive: true, force: true })
 })
-afterEach(() => { setAuditReadOverride('whole', null); clearWholeVerdicts(); inForce(false) })
+afterEach(() => { setAuditReadOverride('whole', null); clearWholeVerdicts() })
 afterAll(async () => { await fsp.rm(WALNUT_HOME, { recursive: true, force: true }) })
 
 describe('every door asks only for what its card can hold', () => {
@@ -126,43 +122,34 @@ describe('every door asks only for what its card can hold', () => {
 
 describe('a thread\'s card as the door reads it holds what the web card draws whole', () => {
   it('its first post, which the card draws whole while he has not read it, beside a summary that points at it', () => {
-    inForce(true)
     const text = cardFaceText(askFaceIn([], needsThread(), FLAGS))
     expect(text).toContain(POSTS_LABEL)
     expect(text).toContain(DRAFT)
     // Off, the card draws no post: the face is as before.
-    inForce(false)
-    expect(cardFaceText(askFaceIn([], needsThread(), FLAGS))).not.toContain(DRAFT)
   })
 
   it('a first post that is the summary itself is not read twice', () => {
-    inForce(true)
     const t = needsThread({ reply: DRAFT.slice(0, THREAD_REPLY_MAX - 10) })
     const same = { ...t, opener: { ...t.opener!, text: t.reply! } }
     expect(askFaceIn([], same, FLAGS).posts ?? []).toEqual([])
   })
 
   it('a reply\'s part kept whole beside its bounded head is read whole while the card draws it, never the head alone', () => {
-    inForce(true)
     const head = `${DRAFT.slice(0, THREAD_REPLY_MAX - 1)}…`
     const t = { ...needsThread({ reply: head }), replyWhole: DRAFT, replyKey: replyKeyOf(head) }
     expect(threadFace(t).summary).toBe(DRAFT)
     // A whole written beside another reply is not this card's.
     expect(threadFace({ ...t, replyKey: replyKeyOf('another reply') }).summary).toBe(head)
     // Off, the card draws the head: the face reads what he sees.
-    inForce(false)
-    expect(threadFace(t).summary).toBe(head)
   })
 
   it('no first post on a card asked in a task or held from one, where the card draws no entry', () => {
-    inForce(true)
     const t = needsThread()
     expect(askFaceIn([], { ...t, askedIn: { task: 'other-task', at: AT } } as OrgThread, FLAGS).posts ?? []).toEqual([])
     expect(askFaceIn([], { ...t, heldAsk: { id: 'ask-1', ask: 'Send it?', was: 'needs' } } as unknown as OrgThread, FLAGS).posts ?? []).toEqual([])
   })
 
   it('the door lets a card through whose long text stands whole in its first post (the model reads it there)', async () => {
-    inForce(true)
     // A stand-in model: WHOLE when the draft it is asked to approve is on the card in full, else MISSING.
     setAuditReadOverride('whole', async (input) => (input.includes(DRAFT) ? 'He picks from: "Send it", "Hold it"\nWHOLE' : 'He picks from: not written: the reply\nMISSING: the reply text he approves'))
     const read = await readCardAtDoor(askFaceIn([], needsThread(), FLAGS), 'thread', TASK, `new:${TASK}`)

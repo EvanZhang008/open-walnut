@@ -72,7 +72,6 @@ const { status5Of } = await import('../../src/core/org/thread-status5')
 const { conversationsOf, replyStatusOf } = await import('../../web/src/components/org/conversation-status')
 const { standingAsk } = await import('../../src/core/org/thread-requests')
 const { setReadsNothingRead } = await import('../../src/core/org/thread-view')
-const { REPLY_IS_CARD_NEEDS } = await import('../../src/core/org/thread-reply-view')
 const { WALNUT_HOME } = await import('../../src/constants.js')
 const { madeUpThread, seeded } = await import('../helpers/made-up-threads.js')
 const { closeThreadsDb } = await import('../../src/core/org/threads-db.js')
@@ -106,7 +105,7 @@ afterAll(() => setReadsNothingRead(() => false))
 beforeEach(async () => {
   localStorage.clear()
   sent.length = 0
-  Object.assign(flags, Object.fromEntries(REPLY_IS_CARD_NEEDS.map((k) => [k, true])), {
+  Object.assign(flags, { threads: true }, {
     threads_reply_is_card: true, threads_card_boxes: true, threads_box_input: true, threads_one_card: true, threads_conversation_status: true, threads_requests: true,
     threads_ack_stays: true, threads_ack_clear: true, threads_keys_below: true, threads_request_response: true, threads_ack_every_card: true, threads_answer_before_ask: true, letters_as_threads: true, threads_time_view: true,
   })

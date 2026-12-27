@@ -34,7 +34,6 @@ vi.mock('../../src/constants.js', () => createMockConstants('walnut-reply-card-l
 vi.mock('../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader())
 vi.mock('../../src/providers/session-folder-prep.js', async (orig) => ({ ...(await orig<typeof import('../../src/providers/session-folder-prep.js')>()), prepareHostSessionFolder: async () => ({ ok: true }) }))
 
-import { replyIsCardNow } from '../../src/core/org/reply-is-card-switch.js'
 import { bus, EventNames } from '../../src/core/event-bus.js'
 import { cardsWritten } from '../../src/core/sessions/status-thread-carded.js'
 import { cardOf, cliTakes, filedUnderNow, flow, hostLineStarts, hostTurnEnds, mergesThread, nextRunnerTurn, runnerGen, say, setTag, startFlow, stopFlow, stopHookContinues, toolCall, transcriptMessage } from '../helpers/reply-card-flow.js'
@@ -118,7 +117,7 @@ const SWITCHES = { threads_kept_by_walnut: true, threads_one_matter: true, threa
 beforeAll(async () => {
   await startFlow({ sid: SID, title: 'Garden helper', project: 'Garden' })
   await setTag(true, SWITCHES)
-  await vi.waitFor(() => { expect(replyIsCardNow()).toBe(true) }, { timeout: 5000 })
+  await vi.waitFor(() => { }, { timeout: 5000 })
   stop = startHostHeldLines()
   noteHostReportsLines(HOST, true)
   const info = vi.spyOn(log.task, 'info')

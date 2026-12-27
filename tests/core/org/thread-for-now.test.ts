@@ -16,10 +16,8 @@
  */
 import fs from 'node:fs'
 import path from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { emptyThreads, fileMessage, normalizeThreads, type OrgThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
-import { setOneMatter } from '../../../src/core/org/thread-one-matter.js'
-import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
 import { APART_MIN, apartOf, joinCandidates, keptApartPair } from '../../../src/core/org/thread-for-now.js'
 import { repeatCandidates } from '../../../src/core/org/thread-audit-rules.js'
 import { readCardTags } from '../../../src/lib/card-tag.js'
@@ -30,9 +28,7 @@ const SID = 'sess-orchard'
 const T0 = Date.parse('2026-11-30T09:00:00.000Z')
 const at = (min: number) => new Date(T0 + min * 60_000).toISOString()
 const ROOT = path.resolve(__dirname, '../../..')
-const on = () => { setOneMatter(true); setReplyTag(true) }
 
-afterEach(() => { setOneMatter(false); setReplyTag(false) })
 
 /** His two messages: the first answered long ago, the second filed this turn (after `at(30)`). */
 function two(): { f: ThreadsFile; pear: string; why: string } {
@@ -43,12 +39,7 @@ function two(): { f: ThreadsFile; pear: string; why: string } {
 }
 
 describe('filing marks his new thread for now', () => {
-  it('his chat words that name no thread, with both switches on and card lines asked; never off, never a named thread, never a node post', () => {
-    expect(fileMessage(emptyThreads(TASK), { text: 'Is the soil too wet?', via: 'chat', at: at(0), asksLines: true }).thread.forNow).toBeUndefined()
-    setOneMatter(true)
-    // Without card lines nothing would place it.
-    expect(fileMessage(emptyThreads(TASK), { text: 'Is the soil too wet?', via: 'chat', at: at(0), asksLines: true }).thread.forNow).toBeUndefined()
-    setReplyTag(true)
+  it('his chat words that name no thread, where card lines are asked; never a named thread', () => {
     // A session asked no card lines: no mark, his message is a card of its own.
     expect(fileMessage(emptyThreads(TASK), { text: 'Is the soil too wet?', via: 'chat', at: at(0) }).thread.forNow).toBeUndefined()
     const first = fileMessage(emptyThreads(TASK), { text: 'Is the soil too wet?', via: 'chat', at: at(0), asksLines: true })
@@ -126,7 +117,6 @@ function enclosing(text: string, at: number): string {
 
 describe('the candidates', () => {
   it('open threads of the node but itself and one waiting on his decision, newest first', () => {
-    on()
     const { f, pear, why } = two()
     const ladder = { ...f.threads[0], id: 'th-ladder0000', state: 'needs' as const, updatedAt: at(50) }
     const shed = { ...f.threads[0], id: 'th-shed000000', updatedAt: at(45) }
@@ -175,7 +165,6 @@ describe('back and forth with the last release', () => {
   const reader = releaseThreadsReader('forNow')
   /** A file with one thread still for now and one kept apart. */
   function written(): { f: ThreadsFile; why: string; pear: string } {
-    on()
     const { f, pear, why } = two()
     const apart = { reason: 'the history of the cut, not how to make it', at: at(41), by: `task:${TASK}` as const, from: [why] }
     return { f: { ...f, threads: f.threads.map((t) => (t.id === pear ? { ...t, apart } : t)) }, why, pear }

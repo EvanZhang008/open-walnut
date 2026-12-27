@@ -373,18 +373,14 @@ describe('a land that changes the server runs this file', () => {
  * there (lib/sqlite-wiped.ts), so they count getDb calls, not the disk a real send touches.
  */
 const SESSION_READS = {
-  'fs.existsSync sessions.sqlite': 48,
-  'sql sessions.sqlite PRAGMA data_version': 12,
-  'sql sessions.sqlite SELECT sid FROM temp.session_rows_changed': 12,
+  'fs.existsSync sessions.sqlite': 52,
+  'sql sessions.sqlite PRAGMA data_version': 13,
+  'sql sessions.sqlite SELECT sid FROM temp.session_rows_changed': 13,
   'sql sessions.sqlite SELECT claude_session_id FROM sessions WHERE task_id = ?': 1,
 }
 const EXPECTED_IO: Record<Kind, Record<string, number>> = {
   worker: {
     ...SESSION_READS,
-    // Its task keeps Threads, always with card lines and numbered requests (2026-12-25): one more look at its session's row.
-    'fs.existsSync sessions.sqlite': 52,
-    'sql sessions.sqlite PRAGMA data_version': 13,
-    'sql sessions.sqlite SELECT sid FROM temp.session_rows_changed': 13,
     // Its session row, read from the database once.
     'sql sessions.sqlite SELECT * FROM sessions WHERE claude_session_id = ?': 1,
     'fs.existsSync tasks/tasks.sqlite': 9,
@@ -405,7 +401,7 @@ const EXPECTED_IO: Record<Kind, Record<string, number>> = {
     'fs.readFile artifacts/nodes/<lead>/org-rules.md': 1,
     'fs.readFile artifacts/nodes/<main>/org-rules.md': 1,
     'fs.stat artifacts/nodes/<main>/guidance.md': 1,
-    'fs.stat org/threads/<lead>.json': 3,
+    'fs.stat org/threads/<lead>.json': 2,
     'fs.readFile org/threads/<lead>.json': 1,
     // Its team note (team-note.ts): what it was told, its team's asks, the asks kept per task, and the
     // worker's ask the worker's send kept (the user's ask; its thread kept since the warm-up read it).
@@ -421,7 +417,7 @@ const EXPECTED_IO: Record<Kind, Record<string, number>> = {
     'sql tasks.sqlite PRAGMA data_version': 10,
     'fs.open config.yaml': 1,
     'fs.readFile artifacts/nodes/<main>/org-rules.md': 1,
-    'fs.stat org/threads/<main>.json': 3,
+    'fs.stat org/threads/<main>.json': 2,
     'fs.readFile org/threads/<main>.json': 1,
     // Its digest (org-store.ts): what it was told.
     'fs.readFile org/main-digest.json': 1,

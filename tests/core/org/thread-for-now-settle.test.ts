@@ -20,8 +20,6 @@ import { closeThreadsDb } from '../../../src/core/org/threads-db.js'
 import { _resetThreadsBackendForTesting } from '../../../src/core/org/threads-backend.js'
 import { emptyThreads, fileMessage, type OrgThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
 import { readThreads, writeThreadsFor } from '../../../src/core/org/threads-store.js'
-import { setOneMatter } from '../../../src/core/org/thread-one-matter.js'
-import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
 import { apartIn, settleForNow, unreadByTurn } from '../../../src/core/org/thread-for-now.js'
 import type { CardTag } from '../../../src/lib/card-tag.js'
 import { log } from '../../../src/logging/index.js'
@@ -56,9 +54,9 @@ const apartLine = (id: string) => `<walnut-card thread="${id}" state="answered" 
 /** The turn that read his message: it started at minute 30 and ended at minute 50. */
 const turn = { sid: SID, after: at(30), upTo: at(50) }
 
-beforeAll(async () => { closeThreadsDb(); await fs.rm(WALNUT_HOME, { recursive: true, force: true }); setOneMatter(true); setReplyTag(true); vi.spyOn(log.task, 'info') })
+beforeAll(async () => { closeThreadsDb(); await fs.rm(WALNUT_HOME, { recursive: true, force: true }); vi.spyOn(log.task, 'info') })
 afterEach(() => { vi.mocked(log.task.info).mockClear() })
-afterAll(async () => { setOneMatter(false); setReplyTag(false); vi.restoreAllMocks(); _resetThreadsBackendForTesting(undefined); closeThreadsDb(); await fs.rm(WALNUT_HOME, { recursive: true, force: true }).catch(() => {}) })
+afterAll(async () => { vi.restoreAllMocks(); _resetThreadsBackendForTesting(undefined); closeThreadsDb(); await fs.rm(WALNUT_HOME, { recursive: true, force: true }).catch(() => {}) })
 
 describe('the placement is read from every message of the turn', () => {
   it('the held reply had a plain line, its answer to the hold the apart line: kept apart, the mark gone, one row', async () => {

@@ -32,8 +32,6 @@ import {
 import { composeInstructions } from '../../../src/core/sessions/session-context.js'
 import { userProfileLine, refreshUserProfile } from '../../../src/core/sessions/user-profile-context.js'
 import { walnutMcpInstructions } from '../../../src/mcp/instructions.js'
-import { setOneMatter } from '../../../src/core/org/thread-one-matter.js'
-import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
 import { ORG_INSTRUCTIONS_MAX } from '../../../src/core/org/org-tree.js'
 import { USER_CHAR_BUDGET } from '../../../src/core/bounded-memory.js'
 import {
@@ -94,15 +92,13 @@ describe('every block of a composed prompt is within its cap, every prompt withi
   it('every combination of the Threads switches, every role', async () => {
     try {
       for (let bits = 0; bits < 4; bits++) {
-        setOneMatter(!!(bits & 1)); setReplyTag(!!(bits & 2));
-        for (const role of ROLES) {
+                for (const role of ROLES) {
           const p = await composeRolePrompt(role)
           for (const b of p.blocks) expect(b.chars, `${role} ${bits}: block ${b.id}`).toBeLessThanOrEqual(promptBlock(b.id).cap)
           expect(p.chars, `${role} ${bits}: whole prompt`).toBeLessThanOrEqual(PROMPT_BUDGETS[role])
         }
       }
     } finally {
-      setOneMatter(false); setReplyTag(false)
     }
   }, 120_000)
 

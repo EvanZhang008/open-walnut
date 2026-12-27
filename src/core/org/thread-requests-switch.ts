@@ -3,10 +3,10 @@
  * last read, for every write of a node's threads (threads-store.ts mutateThreads), set on every config
  * change (user-status-sync.ts) and at boot (sessions/prompt-inputs.ts).
  */
-import { experimentCache } from '../experimental-cache.js';
+import { threadsOnNow } from './keeps-threads.js';
 
-const flag = experimentCache('threads_requests');
-export const threadsRequestsOn = flag.on;
-export const threadsRequestsNow = flag.now;
-export const setThreadsRequests = flag.set;
-export const forgetThreadsRequests = flag.forget;
+// On exactly when Threads are (2026-12-25), so it asks that one question; what is left here goes with its readers.
+export const threadsRequestsOn = async (): Promise<boolean> => threadsOnNow();
+export const threadsRequestsNow = threadsOnNow;
+export const setThreadsRequests = (_on: boolean): void => {};
+export const forgetThreadsRequests = (): void => {};

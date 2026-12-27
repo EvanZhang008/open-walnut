@@ -47,9 +47,9 @@ import { markProcessing, removeProcessed } from '../../src/core/session-message-
 import { fileThreadMessage } from '../../src/core/org/threads-store.js'
 import { chat, mergeThread, peerNote, resultSaid, streams, threads, typeIntoChat, webRows, writeChat } from '../helpers/reply-turn-chat.js'
 import { settleStatusQuestion } from '../../src/core/sessions/status-question.js'
-import { replyIsCardNow } from '../../src/core/org/reply-is-card-switch.js'
 import { cardStreamNow } from '../../src/core/org/card-stream-switch.js'
 import { followUpJoinsNow } from '../../src/core/org/thread-layers-switch.js'
+import { threadsOnNow } from '../../src/core/org/keeps-threads.js'
 
 const SID = '77777777-6666-4777-8888-dddddddddddd'
 chat.sid = SID
@@ -61,7 +61,7 @@ async function setFlags(joins: boolean): Promise<void> {
   }
   const put = await fetch(`${chat.base}/api/config`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ experimental }) })
   expect(put.status).toBe(200)
-  await vi.waitFor(() => { expect([replyIsCardNow(), cardStreamNow(), followUpJoinsNow()]).toEqual([true, true, joins]) }, { timeout: 5000 })
+  await vi.waitFor(() => { expect([threadsOnNow(), cardStreamNow(), followUpJoinsNow()]).toEqual([true, true, joins]) }, { timeout: 5000 })
 }
 
 /** A thread's words with its opening line and its own line, as a session writes them with the reply as the card. */

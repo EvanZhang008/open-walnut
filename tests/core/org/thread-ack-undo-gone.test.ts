@@ -22,7 +22,6 @@ import { moveThreadIn, moveThreadOut, normalizeThreads, type OrgThread } from '.
 import { mergedRecord } from '../../../src/core/org/thread-merged-record.js'
 import { ACK_UNDO_MS, undoPress, withoutStaleRecords } from '../../../src/core/org/thread-ack-undo.js'
 import { updateConfig } from '../../../src/core/config-manager.js'
-import { setOneMatter } from '../../../src/core/org/thread-one-matter.js'
 
 const NODE = 'node-ack-undo-gone'
 const BY = `task:${NODE}` as const
@@ -70,7 +69,7 @@ beforeEach(async () => {
   await fsp.mkdir(WALNUT_HOME, { recursive: true })
   await updateConfig({ experimental: { threads_ack_stays: true, ack_means_known: true } })
 })
-afterEach(() => { setOneMatter(false); vi.useRealTimers() })
+afterEach(() => { vi.useRealTimers() })
 afterAll(async () => {
   _resetThreadsBackendForTesting(undefined)
   closeThreadsDb()

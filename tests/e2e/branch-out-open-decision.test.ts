@@ -40,7 +40,6 @@ import { addTask, updateTaskRaw } from '../../src/core/task-manager.js'
 import { getQueue, markNextProcessing, removeProcessed } from '../../src/core/session-message-queue.js'
 import { parseHinted } from '../../src/core/hints/hint-format.js'
 import { threadsLayersNow } from '../../src/core/org/thread-layers-switch.js'
-import { threadsRequestsNow } from '../../src/core/org/thread-requests-switch.js'
 import { requestsOf } from '../../src/core/org/thread-requests.js'
 import { BRANCH_OUT } from '../../src/core/org/box-ref.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
@@ -131,7 +130,7 @@ beforeAll(async () => {
   base = `http://127.0.0.1:${port}`
   const put = await api('PUT', '/api/config', { experimental: { threads_requests: true, threads_layers: true, threads_layers_auto: false, threads_reply_is_card: true, threads_one_card: true, threads_ack_stays: true, threads_box_input: false, threads_modes: true, top_thread: false, threads_reply_tag: true, threads_one_matter: true } })
   expect(put.status).toBe(200)
-  await vi.waitFor(() => { expect(threadsRequestsNow() && threadsLayersNow()).toBe(true) }, { timeout: 5000 })
+  await vi.waitFor(() => { expect(threadsLayersNow()).toBe(true) }, { timeout: 5000 })
   leadId = (await ensureProjectLead('Garden')).id
   ws = await connect()
 }, 90_000)

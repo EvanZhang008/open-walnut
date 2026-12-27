@@ -5,9 +5,6 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import { requestsField, servedRequests } from '../../../src/core/org/requests-served.js'
 import { setRequestResponse } from '../../../src/core/org/request-response-switch.js'
-import { setReplyIsCard } from '../../../src/core/org/reply-is-card-switch.js'
-import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
-import { setOneMatter } from '../../../src/core/org/thread-one-matter.js'
 import type { RequestThread } from '../../../src/core/org/thread-requests.js'
 import { _resetThreadsDeltaForTesting, deltaAnswer } from '../../../src/web/routes/threads-delta-answer.js'
 import { knownAnswerText } from '../../../src/web/routes/threads-known-digest.js'
@@ -21,7 +18,7 @@ const his = (n: number, more: object = {}) => ({
 })
 const thread = (...messages: object[]): RequestThread => ({ id: 'th-000001', title: 'Beds', state: 'answered', openedAt: at(0), updatedAt: at(9), messages }) as unknown as RequestThread
 
-beforeEach(() => { setReplyTag(true); setOneMatter(true); setReplyIsCard(true); setRequestResponse(true) })
+beforeEach(() => { setRequestResponse(true) })
 
 describe('what is served', () => {
   it('two messages of one Request are one row, in the order he sent them, with its title and the line about it', () => {

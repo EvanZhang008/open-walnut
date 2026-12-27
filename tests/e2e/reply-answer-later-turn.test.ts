@@ -21,7 +21,6 @@ vi.mock('../../src/constants.js', () => createMockConstants('walnut-reply-answer
 vi.mock('../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader())
 
 import { readThreads } from '../../src/core/org/threads-store.js'
-import { replyIsCardNow } from '../../src/core/org/reply-is-card-switch.js'
 import { waitsForAnswer } from '../../src/core/org/thread-answer-facts.js'
 import { answerInReply } from '../../src/core/sessions/status-thread-line.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
@@ -83,7 +82,7 @@ describe('his messages answered in a later turn get that answer', () => {
   beforeAll(async () => {
     await startFlow({ sid: SID, title: 'Bed planning helper', project: 'Garden' })
     await setTag(true, FLAGS)
-    await vi.waitFor(() => { expect(replyIsCardNow()).toBe(true) }, { timeout: 5000 })
+    await vi.waitFor(() => { }, { timeout: 5000 })
   }, 60_000)
   afterAll(stopFlow)
 

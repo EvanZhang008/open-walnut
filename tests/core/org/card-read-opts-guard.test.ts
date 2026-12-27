@@ -112,7 +112,7 @@ describe('every card line reader reads with the shared options', () => {
 
   it('the rule takes only the whole shared options, and CARD_SHOW_READ only in a page', () => {
     expect(sharedOpts('src/core/org/reply-card.ts', ' cardReadNow()')).toBe(true)
-    expect(sharedOpts('src/core/org/reply-card.ts', ' cardReadNow(replyIsCardNow())')).toBe(true)
+    expect(sharedOpts('src/core/org/reply-card.ts', ' cardReadNow(false)')).toBe(true)
     expect(sharedOpts('src/core/org/reply-card.ts', ' cardReadNow(a) || { said: true }')).toBe(false)
     expect(sharedOpts('web/src/components/sessions/hidden-card-lines-model.ts', ' CARD_SHOW_READ')).toBe(true)
     // A server reader reading every attribute, a spread override, or options built by hand: refused.

@@ -10,8 +10,6 @@ import { HELD_WAKE_MS, NO_DESCRIPTION, heldChangedSince, heldIdentity, heldState
 import { heldWakeDue, heldWakeMessage } from '../../../src/core/org/threads-held-wake.js'
 import type { SessionHintState } from '../../../src/core/types.js'
 import { setReadsNothingRead } from '../../../src/core/org/thread-view.js'
-import { setReplyIsCard } from '../../../src/core/org/reply-is-card-switch.js'
-import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
 
 const NODE = 'node-garden'
 const NOW = Date.parse('2026-12-18T12:00:00Z')
@@ -49,11 +47,11 @@ describe('the open-thread list four hours on', () => {
     expect(m).toContain('thread_update')
   })
   it('each row says how many replies on it he has not read', () => {
-    setReplyIsCard(true); setReplyTag(true); setReadsNothingRead(() => true)
+    setReadsNothingRead(() => true)
     const reply = (id: string, min: number) => ({ id, text: `how are the seedlings at ${min}?`, via: 'chat', readsNothing: true, at: ago(min * 60_000), answer: { text: `${min} sprouted.`, at: ago(min * 60_000 - 30_000), part: true } })
     const withUnread = thread(3, { state: 'answered', messages: [reply('tm-0a1d00000001', 9), reply('tm-0a1d00000002', 5)] as never })
     const text = threadsHeldText(heldStateOf(NODE, [withUnread], [], NOW))!
-    setReplyIsCard(false); setReplyTag(false); setReadsNothingRead(() => false)
+    setReadsNothingRead(() => false)
     expect(text).toContain('th-0a1d00000003 "Seed tray 3": Seed tray 3: watered, waits on sprouts [2 unread by him]')
   })
 })

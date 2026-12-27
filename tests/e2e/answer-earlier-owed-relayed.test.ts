@@ -23,7 +23,6 @@ import { bus, EventNames } from '../../src/core/event-bus.js'
 import { readThreads, updateReplyDeliveries } from '../../src/core/org/threads-store.js'
 import { markDelivered } from '../../src/core/org/thread-reply.js'
 import { backToPending } from '../../src/core/org/thread-reply-rows.js'
-import { replyIsCardNow } from '../../src/core/org/reply-is-card-switch.js'
 import { getQueue } from '../../src/core/session-message-queue.js'
 import { executeOp } from '../../src/ops/executor.js'
 import { LOCAL_ORIGIN } from '../../src/lib/caller-origin.js'
@@ -109,7 +108,7 @@ describe('shape (c) with his words through the lead\'s Threads', () => {
     await setTag(true, FLAGS)
     // The mock CLI's status lines (tests/providers/mock-claude-side-answer.mjs MOCK_STATUS_LINES), as QA's session answered.
     flow.statusAnswer = 'FOR_USER_STATE: done\nFOR_USER_NOW: The fixture turn finished.'
-    await vi.waitFor(() => { expect(replyIsCardNow()).toBe(true) }, { timeout: 5000 })
+    await vi.waitFor(() => { }, { timeout: 5000 })
   }, 60_000)
   afterAll(async () => { delete process.env.WALNUT_THREAD_REPLY_GATHER_MS; await stopFlow() })
 

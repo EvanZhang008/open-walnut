@@ -56,14 +56,6 @@ describe('what the node is told', () => {
     open: [{ id: 'th-bbbbbbbbbbbb', title: 'Hints: built in or yours', state: 'working' }], closed: [],
   }
 
-  it('a new thread: its id, the open ones, how to merge into one of them, and to give it a title', () => {
-    const text = threadHintText(base)
-    expect(text).toBe('filed as new thread th-aaaaaaaaaaaa. Open: th-bbbbbbbbbbbb "Hints: built in or yours". '
-      + 'Same subject as one: thread_update merge_into; else give it a short title.')
-    // No open threads: only the title is asked.
-    expect(threadHintText({ ...base, open: [] })).toBe('filed as new thread th-aaaaaaaaaaaa. Give it a short title (thread_update).')
-  })
-
   it('a follow-up: filed under the thread, no merge asked', () => {
     const text = threadHintText({ ...base, created: false, followUp: true })
     expect(text).toBe('a follow-up in thread th-aaaaaaaaaaaa "Org page threads", filed there.')

@@ -48,25 +48,4 @@ describe('the join in the reply that answers it', () => {
     // A turn whose start is not known (after a restart) proves nothing: as before.
     expect(mergedState(inTurn, { state: 'answered' }, { sid: SID, upTo: turn.upTo })).toEqual({ state: 'working' })
   })
-  it('a thread waiting on his decision takes no join of his words while the switch is on', () => {
-    expect(waitsOnHisDecision(thread('th-1', { state: 'needs' }))).toBe(true)
-    expect(waitsOnHisDecision(thread('th-1', { options: [{ id: 'o1', label: 'Larch' }] as OrgThread['options'] }))).toBe(true)
-    expect(waitsOnHisDecision(thread('th-1', { letter: { id: 'lt-1' } as OrgThread['letter'] }))).toBe(true)
-    expect(waitsOnHisDecision(thread('th-1'))).toBe(false)
-    const his = thread('th-aaaaaaaaaaaa', { state: 'working', messages: [msg('tm-000000000003', AT, 'Is a three metre ladder enough?')] })
-    const ladder = thread('th-dddddddddddd', { state: 'needs', options: [{ id: 'o1', label: 'Borrow' }, { id: 'o2', label: 'Buy' }] as OrgThread['options'] })
-    const f = file([his, ladder])
-    // Off: as today.
-    expect(() => mergeThreads(f, his.id, ladder.id, 'task:node-garden', AT)).not.toThrow()
-    setOneMatter(true)
-    expect(joinRefusal(his, ladder, 'task:node-garden', false)).toMatch(/waits on his decision.*leave them apart/)
-    expect(() => mergeThreads(f, his.id, ladder.id, 'task:node-garden', AT)).toThrow(ThreadError)
-    // His own words asking to combine them, him, and a node's own post move as before.
-    expect(joinRefusal(his, ladder, 'task:node-garden', true)).toBeNull()
-    expect(joinRefusal(his, ladder, 'human', false)).toBeNull()
-    // A thread the node opened that holds a reply of his is his words too (review 2026-11-30).
-    expect(joinRefusal({ ...his, opener: { text: 'Ladder note', at: AT, from: 'task' } as OrgThread['opener'] }, ladder, 'task:node-garden', false)).toMatch(/waits on his decision/)
-    expect(joinRefusal({ ...his, messages: [], opener: { text: 'Ladder note', at: AT, from: 'task' } as OrgThread['opener'] }, ladder, 'task:node-garden', false)).toBeNull()
-    // A node filing his free words onto it goes through (the user, 12-21: freedom first): thread_file has no refusal.
-  })
 })

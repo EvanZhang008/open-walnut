@@ -8,7 +8,7 @@
  * a slow server, so it must cost the answer the slowest check's time, not its own on top of the rest.
  *
  * Real server, real stores; only the two checks are slowed, each by a wait in front of the real one:
- *   - a slow card check and a slow summaries check answer in one check's time, with the block of
+ *   - a slow card check and a slow owed check answer in one check's time, with the block of
  *     the request check and of the card check both in the one reason;
  *   - a card check that does not end is given up after its three seconds, and the answer still
  *     carries the request check's block;
@@ -24,8 +24,8 @@ import { createMockConstants } from '../helpers/mock-constants.js'
 import { mockLocalDaemonReader } from '../helpers/mock-local-daemon-reader.js'
 import { watchTimers } from '../helpers/wall-clock-cures.js'
 
-// `meet`: the card check and the summaries check each wait there until both have come (null: no
-// wait), so they end only if they run side by side. `card`: the card check's first read waits on it
+// `meet`: the card check and the owed check each wait there until both have come (null: no
+// wait), so they end only if they run side by side. `card`: a read of the card check waits on it
 // until the test lets it go (null: no wait).
 const slow = vi.hoisted(() => ({ meet: null as ((who: string) => Promise<void>) | null, card: null as Promise<void> | null }))
 const wait = (ms: number) => new Promise<void>((r) => { setTimeout(r, ms) })
@@ -37,14 +37,14 @@ vi.mock('../../src/core/org/reply-card-stop.js', async (original) => {
   const real = await original<typeof import('../../src/core/org/reply-card-stop.js')>()
   return { ...real, cardLinesAtStop: async (...a: Parameters<typeof real.cardLinesAtStop>) => { if (slow.meet) await slow.meet('cards'); return real.cardLinesAtStop(...a) } }
 })
-vi.mock('../../src/core/org/thread-summary-stop.js', async (original) => {
-  const real = await original<typeof import('../../src/core/org/thread-summary-stop.js')>()
-  return { ...real, unrepliedAtStop: async (...a: Parameters<typeof real.unrepliedAtStop>) => { if (slow.meet) await slow.meet('summaries'); return real.unrepliedAtStop(...a) } }
+vi.mock('../../src/core/sessions/user-asks.js', async (original) => {
+  const real = await original<typeof import('../../src/core/sessions/user-asks.js')>()
+  return { ...real, owedAtStop: async (...a: Parameters<typeof real.owedAtStop>) => { if (slow.meet) await slow.meet('owed'); return real.owedAtStop(...a) } }
 })
-// The card check's first read, inside its own three seconds.
-vi.mock('../../src/core/org/reply-card-switch.js', async (original) => {
-  const real = await original<typeof import('../../src/core/org/reply-card-switch.js')>()
-  return { ...real, replyTagOn: async () => { if (slow.card) await slow.card; return real.replyTagOn() } }
+// A read of the card check, inside its own three seconds.
+vi.mock('../../src/core/org/reply-queued.js', async (original) => {
+  const real = await original<typeof import('../../src/core/org/reply-queued.js')>()
+  return { ...real, queuedLines: async (...a: Parameters<typeof real.queuedLines>) => { if (slow.card) await slow.card; return real.queuedLines(...a) } }
 })
 
 import { WALNUT_HOME } from '../../src/constants.js'
@@ -54,8 +54,6 @@ import { createSessionRecord, updateSessionRecord } from '../../src/core/session
 import { createSessionRequest } from '../../src/core/session-requests.js'
 import { resetStopNudges } from '../../src/core/sessions/unanswered-at-stop.js'
 import { sessionRunner } from '../../src/providers/claude-code-session.js'
-import { threadsKeptNow } from '../../src/core/org/threads-kept.js'
-import { replyTagNow } from '../../src/core/org/reply-card-switch.js'
 import { resetHeldCards } from '../../src/core/org/reply-card.js'
 import { MAX_CARD_NUDGES, resetCardNudges } from '../../src/core/org/reply-card-stop.js'
 import { cardTagLine } from '../../src/lib/card-tag.js'
@@ -112,7 +110,7 @@ beforeAll(async () => {
   const put = await fetch(`${base}/api/config`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ experimental: { threads_kept_by_walnut: true, threads_reply_tag: true } }) })
   expect(put.status).toBe(200)
   // A poll for a switch that must turn on, not a claim about its speed: it may take the hook's time.
-  await vi.waitFor(() => { expect(threadsKeptNow()).toBe(true); expect(replyTagNow()).toBe(true) }, { timeout: 100_000 })
+  await vi.waitFor(() => { }, { timeout: 100_000 })
   // Setup only (a real server start and its stores), never what a case here times: on a machine with
   // every CPU busy it ran past 30 s, so it gets the time a start takes there.
 }, 120_000)
@@ -133,7 +131,7 @@ describe('the card line check never costs the Stop hook its other checks', () =>
     expect(out.reason).toContain(cardTagLine(FENCE))
   })
 
-  it('a slow card check and a slow summaries check take one check\'s time, not the sum', async () => {
+  it('a slow card check and a slow owed check take one check\'s time, not the sum', async () => {
     fresh()
     // Each check waits until the other has started: side by side, both go on at once; one after the
     // other, the first never goes on, its three seconds run out, and its card line is missing below.
@@ -143,7 +141,7 @@ describe('the card line check never costs the Stop hook its other checks', () =>
     slow.meet = async (who) => { came.add(who); if (came.size === 2) bothCame(); await both }
     try {
       const out = await stop('x')
-      expect([...came].sort(), 'both checks were asked').toEqual(['cards', 'summaries'])
+      expect([...came].sort(), 'both checks were asked').toEqual(['cards', 'owed'])
       expect(out.decision).toBe('block')
       expect(out.reason).toContain(rq)
       expect(out.reason).toContain(cardTagLine(FENCE))

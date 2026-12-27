@@ -6,8 +6,6 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { setChoiceReadsRead, setHoldingAckRead, setReadsNothingRead, type ViewMessage } from '../../src/core/org/thread-view'
-import { setReplyIsCard } from '../../src/core/org/reply-is-card-switch'
-import { setReplyTag } from '../../src/core/org/reply-card-switch'
 import { THREAD_GROUPS, type ThreadGroup } from '../../src/core/org/thread-groups'
 import type { OrgThread } from '../../web/src/api/org-threads'
 import {
@@ -24,8 +22,8 @@ const NEW_Q = '2026-12-14T09:00:00.000Z'
 const NEW_A = '2026-12-14T09:05:00.000Z'
 const LATER_A = '2026-12-14T11:00:00.000Z'
 
-beforeAll(() => { setReplyIsCard(true); setReplyTag(true); setReadsNothingRead(() => true); setChoiceReadsRead(() => true); setHoldingAckRead(() => '2026-11-01T00:00:00.000Z') })
-afterAll(() => { setReplyIsCard(false); setReplyTag(false); setReadsNothingRead(() => false); setChoiceReadsRead(() => false); setHoldingAckRead(() => undefined) })
+beforeAll(() => { setReadsNothingRead(() => true); setChoiceReadsRead(() => true); setHoldingAckRead(() => '2026-11-01T00:00:00.000Z') })
+afterAll(() => { setReadsNothingRead(() => false); setChoiceReadsRead(() => false); setHoldingAckRead(() => undefined) })
 
 type Msg = ViewMessage
 const ask = (id: string, at: string, text: string, answer?: { text: string; at: string }, more: Partial<Msg> = {}): Msg => ({ id, at, text, via: 'chat', readsNothing: true, ...(answer ? { answer: { ...answer, part: true } } : {}), ...more })

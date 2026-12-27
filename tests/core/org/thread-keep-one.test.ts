@@ -5,8 +5,6 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { setChoiceReadsRead, setHoldingAckRead, setReadsNothingRead } from '../../../src/core/org/thread-view'
-import { setReplyIsCard } from '../../../src/core/org/reply-is-card-switch'
-import { setReplyTag } from '../../../src/core/org/reply-card-switch'
 import type { OrgThread, ThreadsFile } from '../../../src/core/org/threads-model'
 import { requestsOf, validReplies, type ThreadReply } from '../../../src/core/org/thread-requests'
 import { FIRST_MARKS, withRequests } from '../../../src/core/org/thread-requests-write'
@@ -24,8 +22,8 @@ const NODE = 'task-allotment'
 const T = 'th-0000000e0001'
 const M1 = 'tm-0000000e0011', M2 = 'tm-0000000e0012', M3 = 'tm-0000000e0013'
 
-beforeAll(() => { setReplyIsCard(true); setReplyTag(true); setReadsNothingRead(() => true); setChoiceReadsRead(() => true); setHoldingAckRead(() => true) })
-afterAll(() => { setReplyIsCard(false); setReplyTag(false); setReadsNothingRead(() => false); setChoiceReadsRead(() => false); setHoldingAckRead(() => false) })
+beforeAll(() => { setReadsNothingRead(() => true); setChoiceReadsRead(() => true); setHoldingAckRead(() => true) })
+afterAll(() => { setReadsNothingRead(() => false); setChoiceReadsRead(() => false); setHoldingAckRead(() => false) })
 
 type Msg = OrgThread['messages'][number]
 const ask = (id: string, at: string, text: string, answer?: { text: string; at: string }): Msg =>

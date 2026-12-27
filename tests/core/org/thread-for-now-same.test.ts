@@ -21,8 +21,6 @@ import { closeThreadsDb } from '../../../src/core/org/threads-db.js'
 import { _resetThreadsBackendForTesting } from '../../../src/core/org/threads-backend.js'
 import { emptyThreads, fileMessage, type OrgThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
 import { readThreads, writeThreadsFor } from '../../../src/core/org/threads-store.js'
-import { setOneMatter } from '../../../src/core/org/thread-one-matter.js'
-import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
 import { proposable, proposeRead, settleForNow } from '../../../src/core/org/thread-for-now.js'
 import { proposalKey, proposalOf, proposalWords, resetProposalsForTests } from '../../../src/core/org/thread-for-now-propose.js'
 import { ASKS_HEAD, clearRiding, pendingRiding, rideLine, ridingLine } from '../../../src/core/sessions/status-riding.js'
@@ -48,9 +46,9 @@ const rows = (taskId: string) => vi.mocked(log.task.info).mock.calls.filter(([m,
 /** Walnut reads his new message as the hedge thread's subject (the status answer's FOR_USER_THREAD_MERGE): a proposal. */
 const read = (taskId: string, fresh: string, hedge: string) => proposeRead(taskId, SID, [{ from: fresh, into: hedge }], 'the hedge trim again', 'status answer')
 
-beforeAll(async () => { closeThreadsDb(); await fs.rm(WALNUT_HOME, { recursive: true, force: true }); setOneMatter(true); setReplyTag(true); vi.spyOn(log.task, 'info') })
+beforeAll(async () => { closeThreadsDb(); await fs.rm(WALNUT_HOME, { recursive: true, force: true }); vi.spyOn(log.task, 'info') })
 afterEach(() => { vi.mocked(log.task.info).mockClear(); resetProposalsForTests(); clearRiding() })
-afterAll(async () => { setOneMatter(false); setReplyTag(false); vi.restoreAllMocks(); _resetThreadsBackendForTesting(undefined); closeThreadsDb(); await fs.rm(WALNUT_HOME, { recursive: true, force: true }).catch(() => {}) })
+afterAll(async () => { vi.restoreAllMocks(); _resetThreadsBackendForTesting(undefined); closeThreadsDb(); await fs.rm(WALNUT_HOME, { recursive: true, force: true }).catch(() => {}) })
 
 describe('Walnut\'s read that his message is an open thread\'s subject proposes, never merges', () => {
   it('his message stays its own card, and the session is told the thread and the two ways', async () => {

@@ -69,8 +69,8 @@ describe('every generated pair: every message of both stands on it as its own, a
               t = asStored(file, merged, Date.parse(at(41))).threads.find((x) => x.id === into.id)!
             } catch (err) {
               const msg = (err as Error).message
-              // The one refusal of this space: the node's own post never goes under his ask.
-              expect(fo && !io, `${label}: ${msg}`).toBe(true)
+              // The two refusals of this space: the node's own post never goes under his ask, and a node joins none of his words to a card that waits on his decision.
+              expect((fo && !io) || (!hisOwn && is === 'needs'), `${label}: ${msg}`).toBe(true)
               continue
             }
             checked++

@@ -87,7 +87,6 @@ const { setChoiceReads } = await import('../../src/core/org/choice-reads-switch.
 await import('../../web/src/components/org/reads-nothing-switch')
 await import('../../web/src/components/org/holding-ack-switch')
 const { setReadsNothingRead } = await import('../../src/core/org/thread-view')
-const { REPLY_IS_CARD_NEEDS } = await import('../../src/core/org/thread-reply-view')
 type Row = import('../../web/src/api/org-threads').OrgThread
 
 const ASK = 'Do we take the old bench away on Friday?', WHY = 'It stands in the way of the new path.'
@@ -166,7 +165,7 @@ beforeAll(() => { setReadsNothingRead(() => true); setAnswerBeforeAsk(true); set
 afterAll(() => { setReadsNothingRead(() => false); setAnswerBeforeAsk(false); setChoiceReads(false) })
 beforeEach(async () => {
   localStorage.clear()
-  Object.assign(flags, Object.fromEntries([...REPLY_IS_CARD_NEEDS, 'threads_reply_is_card', 'threads_card_boxes', 'threads_box_input', 'threads_one_card', 'threads_conversation_status', 'threads_requests', 'threads_ack_stays', 'threads_ack_clear',
+  Object.assign(flags, Object.fromEntries(['threads', 'threads_card_boxes', 'threads_box_input', 'threads_one_card', 'threads_conversation_status', 'threads_requests', 'threads_ack_stays', 'threads_ack_clear',
     'threads_keys_below', 'threads_request_response', 'threads_time_view', 'threads_choice_reads_box', 'threads_holding_ack', 'threads_leave_at_once', 'brief_off', 'letters_as_threads', 'ask_threads', 'threads_answer_before_ask'].map((k) => [k, true])))
   NODE = `node-bench-${++n}`
   await fsp.rm(WALNUT_HOME, { recursive: true, force: true })

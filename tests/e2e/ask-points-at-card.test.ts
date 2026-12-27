@@ -42,7 +42,6 @@ import { fileThreadMessage, mergeThread, moveThread, readThreads, writeThreadsFo
 import { replyOnThread } from '../../src/core/org/thread-reply.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
 import { ensureProjectLead } from '../../src/core/org/org-store.js'
-import { replyTagNow } from '../../src/core/org/reply-card-switch.js'
 import { meaningCheckOn } from '../../src/core/same-ask-meaning.js'
 import { SessionHealthMonitor } from '../../src/core/session-health-monitor.js'
 import { sameAskQuestionFor } from '../../src/core/same-ask-tree.js'
@@ -138,7 +137,7 @@ beforeAll(async () => {
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
   lead = (await ensureProjectLead(PROJECT)).id
   await setSwitches({ threads_reply_tag: true, asks_same_by_meaning: true })
-  await vi.waitFor(async () => expect(replyTagNow() && await meaningCheckOn()).toBe(true), { timeout: 5000 })
+  await vi.waitFor(async () => expect(await meaningCheckOn()).toBe(true), { timeout: 5000 })
 }, 120_000)
 
 afterAll(async () => {

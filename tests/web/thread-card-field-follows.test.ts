@@ -80,7 +80,6 @@ const { ThreadItem } = await import('../../web/src/components/org/OrgThreads')
 const { AckStayContext } = await import('../../web/src/components/org/useAckStay')
 const { AckStaysStoreContext } = await import('../../web/src/components/org/ack-stay-store')
 const { NO_STAYS, stayAcked } = await import('../../web/src/components/org/ack-stay')
-const { REPLY_IS_CARD_NEEDS } = await import('../../src/core/org/thread-reply-view')
 const { cardDraftKey, cardTargetKey } = await import('../../web/src/components/org/thread-box-draft')
 const { REPLY_LINE, GONE_LINE } = await import('../../web/src/components/org/card-field-target')
 const { initDraftSync, readDraft, writeDraft } = await import('../../web/src/utils/drafts')
@@ -98,7 +97,7 @@ beforeEach(() => {
   host = document.createElement('div')
   document.body.appendChild(host)
   root = createRoot(host)
-  Object.assign(flags, Object.fromEntries(REPLY_IS_CARD_NEEDS.map((k) => [k, true])), { threads_one_card: true, ask_threads: true, threads_choice_reads_box: true },
+  Object.assign(flags, { threads: true }, { threads_one_card: true, ask_threads: true, threads_choice_reads_box: true },
     { threads_box_input: true, threads_card_boxes: true, threads_ack_stays: true, threads_reply_is_card: true })
 })
 afterEach(async () => {

@@ -162,7 +162,7 @@ describe('which threads a write\'s lines changed are read (linesToRead)', () => 
 
   it('a done line with no words whose close the card refuses: back in sight answered on its old words, and not read', async () => {
     const t = await refusingCard()
-    const changed = await applyThreadLines(TASK, { threads: [{ id: t.id, title: t.title, state: 'done' }] }, undefined, undefined, 'garden-when-session')
+    const changed = await applyThreadLines(TASK, { threads: [{ id: t.id, title: t.title, state: 'done' }] }, undefined, 'reply card lines', 'garden-when-session')
     await cardFullSettled()
     const now = (await readThreads(TASK)).threads.find((x) => x.id === t.id)!
     // The close was refused and the fallback wrote it answered, its words as they stood: the write changed it, the read never ran.

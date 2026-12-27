@@ -37,7 +37,6 @@ import { askStatus, settleStatusQuestion } from '../../src/core/sessions/status-
 import { syncUserStatuses, settleUserStatusSync } from '../../src/core/user-status-sync.js'
 import { writeThreadsFor } from '../../src/core/org/threads-store.js'
 import { replyOnThread } from '../../src/core/org/thread-reply.js'
-import { replyTagNow } from '../../src/core/org/reply-card-switch.js'
 import { pendingLiveStatusNote } from '../../src/core/sessions/status-push.js'
 import { unrideLine } from '../../src/core/sessions/status-riding.js'
 import { sendPointerNote } from '../../src/core/sessions/card-answered.js'
@@ -171,7 +170,7 @@ beforeAll(async () => {
   const server = await startServer({ port: 0, dev: true })
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
   expect((await call('PUT', '/api/config', { experimental: { threads_reply_tag: true, asks_same_by_meaning: true, asks_once_across_org: true } })).status).toBe(200)
-  await vi.waitFor(async () => expect(replyTagNow() && await meaningCheckOn() && await asksOnceOn()).toBe(true), { timeout: 5000 })
+  await vi.waitFor(async () => expect(await meaningCheckOn() && await asksOnceOn()).toBe(true), { timeout: 5000 })
 }, 120_000)
 
 afterAll(async () => {

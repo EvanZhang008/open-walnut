@@ -29,11 +29,8 @@ import { buildLetterDeliveryText } from '../../../src/core/human-inbox/letter-op
 import { answerLetter, getLetter, humanReply, sendLetter, setArchived, settleLetter, withdrawLetter } from '../../../src/core/human-inbox/store.js'
 import { lettersAsThreadsOn, syncLetterThread } from '../../../src/core/human-inbox/letter-threads.js'
 import { briefOffOn } from '../../../src/core/org/brief-off.js'
-import { setReplyIsCard } from '../../../src/core/org/reply-is-card-switch.js'
-import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
 import { prepareThreadCapture } from '../../../src/core/org/thread-capture.js'
 import { setThreadsPopUp } from '../../../src/core/org/thread-popup-rules.js'
-import { setThreadsRequests } from '../../../src/core/org/thread-requests-switch.js'
 import { applySupersedes } from '../../../src/core/org/thread-supersede.js'
 import { _resetThreadsBackendForTesting } from '../../../src/core/org/threads-backend.js'
 import { closeThreadsDb } from '../../../src/core/org/threads-db.js'
@@ -49,7 +46,7 @@ const KIND = { user_kind: 'user_own', user_kind_why: 'He asked to choose the see
 const WHY = 'The north bed is dug and both seeds are on the bench. I recommend the peas, since the soil is still cold; after your pick I sow it and water it in.'
 
 afterAll(async () => {
-  setThreadsRequests(false); setReplyIsCard(false); setReplyTag(false); setThreadsPopUp(false)
+  setThreadsPopUp(false)
   _resetThreadsBackendForTesting(undefined)
   closeThreadsDb()
   await fsp.rm(WALNUT_HOME, { recursive: true, force: true }).catch(() => {})
@@ -82,7 +79,7 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
       await fsp.rm(WALNUT_HOME, { recursive: true, force: true })
       await fsp.mkdir(WALNUT_HOME, { recursive: true })
       _resetThreadsBackendForTesting(db)
-      setReplyIsCard(true); setReplyTag(true); setThreadsRequests(true); setThreadsPopUp(true)
+      setThreadsPopUp(true)
       await updateConfig({ experimental: { letters_as_threads: true, brief_off: true, threads_pop_up: true, threads_reply_tag: true, threads_reply_is_card: true, threads_requests: true } } as never)
       await lettersAsThreadsOn(); await briefOffOn()
       node = (await addTask({ title: `The garden ${++n}`, project: 'Garden' } as never)).task.id

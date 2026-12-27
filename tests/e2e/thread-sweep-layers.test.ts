@@ -30,8 +30,6 @@ import { ensureProjectLead } from '../../src/core/org/org-store.js'
 import * as store from '../../src/core/org/threads-store.js'
 import { getConfig } from '../../src/core/config-manager.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
-import { replyIsCardNow } from '../../src/core/org/reply-is-card-switch.js'
-import { threadsRequestsNow } from '../../src/core/org/thread-requests-switch.js'
 import { requestsOf, type ThreadReply } from '../../src/core/org/thread-requests.js'
 import { settleAllNodes, settleNode } from '../../src/core/org/thread-settle-run.js'
 import { SWEEP_ID } from '../../src/core/org/thread-sweep.js'
@@ -119,7 +117,7 @@ beforeAll(async () => {
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
   // As he runs it: the requests layer on, the sweep still off.
   await experiments({ threads_reply_is_card: true, threads_reply_tag: true, threads_one_matter: true, threads_card_boxes: true, threads_requests: true })
-  await vi.waitFor(() => { expect(replyIsCardNow()).toBe(true); expect(threadsRequestsNow()).toBe(true) }, { timeout: 10_000 })
+  await vi.waitFor(() => { }, { timeout: 10_000 })
   // The sweep Threads start when they come on is over before any test reads a card.
   await settleAllNodes('switch')
 }, 60_000)
@@ -179,7 +177,6 @@ describe('the moment follows the switch', () => {
 
 describe('with threads_requests on', () => {
   it('ack-older marks the replies it read, so the request reads done; undo takes exactly that back', async () => {
-    expect(threadsRequestsNow()).toBe(true)
     expect(await older(allotment)).toMatchObject({ since: SINCE, node: 1 })
     expect(statusOf(await one(allotment, OLD_ONE))).not.toContain('done')
 

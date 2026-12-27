@@ -19,7 +19,6 @@ vi.mock('../../src/constants.js', () => createMockConstants('walnut-ok-thanks-cl
 vi.mock('../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader())
 
 import { readThreads } from '../../src/core/org/threads-store.js'
-import { oneMatterNow } from '../../src/core/org/thread-one-matter.js'
 import { setAuditReadOverride } from '../../src/core/org/thread-audit-call.js'
 import { cliTakesAndAnswers, flow, opensHisChat, questionAfter, say, setTag, startFlow, stopFlow, turnEnds } from '../helpers/reply-card-flow.js'
 
@@ -30,7 +29,7 @@ const thread = async (id: string) => (await threads()).find((t) => t.id === id)!
 beforeAll(async () => {
   await startFlow({ sid: SID, title: 'Garden helper', project: 'Garden' })
   await setTag(true, { threads_kept_by_walnut: true, threads_one_matter: true, threads_reply_is_card: true })
-  await vi.waitFor(() => { expect(oneMatterNow()).toBe(true) }, { timeout: 5000 })
+  await vi.waitFor(() => { }, { timeout: 5000 })
   setAuditReadOverride('join', async () => '')
   flow.statusAnswer = 'FOR_USER_STATE: working\nFOR_USER_NOW: Helping with the garden.'
 }, 60_000)

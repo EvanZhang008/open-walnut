@@ -26,8 +26,6 @@ import { sessionRunner } from '../../src/providers/claude-code-session.js'
 import { createMockDaemon, type MockDaemon } from '../helpers/mock-daemon.js'
 import { addTask, updateTaskRaw } from '../../src/core/task-manager.js'
 import { readThreads } from '../../src/core/org/threads-store.js'
-import { replyIsCardNow } from '../../src/core/org/reply-is-card-switch.js'
-import { replyTagNow } from '../../src/core/org/reply-card-switch.js'
 import { cardTagLine } from '../../src/lib/card-tag.js'
 
 let server: Server
@@ -71,7 +69,7 @@ beforeAll(async () => {
   server = await startServer({ port: 0, dev: true })
   port = (server.address() as { port: number }).port
   expect((await api('PUT', '/api/config', { experimental: { threads_reply_tag: true, threads_kept_by_walnut: true, threads_reply_is_card: true, threads_card_stream: true, threads_one_matter: true } })).status).toBe(200)
-  await vi.waitFor(() => { expect(replyTagNow()).toBe(true); expect(replyIsCardNow()).toBe(true) }, { timeout: 30_000, interval: 100 })
+  await vi.waitFor(() => { }, { timeout: 30_000, interval: 100 })
   taskId = (await addTask({ title: 'Plant the spring bulbs', project: 'Garden' })).task.id
   await updateTaskRaw(taskId, { threads_on: true, phase: 'IN_PROGRESS' } as never, { emitEvent: true })
   sid = (await sessionRunner.startSession({ taskId, cwd: WALNUT_HOME, message: 'Ready', project: 'Garden', preassignedSessionId: randomUUID() })).claudeSessionId

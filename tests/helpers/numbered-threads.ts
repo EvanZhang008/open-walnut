@@ -50,3 +50,38 @@ export const storedThreads = (file: { version: number; taskId: string; threads: 
     return JSON.stringify({ ...made, threads: all.threads.map((t) => byId.get(t.id) ?? t) })
   } finally { setReadsNothingRead(() => was) }
 }
+
+/** What numbering writes on a thread and on its messages (thread-requests-write.ts withRequests), beside everything else they hold. */
+const HEAD_NUMBERS = ['n', 'req', 'round', 'replies', 'answerFiled'] as const
+const THREAD_NUMBERS = ['tno', 'nextN'] as const
+const without = <T extends object>(o: T, keys: readonly string[]): T => Object.fromEntries(Object.entries(o).filter(([k]) => !keys.includes(k))) as T
+
+/** `t` without its numbers and its filed replies: a card as it stood before numbers, and what a test compares when it means the rest. */
+export function unnumbered<T extends { messages: readonly object[] }>(t: T): T {
+  const opener = (t as { opener?: object }).opener
+  return { ...without(t, THREAD_NUMBERS), messages: t.messages.map((m) => without(m, HEAD_NUMBERS)), ...(opener ? { opener: without(opener, HEAD_NUMBERS) } : {}) }
+}
+
+/** The node's stored threads changed as they lie, by no write that numbers or files anything (threads-store.ts rewriteThreads). */
+async function restore(node: string, change: (t: OrgThread) => OrgThread): Promise<void> {
+  const { rewriteThreads } = await import('../../src/core/org/threads-store.js')
+  await rewriteThreads(node, (stored) => {
+    const file = stored as ThreadsFile
+    return { file: { ...file, threads: file.threads.map(change) }, ids: new Set(file.threads.map((t) => t.id)) }
+  })
+}
+
+/** The node's stored threads as a Walnut from before numbers left them. */
+export const storeBeforeNumbers = (node: string): Promise<void> => restore(node, unnumbered)
+
+/** The stored card with no reply that holds `text`: words the card shows and no message says, as an older Walnut left them. */
+export const storeUnheld = (node: string, threadId: string, text: string): Promise<void> => {
+  const drop = <M extends object>(m: M): M => ((m as Head).replies ? { ...m, replies: (m as Head).replies!.filter((r) => r.text !== text) } : m)
+  return restore(node, (t) => (t.id === threadId ? { ...t, messages: t.messages.map(drop), ...(t.opener ? { opener: drop(t.opener) } : {}) } as OrgThread : t))
+}
+
+/** The node's stored threads numbered as its next write leaves them: a file a test wrote by hand, then compared with what a write left alone. */
+export async function storeNumbered(node: string): Promise<void> {
+  const { writeThreadsFor } = await import('../../src/core/org/threads-store.js')
+  await writeThreadsFor(node, (cur) => ({ file: { ...cur }, out: null }))
+}

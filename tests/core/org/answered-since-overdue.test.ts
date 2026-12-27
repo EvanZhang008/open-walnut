@@ -6,17 +6,15 @@
  * from ever being replaced). The still-owed shapes stay owed: a held question on a thread in another
  * state, one he wrote past the summary, holding words filed after the summary. Invented garden data.
  */
-import { afterEach, describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { answeredSince, heldOwed, owesNothingSince } from '../../../src/core/org/answered-since.js'
 import { REPLY_DUE_MS, threadOverdue } from '../../../src/core/org/thread-view.js'
 import { threadRecheckBody, threadsDueRecheck } from '../../../src/core/org/thread-recheck.js'
 import { emptyThreads, updateThread, ThreadError, type OrgThread } from '../../../src/core/org/threads-model.js'
-import { setThreadsKept } from '../../../src/core/org/threads-kept.js'
 import { threadWordsOf } from '../../../src/core/sessions/user-asks-threads.js'
 import type { UserAsk } from '../../../src/core/sessions/user-asks-model.js'
 import { needName, resultDue } from '../../../src/core/sessions/status-thread-pick.js'
 
-afterEach(() => setThreadsKept(false))
 
 const day = (h: number, m: number, s = 0) => new Date(Date.UTC(2026, 2, 14, h, m, s)).toISOString()
 const NODE = 'task:node-1' as const

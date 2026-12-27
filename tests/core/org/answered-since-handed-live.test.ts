@@ -15,11 +15,10 @@ import { threadRecheckBody, threadsDueRecheck } from '../../../src/core/org/thre
 import { handedWorkOf } from '../../../src/core/org/thread-at-work.js'
 import { setHandedWorkRead } from '../../../src/core/org/handed-work-read.js'
 import { emptyThreads, updateThread, type OrgThread } from '../../../src/core/org/threads-model.js'
-import { setThreadsKept } from '../../../src/core/org/threads-kept.js'
 import { needName, resultDue } from '../../../src/core/sessions/status-thread-pick.js'
 import { ID, NODE, OPEN_Q, SUMMARY_AT, ask, at, orchardOf, orchardThread, teammate, type Ans } from './orchard-thread.js'
 
-afterEach(() => { setThreadsKept(false); setHandedWorkRead(() => undefined) })
+afterEach(() => { setHandedWorkRead(() => undefined) })
 
 const ms = (iso: string) => Date.parse(iso)
 const SUMMARY_2 = 'The pears along the north wall, the plums by the pond; the graft took, the hedge waits for May.'

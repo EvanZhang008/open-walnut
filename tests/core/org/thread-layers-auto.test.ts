@@ -235,7 +235,6 @@ describe('the two reads on a real store', () => {
     const tomato = thread('Tomato varieties', {}, 2)
     const soil = thread('Soil for the raised beds', {}, 3)
     await seed([beds, tomato, soil])
-    const before = await stored()
     let k = 0
     stub('file', (input) => (++k === 3 ? '{"under":null,"why":"its own matter"}' : `{"under":${noOf(input, 'Plan the raised beds')}}`))
     expect(await fileUnderOpen(NODE, soil.id)).toBe('apart')
@@ -253,6 +252,7 @@ describe('the two reads on a real store', () => {
     expect(calls.length).toBe(2)
     expect((await readThreads(NODE)).threads.find((t) => t.id === soil.id)?.branchOf).toBeUndefined()
     await seed([beds, tomato, soil])
+    const before = await stored()
     // A third answer that does not come before the deadline: nothing placed, nothing marked.
     calls = []
     let i = 0

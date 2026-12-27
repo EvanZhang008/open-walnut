@@ -24,16 +24,13 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import type { OrgThread, ThreadsFile } from '../../src/core/org/threads-model'
 import { requestsOf, type ThreadReply, type ThreadRequestView } from '../../src/core/org/thread-requests'
 import { cardView, exchangesOf, setAnswerReplacedRead, setReadsNothingRead, type ViewThread } from '../../src/core/org/thread-view'
-import { setReplyIsCard } from '../../src/core/org/reply-is-card-switch'
-import { setReplyTag } from '../../src/core/org/reply-card-switch'
-import { setOneMatter } from '../../src/core/org/one-matter-switch'
 import { boxesOfCard } from '../../web/src/components/org/thread-card-boxes-model'
 import { AGAIN, BARK, FIRST, FIXED, LEAVES, MULCH, NOW, ask, at, corrected, file, get, put, revert, said, saidAgain, turn, twoForOne, twoForOneTwice, withoutReplaces, write } from '../helpers/said-replaced-shapes'
 
-/** The reply as the card in force, as the server's reader hands it in (reply-is-card-switch.ts). */
+/** Threads on or off, as the page's reader hands it in (web reads-nothing-switch.ts). */
 let saidOn = true
-beforeAll(() => { setReplyIsCard(true); setReplyTag(true); setOneMatter(true); setReadsNothingRead(() => true); setAnswerReplacedRead(() => saidOn) })
-afterAll(() => { setReplyIsCard(false); setReplyTag(false); setOneMatter(false); setReadsNothingRead(() => false); setAnswerReplacedRead(() => false) })
+beforeAll(() => { setReadsNothingRead(() => true); setAnswerReplacedRead(() => saidOn) })
+afterAll(() => { setReadsNothingRead(() => false); setAnswerReplacedRead(() => false) })
 
 const shape = (f: ThreadsFile) => requestsOf(get(f) as never).map((r) => ({ no: r.no, replies: r.replies.map((x) => `${x.name}${x.replaces ? `>${x.replaces}` : ''}`) }))
 /** The old card's open boxes with the node's words: the words each draws (his messages still waiting are no answer). */

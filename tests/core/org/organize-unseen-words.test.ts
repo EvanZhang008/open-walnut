@@ -20,9 +20,6 @@ import { createMockConstants } from '../../helpers/mock-constants.js'
 vi.mock('../../../src/constants.js', () => createMockConstants('walnut-organize-unseen-words'))
 
 import { cardView, exchangesOf, setChoiceReadsRead, setHoldingAckRead, setReadsNothingRead, sharedAnswers, unreadReplyOf } from '../../../src/core/org/thread-view.js'
-import { setReplyIsCard } from '../../../src/core/org/reply-is-card-switch.js'
-import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
-import { setOneMatter } from '../../../src/core/org/one-matter-switch.js'
 import { sweepUnseen } from '../../../src/core/org/thread-sweep.js'
 import { mergeThreads, type OrgThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
 import { guardWrite, OrganizeGuardError } from '../../../src/core/org/organize/guards.js'
@@ -36,8 +33,8 @@ const CTX = { now: NOW }
 const AT = new Date(NOW).toISOString()
 const flat = (s: string | undefined): string => (s ?? '').replace(/\s+/g, ' ').trim()
 
-beforeAll(() => { setReplyIsCard(true); setReplyTag(true); setOneMatter(true); setReadsNothingRead(() => true); setChoiceReadsRead(() => true); setHoldingAckRead(() => MOMENT) })
-afterAll(() => { setReplyIsCard(false); setReplyTag(false); setOneMatter(false); setReadsNothingRead(() => false); setChoiceReadsRead(() => false); setHoldingAckRead(() => undefined) })
+beforeAll(() => { setReadsNothingRead(() => true); setChoiceReadsRead(() => true); setHoldingAckRead(() => MOMENT) })
+afterAll(() => { setReadsNothingRead(() => false); setChoiceReadsRead(() => false); setHoldingAckRead(() => undefined) })
 
 let seq = 0
 const hex = (n: number) => n.toString(16).padStart(8, '0')

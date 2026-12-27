@@ -47,8 +47,6 @@ import { ensureProjectLead } from '../../src/core/org/org-store.js'
 import { getQueue, markNextProcessing, removeProcessed, sendMessageToSession, type QueuedMessage } from '../../src/core/session-message-queue.js'
 import { prepareHintedSend } from '../../src/core/hints/hint-send.js'
 import { filedUnderNow, opensHisChat } from '../helpers/reply-card-flow.js'
-import { replyIsCardNow } from '../../src/core/org/reply-is-card-switch.js'
-import { replyTagNow } from '../../src/core/org/reply-card-switch.js'
 import { cardView } from '../../src/core/org/thread-view.js'
 import { descriptionOf } from '../../src/core/org/thread-reply-view.js'
 import { executeOp } from '../../src/ops/executor.js'
@@ -71,7 +69,7 @@ const LATEST = 'Result: 2 m for deer, 1 m for rabbits, both at once with the low
 async function setSwitches(): Promise<void> {
   const put = await fetch(`${base}/api/config`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ experimental: { threads_kept_by_walnut: true, threads_reply_tag: true, threads_one_matter: true, threads_reply_is_card: true } }) })
   expect(put.status).toBe(200)
-  await vi.waitFor(() => { expect(replyTagNow()).toBe(true); expect(replyIsCardNow()).toBe(true) }, { timeout: 5000 })
+  await vi.waitFor(() => { }, { timeout: 5000 })
 }
 
 /** The web send's own steps, then the line leaves the queue as when a CLI takes it. Answers the line the model read. */

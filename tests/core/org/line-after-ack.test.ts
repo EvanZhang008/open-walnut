@@ -11,11 +11,7 @@ vi.mock('../../../src/constants.js', () => createMockConstants('walnut-line-afte
 import { WALNUT_HOME } from '../../../src/constants.js'
 import { updateConfig } from '../../../src/core/config-manager.js'
 import { applyReplyCards } from '../../../src/core/org/reply-card.js'
-import { setReplyIsCard } from '../../../src/core/org/reply-is-card-switch.js'
-import { setOneMatter } from '../../../src/core/org/one-matter-switch.js'
-import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
 import { setRequestResponse } from '../../../src/core/org/request-response-switch.js'
-import { setThreadsRequests } from '../../../src/core/org/thread-requests-switch.js'
 import { requestsOf } from '../../../src/core/org/thread-requests.js'
 import { status5Of } from '../../../src/core/org/thread-status5.js'
 import { closeThreadsDb } from '../../../src/core/org/threads-db.js'
@@ -56,7 +52,7 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     NODE = `garden-${++n}`
     _resetThreadsBackendForTesting(db)
     await updateConfig({ experimental: LIVE_THREADS_FLAGS } as never)
-    setThreadsRequests(true); setRequestResponse(true); setReplyIsCard(true); setReplyTag(true); setOneMatter(true)
+    setRequestResponse(true)
   })
 
   it.each([

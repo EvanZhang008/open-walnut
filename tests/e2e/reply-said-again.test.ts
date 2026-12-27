@@ -18,8 +18,7 @@ vi.mock('../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader())
 
 import { readThreads } from '../../src/core/org/threads-store.js'
 import { requestsOf } from '../../src/core/org/thread-requests.js'
-import { replyIsCardNow } from '../../src/core/org/reply-is-card-switch.js'
-import { threadsRequestsNow } from '../../src/core/org/thread-requests-switch.js'
+import { threadsOnNow } from '../../src/core/org/keeps-threads.js'
 import { cardOf, cliTakes, flow, noticeTurnEnds, of, questionAfter, say, setTag, startFlow, stopFlow, turnEnds } from '../helpers/reply-card-flow.js'
 
 const SID = '5e55104a-0000-4000-8000-0000000f0b41'
@@ -33,7 +32,7 @@ const shape = async (id: string) => requestsOf(await bed(id)).map((r) => ({ no: 
 beforeAll(async () => {
   await startFlow({ sid: SID, title: 'Tomato watering helper', project: 'Garden' })
   await setTag(true, { threads_kept_by_walnut: true, threads_one_matter: true, threads_reply_is_card: true, threads_requests: true })
-  await vi.waitFor(() => { expect(threadsRequestsNow() && replyIsCardNow()).toBe(true) }, { timeout: 5000 })
+  await vi.waitFor(() => { expect(threadsOnNow()).toBe(true) }, { timeout: 5000 })
   flow.statusAnswer = 'FOR_USER_STATE: working\nFOR_USER_NOW: Watering advice.'
 }, 40_000)
 afterAll(stopFlow)

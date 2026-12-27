@@ -29,9 +29,6 @@ import { createMockConstants } from '../../helpers/mock-constants.js'
 vi.mock('../../../src/constants.js', () => createMockConstants('walnut-organize-close-read'))
 
 import { setChoiceReadsRead, setHoldingAckRead, setReadsNothingRead, sharedAnswers } from '../../../src/core/org/thread-view.js'
-import { setReplyIsCard } from '../../../src/core/org/reply-is-card-switch.js'
-import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
-import { setOneMatter } from '../../../src/core/org/one-matter-switch.js'
 import { setAuditReadOverride } from '../../../src/core/org/thread-audit-call.js'
 import { normalizeThreads, type OrgThread } from '../../../src/core/org/threads-model.js'
 import { CLOSE_READ_MAX, CLOSE_READS_MAX, CLOSE_WORDS_MAX, KEPT_NO_REASON, closeCardText, closeEligible, closeIds, closeInput, closeReads, type CloseRead } from '../../../src/core/org/organize/close.action.js'
@@ -43,8 +40,8 @@ const MARK = '<<mark-7>>'
 /** The day every word of this seed was said on (NOW, UTC). */
 const DAY = '2026-12-14'
 
-beforeAll(() => { setReplyIsCard(true); setReplyTag(true); setOneMatter(true); setReadsNothingRead(() => true); setChoiceReadsRead(() => true); setHoldingAckRead(() => ago(0)) })
-afterAll(() => { setReplyIsCard(false); setReplyTag(false); setOneMatter(false); setReadsNothingRead(() => false); setChoiceReadsRead(() => false); setHoldingAckRead(() => undefined) })
+beforeAll(() => { setReadsNothingRead(() => true); setChoiceReadsRead(() => true); setHoldingAckRead(() => ago(0)) })
+afterAll(() => { setReadsNothingRead(() => false); setChoiceReadsRead(() => false); setHoldingAckRead(() => undefined) })
 afterEach(() => setAuditReadOverride('organize-close', null))
 
 let seq = 0

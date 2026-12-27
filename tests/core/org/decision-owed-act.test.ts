@@ -222,13 +222,13 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
       expect((await thread()).closed?.by).toBe('human')
     })
 
-    it('a card line that says nothing writes nothing and is told which choice; one with words, or over a reply that is filed, is written', async () => {
+    it('a card line that says nothing writes nothing and is told which choice; one with words is written', async () => {
       await picked()
       expect(await line({})).toEqual({ writes: [], told: [expect.stringContaining('he picked "Oak"')] })
       // A status answer's line meets the older rule first: his newest message there waits, and it is told so.
       const file = await readThreads(N), side = planThreadWrites(file, [{ id: ID, state: 'done' } as never], [], {}, true)
       expect({ writes: side.writes, why: side.outcomes.map((o) => o.why) }).toEqual({ writes: [], why: ['answer_in_reply'] })
-      for (const more of [{ progress: 'The oak boards are ordered.' }, { latest: 'Oak boards ordered' }, { filed: true }]) expect(await line(more), JSON.stringify(more)).toMatchObject({ writes: [{ state: 'answered' }], told: [] })
+      for (const more of [{ progress: 'The oak boards are ordered.' }, { latest: 'Oak boards ordered' }]) expect(await line(more), JSON.stringify(more)).toMatchObject({ writes: [{ state: 'answered' }], told: [] })
     })
 
     it('words that only say the work goes on are not what came of it; an answer is, and a bare done after it is let through', async () => {

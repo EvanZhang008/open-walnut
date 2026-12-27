@@ -47,11 +47,7 @@ const { cardView } = await import('../../src/core/org/thread-view')
 const { AckStayContext } = await import('../../web/src/components/org/useAckStay')
 const { AckStaysStoreContext } = await import('../../web/src/components/org/ack-stay-store')
 const { NO_STAYS, stayAcked, stayBoxes } = await import('../../web/src/components/org/ack-stay')
-const { REPLY_IS_CARD_NEEDS } = await import('../../src/core/org/thread-reply-view')
 const { setChoiceReadsRead, setHoldingAckRead, setReadsNothingRead } = await import('../../src/core/org/thread-view')
-const { setReplyIsCard } = await import('../../src/core/org/reply-is-card-switch')
-const { setReplyTag } = await import('../../src/core/org/reply-card-switch')
-const { setOneMatter } = await import('../../src/core/org/one-matter-switch')
 
 const NOW = Date.parse('2026-12-14T12:00:00.000Z')
 const at = (hhmm: string) => `2026-12-14T${hhmm}:00.000Z`
@@ -74,7 +70,7 @@ const heater = (n: number, compact: boolean | 'auto' = true, model: boolean | 'a
   ...(compact ? { compact: { text: model === true ? COMBINED : SAID[2]!, parts: [ref(0), ref(1), ref(2)], at: at('08:00'), ...(model === 'absent' ? {} : { model }), ...(compact === 'auto' ? { by: 'agent', auto: true } : { by: 'human' }) } } : {}),
 }) as never
 
-const ON = { threads_reply_is_card: true, threads_card_boxes: true, threads_compact: true, ...Object.fromEntries(REPLY_IS_CARD_NEEDS.map((k) => [k, true])) }
+const ON = { threads_reply_is_card: true, threads_card_boxes: true, threads_compact: true, threads: true }
 
 let root: { render: (n: unknown) => void; unmount: () => void } | null = null
 let host: HTMLElement
@@ -98,9 +94,9 @@ beforeAll(() => {
   g.IntersectionObserver = class { constructor(private cb: (entries: Array<{ isIntersecting: boolean }>) => void) {} observe() { watchers.push(this.cb) } disconnect() { const i = watchers.indexOf(this.cb); if (i >= 0) watchers.splice(i, 1) } }
   g.getComputedStyle = () => new Proxy({}, { get: (_o, k) => (k === 'getPropertyValue' ? () => '' : '') })
   g.fetch = async () => new Response('{}', { status: 200, headers: { 'content-type': 'application/json' } })
-  setReplyIsCard(true); setReplyTag(true); setOneMatter(true); setReadsNothingRead(() => true); setChoiceReadsRead(() => true); setHoldingAckRead(() => '2026-12-01T00:00:00.000Z')
+  setReadsNothingRead(() => true); setChoiceReadsRead(() => true); setHoldingAckRead(() => '2026-12-01T00:00:00.000Z')
 })
-afterAll(() => { setReplyIsCard(false); setReplyTag(false); setOneMatter(false); setReadsNothingRead(() => false); setChoiceReadsRead(() => false); setHoldingAckRead(() => undefined) })
+afterAll(() => { setReadsNothingRead(() => false); setChoiceReadsRead(() => false); setHoldingAckRead(() => undefined) })
 beforeEach(() => {
   host = document.createElement('div')
   document.body.appendChild(host)

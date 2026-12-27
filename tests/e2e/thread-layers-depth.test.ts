@@ -29,7 +29,6 @@ import { ensureProjectLead } from '../../src/core/org/org-store.js'
 import { createSessionRecord } from '../../src/core/session-tracker.js'
 import { conversationStatusNow } from '../../src/core/org/conversation-status-switch.js'
 import { threadsLayersNow } from '../../src/core/org/thread-layers-switch.js'
-import { threadsRequestsNow } from '../../src/core/org/thread-requests-switch.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
 import type { LayerFields } from '../../src/core/org/thread-layers-served.js'
 import { writeThreadsFor } from '../../src/core/org/threads-store.js'
@@ -70,8 +69,8 @@ const words = (m: Map<string, Served>, ids: string[]) => ids.map((id) => says(m.
 const own = (m: Map<string, Served>, ids: string[]) => ids.map((id) => m.get(id)?.status5?.thread)
 async function switches(on: Record<string, boolean>): Promise<void> {
   expect((await api('PUT', '/api/config', { experimental: on })).status).toBe(200)
-  const now: Record<string, () => boolean> = { threads_conversation_status: conversationStatusNow, threads_layers: threadsLayersNow, threads_requests: threadsRequestsNow }
-  await vi.waitFor(() => { for (const [k, v] of Object.entries(on)) expect(now[k]!(), k).toBe(v) }, { timeout: 5000 })
+  const now: Record<string, () => boolean> = { threads_conversation_status: conversationStatusNow, threads_layers: threadsLayersNow }
+  await vi.waitFor(() => { for (const [k, v] of Object.entries(on)) if (now[k]) expect(now[k]!(), k).toBe(v) }, { timeout: 5000 })
 }
 
 beforeAll(async () => {

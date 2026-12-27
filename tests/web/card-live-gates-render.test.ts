@@ -29,7 +29,6 @@ const { MemoryRouter } = await import('../../web/node_modules/react-router-dom')
 const { CardStreamContext, LiveStore } = await import('../../web/src/components/org/card-stream')
 const { ThreadItem } = await import('../../web/src/components/org/OrgThreads')
 const { CARD_GATES } = await import('../../web/src/components/org/thread-card-ack')
-const { REPLY_IS_CARD_NEEDS } = await import('../../src/core/org/thread-reply-view')
 
 /** The rows thread's build mark (card-live-thread.ts FILL): never anywhere on screen. */
 const FILL = '\u2063'
@@ -115,7 +114,7 @@ describe('a card with a live reply draws its words exactly once, whatever gate i
   for (const gate of CARD_GATES) for (const boxed of [false, true]) for (const waiting of [false, true]) {
     const k = ++n
     it(`${gate}, ${boxed ? 'boxed' : 'not boxed'}, ${waiting ? 'with' : 'without'} a waiting message of his: one live row, no build mark`, async () => {
-      Object.assign(flags, Object.fromEntries(REPLY_IS_CARD_NEEDS.map((k) => [k, true])), { threads_reply_is_card: true, threads_card_stream: true, threads_one_card: true, ask_threads: true, ...(boxed ? { threads_card_boxes: true } : {}) })
+      Object.assign(flags, { threads: true }, { threads_reply_is_card: true, threads_card_stream: true, threads_one_card: true, ask_threads: true, ...(boxed ? { threads_card_boxes: true } : {}) })
       await draw(threadOf(gate, waiting, k))
       expect(host.querySelectorAll('[data-testid="org-thread"]').length, 'the card is drawn').toBe(1)
       expect(host.querySelectorAll('[data-testid="org-thread-live"]').length).toBe(1)

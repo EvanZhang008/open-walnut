@@ -27,18 +27,13 @@ import { poppedIndex } from '../../../src/core/org/thread-popup.js'
 import { ABOVE_REASONS, DONE_TASK_REASONS, aboveOn, decidesHere, forHimInList, listedAbove, listedForHim, mayListAbove } from '../../../src/core/org/thread-view.js'
 import { groupThreads, threadCounts, threadGroupOf } from '../../../src/core/org/thread-groups.js'
 import { ackAnswersOn, owedCardAck } from '../../../src/core/org/thread-answer-ack.js'
-import { setReplyIsCard } from '../../../src/core/org/reply-is-card-switch.js'
-import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
-import { setOneMatter } from '../../../src/core/org/one-matter-switch.js'
 import { forgetChoiceReads, setChoiceReads } from '../../../src/core/org/choice-reads-switch.js'
 import { forgetHoldingAck, setHoldingAck } from '../../../src/core/org/holding-ack-switch.js'
 import type { Task } from '../../../src/core/types.js'
 
 const at = (min: number) => new Date(Date.UTC(2026, 11, 12, 9, min)).toISOString()
 const NOW = Date.parse(at(20))
-const inForce = (on: boolean) => { setReplyIsCard(on); setReplyTag(on); setOneMatter(on) }
-beforeEach(() => inForce(true))
-afterEach(() => { inForce(false); resetReadMarks() })
+afterEach(() => { resetReadMarks() })
 
 const RESULT = 'Moved the tomato trays to the south bed; the morning sun reaches them first there.'
 const VP = 'vp-orchard', LEAD = 'lead-beds', SUB = 'sub-trays'

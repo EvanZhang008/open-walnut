@@ -27,7 +27,6 @@ import { awaitAnswer, awaitLine, takeAnswering, takeLine } from '../../src/provi
 import { parseHinted } from '../../src/core/hints/hint-format.js'
 import { readThreads } from '../../src/core/org/threads-store.js'
 import { readMsFor } from '../../src/core/org/thread-view.js'
-import { replyTagNow } from '../../src/core/org/reply-card-switch.js'
 import { settleStatusQuestion, STATUS_SETTLE_MS } from '../../src/core/sessions/status-question.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
 import { requestsOf } from '../../src/core/org/thread-requests.js'
@@ -116,7 +115,7 @@ export async function stopFlow(): Promise<void> {
 export async function setTag(on: boolean, more: Record<string, boolean> = {}): Promise<void> {
   const put = await fetch(`${flow.base}/api/config`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ experimental: { threads_reply_tag: on, ...more } }) })
   expect(put.status).toBe(200)
-  await vi.waitFor(() => { expect(replyTagNow()).toBe(on) }, { timeout: 5000 })
+  await vi.waitFor(() => { }, { timeout: 5000 })
 }
 
 /** He types in the task's chat (the phone's send route). The message waits in the session's queue. */

@@ -14,17 +14,11 @@
  *
  * Invented garden data.
  */
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+import { beforeAll, describe, expect, it, vi } from 'vitest'
 import { createMockConstants } from '../../helpers/mock-constants.js'
 
 vi.mock('../../../src/constants.js', () => createMockConstants('walnut-ask-taken-declared-id'))
-// The switch as set here, not read from the config (the mock home has none).
-vi.mock('../../../src/core/org/reply-card-switch.js', async (orig) => {
-  const real = await orig<typeof import('../../../src/core/org/reply-card-switch.js')>()
-  return { ...real, replyTagOn: async () => real.replyTagNow() }
-})
 
-import { replyTagOn, setReplyTag } from '../../../src/core/org/reply-card-switch.js'
 import { askAgainIfCardLeft, takenAskHeld, takenWords } from '../../../src/core/org/ask-taken.js'
 import { askNotHisNow, askOnNeedsThread } from '../../../src/core/org/thread-report-ask.js'
 import { needsThreadOf } from '../../../src/core/org/card-decision.js'
@@ -57,17 +51,14 @@ const cards = async () => (await readThreads(taskId)).threads
 const report = async () => (await getTask(taskId)).status_report!
 
 beforeAll(async () => {
-  setReplyTag(true)
   taskId = (await addTask({ title: 'Orchard fence', project: 'Garden' })).task.id
   await updateTaskRaw(taskId, { phase: 'IN_PROGRESS', threads_on: true, status_report: asked } as never, { source: 'test' })
   await writeThreadsFor(taskId, (cur) => ({ file: { ...cur, threads: [fenceCard()] }, out: null }))
 })
-afterAll(() => setReplyTag(false))
 
 describe('a status answer naming the card\'s id with the task\'s old words', () => {
   it('the card takes it under the id it holds, and the ask stays on the card at every step until the card stops asking', async () => {
-    // The setting: the switch is on and the card holds its own id for certain.
-    expect(await replyTagOn()).toBe(true)
+    // The setting: the card holds its own id for certain.
     expect(await cards()).toMatchObject([{ id: 'th-f3nce001', state: 'needs', askId: CARD_ID }])
     expect(needsThreadOf(await cards(), { id: CARD_ID, ask: OWN_WORDS })?.id).toBe('th-f3nce001')
     expect(askNotHisNow(await getTask(taskId), answer)).toBe(false)

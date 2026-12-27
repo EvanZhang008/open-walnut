@@ -124,17 +124,6 @@ describe('his press never closes a card that still owes him an answer: one rule,
     expect(body.search(/\bcardCloseNow\(/)).toBeLessThan(write)
   })
 
-  it('the server reads the switch one way for the rule: replyIsCardNow, never replyCardRead (review of 2026-12-06)', () => {
-    // Two reads that can differ let Walnut place a card the node may still close, or the other way round.
-    const SWITCH = /\b(?:replyIsCardNow|replyCardRead)\(/
-    const readers = [...ALL].filter(([k, body]) => k.startsWith('src/') && (RULE.test(body) || DECIDERS.test(body)) && SWITCH.test(body))
-    expect(readers.map(([k]) => k)).toEqual(expect.arrayContaining(['src/core/org/thread-ack.ts > owedNow', 'src/core/org/threads-store.ts > patchThread']))
-    for (const [k, body] of readers) {
-      expect(body, `${k} reads replyCardRead beside the owes rule: read replyIsCardNow, as the rest of the rule does`).not.toMatch(/\breplyCardRead\(/)
-      expect(body, k).toMatch(/\breplyIsCardNow\(/)
-    }
-  })
-
   it('the condition is written once: owesHim asks the status rule, and nothing else in the ack rule reads the card\'s waiting for it', () => {
     const readers = [...ALL].filter(([k, body]) => (k.startsWith(`${RULE_FILE} > `) || k.startsWith('web/src/components/org/thread-left.ts > ')) && /\.waiting\.(?:some|every|filter|length)\b|\.asks\b/.test(body)).map(([k]) => k)
     expect(readers).toEqual([`${RULE_FILE} > cardSeenOf`])

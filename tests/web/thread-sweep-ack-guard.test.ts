@@ -30,9 +30,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { cardView, listedForHim, setChoiceReadsRead, setHoldingAckRead, setReadsNothingRead } from '../../src/core/org/thread-view'
 import { drawDoneGroup, threadGroupWhy, type ThreadGroup } from '../../src/core/org/thread-groups'
-import { setReplyIsCard } from '../../src/core/org/reply-is-card-switch'
-import { setReplyTag } from '../../src/core/org/reply-card-switch'
-import { setOneMatter } from '../../src/core/org/one-matter-switch'
 import { ackAnswersOn, owesHim } from '../../src/core/org/thread-answer-ack'
 import { olderAcks, sweepCount, sweepUnseen, type SweepThread } from '../../src/core/org/thread-sweep'
 import { readOlder } from '../../src/core/org/thread-sweep-batch'
@@ -62,8 +59,8 @@ const BETWEEN = '2026-12-05T00:00:00.000Z'
 const AT = '2026-12-10T08:00:00.000Z'
 const NO_SHARED: ReadonlySet<string> = new Set()
 
-beforeAll(() => { setReplyIsCard(true); setReplyTag(true); setOneMatter(true); setReadsNothingRead(() => true) })
-afterAll(() => { setReplyIsCard(false); setReplyTag(false); setOneMatter(false); setReadsNothingRead(() => false); setChoiceReadsRead(() => false); setHoldingAckRead(() => undefined); drawDoneGroup(false) })
+beforeAll(() => { setReadsNothingRead(() => true) })
+afterAll(() => { setReadsNothingRead(() => false); setChoiceReadsRead(() => false); setHoldingAckRead(() => undefined); drawDoneGroup(false) })
 
 const sweepT = (t: T): SweepThread => t as unknown as SweepThread
 /** The card as its node's own list draws it: its group, whether the server shows it, its boxes. */

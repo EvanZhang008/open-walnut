@@ -13,7 +13,6 @@ vi.mock('../../src/constants.js', () => createMockConstants('walnut-turn-end-one
 vi.mock('../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader())
 
 import { readThreads } from '../../src/core/org/threads-store.js'
-import { replyIsCardNow } from '../../src/core/org/reply-is-card-switch.js'
 import { cardOf, cliTakes, flow, of, say, setTag, startFlow, stopFlow, turnEnds } from '../helpers/reply-card-flow.js'
 
 const SID = '5e55104a-0000-4000-8000-0000000f0126'
@@ -21,7 +20,7 @@ const SID = '5e55104a-0000-4000-8000-0000000f0126'
 beforeAll(async () => {
   await startFlow({ sid: SID, title: 'Garden bed helper', project: 'Garden' })
   await setTag(true, { threads_kept_by_walnut: true, threads_one_matter: true, threads_reply_is_card: true })
-  await vi.waitFor(() => { expect(replyIsCardNow()).toBe(true) }, { timeout: 5000 })
+  await vi.waitFor(() => { }, { timeout: 5000 })
 }, 40_000)
 
 afterAll(stopFlow)

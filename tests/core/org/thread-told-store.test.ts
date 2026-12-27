@@ -15,7 +15,6 @@ import { closeThreadsDb, threadsDb } from '../../../src/core/org/threads-db.js'
 import { _resetThreadsBackendForTesting, useThreadsDb } from '../../../src/core/org/threads-backend.js'
 import { _dropThreadsCacheForTesting, _setThreadsExportEveryForTesting } from '../../../src/core/org/threads-sync.js'
 import * as store from '../../../src/core/org/threads-store.js'
-import { setThreadsRequests } from '../../../src/core/org/thread-requests-switch.js'
 import { _forgetNumberMarks } from '../../../src/core/org/thread-numbers.js'
 
 const NODE = 'node-told'
@@ -23,7 +22,6 @@ const ago = (min: number) => new Date(Date.now() - min * 60_000).toISOString()
 const says = async () => (await store.readThreads(NODE)).threads[0]!.messages.flatMap((m) => (m as { replies?: Array<Record<string, any>> }).replies ?? []).map((r) => [r.kind, r.told, r.acted?.how])
 
 afterAll(async () => {
-  setThreadsRequests(false)
   _resetThreadsBackendForTesting(undefined)
   closeThreadsDb()
   await fsp.rm(WALNUT_HOME, { recursive: true, force: true }).catch(() => {})
@@ -48,7 +46,6 @@ describe.each([['the JSON files', false], ['the Threads database', true]] as con
     _setThreadsExportEveryForTesting(undefined)
     _resetThreadsBackendForTesting(onDb)
     _forgetNumberMarks()
-    setThreadsRequests(true)
     expect(await useThreadsDb()).toBe(onDb)
   })
 

@@ -14,7 +14,6 @@ import { WALNUT_HOME } from '../../../src/constants.js'
 import { closeThreadsDb } from '../../../src/core/org/threads-db.js'
 import { _resetThreadsBackendForTesting } from '../../../src/core/org/threads-backend.js'
 import * as store from '../../../src/core/org/threads-store.js'
-import { setThreadsRequests } from '../../../src/core/org/thread-requests-switch.js'
 import { setAnswerBeforeAsk } from '../../../src/core/org/answer-before-ask-switch.js'
 import { _forgetNumberMarks } from '../../../src/core/org/thread-numbers.js'
 import { requestsOf } from '../../../src/core/org/thread-requests.js'
@@ -32,7 +31,6 @@ const ASK = { state: 'needs' as const, ask: 'One big pot or three small ones?', 
 const reads = async (id: string) => { const t = await read(id); return { head: status5Of(t, Date.now()).thread, requests: requestsOf(t).map((r) => r.status) } }
 
 afterAll(async () => {
-  setThreadsRequests(false)
   setAnswerBeforeAsk(false)
   _resetThreadsBackendForTesting(undefined)
   closeThreadsDb()
@@ -47,7 +45,6 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     await fsp.mkdir(WALNUT_HOME, { recursive: true })
     _resetThreadsBackendForTesting(db)
     _forgetNumberMarks()
-    setThreadsRequests(true)
     setAnswerBeforeAsk(true)
   })
 

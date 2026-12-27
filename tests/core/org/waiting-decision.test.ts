@@ -21,7 +21,6 @@ import { cardAsk, cardPointed, cardsFor, onceAsked, pointerTo, type DecisionPoin
 import { asStored, servedAsking, waitingDecision } from '../../../src/core/org/kept-served.js'
 import { collectCandidates, threadCardText } from '../../../src/core/org/reflection/candidates.js'
 import { threadsFromRecords } from '../../../src/core/org/reflection/inputs.js'
-import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
 import { cardHead } from '../../../src/core/org/thread-audit-rules.js'
 import { threadCounts } from '../../../src/core/org/thread-groups.js'
 import { layerCard } from '../../../src/core/org/thread-layers-auto-rules.js'
@@ -60,9 +59,9 @@ const pointedAt = (t: OrgThread, ref = pointer()) => resolveDecisionOwner(waiter
 
 beforeAll(async () => {
   await fsp.mkdir(WALNUT_HOME, { recursive: true })
-  await updateConfig({ experimental: { ...LIVE_THREADS_FLAGS } } as never); await refreshPromptInputs(); setReplyTag(true)
+  await updateConfig({ experimental: { ...LIVE_THREADS_FLAGS } } as never); await refreshPromptInputs()
 })
-afterAll(async () => { setReplyTag(false); await fsp.rm(WALNUT_HOME, { recursive: true, force: true }).catch(() => {}) })
+afterAll(async () => { await fsp.rm(WALNUT_HOME, { recursive: true, force: true }).catch(() => {}) })
 
 /** Every reader, by the question it says of a card. */
 const READERS: Record<string, (t: OrgThread) => string | null | undefined> = {

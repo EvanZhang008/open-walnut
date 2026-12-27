@@ -54,7 +54,6 @@ import { runThreadRecheck, startThreadRecheck, THREAD_RECHECK_SCAN_MS } from '..
 import { moveThreadIn, SNOOZE_MIN_MS } from '../../../src/core/org/threads-model.js'
 import { updateConfig } from '../../../src/core/config-manager.js'
 import { setConversationStatus } from '../../../src/core/org/conversation-status-switch.js'
-import { setThreadsRequests } from '../../../src/core/org/thread-requests-switch.js'
 import { _resetSnoozesForTesting, nextSnoozeEnd, SNOOZE_RETRY_MS, snoozeRaisedNote, unsettle, untimedNodes } from '../../../src/core/org/thread-snooze-times.js'
 import { _resetWakesBeganForTesting, readAllSnoozes, runSnoozeWakes, SNOOZE_LATE_MS, WAKE_GAP_MS, WAKES_PER_STEP, wakesBeganPath } from '../../../src/core/org/thread-snooze-wake.js'
 
@@ -217,7 +216,7 @@ describe('a snooze that ends', () => {
   })
 
   it.each([['is in a turn', 1], ['could not be told', SNOOZE_RETRY_MS / MIN]] as const)('a card he read after his snooze ended stays read, when its session %s at the end and is told later', async (why, later) => {
-    const rules = async (on: boolean) => { await fs.mkdir(WALNUT_HOME, { recursive: true }); await updateConfig({ experimental: { threads_requests: on, threads_conversation_status: on } }); setThreadsRequests(on); setConversationStatus(on) }
+    const rules = async (on: boolean) => { await fs.mkdir(WALNUT_HOME, { recursive: true }); await updateConfig({ experimental: { threads_requests: on, threads_conversation_status: on } }); setConversationStatus(on) }
     await rules(true)
     try {
       const id = await working('garden', 'roses')
@@ -243,7 +242,7 @@ describe('a snooze that ends', () => {
   })
 
   it('what he acknowledged while it was put aside stays acknowledged at its time', async () => {
-    const rules = async (on: boolean) => { await fs.mkdir(WALNUT_HOME, { recursive: true }); await updateConfig({ experimental: { threads_requests: on, threads_conversation_status: on } }); setThreadsRequests(on); setConversationStatus(on) }
+    const rules = async (on: boolean) => { await fs.mkdir(WALNUT_HOME, { recursive: true }); await updateConfig({ experimental: { threads_requests: on, threads_conversation_status: on } }); setConversationStatus(on) }
     await rules(true)
     try {
       const id = await working('garden', 'roses')
@@ -269,21 +268,18 @@ describe('a snooze that ends', () => {
     expect(sends).toHaveLength(1)
   })
 
-  it.each([['each reply kept by itself', true], ['one reply on the card', false]])('what the card said before is still on it when nobody goes on (%s)', async (_name, requests) => {
-    setThreadsRequests(requests)
-    try {
-      const id = (await openNodeThread('garden', { title: 'Roses', text: 'The roses of the front bed.', from: 'node', state: 'working', reply: 'The south bed needs lime first.' }, 'task:garden')).id
-      now(1)
-      await patchThread('garden', id, { state: 'pending' }, 'task:garden')
-      await snooze('garden', id, 30)
-      stopped.add('garden')
-      await run(30)
-      // News for him, not words that only tell how the work goes (those are read by themselves).
-      expect(shownToHim(await thread('garden', id), undefined, T0 + 30 * MIN)).toBe(true)
-      const said = JSON.stringify(await thread('garden', id))
-      expect(said).toContain('You stopped its session')
-      expect(said).toContain('The south bed needs lime first.')
-    } finally { setThreadsRequests(false) }
+  it('what the card said before is still on it when nobody goes on', async () => {
+    const id = (await openNodeThread('garden', { title: 'Roses', text: 'The roses of the front bed.', from: 'node', state: 'working', reply: 'The south bed needs lime first.' }, 'task:garden')).id
+    now(1)
+    await patchThread('garden', id, { state: 'pending' }, 'task:garden')
+    await snooze('garden', id, 30)
+    stopped.add('garden')
+    await run(30)
+    // News for him, not words that only tell how the work goes (those are read by themselves).
+    expect(shownToHim(await thread('garden', id), undefined, T0 + 30 * MIN)).toBe(true)
+    const said = JSON.stringify(await thread('garden', id))
+    expect(said).toContain('You stopped its session')
+    expect(said).toContain('The south bed needs lime first.')
   })
 
   it('ended days before this first ran on the store: nobody is woken; one that ends later wakes however long the server was off', async () => {
@@ -408,7 +404,7 @@ describe('a snooze that ends', () => {
     expect((await thread('nosession', gone)).snoozed).toBeUndefined()
     expect((await thread('beds', halted)).snoozed).toBeUndefined()
     now(20)
-    await patchThread('garden', read, { known: 'all' }, 'human')
+    await patchThread('garden', read, { ack_replies: [{ req: (await thread('garden', read)).messages[0].req!, name: 'A1' }] }, 'human')
     await run(20)
     expect((await thread('garden', read)).snoozed).toMatchObject(first)
     expect(await run(250)).toEqual(['garden'])

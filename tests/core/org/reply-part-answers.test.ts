@@ -7,9 +7,6 @@
  */
 import { afterEach, describe, it, expect } from 'vitest'
 import { setCardStream } from '../../../src/core/org/card-stream-switch.js'
-import { setOneMatter } from '../../../src/core/org/one-matter-switch.js'
-import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
-import { setReplyIsCard } from '../../../src/core/org/reply-is-card-switch.js'
 import { unpairedOf } from '../../../src/core/org/turn-unpaired.js'
 import { byMessage, heldBackAnswers, outsideAnswer, partAnswers } from '../../../src/core/org/reply-part-answers.js'
 import { queueFateOf, type QueuedLine, type QueuedLines } from '../../../src/core/org/reply-queued.js'
@@ -543,7 +540,7 @@ describe('words on one card fill no holding words there only while his question 
 })
 
 describe('the words of a turn outside every card', () => {
-  const SWITCHES = [setReplyIsCard, setReplyTag, setOneMatter, setCardStream]
+  const SWITCHES = [setCardStream]
   afterEach(() => { for (const on of SWITCHES) on(false) })
   const OUT = 'The gate stays where it is.'
   const outside = (f: ThreadsFile, cards: CardTag[], words: string | undefined, filed: string[] = []) => outsideAnswer(f, cards, words, new Set(filed), SAW, TURN, TURN.upTo)

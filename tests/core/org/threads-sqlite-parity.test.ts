@@ -18,6 +18,7 @@ import { closeThreadsDb } from '../../../src/core/org/threads-db.js'
 import { _resetThreadsBackendForTesting, useThreadsDb } from '../../../src/core/org/threads-backend.js'
 import { _setThreadsExportEveryForTesting, flushThreadsExports, parseThreadsText } from '../../../src/core/org/threads-sync.js'
 import * as store from '../../../src/core/org/threads-store.js'
+import { _forgetNumberMarks } from '../../../src/core/org/thread-numbers.js'
 
 const NODE = 'node-parity'
 const OTHER = 'node-parity-b'
@@ -25,7 +26,7 @@ const T0 = Date.parse('2026-11-20T08:00:00.000Z')
 /** Thread and message ids named by their order of first appearance, so two runs compare. */
 function canonical(value: unknown): string {
   const names = new Map<string, string>()
-  return JSON.stringify(value).replace(/\b(th|tm)-[a-f0-9]{6,32}\b/g, (id, kind: string) => {
+  return JSON.stringify(value).replace(/\b(th|tm|rp)-[a-f0-9]{6,32}\b/g, (id, kind: string) => {
     if (!names.has(id)) names.set(id, `${kind}-${names.size + 1}`)
     return names.get(id)!
   })
@@ -98,6 +99,8 @@ describe('the same store on both backends', () => {
     const jsonFiles = { node: parseThreadsText(fileText(NODE), NODE), other: parseThreadsText(fileText(OTHER), OTHER) }
     closeThreadsDb()
     await fsp.rm(WALNUT_HOME, { recursive: true, force: true })
+    // The second store numbers from one as the first did.
+    _forgetNumberMarks()
     _resetThreadsBackendForTesting(true)
     expect(await useThreadsDb()).toBe(true)
     const db = await scenario()

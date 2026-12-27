@@ -25,10 +25,10 @@ import { _resetThreadsBackendForTesting } from '../../../src/core/org/threads-ba
 import * as store from '../../../src/core/org/threads-store.js'
 import { markThreadDecision } from '../../../src/core/org/thread-report-ask.js'
 import { needsThreadOf, threadDecisionsOf } from '../../../src/core/org/card-decision.js'
-import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
 import { setThreadsPopUp } from '../../../src/core/org/thread-popup-rules.js'
 import type { OrgThread, ThreadsFile } from '../../../src/core/org/threads-model.js'
 import { HELD_BY_THREAD } from '../../../src/core/org/thread-holds.js'
+import { unnumbered } from '../../helpers/numbered-threads.js'
 import fs from 'node:fs'
 import path from 'node:path'
 
@@ -48,7 +48,7 @@ const set = (node: string, id: string, patch: Partial<OrgThread>) => store.write
 const read = async (node: string, id: string) => (await store.readThreads(node)).threads.find((t) => t.id === id)!
 
 beforeEach(() => closeThreadsDb())
-afterEach(() => { setReplyTag(false); setThreadsPopUp(false); _resetThreadsBackendForTesting(undefined); closeThreadsDb() })
+afterEach(() => { setThreadsPopUp(false); _resetThreadsBackendForTesting(undefined); closeThreadsDb() })
 afterAll(async () => { await fsp.rm(WALNUT_HOME, { recursive: true, force: true }).catch(() => {}) })
 
 for (const [name, onDb] of [['JSON files', false], ['threads_sqlite', true]] as const) {
@@ -60,9 +60,8 @@ for (const [name, onDb] of [['JSON files', false], ['threads_sqlite', true]] as 
       const older = [thread('th-c0b1d001', { state: 'needs', ask: ASK }), thread('th-c0b1d002', { state: 'needs', ask: 'Lid or no lid for the bin?', askId: 'ak-0123456789' })]
       await put(`${node}-old`, older)
       const back = (await store.readThreads(`${node}-old`)).threads
-      // Every write stamps when each thread entered its group (thread-entered.ts); the rest reads as written.
-      expect(back.map(({ entered: _entered, ...t }) => t)).toEqual(older)
-      setReplyTag(true)
+      // Every write stamps when each thread entered its group (thread-entered.ts) and numbers it; the rest reads as written.
+      expect(back.map(({ entered: _entered, ...t }) => unnumbered(t))).toEqual(older)
       expect(threadDecisionsOf({ threads_on: true }, back).map((d) => [d.thread, d.id])).toEqual([['th-c0b1d001', undefined], ['th-c0b1d002', undefined]])
       // Word for word it is the same decision (2026-12-15, H2a); reworded, its words find nothing (only an id a card holds for certain does).
       expect(needsThreadOf(back, { id: D, ask: ASK })?.id).toBe('th-c0b1d001')
@@ -71,10 +70,7 @@ for (const [name, onDb] of [['JSON files', false], ['threads_sqlite', true]] as 
 
     it('named on an open needs thread, kept through later writes, left behind by a new stretch of needs', async () => {
       await put(node, [thread('th-c0b1d003', { state: 'needs', ask: ASK })])
-      // Off: nothing is named.
-      expect(await markThreadDecision(node, 'th-c0b1d003', D)).toBe(false)
       expect((await read(node, 'th-c0b1d003')).askId).toBeUndefined()
-      setReplyTag(true)
       expect(await markThreadDecision(node, 'th-c0b1d003', 'ak-0123456789')).toBe(false)
       expect(await markThreadDecision(node, 'th-c0b1d003', D)).toBe(true)
       expect(await markThreadDecision(node, 'th-c0b1d003', D)).toBe(false)
@@ -91,7 +87,6 @@ for (const [name, onDb] of [['JSON files', false], ['threads_sqlite', true]] as 
     })
 
     it('threads_pop_up\'s stamp keeps the decision id a write set, and stamps its own when it enters needs', async () => {
-      setReplyTag(true)
       setThreadsPopUp(true)
       await put(`${node}-pop`, [thread('th-c0b1d004', { state: 'working', ask: ASK })])
       await set(`${node}-pop`, 'th-c0b1d004', { state: 'needs' })
@@ -100,12 +95,6 @@ for (const [name, onDb] of [['JSON files', false], ['threads_sqlite', true]] as 
       expect((await read(`${node}-pop`, 'th-c0b1d004')).askId).toBe(D)
       await set(`${node}-pop`, 'th-c0b1d004', { reply: 'Wood lasts longer.' })
       expect((await read(`${node}-pop`, 'th-c0b1d004')).askId).toBe(D)
-    })
-
-    it('with the experiment off a write into needs moves no id, as before', async () => {
-      await put(`${node}-off`, [thread('th-c0b1d005', { state: 'working', ask: ASK, askId: D })])
-      await set(`${node}-off`, 'th-c0b1d005', { state: 'needs' })
-      expect((await read(`${node}-off`, 'th-c0b1d005')).askId).toBe(D)
     })
   })
 }
@@ -127,7 +116,6 @@ for (const [name, onDb] of [['JSON files', false], ['threads_sqlite', true]] as 
     }
 
     it('thread_update (patchThread): another question, a new id; the same question reworded, or a new summary only, the same id', async () => {
-      setReplyTag(true)
       await fence('th-c0b1d011')
       const n = `${node}-th-c0b1d011`
       await store.patchThread(n, 'th-c0b1d011', { reply: `${BG} Still waiting.` }, 'task:t-1')
@@ -142,7 +130,6 @@ for (const [name, onDb] of [['JSON files', false], ['threads_sqlite', true]] as 
     })
 
     it('the same words in another order keep the id under the same choices; a question worded anew, or other choices, does not', async () => {
-      setReplyTag(true)
       const options = [{ label: 'Two metres', recommended: true }, { label: 'Three metres' }]
       await fence('th-c0b1d012', { options })
       const n = `${node}-th-c0b1d012`
@@ -153,7 +140,6 @@ for (const [name, onDb] of [['JSON files', false], ['threads_sqlite', true]] as 
     })
 
     it('a card whose question was only in its summary: a first ask on another matter gets a new id under the same buttons, the same question keeps it', async () => {
-      setReplyTag(true)
       const options = [{ label: 'Approve', recommended: true }, { label: 'Not now' }]
       for (const [id, ask, kept] of [
         ['th-c0b1d015', GATE, false],
@@ -176,7 +162,6 @@ for (const [name, onDb] of [['JSON files', false], ['threads_sqlite', true]] as 
     })
 
     it('two questions that share words and buttons are two decisions: Approve under the first never answers the second', async () => {
-      setReplyTag(true)
       await fence('th-c0b1d018', { options: [{ label: 'Approve', recommended: true }, { label: 'Not now' }] })
       const n = `${node}-th-c0b1d018`
       await set(n, 'th-c0b1d018', { ask: GATE })
@@ -184,7 +169,6 @@ for (const [name, onDb] of [['JSON files', false], ['threads_sqlite', true]] as 
     })
 
     it('Walnut\'s own writes (writeThreadsFor) and a merge into it are held to the same rule', async () => {
-      setReplyTag(true)
       await fence('th-c0b1d013')
       const n = `${node}-th-c0b1d013`
       // A merge of another subject into it changes no question: the id stays.
@@ -193,15 +177,6 @@ for (const [name, onDb] of [['JSON files', false], ['threads_sqlite', true]] as 
       expect((await read(n, 'th-c0b1d013')).askId).toBe(D)
       await set(n, 'th-c0b1d013', { ask: GATE })
       expect((await read(n, 'th-c0b1d013')).askId).not.toBe(D)
-    })
-
-    it('with the experiment off another question moves no id, as before', async () => {
-      setReplyTag(true)
-      await fence('th-c0b1d015')
-      setReplyTag(false)
-      const n = `${node}-th-c0b1d015`
-      await set(n, 'th-c0b1d015', { ask: GATE })
-      expect((await read(n, 'th-c0b1d015')).askId).toBe(D)
     })
   })
 }

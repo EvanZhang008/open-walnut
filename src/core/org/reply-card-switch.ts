@@ -8,11 +8,9 @@
  * nothing reads the line, and no text asks for it; a line a session still writes stays hidden.
  * No store import here: the prompt builder and the stores read it.
  */
-import { experimentCache } from '../experimental-cache.js';
+import { threadsOnNow } from './keeps-threads.js';
 
-const flag = experimentCache('threads_reply_tag', { kept: true });
-/** The experiment as last read (user-status-sync.ts and sessions/prompt-inputs.ts set it). */
-export const setReplyTag = flag.set;
-export const replyTagNow = flag.now;
-/** The experiment, read from the config now. */
-export const replyTagOn = flag.on;
+// On exactly when Threads are (2026-12-25), so it asks that one question; what is left here goes with its readers.
+export const setReplyTag = (_on: boolean): void => {};
+export const replyTagNow = threadsOnNow;
+export const replyTagOn = async (): Promise<boolean> => threadsOnNow();

@@ -66,7 +66,6 @@ const { failureOfPatch } = await import('../../web/src/components/org/thread-wri
 const { eachOf, eachWord } = await import('../../web/src/components/org/request-each')
 const { status5Of } = await import('../../src/core/org/thread-status5')
 const { setReadsNothingRead } = await import('../../src/core/org/thread-view')
-const { REPLY_IS_CARD_NEEDS } = await import('../../src/core/org/thread-reply-view')
 
 type Row = Record<string, unknown>
 const NOW = Date.now()
@@ -109,7 +108,7 @@ beforeAll(() => setReadsNothingRead(() => true))
 afterAll(() => { setReadsNothingRead(() => false); if (OUT) writeFileSync(OUT, pages.join('\n')) })
 beforeEach(() => {
   localStorage.clear()
-  Object.assign(flags, Object.fromEntries(REPLY_IS_CARD_NEEDS.map((k) => [k, true])), {
+  Object.assign(flags, { threads: true }, {
     threads_reply_is_card: true, threads_card_boxes: true, threads_box_input: true, threads_one_card: true, threads_conversation_status: true, threads_requests: true, threads_ack_stays: true, threads_keys_below: true, threads_request_response: true,
   })
 })

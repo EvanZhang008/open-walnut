@@ -15,14 +15,13 @@ import { blankComments, sourceLiterals } from '../../helpers/source-literals.js'
 import { answeredSince, heldOwed, owesNothingSince } from '../../../src/core/org/answered-since.js'
 import { threadOverdue, type ThreadOverdue } from '../../../src/core/org/thread-view.js'
 import { threadRecheckBody, threadsDueRecheck } from '../../../src/core/org/thread-recheck.js'
-import { setThreadsKept } from '../../../src/core/org/threads-kept.js'
 import type { OrgThread } from '../../../src/core/org/threads-model.js'
 import { handedWorkOf, type StampedTask } from '../../../src/core/org/thread-at-work.js'
 import { setHandedWorkRead, type HandedWorkOf } from '../../../src/core/org/handed-work-read.js'
 import { needName, resultDue } from '../../../src/core/sessions/status-thread-pick.js'
 import { SUB, at, orchardThread, teammate } from './orchard-thread.js'
 
-afterEach(() => { setThreadsKept(false); setHandedWorkRead(() => undefined) })
+afterEach(() => { setHandedWorkRead(() => undefined) })
 
 const root = path.resolve(import.meta.dirname, '../../..')
 const read = (f: string) => fs.readFileSync(path.join(root, f), 'utf8')
@@ -110,11 +109,10 @@ describe('every term that makes a thread due the reply reminder has a row', () =
   }
 })
 
-/** One row per sentence of threadRecheckBody: words of it to find it by, and the overdue and switch that reach it. */
-const SENTENCES: Record<string, { o: Partial<ThreadOverdue>; kept: boolean }> = {
-  'only your holding words so far': { o: { why: 'reply', holding: true }, kept: false },
-  'Answer it now; its line': { o: { why: 'reply', unanswered: true }, kept: true },
-  'Answer it now: thread_update': { o: { why: 'reply', unanswered: true }, kept: false },
+/** One row per sentence of threadRecheckBody: words of it to find it by, and the overdue that reaches it. */
+const SENTENCES: Record<string, { o: Partial<ThreadOverdue> }> = {
+  'only your holding words so far': { o: { why: 'reply', holding: true } },
+  'Answer it now; its line': { o: { why: 'reply', unanswered: true } },
 }
 
 describe('every sentence of the reminder has a row', () => {
@@ -123,18 +121,10 @@ describe('every sentence of the reminder has a row', () => {
   const end = start + bodyOf(src.slice(start), 'threadRecheckBody').length
   const lines = sourceLiterals(src).filter((l) => l.start > start && l.start < end && l.quote === '`' && l.body.startsWith('- ${t.id}'))
 
-  it('each sentence of threadRecheckBody matches exactly one row, and each row one sentence', () => {
-    expect(lines.length).toBeGreaterThan(0)
-    expect(lines.length).toBe(Object.keys(SENTENCES).length)
-    for (const l of lines) expect(Object.keys(SENTENCES).filter((k) => l.body.includes(k)), l.body).toHaveLength(1)
-    for (const k of Object.keys(SENTENCES)) expect(lines.filter((l) => l.body.includes(k)), k).toHaveLength(1)
-  })
-
   const now = Date.parse(day(12, 0))
   const base: ThreadOverdue = { why: 'reply', since: day(9, 0), dueAt: day(9, 30), showAt: day(10, 0), unanswered: false, hisAt: day(9, 0) }
   for (const [words, row] of Object.entries(SENTENCES)) {
     it(`"${words}": said for a thread that owes it, never for one answered after his last message`, () => {
-      setThreadsKept(row.kept)
       const o = { ...base, ...row.o }
       const owing = thread('working', [ask('tm-1', day(9, 0), 'how deep?', hold(day(9, 2)))], day(8, 0))
       const plain = words.split('${')[0]

@@ -34,7 +34,6 @@ import { readThreads } from '../../../src/core/org/threads-store.js'
 import { hasThreadNews } from '../../../src/core/org/thread-view.js'
 import { heldResult } from '../../../src/core/org/thread-words-over.js'
 import { earlierInline } from '../../../src/core/org/thread-one-matter.js'
-import { setThreadsRequests } from '../../../src/core/org/thread-requests-switch.js'
 import { applyThreadLines } from '../../../src/core/sessions/status-threads.js'
 import { ackKnown } from '../../../src/core/org/thread-ack.js'
 import { cardLines } from '../../../src/core/org/reply-card.js'
@@ -44,7 +43,7 @@ import { resetLineAsks } from '../../../src/core/sessions/status-thread-asked.js
 import { LINE_REASONS, LINE_TOLD, lineOutcome, planThreadWrites, setLineWordsCurrent, type LineOutcome, type LinePlan, type LineReason } from '../../../src/core/sessions/status-thread-line.js'
 import type { CardTag } from '../../../src/lib/card-tag.js'
 
-afterEach(() => { setLineWordsCurrent(false); setThreadsRequests(false) })
+afterEach(() => { setLineWordsCurrent(false) })
 
 const WRITTEN: readonly LineReason[] = ['written']
 const TOLD: readonly LineReason[] = ['kept_result', 'acked', 'store_refused', 'nothing_to_read']
@@ -138,7 +137,6 @@ describe('(b) a line with new words is written, told, or quiet for a stated reas
 
   it.each(cases)('$state, $fact, a $line line', async ({ state, fact, toState, toFact, line, task }) => {
     setLineWordsCurrent(true)
-    setThreadsRequests(true)
     const b = base()
     const f = toFact(toState(b.f, b.id), b.id)
     await seed(task, f)

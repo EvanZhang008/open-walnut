@@ -17,7 +17,6 @@ import { closeThreadsDb } from '../../../src/core/org/threads-db.js'
 import { patchThread, readThreads, storedThreads } from '../../../src/core/org/threads-store.js'
 import { runOneShape, takeOneShapeBack } from '../../../src/core/org/thread-one-shape-run.js'
 import { notesCut } from '../../../src/core/org/thread-notes-cut.js'
-import { setThreadsRequests } from '../../../src/core/org/thread-requests-switch.js'
 import { EARLIER_LABEL } from '../../../src/core/org/thread-reply-view.js'
 
 type Raw = Record<string, any>
@@ -29,7 +28,7 @@ const thread = (replies: Raw[], more: Raw = {}): Raw => ({ id: T, title: 'Fence'
 const texts = (t: Raw): string[] => t.messages.flatMap((m: Raw) => (m.replies ?? []).map((r: Raw) => r.text))
 const note = (head: string, ...older: string[]) => [head, ...older.map((x) => `${EARLIER_LABEL.en} ${x}`)].join('\n\n')
 
-afterAll(async () => { setThreadsRequests(false); closeThreadsDb(); _resetThreadsBackendForTesting(undefined); await fsp.rm(WALNUT_HOME, { recursive: true, force: true }).catch(() => {}) })
+afterAll(async () => { closeThreadsDb(); _resetThreadsBackendForTesting(undefined); await fsp.rm(WALNUT_HOME, { recursive: true, force: true }).catch(() => {}) })
 
 describe.each([['files', false], ['the database', true]] as const)('on %s', (_name, onDb) => {
   beforeEach(async () => {
@@ -61,7 +60,6 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
     await put([thread([reply(2, OLD), reply(3, note(MID, OLD))])])
     const plan = await runOneShape({ dryRun: true, step: 'earlier_notes' })
     await runOneShape({ dryRun: false, dryRunAt: plan.at, step: 'earlier_notes' })
-    setThreadsRequests(true)
     await patchThread('bed-a', T, { state: 'answered', reply: NEW }, 'task:bed-a')
     expect(texts(await stored())).toEqual([OLD, MID, NEW])
   })

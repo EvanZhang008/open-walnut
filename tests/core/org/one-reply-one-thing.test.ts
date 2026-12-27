@@ -19,21 +19,15 @@
  * overdue reminder) has something he can acknowledge, and after he acknowledged all of it, it is not
  * listed again. Invented orchard data; the reported shape pinned with invented words.
  */
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { cardView, changedForHimAt, choiceLeftUnread, exchangesOf, hasThreadNews, heldOpen, listedForHim, setChoiceReadsRead, summaryUnread, threadOverdue, type ViewMessage, type ViewThread } from '../../../src/core/org/thread-view.js'
 import { descriptionOf, drawnSummary, replyKeyOf, summaryHost } from '../../../src/core/org/thread-reply-view.js'
 import { ackAnswersOn, ackClosesCard, ackLeavesOwed, type AckSeen } from '../../../src/core/org/thread-answer-ack.js'
 import { unreadReplyOf } from '../../../src/core/org/thread-answer-facts.js'
 import { putsInSight } from '../../../src/core/org/card-full.js'
-import { setReplyIsCard } from '../../../src/core/org/reply-is-card-switch.js'
-import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
-import { setOneMatter } from '../../../src/core/org/one-matter-switch.js'
 import type { OrgThread } from '../../../src/core/org/threads-model.js'
 
 // threads_reply_is_card in force: it, and the card lines and one matter it needs.
-const inForce = (on: boolean) => { setReplyIsCard(on); setReplyTag(on); setOneMatter(on) }
-beforeEach(() => inForce(true))
-afterEach(() => inForce(false))
 
 type M = ViewMessage
 type T = ViewThread<M> & { id: string; state: string; closed?: unknown; lineState?: string; updatedAt: string; createdAt?: string }

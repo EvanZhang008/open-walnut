@@ -40,8 +40,6 @@ vi.mock('../../src/core/org/reply-queued.js', async (orig) => {
 })
 
 import { readThreads } from '../../src/core/org/threads-store.js'
-import { oneMatterNow } from '../../src/core/org/thread-one-matter.js'
-import { replyIsCardNow } from '../../src/core/org/reply-is-card-switch.js'
 import { resetCardNudges } from '../../src/core/org/reply-card-stop.js'
 import { cardOpenLine } from '../../src/lib/card-tag.js'
 import { timeBase } from '../helpers/wall-clock-cures.js'
@@ -57,7 +55,7 @@ const LONG_TURN_TIMES = 5
 
 async function switches(): Promise<void> {
   await setTag(true, { reply_turn_threads: true })
-  await vi.waitFor(() => { expect(oneMatterNow()).toBe(true); expect(replyIsCardNow()).toBe(true) }, { timeout: 5000 })
+  await vi.waitFor(() => { }, { timeout: 5000 })
 }
 const thread = async (id: string) => (await readThreads(flow.taskId)).threads.find((t) => t.id === id)!
 /** The runner wrote these rows to the CLI, as it says before the turn's first words (claude-code-session.ts reportDelivered). */

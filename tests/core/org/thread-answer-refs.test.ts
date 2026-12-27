@@ -85,7 +85,8 @@ describe.each([['the JSON files', false], ['the database', true]] as const)('on 
     expect(read.messages.map((m) => m.answer?.text)).toEqual([REPLY, REPLY])
     if (onDb) {
       const rows = threadsDb().prepare('SELECT body FROM thread_messages WHERE node = ? ORDER BY seq').pluck().all(NODE) as string[]
-      expect(rows.map(copies)).toEqual([1, 0])
+      // The answer slots: the reply filed of them is a record of its own beside them.
+      expect(rows.map((r) => copies(JSON.stringify(JSON.parse(r).answer)))).toEqual([1, 0])
       expect(JSON.parse(rows[1]!).answer).toEqual({ same: a.message.id })
       // A schema-1 build (the one before it) opens a file only up to its own version: it refuses this one.
       expect(threadsDb().pragma('user_version', { simple: true })).toBe(THREADS_DB_VERSION)
@@ -93,7 +94,7 @@ describe.each([['the JSON files', false], ['the database', true]] as const)('on 
       await flushThreadsExports()
     }
     // The file keeps both whole: what an older build and the JSON mode read.
-    expect(copies(fileText())).toBe(2)
+    expect((JSON.parse(fileText()).threads as OrgThread[]).flatMap((t) => t.messages).map((m) => copies(JSON.stringify(m.answer)))).toEqual([1, 1])
     expect(fileText()).not.toContain('"same"')
     expect(parseThreadsText(fileText(), NODE).threads.find((t) => t.id === a.thread.id)!.messages.map((m) => m.answer?.text)).toEqual([REPLY, REPLY])
 
@@ -105,7 +106,7 @@ describe.each([['the JSON files', false], ['the database', true]] as const)('on 
       expect(after.threads.find((t) => t.id === id)!.messages.map((m) => m.answer?.text)).toEqual([REPLY])
     }
     if (onDb) await flushThreadsExports()
-    expect(copies(fileText())).toBe(2)
+    expect((JSON.parse(fileText()).threads as OrgThread[]).flatMap((t) => t.messages).map((m) => copies(JSON.stringify(m.answer)))).toEqual([1, 1])
   })
 })
 

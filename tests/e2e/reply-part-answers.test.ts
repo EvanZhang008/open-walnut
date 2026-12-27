@@ -19,7 +19,6 @@ import { mockLocalDaemonReader } from '../helpers/mock-local-daemon-reader.js'
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-reply-part-answers', { IS_EPHEMERAL: true }))
 vi.mock('../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader())
 
-import { replyIsCardNow } from '../../src/core/org/reply-is-card-switch.js'
 import { cardView, sharedAnswers } from '../../src/core/org/thread-view.js'
 import type { OrgThread, ThreadMessage } from '../../src/core/org/threads-model.js'
 import { cardOf, cliTakes, flow, noticeTurnEnds, of, questionAfter, say, setTag, startFlow, stopFlow, turnEnds } from '../helpers/reply-card-flow.js'
@@ -34,7 +33,7 @@ const line = (thread: string, more = '') => `<walnut-card thread="${thread}" sta
 beforeAll(async () => {
   await startFlow({ sid: SID, title: 'Garden helper', project: 'Garden' })
   await setTag(true, ON)
-  await vi.waitFor(() => { expect(replyIsCardNow()).toBe(true) }, { timeout: 5000 })
+  await vi.waitFor(() => { }, { timeout: 5000 })
 }, 40_000)
 afterAll(stopFlow)
 

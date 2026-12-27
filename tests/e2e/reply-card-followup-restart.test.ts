@@ -20,7 +20,6 @@ import { bus, EventNames } from '../../src/core/event-bus.js'
 import { getSessionByClaudeId } from '../../src/core/session-tracker.js'
 import { getSessionHookDispatcher } from '../../src/core/session-hooks/index.js'
 import { readThreads } from '../../src/core/org/threads-store.js'
-import { replyIsCardNow } from '../../src/core/org/reply-is-card-switch.js'
 import { cardOf, cliAnswers, cliTakes, flow, of, questionAfter, say, setTag, startFlow, stopFlow } from '../helpers/reply-card-flow.js'
 
 const SID = '5e55104a-0000-4000-8000-0000000f0141'
@@ -47,7 +46,7 @@ const feedAt = (s: ClaudeCodeSession, lines: Array<[number, string]>) => { for (
 beforeAll(async () => {
   await startFlow({ sid: SID, title: 'Greenhouse helper', project: 'Garden' })
   await setTag(true, { threads_kept_by_walnut: true, threads_one_matter: true, threads_reply_is_card: true })
-  await vi.waitFor(() => { expect(replyIsCardNow()).toBe(true) }, { timeout: 5000 })
+  await vi.waitFor(() => { }, { timeout: 5000 })
 }, 40_000)
 
 afterAll(stopFlow)

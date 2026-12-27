@@ -10,16 +10,13 @@ vi.mock('../../../src/constants.js', () => createMockConstants('thread-wait-time
 import { WALNUT_HOME } from '../../../src/constants.js'
 import { hisSnoozeNote } from '../../../src/core/org/thread-snooze-times.js'
 import { fileThreadMessage, putDefaultWaits, openNodeThread, patchThread, readThreads, writeOwnThreads } from '../../../src/core/org/threads-store.js'
-import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
-import { setOneMatter } from '../../../src/core/org/one-matter-switch.js'
-import { setReplyIsCard } from '../../../src/core/org/reply-is-card-switch.js'
 import { shownToHim, snoozedNow } from '../../../src/core/org/thread-view.js'
 import { defaultWaitHours, defaultWaitWords, nextWait, withWaitTime, waitNote, waitsUntimed } from '../../../src/core/org/thread-wait-time.js'
 import { settledWaits } from '../../../src/core/org/thread-wait-settle.js'
 import { mergeThreads, type OrgThread, type ThreadPatch, type ThreadSnoozed } from '../../../src/core/org/threads-model.js'
+import { setStatusReads } from '../../../src/core/org/reads-nothing.js'
 
 /** What makes his reading of each reply his own (a reply is the card's words). */
-const SWITCHES = [setReplyTag, setOneMatter, setReplyIsCard]
 const NODE = 'garden'
 const ME = `task:${NODE}` as const
 const T0 = Date.UTC(2026, 11, 24, 8, 0)
@@ -100,7 +97,7 @@ describe('a thread a session leaves waiting has a time', () => {
 })
 
 it('its wait hides nothing he has not read: the card stands until he does, and then it is put aside', async () => {
-  for (const on of SWITCHES) on(true)
+  setStatusReads(() => true)
   try {
     const id = await asked()
     at(1)
@@ -112,11 +109,11 @@ it('its wait hides nothing he has not read: the card stands until he does, and t
     expect(shownToHim(t)).toBe(unread)
     expect(snoozedNow(t)).toBe(!unread)
     at(3)
-    const read = await patchThread(NODE, id, { known: 'all' }, 'human')
+    const read = await patchThread(NODE, id, { ack_replies: [{ req: (await thread(id)).messages[0].req!, name: 'A1' }] }, 'human')
     expect(shownToHim(read)).toBe(false)
     // His own press puts it aside read or not.
     expect(snoozedNow({ ...t, snoozed: { ...t.snoozed!, by: 'human' } })).toBe(true)
-  } finally { for (const on of SWITCHES) on(false) }
+  } finally { setStatusReads(() => false) }
 })
 
 describe('a time nobody chose is longer each time nothing came of it', () => {

@@ -16,7 +16,6 @@ import { cardAnswerFit } from '../../../src/core/org/card-answer-thread.js'
 import { setAnswerBeforeAsk } from '../../../src/core/org/answer-before-ask-switch.js'
 import { askedInstead, cardPointed, goneOn, hisAnswersSince, type DecisionPointer } from '../../../src/core/org/card-pointer.js'
 import { waitingDecision } from '../../../src/core/org/kept-served.js'
-import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
 import { replyOnThread } from '../../../src/core/org/thread-reply.js'
 import type { OrgThread } from '../../../src/core/org/threads-model.js'
 import { mergeThread, readThreads, writeThreadsFor } from '../../../src/core/org/threads-store.js'
@@ -33,11 +32,11 @@ let node = '', n = 0
 
 beforeAll(async () => {
   await fsp.mkdir(WALNUT_HOME, { recursive: true })
-  await updateConfig({ experimental: { ...LIVE_THREADS_FLAGS } } as never); await refreshPromptInputs(); setReplyTag(true); setAnswerBeforeAsk(true)
+  await updateConfig({ experimental: { ...LIVE_THREADS_FLAGS } } as never); await refreshPromptInputs(); setAnswerBeforeAsk(true)
   node = (await addTask({ title: 'Garden lead', project: 'Garden' } as never)).task.id
   await updateTaskRaw(node, { threads_on: true, phase: 'IN_PROGRESS' } as never, { source: 'test' })
 })
-afterAll(async () => { setReplyTag(false); setAnswerBeforeAsk(false); await fsp.rm(WALNUT_HOME, { recursive: true, force: true }).catch(() => {}) })
+afterAll(async () => { setAnswerBeforeAsk(false); await fsp.rm(WALNUT_HOME, { recursive: true, force: true }).catch(() => {}) })
 
 const kept = (name: string, askId: string, ask: string, options: string[], min: number, over: Raw = {}): Raw => ({ name, id: `rp-${askId.slice(4)}`, at: ago(min), filedAt: ago(min), kind: 'ask', text: ask, ask, from: 'ask', askId, options, undecided: true, keptOpen: ago(min - 5), ...over })
 const askA = (id: string, over: Raw = {}) => kept('A1', `ask-aaaa${id}`, A, ['Larch', 'Oak'], 40, over)

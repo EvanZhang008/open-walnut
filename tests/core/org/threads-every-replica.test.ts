@@ -23,7 +23,6 @@ vi.mock('../../../src/constants.js', () => createMockConstants('walnut-threads-e
 import { WALNUT_HOME } from '../../../src/constants.js'
 import { fileThreadMessage, listThreadNodes, readThreads, setThreadAnswers, sweepClosedThreads } from '../../../src/core/org/threads-store.js'
 import { runThreadFollowPass } from '../../../src/core/org/thread-follow.js'
-import { unrepliedAtStop } from '../../../src/core/org/thread-summary-stop.js'
 import { isFollower } from '../../../src/core/server-role.js'
 
 const ROOT = path.resolve(__dirname, '../../..')
@@ -68,7 +67,6 @@ describe('the store, with the real server role and no cloud mode', () => {
     expect(await setThreadAnswers(NODE, new Map([['tm-x', { text: 'an answer', at: new Date().toISOString() }]]))).toBe(0)
     expect(await sweepClosedThreads()).toBe(0)
     expect(await runThreadFollowPass()).toBe(0)
-    expect(await unrepliedAtStop('any-session')).toBeNull()
     expect(hashOf(threadsFile())).toBe(fileHash)
   })
 })

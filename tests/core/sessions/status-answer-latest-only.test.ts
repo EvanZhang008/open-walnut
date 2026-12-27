@@ -8,15 +8,11 @@
  * description and the answer under his message. QA 2026-12-18: a status answer's latest line gave a
  * reason the reply never gave, so it writes none either. Invented garden data.
  */
-import { describe, it, expect, vi, afterEach } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
 import { createMockConstants } from '../../helpers/mock-constants.js'
 
 vi.mock('../../../src/constants.js', () => createMockConstants('walnut-status-answer-latest-only'))
 
-import { setThreadsKept } from '../../../src/core/org/threads-kept.js'
-import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
-import { setReplyIsCard } from '../../../src/core/org/reply-is-card-switch.js'
-import { setOneMatter } from '../../../src/core/org/thread-one-matter.js'
 import { planThreadWrites } from '../../../src/core/sessions/status-thread-line.js'
 import { unwrittenText } from '../../../src/core/org/reply-card-told.js'
 import { cardView } from '../../../src/core/org/thread-view.js'
@@ -26,8 +22,6 @@ import { emptyThreads, fileMessage, setAnswers, updateThread, ThreadError, type 
 const at = (min: number) => new Date(Date.UTC(2026, 11, 3, 9, min)).toISOString()
 const BY = 'task:lead-1' as const
 const OP = { sid: 'lead-session', since: at(3) }
-const replyIsCard = (on = true) => { setReplyIsCard(on); setReplyTag(on); setOneMatter(on) }
-afterEach(() => { setThreadsKept(false); replyIsCard(false) })
 
 const PART = 'The pond liner goes 80 cm deep at the deep end and 30 cm at the planting shelf; a 6 by 4 m sheet covers it with room to spare.'
 const SHORT = 'Depth found.'
@@ -61,7 +55,6 @@ function waiting(holding = true): ThreadsFile {
 describe('3a: a status answer writes the state only', () => {
   for (const state of ['answered', 'done', 'working'] as const) {
     it(`${state}: the description a reply's part wrote stays, and the answer under his message`, () => {
-      setThreadsKept(true); replyIsCard()
       const f = answeredByPart()
       const id = f.threads[0].id
       const t = apply(f, status(f, id, state), at(7)).threads[0]
@@ -73,7 +66,6 @@ describe('3a: a status answer writes the state only', () => {
   }
 
   it('over a description an op or an older line wrote: it stays too', () => {
-    setThreadsKept(true); replyIsCard()
     let f = fileMessage(emptyThreads('lead-1'), { text: 'how deep should the pond liner go?', via: 'chat', at: at(0) }).file
     const id = f.threads[0].id
     f = updateThread(f, id, { title: 'Pond liner', state: 'answered', reply: 'Eighty centimetres, per the op.' }, BY, at(1)).file
@@ -86,7 +78,6 @@ describe('3a: a status answer writes the state only', () => {
 
 describe('3b: a thread with no description at all', () => {
   it('its card draws "No answer yet": never empty, the status answer\'s words on it nowhere', () => {
-    setThreadsKept(true); replyIsCard()
     const f = waiting(false)
     const id = f.threads[0].id
     const t = apply(f, status(f, id, 'working', 'Measuring the slope of the pond bed.'), at(7)).threads[0]
@@ -102,7 +93,6 @@ describe('3c: answered or done, his newest message still waiting, no part of the
   for (const [label, file] of [['holding words under it', () => waiting(true)], ['no answer under it', () => waiting(false)]] as const) {
     for (const state of ['answered', 'done'] as const) {
       it(`${label}, ${state}`, () => {
-        setThreadsKept(true); replyIsCard()
         const f = file()
         const id = f.threads[0].id
         const plan = status(f, id, state)
@@ -122,7 +112,6 @@ describe('3c: answered or done, his newest message still waiting, no part of the
   })
 
   it('a working line on such a thread keeps it working, its words nowhere; an answered one where his newest message has its answer is not refused', () => {
-    setThreadsKept(true); replyIsCard()
     const w = waiting(true)
     const t = apply(w, status(w, w.threads[0].id, 'working', 'Still measuring.'), at(7)).threads[0]
     expect(t.state).toBe('working')
@@ -141,7 +130,6 @@ describe('3c after his plain reaction (review round 1, M2): a bare thanks waits 
   }
 
   it('after "thanks, looks good", status answers of done with his reaction seen close the thread', () => {
-    setThreadsKept(true); replyIsCard()
     const f = after('thanks, looks good')
     const id = f.threads[0].id
     const done = (file: ThreadsFile) => planThreadWrites(file, [{ id, title: 'Pond liner', state: 'done', progress: SHORT }], [], { seen: [{ id }] }, true, OP)
@@ -157,7 +145,6 @@ describe('3c after his plain reaction (review round 1, M2): a bare thanks waits 
   })
 
   it('a real question of his after the answer still waits: the done line is not written, and the session is told', () => {
-    setThreadsKept(true); replyIsCard()
     const f = after('and how wide should the shelf be?')
     const id = f.threads[0].id
     const plan = planThreadWrites(f, [{ id, title: 'Pond liner', state: 'done', progress: SHORT }], [], { seen: [{ id }] }, true, OP)
@@ -168,7 +155,6 @@ describe('3c after his plain reaction (review round 1, M2): a bare thanks waits 
 
 describe('3c and a hand-off: his request handed on to another task waits on it, not on this reply', () => {
   it('an answered status line on a hand-off row with nothing to read writes nothing, and fills nothing (nothing_to_read, told)', () => {
-    setThreadsKept(true); replyIsCard()
     let f = fileMessage(emptyThreads('lead-1'), { text: 'why is the hen house door loose?', via: 'chat', at: at(0) }).file
     const id = f.threads[0].id
     f = updateThread(f, id, { title: 'Hen house door', state: 'pending' }, BY, at(1)).file
@@ -181,18 +167,5 @@ describe('3c and a hand-off: his request handed on to another task waits on it, 
     expect(t.state).toBe('pending')
     expect(t.latest).toBeUndefined()
     expect(t.messages[0].answer).toMatchObject({ text: HANDED, interim: true, handedTo: ['task-hens'] })
-  })
-})
-
-describe('3d: the switch off', () => {
-  it('a status answer still writes no words: no summary, no answer_in_reply; with nothing to read it is not answered', () => {
-    setThreadsKept(true)
-    const f = waiting(true)
-    const id = f.threads[0].id
-    const plan = status(f, id, 'answered', 'Result: 80 cm at the deep end.')
-    expect(plan.outcomes.map((o) => o.why)).toEqual(['nothing_to_read'])
-    const t = apply(f, plan, at(7)).threads[0]
-    expect(t.state).toBe('working')
-    expect(JSON.stringify(t)).not.toContain('Result: 80 cm at the deep end.')
   })
 })

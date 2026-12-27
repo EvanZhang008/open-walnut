@@ -31,8 +31,8 @@ const PROJECT = `Allotment waits ${STAMP}`
 const OUT = process.env.STILLWAITS_OUT ?? 'test-results/still-waits'
 /** What the page draws with: production's switches and the holding-words one, pinned on the page only. */
 const ON = [...PROD, 'threads_holding_ack']
-/** What the server itself acts on for holding words he can read (holding-ack-switch.ts, reply-is-card-switch.ts). */
-const SERVER_ACK = ['threads_holding_ack', 'threads_card_boxes', 'threads_reply_is_card', 'threads_reply_tag', 'threads_one_matter']
+/** What the server itself acts on for holding words he can read (holding-ack-switch.ts). */
+const SERVER_ACK = ['threads_holding_ack', 'threads_card_boxes']
 const T = { came: 'th-00000000f901', holding: 'th-00000000f902', noAnswer: 'th-00000000f903' }
 const RQ = 'rq-f90100000001'
 const LONG = 'The north bed gets the tomatoes and the beans: the soil there tested at pH 6.5 and drains well after rain. I have ordered the stakes and the twine, and I am still checking which compost the farm shop has in stock this week.'

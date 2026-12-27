@@ -4,15 +4,11 @@
  * `thread=<merged> title= apart=` rewrote the target's title and summary. Any other title write lands, at
  * every door (the guard below: no subject is kept from a later rename since 2026-12-21). Invented garden data.
  */
-import { describe, it, expect, vi, afterEach } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
 import { createMockConstants } from '../../helpers/mock-constants.js'
 
 vi.mock('../../../src/constants.js', () => createMockConstants('walnut-merged-line-title'))
 
-import { setThreadsKept } from '../../../src/core/org/threads-kept.js'
-import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
-import { setReplyIsCard } from '../../../src/core/org/reply-is-card-switch.js'
-import { setOneMatter } from '../../../src/core/org/thread-one-matter.js'
 import { cardLines, type ReplySaw } from '../../../src/core/org/reply-card.js'
 import { cardsNow, needsPatch } from '../../../src/core/org/reply-card-decision.js'
 import { namedLinesNow } from '../../../src/core/org/reply-card-named.js'
@@ -25,8 +21,6 @@ const at = (min: number) => new Date(Date.UTC(2026, 11, 15, 9, min)).toISOString
 const ALL: ReplySaw = { queued: new Map() }
 const BY = 'task:lead-1' as const
 const TURN = { sid: 'lead-session', after: at(3), upTo: at(10) }
-afterEach(() => { setThreadsKept(false); setReplyTag(false); setReplyIsCard(false); setOneMatter(false) })
-const replyIsCard = () => { setThreadsKept(true); setReplyIsCard(true); setReplyTag(true); setOneMatter(true) }
 
 function apply(file: ThreadsFile, plan: ReturnType<typeof planThreadWrites>, when: string): ThreadsFile {
   for (const w of plan.writes) {
@@ -54,7 +48,6 @@ function merged(by: ThreadWriter): { file: ThreadsFile; fence: string; shed: str
 describe('a line naming a merged thread never writes the title of the thread it is under', () => {
   it('without apart: its state and words are written there as that thread\'s own line, its title is not, and the session is told', () => {
     const { file, fence, shed } = merged('agent')
-    replyIsCard()
     const read = readCardTags(`Two thin coats on a dry morning.\n<walnut-card thread="${shed}" state="answered" title="Shed door paint" summary="Two thin coats on a dry morning."/>`, { reply: true })
     const told: LineRefusal[] = []
     const now = namedLinesNow(cardsNow(file, read.cards), (...rs) => told.push(...rs))
@@ -77,7 +70,6 @@ describe('a line naming a merged thread never writes the title of the thread it 
 
   it('a line naming the thread\'s own id still titles it as before', () => {
     const { file, fence } = merged('agent')
-    replyIsCard()
     const read = readCardTags(`Posts go in Monday.\n<walnut-card thread="${fence}" state="working" title="Fence posts"/>`, { reply: true })
     const out = cardLines(file, namedLinesNow(cardsNow(file, read.cards)), ALL, undefined, undefined, TURN)
     expect(out.fields.thread_titles).toEqual([expect.objectContaining({ id: fence, title: 'Fence posts' })])
@@ -87,8 +79,7 @@ describe('a line naming a merged thread never writes the title of the thread it 
 describe('any title write lands (2026-12-21: freedom first, no subject is kept)', () => {
   const compost = () => openThread(emptyThreads('lead-1'), { title: 'Compost bin order', text: 'The garden centre has two bin sizes.', from: 'node', state: 'answered', reply: 'The 300 litre bin fits the corner.' }, BY, at(2))
 
-  it.each([true, false])('thread_update renames as often as a session likes, the switch %s', (on) => {
-    if (on) replyIsCard()
+  it('thread_update renames as often as a session likes', () => {
     const r = compost()
     const once = updateThread(r.file, r.thread.id, { title: 'Shed door paint' }, BY, at(3))
     expect(once.thread.title).toBe('Shed door paint')
@@ -97,8 +88,7 @@ describe('any title write lands (2026-12-21: freedom first, no subject is kept)'
     expect(updateThread(twice.file, r.thread.id, { title: 'Compost bins' }, 'human', at(5)).thread.title).toBe('Compost bins')
   })
 
-  it.each([true, false])('a card line and a status title mark rename a titled thread, the switch %s', (on) => {
-    if (on) replyIsCard()
+  it('a card line and a status title mark rename a titled thread', () => {
     const { file, fence } = merged('agent')
     const read = readCardTags(`Posts go in Monday.\n<walnut-card thread="${fence}" state="working" title="Fence posts"/>`, { reply: true })
     const out = cardLines(file, namedLinesNow(cardsNow(file, read.cards)), ALL, undefined, undefined, TURN)
@@ -110,7 +100,6 @@ describe('any title write lands (2026-12-21: freedom first, no subject is kept)'
   })
 
   it('a decision line renames the titled thread it asks on', () => {
-    replyIsCard()
     const { file, fence } = merged('agent')
     const t = file.threads.find((x) => x.id === fence)!
     expect(needsPatch(t, { thread: fence, state: 'needs', ask: 'Which height?', options: ['Two metres', 'One metre'], title: 'Fence height' } as CardTag).title).toBe('Fence height')

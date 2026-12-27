@@ -15,10 +15,10 @@ import { startServer, stopServer } from '../../src/web/server.js'
 import { createSessionRecord, updateSessionRecord } from '../../src/core/session-tracker.js'
 import { ensureProjectLead } from '../../src/core/org/org-store.js'
 import { readThreads } from '../../src/core/org/threads-store.js'
-import { replyIsCardNow } from '../../src/core/org/reply-is-card-switch.js'
 import { executeOp } from '../../src/ops/executor.js'
 import { LOCAL_ORIGIN } from '../../src/lib/caller-origin.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
+import { threadsOnNow } from '../../src/core/org/keeps-threads.js'
 import '../../src/ops/index.js'
 
 const LEAD_SID = '55555555-4444-4333-8222-bbbbbbbbbbbb'
@@ -38,7 +38,7 @@ beforeAll(async () => {
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
   const put = await fetch(`${base}/api/config`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ experimental: { threads_kept_by_walnut: true, threads_reply_tag: true, threads_one_matter: true, threads_reply_is_card: true } }) })
   expect(put.status).toBe(200)
-  await vi.waitFor(() => expect(replyIsCardNow()).toBe(true), { timeout: 5000 })
+  await vi.waitFor(() => expect(threadsOnNow()).toBe(true), { timeout: 5000 })
   leadId = (await ensureProjectLead('Allotment')).id
   await createSessionRecord(LEAD_SID, leadId, 'Allotment', WALNUT_HOME)
   await updateSessionRecord(LEAD_SID, { process_status: 'stopped' })

@@ -12,16 +12,13 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
 import { cardView, exchangesOf, heldOpen, holdReplaced, setReadsNothingRead, type ViewMessage, type ViewThread } from '../../../src/core/org/thread-view.js'
-import { setReplyIsCard } from '../../../src/core/org/reply-is-card-switch.js'
-import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
-import { setOneMatter } from '../../../src/core/org/one-matter-switch.js'
 
 type M = ViewMessage & { hold_replaced?: true }
 type T = ViewThread<M> & { id: string; state: string }
 type Case = { name: string; thread: T; expected: { heldOpen: boolean[]; known: boolean[]; asks: string[] } }
 const file = JSON.parse(fs.readFileSync(path.resolve(__dirname, '../../fixtures/thread-handed-result/cases.json'), 'utf8')) as { now: string; cases: Case[] }
 
-const inForce = (on: boolean) => { setReplyIsCard(on); setReplyTag(on); setOneMatter(on); setReadsNothingRead(() => on) }
+const inForce = (on: boolean) => { setReadsNothingRead(() => on) }
 beforeEach(() => inForce(true))
 afterEach(() => inForce(false))
 

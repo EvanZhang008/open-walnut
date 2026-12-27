@@ -51,7 +51,6 @@ const { rowPlacesOf } = await import('../../web/src/components/sessions/chat-thr
 const { ChatCardReplyRow } = await import('../../web/src/components/sessions/chat-card-reply-row')
 const { DrawnCardsContext, drawnCardsStore } = await import('../../web/src/components/sessions/chat-card-fold')
 const { ReplyThreadContext } = await import('../../web/src/components/sessions/reply-thread-line')
-const { REPLY_IS_CARD_NEEDS } = await import('../../src/core/org/thread-reply-view')
 const { saysQuestion } = await import('../../web/src/components/org/thread-decision-words')
 
 const NOW = Date.parse('2026-12-25T12:00:00.000Z'), ROW = NOW - 60 * 60_000
@@ -91,7 +90,7 @@ beforeEach(() => {
   document.body.appendChild(host)
   root = createRoot(host)
   for (const k of Object.keys(flags)) delete flags[k]
-  Object.assign(flags, Object.fromEntries(REPLY_IS_CARD_NEEDS.map((k) => [k, true])), {
+  Object.assign(flags, { threads: true }, {
     threads_one_card: true, threads_chat_cards: true, threads_card_boxes: true, threads_box_input: true, threads_ack_stays: true, threads_reply_is_card: true, threads_conversation_status: true, threads_request_response: true,
   })
 })

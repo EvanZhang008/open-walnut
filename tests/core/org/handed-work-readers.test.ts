@@ -13,23 +13,18 @@ import { REPLY_DUE_MS, shownToHim, threadOverdue } from '../../../src/core/org/t
 import { _handedWorkBuildsForTesting, handedWorkOf, setHandedWorkRead, type StampedTask } from '../../../src/core/org/thread-at-work.js'
 import { threadsDueRecheck } from '../../../src/core/org/thread-recheck.js'
 import { needName } from '../../../src/core/sessions/status-thread-pick.js'
-import { setReplyIsCard } from '../../../src/core/org/reply-is-card-switch.js'
-import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
-import { setOneMatter } from '../../../src/core/org/one-matter-switch.js'
 
 const NODE = 'lead-1'
 const BY = `task:${NODE}` as const
 const W = 'task-fence-1'
 const at = (min: number, s = 0) => new Date(Date.UTC(2026, 11, 3, 9, min, s)).toISOString()
-const inForce = (on: boolean) => { setReplyIsCard(on); setReplyTag(on); setOneMatter(on) }
-afterEach(() => { inForce(false); resetHandedOn(); setHandedWorkRead(() => undefined) })
+afterEach(() => { resetHandedOn(); setHandedWorkRead(() => undefined) })
 const whole = (text: string, min: number, s = 0): ThreadAnswer => ({ text, at: at(min, s), sid: 'S1', host: '__local__' })
 const thread = (f: ThreadsFile, id: string): OrgThread => f.threads.find((t) => t.id === id)!
 const working: StampedTask = { id: W, phase: 'IN_PROGRESS', user_status: { state: 'working', at: at(2) } as never }
 
 /** A working card whose only question of his was handed to W and holds the hand-off's words. */
 function handedCard(): OrgThread {
-  inForce(true)
   const r = fileMessage(emptyThreads(NODE), { text: 'why is the gate still open', via: 'chat', sid: 'S1', at: at(1) })
   noteHandedOn(r.thread, [W], at(2))
   const f = setAnswers(r.file, new Map([[r.message.id, whole('I passed this to the gate task.', 3)]]), { upTo: at(3, 5) }).file
@@ -100,7 +95,6 @@ describe('the lookup is built once per list of tasks', () => {
 
 describe('the reviewer\'s round-2 repros, kept', () => {
   it('R2 on the message keying: held after the merge', () => {
-    inForce(true)
     let f = fileMessage(emptyThreads(NODE), { text: 'why is the gate still open', via: 'chat', sid: 'S1', at: at(1) }).file
     const older = f.threads[0].id
     f = setAnswers(f, new Map([[f.threads[0].messages[0].id, whole('Fixed the hinge.', 2)]])).file
@@ -113,7 +107,6 @@ describe('the reviewer\'s round-2 repros, kept', () => {
 
   // Accepted (L2): both questions waited at the hand-off, and one whole reply covers both.
   it('two questions waiting at the hand-off: both replies held', () => {
-    inForce(true)
     let r = fileMessage(emptyThreads(NODE), { text: 'what height is the fence', via: 'chat', sid: 'S1', at: at(1) })
     const id = r.thread.id
     const q1 = r.message.id

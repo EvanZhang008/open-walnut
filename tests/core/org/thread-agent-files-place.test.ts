@@ -9,38 +9,32 @@
  *   - filesUserAsks: Main and a lead keep his unanswered messages only where the chat-only mark is set.
  * Made-up garden data (compost, tomato, acme).
  */
-import { afterEach, describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { emptyThreads, fileMessage, type OrgThread } from '../../../src/core/org/threads-model.js'
 import { owesNoLine } from '../../../src/core/org/thread-agent-files.js'
 import { chatLeftLine, placementLines, placeTurn } from '../../../src/core/org/thread-chat-first.js'
-import { forNowMark, setOneMatter } from '../../../src/core/org/thread-one-matter.js'
-import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
+import { forNowMark } from '../../../src/core/org/thread-one-matter.js'
 import { threadHintText, type ThreadHintState } from '../../../src/core/org/thread-capture.js'
 import { filesUserAsks } from '../../../src/core/sessions/user-asks.js'
 import type { CardTag } from '../../../src/lib/card-tag.js'
 
 const AT = '2026-12-16T09:00:00.000Z'
-afterEach(() => { setOneMatter(false); setReplyTag(false) })
 
 const thread = (id: string, more: Partial<OrgThread> = {}): OrgThread => ({ id, title: id, state: 'answered', messages: [], createdAt: AT, updatedAt: AT, by: 'task:garden', ...more })
 const line = (thread: string, more: Partial<CardTag> = {}): CardTag => ({ thread, state: 'answered', ...more })
 
 describe('forNowMark: chat only where card lines are asked', () => {
-  it('marks a new thread of his chat words chat only with one matter and card lines on, and nothing else', () => {
-    setOneMatter(true); setReplyTag(true)
+  it('marks a new thread of his chat words chat only where card lines are asked, and nothing else', () => {
     expect(forNowMark({ via: 'chat', asksLines: true }, AT)).toEqual({ forNow: AT, chatOnly: AT })
-    // A session asked no card lines (Main or a lead without threads_kept_by_walnut): no end would settle a mark, so his
+    // A session asked no card lines (a router): no end would settle a mark, so his
     // message is a card of its own, with no for-now mark either (2026-12-19: that mark alone once held the turn for a judge).
     expect(forNowMark({ via: 'chat' }, AT)).toEqual({})
     // His Follow up names its thread, and a letter is no chat: never marked.
     expect(forNowMark({ via: 'chat', threadId: 'th-compost', asksLines: true }, AT)).toEqual({})
     expect(forNowMark({ via: 'letter', asksLines: true }, AT)).toEqual({})
-    setReplyTag(false)
-    expect(forNowMark({ via: 'chat', asksLines: true }, AT)).toEqual({})
   })
 
   it('the filing itself makes a chat-only thread, and the Stop check owes no line for it', () => {
-    setOneMatter(true); setReplyTag(true)
     const r = fileMessage(emptyThreads('garden'), { text: 'Which compost suits the tomato beds?', via: 'chat', at: AT, sid: 's1', asksLines: true })
     expect(r.created).toBe(true)
     expect(r.thread).toMatchObject({ forNow: AT, chatOnly: AT })
@@ -122,38 +116,9 @@ describe('placementLines: the turn\'s lines as the placement reads them (review 
   })
 })
 
-describe('the note on his message', () => {
-  const base: ThreadHintState = { threadId: 'th-p1', title: 'compost', created: true, duplicate: false, followUp: false, open: [{ id: 'th-acme', title: 'Acme order', state: 'answered' }], closed: [], card: true, said: { req: 12 } }
-
-  it('a chat-only thread: no id offered, no placement ask, no open list', () => {
-    setOneMatter(true)
-    const text = threadHintText({ ...base, chatNote: true })
-    expect(text).toBe('his message (#12) is chat until a thread takes it.')
-    expect(text).not.toContain('End with')
-    expect(text).not.toContain('Open:')
-  })
-
-  it('a chat-only note still names a decision waiting on him and the threads closed since (review F6)', () => {
-    setOneMatter(true)
-    const text = threadHintText({ ...base, chatNote: true, open: [...base.open, { id: 'th-venue', title: 'Venue', state: 'needs' }], closed: [{ id: 'th-old', title: 'Old', how: 'acked', by: 'human' }] } as ThreadHintState)
-    expect(text).toBe('his message (#12) is chat until a thread takes it. th-venue waits on him: if this answers it, say so there. Closed since: th-old (by him).')
-  })
-
-  it('a card of his message (no chat-only mark): no for-now word, and a merge is the call', () => {
-    setOneMatter(true)
-    const text = threadHintText(base)
-    expect(text).toMatch(/^filed as new thread th-p1 \(#12\)\. Open: th-acme "Acme order"\. End your reply with: /)
-    expect(text).toContain('Same subject as an open one: thread_update {"id":"th-p1","merge_into":"th-..."} instead.')
-    expect(text).not.toContain('merge="')
-  })
-})
-
-describe('filesUserAsks: Main and a lead keep his unanswered messages only where the chat-only mark is set', () => {
-  it('main and lead only where the chat-only mark is set (one matter, card lines); other tasks always; a plugin task never', () => {
+describe('filesUserAsks: every task keeps his unanswered messages, a plugin task never', () => {
+  it('Main, a lead and any other task; a plugin task never', () => {
     expect(filesUserAsks({})).toBe(true)
-    // Review F7: the same condition as forNowMark's, so a node whose messages each still get a card keeps no second record.
-    for (const role of ['main', 'lead'] as const) expect(filesUserAsks({ org_role: role })).toBe(false)
-    setOneMatter(true); setReplyTag(true)
     for (const role of ['main', 'lead'] as const) expect(filesUserAsks({ org_role: role })).toBe(true)
     expect(filesUserAsks({ plugin_only: true })).toBe(false)
     expect(filesUserAsks(null)).toBe(false)

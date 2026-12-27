@@ -52,8 +52,8 @@ describe.each([['the JSON files', false], ['the database', true]] as const)('a c
     const at = () => new Date().toISOString()
     const his = await store.fileThreadMessage(NODE, { text: 'Cover the seedlings tonight', via: 'follow-up', at: at(), key: 'k-his', delivery: { state: 'pending', at: at() } })
     const agents = await store.fileThreadMessage(NODE, { text: 'A note from another task', via: 'follow-up', at: at(), key: 'k-agent', delivery: { state: 'pending', at: at(), by: 'agent' } })
-    await store.patchThread(NODE, his.thread.id, { close: 'acked' }, 'human')
-    await store.patchThread(NODE, agents.thread.id, { close: 'acked' }, 'human')
+    await store.patchThread(NODE, his.thread.id, { close: 'dropped' }, 'human')
+    await store.patchThread(NODE, agents.thread.id, { close: 'dropped' }, 'human')
 
     vi.setSystemTime(T0 + 9 * DAY)
     const ids = async () => (await store.readThreads(NODE)).threads.map((t) => t.id)

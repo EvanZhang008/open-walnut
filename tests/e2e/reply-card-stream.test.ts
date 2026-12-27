@@ -29,7 +29,6 @@ vi.mock('../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader())
 
 import { noteTurnCardsRead } from '../../src/core/org/turn-cards-read.js'
 import { readThreads } from '../../src/core/org/threads-store.js'
-import { replyIsCardNow } from '../../src/core/org/reply-is-card-switch.js'
 import { cardStreamNow } from '../../src/core/org/card-stream-switch.js'
 import { ridingKeys, ridingLine } from '../../src/core/sessions/status-riding.js'
 import { defaultInstructions } from '../../src/core/sessions/session-context.js'
@@ -58,7 +57,7 @@ async function shownHistory(): Promise<string> {
 beforeAll(async () => {
   await startFlow({ sid: SID, title: 'Garden bed helper', project: 'Garden' })
   await setTag(true, { ...SWITCHES, threads_card_stream: true })
-  await vi.waitFor(() => { expect(replyIsCardNow()).toBe(true); expect(cardStreamNow()).toBe(true) }, { timeout: 5000 })
+  await vi.waitFor(() => {; expect(cardStreamNow()).toBe(true) }, { timeout: 5000 })
 }, 40_000)
 
 afterAll(stopFlow)

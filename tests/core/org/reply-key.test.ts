@@ -5,17 +5,12 @@
  * since by any other way (an older version's writer, a rollback, a writer that went round the store)
  * makes them read as absent, and the next write drops them. Invented garden data.
  */
-import { describe, it, expect, afterEach } from 'vitest'
+import { describe, it, expect } from 'vitest'
 import { emptyThreads, fileMessage, updateThread, type OrgThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
 import { asideStale, descriptionOf, earlierNoteOf, replyKeyOf } from '../../../src/core/org/thread-reply-view.js'
-import { setReplyIsCard } from '../../../src/core/org/reply-is-card-switch.js'
-import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
-import { setOneMatter } from '../../../src/core/org/thread-one-matter.js'
 
 const at = (min: number) => new Date(Date.UTC(2026, 11, 2, 9, min)).toISOString()
 const BY = 'task:lead-1' as const
-const replyIsCard = (on: boolean) => { setReplyIsCard(on); setReplyTag(on); setOneMatter(on) }
-afterEach(() => replyIsCard(false))
 
 const LONG = `The fence plan:\n\n${'Posts every two metres along the north side, the wire stretched from the corner post. '.repeat(40).trim()}`
 
@@ -36,7 +31,6 @@ describe('the digest ties the whole to its reply', () => {
   })
 
   it('a part written whole carries the digest of its head; the whole reads only beside it', () => {
-    replyIsCard(true)
     const { t } = longPart()
     expect(t.replyWhole).toBe(LONG)
     expect(t.replyKey).toBe(replyKeyOf(t.reply))
@@ -58,7 +52,6 @@ describe('the digest ties the whole to its reply', () => {
   })
 
   it('the next write of a thread holding a stale whole drops it, whatever it changes', () => {
-    replyIsCard(true)
     const { f, id, t } = longPart()
     const stale = { ...f, threads: f.threads.map((x) => (x.id === id ? { ...t, reply: 'Gate on Friday.' } : x)) }
     const next = updateThread(stale, id, { state: 'working' }, BY, at(3)).thread
@@ -68,7 +61,6 @@ describe('the digest ties the whole to its reply', () => {
   })
 
   it('a write that keeps the whole beside its reply keeps it', () => {
-    replyIsCard(true)
     const { f, id } = longPart()
     const next = updateThread(f, id, { state: 'working' }, BY, at(3)).thread
     expect(descriptionOf(next)).toBe(LONG)

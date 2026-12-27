@@ -12,20 +12,14 @@
  *    of the turn or from another session.
  * Invented bakery data only.
  */
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { cardView, exchangesOf, heldOpen, holdReplaced, listedForHim, waitsForAnswer, type ViewMessage, type ViewThread } from '../../../src/core/org/thread-view.js'
 import { ackAnswerOn, owedCardAck } from '../../../src/core/org/thread-answer-ack.js'
 import { normalizeThreads, setAnswers, updateThread, type OrgThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
 import { answeredUpTo } from '../../../src/core/org/thread-answer-facts.js'
 import { hisWordOpen } from '../../../src/core/org/thread-ended.js'
 import { holdSettles, requestsOfRow, settledFills, withSettles, type HoldSettle, type SettleRow } from '../../../src/core/org/thread-handed-settle.js'
-import { setReplyIsCard } from '../../../src/core/org/reply-is-card-switch.js'
-import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
-import { setOneMatter } from '../../../src/core/org/one-matter-switch.js'
 
-const inForce = (on: boolean) => { setReplyIsCard(on); setReplyTag(on); setOneMatter(on) }
-beforeEach(() => inForce(true))
-afterEach(() => inForce(false))
 
 type T = ViewThread<ViewMessage> & { id: string; state: string }
 const NODE = 'node-bakery'

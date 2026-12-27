@@ -6,15 +6,11 @@
  * eight cards' subjects, and one run wrote one unrelated line on 12 threads. A reply's own card lines
  * still write it. Invented garden data.
  */
-import { describe, it, expect, vi, afterEach } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
 import { createMockConstants } from '../../helpers/mock-constants.js'
 
 vi.mock('../../../src/constants.js', () => createMockConstants('walnut-status-answer-no-tldr'))
 
-import { setThreadsKept } from '../../../src/core/org/threads-kept.js'
-import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
-import { setReplyIsCard } from '../../../src/core/org/reply-is-card-switch.js'
-import { setOneMatter } from '../../../src/core/org/thread-one-matter.js'
 import { planThreadWrites } from '../../../src/core/sessions/status-thread-line.js'
 import { emptyThreads, fileMessage, setAnswers, updateThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
 
@@ -23,8 +19,7 @@ const BY = 'task:lead-1' as const
 const OP = { sid: 'lead-session', since: at(3) }
 const TLDR = 'Slug holes in the lettuce: traps set.'
 const INVENTED = 'Slugs made the holes; beer traps are set'
-function on() { setThreadsKept(true); setReplyIsCard(true); setReplyTag(true); setOneMatter(true) }
-afterEach(() => { setThreadsKept(false); setReplyIsCard(false); setReplyTag(false); setOneMatter(false) })
+function on() { }
 
 /** Twelve open threads of his questions, each with its own one line. */
 function twelve(): ThreadsFile {

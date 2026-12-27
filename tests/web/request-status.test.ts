@@ -8,9 +8,6 @@ import { cardView, listedForHim, setChoiceReadsRead, setEachMessageRead, setHold
 import { decisionBoxSeen, decisionPick } from '../../src/core/org/choice-reads'
 import { decisionRepeats } from '../../src/core/org/thread-card-boxes'
 import { standsIn } from '../../src/core/org/thread-text-stands'
-import { setReplyIsCard } from '../../src/core/org/reply-is-card-switch'
-import { setReplyTag } from '../../src/core/org/reply-card-switch'
-import { setOneMatter } from '../../src/core/org/one-matter-switch'
 import { groupLabel, headOf, drawDoneGroup, setStatusReads, setWorkingByTaskRead, threadGroupWhy } from '../../src/core/org/thread-groups'
 import { DECISION_KEY, status5Of } from '../../src/core/org/thread-status5'
 import type { ReplyAct, ReplyKind } from '../../src/core/org/thread-requests'
@@ -35,7 +32,7 @@ const NOW = Date.parse(at(600))
 const NONE = new Set<string>()
 
 const switches = (on: boolean) => {
-  setReplyIsCard(on); setReplyTag(on); setOneMatter(on); setReadsNothingRead(() => on); setChoiceReadsRead(() => on); setEachMessageRead(() => on)
+  setReadsNothingRead(() => on); setChoiceReadsRead(() => on); setEachMessageRead(() => on)
   setHoldingAckRead(() => (on ? '2025-12-01T00:00:00.000Z' : undefined)); setAckEveryCard(() => on)
   drawDoneGroup(on); setWorkingByTaskRead(() => on); setStatusReads(() => on)
 }

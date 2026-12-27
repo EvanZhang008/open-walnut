@@ -17,12 +17,8 @@ vi.mock('../../../src/core/org/thread-ack.js', async (real) => ({ ...(await real
 import { WALNUT_HOME } from '../../../src/constants.js'
 import { updateConfig } from '../../../src/core/config-manager.js'
 import { prepareThreadCapture } from '../../../src/core/org/thread-capture.js'
-import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
-import { setReplyIsCard } from '../../../src/core/org/reply-is-card-switch.js'
 import { type SaidLine } from '../../../src/core/org/reply-said.js'
 import { _forgetNumberMarks } from '../../../src/core/org/thread-numbers.js'
-import { setOneMatter } from '../../../src/core/org/thread-one-matter.js'
-import { setThreadsRequests } from '../../../src/core/org/thread-requests-switch.js'
 import { requestsOf, TOLD } from '../../../src/core/org/thread-requests.js'
 import { status5Of } from '../../../src/core/org/thread-status5.js'
 import { _resetThreadsBackendForTesting } from '../../../src/core/org/threads-backend.js'
@@ -37,10 +33,8 @@ const SAID = 'The pears are pruned.'
 
 async function cards(on: boolean): Promise<void> {
   await updateConfig({ experimental: { threads_reply_is_card: on } })
-  setReplyIsCard(on); setReplyTag(on); setOneMatter(on); setThreadsRequests(on)
 }
 afterAll(async () => {
-  setReplyIsCard(false); setReplyTag(false); setOneMatter(false); setThreadsRequests(false)
   _resetThreadsBackendForTesting(undefined)
   closeThreadsDb()
   await fsp.rm(WALNUT_HOME, { recursive: true, force: true }).catch(() => {})

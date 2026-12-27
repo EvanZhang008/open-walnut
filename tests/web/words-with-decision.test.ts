@@ -6,7 +6,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { setAnswerBeforeAsk } from '../../src/core/org/answer-before-ask-switch.js'
 import { decisionBoxSeen } from '../../src/core/org/choice-reads.js'
-import { setReplyIsCard } from '../../src/core/org/reply-is-card-switch.js'
 import { boxesOfCard } from '../../src/core/org/thread-card-boxes.js'
 import { replyKeyOf } from '../../src/core/org/thread-reply-view.js'
 import type { ThreadReply } from '../../src/core/org/thread-requests.js'
@@ -18,8 +17,8 @@ import type { OrgThread } from '../../web/src/api/org-threads'
 import { requestBoxes } from '../../web/src/components/org/request-one-answer'
 import { seeded } from '../helpers/made-up-threads'
 
-beforeAll(() => { setAnswerBeforeAsk(true); setReplyIsCard(true) })
-afterAll(() => { setAnswerBeforeAsk(false); setReplyIsCard(false) })
+beforeAll(() => { setAnswerBeforeAsk(true) })
+afterAll(() => { setAnswerBeforeAsk(false) })
 
 const at = (min: number) => new Date(Date.parse('2026-11-10T09:00:00.000Z') + min * 60_000).toISOString()
 const NOW = Date.parse(at(600))

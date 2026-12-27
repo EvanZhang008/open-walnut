@@ -9,16 +9,11 @@ import { THREADS_RULE_FORMS, withSaid } from '../../../src/core/sessions/session
 import { AGENT_OPENS_TAG_RULE, CARD_READ_SWAPS, LINE_FACTS, REQUEST_RULE, SAID_AT, SAID_RULE, SAY_ONCE, withCardRead } from '../../../src/core/org/thread-rules.js'
 import { setCardFull } from '../../../src/core/org/card-full-switch.js'
 import { setRequestResponse } from '../../../src/core/org/request-response-switch.js'
-import { setThreadsRequests } from '../../../src/core/org/thread-requests-switch.js'
 import { withNodeCloses } from '../../../src/core/org/thread-node-close.js'
 import { CARD_STOP_LINES } from '../../../src/core/org/reply-card-stop.js'
 import { LINE_TOLD_TEXTS } from '../../../src/core/org/reply-card-told.js'
 import { CARD_OPEN_FORM, readCardTags } from '../../../src/lib/card-tag.js'
 import { userKindVerdict } from '../../../src/core/org/user-kind.js'
-import { setOneMatter } from '../../../src/core/org/thread-one-matter.js'
-import { setReplyIsCard } from '../../../src/core/org/reply-is-card-switch.js'
-import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
-import { setThreadsKept } from '../../../src/core/org/threads-kept.js'
 import { keeperPrompts } from './thread-rule-places.js'
 import { getOp } from '../../../src/ops/index.js'
 import { userAwayText } from '../../../src/core/hints/hint-registry.js'
@@ -39,7 +34,7 @@ const SAID_MAX = 221
 // 2026-12-25: + 161 for request=, title= and about= in place of asks= (the user wants each Request titled by the agent, and titled again as it changes).
 const REQUEST_MAX = 591
 
-afterEach(() => { setOneMatter(false); setReplyIsCard(false); setReplyTag(false); setThreadsKept(false); setThreadsRequests(false); setRequestResponse(false); setCardFull(false) })
+afterEach(() => { setRequestResponse(false); setCardFull(false) })
 
 describe('the Threads rules stay short', () => {
   it('each form is within its cap', () => {
@@ -118,28 +113,16 @@ describe('the Threads rules stay short', () => {
 
 /**
  * What a reply is to an earlier request (thread-rules.ts SAID_RULE) and threads_request_response (REQUEST_RULE), put in by
- * session-context.ts withSaid at SAID_AT, only while the contract is in force (the reply as the card,
- * numbered requests on): each sentence once, right after the states, and no other byte.
+ * session-context.ts withSaid at SAID_AT: each sentence once, right after the states, and no other byte.
  */
-describe('the agent\'s word on its reply: its sentences, only while the contract is in force', () => {
-  const inForce = () => { setOneMatter(true); setReplyTag(true); setThreadsKept(true); setReplyIsCard(true); setThreadsRequests(true) }
-
-  it('the marker is once in each form, and nothing is said while the contract is not in force', () => {
+describe('the agent\'s word on its reply: its sentences', () => {
+  it('the marker is once in each form', () => {
     for (const [name, text] of FORMS) expect(text.split(SAID_AT).length - 1, name).toBe(1)
-    const unsaid = () => { for (const [name, text] of FORMS) expect(withSaid(text), name).toBe(text) }
-    unsaid()
-    // Numbered requests on, the reply not the card.
-    setThreadsRequests(true); setRequestResponse(true)
-    unsaid()
-    // In force for the reader, numbered requests off: nothing to number, nothing taught.
-    inForce(); setThreadsRequests(false)
-    unsaid()
   })
 
-  it('in force: each sentence once right after the states, and no other byte, the node\'s own close on or off', () => {
+  it('each sentence once right after the states, and no other byte, the node\'s own close on or off', () => {
     expect(bytes(SAID_RULE)).toBeLessThanOrEqual(SAID_MAX)
     expect(bytes(REQUEST_RULE)).toBeLessThanOrEqual(REQUEST_MAX)
-    inForce()
     for (const [name, text] of FORMS) {
       for (const closes of [false, true]) {
         const base = withNodeCloses(text, closes)
@@ -153,8 +136,6 @@ describe('the agent\'s word on its reply: its sentences, only while the contract
       }
     }
     for (const k of keepers()) for (const words of [SAID_RULE, REQUEST_RULE, LINE_FACTS]) expect(k.text.split(words).length, k.name).toBe(2)
-    setReplyIsCard(false)
-    for (const k of keepers()) for (const words of [SAID_RULE, REQUEST_RULE]) expect(k.text, k.name).not.toContain(words)
   })
 
   it('says each new word the way the reader takes it: continues and replaces by number, from the note', () => {

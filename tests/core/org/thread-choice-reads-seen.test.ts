@@ -22,9 +22,6 @@ import * as store from '../../../src/core/org/threads-store.js'
 import type { OrgThread } from '../../../src/core/org/threads-model.js'
 import { updateConfig } from '../../../src/core/config-manager.js'
 import { cardView } from '../../../src/core/org/thread-view.js'
-import { setReplyIsCard } from '../../../src/core/org/reply-is-card-switch.js'
-import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
-import { setOneMatter } from '../../../src/core/org/one-matter-switch.js'
 import { forgetChoiceReads } from '../../../src/core/org/choice-reads-switch.js'
 import { setHoldingAck } from '../../../src/core/org/holding-ack-switch.js'
 import { prepareThreadCapture } from '../../../src/core/org/thread-capture.js'
@@ -51,7 +48,7 @@ const decisionCard = (asked: number) => ({
   messages: [{ id: M1, at: at(1), text: 'How high do they climb?', via: 'chat', readsNothing: true, answer: { text: 'About eight feet.', at: at(3), part: true } }],
 })
 
-const inForce = (on: boolean) => { setReplyIsCard(on); setReplyTag(on); setOneMatter(on); setHoldingAck(false, on) }
+const inForce = (on: boolean) => { setHoldingAck(false, on) }
 const switches = (choice: boolean) => updateConfig({ experimental: { threads_ack_stays: true, threads_reply_is_card: true, threads_reply_tag: true, threads_one_matter: true, threads_choice_reads_box: choice } })
 async function seed(threads: object[]): Promise<void> {
   const dir = path.join(WALNUT_HOME, 'org', 'threads')

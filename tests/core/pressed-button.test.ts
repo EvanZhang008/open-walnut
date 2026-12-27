@@ -154,7 +154,7 @@ describe('a press on a thread card', () => {
   it('rides the threads note after where it was filed, and stands alone where nothing about threads is told', () => {
     const hint: ThreadHintState = { threadId: 'th-aaaaaa01', title: 'Turn the pump up?', created: false, duplicate: false, followUp: true, open: [], closed: [] }
     const pressed = { on: 'decision card' as const, options: PUMP }
-    expect(threadHintText({ ...hint, pressed })).toBe(`${threadHintText(hint)} ${pressedButtonLine(pressed)}`)
+    expect(threadHintText({ ...hint, pressed })).toBe(threadHintText(hint).replace('filed there.', `filed there. ${pressedButtonLine(pressed)}`))
     expect(hintWithPress({ hint }, undefined)).toBe(hint)
     expect(hintWithPress({ hint, silent: true }, undefined)).toBeUndefined()
     expect(threadHintText(hintWithPress({ hint: { ...hint, pressed }, silent: true }, undefined)!)).toBe(pressedButtonLine(pressed))

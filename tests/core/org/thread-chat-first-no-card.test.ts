@@ -22,8 +22,6 @@ import { WALNUT_HOME } from '../../../src/constants.js'
 import { closeThreadsDb } from '../../../src/core/org/threads-db.js'
 import { emptyThreads, fileMessage, type ThreadsFile } from '../../../src/core/org/threads-model.js'
 import { patchThread, readThreads, writeThreadsFor } from '../../../src/core/org/threads-store.js'
-import { setOneMatter } from '../../../src/core/org/thread-one-matter.js'
-import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
 import { settleForNow } from '../../../src/core/org/thread-for-now.js'
 import { readChatKept } from '../../../src/core/org/thread-chat-kept.js'
 import { clearRiding } from '../../../src/core/sessions/status-riding.js'
@@ -53,11 +51,10 @@ const end = (taskId: string, reply: string) => settleForNow({ taskId, sessionId:
 
 beforeAll(async () => {
   closeThreadsDb(); await fs.rm(WALNUT_HOME, { recursive: true, force: true })
-  setOneMatter(true); setReplyTag(true)
   vi.spyOn(log.task, 'info')
 })
 afterAll(async () => {
-  setOneMatter(false); setReplyTag(false); refuse.on = false; clearRiding()
+  refuse.on = false; clearRiding()
   closeThreadsDb(); await fs.rm(WALNUT_HOME, { recursive: true, force: true }).catch(() => {})
 })
 

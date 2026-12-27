@@ -20,13 +20,13 @@ import { WALNUT_HOME } from '../../src/constants.js'
 import { startServer, stopServer } from '../../src/web/server.js'
 import { ensureProjectLead } from '../../src/core/org/org-store.js'
 import { createSessionRecord } from '../../src/core/session-tracker.js'
-import { threadsRequestsNow } from '../../src/core/org/thread-requests-switch.js'
 import { conversationStatusNow } from '../../src/core/org/conversation-status-switch.js'
 import { cardView } from '../../src/core/org/thread-view.js'
 import type { Status5 } from '../../src/core/org/thread-status5.js'
 import type { OrgThread } from '../../web/src/api/org-threads'
 import { boxesOfCard } from '../../web/src/components/org/thread-card-boxes-model'
 import { boxSnoozeOf, cardBoxStatus, conversationsOf } from '../../web/src/components/org/conversation-status'
+import { threadsOnNow } from '../../src/core/org/keeps-threads.js'
 
 const SID = '88888888-7777-4888-9999-000000000006'
 const SHARED: ReadonlySet<string> = new Set()
@@ -58,7 +58,7 @@ beforeAll(async () => {
   const server = await startServer({ port: 0, dev: true })
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
   await api('PUT', '/api/config', { experimental: { threads_requests: true, threads_conversation_status: true, threads_card_boxes: true, threads_reply_is_card: true, threads_reply_tag: true } })
-  await vi.waitFor(() => { expect([threadsRequestsNow(), conversationStatusNow()]).toEqual([true, true]) }, { timeout: 5000 })
+  await vi.waitFor(() => { expect([threadsOnNow(), conversationStatusNow()]).toEqual([true, true]) }, { timeout: 5000 })
   lead = (await ensureProjectLead('Garden')).id
   await createSessionRecord(SID, lead, 'Garden', WALNUT_HOME)
 }, 90_000)

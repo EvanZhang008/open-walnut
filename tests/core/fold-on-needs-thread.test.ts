@@ -38,13 +38,13 @@ vi.mock('../../src/core/org/threads-store.js', async (importOriginal) => ({
 
 import { _dropNodeThreadsForTesting, childrenByParent, completeStatusFacts, readFoldEvidence, statusOf, type StatusFacts } from '../../src/core/user-status-sync.js'
 import { askKey, FOLDABLE_SOURCES } from '../../src/core/same-ask.js'
-import { setReplyTag } from '../../src/core/org/reply-card-switch.js'
 import { noteStandingSwitches } from '../../src/core/sessions/standing-asks.js'
 import { bindDecisionOwnerNow } from '../../src/core/decision-owner.js'
 import { cardDecisionId } from '../../src/core/org/card-decision.js'
 import { keepThreadDecisions } from '../../src/core/org/thread-popup-rules.js'
 import type { OrgThread, ThreadMessage } from '../../src/core/org/threads-model.js'
 import type { Task } from '../../src/core/types.js'
+import { setThreadsOn } from '../../src/core/org/keeps-threads.js'
 
 const D = 'ask-fe4ce001'
 const D_OTHER = 'ask-fe4ce0b2'
@@ -140,7 +140,7 @@ async function foldedFirst(name: string, s: Subject): Promise<Task[]> {
   return tasks
 }
 
-afterEach(() => { setReplyTag(false); noteStandingSwitches(true); world.threads.clear() })
+afterEach(() => { setThreadsOn(true); noteStandingSwitches(true); world.threads.clear() })
 
 describe('a fold under a decision its holder carries on a needs thread', () => {
   it('every foldable source has a case here', () => {
@@ -149,7 +149,6 @@ describe('a fold under a decision its holder carries on a needs thread', () => {
 
   for (const [name, mate] of Object.entries(TEAMMATES)) {
     it(`${name}: the report asked it first; reworded on the thread under its id, it stays folded, and his answer there settles it`, async () => {
-      setReplyTag(true)
       let tasks = await foldedFirst(name, EN)
       // The card line put it on its thread under the report's id (cardDecisionId), the report asks nothing of its own now.
       tasks = swap(tasks, (t) => moved(t, EN.ask))
@@ -168,7 +167,6 @@ describe('a fold under a decision its holder carries on a needs thread', () => {
     })
 
     it(`${name}: B1, a card line put it on the thread and the report never asked it: the teammate's same ask folds under the thread`, async () => {
-      setReplyTag(true)
       const D1 = 'ask-fe4ce0c1'
       holderThreads(thread(TH, { state: 'needs', ask: EN.ask, askId: D1 }))
       let tasks = await settle([lead, holder(), mate.make(EN.ask, D1)], NOW, mate.facts?.(EN.ask))
@@ -183,7 +181,6 @@ describe('a fold under a decision its holder carries on a needs thread', () => {
 
     for (const [lang, s] of [['English', EN], ['Chinese', ZH]] as const) {
       it(`${name}: B1, the holder's report then asks another decision of the same subject (${lang}): the fold on the first holds`, async () => {
-        setReplyTag(true)
         let tasks = await foldedFirst(name, s)
         tasks = swap(tasks, (t) => moved(t, s.ask))
         holderThreads(thread(TH, { state: 'needs', ask: s.onThread, askId: D }))
@@ -208,7 +205,6 @@ describe('a fold under a decision its holder carries on a needs thread', () => {
   for (const [name, mate] of Object.entries(TEAMMATES)) {
     for (const [first, second] of PAIRS) {
       it(`${name}: B2, the thread asks another decision of the subject (${JSON.stringify(second).slice(0, 40)}): the teammate's ask is not folded under it`, async () => {
-        setReplyTag(true)
         // Nobody reads by meaning whether it is another decision (the pass is off): not hidden, by any of the ways it folds.
         noteStandingSwitches(false)
         let tasks = await foldedFirst(name, { ask: first, onThread: first, other: second })
@@ -227,7 +223,6 @@ describe('a fold under a decision its holder carries on a needs thread', () => {
   }
 
   it('B2 with the pass on: a teammate that named the holder itself stays behind it until the pass reads the two asks (tests/e2e/ask-owner-asks-again.test.ts); one folded by its words does not', async () => {
-    setReplyTag(true)
     for (const [name, state] of [['session (decision_owner)', 'waiting'], ['session (its words)', 'needs']] as const) {
       let tasks = await foldedFirst(name, EN)
       tasks = swap(tasks, (t) => moved(t, EN.ask))
@@ -238,7 +233,6 @@ describe('a fold under a decision its holder carries on a needs thread', () => {
   })
 
   it('B2: the same question with no id on the thread (an older build wrote it) still folds by the strict rule (the same content words)', async () => {
-    setReplyTag(true)
     let tasks = await foldedFirst('session (its words)', EN)
     tasks = swap(tasks, (t) => moved(t, EN.ask))
     holderThreads(thread(TH, { state: 'needs', ask: 'Orchard fence: two metres tall, or three?' }))
@@ -247,7 +241,6 @@ describe('a fold under a decision its holder carries on a needs thread', () => {
   })
 
   it('N1: the thread, still in needs, asks another question: the teammate shows his decision again, and the answer to the other is no answer to his', async () => {
-    setReplyTag(true)
     let tasks = await foldedFirst('session (its words)', EN)
     tasks = swap(tasks, (t) => moved(t, EN.ask))
     const onThread = thread(TH, { state: 'needs', ask: EN.onThread, askId: D })
@@ -269,7 +262,6 @@ describe('a fold under a decision its holder carries on a needs thread', () => {
   })
 
   it('C5: his message on another thread of the holder is no answer to it; on the thread that carried it, it is', async () => {
-    setReplyTag(true)
     let tasks = await foldedFirst('session (its words)', EN)
     tasks = swap(tasks, (t) => moved(t, EN.ask))
     holderThreads(thread(TH, { state: 'needs', ask: EN.onThread, askId: D }), thread(TH_B, { title: 'Orchard gate', messages: [] }))
@@ -286,7 +278,6 @@ describe('a fold under a decision its holder carries on a needs thread', () => {
   })
 
   it('B1 through same_as: a pointer to a holder whose decision is only on its thread binds to it, also while its report asks another', async () => {
-    setReplyTag(true)
     const D1 = 'ask-fe4ce0c1'
     const mate = base('mate', { created_at: '2026-11-02T00:00:00.000Z' })
     const report = { state: 'needs' as const, ask: EN.ask, at: ASKED, rule: 2 as const, same_as: 'holder' }
@@ -300,7 +291,8 @@ describe('a fold under a decision its holder carries on a needs thread', () => {
     expect((await bindDecisionOwnerNow(mate, { ...report, ask: EN.other }, tasks))?.decision_owner?.decisionId).toBe(D_OTHER)
   })
 
-  it('with the experiment off nothing is read and no fold keeps a decision: as before', async () => {
+  it('with Threads off nothing is read and no fold keeps a decision', async () => {
+    setThreadsOn(false)
     const mate = TEAMMATES['session (its words)']!
     holderThreads(thread(TH, { state: 'needs', ask: EN.ask, askId: 'ask-fe4ce0c1' }))
     const tasks = await settle([lead, holder(), mate.make(EN.ask)], NOW)

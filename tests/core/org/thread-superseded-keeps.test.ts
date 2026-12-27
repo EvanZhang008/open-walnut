@@ -25,8 +25,6 @@ import * as store from '../../../src/core/org/threads-store.js'
 import type { OrgThread } from '../../../src/core/org/threads-model.js'
 import { shownToHim } from '../../../src/core/org/thread-view.js'
 import { requestsOf } from '../../../src/core/org/thread-requests.js'
-import { setOneMatter } from '../../../src/core/org/thread-one-matter.js'
-import { setThreadsRequests } from '../../../src/core/org/thread-requests-switch.js'
 import { setConversationStatus } from '../../../src/core/org/conversation-status-switch.js'
 
 const KIND = { user_kind: 'spending' as const, user_kind_why: 'the dearer choice costs twice the budget he set' }
@@ -57,9 +55,9 @@ beforeEach(async () => {
   await fsp.mkdir(WALNUT_HOME, { recursive: true })
   _resetThreadsBackendForTesting(false)
   NODE = (await addTask({ title: `Balcony basil helper ${++n}`, project: 'Garden' })).task.id
-  setThreadsRequests(true); setOneMatter(true); setConversationStatus(true)
+  setConversationStatus(true)
 })
-afterEach(() => { setThreadsRequests(false); setOneMatter(false); setConversationStatus(false) })
+afterEach(() => { setConversationStatus(false) })
 afterAll(async () => {
   _resetThreadsBackendForTesting(undefined)
   closeThreadsDb()

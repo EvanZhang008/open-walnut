@@ -2,10 +2,6 @@
  * A stored thread as the page draws it as Requests, through the page's own functions, with the switches the user runs:
  * its group, the word at its head, and what one of its boxes says, with its key. No page.
  */
-import { setThreadsRequests } from '../../src/core/org/thread-requests-switch.js'
-import { setReplyIsCard } from '../../src/core/org/reply-is-card-switch.js'
-import { setReplyTag } from '../../src/core/org/reply-card-switch.js'
-import { setOneMatter } from '../../src/core/org/one-matter-switch.js'
 import { drawDoneGroup, groupLabel, setStatusReads, setWorkingByTaskRead, threadGroupWhy } from '../../src/core/org/thread-groups.js'
 import { status5Of } from '../../src/core/org/thread-status5.js'
 import { cardView, listedForHim, setChoiceReadsRead, setEachMessageRead, setHoldingAckRead, setReadsNothingRead } from '../../src/core/org/thread-view.js'
@@ -21,7 +17,7 @@ const NONE = new Set<string>()
 
 /** The switches of the store and the page, as the user has them. */
 export const requestSwitches = (on: boolean): void => {
-  setThreadsRequests(on); setReplyIsCard(on); setReplyTag(on); setOneMatter(on); setReadsNothingRead(() => on); setChoiceReadsRead(() => on); setEachMessageRead(() => on)
+  setReadsNothingRead(() => on); setChoiceReadsRead(() => on); setEachMessageRead(() => on)
   setHoldingAckRead(() => (on ? '2025-12-01T00:00:00.000Z' : undefined)); setAckEveryCard(() => on)
   drawDoneGroup(on); setWorkingByTaskRead(() => on); setStatusReads(() => on)
 }

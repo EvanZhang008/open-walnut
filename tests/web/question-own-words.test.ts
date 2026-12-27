@@ -10,8 +10,6 @@ import { setAnswerBeforeAsk } from '../../src/core/org/answer-before-ask-switch.
 import { decisionBoxSeen } from '../../src/core/org/choice-reads.js'
 import { setOneCard } from '../../src/core/org/one-card.js'
 import { setEachMessageRead } from '../../src/core/org/reads-nothing.js'
-import { setReplyTag } from '../../src/core/org/reply-card-switch.js'
-import { setReplyIsCard } from '../../src/core/org/reply-is-card-switch.js'
 import { withHeldAsk } from '../../src/core/org/thread-report-ask.js'
 import { withRequests } from '../../src/core/org/thread-requests-write.js'
 import { cardView } from '../../src/core/org/thread-view.js'
@@ -22,7 +20,7 @@ import { requestBoxes } from '../../web/src/components/org/request-one-answer'
 import { storedOfHeld } from '../../web/src/components/org/thread-card-boxes-model'
 import { heldDecisionOf } from '../../web/src/components/org/thread-decision-words'
 
-const SWITCHES = [setAnswerBeforeAsk, setReplyIsCard, setReplyTag, setOneCard, (on: boolean) => setEachMessageRead(() => on)]
+const SWITCHES = [setAnswerBeforeAsk, setOneCard, (on: boolean) => setEachMessageRead(() => on)]
 beforeAll(() => { for (const set of SWITCHES) set(true) })
 afterAll(() => { for (const set of SWITCHES) set(false) })
 

@@ -21,9 +21,6 @@ import { byMessage, heldBackAnswers, partAnswers } from '../../../src/core/org/r
 import type { QueuedLine, QueuedLines } from '../../../src/core/org/reply-queued.js'
 import { answerOfRow, answersFromRows, type AnswerRow } from '../../../src/core/org/thread-answer-rows.js'
 import { emptyThreads, fileMessage, setAnswers, updateThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
-import { setReplyIsCard } from '../../../src/core/org/reply-is-card-switch.js'
-import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
-import { setOneMatter } from '../../../src/core/org/one-matter-switch.js'
 import { setCardStream } from '../../../src/core/org/card-stream-switch.js'
 import { partsFromTurn } from '../../../src/core/org/reply-card-earlier.js'
 import { unpairedOf } from '../../../src/core/org/turn-unpaired.js'
@@ -59,7 +56,7 @@ const open = (t: string, w: string) => j(cardOpenLine(t), w, cardTagLine(t, 'ans
 const plain = (t: string, w: string) => j(w, cardTagLine(t, 'answered'))
 const SHAPES = [{ name: 'opening lines', line: open }, { name: 'plain lines', line: plain }] as const
 
-const switches = (on: boolean, stream = on) => { setReplyIsCard(on); setReplyTag(on); setOneMatter(on); setCardStream(stream) }
+const switches = (on: boolean, stream = on) => { setCardStream(stream) }
 beforeEach(() => switches(true))
 afterEach(() => switches(false))
 
@@ -133,11 +130,6 @@ describe('text outside every part (review of the fix): it may still answer M, ne
       expect(answerOfRow(r, 1)).toBeNull()
     })
   }
-
-  it('switch off: no text outside is read, as before', () => {
-    switches(false)
-    expect(unpairedOf({ reply: j(cardTagLine('th-cccccccccccc', 'working'), BELOW) })).toBeUndefined()
-  })
 })
 
 /** A transcript row as a rich read gives it: an assistant row's hidden lines apart. */

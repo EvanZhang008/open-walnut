@@ -25,11 +25,8 @@
  */
 import fs from 'node:fs'
 import path from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { emptyThreads, fileMessage, mergeThreads, moveThreadIn, normalizeThreads, setAnswers, splitThreadMessage, updateThread, type OrgThread, type ThreadMessage, type ThreadsFile } from '../../../src/core/org/threads-model.js'
-import { setReplyIsCard } from '../../../src/core/org/reply-is-card-switch.js'
-import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
-import { setOneMatter } from '../../../src/core/org/one-matter-switch.js'
 import { cardView } from '../../../src/core/org/thread-view.js'
 import { readsNothingOnItsThread, typedOnItsCard } from '../../../src/core/org/reads-nothing.js'
 import { personsReply } from '../../../src/core/org/thread-answer-facts.js'
@@ -39,8 +36,6 @@ const ROOT = path.resolve(__dirname, '../../..')
 const T0 = Date.UTC(2026, 11, 7, 9, 0)
 const at = (min: number) => new Date(T0 + min * 60_000).toISOString()
 const NODE = 'lead-garden'
-const inForce = (on: boolean) => { setReplyIsCard(on); setReplyTag(on); setOneMatter(on) }
-afterEach(() => inForce(false))
 
 const one = (f: ThreadsFile, id: string): OrgThread => f.threads.find((t) => t.id === id)!
 const entries = (t: OrgThread) => cardView(t, new Set(), { reply: true }).entries!.map((e) => e.ackId)
@@ -137,7 +132,6 @@ describe('a message typed in one box never reads more than that box', () => {
   for (const [term, { refuse }] of Object.entries(BOX_REFUSALS)) {
     if (!refuse) continue
     it(`refused by ${term}: filed, no box kept, it reads nothing`, () => {
-      inForce(true)
       const c = twoBoxes()
       const r = refuse(c)
       expect(r.message.re).toBeUndefined()
@@ -150,7 +144,6 @@ describe('a message typed in one box never reads more than that box', () => {
   }
 
   it('a send not live (a drained or late-arriving one): the box is kept, nothing is read', () => {
-    inForce(true)
     const c = twoBoxes()
     const r = fileMessage(c.f, { text: 'How deep?', via: 'follow-up', at: at(30), threadId: c.id, re: c.q1, reAt: at(1), notLive: true })
     expect(r.message.re).toBe(c.q1)
@@ -160,7 +153,6 @@ describe('a message typed in one box never reads more than that box', () => {
 
   for (const [name, way] of Object.entries(WAYS)) {
     it(`after the filing, ${name}: it still reads nothing, the other box stays unread`, () => {
-      inForce(true)
       const c = twoBoxes()
       const r = fileMessage(c.f, { text: 'How deep should the holes be?', via: 'follow-up', at: at(30), threadId: c.id, re: c.q1, reAt: at(1) })
       // The box he typed in is read (as its Acknowledge would read it), B is not.
@@ -177,9 +169,7 @@ describe('a message typed in one box never reads more than that box', () => {
 
   it('the stored marks alone do it, on this release and the one before, switch on or off', () => {
     const m = { id: 'tm-aaaaaaaaaaaa', at: at(5), text: 'How deep?', via: 'follow-up', inBox: true, notLive: true, readsNothing: true } as ThreadMessage
-    inForce(false)
     expect(readsNothingOnItsThread(m)).toBe(true)
-    inForce(true)
     expect(readsNothingOnItsThread(m)).toBe(true)
     expect(prevRelease(m)).toBe(true)
     // The release before reads a box message WITHOUT notLive as a receipt: why every box follow-up stores it.

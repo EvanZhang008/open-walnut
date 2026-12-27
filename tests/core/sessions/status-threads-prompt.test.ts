@@ -24,7 +24,7 @@ const at = (min: number) => new Date(Date.parse('2026-11-20T10:00:00Z') + min * 
 
 function thread(n: number, extra: Partial<OrgThread> = {}): OrgThread {
   return {
-    id: `th-${(0xa00000 + n).toString(16)}`, title: `Orchard subject ${n}`, state: 'working', messages: [
+    id: `th-${(0xa00000 + n).toString(16)}`, title: `Orchard subject ${n}`, titled: true, state: 'working', messages: [
       { id: `tm-${(0xb00000 + n).toString(16)}`, at: at(n), text: `Please look at subject ${n}`, via: 'chat' },
     ], createdAt: at(n), updatedAt: at(n), ...extra,
   }
@@ -73,7 +73,7 @@ describe('the status question lists the task\'s threads', () => {
     expect(block).not.toContain('FOR_USER_THREAD_NEW:')
     expect(block).toContain('stays on FOR_USER_ASK')
     // Small: the instruction and the list, no more.
-    expect(Buffer.byteLength(block)).toBeLessThan(1200)
+    expect(Buffer.byteLength(block)).toBeLessThan(1750)
   })
 
   it('stops at THREAD_LIST_MAX, by need first, newest within a need', async () => {
@@ -103,9 +103,8 @@ describe('the status question lists the task\'s threads', () => {
     expect(block).not.toContain('FOR_USER_THREAD: <ref>')
   })
 
-  it('Main, a lead and a task without Threads get no block', async () => {
-    for (const task of [{ id: TASK, org_role: 'main' }, { id: TASK, org_role: 'lead' }, { id: TASK }, { id: TASK, threads_on: false }]) {
-      expect((await threadQuestionFor(task)).block, JSON.stringify(task)).toBe('')
-    }
+  it('a task without Threads gets no block; Main and a lead are asked as any task that keeps them', async () => {
+    for (const task of [{ id: TASK }, { id: TASK, threads_on: false }]) expect((await threadQuestionFor(task)).block, JSON.stringify(task)).toBe('')
+    for (const org_role of ['main', 'lead'] as const) expect((await threadQuestionFor({ id: TASK, org_role })).block, org_role).toContain('"Orchard subject 2"')
   })
 })

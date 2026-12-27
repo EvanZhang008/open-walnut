@@ -26,7 +26,6 @@ import { ackKnown } from '../../../src/core/org/thread-ack.js'
 import { applyThreadLines, patchForLine } from '../../../src/core/sessions/status-threads.js'
 import { completeClosedThread } from '../../../src/core/org/thread-complete-close.js'
 import type { ThreadReply } from '../../../src/core/org/thread-requests.js'
-import { setThreadsRequests } from '../../../src/core/org/thread-requests-switch.js'
 import { hasThreadNews } from '../../../src/core/org/thread-view.js'
 import { status5Of } from '../../../src/core/org/thread-status5.js'
 
@@ -58,7 +57,7 @@ async function twoNews(): Promise<string> {
   return id
 }
 
-afterAll(async () => { setThreadsRequests(false); forgetNodeCloses(); setExperimentConfigReader(undefined as never); closeThreadsDb(); _resetThreadsBackendForTesting(undefined); await fsp.rm(WALNUT_HOME, { recursive: true, force: true }).catch(() => {}) })
+afterAll(async () => { forgetNodeCloses(); setExperimentConfigReader(undefined as never); closeThreadsDb(); _resetThreadsBackendForTesting(undefined); await fsp.rm(WALNUT_HOME, { recursive: true, force: true }).catch(() => {}) })
 
 describe.each([['files', false], ['the database', true]] as const)('an agent closes a card with unread messages, on %s', (_name, onDb) => {
   beforeEach(async () => {
@@ -67,7 +66,6 @@ describe.each([['files', false], ['the database', true]] as const)('an agent clo
     await fsp.rm(WALNUT_HOME, { recursive: true, force: true }); await fsp.mkdir(WALNUT_HOME, { recursive: true })
     setExperimentConfigReader(async () => ({ experimental: { threads_requests: true, threads_node_closes_finished: true } }) as never)
     setNodeCloses(true)
-    setThreadsRequests(true)
   })
 
   /** Every door's close: the task's own update, one with last words, another task's, one on his words (a card line's close), a status line's. */
@@ -227,7 +225,6 @@ describe.each([['files', false], ['the database', true]] as const)('an agent clo
 it('a close Walnut makes by itself marks nothing by this rule', async () => {
   NODE = `node-close-${++n}`
   setExperimentConfigReader(async () => ({ experimental: { threads_requests: true } }) as never)
-  setThreadsRequests(true)
   const t = await read(await twoUnread()), now = new Date().toISOString()
   const before = { version: 1, taskId: NODE, threads: [t] } as ThreadsFile, after = { ...before, threads: [completeClosedThread(t, now, now)] }
   expect(withCloseHandled(before, after, now)).toBe(after)

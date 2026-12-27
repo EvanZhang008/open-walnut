@@ -7,21 +7,16 @@
  * the turn's last message with words gives its whole text only when it holds no card line at all;
  * otherwise no part, so another thread's words never land on a card. Invented garden data.
  */
-import { describe, it, expect, afterEach } from 'vitest'
+import { describe, it, expect } from 'vitest'
 import { earlierLines, partsFromTurn, withEarlierParts } from '../../../src/core/org/reply-card-earlier.js'
 import { readCardTags, type CardTag } from '../../../src/lib/card-tag.js'
 import { cardsNowRead, needsPatch } from '../../../src/core/org/reply-card-decision.js'
-import { setReplyIsCard } from '../../../src/core/org/reply-is-card-switch.js'
-import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
-import { setOneMatter } from '../../../src/core/org/thread-one-matter.js'
 import type { OrgThread } from '../../../src/core/org/threads-model.js'
 
 const at = (min: number) => new Date(Date.UTC(2026, 11, 2, 9, min)).toISOString()
 const FENCE = 'th-aaaaaaaaaaaa'
 const SEEDS = 'th-bbbbbbbbbbbb'
 const WIRE = 'th-cccccccccccc'
-const on = () => { setReplyIsCard(true); setReplyTag(true); setOneMatter(true) }
-afterEach(() => { setReplyIsCard(false); setReplyTag(false); setOneMatter(false) })
 
 const fencePart = 'Fence: the posts are in, two metres all round.'
 const seedsPart = 'Seeds: Larch Seeds delivers on Friday.'
@@ -85,7 +80,6 @@ describe('withEarlierParts: the turn\'s messages its end hook carries (tests/cor
 
 describe('a decision line held from the Stop check', () => {
   it('takes the earlier reply\'s part as its description', () => {
-    on()
     const ask = 'Which wire for the fence?'
     const words = 'Two wires fit the posts: welded mesh lasts twenty years, chicken wire costs half. I pick welded mesh.'
     const decision = `<walnut-card thread="${WIRE}" state="needs" ask="${ask}" options="Welded mesh; Chicken wire" kind="spending" why="it is over the budget"/>`
@@ -161,7 +155,6 @@ describe('a merge line never takes the place of a state line for its thread (202
   })
 
   it('a merge line takes no words from the turn: its thread\'s state line holds them', () => {
-    on()
     const out = partsFromTurn([...cards(`${seedsPart}\n\n${line(SEEDS)}`), ...cards(merge)], [`${seedsPart}\n\n${line(SEEDS)}`, merge])
     expect(out.map((c) => c.part?.trim() ?? '')).toEqual([seedsPart, ''])
   })
@@ -170,20 +163,17 @@ describe('a merge line never takes the place of a state line for its thread (202
 describe('a merge line with no words takes only a message of words with no line (2026-12-11, QA: merge line alone)', () => {
   const merge = `<walnut-card thread="${SEEDS}" merge="${FENCE}"/>`
   it('words with no line, then a merge-only message: the merge line takes those words, filed on its target after the merge', () => {
-    on()
     const [m] = partsFromTurn(cards(merge), [seedsPart, merge])
     expect(m.part).toBe(seedsPart)
   })
 
   it('a state line of its thread with words: the merge line takes none of them (that line carries them)', () => {
-    on()
     const out = partsFromTurn(cards(merge), [`${seedsPart}\n\n${line(SEEDS)}`, merge])
     expect(out[0].part ?? '').toBe('')
   })
 
   // Review answer-once r1, A m2: words with no line, then another thread's wordless line and the merge: those words go on one card.
   it('a message of words with no line that another wordless line takes: the merge line takes none', () => {
-    on()
     const out = partsFromTurn([...cards(line(FENCE, 'working')), ...cards(merge)], [seedsPart, `${line(FENCE, 'working')}\n${merge}`])
     expect(out.map((c) => c.part ?? '')).toEqual([seedsPart, ''])
   })

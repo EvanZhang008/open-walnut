@@ -24,12 +24,11 @@
  */
 import { readdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { createMockConstants } from '../../helpers/mock-constants.js'
 
 vi.mock('../../../src/constants.js', () => createMockConstants('walnut-ask-card-take-guard'))
 
-import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
 import { askNotHisNow, ownCardAsks, placeAsk, reportAskOf, taskAskWords, type TaskAsk } from '../../../src/core/org/thread-report-ask.js'
 import { needsThreadOf, putUpByTask, reportWords } from '../../../src/core/org/card-decision.js'
 import { emptyThreads, enteredNeeds, fileMessage, openThread, updateThread, type OrgThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
@@ -58,8 +57,6 @@ const request = (): OrgThread => ({
   messages: [{ id: 'tm-sq4req01', at: T(-60), text: 'Please plant out the squash this week.', via: 'chat' }], reportAsk: { id: 'ask-sq4bed', at: T(1) },
 })
 
-beforeEach(() => setReplyTag(true))
-afterEach(() => setReplyTag(false))
 
 describe('a card is judged against the decision as the report asks it', () => {
   it("the task's own card asking the report's question and choices word for word is its decision; another session's card never takes it", () => {

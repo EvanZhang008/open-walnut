@@ -16,10 +16,6 @@ import { closeThreadsDb } from '../../../src/core/org/threads-db.js'
 import { _resetThreadsBackendForTesting } from '../../../src/core/org/threads-backend.js'
 import * as store from '../../../src/core/org/threads-store.js'
 import { applyReplyCards, resetHeldCards } from '../../../src/core/org/reply-card.js'
-import { setReplyIsCard } from '../../../src/core/org/reply-is-card-switch.js'
-import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
-import { setOneMatter } from '../../../src/core/org/one-matter-switch.js'
-import { setThreadsRequests } from '../../../src/core/org/thread-requests-switch.js'
 import { _forgetNumberMarks } from '../../../src/core/org/thread-numbers.js'
 import { Edit } from '../../../src/core/org/thread-requests-edit.js'
 import { requestsOf } from '../../../src/core/org/thread-requests.js'
@@ -33,7 +29,6 @@ const read = async (id: string) => (await store.readThreads(NODE)).threads.find(
 
 afterAll(async () => {
   vi.useRealTimers()
-  setThreadsRequests(false); setReplyIsCard(false); setReplyTag(false); setOneMatter(false)
   _resetThreadsBackendForTesting(undefined)
   closeThreadsDb()
   await fsp.rm(WALNUT_HOME, { recursive: true, force: true }).catch(() => {})
@@ -50,7 +45,6 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     _resetThreadsBackendForTesting(db)
     _forgetNumberMarks()
     await updateConfig({ experimental: LIVE_THREADS_FLAGS } as never)
-    setThreadsRequests(true); setReplyIsCard(true); setReplyTag(true); setOneMatter(true)
     vi.setSystemTime(NOW - 60 * 60_000)
     id = (await store.fileThreadMessage(NODE, { text: 'How is the pear bed?', via: 'chat', at: ago(60) })).thread.id
     vi.setSystemTime(NOW - 5 * 60_000)

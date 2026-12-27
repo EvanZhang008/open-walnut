@@ -49,7 +49,6 @@ import { addTask, updateTaskRaw } from '../../src/core/task-manager.js'
 import { getQueue, markNextProcessing, removeProcessed, type QueuedMessage } from '../../src/core/session-message-queue.js'
 import { filedUnderNow } from '../helpers/reply-card-flow.js'
 import { parseHinted } from '../../src/core/hints/hint-format.js'
-import { replyIsCardNow } from '../../src/core/org/reply-is-card-switch.js'
 import { oneCardNow } from '../../src/core/org/one-card.js'
 import { cardView, exchangesOf } from '../../src/core/org/thread-view.js'
 import { heldReplyHost } from '../../src/core/org/thread-reply-view.js'
@@ -157,7 +156,7 @@ beforeAll(async () => {
   base = `http://127.0.0.1:${port}`
   const put = await api('PUT', '/api/config', { experimental: { threads_kept_by_walnut: true, threads_reply_tag: true, threads_one_matter: true, threads_reply_is_card: true, threads_card_boxes: true, threads_box_input: true, threads_one_card: true } })
   expect(put.status).toBe(200)
-  await vi.waitFor(() => { expect(replyIsCardNow() && oneCardNow()).toBe(true) }, { timeout: 5000 })
+  await vi.waitFor(() => { expect(oneCardNow()).toBe(true) }, { timeout: 5000 })
   const lead = await ensureProjectLead('Garden')
   taskId = (await addTask({ title: 'Plan the compost', project: 'Garden', parent_task_id: lead.id })).task.id
   await updateTaskRaw(taskId, { threads_on: true, phase: 'IN_PROGRESS' } as never, { emitEvent: true })

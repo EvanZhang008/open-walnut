@@ -26,7 +26,6 @@ import { sessionRunner } from '../../src/providers/claude-code-session.js'
 import { WALNUT_HOME } from '../../src/constants.js'
 import { readThreads } from '../../src/core/org/threads-store.js'
 import { followUpJoinsNow, threadsLayersNow } from '../../src/core/org/thread-layers-switch.js'
-import { replyIsCardNow } from '../../src/core/org/reply-is-card-switch.js'
 import { _resetOrgEnabledForTesting } from '../../src/core/org/org-enabled.js'
 import { cliTakesAndAnswers, filedUnderNow, flow, opensHisChat, restartFlow, resultEnds, say, setTag, startFlow, stopFlow, stopHook, stopHookContinues, streamMessage, turnEnds } from '../helpers/reply-card-flow.js'
 
@@ -64,7 +63,7 @@ const FLAGS = Object.fromEntries([
 
 async function switches(joins: boolean): Promise<void> {
   await setTag(true, { ...FLAGS, threads_followup_joins: joins })
-  await vi.waitFor(() => { expect(threadsLayersNow()).toBe(true); expect(replyIsCardNow()).toBe(true); expect(followUpJoinsNow()).toBe(joins) }, { timeout: 5000 })
+  await vi.waitFor(() => { expect(threadsLayersNow()).toBe(true); expect(followUpJoinsNow()).toBe(joins) }, { timeout: 5000 })
 }
 const threads = async () => (await readThreads(flow.taskId)).threads
 const thread = async (id: string) => (await threads()).find((t) => t.id === id)!

@@ -34,7 +34,6 @@ import { closeThreadsDb, threadsDb } from '../../../src/core/org/threads-db.js'
 import { _resetThreadsBackendForTesting, useThreadsDb } from '../../../src/core/org/threads-backend.js'
 import { _dropThreadsCacheForTesting, _forgetThreadsSyncForTesting, _setThreadsExportEveryForTesting, flushThreadsExports } from '../../../src/core/org/threads-sync.js'
 import * as store from '../../../src/core/org/threads-store.js'
-import { setThreadsRequests } from '../../../src/core/org/thread-requests-switch.js'
 import { _forgetNumberMarks } from '../../../src/core/org/thread-numbers.js'
 import { _atNodeWriteForTesting, BEFORE_DIR, runOneShape, takeOneShapeBack, type BackReport, type ShapeReport } from '../../../src/core/org/thread-one-shape-run.js'
 import type { ShapeStep } from '../../../src/core/org/thread-one-shape-steps.js'
@@ -60,7 +59,6 @@ const copy = (n: string) => path.join(WALNUT_HOME, BEFORE_DIR, n)
 const working = (x: unknown): number => (JSON.stringify(x).match(/"kind":"working"/g) ?? []).length
 
 afterAll(async () => {
-  setThreadsRequests(false)
   _resetThreadsBackendForTesting(undefined)
   closeThreadsDb()
   await fsp.rm(WALNUT_HOME, { recursive: true, force: true }).catch(() => {})
@@ -103,7 +101,6 @@ describe.each([['the JSON files', false], ['the Threads database', true]] as con
     _setThreadsExportEveryForTesting(undefined)
     _resetThreadsBackendForTesting(onDb)
     _forgetNumberMarks()
-    setThreadsRequests(true)
   })
 
   it.each([1, 2, 3])('the numbers say what the write does, nothing is lost, and a second run changes nothing (seed %i)', async (seed) => {

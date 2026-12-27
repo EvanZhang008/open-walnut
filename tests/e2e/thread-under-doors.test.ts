@@ -26,7 +26,6 @@ vi.mock('../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader())
 
 import { fileThreadMessage, readThreads, writeThreadsFor } from '../../src/core/org/threads-store.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
-import { oneMatterNow } from '../../src/core/org/thread-one-matter.js'
 import { threadsLayersNow } from '../../src/core/org/thread-layers-switch.js'
 import { _resetOrgEnabledForTesting } from '../../src/core/org/org-enabled.js'
 import { ridingLine } from '../../src/core/sessions/status-riding.js'
@@ -41,7 +40,7 @@ const placedRows = (): Array<Record<string, unknown>> => vi.mocked(log.task.info
 
 async function switches(layers: boolean, more: Record<string, boolean> = {}): Promise<void> {
   await setTag(true, { threads_kept_by_walnut: true, threads_one_matter: true, threads_layers: layers, ...more })
-  await vi.waitFor(() => { expect(oneMatterNow()).toBe(true); expect(threadsLayersNow()).toBe(layers) }, { timeout: 5000 })
+  await vi.waitFor(() => {; expect(threadsLayersNow()).toBe(layers) }, { timeout: 5000 })
 }
 const threadsOf = async (taskId = flow.taskId) => (await readThreads(taskId)).threads
 const thread = async (id: string, taskId = flow.taskId) => (await threadsOf(taskId)).find((t) => t.id === id)!

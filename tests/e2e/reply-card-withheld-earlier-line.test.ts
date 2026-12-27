@@ -17,7 +17,6 @@ vi.mock('../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader())
 import { ClaudeCodeSession } from '../../src/providers/claude-code-session.js'
 import { bus, EventNames } from '../../src/core/event-bus.js'
 import { readThreads } from '../../src/core/org/threads-store.js'
-import { replyIsCardNow } from '../../src/core/org/reply-is-card-switch.js'
 import { addTask, updateTaskRaw } from '../../src/core/task-manager.js'
 import { createSessionRecord, updateSessionRecord } from '../../src/core/session-tracker.js'
 import { WALNUT_HOME } from '../../src/constants.js'
@@ -75,7 +74,7 @@ function ends(sid: string): Array<{ source?: string; result?: string }> {
 beforeAll(async () => {
   await startFlow({ sid: '5e55104a-0000-4000-8000-0000000f0500', title: 'Seed bed helper', project: 'Garden' })
   await setTag(true, { threads_kept_by_walnut: true, threads_one_matter: true, threads_reply_is_card: true })
-  await vi.waitFor(() => { expect(replyIsCardNow()).toBe(true) }, { timeout: 5000 })
+  await vi.waitFor(() => { }, { timeout: 5000 })
   flow.statusAnswer = QUIET
 }, 40_000)
 

@@ -80,9 +80,8 @@ describe('the order and the defaults', () => {
 
   // 2026-12-25: the count, the head and the dot each read their own marks; the status the server serves is the one word.
   it('with the status served, the dot and a folded row\'s unread mark follow the word at the card\'s head', async () => {
-    const { setReplyIsCard } = await import('../../src/core/org/reply-is-card-switch')
     const { setReadsNothingRead } = await import('../../src/core/org/thread-view')
-    setReplyIsCard(true); setReadsNothingRead(() => true)
+    setReadsNothingRead(() => true)
     try {
       const at = '2026-12-14T09:05:00.000Z'
       const answered = (thread?: string) => ({ id: 'th-0a0000000001', title: 'Bean poles', state: 'working', messages: [{ id: 'tm-0a0000000001', at: '2026-12-14T09:00:00.000Z', text: 'Are they up?', via: 'follow-up', answer: { text: 'Up, and tied.', at, part: true } }], ...(thread ? { status5: { thread, messages: {}, boxes: {} } } : {}) }) as never
@@ -100,7 +99,7 @@ describe('the order and the defaults', () => {
         expect(groupHasNews('watching', [answered(s)], now, shown), s).toBe(false)
         expect(replyUnreadOn(answered(s), now), s).toBe(false)
       }
-    } finally { setReplyIsCard(false); setReadsNothingRead(() => false) }
+    } finally { setReadsNothingRead(() => false) }
   })
   it('a finished thread counts for nothing by the old marks alone: with his acts as the record its status says whether it is his', async () => {
     const { setStatusReads } = await import('../../src/core/org/thread-groups')

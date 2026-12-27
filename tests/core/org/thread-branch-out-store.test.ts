@@ -17,7 +17,6 @@ import { closeThreadsDb } from '../../../src/core/org/threads-db.js'
 import { _resetThreadsBackendForTesting } from '../../../src/core/org/threads-backend.js'
 import { _setThreadsExportEveryForTesting } from '../../../src/core/org/threads-sync.js'
 import * as store from '../../../src/core/org/threads-store.js'
-import { setThreadsRequests } from '../../../src/core/org/thread-requests-switch.js'
 import { setThreadsLayers } from '../../../src/core/org/thread-layers-switch.js'
 import { _forgetNumberMarks } from '../../../src/core/org/thread-numbers.js'
 import { answerMark, requestsOf } from '../../../src/core/org/thread-requests.js'
@@ -48,7 +47,6 @@ async function seed(): Promise<void> {
 }
 
 afterAll(async () => {
-  setThreadsRequests(false)
   setThreadsLayers(false)
   _resetThreadsBackendForTesting(undefined)
   closeThreadsDb()
@@ -64,7 +62,6 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     _setThreadsExportEveryForTesting(undefined)
     _resetThreadsBackendForTesting(db)
     _forgetNumberMarks()
-    setThreadsRequests(true)
     setThreadsLayers(true)
     await seed()
   })

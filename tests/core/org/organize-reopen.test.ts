@@ -27,12 +27,10 @@ import { _resetThreadsBackendForTesting } from '../../../src/core/org/threads-ba
 import * as store from '../../../src/core/org/threads-store.js'
 import type { OrgThread } from '../../../src/core/org/threads-model.js'
 import { setChoiceReadsRead, setHoldingAckRead, setReadsNothingRead } from '../../../src/core/org/thread-view.js'
-import { setReplyIsCard } from '../../../src/core/org/reply-is-card-switch.js'
-import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
-import { setOneMatter } from '../../../src/core/org/one-matter-switch.js'
 import { organizeClosed } from '../../../src/core/org/organize/close.action.js'
 import { NOT_ORGANIZE_NOW, notOrganizeCloseWords } from '../../../src/core/org/organize/closed-words.js'
 import { organizeCloseNow, reopenOrganizeClose } from '../../../src/core/org/organize/reopen.js'
+import { storeNumbered } from '../../helpers/numbered-threads.js'
 
 const NODE = 'node-organize-reopen'
 const MOMENT = '2026-12-01T00:00:00.000Z'
@@ -55,6 +53,7 @@ async function seed(...threads: OrgThread[]): Promise<void> {
   const dir = path.join(WALNUT_HOME, 'org', 'threads')
   await fsp.mkdir(dir, { recursive: true })
   await fsp.writeFile(path.join(dir, `${NODE}.json`), JSON.stringify({ version: 1, taskId: NODE, threads }))
+  await storeNumbered(NODE)
 }
 const file = () => store.readThreads(NODE)
 const stored = async (id: string): Promise<OrgThread> => (await file()).threads.find((t) => t.id === id)!
@@ -66,10 +65,10 @@ beforeEach(async () => {
   closeThreadsDb()
   await fsp.rm(WALNUT_HOME, { recursive: true, force: true })
   await fsp.mkdir(WALNUT_HOME, { recursive: true })
-  setReplyIsCard(true); setReplyTag(true); setOneMatter(true); setReadsNothingRead(() => true); setChoiceReadsRead(() => true); setHoldingAckRead(() => MOMENT)
+  setReadsNothingRead(() => true); setChoiceReadsRead(() => true); setHoldingAckRead(() => MOMENT)
 })
 afterEach(() => {
-  setReplyIsCard(false); setReplyTag(false); setOneMatter(false); setReadsNothingRead(() => false); setChoiceReadsRead(() => false); setHoldingAckRead(() => undefined)
+  setReadsNothingRead(() => false); setChoiceReadsRead(() => false); setHoldingAckRead(() => undefined)
 })
 afterAll(async () => {
   _resetThreadsBackendForTesting(undefined)

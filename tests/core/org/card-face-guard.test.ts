@@ -9,7 +9,7 @@
  * field fails here until it is classed; a class that no source reads any more fails too.
  * One builder: no other code builds the face of an answered card or reads it with its rules.
  */
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
 import { createMockConstants } from '../../helpers/mock-constants.js'
@@ -19,9 +19,6 @@ vi.mock('../../../src/constants.js', () => createMockConstants('walnut-card-face
 import { answeredFace } from '../../../src/core/org/card-full.js'
 import { cardFaceText, threadFace } from '../../../src/core/org/card-whole.js'
 import { relatedOf } from '../../../src/core/org/card-face.js'
-import { setReplyIsCard } from '../../../src/core/org/reply-is-card-switch.js'
-import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
-import { setOneMatter } from '../../../src/core/org/one-matter-switch.js'
 import type { OrgThread } from '../../../src/core/org/threads-model.js'
 import { PARENT_LABEL } from '../../../src/core/org/thread-card-words.js'
 
@@ -133,8 +130,6 @@ function card(over: Record<string, unknown> = {}, messages?: unknown[]): OrgThre
     ...over,
   } as unknown as OrgThread
 }
-const inForce = (on: boolean) => { setReplyIsCard(on); setReplyTag(on); setOneMatter(on) }
-afterEach(() => inForce(false))
 
 /**
  * For each carried field: a thread that has the field with words nobody else says, and the face text built
@@ -158,10 +153,10 @@ const CASES: Record<string, () => { words: string; text: string }> = {
     const t = card({ branchOf: { id: parent.id, by: 'agent', at: at(2), via: 'said' } })
     return { words: 'Beehive project', text: cardFaceText(answeredFace(t, null, relatedOf([parent], t, true, true))) }
   },
-  'm.text': () => { inForce(true); return { words: 'Prune the figs hard', text: cardFaceText(answeredFace(card({}, [{ id: 'tm-c1', at: at(1), text: 'Prune the figs hard', via: 'chat', answer: { text: 'Plan is in.', at: at(5), part: true } }]))) } },
-  'm.about': () => { inForce(true); return { words: 'Seed order letter', text: cardFaceText(answeredFace(card({}, [{ id: 'tm-c1', at: at(1), text: 'Yes, go', via: 'letter', about: 'Seed order letter', answer: { text: 'Plan is in.', at: at(5), part: true } }]))) } },
-  'h.messages': () => { inForce(true); return { words: 'Order the compost now', text: cardFaceText(answeredFace(card({}, [{ id: 'tm-c1', at: at(1), text: 'Order the compost now', via: 'chat', answer: { text: 'Checking the supplier.', at: at(5), part: true, interim: true } }]))) } },
-  'e.text': () => { inForce(true); return { words: 'Soil test shows clay', text: cardFaceText(answeredFace(card({}, [
+  'm.text': () => { return { words: 'Prune the figs hard', text: cardFaceText(answeredFace(card({}, [{ id: 'tm-c1', at: at(1), text: 'Prune the figs hard', via: 'chat', answer: { text: 'Plan is in.', at: at(5), part: true } }]))) } },
+  'm.about': () => { return { words: 'Seed order letter', text: cardFaceText(answeredFace(card({}, [{ id: 'tm-c1', at: at(1), text: 'Yes, go', via: 'letter', about: 'Seed order letter', answer: { text: 'Plan is in.', at: at(5), part: true } }]))) } },
+  'h.messages': () => { return { words: 'Order the compost now', text: cardFaceText(answeredFace(card({}, [{ id: 'tm-c1', at: at(1), text: 'Order the compost now', via: 'chat', answer: { text: 'Checking the supplier.', at: at(5), part: true, interim: true } }]))) } },
+  'e.text': () => { return { words: 'Soil test shows clay', text: cardFaceText(answeredFace(card({}, [
     { id: 'tm-c1', at: at(1), text: 'First?', via: 'chat', answer: { text: 'Soil test shows clay', at: at(3), part: true } },
     { id: 'tm-c2', at: at(4), text: 'Second?', via: 'chat', readsNothing: true, answer: { text: 'Plan is in.', at: at(5), part: true } },
   ]))) } },
@@ -201,7 +196,6 @@ describe('what the web card draws of a thread is in the face the card read, or c
     expect(Object.keys(CASES).sort(), 'a carried field needs a case that fills it').toEqual(Object.keys(CARRIED).sort())
     for (const [field, label] of Object.entries(CARRIED)) {
       expect(whole, `${field}: ${label}`).toContain(label.replace(/\n/g, '\\n'))
-      inForce(false)
       const { words, text } = CASES[field]!()
       expect(text, `${field}: the face built from a thread with it`).toContain(label)
       expect(text, `${field}: its words`).toContain(words)

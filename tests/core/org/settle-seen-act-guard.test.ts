@@ -23,7 +23,9 @@ import { emptyThreads, fileMessage, normalizeThreads, SAME_CONVERSATION_MS, type
 import { OPEN_WORD_MS, settleVerdict } from '../../../src/core/org/thread-settle.js'
 import { heldWhy } from '../../../src/core/org/thread-ended.js'
 import { cardView } from '../../../src/core/org/thread-view.js'
-import { setReplyIsCard } from '../../../src/core/org/reply-is-card-switch.js'
+import { numbered, readUpTo } from '../../helpers/numbered-threads.js'
+import { withRequests } from '../../../src/core/org/thread-requests-write.js'
+import { status5Of } from '../../../src/core/org/thread-status5.js'
 
 const ROOT = path.resolve(import.meta.dirname, '../../..')
 
@@ -173,7 +175,7 @@ describe('his act is read by its mark, decided once when filed', () => {
     const one = fileMessage(emptyThreads('orchard-lead'), { text: 'When should the plums be thinned?', via: 'chat', sid: 's1', at: at(0), newThreadId: 'th-0101a0b1' })
     const q = one.thread.messages[0]!
     const t: OrgThread = { ...one.thread, state: 'answered', replyAt: at(1), messages: [{ ...q, answer: { text: 'In early June.', at: at(1), sid: 's1' } }] }
-    const file = { ...one.file, threads: [t] }
+    const file = numbered({ ...one.file, threads: [t] }, at(1))
     const thanks = (extra: Record<string, unknown>, text = '\u597d\u7684\uff0c\u77e5\u9053\u4e86\uff0c\u8c22\u8c22\u3002') =>
       fileMessage(file, { text, via: 'follow-up', sid: 's1', at: at(10), threadId: 'th-0101a0b1', ...extra } as Parameters<typeof fileMessage>[1])
     const kept = thanks({ re: q.id, reAt: at(1) })
@@ -262,7 +264,12 @@ describe('his act is read by its mark, decided once when filed', () => {
         const key = `${door} ${text}`
         expect(r.message.act, key).toBe(true)
         expect(heldWhy(r.thread, after), key).toBeNull()
-        expect(settleVerdict(r.thread, r.file, { now: after }), key).toMatchObject({ closes: true })
+        // As the store keeps it: his act marks the answer it is about.
+        const kept = readUpTo(withRequests(file, r.file, { node: file.taskId, marks: { req: 9, thread: 9 }, at: at(10) }).file, { [r.thread.id]: at(10) })
+        const card = kept.threads.find((x) => x.id === r.thread.id)!
+        expect(status5Of(card as never, after).thread, key).toBe('done')
+        // Chat words filed as reading nothing are no reaction for Walnut's own close, though the card is done.
+        expect(settleVerdict(card, kept, { now: after }), key).toMatchObject(door === 'chat' && r.message.readsNothing ? { closes: false, why: 'not_seen_on_card' } : { closes: true })
       }
     }
   })
@@ -332,7 +339,6 @@ describe('his act is read by its mark, decided once when filed', () => {
     const q = one.thread.messages[0]!
     const t: OrgThread = { ...one.thread, state: 'answered', replyAt: at(1), messages: [{ ...q, answer: { text: 'In early June.', at: at(1), sid: 's1' } }] }
     const file = { ...one.file, threads: [t] }
-    setReplyIsCard(true)
     try {
       for (const text of ['ok, understood, thanks.', 'makes sense', 'Roger, thanks.', '\u597d\u7684\uff0c\u77e5\u9053\u4e86\uff0c\u8c22\u8c22\u3002', 'thanks']) {
         for (const [door, extra] of Object.entries({ box: { re: q.id, reAt: at(1) }, card: {} })) {
@@ -342,6 +348,6 @@ describe('his act is read by its mark, decided once when filed', () => {
           expect(cardView(r.thread, new Set(), { reply: true }).asks ?? [], key).toEqual([])
         }
       }
-    } finally { setReplyIsCard(false) }
+    } finally { }
   })
 })

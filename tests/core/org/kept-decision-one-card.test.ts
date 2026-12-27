@@ -17,7 +17,6 @@ import { updateConfig } from '../../../src/core/config-manager.js'
 import { setAnswerBeforeAsk } from '../../../src/core/org/answer-before-ask-switch.js'
 import { askedOnThreads, asksOwn } from '../../../src/core/org/card-decision.js'
 import { askOnNeedsThread, keepAskOnThread, withHeldAsk } from '../../../src/core/org/thread-report-ask.js'
-import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
 import { closeThreadsDb } from '../../../src/core/org/threads-db.js'
 import { _resetThreadsBackendForTesting } from '../../../src/core/org/threads-backend.js'
 import { fileThreadMessage, patchThread, readThreads } from '../../../src/core/org/threads-store.js'
@@ -33,7 +32,7 @@ const Q = 'Larch or oak for the raised bed?', PICKS = ['Larch', 'Oak'], ELSE = '
 const ago = (min: number) => new Date(Date.now() - min * 60_000).toISOString()
 let N = ''
 
-afterAll(async () => { setReplyTag(false); closeThreadsDb(); _resetThreadsBackendForTesting(undefined); await fsp.rm(WALNUT_HOME, { recursive: true, force: true }).catch(() => {}) })
+afterAll(async () => { closeThreadsDb(); _resetThreadsBackendForTesting(undefined); await fsp.rm(WALNUT_HOME, { recursive: true, force: true }).catch(() => {}) })
 
 describe.each([['files', false], ['the database', true]] as const)('on %s', (_name, onDb) => {
   const by = () => `task:${N}` as const
@@ -50,7 +49,7 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
   beforeEach(async () => {
     closeThreadsDb(); _resetThreadsBackendForTesting(false)
     await fsp.rm(WALNUT_HOME, { recursive: true, force: true }); await fsp.mkdir(WALNUT_HOME, { recursive: true })
-    await updateConfig({ experimental: { ...LIVE_THREADS_FLAGS } } as never); await refreshPromptInputs(); setAnswerBeforeAsk(true); setReplyTag(true)
+    await updateConfig({ experimental: { ...LIVE_THREADS_FLAGS } } as never); await refreshPromptInputs(); setAnswerBeforeAsk(true)
     N = (await addTask({ title: 'Raised beds', project: 'Garden' })).task.id
     await updateTaskRaw(N, { phase: 'IN_PROGRESS', threads_on: true } as never, { source: 'test' })
   })

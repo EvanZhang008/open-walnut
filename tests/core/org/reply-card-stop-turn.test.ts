@@ -30,8 +30,6 @@ const at = (minAgo: number) => new Date(NOW - minAgo * 60_000).toISOString()
 
 const state: { replyIsCard: boolean; earlier: string[] | Error; win?: TurnWindow; rec: Record<string, unknown> } = { replyIsCard: true, earlier: [], rec: {} }
 
-vi.mock('../../../src/core/org/reply-card-switch.js', async (orig) => ({ ...(await orig<object>()), replyTagOn: async () => true, replyTagNow: () => true }))
-vi.mock('../../../src/core/org/reply-is-card-switch.js', async (orig) => ({ ...(await orig<object>()), replyIsCardNow: () => state.replyIsCard }))
 vi.mock('../../../src/core/session-tracker.js', async (orig) => ({
   ...(await orig<object>()),
   getSessionByClaudeId: async () => ({ taskId: TASK, ...state.rec }),
@@ -103,13 +101,6 @@ describe('the Stop check reads the whole turn for the lines his message is owed'
     resetCardNudges()
     state.earlier = [`Thirty centimetres is enough for most vegetables.\n\n<walnut-card thread="${BED}" state="answered"/>`, CLOSING]
     expect(await stop()).not.toContain(MISSING)
-  })
-
-  it('with threads_reply_is_card off the turn\'s end reads the reply alone, so an earlier line names nothing here either', async () => {
-    state.replyIsCard = false
-    await threads(bed())
-    state.earlier = [`Thirty centimetres.\n\n<walnut-card thread="${BED}" state="answered"/>`, CLOSING]
-    expect(await stop()).toContain(MISSING)
   })
 
   it('the session wrote the thread after his message (thread_update, its turn mark): no missing line', async () => {

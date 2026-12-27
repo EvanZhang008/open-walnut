@@ -7,13 +7,12 @@
  */
 import fs from 'node:fs'
 import path from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { STATUS_LINE_WORDS } from '../../../src/lib/card-line-words.js'
 import { DONE_KINDS_CLAUSE } from '../../../src/core/org/thread-done-kind.js'
 import { LINE_FACTS } from '../../../src/core/org/thread-rules.js'
 import { THREADS_RULE_FORMS } from '../../../src/core/sessions/session-context.js'
 import { listForQuestion, threadQuestionBlock } from '../../../src/core/sessions/status-threads.js'
-import { setThreadsKept } from '../../../src/core/org/threads-kept.js'
 import { emptyThreads, fileMessage, type OrgThread } from '../../../src/core/org/threads-model.js'
 
 const ROOT = path.resolve(__dirname, '../../..')
@@ -30,7 +29,6 @@ function sources(dir: string): string[] {
 /** The node-facing strings of a file as one text: its literals joined the way `+` joins them. */
 const literals = (src: string): string => src.replace(/'\s*\+\s*'|'\s*\+\s*`|`\s*\+\s*'|`\s*\+\s*`/g, '')
 
-afterEach(() => { setThreadsKept(false) })
 
 describe('what done means is said to a node one way', () => {
   it('no file defines it as finished and nothing more', () => {
@@ -46,7 +44,6 @@ describe('what done means is said to a node one way', () => {
   })
 
   it('the status question says both kinds, in the words of the card line', () => {
-    setThreadsKept(true)
     const one = fileMessage(emptyThreads('garden-lead'), { text: 'When do the tulips go in?', via: 'chat', at: '2026-11-30T08:00:00.000Z' })
     const t: OrgThread = { ...one.thread, state: 'working' }
     const file = { ...one.file, threads: [t] }

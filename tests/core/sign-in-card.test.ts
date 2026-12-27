@@ -23,7 +23,6 @@ import { clearRenewedSignIns } from '../../src/core/human-inbox/sign-in-renewed.
 import { startLetterThreads } from '../../src/core/human-inbox/letter-threads.js'
 import { SSH_CERT_EXPIRY } from '../../src/core/human-inbox/walnut-letters/ssh-cert-expiry.js'
 import { ensureMainTask } from '../../src/core/org/org-store.js'
-import { forgetThreadsRequests, setThreadsRequests } from '../../src/core/org/thread-requests-switch.js'
 import { readThreads, writeThreadsFor } from '../../src/core/org/threads-store.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
 
@@ -31,7 +30,7 @@ const HOUR = 3_600_000
 const HINT = 'run acmelogin on the Mac'
 const ZONE_WAS = process.env.TZ
 beforeAll(() => { process.env.TZ = 'America/Los_Angeles' })
-afterAll(() => { process.env.TZ = ZONE_WAS; forgetThreadsRequests() })
+afterAll(() => { process.env.TZ = ZONE_WAS })
 
 const config = (on = true) => saveConfig({ experimental: { letters_as_threads: on }, ssh_login_hint: HINT, session: { reply_language: 'Talk to the user in English.' },
   hosts: { cloudbox: { hostname: 'box.example.test', label: 'Cloud workstation', user: 'dev' } } } as never)
@@ -40,7 +39,6 @@ beforeEach(async () => {
   await wipeInbox(WALNUT_HOME)
   await config()
   // His threads are kept as requests: the card's post has replies of its own.
-  setThreadsRequests(true)
   main = (await ensureMainTask()).id
   push.entered.length = 0
 })

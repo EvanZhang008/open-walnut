@@ -4,20 +4,15 @@
  * thread as a reply of its own, unread (thread-reply-note-store.test.ts, through the store). A note an
  * older build kept beside a part is still read. Invented garden data.
  */
-import { describe, it, expect, afterEach } from 'vitest'
+import { describe, it, expect } from 'vitest'
 import { emptyThreads, fileMessage, setAnswers, updateThread, THREAD_REPLY_MAX, type ThreadsFile } from '../../../src/core/org/threads-model.js'
 import { cardView, hasThreadNews } from '../../../src/core/org/thread-view.js'
 import { descriptionOf, EARLIER_LABEL, replyKeyOf } from '../../../src/core/org/thread-reply-view.js'
-import { setReplyIsCard } from '../../../src/core/org/reply-is-card-switch.js'
-import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
-import { setOneMatter } from '../../../src/core/org/thread-one-matter.js'
 import { threadRead, threadRow } from '../../../src/ops/org-answer-shapes.js'
 import { planThreadWrites } from '../../../src/core/sessions/status-threads.js'
 
 const at = (min: number) => new Date(Date.UTC(2026, 11, 2, 9, min)).toISOString()
 const BY = 'task:lead-1' as const
-const replyIsCard = (on: boolean) => { setReplyIsCard(on); setReplyTag(on); setOneMatter(on) }
-afterEach(() => replyIsCard(false))
 
 const FIRST = 'The posts are in along the north side; the wire goes up tomorrow from the yard by the station.'
 const SECOND = 'The wire is up on the north side; the gate goes in on Friday.'
@@ -36,7 +31,6 @@ const part = (f: ThreadsFile, id: string, words: string, when: string) => update
 
 describe('a result in a turn he did not start, then another for the same thread, both unread', () => {
   it('the description is the second exactly, whatever its length, with no copy of the first', () => {
-    replyIsCard(true)
     const long = `${'The wire is up along the whole north side and the posts hold. '.repeat(84).trim()} The gate swings east.`
     expect(long.length).toBeGreaterThan(5_000)
     for (const second of [SECOND, long]) {
@@ -59,7 +53,6 @@ describe('a result in a turn he did not start, then another for the same thread,
   })
 
   it('the same words again write nothing', () => {
-    replyIsCard(true)
     let { f, id } = fence()
     f = part(f, id, FIRST, at(5)).file
     f = part(f, id, SECOND, at(7)).file
@@ -71,7 +64,6 @@ describe('a result in a turn he did not start, then another for the same thread,
   })
 
   it('a note an older build kept beside a part is still drawn while unread, and the next write drops it', () => {
-    replyIsCard(true)
     let { f, id } = fence()
     f = part(f, id, SECOND, at(7)).file
     const reply = `${SECOND}\n\n${EARLIER_LABEL.en} ${FIRST}`

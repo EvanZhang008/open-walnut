@@ -10,7 +10,7 @@
  * that owes him nothing is closed, and a second identical press changes nothing. A new state or entry
  * kind fails until it has its row. The store runs on a temp home. Invented orchard data.
  */
-import { describe, it, expect, beforeEach, afterEach, afterAll, vi } from 'vitest'
+import { describe, it, expect, beforeEach, afterAll, vi } from 'vitest'
 import fs from 'node:fs'
 import fsp from 'node:fs/promises'
 import path from 'node:path'
@@ -25,9 +25,6 @@ import * as store from '../../../src/core/org/threads-store.js'
 import { NODE_ENTRY_IDS, ackAnswersOn, cardSeenOf } from '../../../src/core/org/thread-answer-ack.js'
 import { THREAD_STATES, type ThreadState } from '../../../src/core/org/threads-model.js'
 import { cardView, listedForHim, type ViewThread } from '../../../src/core/org/thread-view.js'
-import { setReplyIsCard } from '../../../src/core/org/reply-is-card-switch.js'
-import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
-import { setOneMatter } from '../../../src/core/org/one-matter-switch.js'
 
 const NODE = 'node-ack-names-read'
 const ID = 'th-000000d10001'
@@ -66,7 +63,6 @@ function card(state: ThreadState, kind: Kind, owes: boolean) {
 }
 const view = (t: object) => cardView(t as ViewThread, new Set(), { reply: true })
 const drawn = (t: object): string[] => (view(t).entries ?? []).map((e) => e.ackId ?? e.kind)
-const inForce = (on: boolean) => { setReplyIsCard(on); setReplyTag(on); setOneMatter(on) }
 async function seed(t: object): Promise<void> {
   const dir = path.join(WALNUT_HOME, 'org', 'threads')
   fs.mkdirSync(dir, { recursive: true })
@@ -75,11 +71,9 @@ async function seed(t: object): Promise<void> {
 const stored = async () => (await store.readThreads(NODE)).threads.find((t) => t.id === ID)!
 
 beforeEach(async () => {
-  inForce(true)
   closeThreadsDb()
   await fsp.rm(WALNUT_HOME, { recursive: true, force: true })
 })
-afterEach(() => inForce(false))
 afterAll(async () => {
   _resetThreadsBackendForTesting(undefined)
   closeThreadsDb()

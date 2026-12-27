@@ -229,9 +229,9 @@ describe('the rules', () => {
 })
 
 describe('an answered card a session\'s write put in his sight', () => {
-  it('is read on what his card shows: its title, its summary and the answers under it it shows', () => {
+  it('is read on what his card shows: its title, its summary and what stands unread under it', () => {
     const t = answered(THIN)
-    expect(answeredFace(t)).toEqual({ title: 'Are all the reviews out', summary: THIN })
+    expect(answeredFace(t)).toEqual({ title: 'Are all the reviews out', summary: `${THIN}\n\nHe asked what is left.` })
     // No summary of its own: Walnut's line from the newest of the node's words, which is what he reads.
     const bare = { ...t, reply: undefined }
     expect(answeredFace(bare).summary).toMatch(/He asked what is left/)

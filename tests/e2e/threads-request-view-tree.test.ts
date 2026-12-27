@@ -21,11 +21,11 @@ vi.mock('../../src/constants.js', () => createMockConstants('walnut-threads-requ
 import { WALNUT_HOME } from '../../src/constants.js'
 import { startServer, stopServer } from '../../src/web/server.js'
 import { addTask, updateTaskRaw } from '../../src/core/task-manager.js'
-import { threadsRequestsNow } from '../../src/core/org/thread-requests-switch.js'
 import { threadsLayersNow } from '../../src/core/org/thread-layers-switch.js'
 import { entriesOf } from '../../web/src/components/org/request-view-model'
 import { inFamilies, parentsHere } from '../../web/src/components/org/thread-cards-tree-model'
 import type { OrgThread as WebThread } from '../../web/src/api/org-threads'
+import { threadsOnNow } from '../../src/core/org/keeps-threads.js'
 
 let server: Server
 let port: number
@@ -73,7 +73,7 @@ afterAll(async () => {
 describe('sub-threads on a real server', () => {
   it('with sub-threads off a request\'s Branch out is refused whole (409) and nothing moves; the console\'s config says it takes a Branch out', async () => {
     expect((await api('PUT', '/api/config', { experimental: { threads_requests: true, threads_layers: false } })).status).toBe(200)
-    await vi.waitFor(() => { expect(threadsRequestsNow() && !threadsLayersNow()).toBe(true) }, { timeout: 5000 })
+    await vi.waitFor(() => { expect(threadsOnNow() && !threadsLayersNow()).toBe(true) }, { timeout: 5000 })
     const r = await api('POST', `/api/v1/tasks/${node}/threads/${SOURCE}/split`, { message: 'tm-b0b1b202', request: true, keep_open: true })
     expect(r.status).toBe(409)
     expect(JSON.stringify(r.json)).toContain('Sub-threads are off here')
@@ -86,7 +86,7 @@ describe('sub-threads on a real server', () => {
 
   it('turns the switches on', async () => {
     expect((await api('PUT', '/api/config', { experimental: { threads_requests: true, threads_layers: true } })).status).toBe(200)
-    await vi.waitFor(() => { expect(threadsRequestsNow() && threadsLayersNow()).toBe(true) }, { timeout: 5000 })
+    await vi.waitFor(() => { expect(threadsLayersNow()).toBe(true) }, { timeout: 5000 })
   })
 
   it('refuses to branch out the thread\'s first request, and moves nothing', async () => {

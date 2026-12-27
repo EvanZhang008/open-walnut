@@ -22,7 +22,7 @@
  * thread leaves the lead's list once his reply reached the task, and the answer lists it there again,
  * his to read, until he acknowledged it (2026-12-12: it left at his next press, its answer unread). Only the switches these cards read are pinned (eight on the page, seven on the
  * server; threads_reply_tag and threads_one_matter are what threads_reply_is_card needs to be in force,
- * thread-reply-view.ts REPLY_IS_CARD_NEEDS). Left out, as no reading of these cards depends on them:
+ * thread-reply-view.ts replyIsCardWith). Left out, as no reading of these cards depends on them:
  * threads_box_input (a card of a task below draws the decision's own field without it),
  * threads_feed_stable, threads_card_stream (no session writes
  * here), threads_close_motion and threads_done_group (no card leaves during the walk), threads_layers.

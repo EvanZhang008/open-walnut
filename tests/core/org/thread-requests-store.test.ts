@@ -25,8 +25,7 @@ import { closeThreadsDb } from '../../../src/core/org/threads-db.js'
 import { _resetThreadsBackendForTesting } from '../../../src/core/org/threads-backend.js'
 import { _setThreadsExportEveryForTesting } from '../../../src/core/org/threads-sync.js'
 import * as store from '../../../src/core/org/threads-store.js'
-import { setThreadsRequests } from '../../../src/core/org/thread-requests-switch.js'
-import { _forgetNumberMarks, readNumberMarks, threadNumbersPath } from '../../../src/core/org/thread-numbers.js'
+import { _forgetNumberMarks, readNumberMarks } from '../../../src/core/org/thread-numbers.js'
 import { headsOf } from '../../../src/core/org/same-question.js'
 import { answerMark, requestsOf } from '../../../src/core/org/thread-requests.js'
 import { setThreadsPopUp } from '../../../src/core/org/thread-popup-rules.js'
@@ -41,7 +40,6 @@ const ago = (min: number) => new Date(Date.now() - min * 60_000).toISOString()
 const read = async (id: string) => (await store.readThreads(NODE)).threads.find((t) => t.id === id)!
 
 afterAll(async () => {
-  setThreadsRequests(false)
   _resetThreadsBackendForTesting(undefined)
   closeThreadsDb()
   await fsp.rm(WALNUT_HOME, { recursive: true, force: true }).catch(() => {})
@@ -56,7 +54,6 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     _setThreadsExportEveryForTesting(undefined)
     _resetThreadsBackendForTesting(db)
     _forgetNumberMarks()
-    setThreadsRequests(true)
   })
 
   it('his question, the answer, his Acknowledge, his follow-up: #1 A1 Done, then #2 round B', async () => {
@@ -110,8 +107,9 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     await store.setThreadAnswers(NODE, new Map([[q1.message.id, { text: 'In summer, on a dry day.', at: ago(39) }]]))
     const q2 = await store.fileThreadMessage(NODE, { text: 'And the pear?', via: 'chat', at: ago(38), threadId: q1.thread.id })
     await store.setThreadAnswers(NODE, new Map([[q2.message.id, { text: 'In winter.', at: ago(30) }]]))
-    // His words after it, on another matter's thread: what the agent reads as going on.
-    await store.fileThreadMessage(NODE, { text: 'Fine, winter then. Where are the loppers?', via: 'chat', at: ago(-30) })
+    // His ok after it, on another matter's thread: what the agent reads as going on.
+    const other = await store.fileThreadMessage(NODE, { text: 'Where are the loppers?', via: 'chat', at: ago(29) })
+    await store.fileThreadMessage(NODE, { text: 'ok, got it', via: 'follow-up', at: ago(-30), threadId: other.thread.id })
     await store.patchThread(NODE, q1.thread.id, { known: 'all' }, NODE)
     const t = await read(q1.thread.id)
     expect(requestsOf(t).map((r) => r.replies.map((x) => x.acted?.how))).toEqual([[undefined], ['reply']])
@@ -241,22 +239,5 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
       const there = (await store.readThreads(`${NODE}-b`)).threads.find((t) => t.id === q.thread.id)!
       expect(there.messages[0]).toMatchObject({ req: 1, reqNode: NODE })
     } finally { setThreadsPopUp(false) }
-  })
-
-  it('off: nothing is written; on again, what was written is kept and the new is numbered after it', async () => {
-    const q1 = await store.fileThreadMessage(NODE, { text: 'Mulch the strawberries?', via: 'chat', at: ago(30) })
-    setThreadsRequests(false)
-    const q2 = await store.fileThreadMessage(NODE, { text: 'Which straw?', via: 'chat', at: ago(20) })
-    let t2 = await read(q2.thread.id)
-    expect(t2.tno).toBeUndefined()
-    expect(t2.messages[0]!.req).toBeUndefined()
-    // Read before numbers: a derived request, its status by the same rule.
-    expect(requestsOf(t2)).toMatchObject([{ derived: true, round: 'A', status: 'working' }])
-    expect((await read(q1.thread.id)).messages[0]!.req).toBe(1)
-    setThreadsRequests(true)
-    await store.fileThreadMessage(NODE, { text: 'Barley straw is fine?', via: 'chat', at: ago(1) })
-    t2 = await read(q2.thread.id)
-    expect(t2.messages[0]!.req).toBe(2)
-    expect(await fsp.readFile(threadNumbersPath(), 'utf8')).toContain(NODE)
   })
 })

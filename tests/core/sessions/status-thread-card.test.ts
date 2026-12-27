@@ -15,7 +15,7 @@
  *                 itself (withoutRestated): writes that put new words on more than CARDS_RESTATED_MAX
  *                 cards that hold say the list again, none of those words is written (2026-11-26)
  */
-import { describe, it, expect, vi, afterEach } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
 import { createMockConstants } from '../../helpers/mock-constants.js'
@@ -23,7 +23,6 @@ import { createMockConstants } from '../../helpers/mock-constants.js'
 vi.mock('../../../src/constants.js', () => createMockConstants('walnut-status-thread-card'))
 
 import { listedState } from '../../../src/lib/card-line-words.js'
-import { setThreadsKept } from '../../../src/core/org/threads-kept.js'
 import { listForQuestion, patchForLine, planThreadWrites, settleStateFromThreads, threadQuestionBlock, type ListedThread, type StatusThreadLine } from '../../../src/core/sessions/status-threads.js'
 import { CARD_KEEPS_LINE, CARD_SHOWN_MAX, CARDS_RESTATED_MAX, cardPart, cardWords, keepsCardWords, restatesCard, withoutRestated } from '../../../src/core/sessions/status-thread-card.js'
 import { emptyThreads, fileMessage, openThread, SAME_CONVERSATION_MS, setAnswers, updateThread, type OrgThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
@@ -31,7 +30,6 @@ import type { StatusReport } from '../../../src/core/user-status.js'
 
 const at = (min: number) => new Date(Date.UTC(2026, 10, 23, 20, min)).toISOString()
 const NODE = 'task:lead-1' as const
-afterEach(() => setThreadsKept(false))
 
 /** His question, answered in the chat at 1 and summed up on the card at 2, in `state`. */
 function summed(state: OrgThread['state'] = 'answered'): { f: ThreadsFile; t: OrgThread } {
@@ -121,16 +119,13 @@ describe('the lines a card keeps out', () => {
 describe('the question with the cards', () => {
   const listedOf = (f: ThreadsFile): ListedThread[] => listForQuestion(f, f.threads).listed
 
-  it('quotes an answered card and asks for no line where it holds, kept by Walnut or not; other threads read as before', () => {
-    for (const kept of [false, true]) {
-      setThreadsKept(kept)
-      const both = fileMessage(summed().f, { text: 'order the seeds for spring', via: 'chat', at: at(30) }).file
-      for (const org of [false, true]) {
-        const { block } = threadQuestionBlock(listedOf(both), undefined, { org })
-        expect(block).toMatch(/"Orchard fence" \(done[^;]*; card: "Two metres keeps the deer out; the gate latch is new\."\)/)
-        expect(block).toMatch(/"order the seeds for spring" \(new[^;)]*\)/)
-        expect(block).toContain(CARD_KEEPS_LINE)
-      }
+  it('quotes an answered card and asks for no line where it holds; other threads read as before', () => {
+    const both = fileMessage(summed().f, { text: 'order the seeds for spring', via: 'chat', at: at(30) }).file
+    for (const org of [false, true]) {
+      const { block } = threadQuestionBlock(listedOf(both), undefined, { org })
+      expect(block).toMatch(/"Orchard fence" \(done[^;]*; card: "Two metres keeps the deer out; the gate latch is new\."\)/)
+      expect(block).toMatch(/"order the seeds for spring" \(new[^;)]*\)/)
+      expect(block).toContain(CARD_KEEPS_LINE)
     }
   })
 
@@ -139,14 +134,11 @@ describe('the question with the cards', () => {
   it('every listing block carries the rule, and a card part only on a carded thread', () => {
     const states = ['new', 'working', 'pending', 'answered', 'answered'] as const
     const open: ListedThread[] = states.map((state, i) => ({ id: `th-card0000${i}`, title: `Row ${i + 1}`, state, ...(i === 3 ? { card: `Row ${i + 1} holds.` } : {}) }))
-    for (const kept of [false, true]) {
-      setThreadsKept(kept)
-      for (const org of [false, true]) {
-        const { block } = threadQuestionBlock(open, 'English', { org })
-        expect(block).toContain(CARD_KEEPS_LINE)
-        expect(block).toContain('"Row 4" (done; card: "Row 4 holds.")')
-        for (const t of open.filter((x) => !x.card)) expect(block).toMatch(new RegExp(`"${t.title}" \\(${listedState(t.state)}[^;)]*\\)`))
-      }
+    for (const org of [false, true]) {
+      const { block } = threadQuestionBlock(open, 'English', { org })
+      expect(block).toContain(CARD_KEEPS_LINE)
+      expect(block).toContain('"Row 4" (done; card: "Row 4 holds.")')
+      for (const t of open.filter((x) => !x.card)) expect(block).toMatch(new RegExp(`"${t.title}" \\(${listedState(t.state)}[^;)]*\\)`))
     }
   })
 

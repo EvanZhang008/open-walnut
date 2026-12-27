@@ -4,9 +4,9 @@
  * read), which cards it reads, the earlier result kept under a decision asked on a card, and the
  * new-decision rule. Invented garden data (the merge's carry: thread-one-matter-merge.test.ts).
  */
-import { afterEach, describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { marked } from 'marked'
-import { setOneMatter, withEarlier, withoutEarlier, EARLIER_MAX } from '../../../src/core/org/thread-one-matter.js'
+import { withEarlier, withoutEarlier, EARLIER_MAX } from '../../../src/core/org/thread-one-matter.js'
 import { returnLack } from '../../../src/core/org/thread-return.js'
 import { updateThread, THREAD_REPLY_MAX, type OrgThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
 
@@ -20,7 +20,6 @@ const card = (id: string, extra: Partial<OrgThread> = {}): OrgThread => ({
 const NODE = 'node-garden'
 const file = (threads: OrgThread[]): ThreadsFile => ({ version: 1, taskId: NODE, threads })
 
-afterEach(() => { setOneMatter(false) })
 
 describe('the earlier note a merge writes', () => {
   it('a table in it stays a table: its lines are kept, whole or cut, in one note, and what comes after it is no row of it', () => {
@@ -60,7 +59,6 @@ describe('a new decision about the matter is asked on its card', () => {
   const patch = { state: 'needs' as const, ask: 'Which seed tray size?', since_you_wrote: 'Ordered the cheaper motor.', decision: 'new' as const }
   it('a new decision on a card that asked before is its own card, as today', () => {
     expect(returnLack(asked, patch, 'task:node-garden', true)).toBe('new')
-    setOneMatter(true)
     expect(returnLack(asked, patch, 'task:node-garden', true)).toBe('new')
   })
   it('a card that asked him before takes no new decision; his words since may be only a follow-up', () => {

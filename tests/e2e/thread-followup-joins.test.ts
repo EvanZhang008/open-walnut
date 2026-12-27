@@ -31,7 +31,6 @@ vi.mock('../../src/core/org/thread-layers-auto.js', async (orig) => ({
 }))
 
 import { readThreads } from '../../src/core/org/threads-store.js'
-import { oneMatterNow } from '../../src/core/org/thread-one-matter.js'
 import { followUpJoinsNow, threadsLayersNow } from '../../src/core/org/thread-layers-switch.js'
 import { FOLLOW_UP_JOINED_LOG } from '../../src/core/org/thread-followup-joins.js'
 import { _resetOrgEnabledForTesting } from '../../src/core/org/org-enabled.js'
@@ -44,7 +43,7 @@ const joinedRows = (id: string) => vi.mocked(log.task.info).mock.calls.filter(([
 
 async function switches(joins: boolean): Promise<void> {
   await setTag(true, { threads_kept_by_walnut: true, threads_one_matter: true, threads_layers: true, threads_followup_joins: joins })
-  await vi.waitFor(() => { expect(oneMatterNow()).toBe(true); expect(threadsLayersNow()).toBe(true); expect(followUpJoinsNow()).toBe(joins) }, { timeout: 5000 })
+  await vi.waitFor(() => {; expect(threadsLayersNow()).toBe(true); expect(followUpJoinsNow()).toBe(joins) }, { timeout: 5000 })
 }
 const thread = async (id: string) => (await readThreads(flow.taskId)).threads.find((t) => t.id === id)!
 async function asks(text: string) { await say(text); const rows = await cliTakesAndAnswers(); return { rows, id: await filedUnderNow(rows[0]!) } }

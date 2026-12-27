@@ -15,11 +15,7 @@ import { bus, EventNames } from '../../../src/core/event-bus.js'
 import { closeThreadsDb } from '../../../src/core/org/threads-db.js'
 import { _resetThreadsBackendForTesting } from '../../../src/core/org/threads-backend.js'
 import * as store from '../../../src/core/org/threads-store.js'
-import { setThreadsRequests } from '../../../src/core/org/thread-requests-switch.js'
 import { requestResponseNow, setRequestResponse } from '../../../src/core/org/request-response-switch.js'
-import { setReplyIsCard } from '../../../src/core/org/reply-is-card-switch.js'
-import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
-import { setOneMatter } from '../../../src/core/org/thread-one-matter.js'
 import { _forgetNumberMarks } from '../../../src/core/org/thread-numbers.js'
 import { checkRequestCalls, requestCallOf, withRequestCalls, writeRequestCalls } from '../../../src/core/org/request-call.js'
 import { threadTitleOf } from '../../../src/core/org/request-titles.js'
@@ -162,7 +158,7 @@ describe('a call titles by the number of a message of his', () => {
 })
 
 afterAll(async () => {
-  setThreadsRequests(false); setRequestResponse(false); setReplyIsCard(false); setReplyTag(false); setOneMatter(false)
+  setRequestResponse(false)
   _resetThreadsBackendForTesting(undefined)
   closeThreadsDb()
   await fsp.rm(WALNUT_HOME, { recursive: true, force: true }).catch(() => {})
@@ -179,7 +175,7 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     await fsp.mkdir(WALNUT_HOME, { recursive: true })
     _resetThreadsBackendForTesting(db)
     _forgetNumberMarks()
-    setReplyTag(true); setOneMatter(true); setReplyIsCard(true); setThreadsRequests(true); setRequestResponse(true)
+    setRequestResponse(true)
     expect(requestResponseNow()).toBe(true)
     const q = await store.fileThreadMessage(NODE, { text: 'so when do the tulips go in then', via: 'chat', at: ago(9) })
     id = q.thread.id

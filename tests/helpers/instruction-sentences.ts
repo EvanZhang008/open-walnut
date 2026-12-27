@@ -9,15 +9,11 @@
  * The caller points WALNUT_HOME at an empty dir first: the user's own text is no part of it.
  */
 import { EXPERIMENTAL_FEATURES, type ExperimentalFeatureId } from '../../src/core/experimental.js'
-import { setReplyTag, replyTagNow } from '../../src/core/org/reply-card-switch.js'
-import { setReplyIsCard, replyIsCardNow } from '../../src/core/org/reply-is-card-switch.js'
 import { setBriefOff, briefOffNow } from '../../src/core/org/brief-off.js'
-import { setOneMatter, oneMatterNow } from '../../src/core/org/thread-one-matter.js'
 import { setAskThreadsSwitch } from '../../src/core/org/ask-threads.js'
 import {
   askThreadsNow, setThreadsForEveryTask, setThreadsModes, setThreadsOn, threadsForEveryTask, threadsModesOn, threadsOnNow,
 } from '../../src/core/org/keeps-threads.js'
-import { setThreadsRequests, threadsRequestsNow } from '../../src/core/org/thread-requests-switch.js'
 import { setRequestResponse, requestResponseNow } from '../../src/core/org/request-response-switch.js'
 import { setNodeCloses, nodeClosesNow } from '../../src/core/org/thread-node-close.js'
 import { setPureLeaderSwitch, pureLeaderNow } from '../../src/core/org/pure-leader-switch.js'
@@ -36,11 +32,7 @@ export const PROMPT_SWITCHES: ReadonlyArray<{ id: ExperimentalFeatureId; set: (o
   { id: 'task_threads', set: setThreadsForEveryTask, now: threadsForEveryTask },
   { id: 'threads_modes', set: setThreadsModes, now: threadsModesOn },
   { id: 'ask_threads', set: setAskThreadsSwitch, now: askThreadsNow },
-  { id: 'threads_reply_tag', set: setReplyTag, now: replyTagNow },
-  { id: 'threads_reply_is_card', set: setReplyIsCard, now: replyIsCardNow },
   { id: 'brief_off', set: setBriefOff, now: briefOffNow },
-  { id: 'threads_one_matter', set: setOneMatter, now: oneMatterNow },
-  { id: 'threads_requests', set: setThreadsRequests, now: threadsRequestsNow },
   { id: 'threads_request_response', set: setRequestResponse, now: requestResponseNow },
   { id: 'threads_node_closes_finished', set: setNodeCloses, now: nodeClosesNow },
   { id: 'pure_leader', set: setPureLeaderSwitch, now: pureLeaderNow },

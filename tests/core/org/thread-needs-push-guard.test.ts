@@ -61,7 +61,7 @@ describe('a move into needs is seen (enteredNeeds)', () => {
     // A second ask merged into the needs thread: still needs, no new entry; its buzz mark is kept.
     let g = fileMessage(marked, { text: 'and the price?', via: 'chat', at: iso(45) }).file
     const b = g.threads.find((t) => t.id !== a)!.id
-    const merged = mergeThreads(g, b, a, NODE, iso(44))
+    const merged = mergeThreads(g, b, a, 'human', iso(44))
     expect(enteredNeeds(g, merged.file)).toEqual([])
     expect(merged.thread.needsBuzzedAt).toBe(iso(49))
     // The merged one buzzed: the mark moves with its messages into the other thread.

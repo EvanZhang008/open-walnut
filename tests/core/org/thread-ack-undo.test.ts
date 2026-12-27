@@ -29,10 +29,7 @@ import { updateConfig } from '../../../src/core/config-manager.js'
 import { setThreadsPopUp } from '../../../src/core/org/thread-popup-rules.js'
 import { threadCounts } from '../../../src/core/org/thread-groups.js'
 import { cardView } from '../../../src/core/org/thread-view.js'
-import { setReplyIsCard } from '../../../src/core/org/reply-is-card-switch.js'
-import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
-import { setOneMatter } from '../../../src/core/org/one-matter-switch.js'
-import { setThreadsRequests } from '../../../src/core/org/thread-requests-switch.js'
+import { storeNumbered } from '../../helpers/numbered-threads.js'
 
 const NODE = 'node-ack-undo'
 const T0 = Date.now() - 60 * 60_000
@@ -48,11 +45,11 @@ const card = (n = 2) => ({
   id: ID, title: 'Greenhouse vents', titled: true, createdAt: at(0), updatedAt: at(16), state: 'answered',
   messages: [ask(M1, 1, 'Are the vents open?', 'Both are open.'), ask(M2, 2, 'Is the heater off?', 'It is off.'), ask(M3, 3, 'Did the seedlings get water?', 'Yes, this morning.')].slice(0, n),
 })
-const inForce = (on: boolean) => { setReplyIsCard(on); setReplyTag(on); setOneMatter(on) }
 async function seed(threads: object[]): Promise<void> {
   const dir = path.join(WALNUT_HOME, 'org', 'threads')
   fs.mkdirSync(dir, { recursive: true })
   fs.writeFileSync(path.join(dir, `${NODE}.json`), JSON.stringify({ version: 1, taskId: NODE, threads }))
+  await storeNumbered(NODE)
 }
 const read = async (): Promise<OrgThread> => (await store.readThreads(NODE)).threads.find((t) => t.id === ID)!
 /** The same read under the name the cases use after a reload (a reader is served each record's time and boxes). */
@@ -81,10 +78,9 @@ const newHome = async (flags: Record<string, boolean> = {}) => {
 }
 beforeEach(async () => {
   await newHome()
-  inForce(true)
   buzzed.ids.length = 0
 })
-afterEach(() => { inForce(false); setThreadsPopUp(false); setThreadsRequests(false) })
+afterEach(() => { setThreadsPopUp(false) })
 afterAll(async () => {
   _resetThreadsBackendForTesting(undefined)
   closeThreadsDb()
@@ -259,7 +255,6 @@ describe('his Undo of the press that closed the thread', () => {
     const made = () => ({ ...card(0), updatedAt: at(13), reply: said[2], replyAt: at(13), by: NODE_BY,
       messages: [{ ...ask(M1, 1, 'Is the oil in the shed?', said[0]!), req: 1, round: 'A', readsNothing: true, answer: { text: said[0], at: at(11) },
         replies: said.map((text, i) => ({ id: `rp-a7000${i}`, name: `A${i + 1}`, at: at(11 + i), filedAt: at(11 + i), kind: 'answer', text, from: i === 2 ? 'summary' : 'answer', placed: true })) }] })
-    setThreadsRequests(true)
     const names = said.map((_, i) => ({ id: `#1 A${i + 1}`, at: at(11 + i) }))
     const acted = (t: OrgThread) => (t.messages[0] as unknown as { replies: Array<{ acted?: unknown }> }).replies.map((r) => !!r.acted)
     for (const presses of orders([0, 1, 2])) for (const undos of orders([0, 1, 2])) for (const withBoxes of [false, true]) {

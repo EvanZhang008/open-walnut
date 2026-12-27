@@ -22,15 +22,11 @@ import { CARD_STATES, readCardTags, SAID_STATE } from '../../../src/lib/card-tag
 import type { Task } from '../../../src/core/types.js'
 import { setExperimentConfigReader } from '../../../src/core/experimental-cache.js'
 import { setCardStream } from '../../../src/core/org/card-stream-switch.js'
-import { setOneMatter } from '../../../src/core/org/one-matter-switch.js'
 import { applyReplyCards } from '../../../src/core/org/reply-card.js'
 import { cardReadNow } from '../../../src/core/org/card-read-now.js'
 import { applyCloseCard, closeKey, needsKey, needsPatch } from '../../../src/core/org/reply-card-decision.js'
 import { holdCards, noteAskedEarly } from '../../../src/core/org/reply-card-held.js'
-import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
-import { setReplyIsCard } from '../../../src/core/org/reply-is-card-switch.js'
 import { requestsOf } from '../../../src/core/org/thread-requests.js'
-import { setThreadsRequests } from '../../../src/core/org/thread-requests-switch.js'
 import { _resetThreadsBackendForTesting } from '../../../src/core/org/threads-backend.js'
 import * as store from '../../../src/core/org/threads-store.js'
 
@@ -92,10 +88,10 @@ async function turn(first: (typeof FIRST)[string], state: string) {
 
 beforeEach(async () => {
   _resetThreadsBackendForTesting(false)
-  for (const set of [setReplyTag, setOneMatter, setReplyIsCard, setCardStream, setThreadsRequests]) set(true)
+  for (const set of [setCardStream]) set(true)
 })
 afterAll(async () => {
-  for (const set of [setReplyTag, setOneMatter, setReplyIsCard, setCardStream, setThreadsRequests]) set(false)
+  for (const set of [setCardStream]) set(false)
   _resetThreadsBackendForTesting(undefined)
   await fsp.rm(WALNUT_HOME, { recursive: true, force: true }).catch(() => {})
 })

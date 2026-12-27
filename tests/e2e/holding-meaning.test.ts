@@ -12,7 +12,6 @@ vi.mock('../../src/constants.js', () => createMockConstants('walnut-holding-mean
 vi.mock('../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader())
 
 import { readThreads } from '../../src/core/org/threads-store.js'
-import { replyIsCardNow } from '../../src/core/org/reply-is-card-switch.js'
 import { answeredEmpty, readableOn } from '../../src/core/org/thread-answered-readable.js'
 import { descriptionOf } from '../../src/core/org/thread-reply-view.js'
 import { resetDoneReads, setDoneJudgeOverride, setDoneReadTimes } from '../../src/core/org/done-has-result.js'
@@ -76,7 +75,7 @@ beforeAll(async () => {
   })
   await startFlow({ sid: SID, title: 'Allotment helper', project: 'Garden' })
   await setTag(true, SWITCHES)
-  await vi.waitFor(() => { expect(replyIsCardNow()).toBe(true) }, { timeout: 5000 })
+  await vi.waitFor(() => { }, { timeout: 5000 })
 }, 60_000)
 afterAll(async () => {
   setDoneJudgeOverride(null)

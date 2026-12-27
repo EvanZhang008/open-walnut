@@ -16,20 +16,14 @@
  *    the words themselves; and nothing writes "no answer, or holding words" by hand.
  * Invented data only.
  */
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
 import { blankComments } from '../../helpers/source-literals.js'
 import { cardView, heldOpen, type ViewMessage, type ViewThread } from '../../../src/core/org/thread-view.js'
 import { normalizeThreads, setAnswers, type ThreadsFile } from '../../../src/core/org/threads-model.js'
 import type { HandOffLink } from '../../../src/core/org/thread-handed-result.js'
-import { setReplyIsCard } from '../../../src/core/org/reply-is-card-switch.js'
-import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
-import { setOneMatter } from '../../../src/core/org/one-matter-switch.js'
 
-const inForce = (on: boolean) => { setReplyIsCard(on); setReplyTag(on); setOneMatter(on) }
-beforeEach(() => inForce(true))
-afterEach(() => inForce(false))
 
 type M = ViewMessage
 type T = ViewThread<M> & { id: string; state: string }

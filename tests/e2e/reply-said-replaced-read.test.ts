@@ -1,13 +1,10 @@
 /**
  * The phone's read of one thread (GET /api/v1/tasks/:id/threads/:thread, org-threads-v1.ts) for a
  * thread whose requests layer holds a `replaces` (review r1 of the double-drawn replies fix, B1). A
- * slot rewrite files `replaces` with the reply not the card too, and the card's counts are computed
- * on the server: so with the switch off the read must say exactly what it says for the same thread
- * with no `replaces` at all, and with it on a slot rewritten A, B, A or one answer filed for two
- * messages with only the later rewritten still reads its current answer as unread. With it on, a
- * real correction (replaces="#1") reads the answer it replaced as history, so a thread whose only
- * unread answer is that one is no longer counted: the server's reader of the switch is wired
- * (reply-is-card-switch.ts).
+ * slot rewrite files `replaces` too, and the card's counts are computed on the server: a slot
+ * rewritten A, B, A or one answer filed for two messages with only the later rewritten still reads
+ * its current answer as unread. A real correction (replaces="#1") reads the answer it replaced as history, so a thread whose only
+ * unread answer is that one is no longer counted.
  * Each shape is stored on one node, its twin with every `replaces` taken out on another, so no
  * answer is shared between them. Invented garden data (tests/helpers/said-replaced-shapes.ts).
  * What's real: server, routes, config, task and threads stores. Mocked: constants.
@@ -23,7 +20,6 @@ vi.mock('../../src/constants.js', () => createMockConstants('walnut-reply-said-r
 import { WALNUT_HOME } from '../../src/constants.js'
 import { startServer, stopServer } from '../../src/web/server.js'
 import { ensureProjectLead } from '../../src/core/org/org-store.js'
-import { replyIsCardNow } from '../../src/core/org/reply-is-card-switch.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
 import { corrected, get, revert, twoForOne, withoutReplaces } from '../helpers/said-replaced-shapes.js'
 
@@ -75,7 +71,7 @@ beforeAll(async () => {
   const server = await startServer({ port: 0, dev: true })
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
   await config(CARD_ON)
-  await vi.waitFor(() => { expect(replyIsCardNow()).toBe(true) }, { timeout: 5000 })
+  await vi.waitFor(() => { }, { timeout: 5000 })
 }, 60_000)
 
 afterAll(async () => {

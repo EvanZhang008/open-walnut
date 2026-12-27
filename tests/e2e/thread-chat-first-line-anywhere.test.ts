@@ -31,9 +31,6 @@ vi.mock('../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader())
 import { bus, EventNames } from '../../src/core/event-bus.js'
 import { readThreads } from '../../src/core/org/threads-store.js'
 import { threadIdNow } from '../../src/core/org/threads-model.js'
-import { replyIsCardNow } from '../../src/core/org/reply-is-card-switch.js'
-import { threadsRequestsNow } from '../../src/core/org/thread-requests-switch.js'
-import { chatFirstInForce } from '../../src/core/org/thread-one-matter.js'
 import { cliTakesAndAnswers, filedUnderNow, flow, noticeTurnEnds, opensHisChat, questionAfter, say, setTag, startFlow, stopFlow, stopHook, turnEnds } from '../helpers/reply-card-flow.js'
 
 const SID = '5e55104a-0000-4000-8000-00000000cf31'
@@ -56,7 +53,6 @@ beforeAll(async () => {
     },
   })
   await setTag(true, { threads_kept_by_walnut: true, threads_one_matter: true, threads_reply_is_card: true })
-  await vi.waitFor(() => { expect(chatFirstInForce()).toBe(true); expect(replyIsCardNow()).toBe(true) }, { timeout: 5000 })
   flow.statusAnswer = 'FOR_USER_STATE: working\nFOR_USER_NOW: Helping with the garden.'
 }, 180_000)
 afterAll(stopFlow)
@@ -93,7 +89,7 @@ describe('his follow-up joins the card the turn wrote, wherever its line stands'
   it('(d) a question answered in two pieces of one turn: both stand under that question, none under the one before', async () => {
     // state="update" and a reply kept per message: what production runs.
     await setTag(true, { threads_kept_by_walnut: true, threads_one_matter: true, threads_reply_is_card: true, threads_requests: true, threads_card_stream: true, reply_thread_line: true, reply_turn_threads: true })
-    await vi.waitFor(() => { expect(replyIsCardNow()).toBe(true); expect(threadsRequestsNow()).toBe(true) }, { timeout: 5000 })
+    await vi.waitFor(() => { }, { timeout: 5000 })
     const q = await asks('Is it too wet when it smells?')
     expect(q.id).not.toBe(compost)
     const piece = (words: string, latest: string) => `<walnut-card open="${compost}"/>\n${words}\n<walnut-card thread="${compost}" state="update" latest="${latest}"/>`

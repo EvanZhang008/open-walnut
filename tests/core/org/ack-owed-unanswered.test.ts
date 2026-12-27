@@ -8,7 +8,7 @@
  * node entry's box, the web's prediction). A plain reaction of his ("thanks") asks no answer and holds
  * nothing. The store runs on a temp home. Invented garden data.
  */
-import { describe, it, expect, beforeEach, afterEach, afterAll, vi } from 'vitest'
+import { describe, it, expect, beforeEach, afterAll, vi } from 'vitest'
 import fs from 'node:fs'
 import fsp from 'node:fs/promises'
 import path from 'node:path'
@@ -28,9 +28,7 @@ import { cardView, hasUnseenAnswer, listedForHim, threadOverdue, type ViewThread
 import { threadsDueRecheck } from '../../../src/core/org/thread-recheck.js'
 import { threadGroupOf } from '../../../src/core/org/thread-groups.js'
 import { hisWordOpen } from '../../../src/core/org/thread-ended.js'
-import { setReplyIsCard } from '../../../src/core/org/reply-is-card-switch.js'
-import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
-import { setOneMatter } from '../../../src/core/org/one-matter-switch.js'
+import { unnumbered } from '../../helpers/numbered-threads.js'
 
 const NODE = 'node-ack-owed-unanswered'
 const T0 = Date.now() - 60 * 60_000
@@ -47,7 +45,6 @@ const card = (q2 = 'And how far apart should the posts stand?') => ({
 })
 const SEEN = [{ id: 'tm-f00001', at: at(3) }]
 const view = (t: object) => cardView(t as ViewThread, new Set(), { reply: true })
-const inForce = (on: boolean) => { setReplyIsCard(on); setReplyTag(on); setOneMatter(on) }
 async function seed(threads: object[]): Promise<void> {
   const dir = path.join(WALNUT_HOME, 'org', 'threads')
   fs.mkdirSync(dir, { recursive: true })
@@ -55,11 +52,9 @@ async function seed(threads: object[]): Promise<void> {
 }
 
 beforeEach(async () => {
-  inForce(true)
   closeThreadsDb()
   await fsp.rm(WALNUT_HOME, { recursive: true, force: true })
 })
-afterEach(() => inForce(false))
 afterAll(async () => {
   _resetThreadsBackendForTesting(undefined)
   closeThreadsDb()
@@ -200,7 +195,7 @@ describe('decided again under the write lock (threads-store.ts patchThread, ackP
   const answeredQ2 = () => { const t = card(); return { ...t, messages: [t.messages[0]!, { ...t.messages[1]!, answer: { text: 'Two metres apart.', at: at(8), part: true } }] } }
 
   it('owed when read, its answer filed before the write: read only, the card stays answered for his next press', () => {
-    const r = ackPatchNow(answeredQ2(), new Set(), { ack_answers: SEEN }, plan(false), at(10), true)
+    const r = ackPatchNow(answeredQ2(), new Set(), { ack_answers: SEEN }, plan(false), at(10))
     expect(r).toEqual({ patch: { ack_answers: SEEN }, closes: false })
   })
 
@@ -276,13 +271,13 @@ describe("Walnut's own settle of an acknowledged card (thread-ack.ts settleKnown
     // A node close is still refused while his question has no answer (thread-owed.ts).
     await expect(store.patchThread(NODE, ID, { close: 'acked' }, 'agent')).rejects.toMatchObject({ code: 'no_answer' })
     // The node answers his question: the card is his to read, the answer unread.
-    const answered = { ...placed, state: 'answered', updatedAt: at(20), messages: [placed.messages[0]!, { ...placed.messages[1]!, answer: { text: 'Two metres apart.', at: at(20), part: true } }] }
+    const answered = { ...unnumbered(placed), state: 'answered', updatedAt: at(20), messages: [unnumbered(placed).messages[0]!, { ...unnumbered(placed).messages[1]!, answer: { text: 'Two metres apart.', at: at(20), part: true } }] }
     await seed([answered])
     const now = Date.parse(at(21))
     expect(listedForHim([answered as never], now).length).toBe(1)
     expect(hasUnseenAnswer(answered as never)).toBe(true)
     // He reacts on it; the node may close it.
-    await seed([{ ...answered, messages: [...answered.messages, { id: 'tm-f00003', at: at(22), text: 'thanks', via: 'chat' }] }])
+    await seed([{ ...answered, messages: [answered.messages[0]!, { ...answered.messages[1]!, readAt: at(22) }, { id: 'tm-f00003', at: at(22), text: 'thanks', via: 'chat' }] }])
     expect((await store.patchThread(NODE, ID, { close: 'acked' }, 'agent')).closed?.how).toBe('acked')
   })
 
@@ -333,13 +328,5 @@ describe("Walnut's own settle of an acknowledged card (thread-ack.ts settleKnown
     await seed([{ ...known(), ackPlaced: { to: 'working', by: 'walnut', at: at(7) }, ackDone: at(8) }])
     await expect(store.patchThread(NODE, ID, { close: 'acked' }, 'agent')).rejects.toMatchObject({ code: 'no_answer', status: 409 })
     expect((await store.readThreads(NODE)).threads[0]!.closed).toBeUndefined()
-  })
-
-  it('off: closed as before', async () => {
-    inForce(false)
-    await seed([known()])
-    const t = (await store.readThreads(NODE)).threads[0]!
-    await settleKnown([{ node: NODE, threads: [t], all: [t] }], new Map(), late())
-    expect((await store.readThreads(NODE)).threads[0]!.closed).toBeTruthy()
   })
 })

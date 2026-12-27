@@ -32,14 +32,12 @@ import * as store from '../../../src/core/org/threads-store.js'
 import type { OrgThread } from '../../../src/core/org/threads-model.js'
 import { updateConfig } from '../../../src/core/config-manager.js'
 import { setChoiceReadsRead, setHoldingAckRead, setReadsNothingRead, sharedAnswers } from '../../../src/core/org/thread-view.js'
-import { setReplyIsCard } from '../../../src/core/org/reply-is-card-switch.js'
-import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
-import { setOneMatter } from '../../../src/core/org/one-matter-switch.js'
 import { setAuditReadOverride } from '../../../src/core/org/thread-audit-call.js'
 import { withAnswerBy } from '../../../src/lib/answer-by.js'
 import { COMPACT_ASKED_MIN, compactDrawn, compactParts, partRef, undoneRecord, withoutCompact, type CompactThread, type ThreadCompact } from '../../../src/core/org/thread-compact.js'
 import { EXPERIMENTAL_FEATURES } from '../../../src/core/experimental.js'
 import { COMPACT_NEEDS, THREADS_OFF_WHY, compactNode, compactOffWhy, compactOn, compactRunCounts, undoCompact } from '../../../src/core/org/thread-compact-run.js'
+import { storeNumbered } from '../../helpers/numbered-threads.js'
 
 const NODE = 'node-compact-run'
 const MOMENT = '2026-12-01T00:00:00.000Z'
@@ -69,6 +67,7 @@ async function seed(...threads: OrgThread[]): Promise<void> {
   const dir = path.join(WALNUT_HOME, 'org', 'threads')
   await fsp.mkdir(dir, { recursive: true })
   await fsp.writeFile(path.join(dir, `${NODE}.json`), JSON.stringify({ version: 1, taskId: NODE, threads }))
+  await storeNumbered(NODE)
 }
 const stored = async (id: string): Promise<OrgThread> => (await store.readThreads(NODE)).threads.find((t) => t.id === id)!
 const view = (t: OrgThread) => t as unknown as CompactThread
@@ -106,11 +105,11 @@ beforeEach(async () => {
   await fsp.rm(WALNUT_HOME, { recursive: true, force: true })
   await fsp.mkdir(WALNUT_HOME, { recursive: true })
   await updateConfig({ experimental: ALL_ON })
-  setReplyIsCard(true); setReplyTag(true); setOneMatter(true); setReadsNothingRead(() => true); setChoiceReadsRead(() => true); setHoldingAckRead(() => MOMENT)
+  setReadsNothingRead(() => true); setChoiceReadsRead(() => true); setHoldingAckRead(() => MOMENT)
 })
 afterEach(() => {
   setAuditReadOverride('compact', null)
-  setReplyIsCard(false); setReplyTag(false); setOneMatter(false); setReadsNothingRead(() => false); setChoiceReadsRead(() => false); setHoldingAckRead(() => undefined)
+  setReadsNothingRead(() => false); setChoiceReadsRead(() => false); setHoldingAckRead(() => undefined)
 })
 afterAll(async () => {
   _resetThreadsBackendForTesting(undefined)

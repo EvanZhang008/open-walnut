@@ -40,11 +40,11 @@ import { sessionRunner } from '../../src/providers/claude-code-session.js'
 import { createSessionRecord, updateSessionRecord } from '../../src/core/session-tracker.js'
 import { syncUserStatuses, settleUserStatusSync, _dropNodeThreadsForTesting } from '../../src/core/user-status-sync.js'
 import { askThreadsNow } from '../../src/core/org/keeps-threads.js'
-import { replyTagNow, setReplyTag } from '../../src/core/org/reply-card-switch.js'
 import { readThreads, writeThreadsFor } from '../../src/core/org/threads-store.js'
 import { openThread, type OrgThread, type ThreadWriter } from '../../src/core/org/threads-model.js'
 import { askNowOnThread, askOnNeedsThread, declareTaskDecision, keepAskOnThread } from '../../src/core/org/thread-report-ask.js'
 import type { Task } from '../../src/core/types.js'
+import { threadsOnNow } from '../../src/core/org/keeps-threads.js'
 
 let base = ''
 let leadId = ''
@@ -211,7 +211,7 @@ beforeAll(async () => {
   await updateSessionRecord(LEAD_SID, { process_status: 'idle' } as never)
   const put = await fetch(`${base}/api/config`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ experimental: { ask_threads: true, threads_pop_up: true, threads_reply_tag: true, threads_one_card: true, threads_one_matter: true } }) })
   expect(put.status).toBe(200)
-  await vi.waitFor(() => expect(askThreadsNow() && replyTagNow()).toBe(true), { timeout: 5000 })
+  await vi.waitFor(() => expect(askThreadsNow() && threadsOnNow()).toBe(true), { timeout: 5000 })
 }, 120_000)
 
 afterAll(async () => {
@@ -296,9 +296,8 @@ describe("a card that asks the task's own decision while the status reads it as 
     const id = await taskWithSession('Squash beds 9', sid)
     const { request, askId } = await standingQuestion('9', id, sid, 'squash')
     // Written while the switch is off: nothing takes it at the write, as when the process ends right after it.
-    setReplyTag(false)
     let card = ''
-    try { card = await cardBy(id, `task:${id}` as ThreadWriter, '9', 'squash', question('9', 'squash')) } finally { setReplyTag(true) }
+    try { card = await cardBy(id, `task:${id}` as ThreadWriter, '9', 'squash', question('9', 'squash')) } finally { }
     expect((await stored(id, card))?.state).toBe('needs')
     expect((await getTask(id)).status_report?.ask, 'nothing took it at the write').toBeTruthy()
     // The process that starts again reads every node's Threads afresh.
@@ -352,9 +351,8 @@ describe("a card that asks the task's own decision while the status reads it as 
     expect(answered.status, message(answered)).toBe(202)
     await vi.waitFor(async () => { await derive(id); expect((await getTask(id)).user_status?.answeredFor?.by).toBe(leadId) }, { timeout: 8000 })
     const before = (await getTask(id)).status_report!
-    setReplyTag(false)
     let card = ''
-    try { card = await cardBy(id, `task:${id}` as ThreadWriter, '11', 'squash', question('11', 'squash')) } finally { setReplyTag(true) }
+    try { card = await cardBy(id, `task:${id}` as ThreadWriter, '11', 'squash', question('11', 'squash')) } finally { }
     _dropNodeThreadsForTesting()
     await deriveSettled(id)
     await takeRan(id)

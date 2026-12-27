@@ -6,7 +6,6 @@ import { WALNUT_HOME } from '../../../src/constants.js'
 import { updateConfig } from '../../../src/core/config-manager.js'
 import { prepareThreadCapture } from '../../../src/core/org/thread-capture.js'
 import { forgetBoxInput } from '../../../src/core/org/box-input-switch.js'
-import { setThreadsRequests } from '../../../src/core/org/thread-requests-switch.js'
 import type { OrgThread } from '../../../src/core/org/threads-model.js'
 import { LIVE_THREADS_FLAGS } from '../../helpers/live-threads-flags.js'
 import * as store from '../../../src/core/org/threads-store.js'
@@ -23,7 +22,6 @@ afterAll(async () => { await fsp.rm(WALNUT_HOME, { recursive: true, force: true 
 beforeEach(async () => {
   await updateConfig({ experimental: LIVE_THREADS_FLAGS } as never)
   forgetBoxInput()
-  setThreadsRequests(true)
 })
 
 let turn = 0

@@ -17,9 +17,9 @@ import { WALNUT_HOME } from '../../src/constants.js'
 import { startServer, stopServer } from '../../src/web/server.js'
 import { ensureProjectLead } from '../../src/core/org/org-store.js'
 import * as store from '../../src/core/org/threads-store.js'
-import { threadsRequestsNow } from '../../src/core/org/thread-requests-switch.js'
 import { conversationStatusNow } from '../../src/core/org/conversation-status-switch.js'
 import { requestResponseNow } from '../../src/core/org/request-response-switch.js'
+import { threadsOnNow } from '../../src/core/org/keeps-threads.js'
 
 let base = ''
 let leadId = ''
@@ -68,7 +68,7 @@ describe.each([true, false])('threads_request_response %s', (on) => {
   beforeAll(async () => {
     const put = await fetch(`${base}/api/config`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ experimental: { threads_requests: true, threads_reply_said: true, threads_conversation_status: true, threads_reply_is_card: true, threads_reply_tag: true, threads_one_matter: true, threads_card_boxes: true, threads_box_input: true, threads_ack_stays: true, threads_request_response: on } }) })
     expect(put.status).toBe(200)
-    await vi.waitFor(() => { expect([threadsRequestsNow(), conversationStatusNow(), requestResponseNow()]).toEqual([true, true, on]) }, { timeout: 5000 })
+    await vi.waitFor(() => { expect([threadsOnNow(), conversationStatusNow(), requestResponseNow()]).toEqual([true, true, on]) }, { timeout: 5000 })
   })
 
   it('a press on one of four unread replies reads that one alone, and its Undo gives it back', async () => {

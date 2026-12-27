@@ -5,9 +5,6 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { leftOpenMissing, leftSaid, leftUnsaidRefusal, leftWrite, needsLeft, nothingLeft } from '../../../src/core/org/thread-merge-left.js';
-import { setReplyIsCard } from '../../../src/core/org/reply-is-card-switch.js';
-import { setReplyTag } from '../../../src/core/org/reply-card-switch.js';
-import { setOneMatter } from '../../../src/core/org/one-matter-switch.js';
 import { setStatusReads } from '../../../src/core/org/reads-nothing.js';
 import { asStored } from '../../../src/core/org/thread-merge-keeps.js';
 import { messagesOn } from '../../helpers/numbered-threads.js';
@@ -98,7 +95,7 @@ describe('what a merge left open, when the kept card is part of another merge', 
   // 2026-12-25: it stands on a card at work, whose words are else progress, so the next merge's answer put it
   // under itself as words he had read.
   // Each reply kept by itself and read by his acts, as he runs it.
-  const inForce = (on: boolean) => { setReplyIsCard(on); setReplyTag(on); setOneMatter(on); setStatusReads(() => on); };
+  const inForce = (on: boolean) => { setStatusReads(() => on); };
   beforeAll(() => inForce(true));
   afterAll(() => inForce(false));
   const LATER = '2026-12-01T12:00:00.000Z', NOW = '2026-12-01T13:00:00.000Z';

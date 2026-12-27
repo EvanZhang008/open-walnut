@@ -20,10 +20,9 @@ vi.mock('../../src/constants.js', () => createMockConstants('walnut-reply-card-m
 vi.mock('../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader())
 
 import { readThreads } from '../../src/core/org/threads-store.js'
-import { replyIsCardNow } from '../../src/core/org/reply-is-card-switch.js'
-import { threadsRequestsNow } from '../../src/core/org/thread-requests-switch.js'
 import { CARD_TAG_NAME } from '../../src/lib/card-tag.js'
 import { chatCardPieces } from '../../src/lib/card-chat-pieces.js'
+import { threadsOnNow } from '../../src/core/org/keeps-threads.js'
 import { cardOf, cliTakes, flow, of, questionAfter, resultEnds, say, setTag, startFlow, stopFlow, stopHook, streamMessage, turnEnds } from '../helpers/reply-card-flow.js'
 
 const SID = '5e55104a-0000-4000-8000-0000000f0d31'
@@ -38,7 +37,7 @@ describe('a merge line beside an answered line of the same thread, in one messag
   beforeAll(async () => {
     await startFlow({ sid: SID, title: 'Vegetable garden helper', project: 'Garden' })
     await setTag(true, FLAGS)
-    await vi.waitFor(() => { expect(threadsRequestsNow() && replyIsCardNow()).toBe(true) }, { timeout: 5000 })
+    await vi.waitFor(() => { expect(threadsOnNow()).toBe(true) }, { timeout: 5000 })
     await say('Did the seed order go out?')
     const rows = await cliTakes()
     seeds = await cardOf(rows[0])

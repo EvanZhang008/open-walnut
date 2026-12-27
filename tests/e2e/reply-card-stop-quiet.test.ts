@@ -1,7 +1,6 @@
 /**
- * With threads_reply_tag on, the Stop hook sends no turn back to tidy threads, and what it used to
- * ask is asked in the status question after the turn (src/core/org/thread-summary-stop.ts,
- * src/core/org/threads-kept.ts linesAreCards, src/core/sessions/status-thread-question.ts).
+ * The Stop hook sends no turn back to tidy threads, and what it used to
+ * ask is asked in the status question after the turn (src/core/sessions/status-thread-question.ts).
  *
  * 2026-11-25, a live session with three answered threads: his message on a new subject made the
  * Stop hook send the turn back ("the user wrote to you after these answers ... thread_update
@@ -11,9 +10,8 @@
  * The same real turn end as tests/e2e/reply-card-real-flow.test.ts (tests/helpers/reply-card-flow.ts),
  * and the session's Stop hook as its CLI calls it. Three answered threads, then his message on a
  * new subject: the hook holds nothing (a missing line still goes back, alone and in the line's own
- * words), and the status question of that turn asks whether he reacted to the earlier answers,
- * with threads_kept_by_walnut on and off; its answer marks the one he reacted to known. With the tag off the hook names
- * only his message that has no reply on its thread.
+ * words), and the status question of that turn asks whether he reacted to the earlier answers;
+ * its answer marks the one he reacted to known.
  * The checks are listed in tests/core/org/stop-checks-guard.test.ts.
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'

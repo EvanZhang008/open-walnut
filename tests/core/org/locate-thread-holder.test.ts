@@ -59,7 +59,7 @@ for (const db of [false, true]) {
       const moved = await ask(plot(2), 'Should the rhubarb be split this year?')
       await store.moveThread({ from: { task: plot(2), title: 'Plot 2' }, to: { task: plot(6), title: 'Plot 6' }, threadId: moved.thread.id, by: 'human', kind: 'hand', owners: plot(6) })
       const closed = await ask(plot(5), 'Is the water butt full?')
-      await store.patchThread(plot(5), closed.thread.id, { close: 'acked' }, 'human')
+      await store.patchThread(plot(5), closed.thread.id, { close: 'dropped' }, 'human')
       const into = await ask(plot(8), 'Order the netting')
       const from = await ask(plot(8), 'Book the manure delivery')
       await store.mergeThread(plot(8), from.thread.id, into.thread.id, 'human')

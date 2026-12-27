@@ -30,9 +30,6 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { cardView, exchangesOf, hasNodeWords, listedForHim, setChoiceReadsRead, setHoldingAckRead, setReadsNothingRead, unreadReplyOf, type ViewMessage, type ViewThread } from '../../src/core/org/thread-view'
 import { READ_REASONS, THREAD_GROUPS, drawnGroups, groupThreads, drawDoneGroup, threadGroupWhy, type ThreadGroup } from '../../src/core/org/thread-groups'
-import { setReplyIsCard } from '../../src/core/org/reply-is-card-switch'
-import { setReplyTag } from '../../src/core/org/reply-card-switch'
-import { setOneMatter } from '../../src/core/org/one-matter-switch'
 import { BOX_KINDS, boxFootOf, boxesOfCard, type BoxKind, type CardBoxes } from '../../web/src/components/org/thread-card-boxes-model'
 import { BOX_INPUT, compactCountsOf, compactLineOf, earlierNew, readByCard } from '../../web/src/components/org/thread-card-boxes-model'
 import { liveBoxes as markLive, liveRowsThread } from '../../web/src/components/org/card-live-thread'
@@ -48,8 +45,8 @@ import { ANSWERS, MOMENT, NOW, T0, T1, T2, shapes, type T } from './thread-shape
 const ROOT = path.resolve(__dirname, '../..')
 const GATES = { replyCard: true, asked: false, held: false, known: false, needs: false, choice: false, letter: false }
 
-beforeAll(() => { setReplyIsCard(true); setReplyTag(true); setOneMatter(true); setReadsNothingRead(() => true); setChoiceReadsRead(() => true); setHoldingAckRead(() => MOMENT) })
-afterAll(() => { setReplyIsCard(false); setReplyTag(false); setOneMatter(false); setReadsNothingRead(() => false); setChoiceReadsRead(() => false); setHoldingAckRead(() => undefined); drawDoneGroup(false) })
+beforeAll(() => { setReadsNothingRead(() => true); setChoiceReadsRead(() => true); setHoldingAckRead(() => MOMENT) })
+afterAll(() => { setReadsNothingRead(() => false); setChoiceReadsRead(() => false); setHoldingAckRead(() => undefined); drawDoneGroup(false) })
 
 /** What each box kind offers while it holds words of the node he has not read. */
 const KIND_CASES: Record<BoxKind, string> = {

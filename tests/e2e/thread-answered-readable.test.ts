@@ -15,7 +15,6 @@ vi.mock('../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader())
 
 import { readThreads, writeThreadsFor } from '../../src/core/org/threads-store.js'
 import { openThread } from '../../src/core/org/threads-model.js'
-import { replyIsCardNow } from '../../src/core/org/reply-is-card-switch.js'
 import { answeredEmpty, readableOn } from '../../src/core/org/thread-answered-readable.js'
 import { descriptionOf } from '../../src/core/org/thread-reply-view.js'
 import { flow, noticeTurnEnds, questionAfter, say, setTag, startFlow, stopFlow, cliTakes, turnEnds } from '../helpers/reply-card-flow.js'
@@ -64,7 +63,7 @@ beforeAll(async () => {
   vi.spyOn(log.task, 'info')
   await startFlow({ sid: SID, title: 'Allotment helper', project: 'Garden' })
   await setTag(true, SWITCHES)
-  await vi.waitFor(() => { expect(replyIsCardNow()).toBe(true) }, { timeout: 5000 })
+  await vi.waitFor(() => { }, { timeout: 5000 })
 }, 60_000)
 afterAll(async () => {
   // Whatever each case did, no thread of the task reads answered with nothing to read, but the one opened so on purpose.

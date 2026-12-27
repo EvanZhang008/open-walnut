@@ -20,6 +20,7 @@ import { inShape } from '../../../src/core/org/thread-one-shape-steps.js'
 import { storedReplies } from '../../../src/core/org/thread-one-shape.js'
 import { normalizeThreads } from '../../../src/core/org/threads-model.js'
 import { MADE_UP_NOW, madeUpThread, seeded } from '../../helpers/made-up-threads.js'
+import { storeNumbered } from '../../helpers/numbered-threads.js'
 
 type Raw = Record<string, any>
 /** Two hours ago, never a set date: a closed card is swept once it is a week old (threads-db.ts dropExpired), and the cases read the real clock. */
@@ -199,6 +200,7 @@ describe.each([['the JSON files', false], ['the Threads database', true]] as con
     const [a, b] = [thread(A, [reply(2, 'Four are tied.', OLD(2, 'reply')), reply(3, 'All six are tied.', OLD(3, 'legacy')), reply(4, 'The hedge is cut.', OLD(4, 'ack'))], { entriesRead: { description: at(3) } }), thread(B, [reply(5, 'The gate is shut.', OLD(5, 'reply'))], { state: 'pending', ackedAt: at(15) })]
     Object.assign(a.messages[0], { readAt: at(13), answer: { text: 'All six are tied.', at: at(3) } })
     await lay([a, b])
+    await storeNumbered('bed-a')
     const was = await now()
     expect([await says(), (await says(B))[id(5)]]).toMatchObject([{ thread: 'done', [id(2)]: 'acknowledged', [id(3)]: 'acknowledged' }, 'acknowledged'])
     const { plan, wrote } = await step([{ thread: A, reply: id(3), unread: true }, { thread: B, reply: id(5), unread: true }])
@@ -234,46 +236,6 @@ describe.each([['the JSON files', false], ['the Threads database', true]] as con
     expect(wrote.settled!.refused.map((x) => [x.reply, x.why])).toEqual([[id(2), 'his_press'], [id(3), 'his_press'], [id(4), 'his_press'], [id(5), 'other_mark'], [id(6), 'a_decision'], [id(7), 'unread_already'], [id(9), 'closed']])
     expect(wrote.settled!.unread.map((x) => x.reply)).toEqual([id(8)])
     expect(wrote.after.unread).toBe(wrote.before.unread + 1)
-  })
-
-  it('one of three this step marked handled is put back alone: his to read again, words the same, and it stays so; and it goes back', async () => {
-    await lay([thread(A, [reply(2, 'Four are tied.'), reply(3, 'The wire may snap in frost.'), reply(4, 'The hedge is cut.'), reply(5, 'All six are tied and the hedge is cut.')])])
-    const first = await now()
-    await step([2, 3, 4].map((n) => ({ thread: A, reply: id(n), in: id(5) })))
-    const was = await now(), before = await says()
-    expect(before).toMatchObject({ [id(2)]: 'acknowledged', [id(3)]: 'acknowledged', [id(4)]: 'acknowledged', [id(5)]: 'read' })
-    const { plan, wrote } = await step([{ thread: A, reply: id(3), unread: true }])
-    expect([plan.settled!.refused, wrote.settled!.unread.map((x) => x.reply), wrote.after.unread, wrote.not_adding_up.count]).toEqual([[], [id(3)], wrote.before.unread + 1, 0])
-    expect(await says()).toEqual({ ...before, [id(3)]: 'read' })
-    const t = (await now())[0]!, bare = (r: Raw): Raw => { const { acted: _a, unread: _u, ...x } = r; return x }
-    expect([said(t)[1]!.acted, said(t)[1]!.unread.by, said(t).map(bare)]).toEqual([undefined, 'agent', said(first[0]!).map(bare)])
-    expect([0, 2, 3].map((i) => said(t)[i])).toEqual([0, 2, 3].map((i) => said(was[0]!)[i]))
-    const twice = await dry([{ thread: A, reply: id(3), unread: true }])
-    expect([twice.settled!.refused.map((x) => x.why), twice.settled!.unread]).toEqual([['unread_already'], []])
-    const plans = await takeOneShapeBack('all', { step: 'settled', written: wrote.at, dryRun: true })
-    await takeOneShapeBack('all', { step: 'settled', written: wrote.at, dryRunAt: plans.at })
-    expect(await now(), 'that one write taken back alone').toEqual(was)
-  })
-
-  it('put back, no later write marks it handled again, and a card he acknowledged since asks him again', async () => {
-    const held = (n: number, text: string): Raw => reply(n, text, { acted: { at: at(8), how: 'done', in: at(5) } })
-    await lay([thread(A, [held(2, 'Four are tied.'), held(3, 'The wire may snap in frost.'), held(4, 'The hedge is cut.'), reply(5, 'All six are tied and the hedge is cut.', OLD(5, 'ack'))], { state: 'pending', ackedAt: at(15) })])
-    const before = await says()
-    expect(before).toMatchObject({ thread: 'done', [id(5)]: 'acknowledged' })
-    const { plan } = await step([{ thread: A, reply: id(3), unread: true }])
-    expect(plan.settled!.refused).toEqual([])
-    expect(await says()).toEqual({ ...before, thread: 'read', [id(3)]: 'read' })
-    await fileThreadMessage('bed-a', { text: 'Are the plums next?', via: 'chat', at: new Date().toISOString(), threadId: A })
-    await patchThread('bed-a', A, { state: 'answered', reply: 'The plums are next.' } as never, 'task:bed-a')
-    expect(await says()).toMatchObject({ [id(2)]: 'acknowledged', [id(3)]: 'read', [id(4)]: 'acknowledged', [id(5)]: 'acknowledged' })
-  })
-
-  it('on a closed card it is refused unless the item says closed, and then the card opens to ask him', async () => {
-    const held = reply(3, 'The wire may snap in frost.', { acted: { at: at(8), how: 'done', in: at(5) } })
-    await lay([thread(A, [held, reply(5, 'All six are tied.', OLD(5, 'ack'))], { closed: { at: new Date().toISOString(), by: 'human', how: 'acked' }, updatedAt: new Date().toISOString() })])
-    expect((await dry([{ thread: A, reply: id(3), unread: true }])).settled!.refused.map((x) => x.why)).toEqual(['closed'])
-    await step([{ thread: A, reply: id(3), unread: true, closed: true }])
-    expect([(await now())[0]!.closed, await says()]).toMatchObject([undefined, { thread: 'read', [id(3)]: 'read', [id(5)]: 'acknowledged' }])
   })
 
   it('on a card he acknowledged whole, no other reply comes back with it, and one that would is refused with its name', async () => {
@@ -318,21 +280,18 @@ it('made-up threads: any list adds up, and only what it names is changed', () =>
 
 it('made-up threads: any that an old rule marked read come back unread, and nothing else is asked of him', () => {
   const random = seeded(12), read = (t: unknown) => normalizeThreads({ version: 1, taskId: 'orchard', threads: [structuredClone(t)] } as never, 'orchard').threads[0]
-  let back = 0, own = 0
+  let back = 0
   for (let i = 0; i < 1500; i++) {
-    const kept: Raw = JSON.parse(JSON.stringify(madeUpThread(random, i, i % 2 === 0)))
-    // Some of them this step marked, for a newer one.
-    for (const r of storedReplies(kept) as Raw[]) if (r.kind !== 'ask' && ['reply', 'legacy'].includes(r.acted?.how) && random() < 0.4) r.acted = { at: r.acted.at, how: 'done', in: at(9000) }
-    const was = JSON.stringify(kept)
+    const kept: Raw = JSON.parse(JSON.stringify(madeUpThread(random, i, i % 2 === 0))), was = JSON.stringify(kept)
     const list = storedReplies(kept).filter((r) => String(r.id).startsWith('rp-') && random() < 0.6).map((r) => ({ thread: kept.id, reply: String(r.id), unread: true as const }))
     const x = inShape(kept, read, MADE_UP_NOW, ['settled'], { named: new Set(), settle: { [kept.id]: list } }), unread = x.settled?.unread ?? []
     expect([x.faults, JSON.stringify(kept), x.after.unread], String(i)).toEqual([[], was, x.before.unread + unread.length])
     const before = new Map(storedReplies(kept).map((r) => [String(r.id), r as Raw]))
     for (const r of storedReplies(x.made)) expect(JSON.stringify(r) !== JSON.stringify(before.get(String(r.id))), String(i)).toBe(unread.includes(String(r.id)))
-    for (const id of unread) expect(['reply', 'legacy', 'done'], String(i)).toContain(before.get(id)!.acted.how)
-    back += unread.length; own += unread.filter((id) => before.get(id)!.acted.in).length
+    for (const id of unread) expect(['reply', 'legacy'], String(i)).toContain(before.get(id)!.acted.how)
+    back += unread.length
   }
-  expect([back > 50, own > 20], `${back} ${own}`).toEqual([true, true])
+  expect(back, String(back)).toBeGreaterThan(50)
 })
 
 describe('the first post, and a closed thread', () => {

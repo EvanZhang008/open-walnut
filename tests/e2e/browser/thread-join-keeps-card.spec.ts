@@ -14,14 +14,12 @@ import { loadHome, seedColumns } from './draft-helpers'
 import { isolateUiPrefs } from './todo-panel-helpers'
 import { startProofVideo } from './proof-video'
 import { nodeSays } from './thread-reply-card-helpers'
-import { HELD_CHAT, holdServerFlags, type RestoreServerFlags } from './server-flags'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
 const PROJECT = `Join ${STAMP}`
 const made: string[] = []
 const ids = { task: '', sid: '', thread: '' }
-let releaseServer: RestoreServerFlags | undefined
 
 test.describe.configure({ mode: 'serial' })
 test.setTimeout(240_000)
@@ -36,8 +34,7 @@ async function post<T>(request: APIRequestContext, url: string, data: unknown): 
 test.beforeAll(async ({ request }) => {
   test.setTimeout(300_000)
   if (TEST_PORT === 3456) throw new Error('These checks write tasks and threads: run them on a test server, never production')
-  const { fixtureRoot, walnutHome } = await discoverBrowserFixture(TEST_PORT)
-  releaseServer = await holdServerFlags(request, walnutHome, HELD_CHAT)
+  const { fixtureRoot } = await discoverBrowserFixture(TEST_PORT)
   const { task } = await post<{ task: { id: string } }>(request, '/api/tasks', { title: `Error chart ${STAMP}`, project: PROJECT, source: 'local' })
   made.push(task.id)
   ids.task = task.id
@@ -48,7 +45,6 @@ test.beforeAll(async ({ request }) => {
 })
 
 test.afterAll(async ({ request }) => {
-  await releaseServer?.(request)
   for (const id of [...made].reverse()) {
     const t = (await (await request.get(`/api/tasks/${id}`)).json()).task as { session_id?: string } | undefined
     if (t?.session_id) await request.post(`/api/v1/sessions/${t.session_id}/terminate`, { data: { force: true } })

@@ -27,7 +27,6 @@ import { WALNUT_HOME } from '../../../src/constants.js'
 import { closeThreadsDb } from '../../../src/core/org/threads-db.js'
 import { _resetThreadsBackendForTesting } from '../../../src/core/org/threads-backend.js'
 import * as store from '../../../src/core/org/threads-store.js'
-import { setThreadsRequests } from '../../../src/core/org/thread-requests-switch.js'
 import { setThreadsLayers } from '../../../src/core/org/thread-layers-switch.js'
 import { _forgetNumberMarks } from '../../../src/core/org/thread-numbers.js'
 import { answerMark, requestsOf } from '../../../src/core/org/thread-requests.js'
@@ -147,7 +146,6 @@ function filingCallers(): string[] {
 }
 
 afterAll(async () => {
-  setThreadsRequests(false)
   setThreadsLayers(false)
   _resetThreadsBackendForTesting(undefined)
   closeThreadsDb()
@@ -167,7 +165,6 @@ describe('his words elsewhere on the thread leave the decision waiting on him', 
     await fsp.mkdir(WALNUT_HOME, { recursive: true })
     _resetThreadsBackendForTesting(false)
     _forgetNumberMarks()
-    setThreadsRequests(true)
     setThreadsLayers(true)
     await seed()
   })

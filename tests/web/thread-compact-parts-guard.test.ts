@@ -15,9 +15,6 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
 import { cardView, setChoiceReadsRead, setHoldingAckRead, setReadsNothingRead } from '../../src/core/org/thread-view'
-import { setReplyIsCard } from '../../src/core/org/reply-is-card-switch'
-import { setReplyTag } from '../../src/core/org/reply-card-switch'
-import { setOneMatter } from '../../src/core/org/one-matter-switch'
 import { boxesOfCard, type CardBoxes } from '../../web/src/components/org/thread-card-boxes-model'
 import { boxesAckAll } from '../../web/src/components/org/thread-card-ack'
 import * as coreBoxes from '../../src/core/org/thread-card-boxes'
@@ -27,8 +24,8 @@ import { MOMENT, NOW, shapes, type T } from './thread-shapes'
 
 const ROOT = path.resolve(__dirname, '../..')
 
-beforeAll(() => { setReplyIsCard(true); setReplyTag(true); setOneMatter(true); setReadsNothingRead(() => true); setChoiceReadsRead(() => true); setHoldingAckRead(() => MOMENT) })
-afterAll(() => { setReplyIsCard(false); setReplyTag(false); setOneMatter(false); setReadsNothingRead(() => false); setChoiceReadsRead(() => false); setHoldingAckRead(() => undefined) })
+beforeAll(() => { setReadsNothingRead(() => true); setChoiceReadsRead(() => true); setHoldingAckRead(() => MOMENT) })
+afterAll(() => { setReadsNothingRead(() => false); setChoiceReadsRead(() => false); setHoldingAckRead(() => undefined) })
 
 /** The card's boxes as the page builds them: a card that waits on his decision has its decision box. */
 const pageBoxes = (t: T): CardBoxes => boxesOfCard(t as never, cardView(t, new Set(), { reply: true }), new Set(), t.state === 'needs', NOW)

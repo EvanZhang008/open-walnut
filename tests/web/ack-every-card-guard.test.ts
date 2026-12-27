@@ -19,9 +19,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import fs from 'node:fs'
 import { cardView, unreadReplyAbove, setChoiceReadsRead, setHoldingAckRead, setReadsNothingRead, unreadReplyOf, type ViewMessage, type ViewThread } from '../../src/core/org/thread-view'
-import { setReplyIsCard } from '../../src/core/org/reply-is-card-switch'
-import { setReplyTag } from '../../src/core/org/reply-card-switch'
-import { setOneMatter } from '../../src/core/org/one-matter-switch'
 import { boxesOfCard, BOX_KINDS, type BoxKind, type CardBoxes } from '../../web/src/components/org/thread-card-boxes-model'
 import { cardAckDrawn, cardAckPatch, cardDrawn, entryAckDrawn, everyBoxAck, everyCardAckSeen, holdAckDrawn, unreadDrawn } from '../../web/src/components/org/thread-card-ack'
 import { entryAcks, showsAcknowledge } from '../../web/src/components/org/thread-card-actions'
@@ -46,8 +43,8 @@ const ANSWERS: Record<string, ViewMessage['answer']> = {
 const STATES = ['new', 'pending', 'working', 'answered', 'needs'] as const
 type T = ViewThread & { id: string; title: string; state: string; createdAt: string; updatedAt: string; closed?: { how: string; at: string; by: string; why?: string } }
 
-beforeAll(() => { setReplyIsCard(true); setReplyTag(true); setOneMatter(true); setReadsNothingRead(() => true); setChoiceReadsRead(() => true) })
-afterAll(() => { setReplyIsCard(false); setReplyTag(false); setOneMatter(false); setReadsNothingRead(() => false); setChoiceReadsRead(() => false); setHoldingAckRead(() => undefined); setAckEveryCard(() => false) })
+beforeAll(() => { setReadsNothingRead(() => true); setChoiceReadsRead(() => true) })
+afterAll(() => { setReadsNothingRead(() => false); setChoiceReadsRead(() => false); setHoldingAckRead(() => undefined); setAckEveryCard(() => false) })
 
 function shapes(): Array<{ name: string; t: T }> {
   const out: Array<{ name: string; t: T }> = []

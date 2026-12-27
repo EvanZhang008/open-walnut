@@ -87,7 +87,6 @@ const { initComposerCaretKeep } = await import('../../web/src/utils/composer-car
 const { ThreadItem } = await import('../../web/src/components/org/OrgThreads')
 const { BOX_KINDS } = await import('../../web/src/components/org/thread-card-boxes-model')
 const { MESSAGE_STATUSES5, status5Of } = await import('../../src/core/org/thread-status5')
-const { REPLY_IS_CARD_NEEDS } = await import('../../src/core/org/thread-reply-view')
 const { boxReplyDraftKey, cardDraftKey } = await import('../../web/src/components/org/thread-box-draft')
 const { noteBegun } = await import('../../web/src/components/org/words-begun')
 const { draftKeysChanged, readDraft, readDraftJson, writeDraft, writeDraftJson } = await import('../../web/src/utils/drafts')
@@ -105,7 +104,7 @@ beforeEach(() => {
   server.takes = ['thread-box-v1', 'thread-box-below-v1']
   _forgetServerSends()
   localStorage.clear()
-  Object.assign(flags, Object.fromEntries(REPLY_IS_CARD_NEEDS.map((k) => [k, true])), { threads_reply_is_card: true, threads_card_boxes: true, threads_box_input: true, threads_one_card: true, threads_conversation_status: true, threads_requests: true })
+  Object.assign(flags, { threads: true }, { threads_reply_is_card: true, threads_card_boxes: true, threads_box_input: true, threads_one_card: true, threads_conversation_status: true, threads_requests: true })
 })
 const clear = async () => {
   if (root) { await act(async () => { root!.unmount() }); root = null }

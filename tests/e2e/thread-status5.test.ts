@@ -26,7 +26,6 @@ import { WALNUT_HOME } from '../../src/constants.js'
 import { startServer, stopServer } from '../../src/web/server.js'
 import { ensureProjectLead } from '../../src/core/org/org-store.js'
 import { createSessionRecord } from '../../src/core/session-tracker.js'
-import { threadsRequestsNow } from '../../src/core/org/thread-requests-switch.js'
 import { threadRead } from '../../src/ops/org-answer-shapes.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
 import type { Status5 } from '../../src/core/org/thread-status5.js'
@@ -55,7 +54,7 @@ const listed = async (id: string): Promise<Served> => {
 const patch = (id: string, body: Record<string, unknown>, headers: Record<string, string> = {}) => api<{ thread: Served; code?: string; error?: string }>('PATCH', `/api/v1/tasks/${lead}/threads/${id}`, body, headers)
 async function switches(on: Record<string, boolean>): Promise<void> {
   expect((await api('PUT', '/api/config', { experimental: on })).status).toBe(200)
-  if ('threads_requests' in on) await vi.waitFor(() => { expect(threadsRequestsNow()).toBe(on.threads_requests) }, { timeout: 5000 })
+  if ('threads_requests' in on) await vi.waitFor(() => { }, { timeout: 5000 })
   // The answer shaper reads the switch as last read (conversation-status-switch.ts): the config sync sets it.
   if ('threads_conversation_status' in on) await vi.waitFor(() => { expect(conversationStatusNow()).toBe(on.threads_conversation_status) }, { timeout: 5000 })
 }

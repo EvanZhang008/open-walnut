@@ -11,16 +11,12 @@ import { byMessage, partAnswers } from '../../../src/core/org/reply-part-answers
 import { resetReadMarks } from '../../../src/core/org/reply-turn-read.js'
 import { readCardTags } from '../../../src/lib/card-tag.js'
 import { emptyThreads, fileMessage, setAnswers, updateThread, type OrgThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
-import { setReplyIsCard } from '../../../src/core/org/reply-is-card-switch.js'
-import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
-import { setOneMatter } from '../../../src/core/org/one-matter-switch.js'
 import { waitsForAnswer } from '../../../src/core/org/thread-answer-facts.js'
 import { resultSinceIds, stillWaits, toldWaits, withResultSince } from '../../../src/core/org/still-waits.js'
 
 const at = (min: number) => new Date(Date.UTC(2026, 11, 3, 9, min)).toISOString()
 const BY = 'task:lead-1' as const
-const inForce = (on: boolean) => { setReplyIsCard(on); setReplyTag(on); setOneMatter(on) }
-afterEach(() => { inForce(false); resetReadMarks() })
+afterEach(() => { resetReadMarks() })
 const fileParts = (f: ThreadsFile, reply: string, turn: { after?: string; upTo: string }) =>
   setAnswers(f, byMessage(partAnswers(f, readCardTags(reply, { reply: true }).cards, () => true, turn, turn.upTo), { sid: 'S1', host: '__local__' })).file
 const thread = (f: ThreadsFile, id: string): OrgThread => f.threads.find((t) => t.id === id)!
@@ -29,7 +25,6 @@ const RESULT = 'The fence is 1.2 metres of welded mesh, posts every two metres.'
 
 /** q1 "how tall should the fence be?" held by a working line, written through the card-line path. */
 function held(): { f: ThreadsFile; id: string } {
-  inForce(true)
   const f = fileMessage(emptyThreads('lead-1'), { text: 'how tall should the fence be?', via: 'chat', sid: 'S1', at: at(1) }).file
   const id = f.threads[0]!.id
   return { f: fileParts(f, `${HOLD}\n<walnut-card thread="${id}" state="working"/>`, { after: at(0), upTo: at(2) }), id }

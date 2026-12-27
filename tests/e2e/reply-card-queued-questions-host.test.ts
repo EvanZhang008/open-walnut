@@ -27,7 +27,6 @@ vi.mock('../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader())
 // The host's folder is there (its own check runs on the host, which is faked here).
 vi.mock('../../src/providers/session-folder-prep.js', async (orig) => ({ ...(await orig<typeof import('../../src/providers/session-folder-prep.js')>()), prepareHostSessionFolder: async () => ({ ok: true }) }))
 
-import { replyIsCardNow } from '../../src/core/org/reply-is-card-switch.js'
 import { bus, EventNames } from '../../src/core/event-bus.js'
 import { cardsWritten } from '../../src/core/sessions/status-thread-carded.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
@@ -134,7 +133,7 @@ let stop: () => void = () => {}
 beforeAll(async () => {
   await startFlow({ sid: SID, title: 'Bakery helper', project: 'Bakery' })
   await setTag(true, { threads_kept_by_walnut: true, threads_one_matter: true, threads_reply_is_card: true })
-  await vi.waitFor(() => { expect(replyIsCardNow()).toBe(true) }, { timeout: 5000 })
+  await vi.waitFor(() => { }, { timeout: 5000 })
   // The leader side's own start (session-channel/leader-boot.ts) and the host's report naming the capability.
   stop = startHostHeldLines()
   noteHostReportsLines(HOST, true)

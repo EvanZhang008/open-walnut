@@ -6,9 +6,6 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { cardView, setReadsNothingRead, type ViewMessage, type ViewThread } from '../../src/core/org/thread-view'
-import { setReplyIsCard } from '../../src/core/org/reply-is-card-switch'
-import { setReplyTag } from '../../src/core/org/reply-card-switch'
-import { setOneMatter } from '../../src/core/org/one-matter-switch'
 import { ackAnswersOn } from '../../src/core/org/thread-answer-ack'
 import { boxesOfCard, readByCard } from '../../web/src/components/org/thread-card-boxes-model'
 import { ACK_ALL_MIN, ackAnswersPatch, ackRepliesLabel, boxesAckAll } from '../../web/src/components/org/thread-card-ack'
@@ -26,8 +23,8 @@ const boxesOf = (t: T, decision = false) => boxesOfCard(t, cardView(t, new Set()
 /** `n` unread answers, oldest first. */
 const unread = (n: number): M[] => Array.from({ length: n }, (_, i) => msg(`tm-00a${i + 1}`, 60 - i * 10, `Question ${i + 1} about the pear trees?`, `Answer ${i + 1}: prune in February.`))
 
-beforeAll(() => { setReplyIsCard(true); setReplyTag(true); setOneMatter(true); setReadsNothingRead(() => true) })
-afterAll(() => { setReplyIsCard(false); setReplyTag(false); setOneMatter(false); setReadsNothingRead(() => false) })
+beforeAll(() => { setReadsNothingRead(() => true) })
+afterAll(() => { setReadsNothingRead(() => false) })
 
 describe('the count and the gate of "Acknowledge n replies"', () => {
   for (const n of [0, 1, 2, 5]) {

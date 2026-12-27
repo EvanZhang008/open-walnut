@@ -9,17 +9,15 @@
  *    (2026-12-13: a long-lived task's status writes brought an answered question back again and again).
  * Threads are built through the real writers (updateThread, setAnswers). Invented garden data.
  */
-import { afterEach, describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { answeredSince, heldOwed, owedAnswer, owesNothingSince } from '../../../src/core/org/answered-since.js'
 import { threadWordsOf } from '../../../src/core/sessions/user-asks-threads.js'
 import { REPLY_DUE_MS, threadOverdue } from '../../../src/core/org/thread-view.js'
 import { threadRecheckBody, threadsDueRecheck } from '../../../src/core/org/thread-recheck.js'
 import { emptyThreads, updateThread, type OrgThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
 import { setAnswers } from '../../../src/core/org/thread-answer-write.js'
-import { setThreadsKept } from '../../../src/core/org/threads-kept.js'
 import { resultDue } from '../../../src/core/sessions/status-thread-pick.js'
 
-afterEach(() => setThreadsKept(false))
 
 const day = (h: number, m: number, s = 0) => new Date(Date.UTC(2026, 2, 14, h, m, s)).toISOString()
 const ms = (iso: string) => Date.parse(iso)

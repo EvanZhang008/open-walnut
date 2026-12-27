@@ -6,7 +6,7 @@
  * and the node's reply clock runs from the held question's time. With the switch off nothing
  * changes. The store runs on a temp home. Invented garden data.
  */
-import { describe, it, expect, beforeEach, afterEach, afterAll, vi } from 'vitest'
+import { describe, it, expect, beforeEach, afterAll, vi } from 'vitest'
 import fs from 'node:fs'
 import fsp from 'node:fs/promises'
 import path from 'node:path'
@@ -21,9 +21,6 @@ import * as store from '../../../src/core/org/threads-store.js'
 import { ackAnswersOn, ackLeavesOwed } from '../../../src/core/org/thread-answer-ack.js'
 import { threadOverdue, REPLY_DUE_MS } from '../../../src/core/org/thread-view.js'
 import { threadRecheckBody, threadsDueRecheck } from '../../../src/core/org/thread-recheck.js'
-import { setReplyIsCard } from '../../../src/core/org/reply-is-card-switch.js'
-import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
-import { setOneMatter } from '../../../src/core/org/one-matter-switch.js'
 
 const NODE = 'node-held-owed'
 const T0 = Date.now() - 60 * 60_000
@@ -40,7 +37,6 @@ const caseS = (state = 'answered') => ({
 })
 const PLAIN = () => ({ ...caseS(), messages: caseS().messages.map((m) => ({ ...m, answer: { text: m.answer.text, at: m.answer.at } })) })
 
-const inForce = (on: boolean) => { setReplyIsCard(on); setReplyTag(on); setOneMatter(on) }
 async function seed(threads: object[]): Promise<void> {
   const dir = path.join(WALNUT_HOME, 'org', 'threads')
   fs.mkdirSync(dir, { recursive: true })
@@ -51,7 +47,6 @@ beforeEach(async () => {
   closeThreadsDb()
   await fsp.rm(WALNUT_HOME, { recursive: true, force: true })
 })
-afterEach(() => inForce(false))
 afterAll(async () => {
   _resetThreadsBackendForTesting(undefined)
   closeThreadsDb()
@@ -60,7 +55,6 @@ afterAll(async () => {
 
 describe('his Acknowledge leaves only the owed question: the card is worked on again', () => {
   it('Acknowledge of the card (close: acked): the answer is read, nothing closes, the state is working', async () => {
-    inForce(true)
     await seed([caseS()])
     const t = await store.patchThread(NODE, ID, { close: 'acked' }, 'human')
     expect(t.closed).toBeUndefined()
@@ -70,7 +64,6 @@ describe('his Acknowledge leaves only the owed question: the card is worked on a
   })
 
   it('Acknowledge all (ack_answers): the same write sets working', async () => {
-    inForce(true)
     await seed([caseS()])
     const t = await store.patchThread(NODE, ID, { ack_answers: [{ id: 'tm-b00002', at: at(3) }] }, 'human')
     expect(t.state).toBe('working')
@@ -78,7 +71,6 @@ describe('his Acknowledge leaves only the owed question: the card is worked on a
   })
 
   it('a done card (answered with a done line) goes back to working too, its done line gone', async () => {
-    inForce(true)
     await seed([{ ...caseS(), doneAt: at(12) }])
     const t = await store.patchThread(NODE, ID, { close: 'acked' }, 'human')
     expect(t.state).toBe('working')
@@ -86,7 +78,6 @@ describe('his Acknowledge leaves only the owed question: the card is worked on a
   })
 
   it('an answer still unread on it keeps the state', async () => {
-    inForce(true)
     const three = caseS()
     three.messages.push({ id: 'tm-b00003', at: at(2), text: 'And the washers?', via: 'chat', answer: { text: 'Those too.', at: at(4), part: true } } as never)
     await seed([three])
@@ -95,7 +86,6 @@ describe('his Acknowledge leaves only the owed question: the card is worked on a
   })
 
   it('the rule (pure): owed only when everything else is read and a question is held', () => {
-    inForce(true)
     const t = caseS() as never
     const acked = ackAnswersOn(t, [{ id: 'tm-b00002', at: at(3) }], at(20))
     expect(acked.ok && acked.last).toBe(false)
@@ -104,7 +94,6 @@ describe('his Acknowledge leaves only the owed question: the card is worked on a
   })
 
   it('after it, the node is reminded of the held question by its words, the clock from when he asked it', async () => {
-    inForce(true)
     await seed([caseS()])
     const t = await store.patchThread(NODE, ID, { close: 'acked' }, 'human')
     const now = Date.parse(at(10)) + REPLY_DUE_MS + 60_000
@@ -120,13 +109,6 @@ describe('with the switch off nothing changes', () => {
   it('Acknowledge of an answered card closes it as before', async () => {
     await seed([PLAIN()])
     const t = await store.patchThread(NODE, ID, { close: 'acked' }, 'human')
-    expect(t.closed?.how).toBe('acked')
-    expect(t.state).toBe('answered')
-  })
-
-  it('ack_answers of the last answer closes it as before, the state as it was', async () => {
-    await seed([PLAIN()])
-    const t = await store.patchThread(NODE, ID, { ack_answers: [{ id: 'tm-b00001', at: at(12) }] }, 'human')
     expect(t.closed?.how).toBe('acked')
     expect(t.state).toBe('answered')
   })

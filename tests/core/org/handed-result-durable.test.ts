@@ -15,22 +15,17 @@ import { closeThreadsDb } from '../../../src/core/org/threads-db.js'
 import * as store from '../../../src/core/org/threads-store.js'
 import { createSessionRequest, settleNotified, settleReplied } from '../../../src/core/session-requests.js'
 import { resetHandedOn } from '../../../src/core/org/thread-handed-on.js'
-import { setReplyIsCard } from '../../../src/core/org/reply-is-card-switch.js'
-import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
-import { setOneMatter } from '../../../src/core/org/one-matter-switch.js'
 
 const NODE = 'node-bakery-durable'
 const OVEN = 'task-oven'
 const HOLD = 'Handed to the oven task, it is checking the thermostat.'
 const RESULT = 'The thermostat was replaced; the oven holds 220 degrees.'
-const inForce = (on: boolean) => { setReplyIsCard(on); setReplyTag(on); setOneMatter(on) }
 
 beforeEach(async () => {
-  inForce(true)
   closeThreadsDb()
   await fsp.rm(WALNUT_HOME, { recursive: true, force: true })
 })
-afterEach(() => { inForce(false); resetHandedOn() })
+afterEach(() => { resetHandedOn() })
 afterAll(async () => { closeThreadsDb(); await fsp.rm(WALNUT_HOME, { recursive: true, force: true }).catch(() => {}) })
 
 /** His question handed to the oven task by a send that made `rq`, then a second question, then a restart. */

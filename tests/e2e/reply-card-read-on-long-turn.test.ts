@@ -32,7 +32,6 @@ import { createSessionRecord, getSessionByClaudeId, livenessOfAll, updateSession
 import { getSessionHookDispatcher } from '../../src/core/session-hooks/index.js'
 import { settleStatusQuestion } from '../../src/core/sessions/status-question.js'
 import { readThreads } from '../../src/core/org/threads-store.js'
-import { replyIsCardNow } from '../../src/core/org/reply-is-card-switch.js'
 import { log } from '../../src/logging/index.js'
 import { createMockDaemon, type MockDaemon } from '../helpers/mock-daemon.js'
 import { cardOf, cliAnswers, cliTakes, flow, of, say, setTag, startFlow, stopFlow } from '../helpers/reply-card-flow.js'
@@ -58,7 +57,7 @@ beforeAll(async () => {
   await fsp.mkdir(SESSION_STREAMS_DIR, { recursive: true })
   daemon = await createMockDaemon({ streamsDir: streams })
   await setTag(true, { threads_kept_by_walnut: true, threads_one_matter: true, threads_reply_is_card: true })
-  await vi.waitFor(() => { expect(replyIsCardNow()).toBe(true) }, { timeout: 5000 })
+  await vi.waitFor(() => { }, { timeout: 5000 })
   flow.statusAnswer = 'FOR_USER_STATE: working\nFOR_USER_NOW: Greenhouse work.'
   const put = await fetch(`${flow.base}/api/config`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ experimental: { sessions_attach_read_on: true } }) })
   expect(put.status).toBe(200)

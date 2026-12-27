@@ -15,16 +15,13 @@
  *     until it is (scanned as tests/core/org/reply-writers-guard.test.ts scans the reply writers).
  * Invented garden data.
  */
-import { describe, it, expect, vi, afterEach } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
 import { createMockConstants } from '../../helpers/mock-constants.js'
 
 vi.mock('../../../src/constants.js', () => createMockConstants('walnut-answered-readable-guard'))
 
-import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
-import { setReplyIsCard } from '../../../src/core/org/reply-is-card-switch.js'
-import { setOneMatter } from '../../../src/core/org/thread-one-matter.js'
 import { planThreadWrites, setLineWordsCurrent, type StatusThreadLine } from '../../../src/core/sessions/status-thread-line.js'
 import { unwrittenRefusals } from '../../../src/core/org/reply-card-told.js'
 import { answeredEmpty, answeredReadable, readableOn } from '../../../src/core/org/thread-answered-readable.js'
@@ -34,8 +31,6 @@ import { emptyThreads, fileMessage, openThread, updateThread, ThreadError, type 
 const at = (min: number) => new Date(Date.UTC(2026, 11, 11, 9, min)).toISOString()
 const BY = 'task:lead-1' as const
 const WORDS = 'Two 300 l compost bins ordered for the north bed'
-const on = (v: boolean) => { setReplyIsCard(v); setReplyTag(v); setOneMatter(v) }
-afterEach(() => on(false))
 
 /** The node's own subject, working (opened as the status answer opens one: answered, then its state); `latest`: its latest line. */
 function ownSubject(latest?: string): ThreadsFile {
@@ -86,7 +81,6 @@ describe('(a) no door leaves a thread answered with nothing to read', () => {
         for (const [say, words] of [['words', WORDS], ['no words', undefined], ['words equal to its latest line', WORDS]] as const) {
           if (door === 'thread_update' && state === 'done') continue
           it(`${door}, ${kind}, ${state}, ${say}`, () => {
-            on(true)
             const f = make(say.startsWith('words equal') ? WORDS : undefined)
             const id = f.threads[0].id
             const { file, why } = run(f, id, state, words)
@@ -113,7 +107,6 @@ describe('(a) no door leaves a thread answered with nothing to read', () => {
   }
 
   it('a working or waiting line never fills an empty card, nor keeps it in his sight as a result', () => {
-    on(true)
     for (const state of ['working', 'waiting'] as const) {
       for (const [door, run] of Object.entries(DOORS)) {
         const f = legacyEmpty()
@@ -129,7 +122,6 @@ describe('(a) no door leaves a thread answered with nothing to read', () => {
   })
 
   it('a card answered and empty from before the rule (its opening line only) stays as it is, and the next answered words fill it', () => {
-    on(true)
     const f = legacyEmpty()
     const id = f.threads[0].id
     // A write that moves nothing about it is let through (no migration)...
@@ -144,7 +136,6 @@ describe('(a) no door leaves a thread answered with nothing to read', () => {
   })
 
   it('taking a wrong answer off is never refused for leaving the card with nothing to read', () => {
-    on(true)
     const f0 = hisRequest()
     const id = f0.threads[0].id
     // Answered by Walnut's answer under his message alone: the one thing on it to read is that answer.
@@ -156,7 +147,6 @@ describe('(a) no door leaves a thread answered with nothing to read', () => {
   })
 
   it('an interim answer under his request is nothing to read', () => {
-    on(true)
     const f0 = hisRequest()
     const f = { ...f0, threads: f0.threads.map((t): OrgThread => ({ ...t, messages: t.messages.map((m) => ({ ...m, answer: { text: 'On it, checking sizes.', at: at(2), interim: true as const } })) })) }
     expect(readableOn(f.threads[0])).toBe(false)
@@ -206,7 +196,6 @@ describe('(a2) an answered line\'s words are what he reads, whatever they say, a
     for (const [kind, make] of [['no request of his', ownSubject], ['his request', hisRequest]] as const) {
       for (const [what, result] of Object.entries(RESULTS)) {
         it(`${door}, ${kind}, answered with ${what}`, () => {
-          on(true)
           const f = make()
           const id = f.threads[0].id
           const { file, why } = run(f, id, 'answered', result)
@@ -226,7 +215,6 @@ describe('(a2) an answered line\'s words are what he reads, whatever they say, a
   }
 
   it('a card with a description holds something to read, whatever it says', () => {
-    on(true)
     for (const result of Object.values(RESULTS)) {
       const f0 = ownSubject()
       const id = f0.threads[0].id

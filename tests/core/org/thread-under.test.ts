@@ -10,8 +10,7 @@ import { threadsLayersFlag } from '../../../src/core/org/thread-layers-switch.js
 import { branchesAfterMerge, THREADS_LAYERS_OFF } from '../../../src/core/org/thread-layers.js'
 import { branchCandidates, oneLayer, underAlready, underRefusal } from '../../../src/core/org/thread-under.js'
 import { judgeInput, readJudgement, repeatCandidates, type RepeatCandidate } from '../../../src/core/org/thread-audit-rules.js'
-import { joinRefusal, setOneMatter } from '../../../src/core/org/thread-one-matter.js'
-import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
+import { joinRefusal } from '../../../src/core/org/thread-one-matter.js'
 import { mergeThreads, normalizeThreads, type OrgThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
 import { mergeStored, messagesOn, numbered } from '../../helpers/numbered-threads.js'
 import type { TreeThreads } from '../../../src/core/org/thread-same-subject.js'
@@ -32,7 +31,7 @@ const under = (p: OrgThread) => ({ id: p.id, name: p.title, by: BY, at: at(1), v
 const file = (threads: OrgThread[]): ThreadsFile => normalizeThreads({ version: 1, taskId: NODE, threads }, NODE)
 const layersOn = () => threadsLayersFlag.set(true)
 
-afterEach(() => { threadsLayersFlag.forget(); setOneMatter(false); setReplyTag(false) })
+afterEach(() => { threadsLayersFlag.forget() })
 
 describe('the card line reads under="th-..."', () => {
   it('only when told the switch is on; off, refused in the words it had before', () => {
@@ -122,7 +121,6 @@ describe('a thread of his beside his decision', () => {
   }
 
   it('a refused merge into his decision names the branch with the switch on', () => {
-    setOneMatter(true)
     const { hull, coats } = two()
     expect(joinRefusal(coats, hull, BY, false)).not.toMatch(/under=/)
     layersOn()

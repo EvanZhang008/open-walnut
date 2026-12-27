@@ -17,7 +17,7 @@
  * stand-in summary made one line before its title block was out (OrgThreads.tsx summaryShown), the
  * closed reason's place and why (closed-reason.ts). Invented garden data.
  */
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { parseHTML } from 'linkedom'
 import { createElement, act } from '../../web/node_modules/react/index.js'
 import { createRoot } from '../../web/node_modules/react-dom/client.js'
@@ -43,8 +43,6 @@ const { MemoryRouter } = await import('../../web/node_modules/react-router-dom')
 const { ThreadItem } = await import('../../web/src/components/org/OrgThreads')
 const { sameWords } = await import('../../web/src/components/org/thread-tldr')
 const { Bubble } = await import('../../web/src/components/org/thread-bubble')
-const { setThreadsRequests } = await import('../../src/core/org/thread-requests-switch')
-const { REPLY_IS_CARD_NEEDS } = await import('../../src/core/org/thread-reply-view')
 
 const NOW = Date.parse('2026-12-14T12:00:00.000Z')
 const at = (h: number) => new Date(NOW - h * 3600_000).toISOString()
@@ -84,7 +82,6 @@ beforeAll(() => {
   g.getComputedStyle = () => new Proxy({}, { get: (_o, k) => (k === 'getPropertyValue' ? () => '' : '') })
   g.fetch = async () => new Response('{}', { status: 200, headers: { 'content-type': 'application/json' } })
 })
-afterAll(() => {})
 beforeEach(() => { host = document.createElement('div'); document.body.appendChild(host); root = createRoot(host) })
 afterEach(async () => {
   if (root) { await act(async () => { root!.unmount() }); root = null }
@@ -109,7 +106,7 @@ function leaves(): string[] {
   }
   return out
 }
-const ON = { threads_conversation_status: true, threads_reply_is_card: true, threads_card_boxes: true, ...Object.fromEntries(REPLY_IS_CARD_NEEDS.map((k) => [k, true])) }
+const ON = { threads_conversation_status: true, threads_reply_is_card: true, threads_card_boxes: true, threads: true }
 /** The reply card without the boxes (a saved threads_card_boxes: false): its entries and its "You asked" line draw his messages. */
 const BOXES_OFF = { threads_conversation_status: true, threads_card_boxes: false }
 
@@ -154,7 +151,6 @@ it('a card news opened again says it is new since it was closed, and who closed 
     messages: [{ id: 'tm-00000000e001', at: at(30), text: 'Mulch the rose beds?', via: 'chat', req: 1, round: 'A',
       replies: [{ name: 'A1', id: 'rp-00000000e001', at: at(1), filedAt: at(1), kind: 'answer', text: 'The mulch settled; one more bag is needed.', from: 'summary', placed: true, ...(acted ? { acted: { at: at(0.5), how: 'ack', by: 'human' } } : {}) }] }],
   })
-  setThreadsRequests(true)
   try {
     await draw(opened(false) as never, ON as never, false)
     const back = host.querySelector('[data-testid="org-thread-back"]')
@@ -162,7 +158,7 @@ it('a card news opened again says it is new since it was closed, and who closed 
     expect(back!.getAttribute('title')).toBe('Closed by Garden lead: Bark mulch is down. It opened again with something new for you.')
     await draw(opened(true) as never, ON as never, false)
     expect(host.querySelector('[data-testid="org-thread-back"]')).toBeNull()
-  } finally { setThreadsRequests(false) }
+  } finally { }
 })
 
 describe('a title-once rule never hides words that are more than the title (review r1 of 2026-12-19)', () => {

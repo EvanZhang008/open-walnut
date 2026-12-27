@@ -18,12 +18,12 @@ import { addTask, updateTaskRaw } from '../../src/core/task-manager.js'
 import { createSessionRecord, updateSessionRecord } from '../../src/core/session-tracker.js'
 import { ensureProjectLead } from '../../src/core/org/org-store.js'
 import { fileThreadMessage, readThreads } from '../../src/core/org/threads-store.js'
-import { threadsRequestsNow } from '../../src/core/org/thread-requests-switch.js'
 import { validReplies } from '../../src/core/org/thread-requests.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
 import { messagesOn } from '../helpers/numbered-threads.js'
 import { getOp } from '../../src/ops/index.js'
 import { agentAnswer, CONTENT_MAX_CHARS } from '../../src/ops/answer.js'
+import { threadsOnNow } from '../../src/core/org/keeps-threads.js'
 
 const PROJECT = 'Hawthorn'
 let base = ''
@@ -157,7 +157,7 @@ describe('a session that merges says what is left open', () => {
 
   it('a join refused while his decision waits is asked again once he decided, and writes what is left then', async () => {
     await setFlags({ threads_requests: true })
-    await vi.waitFor(() => expect(threadsRequestsNow()).toBe(true), { timeout: 5000 })
+    await vi.waitFor(() => expect(threadsOnNow()).toBe(true), { timeout: 5000 })
     const asked1 = await api<{ error: { message: string } }>('PATCH', `/tasks/${parent.id}/threads/th-e0000a`, { merge_into: 'th-e0000b' }, parent.sid)
     expect(asked1.json.error.message).toContain('"left_open":"..."')
     const join = () => api<{ error: { message: string } }>('PATCH', `/tasks/${parent.id}/threads/th-e0000a`, { merge_into: 'th-e0000b', left_open: 'The ladder must go back to Ana.' }, parent.sid)

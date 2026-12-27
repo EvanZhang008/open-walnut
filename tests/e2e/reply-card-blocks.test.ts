@@ -13,10 +13,9 @@ vi.mock('../../src/constants.js', () => createMockConstants('walnut-reply-card-b
 vi.mock('../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader())
 
 import { readThreads } from '../../src/core/org/threads-store.js'
-import { replyIsCardNow } from '../../src/core/org/reply-is-card-switch.js'
-import { threadsRequestsNow } from '../../src/core/org/thread-requests-switch.js'
 import { CARD_TAG_NAME, cardOpenLine } from '../../src/lib/card-tag.js'
 import { chatCards } from '../../src/lib/card-chat-pieces.js'
+import { threadsOnNow } from '../../src/core/org/keeps-threads.js'
 import { cardOf, cliTakes, flow, of, questionAfter, say, setTag, startFlow, stopFlow, stopHook, turnEnds } from '../helpers/reply-card-flow.js'
 
 const FLAGS = { every_experiment: true, inbox_needs_threads: false, router_chat_sources: false, threads_kept_by_walnut: true, threads_one_matter: true, threads_reply_is_card: true, threads_requests: true, threads_card_stream: true, threads_request_response: true }
@@ -27,7 +26,7 @@ describe('two answers for one card in one reply', () => {
   beforeAll(async () => {
     await startFlow({ sid: '5e55104a-0000-4000-8000-0000000f0d77', title: 'Pond helper', project: 'Garden' })
     await setTag(true, FLAGS)
-    await vi.waitFor(() => { expect(threadsRequestsNow() && replyIsCardNow()).toBe(true) }, { timeout: 5000 })
+    await vi.waitFor(() => { expect(threadsOnNow()).toBe(true) }, { timeout: 5000 })
   }, 60_000)
   afterAll(stopFlow)
 

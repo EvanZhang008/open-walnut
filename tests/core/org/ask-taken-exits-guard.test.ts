@@ -17,12 +17,11 @@
  */
 import { readdirSync, readFileSync, statSync } from 'node:fs'
 import path from 'node:path'
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { createMockConstants } from '../../helpers/mock-constants.js'
 
 vi.mock('../../../src/constants.js', () => createMockConstants('walnut-ask-taken-guard'))
 
-import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
 import { takenAskHeld, type TakenHeld } from '../../../src/core/org/ask-taken.js'
 import { askTakenOf, takenOff, withTakenAskBack, withoutOwnAsk } from '../../../src/core/org/thread-report-ask.js'
 import { THREAD_STATES } from '../../../src/core/org/threads-model-facts.js'
@@ -197,8 +196,6 @@ function walk(dir: string): string[] {
   })
 }
 
-beforeAll(() => setReplyTag(true))
-afterAll(() => setReplyTag(false))
 
 describe('every way a card is out of needs has a case', () => {
   it('every state of THREAD_STATES but needs', () => {

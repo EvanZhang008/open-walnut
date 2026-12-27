@@ -13,7 +13,7 @@
  *    start, a card stored before the link existed (the reported card).
  * Invented bakery data only.
  */
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 import { cardView, exchangesOf, heldOpen, holdReplaced, listedForHim, waitsForAnswer, type ViewMessage, type ViewThread } from '../../../src/core/org/thread-view.js'
 import { ackAnswerOn, ackAnswersOn, ackClosesCard, owedCardAck } from '../../../src/core/org/thread-answer-ack.js'
 import { emptyThreads, fileMessage, normalizeThreads, setAnswers, type OrgThread, type ThreadAnswer, type ThreadsFile } from '../../../src/core/org/threads-model.js'
@@ -22,13 +22,8 @@ import { noteHandedOn, resetHandedOn } from '../../../src/core/org/thread-handed
 import { linkOf, heldAsks, withResultOf, type HandOffLinks } from '../../../src/core/org/thread-handed-result.js'
 import { holdSettles, settledFills, withSettles, type HoldSettle } from '../../../src/core/org/thread-handed-settle.js'
 import { readCardTags } from '../../../src/lib/card-tag.js'
-import { setReplyIsCard } from '../../../src/core/org/reply-is-card-switch.js'
-import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
-import { setOneMatter } from '../../../src/core/org/one-matter-switch.js'
 
-const inForce = (on: boolean) => { setReplyIsCard(on); setReplyTag(on); setOneMatter(on) }
-beforeEach(() => inForce(true))
-afterEach(() => { inForce(false); resetHandedOn() })
+afterEach(() => { resetHandedOn() })
 
 type T = ViewThread<ViewMessage> & { id: string; state: string }
 const NODE = 'node-bakery'

@@ -70,7 +70,7 @@ const { BOX_KINDS } = await import('../../web/src/components/org/thread-card-box
 const { KEYS_BELOW_CARD } = await import('../../web/src/components/org/keys-below')
 const { MESSAGE_STATUSES5, status5Of } = await import('../../src/core/org/thread-status5')
 const { setReadsNothingRead } = await import('../../src/core/org/thread-view')
-const { REPLY_IS_CARD_NEEDS, replyKeyOf } = await import('../../src/core/org/thread-reply-view')
+const { replyKeyOf } = await import('../../src/core/org/thread-reply-view')
 
 type Row = Record<string, unknown>
 const NOW = Date.now()
@@ -118,7 +118,7 @@ beforeAll(() => setReadsNothingRead(() => true))
 afterAll(() => setReadsNothingRead(() => false))
 beforeEach(() => {
   localStorage.clear()
-  Object.assign(flags, Object.fromEntries(REPLY_IS_CARD_NEEDS.map((k) => [k, true])), {
+  Object.assign(flags, { threads: true }, {
     threads_reply_is_card: true, threads_card_boxes: true, threads_box_input: true, threads_one_card: true, threads_conversation_status: true, threads_requests: true, threads_ack_stays: true, threads_keys_below: true,
   })
 })

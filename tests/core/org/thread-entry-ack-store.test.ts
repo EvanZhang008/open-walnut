@@ -4,7 +4,7 @@
  * keeps it; the node writing the same with no word of his is refused; a stored mark of another shape is
  * dropped on read. The store runs on a temp home. Invented garden data.
  */
-import { describe, it, expect, beforeEach, afterEach, afterAll, vi } from 'vitest'
+import { describe, it, expect, beforeEach, afterAll, vi } from 'vitest'
 import fs from 'node:fs'
 import fsp from 'node:fs/promises'
 import path from 'node:path'
@@ -17,9 +17,6 @@ import { closeThreadsDb } from '../../../src/core/org/threads-db.js'
 import { _resetThreadsBackendForTesting } from '../../../src/core/org/threads-backend.js'
 import * as store from '../../../src/core/org/threads-store.js'
 import { cardView } from '../../../src/core/org/thread-view.js'
-import { setReplyIsCard } from '../../../src/core/org/reply-is-card-switch.js'
-import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
-import { setOneMatter } from '../../../src/core/org/one-matter-switch.js'
 
 const NODE = 'node-entry-ack-store'
 const T0 = Date.now() - 60 * 60_000
@@ -30,7 +27,6 @@ const card = (extra: object = {}) => ({
   messages: [{ id: 'tm-e10001', at: at(1), text: 'Which hinges did we order?', via: 'chat', answer: { text: 'Two heavy ones.', at: at(2), part: true } }],
   ...extra,
 })
-const inForce = (on: boolean) => { setReplyIsCard(on); setReplyTag(on); setOneMatter(on) }
 async function seed(threads: object[]): Promise<void> {
   const dir = path.join(WALNUT_HOME, 'org', 'threads')
   fs.mkdirSync(dir, { recursive: true })
@@ -41,9 +37,7 @@ const kinds = (t: Parameters<typeof cardView>[0]) => (cardView(t, new Set(), { r
 beforeEach(async () => {
   closeThreadsDb()
   await fsp.rm(WALNUT_HOME, { recursive: true, force: true })
-  inForce(true)
 })
-afterEach(() => inForce(false))
 afterAll(async () => {
   _resetThreadsBackendForTesting(undefined)
   closeThreadsDb()

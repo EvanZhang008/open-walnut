@@ -15,7 +15,6 @@ import { bus, EventNames } from '../../../src/core/event-bus.js'
 import { closeThreadsDb } from '../../../src/core/org/threads-db.js'
 import { _resetThreadsBackendForTesting } from '../../../src/core/org/threads-backend.js'
 import * as store from '../../../src/core/org/threads-store.js'
-import { setThreadsRequests } from '../../../src/core/org/thread-requests-switch.js'
 import { _forgetNumberMarks } from '../../../src/core/org/thread-numbers.js'
 import { withQuestionLines, writeQuestionLines } from '../../../src/core/org/request-asks-fill.js'
 import { withRequestWords } from '../../../src/core/org/request-words-write.js'
@@ -56,7 +55,6 @@ describe('which questions take a line', () => {
 })
 
 afterAll(async () => {
-  setThreadsRequests(false)
   _resetThreadsBackendForTesting(undefined)
   closeThreadsDb()
   await fsp.rm(WALNUT_HOME, { recursive: true, force: true }).catch(() => {})
@@ -72,7 +70,6 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     await fsp.mkdir(WALNUT_HOME, { recursive: true })
     _resetThreadsBackendForTesting(db)
     _forgetNumberMarks()
-    setThreadsRequests(true)
   })
   const ago = (min: number) => new Date(Date.now() - min * 60_000).toISOString()
   const file = async () => JSON.stringify((await store.readThreads(NODE)).threads)

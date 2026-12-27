@@ -10,15 +10,13 @@
  * (thread-summary-stop.ts) asks for a thread write. Off keeps the behavior from before it.
  * No store import here: the stores import this.
  */
-import { experimentCache } from '../experimental-cache.js';
+import { threadsOnNow } from './keeps-threads.js';
 import { replyTagNow } from './reply-card-switch.js';
 
-const flag = experimentCache('threads_kept_by_walnut');
-/** The experiment as last read (user-status-sync.ts sets it on every config change). */
-export const setThreadsKept = flag.set;
-export const threadsKeptNow = flag.now;
-/** The experiment, read from the config now. */
-export const threadsKeptOn = flag.on;
+// On exactly when Threads are (2026-12-25), so it asks that one question; what is left here goes with its readers.
+export const setThreadsKept = (_on: boolean): void => {};
+export const threadsKeptNow = threadsOnNow;
+export const threadsKeptOn = async (): Promise<boolean> => threadsOnNow();
 
 /**
  * Whether a line of the status question is the thread's card (its summary, a title for an untitled
@@ -27,4 +25,4 @@ export const threadsKeptOn = flag.on;
  * threads no line named. 2026-11-25: with the tag on and this switch off, nothing asked whether his
  * new message reacted to an earlier answer except a turn end sent back for it.
  */
-export const linesAreCards = (): boolean => flag.now() || replyTagNow();
+export const linesAreCards = (): boolean => threadsKeptNow() || replyTagNow();

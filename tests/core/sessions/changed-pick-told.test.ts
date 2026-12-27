@@ -23,12 +23,11 @@ vi.mock('../../../src/core/session-message-queue.js', async (orig) => ({
 import { WALNUT_HOME } from '../../../src/constants.js'
 import { __resetAskRepeat, asksOnceOn, openAsksNow, refuseRepeat } from '../../../src/core/ask-repeat.js'
 import { updateConfig } from '../../../src/core/config-manager.js'
-import { setReplyIsCard } from '../../../src/core/org/reply-is-card-switch.js'
 import { moveThreadTo } from '../../../src/core/org/thread-follow.js'
 import { holdReplyWakesForTest, replyOnThread } from '../../../src/core/org/thread-reply.js'
 import { repickOn, type RepickThread } from '../../../src/core/org/thread-repick.js'
+import { markThreadDecision } from '../../../src/core/org/thread-report-ask.js'
 import { decisionBack } from '../../../src/core/org/thread-take-back.js'
-import { setThreadsRequests } from '../../../src/core/org/thread-requests-switch.js'
 import { _resetThreadsBackendForTesting } from '../../../src/core/org/threads-backend.js'
 import { closeThreadsDb } from '../../../src/core/org/threads-db.js'
 import * as store from '../../../src/core/org/threads-store.js'
@@ -46,7 +45,6 @@ const ago = (min: number) => new Date(Date.now() - min * 60_000).toISOString()
 let n = 0, clock = 0
 
 afterAll(async () => {
-  setThreadsRequests(false); setReplyIsCard(false)
   _resetThreadsBackendForTesting(undefined)
   closeThreadsDb()
   await fsp.rm(WALNUT_HOME, { recursive: true, force: true }).catch(() => {})
@@ -65,7 +63,6 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
   beforeEach(async () => {
     closeThreadsDb()
     _resetThreadsBackendForTesting(db)
-    setReplyIsCard(true); setThreadsRequests(true)
     holdReplyWakesForTest()
     __resetStandingAsks(); __resetAskRepeat()
     await updateConfig({ experimental: { asks_once_across_org: true, asks_standing_tell: true, ask_threads: true, threads_pop_up: true } } as never)
@@ -144,6 +141,8 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     const at = new Date(clock).toISOString(), a = { ask, ...(askId ? { askId } : {}) }
     await edit(({ askId: _i, ...t }) => ({ ...t, ...a, state: 'needs', needsAt: at, updatedAt: at, options: labels.map((label, i) => ({ id: `g${i}`, label })), messages: t.messages.map((m, i) => (i ? m : { ...m,
       replies: [...((m as { replies?: unknown[] }).replies ?? []), { name: 'A2', id: 'rp-00000c4a02', at, filedAt: at, kind: 'ask', from: 'ask', text: 'One more thing.', options: labels, by: `task:${roof.id}`, ...a }] })) }))
+    // The write that puts a decision up names its id after (thread-popup-rules.ts keepThreadDecisions).
+    if (askId) await markThreadDecision(roof.id, CARD, askId, 'certain')
   }
   const answer = async (text: string, askId?: string) => {
     clock += 1000
@@ -193,12 +192,15 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     expect(told()[2]).toContain('it is still "Patch it". He wrote: "Patch it The east side as well."')
   })
 
+  /** He takes back his only pick on the card: put back last, as the store does it (noteWordsTakenBack), so the decision keeps its id. */
+  const onlyPickBack = (id: string) => store.writeThreadsFor(roof.id, (cur) => ({ out: undefined, file: cur }), { last: (_read, made) => ({ ...made, threads: made.threads.map((t) => decisionBack({ ...t, messages: t.messages.map((m) => (m.id === id ? { ...m, delivery: { state: 'dropped' as const, at: new Date().toISOString(), withdrawn: true as const } } : m)) })!) }) })
+
   it('his only pick taken back before it went: told that none stands, then the one he makes', async () => {
     await followed(other.id, await open())
     await press('Replace the sheet')
     await runStandingEnded(Date.now() + 5000)
     const id = (await card()).messages.at(-1)!.id
-    await store.writeThreadsFor(roof.id, (cur) => ({ out: undefined, file: { ...cur, threads: cur.threads.map((t) => decisionBack({ ...t, messages: t.messages.map((m) => (m.id === id ? { ...m, delivery: { state: 'dropped' as const, at: new Date().toISOString(), withdrawn: true as const } } : m)) })!) } }))
+    await onlyPickBack(id)
     expect((await card()).state).toBe('needs')
     await pass(); await pass()
     expect(told()).toHaveLength(2)
@@ -215,7 +217,7 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     await press('Replace the sheet')
     await tellCardAnswered(other.id)
     const id = (await card()).messages.at(-1)!.id
-    await edit((t) => decisionBack({ ...t, messages: t.messages.map((m) => (m.id === id ? { ...m, delivery: { state: 'dropped' as const, at: new Date().toISOString(), withdrawn: true as const } } : m)) })!)
+    await onlyPickBack(id)
     await pass()
     await press('Patch it')
     await pass(); await pass()

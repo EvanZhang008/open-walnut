@@ -16,9 +16,6 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { cardView, setReadsNothingRead, type ViewMessage, type ViewThread } from '../../src/core/org/thread-view'
-import { setReplyIsCard } from '../../src/core/org/reply-is-card-switch'
-import { setReplyTag } from '../../src/core/org/reply-card-switch'
-import { setOneMatter } from '../../src/core/org/one-matter-switch'
 import { ackAnswersOn, type AnswersAck } from '../../src/core/org/thread-answer-ack'
 import { BOX_KINDS, boxesOfCard, cardAckKept, hasBoxAck, readByCard, type BoxKind, type CardBox, type CardBoxes } from '../../web/src/components/org/thread-card-boxes-model'
 import { showsAcknowledge } from '../../web/src/components/org/thread-card-actions'
@@ -36,9 +33,8 @@ const thread = (x: Partial<T>): T => ({ id: 'th-barn', state: 'answered', messag
 const boxesOf = (t: T, shared: ReadonlySet<string> = new Set(), decision = false) => boxesOfCard(t, cardView(t, shared, { reply: true }), shared, decision, NOW)
 const after = (t: T, a: AnswersAck<M>): T => (a.ok ? { ...t, messages: a.messages, ...(a.entriesRead ? { entriesRead: a.entriesRead } : {}) } : t)
 
-const inForce = (on: boolean) => { setReplyIsCard(on); setReplyTag(on); setOneMatter(on) }
-beforeAll(() => { inForce(true); setReadsNothingRead(() => true) })
-afterAll(() => { inForce(false); setReadsNothingRead(() => false) })
+beforeAll(() => { setReadsNothingRead(() => true) })
+afterAll(() => { setReadsNothingRead(() => false) })
 
 const HOLD = 'Asking the timber yard about the fence posts now, and the price of the green paint for the shed door; back with both shortly, before the yard closes at five.'
 

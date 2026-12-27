@@ -11,14 +11,11 @@
  * switches on and off.
  * Invented garden data.
  */
-import { afterEach, describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
 import { hasThreadNews, listedForHim, summaryReadText, summaryUnread, type ViewMessage, type ViewThread } from '../../../src/core/org/thread-view.js'
 import { drawnSummary, replyKeyOf } from '../../../src/core/org/thread-reply-view.js'
-import { setReplyIsCard } from '../../../src/core/org/reply-is-card-switch.js'
-import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
-import { setOneMatter } from '../../../src/core/org/one-matter-switch.js'
 
 type T = ViewThread<ViewMessage> & { id: string; state: string }
 const FIX = path.resolve(__dirname, '../../fixtures')
@@ -27,23 +24,18 @@ const oneThing = read('thread-one-thing/cases.json')
 const sameWords = read('thread-same-words/cases.json')
 const readText = read('thread-read-text/cases.json')
 
-const inForce = (on: boolean) => { setReplyIsCard(on); setReplyTag(on); setOneMatter(on) }
-afterEach(() => inForce(false))
 
 /** What a client and the server each say of a thread: the words his reading is timed on, is the summary unread, is there news, is it listed for him. */
 const verdict = (t: T, now: number) => ({ text: summaryReadText(t), summaryUnread: summaryUnread(t), news: hasThreadNews(t), listed: listedForHim([t], now).length > 0 })
 const bothShapes = (t: T, now: number) => ({ stored: verdict(t, now), client: verdict(drawnSummary(t), now) })
 
 describe('the shared case files: the same verdict on the stored thread and on what a client is sent', () => {
-  for (const on of [true, false]) {
-    for (const [file, cases] of [['thread-one-thing', oneThing], ['thread-same-words', sameWords], ['thread-read-text', readText]] as const) {
-      for (const c of cases.cases) {
-        it(`${on ? 'switches on' : 'switches off'}, ${file}: ${c.name}`, () => {
-          inForce(on)
-          const { stored, client } = bothShapes(c.thread, Date.parse(cases.now))
-          expect(client).toEqual(stored)
-        })
-      }
+  for (const [file, cases] of [['thread-one-thing', oneThing], ['thread-same-words', sameWords], ['thread-read-text', readText]] as const) {
+    for (const c of cases.cases) {
+      it(`${file}: ${c.name}`, () => {
+        const { stored, client } = bothShapes(c.thread, Date.parse(cases.now))
+        expect(client).toEqual(stored)
+      })
     }
   }
 })
@@ -89,9 +81,8 @@ describe('a grid of summaries, notes, reactions and marks: one text and one verd
     let checked = 0
     let unreadOnBoth = 0
     let differentText = 0
-    for (const on of [true, false]) for (const headLen of [20, 400]) for (const kind of Object.keys(NOTES)) for (const delay of [1, 3, 6, 20, 60, 120])
+    for (const headLen of [20, 400]) for (const kind of Object.keys(NOTES)) for (const delay of [1, 3, 6, 20, 60, 120])
       for (const mark of ['none', 'valid', 'stale'] as const) for (const aside of ['none', 'kept', 'staleKey'] as const) {
-        inForce(on)
         const head = words(headLen, 'Summary')
         const note = NOTES[kind]!
         const reply = note.inline ? `${head}\n\n${EN} ${note.inline}` : head
@@ -103,14 +94,14 @@ describe('a grid of summaries, notes, reactions and marks: one text and one verd
           ...(aside !== 'none' && note.whole ? { replyIs: 'reply', replyEarlier: note.whole, replyKey: aside === 'kept' ? replyKeyOf(reply) : replyKeyOf('An older summary.') } : {}),
         } as unknown as T
         const { stored, client } = bothShapes(t, T0 + 3_600_000)
-        expect(client, JSON.stringify({ on, headLen, kind, delay, mark, aside })).toEqual(stored)
+        expect(client, JSON.stringify({ headLen, kind, delay, mark, aside })).toEqual(stored)
         checked++
         if (stored.summaryUnread) unreadOnBoth++
         if (stored.text !== reply) differentText++
       }
-    expect(checked).toBe(2 * 2 * 7 * 6 * 3 * 3)
-    expect(unreadOnBoth).toBeGreaterThan(300)
+    expect(checked).toBe(2 * 7 * 6 * 3 * 3)
+    expect(unreadOnBoth).toBeGreaterThan(150)
     // The join rebuilds a note's text (its nested labels, its own label): the grid reaches it.
-    expect(differentText).toBeGreaterThan(100)
+    expect(differentText).toBeGreaterThan(50)
   })
 })

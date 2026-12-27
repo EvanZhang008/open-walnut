@@ -1,12 +1,9 @@
 /**
  * The card line's word on its reply through the store's three doors (
  * src/core/org/threads-store.ts WriteOpts.said: setThreadAnswers, writeOwnThreads, patchThread), on
- * both backends (the database may run a write's step again, C18): with the switch on each door's
- * words are filed with the line's kind and marked said; with it off the layer never hears the word
- * and files by the rule as before, whatever the door hands it (the brake is the store's). Long holding
- * words are the case that differs: the rule reads them as news, the line as holding words (C1). The
- * switch is in force only with the reply as the card (reply-is-card-switch.ts), so
- * the reply as the card is on here, and a test turns it off. A place the store refused goes to the
+ * both backends (the database may run a write's step again, C18): each door's
+ * words are filed with the line's kind and marked said. Long holding words are the case that differs:
+ * the rule reads them as news, the line as holding words (C1). A place the store refused goes to the
  * door's own list (WriteOpts.saidOut). A temp home; invented garden data.
  */
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -20,12 +17,6 @@ import { closeThreadsDb } from '../../../src/core/org/threads-db.js'
 import { _resetThreadsBackendForTesting } from '../../../src/core/org/threads-backend.js'
 import { _setThreadsExportEveryForTesting } from '../../../src/core/org/threads-sync.js'
 import * as store from '../../../src/core/org/threads-store.js'
-import { setThreadsRequests } from '../../../src/core/org/thread-requests-switch.js'
-import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
-import { replyIsCardNow, setReplyIsCard } from '../../../src/core/org/reply-is-card-switch.js'
-import { setOneMatter } from '../../../src/core/org/thread-one-matter.js'
-import { cardReadNow } from '../../../src/core/org/card-read-now.js'
-import { updateConfig } from '../../../src/core/config-manager.js'
 import type { SaidRefusal } from '../../../src/core/org/thread-requests-said.js'
 import { _forgetNumberMarks } from '../../../src/core/org/thread-numbers.js'
 import { actSettlesDecision, requestsOf, TOLD } from '../../../src/core/org/thread-requests.js'
@@ -44,18 +35,7 @@ const kinds = async (id: string) => requestsOf(await read(id)).flatMap((r) => r.
 const LONG_HOLDING = 'Still on it: beds 1 to 3 are heavy clay, so I am checking whether 15 cm still holds for tulip bulbs in clay before I give you the depth to plant at.'
 const by = () => `task:${NODE}` as const
 const working = (thread: string): SaidLine[] => [{ thread, ...TOLD }]
-/**
- * The reply as the card in force: it needs card lines and one matter on too (reply-is-card-switch.ts),
- * and in the config, which the store reads again as it files his message (fileThreadMessage).
- */
-async function replyIsCard(on: boolean): Promise<void> {
-  await updateConfig({ experimental: { threads_reply_is_card: on } })
-  setReplyIsCard(on); setReplyTag(on); setOneMatter(on)
-}
-
 afterAll(async () => {
-  setThreadsRequests(false)
-  setReplyIsCard(false); setReplyTag(false); setOneMatter(false)
   _resetThreadsBackendForTesting(undefined)
   closeThreadsDb()
   await fsp.rm(WALNUT_HOME, { recursive: true, force: true }).catch(() => {})
@@ -70,8 +50,6 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     _setThreadsExportEveryForTesting(undefined)
     _resetThreadsBackendForTesting(db)
     _forgetNumberMarks()
-    setThreadsRequests(true)
-    await replyIsCard(true)
   })
   const asked = () => store.fileThreadMessage(NODE, { text: 'How deep do the tulip bulbs go?', via: 'chat', at: ago(30) })
 
@@ -247,20 +225,6 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     })
   })
 
-  it('the reply not the card: the reader refuses the attributes and the store files by the rule', async () => {
-    await replyIsCard(false)
-    expect(replyIsCardNow()).toBe(false)
-    // The line reader of every server door: continues is not an attribute it knows.
-    expect(readCardTags('<walnut-card thread="th-00000000c1" state="answered" continues="#1"/>', cardReadNow(false)).cards).toEqual([])
-    const q = await asked()
-    const saidOut: SaidRefusal[] = []
-    await store.setThreadAnswers(NODE, new Map([[q.message.id, { text: LONG_HOLDING, at: ago(29), part: true, interim: true }]]), { said: [{ thread: q.thread.id, ...TOLD, reqs: [9] }], saidOut })
-    expect(await kinds(q.thread.id)).toEqual([['A1', 'told', false]])
-    expect(saidOut).toEqual([])
-    await replyIsCard(true)
-    expect(replyIsCardNow()).toBe(true)
-  })
-
   // His rule (2026-12-25): not pressed means not read, and no length decides what he sees.
   it.each([['short', 'On it.'], ['long', LONG_HOLDING]])('%s words by each door: plain wip or snoozed only tells, a write that says nothing is his to read', async (_, reply) => {
     const slot = (more: object) => async (q: Awaited<ReturnType<typeof asked>>) => { await store.setThreadAnswers(NODE, new Map([[q.message.id, { text: reply, at: ago(29), part: true, interim: true, ...more }]])) }
@@ -328,14 +292,5 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     await store.setThreadAnswers(NODE, new Map([[q.message.id, { ...slot, at: ago(28.9) }]]), { said: working(q.thread.id) })
     const [r] = requestsOf(await read(q.thread.id)).flatMap((x) => x.replies)
     expect(r!.acted).toMatchObject({ how: 'ack', by: 'human' })
-  })
-
-  it('with requests off nothing is numbered, the word or not', async () => {
-    setThreadsRequests(false)
-    const q = await asked()
-    await store.setThreadAnswers(NODE, new Map([[q.message.id, { text: LONG_HOLDING, at: ago(29), part: true, interim: true }]]), { said: working(q.thread.id) })
-    const t = await read(q.thread.id)
-    expect(t.messages[0]!.req).toBeUndefined()
-    expect(t.messages[0]!.answer?.text).toBe(LONG_HOLDING)
   })
 })

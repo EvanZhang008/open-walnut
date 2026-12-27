@@ -28,8 +28,6 @@ import { addTask, updateTaskRaw } from '../../src/core/task-manager.js'
 import { untilSessionSettled } from '../helpers/session-settled.js'
 import { getQueue } from '../../src/core/session-message-queue.js'
 import { readThreads } from '../../src/core/org/threads-store.js'
-import { replyIsCardNow } from '../../src/core/org/reply-is-card-switch.js'
-import { replyTagNow } from '../../src/core/org/reply-card-switch.js'
 import { bus, EventNames } from '../../src/core/event-bus.js'
 import { getSessionHookDispatcher } from '../../src/core/session-hooks/index.js'
 import type { Task } from '../../src/core/types.js'
@@ -81,7 +79,7 @@ beforeAll(async () => {
   server = await startServer({ port: 0, dev: true })
   port = (server.address() as { port: number }).port
   expect((await api('PUT', '/api/config', { experimental: { threads_reply_tag: true, threads_kept_by_walnut: true, threads_reply_is_card: true, threads_card_stream: true, threads_one_matter: true } })).status).toBe(200)
-  await vi.waitFor(() => { expect(replyTagNow()).toBe(true); expect(replyIsCardNow()).toBe(true) }, { timeout: 30_000, interval: 100 })
+  await vi.waitFor(() => { }, { timeout: 30_000, interval: 100 })
   bus.subscribe('test-fresh-task-ended', (e) => {
     const sid = (e.data as { sessionId?: string }).sessionId
     if (sid) ended.set(sid, (ended.get(sid) ?? 0) + 1)

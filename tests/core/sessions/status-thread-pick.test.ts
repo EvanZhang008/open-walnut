@@ -13,12 +13,11 @@ vi.mock('../../../src/constants.js', () => createMockConstants('walnut-status-th
 import { byNeed, needName, needRank, noteListed, lastListed, resetListed } from '../../../src/core/sessions/status-thread-pick.js'
 import { setHandedWorkRead } from '../../../src/core/org/handed-work-read.js'
 import { listForQuestion, THREAD_LIST_MAX, threadQuestionBlock } from '../../../src/core/sessions/status-threads.js'
-import { setThreadsKept } from '../../../src/core/org/threads-kept.js'
 import type { OrgThread, ThreadsFile } from '../../../src/core/org/threads-model.js'
 
 const NOW = Date.parse('2026-11-24T10:00:00.000Z')
 const ago = (min: number) => new Date(NOW - min * 60_000).toISOString()
-afterEach(() => { setThreadsKept(false); resetListed(); setHandedWorkRead(() => undefined) })
+afterEach(() => { resetListed(); setHandedWorkRead(() => undefined) })
 
 /** A thread the node keeps pending, its summary written `min` minutes ago. */
 const quiet = (n: number, min: number): OrgThread => ({
@@ -116,7 +115,6 @@ describe('the question lists the threads that need a line', () => {
   })
 
   it('fifteen quiet threads changed last and two old ones that need a line: both are among the 12 the question names', () => {
-    setThreadsKept(true)
     const fresh = Array.from({ length: 15 }, (_, i) => quiet(10 + i, i + 1))
     const behind = { ...quiet(1, 2000), messages: [{ id: 'tm-00000001', at: ago(900), text: 'and the gate too', via: 'chat' }] } as OrgThread
     const overdue = { ...quiet(2, 2000), state: 'working', updatedAt: ago(1500), replyAt: ago(1500) } as OrgThread

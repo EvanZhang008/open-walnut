@@ -6,9 +6,8 @@
  *
  * Pure; invented garden data.
  */
-import { afterEach, describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { needsThreadOf, putUpByTask } from '../../../src/core/org/card-decision.js'
-import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
 import type { OrgThread } from '../../../src/core/org/threads-model.js'
 
 const AT = '2026-12-15T10:00:00.000Z'
@@ -20,11 +19,9 @@ const card = (id: string, ask: string, options: string[], extra: Partial<OrgThre
   createdAt: AT, updatedAt: AT, by: 'task:t1', reply_by: 'task:t1', messages: [], ...extra,
 } as OrgThread)
 
-afterEach(() => setReplyTag(false))
 
 describe('a needs card carries the task\'s question only when it asks the same decision', () => {
   it('the same question with the same choices is found', () => {
-    setReplyTag(true)
     expect(needsThreadOf([card('th-same0001', ASK.ask, BEDS)], ASK)?.id).toBe('th-same0001')
   })
 
@@ -37,13 +34,11 @@ describe('a needs card carries the task\'s question only when it asks the same d
   ]
   for (const [what, ask, options] of misses) {
     it(`a near miss is never found: ${what}`, () => {
-      setReplyTag(true)
       expect(needsThreadOf([card('th-miss0001', ask, options)], ASK)).toBeNull()
     })
   }
 
   it('a card of another decision id with other words is never found', () => {
-    setReplyTag(true)
     expect(needsThreadOf([card('th-other001', 'Should the compost bin have a lid?', ['Lid', 'No lid'], { askId: 'ask-compost1' })], ASK)).toBeNull()
   })
 

@@ -19,11 +19,10 @@
  */
 import { readdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
-import { mergeThreads, ThreadError, type OrgThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
+import { describe, expect, it } from 'vitest'
+import { mergeThreads, ThreadError, type OrgThread, type ThreadsFile, type ThreadWriter } from '../../../src/core/org/threads-model.js'
 import { ASK_PLACES, MERGE_REFUSALS, askPlaceOn, type AskPlace, type MergeRefusal } from '../../../src/core/org/thread-merge-way.js'
 import { setAsideNamed } from '../../../src/core/org/thread-supersede.js'
-import { setOneMatter } from '../../../src/core/org/thread-one-matter.js'
 
 const NODE = 'orchard-lead'
 const BY = `task:${NODE}` as const
@@ -78,9 +77,9 @@ const APART: ReadonlySet<MergeRefusal> = new Set(['two_decisions', 'join', 'into
 const fileOf = (...threads: OrgThread[]): ThreadsFile => ({ version: 1, taskId: NODE, threads } as ThreadsFile)
 type Tried = { ok: true; kept: OrgThread; file: ThreadsFile } | { ok: false; why: MergeRefusal | undefined; message: string }
 /** `stated`: the caller says the two ask one decision (thread_update `decision: "same"` with merge_into). */
-function tryMerge(file: ThreadsFile, from: string, into: string, stated = false): Tried {
+function tryMerge(file: ThreadsFile, from: string, into: string, stated = false, by: ThreadWriter = BY): Tried {
   try {
-    const r = mergeThreads(file, from, into, BY, at(0), stated ? { sameDecision: true } : {})
+    const r = mergeThreads(file, from, into, by, at(0), stated ? { sameDecision: true } : {})
     return { ok: true, kept: r.thread, file: r.file }
   } catch (err) {
     if (!(err instanceof ThreadError)) throw err
@@ -154,7 +153,6 @@ function makeCall(file: ThreadsFile, refusal: { why: MergeRefusal | undefined; m
   return false
 }
 
-afterEach(() => { setOneMatter(false) })
 
 describe('the merge refusals, read from the source', () => {
   const model = readFileSync(new URL('../../../src/core/org/threads-model.ts', import.meta.url), 'utf8')
@@ -287,7 +285,6 @@ describe('every ordered pair of shapes: one way merges, or what the refusals nam
       let merged = 0
       let apart = 0
       for (const x of names) for (const y of names) {
-        setOneMatter(on)
         // The first card is the older (or as old).
         const a = ALL[x]!('th-a0a0a0a0', 10)
         const b = ALL[y]!('th-b0b0b0b0', sameTime ? 10 : 5)
@@ -382,7 +379,8 @@ describe('every ordered pair of shapes: one way merges, or what the refusals nam
   it('a card that holds a needs and the task\'s own question keeps its needs when the moving card waits on nothing', () => {
     const both = { ...STAYS_TOO['the task\'s own question']!('th-c3c3c3c3', 10), state: 'needs', ask: ASK, askId: 'ask-pears', options: choices('March', 'April'), needsAt: at(9) } as OrgThread
     const plain = STAYS_TOO['his request']!('th-d3d3d3d3', 5)
-    const r = tryMerge(fileOf(both, plain), plain.id, both.id)
+    // A node never joins his words to a card that waits on his decision; he may put them there himself.
+    const r = tryMerge(fileOf(both, plain), plain.id, both.id, false, 'human')
     expect(r.ok, r.ok ? '' : r.message).toBe(true)
     if (r.ok) expect(r.kept).toMatchObject({ state: 'needs', askId: 'ask-pears', options: both.options, needsAt: both.needsAt })
   })

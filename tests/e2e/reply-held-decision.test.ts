@@ -17,13 +17,13 @@ vi.mock('../../src/constants.js', () => createMockConstants('walnut-reply-held-d
 vi.mock('../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader())
 
 import { readThreads } from '../../src/core/org/threads-store.js'
-import { replyIsCardNow } from '../../src/core/org/reply-is-card-switch.js'
 import { holdsCards } from '../../src/core/org/reply-card-held.js'
 import { cardsWritten } from '../../src/core/sessions/status-thread-carded.js'
 import { resetCardNudges } from '../../src/core/org/reply-card-stop.js'
 import { turnDecisions } from '../../src/core/org/reply-held-decision.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
 import type { CardTag } from '../../src/lib/card-tag.js'
+import { threadsOnNow } from '../../src/core/org/keeps-threads.js'
 import { cliTakesAndAnswers, filedUnderNow, flow, noticeTurnEnds, say, setTag, startFlow, stopFlow, stopHook, streamMessage, turnEnds } from '../helpers/reply-card-flow.js'
 
 const WORDS = 'The soil is ready on both days, and the bulbs are in the shed. Once you pick, I plant them that morning.'
@@ -72,7 +72,7 @@ const stored = (id: string) => vi.waitFor(async () => expect((await thread(id)).
 beforeAll(async () => {
   await startFlow({ sid: '5e55104a-0000-4000-8000-00000000a5c1', title: 'Bulb helper', project: 'Bulbs' })
   await setTag(true, { threads_kept_by_walnut: true, threads_one_matter: true, threads_reply_is_card: true, reply_turn_threads: true })
-  await vi.waitFor(() => expect(replyIsCardNow()).toBe(true), { timeout: 5000 })
+  await vi.waitFor(() => expect(threadsOnNow()).toBe(true), { timeout: 5000 })
 }, 60_000)
 beforeEach(() => resetCardNudges())
 afterAll(async () => { await stopFlow() })

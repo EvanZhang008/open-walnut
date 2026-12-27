@@ -16,7 +16,6 @@ import { createMockConstants } from '../../helpers/mock-constants.js'
 vi.mock('../../../src/constants.js', () => createMockConstants('walnut-thread-report-ask'))
 
 import { setOneCard } from '../../../src/core/org/one-card.js'
-import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
 import { askThreadFor, placeAsk, reportAskOf, taskAskNow, withHeldAsk, withoutOwnAsk } from '../../../src/core/org/thread-report-ask.js'
 import { askedOnThreads, needsThreadOf, threadDecisionsOf } from '../../../src/core/org/card-decision.js'
 import { decisionsUpPart } from '../../../src/core/sessions/status-thread-asked.js'
@@ -50,7 +49,7 @@ function asking(id: string | null, ask = 'Pick the seed tray size', over: Partia
 
 // The held ask is the one-card experiment's (threads_one_card): on for this file, off in its own case.
 beforeEach(() => setOneCard(true))
-afterEach(() => { setOneCard(false); setReplyTag(false) })
+afterEach(() => { setOneCard(false) })
 
 describe('with the one-card setting off (threads_one_card)', () => {
   it('a placed ask is kept but never read: the thread reads as stored, and the question asks for no thread', () => {
@@ -383,14 +382,7 @@ describe('a decision a thread already carries in needs is that thread\'s (thread
   /** The same as the threads compare it (its choices' words). */
   const words = { ...reworded, options: OPTIONS.map((o) => o.label) }
 
-  it('off: the ask is placed on the other open thread, as today', () => {
-    expect(needsThreadOf([needs, other], words)).toBeNull()
-    expect(placeAsk(file(needs, other), reworded, T(10)).threads.find((t) => t.reportAsk)?.id).toBe('th-aaaaaa02')
-    expect(askedOnThreads({ threads_on: true }, [needs, other])).toEqual([])
-  })
-
   it('on: the same question reworded with the same choices is no evidence either (2026-12-15): the ask is placed by the rule', () => {
-    setReplyTag(true)
     expect(needsThreadOf([needs, other], words)).toBeNull()
     expect(placeAsk(file(needs, other), reworded, T(10)).threads.find((t) => t.reportAsk)?.id).toBe('th-aaaaaa02')
     // The card holding the ask's id for certain is the one that carries it: no place beside it, and an earlier one goes.
@@ -401,7 +393,6 @@ describe('a decision a thread already carries in needs is that thread\'s (thread
   })
 
   it('on: two decisions whose words are alike are two, whether the card got the task\'s id by its words or holds its own (2026-12-15)', () => {
-    setReplyTag(true)
     const DAYS = [{ id: 'o1', label: 'Monday' }, { id: 'o2', label: 'Tuesday' }]
     const apple = { id: 'ask-a991e001', ask: 'Which day should the apple trees be pruned?', options: DAYS }
     const appleWords = { ...apple, options: DAYS.map((o) => o.label) }
@@ -433,7 +424,6 @@ describe('a decision a thread already carries in needs is that thread\'s (thread
   })
 
   it('on: the decision id the thread stores decides, whatever the words', () => {
-    setReplyTag(true)
     const named = { ...needs, askId: 'ask-aaaa01' }
     expect(needsThreadOf([named, other], { id: 'ask-aaaa01', ask: 'Where do the tomatoes go?' })?.id).toBe('th-aaaaaa01')
     // Another id with its choices left out is another decision (2026-12-15: alike words never make two one) ...
@@ -447,7 +437,6 @@ describe('a decision a thread already carries in needs is that thread\'s (thread
   })
 
   it('on: shared words alone are no evidence (review 2026-11-25, B2): reworded with no choices, or two decisions of one subject', () => {
-    setReplyTag(true)
     expect(needsThreadOf([needs, other], { id: 'ask-aaaa01', ask: reworded.ask })).toBeNull()
     const PAIRS: Array<[string, string]> = [
       ['Should the orchard fence be two metres tall or three?', 'Should the orchard fence gate be painted green or brown?'],
@@ -463,7 +452,6 @@ describe('a decision a thread already carries in needs is that thread\'s (thread
   })
 
   it('on: another decision is still placed by the rule (another target, another number, a "not")', () => {
-    setReplyTag(true)
     for (const ask of ['Order 40 or 60 bags of soil for the compost heap?', 'Raised bed or planting straight in the ground for the beans?', 'Do not use a raised bed for the tomatoes?']) {
       expect(needsThreadOf([needs, other], { ask, options: words.options }), ask).toBeNull()
       expect(placeAsk(file(needs, other), { id: 'ask-bbbb02', ask }, T(10)).threads.find((t) => t.reportAsk)?.id, ask).toBe('th-aaaaaa02')
@@ -471,7 +459,6 @@ describe('a decision a thread already carries in needs is that thread\'s (thread
   })
 
   it('on: only an open thread that waits on him for its own decision counts', () => {
-    setReplyTag(true)
     // Found by the id it holds for certain (since 2026-12-15 words alone find none).
     const held = { ...needs, askId: 'ask-aaaa0101' }
     const asked = { id: 'ask-aaaa0101', ask: ASK }
@@ -489,7 +476,6 @@ describe('a decision a thread already carries in needs is that thread\'s (thread
   })
 
   it('the question names the decisions that are up, for a task only, at most three, each cut, with the decision id a card stores', () => {
-    setReplyTag(true)
     expect(askedOnThreads({ threads_on: true }, [needs, other])).toEqual([{ ask: ASK, thread: 'th-aaaaaa01' }])
     expect(askedOnThreads({ threads_on: true }, [{ ...needs, askId: 'ask-aaaa01' }, other])).toEqual([{ ask: ASK, thread: 'th-aaaaaa01', id: 'ask-aaaa01' }])
     expect(askedOnThreads({ threads_on: true, org_role: 'lead' }, [needs, other])).toEqual([])
@@ -505,7 +491,6 @@ describe('a decision a thread already carries in needs is that thread\'s (thread
   })
 
   it('N2: a status answer naming a card\'s id asks no decision of its own, whatever its words; with no id the strict rule stays', () => {
-    setReplyTag(true)
     const card = thread('th-aaaaaa05', { state: 'needs', ask: 'Wood or plastic for the compost bin?', askId: 'ask-b1ab1a' })
     expect(needsThreadOf([card], { id: 'ask-b1ab1a', ask: 'Should the compost bin be wood or plastic?' })?.id).toBe('th-aaaaaa05')
     expect(needsThreadOf([card], { ask: 'Should the compost bin be wood or plastic?' })).toBeNull()

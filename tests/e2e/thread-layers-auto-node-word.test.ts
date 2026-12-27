@@ -20,7 +20,6 @@ vi.mock('../../src/constants.js', () => createMockConstants('walnut-layers-auto-
 vi.mock('../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader())
 
 import { patchThread, readThreads, writeThreadsFor } from '../../src/core/org/threads-store.js'
-import { oneMatterNow } from '../../src/core/org/thread-one-matter.js'
 import { setAuditReadOverride } from '../../src/core/org/thread-audit-call.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
 import { cliTakes, filedUnderNow, flow, say, setTag, startFlow, stopFlow, turnEnds } from '../helpers/reply-card-flow.js'
@@ -42,7 +41,7 @@ beforeAll(async () => {
   process.env.WALNUT_LAYERS_AUTO_SETTLE_MS = '20'
   await startFlow({ sid: SID, title: 'Orchard helper', project: 'Orchard' })
   await setTag(true, { threads_kept_by_walnut: true, threads_one_matter: true, threads_layers: true, threads_layers_auto: true })
-  await vi.waitFor(() => { expect(oneMatterNow()).toBe(true) }, { timeout: 5000 })
+  await vi.waitFor(() => { }, { timeout: 5000 })
   setAuditReadOverride('file', async (input) => {
     calls.push({ read: 'file', input })
     return `{"under":${/pear/i.test(newTitle(input)) ? noOf(input, PEAR) ?? 'null' : 'null'},"why":"stub"}`

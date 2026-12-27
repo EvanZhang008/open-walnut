@@ -18,7 +18,6 @@ vi.mock('../../src/constants.js', () => createMockConstants('walnut-reply-card-t
 vi.mock('../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader())
 
 import { readThreads } from '../../src/core/org/threads-store.js'
-import { replyIsCardNow } from '../../src/core/org/reply-is-card-switch.js'
 import { cardStreamNow } from '../../src/core/org/card-stream-switch.js'
 import { cardOpenLine, cardTagLine } from '../../src/lib/card-tag.js'
 import { cardOf, cliTakes, flow, mergesThread, resultEnds, say, setTag, startFlow, stopFlow, stopHookContinues, streamMessage } from '../helpers/reply-card-flow.js'
@@ -39,7 +38,7 @@ async function stored(id: string): Promise<OrgThread> {
 beforeAll(async () => {
   await startFlow({ sid: SID, title: 'Garden bed helper', project: 'Garden' })
   await setTag(true, { threads_kept_by_walnut: true, threads_one_matter: true, threads_reply_is_card: true, threads_card_stream: true })
-  await vi.waitFor(() => { expect(replyIsCardNow()).toBe(true); expect(cardStreamNow()).toBe(true) }, { timeout: 5000 })
+  await vi.waitFor(() => {; expect(cardStreamNow()).toBe(true) }, { timeout: 5000 })
 }, 40_000)
 
 afterAll(stopFlow)

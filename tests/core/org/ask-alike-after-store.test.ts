@@ -14,11 +14,6 @@ import { createMockConstants } from '../../helpers/mock-constants.js'
 
 vi.mock('../../../src/constants.js', () => createMockConstants('walnut-ask-alike-after-store'))
 
-// The switch as set here, not read from the config (the mock home has none).
-vi.mock('../../../src/core/org/reply-card-switch.js', async (orig) => {
-  const real = await orig<typeof import('../../../src/core/org/reply-card-switch.js')>()
-  return { ...real, replyTagOn: async () => real.replyTagNow() }
-})
 const tasks = new Map<string, unknown>()
 vi.mock('../../../src/core/task-manager.js', async (orig) => ({
   ...(await orig<Record<string, unknown>>()),
@@ -33,7 +28,6 @@ import * as store from '../../../src/core/org/threads-store.js'
 import { askNowOnThread, declareTaskDecision } from '../../../src/core/org/thread-report-ask.js'
 import { updateTaskRaw } from '../../../src/core/task-manager.js'
 import { mergeThreads, ThreadError } from '../../../src/core/org/threads-model.js'
-import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
 import type { OrgThread, ThreadsFile } from '../../../src/core/org/threads-model.js'
 import type { StatusReport } from '../../../src/core/user-status.js'
 import { takenAsksOf, takenOff, withTakenCarried, withoutOwnAsk } from '../../../src/core/org/ask-taken-report.js'
@@ -58,8 +52,8 @@ const asking = (node: string, r: StatusReport) => tasks.set(node, { id: node, ph
 let n = 0
 const node = () => `garden-${++n}`
 
-beforeEach(() => { closeThreadsDb(); _resetThreadsBackendForTesting(false); setReplyTag(true); tasks.clear() })
-afterEach(() => { setReplyTag(false); _resetThreadsBackendForTesting(undefined); closeThreadsDb() })
+beforeEach(() => { closeThreadsDb(); _resetThreadsBackendForTesting(false); tasks.clear() })
+afterEach(() => { _resetThreadsBackendForTesting(undefined); closeThreadsDb() })
 afterAll(async () => { await fsp.rm(WALNUT_HOME, { recursive: true, force: true }).catch(() => {}) })
 
 describe('N6: a session naming the id upgrades the older bare mark', () => {

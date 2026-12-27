@@ -51,7 +51,6 @@ import { createSessionRecord, updateSessionRecord } from '../../src/core/session
 import { markProcessing, removeProcessed } from '../../src/core/session-message-queue.js'
 import { readThreads } from '../../src/core/org/threads-store.js'
 import { cardOf } from '../helpers/reply-card-flow.js'
-import { replyTagNow } from '../../src/core/org/reply-card-switch.js'
 import { settleStatusQuestion, STATUS_SETTLE_MS } from '../../src/core/sessions/status-question.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
 
@@ -70,7 +69,7 @@ beforeAll(async () => {
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
   const put = await fetch(`${base}/api/config`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ experimental: { threads_reply_tag: true } }) })
   expect(put.status).toBe(200)
-  await vi.waitFor(() => { expect(replyTagNow()).toBe(true) }, { timeout: 5000 })
+  await vi.waitFor(() => { }, { timeout: 5000 })
   taskId = (await addTask({ title: 'Orchard plan helper', project: 'Orchard' })).task.id
   await createSessionRecord(SID, taskId, 'Orchard', WALNUT_HOME)
   await updateSessionRecord(SID, { process_status: 'idle' })

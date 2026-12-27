@@ -11,7 +11,6 @@ import { owedQuestions } from '../../../src/core/org/thread-owed.js'
 import { overdueLine, REPLY_DUE_MS, shownToHim, threadOverdue } from '../../../src/core/org/thread-view.js'
 import { threadRecheckBody, threadsDueRecheck } from '../../../src/core/org/thread-recheck.js'
 import { mergeThreads, normalizeThreads, stampLegacyReplyAt, type OrgThread } from '../../../src/core/org/threads-model.js'
-import { unrepliedThreads } from '../../../src/core/org/thread-summary-stop.js'
 import { listForQuestion } from '../../../src/core/sessions/status-thread-question.js'
 import { releaseThreadsReader } from '../../helpers/release-threads-reader.js'
 
@@ -58,7 +57,6 @@ describe('his last message answered by a summary written after it (the reported 
     // The node called it answered: nothing of his waits, so it is never woken for it. At work the summary only tells how it goes: his questions wait, and it is told.
     for (const later of [0, 8 * HOUR, 48 * HOUR]) expect(threadsDueRecheck([reported({ state: 'answered' })], now + later)).toEqual([])
     expect(threadsDueRecheck([t], now)).toHaveLength(1)
-    expect(unrepliedThreads([t], now)).toEqual([])
   })
 })
 
@@ -73,7 +71,6 @@ describe('his last message with no reply', () => {
     const o = threadOverdue(t, now)!
     expect(o).toMatchObject({ unanswered: true, hisAt: iso(0), since: iso(3 * HOUR + 20 * MIN) })
     expect(threadsDueRecheck([t], now)).toHaveLength(1)
-    expect(unrepliedThreads([t], now)).toHaveLength(1)
     const body = threadRecheckBody([{ thread: t, overdue: o }], now)
     expect(body).toContain('his last message (4 hours ago) has no reply on this thread')
     expect(body).not.toContain('40 minutes ago')

@@ -26,7 +26,6 @@ vi.mock('../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader())
 
 import { readThreads } from '../../src/core/org/threads-store.js'
 import { threadIdNow } from '../../src/core/org/threads-model.js'
-import { chatFirstInForce } from '../../src/core/org/thread-one-matter.js'
 import { readUserAsks } from '../../src/core/sessions/user-asks.js'
 import { cliTakesAndAnswers, filedUnderNow, flow, hintOf, questionAfter, say, setTag, startFlow, stopFlow, stopHook, turnEnds } from '../helpers/reply-card-flow.js'
 
@@ -50,7 +49,6 @@ beforeAll(async () => {
     },
   })
   await setTag(true, { threads_kept_by_walnut: true, threads_one_matter: true })
-  await vi.waitFor(() => expect(chatFirstInForce()).toBe(true), { timeout: 5000 })
   flow.statusAnswer = 'FOR_USER_STATE: working\nFOR_USER_NOW: Helping with the garden.'
 }, 60_000)
 afterAll(stopFlow)

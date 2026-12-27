@@ -53,9 +53,6 @@ const { PoppedThreadCard } = await import('../../web/src/components/org/PoppedTh
 const { useThreadCompact } = await import('../../web/src/components/org/useThreadCompact')
 const { boxesOfCard } = await import('../../web/src/components/org/thread-card-boxes-model')
 const { cardView, setChoiceReadsRead, setHoldingAckRead, setReadsNothingRead } = await import('../../src/core/org/thread-view')
-const { setReplyIsCard } = await import('../../src/core/org/reply-is-card-switch')
-const { setReplyTag } = await import('../../src/core/org/reply-card-switch')
-const { setOneMatter } = await import('../../src/core/org/one-matter-switch')
 const { MemoryRouter } = await import('../../web/node_modules/react-router-dom')
 const { useRef } = await import('../../web/node_modules/react/index.js')
 const { CardStayLabel, CardStayTools, DecisionStayLabel, FoldStayHead, useBoxStay } = await import('../../web/src/components/org/stay-label')
@@ -240,8 +237,8 @@ describe('each reader on a card reads the store data-ack-stay reads, never the l
   }
   // The card's boxes as the compact render test draws them (tests/web/thread-compact-render.test.ts): its switches on for this group only.
   // The clock stands: an approval's time left turned a minute between two draws compared with each other (2026-12-24).
-  beforeAll(() => { vi.useFakeTimers({ toFake: ['Date'], now: T0 }); setReplyIsCard(true); setReplyTag(true); setOneMatter(true); setReadsNothingRead(() => true); setChoiceReadsRead(() => true); setHoldingAckRead(() => '2026-12-01T00:00:00.000Z') })
-  afterAll(() => { vi.useRealTimers(); setReplyIsCard(false); setReplyTag(false); setOneMatter(false); setReadsNothingRead(() => false); setChoiceReadsRead(() => false); setHoldingAckRead(() => undefined) })
+  beforeAll(() => { vi.useFakeTimers({ toFake: ['Date'], now: T0 }); setReadsNothingRead(() => true); setChoiceReadsRead(() => true); setHoldingAckRead(() => '2026-12-01T00:00:00.000Z') })
+  afterAll(() => { vi.useRealTimers(); setReadsNothingRead(() => false); setChoiceReadsRead(() => false); setHoldingAckRead(() => undefined) })
   /** `draw` with the list's context telling `ctx` and its store telling `store`. */
   const drawn = (name: string, ctx: Stays, store: Stays): string => {
     // A client root, its effects run (a store read a server render refuses: useSyncExternalStore with no server snapshot).

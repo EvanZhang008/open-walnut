@@ -42,7 +42,6 @@ vi.mock('../../src/core/sessions/status-thread-carded.js', async (orig) => {
   return { ...m, noteCarded: (...args: Parameters<typeof m.noteCarded>) => { ran.carded.push(args[0]); return m.noteCarded(...args) } }
 })
 
-import { replyIsCardNow } from '../../src/core/org/reply-is-card-switch.js'
 import { cardsWritten } from '../../src/core/sessions/status-thread-carded.js'
 import { cardOf, cliTakes, filedUnderNow, flow, hostLineStarts, hostSaysLate, hostTurnEnds, hostTurnWrites, restartFlow, say, setTag, startFlow, stopFlow } from '../helpers/reply-card-flow.js'
 import { removeProcessed, type QueuedMessage } from '../../src/core/session-message-queue.js'
@@ -102,7 +101,7 @@ let stop: () => void = () => {}
 beforeAll(async () => {
   await startFlow({ sid: SID, title: 'Orchard helper', project: 'Garden' })
   await setTag(true, { threads_kept_by_walnut: true, threads_one_matter: true, threads_reply_is_card: true })
-  await vi.waitFor(() => { expect(replyIsCardNow()).toBe(true) }, { timeout: 5000 })
+  await vi.waitFor(() => { }, { timeout: 5000 })
   stop = startHostHeldLines()
   noteHostReportsLines(HOST, true)
   const info = vi.spyOn(log.task, 'info')

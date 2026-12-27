@@ -36,9 +36,6 @@ vi.mock('../../web/src/components/org/thread-follow-up-send', async (real) => ({
 const kept = new Map<string, unknown>()
 vi.mock('../../web/src/utils/drafts', async (real) => ({ ...(await real<object>()), readDraftJson: (k: string) => kept.get(k), writeDraftJson: (k: string, v: unknown) => { kept.set(k, v) }, clearDraft: (k: string) => { kept.delete(k) } }))
 
-const { setReplyIsCard } = await import('../../src/core/org/reply-is-card-switch')
-const { setReplyTag } = await import('../../src/core/org/reply-card-switch')
-const { setOneMatter } = await import('../../src/core/org/one-matter-switch')
 const { setAckEveryCard } = await import('../../web/src/components/org/ack-every-card')
 const { PoppedThreadCard } = await import('../../web/src/components/org/PoppedThreadCard')
 const { useAckStay } = await import('../../web/src/components/org/useAckStay')
@@ -92,14 +89,14 @@ const pick = async (label: string) => {
 }
 
 beforeAll(() => {
-  setReplyIsCard(true); setReplyTag(true); setOneMatter(true); setAckEveryCard(() => true)
+  setAckEveryCard(() => true)
   const dom = parseHTML('<!DOCTYPE html><html><head></head><body></body></html>')
   const g = globalThis as unknown as Record<string, unknown>
   g.window = dom.window; g.document = dom.document; g.Node = dom.window.Node; g.HTMLElement = dom.window.HTMLElement; g.Element = dom.window.Element; g.IS_REACT_ACT_ENVIRONMENT = true
   g.requestAnimationFrame = frames.request; g.cancelAnimationFrame = frames.cancel
   g.getComputedStyle ??= () => ({})
 })
-afterAll(() => { setReplyIsCard(false); setReplyTag(false); setOneMatter(false); setAckEveryCard(() => false) })
+afterAll(() => { setAckEveryCard(() => false) })
 beforeEach(() => {
   went.length = 0; kept.clear(); fields.clear()
   answer = async (w) => ({ thread: READ, message: { id: `tm-0c00000000a${went.length}`, at: iso(0), text: w.text, via: 'follow-up' } })

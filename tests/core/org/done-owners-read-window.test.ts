@@ -33,16 +33,12 @@ import { threadsJsonFile } from '../../../src/core/org/threads-sync.js'
 import { RACY_MS } from '../../../src/utils/json-kept.js'
 import { _forgetDoneOwnersForTesting, DONE_LISTED_MS, poppedIndex } from '../../../src/core/org/thread-popup.js'
 import { DONE_TASK_REASONS } from '../../../src/core/org/thread-view.js'
-import { setReplyIsCard } from '../../../src/core/org/reply-is-card-switch.js'
-import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
-import { setOneMatter } from '../../../src/core/org/one-matter-switch.js'
 import type { Task } from '../../../src/core/types.js'
 
 const at = (min: number) => new Date(Date.UTC(2026, 11, 12, 9, min)).toISOString()
 const NOW = Date.parse(at(20))
-const inForce = (on: boolean) => { setReplyIsCard(on); setReplyTag(on); setOneMatter(on) }
-beforeEach(() => { inForce(true); _forgetDoneOwnersForTesting(); spy.ids = []; spy.reads = []; spy.versions = [] })
-afterEach(() => { inForce(false); resetReadMarks(); vi.restoreAllMocks() })
+beforeEach(() => { _forgetDoneOwnersForTesting(); spy.ids = []; spy.reads = []; spy.versions = [] })
+afterEach(() => { resetReadMarks(); vi.restoreAllMocks() })
 
 const VP = 'vp-orchard', LEAD = 'lead-beds'
 const N = 2000, IN_WINDOW = 30, LISTABLE = 3

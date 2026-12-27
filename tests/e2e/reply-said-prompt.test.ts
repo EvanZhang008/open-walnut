@@ -19,10 +19,9 @@ vi.mock('../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader())
 
 import { readThreads } from '../../src/core/org/threads-store.js'
 import { requestsOf } from '../../src/core/org/thread-requests.js'
-import { replyIsCardNow } from '../../src/core/org/reply-is-card-switch.js'
-import { threadsRequestsNow } from '../../src/core/org/thread-requests-switch.js'
 import { LINE_FACTS, SAID_RULE } from '../../src/core/org/thread-rules.js'
 import { buildSessionContext } from '../../src/core/sessions/session-context.js'
+import { threadsOnNow } from '../../src/core/org/keeps-threads.js'
 import { cardOf, cliTakes, flow, hintOf, of, questionAfter, say, setTag, startFlow, stopFlow, turnEnds } from '../helpers/reply-card-flow.js'
 
 const SID = '5e55104a-0000-4000-8000-0000000f0b3d'
@@ -46,7 +45,7 @@ describe('the prompt and the note teach the line\'s word on its reply', () => {
 
   it('the prompt has the sentence, each note his number and update, and that number is where the store filed him', async () => {
     await setTag(true, { ...SWITCHES })
-    await vi.waitFor(() => { expect(threadsRequestsNow() && replyIsCardNow()).toBe(true) }, { timeout: 5000 })
+    await vi.waitFor(() => { expect(threadsOnNow()).toBe(true) }, { timeout: 5000 })
     expect((await prompt()).split(SAID_RULE.trim()).length).toBe(2)
     expect((await prompt()).split(LINE_FACTS).length).toBe(2)
 

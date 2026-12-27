@@ -21,10 +21,6 @@ import { closeThreadsDb } from '../../../src/core/org/threads-db.js'
 import { _resetThreadsBackendForTesting } from '../../../src/core/org/threads-backend.js'
 import { _setThreadsExportEveryForTesting } from '../../../src/core/org/threads-sync.js'
 import * as store from '../../../src/core/org/threads-store.js'
-import { setReplyIsCard } from '../../../src/core/org/reply-is-card-switch.js'
-import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
-import { setOneMatter } from '../../../src/core/org/one-matter-switch.js'
-import { setThreadsRequests } from '../../../src/core/org/thread-requests-switch.js'
 import { _forgetNumberMarks } from '../../../src/core/org/thread-numbers.js'
 import { requestsOf } from '../../../src/core/org/thread-requests.js'
 import { status5Of } from '../../../src/core/org/thread-status5.js'
@@ -52,7 +48,6 @@ const LONG = 'The north bed gets the tomatoes and the beans; the soil there test
 const NEWS = 'I also ordered a lid for the bin: the wind took the last one off twice this month, and the rain washes the good part of the compost out. It comes on Friday, in green, with two hinges.'
 
 afterAll(async () => {
-  setThreadsRequests(false)
   _resetThreadsBackendForTesting(undefined)
   closeThreadsDb()
   await fsp.rm(WALNUT_HOME, { recursive: true, force: true }).catch(() => {})
@@ -68,7 +63,6 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     _setThreadsExportEveryForTesting(undefined)
     _resetThreadsBackendForTesting(db)
     _forgetNumberMarks()
-    setThreadsRequests(true)
   })
   afterEach(() => { setHoldingAckRead(() => undefined); setHeldReadRecorded(() => undefined) })
 
@@ -84,8 +78,7 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
   }
 
   it.each([['only "On it."', {}], ['a hand-off', { handedTo: ['task-painter'] }]])('one summary that answers an older message of his, which had %s, is one reply there: read by one press', async (_name, more) => {
-    setReplyIsCard(true); setReplyTag(true); setOneMatter(true)
-    onTestFinished(() => { setReplyIsCard(false); setReplyTag(false); setOneMatter(false) })
+    onTestFinished(() => { })
     const q1 = await store.fileThreadMessage(NODE, { text: 'Can you paint the gate?', via: 'chat', at: ago(30) })
     await store.setThreadAnswers(NODE, new Map([[q1.message.id, { text: 'On it.', at: ago(29), part: true, interim: true, ...more }]]))
     const q2 = await store.fileThreadMessage(NODE, { text: 'And did you cut the hedge?', via: 'chat', at: ago(20), threadId: q1.thread.id })
@@ -104,8 +97,7 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
   })
 
   it('an answer said again with a sentence added takes the place of the shorter one, unread, of its own time; another detail, one he read, or another session is an answer of its own', async () => {
-    setReplyIsCard(true); setReplyTag(true); setOneMatter(true)
-    onTestFinished(() => { setReplyIsCard(false); setReplyTag(false); setOneMatter(false) })
+    onTestFinished(() => { })
     const DONE = 'The gate is painted green on both sides, and it closes by itself now.', MORE = `${DONE} The hinges are oiled too.`
     const say = (id: string, reply: string, sid = 's-painter') => store.patchThread(NODE, id, { reply, state: 'answered' }, `task:${NODE}`, { sid } as never)
     const texts = async (id: string) => requestsOf(await read(id)).flatMap((r) => r.replies.filter((x) => x.kind === 'answer' && !x.text.startsWith('The hedge')).map((x) => [r.no, x.text, x.acted?.how]))
@@ -359,7 +351,6 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     const since = ago(60)
     setHoldingAckRead(() => since)
     setHeldReadRecorded(() => since)
-    for (const set of [setReplyIsCard, setReplyTag, setOneMatter]) { set(true); onTestFinished(() => set(false)) }
     const q = await store.fileThreadMessage(NODE, { text: 'How is the north bed?', via: 'chat', at: ago(30) })
     const id = q.thread.id, ended = ago(10), filed = new Date(Date.parse(ended) + 900).toISOString()
     const put = (over: Record<string, unknown>, said: 'update') => store.writeThreadsFor(NODE, (cur) => ({ file: { ...cur, threads: cur.threads.map((x) => (x.id === id ? { ...x, ...over, by: 'agent' as const } : x)) }, out: null }), { said: [{ thread: id, kind: said }] })

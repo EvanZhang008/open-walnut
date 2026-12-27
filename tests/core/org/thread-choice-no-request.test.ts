@@ -29,7 +29,6 @@ import { _resetThreadsBackendForTesting } from '../../../src/core/org/threads-ba
 import { _setThreadsExportEveryForTesting } from '../../../src/core/org/threads-sync.js'
 import * as store from '../../../src/core/org/threads-store.js'
 import type { FileMessageInput, OrgThread } from '../../../src/core/org/threads-model.js'
-import { setThreadsRequests } from '../../../src/core/org/thread-requests-switch.js'
 import { _forgetNumberMarks } from '../../../src/core/org/thread-numbers.js'
 import { requestsOf } from '../../../src/core/org/thread-requests.js'
 
@@ -75,7 +74,6 @@ const BOX_QUESTIONS: Record<string, (t: OrgThread) => Omit<FileMessageInput, 'th
 const OPTIONS_OF: Partial<Record<keyof typeof WAYS, string[]>> = { 'a click on "Yes", which reads as a plain reaction': ['Yes', 'No'] }
 
 afterAll(async () => {
-  setThreadsRequests(false)
   _resetThreadsBackendForTesting(undefined)
   closeThreadsDb()
   await fsp.rm(WALNUT_HOME, { recursive: true, force: true }).catch(() => {})
@@ -90,7 +88,6 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     _setThreadsExportEveryForTesting(undefined)
     _resetThreadsBackendForTesting(db)
     _forgetNumberMarks()
-    setThreadsRequests(true)
   })
 
   /** His question, then the node's decision on it (180 or 250 litres), as the node's write stores it. */

@@ -17,7 +17,6 @@ vi.mock('../../../src/core/config-broadcast.js', () => ({ emitConfigChanged: () 
 
 import { setExperimentConfigReader } from '../../../src/core/experimental-cache.js'
 import { forgetHoldingAck, heldReadWrite, holdingAckSince, readHoldingAck } from '../../../src/core/org/holding-ack-switch.js'
-import { forgetReplyIsCard } from '../../../src/core/org/reply-is-card-switch.js'
 import { HELD_READ_BY_HIM_KEY, heldForHisAct, heldReadMoment, setHeldReadRecorded, setHoldingAckRead } from '../../../src/core/org/thread-view.js'
 
 const ON = { threads_kept_by_walnut: true, threads_one_matter: true, threads_reply_tag: true, threads_reply_is_card: true, threads_card_boxes: true, threads_holding_ack: true }
@@ -25,7 +24,7 @@ const FIRST = '2026-12-09T00:00:00.000Z'
 const LONG = 'The north bed gets the tomatoes and the beans; the soil there tested at pH 6.5 and drains well after rain. I have ordered the stakes and the twine, and I am still checking the compost.'
 const held = (at: string) => ({ text: LONG, at, part: true, interim: true as const })
 
-afterEach(() => { forgetHoldingAck(); forgetReplyIsCard(); setExperimentConfigReader(undefined as never); written.length = 0 })
+afterEach(() => { forgetHoldingAck(); setExperimentConfigReader(undefined as never); written.length = 0 })
 
 describe('heldReadMoment: the one rule for the record and the readers before it', () => {
   it('a recorded moment that parses is the moment, whatever the switch says', () => {

@@ -23,8 +23,7 @@ import { closeThreadsDb } from '../../../src/core/org/threads-db.js'
 import { _resetThreadsBackendForTesting } from '../../../src/core/org/threads-backend.js'
 import { _setThreadsExportEveryForTesting } from '../../../src/core/org/threads-sync.js'
 import * as store from '../../../src/core/org/threads-store.js'
-import type { OrgThread } from '../../../src/core/org/threads-model.js'
-import { setThreadsRequests } from '../../../src/core/org/thread-requests-switch.js'
+import type { OrgThread, ThreadsFile } from '../../../src/core/org/threads-model.js'
 import { _forgetNumberMarks } from '../../../src/core/org/thread-numbers.js'
 import { hisOwnAct, requestsOf } from '../../../src/core/org/thread-requests.js'
 import { status5Of } from '../../../src/core/org/thread-status5.js'
@@ -43,7 +42,6 @@ const unreadAsks = (t: OrgThread) => repliesOf(t).filter((r) => r.kind === 'ask'
 const unreadOf = (t: OrgThread, re: string, names: string[]) => replyBoxSeen(t, re, names)
 
 afterAll(async () => {
-  setThreadsRequests(false)
   _resetThreadsBackendForTesting(undefined)
   closeThreadsDb()
   await fsp.rm(WALNUT_HOME, { recursive: true, force: true }).catch(() => {})
@@ -63,7 +61,6 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     _setThreadsExportEveryForTesting(undefined)
     _resetThreadsBackendForTesting(db)
     _forgetNumberMarks()
-    setThreadsRequests(true)
   })
 
   /** #1 answered (For your information), then #2 asking a decision (Needs you). */
@@ -295,10 +292,8 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     const { t } = await twoRequests()
     const q3 = await store.fileThreadMessage(NODE, { text: 'Is the water butt stand level?', via: 'chat', at: ago(10), threadId: t.id })
     expect((await statuses(t.id)).find(([no]) => no === 2)![1]).toBe('needs')
-    // The node's answer to #3 stored while the requests layer was off: no write filed it as a reply yet.
-    setThreadsRequests(false)
-    await store.writeThreadsFor(NODE, (cur) => ({ file: { ...cur, threads: cur.threads.map((x) => (x.id === t.id ? { ...x, messages: x.messages.map((m) => (m.id === q3.message.id ? { ...m, answer: { text: 'The stand is level.', at: ago(8) } } : m)) } : x)) }, out: null }))
-    setThreadsRequests(true)
+    // The node's answer to #3 as an older release stored it: no write filed it as a reply yet.
+    await store.rewriteThreads(NODE, (stored) => { const cur = stored as ThreadsFile; return { ids: new Set([t.id]), file: { ...cur, threads: cur.threads.map((x) => (x.id === t.id ? { ...x, messages: x.messages.map((m) => (m.id === q3.message.id ? { ...m, answer: { text: 'The stand is level.', at: ago(8) } } : m)) } : x)) } } })
     // His next words file it (an acting write of his): #2's decision stays his to answer.
     await store.fileThreadMessage(NODE, { text: 'Which brush for the stand?', via: 'chat', at: ago(5), threadId: t.id })
     const after = requestsOf(await read(t.id))

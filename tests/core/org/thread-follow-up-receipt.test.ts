@@ -18,13 +18,10 @@
  *   - the switch off: as before the mark.
  * And what a read says of why a card is where it is (thread-group-why.ts). Invented bakery data.
  */
-import { afterEach, describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import {
   emptyThreads, fileMessage, lastReactionAt, normalizeThreads, setAnswers, type OrgThread, type ThreadsFile,
 } from '../../../src/core/org/threads-model.js'
-import { setReplyIsCard } from '../../../src/core/org/reply-is-card-switch.js'
-import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
-import { setOneMatter } from '../../../src/core/org/one-matter-switch.js'
 import { cardView, exchangesOf, hasUnreadReply, unreadReplies } from '../../../src/core/org/thread-view.js'
 import { THREAD_GROUPS, WAIT_REASONS, WORK_REASONS, threadGroupWhy } from '../../../src/core/org/thread-groups.js'
 import { UNREAD_IDS_MAX, WHY_WORDS, capUnread, groupWhyWords, threadWhy } from '../../../src/core/org/thread-group-why.js'
@@ -32,8 +29,6 @@ import { UNREAD_IDS_MAX, WHY_WORDS, capUnread, groupWhyWords, threadWhy } from '
 const T0 = Date.UTC(2026, 11, 4, 9, 0)
 const at = (sec: number) => new Date(T0 + sec * 1000).toISOString()
 const NODE = 'lead-bakery'
-const inForce = (on: boolean) => { setReplyIsCard(on); setReplyTag(on); setOneMatter(on) }
-afterEach(() => inForce(false))
 
 /** Words for him, well over the bare holding cut (thread-answer-facts.ts BARE_HOLD_MAX). */
 const LONG = 'The rye starter doubled overnight and smells right; the oven reached temperature in forty minutes, so the first batch can go in at six. '.repeat(3)
@@ -61,7 +56,6 @@ const unreadIds = (t: OrgThread, now = T0 + 3_600_000) => unreadReplies(t, {}, n
 
 describe('a Follow up typed on the card reads what the card showed', () => {
   it('the incident, from data stored before the rule: the answer he replied under is read, the answer to his Follow up is not', () => {
-    inForce(true)
     const t = storedIncident()
     expect(t.messages[1]!.readsNothing).toBe(true)
     expect(knownOf(t)).toEqual([true, false])
@@ -74,14 +68,12 @@ describe('a Follow up typed on the card reads what the card showed', () => {
   })
 
   it('the same words typed in the chat and filed into the thread read nothing: both answers wait', () => {
-    inForce(true)
     const t = storedIncident({ via: 'chat' })
     expect(knownOf(t)).toEqual([false, false])
     expect(unreadIds(t)).toEqual(['tm-0000000b0011', 'tm-0000000b0012'])
   })
 
   it('the incident as filed now: the Follow up keeps the mark for other threads and writes its receipt on its card', () => {
-    inForce(true)
     let f: ThreadsFile = fileMessage(emptyThreads(NODE), { text: 'Is the starter ready for the morning bake?', via: 'chat', at: at(0) }).file
     const id = f.threads[0]!.id
     const q1 = f.threads[0]!.messages[0]!.id
@@ -96,7 +88,6 @@ describe('a Follow up typed on the card reads what the card showed', () => {
   })
 
   it('three questions typed on the card before any answer came, then three answers: three to acknowledge', () => {
-    inForce(true)
     let f: ThreadsFile = fileMessage(emptyThreads(NODE), { text: 'How many loaves today?', via: 'chat', at: at(0) }).file
     const id = f.threads[0]!.id
     const ids = [f.threads[0]!.messages[0]!.id]
@@ -113,21 +104,18 @@ describe('a Follow up typed on the card reads what the card showed', () => {
   })
 
   it('an answer filed in the same second as his Follow up stays unread: he could not have read it', () => {
-    inForce(true)
     const t = storedIncident()
     const same = { ...t, messages: [{ ...t.messages[0]!, answer: { ...t.messages[0]!.answer!, at: at(329.5) } }, t.messages[1]!] }
     expect(knownOf(same)).toEqual([false, false])
   })
 
   it('a reply an agent sent in his place is no receipt, nor a Follow up a merge brought from another card', () => {
-    inForce(true)
     expect(knownOf(storedIncident({ delivery: { state: 'delivered', at: at(330), by: 'task:helper' } }))).toEqual([false, false])
     expect(knownOf(storedIncident({ delivery: { state: 'delivered', at: at(330) } }))).toEqual([true, false])
     expect(knownOf(storedIncident({ mergedFrom: 'th-0000000b0099' }))).toEqual([false, false])
   })
 
   it('an answer of the thread folded behind Earlier (a reply shared with another thread) is read by it too', () => {
-    inForce(true)
     const t = storedIncident({ interim: false })
     const shared = new Set(['tm-0000000b0011'])
     // Not drawn as an entry (the shared reply stays off the card), yet read: one rule for the whole thread.
@@ -136,25 +124,14 @@ describe('a Follow up typed on the card reads what the card showed', () => {
   })
 
   it('on the node\'s other threads the Follow up is no receipt', () => {
-    inForce(true)
     const file: ThreadsFile = { version: 1, taskId: NODE, threads: [storedIncident()] }
     // His first message (typed before the mark existed) is the newest receipt there; the Follow up is none.
     expect(lastReactionAt(file)).toBe(at(0))
-    inForce(false)
-    expect(lastReactionAt(file)).toBe(at(330))
-  })
-
-  it('the switch off: the mark is not read, and the Follow up reads what came before it as before', () => {
-    const t = storedIncident()
-    expect(knownOf(t)).toEqual([true, false])
-    expect(knownOf(storedIncident({ via: 'chat' }))).toEqual([true, false])
-    expect(unreadIds(t)).toEqual([])
   })
 })
 
 describe('which clock decides, and a Follow up not sent live (unsure is unseen)', () => {
   it('order A: the answer was attached after his Follow up (row time before it): unread; attached before he could read it: unread; attached in time: read', () => {
-    inForce(true)
     expect(knownOf(storedIncident({ filedAt: at(400) }))).toEqual([false, false])
     expect(knownOf(storedIncident({ filedAt: at(329) }))).toEqual([false, false])
     expect(knownOf(storedIncident({ filedAt: at(61) }))).toEqual([true, false])
@@ -163,7 +140,6 @@ describe('which clock decides, and a Follow up not sent live (unsure is unseen)'
   })
 
   it('order A as filed: the leader stamps each answer it writes, keeps the stamp on the same answer again, and the Follow up writes no receipt on an answer not yet attached', () => {
-    inForce(true)
     let f: ThreadsFile = fileMessage(emptyThreads(NODE), { text: 'Is the starter ready for the morning bake?', via: 'chat', at: at(0) }).file
     const id = f.threads[0]!.id
     const q1 = f.threads[0]!.messages[0]!.id
@@ -182,7 +158,6 @@ describe('which clock decides, and a Follow up not sent live (unsure is unseen)'
   })
 
   it('order B: a Follow up filed after the fact, or stated not live, keeps the mark on its own card and writes no receipt', () => {
-    inForce(true)
     let f: ThreadsFile = fileMessage(emptyThreads(NODE), { text: 'Is the starter ready for the morning bake?', via: 'chat', at: at(0) }).file
     const id = f.threads[0]!.id
     const q1 = f.threads[0]!.messages[0]!.id
@@ -211,7 +186,6 @@ describe('which clock decides, and a Follow up not sent live (unsure is unseen)'
 
 describe('why a card is in its group, in words', () => {
   it('the incident\'s card: in Done for him, one answer not acknowledged, its work Working', () => {
-    inForce(true)
     const t = storedIncident()
     const now = T0 + 3_600_000
     const g = threadGroupWhy(t, true, now)
@@ -222,7 +196,6 @@ describe('why a card is in its group, in words', () => {
   })
 
   it('with nothing unread it says the reason its group has, and no ids', () => {
-    inForce(true)
     const t = storedIncident()
     const read = { ...t, ackedAt: at(900) }
     expect(threadWhy(threadGroupWhy(read, true, T0 + 3_600_000), read, T0 + 3_600_000)).toEqual({ why: 'the node says working' })

@@ -8,7 +8,7 @@
  *   member 2  a summary thread_create wrote (no `lineReplyAt` at all) is the op's
  *   member 4  a decision line of the same turn writes nothing over the op's decision card
  */
-import { describe, it, expect, vi, afterEach } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
 import { createMockConstants } from '../../helpers/mock-constants.js'
@@ -17,7 +17,6 @@ import { callsOf } from '../../helpers/source-calls.js'
 vi.mock('../../../src/constants.js', () => createMockConstants('walnut-reply-card-op'))
 
 import { WALNUT_HOME } from '../../../src/constants.js'
-import { setThreadsKept } from '../../../src/core/org/threads-kept.js'
 import { cardLines, type ReplySaw } from '../../../src/core/org/reply-card.js'
 import { answerBound, noteLineWrote, opWroteThisTurn, resetLineWrote, turnBound } from '../../../src/core/org/reply-card-op.js'
 import { applyNeedsCard } from '../../../src/core/org/reply-card-decision.js'
@@ -32,7 +31,6 @@ const ALL: ReplySaw = { queued: new Map() }
 const SID = 'kitchen-lead-session'
 const NODE = 'task:kitchen-1' as const
 const LONG = 'The new oven is in: preheat takes nine minutes, the left rack runs hot, and the manual is at /tmp/kitchen/oven-manual.pdf. Left: the hood filter, ordered for Friday.'
-afterEach(() => setThreadsKept(false))
 
 /** His question, answered, its summary written by the session's own thread_update at minute `m`. */
 function byUpdate(m: number): { f: ThreadsFile; id: string } {
@@ -65,7 +63,6 @@ describe('member 1: the turn\'s bound survives a restart', () => {
   })
 
   it('after a restart, the record bounds the turn: the op of this turn stands and the line is told; an op before it does not', () => {
-    setThreadsKept(true)
     const ms = recordedEndBefore({ turnEnds: { last: at(5) } })!
     const bound = turnBound(SID, new Date(ms).toISOString())
     const now = byUpdate(10)
@@ -77,7 +74,6 @@ describe('member 1: the turn\'s bound survives a restart', () => {
   })
 
   it('nothing known (a first turn, or a restart with no report of its own): the op stands', async () => {
-    setThreadsKept(true)
     const { f, id } = byUpdate(10)
     expect(opWroteThisTurn(f.threads[0], { sid: SID })).toBe(true)
     const out = cardLines(f, answeredLine(id), ALL, turnBound(SID))
@@ -186,7 +182,6 @@ describe('the turn ends kept in memory', () => {
 
 describe('member 2: a summary thread_create wrote is the op\'s', () => {
   it('thread_create leaves no line mark, and its summary stands against a line of the same turn', () => {
-    setThreadsKept(true)
     const { f, id } = byCreate(10)
     expect(f.threads[0].lineReplyAt).toBeUndefined()
     expect(opWroteThisTurn(f.threads[0], { sid: SID, since: at(8) })).toBe(true)

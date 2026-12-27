@@ -8,14 +8,12 @@
  * and, through the one planner both use (planThreadWrites), as the same threads file. A decision
  * line becomes the thread_update it stands for; a line is fenced by what the reply saw.
  */
-import { describe, it, expect, vi, afterEach } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
 import { createMockConstants } from '../../helpers/mock-constants.js'
 
 vi.mock('../../../src/constants.js', () => createMockConstants('walnut-reply-card'))
 
-import { setThreadsKept } from '../../../src/core/org/threads-kept.js'
-import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
-import { cardLines, opWroteThisTurn, seenUpTo, tagsReplies, type ReplySaw } from '../../../src/core/org/reply-card.js'
+import { cardLines, opWroteThisTurn, seenUpTo, type ReplySaw } from '../../../src/core/org/reply-card.js'
 import { askedAlready, cardsNow, cardsNowRead, closeKey, closesNow, needsKey, needsPatch, notOpenReason, summaryIsTheDecisions, upAlready } from '../../../src/core/org/reply-card-decision.js'
 import { owedMessage } from '../../../src/core/org/reply-card-stop.js'
 import { LINE_TOLD_TEXTS } from '../../../src/core/org/reply-card-told.js'
@@ -26,7 +24,6 @@ import { openNotWaiting } from '../../../src/core/org/thread-view.js'
 
 const at = (min: number) => new Date(Date.UTC(2026, 10, 25, 20, min)).toISOString()
 const ALL: ReplySaw = { queued: new Map() }
-afterEach(() => { setThreadsKept(false); setReplyTag(false) })
 
 /** Run the planned writes the way threads-store.ts writeOwnThreads does: each in turn, a refused one left out. */
 function apply(file: ThreadsFile, plan: ReturnType<typeof planThreadWrites>, when: string): ThreadsFile {
@@ -71,7 +68,6 @@ const written = (file: ThreadsFile, f: { threads?: unknown; thread_titles?: unkn
 
 describe('a card line is the status question\'s line, written in the reply', () => {
   it.each(['working', 'waiting', 'answered', 'done'] as const)('%s: the same fields, and the same thread after the write', (state) => {
-    setThreadsKept(true)
     const f = twoThreads()
     const seeds = f.threads[1].id
     const asked = viaStatusQuestion(f, (ref) => [`FOR_USER_THREAD: ${ref(seeds)} | ${state} | Two suppliers compared; the order goes out Friday.`])
@@ -86,7 +82,6 @@ describe('a card line is the status question\'s line, written in the reply', () 
   })
 
   it('a state with no summary is the line with no words', () => {
-    setThreadsKept(true)
     const f = twoThreads()
     const seeds = f.threads[1].id
     const asked = viaStatusQuestion(f, (ref) => [`FOR_USER_THREAD: ${ref(seeds)} | working`])
@@ -96,8 +91,9 @@ describe('a card line is the status question\'s line, written in the reply', () 
   })
 
   it('a title and a reaction ride it as the question\'s title and seen lines: named, known, closed', () => {
-    setThreadsKept(true)
-    const f = twoThreads()
+    // His ok on the seeds thread: it shows he read the fence's answer before it.
+    const both = twoThreads()
+    const f = fileMessage(both, { text: 'ok, got it', via: 'follow-up', threadId: both.threads[1].id, at: at(5) }).file
     const [fence, seeds] = f.threads
     const asked = viaStatusQuestion(f, (ref) => [
       `FOR_USER_THREAD: ${ref(fence.id)} | done, nothing for him | Two metres, posts are set.`,
@@ -118,7 +114,6 @@ describe('a card line is the status question\'s line, written in the reply', () 
   })
 
   it('a new title for a thread that has one is written (2026-12-21); a reaction he never wrote is left out', () => {
-    setThreadsKept(true)
     const f = twoThreads()
     const [fence, seeds] = f.threads
     const tagged = viaReply(f, [
@@ -167,7 +162,6 @@ describe('what a line may not write', () => {
   })
 
   it('a message of his the reply never saw fences the line out of its thread', () => {
-    setThreadsKept(true)
     // He wrote in the seeds thread again, and that message has no answer yet.
     let f = twoThreads()
     const seeds = f.threads[1].id
@@ -204,7 +198,6 @@ describe('the op wins inside one turn', () => {
   const fenceOf = (f: ThreadsFile) => f.threads[0]
 
   it('the op wrote it this turn: the line writes no state and no summary, and still speaks for it', () => {
-    setThreadsKept(true)
     const f = byOp(10)
     const t = fenceOf(f)
     expect(t).toMatchObject({ reply: LONG, reply_sid: SID, lineReplyAt: '1970-01-01T00:00:00.000Z' })
@@ -220,7 +213,6 @@ describe('the op wins inside one turn', () => {
   })
 
   it('a line that says what the op left standing is no refusal', () => {
-    setThreadsKept(true)
     const f = byOp(10)
     const t = fenceOf(f)
     for (const words of [`<walnut-card thread="${t.id}" state="answered"/>`, `<walnut-card thread="${t.id}" state="answered" summary="${LONG}"/>`]) {
@@ -236,7 +228,6 @@ describe('the op wins inside one turn', () => {
 
   // No turn end known ({ sid } alone) is the op's now: tests/core/org/reply-card-op.test.ts (2026-12-02).
   it('the line writes as today: an op of an earlier turn, another session\'s op, or no turn read at all', () => {
-    setThreadsKept(true)
     for (const [f, op] of [
       [byOp(5), { sid: SID, since: at(8) }],
       [byOp(10, 'another-session'), { sid: SID, since: at(8) }],
@@ -253,7 +244,6 @@ describe('the op wins inside one turn', () => {
   })
 
   it('a summary a line wrote is no op\'s, whoever wrote it this turn', () => {
-    setThreadsKept(true)
     const base = twoThreads()
     const f = updateThread(base, base.threads[0].id, { state: 'answered', reply: LONG }, 'task:lead-1', at(10), { sid: SID }, { line: true }).file
     expect(opWroteThisTurn(fenceOf(f), { sid: SID, since: at(8) })).toBe(false)
@@ -435,26 +425,6 @@ describe('a close he asked for is a line too', () => {
   })
 })
 
-describe('who writes card lines', () => {
-  const task = { id: 't-1', threads_on: true }
-  const lead = { id: 'lead-1', org_role: 'lead' as const }
-
-  it('off: nobody', () => {
-    setThreadsKept(true)
-    expect(tagsReplies(task)).toBe(false)
-    expect(tagsReplies(lead)).toBe(false)
-  })
-
-  it('on: a task with Threads on, and Main and a lead where Walnut keeps their threads; never a task without Threads', () => {
-    setReplyTag(true)
-    expect(tagsReplies(task)).toBe(true)
-    expect(tagsReplies({ id: 't-2' })).toBe(false)
-    expect(tagsReplies(lead)).toBe(false)
-    setThreadsKept(true)
-    expect(tagsReplies(lead)).toBe(true)
-    expect(tagsReplies(null)).toBe(false)
-  })
-})
 
 // 2026-11-25: on a server that kept no answers, the check before a turn's end took every older
 // message as this turn's and sent a session back for a thread its turn never touched.
@@ -493,7 +463,6 @@ describe('a line that names a thread a merge put under another', () => {
   }
 
   it('is the line of the thread it is under now, and writes it', () => {
-    setThreadsKept(true)
     const { file, fence, seeds } = merged()
     const read = readCardTags(`Ordered.\n\n<walnut-card thread="${seeds}" state="answered" summary="Ordered from the first supplier."/>`)
     // As written, the line names no thread of this node.

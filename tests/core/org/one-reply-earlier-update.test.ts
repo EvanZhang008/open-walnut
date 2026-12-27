@@ -15,19 +15,13 @@
  *  - F1: a label the node quoted in its own words is no note when the thread keeps another beside it.
  * Invented data only.
  */
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { cardView, exchangesOf, hasThreadNews, heldOpen, holdReplaced, listedForHim, summaryUnread, threadOverdue, type ViewMessage, type ViewThread } from '../../../src/core/org/thread-view.js'
 import { carriedNote, drawnSummary, EARLIER_LABEL, flat, replyKeyOf, summaryHost } from '../../../src/core/org/thread-reply-view.js'
 import { ackAnswersOn, ackClosesCard, ackLeavesOwed, ackSeenOf, parseAckAnswers } from '../../../src/core/org/thread-answer-ack.js'
 import { emptyThreads, fileMessage, normalizeThreads, setAnswers, updateThread } from '../../../src/core/org/threads-model.js'
-import { setReplyIsCard } from '../../../src/core/org/reply-is-card-switch.js'
-import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
-import { setOneMatter } from '../../../src/core/org/one-matter-switch.js'
 import type { OrgThread } from '../../../src/core/org/threads-model.js'
 
-const inForce = (on: boolean) => { setReplyIsCard(on); setReplyTag(on); setOneMatter(on) }
-beforeEach(() => inForce(true))
-afterEach(() => inForce(false))
 
 type M = ViewMessage
 type T = ViewThread<M> & { id: string; state: string; closed?: unknown; lineState?: string; updatedAt: string; ask?: string; needsAt?: string }

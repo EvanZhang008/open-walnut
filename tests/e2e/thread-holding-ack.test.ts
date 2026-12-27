@@ -28,7 +28,6 @@ import { mockLocalDaemonReader } from '../helpers/mock-local-daemon-reader.js'
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-thread-holding-ack', { IS_EPHEMERAL: true }))
 vi.mock('../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader())
 
-import { replyIsCardNow } from '../../src/core/org/reply-is-card-switch.js'
 import { holdingAckNow, holdingAckSince } from '../../src/core/org/holding-ack-switch.js'
 import { cardView, exchangesOf, seenFrom } from '../../src/core/org/thread-view.js'
 import { addTask, getTask, updateTaskRaw } from '../../src/core/task-manager.js'
@@ -88,7 +87,7 @@ const tick = () => new Promise((r) => setTimeout(r, 20))
 beforeAll(async () => {
   await startFlow({ sid: SID, title: 'Garden lead', project: 'Garden' })
   await setTag(true, ON)
-  await vi.waitFor(() => { expect(replyIsCardNow()).toBe(true); expect(holdingAckNow()).toBe(true) }, { timeout: 5000 })
+  await vi.waitFor(() => {; expect(holdingAckNow()).toBe(true) }, { timeout: 5000 })
   // The server records the moment it came on, and the page reads that one.
   await vi.waitFor(async () => { expect(await recorded()).toBe(holdingAckSince()) }, { timeout: 5000 })
   expect(Number.isFinite(Date.parse(holdingAckSince() ?? ''))).toBe(true)

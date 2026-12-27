@@ -16,13 +16,9 @@ vi.mock('../../../src/constants.js', () => createMockConstants('walnut-turn-two-
 import { WALNUT_HOME } from '../../../src/constants.js'
 import { updateConfig } from '../../../src/core/config-manager.js'
 import { applyReplyCards, resetHeldCards } from '../../../src/core/org/reply-card.js'
-import { setOneMatter } from '../../../src/core/org/one-matter-switch.js'
-import { setReplyIsCard } from '../../../src/core/org/reply-is-card-switch.js'
-import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
 import { setRequestResponse } from '../../../src/core/org/request-response-switch.js'
 import { _forgetThreadHoldersForTesting } from '../../../src/core/org/thread-holder-find.js'
 import { _forgetNumberMarks } from '../../../src/core/org/thread-numbers.js'
-import { setThreadsRequests } from '../../../src/core/org/thread-requests-switch.js'
 import { status5Of } from '../../../src/core/org/thread-status5.js'
 import { _resetThreadsBackendForTesting } from '../../../src/core/org/threads-backend.js'
 import { closeThreadsDb } from '../../../src/core/org/threads-db.js'
@@ -38,7 +34,7 @@ let n = 0
 
 async function switches(on: boolean): Promise<void> {
   await updateConfig({ experimental: { threads_one_matter: on, threads_reply_tag: on, threads_reply_is_card: on, threads_request_response: on } } as never)
-  setOneMatter(on); setReplyTag(on); setReplyIsCard(on); setRequestResponse(on); setThreadsRequests(on)
+  setRequestResponse(on)
 }
 
 afterAll(async () => {

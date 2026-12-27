@@ -15,17 +15,13 @@ import { emptyThreads, fileMessage, mergeThreads, openThread, setAnswers, update
 import { BARE_HOLD_MAX, answerForHim, cardView, hasUnreadReply, listedAbove, listedForHim, shownToHim, unreadReplyAbove } from '../../../src/core/org/thread-view.js'
 import { threadGroupWhy, threadStateOf, threadsForHim } from '../../../src/core/org/thread-groups.js'
 import { ackAnswersOn, ackClosesCard, ackLeavesOwed, owedCardAck } from '../../../src/core/org/thread-answer-ack.js'
-import { setReplyIsCard } from '../../../src/core/org/reply-is-card-switch.js'
-import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
-import { setOneMatter } from '../../../src/core/org/one-matter-switch.js'
 import { noteHandedOn, resetHandedOn } from '../../../src/core/org/thread-handed-on.js'
 import { cardLines } from '../../../src/core/org/reply-card.js'
 
 const at = (min: number) => new Date(Date.UTC(2026, 11, 3, 9, min)).toISOString()
 const NOW = Date.parse(at(20))
 const BY = 'task:lead-1' as const
-const inForce = (on: boolean) => { setReplyIsCard(on); setReplyTag(on); setOneMatter(on) }
-afterEach(() => { inForce(false); resetReadMarks(); resetHandedOn() })
+afterEach(() => { resetReadMarks(); resetHandedOn() })
 const cardsOf = (reply: string) => readCardTags(reply, { reply: true }).cards
 const fileParts = (f: ThreadsFile, reply: string, turn: { after?: string; upTo: string }) =>
   setAnswers(f, byMessage(partAnswers(f, cardsOf(reply), () => true, turn, turn.upTo), { sid: 'S1', host: '__local__' })).file
@@ -38,7 +34,6 @@ const RESULT = 'Ordered two heavy hinges for the north gate; they arrive on Thur
 
 /** He typed q1 in the chat; the turn answered it with `words` under a `state` line, and the line moved the thread there. */
 function asked(words: string, state: 'waiting' | 'working', via: 'chat' | 'follow-up' = 'chat'): { f: ThreadsFile; id: string; q: string } {
-  inForce(true)
   let f = fileMessage(emptyThreads('lead-1'), { text: 'order the parts for the gate', via, sid: 'S1', at: at(1) }).file
   const id = f.threads[0].id
   f = fileParts(f, `${words}\n<walnut-card thread="${id}" state="${state}"/>`, { after: at(0), upTo: at(2) })
@@ -100,17 +95,7 @@ describe('a reply with words for him keeps the card in his sight, its state word
     expect(answerForHim({ text: SUBSTANCE, part: true, interim: true, handedTo: { task: 'task-2' } })).toBe(false)
   })
 
-  it('with the switch off the same data reads as today: pending stays out of sight', () => {
-    const { f, id } = asked(SUBSTANCE, 'waiting')
-    inForce(false)
-    const t = thread(f, id)
-    expect(hasUnreadReply(t, {}, NOW)).toBe(false)
-    expect(shownToHim(t, undefined, NOW)).toBe(false)
-    expect(groupOf(t)).toEqual({ group: 'waiting', why: 'pending' })
-  })
-
   it('an answer written before the switch (no `part`) never brings an old card back', () => {
-    inForce(true)
     const { f, id } = asked(SUBSTANCE, 'waiting')
     const old = { ...thread(f, id), messages: thread(f, id).messages.map((m) => ({ ...m, answer: { text: m.answer!.text, at: m.answer!.at } })) }
     expect(shownToHim(old, undefined, NOW)).toBe(false)
@@ -196,7 +181,6 @@ describe('review round 1', () => {
   })
 
   it('a hand-off row of 300 characters neither brings the card into his sight nor becomes its description', () => {
-    inForce(true)
     let f = fileMessage(emptyThreads('lead-1'), { text: 'order the parts for the gate', via: 'chat', sid: 'S1', at: at(1) }).file
     const id = f.threads[0].id
     f = updateThread(f, id, { state: 'working', reply: 'Looking at the gate.' }, BY, at(1)).file
@@ -224,8 +208,6 @@ describe('review round 1', () => {
     const { f, id } = asked(SUBSTANCE, 'working')
     const t = { ...thread(f, id), title: 'Gate parts' }
     expect(threadStateOf([t], NOW)).toEqual({ state: 'read', id, title: 'Gate parts', stands: 'working' })
-    inForce(false)
-    expect(threadStateOf([t], NOW)).toEqual({ state: 'working', id, title: 'Gate parts' })
   })
 })
 

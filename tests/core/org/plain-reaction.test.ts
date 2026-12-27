@@ -6,13 +6,10 @@
  * Chinese rows are written as escapes (the repository keeps ASCII source); their English meaning is
  * beside each. Invented phrases.
  */
-import { afterEach, describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { readsAsPlainReaction, readsAsThanks, REACTION_MAX } from '../../../src/core/org/plain-reaction.js'
 import { isPlainReaction } from '../../../src/core/org/thread-question.js'
 import { readsNothingNow } from '../../../src/core/org/threads-model.js'
-import { setReplyIsCard } from '../../../src/core/org/reply-is-card-switch.js'
-import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
-import { setOneMatter } from '../../../src/core/org/one-matter-switch.js'
 
 const REACTIONS = [
   'looks good, thanks', 'Thanks, that works', 'ok, got it', 'ok thanks', 'Thanks!', 'great, thank you!', 'perfect, thanks a lot',
@@ -55,15 +52,10 @@ describe('a plain reaction is read by rule', () => {
   })
 })
 
-describe('with the switch in force, a widened reaction reads the answer; any other follow-up reads nothing', () => {
-  const inForce = (on: boolean) => { setReplyIsCard(on); setReplyTag(on); setOneMatter(on) }
-  afterEach(() => inForce(false))
+describe('a widened reaction reads the answer; any other follow-up reads nothing', () => {
   it('the reviewer\'s three reactions read the answer, his questions do not', () => {
-    inForce(true)
     for (const text of ['looks good, thanks', 'Thanks, that works', 'ok, got it']) expect(readsNothingNow(text, { state: 'answered' }), text).toBe(false)
     for (const text of ['ok but why is it slow', 'thanks, can you also check the gate']) expect(readsNothingNow(text, { state: 'answered' }), text).toBe(true)
-    inForce(false)
-    expect(readsNothingNow('ok but why is it slow', { state: 'answered' })).toBe(false)
   })
 })
 

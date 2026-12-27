@@ -17,10 +17,6 @@ import { WALNUT_HOME } from '../../../src/constants.js'
 import { closeThreadsDb } from '../../../src/core/org/threads-db.js'
 import { _resetThreadsBackendForTesting } from '../../../src/core/org/threads-backend.js'
 import * as store from '../../../src/core/org/threads-store.js'
-import { setThreadsRequests } from '../../../src/core/org/thread-requests-switch.js'
-import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
-import { setReplyIsCard } from '../../../src/core/org/reply-is-card-switch.js'
-import { setOneMatter } from '../../../src/core/org/thread-one-matter.js'
 import { updateConfig } from '../../../src/core/config-manager.js'
 import { _forgetNumberMarks } from '../../../src/core/org/thread-numbers.js'
 import type { OrgThread, ThreadMessage, ThreadsFile } from '../../../src/core/org/threads-model.js'
@@ -59,14 +55,12 @@ const live = () => thread([
 const part = { text: ANSWER, at: at(60), part: true as const, sid: 'sess-garden' }
 const line = (...reqs: number[]): SaidLine => ({ thread: T, kind: 'answer', ...(reqs.length ? { reqs } : {}) })
 
-const switches = (on: boolean) => { setThreadsRequests(on); setReplyIsCard(on); setReplyTag(on); setOneMatter(on) }
 
 describe.each([['files', false], ['the database', true]] as const)('the thread of 2026-12-26, on %s', (_name, onDb) => {
   beforeEach(async () => {
     closeThreadsDb()
     _resetThreadsBackendForTesting(onDb)
     _forgetNumberMarks()
-    switches(true)
     await fsp.rm(WALNUT_HOME, { recursive: true, force: true })
     await fsp.mkdir(path.join(WALNUT_HOME, 'org', 'threads'), { recursive: true })
     await updateConfig({ experimental: { threads_reply_is_card: true } })
@@ -75,7 +69,6 @@ describe.each([['files', false], ['the database', true]] as const)('the thread o
   afterAll(async () => {
     closeThreadsDb()
     _resetThreadsBackendForTesting(undefined)
-    switches(false)
     await fsp.rm(WALNUT_HOME, { recursive: true, force: true }).catch(() => {})
   })
   const now = async () => (await store.readThreads(NODE)).threads.find((t) => t.id === T)!

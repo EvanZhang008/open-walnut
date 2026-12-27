@@ -19,10 +19,6 @@ import { _forgetThreadHoldersForTesting } from '../../../src/core/org/thread-hol
 import type { CardTag } from '../../../src/lib/card-tag-types.js'
 import { holderToldWords } from '../../../src/core/org/thread-holder-told.js'
 import { updateConfig } from '../../../src/core/config-manager.js'
-import { setReplyIsCard } from '../../../src/core/org/reply-is-card-switch.js'
-import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
-import { setThreadsRequests } from '../../../src/core/org/thread-requests-switch.js'
-import { setOneMatter } from '../../../src/core/org/one-matter-switch.js'
 import { cardsWithWords, turnLines } from '../../../src/core/org/turn-words.js'
 import { closedWhy } from '../../../src/core/org/reply-card-decision.js'
 import type { OrgThread } from '../../../src/core/org/threads-model.js'
@@ -46,7 +42,7 @@ const childThread = (more: Record<string, unknown> = {}) => threadOn(CHILD, more
 const threadOf = async (node: string, id: string) => (await readThreads(node)).threads.find((x) => x.id === id)!
 
 describe('a line for a thread another node holds', () => {
-  afterEach(() => { _forgetThreadHoldersForTesting(); setThreadsRequests(false) })
+  afterEach(() => { _forgetThreadHoldersForTesting() })
 
   it('the patch a state line makes: its state, words and TL;DR; none for a decision, merge or close', () => {
     expect(belowPatch({ thread: 'th-0a1d00000001', state: 'answered', summary: 'Pump runs; filter cleaned.', latest: 'Pond pump runs since the filter clean' } as CardTag))
@@ -75,7 +71,6 @@ describe('a line for a thread another node holds', () => {
     const inForce = async (on: boolean) => {
       // Through the config too: a write reads the switches from it.
       await updateConfig({ experimental: { threads_one_matter: on, threads_reply_tag: on, threads_reply_is_card: on } } as never)
-      setOneMatter(on); setReplyTag(on); setReplyIsCard(on)
     }
     beforeEach(() => inForce(true))
     afterEach(() => inForce(false))
@@ -167,11 +162,10 @@ describe('a line for a thread another node holds', () => {
     expect((await readThreads(CHILD)).threads.find((x) => x.id === from)?.mergedInto?.id).toBe(into)
     // A line naming the merged id writes the thread it went into, as the holder's own line would.
     await linesForBelow({ id: LEAD }, 'sid-lead', [{ thread: from, state: 'working', summary: 'Thinning the pads and the plants together.' } as CardTag], () => {}, { at: at(9) })
-    expect((await threadOf(CHILD, into)).reply).toBe('Thinning the pads and the plants together.')
+    expect((await threadOf(CHILD, into)).latest).toBe('Thinning the pads and the plants together.')
   })
 
   it('a close the holder\'s store would refuse (no words of his anywhere) is refused, never written', async () => {
-    setThreadsRequests(true)
     const id = await childThread({ state: 'answered', reply: 'The pump runs again.' })
     const told: Array<{ kind: string }> = []
     await linesForBelow({ id: LEAD }, 'sid-lead', [{ thread: id, state: 'done', words: 'shut the pump card please' } as CardTag], (...rs) => told.push(...(rs as Array<{ kind: string }>)), { at: at(8) })

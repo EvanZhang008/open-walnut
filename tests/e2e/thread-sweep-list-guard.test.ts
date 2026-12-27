@@ -29,7 +29,6 @@ import { addTask, updateTaskRaw } from '../../src/core/task-manager.js'
 import { ensureProjectLead } from '../../src/core/org/org-store.js'
 import * as store from '../../src/core/org/threads-store.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
-import { replyIsCardNow } from '../../src/core/org/reply-is-card-switch.js'
 import { threadsPopUpNow } from '../../src/core/org/thread-popup.js'
 import { nodeShared } from '../../src/core/org/thread-view.js'
 import { SWEEP_ID, olderAcks, type SweepThread } from '../../src/core/org/thread-sweep.js'
@@ -85,7 +84,7 @@ beforeAll(async () => {
     experimental_on: { [SWEEP_ID]: SINCE },
   })
   expect(put.status).toBe(200)
-  await vi.waitFor(() => { expect(replyIsCardNow()).toBe(true); expect(threadsPopUpNow()).toBe(true) }, { timeout: 30_000, interval: 100 })
+  await vi.waitFor(() => {; expect(threadsPopUpNow()).toBe(true) }, { timeout: 30_000, interval: 100 })
 
   await seed(lead, [
     thread(OWN_OLD, 'The compost heap', 'answered', [ask('tm-0000d9e011', 2, 'Is the compost ready to spread?', { text: 'Not yet: two more weeks.', min: 4 })]),

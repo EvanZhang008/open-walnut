@@ -34,7 +34,6 @@ import { getConfig } from '../../src/core/config-manager.js'
 import { listedForHim } from '../../src/core/org/thread-view.js'
 import { threadGroupOf } from '../../src/core/org/thread-groups.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
-import { replyIsCardNow } from '../../src/core/org/reply-is-card-switch.js'
 import { SWEEP_ID, sweepUnseen } from '../../src/core/org/thread-sweep.js'
 import { SWEEP_BATCH_MS } from '../../src/core/org/thread-sweep-batch.js'
 import { ageSweepBatches, forgetSweepBatches } from '../../src/core/org/thread-sweep-batch-store.js'
@@ -116,7 +115,7 @@ beforeAll(async () => {
   const server = await startServer({ port: 0, dev: true })
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
   await experiments({ threads_reply_is_card: true, threads_reply_tag: true, threads_one_matter: true, threads_card_boxes: true })
-  await vi.waitFor(() => { expect(replyIsCardNow()).toBe(true) }, { timeout: 5000 })
+  await vi.waitFor(() => { }, { timeout: 5000 })
 }, 60_000)
 
 afterAll(async () => {

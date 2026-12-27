@@ -28,7 +28,9 @@ function asked(then: 'other_card' | 'ok_on_card' | 'seen_mark' | 'nothing', thre
   }
   let file: ThreadsFile = { ...one.file, threads: [answered] }
   // His next words in that chat on another subject, filed on another card.
-  if (then === 'other_card' || then === 'seen_mark') file = fileMessage(file, { text: 'Is the irrigation timer set for tonight?', via: 'chat', sid: SID, at: at(10), newThreadId: 'th-water02' }).file
+  if (then === 'other_card' || then === 'seen_mark') file = fileMessage(file, { text: 'Is the irrigation timer set for tonight?', via: 'chat', sid: SID, at: at(9), newThreadId: 'th-water02' }).file
+  // His ok there: he read what the node said before it.
+  if (then === 'seen_mark') file = fileMessage(file, { text: 'ok, got it', via: 'follow-up', threadId: 'th-water02', sid: SID, at: at(10) }).file
   // The node's seen mark, through the one write a card line's seen="yes" and thread_update's seen make
   // (status-thread-line.ts planThreadWrites: patch known 'all' by the node), at the end of the turn his words started.
   if (then === 'seen_mark') file = updateThread(file, answered.id, { known: 'all' }, 'agent', at(11)).file

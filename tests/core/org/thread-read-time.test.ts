@@ -72,11 +72,11 @@ describe('reading time', () => {
     expect(exchangesOf(slow.thread)[0]!.known).toBe(true);
   });
 
-  it('a node may mark known only after a message of his that could follow reading the answer', () => {
+  it('a node may mark known only after an ok of his that could follow reading the answer', () => {
     // His other message, 12 s after the answer, in another thread.
     const elsewhere = model.fileMessage(answered(10), { text: 'Another subject', via: 'chat', at: at(22), newThreadId: 'th-bbbbbb' });
     expect(() => model.updateThread(elsewhere.file, 'th-aaaaaa', { known: 'all' }, by, at(23))).toThrow(/not_reacted|has not written/);
-    const later = model.fileMessage(elsewhere.file, { threadId: 'th-bbbbbb', text: 'And one more', via: 'follow-up', at: at(200), messageId: 'tm-dddddd' });
+    const later = model.fileMessage(elsewhere.file, { threadId: 'th-bbbbbb', text: 'ok, got it', via: 'follow-up', at: at(200), messageId: 'tm-dddddd' });
     const marked = model.updateThread(later.file, 'th-aaaaaa', { known: 'all' }, by, at(201));
     expect(marked.thread.messages[0]!.readAt).toBe(at(200));
   });

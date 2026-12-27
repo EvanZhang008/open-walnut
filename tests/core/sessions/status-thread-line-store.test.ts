@@ -153,9 +153,9 @@ describe('the status answer\'s lines that wrote nothing', () => {
   }
 
   it('a line that wrote nothing is told to its session once per thread and reason, whatever the switch says', async () => {
-    // An answered line on a card with nothing to read: not marked answered (nothing_to_read), told.
+    // An answered line on a card that waits for his answer: the answer belongs in the chat reply, told.
     const o = await status(lineOf(EMPTY, 'answered', WORDS))
-    expect(o.map((x) => x.why)).toEqual(['nothing_to_read'])
+    expect(o.map((x) => x.why)).toEqual(['answer_in_reply'])
     expect((await get(EMPTY)).state).toBe('working')
     const ride = pendingRiding(SID)
     expect(ride?.text).toContain(EMPTY)

@@ -24,9 +24,6 @@ import type { OrgThread } from '../../src/core/org/threads-model.js'
 import { updateConfig } from '../../src/core/config-manager.js'
 import { cardView, setHoldingAckRead, setReadsNothingRead } from '../../src/core/org/thread-view.js'
 import { OWN_PRESS_TAKEN } from '../../src/core/org/thread-answer-ack.js'
-import { setReplyIsCard } from '../../src/core/org/reply-is-card-switch.js'
-import { setReplyTag } from '../../src/core/org/reply-card-switch.js'
-import { setOneMatter } from '../../src/core/org/one-matter-switch.js'
 import { BOX_KINDS, boxesOfCard, type BoxKind } from '../../web/src/components/org/thread-card-boxes-model'
 import { NO_STAYS, boxGreyed, pressFiled, stayBoxes, undoOf, undoStay } from '../../web/src/components/org/ack-stay'
 import { filedPress, pressRecordOf } from '../../web/src/components/org/useAckStay'
@@ -76,11 +73,10 @@ beforeEach(async () => {
   await fsp.rm(WALNUT_HOME, { recursive: true, force: true })
   await fsp.mkdir(WALNUT_HOME, { recursive: true })
   await stays(true)
-  setReplyIsCard(true); setReplyTag(true); setOneMatter(true)
   // Holding words with words for him carry their own Acknowledge (threads_holding_ack in force since before every word here).
   setHoldingAckRead(() => at(-60)); setReadsNothingRead(() => true)
 })
-afterEach(() => { setReplyIsCard(false); setReplyTag(false); setOneMatter(false); setHoldingAckRead(() => undefined); setReadsNothingRead(() => false) })
+afterEach(() => { setHoldingAckRead(() => undefined); setReadsNothingRead(() => false) })
 afterAll(async () => {
   _resetThreadsBackendForTesting(undefined)
   closeThreadsDb()

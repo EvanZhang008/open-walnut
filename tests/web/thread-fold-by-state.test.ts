@@ -344,19 +344,13 @@ describe('threads_holding_ack in force: his fold holds for what the card showed,
   beforeEach(async () => {
     byStateOn = true
     setHoldingAckRead(() => '2026-12-01T00:00:00.000Z')
-    const { setReplyIsCard } = await import('../../src/core/org/reply-is-card-switch')
-    const { setReplyTag } = await import('../../src/core/org/reply-card-switch')
-    const { setOneMatter } = await import('../../src/core/org/one-matter-switch')
     const { setReadsNothingRead } = await import('../../src/core/org/thread-view')
-    setReplyIsCard(true); setReplyTag(true); setOneMatter(true); setReadsNothingRead(() => true)
+    setReadsNothingRead(() => true)
   })
   afterEach(async () => {
     setHoldingAckRead(() => undefined)
-    const { setReplyIsCard } = await import('../../src/core/org/reply-is-card-switch')
-    const { setReplyTag } = await import('../../src/core/org/reply-card-switch')
-    const { setOneMatter } = await import('../../src/core/org/one-matter-switch')
     const { setReadsNothingRead } = await import('../../src/core/org/thread-view')
-    setReplyIsCard(false); setReplyTag(false); setOneMatter(false); setReadsNothingRead(() => false)
+    setReadsNothingRead(() => false)
   })
 
   it('the news his fold covers is the set of unread words on the card, one short token each, no time (unreadNewsOf)', () => {

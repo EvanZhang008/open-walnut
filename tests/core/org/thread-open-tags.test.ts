@@ -6,22 +6,17 @@
  * shapes), with nothing written back; the whole kept beside the summary stays beside it. Both stores
  * read through it. Invented garden data; the Chinese words are written as escapes.
  */
-import { describe, it, expect, afterEach } from 'vitest'
+import { describe, it, expect } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
 import { emptyThreads, fileMessage, normalizeThreads, setAnswers, updateThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
 import { cardView } from '../../../src/core/org/thread-view.js'
 import { descriptionOf, replyKeyOf } from '../../../src/core/org/thread-reply-view.js'
-import { setReplyIsCard } from '../../../src/core/org/reply-is-card-switch.js'
-import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
-import { setOneMatter } from '../../../src/core/org/thread-one-matter.js'
 import { threadRead, threadRow } from '../../../src/ops/org-answer-shapes.js'
 import { cardOpenLine } from '../../../src/lib/card-tag.js'
 
 const at = (min: number) => new Date(Date.UTC(2026, 11, 5, 14, min)).toISOString()
 const BY = 'task:lead-1' as const
-const replyIsCard = (on: boolean) => { setReplyIsCard(on); setReplyTag(on); setOneMatter(on) }
-afterEach(() => replyIsCard(false))
 
 /** "OK, the raised bed takes 40 cm of soil." in Chinese. */
 const CJK = '\u597d\u7684\uff0c\u82d7\u5e8a\u8981 40 \u5398\u7c73\u7684\u571f\u3002'
@@ -50,7 +45,6 @@ describe('a summary stored with the raw tag at its head', () => {
   })
 
   it('reads back with none: the summary, its whole, the latest line and the answer', () => {
-    replyIsCard(true)
     const { raw, id } = stored()
     const t = normalizeThreads(raw, 'lead-1').threads.find((x) => x.id === id)!
     expect(t.reply).toBe(`${CJK}\n\n${MORE}`)
@@ -62,7 +56,6 @@ describe('a summary stored with the raw tag at its head', () => {
   })
 
   it('his card and the op answers show none', () => {
-    replyIsCard(true)
     const { raw, id } = stored()
     const t = normalizeThreads(raw, 'lead-1').threads.find((x) => x.id === id)!
     const card = cardView(t, undefined, { reply: true })
@@ -76,7 +69,6 @@ describe('a summary stored with the raw tag at its head', () => {
   })
 
   it('a thread with no tag reads exactly as stored', () => {
-    replyIsCard(true)
     const f = fileMessage(emptyThreads('lead-1'), { text: 'how deep should the raised bed be?', via: 'chat', at: at(30) }).file
     const done = updateThread(f, f.threads[0].id, { title: 'Raised bed', state: 'answered', reply: MORE }, BY, at(31)).file
     const raw = JSON.parse(JSON.stringify(done))

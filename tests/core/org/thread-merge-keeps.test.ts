@@ -40,8 +40,9 @@ function pair(more: Partial<OrgThread> = {}): ThreadsFile {
   return { ...file, threads: [summary(file.threads[0]!, 'The shed waits for a second coat.', at(30)), more.state === 'needs' ? file.threads[1]! : summary(file.threads[1]!, 'The fence waits for its gate.', at(31))] }
 }
 const DECISION = { state: 'needs', needsAt: at(40), ask: 'Which gate?', reply: 'Two gates fit the fence.', replyAt: at(40), options: [{ id: 'o1', label: 'Oak' }, { id: 'o2', label: 'Larch' }] } as unknown as Partial<OrgThread>
+/** His own merge: a node's never puts his words on a card that waits on his decision (joinRefusal). */
 function merged(file: ThreadsFile): OrgThread {
-  return asStored(file, mergeThreads(file, FROM, INTO, BY, at(70), { carry: true }).file, NOW).threads.find((t) => t.id === INTO)!
+  return asStored(file, mergeThreads(file, FROM, INTO, 'human', at(70), { carry: true }).file, NOW).threads.find((t) => t.id === INTO)!
 }
 const heads = (t: OrgThread) => [...(t.opener ? [t.opener as unknown as Head] : []), ...(t.messages as unknown as Head[])]
 const replies = (t: OrgThread) => heads(t).flatMap((h) => h.replies ?? [])

@@ -18,9 +18,7 @@ import { endedOnThreads, needsThreadOf } from '../../../src/core/org/card-decisi
 import { LINE_TOLD_TEXTS } from '../../../src/core/org/reply-card-told.js'
 import { placeAsk } from '../../../src/core/org/thread-report-ask.js'
 import { endedPart } from '../../../src/core/sessions/status-thread-asked.js'
-import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
 import { ENDED_ASK_WORDS, threadHintText } from '../../../src/core/org/thread-capture.js'
-import { setThreadsRequests } from '../../../src/core/org/thread-requests-switch.js'
 
 const at = (h: number, m: number, s = 0) => new Date(Date.UTC(2026, 11, 22, h, m, s)).toISOString()
 const TASK = 'task:garden-7'
@@ -50,7 +48,7 @@ function replied(text: string): { file: ThreadsFile; id: string; msg: string } {
 
 describe('threads_answer_before_ask on', () => {
   beforeEach(() => setAnswerBeforeAsk(true))
-  afterEach(() => { setAnswerBeforeAsk(false); setThreadsRequests(false) })
+  afterEach(() => { setAnswerBeforeAsk(false) })
 
   it.each(REPLIES)('%s ends the decision: no buttons, nothing waits on him, his words wait for an answer', (_n, text) => {
     const { file, id, msg } = replied(text)
@@ -131,8 +129,8 @@ describe('threads_answer_before_ask off', () => {
 const ASK = 'Send the five planting drafts to the neighbour for review?'
 
 describe('the same decision in another place, while his reply has no answer', () => {
-  beforeEach(() => { setAnswerBeforeAsk(true); setReplyTag(true) })
-  afterEach(() => { setAnswerBeforeAsk(false); setReplyTag(false) })
+  beforeEach(() => { setAnswerBeforeAsk(true) })
+  afterEach(() => { setAnswerBeforeAsk(false) })
 
   /** The card asks ASK; he wrote on it. `answered`: his words have an answer. */
   const card = (answered: boolean, mine = true): ThreadsFile => {

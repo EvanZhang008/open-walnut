@@ -9,7 +9,7 @@ import { parseHTML } from 'linkedom'
 import { createElement as h, act } from '../../web/node_modules/react/index.js'
 import { createRoot } from '../../web/node_modules/react-dom/client.js'
 
-const ON = ['threads_ack_stays', 'threads_ack_clear', 'threads_keys_below', 'threads_request_response', 'threads_ack_every_card', 'threads_conversation_status', 'threads_requests', 'threads_one_card', 'threads_reply_is_card', 'threads_reply_tag', 'threads_one_matter', 'threads_card_boxes', 'threads_box_input', 'threads_choice_reads_box', 'threads_leave_at_once', 'threads_pop_up']
+const ON = ['threads', 'threads_ack_stays', 'threads_ack_clear', 'threads_keys_below', 'threads_request_response', 'threads_ack_every_card', 'threads_conversation_status', 'threads_requests', 'threads_one_card', 'threads_reply_is_card', 'threads_reply_tag', 'threads_one_matter', 'threads_card_boxes', 'threads_box_input', 'threads_choice_reads_box', 'threads_leave_at_once', 'threads_pop_up']
 const FLAGS = Object.fromEntries(ON.map((id) => [id, true]))
 vi.mock('../../web/src/hooks/useExperimental', () => ({ useExperimentalFlags: () => FLAGS, useExperimental: (id: string) => ON.includes(id), experimentalOn: (id: string) => ON.includes(id), experimentOnAt: () => undefined }))
 vi.mock('../../web/src/hooks/useStableNavigate', () => ({ useStableNavigate: () => () => {} }))
@@ -36,9 +36,6 @@ const words = new Map<string, string>()
 ;(globalThis as unknown as Record<string, unknown>).localStorage = { getItem: (k: string) => words.get(k) ?? null, setItem: (k: string, v: string) => { words.set(k, v) }, removeItem: (k: string) => { words.delete(k) }, key: (i: number) => [...words.keys()][i] ?? null, get length() { return words.size } }
 vi.mock('../../web/src/utils/drafts', async (real) => ({ ...(await real<object>()), readDraftJson: (k: string) => kept.get(k), writeDraftJson: (k: string, v: unknown) => { kept.set(k, v) }, clearDraft: (k: string) => { kept.delete(k) } }))
 
-const { setReplyIsCard } = await import('../../src/core/org/reply-is-card-switch')
-const { setReplyTag } = await import('../../src/core/org/reply-card-switch')
-const { setOneMatter } = await import('../../src/core/org/one-matter-switch')
 const { setAckEveryCard } = await import('../../web/src/components/org/ack-every-card')
 const { ThreadItem } = await import('../../web/src/components/org/OrgThreads')
 const { writeDraft } = await import('../../web/src/utils/drafts')
@@ -103,14 +100,14 @@ const openReply = async (el: () => Element) => {
 }
 
 beforeAll(() => {
-  setReplyIsCard(true); setReplyTag(true); setOneMatter(true); setAckEveryCard(() => true)
+  setAckEveryCard(() => true)
   const dom = parseHTML('<!DOCTYPE html><html><head></head><body></body></html>')
   const g = globalThis as unknown as Record<string, unknown>
   g.window = dom.window; g.document = dom.document; g.Node = dom.window.Node; g.HTMLElement = dom.window.HTMLElement; g.Element = dom.window.Element; g.IS_REACT_ACT_ENVIRONMENT = true
   g.requestAnimationFrame ??= (f: () => void) => setTimeout(f, 0); g.cancelAnimationFrame ??= clearTimeout
   g.getComputedStyle ??= () => ({})
 })
-afterAll(() => { setReplyIsCard(false); setReplyTag(false); setOneMatter(false); setAckEveryCard(() => false) })
+afterAll(() => { setAckEveryCard(() => false) })
 beforeEach(() => {
   no++; went.length = 0; kept.clear(); words.clear(); fields.clear(); which = CARDS[0]; inTime = false; visit = newVisit()
   answer = async (w) => ({ thread: READ, message: { id: `tm-0c00000000a${went.length}`, at: iso(0), text: w.text, via: 'follow-up' } })

@@ -25,9 +25,6 @@ import { partsFromTurn } from '../../../src/core/org/reply-card-earlier.js'
 import { cardOpenLine, cardTagLine, readCardTags } from '../../../src/lib/card-tag.js'
 import { splitInternalLines } from '../../../src/lib/internal-lines.js'
 import { afterAll, beforeAll } from 'vitest'
-import { setReplyIsCard } from '../../../src/core/org/reply-is-card-switch.js'
-import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
-import { setOneMatter } from '../../../src/core/org/one-matter-switch.js'
 import { setCardStream } from '../../../src/core/org/card-stream-switch.js'
 
 const ROOT = path.resolve(__dirname, '../../..')
@@ -40,7 +37,7 @@ const walk = (dir: string): string[] => fs.readdirSync(path.join(ROOT, dir), { w
 const codeLines = (f: string) => read(f).split('\n').filter((l) => !/^\s*(?:\/\/|\*|\/\*)/.test(l))
 const callers = (name: string, files: readonly string[]) => files.filter((f) => codeLines(f).some((l) => new RegExp(`\\b${name}\\(`).test(l) && !new RegExp(`function ${name}\\(`).test(l))).sort()
 
-const streamOn = (on: boolean) => { setReplyIsCard(on); setReplyTag(on); setOneMatter(on); setCardStream(on) }
+const streamOn = (on: boolean) => { setCardStream(on) }
 beforeAll(() => streamOn(true))
 afterAll(() => streamOn(false))
 

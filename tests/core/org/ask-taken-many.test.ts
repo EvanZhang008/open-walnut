@@ -7,12 +7,11 @@
  *
  * Invented garden data.
  */
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { createMockConstants } from '../../helpers/mock-constants.js'
 
 vi.mock('../../../src/constants.js', () => createMockConstants('walnut-ask-taken-many'))
 
-import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
 import { askAgainIfCardLeft, inputAnswers, takenAskHeld } from '../../../src/core/org/ask-taken.js'
 import { takeRefusedTold } from '../../../src/core/org/thread-report-ask.js'
 import { addTask, getTask, updateTaskRaw } from '../../../src/core/task-manager.js'
@@ -47,8 +46,6 @@ const compostCard = (over: Partial<OrgThread> = {}) => card('th-c0mp0001', COMPO
 const request = (over: Partial<OrgThread> = {}): OrgThread => ({ id: 'th-reqe5t01', title: 'Plant out the garden', titled: true, state: 'working', createdAt: T(0), updatedAt: T(0), by: 'human', messages: [], ...over } as OrgThread)
 const his = (id: string, at: string, text: string, answers?: string) => ({ id, at, text, via: 'follow-up', ...(answers ? { answers: { ask_id: answers } } : {}) }) as never
 
-beforeAll(() => setReplyTag(true))
-afterAll(() => setReplyTag(false))
 
 describe('the stored shape', () => {
   it('the newest is ask_taken; the one before rides inside its ask; each knows when the next was asked', () => {

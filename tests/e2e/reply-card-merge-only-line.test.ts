@@ -23,8 +23,7 @@ vi.mock('../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader())
 
 import { readThreads } from '../../src/core/org/threads-store.js'
 import { requestsOf } from '../../src/core/org/thread-requests.js'
-import { replyIsCardNow } from '../../src/core/org/reply-is-card-switch.js'
-import { threadsRequestsNow } from '../../src/core/org/thread-requests-switch.js'
+import { threadsOnNow } from '../../src/core/org/keeps-threads.js'
 import { cardOf, cliTakes, flow, of, questionAfter, resultEnds, say, setTag, startFlow, stopFlow, stopHook, streamMessage, turnEnds } from '../helpers/reply-card-flow.js'
 
 const SID = '5e55104a-0000-4000-8000-0000000f0d17'
@@ -92,7 +91,7 @@ describe('a merge-only last message never drops the first message\'s answered li
   beforeAll(async () => {
     await startFlow({ sid: SID, title: 'Compost heap helper', project: 'Garden' })
     await setTag(true, { ...FLAGS })
-    await vi.waitFor(() => { expect(threadsRequestsNow() && replyIsCardNow()).toBe(true) }, { timeout: 5000 })
+    await vi.waitFor(() => { expect(threadsOnNow()).toBe(true) }, { timeout: 5000 })
     home = await heap()
   }, 60_000)
   afterAll(stopFlow)

@@ -35,9 +35,6 @@ import type { OrgThread } from '../../../src/core/org/threads-model.js'
 import { updateConfig } from '../../../src/core/config-manager.js'
 import { cardView } from '../../../src/core/org/thread-view.js'
 import { ONE_BOX_MARKS } from '../../../src/core/org/reads-nothing.js'
-import { setReplyIsCard } from '../../../src/core/org/reply-is-card-switch.js'
-import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
-import { setOneMatter } from '../../../src/core/org/one-matter-switch.js'
 import { forgetChoiceReads } from '../../../src/core/org/choice-reads-switch.js'
 import { answerMark } from '../../../src/core/org/thread-requests.js'
 
@@ -224,9 +221,8 @@ beforeEach(async () => {
   await fsp.rm(WALNUT_HOME, { recursive: true, force: true })
   await fsp.mkdir(WALNUT_HOME, { recursive: true })
   await updateConfig({ experimental: { threads_ack_stays: true, threads_reply_is_card: true, threads_reply_tag: true, threads_one_matter: true, threads_choice_reads_box: true } })
-  setReplyIsCard(true); setReplyTag(true); setOneMatter(true)
 })
-afterEach(() => { setReplyIsCard(false); setReplyTag(false); setOneMatter(false); forgetChoiceReads() })
+afterEach(() => { forgetChoiceReads() })
 afterAll(async () => {
   _resetThreadsBackendForTesting(undefined)
   closeThreadsDb()

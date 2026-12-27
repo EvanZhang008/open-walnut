@@ -4,7 +4,7 @@
  * title an older build held (`titleHeld`) is still settled: the node's next answer says whether the
  * two are one subject (2026-11-23, the thread monitor's [dup]).
  */
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import { createMockConstants } from '../../helpers/mock-constants.js'
@@ -15,7 +15,6 @@ import { WALNUT_HOME } from '../../../src/constants.js'
 import { emptyThreads, fileMessage, normalizeThreads, openThread, SAME_CONVERSATION_MS, setAnswers, sortedThreads, updateThread, type ThreadMessage, type ThreadsFile } from '../../../src/core/org/threads-model.js'
 import { openNotWaiting } from '../../../src/core/org/thread-view.js'
 import { readThreads } from '../../../src/core/org/threads-store.js'
-import { setThreadsKept } from '../../../src/core/org/threads-kept.js'
 import { applyThreadLines, listForQuestion, readThreadLines, threadQuestionBlock } from '../../../src/core/sessions/status-threads.js'
 import { MERGES_ASKED_MAX, nearThreads, settleHeldTitles, throughMerges } from '../../../src/core/sessions/status-thread-title.js'
 
@@ -67,8 +66,7 @@ async function heldOnce(): Promise<{ first: string; second: string }> {
   return { first, second }
 }
 
-beforeEach(async () => { await fs.rm(WALNUT_HOME, { recursive: true, force: true }); setThreadsKept(true) })
-afterEach(() => { setThreadsKept(false) })
+beforeEach(async () => { await fs.rm(WALNUT_HOME, { recursive: true, force: true }) })
 
 describe('a title that repeats another open thread is written as given (2026-12-21)', () => {
   it('the real case: his second word, titled like the open thread, takes that title and its line', async () => {
@@ -304,7 +302,7 @@ describe('lines and marks through a merge', () => {
   it('a merge line on his thread beside a seen mark on the other: nothing merged, his words stay on his card, and nothing of his lost (review MEDIUM-2)', async () => {
     const { first, second } = await heldOnce()
     let f = await readThreads(TASK)
-    f = fileMessage(f, { text: 'ok thanks, and did it reach every oven?', via: 'follow-up', threadId: second, at: new Date(Date.now() - 1000).toISOString() }).file
+    f = fileMessage(f, { text: 'ok, thanks', via: 'follow-up', threadId: second, at: new Date(Date.now() - 1000).toISOString() }).file
     await seed(f)
     const q = ask(f)
     const r = readThreadLines(`FOR_USER_THREAD_MERGE: ${refOf(q.refs, second)}\nFOR_USER_THREAD_SEEN: ${refOf(q.refs, first)}\nFOR_USER_THREAD: ${refOf(q.refs, first)} | working | Checking which ovens have it.`, q.refs)
@@ -312,8 +310,8 @@ describe('lines and marks through a merge', () => {
     await applyThreadLines(TASK, r)
     const after = await readThreads(TASK)
     const t = after.threads.find((x) => x.id === first)!
-    expect(t.messages.map((m) => m.text)).not.toContain('ok thanks, and did it reach every oven?')
-    expect(after.threads.find((x) => x.id === second)!.messages.map((m) => m.text)).toContain('ok thanks, and did it reach every oven?')
+    expect(t.messages.map((m) => m.text)).not.toContain('ok, thanks')
+    expect(after.threads.find((x) => x.id === second)!.messages.map((m) => m.text)).toContain('ok, thanks')
     expect(after.threads.find((x) => x.id === second)!.mergedInto).toBeUndefined()
     // Its known mark is still written; its line, resting on a seen claim whose reaction of his is on the other card now, is not.
     expect(t.known).toBeTruthy()

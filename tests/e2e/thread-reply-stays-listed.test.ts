@@ -34,7 +34,7 @@ import { readCardTags } from '../../src/lib/card-tag.js'
 import { threadsPopUpNow } from '../../src/core/org/thread-popup.js'
 import { DONE_TASK_REASONS, decidesHere, listedForHim } from '../../src/core/org/thread-view.js'
 import { threadCounts, threadGroupOf } from '../../src/core/org/thread-groups.js'
-import { replyIsCardNow } from '../../src/core/org/reply-is-card-switch.js'
+import { threadsOnNow } from '../../src/core/org/keeps-threads.js'
 
 let base = ''
 const ids = { lead: '', sub: '', thread: '', reply: '' }
@@ -59,7 +59,7 @@ beforeAll(async () => {
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
   const flags = { threads_pop_up: true, threads_kept_by_walnut: true, threads_reply_tag: true, threads_one_matter: true, threads_reply_is_card: true }
   expect((await api('PUT', '/api/config', { experimental: flags })).status).toBe(200)
-  await vi.waitFor(() => expect(threadsPopUpNow() && replyIsCardNow()).toBe(true), { timeout: 5000 })
+  await vi.waitFor(() => expect(threadsPopUpNow() && threadsOnNow()).toBe(true), { timeout: 5000 })
   ids.lead = (await ensureProjectLead('Orchard')).id
   ids.sub = (await addTask({ title: 'Seed trays', project: 'Orchard', parent_task_id: ids.lead })).task.id
   await updateTaskRaw(ids.sub, { threads_on: true, phase: 'IN_PROGRESS' } as never, { emitEvent: true })

@@ -29,11 +29,11 @@ import { addTask, getTask } from '../../src/core/task-manager.js'
 import { createSessionRecord, updateSessionRecord } from '../../src/core/session-tracker.js'
 import { applyOwedAnswer, readUserAsks } from '../../src/core/sessions/user-asks.js'
 import { readThreads, setThreadAnswers, writeThreadsFor } from '../../src/core/org/threads-store.js'
-import { threadsRequestsNow } from '../../src/core/org/thread-requests-switch.js'
 import { oneCardNow } from '../../src/core/org/one-card.js'
 import { readMsFor } from '../../src/core/org/thread-view.js'
 import { settleUserStatusSync, syncUserStatuses } from '../../src/core/user-status-sync.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
+import { threadsOnNow } from '../../src/core/org/keeps-threads.js'
 
 let base = ''
 let n = 0
@@ -106,7 +106,7 @@ beforeAll(async () => {
   const server = await startServer({ port: 0, dev: true })
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
   await call('/api/config', 'PUT', { experimental: { threads_requests: true, ack_means_known: true, threads_one_card: true } })
-  await vi.waitFor(() => expect([threadsRequestsNow(), oneCardNow()]).toEqual([true, true]), { timeout: 10_000, interval: 50 })
+  await vi.waitFor(() => expect([threadsOnNow(), oneCardNow()]).toEqual([true, true]), { timeout: 10_000, interval: 50 })
 }, 60_000)
 
 afterAll(async () => {

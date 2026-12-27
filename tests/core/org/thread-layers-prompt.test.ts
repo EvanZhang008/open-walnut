@@ -24,16 +24,13 @@ describe('his follow-ups join (threads_followup_joins): the per-turn hints name 
   /** Each of the two hints as a session reads it now (review r3, M2: they still taught a bare branch_of). */
   const hints = () => ({
     created: createdAnswer(his.id, [{ id: bean.id, title: bean.title, state: 'answered', updatedAt: at }])!.same_matter,
-    capture: threadHintText({ threadId: his.id, title: his.title, created: true, followUp: false, duplicate: false, open: [{ id: bean.id, title: bean.title, state: 'answered' }], closed: [] }),
   })
   /** Main's words of each (trunk, before threads_followup_joins), byte for byte. */
   const MAIN = {
     created: `If it is a separate question of one: thread_update {"id":"${his.id}","branch_of":"<that id>"}.`,
-    capture: 'a separate question of one: branch_of',
   }
   const ON = {
     created: `If it is a separate piece of work of one: thread_update {"id":"${his.id}","branch_of":"<that id>","separate_reason":"<why>"}.`,
-    capture: 'a separate piece of work of one: branch_of with separate_reason',
   }
   it('off: each says main\'s words; on: each names separate_reason, every other word as off', () => {
     threadsLayersFlag.set(true)

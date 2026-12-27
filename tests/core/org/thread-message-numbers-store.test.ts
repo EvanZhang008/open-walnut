@@ -17,7 +17,6 @@ import { closeThreadsDb } from '../../../src/core/org/threads-db.js'
 import { _resetThreadsBackendForTesting } from '../../../src/core/org/threads-backend.js'
 import { _setThreadsExportEveryForTesting } from '../../../src/core/org/threads-sync.js'
 import * as store from '../../../src/core/org/threads-store.js'
-import { setThreadsRequests } from '../../../src/core/org/thread-requests-switch.js'
 import { _forgetNumberMarks } from '../../../src/core/org/thread-numbers.js'
 import type { OrgThread } from '../../../src/core/org/threads-model.js'
 
@@ -32,7 +31,6 @@ const numbersOf = (t: OrgThread): Array<number | undefined> => [
 ]
 
 afterAll(async () => {
-  setThreadsRequests(false)
   _resetThreadsBackendForTesting(undefined)
   closeThreadsDb()
   await fsp.rm(WALNUT_HOME, { recursive: true, force: true }).catch(() => {})
@@ -47,7 +45,6 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     _setThreadsExportEveryForTesting(undefined)
     _resetThreadsBackendForTesting(db)
     _forgetNumberMarks()
-    setThreadsRequests(true)
   })
 
   it('writers racing on one thread never give one number twice', async () => {
@@ -65,26 +62,6 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     expect(new Set(ns).size).toBe(ns.length)
     expect([...ns].sort((a, b) => a! - b!)).toEqual(ns.map((_n, i) => i + 1))
     expect(t.nextN).toBe(ns.length + 1)
-  })
-
-  it('switch off: nothing new is written; on again, the thread is numbered once at its next write, and a write after changes no number', async () => {
-    setThreadsRequests(false)
-    const q = await store.fileThreadMessage(NODE, { text: 'Is the compost ready?', via: 'chat', at: ago(30) })
-    await store.setThreadAnswers(NODE, new Map([[q.message.id, { text: 'Two more weeks.', at: ago(29) }]]))
-    let t = await read(q.thread.id)
-    expect(t.nextN).toBeUndefined()
-    expect(t.messages[0]!.n).toBeUndefined()
-    expect(JSON.stringify(t)).not.toMatch(/"rp-/)
-    setThreadsRequests(true)
-    await store.fileThreadMessage(NODE, { text: 'And the leaf mould?', via: 'chat', at: ago(10), threadId: q.thread.id })
-    t = await read(q.thread.id)
-    expect(numbersOf(t)).toEqual([1, 2, 3])
-    expect(t.messages[0]!.replies?.[0]?.id).toMatch(/^rp-/)
-    const ids = JSON.stringify(t.messages.map((m) => [m.id, m.n, (m.replies ?? []).map((r) => [r.id, r.n])]))
-    await store.patchThread(NODE, q.thread.id, { title: 'Compost and leaf mould' }, 'human')
-    t = await read(q.thread.id)
-    expect(JSON.stringify(t.messages.map((m) => [m.id, m.n, (m.replies ?? []).map((r) => [r.id, r.n])]))).toBe(ids)
-    expect(t.nextN).toBe(4)
   })
 
   it('a merge through the store door: the first post of the thread that goes is filed on the kept card, and his reply-to to it names that reply (review r3, finding 1)', async () => {

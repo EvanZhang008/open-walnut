@@ -29,8 +29,9 @@ describe('his bare reaction', () => {
 
   it('goes to the thread of the newest word of the node whatever its state, and moves no state', () => {
     const { file, id: older } = answered()
-    // A later ask, answered "on it" (working): his "ok" is about that one, not the older answered thread.
-    const asked = fileMessage(file, { text: 'also rotate the logs on the build box', via: 'chat', at: at(60 * MIN) })
+    // A later ask, answered "on it" (working): his "ok" is about that one, not the older answered thread, which he read.
+    const read = updateThread(file, older, { known: 'all' }, 'human', at(59 * MIN)).file
+    const asked = fileMessage(read, { text: 'also rotate the logs on the build box', via: 'chat', at: at(60 * MIN) })
     const onIt = updateThread(asked.file, asked.thread.id, { state: 'working', reply: 'Rotating the logs on the build box now: about 10 minutes.' }, NODE, at(61 * MIN)).file
     const r = fileMessage(onIt, { text: 'ok', via: 'chat', at: at(70 * MIN), joinRecent: SAME_CONVERSATION_MS })
     expect(r.thread.id).toBe(asked.thread.id)

@@ -6,8 +6,6 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { setChoiceReadsRead, setHoldingAckRead, setReadsNothingRead, type ViewMessage } from '../../../src/core/org/thread-view'
-import { setReplyIsCard } from '../../../src/core/org/reply-is-card-switch'
-import { setReplyTag } from '../../../src/core/org/reply-card-switch'
 import { SWEEP_ID, ackBeforeLabel, olderAcks, olderWords, sweepCount, sweepUnseen, sweepWords, unseenAt, type SweepCard, type SweepThread } from '../../../src/core/org/thread-sweep'
 
 /** threads_holding_ack came on long before every word below. */
@@ -20,8 +18,8 @@ const OLD_A = '2026-12-10T09:05:00.000Z'
 const NEW_Q = '2026-12-14T09:00:00.000Z'
 const NEW_A = '2026-12-14T09:05:00.000Z'
 
-beforeAll(() => { setReplyIsCard(true); setReplyTag(true); setReadsNothingRead(() => true); setChoiceReadsRead(() => true); setHoldingAckRead(() => HOLDING_SINCE) })
-afterAll(() => { setReplyIsCard(false); setReplyTag(false); setReadsNothingRead(() => false); setChoiceReadsRead(() => false); setHoldingAckRead(() => undefined) })
+beforeAll(() => { setReadsNothingRead(() => true); setChoiceReadsRead(() => true); setHoldingAckRead(() => HOLDING_SINCE) })
+afterAll(() => { setReadsNothingRead(() => false); setChoiceReadsRead(() => false); setHoldingAckRead(() => undefined) })
 
 type Msg = ViewMessage
 const ask = (id: string, at: string, text: string, answer?: Msg['answer'], more: Partial<Msg> = {}): Msg => ({ id, at, text, via: 'chat', readsNothing: true, ...(answer ? { answer } : {}), ...more })

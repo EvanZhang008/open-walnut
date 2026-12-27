@@ -72,11 +72,6 @@ describe('the number is the one the store\'s own step gives', () => {
   const empty = emptyThreads('t-garden')
   const inForce = () => { setOneMatter(true); setReplyTag(true); setReplyIsCard(true); setThreadsRequests(true) }
 
-  it('not in force: no note part', async () => {
-    const plan = fileMessage(empty, { text: 'How deep do bulbs go?', via: 'chat', at, newThreadId: 'th-aaaaaa02', messageId: 'tm-1' })
-    expect(await saidNoteOf('t-garden', empty, plan.file, plan.message.id, at)).toBeUndefined()
-  })
-
   it('in force: his first message is #1, and his next one on that thread takes the number withRequests gives it', async () => {
     inForce()
     const one = fileMessage(empty, { text: 'How deep do bulbs go?', via: 'chat', at, newThreadId: 'th-aaaaaa02', messageId: 'tm-1' })

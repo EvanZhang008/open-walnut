@@ -6,7 +6,6 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const h = vi.hoisted(() => ({ tasks: [] as Array<Record<string, unknown>>, holders: [] as string[], reads: [] as string[], ends: [] as string[], reports: 0 }))
 vi.mock('../../../src/core/org/reads-nothing.js', async (orig) => ({ ...(await orig() as object), eachMessageRead: () => true }))
-vi.mock('../../../src/core/org/reply-card-switch.js', async (orig) => ({ ...(await orig() as object), replyTagNow: () => true }))
 vi.mock('../../../src/core/ask-repeat.js', async (orig) => ({ ...(await orig() as object), asksOnceOn: async () => true }))
 vi.mock('../../../src/core/task-manager.js', async (orig) => ({ ...(await orig() as object), taskStoreSnapshot: async () => h.tasks, getStoreProjects: async () => ({}) }))
 vi.mock('../../../src/core/org/threads-store.js', async (orig) => ({

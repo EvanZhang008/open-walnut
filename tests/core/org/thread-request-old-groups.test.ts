@@ -20,9 +20,6 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { THREAD_STATES, type OrgThread } from '../../../src/core/org/threads-model.js'
 import { READ_REASONS, THREAD_GROUPS, WAIT_REASONS, WORK_REASONS, drawDoneGroup, setStatusReads, setWorkingByTaskRead, threadGroupWhy, type ReadReason, type ThreadGroup, type WaitReason, type WorkReason, type WorkingTasks } from '../../../src/core/org/thread-groups.js'
 import { listedForHim, setChoiceReadsRead, snoozedNow } from '../../../src/core/org/thread-view.js'
-import { setReplyIsCard } from '../../../src/core/org/reply-is-card-switch.js'
-import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
-import { setOneMatter } from '../../../src/core/org/one-matter-switch.js'
 import { requestsOf, type RequestStatus, type RequestThread, type ThreadReply } from '../../../src/core/org/thread-requests.js'
 import { NOW, ago, threadShapes } from './thread-shapes'
 
@@ -143,7 +140,6 @@ const ALL_PAIRS = [
 
 /** The switches that open the old list's every way in: replies as cards, the finished kind, threads by their tasks. */
 function allWaysIn(on: boolean): void {
-  setReplyIsCard(on); setReplyTag(on); setOneMatter(on)
   drawDoneGroup(false)
   setWorkingByTaskRead(() => on)
 }

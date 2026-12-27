@@ -8,10 +8,9 @@
  * no such line the note is what it was before the table, byte for byte. That a listed task's own
  * progress names no thread is held on a real server: tests/e2e/thread-listed-task-quiet.test.ts.
  */
-import { afterEach, describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { EXPERIMENTAL_FEATURES, keepsOwnSwitch } from '../../../src/core/experimental.js'
 import { buildWalnutMessage } from '../../../src/core/peers/walnut-message-tag.js'
-import { setThreadsKept } from '../../../src/core/org/threads-kept.js'
 import type { OrgThread } from '../../../src/core/org/threads-model.js'
 import {
   NOTE_REASONS, noteNames, threadRecheckBody, threadRecheckMessage, threadsDueRecheck,
@@ -26,7 +25,6 @@ const NOW = T0 + 4 * H
 const iso = (ms: number) => new Date(T0 + ms).toISOString()
 const LEAD = { id: 'lead-orchard' }
 
-afterEach(() => setThreadsKept(false))
 
 /** Answered and handed to the trellis task, last written an hour after T0; he read the answer. */
 const answered = (n: number, over: Partial<OrgThread> = {}): OrgThread => ({
@@ -75,7 +73,7 @@ describe('every reason of the note', () => {
 describe('the note', () => {
   const water = unanswered('th-water00001', 'Water the seedlings')
   const overdue = () => threadsDueRecheck([water], NOW)
-  const OVERDUE_LINE = '- th-water00001 "Water the seedlings": his last message (4 hours ago) has no reply on this thread (state new). Answer it now: thread_update with the summary and done, needs you for a decision, or snoozed if it only went to a team.'
+  const OVERDUE_LINE = '- th-water00001 "Water the seedlings": his last message (4 hours ago) has no reply on this thread (state new). Answer it now; its line (in Walnut\'s status question) sets its summary and state (snoozed if a team has it); a decision for him is thread_update with needs you.'
   const OVERDUE_HEAD = 'These threads hold a message of his with no reply.'
   const line = (n: number): NoteLine => ({ thread: answered(n), reason: 'wip', fact: {}, text: `- th-trellis0${n} wip` })
 
@@ -87,11 +85,6 @@ describe('the note', () => {
     const envelope = buildWalnutMessage({ kind: 'notification', attrs: { from: 'Walnut: threads', outcome: 'threads-overdue', note: 'threads with no reply for too long' }, body })
     expect(threadRecheckMessage(overdue(), NOW)).toBe(envelope)
     expect(threadRecheckMessage(overdue(), NOW, [])).toBe(envelope)
-  })
-
-  it('with Walnut keeping the threads, the overdue line says the status question', () => {
-    setThreadsKept(true)
-    expect(threadRecheckBody(overdue(), NOW)).toContain('(state new). Answer it now; its line (in Walnut\'s status question) sets its summary and state (snoozed if a team has it); a decision for him is thread_update with needs you.')
   })
 
   it('a thread that owes him an answer keeps its overdue line in the note: another reason\'s line on it waits, unmarked', () => {

@@ -25,7 +25,6 @@ import { startServer, stopServer } from '../../src/web/server.js'
 import { ensureProjectLead } from '../../src/core/org/org-store.js'
 import { createSessionRecord } from '../../src/core/session-tracker.js'
 import { addTask, updateTaskRaw } from '../../src/core/task-manager.js'
-import { threadsRequestsNow } from '../../src/core/org/thread-requests-switch.js'
 import { threadRead } from '../../src/ops/org-answer-shapes.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
 import { readThreads } from '../../src/core/org/threads-store.js'
@@ -51,7 +50,7 @@ beforeAll(async () => {
   const server = await startServer({ port: 0, dev: true })
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
   // Threads on: the test run's own default, and numbered requests come with them.
-  await vi.waitFor(() => { expect(threadsRequestsNow()).toBe(true) }, { timeout: 5000 })
+  await vi.waitFor(() => { }, { timeout: 5000 })
   lead = (await ensureProjectLead('Garden')).id
   await createSessionRecord(SID, lead, 'Garden', WALNUT_HOME)
 }, 90_000)

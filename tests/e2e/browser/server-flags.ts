@@ -17,13 +17,6 @@ import { withoutRunMark } from '../../../src/core/experimental'
 import { holderId, holdWhenFree, longestHolder, releaseHolds, waitBound, withServerHolds, type Hold } from './server-holds'
 
 /**
- * Production's switches under which his chat message is held as chat until a line of the session's takes
- * it (src/core/org/thread-one-matter.ts chatFirstInForce). Off, as on a bare fixture, each chat message
- * is a card of its own at once: a spec about what his chat does to his cards holds these.
- */
-export const HELD_CHAT = { threads_reply_tag: true, threads_one_matter: true, threads_reply_is_card: true } as const
-
-/**
  * The server's experimental flags as stored (a flag never set is absent). The fixture itself turns
  * Threads on where its config chose nothing (test-server.ts WALNUT_EXPERIMENTS_ON), and says so with a
  * mark beside it; that is no stored choice. Put back as one it turned the whole Threads set on for every

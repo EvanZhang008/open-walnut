@@ -59,7 +59,6 @@ const { cardTimesOf, chatReplies, chatSaidKept, chatSaidOf, saidUnder } = await 
 const { parseSessionMessages } = await import('../../src/core/session-history')
 const { splitQueuedTail } = await import('../../web/src/stream/chat-order')
 const { pressKey } = await import('../../web/src/components/sessions/chat-thread-card-model')
-const { REPLY_IS_CARD_NEEDS } = await import('../../src/core/org/thread-reply-view')
 const { ackAnswerOn } = await import('../../src/core/org/thread-answer-ack')
 const { boxesOfCard } = await import('../../src/core/org/thread-card-boxes')
 const { cardView } = await import('../../src/core/org/thread-view')
@@ -110,7 +109,7 @@ beforeEach(() => {
   document.body.appendChild(host)
   root = createRoot(host)
   for (const k of Object.keys(flags)) delete flags[k]
-  Object.assign(flags, Object.fromEntries(REPLY_IS_CARD_NEEDS.map((k) => [k, true])), {
+  Object.assign(flags, { threads: true }, {
     threads_one_card: true, threads_chat_cards: true, threads_card_boxes: true, threads_box_input: true, threads_ack_stays: true, threads_reply_is_card: true,
   })
 })

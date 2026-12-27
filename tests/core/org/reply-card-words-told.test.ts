@@ -5,20 +5,15 @@
  * text of CARD_STOP_LINES, of LINE_TOLD_TEXTS and every told refusal is rendered; a new one fails here until it has a
  * sample, and then until it says where the words go with the switch on. Invented garden data.
  */
-import { describe, it, expect, afterEach } from 'vitest'
+import { describe, it, expect } from 'vitest'
 import { CARD_STOP_LINES } from '../../../src/core/org/reply-card-stop.js'
 import { LINE_TOLD_TEXTS, nothingText, refusal, refusalText, type LineRefusal } from '../../../src/core/org/reply-card-told.js'
-import { setReplyIsCard } from '../../../src/core/org/reply-is-card-switch.js'
-import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
-import { setOneMatter } from '../../../src/core/org/thread-one-matter.js'
 import type { CardTag } from '../../../src/lib/card-tag.js'
 import type { OrgThread } from '../../../src/core/org/threads-model.js'
 
 const T = 'th-aaaaaaaaaaaa'
 const thread = { id: T, title: 'Orchard fence', state: 'working', messages: [] } as unknown as OrgThread
 const card = { thread: T, state: 'needs', ask: 'Which wire?' } as CardTag
-const replyIsCard = (on: boolean) => { setReplyIsCard(on); setReplyTag(on); setOneMatter(on) }
-afterEach(() => replyIsCard(false))
 
 /** One sample of each Stop text: a new key fails until it has one. */
 const STOP_SAMPLES: { [K in keyof typeof CARD_STOP_LINES]: () => string[] } = {
@@ -80,17 +75,11 @@ describe('with the switch in force, no text names summary="..."', () => {
   })
 
   it('each says the words go above the line, in the reply', async () => {
-    replyIsCard(true)
     for (const text of await everyText()) expect(text).not.toMatch(/summary=/)
     expect(nothingText(T, false)).toContain('say it in the reply above the same line')
     // A part over the cap: say less in the reply, never thread_update.
     const part = refusal.cut(T, 20_000, 16_000, T, 'part').reason
     expect(part).toContain('Say less in the reply, or point to a file by its path.')
     expect(part).not.toContain('thread_update')
-  })
-
-  it('off: the texts are today\'s', async () => {
-    expect(nothingText(T, false)).toContain('the same line again with summary="<the result')
-    expect(refusal.cut(T, 400, 240, T).reason).toContain('thread_update {"id":"...","reply":"..."}')
   })
 })

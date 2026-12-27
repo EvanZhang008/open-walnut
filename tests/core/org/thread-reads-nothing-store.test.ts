@@ -18,9 +18,6 @@ import { _resetThreadsBackendForTesting } from '../../../src/core/org/threads-ba
 import { _setThreadsExportEveryForTesting } from '../../../src/core/org/threads-sync.js'
 import * as store from '../../../src/core/org/threads-store.js'
 import { updateConfig } from '../../../src/core/config-manager.js'
-import { forgetReplyIsCard } from '../../../src/core/org/reply-is-card-switch.js'
-import { replyTagNow, setReplyTag } from '../../../src/core/org/reply-card-switch.js'
-import { oneMatterNow, setOneMatter } from '../../../src/core/org/one-matter-switch.js'
 import { cardView } from '../../../src/core/org/thread-view.js'
 
 let NODE = 'node-reads-nothing'
@@ -34,15 +31,9 @@ beforeEach(async () => {
   await fsp.mkdir(WALNUT_HOME, { recursive: true })
   _setThreadsExportEveryForTesting(undefined)
   // The switch as the boot left it: only the config says it is on. The two it needs as the status sync set them.
-  forgetReplyIsCard()
-  setReplyTag(true)
-  setOneMatter(true)
 })
 
 afterAll(async () => {
-  forgetReplyIsCard()
-  setReplyTag(false)
-  setOneMatter(false)
   _resetThreadsBackendForTesting(undefined)
   closeThreadsDb()
   await fsp.rm(WALNUT_HOME, { recursive: true, force: true }).catch(() => {})
@@ -62,8 +53,6 @@ describe('the store files a follow-up by the switch as the config has it now', (
   it('on: the follow-up is marked and the answer before it stays unread', async () => {
     await updateConfig({ experimental: { threads_reply_is_card: true } })
     const { t, q1, q2 } = await askThenFollowUp()
-    // Its read left the other two as they were set, though the config does not name them.
-    expect([replyTagNow(), oneMatterNow()]).toEqual([true, true])
     expect(t.messages.find((m) => m.id === q2)!.readsNothing).toBe(true)
     expect(t.messages.find((m) => m.id === q1)!.readAt).toBeUndefined()
     expect(t.reactedAt).toBeUndefined()

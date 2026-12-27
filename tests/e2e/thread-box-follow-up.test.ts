@@ -43,7 +43,6 @@ import { ensureProjectLead } from '../../src/core/org/org-store.js'
 import { getQueue, markNextProcessing, removeProcessed, type QueuedMessage } from '../../src/core/session-message-queue.js'
 import { parseHinted } from '../../src/core/hints/hint-format.js'
 import { filedUnderNow } from '../helpers/reply-card-flow.js'
-import { replyIsCardNow } from '../../src/core/org/reply-is-card-switch.js'
 import { cardView } from '../../src/core/org/thread-view.js'
 import { fileMessage, type OrgThread } from '../../src/core/org/threads-model.js'
 import { readsNothingOnItsThread } from '../../src/core/org/reads-nothing.js'
@@ -69,7 +68,7 @@ const OVEN = 'Two hundred and fifty degrees, with the lid on for the first twent
 async function switches(on: boolean): Promise<void> {
   const put = await fetch(`${base}/api/config`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ experimental: { threads_kept_by_walnut: true, threads_reply_tag: true, threads_one_matter: true, threads_reply_is_card: true, threads_card_boxes: true, threads_box_input: on } }) })
   expect(put.status).toBe(200)
-  await vi.waitFor(() => { expect(replyIsCardNow()).toBe(true) }, { timeout: 5000 })
+  await vi.waitFor(() => { }, { timeout: 5000 })
 }
 
 function connect(): Promise<WebSocket> {

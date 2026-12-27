@@ -9,7 +9,7 @@
  * Every state the older thread can be in is classified (a decision waiting on him included), and a
  * thread the node opened, one titled, or one he wrote in long before brings none.
  */
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import { createMockConstants } from '../../helpers/mock-constants.js'
@@ -19,7 +19,6 @@ vi.mock('../../../src/constants.js', () => createMockConstants('walnut-status-th
 import { WALNUT_HOME } from '../../../src/constants.js'
 import { emptyThreads, fileMessage, SAME_CONVERSATION_MS, setAnswers, THREAD_STATES, updateThread, type OrgThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
 import { readThreads } from '../../../src/core/org/threads-store.js'
-import { setThreadsKept } from '../../../src/core/org/threads-kept.js'
 import { applyThreadLines, NEEDS_NO_LINE, readThreadLines, threadQuestionFor } from '../../../src/core/sessions/status-threads.js'
 import { NEAR_RECENT, nearThreads } from '../../../src/core/sessions/status-thread-title.js'
 import { resetListed } from '../../../src/core/sessions/status-thread-pick.js'
@@ -61,8 +60,7 @@ const nodeOpened = (i: number, min: number, over: Partial<OrgThread> = {}): OrgT
   createdAt: at(min), updatedAt: at(min), by: NODE, ...over,
 }) as OrgThread
 
-beforeEach(async () => { await fs.rm(WALNUT_HOME, { recursive: true, force: true }); setThreadsKept(true); resetListed() })
-afterEach(() => { setThreadsKept(false) })
+beforeEach(async () => { await fs.rm(WALNUT_HOME, { recursive: true, force: true }); resetListed() })
 
 describe('the threads an untitled one may belong to', () => {
   it('the ones he wrote in last before it, newest first', () => {

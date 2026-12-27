@@ -23,9 +23,6 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { cardView, setChoiceReadsRead, setHoldingAckRead, setReadsNothingRead } from '../../src/core/org/thread-view'
-import { setReplyIsCard } from '../../src/core/org/reply-is-card-switch'
-import { setReplyTag } from '../../src/core/org/reply-card-switch'
-import { setOneMatter } from '../../src/core/org/one-matter-switch'
 import { compactDrawn, compactDrawnOf, partsOfBoxes, type CompactPartRef, type CompactThread, type ThreadCompact } from '../../src/core/org/thread-compact'
 import { boxesInTimeOrder, boxesOfCard, type CardBox, type CardBoxes } from '../../web/src/components/org/thread-card-boxes-model'
 import { ackAllNow, ackRepliesLabel } from '../../web/src/components/org/thread-card-ack'
@@ -40,8 +37,8 @@ const NOW = Date.parse('2026-12-14T12:00:00.000Z')
 const at = (hhmm: string) => `2026-12-14T${hhmm}:00.000Z`
 const NONE: ReadonlySet<string> = new Set()
 
-beforeAll(() => { setReplyIsCard(true); setReplyTag(true); setOneMatter(true); setReadsNothingRead(() => true); setChoiceReadsRead(() => true); setHoldingAckRead(() => MOMENT) })
-afterAll(() => { setReplyIsCard(false); setReplyTag(false); setOneMatter(false); setReadsNothingRead(() => false); setChoiceReadsRead(() => false); setHoldingAckRead(() => undefined) })
+beforeAll(() => { setReadsNothingRead(() => true); setChoiceReadsRead(() => true); setHoldingAckRead(() => MOMENT) })
+afterAll(() => { setReadsNothingRead(() => false); setChoiceReadsRead(() => false); setHoldingAckRead(() => undefined) })
 
 const Q = ['tm-0000000d0a01', 'tm-0000000d0a02', 'tm-0000000d0a03', 'tm-0000000d0a04']
 const ASKED = ['Why does the heater trip at night?', 'Is it the thermostat?', 'Is it fixed now?', 'Where is the spare fuse?']

@@ -45,10 +45,10 @@ import { sessionRunner } from '../../src/providers/claude-code-session.js'
 import { createSessionRecord, updateSessionRecord } from '../../src/core/session-tracker.js'
 import { syncUserStatuses, settleUserStatusSync } from '../../src/core/user-status-sync.js'
 import { askThreadsNow } from '../../src/core/org/keeps-threads.js'
-import { replyTagNow } from '../../src/core/org/reply-card-switch.js'
 import { readThreads, writeThreadsFor } from '../../src/core/org/threads-store.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
 import type { Task } from '../../src/core/types.js'
+import { threadsOnNow } from '../../src/core/org/keeps-threads.js'
 
 let base = ''
 let leadId = ''
@@ -148,7 +148,7 @@ beforeAll(async () => {
   await createSessionRecord(LEAD_SID, leadId, 'Garden', WALNUT_HOME)
   await updateSessionRecord(LEAD_SID, { process_status: 'idle' } as never)
   await setSwitches({ ask_threads: true, threads_pop_up: true, threads_reply_tag: true, threads_one_card: true, threads_one_matter: true })
-  await vi.waitFor(() => expect(askThreadsNow() && replyTagNow()).toBe(true), { timeout: 5000 })
+  await vi.waitFor(() => expect(askThreadsNow() && threadsOnNow()).toBe(true), { timeout: 5000 })
 }, 120_000)
 
 afterAll(async () => {

@@ -4,9 +4,6 @@
  * the switches the card's boxes read.
  */
 import { setChoiceReadsRead, setHoldingAckRead, setReadsNothingRead } from '../../../src/core/org/thread-view'
-import { setReplyIsCard } from '../../../src/core/org/reply-is-card-switch'
-import { setReplyTag } from '../../../src/core/org/reply-card-switch'
-import { setOneMatter } from '../../../src/core/org/one-matter-switch'
 import type { OrgThread } from '../../../src/core/org/threads-model'
 import { partMark, type CompactThread, type ThreadCompact } from '../../../src/core/org/thread-compact'
 
@@ -16,8 +13,8 @@ export const at = (hhmm: string) => `2026-12-14T${hhmm}:00.000Z`
 export const NONE: ReadonlySet<string> = new Set()
 
 /** The switches the boxes read, as the Threads page has them with Compact in force; and back. */
-export const switchesOn = (): void => { setReplyIsCard(true); setReplyTag(true); setOneMatter(true); setReadsNothingRead(() => true); setChoiceReadsRead(() => true); setHoldingAckRead(() => MOMENT) }
-export const switchesOff = (): void => { setReplyIsCard(false); setReplyTag(false); setOneMatter(false); setReadsNothingRead(() => false); setChoiceReadsRead(() => false); setHoldingAckRead(() => undefined) }
+export const switchesOn = (): void => { setReadsNothingRead(() => true); setChoiceReadsRead(() => true); setHoldingAckRead(() => MOMENT) }
+export const switchesOff = (): void => { setReadsNothingRead(() => false); setChoiceReadsRead(() => false); setHoldingAckRead(() => undefined) }
 
 export const Q = ['tm-0000000c0a01', 'tm-0000000c0a02', 'tm-0000000c0a03', 'tm-0000000c0a04', 'tm-0000000c0a05', 'tm-0000000c0a06']
 export const SAID = [

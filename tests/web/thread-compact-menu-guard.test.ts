@@ -54,11 +54,7 @@ const { AckStayContext } = await import('../../web/src/components/org/useAckStay
 const { AckStaysStoreContext } = await import('../../web/src/components/org/ack-stay-store')
 const { NO_STAYS } = await import('../../web/src/components/org/ack-stay')
 const { COMPACT_FAILED_WORDS, COMPACT_WORDS, UNDO_COMPACT_WORDS } = await import('../../web/src/components/org/thread-compact-model')
-const { REPLY_IS_CARD_NEEDS } = await import('../../src/core/org/thread-reply-view')
 const { setChoiceReadsRead, setHoldingAckRead, setReadsNothingRead } = await import('../../src/core/org/thread-view')
-const { setReplyIsCard } = await import('../../src/core/org/reply-is-card-switch')
-const { setReplyTag } = await import('../../src/core/org/reply-card-switch')
-const { setOneMatter } = await import('../../src/core/org/one-matter-switch')
 
 // ── The class, from the source ──
 
@@ -108,7 +104,7 @@ const CASES: Record<Kind, { thread: (n: number, record: boolean) => Record<strin
   PoppedThreadCard: { thread: (n, record) => ({ ...heater(n, record), owner: BELOW, can_answer_now: true }), node: LEAD.id },
 }
 
-const ON = { threads_reply_is_card: true, threads_card_boxes: true, threads_compact: true, ...Object.fromEntries(REPLY_IS_CARD_NEEDS.map((k) => [k, true])) }
+const ON = { threads_reply_is_card: true, threads_card_boxes: true, threads_compact: true, threads: true }
 
 let root: { render: (n: unknown) => void; unmount: () => void } | null = null
 let host: HTMLElement
@@ -129,9 +125,9 @@ beforeAll(() => {
   g.requestAnimationFrame = (fn: (t: number) => void) => setTimeout(() => fn(0), 0) as unknown as number
   g.cancelAnimationFrame = (id: number) => clearTimeout(id)
   g.fetch = async () => new Response('{}', { status: 200, headers: { 'content-type': 'application/json' } })
-  setReplyIsCard(true); setReplyTag(true); setOneMatter(true); setReadsNothingRead(() => true); setChoiceReadsRead(() => true); setHoldingAckRead(() => '2026-12-01T00:00:00.000Z')
+  setReadsNothingRead(() => true); setChoiceReadsRead(() => true); setHoldingAckRead(() => '2026-12-01T00:00:00.000Z')
 })
-afterAll(() => { setReplyIsCard(false); setReplyTag(false); setOneMatter(false); setReadsNothingRead(() => false); setChoiceReadsRead(() => false); setHoldingAckRead(() => undefined) })
+afterAll(() => { setReadsNothingRead(() => false); setChoiceReadsRead(() => false); setHoldingAckRead(() => undefined) })
 beforeEach(() => {
   host = document.createElement('div')
   document.body.appendChild(host)

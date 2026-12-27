@@ -44,9 +44,6 @@ import { threadIdNow, type OrgThread, type ThreadsFile } from '../../../src/core
 import { updateConfig } from '../../../src/core/config-manager.js'
 import { addTask, updateTaskRaw } from '../../../src/core/task-manager.js'
 import { exchangesOf, setChoiceReadsRead, setHoldingAckRead, setReadsNothingRead, sharedAnswers, unreadReplyOf } from '../../../src/core/org/thread-view.js'
-import { setReplyIsCard } from '../../../src/core/org/reply-is-card-switch.js'
-import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
-import { setOneMatter } from '../../../src/core/org/one-matter-switch.js'
 import { setAuditReadOverride } from '../../../src/core/org/thread-audit-call.js'
 import { _resetAuditWritesForTesting } from '../../../src/core/org/thread-audit-store.js'
 import { ORGANIZE_ACTIONS } from '../../../src/core/org/organize/registry.js'
@@ -57,8 +54,7 @@ import { applyMerge, listMerges, mergePairs, mergePairsInTurns } from '../../../
 import { splitBack } from '../../../src/core/org/thread-merge-back.js'
 import { organizePreview, previewShared } from '../../../src/core/org/organize/preview.js'
 import type { OrganizeAction, OrganizeActionId } from '../../../src/core/org/organize/types.js'
-import { setThreadsRequests } from '../../../src/core/org/thread-requests-switch.js'
-import { messagesOn } from '../../helpers/numbered-threads.js'
+import { messagesOn, storeNumbered } from '../../helpers/numbered-threads.js'
 
 const NODE = 'node-organize-runs'
 const MOMENT = '2026-12-01T00:00:00.000Z'
@@ -82,6 +78,7 @@ async function seed(threads: OrgThread[]): Promise<ThreadsFile> {
   const dir = path.join(WALNUT_HOME, 'org', 'threads')
   await fsp.mkdir(dir, { recursive: true })
   await fsp.writeFile(path.join(dir, `${NODE}.json`), JSON.stringify({ version: 1, taskId: NODE, threads }))
+  await storeNumbered(NODE)
   return store.readThreads(NODE)
 }
 const stored = async (id: string): Promise<OrgThread> => (await store.readThreads(NODE)).threads.find((t) => t.id === id)!
@@ -99,11 +96,11 @@ beforeEach(async () => {
   await fsp.rm(WALNUT_HOME, { recursive: true, force: true })
   await fsp.mkdir(WALNUT_HOME, { recursive: true })
   await updateConfig({ experimental: { threads_reply_is_card: true, threads_reply_tag: true, threads_one_matter: true, threads_card_boxes: true, threads_compact: true, threads_organize: true } })
-  setReplyIsCard(true); setReplyTag(true); setOneMatter(true); setReadsNothingRead(() => true); setChoiceReadsRead(() => true); setHoldingAckRead(() => MOMENT)
+  setReadsNothingRead(() => true); setChoiceReadsRead(() => true); setHoldingAckRead(() => MOMENT)
 })
 afterEach(() => {
   for (const read of ['compact', 'organize-close', 'organize-merge', 'propose'] as const) setAuditReadOverride(read, null)
-  setReplyIsCard(false); setReplyTag(false); setOneMatter(false); setReadsNothingRead(() => false); setChoiceReadsRead(() => false); setHoldingAckRead(() => undefined)
+  setReadsNothingRead(() => false); setChoiceReadsRead(() => false); setHoldingAckRead(() => undefined)
 })
 afterAll(async () => {
   _resetThreadsBackendForTesting(undefined)
@@ -342,8 +339,7 @@ describe('merge', () => {
 
   describe('split back', () => {
     // Every message filed and numbered, as he runs it.
-    beforeEach(async () => { await updateConfig({ experimental: { threads_requests: true } } as never); setThreadsRequests(true) })
-    afterEach(() => setThreadsRequests(false))
+    beforeEach(async () => { await updateConfig({ experimental: { threads_requests: true } } as never) })
     async function merged(): Promise<{ from: OrgThread; into: OrgThread; file: ThreadsFile }> {
       const [moving, kept] = pair()
       const into = { ...kept, reply: 'The heater trips at night because the breaker is too small; a bigger one comes on Monday.', replyAt: ago(309) } as OrgThread

@@ -27,9 +27,6 @@ import * as store from '../../../src/core/org/threads-store.js'
 import type { OrgThread, ThreadsFile } from '../../../src/core/org/threads-model.js'
 import { updateConfig } from '../../../src/core/config-manager.js'
 import { exchangesOf, setChoiceReadsRead, setHoldingAckRead, setReadsNothingRead, unreadReplyOf } from '../../../src/core/org/thread-view.js'
-import { setReplyIsCard } from '../../../src/core/org/reply-is-card-switch.js'
-import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
-import { setOneMatter } from '../../../src/core/org/one-matter-switch.js'
 import { setAuditReadOverride } from '../../../src/core/org/thread-audit-call.js'
 import { _resetAuditWritesForTesting } from '../../../src/core/org/thread-audit-store.js'
 import { sweepUnseen } from '../../../src/core/org/thread-sweep.js'
@@ -40,6 +37,7 @@ import { closeFile, organizeClosed } from '../../../src/core/org/organize/close.
 import { applyMerge, listMerges } from '../../../src/core/org/organize/merge.action.js'
 import { resetStaleSentForTests } from '../../../src/core/org/organize/stale.action.js'
 import type { OrganizeActionId } from '../../../src/core/org/organize/types.js'
+import { storeNumbered } from '../../helpers/numbered-threads.js'
 
 const NODE = 'node-organize-guards'
 const MOMENT = '2026-12-01T00:00:00.000Z'
@@ -171,6 +169,7 @@ async function seed(): Promise<ThreadsFile> {
   const dir = path.join(WALNUT_HOME, 'org', 'threads')
   await fsp.mkdir(dir, { recursive: true })
   await fsp.writeFile(path.join(dir, `${NODE}.json`), JSON.stringify({ version: 1, taskId: NODE, threads: generate() }))
+  await storeNumbered(NODE)
   return store.readThreads(NODE)
 }
 
@@ -228,11 +227,11 @@ beforeEach(async () => {
   await fsp.rm(WALNUT_HOME, { recursive: true, force: true })
   await fsp.mkdir(WALNUT_HOME, { recursive: true })
   await updateConfig({ experimental: { threads_reply_is_card: true, threads_reply_tag: true, threads_one_matter: true, threads_card_boxes: true, threads_compact: true, threads_organize: true } })
-  setReplyIsCard(true); setReplyTag(true); setOneMatter(true); setReadsNothingRead(() => true); setChoiceReadsRead(() => true); setHoldingAckRead(() => MOMENT)
+  setReadsNothingRead(() => true); setChoiceReadsRead(() => true); setHoldingAckRead(() => MOMENT)
 })
 afterEach(() => {
   for (const read of ['compact', 'organize-close', 'organize-merge', 'propose'] as const) setAuditReadOverride(read, null)
-  setReplyIsCard(false); setReplyTag(false); setOneMatter(false); setReadsNothingRead(() => false); setChoiceReadsRead(() => false); setHoldingAckRead(() => undefined)
+  setReadsNothingRead(() => false); setChoiceReadsRead(() => false); setHoldingAckRead(() => undefined)
 })
 afterAll(async () => {
   _resetThreadsBackendForTesting(undefined)

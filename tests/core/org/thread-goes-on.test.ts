@@ -14,10 +14,6 @@ import { WALNUT_HOME } from '../../../src/constants.js'
 import { closeThreadsDb } from '../../../src/core/org/threads-db.js'
 import { _resetThreadsBackendForTesting } from '../../../src/core/org/threads-backend.js'
 import * as store from '../../../src/core/org/threads-store.js'
-import { setReplyIsCard } from '../../../src/core/org/reply-is-card-switch.js'
-import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
-import { setOneMatter } from '../../../src/core/org/one-matter-switch.js'
-import { setThreadsRequests } from '../../../src/core/org/thread-requests-switch.js'
 import { _forgetNumberMarks } from '../../../src/core/org/thread-numbers.js'
 import { setRequestResponse } from '../../../src/core/org/request-response-switch.js'
 import { statusItemsOf } from '../../../src/core/org/thread-status5.js'
@@ -60,7 +56,7 @@ async function goesOn(min = 5) {
 
 afterAll(async () => {
   vi.useRealTimers()
-  setThreadsRequests(false); setExperimentConfigReader(async () => ({}) as never); setChoiceReads(false); setAskThreads(false); setRequestResponse(false); setReplyIsCard(false); setReplyTag(false); setOneMatter(false); setReadsNothingRead(() => false)
+  setExperimentConfigReader(async () => ({}) as never); setChoiceReads(false); setAskThreads(false); setRequestResponse(false); setReadsNothingRead(() => false)
   _resetThreadsBackendForTesting(undefined)
   closeThreadsDb()
   await fsp.rm(WALNUT_HOME, { recursive: true, force: true }).catch(() => {})
@@ -78,7 +74,7 @@ describe.each([
     await fsp.mkdir(WALNUT_HOME, { recursive: true })
     _resetThreadsBackendForTesting(db)
     _forgetNumberMarks()
-    setAskThreads(false); setThreadsRequests(true); setReplyIsCard(true); setReplyTag(true); setOneMatter(true); setReadsNothingRead(() => true); setRequestResponse(response)
+    setAskThreads(false); setReadsNothingRead(() => true); setRequestResponse(response)
     setExperimentConfigReader(async () => ({ experimental: { threads_choice_reads_box: true } }) as never)
   })
 

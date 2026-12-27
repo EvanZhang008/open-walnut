@@ -40,8 +40,11 @@ beforeEach(async () => {
 afterEach(() => { setAuditReadOverride('whole', null); clearWholeVerdicts(); clearCardFull() })
 afterAll(async () => { await fs.rm(WALNUT_HOME, { recursive: true, force: true }) })
 
-const answered = (reply: string): OrgThread =>
-  openThread(emptyThreads('vp'), { title: 'Bakery orders for the market', text: 'He asked what is left.', from: 'task', state: 'answered', reply }, BY, AT).thread
+/** The answered card with its first post read, so its summary stands alone. */
+const answered = (reply: string): OrgThread => {
+  const { opener: _read, ...t } = openThread(emptyThreads('vp'), { title: 'Bakery orders for the market', text: 'He asked what is left.', from: 'task', state: 'answered', reply }, BY, AT).thread
+  return t
+}
 
 describe('the face the check reads: the earlier note is older words, apart from the summary', () => {
   const LINE = 'All four market orders shipped this morning: rye, sourdough, brioche and the baguettes.'
@@ -187,7 +190,7 @@ describe('a card\'s tellings are kept with the card', () => {
     expect(normalizeFullTold(good)).toEqual(good)
     for (const bad of [null, 'x', { count: 0, sigs: [], at: AT }, { count: 1.5, sigs: [], at: AT }, { count: 1, sigs: [], at: 'never' }]) expect(normalizeFullTold(bad)).toBeNull()
     expect(normalizeFullTold({ count: 1, sigs: [7, 'ok', 'x'.repeat(65)], at: AT })).toEqual({ count: 1, sigs: ['ok'], at: AT })
-    const t = answered('2 orders still wait.')
+    const t = { ...answered('2 orders still wait.'), opener: { text: 'He asked what is left.', at: AT, from: 'task', by: BY } }
     const file = normalizeThreads({ version: 1, taskId: TASK, threads: [{ ...t, fullTold: good }, { ...t, id: 'th-000000000002', fullTold: { count: 'two' } }] }, TASK)
     expect(file.threads[0]!.fullTold).toEqual(good)
     expect(file.threads[1]!.fullTold).toBeUndefined()

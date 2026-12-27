@@ -15,8 +15,6 @@ import { WALNUT_HOME } from '../../../src/constants.js'
 import { closeThreadsDb } from '../../../src/core/org/threads-db.js'
 import { _resetThreadsBackendForTesting } from '../../../src/core/org/threads-backend.js'
 import * as store from '../../../src/core/org/threads-store.js'
-import { setReplyIsCard } from '../../../src/core/org/reply-is-card-switch.js'
-import { setThreadsRequests } from '../../../src/core/org/thread-requests-switch.js'
 import { _forgetNumberMarks } from '../../../src/core/org/thread-numbers.js'
 import { prepareThreadCapture, threadHintText } from '../../../src/core/org/thread-capture.js'
 import { replyOnThread, holdReplyWakesForTest } from '../../../src/core/org/thread-reply.js'
@@ -36,8 +34,6 @@ const askOf = (t: OrgThread): ThreadReply => (t.messages[0] as unknown as { repl
 const picked = (t: OrgThread) => pickOf(askOf(t), view(t).messages)?.label
 
 afterAll(async () => {
-  setThreadsRequests(false)
-  setReplyIsCard(false)
   _resetThreadsBackendForTesting(undefined)
   closeThreadsDb()
   await fsp.rm(WALNUT_HOME, { recursive: true, force: true }).catch(() => {})
@@ -51,8 +47,6 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     await fsp.mkdir(WALNUT_HOME, { recursive: true })
     _resetThreadsBackendForTesting(db)
     _forgetNumberMarks()
-    setReplyIsCard(true)
-    setThreadsRequests(true)
     const asks = { ask: 'Patch the roof or replace the sheet?', askId: 'ask-roof' }
     await store.writeThreadsFor(NODE, (cur) => ({ out: null, file: { ...cur, threads: [{
       id: ID, title: 'The shed roof', titled: true, state: 'needs', createdAt: ago(60), updatedAt: ago(30), by: 'agent', ...asks, needsAt: ago(30),

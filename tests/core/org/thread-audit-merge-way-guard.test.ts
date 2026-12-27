@@ -15,10 +15,9 @@
  * Invented vineyard data.
  */
 import { readFileSync } from 'node:fs'
-import { afterEach, describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { mergeTakes, repeatCandidates, repeatFinding, type RepeatSide } from '../../../src/core/org/thread-audit-rules.js'
 import { mergeThreads, ThreadError, type OrgThread } from '../../../src/core/org/threads-model.js'
-import { setOneMatter } from '../../../src/core/org/thread-one-matter.js'
 
 const NODE = 'vineyard-lead'
 const NOW = Date.parse('2026-11-30T12:00:00.000Z')
@@ -48,7 +47,6 @@ function mergeGoes(from: OrgThread, into: OrgThread): boolean {
   catch (err) { if (err instanceof ThreadError) return false; throw err }
 }
 
-afterEach(() => { setOneMatter(false) })
 
 describe('the check asks for a merge only where the merge goes', () => {
   const names = Object.keys(SHAPES)
@@ -57,7 +55,6 @@ describe('the check asks for a merge only where the merge goes', () => {
       let refusedBothWays = 0
       let told = 0
       for (const x of names) for (const y of names) {
-        setOneMatter(oneMatter)
         // One card names the other: the strongest reason the check has to pair them.
         const a = { ...SHAPES[x]!('th-a0000001'), reply: 'The trellis wire is the same matter as th-b0000002.', replyAt: at(H) } as OrgThread
         const b = { ...SHAPES[y]!('th-b0000002'), reply: 'The north rows are wired and the posts are set.', replyAt: at(H) } as OrgThread
@@ -84,7 +81,6 @@ describe('the check asks for a merge only where the merge goes', () => {
   }
 
   it('the reported pair: a card with his words beside one waiting on his decision is not told', () => {
-    setOneMatter(true)
     const series = { ...SHAPES['his words, being worked on']!('th-a0000001'), reply: 'Three of the five rows are wired; see th-b0000002 for the gate.', replyAt: at(H) } as OrgThread
     const login = { ...SHAPES['the node\'s own card, waiting on him with choices']!('th-b0000002'), reply: 'Should the gate stay locked this week? I recommend yes.', replyAt: at(H) } as OrgThread
     expect(mergeGoes(series, login)).toBe(false)
@@ -98,7 +94,6 @@ describe('the check asks for a merge only where the merge goes', () => {
 
   // Two cards on two tasks merge by moving one to the other's task first (thread-tree-merge.ts).
   it('cards on two tasks: the same rules after the move', () => {
-    setOneMatter(true)
     const BELOW = 'vineyard-pruning'
     const mine = (shape: string) => ({ ...SHAPES[shape]!('th-a0000001'), reply: 'The trellis wire is the same matter as th-b0000002.', replyAt: at(H) } as OrgThread)
     const theirs = (shape: string) => ({ ...SHAPES[shape]!('th-b0000002'), reply: 'The north rows are wired and the posts are set.', replyAt: at(H) } as OrgThread)

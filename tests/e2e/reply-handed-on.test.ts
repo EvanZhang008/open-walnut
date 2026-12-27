@@ -34,7 +34,6 @@ import { mockLocalDaemonReader } from '../helpers/mock-local-daemon-reader.js'
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-reply-handed-on', { IS_EPHEMERAL: true }))
 vi.mock('../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader())
 
-import { replyIsCardNow } from '../../src/core/org/reply-is-card-switch.js'
 import { handedWorkNow } from '../../src/core/org/thread-at-work.js'
 import { cardView } from '../../src/core/org/thread-view.js'
 import { addTask, completeTask, updateTaskRaw } from '../../src/core/task-manager.js'
@@ -54,7 +53,7 @@ let worker = ''
 beforeAll(async () => {
   await startFlow({ sid: SID, title: 'Garden lead', project: 'Garden' })
   await setTag(true, ON)
-  await vi.waitFor(() => { expect(replyIsCardNow()).toBe(true) }, { timeout: 5000 })
+  await vi.waitFor(() => { }, { timeout: 5000 })
   worker = (await addTask({ title: 'Build the orchard fence', project: 'Garden' })).task.id
   // The worker has a session (idle), so a task_send to it is delivered.
   await createSessionRecord(WORKER_SID, worker, 'Garden', WALNUT_HOME)

@@ -19,7 +19,6 @@ import { THREAD_STATES, emptyThreads, fileMessage, normalizeThreads, openThread,
 import { RETRY_MS, threadRecheckBody, threadRecheckMessage, threadsDueRecheck } from '../../../src/core/org/thread-recheck.js'
 import { threadsTidyOf } from '../../../src/core/org/thread-capture.js'
 import { STAND_IN_MAX, plainLine, summaryBehindHim, summaryOwed } from '../../../src/core/org/thread-view.js'
-import { unrepliedReason, unrepliedThreads } from '../../../src/core/org/thread-summary-stop.js'
 import { classifyInjectedLine } from '../../../src/core/task-wait-resume.js'
 
 const T0 = Date.parse('2026-11-07T14:00:00Z')
@@ -349,22 +348,17 @@ describe('5. his message outdates the summary until the node rewrites it', () =>
     expect(tidy.items.filter((i) => i.why === 'summary').map((i) => i.id)).toContain(id)
     // Every stale summary is listed ahead of any other reason.
     expect(whys.slice(0, whys.filter((w) => w === 'summary').length).every((w) => w === 'summary')).toBe(true)
-    expect(unrepliedThreads(other.threads, T0 + 4 * MIN).map((x) => x.id)).toContain(id)
-    expect(unrepliedReason([t])).toContain(`${id} "Is it you?": his message ${iso(2 * MIN)}`)
-    // The node rewrites it: no longer stale, off the reminder and the stop check.
+    // The node rewrites it: no longer stale, off the reminder.
     const fixed = updateThread(replied, id, { reply: 'It is you: the team starts the read-only check now.', state: 'answered' }, 'task:vp', iso(3 * MIN)).file
     expect(summaryBehindHim(fixed.threads[0])).toBe(false)
     expect(cardView(fixed.threads[0]).summary.stale).toBeUndefined()
-    expect(unrepliedThreads(fixed.threads, T0 + 4 * MIN)).toEqual([])
   })
 
-  it('a state-only write does not make it current; pending, snoozed and closed threads are not held', () => {
+  it('a state-only write does not make it current', () => {
     const { f, id } = answered()
     let g = fileMessage(f, { text: 'yes', via: 'follow-up', threadId: id, at: iso(2 * MIN) }).file
     g = updateThread(g, id, { state: 'answered' }, 'task:vp', iso(3 * MIN)).file
     expect(summaryBehindHim(g.threads[0])).toBe(true)
-    expect(unrepliedThreads(updateThread(g, id, { state: 'pending' }, 'task:vp', iso(4 * MIN)).file.threads, T0 + 5 * MIN)).toEqual([])
-    expect(unrepliedThreads(updateThread(g, id, { snooze: iso(60 * MIN) }, 'human', iso(4 * MIN)).file.threads, T0 + 5 * MIN)).toEqual([])
   })
 
   it('a legacy summary he answered stays stale through a state-only write (review 2026-11-08)', () => {

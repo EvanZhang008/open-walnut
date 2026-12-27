@@ -26,7 +26,6 @@ import { ensureMainTask } from '../../../src/core/org/org-store.js'
 import { closeReplaced, setAsideNamed } from '../../../src/core/org/thread-supersede.js'
 import { validReplies } from '../../../src/core/org/thread-requests.js'
 import { status5Of } from '../../../src/core/org/thread-status5.js'
-import { forgetThreadsRequests, setThreadsRequests } from '../../../src/core/org/thread-requests-switch.js'
 import { _resetThreadsBackendForTesting } from '../../../src/core/org/threads-backend.js'
 import { closeThreadsDb } from '../../../src/core/org/threads-db.js'
 import type { OrgThread } from '../../../src/core/org/threads-model.js'
@@ -37,7 +36,6 @@ const said = (t: OrgThread) => [t.opener, ...t.messages].flatMap((m) => validRep
 const toRead = (t: OrgThread) => Object.values(status5Of(t as never, Date.now()).messages).filter((s) => s === 'read' || s === 'decide')
 
 afterAll(async () => {
-  forgetThreadsRequests()
   closeThreadsDb()
   _resetThreadsBackendForTesting(undefined)
   await fsp.rm(WALNUT_HOME, { recursive: true, force: true }).catch(() => {})
@@ -53,7 +51,6 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     await fsp.mkdir(WALNUT_HOME, { recursive: true })
     _resetThreadsBackendForTesting(db)
     await updateConfig({ experimental: { letters_as_threads: true, threads_requests: true }, hosts: { shed: { hostname: 'shed.example.test', label: 'The shed computer' }, gate: { hostname: 'gate.example.test', label: 'The gate computer' } } } as never)
-    setThreadsRequests(true)
     node = (await ensureMainTask()).id
   })
 

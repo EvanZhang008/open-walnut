@@ -15,8 +15,6 @@ vi.mock('../../../src/constants.js', () => createMockConstants('walnut-status-th
 import { WALNUT_HOME } from '../../../src/constants.js'
 import { cardedNow, cardsWritten, CARD_WRITE_HOLD_MS, CARDS_WAIT_MAX_MS, noteCarded, queueCardWrite, resetCarded, SPOKEN_SHOWN_MAX, spokenPart } from '../../../src/core/sessions/status-thread-carded.js'
 import { threadQuestionFor } from '../../../src/core/sessions/status-threads.js'
-import { setThreadsKept } from '../../../src/core/org/threads-kept.js'
-import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
 import type { OrgThread } from '../../../src/core/org/threads-model.js'
 
 const FENCE = 'th-feec0de1'
@@ -43,7 +41,7 @@ beforeAll(async () => {
   await fs.writeFile(path.join(dir, `${WORKER.id}.json`), JSON.stringify({ version: 1, taskId: WORKER.id, threads: fixture().map((t) => ({ ...t, by: `task:${WORKER.id}` })) }))
 })
 afterAll(async () => { await fs.rm(WALNUT_HOME, { recursive: true, force: true }).catch(() => {}) })
-afterEach(() => { resetCarded(); setReplyTag(false); setThreadsKept(false) })
+afterEach(() => { resetCarded() })
 
 describe('the record of what a turn\'s card lines spoke for', () => {
   const threads = [{ id: FENCE, messages: [{ id: 'tm-1' }, { id: 'tm-2' }] }, { id: SEEDS, messages: [] }]
@@ -70,8 +68,6 @@ describe('the record of what a turn\'s card lines spoke for', () => {
 
 describe('the status question after the turn', () => {
   it('asks about every open thread when no line spoke', async () => {
-    setThreadsKept(true)
-    setReplyTag(true)
     const { block, refs } = await threadQuestionFor(TASK)
     expect(block).toContain('"Orchard fence"')
     expect(block).toContain('"Spring seed order"')
@@ -79,8 +75,6 @@ describe('the status question after the turn', () => {
   })
 
   it('leaves out the thread a line spoke for, and still asks the other', async () => {
-    setThreadsKept(true)
-    setReplyTag(true)
     noteCarded(TASK.id, [{ id: FENCE, upTo: 'tm-feec0de1' }])
     const { block, refs } = await threadQuestionFor(TASK)
     expect(block).not.toContain('"Orchard fence"')
@@ -93,8 +87,6 @@ describe('the status question after the turn', () => {
   // opened a second thread for the same job.
   // The status answer opens no new subject at all now (explicit open: only thread_create opens one).
   it('a task is told which threads its reply already keeps, and is offered no new subject', async () => {
-    setThreadsKept(true)
-    setReplyTag(true)
     noteCarded(WORKER.id, [{ id: FENCE, upTo: 'tm-feec0de1' }])
     const { block, refs } = await threadQuestionFor(WORKER)
     expect([...refs.values()].map((r) => r.id)).toEqual([SEEDS])
@@ -109,28 +101,15 @@ describe('the status question after the turn', () => {
   })
 
   it('holds no thread block at all when a line spoke for every open thread', async () => {
-    setThreadsKept(true)
-    setReplyTag(true)
     noteCarded(TASK.id, [{ id: FENCE, upTo: 'tm-feec0de1' }, { id: SEEDS, upTo: 'tm-feec0de2' }])
     // No block, no thread asked about, and no refused line to tell on a row (toldRows, status-question.ts).
     expect(await threadQuestionFor(TASK)).toEqual({ block: '', refs: new Map(), toldRows: [] })
   })
 
   it('asks again about a thread whose line did not see his newest message', async () => {
-    setThreadsKept(true)
-    setReplyTag(true)
     noteCarded(TASK.id, [{ id: FENCE, upTo: 'tm-older' }, { id: SEEDS, upTo: 'tm-feec0de2' }])
     const { refs } = await threadQuestionFor(TASK)
     expect([...refs.values()].map((r) => r.id)).toEqual([FENCE])
-  })
-
-  it('switch off: the record is not read, and the question is as it was', async () => {
-    setThreadsKept(true)
-    const before = await threadQuestionFor(TASK)
-    noteCarded(TASK.id, [{ id: FENCE, upTo: 'tm-feec0de1' }, { id: SEEDS, upTo: 'tm-feec0de2' }])
-    const after = await threadQuestionFor(TASK)
-    expect(after.block).toBe(before.block)
-    expect([...after.refs.values()].map((r) => r.id).sort()).toEqual([FENCE, SEEDS].sort())
   })
 })
 
@@ -141,8 +120,6 @@ describe('the question waits for the turn\'s card write', () => {
   const later = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
 
   it('a write on its way is waited for, and what it notes is read: the thread is left out', async () => {
-    setThreadsKept(true)
-    setReplyTag(true)
     void queueCardWrite(SID, async () => { await later(300); noteCarded(TASK.id, [{ id: FENCE, upTo: 'tm-feec0de1' }]) })
     const started = Date.now()
     const { refs } = await threadQuestionFor(TASK, undefined, { sessionId: SID })
@@ -228,8 +205,6 @@ describe('the question waits for the turn\'s card write', () => {
   })
 
   it('at the bound the wait ends, and the question leaves no thread out: what an earlier turn noted is not trusted', async () => {
-    setThreadsKept(true)
-    setReplyTag(true)
     expect(CARDS_WAIT_MAX_MS).toBe(10_000)
     // The turn before spoke for both; this turn's write hangs.
     noteCarded(TASK.id, [{ id: FENCE, upTo: 'tm-feec0de1' }, { id: SEEDS, upTo: 'tm-feec0de2' }])
@@ -252,7 +227,6 @@ describe('the question waits for the turn\'s card write', () => {
   })
 
   it('switch off: nothing queues a write, and a question with a session named is as it was', async () => {
-    setThreadsKept(true)
     const before = await threadQuestionFor(TASK)
     expect(await threadQuestionFor(TASK, undefined, { sessionId: SID })).toEqual(before)
   })

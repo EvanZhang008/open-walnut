@@ -113,7 +113,7 @@ describe('the holder of a thread in the Threads database', () => {
 
   it('a closed thread and a merged one answer as the full walk does', async () => {
     const closed = await ask(bed(5), 'Is the rain barrel full?')
-    await store.patchThread(bed(5), closed.thread.id, { close: 'acked' }, 'human')
+    await store.patchThread(bed(5), closed.thread.id, { close: 'dropped' }, 'human')
     const hit = await findThreadHolder(closed.thread.id)
     expect(hit?.node).toBe(bed(5))
     expect(hit?.thread.closed).toBeTruthy()

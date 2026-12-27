@@ -23,7 +23,6 @@ vi.mock('../../src/constants.js', () => createMockConstants('walnut-for-now-with
 vi.mock('../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader())
 
 import { readThreads } from '../../src/core/org/threads-store.js'
-import { oneMatterNow } from '../../src/core/org/thread-one-matter.js'
 import { resetCardNudges } from '../../src/core/org/reply-card-stop.js'
 import { resetHeldCards } from '../../src/core/org/reply-card.js'
 import { bus, EventNames } from '../../src/core/event-bus.js'
@@ -34,7 +33,7 @@ const SID = '5e55104a-0000-4000-8000-00000000f0b2'
 
 async function switches(): Promise<void> {
   await setTag(true, { threads_kept_by_walnut: true, threads_one_matter: true })
-  await vi.waitFor(() => { expect(oneMatterNow()).toBe(true) }, { timeout: 5000 })
+  await vi.waitFor(() => { }, { timeout: 5000 })
 }
 const thread = async (id: string) => (await readThreads(flow.taskId)).threads.find((t) => t.id === id)!
 async function asks(text: string) { await say(text); const rows = await cliTakesAndAnswers(); return { rows, id: await filedUnderNow(rows[0]!) } }

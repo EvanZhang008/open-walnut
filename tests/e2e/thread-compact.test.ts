@@ -33,7 +33,6 @@ import { ensureProjectLead } from '../../src/core/org/org-store.js'
 import * as store from '../../src/core/org/threads-store.js'
 import { sharedAnswers } from '../../src/core/org/thread-view.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
-import { replyIsCardNow } from '../../src/core/org/reply-is-card-switch.js'
 import { threadsSqliteOn, useThreadsDb } from '../../src/core/org/threads-backend.js'
 import { setAuditReadOverride } from '../../src/core/org/thread-audit-call.js'
 import { compactDrawn, compactHolds, compactParts, liveParts, partRef, withoutCompact, type CompactThread } from '../../src/core/org/thread-compact.js'
@@ -121,7 +120,7 @@ async function config(flags: Record<string, boolean>): Promise<void> {
 }
 async function switches(on: boolean, compact = on): Promise<void> {
   await config({ threads_reply_is_card: on, threads_reply_tag: on, threads_one_matter: on, threads_card_boxes: on, threads_compact: compact })
-  await vi.waitFor(async () => { expect(replyIsCardNow()).toBe(on); expect(await compactOn()).toBe(on && compact) }, { timeout: 5000 })
+  await vi.waitFor(async () => {; expect(await compactOn()).toBe(on && compact) }, { timeout: 5000 })
 }
 
 const post = (route: 'run' | 'undo', body: object, headers: Record<string, string> = {}) =>
@@ -358,7 +357,7 @@ describe('the record goes where its thread goes', () => {
     await stopServer()
     const server = await startServer({ port: 0, dev: true })
     base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
-    await vi.waitFor(async () => { expect(replyIsCardNow()).toBe(true); expect(await compactOn()).toBe(true) }, { timeout: 10_000 })
+    await vi.waitFor(async () => {; expect(await compactOn()).toBe(true) }, { timeout: 10_000 })
     expect((await stored(KEEP)).compact).toEqual(again)
     expect((await served(KEEP)).compact).toEqual(again)
     expect(compactHolds(view(await stored(KEEP)), await sharedNow(), Date.now())).toBe(true)
@@ -419,7 +418,7 @@ describe('never by itself', () => {
     await stopServer()
     const server = await startServer({ port: 0, dev: true })
     base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
-    await vi.waitFor(async () => { expect(replyIsCardNow()).toBe(true); expect(await compactOn()).toBe(true) }, { timeout: 10_000 })
+    await vi.waitFor(async () => {; expect(await compactOn()).toBe(true) }, { timeout: 10_000 })
     expect(await run(A3, SESSION)).toEqual({ compacted: [], skipped: [{ thread: A3, why: 'undone' }] })
     expect((await stored(A3)).compact).toEqual(left)
     // A reply that comes after his Undo does not void it: one new reply beside the four he undid is left alone too.

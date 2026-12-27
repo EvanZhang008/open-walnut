@@ -422,10 +422,16 @@ describe('the node\'s answers, and what he already knows', () => {
     expect(() => updateThread(f, t.id, { known: 'nope' }, 'task:lead-1', at(6))).toThrow(ThreadError)
   })
 
+  /** His ok on another card at `min`: it shows he read what was said before it. */
+  const okElsewhere = (f: ThreadsFile, min: number): ThreadsFile => {
+    const other = fileMessage(f, { text: 'which gate is it?', via: 'chat', at: at(min - 0.5) })
+    return fileMessage(other.file, { text: 'ok, got it', via: 'follow-up', threadId: other.thread.id, at: at(min) }).file
+  }
+
   it('an answer that came after his last message is not known even when an older one is', () => {
     let f = file('first')
     const t = f.threads[0]
-    f = fileMessage(f, { text: 'second', via: 'follow-up', threadId: t.id, at: at(10) }).file
+    f = fileMessage(f, { text: 'ok, thanks', via: 'follow-up', threadId: t.id, at: at(10) }).file
     const [m1, m2] = f.threads[0].messages
     f = setAnswers(f, new Map([[m1.id, answer(5)], [m2.id, answer(12)]])).file
     expect(updateThread(f, t.id, { known: m1.id }, 'task:lead-1', at(13)).thread.known?.through).toBe(m1.id)
@@ -441,7 +447,7 @@ describe('the node\'s answers, and what he already knows', () => {
     const [m1, m2] = f.threads[0].messages
     f = setAnswers(f, new Map([[m1.id, answer(5)], [m2.id, answer(12)]])).file
     // He wrote on, elsewhere: the node says it goes on from the second answer.
-    f = fileMessage(f, { text: 'and the third?', via: 'chat', at: at(20) }).file
+    f = okElsewhere(f, 20)
     const read = (by: 'human' | 'task:lead-1') => updateThread(f, t.id, { known: 'all' }, by, at(21)).thread.messages.map((m) => !!m.readAt)
     expect(read('task:lead-1')).toEqual([false, true])
     expect(read('human')).toEqual([true, true])
@@ -453,7 +459,7 @@ describe('the node\'s answers, and what he already knows', () => {
     f = fileMessage(f, { text: 'second', via: 'follow-up', threadId: t.id, at: at(10) }).file
     const [m1, m2] = f.threads[0].messages
     f = setAnswers(f, new Map([[m1.id, { ...answer(5), part: true }], [m2.id, { ...answer(12), part: true }]])).file
-    f = fileMessage(f, { text: 'and the third?', via: 'chat', at: at(20) }).file
+    f = okElsewhere(f, 20)
     f = { ...f, threads: f.threads.map((x) => (x.id === t.id ? { ...x, reactedAt: undefined, messages: x.messages.map((m) => ({ ...m, joined: 'recent' as const })) } : x)) }
     const marked = updateThread(f, t.id, { known: 'all' }, 'task:lead-1', at(21))
     const from = splitThreadMessage(marked.file, t.id, m2.id, 'task:lead-1', at(22)).from
@@ -471,7 +477,7 @@ describe('the node\'s answers, and what he already knows', () => {
     f = fileMessage(f, { text: 'third', via: 'follow-up', threadId: t.id, at: at(15) }).file
     const [m1, m2, m3] = f.threads[0].messages
     f = setAnswers(f, new Map([[m1.id, answer(5)], [m2.id, answer(12)], [m3.id, answer(17)]])).file
-    f = fileMessage(f, { text: 'and then?', via: 'chat', at: at(30) }).file
+    f = okElsewhere(f, 30)
     f = { ...f, threads: f.threads.map((x) => (x.id === t.id ? { ...x, reactedAt: undefined, known: { through: m2.id, by: 'task:lead-1' as const, at: at(14) }, messages: x.messages.map((m) => ({ ...m, joined: 'recent' as const })) } : x)) }
     expect(updateThread(f, t.id, { known: 'all' }, 'task:lead-1', at(31)).thread.messages.map((m) => !!m.readAt)).toEqual([true, true, true])
   })
@@ -501,8 +507,8 @@ describe('a thread the node opens itself', () => {
     f = fileMessage(f, { text: 'wait until Tuesday', via: 'chat', at: at(3) }).file
     const mine = f.threads.find((t) => t.id !== opened.id)!
     // The refusal names the call that goes through.
-    expect(() => mergeThreads(f, opened.id, mine.id, 'task:lead-1', at(4))).toThrow(`thread_update {"id":"${mine.id}","merge_into":"${opened.id}","left_open":"..."}`)
-    f = mergeThreads(f, mine.id, opened.id, 'task:lead-1', at(4)).file
+    expect(() => mergeThreads(f, opened.id, mine.id, 'task:lead-1', at(4))).toThrow(`thread_update {"id":"${mine.id}","merge_into":"${opened.id}","decision":"same","left_open":"..."}`)
+    f = mergeThreads(f, mine.id, opened.id, 'task:lead-1', at(4), { sameDecision: true }).file
     expect(f.threads.filter((t) => !t.mergedInto)).toHaveLength(1)
     const kept = f.threads.find((t) => t.id === opened.id)!
     expect(kept.messages.map((m) => m.text)).toEqual(['wait until Tuesday'])

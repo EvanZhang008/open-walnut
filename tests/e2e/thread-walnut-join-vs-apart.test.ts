@@ -26,7 +26,6 @@ vi.mock('../../src/constants.js', () => createMockConstants('walnut-join-vs-apar
 vi.mock('../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader())
 
 import { readThreads } from '../../src/core/org/threads-store.js'
-import { oneMatterNow } from '../../src/core/org/thread-one-matter.js'
 import { followUpJoinsNow, threadsLayersNow } from '../../src/core/org/thread-layers-switch.js'
 import { setAuditReadOverride } from '../../src/core/org/thread-audit-call.js'
 import { cliTakesAndAnswers, filedUnderNow, flow, opensHisChat, say, setTag, startFlow, stopFlow, turnEnds } from '../helpers/reply-card-flow.js'
@@ -52,7 +51,7 @@ beforeAll(async () => {
   process.env.WALNUT_LAYERS_AUTO_SETTLE_MS = '20'
   await startFlow({ sid: SID, title: 'Garden helper', project: 'Garden' })
   await setTag(true, { threads_kept_by_walnut: true, threads_one_matter: true, threads_layers: true, threads_layers_auto: true, threads_followup_joins: true })
-  await vi.waitFor(() => { expect(oneMatterNow()).toBe(true); expect(threadsLayersNow()).toBe(true); expect(followUpJoinsNow()).toBe(true) }, { timeout: 5000 })
+  await vi.waitFor(() => {; expect(threadsLayersNow()).toBe(true); expect(followUpJoinsNow()).toBe(true) }, { timeout: 5000 })
   setAuditReadOverride('file', async (input) => {
     model.fileReads += 1
     return `{"under":${model.file ? noOf(input, TULIP) ?? 'null' : 'null'},"why":"stub"}`

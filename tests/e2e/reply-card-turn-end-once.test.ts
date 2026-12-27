@@ -24,7 +24,6 @@ vi.mock('../../src/constants.js', () => createMockConstants('walnut-reply-card-t
 vi.mock('../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader())
 
 import { readThreads } from '../../src/core/org/threads-store.js'
-import { replyIsCardNow } from '../../src/core/org/reply-is-card-switch.js'
 import { descriptionOf } from '../../src/core/org/thread-reply-view.js'
 import { lastTurnEnd } from '../../src/core/sessions/turn-ends.js'
 import { statusQuestionPending } from '../../src/core/sessions/status-question.js'
@@ -44,7 +43,7 @@ const QUIET = 'FOR_USER_STATE: working\nFOR_USER_NOW: Garden work.'
 beforeAll(async () => {
   await startFlow({ sid: SID, title: 'Garden compost helper', project: 'Garden' })
   await setTag(true, { threads_kept_by_walnut: true, threads_one_matter: true, threads_reply_is_card: true })
-  await vi.waitFor(() => { expect(replyIsCardNow()).toBe(true) }, { timeout: 5000 })
+  await vi.waitFor(() => { }, { timeout: 5000 })
 }, 40_000)
 
 afterAll(stopFlow)

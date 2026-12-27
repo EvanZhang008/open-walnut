@@ -20,12 +20,9 @@ import * as store from '../../../src/core/org/threads-store.js'
 import type { OrgThread } from '../../../src/core/org/threads-model.js'
 import type { ThreadReply } from '../../../src/core/org/thread-requests.js'
 import { FIRST_MARKS, withRequests } from '../../../src/core/org/thread-requests-write.js'
-import { setThreadsRequests } from '../../../src/core/org/thread-requests-switch.js'
 import { shownToHim } from '../../../src/core/org/thread-view.js'
 import { status5Of } from '../../../src/core/org/thread-status5.js'
-import { setReplyIsCard } from '../../../src/core/org/reply-is-card-switch.js'
-import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
-import { setOneMatter } from '../../../src/core/org/thread-one-matter.js'
+import { storeBeforeNumbers, storeUnheld } from '../../helpers/numbered-threads.js'
 import { setStatusReads } from '../../../src/core/org/reads-nothing.js'
 import { descriptionOf, EARLIER_LABEL } from '../../../src/core/org/thread-reply-view.js'
 
@@ -53,13 +50,8 @@ beforeEach(async () => {
   await fsp.rm(WALNUT_HOME, { recursive: true, force: true })
   await fsp.mkdir(WALNUT_HOME, { recursive: true })
   setExperimentConfigReader(async () => ({ experimental: { threads_requests: true, threads_one_matter: true, threads_reply_tag: true, threads_card_check: true } }) as never)
-  setThreadsRequests(true)
 })
-/** The reply as the card: a line's place is read only with it. */
-const asCard = (on: boolean) => { setReplyIsCard(on); setReplyTag(on); setOneMatter(on) }
-afterEach(() => asCard(false))
 afterAll(async () => {
-  setThreadsRequests(false)
   setExperimentConfigReader(undefined as never)
   closeThreadsDb()
   await fsp.rm(WALNUT_HOME, { recursive: true, force: true }).catch(() => {})
@@ -77,12 +69,11 @@ const DOORS: ReadonlyArray<[string, Record<string, unknown>, `task:${string}` | 
 describe('new words over a result he has not read', () => {
   afterEach(() => setStatusReads(() => false))
   for (const [door, patch, from, line] of DOORS) for (const held of [true, false]) it(`${door}, the result ${held ? 'a reply already' : 'held by no reply yet'}: each stands once, both his to read`, async () => {
-    setThreadsRequests(held)
     const id = await answered()
+    if (!held) await storeBeforeNumbers(NODE)
     const was = await read(id)
     expect(texts(was)).toEqual(held ? [RESULT] : [])
     await new Promise((r) => setTimeout(r, 5))
-    setThreadsRequests(true)
     if (line) await store.writeOwnThreads(NODE, () => ({ writes: [{ id, patch: patch as never }], opens: [] }), by())
     else await store.patchThread(NODE, id, patch as never, from ?? by())
     const t = await read(id)
@@ -92,7 +83,7 @@ describe('new words over a result he has not read', () => {
     expect(replies(t).map((r) => !!r.acted)).toEqual([false, false])
     // He reads the new one alone: the older one keeps the card in his sight.
     if (patch.state === 'needs') return
-    await store.patchThread(NODE, id, { ack_replies: [{ req: 1, name: replies(t)[1]!.name }] }, 'human')
+    await store.patchThread(NODE, id, { ack_replies: [{ req: (t.messages[0] as { req?: number }).req!, name: replies(t)[1]!.name }] }, 'human')
     const after = await read(id)
     expect(replies(after).map((r) => !!r.acted)).toEqual([false, true])
     // Set here: the store's first write loads the module that sets it from the config.
@@ -106,12 +97,10 @@ describe('new words placed on another request than the newest', () => {
     const { thread } = await store.fileThreadMessage(NODE, { text: 'How is the pump?', via: 'threads', at: new Date(Date.now() - 60_000).toISOString() })
     await store.patchThread(NODE, thread.id, { state: 'answered', reply: 'It leaks at the seal.' }, by())
     await store.fileThreadMessage(NODE, { text: 'And the bed?', via: 'threads', threadId: thread.id, at: new Date().toISOString() } as never)
-    // Written while the switch was off: no reply holds the result yet.
-    setThreadsRequests(false)
     await store.patchThread(NODE, thread.id, { state: 'answered', reply: RESULT }, by())
+    // As an older release left it: no reply holds the result.
+    await storeUnheld(NODE, thread.id, RESULT)
     await new Promise((r) => setTimeout(r, 5))
-    setThreadsRequests(true)
-    asCard(true)
     const began = new Date().toISOString()
     await store.writeOwnThreads(NODE, () => ({ writes: [{ id: thread.id, patch: { state: 'answered', reply: NEWS } as never }], opens: [] }), by(), undefined, undefined, undefined, [{ thread: thread.id, kind: 'answer', reqs: [1] }] as never)
     const under = (t: OrgThread) => t.messages.map((m) => ((m as { replies?: ThreadReply[] }).replies ?? []).map((r) => [r.text, !!r.acted]))
@@ -147,16 +136,14 @@ describe('the earlier note never goes into a stored reply', () => {
   })
 
   it('older words no reply holds become one before the new, with their time and his read mark', async () => {
-    // Written while the switch was off: no reply holds the result yet.
-    setThreadsRequests(false)
     for (const seen of [false, true]) {
       const id = await answered(seen ? 'How is the shed?' : 'How is the pump?')
       const at = (await read(id)).replyAt!
       await new Promise((r) => setTimeout(r, 5))
       if (seen) await store.patchThread(NODE, id, { known: 'all' } as never, 'human')
-      setThreadsRequests(true)
+      // As an older release left it: no reply holds the result.
+      await storeBeforeNumbers(NODE)
       await store.patchThread(NODE, id, { state: 'answered', reply: `${NEWS}\n\n${EARLIER_LABEL.zh} ${RESULT}` }, by())
-      setThreadsRequests(false)
       const t = await read(id)
       expect(texts(t)).toEqual([RESULT, NEWS])
       expect(replies(t)[0]!.at).toBe(at)
@@ -198,9 +185,8 @@ describe('a summary that is two replies joined goes off the card', () => {
   async function joinedCard(summary: string): Promise<string> {
     const id = await answered('How is the pump?', [RESULT, PUMP, FULL].find((x) => summary.startsWith(x)))
     await store.patchThread(NODE, id, { state: 'answered', reply: summary.startsWith(RESULT) ? NEWS : HOSE }, 'task:node-shed')
-    setThreadsRequests(false)
     await store.patchThread(NODE, id, { state: 'answered', reply: summary }, by())
-    setThreadsRequests(true)
+    await storeUnheld(NODE, id, summary)
     expect(replies(await read(id))).toHaveLength(2)
     return id
   }

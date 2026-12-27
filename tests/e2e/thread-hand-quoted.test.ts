@@ -54,8 +54,6 @@ import { ensureMainTask, ensureProjectLead } from '../../src/core/org/org-store.
 import { fileThreadMessage, readThreads, setThreadAnswers, threadTaskIds } from '../../src/core/org/threads-store.js'
 import { runThreadFollowPass } from '../../src/core/org/thread-follow.js'
 import { handOffLine, type HandOffResult } from '../../src/core/org/thread-handoff-line.js'
-import { replyTagNow } from '../../src/core/org/reply-card-switch.js'
-import { threadsKeptNow } from '../../src/core/org/threads-kept.js'
 import { QUOTE_MARK_MAX_MS, QUOTE_SETTLE_AFTER_MS } from '../../src/core/org/thread-hand-quote-settle.js'
 import { cardsWritten } from '../../src/core/sessions/status-thread-carded.js'
 import { cardTagLine } from '../../src/lib/card-tag.js'
@@ -106,7 +104,7 @@ async function api<T = Record<string, unknown>>(method: string, p: string, body?
 
 async function flags(quoted: boolean): Promise<void> {
   expect((await api('PUT', '/api/config', { experimental: { threads_hand_quoted: quoted, threads_reply_tag: true, threads_kept_by_walnut: true } })).status).toBe(200)
-  await vi.waitFor(() => { expect(replyTagNow()).toBe(true); expect(threadsKeptNow()).toBe(true) }, { timeout: 30_000, interval: 100 })
+  await vi.waitFor(() => { }, { timeout: 30_000, interval: 100 })
 }
 
 /** His message in a lead's chat, filed on its Threads as Walnut files what he types. */

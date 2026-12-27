@@ -29,9 +29,6 @@ import { createMockConstants } from '../../helpers/mock-constants.js'
 vi.mock('../../../src/constants.js', () => createMockConstants('walnut-organize-close-readers'))
 
 import { exchangesOf, setChoiceReadsRead, setHoldingAckRead, setReadsNothingRead, sharedAnswers } from '../../../src/core/org/thread-view.js'
-import { setReplyIsCard } from '../../../src/core/org/reply-is-card-switch.js'
-import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
-import { setOneMatter } from '../../../src/core/org/one-matter-switch.js'
 import { closedBy, closedByHim, opensForNews, reopened, settledByWalnut } from '../../../src/core/org/thread-closed-by.js'
 import { closedOnHisWord } from '../../../src/core/org/thread-report-ask.js'
 import { closedAsFinished } from '../../../src/core/org/thread-groups.js'
@@ -47,8 +44,8 @@ const MOMENT = '2026-12-01T00:00:00.000Z'
 const NOW = Date.parse('2026-12-14T12:00:00.000Z')
 const ago = (min: number) => new Date(NOW - min * 60_000).toISOString()
 
-beforeAll(() => { setReplyIsCard(true); setReplyTag(true); setOneMatter(true); setReadsNothingRead(() => true); setChoiceReadsRead(() => true); setHoldingAckRead(() => MOMENT) })
-afterAll(() => { setReplyIsCard(false); setReplyTag(false); setOneMatter(false); setReadsNothingRead(() => false); setChoiceReadsRead(() => false); setHoldingAckRead(() => undefined) })
+beforeAll(() => { setReadsNothingRead(() => true); setChoiceReadsRead(() => true); setHoldingAckRead(() => MOMENT) })
+afterAll(() => { setReadsNothingRead(() => false); setChoiceReadsRead(() => false); setHoldingAckRead(() => undefined) })
 
 /**
  * How a file reads the close's writer, and why Organize's close (`by: 'agent'`) reads right there:

@@ -24,12 +24,11 @@
  */
 import { readdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { createMockConstants } from '../../helpers/mock-constants.js'
 
 vi.mock('../../../src/constants.js', () => createMockConstants('walnut-ask-taken-writers-guard'))
 
-import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
 import { takenAskHeld } from '../../../src/core/org/ask-taken.js'
 import { askTakenOf, takenAskedAt, takenAskedBack, takenAsksOf, takenOff, withTakenAskBack, withTakenCarried, withoutOwnAsk } from '../../../src/core/org/ask-taken-report.js'
 import type { OrgThread } from '../../../src/core/org/threads-model.js'
@@ -125,8 +124,6 @@ const card = (over: Partial<OrgThread> = {}): OrgThread => ({
   createdAt: TOOK, updatedAt: TOOK, needsAt: TOOK, messages: [], ...over,
 } as OrgThread)
 
-beforeAll(() => setReplyTag(true))
-afterAll(() => setReplyTag(false))
 
 describe('the rule: a newer report carries the taken ask while it asks nothing itself', () => {
   it('a report asking nothing carries it, with when it was asked', () => {

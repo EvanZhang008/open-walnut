@@ -13,7 +13,6 @@ vi.mock('../../../src/constants.js', () => createMockConstants('walnut-one-body'
 
 import { WALNUT_HOME } from '../../../src/constants.js'
 import * as store from '../../../src/core/org/threads-store.js'
-import { setThreadsRequests } from '../../../src/core/org/thread-requests-switch.js'
 import { _forgetNumberMarks } from '../../../src/core/org/thread-numbers.js'
 import { cardView, sharedAnswers, shownToHim, summaryUnread, unreactedAnswers } from '../../../src/core/org/thread-view.js'
 import { boxesOfCard } from '../../../src/core/org/thread-card-boxes.js'
@@ -56,9 +55,8 @@ beforeEach(async () => {
   await fsp.rm(WALNUT_HOME, { recursive: true, force: true })
   await fsp.mkdir(path.join(WALNUT_HOME, 'org', 'threads'), { recursive: true })
   _forgetNumberMarks()
-  setThreadsRequests(true)
 })
-afterAll(async () => { setThreadsRequests(false); await fsp.rm(WALNUT_HOME, { recursive: true, force: true }).catch(() => {}) })
+afterAll(async () => { await fsp.rm(WALNUT_HOME, { recursive: true, force: true }).catch(() => {}) })
 
 describe('a thread as it opens holds one message', () => {
   it('a decision with a text and a reply: the reply is the decision, the text its Description', async () => {
@@ -129,7 +127,6 @@ describe('a thread as it opens holds one message', () => {
     expect((await open({ state: 'answered', text: DONE, reply: DONE })).description).toBeUndefined()
   })
   it('with numbers off the thread is the same, and the numbers given later join nothing', async () => {
-    setThreadsRequests(false)
     const t = await open({ ...kind, options, reply: PICK })
     expect([t.opener!.text, t.reply, t.description, boxes(t).length]).toEqual([PICK, PICK, POST, 1])
     expect(look(t)).toMatchObject(CLEAN)

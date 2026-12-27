@@ -23,9 +23,6 @@ import { cardView, exchangesOf, listedForHim, setReadsNothingRead, summaryUnread
 import { HOST_MS, summaryHost } from '../../src/core/org/thread-reply-view'
 import { ackAnswersOn, type AckSeen } from '../../src/core/org/thread-answer-ack'
 import { BOX_KINDS, boxesOfCard } from '../../web/src/components/org/thread-card-boxes-model'
-import { setReplyIsCard } from '../../src/core/org/reply-is-card-switch'
-import { setReplyTag } from '../../src/core/org/reply-card-switch'
-import { setOneMatter } from '../../src/core/org/one-matter-switch'
 import { quotedStrings } from '../helpers/source-literals'
 
 type M = ViewMessage
@@ -40,7 +37,7 @@ const ROOT = path.resolve(__dirname, '../..')
 const file = JSON.parse(fs.readFileSync(path.join(ROOT, 'tests/fixtures/thread-same-words/cases.json'), 'utf8')) as { now: string; cases: Case[] }
 const NOW = Date.parse(file.now)
 
-const inForce = (on: boolean) => { setReplyIsCard(on); setReplyTag(on); setOneMatter(on); setReadsNothingRead(() => on) }
+const inForce = (on: boolean) => { setReadsNothingRead(() => on) }
 beforeAll(() => inForce(true))
 afterAll(() => inForce(false))
 

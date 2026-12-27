@@ -111,7 +111,6 @@ const { CardStreamContext, LiveStore } = await import('../../web/src/components/
 const { AckStayContext } = await import('../../web/src/components/org/useAckStay')
 const { AckStaysStoreContext } = await import('../../web/src/components/org/ack-stay-store')
 const { NO_STAYS, stayAcked, stayBoxes, stayChose } = await import('../../web/src/components/org/ack-stay')
-const { REPLY_IS_CARD_NEEDS } = await import('../../src/core/org/thread-reply-view')
 const { answersTakeCard } = await import('../../web/src/components/org/thread-left')
 const { boxDraftKey, cardDraftKey, cardTargetKey } = await import('../../web/src/components/org/thread-box-draft')
 const { GONE_LINE, REPLY_LINE } = await import('../../web/src/components/org/card-field-target')
@@ -237,7 +236,7 @@ export function defineOneReplyPlaceWalk(extra: keyof typeof EXTRAS): void {
       {
         for (const way of WAYS) {
           for (const k of Object.keys(flags)) delete flags[k]
-          Object.assign(flags, Object.fromEntries(REPLY_IS_CARD_NEEDS.map((k) => [k, true])), {
+          Object.assign(flags, { threads: true }, {
             threads_one_card: true, ask_threads: true, threads_card_stream: way === 'live', threads_compact: way === 'compactRecord', threads_choice_reads_box: true, threads_fold_by_state: way === 'unfolded',
           }, EXTRAS[extra], combo)
           const needsHim = SHAPES[shape]!.thread.state === 'needs'
@@ -291,7 +290,7 @@ export function defineOneReplyPlaceCards(): void {
       ['needsAnswer', 'answer', true], ['needsWaiting', 'waiting', true], ['needsUpdate', 'update', true], ['needsSeveral', 'answer', true],
       ['answer', 'answer', false], ['several', 'answer', false], ['twoAnswers', 'answer', false],
     ] as const)('one field on a card of %s: a %s box, decision %s', async (shape, kind, decision) => {
-      Object.assign(flags, Object.fromEntries(REPLY_IS_CARD_NEEDS.map((k) => [k, true])), { threads_one_card: true, ask_threads: true, threads_choice_reads_box: true }, EXTRAS.many, Object.fromEntries(SWITCHES.map((k) => [k, true])))
+      Object.assign(flags, { threads: true }, { threads_one_card: true, ask_threads: true, threads_choice_reads_box: true }, EXTRAS.many, Object.fromEntries(SWITCHES.map((k) => [k, true])))
       await draw(shape, 'list')
       const p = placesOf()!
       expect(p.kinds, 'the mix is drawn').toContain(kind)
@@ -312,7 +311,7 @@ export function defineOneReplyPlaceCards(): void {
     // The chat card itself and a task's own Threads pane are rendered in thread-card-one-reply-place-surfaces.test.ts.
     it('the chat card of every shape finds the thread its Reply goes to', async () => {
       const { replyTargetOf } = await import('../../web/src/components/sessions/chat-card-reply-model')
-      Object.assign(flags, Object.fromEntries(REPLY_IS_CARD_NEEDS.map((k) => [k, true])), { threads_reply_is_card: true, threads_card_boxes: true, threads_box_input: true, threads_ack_stays: true })
+      Object.assign(flags, { threads: true }, { threads_reply_is_card: true, threads_card_boxes: true, threads_box_input: true, threads_ack_stays: true })
       for (const shape of Object.keys(SHAPES)) {
         const t = threadOf(shape, 'list') as never
         expect(replyTargetOf(t, new Set(), NOW, null).threadId, shape).toBe(ID)
@@ -339,7 +338,7 @@ export function defineOneReplyPlaceCards(): void {
       await act(async () => { key.dispatchEvent(new w.Event('click', { bubbles: true })) })
       await act(async () => { await Promise.resolve() })
     }
-    const allOn = () => Object.assign(flags, Object.fromEntries(REPLY_IS_CARD_NEEDS.map((k) => [k, true])), { threads_one_card: true, ask_threads: true, threads_choice_reads_box: true }, Object.fromEntries(SWITCHES.map((k) => [k, true])))
+    const allOn = () => Object.assign(flags, { threads: true }, { threads_one_card: true, ask_threads: true, threads_choice_reads_box: true }, Object.fromEntries(SWITCHES.map((k) => [k, true])))
 
     it('a newer box comes while he types: the same field keeps its focus, caret, words and draft key, and his send files under the newest box, read at his send (review r1 A1, A4)', async () => {
       allOn()

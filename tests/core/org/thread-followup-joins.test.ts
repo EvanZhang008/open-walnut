@@ -21,8 +21,6 @@ import { closeThreadsDb } from '../../../src/core/org/threads-db.js'
 import { _resetThreadsBackendForTesting } from '../../../src/core/org/threads-backend.js'
 import { emptyThreads, fileMessage, type OrgThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
 import { patchThread, readThreads, writeThreadsFor } from '../../../src/core/org/threads-store.js'
-import { setOneMatter } from '../../../src/core/org/thread-one-matter.js'
-import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
 import { setThreadsLayers } from '../../../src/core/org/thread-layers-switch.js'
 import { apartOf, settleForNow } from '../../../src/core/org/thread-for-now.js'
 import { setAuditReadOverride } from '../../../src/core/org/thread-audit-call.js'
@@ -79,14 +77,14 @@ const nodeOpened = (taskId: string, id: string) => writeThreadsFor(taskId, (cur)
 
 beforeAll(async () => {
   closeThreadsDb(); await fs.rm(WALNUT_HOME, { recursive: true, force: true })
-  setOneMatter(true); setReplyTag(true); setThreadsLayers(true)
+  setThreadsLayers(true)
   setExperimentConfigReader(async () => ({ experimental: switches }))
   vi.spyOn(log.task, 'info')
 })
 // Threads on (inferred from its parts) turns on every part in its set: agent_files is held off here, as Walnut's reads place threads of his words only with it off.
 beforeEach(() => { switches = { threads_layers: true, threads_followup_joins: true, threads_layers_auto: true, threads_agent_files: false } })
 afterEach(() => { vi.mocked(log.task.info).mockClear(); setAuditReadOverride('join', null); setAuditReadOverride('file', null); resetLayersAutoForTests() })
-afterAll(async () => { setOneMatter(false); setReplyTag(false); setThreadsLayers(false); vi.restoreAllMocks(); _resetThreadsBackendForTesting(undefined); closeThreadsDb(); await fs.rm(WALNUT_HOME, { recursive: true, force: true }).catch(() => {}) })
+afterAll(async () => { setThreadsLayers(false); vi.restoreAllMocks(); _resetThreadsBackendForTesting(undefined); closeThreadsDb(); await fs.rm(WALNUT_HOME, { recursive: true, force: true }).catch(() => {}) })
 
 describe('which threads join (pure)', () => {
   it('his message thread under an open thread he may join: that thread; a decision, a named parent, a node\'s own thread or one with sub-threads: none', async () => {
@@ -94,7 +92,7 @@ describe('which threads join (pure)', () => {
     const file = await readThreads(taskId)
     expect(followUpJoinTarget(file, fresh, hedge)?.id).toBe(hedge)
     expect(followUpJoinTarget(file, fresh, 'tp-hedgework')).toBeNull()
-    const decision = { ...file, threads: file.threads.map((t) => (t.id === hedge ? { ...t, state: 'needs' as const, options: ['Trim in May', 'Trim in August'] } : t)) }
+    const decision = { ...file, threads: file.threads.map((t) => (t.id === hedge ? { ...t, state: 'needs' as const, options: [{ id: 'o1', label: 'Trim in May' }, { id: 'o2', label: 'Trim in August' }] } : t)) }
     expect(followUpJoinTarget(decision, fresh, hedge)).toBeNull()
     const opened = { ...file, threads: file.threads.map((t) => (t.id === fresh ? { ...t, opener: { text: 'Mulch plan', at: at(40), by: BY(taskId) } } : t)) } as ThreadsFile
     expect(followUpThread(opened, opened.threads.find((t) => t.id === fresh))).toBe(false)
@@ -204,7 +202,7 @@ describe('door 1: a card line\'s under= in the turn answering him', () => {
   })
 
   it('under a thread waiting on his decision, on a later turn, after his own move, or with the switch off: nothing joined', async () => {
-    const decision = await node({ state: 'needs', options: ['Trim in May', 'Trim in August'], ask: 'When do we trim?' } as Partial<OrgThread>)
+    const decision = await node({ state: 'needs', options: [{ id: 'o1', label: 'Trim in May' }, { id: 'o2', label: 'Trim in August' }], ask: 'When do we trim?' } as Partial<OrgThread>)
     expect([...await joinLines(decision.taskId, lines(line(decision.fresh, decision.hedge)), turn, SID, () => {})]).toEqual([])
     const later = await node()
     expect([...await joinLines(later.taskId, lines(line(later.fresh, later.hedge)), { ...turn, after: at(45) }, SID, () => {})]).toEqual([])

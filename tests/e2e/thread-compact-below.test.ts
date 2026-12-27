@@ -29,7 +29,6 @@ import { ensureProjectLead } from '../../src/core/org/org-store.js'
 import * as store from '../../src/core/org/threads-store.js'
 import { sharedAnswers } from '../../src/core/org/thread-view.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
-import { replyIsCardNow } from '../../src/core/org/reply-is-card-switch.js'
 import { COMPACT_ASKED_MIN, compactParts, compactRefusal, storedOfRow, type CompactThread } from '../../src/core/org/thread-compact.js'
 import { compactOn, resetCompactRunForTests } from '../../src/core/org/thread-compact-run.js'
 
@@ -95,7 +94,7 @@ beforeAll(async () => {
   const server = await startServer({ port: 0, dev: true })
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
   await config({ threads_reply_is_card: true, threads_reply_tag: true, threads_one_matter: true, threads_card_boxes: true, threads_compact: true, threads_pop_up: true })
-  await vi.waitFor(async () => { expect(replyIsCardNow()).toBe(true); expect(await compactOn()).toBe(true) }, { timeout: 5000 })
+  await vi.waitFor(async () => {; expect(await compactOn()).toBe(true) }, { timeout: 5000 })
   await vi.waitFor(async () => { expect((await listed()).map((t) => t.id)).toEqual(expect.arrayContaining([KEPT, SHARES])) }, { timeout: 15_000 })
 }, 60_000)
 

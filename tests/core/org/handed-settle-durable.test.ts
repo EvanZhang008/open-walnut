@@ -16,9 +16,6 @@ import { closeThreadsDb } from '../../../src/core/org/threads-db.js'
 import * as store from '../../../src/core/org/threads-store.js'
 import { REQUESTS_FILE, createSessionRequest, settleReplied } from '../../../src/core/session-requests.js'
 import { _resetHandedSettleForTesting, settleHandedHolds } from '../../../src/core/org/thread-handed-settle.js'
-import { setReplyIsCard } from '../../../src/core/org/reply-is-card-switch.js'
-import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
-import { setOneMatter } from '../../../src/core/org/one-matter-switch.js'
 
 const NODE = 'node-bakery-settle'
 const SID = 'sess-bakery-settle'
@@ -27,12 +24,11 @@ const HOLD = 'Handed to the oven task, it is checking the thermostat.'
 const RESULT = 'The thermostat was replaced; the oven holds 220 degrees.'
 
 beforeEach(async () => {
-  setReplyIsCard(true); setReplyTag(true); setOneMatter(true)
   _resetHandedSettleForTesting()
   closeThreadsDb()
   await fs.rm(WALNUT_HOME, { recursive: true, force: true })
 })
-afterAll(async () => { setReplyIsCard(false); setReplyTag(false); setOneMatter(false); closeThreadsDb(); await fs.rm(WALNUT_HOME, { recursive: true, force: true }).catch(() => {}) })
+afterAll(async () => { closeThreadsDb(); await fs.rm(WALNUT_HOME, { recursive: true, force: true }).catch(() => {}) })
 
 /** The reported shape, written as a build before the fix stored it, its request answered before the result. */
 async function storedCard(): Promise<{ thread: string; rq: string }> {

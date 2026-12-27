@@ -23,7 +23,6 @@ import * as store from '../../../src/core/org/threads-store.js'
 import { markThreadDecision } from '../../../src/core/org/thread-report-ask.js'
 import { cardDecision } from '../../../src/core/org/card-decision.js'
 import { askIdByWords, askIdHow, certainAskId, holdsDecisionId, shownAskId, withAskId, wordsOnlyAskId, WORDS_APART } from '../../../src/core/org/ask-id-words.js'
-import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
 import type { OrgThread, ThreadsFile } from '../../../src/core/org/threads-model.js'
 import type { StatusReport } from '../../../src/core/user-status.js'
 
@@ -101,7 +100,7 @@ describe('the mark reads only while it names the id the card holds', () => {
 })
 
 beforeEach(() => closeThreadsDb())
-afterEach(() => { setReplyTag(false); _resetThreadsBackendForTesting(undefined); closeThreadsDb() })
+afterEach(() => { _resetThreadsBackendForTesting(undefined); closeThreadsDb() })
 afterAll(async () => { await fsp.rm(WALNUT_HOME, { recursive: true, force: true }).catch(() => {}) })
 
 for (const [name, onDb] of [['JSON files', false], ['threads_sqlite', true]] as const) {
@@ -110,7 +109,6 @@ for (const [name, onDb] of [['JSON files', false], ['threads_sqlite', true]] as 
     beforeEach(() => _resetThreadsBackendForTesting(onDb))
 
     it('stored with words, taken off when the same id is given for certain, kept certain when held so', async () => {
-      setReplyTag(true)
       await put(node, [thread('th-a1000002', { state: 'needs', ask: HEDGE })])
       expect(await markThreadDecision(node, 'th-a1000002', D, 'words')).toBe(true)
       expect(await read(node, 'th-a1000002')).toMatchObject({ askId: D, askIdByWords: `apart:${D}` })
@@ -126,7 +124,6 @@ for (const [name, onDb] of [['JSON files', false], ['threads_sqlite', true]] as 
     })
 
     it('a new id given another way leaves the mark stale: dropped on read, the new id certain', async () => {
-      setReplyTag(true)
       await put(`${node}-new`, [thread('th-a1000003', { state: 'needs', ask: HEDGE })])
       expect(await markThreadDecision(`${node}-new`, 'th-a1000003', D, 'words')).toBe(true)
       // Asking another question in needs: a new id is minted (thread-popup-rules.ts keepThreadDecisions).

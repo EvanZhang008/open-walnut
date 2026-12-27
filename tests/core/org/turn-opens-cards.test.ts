@@ -17,9 +17,6 @@ import { splitInternalLines } from '../../../src/lib/internal-lines.js'
 import { parseSessionMessages } from '../../../src/core/history-parse.js'
 import { InjectedLines } from '../../../src/core/sessions/transcript-injected.js'
 import { answerOfRow, answersFromRows, turnOpensCards, type AnswerRow } from '../../../src/core/org/thread-answer-rows.js'
-import { setReplyIsCard } from '../../../src/core/org/reply-is-card-switch.js'
-import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
-import { setOneMatter } from '../../../src/core/org/one-matter-switch.js'
 import { setCardStream } from '../../../src/core/org/card-stream-switch.js'
 
 const A = 'th-aaaaaaaaaaaa'
@@ -37,9 +34,8 @@ function row(role: string, text: string, s: number, kind?: string): AnswerRow {
 const his = (id: string, text: string, s: number) => ({ id, at: at(s), text, via: 'chat' as const })
 const parts = (msgs: string[]) => readCardTurn(msgs, { reply: true }).flatMap((r) => r.cards.map((c) => [c.thread, c.part]))
 
-const switches = (on: boolean, replyIsCard = on) => { setReplyIsCard(replyIsCard); setReplyTag(on); setOneMatter(on); setCardStream(on) }
-beforeEach(() => switches(true))
-afterEach(() => switches(false))
+beforeEach(() => setCardStream(true))
+afterEach(() => setCardStream(false))
 
 describe('his message in the middle of a turn that opened cards', () => {
   const q = his('tm-1', 'How tall should the bean poles be?', 0)
@@ -130,12 +126,6 @@ describe('the rule holds only while the stream is in force (review round 2, L5)'
   const q = his('tm-1', 'How tall should the bean poles be?', 0)
   const rows = [row('user', q.text, 0), row('assistant', j(cardOpenLine(A), 'Two metres.', cardTagLine(A)), 1)]
 
-  it('stream on, the reply as the card off: a reply with an opening line is read as before the stream, whole', () => {
-    switches(true, false)
-    expect(turnOpensCards(rows, 1)).toBe(false)
-    expect(answersFromRows([q], rows, UNTIL).get('tm-1')).toMatchObject({ text: 'Two metres.' })
-  })
-
   it('both on: none', () => {
     expect(answersFromRows([q], rows, UNTIL).size).toBe(0)
   })
@@ -163,11 +153,5 @@ describe('a reply whose lines name other threads is no one\'s whole answer while
   it('a reply with no line at all is read whole, as before', () => {
     const rows = [row('user', q.text, 0), row('assistant', 'Yes, once a week.', 1)]
     expect(answersFromRows([q], rows, UNTIL).get('tm-1')).toMatchObject({ text: 'Yes, once a week.' })
-  })
-
-  it('the reply as the card off: lines are status lines, the reply is read whole, as before', () => {
-    switches(true, false)
-    const rows = [row('user', q.text, 0), row('assistant', j(x1(false), x2(false)), 1)]
-    expect(answersFromRows([q], rows, UNTIL).get('tm-1')?.text).toContain('The fence posts are set a third deep.')
   })
 })

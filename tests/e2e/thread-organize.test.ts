@@ -48,7 +48,6 @@ import * as store from '../../src/core/org/threads-store.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
 import { _resetOrgEnabledForTesting } from '../../src/core/org/org-enabled.js'
 import { exchangesOf, unreadReplyOf } from '../../src/core/org/thread-view.js'
-import { replyIsCardNow } from '../../src/core/org/reply-is-card-switch.js'
 import { setAuditReadOverride } from '../../src/core/org/thread-audit-call.js'
 import { compactOn, resetCompactRunForTests } from '../../src/core/org/thread-compact-run.js'
 import { organizeOn } from '../../src/core/org/organize/switch.js'
@@ -118,7 +117,7 @@ const numbered = (input: string, word: (i: number, line: string) => string): str
 async function switches(on: boolean, organize = on): Promise<void> {
   const put = await api('PUT', '/api/config', { experimental: { threads_reply_is_card: on, threads_reply_tag: on, threads_one_matter: on, threads_card_boxes: on, threads_compact: on, threads_organize: organize } })
   expect(put.status).toBe(200)
-  await vi.waitFor(async () => { expect(replyIsCardNow()).toBe(on); expect(await compactOn()).toBe(on); expect(await organizeOn()).toBe(organize) }, { timeout: 5000 })
+  await vi.waitFor(async () => {; expect(await compactOn()).toBe(on); expect(await organizeOn()).toBe(organize) }, { timeout: 5000 })
 }
 
 beforeAll(async () => {

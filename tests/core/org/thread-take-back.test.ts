@@ -19,8 +19,6 @@ import { repliedSinceAsk } from '../../../src/core/org/ask-threads.js'
 import { setAnswerBeforeAsk } from '../../../src/core/org/answer-before-ask-switch.js'
 import { startThreadReplies } from '../../../src/core/org/thread-reply.js'
 import { status5Of } from '../../../src/core/org/thread-status5.js'
-import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
-import { setThreadsRequests } from '../../../src/core/org/thread-requests-switch.js'
 import { closeThreadsDb } from '../../../src/core/org/threads-db.js'
 import type { OrgThread } from '../../../src/core/org/threads-model.js'
 import * as store from '../../../src/core/org/threads-store.js'
@@ -63,15 +61,13 @@ for (const [name, requests, before] of [['numbered requests', true, true], ['req
     await fsp.mkdir(dir, { recursive: true })
     await seed([card])
     await updateConfig({ experimental: { threads_requests: requests, threads_answer_before_ask: before, task_threads: true, threads_pop_up: true, threads_reply_tag: requests } })
-    setThreadsRequests(requests)
     setAnswerBeforeAsk(before)
-    setReplyTag(requests)
     await createSessionRecord(SID, NODE, 'Garden', '/tmp', { initialProcessStatus: 'idle' })
     replies = startThreadReplies({ firstMs: 3_600_000 })
     // The store's first write files what the card asks.
     await store.patchThread(NODE, ID, { title: 'Tomato stakes' }, 'human')
   })
-  afterEach(() => { setThreadsRequests(false); setAnswerBeforeAsk(false); setReplyTag(false) })
+  afterEach(() => { setAnswerBeforeAsk(false) })
   afterAll(async () => { replies?.stop(); closeThreadsDb(); await fsp.rm(WALNUT_HOME, { recursive: true, force: true }).catch(() => {}) })
 
   for (const how of ['discard', 'stop'] as const) for (const [what, words] of [['an option', 'Bamboo canes'], ['his own words', 'Canes, and tie them loosely']] as const) {

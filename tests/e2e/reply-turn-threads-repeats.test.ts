@@ -64,9 +64,9 @@ import { markProcessing, removeProcessed } from '../../src/core/session-message-
 import { chat, peerNote, resultSaid, streams, threads, typeIntoChat, webRows, writeChat, type Row } from '../helpers/reply-turn-chat.js'
 import { settleStatusQuestion } from '../../src/core/sessions/status-question.js'
 import { replyLanguageStopReason } from '../../src/core/sessions/reply-language-stop.js'
-import { replyIsCardNow } from '../../src/core/org/reply-is-card-switch.js'
 import { cardStreamNow } from '../../src/core/org/card-stream-switch.js'
 import { patchThread } from '../../src/core/org/threads-store.js'
+import { threadsOnNow } from '../../src/core/org/keeps-threads.js'
 import { opensHisChat } from '../helpers/reply-card-flow.js'
 
 const SID = '77777777-6666-4777-8888-aaaaaaaaaaaa'
@@ -160,7 +160,7 @@ beforeAll(async () => {
   await createSessionRecord(SID, chat.leadId, 'Garden', WALNUT_HOME)
   await updateSessionRecord(SID, { process_status: 'stopped' })
   await setFlags()
-  await vi.waitFor(() => { expect([replyIsCardNow(), cardStreamNow()]).toEqual([true, true]) }, { timeout: 5000 })
+  await vi.waitFor(() => { expect([threadsOnNow(), cardStreamNow()]).toEqual([true, true]) }, { timeout: 5000 })
   // An existing thread, answered by a turn of its own.
   shed = await hisMessage('the shed door sticks, can it be fixed?')
   await replies([part(shed, 'The hinges are planed and oiled; the door closes.', 'Hinges planed')])

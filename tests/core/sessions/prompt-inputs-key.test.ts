@@ -66,7 +66,7 @@ const STATE_NOT_AN_INPUT: Record<string, string> = {
 describe('promptInputsKey reads what the prompt builder reads', () => {
   const body = keyBody();
   it('finds the readers', () => {
-    expect(readers()).toEqual(expect.arrayContaining(['cardFullNow', 'replyIsCardNow', 'currentReplyLanguage', 'currentUserProfile', 'promptRollback']));
+    expect(readers()).toEqual(expect.arrayContaining(['cardFullNow', 'requestResponseNow', 'currentReplyLanguage', 'currentUserProfile', 'promptRollback']));
   });
   it.each(readers())('%s', (name) => {
     // A new reader in the prompt builder: read it in promptInputsKey (the key of every kept prompt).

@@ -1,11 +1,11 @@
 /**
  * Walnut keeps a lead's Threads from its status answer, on a real server with only the CLI faked
- * (experiment threads_kept_by_walnut, src/core/org/threads-kept.ts; 2026-11-22, the user, on a VP
+ * (src/core/sessions/status-threads.ts; 2026-11-22, the user, on a VP
  * that wrote a thread before each reply: "every thread is being updated, every question has to do
  * this ... that's unbelievable, and very wasteful").
  *
  * A lead holds two of his threads: one it answered that he wrote after, one new and untitled whose
- * summary his message outdated. With the switch off its status question asks nothing about threads. On: the
+ * summary his message outdated. The
  * status question lists both threads with what each lacks, and the answer's lines
  * write the title, the state, the known mark and the close, by the lead itself, its words nowhere
  * (a status answer moves a thread's state alone, 2026-12-19). A
@@ -27,11 +27,11 @@ import { addTask, getTask, updateTaskRaw } from '../../src/core/task-manager.js'
 import { createSessionRecord, updateSessionRecord } from '../../src/core/session-tracker.js'
 import { sessionRunner } from '../../src/providers/claude-code-session.js'
 import { askStatus, settleStatusQuestion, statusKeepsThreads } from '../../src/core/sessions/status-question.js'
-import { threadsKeptNow } from '../../src/core/org/threads-kept.js'
 import { readThreads } from '../../src/core/org/threads-store.js'
 import { executeOp } from '../../src/ops/executor.js'
 import { LOCAL_ORIGIN } from '../../src/lib/caller-origin.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
+import { threadsOnNow } from '../../src/core/org/keeps-threads.js'
 import '../../src/ops/index.js'
 
 const SID = '44444444-5555-6666-7777-000000000001'
@@ -69,7 +69,7 @@ const refOf = (prompt: string, title: string): string => {
 async function setKept(on: boolean): Promise<void> {
   const put = await fetch(`${base}/api/config`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ experimental: { threads_kept_by_walnut: on } }) })
   expect(put.status).toBe(200)
-  await vi.waitFor(() => expect(threadsKeptNow()).toBe(on), { timeout: 5000 })
+  await vi.waitFor(() => expect(threadsOnNow()).toBe(on), { timeout: 5000 })
 }
 
 async function stopHold(): Promise<string> {

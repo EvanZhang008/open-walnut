@@ -19,8 +19,6 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { setChoiceReadsRead, setHoldingAckRead, setReadsNothingRead, sharedAnswers, type ViewMessage } from '../../src/core/org/thread-view'
-import { setReplyIsCard } from '../../src/core/org/reply-is-card-switch'
-import { setReplyTag } from '../../src/core/org/reply-card-switch'
 import { FOR_HIM_GROUPS, THREAD_GROUPS, drawnGroups, groupThreads } from '../../src/core/org/thread-groups'
 import type { OrgThread } from '../../web/src/api/org-threads'
 
@@ -40,8 +38,8 @@ const NOW = Date.parse('2026-12-14T12:00:00.000Z')
 const Q = '2026-12-14T09:00:00.000Z'
 const A = '2026-12-14T09:05:00.000Z'
 
-beforeAll(() => { setReplyIsCard(true); setReplyTag(true); setReadsNothingRead(() => true); setChoiceReadsRead(() => true); setHoldingAckRead(() => '2026-11-01T00:00:00.000Z') })
-afterAll(() => { setReplyIsCard(false); setReplyTag(false); setReadsNothingRead(() => false); setChoiceReadsRead(() => false); setHoldingAckRead(() => undefined) })
+beforeAll(() => { setReadsNothingRead(() => true); setChoiceReadsRead(() => true); setHoldingAckRead(() => '2026-11-01T00:00:00.000Z') })
+afterAll(() => { setReadsNothingRead(() => false); setChoiceReadsRead(() => false); setHoldingAckRead(() => undefined) })
 
 type Msg = ViewMessage
 const ask = (id: string, text: string, answer?: string, more: Partial<Msg> = {}): Msg => ({ id, at: Q, text, via: 'chat', readsNothing: true, ...(answer ? { answer: { text: answer, at: A, part: true } } : {}), ...more })

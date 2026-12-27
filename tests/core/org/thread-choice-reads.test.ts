@@ -25,13 +25,9 @@ import { cardView, listedForHim } from '../../../src/core/org/thread-view.js'
 import { threadCounts, threadGroupWhy } from '../../../src/core/org/thread-groups.js'
 import { decisionBoxSeen } from '../../../src/core/org/choice-reads.js'
 import { lastReactionAt, lastUserAt } from '../../../src/core/org/thread-reacted.js'
-import { setReplyIsCard } from '../../../src/core/org/reply-is-card-switch.js'
-import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
-import { setOneMatter } from '../../../src/core/org/one-matter-switch.js'
 import { forgetChoiceReads, setChoiceReads } from '../../../src/core/org/choice-reads-switch.js'
 import { setHoldingAck } from '../../../src/core/org/holding-ack-switch.js'
 import { forgetRequestResponse, setRequestResponse } from '../../../src/core/org/request-response-switch.js'
-import { setThreadsRequests } from '../../../src/core/org/thread-requests-switch.js'
 import { setAnswerBeforeAsk } from '../../../src/core/org/answer-before-ask-switch.js'
 import { status5Of } from '../../../src/core/org/thread-status5.js'
 import type { ThreadReply } from '../../../src/core/org/thread-requests.js'
@@ -62,7 +58,7 @@ const decisionCard = (asked: number) => ({
 const other = { id: OTHER, title: 'Hose reel', titled: true, createdAt: at(0), updatedAt: at(2), state: 'answered', messages: [{ id: 'tm-c40009', at: at(1), text: 'Is the reel fixed?', via: 'chat', readsNothing: true, answer: { text: 'Fixed.', at: at(2), part: true } }] }
 
 // The card's boxes too: a box his choice left unread lists its card only with them (choice-reads-switch.ts).
-const inForce = (on: boolean) => { setReplyIsCard(on); setReplyTag(on); setOneMatter(on); setHoldingAck(false, on) }
+const inForce = (on: boolean) => { setHoldingAck(false, on) }
 /** In the config too: the store reads threads_reply_is_card and this switch from it before it files his message. */
 const switches = (choice: boolean) => updateConfig({ experimental: { threads_ack_stays: true, threads_reply_is_card: true, threads_reply_tag: true, threads_one_matter: true, threads_choice_reads_box: choice } })
 async function seed(threads: object[]): Promise<void> {
@@ -281,8 +277,8 @@ describe.each([['any reply of his ends a decision', true], ['only a choice, clic
     return read()
   }
 
-  beforeEach(async () => { await updateConfig({ experimental: { threads_requests: true, threads_answer_before_ask: endsAny } } as never); setThreadsRequests(true); setAnswerBeforeAsk(endsAny) })
-  afterEach(() => { setThreadsRequests(false); setAnswerBeforeAsk(false) })
+  beforeEach(async () => { await updateConfig({ experimental: { threads_requests: true, threads_answer_before_ask: endsAny } } as never); setAnswerBeforeAsk(endsAny) })
+  afterEach(() => { setAnswerBeforeAsk(false) })
 
   const WORDS = [['an option', 'One big pot'], ['his own words that decide it', 'Go with the big pot, it dries slowly']] as const
   const SAYS_IT: Array<[string, object]> = [
@@ -363,9 +359,9 @@ describe('a decision with an answer before it and news after it, each a message 
   })
   beforeEach(async () => {
     await updateConfig({ experimental: { threads_ack_stays: true, threads_reply_is_card: true, threads_reply_tag: true, threads_one_matter: true, threads_choice_reads_box: true, threads_requests: true, threads_request_response: true } })
-    setThreadsRequests(true); setRequestResponse(true)
+    setRequestResponse(true)
   })
-  afterEach(() => { setThreadsRequests(false); forgetRequestResponse(); setAnswerBeforeAsk(undefined) })
+  afterEach(() => { forgetRequestResponse(); setAnswerBeforeAsk(undefined) })
 
   for (const [how, words] of [['only asks', ASK], ['has words of its own', 'Canes are cheaper; spirals last longer.']] as const) for (const news of [false, true]) {
     it(`the ask ${how}${news ? ', news after it' : ''}: his pick answers it and reads nothing else, then and after a reload`, async () => {

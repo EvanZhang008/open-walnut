@@ -16,10 +16,6 @@ import { WALNUT_HOME } from '../../../src/constants.js'
 import { closeThreadsDb } from '../../../src/core/org/threads-db.js'
 import { _resetThreadsBackendForTesting } from '../../../src/core/org/threads-backend.js'
 import * as store from '../../../src/core/org/threads-store.js'
-import { setThreadsRequests } from '../../../src/core/org/thread-requests-switch.js'
-import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
-import { setReplyIsCard } from '../../../src/core/org/reply-is-card-switch.js'
-import { setOneMatter } from '../../../src/core/org/thread-one-matter.js'
 import { updateConfig } from '../../../src/core/config-manager.js'
 import { _forgetNumberMarks } from '../../../src/core/org/thread-numbers.js'
 import { writtenByTurn } from '../../../src/core/org/turn-wrote.js'
@@ -34,7 +30,6 @@ import { exchangesOf } from '../../../src/core/org/thread-view.js'
 const NODE = 'node-garden-write', BY = `task:${NODE}` as const, SID = 'sess-garden'
 const CHAT = 'th-00000000cf01', HIS = 'tm-0000000000f1', NEXT = 'tm-0000000000f2'
 const ANSWER = 'Six trays fit on the south shelf, and the north shelf takes four more once the pots are out.'
-const switches = (on: boolean) => { setThreadsRequests(on); setReplyIsCard(on); setReplyTag(on); setOneMatter(on) }
 
 type Holds = { id?: string; req?: number; replies?: ThreadReply[] }
 /** Every reply stored on the thread: where it is, its words, its write and what he did with it. */
@@ -45,7 +40,7 @@ const twice = (t: OrgThread) => { const seen = new Map<string, number>(); for (c
 
 describe.each([['files', false], ['the database', true]] as const)('one write, one record, on %s', (_name, onDb) => {
   beforeEach(async () => {
-    closeThreadsDb(); _resetThreadsBackendForTesting(onDb); _forgetNumberMarks(); switches(true)
+    closeThreadsDb(); _resetThreadsBackendForTesting(onDb); _forgetNumberMarks()
     await fsp.rm(WALNUT_HOME, { recursive: true, force: true })
     await fsp.mkdir(path.join(WALNUT_HOME, 'org', 'threads'), { recursive: true })
     await updateConfig({ experimental: { threads_reply_is_card: true, reply_turn_threads: true } })
@@ -56,7 +51,7 @@ describe.each([['files', false], ['the database', true]] as const)('one write, o
     ] }))
   })
   afterAll(async () => {
-    closeThreadsDb(); _resetThreadsBackendForTesting(undefined); switches(false)
+    closeThreadsDb(); _resetThreadsBackendForTesting(undefined)
     await fsp.rm(WALNUT_HOME, { recursive: true, force: true }).catch(() => {})
   })
   const threadOf = async (id: string) => (await store.readThreads(NODE)).threads.find((t) => t.id === id)!
@@ -149,7 +144,6 @@ describe('one write by any doors in any order', () => {
   const draws = (seed: number) => { let x = (seed * 2654435761) >>> 0 || 1; return (n: number) => { x ^= x << 13; x >>>= 0; x ^= x >>> 17; x ^= x << 5; x >>>= 0; return x % n } }
 
   it('leaves no two records of one write with the same words, unless its line named two Requests', () => {
-    switches(true)
     for (let seed = 1; seed <= 600; seed++) {
       const n = draws(seed), marks = { req: 100, thread: 2 }, count = 1 + n(3)
       let clock = 100, t: OrgThread | null = null, said: SaidLine | undefined
@@ -168,6 +162,5 @@ describe('one write by any doors in any order', () => {
       expect(twice(t!), `seed ${seed}`).toEqual([])
       expect(saying(t!).map(([on]) => on), `seed ${seed}`).toEqual([his.at(-1)!.id])
     }
-    switches(false)
   })
 })

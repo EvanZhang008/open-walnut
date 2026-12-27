@@ -20,7 +20,6 @@ vi.mock('../../src/constants.js', () => createMockConstants('walnut-answer-earli
 vi.mock('../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader())
 
 import { readThreads } from '../../src/core/org/threads-store.js'
-import { replyIsCardNow } from '../../src/core/org/reply-is-card-switch.js'
 import { executeOp } from '../../src/ops/executor.js'
 import { LOCAL_ORIGIN } from '../../src/lib/caller-origin.js'
 import type { ThreadMessage } from '../../src/core/org/threads-model.js'
@@ -77,7 +76,7 @@ describe('the owed-answer shapes QA found on the earlier-owed fill', () => {
   beforeAll(async () => {
     await startFlow({ sid: SID, title: 'Bean patch helper', project: 'Garden' })
     await setTag(true, FLAGS)
-    await vi.waitFor(() => { expect(replyIsCardNow()).toBe(true) }, { timeout: 5000 })
+    await vi.waitFor(() => { }, { timeout: 5000 })
   }, 60_000)
   afterAll(stopFlow)
 

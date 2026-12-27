@@ -9,10 +9,9 @@
  *   - Walnut's own placing under a parent (thread-layers-auto-rules.ts): a thread of his, and one of the node's.
  * The source guard for the class: tests/core/org/thread-followup-joins-doors-guard.test.ts. Garden data.
  */
-import { afterEach, describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { emptyThreads, fileMessage, mergeThreads, normalizeThreads, SAME_CONVERSATION_MS, updateThread, type OrgThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
 import { holdsHisWords, reactionHomeClear } from '../../../src/core/org/thread-agent-files.js'
-import { setOneMatter } from '../../../src/core/org/thread-one-matter.js'
 import { applyAutoPlans, mayAutoPlace, planFile, planGroups } from '../../../src/core/org/thread-layers-auto-rules.js'
 
 const TASK = 'garden-agent-files'
@@ -25,7 +24,6 @@ const find = (f: ThreadsFile, id: string) => f.threads.find((t) => t.id === id)!
 const COMPOST = 'which compost suits the balcony tomatoes?'
 const TOMATO = 'also fix the tomato label'
 
-afterEach(() => { setOneMatter(false) })
 
 describe('holdsHisWords', () => {
   it('a thread holding a message of his, or one his message opened', () => {
@@ -98,14 +96,14 @@ describe('a bare reaction joins only the one answer he has not reacted to', () =
     expect(ok.thread.id).toBe(compost)
   })
 
-  it('he wrote a newer request on another card after an answer: that answer reads as read, node-wide (reactedSince)', () => {
-    // Review 2026-12-16, F3: compost answered, then his basil question, then the basil answer; his "ok" is about basil.
+  it('he wrote a newer request on another card after an answer: a request acknowledges nothing, so both answers stand and his ok joins neither', () => {
+    // Compost answered, then his basil question, then the basil answer.
     const { f, compost, basil } = twoCards(false)
     expect(find(f, compost).messages.some((m) => m.at > find(f, compost).replyAt!)).toBe(false)
-    expect(reactionHomeClear(f, at(15 * 60), find(f, basil), DAY)).toBe(true)
+    expect(reactionHomeClear(f, at(15 * 60), find(f, basil), DAY)).toBe(false)
     const ok = chat(f, 'ok, thanks', 15 * 60)
-    expect(ok.joined).toBe('reaction')
-    expect(ok.thread.id).toBe(basil)
+    expect(ok.joined).toBeUndefined()
+    expect([compost, basil]).not.toContain(ok.thread.id)
   })
 
   it('two answers but he reacted on one since: joined to the other', () => {

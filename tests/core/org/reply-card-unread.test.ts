@@ -43,13 +43,6 @@ describe('a turn end with a card line that is not read says why', () => {
     expect(await notRead(() => turnEndedWith({ task: task({}), sessionId: 'sid-3', reply: PLAIN }))).toEqual([])
   })
 
-  it('a task that keeps Threads with the switch off: the write says the switch', async () => {
-    tagOn = false
-    expect(await notRead(() => applyReplyCards({ task: task({ threads_on: true }), sessionId: 'sid-4', reply: LINED }))).toEqual([
-      { taskId: 'garden-1', sessionId: 'sid-4', why: 'threads_reply_tag is off' },
-    ])
-  })
-
   it('a router asks no lines: the write says so', async () => {
     tagOn = true
     expect(await notRead(() => applyReplyCards({ task: task({ org_role: 'router' } as Partial<Task>), sessionId: 'sid-5', reply: LINED }))).toEqual([
