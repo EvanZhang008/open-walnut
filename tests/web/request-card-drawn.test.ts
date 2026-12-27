@@ -124,7 +124,8 @@ describe.each([['every unread box has its own Acknowledge', true], ['only some d
 
   // 2026-12-25: a letter's card showed two choices alone, its words folded away as acknowledged.
   it.each([
-    ['a letter', { letter: { id: 'lt-ferns', task: 'task-garden', options: [{ id: 'o1', label: 'A new net' }, { id: 'o2', label: 'Hurdles' }] } }, 'org-thread-letter'],
+    // Not in the inbox here, so it is answered in the card's own field (tests/web/card-says-what-it-asks.test.ts has one that still waits).
+    ['a letter', { letter: { id: 'lt-ferns', task: 'task-garden', options: [{ id: 'o1', label: 'A new net' }, { id: 'o2', label: 'Hurdles' }] } }, 'org-thread-follow'],
     ['a Board choice', { choice: { id: 'ch-ferns', task: 'task-garden', options: [{ id: 'o1', label: 'A new net' }, { id: 'o2', label: 'Hurdles' }] } }, 'org-thread-choice'],
     ['a decision the agent opened the thread with', { options: [{ label: 'A new net' }, { label: 'Hurdles' }] }, 'org-answer-option'],
   ])('%s: its words stand whole in the box of its choices, in view, once', async (_name, held, choices) => {

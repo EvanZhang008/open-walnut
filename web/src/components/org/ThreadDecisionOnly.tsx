@@ -39,9 +39,10 @@ const flat = (s: string | undefined): string => (s ?? '').replace(/\s+/gu, ' ').
  * Time view's conversations (thread-time-model.ts). Pure.
  */
 export function decisionOf(t: OrgThread, a: { owner: Task | undefined; shared: ReadonlySet<string>; oneCard: boolean; askThreads: boolean }) {
+  const asks = asAsked(t);
   const held = (a.oneCard || a.askThreads) && !t.closed && !t.askedIn ? t.heldAsk : undefined;
   const heldItem = held ? a.owner?.user_status?.actions?.find((i) => i.id === held.id && !i.snoozedUntil) : undefined;
-  const kind = decisionKindOf({ t: asAsked(t), held: !!held, item: !!heldItem && !!a.owner, oneCard: a.oneCard, letter: answersLetter(t), choice: !t.closed && answersChoice(t) });
+  const kind = decisionKindOf({ t: asks, held: !!held, item: !!heldItem && !!a.owner, oneCard: a.oneCard, letter: answersLetter(asks), choice: !t.closed && answersChoice(asks) });
   const words = held ? heldDecisionOf(t, heldItem?.summary ?? held.ask, a.shared) : null;
   return { kind, held, heldItem, words, stored: held ? storedOfHeld(t, words?.boxReply ?? null) : t, at: held ? t.reportAsk?.at : keptQuestionOf(t)?.at ?? questionAt(t) };
 }

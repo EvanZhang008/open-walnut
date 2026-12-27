@@ -32,6 +32,7 @@
  */
 import { log } from '../../logging/index.js';
 import { answerBeforeAskNow } from '../org/answer-before-ask-switch.js';
+import { keepsItem } from '../org/kept-served.js';
 import { isBareYes, wordsAnswer } from '../human-inbox/answer-approval.js';
 import type { ThreadChoice } from '../org/choice-thread-model.js';
 import type { InSession } from '../org/letter-follow-up.js';
@@ -87,7 +88,8 @@ export async function answerChoiceOnThread(input: {
     // Live, the thread still waits on him; after the fact, the choice is live and nothing made his
     // words stale as its answer (thread-late.ts answersAfterTheFact: the node's own writes do not).
     const { answersAfterTheFact } = await import('../org/thread-late.js');
-    if (!repeat && !(late ? answersAfterTheFact(t, 'choice', late, s?.messageId) : holdsChoice(t))) return null;
+    const waits = holdsChoice(t) || keepsItem(t, 'choice');
+    if (!repeat && !(late ? answersAfterTheFact(t, 'choice', late, s?.messageId) : waits)) return null;
     const pick = choiceWordsPick(input.text, t.choice, replyEnds) ?? (images ? { text: PICTURE_ALONE } : null);
     if (!pick) return null;
     if (repeat) {
@@ -97,7 +99,7 @@ export async function answerChoiceOnThread(input: {
       const same = !!had && ('option' in pick ? !had.by && had.option === pick.option : !had.text_by && (had.text ?? '') === pick.text);
       if (!same) return null;
     } else {
-      if (s?.file && replyEnds && !('option' in pick)) await s.file(holdsChoice(t));
+      if (s?.file && replyEnds && !('option' in pick)) await s.file(waits);
       const { answerBoardChoice } = await import('./board-choice-answer.js');
       await answerBoardChoice(t.choice.board, t.choice.id, { ...pick, ...(images ? { images } : {}) }, { kind: 'human' },
         s ? { inSession: true } : { ...('option' in pick ? { said: input.text } : {}), ...(input.relayed ? { relayed: input.relayed } : {}) });

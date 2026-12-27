@@ -193,7 +193,7 @@ describe('a boxed card keeps every box and its field while its decision kind cha
       await draw(kind)
       expect(boxField(), `${kind}: no field in his box`).toBeNull()
       expect(!!decisionBox(), `${kind}: a decision box`).toBe(kind !== 'none')
-      if (kind === 'letter') expect(fields(), 'a letter not read yet').toEqual([])
+      if (kind === 'letter') expect(fields(), 'a letter the inbox no longer has: the question\'s own field').toHaveLength(1)
       else if (kind === 'none') {
         expect(oneField().closest('[data-testid="org-thread-entry"]'), 'in no box').toBeNull()
         expect(host.querySelector('[data-testid="org-thread-boxes"]')!.compareDocumentPosition(oneField()) & 4, 'after the boxes').toBe(4)

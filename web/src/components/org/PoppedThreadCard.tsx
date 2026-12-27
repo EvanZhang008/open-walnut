@@ -58,7 +58,8 @@ import { ThreadIdMark } from './ThreadIdMark';
 import { useShowHiddenLines } from '@/hooks/useShowHiddenLines';
 import { bodyWithoutHead, bodyWithoutTitle, drawnOnPoppedCard, entryWords, everyBoxText, questionSaysTitle } from './thread-tldr';
 import { CardEarlierOpen, CardHeadLine } from './thread-card-text';
-import { ThreadLetterAnswer, answersLetter } from './ThreadLetterAnswer';
+import { ThreadChoiceAnswer, answersChoice } from './ThreadChoiceAnswer';
+import { ThreadLetterAnswer, answersLetter, useAnswersLetter } from './ThreadLetterAnswer';
 import { useSeenAtPress } from './stay-seen';
 import { lineBoxOf } from './words-begun';
 import { ThreadSentWords } from './ThreadSentWords';
@@ -188,13 +189,14 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
   // A completed task's needs is no decision here (decidesHere: the reasons its row may be listed for): its answer, in To read.
   // One it keeps open while its agent is at work again is asked as any other (kept-question.ts).
   const asks = asAsked(t), decides = boxed && decidesHere(asks);
-  const letter = answersLetter(t);
+  // What it holds of another place answers it: its letter's buttons, or its Board choice's own options (2026-12-27: drawn as a field alone).
+  const isLetter = useAnswersLetter(t), onItem = isLetter || answersChoice(asks);
   // Its Description (thread-description.ts), decided once here for its head and its boxes: the head's TLDR is none of its sentences (review r1, P3).
   // Held as before his press while his stay holds (useStayHeld): a summary his press read never comes in as a new row under his hand.
   const description = useStayHeld(t.id, useMemo(() => (names && boxed ? cardDescriptionOf(t) : null), [names, boxed, t]));
   // Each box is its message's row (thread-message-rows.ts).
   const rowWords = useRowWords(t, description?.text);
-  const built = useCardBoxes(boxThread, boxed ? boxCard : null, NO_SHARED, decides ? (t.heldAsk || letter ? 'after' : true) : false, now, carriedAck);
+  const built = useCardBoxes(boxThread, boxed ? boxCard : null, NO_SHARED, decides ? (t.heldAsk || onItem || answersLetter(asks) ? 'after' : true) : false, now, carriedAck);
   // Its own Acknowledge (the result it carries, footKey below) reads an unread row that only repeats its head (messageRowsOf).
   const ownKey = boxed && !!carriedAck && saysToHim(built, rowWords);
   // threads_request_response: as the node's own card draws them (request-one-answer.ts requestBoxes).
@@ -314,7 +316,7 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
   const inBox = choiceHeld && !cardHeld ? stays.stays.get(t.id)?.sent?.text : undefined;
   // Sent with the press that greyed the card whole, it is said by the line under the field or in its decision's own held field. A card
   // with neither has emptied its field for his next words: said under the card then, or nothing of it was left (2026-12-26).
-  const wholeSaid = lined || decides || !!letter;
+  const wholeSaid = lined || decides || !!onItem;
   const justSent = sent.filter((x) => (x.sending ? !cardHeld && (choiceHeld || !!x.box) : !(cardHeld && x.whole && wholeSaid)) && x.says !== inBox && !saidThere(x.m)).map((x) => (x.sending ? { ...x.m, sending: true as const } : x.m));
   // Where his words go: that task's session, not this node's (both of the card's boxes say it). Beside the
   // decision's held field, never in it: the field keeps only its own room (stay-said.tsx HeldField).
@@ -341,10 +343,11 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
       onSend={fieldSend}
     />
   );
-  const fieldAtEnd = useFootField(t.id, inPlace, letter || decidesHere(asks) ? decisionOf(asks) : null);
+  const fieldAtEnd = useFootField(t.id, inPlace, onItem || decidesHere(asks) ? decisionOf(asks) : null);
   // Its choices and his own answer, in its box; a card with no boxes has them in its answer row. A letter has its own.
   const asked = useMemo(() => ({ id: t.id, asked: decisionOf(asks), box: boxes.decision?.key }), [t.id, asks, boxes.decision?.key]);
   const choices = <AskedContext.Provider value={asked}><DecisionChoices t={asks} onFollowUp={answerBelow} state={state} field={{ owner: undefined }} /></AskedContext.Provider>;
+  const heldAnswer = isLetter ? <ThreadLetterAnswer t={asks} leave={leave} /> : onItem ? <ThreadChoiceAnswer t={asks} leave={leave} /> : null;
   // Every whole text the card draws besides its title (its question row only while it decides nothing): its line says none again whole (thread-tldr.ts).
   // Its body drawn without boxes is its entries (thread-reply-body.tsx), each its own row, its detail not drawn then.
   const replyBody = !boxed && replyCard && !!card && ((card.entries?.length ?? 0) > 0 || card.waiting.some(isInterim) || card.summary.whole);
@@ -367,9 +370,9 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
   const decision: DecisionParts | undefined = decides ? {
     ...(names && questionSaysTitle(question, t.title) ? {} : { question: <AgentText compact inline {...threadSummarySource(t)} text={question} shortLinks testId="org-thread-popped-ask" /> }),
     ...(heldWords?.detail?.trim() ? { description: heldWords.detail } : {}),
-    controls: letter ? <ThreadLetterAnswer t={t} leave={leave} /> : choices,
+    controls: heldAnswer ?? choices,
     // His choice held greyed: what he sent and the stay's word stand where the field was (stay-said.tsx), not over the options.
-    ...(letter ? {} : { stayInField: true as const }),
+    ...(onItem ? {} : { stayInField: true as const }),
   } : undefined;
   // The question a decision box said stays out of the head while his press holds the card: a row there would push down what he answered.
   const askShown = !!askRow && !decision;
@@ -432,8 +435,8 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
           {/* A Compact call from its menu that did not go, on its own line of the answer row, where the node's own card says it:
               always, so a press after an earlier failed reply is never silent. */}
           <CardWriteFailure failure={compactFailed} />
-          {letter && !decision && <ThreadLetterAnswer t={t} leave={leave} />}
-          {!letter && !decision && (<>
+          {!decision && heldAnswer}
+          {!onItem && !decision && (<>
           {decidesHere(asks) && choices}
           {/* A result it holds for his thread here (core/org/thread-subject-pairs.ts): Acknowledge, as on his own cards, closes it on its task.
               Boxed, it stays while no box carries an Acknowledge of its own (review round 1, M2): never beside one,
@@ -445,8 +448,8 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
           {fieldAtEnd && field}
           {/* His words go to that task's session, not this node's: said before he sends (his words after, in that line or ThreadSentWords). */}
           {fieldAtEnd && underField}
-          {keysBelow && decision && !letter && <CardAckAll t={t} boxes={boxes} onAck={(p) => ackEachBox(leave, p)} />}
-          {!letter && !decision && (<>
+          {keysBelow && decision && !isLetter && <CardAckAll t={t} boxes={boxes} onAck={(p) => ackEachBox(leave, p)} />}
+          {!onItem && !decision && (<>
           {boxed && footKey && <CardBoxFootAck onAck={() => void leave.patch({ close: 'acked' })} />}
           </>)}
         </>}

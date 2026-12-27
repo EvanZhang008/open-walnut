@@ -43,7 +43,7 @@ import type { DecisionParts } from './thread-decision-box';
 import { asAsked } from './kept-question';
 import { ownQuestionOf, saysQuestion, type HeldDecision } from './thread-decision-words';
 import { questionSaysTitle } from './thread-tldr';
-import { ThreadLetterAnswer } from './ThreadLetterAnswer';
+import { ThreadLetterAnswer, useAnswersLetter } from './ThreadLetterAnswer';
 import { ThreadChoiceAnswer } from './ThreadChoiceAnswer';
 import { threadSummarySource } from './thread-text-source';
 import { AnswerFieldsContext, useAnswerFields } from './answer-fields';
@@ -67,7 +67,7 @@ export function decisionKindOf(a: { t: Pick<OrgThread, 'closed' | 'askedIn' | 's
 /** The card's boxes as ThreadCardBoxes takes them, but the decision's parts (given here). */
 type BoxesProps = Omit<Parameters<typeof ThreadCardBoxes>[0], 'decision' | 'boxes'>;
 
-export function CardDecisionBoxes({ kind, t: given, owner, boxes, heldItem, heldWords, leave, onFollowUp, state, askSlot, box, head, threadTools, field, slot = null, saidAbove }: {
+export function CardDecisionBoxes({ kind: put, t: given, owner, boxes, heldItem, heldWords, leave, onFollowUp, state, askSlot, box, head, threadTools, field, slot = null, saidAbove }: {
   /** Its decision body kind; null: a boxed card that asks no decision, its boxes alone. */
   kind: DecisionKind | null; t: OrgThread; owner: Task | undefined; boxes: CardBoxes<OrgThreadMessage>;
   /** The held ask's item (kind `held`). */
@@ -91,6 +91,8 @@ export function CardDecisionBoxes({ kind, t: given, owner, boxes, heldItem, held
 }) {
   // A question it keeps open while the agent is at work again is asked as any other (kept-question.ts).
   const t = asAsked(given);
+  // Its letter waits for nothing any more: the question is answered in the card's own field, like any other.
+  const byLetter = useAnswersLetter(given), kind = put === 'letter' && !byLetter ? 'needs' : put;
   const fields = useAnswerFields(true);
   const boxKey = boxes.decision?.key, asks = useMemo(() => (kind ? { id: t.id, asked: decisionOf(t), box: boxKey } : null), [kind, t, boxKey]);
   const source = threadSummarySource(t);

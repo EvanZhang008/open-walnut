@@ -86,7 +86,7 @@ import { FeedLayer } from './FeedDots';
 import { entryAcks, showsAcknowledge } from './thread-card-actions';
 import { ThreadTriageGroup } from './ThreadTriageGroup';
 import { TopicThreadBadge } from '@/components/topics/TopicThreadBadge';
-import { ThreadLetterAnswer, answersLetter } from './ThreadLetterAnswer';
+import { ThreadLetterAnswer, answersLetter, useAnswersLetter } from './ThreadLetterAnswer';
 import { ThreadChoiceAnswer, answersChoice } from './ThreadChoiceAnswer';
 import { useThreadLinkInList } from './thread-link-in-list';
 import { askThreadFocus, goToHim, useFocusedThread } from './thread-focus';
@@ -320,9 +320,11 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
   const names = useCardNames();
   // Its decision is asked in a task (core/org/thread-task-ask.ts): the card says where, not Needs you.
   const asked = !closed && !!t.askedIn;
-  const letter = answersLetter(t);
+  // A question it keeps open while the agent is at work again is asked as any other (kept-question.ts).
+  const asks = asAsked(t);
+  const letter = useAnswersLetter(t);
   // It holds a Board choice (experiment brief_off): the card IS that choice, answered on its Board.
-  const choice = !closed && answersChoice(t);
+  const choice = !closed && answersChoice(asks);
   // It holds the task's own ask (core/org/thread-report-ask.ts): the card IS that ask, with its box.
   const held = holds && !closed && !asked ? t.heldAsk : undefined;
   // Any kind of item: the task's ask, a question or a prompt its session waits on (taskAskNow).
@@ -337,8 +339,6 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
   // It waits on him: the one ask card's answer row (its choices, the box, Snooze), never Acknowledge,
   // which is for a card that asks no choice (2026-11-20, the user: "Acknowledge is for when I do not
   // need to make any choice").
-  // A question it keeps open while the agent is at work again is asked as any other (kept-question.ts).
-  const asks = asAsked(t);
   const needs = (oneCard || !!held) && !closed && !asked && asks.state === 'needs';
   // He acknowledged it (core/org/thread-known.ts): once placed,
   // the card says where it went and why, and what it waits on in place of its summary.
@@ -400,7 +400,7 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
   const readThread = useFootSent(t, fieldSlot.sent);
   const boxView = useMemo(() => (held || justSaid ? cardView(boxThread, shared, replyCard ? { reply: true } : undefined) : rowCard), [held, justSaid, boxThread, shared, replyCard, rowCard]);
   const boxCard = useMemo(() => (known && !justSaid ? { ...card, entries: [], waiting: [] } : boxView), [card, boxView, known, justSaid]);
-  const decisionKind: DecisionKind | null = !boxed ? null : decisionKindOf({ t: asks, held: !!held, item: !!heldItem && !!owner, oneCard, letter, choice });
+  const decisionKind: DecisionKind | null = !boxed ? null : decisionKindOf({ t: asks, held: !!held, item: !!heldItem && !!owner, oneCard, letter: answersLetter(asks), choice });
   const drawnBoxes = useCardBoxes(boxThread, boxCard, shared, decisionKind ? (decisionKind === 'needs' ? true : 'after') : false, now);
   // A formal thread's Description (thread-description.ts), decided once here for its head and its boxes (review r1 of 2026-12-18, P3).
   // Held as before his press while his stay holds (useStayHeld): a summary his press read never comes in as a new row under his hand.
@@ -664,13 +664,13 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
         </ol>
       )}
       {/* Off (threads_one_card): the letter's buttons and box below the conversation, as before. */}
-      {!oneCard && letter && <ThreadLetterAnswer t={t} leave={leave} />}
+      {!oneCard && letter && <ThreadLetterAnswer t={asks} leave={leave} />}
       {/* Its answer comes last, after its tasks and its conversation, as on every card (2026-11-21, the
           user's pick of ten whole-card designs: "2 is good").
           It holds a decision letter: the letter's buttons and box answer it, here and in the inbox at
           once, in the one ask card's row. */}
-      {!boxed && oneCard && letter && !heldItem && <AskCardFrame testId="org-thread-letter-card" className="org-thread-ask" answer={<><GoneStayLabel threadId={t.id} /><ThreadLetterAnswer t={t} leave={leave} /></>} tools={<ThreadTools t={t} snoozed={snoozed} state={state} watched={watched} />} />}
-      {!boxed && choice && !letter && <AskCardFrame testId="org-thread-choice-card" className="org-thread-ask" answer={<><GoneStayLabel threadId={t.id} /><ThreadChoiceAnswer t={t} leave={leave} /></>} tools={<ThreadTools t={t} snoozed={snoozed} state={state} watched={watched} />} />}
+      {!boxed && oneCard && letter && !heldItem && <AskCardFrame testId="org-thread-letter-card" className="org-thread-ask" answer={<><GoneStayLabel threadId={t.id} /><ThreadLetterAnswer t={asks} leave={leave} /></>} tools={<ThreadTools t={t} snoozed={snoozed} state={state} watched={watched} />} />}
+      {!boxed && choice && !letter && <AskCardFrame testId="org-thread-choice-card" className="org-thread-ask" answer={<><GoneStayLabel threadId={t.id} /><ThreadChoiceAnswer t={asks} leave={leave} /></>} tools={<ThreadTools t={t} snoozed={snoozed} state={state} watched={watched} />} />}
       {/* Boxed, every decision is its own box with its choices and its own field: this row is the card's foot, its tools alone (S1). */}
       {(boxed ? !!decisionKind && decisionKind !== 'held' : needs && !heldItem && !letter && !choice) && <NeedsAnswer t={t} owner={owner} onFollowUp={onFollowUp} snoozed={snoozed} state={state} watched={watched} options={!boxed} field={!boxed} {...(below ? { ackAll: <CardAckAll t={t} boxes={boxes} compact={!!compact} onAck={(p) => ackEachBox(leave, p)} /> } : {})} />}
       {(needs || choice) && <CardWriteFailure failure={leave.failure ?? compactFailed} />}

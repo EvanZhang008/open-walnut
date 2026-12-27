@@ -84,7 +84,7 @@ describe('a card whose body is its ask is all boxes', () => {
   const raw = fnBody(src, 'ThreadCard')
 
   it('every body kind of the thread card is listed with where a follow-up\'s answer is drawn', () => {
-    const kinds = [...card.matchAll(/^\s+const (\w+) = [^\n]*(?:t\.heldAsk|t\.askedIn|t\.letter|t\.choice|answers\w+\(|knownHere\(|(?:t|asks)\.state === )/gm)].map((m) => m[1]!)
+    const kinds = [...card.matchAll(/^\s+const (\w+) = [^\n]*(?:t\.heldAsk|t\.askedIn|t\.letter|t\.choice|\b(?:useA|a)nswers\w+\(|knownHere\(|(?:t|asks)\.state === )/gm)].map((m) => m[1]!)
     expect(kinds.sort()).toEqual(Object.keys(KINDS).sort())
   })
 

@@ -14,6 +14,7 @@ vi.mock('../../../src/constants.js', () => createMockConstants('walnut-kept-serv
 import { WALNUT_HOME } from '../../../src/constants.js'
 import { updateConfig } from '../../../src/core/config-manager.js'
 import { setAnswerBeforeAsk } from '../../../src/core/org/answer-before-ask-switch.js'
+import { openLetterThread, settleLetterThread } from '../../../src/core/org/letter-thread-model.js'
 import { asStored, onThreads, servedAsking } from '../../../src/core/org/kept-served.js'
 import { closeThreadsDb } from '../../../src/core/org/threads-db.js'
 import { _resetThreadsBackendForTesting } from '../../../src/core/org/threads-backend.js'
@@ -119,9 +120,12 @@ describe('a question asked in its message alone', () => {
 describe('cards served as they are', () => {
   const r = { name: 'A1', id: 'rp-1', at: ago(5), filedAt: ago(5), kind: 'ask', from: 'ask', text: WHY, ask: Q, askId: 'ask-1', options: ['Larch', 'Oak'], undecided: true, keptOpen: ago(4) }
   const t = { id: ID, title: 'Raised bed', state: 'answered', messages: [{ id: 'tm-1', at: ago(9), text: 'How?', via: 'chat', replies: [r] }] }
-  it.each([['closed', { closed: { how: 'acked', at: ago(1), by: 'human' } }], ['already asking another', { state: 'needs', ask: LID, askId: 'ask-2' }], ['a letter', { letter: { id: 'l-1' } }], ['a Board choice', { choice: { id: 'c-1' } }], ['its task\'s question', { heldAsk: { id: 'ask-9' } }], ['asked in another task', { askedIn: { task: 'x' } }]])('%s: the same object', (_how, over) => {
+  it.each([['closed', { closed: { how: 'acked', at: ago(1), by: 'human' } }], ['already asking another', { state: 'needs', ask: LID, askId: 'ask-2' }], ['its task\'s question', { heldAsk: { id: 'ask-9' } }], ['asked in another task', { askedIn: { task: 'x' } }]])('%s: the same object', (_how, over) => {
     const card = { ...t, ...over }
     expect(servedAsking(card)).toBe(card)
+  })
+  it.each([['a letter', { letter: { id: 'l-1' } }], ['a Board choice', { choice: { id: 'c-1' } }]])('a question of its own beside %s of the thread, out of needs: that question asks, with its own choices', (_n, over) => {
+    expect(servedAsking({ ...t, ...over })).toMatchObject({ state: 'needs', ask: Q, options: [{ label: 'Larch' }, { label: 'Oak' }] })
   })
   it('his words on it are not read yet, and it has no mark of a decision left open: the agent\'s move', () => {
     const { undecided: _left, ...open } = r
@@ -135,5 +139,30 @@ describe('cards served as they are', () => {
     const body = onThreads({ threads: [t], shown_count: 1, digest: 'd' }, servedAsking) as Raw
     expect([body.threads[0].state, body.shown_count, body.digest]).toEqual(['needs', 1, 'd'])
     expect((onThreads(body, asStored) as Raw).threads[0]).toEqual(t)
+  })
+})
+
+describe('the question of a letter, kept on a thread out of needs', () => {
+  const LT = 'lt-00000000-0000-4000-8000-000000000001', asked = ago(60)
+  const card = (over: Raw = {}): Raw => {
+    const made = openLetterThread({ version: 1, taskId: N, threads: [] } as never, { letter: { id: LT, task: N, subject: Q, detail: WHY, options: [{ id: 'a', label: 'Larch' }, { id: 'b', label: 'Oak' }], createdAt: Date.parse(asked) }, by: `task:${N}` as never, at: asked }).file.threads[0] as Raw
+    // Stored as an older release did: the question with none of the letter's choices.
+    const replies = [{ id: 'rp-000000000001', name: 'A1', kind: 'ask', at: asked, text: WHY, ask: Q, askId: 'wood', undecided: true, keptOpen: ago(30) }]
+    return { ...made, state: 'answered', reply: LATER, replyAt: ago(20), opener: { ...made.opener, round: 'A', replies }, ...over }
+  }
+
+  it('is served to the app as asking, with the choices of the letter while that is live, else with none', () => {
+    expect(servedAsking(card())).toMatchObject({ state: 'needs', ask: Q, askId: 'wood', options: [{ label: 'Larch' }, { label: 'Oak' }] })
+    const over = servedAsking(card({ letter: { ...card().letter, done: true } })) as Raw
+    expect(over).toMatchObject({ state: 'needs', ask: Q })
+    expect(over.options).toBeUndefined()
+  })
+
+  it.each([['his words back', { kind: 'his', words: 'You wrote back: larch' }, 'reply'], ['his choice', { kind: 'his', words: 'You answered: Oak', pick: { id: 'b', label: 'Oak' } }, 'choice']])('ends with the letter: %s', (_n, end, how) => {
+    const t = card(), done = settleLetterThread({ version: 1, taskId: N, threads: [t] } as never, t.id, end as never, ago(1))!.thread as Raw
+    expect(done.letter.done).toBe(true)
+    expect(done.opener.replies[0].acted).toMatchObject({ how })
+    expect(keptDecisions(done as never)).toEqual([])
+    expect(servedAsking(done)).toBe(done)
   })
 })

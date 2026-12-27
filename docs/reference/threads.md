@@ -48,7 +48,10 @@ Two more rules the user set and every part below serves:
   again in one of two ways: as a new hand-over that names its kind (`reopen` with any state and no new result),
   or with a result in the question's place; it never comes back, nor goes, in silence. A merge leaves both cards' questions
   open; words that name neither end neither. A letter, a Board choice and a report's question end by their
-  own item. `src/core/org/undecided.ts`, `src/core/org/undecided-write.ts`;
+  own item; one of those that left `needs` with its question still open asks by it as any other (2026-12-27: `kept-served.ts`
+  `keptQuestion`, `item`): the letter's or the Board's own choices while it waits, his words there answer it, and with the
+  letter over the card draws a field of its own, never Needs you with nothing to answer it
+  (`ThreadLetterAnswer.tsx` `useAnswersLetter`; `tests/web/card-says-what-it-asks.test.ts`). `src/core/org/undecided.ts`, `src/core/org/undecided-write.ts`;
   `tests/core/org/decision-stays.test.ts`, `tests/e2e/browser/decision-stays.spec.ts`.
 - **One decision is asked once, wherever it is asked** (2026-12-26): every write ends with one look
   (`endDecided`): his answer to a decision (the same id, for certain) ends it on every card that holds it, left

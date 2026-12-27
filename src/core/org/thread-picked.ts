@@ -7,7 +7,7 @@
  * his own, or another task answered for him. Pure.
  */
 import { choicesIn, choicesOf, type AskChoice, type Picked } from './thread-ask-choices.js';
-import { holdsHeld, markOf, type HeldKind } from './held-marks.js';
+import { BOARD_CHOICE_REF, holdsHeld, liveHeld, markOf, type HeldKind } from './held-marks.js';
 import { personsReply } from './thread-answer-facts.js';
 import { optionOf, pickOf, type RepickThread } from './thread-repick.js';
 import { answeredByHim, askStands, type ThreadReply } from './thread-requests.js';
@@ -43,14 +43,24 @@ export const withReplies = (t: OrgThread, f: (r: ThreadReply) => ThreadReply): O
   return opener !== t.opener || messages.some((m, i) => m !== t.messages[i]) ? { ...t, ...(opener ? { opener } : {}), messages } : t;
 };
 
-/** The message that asks the letter or Board choice of `t`: the one with the item's choices, else the one the thread waits on for it. */
+/** The post that brought the item of `t` to a thread: the letter's own first post, or the one a Board choice's thread opened with. */
+const bringsItem = (t: OrgThread, kind: HeldKind, post: { from?: string; ref?: string } | undefined): boolean =>
+  (kind === 'letter' ? post?.from === 'letter' && !!post.ref && post.ref === t.letter?.id : !!post && post === t.opener && post.ref === BOARD_CHOICE_REF);
+
+/** The message that asks the letter or Board choice of `t`: the one with the item's choices, else the one still open under the item's own post, else the one the thread waits on for it. */
 function itemQuestion(t: OrgThread, kind: HeldKind): ThreadReply | undefined {
-  const asks = [t.opener, ...t.messages].flatMap((h) => h?.replies ?? []).filter((r) => r.kind === 'ask' && !r.options?.length);
+  const open = (rs: readonly ThreadReply[] | undefined) => (rs ?? []).filter((r) => r.kind === 'ask' && !r.options?.length);
+  const posts = [t.opener, ...t.messages], asks = posts.flatMap((h) => open(h?.replies));
   const its = JSON.stringify(choicesIn(markOf(t, kind) as Parameters<typeof choicesIn>[0]));
   const same = asks.filter((r) => JSON.stringify(r.choices) === its);
   // Asked again with other words, it is on two messages: the one that waits, or that he answered, is the question.
-  return same.find((r) => askStands(r, t)) ?? same.find(answeredByHim) ?? same[0] ?? (holdsHeld(t, kind) ? asks.filter((r) => askStands(r, t)).pop() : undefined);
+  return same.find((r) => askStands(r, t)) ?? same.find(answeredByHim) ?? same[0]
+    ?? posts.filter((h) => bringsItem(t, kind, h as { from?: string; ref?: string } | undefined)).flatMap((h) => open(h?.replies)).filter((r) => askStands(r, t)).pop()
+    ?? (holdsHeld(t, kind) ? asks.filter((r) => askStands(r, t)).pop() : undefined);
 }
+
+/** The live letter or Board choice of `t` that its question `r` asks, whatever state the thread stands in; undefined: `r` is a question of the thread's own. Pure. */
+export const itemAsked = (t: OrgThread, r: ThreadReply): HeldKind | undefined => (['letter', 'choice'] as const).find((kind) => liveHeld(t, kind) && itemQuestion(t, kind) === r);
 
 /** How a letter or Board choice ended, as far as its question keeps it: his pick, and what a Board asks there now (`asks`; with no title of its own, its options too, `offers`). A letter has neither. */
 export interface ItemEnd { kind: string; pick?: Picked; asks?: string; offers?: ReadonlyArray<{ value: string; label: string }> }

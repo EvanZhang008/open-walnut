@@ -8,7 +8,9 @@
  * The web tells the two apart (the agent's newer words keep a box and an Acknowledge of their own), so a page's answer carries
  * what is stored under `storedAs`, and the web's door reads the card by it (web/src/api/org-threads.ts asStored). Pure, browser-safe.
  */
-import { choicesOf } from './thread-ask-choices.js';
+import { choicesIn, choicesOf } from './thread-ask-choices.js';
+import { markOf, type HeldKind } from './held-marks.js';
+import { itemAsked } from './thread-picked.js';
 import { askStands, isPointerThread, type ThreadReply } from './thread-requests.js';
 
 /** `r` asks him now: it stands (askStands), and is not an earlier wording of it. Asked again under one id, only the last wording waits, as standingAsk has it. Pure. */
@@ -23,11 +25,15 @@ export function standingQuestions(t: Card): Array<{ r: ThreadReply; under: strin
     .flatMap((m) => (m.replies ?? []).filter((r) => r.kind === 'ask' && !!m.id && asksNow(r, m.replies!, t)).map((r) => ({ r, under: m.id! })));
 }
 
-/** The question `t` keeps open while it stands in another state, the newest: what it asks him now. None where an item of its own asks (a task's question it holds, a letter, a Board choice), or another task does. Pure. */
-export function keptQuestion(t: Card): { r: ThreadReply; under: string } | undefined {
-  if (t.closed || t.movedTo || t.mergedInto || t.state === 'needs' || t.askedIn || t.heldAsk || t.letter || t.choice || !Array.isArray(t.messages) || isPointerThread(t as never)) return undefined;
-  return standingQuestions(t).sort((a, b) => b.r.at.localeCompare(a.r.at))[0];
+/** The question `t` keeps open while it stands in another state, the newest: what it asks him now. None where a task's question it holds asks, or another task does. A letter or a Board choice asks by itself only while the thread waits (needs): out of it, its question is one the thread keeps like any other, `item` saying whose it is (2026-12-27: such a card said Needs you, with nothing to answer it). Pure. */
+export function keptQuestion(t: Card): { r: ThreadReply; under: string; item?: HeldKind } | undefined {
+  if (t.closed || t.movedTo || t.mergedInto || t.state === 'needs' || t.askedIn || t.heldAsk || !Array.isArray(t.messages) || isPointerThread(t as never)) return undefined;
+  const newest = standingQuestions(t).sort((a, b) => b.r.at.localeCompare(a.r.at))[0], item = newest && itemAsked(t as never, newest.r);
+  return newest && (item ? { ...newest, item } : newest);
 }
+
+/** The thread left needs and keeps the question of its live letter or Board choice: his words into the thread answer that item still. Pure. */
+export const keepsItem = (t: object, kind: HeldKind): boolean => keptQuestion(t)?.item === kind;
 
 /** What is stored where the served card says something else; null: nothing is. */
 export type StoredAs = Record<string, unknown>;
@@ -41,7 +47,8 @@ export function servedAsking<T extends object>(t: T): T {
   const { r } = kept, ask = r.ask?.trim() || undefined;
   if (!ask && !r.text.trim()) return t;
   // The question's own id in each: the app keeps a pressed choice's keys off by its ids, and the next question may offer the same words.
-  const options = choicesOf(r).map((c, i) => ({ ...c, id: `${r.id ?? r.at}-${c.id ?? i + 1}` }));
+  const own = choicesOf(r), its = kept.item && !own.length ? choicesIn(markOf(t as Card as never, kept.item) as Parameters<typeof choicesIn>[0]) : own;
+  const options = its.map((c, i) => ({ ...c, id: `${r.id ?? r.at}-${c.id ?? i + 1}` }));
   const says: Record<string, unknown> = {
     state: 'needs', ask, askId: r.askId, askIdByWords: undefined, needsAt: r.at, options: options.length ? options : undefined,
     // What says whose words the summary is speaks of the later answer.

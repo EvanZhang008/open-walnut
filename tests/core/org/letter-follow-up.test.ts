@@ -65,6 +65,17 @@ describe('his words on a letter thread', () => {
     expect(h.local).not.toHaveBeenCalled()
   })
 
+  it('a thread out of needs that keeps the letter\'s question open still answers the letter; one that keeps a question of its own does not', async () => {
+    const asked = { id: 'rp-aaaaaaaaaaa1', name: 'A1', kind: 'ask', at: '2026-12-20T10:00:00.000Z', text: 'Larch or oak?', keptOpen: '2026-12-20T11:00:00.000Z', undecided: true }
+    h.thread = { ...waiting(), state: 'answered', opener: { from: 'letter', ref: 'lt-1', at: asked.at, text: 'Larch or oak?', replies: [asked] } }
+    expect(await answerLetterOnThread(input)).toMatchObject({ letterId: 'lt-1' })
+    expect(h.local).toHaveBeenLastCalledWith('lt-1', expect.objectContaining({ whileWaiting: true }), expect.anything())
+    h.local.mockClear()
+    h.thread = { ...waiting(), state: 'answered', messages: [{ id: 'tm-aaaaaaaaaaa1', at: '2026-12-20T08:00:00.000Z', text: 'The path?', replies: [asked] }] }
+    expect(await answerLetterOnThread({ ...input, clientId: undefined })).toBeNull()
+    expect(h.local).not.toHaveBeenCalled()
+  })
+
   it('a lost receipt asks by its id and never records a new answer', async () => {
     await answerLetterOnThread({ ...input, confirmOnly: true })
     expect(h.local).toHaveBeenCalledWith('lt-1', expect.objectContaining({ repeatOnly: true }), expect.anything())

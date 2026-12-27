@@ -1,0 +1,196 @@
+/**
+ * What a card says he must do is on the card, whatever way its words were stored (the user's own cards, counted 2026-12-27; the
+ * shapes here are made up): a card that says "Needs you" holds a choice or a field for his own words, in every view.
+ */
+import fsp from 'node:fs/promises'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { parseHTML } from 'linkedom'
+import { createElement, act } from '../../web/node_modules/react/index.js'
+import { createMockConstants } from '../helpers/mock-constants.js'
+import { LIVE_THREADS_FLAGS } from '../helpers/live-threads-flags.js'
+
+vi.mock('../../src/constants.js', () => createMockConstants('walnut-card-asks'))
+vi.hoisted(() => {
+  class StorageShim {
+    #m = new Map<string, string>()
+    getItem(k: string) { return this.#m.has(k) ? this.#m.get(k)! : null }
+    setItem(k: string, v: string) { this.#m.set(k, String(v)) }
+    removeItem(k: string) { this.#m.delete(k) }
+    clear() { this.#m.clear() }
+    key(i: number) { return [...this.#m.keys()][i] ?? null }
+    get length() { return this.#m.size }
+  }
+  const g = globalThis as unknown as Record<string, unknown>
+  Object.defineProperty(g, 'Storage', { value: StorageShim, configurable: true, writable: true })
+  Object.defineProperty(g, 'localStorage', { value: new StorageShim(), configurable: true, writable: true })
+})
+const flags: Record<string, boolean> = {}
+vi.mock('../../web/src/api/ws', () => ({ wsClient: new Proxy({}, { get: (_o, k) => (k === 'sendRpc' ? () => new Promise(() => {}) : () => () => {}) }) }))
+vi.mock('../../web/src/cache/session-cache', () => ({ getStreamState: () => undefined, trackSession: () => {} }))
+vi.mock('../../web/src/stores/session-status-store', () => ({ sessionStatusStore: { getStatus: () => null, subscribe: () => () => {} } }))
+vi.mock('../../web/src/hooks/useExperimental', async (orig) => ({
+  ...(await orig<Record<string, unknown>>()),
+  useExperimentalFlags: () => flags, useExperimental: (k: string) => !!flags[k], experimentalOn: (k: string) => !!flags[k],
+  experimentOnAt: (k: string) => (flags[k] ? '2026-12-01T00:00:00.000Z' : undefined),
+}))
+const inbox = vi.hoisted(() => ({ letters: [] as object[] }))
+vi.mock('../../web/src/components/inbox/letter-store', async (orig) => { const snap = { letters: [] as object[] }; return { ...(await orig<Record<string, unknown>>()), getLetterSnapshot: () => { if (snap.letters !== inbox.letters) snap.letters = inbox.letters; return snap }, subscribeLetters: () => () => {}, loadLetters: async () => {}, patchLetter: () => {} } })
+const plain = (text: string) => `<p>${String(text ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;')}</p>`
+vi.mock('@/utils/markdown', async (orig) => ({ ...(await orig<Record<string, unknown>>()), renderMarkdownWithRefs: plain, renderMarkdown: plain }))
+vi.mock('@/utils/log', () => ({ log: { debug: () => {}, info: () => {}, warn: () => {}, error: () => {} } }))
+vi.mock('../../web/src/components/approvals/approval-notify', () => ({ showApprovalNotice: () => {}, clearApprovalNotice: () => {}, keepApprovalNotices: () => {}, setApprovalOpener: () => {} }))
+vi.mock('../../web/src/api/test-run', async (orig) => ({ ...(await orig<Record<string, unknown>>()), testRunLabel: () => null }))
+
+{
+  const dom = parseHTML('<!DOCTYPE html><html><head></head><body></body></html>')
+  const g = globalThis as unknown as Record<string, unknown>
+  g.window = dom.window
+  g.document = dom.document
+  g.Element = (dom.window as unknown as { Element: unknown }).Element
+  g.HTMLElement = dom.window.HTMLElement
+  g.IS_REACT_ACT_ENVIRONMENT = true
+  g.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} }
+  g.IntersectionObserver = class {
+    cb: (e: unknown[]) => void
+    constructor(cb: (e: unknown[]) => void) { this.cb = cb }
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  }
+  g.requestAnimationFrame = (cb: (t: number) => void) => setTimeout(() => cb(0), 0)
+  g.cancelAnimationFrame = (id: ReturnType<typeof setTimeout>) => clearTimeout(id)
+  g.getComputedStyle = () => new Proxy({}, { get: (_o, k) => (k === 'getPropertyValue' ? () => '' : '') })
+  g.fetch = async () => new Response(JSON.stringify({ sendCapabilities: ['thread-box-v1', 'thread-box-below-v1'] }), { status: 200, headers: { 'content-type': 'application/json' } })
+  ;(dom.document as unknown as Record<string, unknown>).oninput = null
+}
+const { createRoot } = await import('../../web/node_modules/react-dom/client.js')
+const { MemoryRouter } = await import('../../web/node_modules/react-router-dom')
+const { ThreadItem } = await import('../../web/src/components/org/OrgThreads')
+const { useAckStay } = await import('../../web/src/components/org/useAckStay')
+const { ConversationList } = await import('../../web/src/components/org/ThreadTimeList')
+const { status5Of } = await import('../../src/core/org/thread-status5')
+const { setReadsNothingRead } = await import('../../src/core/org/thread-view')
+const { REPLY_IS_CARD_NEEDS } = await import('../../src/core/org/thread-reply-view')
+const { WALNUT_HOME } = await import('../../src/constants.js')
+const { madeUpThread, seeded } = await import('../helpers/made-up-threads.js')
+const { closeThreadsDb } = await import('../../src/core/org/threads-db.js')
+const { updateConfig } = await import('../../src/core/config-manager.js')
+const { refreshPromptInputs } = await import('../../src/core/sessions/prompt-inputs.js')
+const store = await import('../../src/core/org/threads-store.js')
+type Thread = import('../../web/src/api/org-threads').OrgThread
+type Served = Thread & { status5: { thread: string; messages: Record<string, string> } }
+
+const NOW = Date.now()
+const at = (minAgo: number) => new Date(NOW - minAgo * 60_000).toISOString()
+const LEAD = { id: 'task-garden-1', title: 'Garden', phase: 'AGENT_COMPLETE', session_id: 'sess-garden-1', threads_on: true, org_role: 'lead', user_status: { state: 'working', actions: [] } } as never
+const NODE = 'task-garden-1', ID = 'th-000000000001'
+const NOBODY = new Set<string>()
+type View = 'list' | 'by conversation' | 'above a chat' | 'above a chat, opened whole' | 'popped out'
+let root: { render: (n: unknown) => void; unmount: () => void } | null = null
+let host: HTMLElement
+let list: ReturnType<typeof useAckStay> | null = null
+let view: View = 'list'
+const sent: Array<{ ack_answers?: Array<{ id: string }>; unack?: object }> = []
+const clear = async () => { if (root) { await act(async () => { root!.unmount() }); root = null } document.body.innerHTML = '' }
+beforeAll(() => setReadsNothingRead(() => true))
+afterAll(() => setReadsNothingRead(() => false))
+beforeEach(async () => {
+  view = 'list'
+  localStorage.clear()
+  sent.length = 0
+  Object.assign(flags, Object.fromEntries(REPLY_IS_CARD_NEEDS.map((k) => [k, true])), {
+    threads_reply_is_card: true, threads_card_boxes: true, threads_box_input: true, threads_one_card: true, threads_conversation_status: true, threads_requests: true,
+    threads_ack_stays: true, threads_ack_clear: true, threads_keys_below: true, threads_request_response: true, threads_ack_every_card: true, threads_answer_before_ask: true, letters_as_threads: true, threads_time_view: true,
+  })
+  closeThreadsDb()
+  await fsp.rm(WALNUT_HOME, { recursive: true, force: true })
+  await fsp.mkdir(WALNUT_HOME, { recursive: true })
+  await updateConfig({ experimental: { ...LIVE_THREADS_FLAGS } })
+  await refreshPromptInputs()
+})
+afterEach(async () => { await clear(); for (const k of Object.keys(flags)) delete flags[k] })
+
+const served = async (): Promise<Served> => (await store.readThreads(NODE)).threads.map((t) => ({ ...t, status5: status5Of(t as never, Date.now()) }))[0] as never
+let writes: Promise<unknown>[] = []
+const update = (id: string, patch: object, card?: string, opts?: { saved?: (t: unknown) => void; skipped?: (s: unknown[]) => void }) => { const w = write(id, patch, card, opts); writes.push(w); return w }
+const write = async (_id: string, patch: object, _card?: string, opts?: { saved?: (t: unknown) => void; skipped?: (s: unknown[]) => void }) => {
+  sent.push(patch)
+  const skipped: unknown[] = []
+  await store.patchThread(NODE, ID, { ...patch, ...('ack_answers' in patch ? { ack_skip_stale: true } : {}) } as never, 'human', undefined, { told: (s: unknown[]) => skipped.push(...s) } as never)
+  if (skipped.length) opts?.skipped?.(skipped)
+  opts?.saved?.(await served())
+  return true
+}
+function Drawn({ t }: { t: Served }) {
+  list = useAckStay({ threads: [t], error: null, update, split: async () => true, heard: () => {} } as never, NODE, { every: true, placeTillInput: true })
+  const popped = view === 'popped out'
+  const rows = list.state.threads!.map((x: Thread) => (popped ? { ...x, owner: { task_id: 'task-beds-1', title: 'Beds' } } as never : x))
+  return list.provide(view === 'by conversation'
+    ? createElement(ConversationList, { threads: rows, root: { current: host }, handle: null, name: 'garden', shared: NOBODY, tasks: [LEAD], state: list.state, onFollowUp: async () => true, now: Date.now(), owner: LEAD, toCard: () => {}, whole: () => null, onNeeds: () => {} } as never)
+    : createElement('ul', { className: 'org-threads is-keys-below-list' }, rows.map((x: Thread) => createElement(ThreadItem, { key: x.id, t: x, all: rows, shared: NOBODY, tasks: [LEAD], state: list!.state, onFollowUp: async () => true, name: 'Garden', now: Date.now(), snoozed: false, owner: LEAD, foldable: false, ...(view === 'list' || popped ? { inList: true } : view === 'above a chat, opened whole' ? {} : { compact: { onShowAll: () => {}, keysBelow: true } }) } as never)))) as never
+}
+async function draw() {
+  const t = await served()
+  if (!root) { host = document.createElement('div'); document.body.appendChild(host); root = createRoot(host) as never }
+  await act(async () => { root!.render(createElement(MemoryRouter, null, createElement(Drawn, { t }))) })
+  await act(async () => { await new Promise((r) => setTimeout(r, 0)) })
+}
+const words = (el: Element | null | undefined) => (el?.textContent ?? '').replace(/\s+/g, ' ')
+const put = async (t: object) => { await fsp.mkdir(`${WALNUT_HOME}/org/threads`, { recursive: true }); await fsp.writeFile(`${WALNUT_HOME}/org/threads/${NODE}.json`, JSON.stringify({ version: 1, taskId: NODE, threads: [t] })) }
+
+const { openLetterThread } = await import('../../src/core/org/letter-thread-model.js')
+const { openChoiceThread } = await import('../../src/core/org/choice-thread-model.js')
+const LT = 'lt-00000000-0000-4000-8000-000000000001'
+const Q = 'Larch or oak for the raised bed?', WHY = 'Larch is cheaper; oak lasts longer.'
+const OPTS = [{ id: 'a', label: 'Larch' }, { id: 'b', label: 'Oak' }]
+type Raw = Record<string, any>
+const BY = `task:${NODE}` as never, EMPTY = { version: 1, taskId: NODE, threads: [] } as never
+const letterCard = (): Raw => openLetterThread(EMPTY, { letter: { id: LT, task: NODE, subject: Q, detail: WHY, preview: WHY, options: OPTS as never, createdAt: Date.parse(at(60)) }, by: BY, at: at(60) }).file.threads[0]!
+const boardCard = (): Raw => openChoiceThread(EMPTY, { choice: { board: NODE, id: 'wood', title: Q, options: OPTS.map((o) => ({ value: o.id, label: o.label })) }, by: BY, at: at(60) }).file.threads[0]!
+const plainCard = (options?: object[]): Raw => ({ ...letterCard(), letter: undefined, opener: { text: WHY, at: at(60), from: 'node', by: BY }, ...(options ? { options } : {}) })
+/** Every way a decision was stored that he has not made. */
+const CARDS: Record<string, () => Raw> = {
+  'its own, with choices': () => plainCard(OPTS),
+  'its own, with none': () => plainCard(),
+  'a letter': letterCard,
+  'a letter over already': () => ({ ...letterCard(), letter: { ...letterCard().letter, done: true } }),
+  'a letter set aside': () => ({ ...letterCard(), letter: { ...letterCard().letter, off: true } }),
+  'a letter with no mark on the card': () => ({ ...letterCard(), letter: undefined }),
+  'a Board choice': boardCard,
+}
+/** `card` as the store holds it, in `state`: out of needs, its question left open. `bare`: with no choices on the question itself. */
+async function hold(card: Raw, state: string, bare: boolean): Promise<Served> {
+  await put({ ...card, id: ID }); await store.readThreads(NODE)
+  await store.patchThread(NODE, ID, { watch: true } as never, 'human')
+  const { status5: _s, ...raw } = await served() as Raw
+  const opener = structuredClone(raw.opener)
+  for (const r of opener.replies.filter((x: Raw) => x.kind === 'ask')) { if (bare) { delete r.choices; delete r.options } if (state !== 'needs') { r.keptOpen = at(30); r.undecided = true } }
+  closeThreadsDb(); await fsp.rm(`${WALNUT_HOME}/org`, { recursive: true, force: true })
+  await put({ ...raw, opener, state, ...(state === 'needs' ? {} : { options: undefined }) })
+  return served()
+}
+const inInbox = (waits: boolean) => { inbox.letters = waits ? [{ id: LT, type: 'action_required', sender: { taskId: NODE }, actions: OPTS, createdAt: Date.parse(at(60)), read: true, thread: [] }] : [] }
+const FIELD = 'textarea, [contenteditable], [data-testid$="-input"]'
+/** The places where his answer to what the card asks is given. */
+const answers = () => [...host.querySelectorAll('[data-testid="org-thread-decision-answer"], [data-testid="org-thread-kept-answer"]')]
+const VIEWS: View[] = ['list', 'by conversation', 'above a chat', 'above a chat, opened whole', 'popped out']
+const STATES = ['needs', 'answered', 'working', 'pending']
+
+describe('a decision that waits on him can be answered where it stands', () => {
+  it.each(VIEWS)('%s: a choice or a field for his own words, whatever way it was stored', async (v) => {
+    const none: string[] = []
+    for (const [name, card] of Object.entries(CARDS)) for (const state of STATES) for (const waits of name === 'a letter' ? [true, false] : [false]) {
+      await clear(); view = v; inInbox(waits)
+      const t = await hold(card(), state, true)
+      if (t.status5.thread !== 'decide') continue
+      await draw()
+      const at5 = `${name}, ${state}${waits ? ', still in the inbox' : ''}`
+      if (!answers().some((e) => e.querySelector(FIELD))) none.push(`${at5}: no field`)
+      if (/no longer waits/.test(words(host))) none.push(`${at5}: words he cannot act on`)
+      if (name === 'a Board choice' && !answers().some((e) => e.querySelector('[data-testid="org-thread-choice"]') && /Larch.*Oak/.test(words(e)))) none.push(`${at5}: not the choices of its Board`)
+      const own = name === 'a letter' && waits
+      if (own && !answers().some((e) => e.querySelector('[data-testid="org-thread-letter"]') && /Larch.*Oak/.test(words(e)))) none.push(`${at5}: not the letter's own choices`)
+    }
+    expect(none).toEqual([])
+  }, 60_000)
+})

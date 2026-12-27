@@ -8,6 +8,7 @@
  */
 import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
 import { keptQuestion, standingQuestions } from '../../../../src/core/org/kept-served';
+import { itemAsked } from '../../../../src/core/org/thread-picked';
 import { choicesOf } from '../../../../src/core/org/thread-ask-choices';
 import { decisionsSaid, inDecision } from '../../../../src/core/org/choice-reads';
 import type { ThreadReply } from '../../../../src/core/org/thread-requests';
@@ -21,7 +22,7 @@ export interface KeptQuestion {
   /** The decision the thread itself names meanwhile, never this question's id: every other question it keeps open is read by it (askStands). */
   of?: string;
 }
-type Asked = Pick<OrgThread, 'state' | 'ask' | 'needsAt' | 'options' | 'askId'> & { kept: KeptQuestion };
+type Asked = Pick<OrgThread, 'state' | 'ask' | 'needsAt' | 'options' | 'askId' | 'letter' | 'choice'> & { kept: KeptQuestion };
 /** `asked`: what it asked at his press, while his answer holds it (heldAsAsked). */
 export type AskedRow = OrgThread & { asked?: Asked };
 type Asks = AskedRow & Partial<Asked>;
@@ -43,13 +44,13 @@ export const keptQuestionOf = (t: OrgThread): KeptQuestion | undefined => (asAsk
 
 /** `t` as his answer holds it on the card: a question it keeps open stays the one it asks, whatever the server's copy of it says by then. Pure. */
 export function heldAsAsked(t: OrgThread): OrgThread {
-  const { state, ask, needsAt, options, askId, kept } = asAsked(t) as Asks;
-  return kept ? { ...t, asked: { state, ask, needsAt, options, ...(askId ? { askId } : {}), kept } } as Asks : t;
+  const { state, ask, needsAt, options, askId, letter, choice, kept } = asAsked(t) as Asks;
+  return kept ? { ...t, asked: { state, ask, needsAt, options, letter, choice, ...(askId ? { askId } : {}), kept } } as Asks : t;
 }
 
 function asks(t: Asks): Asks {
   if (t.asked) return { ...t, ...t.asked };
-  // A task's own ask, a letter and a Board choice are asked by their items, and one asked in a task there.
+  // A task's own ask is asked by its item, and one asked in a task there; a letter's and a Board choice's own question keeps its item (askedAs).
   if (t.kept) return t;
   const newest = keptQuestion(t);
   return newest ? askedAs(t, newest.r, newest.under) : t;
@@ -65,9 +66,11 @@ export function askedNow(t: OrgThread, asks: boolean): OrgThread[] {
 export function askedAs(t: OrgThread, r: ThreadReply, under: string): OrgThread {
   const words = r.text.trim(), ask = (r.ask ?? '').trim() || words;
   if (!ask) return t;
+  // A letter's or a Board choice's own question is answered on the item; any other question of the thread is none of the item's.
+  const item = itemAsked(t as never, r);
   const of = (t as Asks).kept ? (t as Asks).kept!.of : t.askId;
   return {
-    ...t, state: 'needs', ask, needsAt: r.at, options: choicesOf(r).map((c, i) => ({ ...c, id: c.id ?? String(i + 1) })), ...(r.askId ? { askId: r.askId } : {}),
+    ...t, letter: item === 'letter' ? t.letter : undefined, choice: item === 'choice' ? t.choice : undefined, state: 'needs', ask, needsAt: r.at, options: choicesOf(r).map((c, i) => ({ ...c, id: c.id ?? String(i + 1) })), ...(r.askId ? { askId: r.askId } : {}),
     kept: { ask, words, at: r.at, box: { re: under, replies: [r.name] }, ...(of ? { of } : {}) },
   } as Asks;
 }

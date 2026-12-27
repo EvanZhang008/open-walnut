@@ -16,6 +16,7 @@ import type { OrgThread, ThreadsFile, ThreadWriter } from './threads-model.js';
 import { clipTo as clip } from './thread-answer-max.js';
 import type { HisHeldWords } from './held-his-words.js';
 import { heldThreadId, holdsHeld, openHeldThread, settleHeldThread, type HeldOutcome } from './held-thread-model.js';
+import { BOARD_CHOICE_REF } from './held-marks.js';
 import type { ThreadChoice } from './thread-mark-types.js';
 export type { ThreadChoice } from './thread-mark-types.js';
 
@@ -78,7 +79,7 @@ export function openChoiceThread(file: ThreadsFile, input: ChoiceThreadInput): {
     return {
       id, title, titled: true, ask: title, state: 'needs',
       messages: [],
-      opener: { text: title, at: input.at, from: 'node', ref: 'a choice on its Board', by: input.by },
+      opener: { text: title, at: input.at, from: 'node', ref: BOARD_CHOICE_REF, by: input.by },
       ...(c.task && c.task !== c.board ? { tasks: [c.task] } : {}),
       createdAt: input.at, updatedAt: input.at, by: input.by,
       choice: normalizeThreadChoice({ board: c.board, id: c.id, task: c.task, options: c.options, recommended: c.recommended })!,

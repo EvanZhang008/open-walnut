@@ -19,6 +19,7 @@
  *    id returns the turn already on record, delivered once (a failed one is delivered again).
  *  - The letter is checked again under its own lock (store.ts humanReplyTurn whileWaiting): one
  *    answered meanwhile (a tap in the inbox) leaves his words a plain follow-up on the thread.
+ *  - A thread that left needs with the letter's own question still open (kept-served.ts keepsItem) answers it too: the card shows it as asking.
  *  - A failed delivery is returned, so the box keeps his words and says so.
  *  - On a replica the letter is the leader's: the turn goes there, as the inbox route's does.
  *  - Words the companion relayed (`relayed`): delivered as on the leader's route, the letter's
@@ -31,6 +32,7 @@
  */
 import { log } from '../../logging/index.js';
 import { answerBeforeAskNow } from './answer-before-ask-switch.js';
+import { keepsItem } from './kept-served.js';
 import { holdsLetter } from './letter-thread-model.js';
 import { answersAfterTheFact } from './thread-late.js';
 import type { LetterDelivery } from '../human-inbox/letter-ops.js';
@@ -89,15 +91,16 @@ export async function answerLetterOnThread(input: {
     if ((s || input.relayed) && isFollower()) return null;
     // A thread still waiting answers (after the fact, a letter still live that nothing made his words
     // stale for: thread-late.ts answersAfterTheFact); any other names its turn by the send's id or stays a follow-up.
+    const waits = holdsLetter(t) || keepsItem(t, 'letter');
     const fresh = !input.confirmOnly && (s?.sentAt === undefined
-      ? holdsLetter(t) : answersAfterTheFact(t, 'letter', new Date(s.sentAt).toISOString(), input.clientId));
+      ? waits : answersAfterTheFact(t, 'letter', new Date(s.sentAt).toISOString(), input.clientId));
     if (!fresh && !input.clientId) return null;
     const turn = {
       text: input.text,
       ...(input.clientId ? { clientId: input.clientId } : {}),
       ...(fresh ? { whileWaiting: true as const } : { repeatOnly: true as const }),
     };
-    if (fresh && s?.file && answerBeforeAskNow()) await s.file(holdsLetter(t));
+    if (fresh && s?.file && answerBeforeAskNow()) await s.file(waits);
     const delivery = isFollower()
       ? await viaLeader(t.letter.id, turn, !!input.images?.length)
       : (await (await import('../human-inbox/letter-ops.js')).humanReplyAndDeliver(t.letter.id, {
