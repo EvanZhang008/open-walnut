@@ -126,7 +126,7 @@ extension OrgThreadsView {
                         if let t = all.first(where: { $0.id == id }), let c = lightPage.card(id) {
                             OrgLightHeading(title: t.title, done: !c.waits,
                                             menu: OrgLightMenu(thread: t, snoozed: OrgThreadModel.snoozedNow(t, now: now), watched: OrgThreadModel.watchedNow(t), now: now,
-                                                               writes: sessionId != nil && c.requests < 2 ? OrgThreadFollowUpDraft.key(nodeId: store.taskId, threadId: id) : nil,
+                                                               writes: sessionId != nil && t.closed == nil && c.requests < 2 ? OrgThreadFollowUpDraft.key(nodeId: store.taskId, threadId: id) : nil,
                                                                clears: c.handled, onEdit: { lightAct(t, .edit($0)) },
                                                                onWrite: { lightAct(t, .write(nil)) }, onClear: { lightAct(t, .clear) }),
                                             pinned: true)
