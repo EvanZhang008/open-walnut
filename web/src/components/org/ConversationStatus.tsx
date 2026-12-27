@@ -63,7 +63,7 @@ export function useStayLive<L>(id: string, live: L | null): L | null {
   return said ? null : live;
 }
 
-/** The card greyed whole: by his words on it, by its own Acknowledge, or by another press (a Snooze, an Approve, its ×), which leaves the thread where it stood. */
+/** The card greyed whole: by his words on it (his pick on another card that asks the same is one: `there`), by its own Acknowledge, or by another press (a Snooze, an Approve, its ×), which leaves the thread where it stood. */
 const WHOLE = { card: 'whole card', acks: 'whole acks', other: 'whole' } as const;
 const isWhole = (done: string): boolean => done === WHOLE.card || done === WHOLE.acks || done === WHOLE.other;
 /** Before the boxes of a card whose last press is still out. */
@@ -76,7 +76,7 @@ const OUT = 'out ';
 function doneOn(m: AckStays, id: string): string {
   const s = id ? m.stays.get(id) : undefined;
   if (!s || placeOnly(s)) return '';
-  if (s.whole) return s.said && s.pressWords?.length ? WHOLE.card : s.word || s.snoozed || s.folded || s.gone ? WHOLE.other : WHOLE.acks;
+  if (s.whole) return s.said && (s.pressWords?.length || s.there) ? WHOLE.card : s.word || s.snoozed || s.folded || s.gone ? WHOLE.other : WHOLE.acks;
   // Not one he only wrote from: his Reply read what the list says it read (ack-stay.ts greyedOn).
   return (s.pending ? OUT : '') + [...s.boxes].filter((b) => !s.followed?.has(b)).map((b) => `${b}@${s.seen?.get(b) ?? ''}`).join('\n');
 }

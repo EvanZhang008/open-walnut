@@ -111,9 +111,9 @@ export function wroteSince(t: RepickThread, at: string, whose?: string): boolean
     || t.messages.some((m) => (m.answer?.at ?? '') > at) || holdersOf(t).some((h) => h.replies.some((r) => (r.filedAt ?? r.at) > at && its(r.by)));
 }
 
-/** Where another option of the decision `r` goes, held by box `re`; null once its pick stands: the node wrote since, the thread is over, or a letter holds it. `held`: he picked in this visit, and the card's row still asks it, the pick on it as `acted` alone. Pure. */
+/** Where another option of the decision `r` goes, held by box `re`; null once its pick stands: the node wrote since, the thread is over, or a letter holds it. `held`: he picked in this visit, and the card's row still asks it, the pick on it as `acted` alone; one he picked on another card (`there`) is changed on that card. Pure. */
 export function repickAt(t: RepickThread, r: ThreadReply, re: string, held = false): { re: string; replies: string[] } | null {
-  const here = held && !!r.askId && t.askId === r.askId && r.acted?.how === 'choice';
+  const here = held && !!r.askId && t.askId === r.askId && r.acted?.how === 'choice' && !r.acted.there;
   const by = pickOf(r, t.messages)?.by ?? (here ? { at: r.acted!.at, via: undefined } : undefined);
   return by && by.via !== 'letter' && !t.closed && (t.state !== 'needs' || here) && !wroteSince(t, by.at, r.by) ? { re, replies: [r.name] } : null;
 }

@@ -501,7 +501,8 @@ yet. "Every experiment on" turns it on.
   Those have a status all the same (2026-12-27: ten of them said only a time): a first post or an answer kept as its text alone
   (`thread-unrecorded.ts`) is unread until an old mark or a press of his on it says he read it, counts for its card, and has its own Acknowledge; an act of his on a later
   reply reads that reply alone: it first files the unread ones as replies of their own (`thread-unrecorded-write.ts`), so words with no record beside an act of his
-  are ones an older version's act covered. Where a message newer than it took the place of a later reply of its
+  are ones an older version's act covered. A press on his message or on the first post, as of a time later than those words, reads them with the replies of that box
+  (`thread-press-replies.ts`, 2026-12-27: they were left unread and named by nobody). Where a message newer than it took the place of a later reply of its
   Request (`acted.in`), it never comes back to him: it says "See newer message", a line among the others. A reply that says one sentence of it is not its record.
   A first post filed beside a question of its own moment says its own reading wherever that question has a box apart from it (kept open while the
   thread stands elsewhere, or asked by the task's item, or on a page whose Requests are off); "Needs you" stands on the question (2026-12-27).
@@ -1171,6 +1172,10 @@ press the page read as one box of a card staying for him whose read the server f
 card from its group (a card in Waiting read as a new Acknowledge, so Known) greys the card whole as
 for its last box, or, with an answer still unread on it, keeps it live in its place, the
 Acknowledge's own fields among the ones held (`boxPressMoved`, `PLACE_FIELDS`).
+His pick on one card ends the same question on every other card (`answered-there.ts`), and those stay the same way too, as if he had
+picked there (2026-12-27, `web/src/components/org/answered-there-stay.ts`: they were drawn anew under his eyes, 57 to 549 px of what
+was under them): greyed whole at their height with his pick marked, or their decision alone with words on them he has not read. The
+Clear all key stays with the card he pressed. Taken back, the question is live there again; drawn anew, the card says where he answered.
 A card he looks at that leaves the list by another's write stays the same way (2026-12-23,
 `web/src/components/org/gone-stay.ts`), one rule for every way out: closed, merged, split away, moved to
 another task or snoozed, by any task or by Walnut. It keeps its place and its height, greyed, on the list's

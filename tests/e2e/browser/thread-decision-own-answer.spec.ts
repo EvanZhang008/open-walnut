@@ -24,11 +24,13 @@ const at = (min: number) => new Date(Date.now() - min * 60_000).toISOString()
 const SIZES = [[1568, 995], [390, 844]] as const
 const VIEWS = ['list', 'time', 'conversation'] as const
 type View = typeof VIEWS[number]
-/** What he does on a card of its own in each view. `old`: words he had begun in the card's field at its end, before it was gone. `kept`: he wrote of something else while it waited, so the agent is at work again and the question is kept open. `three`: he answered three in one Request, and the last reply is unread. */
-const CARDS = ['pick', 'write', 'none', 'old', 'read', 'kept', 'three'] as const
+/** What he does on a card of its own in each view. `old`: words he had begun in the card's field at its end, before it was gone. `kept`: he wrote of something else while it waited, so the agent is at work again and the question is kept open. `three`: he answered three in one Request, and the last reply is unread. `twin`, `news`: they ask what `pick` asks, so his pick there ends them too (src/core/org/answered-there.ts, 2026-12-27); `news` with an update he has not read over it. Every other card asks a question of its own. */
+const CARDS = ['pick', 'twin', 'news', 'write', 'none', 'old', 'read', 'kept', 'three'] as const
 type Card = typeof CARDS[number]
 const ANSWER = 'Keep the two blue ones', NEXT = 'and the red one too', OLD = 'Words begun at the end of the card'
-const POTS = 'May I throw away the old pots?', NEWS = 'It is done, and the shed is swept.'
+/** What a card asks him: the same words are the same decision, on whichever card they stand. */
+const potsOf = (c: Card) => `May I throw away the old pots ${({ write: 'in the shed', old: 'by the wall', kept: 'on the roof' } as Partial<Record<Card, string>>)[c] ?? 'by the gate'}?`
+const NEWS = 'It is done, and the shed is swept.', SWEPT = 'The path to the gate is swept, so the pots can go out that way.'
 /** `three`: each question, what he answered as he sent it, and what its line says at its end. */
 const THREE = [
   ['Which day does the van come?', 'On Monday', 'Chose On Monday'],
@@ -50,13 +52,13 @@ const idOf = (s: number, v: number, c: number) => `th-0000b2${s}${v}${c}0`
 const threadOf = (id: string, card: Card) => {
   if (card === 'three') return threeOf(id)
   const asks = card !== 'read', words = asks ? 'Five are cracked, two are blue and whole.' : 'The old pots are in the shed.'
-  const ask = card === 'none' ? 'What colour should the new pots be?' : 'May I throw away the old pots?', options = card === 'none' ? [] : ['Yes', 'No']
+  const ask = card === 'none' ? 'What colour should the new pots be?' : potsOf(card), options = card === 'none' ? [] : ['Yes', 'No']
   const r = { name: 'A1', id: `rp-${id.slice(3)}1`, at: at(10), filedAt: at(10), placed: true, text: words, ...(asks ? { kind: 'ask', from: 'ask', ask, options, askId: `ask-${id}` } : { kind: 'answer', from: 'answer' }) }
   if (card === 'kept') return { id, title: `Old pots ${id.slice(-5)} ${STAMP}`, titled: true, createdAt: at(30), updatedAt: at(5), latest: 'The shed is being swept', latest_at: at(5), state: 'working', askId: `ask-${id}`,
     messages: [{ id: `tm-${id.slice(3)}1`, at: at(20), text: 'what about the old pots', via: 'chat', req: 1, round: 'A', readsNothing: true, replies: [{ ...r, keptOpen: at(8) }] }, { id: `tm-${id.slice(3)}2`, at: at(8), text: 'sweep the shed too', via: 'chat', req: 2, round: 'B', readsNothing: true }] }
   return { id, title: `Old pots ${id.slice(-5)} ${STAMP}`, titled: true, createdAt: at(30), updatedAt: at(10), latest: 'The old pots', state: asks ? 'needs' : 'answered',
     ...(asks ? { ask, askId: `ask-${id}`, needsAt: at(10), reply: words, replyAt: at(10), options: options.map((label, i) => ({ id: `o${i + 1}`, label })), user_kind: 'user_own', user_kind_why: 'Only the user knows which pots stay' } : {}),
-    messages: [{ id: `tm-${id.slice(3)}1`, at: at(20), text: 'what about the old pots', via: 'chat', req: 1, round: 'A', readsNothing: true, replies: [r] }] }
+    messages: [{ id: `tm-${id.slice(3)}1`, at: at(20), text: 'what about the old pots', via: 'chat', req: 1, round: 'A', readsNothing: true, replies: card === 'news' ? [{ name: 'A1', id: `rp-${id.slice(3)}0`, at: at(15), filedAt: at(15), placed: true, kind: 'update', from: 'summary', text: SWEPT }, { ...r, name: 'A2' }] : [r] }] }
 }
 const leads = new Map<string, string>(), tasks = new Map<string, string>()
 const made: string[] = []
@@ -100,7 +102,7 @@ for (const [s, [w, h]] of SIZES.entries()) for (const [v, view] of VIEWS.entries
     sessionStorage.setItem('seeded', '1')
     localStorage.setItem(`draft:thread-follow:${thread}`, words!)
     localStorage.setItem(`draft:thread-follow:${thread}:to`, JSON.stringify({ to: 'decision', id: 'own', ask, question: ask }))
-  }, [id('old'), OLD, 'May I throw away the old pots?'])
+  }, [id('old'), OLD, potsOf('old')])
   await loadHome(page)
   const pane = page.locator(`.main-page-session-column .session-panel[data-session-id="${sid}"]`).getByTestId('threads-only-view')
   const go = async (to: View) => {
@@ -108,14 +110,15 @@ for (const [s, [w, h]] of SIZES.entries()) for (const [v, view] of VIEWS.entries
     if (to !== 'list') await pane.getByTestId(`org-threads-time-${to === 'time' ? 'thread' : 'conversation'}`).click()
   }
   const card = (c: Card) => (view === 'conversation' ? pane.locator(`[data-testid="thread-time-item"][data-thread-id="${id(c)}"]`) : pane.locator(`[data-testid="org-thread"][data-thread-id="${id(c)}"]:not([data-copy])`)).first()
-  const box = (c: Card) => card(c).locator('[data-decision-box]')
+  const all = (c: Card) => (view === 'conversation' ? pane.locator(`[data-testid="thread-time-item"][data-thread-id="${id(c)}"]`) : pane.locator(`[data-testid="org-thread"][data-thread-id="${id(c)}"]:not([data-copy])`))
+  const box = (c: Card) => all(c).locator('[data-decision-box]')
   await expect(pane.getByTestId('org-thread').or(pane.getByTestId('thread-time-item')).first()).toBeVisible({ timeout: 60_000 })
   await go(view)
   for (const c of CARDS) await expect(card(c), c).toBeAttached()
 
   await test.step('one field, the last of the options, and the focus is his', async () => {
-    for (const c of ['pick', 'write', 'none', 'old', 'kept'] as const) {
-      await expect(card(c).locator('textarea'), c).toHaveCount(1)
+    for (const c of ['pick', 'twin', 'news', 'write', 'none', 'old', 'kept'] as const) {
+      await expect(all(c).locator('textarea'), c).toHaveCount(1)
       await expect(box(c).locator('textarea'), c).toHaveAttribute('placeholder', /Reply to this decision/)
       await expect(box(c).getByTestId('org-thread-box-reply'), 'no second way to answer').toHaveCount(0)
       await expect(box(c).getByTestId('org-thread-options').getByRole('button')).toHaveCount(c === 'none' ? 0 : 2)
@@ -159,12 +162,30 @@ for (const [s, [w, h]] of SIZES.entries()) for (const [v, view] of VIEWS.entries
     for (const now of seen) expect(now, name).toEqual(was)
   }
 
+  let before: string[] = []
   await test.step('he picks: what he picked is said, nothing moves', async () => {
     const yes = box('pick').getByRole('button', { name: 'Yes', exact: true })
     await yes.scrollIntoViewIfNeeded()
+    before = await places(pane)
     await still(() => yes.click({ timeout: 15_000 }), 'picked')
     await expect(box('pick')).toContainText('Yes')
     await expect(box('pick').getByRole('button', { name: /^(Undo|Clear all)/ })).toBeVisible()
+  })
+
+  // The same question is one decision: his pick is his answer on each card that asks it. `still` above holds them where they stood.
+  await test.step('and the cards that ask the same have his pick, greyed where they stand; what he has not read there stays his', async () => {
+    for (const c of ['twin', 'news'] as const) {
+      await expect(box(c).locator('[data-chosen="true"]'), c).toHaveText(/^Yes/, { timeout: 30_000 })
+      for (const option of await box(c).getByTestId('org-answer-option').all()) await expect(option, `${c}: changed on the card he picked on alone`).toBeDisabled()
+      await expect(box(c), c).toContainText('Chose Yes')
+      await expect(all(c).getByText(potsOf(c)).filter({ visible: true }), `${c}: the question once`).toHaveCount(1)
+    }
+    expect(await places(pane), 'and nothing moved as they greyed').toEqual(before)
+    await expect(all('news').getByText(SWEPT).filter({ visible: true })).toHaveCount(1)
+    await expect(all('news').getByRole('button', { name: 'Acknowledge', exact: true }).first(), 'still his to read').toBeVisible()
+    // The head of the one asks him nothing any more, as the card he picked on; the other's still does.
+    if (view !== 'conversation') for (const [c, word] of [['pick', 'WIP'], ['twin', 'WIP'], ['news', 'Needs you']] as const) await expect(card(c).getByTestId('org-thread-state').first(), c).toHaveText(word)
+    await shot(page, `${w}-${view}-twins`)
   })
 
   await test.step('he writes: his words stay where he wrote them, and the next sentence is never lost', async () => {
@@ -193,7 +214,6 @@ for (const [s, [w, h]] of SIZES.entries()) for (const [v, view] of VIEWS.entries
     await still(() => yes.click({ timeout: 15_000 }), 'picked-with-words')
   })
 
-  const all = (c: Card) => (view === 'conversation' ? pane.locator(`[data-testid="thread-time-item"][data-thread-id="${id(c)}"]`) : pane.locator(`[data-testid="org-thread"][data-thread-id="${id(c)}"]:not([data-copy])`))
   await test.step('the page drawn anew: each answer stands in its decision, whole, with no press', async () => {
     const stored = async () => ((await (await request.get(`/api/v1/tasks/${tasks.get(`${s}${v}`)}/threads`)).json()) as { threads: Array<{ id: string; messages: Array<{ text: string }> }> }).threads.flatMap((t) => (t.id === id('write') || t.id === id('old') ? t.messages.map((m) => m.text) : []))
     await expect.poll(async () => { const all = await stored(); return [ANSWER, OLD].every((words) => all.some((x) => x.includes(words))) }, { timeout: 30_000 }).toBe(true)
@@ -201,12 +221,14 @@ for (const [s, [w, h]] of SIZES.entries()) for (const [v, view] of VIEWS.entries
     await expect(pane.getByTestId('org-threads-view-list')).toBeVisible({ timeout: 60_000 })
     await openWaiting(pane, [id('write'), id('old')])
     for (const [c, words] of [['write', ANSWER], ['old', OLD]] as const) {
-      const whole = all(c).getByTestId('org-thread-entry').filter({ hasText: 'May I throw away the old pots?' })
+      const whole = all(c).getByTestId('org-thread-entry').filter({ hasText: potsOf(c) })
       await expect(whole, c).toHaveCount(1)
       await whole.scrollIntoViewIfNeeded()
       await shot(page, `${w}-${view}-anew-${c}`)
       await expect(whole.getByTestId('org-thread-decided-options').getByRole('button'), c).toHaveCount(2)
-      await expect(whole.getByTestId('org-thread-decided-options').getByRole('button').first(), c).toBeDisabled()
+      // One he picked is his to change till the agent writes there (2026-12-27, thread-repick.ts); on one he answered in words nothing is.
+      const first = whole.getByTestId('org-thread-decided-options').getByRole('button').first()
+      if (c === 'old') { await expect(first, c).toBeEnabled(); await expect(first, c).toHaveAttribute('data-chosen', 'true') } else await expect(first, c).toBeDisabled()
       await expect(whole.getByTestId('org-request-answered').getByText(words, { exact: true }), c).toBeVisible()
       await expect(all(c).getByText(words, { exact: true }), `${c}: once`).toHaveCount(1)
       await expect(all(c).getByText('No reply yet'), `${c}: once`).toHaveCount(1)
@@ -233,7 +255,7 @@ for (const [s, [w, h]] of SIZES.entries()) for (const [v, view] of VIEWS.entries
     // In the list each has something to read, so it stands open among what needs him.
     if (view === 'list') for (const c of ['write', 'old', 'three'] as const) await expect(line(c).first(), c).toBeVisible({ timeout: 60_000 })
     else await openWaiting(pane, [id('write'), id('old'), id('three')])
-    for (const [c, says] of [['write', [[POTS, `Replied: ${ANSWER}`]]], ['old', [[POTS, `Chose Yes: ${OLD}`]]], ['three', THREE.map(([ask, , end]) => [ask, end])]] as const) {
+    for (const [c, says] of [['write', [[potsOf('write'), `Replied: ${ANSWER}`]]], ['old', [[potsOf('old'), `Chose Yes: ${OLD}`]]], ['three', THREE.map(([ask, , end]) => [ask, end])]] as const) {
       await expect(line(c), c).toHaveCount(says.length)
       await line(c).last().evaluate((el) => el.scrollIntoView({ block: 'center' }))
       await shot(page, `${w}-${view}-lines-${c}`)

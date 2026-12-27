@@ -13,6 +13,7 @@ vi.mock('../../web/src/hooks/useExperimental', () => ({ useExperimentalFlags: ()
 
 const { useHeadStatus } = await import('../../web/src/components/org/ConversationStatus')
 const { NO_STAYS, refusePress, stayAcked, stayBoxes, stayLastBox, staySnoozed } = await import('../../web/src/components/org/ack-stay')
+const { answeredThereBetween, stayThere } = await import('../../web/src/components/org/answered-there-stay')
 const { AckStaysStoreContext } = await import('../../web/src/components/org/ack-stay-store')
 const { status5Of } = await import('../../src/core/org/thread-status5')
 type Thread = import('../../web/src/api/org-threads').OrgThread
@@ -36,7 +37,9 @@ let stays: AckStays = NO_STAYS
 const subs = new Set<() => void>()
 const store = { get: () => stays, subscribe: (f: () => void) => { subs.add(f); return () => { subs.delete(f) } } }
 let head: string | undefined
-function Card() { head = useHeadStatus(ROW, BOXES as never)?.status; return null }
+let row = ROW
+function Card() { head = useHeadStatus(row, BOXES as never)?.status; return null }
+const draw = () => act(async () => { root!.render(h(AckStaysStoreContext.Provider, { value: store }, h(Card, null))) })
 const set = (m: AckStays) => act(async () => { stays = m; for (const f of [...subs]) f() })
 
 beforeAll(() => {
@@ -46,10 +49,11 @@ beforeAll(() => {
 })
 beforeEach(async () => {
   stays = NO_STAYS
+  row = ROW
   const host = document.createElement('div')
   document.body.appendChild(host)
   root = createRoot(host)
-  await act(async () => { root!.render(h(AckStaysStoreContext.Provider, { value: store }, h(Card, null))) })
+  await draw()
 })
 afterEach(async () => { await act(async () => { root!.unmount() }) })
 
@@ -75,5 +79,19 @@ describe('the head at his Acknowledge, its write still out', () => {
   it('a Snooze of the whole card reads nothing', async () => {
     await set(staySnoozed(NO_STAYS, ROW, now, ''))
     expect(head).toBe('read')
+  })
+  it('of a decision he picked on another card: what the pick leaves on this one, never that it needs him', async () => {
+    const ask = { id: 'rp-0e0000000009', name: 'A9', at: iso(-5), filedAt: iso(-5), kind: 'ask', from: 'ask', text: 'Both are free.', ask: 'Which bed takes the bulbs?', askId: 'ask-b', options: ['South bed', 'North bed'], placed: true, n: 1 }
+    const asks = served({ id: ID, title: 'Orchard row', state: 'needs', ask: ask.ask, askId: ask.askId, needsAt: ask.at, options: ask.options.map((label, i) => ({ id: `bed-${i + 1}`, label })), reply: ask.text, replyAt: ask.at, createdAt: iso(-60), updatedAt: iso(-5), messages: [], opener: { text: ask.text, at: ask.at, from: 'node', by: 'task:garden', req: 1, round: 'A', replies: [ask] } })
+    const acted = { at: iso(0), how: 'choice', pick: { id: 'bed-1', label: 'South bed' }, there: { thread: 'th-0e0000000001' } }
+    const { status5: _s, options: _o, ...rest } = asks as unknown as Record<string, unknown>
+    const over = served({ ...rest, state: 'working', opener: { ...(rest.opener as object), replies: [{ ...ask, acted }] } })
+    row = asks
+    await draw()
+    expect(head).toBe('decide')
+    row = over
+    stays = stayThere(NO_STAYS, answeredThereBetween([asks], [over]), now)
+    await draw()
+    expect(head).toBe('wip')
   })
 })

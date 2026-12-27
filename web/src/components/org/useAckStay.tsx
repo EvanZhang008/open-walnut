@@ -46,6 +46,7 @@ import { missingStays, useStayRows } from './stay-row-read';
 import { AckStaysStoreContext, stayAttrsOf, staysModel, useAckStaysOf, type StayAttrs } from './ack-stay-store';
 import type { Writers } from './closed-reason';
 import { goneBetween, goneKey, stayGone } from './gone-stay';
+import { answeredThereBetween, anyUntold, asSeenTill, picksFollowed, stayThere } from './answered-there-stay';
 import { undoGone } from './thread-write-failure';
 import { CARD_ROWS, ENTRY_ROWS, heldNoLeave } from './leave-motion-parts';
 import { boxPressOf, focusAfterUndo, focusAfterWords, focusHomeAgain, focusOnward, focusThroughUndo, wordsPressOf, type BoxPress, type FocusOnward } from './ack-stay-focus';
@@ -195,10 +196,15 @@ export function useAckStay(given: OrgThreadsState, key: string, opts?: AckStayOp
   // News on a greyed card takes it out of the set in this render (ack-stay-draw.ts settleStays). The cards one read took out are greyed
   // once (`left`: that read): news in the same read ends such a grey, and greyed again for it the list never came to rest (2026-12-23, the page crashed).
   const left = held.left === given.threads;
+  // The boxes each card draws with their own Acknowledge, as it last drew them (AckStayDrawnContext).
+  const drawnAcks = useRef(new Map<string, readonly DrawnAck[]>());
   const rests = opts?.rests;
   const m = useMemo(() => {
+    // One whose decision he answered on another card first: that is his own answer, never another's write.
+    const there = left ? [] : answeredThereBetween(was, given.threads);
     const gone = left ? [] : goneBetween(was, given.threads, drawnOnly ? (t) => openCards.current.has(t.id) : undefined);
-    const b = gone.length ? stayGone(base, gone, Date.now()) : base;
+    const follows = picksFollowed(base, given.threads), own = there.length ? stayThere(follows, there, Date.now(), (id) => drawnAcks.current.get(id)) : follows;
+    const b = gone.length ? stayGone(own, gone, Date.now()) : own;
     if (!b.stays.size || !live || (rests && live.every((t) => !b.stays.has(t.id) || rests(t)))) return b;
     const listed = new Set(listedForHim(live, minute).map((t) => t.id));
     // Without the Clear all key nothing would end a grey the one stay keeps: the old ways out hold (settleStays `needs` null).
@@ -208,10 +214,10 @@ export function useAckStay(given: OrgThreadsState, key: string, opts?: AckStayOp
     for (let more = 0; more < SETTLE_ROUNDS; more++) { const again = next.stays.size ? settle(next) : next; if (again === next) break; next = again; }
     return next;
   }, [base, left, given.threads, live, away, minute, every, clearOn, rests]);
-  // Drawn once more only where the draw above read less than `m` asks for: a card to read on its own (useStayRows), the minute (useMinuteNow).
+  // Drawn once more only where the draw above read less than `m` asks for: a card to read on its own (useStayRows), the minute (useMinuteNow), a card answered on another (asSeenTill).
   useLayoutEffect(() => {
     if (held.key === key && m === base) return;
-    model.settled(held, { key, m, left: given.threads }, !!m.stays.size !== !!base.stays.size || missingStays(m, given.threads).join() !== missingStays(base, given.threads).join());
+    model.settled(held, { key, m, left: given.threads }, !!m.stays.size !== !!base.stays.size || anyUntold(m, base) || missingStays(m, given.threads).join() !== missingStays(base, given.threads).join());
   });
   useLayoutEffect(() => { lastRead.current = { key, rows: given.threads }; });
   const keep = opts?.keep;
@@ -222,8 +228,6 @@ export function useAckStay(given: OrgThreadsState, key: string, opts?: AckStayOp
   const snoozedTo = useRef(new Map<string, string>());
   // What each box press named, by card: read only for the boxes still greyed there.
   const boxSeen = useRef(new Map<string, readonly AckSeen[]>());
-  // The boxes each card draws with their own Acknowledge, as it last drew them (AckStayDrawnContext).
-  const drawnAcks = useRef(new Map<string, readonly DrawnAck[]>());
   // `was`: what a card no longer drawn had told; another copy of it that told since keeps its own.
   const noteDrawn = useLeanCallback((threadId: string, acks: readonly DrawnAck[] | null, was?: readonly DrawnAck[]): void => {
     if (acks) drawnAcks.current.set(threadId, acks);
@@ -594,7 +598,8 @@ export function useAckStay(given: OrgThreadsState, key: string, opts?: AckStayOp
     void given.update(threadId, key.back, undefined, rowOwner(threadId)).then((ok) => { if (ok && rowOf(lastRead.current.rows ?? [], s.row)) setHeld((h) => ({ key: h.key, m: dropStay(h.m, threadId) })); }).finally(() => { settled(); end(); });
   }, [given.update, onward]);
 
-  const state = useMemo<OrgThreadsState>(() => (on ? { ...given, threads: drawStays(live, m), update, heard, boxPress, hold, ...(every ? { approved, approvalsLive } : {}), ...(given.leave ? { leave } : {}) } : given), [on, given, live, m, update, heard, boxPress, hold, leave, every, approved, approvalsLive]);
+  const rows = useMemo(() => asSeenTill(drawStays(live, m), m, base, was), [live, m, base]); // eslint-disable-line react-hooks/exhaustive-deps -- `was`: the read before, new with `m`
+  const state = useMemo<OrgThreadsState>(() => (on ? { ...given, threads: rows, update, heard, boxPress, hold, ...(every ? { approved, approvalsLive } : {}), ...(given.leave ? { leave } : {}) } : given), [on, given, rows, update, heard, boxPress, hold, leave, every, approved, approvalsLive]);
   // Read per card from this store (ack-stay-store.tsx): a press draws its card, not every card of the list.
   const store = model.cards;
   const { name, node: writer, backing, tasks } = opts?.writers ?? { name: 'its node' };
