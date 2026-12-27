@@ -336,4 +336,45 @@ describe('Back to a screen of a turn\'s steps', () => {
     await leaveAndBack(LIVE, -900, () => showParts([...older, ...before, asked, ...words, line ? fold(31, saved) : saved, { i: 90, id: true, h: 8000 }]))
     expect(topOf(RUN_SEL(31))).toBe(-900 - (saved.h! - RUN))
   })
+
+  // Long words end the running turn's fold: its first calls are a shut fold above them, with the index of
+  // the message, and he reads the calls under them. An earlier turn has a fold too.
+  describe('running calls under long words, after a turn that has a fold', () => {
+    const earlier: Part[] = [...rowsFrom(20, 26), fold(26), { i: 29, id: true }]
+    const start = [...earlier, asked, fold(30), { id: 'm36', h: 700 }]
+    const words: Part = { i: 36, id: true, h: 700 }
+    const open = [fold(31), words, fold(37, run(37))]
+    const shut = [fold(31), words, fold(37)]
+    const answer: Part = { i: 90, id: true, h: 8000 }
+
+    it('still running: to the pixel', async () => {
+      await showParts([...start, live])
+      await leaveAndBack(LIVE, -900, () => showParts([...older, ...start, live, { h: 200 }]))
+      expect(topOf(LIVE)).toBe(-900)
+    })
+
+    // Its calls are in a fold of their own by now: one fold line more above them.
+    it('the turn ended, its fold open: the same calls, a fold line lower', async () => {
+      await showParts([...start, live])
+      await leaveAndBack(LIVE, -900, () => showParts([...older, ...earlier, asked, ...open, answer]))
+      expect(topOf(RUN_SEL(37))).toBe(-900 + ROW)
+    })
+
+    it('the turn ended and shut: the fold under the words, not the first one', async () => {
+      await showParts([...start, live])
+      await leaveAndBack(LIVE, -900, () => showParts([...older, ...earlier, asked, ...shut, answer]))
+      expect(topOf(FOLD_SEL(37))).toBe(0)
+    })
+
+    it('the turn ended and shut, and more turns came after it: still its fold', async () => {
+      const roles = messages.map((m, i) => ({ ...m, role: [30, 91, 94].includes(i) ? 'user' : 'assistant' })) as SessionHistoryMessage[]
+      await useRows(roles)
+      await showParts([...start, live])
+      await leaveAndBack(LIVE, -900, () => showParts([
+        ...older, ...earlier, asked, ...shut, { i: 90, id: true },
+        { i: 91, id: true }, fold(92), { i: 93, id: true }, { i: 94, id: true }, fold(95), { i: 96, id: true, h: 8000 },
+      ]))
+      expect(topOf(FOLD_SEL(37))).toBe(0)
+    })
+  })
 })

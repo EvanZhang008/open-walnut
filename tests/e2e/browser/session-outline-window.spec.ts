@@ -258,9 +258,9 @@ test.describe('Outline over a lazy tail', () => {
     })
   }
 
-  test('Back to the calls of a running turn: while it runs, once it ended, and once its steps are shut', async ({ page, request }) => {
+  /** The chat `saved`, then question 12 with its turn running: `calls` makes calls in it, `end` ends it. */
+  const runTurn = async (page: Page, request: APIRequestContext, saved: Message[]) => {
     await captureWs(page)
-    const saved = chat(12)
     let rows = saved
     await serve(page, () => rows)
     await page.route(`**/api/sessions/${SESSION_ID}`, async (route) => {
@@ -277,11 +277,27 @@ test.describe('Outline over a lazy tail', () => {
     rows = [...saved, { role: 'user', text: 'run question 12', msgId: 'run-u-12', timestamp: at(100) }]
     await event('session:batch-completed', { count: 1 })
     await expect(history).toContainText('run question 12')
-    for (let c = 0; c < 60; c++) {
-      const { name, toolUseId, input, result } = bash(c)
-      await event('session:tool-use', { toolName: name, toolUseId, input, msgId: `run-c-${c}` })
-      await event('session:tool-result', { toolUseId, result })
+    const calls = async (from: number, to: number) => {
+      for (let c = from; c < to; c++) {
+        const { name, toolUseId, input, result } = bash(c)
+        await event('session:tool-use', { toolName: name, toolUseId, input, msgId: `run-c-${c}` })
+        await event('session:tool-result', { toolUseId, result })
+      }
     }
+    /** The turn ends: its steps are saved, with a long answer. */
+    const end = async (steps: Message[]) => {
+      rows = [...rows, ...[...steps, { role: 'assistant', msgId: 'run-a-12', text: `run answer 12\n\n${`${LONG}\n\n`.repeat(8)}` }].map((m, i) => ({ ...m, timestamp: at(101 + i) }))]
+      await event('session:result', { result: 'done', isError: false })
+      await event('session:batch-completed', { count: 1 })
+      await expect(history).toContainText('run answer 12')
+      await expect(history.locator('.session-live-row')).toHaveCount(0)
+    }
+    return { panel, history, event, calls, end }
+  }
+
+  test('Back to the calls of a running turn: while it runs, once it ended, and once its steps are shut', async ({ page, request }) => {
+    const { panel, history, calls, end } = await runTurn(page, request, chat(12))
+    await calls(0, 60)
     await openAllTurnFolds(panel)
     await panel.getByRole('button', { name: 'Ran 60 commands', exact: true }).click()
     const call = panel.getByText('echo step 30', { exact: false }).first()
@@ -294,12 +310,7 @@ test.describe('Outline over a lazy tail', () => {
     // The turn ends while he is away.
     await openOutline(panel.locator('.session-toc'))
     await jumpAway(panel, 'run-a-11', call)
-    const turn = chat(1, 0).slice(1).map((m, i) => ({ ...m, timestamp: at(101 + i) }))
-    rows = [...rows, ...turn.slice(0, -1), { ...turn.at(-1), msgId: 'run-a-12', text: `run answer 12\n\n${`${LONG}\n\n`.repeat(8)}` }]
-    await event('session:result', { result: 'done', isError: false })
-    await event('session:batch-completed', { count: 1 })
-    await expect(history).toContainText('run answer 12')
-    await expect(history.locator('.session-live-row')).toHaveCount(0)
+    await end(chat(1, 0).slice(1, -1))
     await pressBack(panel)
     await expectAt(call, was)
 
@@ -311,5 +322,30 @@ test.describe('Outline over a lazy tail', () => {
     await expect(call).toHaveCount(0)
     await pressBack(panel)
     await expect.poll(async () => Math.abs(await topOf(fold))).toBeLessThanOrEqual(2)
+  })
+
+  // Long words end the running turn's fold, so its first calls are a fold above them that wears the
+  // question's index until the turn ends. Back then looked for that index and found an earlier turn's fold.
+  test('Back to the calls under a running turn\'s long words, once it ended, with an earlier turn that has steps', async ({ page, request }) => {
+    const earlier = chat(12, 6).filter((m) => !/^run-c-(?:[5-9]|\d\d)$/.test(String(m.msgId)))
+      .map((m) => (String(m.msgId).startsWith('run-c-') ? { ...m, msgId: `old-${m.msgId}`, tools: [{ ...bash(900 + Number(String(m.msgId).slice(6))) }] } : m))
+    const { panel, history, event, calls, end } = await runTurn(page, request, earlier)
+    const words = `Now the long part.\n\n${LONG}\n\n${LONG}`
+    await calls(0, 4)
+    await event('session:text-delta', { delta: words, msgId: 'run-words' })
+    await expect(history).toContainText('Now the long part.')
+    await calls(4, 64)
+    await openAllTurnFolds(panel)
+    await panel.getByRole('button', { name: 'Ran 60 commands', exact: true }).click()
+    const call = panel.getByText('echo step 34', { exact: false }).first()
+    const was = await readCalls(page, panel, call)
+    await jumpAway(panel, 'run-a-11', call)
+    const steps = Array.from({ length: 64 }, (_, c) => ({ role: 'assistant', text: '', msgId: `run-c-${c}`, tools: [bash(c)] }))
+    await end([...steps.slice(0, 4), { role: 'assistant', text: words, msgId: 'run-words' }, ...steps.slice(4)])
+    await pressBack(panel)
+    // The same calls. They are in a fold of their own by now, so its one line more is above them.
+    await expect(call).toBeInViewport({ timeout: 20_000 })
+    const line = await history.locator('[data-testid="turn-fold"] > .tool-run-toggle').last().evaluate((el) => el.getBoundingClientRect().height)
+    await expect.poll(async () => Math.abs(await topOf(call) - was)).toBeLessThanOrEqual(line + 12)
   })
 })

@@ -6,7 +6,7 @@
  */
 
 /** A row of the chat's history, as these read it. */
-type Row = { msgId?: string; walnutMessageId?: string };
+type Row = { msgId?: string; walnutMessageId?: string; role?: string };
 
 /** The reader's place in a chat box: the first message rows that start on screen, by the element
  *  measured and by id (a pass can draw a row again as a new element, and a row that starts above
@@ -228,16 +228,15 @@ const wearsId = (r: Element) => r.hasAttribute('data-message-id');
 export interface TopRow extends RowFocus { ownId: boolean; fold: boolean; top: number; height: number }
 
 /**
- * The row at the top of the box. The running turn's rows have no name of their own: no index, or a fold
- * with none (-1) or the index of the person's message before it. For those it is the last named row
- * above them, whose bottom is then above the box.
+ * The row at the top of the box, or the last named one above it. The running turn's rows have no name:
+ * they wear no index, and its fold wears -1 or the index of the row before it, which is another row's by
+ * the time the turn ends. So such a fold is never the name, whether the reader is in it or below it.
  */
 export function topRowOf(el: HTMLElement, domRows: ReadonlyArray<Row> | null): TopRow | null {
-  const named = [...el.querySelectorAll<HTMLElement>(PLACE_ROWS)].filter((r) => indexAttr(r) >= 0 && r.getBoundingClientRect().height > 0);
-  let row: HTMLElement | null | undefined = rowAtTop(el);
-  const place = row ? named.indexOf(row) : -1;
-  if (row && place > 0 && isFold(row) && indexAttr(named[place - 1]!) === indexAttr(row)) row = named[place - 1];
-  else if (place < 0) row = named.at(-1);
+  const drawn = [...el.querySelectorAll<HTMLElement>(PLACE_ROWS)].filter((r) => indexAttr(r) >= 0 && r.getBoundingClientRect().height > 0);
+  const atTop = rowAtTop(el);
+  const last = atTop && drawn.includes(atTop) ? drawn.indexOf(atTop) : drawn.length - 1;
+  const row = drawn.filter((r, i) => i <= last && !(i > 0 && isFold(r) && indexAttr(r) === indexAttr(drawn[i - 1]!))).at(-1);
   if (!row) return null;
   const at = indexAttr(row);
   const id = row.getAttribute('data-message-id') ?? rowIdOf(domRows?.[at]);
@@ -253,8 +252,9 @@ export function topRowDrift(el: HTMLElement, kept: TopRow, domRows: ReadonlyArra
   const at = kept.id && domRows ? indexOfRowId(domRows, kept.id) : kept.at;
   if (at < 0 || at >= drawnEnd) return null;
   const rows = [...el.querySelectorAll<HTMLElement>(PLACE_ROWS)];
-  const row = (kept.ownId ? rows.find((r) => r.getAttribute('data-message-id') === kept.id) : undefined)
-    ?? lastRowAt(kept.fold ? rows.filter(isFold) : rows, at);
+  const found = (kept.ownId ? rows.find((r) => r.getAttribute('data-message-id') === kept.id) : undefined) ?? lastRowAt(rows, at);
+  // A fold is looked up by what it holds: the last fold before its index can be an earlier turn's.
+  const row = (kept.fold ? found?.closest<HTMLElement>('[data-turn-fold-index]') : null) ?? found;
   if (!row) return null;
   const boxTop = el.getBoundingClientRect().top;
   const now = row.getBoundingClientRect();
@@ -262,11 +262,20 @@ export function topRowDrift(el: HTMLElement, kept: TopRow, domRows: ReadonlyArra
   const keptEnd = kept.top + kept.height;
   const to = (top: number, r = now) => ({ by: r.top - boxTop - top, own });
 
-  // The row itself. When its end was above the box, the reader was in the running turn's steps below it.
-  // That turn may have ended and its steps be one shut fold by now: the fold then, not the answer under it.
+  // The row itself, with its end above the box: the reader was in the running turn's steps below it, so
+  // the same distance finds them. Unless that is inside a message now: the turn ended and its steps were
+  // shut, so the nearest steps above are the ones he was in.
   if (own && keptEnd <= 0) {
-    const steps = rows.slice(rows.indexOf(row) + 1).find((r) => !wearsId(r) && !row.contains(r))?.getBoundingClientRect();
-    return steps && steps.bottom - now.top + kept.top <= 0 ? to(0, steps) : to(kept.top);
+    const after = rows.slice(rows.indexOf(row) + 1);
+    const down = kept.top - (now.top - boxTop);
+    const under = after.findIndex((r) => {
+      const b = r.getBoundingClientRect();
+      return wearsId(r) && b.top - boxTop + down <= 0 && b.bottom - boxTop + down > 0;
+    });
+    // Not a later turn's steps: that begins at a person's message right after an answer.
+    const next = after.findIndex((r, i) => i > 0 && wearsId(r) && wearsId(after[i - 1]!) && domRows?.[indexAttr(r)]?.role === 'user');
+    const steps = under < 0 ? undefined : after.slice(0, next < 0 ? under : Math.min(under, next)).filter((r) => !wearsId(r)).at(-1);
+    return steps ? to(0, steps.getBoundingClientRect()) : to(kept.top);
   }
   if (own && now.height >= kept.height) return to(kept.top);
   // A run or a fold that took in older rows in front: what the reader saw is as far from its end.
