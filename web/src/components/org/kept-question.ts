@@ -64,9 +64,9 @@ export function askedNow(t: OrgThread, asks: boolean): OrgThread[] {
   return [...(asks ? [asAsked(t)] : []), ...(t.closed || t.askedIn || (t.state === 'needs' && !kept) ? [] : standingQuestions(own).map((x) => askedAs(own, x.r, x.under)))];
 }
 
-/** The questions a card of `t` draws whole, each in its box, for the line under its title (thread-tldr.ts inQuestion): never one its title says, which the box leaves out. `asks`: as askedNow reads it; `held`: the task's own ask its decision box draws. Pure. */
+/** The questions a card of `t` draws whole, each in its box, for the line under its title (thread-tldr.ts inQuestion): never one its title says, which the box leaves out; a question it keeps open, with the words it was put with. `asks`: as askedNow reads it; `held`: the task's own ask its decision box draws. Pure. */
 export const questionsDrawn = (t: OrgThread, asks: boolean, held?: string): string[] =>
-  [held, ...askedNow(t, asks).map((x) => ownQuestionOf(x))].filter((q): q is string => !!q?.trim() && !questionSaysTitle(q, t.title));
+  [held, ...askedNow(t, asks).flatMap((x) => [ownQuestionOf(x), (x as Asks).kept?.words])].filter((q): q is string => !!q?.trim() && !questionSaysTitle(q, t.title));
 
 /** `t` as it asks the one question `r`, kept under the message `under`: with that one's choices, and answered by its name, whatever else the thread asks. Pure. */
 export function askedAs(t: OrgThread, r: ThreadReply, under: string): OrgThread {
