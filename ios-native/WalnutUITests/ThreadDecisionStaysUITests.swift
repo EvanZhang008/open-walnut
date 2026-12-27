@@ -4,9 +4,6 @@ import XCTest
 /// that stands in a second place. The threads are the real server's own answers at each moment, word for word
 /// (`ThreadDecisionStages`, made by tests/e2e/phone-decision-stages.test.ts; invented garden data): the page is open as
 /// one moment follows the other, then the app is ended and opened again. A full-screen picture a moment.
-///
-/// What must hold and does not is an expected failure with its reason, not strict: the picture is the finding, and the
-/// test passes as it is on the day it holds.
 final class ThreadDecisionStaysUITests: XCTestCase {
     private var fixture: ChatPlaceFixtureServer?
     private var app: XCUIApplication!
@@ -29,6 +26,10 @@ final class ThreadDecisionStaysUITests: XCTestCase {
     private struct Question { let title: String, ask: String?, words: String, choices: [String] }
     private static let bed = Question(title: "Wood for the raised bed", ask: "Larch or oak for the raised bed?",
                                       words: "Larch costs 90 and lasts about ten years", choices: ["Larch", "Oak"])
+    private static let fence = Question(title: "Fence for the orchard", ask: "Wire or wood for the fence?", words: "Wire is 300 and up in a day",
+                                        choices: ["Wire", "Wood"])
+    private static let pump = Question(title: "Water for the garden", ask: "New pump or repair the old one?", words: "The plan waits on the well",
+                                       choices: ["Repair", "New pump"])
     private static let laterAnswer = "The soil came today"
 
     func testAPlainAnswerLeavesTheQuestion() throws {
@@ -136,13 +137,17 @@ final class ThreadDecisionStaysUITests: XCTestCase {
         shot("2a-2-asked-on-the-second-card")
         try picks("Wire", on: picked, data, to: "after-his-pick")
         shot("2a-3-after-his-pick")
-        let again = "the second card asked the same words under a decision of its own, so his pick ends only the one he made it on"
-        maybe(again) { self.asksNoMore(other, "after his pick", data) }
-        XCTAssertTrue(toCard(other), "the first card is not on the page")
+        let there = #"Reason: You answered this on "Spring budget": Wire."#
+        asksNoMore(other, "after his pick", data)
+        brings(other, from: "finished")
         shot("2a-4-the-first-card-after-his-pick")
+        answeredThere(there, "Chose Wire", Self.fence, other, "after his pick")
+        shot("2a-5-the-first-card-says-where-he-answered")
         try reopen(data, on: other)
-        shot("2a-5-reopened")
-        maybe(again) { self.asksNoMore(other, "opened again", data) }
+        shot("2a-6-reopened")
+        asksNoMore(other, "opened again", data)
+        answeredThere(there, "Chose Wire", Self.fence, other, "opened again")
+        shot("2a-7-reopened-with-the-fold-open")
     }
 
     func testAnAnswerInTheTaskBelowThatReports() throws {
@@ -164,11 +169,16 @@ final class ThreadDecisionStaysUITests: XCTestCase {
         shot("2c-1-asked-on-both")
         moves(data, to: "after-his-answer-below")
         shot("2c-2-after-his-answer-below")
-        let still = "a card above that asks by itself is tied to a question of the task's report, never to one on the task's own card"
-        maybe(still) { self.asksNoMore(above, "after his answer", data) }
+        let there = #"Reason: You answered this on "The well" of "Water at the well": Repair."#
+        asksNoMore(above, "after his answer", data)
+        brings(above, from: "waiting")
+        answeredThere(there, "Chose Repair", Self.pump, above, "after his answer")
+        shot("2c-3-the-card-above-says-where-he-answered")
         try reopen(data, on: above)
-        shot("2c-3-reopened")
-        maybe(still) { self.asksNoMore(above, "opened again", data) }
+        shot("2c-4-reopened")
+        asksNoMore(above, "opened again", data)
+        answeredThere(there, "Chose Repair", Self.pump, above, "opened again")
+        shot("2c-5-reopened-with-the-fold-open")
     }
 
     // MARK: - What must hold
@@ -201,8 +211,23 @@ final class ThreadDecisionStaysUITests: XCTestCase {
         XCTAssertGreaterThanOrEqual(left.count, q.choices.count - 1, "\(when): the choices he left are gone")
     }
 
-    private func maybe(_ why: String, _ check: () -> Void) {
-        XCTExpectFailure(why, strict: false) { check() }
+    /// He answered `q` on another card, and this one says so: the question with its words, his choice, and `line` under them
+    /// in sight, the fold of what he is done with opened when they are in it.
+    private func answeredThere(_ line: String, _ chose: String, _ q: Question, _ card: String, _ when: String) {
+        let there = element(card).descendants(matching: .any).matching(identifier: "org.thread.box.over").firstMatch
+        if !there.waitForExistence(timeout: 3) {
+            let fold = element(card).descendants(matching: .any).matching(identifier: "org.thread.boxes.earlier").firstMatch
+            XCTAssertTrue(inSight(fold), "\(when): neither the line nor a fold that holds it is on the card")
+            fold.tap()
+            rest(1)
+        }
+        XCTAssertTrue(inSight(there), "\(when): nothing says he answered it on another card")
+        XCTAssertEqual(there.label, line, when)
+        XCTAssertEqual(times(line, on: card), 1, "\(when): the line does not stand once")
+        if let ask = q.ask { XCTAssertTrue(says(ask, on: card), "\(when): the question is gone") }
+        XCTAssertTrue(says(q.words, on: card), "\(when): the question's own words are gone")
+        XCTAssertTrue(says(chose, on: card), "\(when): the box does not say what he chose")
+        XCTAssertEqual(acknowledges(on: card).count, 0, "\(when): an Acknowledge on a card that has nothing for him")
     }
 
     // MARK: - Steps
@@ -261,6 +286,18 @@ final class ThreadDecisionStaysUITests: XCTestCase {
         }
         XCTAssertTrue(read, "the phone did not read the threads again: \(stage)")
         rest(2)
+    }
+
+    /// Card `id`, which left Needs you for the group `fold`: the group's head opens it when it is folded, his tap a card drawn as a row.
+    private func brings(_ id: String, from fold: String) {
+        let head = app.descendants(matching: .any)["org.threads.fold.\(fold)"].firstMatch
+        if !element(id).waitForExistence(timeout: 3) {
+            XCTAssertTrue(inSight(head), "the card is neither on the page nor in a group that is")
+            head.tap()
+        }
+        XCTAssertTrue(toCard(id), "the card is not on the page")
+        let row = element(id).descendants(matching: .any).matching(identifier: "org.thread.row").firstMatch
+        if row.exists { row.tap(); rest(1) }
     }
 
     /// Card `id`'s head just under the bar.
