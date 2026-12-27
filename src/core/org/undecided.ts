@@ -58,7 +58,7 @@ export function ofItem(r: ThreadReply, t: AskingThread, after?: AskingThread): b
 export function undecidedOn(before: AskingThread, replies: readonly ThreadReply[], after?: AskingThread): ThreadReply | null {
   if (!eachMessageRead()) return null;
   const r = standingAsk(replies, before as never);
-  return r && askStands(r, before as never) && (!ofItem(r, before, after) || (items && r.askId !== before.reportAsk?.id)) ? r : null;
+  return r && askStands(r, before as never) && !ofItem(r, before, after) ? r : null;
 }
 
 /** The write says the question is void, on a card that stays open: a new `outdated` line, on one that leaves him. */
