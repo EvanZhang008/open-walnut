@@ -55,7 +55,8 @@ import { killBypassRefusal } from './host-exec-kill.js'
 
 export { redact }
 import { GRANT_ID_RE, assertStillGranted, grantFor, isOwnHost, pinnedGrant } from './host-exec-grant.js'
-import { HostExecError, callRanOut, callerOf, hostAwayError, hostLostError, hostName, normHost, targetHost, type Caller } from './host-exec-target.js'
+import { isDaemonDrainRefusal, markNeverTaken, neverTaken } from '../../providers/daemon-drain-resend.js'
+import { HostExecError, callRanOut, callerOf, hostAwayError, hostLostError, hostName, normHost, sayHostUpdating, targetHost, type Caller } from './host-exec-target.js'
 import { needCapability } from '../../providers/daemon-capability-need.js'
 import { getReconnectCause } from '../../providers/daemon-reconnect-cause.js'
 import { clause } from '../../utils/format.js'
@@ -190,8 +191,17 @@ export async function dialDaemon(host: string, within = DIAL_MS, capability = 'h
 /** What dial gives: the daemon link, or a host's door (door-daemon-link.ts DoorDaemonLink). */
 export type HostLink = DaemonConnection | DoorDaemonLink
 
-/** `door`: the host's door while its daemon link is down (linkOrDoor's first choice), tried before any wait. */
+/** dialOnce until the link is up or the time is out. Nothing is sent before it returns, so a host away for its update says so (sayHostUpdating). */
 async function dialOn<T extends HostLink>(open: (host: string) => Promise<T>, host: string, within: number, capability: string, what: string, door?: (host: string) => Promise<T | null>, waitBackMs = 0): Promise<T> {
+  try {
+    return await dialWaiting(open, host, within, capability, what, door, waitBackMs)
+  } catch (err) {
+    throw await sayHostUpdating(err, host)
+  }
+}
+
+/** `door`: the host's door while its daemon link is down (linkOrDoor's first choice), tried before any wait. */
+async function dialWaiting<T extends HostLink>(open: (host: string) => Promise<T>, host: string, within: number, capability: string, what: string, door?: (host: string) => Promise<T | null>, waitBackMs = 0): Promise<T> {
   // Awake time, as dialOnce's own timer counts it (lib/awake-deadline.ts): a dial that spans a sleep
   // still has its time after the wake.
   const mark = armAwake()
@@ -306,6 +316,7 @@ async function dialOnce<T extends HostLink>(open: (host: string) => Promise<T>, 
  */
 async function nothingSent(err: unknown, host: string): Promise<HostExecError | null> {
   if (err instanceof DoorDaemonRefusal) return new HostExecError(`${clause(err.message)}. Nothing was sent to ${await hostName(host)}.`, 503, 'not_permitted', { nothingSent: true })
+  if (neverTaken(err)) return await sayHostUpdating(hostAwayError(`Walnut cannot reach ${await hostName(host)} right now (${err instanceof Error ? err.message : String(err)}). Nothing ran there.`, { nothingSent: true }), host) as HostExecError
   if (requestNotSent(err)) return hostAwayError(`Walnut cannot reach ${await hostName(host)} right now (${err instanceof Error ? err.message : String(err)}). Nothing was sent there.`, { nothingSent: true })
   return null
 }
@@ -372,7 +383,13 @@ export function neverStartedOf(from: Record<string, unknown>): string | undefine
 export async function ask(conn: HostLink, host: string, cmd: string, params: Record<string, unknown>, timeoutMs: number): Promise<Record<string, unknown>> {
   const heard = heardMark(conn)
   try {
-    return await conn.send(cmd, params, timeoutMs) as Record<string, unknown>
+    const reply = await conn.send(cmd, params, timeoutMs) as Record<string, unknown>
+    // Its old Walnut server still drains for the update and the call's time is out: the host is away.
+    if (isDaemonDrainRefusal(reply)) {
+      const away = new Error(String(reply.error ?? 'the Walnut server there is shutting down'))
+      throw neverTaken(reply) ? markNeverTaken(away) : away
+    }
+    return reply
   } catch (err) {
     throw (await nothingSent(err, host)) ?? hostLostError(await hostName(host), err, { linked: heardSince(conn, heard) })
   }

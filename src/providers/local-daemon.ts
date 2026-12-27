@@ -490,7 +490,7 @@ export class LocalDaemon {
         // service left there before the host went back to two processes (daemon-service-handover.ts).
         const handed = this.service && env.WALNUT_DAEMON_STATE_DIR ? await pendingHandoverRegistryFile(env.WALNUT_DAEMON_STATE_DIR) : null
         const registryFile = handed ?? this.registryFileOf(env)
-        const need = await foldPrewarmNeed(registryFile)
+        const need = await foldPrewarmNeed(registryFile, { sameBuild: true })
         if (!need.need) return { registryFile, skipped: need.why }
         const target = inProcessRuntimeTarget()
         // Bounded (fold-prewarm.ts): the child stops at its own deadline, 20 s before the bound,

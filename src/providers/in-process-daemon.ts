@@ -15,6 +15,7 @@ import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import type { DaemonRuntime, DaemonRuntimeOptions } from './daemon-runtime-types.js'
 import { createHostRuntime } from './host-runtime-core.js'
+import { bootPathOf, type BootPath } from './boot-path-memory.js'
 import { spawn } from '../lib/spawn-off-thread.js'
 import { IN_PROCESS_DAEMON_URL, type InProcessConnect } from './in-process-daemon-socket.js'
 import { decideLauncherEnd } from './launcher-leaving.js'
@@ -229,7 +230,10 @@ export function startInProcessDaemon(opts: { dir: string; env: NodeJS.ProcessEnv
   if (!starting) startingDir = opts.dir
   starting ??= (async (): Promise<InProcessStart> => {
     // The login shell is asked while the runtime's module loads (askBootPath).
+    // A host's service starts with the PATH its last start got, the shell asked beside it (boot-path-memory.ts).
+    const stateDir = opts.service ? opts.env.WALNUT_DAEMON_STATE_DIR : undefined
     const bootPath = askBootPath(opts.env)
+    const startPath: BootPath = stateDir ? bootPathOf(stateDir, () => bootPath) : { now: bootPath }
     const { module: { createDaemonRuntime }, script } = await loadRuntimeModule()
     const service = opts.service
     const entry: Held = { runtime: null as unknown as DaemonRuntime, dir: opts.dir, ended: false, service: !!service, port: null, exitFlushes: [] }
@@ -241,7 +245,8 @@ export function startInProcessDaemon(opts: { dir: string; env: NodeJS.ProcessEnv
       ...(service ? { pidFile: true, serves: 'walnut-serve' as const, selfHome: service.home, launcherFacts, ...await ownFileBuild() } : {}),
       ...(service?.leads ? { leadsWalnut: service.leads } : {}),
       listen: false,
-      bootPath,
+      bootPath: startPath.now,
+      ...(startPath.later ? { bootPathLater: startPath.later } : {}),
       // Its lock banner names this server's data dir: a second server's refusal says which one runs (AnotherServiceError).
       serverHome: WALNUT_HOME,
       // The door stays open for everyone this server does not call directly (walnut-net, a

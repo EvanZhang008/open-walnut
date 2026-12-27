@@ -12,7 +12,7 @@
  * MACHINE SAFETY: the link, task and config are stand-ins; no socket or process. The grant module is
  * real for the read check (assertMayRead) and a stand-in for the rest. Files are under a temp home.
  */
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createMockConstants } from '../../helpers/mock-constants.js'
 
 vi.mock('../../../src/constants.js', () => createMockConstants('walnut-host-exec-resend'))
@@ -23,8 +23,10 @@ const stand = vi.hoisted(() => ({
   /** What the host answers an exec.read of the job id. `never_started`: no job, with why it never started as a field (host-exec-core.ts noJob). */
   read: 'running' as 'running' | 'unknown_job' | 'never_started' | 'unreachable',
   /** What the host answers exec.run. `exists_once`: that it has a job by the id, the first time it is asked; `exists`: every time. */
-  run: 'ok' as 'ok' | 'busy' | 'cwd_missing' | 'exists_once' | 'exists',
+  run: 'ok' as 'ok' | 'lost' | 'draining' | 'busy' | 'cwd_missing' | 'exists_once' | 'exists',
   runs: 0,
+  /** What resendThroughSwap marks on a refusal no earlier try of which was lost. */
+  untaken: <T extends object>(r: T): T => r,
   sent: [] as string[],
   /** The grant check that refuses: 'letter' (grantFor, a letter waits for the user), 'late' (the look right before the send), or none. */
   refuse: null as null | 'letter' | 'late',
@@ -50,6 +52,8 @@ vi.mock('../../../src/core/hosts/link.js', () => ({
         }
         if (cmd === 'exec.run' && (stand.run === 'exists' || (stand.run === 'exists_once' && ++stand.runs === 1))) return { ok: false, code: 'job_exists', error: 'exec.run failed: job already exists' }
         if (cmd === 'exec.run' && stand.run === 'cwd_missing') return { ok: false, code: 'cwd_missing', error: 'the kept directory is gone' }
+        if (cmd === 'exec.run' && stand.run === 'draining') return stand.untaken({ ok: false, error: 'internal daemon error handling exec.run: Daemon is shutting down; retry after reconnecting' })
+        if (cmd === 'exec.run' && stand.run === 'lost') throw new Error('link closed')
         if (cmd === 'exec.run' && stand.run === 'busy') return { ok: false, code: 'busy', error: 'the host runs too many commands' }
         return { ok: true, running: false, exitCode: 0, output: '' }
       },
@@ -87,6 +91,8 @@ vi.mock('../../../src/core/hosts/host-exec-grant.js', async () => {
 })
 
 import { execOnHost, HostExecError, hostExecSlotsForTest, resetHostExecForTest } from '../../../src/core/hosts/host-exec.js'
+import { markNeverTaken } from '../../../src/providers/daemon-drain-resend.js'
+import { setPooledConnectionForTest } from '../../../src/providers/daemon-connection.js'
 import { resetSentIdsForTest, sentIdOf } from '../../../src/core/hosts/host-exec-sent-ids.js'
 import { refusedBeforeSend, withHeldJobLineIfRefused } from '../../../src/core/hosts/host-exec-resend.js'
 
@@ -284,5 +290,35 @@ describe('withHeldJobLineIfRefused', () => {
     expect(refusedBeforeSend(new HostExecError('bad', 400, 'bad_request'))).toBe(false)
     expect(withHeldJobLineIfRefused(started, 'hx-a', 'macbox').message).toBe('lost')
     expect(withHeldJobLineIfRefused(refusal(), 'hx-a', 'macbox').message).toContain('job_id hx-a')
+  })
+})
+
+describe('a run whose host is away for its own update', () => {
+  const link = (hostUpdating: boolean) => setPooledConnectionForTest('macbox', { hostUpdating, connected: false } as never)
+  afterEach(() => setPooledConnectionForTest('macbox', null))
+
+  it('says it may be asked again when nothing of it was taken, and never when it may have started', async () => {
+    link(true)
+    stand.run = 'lost'
+    const maybe = await failure(call(newId()))
+    expect(maybe).toMatchObject({ status: 503, code: 'host_offline', data: { mayHaveStarted: true } })
+    expect(maybe!.data.hostUpdating).toBeUndefined()
+    // Its old Walnut server refused every try until the call's time was out: the same id runs when asked again.
+    stand.run = 'draining'
+    // An earlier try was lost on its way: it may have started, whatever the last refusal says.
+    expect((await failure(call(newId())))!.data).toMatchObject({ mayHaveStarted: true })
+    stand.untaken = markNeverTaken
+    const id = newId()
+    expect(await failure(call(id))).toMatchObject({ status: 503, code: 'host_offline', data: { hostUpdating: true, nothingSent: true } })
+    stand.run = 'ok'
+    expect(await call(id)).toMatchObject({ exitCode: 0 })
+    stand.linkDown = true
+    expect(await failure(execOnHost({ host: 'macbox', command: 'sleep 5' } as never, 's-resend'))).toMatchObject({ code: 'host_offline', data: { hostUpdating: true } })
+  })
+
+  it('a host away for any other reason is answered as before', async () => {
+    link(false)
+    stand.run = 'lost'
+    expect((await failure(call(newId())))!.data.hostUpdating).toBeUndefined()
   })
 })

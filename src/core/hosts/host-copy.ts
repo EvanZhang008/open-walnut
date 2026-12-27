@@ -60,6 +60,12 @@ const REPLY_MARGIN_MS = 1_000
 /** Under the 4 MB part limit, and one frame the paced bulk link carries before a daemon's keepalive runs out. */
 const CHUNK_BYTES = MAX_UPLOAD_FRAME_BYTES
 const CLEANUP_MS = 5_000
+/**
+ * How long a copy waits for a side whose link is on its way back (its Walnut server's own update takes
+ * 2 to 20 s), before it starts and between any two parts. 2026-12-27 14:46Z: a copy that began 5 s into
+ * a dev host's update answered 503 after 92 ms; the host was back 6 s later.
+ */
+const COPY_LINK_WAIT_MS = 90_000
 /** The final part: the receiver hashes and syncs the whole file before it answers. */
 const FINAL_PART_BASE_MS = 60_000
 const FINAL_PART_BYTES_PER_S = 25 * 1024 * 1024
@@ -329,6 +335,14 @@ async function dropStaging(job: CopyJob): Promise<'removed' | 'left'> {
   }
 }
 
+/** runCopy, waiting out a link that drops under it or is on its way back; a side away for good answers as ever. */
+async function runCopyThroughDrops(job: CopyJob, mine: { from: boolean; to: boolean }, grantIds: Map<string, string>): Promise<void> {
+  const { linkComesBack } = await import('./dial-wait.js')
+  const { withLinkWait } = await import('../transfer/link-wait.js')
+  const back = await Promise.all([job.fromHost, job.toHost].map((h) => h === LOCAL || linkComesBack(h).catch(() => false)))
+  return back.every(Boolean) ? withLinkWait(COPY_LINK_WAIT_MS, () => runCopy(job, mine, grantIds)) : runCopy(job, mine, grantIds)
+}
+
 /** The copy itself, as a job: read both ends, refuse what it cannot copy, hold the target, relay, record the answer. */
 async function runCopy(job: CopyJob, mine: { from: boolean; to: boolean }, grantIds: Map<string, string>): Promise<void> {
   const grants = await import('./exec-grants.js')
@@ -547,7 +561,7 @@ export async function copyBetweenHosts(input: CopyParams, callerSid: string | un
     jobs.set(job.id, job)
     // `mine` only words the hints (your own Bash or host_exec); the grants are grantIds, read again
     // before anything is sent, so one revoked while this call waited for its place copies nothing.
-    job.done = runCopy(job, { from: fromHost === def, to: toHost === def }, grantIds)
+    job.done = runCopyThroughDrops(job, { from: fromHost === def, to: toHost === def }, grantIds)
     void import('./exec-grants.js').then((g) => { for (const id of grantIds.values()) void g.noteRun(id, preview) }).catch(() => {})
     return job
   }

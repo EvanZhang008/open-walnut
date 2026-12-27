@@ -1424,6 +1424,8 @@ export const API_CODE_FAULT: Readonly<Record<string, MachineFaultKind>> = {
   // The server's own stop (a deploy) cut a host call short (src/core/hosts/host-exec-target.ts).
   server_restarting: 'server_away',
   host_reconnecting: 'host_offline',
+  // A host call's own words for a host away or lost under it (src/core/hosts/host-exec-target.ts).
+  host_offline: 'host_offline',
   host_no_answer: 'host_offline',
   bridge_offline: 'host_offline',
   bridge_unconfirmed: 'host_offline',

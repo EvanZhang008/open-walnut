@@ -20,7 +20,7 @@ import {
   DaemonConnection, cancelReconnectBackoff, clearDaemonFailureCache, getDaemonConnectState, getDaemonConnection, setPooledConnectionForTest,
 } from '../../src/providers/daemon-connection.js'
 import {
-  AFTER_SIGNAL_MAX_DELAY_MS, WAKE_GRACE_MS, clearReconnectCause, decideReconnectStep, noteHostSignal, resetHostSignalForTest,
+  AFTER_SIGNAL_MAX_DELAY_MS, UPDATE_REDIAL_FOR_MS, UPDATE_REDIAL_MS, WAKE_GRACE_MS, clearReconnectCause, decideReconnectStep, noteHostSignal, resetHostSignalForTest,
 } from '../../src/providers/daemon-reconnect-cause.js'
 import { linkBackStep } from '../../src/core/hosts/dial-wait.js'
 import { credentialRetryDelayMs } from '../../src/core/sessions/host-connect-hint.js'
@@ -34,6 +34,14 @@ describe('decideReconnectStep', () => {
     for (const kind of ['auth', 'host_key', 'dns']) {
       expect(decideReconnectStep({ ...base, kind })).toEqual({ standing: true, credentialWait: false, nextDelayMs: SLOW, retryAt: T0 + SLOW })
     }
+  })
+  it('a host away for its own update is dialled at a flat short step, for as long as an update takes', () => {
+    for (const delayMs of [500, 2_000, 8_000]) {
+      expect(decideReconnectStep({ ...base, kind: 'unreachable', delayMs, updating: true, downAwakeMs: 10_000 })).toEqual({ standing: false, credentialWait: false, nextDelayMs: UPDATE_REDIAL_MS })
+    }
+    // Longer than an update takes: a host away as any other. A cause only a person fixes stands either way.
+    expect(decideReconnectStep({ ...base, kind: 'unreachable', delayMs: 8_000, updating: true, downAwakeMs: UPDATE_REDIAL_FOR_MS }).nextDelayMs).toBe(16_000)
+    expect(decideReconnectStep({ ...base, kind: 'host_key', updating: true, downAwakeMs: 10_000 }).nextDelayMs).toBe(SLOW)
   })
   it('credential kinds follow the credential schedule', () => {
     expect(decideReconnectStep({ ...base, kind: 'cert_expired', credentialAttempt: 2 })).toEqual({ standing: true, credentialWait: true, nextDelayMs: 5 * 60_000, retryAt: T0 + 5 * 60_000 })

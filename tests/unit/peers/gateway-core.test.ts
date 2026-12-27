@@ -333,6 +333,8 @@ describe('a call\'s time budget and resends', () => {
 // run took 2 s. A busy refusal ran nothing, so the host's gateway asks again while the call has time.
 import {
   busyRelayAgainMs,
+  gatewayApiAnswerOf,
+  hostUpdateAgainMs,
   busyRelayMinLeftMs,
   isBusyAgainOp,
   isBusyRefusal,
@@ -379,3 +381,18 @@ describe('a busy host_exec is asked again', () => {
     expect(busyRelayAgainMs('host_exec', 'Walnut API error (host_offline): x', 90_000, 5_000, hub)).toBeNull();
   });
 });
+
+describe('a call whose host is away for its own update (hostUpdateAgainMs)', () => {
+  const hub = 20_000
+  const api = { status: 503, code: 'host_offline', hostUpdating: true as const }
+  it('goes again only on the server\'s word that it may, while the caller waits for a whole relay more', () => {
+    expect(hostUpdateAgainMs('tools.call', api, 90_000, 12_000, hub)).toBe(GATEWAY_BUSY_AGAIN_MS)
+    expect(hostUpdateAgainMs('tools.call', { status: 503, code: 'host_offline' }, 90_000, 12_000, hub)).toBeNull()
+    expect(hostUpdateAgainMs('tools.call', undefined, 90_000, 12_000, hub)).toBeNull()
+    expect(hostUpdateAgainMs('tools.call', api, 30_000, 12_000, hub)).toBeNull()
+  })
+  it('the word crosses the relay as the literal true only', () => {
+    expect(gatewayApiAnswerOf(api)).toEqual(api)
+    expect(gatewayApiAnswerOf({ status: 503, code: 'host_offline', hostUpdating: 'yes' })).toEqual({ status: 503, code: 'host_offline' })
+  })
+})

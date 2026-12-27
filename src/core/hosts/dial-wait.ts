@@ -71,6 +71,16 @@ export async function readLinkBack(host: string): Promise<LinkBack | null> {
   }
 }
 
+/**
+ * `host`'s link is up, or dropped so lately, with no standing cause, that its loop brings it back: work
+ * with time of its own (a copy) waits for it. False for a host away for longer, or never reached: it is
+ * dialled, and answered, as ever.
+ */
+export async function linkComesBack(host: string): Promise<boolean> {
+  const s = await readLinkBack(host)
+  return !!s && (s.connected || (s.everConnected && !s.standing && s.downSince !== null && s.downAwakeMs < LINK_BACK_WINDOW_MS))
+}
+
 /** The dial's next step now, read from the pool. */
 export async function dialLinkBackStep(host: string, leftMs: number): Promise<LinkBackStep> {
   return linkBackStep(await readLinkBack(host), { now: Date.now(), leftMs })

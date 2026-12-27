@@ -577,6 +577,8 @@ while :; do
   fi
   # fd 9 closed: a sleep that outlives a killed launcher must not hold its lock. l_follow first: the
   # rest of this tick is measured here, and the next tick's first l_follow measures only the sleep.
-  l_follow; sleep "$K_TICK" 9>&-
+  # A switch is asked for: the running version goes in a moment, and the next one starts as soon as it may.
+  l_nap=$K_TICK; if [ -f "$L/request" ]; then l_nap=0.5; l_alive "$c_pid" || l_nap=0.1; fi
+  l_follow; sleep "$l_nap" 9>&-
 done
 `.split('\n').slice(1, -1)

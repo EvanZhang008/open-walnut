@@ -431,6 +431,19 @@ export function busyRelayAgainMs(opName: unknown, errorText: unknown, deadline: 
   return left >= busyRelayMinLeftMs(hubTimeoutMs) ? GATEWAY_BUSY_AGAIN_MS : null;
 }
 
+/**
+ * How long to wait before a relayed call the server answered `hostUpdating` goes again as a NEW
+ * relay, or null to hand the answer back. The server waits for the host within one relay's answer
+ * time (about 12 s of 20); a caller on a host mostly waits longer (the CLI 90 s), and the host's
+ * new Walnut server is up within that. 2026-12-27 14:46Z: ten calls to a dev host ended 503 in the
+ * 11 s it took to come back from its own update, seven of them after exactly 12 s.
+ */
+export function hostUpdateAgainMs(capability: string, api: GatewayApiAnswer | undefined, deadline: number, now: number, hubTimeoutMs: number): number | null {
+  if (capability !== 'tools.call' || api?.hostUpdating !== true) return null;
+  const left = deadline - (now + GATEWAY_BUSY_AGAIN_MS);
+  return left >= busyRelayMinLeftMs(hubTimeoutMs) ? GATEWAY_BUSY_AGAIN_MS : null;
+}
+
 /** What a busy call asked again must still have of its time when it goes. */
 export function busyRelayMinLeftMs(hubTimeoutMs: number): number {
   return Math.max(GATEWAY_MIN_RELAY_MS, hubTimeoutMs);
@@ -502,7 +515,15 @@ export function gatewayReadOnlyOf(raw: unknown): { readOnly: true } | Record<str
 }
 
 /** The HTTP answer of Walnut's API to a relayed op that failed. */
-export interface GatewayApiAnswer { status: number; code?: string }
+export interface GatewayApiAnswer {
+  status: number; code?: string;
+  /**
+   * The host the call needs is being updated right now and is back within seconds, and the server
+   * says the call may go again as it is: nothing of it ran, or running it again changes nothing
+   * (core/hosts/host-exec-target.ts). Older servers and gateways leave it out.
+   */
+  hostUpdating?: true;
+}
 
 /**
  * The error fields of a server's `gateway-result` for a relayed call that failed, built in one place
@@ -520,7 +541,7 @@ export function gatewayApiAnswerOf(raw: unknown): GatewayApiAnswer | undefined {
   const r = raw as { status?: unknown; code?: unknown };
   if (typeof r.status !== 'number' || !Number.isInteger(r.status) || r.status < 100 || r.status > 599) return undefined;
   const code = typeof r.code === 'string' && /^[a-z][a-z0-9_]{0,63}$/.test(r.code) ? r.code : undefined;
-  return { status: r.status, ...(code ? { code } : {}) };
+  return { status: r.status, ...(code ? { code } : {}), ...((r as { hostUpdating?: unknown }).hostUpdating === true ? { hostUpdating: true } : {}) };
 }
 
 /** One request line on the unix socket (walnut CLI → daemon). */

@@ -17,6 +17,7 @@ import {
   HOST_WAIT_MAX_MS, LIST_MS, REPLY_MARGIN_MS, ask, budgetLeft, callerOf, daemonError, dial, grantFor, HostExecError, hostName, jobAnswer, neverStartedOf, readJob, redact, targetHost,
   type Caller,
 } from './host-exec.js'
+import { sayHostUpdating } from './host-exec-target.js'
 import { mayTendRuns } from './host-exec-grant.js'
 import { otherTasksRun, release, running, sendUnderWay } from './host-exec-slots.js'
 import { noteFinalAnswer } from './repeat-answers.js'
@@ -177,11 +178,12 @@ export async function readHostJob(params: { host: string; job_id: string; offset
   notOthersRun(String(params.job_id), caller)
   // One caller read of a job the host does not hold is one record for the stale-read watch, however
   // often the hold looked again (host-exec-stale-reads.ts).
-  const noteGoneJob = (err: unknown): never => {
+  // A read changes nothing: one whose host went away for its update may be asked again (sayHostUpdating).
+  const readFailed = async (err: unknown): Promise<never> => {
     if (err instanceof HostExecError && err.code === 'unknown_job') noteJobRead({ sid: caller.sid, taskId: caller.taskId, host, jobId: String(params.job_id), state: 'gone' })
-    throw err
+    throw await sayHostUpdating(err, host)
   }
-  return finalIfUnknown(caller, host, String(params.job_id), () => readOnceKnown(params, caller, callerSid, host, waitFor, t0).catch(noteGoneJob))
+  return finalIfUnknown(caller, host, String(params.job_id), () => readOnceKnown(params, caller, callerSid, host, waitFor, t0).catch(readFailed))
 }
 
 /** How often a read that waits looks again for a job the host does not hold yet, and for how long at most. */

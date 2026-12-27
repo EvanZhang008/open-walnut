@@ -11,7 +11,9 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { FOLD_PREWARM_MIN_BYTES, foldPrewarmNeed, prewarmCommand, runFoldPrewarm } from '../../src/providers/fold-prewarm.js'
+import { createHash } from 'node:crypto'
+import { createFoldCheckpoint } from '../../src/providers/fold-checkpoint-core.js'
+import { FOLD_PREWARM_LEFT_BYTES, FOLD_PREWARM_MIN_BYTES, foldPrewarmNeed, prewarmCommand, runFoldPrewarm } from '../../src/providers/fold-prewarm.js'
 import { FOLD_PREWARM_REGISTRY_ENV, programRegistryFile } from '../../src/providers/session-registry-path.js'
 import { guardedPath } from '../setup/exec-guard-core.js'
 
@@ -44,6 +46,27 @@ describe('foldPrewarmNeed', () => {
     expect(await foldPrewarmNeed(file())).toEqual({ need: false, why: 'no-large-stream' })
     registry({ a: { jsonlPath: small }, b: { jsonlPath: big } })
     expect(await foldPrewarmNeed(file())).toEqual({ need: true, sessions: 2 })
+  })
+
+  it('a start of the same build whose folds are nearly all saved needs none; one with much left, or another build, does', async () => {
+    const big = path.join(dir, 'big.jsonl')
+    fs.writeFileSync(big, '')
+    fs.truncateSync(big, FOLD_PREWARM_LEFT_BYTES * 2)
+    registry({ a: { jsonlPath: big } })
+    expect(await foldPrewarmNeed(file(), { sameBuild: true })).toEqual({ need: true, sessions: 1 })
+    // Saved by the real writer, as the stopping server saves it.
+    const ck = createFoldCheckpoint({ fs, createHash, pid: process.pid } as never)
+    expect(ck.write(big, { v: FOLD_PREWARM_LEFT_BYTES * 2 }, null)).toBe(true)
+    expect(await foldPrewarmNeed(file(), { sameBuild: true })).toEqual({ need: false, why: 'checkpoints-fresh' })
+    expect(await foldPrewarmNeed(file())).toEqual({ need: true, sessions: 1 })
+    // More than the start folds itself in a moment came after it; the prepared one reaches further, so little is left.
+    fs.truncateSync(big, FOLD_PREWARM_LEFT_BYTES * 3 + 1)
+    expect(await foldPrewarmNeed(file(), { sameBuild: true })).toEqual({ need: true, sessions: 1 })
+    expect(ck.write(big, { v: FOLD_PREWARM_LEFT_BYTES * 3 }, null, null, { next: true })).toBe(true)
+    expect(await foldPrewarmNeed(file(), { sameBuild: true })).toEqual({ need: false, why: 'checkpoints-fresh' })
+    // A checkpoint past the file's end is another file's, and one of another format is no checkpoint here.
+    fs.truncateSync(big, FOLD_PREWARM_LEFT_BYTES + FOLD_PREWARM_MIN_BYTES)
+    expect(await foldPrewarmNeed(file(), { sameBuild: true })).toEqual({ need: true, sessions: 1 })
   })
 
   it('no registry, a torn one, or one of the wrong shape needs nothing, and says which', async () => {

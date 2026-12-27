@@ -96,6 +96,14 @@ vi.mock('../../../src/core/hosts/exec-grants.js', () => ({
   noteRun: async () => {},
 }))
 
+/** Hosts whose link is up, or down and on its way back (dial-wait.ts reads the pool, which these stand-in hosts are not in). */
+const comingBack = vi.hoisted(() => new Set<string>())
+vi.mock('../../../src/core/hosts/dial-wait.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../../src/core/hosts/dial-wait.js')>()),
+  linkComesBack: async (host: string) => comingBack.has(host),
+}))
+
+import { __setLinkWaitPollForTesting } from '../../../src/core/transfer/link-wait.js'
 import { __setTransferConnectionResolverForTesting } from '../../../src/core/transfer/daemon-transfer-client.js'
 import {
   MAX_COPY_BYTES, copyBetweenHosts, copyFailure, copyResult, resetHostCopyForTest, setHostCopyTuningForTest,
@@ -129,6 +137,7 @@ beforeEach(() => {
   gate.refuse.clear()
   gate.asked.length = 0
   revoked.clear()
+  comingBack.clear()
   grantsLater.closed.clear()
   grantsLater.afterGrant = null
   systems.profiles.clear()
@@ -385,6 +394,33 @@ describe('host_copy', () => {
     const r = await refusal(copyBetweenHosts({ from: '~/growing.log', to_host: 'macbox', to: '~/growing.log' }, SID))
     expect(r).toMatchObject({ status: 409, code: 'source_changed' })
     expect(fs.existsSync(path.join(hosts.macbox!.home, 'growing.log'))).toBe(false)
+  })
+
+  it('a copy asked for while its receiver is away for an update waits for it and lands once', async () => {
+    put('devbox', 'src.tgz', 'the whole file')
+    const back = hosts.macbox!
+    hosts.macbox = null
+    // The sender's link is up; the receiver's dropped a moment ago.
+    for (const h of ['devbox', 'macbox']) comingBack.add(h)
+    __setLinkWaitPollForTesting(10)
+    try {
+      gate.budget = 3_000
+      const asked = copyBetweenHosts({ from: '~/src.tgz', to_host: 'macbox', to: '~/in.tgz' }, SID)
+      // Looked for and not there: the copy waits, and nothing is refused.
+      let looks = 0
+      __setTransferConnectionResolverForTesting(async (h) => {
+        if (h === 'macbox' && ++looks === 3) hosts.macbox = back
+        return hosts[h] ? [hosts[h]!.conn] : []
+      })
+      const first = await asked
+      const done = first.running ? await copyResult({ copy_id: String(first.copyId), wait_ms: 5_000 }, SID) : first
+      expect(done).toMatchObject({ running: false, bytes: 14 })
+      expect(looks).toBeGreaterThanOrEqual(3)
+      expect(fs.readFileSync(path.join(back.home, 'in.tgz'), 'utf8')).toBe('the whole file')
+      expect(writes('macbox')).toHaveLength(1)
+    } finally {
+      __setLinkWaitPollForTesting(null)
+    }
   })
 
   it('an offline or older receiver is named, and nothing moves', async () => {

@@ -36,6 +36,22 @@ export function hostAwayError(message: string, data: Record<string, unknown> = {
 }
 
 /**
+ * `err` as the answer of a call that may go again as it is (nothing of it reached the host, or it is
+ * the same done twice), when `host` is away for its own Walnut update: `hostUpdating: true` beside the
+ * code. The caller's side then asks again once the host is back, within its own time, instead of
+ * passing the 503 on (gateway-core.ts hostUpdateAgainMs, ops/restart-ride.ts). Never set on a call
+ * that may have changed something: that one is answered as it was.
+ */
+export async function sayHostUpdating(err: unknown, host: string): Promise<unknown> {
+  if (!(err instanceof HostExecError) || err.code !== 'host_offline' || err.data.hostUpdating === true) return err
+  const { peekDaemonConnection } = await import('../../providers/daemon-connection.js')
+  if (peekDaemonConnection(host)?.hostUpdating !== true) return err
+  err.data = { ...err.data, hostUpdating: true }
+  err.message += ` ${await hostName(host)} is updating its Walnut server and is back within seconds.`
+  return err
+}
+
+/**
  * A command sent to `host` that failed before its answer came: the link closed under it ("Walnut lost
  * <host>"), or the call's own timer ran out first (link-failure.ts `no-answer`), which says so. When
  * the caller also saw the link still up after it (`linked`), the host was slow, not lost:

@@ -264,6 +264,33 @@ describe.skipIf(!BUN)('a plain handover and the relays open at the server (bun)'
     expect(r.err).not.toMatch(/may have (run|started)/)
   }, 120_000)
 
+  it('a call whose host is away for its own update is asked again while its caller waits; one with no time left gets the answer', async () => {
+    const { d, proc, port } = await boot('updating')
+    const srv = await server(port, ['host_list'])
+    const away = (i: number) => rpc(srv.ws, {
+      cmd: 'gateway-result', relayId: srv.requests[i].relayId, error: 'Walnut API error (host_offline): Walnut cannot reach gpu-box right now', errorCode: 'internal',
+      api: { status: 503, code: 'host_offline', hostUpdating: true },
+    })
+    const call = cli(d, 'host_exec', JSON.stringify({ host: 'gpu-box', command: 'make' }), 30_000)
+    expect(await waitFor(() => srv.requests.length === 1)).toBe(true)
+    expect((await away(0)).ok).toBe(true)
+    // The same call, once more, as a new relay: its host is back and it runs there.
+    expect(await waitFor(() => srv.requests.length === 2)).toBe(true)
+    expect(srv.requests[1].relayId).not.toBe(srv.requests[0].relayId)
+    expect(srv.requests[1].payload).toEqual(srv.requests[0].payload)
+    expect((await rpc(srv.ws, { cmd: 'gateway-result', relayId: srv.requests[1].relayId, result: { exitCode: 0, stdout: 'made' } })).ok).toBe(true)
+    expect(await call.done).toMatchObject({ code: 0 })
+    // A caller about to give up hears it now: a second ask would answer nobody.
+    const short = cli(d, 'host_exec', JSON.stringify({ host: 'gpu-box', command: 'make' }), 15_000)
+    expect(await waitFor(() => srv.requests.length === 3)).toBe(true)
+    expect((await away(2)).ok).toBe(true)
+    expect((await short.done).code).not.toBe(0)
+    expect(srv.requests).toHaveLength(3)
+    srv.ws.close()
+    proc.kill('SIGTERM')
+    expect(await exits(proc)).toBe(true)
+  }, 120_000)
+
   it('a session start whose history is in remote storage fetches it inside the pause, and its start and the handover both go', async () => {
     const { d, proc, port } = await boot('history')
     const proj = path.join(d.home, '.claude', 'projects', '-work-marina')

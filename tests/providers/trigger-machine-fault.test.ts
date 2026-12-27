@@ -55,7 +55,7 @@ const PRODUCES: Record<MachineFaultKind, { answers?: GatewayResponse[]; records?
   host_offline: {
     answers: [
       fail('internal', { status: 503, code: 'host_reconnecting' }), fail('internal', { status: 504, code: 'host_no_answer' }),
-      fail('internal', { status: 503, code: 'bridge_offline' }),
+      fail('internal', { status: 503, code: 'bridge_offline' }), fail('internal', { status: 503, code: 'host_offline' }),
     ],
   },
   host_woke: {
@@ -115,6 +115,17 @@ describe('machine fault kinds (class guard)', () => {
     expect(hostShellFailure(control({ signal: 'SIGKILL' }))).toBeNull()
     // Slow is not broken: a loaded host may need more than the control's limit.
     expect(hostShellFailure(control({ timedOut: true, signal: 'SIGKILL' }))).toBeNull()
+  })
+
+  it('every 503 code that says another machine is away is a fault of the machine, or listed as the route\'s own', async () => {
+    // 2026-12-27: host_exec's own code (host_offline) was missing, so a check whose host was mid-update woke its owner as a broken script.
+    const { HOST_AWAY_CODES } = await import('../../src/web/middleware/host-unreachable-answer.js')
+    const OWN: Record<string, string> = {
+      primary_unavailable: 'a letter\'s answer whose Mac is away: a person\'s step, no check answers one',
+      primary_only: 'this server never does it, whoever is up', leader_only: 'this server never does it, whoever is up',
+      vault_not_here: 'the notes are not on this machine', not_here: 'the thing is not on this machine',
+    }
+    expect([...HOST_AWAY_CODES].filter((c) => apiAnswerFault(503, c) === null).sort()).toEqual(Object.keys(OWN).sort())
   })
 
   it('every mapping names a known kind', () => {

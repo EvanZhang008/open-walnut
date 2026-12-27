@@ -204,6 +204,7 @@ import {
   lateRefusalOfEarlierAttempt,
   relayWaitsOutServerStop,
   busyRelayAgainMs,
+  hostUpdateAgainMs,
   busyRelayMinLeftMs,
   helloReadOps,
   EXTERNAL_CALLER_SID,
@@ -885,6 +886,10 @@ const bootPath = askedPath ?? hostRuntime.computeDaemonPath()
 // WALNUT_PS_PROGRAM (the leader-switch rehearsal on a Mac, src/utils/ps-program.ts): its folder first, so this runtime's bare
 // `ps` runs the rehearsal root's ps (the ps broker's client) and not the setuid /bin/ps its sandbox refuses.
 daemonEnv.PATH = psFolderFirst(withInstallHomeBin(bootPath.path, daemonEnv), daemonEnv)
+// Started with the last start's PATH: the login shell's answer of now, for everything started from here on.
+void options.bootPathLater?.then((answer) => {
+  if (answer && answer.path !== bootPath.path) daemonEnv.PATH = psFolderFirst(withInstallHomeBin(answer.path, daemonEnv), daemonEnv)
+}, () => {})
 const INSTALL_HOME_BIN = installHomeBin(daemonEnv)
 // A setting of ours an earlier Walnut put here: a session with it cannot push (checkout-share.ts).
 dropCheckoutShareEnv(daemonEnv)
@@ -5647,9 +5652,11 @@ function cmdGatewayResult(ws: ServerWebSocket<WsData>, id: number, cmd: Record<s
       const ra = (detail as { retryAfterMs?: unknown } | null)?.retryAfterMs
       if (typeof ra === 'number') errObj.error.retryAfterMs = ra
     }
-    // Refused for want of a slot, so nothing ran: asked again while the call has time.
+    // Refused for want of a slot, or its host is mid-update: nothing ran twice, asked again while the call has time.
     const call = pending.call
-    const again = call ? busyRelayAgainMs(call.capability === 'tools.call' ? call.payload.name : undefined, error, call.deadline, Date.now(), gatewayHubTimeoutMs()) : null
+    const again = !call ? null
+      : busyRelayAgainMs(call.capability === 'tools.call' ? call.payload.name : undefined, error, call.deadline, Date.now(), gatewayHubTimeoutMs())
+        ?? hostUpdateAgainMs(call.capability, api, call.deadline, Date.now(), gatewayHubTimeoutMs())
     if (call && again !== null) busyAskAgain(relayId as number, call, pending.respond, errObj, again)
     else pending.respond(errObj)
   }
@@ -5693,9 +5700,11 @@ function heldCatalogAskAgain(relayId: number, call: GatewayRelayCall, payload: R
  * (nothing of it is at a server). With no server when it is due, it waits for one while a relay
  * would still have its whole hub timeout; else the refusal is the answer. A caller that left
  * (its `walnut` was stopped) is not asked for again: nobody would read the run.
+ * A call whose host is mid-update (hostUpdateAgainMs) goes the same way.
  */
 function busyAskAgain(relayId: number, call: GatewayRelayCall, respond: (resp: GatewayResponse) => void, refusal: GatewayResponse, inMs: number): void {
   const attempt = (call.busyAgain ?? 0) + 1
+  const why = !refusal.ok && refusal.error.api?.hostUpdating ? 'host updating' : 'busy'
   // waitForPrimary drops it when its caller left.
   const saysLeft = () => logMsg('info', 'gateway: busy call not asked again, its caller left', { relayId, callerSid: call.callerSid, op: call.payload.name, attempt })
   // Only ever run by waitForPrimary, whose own go() answers `stopping` once the daemon pauses or stops.
@@ -5707,7 +5716,7 @@ function busyAskAgain(relayId: number, call: GatewayRelayCall, respond: (resp: G
       return respond(refusal)
     }
     const next = ++gatewayRelayCounter
-    logMsg('info', 'gateway: host_exec waits for a slot; asking again', {
+    logMsg('info', why === 'busy' ? 'gateway: host_exec waits for a slot; asking again' : 'gateway: the host a call needs is being updated; asking again', {
       relayId, next, callerSid: call.callerSid, op: call.payload.name, attempt, leftMs: call.deadline - Date.now(),
     })
     gatewayRelayPending.set(next, {
@@ -7752,6 +7761,14 @@ let listeningServer: { stop(closeActive?: boolean): void } | null = null
 let stopStarted: (() => Promise<number>) | null = null
 
 async function startDaemon(): Promise<{ kind: 'started'; port: number } | { kind: 'existing'; port: string }> {
+  // Where a start's time goes (process age and CPU used, ms, at each step): the host reads as away until
+  // the last of them, at each of its updates (2026-12-27: 4 s and 2 s of a dev host's 9 s had no line to say on what).
+  const bootSteps: Record<string, string> = {}
+  const bootStep = (name: string): void => {
+    const cpu = process.cpuUsage()
+    bootSteps[name] = `${Math.round(process.uptime() * 1000)}/${Math.round((cpu.user + cpu.system) / 1000)}`
+  }
+  bootStep('begin')
   if (SERVICE_MODE && (!DAEMON_STATE_DIR || !path.isAbsolute(DAEMON_STATE_DIR))) {
     throw new Error('--service requires an absolute WALNUT_DAEMON_STATE_DIR')
   }
@@ -7836,6 +7853,7 @@ async function startDaemon(): Promise<{ kind: 'started'; port: number } | { kind
     return { kind: 'existing', port: String(lock.owner.wsPort) }
   }
   daemonInstanceLock = await withSharedDirLock(lock)
+  bootStep('lock')
   if (SERVICE_MODE) {
     fs.mkdirSync(DAEMON_STATE_DIR!, { recursive: true, mode: 0o700 })
     daemonBootId = await readCronBootId(process.platform, AbortSignal.timeout(5000), childUse)
@@ -7895,6 +7913,7 @@ async function startDaemon(): Promise<{ kind: 'started'; port: number } | { kind
   // (loadTriggersAtBoot asks for that pass and does not wait: it begins once this start has ended,
   // startEnded). A program runs them back to back, as it always did: it serves nothing until it
   // listens.
+  bootStep('owner')
   if (!LISTEN) await sharedLoopBudget.yieldTurn()
   loadDaemonHooksAtBoot()
   // Armed triggers survive a daemon restart on their own: the next
@@ -7974,6 +7993,7 @@ async function startDaemon(): Promise<{ kind: 'started'; port: number } | { kind
     // Process start to sessions ready: the new daemon's share of an upgrade swap.
     bootMs: Math.round(process.uptime() * 1000),
   })
+  bootStep('sessions')
   void keepOlderReleaseLink()
   // The leaders the last daemon had linked (leader-restart-hold.ts): marked once the sessions are
   // adopted, so a slow adoption does not use up the window, and still before the gateway socket and
@@ -8005,6 +8025,7 @@ async function startDaemon(): Promise<{ kind: 'started'; port: number } | { kind
     })
   }
 
+  bootStep('cron')
   // Supervision must exist before recovery can disable it, including stopped sessions.
   void usageBudget.recover().catch(error => logMsg('error', 'budget recovery failed', { error: String(error) }))
 
@@ -8091,8 +8112,10 @@ async function startDaemon(): Promise<{ kind: 'started'; port: number } | { kind
   if (DOOR) netSupervisor.start()
   // Hub forwards listen once the links they ride can come (hub-forward-v1).
   hubForwards.start()
+  bootStep('door')
   // daemon.pid names us now: the journal writes are ours (journal v2 migration), then the minute sweep.
   hostJournal.migrate()
+  bootStep('journal')
   // Agent gateway: second (unix-socket) listener + on-PATH `walnut` shim. Both
   // additive: failures log a warning and never abort daemon startup. Started after the
   // migration: no session's write is journaled ahead of the
@@ -8139,13 +8162,15 @@ async function startDaemon(): Promise<{ kind: 'started'; port: number } | { kind
   }
   hostVitals.start()
   if (LISTEN) options.onListening?.(port) // the process entry prints it for its parent
+  bootStep('started')
   logMsg('info', 'daemon started', {
     port,
+    bootSteps,
     pid: process.pid,
     startedAt: DAEMON_START_TS,
     // Where the user part of PATH came from: login-shell (clean env), rc
     // (fallback, inherited env) or none.
-    pathSource: bootPath.source,
+    pathSource: options.bootPathLater ? 'last start' : bootPath.source,
     // Retry policy is read from the env ONCE at boot, so log it here: this line
     // is the only way to answer "is this daemon actually retrying, and with what
     // budget?" without shell access to its environ.

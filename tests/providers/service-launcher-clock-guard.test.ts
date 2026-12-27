@@ -52,7 +52,7 @@ describe('the launcher judges elapsed time only on a clock read that noticed a s
   })
 
   it('the tick measures its last stretch before it sleeps, and the launcher\'s own waits take out only what they counted', () => {
-    expect(loop).toMatch(/^\s*l_follow; sleep "\$K_TICK" 9>&-$/m)
+    expect(loop).toMatch(/^\s*l_follow; sleep "\$l_nap" 9>&-$/m)
     expect(body(/^l_stop\(\) \{$/m, /^\}$/m)).toMatch(/l_reap; l_waited \$\(\(ls_n \/ 10\)\)\s*$/)
     expect(body(/^l_bounded\(\) \{$/m, /^\}$/m)).toMatch(/l_waited \$\(\(lt_n \/ 10\)\)\s*$/)
     expect(script).toMatch(/^l_waited\(\) \{ w_p=\$\(\(w_p \+ \$1\)\); \}$/m)

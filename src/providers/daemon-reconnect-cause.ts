@@ -46,7 +46,20 @@ export function isCredentialWaitKind(kind: string): boolean {
   return CREDENTIAL_KINDS.has(kind)
 }
 
+/**
+ * Between two reconnects while the host's Walnut server is being replaced: the machine is up and, where its
+ * walnut-net stays through the update, a dial is refused at once until the new server listens, so asking
+ * often costs next to nothing and each wait is time the host reads as away. (Where walnut-net starts anew
+ * with the server, one dial waits for it.) 2026-12-27 14:46Z: a dev host's new server listened at 17.1 s, and
+ * the backoff (2, 4 s) dialled next at 19.1.
+ */
+export const UPDATE_REDIAL_MS = 500
+/** For at most this much awake time down: an update takes seconds, and a host gone for longer backs off as any other. */
+export const UPDATE_REDIAL_FOR_MS = 90_000
+
 export interface ReconnectStepInput {
+  /** The host is away for its own update (DaemonConnection.hostUpdating). */
+  updating?: boolean
   kind: HostConnectErrorKind | string
   now: number
   /** The backoff delay that led to this failed attempt. */
@@ -85,6 +98,7 @@ export function decideReconnectStep(i: ReconnectStepInput): ReconnectStep {
   if (SLOW_PROBE_KINDS.has(i.kind) && !afterWake) {
     return { standing: true, credentialWait: false, nextDelayMs: i.standingDelayMs, retryAt: i.now + i.standingDelayMs }
   }
+  if (i.updating && (i.downAwakeMs ?? 0) < UPDATE_REDIAL_FOR_MS) return { standing: false, credentialWait: false, nextDelayMs: UPDATE_REDIAL_MS }
   const afterSignal = i.lastSignalAt > 0 && i.now - i.lastSignalAt < WAKE_GRACE_MS && (i.downAwakeMs ?? 0) < WAKE_GRACE_MS
   const max = afterSignal ? Math.min(i.maxDelayMs, AFTER_SIGNAL_MAX_DELAY_MS) : i.maxDelayMs
   return { standing: false, credentialWait: false, nextDelayMs: Math.min(Math.max(1, i.delayMs) * 2, max) }

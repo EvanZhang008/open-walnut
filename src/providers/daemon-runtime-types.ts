@@ -50,6 +50,8 @@ export interface DaemonRuntimeOptions {
    * Absent or null: the runtime asks its login shell itself, at once, as a daemon program does.
    */
   bootPath?: Promise<DaemonPath | null>
+  /** With a `bootPath` remembered from the last start: the login shell's own answer, which replaces it once it comes (boot-path-memory.ts). */
+  bootPathLater?: Promise<DaemonPath | null>
   /**
    * With listen false: daemon.pid names this process. Only a host's one service, which a leader
    * finds by its command line; a server on the leader's own machine never writes one.

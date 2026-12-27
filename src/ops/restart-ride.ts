@@ -50,11 +50,19 @@ export function restartingAnswer(r: OpOutcome): boolean {
 }
 
 /**
+ * The host the call needs is away for its own Walnut update and back within seconds, and the server
+ * says this same call may go again (host-exec-target.ts sayHostUpdating), a write included.
+ */
+export function hostUpdatingAnswer(r: OpOutcome): boolean {
+  return !r.ok && r.hostUpdating === true
+}
+
+/**
  * While the next server comes up: the stopping one says so again, nothing listens yet, or the
  * stopping one closed the connection under the call. Only asked once a server said it restarts.
  */
 function notBackYet(r: OpOutcome): boolean {
-  return !r.ok && (restartingAnswer(r) || r.unreachable === true || (r.lost === true && r.result === undefined))
+  return !r.ok && (restartingAnswer(r) || hostUpdatingAnswer(r) || r.unreachable === true || (r.lost === true && r.result === undefined))
 }
 
 export { argsWithWaitLeft, defaultWaitMs } from './wait-args.js'
@@ -132,6 +140,9 @@ function sayToTerminal(line: string): void {
  * (lib/wait-through-restart.ts). Ends with the next server's answer, or with the newest
  * answer when no server answered within the ride.
  *
+ * A call whose host is away for its own update goes again the same way, a write included, when the
+ * server says it may (hostUpdatingAnswer).
+ *
  * Never inside a trigger check (WALNUT_CHECK_TOKEN): its own limit (30 s by default) would end the
  * check before the ride, and "check timed out" would count against it at every deploy, where the
  * restart answer at once reads as the server away (trigger-check-core.ts, server_away).
@@ -153,18 +164,22 @@ export async function executeOpRidingRestart(
   if (!first.ok && first.lost && first.result === undefined && !restartingAnswer(first) && !check) {
     first = (await resendLostCall(name, args, options, deps, awakeAt, execute)) ?? first
   }
-  if (!restartingAnswer(first) || !ridesServerRestart(op)) return first
+  const updating = hostUpdatingAnswer(first)
+  if (!updating && !(restartingAnswer(first) && ridesServerRestart(op))) return first
   if (check) return first
   const defaultMs = defaultWaitMs(op, args)
   const deadline = now() + (deps.rideMs ?? RESTART_READ_RIDE_MS)
   const away = waitThroughRestart({ who: `walnut ${name}`, say: deps.say ?? sayToTerminal, deadline, now, ...(deps.sleep ? { sleep: deps.sleep } : {}) })
   let newest = first
   while (now() < deadline) {
-    await away.lost('the Walnut server is restarting')
+    await away.lost(updating ? 'the host is updating its Walnut server' : 'the Walnut server is restarting')
     if (now() >= deadline) break
     // The same call id: a read runs again freely (executor.ts), and op_result still names it.
-    newest = await execute(name, argsWithWaitLeft(args, now() - startedAt, defaultMs), options)
-    if (!notBackYet(newest)) return newest
+    // A write goes as it went.
+    newest = await execute(name, op?.tags.readonly === true ? argsWithWaitLeft(args, now() - startedAt, defaultMs) : args, options)
+    // A read goes on through every way a server is away. A write only while nothing of it was taken: this
+    // copy may have reached the host once its answer was lost, or a stopping server cut it.
+    if (op?.tags.readonly === true ? !notBackYet(newest) : !(hostUpdatingAnswer(newest) || (!newest.ok && newest.unreachable === true && !newest.lost))) return newest
   }
   return newest
 }

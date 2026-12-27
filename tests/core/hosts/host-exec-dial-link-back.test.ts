@@ -37,6 +37,8 @@ import { DoorDaemonLink } from '../../../src/core/hosts/door-daemon-link.js'
 import { dial, type HostExecError } from '../../../src/core/hosts/host-exec.js'
 import { __resetSleepLedgerForTest } from '../../../src/lib/sleep-ledger.js'
 import { resetLinkTargetsForTest } from '../../../src/core/hosts/link.js'
+import { clearDaemonSwap, expectDaemonSwap } from '../../../src/providers/daemon-drain-resend.js'
+import { UPDATE_REDIAL_FOR_MS, UPDATE_REDIAL_MS } from '../../../src/providers/daemon-reconnect-cause.js'
 import { DaemonConnection, setPooledConnectionForTest } from '../../../src/providers/daemon-connection.js'
 import { clearReconnectCause, getReconnectCause, noteHostSignal, recordReconnectCause, resetHostSignalForTest } from '../../../src/providers/daemon-reconnect-cause.js'
 import { createMockDaemon, type MockDaemon } from '../../helpers/mock-daemon.js'
@@ -77,7 +79,7 @@ type Priv = Record<string, (...a: unknown[]) => unknown> & { ws: unknown }
  * A pooled host network link that was up and just dropped, its reconnect loop running. Each
  * reconnect fails as an unreachable machine does until `comeBack()`; then it dials the MockDaemon.
  */
-async function droppedLink(): Promise<{ conn: DaemonConnection; attempts: () => number; comeBack: () => void }> {
+async function droppedLink(o: { updating?: boolean } = {}): Promise<{ conn: DaemonConnection; attempts: () => number; comeBack: () => void }> {
   const conn = new DaemonConnection(HOST, { hostname: '127.0.0.1', via: 'net' } as never)
   await conn.connectDirect(`ws://127.0.0.1:${daemon.port}`)
   ;(conn as unknown as { hasCapability: () => boolean }).hasCapability = () => true
@@ -91,6 +93,11 @@ async function droppedLink(): Promise<{ conn: DaemonConnection; attempts: () => 
     if (!back) throw new Error(`${HOST} is not online on the host network: this machine could not reach it`)
     await p.dialDirect(`ws://127.0.0.1:${daemon.port}`)
   })
+  if (o.updating) {
+    // The host's update was announced while the link was up (a link that comes up ends it).
+    expectDaemonSwap(`daemon:${HOST}`)
+    cleanups.push(() => clearDaemonSwap(`daemon:${HOST}`))
+  }
   // The link drops (its socket closes): the loop schedules its first redial.
   p.dropSilentLink(p.ws)
   expect(conn.connected).toBe(false)
@@ -151,6 +158,29 @@ describe('a host op whose link is on its way back', () => {
     sleep(HOUR)
     comeBack()
     expect(await call).toBe('sent')
+  }, 30_000)
+
+  it('a host away for its own update is dialled every half second, and one still away at the call\'s end says the call may go again', async () => {
+    const { conn, attempts, comeBack } = await droppedLink({ updating: true })
+    // The first redial is due in UPDATE_REDIAL_MS, not the loop's 2 s.
+    expect(conn.reconnectAt! - Date.now()).toBeLessThanOrEqual(UPDATE_REDIAL_MS)
+    // 3 s of a call hold several attempts (one, at 2 s, without the update).
+    const e = await dial(HOST, 3_000).then(() => null, (err: HostExecError) => err)
+    expect(e).toMatchObject({ status: 503, code: 'host_offline', data: { hostUpdating: true } })
+    expect(e!.message).toContain('is updating its Walnut server')
+    expect(attempts()).toBeGreaterThanOrEqual(3)
+    const call = outcome(dial(HOST, 15_000))
+    comeBack()
+    expect(await call).toBe('sent')
+    expect(conn.hostUpdating).toBe(false)
+  }, 30_000)
+
+  it('a host away for longer than an update takes is away: no call is told to go again', async () => {
+    const { conn } = await droppedLink({ updating: true })
+    ;(conn as unknown as { _awakeDown: { downMs: number } })._awakeDown.downMs = UPDATE_REDIAL_FOR_MS
+    const e = await dial(HOST, 3_000).then(() => null, (err: HostExecError) => err)
+    expect(e).toMatchObject({ status: 503, code: 'host_offline' })
+    expect(e!.data.hostUpdating).toBeUndefined()
   }, 30_000)
 
   it('a host with a door answers there at once while its link comes back (door_daemon_calls)', async () => {

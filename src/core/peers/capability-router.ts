@@ -601,7 +601,7 @@ callerSid, callerHost: host, origin: hostOrigin(host), ...(proofToken ? { caller
   // `api` is how the API answered (its status and code), for a trigger check's machine faults
   // (trigger-check-core.ts machineFaultOf); the code stays what older CLIs already read.
   if (!r.ok) {
-    const api = typeof r.status === 'number' ? { status: r.status, ...(r.code ? { code: r.code } : {}) } : undefined;
+    const api = typeof r.status === 'number' ? { status: r.status, ...(r.code ? { code: r.code } : {}), ...(r.hostUpdating ? { hostUpdating: true as const } : {}) } : undefined;
     const out = err(r.invalidArgs ? 'bad_request' : 'internal', r.message, {
       ...(r.result === undefined ? {} : { detail: r.result }), ...(api ? { api } : {}),
       ...(r.retryAfterMs ? { retryAfterMs: r.retryAfterMs } : {}),

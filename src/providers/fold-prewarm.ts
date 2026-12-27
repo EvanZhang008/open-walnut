@@ -26,6 +26,8 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { spawn } from 'node:child_process'
 import { singleFile } from '../lib/single-file.js'
+import { FOLD_CHECKPOINT_FORMAT } from './fold-checkpoint-core.js'
+import { sameStreamEpoch, streamEpochOf } from './stream-epoch-core.js'
 import { FOLD_PREWARM_REGISTRY_ENV } from './session-registry-path.js'
 
 /** A stream smaller than this folds fast enough at boot (fold-checkpoint-core MIN_BYTES). */
@@ -53,7 +55,7 @@ export interface FoldPrewarmResult {
 }
 
 /** Why a prewarm had nothing to do. */
-export type FoldPrewarmSkip = 'no-registry' | 'unreadable-registry' | 'no-large-stream'
+export type FoldPrewarmSkip = 'no-registry' | 'unreadable-registry' | 'no-large-stream' | 'checkpoints-fresh'
 
 /** Whether the registry at `registryFile` (session-registry-path.ts) has a stream worth preparing, and how many sessions it holds. */
 export type FoldPrewarmNeed = { need: true; sessions: number } | { need: false; why: FoldPrewarmSkip }
@@ -61,7 +63,29 @@ export type FoldPrewarmNeed = { need: true; sessions: number } | { need: false; 
 /** What one prewarm did, for the log (foldPrewarmLogLine): the registry the server resolved, then skipped or run. */
 export type FoldPrewarmReport = { registryFile: string } & ({ skipped: FoldPrewarmSkip } | ({ registered: number } & FoldPrewarmResult))
 
-export async function foldPrewarmNeed(registryFile: string): Promise<FoldPrewarmNeed> {
+/**
+ * Less than this left to fold behind the checkpoints: a start folds it itself in a moment (about 10 ms
+ * per MB) sooner than a child process can. 2026-12-27: the child took 0.8 to 2.3 s of each update of a
+ * dev host, in which the host answers nobody, right after its old Walnut server had saved every fold.
+ */
+export const FOLD_PREWARM_LEFT_BYTES = 32 * 1024 * 1024
+
+/** How far the checkpoint at `file` reaches in this build's format, of the stream file `epoch` names, from its first bytes (fold-checkpoint-core.ts write), else 0. */
+async function checkpointReach(file: string, epoch: string): Promise<number> {
+  const fh = await fs.promises.open(file, 'r').catch(() => null)
+  if (!fh) return 0
+  try {
+    const { buffer, bytesRead } = await fh.read(Buffer.alloc(256), 0, 256, 0)
+    const m = /^\{"v":(\d+),"epoch":"([^"]*)","boundary":(\d+),/.exec(buffer.toString('utf-8', 0, bytesRead))
+    return m && Number(m[1]) === FOLD_CHECKPOINT_FORMAT && sameStreamEpoch(m[2]!, epoch) ? Number(m[3]) : 0
+  } catch { return 0 } finally { await fh.close().catch(() => {}) }
+}
+
+/**
+ * `sameBuild`: the runtime about to start is this very build, so its checkpoint format is known here and
+ * a registry whose folds are nearly all saved needs no child (an upgrade's next build may read another).
+ */
+export async function foldPrewarmNeed(registryFile: string, o: { sameBuild?: boolean } = {}): Promise<FoldPrewarmNeed> {
   let sessions: Record<string, { jsonlPath?: unknown }>
   try {
     const raw = await fs.promises.readFile(registryFile, 'utf-8')
@@ -73,12 +97,22 @@ export async function foldPrewarmNeed(registryFile: string): Promise<FoldPrewarm
   }
   // Counted as the child counts them (daemon-session-fold.ts prewarmFoldCheckpoints): sessions with a stream.
   const streams = Object.values(sessions).map((entry) => entry && entry.jsonlPath).filter((p): p is string => typeof p === 'string' && !!p)
+  let large = 0
+  let left = 0
   for (const jsonlPath of streams) {
-    try {
-      if ((await fs.promises.stat(jsonlPath)).size >= FOLD_PREWARM_MIN_BYTES) return { need: true, sessions: streams.length }
-    } catch { /* gone: nothing to prepare */ }
+    let st: fs.Stats
+    try { st = await fs.promises.stat(jsonlPath) } catch { continue /* gone: nothing to prepare */ }
+    const size = st.size
+    if (size < FOLD_PREWARM_MIN_BYTES) continue
+    large++
+    if (!o.sameBuild) break
+    // One that reaches past the file is of another file: nothing of this one is saved.
+    const reach = Math.max(...(await Promise.all([checkpointReach(`${jsonlPath}.fold`, streamEpochOf(st)), checkpointReach(`${jsonlPath}.fold.next`, streamEpochOf(st))])).map((r) => (r <= size ? r : 0)))
+    left += size - reach
+    if (left > FOLD_PREWARM_LEFT_BYTES) break
   }
-  return { need: false, why: 'no-large-stream' }
+  if (large === 0) return { need: false, why: 'no-large-stream' }
+  return o.sameBuild && left <= FOLD_PREWARM_LEFT_BYTES ? { need: false, why: 'checkpoints-fresh' } : { need: true, sessions: streams.length }
 }
 
 const SKIP_LINES: Record<FoldPrewarmSkip, { level: 'info' | 'warn'; msg: string }> = {
@@ -86,6 +120,7 @@ const SKIP_LINES: Record<FoldPrewarmSkip, { level: 'info' | 'warn'; msg: string 
   'no-registry': { level: 'info', msg: 'fold prewarm skipped: no session registry' },
   'unreadable-registry': { level: 'warn', msg: 'fold prewarm skipped: the session registry does not read' },
   'no-large-stream': { level: 'info', msg: 'fold prewarm skipped: no stream needs it' },
+  'checkpoints-fresh': { level: 'info', msg: 'fold prewarm skipped: every fold is saved' },
 }
 
 /**

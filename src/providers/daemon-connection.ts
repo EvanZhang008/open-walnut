@@ -179,6 +179,8 @@ import { promisify } from 'node:util'
 import {
   clearReconnectCause, decideReconnectStep, getReconnectCause, hostSignalCount, isCredentialWaitKind, lastHostSignalAt, lastHostWakeAt, recordReconnectCause, WAKE_GRACE_MS,
   wokeSinceAttempt,
+  UPDATE_REDIAL_FOR_MS,
+  UPDATE_REDIAL_MS,
 } from './daemon-reconnect-cause.js'
 import { NETWORK_SETTLE_WHY, networkSettleHoldMs } from './daemon-update-settle.js'
 import { clearLinkDrops, noteLinkDrop, recentLinkDrops } from './daemon-link-drops.js'
@@ -4106,9 +4108,11 @@ export class DaemonConnection {
     withoutRefs?: Record<string, unknown>,
   ): Promise<DaemonCommandResult> {
     const host = this.hostKey
+    let sentOn: DaemonConnection | null = null
     return resendThroughSwap(cmd, {
+      had: (capability) => sentOn?.hasCapability(capability) ?? false,
       once: (budget, spent) => {
-        const conn = current()
+        const conn = sentOn = current()
         const refs = !!withoutRefs && conn.hasCapability(START_ARG_REFS_CAPABILITY) && conn.hasCapability(HOOK_FILES_CAPABILITY)
         // A try after the first holds on the daemon only what is left of the caller's time (paramsAfter).
         const params = paramsAfter(cmd, withoutRefs && !refs ? withoutRefs : traced, spent)
@@ -4138,6 +4142,24 @@ export class DaemonConnection {
   get swapUnderway(): boolean {
     return Date.now() - this._drainSeenAt < DRAIN_SWAP_WINDOW_MS || this.handoverPending || daemonSwapExpected(`daemon:${this.hostKey}`)
   }
+
+  /**
+   * This host is away, or refuses commands, because its Walnut server is being replaced by its update,
+   * and is back within seconds. Never for longer than UPDATE_REDIAL_FOR_MS down: that host is away. A host
+   * that shuts down drains the same way, so it reads as updating for that long at most.
+   */
+  get hostUpdating(): boolean {
+    if (this.disconnectedAwakeMs() >= UPDATE_REDIAL_FOR_MS) return false
+    return this.swapUnderway || (!this._connected && daemonUpdateUnderWay(this.daemonNamesKnownNow()) !== null)
+  }
+
+  /**
+   * A reconnect of this link is one dial through the host network, refused at once while the next Walnut
+   * server there starts: asked every UPDATE_REDIAL_MS. An ssh host's reconnect logs in and may start the
+   * Walnut server there itself, and this machine's own is replaced by its own steps (local-daemon.ts):
+   * both keep the backoff.
+   */
+  private get redialsOften(): boolean { return this.isNetHost && this.hostUpdating }
 
   /**
    * Down in a swap of its host's Walnut server and redialling by itself (its reconnect waits on its
@@ -10764,15 +10786,17 @@ export class DaemonConnection {
     const updatedBy = daemonUpdateUnderWay(this.daemonNamesKnownNow())
     const notCounted = countLinkLost(this.hostKey, { updatedBy, afterSignal: !this.provenSinceSignal() })
     if (notCounted === 'held-for-update' && updatedBy) this._heldLoss = { by: updatedBy, instance: this._daemonInstanceId }
+    const delayMs = this.redialsOften ? UPDATE_REDIAL_MS : DaemonConnection.RECONNECT_DELAY_MS
     log.session.info('DaemonConnection: connection lost, scheduling reconnect', {
-      host: this.hostKey, delayMs: DaemonConnection.RECONNECT_DELAY_MS,
+      host: this.hostKey, delayMs,
       ...mainUploadSummary(this.mainSentByCmd, this.linkUpAt, Date.now()),
       ...(notCounted ? { notCounted } : {}),
       ...(notCounted === 'held-for-update' ? { updatedBy } : {}),
     })
 
-    // Schedule reconnect with exponential backoff (2s → 4s → 8s → … → 60s max), forever
-    this.scheduleReconnect(DaemonConnection.RECONNECT_DELAY_MS)
+    // Schedule reconnect with exponential backoff (2s → 4s → 8s → … → 60s max), forever; every
+    // UPDATE_REDIAL_MS while the host's update runs (daemon-reconnect-cause.ts).
+    this.scheduleReconnect(delayMs)
   }
 
   /** The reconnect attempt running now (null between attempts). */
@@ -10955,6 +10979,7 @@ export class DaemonConnection {
     const now = Date.now()
     const step = decideReconnectStep({
       kind, now, delayMs: chainDelayMs, credentialAttempt: this._credentialReconnects, lastSignalAt: lastHostSignalAt(), downAwakeMs: this.disconnectedAwakeMs(now),
+      updating: this.redialsOften,
       standingDelayMs: DaemonConnection.RECONNECT_STANDING_FAILURE_DELAY_MS,
       maxDelayMs: DaemonConnection.RECONNECT_MAX_DELAY_MS, credentialDelayMs: credentialRetryDelayMs,
     })
@@ -10966,7 +10991,9 @@ export class DaemonConnection {
       ...(this._connectStartedAt ? { attemptStartedAt: this._connectStartedAt } : {}),
       ...(step.retryAt ? { retryAt: step.retryAt } : {}),
     })
-    log.session.warn('DaemonConnection: reconnect failed, will retry', {
+    // During its update a failed dial is the wait itself, one every half second: no warn each.
+    if (this.redialsOften) log.session.info('DaemonConnection: the host is still updating its Walnut server, dialling again', { host: this.hostKey, attempt: this._reconnectAttempts, error: msg })
+    else log.session.warn('DaemonConnection: reconnect failed, will retry', {
       host: this.hostKey,
       linkFailure: summarizeConnectFailure(msg),
       attempt: this._reconnectAttempts,

@@ -13,7 +13,7 @@ import { createMockConstants } from '../helpers/mock-constants.js'
 
 vi.mock('../../src/constants.js', () => createMockConstants('daemon-drain-resend', { CLOUD_MODE: true }))
 import {
-  DRAIN_RESEND_EXEMPT, DRAIN_RESEND_MAX_MS, DRAIN_WAIT_SLICE_MS, daemonSwapExpected, expectDaemonSwap, isDaemonDrainRefusal, resendThroughSwap, resendsAfter, wakeHostLink, waitHostLink, type SwapLink,
+  RESEND_LOST_BY_ID, neverTaken, DRAIN_RESEND_EXEMPT, DRAIN_RESEND_MAX_MS, DRAIN_WAIT_SLICE_MS, daemonSwapExpected, expectDaemonSwap, isDaemonDrainRefusal, resendThroughSwap, resendsAfter, wakeHostLink, waitHostLink, type SwapLink,
 } from '../../src/providers/daemon-drain-resend.js'
 import { DaemonConnection } from '../../src/providers/daemon-connection.js'
 import { attachBridge, bridgeRequest, closeAllBridges } from '../../src/web/ws/bridge-registry.js'
@@ -85,6 +85,37 @@ describe('the resend loop', () => {
     const once = scripted([fail('lost'), { ok: true }], { swap: true })
     await expect(resendThroughSwap('send', once.link, 30_000)).rejects.toThrow('lost')
     expect(once.tries).toHaveLength(1)
+  })
+
+  it('a run lost in a swap goes to the next daemon only where the host keeps its runs by id', async () => {
+    const wakes = setInterval(() => wakeHostLink('test-link'), 15)
+    const keeps = (yes: boolean) => ({ had: (cap: string) => yes && cap === RESEND_LOST_BY_ID['exec.run'] })
+    try {
+      // 2026-12-27 14:46:08Z: refused, sent again, and the old daemon closed its sockets under it.
+      const run = scripted([REFUSAL('exec.run'), fail('lost'), fail('no-link'), { ok: true, running: true }])
+      expect(await resendThroughSwap('exec.run', { ...run.link, ...keeps(true) }, 30_000)).toEqual({ ok: true, running: true })
+      const old = scripted([REFUSAL('exec.run'), fail('lost'), { ok: true }])
+      await expect(resendThroughSwap('exec.run', { ...old.link, ...keeps(false) }, 30_000)).rejects.toThrow('lost')
+      expect(old.tries).toHaveLength(2)
+      // A command the host knows by no id is never sent again once lost.
+      const send = scripted([REFUSAL('send'), fail('lost'), { ok: true }])
+      await expect(resendThroughSwap('send', { ...send.link, ...keeps(true) }, 30_000)).rejects.toThrow('lost')
+      expect(send.tries).toHaveLength(2)
+    } finally { clearInterval(wakes) }
+  })
+
+  it('a request no daemon took says so; one that was lost on its way, or answered with another error, does not', async () => {
+    const end = async (steps: Array<Record<string, unknown> | Error>) => {
+      const s = scripted(steps)
+      return neverTaken(await resendThroughSwap('send', s.link, 120).then(() => null, (e: unknown) => e))
+    }
+    expect(await end([REFUSAL('send'), ...Array.from({ length: 10 }, () => fail('no-link'))])).toBe(true)
+    expect(await end([fail('lost')])).toBe(false)
+    expect(await end([REFUSAL('send'), fail('other')])).toBe(false)
+    // Refused to the end of the caller's time: the refusal says it, unless a copy was lost before it.
+    const last = async (steps: Array<Record<string, unknown> | Error>) => neverTaken(await resendThroughSwap('exec.run', { ...scripted(steps, { swap: true }).link, had: () => true }, 120))
+    expect(await last(Array.from({ length: 10 }, () => REFUSAL('exec.run')))).toBe(true)
+    expect(await last([fail('lost'), ...Array.from({ length: 10 }, () => REFUSAL('exec.run'))])).toBe(false)
   })
 
   it('no link and no swap fails at once, as before', async () => {

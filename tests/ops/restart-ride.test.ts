@@ -188,3 +188,41 @@ describe('the ride', () => {
     }
   })
 })
+
+describe('a call whose host is away for its own update goes again once it is back', () => {
+  const UPDATING: OpOutcome = { ok: false, status: 503, code: 'host_offline', hostUpdating: true, message: 'Walnut API error (host_offline): Walnut cannot reach gpu-box right now' }
+  const args = { host: 'gpu-box', command: 'make', job_id: 'hx-update-1' }
+
+  it('a write too, as it went and under the same call id, on the server\'s word that it may', async () => {
+    const { calls, execute } = fakeExecutor([UPDATING, UPDATING, ANSWER])
+    const clock = fakeClock()
+    expect(await executeOpRidingRestart('host_exec', args, OPTIONS, { execute, ...clock, env: {} })).toEqual(ANSWER)
+    expect(calls.map((c) => c.args)).toEqual([args, args, args])
+    expect(new Set(calls.map((c) => c.options.callId)).size).toBe(1)
+  })
+
+  it('a write whose second copy may have arrived is never sent a third time; a read is', async () => {
+    const LOST: OpOutcome = { ok: false, lost: true, message: 'Walnut request timed out after 90000ms: POST /x' }
+    const post = { host: 'gpu-box', url: 'http://localhost:9000/x', method: 'POST' }
+    for (const second of [LOST, RESTARTING, { ...REFUSED, lost: true } as OpOutcome]) {
+      const { calls, execute } = fakeExecutor([UPDATING, second, ANSWER])
+      expect(await executeOpRidingRestart('host_http', post, OPTIONS, { execute, ...fakeClock(), env: {} })).toEqual(second)
+      expect(calls).toHaveLength(2)
+    }
+    const read = fakeExecutor([UPDATING, RESTARTING, ANSWER])
+    expect(await executeOpRidingRestart('host_exec_read', { host: 'gpu-box', job_id: 'hx-1' }, OPTIONS, { execute: read.execute, ...fakeClock(), env: {} })).toEqual(ANSWER)
+  })
+
+  it('a host that is simply away, a trigger check, and a host that stays away are answered', async () => {
+    const { hostUpdating: _u, ...AWAY } = UPDATING as OpOutcome & { ok: false; hostUpdating?: true }
+    const away = fakeExecutor([AWAY as OpOutcome, ANSWER])
+    expect(await executeOpRidingRestart('host_exec', args, OPTIONS, { execute: away.execute, ...fakeClock(), env: {} })).toEqual(AWAY)
+    const check = fakeExecutor([UPDATING, ANSWER])
+    expect(await executeOpRidingRestart('host_exec', args, OPTIONS, { execute: check.execute, ...fakeClock(), env: { WALNUT_CHECK_TOKEN: 't' } })).toEqual(UPDATING)
+    const never = fakeExecutor([UPDATING])
+    const clock = fakeClock()
+    const from = clock.now()
+    expect(await executeOpRidingRestart('host_exec', args, OPTIONS, { execute: never.execute, ...clock, env: {} })).toEqual(UPDATING)
+    expect(clock.now() - from).toBeLessThanOrEqual(RESTART_READ_RIDE_MS)
+  })
+})

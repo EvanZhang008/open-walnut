@@ -66,6 +66,26 @@ export const DRAIN_RESEND_EXEMPT: Readonly<Record<string, string>> = {
  */
 export const RESEND_AFTER_LOST = REPEATABLE_COMMANDS
 
+/**
+ * Commands that start work under an id the host keeps on disk, each with the capability of a host that
+ * does: sent again when the link closed under them in a swap, for the next Walnut server there answers
+ * the same id with the run its predecessor started (`job_exists`), never a second one. An older host
+ * forgets its runs when it restarts, so there the loss stands.
+ * 2026-12-27 14:46:08Z: a host_exec refused twice by a dev host's old Walnut server went a third time
+ * as that server closed its sockets, and was answered 503 at once, 1.2 s into a 15 s wait.
+ */
+export const RESEND_LOST_BY_ID: Readonly<Record<string, string>> = {
+  'exec.run': 'host-exec-detach-v1',
+}
+
+/**
+ * The error (or the last refusal) of a request no Walnut server took: each try was refused by a draining one or found no link,
+ * and none was lost on its way. Nothing of it ran (host-exec.ts ask reads it).
+ */
+const untaken = new WeakSet<object>()
+export function markNeverTaken<E extends object>(err: E): E { untaken.add(err); return err }
+export function neverTaken(err: unknown): boolean { return !!err && typeof err === 'object' && untaken.has(err) }
+
 /** Whether `cmd` is sent again after `failure` (refused by a draining daemon, or its reply lost in a swap). */
 export function resendsAfter(cmd: string, failure: 'refused' | 'lost'): boolean {
   if (Object.hasOwn(DRAIN_RESEND_EXEMPT, cmd)) return false
@@ -81,6 +101,8 @@ export interface SwapLink<R> {
   once(timeoutMs: number, spentMs: number): Promise<R>
   /** What a thrown failure says of the link: none (`no-link`), closed under the command (`lost`), or anything else (null). */
   failure(err: unknown): 'no-link' | 'lost' | null
+  /** The server the last try went to has this capability (a link that cannot tell leaves it out). */
+  had?(capability: string): boolean
   /** A swap of this host's daemon is under way: a refusal seen in the window, or a swap this server started. */
   swapUnderway(): boolean
   /** A drain refusal came back. */
@@ -138,6 +160,7 @@ export async function resendThroughSwap<R>(cmd: string, link: SwapLink<R>, timeo
   const t0 = Date.now()
   const deadline = t0 + Math.min(maxMs, timeoutMs)
   let told = false
+  let mayHaveArrived = false
   const wait = async (why: 'refused' | 'no-link' | 'lost', ms: number, fresh: boolean) => {
     if (!told) { told = true; link.onWait?.(why) }
     const at = Date.now()
@@ -154,14 +177,22 @@ export async function resendThroughSwap<R>(cmd: string, link: SwapLink<R>, timeo
       const left = deadline - Date.now()
       const kind = link.failure(err)
       const again = left > MIN_GAP_MS && link.swapUnderway()
-        && (kind === 'no-link' || (kind === 'lost' && resendsAfter(cmd, 'lost')))
-      if (!again) throw err
+        && (kind === 'no-link' || (kind === 'lost' && (resendsAfter(cmd, 'lost') || (Object.hasOwn(RESEND_LOST_BY_ID, cmd) && link.had?.(RESEND_LOST_BY_ID[cmd]!) === true))))
+      if (kind !== 'no-link') mayHaveArrived = true
+      if (!again) {
+        if (!mayHaveArrived && err && typeof err === 'object') untaken.add(err)
+        throw err
+      }
       // In slices: a swap that ended or failed meanwhile ends the wait at the next look.
       await wait(kind === 'lost' ? 'lost' : 'no-link', Math.min(left, DRAIN_WAIT_SLICE_MS), false)
       continue
     }
     const left = deadline - Date.now()
-    if (!isDaemonDrainRefusal(result) || left <= MIN_GAP_MS) return result
+    if (!isDaemonDrainRefusal(result)) return result
+    if (left <= MIN_GAP_MS) {
+      if (!mayHaveArrived) untaken.add(result as object)
+      return result
+    }
     link.noteRefusal()
     await wait('refused', Math.min(DRAIN_RETRY_EVERY_MS, left), true)
   }
