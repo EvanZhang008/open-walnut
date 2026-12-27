@@ -57,10 +57,13 @@ export function givenOn(was: OrgThread | undefined, t: OrgThread): Array<Pick<An
   // what else he writes there ("wait, let me think") is for the card he wrote it on, and Walnut reads nothing into it.
   const now = t === was ? [] : answeredAsksOn(t).flatMap((said) => { const m = t.messages.find((x) => x.at === said.at && hisOwnMessage(x)); return m && (said.pick !== undefined || said.marked) ? [{ said, m }] : []; });
   if (!now.length) return [];
-  const had = new Map(was?.messages.map((m) => [m.id, m])), before = was ? answeredAsksOn(was) : [];
-  // New in this write: his message, or the agent's word on one that stood there already (his chat words, put on the card first).
-  const isNew = (m: OrgThread['messages'][number]): boolean => { const old = had.get(m.id); return !old || (!!m.quoted && !old.quoted); };
-  return now.flatMap(({ said, m }) => { const old = before.find((b) => sameQuestion(b, said)); return old ? [{ said, was: old.at }] : isNew(m) ? [{ said }] : []; });
+  // Before this write, only what ended other places then: words nobody had said answer it took no place a newer answer could take.
+  const had = new Set(was?.messages.map((m) => m.id)), before = (was ? answeredAsksOn(was) : []).filter((b) => b.pick !== undefined || !!b.marked);
+  // New in this write: his message, or the agent's word that words of his which stood there already answer this question
+  // (his chat words are put on the card first; one sentence may be said to answer a second question of the card later).
+  const stood = (a: AnsweredAsk): boolean => before.some((b) => b.at === a.at && b.decision === a.decision && b.ask === a.ask);
+  const isNew = (said: AnsweredAsk, m: OrgThread['messages'][number]): boolean => !had.has(m.id) || (!!m.quoted && !stood(said));
+  return now.flatMap(({ said, m }) => { const old = before.find((b) => sameQuestion(b, said)); return old ? [{ said, was: old.at }] : isNew(said, m) ? [{ said }] : []; });
 }
 
 /** The answers on `was` whose words he has taken back on `t`, the same card now, with no answer of his left to that question. */

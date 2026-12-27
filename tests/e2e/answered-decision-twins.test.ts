@@ -28,7 +28,7 @@ import { recordTold } from '../helpers/session-told.js'
 import { applyStatusAnswer } from '../../src/core/sessions/status-question.js'
 import { askThreadsNow } from '../../src/core/org/keeps-threads.js'
 import { eachMessageRead } from '../../src/core/org/reads-nothing.js'
-import { readThreads } from '../../src/core/org/threads-store.js'
+import { mergeThread, readThreads } from '../../src/core/org/threads-store.js'
 import { answeredAsksOn, hisChoice } from '../../src/core/org/his-answers.js'
 import { choicesOf } from '../../src/core/org/thread-ask-choices.js'
 import { validReplies, type ThreadReply } from '../../src/core/org/thread-requests.js'
@@ -363,6 +363,50 @@ describe('the task above and the task below', () => {
     const again = await cardAsks(said, await plainCard(said, 'Asked again'), D)
     expect(again.status, again.text.slice(0, 300)).toBe(409)
     expect(JSON.parse(again.text).error.message).toContain(`he wrote "${words}"`)
+  })
+
+  it('one sentence under two decisions of a card: the agent\'s word for one of them ends that one elsewhere, and the other keeps asking', async () => {
+    const A: Decision = { ask: 'What is planted along the orchard wall?', picks: ['Hazel', 'Currants'] }
+    const B: Decision = { ask: 'Which gravel goes on the orchard path?', picks: ['Grey', 'White'] }
+    const words = 'No new plants and no gravel this year'
+    const shed = await node('Shed'), orchard = await node('Orchard', shed.id)
+    const aboveA = await asking(shed, 'The wall', A), aboveB = await asking(shed, 'The path', B)
+    const card = await asking(orchard, 'Orchard', A)
+    await mergeThread(orchard.id, await asking(orchard, 'Orchard path', B), card, 'human', { sameDecision: true } as never)
+    const b = await question(orchard, card, B)
+    // He writes it on the card: that puts a decision behind him there, and nobody has said what it answers.
+    await says(orchard, card, words)
+    await passed()
+    expect([await waits(shed, aboveA), await waits(shed, aboveB)]).toEqual([true, true])
+    went(await call('PATCH', `/api/v1/tasks/${orchard.id}/threads/${card}`, { user_words: words, reply: 'No gravel then.', decision: b.askId }, orchard.sid))
+    await ended(shed, aboveB)
+    await passed()
+    expect(await waits(shed, aboveA), 'nobody said his words answer the other decision').toBe(true)
+    expect(await notesOn(shed, aboveA)).toEqual([])
+  })
+
+  it.each([
+    ['words, then a choice', 'Neither one, leave the grass as it is', 'Hazel', 'it is now "Hazel"'],
+    ['words, then other words', 'Neither one, leave the grass as it is', 'On second thought, plant yew there', 'now he wrote: "On second thought, plant yew there"'],
+    ['a choice, then words', 'Hazel', 'Neither one, leave the grass as it is', 'now he wrote: "Neither one, leave the grass as it is"'],
+  ])('he changes his answer in the chat and the agent says so (%s): the task that was told is told the one that stands now', async (how, first, second, told) => {
+    const D: Decision = { ask: `What is planted along the lane (${how})?`, picks: ['Hazel', 'Currants'] }
+    const shed = await node('Shed'), lane = await node('Lane', shed.id)
+    const above = await asking(shed, 'The lane', D), below = await asking(lane, 'Planting', D)
+    const says = async (words: string): Promise<void> => {
+      await send(lane, words)
+      await vi.waitFor(async () => expect((await readThreads(lane.id)).threads.some((t) => t.messages.some((m) => m.text === words)), 'his chat words are kept').toBe(true), SOON)
+      went(await call('PATCH', `/api/v1/tasks/${lane.id}/threads/${below}`, { user_words: words, reply: 'I go by that.' }, lane.sid))
+    }
+    await says(first)
+    await ended(shed, above)
+    await vi.waitFor(async () => expect(await notesOn(shed, above)).toHaveLength(1), SOON)
+    await says(second)
+    // Told of the change once, by the one rule for an answer a task was told of.
+    await vi.waitFor(async () => expect((await notesOn(shed, below)).filter((m) => noteOf(m).includes(told))).toHaveLength(1), SOON)
+    expect(await notesOn(shed, above)).toHaveLength(1)
+    expect((await question(shed, above, D)).voidWhy).toContain(second)
+    expect(await waits(shed, above)).toBe(false)
   })
 
   it('a card with words of his that nobody answered keeps waiting', async () => {

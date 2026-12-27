@@ -101,14 +101,18 @@ function kept(t: OrgThread, r: ThreadReply, asks: readonly ThreadReply[]): Answe
   const pick = r.acted.pick?.label ?? pickOf(r, t.messages)?.label ?? optionOf(said, its.options, its.ask);
   // His words stand on the card he wrote them on: another card his answer ended too keeps what he wrote under his pick, else has none to tell.
   const chose = said?.text?.trim() || (pick && r.acted.there?.words) || pick;
-  if (!chose || !(pick || r.acted.ended) || asksBack(chose, pick)) return null;
+  // The agent said these words of his answer this very question (asked-answer.ts answeredWith names it on his message): one
+  // sentence may stand under two questions of a card, and the word for one says nothing of the other.
+  const marked = !pick && !!said?.quoted && !!said.onQuestion?.named && (said.onQuestion.askId ? said.onQuestion.askId.toLowerCase() === r.askId?.toLowerCase() : asks.filter((x) => x.acted?.at === at).length === 1);
+  // Words that end as a question asked back, unless the agent read them and said they answer it.
+  if (!chose || !(pick || r.acted.ended) || (!marked && asksBack(chose, pick))) return null;
   const id = idOf(r), ask = its.ask?.trim() || said?.took?.ask?.trim();
   if (!ask) return null;
   // Asked again since, answered or not: that asking is the one to read.
   if (asks.some((x) => x !== r && later(x.at, at) && ((!!id && idOf(x).toLowerCase() === id.toLowerCase()) || sameDecisionExactly(words(x), its)))) return null;
   if (later(t.needsAt, at) && ((!!id && (holdsDecisionId(t, id) || wordsOnlyAskId(t) === id)) || sameDecisionExactly({ ask: t.ask, options: t.options?.map((o) => o.label) }, its))) return null;
   const certain = !!id && !r.askIdAlike && !marksAskId(t.askIdByWords, id) && !marksAskId(said?.took?.askIdByWords, id);
-  return { ask, options: its.options, decision: id, certain, ...(pick ? { pick } : said?.quoted ? { marked: true as const } : {}), chose, at };
+  return { ask, options: its.options, decision: id, certain, ...(pick ? { pick } : marked ? { marked: true as const } : {}), chose, at };
 }
 
 /** The newest answer of `t` that its asking message does not keep (from before 2026-12-25), read from his message `m`; undefined: not this one. */
