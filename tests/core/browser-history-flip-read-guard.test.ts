@@ -35,6 +35,7 @@ const KEPT: Record<string, string> = {
   'tests/e2e/browser/stale-history-reconnect.spec.ts|down = false': STALE_RETRY,
   'tests/e2e/browser/stream-final-render-parity-real.spec.ts|holding = true;': HELD,
   'tests/e2e/browser/stream-final-render-parity-real.spec.ts|holding = false;': HELD,
+  'tests/e2e/browser/thread-jump-one-on-screen.spec.ts|held = new Promise<void>((done) => { open = done })': 'his press on a pin asks for the older rows itself, and the case counts that read (`asked`)',
 }
 
 /** What makes the page read history (see the header). */
