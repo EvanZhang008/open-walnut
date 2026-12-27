@@ -322,8 +322,8 @@ export interface OrgThreadPatch {
   ack_answers?: Array<{ id: string; at: string; words?: string }>;
   /** With ack_answers naming his one box: an entry filed anew since is taken, reads nothing and is named in the answer's `skipped`. */
   ack_skip_stale?: boolean;
-  /** His Undo of one press of his: its time and the boxes it named (left out: the card's own); goes alone. */
-  unack?: { at: string; boxes?: string[] };
+  /** His Undo of one press of his: its time and the boxes it named (left out: the card's own); no time: these replies unread again, by name, however old. Goes alone. */
+  unack?: { at?: string; boxes?: string[] };
   /** Replies acknowledged by name: only these are read (core/org/thread-requests-write.ts actOnNamed). */
   ack_replies?: Array<{ req: number; node?: string; name: string; words?: string }>;
   /** The tasks attached to it, all of them (replaces the list); `add_tasks`: these beside the ones it has. */

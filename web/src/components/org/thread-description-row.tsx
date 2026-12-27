@@ -8,7 +8,7 @@
  * (sessions/row-disclosure.ts): in a chat, a card's live row and its saved twin share it (`row`, the
  * chat row's id); in a Threads list it is the card's own, so a card drawn anew starts folded.
  */
-import { useMemo } from 'react';
+import { useMemo, useRef } from 'react';
 import type { OrgThread } from '@/api/org-threads';
 import { AgentText } from '@/components/common/AgentText';
 import { DisclosureButton } from '@/components/controls';
@@ -25,8 +25,10 @@ export function ThreadDescriptionRow({ t, state, row, description, source, close
   const id = `${t.id}-description`;
   const edit = useWordsEdit<HTMLButtonElement>();
   const start = () => { setOpen(true); edit.start(); };
+  // Closed when it was drawn and open again by a press (Mark unread, Reopen): the offer waits for the next draw, so no line comes in over what he reads.
+  const shut = useRef(!!t.closed);
   if (!description && !edit.editing) {
-    return t.closed && !closedToo ? null : (
+    return (t.closed || shut.current) && !closedToo ? null : (
       <div className="org-thread-description-row" data-testid="org-thread-description-none">
         <button ref={edit.opener} type="button" className="btn btn-link btn-sm btn-link-quiet org-thread-description-add" data-testid="org-thread-description-add" onClick={start}>Add description</button>
       </div>

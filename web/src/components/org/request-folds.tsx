@@ -25,6 +25,8 @@ interface Line { open: boolean; /** Drawn as a line, and opened. */ opened: bool
 /** Each line of a card, by its key: whether it is open, and how to turn it. */
 interface Lines { note: (key: string, line: Line | null) => void; /** Expand all was the last word on them: a line drawn since, inside one it opened, opens too. */ all: { open: boolean }; /** Whether he opened the line `key`; one that only stands whole since he finished with it is not. */ isOpen: (key: string) => boolean }
 const LinesContext = createContext<Lines | null>(null);
+/** Whether he opened the line `key` of the card this is drawn on. */
+export const useLineOpen = (): ((key: string) => boolean) => { const lines = useContext(LinesContext); return (key) => !!lines?.isOpen(key); };
 export const LinesProvider = LinesContext.Provider;
 
 /**
@@ -135,9 +137,11 @@ export function RunLine({ id, name, says, from }: { id: string; name: string; /*
 }
 
 /** Messages he handled, side by side: one line, open in place. `answer`: it is one decision, `name` its question, and this what he answered, at the line's end till it is open. */
-export function RunFold({ id, name, span, answer, children }: { answer?: string; id: string; name: string; /** When they were said. */ span?: string; children: ReactNode }) {
+export function RunFold({ id, name, span, answer, onTurn, children }: { /** Told as it opens or shuts, where what stands in it depends on that. */ onTurn?: (() => void) | undefined; answer?: string; id: string; name: string; /** When they were said. */ span?: string; children: ReactNode }) {
   const [open, setOpen] = useLine(id, true);
-  const body = useId();
+  const body = useId(), turn = useRef(onTurn);
+  turn.current = onTurn;
+  useLayoutEffect(() => turn.current?.(), [open]);
   return (
     <div className="org-request-fold" data-testid="org-request-fold" data-open={open ? '' : undefined}>
       <DisclosureButton expanded={open} block className={`org-request-fold-key${answer ? ' is-answered' : ''}`} data-testid="org-request-read" aria-controls={body} {...STAY_LIVE} onClick={() => setOpen(!open)} trailing={answer ? !open && <span className="org-request-state">{answer}</span> : span && <span className="org-request-when">{span}</span>}>

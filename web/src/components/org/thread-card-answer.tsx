@@ -358,7 +358,7 @@ export function DecisionChoices({ t, onFollowUp, state, field }: { t: OrgThread;
   const typed = withOption(useContext(AnswerFieldsContext), async (text, images) => { const ok = await choice.reply(text, images, draft); if (ok) forgetBegun(draft); return ok; });
   const goesTo = otherOwner(t.owner, field?.owner);
   // One he answered, the thread past it (thread-decided.ts): what he did is said in its last row.
-  const past = !!useContext(DecidedPick)?.past;
+  const decided = useContext(DecidedPick), past = !!decided?.past;
   if (!onFollowUp) return field ? <NoSessionReply owner={field.owner} /> : null;
   // The decision box's answer (thread-decision-box.tsx, actions/ask-card.css): one row per option, the recommended one blue, then its own field.
   return (
@@ -370,7 +370,8 @@ export function DecisionChoices({ t, onFollowUp, state, field }: { t: OrgThread;
         } />
         {goesTo && <GoesTo to={goesTo} />}
       </>)}
-      {!past && <ChoiceStatus c={choice} />}
+      {/* Another option he pressed since says on its own row that it did not go (ask-options.tsx). */}
+      {!past && <ChoiceStatus c={decided?.change ? { ...choice, failed: false } : choice} />}
     </>
   );
 }

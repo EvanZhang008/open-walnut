@@ -21,7 +21,7 @@ import { _forgetNumberMarks } from '../../../src/core/org/thread-numbers.js'
 import { prepareThreadCapture, threadHintText } from '../../../src/core/org/thread-capture.js'
 import { replyOnThread, holdReplyWakesForTest } from '../../../src/core/org/thread-reply.js'
 import { pressOf } from '../../../src/core/org/thread-pressed.js'
-import { pickOf, repickOn, wroteSince, type RepickThread } from '../../../src/core/org/thread-repick.js'
+import { changedPicks, pickOf, repickHeld, repickOn, wroteSince, type RepickThread } from '../../../src/core/org/thread-repick.js'
 import type { OrgThread } from '../../../src/core/org/threads-model.js'
 import type { ThreadReply } from '../../../src/core/org/thread-requests.js'
 
@@ -153,8 +153,26 @@ describe('what counts as his pick, and as the node having written', () => {
     expect(pickOf(ask(), [his('Patch it', 25), his('Leave it', 20, { delivery: { withdrawn: true } })])?.label).toBe('Patch it')
     expect(pickOf(ask(), [his('what about the gutter?', 20)])).toBeUndefined()
   })
+  it('the picks before the last one are no messages of the card; words he sent with one stay', () => {
+    const over = (messages: object[]) => [...changedPicks(thread(messages))]
+    const changed = (text: string, min: number, more: object = {}) => his(text, min, { repick: { was: 'Patch it', options: ['Replace the sheet', 'Patch it'], askId: 'a' }, ...more })
+    expect(over([his('Patch it', 20)])).toEqual([])
+    expect(over([his('Patch it', 20), changed('Replace the sheet', 15)])).toEqual(['tm-0000e1c20'])
+    expect(over([his('Patch it', 20), changed('Replace the sheet', 15), changed('Patch it', 12)])).toEqual(['tm-0000e1c20', 'tm-0000e1c15'])
+    expect(over([his('Patch it\n\nBefore it rains', 20), changed('Replace the sheet', 15)])).toEqual([])
+    // Nor does a picture he sent with one go (2026-12-27).
+    expect(over([his('Patch it', 20, { images: ['/tmp/garden/roof.png'] }), changed('Replace the sheet', 15), changed('Patch it', 12)])).toEqual(['tm-0000e1c15'])
+    // The change he took back before it went takes no one's place.
+    expect(over([his('Patch it', 20), changed('Replace the sheet', 15, { delivery: { withdrawn: true } })])).toEqual([])
+  })
   it('an answer, an update, a new question or a new state of the node ends it; a letter never offers it', () => {
     expect(repickOn(thread([his('Patch it', 20)]))).toEqual({ re: M1, replies: ['A1'] })
+    // In the visit he picked in the card holds the row that asks him, his pick on it alone.
+    expect(repickOn(thread([], { state: 'needs', askId: 'a' }), 'a')).toBeNull()
+    expect(repickHeld(thread([], { state: 'needs', askId: 'a' }), { askId: 'a' })).toEqual({ re: M1, replies: ['A1'] })
+    expect(repickHeld(thread([], { state: 'needs', askId: 'b' }), { askId: 'a' })).toBeNull()
+    // A letter or a Board choice, which has no id of its own on the thread, keeps its answer.
+    expect(repickHeld(thread([his('Patch it', 20)]), {})).toBeNull()
     for (const [why, t] of Object.entries({
       answer: thread([his('Patch it', 20), { id: 'tm-0000e1cff', at: ago(40), answer: { at: ago(10) } }]),
       update: thread([his('Patch it', 20), { id: 'tm-0000e1cff', at: ago(40), replies: [{ name: 'B1', at: ago(10), kind: 'update', text: 'On it' }] }]),

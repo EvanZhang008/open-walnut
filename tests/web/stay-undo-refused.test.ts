@@ -86,6 +86,7 @@ describe('every stay* writer on a card whose Undo is out', () => {
     stayFolded: (m) => [press(stay.stayFolded(m, BEANS, t))],
     // One message put aside: a card a stay holds already is left as that stay has it, its Undo still out.
     stayAside: (m) => [{ next: stay.stayAside(m, BEANS, t), his: false }],
+    stayUnread: (m) => [{ next: stay.stayUnread(m, BEANS, ['tm-other'], t), his: false }],
     stayGone: (m) => [{ next: gone.stayGone(m, [[BEANS, { ...BEANS, closed: { how: 'finished', at: '2026-12-14T09:00:02.000Z', by: 'node' } } as unknown as Thread]], t), his: false }],
   }
   it('WRITERS names every exported stay* writer', () => {

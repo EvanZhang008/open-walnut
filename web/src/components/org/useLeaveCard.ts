@@ -56,6 +56,9 @@ export interface CardLeave {
   failure: LeftFailure | null;
 }
 
+/** "Mark unread" of the replies `boxes` names, on the message `box`: the card stays where it is (useAckStay.tsx `unread`). */
+export const markUnread = (leave: CardLeave, boxes: string[], box: string): void => void leave.patch({ unack: { boxes } }, box);
+
 const NO_FAILURE = (): null => null;
 const noSettle: AnswerSettle = () => {};
 

@@ -37,8 +37,8 @@ describe('every key that greys a card has a focus rule', () => {
     const exported = [...MODEL.matchAll(/^export function (stay[A-Z]\w*|boxPress[A-Z]\w*)\(/gm)].map((m) => m[1]!)
     const used = [...new Set([...HOOK.matchAll(/\b(stay[A-Z]\w*|boxPress[A-Z]\w*)\(h\.m/g)].map((m) => m[1]!))]
     // stayGone greys a card another's write took (no press of his, no key that held the focus);
-    // stayAside greys no card (one message of it, from its menu, which gives the focus back to its key): its place alone is held.
-    const his = [...new Set([...exported, ...used])].filter((n) => n !== 'stayGone' && n !== 'stayAside')
+    // stayAside and stayUnread grey no card (one message of it, from its menu, which gives the focus back to its key): its place alone is held.
+    const his = [...new Set([...exported, ...used])].filter((n) => n !== 'stayGone' && n !== 'stayAside' && n !== 'stayUnread')
     expect(his.filter((n) => !(n in GREYS)), 'a new greying function: give its key a focus rule in useAckStay.tsx, then list it here').toEqual([])
   })
 

@@ -35,6 +35,8 @@ export interface Each {
   acks: Array<{ id: string; at: string; words?: string }>;
   /** Its own name for a press, read or not: his Undo finds the press by it. */
   own?: { id: string; at: string; words?: string };
+  /** He is through with it: what "Mark unread" names, its copies with it. */
+  unread?: string[];
   /** The one reply it is, as a send from it names it (core/org/box-ref.ts `reply`): none for a question he is asked. */
   reply?: { id: string; at: string };
   /** What he did with it was write back, a short "ok, thanks" too: it says so, not "Acknowledged". */
@@ -134,5 +136,6 @@ export function eachOf(t: OrgThread, b: Pick<Box, 'messages'>, p: Pick<Box, 'tex
   const ends = status === 'acknowledged' ? base.flatMap(({ r }) => (r.kind === 'ask' ? endedOf(t, r.id ?? (isOpenerCopy(r) ? (t.opener as { id?: string } | undefined)?.id : undefined), r) ?? [] : [])) : [];
   const ended = ends.find((e) => e.how === 'replied') ?? ends[0];
   const replied = status === 'acknowledged' && base.length > 0 && base.every(({ r }) => r.acted?.how === 'reply' || r.acted?.how === 'reaction');
-  return { ...(status ? { status } : {}), ...(ended ? { ended } : {}), ...(own?.r.kind === 'ask' && own.r.ask ? { ask: own.r.ask } : {}), acks, ...(own ? { own: name(own) } : {}), ...(own?.r.id && own.r.kind !== 'ask' ? { reply: { id: own.r.id, at: own.r.at } } : {}), ...(replied ? { replied } : {}), ...(status === 'acknowledged' && own && !hisOwnAct(own.r.acted?.how) && (p.none || own.r.stoodUnder) ? { untouched: true as const } : {}), ...(status === 'acknowledged' && !ended && (base.length > 0 ? base.every(({ r }) => r.acted?.how === 'told' || r.acted?.how === 'done') : old.length > 0 && !old.some((m) => m.readAt)) ? { passed: true as const } : {}), ...(unrecorded && !status ? { unkept: true as const } : {}) };
+  const read = status === 'acknowledged' ? all.filter(({ r }) => r.kind !== 'ask' && !!r.acted && r.acted.how !== 'told' && r.acted.how !== 'done').map((x) => (x.m.req !== undefined && !isOpenerCopy(x.r) ? name(x).id : x.r.id)).filter((id) => id !== undefined) : [];
+  return { ...(status ? { status } : {}), ...(read.length ? { unread: read } : {}), ...(ended ? { ended } : {}), ...(own?.r.kind === 'ask' && own.r.ask ? { ask: own.r.ask } : {}), acks, ...(own ? { own: name(own) } : {}), ...(own?.r.id && own.r.kind !== 'ask' ? { reply: { id: own.r.id, at: own.r.at } } : {}), ...(replied ? { replied } : {}), ...(status === 'acknowledged' && own && !hisOwnAct(own.r.acted?.how) && (p.none || own.r.stoodUnder) ? { untouched: true as const } : {}), ...(status === 'acknowledged' && !ended && (base.length > 0 ? base.every(({ r }) => r.acted?.how === 'told' || r.acted?.how === 'done') : old.length > 0 && !old.some((m) => m.readAt)) ? { passed: true as const } : {}), ...(unrecorded && !status ? { unkept: true as const } : {}) };
 }

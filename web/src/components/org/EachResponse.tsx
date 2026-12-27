@@ -1,6 +1,7 @@
 /**
  * One Response of a Request as a message of its own (request-each.ts): its words, then one row with when it was said, its
- * status, and, while he has not read it, its own Acknowledge, which reads that one and nothing beside it. What he had read
+ * status, and, while he has not read it, its own Acknowledge, which reads that one and nothing beside it; read, its menu, which
+ * marks it unread again. What he had read
  * as the card was drawn stands behind one row in its place (request-folds.tsx RunFold), and opens there; his press folds nothing under his eyes.
  */
 import { useContext, useRef, type ReactNode } from 'react';
@@ -11,14 +12,17 @@ import { EACH_ROWS } from './leave-motion-names';
 import { MESSAGE_KEYS } from './message-keys';
 import { eachWord, type Each } from './request-each';
 import { BoxAloneContext, useBoxStay } from './stay-label';
+import { CardBoxMenu } from './thread-card-box-menu';
 import { ackAnswersPatch } from './thread-card-ack';
 import { CardWriteFailure } from './thread-write-failure';
-import type { CardLeave } from './useLeaveCard';
+import { markUnread, type CardLeave } from './useLeaveCard';
 
 interface EachProps {
   t: OrgThread; each: Each; leave: CardLeave;
   /** His Acknowledge of the whole Request read it in this visit. */
   read: boolean;
+  /** It has a menu of its own once he is through with it: the Request has more messages than this. */
+  menu: boolean;
   /** The Request's one key, where this is the only Response he has not read: it stands here (and what his press on it left). */
   only: ReactNode;
   /** The Request holds others he has not read: what one press on several left stands in the row of the last of them, not at the Request's end. */
@@ -27,7 +31,7 @@ interface EachProps {
   children: ReactNode;
 }
 
-export function EachResponse({ t, each, leave, read, only, apart, when, children }: EachProps) {
+export function EachResponse({ t, each, leave, read, menu, only, apart, when, children }: EachProps) {
   // The name his press was made by: once the server says it is read, nothing is left to name.
   const pressed = useRef(each.acks);
   if (each.acks.length) pressed.current = each.acks;
@@ -47,13 +51,15 @@ export function EachResponse({ t, each, leave, read, only, apart, when, children
   const end = only ?? (stay.on ? label : each.acks.length > 0 && !done ? (
     <button type="button" className={MESSAGE_KEYS.ack} data-testid="org-response-ack" onClick={() => void leave.patch(ackAnswersPatch(each.acks), own!.id)}>Acknowledge</button>
   ) : null);
+  // Read, whenever that was: brought back from its menu. In the row his Undo stands in, that does it.
+  const more = menu && each.unread && !end ? <CardBoxMenu live label="More for this message" onShow={null} onUnread={() => markUnread(leave, each.unread!, own!.id)} /> : null;
   return (
     <div className="org-request-response" data-testid="org-request-response" data-each={status} data-needs-him={needs ? '' : undefined} data-reply={own?.id} {...(status === 'acknowledged' ? { 'data-read': '' } : {})}>
       {children}
       <div className="org-request-foot">
         <span className="org-request-when">{when}{status && !each.untouched && !label && !(only && done) && <> {'\u00b7'} <span className="org-request-says" data-needs={needs ? '' : undefined}>{eachWord(status, each.ended, stay.followed || each.replied)}</span></>}</span>
         {own && !only && <CardWriteFailure failure={leave.failure} box={own.id} />}
-        <span className="org-request-foot-end">{end}</span>
+        <span className="org-request-foot-end">{end ?? more}</span>
       </div>
     </div>
   );

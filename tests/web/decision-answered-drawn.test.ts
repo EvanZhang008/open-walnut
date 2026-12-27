@@ -218,12 +218,15 @@ describe.each(KINDS)('%s', (kind) => {
     const after = await read(id)
     await act(async () => { settle!(true) })
     await draw(after)
-    expect(decision(), 'as his answer is filed: one box, nothing beside it').toMatchObject(asPressed)
+    // Another option of a task's own question is his to pick until its agent writes (thread-repick.ts).
+    const off = !(kind === 'the task asks' && !words)
+    expect(decision(), 'as his answer is filed: one box, nothing beside it').toMatchObject({ ...asPressed, off })
 
     await draw(withEnded(after, 'replied'), true)
     await openAll()
     const now = decision()
-    expect(now, 'drawn anew, the server says he answered').toMatchObject({ options: LABELS, details, off: true, picked, word: words ? '' : `Replied (Chose ${PICK.label})` })
+    expect(now, 'drawn anew, the server says he answered').toMatchObject({ options: LABELS, details, off, picked, word: words ? '' : 'Replied' })
+    // The open one marks the option below; the line it folds to names it (withoutPick).
     // His own words stand in it, still waiting for the reply: that is said beside them, once, and the question says he replied.
     if (words) for (const said of [words, 'No reply yet', 'Replied']) expect(now.box.split(said).length - 1, `${said} in ${now.box}`).toBe(1)
     if (kind !== 'a Board choice') expect(now.box, 'the choices stand with the words they were asked in').toContain(WHY)

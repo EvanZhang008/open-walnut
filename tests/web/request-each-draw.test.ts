@@ -62,6 +62,7 @@ vi.mock('../../web/src/api/test-run', async (orig) => ({ ...(await orig<Record<s
 const { createRoot } = await import('../../web/node_modules/react-dom/client.js')
 const { MemoryRouter } = await import('../../web/node_modules/react-router-dom')
 const { ThreadItem } = await import('../../web/src/components/org/OrgThreads')
+const { failureOfPatch } = await import('../../web/src/components/org/thread-write-failure')
 const { eachOf, eachWord } = await import('../../web/src/components/org/request-each')
 const { status5Of } = await import('../../src/core/org/thread-status5')
 const { setReadsNothingRead } = await import('../../src/core/org/thread-view')
@@ -114,15 +115,22 @@ beforeEach(() => {
 })
 afterEach(async () => {
   await clear()
+  failure = null
   for (const k of Object.keys(flags)) delete flags[k]
 })
-async function draw(row: Row) {
-  await clear()
-  host = document.createElement('div')
-  document.body.appendChild(host)
-  root = createRoot(host)
+/** What the card's last write was refused with. */
+let failure: unknown = null
+/** The box the last write named. */
+let eachBox: string | undefined
+async function draw(row: Row, again = false) {
+  if (!again) {
+    await clear()
+    host = document.createElement('div')
+    document.body.appendChild(host)
+    root = createRoot(host)
+  }
   const t = { ...row, status5: status5Of(row as never, NOW) } as never
-  const state = { threads: [t], error: null, update: async (_id: string, p: Row) => { patches.push(p); return true }, split: async () => true, heard: () => {} } as never
+  const state = { threads: [t], error: null, update: async (_id: string, p: Row, o?: { box?: string }) => { patches.push(p); eachBox = o?.box; return true }, split: async () => true, heard: () => {}, subscribeLeft: () => () => {}, failureOf: () => failure } as never
   await act(async () => { root!.render(createElement(MemoryRouter, null, createElement('ul', { className: `org-threads${flags.threads_keys_below ? ' is-keys-below-list' : ''}` }, createElement(ThreadItem, { t, all: [t], shared: new Set(), tasks: [LEAD], state, onFollowUp: async () => true, name: 'Garden', now: NOW, snoozed: false, owner: LEAD, foldable: false, inList: true })))) })
   await act(async () => { await new Promise((r) => setTimeout(r, 0)) })
 }
@@ -174,5 +182,75 @@ describe('each Response of a Request', () => {
       return eachWord(e.status!, e.ended, e.replied)
     }
     expect([how('reply'), how('reaction'), how('ack')]).toEqual(['Replied', 'Replied', 'Acknowledged'])
+  })
+
+  it('one he acknowledged, however long ago, is unread again from its own menu, by its own name', async () => {
+    await draw(ELEVEN)
+    await press(host.querySelector('[data-testid="org-request-read"]')!)
+    const read = Array.from(host.querySelectorAll('[data-each="acknowledged"]'))
+    const menuOf = (el: Element) => el.querySelector('[data-testid="org-thread-box-more"]')
+    expect(menuOf(read[0]!)).not.toBeNull()
+    // One not read has its Acknowledge there, and words that only told how the work goes were never his to read.
+    for (const el of Array.from(host.querySelectorAll('[data-each="read"]'))) expect(menuOf(el)).toBeNull()
+    const rows = Array.from(host.querySelectorAll('[data-testid="org-request-read"]'))
+    for (const row of rows) if (row.getAttribute('aria-expanded') !== 'true') await press(row)
+    const log = Array.from(host.querySelectorAll('[data-testid="org-request-response"]')).find((el) => words(el).startsWith('Looking at the log'))
+    expect(menuOf(log!)).toBeNull()
+    await press(menuOf(read[0]!)!)
+    await press(Array.from(document.querySelectorAll('[role="menuitem"]')).find((el) => words(el) === 'Mark unread')!)
+    expect(patches.pop()).toEqual({ unack: { boxes: ['#17 E1'] } })
+  })
+
+  it('one marked unread in a line he opened stays where it is, and stands by itself as he shuts the line', async () => {
+    const read = (...names: string[]) => ({ ...ELEVEN, messages: [{ ...his, replies: replies.map((r) => (names.includes(r.name) ? { ...r, ...acted } : r)) }, yes] })
+    await draw(read('E6', 'E7'))
+    const line = () => Array.from(host.querySelectorAll('[data-testid="org-request-read"]')).find((el) => words(el).includes('1 update'))!
+    expect(words(line())).toMatch(/^Acknowledged \u00b7 3, 1 update/)
+    await press(line())
+    const before = texts(), log = () => Array.from(host.querySelectorAll('[data-testid="org-request-response"]')).find((el) => words(el).startsWith('The log says'))!
+    await draw(read('E7'), true)
+    expect(log().getAttribute('data-each')).toBe('read')
+    expect(log().querySelector('[data-testid="org-response-ack"]')).not.toBeNull()
+    // Every part stands where it stood, the line over it too, which counts it no more.
+    expect(texts().map((x) => x.slice(0, 12))).toEqual(before.map((x) => x.slice(0, 12)))
+    expect(words(line())).toMatch(/^Acknowledged \u00b7 2, 1 update/)
+    expect(words(host.querySelector('[data-testid="org-thread-entry-ack"]')!)).toBe('Acknowledge all 5')
+    await press(line())
+    expect(log(), 'never in a folded line').toBeTruthy()
+    expect(texts().some((x) => x.startsWith('A filter was'))).toBe(false)
+  })
+
+  it('a Request of one message has it in the Request\'s menu, once', async () => {
+    // Its own thread: whether a line starts open is remembered by the thread he saw a moment ago.
+    await draw({ ...ROW, id: 'th-0b1c2d3e5d19', messages: [asked(19, 200, 'did the flowers freeze', { asks: 'Did the flowers freeze?', readAt: at(90), answer: { text: 'No, 9 degrees was the lowest.', at: at(190), part: true }, replies: [reply(190, 'No, 9 degrees was the lowest.', acted)] })] })
+    await press(host.querySelector('[data-testid="org-thread-box-line"]')!)
+    const menus = host.querySelectorAll('[data-request] [data-testid="org-thread-box-more"]')
+    expect(menus).toHaveLength(1)
+    await press(menus[0]!)
+    await press(Array.from(document.querySelectorAll('[role="menuitem"]')).find((el) => words(el) === 'Mark unread')!)
+    expect(patches.pop()).toEqual({ unack: { boxes: ['#19 A1'] } })
+  })
+
+  it('Mark unread that was refused says so where he pressed it, in its own words, with the Requests off too', async () => {
+    const one: Row = { ...ROW, id: 'th-0b1c2d3e5d20', messages: [asked(20, 200, 'did the roses freeze', { asks: 'Did the roses freeze?', readAt: at(90), answer: { text: 'No, 7 degrees was the lowest.', at: at(190), part: true }, replies: [reply(190, 'No, 7 degrees was the lowest.', acted)] })] }
+    for (const on of [true, false]) {
+      flags.threads_request_response = on
+      await draw(one)
+      for (const shut of ['org-thread-history', 'org-thread-box-line']) for (const line of Array.from(host.querySelectorAll(`[data-testid="${shut}"]`))) if (line.getAttribute('aria-expanded') !== 'true') await press(line)
+      await press(host.querySelector('[data-testid="org-thread-entry"] [data-testid="org-thread-box-more"]')!)
+      await press(Array.from(document.querySelectorAll('[role="menuitem"]')).find((el) => words(el) === 'Mark unread')!)
+      const { unack } = patches.pop() as { unack: object }
+      failure = failureOfPatch({ unack } as never, 'Too late to undo.', eachBox)
+      await draw(one, true)
+      expect(Array.from(host.querySelectorAll('[data-testid="org-thread-write-failed"]')).map(words), `Requests ${on}`).toEqual(['Not marked unread. Try again.'])
+      failure = null
+    }
+  })
+  it('a picture he sent with a pick he changed stays on the card', async () => {
+    const q = { ...reply(190, 'Gravel drains, bark is soft.', { kind: 'ask', ask: 'What do we lay?', askId: 'ask-path', options: ['Gravel', 'Bark'], acted: { how: 'choice', at: at(120), pick: { label: 'Bark' } } }) }
+    const pick = (n: number, min: number, text: string, more: Row = {}) => asked(n, min, text, { req: 21, via: 'follow-up', answers: { ask_id: 'ask-path' }, chose: { at: at(190) }, ...more })
+    await draw({ ...ROW, id: 'th-0b1c2d3e5d21', state: 'working', by: 'human', updatedAt: at(120), messages: [asked(21, 200, 'what do we lay on the path', { replies: [q] }), pick(22, 150, 'Gravel', { images: ['/tmp/garden/path.png'] }), pick(23, 120, 'Bark', { repick: { was: 'Gravel', options: ['Gravel', 'Bark'], askId: 'ask-path' } })] })
+    // Its picture is drawn from the path in his words (stubbed to text here).
+    expect(Array.from(host.querySelectorAll('[data-testid="org-thread-words"]')).map(words)).toContain('Gravel /tmp/garden/path.png')
   })
 })

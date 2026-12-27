@@ -735,7 +735,7 @@ for (const w of WIDTHS) {
 }
 
 for (const w of WIDTHS) {
-  test(`a decision he made shows what he picked for good, and news over it has its own key (${w})`, async ({ page }) => {
+  test(`a decision he made shows what he picked, and news over it has its own key (${w})`, async ({ page }) => {
     for (const news of [false, true]) {
       const id = vent(w, news).id
       let card = await openCard(page, w, id)
@@ -751,7 +751,6 @@ for (const w of WIDTHS) {
       await openTo(card, made)
       await expect(made).toHaveCount(1)
       await expect(made.locator('[data-chosen="true"]')).toHaveText('Wait until Monday')
-      await expect(made.locator('button:not([disabled])')).toHaveCount(0)
       await still(page, card, `11-picked${news ? '-news' : ''}`, w)
       if (news) {
         await expect(card.locator('[data-needs-him]')).toHaveCount(1)
@@ -784,10 +783,9 @@ for (const [w, screen] of [[1280, 1440], [390, 390]] as const) {
       expect(asked.map((r) => r.detail).filter(Boolean)).toHaveLength(2)
       await still(page, card, `13-${of.replace(/ /g, '-')}-1-live`, screen)
       await live.getByTestId('org-answer-option').filter({ hasText: name }).click({ timeout: 10_000 })
-      await expect(live.getByTestId('org-answer-option').first()).toBeDisabled()
-      if (!letter) await expect(live.locator('[data-chosen="true"]')).toHaveText(name)
+      await expect(live.locator('[data-chosen="true"]')).toHaveText(name)
       const pressed = await optionRows(live)
-      expect(pressed.map(({ label, detail, mark, height }) => ({ label, detail, mark, height })), 'nothing in the rows moves at his press').toEqual(asked.map(({ label, detail, mark, height }) => ({ label, detail, mark, height })))
+      expect(pressed.map(({ label, detail, mark, height }) => ({ label, detail, mark, height })), 'his pick is marked, and nothing in the rows moves at his press').toEqual(asked.map(({ label, detail, mark, height }) => ({ label, detail, mark: label !== name ? mark : mark ? `${mark}, your pick` : 'Your pick', height })))
       await still(page, card, `13-${of.replace(/ /g, '-')}-2-picked`, screen)
       await expect.poll(async () => (await threadsNow(page)).find((x) => x.id === id)?.state).not.toBe('needs')
 
@@ -799,7 +797,8 @@ for (const [w, screen] of [[1280, 1440], [390, 390]] as const) {
       await still(page, card, `13-${of.replace(/ /g, '-')}-3-reloaded`, screen)
       console.log(`option rows ${of} ${screen}: live ${asked.map((r) => r.height)} pressed ${pressed.map((r) => r.height)} reloaded ${rows.map((r) => r.height)}`)
       expect(rows.map((r) => [r.label, r.detail]), 'each option still says what it said').toEqual(asked.map((r) => [r.label, r.detail]))
-      expect(rows.every((r) => r.off)).toBe(true)
+      // Another option is still his while the agent has written nothing since; a letter's answer stands.
+      expect(rows.every((r) => r.off)).toBe(letter)
       const others = (list: typeof rows) => list.filter((r) => r.label !== name).map((r) => r.height)
       expect(others(rows), 'as tall as while it waited').toEqual(others(asked))
       // The picked one says "Your pick" too: where a narrow row has no room for it, its description takes one more line.

@@ -29,7 +29,7 @@ import { cardMoves, patchLeaves, type AckSeen, type LeaveHow } from './thread-le
 import { ackAnswersPatch } from './thread-card-ack';
 import { APPROVED_WORD, DENIED_WORD, REPLIED_WORD } from './stay-words';
 import { armDeadline } from './stay-clock';
-import { ACK_STAY_MS, DECISION_BOX, NO_STAYS, approvalBox, approvalRow, foldHeld, keepHeldFolds, placeOnly, pressWordsOn, stayFolded, approvalNews, elseWaits, greyedOn, choiceWord, boxGreyed, boxPressAnswered, boxPressMoved, cardGreyed, refuseChoice, pressFiled, pressGone, refusePress, snoozeUndoOf, stayAcked, stayBoxes, stayChose, stayFollowed, stayFollowedCard, stayLastBox, staySnoozed, stayAside, stayApproved, undoOf, undoWaits, type AckStays, type FiledPress, rowOf } from './ack-stay';
+import { ACK_STAY_MS, DECISION_BOX, NO_STAYS, approvalBox, approvalRow, foldHeld, keepHeldFolds, placeOnly, stayUnread, pressWordsOn, stayFolded, approvalNews, elseWaits, greyedOn, choiceWord, boxGreyed, boxPressAnswered, boxPressMoved, cardGreyed, refuseChoice, pressFiled, pressGone, refusePress, snoozeUndoOf, stayAcked, stayBoxes, stayChose, stayFollowed, stayFollowedCard, stayLastBox, staySnoozed, stayAside, stayApproved, undoOf, undoWaits, type AckStays, type FiledPress, rowOf } from './ack-stay';
 import { pressRecordOf } from './ack-stay-place';
 import { cameSince, leftOnPress, saidWithDecision } from './thread-pressed';
 import { heldAsAsked } from './kept-question';
@@ -313,7 +313,9 @@ export function useAckStay(given: OrgThreadsState, key: string, opts?: AckStayOp
       snoozedTo.current.set(threadId, patch.snooze!);
     }
     // One message put aside, or brought back: the card keeps its place, whatever group that puts its thread in.
-    const aside = every && !!row && !opts?.quiet && !!patch.snooze_replies && (!stay || placeOnly(stay));
+    // So does one he marked a message of unread.
+    const unread = every && row && !opts?.quiet && patch.unack && patch.unack.at === undefined ? [...patch.unack.boxes ?? [], ...(box ? [box] : [])] : null;
+    const aside = every && !!row && !opts?.quiet && (!!patch.snooze_replies || !!unread) && (!stay || placeOnly(stay));
     if (aside) setHeld((h) => ({ key: h.key, m: stayAside(h.m, row!, Date.now()) }));
     if (whole || boxes) {
       // A box's press, the last box's too, keeps the focus in the card (QA round 2, 2026-12-20); the card's own press moves it on.
@@ -355,7 +357,8 @@ export function useAckStay(given: OrgThreadsState, key: string, opts?: AckStayOp
     };
     const onSaved = (t: OrgThread | undefined) => { moved = !!t && !!now && cardMoves(now, t, live ?? undefined); onFiled(t); opts?.saved?.(t); taken(); };
     const keep = (t: OrgThread | undefined) => { onFiled(t); opts?.saved?.(t); taken(); };
-    const told: WriteOpts | undefined = last ? { ...opts, held: true, skipped: onSkipped, saved: keep } : oneBox ? { ...opts, skipped: onSkipped, saved: onSaved } : whole || boxes ? { ...opts, saved: keep } : snooze ? { ...opts, saved: (t) => { if (t?.snoozed) snoozedTo.current.set(threadId, t.snoozed.until); opts?.saved?.(t); } } : opts;
+    const back = (t: OrgThread | undefined) => { setHeld((h) => ({ key: h.key, m: stayUnread(h.m, t ?? row!, unread!, Date.now()) })); opts?.saved?.(t); };
+    const told: WriteOpts | undefined = unread ? { ...opts, saved: back } : last ? { ...opts, held: true, skipped: onSkipped, saved: keep } : oneBox ? { ...opts, skipped: onSkipped, saved: onSaved } : whole || boxes ? { ...opts, saved: keep } : snooze ? { ...opts, saved: (t) => { if (t?.snoozed) snoozedTo.current.set(threadId, t.snoozed.until); opts?.saved?.(t); } } : opts;
     const end = pressOut(threadId);
     const greys = whole || !!boxes || snooze;
     // A press that greys: the write, and the node's lists it draws, once the grey is on screen.

@@ -150,11 +150,18 @@ const replyOff = (el: Element): boolean => {
  * link in its words, say) is left as it is. The returned undo does it.
  */
 function quietControls(card: HTMLElement): () => void {
-  const was = new Map<HTMLElement, { tab: string | null; off: string | null }>();
+  type Was = { tab: string | null; off: string | null };
+  const was = new Map<HTMLElement, Was>();
+  const back = (el: HTMLElement, w: Was) => {
+    if (w.tab === null) el.removeAttribute('tabindex'); else el.setAttribute('tabindex', w.tab);
+    if (w.off === null) el.removeAttribute('aria-disabled'); else el.setAttribute('aria-disabled', w.off);
+  };
   const quiet = () => {
     for (const el of Array.from(card.querySelectorAll<HTMLElement>(CONTROLS))) {
-      if (isLive(el)) continue;
-      if (!was.has(el)) was.set(el, { tab: el.getAttribute('tabindex'), off: el.getAttribute('aria-disabled') });
+      // One that turns live during the stay (another option of what he picked) works from then on.
+      const w = was.get(el);
+      if (isLive(el)) { if (w) { was.delete(el); back(el, w); } continue; }
+      if (!w) was.set(el, { tab: el.getAttribute('tabindex'), off: el.getAttribute('aria-disabled') });
       // Written only when it differs: a key React drew again in place with its own props is quieted
       // again, and this write is no change the watch below hears twice.
       if (el.getAttribute('tabindex') !== '-1') el.setAttribute('tabindex', '-1');
@@ -170,7 +177,7 @@ function quietControls(card: HTMLElement): () => void {
   // quieted as it comes, so none in it ever looks or works as pressable (the off look: thread-ack-stay.css).
   const watch = typeof MutationObserver === 'undefined' ? null : new MutationObserver(quiet);
   // Its attributes too (review r2 nit): a key React rewrites in place would come back as a tab stop.
-  watch?.observe(card, { childList: true, subtree: true, attributes: true, attributeFilter: ['tabindex', 'aria-disabled'] });
+  watch?.observe(card, { childList: true, subtree: true, attributes: true, attributeFilter: ['tabindex', 'aria-disabled', 'data-stay-live'] });
   const refuse = (e: Event) => {
     // Judged by the control the click lands on, the nearest: a link in his words inside a bubble
     // that shows the message takes the click, the bubble around it does not.
@@ -183,10 +190,7 @@ function quietControls(card: HTMLElement): () => void {
   return () => {
     watch?.disconnect();
     card.removeEventListener('click', refuse, true);
-    for (const [el, w] of was) {
-      if (w.tab === null) el.removeAttribute('tabindex'); else el.setAttribute('tabindex', w.tab);
-      if (w.off === null) el.removeAttribute('aria-disabled'); else el.setAttribute('aria-disabled', w.off);
-    }
+    for (const [el, w] of was) back(el, w);
   };
 }
 

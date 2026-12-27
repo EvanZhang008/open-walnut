@@ -26,6 +26,8 @@ vi.mock('../../web/src/components/inbox/letter-store', () => ({
 const { createRoot } = await import('../../web/node_modules/react-dom/client.js')
 const { MemoryRouter } = await import('../../web/node_modules/react-router-dom')
 const { DecidedPick } = await import('../../web/src/components/org/card-field-slot')
+const { ChangePickContext, DecidedOptions } = await import('../../web/src/components/org/decided-parts')
+const { sendsFrom } = await import('../../web/src/components/org/thread-box-reply')
 const { ThreadChoiceAnswer } = await import('../../web/src/components/org/ThreadChoiceAnswer')
 const { ThreadLetterAnswer } = await import('../../web/src/components/org/ThreadLetterAnswer')
 const { RowWords } = await import('../../web/src/components/org/card-live-words')
@@ -65,5 +67,58 @@ describe('the options of a decision he made, on a card drawn anew', () => {
     expect(options()).toEqual([{ label: 'Lay gravel', off: true, chosen: false }, { label: 'Lay bark', off: true, chosen: true }])
     const said = [...host.querySelectorAll('[data-testid="org-thread-decided-options"] button')].map((b) => [b.getAttribute('data-detail'), b.getAttribute('data-recommended')])
     expect(said).toEqual([[null, 'true'], ['Soft, and gone in two years', null]])
+  })
+})
+
+describe('a pick he can still change', () => {
+  const CHANGE = { re: 'tm-0ba511000001', replies: ['A1'] }
+  const draw = (chose: object, send: unknown) => act(async () => { root.render(createElement(ChangePickContext.Provider, { value: send as never }, createElement(DecidedOptions, { chose: chose as never }))) })
+  const press = (label: string) => act(async () => { [...host.querySelectorAll('button')].find((b) => b.textContent === label)!.dispatchEvent(new (window as unknown as { Event: typeof Event }).Event('click', { bubbles: true })) })
+  const chose = { options: [{ label: 'Lay gravel' }, { label: 'Lay bark' }], pick: 'Lay gravel' }
+
+  it('another option is marked from his press, sent once to the decision; the picked one sends nothing', async () => {
+    const send = vi.fn(async () => true)
+    await draw({ ...chose, change: CHANGE }, send)
+    expect(options()).toEqual([{ label: 'Lay gravel', off: false, chosen: true }, { label: 'Lay bark', off: false, chosen: false }])
+    await press('Lay gravel')
+    expect(send).not.toHaveBeenCalled()
+    await press('Lay bark')
+    expect(send.mock.calls).toEqual([[CHANGE, 'Lay bark', 'Lay gravel']])
+    expect(options().map((o) => o.chosen)).toEqual([false, true])
+    // The agent wrote: they take no press.
+    await draw({ ...chose, pick: 'Lay bark' }, send)
+    expect(options()).toEqual([{ label: 'Lay gravel', off: true, chosen: false }, { label: 'Lay bark', off: true, chosen: true }])
+  })
+  // The review's probe (2026-12-27): bark on its way, he pressed slate; slate looked pressable, did nothing and said nothing.
+  it('two quick changes: his last press is marked at once, stays marked as the first is filed, and is the one that goes last', async () => {
+    const three = { ...chose, options: [...chose.options, { label: 'Lay slate' }] }
+    const sent: string[] = [], done: Array<(ok: boolean) => void> = []
+    const { pick } = sendsFrom({} as never, { id: 'th-basil0000002' } as never, (text) => { sent.push(text); return new Promise<boolean>((r) => { done.push(r) }) })
+    await draw({ ...three, change: CHANGE }, pick)
+    await press('Lay bark')
+    await press('Lay slate')
+    expect(options().filter((o) => o.chosen).map((o) => o.label)).toEqual(['Lay slate'])
+    expect(sent, 'one at a time, in the order he pressed them').toEqual(['Lay bark'])
+    // The thread says bark for a moment: his last press is still the one marked.
+    await draw({ ...three, pick: 'Lay bark', change: CHANGE }, pick)
+    expect(options().filter((o) => o.chosen).map((o) => o.label)).toEqual(['Lay slate'])
+    await act(async () => { done[0]!(true) })
+    expect(sent).toEqual(['Lay bark', 'Lay slate'])
+    await act(async () => { done[1]!(true) })
+    await draw({ ...three, pick: 'Lay slate', change: CHANGE }, pick)
+    expect(options().filter((o) => o.chosen).map((o) => o.label)).toEqual(['Lay slate'])
+    expect(sent, 'told once').toHaveLength(2)
+    expect(host.querySelector('[data-testid="org-thread-ask-failed"]')).toBeNull()
+  })
+
+  it('one that did not go puts his pick back and says so', async () => {
+    await draw({ ...chose, change: CHANGE }, async () => { throw new Error('offline') })
+    await press('Lay bark')
+    expect(options().map((o) => o.chosen)).toEqual([true, false])
+    expect(host.textContent).toContain('Not sent. Try again.')
+  })
+  it('a card that sends nothing (the chat\'s) offers no change', async () => {
+    await draw({ ...chose, change: CHANGE }, null)
+    expect(options().map((o) => o.off)).toEqual([true, true])
   })
 })

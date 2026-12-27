@@ -1,0 +1,41 @@
+/**
+ * His last press on a decision counts (2026-12-27: he changed gravel to bark, then to slate before the server had
+ * answered; the agent got bark). One pick of a decision is on its way at a time, so they are filed in the order he
+ * pressed them; one pressed meanwhile waits for it, and a newer one takes the place of one that waits. One the server
+ * has already is not sent again. Kept by the decision, not by the card that draws it: a card drawn anew goes on with it.
+ */
+interface Waiting { label: string; send: () => Promise<boolean>; done: (ok: boolean | Promise<boolean>) => void }
+/** `behind`: the first press that waited for the one on its way. */
+interface Going { waits: Waiting | null; behind?: Promise<boolean> }
+
+const going = new Map<string, Going>();
+
+/**
+ * Sends his pick `label` on the decision `key`, after the one on its way. `stands`: the pick the server has as he presses.
+ * True: his pick stands, by this press or by a later one that took its place; false: this one and the later ones did not go,
+ * said of the newest first and of each before it in turn, so what each put on the card comes off in that order.
+ */
+export function sendPick(key: string, label: string, stands: string | undefined, send: () => Promise<boolean>): Promise<boolean> {
+  const now = going.get(key);
+  if (!now) {
+    const g: Going = { waits: null };
+    going.set(key, g);
+    return goOn(key, g, { label, send }, stands);
+  }
+  const before = now.waits;
+  const mine = new Promise<boolean>((done) => { now.waits = { label, send, done }; });
+  now.behind ??= mine;
+  // Never sent: what became of the one in its place is what became of it.
+  before?.done(mine);
+  return mine;
+}
+
+async function goOn(key: string, g: Going, one: Pick<Waiting, 'label' | 'send'>, stands: string | undefined): Promise<boolean> {
+  const ok = one.label === stands || await one.send().catch(() => false);
+  const next = g.waits, behind = g.behind;
+  g.waits = null;
+  g.behind = undefined;
+  if (!next) { going.delete(key); return ok; }
+  next.done(goOn(key, g, next, ok ? one.label : stands));
+  return ok || behind!;
+}

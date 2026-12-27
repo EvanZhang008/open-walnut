@@ -50,6 +50,7 @@ import { useHeldState } from '@/hooks/held-state';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { useAnsweredStands } from './card-foot-field';
 import { fieldStays, keepField, replyStays, type FieldStays } from './foot-sent';
+import { sendPick } from './last-pick';
 import { filedAs, saidInPlace, sentNow, settle, type SentInPlace } from './sent-in-place';
 import { FollowUp } from './thread-card-answer';
 import { boxRefOf, replyBoxOf, type CardBox, type CardBoxes } from './thread-card-boxes-model';
@@ -63,6 +64,8 @@ type Box = CardBox<OrgThreadMessage>;
 export interface BoxReplyTo {
   owner: Task | undefined;
   send: (b: Box, text: string, images?: ImageAttachment[]) => Promise<boolean>;
+  /** Another option of a decision he made, sent to that decision's own box (decided-parts.tsx): the card stays as it is. */
+  pick: (at: ThreadBox, label: string, stands: string | undefined) => Promise<boolean>;
   /** His answer to a question the thread keeps open, named by itself (KeptAnswer.tsx). */
   answer: (box: ThreadBox, text: string, images?: ImageAttachment[]) => Promise<boolean>;
   /** The words sent from a Reply that a box of the card says now (sent-in-place.ts). Left out: boxes drawn apart, each message its own item, so filed words are said there. */
@@ -84,8 +87,9 @@ export function replyFromBox(leave: CardLeave, t: OrgThread, b: Box & AsBegun, t
 }
 
 /** Every way his words go from a box of the card `t`; `post` sends them, with what they name. */
-export const sendsFrom = (leave: CardLeave, t: OrgThread, post: (text: string, images?: ImageAttachment[], box?: ThreadBox) => Promise<boolean>): Pick<BoxReplyTo, 'send' | 'answer'> => ({
+export const sendsFrom = (leave: CardLeave, t: OrgThread, post: (text: string, images?: ImageAttachment[], box?: ThreadBox) => Promise<boolean>): Pick<BoxReplyTo, 'send' | 'pick' | 'answer'> => ({
   send: (b, text, images) => replyFromBox(leave, t, b, text, (box) => post(text, images, box)),
+  pick: (at, label, stands) => sendPick(`${t.id}\n${at.re}\n${at.replies?.join(' ') ?? ''}`, label, stands, () => post(label, undefined, at)),
   answer: (box, text, images) => leave.boxWords({ re: box.re, seen: null }, text, () => post(text, images, box)),
 });
 

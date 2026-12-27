@@ -3,12 +3,12 @@
  * conversation-status.ts holds the rule and the one table): the product's status look (NoticeStatus, a
  * dot and a word), never a style of its own.
  */
-import { useMemo, useRef, useState } from 'react';
+import { cloneElement, isValidElement, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { OrgThread } from '@/api/org-threads';
 import { useExperimental } from '@/hooks/useExperimental';
 import { NoticeStatus } from '@/components/common/NoticeCard';
 import { pointInTime } from '@/utils/time';
-import { endedWord } from './decision-ended';
+import { endedWord, type Ended } from './decision-ended';
 import { useLostMarked } from './undelivered-answers';
 import { boxStatusOf, cardHeadStatus, conversationsOf, headBadgeOf, heldHeadStatus, STATUS_LOOK, withSnoozesOf, withWhatCame, type HeadStatus, type ServedStatus5, type ThreadConversations } from './conversation-status';
 import { placeOnly } from './ack-stay-place';
@@ -158,6 +158,14 @@ export function ConversationWord({ now, room, ...s }: BoxStatus & { now: number;
       <NoticeStatus tone={STATUS_LOOK[s.status].tone} whole>{room && room !== word ? <span className="org-thread-state-stay" data-was={room}><span>{word}</span></span> : word}</NoticeStatus>
     </span>
   );
+}
+
+/** `word` without the option he picked: on the head of an open Request, whose option is marked below, a long one took the name's room (2026-12-27, 390 px). */
+export function withoutPick(word: ReactNode): ReactNode {
+  if (!isValidElement<Partial<BoxStatus> & { s?: BoxStatus | null }>(word)) return word;
+  const bare = ({ pick: _pick, ...ended }: Ended): Ended => ended, { ended, s } = word.props;
+  return word.type === ConversationWord && ended?.pick ? cloneElement(word, { ended: bare(ended) })
+    : word.type === ConversationWordKept && s?.ended?.pick ? cloneElement(word, { s: { ...s, ended: bare(s.ended) } }) : word;
 }
 
 /** The room of a word in its row: of one that waits on him, that of the longest word his press leaves in its place, so nothing beside it moves then. */

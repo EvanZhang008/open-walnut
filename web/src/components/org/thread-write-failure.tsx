@@ -25,7 +25,7 @@ import type { LeaveHow } from './thread-left';
 import { readsOnly } from './thread-card-ack';
 
 /** The control a write came from: his words (LeaveHow) or one of the card's own. */
-export type WriteHow = LeaveHow | 'drop' | 'watch' | 'reopen' | 'split' | 'undo' | 'take-back' | 'other';
+export type WriteHow = LeaveHow | 'drop' | 'watch' | 'reopen' | 'split' | 'undo' | 'unread' | 'take-back' | 'other';
 
 /** A write of his on a thread that did not go: which control, why in plain words, and the box it was (a box's own Acknowledge). */
 export interface WriteFailure { how: WriteHow; why: string; box?: string }
@@ -43,6 +43,8 @@ export const CLOSED_WORDS = 'Not saved: this thread was closed meanwhile.';
 export const MERGED_WORDS = 'Not saved: this thread was merged into another. Copy your words to that one.';
 /** An Undo whose press can no longer be taken back (its time ran out, or it changed since). English UI text. */
 export const TOO_LATE_WORDS = 'Too late to undo.';
+/** His Mark unread that was refused: no Undo of his, so it never says one came too late. English UI text. */
+export const NOT_UNREAD_WORDS = 'Not marked unread. Try again.';
 /** An Undo the server could not start just now (its record was busy): nothing was changed, and the Undo is still offered. English UI text. */
 export const UNDO_BUSY_WORDS = 'Not undone: Walnut was busy. Press Undo again.';
 /** One press that names more messages than the server reads at once: pressed again it is refused again, so it never says so. English UI text. */
@@ -95,14 +97,16 @@ export function failureWords(err: unknown): string {
  * naming one entry was filed on a box no surface drew). Pure.
  */
 export function failureOfPatch(patch: OrgThreadPatch, why: string, box?: string): WriteFailure {
-  const how: WriteHow = patch.unack ? 'undo'
+  const unread = !!patch.unack && patch.unack.at === undefined;
+  const how: WriteHow = unread ? 'unread' : patch.unack ? 'undo'
     : patch.close === 'dropped' ? 'drop'
     : patch.close || patch.ack_answers || patch.ack_answer || patch.ack_replies ? 'ack'
     : patch.snooze !== undefined || patch.snooze_replies ? 'snooze'
     : patch.watch !== undefined || patch.watch_at !== undefined ? 'watch'
     : patch.reopen ? 'reopen'
     : 'other';
-  return { how, why, ...(box !== undefined ? { box } : {}) };
+  const said = unread && (why === TOO_LATE_WORDS || why === UNDO_BUSY_WORDS || why === NOT_SAVED_WORDS) ? NOT_UNREAD_WORDS : why;
+  return { how, why: said, ...(box !== undefined ? { box } : {}) };
 }
 
 /** His words' own failures, said by their box's "Not sent" line, never by this one. */

@@ -65,7 +65,7 @@ export function ThreadState({ badge, threadId, signal = false, was, unread = fal
   return (
     <span className="org-thread-state" data-testid="org-thread-state" data-group={badge.group} {...(unread ? { 'data-unread': 'true', title: UNREAD_REPLY_WORDS } : {})}>
       <i className={known ? 'is-known' : undefined} style={word === '' ? { opacity: 0 } : known ? undefined : { background: dot }} />
-      {word === undefined ? wordInRoom(badge.label, { was: room, own: room === badge.label }) : wordInRoom(word, { was: badge.was ?? badge.label, title: gone ? undefined : chose })}
+      {word === undefined ? wordInRoom(badge.label, { was: room, own: room === badge.label || badge.dot === GROUP_DOT.needs }) : wordInRoom(word, { was: badge.was ?? badge.label, title: gone ? undefined : chose })}
     </span>
   );
 }
@@ -73,7 +73,8 @@ export function ThreadState({ badge, threadId, signal = false, was, unread = fal
 /**
  * A state's word in the room of the one it takes over (`was`; thread-ack-stay.css .org-thread-state-stay), so nothing
  * beside it wraps again; plain with none. `own`: the word it always had, so only its box is this one and the next word
- * finds the very same room (to the part of a pixel). Called, never mounted: it holds nothing, and a component of its
+ * finds the very same room (to the part of a pixel); its dot is the status's own then. So is that of a thread that needs him
+ * again by his press (Mark unread on a card that was Done): red, never the grey of a word a press took over. Called, never mounted: it holds nothing, and a component of its
  * own was one more draw at every press (threads-pane-press-draws.test.ts).
  */
 export function wordInRoom(word: string, { was, title, own }: { was: string | undefined; title?: string | undefined; own?: boolean }) {

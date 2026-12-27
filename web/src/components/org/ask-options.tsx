@@ -1,8 +1,9 @@
 /** A choice's buttons, in a file of their own: the chat's cards draw them with no answer box, and no composer, behind them. */
-import { useContext } from 'react';
+import { useContext, useLayoutEffect, useRef } from 'react';
 import type { ImageAttachment } from '@/api/chat';
 import { RECOMMENDED_WORD, shownOptionLabel } from '@/components/common/option-label';
 import { useExperimental } from '@/hooks/useExperimental';
+import { STAY_LIVE } from '@/utils/stay-live';
 import { AnswerFieldsContext, pressOption } from './answer-fields';
 import { DecidedPick } from './card-field-slot';
 import '@/styles/inline-answer.css';
@@ -17,7 +18,7 @@ import '@/components/common/option-label.css';
  * the answer. With threads_one_card off (core/org/one-card.ts) the buttons read as before it: in
  * their own order, the recommended one only highlighted.
  */
-export function AskOptions({ options, recommended, onPick, testId, disabled, chosen: given, alone }: {
+export function AskOptions({ options, recommended, onPick, testId, disabled, chosen: given, alone, onChange, failed }: {
   options: ReadonlyArray<{ value: string; label: string; title?: string }>;
   recommended?: string;
   /** The pick, with the words and pictures he left for this decision (answer-fields.tsx). */
@@ -29,12 +30,17 @@ export function AskOptions({ options, recommended, onPick, testId, disabled, cho
   disabled?: boolean;
   /** The one he picked, while its card stays greyed with his choice: marked, so his choice stays in sight, and none of them takes a second one, by the keyboard either. */
   chosen?: string;
+  /** Once he picked: another one is still his to press (core/org/thread-repick.ts), on its greyed card too. */
+  onChange?: (value: string) => void;
+  /** The one he pressed that did not go: said on its row's outline, so no option moves, and in sight on a card greyed by his pick (2026-12-27: it stood hidden, in 18 px of its own). */
+  failed?: string | null;
 }) {
   const oneCard = useExperimental('threads_one_card');
   const fields = useContext(AnswerFieldsContext);
   // Of a decision he answered, from his press on (thread-decided.ts), every kind alike: none takes a press, the one he picked marked.
   const decided = useContext(DecidedPick);
   const chosen = given ?? (decided && !alone ? options.find((o) => o.label === decided.pick)?.value ?? '' : undefined);
+  const change = chosen === undefined ? undefined : onChange;
   // A label that carries its own "(Recommended)" shows without it and is the recommended one,
   // unless the caller named another (option-label.ts; its value, the answer, stays as it is).
   const shown = options.map((o) => { const words = shownOptionLabel(o.label); return { ...o, text: words.text, marked: words.recommended }; });
@@ -44,11 +50,22 @@ export function AskOptions({ options, recommended, onPick, testId, disabled, cho
   // The Threads sweep (threads_sweep): each option holds the room of the number that presses it, shown
   // only on the card that has the sweep's focus (styles/thread-sweep.css); empty, so the label stays the button's text.
   const sweep = useExperimental('threads_sweep');
+  // His pick says "Your pick" in its row. Where that takes the row a line more, on its outline instead: nothing moves at his press (ask-card.css).
+  const mine = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => {
+    const el = mine.current;
+    if (!el) return;
+    delete el.dataset.markOver;
+    const tall = el.offsetHeight;
+    el.dataset.markOver = '';
+    if (el.offsetHeight === tall) delete el.dataset.markOver;
+  }, [chosen]);
   return (
     <div className="org-answer-options" data-testid={testId}>
       {ordered.map((o, i) => (
         <button
           key={o.value}
+          ref={o.value === chosen ? mine : undefined}
           type="button"
           className={`btn btn-sm${o.value === best ? ' btn-primary' : ''}`}
           data-testid="org-answer-option"
@@ -56,10 +73,11 @@ export function AskOptions({ options, recommended, onPick, testId, disabled, cho
           {...(oneCard && o.value === best ? { 'data-recommended': 'true' } : {})}
           {...(o.title || o.value === best ? { 'aria-description': o.title ?? RECOMMENDED_WORD } : {})}
           {...(oneCard && o.title ? { title: o.title, 'data-detail': o.title } : {})}
-          {...(disabled || chosen !== undefined ? { disabled: true } : {})}
+          {...(change ? STAY_LIVE : disabled || chosen !== undefined ? { disabled: true } : {})}
           {...(chosen !== undefined ? { 'aria-pressed': o.value === chosen, ...(o.value === chosen ? { 'data-chosen': 'true' } : {}) } : {})}
-          onClick={() => pressOption(alone ? null : fields, (words, images) => onPick(o.value, words, images))}
-        >{sweep && <span className="org-answer-option-n" data-n={i + 1} aria-hidden="true" />}{oneCard ? o.text : o.label}</button>
+          {...(o.value === failed ? { 'data-not-sent': 'true' } : {})}
+          onClick={() => (change ? o.value !== chosen && change(o.value) : pressOption(alone ? null : fields, (words, images) => onPick(o.value, words, images)))}
+        >{sweep && <span className="org-answer-option-n" data-n={i + 1} aria-hidden="true" />}{oneCard ? o.text : o.label}{o.value === chosen && <span className="org-answer-option-mine" aria-hidden="true" />}{o.value === failed && <span className="org-answer-option-failed" role="alert" data-testid="org-thread-ask-failed">Not sent. Try again.</span>}</button>
       ))}
     </div>
   );

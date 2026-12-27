@@ -172,6 +172,18 @@ export function stayAside(m: AckStays, row: OrgThread, now: number): AckStays {
   return { ...m, stays: new Map(m.stays).set(row.id, place), deadline: m.deadline ?? now + ACK_STAY_MS };
 }
 
+/**
+ * He marked the replies `boxes` of the card unread: it keeps its place, drawn live, whatever group that puts its thread in, and
+ * those are greyed no more. What else his presses hold on it stays: each other answer greyed with its Undo, the decision he
+ * answered too. `row`: as the server took it, or before that a card no press of his holds. Pure.
+ */
+export function stayUnread(m: AckStays, row: OrgThread, boxes: readonly string[], now: number): AckStays {
+  const s = m.stays.get(row.id);
+  if (!s || placeOnly(s)) return stayAside(m, row, now);
+  const place = placeWithReads(row, s);
+  return { ...m, stays: new Map(m.stays).set(row.id, { ...place, boxes: new Set([...place.boxes].filter((b) => !boxes.includes(b))), news: true }) };
+}
+
 /** The `pressWords` of `s` that no message of `row` holds yet. Pure. */
 function wordsOwed(row: OrgThread, s: Stay): { pressWords?: readonly string[] } {
   const filed = new Set(row.messages.map((x) => x.text.trim()));

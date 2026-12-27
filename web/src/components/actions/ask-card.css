@@ -145,7 +145,7 @@
 /* Its options: a list, one row each, its line of why beside it in small grey (cut to the row), the
    recommended row blue with its word at the right. The why is the button's data-detail, drawn
    here, so the button's name stays its label. The options of a decision he made (.org-decided-options:
-   org/card-live-words.tsx, styles/thread-requests.css) are these same rows, off for good. */
+   org/decided-parts.tsx, styles/thread-requests.css) are these same rows, off once the agent wrote. */
 .hib-actions .btn.hib-action-btn,
 .org-decided-options .org-answer-options .btn,
 .ask-card-answer .org-answer-options .btn,
@@ -155,7 +155,8 @@
   border-radius: var(--radius-sm); /* shape: an option is a row of the card's list, not a key */
 }
 .ask-card-answer .org-answer-options .btn:hover:not(:disabled),
-.hib-actions .btn.hib-action-btn:hover:not(:disabled) { background: color-mix(in srgb, var(--fg) 4%, var(--bg)); }
+.org-decided-options .org-answer-options .btn[data-stay-live]:hover:not(:disabled, [data-chosen]),
+.hib-actions .btn.hib-action-btn:hover:not(:disabled) { --option-ground: color-mix(in srgb, var(--fg) 4%, var(--bg)); background: var(--option-ground); }
 /* A letter's actions in the Inbox reader (LetterView.tsx) are the same option rows (2026-11-20, the
    user: "it has to be unified"; until 2026-12-13 they were capsule keys, 52 px tall, with a bold label).
    The reader is no card, so the row's size and words are said here as the card's keys say them
@@ -210,20 +211,41 @@
   font-size: var(--font-size-md); font-weight: 500;
 }
 .org-decided-options .org-answer-options .btn[data-chosen] { flex-wrap: wrap; color: var(--fg); font-weight: 600; box-shadow: inset 0 0 0 1px var(--fg-muted); }
-.org-decided-options .org-answer-options .btn[data-chosen]::after { content: 'Your pick'; }
+:is(.org-decided-options, .ask-card-answer) .org-answer-options .btn[data-chosen]::after { content: 'Your pick'; }
 .org-decided-options .org-answer-options .btn[data-chosen][data-recommended]::after { content: 'Recommended, your pick'; }
+.ask-card-answer .org-answer-options .btn[data-chosen][data-recommended]::after { content: 'Recommended, your pick'; }
+/* In the box he picked in nothing moves at his press (org/ask-options.tsx): where the mark would take the row a line more,
+   the row stays as it was and the mark stands on its outline. */
+.ask-card-answer .org-answer-options .btn[data-chosen] { position: relative; flex-wrap: wrap; }
+.ask-card-answer .org-answer-options .btn[data-chosen][data-mark-over]:not([data-recommended]) { flex-wrap: nowrap; }
+.ask-card-answer .org-answer-options .btn[data-chosen][data-mark-over]:not([data-recommended])::after { content: none; }
+.ask-card-answer .org-answer-options .btn[data-chosen][data-recommended][data-mark-over]::after { content: 'Recommended'; }
+.org-answer-option-mine { display: none; }
+.ask-card-answer .org-answer-options .btn[data-mark-over] > .org-answer-option-mine { display: block; position: absolute; top: -7px; right: 10px; padding: 0 4px; border-radius: var(--radius-sm); background: var(--bg) !important; font-size: var(--font-size-xs); font-weight: 400; line-height: 14px; }
+.ask-card-answer .org-answer-options .btn[data-mark-over] > .org-answer-option-mine::after { content: 'Your pick'; }
+/* The one he pressed that did not go says so in the same place, so no row moves; his pick is back on the one the server has. */
+:is(.org-decided-options, .ask-card-answer) .org-answer-options .btn[data-not-sent] { position: relative; }
+.org-answer-options .btn > .org-answer-option-failed.org-answer-option-failed { position: absolute; top: -7px; right: 10px; padding: 0 4px; border-radius: var(--radius-sm); background: var(--bg) !important; color: var(--error) !important; font-size: var(--font-size-xs); font-weight: 400; line-height: 14px; }
+/* Another one is his to press while the agent wrote nothing since (org/decided-parts.tsx `change`; in the box he picked in, its card
+   or box greyed: org/thread-card-boxes.tsx). His pick stands out: the page's own ground, full words, a darker outline. The others keep a
+   row's hairline over the grey and take the row's ground under the pointer. Said over the grey the stay lays on all in it. */
+.org-thread { --option-live: var(--fg-secondary); --option-mine: var(--fg); }
+:is(.org-decided-options, .ask-card-answer) .org-answer-options .btn[data-stay-live]:not(:disabled, [aria-disabled='true']):not([data-chosen]) { background: var(--option-ground, transparent) !important; color: var(--option-live) !important; box-shadow: inset 0 0 0 1px var(--border) !important; }
+:is(.org-decided-options, .ask-card-answer) .org-answer-options .btn[data-stay-live]:not(:disabled, [aria-disabled='true'])[data-chosen] { background: var(--bg) !important; color: var(--option-mine) !important; }
+.org-answer-options .btn[data-stay-live][data-chosen] { cursor: default; }
 /* An option row turned off takes its off look at once, never a fade through a look he could press. */
 .ask-card-answer .org-answer-options .btn:is(:disabled, [aria-disabled='true']):not([aria-busy='true']) { transition: none; }
 /* A narrow card: the words keep the row's width and the mark goes under them at the right, never
    squeezing the words into a column beside it (2026-11-26, the Home rail: four lines of a short label). */
 .ask-card-answer .org-answer-options .btn[data-recommended],
 .org-decided-options .org-answer-options .btn[data-recommended],
-.org-decided-options .org-answer-options .btn[data-chosen][data-recommended] { flex-wrap: wrap; }
+.org-decided-options .org-answer-options .btn[data-chosen][data-recommended],
+.ask-card-answer .org-answer-options .btn[data-chosen][data-recommended] { flex-wrap: wrap; }
 /* Its word in the row's own text colour, never faded: white on the blue row reads at 4.5:1 only at
    full strength (--btn-primary-fill; 0.82 read about 4.0:1, review of 2026-12-09). */
 .ask-card-answer .org-answer-options .btn[data-recommended]::after,
 .org-decided-options .org-answer-options .btn[data-recommended]::after,
-.org-decided-options .org-answer-options .btn[data-chosen]::after { order: 2; flex: none; margin-left: auto; font-size: var(--font-size-xs); font-weight: 400; color: inherit; opacity: 1; }
+:is(.org-decided-options, .ask-card-answer) .org-answer-options .btn[data-chosen]::after { order: 2; flex: none; margin-left: auto; font-size: var(--font-size-xs); font-weight: 400; color: inherit; opacity: 1; }
 /* Several may be picked: the same rows, a box to tick in each, the picked ones edged in blue. */
 .ask-card .org-answer-check { min-height: 34px; padding: 4px 12px; border: none; border-radius: var(--radius-sm); font-size: var(--font-size-md); font-weight: 500; gap: 8px; cursor: pointer; }
 .ask-card .org-answer-check.is-on { background: var(--bg); box-shadow: inset 0 0 0 1.5px var(--accent); }

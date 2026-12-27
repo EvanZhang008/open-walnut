@@ -16,7 +16,7 @@ import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
 import { optionNamedBy } from '../../../../src/core/ask-options';
 import { sameEnd } from '../../../../src/core/org/one-reply';
 import { choicesOf, type AskChoice } from '../../../../src/core/org/thread-ask-choices';
-import type { Chose } from '../../../../src/core/org/thread-repick';
+import { changedPicks, repickAt, type Chose, type RepickThread } from '../../../../src/core/org/thread-repick';
 import { answeredAsk } from '../../../../src/core/org/same-question';
 import type { OnQuestion } from '../../../../src/core/org/thread-message-types';
 import { answeredByHim, type ThreadReply } from '../../../../src/core/org/thread-requests';
@@ -44,9 +44,11 @@ const keyOf = (c: AskChoice): string => c.id ?? c.label;
  * as it was settled. A letter or a Board choice has that pick alone; one settled before it was kept has no act on its question
  * at all, only his own reply that ended it `beside` it, by him, and none is marked. A question put otherwise is one with
  * the one it took the place of: the pick can stand on either. `how`: how it ended, as the server says (decision-ended.ts):
- * his answer in words of his own to a task's own question is known by that alone, and one that is history has no choices. Pure.
+ * his answer in words of his own to a task's own question is known by that alone, and one that is history has no choices. `under`: the box that keeps
+ * the question, where another option goes while the agent has written nothing since (`change`, core/org/thread-repick.ts). Pure.
  */
-function choseOn(r: ThreadReply, beside: readonly ThreadReply[], messages: readonly Said[], how: EndedHow | undefined): Asked['chose'] {
+function choseOn(r: ThreadReply, beside: readonly ThreadReply[], t: OrgThread, under: string, how: EndedHow | undefined): Asked['chose'] {
+  const messages = t.messages as readonly Said[];
   const same = sameQuestion(r, beside), chosen = (x: ThreadReply): boolean => x.acted?.how === 'choice' || x.acted?.how === 'reply';
   const options = same.map(choicesOf).find((c) => c.length) ?? [], act = (same.find((x) => x.acted?.pick) ?? same.find(chosen) ?? r).acted, item = !same.some((x) => x.options?.length);
   const ended = how === 'replied' || same.some(chosen) || (!act && item && beside.some((x) => x !== r && x.by === 'human' && x.at >= r.at));
@@ -60,7 +62,8 @@ function choseOn(r: ThreadReply, beside: readonly ThreadReply[], messages: reado
     return options.find((c) => keyOf(c) === key);
   };
   const pick = kept ? options.find((c) => !!c.id && c.id === kept.id) ?? options.find((c) => c.label === kept.label) : item ? undefined : byWords();
-  return { options, ...(pick ? { pick: pick.label } : {}) };
+  const change = pick && same.map((x) => repickAt(t as RepickThread, x, under)).find(Boolean);
+  return { options, ...(pick ? { pick: pick.label } : {}), ...(change ? { change } : {}) };
 }
 
 /** His messages that answered the question `r`, or the same one put otherwise beside it (decision-answer.ts). */
@@ -93,7 +96,7 @@ export function decidedOn(t: OrgThread, ask: string | undefined, { from, until =
   const last = put.reduce<(typeof put)[number] | undefined>((a, b) => (!a || b.r.at >= a.r.at ? b : a), undefined);
   if (!last || asksNow(last.r, last.beside, t)) return undefined;
   const { r, m, beside } = last, end = endedOf(t, r.id ?? (r.from === 'opener' ? m.id : undefined), r);
-  const chose = choseOn(r, beside, t.messages as readonly Said[], end?.how);
+  const chose = choseOn(r, beside, t, m === t.opener ? 'opener' : m.id!, end?.how);
   // A server from before says no end: what the question keeps of his act does.
   if (end ? end.how !== 'replied' : !chose) return undefined;
   const pick = chose?.pick ?? end?.pick;
@@ -130,7 +133,7 @@ export function withDecidedQuestions<B extends CardBoxes<OrgThreadMessage>>(boxe
     return answered ? { answered } : {};
   };
   const asked = [t.opener as Keeps | undefined, ...(t.messages as Keeps[])].flatMap((m) => (m?.replies ?? []).flatMap((r): Asked[] => (
-    (r.kind === 'ask' || r.voidWhy) && (r.ask?.trim() || r.voidWhy || choicesOf(r).length) && !asksNow(r, m?.replies ?? [], t) ? [{ ask: (r.ask ?? '').replace(/\s+/g, ' ').trim(), text: r.text, ...(m === t.opener ? { first: true as const } : {}), ...(standsIn(bare(r.text), bare(otherwise(r, m?.replies ?? [])?.text ?? '')) ? { within: true as const } : {}), words: flat(ownPart(r.text)), at: r.at, ...(m?.id ? { under: m.id } : {}), ...(r.voidWhy ? { over: `${r.kind === 'ask' ? REASON : NO_LONGER_ASKED}: ${r.voidWhy}` } : {}), ...(r.kind !== 'ask' || otherwise(r, m?.replies ?? []) ? {} : ((how) => ({ chose: choseOn(r, m?.replies ?? [], t.messages as readonly Said[], how), ...answers(r, m?.replies ?? [], how) }))(endedOf(t, r.id ?? (r.from === 'opener' ? m?.id : undefined), r)?.how)) }] : [])));
+    (r.kind === 'ask' || r.voidWhy) && (r.ask?.trim() || r.voidWhy || choicesOf(r).length) && !asksNow(r, m?.replies ?? [], t) ? [{ ask: (r.ask ?? '').replace(/\s+/g, ' ').trim(), text: r.text, ...(m === t.opener ? { first: true as const } : {}), ...(standsIn(bare(r.text), bare(otherwise(r, m?.replies ?? [])?.text ?? '')) ? { within: true as const } : {}), words: flat(ownPart(r.text)), at: r.at, ...(m?.id ? { under: m.id } : {}), ...(r.voidWhy ? { over: `${r.kind === 'ask' ? REASON : NO_LONGER_ASKED}: ${r.voidWhy}` } : {}), ...(r.kind !== 'ask' || otherwise(r, m?.replies ?? []) ? {} : ((how) => ({ chose: choseOn(r, m?.replies ?? [], t, m === t.opener ? 'opener' : m!.id!, how), ...answers(r, m?.replies ?? [], how) }))(endedOf(t, r.id ?? (r.from === 'opener' ? m?.id : undefined), r)?.how)) }] : [])));
   if (!asked.length) return boxes;
   type Box = B['open'][number];
   // Its words, and where they stand: under the message they answer; on a box of the node's words alone, by when they were said.
@@ -148,6 +151,13 @@ export function withDecidedQuestions<B extends CardBoxes<OrgThreadMessage>>(boxe
     const more = b.more?.filter((r) => !asked.some((a) => a.within && a.words === flat(ownPart(r.text)))).map((r) => of(r, b));
     return more && (more.length !== b.more!.length || more.some((r, i) => r !== b.more![i])) ? { ...own, more } : own;
   };
+  // A pick he changed is no message beside the one that took its place: the options say which stands.
+  const over = changedPicks(t as RepickThread);
+  const stands = (b: Box): Box[] => {
+    const messages = b.messages.filter((m) => !over.has(m.id));
+    return messages.length === b.messages.length ? [b] : messages.length || b.text || b.more?.length || b.kind === 'decision' ? [{ ...b, messages, asked: messages[0]?.at ?? b.asked }] : [];
+  };
+  if (over.size) boxes = { ...boxes, open: boxes.open.flatMap(stands), earlier: boxes.earlier.flatMap(stands) };
   const [open, earlier] = [boxes.open.map(one), boxes.earlier.map(one)];
   const decision = boxes.decision && one(boxes.decision as Box);
   const said = decision === boxes.decision && open.every((b, i) => b === boxes.open[i]) && earlier.every((b, i) => b === boxes.earlier[i]) ? boxes : { ...boxes, open, earlier, ...(decision ? { decision } : {}) };
@@ -157,11 +167,11 @@ export function withDecidedQuestions<B extends CardBoxes<OrgThreadMessage>>(boxe
 /**
  * The boxes without his click on an option: the question it answered keeps every option and marks his ("Replied (Chose On
  * Monday)"), so a "Message On Monday" line beside it said it a second time (2026-12-25). One the node said something
- * under stays, and so do words he typed. Pure.
+ * under stays, and so do words he typed and a picture he sent with it. Pure.
  */
 export function withoutPicks(boxes: CardBoxes<OrgThreadMessage>, t: OrgThread): CardBoxes<OrgThreadMessage> {
   const picks = new Set(t.messages.flatMap((m) => ((m as { replies?: ThreadReply[] }).replies ?? []).flatMap((r) => (r.kind === 'ask' && r.acted?.pick ? [flat(r.acted.pick.label)] : []))));
-  const isPick = (b: CardBoxes<OrgThreadMessage>['open'][number]): boolean => b.kind !== 'decision' && !b.text?.trim() && !b.more?.length && !b.live && !b.ack && b.messages.length > 0 && b.messages.every((m) => !!(m as OrgThreadMessage).chose && picks.has(flat(m.text)));
+  const isPick = (b: CardBoxes<OrgThreadMessage>['open'][number]): boolean => b.kind !== 'decision' && !b.text?.trim() && !b.more?.length && !b.live && !b.ack && b.messages.length > 0 && b.messages.every((m) => !!(m as OrgThreadMessage).chose && !m.images?.length && picks.has(flat(m.text)));
   return picks.size ? { ...boxes, open: boxes.open.filter((b) => !isPick(b)), earlier: boxes.earlier.filter((b) => !isPick(b)) } : boxes;
 }
 

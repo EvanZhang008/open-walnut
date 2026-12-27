@@ -24,7 +24,14 @@ const drawn = (reply: object, said: Array<{ text: string; answers?: { ask_id: st
 
 describe('the choices of a decision he made', () => {
   it('his pick on the page: each choice whole, the one he picked named', () => {
-    expect(drawn({ options: LABELS, choices: CHOICES, acted: { at: LATER, how: 'choice' } }, [{ text: 'Wait', answers: { ask_id: 'ask-1' } }])).toEqual({ options: CHOICES, pick: 'Wait' })
+    expect(drawn({ options: LABELS, choices: CHOICES, acted: { at: LATER, how: 'choice' } }, [{ text: 'Wait', answers: { ask_id: 'ask-1' } }])).toEqual({ options: CHOICES, pick: 'Wait', change: { re: 'tm-1', replies: ['A1'] } })
+  })
+
+  it('another option is his to pick until the agent wrote after it', () => {
+    const his = { text: 'Wait', answers: { ask_id: 'ask-1' } }, asked = { options: LABELS, choices: CHOICES, acted: { at: LATER, how: 'choice' } }
+    expect(drawn(asked, [his])?.change).toBeDefined()
+    const wrote = [{ name: 'A2', at: '2026-12-31T10:00:00.000Z', filedAt: '2026-12-31T10:00:00.000Z', kind: 'answer', from: 'answer', text: 'The beans wait.' }]
+    expect(drawn(asked, [his], wrote)).toEqual({ options: CHOICES, pick: 'Wait' })
   })
 
   it('a letter or a Board choice, which has no labels of its own: the pick kept as it was settled, by its id before its label', () => {
@@ -54,7 +61,7 @@ describe('the choices of a decision he made', () => {
   })
 
   it('a message from before the choices were kept: the names alone', () => {
-    expect(drawn({ options: LABELS, acted: { at: LATER, how: 'choice' } }, [{ text: 'Sow now', answers: { ask_id: 'ask-1' } }])).toEqual({ options: [{ label: 'Sow now' }, { label: 'Wait' }], pick: 'Sow now' })
+    expect(drawn({ options: LABELS, acted: { at: LATER, how: 'choice' } }, [{ text: 'Sow now', answers: { ask_id: 'ask-1' } }])).toEqual({ options: [{ label: 'Sow now' }, { label: 'Wait' }], pick: 'Sow now', change: { re: 'tm-1', replies: ['A1'] } })
   })
 
   it('one that still waits on him, and one with no choices, draw none', () => {

@@ -565,6 +565,10 @@ yet. "Every experiment on" turns it on.
   (`thread-repick.ts` wroteSince): another one goes as his words to that decision's own box (`threadRe` with
   `threadReplies`), his message keeps what it changed (`repick`), and the session reads once "The user changed their
   pick ...: it was A, it is now B" (`pressed-button.ts`). A decision of a letter keeps its answer.
+  On the card the first is "Mark unread" in the message's "..." (a Request of one message: in the Request's): the card keeps
+  its place while he looks (`ack-stay-place.ts` stayUnread), and a line he opened keeps the message till he shuts it. The
+  second is the options themselves (`decided-parts.tsx`), pressable in the line the decision folds to and on the card he
+  picked on; the picks before the last are no messages of the card (`thread-repick.ts` changedPicks).
 - **What agents are taught** (stage 3d, 2026-12-10), only while it is in force with numbered
   requests on: `update` among the card rules' states and one sentence right after them
   (`thread-rules.ts` `SAID_STATES`, `SAID_RULE`, `session-context.ts` `withSaid`; 204 bytes, on top

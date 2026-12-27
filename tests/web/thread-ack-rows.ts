@@ -227,6 +227,7 @@ export const ACK_ROWS: Record<string, Record<string, { kind: AckRowKind; why: st
   // One message to him in a Request, with its own status and its own Acknowledge.
   'web/src/components/org/EachResponse.tsx': {
     'org-response-ack': card('its own Acknowledge: gone with his press, in a row that keeps its height'),
+    CardBoxMenu: card('its "..." once it is acknowledged (Mark unread), where its Acknowledge stood: never in the visit of the press, whose label stands there'),
     CardWriteFailure: card('the line saying his write was refused: by the refusal, never by an acknowledge going through'),
     'span.org-request-says': card('its status word, in its last row: his Acknowledge changes the word where it stands'),
   },

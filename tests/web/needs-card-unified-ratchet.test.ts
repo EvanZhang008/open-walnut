@@ -54,7 +54,7 @@ const NOT_A_CARD: Record<string, string> = {
   'web/src/components/org/OrgInlineAnswer.tsx': 'the answer parts (its options, the words box, a Board prompt), drawn inside the card',
   'web/src/components/common/PermissionPromptControls.tsx': 'a live prompt\'s answer form, a part the toast and the bell panel draw',
   'web/src/components/org/ThreadLetterAnswer.tsx': 'a decision letter\'s answer on its thread, a part the thread card draws inside the card',
-  'web/src/components/org/decided-parts.tsx': 'a decision he made already: what it offered, the one he picked marked, no key to press (threads_request_response)',
+  'web/src/components/org/decided-parts.tsx': 'a decision he made already: what it offered, the one he picked marked, another his to pick until the agent writes (threads_request_response)',
   'web/src/components/org/KeptAnswer.tsx': 'the answer of an older question the thread keeps open, a part its Request draws inside the card',
   'web/src/components/org/ThreadChoiceAnswer.tsx': 'a Board choice\'s answer on its thread (brief_off), a part the thread card draws inside the card',
   'web/src/components/board/kanban/KanbanCardPrompt.tsx': 'a Board card\'s live prompt, a part the Board card draws inside the card',
