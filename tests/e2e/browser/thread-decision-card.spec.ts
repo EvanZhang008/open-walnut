@@ -26,8 +26,8 @@
  *  Z. a card in its review group with an update of the node's and an answered reply, then the task
  *     asks: the same two boxes in the same order and place, the card's one field moving from the newest
  *     box into the decision box after them (B3); the foot keeps Snooze, Watch and the menu (review P3);
- *  W. a task's ask with a detail, then the node's reply on its thread: the reply is the description,
- *     drawn as the chat draws it (headings, lists), and the ask's detail is not drawn;
+ *  W. a task's ask with a detail, then the node's reply on its thread: the ask keeps its detail as its
+ *     explanation, once, and the reply is a message beside it, drawn as the chat draws it (headings, lists);
  *  a letter decision and a Board choice: each one decision box with its buttons and its own field,
  *     the tools outside it (review P5).
  * Then Earlier opened, 800 px, a reload, and box input off. With threads_decision_boxes (Part 2): X's
@@ -334,14 +334,14 @@ test('stills of X and Y at 1440 light, 1440 dark and 800 light', async ({ page }
   }
 })
 
-test('W: the node\'s reply is the description, drawn as the chat draws it; the ask\'s detail is not drawn', async ({ page }) => {
+test('W: the question keeps its own explanation, once; the reply the node wrote after it is a message beside it, drawn as the chat draws it', async ({ page }) => {
   const card = cardIn(await open(page, cards.w.sid), cards.w.id)
   await expect(card.getByTestId('org-answer-option')).toHaveCount(3, { timeout: 30_000 })
   await still(card, `${TAG}-W-1440-light`)
   test.skip(!WALK, 'stills only')
   await expect(card.locator('h3', { hasText: 'Why it matters' })).toBeVisible()
   await expect(card.locator('.markdown-body li', { hasText: 'Rain gets in on every westerly wind.' })).toBeVisible()
-  expect(await card.innerText()).not.toContain('lasts five years - tin')
+  expect((await card.innerText()).split('lasts five years - tin').length - 1, 'what the task said with its question').toBe(1)
 })
 
 test('X: one decision box: the question once, the summary once above the options, nothing under its field, Snooze outside', async ({ page }) => {
