@@ -9,6 +9,7 @@
 import { useContext, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
 import type { ImageAttachment } from '@/api/chat';
+import { useHeldState } from '@/hooks/held-state';
 import { sentFromIn } from '@/utils/composer-caret-keep';
 import { AnswerFieldsContext, useAnswerFields, withOption } from './answer-fields';
 import { AskOptions } from './ask-options';
@@ -52,7 +53,7 @@ export function AskedHere({ t, b, p, to, gave, onGave }: { t: OrgThread; b: Box;
 /** `t`: the thread as it asks this one question (askedAs); `live`: as the card draws it now. `onGave`: his answer went from here, or did not go after all. */
 function KeptAnswer({ t, live, to, onGave }: { t: OrgThread; live: OrgThread; to: BoxReplyTo; onGave: (on: boolean) => void }) {
   const fields = useAnswerFields(true);
-  const [here, setGave] = useState<DecidedWith & { typed?: StaySent | undefined }>(), there = gaveHere(t), picked = there?.acted?.pick?.label;
+  const [here, hereNow, setGave] = useHeldState<(DecidedWith & { typed?: StaySent | undefined }) | undefined>(undefined), there = gaveHere(t), picked = there?.acted?.pick?.label;
   // Answered on another card while he looks: greyed the same way, with that pick (answered-there-stay.ts).
   const gave = useMemo(() => here ?? (there ? { past: false, ...(picked ? { pick: picked } : {}) } : undefined), [here, there, picked]);
   const root = useRef<HTMLDivElement>(null), standReady = useContext(StandReadyContext);
@@ -69,7 +70,7 @@ function KeptAnswer({ t, live, to, onGave }: { t: OrgThread; live: OrgThread; to
   const typed = withOption(fields, (text, images) => send(text, images));
   // Another option is his pick while the agent has written nothing since, as in the decision's own box: marked from his press, the one before it again when it did not go.
   const was = gave?.pick, place = was ? pickPlaceOn(live, t) : null;
-  const mark = (from: string, label: string) => setGave((now) => (now?.pick === from ? { ...now, pick: label } : now));
+  const mark = (from: string, label: string) => { const now = hereNow.current ?? gave; if (now?.pick === from) setGave({ ...now, pick: label }); };
   const change = usePickChange(options, was && place ? async (label) => {
     mark(was, label);
     const ok = await to.pick(place, label, was).catch(() => false);

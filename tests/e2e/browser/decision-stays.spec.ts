@@ -100,7 +100,8 @@ const at = (page: Page, w: number, c: Which): Locator => page.locator(`.main-pag
 /** The card, open. */
 async function shown(page: Page, w: number, c: Which): Promise<Locator> {
   const l = at(page, w, c)
-  await expect(l).toHaveCount(1, { timeout: 30_000 })
+  // A card that asked later stands over it, open: the ones under it are drawn as the end of the list comes near.
+  await expect(async () => { if (!(await l.count())) await page.getByTestId('threads-only-view').getByTestId('org-thread').last().scrollIntoViewIfNeeded(); expect(await l.count()).toBe(1) }).toPass({ timeout: 30_000 })
   const show = l.getByTestId('org-thread-show')
   if (await show.count()) await show.first().click()
   await l.scrollIntoViewIfNeeded()
@@ -278,7 +279,10 @@ for (const w of WIDTHS) for (const v of VIEWS) for (const k of CHANGES) {
     const picked = async (label: string) => {
       await expect(option(label)).toHaveAttribute('data-chosen', 'true')
       for (const p of POTS) await expect(option(p), `${p} can be pressed once ${label} is picked`).toBeEnabled({ timeout: 10_000 })
-      expect(await tops(), 'no choice moved').toEqual(was)
+      // A pixel is the rounding of a half one.
+      const now = await tops()
+      expect(now, 'no choice moved').toHaveLength(was.length)
+      for (const [i, y] of now.entries()) expect(Math.abs(y - was[i]!), `no choice moved: ${was} to ${now}`).toBeLessThanOrEqual(1)
       await expect.poll(async () => {
         const { threads } = await (await request.get(`/api/v1/tasks/${lead}/threads`)).json() as { threads: Array<{ id: string; messages: Array<{ replies?: Array<{ ask?: string; acted?: { pick?: { label: string } } }> }> }> }
         return threads.find((x) => x.id === id)?.messages.flatMap((m) => m.replies ?? []).filter((r) => r.ask === q).map((r) => r.acted?.pick?.label)
