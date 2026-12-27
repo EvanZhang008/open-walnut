@@ -1,4 +1,4 @@
-import { useRef, useEffect, useLayoutEffect, useCallback, useMemo } from 'react';
+import { useRef, useEffect, useLayoutEffect, useCallback, useMemo, useState } from 'react';
 import { useSetOnChange } from '@/hooks/useSetOnChange';
 import { updateSession } from '@/api/sessions';
 import { keepSavingOver, movedText, stopSaving, unsavedText } from '@/api/keep-saving';
@@ -7,6 +7,7 @@ import { dropHeld, heldDraft, holdOver, onFieldText } from '@/hooks/useNoteGone'
 import { dropCopy, keepCopy, keepCopyIfSlow } from '@/components/notes/unsaved-copies';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { computeContentHashClient } from '@/utils/content-hash';
+import { untilComposed } from '@/utils/until-composed';
 import { threeWayMerge } from '@open-walnut/three-way-merge';
 import { MicButton } from '../common/MicButton';
 import { LinkifiedText } from '../common/LinkifiedText';
@@ -89,8 +90,16 @@ export function useSessionNote(sessionId: string, initialNote?: string, onNoteCh
   });
 
   // Sync when the session changes, or when the note changed elsewhere.
+  const [composed, setComposed] = useState(0);
   useEffect(() => {
     const next = initialNote ?? '';
+    const base = lastSavedRef.current;
+    const news = sessionRef.current === sessionId && next !== base && !sentRef.current.has(next) && !pastRef.current.has(next);
+    const composing = news ? untilComposed() : null;
+    if (composing) { // not under a word an input method composes; a save that met a version by then has brought it in
+      void composing.then(() => { if (!goneRef.current && sessionRef.current === sessionId && lastSavedRef.current === base) setComposed((n) => n + 1); });
+      return;
+    }
     if (sessionRef.current === sessionId && sentRef.current.has(next)) {
       lastSavedRef.current = next;
       return;
@@ -115,7 +124,7 @@ export function useSessionNote(sessionId: string, initialNote?: string, onNoteCh
       dropHeld(saveKey(sessionId));
       meet(held.base ?? '', held.md, next);
     }
-  }, [sessionId, initialNote, read]);
+  }, [sessionId, initialNote, read, composed]);
 
   // The text a page that is gone left of this note (recover-unsaved.ts), met here as when the note opens on it.
   // While the session is still being read it is held instead, and the read above meets it.
@@ -167,6 +176,8 @@ export function useSessionNote(sessionId: string, initialNote?: string, onNoteCh
       keepCopy(copyOf(sessionId), saveKey(sessionId), words);
       sentRef.current.delete(value);
       const theirs = movedText(err);
+      const composing = theirs ? untilComposed() : null;
+      if (composing) { setSaveStatus('idle'); void composing.then(() => { if (!gone()) void saveNote(noteRef.current); }); return; } // it asks again then
       if (theirs) { setSaveStatus('idle'); meet(lastSavedRef.current, noteRef.current, theirs.text); return; }
       setSaveStatus('error');
     } finally {

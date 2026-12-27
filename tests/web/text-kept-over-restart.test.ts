@@ -1901,6 +1901,27 @@ describe('nothing from elsewhere is written under a word being composed by an in
     await field.close();
   });
 
+  it.each([['heard of first', true], ['met by a save', false]])('a session note waits, the change %s', async (_how, heard) => {
+    const id = `ime-${heard}`;
+    server.sessionNotes.set(id, 'one\n\ntwo\n\nthree');
+    const note = mount(useSessionNote);
+    await note.show(id, 'one\n\ntwo\n\nthree');
+    const type = (text: string) => act(async () => { note.out.current.handleChange(text); });
+    say('compositionstart');
+    await type('one\n\nwo m\n\nthree');
+    server.sessionNotes.set(id, 'one, first\n\ntwo\n\nthree');
+    if (heard) await note.show(id, 'one, first\n\ntwo\n\nthree');
+    server.sessionNotes.set(id, 'one, first\n\ntwo\n\nthree, second'); // only a save tells of it
+    await wait(4_000);
+    expect(note.out.current.note).toBe('one\n\nwo m\n\nthree');
+    await type('one\n\npicked\n\nthree');
+    say('compositionend');
+    for (let i = 0; i < 60; i++) await wait(100);
+    expect(server.sessionNotes.get(id)).toBe('one, first\n\npicked\n\nthree, second');
+    expect(note.out.current.note).toBe('one, first\n\npicked\n\nthree, second');
+    await note.close();
+  });
+
   it('a locked note, saved in the pause of a word, waits with the change it hears of', async () => {
     Object.assign(locked, { text: 'one\n\ntwo\n', hash: 'h0', saves: 0 });
     const note = mount(useLockedNoteEditor);
