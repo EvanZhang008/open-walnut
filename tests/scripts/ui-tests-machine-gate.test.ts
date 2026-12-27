@@ -99,7 +99,7 @@ describe('a calm machine before every xcodebuild of a test lane', () => {
 
 describe('a GitHub runner waits for a fresh simulator to settle', () => {
   /** A fake `top`: each call prints two samples, the second with the next idle value of `idles` (the last one repeats). */
-  function settle(idles: string[], env: Record<string, string> = {}) {
+  function settle(idles: string[], env: Record<string, string> = {}, spawnExit = 0) {
     const bin = path.join(dir, 'bin')
     fs.mkdirSync(bin, { recursive: true })
     fs.writeFileSync(path.join(dir, 'idles'), idles.join('\n') + '\n')
@@ -109,13 +109,25 @@ describe('a GitHub runner waits for a fresh simulator to settle', () => {
       `v=$(sed -n "\${n}p" "${dir}/idles"); [ -n "$v" ] || v=$(tail -1 "${dir}/idles")`,
       'for i in 99.99 "$v"; do printf "Processes: 500 total\\nCPU usage: 1.0%% user, 1.0%% sys, %s%% idle \\n\\n%%CPU  COMMAND\\n88.1  fontd\\n12.0  launchd_sim\\n" "$i"; done',
     ].join('\n'), { mode: 0o755 })
-    const r = spawnSync('/bin/bash', ['-c', `. "${LIB}"; uitest_fresh_sim_settle; echo RETURNED`], {
+    fs.writeFileSync(path.join(bin, 'xcrun'), `#!/bin/bash\necho "$*" >> "${dir}/xcrun"\nexit ${spawnExit}\n`, { mode: 0o755 })
+    const r = spawnSync('/bin/bash', ['-c', `. "${LIB}"; uitest_fresh_sim_settle ${LANE_UDID}; echo RETURNED`], {
       encoding: 'utf8',
       env: { PATH: guardedPath([bin], '/usr/bin:/bin'), HOME: dir, GITHUB_ACTIONS: 'true', WALNUT_UITEST_SETTLE_POLL: '0', ...env },
     })
     const tops = fs.existsSync(path.join(dir, 'tops')) ? Number(fs.readFileSync(path.join(dir, 'tops'), 'utf8')) : 0
-    return { status: r.status, out: r.stdout + r.stderr, tops }
+    const xcrun = fs.existsSync(path.join(dir, 'xcrun')) ? fs.readFileSync(path.join(dir, 'xcrun'), 'utf8').trim() : ''
+    return { status: r.status, out: r.stdout + r.stderr, tops, xcrun }
   }
+
+  it("stops the simulator's push service first, and goes on where it cannot", () => {
+    const r = settle(['80.00'])
+    expect(r.xcrun).toBe(`simctl spawn ${LANE_UDID} launchctl bootout system/com.apple.apsd`)
+    expect(r.out).toContain("the simulator's push service is stopped")
+    const kept = settle(['80.00'], {}, 5)
+    expect(kept.status).toBe(0)
+    expect(kept.out).toContain("the simulator's push service could not be stopped")
+    expect(kept.out).toContain('the simulator settled after')
+  })
 
   it('starts the tests after two calm reads in a row, and says what was busy', () => {
     const r = settle(['3.20', '61.00', '20.00', '55.10', '70.00'])
@@ -134,9 +146,9 @@ describe('a GitHub runner waits for a fresh simulator to settle', () => {
   })
 
   it('waits on no other machine, and runs right before the tests', () => {
-    expect(settle(['4.00'], { GITHUB_ACTIONS: '' })).toMatchObject({ status: 0, tops: 0 })
+    expect(settle(['4.00'], { GITHUB_ACTIONS: '' })).toMatchObject({ status: 0, tops: 0, xcrun: '' })
     const lines = fs.readFileSync(RUNNER, 'utf8').split('\n')
     const at = lines.findIndex((l) => /^run_heavy bash "\$XCBB" test-without-building\b/.test(l))
-    expect(lines[at - 2]).toBe('uitest_fresh_sim_settle')
+    expect(lines[at - 2]).toBe('uitest_fresh_sim_settle "$UDID"')
   })
 })

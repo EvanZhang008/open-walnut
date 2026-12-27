@@ -52,16 +52,22 @@ uitest_machine_gate() {
   return 0
 }
 
-# uitest_fresh_sim_settle: on a GitHub runner, wait until the simulator's first-boot work is over.
+# uitest_fresh_sim_settle <udid>: on a GitHub runner, wait until the simulator's first-boot work is over.
 # A runner boots a simulator nothing ran on before, and `bootstatus -b` returns while its services
 # still build their caches. A test started then shares three cores with them: on 2026-12-26 (run
 # 51964015510, UI shard 7) the shard's first test ran 27 s after that boot, the app's main thread
 # hung 10 s in the font parser, then held a 2.5 s long press until its end was 9.7 s late, so the
 # press was a tap. The wait ends once two reads in a row find half of the CPU idle; when it runs out the
 # tests start as before. Each read prints the busiest processes, so a slow start says what held it.
+# The simulator's push service (apsd) is stopped first: it stayed among the busiest processes for as long
+# as we looked (2026-12-27, run 52034450984, UI shard 3: 0% idle after 4 min, apsd 30%, the log service
+# diagnosticd 43% and 27%). No UI test gets a real push. A runner where it cannot be stopped is as slow
+# as before.
 # Knobs: WALNUT_UITEST_SETTLE_WAIT (seconds, default 240), WALNUT_UITEST_SETTLE_POLL (default 10).
 uitest_fresh_sim_settle() {
   [ "${GITHUB_ACTIONS:-}" = true ] || return 0
+  if xcrun simctl spawn "$1" launchctl bootout system/com.apple.apsd; then printf '==> the simulator'"'"'s push service is stopped\n'
+  else printf '==> the simulator'"'"'s push service could not be stopped\n'; fi
   local start end now out idle busy calm=0
   start=$(date +%s); end=$(( start + ${WALNUT_UITEST_SETTLE_WAIT:-240} ))
   while :; do

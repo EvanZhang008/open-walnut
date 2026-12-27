@@ -357,7 +357,7 @@ RESULT_ARGS=()
 if [ -n "${WALNUT_UITEST_RESULT_BUNDLE:-}" ]; then
   RESULT_ARGS=(-resultBundlePath "$WALNUT_UITEST_RESULT_BUNDLE")
 fi
-uitest_fresh_sim_settle
+uitest_fresh_sim_settle "$UDID"
 uitest_machine_gate "$UDID" "the test run"
 run_heavy bash "$XCBB" test-without-building \
   -xctestrun "$XCTESTRUN" \
