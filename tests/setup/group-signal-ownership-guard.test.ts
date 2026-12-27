@@ -118,7 +118,6 @@ const BEFORE: Record<string, number> = {
   'tests/helpers/witness-machines.ts': 1,
   'tests/integrations/git-sync-temp-leftovers.test.ts': 1,
   'tests/lib/spawn-off-thread.test.ts': 1,
-  'tests/providers/acp-survive.test.ts': 1,
   'tests/providers/daemon-argv-files-twins-e2e.test.ts': 1,
   'tests/providers/daemon-boot-proof-twins-e2e.test.ts': 1,
   'tests/providers/daemon-cli-owner-twins-e2e.test.ts': 1,

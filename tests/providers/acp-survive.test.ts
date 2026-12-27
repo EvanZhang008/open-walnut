@@ -21,6 +21,7 @@ import { fileURLToPath } from 'node:url'
 import { createAcpDaemon } from '../../src/providers/acp-daemon.js'
 import { STOP_SCRIPT, registryFile } from '../../src/providers/detached-registry.js'
 import { acpWorkerBundle } from '../helpers/acp-worker-bundle.js'
+import { ownGroups } from '../helpers/own-process-group.js'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 const MOCK_AGENT = path.join(here, 'mock-acp-agent.mjs')
@@ -28,7 +29,8 @@ const PROC = path.join(here, '..', 'helpers', 'acp-daemon-proc.ts')
 const WORKER_BUNDLE = acpWorkerBundle()
 const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'walnut-acp-survive-')))
 const procs: ChildProcess[] = []
-const pids = new Set<number>()
+/** The workers' groups: each names its journal, under this file's temp folder, on its command line. */
+const groups = ownGroups(root)
 const daemons: Array<ReturnType<typeof createAcpDaemon<FakeWs>>> = []
 
 interface FakeWs { open: boolean; frames: Array<Record<string, unknown>> }
@@ -39,7 +41,7 @@ afterEach(async () => {
 })
 afterAll(() => {
   for (const p of procs) { try { p.kill('SIGKILL') } catch { /* gone */ } }
-  for (const pid of pids) if (pid > 1) { try { process.kill(-pid, 'SIGKILL') } catch { /* gone */ } }
+  groups.killAll()
   if (root.includes('walnut-acp-survive-')) fs.rmSync(root, { recursive: true, force: true })
 })
 
@@ -106,7 +108,7 @@ describe('a surviving ACP worker across a daemon kill', () => {
     expect(await a.ask({ op: 'holding' })).toEqual({ holding: 0, workers: 1 })
     const pid = (JSON.parse(fs.readFileSync(path.join(d.daemon, 'acp-workers.json'), 'utf8')) as Record<string, { pid: number; survive?: boolean }>)['sid-s1']!
     expect(pid.survive).toBe(true)
-    pids.add(pid.pid)
+    groups.leader(pid.pid)
     // The prompt: a tool that runs 2.5 s. The daemon dies while it runs.
     const sent = a.ask({ op: 'op', sid: 'sid-s1', workerOp: 'prompt', params: { commandId: 'acp-prompt:qm-1', walnutMessageId: 'qm-1', text: 'status-slow-tool' } }).catch(() => null)
     void sent
@@ -162,9 +164,9 @@ describe('a surviving ACP worker across a daemon kill', () => {
     await until(() => metas(d, 'sid-g1', 'turn-started').length > 0 || metas(d, 'sid-g1', 'prompt-accepted').length > 0)
     const row = (JSON.parse(fs.readFileSync(path.join(d.daemon, 'acp-workers.json'), 'utf8')) as Record<string, { pid: number }>)['sid-g1']!
     if (!(row.pid > 1)) throw new Error('no worker pid')
-    pids.add(row.pid)
+    groups.leader(row.pid)
     await a.kill()
-    process.kill(-row.pid, 'SIGKILL')
+    expect(groups.signal(row.pid, 'SIGKILL')).toBe(true)
     await until(() => !groupAlive(row.pid), 10_000)
     const b = inProcess(d)
     await b.startupRepair()
@@ -181,7 +183,7 @@ describe('a surviving ACP worker across a daemon kill', () => {
     void a.ask({ op: 'op', sid: 'sid-p1', workerOp: 'prompt', params: { commandId: 'acp-prompt:qm-p', walnutMessageId: 'qm-p', text: 'status-slow-tool' } }).catch(() => null)
     await until(() => metas(d, 'sid-p1', 'turn-started').length > 0 || metas(d, 'sid-p1', 'prompt-accepted').length > 0)
     const row = (JSON.parse(fs.readFileSync(path.join(d.daemon, 'acp-workers.json'), 'utf8')) as Record<string, { pid: number }>)['sid-p1']!
-    pids.add(row.pid)
+    groups.leader(row.pid)
     await a.kill()
     await until(() => !groupAlive(row.pid), 10_000)
     const b = inProcess(d)
@@ -212,7 +214,7 @@ describe('a rollback ends a surviving worker', () => {
     const ws = makeWs()
     expect((await b.acpStart(ws, params(d, 'sid-r1', true))).ok).toBe(true)
     const pid = b.workers.get('sid-r1')!.pid!
-    pids.add(pid)
+    groups.leader(pid)
     void b.acpOp('sid-r1', 'prompt', { commandId: 'acp-prompt:qm-r', walnutMessageId: 'qm-r', text: 'status-slow-tool' })
     await until(() => metas(d, 'sid-r1', 'turn-started').length > 0 || metas(d, 'sid-r1', 'prompt-accepted').length > 0)
     expect(await b.endForRollback()).toBe(1)
@@ -232,7 +234,7 @@ describe('a rollback ends a surviving worker', () => {
     // Listed with its open turn (rewritten as the turn starts).
     await until(() => fs.existsSync(file) && fs.readFileSync(file, 'utf8').includes('turn-interrupted'))
     const pid = Number(/^pid=(\d+)$/m.exec(fs.readFileSync(file, 'utf8'))![1])
-    pids.add(pid)
+    groups.leader(pid)
     await a.kill()
     const script = path.join(d.base, 'stop-detached.sh')
     fs.writeFileSync(script, STOP_SCRIPT, { mode: 0o700 })
