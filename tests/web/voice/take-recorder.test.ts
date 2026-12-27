@@ -438,3 +438,16 @@ describe('on recordings of a mic whose browser cancels the output (tests/fixture
     expect(total).toEqual({ rises: 12, single: 9, begun: 3 })
   })
 })
+
+// 2026-12-27: the Mac app's recorder probe (tests/desktop/voice-recorder-page.ts) still passed the
+// predicate an earlier constructor took. That page is built with no type check, so the predicate was
+// taken for the recorder factory, and on the CI Mac no take was recorded.
+describe('who makes a recorder outside this file', () => {
+  it('gives it the stream alone: the other arguments are for tests', () => {
+    for (const file of ['web/src/voice/voice-mic.ts', 'tests/desktop/voice-recorder-page.ts']) {
+      const made = [...readFileSync(new URL(`../../../${file}`, import.meta.url), 'utf8').matchAll(/new TakeRecorder\(([^)]*)\)/g)]
+      expect(made.length, file).toBeGreaterThan(0)
+      for (const call of made) expect(call[1], file).not.toContain(',')
+    }
+  })
+})

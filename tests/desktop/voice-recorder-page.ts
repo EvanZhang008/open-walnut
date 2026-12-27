@@ -35,7 +35,7 @@ async function record(takes: number): Promise<RecordedTake[]> {
   voice.start()
   const level = (value: number) => gain.gain.setValueAtTime(value, context.currentTime)
   const word = async (ms: number) => { level(LOUD); await wait(ms); level(QUIET) }
-  const recorder = new TakeRecorder(out.stream, () => false)
+  const recorder = new TakeRecorder(out.stream)
   // Never longer than the pause: a recorder that hands nothing over is no clip.
   const asked = async () => clipOf(await Promise.race([recorder.soFar(), wait(800).then(() => null)]))
   const all: RecordedTake[] = []

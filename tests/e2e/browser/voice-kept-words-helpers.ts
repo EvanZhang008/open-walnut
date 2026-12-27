@@ -247,10 +247,12 @@ export function registerVoiceKeptWordsScenarios(): void {
   test('going back to the keyboard in the middle of a sentence the engine finds no words in keeps the recording and says so', async ({ page }) => {
     await setup(page, { serverVoice: true })
     // Speech was heard, so the take goes the way that keeps its recording, never the one that keeps nothing.
-    const kept: number[] = []
+    // (Its size is read in the page: Playwright does not see a Blob body in WebKit.)
+    const takesHeard = await keepTakesHeard(page)
+    let kept = 0
     const aside = await asideReadsAs(page, '')
     await page.route('**/api/stt/transcribe**', (route) => {
-      kept.push(route.request().postDataBuffer()?.length ?? 0)
+      kept++
       return route.fulfill({ json: { text: '', durationMs: 400, recordingId: 'rec-closed' } })
     })
     const column = await openVoice(page)
@@ -261,8 +263,10 @@ export function registerVoiceKeptWordsScenarios(): void {
     await column.getByTestId('voice-close').click()
     await expect(page.getByTestId('voice-bar')).toHaveCount(0)
     await expect(page.getByTestId('voice-mic-error')).toHaveText('No words found in what you said. Recording saved.', { timeout: 20_000 })
-    expect(kept).toHaveLength(1)
-    expect(kept[0]!).toBeGreaterThan(1000)
+    expect(kept).toBe(1)
+    const takes = await takesHeard()
+    expect(takes).toHaveLength(1)
+    expect(takes[0]!.audio.length).toBeGreaterThan(1000)
     expect(aside).toEqual([])
     await expect(column.locator('textarea').first()).toHaveValue('typed before')
     expect(await sends(page)).toHaveLength(0)
