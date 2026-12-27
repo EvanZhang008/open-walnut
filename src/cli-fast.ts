@@ -28,6 +28,7 @@
 import './lib/entry-runtime.js';
 import { formatBuildVersion, getBuildInfo } from './lib/build-info.js';
 import { cliCallerFromEnv, setProcessCaller } from './lib/caller-name.js';
+import { markPracticeRun } from './lib/practice-run.js';
 
 /** Data subcommands served by this entry. Mirrored in bin/open-walnut.js. */
 export const LITE_COMMANDS = new Set([
@@ -90,6 +91,8 @@ function usageError(message: string): never {
 // CommonJS module cannot await at its top level. tests/scripts/cli-fast-build-ratchet.test.ts
 // keeps it that way.
 async function main(): Promise<void> {
+  // A practice session's calls say so (lib/practice-run.ts), before any of them is made.
+  if (sub && LITE_COMMANDS.has(sub)) await markPracticeRun();
   switch (sub) {
     case 'tools': {
       const { runTools } = await import('./commands/tools.js');

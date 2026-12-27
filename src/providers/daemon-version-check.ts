@@ -106,6 +106,8 @@ export const DAEMON_SOURCE_FILES = [
   // Which open relays hold a plain handover, and the words naming them (cmdServiceHandover).
   'src/providers/daemon-relay-hold.ts',
   'src/providers/wn-cli.ts',
+  // A practice session's calls label themselves a test run (wn-cli.ts runWalnutCli).
+  'src/lib/practice-run.ts',
   // The screen gate its `screen-gate` verb runs and the pass its `approve --screen-pass` writes (bundled into the CLI above).
   'src/providers/screen-gate.ts',
   // Every gateway line the CLI and its MCP server write, with its wait (bundled into the CLI above).

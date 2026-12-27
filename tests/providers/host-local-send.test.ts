@@ -309,6 +309,15 @@ describe('what the host leaves to the server (null: relay, nothing delivered)', 
     expect([...h.delivered, ...old.delivered]).toEqual([])
   })
 
+  // The host's own delivery is a third way in, beside HTTP and the page's socket (2026-12-27).
+  it('a test run\'s message, whatever its label: whether it may write is the server\'s to say', async () => {
+    const h = harness()
+    for (const testRun of ['garden-check', 'production:garden-check']) {
+      expect(await h.host.handleLocal(HOME, A, 'tools.call', { name: 'task_send', args: { to: TASK_B, text: 'x' }, testRun })).toBeNull()
+    }
+    expect(h.delivered).toEqual([])
+  })
+
   it('a delivery that fails leaves no row and no record behind', async () => {
     const h = harness()
     h.failDelivery.reason = 'pipe closed'

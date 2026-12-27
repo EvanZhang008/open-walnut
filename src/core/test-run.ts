@@ -21,12 +21,20 @@
  * window itself still sees test objects (the server hands them to it unmarked), so a UI
  * check can find what it made.
  *
+ * On a real install a test run only reads, unless its label says it means that Walnut
+ * (`production:<label>`): every other write of it is refused at the two doors a request comes in by
+ * (web/middleware/test-run.ts, web/ws/handler.ts), so a new route needs no guard of its own. Why
+ * (2026-12-27): two batches of test calls reached the user's Walnut in a day, 1,324 clips to his
+ * speech engine and 49 thread_create calls of a practice session (lib/practice-run.ts), each
+ * from a script whose author never meant it to go there.
+ *
  * Throwaway servers (an ephemeral child, the test runner, a data home in a temp or task dir)
  * ignore the marker: everything there is a test object already, and their own tests must
  * see what they create. `WALNUT_TEST_RUN_MARK=1` turns it on there (this feature's tests),
  * `=0` off anywhere.
  */
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { PRACTICE_LABEL } from '../lib/practice-run.js';
 
 export const TEST_RUN_HEADER = 'x-walnut-test-run';
 /** The `plugin_only` owner of a test task. Never a plugin id: those start with [a-z0-9]. */
@@ -46,6 +54,45 @@ export function parseTestRunLabel(raw: unknown): string | undefined {
   const clean = value.replace(/[^\x20-\x7e]/g, '').trim().slice(0, 60);
   if (!clean || clean === '0' || clean.toLowerCase() === 'false') return undefined;
   return clean;
+}
+
+/** The header a command puts on a request it sends itself: `WALNUT_TEST_RUN=<label>` in its environment, or nothing. */
+export function ownTestRunHeader(env: NodeJS.ProcessEnv = process.env): Record<string, string> {
+  const label = parseTestRunLabel(env.WALNUT_TEST_RUN);
+  return label ? { [TEST_RUN_HEADER]: label } : {};
+}
+
+/** What a label opens with when its check means the user's own Walnut. */
+export const ON_PRODUCTION = 'production:';
+
+/** The same label, saying so. */
+export function onProduction(label: string): string {
+  return label.startsWith(ON_PRODUCTION) ? label : `${ON_PRODUCTION}${label}`.slice(0, 60);
+}
+
+/** Whether a test run may write on the user's own Walnut: its label says it means to. */
+export function meansProduction(label: string): boolean {
+  return label.startsWith(ON_PRODUCTION) && label.trim().length > ON_PRODUCTION.length;
+}
+
+export const TEST_RUN_CODE = 'test_run';
+
+/** Why a test run's write was refused, and what to do instead: read by the script's author or its agent. */
+export function heldOffMessage(label: string): string {
+  const why = label.startsWith(PRACTICE_LABEL)
+    ? 'This call comes from a Claude Code run inside a Walnut session with that session taken out of its environment, so it reads as a practice run'
+    : `This call says it is a test run ("${label}")`;
+  return `${why}, and this is the user's own Walnut: nothing was done. Run it against a throwaway Walnut (bun run dev:ephemeral). `
+    + `Only a check that must write here says so in its label: ${ON_PRODUCTION}<label>, in the ${TEST_RUN_HEADER} header or as WALNUT_TEST_RUN for the walnut command.`;
+}
+
+/**
+ * Whether this server refuses such writes: the user's own install. `WALNUT_TEST_RUN_MARK=1` alone (the
+ * tests of what a test run makes) does not turn it on; `WALNUT_TEST_RUN_GUARD=1` does.
+ */
+export async function testRunsHeldOff(env: NodeJS.ProcessEnv = process.env): Promise<boolean> {
+  if (env.WALNUT_TEST_RUN_GUARD === '1') return true;
+  return env.WALNUT_TEST_RUN_MARK === undefined && await isRealInstall(env);
 }
 
 let markingCache: boolean | undefined;

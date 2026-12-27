@@ -31,7 +31,7 @@ import { EXTERNAL_CALLER_SID, wellKnownGatewaySocketPaths } from './gateway-core
 import { senderFields } from '../lib/cli-sender.js'
 import { saysAskAgain } from './follower-gateway-core.js'
 import {
-  GATEWAY_ANSWER_SLACK_MS, GATEWAY_WAIT_NOTICE_MS, WALNUT_CLI_TIMEOUT_MS, cliWaitMs, gatewayLineAgain, gatewayListLine, mcpWaitMs, toolsCallLine, toolsCallLineWithin, waitNoticeText,
+  GATEWAY_ANSWER_SLACK_MS, GATEWAY_WAIT_NOTICE_MS, WALNUT_CLI_TIMEOUT_MS, cliWaitMs, gatewayLineAgain, gatewayListLine, mcpWaitMs, testRunArg, toolsCallLine, toolsCallLineWithin, waitNoticeText,
   type GatewayLine,
 } from './gateway-request.js'
 import { withFileLock } from '../utils/file-lock.js'
@@ -55,6 +55,7 @@ import { argsWithWaitLeft, clientDefaultWaitMs } from '../ops/wait-args.js'
 import { PROGRAM_CLIENT, cliAnswerText } from '../lib/tool-answer-size.js'
 import { answerForShell } from '../lib/tool-answer-fit.js'
 import { nothingListens } from '../lib/nothing-listens.js'
+import { markPracticeRun } from '../lib/practice-run.js'
 import { RESTART_MARK_FRESH_SECS, RESTART_MARK_NAME, RESTART_POLL_MS, RESTART_RIDE_MAX_MS, restartMarkFresh } from './daemon-restart-mark.js'
 import {
   MCP_CLI_HELP, formatMcpServers, formatMcpToolHelp, formatMcpTools, isNotReadOnlyRefusal, parseMcpCliArgs,
@@ -66,7 +67,7 @@ export { formatToolsTable }
 export type { ToolRow }
 
 // Every gateway line is built in gateway-request.ts (the CLI's wait, the MCP server's, the rest).
-export { WALNUT_CLI_TIMEOUT_MS, cliWaitMs }
+export { WALNUT_CLI_TIMEOUT_MS, cliWaitMs, testRunArg }
 
 // ── argv parsing (pure) ──
 
@@ -984,6 +985,8 @@ export async function runWalnutCli(argv: string[], daemonCommands?: () => Promis
   if (argv[0] === 'screen-gate') return (await import('./screen-gate.js')).runScreenGateCli(argv.slice(1))
   // A new checkout shares its files' blocks with its source (checkout-share.ts): git's hook runs it, no Walnut asked.
   if (argv[0] === 'share-checkout') return (await import('./checkout-share-run.js')).runCheckoutShareCli(argv.slice(1))
+  // A practice session's calls say so (lib/practice-run.ts), before any of them is made.
+  await markPracticeRun()
   if (argv[0] === 'mcp') return runMcpCli(argv.slice(1))
   if (argv[0] === 'mcp-server') return runMcpServer(argv.slice(1))
   const parsed = parseWalnutCliArgs(argv)
@@ -1162,7 +1165,6 @@ export async function runWalnutCli(argv: string[], daemonCommands?: () => Promis
         // The hub holds the answer to what a shell keeps of this CLI's print, and measures it so
         // (ops/answer.ts, lib/tool-answer-size.ts).
         client: 'cli',
-        ...testRunArg(),
         ...(sid === EXTERNAL_CALLER_SID ? senderArg() : {}),
       }
       : parsed.kind === 'guide' ? { name: 'skill_read', args: { dirName: 'walnut' }, client: 'cli' }
@@ -1653,16 +1655,6 @@ function sleep(ms: number): Promise<void> {
 }
 
 /**
- * `WALNUT_TEST_RUN=<label>` in the env makes this call part of a test run on the Mac, the same as
- * the Mac's own CLI (ops/executor.ts): it rides the gateway as `testRun` and the hub applies it
- * (core/peers/capability-router.ts). An older hub ignores the field.
- */
-export function testRunArg(env: NodeJS.ProcessEnv = process.env): { testRun?: string } {
-  const label = (env.WALNUT_TEST_RUN ?? '').replace(/[^\x20-\x7e]/g, '').trim().slice(0, 60)
-  return label && label !== '0' && label.toLowerCase() !== 'false' ? { testRun: label } : {}
-}
-
-/**
  * An outside program's name and sender key (`WALNUT_SENDER`, `WALNUT_SENDER_KEY`), for a call that
  * names no session: the tasks it creates are its own, and its later messages into them read as its
  * instructions (core/program-owner.ts). The key rides the payload, never the op's arguments. An older
@@ -1698,7 +1690,7 @@ export function gatewayOpCall(socketPath: string, sid: string, o: { tellLost?: b
       // (2026-11-16: an upload the person approved came back "primary server timed out").
       // A program reads the answer (PROGRAM_CLIENT): whole, as the same loop reads it on the Mac
       // (2026-11-23: a cut approval_request answer lost its single-use envelope).
-      resp = await requestRidingRestart(socketPath, toolsCallLine(sid, { name, args, callId, client: PROGRAM_CLIENT, ...testRunArg() }, waitMs))
+      resp = await requestRidingRestart(socketPath, toolsCallLine(sid, { name, args, callId, client: PROGRAM_CLIENT }, waitMs))
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err)
       if (!brokeAfterSend(err)) return { ok: false, message: neverSent(err) ? message : lostWords(message) }
@@ -1709,7 +1701,7 @@ export function gatewayOpCall(socketPath: string, sid: string, o: { tellLost?: b
       const end = await recoverLostCall({
         callId, startedAt, rerun: false, readOnly: false, relayOnLink: gatewayRelayOnLinkOf(resp), waitMs, followMs: followWithinWaitMs(startedAt, waitMs, broke), stopOnNoAnswer: true,
         read: (id, ms) => requestRidingRestart(socketPath, toolsCallLineWithin(sid, { name: 'op_result', args: { call_id: id }, callId: newCallId(), client: PROGRAM_CLIENT }, ms)),
-        resend: (leftMs) => requestRidingRestart(socketPath, toolsCallLineWithin(sid, { name, args, callId, client: PROGRAM_CLIENT, ...testRunArg() }, leftMs)),
+        resend: (leftMs) => requestRidingRestart(socketPath, toolsCallLineWithin(sid, { name, args, callId, client: PROGRAM_CLIENT }, leftMs)),
       })
       if (end?.kind === 'kept') return { ok: false, message: keptWords(name, callId, end.state, end.writes) }
       // An error the call ended with is read below as its own answer would have been.

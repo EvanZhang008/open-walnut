@@ -6,6 +6,7 @@ import { outputJson } from './utils/json-output.js';
 import { initLogging } from './logging/index.js';
 import { formatBuildVersion, getBuildInfo } from './lib/build-info.js';
 import { cliCallerFromEnv, setProcessCaller } from './lib/caller-name.js';
+import { markPracticeRun } from './lib/practice-run.js';
 import type { GlobalOptions } from './core/types.js';
 
 // Version plus the commit and date this dist was built from (dist/build-info.json),
@@ -20,10 +21,14 @@ const program = new Command();
 const named = cliCallerFromEnv();
 setProcessCaller(named.kind, named);
 
+const args = process.argv.slice(2);
+// A practice session's calls say so (lib/practice-run.ts), before any of them is made. A server this
+// becomes drops the label with the rest of a session's own (commands/web.ts forgetInheritedSessionIdentity).
+await markPracticeRun();
+
 // Initialize logging early. Not for a host replica (`web --replica`): this makes
 // the run dir and prunes its logs, and a replica must first prove its run dir is
 // its own (replica/boot-guard.ts); its logger makes the dir at the first flush.
-const args = process.argv.slice(2);
 if (!((args.includes('web') || args.includes('serve')) && args.includes('--replica')) && (args[0] !== 'demo' || args.includes('--_child'))) initLogging();
 
 // WALNUT_CLI_DIRECT=1: install the in-process legacy runners for the data

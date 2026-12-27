@@ -97,18 +97,31 @@ task an agent made there stayed on the user's board (a 2026-09-23 audit found do
 same isolation below, and the file's runtime tree goes to `$TMPDIR/walnut-ephemeral-runtime`,
 never into the real data home (`scripts/dev-ephemeral.sh`).
 
+**A test run only reads there, unless its label says it means that Walnut** (2026-12-27: a voice rig on
+a dev host sent 1,324 clips to the user's speech engine, and a practice `claude -p` made 49
+`thread_create` calls, each from a script nobody meant to go there). On the user's own install every
+write that carries `x-walnut-test-run: <label>` is refused, `409 test_run`, by HTTP
+(`src/web/middleware/test-run.ts`) and on the page's socket (`src/web/ws/handler.ts`), so a new route
+needs no guard of its own; a session host leaves such a call to the server instead of answering it itself
+(`src/providers/offline-host-core.ts`). What a look at the page needs still passes: a read whose request is
+a POST, a read-only op, and the page's layout, which goes to the run's own copy. `production:<label>` lets
+a write through; the speech engine stays refused even
+then. A `walnut` call from a Claude Code run inside a session, with that session taken out of its
+environment, labels itself `practice-in-<session>` (`src/lib/practice-run.ts`). A script that sends
+plain HTTP with no label cannot be told from any other program: give a test script the label.
+
 **When a check must write on :3456, it runs as a test run** (`src/core/test-run.ts`; 2026-10-27:
 an Org chart acceptance run made 9 tasks and 6 projects there, which showed on the user's board
 and Org page, and its cleanup left 3 session records with no task). A request carrying
-`x-walnut-test-run: <label>` makes test objects: every task it creates (and every subtask of
+`x-walnut-test-run: production:<label>` makes test objects: every task it creates (and every subtask of
 one, whoever files it later) is kept off the board, task lists, Org and its counts, search, the
 Brief and the phone the way a plugin's own task is (`plugin_only` = `@test-run`, local, unpinned);
 every project it creates carries `metadata.test_run` and is in no project list while only test
 work lives in it. The test run's own requests still see them, unmarked, so a UI check finds what
 it made. Who sends the header: the web app whenever a browser is under automation
 (`navigator.webdriver`, so every Playwright run, MCP included, without asking) or was opened with
-`?walnut-test-run=<label>` (for the tab; `=0` ends it), the `walnut` CLI with
-`WALNUT_TEST_RUN=<label>` in its env, and `curl -H 'x-walnut-test-run: <label>'`. A plain `curl`
+`?walnut-test-run=production:<label>` (for the tab; `=0` ends it), the `walnut` CLI with
+`WALNUT_TEST_RUN=production:<label>` in its env, and `curl -H 'x-walnut-test-run: production:<label>'`. A plain `curl`
 or `walnut` call without it is a real write. Main and the lead of a real project are never test
 objects. Deleting a test task removes its session records too, and the primary's sweep
 (`src/core/test-run-sweep.ts`, every 30 min) deletes test tasks idle for
@@ -128,7 +141,7 @@ a test browser's Rhythm focus block quieted the user's Walnut and phone and turn
 Disturb on; Rhythm now refuses every write op in a test run); the same gate test fails on a plugin
 that takes the person's quiet hold or runs Shortcuts, AppleScript or `open` without reading it.
 Throwaway servers (ephemeral, the test
-runner, a data home in a temp or task dir) ignore the header; `WALNUT_TEST_RUN_MARK=1` turns it on
+runner, a data home in a temp or task dir) ignore the header; `WALNUT_TEST_RUN_MARK=1` (and `WALNUT_TEST_RUN_GUARD=1` for the refusal) turns it on
 there, as `tests/e2e/test-run-objects.test.ts` does.
 
 **A test run does not use the person's speech engine** (`src/web/middleware/stt-test-run.ts`;

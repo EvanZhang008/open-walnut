@@ -22,6 +22,7 @@ import { decodeTicket, TICKET_PREFIX, type JoinTicket } from '../core/net/join-t
 import { FETCH_TIMEOUT_MS as NET_FETCH_TIMEOUT_MS } from '../providers/net-binary.js'
 import { DRAIN_SWAP_WINDOW_MS, paramsAfter, resendThroughSwap } from '../providers/daemon-drain-resend.js'
 import { callerHeaders } from '../lib/caller-name.js'
+import { ownTestRunHeader } from '../core/test-run.js'
 
 const STEP_W = 19
 function step(n: number, label: string, text: string): void {
@@ -305,7 +306,7 @@ async function joinWithCompanion(base: URL, code: string): Promise<number> {
     const ident = await netIdentity()
     if (ident.ok !== true || typeof ident.endpointId !== 'string') { step(3, 'Join', `no network key: ${errText(ident)}`); return 1 }
     const res = await fetch(new URL('/api/v1/net/join', base), {
-      method: 'POST', headers: { 'Content-Type': 'application/json', ...callerHeaders() },
+      method: 'POST', headers: { 'Content-Type': 'application/json', ...callerHeaders(), ...ownTestRunHeader() },
       body: JSON.stringify({ code, endpointId: ident.endpointId, hostname: os.hostname(), platform: `${process.platform}-${process.arch}` }),
       signal: AbortSignal.timeout(20_000),
     })

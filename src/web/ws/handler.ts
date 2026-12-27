@@ -22,7 +22,7 @@ import { upgradeCredential } from './upgrade-credential.js'
 import { leanShaper, newLeanState, wantsLean, type LeanState } from './lean-frames.js'
 import { SocketTraffic } from './traffic.js'
 import { automatedClientIsAgent, automatedClientIsAgentNow, automatedClientOf, withAutomatedClient, type AutomatedClientKind } from '../../core/sessions/automated-client.js'
-import { parseTestRunLabel, testRunMarkingEnabled, withTestRun } from '../../core/test-run.js'
+import { heldOffMessage, meansProduction, parseTestRunLabel, testRunMarkingEnabled, testRunsHeldOff, withTestRun } from '../../core/test-run.js'
 import { sendClientOf, withSendClient, type SendClient } from '../../core/sessions/sent-from.js'
 import { ownLoopback } from '../middleware/send-client.js'
 import { asPersonCall } from '../../core/session-channel/person-call.js'
@@ -326,6 +326,12 @@ function sendResponse(ws: WebSocket, id: string, ok: boolean, payload?: unknown,
   else ws.send(json)
 }
 
+/** The socket calls that change nothing of the user's: all a test run may make on his own Walnut (core/test-run.ts). */
+const SOCKET_READS: ReadonlySet<string> = new Set([
+  'auth', 'browser:logs', 'set-interest', 'session:get-queue', 'session:stream-subscribe', 'session:team-info',
+  'session:team-agent-subscribe', 'session:team-agent-unsubscribe', 'terminal:list', 'terminal:cwd',
+])
+
 /**
  * The test run a call says it belongs to: web/src/api/ws.ts puts the window's label on every request
  * frame, as its HTTP requests carry the header. A page loaded before 2026-12-25 and still open puts it
@@ -356,7 +362,12 @@ async function handleMessage(client: Client, raw: string): Promise<void> {
   // automation by its socket, a test run by its frame. No handler reads that label itself.
   const automated = client.automated && await automatedClientIsAgent() ? client.automated : undefined
   const said = callTestRun(frame)
-  const testRun = said && await testRunMarkingEnabled() ? said : undefined
+  const heldOff = said ? await testRunsHeldOff() : false
+  if (said && heldOff && !SOCKET_READS.has(frame.method) && !meansProduction(said)) {
+    sendResponse(client.ws, frame.id, false, undefined, heldOffMessage(said))
+    return
+  }
+  const testRun = said && (heldOff || await testRunMarkingEnabled()) ? said : undefined
   let open = true
   const live = (): boolean => open
   const inCallerScopes = <T>(fn: () => T): T => withSendClient(client.sendClient,

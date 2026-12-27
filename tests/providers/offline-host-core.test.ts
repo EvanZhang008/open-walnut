@@ -181,6 +181,17 @@ describe('offline host: the read copy', () => {
     expect(!create.ok && create.error.message).toMatch(/needs the Walnut server/)
   })
 
+  it('keeps no write of a test run for the server, and answers its reads', async () => {
+    const h = harness()
+    h.host.configure(slice())
+    const asked = (name: string, args: Record<string, unknown>) => h.host.handle(HOME, A, 'tools.call', { name, args, testRun: 'garden-check' })
+    for (const [name, args] of [['task_update', { id: 'mtaskaaa-0001', priority: 'backlog' }], ['task_send', { to: 'mtaskbbb-0002', text: 'x' }], ['note_write', { path: 'a.md', content: 'x' }]] as const) {
+      expect(await asked(name, args), name).toMatchObject({ ok: false, error: { code: 'hub_unreachable' } })
+    }
+    expect(h.host.drain(HOME).records).toEqual([])
+    expect(await asked('task_get', { id: 'mtaskaaa-0001' })).toMatchObject({ ok: true })
+  })
+
   it('lists this host\'s tasks with a title filter', async () => {
     const h = harness()
     h.host.configure(slice())

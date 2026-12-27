@@ -13,7 +13,7 @@
  * original in-process code path (`runXxxDirect`).
  */
 
-import { TEST_RUN_HEADER, parseTestRunLabel } from '../core/test-run.js';
+import { ownTestRunHeader } from '../core/test-run.js';
 import { defaultAddressNote, walnutApiTarget } from '../lib/self-api-root.js';
 import { callerHeaders } from '../lib/caller-name.js';
 
@@ -69,11 +69,10 @@ async function request<T>(method: string, path: string, body?: unknown, opts?: A
     throw new ApiUnreachableError(base, NO_ADDRESS_REASON);
   }
   const timeoutMs = opts?.timeoutMs ?? REQUEST_TIMEOUT_MS;
-  // `WALNUT_TEST_RUN=<label>` makes this CLI's writes test objects (src/core/test-run.ts).
-  const testRun = parseTestRunLabel(process.env.WALNUT_TEST_RUN);
   const headers: Record<string, string> = {
     ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
-    ...(testRun ? { [TEST_RUN_HEADER]: testRun } : {}),
+    // `WALNUT_TEST_RUN=<label>` makes this CLI's writes test objects (src/core/test-run.ts).
+    ...ownTestRunHeader(),
     // Which program asks, for the server's request log (lib/caller-name.ts): the CLI, for its session's task.
     ...callerHeaders(),
   };

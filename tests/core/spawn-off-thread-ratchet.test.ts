@@ -217,6 +217,8 @@ describe('spawn-off-thread ratchet', () => {
 const PM_BASELINE: Record<string, number> = {
   'src/core/vault/pass-cli.ts': 1,
   'src/lib/account.ts': 1,
+  // A `walnut` command's own start (one ps per parent, on a Mac): no server calls it.
+  'src/lib/practice-run.ts': 1,
   'src/providers/acp-daemon.ts': 5,
   'src/providers/acp-host-artifacts.ts': 1,
   'src/providers/acp-survive.ts': 1,

@@ -250,7 +250,7 @@ Two modes:
 
 1. **Automated code tests** (`tests/e2e/browser/`): Run with `bun x playwright test`. The runner itself needs Node on PATH (`bun x` starts it through Playwright's own `node` shebang; it cannot load its config on bun), and the config starts the fixture server on bun automatically. At most 4 workers, each test creates unique data. Tests are standard `@playwright/test` specs.
 
-2. **Manual MCP verification** (final human-in-the-loop step): After automated tests pass, use Playwright MCP tools for visual spot-checks. Point them at an ephemeral server (`bun run dev:ephemeral` prints its port), never at :3456 when the check creates or changes data. A check that must write on :3456 runs as a test run (an automated browser marks itself; `curl`/`walnut` need `x-walnut-test-run` / `WALNUT_TEST_RUN`), so its objects stay off the user's board and are swept: see "Live verification" in the repo AGENTS.md.
+2. **Manual MCP verification** (final human-in-the-loop step): After automated tests pass, use Playwright MCP tools for visual spot-checks. Point them at an ephemeral server (`bun run dev:ephemeral` prints its port), never at :3456 when the check creates or changes data. A check that must write on :3456 runs as a test run whose label says so (`production:<label>`: `?walnut-test-run=` for a page, `x-walnut-test-run` / `WALNUT_TEST_RUN` for `curl`/`walnut`; any other label only reads there), so its objects stay off the user's board and are swept: see "Live verification" in the repo AGENTS.md.
    ```
    mcp__playwright__browser_navigate → http://localhost:<ephemeral port>
    mcp__playwright__browser_snapshot → verify DOM structure

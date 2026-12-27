@@ -75,7 +75,18 @@ export function waitNoticeText(waitMs: number): string {
 }
 
 /**
- * One `tools.call` line. A number is how long the daemon may hold the call for a server (clamped as
+ * `WALNUT_TEST_RUN=<label>` in the env makes this call part of a test run on the Mac, the same as
+ * the Mac's own CLI (ops/executor.ts): it rides the gateway as `testRun` and the hub applies it
+ * (core/peers/capability-router.ts). An older hub ignores the field.
+ */
+export function testRunArg(env: NodeJS.ProcessEnv = process.env): { testRun?: string } {
+  const label = (env.WALNUT_TEST_RUN ?? '').replace(/[^\x20-\x7e]/g, '').trim().slice(0, 60)
+  return label && label !== '0' && label.toLowerCase() !== 'false' ? { testRun: label } : {}
+}
+
+/**
+ * One `tools.call` line, with this process's test-run label on it (testRunArg), so no client can forget
+ * it (2026-12-27: `walnut mcp` and the host's own tool call sent none). A number is how long the daemon may hold the call for a server (clamped as
  * the daemon clamps it: gateway-core.ts gatewayWaitMs), its socket open that long and
  * GATEWAY_ANSWER_SLACK_MS, so the daemon's answer always comes first. `'none'`: the daemon never
  * holds it (`waitMs: 0`); `timeoutMs` is then the socket's time, given by a caller with a hard
@@ -84,6 +95,7 @@ export function waitNoticeText(waitMs: number): string {
 export function toolsCallLine(sid: string, args: Record<string, unknown>, wait: number): GatewayLine
 export function toolsCallLine(sid: string, args: Record<string, unknown>, wait: 'none', timeoutMs?: number): GatewayLine
 export function toolsCallLine(sid: string, args: Record<string, unknown>, wait: GatewayWait, timeoutMs?: number): GatewayLine {
+  args = { ...testRunArg(), ...args }
   if (wait === 'none') return { req: { v: 1, op: 'tools.call', sid, args, waitMs: 0 }, timeoutMs: timeoutMs ?? WALNUT_CLI_TIMEOUT_MS }
   const waitMs = gatewayWaitMs(wait) ?? GATEWAY_MIN_RELAY_MS
   return { req: { v: 1, op: 'tools.call', sid, args, waitMs }, timeoutMs: waitMs + GATEWAY_ANSWER_SLACK_MS }

@@ -22,7 +22,7 @@ import { AFTER_WAKE_SELF_CALL_GRACE_MS, awakeTimeoutSignal } from '../lib/awake-
 import { answerErrorCode, unconfirmedWrite } from '../lib/unconfirmed-write.js'
 import { CALLER_KIND_HEADER, CALLER_PROGRAM_HEADER, SENDER_KEY_HEADER, SENDER_LABEL_HEADER, senderKeyOf } from '../lib/cli-sender.js'
 import { AsyncLocalStorage } from 'node:async_hooks'
-import { TEST_RUN_HEADER, ambientTestRun, parseTestRunLabel } from '../core/test-run.js'
+import { TEST_RUN_HEADER, ambientTestRun, onProduction, parseTestRunLabel } from '../core/test-run.js'
 import { CLIENT_HOLD_MAX_MS, ambientAnswerBy, answerByHeader } from '../lib/answer-by.js'
 import { selfCallTimeoutMs } from './self-call-deadline.js'
 import { clampHold, holdCutNote } from './hold-clamp.js'
@@ -183,6 +183,8 @@ interface CallerProvenance {
   senderKey?: string
   /** A relayed program's held token (core/program-owner.ts holdRelayProgram), never its key. */
   program?: string
+  /** The op is read-only (its tag): what a test run may always run (testRunHeader). */
+  readonly?: boolean
   /** The op, when a session called it as an MCP tool: each request says so (core/sessions/loaded-tools.ts). */
   mcpTool?: string
   /** Which Walnut program the call runs for and the op, for the request log only (op-caller-name.ts). */
@@ -262,11 +264,13 @@ export const DISK_FULL_HINT = ' This is the machine, not your work: do not ask t
 
 /**
  * A test run's header (src/core/test-run.ts): the scope this call runs in, else the CLI's
- * `WALNUT_TEST_RUN`, so `WALNUT_TEST_RUN=<label> walnut tools call ...` makes test objects.
+ * `WALNUT_TEST_RUN`, so `WALNUT_TEST_RUN=<label> walnut tools call ...` makes test objects. A read-only
+ * op's request may be a POST (mcp_read, task_start_check): it changes nothing, so it may go through on
+ * the user's own Walnut, where a test run's other writes are refused.
  */
-function testRunHeader(): Record<string, string> {
+function testRunHeader(readonly = false): Record<string, string> {
   const label = parseTestRunLabel(ambientTestRun() ?? process.env.WALNUT_TEST_RUN)
-  return label ? { [TEST_RUN_HEADER]: label } : {}
+  return label ? { [TEST_RUN_HEADER]: readonly ? onProduction(label) : label } : {}
 }
 
 /** "No server here", naming the address and, when it is only the default, that nothing named one. */
@@ -347,7 +351,7 @@ async function rawRequest(
         ...(selfRoot && prov.origin === REMOTE_HTTP_ORIGIN ? forwardProofHeader() : {}),
         // A retry of the same call meets this write's first answer instead of applying it twice.
         ...(opId ? { [OP_ID_HEADER]: opId } : {}),
-        ...testRunHeader(),
+        ...testRunHeader(prov.readonly),
         ...demoApiHeaders(url),
         // When this call's caller stops waiting (src/lib/answer-by.ts): the earlier of a relayed call's
         // deadline and this call's own, so a route that holds an answer or waits on a read lets go in time.
@@ -752,6 +756,7 @@ export async function executeOp(
       if (refusal) return ownRefusal(REPLY_LANGUAGE_CODE, refusal, { invalidArgs: true as const })
     }
     const prov: CallerProvenance = {
+      ...(op.tags.readonly ? { readonly: true } : {}),
       sid: explicitSid,
       explicitSid,
       callerKind,

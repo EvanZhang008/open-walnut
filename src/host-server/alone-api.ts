@@ -24,7 +24,7 @@ import type { Route } from './route.js'
 import { escapeHintTags } from '../core/hints/hint-format.js'
 import { attachJudgeFirst } from '../core/session-channel/host-judged-lines.js'
 import { automatedClientIsAgentNow, automatedClientOf } from '../core/sessions/automated-client.js'
-import { TEST_RUN_HEADER, parseTestRunLabel, testRunMarkingNow } from '../core/test-run.js'
+import { TEST_RUN_CODE, TEST_RUN_HEADER, heldOffMessage, meansProduction, parseTestRunLabel, testRunMarkingNow, testRunsHeldOff } from '../core/test-run.js'
 import { callerMarkedNotPerson } from '../web/routes/person-caller.js'
 
 export const ALONE_PREFIX = '/_alone/'
@@ -201,6 +201,9 @@ export function createAloneApi(deps: AloneApiDeps) {
         send(res, 200, await sessions())
         return true
       }
+      // A test run only reads here too (web/middleware/test-run.ts, which does not run on this page).
+      const label = req.method === 'GET' ? undefined : parseTestRunLabel(req.headers[TEST_RUN_HEADER])
+      if (label && !meansProduction(label) && await testRunsHeldOff()) throw new AloneError(409, TEST_RUN_CODE, heldOffMessage(label))
       if (rest.length === 3 && rest[0] === 'sessions') {
         const sid = rest[1]!
         if (!SID_RE.test(sid)) throw new AloneError(400, 'bad_request', 'Invalid session id.')

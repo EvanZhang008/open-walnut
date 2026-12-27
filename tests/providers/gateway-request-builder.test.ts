@@ -233,4 +233,22 @@ describe("the MCP server's way to the gateway (wn-cli.ts mcpGatewayRequest)", ()
     expect(sent[2]!.req.waitMs).toBe(0)
     expect(sent[2]!.timeoutMs).toBe(3_000)
   })
+
+  // 2026-12-27: `walnut mcp` and the host's own tool call left the label off, so a test run's writes there read as anyone's.
+  it('a tools.call says the test run its process belongs to, whichever client builds it', () => {
+    const before = process.env.WALNUT_TEST_RUN
+    try {
+      delete process.env.WALNUT_TEST_RUN
+      expect(toolsCallLine('s', { name: 'x' }, 'none').req.args).toEqual({ name: 'x' })
+      process.env.WALNUT_TEST_RUN = 'garden-check'
+      for (const line of [toolsCallLine('s', { name: 'x' }, 'none'), toolsCallLine('s', { name: 'x' }, 5_000), toolsCallLineWithin('s', { name: 'x' }, 60_000)]) {
+        expect(line.req.args).toEqual({ name: 'x', testRun: 'garden-check' })
+      }
+      // A caller that says its own keeps it.
+      expect(toolsCallLine('s', { name: 'x', testRun: 'production:mine' }, 'none').req.args).toMatchObject({ testRun: 'production:mine' })
+    } finally {
+      if (before === undefined) delete process.env.WALNUT_TEST_RUN
+      else process.env.WALNUT_TEST_RUN = before
+    }
+  })
 })

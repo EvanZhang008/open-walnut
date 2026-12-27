@@ -26,6 +26,7 @@ import path from 'node:path'
 import { clause } from '../utils/format.js'
 import { WALNUT_HOME } from '../constants.js'
 import { callerHeaders } from '../lib/caller-name.js'
+import { ownTestRunHeader } from '../core/test-run.js'
 
 const fail = (err: unknown) => {
   console.error(`leader: ${err instanceof Error ? err.message : String(err)}`)
@@ -260,7 +261,7 @@ export async function runLeaderWitnessesInit(options: Record<string, unknown>): 
     const elsewhere = cfg.settings.witnesses.filter(m.isRemoteWitness)
     const self = m.machineById(cfg.settings, me ?? '') ?? m.machineByHome(cfg.settings, home)
     const api = (method: string, urlPath: string) => (self
-      ? fetch(`http://127.0.0.1:${self.port}${urlPath}`, { method, headers: { 'content-type': 'application/json', ...callerHeaders() }, ...(method === 'POST' ? { body: '{}' } : {}), signal: AbortSignal.timeout(180_000) })
+      ? fetch(`http://127.0.0.1:${self.port}${urlPath}`, { method, headers: { 'content-type': 'application/json', ...callerHeaders(), ...ownTestRunHeader() }, ...(method === 'POST' ? { body: '{}' } : {}), signal: AbortSignal.timeout(180_000) })
         .then(async (r) => ({ status: r.status, json: await r.json().catch(() => null) as Record<string, unknown> | null })).catch(() => null)
       : Promise.resolve(null))
     if (elsewhere.length) {

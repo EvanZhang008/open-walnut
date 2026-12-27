@@ -51,6 +51,8 @@ export const WALNUT_SESSION_KEYS = [
   'WALNUT_HOST_EXEC_JOB',
   // A setup script's or a tool's own word for its task (workspaces/scripts.ts): the same.
   'WALNUT_TASK_ID',
+  // A test run's label on one shell's calls (core/test-run.ts): a server started there would hand it to every session.
+  'WALNUT_TEST_RUN',
 ] as const
 
 /**

@@ -2954,6 +2954,8 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
    */
   function localCall(home: string, rawCallerSid: string, capability: string, payload: Record<string, unknown>): { callerSid: string; args: Record<string, unknown>; text: string; mid: string } | null {
     if (!deps.pendingPrompt || capability !== 'tools.call') return null
+    // Whether a test run may write is the server's to say (core/test-run.ts).
+    if (payload.testRun !== undefined) return null
     const callerSid = callerSidOf(home, rawCallerSid)
     const name = typeof payload.name === 'string' ? payload.name : ''
     if (LOCAL_SEND_OPS.indexOf(name) === -1 || typeof payload.argsFile === 'string') return null
@@ -4767,6 +4769,8 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
       // (the companion never runs one, it waits for the server); still hub_unreachable, so a call that
       // may wait for the server does. This host's name is its slice's, so a call to itself names the
       // session's own shell; whether a companion leads the daemon says (daemon-standalone.ts).
+      // A test run's write is never kept here: whether it may be made is the server's to say (core/test-run.ts).
+      if (payload.testRun !== undefined && !answersRead(name, home)) return needsServer("A test run's write", home)
       const acts = deps.hostActs?.of(payload)
       if (acts && deps.hostActs) return fail('hub_unreachable', deps.hostActs.words(acts.op, acts.args, slices.get(home)?.host ?? null))
       switch (name) {

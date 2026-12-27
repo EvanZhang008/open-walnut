@@ -102,6 +102,7 @@ SOURCES=(
   src/providers/relay-link-core.ts
   src/providers/daemon-relay-hold.ts
   src/providers/wn-cli.ts
+  src/lib/practice-run.ts
   src/providers/screen-gate.ts
   src/providers/gateway-request.ts
   src/providers/tool-args-source.ts
