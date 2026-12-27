@@ -4,7 +4,7 @@
  */
 import { cutEnd } from '../text-cut.js';
 import type { CardTag } from '../../lib/card-tag.js';
-import { namesNoQuestion, withItsQuestion } from '../../lib/card-question.js';
+import { choicesRead, namesNoQuestion, withItsQuestion } from '../../lib/card-question.js';
 import { replyPartText } from './reply-part.js';
 import { THREAD_ASK_MAX, type OrgThread } from './threads-model.js';
 
@@ -25,9 +25,12 @@ export function askedAlready(t: Pick<OrgThread, 'state' | 'closed' | 'ask' | 'op
 /** The line asks the question its thread asks, or asked last (his answer leaves it there). Pure. */
 export const sameAskAs = (t: Pick<OrgThread, 'ask'>, c: Pick<CardTag, 'ask'>): boolean => (t.ask ?? '').trim() === (c.ask ?? '').slice(0, cutEnd(c.ask ?? '', THREAD_ASK_MAX)).trim();
 
+/** A card's labels as a line that gives them is read: the pick's mark off, one that holds ";" in its pieces (lib/card-question.ts choicesRead). Pure. */
+export const asALineReads = (labels: readonly string[]): string[] => choicesRead(labels.join('; '));
+
 /** The line names the card's choices, label for label. Pure. */
 export const sameChoices = (t: Pick<OrgThread, 'options'>, c: Pick<CardTag, 'options'>): boolean =>
-  JSON.stringify((t.options ?? []).map((o) => o.label)) === JSON.stringify(c.options ?? []);
+  JSON.stringify(asALineReads((t.options ?? []).map((o) => o.label))) === JSON.stringify(c.options ?? []);
 
 /** The words a decision line gives: its summary, else those above it. */
 export const lineWords = (c: CardTag): string => c.summary?.trim() || replyPartText(c.part);
@@ -49,7 +52,11 @@ export const onItsThread = (t: DecisionThread, line: CardTag): CardTag => {
 
 /** The line gives these choices, in any order. */
 export const theseChoices = (labels: readonly string[], c: CardTag): boolean =>
-  !!labels.length && JSON.stringify([...labels].sort()) === JSON.stringify([...(c.options ?? [])].sort());
+  !!labels.length && JSON.stringify(asALineReads(labels).sort()) === JSON.stringify([...(c.options ?? [])].sort());
+
+/** The question that waits on `t` has no choices, and the line gives it some: its ask= is that question's, or it gave none. Pure. */
+export const givesItsChoices = (t: DecisionThread, c: CardTag): boolean =>
+  !!c.options?.length && !t.options?.length && c.decision !== 'new' && (asksNothingNew(c) || sameAskAs(t, c));
 
 /** The line says itself that it asks the decision that waits on `t`: decision="same", or that one's id. */
 const saysSame = (t: DecisionThread, c: CardTag): boolean => c.decision === 'same' && (!c.decisionId || c.decisionId.toLowerCase() === t.askId?.toLowerCase());
@@ -57,14 +64,15 @@ const saysSame = (t: DecisionThread, c: CardTag): boolean => c.decision === 'sam
 /**
  * The line asks another decision than the one that waits on `t`, so it takes that one's place, in the turn whose op asked the
  * first too (2026-12-27: the line yielded to that op, its words were filed as a plain answer, and he was never asked the second).
- * Only by what the line says: decision="new", or choices of its own that are not the ones that wait, as a set of labels. No
+ * Only by what the line says: decision="new", or choices of its own that are not the ones that wait, as a set of labels (a
+ * question that waits with no choices has none to differ from: a line may give it some, givesItsChoices). No
  * words, links or numbers are compared: a reply's closing line names a run where the question names a change, and took the
  * question off his card. Asked in other words with those choices, or none, it is told how to ask another (asksUnheard). Pure.
  */
 export function asksAnother(t: DecisionThread, line: CardTag): boolean {
   const c = onItsThread(t, line);
   if (t.closed || t.state !== 'needs' || saysSame(t, c)) return false;
-  return c.decision === 'new' || (!!c.options?.length && !theseChoices((t.options ?? []).map((o) => o.label), c));
+  return c.decision === 'new' || (!!c.options?.length && !!t.options?.length && !theseChoices(t.options.map((o) => o.label), c));
 }
 
 /** A line that yields gave an ask= that is not the text of the question that waits: it may be another decision, which he does not see. Pure. */

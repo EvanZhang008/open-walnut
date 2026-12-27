@@ -14,6 +14,10 @@ export const norm = (s: string): string => s.replace(/\s+/g, ' ').trim();
 /** A text without the marks of its look: an agent writes the question in bold where its explanation follows it. */
 export const bare = (s: string): string => s.replace(/[*_`]+/g, '');
 
+/** `words` without each paragraph that only says the question `ask`, in bold or not: its card says it already. */
+export const withoutAsk = (words: string, ask: string | undefined): string =>
+  !ask?.trim() ? words : words.split(/\n\s*\n/).filter((p) => norm(bare(p)) !== norm(bare(ask))).join('\n\n').trim();
+
 /** `words` are `text`, or the whole that `text` is the store's own cut of. */
 export const says = (words: string, text: string): boolean => norm(words) === norm(text) || isCutShortOf(text, words, CUT_MIN);
 

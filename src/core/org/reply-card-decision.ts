@@ -28,13 +28,13 @@ import { queuedLines, queuedUnread } from './reply-queued.js';
 import { asksHim } from './ask-alike.js';
 import { slotsAmong } from '../../lib/card-merge-line.js';
 import { saidLinesNow } from './reply-said.js';
-import { asksHimIn } from '../../lib/card-question.js';
-import { askedAlready, asksAnother, asksNothingNew, asksUnheard, hisWords, lineWords, onItsThread, sameAskAs, sameChoices, theseChoices, type DecisionThread } from './reply-card-asks.js';
+import { asksHimIn, unmarked } from '../../lib/card-question.js';
+import { askedAlready, asksAnother, asksNothingNew, asksUnheard, asALineReads, givesItsChoices, hisWords, lineWords, onItsThread, sameAskAs, sameChoices, theseChoices, type DecisionThread } from './reply-card-asks.js';
 import { wordsThenAsk } from './thread-requests-replies.js';
 import { asksAboutDecision } from './thread-decision-words.js';
 import { answeredByHim, validReplies, type ThreadReply } from './thread-requests.js';
 import { choicesOf } from './thread-ask-choices.js';
-import { standsIn } from './thread-text-stands.js';
+import { standsIn, withoutAsk } from './thread-text-stands.js';
 import { THREAD_ANSWER_MAX } from './thread-answer-max.js';
 import { threadTitleOf } from './request-titles.js';
 import { type SaidRefusal } from './thread-requests-said.js';
@@ -208,11 +208,11 @@ export function needsPatch(t: DecisionThread, line: CardTag, op?: TurnBound): Th
   const part = !c.summary?.trim() ? replyPartText(c.part) : '';
   const stored = t.options ?? [];
   const again = askedAgainWhole(t, c), another = asksAnother(t, line);
-  const kept = JSON.stringify(stored.map((o) => o.label)) === JSON.stringify(c.options ?? []) && stored.findIndex((o) => o.recommended) <= 0 && !another; // what the first one's choices lead to is never another's
+  const kept = sameChoices(t, c) && stored.findIndex((o) => o.recommended) <= 0 && !another; // what the first one's choices lead to is never another's
   return {
     state: 'needs', ask, ...(c.summary?.trim() ? { reply: c.summary } : part ? { reply: part, reply_is: 'reply' as const } : !(another && asksUnheard(t, line)) && !answeredAnother(t, c) && summaryIsTheDecisions(t) ? {} : { reply: '' }), ...again,
     ...(c.latest ? { latest: c.latest } : {}),
-    ...(c.options?.length && !kept && !again?.options ? { options: c.options.map((label, i) => ({ label, ...(i === 0 ? { recommended: true } : {}) })) } : another && !c.options?.length && stored.length ? { options: [] } : {}),
+    ...(c.options?.length && !kept && !again?.options ? { options: withDetails(c, !another && theseChoices(stored.map((o) => o.label), c) ? stored : []) } : another && !c.options?.length && stored.length ? { options: [] } : {}),
     ...(c.kind ? { user_kind: c.kind } : {}), ...(c.why ? { user_kind_why: c.why } : {}),
     ...(c.since ? { since_you_wrote: c.since } : {}), ...(c.decision ? { decision: c.decision } : {}),
     ...(title ? { title: cut(title, THREAD_TITLE_MAX) } : {}),
@@ -228,32 +228,42 @@ export const needsKey = (c: CardTag): string => JSON.stringify([c.thread, c.ask,
  * question; or words that decision says; or no question of its own in the turn (`op`) that put the decision, whichever
  * task or call wrote it, and whatever its words name. In a later turn the same choices alone are no sign: "Yes; No" fits
  * any question, and his Yes to one would stand under both. So is that line a new asking, and one whose words do not fit
- * beside the ones that stand. A question a report asked keeps its own rule. Pure.
+ * beside the ones that stand. A question that waits with no choices and gets some from the line is that same question, in any
+ * turn (givesItsChoices, 2026-12-27). A question a report asked keeps its own rule. Pure.
  */
 export function asksStanding(t: DecisionThread, line: CardTag, op?: TurnBound): boolean {
   const c = onItsThread(t, line);
-  if (t.closed || t.state !== 'needs' || t.reportAsk || c.decision === 'new' || !theseChoices((t.options ?? []).map((o) => o.label), c)) return false;
+  if (t.closed || t.state !== 'needs' || t.reportAsk || c.decision === 'new') return false;
+  const gives = givesItsChoices(t, c);
+  if (!gives && !theseChoices((t.options ?? []).map((o) => o.label), c)) return false;
   const said = descriptionOf(t) ?? '', words = lineWords(c);
-  const same = sameAskAs(t, c) || (asksNothingNew(c) && ((!!words && standsIn(words, said)) || opAskedThisTurn(t, op) || opWroteThisTurn(t, op)));
+  const same = gives || sameAskAs(t, c) || (asksNothingNew(c) && ((!!words && standsIn(words, said)) || opAskedThisTurn(t, op) || opWroteThisTurn(t, op)));
   return same && wordsThenAsk(said, words).length <= THREAD_ANSWER_MAX;
 }
 
-/** What this line adds to the decision that stands on `t`: its words after that one's, and its pick when it is another choice. Nothing: the card says it all. */
+/** What this line adds to the decision that stands on `t`: its words after that one's, its choices when it had none, and its pick when it is another choice. Nothing: the card says it all. */
 function standingNews(t: DecisionThread, c: CardTag): Pick<ThreadPatch, 'reply' | 'reply_is' | 'options'> {
   // The card's own words, never its report's part: what a line says goes with them, and is newer than the report (report-said.ts).
-  const said = reportSaidOn(t) ? ownWordsOf(t) : descriptionOf(t) ?? '', words = lineWords(c), stored = t.options ?? [];
-  const reply = !words || words === t.ask?.trim() ? said : wordsThenAsk(said, words);
+  const said = reportSaidOn(t) ? ownWordsOf(t) : descriptionOf(t) ?? '', words = withoutAsk(lineWords(c), t.ask), stored = t.options ?? [];
+  const reply = !words ? said : wordsThenAsk(said, words);
   return {
     ...(reply === said ? {} : { reply, reply_is: 'reply' as const }),
-    ...((stored.find((o) => o.recommended) ?? stored[0])?.label === c.options?.[0] ? {} : { options: withDetails(c, stored) }),
+    ...(stored.length && pickOf(stored) === c.options?.[0] ? {} : { options: withDetails(c, stored) }),
   };
 }
 
-/** The line's choices, its pick first, each with what `stored` says it leads to. */
-const withDetails = (c: CardTag, stored: ReadonlyArray<{ label: string; detail?: string }>): NonNullable<ThreadPatch['options']> => (c.options ?? []).map((label, i) => {
-  const detail = stored.find((o) => o.label === label)?.detail;
-  return { label, ...(detail ? { detail } : {}), ...(i === 0 ? { recommended: true } : {}) };
-});
+type Choice = { label: string; detail?: string };
+/** A stored choice as a line names it, by the first piece of a label that holds ";" (reply-card-asks.ts asALineReads). */
+const firstPiece = (o: Choice): string | undefined => asALineReads([o.label])[0];
+/** The pick of `stored` as a line names it: the one marked so, in its own field or in its label, else the first. */
+const pickOf = (stored: ReadonlyArray<Choice & { recommended?: boolean }>): string | undefined => { const best = stored.find((o) => o.recommended); return best ? firstPiece(best) : asALineReads(stored.map((o) => o.label))[0]; };
+
+/** The choices of `stored` in the order the line gives them, its pick first, each whole with what it leads to; the line's own where `stored` has none. */
+const withDetails = (c: CardTag, stored: readonly Choice[]): NonNullable<ThreadPatch['options']> => {
+  const at = (o: Choice): number => (c.options ?? []).indexOf(firstPiece(o) ?? '');
+  const list: readonly Choice[] = stored.length ? [...stored].sort((a, b) => at(a) - at(b)) : (c.options ?? []).map((label) => ({ label }));
+  return list.map(({ label, detail }, i) => ({ label: unmarked(label), ...(detail ? { detail } : {}), ...(i === 0 ? { recommended: true } : {}) }));
+};
 
 /**
  * The decision he wrote on and did not make, asked again by the first line after his words: a new asking, with the

@@ -66,7 +66,7 @@ export interface LineRefusal {
   unbounded?: true;
   /** yielded, but the op gave the card no question, so it asks this line's now (reply-card-decision.ts giveLineQuestion). */
   question?: string;
-  /** yielded, and its own ask= is on no card (reply-card-asks.ts asksUnheard): told at once (`decision`), with how to ask another. */
+  /** yielded, and its own ask= is on no card (reply-card-asks.ts asksUnheard): told with how to ask another. */
   unheard?: true;
   /** One of several refusals of one kind on one thread that each ride on their own (said: continues and replaces). */
   rideApart?: string;
@@ -137,7 +137,7 @@ export const refusal = {
   needs: (c: CardTag, err: unknown, standing = false): LineRefusal => ({
     kind: 'needs', thread: c.thread, key: `needs:${needsKey(c)}`, reason: errorText(err), ...(standing ? { standing: true as const } : {}), decision: true, }),
   /** The turn's own thread_update wrote the thread, and the line says another state or summary (reply-card.ts cardLines). */
-  yielded: (c: Pick<CardTag, 'thread'>, unbounded = false, question?: string, unheard = false): LineRefusal => ({ kind: 'yielded', thread: c.thread, key: `yielded:${c.thread}`, reason: `${c.thread}: the thread_update ${unbounded ? 'it holds' : 'of this turn'} stands, ${question ? 'only the question of its line was' : 'its line was not'} written`, ...(unbounded ? { unbounded: true as const } : {}), ...(question ? { question } : {}), ...(unheard ? { unheard: true as const, decision: true as const } : {}) }),
+  yielded: (c: Pick<CardTag, 'thread'>, unbounded = false, question?: string, unheard = false): LineRefusal => ({ kind: 'yielded', thread: c.thread, key: `yielded:${c.thread}`, reason: `${c.thread}: the thread_update ${unbounded ? 'it holds' : 'of this turn'} stands, ${question ? 'only the question of its line was' : 'its line was not'} written`, ...(unbounded ? { unbounded: true as const } : {}), ...(question ? { question } : {}), ...(unheard ? { unheard: true as const } : {}) }),
   /**
    * A line of a turn end read after a newer one (turn-end-late.ts): what was written on its thread
    * since that turn ended stands. `ask`: it was a decision line (state needs), which then was NOT put
@@ -226,8 +226,8 @@ export const yieldedText = (thread: string): string =>
 export const yieldedUnboundedText = (thread: string): string =>
   `${thread}: the summary your thread_update wrote on it stands, so this card line (its state and summary) was not written. To change it, write it with thread_update {"id":"${thread}","reply":"...","state":"..."}.`;
 
-/** After either, when the line's own ask= is on no card: how another decision is asked. */
-export const UNHEARD_ASK = ' If it asks another decision than the one that waits there, give it again with decision="new" and its options; the same one needs nothing.';
+/** After either, when the line's own ask= is on no card: he sees the question that waits, which it may only have asked in other words. */
+export const UNHEARD_ASK = ' The question already waits there as your thread_update asked it; to ask another, give its line again with decision="new" and its options.';
 
 /** The same, when the op gave the card no question and the line's was written: his answer is to that question. */
 export const yieldedQuestionText = (thread: string, question: string): string =>

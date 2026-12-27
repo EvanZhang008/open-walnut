@@ -6,7 +6,8 @@
  * turn end is known (after a restart). Each text stands once. Another decision is what the line says is one: decision="new",
  * or other choices, as a set of labels. No words, links or numbers are compared: with the same choices, or none, the
  * thread_update's question keeps its words and buttons, and a line whose ask= is not that question's is told how to ask
- * another. Through the turn end's own write, on both stores. Invented garden data.
+ * another. Labels are compared as the line's reader reads them, and a question that waits with none takes its first ones from
+ * a line. Through the turn end's own write, on both stores. Invented garden data.
  */
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import fsp from 'node:fs/promises'
@@ -167,5 +168,73 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     const out = await ends(`The checks passed.\n\n${line(id, options, ' ask="Do you approve what I changed in the greenhouse?"')}`, 3)
     expect(await card()).toMatchObject({ state: 'needs', ask: 'Do you approve what I changed in the greenhouse?', options: GO, waits: 'decide' })
     expect(out.refused).toEqual([])
+  })
+
+  // 2026-12-27, a review: the same decision was taken for another where its labels read another way on the line, or where the line gave a question its choices.
+  const idOf = async () => { const t = (await store.readThreads(NODE)).threads.find((x) => x.id === id)!; return { askId: t.askId, message: requestsOf(t).flatMap((r) => r.replies).find((r) => r.kind === 'ask')!.id } }
+  const details = async () => (await store.readThreads(NODE)).threads.find((x) => x.id === id)!.options!.map((o) => [o.label, o.detail, !!o.recommended])
+  const MARKED = ['Larch (recommended)', 'Oak'], SEMI = ['Ship it; then tell them', 'Wait'], MORE = 'Larch costs 20 euros more.'
+  const TURNS = [['in the turn that asked it', 10], ['with no turn end known', null]] as const
+  describe.each(TURNS)('the same choices as the line reads them, %s: that question again', (_when, prev) => {
+    it.each([
+      ['a label that says (recommended)', MARKED, MARKED], ['such a label, the line without the mark', MARKED, P1], ['such a label on the second choice', ['Oak', 'Larch (recommended)'], ['Oak', 'Larch (recommended)']], ['a label with a semicolon', SEMI, SEMI],
+    ])('%s: one question, its buttons and its words once', async (_n, asked, said) => {
+      await op(Q1, W1, asked, 5)
+      const was = await idOf()
+      const out = await ends(`${W1}\n\n${line(id, said)}`, prev)
+      expect(await card()).toMatchObject({ state: 'needs', ask: Q1, waits: 'decide', said: [{ kind: 'ask', text: W1, over: null }] })
+      expect((await card()).options).toHaveLength(2)
+      expect([await idOf(), out.refused, TOLD(), await others()]).toEqual([was, [], undefined, []])
+    })
+    it('a label with a semicolon, the line picks the other choice: that one first, both whole, each with what it leads to', async () => {
+      await op(Q1, W1, SEMI.map((label) => ({ label, detail: `${label}, by Friday.` })), 5)
+      await ends(`${MORE}\n\n${line(id, [SEMI[1]!, SEMI[0]!])}`, prev)
+      expect(await details()).toEqual([[SEMI[1], `${SEMI[1]}, by Friday.`, true], [SEMI[0], `${SEMI[0]}, by Friday.`, false]])
+      expect((await card()).said).toMatchObject([{ kind: 'ask', text: `${W1}\n\n${MORE}`, over: null }])
+    })
+  })
+  it.each([['in a later turn', 3], ...TURNS] as const)('a question with no choices, %s: a line that gives some, with its ask= or none, gives it buttons; it keeps its id, words and place', async (_when, prev) => {
+    for (const [more, words, text] of [['', MORE, `${W1}\n\n${MORE}`], [` ask="${Q1}"`, MORE, `${W1}\n\n${MORE}`], ['', W1, W1], [` ask="${Q1}"`, `**${Q1}**`, W1], [' decision="same"', '', W1]] as const) {
+      id = (await store.fileThreadMessage(NODE, { text: `How is the raised bed? ${n += 1}`, via: 'chat', at: ago(60) })).thread.id
+      await op(Q1, W1, [], 5)
+      const was = await idOf(), out = await ends(`${words}\n\n${line(id, P1, more)}`, prev)
+      expect(await card(), more + words).toEqual({ state: 'needs', ask: Q1, options: P1, waits: 'decide', said: [{ kind: 'ask', text, options: P1, over: null }] })
+      expect([await idOf(), out.refused, TOLD()], more + words).toEqual([was, [], undefined])
+    }
+    expect((await others()).every((t) => !t.ask || t.ask === Q1)).toBe(true)
+  })
+  it.each([['Oak; Larch', 'without the mark'], ['Oak (recommended); Larch', 'with it']])('a label that says (recommended), the line picks the other one %s: one message, the mark off both', async (options) => {
+    await op(Q1, W1, MARKED, 5)
+    await ends(`${MORE}\n\n${line(id, [options])}`, 10)
+    expect(await card()).toEqual({ state: 'needs', ask: Q1, options: ['Oak', 'Larch'], waits: 'decide', said: [{ kind: 'ask', text: `${W1}\n\n${MORE}`, options: ['Oak', 'Larch'], over: null }] })
+  })
+  // 2026-12-27: words that said the question again were stored a second time, as a settled message under his own.
+  it.each([['the question first', 'Which boards should I buy?'], ['a follow-up of his', 'Is larch dearer?']])('the closing words of a line with the same choices, his message of this turn (%s): once, with the decision', async (_n, his) => {
+    for (const [words, text] of [[MORE, `${W1}\n\n${MORE}`], [W1, W1], [`${W1}\n\n${MORE}`, `${W1}\n\n${MORE}`], [`**${Q1}**`, W1], [`${MORE}\n\n${W1}\n\nOak is dry.`, `${MORE}\n\n${W1}\n\nOak is dry.`], [`${MORE}\n\n**${Q1}**`, `${W1}\n\n${MORE}`]] as const) for (const asked of [P1, []]) {
+      id = (await store.fileThreadMessage(NODE, his.startsWith('Which') ? { text: `${his} ${n += 1}`, via: 'chat', at: ago(8) } : { text: `How is the raised bed? ${n += 1}`, via: 'chat', at: ago(60) })).thread.id
+      if (!his.startsWith('Which')) await store.fileThreadMessage(NODE, { text: his, via: 'follow-up', at: ago(8), threadId: id, by: 'human' } as never)
+      await op(Q1, W1, asked, 5)
+      const out = await ends(`${words}\n\n${line(id, P1)}`, 10)
+      expect([(await card()).said, out.refused, asked.length], words).toEqual([[{ kind: 'ask', text, options: P1, over: null }], [], asked.length])
+    }
+  })
+  it('closing words of which the explanation says one paragraph in the middle: the rest is added, and nothing is stored a second time', async () => {
+    id = (await store.fileThreadMessage(NODE, { text: 'Which boards should I buy?', via: 'chat', at: ago(8) })).thread.id
+    await op(Q1, `${W1}\n\nThey come on Friday.`, P1, 5)
+    await ends(`${MORE}\n\n${W1}\n\nOak is dry.\n\n${line(id, P1)}`, 10)
+    const { said } = await card()
+    expect(said).toMatchObject([{ kind: 'ask', options: P1, over: null }])
+    expect(said[0]!.text.split('\n\n').sort()).toEqual([W1, 'They come on Friday.', MORE, 'Oak is dry.'].sort())
+  })
+  it('a question with no choices, a line that calls its own new: it is another', async () => {
+    await op(Q1, W1, [], 5)
+    await ends(`${W2}\n\n${line(id, P2, ' decision="new"')}`, 10)
+    expect((await store.readThreads(NODE)).threads.filter((t) => t.state === 'needs').map((t) => [t.reply, t.options!.map((o) => o.label)])).toEqual([[W2, P2]])
+  })
+  it.each(TURNS)('a question with no choices, a line with another ask= and some, %s: the question stays as it is, and the session is told how to ask another', async (_when, prev) => {
+    await op(Q1, W1, [], 5)
+    await ends(`${W2}\n\n${line(id, P2, ` ask="${Q2}"`)}`, prev)
+    expect(await card()).toMatchObject({ state: 'needs', ask: Q1, options: undefined, waits: 'decide' })
+    expect(TOLD()).toContain(UNHEARD_ASK)
   })
 })

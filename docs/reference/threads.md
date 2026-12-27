@@ -1432,11 +1432,14 @@ its words, when a reply opens it more than once), at most 6, each a line of its 
   new asking. A line that asks another decision takes the first one's place in any turn, the one whose thread_update
   asked the first too (2026-12-27: that line yielded, its words were filed as a plain answer and he was never asked).
   It asks another only where it says decision="new", or gives choices of its own that are not the ones that wait, as a
-  set of labels; no words, links or numbers are compared (`src/core/org/reply-card-asks.ts` `asksAnother`). The
+  set of labels; no words, links or numbers are compared (`src/core/org/reply-card-asks.ts` `asksAnother`). A stored
+  label is read as the line's reader reads one ("(recommended)" off, split at ";": `asALineReads`). A question that
+  waits with no choices and gets some from a line that gives no other `ask=` is that same question, with buttons now
+  (`givesItsChoices`). Where another is asked, the
   first stays on the card as replaced (its choices are kept with it; the page draws a replaced question without them), and the second asks with its own, or with none, never with the
   first one's words or choices (`tests/core/org/second-question.test.ts`). With the same choices or none, the question
   its turn's thread_update asked keeps its words and buttons; the line's words are filed as an answer, and where it gave
-  an `ask=` of its own the session is told at once how to ask another (`asksUnheard`, `reply-card-told.ts` `UNHEARD_ASK`). A decision he wrote on and did not make is asked again whole by the first line after his
+  an `ask=` of its own the session's next message says how to ask another (`asksUnheard`, `reply-card-told.ts` `UNHEARD_ASK`). A decision he wrote on and did not make is asked again whole by the first line after his
   words: under its own question, the line's words and then its own, what each choice leads to on the buttons
   (`askedAgainWhole`). A line whose words ask him something may ask another decision with these choices: the
   older question, words and what its choices lead to then stand below as text, and no button says them.

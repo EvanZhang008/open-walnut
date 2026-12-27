@@ -59,7 +59,8 @@ import { numbersKept } from './thread-readable.js';
 import { exchangesOf, summaryUnread, type ViewThread } from './thread-view.js';
 import type { TurnWrite } from './turn-write-mark.js';
 import { oneMessage } from './thread-one-body.js';
-import { CUT_MIN, norm, says, standsIn } from './thread-text-stands.js';
+import { unmarked } from '../../lib/card-question.js';
+import { CUT_MIN, norm, says, standsIn, withoutAsk } from './thread-text-stands.js';
 import { hisTimes, sameQuestion } from './thread-said-twice.js';
 import { isOpenerCopy } from './thread-message-fields.js';
 
@@ -862,6 +863,9 @@ export const wordsThenAsk = (words: string, ask: string): string => (standsIn(wo
 const textOf = (a: { text: string; kind: ReplyKind }, b: { text: string; kind: ReplyKind }): string =>
   ((a.kind === 'ask') === (b.kind === 'ask') ? bothTexts(a.text, b.text) : a.kind === 'ask' ? wordsThenAsk(b.text, a.text) : wordsThenAsk(a.text, b.text));
 
+/** The decision `r` says `words` already: in its text, but for its own question said again (2026-12-27: stored a second time under his message). */
+const askSays = (r: ThreadReply, words: string): boolean => { const own = withoutAsk(words, r.ask); return !own || standsIn(own, r.text); };
+
 /** Both texts fit in one reply: else they are two, for the cap would cut one. Words and the decision they came with always do: each is within the cap. */
 const fits = (a: { text: string; kind: ReplyKind }, b: { text: string; kind: ReplyKind }): boolean => textOf(a, b).length <= ((a.kind === 'ask') !== (b.kind === 'ask') ? 2 * THREAD_ANSWER_MAX + 2 : THREAD_ANSWER_MAX);
 
@@ -873,14 +877,15 @@ const fromBoth = (a: ReplySays & { from: ThreadReply['from'] }, b: typeof a): Th
 
 /**
  * The very same question put again: its words, its line to decide, its choices with their detail, in any order (a message
- * stored before 2026-12-25 may keep the labels alone, and is compared by them). Anything else is a new message
+ * stored before 2026-12-25 may keep the labels alone, and is compared by them), its pick marked in the label or not. One
+ * that had no choices is the same with its first ones (2026-12-27). Anything else is a new message
  * with its own time, for he must see that it changed since he read it (2026-12-25, one question put four ways over seven
  * hours, each with the time of the first).
  */
 const asksSame = (r: ThreadReply, ev: ReplyEvent): boolean => {
   const whole = !!r.choices && !!ev.choices;
-  const list = (x: ThreadReply | ReplyEvent): string => (whole ? choicesOf(x).map(choiceSig) : [...(x.options ?? [])]).sort().join('\u0001');
-  return same(r.text, ev.text) && same(r.ask ?? '', ev.ask ?? '') && list(r) === list(ev);
+  const list = (x: ThreadReply | ReplyEvent): string => (whole ? choicesOf(x).map((c) => choiceSig({ ...c, label: unmarked(c.label) })) : (x.options ?? []).map(unmarked)).sort().join('\u0001');
+  return same(r.text, ev.text) && same(r.ask ?? '', ev.ask ?? '') && (!choicesOf(r).length || list(r) === list(ev));
 };
 /** The same question with words added: all it said stands in the new asking. One message, of the time it grew, as an answer that grows (2026-12-26). */
 const asksMore = (r: ThreadReply, ev: ReplyEvent): boolean => !r.acted && standsIn(r.text, ev.text) && asksSame({ ...r, text: ev.text }, ev);
@@ -957,7 +962,7 @@ export function fileOne(head: HeadRef, round: string, filing: Filing, at: string
   const grew = (r: ThreadReply, by: Filing | ReplyEvent): boolean => !!now && r.kind === 'answer' && by.kind === 'answer' && !same(r.text, by.text) && grewFrom(r.text, by.text);
   const merge = (i: number) => {
     const r = replies[i]!;
-    const text = textOf(r, ev);
+    const text = r.kind === 'ask' && ev.kind !== 'ask' && askSays(r, ev.text) ? r.text : textOf(r, ev);
     const says = isTold(ev) && r.kind === 'update' && !r.acted && !sameWrite(r, ev) ? r : merged(r);
     const from = r.from !== 'opener' && (r.kind === 'ask' || ev.kind === 'ask') ? fromBoth(r, ev) : ev.from;
     // Words said now answer him, though those they go into did not.
@@ -1061,7 +1066,7 @@ export function fileOne(head: HeadRef, round: string, filing: Filing, at: string
       if (i < 0 && !alone) i = findLast(replies, (r) => !(ev.corrects && !r.corrects) && (r.kind === 'ask' ? !actedOn(r) && !isOpenerCopy(r) && (here(r) || !carriesWords(r)) : open(r) && here(r)) && sameWrite(r, ev) && !rewordsPost(r) && !heldBeside(r, ev) && fits(r, ev));
       if (i >= 0) merge(i);
       // The question that waits there says these words already (a line's words went into it): stored once.
-      else if (!replies.some((r) => r.kind === 'ask' && !actedOn(r) && here(r) && sameSession(r, ev) && standsIn(ev.text, r.text))) append();
+      else if (!replies.some((r) => r.kind === 'ask' && !actedOn(r) && here(r) && sameSession(r, ev) && askSays(r, ev.text))) append();
     }
   }
   head.set({ replies }, where);

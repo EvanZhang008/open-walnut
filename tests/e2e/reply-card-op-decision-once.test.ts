@@ -165,7 +165,7 @@ describe('a decision a card of the turn puts to him is shown once', () => {
     expect(read).not.toContain('was not written')
   }, 90_000)
 
-  it('a card line that asks about another order than the card describes: the card keeps the op\'s decision, and the session is told so at once, with how to ask another', async () => {
+  it('a card line that asks about another order than the card describes: the card keeps the op\'s decision, and the session reads so with its next message, never woken for it', async () => {
     const labels: [string, string] = ['Approve', 'Not now']
     const { rows, card } = await opens('Can you order the tulips?', 'Tulips for the front bed')
     const summary = 'Approve order GDN-101, 30 dollars of tulips? My pick: approve, they arrive before the frost.'
@@ -176,8 +176,7 @@ describe('a decision a card of the turn puts to him is shown once', () => {
     const heard = recordTold()
     try {
       await questionAfter(await turnEnds(rows, `Both orders are ready.\n\n${line(card, other, labels)}`))
-      // Told at once, once, never first with his press.
-      await expect.poll(async () => (await heard.told(SID, (m) => m.includes(yieldedText(card) + UNHEARD_ASK))).length, { timeout: 15_000 }).toBe(1)
+      expect(await heard.told(SID, (m) => m.includes(UNHEARD_ASK))).toEqual([])
     } finally { heard.stop() }
 
     // His Approve is for what the card describes: the other order's question is never put over it.
@@ -187,8 +186,22 @@ describe('a decision a card of the turn puts to him is shown once', () => {
     expect(t.askId).toBe(up.askId)
     expect(requestsOf(t).flatMap((r) => r.replies).map((r) => [r.kind, r.text.includes('GDN-101'), r.text === 'Both orders are ready.', r.acted?.how])).toEqual([['ask', true, false, undefined], ['answer', false, true, undefined]])
     const read = await presses(card, 'Approve')
-    expect(read).not.toContain(yieldedText(card))
+    expect(read.split(yieldedText(card) + UNHEARD_ASK)).toHaveLength(2)
     expect(read).not.toContain('GDN-202')
+  }, 90_000)
+
+  it.each([['at once', ''], ['after a follow-up of his the turn read', ' by the door'], ['a follow-up of his read only after it', ' on the wall']])('the turn\'s line has the same choices as its thread_update and no ask=, %s: its closing words stand once, with the decision', async (_n, where) => {
+    const labels: [string, string] = ['Red pots', 'Blue pots'], why = 'Both pots hold the herbs. My pick: red, they cost 12 dollars.', closing = 'The shop keeps two of each until Friday.'
+    const { rows, card } = await opens(`Which pots for the herbs${where}?`, `Pots for the herbs${where}`)
+    if (where) await say('Do they stand frost?', card)
+    if (where === ' by the door') rows.push(...await cliTakes())
+    await op('thread_update', { id: card, state: 'needs', ask: 'Red or blue pots?', reply: why, options: choiceOptions(...labels), user_kind: 'spending', user_kind_why: 'it is his money' })
+    if (where === ' on the wall') rows.push(...await cliTakes())
+    flow.statusAnswer = 'FOR_USER_STATE: working\nFOR_USER_NOW: Waiting for his choice on the card.'
+    await questionAfter(await turnEnds(rows, `${closing}\n\n<walnut-card thread="${card}" state="needs" options="${labels[0]} (recommended); ${labels[1]}" kind="spending" why="it is his money" latest="Pots: which colour"/>`))
+    const t = of((await readThreads(taskId)).threads, card)!, said = requestsOf(t).flatMap((r) => r.replies)
+    expect(said.filter((r) => r.text.includes(closing)).map((r) => [r.kind, r.text, r.acted?.how]), JSON.stringify(said)).toEqual([['ask', `${why}\n\n${closing}`, undefined]])
+    await presses(card, 'Red pots')
   }, 90_000)
 
   it('the status answer in the card line\'s own words, naming no id, lands on that card', async () => {

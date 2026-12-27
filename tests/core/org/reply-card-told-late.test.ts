@@ -93,14 +93,17 @@ describe('a decision that was not written', () => {
     expect(sent.notes).toHaveLength(2)
   })
 
-  it('a question that yielded to the one that waits is told at once, with how to ask another; a line that yielded with none only rides', async () => {
+  it('a line that yielded never wakes the session: it rides the next message, one with a question of its own with how to ask another', async () => {
     const { taskId, sid } = await node()
     const plain = refusal.yielded(needsLine(SHED)), unheard = refusal.yielded(needsLine(BED), false, undefined, true)
     await tellRefusals({ taskId, sessionId: sid, refusals: [plain, unheard], turnEnd: at(0), now: NOW })
-    expect(sent.notes.map((x) => x.message)).toEqual([decisionNote([yieldedText(BED) + UNHEARD_ASK])])
+    expect(sent.notes).toEqual([])
+    expect(ridingLine(sid, `card-line:${BED}:yielded`)).toContain(yieldedText(BED) + UNHEARD_ASK)
+    expect(UNHEARD_ASK).toContain('already waits there as your thread_update asked it')
     expect(UNHEARD_ASK).toContain('decision="new" and its options')
     expect(UNHEARD_ASK.length).toBeLessThanOrEqual(150)
     expect(ridingLine(sid, `card-line:${SHED}:yielded`)).toContain(yieldedText(SHED))
+    expect(ridingLine(sid, `card-line:${SHED}:yielded`)).not.toContain(UNHEARD_ASK)
   })
 
   it('the same turn end announced again sends nothing', async () => {

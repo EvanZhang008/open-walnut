@@ -90,6 +90,7 @@ import { outsideFence } from '../core/org/message-about.js';
 import { openingOf, cardPairs, carryActive, tagText, withHad, withoutEmptyOpenings } from './card-pairs.js';
 import { openingStartsAt, openingsAlone } from './card-open-inline.js';
 import { fewWords, LINE_STATES, olderState } from './card-line-words.js';
+import { choicesRead } from './card-question.js';
 import { CONTINUES_MAX, requestPlaces, requestTitled, saidPlaces } from './card-said-places.js';
 import { addTailLines, mergeLine, namedTwice, onePerThread, setParts, type LineRead, type TailLine } from './card-merge-line.js';
 import type { CardRead, CardReadOptions, CardTag, CardUnread } from './card-tag-types.js';
@@ -256,13 +257,7 @@ function stateLine(thread: string, got: ReadonlyMap<Attribute, string>, opts: Ca
   if (under !== undefined && (!THREAD_ID.test(under) || under === thread)) return { error: `${thread}: under names another open thread (th-...), not "${under}"` };
   // threads_followup_joins: under with apart is a separate piece of work under that thread (its why); else one or the other.
   if (under !== undefined && got.has('apart') && !opts.underApart) return { error: `${thread}: under (a separate question of that thread) or apart (another matter), not both` };
-  // Choices split on ";" (a full-width one too), the recommended one first. A choice marked the
-  // status answer's way, "Oak (recommended)", is that one: the mark comes off its label and it goes
-  // first (2026-11-25, a live session: his button read "Raised bed (recommended)", marked twice).
-  const choices = (got.get('options') ?? '').split(/[;\uff1b]/u)
-    .map((o) => ({ label: o.replace(/\s*\(recommended\)\s*/gi, ' ').trim(), best: /\(recommended\)/i.test(o) })).filter((o) => o.label);
-  const best = choices.findIndex((o) => o.best);
-  const options = (best > 0 ? [choices[best], ...choices.slice(0, best), ...choices.slice(best + 1)] : choices).map((o) => o.label);
+  const options = choicesRead(got.get('options') ?? '');
   const places = saidPlaces(thread, said, got.get('continues'), got.get('replaces'));
   if ('error' in places) return places;
   const request = requestPlaces(got.get('same'), got.get('follows'), got.get('asks'));

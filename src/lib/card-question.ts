@@ -31,6 +31,21 @@ export const boldQuestionIn = (words: string, his: readonly string[] = []): stri
 /** `words` put any question to him, by its mark; his own said again, a link's and code's are none. Pure. */
 export const asksHimIn = (words: string, his: readonly string[] = []): boolean => ownLines(words, his).some((l) => /[?\uff1f]/.test(l.replace(LINK_OR_CODE, ' ')));
 
+/** A choice's label without the mark that says it is the pick, "Oak (recommended)". Pure. */
+export const unmarked = (label: string): string => label.replace(/\s*\(recommended\)\s*/gi, ' ').trim();
+
+/**
+ * The choices of a line's options="...": split on ";" (a full-width one too), the recommended one first. A choice marked the
+ * status answer's way, "Oak (recommended)", is that one: the mark comes off its label and it goes first (2026-11-25, a live
+ * session: his button read "Raised bed (recommended)", marked twice). A card's stored labels are compared with a line's by
+ * reading them here too (core/org/reply-card-asks.ts). Pure.
+ */
+export function choicesRead(text: string): string[] {
+  const all = text.split(/[;\uff1b]/u).map((o) => ({ label: unmarked(o), best: /\(recommended\)/i.test(o) })).filter((o) => o.label);
+  const best = all.findIndex((o) => o.best);
+  return (best > 0 ? [all[best]!, ...all.slice(0, best), ...all.slice(best + 1)] : all).map((o) => o.label);
+}
+
 /** A decision line with no ask= of its own (`words`: those above it, or its summary). Pure. */
 export const namesNoQuestion = (c: Pick<CardTag, 'ask' | 'latest' | 'title'>, words: string): boolean =>
   c.ask === c.latest || c.ask === c.title || c.ask === boldQuestionIn(words);
