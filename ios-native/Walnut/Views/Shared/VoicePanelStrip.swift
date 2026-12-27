@@ -94,8 +94,8 @@ enum VoicePanelStatus: Equatable {
 extension EnvironmentValues {
     /// The panels a view stands in, outermost first.
     @Entry var voicePanels: [UUID] = []
-    /// The panel a view stands in shows the strip now.
-    @Entry var voiceStripShown = false
+    /// How tall the strip of the panel a view stands in is now: 0 while it shows none.
+    @Entry var voiceStripHeight: CGFloat = 0
 }
 
 extension View {
@@ -132,6 +132,7 @@ private struct VoicePanelStripModifier: ViewModifier {
     @State private var id = UUID()
     /// Turned off here: the strip stays, greyed, until the panel closes, so nothing in it jumps.
     @State private var wentOff = false
+    @State private var height: CGFloat = 0
     @Environment(\.voicePanels) private var panels
 
     func body(content: Content) -> some View {
@@ -139,13 +140,14 @@ private struct VoicePanelStripModifier: ViewModifier {
         let shown = isOpen && (live != nil || wentOff && !VoiceOnAir.shared.isOn)
         content
             .environment(\.voicePanels, panels + [id])
-            .environment(\.voiceStripShown, shown)
+            .environment(\.voiceStripHeight, shown ? max(height, 1) : 0)
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 if shown {
                     VoicePanelStrip(status: live?.status) {
                         wentOff = true
                         live?.turnOff()
                     }
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
                 }
             }
             .onChange(of: VoiceOnAir.shared.isOn) { _, on in if on { wentOff = false } }
@@ -165,13 +167,23 @@ private extension VoiceOnAir.Live {
 extension View {
     /// Edge to edge, but above the strip: for a system page (the camera) with its own keys at its foot.
     func fillsPanelAboveVoiceStrip() -> some View { modifier(FillsPanel()) }
+
+    /// A panel as tall as what is in it, and the strip under that.
+    func panelHeight(_ height: CGFloat) -> some View { modifier(PanelHeight(height: height)) }
+}
+
+private struct PanelHeight: ViewModifier {
+    let height: CGFloat
+    @Environment(\.voiceStripHeight) private var strip
+
+    func body(content: Content) -> some View { content.presentationDetents([.height(height + strip)]) }
 }
 
 private struct FillsPanel: ViewModifier {
-    @Environment(\.voiceStripShown) private var stripShown
+    @Environment(\.voiceStripHeight) private var strip
 
     func body(content: Content) -> some View {
-        content.ignoresSafeArea(edges: stripShown ? [.top, .horizontal] : .all)
+        content.ignoresSafeArea(edges: strip > 0 ? [.top, .horizontal] : .all)
     }
 }
 

@@ -61,13 +61,13 @@ struct OrgLightWriteSheet: ViewModifier {
         content
             // The keyboard is the sheet's: the page under it stays as tall as it was.
             .ignoresSafeArea(look.writing == nil ? [] : .keyboard, edges: .bottom)
-            .sheet(item: Bindable(look).writing) { w in
+            .panel(item: Bindable(look).writing) { w in
                 OrgLightWrite(writing: w, scope: scope, onClose: { page.closes(w) }) { await onSend(w, $0, $1) }
                     .fixedSize(horizontal: false, vertical: true)
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
                     .frame(maxHeight: .infinity, alignment: .top)
                     .environment(\.orgFeedHold, nil)
-                    .presentationDetents([.height(height)])
+                    .panelHeight(height)
                     .presentationDragIndicator(.hidden)
                     .presentationCornerRadius(24)
                     .presentationBackground(OrgLightLook.floating)
