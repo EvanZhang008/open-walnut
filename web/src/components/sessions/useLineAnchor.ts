@@ -267,6 +267,8 @@ export function useLineAnchor({ containerRef, isAtBottom, shown, selectionActive
     };
     const readSoon = () => { if (!readRaf && !chasing && !held) readRaf = requestAnimationFrame(read); };
 
+    /** The chase under way takes the box to its end (it puts no line back). */
+    let toEnd = false;
     const stopChase = () => {
       if (chaseRaf) cancelAnimationFrame(chaseRaf);
       chaseRaf = 0;
@@ -282,6 +284,7 @@ export function useLineAnchor({ containerRef, isAtBottom, shown, selectionActive
     const chase = (step: () => void, a?: LineAnchor, sameWidth = false) => {
       stopChase();
       chasing = true;
+      toEnd = !a;
       let before = el.scrollTop;
       revertTo = before;
       /** Where this hook left the box: its own write, never another writer's (see the header). */
@@ -339,6 +342,16 @@ export function useLineAnchor({ containerRef, isAtBottom, shown, selectionActive
       clampTop = NaN;
       if (chasing) stopChase();
       if (was) readSoon();
+      settledNow();
+    };
+
+    // The reader was moved off the end on purpose (a jump, the find bar): a follow read before that is over, and so
+    // is a chase to the end. A chat a jump brought on screen is laid out in the jump's first frame, and was chased back.
+    const onMoved = () => {
+      following = false;
+      if (!chasing || !toEnd) return;
+      stopChase();
+      readSoon();
       settledNow();
     };
 
@@ -458,6 +471,7 @@ export function useLineAnchor({ containerRef, isAtBottom, shown, selectionActive
     // A picture loading moves the rows under it with no mutation (load does not bubble: capture).
     el.addEventListener('load', readSoon, true);
     for (const t of READER_HOLD_INPUTS) el.addEventListener(t, onInput, { passive: true });
+    el.addEventListener(READER_SCROLL_EVENT, onMoved);
     // Not read yet: NaN stays NaN, and the read takes the scroll this hold left.
     // A hold inside a chase (a layer release pass coming back across the width change) moves the
     // chase's places too: else its next frame takes the hold's scroll for another writer's and lets
@@ -503,6 +517,7 @@ export function useLineAnchor({ containerRef, isAtBottom, shown, selectionActive
       el.removeEventListener('load', readSoon, true);
       el.removeEventListener(ROWS_HELD_EVENT, rowsHeld);
       for (const t of READER_HOLD_INPUTS) el.removeEventListener(t, onInput);
+      el.removeEventListener(READER_SCROLL_EVENT, onMoved);
       if (settleRaf) cancelAnimationFrame(settleRaf);
       if (readRaf) cancelAnimationFrame(readRaf);
       stopChase();

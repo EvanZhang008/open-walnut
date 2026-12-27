@@ -69,6 +69,7 @@ const WRITERS: Record<string, { role: Role; why: string; n?: number }> = {
   'web/src/components/sessions/SessionChatHistory.tsx: el.scrollTop = el.scrollHeight - p.dist;': { role: 'older hold', why: 'a window step\'s distance from the end, when none of its rows is drawn any more' },
   'web/src/components/sessions/SessionChatHistory.tsx: el.scrollTop += roomMiddleShift(rr, chatRoom(el));': { role: 'moves', why: 'the comment card\'s passage brought to the middle: a jump' },
   'web/src/components/sessions/SessionChatHistory.tsx: box.scrollTop += delta;': { role: 'older hold', why: 'a fold above the reader: the first row on screen' },
+  'web/src/components/sessions/jump-landing.ts: row.scrollIntoView({ behavior: \'auto\', block: jumpBlock(row, box) });': { role: 'moves', why: 'the rest of a jump whose smooth scroll was cut short, once; the hold was told its target (`at`)' },
   'web/src/components/sessions/SessionDiffView.tsx: cell.scrollIntoView({ block: \'center\' });': { role: 'own box', why: 'the diff view' },
   'web/src/components/sessions/SessionFileExplorer.tsx: if (row) tree.scrollTop += row.getBoundingClientRect().top - tree.getBoundingClientRect().top - anchor.top;': { role: 'own box', why: 'the file tree' },
   'web/src/components/sessions/SessionFileExplorer.tsx: else tree.scrollTop = anchor.scrollTop;': { role: 'own box', why: 'the file tree' },

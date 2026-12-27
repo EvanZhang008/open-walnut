@@ -1010,6 +1010,10 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
   const onlyChatShown = threadsOnly && onlyChat.sid === sessionId && onlyChat.shown;
   const showOnlyChat = useLeanCallback((shown: boolean) => setOnlyChat({ sid: sessionId, shown }), [sessionId]);
   const [onlyNarrow, setOnlyNarrow] = useState(false);
+  // The Threads are on screen beside the chat, so the top over the chat draws none of them again (SessionActionStrip
+  // `threadsOpen`): the Org page's side bar, the Threads view, and Threads only with the chat shown beside its list
+  // (2026-12-27: a press on a card's title in that chat opened the card in the list and once more over the chat).
+  const threadsListed = !!threadsBeside || activeView === 'threads' || (threadsOnly && !onlyNarrow);
   // Threads only's search key (threads_search) sits on the tool row, or on a phone in the top bar
   // before the kebab (the tool row is not drawn there); ThreadsOnlyView draws it in the slot.
   const [onlySearchSlot, setOnlySearchSlot] = useState<HTMLSpanElement | null>(null);
@@ -4639,7 +4643,7 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
           {/* What its task asks the user, right under the title bar (experiment action_needed_everywhere):
               the body's first flow child, so the glass header's offset rule places it. With
               chat_glass_edges on it comes last of these rows instead (below). */}
-          {!glassChat && session?.taskId && sessionTask?.id === session.taskId && <SessionActionStrip task={sessionTask} sessionId={sessionId} undelivered={undelivered} threadsOpen={threadsBeside || activeView === 'threads'} />}
+          {!glassChat && session?.taskId && sessionTask?.id === session.taskId && <SessionActionStrip task={sessionTask} sessionId={sessionId} undelivered={undelivered} threadsOpen={threadsListed} />}
           {/* A transferred task names the other end in one quiet line (the header row is precious). */}
           <TransferLinks task={sessionTask} className="xfer-links-panel" testId="session-transfer-links" />
           {/* A phone says one plain sentence for a session that is gone (N29). */}
@@ -4650,7 +4654,7 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
           {/* With chat_glass_edges on, the strip is the last of the rows above the timeline: alone (the
               usual case) it is the body's first child and floats on glass over the timeline's top
               (session-scroll-glass.css); under another row it sits in flow below it. */}
-          {glassChat && session?.taskId && sessionTask?.id === session.taskId && <SessionActionStrip task={sessionTask} sessionId={sessionId} undelivered={undelivered} threadsOpen={threadsBeside || activeView === 'threads'} float />}
+          {glassChat && session?.taskId && sessionTask?.id === session.taskId && <SessionActionStrip task={sessionTask} sessionId={sessionId} undelivered={undelivered} threadsOpen={threadsListed} float />}
           <IslandHostContext.Provider value={islandHost}>
           <MessageAboutContext.Provider value={sessionTask?.org_role === 'main' || sessionTask?.org_role === 'lead'}>
           <TreeHalfContext.Provider value={rightHalf}>

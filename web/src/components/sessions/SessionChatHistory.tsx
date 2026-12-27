@@ -37,6 +37,7 @@ import { TaskEarlierSessions } from './TaskEarlierSessions';
 import { DeliveryMetaLine } from './DeliveryMetaLine';
 import { HeldSince, LeftQueueNote, QueueNote, QueuedWaitNote } from './QueuedRowNotes';
 import { latestTurnStartTop, READER_SCROLL_EVENT, readerAsked } from './phone-session-layer';
+import { startJump, tellJump, type JumpLanding } from './jump-landing';
 import { wheelAsks } from './reader-scroll-judge';
 import { downInputResumesAtEnd, followResumes, giveCardHold, heldNearEnd, noCardHold, READER_DOWN_MS, takeCardHold, type FollowLeave } from './follow-resume';
 import { watchOpenedRows } from './opened-row-reveal';
@@ -2360,6 +2361,25 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
     containerRef, pinsApi.pins, quotePanelKey, messages.length + truncationOffset + windowNudge,
   );
 
+  /** The jump on its way (jump-landing.ts): a new one takes its place. */
+  const jumping = useRef<JumpLanding | null>(null);
+  /** The box is the jump's: whatever keeps a chat at its end is told so (tellJump), and the read that lands while the
+   *  chat still loads no longer forces its end. */
+  const takeBoxForJump = useLeanCallback((el: HTMLElement) => {
+    readerTookOver.current = true;
+    tellJump(el);
+    isAtBottom.current = false;
+    lastUserInput.current = Date.now();
+    // The window opens no rows above while a jump is on its way (STEP_SCROLL_QUIET_MS).
+    lastScrollAt.current = Date.now();
+  }, []);
+  const beginJump = useLeanCallback((el: HTMLElement): JumpLanding => {
+    jumping.current?.end();
+    takeBoxForJump(el);
+    return jumping.current = startJump(el, () => isAtBottom.current || !isShown(shownSignal));
+  }, []);
+  useEffect(() => () => jumping.current?.end(), [sessionId]);
+
   /** Jump to a place in the transcript: reveal its message (the render window is
    *  a tail slice), then centre it — the PASSAGE when there is one, the row
    *  otherwise — and flash it. The pre-jump scrollTop is remembered so "Back" can
@@ -2415,7 +2435,8 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
     }
     // A jump is the user leaving the live tail on purpose; without this the
     // follow-bottom paths would drag them straight back down on the next delta.
-    isAtBottom.current = false;
+    if (opts?.quiet) takeBoxForJump(el);
+    const jump = opts?.quiet ? null : beginJump(el);
     // The find bar's step far back renders the target's turn, not everything
     // down to it (render-skips.ts).
     // Its whole turn, the person's message that led to it included.
@@ -2435,14 +2456,15 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
     }
     requestAnimationFrame(() => {
       requestAnimationFrame(() => {
-        // Superseded on the way (another question's card opened since): not ours to move.
-        if (opts?.stillWanted && !opts.stillWanted()) { landed(); return; }
+        // Superseded on the way (another question's card opened since), or the reader acted: not ours to move.
+        if (!jump?.wanted() || (opts?.stillWanted && !opts.stillWanted())) { jump?.end(); landed(); return; }
         // Identity first (`data-message-id`), index second: merged tool runs carry
         // only the index of their first member.
         const target = el.querySelector(`[data-message-id="${CSS.escape(msgId)}"]`)
           ?? el.querySelector(`[data-msg-index="${index}"]`);
         if (!target) {
           log.warn('session', 'pin jump: target row did not render', { sessionId, msgId, index });
+          jump.end();
           landed();
           return;
         }
@@ -2452,9 +2474,8 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
         // quiet window, read "at the bottom" and turn following back on; the scroll
         // handler's echo guard then put the jump's first scroll frame back at the bottom,
         // so the row never showed (whale-history.spec.ts:309 on a loaded machine, main
-        // included).
-        isAtBottom.current = false;
-        lastUserInput.current = Date.now();
+        // included). A chat laid out by the press itself is chased to its end from then on: told again.
+        takeBoxForJump(el);
         if (quote) {
           // The row may have just been revealed by the window expansion above, so
           // its paint doesn't exist yet — re-derive before asking for the Range.
@@ -2471,6 +2492,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
             readerAnchor.at(range.startContainer.parentElement ?? target);
             el.scrollTo({ top: el.scrollTop + delta, behavior });
             flashRange(range);
+            jump.end();
             landed();
             return;
           }
@@ -2485,12 +2507,14 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
         // row: the hidden lines drawn beside it land above its words, inside the row (2026-12-13,
         // the user's chat: the row stayed and the message went down 35 px).
         adoptPlace();
+        const drawnNow = () => el.querySelector(`[data-message-id="${CSS.escape(msgId)}"]`);
         readerAnchor.at(messageIn(target), () => {
-          const row = el.querySelector(`[data-message-id="${CSS.escape(msgId)}"]`);
+          const row = drawnNow();
           return row && messageIn(row);
         });
         // The room's middle, or the message's start at the room's top when it is taller (chat-room.ts).
         target.scrollIntoView({ behavior, block: jumpBlock(target, el) });
+        jump.scrolling(() => (target.isConnected ? target : drawnNow()));
         landed();
         target.classList.add('user-messages-highlight');
         setTimeout(() => target.classList.remove('user-messages-highlight'), 1500);
@@ -2507,15 +2531,17 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
     const id = m && (m.msgId ?? m.walnutMessageId);
     if (id) { jumpToPlace(id, undefined, 'row'); return; }
     // A row with no id of its own.
-    isAtBottom.current = false;
+    const el = containerRef.current;
+    if (!el) return;
+    const jump = beginJump(el);
     showRows(index, index);
     requestAnimationFrame(() => {
       requestAnimationFrame(() => {
-        const target = containerRef.current?.querySelector(`[data-msg-index="${index}"]`);
-        if (!target) return;
-        isAtBottom.current = false;
-        lastUserInput.current = Date.now();
+        const target = el.querySelector(`[data-msg-index="${index}"]`);
+        if (!target || !jump.wanted()) { jump.end(); return; }
+        takeBoxForJump(el);
         flashChatRow(target);
+        jump.scrolling(() => (target.isConnected ? target : null));
       });
     });
   }, []);

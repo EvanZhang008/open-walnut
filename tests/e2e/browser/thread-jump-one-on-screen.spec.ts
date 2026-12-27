@@ -15,6 +15,12 @@
  * And on a phone in Threads only, with a card above the chat (top_thread): one way back, the top bar's, and
  * nothing lies over what he can press there (2026-12-27: a second key lay over that card's arrows).
  *
+ * In a long chat still loading (2026-12-27: the first press left the chat some 20,900 px from the message it had
+ * marked), at 1568 and 390 wide, on a page just loaded whose history read is held back: the first press shows the
+ * message, the read that lands after it moves nothing, and a scroll of his own while the chat is on its way is the
+ * last word. And with the Threads list and the chat side by side, a card's title in the chat shows that card once:
+ * in the list, marked, and nothing opens above the chat.
+ *
  * The chat's rows are mocked (mock-session-harness.ts), long enough that his message is far from the chat's end;
  * the threads are the server's, invented. JUMP_SHOTS=<dir>: pictures.
  */
@@ -258,3 +264,146 @@ test('390 wide, Threads only, a card above the chat: the top bar\'s Back is the 
   await shot(page, '390-top-3-back')
   expect(errors).toEqual([])
 })
+
+/** A long chat: LONG turns of nine rows each, an older one of them asked for. Its read of the whole history is held back. */
+const LONG = 60
+const OLDER = 32
+const longId = (n: number) => `th-0000000db${String(n).padStart(3, '0')}`
+const longAsk = (n: number) => `What is next for garden bed ${n} this week?`
+const longAgo = (n: number) => 3_000 - n * 40
+const longAnswer = (n: number) => `Bed ${n} gets an hour on Friday. ${'It needs a dry day and two pairs of hands. '.repeat(30)}`
+const longFiled = (n: number) => new Date(Date.parse(at(longAgo(n) - 30)) + 1_300).toISOString()
+const longEnd = (n: number) => `<walnut-card thread="${longId(n)}" state="answered" latest="Friday"/>`
+const LONG_TURNS = Array.from({ length: LONG }, (_, n) => n)
+const LONG_ROWS = LONG_TURNS.flatMap((n) => [
+  { role: 'user', msgId: `lg-u${n}`, timestamp: at(longAgo(n)), text: longAsk(n) },
+  ...Array.from({ length: 8 }, (_, k) => ({ role: 'assistant', msgId: `lg-f${n}-${k}`, timestamp: at(longAgo(n) - 1 - k), text: `Step ${k} for bed ${n}. ${'The soil was turned and watered. '.repeat(8)}` })),
+  { role: 'assistant', msgId: `lg-a${n}`, timestamp: at(longAgo(n) - 30), text: longAnswer(n), hidden: `${cardOpenLine(longId(n))}\n${longEnd(n)}`, wrote: [{ id: longId(n), title: `Bed ${n}`, turnAt: longFiled(n) }] },
+])
+const LONG_RAW = LONG_ROWS.map((r) => ('hidden' in r ? { ...r, rawText: [cardOpenLine(r.wrote![0]!.id), r.text, r.hidden!.split('\n')[1]].join('\n') } : r))
+let longTask = ''
+
+test.beforeAll(async ({ request }) => {
+  longTask = (await send<{ task: { id: string } }>(request, 'post', '/api/tasks', { title: `Garden year ${STAMP}`, project: PROJECT, source: 'local' })).task.id
+  made.push(longTask)
+  const { walnutHome } = await discoverBrowserFixture(TEST_PORT)
+  writeLeadThreads(walnutHome, longTask, LONG_TURNS.map((n) => ({
+    id: longId(n), title: `Bed ${n}`, titled: true, state: 'answered', createdAt: at(longAgo(n)), updatedAt: longFiled(n),
+    messages: [{ id: `tm-0000000db${String(n).padStart(3, '0')}`, at: at(longAgo(n)), text: longAsk(n), via: 'chat', sid: MOCK_SESSION_ID, answer: { at: longFiled(n), text: longAnswer(n), part: true, sid: MOCK_SESSION_ID } }],
+    turnWrites: [{ sid: MOCK_SESSION_ID, at: longFiled(n), row: `lg-a${n}` }],
+  })))
+})
+
+/** The page loaded anew on the long chat, drawn from what it kept, its read of the history held until `land`. */
+async function openLong(page: Page, request: APIRequestContext, mode: Mode, width: number, topCard = false) {
+  const errors: string[] = []
+  page.on('pageerror', (e) => errors.push(e.message))
+  await send(request, 'patch', `/api/tasks/${longTask}`, { threads_on: true, threads_only: false })
+  await pinPageFlags(page, [...FLAGS, 'chat_render_window_bound', 'chat_reader_anchor', ...(topCard ? ['top_thread'] : [])], [...(topCard ? [] : ['top_thread']), 'threads_close_motion'])
+  await mockSession(page, LONG_ROWS, 'idle', undefined, { taskId: longTask, project: PROJECT })
+  let held: Promise<void> | null = null
+  await page.route(`**/api/sessions/${MOCK_SESSION_ID}/history**`, async (route) => {
+    const q = new URL(route.request().url()).searchParams
+    if (held && q.get('source') !== 'streams') await held
+    const since = q.get('since')
+    const messages = since !== null ? LONG_ROWS.slice(Number(since)) : q.get('raw') === '1' ? LONG_RAW : q.get('source') === 'streams' ? LONG_ROWS.slice(-400) : LONG_ROWS
+    // The page may be gone by the time a held read is let go.
+    await route.fulfill({ json: { messages, cursor: LONG_ROWS.length, total: LONG_ROWS.length, delta: since !== null } }).catch(() => {})
+  })
+  const chat = await open(page)
+  await waitForWs(page)
+  const panel = page.locator(`.session-panel[data-session-id="${MOCK_SESSION_ID}"]`)
+  await expect(chat).toContainText(longAsk(LONG - 1), { timeout: 60_000 })
+  await pickCards(page, panel)
+  if (mode === 'only') await send(request, 'patch', `/api/tasks/${longTask}`, { threads_only: true })
+  await page.setViewportSize({ width, height: 900 })
+  if (mode === 'beside') await chat.locator(`[data-testid="chat-thread-card"][data-thread-id="${longId(LONG - 1)}"]`).getByTestId('chat-thread-card-title').click()
+  const list = panel.locator(VIEW[mode].list)
+  await expect(list).toBeVisible()
+  let land = () => {}
+  held = new Promise<void>((done) => { land = done })
+  await page.reload()
+  const card = list.locator(`[data-testid="org-thread"][data-thread-id="${longId(OLDER)}"]:not([data-copy])`)
+  const bubble = card.getByTestId('org-thread-bubble').first()
+  await expect(bubble).toBeVisible({ timeout: 60_000 })
+  await bubble.scrollIntoViewIfNeeded()
+  return { panel, chat, list, card, bubble, errors, land: () => land() }
+}
+
+/** The message in the middle of the chat's view: the line the page keeps still for him. */
+const readingAt = (chat: Locator) => chat.evaluate((box) => {
+  const { top, height } = box.getBoundingClientRect()
+  const middle = top + height / 2
+  return [...box.querySelectorAll<HTMLElement>('[data-message-id]')].find((el) => { const r = el.getBoundingClientRect(); return r.height > 0 && r.bottom >= middle })?.dataset.messageId ?? null
+})
+const topOf = (chat: Locator, id: string) => chat.locator(`[data-message-id="${id}"]`).first().evaluate((el) => Math.round(el.getBoundingClientRect().top))
+
+for (const width of [1568, 390]) {
+  for (const mode of ['beside', 'only'] as const) {
+    const name = `${width}-long-${mode}`
+    test(`${width} wide, ${mode === 'only' ? 'Threads only' : 'Threads of a chat'}, a long chat still loading: the first press shows the older message, and the history landing after it moves nothing`, async ({ page, request }) => {
+      const { chat, bubble, land, errors } = await openLong(page, request, mode, width)
+      await bubble.click({ position: { x: 14, y: 14 } })
+      const mine = chat.locator(`[data-message-id="lg-u${OLDER}"]`).first()
+      await expect(chat.locator('.user-messages-highlight'), 'his message is marked in the chat').toHaveCount(1, { timeout: 15_000 })
+      await expect(mine, 'and the chat goes there').toBeInViewport({ ratio: 0.9 })
+      await framesDrawn(page, 90)
+      await expect(mine, 'and stays there while the chat still loads').toBeInViewport({ ratio: 0.9 })
+      await shot(page, `${name}-1-landed`)
+      const was = await topOf(chat, `lg-u${OLDER}`)
+      land()
+      await framesDrawn(page, 120)
+      expect(Math.abs((await topOf(chat, `lg-u${OLDER}`)) - was), 'the history that lands moves nothing').toBeLessThanOrEqual(2)
+      await shot(page, `${name}-2-loaded`)
+      expect(errors).toEqual([])
+    })
+  }
+}
+
+test('1568 wide, Threads only, a long chat still loading: his own scroll on the way to the message is the last word', async ({ page, request }) => {
+  const { chat, bubble, land, errors } = await openLong(page, request, 'only', 1568)
+  await bubble.click({ position: { x: 14, y: 14 } })
+  // The mark comes as the chat starts on its way.
+  await expect(chat.locator('.user-messages-highlight')).toHaveCount(1, { timeout: 15_000 })
+  await chat.hover()
+  // Back down: the message is above, near the first row this chat holds.
+  await page.mouse.wheel(0, 900)
+  await framesDrawn(page, 60)
+  const reads = await readingAt(chat)
+  expect(reads).not.toBeNull()
+  land()
+  await framesDrawn(page, 120)
+  expect(await readingAt(chat), 'the chat stays where he took it').toBe(reads)
+  await expect(chat.locator(`[data-message-id="lg-u${OLDER}"]`).first(), 'and is not brought to the message after all').not.toBeInViewport()
+  expect(errors).toEqual([])
+})
+
+for (const width of [1568, 390]) {
+  // Beside the chat the list shows the card; on a phone the chat covers the list, and the card above it is the one he sees.
+  const beside = width === 1568
+  test(`${width} wide, Threads only, a card stands above a chat alone: a card's title in the chat shows that card once`, async ({ page, request }) => {
+    const { panel, chat, list, card, bubble, errors } = await openThreads(page, request, 'only', width, true)
+    await bubble.scrollIntoViewIfNeeded()
+    await bubble.click({ position: { x: 14, y: 14 } })
+    await expectLanded(page, chat)
+    const other = TURNS.length - 1
+    const wanted = list.locator(`[data-testid="org-thread"][data-thread-id="${idOf(beside ? other : MINE)}"]:not([data-copy])`)
+    const title = chat.locator(`[data-testid="chat-thread-card"][data-thread-id="${idOf(beside ? other : MINE)}"]`).getByTestId('chat-thread-card-title')
+    await title.click()
+    await framesDrawn(page, 30)
+    await shot(page, `${width}-title-once`)
+    // Of the whole page: the card over the chat is drawn in a layer of its own.
+    const drawn = page.locator(`[data-testid="org-thread"][data-thread-id="${idOf(beside ? other : MINE)}"]:not([data-copy]):visible`)
+    await expect(drawn, 'one card of it on the screen').toHaveCount(1)
+    if (beside) {
+      await expect(wanted, 'the one in the list').toBeInViewport()
+      await expect(list.locator('.is-focused'), 'marked').toHaveCount(1)
+      await expect(panel.getByTestId('session-top'), 'nothing stands above the chat').toHaveCount(0)
+      await expect(chat, 'the chat is still there').toBeVisible()
+    } else {
+      await expect(card, 'the list is behind the chat').toBeHidden()
+      await expect(panel.getByTestId('session-top'), 'as before: it opens above the chat').toBeVisible()
+    }
+    expect(errors).toEqual([])
+  })
+}

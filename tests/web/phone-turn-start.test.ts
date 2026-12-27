@@ -95,6 +95,7 @@ const READER_SCROLLS: Record<string, string> = {
   'web/src/components/sessions/opened-row-reveal.ts': "the reader opened a row taller than the room at the chat's end: they are reading it now",
   'web/src/components/sessions/phone-session-layer.tsx': 'the reader tapped the bar title (C53)',
   'web/src/components/sessions/SessionChatHistory.tsx': 'the open-time landing, decided by phoneTurnStartStep',
+  'web/src/components/sessions/jump-landing.ts': 'a jump he pressed for, to a row of the chat (jump-landing.ts tellJump)',
   'web/src/components/sessions/useReadingPlace.ts': "a page put back where the reader left it (reading-place.ts)",
   'web/src/components/sessions/useLineAnchor.ts': "a resize put the reader's top line back, off the end (line-anchor.ts)",
 }
