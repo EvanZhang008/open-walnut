@@ -29,7 +29,7 @@ import { decisionSettled, carriesWords, hisOwnAct, isPointerThread, isTold, post
 import { isOpenerCopy, type ReplySnooze } from './thread-message-fields.js';
 import { atWork, nodeWorks, withTasks, workingByTaskOn, type WorkingTasks } from './thread-at-work.js';
 import { isKnown, placedSinceAck, resultOver } from './thread-known.js';
-import { statusReads } from './reads-nothing.js';
+import { eachMessageRead, statusReads } from './reads-nothing.js';
 import { fillsRoom } from './thread-answer-max.js';
 import { answerStands } from './request-groups.js';
 import { keptDecisions, standsAlone } from './undecided.js';
@@ -309,10 +309,11 @@ export function statusItemsOf(t: Status5Thread, { boxes: withBoxes = true }: { b
   const its = opener && v === requests[0] && !hisOpener(opener) ? postAsk(v.round, v.replies, opener.from) : null;
   // Each box of his, before the node's words in it: he waits for an answer there until one says more than "on it", or he is through with it (coveredIn).
   // Words that are the decision's stand in its box; a first post with nothing else to say has no box of its own.
-  // A first post filed beside the question of the same moment is in the question's own box while the thread itself asks it. Asked by the task's
+  // A first post filed beside the question of the same moment is in the question's own box while the thread itself asks it, where the
+  // card draws the two as one message (thread-box-one-message.ts withFirstPost, by the same switch). Asked by the task's
   // item, or kept open while the thread stands elsewhere, the question has a box of its own words alone, and the post stands by itself: a message
   // he has read or not (2026-12-27: it said "Needs you" with no key, over the question's own choices).
-  const apart = !!its && v.replies.some((r) => r !== its && isOpenerCopy(r)) && (its === stood || standsAlone(its, t)) && !(its === stood && t.state === 'needs' && !(t as { heldAsk?: unknown }).heldAsk);
+  const apart = !!its && v.replies.some((r) => r !== its && isOpenerCopy(r)) && (its === stood || standsAlone(its, t)) && !(its === stood && t.state === 'needs' && !(t as { heldAsk?: unknown }).heldAsk && (item || eachMessageRead()));
   const decides = (r: ThreadReply): boolean => r === stood || standsAlone(r, t) || (isOpenerCopy(r) && !apart && (item || (!!its && its === stood)));
   const drawnAlone = v.messageIds.length > 0 || !v.replies.length || v.replies.some((r) => !decides(r));
   if (withBoxes && drawnAlone) boxes.forEach((b, i) => {
