@@ -132,6 +132,7 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
       ['a correction, then the first answer again', [SAID, fix(NEW), SAID], [[[OLD, 'A1'], [NEW, 'A2', 'replaces A1'], [OLD, 'A3']], [], []], [NEW, OLD]],
       ['an answer and its correction, both twice in turns', [SAID, fix(NEW), SAID, fix(NEW)], [[[OLD, 'A1'], [NEW, 'A2', 'replaces A1'], [OLD, 'A3'], [NEW, 'A4', 'replaces A3']], [], []], [NEW, NEW]],
       ['a correction in the very words it corrects, then something else', [SAID, fix(OLD), [NEW, 'state="answered" continues="#1"']], [[[OLD, 'A1'], [NEW, 'A2']], [], []], [OLD, NEW]],
+      ['one answer three times, once as a correction, then a correction of it', [SAID, fix(OLD), SAID, fix(NEW)], [[[OLD, 'A1'], [NEW, 'A2', 'replaces A1']], [], []], [NEW]],
       ['two corrections where nothing was answered', [fix(NEW), fix(FIX)], [[[NEW, 'A1'], [FIX, 'A2', 'replaces A1']], [], []], [FIX]],
     ] as Array<[string, string[][], unknown, string[]]>)('one turn says %s: each a reply of its own, in the order said, and only what stands is his to read', async (_what, blocks, want, read) => {
       const c = await card()

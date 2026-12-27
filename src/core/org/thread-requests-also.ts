@@ -63,7 +63,7 @@ export function withAlso(t: OrgThread, also: readonly CardTag[], own: CardTag | 
   let none = false;
   // The turn's replies that a line above has: each is one line's, for an answer said again after its correction is a new one.
   const taken = new Set<string>(), slotted = new Set<number>();
-  // What the turn said last of each Request: a correction in the very same words corrects nothing.
+  // What the turn said last of each Request: the very same words after them say nothing more.
   const last = new Map<string, string>();
   for (const c of lines) {
     const text = replyPartText(c.part), line = text ? saidOfLine({ ...c, thread: t.id }) : null;
@@ -73,7 +73,7 @@ export function withAlso(t: OrgThread, also: readonly CardTag[], own: CardTag | 
     // Where the line says more than this, its own place is told where it is named (ownPlaces), or by its own write.
     if (c !== own || !also.length) refused.push(...no);
     // The same end read again: filed already, wherever his newest question is by now. The same words named for two are two answers.
-    if (place?.replaces && last.get(place.key) === text) continue;
+    if (place && last.get(place.key) === text) continue;
     const before = e.keys().flatMap((k) => e.head(k)!.replies().filter((r) => r.at === w.at && r.text === text && !taken.has(`${k} ${r.name}`) && (!place || k === place.key || !!r.for?.includes(splitRequestKey(place.key).req))).map((r) => ({ k, id: `${k} ${r.name}` })))[0];
     if (before) { taken.add(before.id); last.set(before.k, text); continue; }
     const newest = e.askedBy(w.at);

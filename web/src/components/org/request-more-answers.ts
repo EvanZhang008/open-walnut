@@ -38,9 +38,26 @@ export const openerBoxOf = (b: CardBoxes<OrgThreadMessage>): Box | undefined => 
   return all.find((x) => x.key === 'opener') ?? b.earlier.find((x) => x.text?.trim()) ?? all.find((x) => x.kind !== 'waiting');
 };
 
-export function withMoreAnswers(boxes: CardBoxes<OrgThreadMessage>, t: OrgThread, stored: ReturnType<typeof storedOwn> = storedOwn(!!boxes.decision)): CardBoxes<OrgThreadMessage> {
+/**
+ * An answer that was corrected, and then said again in the same words, is of the time it was said again: with its first time the
+ * words it took back stood after it, as if they were the newer ones (2026-12-27: "hot", then "cold" and "hot" a turn later). Pure.
+ */
+function saidAgain(b: Box, byId: ReadonlyMap<string, Msg>): Box {
+  if (b.live || !b.text?.trim()) return b;
+  const words = flat(ownPart(b.text));
+  for (const m of b.messages) {
+    const kept = byId.get(m.id)?.replies ?? [], fixed = (r: ThreadReply): boolean => kept.some((x) => x.corrects && x.replaces === r.name);
+    const same = kept.filter((r) => r.kind !== 'ask' && flat(ownPart(r.text)) === words), now = same.at(-1);
+    if (now && !fixed(now) && now.at > b.at && same.some((r) => r.at < now.at && fixed(r))) return { ...b, at: now.at };
+  }
+  return b;
+}
+
+export function withMoreAnswers(given: CardBoxes<OrgThreadMessage>, t: OrgThread, stored: ReturnType<typeof storedOwn> = storedOwn(!!given.decision)): CardBoxes<OrgThreadMessage> {
   const byId = new Map((t.messages as readonly Msg[]).map((m) => [m.id, m]));
   const opener = t.opener as { replies?: ThreadReply[] } | undefined, summary = replyOfSummary(t);
+  const [open, earlier] = [given.open, given.earlier].map((xs) => xs.map((b) => saidAgain(b, byId))) as [Box[], Box[]];
+  const boxes = open.some((b, i) => b !== given.open[i]) || earlier.some((b, i) => b !== given.earlier[i]) ? { ...given, open, earlier } : given;
   const all = [...(boxes.decision ? [boxes.decision] : []), ...boxes.earlier, ...boxes.open];
   const drawn = all.flatMap((b) => (b.text?.trim() ? [b.text] : []));
   const said: Array<{ b: Box; text: string; words: string; at: string }> = [], byWords = new Map<string, typeof said>();

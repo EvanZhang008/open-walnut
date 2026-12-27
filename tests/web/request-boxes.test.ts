@@ -293,6 +293,17 @@ describe('the boxes of a card drawn as Requests', () => {
       expect(notes(requestBoxes(boxes([], [read('m1', 1, 'One.', 2)]), seen))).toEqual([['Wrong.', true], ['Right.', false]])
     })
 
+    // 2026-12-27, QA: "hot", then in the next turn "cold" and "hot" again: the cold one was drawn last, as if it stood.
+    it.each([['a turn after the first', 5], ['the turn of the first', 2]])('an answer corrected and then said again, in %s: the words that stand are drawn last, of the time they were said again', (_when, h) => {
+      const fix = (name: string, text: string, replaces: string) => ({ ...reply(text, h), name, replaces, corrects: true })
+      const t = thread(msg('m1', 1, [{ ...reply('Hot.', 2), name: 'A1' }, fix('A2', 'Cold.', 'A1'), fix('A3', 'Hot.', 'A2')]))
+      const w = besideOwn(all(requestBoxes(boxes([], [read('m1', 1, 'Hot.', 2)]), t))[0] as never), own = ownWords(all(requestBoxes(boxes([], [read('m1', 1, 'Hot.', 2)]), t))[0] as never)
+      expect([...w.before, own, ...w.after].map((x) => [x.text, x.at])).toEqual([['Cold.', at(h)], ['Hot.', at(h)]])
+      // His message keeps the answer at its turn's end, a moment before the reply was stored.
+      const early = '2026-01-01T01:59:59.000Z', b = all(requestBoxes(boxes([], [{ ...read('m1', 1, 'Hot.', 2), at: early } as never]), t))[0] as never
+      if (h > 2) expect([...besideOwn(b).before, ownWords(b)].map((x) => x.text)).toEqual(['Cold.', 'Hot.'])
+    })
+
     // 2026-12-24, his thread: two messages in a row, an answer marked "on it" to each, news, then one answer to both.
     it('an answer the agent marked "on it" or "update" stands whole in its time place, and so does the news around it until he acknowledged a long run of it', () => {
       const said = (name: string, text: string, h: number, kind: string, more: object = {}) => ({ ...reply(text, h, kind), name, from: 'answer', said: true, ...more })
