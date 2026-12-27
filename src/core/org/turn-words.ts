@@ -161,6 +161,14 @@ function placeKey(c: CardTag, t: OrgThread | undefined, endedAt = ''): string {
   const { place } = validateSaid(new Edit(then), { thread: t.id, kind: 'answer', ...(c.continues ? { reqs: c.continues } : {}), ...(c.replaces ? { replaces: c.replaces } : {}) }, undefined, () => new Map());
   return place ? JSON.stringify(place) : '';
 }
+/** `place` (placeKey) of a correction, as the key of the Request it is of: what the other answers there have. */
+function withoutReplaces(c: CardTag, place: string, t: OrgThread | undefined): string {
+  const { replaces, byId } = c, was = byId?.replaces;
+  if (!t || t.movedTo) return placeKey({ ...c, replaces: undefined, continues: [...new Set([...(c.continues ?? []), ...(replaces ? [replaces.req] : [])])], ...(byId ? { byId: { continues: byId.continues ?? (was ? [was.id] : undefined) } } : {}) }, t);
+  if (!place) return '';
+  const { replaces: _r, ...rest } = JSON.parse(place) as { replaces?: string };
+  return JSON.stringify(rest);
+}
 /** What the lines say of the Requests, their words' and his newest message's, the last one's of each; every number a line continues, so one that is none is told. */
 function saidOfRequests(on: readonly TurnPiece[]): Partial<CardTag> {
   const continues = [...new Set(on.flatMap((p) => p.c.continues ?? []))];
@@ -184,13 +192,25 @@ function byRequest(on: readonly TurnPiece[], t: OrgThread | undefined, endedAt?:
   if (!on.some((p) => namesRequest(p.c)) || !on.every((p, i) => ownPiece(p) && (i === on.length - 1 || !closesNow(p.c)))) return null;
   const asked = t && !t.movedTo && endedAt ? new Edit(t).askedBy(endedAt) : undefined, newest = asked ? JSON.stringify({ key: asked }) : '';
   const same = (a: string, b: string) => a === b || (!!newest && ((!a && b === newest) || (!b && a === newest)));
-  let groups: Array<{ key: string; on: TurnPiece[] }> = [], lead: TurnPiece[] = [];
+  type Group = { key: string; on: TurnPiece[]; corrects?: true };
+  let groups: Group[] = [], lead: TurnPiece[] = [];
   for (const p of on) {
-    const named = placeKey(p.c, t, endedAt), last = groups.at(-1);
-    // A correction of a request the turn answered above it stands apart, with any further one: that answer is what they correct.
-    const key = p.c.replaces && t && !named.includes('"replaces"') && groups.some((g) => g.key === named && g.on.some((x) => namesRequest(x.c))) ? `${named} corrected` : named;
+    // Each correction is a message of its own, and so is what is said of its Request after it, in the order they were said
+    // (2026-12-27: two corrections were joined into one that said both). The same words twice are one.
+    const given = !!p.c.replaces || (!t && !!p.c.byId?.replaces), place = placeKey(p.c, t, endedAt), key = given ? withoutReplaces(p.c, place, t) : place;
+    const newestOf = groups.filter((g) => same(g.key, key)).at(-1);
+    // On a card not known here a Request may go by its number and by its message: no words join any said before a correction.
+    const open = t ? groups : groups.slice(groups.map((g) => !!g.corrects).lastIndexOf(true) + 1);
+    const corrects = given && !decides(p) && (!t || place !== key || !!newestOf?.on.some((x) => namesRequest(x.c) && !onlyTells(x.c)));
+    if (corrects || (newestOf?.corrects && !decides(p) && (key || !onlyTells(p.c)))) {
+      const again = newestOf && !newestOf.corrects === !corrects && newestOf.on.some((x) => says(x.text, p.text) || says(p.text, x.text));
+      if (again) newestOf.on.push(p);
+      else { groups.push({ key, on: [...lead, p], ...(corrects ? { corrects } : {}) }); lead = []; }
+      continue;
+    }
+    const last = groups.at(-1);
     const again = groups.find((g) => (!key || !g.key) && g.on.some((x) => says(x.text, p.text) || says(p.text, x.text)));
-    const its = again ?? (key || !onlyTells(p.c) ? groups.find((g) => decides(p) ? !key && !g.key : same(g.key, key)) : last);
+    const its = again ?? (key || !onlyTells(p.c) ? open.filter((g) => decides(p) ? !key && !g.key : same(g.key, key)).at(-1) : last);
     if (!its && !key && onlyTells(p.c)) { lead.push(p); continue; }
     if (its) groups = [...groups.filter((g) => g !== its), { key: its.key || key, on: [...its.on, p] }];
     else { groups.push({ key, on: [...lead, p] }); lead = []; }

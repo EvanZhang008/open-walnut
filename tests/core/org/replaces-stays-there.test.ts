@@ -15,6 +15,7 @@ import { WALNUT_HOME } from '../../../src/constants.js'
 import { updateConfig } from '../../../src/core/config-manager.js'
 import { refreshPromptInputs } from '../../../src/core/sessions/prompt-inputs.js'
 import { applyReplyCards, resetHeldCards } from '../../../src/core/org/reply-card.js'
+import { resetTurnEndsHeard } from '../../../src/core/org/turn-end-late.js'
 import { _forgetThreadHoldersForTesting } from '../../../src/core/org/thread-holder-find.js'
 import { _forgetNumberMarks } from '../../../src/core/org/thread-numbers.js'
 import { _resetThreadsBackendForTesting } from '../../../src/core/org/threads-backend.js'
@@ -118,16 +119,41 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
       expect(said[0]).toContain('nothing of yours to replace under #1')
     })
 
-    it.each([['alone', []], ['before an answer to another', [['The filter is clean.', 'state="done" continues="#3"']]]] as const)('an answer, then two corrections of it in one turn, %s: the answer as it was, and one correction with both', async (_what, more) => {
-      const c = await card(), LAST = 'No, the pump hums but moves no water.'
-      const blocks = [[OLD, 'state="done" continues="#1"'], [NEW, 'state="done" replaces="#1"'], [LAST, 'state="done" replaces="#1"'], ...more]
+    const FIX = 'The pump runs again, with a new seal.', FILTER = ['The filter is clean.', 'state="done" continues="#3"'], SAID = [OLD, 'state="answered" continues="#1"'], fix = (words: string) => [words, 'state="answered" replaces="#1"']
+    const CHAIN = [[OLD, 'A1'], [NEW, 'A2', 'replaces A1'], [FIX, 'A3', 'replaces A2']]
+    it.each([
+      ['two corrections of its answer', [SAID, fix(NEW), fix(FIX)], [CHAIN, [], []], [FIX]],
+      ['two corrections of its answer, then an answer to another', [SAID, fix(NEW), fix(FIX), FILTER], [CHAIN, [], [[FILTER[0], 'A1']]], [FIX, FILTER[0]]],
+      ['two corrections of its answer, an answer to another between', [SAID, fix(NEW), FILTER, fix(FIX)], [CHAIN, [], [[FILTER[0], 'A1']]], [FIX, FILTER[0]]],
+      ['a correction that says the first answer again', [SAID, fix(NEW), fix(OLD)], [[[OLD, 'A1'], [NEW, 'A2', 'replaces A1'], [OLD, 'A3', 'replaces A2']], [], []], [OLD]],
+      ['a correction that holds the answer it corrects', [SAID, fix(`${OLD} It is loud.`)], [[[OLD, 'A1'], [`${OLD} It is loud.`, 'A2', 'replaces A1']], [], []], [`${OLD} It is loud.`]],
+      ['the same correction twice', [SAID, fix(NEW), fix(NEW)], [[[OLD, 'A1'], [NEW, 'A2', 'replaces A1']], [], []], [NEW]],
+      ['a correction, then more on the same question', [SAID, fix(NEW), [FIX, 'state="answered" continues="#1"']], [[[OLD, 'A1'], [NEW, 'A2', 'replaces A1'], [FIX, 'A3']], [], []], [NEW, FIX]],
+      ['a correction, then the first answer again', [SAID, fix(NEW), SAID], [[[OLD, 'A1'], [NEW, 'A2', 'replaces A1'], [OLD, 'A3']], [], []], [NEW, OLD]],
+      ['an answer and its correction, both twice in turns', [SAID, fix(NEW), SAID, fix(NEW)], [[[OLD, 'A1'], [NEW, 'A2', 'replaces A1'], [OLD, 'A3'], [NEW, 'A4', 'replaces A3']], [], []], [NEW, NEW]],
+      ['a correction in the very words it corrects, then something else', [SAID, fix(OLD), [NEW, 'state="answered" continues="#1"']], [[[OLD, 'A1'], [NEW, 'A2']], [], []], [OLD, NEW]],
+      ['two corrections where nothing was answered', [fix(NEW), fix(FIX)], [[[NEW, 'A1'], [FIX, 'A2', 'replaces A1']], [], []], [FIX]],
+    ] as Array<[string, string[][], unknown, string[]]>)('one turn says %s: each a reply of its own, in the order said, and only what stands is his to read', async (_what, blocks, want, read) => {
+      const c = await card()
       for (const again of [false, true]) {
+        // The second time as after a restart: what the server held in memory of the turn is gone.
+        if (again) { resetHeldCards(); resetTurnEndsHeard(); _forgetThreadHoldersForTesting(); _forgetNumberMarks() }
         await say(c, blocks, AT)
-        expect(await kept(c), again ? 'the same end read again' : 'read once').toEqual([[[OLD, 'A1'], [`${NEW}\n\n${LAST}`, 'A2', 'replaces A1']], [], more.length ? [[more[0]![0], 'A1']] : []])
+        expect(await kept(c), again ? 'the same end read again' : 'read once').toEqual(want)
+        expect(await toRead(c)).toEqual(read)
+        // The answer his message itself carries is the last one said, which stands.
+        expect((await store.readThreads(c.holder)).threads.find((t) => t.id === c.id)!.messages[0]!.answer?.text).toBe((want as string[][][])[0]!.at(-1)![0])
       }
     })
 
-    const FIX = 'The pump runs again, with a new seal.', CHAIN = [[OLD, 'A1'], [NEW, 'A2', 'replaces A1'], [FIX, 'A3', 'replaces A2']]
+    it('corrections that name a Request the card has not are not joined either: each stands under his newest question', async () => {
+      const c = await card(), at99 = (words: string, how: string) => [words, `state="answered" ${how}="#99"`]
+      for (const again of [false, true]) {
+        await say(c, [at99(OLD, 'continues'), at99(NEW, 'replaces'), at99(FIX, 'replaces')], AT)
+        expect(await kept(c), again ? 'the same end read again' : 'read once').toEqual([[], [], [[OLD, 'A1'], [NEW, 'A2'], [FIX, 'A3']]])
+      }
+    })
+
     it('an answer corrected twice, a turn each: only the newest is his to read, and with it gone the one before asks again', async () => {
       const c = await card()
       await turn(c, OLD, 'state="answered" continues="#1"', 15)
@@ -140,6 +166,42 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
       const t = (await store.readThreads(c.holder)).threads.find((x) => x.id === c.id)!
       const without = { ...t, messages: t.messages.map((m) => ({ ...m, replies: (m as unknown as { replies?: Reply[] }).replies?.filter((r) => r.text !== FIX) })) }, says = status5Of(without as never, Date.now()).messages as Record<string, string>
       expect((without.messages[0]!.replies as unknown as Array<Reply & { id: string }>).map((r) => says[r.id])).toEqual(['acknowledged', 'read'])
+    })
+
+    /** A turn that ends now, told after everything stored so far. */
+    const next = async (c: Card, words: string, attrs: string): Promise<string> => { await new Promise((r) => setTimeout(r, 5)); const end = new Date().toISOString(); await say(c, [[words, attrs]], end); return end }
+    it.each([['its Request named', 'continues="#1"'], ['no Request named', '']])('an answer, its correction and the same answer again, a turn each, %s: the last is a new answer, his to read', async (_what, named) => {
+      const c = await card()
+      await next(c, OLD, 'state="answered" continues="#1"')
+      await next(c, NEW, 'state="answered" replaces="#1"')
+      const end = await next(c, OLD, `state="answered" ${named}`)
+      const want = [[OLD, undefined], [NEW, 'replaces A1'], [OLD, undefined]]
+      for (const again of [false, true]) {
+        if (again) await say(c, [[OLD, `state="answered" ${named}`]], end)
+        expect((await kept(c)).flat().map(([text, , how]) => [text, how]), again ? 'the same end read again' : 'read once').toEqual(want)
+        expect(await toRead(c)).toEqual([NEW, OLD])
+      }
+    })
+
+    it('an answer and its correction, both twice, a turn each: every one is kept, and any end read again files nothing', async () => {
+      const c = await card(), ends: string[] = [], lines = [OLD, NEW, OLD, NEW].map((words, i) => [words, `state="answered" ${i % 2 ? 'replaces' : 'continues'}="#1"`] as const)
+      for (const [words, attrs] of lines) ends.push(await next(c, words, attrs))
+      const want = [[OLD, 'A1'], [NEW, 'A2', 'replaces A1'], [OLD, 'A3'], [NEW, 'A4', 'replaces A3']]
+      expect(await kept(c)).toEqual([want, [], []])
+      expect(await toRead(c)).toEqual([NEW, NEW])
+      for (const [i, line] of lines.entries()) {
+        await say(c, [line], ends[i]!)
+        expect(await kept(c), `the end of turn ${i + 1} read again`).toEqual([want, [], []])
+      }
+    })
+
+    it('the first turn\'s end read again after a later turn corrected it files nothing', async () => {
+      const c = await card(), end = await next(c, OLD, 'state="answered" continues="#1"')
+      await next(c, NEW, 'state="answered" replaces="#1"')
+      const before = await kept(c)
+      await say(c, [[OLD, 'state="answered" continues="#1"']], end)
+      expect(await kept(c)).toEqual(before)
+      expect(await toRead(c)).toEqual([NEW])
     })
 
     it('an old answer that stands only in his message\'s slot is kept as a reply and replaced', async () => {

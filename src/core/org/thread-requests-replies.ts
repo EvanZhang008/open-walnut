@@ -65,7 +65,7 @@ import { isOpenerCopy } from './thread-message-fields.js';
 
 interface ReplyEvent { at: string; text: string; kind: ReplyKind; told?: true; from: ThreadReply['from']; ask?: string; options?: string[]; choices?: AskChoice[]; askId?: string; sid?: string; host?: string; msgId?: string; for?: number[]; replaces?: string; corrects?: true; said?: true; write?: string; acted?: ThreadReply['acted']; noAnswer?: true }
 /** `now`: this write put the words there (an older slot only filed now is no door of it). `to`: the message of his they answer, when they are on one. `named`: the line named the requests they answer. */
-export type Filing = ReplyEvent & { now?: true; to?: number; named?: true; alone?: true };
+export type Filing = ReplyEvent & { now?: true; to?: number; named?: true; alone?: true; /** When it was said, where `at` is when it was stored: its turn's end, which may be read again later (TurnWrite.at). */ saidAt?: string };
 
 /**
  * The kind of words this write put on the thread: the line's word when it gave one (`said`), else
@@ -271,7 +271,7 @@ export function fileReplies(e: Edit, before: OrgThread | undefined, madeHere: bo
       // His own words (how he answered a letter or a Board choice: held-thread-model.ts) are never his to read; a node's note under them is filed apart, with its own read mark (withoutNote, fileOlder).
       const his = t.reply_by === 'human' ? { acted: { at: t.replyAt ?? at, how: 'reply' as const } } : {};
       // Named only now, they are said now: no words answer a question he asked after them.
-      const ev: Filing = { at: named ? at : t.replyAt ?? at, text: words, ...told, ...his, from: 'summary', ...wrote, ...(t.reply_sid ? { sid: t.reply_sid } : {}), ...(t.reply_host ? { host: t.reply_host } : {}), ...askOf(t, kind) };
+      const ev: Filing = { at: named ? at : t.replyAt ?? at, text: words, ...told, ...his, from: 'summary', ...wrote, ...(turn?.at ? { saidAt: turn.at } : {}), ...(t.reply_sid ? { sid: t.reply_sid } : {}), ...(t.reply_host ? { host: t.reply_host } : {}), ...askOf(t, kind) };
       const restated = put && !place && said?.answeredNone && kind === 'answer' ? restatedAnswer(e, prev && splitEarlier(prev).head, splitEarlier(words).head) : null;
       if (place && kind !== 'ask') push(...storedOnce(e, placed(ev), [place.key]));
       else if (restated) push(restated.key, { ...ev, replaces: restated.name });
@@ -941,7 +941,7 @@ function findLast<T>(xs: readonly T[], f: (x: T) => boolean): number { for (let 
  */
 export function fileOne(head: HeadRef, round: string, filing: Filing, at: string, saidOn: boolean, his: () => readonly string[], post?: { text: string; at: string }): void {
   const merged = (r: ThreadReply): ReplySays => mergedSays(saidOn ? r : { kind: r.kind, told: r.told }, ev);
-  const { now, to, named: _named, alone, ...whole } = filing;
+  const { now, to, named: _named, alone, saidAt = filing.at, ...whole } = filing;
   // Capped like an answer slot (the chat keeps the whole reply).
   // A decision holds two of them: its own words and what the task's report says under it (report-said.ts), neither cut for the other.
   const cap = whole.kind === 'ask' ? 2 * THREAD_ANSWER_MAX + 2 : THREAD_ANSWER_MAX;
@@ -1020,7 +1020,15 @@ export function fileOne(head: HeadRef, round: string, filing: Filing, at: string
     }
   } else {
     // A reply stored before 2026-12-23 may still hold the note under its words.
-    const again = replies.findIndex((r) => (says(r.text, ev.text) || says(splitEarlier(r.text).head, ev.text)) && (to === undefined || here(r) || sameWrite(r, ev)));
+    const itsWordsAgain = (r: ThreadReply): boolean => (says(r.text, ev.text) || says(splitEarlier(r.text).head, ev.text)) && (to === undefined || here(r) || sameWrite(r, ev));
+    // Words said after an answer was corrected are no copy of it: "it runs", "it stands still", "it runs" are three. Nor is a
+    // correction one of the same words said before the answer it corrects. An old turn's end read again says nothing after them.
+    const fix = (r: ThreadReply): ThreadReply | undefined => replies.find((x) => x !== r && !!x.corrects && x.replaces === r.name);
+    const wrong = ev.corrects ? replies.find((r) => r.name === ev.replaces) : undefined;
+    const since = (x: ThreadReply | undefined): boolean => !!x && (!!alone || saidAt > x.at);
+    const before = (r: ThreadReply): boolean => !!wrong && r !== wrong && r.replaces !== wrong.name && since(wrong);
+    let again = replies.findIndex((r) => itsWordsAgain(r) && !fix(r) && !before(r));
+    if (again < 0) again = replies.findIndex((r) => itsWordsAgain(r) && !!fix(r) && !since(fix(r)));
     if (again >= 0) {
       // The same words again (a part filed twice): one reply; holding words may now be the result.
       let r = replies[again]!;
@@ -1048,9 +1056,9 @@ export function fileOne(head: HeadRef, round: string, filing: Filing, at: string
       const open = (r: ThreadReply): boolean => (!actedOn(r) || (r.acted?.how === 'done' && sameWrite(r, ev))) && r.kind !== 'ask';
       const part = (r: ThreadReply): boolean => (here(r) ? partOf(r.text, ev.text) && (sameSession(r, ev) || sameWrite(r, ev))
         : to === undefined ? sameSession(r, ev) && grewFrom(r.text, ev.text) : sameWrite(r, ev) && partOf(r.text, ev.text));
-      let i = findLast(replies, (r) => open(r) && part(r));
-      // A correction is a reply of its own, beside the one it corrects, though one turn said both.
-      if (i < 0) i = findLast(replies, (r) => !(ev.corrects && r.name === ev.replaces) && (r.kind === 'ask' ? !actedOn(r) && !isOpenerCopy(r) && (here(r) || !carriesWords(r)) : open(r) && here(r)) && sameWrite(r, ev) && !rewordsPost(r) && !heldBeside(r, ev) && fits(r, ev));
+      let i = alone ? -1 : findLast(replies, (r) => open(r) && part(r));
+      // A correction is a reply of its own, beside the one it corrects and each before it, though one turn said them all.
+      if (i < 0 && !alone) i = findLast(replies, (r) => !(ev.corrects && !r.corrects) && (r.kind === 'ask' ? !actedOn(r) && !isOpenerCopy(r) && (here(r) || !carriesWords(r)) : open(r) && here(r)) && sameWrite(r, ev) && !rewordsPost(r) && !heldBeside(r, ev) && fits(r, ev));
       if (i >= 0) merge(i);
       // The question that waits there says these words already (a line's words went into it): stored once.
       else if (!replies.some((r) => r.kind === 'ask' && !actedOn(r) && here(r) && sameSession(r, ev) && standsIn(ev.text, r.text))) append();

@@ -95,11 +95,19 @@ export function withMoreAnswers(boxes: CardBoxes<OrgThreadMessage>, t: OrgThread
     const own = left.length > 0 && flat(head) !== flat(ownPart(b.text ?? '')) && drawn.some((d) => within(d, head)) ? '' : head;
     return [own, ...left.map((n) => `${earlierHeadFor(head, n)} ${n}`)].filter(Boolean).join('\n\n');
   };
-  const put = (to: Box, r: ThreadReply, text: string, as: { whole?: true; note?: true }) => mores.set(to, [...(mores.get(to) ?? []), { at: r.at, text, ...(r.sid ? { sid: r.sid } : {}), ...(r.host ? { host: r.host } : {}), ...as }]);
+  // Of one moment (a turn that said several), the order they are stored in is the order they were said.
+  const nthStored = new Map([opener, ...t.messages].flatMap((m) => (m as Msg | undefined)?.replies ?? []).map((r, i) => [r, i]));
+  const newestFirst = (x: ThreadReply, y: ThreadReply): number => y.at.localeCompare(x.at) || (nthStored.get(y) ?? 0) - (nthStored.get(x) ?? 0);
+  const nth = new Map<object, number>();
+  const put = (to: Box, r: ThreadReply, text: string, as: { whole?: true; note?: true }) => {
+    const one = { at: r.at, text, ...(r.sid ? { sid: r.sid } : {}), ...(r.host ? { host: r.host } : {}), ...as };
+    nth.set(one, nthStored.get(r) ?? 0);
+    mores.set(to, [...(mores.get(to) ?? []), one]);
+  };
   for (const b of holders) {
     for (const id of idsOf(b).reverse()) {
       // Newest first: of two that say the same, or one inside the other, the later one stands.
-      for (const r of keptOf(id).answers.sort((x, y) => y.at.localeCompare(x.at))) {
+      for (const r of keptOf(id).answers.sort(newestFirst)) {
         const text = wordsOf(r, b);
         if (!text || stands(b, r, text)) continue;
         drawn.push(text);
@@ -111,14 +119,14 @@ export function withMoreAnswers(boxes: CardBoxes<OrgThreadMessage>, t: OrgThread
     }
   }
   // After every answer has its place: a note says only what none of them does.
-  for (const b of holders) for (const id of idsOf(b).reverse()) for (const r of keptOf(id).notes.sort((x, y) => y.at.localeCompare(x.at))) {
+  for (const b of holders) for (const id of idsOf(b).reverse()) for (const r of keptOf(id).notes.sort(newestFirst)) {
     const text = ownPart(r.text) || r.ask?.trim() || '';
     if (!text || stands(b, r, text)) continue;
     drawn.push(text);
     nowSaid(b, text, r.at);
     put(b, r, text, readOf(id, r) ? { note: true } : {});
   }
-  for (const [b, more] of mores) now.set(b, { ...b, more: more.sort((x, y) => x.at.localeCompare(y.at)) });
+  for (const [b, more] of mores) now.set(b, { ...b, more: more.sort((x, y) => x.at.localeCompare(y.at) || nth.get(x)! - nth.get(y)!) });
   if (!now.size) return boxes;
   const nowOf = (b: Box): Box => now.get(b) ?? b;
   return { decision: boxes.decision && nowOf(boxes.decision), open: boxes.open.map(nowOf), earlier: boxes.earlier.map(nowOf) };

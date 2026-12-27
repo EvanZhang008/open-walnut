@@ -59,6 +59,10 @@ export function withAlso(t: OrgThread, also: readonly CardTag[], own: CardTag | 
   const e = new Edit(was), refused: SaidRefusal[] = [], filed: Array<{ key: string; name: string; named: boolean }> = [];
   const sid = w.turn?.sid, write = w.turn?.row ?? w.turn?.call;
   let none = false;
+  // The turn's replies that a line above has: each is one line's, for an answer said again after its correction is a new one.
+  const taken = new Set<string>(), slotted = new Set<number>();
+  // What the turn said last of each Request: a correction in the very same words corrects nothing.
+  const last = new Map<string, string>();
   for (const c of lines) {
     const text = replyPartText(c.part), line = text ? saidOfLine({ ...c, thread: t.id }) : null;
     if (!text || !line) continue;
@@ -67,13 +71,17 @@ export function withAlso(t: OrgThread, also: readonly CardTag[], own: CardTag | 
     // Where the line says more than this, its own place is told where it is named (ownPlaces), or by its own write.
     if (c !== own || !also.length) refused.push(...no);
     // The same end read again: filed already, wherever his newest question is by now. The same words named for two are two answers.
-    if (e.keys().some((k) => e.head(k)!.replies().some((r) => r.at === w.at && r.text === text && (!place || k === place.key || !!r.for?.includes(splitRequestKey(place.key).req))))) continue;
+    if (place?.replaces && last.get(place.key) === text) continue;
+    const before = e.keys().flatMap((k) => e.head(k)!.replies().filter((r) => r.at === w.at && r.text === text && !taken.has(`${k} ${r.name}`) && (!place || k === place.key || !!r.for?.includes(splitRequestKey(place.key).req))).map((r) => ({ k, id: `${k} ${r.name}` })))[0];
+    if (before) { taken.add(before.id); last.set(before.k, text); continue; }
     const newest = e.askedBy(w.at);
     // Nothing of his there the turn could read: its words answer none, and the card keeps none that do.
     if (!place && !newest) { if (read.late) refused.push({ thread: t.id, what: 'answers', code: 'nothing', text: `${t.id}: these words are not kept on the card: his message there came after them. Say them again if they answer it.` }); continue; }
     const { replaces, for: others } = place ?? {};
+    // A correction, and what is said after it, goes into no words before it.
+    const alone = !!c.replaces || lines.slice(0, lines.indexOf(c)).some((x) => !!x.replaces);
     const words: Filing = {
-      at: w.at, text, ...kindSaid(said, { kind: 'answer' }, w.at), from: 'answer', now: true, ...(sid ? { sid, ...(write ? { write } : {}) } : {}),
+      at: w.at, text, ...(alone ? { alone } : {}), ...kindSaid(said, { kind: 'answer' }, w.at), from: 'answer', now: true, ...(sid ? { sid, ...(write ? { write } : {}) } : {}),
       ...(place && !replaces ? { named: true as const } : {}), ...(others ? { for: others } : {}), ...(replaces ? { replaces, corrects: true as const } : {}),
     };
     // A line that is the turn's only answer there and names none stands for the Request that waited, as anywhere (unnamed-answer.ts).
@@ -89,11 +97,11 @@ export function withAlso(t: OrgThread, also: readonly CardTag[], own: CardTag | 
     const to = byEnd(new Set([key])).at(-1);
     fileOne(head, e.round(key, FIRST_ROUND), { ...ev, ...(to !== undefined && to !== head.last() ? { to } : {}) }, w.filedAt, w.saidOn, () => []);
     const now = e.head(key)!.replies().filter((r) => r.at === w.at && r.text === text).at(-1);
-    if (now) filed.push({ key, name: now.name, named: !!place });
+    if (now) { filed.push({ key, name: now.name, named: !!place }); taken.add(`${key} ${now.name}`); last.set(key, text); }
     if (said.kind !== 'answer' || ev.noAnswer) continue;
-    // His messages these words answer take them, unless an earlier turn answered them.
+    // His messages these words answer take them, unless an earlier turn answered them: of several said for one, the last.
     const answer = { text, at: w.at, part: true as const, ...(sid ? { sid } : {}) };
-    for (const i of byEnd(its)) if (waitsForAnswer(was, e.msgs[i]!) && !e.msgs[i]!.answer?.handedTo) e.setMessage(i, { answer, answerFiled: answerMark(answer) });
+    for (const i of byEnd(its)) if ((waitsForAnswer(was, e.msgs[i]!) || slotted.has(i)) && !e.msgs[i]!.answer?.handedTo) { slotted.add(i); e.setMessage(i, { answer, answerFiled: answerMark(answer) }); }
   }
   if (!e.changed) return { t, refused };
   // His other questions there wait on, as after any words filed (unnamed-answer.ts).
