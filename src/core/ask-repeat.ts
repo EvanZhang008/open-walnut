@@ -575,9 +575,9 @@ export async function refuseAnsweredOnCard(taskId: string, card: OrgThread, by: 
   const asks = threadWords(card);
   // `waiting`: the card as it already waits on him. New words under the question it has put nothing new before him.
   if (waiting && sameDecisionExactly(threadWords(waiting), asks)) return;
-  // The open route takes no `ask`, so a new card's question is often its title.
   // The task that writes reads it, which is not always the one these Threads are of.
   const readerId = writerTask(by) ?? taskId;
+  // The open route takes no `ask`, so a new card's question is often its title.
   const found = await repeatOf(taskId, { text: asks.ask?.trim() || card.title, options: asks.options, certain: true }, { standing: true, reader: readerId });
   if (!found) return;
   const { taskStoreSnapshot } = await import('./task-manager.js');

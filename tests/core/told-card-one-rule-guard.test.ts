@@ -115,7 +115,7 @@ describe('whether a note may tell a task a card is asked in one place', () => {
   it('each door where one task writes for another says who reads the refusal', () => {
     expect(code('src/core/boards/choice-same-ask.ts'), 'a choice about another task: the Board\'s own').toMatch(/refuseSameAsk\(c\.taskId, [^\n]*, boardTaskId\)/)
     expect(code('src/core/sessions/report-set.ts'), 'a report: its writer').toMatch(/refuseSameAsk\(task\.id, [^\n]*, known\?\.taskId\)[\s\S]*refuseBesideOwnCard\(task\.id, [^\n]*, known\?\.taskId\)/)
-    expect(code('src/core/ask-repeat.ts'), 'a card: its writer').toMatch(/export async function refuseAnsweredOnCard\([\s\S]*?const readerId = writerTask\(by\) \?\? taskId;\s*await refuseFound\(taskId, [^\n]*, readerId\)/)
+    expect(code('src/core/ask-repeat.ts'), 'a card: its writer').toMatch(/export async function refuseAnsweredOnCard\([\s\S]*?const readerId = writerTask\(by\) \?\? taskId;\s*const found = await repeatOf\(taskId, [^\n]*, reader: readerId \}\);[\s\S]{0,200}?await refuseFound\(taskId, [^\n]*, readerId\)/)
   })
 
   it('a new caller is seen by the send, by the name it takes, or by the call it writes out; a text written by hand is not', () => {

@@ -84,7 +84,7 @@ describe('every door that asks him a decision reads what he answered', () => {
     const src = code('src/core/ask-repeat.ts')
     // The one read of the answers filters them (answersFor: privacyAllows, which tells a writer under the private mark nothing of another's).
     const lookup = src.slice(src.indexOf('async function lookup('), src.indexOf('export function meaningCandidates('))
-    expect(lookup).toMatch(/answersFor\(writer, found\.filter\([^\n]*\), byId, projects\)/)
+    expect(lookup).toMatch(/answersFor\(writer, found\.filter\([^\n]*\), byId, projects, opts\.reader\)/)
     expect(src.slice(src.indexOf('export function answersFor('), src.indexOf('export function repeatLine('))).toMatch(/privacyAllows\(writer, a, byId, projects\)/)
     expect(src.slice(src.indexOf('export function privacyAllows('), src.indexOf('export function answersFor('))).toMatch(/\{\s*if \(keptFromProviders\(writer, projects\)\) return false;/)
     // The model never judges one of the writer's own.
@@ -121,7 +121,7 @@ describe('every door that asks him a decision reads what he answered', () => {
     const door = src.slice(src.indexOf('export async function refuseAnsweredOnCard('), src.indexOf('async function refuseAfterEnd('))
     expect(door).toMatch(/if \(by === 'human' \|\| sameAskReasonOf\(input\)\) return;/)
     expect(door).toMatch(/if \(waiting && sameDecisionExactly\(threadWords\(waiting\), asks\)\) return;/)
-    expect(door).toMatch(/repeatOf\(taskId, \{[^\n]*certain: true \}, \{ standing: true \}\)/)
+    expect(door).toMatch(/repeatOf\(taskId, \{[^\n]*certain: true \}, \{ standing: true, reader: readerId \}\)/)
     // A held reply's line is tried before its turn's end, which nobody is told of: that try spends nothing.
     expect(code('src/core/org/reply-held-decision.ts')).toMatch(/catch \(err\) \{[\s\S]*?refusalUnread\(err\);/)
   })
