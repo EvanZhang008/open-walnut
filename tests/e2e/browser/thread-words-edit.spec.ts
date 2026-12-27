@@ -144,6 +144,20 @@ const parts = (card: Locator) => card.evaluate((el) => {
     .map((s) => el.querySelector(s)?.getBoundingClientRect()).map((r, i) => (r ? [r.top - top, r.height, r.left, ...(i ? [r.width] : [])].map((n) => Math.round(n * 10) / 10) : null)).concat([[Math.round(el.getBoundingClientRect().height * 10) / 10]])
 })
 
+/** The height of the name with every line of it: a narrow card shows two, and opens the rest while he writes it (thread-keys-below.css). */
+const wholeName = (card: Locator) => card.locator('.org-thread-title, .chat-thread-card-title').first().evaluate((el) => {
+  const was = el.style.cssText
+  el.style.setProperty('-webkit-line-clamp', 'none')
+  const height = Math.round(el.getBoundingClientRect().height * 10) / 10
+  el.style.cssText = was
+  return height
+})
+/** `was` with the name `whole`: what is under it goes down by the lines that came, and by nothing else. */
+const roomFor = (was: Awaited<ReturnType<typeof parts>>, whole: number) => {
+  const more = whole - was[0]![1]!, down = (n: number) => Math.round((n + more) * 10) / 10
+  return was.map((p, i) => (!p || !more ? p : i === 0 ? [p[0], whole, ...p.slice(2)] : [down(p[0]!), ...p.slice(1)]))
+}
+
 /** The same, once two reads a moment apart agree: a card's late parts are in. */
 async function settled(card: Locator): Promise<Awaited<ReturnType<typeof parts>>> {
   let was = await parts(card)
@@ -382,12 +396,13 @@ for (const look of ['light', 'dark'] as const) {
           await openWords(card)
           await shot(card, `${name}-0-read`)
           for (const what of ['title', 'description'] as const) {
-            const before = await settled(card)
+            const before = await settled(card), whole = what === 'title' ? await wholeName(card) : before[0]![1]!
             await s.press(card, what)
             await expect(field(card, what)).toBeFocused()
             await shot(card, `${name}-${what}`)
-            expect(await parts(card)).toEqual(before)
+            expect(await parts(card)).toEqual(roomFor(before, whole))
             await field(card, what).press('Escape')
+            expect(await parts(card), 'closed again, every part is where it was').toEqual(before)
           }
           await page.route(`**/threads/${s.id}`, (r) => (r.request().method() === 'PATCH' ? r.fulfill({ status: 500, json: { error: 'no' } }) : r.fallback()))
           await s.press(card, 'title')

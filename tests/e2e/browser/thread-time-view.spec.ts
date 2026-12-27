@@ -12,7 +12,7 @@ import { framesDrawn } from './thread-close-motion-helpers'
 import { RAIL, openLead, preparePage } from './thread-leave-stay-helpers'
 import { nodeSays, send } from './thread-reply-card-helpers'
 import { T, barBottom, cleanLook, scroller, seedLook, setScroll, shot, type Look } from './thread-look-helpers'
-import { TIME_FLAGS as FLAGS, TIME_SERVER_ON as SERVER_ON, at, items, openRest, restLine } from './thread-time-helpers'
+import { TIME_FLAGS as FLAGS, TIME_SERVER_ON, at, items, openRest, restLine } from './thread-time-helpers'
 
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
 /** The one decision of the lead's own, with choices. */
@@ -27,6 +27,8 @@ const LID_THREAD = 'th-0ffc00000000'
 const LONG_WALKS = [['the side pane', 1440, 'thread', 'th-0ffd00000000'], ['a phone', 390, 'thread', 'th-0ffe00000000'], ['the side pane', 1440, 'conversation', 'th-0fff00000000']] as const
 /** Near the top of the list however many threads the tests before added, so it is drawn when the page opens. */
 const NEAR_TOP = T.beds[38]!
+/** His own words on a decision end it: without `threads_answer_before_ask` one he answered in words stays open, and comes back whole at his Clear all. */
+const SERVER_ON = { ...TIME_SERVER_ON, threads_answer_before_ask: true }
 /** Two he acknowledged and closed, one per size. */
 const CLOSED = ['th-0ff600000000', 'th-0ff700000000']
 /** At work, with an update he has not read, and one at work with nothing for him. */
@@ -418,7 +420,8 @@ test('an answer written on the thread is in the question it answers; what he loo
   await say('It sticks, a locksmith is asked.', 'working')
   await expect(lock, 'the question and its answer are one item').toHaveCount(1)
   // He reads further down: longer words there move nothing he looks at, and the dot at the top says so.
-  const bed = items(page).and(page.locator(`[data-thread-id="${T.beds[30]!}"]`)).first()
+  // One no test before this has acknowledged: a read one is under the line at the end, and never comes in as he scrolls.
+  const bed = items(page).and(page.locator(`[data-thread-id="${T.beds[28]!}"]`)).first()
   // It came in above what he had: once he has it in view there is nothing new.
   await setScroll(page, 0)
   await expect(at(page, 'thread-feed-top-dot')).toHaveCount(0)
@@ -456,9 +459,10 @@ for (const width of [1440, 390, 320]) {
     await shot(page, at(page, 'org-threads').first(), `times-thread-${width}`)
     if (width === 320) {
       const [state, time, title] = await Promise.all(['.org-thread-state', '[data-testid="org-thread-time"]', '.org-thread-title'].map(async (sel) => (await bed.locator(`.org-thread-head ${sel}`).first().boundingBox())!))
-      expect(Math.abs(state!.y + state!.height / 2 - time!.y - time!.height / 2), 'the status and the time are one line').toBeLessThan(6)
-      expect(state!.x, 'the status starts that line').toBeLessThan(time!.x)
-      expect(title!.y, 'and the name is under it').toBeGreaterThan(state!.y + state!.height - 2)
+      expect(Math.abs(state!.y - title!.y), 'the status is beside the first line of the name').toBeLessThan(6)
+      expect(state!.x, 'at its right').toBeGreaterThanOrEqual(title!.x + title!.width)
+      expect(time!.y, 'and the time is under it').toBeGreaterThan(state!.y + state!.height - 2)
+      expect(Math.abs(time!.x + time!.width - state!.x - state!.width), 'both end at one edge').toBeLessThan(2)
     }
     const fold = bed.getByTestId('org-thread-close')
     await fold.click()
@@ -864,12 +868,19 @@ for (const [name, width, n] of [['the side pane', 1440, 22], ['a phone', 390, 10
   await framesDrawn(page, 6)
   for (const l of [upper, lower]) { await l.getByRole('button', { name: 'Acknowledge', exact: true }).click(); await expect(l).toHaveClass(/is-greyed/) }
   await framesDrawn(page, 8)
-  const two = (await lower.boundingBox())!.y
+  // As he presses: the key in his view, so the press scrolls nothing.
+  await lower.getByRole('button', { name: /^Clear all/ }).first().scrollIntoViewIfNeeded()
+  await framesDrawn(page, 6)
+  const reading = items(page).and(page.locator(`[data-thread-id="${T.beds[n - 1]!}"]`)).first()
+  const [two, read, bar] = [(await lower.boundingBox())!.y, (await reading.boundingBox())!.y, await barBottom(page)]
   await shot(page, at(page, 'org-threads').first(), `two-greyed-${width}`)
   await clearAll(lower)
   await framesDrawn(page, 40)
-  // In a phone's short pane its head may be under the bar as he presses: its line comes out right below it.
-  expect(Math.abs((await lower.boundingBox())!.y - Math.max(two, await barBottom(page))), 'the lower of two stands where he pressed').toBeLessThan(2)
+  const after = { lower: (await lower.boundingBox())!.y, reading: (await reading.boundingBox())!.y }
+  console.log('TWO', width, JSON.stringify({ two, read, bar, after }))
+  // In a phone's short pane its head is under the bar as he presses: then the next one, which he sees whole or in part, stands (keep-past-clear.ts).
+  if (two >= bar - 16) expect(Math.abs(after.lower - Math.max(two, bar)), 'the lower of two stands where he pressed').toBeLessThan(2)
+  else expect(Math.abs(after.reading - read), 'its head out of sight, the one he sees under it stands where it stood').toBeLessThan(2)
 
   // Again under one whose words have no answer yet: let go, they are an item of their own far above, and nothing moves for it.
   const asked = items(page).and(page.locator(`[data-thread-id="${T.beds[n - 1]!}"]`)).first()

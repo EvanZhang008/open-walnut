@@ -958,7 +958,8 @@ for (const width of WIDTHS) {
     expect(await page.evaluate(() => (window as never as { moves: string[] }).moves), 'the card stands where it stood, in every frame').toEqual([])
     expect(Math.abs((await card.boundingBox())!.y - head.y), 'and at the end').toBeLessThanOrEqual(1)
     expect(Math.abs((await box.boundingBox())!.y - first.y), 'and so does the message he replied to').toBeLessThanOrEqual(1)
-    await expect(box.getByTestId('org-thread-box-reply-sent'), 'his words stay greyed where he wrote them').toHaveText(words)
+    // Longer than its field they end in "Show all", which is a key and none of his words.
+    await expect(box.getByTestId('org-thread-box-reply-sent').locator('.org-thread-box-sent-words'), 'his words stay greyed where he wrote them').toHaveText(words)
     await expect(other.getByText('Lifted out and dried.')).toBeVisible()
     // Then the other one, by its key; Clear all is his own press, and folds what is read.
     const moved = await movedBy(page, () => ackKey(other).click())
