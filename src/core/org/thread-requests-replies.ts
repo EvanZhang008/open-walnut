@@ -42,6 +42,7 @@
  */
 import { ofItem } from './undecided.js';
 import { choicesIn, choicesOf, type AskChoice } from './thread-ask-choices.js';
+import { sameDecisionExactly } from './ask-alike.js';
 import { endedMoot } from './held-marks.js';
 import type { OrgThread } from './threads-model.js';
 import { descriptionOf, earlierNoteOf, EARLIER_HEADS, EARLIER_LABEL, notesIn, splitEarlier } from './thread-reply-view.js';
@@ -806,15 +807,18 @@ export function fileSummary(e: Edit, more: Pick<ThreadReply, 'carried'> = {}): T
  * answered: the same decision under an older request of his (his question about it came between), and
  * one with another id, on any request, also when the new one has none (another task's line, 2026-12-26: he had two to decide). Each stays, history, read (askStands ends it by its id too, but
  * only while the new id is on the thread). Both open, one decision counted as two (2026-12-23). `own`: the id of the
- * decision the thread asked before this one. A question it keeps open already, asked again in its own words, is that one asked
+ * decision the thread asked before this one. A question it keeps open already, asked again word for word with its choices, is that one asked
  * once more: it takes its own earlier asking alone, and the thread's own (`before`) is left open beside it (undecided-write.ts
  * keepUndecided), for the agent put no other in its place (2026-12-27).
  */
 function askedHere(e: Edit, key: string, ev: ReplyEvent, at: string, before?: OrgThread | null): void {
   let words = false;
   const own = before?.askId;
-  const repeats = (r: ThreadReply) => r.kind === 'ask' && !!r.undecided && !decisionSettled(r) && r.askId !== own && (r.askId && r.askId === ev.askId ? true : norm(r.ask ?? r.text) === norm(ev.ask ?? ev.text));
-  const waited = !!before && !!own && own !== ev.askId && before.state === 'needs' && e.keys().some((k) => e.head(k)!.replies().some(repeats));
+  const kept = (r: ThreadReply) => r.kind === 'ask' && !!r.undecided && !decisionSettled(r) && r.askId !== own;
+  const askedSo = (r: ThreadReply) => kept(r) && ((!!r.askId && r.askId === ev.askId) || sameDecisionExactly({ ask: r.ask ?? r.text, options: choicesOf(r).map((c) => c.label) }, { ask: ev.ask ?? ev.text, options: choicesOf(ev).map((c) => c.label) }));
+  // With other words under it, it may be another matter ("Shall I go on?"): the one kept is left open too, for asked once more is better than lost.
+  const repeats = (r: ThreadReply) => askedSo(r) && ((!!r.askId && r.askId === ev.askId) || same(r.text, ev.text));
+  const waited = !!before && !!own && own !== ev.askId && before.state === 'needs' && e.keys().some((k) => e.head(k)!.replies().some(askedSo));
   const beside = (r: ThreadReply) => waited && r.askId === own && !ofItem(r, before!, e.t);
   // Left open here by a merge (undecided.ts): another matter's question, which this one does not replace.
   const apart = (r: ThreadReply) => !!r.undecided && !!r.askId && !!own && r.askId !== own && r.askId !== ev.askId && !repeats(r);

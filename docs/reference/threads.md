@@ -93,8 +93,9 @@ Two more rules the user set and every part below serves:
 - **A card draws every decision it keeps** (2026-12-27): with two cards merged, or two asked in turn, the box of the
   decision holds the card's own question (else the newest it keeps), and each other one stands in its Request with its
   words, its choices and its own state, until he answers it, its agent ends it, or another is asked in its place.
-  A question it keeps already, asked again word for word, is that one asked once more and takes no other's place; a new
-  one takes the place of the card's own alone. Two cards merged as the same decision, with one question and the same
+  A question it keeps already, asked again word for word with its choices, is that one asked once more and takes no other's
+  place; with other words under it, it may be another matter, so both are asked and nothing is ended. A new one takes the
+  place of the card's own alone. Two cards merged as the same decision, with one question and the same
   choices, ask it once.
   What stands outside that box has one rule, `web/src/components/org/kept-question.ts` `besideBox`;
   `tests/core/org/two-decisions-one-card.test.ts`, `tests/e2e/browser/thread-two-decisions-merged.spec.ts`.
@@ -1444,8 +1445,8 @@ its words, when a reply opens it more than once), at most 6, each a line of its 
   It asks another only where it says decision="new", or gives choices of its own that are not the ones that wait, as a
   set of labels; no words, links or numbers are compared (`src/core/org/reply-card-asks.ts` `asksAnother`). A stored
   label is read as the line's reader reads one ("(recommended)" off, split at ";": `asALineReads`). A question that
-  waits with no choices and gets some from a line that gives no other `ask=` is that same question, with buttons now
-  (`givesItsChoices`). Where another is asked, the
+  waits with no choices and gets some from a line that says it is that one, by its text in `ask=` or decision="same", is that
+  same question, with buttons now (`givesItsChoices`); with neither they may be another question's. Where another is asked, the
   first stays on the card as replaced (its choices are kept with it; the page draws a replaced question without them), and the second asks with its own, or with none, never with the
   first one's words or choices (`tests/core/org/second-question.test.ts`). With the same choices or none, the question
   its turn's thread_update asked keeps its words and buttons; the line's words are filed as an answer, and where it gave

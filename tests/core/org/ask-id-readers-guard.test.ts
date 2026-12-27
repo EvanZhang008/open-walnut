@@ -53,7 +53,7 @@ const READS: Readonly<Record<string, number>> = {
   'src/core/org/thread-questions-lost.ts#askedIn': 2,
   'src/core/org/thread-questions-lost.ts#questionsLost': 5,
   'src/core/org/thread-reply.ts#replyOnThread': 3,
-  'src/core/org/thread-requests-replies.ts#askedHere': 7,
+  'src/core/org/thread-requests-replies.ts#askedHere': 9,
   'src/core/org/undecided.ts#ofItem': 2,
   'src/core/org/thread-requests-replies.ts#sameAskRenamed': 3,
   'src/core/org/thread-requests.ts#postReplies': 3,

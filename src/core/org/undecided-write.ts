@@ -136,11 +136,13 @@ const oneQuestion = (a: ThreadReply, b: ThreadReply): boolean => { const words =
 /**
  * A merge that says the two ask one decision (MergeOptions.sameDecision): a question it brought that is the card's own word for word,
  * with the same choices, is asked there once; the card's own, else the newest, stands. Never by the words alone: "Shall I go on?"
- * on two cards is two decisions until someone says it is one. Pure.
+ * on two cards is two decisions until someone says it is one, and the merge says it of what it brought alone: two the card
+ * (`before`, as it stood) kept already stay two. Pure.
  */
-export function askSameOnce(e: Edit, at: string): void {
+export function askSameOnce(e: Edit, at: string, before: OrgThread | undefined): void {
+  const by = (r: ThreadReply): string => r.askId ?? r.at, stood = new Set(before ? repliesOn(before).filter((r) => r.kind === 'ask').map(by) : []);
   const open = repliesOn(e.t).filter((r) => r.kind === 'ask' && askStands(r, e.t));
-  const twice = open.filter((r) => r.undecided && open.some((x) => x !== r && (!x.undecided || x.at > r.at) && oneQuestion(x, r)));
+  const twice = open.filter((r) => r.undecided && open.some((x) => x !== r && stood.has(by(x)) !== stood.has(by(r)) && (!x.undecided || x.at > r.at) && oneQuestion(x, r)));
   if (twice.length) endOn(e, (r) => twice.some((x) => same(x, r)), (r) => wasAsked(r, at));
 }
 

@@ -234,6 +234,32 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
     expect(asked(await drawn(two))).toEqual([])
   })
 
+  it.each([['its choices the same, other words under it', ['Yes', 'No'], true], ['other choices', ['Order it', 'Wait'], false]] as const)('a question kept, and one of the same few words about another matter (%s): the kept one waits on, and he is asked both', async (_n, options, beside) => {
+    const one = await card('bed', 'his, kept', 'The beds are cleared for good.'), two = await card('pump', 'his'), go = 'Shall I go on?'
+    await patch(one, { state: 'needs', ask: go, reply: `${go} The beds are cleared for good.`, options: ['Yes', 'No'], ...KIND, decision: 'new' })
+    await tick(); await patch(one, { state: 'answered', done: true, reply: LATER }); await tick()
+    await mergeThread(N, one, two, 'human')
+    const kept = decisionsAsked(await read(two)).filter((q) => q.ask === go)
+    expect(kept).toHaveLength(1)
+    await tick()
+    await patch(two, { state: 'needs', ask: go, reply: `${go} The compost costs 90 euros.`, options, ...KIND })
+    const now = decisionsAsked(await read(two))
+    expect(now.filter((q) => q.ask === go)).toHaveLength(2)
+    // The card's own question is left too where the new one may be the kept one asked again; else a new one takes its place, as ever.
+    expect(now.some((q) => q.ask === ASKS.pump.q)).toBe(beside)
+  })
+
+  it('two questions of the same words the card keeps already stay two when an unrelated card is merged in as the same decision', async () => {
+    const go = 'Shall I go on?', of = async (more: string) => { const id = await card('bed', 'his'); await tick(); await patch(id, { state: 'needs', ask: go, reply: `${go} ${more}`, options: ['Yes', 'No'], ...KIND, decision: 'new' }); return id }, later = async (id: string) => { await tick(); await patch(id, { state: 'answered', done: true, reply: LATER }); await tick() }
+    const one = await of('The beds are cleared for good.'), two = await of('The compost costs 90 euros.'), pump = await card('pump', 'his')
+    await later(two)
+    await mergeThread(N, two, one, 'human')
+    expect(decisionsAsked(await read(one)).filter((q) => q.ask === go)).toHaveLength(2)
+    await later(pump)
+    await mergeThread(N, pump, one, 'human', { sameDecision: true })
+    expect(decisionsAsked(await read(one)).filter((q) => q.ask === go)).toHaveLength(2)
+  })
+
   it('a question new to the card takes the place of the one it asks, and of none it keeps from a merge', async () => {
     const one = await card('bed', 'his, kept'), two = await card('pump', 'his')
     await mergeThread(N, one, two, 'human')
