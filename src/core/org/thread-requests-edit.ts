@@ -31,10 +31,23 @@ export interface HeadRef {
   home: (r: ThreadReply) => number;
 }
 
-/** His message has not reached the node: on its way (and not read in the thread meanwhile), or never sent. Pure. */
-export const unreadByNode = (m: Pick<ThreadMessage, 'delivery'>): boolean => {
+/** His messages a session's queue still holds, for the length of one write step (threads-store.ts mutateThreads, reply-queued.ts linesWaitingOn). */
+let queued: ReadonlySet<string> = new Set();
+/** `fn`, a write's step, with the messages `ids` read as not reached yet by every place that files what an agent says. The step is synchronous. */
+export function withLinesWaiting<R>(ids: ReadonlySet<string>, fn: () => R): R {
+  const was = queued;
+  queued = ids;
+  try { return fn(); } finally { queued = was; }
+}
+
+/**
+ * His message has not reached the node: on its way or in a session's queue (and not read in the thread meanwhile), or never
+ * sent. The one question every writer asks before it files words under a message of his (2026-12-27: the card lines knew the
+ * queue, a thread_update and a decision did not, and a line he added while the agent worked read as answered).
+ */
+export const unreadByNode = (m: Pick<ThreadMessage, 'delivery'> & { id?: string }): boolean => {
   const s = m.delivery?.state;
-  return s === 'dropped' || ((s === 'pending' || s === 'claimed') && !m.delivery?.seen);
+  return s === 'dropped' || ((s === 'pending' || s === 'claimed' || (!!m.id && queued.has(m.id))) && !m.delivery?.seen);
 };
 const placeKey = (r: ThreadReply & { id?: string }): string => `${r.id ?? ''}|${r.name}`;
 

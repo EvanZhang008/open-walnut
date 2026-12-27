@@ -17,7 +17,7 @@
  * its task below).
  */
 import { answeredBelow } from './reply-card-answers.js';
-import { notRead, queuedOnCard } from './reply-queued.js';
+import { notRead, queuedLines, queuedOnCards } from './reply-queued.js';
 import { readBefore } from './reply-turn-read.js';
 import { writtenByTurn } from './turn-wrote.js';
 import { replyPartText } from './reply-part.js';
@@ -127,7 +127,7 @@ export async function linesForBelow(task: Pick<Task, 'id'>, sessionId: string, c
   const { source } = await resolveThreadCaller(sessionId).catch(() => ({ source: undefined }));
   const { tellHolder } = await import('./thread-holder-told.js');
   const by = `task:${task.id}` as const;
-  const mark = { sid: sessionId, at: opts.at ?? new Date().toISOString() };
+  const mark = { sid: sessionId, at: opts.at ?? new Date().toISOString(), queued: await queuedLines(sessionId, opts.trace !== undefined ? { trace: opts.trace } : {}) };
   const readTo = readBefore(sessionId); // this turn's own reading is noted once its lines are written
   const taken = new Set<CardTag>();
   // What a merge there carried: its words, filed as his answer on the thread it went into, and a decision it carried, written there (as reply-card-merged.ts writeMerges does on this node).
@@ -153,7 +153,7 @@ export async function linesForBelow(task: Pick<Task, 'id'>, sessionId: string, c
       // What the line says of its reply goes with the write (saidThere): without it the store guessed news from the length.
       const saidOut: SaidRefusal[] = [];
       // The turn's answers there for other Requests than the line's: before it, or after a line that opens a closed card.
-      const seen = notRead(await queuedOnCard(t, sessionId, opts.trace));
+      const seen = notRead(await queuedOnCards([t], sessionId, { own: mark.queued }));
       const also = await writtenByTurn(mark, () => writeAlso(node, [{ ...c, thread: t.id }], mark.at, { said: saidOut }, { newsOnly: true, ...(readTo ? { readTo } : {}), ...seen }));
       let closed = false;
       c = await answeredBelow(node, t, c, task.id, refuse);

@@ -82,7 +82,8 @@ import { choiceReadsOn } from './choice-reads-switch.js';
 import { liveLetter } from './letter-thread-model.js';
 import { lineWordsCurrentNow } from './thread-words-over.js';
 import { closedUpdate, opensForNews } from './thread-closed-by.js';
-import { noteTurnMarked, onlyMarksMoved, turnMarkedBy, turnWritingNow, withTurnWrites } from './turn-wrote.js';
+import { withLinesWaiting } from './thread-requests-edit.js';
+import { noteTurnMarked, onlyMarksMoved, turnMarkedBy, turnQueuedNow, turnWritingNow, withTurnWrites } from './turn-wrote.js';
 import { THREADS_MARKED } from '../../lib/threads-change.js';
 import { identityChange, type IdentityChange } from './thread-identity-change.js';
 import { asksBranchOut } from './thread-branch-out.js';
@@ -369,7 +370,11 @@ async function mutateThreads<R>(taskId: string, mutate: (cur: ThreadsFile) => { 
     answers = standIn || opts.move ? null : answersMoved(read.threads, made.threads);
     return made;
   };
-  const stepAll = (read: ThreadsFile): ThreadsFile => {
+  // What an agent writes files nothing under a line of his a session's queue still holds. Every write asks, a turn's or not: a
+  // status report's question is no turn's write, and took such a line.
+  const waitingOn = await (await import('./reply-queued.js')).waitingForWrite(turn?.sid, { own: turnQueuedNow() });
+  const stepAll = (read: ThreadsFile): ThreadsFile => { const waiting = waitingOn(read.threads); return waiting.size ? withLinesWaiting(waiting, () => stepWhole(read)) : stepWhole(read); };
+  const stepWhole = (read: ThreadsFile): ThreadsFile => {
     // A record of his press out of reach is dropped from what is stored, whichever thread the write changed (thread-ack-undo.ts).
     const filed = withoutStaleRecords(stepRequests(read));
     // News for him ends his Snooze, whichever door filed it (news-ends-snooze.ts); a write that only moves what is there brings none.

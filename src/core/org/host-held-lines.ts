@@ -378,6 +378,9 @@ export function heldOnHost(sid: string, hostId: string, trace?: string): Map<str
   return asLines(sid, [...(held.get(sid)?.values() ?? [])], unreadable ? 'every' : linesKnown(sid, hostId) ? 'rows' : 'threads');
 }
 
+/** The rows hosts still hold, by session: their ids, no words of theirs (reply-queued.ts sessionsOn). */
+export function rowsHeldOnHosts(): Array<[string, Array<{ id: string; message: string }>]> { load(); return [...held].map(([sid, rows]) => [sid, [...rows.keys()].map((id) => ({ id, message: '' }))]); }
+
 const SUBSCRIBER = 'host-held-lines';
 
 /** On the leader while any host runs its sessions (leader-boot.ts). */
