@@ -149,3 +149,40 @@ it('a decision a turn asks is the reply to what he asked in it, and the one ques
   const t = await read(id)
   expect([t.status5.unanswered, asks(t, wide)]).toEqual([undefined, 1])
 }, 90_000)
+
+it('a number that is a place on the card, or a Request of another card, is told to the session with its next message, with the card that holds it', async () => {
+  const { id, near, nearSaid } = await twoBeds('0000be000041'), hedge = 'th-0000be000049', file = path.join(WALNUT_HOME, 'org', 'threads', `${leadId}.json`)
+  // The beds hold Requests #81 and #82 at the places 71 and 72; the hedge holds #71 and #72, which no other card here does.
+  const kept = JSON.parse(await fs.readFile(file, 'utf8')) as { threads: Array<{ messages: Array<Record<string, unknown>> }> }, beds = kept.threads[0]!
+  beds.messages = beds.messages.map((m, i) => ({ ...m, req: i + 81, n: i + 71 }))
+  const his = (n: number) => ({ id: `tm-0000be0000${n}`, at: ago(100 - n), text: `hedge question ${n}`, via: 'chat', readsNothing: true, req: n, n, round: 'A' })
+  kept.threads.push({ id: hedge, title: 'The hedge', titled: true, state: 'working', createdAt: ago(200), updatedAt: ago(90), messages: [his(71), his(72)] } as never)
+  await fs.writeFile(file, JSON.stringify(kept))
+  expect((await read(id)).messages.map((m) => m.req)).toEqual([81, 82])
+
+  /** His words make the session say `words` above a line with `attrs`, and that turn ends. */
+  const turn = async (words: string, attrs: string) => {
+    const mid = await replies(id, near, nearSaid, `stream-partial-say:${Buffer.from(`${words}\n\n<walnut-card thread="${id}" state="done" ${attrs}/>`).toString('base64url')}`)
+    await untilSessionSettled(sid)
+    await vi.waitFor(async () => expect((await read(id)).messages.flatMap((m) => m.replies ?? []).map((r) => r.text)).toContain(words), { timeout: 10_000, interval: 100 })
+    return mid
+  }
+  /** What the session's CLI is handed from here on, once it holds `words`. */
+  const handed = async (from: number, words: string) => {
+    await replies(id, near, nearSaid, `and then, after ${from}`)
+    const got = () => daemon.getCommandHistory().slice(from).filter((c) => ['start', 'send'].includes(c.cmd) && c.payload.sid === sid).map((c) => String(c.payload.message ?? '')).join('\n')
+    await vi.waitFor(() => expect(got()).toContain(words), { timeout: 20_000, interval: 100 })
+    await untilSessionSettled(sid)
+    return got()
+  }
+  let from = daemon.getCommandHistory().length
+  await turn('The near bed drains in an hour.', 'continues="#72"')
+  expect(under(await read(id), near)).toContain('The near bed drains in an hour.')
+  expect(await handed(from, 'continues="#72" was read as #82')).toContain(`#72 itself is on ${hedge}`)
+
+  from = daemon.getCommandHistory().length
+  await turn('The far bed gets sun till four.', 'replaces="#71"')
+  const t = await read(id) as unknown as { messages: Array<{ replies?: Array<{ replaces?: string }> }> }
+  expect(t.messages.flatMap((m) => m.replies ?? []).filter((r) => r.replaces)).toEqual([])
+  expect(await handed(from, 'replaces="#71" was not applied')).toContain(`#71 is on ${hedge}`)
+}, 120_000)
