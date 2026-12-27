@@ -1,0 +1,104 @@
+/**
+ * The scan of tests/core/org/old-text-places-ratchet.test.ts: with the TypeScript checker over src and web/src, how often each
+ * file reads or writes a node's words in one of the two places they stood in before every message was a stored message with its
+ * own id: the answer kept on a message of the user's (`answer`, a ThreadAnswer) and the card's summary (`reply`).
+ *
+ * Told by type, never by name alone: `answer` and `reply` are words of many other shapes too. In a module of its own so the test
+ * runs it in a worker thread (tests/helpers/jsx-spread-key-scan.ts says why). `bun tests/helpers/old-text-places-scan.ts --write`
+ * writes the list again after readers went, and refuses to write one that grew.
+ */
+import fs from 'node:fs'
+import path from 'node:path'
+import { isMainThread, parentPort, workerData } from 'node:worker_threads'
+import ts from 'typescript'
+
+export const PLACES = ['answer_read', 'answer_written', 'summary_read', 'summary_written'] as const
+export type Place = (typeof PLACES)[number]
+/** By file: how often it does each, those it never does left out. */
+export type Pins = Record<string, Partial<Record<Place, number>>>
+export interface PlacesScan { places: Pins; /** The lines, by `<file> <place>`. */ lines: Record<string, number[]>; files: number }
+export const PINS = 'tests/core/org/old-text-places.json'
+
+const NAMES: ReadonlySet<string> = new Set(['answer', 'text', 'reply', 'replyWhole'])
+/** Readers of either place under another name: a call of one is a read. */
+const READERS = new Map<string, Place>([['exchangesOf', 'answer_read'], ['descriptionOf', 'summary_read']])
+
+export function oldTextPlaces(repoRoot: string): PlacesScan {
+  const out: PlacesScan = { places: {}, lines: {}, files: 0 }
+  for (const [project, under] of [['tsconfig.json', 'src/'], ['web/tsconfig.json', 'web/src/']] as const) scanProject(repoRoot, project, under, out)
+  out.places = Object.fromEntries(Object.entries(out.places).sort(([a], [b]) => (a < b ? -1 : 1)))
+  return out
+}
+
+function scanProject(repoRoot: string, project: string, under: string, out: PlacesScan): void {
+  const config = path.join(repoRoot, project), parsed = ts.parseJsonConfigFileContent(ts.readConfigFile(config, ts.sys.readFile).config, ts.sys, path.dirname(config))
+  const program = ts.createProgram({ rootNames: parsed.fileNames, options: { ...parsed.options, noEmit: true } }), checker = program.getTypeChecker()
+  /** Some member of the type `t` has every one of these fields. */
+  const has = (t: ts.Type | undefined, ...fields: string[]): boolean => {
+    if (!t) return false
+    const own = checker.getNonNullableType(t)
+    return (own.isUnion() ? own.types : [own]).some((m) => fields.every((f) => !!checker.getPropertyOfType(m, f)))
+  }
+  const isAnswer = (t: ts.Type | undefined): boolean => has(t, 'text', 'at', 'interim')
+  const isThread = (t: ts.Type | undefined): boolean => has(t, 'title', 'state') || has(t, 'replyAt') || has(t, 'replyKey')
+  /** The field `n` names was declared on a thread, in a type picked from one too. */
+  const ofThread = (n: ts.Node): boolean => !!checker.getSymbolAtLocation(n)?.declarations?.some((d) => ts.isPropertySignature(d) && !ts.isTypeLiteralNode(d.parent) && isThread(checker.getTypeAtLocation(d.parent)))
+  const isSummary = (name: string): boolean => name === 'reply' || name === 'replyWhole'
+  const isText = (n: ts.Node): boolean => !!(checker.getNonNullableType(checker.getTypeAtLocation(n)).flags & ts.TypeFlags.StringLike)
+  for (const sf of program.getSourceFiles()) {
+    const file = path.relative(repoRoot, sf.fileName).split(path.sep).join('/')
+    if (sf.isDeclarationFile || !file.startsWith(under)) continue
+    out.files++
+    const add = (place: Place, n: ts.Node): void => {
+      const of = (out.places[file] ??= {}); of[place] = (of[place] ?? 0) + 1
+      ;(out.lines[`${file} ${place}`] ??= []).push(sf.getLineAndCharacterOfPosition(n.getStart(sf)).line + 1)
+    }
+    const visit = (n: ts.Node): void => {
+      // The name first: a type is worked out only where it can count.
+      if (ts.isPropertyAccessExpression(n) && NAMES.has(n.name.text)) {
+        const name = n.name.text, written = ts.isBinaryExpression(n.parent) && n.parent.left === n && n.parent.operatorToken.kind === ts.SyntaxKind.EqualsToken
+        const on = (): ts.Type => checker.getTypeAtLocation(n.expression)
+        if (name === 'answer' && written && isAnswer(checker.getTypeAtLocation(n))) add('answer_written', n)
+        // Handed on whole, or spread: whoever gets it reads its text.
+        else if (name === 'answer' && ((ts.isCallExpression(n.parent) && n.parent.expression !== n) || ts.isSpreadAssignment(n.parent)) && isAnswer(checker.getTypeAtLocation(n))) add('answer_read', n)
+        if (name === 'text' && !written && (isAnswer(on()) || (/\banswer[?!]*$/.test(n.expression.getText(sf)) && has(on(), 'at')))) add('answer_read', n)
+        if (isSummary(name) && (isThread(on()) || ofThread(n.name)) && isText(n)) add(written ? 'summary_written' : 'summary_read', n)
+      } else if (ts.isBindingElement(n) && ts.isObjectBindingPattern(n.parent) && NAMES.has((n.propertyName ?? n.name).getText(sf))) {
+        const name = (n.propertyName ?? n.name).getText(sf), on = checker.getTypeAtLocation(n.parent)
+        if (name === 'text' && isAnswer(on)) add('answer_read', n)
+        if (isSummary(name) && isThread(on)) add('summary_read', n)
+      } else if (ts.isCallExpression(n)) {
+        const place = READERS.get(n.expression.getText(sf).split('.').pop()!)
+        if (place) add(place, n)
+      } else if (ts.isPropertyAssignment(n) || ts.isShorthandPropertyAssignment(n)) {
+        const name = n.name.getText(sf), given = ts.isPropertyAssignment(n) ? n.initializer : n.name
+        if (name === 'answer' && has(checker.getTypeAtLocation(given), 'text', 'at')) add('answer_written', n)
+        if (name === 'reply' && isThread(checker.getContextualType(n.parent as ts.Expression))) add('summary_written', n)
+      }
+      ts.forEachChild(n, visit)
+    }
+    visit(sf)
+  }
+}
+
+/** What a file does more often than it is pinned for, one line each: where, and what to use instead. */
+export function grown(is: PlacesScan, pins: Pins): string[] {
+  return Object.entries(is.places).flatMap(([file, of]) => PLACES.flatMap((p) => {
+    const n = of[p] ?? 0, had = pins[file]?.[p] ?? 0
+    return n > had ? [`${file} (line ${is.lines[`${file} ${p}`]!.join(', ')}): ${p} ${n}, pinned ${had}. ${INSTEAD[p]}`] : []
+  }))
+}
+const READ = 'Read the messages instead: requestsOf(thread) (src/core/org/thread-requests.ts), each with its id, words and status.'
+const WRITE = 'Write through patchThread or setThreadAnswers (src/core/org/threads-store.ts), which file the message.'
+const INSTEAD: Record<Place, string> = { answer_read: READ, summary_read: READ, answer_written: WRITE, summary_written: WRITE }
+
+/** One file a line, so two changes to the list meet only where they touch one file. */
+export const asText = (pins: Pins): string => `{\n${Object.entries(pins).map(([f, of]) => `  ${JSON.stringify(f)}: ${JSON.stringify(of)}`).join(',\n')}\n}\n`
+
+/** In a worker thread started for it (`workerData.oldTextPlaces`), the scan answers its parent. */
+const job = isMainThread ? null : workerData as { oldTextPlaces?: true; repoRoot?: string } | null
+if (parentPort && job?.oldTextPlaces && job.repoRoot) parentPort.postMessage(oldTextPlaces(job.repoRoot))
+else if (isMainThread && process.argv[1]?.endsWith('old-text-places-scan.ts')) {
+  const root = process.cwd(), file = path.join(root, PINS), is = oldTextPlaces(root), more = fs.existsSync(file) ? grown(is, JSON.parse(fs.readFileSync(file, 'utf8')) as Pins) : []
+  if (more.length || !process.argv.includes('--write')) { console.log(more.join('\n') || 'No file reads or writes the old places more often than pinned.'); process.exitCode = more.length ? 1 : 0 } else fs.writeFileSync(file, asText(is.places))
+}
