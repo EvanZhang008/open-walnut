@@ -41,7 +41,9 @@ function codeBlock(seed: number): string {
 }
 
 function table(seed: number): string {
-  const rows = Array.from({ length: 10 }, (_, i) => `| \`slot-${seed}-${i}\` | ${i * 7 + seed % 5} | ${i % 2 ? 'stale' : 'fresh'} | ${filler(seed * 13 + i, 8).split('.')[0]} |`)
+  // 12 rows: the page's own parts drew fewer nodes with time, and in WebKit Home settled at 17,108,
+  // under the 17,200 of his page (USER_PAGE), which it must reach with some to spare.
+  const rows = Array.from({ length: 12 }, (_, i) => `| \`slot-${seed}-${i}\` | ${i * 7 + seed % 5} | ${i % 2 ? 'stale' : 'fresh'} | ${filler(seed * 13 + i, 8).split('.')[0]} |`)
   return ['| Slot | Pages | State | Note |', '|---|---:|---|---|', ...rows].join('\n')
 }
 
