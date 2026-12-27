@@ -335,7 +335,6 @@ describe('every match of a thread message against a chat row goes through the on
     'src/core/org/reflection/context.ts toTurns': [2, 'a row\'s words into a turn for the judge'],
     'src/core/org/reflection/context.ts repliesOf': [1, 'a reply kept, or left out when it has no word for him'],
     'src/core/org/reflection/context.ts shape': [2, 'turns clipped and counted'],
-    'src/core/org/reflection/context.ts turnsAfter': [2, 'turns clipped, the reflection\'s own mail left out'],
     'src/core/org/reflection/context.ts clipped': [2, 'turns clipped'],
     'src/core/org/reflection/context.ts lastAssistantBefore': [1, 'a turn\'s text returned'],
     'src/core/org/reflection/context.ts renderTurns': [1, 'turns written out'],

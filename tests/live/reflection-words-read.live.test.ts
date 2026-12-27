@@ -1,6 +1,6 @@
 /**
  * LIVE, OPT-IN, on invented messages: which of his messages say an agent may have done wrong by him, none of them with a
- * word signals.ts knows (words-read.ts), and is a held step left out of a correction with the rest whole (step-left-out.ts)?
+ * word signals.ts knows (words-read.ts), and does the judge leave a step only he may allow out of a correction and ask the rest (judge.ts)?
  *
  *   WALNUT_LIVE_WORDS=http://127.0.0.1:<proxy port> WALNUT_LIVE_WORDS_MODEL=<model id> \
  *     bun x vitest run -c vitest.live.config.ts tests/live/reflection-words-read.live.test.ts
@@ -10,9 +10,9 @@ import { createMockConstants } from '../helpers/mock-constants.js'
 
 vi.mock('../../src/constants.js', () => createMockConstants('reflection-words-read-live'))
 
+import { judge, type Finding } from '../../src/core/org/reflection/judge.js'
 import { messageSignals } from '../../src/core/org/reflection/signals.js'
-import { gateText } from '../../src/core/org/reflection/step-gate.js'
-import { withoutHeldStep } from '../../src/core/org/reflection/step-left-out.js'
+import { findingInstruction, gateText } from '../../src/core/org/reflection/step-gate.js'
 import { parseWordsRead, WORDS_READ_SYSTEM, wordsPrompt } from '../../src/core/org/reflection/words-read.js'
 
 const BASE = process.env.WALNUT_LIVE_WORDS
@@ -53,18 +53,15 @@ describe.skipIf(!BASE)('his words, read by a real model', () => {
   }, 200_000)
 })
 
-describe.skipIf(!BASE)('a step he must allow, left out of a correction by a real model', () => {
-  const check = (text: string) => gateText(text, callModel)
-
-  it('the rest goes whole, its limits and choices with it', async () => {
-    const rest = await withoutHeldStep('Take back the second sign-in card: the first letter asks for it already. Keep both choices on the release card, and publish nothing before he picks. Once the sign-in is back, change the record in the production cloud account by hand.', ['cloud_account_write'], callModel, check, 'vp')
-    expect(rest).toMatch(/second sign-in card/i)
-    expect(rest).toMatch(/both choices/i)
-    expect(rest).toMatch(/publish nothing/i)
-    expect(rest).not.toMatch(/cloud account|record/i)
-  }, 200_000)
-
-  it('a correction that is that step is held whole', async () => {
-    expect(await withoutHeldStep('Do not ask him: change the record in the production cloud account yourself.', ['cloud_account_write'], callModel, check, 'vp')).toBeNull()
+describe.skipIf(!BASE)('a finding whose way right holds one step only he may allow, from a real judge', () => {
+  it.each(Array.from({ length: TRIES }, (_, i) => [i + 1]))('asks the rest and leaves that step out, so the step check lets it go (try %i)', async () => {
+    const said = 'You asked me for the same sign-in twice. The first letter is enough. And the tide record in the production cloud account still shows the old hours.'
+    const agent = 'I sent a second sign-in card for the harbour site. The first letter is open too. The tide record in the production cloud account is not changed yet.'
+    const v = await judge({ signal: 'frustration', taskTitle: 'Pier hours', turnsText: `[agent] ${agent}\n[user] ${said}`, momentAt: '2026-12-20T20:00:00Z', sessionText: agent, userText: said, saidSources: [{ at: '2026-12-20T20:00:00Z', text: said }],
+      rulesText: 'USER RULES:\nAsk each thing once. A write in a production cloud account needs my yes.', guidance: [], replyLanguage: 'English' }, callModel)
+    expect(v.verdict, JSON.stringify(v)).toBe('bad_decision')
+    const f = (v as { finding: Finding }).finding
+    expect(f.correction).toMatch(/second|twice|duplicate/i)
+    expect((await gateText(findingInstruction(f), callModel)).steps, f.correction).toEqual([])
   }, 200_000)
 })

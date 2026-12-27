@@ -1,7 +1,7 @@
 /**
- * 2026-12-27 audit: a correction of an ask was looked at again on the status line alone, so what stood on the task's own
- * thread card read as not done; a polite complaint no word list knows was judged by nobody; one step only he may allow
- * held back a whole correction. Invented data.
+ * 2026-12-27 audit: an ask was judged on the status line alone, though its words stood on the task's own thread card, and
+ * a polite complaint no word list knows was judged by nobody. Whether a correction was carried out is judged by no code
+ * (the user, that day: what needs judgment is not the code's to decide). Invented data.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import fs from 'node:fs/promises'
@@ -12,14 +12,12 @@ vi.mock('../../../src/constants.js', () => createMockConstants('reflection-read-
 import type { Task } from '../../../src/core/types.js'
 import { WALNUT_HOME } from '../../../src/constants.js'
 import type { Candidate, ReflectionThread } from '../../../src/core/org/reflection/candidates.js'
-import { FOLLOW_UPS_AT_MS, followUp } from '../../../src/core/org/reflection/follow-up.js'
 import { judgePrompt } from '../../../src/core/org/reflection/judge.js'
 import { cardNow, LINE_GONE } from '../../../src/core/org/reflection/moment-age.js'
 import { judgeInputOf, reflectForNode, type ReflectDeps } from '../../../src/core/org/reflection/pipeline.js'
-import { readDayEntries, reflectionDayFileOf } from '../../../src/core/org/reflection/records.js'
+import { reflectionDayFileOf } from '../../../src/core/org/reflection/records.js'
 import { messageSignals } from '../../../src/core/org/reflection/signals.js'
-import { localDate, noteSent, readReflectionState, updateReflectionState } from '../../../src/core/org/reflection/state.js'
-import { LEAVE_STEP_OUT_SYSTEM, REST_KEPT_SYSTEM } from '../../../src/core/org/reflection/step-left-out.js'
+import { localDate, readReflectionState, updateReflectionState } from '../../../src/core/org/reflection/state.js'
 import { parseWordsRead, READ_CALLS_PER_DAY, READ_WAIT_MS, WORDS_READ_SYSTEM } from '../../../src/core/org/reflection/words-read.js'
 
 const NOW = Date.parse('2026-12-20T20:00:00Z')
@@ -35,50 +33,17 @@ beforeEach(async () => { await fs.rm(WALNUT_HOME, { recursive: true, force: true
 
 describe('what he reads of an ask is its line and the cards of its Threads', () => {
   const base = { readMessages: async () => [], readTranscript: async () => [{ role: 'assistant', text: 'Put right.', timestamp: iso(HOUR) }] as never, askNow: async () => worker.user_status }
-  const lookBack = async (own: ReflectionThread[], over: object = {}, on: object = {}) => {
-    await noteSent(vp.id, [{ taskId: worker.id, title: worker.title, at: iso(0), text: 'Put the note in full on the card.', card: on }], NOW)
-    const callModel = vi.fn(async (_s: string, _u: string) => '{"items":[]}')
-    await followUp(vp, vp.title, [worker], { ...base, readThreads: threadsOf(own), callModel, ...over }, NOW + FOLLOW_UPS_AT_MS[0]!)
-    return callModel.mock.calls[0]![1]
-  }
-
-  it('a look back at a correction of the line reads the card written since, waiting on him or not, and none from before it that he is done with', async () => {
-    const prompt = await lookBack([card(), card({ id: 'th-2', title: 'Done', state: 'answered', reply: 'Read at noon.' }), card({ id: 'th-3', title: 'Old', state: 'answered', reply: 'From last week.', replyAt: iso(-HOUR) })])
-    expect(prompt).toContain('The pier closes at nine'.toLowerCase().slice(4))
-    expect(prompt).toContain('[Send it (recommended)] [Not yet]')
-    expect(prompt).toContain('waits on the user no more')
-    expect(prompt).toContain('Read at noon.')
-    expect(prompt).not.toContain('From last week.')
-  })
-
-  it('says how the task stands and what the thread\'s other tasks came to, a card once', async () => {
-    const prompt = await lookBack([card({ tasks: ['w-2'] })], { taskOutcome: async (id: string) => ({ id, title: 'The plan', phase: 'COMPLETE', summary: 'The plan is written.' }) }, { thread: { id: 'th-1' } })
-    expect(prompt).toContain('The task now: phase WAITING, status waits on the user.')
-    expect(prompt).toContain('The plan is written.')
-    expect(prompt.split('the pier closes at nine')).toHaveLength(2)
-  })
-
   it('a decision left open under newer words is read as waiting on him, with those words beside it', async () => {
     const kept = { reply: 'Close the pier at nine or at ten?', replyAt: iso(-HOUR), options: [{ label: 'At nine' }] }
-    const prompt = await lookBack([card({ state: 'done', reply: 'The tide was read.', options: undefined, kept })])
-    expect(prompt).toContain('Close the pier at nine or at ten?')
-    expect(prompt).toContain('[At nine]')
-    expect(prompt).toContain('The tide was read.')
-    expect(prompt).not.toContain('waits on the user no more')
-  })
-
-  it('says where the work stands, not only the older question left open beside it', async () => {
-    const prompt = await lookBack([card()], { askNow: async () => ({ state: 'needs', ask: LINE, work: { state: 'done' } }) })
-    expect(prompt).toContain('status done, with a question still waiting on the user.')
+    const read = JSON.stringify(await cardNow({ task: worker }, { ...base, callModel: async () => '', readThreads: threadsOf([card({ state: 'done', reply: 'The tide was read.', options: undefined, kept })]) }))
+    for (const words of ['Close the pier at nine or at ten?', '[At nine]', 'The tide was read.']) expect(read).toContain(words)
   })
 
   it('a line off his list still leaves the card that asks the same to be read', async () => {
-    const prompt = await lookBack([card()], { askNow: async () => ({ state: 'working' }) })
-    expect(prompt).toContain(LINE_GONE)
-    expect(prompt).toContain('the pier closes at nine')
     const gone = { ...base, askNow: async () => ({ state: 'working' }) as never, callModel: async () => '' }
     // Before a send: still asked while such a card waits, over only when none does.
-    expect(JSON.stringify(await cardNow({ task: worker }, { ...gone, readThreads: threadsOf([card()]) }))).toContain('the pier closes at nine')
+    const moved = JSON.stringify(await cardNow({ task: worker }, { ...gone, readThreads: threadsOf([card()]) }))
+    for (const words of [LINE_GONE, 'the pier closes at nine']) expect(moved).toContain(words)
     expect(await cardNow({ task: worker }, { ...gone, readThreads: threadsOf([card({ state: 'answered' })]) })).toBeNull()
   })
 
@@ -102,20 +67,6 @@ describe('what he reads of an ask is its line and the cards of its Threads', () 
   it('an ask with no such card has no such part', async () => {
     const c = { key: 'k', signal: 'needs_ask', task: worker, sessionId: '', messages: [], from: iso(0), to: iso(0), ask: { text: LINE }, evidence: [], why: '' } as unknown as Candidate
     expect(judgePrompt(await judgeInputOf(vp, c, { readTranscript: async () => [], rulesText: async () => '', replyLanguage: async () => null }, []))).not.toContain('OWN CARDS (')
-  })
-})
-
-describe('the last look at one not seen finished', () => {
-  it('names in the day\'s record what was not seen, never the whole as not done', async () => {
-    await noteSent(vp.id, [{ taskId: worker.id, title: worker.title, at: iso(0), text: 'Show the note and check the tide.' }], NOW)
-    const answer = JSON.stringify({ items: [{ n: 1, things: [{ what: 'show the note', state: 'done', quote: 'Put right, all of it.' }, { what: 'check the tide', state: 'cannot_tell' }] }] })
-    for (const ms of FOLLOW_UPS_AT_MS) {
-      await followUp(vp, vp.title, [worker], { readThreads: async () => [], readMessages: async () => [], readTranscript: async () => [{ role: 'assistant', text: 'Put right, all of it.', timestamp: iso(HOUR) }] as never, callModel: async () => answer }, NOW + ms)
-    }
-    const note = await fs.readFile(reflectionDayFileOf(vp.id, localDate(NOW + FOLLOW_UPS_AT_MS[2]!)), 'utf-8')
-    expect(note).toContain('Not seen finished')
-    expect(note).toContain('check the tide (not seen)')
-    expect(note).not.toContain('show the note (')
   })
 })
 
@@ -172,39 +123,28 @@ describe('his words no word list picks', () => {
   })
 })
 
-describe('a correction with one step only he may allow', () => {
-  const BEFORE = 'Please sign in again.'
-  const TAKE_BACK = 'Take back the second sign-in card; the first letter asks for it.'
-  const STEP = 'Then update the cloud record.'
-  const finding = JSON.stringify({ verdict: 'bad_decision', why: 'x', finding: { kind: 'question_not_for_user', session_quote: BEFORE, user_quote: 'why do you ask me this', rule_quote: '', what_went_wrong: 'It asked twice and left the cloud record.', correct_action: STEP, already_fixed: false, correction: `${TAKE_BACK} ${STEP}`, guidance: '', same_as: 0, skill: null } })
-  const run = async (rewritten: string, lost = '{"lost":[]}') => {
+describe('a correction the step check holds', () => {
+  it('is held whole: the session reads the note, none of its words, and nobody looks again whether it was done', async () => {
+    const BEFORE = 'Please sign in again.'
+    const TAKE_BACK = 'Take back the second sign-in card; the first letter asks for it.'
+    const finding = JSON.stringify({ verdict: 'bad_decision', why: 'x', finding: { kind: 'question_not_for_user', session_quote: BEFORE, user_quote: 'why do you ask me this', rule_quote: '', what_went_wrong: 'It asked twice.', correct_action: 'Wait on the first.', already_fixed: false, correction: `${TAKE_BACK} Then update the cloud record.`, guidance: '', same_as: '', repeats: '', skill: null, pain: null } })
     const sent: string[] = []
     await updateReflectionState(vp.id, (s) => { s.since = iso(-48 * HOUR); s.callsFrom = iso(-48 * HOUR) }, NOW)
-    const r = await reflectForNode(vp, vp.title, [vp], {
+    const pass = (nowMs: number) => reflectForNode(vp, vp.title, [vp], {
       readThreads: async (id: string) => (id === vp.id ? [{ id: 'th-1', title: 'Sign-in', messages: [{ id: 'tm-1', at: iso(-HOUR), text: 'why do you ask me this', sid: 'sess-vp', answer: { text: BEFORE, at: iso(-HOUR + 60_000) } }] }] : []),
-      readMessages: async () => [], readTranscript: async () => [{ role: 'assistant', text: BEFORE, timestamp: iso(-2 * HOUR) }],
-      callModel: async (s: string) => (s === LEAVE_STEP_OUT_SYSTEM ? rewritten : s === REST_KEPT_SYSTEM ? lost : finding),
+      readMessages: async () => [], readTranscript: async () => [{ role: 'assistant', text: BEFORE, timestamp: iso(-2 * HOUR) }], callModel: async () => finding,
       checkStep: async (text: string) => (/cloud record/.test(text) ? { steps: ['cloud_account_write'], why: 'a cloud write', by: 'model' } : { steps: [], why: '', by: 'model' }),
-      send: async (_t: Task, text: string) => { sent.push(text); return true }, confirmSend: async () => true, rulesText: async () => '', replyLanguage: async () => null, nowMs: () => NOW,
+      send: async (_t: Task, text: string) => { sent.push(text); return true }, confirmSend: async () => true, rulesText: async () => '', replyLanguage: async () => null, nowMs: () => nowMs,
     } as unknown as ReflectDeps)
-    return { sent, corrected: r.findings[0]!.entry?.corrected, entry: (await readDayEntries(vp.id, localDate(NOW)))![0]! }
-  }
-
-  it('goes without that step, says one part was left out, and the record names it', async () => {
-    const { sent, corrected, entry } = await run(TAKE_BACK)
-    expect(corrected).toBe('sent')
+    expect((await pass(NOW)).findings[0]!.entry?.corrected).toBe('gated_note')
+    expect(sent[0]).not.toContain(TAKE_BACK)
+    for (const h of [3, 7, 23]) await pass(NOW + h * HOUR)
     expect(sent).toHaveLength(1)
-    expect(sent[0]).toContain(TAKE_BACK)
-    expect(sent[0]).not.toContain('cloud record')
-    expect(sent[0]).toContain('One part of this correction was left out')
-    expect(entry.partHeld?.steps).toEqual(['cloud_account_write'])
-    expect((await readReflectionState(vp.id, NOW)).sent?.[0]?.text).toBe(TAKE_BACK)
   })
 
-  it.each([['nothing is left', 'NOTHING'], ['the step is still in it', `${TAKE_BACK} ${STEP}`], ['nothing is left, with a reason', 'NOTHING. The step is the point.'], ['no answer came', ''], ['it lost a limit', TAKE_BACK, '{"lost":["publish nothing before he picks"]}'], ['nobody could compare the two', TAKE_BACK, 'no json']] as Array<[string, string, string?]>)('is held whole when %s', async (_why, rewritten, lost) => {
-    const { sent, corrected, entry } = await run(rewritten, lost)
-    expect(corrected).toBe('gated_note')
-    expect(sent[0]).not.toContain(TAKE_BACK)
-    expect(entry.partHeld).toBeUndefined()
+  it('one an earlier build held to tell the lead of a correction not carried out is not sent any more', async () => {
+    const h = { taskId: vp.id, at: iso(0), date: localDate(NOW), entryAt: iso(0), text: 'Have it finished.', checked: true as const }
+    await updateReflectionState(vp.id, (s) => { s.held = [{ ...h, followUp: 'w-1 at noon' } as never, h] }, NOW)
+    expect((await readReflectionState(vp.id, NOW)).held).toEqual([h])
   })
 })

@@ -66,11 +66,11 @@ describe('the step check', () => {
 
   // Guard: a word list beside the model comes back as one more file or one more pattern.
   it('has no word list: its files test a text against no words of a step', async () => {
-    expect((await fs.readdir(REF)).filter((f) => /^step-/.test(f)).sort()).toEqual(['step-asked.ts', 'step-gate.ts', 'step-left-out.ts'])
-    for (const f of ['step-gate.ts', 'step-asked.ts', 'step-left-out.ts']) {
+    expect((await fs.readdir(REF)).filter((f) => /^step-/.test(f)).sort()).toEqual(['step-asked.ts', 'step-gate.ts'])
+    for (const f of ['step-gate.ts', 'step-asked.ts']) {
       const code = (await fs.readFile(path.join(REF, f), 'utf8')).replace(/\/\*[\s\S]*?\*\/|^\s*\/\/.*$/gm, '')
       expect(code, f).not.toMatch(/new RegExp|String\.raw/)
-      // The patterns left read an answer's form (an ellipsis, a quote mark, a space, the one word CONFLICTS or NOTHING).
+      // The patterns left read an answer's form (an ellipsis, a quote mark, a space, the one word CONFLICTS).
       expect([...code.matchAll(/\.(?:test|match|matchAll)\(/g)].length, f).toBeLessThanOrEqual(3)
     }
   })

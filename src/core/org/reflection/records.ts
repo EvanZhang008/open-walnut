@@ -354,7 +354,7 @@ export interface DayEntry {
    * fixed note instead, and its lesson was not written.
    */
   gated?: { steps: string[]; why: string; by: 'words' | 'model' | 'failed' };
-  /** The correction went without the step the check held (step-left-out.ts); before 12-23, only what went wrong or "the right way" was held. */
+  /** In records of before 2026-12-28 only: the correction went without a part the check held. */
   partHeld?: { steps: string[]; why: string; by: 'words' | 'model' | 'failed' };
   /** Steps the check let through because a rule of his own (quoted) tells agents to take them. */
   settledBy?: Array<{ step: string; rule: string }>;

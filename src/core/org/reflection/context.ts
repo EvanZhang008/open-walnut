@@ -77,14 +77,6 @@ async function rowsBack(sessionId: string, before: string, read: ReadTranscript,
   return rows;
 }
 
-/** What came in a session after a time: its first replies (the one right after most often did it) and its newest, and the newest mail. */
-export async function turnsAfter(sessionId: string, afterAt: string, nowMs: number, read: ReadTranscript = readTranscriptDefault): Promise<TurnText[]> {
-  const turns = repliesOf(toTurns(await rowsBack(sessionId, new Date(nowMs + 1000).toISOString(), read, (_r, oldest) => oldest <= afterAt))).filter((t) => t.at > afterAt);
-  const own = turns.filter((t) => t.role === 'assistant');
-  const mail = turns.filter((t) => t.role === 'agent' && !REFLECTION_MAIL_RE.test(t.text.slice(0, 400))).slice(-3);
-  return [...(own.length > 9 ? [...own.slice(0, 4), ...own.slice(-5)] : own), ...mail].sort((a, b) => a.at.localeCompare(b.at)).map((t) => ({ ...t, text: clip(t.text, LATER_TEXT_MAX) }));
-}
-
 /**
  * The replies as he reads them: of the texts a session writes one after another while it works ("I look at the
  * thread first"), the last is the reply, the ones before it only count as work; a reply with no word for him (the

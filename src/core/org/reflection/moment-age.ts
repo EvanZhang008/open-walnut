@@ -147,7 +147,7 @@ const LETTERS_MAX = 2;
  * on him no more (answered, closed, moved off Needs you). 2026-11-26 audit: 6 of 7 wrong "not done"
  * findings said a card lacked buttons, a link or a draft that the card, or the letter it named, had.
  */
-export async function cardNow(c: Pick<Candidate, 'task'> & { thread?: { id: string } }, deps: HandledDeps, withOwn = true): Promise<TurnText[] | null | 'unknown'> {
+export async function cardNow(c: Pick<Candidate, 'task' | 'thread'>, deps: HandledDeps): Promise<TurnText[] | null | 'unknown'> {
   let text: string | null;
   if (c.thread) {
     const th = (await deps.readThreads(c.task.id).catch(() => [])).find((t) => t.id === c.thread!.id);
@@ -161,7 +161,7 @@ export async function cardNow(c: Pick<Candidate, 'task'> & { thread?: { id: stri
   }
   // The status line is one place he reads an ask, a card of the task's own Threads the other: an ask moved there is
   // still asked, though the line asks nothing (review of the 2026-12-27 change).
-  const own = c.thread || !withOwn ? [] : await ownCardsOf(c.task.id, deps.readThreads);
+  const own = c.thread ? [] : await ownCardsOf(c.task.id, deps.readThreads);
   if (text === null && !own.length) return null;
   const out: TurnText[] = [{ role: 'agent', at: 'now', text: text === null ? LINE_GONE : `The card as he reads it now:\n${clip(text, 3000)}` }];
   for (const id of [...new Set(text?.match(LETTER_RE) ?? [])].slice(0, LETTERS_MAX)) {

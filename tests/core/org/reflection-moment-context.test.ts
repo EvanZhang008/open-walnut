@@ -10,7 +10,7 @@ vi.mock('../../../src/constants.js', () => createMockConstants('reflection-momen
 
 import type { Task } from '../../../src/core/types.js'
 import { WALNUT_HOME } from '../../../src/constants.js'
-import { turnsAfter, turnsAround, turnsSince } from '../../../src/core/org/reflection/context.js'
+import { turnsAround, turnsSince } from '../../../src/core/org/reflection/context.js'
 import { messagesFromAsks, threadsFromRecords } from '../../../src/core/org/reflection/inputs.js'
 import { reflectForNode } from '../../../src/core/org/reflection/pipeline.js'
 import { updateReflectionState } from '../../../src/core/org/reflection/state.js'
@@ -65,13 +65,6 @@ describe('a turn a background job woke', () => {
       { role: 'user', text: 'Why is it empty?', timestamp: iso(40), sentBy: 'person' },
     ]
     expect((await turnsAround('s', iso(40), iso(40), paged(rows))).map((t) => t.text)).toEqual(['I took the old times off and put it live.', 'The tests are green.', 'Why is it empty?'])
-  })
-  it('after a correction the first replies are kept beside the newest, however many came', async () => {
-    const rows: Row[] = Array.from({ length: 120 }, (_, i) => ({ role: i % 2 ? 'assistant' : 'user', text: i === 1 ? 'The times are off the page.' : `Other matter ${i}.`, timestamp: new Date(NOW - 100 * 60_000 + i * 30_000).toISOString(), ...(i % 2 ? {} : { sentBy: 'person' }) }))
-    const later = (await turnsAfter('s', iso(101), NOW, paged(rows))).map((t) => t.text)
-    expect(later[0]).toBe('The times are off the page.')
-    expect(later).toContain('Other matter 119.')
-    expect(later).toHaveLength(9)
   })
 })
 
