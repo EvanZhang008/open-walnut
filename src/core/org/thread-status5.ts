@@ -95,6 +95,12 @@ export interface Status5 {
    * in `boxes`, never "acknowledged": a page or a phone from before reads a missing one as still waiting.
    */
   unanswered?: string[];
+  /**
+   * The words of the node here that no message of the list holds (an older version stored them so), by where his Acknowledge
+   * names them (`ack_answers`): his message's id, `opener` or `description`. Each with its own status, which its box's word does
+   * not tell: a box says "read" for a reply in it too. Absent when every word is a message, so on nearly every thread (unrecordedWords).
+   */
+  unrecorded?: Record<string, MessageStatus5>;
 }
 
 /** A question that waits no more: he answered it (`replied`: a choice, his words), or it was taken back or replaced with no answer of his (`history`). */
@@ -119,6 +125,7 @@ export type BoxStatus5 = MessageStatus5;
 /** A box as it is worked out: `works`, he waits for an answer the node is at work on, is served as no word. */
 type Drawn5 = BoxStatus5 | 'works';
 export const OPENER_KEY = 'opener';
+const SUMMARY_KEY = 'description';
 
 type HeldChoices = HeldMark & { options?: ReadonlyArray<unknown> };
 /** A thread's choices as this rule reads them: its own options, or those of the letter or the Board choice it holds. */
@@ -383,12 +390,33 @@ export function statusItemsOf(t: Status5Thread, { boxes: withBoxes = true }: { b
   }
   // A summary no reply records has no act to go by: the old marks say whether he read it, as its box on the card does.
   const summary = unreadUnrecorded(t, requests);
-  if (summary) out.push({ item: { author: 'node', kind: 'update' }, boxes: ['description'] });
+  if (summary) out.push({ item: { author: 'node', kind: 'update' }, boxes: [SUMMARY_KEY] });
   // So has a first post or an answer kept as words alone; one the summary says is that message.
   for (const u of unrecordedOf(t)) if (!u.read && !(summary && saysSummary(t, u.text))) out.push({ item: { author: 'node', kind: 'update' }, boxes: [u.under] });
   return out;
 }
 
+/** `text` is a message of the list to the letter: so is nearly every summary, and this tells it without reading the thread's Requests. */
+const isMessage = (t: Status5Thread, text: string | undefined): boolean => !text?.trim() || [t.opener, ...t.messages].some((m) => { const said: unknown = (m as { replies?: unknown } | undefined)?.replies; return Array.isArray(said) && said.some((r: { text?: unknown }) => r?.text === text); });
+/**
+ * Status5.unrecorded: a first post or an answer kept as words alone (thread-unrecorded.ts) and a summary no message says, read or
+ * not, by the rule statusItemsOf counts the unread ones by. One text is one entry: the summary's, unless only the other is unread.
+ * A read summary under a standing question is not told: such words are that question's. `unread`: statusItemsOf counts the summary
+ * unread. Undefined: there are none. Pure.
+ */
+function unrecordedWords(t: Status5Thread, unread: boolean): Record<string, MessageStatus5> | undefined {
+  const alone = unrecordedOf(t), out: Record<string, MessageStatus5> = {};
+  for (const u of alone) out[u.under] = u.read ? 'acknowledged' : 'read';
+  // His own words, as how he answered a letter, are none of the node's.
+  if (unread || (t.reply_by !== 'human' && t.state !== 'needs' && !isMessage(t, t.reply) && summaryUnsaid(t))) {
+    const same = alone.filter((u) => saysSummary(t, u.text));
+    if (unread || same.every((u) => u.read)) {
+      for (const u of same) delete out[u.under];
+      out[SUMMARY_KEY] = unread ? 'read' : 'acknowledged';
+    }
+  }
+  return Object.keys(out).length ? out : undefined;
+}
 /**
  * The open thread's summary says words none of its replies says, and he has not read it. No write makes one since 2026-12-26
  * (thread-requests-write.ts summariesSaid); those of before get their reply by the step `summary_reply` (thread-summary-said.ts).
@@ -539,7 +567,8 @@ export function status5Of(t: Status5Thread, now: number, children: readonly Thre
   // One whose box says a word of the node's has that word for its answer; words that say they answer none are none, for a question that needs its own.
   const { own } = answerStands(t);
   const unanswered = (waits.size ? t.messages.map((m) => m.id) : []).filter((b) => waits.has(b) && ((boxes[b] !== 'read' && boxes[b] !== 'decide') || (own(b) && !told.has(b))));
-  return { thread: s, messages, boxes, ...(Object.keys(over).length ? { ended: over } : {}), ...(unanswered.length ? { unanswered } : {}) };
+  const unrecorded = pointer ? undefined : unrecordedWords(t, items.some((x) => x.boxes?.includes(SUMMARY_KEY)));
+  return { thread: s, messages, boxes, ...(unrecorded ? { unrecorded } : {}), ...(Object.keys(over).length ? { ended: over } : {}), ...(unanswered.length ? { unanswered } : {}) };
 }
 
 /** The thread's status alone, the one status5Of gives it, without the boxes: every list and count asks it of every thread. Pure. */

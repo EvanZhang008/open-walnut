@@ -159,7 +159,8 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
     })
     await put(...cards)
     const NOW = Date.parse(at(600))
-    const words = async () => Object.fromEntries((await readThreads(N)).threads.map((t) => { const { messages, boxes, ...rest } = status5Of(t as never, NOW); const { description: _d, ...drawn } = boxes; const { unanswered: _u, ...status } = rest; return [t.id, { status, drawn, messages, waits: unansweredOf(t as never) }] }))
+    // The summary's own word in the boxes and among the words no message holds goes with its message.
+    const words = async () => Object.fromEntries((await readThreads(N)).threads.map((t) => { const { messages, boxes, ...rest } = status5Of(t as never, NOW); const { description: _d, ...drawn } = boxes; const { unanswered: _u, unrecorded: _alone, ...status } = rest; return [t.id, { status, drawn, messages, waits: unansweredOf(t as never) }] }))
     const before = await words(), { wrote } = await run(), after = await words()
     expect([wrote.summaries!.put.count > 60, wrote.summaries!.left.count]).toEqual([true, 0])
     expect(Object.values(before).filter((x) => x.waits.length).length).toBeGreaterThan(20)

@@ -108,7 +108,7 @@ const LISTED: Readonly<Record<string, readonly [number, Asks]>> = {
   'src/core/org/thread-requests.ts': [4, 'judge'],
   'src/core/org/thread-return.ts': [4, 'move'],
   'src/core/org/thread-settle.ts': [2, 'judge'],
-  'src/core/org/thread-status5.ts': [5, 'judge'],
+  'src/core/org/thread-status5.ts': [6, 'judge'],
   'src/core/org/thread-subject-pairs.ts': [3, 'own'],
   'src/core/org/thread-supersede.ts': [2, 'judge'],
   'src/core/org/thread-sweep.ts': [1, 'words'],

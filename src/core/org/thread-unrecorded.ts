@@ -9,14 +9,16 @@
  * statusItemsOf, web request-each.ts). Pure.
  */
 import { FIRST_ROUND, hisOwnAct, isTold, oldAnswerSays, postAsk, requestsOf, validReplies, type RequestThread, type ThreadReply } from './thread-requests.js';
-import { says, standsIn } from './thread-text-stands.js';
+import { CUT_MIN, norm, says, standsIn } from './thread-text-stands.js';
 import { isOpenerCopy } from './thread-message-fields.js';
 import { holdsLines, newestWords } from './thread-one-wording.js';
 import { exchangesOf, hisOpener, keptReading } from './thread-view.js';
 
 /** `under`: his message's id, or 'opener': what a press on it names, with its own time. `newer`: read, for the agent said a later reply of its Request takes the place of what came before it. */
 export interface Unrecorded { under: string; at: string; text: string; read: boolean; newer?: true }
-type Slot = { text: string; at: string; interim?: boolean };
+type Slot = { text: string; at: string; interim?: boolean; clipped?: boolean };
+/** What is left of an answer a read cut short (`answer_max`), enough of it to know the reply it is the beginning of. */
+const headOf = (s: Slot): string | undefined => { const head = s.clipped ? norm(s.text).replace(/\u2026$/, '').trimEnd() : ''; return head.length >= CUT_MIN ? head : undefined; };
 
 const READING = {
   of: (stored: RequestThread): readonly Unrecorded[] => {
@@ -36,6 +38,8 @@ const READING = {
     return slots.flatMap(({ under, slot }): Unrecorded[] => {
       // Said whole by a reply, or the one text of the two is drawn there (thread-one-wording.ts): that reply is its record. Never one that only says a sentence of it ("Done." before a bill to pay).
       if (said.some((r) => standsIn(slot.text, r.text) || says(slot.text, r.text) || (r.at === slot.at && (standsIn(r.text, slot.text) || holdsLines(slot.text, r.text))))) return [];
+      const head = headOf(slot);
+      if (head && said.some((r) => norm(r.text).includes(head))) return [];
       const x = exchanges.find((e) => (under === 'opener' ? !!e.opener : e.messages.some((m) => m.id === under)));
       const since = (requests.find((v) => (under === 'opener' ? !v.messageIds.length : v.messageIds.includes(under)))?.replies ?? []).filter((r) => r.at >= slot.at);
       const read = !!x?.known || (under !== 'opener' && isTold(oldAnswerSays(slot))) || since.some((r) => hisOwnAct(r.acted?.how) && !r.acted!.there);
