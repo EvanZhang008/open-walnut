@@ -15,7 +15,8 @@ import { sameEnd, twoTurns } from './one-reply.js';
 import { splitEarlier } from './thread-reply-view.js';
 import { norm, standsIn } from './thread-text-stands.js';
 import { statusItemsOf, type Status5Thread } from './thread-status5.js';
-import { ACK_REPLIES_MAX, actedOn, isTold, replyBox, replyOfBox, requestsOf, type RequestThread, type ThreadReply } from './thread-requests.js';
+import { unrecordedOf } from './thread-unrecorded.js';
+import { ACK_REPLIES_MAX, actedOn, answerReply, FIRST_ROUND, isTold, replyBox, replyOfBox, requestsOf, type RequestThread, type ThreadReply } from './thread-requests.js';
 
 export interface PressedReply { req: number; node?: string; name: string }
 /** Why a name of a press is not read: `too_many`, past what one press reads (the next press reads on); the last two for a session's alone (`barred`). */
@@ -79,6 +80,10 @@ export function pressedReplies<M extends ViewMessage>(t: ViewThread<M> & { id?: 
     if (oldReads && (!there.length || (!!s.at && there.some(isSlot)))) continue;
     const may = there.filter((x) => !barred(x.r) && !(oldReads && isSlot(x)));
     add(may);
+    // The box he pressed on held its words with no reply of their own too: read by their own time, as the rest of it is. They were left
+    // unread and named by nobody, and stood on his card as one more message once the press filed them (thread-unrecorded-write.ts, 2026-12-27).
+    const bare = may.length && s.at && !oldReads ? unrecordedOf(t as unknown as RequestThread).find((u) => u.under === s.id && !u.read && u.at < s.at!) : undefined;
+    if (bare && !barred(answerReply(bare, FIRST_ROUND, false)) && (own ? Object.keys(reads.node({ id: s.id, at: bare.at }).read).length > 0 : reads.answer(s.id, bare.at).ok)) answers.push({ id: s.id, at: bare.at });
     if (oldReads || may.length) continue;
     const said = 'read' in old ? old.refused[0] : old.ok ? undefined : old;
     // Nothing unread there by either record, whatever time he names: read already, never changed since.

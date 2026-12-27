@@ -16,6 +16,7 @@ import * as store from '../../../src/core/org/threads-store.js'
 import { ACK_ANSWERS_MAX, ackAnswerOn, ackAnswersOn, parseAckAnswers } from '../../../src/core/org/thread-answer-ack.js'
 import { cardsWorkedOut, exchangesWorkedOut, type ViewMessage, type ViewThread } from '../../../src/core/org/thread-view.js'
 import { ACK_REPLIES_MAX, parseAckReplies, requestsOf } from '../../../src/core/org/thread-requests.js'
+import { unrecordedOf } from '../../../src/core/org/thread-unrecorded.js'
 import { setThreadsRequests } from '../../../src/core/org/thread-requests-switch.js'
 import { updateConfig } from '../../../src/core/config-manager.js'
 
@@ -84,6 +85,21 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     expect(pressed.ackUndo).toHaveLength(1)
     await store.patchThread(NODE, id, { unack: { at: rec.at, boxes: [...rec.boxes] } }, 'human')
     expect(await unread(id)).toBe(MANY)
+  })
+
+  // 2026-12-27: the box's replies were read, and the answer kept on his message with no reply of its own was left unread, named by nobody.
+  it('a press on his message as of a later time reads the answer kept there with no reply of its own too, once, and its Undo brings it back', async () => {
+    const id = await manyAnswered(1), t = await read(id), m = t.messages[0]!
+    const row = (n: number) => ({ id: `rp-0000000000a${n}`, n, name: `A${n}`, kind: 'answer', text: `Row ${n} is dug.`, at: ago(150), filedAt: ago(150), from: 'summary', placed: true })
+    await store.writeThreadsFor(NODE, (cur) => ({ file: { ...cur, threads: [{ ...t, messages: [{ ...m, replies: [row(1), row(2)] }] }] as never }, out: null }))
+    const asksHim = async () => { const now = await read(id); return [...requestsOf(now).flatMap((r) => r.replies).filter((r) => !r.acted), ...unrecordedOf(now as never).filter((u) => !u.read)].map((x) => x.text).sort() }
+    const all = [m.answer!.text, 'Row 1 is dug.', 'Row 2 is dug.']
+    expect(await asksHim()).toEqual(all)
+    const pressed = await store.patchThread(NODE, id, { ack_answers: [{ id: m.id, at: ago(1) }] }, 'human')
+    expect(await asksHim()).toEqual([])
+    const rec = pressed.ackUndo!.at(-1)!
+    await store.patchThread(NODE, id, { unack: { at: rec.at, boxes: [...rec.boxes] } }, 'human')
+    expect(await asksHim()).toEqual(all)
   })
 
   // 2026-12-26 review: the store cut a press at so many replies and said nothing of the rest.
