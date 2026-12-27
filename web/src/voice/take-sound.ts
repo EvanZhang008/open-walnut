@@ -46,9 +46,14 @@ export class TakeSound {
     return this.found;
   }
 
-  /** A new take: what the last one held is forgotten, the room's floor is kept. */
-  begin(): void {
+  /**
+   * A new take: what the last one held is forgotten, the room's floor is kept. `room`: another measure of
+   * the same microphone, whose floor is taken when it knows one (a recording that begins beside a take
+   * starts with the room that take learned, not with whatever sounds first).
+   */
+  begin(room?: TakeSound): void {
     this.run = 0;
     this.found = false;
+    if (room && room.floor !== null) this.floor = room.floor;
   }
 }

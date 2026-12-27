@@ -671,7 +671,7 @@ export function useVoiceConversation(
         })();
         // The engine reads the take from here on. Someone who talks on meanwhile is recorded (the mic handed the
         // take over above, before the first wait): the next take begins with it. Not after a tap that meant to pause.
-        if (!stateRef.current?.pauseIfEmpty) { mic?.standby(); standbySoundRef.current.begin(); standbyQuietRef.current = null; standbySinceRef.current = performance.now(); }
+        if (!stateRef.current?.pauseIfEmpty) { mic?.standby(); standbySoundRef.current.begin(takeSoundRef.current); standbyQuietRef.current = null; standbySinceRef.current = performance.now(); }
         return;
       }
       case 'hear-again': {

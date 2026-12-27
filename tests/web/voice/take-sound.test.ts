@@ -70,4 +70,18 @@ describe('a take may hold words', () => {
     feed(take, 0.004, 10_000)
     expect(take.sound).toBe(false)
   })
+
+  it('a measure that begins beside another starts with the room that one learned', () => {
+    const take = new TakeSound()
+    for (let i = 0; i < 20; i++) take.push(0.0004)
+    // Alone, a steady soft voice from the first sample on is taken for the room.
+    const alone = new TakeSound()
+    alone.begin()
+    for (let i = 0; i < 10; i++) alone.push(0.0028)
+    expect(alone.sound).toBe(false)
+    const beside = new TakeSound()
+    beside.begin(take)
+    for (let i = 0; i < 10; i++) beside.push(0.0028)
+    expect(beside.sound).toBe(true)
+  })
 })
