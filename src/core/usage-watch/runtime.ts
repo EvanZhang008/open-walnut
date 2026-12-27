@@ -163,7 +163,7 @@ let rejudged = false
 /**
  * Once a server start: watches that ended Unknown in the last week, or passed with a target of no use,
  * or ended short on a page or route target of no use, judged again (watches.ts rejudgeEnded, passedOnNoUse). A new verdict on an Unknown is kept and told as a fresh one
- * is. One that had passed is kept quietly: its owner was told Nothing to do, and a lead hearing of
+ * is, and so is a failure of one that had too little use. One that had passed is kept quietly: its owner was told Nothing to do, and a lead hearing of
  * every page watch at once would be noise; the Real Use page shows it. One reading as before is left.
  */
 export async function rejudgeEndedWatches(now = Date.now()): Promise<void> {
@@ -183,9 +183,10 @@ export async function rejudgeEndedWatches(now = Date.now()): Promise<void> {
     const done: Watch = { ...w, state: v.state, result: unclaimed(v.results) }
     putWatch(done)
     log.obs.info('usage watch: judged again', { watch: w.id, taskId: w.taskId, was: w.state, state: v.state })
-    if (w.state !== 'unknown') continue
+    // Too little use told nobody (nothingToTell), so a failure found now is news.
+    if (w.state !== 'unknown' && !(w.state === 'too_little_use' && v.state === 'failed')) continue
     if (!(await routeDeps.enabled())) continue
-    const summary = `Judged again (it had read Unknown, the machine's sleep counted as time not recorded): ${v.summary}`
+    const summary = `Judged again (${w.state === 'unknown' ? "it had read Unknown, the machine's sleep counted as time not recorded" : 'it had read Too little use'}): ${v.summary}`
     // Its own row id: the Unknown one may still wait in a queue, and a queue keeps one line per id.
     const told = await tellVerdict(done, summary, { rowId: `${w.id}-rejudged`, toldBefore: w.told }).catch((err) => `not told: ${err instanceof Error ? err.message : String(err)}`)
     putWatch({ ...done, result: v.results, told })
@@ -193,21 +194,23 @@ export async function rejudgeEndedWatches(now = Date.now()): Promise<void> {
 }
 
 /**
- * A verdict nobody is woken for: too little use, with no failure and no new code of either side. There is
+ * A verdict nobody is woken for: too little use, with no failure at all and no new code of either side. There is
  * nothing to do about it, and each one told was a turn of its own (2026-12-27, the lead: 41 in three
  * days, each answered with "received"). The Real Use page and `usage_watch get` show it.
  */
 export function nothingToTell(w: Pick<Watch, 'state' | 'result'>): boolean {
-  return w.state === 'too_little_use' && !(w.result ?? []).some((r) => r.newCodes?.length || r.callerSide?.newCodes?.length)
+  return w.state === 'too_little_use' && !(w.result ?? []).some((r) => (r.failPct ?? 0) > 0 || r.newCodes?.length || r.callerSide?.newCodes?.length)
 }
 
 /**
- * What a verdict asks of its task. Too little use judged nothing and names nothing to fix: the same
- * targets again would end the same (2026-11-28: such verdicts told tasks to fix, ship and arm again).
+ * What a verdict asks of its task. Too little use judged nothing: with nothing failed it names nothing to
+ * fix, since the same targets again would end the same (2026-11-28: such verdicts told tasks to fix,
+ * ship and arm again); a failure or a new code in it is still one to look at.
  */
-export function nextOfVerdict(state: Watch['state']): string {
-  if (state === 'passed') return 'Nothing to do.'
-  if (state === 'too_little_use') return 'No failure was seen and nothing was judged: real use was too quiet. If the change still needs a verdict, arm a new watch on where its use goes (the op:<tool> that runs it, the page that calls it): usage_watch set says how much use each target had last week. Else nothing to do.'
+export function nextOfVerdict(w: Pick<Watch, 'state' | 'result'>): string {
+  if (w.state === 'passed') return 'Nothing to do.'
+  if (nothingToTell(w)) return 'No failure was seen and nothing was judged: real use was too quiet. If the change still needs a verdict, arm a new watch on where its use goes (the op:<tool> that runs it, the page that calls it): usage_watch set says how much use each target had last week. Else nothing to do.'
+  if (w.state === 'too_little_use') return 'Real use was too quiet to judge, yet a call failed or answered with a new code: look at it (usage_watch {"action":"report","target":"<target>"}) and fix it when it is this change\'s.'
   return 'Next: look at Settings › Diagnostics › Real Use (or usage_watch {"action":"report","target":"<target>"}), fix what it names, ship, and arm a new watch.'
 }
 
@@ -217,12 +220,13 @@ export function nextOfVerdict(state: Watch['state']): string {
  * may be acting on an Unknown that was not one.
  */
 async function tellVerdict(w: Watch, summary: string, again: { rowId: string; toldBefore?: string } | null = null): Promise<string> {
-  if (nothingToTell(w)) return 'kept on the Real Use page: too little use, nothing failed'
+  // One that corrects an Unknown somebody was told is told all the same: they may be acting on it.
+  if (nothingToTell(w) && !again) return 'kept on the Real Use page: too little use, nothing failed'
   const task = await routeDeps.taskInfo(w.taskId)
   const rowId = again?.rowId ?? `${w.id}-verdict`
   const text = [
     `Real use: your watch ${w.id} on ${w.targets.join(', ')} ended. ${summary}.`,
-    nextOfVerdict(w.state),
+    nextOfVerdict(w),
   ].join('\n')
   if (task && !task.complete) {
     const r = await routeDeps.deliver(task.id, text, rowId)
@@ -236,7 +240,7 @@ async function tellVerdict(w: Watch, summary: string, again: { rowId: string; to
   if (w.state === 'passed') return 'passed; its task is complete'
   const lead = await leadFor(task?.project, routeDeps)
   if (!lead) return 'not told: its task is complete and no lead'
-  const r = await routeDeps.deliver(lead.id, `${text}\n"${task?.title ?? w.taskId}" (${w.taskId}) set it and is complete: ${w.state === 'too_little_use' ? 'reopen it (task_send force:true and a reason) only if the change still needs a verdict.' : 'reopen it with task_send force:true and a reason, or hand it on.'}`, rowId)
+  const r = await routeDeps.deliver(lead.id, `${text}\n"${task?.title ?? w.taskId}" (${w.taskId}) set it and is complete: ${nothingToTell(w) ? 'reopen it (task_send force:true and a reason) only if the change still needs a verdict.' : 'reopen it with task_send force:true and a reason, or hand it on.'}`, rowId)
   return r.ok ? lead.id : `not told: ${r.detail}`
 }
 

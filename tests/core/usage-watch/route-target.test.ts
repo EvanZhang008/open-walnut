@@ -272,4 +272,24 @@ describe('a watch that ended short on a route target of no use', () => {
       Object.assign(routeDeps, saved)
     }
   })
+
+  // 2026-12-27: too little use tells nobody, so a failure found under it later is told, or nobody ever knows.
+  it('that fails when judged again is told', async () => {
+    live()
+    const told: string[] = []
+    const saved = { ...routeDeps }
+    Object.assign(routeDeps, {
+      enabled: async () => true, taskInfo: async (id: string) => ({ id, title: id, complete: false }),
+      deliver: async (_to: string, text: string) => { told.push(text); return { ok: true, detail: 'told' } },
+    })
+    try {
+      const w = { ...short(['route:GET /api/sessions/:id/history']), checks: { max_p95_ms: 1 } }
+      putWatch(w)
+      await rejudgeEndedWatches(T0 + 6 * H)
+      expect(getWatch(w.id)?.state).toBe('failed')
+      expect(told).toEqual([expect.stringContaining('Judged again (it had read Too little use): Failed: ')])
+    } finally {
+      Object.assign(routeDeps, saved)
+    }
+  })
 })

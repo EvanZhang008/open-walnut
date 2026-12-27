@@ -479,16 +479,18 @@ export function judgeWatch(w: Watch, now = Date.now(), inputs: JudgeInputs = {})
   const short = results.filter((r) => r.uses < leastUses(w.checks, r.target))
   const line = (r: TargetResult) => `${r.target}: ${r.uses} use${r.uses === 1 ? '' : 's'}${r.notes.length ? `, ${r.notes.join('; ')}` : ''}${callerLine(r)}`
   if (failed.length) return { state: 'failed', results, summary: `Failed: ${failed.map(line).join(' · ')}` }
-  if (short.length) {
+  const unrecorded = recordedShare(w.createdAt, until) < 0.9
+  // Too few uses while the server recorded says nobody used it; with a tenth of the time missing, nobody knows.
+  if (short.length && !(unrecorded && w.extended)) {
     // A target nobody used verified nothing: never a pass (2026-11-25: 31 watches passed on page targets of 0 uses).
     const none = short.some((r) => r.uses === 0)
     // A route no client called may be one only Walnut's tools call: those calls count under the tool's op.
     // (A tool whose op calls the route counts here; one that reaches it through steps of its own does not.)
     const opHint = (r: TargetResult) => (r.uses === 0 && r.target.startsWith('route:') && toolsCallingRoute(r.target.slice(6)).size === 0 ? ' (a Walnut tool that reaches this route through steps of its own counts under its op:<tool>, not here)' : '')
-    const words = short.map((r) => `${r.target}: ${r.uses} use${r.uses === 1 ? '' : 's'} (needs ${leastUses(w.checks, r.target)})${r.uses === 0 && r.notes.length ? `, ${r.notes.join('; ')}` : ''}${callerLine(r)}${opHint(r)}`).join(' · ')
+    const words = short.map((r) => `${r.target}: ${r.uses} use${r.uses === 1 ? '' : 's'} (needs ${leastUses(w.checks, r.target)})${r.failPct ? `, ${r.failPct}% failed` : ''}${r.uses === 0 && r.notes.length ? `, ${r.notes.join('; ')}` : ''}${callerLine(r)}${opHint(r)}`).join(' · ')
     const head = none ? 'No use, cannot judge' : 'Too little use'
     return w.extended ? { state: 'too_little_use', results, summary: `${head}: ${words}` } : { state: 'extended', results, summary: `${head} so far, checked again: ${words}` }
   }
-  if (recordedShare(w.createdAt, until) < 0.9) return { state: 'unknown', results, summary: 'Unknown: the server was not recording for more than a tenth of the time' }
+  if (unrecorded) return { state: 'unknown', results, summary: 'Unknown: the server was not recording for more than a tenth of the time' }
   return { state: 'passed', results, summary: `Passed: ${results.map(line).join(' · ')}` }
 }

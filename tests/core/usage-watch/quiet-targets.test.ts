@@ -22,8 +22,8 @@ import os from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { _resetUsageRecorderForTesting, flushUsage, recordHttp, recordOpCall } from '../../../src/core/usage-watch/record.js'
-import { closeUsageWatchStore, setUsageWatchFile } from '../../../src/core/usage-watch/store.js'
-import { TARGET_RE, getWatch, listWatches, newWatch, putWatch, quietTargets, type Watch } from '../../../src/core/usage-watch/watches.js'
+import { closeUsageWatchStore, markAlive, setUsageWatchFile } from '../../../src/core/usage-watch/store.js'
+import { TARGET_RE, getWatch, listWatches, newWatch, putWatch, quietTargets, type Watch, type WatchChecks } from '../../../src/core/usage-watch/watches.js'
 import { runUsageWatchAction } from '../../../src/core/usage-watch/actions.js'
 import { checkDueWatches, nextOfVerdict, routeDeps, stopRealUse } from '../../../src/core/usage-watch/runtime.js'
 import { flushVisitsNow, recordVisits, setPageVisitsFileForTesting } from '../../../src/core/page-visits.js'
@@ -139,13 +139,26 @@ describe('a target too quiet to judge is named when the watch is armed', () => {
     expect(Object.keys(refused).sort()).toEqual(Object.keys(EXAMPLES).sort())
     for (const { unused, instead } of Object.values(refused)) {
       const err = await set(['op:task_get', unused]).then(() => null, (e: Error & { code?: string }) => e)
-      expect(err, unused).toMatchObject({ code: 'unused_target', status: 400 })
+      expect(err, unused).toMatchObject({ code: 'unused_target', status: 409 })
       expect(err!.message).toContain(`Not armed: nobody used ${unused} in the last 7 days`)
       expect(err!.message).toContain(`used lately: ${instead}`)
       expect(err!.message).toContain(`"new_targets":["${unused}"]`)
       expect(err!.message).not.toContain('op:task_get in the last')
     }
     expect(listWatches({ states: ['watching'] })).toEqual([])
+    // Several at once: each has its own suggestion.
+    const all = await set(Object.values(refused).map((r) => r.unused)).then(() => '', (e: Error) => e.message)
+    for (const { instead } of Object.values(refused)) expect(all).toContain(instead)
+    // Another method of the route is used: named too, after its own.
+    await expect(set(['route:POST /api/v1/skills'])).rejects.toThrow('route:GET /api/v1/skills')
+    // A tool Walnut does not have is never "new".
+    const known = { ...ctx, toolKnown: (name: string) => name !== 'tasksend' }
+    await expect(runUsageWatchAction({ action: 'set', targets: ['op:tasksend'], new_targets: ['op:tasksend'] }, known)).rejects.toMatchObject({ code: 'bad_target' })
+    // A tool tried a moment ago, still in memory, is used.
+    recordOpCall({ op: 'board_post', client: 'mcp', cls: 'ok', size: 200, overLimit: false, ms: 20, now: NOW - 30_000 })
+    await expect(set(['op:board_post'])).resolves.toBeTruthy()
+    // Named new, yet used: still said to be too quiet.
+    expect((await set(['op:skill_read'], { new_targets: ['op:skill_read'] })).outcome).toContain('Too quiet to judge: op:skill_read')
     const fresh = await set(['op:task_get', 'op:skill_write'], { new_targets: ['op:skill_write'] })
     expect(fresh.watch.targets).toEqual(['op:task_get', 'op:skill_write'])
     expect(fresh.outcome).not.toContain('Too quiet')
@@ -156,8 +169,10 @@ describe('a target too quiet to judge is named when the watch is armed', () => {
 
 describe('a verdict asks what it found', () => {
   /** A watch at its last check, on a tool called `uses` times in it, `code` its last call's failure; whom its verdict told. */
-  async function ended(uses: number, last: { cls: 'error' | 'refused'; code: string } | null): Promise<{ w: Watch; told: string[] }> {
-    const w = { ...newWatch({ taskId: 't1', targets: ['op:skill_read'], checks: {}, who: 'this task', createdAt: NOW - 2 * H, checkAt: NOW }), extended: true }
+  async function ended(uses: number, last: { cls: 'error' | 'refused'; code: string } | null, o: { checks?: WatchChecks; recorded?: number } = {}): Promise<{ w: Watch; told: string[] }> {
+    // The server recorded every minute of it, or the first `recorded` ones.
+    for (let m = 0; m < (o.recorded ?? 120); m++) markAlive(NOW - 2 * H + m * 60_000)
+    const w = { ...newWatch({ taskId: 't1', targets: ['op:skill_read'], checks: o.checks ?? {}, who: 'this task', createdAt: NOW - 2 * H, checkAt: NOW }), extended: true }
     putWatch(w)
     for (let i = 0; i < uses; i++) {
       const bad = i === uses - 1 ? last : null
@@ -191,16 +206,30 @@ describe('a verdict asks what it found', () => {
     expect(failure.told).toHaveLength(1)
   })
 
+  it('a failure under the rate it may have, of a code it had before, is told too: something did fail', async () => {
+    recordOpCall({ op: 'skill_read', client: 'mcp', cls: 'error', code: 'internal', size: 200, overLimit: false, ms: 20, now: NOW - 2 * DAY })
+    flushUsage(NOW - 2 * DAY + 60_000)
+    const r = await ended(50, { cls: 'error', code: 'internal' }, { checks: { min_uses: 100 } })
+    expect(r.w.state).toBe('too_little_use')
+    expect(r.told).toEqual([expect.stringMatching(/2% failed[\s\S]*a call failed or answered with a new code/)])
+  })
+
+  it('too few uses with a tenth of the time unrecorded is Unknown, and told: nobody knows it was quiet', async () => {
+    const r = await ended(3, null, { recorded: 60 })
+    expect(r.w.state).toBe('unknown')
+    expect(r.told).toHaveLength(1)
+  })
+
   it('too little use names nothing to fix; every other verdict keeps its words', () => {
-    expect(nextOfVerdict('too_little_use')).toMatch(/^No failure was seen and nothing was judged/)
-    expect(nextOfVerdict('too_little_use')).not.toMatch(/fix what it names/)
-    expect(nextOfVerdict('passed')).toBe('Nothing to do.')
-    for (const state of ['failed', 'unknown'] as const) expect(nextOfVerdict(state)).toMatch(/fix what it names, ship, and arm a new watch/)
+    expect(nextOfVerdict({ state: 'too_little_use' })).toMatch(/^No failure was seen and nothing was judged/)
+    expect(nextOfVerdict({ state: 'too_little_use' })).not.toMatch(/fix what it names/)
+    expect(nextOfVerdict({ state: 'passed' })).toBe('Nothing to do.')
+    for (const state of ['failed', 'unknown'] as const) expect(nextOfVerdict({ state })).toMatch(/fix what it names, ship, and arm a new watch/)
   })
 
   it('every verdict told reads its next step there', () => {
     const src = fs.readFileSync(path.join(ROOT, 'src/core/usage-watch/runtime.ts'), 'utf8')
     expect(src.match(/fix what it names, ship, and arm a new watch/g)).toHaveLength(1)
-    expect(src).toMatch(/\n {4}nextOfVerdict\(w\.state\),\n/)
+    expect(src).toMatch(/\n {4}nextOfVerdict\(w\),\n/)
   })
 })

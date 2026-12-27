@@ -81,7 +81,8 @@ usageWatchV1Router.post('/usage-watch', async (req: Request, res: Response) => {
   const { callerTaskOf } = await import('../../core/sessions/user-spoke.js')
   const callerTask = await callerTaskOf(callerSidOf(req.headers)).catch(() => null)
   try {
-    res.json(await runUsageWatchAction(body, { callerTask, taskInfo, standsAbove }))
+    const { getOp } = await import('../../ops/index.js')
+    res.json(await runUsageWatchAction(body, { callerTask, taskInfo, standsAbove, toolKnown: (name) => !!getOp(name) }))
   } catch (err) {
     if (err instanceof UsageWatchError) { res.status(err.status).json({ error: err.message, code: err.code }); return }
     throw err

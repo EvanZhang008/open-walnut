@@ -12,6 +12,8 @@ import { isCountedPlace, pageTargetProblem, placeUseOf } from './page-uses.js'
 import { readHourNames, readPageUseKeys } from './store.js'
 import { routeShape, servedRouteName } from './route-target.js'
 import { nearRoutes, unusedTargetsProblem } from './unused-target.js'
+import { flushUsage } from './record.js'
+import { RECORDED_NON_OPS } from './counters.js'
 import { visitKeyOfTarget } from '../page-places.js'
 import {
   EXEMPT_KINDS, MAX_CHECK_AFTER_MS, MIN_CHECK_AFTER_MS, getWatch, listWatches, newWatch, putWatch, quietTargets, targetProblem,
@@ -28,6 +30,8 @@ export interface ActionContext {
   taskInfo: (id: string) => Promise<{ id: string; title: string; complete: boolean } | null>
   /** Whether the calling task stands above `taskId` (Main, its lead, a task above it): only then may it act for it. */
   standsAbove?: (callerTask: string, taskId: string) => Promise<boolean>
+  /** Whether Walnut has a tool of this name (absent: not asked). */
+  toolKnown?: (name: string) => boolean
   now?: number
 }
 
@@ -194,15 +198,21 @@ export async function runUsageWatchAction(body: Record<string, unknown>, ctx: Ac
       }
       let quiet: QuietTarget[] = []
       try {
+        // What this server counted in the last minute is not on disk yet: a tool tried just now is used.
+        flushUsage(now)
         // A page target's visits by the day, as its verdict reads them.
         const inputs = targets.some((t) => t.startsWith('page:')) ? await (await import('./runtime.js')).judgeInputs() : {}
         quiet = await quietTargets(targets, checks, span, now, inputs)
       } catch { /* a read that fails names none: the watch is armed */ }
       // One new in this ship has no week behind it: its setter says so, by the name it gave or the recorded one.
       const isNew = new Set(Array.isArray(body.new_targets) ? body.new_targets.map(String) : typeof body.new_targets === 'string' ? [body.new_targets] : [])
-      quiet = quiet.filter((q) => !isNew.has(q.target) && !isNew.has(given[targets.indexOf(q.target)]!))
       const unused = quiet.filter((q) => q.uses === 0)
-      if (unused.length) throw new UsageWatchError(400, 'unused_target', unusedTargetsProblem(unused, now))
+      const nobodys = unused.find((q) => q.target.startsWith('op:') && ctx.toolKnown?.(q.target.slice(3)) === false && !RECORDED_NON_OPS.includes(q.target.slice(3)))
+      if (nobodys) throw new UsageWatchError(400, 'bad_target', `"${nobodys.target}" names no Walnut tool, so its watch could never see a use (walnut tools list names every tool).`)
+      const refused = unused.filter((q) => !isNew.has(q.target) && !isNew.has(given[targets.indexOf(q.target)]!))
+      // A rule's refusal, not a wrong argument: it counts to no "agents call it wrong" alarm.
+      if (refused.length) throw new UsageWatchError(409, 'unused_target', unusedTargetsProblem(refused, now))
+      quiet = quiet.filter((q) => q.uses > 0)
       const ship = lastShipOf(task)
       const w = newWatch({ taskId: task, targets, checks, who, ...(trigger ? { triggerId: trigger } : {}), ...(ship ? { shipAt: ship.at } : {}), checkAt: now + span, createdAt: now, by: ctx.callerTask ? `task:${ctx.callerTask}` : 'human' })
       putWatch(w)

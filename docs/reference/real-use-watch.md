@@ -112,7 +112,7 @@ An op's alarm goes to a watch on the op itself; only with none does its failure 
 watch counting it, and its size alarms never do (`watches.ts` `armedWatchesFor`). A target nobody
 used in the last week is refused when the watch is armed, with the routes, tools or places used lately
 that are most like it (`usage-watch/unused-target.ts`), unless the setter names it in `new_targets` as
-new in this ship (27 of those 41 held a target of 0 uses, and 20 a tool or route nobody had used the
+new in this ship or seldom used by its nature (27 of those 41 held a target of 0 uses, and 20 a tool or route nobody had used the
 week before either). One used too little to judge is named when the watch is armed: `set` answers with each one whose recorded part of the last week, at
 that rate, gives fewer uses by the watch's last check than a verdict needs (`quiet`, `watches.ts`
 `quietTargets`; the watch is still armed). 2026-11-29, replayed on a copy of the Mac's store, its 90

@@ -344,6 +344,9 @@ describe('a watch', () => {
     seed(3, 1_000)
     const w = newWatch({ taskId: 't1', targets: ['op:thread_update'], checks: {}, who: 'this task', checkAt: T0 + 5 * H, createdAt: T0 })
     expect(judgeWatch(w, T0 + 5 * H).state).toBe('extended')
+    // Recorded for a part of it only: nobody knows whether it was used.
+    expect(judgeWatch({ ...w, extended: true }, T0 + 5 * H).state).toBe('unknown')
+    for (let m = 0; m < 300; m++) markAlive(T0 + m * 60_000)
     expect(judgeWatch({ ...w, extended: true }, T0 + 5 * H).state).toBe('too_little_use')
   })
 
