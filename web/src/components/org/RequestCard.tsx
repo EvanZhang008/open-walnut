@@ -219,9 +219,7 @@ export function RequestCard({ id, fromFoot, run, heads, h, t, now, state, leave,
   const says = open && !needs && !all.some((x) => x.each.status === 'wait') ? (owed.every(drawnHere) ? null : NO_REPLY) : status;
   // `lead`, the newest of them, is what the press is named by; one he greyed before is read already. Every Response drawn unread is
   // named too: a box's own mark knows one of its answers, and five drawn were two read (2026-12-24, QA).
-  // One he is through with is none of this press: his Undo of it would stand for that one too, and take its keys (2026-12-25).
-  const through = new Set(all.flatMap((x) => (x.each.own && !left.includes(x) ? [x.each.own.id] : [])));
-  const acks = [...new Map([...left.flatMap((x) => x.each.acks), ...reads.filter((b) => b === lead || (!b.live && !greyed(b))).flatMap(acksOf)].filter((a) => !through.has(a.id)).map((a) => [`${a.id} ${a.at}`, a])).values()];
+  const acks = namesOf(all, left, reads.filter((b) => b === lead || (!b.live && !greyed(b))));
   // Only one left: the Request's key is that message's, and stands in its row, before his press and after it.
   const lone = useRef<string | null>(null);
   if (left.length) lone.current = key && left.length === 1 ? left[0]!.key : null;
@@ -400,11 +398,31 @@ const answerGiven = (m: OrgThreadMessage, pick: string | undefined, t: OrgThread
 const NOWHERE = () => null;
 const NOT_READ = () => false;
 
-/** A Response of box `b` is still his to read, with those `greyed` by his presses read. */
-export const holdsUnread = (t: OrgThread, b: Box, greyed: (ack: { id: string; at: string }) => boolean): boolean => piecesOf(t, b).some((x) => !!x.each.acks[0] && !greyed(x.each.acks[0]));
+type Greyed = (ack: { id: string; at: string }) => boolean;
+const isLeft = (greyed: Greyed) => (x: Piece): boolean => !!x.each.acks[0] && !greyed(x.each.acks[0]);
 
-/** Every Response of box `b` that is still his to read, each by its own name: what a key that reads the box names. */
-export const unreadIn = (t: OrgThread, b: Box): Each['acks'] => piecesOf(t, b).filter((x) => !x.p.live).flatMap((x) => x.each.acks);
+/** A Response of box `b` is still his to read, with those `greyed` by his presses read. */
+export const holdsUnread = (t: OrgThread, b: Box, greyed: Greyed): boolean => piecesOf(t, b).some(isLeft(greyed));
+
+/**
+ * What a press that reads the Responses `left` of `all` names: each by its own name, and `boxes`, the ones it reads whole, by theirs. One he is
+ * through with is none of this press: his Undo of it would stand for that one too, and take its keys (2026-12-25). Pure.
+ */
+function namesOf(all: readonly Piece[], left: readonly Piece[], boxes: readonly Box[]): Each['acks'] {
+  const through = new Set(all.flatMap((x) => (x.each.own && !left.includes(x) ? [x.each.own.id] : [])));
+  return [...new Map([...left.flatMap((x) => x.each.acks), ...boxes.flatMap(acksOf)].filter((a) => !through.has(a.id)).map((a) => [`${a.id} ${a.at}`, a])).values()];
+}
+
+/**
+ * What box `b` still holds for him, as a key that reads the box names it; none: he is through with it. By its messages, never by the box's own
+ * mark: that is the name of one of them, so his press on that one left an older message of the box out of "Acknowledge all", unread and
+ * uncounted (2026-12-27). The mark speaks only for a box whose messages have no status of their own (an older server). Pure.
+ */
+export function leftIn(t: OrgThread, b: Box, greyed: Greyed): Each['acks'] {
+  const all = piecesOf(t, b).filter((x) => !x.p.live), left = all.filter(isLeft(greyed));
+  const served = all.every((x) => !!x.each.status || !x.p.text?.trim());
+  return left.length || !served ? namesOf(all, left, b.ack && !b.live && !greyed(b.ack) ? [b] : []) : [];
+}
 
 const didOf = (x: Each): Did => ({ ...(x.untouched || x.unkept || x.passed ? { none: true as const } : {}), word: eachWord(x.status ?? 'acknowledged', x.ended, x.replied), ...(x.ended?.pick || x.ended?.lost ? { chose: true } : {}) });
 /** What he did with each Response of box `b`, for the line it folds to. */
