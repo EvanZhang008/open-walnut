@@ -15,6 +15,7 @@ import { deliveryOpen, heldOpen } from '../core/org/thread-answer-facts.js'
 import { briefSectionsBlock } from '../core/sessions/brief-structure.js'
 import { requestOn, type ThreadReply } from '../core/org/thread-requests.js'
 import { isOpenerCopy } from '../core/org/thread-message-fields.js'
+import { askBesideReply, waitingDecision } from '../core/org/waiting-decision.js'
 import { STATUS5_WORDS, type Status5 } from '../core/org/thread-status5.js'
 import { ANSWER_CEILING_CHARS, CONTENT_MAX_CHARS, cutMark, type OpAnswer } from './answer.js'
 // Note for the coordinator: src/ops/answer-text.ts (the shared short/cut helpers) did not exist when
@@ -164,6 +165,10 @@ export function threadReceipt(t: ThreadLike | undefined): Obj | undefined {
   }
 }
 
+/** The question an agent's read gives beside the card's reply: the decision that waits on the user there (core/org/waiting-decision.ts), or one asked in another task. Never one that is over. */
+const askShown = (t: ThreadLike): string | undefined =>
+  askBesideReply(t as OrgThread) ?? (t.askedIn && !t.closed ? t.ask : undefined)
+
 /** One row of thread_list: where it stands and one line of the newest message, never the bodies. */
 export function threadRow(t: ThreadLike, opts: { bodies?: boolean; bodyMax?: number } = {}): Obj {
   const messages = Array.isArray(t.messages) ? t.messages : []
@@ -171,13 +176,14 @@ export function threadRow(t: ThreadLike, opts: { bodies?: boolean; bodyMax?: num
   const tasks = Array.isArray(t.tasks) ? t.tasks : []
   const bodyMax = opts.bodyMax ?? THREAD_BODY_MAX
   const head = threadReceipt(t)
+  const asks = askShown(t)
   return {
     ...head,
     ...(head?.title ? { title: line(t.title, 80) } : {}),
     // Its one line (thread_update tldr, stored as latest), null when it has none: the node keeps it
     // current, so its list says which have none (2026-12-18: a node asked to fill them in could not tell).
     tldr: t.latest || null,
-    ...(t.ask ? { ask: line(t.ask, 100) } : {}),
+    ...(asks ? { ask: line(asks, 100) } : {}),
     // His questions with no answer on record: the rule every refusal of a close names (core/org/thread-owed.ts).
     unanswered: unansweredCount({ ...t, messages } as OwedThread),
     ...(t.updatedAt ? { updated_at: t.updatedAt } : {}),
@@ -282,16 +288,19 @@ export function threadRead(t: ThreadLike, opts: { limit?: number; bodyMax?: numb
   const limit = opts.limit ?? THREAD_GET_MESSAGES
   const from = Math.max(0, messages.length - limit)
   const shown = messages.slice(from)
+  const waits = waitingDecision(t), asks = askShown(t), options = waits?.kept ? waits.options : t.options
   const tasks = Array.isArray(t.tasks) ? t.tasks : []
   return {
     ...threadReceipt(t),
     // Its one line and its description (thread_update tldr, description), the node's to keep current.
     tldr: t.latest || null,
     ...(t.description ? { description: cut(t.description, max) } : {}),
-    ...(t.ask ? { ask: t.ask } : {}),
+    ...(asks ? { ask: cut(asks, max) } : {}),
+    // The decision still waits under a newer reply: which one, since when, its choices.
+    ...(waits?.kept ? { ...(waits.id ? { ask_id: waits.id } : {}), ...(waits.at ? { asked_at: waits.at } : {}) } : {}),
     ...(t.reply ? { reply: t.reply } : {}),
     ...(t.replyAt ? { reply_at: t.replyAt } : {}),
-    ...(t.options?.length ? { options: t.options.map((o) => pick(o, ['id', 'label', 'recommended'])) } : {}),
+    ...(options?.length ? { options: options.map((o) => pick(o, ['id', 'label', 'recommended'])) } : {}),
     ...(tasks.length ? { tasks } : {}),
     ...(t.known ? { known_through: t.known.through } : {}),
     ...(t.follows ? { follows: t.follows } : {}),

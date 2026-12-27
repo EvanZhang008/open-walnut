@@ -18,11 +18,13 @@ import type { StatusReport } from '../user-status.js';
 import type { Task } from '../types.js';
 import { isSignInCard } from '../human-inbox/sign-in-card.js';
 import { threadIdNow, type OrgThread, type ThreadMessage } from './threads-model.js';
-import { asksHim } from './ask-alike.js';
+import { asksHim, decisionsAsked } from './ask-alike.js';
 import { shownAskId } from './ask-id-words.js';
 import { askThreadsServed } from './ask-threads.js';
 import { decisionNamedIn, decisionReply } from './thread-answer-facts.js';
+import { validReplies } from './thread-requests.js';
 import { threadAskText } from './thread-view.js';
+import { askingCard, asQuestion } from './waiting-decision.js';
 
 export type DecisionPointer = NonNullable<StatusReport['decision_owner']>;
 /**
@@ -31,6 +33,7 @@ export type DecisionPointer = NonNullable<StatusReport['decision_owner']>;
  */
 export type PointedAsk = RelativeAsk & { card?: string; since?: string; choices?: PointedAsk[] };
 
+/** The words of one question: of a card as it asks it (askingCard, decisionsAsked), or of one that asks nothing any more. */
 const cardWords = (t: OrgThread): string => threadAskText(t)?.trim() || t.title;
 const cardDecisionIdOf = (t: Omit<OrgThread, 'messages'>): string | undefined => { const id = shownAskId(t); return isDecisionId(id) ? id : undefined; };
 
@@ -47,10 +50,10 @@ export function openCardsOf(owner: Task, rows: readonly OrgThread[]): OrgThread[
   return askThreadsServed(owner, rows).filter(cardStillAsks);
 }
 
-/** The card whose question is `hint` in other words, and the open cards that name `asker`. */
+/** The card whose question is `hint` in other words, as it asks that one, and the open cards that name `asker`. */
 export function cardsFor(cards: readonly OrgThread[], asker: string, hint: string | undefined): { words?: OrgThread; naming: OrgThread[] } {
   return {
-    words: hint ? cards.find((c) => oneDecision({ ask: cardWords(c) }, { ask: hint })) : undefined,
+    words: hint ? cards.flatMap(decisionsAsked).find((c) => oneDecision({ ask: cardWords(c) }, { ask: hint })) : undefined,
     naming: cards.filter((c) => c.tasks?.includes(asker)),
   };
 }
@@ -118,7 +121,7 @@ export function pointerNow(ref: DecisionPointer, rows: readonly OrgThread[]): De
   const joined = card.wasBy?.[ref.thread!]?.at;
   const replied = (): boolean => !!joined && hisRepliesSince(card, { ...ref, at: ref.at && ref.at > joined ? ref.at : joined })
     .some((m) => askedAsItWent(rows, ref.thread!, m.at) || (!!ref.decisionId && m.answers?.ask_id?.toLowerCase() === ref.decisionId.toLowerCase()));
-  return (asksHim(card) && sameAsPointed(card, ref)) || replied() ? { ...ref, thread: card.id } : ref;
+  return asksPointed(card, ref) || replied() ? { ...ref, thread: card.id } : ref;
 }
 
 /** One turn files the new card and closes the old one in either order. */
@@ -145,7 +148,7 @@ function stoppedAskingAt(card: OrgThread): string {
 function filedAfter(rows: readonly OrgThread[], card: OrgThread): OrgThread[] {
   if (card.movedTo || card.mergedInto || (!card.closed && (asksHim(card) || card.state === 'new' || card.state === 'working'))) return [];
   const end = Date.parse(stoppedAskingAt(card));
-  const since = (t: OrgThread): number => Date.parse(t.needsAt ?? t.createdAt);
+  const since = (t: OrgThread): number => Date.parse((askingCard(t) ?? t).needsAt ?? t.createdAt);
   return rows.filter((t) => t.id !== card.id && since(t) >= end - SAME_TURN_MS && since(t) <= end + REFILED_MS)
     .sort((a, b) => since(b) - since(a));
 }
@@ -161,18 +164,19 @@ export function endedInstead(owner: Task, rows: readonly OrgThread[], ref: Decis
 }
 
 /**
- * What an Org node may ask now in place of the pointed decision, read by nobody yet: the card itself in other words, else the cards filed instead of it.
+ * What an Org node may ask now in place of the pointed decision, read by nobody yet: every decision the card itself waits on him for, else those of the cards filed instead of it.
  * Never for the sign-in card: Walnut alone writes it, one question all along (sameAsPointed), and its end is told as its letter's (sessions/letter-answered.ts).
  */
 export function askedInstead(owner: Task, rows: readonly OrgThread[], ref: DecisionPointer): PointedAsk[] {
   const served = askThreadsServed(owner, rows);
   const card = ref.thread ? cardNow(served, ref.thread) : undefined;
   if (!card || isSignInCard(card) || owner.phase === 'COMPLETE' || owner.status === 'done') return [];
-  return (asksHim(card) ? [card] : filedInstead(served, card)).map((c) => cardAsk(owner, c));
+  return (asksHim(card) ? [card] : filedInstead(served, card)).flatMap(decisionsAsked).map((c) => cardAsk(owner, c));
 }
 
-/** A card as the fold reads a shown ask. */
-export function cardAsk(owner: Task, card: OrgThread): PointedAsk {
+/** A card as the fold reads a shown ask: the decision that waits on it (waiting-decision.ts), never what its agent said since. */
+export function cardAsk(owner: Task, of: OrgThread): PointedAsk {
+  const card = askingCard(of) ?? of;
   const id = cardDecisionIdOf(card);
   return { id: owner.id, title: owner.title, ask: cardWords(card), card: card.id, ...(card.needsAt ? { since: card.needsAt } : {}), ...(id ? { decision: { id, key: id } } : {}) };
 }
@@ -185,6 +189,27 @@ export function pointerTo(owner: PointedAsk, at: string = new Date().toISOString
   };
 }
 
+/** The card as it reads beside the ask `a` of it (cardAsk): as it asks that one, for the words it was put with. */
+export const cardAsking = (card: OrgThread, a: Pick<PointedAsk, 'ask'>): OrgThread => decisionsAsked(card).find((as) => cardWords(as) === a.ask) ?? card;
+
+/** The card as it asked each question stored on it, ended or not, the newest first. */
+const everAsked = (card: OrgThread): OrgThread[] => [card.opener, ...card.messages].flatMap((h) => validReplies(h?.replies).filter((r) => r.kind === 'ask'))
+  .sort((a, b) => b.at.localeCompare(a.at)).map((r) => asQuestion(card, r));
+
+/** Whether the card asked `ask` at some time: in what it says now, or in a question stored on it. */
+export const onceAsked = (card: OrgThread, ask: string): boolean => [card, ...everAsked(card)].some((as) => askKey(cardWords(as)) === askKey(ask));
+
+/** The card as it asks him the pointed decision now, among all it waits on him for; undefined when that one is over, whatever else it asks. */
+function asksPointed(card: OrgThread, ref: DecisionPointer): OrgThread | undefined {
+  if (!asksHim(card)) return undefined;
+  if (isSignInCard(card)) return card;
+  const asked = decisionsAsked(card);
+  // A pointer an older version set while the card kept its question took the key of what the agent said since.
+  return asked.find((as) => isPointed(as, ref)) ?? (!ref.decisionId && !card.ask?.trim() && isPointed(card, ref) ? asked[0] : undefined);
+}
+
+const isPointed = (card: OrgThread, ref: DecisionPointer): boolean => (!!ref.decisionId && cardDecisionIdOf(card)?.toLowerCase() === ref.decisionId.toLowerCase()) || askKey(cardWords(card)) === ref.askKey;
+
 /**
  * Whether the card asks the very decision the pointer was set on: the same id, or the same words. A
  * card he wrote on that asks the same thing again gets a new id (thread-popup-rules.ts
@@ -192,9 +217,7 @@ export function pointerTo(owner: PointedAsk, at: string = new Date().toISOString
  * card's words are Walnut's, written again as the time passes: one question all along.
  */
 function sameAsPointed(card: OrgThread, ref: DecisionPointer): boolean {
-  if (isSignInCard(card)) return true;
-  const id = cardDecisionIdOf(card);
-  return (!!ref.decisionId && id?.toLowerCase() === ref.decisionId.toLowerCase()) || askKey(cardWords(card)) === ref.askKey;
+  return isSignInCard(card) || isPointed(card, ref) || !!asksPointed(card, ref);
 }
 
 /**
@@ -202,8 +225,11 @@ function sameAsPointed(card: OrgThread, ref: DecisionPointer): boolean {
  * an `ask` of its own, or it was put before him again since the pointer was set. A summary alone that
  * reads otherwise (a settle's "Bark it is.") is no new question.
  */
-export const goneOn = (card: OrgThread, ref: DecisionPointer): boolean => !sameAsPointed(card, ref)
-  && (!!card.ask?.trim() || (card.needsAt ?? '') > (ref.at ?? '') || (!!ref.decisionId && !!cardDecisionIdOf(card)));
+export function goneOn(of: OrgThread, ref: DecisionPointer): boolean {
+  if (sameAsPointed(of, ref)) return false;
+  const card = askingCard(of) ?? of;
+  return !!card.ask?.trim() || (card.needsAt ?? '') > (ref.at ?? '') || (!!ref.decisionId && !!cardDecisionIdOf(card));
+}
 
 /**
  * His words on the card since the pointer was set, to the pointed decision, oldest first: a choice,
@@ -244,14 +270,14 @@ export function cardPointed(owner: Task, rows: readonly OrgThread[], stored: Dec
   const ref = pointerNow(stored, rows);
   const card = askThreadsServed(owner, rows).find((t) => t.id === ref.thread);
   if (!card) return undefined;
-  const now = cardAsk(owner, card);
   if (!hisAnswersSince(card, ref).length) {
     const live = owner.phase !== 'COMPLETE' && owner.status !== 'done' && !card.closed && !card.movedTo;
     // Told that the sign-in card was over: nothing tells it the next end, though the card opens again.
     const over = !!ref.told_at && isSignInCard(card);
-    return live && !over && sameAsPointed(card, ref) && asksHim(card) ? now : undefined;
+    const asks = live && !over ? asksPointed(card, ref) : undefined;
+    return asks && cardAsk(owner, asks);
   }
   // The decision the pointer was set on, never the card's next one.
-  const { decision: _next, ...rest } = now;
+  const { decision: _next, ...rest } = cardAsk(owner, everAsked(card).find((as) => isPointed(as, ref)) ?? card);
   return { ...rest, ...(ref.decisionId ? { decision: { id: ref.decisionId, key: ref.decisionId } } : {}), answered: true };
 }

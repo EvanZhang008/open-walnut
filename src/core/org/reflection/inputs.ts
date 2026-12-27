@@ -6,6 +6,8 @@
  */
 import type { SpokenMessage } from './signals.js';
 import type { ReflectionThread } from './candidates.js';
+import { validReplies } from '../thread-requests.js';
+import { waitingDecision } from '../waiting-decision.js';
 
 /** Each rules part is cut to this, so one judge call stays near its budget whatever the files grow to. */
 export const RULES_PART_MAX = 8000;
@@ -17,6 +19,15 @@ const imagesOf = (v: unknown): { images?: string[] } => {
   return images.length ? { images } : {};
 };
 const obj = (v: unknown): Record<string, unknown> | null => (v && typeof v === 'object' ? v as Record<string, unknown> : null);
+
+/** The decision a card keeps under newer words of its agent, as he reads it there; none of a card that asks its own, or whose record cannot be read. */
+function keptOn(t: Record<string, unknown>): Pick<ReflectionThread, 'kept'> {
+  const heads = [t.opener, ...(Array.isArray(t.messages) ? t.messages : [])].map(obj);
+  if (!heads.some((h) => Array.isArray(h?.replies))) return {};
+  const [opener, ...messages] = heads.map((h) => (h ? { ...h, replies: validReplies(h.replies) } : undefined));
+  const d = waitingDecision({ ...t, opener, messages: messages.filter((m) => !!m) });
+  return d?.kept && d.at ? { kept: { reply: d.words ?? '', replyAt: d.at, options: d.options.map((o) => ({ label: o.label, ...(o.recommended ? { recommended: true } : {}) })), ...(d.id ? { askId: d.id } : {}) } } : {};
+}
 
 /** A node's Threads (threads-model.ts OrgThread[]) as the candidate stage reads them. */
 export function threadsFromRecords(threads: unknown): ReflectionThread[] {
@@ -43,7 +54,7 @@ export function threadsFromRecords(threads: unknown): ReflectionThread[] {
       ...(str(t.state) ? { state: t.state } : {}), ...(t.closed ? { closed: true } : {}), ...(str(t.reply) ? { reply: t.reply } : {}),
       ...(str(t.replyAt) ? { replyAt: t.replyAt } : {}), ...(str(t.reply_sid) ? { replySid: t.reply_sid } : {}),
       ...(str(t.updatedAt) ? { updatedAt: t.updatedAt } : {}), ...(options.length ? { options } : {}),
-      ...(str(t.askId) ? { askId: t.askId } : {}),
+      ...(str(t.askId) ? { askId: t.askId } : {}), ...keptOn(t),
       // Its card is another's: a task's own ask (judged as that ask), a letter or a choice it shows.
       ...(t.askOwner || t.reportAsk || t.letter || t.choice ? { cardOfOther: true } : {}),
     }];

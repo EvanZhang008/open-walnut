@@ -254,7 +254,7 @@ export async function treeThreadAsksOf(taskId: string, everything: readonly Task
       for (const lead of leadsOver(self, everything, tasksByIdOf(everything))) add(lead, 'ancestor');
     }
     for (const r of around) if (r.relation !== 'ancestor' && r.task.org_role) add(r.task, r.relation);
-    const { threadAskText } = await import('./org/thread-task-ask.js');
+    const { waitingDecision } = await import('./org/waiting-decision.js');
     const { snoozedNow } = await import('./org/thread-view.js');
     const { cardStillAsks } = await import('./org/card-pointer.js');
     const { isSignInCard } = await import('./human-inbox/sign-in-card.js');
@@ -269,10 +269,10 @@ export async function treeThreadAsksOf(taskId: string, everything: readonly Task
       for (const t of file?.threads ?? []) {
         if (!cardStillAsks(t) || t.reportAsk || snoozedNow(t)) continue;
         if (isSignInCard(t) && await signInLettersNamed(self, t, everything)) continue;
-        const ask = threadAskText(t) ?? t.title;
+        const waits = waitingDecision(t), ask = waits?.ask ?? t.title;
         if (!ask?.trim()) continue;
         if (!may({ taskId: task.id, lists: t.tasks })) { untold.push(t.id); continue; }
-        out.push({ taskId: task.id, title: task.title, ask, where: 'thread', threadId: t.id, threadTitle: t.title, relation, ...(t.updatedAt ? { at: t.updatedAt } : {}), ...(t.needsAt ? { since: t.needsAt } : {}), ...(t.tasks?.length ? { lists: t.tasks } : {}) });
+        out.push({ taskId: task.id, title: task.title, ask, where: 'thread', threadId: t.id, threadTitle: t.title, relation, ...(t.updatedAt ? { at: t.updatedAt } : {}), ...(waits?.at ? { since: waits.at } : {}), ...(t.tasks?.length ? { lists: t.tasks } : {}) });
       }
     }
     if (untold.length) log.task.info('same-ask: cards above are not read, their words may not be told to this task', { taskId, count: untold.length, cards: untold.slice(0, MEANING_LIST_MAX) });

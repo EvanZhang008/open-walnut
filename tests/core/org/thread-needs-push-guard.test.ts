@@ -129,10 +129,10 @@ describe('when it buzzes (planThreadBuzz)', () => {
 
 describe('what the phone gets', () => {
   it('the thread\'s title and ask, the node and the thread, a decision\'s priority, one banner per thread', () => {
-    const c = threadPushContent({ id: 'th-aaaaaaaaaaaa', title: 'Buy the paid plan?', ask: 'Pick a plan for the team' }, { id: 'lead-1', org_role: 'lead', project: 'Walnut' })
+    const c = threadPushContent({ id: 'th-aaaaaaaaaaaa', title: 'Buy the paid plan?', state: 'needs', ask: 'Pick a plan for the team' }, { id: 'lead-1', org_role: 'lead', project: 'Walnut' })
     expect(c).toMatchObject({ title: 'Buy the paid plan?', body: 'Pick a plan for the team', priority: 10, collapseId: 'th-aaaaaaaaaaaa' })
     expect(c.data).toEqual({ type: THREAD_PUSH_TYPE, taskId: 'lead-1', threadId: 'th-aaaaaaaaaaaa', url: '/org?node=Walnut' })
-    expect(threadPushContent({ id: 'th-1', title: 'x' }, { id: 'm', org_role: 'main' }).data?.url).toBe('/org?node=main')
+    expect(threadPushContent({ id: 'th-1', title: 'x', state: 'needs' }, { id: 'm', org_role: 'main' }).data?.url).toBe('/org?node=main')
   })
 })
 

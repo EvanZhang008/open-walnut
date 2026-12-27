@@ -31,7 +31,7 @@ import { log } from '../../logging/index.js';
 import { openAsksNow, type HisAnswer, type OpenNow } from '../ask-repeat.js';
 import { isTaskPointer, movedOwner, followedPointer, type MovedOwner } from '../decision-owner.js';
 import { registerMemoryHolder } from '../observability/memory-ledger.js';
-import { cardAsk, endedInstead, type DecisionPointer, type PointedAsk } from '../org/card-pointer.js';
+import { endedInstead, onceAsked, type DecisionPointer, type PointedAsk } from '../org/card-pointer.js';
 import { askKey, type SameAskFold } from '../same-ask.js';
 import type { Task } from '../types.js';
 import { sendPointerNote, sessionToTell } from './card-answered.js';
@@ -186,7 +186,7 @@ const rowsOf = async (owner: Pick<Task, 'id'>) => (await import('../org/threads-
 /** What ended at `owner`, with the tasks its card lists. An Org node asks on its cards alone: with none found, nothing says whose words they are, and none are told. */
 async function endedThere(owner: Task | undefined, fold: Pick<SameAskFold, 'id' | 'ask'>): Promise<AskedThere[]> {
   const rows = owner ? await rowsOf(owner) : [];
-  const card = rows.find((t) => askKey(cardAsk(owner!, t).ask) === askKey(fold.ask));
+  const card = rows.find((t) => onceAsked(t, fold.ask));
   return card ? [{ ...fold, card: card.id, tasks: card.tasks }] : owner?.org_role ? [] : [fold];
 }
 

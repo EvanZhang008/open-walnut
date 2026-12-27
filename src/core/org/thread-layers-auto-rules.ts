@@ -33,11 +33,12 @@
  * Pure.
  */
 import { extractJson } from '../ai/ai-prompt.js';
-import { clip } from './thread-audit-rules.js';
+import { askRead, clip } from './thread-audit-rules.js';
 import { nameParent, rootOf, WALNUT_PLACES, withBranch, WALNUT_WRITER, type ThreadBranchOf } from './thread-layers.js';
 import { isGroupThread, layerTree, rootsOf } from './thread-layers-view.js';
 import { threadIdNow, type OrgThread, type ThreadsFile } from './threads-model.js';
 import { holdsHisWords } from './thread-agent-files.js';
+import { waitingDecision } from './waiting-decision.js';
 
 /** Walnut's own `via`: only this module writes it, with the key (thread-layers.ts WALNUT_PLACES; tests/core/org/thread-layers-one-level.test.ts). */
 export const AUTO_VIA = 'walnut' as const;
@@ -70,11 +71,12 @@ function firstWords(t: OrgThread): string {
 
 /** One thread as a read holds it, numbered: when it was opened, where it stands, its parent if any, and its words. Pure. */
 export function layerCard(t: OrgThread, n: number, marker: string, parentNo?: number): string {
-  const head = `T${n} (opened ${t.createdAt.slice(0, 10)}${t.state === 'needs' ? ', waits on his decision' : ''}${parentNo ? `, already under T${parentNo}` : ''})`;
+  const head = `T${n} (opened ${t.createdAt.slice(0, 10)}${waitingDecision(t) ? ', waits on his decision' : ''}${parentNo ? `, already under T${parentNo}` : ''})`;
   const rows = [head, `  Title: ${clip(t.title, TITLE_MAX, marker)}`];
   const words = clip(firstWords(t), WORDS_MAX, marker);
   if (words) rows.push(`  He wrote: ${words}`);
-  if (t.ask?.trim()) rows.push(`  Ask: ${clip(t.ask, ASK_MAX, marker)}`);
+  const ask = askRead(t);
+  if (ask) rows.push(`  Ask: ${clip(ask, ASK_MAX, marker)}`);
   const summary = clip(t.reply, SUMMARY_MAX, marker);
   if (summary) rows.push(`  Summary: ${summary}`);
   return rows.join('\n');

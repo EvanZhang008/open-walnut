@@ -16,6 +16,7 @@ import { DUP_SOURCES, type DupSource } from './thread-dup-words.js';
 import { oneLayer } from './thread-under.js';
 import { APART_ASKS, APART_EG, JOIN_ASKS, JOIN_EG, UNDER_ASKS, UNDER_EG } from './thread-asks.js';
 import type { AuditKind, AuditCard, PairVerdict } from './thread-audit-types.js';
+import { waitingDecision } from './waiting-decision.js';
 export { AUDIT_KINDS, type AuditKind, type AuditCard, type PairVerdict } from './thread-audit-types.js';
 
 /** What the model reads of one card. */
@@ -212,10 +213,16 @@ const JUDGE_RULES_BRANCH = [
 
 /** Untrusted text as a prompt holds it: the marker taken out, on one line, cut to `max`. */
 export const clip = (s: string | undefined, max: number, marker: string): string => (s ?? '').split(marker).join('').replace(/\s+/g, ' ').trim().slice(0, max);
+/** The question a read of a card's subject shows: the one that waits on it when its stored words say something newer (waiting-decision.ts), else the line it holds, waiting or over: both tell what the card is about. Pure. */
+export function askRead(t: OrgThread): string | undefined {
+  const d = waitingDecision(t);
+  return (d?.kept ? d.ask : t.ask)?.trim() || undefined;
+}
 /** A card's title and its ask as a prompt holds them: the start of every read's card text. */
 export function cardHead(t: OrgThread, marker: string): string[] {
   const parts = [`Title: ${clip(t.title, TITLE_MAX, marker)}`];
-  if (t.ask?.trim()) parts.push(`Ask: ${clip(t.ask, ASK_MAX, marker)}`);
+  const ask = askRead(t);
+  if (ask) parts.push(`Ask: ${clip(ask, ASK_MAX, marker)}`);
   return parts;
 }
 /** What the model reads of one card: its title, ask and first summary sentence; never his messages. */

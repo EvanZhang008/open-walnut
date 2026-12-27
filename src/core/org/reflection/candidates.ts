@@ -55,7 +55,12 @@ export interface ReflectionThread {
   state?: string; closed?: boolean; reply?: string; replyAt?: string; replySid?: string; updatedAt?: string; options?: CardOption[];
   /** The decision the card asks (minted once per ask), and whether its card shows another's words (a task's ask, a letter, a choice). */
   askId?: string; cardOfOther?: boolean;
+  /** The decision that waits on him there while `reply` says something newer (org/waiting-decision.ts): the card he reads (asRead). */
+  kept?: Pick<ReflectionThread, 'reply' | 'replyAt' | 'options' | 'askId'>;
 }
+
+/** The thread as the card he reads: asking the decision it keeps. Pure. */
+const asRead = (th: ReflectionThread): ReflectionThread => (th.kept ? { ...th, askId: undefined, ...th.kept, state: 'needs' } : th);
 
 export interface Candidate {
   key: string;
@@ -351,8 +356,10 @@ export function statusAskText(r: Task['user_status']): string | null {
 }
 
 /** A thread card waiting on him as he reads it, or null when it waits on him no more. Pure. */
-export const threadCardText = (th: ReflectionThread): string | null =>
-  (th.state === 'needs' && !th.closed ? cardText(`Thread card: ${th.title}`, th.reply ?? '', th.options) : null);
+export function threadCardText(of: ReflectionThread): string | null {
+  const th = asRead(of);
+  return th.state === 'needs' && !th.closed ? cardText(`Thread card: ${th.title}`, th.reply ?? '', th.options) : null;
+}
 
 /**
  * A thread card of the node or a lead in its team waiting on his decision (state needs): judged once
@@ -378,7 +385,7 @@ function cardJudgedNow(th: ReflectionThread, p: Pass): { key: string; at: string
 }
 
 async function threadCardCandidates(owner: Task, p: Pass): Promise<void> {
-  for (const th of await p.threadsOf(owner.id)) {
+  for (const th of (await p.threadsOf(owner.id)).map(asRead)) {
     // A task's own ask is judged as that ask (needsAskCandidate); a letter or a choice is not the thread's words.
     if (th.cardOfOther) continue;
     const j = cardJudgedNow(th, p);
@@ -416,7 +423,7 @@ async function needsAskCandidate(task: Task, node: Task, all: readonly Task[], p
   // A thread card waiting on him about this task alone is where he reads the ask, buttons and links
   // included (2026-11-24 audit: six findings said "no buttons, no draft" of an ask whose card had both):
   // the ask is judged as that card shows it. A card about several tasks is not this ask's.
-  const card = (await Promise.all(holders.map((id) => p.threadsOf(id)))).flat()
+  const card = (await Promise.all(holders.map((id) => p.threadsOf(id)))).flat().map(asRead)
     .find((th) => th.state === 'needs' && !th.closed && th.tasks?.length === 1 && th.tasks[0] === task.id);
   // A card of its own is the one judgment of this ask, judged on its own (threadCardCandidates) whenever it
   // changes: the task's status line is not what he reads then (2026-11-25 audit: 6 of 15 wrong "not done"

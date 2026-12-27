@@ -9,7 +9,7 @@
  * that waits on the card for him to read). A thread's task being at work moves it between Working and Waiting only, so
  * the counts never take the `working` lookup (tests/core/org/thread-groups-working.test.ts).
  */
-import { changedForHimAt, choiceLeftUnread, decidesHere, hasUnreadReply, inOneRead, listedForHim, nodeShared, orderedForHim, snoozedNow, threadAskText, watchingOf, watchedNow, type ThreadCounts, type ViewThread } from './thread-view.js';
+import { changedForHimAt, choiceLeftUnread, decidesHere, hasUnreadReply, inOneRead, listedForHim, nodeShared, orderedForHim, snoozedNow, watchingOf, watchedNow, type ThreadCounts, type ViewThread } from './thread-view.js';
 import { STATUS5_WORDS } from './status-words.js';
 import { inAcknowledged, isKnown, placedSinceAck, resultOver } from './thread-known.js';
 import { doneGroupShown, doneKind } from './thread-done-kind.js';
@@ -18,6 +18,7 @@ import { questionOwed, threadStatus, type Status5Thread } from './thread-status5
 import { statusReads } from './reads-nothing.js';
 import type { ThreadEntered } from './thread-entered.js';
 import { asksDecision, type AskingThread } from './undecided.js';
+import { waitingDecision } from './waiting-decision.js';
 
 // The web reads a thread he acknowledged at work (isKnown) through this module (@open-walnut/thread-groups), the one it groups by.
 // It reads which items a thread holds here too (thread-holds.ts), the server's rule for the same.
@@ -415,7 +416,7 @@ export function threadCounts<T extends Counted & { title: string }>(threads: rea
   const newest = (list: readonly T[]) => list.reduce<T | undefined>((a, t) => (!a || changedForHimAt(t) > changedForHimAt(a) ? t : a), undefined);
   const asking = newest(needs);
   const top = asking ?? watched[0] ?? newest(shown) ?? newest(below);
-  const ask = asking ? Array.from(threadAskText(asking)?.replace(/\s+/g, ' ').trim() ?? '').slice(0, THREAD_ASK_MAX).join('') : undefined;
+  const ask = asking ? Array.from(waitingDecision(asking)?.ask?.replace(/\s+/g, ' ').trim() ?? '').slice(0, THREAD_ASK_MAX).join('') : undefined;
   return {
     shown: lit.length, needs: needs.length, ...(watched.length ? { watched: watched.length } : {}),
     ...(top ? { title: top.title, id: top.id, ...(watchedNow(top) ? { titleWatched: true } : {}) } : {}),

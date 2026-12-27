@@ -761,8 +761,8 @@ export function plainLine(text: string): string {
 /**
  * What the thread asks, as the node wrote it: its ask; with none, its summary's first sentence.
  * Never its title: a topic ("Talos node image") names no decision. The store judges a change of the
- * owner's thread by the same words (threads-store.ts patchThread), and a task's Needs you that is
- * its thread's says them (user-status.ts taskThreadNeeds, through ThreadCounts.ask). Pure.
+ * owner's thread by the same words (threads-store.ts patchThread). The words as they are stored: what a
+ * card asks him now is waiting-decision.ts's to say, since a card may keep a question under newer words. Pure.
  */
 export function threadAskText(t: { ask?: string; reply?: string }): string | null {
   if (t.ask?.trim()) return t.ask;
@@ -1314,7 +1314,7 @@ export interface ThreadCounts {
    *  his Needs you (newest change first, orderedForHim) when one waits on him. */
   title?: string;
   id?: string;
-  /** What that thread asks him in its own words (threadAskText, cut), only when it waits on him:
+  /** The decision that waits on that thread, in its own words (waiting-decision.ts, cut), only when it waits on him:
    *  what a task's Needs you that stands for its thread says (user-status.ts taskThreadNeeds). */
   ask?: string;
   /** The thread `title` names is watched (a surface marks it with the eye). */

@@ -9,9 +9,8 @@
 import type { OrgThread } from './threads-model.js';
 import { isDecisionId, sameOwnDecision, type AskMemory, type DecisionWords } from '../ask-decision.js';
 import { threadAskText } from './thread-task-ask.js';
-import { choicesOf } from './thread-ask-choices.js';
-import { withAskId } from './ask-id-words.js';
 import { asksDecision, keptDecisions } from './undecided.js';
+import { asQuestion } from './waiting-decision.js';
 
 /** What of a decision line is compared. */
 export interface DecisionLine { thread?: string; ask?: string; options?: readonly string[]; decision?: string; decisionId?: string }
@@ -41,18 +40,13 @@ export const inNeeds = (t: OrgThread): boolean => t.state === 'needs' && asksHim
 export const asksHim = (t: OrgThread): boolean => !t.closed && !t.movedTo && !t.askOwner && asksDecision(t);
 
 /**
- * `t` once for each decision it waits on him for, as the card that asks that one: itself in needs, then each left open on it, with
- * that one's words, choices and id (2026-12-26: a card that kept a decision was not known to hold it, so the task's report put the
- * same one there again, and he answered one while the other went on asking). Pure.
+ * `t` once for each decision it waits on him for, as the card that asks that one (waiting-decision.ts): itself in needs, then each
+ * left open on it, the newest first, as the card draws them (2026-12-26: a card that kept a decision was not known to hold it, so
+ * the task's report put the same one there again, and he answered one while the other went on asking). Pure.
  */
 export function decisionsAsked(t: OrgThread): OrgThread[] {
   if (!asksHim(t)) return [];
-  const { askId: own, askIdByWords: mark, ...card } = t;
-  const kept = keptDecisions(t).map((r): OrgThread => ({
-    ...card, state: 'needs', ask: r.ask?.trim() || r.text, options: choicesOf(r).map((c, i) => ({ ...c, id: c.id ?? String(i + 1) })), needsAt: r.at,
-    // An id given by likeness of words says so here too: as the card marks its own, or by the question's own mark.
-    ...(r.askId ? (r.askIdAlike ? withAskId(card as OrgThread, r.askId, 'words') : { askId: r.askId, ...(mark && r.askId === own ? { askIdByWords: mark } : {}) }) : {}),
-  }));
+  const kept = [...keptDecisions(t)].sort((x, y) => y.at.localeCompare(x.at)).map((r) => asQuestion(t, r));
   return t.state === 'needs' ? [t, ...kept] : kept;
 }
 

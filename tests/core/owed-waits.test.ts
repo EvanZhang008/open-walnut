@@ -29,8 +29,8 @@ describe('a lead\'s thread waiting on the user for this task', () => {
   })
 
   it('its item is what it asks him, in its own words (so the thread folds into the task\'s ask), else its title', () => {
-    expect(threadItemText({ ...base, reply: `${THREAD_ASK_ZH} More detail.` }, threadAskText)).toBe(threadAskText({ reply: `${THREAD_ASK_ZH} More detail.` }))
-    expect(threadItemText({ ...base, ask: 'Pay the print shop invoice?' }, threadAskText)).toBe('Pay the print shop invoice?')
-    expect(threadItemText(base, threadAskText)).toBe('Answer the thread "Print shop invoice"')
+    expect(threadItemText({ ...base, reply: `${THREAD_ASK_ZH} More detail.` })).toBe(threadAskText({ reply: `${THREAD_ASK_ZH} More detail.` }))
+    expect(threadItemText({ ...base, ask: 'Pay the print shop invoice?' })).toBe('Pay the print shop invoice?')
+    expect(threadItemText(base)).toBe('Answer the thread "Print shop invoice"')
   })
 })

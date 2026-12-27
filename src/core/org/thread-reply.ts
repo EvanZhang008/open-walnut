@@ -311,9 +311,11 @@ async function sendRepliesTimed(s: SessionRecord, owner: string, going: Array<{ 
     ? wordsOf(going[0].message, header)
     : going.map((g) => `In thread ${g.thread.id} ${q(g.thread.title)}:\n${follows(g)}${pressedIn(g)}${wordsOf(g.message, header)}`).join('\n\n');
   const { rideLine } = await import('../sessions/status-riding.js');
+  const { waitingDecision } = await import('./waiting-decision.js');
   for (const g of going) {
     if (!g.message.answers?.stale) continue;
-    rideLine(sid, `thread-stale:${g.message.id}`, `- His reply in thread ${g.thread.id} ${q(g.thread.title)} answers what it asked before${g.thread.ask ? `; it asks now: ${q(g.thread.ask)}` : ''}. Read his words against what the thread asks now.`);
+    const now = waitingDecision(g.thread)?.ask;
+    rideLine(sid, `thread-stale:${g.message.id}`, `- His reply in thread ${g.thread.id} ${q(g.thread.title)} answers what it asked before${now ? `; it asks now: ${q(now)}` : ''}. Read his words against what the thread asks now.`);
   }
   const first = going[0];
   const { prepareHintedSend } = await import('../hints/hint-send.js');

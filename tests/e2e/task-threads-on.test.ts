@@ -202,7 +202,7 @@ describe('Threads on a leader task', () => {
     expect(s.threads).toMatchObject({ id: filed.id, title: 'Greenhouse humidity' })
     const leader = await getTask(leaderId)
     expect(await userAwayFrom(leader)).not.toBeNull()
-    const push = threadPushContent({ id: filed.id, title: 'Greenhouse humidity' }, leader)
+    const push = threadPushContent({ id: filed.id, title: 'Greenhouse humidity', state: 'needs' }, leader)
     expect(push.data?.url).toBe(`/tasks/${leaderId}?view=threads`)
   })
 

@@ -17,6 +17,7 @@ import { tasksByIdOf } from '../task-tree-index.js';
 import type { Task } from '../types.js';
 import type { OrgThread } from '../org/threads-model.js';
 import { asksDecision, keptDecisions } from '../org/undecided.js';
+import { waitingDecision } from '../org/waiting-decision.js';
 
 const ITEM_MAX = 300;
 
@@ -42,16 +43,10 @@ export function threadNamesTask(
   return tasks.includes(taskId) && !!on?.chain.has(on.node) && !tasks.some((id) => id !== taskId && on.open(id));
 }
 
-/** The item a thread waiting on the user is for a task: what it asks him, else its title. */
-export function threadItemText(t: Pick<OrgThread, 'ask' | 'reply' | 'title'>, askText: (t: Pick<OrgThread, 'ask' | 'reply'>) => string | null): string {
-  return cut(askText(t) ?? `Answer the thread "${t.title}"`);
+/** The item a thread waiting on the user is for a task: the decision that waits on it, else its title. */
+export function threadItemText(t: Pick<OrgThread, 'state' | 'ask' | 'reply' | 'title'>): string {
+  return cut(waitingDecision(t)?.ask ?? `Answer the thread "${t.title}"`);
 }
-
-/** The same of a stored card: a question left open there by a plain reply (org/undecided.ts) is what it asks, not its newest words. */
-const askedText = (t: OrgThread, askText: Parameters<typeof threadItemText>[1]): string => {
-  const left = t.state === 'needs' ? undefined : keptDecisions(t).at(-1);
-  return threadItemText(left ? { ...t, ask: left.ask ?? left.text } : t, askText);
-};
 /** Why the question of a card is over once its task's close settled it. */
 const SETTLED_THERE = 'You settled it when the task it was asked for was closed.';
 
@@ -78,7 +73,6 @@ export async function threadWaitItems(task: Pick<Task, 'id' | 'parent_task_id'>,
   try {
     const { threadTaskIds, readThreads } = await import('../org/threads-store.js');
     const { nodeThreadsView } = await import('../org/node-view.js');
-    const { threadAskText } = await import('../org/thread-task-ask.js');
     const byId = tasksByIdOf(all ?? []);
     const chain = await leadChain(task, async (id) => byId.get(id) ?? null);
     const open = (id: string): boolean => { const t = byId.get(id); return !!t && t.phase !== 'COMPLETE'; };
@@ -100,7 +94,7 @@ export async function threadWaitItems(task: Pick<Task, 'id' | 'parent_task_id'>,
       // already asks him, never hides one), and the nodes after it are read as ever.
       const view = await nodeThreadsView(node, { carry: false, reader: 'owed-waits' }).catch(() => null);
       const shown: ReadonlyArray<OrgThread & { askedIn?: unknown }> = view ? view.threads.filter((t) => ids.has(t.id)) : mine;
-      for (const t of shown) if (asksDecision(t) && !t.askedIn) out.push({ node, id: t.id, text: askedText(t, threadAskText) });
+      for (const t of shown) if (asksDecision(t) && !t.askedIn) out.push({ node, id: t.id, text: threadItemText(t) });
     }
   } catch { /* unread: nothing */ }
   return out;
@@ -119,13 +113,12 @@ export async function quietSettledThreads(taskId: string, settled: readonly stri
     // Threads off as a whole: nothing shows them, and nothing rewrites what is kept.
     if (!(await import('../org/keeps-threads.js')).threadsOnNow()) return 0;
     const { threadTaskIds, readThreads, patchThread } = await import('../org/threads-store.js');
-    const { threadAskText } = await import('../org/thread-task-ask.js');
     for (const node of await threadTaskIds()) {
       if (node === taskId) continue;
       const file = await readThreads(node).catch(() => null);
       for (const t of file?.threads ?? []) {
         const about = (t.tasks ?? []).includes(taskId) || t.askOwner?.task === taskId || t.opener?.ref === taskId;
-        if (!asksDecision(t) || !about || keptDecisions(t).length > 1 || !settled.includes(askedText(t, threadAskText))) continue;
+        if (!asksDecision(t) || !about || keptDecisions(t).length > 1 || !settled.includes(threadItemText(t))) continue;
         // A state alone would leave the question waiting (org/undecided.ts): it says why it is over.
         await patchThread(node, t.id, { ...(t.state === 'needs' ? { state: 'pending' as const } : {}), ...(by === 'human' && t.state === 'needs' ? {} : { outdated: SETTLED_THERE }) }, by).then(() => { n++; }).catch(() => {});
       }

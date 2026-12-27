@@ -5,7 +5,7 @@
  * leaves it to that place.
  *
  *  - a card in needs on a node's Threads (openOn): open, here, with the question it asks
- *    (thread-view.ts threadAskText; a card with none is known by its title, read by the model only:
+ *    (org/waiting-decision.ts; a card with none is known by its title, read by the model only:
  *    `byTitle`); a card he snoozed still holds its decision (he put it off, he is not asked it again
  *    elsewhere); never a letter's or a Board choice's card (their own doors hold those), a pointer to
  *    another task's ask or a card holding a task's own question (that task's status is read), or a
@@ -24,7 +24,8 @@ import type { OrgThread } from './org/threads-model.js';
 import type { HisAnswer } from './ask-repeat.js';
 import { isSignInCard, shows } from './human-inbox/sign-in-card.js';
 import { cardStillAsks } from './org/card-pointer.js';
-import { snoozedNow, threadAskText } from './org/thread-view.js';
+import { snoozedNow } from './org/thread-view.js';
+import { waitingDecision } from './org/waiting-decision.js';
 import { SAME_ASK_MIN_WORDS, askKey, askWords, sameAskReworded, sameAskText } from './same-ask.js';
 
 /** The id an open ask is known by in the lookup: it has no answered decision yet. */
@@ -37,15 +38,15 @@ export function openOn(node: string, threads: readonly OrgThread[]): HisAnswer[]
   const out: HisAnswer[] = [];
   for (const t of threads) {
     if (!cardStillAsks(t) || t.letter || t.choice || t.reportAsk || t.mergedInto) continue;
-    const asked = threadAskText(t)?.trim();
+    const waits = waitingDecision(t), asked = waits?.ask?.trim();
     const ask = asked || t.title;
     if (!ask?.trim()) continue;
     out.push({
       node, threadId: t.id, title: t.title, ask, decision: OPEN_ASK, certain: false, chose: '', open: true,
       // Since it began to ask, else since it was made: never its last change (a message or a read moves that, and an old card would read as the later one).
-      at: t.needsAt ?? t.createdAt, tasks: [...new Set([node, ...(t.tasks ?? [])])],
+      at: waits?.at ?? t.createdAt, tasks: [...new Set([node, ...(t.tasks ?? [])])],
       ...(asked ? {} : { byTitle: true as const }),
-      ...(t.reply?.trim() ? { more: t.reply } : {}),
+      ...(waits?.words?.trim() ? { more: waits.words } : {}),
       ...(snoozedNow(t) ? { snoozed: true as const } : {}),
       ...(isSignInCard(t) ? { signIn: shows(t) } : {}),
     });

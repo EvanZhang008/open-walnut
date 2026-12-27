@@ -7,13 +7,15 @@
 import { shownAskId } from '../org/ask-id-words.js';
 import { threadAskText } from '../org/thread-view.js';
 import { movedAway, threadIdNow, type OrgThread } from '../org/threads-model.js';
+import { askingCard } from '../org/waiting-decision.js';
 import type { StandingAsk } from './task-record-types.js';
 
 /** What a place asks him under another id in other words; `more`: what he reads under them; `card`: a card filed instead of the marked one (org/card-pointer.ts filedInstead). */
 export interface AskedNow { now: string; id?: string; more?: string; card?: string }
 
 /** What `card` asks him, for a mark on `marked`. */
-export function askedNowOf(card: OrgThread, marked: OrgThread): AskedNow {
+export function askedNowOf(of: OrgThread, marked: OrgThread): AskedNow {
+  const card = askingCard(of) ?? of;
   const id = shownAskId(card);
   return { now: threadAskText(card)?.trim() || card.title, ...(id ? { id } : {}), ...(card.reply?.trim() ? { more: card.reply } : {}), ...(card.id === marked.id ? {} : { card: card.id }) };
 }

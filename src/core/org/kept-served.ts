@@ -38,19 +38,31 @@ export const keepsItem = (t: object, kind: HeldKind): boolean => keptQuestion(t)
 /** What is stored where the served card says something else; null: nothing is. */
 export type StoredAs = Record<string, unknown>;
 
+type Kept = NonNullable<ReturnType<typeof keptQuestion>>;
+/** The question `t` keeps that asks him now: what it is served as, and what every other place says waits on it (waiting-decision.ts). While the agent has words of his to read (`working`) it is the agent's move, as stored: only a decision marked as left open (undecided.ts) still asks him then. Pure. */
+export function keptAsked(t: object): Kept | undefined {
+  const kept = keptQuestion(t as Card);
+  return kept && (kept.r.undecided || (t as Card).state !== 'working') && (kept.r.ask?.trim() || kept.r.text.trim()) ? kept : undefined;
+}
+
+/** The choices of a question `t` keeps: its own, else those of the item that asks it. Pure. */
+export function choicesAsked(t: object, { r, item }: Pick<Kept, 'r' | 'item'>): ReturnType<typeof choicesOf> {
+  const own = choicesOf(r);
+  return item && !own.length ? choicesIn(markOf(t as never, item) as Parameters<typeof choicesIn>[0]) : own;
+}
+
 /** `t` as it is served: asking the question it keeps, `storedAs` beside it; `t` itself when it keeps none. Pure. */
 export function servedAsking<T extends object>(t: T): T {
-  const kept = keptQuestion(t as Card);
-  // While the agent has words of his to read (`working`) it is the agent's move, as stored: only a decision marked as left open (undecided.ts) still asks him then.
-  if (!kept || (!kept.r.undecided && (t as Card).state === 'working')) return t;
+  const kept = keptAsked(t);
+  if (!kept) return t;
   // A question put in its message's words alone has no line of its own (`ask`), as on a card stored in needs: said as one it would stand twice.
   const { r } = kept, ask = r.ask?.trim() || undefined;
-  if (!ask && !r.text.trim()) return t;
   // The question's own id in each: the app keeps a pressed choice's keys off by its ids, and the next question may offer the same words.
-  const own = choicesOf(r), its = kept.item && !own.length ? choicesIn(markOf(t as Card as never, kept.item) as Parameters<typeof choicesIn>[0]) : own;
-  const options = its.map((c, i) => ({ ...c, id: `${r.id ?? r.at}-${c.id ?? i + 1}` }));
+  const options = choicesAsked(t, kept).map((c, i) => ({ ...c, id: `${r.id ?? r.at}-${c.id ?? i + 1}` }));
   const says: Record<string, unknown> = {
     state: 'needs', ask, askId: r.askId, askIdByWords: undefined, needsAt: r.at, options: options.length ? options : undefined,
+    // A card listed above its task names its decision here too (thread-popup.ts), which an answer sends back.
+    ...('ask_id' in t ? { ask_id: r.askId } : {}),
     // What says whose words the summary is speaks of the later answer.
     reply: r.text.trim() || undefined, replyAt: r.at, replyIs: undefined, reply_of: undefined,
   };

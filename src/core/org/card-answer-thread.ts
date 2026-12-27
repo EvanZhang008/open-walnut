@@ -30,22 +30,27 @@ import { cardAnswerReadings, type CardAnswer } from '../user-status.js';
 import { askIsPartOf, askShape, sameAskReworded, sameAskText } from '../same-ask.js';
 import { answersOnly } from '../ask-decision.js';
 import { openingLabel } from '../pressed-button.js';
+import { decisionsAsked } from './ask-alike.js';
 import { threadAskText } from './thread-task-ask.js';
 import { liveLetter } from './letter-thread-model.js';
 import type { OrgThread } from './threads-model.js';
+import { asksDecision } from './undecided.js';
 
-type AskingThread = Pick<OrgThread, 'id' | 'state' | 'closed' | 'movedTo' | 'ask' | 'reply' | 'title' | 'options' | 'letter' | 'reportAsk' | 'opener' | 'updatedAt'>;
+type AskingThread = Pick<OrgThread, 'id' | 'state' | 'closed' | 'movedTo' | 'ask' | 'reply' | 'title' | 'options' | 'letter' | 'reportAsk' | 'opener' | 'updatedAt'> & Partial<Pick<OrgThread, 'messages'>>;
 
 const flat = (s: string): string => s.replace(/\s+/g, ' ').trim().toLowerCase();
 
+/** The card as it asks each decision that waits on it (ask-alike.ts), one it keeps under newer words too; as it stands when none does: he may resend an answer. */
+const asking = (t: AskingThread): AskingThread[] => { const of = decisionsAsked({ ...t, messages: t.messages ?? [] } as OrgThread); return of.length ? of : [t]; };
+
 /** What the thread asks him, in each place it keeps it: its ask or summary, its report's ask, the node's first post, its letter's subject (the title). */
 function asksOf(t: AskingThread): string[] {
-  return [threadAskText(t), t.reportAsk?.ask, t.opener?.text, t.letter ? t.title : undefined].filter((a): a is string => !!a?.trim());
+  return [...asking(t).map(threadAskText), t.reportAsk?.ask, t.opener?.text, t.letter ? t.title : undefined].filter((a): a is string => !!a?.trim());
 }
 
 /** The labels he could pick on its card: its needs choices and its letter's options. */
 function labelsOf(t: AskingThread): string[] {
-  return [...(t.options ?? []), ...(t.letter?.options ?? [])].map((o) => o.label).filter((l) => !!l?.trim());
+  return [...asking(t).flatMap((as) => as.options ?? []), ...(t.letter?.options ?? [])].map((o) => o.label).filter((l) => !!l?.trim());
 }
 
 /** The label his words pick: the words alone, or the label first and his own words after it (askAnswerText joins them with ". " or ", "). */
@@ -113,7 +118,7 @@ export function cardAnswerFit<T extends AskingThread>(threads: readonly T[], tex
   for (const kind of ['ask', 'pick'] as const) {
     const hits = open.flatMap((thread) => { const r = readingFor(thread, readings, kind); return r ? [{ thread, ...r }] : []; });
     if (!hits.length) continue;
-    const waiting = hits.filter((h) => h.thread.state === 'needs' || liveLetter(h.thread));
+    const waiting = hits.filter((h) => asksDecision({ ...h.thread, messages: h.thread.messages ?? [] }) || liveLetter(h.thread));
     const pool = waiting.length ? waiting : hits;
     const one = pool.length === 1 ? pool[0] : onlyOwn(pool);
     return one ? { thread: one.thread, card: one.card } : null;

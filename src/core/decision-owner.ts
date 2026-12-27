@@ -14,7 +14,7 @@ import { sameTaskArea } from './router/same-area.js';
 import { reportDecision, type StatusDecision } from './ask-decision.js';
 import { THREAD_ID_RE, type OrgThread } from './org/threads-model.js';
 import { askThreadsServed } from './org/ask-threads.js';
-import { askedInstead, askedOnThrough, cardAsk, cardNow, cardPointed, cardStillAsks, cardsFor, goneOn, openCardsOf, pointerTo, pointsAtCard, type DecisionPointer, type PointedAsk } from './org/card-pointer.js';
+import { askedInstead, askedOnThrough, cardAsk, cardAsking, cardNow, cardPointed, cardStillAsks, cardsFor, goneOn, openCardsOf, pointerTo, pointsAtCard, type DecisionPointer, type PointedAsk } from './org/card-pointer.js';
 import { decisionOnThread, holderThreadsOf, type HolderThreads, type ThreadDecision } from './org/thread-held-decision.js';
 import { LETTER_REFUSALS, letterFor, letterIdOf, letterPointed, lettersOnCard, readPointedLetters, type LettersOf } from './sessions/letter-pointer.js';
 import { replyTagNow } from './org/reply-card-switch.js';
@@ -237,7 +237,7 @@ export async function movedOwner(task: Task, all: readonly Task[]): Promise<Move
   const asks = now.choices ?? (now.id === owner.id && !pointsOn ? ownerAsksNow(owner, threads.get(owner.id)) : [now]);
   const beside = (a: PointedAsk): { more?: string; tasks?: readonly string[] } => {
     const card = a.card ? threads.get(a.id)?.threads.find((t) => t.id === a.card) : undefined;
-    return card ? { more: card.reply, tasks: card.tasks } : { more: !a.card && a.ask === owner.status_report?.ask ? owner.status_report.ask_more : undefined };
+    return card ? { more: cardAsking(card, a).reply, tasks: card.tasks } : { more: !a.card && a.ask === owner.status_report?.ask ? owner.status_report.ask_more : undefined };
   };
   return { owner, asks: asks.map((a) => ({ ...a, ...beside(a) })), by: now.unread };
 }

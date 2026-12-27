@@ -27,6 +27,7 @@ import type { LetterRecord } from '../human-inbox/types.js'
 import type { OrgThread } from '../org/threads-model.js'
 import { splitEarlier } from '../org/thread-reply-view.js'
 import { asksDecision } from '../org/undecided.js'
+import { askBesideReply } from '../org/waiting-decision.js'
 import type { AwayState } from '../org/user-away.js'
 import type { PushTokenEntry, Task } from '../types.js'
 import { deliverPush } from './deliver.js'
@@ -38,14 +39,14 @@ export const THREAD_PUSH_TYPE = 'org_thread'
 const TITLE_MAX = 100
 
 /** The notification for a thread that waits on him. Pure. */
-export function threadPushContent(thread: Pick<OrgThread, 'id' | 'title' | 'ask' | 'reply'>, node: Pick<Task, 'id' | 'org_role' | 'project'>): PushContent {
+export function threadPushContent(thread: Pick<OrgThread, 'id' | 'title' | 'state' | 'ask' | 'reply'>, node: Pick<Task, 'id' | 'org_role' | 'project'>): PushContent {
   const nodeKey = node.org_role === 'main' ? 'main' : (node.project || node.id)
   // A task with Threads on (keeps-threads.ts) is no Org node: its threads open beside its chat.
   const url = node.org_role ? `/org?node=${encodeURIComponent(nodeKey)}` : `/tasks/${encodeURIComponent(node.id)}?view=threads`
   return {
     title: thread.title.slice(0, TITLE_MAX),
     // The summary without the earlier note a write carried into its end (thread-reply-view.ts splitEarlier).
-    body: truncatePreview(thread.ask?.trim() || splitEarlier(thread.reply ?? '').head || '') || 'Waiting on your answer',
+    body: truncatePreview(askBesideReply(thread)?.trim() || splitEarlier(thread.reply ?? '').head || '') || 'Waiting on your answer',
     data: {
       type: THREAD_PUSH_TYPE,
       taskId: node.id,
@@ -175,7 +176,7 @@ export interface ThreadPushDelivery {
  * device service's refusal; says what happened.
  */
 export async function deliverThreadPush(
-  thread: Pick<OrgThread, 'id' | 'title' | 'ask' | 'reply'>,
+  thread: Pick<OrgThread, 'id' | 'title' | 'state' | 'ask' | 'reply'>,
   node: Pick<Task, 'id' | 'org_role' | 'project'>,
   now: number,
   content: PushContent = threadPushContent(thread, node),

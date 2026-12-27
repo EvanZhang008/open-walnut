@@ -1484,7 +1484,7 @@ export function taskThreadNeeds(s: UserStatus, input: UserStatusInput): UserStat
   if (input.isMain || input.isLead || !th || th.needs <= 0) return s;
   // Its own ask speaks first; Walnut's generic "its turn ended" is no ask, the thread's is.
   if (s.state === 'done' || s.state === 'working' || (s.state === 'needs' && clean(s.ask) !== HANDED_BACK_ASK)) return s;
-  // What the thread asks, in its own words (thread-view.ts threadAskText), never a pointer to it
+  // What the thread asks, in its own words (org/waiting-decision.ts), never a pointer to it
   // (2026-11-30: a list of what needed him read 'Answer the thread "<title>"' and nothing else);
   // its title when it says nothing more. `threads.id` names the thread (askThreadOf).
   const ask = clean(th.ask || th.title || 'Its thread waiting on you').slice(0, 300);
