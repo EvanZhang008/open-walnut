@@ -11,14 +11,16 @@
  *  - else they answer nothing (`none`), and a line's state="done" closes the card as he asked.
  * In the first three a line never closes the card, whatever state it gives: he may have a reply there to read.
  */
+import { ambientAnswerBy } from '../../lib/answer-by.js';
 import { log } from '../../logging/index.js';
 import type { CardTag } from '../../lib/card-tag.js';
+import { ANSWER_RETURN_MS } from '../fast-model-call.js';
 import { answeredWith, chatAnswered, waitingOnCard, whichDecision, type Waiting } from './asked-answer.js';
 import { settleSameDecision } from './one-decision-answered.js';
 import { personsReply } from './thread-answer-facts.js';
 import { hisWordsOn, type HisWords } from './thread-elsewhere.js';
 import { validReplies } from './thread-requests.js';
-import { quotesHim, withHisMessage, type OrgThread, type ThreadMessage, type ThreadsFile } from './threads-model.js';
+import { mustBeWhole, quotesHim, withHisMessage, type OrgThread, type ThreadMessage, type ThreadsFile } from './threads-model.js';
 
 /** Why his words ended no decision, in one line for the agent that says what to do next; `none`: no decision is there to end. */
 export interface Unended { why: string; none?: true }
@@ -51,35 +53,38 @@ function aboutOn(file: ThreadsFile, threadId: string, words: string, decision?: 
   return last ? { t, w: last.w, was: last.by } : hit;
 }
 
+/** How long his chats may take to be read for his words, all together: a host that hangs must not hold a turn's end, and a call (10 s, ops/executor.ts) is answered well inside its limit. */
+const CHAT_READ_MS = 5_000;
+
 const sameWords = (a: string, b: string): boolean => quotesHim(a, b) && quotesHim(b, a);
 
 /**
  * End the decision that waits on thread `threadId` of `taskId` by his words `words`, on the word of task `writer` (its chat may
  * hold them when the thread is another task's). `decision`: which one, where several wait. Null when his answer stands there;
- * else why not: the question stays.
+ * else why not: the question stays. Once the caller of this request stops waiting (lib/answer-by.ts) nothing is written: it was told that the call failed.
  */
 export async function answerSaid(taskId: string, threadId: string, words: string, o: { writer: string; decision?: string }): Promise<Unended | null> {
   const store = await import('./threads-store.js');
   const file = await store.readThreads(taskId), first = aboutOn(file, threadId, words, o.decision);
   if (!first || 'why' in first) return first;
-  let his: HisWords | undefined, early = false, unread = false;
-  for (const task of new Set([taskId, o.writer])) {
-    const said = await hisWordsOn(task, words, first.w.at);
-    if (said === 'unread') unread = true;
-    else if (said && said.at > first.w.at) { his = said; break; }
-    else if (said) early = true;
-  }
+  const by = (ambientAnswerBy() ?? Infinity) - ANSWER_RETURN_MS, until = Math.min(by, Date.now() + CHAT_READ_MS);
+  const found = await Promise.all([...new Set([taskId, o.writer])].map((task) => hisWordsOn(task, words, first.w.at, until)));
+  const his = found.find((x): x is HisWords => !!x && x !== 'unread' && x.at > first.w.at), unread = found.includes('unread'), early = found.some((x) => !!x && x !== 'unread');
   const stands = first.was ? 'his answer there stands' : `${threadId} still asks him`;
   if (!his) return { why: unread ? `his chat could not be read just now to find ${JSON.stringify(words.slice(0, 60))}: give it again in your next reply; ${stands}`
     : early ? `he wrote those words before ${first.was ? 'his answer there' : 'it was asked, so they answer another question'}: quote what he wrote after it; ${stands}`
-      : `no message of his says ${JSON.stringify(words.slice(0, 60))}: quote one message of his, exactly; ${stands}` };
+      : mustBeWhole(words) ? `no message of his says just ${JSON.stringify(words)}, and a quote under 6 letters must be all he wrote: quote the whole message; ${stands}`
+        : `no message of his says ${JSON.stringify(words.slice(0, 60))}: quote one message of his, exactly; ${stands}` };
+  const late = (): Unended | null => (Date.now() < by ? null : { why: `this call ran out of time before it was written: give it again; ${stands}` });
+  const tooLate = late();
+  if (tooLate) return tooLate;
   const said = his, itself = (m: ThreadMessage): boolean => m.at === said.at && sameWords(m.text, said.text);
   // His chat of this turn, on no card yet: it goes onto the card whole, so his words are there once.
   const chat = file.threads.find((t) => t.chatOnly && t.id !== threadId && t.messages.some(itself));
   if (chat) await store.mergeThread(taskId, chat.id, threadId, `task:${o.writer}`, { sameDecision: true, record: false });
   const at = new Date().toISOString();
   const why = await store.writeThreadsFor<Unended | null>(taskId, (cur) => {
-    const now = aboutOn(cur, threadId, words, o.decision);
+    const now = late() ?? aboutOn(cur, threadId, words, o.decision);
     if (!now || 'why' in now) return { file: cur, out: now };
     if (said.at <= now.w.at) return { file: cur, out: { why: `he wrote those words before what ${threadId} asks him now: quote what he wrote after it; it still asks him` } };
     // That message on the card, or what a session filed there of the very same words; else (on another card of his, in a chat) a copy of it, in its place by time.

@@ -162,7 +162,7 @@ describe('the same decision in another place, while his reply has no answer', ()
     expect(get(write(pick.file, pick.id, { ...AGAIN, reply: '**Decide:** by mail or by hand? Once you pick, I bring them.', options: [{ label: 'By mail', recommended: true }, { label: 'By hand' }] }, at(18, 40)), pick.id).state).toBe('needs')
     expect(endedUnanswered(press('Send four\n\nwhich one is left out?').t)).toBe(true)
     const notYet = press('Not yet')
-    expect(() => write(notYet.file, notYet.id, AGAIN, at(18, 40))).toThrow(/has no answer yet/)
+    expect(() => write(notYet.file, notYet.id, AGAIN, at(18, 40))).toThrow(/you have not said what came of it/)
   })
 
   it('a part whose line held the work is no answer; one that did not is, whatever its words', () => {
@@ -197,7 +197,7 @@ describe('the same decision in another place, while his reply has no answer', ()
   })
 
   it('what a refused line is told asks for the answer in words and never for the line alone', () => {
-    const back = LINE_TOLD_TEXTS.needs('th-aaaaaa01', answerFirstWords())
+    const back = LINE_TOLD_TEXTS.needs('th-aaaaaa01', answerFirstWords(card(true).threads[0]!))
     expect(back).toMatch(/Answer him/)
     expect(back).not.toMatch(/only this line/)
   })

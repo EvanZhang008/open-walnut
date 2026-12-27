@@ -21,7 +21,9 @@ import { waitingOnCard } from '../../../src/core/org/asked-answer.js'
 import { settleLetterThread } from '../../../src/core/org/letter-thread-model.js'
 import { placeTurn } from '../../../src/core/org/thread-chat-first.js'
 import { requestsOf, validReplies } from '../../../src/core/org/thread-requests.js'
-import { status5Of } from '../../../src/core/org/thread-status5.js'
+import { status5Of, unansweredOf } from '../../../src/core/org/thread-status5.js'
+import { endedUnanswered } from '../../../src/core/org/thread-return.js'
+import { withAnswerBy } from '../../../src/lib/answer-by.js'
 import { asksDecision } from '../../../src/core/org/undecided.js'
 import { closeThreadsDb } from '../../../src/core/org/threads-db.js'
 import { _resetThreadsBackendForTesting } from '../../../src/core/org/threads-backend.js'
@@ -335,6 +337,41 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
         const q = (await asks())[0], m = (await thread()).messages.find((x: Raw) => x.text.startsWith(text.split('\n')[0]))
         expect([q.acted.at, q.acted.how, q.acted.pick?.label ?? null, m.answers?.ask_id, m.picked ?? null], text).toEqual([m.at, pick ? 'choice' : 'reply', pick, q.askId, pick ? true : null])
       }
+    })
+
+    it('an answer the agent marked waits for no reply, and the next question follows it; the same one again waits for what came of it', async () => {
+      for (const words of ['Oak', 'the darker one, please']) {
+        await put([card(ID, 1, 'Raised bed')]); await ask(); await turn([words]); expect(await said(words), words).toBeNull()
+        const t = await thread()
+        expect([status5Of(t as never, Date.now()).unanswered, unansweredOf(t as never), endedUnanswered(t as never)], words).toEqual([undefined, [], false])
+        await expect(ask(), 'the same question').rejects.toMatchObject({ code: 'returned_ask', message: expect.stringContaining(`he answered "${words}", and you have not said what came of it`) })
+        await ask('Water by hand or by hose?', ID, ['Hand', 'Hose'])
+        expect((await waits()).head, words).toBe('decide')
+      }
+    })
+
+    it('a question of his in the chat that ended nothing: asking again says that it has no answer and that the decision still asks him', async () => {
+      await ask(); await turn(['How long does larch last?'], { state: 'working', latest: 'Looking.' })
+      const again = expect(ask('Water by hand or by hose?', ID, ['Hand', 'Hose'])).rejects
+      await again.toMatchObject({ code: 'returned_ask', message: expect.stringMatching(/he wrote "How long does larch last\?", which has no answer yet\. The decision there still asks him/) })
+      await expect(ask('Water by hand or by hose?', ID, ['Hand', 'Hose'])).rejects.toMatchObject({ message: expect.not.stringContaining('ended the decision') })
+      expect((await waits()).decide).toBe(1)
+    })
+
+    it('a call whose caller has stopped waiting writes nothing', async () => {
+      await ask(); await turn(['the darker one, please'])
+      const before = await readThreads(N)
+      expect(await withAnswerBy(Date.now() - 1, () => said('the darker one, please'))).toContain('ran out of time')
+      expect(await readThreads(N)).toEqual(before)
+      expect(await said('the darker one, please')).toBeNull()
+    })
+
+    it('a quote under 6 letters is his whole message, and the refusal says so', async () => {
+      await ask(); await turn(['maybe oak, it lasts'])
+      const why = (await said('oak'))!
+      expect([why, why.split('\n').length]).toEqual([expect.stringContaining('quote the whole message'), 1])
+      expect(why).toContain('under 6 letters')
+      expect(await said('maybe oak, it lasts')).toBeNull()
     })
 
     it('he changed his mind in the chat: the newest words stand, in one turn and in a later one', async () => {

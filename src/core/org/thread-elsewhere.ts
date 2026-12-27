@@ -38,25 +38,22 @@ export async function holdersOf(taskId: string, ids: readonly string[]): Promise
 }
 
 export type HisWords = Pick<ThreadMessage, 'at' | 'text' | 'via'>;
-/** How long a chat may take to be read for his words: a host that hangs must not hold a turn's end or a call. */
-const CHAT_READ_MS = 15_000;
-
 /**
  * His message on `taskId` that holds `words` (the newest), as the store files it under another thread; undefined when none
  * does. Read on its Threads alone, but with `since` (his answer to a decision asked then: answer-said.ts) also in the task's
  * chat, for his words a turn left on no thread are there and nowhere else (thread-chat-first.ts leaveAsChat); and then only
- * what he wrote himself counts, never what a session filed as his. 'unread': the chat could not be read now.
+ * what he wrote himself counts, never what a session filed as his. 'unread': the chat could not be read by `until` (epoch ms).
  */
 export async function hisWordsOn(taskId: string, words: string | undefined): Promise<HisWords | undefined>;
-export async function hisWordsOn(taskId: string, words: string, since: string): Promise<HisWords | 'unread' | undefined>;
-export async function hisWordsOn(taskId: string, words: string | undefined, since?: string): Promise<HisWords | 'unread' | undefined> {
+export async function hisWordsOn(taskId: string, words: string, since: string, until: number): Promise<HisWords | 'unread' | undefined>;
+export async function hisWordsOn(taskId: string, words: string | undefined, since?: string, until = 0): Promise<HisWords | 'unread' | undefined> {
   if (!words?.trim()) return undefined;
   const file = await (await import('./threads-store.js')).readThreads(taskId);
   let hit: ThreadMessage | undefined;
   for (const t of file.threads) for (const m of t.messages) if (m.via !== 'letter' && (since === undefined || hisOwnMessage(m)) && quotesHim(m.text, words) && (!hit || m.at > hit.at)) hit = m;
   const filed = hit ? { at: hit.at, text: hit.text, via: hit.via } : undefined;
   if (since === undefined || (filed && filed.at > since)) return filed;
-  return await withinMs<HisWords | 'unread' | undefined>(inHisChat(taskId, words, since).catch(() => 'unread' as const), CHAT_READ_MS, 'unread') ?? filed;
+  return await withinMs<HisWords | 'unread' | undefined>(inHisChat(taskId, words, since).catch(() => 'unread' as const), Math.max(0, until - Date.now()), 'unread') ?? filed;
 }
 
 /** His newest chat message on `taskId` since `since` that holds `words`, at the time he sent it: a row's own time is when the CLI took it, later than a question he had not seen (thread-chat-kept.ts). */

@@ -173,7 +173,7 @@ const messagesById = (t: Status5Thread): Map<string, Status5Thread['messages'][n
 type RequestView = ReturnType<typeof requestsOf>[number];
 type HisMessage = Status5Thread['messages'][number];
 /** A message of his a request waits on, and which of its replies answer it. */
-interface His { m: HisMessage; answers: (r: ThreadReply) => boolean; /** It acts on the request and is numbered in none (reactsTo). */ unnumbered?: true; /** A choice he pressed, with no words of his own beside it: it asks for an act, and for no answer in words. */ pick?: true }
+interface His { m: HisMessage; answers: (r: ThreadReply) => boolean; /** It acts on the request and is numbered in none (reactsTo). */ unnumbered?: true; /** A choice he pressed, with no words of his own beside it, or an answer the agent marked (ThreadMessage.quoted), which it has read and taken: it asks for an act, and for no answer in words. */ pick?: true }
 /**
  * His messages each request waits on: those numbered in it, and what he picked or wrote on a decision of it in the
  * decision's own field, which acts on the request and has no number (`reactsTo`; 2026-12-26: a question he typed back there
@@ -186,13 +186,13 @@ function hisOf(t: Status5Thread, requests: readonly RequestView[]): ReadonlyMap<
     acts.set(key, [...(acts.get(key) ?? []), m]);
   }
   // A letter's own answer is told by the letter.
-  const alone = (m: HisMessage) => m.via !== 'letter' && !((m as { text?: string }).text ?? '').trim().includes('\n'), picked = (m: HisMessage) => !!(m as { picked?: true }).picked;
+  const alone = (m: HisMessage) => m.via !== 'letter' && !((m as { text?: string }).text ?? '').trim().includes('\n'), picked = (m: HisMessage) => !!(m as { picked?: true }).picked, marked = (m: HisMessage) => !!(m as { quoted?: unknown }).quoted;
   return new Map(requests.map((v) => {
     const { answers } = placesOf(byId, v, v.messageIds);
-    const numbered = v.messageIds.map((id, i): His => { const m = byId.get(id)!; return { m, answers: (r) => answers(r, i), ...(picked(m) && alone(m) ? { pick: true } : {}) }; });
+    const numbered = v.messageIds.map((id, i): His => { const m = byId.get(id)!; return { m, answers: (r) => answers(r, i), ...(marked(m) || (picked(m) && alone(m)) ? { pick: true } : {}) }; });
     const acted = (v.no === undefined ? [] : acts.get(requestKey(v.no, v.node)) ?? []).flatMap((m): His[] => {
       const asked = v.replies.filter((r) => r.kind === 'ask' && r.at <= m.at);
-      return asked.length ? [{ m, unnumbered: true, answers: (r) => !r.noAnswer && r.at > m.at, ...(alone(m) && (picked(m) || asked.some((r) => pickedIn(r, m as never))) ? { pick: true } : {}) }] : [];
+      return asked.length ? [{ m, unnumbered: true, answers: (r) => !r.noAnswer && r.at > m.at, ...(marked(m) || (alone(m) && (picked(m) || asked.some((r) => pickedIn(r, m as never)))) ? { pick: true } : {}) }] : [];
     });
     return [v, [...numbered, ...acted]];
   }));
@@ -483,7 +483,7 @@ export const withOthers = (t: Status5Thread): readonly string[] => keptReading(t
  */
 export const unansweredOf = (t: Status5Thread): readonly string[] => keptReading(t, OWED);
 /**
- * The choices he pressed on `t` that the agent wrote nothing after, by the same rule and oldest first. They ask for no answer in
+ * The choices he pressed on `t`, and his answers the agent marked, that the agent wrote nothing after, by the same rule and oldest first. They ask for no answer in
  * words, so no card says one is missing; the decision he pressed them on is owed an act before it is asked again (thread-return.ts). Pure.
  */
 export const pickedOf = (t: Status5Thread): readonly string[] => keptReading(t, PICKED);

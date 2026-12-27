@@ -18,6 +18,7 @@ import { setAnswerBeforeAsk } from '../../../src/core/org/answer-before-ask-swit
 import { validReplies } from '../../../src/core/org/thread-requests.js'
 import { pickedOf, status5Of, unansweredOf } from '../../../src/core/org/thread-status5.js'
 import { endedUnanswered, owedSinceAsk } from '../../../src/core/org/thread-return.js'
+import { answerSaid } from '../../../src/core/org/answer-said.js'
 import { questionRefusal } from '../../../src/core/org/thread-owed.js'
 import { closeThreadsDb } from '../../../src/core/org/threads-db.js'
 import { _resetThreadsBackendForTesting } from '../../../src/core/org/threads-backend.js'
@@ -65,7 +66,7 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
   const tick = () => new Promise((r) => setTimeout(r, 5))
   /** Asked, and he answers it by the door `d`. */
   type Door = 'the card composer' | 'the decision field' | 'the chat'
-  const DOORS: Door[] = ['the card composer', 'the decision field', 'the chat']
+  const DOORS: Door[] = ['the card composer', 'the decision field']
   const answers = async (d: Door, text: string) => {
     const q = (await asks()).at(-1)!, box = heads(await thread()).find((m) => validReplies(m.replies).some((r) => r.name === q.name))!
     await tick()
@@ -74,6 +75,27 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
     return (await thread()).messages.at(-1) as Raw
   }
   const REFUSED = { code: 'returned_ask' }
+
+  // His chat words end no decision by themselves (asked-answer.ts; decision-stays.test.ts has those the agent marks).
+  it('a question he types back in the chat waits for its answer beside the decision, which asks on', async () => {
+    await ask()
+    const m = await answers('the chat', 'What does larch cost?')
+    expect(await reads()).toEqual({ head: 'decide', unanswered: 1, picked: 0, owed: 1, forSame: 1, ended: false })
+    expect(unansweredOf((await thread()) as never)).toEqual([m.id])
+    await expect(node({ close: 'acked' })).rejects.toMatchObject({ status: 409 })
+  })
+
+  it('an answer from the chat that the agent marked holds a wordless close until it says what came of it', async () => {
+    for (const [text, how] of [['Oak', 'picked'], ['the darker one, please', 'answered']] as const) {
+      await put([card(ID, 1, 'Raised bed')]); await ask()
+      await answers('the chat', text)
+      expect(await answerSaid(N, ID, text, { writer: N })).toBeNull()
+      expect(await reads(), text).toEqual({ head: 'wip', unanswered: 0, picked: 1, owed: 0, forSame: 1, ended: false })
+      await expect(node({ close: 'acked' }), text).rejects.toMatchObject({ message: expect.stringContaining(`he ${how} "${text}"`) })
+      await node({ state: 'answered', reply: 'Oak it is: the boards are ordered.' })
+      expect(await reads(), text).toMatchObject(NOTHING)
+    }
+  })
 
   describe.each(DOORS)('typed in %s', (d) => {
     it('a question he types back waits for its answer: the card says so, it holds the close, and no decision comes first', async () => {

@@ -433,7 +433,7 @@ export async function applyNeedsCard(taskId: string, sessionId: string, card: Ca
   const withAnswer = !!words && await readAllSinceAsk(before, sessionId);
   const lack = returnLack(before, patch, by, patchHandsToUser(before, patch), withAnswer);
   // Asked before his words on the card had their answer (threads_answer_before_ask).
-  if (lack === 'answer') throw new ThreadError('returned_ask', 409, answerFirstWords());
+  if (lack === 'answer') throw new ThreadError('returned_ask', 409, answerFirstWords(before));
   const [asks, cards] = await Promise.all([import('./thread-report-ask.js'), import('./card-decision.js')]);
   let target = card.thread;
   let opened: string | undefined;

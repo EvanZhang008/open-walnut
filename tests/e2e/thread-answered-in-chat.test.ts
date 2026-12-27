@@ -16,6 +16,13 @@ import { mockLocalDaemonReader } from '../helpers/mock-local-daemon-reader.js'
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-answered-in-chat', { IS_EPHEMERAL: true }))
 vi.mock('../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader())
 
+/** `hangs`: the chat cannot be read, as on a host that does not answer. */
+const CHAT = vi.hoisted(() => ({ hangs: false }))
+vi.mock('../../src/core/sessions/turn-end-transcript.js', async (orig) => {
+  const real = await orig<typeof import('../../src/core/sessions/turn-end-transcript.js')>()
+  return { ...real, answerPage: (...x: Parameters<typeof real.answerPage>) => (CHAT.hangs ? new Promise<never>(() => {}) : real.answerPage(...x)) }
+})
+
 import { WALNUT_HOME } from '../../src/constants.js'
 import { applyReplyCards } from '../../src/core/org/reply-card.js'
 import { setAuditReadOverride } from '../../src/core/org/thread-audit-call.js'
@@ -178,6 +185,34 @@ describe.each([['the JSON files', false], ['the database', true]] as const)('a d
       await over(id); await once(id, words)
     }
   }, 240_000)
+
+  it('marked a turn later, under a newer message of his: his answer waits for no reply, the newer one has its own, and the next question may follow', async () => {
+    const id = await asked(`Porch${N}`, `Is the porch willow or maple${N}?`, ['Willow', 'Maple']), words = `the lighter one please, for the porch${N}`, news = `Any news on the porch${N}?`
+    await say(words)
+    await questionAfter(await turnEnds(await cliTakesAndAnswers(), 'All right, I look at the prices first.'))
+    await chats(id, [news], `state="done" words="${words}" latest="Maple"`, 'Maple it is, I ordered it today and it comes on Friday.')
+    await over(id); await once(id, words)
+    const { status5, messages } = await shown(id) as unknown as { status5: { thread: string; unanswered?: string[] }; messages: Array<{ text: string; replies?: Array<{ text: string }> }> }
+    expect([status5.thread, status5.unanswered], 'the reply is his to read, and nothing says No reply yet').toEqual(['read', undefined])
+    expect(messages.find((m) => m.text === news)?.replies?.map((r) => r.text)).toEqual([expect.stringContaining('Maple it is')])
+    const next = await op('thread_update', { id, state: 'needs', ask: `Oil or paint for the porch${N}?`, reply: `Oil or paint for the porch${N}?`, options: [{ label: 'Oil' }, { label: 'Paint' }], user_kind: 'user_own', user_kind_why: 'It is his garden.' })
+    expect(next.ok, JSON.stringify(next)).toBe(true)
+    await asksOn(id)
+  }, 120_000)
+
+  it('a chat that cannot be read: the call answers inside its own limit, and nothing is written, then or later', async () => {
+    const id = await asked(`Well${N}`, `Is the well cover willow or maple${N}?`, ['Willow', 'Maple']), words = `the lighter one please, for the well${N}`
+    await say(words)
+    await questionAfter(await turnEnds(await cliTakesAndAnswers(), 'All right, I look at the prices first.'))
+    const before = await thread(id)
+    CHAT.hangs = true
+    try {
+      const no = await op('thread_update', { id, user_words: words, reply: 'Maple it is.', state: 'done' })
+      expect([no.ok, JSON.stringify(no)]).toEqual([false, expect.stringContaining('could not be read just now')])
+    } finally { CHAT.hangs = false }
+    expect(await thread(id)).toEqual(before)
+    await asksOn(id)
+  }, 120_000)
 
   it('what he wrote while the question was still being asked answers another one, though the chat holds it later', async () => {
     const words = `the tall one, thanks${N}`

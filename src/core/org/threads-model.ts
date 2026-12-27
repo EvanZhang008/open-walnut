@@ -1442,6 +1442,9 @@ export function closeAskOf(t: OrgThread, words: string | undefined, turnAt?: str
   return t.messages.find((m) => quotes(m.text, quote) && afterAllSaid(t, m, turnAt)) ?? null;
 }
 
+/** `words` are too few to tell which message they are from: they count only as the whole of one. Pure. */
+export const mustBeWhole = (words: string): boolean => wordsKey(words).length < USER_WORDS_MIN;
+
 /** Whether `text` (a message of his) holds his words `words` as a close or merge quotes them. Pure. */
 export const quotesHim = (text: string, words: string | undefined): boolean => {
   const quote = wordsKey(words ?? '');

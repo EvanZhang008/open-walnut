@@ -118,22 +118,35 @@ describe('the question a turn\'s report asks', () => {
     expect((await asking(id)).status5.messages[(await replies(id)).find((r) => r.text === reply)!.id!]).toBe('read')
   }, 90_000)
 
-  /** The agent's words on card `id` and its line there. */
-  const answered = (id: string, state: string) => `<walnut-card open="${id}"/>\nGood, by hand it is. I start on it tomorrow morning at eight, and it takes two evenings of work as I said before, no more.\n\n<walnut-card thread="${id}" state="${state}" latest="By hand"/>`
+  /** The agent's words on card `id` and its line there; `words`: his chat words it says answer the question. */
+  const answered = (id: string, state: string, words?: string) => `<walnut-card open="${id}"/>\nGood, by hand it is. I start on it tomorrow morning at eight, and it takes two evenings of work as I said before, no more.\n\n<walnut-card thread="${id}" state="${state}"${words ? ` words="${words}"` : ''} latest="By hand"/>`
 
-  // Put up after its turn's end, it is no ask of the next turn: that turn's line ends it, and its words are on the card.
-  it.each(['wip', 'done'])('he answers in the chat and the next turn says so on the card (%s): the question is over', async (state) => {
-    const { rows, id } = await asked(state === 'wip' ? 'How is the north bed?' : 'What about the old greenhouse?')
-    await endsAsking(rows, `${REPLY}\n\n${line(id)}`, state === 'wip' ? 'Dig the north bed by hand, or hire the digger?' : 'Pull the greenhouse down by hand, or with the digger?', MORE)
+  // Put up after its turn's end, it is no ask of the next turn: that turn's line ends it when it says that his words answer it
+  // (asked-answer.ts), and else the question stays beside the line's words, whatever state the line gives.
+  it.each([
+    ['wip', true, 'How is the north bed?', 'Dig the north bed by hand, or hire the digger?'], ['done', true, 'What about the old greenhouse?', 'Pull the greenhouse down by hand, or with the digger?'],
+    ['wip', false, 'How is the south bed?', 'Dig the south bed by hand, or hire the digger?'], ['done', false, 'What about the old kennel?', 'Pull the kennel down by hand, or with the digger?'],
+  ] as const)('he answers in the chat and the next turn writes the card (%s, his words quoted: %s): the question is over only when they are', async (state, quoted, question, ask) => {
+    const his = `By hand, please, ${question.toLowerCase().replace('?', '')}.`
+    const { rows, id } = await asked(question)
+    await endsAsking(rows, `${REPLY}\n\n${line(id)}`, ask, MORE)
     await vi.waitFor(async () => { expect((await card(id)).state).toBe('needs') }, { timeout: 15_000, interval: 300 })
-    await say('By hand, please.')
+    await say(his)
     const next = await cliTakes()
     cliStarts(next)
-    await questionAfter(await turnEnds(next, answered(id, state)))
-    await vi.waitFor(async () => { expect((await card(id)).state).toBe(state === 'wip' ? 'working' : 'answered') }, { timeout: 15_000, interval: 300 })
-    expect((await replies(id)).map((r) => r.text)).toContainEqual(expect.stringContaining('Good, by hand it is.'))
-    expect((await shown(id)).status5.thread).not.toBe('decide')
-    expect(await toldNext()).not.toContain('still waits')
+    await questionAfter(await turnEnds(next, answered(id, state, quoted ? his : undefined)))
+    await vi.waitFor(async () => { expect((await replies(id)).map((r) => r.text)).toContainEqual(expect.stringContaining('Good, by hand it is.')) }, { timeout: 15_000, interval: 300 })
+    const asking = (await replies(id)).find((r) => r.ask === ask)!, now = await shown(id)
+    if (quoted) {
+      expect((await card(id)).state).toBe(state === 'wip' ? 'working' : 'answered')
+      expect(asking.acted).toMatchObject({ how: 'reply', ended: true })
+      expect(now.status5.thread).not.toBe('decide')
+      expect(await toldNext()).not.toContain('still waits')
+    } else {
+      expect(asking.acted, 'his words are kept, and end nothing').toBeUndefined()
+      expect((await card(id)).messages.filter((m) => m.text === his)).toHaveLength(1)
+      expect(now.status5.thread).toBe('decide')
+    }
   }, 90_000)
 
   it('he answered on the card while the report was being made: it is not put up over his answer', async () => {

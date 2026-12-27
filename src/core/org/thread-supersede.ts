@@ -99,7 +99,7 @@ export async function refuseOverHisReply(nodeTaskId: string, by: ThreadWriter, c
   const asks = [threadWords(card).ask, card.title];
   const held = file.threads.find((t) => t.id !== card.id && !answers.includes(t.id) && !t.closed && !t.movedTo && !otherItem(t, card.opener?.ref) && (t.opener?.by === by || taskId === file.taskId) && endedUnanswered(t, true)
     && (asks.some((ask) => oneDecision({ ask: threadWords(t).ask ?? t.title }, { ask })) || oneDecision({ ask: t.reply }, { ask: card.reply })));
-  if (held) throw new ThreadError('other_open_asks', 409, `Not handed to the user: on ${held.id} ("${held.title.slice(0, 80)}") ${answerFirstWords()} Answer him there; a decision still needed then goes on that card.`);
+  if (held) throw new ThreadError('other_open_asks', 409, `Not handed to the user: on ${held.id} ("${held.title.slice(0, 80)}") ${answerFirstWords(held)} Answer him there; a decision still needed then goes on that card.`);
 }
 
 /** The ids `supersedes` names that are the writer's own open asks (anything else is ignored). */
