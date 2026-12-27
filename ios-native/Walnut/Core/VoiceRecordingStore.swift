@@ -220,7 +220,11 @@ struct VoiceRecordingStore {
     /// directory, production uses Application Support (persistent, never purged
     /// under storage pressure unlike tmp/ and Caches/), left out of iCloud and
     /// computer backups: what he said goes to his own Walnut and nowhere else.
+    /// Read when the first store is made, before any take can begin.
+    static let processStart = Date()
+
     init(baseDir: URL? = nil) {
+        _ = Self.processStart
         if let baseDir {
             dir = baseDir
         } else {
@@ -316,6 +320,48 @@ struct VoiceRecordingStore {
     /// Retained for older callers. No age or count-based deletion.
     @discardableResult
     func prune(now: Date = Date()) -> Int { 0 }
+
+    // MARK: - Words voice mode could not send
+
+    private func unsentURL(surface: String) -> URL {
+        dir.appendingPathComponent("unsent-\(surface.map { $0.isLetter || $0.isNumber ? String($0) : "-" }.joined()).words")
+    }
+
+    /// The words said on `surface` that were transcribed and not sent, in the recordings' own
+    /// folder (so out of backups too).
+    func unsentWords(surface: String) -> String? {
+        let words = Self.io.sync { try? String(contentsOf: unsentURL(surface: surface), encoding: .utf8) }
+        return words.flatMap { $0.isEmpty ? nil : $0 }
+    }
+
+    /// Nil: they were sent or thrown away.
+    func keepUnsentWords(_ words: String?, surface: String) {
+        Self.io.sync {
+            let url = unsentURL(surface: surface)
+            guard let words, !words.isEmpty else { return (try? FileManager.default.removeItem(at: url)) ?? () }
+            do {
+                try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+                Self.leaveOutOfBackups(dir)
+                try Data(words.utf8).write(to: url, options: .atomic)
+            } catch {
+                AppLog.error("voice", "unsent words were not saved", ["error": error.localizedDescription])
+            }
+        }
+    }
+
+    /// Beside those kept already.
+    func addUnsentWords(_ words: String, surface: String) {
+        keepUnsentWords([unsentWords(surface: surface), words].compactMap(\.self).joined(separator: "\n"), surface: surface)
+    }
+
+    /// What was said on `surface` and not sent belongs to `other` now: a conversation got its session.
+    /// `takes`: those that wait with Retry.
+    func moveUnsent(_ takes: [Recording], from surface: String, to other: String) {
+        for take in takes where take.surface == surface { try? update(id: take.id) { $0.surface = other } }
+        guard let words = unsentWords(surface: surface) else { return }
+        addUnsentWords(words, surface: other)
+        keepUnsentWords(nil, surface: surface)
+    }
 
     // MARK: - Drain gate (process-wide, because the STORE is process-wide)
 

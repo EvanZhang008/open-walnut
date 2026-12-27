@@ -117,7 +117,28 @@ final class VoiceModeController {
     /// it takes no message at all (a session that cannot be woken). Otherwise the
     /// page's failed bubble, with its own Retry, is the one copy. Nothing said is
     /// lost without a trace.
-    private(set) var unsentText: String?
+    /// Kept with the recordings, so closing voice mode or Walnut does not lose it.
+    var unsentText: String? {
+        didSet { if unsentText != oldValue { saveUnsent() } }
+    }
+    /// Words on their way that nobody else has a copy of: saved with those above until they are sent.
+    @ObservationIgnored var sending: String?
+    /// The owner keeps no copy of a send of its own (a session page does, in its store).
+    @ObservationIgnored var savesSends = false
+    /// What waited here waits in the session now (`handOver`): nothing is saved here any more.
+    @ObservationIgnored var handedOver = false
+    /// The draft of the box voice mode closes over: words not sent go there then, where they are seen.
+    @ObservationIgnored var closesInto: String?
+    /// Retry is out: nothing starts to listen under it.
+    @ObservationIgnored var retrying = false
+    /// `shutDown` ran.
+    var isClosed: Bool { activeObserver == nil }
+    /// Why the takes that wait with Retry were not sent (VoiceModeController+KeptTakes.swift).
+    var keptNote: String?
+    /// The reading the person cut, where it was: shown until the voice reads again, or they
+    /// have said what they cut it for and talk once more.
+    var stoppedReading: VoiceReading?
+    @ObservationIgnored var spokeSinceStop = false
     /// Hands-free is listening on its own: off after the person paused it, after a
     /// minute of quiet, or after something failed, until a tap of the mic.
     var listensOnItsOwn = false
@@ -258,7 +279,7 @@ final class VoiceModeController {
         self.isAppActive = isAppActive ?? { UIApplication.shared.applicationState == .active }
         self.notifications = notifications
         self.awaitingAnswer = awaitingAnswer
-        self.recorder.surface = "voice:\(sessionID)"
+        self.recorder.surface = Self.surface(sessionID)
         // Retry sends at once here, so it takes only what was said to this conversation; a take of
         // another box (a letter's, another chat's) waits with Retry in that box and the chat's.
         self.recorder.restrictRecoveryToSurface = true
@@ -269,13 +290,24 @@ final class VoiceModeController {
         latestRows = rows
         // A kept take transcribed on the way back to the front: words said minutes ago
         // are shown with Send again, never sent on their own.
-        self.recorder.onDrainedText = { [weak self] text in
+        // So are those of a take a call cut off.
+        // Once voice mode closed, `shutDown` says where they go.
+        let show: (String) -> Void = { [weak self] text in
             MainActor.assumeIsolated {
                 let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
                 guard let self, !trimmed.isEmpty, !self.ownerShowsUnsent(trimmed) else { return }
-                self.unsentText = trimmed
+                self.keepUnsent(trimmed)
             }
         }
+        self.recorder.leavesNoWordsToThem = true
+        self.recorder.mayDrain = { [weak self] in self.map { !$0.startingTake && !$0.retrying } ?? true }
+        self.recorder.onDrainEnded = { [weak self] in self?.resumeIfQuiet() }
+        self.recorder.onDrainedText = show
+        self.recorder.onAutoStopText = show
+        // What voice mode closed with before it could be sent.
+        unsentText = self.recorder.store.unsentWords(surface: self.recorder.surface)
+        // What was kept here before shows its row at once.
+        self.recorder.refreshPending()
         activeObserver = notifications.addObserver(
             forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main
         ) { [weak self] _ in
@@ -345,6 +377,8 @@ final class VoiceModeController {
             // A take the detector heard nothing in says nothing of when they stopped.
             saidAt = Date().addingTimeInterval(detector.hasSpeech ? -detector.quietFor : 0)
             let stillLevel = detector.stillLevelDB
+            let heldASound = takeRoseOverRoom || takePreRoll >= Self.bargeInPreRoll
+            let takeID = recorder.liveTakeID
             stopMonitor()
             // No more drafts: the engine is the take's own now. Its words stay shown.
             liveWords.freeze()
@@ -358,9 +392,9 @@ final class VoiceModeController {
                 liveWords.clear()
                 if recorder.lastTakeHadNoWords { noteHeard("", over: over) }
                 if handsFree, recorder.errorMessage == nil || recorder.lastTakeHadNoWords {
-                    // Nothing in it after all (a cough, a door): listen on. The take is
-                    // kept like any other; its notice would only stop the conversation.
-                    if recorder.lastTakeHadNoWords { recorder.errorMessage = nil }
+                    // No words in it (a cough, a door, or a voice the engine missed): listen on,
+                    // and say so beside it.
+                    if recorder.lastTakeHadNoWords { noteNoWords(take: takeID, heldASound: heldASound) }
                     if pausesIfEmpty {
                         listensOnItsOwn = false
                     } else {
@@ -368,6 +402,8 @@ final class VoiceModeController {
                     }
                     return
                 }
+                // The recorder's own sentence says why.
+                keptNote = nil
                 if handsFree { listensOnItsOwn = false }
                 if recorder.errorMessage == nil { notice = "No speech heard. Tap the mic and try again." }
                 return
@@ -395,9 +431,10 @@ final class VoiceModeController {
             notice = "No speech heard. Tap the mic and try again."
             return
         }
+        if savesSends { sending = trimmed }
+        saveUnsent()
         awaitingAnswer = true
         sawTurnSinceSend = false
-        unsentText = nil
         // Beside the send, never before it: nothing here delays the work.
         let ackedID = beginAck(trimmed)
         let sent = await withBackgroundTime("voice-send") {
@@ -411,8 +448,10 @@ final class VoiceModeController {
             awaitingAnswer = false
             // Not sent: listening on would talk past words that are not there.
             listensOnItsOwn = false
-            if !ownerShowsUnsent(trimmed) { unsentText = trimmed }
+            if !ownerShowsUnsent(trimmed) { keepUnsent(trimmed) }
         }
+        sending = nil
+        saveUnsent()
     }
 
     /// Runs `work` with background time asked of iOS, so a send started just
@@ -428,6 +467,8 @@ final class VoiceModeController {
     func retryUnsent() async {
         guard let text = unsentText else { return }
         saidAt = nil
+        sending = text
+        unsentText = nil
         await deliver(text)
     }
 
@@ -490,6 +531,7 @@ final class VoiceModeController {
         if handsFree, recorder.state == .recording, !takeMayHoldWords { yieldTake(reason: "gave way to a card") }
         guard recorder.state == .idle else { return }
         speakingSoon = true
+        stoppedReading = nil
         await speaker.speak(Self.needsAnswerLine, language: "en-US", id: "needs-answer-\(first)")
         followSpeaking()
     }
@@ -533,6 +575,12 @@ final class VoiceModeController {
     /// Voice mode is closing: silence, and no take left running.
     func shutDown() {
         provisionalTimer?.cancel()
+        // Kept with Retry in the chat's box, unless hands-free heard nothing at all in it (a tap that
+        // opened it says nothing of that).
+        if handsFree {
+            takeFromTap = false
+            yieldTake(reason: "voice mode closed")
+        }
         stopMonitor()
         speakingFollow?.cancel()
         listensOnItsOwn = false
@@ -551,6 +599,21 @@ final class VoiceModeController {
         speaker.stop(handoff: false)
         duplex?.stop()
         if recorder.state == .recording { recorder.preserveAndStop(reason: "view-dismissed") }
+        if closesInto != nil, let words = unsentText {
+            unsentText = nil
+            keepUnsent(words)
+        }
+        // Words of a take still being heard come after this controller is gone.
+        let store = recorder.store, surface = recorder.surface, box = closesInto
+        let keep: (String) -> Void = { text in
+            MainActor.assumeIsolated {
+                let words = text.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !words.isEmpty else { return }
+                if let box { Self.addToDraft(words, key: box) } else { store.addUnsentWords(words, surface: surface) }
+            }
+        }
+        recorder.onDrainedText = keep
+        recorder.onAutoStopText = keep
     }
 
     func evaluate(now: Date) {
@@ -647,6 +710,7 @@ final class VoiceModeController {
         }
         if handsFree, recorder.state == .recording { yieldTake(reason: "gave way to a reading") }
         restSaid = prepared.rest.map { (row.id, $0) }
+        stoppedReading = nil
         await speaker.speak(prepared.text, language: prepared.language, id: row.id)
         followSpeaking()
     }

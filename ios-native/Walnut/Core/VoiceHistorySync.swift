@@ -12,7 +12,6 @@ final class VoiceHistorySync {
     @ObservationIgnored private var api: WalnutAPI?
     @ObservationIgnored private var activeObserver: NSObjectProtocol?
     @ObservationIgnored private var recovered = false
-    @ObservationIgnored private let launchedAt = Date()
     @ObservationIgnored private var task: Task<Void, Never>?
     @ObservationIgnored private var requestedAgain = false
 
@@ -41,7 +40,7 @@ final class VoiceHistorySync {
                 if requestedAgain { requestedAgain = false; kick() }
             }
             let store = VoiceRecordingStore.shared
-            let launchedAt = recovered ? nil : launchedAt
+            let launchedAt = recovered ? nil : VoiceRecordingStore.processStart
             recovered = true
             lastError = nil
             if api == nil { api = WalnutAPI() }

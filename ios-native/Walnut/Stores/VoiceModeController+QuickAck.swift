@@ -98,6 +98,7 @@ extension VoiceModeController {
         let speaker = self.speaker
         // In the chain of the answer's pieces: the first of them waits for it.
         let task = Task { @MainActor [weak self] in
+            self?.stoppedReading = nil
             await speaker.speak(say.text, language: say.language, id: id)
             // Bounded: a voice the system never reports as ended must not hold the answer.
             let end = Date().addingTimeInterval(Self.ackLongest)

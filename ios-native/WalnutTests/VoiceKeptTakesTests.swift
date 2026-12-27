@@ -62,7 +62,8 @@ final class VoiceKeptTakesTests: XCTestCase {
         }
     }
 
-    private func rig() -> Rig {
+    /// `onSend`: runs while the words are on their way.
+    private func rig(onSend: @escaping () async -> Void = {}) -> Rig {
         let recorder = VoiceRecorder(store: store)
         let speaker = Speaker()
         var send: ((String) -> Bool)?
@@ -70,7 +71,11 @@ final class VoiceKeptTakesTests: XCTestCase {
             sessionID: "kept", rows: [], recorder: recorder, speaker: speaker, handsFree: true,
             liveWords: VoiceLiveWords(draft: { _ in "" }), isAppActive: { true },
             notifications: NotificationCenter()
-        ) { send?($0) ?? true }
+        ) { words in
+            let sent = send?(words) ?? true
+            await onSend()
+            return sent
+        }
         voice.pauseToSendSeconds = 0.4
         voice.quietPauseSeconds = 30
         let rig = Rig(voice: voice, speaker: speaker)
@@ -129,11 +134,10 @@ final class VoiceKeptTakesTests: XCTestCase {
         defer { r.voice.shutDown() }
         await listening(r)
         r.mic.level = -54
-        await waitUntil("the soft sound was read") { r.voice.detector.loudestDB >= -54 }
+        await waitUntil("the soft sound was read") { r.voice.detector.steadyLoudestDB >= -54 }
         // A slow machine must not make it a long take.
         r.voice.takeStartedAt = Date()
         await r.voice.micTapped()
-        XCTExpectFailure("what he said is lost today; the fix follows")
         XCTAssertEqual(r.sent, ["Turn on the lights"])
     }
 
@@ -144,10 +148,9 @@ final class VoiceKeptTakesTests: XCTestCase {
         await listening(r)
         await waitUntil("the room was read") { r.voice.detector.floorDB == -70 }
         r.mic.level = -58
-        await waitUntil("the take ran a moment") { r.voice.takeRanAMoment }
+        await waitUntil("the soft voice was read") { r.voice.detector.steadyLoudestDB == -58 }
         r.voice.observe(rows: [answer], streaming: false)
         await waitUntil("the answer read") { r.speaker.ids == ["a1"] }
-        XCTExpectFailure("what he said is lost today; the fix follows")
         XCTAssertEqual(store.pending().map(\.id), r.takes, "what he said as the answer began was deleted")
     }
 
@@ -160,7 +163,6 @@ final class VoiceKeptTakesTests: XCTestCase {
         await listening(r)
         r.voice.recorder._testSimulateInterruption()
         await waitUntil("the take transcribed") { r.voice.recorder.state == .idle && store.pending().isEmpty }
-        XCTExpectFailure("what he said is lost today; the fix follows")
         XCTAssertEqual(r.voice.unsentText, "Turn on the lights")
         XCTAssertEqual(r.sent, [], "old words were sent on their own")
     }
@@ -178,7 +180,6 @@ final class VoiceKeptTakesTests: XCTestCase {
         await waitUntil("listening again") { r.voice.phase == .listening && r.mics.count == 2 }
         await say(r)
         await waitUntil("the second sent") { r.sent == ["The second thing"] }
-        XCTExpectFailure("what he said is lost today; the fix follows")
         XCTAssertEqual(r.voice.unsentText, "The first thing")
     }
 
@@ -192,7 +193,6 @@ final class VoiceKeptTakesTests: XCTestCase {
         r.voice.shutDown()
         let again = rig()
         defer { again.voice.shutDown() }
-        XCTExpectFailure("what he said is lost today; the fix follows")
         XCTAssertEqual(again.voice.unsentText, "Turn on the lights")
     }
 
@@ -204,7 +204,255 @@ final class VoiceKeptTakesTests: XCTestCase {
         let r = rig()
         defer { r.voice.shutDown() }
         await r.voice.recorder.recountPending()
-        XCTExpectFailure("what he said is lost today; the fix follows")
         XCTAssertEqual(r.voice.recorder.pendingCount, 1)
+    }
+
+    // MARK: - He is told
+
+    /// The engine finds no words: it listens on, and the take waits with why, also while it listens.
+    func testNoWordsFoundIsSaidWhileItListensOn() async {
+        let r = rig()
+        defer { r.voice.shutDown() }
+        r.hears = [""]
+        await listening(r)
+        await say(r)
+        await waitUntil("listening on") { r.voice.phase == .listening && r.mics.count == 2 }
+        await waitUntil("the take offered") { r.voice.recorder.pendingCount == 1 }
+        XCTAssertEqual(r.voice.keptNote, VoiceModeController.noWordsNote)
+        XCTAssertEqual(
+            VoiceNoticeCopy.pending(count: 1, why: r.voice.keptNote).full,
+            "No words found in what you said. Recording saved."
+        )
+        XCTAssertEqual(r.sent, [])
+    }
+
+    /// Nothing louder than the room and no words: nobody spoke, so nothing is kept or said.
+    func testATapInAQuietRoomKeepsAndSaysNothing() async {
+        let r = rig()
+        defer { r.voice.shutDown() }
+        r.hears = [""]
+        await listening(r)
+        await waitUntil("the take ran a moment") { r.voice.takeRanAMoment }
+        await r.voice.micTapped()
+        XCTAssertTrue(r.voice.pausedByPerson)
+        XCTAssertNil(r.voice.keptNote)
+        XCTAssertEqual(store.pending().count, 0)
+    }
+
+    /// Retry while it listens: the take being recorded makes way, and what he says in it goes along.
+    func testRetryWhileListeningSendsWhatWasKeptAndWhatHeWasSaying() async {
+        let r = rig()
+        defer { r.voice.shutDown() }
+        r.hears = ["", "The first thing", "The second thing"]
+        r.voice.pauseToSendSeconds = 30
+        await listening(r)
+        r.mic.level = -20
+        await waitUntil("speech heard") { r.voice.takeHeardSpeech }
+        await r.voice.micTapped()
+        await waitUntil("kept") { r.voice.keptNote != nil && r.voice.phase == .listening && r.mics.count == 2 }
+        r.mic.level = -20
+        await waitUntil("speech heard again") { r.voice.takeHeardSpeech }
+        await r.voice.retryKept()
+        XCTAssertEqual(r.sent, ["The first thing The second thing"])
+        XCTAssertNil(r.voice.keptNote)
+        XCTAssertTrue(r.voice.listensOnItsOwn, "after the answer it must listen again")
+    }
+
+    func testARetryThatHearsNothingStopsAndSaysWhy() async {
+        let r = rig()
+        defer { r.voice.shutDown() }
+        r.hears = ["", ""]
+        await listening(r)
+        await say(r)
+        await waitUntil("kept, listening on") { r.voice.keptNote != nil && r.voice.phase == .listening && r.mics.count == 2 }
+        await r.voice.retryKept()
+        XCTAssertEqual(r.voice.phase, .ready)
+        XCTAssertNotNil(r.voice.recorder.errorMessage)
+        XCTAssertEqual(store.pending().map(\.id), [r.takes[0]], "the quiet take in progress was kept, or his was not")
+    }
+
+    // MARK: - Closing
+
+    func testClosingWhileHeTalksKeepsIt() async {
+        let r = rig()
+        await listening(r)
+        r.mic.level = -20
+        await waitUntil("speech heard") { r.voice.takeHeardSpeech }
+        r.voice.shutDown()
+        XCTAssertEqual(store.pending().map(\.id), r.takes)
+        XCTAssertEqual(r.sent, [])
+    }
+
+    /// Closed with nothing said: no row about a recording in the chat's box each time.
+    func testClosingInAQuietRoomKeepsNothing() async {
+        let r = rig()
+        await listening(r)
+        await waitUntil("the take ran a moment") { r.voice.takeRanAMoment }
+        r.voice.shutDown()
+        XCTAssertEqual(store.pending().count, 0)
+    }
+
+    /// The first words of Talk to Walnut start a session: what waited on that page goes with them.
+    func testWhatWaitedBeforeTheSessionBeganWaitsInTheSession() async throws {
+        let r = rig()
+        defer { r.voice.shutDown() }
+        let url = store.newRecordingURL(id: "before")
+        try Data(repeating: 0, count: 4_000).write(to: url)
+        try store.preserveOrThrow(id: "before", reason: "transcribe-failed", surface: "voice:kept")
+        r.voice.keepUnsent("The first thing")
+        await r.voice.handOver(to: "started")
+        XCTAssertEqual(store.pending().map(\.surface), ["voice:started"])
+        XCTAssertEqual(store.unsentWords(surface: "voice:started"), "The first thing")
+        XCTAssertNil(store.unsentWords(surface: "voice:kept"))
+    }
+
+    /// A tap that opened the take is no sound in it.
+    func testClosingAfterATapInAQuietRoomKeepsNothing() async {
+        let r = rig()
+        await listening(r)
+        await r.voice.micTapped()
+        await waitUntil("paused") { r.voice.phase == .ready }
+        await r.voice.micTapped()
+        await waitUntil("listening again") { r.voice.phase == .listening && r.mics.count == 2 }
+        r.voice.shutDown()
+        XCTAssertEqual(store.pending().count, 0)
+    }
+
+    /// Voice mode closes over a box: words not sent go in its draft, where he sees them.
+    func testWordsNotSentGoInTheDraftOfTheBoxItClosesOver() async {
+        let key = "voice-kept-\(UUID().uuidString)"
+        defer { ComposerDrafts.shared.setDraft("", key: key) }
+        ComposerDrafts.shared.setDraft("Before.", key: key)
+        let r = rig()
+        r.voice.closesInto = key
+        r.voice.keepUnsent("The first thing")
+        r.voice.shutDown()
+        XCTAssertEqual(ComposerDrafts.shared.draft(key), "Before. The first thing")
+        XCTAssertNil(store.unsentWords(surface: "voice:kept"), "they are kept twice")
+    }
+
+    /// Voice mode closed while a take a call cut off was still being heard.
+    func testWordsHeardAfterItClosedAreKept() async {
+        var r: Rig? = rig()
+        let recorder = r!.voice.recorder
+        await listening(r!)
+        r!.voice.shutDown()
+        r = nil
+        recorder.onAutoStopText?("The first thing")
+        XCTAssertEqual(store.unsentWords(surface: "voice:kept"), "The first thing")
+    }
+
+    /// Coming back to Walnut asks the engine again on its own; a second "no words" would take his
+    /// Retry away.
+    func testComingBackDoesNotSpendHisRetry() async throws {
+        let r = rig()
+        defer { r.voice.shutDown() }
+        r.hears = [""]
+        await listening(r)
+        r.mic.level = -20
+        await waitUntil("speech heard") { r.voice.takeHeardSpeech }
+        await r.voice.micTapped()
+        let take = try XCTUnwrap(store.recording(id: r.takes[0]))
+        XCTAssertEqual(take.lastErrorKind, .empty)
+        XCTAssertFalse(r.voice.recorder.ownsForAutomaticDrain(take))
+    }
+
+    /// A drain must not end the state of a take being opened, and it listens again after one.
+    func testItListensAgainAfterADrain() async {
+        let r = rig()
+        defer { r.voice.shutDown() }
+        await listening(r)
+        r.voice.recorder.cancel()
+        r.voice.stopMonitor()
+        r.voice.recorder.onDrainEnded?()
+        await waitUntil("listening again") { r.voice.phase == .listening && r.mics.count == 2 }
+    }
+
+    /// Talk to Walnut: the first words did not go out, Send again starts the session. They are sent,
+    /// so the session must not offer them again.
+    func testWordsThatStartedTheSessionDoNotWaitInIt() async {
+        var r: Rig!
+        let store = self.store!
+        r = rig(onSend: { await r.voice.handOver(to: "started") })
+        defer { r.voice.shutDown() }
+        r.voice.keepUnsent("The first thing")
+        await r.voice.retryUnsent()
+        XCTAssertEqual(r.sent, ["The first thing"])
+        XCTAssertNil(store.unsentWords(surface: "voice:started"))
+        XCTAssertNil(store.unsentWords(surface: "voice:kept"))
+    }
+
+    /// Killed while the words are on their way: a page that keeps no copy finds them next time.
+    func testWordsOnTheirWayAreSavedUntilTheyAreSent() async {
+        var r: Rig!
+        var during: String?
+        let store = self.store!
+        r = rig(onSend: { during = store.unsentWords(surface: "voice:kept") })
+        defer { r.voice.shutDown() }
+        r.voice.savesSends = true
+        await listening(r)
+        await say(r)
+        await waitUntil("sent") { r.sent == ["Turn on the lights"] && r.voice.sending == nil }
+        XCTAssertEqual(during, "Turn on the lights")
+        XCTAssertNil(store.unsentWords(surface: "voice:kept"))
+    }
+
+    // MARK: - Where the voice was stopped
+
+    func testAnAnswerReadAgainAndCutAgainShowsWhereItStoppedNow() async {
+        let r = rig()
+        defer { r.voice.shutDown() }
+        await listening(r)
+        r.voice.observe(rows: [answer], streaming: false)
+        await waitUntil("read") { r.voice.phase == .speaking }
+        r.speaker.reading?.spoken = NSRange(location: 4, length: 6)
+        r.voice.stopSpeaking()
+        await r.voice.replay()
+        r.speaker.reading?.spoken = NSRange(location: 11, length: 2)
+        r.voice.stopSpeaking()
+        XCTAssertEqual(r.voice.stoppedReading?.spoken, NSRange(location: 11, length: 2))
+    }
+
+    /// The line stays where it was cut, through what he says then; it goes when he talks once more.
+    func testTheLineHeCutStaysThroughWhatHeSaysThenAndGoesWhenHeTalksOnceMore() async {
+        let r = rig()
+        defer { r.voice.shutDown() }
+        r.hears = ["", "", ""]
+        await listening(r)
+        r.voice.observe(rows: [answer], streaming: false)
+        await waitUntil("read") { r.voice.phase == .speaking }
+        r.speaker.reading?.spoken = NSRange(location: 4, length: 6)
+        let cut = r.speaker.reading
+        await r.voice.micTapped()
+        await waitUntil("listening") { r.voice.phase == .listening && r.mics.count == 2 }
+        XCTAssertEqual(r.voice.stoppedReading, cut)
+        await say(r)
+        await waitUntil("listening on") { r.voice.phase == .listening && r.mics.count == 3 }
+        XCTAssertEqual(r.voice.stoppedReading, cut, "it went while he said what he cut it for")
+        await say(r)
+        XCTAssertNil(r.voice.stoppedReading)
+    }
+
+    func testTheNextReadingTakesTheLinesPlace() async {
+        let r = rig()
+        defer { r.voice.shutDown() }
+        await listening(r)
+        r.voice.observe(rows: [answer], streaming: false)
+        await waitUntil("read") { r.voice.phase == .speaking }
+        r.speaker.reading?.spoken = NSRange(location: 4, length: 6)
+        r.voice.stopSpeaking()
+        XCTAssertNotNil(r.voice.stoppedReading)
+        await r.voice.replay()
+        XCTAssertNil(r.voice.stoppedReading)
+    }
+
+    func testAReadingCutBeforeItsFirstWordLeavesNoLine() async {
+        let r = rig()
+        defer { r.voice.shutDown() }
+        await listening(r)
+        r.voice.observe(rows: [answer], streaming: false)
+        await waitUntil("read") { r.voice.phase == .speaking }
+        r.voice.stopSpeaking()
+        XCTAssertNil(r.voice.stoppedReading)
     }
 }

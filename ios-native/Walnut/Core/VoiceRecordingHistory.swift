@@ -91,14 +91,20 @@ extension VoiceRecordingStore {
     }
 
     static func isPending(_ rec: Recording) -> Bool {
-        rec.reason != "recording" && (rec.transcript == nil || rec.reason == "recovered") && rec.audioAvailable
+        !isBeingRecorded(rec.reason, rec.createdAt) && (rec.transcript == nil || rec.reason == "recovered") && rec.audioAvailable
+    }
+
+    /// Begun by this run of the app and not ended. One begun before it was cut off when the app was
+    /// killed: its sound up to then is in the file.
+    private static func isBeingRecorded(_ reason: String, _ createdAt: Date) -> Bool {
+        reason == "recording" && createdAt >= processStart
     }
 
     /// A sidecar that alone rules a take out of `pending()`: still recording, or
     /// its words saved for good. Skipping it before the audio checks keeps a scan
     /// to one read per finished take.
     private static func isSettled(_ side: Sidecar) -> Bool {
-        side.reason == "recording" || (side.transcript != nil && side.reason != "recovered")
+        isBeingRecorded(side.reason, side.createdAt) || (side.transcript != nil && side.reason != "recovered")
     }
 
     /// One metadata lookup without listing an unbounded recording directory.

@@ -836,6 +836,10 @@ struct ComposerBar: View {
             if !isDisabled { closedDisabledNotice = nil }
             consumeVoiceQuickActionIfPending()
         }
+        .onReceive(NotificationCenter.default.publisher(for: VoiceRecorder.takesChanged)) { note in
+            guard note.object as? VoiceRecorder !== voice else { return }
+            Task { await voice.recountPending() }
+        }
         .onChange(of: voice.state) { _, _ in
             consumeVoiceQuickActionIfPending()
         }
@@ -2839,7 +2843,7 @@ struct ComposerView: View {
             // Per-conversation draft. A brand-new (unsaved) conversation shares
             // the agent-scoped key so text typed before the server assigns an id
             // isn't orphaned when it does.
-            draftKey: "chat:\(chat.activeID ?? "new-\(chat.activeAgentID)")",
+            draftKey: chatDraftKey,
             // The SCREEN, which the draft key above deliberately is not: the key
             // follows the conversation (and is nil-then-real across hydration), while
             // the surface is "the Chat tab" for this composer's whole life. The dock's
@@ -2884,10 +2888,12 @@ struct ComposerView: View {
         }
         .sheet(isPresented: $showVoiceAsk) {
             NavigationStack {
-                VoiceAskPage(agentID: chat.activeAgentID, agentName: chat.activeAgentName)
+                VoiceAskPage(agentID: chat.activeAgentID, agentName: chat.activeAgentName, draftKey: chatDraftKey)
             }
         }
     }
+
+    private var chatDraftKey: String { "chat:\(chat.activeID ?? "new-\(chat.activeAgentID)")" }
 
     /// `onSend`'s Bool, answered honestly: "are these words safe with the store?"
     /// NOT "did the send succeed" — see `ComposerBar.voiceRescueReason` for why

@@ -51,6 +51,8 @@ struct TalkPauseDetector {
     /// The loudest reading so far: a take that never counted as speech but was
     /// not silent either is still worth transcribing.
     private(set) var loudestDB: Float = -160
+    /// The second loudest reading: as loud as this for two of them, so no single click.
+    private(set) var steadyLoudestDB: Float = -160
     private var lastTime: TimeInterval?
     private var quietSince: TimeInterval?
     private var stillSince: TimeInterval?
@@ -85,6 +87,7 @@ struct TalkPauseDetector {
         let step = lastTime.map { max(0, min(time - $0, 0.5)) } ?? 0
         lastTime = time
         let reading = level.isFinite ? max(level, -160) : -160
+        steadyLoudestDB = max(steadyLoudestDB, min(loudestDB, reading))
         loudestDB = max(loudestDB, reading)
         // The floor drops at once to a quieter reading and rises slowly, so a
         // long sentence does not lift it to the speech itself.

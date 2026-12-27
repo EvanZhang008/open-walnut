@@ -252,6 +252,11 @@ struct VoiceRecordingIndicator: View {
 struct VoiceNoticeRows: View {
     let voice: VoiceRecorder
     let idPrefix: String
+    /// Voice mode listens nearly all the time: its kept takes show then too, with why they were not
+    /// sent, and its Retry makes the take being recorded give way first.
+    var whileRecording = false
+    var why: String?
+    var retry: ((_ includeRetired: Bool) async -> Void)?
     let onRecovered: (String) -> Void
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.openURL) private var openURL
@@ -274,8 +279,9 @@ struct VoiceNoticeRows: View {
 
     private var stacked: Bool { dynamicTypeSize.isAccessibilitySize || (width > 0 && width < Self.sideBySideWidth) }
 
-    private var showsPending: Bool { voice.state == .idle && voice.pendingCount > 0 }
-    private var showsFailed: Bool { voice.state == .idle && voice.failedCount > 0 }
+    private var showsKept: Bool { voice.state == .idle || whileRecording && voice.state == .recording }
+    private var showsPending: Bool { showsKept && voice.pendingCount > 0 }
+    private var showsFailed: Bool { showsKept && voice.failedCount > 0 }
 
     /// Where the recorder's error is shown: on its own, or as one notice with the
     /// row it is about.
@@ -301,11 +307,11 @@ struct VoiceNoticeRows: View {
     /// The plain rows' X: hidden while the count is the one it closed (a new take, or one taken
     /// away, shows the row again). Only the row goes: the takes stay saved, and the row is back the
     /// next time this box opens (audio is never lost).
-    @State private var closedPending: Int?
-    @State private var closedFailed: Int?
+    @State private var closedPending: [Int]?
+    @State private var closedFailed: [Int]?
 
-    private var pendingRowShown: Bool { showsPending && voice.pendingCount != closedPending }
-    private var failedRowShown: Bool { showsFailed && voice.failedCount != closedFailed }
+    private var pendingRowShown: Bool { showsPending && [voice.pendingCount, voice.pendingDrops] != closedPending }
+    private var failedRowShown: Bool { showsFailed && [voice.failedCount, voice.failedDrops] != closedFailed }
 
     private var hasNotice: Bool { voice.errorMessage != nil || pendingRowShown || failedRowShown }
 
@@ -360,10 +366,10 @@ struct VoiceNoticeRows: View {
                 if pendingRowShown {
                     notice(
                         symbol: "waveform.badge.exclamationmark",
-                        copy: VoiceNoticeCopy.pending(count: voice.pendingCount),
+                        copy: VoiceNoticeCopy.pending(count: voice.pendingCount, why: why),
                         textId: "\(idPrefix).voicePendingRow",
                         closeID: "\(idPrefix).voicePendingDismiss", closeLabel: "Hide: the recording stays saved",
-                        onClose: { closedPending = voice.pendingCount }
+                        onClose: { closedPending = [voice.pendingCount, voice.pendingDrops] }
                     ) {
                         retryPendingButton
                         discardPendingButton
@@ -386,7 +392,7 @@ struct VoiceNoticeRows: View {
                         copy: VoiceNoticeCopy.failed(count: voice.failedCount),
                         textId: "\(idPrefix).voiceFailedRow",
                         closeID: "\(idPrefix).voiceFailedDismiss", closeLabel: "Hide: the recordings stay saved",
-                        onClose: { closedFailed = voice.failedCount }
+                        onClose: { closedFailed = [voice.failedCount, voice.failedDrops] }
                     ) {
                         failedButtons
                     }
@@ -404,9 +410,7 @@ struct VoiceNoticeRows: View {
             ActionCapsuleButton(
                 title: "Try again", prominent: false, identifier: "\(idPrefix).voiceRetryFailed"
             ) {
-                Task {
-                    if let text = await voice.retryPending(includeRetired: true) { onRecovered(text) }
-                }
+                runRetry(includeRetired: true)
             }
         }
         ActionCapsuleButton(title: "Discard", prominent: false, identifier: "\(idPrefix).voiceDiscardFailed") {
@@ -416,7 +420,14 @@ struct VoiceNoticeRows: View {
 
     private var retryPendingButton: some View {
         ActionCapsuleButton(title: "Retry", identifier: "\(idPrefix).voiceRetry") {
-            Task { if let text = await voice.retryPending() { onRecovered(text) } }
+            runRetry(includeRetired: false)
+        }
+    }
+
+    private func runRetry(includeRetired: Bool) {
+        Task {
+            if let retry { return await retry(includeRetired) }
+            if let text = await voice.retryPending(includeRetired: includeRetired) { onRecovered(text) }
         }
     }
 
@@ -608,8 +619,10 @@ struct VoiceNoticeCopy: Equatable {
         )
     }
 
-    static func pending(count: Int) -> VoiceNoticeCopy {
-        .init(
+    /// `why`: what is known of why they were not sent.
+    static func pending(count: Int, why: String? = nil) -> VoiceNoticeCopy {
+        if let why { return .init(full: "\(why) \(savedCount(count))", short: savedShort(count)) }
+        return .init(
             full: count == 1
                 ? "1 recording saved. Transcription is pending."
                 : "\(count) recordings saved. Transcription is pending.",

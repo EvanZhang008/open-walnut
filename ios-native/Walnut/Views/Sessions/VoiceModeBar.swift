@@ -32,7 +32,10 @@ struct VoiceModeBar: View {
 
     var body: some View {
         VStack(spacing: 8) {
-            VoiceNoticeRows(voice: voice.recorder, idPrefix: "voiceMode") { text in
+            VoiceNoticeRows(
+                voice: voice.recorder, idPrefix: "voiceMode", whileRecording: voice.handsFree, why: voice.keptNote,
+                retry: voice.handsFree ? { await voice.retryKept(includeRetired: $0) } : nil
+            ) { text in
                 Task { await voice.deliverRecovered(text) }
             }
             Text(statusLine)
@@ -43,7 +46,7 @@ struct VoiceModeBar: View {
                 .frame(maxWidth: .infinity)
                 .accessibilityIdentifier("voiceMode.status")
             if showsWordsBox { wordsBox }
-            if let reading = shownReading { readingBox(reading) }
+            if let reading = shownReading ?? stoppedReading { readingBox(reading) }
             if let notice = voice.notice {
                 Text(notice)
                     .font(.footnote)
@@ -149,6 +152,9 @@ struct VoiceModeBar: View {
         return reading
     }
 
+    /// Where the person cut the voice, as the line was then.
+    private var stoppedReading: VoiceReading? { voice.phase == .speaking ? nil : voice.stoppedReading }
+
     private func readingBox(_ reading: VoiceReading) -> some View {
         // Chinese takes about twice the width a letter does: half as many characters.
         let wide = reading.text.unicodeScalars.contains { (0x3040...0x9FFF).contains($0.value) }
@@ -168,10 +174,10 @@ struct VoiceModeBar: View {
             // One steady label: the words change with every word said, and VoiceOver
             // would read them over the voice.
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel(voice.isSayingAck ? "Saying it heard you" : "Reading the answer")
+            .accessibilityLabel(stoppedReading != nil ? "Stopped reading here" : voice.isSayingAck ? "Saying it heard you" : "Reading the answer")
             // Where the voice is: the words being said now (read only when focused).
             .accessibilityValue(window.saying.trimmingCharacters(in: .whitespacesAndNewlines))
-            .accessibilityIdentifier("voiceMode.reading")
+            .accessibilityIdentifier(stoppedReading != nil ? "voiceMode.stoppedReading" : "voiceMode.reading")
     }
 
     static func clock(_ seconds: TimeInterval) -> String {

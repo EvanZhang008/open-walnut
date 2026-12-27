@@ -112,6 +112,10 @@ final class VoiceRecorder: NSObject {
     /// offering a button that provably cannot change the answer. The audio is
     /// still on disk — only the user deletes it.
     private(set) var failedCount = 0
+    /// How often a count fell: a row its X hid at some count is shown again when that count comes
+    /// back with another take.
+    private(set) var pendingDrops = 0
+    private(set) var failedDrops = 0
     /// Of those, how many were retired by the ATTEMPT CEILING rather than by a
     /// verdict on the audio. Nothing ever judged these, so the retired row keeps
     /// a secondary Retry for them — see `VoiceRetryPlan.retryStillPlausible`.
@@ -162,6 +166,13 @@ final class VoiceRecorder: NSObject {
     /// A plain field offers only its own saved takes. The chat keeps the global
     /// recovery tray for older or orphaned recordings.
     @ObservationIgnored var restrictRecoveryToSurface = false
+    /// Voice mode: a take the engine found no words in waits for the person's own Retry. The second
+    /// such answer retires a take for good, and an automatic drain must not spend it.
+    @ObservationIgnored var leavesNoWordsToThem = false
+    /// Asked before an automatic drain takes the recorder: not while its owner opens the microphone.
+    @ObservationIgnored var mayDrain: (() -> Bool)?
+    /// An automatic drain came to its end, with words or without.
+    @ObservationIgnored var onDrainEnded: (() -> Void)?
 
     /// Does this recorder adopt takes with NO origin stamp? Exactly one composer
     /// may say yes: the one that serves the Home-screen voice quick action (the
@@ -518,6 +529,7 @@ final class VoiceRecorder: NSObject {
             fileURL = nil
             recordingID = nil
             refreshPending()
+            tellOtherBoxes()
             VoiceHistorySync.shared.kick()
             settle(words == nil ? .failed : .landed)
         }
@@ -640,7 +652,21 @@ final class VoiceRecorder: NSObject {
         recordingID = nil
         state = .idle
         refreshPending()
+        tellOtherBoxes()
     }
+
+    /// Delete one kept take: the caller knows nothing was said in it.
+    func discardKept(id: String) {
+        guard id != recordingID else { return }
+        store.discard(id: id)
+        refreshPending()
+        tellOtherBoxes()
+    }
+
+    /// Posted when a take ended kept, or stopped waiting. A box on screen counts again: voice mode
+    /// closes over a chat's box, which never appears anew.
+    static let takesChanged = Notification.Name("walnut.voice.takesChanged")
+    private func tellOtherBoxes() { NotificationCenter.default.post(name: Self.takesChanged, object: self) }
 
     // MARK: - Preserved recordings (retry surface)
 
@@ -669,6 +695,7 @@ final class VoiceRecorder: NSObject {
     /// That distinction is the whole fix: cross-surface recovery keeps working,
     /// but only with the human back in the loop.
     func ownsForAutomaticDrain(_ recording: VoiceRecordingStore.Recording) -> Bool {
+        if leavesNoWordsToThem, recording.verdicts > 0 { return false }
         guard let takeSurface = recording.surface else { return ownsOrphanTakes }
         return !surface.isEmpty && takeSurface == surface
     }
@@ -693,7 +720,10 @@ final class VoiceRecorder: NSObject {
         recountApplied = ticket
         let live = recordingID
         let mine = recs.filter { $0.id != live && showsHere($0) }
-        pendingCount = mine.filter { !$0.isTerminal }.count
+        let pending = mine.filter { !$0.isTerminal }.count
+        if pending < pendingCount { pendingDrops += 1 }
+        if mine.count - pending < failedCount { failedDrops += 1 }
+        pendingCount = pending
         failedCount = mine.count - pendingCount
         recoverableFailedCount = mine.filter { $0.isTerminal && $0.retryStillPlausible }.count
     }
@@ -730,14 +760,17 @@ final class VoiceRecorder: NSObject {
     /// so a woken Mac can still transcribe them) while still refusing the ones a
     /// verdict retired. The automatic drain never sets it.
     @discardableResult
+    ///
+    /// `only`: that take and no other (one a call cut off).
     func retryPending(
-        userInitiated: Bool = true, includeRetired: Bool = false, now: Date = Date()
+        userInitiated: Bool = true, includeRetired: Bool = false, only: String? = nil, now: Date = Date()
     ) async -> String? {
-        guard state == .idle else { return nil }
+        guard canStart else { return nil }
         let live = recordingID
         var recs = await VoicePendingScans.shared.pending(in: store)
-        guard state == .idle else { return nil }
-        recs = recs.filter { $0.id != live && showsHere($0) }
+        // Nor while a take is being opened: ending this would end that take's state under it.
+        guard canStart, userInitiated || mayDrain?() != false else { return nil }
+        recs = recs.filter { $0.id != live && showsHere($0) && (only == nil || $0.id == only) }
         // An automatic drain only works takes THIS composer owns; a manual retry
         // works whatever the visible row is offering (see `ownsForAutomaticDrain`).
         if !userInitiated { recs = recs.filter { ownsForAutomaticDrain($0) } }
@@ -781,6 +814,7 @@ final class VoiceRecorder: NSObject {
             VoiceRecordingStore.releaseDrain(owner: drainOwnerID)
             state = .idle
             refreshPending()
+            tellOtherBoxes()
             // Words from saved takes (a drain, a Retry tap, a take a call cut off)
             // have not been read yet: a Send waiting on them holds them in the box.
             settle(parts.isEmpty ? .failed : .drained)
@@ -846,11 +880,11 @@ final class VoiceRecorder: NSObject {
     /// instance-local version of either is invisible to the sibling composers that
     /// share the one recording directory.
     func drainPending(trigger: String, now: Date = Date()) {
-        guard state == .idle else { return }
+        guard canStart else { return }
         let storeRef = store
         Task { [weak self] in
             let recs = await VoicePendingScans.shared.pending(in: storeRef)
-            guard let self, self.state == .idle else { return }
+            guard let self, self.canStart else { return }
             let mine = recs.filter {
                 $0.id != self.recordingID && !$0.isTerminal && self.ownsForAutomaticDrain($0)
             }
@@ -863,6 +897,7 @@ final class VoiceRecorder: NSObject {
             if let text = await self.retryPending(userInitiated: false, now: now) {
                 self.onDrainedText?(text)
             }
+            self.onDrainEnded?()
         }
     }
 
@@ -900,6 +935,7 @@ final class VoiceRecorder: NSObject {
         let ids = recordings.map(\.id)
         await Task.detached(priority: .userInitiated) { for id in ids { storeRef.discard(id: id) } }.value
         await recountPending()
+        tellOtherBoxes()
     }
 
     // MARK: - Internals
@@ -1198,10 +1234,11 @@ final class VoiceRecorder: NSObject {
     private func handleInterruptionBegan(kind: String) {
         guard state == .recording else { return }
         AppLog.warn("voice", "recording interrupted — preserving", ["kind": kind, "elapsed": String(Int(elapsed))])
+        let id = recordingID
         preserveAndStop(reason: "interrupted")
         Task { [weak self] in
             guard let self else { return }
-            if let text = await self.retryPending() {
+            if let text = await self.retryPending(only: id) {
                 self.onAutoStopText?(text)
             }
         }

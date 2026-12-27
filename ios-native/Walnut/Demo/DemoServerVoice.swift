@@ -6,6 +6,7 @@ fileprivate struct DemoVoiceTake {
     var chunks: [Int: Data] = [:]
     var metadata: [String: Any]
     var audio: Data?
+    var asked = false
 }
 
 enum DemoVoice {
@@ -18,6 +19,15 @@ enum DemoVoice {
     static var engineIsDown: Bool {
         #if DEBUG
         return refused.withLock { $0 } < UserDefaults.standard.integer(forKey: "walnut.demoVoiceFailures")
+        #else
+        return false
+        #endif
+    }
+    /// `-walnut.demoVoiceNoWords`: the engine hears no words in a take until it is asked again, for
+    /// a UI test (only Retry then sends anything).
+    static var hearsNoWordsAtFirst: Bool {
+        #if DEBUG
+        return UserDefaults.standard.bool(forKey: "walnut.demoVoiceNoWords")
         #else
         return false
         #endif
@@ -82,6 +92,11 @@ extension DemoServer {
                 if DemoVoice.engineIsDown {
                     DemoVoice.refused.withLock { $0 += 1 }
                     return DemoVoice.unavailable
+                }
+                if DemoVoice.hearsNoWordsAtFirst, !take.asked {
+                    take.asked = true
+                    takes[id] = take
+                    return .object(["text": "", "recordingId": id, "via": "demo", "primarySaved": true, "storage": "primary"])
                 }
                 let text = take.metadata["text"] as? String ?? DemoFixtures.transcriptionSentence(clockNow)
                 take.metadata["text"] = text

@@ -5,12 +5,13 @@
  * The pause detector (it reads loudness only) had heard nothing, so the tap "paused" and the
  * take was deleted: their words were gone, nowhere to retry. The same delete ran on five other
  * automatic paths (a quiet minute, leaving Walnut, an answer or a card arriving, a reading as
- * it is written). Now a take that ran `keepsTakeAfter` goes to the engine or is kept with Retry
- * (`yieldTake`), and only Cancel or a tap at once deletes one (`discardTake`).
+ * it is written). Since 2026-12-26 how long it ran does not matter: a take with any sound over the
+ * room goes to the engine or is kept with Retry (`endTake`), and only Cancel, or a tap on a take
+ * with no such sound, deletes one (`discardTake`; `noteNoWords` when the engine found no words too).
  *
  * This finds every delete in voice mode's source (`recorder.cancel()`, `discardTake(`) and the
  * function it sits in, and fails on one outside the list below: a new automatic path that
- * deletes a take has to go through `yieldTake` (or `endQuietTake`), or be added here on purpose.
+ * deletes a take has to go through `endTake`, or be added here on purpose.
  */
 import { describe, expect, it } from 'vitest'
 import { readdirSync, readFileSync } from 'node:fs'
@@ -40,9 +41,9 @@ export function deletes(src: string): { call: string; fn: string }[] {
 
 /** Where a delete is right: the person's Cancel, a tap or a departure before anything could be said. */
 const ALLOWED: Record<string, string[]> = {
-  'recorder.cancel()': ['discardTake', 'yieldTake', 'endQuietTake', 'cancelTake'],
+  'recorder.cancel()': ['discardTake', 'endTake', 'cancelTake'],
   discardTake: ['cancelTake', 'handsFreeMicTapped', 'appWillResign'],
-  'recorder.discard': [],
+  'recorder.discard': ['noteNoWords'],
 }
 
 const files = readdirSync(stores).filter((f) => f.startsWith('VoiceModeController') && f.endsWith('.swift'))
@@ -66,19 +67,24 @@ describe('voice mode keeps every take someone could have spoken in', () => {
     const src = code(files.map((f) => readFileSync(join(stores, f), 'utf8')).join('\n'))
     const body = (name: string) => new RegExp(`func ${name}\\([^)]*\\)[^{]*\\{([\\s\\S]*?)\\n {4}\\}`).exec(src)?.[1] ?? ''
     // The delete sits in the branch of a take nobody could have spoken in.
-    expect(body('yieldTake')).toMatch(/if keep \{\s*recorder\.preserveAndStop[\s\S]*\} else \{\s*recorder\.cancel\(\)/)
-    expect(body('yieldTake')).toMatch(/let keep = takePreRoll >= Self\.bargeInPreRoll \|\| takeRanAMoment && \(takeMayHoldWords \|\| nearSpeech\)\n/)
+    expect(body('endTake')).toMatch(/if keep \{[^}]*recorder\.preserveAndStop[\s\S]*\} else \{\s*recorder\.cancel\(\)/)
+    expect(body('yieldTake')).toMatch(/keep: takePreRoll >= Self\.bargeInPreRoll \|\| takeStartedAt != nil && \(takeMayHoldWords \|\| takeHeldASound\)\)/)
+    expect(body('endQuietTake')).toMatch(/keep: takeHeldASound \|\|/)
+    // The engine found no words and the take held no sound over the room: only then it goes.
+    expect(body('noteNoWords')).toMatch(/if heldASound \{ keptNote = Self\.noWordsNote \} else if let id \{ recorder\.discardKept\(id: id\) \}/)
     // A take the person opened (a tap, talking over) never gives way to what arrives.
     expect(src).toMatch(/var takeMayHoldWords: Bool \{ detector\.hasSpeech \|\| takeFromTap \}/)
     // Leaving Walnut sends a take that ran a moment to the engine.
-    expect(body('appWillResign')).toMatch(/if detector\.hasSpeech \|\| takeRanAMoment \{[\s\S]*finishTake\(\)[\s\S]*\} else \{[\s\S]*discardTake\(/)
+    expect(body('appWillResign')).toMatch(/if detector\.hasSpeech \|\| takeRanAMoment \|\| takeHeldASound \{[\s\S]*finishTake\(\)[\s\S]*\} else \{[\s\S]*discardTake\(/)
     // A take whose sound stopped under it is kept.
-    expect(body('keepStoppedTake')).toMatch(/recorder\.preserveAndStop/)
-    // A kept take transcribed on return is shown with Send again, never dropped.
-    expect(src).toMatch(/recorder\.onDrainedText = \{[\s\S]*?self\.unsentText = trimmed/)
-    // A tap deletes only a take that did not run a moment.
-    expect(body('handsFreeMicTapped')).toMatch(/else if takeRanAMoment \{[\s\S]*\} else \{[\s\S]*discardTake\(/)
-    expect(body('endQuietTake')).toMatch(/if nearSpeech \{\s*recorder\.preserveAndStop[\s\S]*\} else \{\s*recorder\.cancel\(\)/)
+    expect(body('keepStoppedTake')).toMatch(/endTake\(why, keep: true\)/)
+    // A kept take transcribed on return, or after a call cut it off, is shown with Send again.
+    expect(src).toMatch(/recorder\.onDrainedText = show/)
+    expect(src).toMatch(/recorder\.onAutoStopText = show/)
+    // Closing voice mode keeps the take it was in.
+    expect(body('shutDown')).toMatch(/yieldTake\([\s\S]*recorder\.preserveAndStop/)
+    // A tap deletes only a take that did not run a moment and held no sound.
+    expect(body('handsFreeMicTapped')).toMatch(/else if takeRanAMoment \|\| takeHeldASound \{[\s\S]*\} else \{[\s\S]*discardTake\(/)
   })
 
   it('self-test: a new automatic delete fails', () => {

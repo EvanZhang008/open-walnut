@@ -100,6 +100,56 @@ final class VoiceModeHandsFreeUITests: VoiceModeUITestBase {
         attach(app, "heard-on-retry-and-answered")
     }
 
+    /// The engine finds no words in what he said: it listens on and says so, and Retry, tapped while
+    /// it listens, sends it. The demo hears words only when asked again, so nothing else can.
+    @MainActor
+    func testNoWordsFoundIsShownWhileItListensAndRetrySendsIt() throws {
+        let app = try openVoiceMode(["-walnut.demoVoiceNoWords", "YES"])
+        let row = element(app, "voiceMode.voicePendingRow")
+        XCTAssertTrue(row.waitForExistence(timeout: 40), "a take with no words found is not mentioned")
+        XCTAssertNotNil(waitForLabel(row, containing: ["No words found in what you said. "], timeout: 10), "it does not say why: \(row.label)")
+        XCTAssertNotNil(waitForLabel(element(app, "voiceMode.status"), containing: ["Pause and it sends"], timeout: 15), "it did not listen on")
+        XCTAssertTrue(row.exists, "the row hides while it listens")
+        attach(app, "no-words-found-still-listening")
+        element(app, "voiceMode.voiceRetry").tap()
+        XCTAssertTrue(element(app, "voiceAsk.page").waitForNonExistence(timeout: 40), "Retry did not send the take")
+        XCTAssertTrue(text(app, containing: "counter quotes").waitForExistence(timeout: 15), "the words of the take are not on the page")
+        attach(app, "no-words-retry-sent")
+    }
+
+    /// Voice mode closed while he talks: the chat's box under it offers the take at once.
+    @MainActor
+    func testClosingWhileHeTalksOffersTheTakeInTheChat() throws {
+        let app = try openVoiceMode([])
+        XCTAssertNotNil(waitForLabel(element(app, "voiceMode.status"), containing: ["Pause and it sends"], timeout: 20), "it did not hear him")
+        element(app, "voiceMode.exit").tap()
+        XCTAssertTrue(element(app, "chat.voicePendingRow").waitForExistence(timeout: 10), "what he was saying is offered nowhere")
+        attach(app, "closed-mid-sentence-kept")
+        element(app, "chat.voiceRetry").tap()
+        XCTAssertTrue(element(app, "chat.voicePendingRow").waitForNonExistence(timeout: 20), "Retry did nothing")
+        attach(app, "closed-mid-sentence-retried")
+    }
+
+    /// Talk to Walnut open and listening to the recorded sentence, over the demo server.
+    @MainActor
+    private func openVoiceMode(_ more: [String]) throws -> XCUIApplication {
+        let audio = try XCTUnwrap(Bundle(for: Self.self).path(forResource: "talk-en", ofType: "caf"))
+        let app = UITestLaunch.launch([
+            UITestLaunch.serverURLArgument, Self.demoURL,
+            "-walnut.deviceToken", Self.demoToken,
+            "-walnut.debug.demoExperiments", "voice_conversation,chat_glass_edges",
+            "-walnut.debug.talkReplayFile", audio,
+        ] + more)
+        let chatTab = app.tab(.chat)
+        XCTAssertTrue(chatTab.waitForExistence(timeout: 60), "the demo never opened")
+        chatTab.tap()
+        let voiceButton = element(app, "chat.voiceMode")
+        XCTAssertTrue(voiceButton.waitForExistence(timeout: 20), "no voice mode button on an empty chat composer")
+        sleep(2)
+        voiceButton.tap()
+        return app
+    }
+
     /// Voice mode as the Claude app's (the user, 2026-12-20): the answer is read from its
     /// first sentence while the session still writes it, the screen shows the words being
     /// said, a tap of the mic cuts the reading and listens, the session hears where the
@@ -157,6 +207,11 @@ final class VoiceModeHandsFreeUITests: VoiceModeUITestBase {
         XCTAssertNotNil(waitForLabel(status, containing: ["Listening"], timeout: 15),
                         "a tap during the reading did not listen: \(status.label)")
         XCTAssertTrue(reading.waitForNonExistence(timeout: 5), "the reading went on over the take")
+        // The line stays where it was cut, while he says what he cut it for.
+        let stopped = element(app, "voiceMode.stoppedReading")
+        XCTAssertTrue(stopped.exists, "nothing shows where the voice was stopped")
+        let stoppedAt = (stopped.value as? String) ?? ""
+        XCTAssertTrue(!stoppedAt.isEmpty && answerText.contains(stoppedAt), "the word it was stopped at is not shown: \(stoppedAt)")
         attach(app, "cut-in-listening")
 
         // 4. He talks, then taps to end the take: the words go out (or the pause sent

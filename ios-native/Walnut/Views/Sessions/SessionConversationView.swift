@@ -807,6 +807,7 @@ struct SessionConversationView: View {
     /// Voice mode on: what is on the page now is never read, only what comes next.
     private func startVoiceMode(awaitingAnswer: Bool, ackFor: String? = nil, saidAt: Date? = nil) {
         let voice = VoiceModeController.sessionPage(store, sessionID: session.id, awaitingAnswer: awaitingAnswer, ackForLaunch: ackFor, saidAt: saidAt)
+        voice.closesInto = "session:\(session.id)"
         voiceMode = voice
         // Hands-free listens at once (or once the answer on its way was read).
         voice.begin()

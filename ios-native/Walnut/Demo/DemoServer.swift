@@ -272,6 +272,7 @@ final class DemoServer: @unchecked Sendable {
         // Voice mode's live words: the first words of what the take will say.
         if match(r, "POST", s, "stt", "draft") != nil {
             if DemoVoice.engineIsDown { return DemoVoice.unavailable }
+            if DemoVoice.hearsNoWordsAtFirst { return .object(["text": "", "durationMs": 120]) }
             let words = DemoFixtures.transcriptionSentence(clockNow).split(separator: " ")
             return .object(["text": words.prefix(max(1, words.count / 2)).joined(separator: " "), "durationMs": 120])
         }

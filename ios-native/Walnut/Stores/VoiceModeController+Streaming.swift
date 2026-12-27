@@ -221,6 +221,7 @@ extension VoiceModeController {
             for piece in pieces {
                 guard !Task.isCancelled, let now = self.streamTurn, now.id == id, !now.stopped, !now.held else { return }
                 if piece.isRest { self.restSaid = (id, piece.text) }
+                self.stoppedReading = nil
                 await self.speaker.enqueue(piece.text, language: language ?? piece.language, id: id)
             }
         }
@@ -321,6 +322,10 @@ extension VoiceModeController {
         if ofTurn {
             streamTurn?.cut = true
             streamTurn?.stopped = true
+        }
+        // Also a reading cut before and read again (Replay): the line is where it stopped now.
+        if let reading, !Self.isOwnLine(reading.id), !reading.isDone || (ofTurn && writing), !(writing && reading.id != turn?.id) {
+            holdStoppedReading(reading)
         }
         guard let reading, !reportedCuts.contains(reading.id) else { return ofTurn }
         // Read to its end and nothing more coming: nothing was cut.

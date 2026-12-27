@@ -13,6 +13,8 @@ import SwiftUI
 struct VoiceAskPage: View {
     let agentID: String
     let agentName: String
+    /// The draft of the chat this opened over: words not sent when it closes go there.
+    let draftKey: String
 
     /// The words it launched with, when Walnut says their acknowledgement.
     @State private var launchedAcked: String?
@@ -81,6 +83,8 @@ struct VoiceAskPage: View {
             ) { text in
                 await launch(text)
             }
+            controller.closesInto = draftKey
+            controller.savesSends = true
             voice = controller
             // Hands-free: the page opens listening, no tap.
             controller.begin()
@@ -102,7 +106,10 @@ struct VoiceAskPage: View {
             ])
             let now = ISO8601DateFormatter().string(from: Date())
             launchedSaidAt = voice?.saidAt
+            // They go on in the session, not in the chat's box.
+            voice?.closesInto = nil
             voice?.shutDown()
+            await voice?.handOver(to: created.sessionId)
             launchedAcked = acked ? text : nil
             launched = WalnutSession(
                 id: created.sessionId, title: created.title, taskId: created.taskId,
