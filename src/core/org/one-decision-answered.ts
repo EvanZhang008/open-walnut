@@ -46,7 +46,7 @@
  */
 import { log } from '../../logging/index.js';
 import { ambientStandIn } from '../sessions/stand-in-client.js';
-import { owesHim, whyThere } from './answered-there.js';
+import { answerOn, endedBy, owesHim } from './answered-there.js';
 import { repliedSinceAsk } from './ask-threads.js';
 import { askTakenOf } from './ask-taken-report.js';
 import { asksBack } from './his-answers.js';
@@ -55,7 +55,7 @@ import { askPlaceOn, decisionKey, sameKey, waitingOn, type DecisionKey } from '.
 import type { FileMessageInput, FileMessageResult, OrgThread, ThreadMessage, ThreadsFile } from './threads-model.js';
 import { isDecisionId } from '../ask-decision.js';
 import { askIdByWords } from './ask-id-words.js';
-import { settledBy, withReplies } from './thread-picked.js';
+import { pickedIn, withReplies } from './thread-picked.js';
 import { askStands, type ThreadReply } from './thread-requests.js';
 
 /** A card whose needs belongs to a letter or a Board choice: answered by that item's own door. */
@@ -117,16 +117,14 @@ export function answeredOn(before: OrgThread, after: OrgThread): DecisionKey[] {
 }
 
 /** The question `r`, settled by his message `m` on the card `on`, with why it is over (answered-there.ts). */
-const withWhy = (r: ThreadReply, m: ThreadMessage, on: OrgThread): ThreadReply => ({
-  ...r, acted: { ...r.acted!, there: { thread: on.id } }, voidWhy: whyThere({ thread: on.id, title: on.title, said: { ask: r.ask ?? '', decision: '', certain: false, ...(r.acted!.pick ? { pick: r.acted!.pick.label } : {}), chose: m.text, at: m.at } }),
-});
+const withWhy = (r: ThreadReply, m: ThreadMessage, on: OrgThread): ThreadReply => endedBy(r, answerOn(on, r.ask, { pick: pickedIn(r, m)?.label, chose: m.text, at: m.at }));
 
 /** `next` with each question that waited on it as `t`, and that `its` says is the decision he answered, answered by his message `m`. */
 function withQuestionsAnswered(t: OrgThread, next: OrgThread, its: (k: DecisionKey | undefined) => boolean, m: ThreadMessage, on: OrgThread): OrgThread {
   // The card's own question may be the task's by the owner it names (waitingOn), under an id of its own.
   const own = t.state === 'needs' && needsKeys(t).some(its);
   const asks = (r: ThreadReply): boolean => askStands(r, t) && ((own && !r.undecided && (!r.askId || r.askId === t.askId)) || (!r.askIdAlike && !(askIdByWords(t) && r.askId === t.askId) && its(decisionKey('askId', r.askId))));
-  return withReplies(next, (r) => (asks(r) ? withWhy(settledBy(r, m), m, on) : r));
+  return withReplies(next, (r) => (asks(r) ? withWhy(r, m, on) : r));
 }
 
 const answers = (keys: readonly DecisionKey[], key: DecisionKey | undefined): boolean => keys.some((k) => sameKey(k, key));

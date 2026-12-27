@@ -8,34 +8,39 @@
  *  - the others: here, after that write, each by a write of its own that hands endDecided his answer (`there`);
  *  - a report's own question: off its report, with why (`last_ask.over`), once its card holds it as answered;
  *  - the task of each is told once what he answered (org rule: card-end.ts mayBeTold), and hears another pick of his there
- *    (pick-follow.ts). A task that left its own decision to a card that ended so is moved to the card he answered on, whose
+ *    (pick-follow.ts, which keeps what is owed to a task that cannot be told yet, from before the question ends). A task that
+ *    left its own decision to a card that ended so is moved to the card he answered on, whose
  *    note it gets (card-answered.ts);
- *  - an answer he takes back puts each back before him.
+ *  - another pick of his stands in each place in place of the one before it (answered-twins.ts), and an answer he takes back
+ *    puts each back before him.
  * A question a report asks while a card above or below it waits on him for the same is left to that card from the start
  * (pointedAtTwin), by the pointer a session names itself with same_as.
  *
  * Only while the experiment asks_once_across_org is on. One change at a time, in the order his words were written. A miss (a
- * restart in between, a write that failed) leaves him asked twice, never less.
+ * restart in between, a write that failed) leaves him asked twice, never less. Threads are read only of tasks that hold some, and
+ * pointers are looked for once.
  */
 import { log } from '../../logging/index.js';
 import { askedOnCard, memoryOf, stampSaidDecision } from '../ask-decision.js';
 import { asksOnceOn } from '../ask-repeat.js';
 import { whyThere, type AnswerThere, type TakenThere } from '../org/answered-there.js';
-import { asksWhatHeSaid, type AnswersMoved } from '../org/answered-twins.js';
+import { askedAs, asksWhatHeSaid, type AnswersMoved } from '../org/answered-twins.js';
+import { choiceShapes } from '../org/ask-card.js';
 import { withoutOwnAsk } from '../org/ask-taken-report.js';
-import { isCardOfAsk } from '../org/ask-threads.js';
+import { askThreadsServed, isCardOfAsk } from '../org/ask-threads.js';
 import { asksOwn, decisionOn, reportWords } from '../org/card-decision.js';
 import { cardAsk, pointerTo, pointsAtCard, type DecisionPointer } from '../org/card-pointer.js';
-import { hisChoice } from '../org/his-answers.js';
 import { eachMessageRead } from '../org/reads-nothing.js';
 import { replyTagNow } from '../org/reply-card-switch.js';
 import type { OrgThread } from '../org/threads-model.js';
 import { askKey, sameAskReasonOf } from '../same-ask.js';
 import { taskByIdIn, treeAround } from '../same-ask-tree.js';
+import { ASK_FIELDS, besideQuestion } from '../turn-said.js';
 import type { Task } from '../types.js';
 import type { StatusReport } from '../user-status.js';
-import { sendPointerNote, sessionToTell } from './card-answered.js';
-import { cardFor, mayBeTold, quoted, readCard } from './card-end.js';
+import { tellCardFollowers } from './card-answered.js';
+import { mayBeTold, quoted } from './card-end.js';
+import { moveOwed, oweAnswer } from './pick-follow.js';
 
 type Given = AnswersMoved['given'][number];
 
@@ -61,72 +66,85 @@ async function endTwins(node: string, given: readonly Given[]): Promise<void> {
   const [{ taskStoreSnapshot }, { endAnsweredThere, readThreads, threadTaskIds }] = await Promise.all([import('../task-manager.js'), import('../org/threads-store.js')]);
   const all = await taskStoreSnapshot(), self = taskByIdIn(all, node);
   if (!self) return;
-  const holders = new Set(await threadTaskIds());
+  const holders = new Set(await threadTaskIds()), waiting = pointersOf(all);
   for (const task of [self, ...aboveAndBelow(node, all)]) {
     if (over(task)) continue;
     const here = task.id === node;
     try {
       const said = here ? [...given] : await Promise.all(given.map(async (a): Promise<Given> => ({ ...a, task: { id: node, title: self.title }, ...(await mayBeTold(task, node, a.lists, all) ? {} : { byIds: true as const }) })));
+      // What the task is to be told is kept first, and told by the one line of card-answered.ts: whatever comes between, its pass tells it.
+      const owe = (ended: readonly Ended[]): Promise<void> => owed(task, node, said, ended);
+      if (!here && said.some((a) => a.was)) await moveOwed(task.id, node, said);
       // The cards of the task he answered in ended with the write of his answer.
-      const cards = here || !holders.has(task.id) ? [] : await endAnsweredThere(task.id, said);
+      const cards = here || !holders.has(task.id) ? [] : await endAnsweredThere(task.id, said, owe);
       // Answered on the very card of the report's question, that is an answer like any other: its session reads it.
-      const rows = here ? (await readThreads(node)).threads : [], its = (a: Given): boolean => rows.some((t) => t.id === a.thread && isCardOfAsk(t, task.status_report?.ask_id));
-      const asked = await endReportAsk(task, said.filter((a) => !its(a)));
-      if (!here && (cards.length || asked)) await tell(task, node, said, cards.length ? cards : [{ id: '', ask: asked!.ask, by: asked!.by }], all);
-      await movePointers(task.id, (await readThreads(task.id)).threads, all);
+      const rows = here && asksOwn(task.status_report) ? (await readThreads(node)).threads : [], its = (a: Given): boolean => rows.some((t) => t.id === a.thread && isCardOfAsk(t, task.status_report?.ask_id));
+      const asked = await endReportAsk(task, said.filter((a) => !its(a)), async (by) => { if (!here && !cards.some((c) => c.by === by)) await owe([{ id: '', ask: task.status_report!.ask!, by }]); });
+      if (!here && (cards.length || asked)) for (const thread of new Set([...cards.map((c) => c.by), ...(asked ? [asked] : [])].map((a) => a.thread))) await tellCardFollowers(node, thread);
+      const behind = waiting.get(task.id);
+      if (behind) await movePointers(task.id, (await readThreads(task.id)).threads, behind);
     } catch (err) { failed('a task was not reached', task.id)(err); }
   }
 }
 
-/** The question the report of `task` asks him of its own, when he answered it in one of `said`: off the report, with why. */
-async function endReportAsk(task: Task, said: readonly AnswerThere[]): Promise<{ ask: string; by: AnswerThere } | null> {
+/** The tasks that left their decision to a card and were told no answer to it yet, by the task of that card. */
+function pointersOf(all: readonly Task[]): Map<string, Task[]> {
+  const out = new Map<string, Task[]>();
+  for (const t of all) {
+    const ref = t.status_report?.decision_owner;
+    if (ref?.thread && !ref.told_at && !over(t)) out.set(ref.taskId, [...(out.get(ref.taskId) ?? []), t]);
+  }
+  return out;
+}
+
+/** The question the report of `task` asks him of its own, when he answered it in one of `said`: off the report, with why; one that is off by an answer another took the place of says the one that stands. `first`: runs with that answer before any write. */
+async function endReportAsk(task: Task, said: readonly AnswerThere[], first: (by: AnswerThere) => Promise<void>): Promise<AnswerThere | null> {
+  const was = said.find((a) => !!a.was && overBy(task.status_report, { thread: a.thread, task: a.task?.id, at: a.was }));
+  const { changeReportAsk } = await import('./report-set.js');
+  if (was) {
+    await changeReportAsk(task.id, (r) => (overBy(r, { thread: was.thread, task: was.task?.id, at: was.was! }) ? { ...r, last_ask: { ...r.last_ask!, over: { ...r.last_ask!.over!, why: whyThere(was), there: { ...r.last_ask!.over!.there!, at: was.said.at } } } } : null));
+    return null;
+  }
   const by = reportAnswered(task.status_report, said);
   if (!by) return null;
-  const { changeReportAsk } = await import('./report-set.js');
+  await first(by);
   const changed = await changeReportAsk(task.id, (r) => (reportAnswered(r, [by]) ? askEndedThere(r, by, new Date().toISOString()) : null));
   if (changed) log.task.info('decision twins: the report\'s question was answered on another card', { taskId: task.id, threadId: by.thread });
-  return changed ? { ask: task.status_report!.ask!, by } : null;
+  return changed ? by : null;
 }
+
+/** Whether the question `r` asked last ended by his answer of that time on that card. */
+const overBy = (r: StatusReport | null | undefined, g: TakenThere): boolean => { const at = r?.last_ask?.over?.there; return !!at && !r!.ask && g.thread === at.thread && g.task === at.task && g.at === at.at; };
 
 /** Which of `said` answers the question `r` asks, as a card that asks it would be judged. */
 function reportAnswered(r: StatusReport | null | undefined, said: readonly AnswerThere[]): AnswerThere | undefined {
   if (!asksOwn(r)) return undefined;
-  const words = reportWords(r, r.ask_id);
-  const card = { id: 'report', title: '', state: 'needs', ask: words.ask, options: (words.options ?? []).map((label, i) => ({ id: String(i + 1), label })), ...(r.ask_id ? { askId: r.ask_id } : {}), needsAt: r.ask_since ?? r.needs_since ?? r.at, messages: [] } as unknown as OrgThread;
-  return said.find((a) => !!asksWhatHeSaid(card, a.said));
+  const card = { id: 'report', title: '', state: 'needs', ask: r.ask, options: choiceShapes(r.ask_options, r.ask_kind).map(({ label }, i) => ({ id: String(i + 1), label })), ...(r.ask_id ? { askId: r.ask_id } : {}), needsAt: r.ask_since ?? r.needs_since ?? r.at, messages: [] } as unknown as OrgThread;
+  return said.find((a) => askedAs(card).some((as) => !!asksWhatHeSaid(as, a.said)));
 }
 
-/** `r` asking nothing of its own, its question remembered with how it ended. */
+/** `r` asking nothing of its own, its question remembered whole with how it ended. No state is left of one that only asked: it says nothing of where the work stands till its task does. */
 function askEndedThere(r: StatusReport, by: AnswerThere, at: string): StatusReport {
-  const next = stampSaidDecision(withoutOwnAsk(r), r), memory = next.last_ask ?? memoryOf(r);
-  return memory ? { ...next, last_ask: { ...memory, over: { why: whyThere(by), at, there: { thread: by.thread, ...(by.task ? { task: by.task.id } : {}), at: by.said.at } } } } : next;
+  const said = withoutOwnAsk(r);
+  if (said.state === 'needs') delete said.state;
+  const next = stampSaidDecision(said, r), memory = next.last_ask ?? memoryOf(r);
+  const asked: Partial<StatusReport> = Object.fromEntries(ASK_FIELDS.flatMap((f) => (r[f] === undefined ? [] : [[f, r[f]]])));
+  return memory ? { ...next, last_ask: { ...memory, over: { why: whyThere(by), at, there: { thread: by.thread, ...(by.task ? { task: by.task.id } : {}), at: by.said.at, asked } } } } : next;
 }
 
 /** A card, or a report's question (`id` empty), that ended by his answer `by`. */
 interface Ended { id: string; ask: string; by: AnswerThere }
 
-/** The one note to `task`: what he answered there, and which question of its own that ends. By ids alone where it may not be told. */
-async function tell(task: Task, node: string, said: readonly Given[], ended: readonly Ended[], all: readonly Task[]): Promise<void> {
-  const to = await sessionToTell(task, all);
-  if (!to) { log.task.info('decision twins: no session to tell', { taskId: task.id, holder: node }); return; }
-  for (const a of said) {
-    const its = ended.filter((e) => e.by.thread === a.thread && e.by.said.at === a.said.at);
-    if (!its.length) continue;
-    const own = its.flatMap((e) => (e.id ? [e.id] : [])), asks = own.length ? `your card${own.length > 1 ? 's' : ''} ${own.join(', ')} asked him too` : 'you asked him too';
-    const body = [
-      `He answered on ${cardFor({ id: a.thread, title: a.title }, node, all, !a.byIds)} what ${asks}: "${quoted(its[0]!.ask, 160)}".`,
-      a.byIds ? `Read his answer (${readCard(a.thread, node)}), act on it, and do not ask him again.` : `He chose: "${quoted(hisChoice(a.said), 400)}". Act on it and do not ask him again.`,
-    ].join('\n');
-    const sent = await sendPointerNote(task, to.sid, { from: 'Walnut: your decision was answered', note: 'he answered it on another card', body }, { holder: node, threadId: a.thread, ended: own.length || 1 });
-    // Another pick of his there, or this one taken back, is told by the one rule for a pick a task was told of.
-    if (sent) await (await import('./pick-follow.js')).followPick(task.id, { node, threadId: a.thread, at: a.said.at, ...(a.said.decision ? { decision: a.said.decision } : {}), ask: askKey(a.said.ask) });
-  }
+/** Keep that `task` is to be told what he answered on `node`'s cards: one note for each answer, with every question of its own that ended by it. */
+async function owed(task: Task, node: string, said: readonly Given[], ended: readonly Ended[]): Promise<void> {
+  await oweAnswer(task.id, said.flatMap((a) => {
+    const its = ended.filter((e) => e.by === a);
+    return its.length ? [{ node, threadId: a.thread, ...(a.said.certain && a.said.decision ? { decision: a.said.decision } : {}), pick: '', owed: { at: a.said.at, key: askKey(a.said.ask), ask: quoted(its[0]!.ask, 160), cards: its.flatMap((e) => (e.id ? [e.id] : [])) } }] : [];
+  }));
 }
 
-/** The tasks that left their decision to a card of `node` that ended by his answer elsewhere wait on that card from now on: its own note tells them (card-answered.ts). */
-async function movePointers(node: string, rows: readonly OrgThread[], all: readonly Task[]): Promise<void> {
-  const waiting = all.filter((t) => { const ref = t.status_report?.decision_owner; return ref?.taskId === node && !!ref.thread && !ref.told_at && !over(t); });
-  if (!waiting.length) return;
+/** The tasks `waiting` that left their decision to a card of `node` that ended by his answer elsewhere wait on that card from now on: its own note tells them (card-answered.ts). */
+async function movePointers(node: string, rows: readonly OrgThread[], waiting: readonly Task[]): Promise<void> {
   const { movePointer } = await import('./report-set.js');
   for (const task of waiting) {
     const ref: DecisionPointer = task.status_report!.decision_owner!;
@@ -146,11 +164,12 @@ function endedBy(card: OrgThread, ref: DecisionPointer): { thread: string; task?
 /** He took those answers back: what each ended on the tasks above and below waits on him again. */
 async function takeBack(node: string, gone: readonly TakenThere[]): Promise<void> {
   const [{ taskStoreSnapshot }, { reopenAnsweredThere, threadTaskIds }] = await Promise.all([import('../task-manager.js'), import('../org/threads-store.js')]);
-  const all = await taskStoreSnapshot(), holders = new Set(await threadTaskIds());
-  const self = taskByIdIn(all, node);
+  const holders = new Set(await threadTaskIds());
+  const all = await taskStoreSnapshot(), self = taskByIdIn(all, node);
   for (const task of [...(self ? [self] : []), ...aboveAndBelow(node, all)]) {
     const there = task.id === node ? gone : gone.map((g) => ({ ...g, task: node }));
     try {
+      if (task.id !== node) await moveOwed(task.id, node, [], gone);
       const back = task.id !== node && holders.has(task.id) ? await reopenAnsweredThere(task.id, there) : [];
       if (!back.length) await reportAsksAgain(task, there);
     } catch (err) { failed('a question he took his answer back on is not before him again', task.id)(err); }
@@ -159,7 +178,7 @@ async function takeBack(node: string, gone: readonly TakenThere[]): Promise<void
 
 /** A report's question that no card holds is asked by the report again, as it is remembered. */
 async function reportAsksAgain(task: Task, gone: readonly TakenThere[]): Promise<void> {
-  const its = (r: StatusReport | null | undefined): boolean => { const at = r?.last_ask?.over?.there; return !!at && !r!.ask && gone.some((g) => g.thread === at.thread && g.task === at.task && g.at === at.at); };
+  const its = (r: StatusReport | null | undefined): boolean => gone.some((g) => overBy(r, g));
   if (!its(task.status_report)) return;
   const { readThreads } = await import('../org/threads-store.js');
   const id = task.status_report!.last_ask!.id;
@@ -167,8 +186,8 @@ async function reportAsksAgain(task: Task, gone: readonly TakenThere[]): Promise
   const { changeReportAsk } = await import('./report-set.js');
   await changeReportAsk(task.id, (r) => {
     if (!its(r)) return null;
-    const { last_ask, ...rest } = r, was = last_ask!;
-    return { ...rest, state: 'needs', ask: was.ask, ask_id: was.id, ...(was.kind ? { ask_kind: was.kind } : {}), ...(was.options?.length ? { ask_options: was.options.map((label, i) => ({ id: String(i + 1), label })) } : {}) };
+    const { last_ask, ...rest } = r;
+    return besideQuestion(rest, last_ask!.over!.there!.asked ?? { ask: last_ask!.ask, ask_id: last_ask!.id });
   });
 }
 
@@ -184,9 +203,12 @@ export async function pointedAtTwin(task: Task, report: StatusReport, all: reado
     if (!asksOwn(report) || report.ask_distinct || sameAskReasonOf(input) || (asksOwn(prev) && askKey(prev.ask) === askKey(report.ask)) || !replyTagNow() || !(await asksOnceOn())) return report;
     const { readThreads, threadTaskIds } = await import('../org/threads-store.js');
     const holders = new Set(await threadTaskIds()), words = reportWords(report, report.ask_said ? report.ask_id : undefined);
+    // A yes or no is the same question on a card that offers those two and on one that offers none (answered-twins.ts askedAs).
+    const wordings = report.ask_kind === 'yes_no' ? [{ ...words, options: choiceShapes([], 'yes_no').map((o) => o.label) }, words] : [words];
     for (const owner of aboveAndBelow(task.id, all)) {
       if (over(owner) || !holders.has(owner.id)) continue;
-      const on = decisionOn((await readThreads(owner.id)).threads, words);
+      // Only the cards he sees: a task whose Threads are off shows those Walnut opened for its questions alone.
+      const seen = askThreadsServed(owner, (await readThreads(owner.id)).threads), on = wordings.map((w) => decisionOn(seen, w)).find((x) => !!x);
       // Only a card that asks him that very question now, never one his words ended (decisionOn answers those by likeness).
       if (!on || (on.as === on.card && on.card.state !== 'needs') || !(await mayBeTold(task, owner.id, on.card.tasks, all))) continue;
       log.task.info('decision twins: the report asks what a card asks him already, left to it', { taskId: task.id, holder: owner.id, threadId: on.card.id });

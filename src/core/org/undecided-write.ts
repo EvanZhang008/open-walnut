@@ -6,7 +6,7 @@ import { eachMessageRead } from './reads-nothing.js';
 import { FIRST_ROUND, askStands, decisionSettled, isTold, requestsOf, standingAsk, validReplies, type RequestThread, type ThreadReply } from './thread-requests.js';
 import { Edit, type Msg } from './thread-requests-edit.js';
 import { fileCarried, wasAsked } from './thread-requests-replies.js';
-import { endedBy, owesHim, type TakenThere, type TwinsEnd } from './answered-there.js';
+import { answerOn, endedBy, owesHim, type TakenThere, type TwinsEnd } from './answered-there.js';
 import { certainAskId } from './ask-id-words.js';
 import { asksBack } from './his-answers.js';
 import { decisionKey } from './thread-merge-way.js';
@@ -162,18 +162,18 @@ export function endDecided(live: readonly Edit[], before: ReadonlyMap<string, Or
   if (!waits.length) return;
   // Only the answers to a decision that waits are looked at: every write of the node comes by here.
   const wanted = new Set(waits.flatMap((e) => repliesOn(e.t).flatMap((r) => (r.askId && askStands(r, e.t) ? [r.askId.toLowerCase()] : []))));
-  const answered = (t: OrgThread) => (wanted.size ? repliesOn(t, wanted) : []).flatMap((r) => { const act = hisAnswer(r), key = act && !act.there && !askedBack(t, act) && decisionOf(r, t); return key ? [{ key, act, on: t }] : []; });
-  const answers = new Map<string, { act: NonNullable<ThreadReply['acted']>; on: OrgThread }>(), old = new Set<string>();
-  for (const e of live) for (const { key, ...a } of answered(e.t)) if (a.act.at > (answers.get(key)?.act.at ?? '')) answers.set(key, a);
-  for (const t of answers.size ? before.values() : []) for (const { key, act } of answered(t)) old.add(`${key} ${act.at}`);
+  const answered = (t: OrgThread) => (wanted.size ? repliesOn(t, wanted) : []).flatMap((r) => { const act = hisAnswer(r), key = act && !act.there && !askedBack(t, act) && decisionOf(r, t); return key ? [{ key, made: act!, on: t }] : []; });
+  const answers = new Map<string, { made: NonNullable<ThreadReply['acted']>; on: OrgThread }>(), old = new Set<string>();
+  for (const e of live) for (const { key, ...a } of answered(e.t)) if (a.made.at > (answers.get(key)?.made.at ?? '')) answers.set(key, a);
+  for (const t of answers.size ? before.values() : []) for (const { key, made } of answered(t)) old.add(`${key} ${made.at}`);
   for (const e of waits) {
     const answer = (r: ThreadReply) => {
-      const key = askStands(r, e.t) ? decisionOf(r, e.t) : undefined, a = key ? answers.get(key) : undefined, now = !!a && !old.has(`${key} ${a.act.at}`);
-      return a && a.act.at >= r.at && (now ? !o.standIn : !!r.undecided) && (a.on.id === e.t.id || !owesHim(e.t)) ? a : undefined;
+      const key = askStands(r, e.t) ? decisionOf(r, e.t) : undefined, a = key ? answers.get(key) : undefined, now = !!a && !old.has(`${key} ${a.made.at}`);
+      return a && a.made.at >= r.at && (now ? !o.standIn : !!r.undecided) && (a.on.id === e.t.id || !owesHim(e.t)) ? a : undefined;
     };
     endOn(e, (r) => !!answer(r), (r) => {
-      const { act, on } = answer(r)!, chose = on.messages.find((m) => m.at === act.at)?.text ?? '';
-      return on.id === e.t.id ? { ...r, acted: act } : endedBy(r, { thread: on.id, title: on.title, said: { ask: r.ask ?? '', decision: '', certain: false, ...(act.pick ? { pick: act.pick.label } : {}), chose, at: act.at } });
+      const { made, on } = answer(r)!, chose = on.messages.find((m) => m.at === made.at)?.text ?? '';
+      return on.id === e.t.id ? { ...r, acted: made } : endedBy(r, answerOn(on, r.ask, { pick: made.pick?.label, chose, at: made.at }));
     });
     const was = before.get(e.t.id);
     if (o.points) endOn(e, (r) => !!r.undecided && ((!!was && o.points!(was, r)) || o.points!(e.t, r)), (r) => wasAsked(r, at));

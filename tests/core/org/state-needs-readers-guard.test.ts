@@ -31,7 +31,8 @@ type Asks = 'judge' | 'own' | 'line' | 'move' | 'words' | 'task' | 'old'
 const LISTED: Readonly<Record<string, readonly [number, Asks]>> = {
   'src/core/ask-decision.ts': [4, 'task'],
   'src/core/org/answered-twins.ts': [2, 'judge'],
-  'src/core/sessions/decision-twins.ts': [1, 'judge'],
+  // The one card compared, and a report that only asked, which keeps no state once its question ended.
+  'src/core/sessions/decision-twins.ts': [2, 'judge'],
   'src/core/ask-repeat.ts': [4, 'task'],
   'src/core/human-inbox/letter-to-thread.ts': [1, 'own'],
   'src/core/human-inbox/sign-in-card.ts': [3, 'own'],

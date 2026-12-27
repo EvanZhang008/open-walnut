@@ -36,6 +36,7 @@ import { askKey } from '../../../src/core/same-ask.js'
 import { createSessionRecord, updateSessionRecord } from '../../../src/core/session-tracker.js'
 import { tellFoldAnswered } from '../../../src/core/sessions/ask-answer.js'
 import { runCardAnswers, tellCardAnswered, tellCardFollowers } from '../../../src/core/sessions/card-answered.js'
+import { oweAnswer } from '../../../src/core/sessions/pick-follow.js'
 import { __resetStandingAsks, followed, runStandingEnded, standingTellOn } from '../../../src/core/sessions/standing-asks.js'
 import { addTask, getTask, listTasks, updateTaskRaw } from '../../../src/core/task-manager.js'
 
@@ -377,5 +378,47 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     await replyOnThread({ viewer: roof.id, node: roof.id, threadId: CARD, text: 'Mind the gutter.', by: 'human', at: new Date(clock).toISOString() } as never)
     await tellCardFollowers(roof.id, CARD)
     expect(told()).toHaveLength(2)
+  })
+
+  // decision-twins.ts: his answer here ended a question of that task's own, and what it is to be told is kept from before that.
+  const owes = async () => oweAnswer(other.id, [{ node: roof.id, threadId: CARD, decision: ASK_ID, pick: '', owed: { at: (await card()).messages.at(-1)!.at, key: askKey(ASK), ask: ASK, cards: ['th-00000c4a0009'] } }])
+  const owed = async () => (await getTask(other.id)).pick_follows?.filter((f) => f.owed) ?? []
+
+  it('an answer that ended a question of its own is owed until its note went: a send that failed is tried again, once', async () => {
+    await press('Replace the sheet')
+    await owes()
+    failNext.on = true
+    expect(await runCardAnswers()).toEqual([])
+    expect(await owed()).toHaveLength(1)
+    expect(await runCardAnswers()).toEqual([other.id])
+    expect(told()).toHaveLength(1)
+    expect(told()[0]).toContain('what your card th-00000c4a0009 asked him too')
+    expect(told()[0]).toContain('He chose: "Replace the sheet".')
+    expect(await owed()).toEqual([])
+    await press('Patch it')
+    await pass(); await pass()
+    expect(told()).toHaveLength(2)
+    expect(told()[1]).toContain('it was "Replace the sheet", it is now "Patch it".')
+  })
+
+  it('an answer in his own words is owed the same, and one whose card is gone is told by where it was', async () => {
+    await answer('Neither, wait for the spring', ASK_ID)
+    await owes()
+    expect(await runCardAnswers()).toEqual([other.id])
+    expect(told()[0]).toContain('He chose: "Neither, wait for the spring".')
+    await owes()
+    await store.writeThreadsFor(roof.id, (cur) => ({ out: undefined, file: { ...cur, threads: [] } }))
+    await runCardAnswers(); await runCardAnswers()
+    expect(told()).toHaveLength(2)
+    expect(told()[1]).toContain(`Read his answer (thread_get {"id":"${CARD}","task":"${roof.id}"})`)
+    expect(await owed()).toEqual([])
+  })
+
+  it('a task told of many picks keeps every answer it is still owed', async () => {
+    await press('Replace the sheet')
+    await updateTaskRaw(other.id, { pick_follows: Array.from({ length: 12 }, (_, i) => ({ node: roof.id, threadId: `th-00000c4b00${10 + i}`, pick: 'tm-x' })) } as never, { source: 'test' })
+    await owes()
+    const now = (await getTask(other.id)).pick_follows!
+    expect([now.length, now.filter((f) => f.owed).length]).toEqual([11, 1])
   })
 })

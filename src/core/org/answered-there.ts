@@ -12,24 +12,26 @@ import { withoutCredentials } from '../credential-text.js';
 import type { DecisionWords } from '../ask-decision.js';
 import { sameDecisionExactly } from './ask-alike.js';
 import { answeredAsksOn, hisChoice, type AnsweredAsk } from './his-answers.js';
+import { owesHim as owes } from './thread-answer-ack.js';
 import { hisOwnMessage } from './thread-answer-facts.js';
 import { choicesOf } from './thread-ask-choices.js';
 import { choseOn } from './thread-picked.js';
 import type { ThreadReply } from './thread-requests.js';
 import type { Edit } from './thread-requests-edit.js';
-import { unansweredOf, type Status5Thread } from './thread-status5.js';
 import type { OrgThread } from './threads-model.js';
 
 /** A decision he answered on the card `thread`, of the task `task` when that is another one than the reader's. `byIds`: the reader may not be told a word of it (sessions/card-end.ts mayBeTold). */
-export interface AnswerThere { thread: string; title: string; task?: { id: string; title: string }; byIds?: true; said: AnsweredAsk }
+export interface AnswerThere { thread: string; title: string; task?: { id: string; title: string }; byIds?: true; said: AnsweredAsk; /** The time of the answer of his this one took the place of: he picked again, or took another pick back. */ was?: string }
 /** An answer he took back: the card it was on, that card's task when it is another one, and its time. */
 export interface TakenThere { thread: string; task?: string; at: string }
 
 /** What ends those questions among the cards of one write (answered-twins.ts endTwins), handed in by the store. */
 export type TwinsEnd = (live: readonly Edit[], before: ReadonlyMap<string, OrgThread>) => void;
 
-const TITLE_MAX = 80, CHOICE_MAX = 200;
-const cut = (s: string, max: number): string => { const chars = Array.from(withoutCredentials(s).replace(/\s+/g, ' ').trim()); return chars.length > max ? `${chars.slice(0, max - 1).join('')}\u2026` : chars.join(''); };
+const TITLE_MAX = 80, CHOICE_MAX = 200, WORDS_MAX = 400;
+const cutLines = (s: string, max: number): string => { const chars = Array.from(withoutCredentials(s).trim()); return chars.length > max ? `${chars.slice(0, max - 1).join('')}\u2026` : chars.join(''); };
+
+const cut = (s: string, max: number): string => cutLines(withoutCredentials(s).replace(/\s+/g, ' '), max);
 
 /** Why a question asks him no more, in one sentence he reads under it. */
 export function whyThere(a: AnswerThere): string {
@@ -38,31 +40,47 @@ export function whyThere(a: AnswerThere): string {
   return /[.!?\u3002\uff01\uff1f\u2026]$/.test(said) ? said : `${said}.`;
 }
 
-/** The answers he gave on `t` with words new since `was`, the card before this write; none for an answer of his that ended it from another card. */
-export function givenOn(was: OrgThread | undefined, t: OrgThread): AnsweredAsk[] {
-  if (t === was) return [];
-  const had = new Set(was?.messages.map((m) => m.id));
-  return answeredAsksOn(t).filter((a) => t.messages.some((m) => m.at === a.at && !had.has(m.id) && hisOwnMessage(m)));
+/** His answer `said` on the card `on`, as another card of the same task is told of it. */
+export const answerOn = (on: Pick<OrgThread, 'id' | 'title'>, ask: string | undefined, said: Pick<AnsweredAsk, 'pick' | 'chose' | 'at'>): AnswerThere =>
+  ({ thread: on.id, title: on.title, said: { ask: ask ?? '', decision: '', certain: false, chose: said.chose, at: said.at, ...(said.pick === undefined ? {} : { pick: said.pick }) } });
+
+/** Two answers on one card to one question of it, given at two times: the later took the place of the earlier. */
+const sameQuestion = (a: AnsweredAsk, b: AnsweredAsk): boolean => a.at !== b.at && a.decision === b.decision && a.ask === b.ask;
+
+/**
+ * The answers that stand on `t` and did not on `was`, the card before this write: one with words of his new there, and one that
+ * took the place of another (`was`: that one's time), by another pick or by one he took back. None for an answer of his that ended it from another card.
+ */
+export function givenOn(was: OrgThread | undefined, t: OrgThread): Array<Pick<AnswerThere, 'said' | 'was'>> {
+  const now = t === was ? [] : answeredAsksOn(t).flatMap((said) => { const m = t.messages.find((x) => x.at === said.at && hisOwnMessage(x)); return m ? [{ said, m }] : []; });
+  if (!now.length) return [];
+  const had = new Set(was?.messages.map((m) => m.id)), before = was ? answeredAsksOn(was) : [];
+  return now.flatMap(({ said, m }) => { const old = before.find((b) => sameQuestion(b, said)); return old ? [{ said, was: old.at }] : had.has(m.id) ? [] : [{ said }]; });
 }
 
-/** The answers on `was` whose words he has taken back on `t`, the same card now. */
+/** The answers on `was` whose words he has taken back on `t`, the same card now, with no answer of his left to that question. */
 export function takenBackOn(was: OrgThread | undefined, t: OrgThread): AnsweredAsk[] {
   if (!was || t === was || !t.messages.some((m) => m.delivery?.withdrawn)) return [];
-  return answeredAsksOn(was).filter((a) => t.messages.some((m) => m.at === a.at && m.delivery?.withdrawn) && was.messages.some((m) => m.at === a.at && !m.delivery?.withdrawn));
+  const gone = answeredAsksOn(was).filter((a) => t.messages.some((m) => m.at === a.at && m.delivery?.withdrawn) && was.messages.some((m) => m.at === a.at && !m.delivery?.withdrawn));
+  const left = gone.length ? answeredAsksOn(t) : [];
+  return gone.filter((a) => !left.some((b) => sameQuestion(a, b)));
 }
 
 /** His words on `t` that nobody answered: no answer given elsewhere stands for those (2026-12-23). */
-export const owesHim = (t: OrgThread): boolean => { const owed = new Set(unansweredOf(t as unknown as Status5Thread)); return owed.size > 0 && t.messages.some((m) => owed.has(m.id) && hisOwnMessage(m)); };
+export const owesHim = (t: OrgThread): boolean => owes(t, (m) => hisOwnMessage(m as OrgThread['messages'][number]));
 
 const same = (a: string, b: string): boolean => a.replace(/\s+/g, ' ').trim().toLowerCase() === b.replace(/\s+/g, ' ').trim().toLowerCase();
 
 /** The question `r` as his answer at another place leaves it: his pick as `r` itself offers it, wherever it stands among its choices. */
 export function endedBy(r: ThreadReply, a: AnswerThere): ThreadReply {
-  const { pick } = a.said;
+  const { pick } = a.said, words = pick === undefined || a.byIds ? undefined : hisChoice(a.said);
   const own = pick === undefined || a.byIds ? undefined : choicesOf(r).find((c) => same(c.label, pick)) ?? { label: pick };
   const { keptOpen: _open, undecided: _left, ...asked } = choseOn(r, a.said.at, own);
-  return { ...asked, acted: { ...asked.acted!, there: { thread: a.thread, ...(a.task ? { task: a.task.id } : {}) } }, voidWhy: whyThere(a) };
+  return { ...asked, acted: { ...asked.acted!, there: { thread: a.thread, ...(a.task ? { task: a.task.id } : {}), ...(words && words !== pick ? { words: cutLines(words, WORDS_MAX) } : {}) } }, voidWhy: whyThere(a) };
 }
+
+/** Whether the question `r` ended by the answer that `a` took the place of. */
+export const followsAnswer = (r: ThreadReply, a: AnswerThere): boolean => !!a.was && r.kind === 'ask' && r.acted?.at === a.was && r.acted.there?.thread === a.thread && r.acted.there.task === a.task?.id;
 
 /** Whether a question of `t` that is the decision `d` (its id, or word for word) ended by his answer at another place, at or after `since` (ms). */
 export const wasAnsweredThere = (t: OrgThread, d: DecisionWords, since = 0): boolean => [t.opener, ...t.messages].some((h) =>

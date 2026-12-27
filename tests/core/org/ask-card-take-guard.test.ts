@@ -205,7 +205,7 @@ const COMPARES: Record<string, Array<{ what: string; re: RegExp }>> = {
     { what: 'asksWhatHeSaid: whether a card asks what he answered elsewhere, by the words that answer keeps of its question', re: /decisionOn\(\[t\], \{ [^\n]*ask: said\.ask, options: \[\.\.\.said\.options\] \}\)/ },
   ],
   'src/core/sessions/decision-twins.ts': [
-    { what: 'pointedAtTwin: whether a card of a task above or below asks the report\'s question, by the report\'s own words', re: /words = reportWords\(report, report\.ask_said \? report\.ask_id : undefined\);[\s\S]*?decisionOn\(\(await readThreads\(owner\.id\)\)\.threads, words\)/ },
+    { what: 'pointedAtTwin: whether a card of a task above or below asks the report\'s question, by the report\'s own words', re: /words = reportWords\(report, report\.ask_said \? report\.ask_id : undefined\);[\s\S]*?wordings = [^\n]*\[\{ \.\.\.words, options: [^\n]*\}, words\] : \[words\];[\s\S]*?wordings\.map\(\(w\) => decisionOn\(seen, w\)\)/ },
   ],
   'src/core/org/ask-taken.ts': [
     { what: 'a taken ask still carried by a card', re: /needsThreadOf\(threads, takenWords\(taken\)\)/ },

@@ -49,8 +49,7 @@ const writes = (text: string) => WRITES.test(text)
 const WRITERS: Record<string, { asks: 'the rule' | 'asked before' | 'a stricter one' | 'none needed' | 'nothing yet'; why: string }> = {
   'src/core/sessions/card-end.ts': { asks: 'the rule', why: 'the rule itself; where a card went (placeFor) and why an own ask is back (pointerEndLine) ask it there' },
   'src/core/sessions/card-answered.ts': { asks: 'the rule', why: 'once a note, as it is written (newsFor)' },
-  'src/core/sessions/pick-follow.ts': { asks: 'the rule', why: 'once a note (tellPick)' },
-  'src/core/sessions/decision-twins.ts': { asks: 'the rule', why: 'before the title or a word of the card he answered on is told to the other card\'s task, on its card too (mayBeTold); and before a report is left to a card above or below' },
+  'src/core/sessions/pick-follow.ts': { asks: 'the rule', why: 'once a note (tellPick), and before the note that he answered what the task asked him too (tellOwed)' },
   'src/core/sessions/owner-reask.ts': { asks: 'the rule', why: 'of the owner and of each ask it quotes or names (tellApart); ownerEndLine is given it by pointerEndLine' },
   'src/core/sessions/ask-answer.ts': { asks: 'the rule', why: 'of the ask a fold was made under (owner-reask.ts foldMayBeTold): a fold is made by one team or one matter, which span projects' },
   'src/core/sessions/standing-asks.ts': { asks: 'the rule', why: 'as a place ends; the note that two places ask one decision goes only to a pair ask-standing.ts let through' },

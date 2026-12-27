@@ -9,15 +9,21 @@
  * once are one note, and one put back before the task heard of it is none. Marked before the send, taken back when
  * the send fails; looked at when the card changes and on the clock, in card-answered.ts's one line of runs. A task whose
  * own ask went through all the same holds another decision, and follows that pick no more (endPick).
+ *
+ * An answer that ended a question of the task's own (decision-twins.ts) is kept here too, from before that end, until the task is
+ * told of it (PickFollow.owed; 2026-12-27: a task with no session at that moment was never told, and he no longer saw the
+ * question): its first note, by the same runs. A team he stopped, a completed task and one with no session hear it once they can.
  */
 import { log } from '../../logging/index.js';
+import type { AnswerThere, TakenThere } from '../org/answered-there.js';
 import { hisRepliesSince, pointsAtCard } from '../org/card-pointer.js';
+import { answeredAsksOn, hisChoice } from '../org/his-answers.js';
 import { optionOf, pickNow, type PickNow, type RepickThread } from '../org/thread-repick.js';
 import type { OrgThread } from '../org/threads-model.js';
 import { askKey } from '../same-ask.js';
 import type { Task } from '../types.js';
 import { sendPointerNote, sessionToTell } from './card-answered.js';
-import { cardName, mayBeTold, quoted, readCard, type ThreadsOf } from './card-end.js';
+import { cardFor, cardName, mayBeTold, quoted, readCard, type ThreadsOf } from './card-end.js';
 import { followedPlace } from './standing-follow.js';
 import type { PickFollow } from './task-record-types.js';
 
@@ -26,7 +32,11 @@ const KEPT_MAX = 10;
 const LABEL_MAX = 80;
 const WORDS_MAX = 400;
 
-const on = (f: PickFollow, node: string, threadId: string): boolean => f.node === node && f.threadId === threadId;
+/** The pick the task was told of there; one it is still owed is its own record. */
+const on = (f: PickFollow, node: string, threadId: string): boolean => !f.owed && f.node === node && f.threadId === threadId;
+const owedOf = (f: PickFollow, node: string, threadId: string, at: string): boolean => f.owed?.at === at && f.node === node && f.threadId === threadId;
+/** The newest told, and every one still owed. */
+const newest = (list: readonly PickFollow[]): PickFollow[] => { const old = new Set(list.filter((f) => !f.owed).slice(0, -KEPT_MAX)); return list.filter((f) => !old.has(f)); };
 const pickOn = (card: OrgThread, decision?: string, until?: string): PickNow | undefined => pickNow(card as unknown as RepickThread, decision, until);
 const flat = (s: string | undefined): string => (s ?? '').replace(/\s+/g, ' ').trim();
 /** He wrote more there than the option itself. */
@@ -57,12 +67,31 @@ export async function followPick(taskId: string, told: { node: string; threadId?
     if (!card || !pick) return;
     decision ??= pick.decision;
     const to: PickFollow = { node: told.node, threadId: card.id, ...(decision ? { decision } : {}), pick: pick.by.id };
-    await write(taskId, (cur) => ({ pick_follows: [...(cur.pick_follows ?? []).filter((f) => !on(f, to.node, to.threadId)), to].slice(-KEPT_MAX) }));
+    // Told of that answer, however it was, it is owed it no more.
+    const heard = (f: PickFollow): boolean => on(f, to.node, to.threadId) || (at !== undefined && owedOf(f, to.node, to.threadId, at));
+    await write(taskId, (cur) => ({ pick_follows: newest([...(cur.pick_follows ?? []).filter((f) => !heard(f)), to]) }));
     // What he changed while the task was being told.
     if (pickOn(card, decision)?.by.id !== pick.by.id) void (await import('./card-answered.js')).tellCardFollowers(to.node, to.threadId).catch(() => {});
   } catch (err) {
     log.task.warn('pick follow: the pick a task was told of is not followed', { taskId, holder: told.node, threadId: told.threadId ?? null, error: err instanceof Error ? err.message : String(err) });
   }
+}
+
+/** The task is to be told those answers of his (PickFollow.owed), whatever happens next. */
+export async function oweAnswer(taskId: string, owed: readonly PickFollow[]): Promise<void> {
+  if (!owed.length) return;
+  await write(taskId, (cur) => ({ pick_follows: newest([...(cur.pick_follows ?? []).filter((f) => !owed.some((o) => owedOf(f, o.node, o.threadId, o.owed!.at))), ...owed]) }));
+}
+
+/** What is still owed of the cards of `node` follows his answer there: one of `said` took its place, or he took it back (`gone`). */
+export async function moveOwed(taskId: string, node: string, said: readonly AnswerThere[], gone: readonly TakenThere[] = []): Promise<void> {
+  const next = (f: PickFollow): PickFollow | undefined => {
+    if (!f.owed || f.node !== node) return f;
+    if (gone.some((g) => owedOf(f, node, g.thread, g.at))) return undefined;
+    const now = said.find((a) => !!a.was && owedOf(f, node, a.thread, a.was));
+    return now ? { ...f, owed: { ...f.owed, at: now.said.at } } : f;
+  };
+  await write(taskId, (cur) => { const was = cur.pick_follows ?? [], now = was.flatMap((f) => next(f) ?? []); return now.length === was.length && now.every((f, i) => f === was[i]) ? null : { pick_follows: now }; });
 }
 
 /** The task's own ask went through though he had answered one like it there: its decision is another one. Never throws. */
@@ -100,9 +129,37 @@ export function pickNote(card: OrgThread, node: string, all: readonly Task[], wa
   };
 }
 
-/** One card `task` was told his pick on, read where it is now: told when another pick stands there. */
+/**
+ * The first note of an answer that ended a question of the task's own: what he answered there, as it stands now, and which question
+ * that ends. By ids alone where the task may not be told it, or no such answer is on the card any more. Owed until the send went: a restart
+ * right after it tells it twice, never not at all.
+ */
+async function tellOwed(task: Task, f: PickFollow, owed: NonNullable<PickFollow['owed']>, all: readonly Task[], threadsOf: ThreadsOf): Promise<boolean> {
+  const to = await sessionToTell(task, all);
+  if (!to) return false;
+  const { mark: { node = f.node, threadId = f.threadId }, threads } = await followedPlace({ ask: '', with: '', at: '', node: f.node, threadId: f.threadId }, threadsOf);
+  const card = threads?.find((t) => t.id === threadId);
+  const answers = card ? answeredAsksOn(card).filter((a) => a.at === owed.at || (f.decision ? a.decision === f.decision : askKey(a.ask) === owed.key)) : [];
+  const his = answers.find((a) => a.at === owed.at) ?? answers.at(-1), told = !!his && await mayBeTold(task, node, card?.tasks, all);
+  // Taken back, or told, since this run read the tasks.
+  const { getTask } = await import('../task-manager.js');
+  if (!(await getTask(task.id).catch(() => null))?.pick_follows?.some((x) => owedOf(x, f.node, f.threadId, owed.at))) return false;
+  const { cards } = owed, asks = cards.length ? `your card${cards.length > 1 ? 's' : ''} ${cards.join(', ')} asked him too` : 'you asked him too';
+  const body = [
+    `He answered on ${cardFor({ id: threadId, title: card?.title ?? '' }, node, all, told)} what ${asks}: "${owed.ask}".`,
+    his && told ? `He chose: "${quoted(hisChoice(his), WORDS_MAX)}". Act on it and do not ask him again.` : `Read his answer (${readCard(threadId, node)}), act on it, and do not ask him again.`,
+  ].join('\n');
+  if (!(await sendPointerNote(task, to.sid, { from: 'Walnut: your decision was answered', note: 'he answered it on another card', body }, { holder: node, threadId, ended: cards.length || 1 }))) return false;
+  await write(task.id, (cur) => ({ pick_follows: (cur.pick_follows ?? []).filter((x) => !owedOf(x, f.node, f.threadId, owed.at)) }));
+  // Another pick of his there, or this one taken back, is told by the one rule for a pick a task was told of.
+  if (his) await followPick(task.id, { node, threadId, at: his.at, ...(his.decision ? { decision: his.decision } : {}), ask: askKey(his.ask) });
+  return true;
+}
+
+/** One card `task` was told his pick on, read where it is now: told when another pick stands there; or one it is still owed the first note of. */
 export async function tellPick(task: Task, f: PickFollow, all: readonly Task[], threadsOf: ThreadsOf): Promise<boolean> {
   if (task.phase === 'COMPLETE' || task.status === 'done' || task.plugin_only) return false;
+  if (f.owed) return tellOwed(task, f, f.owed, all, threadsOf);
   const { mark: { node = f.node, threadId }, threads } = await followedPlace({ ask: '', with: '', at: '', node: f.node, threadId: f.threadId }, threadsOf);
   const card = threads?.find((t) => t.id === threadId);
   const last = card?.messages.find((m) => m.id === f.pick);

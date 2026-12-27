@@ -4,14 +4,16 @@
  * of a decision itself. Pure.
  */
 import { offersMore, threadWords } from './ask-alike.js';
-import { endedBy, givenOn, owesHim, takenBackOn, wasAnsweredThere, type AnswerThere, type TakenThere } from './answered-there.js';
+import { choiceShapes } from './ask-card.js';
+import { endedBy, followsAnswer, givenOn, owesHim, takenBackOn, wasAnsweredThere, type AnswerThere, type TakenThere } from './answered-there.js';
 import { decisionOn } from './card-decision.js';
+import { eachMessageRead } from './reads-nothing.js';
 import type { AnsweredAsk } from './his-answers.js';
 import { hisOwnMessage } from './thread-answer-facts.js';
 import { FIRST_ROUND, askStands, decisionSettled, type ThreadReply } from './thread-requests.js';
-import type { Edit } from './thread-requests-edit.js';
+import { Edit } from './thread-requests-edit.js';
 import { fileCarried } from './thread-requests-replies.js';
-import type { OrgThread } from './threads-model.js';
+import type { OrgThread, ThreadsFile } from './threads-model.js';
 import { asksDecision } from './undecided.js';
 import { endOn } from './undecided-write.js';
 
@@ -48,7 +50,14 @@ function placeAsks(t: OrgThread): OrgThread | null {
 /** Whether `t` shows its task's own question, and he answered that one in one of `said`: which. */
 function placeAnswered(t: OrgThread, said: readonly AnswerThere[]): AnswerThere | undefined {
   const as = said.length ? placeAsks(t) : null;
-  return as && !owesHim(t) ? said.find((a) => !(a.thread === t.id && !a.task) && !!asksWhatHeSaid(as, a.said)) : undefined;
+  return as && !owesHim(t) ? said.find((a) => !(a.thread === t.id && !a.task) && askedAs(as).some((x) => !!asksWhatHeSaid(x, a.said))) : undefined;
+}
+
+const YES_NO = choiceShapes([], 'yes_no').map((o) => o.label);
+/** `card`, that shows the question of a report, as it can be asked: a yes or no is the same question on a card that offers those two and on one that offers none. Pure. */
+export function askedAs(card: OrgThread): OrgThread[] {
+  const labels = (card.options ?? []).map((o) => o.label);
+  return labels.length === YES_NO.length && labels.every((l, i) => l === YES_NO[i]) ? [card, { ...card, options: [] }] : [card];
 }
 
 /**
@@ -56,29 +65,49 @@ function placeAnswered(t: OrgThread, said: readonly AnswerThere[]): AnswerThere 
  * choices and his. The place itself goes with the report's own ask (sessions/decision-twins.ts), and the card is its task's to go on with.
  */
 function endPlace(e: Edit, a: AnswerThere, at: string): void {
-  const held = e.t.reportAsk!, its = (r: ThreadReply): boolean => r.kind === 'ask' && r.askId === held.id && !decisionSettled(r);
-  const home = e.keys().find((k) => e.head(k)?.replies().some(its)), choices = held.options?.length ? { options: [...held.options] } : {};
-  if (home) { const head = e.head(home)!; head.set({ replies: head.replies().map((r) => (its(r) ? endedBy({ ...choices, ...r, ask: r.ask ?? held.ask! }, a) : r)) }); }
-  else {
+  const held = e.t.reportAsk!, its = (r: ThreadReply): boolean => r.askId === held.id;
+  const choices = held.options?.length ? { options: [...held.options] } : {};
+  if (!e.keys().some((k) => e.head(k)?.replies().some((r) => r.kind === 'ask' && its(r) && !decisionSettled(r)))) {
     const key = e.latestRead() ?? e.latest(), head = key ? e.head(key) : null;
     if (!key || !head) return;
-    const { name: _name, ...asked } = endedBy({ name: '', at: held.at, filedAt: at, kind: 'ask', text: held.ask!, from: 'ask', ask: held.ask, askId: held.id, ...choices, placed: true }, a);
-    fileCarried(head, e.round(key, FIRST_ROUND), asked);
+    fileCarried(head, e.round(key, FIRST_ROUND), { at: held.at, filedAt: at, kind: 'ask', text: held.ask!, from: 'ask', ask: held.ask, askId: held.id, ...choices, placed: true });
   }
+  endOn(e, its, (r) => endedBy({ ...choices, ...r, ask: r.ask ?? held.ask! }, a));
   if (e.t.state === 'pending') e.setThread({ state: 'working' });
 }
+
+/** Each question of `e` that ended by an answer another one of his took the place of says the one that stands now. */
+function follow(e: Edit, there: readonly AnswerThere[]): void {
+  const of = (r: ThreadReply) => there.find((a) => followsAnswer(r, a));
+  for (const key of there.some((a) => a.was) && !e.t.movedTo && !e.t.mergedInto ? e.keys() : []) {
+    const head = e.head(key), replies = head?.replies() ?? [];
+    if (replies.some(of)) head!.set({ replies: replies.map((r) => { const a = of(r); return a ? endedBy(r, a) : r; }) });
+  }
+}
+
+/** Whether a question of `t` ended by the answer that `a` took the place of. */
+export const holdsOldAnswer = (t: OrgThread, a: AnswerThere): boolean => !!a.was && !t.movedTo && !t.mergedInto && [t.opener, ...t.messages].some((h) => (h as { replies?: ThreadReply[] } | undefined)?.replies?.some((r) => followsAnswer(r, a)));
 
 /**
  * Each question of `live` he answered ends: on another card of these in this very write (`before`: they as they were), or on one of
  * a task above or below (`there`). Another's stand-in answers nothing here.
  */
 export function endTwins(live: readonly Edit[], before: ReadonlyMap<string, OrgThread>, at: string, o: { standIn?: boolean; there?: readonly AnswerThere[] } = {}): void {
-  const there = [...(o.there ?? []), ...(o.standIn ? [] : live.flatMap((e) => givenOn(before.get(e.t.id), e.t).map((said): AnswerThere => ({ thread: e.t.id, title: e.t.title, said }))))];
+  const there = [...(o.there ?? []), ...(o.standIn ? [] : live.flatMap((e) => givenOn(before.get(e.t.id), e.t).map((a): AnswerThere => ({ thread: e.t.id, title: e.t.title, ...a }))))];
   for (const e of there.length ? live : []) {
+    follow(e, there);
     const over = !e.t.closed && asksDecision(e.t) ? endedThere(e.t, there) : null, place = placeAnswered(e.t, there);
     if (over) endOn(e, (r) => !!over(r), (r) => over(r)!);
     if (place) endPlace(e, place, at);
   }
+}
+
+/** `next`, the cards of `was` once he took words of his back (thread-take-back.ts, the last step of that write): where a pick before them stands again, it is his answer in each other place too. Pure. */
+export function pickStandsAgain(was: ThreadsFile, next: ThreadsFile, at: string): ThreadsFile {
+  if (next === was || !eachMessageRead()) return next;
+  const live = next.threads.map((t) => new Edit(t));
+  endTwins(live, new Map(was.threads.map((t) => [t.id, t])), at);
+  return live.some((e) => e.changed) ? { ...next, threads: live.map((e) => e.t) } : next;
 }
 
 /** The question of `t`, in its own words, that waits on him and that his answer `a` ends; undefined: none. */
@@ -87,13 +116,13 @@ export function endsBy(t: OrgThread, a: AnswerThere): string | undefined {
   return placeAnswered(t, [a]) ? t.reportAsk!.ask : undefined;
 }
 
-/** What a write changed of his answers on a task's cards: those he gave, with the tasks each card lists, and those he took back. */
+/** What a write changed of his answers on a task's cards: those he gave, another pick of his included, with the tasks each card lists, and those he took back. */
 export interface AnswersMoved { given: Array<AnswerThere & { lists?: readonly string[] }>; back: TakenThere[] }
 
 /** AnswersMoved of the write that left `made` of `read`; null: none, as of nearly every write. */
 export function answersMoved(read: readonly OrgThread[], made: readonly OrgThread[]): AnswersMoved | null {
   const was = new Map(read.map((t) => [t.id, t]));
-  const given = made.flatMap((t) => givenOn(was.get(t.id), t).map((said) => ({ thread: t.id, title: t.title, said, ...(t.tasks ? { lists: t.tasks } : {}) })));
+  const given = made.flatMap((t) => givenOn(was.get(t.id), t).map((a) => ({ thread: t.id, title: t.title, ...a, ...(t.tasks ? { lists: t.tasks } : {}) })));
   const back = made.flatMap((t) => takenBackOn(was.get(t.id), t).map((a) => ({ thread: t.id, at: a.at })));
   return given.length || back.length ? { given, back } : null;
 }

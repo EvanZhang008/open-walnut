@@ -51,7 +51,7 @@ export interface AskMemory {
 }
 
 /** How a question to him ended: why, by whom (a task that said so with close_why; none: Walnut's own reading), and when. */
-export interface AskOver { why: string; by?: string; at: string; /** He answered it on that card (sessions/decision-twins.ts), with words of that time. */ there?: { thread: string; task?: string; at: string } }
+export interface AskOver { why: string; by?: string; at: string; /** He answered it on that card (sessions/decision-twins.ts), with words of that time. */ there?: { thread: string; task?: string; at: string; /** The question's fields on the report as they were, for one he takes his answer back on. */ asked?: Partial<StatusReport> } }
 /** The words a card closed for each of these says after who closed it. */
 export const ASK_OVER = {
   card: 'You answered it on this card.',

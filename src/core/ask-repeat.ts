@@ -182,6 +182,7 @@ export interface AskWords {
 const norm = (s: string | null | undefined) => (s ?? '').replace(/\s+/g, ' ').trim().toLowerCase();
 const clip = (s: string, n: number) => s.replace(/\s+/g, ' ').trim().slice(0, n);
 
+/** What a yes or no ask offers him, by the one reading of an ask's choices (org/ask-card.ts choiceShapes; a report's is read so in sessions/decision-twins.ts). */
 const YES_NO = choiceShapes([], 'yes_no').map((o) => o.label);
 /** How much of the answered card's question the line carries. */
 const LINE_ASK_MAX = 160;

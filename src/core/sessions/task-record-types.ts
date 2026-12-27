@@ -106,6 +106,12 @@ export interface PickFollow {
   decision?: string;
   /** His message whose pick the task was told last; empty: told that none stands. */
   pick: string;
+  /**
+   * Not told yet: he answered there what the task asked him too, and its own question ended by that (decision-twins.ts).
+   * `at`: the time of his answer; `key`: the key of the question he answered; `ask`: the task's own question, masked and cut;
+   * `cards`: its cards that asked it, none for one its report alone asked. An older Walnut tells it as a pick that changed.
+   */
+  owed?: { at: string; key: string; ask: string; cards: string[] };
 }
 
 // standing-asks.ts

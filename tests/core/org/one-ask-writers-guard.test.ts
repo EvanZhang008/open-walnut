@@ -42,7 +42,7 @@ const WRITERS: Record<string, { lines: number; how: string }> = {
   'core/org/choice-thread-model.ts': { lines: 1, how: 'the Board choice\'s own card (writeHeldThread)' },
   'core/human-inbox/sign-in-card.ts': { lines: 2, how: 'the one sign-in card (writeThreadsFor): no letter or choice of its own' },
   'core/org/answered-twins.ts': { lines: 1, how: 'reads the question a card shows for its task\'s report as an ask, to compare it with what he answered (placeAsks); writes nothing' },
-  'core/sessions/decision-twins.ts': { lines: 2, how: 'reads a report as a card that asks, to compare it (reportAnswered); and the task\'s report itself asking again what he took his answer back on: placed by its status write' },
+  'core/sessions/decision-twins.ts': { lines: 1, how: 'reads a report as a card that asks, to compare it (reportAnswered)' },
   'core/sessions/status-thread-question.ts': { lines: 1, how: 'a read for the status' },
 }
 

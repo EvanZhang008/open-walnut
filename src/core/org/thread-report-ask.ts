@@ -36,6 +36,7 @@ import type { Task } from '../types.js';
 import { openNotWaiting, snoozedNow, type ThreadHeldAsk } from './thread-view.js';
 import { threadIdNow, type OrgThread, type ThreadReportAsk, type ThreadsFile } from './threads-model.js';
 import { ASK_OVER, askedOnCard, isDecisionId, readDeclared, sameOwnDecision, stampSaidDecision, type DecisionWords } from '../ask-decision.js';
+import { choiceShapes } from './ask-card.js';
 import { declaresTaskDecision, sameDecisionExactly, threadWords, type DecisionLine } from './ask-alike.js';
 import { asksHim, asksOwn, decisionOn, inNeeds, needsThreadOf, openTaskAsk, putUpByTask, reportWords } from './card-decision.js';
 import { endedUnanswered } from './thread-return.js';
@@ -75,7 +76,7 @@ const ASK_MORE_MAX = 1200;
  * card is compared with (taskAskWords): the shown `ask` may be a summary cut short, and a standing ask
  * shows no choices.
  */
-export interface TaskAsk { id: string; ask: string; /** What stands under the question on the task's own card (its ask's detail). */ more?: string; options?: AskOption[]; /** When the report that asks it was made. */ reported?: string; since?: string; asked?: DecisionWords; /** What its report says under the question, whole ('': nothing): its card says that in place of what it said before (report-said.ts sayOnPlace). */ explained?: string }
+export interface TaskAsk { id: string; ask: string; /** What stands under the question on the task's own card (its ask's detail). */ more?: string; options?: AskOption[]; /** When the report that asks it was made. */ reported?: string; since?: string; asked?: DecisionWords & { /** He answers it with Yes or No: a report has no choices for that. */ yesNo?: true }; /** What its report says under the question, whole ('': nothing): its card says that in place of what it said before (report-said.ts sayOnPlace). */ explained?: string }
 
 type AskingTask = Pick<Task, 'id' | 'phase' | 'status' | 'user_status' | 'org_role' | 'threads_on'> & Partial<Pick<Task, 'status_report' | 'session_id' | 'ask_answered' | 'asks_answered'>>;
 
@@ -114,7 +115,7 @@ export function reportAskOf(r: StatusReport | null | undefined): TaskAsk | null 
   const d = reportOwnDecision(r);
   if (!d || !r) return null;
   const since = askBegan(r);
-  return { ...d, ...(since ? { since } : {}), asked: reportWords(r, d.id), explained: saidUnder(r.ask_more) };
+  return { ...d, ...(since ? { since } : {}), asked: { ...reportWords(r, d.id), ...(r.ask_kind === 'yes_no' ? { yesNo: true as const } : {}) }, explained: saidUnder(r.ask_more) };
 }
 
 /**
@@ -364,7 +365,7 @@ export function askPlaceWords(ask: TaskAsk): string {
 /** The place of `ask` on a thread: its decision id, when it was put there, and its words then (for the record). Every place is written here. Pure. */
 export function askPlaceOf(ask: TaskAsk, at: string): ThreadReportAsk {
   const words = askPlaceWords(ask);
-  const options = taskAskWords(ask).options;
+  const options = ask.asked?.yesNo ? choiceShapes([], 'yes_no').map((o) => o.label) : taskAskWords(ask).options;
   return { id: ask.id, at, ...(words ? { ask: words } : {}), ...(options?.length ? { options: [...options] } : {}), ...(ask.explained !== undefined ? { explained: ask.explained } : {}) };
 }
 

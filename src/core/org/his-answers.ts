@@ -18,7 +18,8 @@
  * (`answers`) or keeps what it took off the card (`took`), as it was read until then. Pure.
  */
 import type { DecisionWords } from '../ask-decision.js';
-import { cardAnswerWordsOn } from '../user-status.js';
+import { optionNamedBy } from '../ask-options.js';
+import { cardAnswerReadings, cardAnswerWordsOn } from '../user-status.js';
 import { decisionsAsked, sameDecisionExactly, threadWords } from './ask-alike.js';
 import { certainAskId, holdsDecisionId, holdsDecisionIdCertainly, marksAskId, replyAsksDecision, wordsOnlyAskId } from './ask-id-words.js';
 import { decisionNamedIn, decisionReply, hisOwnMessage } from './thread-answer-facts.js';
@@ -44,8 +45,18 @@ export interface AnsweredAsk {
   at: string;
 }
 
-/** What he chose, and nothing else: the choice he picked, or his own words, without the frame a card's answer is sent in (`Answer to "<question>": <words>`). Pure. */
-export const hisChoice = (a: Pick<AnsweredAsk, 'ask' | 'pick' | 'chose'>): string => a.pick ?? cardAnswerWordsOn(a.chose, [a.ask]);
+/**
+ * What he answered, and nothing else: his words as he wrote them, without the frame a card's answer is sent in (`Answer to
+ * "<question>": <words>`), or the choice alone where he wrote no more than that. A choice with words of his under it is told with
+ * them (2026-12-27: "Yes", and under it "but only after the hedge is cut", was told as "Yes. Act on it"). Pure.
+ */
+export function hisChoice({ ask, pick, chose }: Pick<AnsweredAsk, 'ask' | 'pick' | 'chose'>): string {
+  const words = cardAnswerWordsOn(chose, [ask]);
+  if (pick === undefined) return words;
+  // The frame may quote the question in other words than the record keeps: what stands after it names the choice.
+  const said = [words, ...cardAnswerReadings(chose).map((r) => r.words)].find((w) => optionOf(w, [pick]) !== undefined);
+  return said && !optionNamedBy(said, [{ value: pick, label: pick }]) ? said.trim() : pick;
+}
 
 const QUESTION_BACK = /[?\uff1f]\s*$/;
 /** Words of his that end as a question (either width of the mark), more than the choice he pressed: he asked back. Pure. */
@@ -76,8 +87,8 @@ function kept(t: OrgThread, r: ThreadReply, asks: readonly ThreadReply[]): Answe
   const { at } = r.acted, said = t.messages.find((m) => m.at === at);
   if (said && !hisOwnMessage(said)) return null;
   const pick = r.acted.pick?.label ?? pickOf(r, t.messages)?.label;
-  // His words stand on the card he wrote them on: another card his answer ended too has none to tell.
-  const chose = said?.text?.trim() || pick;
+  // His words stand on the card he wrote them on: another card his answer ended too keeps what he wrote under his pick, else has none to tell.
+  const chose = said?.text?.trim() || (pick && r.acted.there?.words) || pick;
   if (!chose || !(pick || r.acted.ended) || asksBack(chose, pick)) return null;
   const its = words(r), id = idOf(r), ask = its.ask?.trim() || said?.took?.ask?.trim();
   if (!ask) return null;

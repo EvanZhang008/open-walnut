@@ -57,6 +57,8 @@ const CLEARS: Record<string, string> = {
   moveThreadNow: 'a move',
   writeOwnThreads: 'the node\'s own threads written',
   placeTaskAsk: 'the task\'s decision placed on it',
+  endAnsweredThere: 'his answer on a card of another task, which ends the question this one asked him',
+  reopenAnsweredThere: 'that answer taken back: the question this one asked waits on him again',
   sweepClosedThreads: 'a closed thread swept',
   writeThreadsFor: 'Walnut\'s own write: takes the mark off unless its caller keeps it (listed below)',
 }

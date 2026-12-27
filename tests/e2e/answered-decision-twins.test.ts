@@ -29,11 +29,14 @@ import { applyStatusAnswer } from '../../src/core/sessions/status-question.js'
 import { askThreadsNow } from '../../src/core/org/keeps-threads.js'
 import { eachMessageRead } from '../../src/core/org/reads-nothing.js'
 import { readThreads } from '../../src/core/org/threads-store.js'
+import { answeredAsksOn, hisChoice } from '../../src/core/org/his-answers.js'
 import { choicesOf } from '../../src/core/org/thread-ask-choices.js'
 import { validReplies, type ThreadReply } from '../../src/core/org/thread-requests.js'
 import { status5Of, unansweredOf, type Status5Thread } from '../../src/core/org/thread-status5.js'
+import { repickOn, type RepickThread } from '../../src/core/org/thread-repick.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
 import { asksOnceOn } from '../../src/core/ask-repeat.js'
+import { runCardAnswers } from '../../src/core/sessions/card-answered.js'
 import { boxWire } from '../../src/core/org/box-ref.js'
 import { asAsked, keptQuestionOf } from '../../web/src/components/org/kept-question.js'
 
@@ -133,6 +136,13 @@ async function says(w: Node, id: string, words: string): Promise<void> {
   await send(w, words, { threadId: id, ...boxWire(keptQuestionOf(shown)?.box) })
   await vi.waitFor(async () => expect((await stored(w, id)).messages.at(-1)?.text).toBe(words), SOON)
 }
+/** He picks another option of the decision he just answered on that card, in the box the card offers it from. */
+async function picksAgain(w: Node, id: string, words: string): Promise<void> {
+  const change = repickOn(await stored(w, id) as unknown as RepickThread)
+  expect(change, 'the card offers another pick').toBeDefined()
+  await send(w, words, { threadId: id, ...boxWire(change!) })
+  await vi.waitFor(async () => expect((await stored(w, id)).messages.at(-1)).toMatchObject({ text: words, repick: { was: expect.any(String) } }), SOON)
+}
 /** He takes his last words on that card back before the task read them. */
 async function takesBack(w: Node, id: string): Promise<void> {
   const key = (await stored(w, id)).messages.at(-1)!.key!
@@ -141,7 +151,7 @@ async function takesBack(w: Node, id: string): Promise<void> {
 }
 let told: ReturnType<typeof recordTold>
 /** The notes Walnut sent the session of `w` that name the card `id`. */
-const notesOn = async (w: Node, id: string): Promise<string[]> => told.told(w.sid, (m) => m.includes('<walnut-message') && m.includes(id))
+const notesOn = async (w: Node, id: string): Promise<string[]> => told.told(w.sid, (m) => m.includes('<walnut-message') && noteOf(m).includes(id))
 /** The note alone, without the reminders Walnut queues behind any message. */
 const noteOf = (m: string): string => m.slice(0, m.indexOf('</walnut-message>') + '</walnut-message>'.length)
 const ended = (w: Node, id: string): Promise<void> => vi.waitFor(async () => expect(await waits(w, id), 'the twin waits on him').toBe(false), SOON)
@@ -259,6 +269,24 @@ describe('the task above and the task below', () => {
     for (const [w, id] of [[seat, below], [tree, asked]] as const) await vi.waitFor(async () => expect(await notesOn(w, id)).toHaveLength(1), SOON)
   })
 
+  it('a report\'s yes or no and a card\'s Yes and No end each other, either way round', async () => {
+    const D: Decision = { ask: 'Is the well covered for the winter?', picks: ['Yes', 'No'] }, E: Decision = { ask: 'Is the pump drained this week?', picks: ['Yes', 'No'] }
+    const yesNo = { ask_kind: 'yes_no', ask_options: undefined }
+    const placed = (w: Node, d: Decision): Promise<string> => vi.waitFor(async () => { const t = (await readThreads(w.id)).threads.find((x) => x.reportAsk?.ask === d.ask); expect(t && (asksHim(await cardOf(w, t.id)))).toBe(true); return t!.id }, SOON)
+    const shed = await node('Shed'), well = await node('Well', shed.id), house = await node('House'), pump = await node('Pump', house.id)
+    went(await reportAsks(well, D, yesNo))
+    const asked = await placed(well, D), above = await asking(shed, 'The well', D)
+    await says(shed, above, 'Yes')
+    await ended(well, asked)
+    await decidedThere(well, asked, D, 'Yes', /answered this on .*The well/)
+    await vi.waitFor(async () => expect((await getTask(well.id)).status_report?.ask).toBeUndefined(), SOON)
+    went(await reportAsks(pump, E, yesNo))
+    const below = await placed(pump, E), over = await asking(house, 'The pump', E)
+    await says(pump, below, 'No')
+    await ended(house, over)
+    await decidedThere(house, over, E, 'No', /answered this on/)
+  })
+
   it('words of his own are told in his words', async () => {
     const D: Decision = { ask: 'What is planted along the fence?', picks: ['Hazel', 'Currants'] }
     const shed = await node('Shed'), fence = await node('Fence', shed.id)
@@ -336,6 +364,121 @@ describe('the task above and the task below', () => {
   })
 })
 
+describe('a pick with a condition under it', () => {
+  it('is told whole: in the note, on the card, and in the refusal of a task that asks the same', async () => {
+    const D: Decision = { ask: 'Is the old fence taken down now?', picks: ['Yes', 'No'] }
+    const shed = await node('Shed'), hedge = await node('Hedge', shed.id), post = await node('Post', shed.id)
+    const above = await asking(shed, 'The fence', D), below = await asking(hedge, 'The hedge', D)
+    await says(hedge, below, 'Yes\nbut only after the hedge is cut')
+    await ended(shed, above)
+    const r = await question(shed, above, D)
+    expect(r.acted?.pick?.label).toBe('Yes')
+    expect(r.voidWhy).toBe(`You answered this on "The hedge" of "${hedge.title}": Yes but only after the hedge is cut.`)
+    const note = await vi.waitFor(async () => { const [m] = await notesOn(shed, above); expect(m).toBeDefined(); return m! }, SOON)
+    expect(note).toContain('He chose: "Yes but only after the hedge is cut". Act on it and do not ask him again.')
+    // Whichever of the two cards a refusal names, the one he wrote on or the one that ended by it.
+    for (const [w, id] of [[shed, above], [hedge, below]] as const) expect(answeredAsksOn(await stored(w, id)).map(hisChoice).map((x) => x.replace(/\s+/g, ' '))).toEqual(['Yes but only after the hedge is cut'])
+    const again = await cardAsks(post, await plainCard(post, 'Posts'), D)
+    expect(again.status, again.text).toBe(409)
+    expect(again.text).toContain('he chose \\"Yes but only after the hedge is cut\\"')
+  })
+})
+
+describe('a task that could not be told when he answered', () => {
+  const stopTeam = async (w: Node, on: boolean): Promise<void> => { await updateTaskRaw(w.id, { team_stop: on ? { at: new Date().toISOString(), by: 'human', members: [{ id: w.id }] } : null } as never, { source: 'test' }) }
+  it('is told once it can be: not while its team is stopped, and once after', async () => {
+    const D: Decision = { ask: 'Which bed gets the garlic?', picks: ['The long bed', 'The herb bed'] }
+    const shed = await node('Shed'), bed = await node('Bed', shed.id)
+    const above = await asking(shed, 'Garlic', D), below = await asking(bed, 'Beds', D)
+    await stopTeam(shed, true)
+    await says(bed, below, D.picks[0]!)
+    await ended(shed, above)
+    await passed()
+    await runCardAnswers()
+    expect(await notesOn(shed, above)).toEqual([])
+    // Kept on the task itself, so a restart in between loses nothing.
+    expect((await getTask(shed.id)).pick_follows).toMatchObject([{ threadId: below, owed: { cards: [above] } }])
+    await stopTeam(shed, false)
+    await runCardAnswers()
+    const [note] = await notesOn(shed, above)
+    expect(note).toContain(`"${D.picks[0]}"`)
+    expect(note).toContain(below)
+    expect((await getTask(shed.id)).pick_follows?.filter((f) => f.owed)).toEqual([])
+    await runCardAnswers()
+    expect(await notesOn(shed, above)).toHaveLength(1)
+  })
+  it('with no session: told when it has one again; two decisions of one card, and the one he took back is not told', async () => {
+    const D: Decision = { ask: 'Which pot gets the basil?', picks: ['The clay pot', 'The tin'] }, E: Decision = { ask: 'Which pot gets the mint?', picks: ['The tub', 'The bucket'] }
+    const shed = await node('Shed'), pot = await node('Pot', shed.id)
+    const basil = await asking(shed, 'Basil', D), mint = await asking(shed, 'Mint', E), below = await asking(pot, 'Pots', D)
+    await updateSessionRecord(shed.sid, { archived: true } as never)
+    await says(pot, below, D.picks[1]!)
+    await ended(shed, basil)
+    went(await call('PATCH', `/api/v1/tasks/${pot.id}/threads/${below}`, { state: 'answered', reply: 'The tin it is.' }, pot.sid))
+    went(await cardAsks(pot, below, E))
+    await says(pot, below, E.picks[0]!)
+    await ended(shed, mint)
+    await takesBack(pot, below)
+    await vi.waitFor(async () => expect(await waits(shed, mint)).toBe(true), SOON)
+    await runCardAnswers()
+    expect((await notesOn(shed, basil)).length + (await notesOn(shed, mint)).length).toBe(0)
+    await updateSessionRecord(shed.sid, { archived: false } as never)
+    await runCardAnswers()
+    expect((await notesOn(shed, basil)).map((m) => m.includes(D.picks[1]!))).toEqual([true])
+    expect(await notesOn(shed, mint)).toEqual([])
+    await runCardAnswers()
+    expect(await notesOn(shed, basil)).toHaveLength(1)
+  })
+  it('is told his pick of now when he picked again meanwhile, and nothing while it is complete', async () => {
+    const D: Decision = { ask: 'Which path is swept first?', picks: ['The gravel path', 'The brick path'] }
+    const shed = await node('Shed'), path = await node('Path', shed.id)
+    const above = await asking(shed, 'Paths', D), below = await asking(path, 'Sweeping', D)
+    await stopTeam(shed, true)
+    await says(path, below, D.picks[0]!)
+    await ended(shed, above)
+    await picksAgain(path, below, D.picks[1]!)
+    await updateTaskRaw(shed.id, { team_stop: null, phase: 'COMPLETE' } as never, { source: 'test' })
+    await runCardAnswers()
+    expect(await notesOn(shed, above)).toEqual([])
+    went(await call('PATCH', `/api/tasks/${shed.id}`, { phase: 'IN_PROGRESS' }))
+    await runCardAnswers()
+    const notes = await notesOn(shed, below)
+    expect(notes).toHaveLength(1)
+    expect(notes[0]).toContain(`He chose: "${D.picks[1]}"`)
+    expect(notes[0]).not.toContain(D.picks[0]!)
+  })
+})
+
+describe('he picks again', () => {
+  const pickOn = async (w: Node, id: string, d: Decision): Promise<string | undefined> => (await question(w, id, d)).acted?.pick?.label
+  it('every place that ended by his answer says the pick of now, and the one before it once he takes the change back', async () => {
+    const D: Decision = { ask: 'Which paint goes on the bench?', picks: ['Red', 'Blue'] }
+    const shed = await node('Shed'), bench = await node('Bench', shed.id), leg = await node('Leg', bench.id)
+    went(await reportAsks(leg, D))
+    const asked = (await reportCard(leg, D)).id
+    const above = await asking(shed, 'The bench', D), beside = await asking(bench, 'Paint', D), at = await asking(bench, 'Colours', D)
+    const twins = [[shed, above], [bench, beside], [leg, asked]] as const
+    const all = async (pick: string): Promise<void> => {
+      for (const [w, id] of twins) await vi.waitFor(async () => {
+        expect(await pickOn(w, id, D), w.title).toBe(pick)
+        expect((await question(w, id, D)).voidWhy).toMatch(new RegExp(`: ${pick}\\.$`))
+        expect(await waits(w, id)).toBe(false)
+      }, SOON)
+      await vi.waitFor(async () => expect((await getTask(leg.id)).status_report?.last_ask?.over?.why).toMatch(new RegExp(`: ${pick}\\.$`)), SOON)
+    }
+    await says(bench, at, 'Red')
+    await all('Red')
+    await vi.waitFor(async () => expect(await notesOn(shed, above)).toHaveLength(1), SOON)
+    await picksAgain(bench, at, 'Blue')
+    await all('Blue')
+    // Told of the change once, by the one rule for a pick a task was told of.
+    await vi.waitFor(async () => expect((await notesOn(shed, at)).filter((m) => m.includes('it is now "Blue"'))).toHaveLength(1), SOON)
+    expect(await notesOn(shed, above)).toHaveLength(1)
+    await takesBack(bench, at)
+    await all('Red')
+  })
+})
+
 describe('a pick he takes back', () => {
   it('puts every place it ended back before him, as each asked it', async () => {
     const D: Decision = { ask: 'Which barrow goes to the far field?', picks: ['The green barrow', 'The wooden one'] }
@@ -383,6 +526,26 @@ describe('a report that asks what a card of the task above asks', () => {
     await applyStatusAnswer(orchard.id, orchard.sid, { state: 'needs', ask: D.ask, ask_kind: 'single', ask_options: D.picks.map((label) => ({ label })), at: now, turn_ended_at: now } as never, Date.now())
     await behind(orchard, shed, above)
   })
+  it('a yes or no asked in the report is the same decision as a card with the choices Yes and No', async () => {
+    const D: Decision = { ask: 'Is the greenhouse aired today?', picks: ['Yes', 'No'] }
+    const shed = await node('Shed'), glass = await node('Glass', shed.id), pane = await node('Pane', shed.id)
+    const above = await asking(shed, 'The greenhouse', D)
+    went(await reportAsks(glass, D, { ask_kind: 'yes_no', ask_options: undefined }))
+    await behind(glass, shed, above)
+    const now = new Date().toISOString()
+    await applyStatusAnswer(pane.id, pane.sid, { state: 'needs', ask: D.ask, ask_kind: 'yes_no', at: now, turn_ended_at: now } as never, Date.now())
+    await behind(pane, shed, above)
+  })
+  it('a card of the task above he cannot see holds no question of the task below', async () => {
+    const D: Decision = { ask: 'Which sack holds the lime?', picks: ['The paper sack', 'The plastic sack'] }
+    const shed = await node('Shed'), lime = await node('Lime', shed.id)
+    await asking(shed, 'The lime', D)
+    await updateTaskRaw(shed.id, { threads_on: false } as never, { source: 'test' })
+    const now = new Date().toISOString()
+    await applyStatusAnswer(lime.id, lime.sid, { state: 'needs', ask: D.ask, ask_kind: 'single', ask_options: D.picks.map((label) => ({ label })), at: now, turn_ended_at: now } as never, Date.now())
+    await reportCard(lime, D)
+    expect((await getTask(lime.id)).status_report?.decision_owner).toBeUndefined()
+  })
   it('one that says it is another decision is asked beside it', async () => {
     const D: Decision = { ask: 'Which bulb goes in the porch lamp?', picks: ['The warm one', 'The bright one'] }
     const shed = await node('Shed'), porch = await node('Porch', shed.id)
@@ -421,16 +584,27 @@ describe('a report whose question no card holds (ask_threads off)', () => {
       const shed = await node('Shed'), beans = await node('Beans', shed.id)
       went(await reportAsks(beans, D))
       expect(await cardsOf(beans)).toEqual([])
+      const asked = (await getTask(beans.id)).status_report
+      expect(asked).toMatchObject({ ask_more: REPLY, ask_own: { kind: 'user_own' }, ask_by_self: true })
       const above = await asking(shed, 'The beans', D)
       await says(shed, above, D.picks[0]!)
       await vi.waitFor(async () => expect((await statusOf(beans))?.state).not.toBe('needs'), SOON)
       const { status_report: r } = await getTask(beans.id)
       expect(r?.ask).toBeUndefined()
       expect(r?.last_ask?.over?.why).toBe(`You answered this on "The beans" of "${shed.title}": Jute.`)
+      // It wrote nothing, so nothing says it answered him.
+      expect(r?.state).not.toBe('needs')
+      for (const phase of ['NEED_ACTION', 'IN_PROGRESS']) {
+        await updateTaskRaw(beans.id, { phase } as never, { source: 'test' })
+        await vi.waitFor(async () => expect((await getTask(beans.id)).phase).toBe(phase), SOON)
+        expect(JSON.stringify(await statusOf(beans)), phase).not.toContain('It answered your question')
+      }
       await takesBack(shed, above)
       await vi.waitFor(async () => expect((await statusOf(beans))?.state).toBe('needs'), SOON)
       const again = (await getTask(beans.id)).status_report
       expect([again?.ask, again?.ask_options?.map((o) => o.label)]).toEqual([D.ask, D.picks])
+      // All of it as it was: its detail, what kind of ask it is, that the task set it itself, and since when.
+      expect(again).toEqual(asked)
     } finally {
       went(await call('PUT', '/api/config', { experimental: SWITCHES }))
       await vi.waitFor(() => expect(askThreadsNow()).toBe(true), { timeout: 10_000 })

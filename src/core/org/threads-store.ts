@@ -41,7 +41,7 @@ import { recordsIn, recordsInto, recordsOut } from './thread-merged-record.js';
 import { threadsDbOnNow, useThreadsDb, writeThreadsLeftovers } from './threads-backend.js';
 import { wordsTakenBack } from './thread-take-back.js';
 import type { AnswerThere, TakenThere } from './answered-there.js';
-import { answersMoved, endsBy, endTwins, type AnswersMoved } from './answered-twins.js';
+import { answersMoved, endsBy, endTwins, holdsOldAnswer, pickStandsAgain, type AnswersMoved } from './answered-twins.js';
 import { takenBackThere } from './undecided-write.js';
 import { leavesUnread, namesReply, pressedReplies, type Pressed, type PressRefusal } from './thread-press-replies.js';
 import { heldReply, pressActsOn, withRequests, type NamedReply, type RequestActs } from './thread-requests-write.js';
@@ -555,15 +555,21 @@ export async function writeThreadsFor<R>(taskId: string, mutate: (cur: ThreadsFi
   return out;
 }
 
-/** He answered `said` on a card of another task: what cards of this one ask the same waits on him no more (undecided-write.ts endDecided). Each that ended, with its question and the answer that did. */
-export async function endAnsweredThere(taskId: string, said: readonly AnswerThere[]): Promise<Array<{ id: string; ask: string; by: AnswerThere }>> {
+/**
+ * He answered `said` on a card of another task: what cards of this one ask the same waits on him no more (undecided-write.ts endDecided),
+ * and what an earlier answer of his ended says the one that stands now. Each that ended, with its question and the answer that did.
+ * `first`: runs with those before any write, so what is owed for them is kept whatever happens after.
+ */
+export async function endAnsweredThere(taskId: string, said: readonly AnswerThere[], first?: (due: ReadonlyArray<{ id: string; ask: string; by: AnswerThere }>) => Promise<void>): Promise<Array<{ id: string; ask: string; by: AnswerThere }>> {
   const ends = (threads: readonly OrgThread[]) => threads.flatMap((t) => { const by = said.find((a) => endsBy(t, a)); return by ? [{ id: t.id, ask: endsBy(t, by)!, by }] : []; });
   // Nearly every task around asks nothing of it: read before any write, and written only when one does.
-  const due = ends((await readThreads(taskId)).threads);
-  if (!due.length) return [];
+  const read = (await readThreads(taskId)).threads, due = ends(read), old = read.filter((t) => said.some((a) => holdsOldAnswer(t, a)));
+  if (!due.length && !old.length) return [];
+  if (due.length) await first?.(due);
   await mutateThreads(taskId, (cur) => ({ file: cur, out: undefined }), { there: said, heard: false });
   const { threads } = await readThreads(taskId), done = due.filter((d) => { const t = threads.find((x) => x.id === d.id); return !!t && !endsBy(t, d.by); });
-  if (done.length) emit({ taskId, kind: 'updated', ...(done.length === 1 ? { threadId: done[0]!.id } : {}) });
+  const changed = [...new Set([...done.map((d) => d.id), ...old.map((t) => t.id)])];
+  if (changed.length) emit({ taskId, kind: 'updated', ...(changed.length === 1 ? { threadId: changed[0]! } : {}) });
   return done;
 }
 
@@ -1805,7 +1811,7 @@ export async function noteWordsTakenBack(taskId: string, row: string): Promise<v
   const at = new Date().toISOString();
   let ids: string[] = [];
   const last = (_read: ThreadsFile, made: ThreadsFile): ThreadsFile => {
-    const file = wordsTakenBack(made, row, at);
+    const file = pickStandsAgain(made, wordsTakenBack(made, row, at), at);
     ids = file.threads.filter((t, i) => t !== made.threads[i]).map((t) => t.id);
     return file;
   };
