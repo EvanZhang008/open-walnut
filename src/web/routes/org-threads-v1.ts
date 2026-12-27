@@ -165,12 +165,12 @@ function shapeAnswer(req: Request, res: Response, work: Work5): void {
   // A decision it keeps while the agent goes on is served to him as the card asks it (kept-served.ts), judged first as stored. An agent reads what is stored: its own write's receipt says what it wrote.
   const his = !header(req, 'x-walnut-caller-sid')
   const asked = (body: unknown) => sent(his ? onThreads(body, servedAsking) : body)
-  // One reply is one text to him, its newest (thread-one-wording.ts), judged as it is drawn.
-  const worded = (body: unknown) => (his ? onThreads(body, newestWords) : body)
-  const json = (body: unknown) => asked(add ? withStatus5Answer(worded(body), add) : worded(body))
+  const json = add ? (body: unknown) => asked(withStatus5Answer(body, add)) : asked
   const kind = header(req, CALLER_KIND_HEADER)
   const drawn = !header(req, 'x-walnut-caller-sid') && (!kind || kind === 'person') && replyIsCardNow()
-  res.json = (body: unknown) => json(drawn ? drawnBody(withoutFullTold(body)) : withoutFullTold(body))
+  // One reply is one text to him, its newest (thread-one-wording.ts): said so before its Requests are made of it and it is judged.
+  const kept = (body: unknown) => (his ? onThreads(withoutFullTold(body), newestWords) : withoutFullTold(body))
+  res.json = (body: unknown) => json(drawn ? drawnBody(kept(body)) : kept(body))
 }
 
 /**
