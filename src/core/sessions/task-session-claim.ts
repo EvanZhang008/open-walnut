@@ -92,7 +92,7 @@ export async function continueTaskConversation(
   if (record.archived) {
     await updateSessionRecord(record.claudeSessionId, { archived: false, archive_reason: undefined });
   }
-  if (opts.startSource && !opts.callerSid?.trim()) await (await import('./person-stop.js')).personStopHolds(record.claudeSessionId, opts.startSource);
+  if (opts.startSource && !opts.callerSid?.trim()) await (await import('./person-stop.js')).personStopHolds(record.claudeSessionId, opts.startSource, record);
   const { performSessionSend } = await import('./session-send-core.js');
   const sent = await performSessionSend({
     to: record.claudeSessionId,
