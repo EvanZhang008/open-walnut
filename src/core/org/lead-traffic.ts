@@ -20,8 +20,6 @@ import { undoableMarks } from '../../lib/undoable-marks.js';
 const MAX_PAIRS = 5_000;
 /** `from>to` -> when `from`'s newest message to `to` was queued. */
 const lastSent = undoableMarks<number>(MAX_PAIRS);
-/** One task's peer note to another (work handed on, never a reply or Walnut's notice): to -> {from, at}. */
-const lastHandedBy = undoableMarks<{ from: string; at: number }>(MAX_PAIRS);
 
 const OPEN = /^\s*<walnut-message\b[^>]*>/;
 const attr = (open: string, name: string) => new RegExp(`\\b${name}="([^"]*)"`).exec(open)?.[1] ?? '';
@@ -51,7 +49,7 @@ export function noteSent(fromTaskId: string, toTaskId: string, atMs = Date.now()
 
 /**
  * A message queued into a task's session: stamp it when it is another task's. Never throws. The
- * function returned takes the stamps back, for a send that then stored nothing (a deadline that
+ * function returned takes the stamp back, for a send that then stored nothing (a deadline that
  * shut its gate, lib/send-deadline.ts): a dropped message never reads as sent.
  */
 export async function noteQueuedMessage(sessionId: string, enqueued: string, atMs = Date.now()): Promise<() => void> {
@@ -61,9 +59,7 @@ export async function noteQueuedMessage(sessionId: string, enqueued: string, atM
     const { getSessionByClaudeId } = await import('../session-tracker.js');
     const to = (await getSessionByClaudeId(sessionId))?.taskId;
     if (!to) return NOTHING;
-    const unsent = noteSent(from, to, atMs);
-    const unhanded = attr(OPEN.exec(enqueued)?.[0] ?? '', 'kind') === 'peer-note' ? notePeerNote(from, to, atMs) : NOTHING;
-    return () => { unhanded(); unsent(); };
+    return noteSent(from, to, atMs);
   } catch {
     // Not knowing only means the wait is told, as before.
     return NOTHING;
@@ -77,20 +73,7 @@ export function workerToldLead(workerTaskId: string, leadTaskId: string): boolea
   return up > (lastSent.get(key(leadTaskId, workerTaskId)) ?? -Infinity);
 }
 
-/** Stamp one task's peer note to another: work it handed on. The function returned takes it back. */
-export function notePeerNote(fromTaskId: string, toTaskId: string, atMs = Date.now()): () => void {
-  if (!fromTaskId || !toTaskId || fromTaskId === toTaskId) return NOTHING;
-  return lastHandedBy.set(toTaskId, { from: fromTaskId, at: atMs });
-}
-
-/** The task whose peer note to `toTaskId` came last, within `withinMs` (title-topic-notice.ts). A reply is no hand-off. */
-export function latestSenderTo(toTaskId: string, withinMs: number, nowMs = Date.now()): string | null {
-  const last = lastHandedBy.get(toTaskId);
-  return last && nowMs - last.at <= withinMs ? last.from : null;
-}
-
 /** Tests: forget every stamp. */
 export function _resetLeadTrafficForTesting(): void {
   lastSent.clear();
-  lastHandedBy.clear();
 }

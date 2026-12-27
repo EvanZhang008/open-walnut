@@ -3,15 +3,13 @@
  *
  * 2026-10-30: a lead passed its reply to `walnut tools call` with the JSON in double quotes,
  * zsh expanded "$14" and "$52" as positional parameters (empty), and Main read the prices as
- * ".99" and ".52". Nothing in Walnut saw a problem. Every CLI face now checks the parsed
- * arguments for the shapes a lost `$N` leaves and refuses with the way to quote it.
+ * ".99" and ".52". Nothing in Walnut saw a problem.
  *
- * Two layers, both driven through a real shell here. zsh leaves "$14.99" as ".99", a shape
- * the CLI can see in what it parsed (wn-cli.ts, the hub CLI); sh and bash read
- * "$14" as "$1" then "4" and leave "4.99", which no check of the parsed text can tell from a
- * real price. So every Claude Code session also carries a Bash PreToolUse hook that reads
- * the command as typed and refuses a `$` and a digit the shell would expand in a walnut call
- * (shell-dollar-guard-hook.ts).
+ * Driven through a real shell here. zsh leaves "$14.99" as ".99"; sh and bash read "$14" as "$1"
+ * then "4" and leave "4.99", which no check of the parsed text can tell from a real price. So every
+ * Claude Code session carries a Bash PreToolUse hook that reads the command as typed and refuses a
+ * `$` and a digit the shell would expand in a walnut call (shell-dollar-guard-hook.ts). The CLI
+ * guesses nothing from the text it was given.
  */
 import { afterAll, beforeAll, describe, it, expect } from 'vitest';
 import fs from 'node:fs';
@@ -19,51 +17,10 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
-import { strippedShellText, strippedShellTextMessage } from '../../../src/providers/tool-args-source.js';
 import { SHELL_DOLLAR_GUARD_COMMAND } from '../../../src/providers/shell-dollar-guard-hook.js';
 import { sessionSettingsHooks } from '../../../src/providers/session-settings-hooks.js';
 
 const REPO = path.resolve(__dirname, '../../..');
-
-describe('strippedShellText', () => {
-  it('flags the shapes a lost $N leaves, at any depth, and names the field', () => {
-    expect(strippedShellText({ text: 'Awastea white peach oolong .99' })).toMatchObject({ field: 'text', found: '.99' });
-    expect(strippedShellText({ text: 'Total: .52' })).toMatchObject({ found: '.52' });
-    expect(strippedShellText({ text: 'Paid ,000 upfront' })).toMatchObject({ found: ',000' });
-    // "$0" is the shell's own name.
-    expect(strippedShellText({ text: 'it costs zsh.50' })).toMatchObject({ found: 'zsh.50' });
-    expect(strippedShellText({ text: 'it costs -zsh.50' })).toMatchObject({ found: '-zsh.50' });
-    expect(strippedShellText({ result: { lines: ['fine', 'cost .99'] } })).toMatchObject({ field: 'result.lines.1' });
-  });
-
-  it('leaves whole text alone', () => {
-    for (const text of [
-      'Tea $14.99 today', 'version 0.99', 'v1.99', '3,000 rows', 'meet at 12.30', 'a .md file', 'padding: .5rem',
-      'x = .5', 'took .25s', 'A list, 000 items', 'see a.b.c', '\u4ef7\u683c $14.99',
-      'opacity: .85;', 'rgba(0,0,0,.08)', 'scale(.95)', 'line-height:.85}',
-    ]) expect(strippedShellText({ text }), text).toBeNull();
-    expect(strippedShellText({ n: 5, ok: true, list: [] })).toBeNull();
-    // Only prose is read: a Board's html, a script, a note's content may hold anything.
-    expect(strippedShellText({ html: '<p>Tea .99</p>', script: 'x .99', content: 'a .99' })).toBeNull();
-    expect(strippedShellText('oolong .99')).toBeNull();
-  });
-
-  it('says how to send it again', () => {
-    const msg = strippedShellTextMessage(strippedShellText({ text: 'oolong .99' })!);
-    expect(msg).toMatch(/"text" looks cut by the shell/);
-    expect(msg).toMatch(/Nothing was sent/);
-    expect(msg).toMatch(/single quotes/);
-    expect(msg).toMatch(/<<'EOF'/);
-    expect(msg).toMatch(/WALNUT_TEXT_CHECK=0/);
-  });
-
-  it('every CLI face runs the check before it sends', () => {
-    // Two implementations of `walnut tools call` (wn-cli.ts, the hub CLI).
-    const read = (f: string) => fs.readFileSync(path.join(REPO, f), 'utf8');
-    expect(read('src/providers/wn-cli.ts')).toMatch(/strippedShellText\(callArgs\)/);
-    expect(read('src/commands/tools.ts')).toMatch(/strippedShellText\(parsed\)/);
-  });
-});
 
 const HAS_ZSH = spawnSync('zsh', ['-c', 'true']).status === 0;
 const shells = ['/bin/sh', ...(HAS_ZSH ? ['zsh'] : [])];
@@ -147,10 +104,10 @@ function run(shell: string, script: string, env: NodeJS.ProcessEnv): Promise<{ c
   });
 }
 
-describe('the CLI (wn-cli.ts) refuses a text zsh already cut', () => {
+describe('the CLI (wn-cli.ts) sends the text it was given', () => {
   let dir = '';
   let cmd = '';
-  const env = () => ({ ...process.env, WALNUT_DAEMON_DIR: dir, WALNUT_SESSION_ID: 'probe-sid', WALNUT_TEXT_CHECK: '' });
+  const env = () => ({ ...process.env, WALNUT_DAEMON_DIR: dir, WALNUT_SESSION_ID: 'probe-sid' });
   beforeAll(() => {
     dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wn-dollar-'));
     const runner = path.join(dir, 'runner.ts');
@@ -167,21 +124,7 @@ describe('the CLI (wn-cli.ts) refuses a text zsh already cut', () => {
     return { ...r, received: gw.received() };
   }
 
-  it.skipIf(!HAS_ZSH)('zsh, double quotes: refused, nothing reaches the gateway; WALNUT_TEXT_CHECK=0 lets it through', async () => {
-    const r = await call('zsh', DOUBLE);
-    expect(r.code, r.err).toBe(2);
-    // A call's failure is one JSON object on stderr (tool-call-output.ts).
-    const failure = JSON.parse(r.err) as { ok: boolean; error: { code: string; message: string } };
-    expect(failure).toMatchObject({ ok: false, error: { code: 'shell_cut_text' } });
-    expect(failure.error.message).toMatch(/"text" looks cut by the shell: "\.99"/);
-    expect(failure.error.message).toMatch(/Nothing was sent/);
-    expect(r.received).toBe('');
-    const forced = await call('zsh', DOUBLE, { WALNUT_TEXT_CHECK: '0' });
-    expect(forced.code, forced.err).toBe(0);
-    expect(forced.received).toContain('white peach oolong .99');
-  }, 120_000);
-
-  it('a payload from a file or stdin is not the shell\'s to cut: never refused', async () => {
+  it('a payload from a file or stdin arrives as written', async () => {
     const file = path.join(dir, 'args.json');
     fs.writeFileSync(file, JSON.stringify({ to: 't_9f3a', title: 'Tea', text: 'oolong .99' }));
     const r = await call('/bin/sh', `tools call task_send @${file}`);

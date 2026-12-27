@@ -91,7 +91,6 @@ const LISTED: Record<string, [number, string]> = {
   'src/core/sessions/subtask-notices.ts': [2, TURN_END],
   'src/core/sessions/task-watch.ts': [1, CLOCK],
   'src/core/sessions/team-stop.ts': [1, ROUTE],
-  'src/core/sessions/title-topic-notice.ts': [1, 'who sent a message, not whether a session\'s own task is open'],
   'src/core/sessions/unanswered-at-stop.ts': [1, 'a host forwards the Stop check; while the leader is away its copy holds no request of such a task either'],
   'src/core/sessions/user-spoke.ts': [1, ROUTE],
   'src/core/sessions/woken-prompt-notice.ts': [2, TURN_END],

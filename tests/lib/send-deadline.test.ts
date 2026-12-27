@@ -133,22 +133,18 @@ describe('sendWithin', () => {
 
 describe('a dropped send takes its marks back', () => {
   it('the lead traffic stamps go back to what they were, and a later stamp is kept', async () => {
-    const { noteSent, notePeerNote, workerToldLead, latestSenderTo, _resetLeadTrafficForTesting } = await import('../../src/core/org/lead-traffic.js');
+    const { noteSent, workerToldLead, _resetLeadTrafficForTesting } = await import('../../src/core/org/lead-traffic.js');
     _resetLeadTrafficForTesting();
     noteSent('lead', 'worker', 1_000);
     const unsent = noteSent('worker', 'lead', 2_000);
     expect(workerToldLead('worker', 'lead')).toBe(true);
     unsent();
     expect(workerToldLead('worker', 'lead')).toBe(false);
-    const now = Date.now();
-    const unhanded = notePeerNote('a', 'b', now);
-    unhanded();
-    expect(latestSenderTo('b', 60_000, now)).toBeNull();
-    notePeerNote('a', 'b', now);
-    const stale = notePeerNote('c', 'b', now + 1);
-    notePeerNote('d', 'b', now + 2);
+    noteSent('worker', 'lead', 3_000);
+    const stale = noteSent('worker', 'lead', 3_500);
+    noteSent('worker', 'lead', 4_000);
     stale(); // a later stamp came since: kept
-    expect(latestSenderTo('b', 60_000, now + 2)).toBe('d');
+    expect(workerToldLead('worker', 'lead')).toBe(true);
   });
 
   it('marks are taken back by identity, in any order: the same millisecond, and A, B, A undo, B undo', async () => {

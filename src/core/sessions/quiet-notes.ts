@@ -63,7 +63,7 @@ export interface QuietNotePart {
   task?: string;
   /**
    * Who sent it: a session (a task's wake=false note), a script (an automation's no-reply note) or
-   * Walnut itself (its own wake=false notice, e.g. title-topic-notice.ts). Each goes on its own by
+   * Walnut itself (its own wake=false notice, e.g. org/follow-up-answer.ts). Each goes on its own by
    * QUIET_NOTE_BATCH (Walnut's own since 2026-12-13); Walnut's own has no sender to tell
    * (held-notices-store.ts walnutsOwn).
    */

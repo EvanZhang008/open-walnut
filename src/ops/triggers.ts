@@ -16,9 +16,7 @@ import { framedTemplateCheck, framedTestRun, testedRun } from './trigger-test-fr
 import { triggerRunState } from '../core/cron/trigger-run-state.js'
 import { TIME_LIMIT_DEFAULT_S, TIME_LIMIT_MAX_S, testCallTimeoutMs } from '../core/cron/trigger-time-limit.js'
 import { buildTriggerUpdatePatch, type TriggerUpdateField } from '../core/routines/trigger-update-patch.js'
-import { ownJobWatchWarning } from '../core/routines/own-job-watch.js'
 import { sameCheckWarning } from '../core/routines/same-check.js'
-import { OWN_WAIT_TURN_END } from '../lib/turn-end-marker.js'
 import { OwnRefusalError, badInput } from './own-refusal.js'
 import {
   byActivity, compactRow, everyLabel, filterWords, fullRow, matchesFilter, pageLimit, MAX_LIMIT,
@@ -183,11 +181,7 @@ defineOp({
     const armed = `Trigger armed on ${b.host ?? 'its host'}: the Walnut server there runs the check every ${every}${limit}, and `
       + 'delivers the prompt when it fires. It keeps polling while Walnut restarts.'
     const timeWarning = b.timeLimit?.warning ? ` WARNING: ${b.timeLimit.warning}` : ''
-    // A check on this session's own background job: Claude Code already wakes it when that ends.
-    // Its script is read only in a session's own process; through a host's gateway only the run line (core/routines/own-job-watch.ts).
     const a = (args ?? {}) as { run?: unknown; cwd?: unknown; template?: unknown }
-    const ownJob = a.template ? null : ownJobWatchWarning({ run: a.run, cwd: a.cwd, sid: process.env.WALNUT_SESSION_ID })
-    const ownJobWarning = ownJob ? ` WARNING: ${ownJob}` : ''
     // A script under ~/.open-walnut on another host: where that host runs another Walnut, it is that Walnut's data (own-walnut-first.ts).
     const elsewhere = !a.template && b.host && b.host !== '__local__'
       && namesDefaultWalnutData(`${typeof a.run === 'string' ? a.run : ''}\n${typeof a.cwd === 'string' ? a.cwd : ''}`, undefined)
@@ -227,11 +221,9 @@ defineOp({
     // The id at the top level too: trigger_pause/resume/delete take it, and a
     // caller reading `.id` should not have to know the job sits under `.job`.
     return withOutcome(
-      { ...(id ? { id } : {}), ...(b.job?.name ? { name: b.job.name } : {}), ...b, ...(ownJob ? { ownJobWarning: ownJob } : {}) },
-      `${armed}${parked}${timeWarning}${ownJobWarning}${dataWarning}${sameWarning}`,
-      ownJob
-        ? `Unless it also watches something outside this session, delete it now: walnut tools call trigger_delete '{"id":"${id}"}'${w?.parked ? ', then take the task out of Waiting (task_update phase=IN_PROGRESS): your own job is your work' : ''}, and ${OWN_WAIT_TURN_END}; this session's own background job wakes it when it finishes.`
-        : `${timeWarning ? `Fix the time limit first: trigger_test, then trigger_update '{"id":"${id}","timeoutSeconds":<seconds>}' (same id, nothing it saw is lost). ` : ''}${next} See its last check with trigger_list.`,
+      { ...(id ? { id } : {}), ...(b.job?.name ? { name: b.job.name } : {}), ...b },
+      `${armed}${parked}${timeWarning}${dataWarning}${sameWarning}`,
+      `${timeWarning ? `Fix the time limit first: trigger_test, then trigger_update '{"id":"${id}","timeoutSeconds":<seconds>}' (same id, nothing it saw is lost). ` : ''}${next} See its last check with trigger_list.`,
     )
   },
   // Content, not a receipt: what it armed and what it did to the task are the answer. The stored

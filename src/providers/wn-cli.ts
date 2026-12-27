@@ -39,7 +39,7 @@ import { withFileLock } from '../utils/file-lock.js'
 import { opFailure, waitThroughRestart } from '../lib/wait-through-restart.js'
 import { createHostCallClient } from './host-call-client-core.js'
 import { pinOwnSet } from './own-walnut-first.js'
-import { GATEWAY_INLINE_ARGS_MAX_BYTES, classifyArgsSource, parseToolArgs, strippedShellText, strippedShellTextMessage, trailingArgsMessage } from './tool-args-source.js'
+import { GATEWAY_INLINE_ARGS_MAX_BYTES, classifyArgsSource, parseToolArgs, trailingArgsMessage } from './tool-args-source.js'
 import {
   classifyTemplateGateway, templateCheckGap, templateCheckInput, templateCheckReplyMs, templateCheckRequestInput,
 } from './trigger-check-core.js'
@@ -1140,9 +1140,6 @@ export async function runWalnutCli(argv: string[], daemonCommands?: () => Promis
       runId = callerRunId(parsed.name, callArgs)
       // Stopped before its answer (a caller's timeout, ^C): the run's id is printed all the same.
       unarmRun = namedOnSignal(parsed.name, callArgs, runId)
-      // A "$14.99" the shell already turned into ".99" on the command line: refused, nothing sent.
-      const cut = process.env.WALNUT_TEXT_CHECK === '0' || source.kind !== 'inline' ? null : strippedShellText(callArgs)
-      if (cut) return failCall('shell_cut_text', strippedShellTextMessage(cut), 2)
     }
   }
 

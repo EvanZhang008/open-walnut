@@ -976,13 +976,6 @@ export async function applyTitleDirective(taskId: string, directive: string, exp
     log.session.info('task title updated from self-report TITLE directive', {
       taskId, kind, from: fresh.title, to: next,
     });
-    // A second topic may be a second deliverable: the task and its latest sender hear of it.
-    if (kind === 'topic') {
-      const { noticeTitleTopic } = await import('../sessions/title-topic-notice.js');
-      const sep = next.lastIndexOf(' · ');
-      const topic = sep >= 0 ? next.slice(sep + 3) : value;
-      await noticeTitleTopic({ taskId, from: fresh.title, to: next, topic });
-    }
   } catch (err) {
     log.session.debug('title directive skipped', {
       taskId, error: err instanceof Error ? err.message : String(err),

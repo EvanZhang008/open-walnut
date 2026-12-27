@@ -31,8 +31,6 @@ vi.mock('../../src/core/task-manager.js', () => ({
   addNote: addNoteMock,
   validatePluginContent: titleRuleMock,
 }));
-// Who hears of an added topic: tests/core/sessions/title-topic-notice.test.ts.
-vi.mock('../../src/core/sessions/title-topic-notice.js', () => ({ noticeTitleTopic: async () => {} }));
 
 import { applyTitleDirective } from '../../src/core/session-hooks/builtins.js';
 import { TaskSyncError } from '../../src/core/task-sync-error.js';

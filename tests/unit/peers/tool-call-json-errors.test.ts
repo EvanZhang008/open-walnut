@@ -175,7 +175,6 @@ describe('the in-session CLI on every failure', () => {
     { name: 'no op', argv: ['tools', 'call'], answer: null, code: 'usage_error', exit: 2, sends: false },
     { name: 'a bare @', argv: ['tools', 'call', 'search', '@'], answer: null, code: 'usage_error', exit: 2, sends: false },
     { name: 'a missing @file', argv: ['tools', 'call', 'search', '@/nope/acme-args.json'], answer: null, code: 'args_file', exit: 2, sends: false },
-    { name: 'a "$" amount the shell cut', argv: ['tools', 'call', 'task_send', '{"to":"acme","text":"tea .99"}'], answer: null, code: 'shell_cut_text', exit: 2, sends: false, opts: { env: { WALNUT_TEXT_CHECK: '' } } },
     { name: 'a daemon socket that is gone', argv: ['tools', 'call', 'search', '{"q":"x"}'], answer: null, code: 'daemon_unreachable', exit: 6, sends: false, opts: { noSocket: 'missing' } },
     { name: 'no daemon on this host', argv: ['tools', 'call', 'search', '{"q":"x"}'], answer: null, code: 'no_daemon', exit: 6, sends: false, opts: { noSocket: 'none' } },
     { name: 'the server out of reach', argv: ['tools', 'call', 'search', '{"q":"x"}'], answer: { ok: false, error: { code: 'hub_unreachable', message: 'search needs the Walnut server' } }, code: 'hub_unreachable', exit: 5, sends: true },
@@ -235,11 +234,10 @@ describe('the hub CLI (src/commands/tools.ts)', () => {
   })
   afterAll(() => { server.close() })
   beforeEach(() => {
-    for (const k of ['OPEN_WALNUT_API_URL', 'WALNUT_AGENT_SOCKET', 'WALNUT_SESSION_ID', 'WALNUT_TEXT_CHECK']) savedEnv[k] = process.env[k]
+    for (const k of ['OPEN_WALNUT_API_URL', 'WALNUT_AGENT_SOCKET', 'WALNUT_SESSION_ID']) savedEnv[k] = process.env[k]
     process.env.OPEN_WALNUT_API_URL = `http://127.0.0.1:${(server.address() as net.AddressInfo).port}`
     delete process.env.WALNUT_AGENT_SOCKET
     delete process.env.WALNUT_SESSION_ID
-    delete process.env.WALNUT_TEXT_CHECK
     hits.length = 0
     logs = []
     errors = []
@@ -323,7 +321,6 @@ describe('the hub CLI (src/commands/tools.ts)', () => {
       [['call', 'search', '--nope', 'x'], 'usage_error', 1],
       [['call', 'no_such_op', '{}'], 'unknown_op', 1],
       [['call', 'no_such_op', '--q', 'x'], 'unknown_op', 1],
-      [['call', 'task_create', '{"title":"tea .99"}'], 'shell_cut_text', 2],
     ]
     for (const [argv, code, exit] of cases) {
       for (const json of [false, true]) {

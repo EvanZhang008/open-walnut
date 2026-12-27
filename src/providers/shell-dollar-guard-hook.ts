@@ -6,9 +6,8 @@
  * Why (2026-10-30): a lead passed its reply to `walnut tools call` with the JSON in
  * double quotes, and the shell expanded "$14" and "$52" as positional parameters, so
  * Main read "$14.99" as ".99" (zsh) and bash would have made it "4.99" ("$1" then "4").
- * Nothing reported it. The CLI also checks the text it parsed
- * (tool-args-source.ts strippedShellText), but only zsh leaves a shape it can see;
- * the command the session typed is the one place every shell's damage is still visible.
+ * Nothing reported it. The command the session typed is the one place the damage is
+ * certain: in the text that arrives, ".99" may be a cut price or a ratio.
  *
  * It reads only that command, and only one that runs `walnut` (a path such as
  * `open-walnut/` or a tool such as `walnut-dev` is not that); a `${1}` the session

@@ -288,8 +288,6 @@ async function runToolsCommand(argv: string[], globals: GlobalOptions): Promise<
       if (code !== null) { process.exitCode = code; return }
     }
 
-    // Typed on the command line (flags or inline JSON), where the shell may have cut a "$" amount.
-    let typedArgs = true
     // How the arguments arrived, for the session's chat card (recordSessionOpCall).
     let argForm: 'inline' | 'file' | 'stdin' | 'flags' | 'none' = 'flags'
     let argPath: string | undefined
@@ -318,7 +316,6 @@ async function runToolsCommand(argv: string[], globals: GlobalOptions): Promise<
         return
       }
       let rawJson = ''
-      typedArgs = source.kind === 'inline'
       argForm = source.kind
       if (source.kind === 'file') argPath = source.path
       if (source.kind === 'inline') rawJson = source.json
@@ -344,15 +341,6 @@ async function runToolsCommand(argv: string[], globals: GlobalOptions): Promise<
         return
       }
       parsed = args.args
-    }
-    // A "$14.99" the shell already turned into ".99" on the command line (flags or inline JSON): refused, nothing sent.
-    if (typedArgs) {
-      const { strippedShellText, strippedShellTextMessage } = await import('../providers/tool-args-source.js')
-      const cut = process.env.WALNUT_TEXT_CHECK === '0' ? null : strippedShellText(parsed)
-      if (cut) {
-        fail('shell_cut_text', strippedShellTextMessage(cut), 2)
-        return
-      }
     }
     // The call's id (src/lib/op-call-id.ts): a resend runs it at most once, and op_result reads
     // what it did when its answer is lost. A caller re-running a lost call passes "_call_id".

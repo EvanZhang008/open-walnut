@@ -46,8 +46,7 @@ import { MISPLACED_MESSAGE_RULE } from './misplaced-message.js'
  * "pay or not" to its lead and completed, so no task was left to pay once the user answered (the user: it was still waiting on him);
  * the done line now says a look that turned into work changes the goal, and what done means.
  * 2026-12-09 (the CEO's reflection): a task told him a phone feature was live while its switch was off in his
- * config, so he never saw it; the bug line now says a flagged feature counts only when the flag is on for him
- * (experimental-claims.ts refuses a result that names a flag off in his config unless not_done says so).
+ * config, so he never saw it; the bug line now says a flagged feature counts only when the flag is on for him.
  * 2026-11-17: with approvals off a VP signed the user up for a colleague's office hour in his name; the
  * bullet of the user's decisions now carries USERS_OWN_YES_RULE (approval-kinds.ts).
  * 2026-11-20, the user, of a report thread: "make sure u have all the necesary info, like link i cna just

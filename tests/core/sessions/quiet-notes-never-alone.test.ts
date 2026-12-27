@@ -471,8 +471,8 @@ describe('Walnut\'s own wake=false sends are marked its own', () => {
         expect(isPersonSource(value), `${rel}: source '${value}' is a person's: the note would not be Walnut's own`).toBe(false);
       }
     }
-    // Today's: the follow-up answer's two notes and the title-topic notice.
-    expect(found.sort()).toEqual(['src/core/org/follow-up-answer.ts', 'src/core/org/follow-up-answer.ts', 'src/core/sessions/title-topic-notice.ts']);
+    // Today's: the follow-up answer's two notes.
+    expect(found.sort()).toEqual(['src/core/org/follow-up-answer.ts', 'src/core/org/follow-up-answer.ts']);
   });
 });
 

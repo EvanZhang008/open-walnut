@@ -32,7 +32,7 @@ export const CHECK_CALL_REFUSED_OP = 'trigger_check_call_refused'
  * Pinned against both clients' sources (tests/core/routines/check-call-refused-clients.test.ts).
  */
 export const CLIENT_REFUSAL_CODES: ReadonlySet<string> = new Set([
-  'usage_error', 'unknown_op', 'args_file', 'invalid_json', 'shell_cut_text', 'invalid_call_id',
+  'usage_error', 'unknown_op', 'args_file', 'invalid_json', 'invalid_call_id',
 ])
 
 /**
