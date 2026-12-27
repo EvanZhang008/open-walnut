@@ -253,7 +253,7 @@ async function deliver(sid: string, host: string, o: DeliverOpts): Promise<void>
   const kick = o.kick || goesNow || !!waiting.get(sid)?.kick
   if (taken.lines.length === 0 && !kick) { void settle(sid); return }
   // The rows remember it across a restart of this server between the person's words and their way there.
-  const spoke = spokenStop(sid) ?? taken.lines.findLast((m) => m.endsStop)?.endsStop
+  const spoke = spokenStop(sid) ?? taken.lines.filter((m) => m.endsStop).pop()?.endsStop
   const payload: Record<string, unknown> = {
     ...(o.body ?? { sessionId: sid, message: '' }),
     sessionId: sid,
