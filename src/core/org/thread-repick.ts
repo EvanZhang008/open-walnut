@@ -11,7 +11,7 @@
 import { optionNamedBy } from '../ask-options.js';
 import { cardAnswerReadings } from '../user-status.js';
 import { personsReply } from './thread-answer-facts.js';
-import { answeredAsk, answersAsk } from './same-question.js';
+import { answeredAsk, isAnswerToAsk } from './same-question.js';
 import type { AskChoice } from './thread-ask-choices.js';
 import type { OnQuestion } from './thread-message-types.js';
 import type { ThreadReply } from './thread-requests.js';
@@ -72,7 +72,7 @@ export const pickedAlone = (m: Pressed, labels: readonly string[], ask: string |
  * question waits on (thread-goes-on.test.ts). THE one test of it. Pure.
  */
 export const answersPlace = (m: Pick<Said, 'answers' | 'took' | 'onQuestion' | 'delivery'>, place: { id: string }): boolean =>
-  answersAsk(m, place.id) && (!!m.answers || !!m.onQuestion?.named);
+  isAnswerToAsk(m, place.id) && (!!m.answers || !!m.onQuestion?.named);
 
 /** His words as a choice's label reads: case, spaces and the end's punctuation aside. A question mark stays: "Oak?" asks back. */
 const plainWords = (s: string): string => s.normalize('NFKC').replace(/\s+/g, ' ').trim().toLowerCase().replace(/[\s.!,;:\u3002\u3001\u2026~]+$/u, '');

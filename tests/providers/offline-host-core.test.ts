@@ -890,9 +890,11 @@ describe('offline host: the source twin runs the factories from their text', () 
     expect(start).toBeGreaterThan(0)
     expect(end).toBeGreaterThan(start)
     const body = source.slice(start, end).replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:'"`\\])\/\/.*$/gm, '$1')
-    const read = [...imported].filter((name) => new RegExp(`(?<![\\w.$])${name}(?![\\w$])`).test(body)).sort()
+    // A property of that name (`x.name`) is no read of it; a spread (`...name(x)`) is one.
+    const read = [...imported].filter((name) => new RegExp(`(?<![\\w$]|(?<!\\.\\.)\\.)${name}(?![\\w$])`).test(body)).sort()
     // Read before this guard (2026-12-20), each on a path the rebuild above does not take: a new name
-    // fails here; pass it through deps instead (as hostActs is).
-    expect(read).toEqual(['CLOSE_OPS', 'boxOfWire', 'bulkWithout', 'closesOfCall', 'createHash', 'createTriggerWatches', 'noteProtection', 'readAsExecutor'])
+    // fails here; pass it through deps instead (as hostActs is). followUpWire took the place of boxOfWire
+    // and boxWire in the one line that reads it (deliverHuman's thread).
+    expect(read).toEqual(['CLOSE_OPS', 'bulkWithout', 'closesOfCall', 'createHash', 'createTriggerWatches', 'followUpWire', 'noteProtection', 'readAsExecutor'])
   })
 })

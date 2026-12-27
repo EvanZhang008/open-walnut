@@ -86,7 +86,7 @@ export function answeredAsk(m: Pick<WithAsks, 'answers' | 'onQuestion' | 'took'>
   return m.answers?.ask_id ?? (on ? (on.thanks ? undefined : on.askId) : m.took?.askId);
 }
 /** His words `m` stand as an answer to the question `id`: not one the card had replaced by then, nor one he took back. THE one test of it. Pure. */
-export const answersAsk = (m: Pick<WithAsks, 'answers' | 'onQuestion' | 'took'> & { delivery?: { withdrawn?: true } }, id: string): boolean => answeredAsk(m) === id && !m.answers?.stale && !m.delivery?.withdrawn;
+export const isAnswerToAsk = (m: Pick<WithAsks, 'answers' | 'onQuestion' | 'took'> & { delivery?: { withdrawn?: true } }, id: string): boolean => answeredAsk(m) === id && !m.answers?.stale && !m.delivery?.withdrawn;
 /** The send of `m` named the question it answers, and that is another than `id`. Pure. */
 export const namesAnother = (m: Pick<WithAsks, 'onQuestion'>, id: string): boolean => !!m.onQuestion?.named && m.onQuestion.askId !== id;
 /**
