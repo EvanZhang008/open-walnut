@@ -248,6 +248,20 @@ export async function movePointer(taskId: string, from: DecisionPointer, to: Dec
   return moved.changed;
 }
 
+/**
+ * The question of a task's report ends by his answer on another card, or is asked again as it was once he takes that answer
+ * back (sessions/decision-twins.ts): `next` of the report as it stands under the task's lock, null when it has no such question
+ * by now. True when it was written.
+ */
+export async function changeReportAsk(taskId: string, next: (r: StatusReport) => StatusReport | null): Promise<boolean> {
+  const [{ updateTaskRaw }, { withTakenCarried }] = await Promise.all([import('../task-manager.js'), import('../org/ask-taken-report.js')]);
+  const { changed } = await updateTaskRaw(taskId, (cur) => {
+    const r = cur.status_report, report = r && cur.phase !== 'COMPLETE' && cur.status !== 'done' ? next(r) : null;
+    return report ? { status_report: withTakenCarried(report, r) } : null;
+  }, { emitEvent: true, source: 'status-report' });
+  return changed;
+}
+
 /** A report whose ask a call set (this file), not a person and not a turn end's own words: the card its door read. Pure. */
 export function reportIsDoorCard(r: StatusReport | null | undefined): r is StatusReport & { ask: string } {
   return !!r && r.state === 'needs' && !!r.ask?.trim() && (r.ask_by_self === true || (!!r.by && r.by !== 'human'));
@@ -304,6 +318,8 @@ async function saveTaskReport(
     if (!bound) throw new ReportChangeError(await unboundReason(task, parsed.same_as, all), 'same_ask', 409);
     parsed = bound;
   }
+  // One a card of a task above or below asks him already, word for word, waits behind that card (decision-twins.ts).
+  else if (by === 'self') parsed = await (await import('./decision-twins.js')).pointedAtTwin(task, parsed, await (await import('../task-manager.js')).taskStoreSnapshot(), raw as Record<string, unknown>);
   // The writer's session comes from the resolved caller only, never from the request body.
   const { session_id: _fromBody, ...rest } = parsed;
   const sid = known?.sessionId?.trim();

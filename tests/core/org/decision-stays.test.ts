@@ -209,12 +209,18 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
     it('his own words on one end it on both, and asked again after that it waits again', async () => {
       await put([asking(ID, 1), asking(TWO, 2)])
       await node({ state: 'answered', done: true, reply: 'The bin is painted.' }, TWO)
-      await write('What does larch cost?', {}, ID)
+      await write('Larch, if it is the cheaper one.', {}, ID)
       expect((await waits(TWO)).decide).toBe(0)
       await node({ state: 'answered', reply: 'Larch costs half of oak.' }, ID)
       await ask(Q, TWO)
       expect(await waits(TWO)).toMatchObject(WAITS)
       await node({ state: 'answered', done: true, reply: 'The path is swept.' }, TWO)
+      expect(await waits(TWO)).toMatchObject(WAITS)
+    })
+
+    it('his question back on one ends nothing on the other (2026-12-27)', async () => {
+      await put([asking(ID, 1), asking(TWO, 2)])
+      await write('What does larch cost?', {}, ID)
       expect(await waits(TWO)).toMatchObject(WAITS)
     })
 

@@ -46,8 +46,10 @@
  */
 import { log } from '../../logging/index.js';
 import { ambientStandIn } from '../sessions/stand-in-client.js';
+import { owesHim, whyThere } from './answered-there.js';
 import { repliedSinceAsk } from './ask-threads.js';
 import { askTakenOf } from './ask-taken-report.js';
+import { asksBack } from './his-answers.js';
 import { hisOwnMessage } from './thread-answer-facts.js';
 import { askPlaceOn, decisionKey, sameKey, waitingOn, type DecisionKey } from './thread-merge-way.js';
 import type { FileMessageInput, FileMessageResult, OrgThread, ThreadMessage, ThreadsFile } from './threads-model.js';
@@ -114,12 +116,17 @@ export function answeredOn(before: OrgThread, after: OrgThread): DecisionKey[] {
   return out;
 }
 
+/** The question `r`, settled by his message `m` on the card `on`, with why it is over (answered-there.ts). */
+const withWhy = (r: ThreadReply, m: ThreadMessage, on: OrgThread): ThreadReply => ({
+  ...r, acted: { ...r.acted!, there: { thread: on.id } }, voidWhy: whyThere({ thread: on.id, title: on.title, said: { ask: r.ask ?? '', decision: '', certain: false, ...(r.acted!.pick ? { pick: r.acted!.pick.label } : {}), chose: m.text, at: m.at } }),
+});
+
 /** `next` with each question that waited on it as `t`, and that `its` says is the decision he answered, answered by his message `m`. */
-function withQuestionsAnswered(t: OrgThread, next: OrgThread, its: (k: DecisionKey | undefined) => boolean, m: ThreadMessage): OrgThread {
+function withQuestionsAnswered(t: OrgThread, next: OrgThread, its: (k: DecisionKey | undefined) => boolean, m: ThreadMessage, on: OrgThread): OrgThread {
   // The card's own question may be the task's by the owner it names (waitingOn), under an id of its own.
   const own = t.state === 'needs' && needsKeys(t).some(its);
   const asks = (r: ThreadReply): boolean => askStands(r, t) && ((own && !r.undecided && (!r.askId || r.askId === t.askId)) || (!r.askIdAlike && !(askIdByWords(t) && r.askId === t.askId) && its(decisionKey('askId', r.askId))));
-  return withReplies(next, (r) => (asks(r) ? settledBy(r, m) : r));
+  return withReplies(next, (r) => (asks(r) ? withWhy(settledBy(r, m), m, on) : r));
 }
 
 const answers = (keys: readonly DecisionKey[], key: DecisionKey | undefined): boolean => keys.some((k) => sameKey(k, key));
@@ -136,7 +143,7 @@ export function settleSameDecision(file: ThreadsFile, before: OrgThread | undefi
   let place: OrgThread['reportAsk'];
   let changed = false;
   const threads = file.threads.map((t) => {
-    if (t.id === after.id || t.closed || t.movedTo || itemCard(t)) return t;
+    if (t.id === after.id || t.closed || t.movedTo || itemCard(t) || owesHim(t)) return t;
     let next = t;
     const its = (k: DecisionKey | undefined): boolean => answers(keys, k) || answers(needsOnly, k);
     if (t.state === 'needs' && needsKeys(t).some(its)) {
@@ -144,7 +151,7 @@ export function settleSameDecision(file: ThreadsFile, before: OrgThread | undefi
       next = { ...rest, state: 'working', updatedAt: at };
     }
     // The question itself, in needs or left open there by a plain reply (undecided.ts): his answer is its answer too.
-    if (m) next = withQuestionsAnswered(t, next, its, m);
+    if (m) next = withQuestionsAnswered(t, next, its, m, after);
     if (placeAsks(t) && answers(keys, decisionKey('report', t.reportAsk!.id))) {
       // The place goes as the place rule takes one off (no clock moves: nothing he reads changed there).
       place = t.reportAsk;
@@ -181,7 +188,8 @@ export function hisAnswerSettles(input: Pick<FileMessageInput, 'writer'>, r: Pic
  * the settle never refuses the write of his message: his message is stored as filed, the failure logged.
  */
 export function fileAfterHisMessage(input: Pick<FileMessageInput, 'writer' | 'at'>, r: FileMessageResult, was: OrgThread | undefined, standing?: StandingAsk | null): ThreadsFile {
-  if (!hisAnswerSettles(input, r)) return r.file;
+  // He asked back: that answers no other card.
+  if (!hisAnswerSettles(input, r) || asksBack(r.message.text, was?.options?.find((o) => o.label.trim() === r.message.text.trim())?.label)) return r.file;
   try {
     return settleSameDecision(r.file, was, r.thread, input.at, answersStanding(standing, r.message), r.message);
   } catch (err) {

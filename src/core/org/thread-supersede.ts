@@ -29,7 +29,7 @@ import { asksDecision } from './undecided.js';
 import { threadWords } from './ask-alike.js';
 import { askStands, validReplies, type RequestThread } from './thread-requests.js';
 import { wasAsked } from './thread-requests-replies.js';
-import { ASK_OVER, oneDecision } from '../ask-decision.js';
+import { ASK_OVER, askedOnCard, oneDecision } from '../ask-decision.js';
 import type { HeldKind } from './held-marks.js';
 import { endItem, itemKey } from './held-over.js';
 import { answerFirstWords, endedUnanswered } from './thread-return.js';
@@ -256,7 +256,7 @@ export async function namedElsewhere(nodeTaskId: string, by: ThreadWriter, super
  * nothing on it is his any more (`stays`: something the caller knows of is); else open, and where it stands is
  * the one status rule's to say (thread-status5.ts). Pure.
  */
-function askElsewhere(t: OrgThread, now: string, by: ThreadWriter, at: string, stays: boolean): OrgThread {
+function askElsewhere(t: OrgThread, now: string, by: ThreadWriter, at: string, stays: boolean, title?: string): OrgThread {
   const ended = <T extends { replies?: unknown }>(head: T): T => {
     const replies = validReplies(head.replies);
     const stands = (r: (typeof replies)[number]) => askStands(r, t as unknown as RequestThread);
@@ -266,8 +266,11 @@ function askElsewhere(t: OrgThread, now: string, by: ThreadWriter, at: string, s
   const open: OrgThread = { ...rest, state: t.state === 'needs' ? 'answered' : t.state, updatedAt: at, messages: t.messages.map(ended), ...(t.opener ? { opener: ended(t.opener) } : {}) };
   if (stays || holdsForHim(open as unknown as Status5Thread, Date.parse(at))) return open;
   const { snoozed: _s, ...over } = open;
-  return { ...over, closed: { how: 'dropped', at, by, why: ASK_OVER.elsewhere, told: true } };
+  return { ...over, closed: { how: 'dropped', at, by, why: title ? askedOnCard(title) : ASK_OVER.elsewhere, told: true } };
 }
+
+/** The title of the card `id`, when it is one of these. */
+const titleOf = (file: ThreadsFile, id: string): string | undefined => file.threads.find((t) => t.id === id)?.title;
 
 /** What became of a card named in `supersedes`: closed, open with what is still his on it, or not one that waits on him. */
 type Replaced = { file: ThreadsFile; out: 'closed' | 'aside' | 'gone'; changed?: { kind: 'updated'; threadId: string } };
@@ -286,7 +289,7 @@ export function setAsideNamed(file: ThreadsFile, id: string, now: string, by: Th
   const why = namedHeldWhy(t, writerTask(by) ?? '', Date.parse(at));
   if (why) return { file, out: 'held', why };
   if (!asksDecision(t)) return { file, out: 'gone' };
-  return replaced(file, askElsewhere(t, now, by, at, heldWhy(t, Date.parse(at)) === 'watch'));
+  return replaced(file, askElsewhere(t, now, by, at, heldWhy(t, Date.parse(at)) === 'watch', titleOf(file, now)));
 }
 
 /**
@@ -362,5 +365,5 @@ export function closeReplaced(file: ThreadsFile, id: string, now: string, by: Th
   if (!t || t.closed || t.movedTo || !asksDecision(t)) return { file, out: 'gone' };
   const without = { ...t };
   for (const kind of over) if (without[kind]) Object.assign(without, { [kind]: { ...without[kind], done: true } });
-  return replaced(file, askElsewhere(without, now, by, at, heldWhy(t, Date.parse(at), over) !== null));
+  return replaced(file, askElsewhere(without, now, by, at, heldWhy(t, Date.parse(at), over) !== null, titleOf(file, now)));
 }

@@ -21,8 +21,8 @@
  * from a leader's view instead (POST /api/v1/tasks/<leader>/threads with `ask_id`). What must stay askable is walked last.
  *
  * Each row is two tests: the walk, which must pass (the first ask waits on him, his pick is on the
- * record), and the rule. A rule that does not hold yet (2a, 6) is `it.fails`: only its own assertion may
- * fail, never the walk. The fix turns each into a plain `it`.
+ * record), and the rule. A rule that does not hold yet (6) is `it.fails`: only its own assertion may
+ * fail, never the walk. The fix turns each into a plain `it`. What his answer ends beyond row 2a is in answered-decision-twins.test.ts.
  *
  * What's real: server, task store, threads store, routes, the socket, the switches. Mocked: constants
  * and the Claude CLI (no turn runs). Invented garden data.
@@ -216,7 +216,7 @@ describe('row 2a: two cards of one task ask it and he answers one', () => {
     expect(asksHim(await cardOf(shed, other))).toBe(true)
     await pick(shed, first, D.picks[0])
   })
-  it.fails('the other card waits on him no more', async () => {
+  it('the other card waits on him no more', async () => {
     expect(asksHim(await cardOf(shed, other))).toBe(false)
   })
 })

@@ -122,6 +122,8 @@ describe('every door that hands him a card reads it', () => {
       'core/turn-said.ts': 'the question his report asked already, kept as it was read then beside a report that asks nothing',
       'core/action-needed.ts': 'the status he reads, derived from an action item',
       'core/org/thread-message-numbers.ts': 'only read: the task\'s question on the card a merge keeps, while the other\'s first post is filed there',
+      'core/org/answered-twins.ts': 'only read: the task\'s question a card shows, compared with what he answered elsewhere',
+      'core/sessions/decision-twins.ts': 'only read: a report compared with what he answered; and a report\'s question asked again as it was, once he took his answer back: read when it was first written',
       'core/org/thread-merge-way.ts': 'a merge carries a needs already read at its own door onto the card that stays',
     }
     const writers = all.filter(({ s }) => s.split('\n').some((l) => /\bstate: 'needs'(?: as const)?[,}]/.test(l) && !/^\s*(?:\/\/|\*)/.test(l))).map((a) => a.f).sort()

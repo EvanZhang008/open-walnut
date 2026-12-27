@@ -51,7 +51,7 @@ export interface AskMemory {
 }
 
 /** How a question to him ended: why, by whom (a task that said so with close_why; none: Walnut's own reading), and when. */
-export interface AskOver { why: string; by?: string; at: string }
+export interface AskOver { why: string; by?: string; at: string; /** He answered it on that card (sessions/decision-twins.ts), with words of that time. */ there?: { thread: string; task?: string; at: string } }
 /** The words a card closed for each of these says after who closed it. */
 export const ASK_OVER = {
   card: 'You answered it on this card.',
@@ -62,6 +62,8 @@ export const ASK_OVER = {
   elsewhere: 'It is asked on another card now.',
   unasked: 'The task no longer asks it, and gave no reason.',
 } as const;
+/** ASK_OVER.elsewhere where the card that asks it now is known, by its title, and that card's task when it is another one. */
+export const askedOnCard = (card: string, task?: string): string => `It is asked on "${card.replace(/\s+/g, ' ').trim().slice(0, 80)}"${task ? ` of "${task.replace(/\s+/g, ' ').trim().slice(0, 80)}"` : ''} now.`;
 
 
 /** The decision on a task's shown status (UserStatus.decision). */

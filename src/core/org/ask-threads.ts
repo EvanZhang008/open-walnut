@@ -35,7 +35,7 @@ import type { OrgThread, ThreadsFile } from './threads-model.js';
 import { experimentCache } from '../experimental-cache.js';
 import { reportDecision } from '../ask-decision.js';
 import type { StatusReport, UserStatus } from '../user-status.js';
-import { ASK_OVER, type AskOver } from '../ask-decision.js';
+import { ASK_OVER, askedOnCard, type AskOver } from '../ask-decision.js';
 import type { ThreadWriter } from './thread-message-types.js';
 import { log } from '../../logging/index.js';
 import { askThreadsNow, holdsAskThreads, keepsThreads, setAskThreads, type ThreadKeeper } from './keeps-threads.js';
@@ -79,13 +79,13 @@ export function askThreadsServed<T extends Pick<OrgThread, 'askThread'>>(task: T
  * read by the session). Undefined: the experiment off, or a task that holds no ask threads, so the
  * place rule runs as before (thread-report-ask.ts placeOnThreads).
  */
-export interface AskScope { markedOnly: boolean; reportAt?: string; /** The decision the report asked last, and how it ended (open-ask-kept.ts). */ over?: { id: string } & AskOver }
+export interface AskScope { markedOnly: boolean; reportAt?: string; /** The decision the report asked last, and how it ended (open-ask-kept.ts). */ over?: { id: string; /** The card of the task that asks it now. */ card?: string } & AskOver }
 
 export function askScopeOf(task: ThreadKeeper | null | undefined, report?: StatusReport | null, on = askThreadsNow()): AskScope | undefined {
   if (!on || !holdsAskThreads(task, on)) return undefined;
   // One a card of its own took off the report is asked there (ask-taken-report.ts, which this file cannot import: a cycle).
-  const taken = (report as { ask_taken?: { ask?: { ask_id?: string } } } | null | undefined)?.ask_taken?.ask?.ask_id;
-  const { id, over } = report?.last_ask?.over ? report.last_ask : { id: taken, over: taken ? { why: ASK_OVER.elsewhere, at: report!.at } : undefined };
+  const { ask: at, thread: card } = (report as { ask_taken?: { thread?: string; ask?: { ask_id?: string } } } | null | undefined)?.ask_taken ?? {}, taken = at?.ask_id;
+  const { id, over } = report?.last_ask?.over ? report.last_ask : { id: taken, over: taken ? { why: ASK_OVER.elsewhere, at: report!.at, ...(card ? { card } : {}) } : undefined };
   return { markedOnly: !keepsThreads(task), ...(report?.at ? { reportAt: report.at } : {}), ...(id && over ? { over: { id, ...over } } : {}) };
 }
 
@@ -120,7 +120,9 @@ function endedAskThread(t: OrgThread, reportAt: string | undefined): boolean {
 export function closeEndedAskThreads(file: ThreadsFile, { reportAt, over }: Pick<AskScope, 'reportAt' | 'over'>, left: string, at: string): ThreadsFile {
   const closedAs = (t: OrgThread) => {
     const its = over?.id === t.askThread!.id ? over : undefined;
-    return { ...t, updatedAt: at, by: (its?.by ?? 'agent') as ThreadWriter, closed: { how: 'dropped' as const, at, by: (its?.by ?? 'agent') as ThreadWriter, why: its?.why ?? left, told: true } };
+    // The card that asks it now, by its title.
+    const holder = its?.card && its.card !== t.id && its.why === ASK_OVER.elsewhere ? file.threads.find((x) => x.id === its.card) : undefined;
+    return { ...t, updatedAt: at, by: (its?.by ?? 'agent') as ThreadWriter, closed: { how: 'dropped' as const, at, by: (its?.by ?? 'agent') as ThreadWriter, why: holder ? askedOnCard(holder.title) : its?.why ?? left, told: true } };
   };
   if (!file.threads.some((t) => endedAskThread(t, reportAt))) return file;
   return {
@@ -129,9 +131,9 @@ export function closeEndedAskThreads(file: ThreadsFile, { reportAt, over }: Pick
   };
 }
 
-/** `scope`, its question `id` asked on another card now. Pure. */
-export const askedElsewhere = (scope: AskScope | undefined, id: string | undefined, at: string): AskScope | undefined =>
-  scope && id ? { ...scope, over: { id, why: ASK_OVER.elsewhere, at } } : scope;
+/** `scope`, its question `id` asked on another card now (`card`). Pure. */
+export const askedElsewhere = (scope: AskScope | undefined, id: string | undefined, at: string, card?: string): AskScope | undefined =>
+  scope && id ? { ...scope, over: { id, why: ASK_OVER.elsewhere, at, ...(card ? { card } : {}) } } : scope;
 
 /** What askPlacesOf reads of the task: who it is, and when its report (its ask) was written. */
 type PlacedTask = ThreadKeeper & { status_report?: { at?: string } | null; user_status?: { at?: string } | null };

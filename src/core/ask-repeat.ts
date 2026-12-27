@@ -107,7 +107,7 @@ import { THREAD_ID_RE, ThreadError, threadIdNow, type OrgThread, type ThreadWrit
 import { sameDecisionExactly, threadWords } from './org/ask-alike.js';
 import { writerTask } from './org/thread-named-verdict.js';
 import { choiceShapes } from './org/ask-card.js';
-import { answeredAsksOn, asksAnew, asksBack, askingNow, type Asking } from './org/his-answers.js';
+import { answeredAsksOn, asksAnew, asksBack, askingNow, hisChoice, type Asking } from './org/his-answers.js';
 import { ASK_ANSWER_HOLD_MS, SAME_ASK_REASON_MIN, SameAskError, askKey, askWords, outletVerb, askByIds, readsPlace, sameAskReasonOf, sameAskText, taskNamed, type AnswerDecision, type AskOutlet, type TreeAsk } from './same-ask.js';
 import type { StatusReport } from './user-status.js';
 import { sameTaskArea } from './router/same-area.js';
@@ -300,7 +300,7 @@ export function repeatLine(r: Repeat & { inTree?: true }, nodeTitle: string, tol
       + `${sure ? '' : `Read it first (${a.threadId ? 'thread' : 'task'}_get). `}If yours is that decision, do not ask it again: his answer there is yours too. Ask that task for it (task_send: it owes you a reply once he answers) and wait on that. `
       + 'If yours is another decision, ask it and say how it differs.';
   }
-  return `The user ${sure ? 'already answered this' : 'answered what looks like this decision'} ${byIds || `on the card "${clip(a.title, 60)}" of ${clip(nodeTitle, 40)} (${a.node})`} at ${a.at.slice(5, 16).replace('T', ' ')} UTC${told ? `: asked "${clip(a.ask, LINE_ASK_MAX)}", he chose "${clip(a.chose, 80)}"` : ` (${readsPlace(placeOf(a, ''))} reads it)`}. `
+  return `The user ${sure ? 'already answered this' : 'answered what looks like this decision'} ${byIds || `on the card "${clip(a.title, 60)}" of ${clip(nodeTitle, 40)} (${a.node})`} at ${a.at.slice(5, 16).replace('T', ' ')} UTC${told ? `: asked "${clip(a.ask, LINE_ASK_MAX)}", he chose "${clip(hisChoice(a), 80)}"` : ` (${readsPlace(placeOf(a, ''))} reads it)`}. `
     + `${sure ? '' : 'Read that card first (thread_get). '}If yours is that decision, do not ask it again: act on his choice, only for what that card asked. `
     + 'If yours is another step, a later occurrence of it, or one needing his own yes (outward, in his name, spending, credentials, permissions, deleting data, no undo), ask it and say how it differs.';
 }

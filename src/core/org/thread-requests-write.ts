@@ -50,6 +50,7 @@ import type { ThreadWriter } from './thread-message-types.js';
 import { fileCarried, fileReplies, fileSummary, wasAsked, type AskedBy } from './thread-requests-replies.js';
 import { settleReport } from './report-said.js';
 import { endDecided, keepMoved, keepUndecided, type PointsThere } from './undecided-write.js';
+import { wasAnsweredThere, type TwinsEnd } from './answered-there.js';
 import { wroteSinceNeeds } from './thread-return.js';
 import type { TurnWrite } from './turn-write-mark.js';
 import { saidFor, type SaidLine } from './reply-said.js';
@@ -114,6 +115,8 @@ export interface WithRequestsOpts {
   points?: PointsThere;
   /** The request is no press of his (sessions/stand-in-client.ts): what it answers here ends no other card's question. */
   standIn?: boolean;
+  /** Ends the questions he answered at another place, in this write or before it (answered-twins.ts endTwins). */
+  twins?: TwinsEnd;
 }
 
 /** `next` with its numbers, replies and acts (see the header), the marks it leaves, the places of the lines' words it refused, and the threads it put an answer of the agent's on (`answered`: what `refused` says of those that wait there takes the place of what was told before). Pure. */
@@ -238,7 +241,7 @@ export function withRequests(cur: ThreadsFile, next: ThreadsFile, o: WithRequest
   }
   if (!o.move?.back) for (const e of live) if (reshaped.has(e)) keepMoved(e, curThreads, curThreadOf, o.at, live, !!o.move?.sameDecision);
   // Last, on every write: a question he has decided, wherever it was asked, waits nowhere.
-  endDecided(live, curThreads, o.at, { points: o.points, standIn: o.standIn });
+  endDecided(live, curThreads, o.at, { points: o.points, standIn: o.standIn, twins: o.twins });
   for (const e of live) keepWords(e, curThreads, curThreadOf);
 
   // Each message's number in its thread and each reply's id, on everything the write left (a move too; a merge's closed record says where its first post went).
@@ -691,7 +694,7 @@ function fileHeldAsk(e: Edit, before: OrgThread | undefined, at: string): void {
  */
 function fileAskOver(e: Edit, before: OrgThread | undefined, over: { id: string } & AskOver, node: string, at: string): void {
   const held = before?.reportAsk;
-  if (!held?.ask || held.id !== over.id || e.t.reportAsk || e.t.closed || over.why === ASK_OVER.card || over.why === ASK_OVER.elsewhere) return;
+  if (!held?.ask || held.id !== over.id || e.t.reportAsk || e.t.closed || over.why === ASK_OVER.card || over.why === ASK_OVER.elsewhere || wasAnsweredThere(before!, { id: held.id })) return;
   const key = e.latestRead() ?? e.latest(), head = key ? e.head(key) : null;
   const text = `${held.ask}\n\n${/[\u4e00-\u9fff]/.test(held.ask) ? '\u8fd9\u4ef6\u4e8b\u4e0d\u518d\u95ee\u4f60\uff1a' : 'No longer asked: '}${over.why}`;
   if (key && head) fileCarried(head, e.round(key, FIRST_ROUND), { at, filedAt: at, kind: 'update', text, from: 'ask', by: (over.by ?? `task:${node}`) as ThreadWriter, placed: true, acted: { at, how: 'done' } });

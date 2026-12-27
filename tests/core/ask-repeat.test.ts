@@ -326,6 +326,16 @@ describe('the privacy rule, on the lookup\'s inputs', () => {
 })
 
 describe('the line', () => {
+  it('names his choice alone: the option, or what he typed without the frame a card sends it in (2026-12-27)', () => {
+    const framed = (choice: string) => `Answer to "${ASK}": ${choice}`
+    for (const [a, choice] of [[answer({ chose: framed('Leave them'), pick: 'Leave them' }), 'Leave them'], [answer({ chose: framed('Only the south row') }), 'Only the south row']] as const) {
+      const line = repeatLine({ level: 'words', answer: a }, 'Vegetable garden lead')
+      expect(line).toContain(`he chose "${choice}"`)
+      expect(line).not.toContain('Answer to')
+      console.info(`REFUSAL ${Buffer.byteLength(line)} bytes: ${line}`)
+    }
+  })
+
   it('names the card, its node, when, and his choice; one line, bytes bounded (English)', () => {
     const line = repeatLine({ level: 'words', answer: answer({ node: '5f0c2a8e-1111-4222-8333-444455556666' }) }, 'Vegetable garden lead')
     expect(line).toContain('"Tomato beds watering" of Vegetable garden lead (5f0c2a8e-1111-4222-8333-444455556666)')

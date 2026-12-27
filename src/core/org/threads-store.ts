@@ -40,6 +40,9 @@ import {
 import { recordsIn, recordsInto, recordsOut } from './thread-merged-record.js';
 import { threadsDbOnNow, useThreadsDb, writeThreadsLeftovers } from './threads-backend.js';
 import { wordsTakenBack } from './thread-take-back.js';
+import type { AnswerThere, TakenThere } from './answered-there.js';
+import { answersMoved, endsBy, endTwins, type AnswersMoved } from './answered-twins.js';
+import { takenBackThere } from './undecided-write.js';
 import { leavesUnread, namesReply, pressedReplies, type Pressed, type PressRefusal } from './thread-press-replies.js';
 import { heldReply, pressActsOn, withRequests, type NamedReply, type RequestActs } from './thread-requests-write.js';
 import { itemsRefusal, type ItemStamps } from './thread-message-fields.js';
@@ -311,6 +314,8 @@ interface WriteOpts {
    * (thread-chat-only-write.ts; every write that sets this: tests/core/org/chat-only-write-guard.test.ts).
    */
   keepsChatOnly?: true;
+  /** Decisions he answered on a card of another task (endAnsweredThere). */
+  there?: readonly AnswerThere[];
 }
 
 async function mutateThreads<R>(taskId: string, mutate: (cur: ThreadsFile) => { file: ThreadsFile; out: R }, opts: WriteOpts = {}): Promise<R> {
@@ -385,10 +390,13 @@ async function mutateThreads<R>(taskId: string, mutate: (cur: ThreadsFile) => { 
   // What the write did to its threads' identity, from the step's last run (told below unless the door tells it).
   let identity = null as IdentityChange | null;
   let written = null as ThreadsFile | null;
+  // His answers this write filed or took back: what else asks him the same is told of them (sessions/decision-twins.ts).
+  let answers = null as AnswersMoved | null;
   const step = (read: ThreadsFile): ThreadsFile => {
     const made = written = stepAll(read);
     if (marks) marks.moved = !onlyMarksMoved(read, made);
     identity = opts.identityTold === true ? null : identityChange(read, made);
+    answers = !requests || standIn || opts.move ? null : answersMoved(read.threads, made.threads);
     return made;
   };
   const stepAll = (read: ThreadsFile): ThreadsFile => {
@@ -413,7 +421,7 @@ async function mutateThreads<R>(taskId: string, mutate: (cur: ThreadsFile) => { 
       if (file !== made) out = freshOut(out, file);
       return file;
     }
-    const r = withRequests(read, made, { node: taskId, marks: numberMarksNow(taskId), at: reqAt, acts: opts.acts ?? null, move: opts.move ?? null, said, asked: opts.asked ?? null, over: opts.over, spoke: opts.spoke, readTo: opts.readTo, items: opts.items ?? null, turn, standIn, ...(points ? { points } : {}) });
+    const r = withRequests(read, made, { node: taskId, marks: numberMarksNow(taskId), at: reqAt, acts: opts.acts ?? null, move: opts.move ?? null, said, asked: opts.asked ?? null, over: opts.over, spoke: opts.spoke, readTo: opts.readTo, items: opts.items ?? null, turn, standIn, twins: (live, before) => endTwins(live, before, reqAt, { standIn, there: opts.there }), ...(points ? { points } : {}) });
     advanceNumberMarks(taskId, r.marks);
     saidRefused = r.refused; saidAnswered = r.answered;
     // The write's answer is the thread as stored, its numbers and replies on it. A door that needs
@@ -478,6 +486,7 @@ async function mutateThreads<R>(taskId: string, mutate: (cur: ThreadsFile) => { 
   const told = typeof opts.identityTold === 'function' ? opts.identityTold() : opts.identityTold === true;
   if (identity && !told) emit({ taskId, ...identity });
   if (opts.saidOut) toldAnew(opts.saidOut, saidAnswered, saidRefused);
+  if (answers) { const moved = answers; void import('../sessions/decision-twins.js').then((m) => m.answersMovedOn(taskId, moved)).catch(() => {}); }
   const left = keptMarks ? numberMarksNow(taskId) : null;
   if (keptMarks && left && (left.req > keptMarks.req || left.thread > keptMarks.thread)) {
     // A lost mark only ever starts higher: the next write reads the highest number its threads hold too.
@@ -544,6 +553,33 @@ export async function writeThreadsFor<R>(taskId: string, mutate: (cur: ThreadsFi
   }, { ...(marks ? { marksOnly: marks } : {}), ...(opts.keepsChatOnly ? { keepsChatOnly: true as const } : {}), ...(opts.items ? { items: opts.items } : {}), ...(opts.move ? { move: { back: true as const } } : {}), ...(opts.last ? { last: opts.last } : {}), identityTold: () => changed?.kind === 'merged' });
   if (changed) emit({ taskId, ...(changed.kind === THREADS_MARKED && (!marks || marks.moved) ? { ...changed, kind: 'updated' as const } : changed) });
   return out;
+}
+
+/** He answered `said` on a card of another task: what cards of this one ask the same waits on him no more (undecided-write.ts endDecided). Each that ended, with its question and the answer that did. */
+export async function endAnsweredThere(taskId: string, said: readonly AnswerThere[]): Promise<Array<{ id: string; ask: string; by: AnswerThere }>> {
+  const ends = (threads: readonly OrgThread[]) => threads.flatMap((t) => { const by = said.find((a) => endsBy(t, a)); return by ? [{ id: t.id, ask: endsBy(t, by)!, by }] : []; });
+  // Nearly every task around asks nothing of it: read before any write, and written only when one does.
+  const due = ends((await readThreads(taskId)).threads);
+  if (!due.length) return [];
+  await mutateThreads(taskId, (cur) => ({ file: cur, out: undefined }), { there: said, heard: false });
+  const { threads } = await readThreads(taskId), done = due.filter((d) => { const t = threads.find((x) => x.id === d.id); return !!t && !endsBy(t, d.by); });
+  if (done.length) emit({ taskId, kind: 'updated', ...(done.length === 1 ? { threadId: done[0]!.id } : {}) });
+  return done;
+}
+
+/** He took his answer on a card of another task back: what it ended here waits on him again (undecided-write.ts takenBackThere). The cards. */
+export async function reopenAnsweredThere(taskId: string, gone: readonly TakenThere[]): Promise<string[]> {
+  const at = new Date().toISOString(), now = (await readThreads(taskId)).threads;
+  if (takenBackThere(now, gone, at).every((t, i) => t === now[i])) return [];
+  let ids: string[] = [];
+  const last = (_read: ThreadsFile, made: ThreadsFile): ThreadsFile => {
+    const threads = takenBackThere(made.threads, gone, at).map((t, i) => (t === made.threads[i] ? t : { ...t, updatedAt: at }));
+    ids = threads.filter((t, i) => t !== made.threads[i]).map((t) => t.id);
+    return ids.length ? { ...made, threads } : made;
+  };
+  await mutateThreads(taskId, (cur) => ({ file: cur, out: undefined }), { last, heard: false });
+  if (ids.length) emit({ taskId, kind: 'updated', ...(ids.length === 1 ? { threadId: ids[0] } : {}) });
+  return ids;
 }
 
 /** The phone buzzed for this thread's move into needs (push/thread-push.ts). Quiet: nothing he sees changed. */

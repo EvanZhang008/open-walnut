@@ -100,8 +100,12 @@ describe('a card is judged against the decision as the report asks it', () => {
     const nets = card({ reply: 'Shall I net the strawberries this week?', options: yesNo })
     expect(ownCardAsks(TASK, [nets], compost)).toBe(false)
     expect(needsThreadOf([nets], words(compost))).toBeNull()
-    // One button more, or one fewer, or the same ones in another order: not word for word.
-    for (const options of [[...BEDS, 'North bed'], ['South bed'], [...BEDS].reverse()]) {
+    // The same ones in another order: the same decision (2026-12-27).
+    const turned = card({ options: [...BEDS].reverse().map((label) => ({ label })) })
+    expect(ownCardAsks(TASK, [turned], report)).toBe(true)
+    expect(needsThreadOf([turned], words(report))?.id).toBe(turned.id)
+    // One button more, or one fewer: not word for word.
+    for (const options of [[...BEDS, 'North bed'], ['South bed']]) {
       const other = card({ options: options.map((label) => ({ label })) })
       expect(ownCardAsks(TASK, [other], report), options.join()).toBe(false)
       expect(needsThreadOf([other], words(report)), options.join()).toBeNull()
@@ -196,6 +200,12 @@ const COMPARES: Record<string, Array<{ what: string; re: RegExp }>> = {
   ],
   'src/core/org/own-card-asks.ts': [
     { what: 'ownCardsBeside: a report known to be a card\'s decision needs no asking back, by its own words', re: /needsThreadOf\(threads, reportWords\(report, readDeclared\(report\.ask_id, undefined\)\.id\)\)/ },
+  ],
+  'src/core/org/answered-twins.ts': [
+    { what: 'asksWhatHeSaid: whether a card asks what he answered elsewhere, by the words that answer keeps of its question', re: /decisionOn\(\[t\], \{ [^\n]*ask: said\.ask, options: \[\.\.\.said\.options\] \}\)/ },
+  ],
+  'src/core/sessions/decision-twins.ts': [
+    { what: 'pointedAtTwin: whether a card of a task above or below asks the report\'s question, by the report\'s own words', re: /words = reportWords\(report, report\.ask_said \? report\.ask_id : undefined\);[\s\S]*?decisionOn\(\(await readThreads\(owner\.id\)\)\.threads, words\)/ },
   ],
   'src/core/org/ask-taken.ts': [
     { what: 'a taken ask still carried by a card', re: /needsThreadOf\(threads, takenWords\(taken\)\)/ },

@@ -36,6 +36,8 @@ const WRITERS: Record<string, string> = {
   mergeThread: 'folds two records of one node into one',
   markMergedThere: 'marks the pointer a moved record left behind with the record it was merged into, in place',
   keepMergedIdsOn: 'writes the ids of records merged into a record onto that record, in place',
+  endAnsweredThere: 'ends a question on the record of the node that holds it, in place: he answered it on a card of a task above or below',
+  reopenAnsweredThere: 'puts that question back on the same record, in place: he took that answer back',
   splitThread: 'one message becomes a new record on the same node',
   splitApartOut: 'his tangent a reply line marks apart becomes a new record on the same node, its record on the card it left, in place (threads_apart_own_card)',
   moveThread: 'under threads_pop_up the record leaves the old node whole (relocateThreadOut)',

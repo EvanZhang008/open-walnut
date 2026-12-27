@@ -18,6 +18,7 @@
  * (`answers`) or keeps what it took off the card (`took`), as it was read until then. Pure.
  */
 import type { DecisionWords } from '../ask-decision.js';
+import { cardAnswerWordsOn } from '../user-status.js';
 import { decisionsAsked, sameDecisionExactly, threadWords } from './ask-alike.js';
 import { certainAskId, holdsDecisionId, holdsDecisionIdCertainly, marksAskId, replyAsksDecision, wordsOnlyAskId } from './ask-id-words.js';
 import { decisionNamedIn, decisionReply, hisOwnMessage } from './thread-answer-facts.js';
@@ -42,6 +43,9 @@ export interface AnsweredAsk {
   chose: string;
   at: string;
 }
+
+/** What he chose, and nothing else: the choice he picked, or his own words, without the frame a card's answer is sent in (`Answer to "<question>": <words>`). Pure. */
+export const hisChoice = (a: Pick<AnsweredAsk, 'ask' | 'pick' | 'chose'>): string => a.pick ?? cardAnswerWordsOn(a.chose, [a.ask]);
 
 const QUESTION_BACK = /[?\uff1f]\s*$/;
 /** Words of his that end as a question (either width of the mark), more than the choice he pressed: he asked back. Pure. */

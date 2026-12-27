@@ -47,4 +47,12 @@ describe('a decision line and the task\'s own open ask', () => {
     expect(sameDecisionExactly({ ask: 'Which day should the apple trees be pruned?' }, { ask: 'Which day should the hedge be trimmed?' })).toBe(false)
     expect(cardDecision(thread(HEDGE.thread), { ...HEDGE, ask: 'Which day should the apple trees be pruned?' }, report())).toEqual({ id: 'ask-a991e001', how: 'certain' })
   })
+
+  it('the choices in another order are the same decision; one more, one fewer, or one twice is another (2026-12-27)', () => {
+    const ask = 'Which day should the apple trees be pruned?', of = (...options: string[]) => ({ ask, options })
+    expect(sameDecisionExactly(of('Monday', 'Tuesday', 'Friday'), of('friday', 'Monday', ' Tuesday'))).toBe(true)
+    expect(sameDecisionExactly(of('Monday', 'Tuesday'), of('Tuesday', 'Monday', 'Friday'))).toBe(false)
+    expect(sameDecisionExactly(of('Monday', 'Tuesday', 'Friday'), of('Tuesday', 'Monday'))).toBe(false)
+    expect(sameDecisionExactly(of('Monday', 'Tuesday', 'Tuesday'), of('Tuesday', 'Monday', 'Monday'))).toBe(false)
+  })
 })

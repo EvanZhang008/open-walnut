@@ -185,9 +185,10 @@ function notUsed(report: StatusReport, prev: StatusReport | undefined, named: st
 
 /** `report` bound to the place its same_as names; one that is no pointer leaves the ask on him, with `o.unbound` the line that says why. */
 async function boundReport(current: Task, sessionId: string, report: StatusReport, prev: StatusReport | undefined, o: { unbound?: string }): Promise<StatusReport> {
-  if (!report.same_as) return report;
-  const { bindDecisionOwnerNow, unboundReason } = await import('../decision-owner.js');
   const { taskStoreSnapshot } = await import('../task-manager.js');
+  // One a card of a task above or below asks him already, word for word, waits behind that card (decision-twins.ts).
+  if (!report.same_as) return (await import('./decision-twins.js')).pointedAtTwin(current, report, await taskStoreSnapshot());
+  const { bindDecisionOwnerNow, unboundReason } = await import('../decision-owner.js');
   const all = await taskStoreSnapshot();
   const bound = await bindDecisionOwnerNow(current, report, all);
   if (bound) return bound;
@@ -280,10 +281,10 @@ async function saveStatusAnswer(
   else if (report.decision_owner) (await import('./status-riding.js')).unrideLine(sessionId, `same-as:${taskId}`);
   // Only a task that is no Org node places its ask on a thread (status-threads.ts placesAskOnThread),
   // with ask_threads on in a thread opened for it when none takes it (org/ask-threads.ts).
-  const { askScopeOf } = await import('../org/ask-threads.js');
+  const scope = await (await import('../org/thread-report-ask.js')).askScopeNow(current, report);
   // The turn's own reply on that card is the question's text: the card asks it then, and the place finds it there (org/ask-on-reply.ts).
-  if (holdsAsk && !opts.midTurn) await (await import('../org/ask-on-reply.js')).askOnTurnReply({ taskId, sid: sessionId, report, turn: bound.since ? { since: bound.since, endedMs: turnEndOf(sessionId, rec, turnEndedMs) } : undefined, scope: askScopeOf(current, report), lines: threadFields.threads });
-  await applyThreadLines(taskId, threadFields, holdsAsk ? report : null, undefined, sessionId, askScopeOf(current, report), undefined, bound);
+  if (holdsAsk && !opts.midTurn) await (await import('../org/ask-on-reply.js')).askOnTurnReply({ taskId, sid: sessionId, report, turn: bound.since ? { since: bound.since, endedMs: turnEndOf(sessionId, rec, turnEndedMs) } : undefined, scope, lines: threadFields.threads });
+  await applyThreadLines(taskId, threadFields, holdsAsk ? report : null, undefined, sessionId, scope, undefined, bound);
   // A card line that put this decision up after askOnNeedsThread read the threads (a write past the
   // question's wait): read again now that the answer is stored, so the two meet without waiting for
   // the next status answer (org/thread-report-ask.ts askNowOnThread; review 2026-11-25).

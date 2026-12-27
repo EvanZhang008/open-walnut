@@ -18,6 +18,12 @@ const HELPER = 'src/core/org/card-pointer.ts'
 
 /** The compares that read no card, by file and line, with why. */
 const NO_READING: Record<string, string> = {
+  "src/core/sessions/decision-twins.ts: const rows = here ? (await readThreads(node)).threads : [], its = (a: Given): boolean => rows.some((t) => t.id === a.thread && isCardOfAsk(t, task.status_report?.ask_id));":
+    'the cards of the report\'s own question, against the card he answered on: no stored pointer',
+  "src/core/sessions/decision-twins.ts: const its = ended.filter((e) => e.by.thread === a.thread && e.by.said.at === a.said.at);":
+    'the cards one answer of his ended, told together: no stored pointer',
+  "src/core/sessions/decision-twins.ts: const its = (r: StatusReport | null | undefined): boolean => { const at = r?.last_ask?.over?.there; return !!at && !r!.ask && gone.some((g) => g.thread === at.thread && g.task === at.task && g.at === at.at); };":
+    'the place an ended question of the report keeps, against the answer he took back: no stored pointer',
   "src/core/sessions/report-set.ts: if (!r || !held || (held.thread ?? held.letter) !== place || (undo ? held.told_at !== toldAt : !!held.told_at)) return null;":
     'the stored pointer found again under the lock, to mark that very one as told',
   "src/core/decision-owner.ts: if (d.open && !out.some((a) => a.card === d.thread || (!!d.id && a.decision?.id === d.id))) out.push(threadAsk(owner, d));":

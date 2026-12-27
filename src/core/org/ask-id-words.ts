@@ -97,6 +97,9 @@ export function withAskId<T extends OrgThread>(t: T, id: string, how: AskIdHow):
  *  - view: a read's projection, never stored.
  */
 export const ASK_ID_WRITERS: Readonly<Record<string, { how: 'words' | 'certain' | 'carries' | 'clears' | 'view'; why: string }>> = {
+  'answered-twins.ts#placeAsks': { how: 'view', why: 'the task\'s own question a card shows, read as an ask to compare it; nothing is stored' },
+  'answered-twins.ts#endPlace': { how: 'carries', why: 'that question, kept on its card with the id its report gave it, once he answered it on another card' },
+  'core/sessions/decision-twins.ts#reportAnswered': { how: 'view', why: 'a report read as a card that asks, to compare it; nothing is stored' },
   'thread-take-back.ts#tookOf': { how: 'carries', why: 'his message keeps the id, and its mark, of the decision it ends' },
   'thread-take-back.ts#validTook': { how: 'carries', why: 'that record as read from disk' },
   'thread-take-back.ts#validOnQuestion': { how: 'carries', why: 'the question his message was filed on, as read from disk' },
@@ -142,6 +145,10 @@ export const replyAsksDecision = (r: { askId?: string; askIdAlike?: true }, id: 
  *  - other: the `askId` of something that is no card (a reply record, an answer, an approval).
  */
 export const ASK_ID_READERS: Readonly<Record<string, { how: 'own' | 'carries' | 'sentence' | 'other'; why: string }>> = {
+  'src/core/org/answered-twins.ts#endedThere': { how: 'own', why: 'the message that ends is the one the card itself asks by; decisionOn said it is the decision he answered' },
+  'src/core/org/answered-twins.ts#endPlace': { how: 'own', why: 'the message on the card that asks the very question the card shows for its report' },
+  'src/core/org/answered-there.ts#wasAnsweredThere': { how: 'own', why: 'a question of this card that already ended by his answer elsewhere, by its id or word for word' },
+  'src/core/sessions/decision-twins.ts#reportAsksAgain': { how: 'own', why: 'whether a card of the same task keeps the report\'s question: that card asks it again itself' },
   'src/core/org/thread-take-back.ts#tookOf': { how: 'own', why: 'keeps the card\'s own id on his message that ends its decision' },
   'src/core/org/thread-take-back.ts#validTook': { how: 'own', why: 'the same record as read from disk' },
   'src/core/org/thread-take-back.ts#validOnQuestion': { how: 'own', why: 'the question his message on the card was filed on, as read from disk' },

@@ -35,7 +35,7 @@ import type { AskOption, StatusReport, UserStatus } from '../user-status.js';
 import type { Task } from '../types.js';
 import { openNotWaiting, snoozedNow, type ThreadHeldAsk } from './thread-view.js';
 import { threadIdNow, type OrgThread, type ThreadReportAsk, type ThreadsFile } from './threads-model.js';
-import { ASK_OVER, isDecisionId, readDeclared, sameOwnDecision, stampSaidDecision, type DecisionWords } from '../ask-decision.js';
+import { ASK_OVER, askedOnCard, isDecisionId, readDeclared, sameOwnDecision, stampSaidDecision, type DecisionWords } from '../ask-decision.js';
 import { declaresTaskDecision, sameDecisionExactly, threadWords, type DecisionLine } from './ask-alike.js';
 import { asksHim, asksOwn, decisionOn, inNeeds, needsThreadOf, openTaskAsk, putUpByTask, reportWords } from './card-decision.js';
 import { endedUnanswered } from './thread-return.js';
@@ -281,7 +281,7 @@ export function placeOnThreads(
     && (!t.askThread || t.askThread.id === ask?.id || (!!words && t.reportAsk?.id === words.id && (openNotWaiting(t) || closedOnHisWord(t)) && !askThreadOfAnother(t, words)));
   const base = ask ? onePlace(freeClosedPlace(file, ask.id), ask.id, takes) : file;
   const pool: ThreadsFile = { ...base, threads: base.threads.filter(takes) };
-  const asked = ask && !needsThreadOf(pool.threads, taskAskWords(ask)) ? ask : null;
+  const holder = ask && needsThreadOf(pool.threads, taskAskWords(ask)), asked = ask && !holder ? ask : null;
   // Its own ask thread first, so the same decision (and the experiment turned on again) finds the same thread.
   const start = asked && !pool.threads.some((t) => t.reportAsk?.id === asked.id) ? ownAskThreadAgain(pool, asked, at) ?? pool : pool;
   let placed = placeAsk(start, ask, at, named);
@@ -297,7 +297,7 @@ export function placeOnThreads(
   }
   for (const t of placed.threads) if (!inPool.has(t.id)) threads.push(t);
   const merged = changed ? { ...file, threads } : file;
-  return closeEndedAskThreads(merged, scope, ask ? (asked ? ASK_OVER.replaced : ASK_OVER.elsewhere) : ASK_OVER.unasked, at);
+  return closeEndedAskThreads(merged, scope, ask ? (holder ? askedOnCard(holder.title) : ASK_OVER.replaced) : ASK_OVER.unasked, at);
 }
 
 /**
@@ -484,8 +484,8 @@ export async function keepAskOnThread(task: AskingTask, threads?: readonly OrgTh
     const placed = ask && !carried ? ask : null;
     const placeKey = task.status_report?.at ?? '';
     // ask_threads (ask-threads.ts): the same rule, run on the file as read, says whether anything moves.
-    const own = askScopeOf(task, task.status_report);
-    const scope = carried ? askedElsewhere(own, ask!.id, placeKey) : own;
+    const own = await askScopeNow(task, task.status_report);
+    const scope = carried ? askedElsewhere(own, ask!.id, placeKey, carried.id) : own;
     if (scope) {
       const file: ThreadsFile = { version: 1, taskId: task.id, threads: [...(await read())] };
       const next = store.askThreadsPlaced(task.id, file, placed, new Date().toISOString(), undefined, scope);
@@ -501,6 +501,13 @@ export async function keepAskOnThread(task: AskingTask, threads?: readonly OrgTh
     rethrowFrozenWrite(err);
     return false;
   }
+}
+
+/** askScopeOf, with where the question went when the report leaves it to another task's place (decision_owner): its own card says which. */
+export async function askScopeNow(task: Parameters<typeof askScopeOf>[0] & Pick<Task, 'id'>, report: StatusReport | null | undefined): Promise<AskScope | undefined> {
+  const scope = askScopeOf(task, report), ref = report?.decision_owner;
+  if (!scope || scope.over || !report?.ask_id || !ref || ref.apart) return scope;
+  return { ...scope, over: { id: report.ask_id, why: await (await import('../sessions/decision-twins.js')).askedThereNow(task.id, ref), at: report.at } };
 }
 
 /** The question a completed task asked him is moot: off its cards, the one opened for it closed with that as its reason. Never throws. */
@@ -641,7 +648,7 @@ export async function askNowOnThread(taskId: string, only?: (t: OrgThread) => bo
     const id = was.ask_id;
     // One left open keeps the id it was asked with: the card's own field is of what the card asks in needs.
     if (on.as === held && isDecisionId(id) && (!holdsDecisionId(held, id) || (!holdsDecisionIdCertainly(held, id) && sameDecisionExactly(threadWords(held), reportWords(was, id))))) await markThreadDecision(taskId, held.id, id, 'certain');
-    await store.placeTaskAsk(taskId, null, askedElsewhere(askScopeOf(task, was), was.ask_id, was.at));
+    await store.placeTaskAsk(taskId, null, askedElsewhere(askScopeOf(task, was), was.ask_id, was.at, held.id));
     // What it said under the question goes on the card with it.
     await (await import('./ask-explained.js')).explainOnCard(taskId, was);
     return true;

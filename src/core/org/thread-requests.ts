@@ -108,7 +108,7 @@ export interface ThreadReply extends ReplyItemFields {
    * many cards at once, or a release from before 2026-12-25 wrote it, and nobody can tell which any more
    * (sessions/settled-asks.ts takes only a marked one for his). An older release keeps the field unread.
    */
-  acted?: { at: string; how: ReplyAct; /** With `choice`: which one he picked (thread-picked.ts writes it). Absent: an older release settled it, by a choice or by words of his. */ pick?: Picked; /** With `reply`, on a decision: his own words answered it (thread-picked.ts). Without it he only read its words by a reply, and it waits on. */ ended?: true; by?: 'human'; word?: { at: string; text: string }; /** With `done`: a later reply says it all again, the one of this time (thread-covered.ts). */ in?: string };
+  acted?: { at: string; how: ReplyAct; /** With `choice`: which one he picked (thread-picked.ts writes it). Absent: an older release settled it, by a choice or by words of his. */ pick?: Picked; /** With `reply`, on a decision: his own words answered it (thread-picked.ts). Without it he only read its words by a reply, and it waits on. */ ended?: true; by?: 'human'; word?: { at: string; text: string }; /** With `done`: a later reply says it all again, the one of this time (thread-covered.ts). */ in?: string; /** On a decision: he answered it on that other card, of that task when it is another one (answered-there.ts). An older release keeps it unread. */ there?: { thread: string; task?: string } };
   /**
    * A decision that stands while its thread waits on nothing (askStands): his words on another request
    * moved the thread out of needs (the time of that write), but he never answered this one. Taken off by
@@ -123,7 +123,7 @@ export interface ThreadReply extends ReplyItemFields {
   undecided?: true;
   /** With `undecided`: its id was given by likeness of words (ask-id-words.ts), so it is no other card's question for certain (undecided-write.ts). */
   askIdAlike?: true;
-  /** The agent said this question is void, on a card that stays open, and this is why, in its words: said beside the question for as long as it is kept (the card's own `outdated` line goes at the agent's next words). */
+  /** Why this question is over though nothing on this card says so: he answered it on another card (answered-there.ts whyThere), or the agent said it is void, on a card that stays open, and this is why, in its words: said beside the question for as long as it is kept (the card's own `outdated` line goes at the agent's next words). */
   voidWhy?: string;
   /**
    * One reply that answers several requests of his (lines he sent in a row the node answered at once, in
@@ -379,6 +379,7 @@ function validReply(r: unknown): ThreadReply | null {
   let out = x as ThreadReply;
   if (x.acted !== undefined && !(x.acted && typeof x.acted === 'object' && isTime(x.acted.at) && (REPLY_ACTS as readonly string[]).includes(x.acted.how))) { const { acted: _bad, ...rest } = out; out = rest; }
   if (out.acted?.pick !== undefined && !storedPick(out.acted.pick)) { const { pick: _bad, ...acted } = out.acted; out = { ...out, acted }; }
+  if (out.acted?.there !== undefined && !(isStr(out.acted.there?.thread) && (out.acted.there.task === undefined || isStr(out.acted.there.task)))) { const { there: _bad, ...acted } = out.acted; out = { ...out, acted }; }
   if (x.for !== undefined && !(Array.isArray(x.for) && x.for.every((n) => Number.isSafeInteger(n) && n >= 1))) { const { for: _bad, ...rest } = out; out = rest; }
   if (x.options !== undefined && !(Array.isArray(x.options) && x.options.every(isStr))) { const { options: _bad, ...rest } = out; out = rest; }
   if (x.choices !== undefined && !storedChoices(x.choices)) { const { choices: _bad, ...rest } = out; out = rest; }

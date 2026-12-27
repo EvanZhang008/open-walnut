@@ -6,7 +6,9 @@ import { eachMessageRead } from './reads-nothing.js';
 import { FIRST_ROUND, askStands, decisionSettled, isTold, requestsOf, standingAsk, validReplies, type RequestThread, type ThreadReply } from './thread-requests.js';
 import { Edit, type Msg } from './thread-requests-edit.js';
 import { fileCarried, wasAsked } from './thread-requests-replies.js';
+import { endedBy, owesHim, type TakenThere, type TwinsEnd } from './answered-there.js';
 import { certainAskId } from './ask-id-words.js';
+import { asksBack } from './his-answers.js';
 import { decisionKey } from './thread-merge-way.js';
 import { decisionNamedIn, personsReply } from './thread-answer-facts.js';
 import { pickedIn, settledBy, withReplies } from './thread-picked.js';
@@ -116,8 +118,11 @@ const repliesOn = (t: OrgThread, asks?: ReadonlySet<string>): ThreadReply[] => [
 /** He answered it himself: a choice of his, or words of his own (thread-picked.ts choseOn; another task's answer has neither). */
 const hisAnswer = (r: ThreadReply): ThreadReply['acted'] => (r.kind === 'ask' && (r.acted?.pick || r.acted?.ended) ? r.acted : undefined);
 
+/** What he wrote as that answer ends as a question: he asked back, which answers no other card. */
+const askedBack = (t: OrgThread, act: NonNullable<ThreadReply['acted']>): boolean => { const m = t.messages.find((x) => x.at === act.at); return !!m && asksBack(m.text, act.pick?.label); };
+
 /** The questions of `e` that `its` names end as `end` gives them; a thread in needs with one of them is the agent's turn, its choices gone (as fileMessage leaves it). */
-function endOn(e: Edit, its: (r: ThreadReply) => boolean, end: (r: ThreadReply) => ThreadReply): void {
+export function endOn(e: Edit, its: (r: ThreadReply) => boolean, end: (r: ThreadReply) => ThreadReply): void {
   let own = false;
   for (const key of e.keys()) {
     const head = e.head(key), replies = head?.replies() ?? [], over = (r: ThreadReply) => r.kind === 'ask' && !decisionSettled(r) && its(r);
@@ -145,25 +150,31 @@ export type PointsThere = (t: OrgThread, r: ThreadReply) => boolean;
  *  - another card holds his answer to the same decision (its id, for certain), given since this one was asked: it is his
  *    answer here too. A card in needs ends only by an answer of this very write, for cards of before are not changed;
  *  - left open on a card that only points at a task's question, it is no question of its own: it ends with that task's;
- *  - one card asks one decision once, whatever a merge brought together.
+ *  - one card asks one decision once, whatever a merge brought together;
+ *  - he answered the same for certain in this very write on another card here, or on one of a task above or below (`twins`:
+ *    answered-twins.ts endTwins): it ends as answered there and says so (answered-there.ts, 2026-12-27).
  * What an agent calls void on one card, and a card he closes, say nothing of another. Pure but for the switch.
  */
-export function endDecided(live: readonly Edit[], before: ReadonlyMap<string, OrgThread>, at: string, o: { points?: PointsThere; standIn?: boolean } = {}): void {
+export function endDecided(live: readonly Edit[], before: ReadonlyMap<string, OrgThread>, at: string, o: { points?: PointsThere; standIn?: boolean; twins?: TwinsEnd } = {}): void {
   if (!eachMessageRead()) return;
+  o.twins?.(live, before);
   const waits = live.filter((e) => !e.t.closed && asksDecision(e.t));
   if (!waits.length) return;
   // Only the answers to a decision that waits are looked at: every write of the node comes by here.
   const wanted = new Set(waits.flatMap((e) => repliesOn(e.t).flatMap((r) => (r.askId && askStands(r, e.t) ? [r.askId.toLowerCase()] : []))));
-  const answered = (t: OrgThread) => (wanted.size ? repliesOn(t, wanted) : []).flatMap((r) => { const act = hisAnswer(r), key = act && decisionOf(r, t); return key ? [{ key, act }] : []; });
-  const answers = new Map<string, NonNullable<ThreadReply['acted']>>(), old = new Set<string>();
-  for (const e of live) for (const { key, act } of answered(e.t)) if (act.at > (answers.get(key)?.at ?? '')) answers.set(key, act);
+  const answered = (t: OrgThread) => (wanted.size ? repliesOn(t, wanted) : []).flatMap((r) => { const act = hisAnswer(r), key = act && !act.there && !askedBack(t, act) && decisionOf(r, t); return key ? [{ key, act, on: t }] : []; });
+  const answers = new Map<string, { act: NonNullable<ThreadReply['acted']>; on: OrgThread }>(), old = new Set<string>();
+  for (const e of live) for (const { key, ...a } of answered(e.t)) if (a.act.at > (answers.get(key)?.act.at ?? '')) answers.set(key, a);
   for (const t of answers.size ? before.values() : []) for (const { key, act } of answered(t)) old.add(`${key} ${act.at}`);
   for (const e of waits) {
     const answer = (r: ThreadReply) => {
-      const key = askStands(r, e.t) ? decisionOf(r, e.t) : undefined, act = key ? answers.get(key) : undefined, now = !!act && !old.has(`${key} ${act.at}`);
-      return act && act.at >= r.at && (now ? !o.standIn : !!r.undecided) ? act : undefined;
+      const key = askStands(r, e.t) ? decisionOf(r, e.t) : undefined, a = key ? answers.get(key) : undefined, now = !!a && !old.has(`${key} ${a.act.at}`);
+      return a && a.act.at >= r.at && (now ? !o.standIn : !!r.undecided) && (a.on.id === e.t.id || !owesHim(e.t)) ? a : undefined;
     };
-    endOn(e, (r) => !!answer(r), (r) => ({ ...r, acted: answer(r)! }));
+    endOn(e, (r) => !!answer(r), (r) => {
+      const { act, on } = answer(r)!, chose = on.messages.find((m) => m.at === act.at)?.text ?? '';
+      return on.id === e.t.id ? { ...r, acted: act } : endedBy(r, { thread: on.id, title: on.title, said: { ask: r.ask ?? '', decision: '', certain: false, ...(act.pick ? { pick: act.pick.label } : {}), chose, at: act.at } });
+    });
     const was = before.get(e.t.id);
     if (o.points) endOn(e, (r) => !!r.undecided && ((!!was && o.points!(was, r)) || o.points!(e.t, r)), (r) => wasAsked(r, at));
     const twice = askedTwice(e.t);
@@ -181,10 +192,16 @@ export function endDecided(live: readonly Edit[], before: ReadonlyMap<string, Or
 export function answerTakenBack(threads: readonly OrgThread[], t: OrgThread, back: OrgThread, m: Pick<Msg, 'at'>, at: string): OrgThread[] {
   if (!eachMessageRead()) return threads.map((x) => (x.id === t.id ? back : x));
   const its = (r: ThreadReply) => hisAnswer(r)?.at === m.at, keys = new Set(repliesOn(t).flatMap((r) => (its(r) ? [decisionOf(r, t)] : [])));
-  const open = (x: OrgThread, own: boolean) => (x.closed || x.movedTo || x.mergedInto ? x : withReplies(x, (r) => {
-    if (!its(r) || !(own || keys.has(decisionOf(r, x) ?? ''))) return r;
-    const { acted: _taken, ...asks } = r;
-    return leftOpen(asks, at, alike(r, x));
-  }));
-  return threads.map((x) => open(x.id === t.id ? back : x, x.id === t.id));
+  return threads.map((x) => waitsAgain(x.id === t.id ? back : x, at, (r) => its(r) && (x.id === t.id || r.acted!.there?.thread === t.id || keys.has(decisionOf(r, x) ?? ''))));
 }
+
+/** The cards of a task above or below the one he took his answer `gone` back on: what that answer ended here waits on him again. */
+export const takenBackThere = (threads: readonly OrgThread[], gone: readonly TakenThere[], at: string): OrgThread[] =>
+  threads.map((x) => waitsAgain(x, at, (r) => gone.some((g) => r.acted?.at === g.at && r.acted.there?.thread === g.thread && r.acted.there.task === g.task)));
+
+/** `x` with each question of `its` left open, as it was asked: no answer on it, nor why it was over. */
+const waitsAgain = (x: OrgThread, at: string, its: (r: ThreadReply) => boolean): OrgThread => (x.closed || x.movedTo || x.mergedInto ? x : withReplies(x, (r) => {
+  if (!its(r)) return r;
+  const { acted, voidWhy, ...asks } = r;
+  return leftOpen({ ...asks, ...(voidWhy && !acted?.there ? { voidWhy } : {}) }, at, alike(r, x));
+}));

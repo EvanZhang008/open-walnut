@@ -18,11 +18,11 @@ export interface DecisionLine { thread?: string; ask?: string; options?: readonl
 
 const norm = (s: string | null | undefined) => (s ?? '').replace(/\s+/g, ' ').trim().toLowerCase();
 
-/** The same question with the same choices, word for word once case and spaces are set aside: one decision for certain. Pure. */
+/** The same question with the same choices, word for word once case and spaces are set aside, in any order (2026-12-27): one decision for certain. One choice more or fewer is another. Pure. */
 export function sameDecisionExactly(a: DecisionWords, b: DecisionWords): boolean {
   if (!norm(a.ask) || norm(a.ask) !== norm(b.ask)) return false;
-  const oa = (a.options ?? []).map(norm);
-  const ob = (b.options ?? []).map(norm);
+  const oa = (a.options ?? []).map(norm).sort();
+  const ob = (b.options ?? []).map(norm).sort();
   return oa.length === ob.length && oa.every((o, i) => o === ob[i]);
 }
 
