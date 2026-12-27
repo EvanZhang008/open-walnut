@@ -26,7 +26,7 @@ vi.mock('../../src/constants.js', () => createMockConstants('walnut-away-create-
 import { WALNUT_HOME } from '../../src/constants.js'
 import { JHOME, journalTmpDir, cleanupJournalDirs, journalHost, jslice, journalLines } from '../helpers/offline-journal-harness.js'
 import { createWritePort, type TaskRow, type WriteActor } from '../../src/replica/write-port.js'
-import { INHERITED_PROJECT_CAP } from '../../src/replica/away-create-placement.js'
+import { CREATE_LOCAL_CAP, INHERITED_PROJECT_CAP } from '../../src/replica/away-create-placement.js'
 import { createOverlay } from '../../src/replica/overlay.js'
 import { linkWrite } from '../../src/replica/ws-writes.js'
 import { createCaller } from '../../src/core/offline-merge/journal-actor.js'
@@ -190,5 +190,20 @@ describe('the start of a task placed in its caller\'s project', () => {
     expect(answer, JSON.stringify(answer)).toMatchObject({ status: 200, body: { taskId: id, started: true, offline: true } })
     expect(calls.map((c) => c.cmd)).toEqual(['follower.start'])
     expect(calls[0]!.params).toMatchObject({ taskId: id, cwd: '/work/marina', host: HOST })
+  })
+})
+
+describe('what a create says about outside services', () => {
+  it('goes to a daemon that keeps it; an older one gets no word and still takes the create', async () => {
+    const said = rig([INHERITED_PROJECT_CAP, CREATE_LOCAL_CAP])
+    await said.port.taskCreate(said.write(), PHONE, { title: 'Plain' })
+    await said.port.taskCreate(said.write(), PHONE, { title: 'Launch' }, { localOnly: true })
+    expect(said.records().map((r) => [r.fields.title, r.localOnly, r.notLocal])).toEqual([['Plain', undefined, true], ['Launch', true, undefined]])
+    const older = rig()
+    expect(await older.port.taskCreate(older.write(), PHONE, { title: 'Launch' }, { localOnly: true })).toMatchObject({ status: 201 })
+    expect(older.records()[0]).not.toHaveProperty('localOnly')
+    expect(older.records()[0]).not.toHaveProperty('notLocal')
+    // The words are the port's own: a body that carries one is refused as any field a create cannot queue.
+    expect(await said.port.taskCreate(said.write(), PHONE, { title: 'Forged', not_local: true })).toMatchObject({ status: 503 })
   })
 })

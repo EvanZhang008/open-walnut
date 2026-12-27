@@ -53,7 +53,7 @@ import { RefusedWrite, checkResolvedPatch } from '../core/offline-merge/patch-ch
 import { opWriteFields } from '../core/offline-merge/journal-actor.js'
 import { createdRow, mintTaskId } from '../core/offline-merge/task-row-fold.js'
 import type { CallerPlacement } from '../core/sessions/caller-placement.js'
-import { INHERITED_PROJECT_CAP, placeAwayCreate, plainCaller } from './away-create-placement.js'
+import { CREATE_LOCAL_CAP, INHERITED_PROJECT_CAP, placeAwayCreate, plainCaller } from './away-create-placement.js'
 
 /**
  * The fields a task write may queue (the task-outbox whitelist plus phase, parent,
@@ -249,8 +249,12 @@ export interface WritePort {
   taskUpdate(w: ReplicaWrite, actor: WriteActor, taskId: string, patch: Record<string, unknown>): Promise<PortAnswer>
   /** A complete: `task_complete` (the phase field, base the phase shown); `body`, the route's, says more only online. */
   taskComplete(w: ReplicaWrite, actor: WriteActor, taskId: string, body?: Record<string, unknown>): Promise<PortAnswer>
-  /** A new task under an id minted here: `task_create`. */
-  taskCreate(w: ReplicaWrite, actor: WriteActor, input: Record<string, unknown>): Promise<PortAnswer>
+  /**
+   * A new task under an id minted here: `task_create`. `localOnly`: its maker's launch keeps it off
+   * outside services (local by default online). Any other create is not that, and its record says so:
+   * the leader holds one that says neither (apply-v2.ts localChoiceOf).
+   */
+  taskCreate(w: ReplicaWrite, actor: WriteActor, input: Record<string, unknown>, opts?: { localOnly?: boolean }): Promise<PortAnswer>
   /** A move next to `anchor` (null: the end of its tier): `task_move`. */
   taskMove(w: ReplicaWrite, actor: WriteActor, taskId: string, anchor: { after?: string; before?: string } | null, tier?: string): Promise<PortAnswer>
   /** A Board write (`board_set`, `board_edit`, `board_post`, `board_project_set`), checked against the Board shown here. */
@@ -358,7 +362,7 @@ export function createWritePort(deps: WritePortDeps): WritePort {
       }
       return fieldsWrite(w, actor, taskId, 'task_complete', { phase: 'COMPLETE' })
     },
-    async taskCreate(w, actor, input) {
+    async taskCreate(w, actor, input, opts) {
       // The console's correlation id for this create (tasks.ts POST /api/tasks): checked
       // as the Mac checks it, never a field, never stored.
       const crid = input.client_request_id
@@ -406,6 +410,8 @@ export function createWritePort(deps: WritePortDeps): WritePort {
         ...(placement.groupId ? { group_id: placement.groupId } : all.group_id !== undefined ? { group_id: all.group_id } : {}),
         ...(placement.tier ? { focus_tier: placement.tier } : all.focus_tier !== undefined ? { focus_tier: all.focus_tier } : {}),
         ...(all.order !== undefined ? { order: all.order } : {}),
+        // An older daemon refuses a field it does not know: it gets no word, and the leader holds the task.
+        ...(deps.capabilities?.()?.includes(CREATE_LOCAL_CAP) === true ? opts?.localOnly ? { local_only: true } : { not_local: true } : {}),
       }
       const r = await w.submit('task_create', args, undefined, actor)
       return settle(r, actor, { kind: 'task-create', taskId: id, fields: made, placement, ...(all.order !== undefined ? { order: all.order } : {}) }, (reply) => ({

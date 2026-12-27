@@ -190,6 +190,11 @@ export function createMeta(raw: unknown, v1 = false): Record<string, unknown> | 
   return out
 }
 
+/** A launch is local unless its creator picked the project's service (the draft's Sync chip), as on the Mac (quick-start.ts). */
+export function launchStaysLocal(taskMeta: unknown): boolean {
+  return (taskMeta as { sync?: unknown } | null | undefined)?.sync !== 'project'
+}
+
 function pathMatches(method: string, path: string): { v1: boolean } | null {
   if (method !== 'POST') return null
   const p = path.replace(/\/+$/, '').toLowerCase()
@@ -425,7 +430,7 @@ export function createAskLaunch(deps: AskLaunchDeps): AskLaunch {
       return refusalAnswer(checked.code, checked.message, checked.detail, checked.retryAfterMs)
     }
     // The task (the same op id: a retry finds the first create), filed as the Mac files an ask.
-    const made = await deps.port.taskCreate(w, actor, { title, project, ...meta })
+    const made = await deps.port.taskCreate(w, actor, { title, project, ...meta }, { localOnly: launchStaysLocal(v1 ? undefined : b.taskMeta) })
     if (made.answered || made.status >= 300) return made
     const task = made.body.task as Task & Record<string, unknown>
     const taskId = String(task.id)

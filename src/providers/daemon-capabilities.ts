@@ -1355,6 +1355,11 @@ export const ADVERTISED_DAEMON_CAPABILITIES = [
   // caller, into the record's `placement.inheritedProject`, which this host's readers show and every
   // drain ignores (the leader files the task under its caller where the caller is then). Optional: without it the follower journals no inherited project, as before.
   'follower-create-inherited-v1',
+  // 'follower-create-local-v1' (offline-host-core.ts handleFollower, replica/away-create-placement.ts):
+  // `follower.op` task_create takes `local_only` or `not_local`, what the task's maker asked about outside
+  // services, into the record's `localOnly` / `notLocal`. Optional: without it the record says neither, and
+  // the leader holds a person's new task off outside services until they say.
+  'follower-create-local-v1',
   // 'copyless-service-v1' (follower-entry-core.ts slice, replica/slice-source.ts): `follower.slice`
   // answers the slice the leader pushed for the follower's Walnut (its sessions here, their tasks,
   // Boards and requests) as it came, never folded with the journal, so a Walnut service that keeps

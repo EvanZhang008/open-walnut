@@ -508,4 +508,58 @@ describe('a task the companion journaled while this server was away', () => {
     expect(pushed.map((t) => t.id)).not.toContain('host-quick-4');
     expect(pushed.map((t) => t.id)).not.toContain('host-local-5');
   });
+
+  it('from a host that says it: its quick start is local, one whose maker picked the service is pushed, a plain create too; the host and the drain are the real ones', async () => {
+    const { createAskLaunch } = await import('../../src/replica/ask-launch.js');
+    const { createWritePort } = await import('../../src/replica/write-port.js');
+    const { linkWrite } = await import('../../src/replica/ws-writes.js');
+    const { CREATE_LOCAL_CAP } = await import('../../src/replica/away-create-placement.js');
+    const { JHOME, journalTmpDir, cleanupJournalDirs, journalHost, jslice, journalLines } = await import('../helpers/offline-journal-harness.js');
+    installPlugin(PLUGIN_ID, () => ({}));
+    await ensureProject(PROJECT, PLUGIN_ID);
+    const { createDevice, listDeviceRecords } = await import('../../src/core/device-auth.js');
+    await createDevice('harbour-phone');
+    const actor = { kind: 'device' as const, deviceId: (await listDeviceRecords()).find((d) => d.name === 'harbour-phone')!.id };
+    const dir = journalTmpDir();
+    try {
+      const { host } = journalHost(dir, { now: Date.now() });
+      host.configure(jslice());
+      const port = createWritePort({
+        task: async () => null, createdHere: () => false, board: async () => null, noteWritten: () => {}, capabilities: () => [CREATE_LOCAL_CAP],
+      });
+      const write = () => {
+        const w = linkWrite({
+          request: async (_cmd, params) => {
+            const r = host.handleFollower(JHOME, params as never);
+            return r.ok ? { ok: true, ...r.result } : { ok: false, error: r.error.message, errorKind: r.error.code };
+          },
+          linked: () => true, log: () => {},
+        });
+        // The start itself is the host's process manager's; only the task it is made for matters here.
+        return { ...w, submit: w.submit.bind(w), call: async (_cmd: string, params: Record<string, unknown>) => ({ kind: 'applied' as const, reply: { sid: params.sid, taskId: params.taskId } }) };
+      };
+      const launch = createAskLaunch({
+        port, actorOf: () => actor, hostKey: 'devbox', capabilities: () => ['replica-start-v1'],
+        persona: async () => ({ agentId: 'general', name: 'Walnut', systemPrompt: 'You are Walnut.', systemPromptMode: 'append', allowedTools: [] }),
+        request: async () => ({ sessions: [] }), broadcast: () => {}, sessionContext: async () => '',
+        startCaller: { sessionMode: async () => undefined, vouchedJob: () => null }, log: () => {},
+      } as never);
+      const ask = (path: string, taskMeta?: Record<string, unknown>) => new Promise<number>((resolve, reject) => {
+        const body = { walnutAgent: true, message: 'Check the tides', project: PROJECT, ...(taskMeta ? { taskMeta } : {}) };
+        const res = { headersSent: false, status: (code: number) => ({ json: () => resolve(code) }) };
+        launch.handler({ method: 'POST', path, body, replicaWrite: write(), headers: {}, get: () => undefined } as never, res as never, (() => reject(new Error('not taken'))) as never);
+      });
+      expect(await ask('/sessions/quick-start', { pinTier: null })).toBe(200);
+      expect(await ask('/sessions/quick-start', { pinTier: null, sync: 'project' })).toBe(200);
+      expect(await port.taskCreate(write(), actor, { title: 'Buy rope', project: PROJECT })).toMatchObject({ status: 201 });
+      launch.stop();
+      const records = journalLines(dir).map((l) => JSON.parse(l) as Record<string, unknown>).filter((r) => typeof r.seq === 'number');
+      expect(records.map((r) => [r.localOnly, r.notLocal])).toEqual([[true, undefined], [undefined, true], [undefined, true]]);
+      const [local, picked, plain] = records.map((r) => r.taskId as string);
+      await drainOf(records, [], 'build-box');
+      await vi.waitFor(() => { expect(pushed.map((t) => t.id)).toEqual(expect.arrayContaining([picked, plain])); }, { timeout: 10_000, interval: 10 });
+      expect(await getTask(local)).toMatchObject({ source: 'local', sync_hold: { state: 'chosen' } });
+      expect(pushed.map((t) => t.id)).not.toContain(local);
+    } finally { cleanupJournalDirs(); }
+  });
 });

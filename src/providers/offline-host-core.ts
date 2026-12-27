@@ -322,7 +322,7 @@ export type OfflineRecord =
 export type OfflineFieldWrite = { base: unknown; value: unknown }
 export type OfflineRecordV2 =
   | { kind: 'task-fields'; op: 'task_update' | 'task_complete'; taskId: string; fields: Record<string, OfflineFieldWrite> }
-  | { kind: 'task-create'; taskId: string; fields: Record<string, unknown>; placement: { parentTaskId?: string; project?: string; inheritedProject?: string; groupId?: string; tier?: string }; order?: unknown }
+  | { kind: 'task-create'; taskId: string; fields: Record<string, unknown>; placement: { parentTaskId?: string; project?: string; inheritedProject?: string; groupId?: string; tier?: string }; order?: unknown; localOnly?: true; notLocal?: true }
   | { kind: 'task-move'; taskId: string; anchor: { after?: string; before?: string } | null; tier?: string; base?: unknown }
   | { kind: 'board'; op: string; args: Record<string, unknown>; postId?: string }
   | { kind: 'note'; path: string; noteId?: string; mode: 'put' | 'create' | 'delete'; baseHash: string | null; baseBlob: string | null; oursBlob: string | null }
@@ -1468,7 +1468,7 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
     if (!OP_ID_RE.test(opId) || !OP_ID_RE.test(rec.taskId) || typeof jobId !== 'string' || !jobId) return fail('bad_request', 'routine task: bad ids')
     const bad = Object.keys(rec.fields).filter((k) => QUEUEABLE.indexOf(k) === -1)
     if (bad.length) return fail('bad_request', `routine task: ${bad.join(', ')} cannot be queued`)
-    const record = { kind: 'task-create' as const, taskId: rec.taskId, fields: rec.fields, placement: { ...(typeof rec.placement?.project === 'string' ? { project: rec.placement.project } : {}) } }
+    const record = { kind: 'task-create' as const, taskId: rec.taskId, fields: rec.fields, placement: { ...(typeof rec.placement?.project === 'string' ? { project: rec.placement.project } : {}) }, localOnly: true as const }
     const saved = append(home, record as OfflineRecordV2 & Record<string, unknown>, false, { actor: { kind: 'trigger', id: jobId }, opId, limit: true })
     if (!saved.ok) return refusal(saved) ?? fail('journal_unwritable', 'the routine task was not saved')
     deps.log('info', 'offline host: a routine run made its task here while the Mac is away', { home, taskId: rec.taskId, jobId, seq: saved.seq, ...(saved.duplicate ? { duplicate: true } : {}) })
@@ -3674,7 +3674,8 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
         if (!OP_ID_RE.test(taskId)) return fail('bad_request', 'task_create needs the id the replica minted')
         // inherited_project (follower-create-inherited-v1): the project a session's create took from its
         // caller, for this host's readers only; every drain ignores it (replica/away-create-placement.ts).
-        const placementKeys = ['parent_task_id', 'project', 'inherited_project', 'group_id', 'focus_tier', 'order', 'id']
+        // local_only / not_local (follower-create-local-v1): whether its maker keeps it off outside services.
+        const placementKeys = ['parent_task_id', 'project', 'inherited_project', 'group_id', 'focus_tier', 'order', 'id', 'local_only', 'not_local']
         const fields: Record<string, unknown> = {}
         for (const [k, v] of Object.entries(args)) if (placementKeys.indexOf(k) === -1) fields[k] = v
         const bad = Object.keys(fields).filter((k) => QUEUEABLE.indexOf(k) === -1)
@@ -3685,7 +3686,10 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
           ...(typeof args.project !== 'string' && typeof args.inherited_project === 'string' ? { inheritedProject: args.inherited_project } : {}),
           ...(str(args.group_id) ? { groupId: str(args.group_id) } : {}), ...(str(args.focus_tier) ? { tier: str(args.focus_tier) } : {}),
         }
-        record = { kind: 'task-create', taskId, fields, placement, ...(args.order !== undefined ? { order: args.order } : {}) }
+        record = {
+          kind: 'task-create', taskId, fields, placement, ...(args.order !== undefined ? { order: args.order } : {}),
+          ...(args.local_only === true ? { localOnly: true as const } : args.not_local === true ? { notLocal: true as const } : {}),
+        }
       } else if (kind === 'start-asked') {
         // Only a session's: its reply goes back to it, and the Mac starts it as that session.
         if (actor.kind !== 'session') return fail('needs_leader', 'starting this task needs your Mac', { detail: { why: 'start_needs_mac' } })

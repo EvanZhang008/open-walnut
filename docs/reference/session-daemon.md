@@ -681,7 +681,7 @@ mark, `director`, `pure_leader`) goes to the Mac as its whole row (`src/core/lea
 A Mac trusts no record that does not say whether its maker asked for local only: until the companion's drain
 answer says its build does (`CREATES_SAY_NOT_LOCAL`), the Mac ends each drain without naming `task-create`, so
 that build keeps new tasks in its queue, whole; and a record without the word, from it or from a person on a
-host (a quick start there drops the choice), makes a task held off outside services until a person sends it
+host (from before `follower-create-local-v1`, whose quick start drops the choice), makes a task held off outside services until a person sends it
 (`apply-v2.ts` localChoiceOf). A session's create on a host that asks for local only is refused there while away. `tests/e2e/companion-close-mac-away-live-e2e.test.ts` runs it whole.
 
 **A start asked while the Mac is away runs once when it is back** (2026-12-03: a session's task_create

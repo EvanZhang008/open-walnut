@@ -30,6 +30,13 @@ import type { FoldPlacement } from '../core/offline-merge/task-row-fold.js'
 /** The daemon capability whose follower.op task_create keeps `inherited_project` (placement.inheritedProject). */
 export const INHERITED_PROJECT_CAP = 'follower-create-inherited-v1'
 
+/**
+ * The daemon capability whose follower.op task_create keeps `local_only` or `not_local`: what the
+ * task's maker asked about outside services, into the record's `localOnly` / `notLocal`, which the
+ * drain files the task by (core/offline-merge/apply-v2.ts localChoiceOf).
+ */
+export const CREATE_LOCAL_CAP = 'follower-create-local-v1'
+
 export type AwayCreatePlaced =
   | { refused: { code: string; message: string } }
   | {

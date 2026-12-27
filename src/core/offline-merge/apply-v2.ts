@@ -353,8 +353,9 @@ const CREATE_FIELDS = new Set(['title', 'description', 'priority', 'due_date', '
 
 /**
  * Whether the task's maker asked for local only, as its record says it. Two writers dropped that choice
- * without a word: a companion from before CREATES_SAY_NOT_LOCAL, and a host's own quick start (local by
- * default online, replica/ask-launch.ts), whose record is a person's (`device`). A record of theirs that
+ * without a word: a companion from before CREATES_SAY_NOT_LOCAL, and a host from before
+ * `follower-create-local-v1`, whose quick start is local by default online (replica/ask-launch.ts) and
+ * whose record is a person's (`device`). A record of theirs that
  * does not say is held off outside services (AddTaskInput localUnknown). A session's create on a host
  * that asks for local only is refused there, so one without a word was not asked.
  */
