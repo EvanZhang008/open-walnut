@@ -32,6 +32,7 @@ import { ensureProjectLead } from '../../src/core/org/org-store.js'
 import { requestResponseNow } from '../../src/core/org/request-response-switch.js'
 import { createSessionRecord, updateSessionRecord } from '../../src/core/session-tracker.js'
 import { LIVE_THREADS_FLAGS } from '../helpers/live-threads-flags.js'
+import { shareDecision } from '../helpers/share-decision.js'
 import { STORED_ROWS, storedAt } from '../helpers/unrecorded-rows.js'
 
 type Raw = Record<string, any>
@@ -213,7 +214,7 @@ describe('a decision not made yet, then other words, state done', () => {
 })
 
 describe('what he answered', () => {
-  it('2a: one question on two cards, his pick on one', async () => {
+  it('2a: one decision on two cards, his pick on one', async () => {
     const Q = 'Wire or wood for the fence?', WHY = 'Wire is 300 and up in a day. Wood is 900, takes a week and hides the road.'
     const n = await withSession('Plan the orchard')
     const first = await opens(n, 'Fence for the orchard', 'The deer come through the north side.')
@@ -221,6 +222,7 @@ describe('what he answered', () => {
     await asks(n, first, Q, WHY, ['Wire', 'Wood'])
     await writes(n, first, { state: 'done', reply: 'The posts came today.' })
     await asks(n, second, Q, WHY, ['Wire', 'Wood'])
+    await shareDecision([n.id, first], [n.id, second])
     for (const id of [first, second]) await reads(n, id)
     const save = await start('2a', n, 'Plan the orchard', { other: first, picked: second })
     await save('asked')
@@ -242,7 +244,10 @@ describe('what he answered', () => {
     await reads(lead, above); await reads(below, own)
     await asks(lead, above, q, `The plan waits on the well. ${about}`, [...labels])
     if (name === '2b') await reports(below, q, [...labels])
-    else await asks(below, own, q, about, [...labels])
+    else {
+      await asks(below, own, q, about, [...labels])
+      await shareDecision([below.id, own], [lead.id, above])
+    }
     const save = await start(name, lead, 'Garden', { above, below: own })
     await save('asked')
     const asked = (await list(below, 'open=1&answer_max=200')).threads.find((t: Raw) => t.state === 'needs')

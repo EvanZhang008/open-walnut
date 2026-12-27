@@ -192,8 +192,8 @@ function notUsed(report: StatusReport, prev: StatusReport | undefined, named: st
 /** `report` bound to the place its same_as names; one that is no pointer leaves the ask on him, with `o.unbound` the line that says why. */
 async function boundReport(current: Task, sessionId: string, report: StatusReport, prev: StatusReport | undefined, o: { unbound?: string }): Promise<StatusReport> {
   const { taskStoreSnapshot } = await import('../task-manager.js');
-  // One a card of a task above or below asks him already, word for word, waits behind that card (decision-twins.ts).
-  if (!report.same_as) return (await import('./decision-twins.js')).pointedAtTwin(current, report, await taskStoreSnapshot());
+  // A decision it names by its id, which a card of a task above or below asks him already, waits behind that card (decision-twins.ts).
+  if (!report.same_as) return (await import('./decision-twins.js')).pointedAtTwin(current, report, report.ask_said ? report.ask_id : undefined, await taskStoreSnapshot());
   const { bindDecisionOwnerNow, ownCardAsks, unboundReason } = await import('../decision-owner.js');
   const all = await taskStoreSnapshot();
   const bound = await bindDecisionOwnerNow(current, report, all);

@@ -1,7 +1,8 @@
 /**
  * He answers a decision at one place: every other place of that task, and of the tasks above and below it, that waits on
- * him for the same decision for certain stops waiting, and says why (src/core/sessions/decision-twins.ts, and
- * src/core/org/undecided-write.ts endDecided, the one place that ends a card's question). What a NEW ask of such a decision
+ * him for the same decision stops waiting, and says why (src/core/sessions/decision-twins.ts, and
+ * src/core/org/undecided-write.ts endDecided, the one place that ends a card's question). The same only by one decision id both
+ * hold for certain, or by the pointer an agent named: equal words are two decisions. What a NEW ask of such a decision
  * meets is answered-decision-asked-again.test.ts, whose recipe this follows.
  *
  *   Shed (parent, Threads on, a session)  ->  Gate (its subtask, Threads on, a session)
@@ -25,6 +26,7 @@ import { getTask, updateTaskRaw } from '../../src/core/task-manager.js'
 import { sessionRunner } from '../../src/providers/claude-code-session.js'
 import { createSessionRecord, updateSessionRecord } from '../../src/core/session-tracker.js'
 import { recordTold } from '../helpers/session-told.js'
+import { decisionOf as decisionAt, shareDecision } from '../helpers/share-decision.js'
 import { applyStatusAnswer } from '../../src/core/sessions/status-question.js'
 import { askThreadsNow } from '../../src/core/org/keeps-threads.js'
 import { eachMessageRead } from '../../src/core/org/reads-nothing.js'
@@ -41,6 +43,7 @@ import { runStandingAsks } from '../../src/core/sessions/standing-asks.js'
 import { syncUserStatuses } from '../../src/core/user-status-sync.js'
 import { ridingLine } from '../../src/core/sessions/status-riding.js'
 import { boxWire } from '../../src/core/org/box-ref.js'
+import { markThreadDecision } from '../../src/core/org/thread-report-ask.js'
 import { asAsked, keptQuestionOf } from '../../web/src/components/org/kept-question.js'
 
 const KIND = { user_kind: 'user_own', user_kind_why: 'He works in the garden himself' }
@@ -108,6 +111,12 @@ async function asking(w: Node, title: string, d: Decision): Promise<string> {
   expect(await waits(w, id), `${title} asks him`).toBe(true)
   return id
 }
+const decisionOf = (w: Node, id: string): Promise<string> => decisionAt([w.id, id])
+/** Those places ask him ONE decision: each card after the first holds the first one's decision id, and still waits on him. */
+async function oneDecision(first: readonly [Node, string], ...others: ReadonlyArray<readonly [Node, string]>): Promise<void> {
+  await shareDecision([first[0].id, first[1]], ...others.map(([w, id]) => [w.id, id] as const))
+  for (const [w, id] of others) expect(await waits(w, id), `${id} still asks him`).toBe(true)
+}
 const reportAsks = (w: Node, d: Decision, more: object = {}): Promise<Answer> =>
   call('PUT', `/api/v1/tasks/${w.id}/report`, { state: 'needs', ask: d.ask, ask_more: REPLY, ask_kind: 'single', ask_options: d.picks, ...KIND, ...more }, w.sid)
 const reportCard = (w: Node, d: Decision): Promise<OrgThread> => vi.waitFor(async () => {
@@ -165,8 +174,9 @@ const needsHimNoMore = (w: Node): Promise<void> => vi.waitFor(async () => expect
 async function passed(): Promise<void> {
   const d: Decision = { ask: `Which pot holds the marker ${n += 1}?`, picks: ['The left pot', 'The right pot'] }
   const above = await node('Marker'), below = await node('Marker below', above.id)
-  const twin = await asking(above, 'Marker above', d)
-  await says(below, await asking(below, 'Marker below', d), d.picks[0]!)
+  const twin = await asking(above, 'Marker above', d), at = await asking(below, 'Marker below', d)
+  await oneDecision([below, at], [above, twin])
+  await says(below, at, d.picks[0]!)
   await ended(above, twin)
 }
 
@@ -213,6 +223,7 @@ describe('one task, two cards', () => {
     const turned: Decision = { ask: D.ask, picks: [D.picks[2]!, D.picks[0]!, D.picks[1]!] }
     const shed = await node('Shed')
     const first = await asking(shed, 'The can', D), other = await asking(shed, 'The wall', turned)
+    await oneDecision([shed, first], [shed, other])
     await says(shed, first, D.picks[0]!)
     await ended(shed, other)
     await decidedThere(shed, other, turned, D.picks[0]!, /answered this on .*The can/)
@@ -220,15 +231,56 @@ describe('one task, two cards', () => {
     expect(await notesOn(shed, other)).toEqual([])
   })
 
-  it('a card with other choices, or other words, keeps waiting', async () => {
+  it('other words under the same id are decided; the same words under an id of their own keep waiting, and so does a card of another task with a choice more', async () => {
     const D: Decision = { ask: 'Which tray takes the tomato seeds?', picks: ['The black tray', 'The clay tray'] }
-    const shed = await node('Shed')
+    const shed = await node('Shed'), bench = await node('Bench', shed.id)
     const first = await asking(shed, 'Tomatoes', D)
-    const more = await asking(shed, 'Trays', { ask: D.ask, picks: [...D.picks, 'A paper tray'] })
-    const words = await asking(shed, 'Seeds', { ask: 'Which tray takes the tomato seeds this week?', picks: D.picks })
+    const more = await asking(bench, 'Trays', { ask: D.ask, picks: [...D.picks, 'A paper tray'] })
+    const equal = await asking(shed, 'Seeds', D)
+    const words = await asking(shed, 'Seedlings', { ask: 'Which tray takes the tomato seeds this week?', picks: D.picks })
+    await oneDecision([shed, first], [bench, more], [shed, words])
     await says(shed, first, D.picks[0]!)
+    await ended(shed, words)
     await passed()
-    expect([await waits(shed, more), await waits(shed, words)]).toEqual([true, true])
+    expect([await waits(bench, more), await waits(shed, equal)]).toEqual([true, true])
+  })
+})
+
+/**
+ * The class (2026-12-27): equal words are no sign of one decision. Two matters are often asked in the very same words, so his
+ * answer to one must never count for the other: wherever the other stands, it keeps asking, and its task is told nothing.
+ */
+describe('equal question and choices, no shared id and no pointer', () => {
+  const alone = async (name: string): Promise<{ his: Node; other: Node }> => {
+    if (name.includes('above')) { const other = await node('Shed'); return { other, his: await node('Hedge', other.id) } }
+    const his = await node('Hedge')
+    return { his, other: name.includes('below') ? await node('Shed', his.id) : his }
+  }
+  it.each(['another card of the task', 'a card of the task above', 'a card of the task below', 'the question of the report above', 'the question of the report below'])('%s keeps asking him', async (place) => {
+    // A question of its own for each place, for what he answered in one case is no matter of the next.
+    const GO: Decision = { ask: `Go ahead with it now, as said for ${place}?`, picks: ['Yes', 'No'] }
+    const { his, other } = await alone(place), report = place.includes('report')
+    let twin: string
+    // What a task above shows is folded by words under a task below that asks the same (same-ask.ts foldSameAsk): its question is read as stored there.
+    const folded = place === 'the question of the report above'
+    if (report) { went(await reportAsks(other, GO)); twin = (await reportCard(other, GO)).id } else twin = await asking(other, 'Mend the shed', GO)
+    const at = await asking(his, 'Cut the hedge', GO)
+    expect(await decisionOf(his, at)).not.toBe(await decisionOf(other, twin))
+    await says(his, at, 'Yes')
+    await passed()
+    await runCardAnswers()
+    expect((await question(other, twin, GO)).acted, 'he never answered this one').toBeUndefined()
+    const t = await stored(other, twin), { status_report: r, pick_follows } = await getTask(other.id)
+    expect(JSON.stringify([t, r ?? null])).not.toContain('You answered this on')
+    if (report) expect(r).toMatchObject({ state: 'needs', ask: GO.ask })
+    expect([await notesOn(other, twin), other === his ? [] : await notesOn(other, at), pick_follows ?? []]).toEqual([[], [], []])
+    if (folded) return
+    expect(asAsked(await cardOf(other, twin) as never)).toMatchObject({ state: 'needs', ask: GO.ask, options: GO.picks.map((label) => ({ label })) })
+    // His own answer there is that one's, and leaves the first as he answered it.
+    await says(other, twin, 'No')
+    await passed()
+    expect((await question(his, at, GO)).acted?.pick?.label).toBe('Yes')
+    expect(JSON.stringify(await stored(his, at))).not.toContain('You answered this on')
   })
 })
 
@@ -237,6 +289,7 @@ describe('the task above and the task below', () => {
     const D: Decision = { ask: 'Which lock goes on the side gate?', picks: ['The brass lock', 'The chain'] }
     const shed = await node('Shed'), gate = await node('Gate', shed.id)
     const above = await asking(shed, 'The side gate', D), below = await asking(gate, 'A lock', D)
+    await oneDecision([gate, below], [shed, above])
     await says(gate, below, D.picks[1]!)
     await ended(shed, above)
     await decidedThere(shed, above, D, D.picks[1]!, new RegExp(`answered this on .*A lock.*${gate.title}`))
@@ -254,6 +307,7 @@ describe('the task above and the task below', () => {
     went(await reportAsks(heap, D))
     const below = (await reportCard(heap, D)).id
     const above = await asking(shed, 'The compost', D)
+    await oneDecision([heap, below], [shed, above])
     await says(heap, below, D.picks[0]!)
     await ended(shed, above)
     await decidedThere(shed, above, D, D.picks[0]!, /answered this on/)
@@ -267,6 +321,7 @@ describe('the task above and the task below', () => {
     const below = (await reportCard(lock, D)).id
     const turned: Decision = { ask: D.ask, picks: [D.picks[1]!, D.picks[0]!] }
     const above = await asking(shed, 'The gate', turned)
+    await oneDecision([lock, below], [shed, above])
     // The page's press on a task's own question: the choice in the frame of a card's answer, into the task's session, on that card.
     await send(lock, `Answer to "${D.ask}": ${D.picks[0]!}`, { threadId: below })
     await ended(shed, above)
@@ -282,6 +337,7 @@ describe('the task above and the task below', () => {
     const below = await asking(seat, 'Seats', D)
     expect((await statusOf(tree))?.state).toBe('needs')
     const above = await asking(shed, 'The pear tree', D)
+    await oneDecision([tree, asked], [seat, below], [shed, above])
     await says(shed, above, D.picks[0]!)
     await ended(seat, below)
     await ended(tree, asked)
@@ -300,12 +356,14 @@ describe('the task above and the task below', () => {
     const shed = await node('Shed'), well = await node('Well', shed.id), house = await node('House'), pump = await node('Pump', house.id)
     went(await reportAsks(well, D, yesNo))
     const asked = await placed(well, D), above = await asking(shed, 'The well', D)
+    await oneDecision([well, asked], [shed, above])
     await says(shed, above, 'Yes')
     await ended(well, asked)
     await decidedThere(well, asked, D, 'Yes', /answered this on .*The well/)
     await vi.waitFor(async () => expect((await getTask(well.id)).status_report?.ask).toBeUndefined(), SOON)
     went(await reportAsks(pump, E, yesNo))
     const below = await placed(pump, E), over = await asking(house, 'The pump', E)
+    await oneDecision([pump, below], [house, over])
     await says(pump, below, 'No')
     await ended(house, over)
     await decidedThere(house, over, E, 'No', /answered this on/)
@@ -321,6 +379,7 @@ describe('the task above and the task below', () => {
     const shed = await node('Shed'), fence = await node('Fence', shed.id)
     const above = await asking(shed, 'The fence', D), below = await asking(fence, 'Planting', D)
     const beside = await asking(fence, 'The fence line', D)
+    await oneDecision([fence, below], [shed, above])
     await says(fence, below, words)
     await passed()
     expect(await waits(shed, above)).toBe(true)
@@ -340,6 +399,7 @@ describe('the task above and the task below', () => {
     // He writes in the chat of `said`, whose agent says so on its card `on`; `twin` is the card of the other task, `tw`.
     const [said, on, tw, twin] = place === 'below' ? [hedge, below, shed, above] : [shed, above, hedge, below]
     const beside = await asking(said, 'The hedge line', D)
+    await oneDecision([said, on], [tw, twin], [said, beside])
     await send(said, words)
     await vi.waitFor(async () => expect((await readThreads(said.id)).threads.some((t) => t.messages.some((m) => m.text === words)), 'his chat words are kept').toBe(true), SOON)
     await passed()
@@ -363,7 +423,7 @@ describe('the task above and the task below', () => {
     expect(await notesOn(tw, twin)).toHaveLength(1)
     expect([await waits(said, on), await waits(tw, twin), await waits(said, beside)]).toEqual([false, false, false])
     // His words are his answer now: the task that said so is told it when it asks the decision again, as after a pick.
-    const again = await cardAsks(said, await plainCard(said, 'Asked again'), D)
+    const again = await reportAsks(said, D, { ask_id: await decisionOf(said, on) })
     expect(again.status, again.text.slice(0, 300)).toBe(409)
     expect(JSON.parse(again.text).error.message).toContain(`he wrote "${words}"`)
   })
@@ -374,8 +434,10 @@ describe('the task above and the task below', () => {
     const words = 'No new plants and no gravel this year'
     const shed = await node('Shed'), orchard = await node('Orchard', shed.id)
     const aboveA = await asking(shed, 'The wall', A), aboveB = await asking(shed, 'The path', B)
-    const card = await asking(orchard, 'Orchard', A)
-    await mergeThread(orchard.id, await asking(orchard, 'Orchard path', B), card, 'human', { sameDecision: true } as never)
+    const card = await asking(orchard, 'Orchard', A), path = await asking(orchard, 'Orchard path', B)
+    await oneDecision([orchard, card], [shed, aboveA])
+    await oneDecision([orchard, path], [shed, aboveB])
+    await mergeThread(orchard.id, path, card, 'human', { sameDecision: true } as never)
     const b = await question(orchard, card, B)
     // He writes it on the card: that puts a decision behind him there, and nobody has said what it answers.
     await says(orchard, card, words)
@@ -397,8 +459,10 @@ describe('the task above and the task below', () => {
     const B: Decision = { ask: `Which gravel goes on the nursery path (${how})?`, picks: ['Grey', 'White'] }
     const shed = await node('Shed'), nursery = await node('Nursery', shed.id)
     const aboveA = await asking(shed, 'The wall', A), aboveB = await asking(shed, 'The path', B)
-    const card = await asking(nursery, 'Nursery', A)
-    await mergeThread(nursery.id, await asking(nursery, 'Nursery path', B), card, 'human', { sameDecision: true } as never)
+    const card = await asking(nursery, 'Nursery', A), path = await asking(nursery, 'Nursery path', B)
+    await oneDecision([nursery, card], [shed, aboveA])
+    await oneDecision([nursery, path], [shed, aboveB])
+    await mergeThread(nursery.id, path, card, 'human', { sameDecision: true } as never)
     const a = await question(nursery, card, A), b = await question(nursery, card, B)
     const marks = async (words: string, decision?: string): Promise<void> => {
       await send(nursery, words)
@@ -425,6 +489,7 @@ describe('the task above and the task below', () => {
     const D: Decision = { ask: `What is planted along the lane (${how})?`, picks: ['Hazel', 'Currants'] }
     const shed = await node('Shed'), lane = await node('Lane', shed.id)
     const above = await asking(shed, 'The lane', D), below = await asking(lane, 'Planting', D)
+    await oneDecision([lane, below], [shed, above])
     const says = async (words: string): Promise<void> => {
       await send(lane, words)
       await vi.waitFor(async () => expect((await readThreads(lane.id)).threads.some((t) => t.messages.some((m) => m.text === words)), 'his chat words are kept').toBe(true), SOON)
@@ -456,7 +521,9 @@ describe('the task above and the task below', () => {
     const liner = await say('Where did it leak?', { threadRe: first })
     expect(unansweredOf((await stored(shed, above)) as unknown as Status5Thread)).toContain(liner)
     expect(await waits(shed, above)).toBe(true)
-    await says(pond, await asking(pond, 'Reeds', D), D.picks[0]!)
+    const below = await asking(pond, 'Reeds', D)
+    await oneDecision([pond, below], [shed, above])
+    await says(pond, below, D.picks[0]!)
     await passed()
     expect(await waits(shed, above)).toBe(true)
   })
@@ -465,6 +532,7 @@ describe('the task above and the task below', () => {
     const D: Decision = { ask: 'Which saw is lent to the neighbours?', picks: ['The bow saw', 'The hand saw'] }
     const shed = await node('Shed'), saw = await node('Saw', shed.id)
     const above = await asking(shed, 'The saws', D), below = await asking(saw, 'Lending', D)
+    await oneDecision([saw, below], [shed, above])
     await says(saw, below, 'Which one is sharper?')
     await passed()
     expect(await waits(shed, above)).toBe(true)
@@ -476,8 +544,9 @@ describe('the task above and the task below', () => {
     const below = await asking(wall, 'Thermometer', D)
     await says(wall, below, D.picks[0]!)
     const above = await plainCard(shed, 'Walls')
-    expect((await cardAsks(shed, above, D)).status).toBe(409)
-    went(await cardAsks(shed, above, D))
+    // A card asked in words he answered elsewhere may be sent back once: whether it is, is no matter here.
+    if ((await cardAsks(shed, above, D)).status === 409) went(await cardAsks(shed, above, D))
+    await oneDecision([wall, below], [shed, above])
     await passed()
     expect(await waits(shed, above)).toBe(true)
   })
@@ -486,7 +555,9 @@ describe('the task above and the task below', () => {
     const D: Decision = { ask: 'Who sweeps the leaves off the path?', picks: ['Ann', 'Nobody'] }
     const shed = await node('Shed'), path = await node('Path', shed.id), beside = await node('Leaves', shed.id)
     const other = await asking(beside, 'Leaves', D)
-    await says(path, await asking(path, 'Sweeping', D), D.picks[0]!)
+    const at = await asking(path, 'Sweeping', D)
+    await oneDecision([path, at], [beside, other])
+    await says(path, at, D.picks[0]!)
     await passed()
     expect(await waits(beside, other)).toBe(true)
   })
@@ -496,6 +567,7 @@ describe('the task above and the task below', () => {
     const shed = await node('Shed'), rose = await node('Rosebed', shed.id)
     await updateTaskRaw(rose.id, { sync_hold: { target: 'local', state: 'private', by: 'user', at: '2026-12-20T00:00:00.000Z' } } as never, { source: 'test' })
     const above = await asking(shed, 'The roses', D), below = await asking(rose, 'Secret bed', D)
+    await oneDecision([rose, below], [shed, above])
     await says(rose, below, D.picks[0]!)
     await ended(shed, above)
     const r = await question(shed, above, D)
@@ -512,6 +584,7 @@ describe('a pick with a condition under it', () => {
     const D: Decision = { ask: 'Is the old fence taken down now?', picks: ['Yes', 'No'] }
     const shed = await node('Shed'), hedge = await node('Hedge', shed.id), post = await node('Post', shed.id)
     const above = await asking(shed, 'The fence', D), below = await asking(hedge, 'The hedge', D)
+    await oneDecision([hedge, below], [shed, above])
     await says(hedge, below, 'Yes\n\nbut only after the hedge is cut')
     await ended(shed, above)
     const r = await question(shed, above, D)
@@ -521,7 +594,7 @@ describe('a pick with a condition under it', () => {
     expect(note).toContain('He chose: "Yes but only after the hedge is cut". Act on it and do not ask him again.')
     // Whichever of the two cards a refusal names, the one he wrote on or the one that ended by it.
     for (const [w, id] of [[shed, above], [hedge, below]] as const) expect(answeredAsksOn(await stored(w, id)).map(hisChoice).map((x) => x.replace(/\s+/g, ' '))).toEqual(['Yes but only after the hedge is cut'])
-    const again = await cardAsks(post, await plainCard(post, 'Posts'), D)
+    const again = await reportAsks(post, D, { ask_id: await decisionOf(hedge, below) })
     expect(again.status, again.text).toBe(409)
     expect(again.text).toContain('he chose \\"Yes but only after the hedge is cut\\"')
   })
@@ -533,6 +606,7 @@ describe('a task that could not be told when he answered', () => {
     const D: Decision = { ask: 'Which bed gets the garlic?', picks: ['The long bed', 'The herb bed'] }
     const shed = await node('Shed'), bed = await node('Bed', shed.id)
     const above = await asking(shed, 'Garlic', D), below = await asking(bed, 'Beds', D)
+    await oneDecision([bed, below], [shed, above])
     await stopTeam(shed, true)
     await says(bed, below, D.picks[0]!)
     await ended(shed, above)
@@ -554,11 +628,13 @@ describe('a task that could not be told when he answered', () => {
     const D: Decision = { ask: 'Which pot gets the basil?', picks: ['The clay pot', 'The tin'] }, E: Decision = { ask: 'Which pot gets the mint?', picks: ['The tub', 'The bucket'] }
     const shed = await node('Shed'), pot = await node('Pot', shed.id)
     const basil = await asking(shed, 'Basil', D), mint = await asking(shed, 'Mint', E), below = await asking(pot, 'Pots', D)
+    await oneDecision([pot, below], [shed, basil])
     await updateSessionRecord(shed.sid, { archived: true } as never)
     await says(pot, below, D.picks[1]!)
     await ended(shed, basil)
     went(await call('PATCH', `/api/v1/tasks/${pot.id}/threads/${below}`, { state: 'answered', reply: 'The tin it is.' }, pot.sid))
     went(await cardAsks(pot, below, E))
+    await oneDecision([pot, below], [shed, mint])
     await says(pot, below, E.picks[0]!)
     await ended(shed, mint)
     await takesBack(pot, below)
@@ -576,6 +652,7 @@ describe('a task that could not be told when he answered', () => {
     const D: Decision = { ask: 'Which path is swept first?', picks: ['The gravel path', 'The brick path'] }
     const shed = await node('Shed'), path = await node('Path', shed.id)
     const above = await asking(shed, 'Paths', D), below = await asking(path, 'Sweeping', D)
+    await oneDecision([path, below], [shed, above])
     await stopTeam(shed, true)
     await says(path, below, D.picks[0]!)
     await ended(shed, above)
@@ -600,6 +677,7 @@ describe('he picks again', () => {
     went(await reportAsks(leg, D))
     const asked = (await reportCard(leg, D)).id
     const above = await asking(shed, 'The bench', D), beside = await asking(bench, 'Paint', D), at = await asking(bench, 'Colours', D)
+    await oneDecision([leg, asked], [shed, above], [bench, beside], [bench, at])
     const twins = [[shed, above], [bench, beside], [leg, asked]] as const
     const all = async (pick: string): Promise<void> => {
       for (const [w, id] of twins) await vi.waitFor(async () => {
@@ -630,6 +708,7 @@ describe('a pick he takes back', () => {
     const asked = (await reportCard(field, D)).id
     const above = await asking(shed, 'The far field', D), beside = await asking(barrow, 'Wheels', D)
     const at = await asking(barrow, 'Barrows', D)
+    await oneDecision([field, asked], [shed, above], [barrow, beside], [barrow, at])
     await says(barrow, at, D.picks[0]!)
     for (const [w, id] of [[shed, above], [barrow, beside], [field, asked]] as const) await ended(w, id)
     await takesBack(barrow, at)
@@ -652,6 +731,7 @@ describe('a pick he takes back, on a question a report asked and its card holds'
     went(await reportAsks(trough, D))
     const asked = (await reportCard(trough, D)).id
     const above = await asking(shed, 'The trough', D)
+    await oneDecision([trough, asked], [shed, above])
     await says(shed, above, D.picks[0]!)
     await ended(trough, asked)
     await takesBack(shed, above)
@@ -665,8 +745,8 @@ describe('a pick he takes back, on a question a report asked and its card holds'
   })
 })
 
-/** The card above waits on him for the decision first, then the task below asks it in its report. */
-describe('a report that asks what a card of the task above asks', () => {
+/** The card above waits on him for the decision first, then the task below asks it in its report and says so: it names that card (same_as), or that decision's id. */
+describe('a report that says it asks what a card of the task above asks', () => {
   /** The task's word on its work, which asks nothing. */
   const WORKS = { state: 'working', next: 'Sweep the path meanwhile' }
   async function behind(w: Node, holder: Node, card: string): Promise<void> {
@@ -675,11 +755,11 @@ describe('a report that asks what a card of the task above asks', () => {
     expect((await cardsOf(w)).filter((t) => !t.closed && asksHim(t))).toEqual([])
     expect(await waits(holder, card)).toBe(true)
   }
-  it('set by the task: it waits behind that card, with no card of its own, and is told his answer', async () => {
-    const D: Decision = { ask: 'Which rake is mended first?', picks: ['The iron rake', 'The leaf rake'] }
+  it.each(['the card', 'the id'])('set by the task, that names %s: it waits behind that card, with no card of its own, and is told his answer', async (said) => {
+    const D: Decision = { ask: `Which rake is mended first (${said})?`, picks: ['The iron rake', 'The leaf rake'] }
     const shed = await node('Shed'), rake = await node('Rake', shed.id)
     const above = await asking(shed, 'The rakes', D)
-    went(await reportAsks(rake, D))
+    went(await reportAsks(rake, D, said === 'the card' ? { same_as: above } : { ask_id: await decisionOf(shed, above) }))
     await behind(rake, shed, above)
     await says(shed, above, D.picks[0]!)
     await vi.waitFor(async () => expect(await notesOn(rake, above)).toHaveLength(1), SOON)
@@ -694,7 +774,7 @@ describe('a report that asks what a card of the task above asks', () => {
     const D: Decision = { ask: `Which barrow is mended first (${how})?`, picks: ['The oak barrow', 'The tin barrow'] }
     const shed = await node('Shed'), rake = await node('Rake', shed.id)
     const above = await asking(shed, 'The barrows', D)
-    went(await reportAsks(rake, D))
+    went(await reportAsks(rake, D, { same_as: above }))
     await behind(rake, shed, above)
     const marks = async (words: string): Promise<void> => {
       await send(shed, words)
@@ -716,26 +796,47 @@ describe('a report that asks what a card of the task above asks', () => {
     const shed = await node('Shed'), orchard = await node('Orchard', shed.id)
     const above = await asking(shed, 'The orchard', D)
     const now = new Date().toISOString()
-    await applyStatusAnswer(orchard.id, orchard.sid, { state: 'needs', ask: D.ask, ask_kind: 'single', ask_options: D.picks.map((label) => ({ label })), at: now, turn_ended_at: now } as never, Date.now())
+    await applyStatusAnswer(orchard.id, orchard.sid, { state: 'needs', same_as: above, ask: D.ask, ask_kind: 'single', ask_options: D.picks.map((label) => ({ label })), at: now, turn_ended_at: now } as never, Date.now())
     await behind(orchard, shed, above)
   })
-  it('a yes or no asked in the report is the same decision as a card with the choices Yes and No', async () => {
+  it('a yes or no whose report names the decision of a card with the choices Yes and No waits behind that card', async () => {
     const D: Decision = { ask: 'Is the greenhouse aired today?', picks: ['Yes', 'No'] }
-    const shed = await node('Shed'), glass = await node('Glass', shed.id), pane = await node('Pane', shed.id)
+    const shed = await node('Shed'), glass = await node('Glass', shed.id)
     const above = await asking(shed, 'The greenhouse', D)
-    went(await reportAsks(glass, D, { ask_kind: 'yes_no', ask_options: undefined }))
+    went(await reportAsks(glass, D, { ask_id: await decisionOf(shed, above), ask_kind: 'yes_no', ask_options: undefined }))
     await behind(glass, shed, above)
-    const now = new Date().toISOString()
-    await applyStatusAnswer(pane.id, pane.sid, { state: 'needs', ask: D.ask, ask_kind: 'yes_no', at: now, turn_ended_at: now } as never, Date.now())
-    await behind(pane, shed, above)
   })
-  it('a card of the task above he cannot see holds no question of the task below', async () => {
+  it('one that offers a choice that card does not is asked beside it, though it names the decision', async () => {
+    const D: Decision = { ask: 'Which seed goes in the cold frame?', picks: ['Leek', 'Chard'] }, more: Decision = { ask: 'What do I sow under the glass, now that spinach came too?', picks: [...D.picks, 'Spinach'] }
+    const shed = await node('Shed'), frame = await node('Frame', shed.id)
+    const above = await asking(shed, 'The cold frame', D)
+    went(await reportAsks(frame, more, { ask_id: await decisionOf(shed, above) }))
+    await reportCard(frame, more)
+    expect((await getTask(frame.id)).status_report?.decision_owner).toBeUndefined()
+    expect(await waits(shed, above)).toBe(true)
+  })
+  it('its own card went to the task above with its question, and it says that decision again at a turn\'s end by its id: it waits behind that card', async () => {
+    const D: Decision = { ask: 'Which net covers the redcurrants?', picks: ['The green net', 'The fine net'] }
+    const shed = await node('Shed'), bush = await node('Bush', shed.id)
+    const saysAtTheEnd = async (ask: string, more: object = {}): Promise<unknown> => {
+      const now = new Date().toISOString()
+      return applyStatusAnswer(bush.id, bush.sid, { state: 'needs', ask, ask_kind: 'single', ask_options: D.picks.map((label) => ({ label })), at: now, turn_ended_at: now, ...more } as never, Date.now())
+    }
+    await saysAtTheEnd(D.ask)
+    const decision = (await getTask(bush.id)).status_report!.ask_id!
+    const card = await asking(bush, 'The redcurrants', D)
+    await vi.waitFor(async () => expect((await stored(bush, card)).askId, 'the card took the question of the report').toBe(decision), SOON)
+    went(await call('POST', `/api/v1/tasks/${bush.id}/threads/${card}/move`, { to: shed.id, why: 'The nets are bought for the whole garden.' }))
+    expect(await decisionOf(shed, card)).toBe(decision)
+    await saysAtTheEnd('The green or the fine net for the redcurrants?', { ask_id: decision })
+    await behind(bush, shed, card)
+  })
+  it('a card of the task above he cannot see holds no question of the task below, though its report names that decision', async () => {
     const D: Decision = { ask: 'Which sack holds the lime?', picks: ['The paper sack', 'The plastic sack'] }
     const shed = await node('Shed'), lime = await node('Lime', shed.id)
-    await asking(shed, 'The lime', D)
+    const decision = await decisionOf(shed, await asking(shed, 'The lime', D))
     await updateTaskRaw(shed.id, { threads_on: false } as never, { source: 'test' })
-    const now = new Date().toISOString()
-    await applyStatusAnswer(lime.id, lime.sid, { state: 'needs', ask: D.ask, ask_kind: 'single', ask_options: D.picks.map((label) => ({ label })), at: now, turn_ended_at: now } as never, Date.now())
+    went(await reportAsks(lime, D, { ask_id: decision }))
     await reportCard(lime, D)
     expect((await getTask(lime.id)).status_report?.decision_owner).toBeUndefined()
   })
@@ -928,21 +1029,23 @@ describe('a report that asks what a card of the task above asks', () => {
     const own = await reportCard(hose, D)
     expect((await getTask(hose.id)).status_report?.decision_owner).toBeUndefined()
     await vi.waitFor(async () => expect((await cardOf(shed, above)) as unknown as { state: string; askedIn?: { task: string } }).toMatchObject({ state: 'pending', askedIn: { task: hose.id } }), SOON)
+    await shareDecision([hose.id, own.id], [shed.id, above])
     await says(hose, own.id, D.picks[0]!)
     await vi.waitFor(async () => expect((await question(shed, above, D)).acted?.pick?.label).toBe(D.picks[0]), SOON)
   })
-  it('one that says it is another decision is asked beside it', async () => {
+  it('one that says it is another decision is asked beside it, though it names the id', async () => {
     const D: Decision = { ask: 'Which bulb goes in the porch lamp?', picks: ['The warm one', 'The bright one'] }
     const shed = await node('Shed'), porch = await node('Porch', shed.id)
-    await asking(shed, 'The porch', D)
-    went(await reportAsks(porch, D, { same_ask_reason: 'This is the lamp of the back porch, which has another socket.' }))
+    const decision = await decisionOf(shed, await asking(shed, 'The porch', D))
+    went(await reportAsks(porch, D, { ask_id: decision, same_ask_reason: 'This is the lamp of the back porch, which has another socket.' }))
     await reportCard(porch, D)
   })
   it('the card it waits behind ends by his answer on a third one: it waits behind that one, and is told his answer', async () => {
     const D: Decision = { ask: 'Which basket carries the plums?', picks: ['The willow basket', 'The crate'] }
     const shed = await node('Shed'), plums = await node('Plums', shed.id), cellar = await node('Cellar', shed.id)
     const below = await asking(plums, 'Plums', D), above = await asking(shed, 'The harvest', D)
-    went(await reportAsks(cellar, D))
+    await oneDecision([plums, below], [shed, above])
+    went(await reportAsks(cellar, D, { same_as: above }))
     await behind(cellar, shed, above)
     await says(plums, below, D.picks[1]!)
     await ended(shed, above)
@@ -972,6 +1075,7 @@ describe('a report whose question no card holds (ask_threads off)', () => {
       const asked = (await getTask(beans.id)).status_report
       expect(asked).toMatchObject({ ask_more: REPLY, ask_own: { kind: 'user_own' }, ask_by_self: true })
       const above = await asking(shed, 'The beans', D)
+      expect(await markThreadDecision(shed.id, above, asked!.ask_id!, 'certain')).toBe(true)
       await says(shed, above, D.picks[0]!)
       // The report itself stops asking: that is the end of his answer's way here.
       await vi.waitFor(async () => expect((await getTask(beans.id)).status_report?.ask).toBeUndefined(), SOON)

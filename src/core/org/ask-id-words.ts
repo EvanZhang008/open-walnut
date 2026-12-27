@@ -147,9 +147,8 @@ export const replyAsksDecision = (r: { askId?: string; askIdAlike?: true }, id: 
  *  - other: the `askId` of something that is no card (a reply record, an answer, an approval).
  */
 export const ASK_ID_READERS: Readonly<Record<string, { how: 'own' | 'carries' | 'sentence' | 'other'; why: string }>> = {
-  'src/core/org/answered-twins.ts#endedThere': { how: 'own', why: 'the message that ends is the one the card itself asks by; decisionOn said it is the decision he answered' },
+  'src/core/org/answered-twins.ts#endedThere': { how: 'own', why: 'the message that ends is the one the card itself asks by; asksWhatHeSaid said it is the decision he answered, by the id both hold for certain' },
   'src/core/org/answered-twins.ts#endPlace': { how: 'own', why: 'the message on the card that asks the very question the card shows for its report' },
-  'src/core/org/answered-there.ts#wasAnsweredThere': { how: 'own', why: 'a question of this card that already ended by his answer elsewhere, by its id or word for word' },
   'src/core/sessions/decision-twins.ts#reportAsksAgain': { how: 'own', why: 'whether a card of the same task keeps the report\'s question: that card asks it again itself' },
   'src/core/org/undecided-write.ts#askSameOnce': { how: 'own', why: 'the questions of one card, told as brought by this merge or kept there before it' },
   'src/core/org/thread-take-back.ts#tookOf': { how: 'own', why: 'keeps the card\'s own id on his message that ends its decision' },

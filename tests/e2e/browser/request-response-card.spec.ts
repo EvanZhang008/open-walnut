@@ -157,21 +157,22 @@ const barrel = (w: Width) => {
  * last answer the store filed under both; the first of the two was read, with its message, before the news came in.
  */
 const PUMP = 6
-/** Where each card's cases are played: one lead holds both, and one question on two of its cards is ONE decision (his answer ends both, 2026-12-27). */
+/** Where each card's cases are played: one lead holds both, and each asks a question of its own. */
 const PLACE: Record<Width, string> = { 1280: 'long', 390: 'small' }
-/** A decision that waits on him; `news`: with something he has not read over it. Each asks its own question, but the twins (2 and 3): they ask the same. */
+/** A decision that waits on him; `news`: with something he has not read over it. Each asks its own question, but the twins (2 and 3): they ask one decision, under one id. */
 const VENT = 9
 const vent = (w: Width, news: boolean, twin?: 2 | 3) => {
   const n = twin ?? (news ? 0 : 1), of = `the ${PLACE[w]} ${twin ? 'cellar' : news ? 'porch' : 'roof'}`
+  const decision = `ask-vent-${w}-${twin ? 2 : n}`
   const id = threadId(w, VENT).replace(/0$/, `${n}`), m = msg(w, VENT, n + 1), when = at(10), ask = `Order the vent for ${of} now, or on Monday?`
   const words = 'Please decide: the shop has one today for 90 euros, or a better one on Monday.', labels = ['Order it now', 'Wait until Monday']
   const said = (name: string, minAgo: number, more: object) => ({ name, id: `rp-0000000e${TAG[w]}9${'abcd'[n]}${name.slice(1)}`, at: at(minAgo), filedAt: at(minAgo), placed: true, ...more })
   return {
     id, title: `The vent for ${of} ${twin ? `asked ${twin === 2 ? 'first' : 'again'} ` : ''}${STAMP}`, titled: true, state: 'needs', createdAt: at(90), updatedAt: when, latest: 'Which vent, and when',
-    ask, askId: `ask-vent-${w}-${n}`, needsAt: when, reply: words, replyAt: when, replyIs: 'reply', options: labels.map((label, i) => ({ id: `o${i + 1}`, label, ...(i ? {} : { recommended: true }) })),
+    ask, askId: decision, needsAt: when, reply: words, replyAt: when, replyIs: 'reply', options: labels.map((label, i) => ({ id: `o${i + 1}`, label, ...(i ? {} : { recommended: true }) })),
     messages: [{ ...asked(m, 1, 60, `${of} needs a vent that opens by itself`, null, { asks: `Which vent for ${of}?` }), replies: [
       ...(news ? [said('A1', 40, { kind: 'update', from: 'summary', text: 'The first order is written.' })] : []),
-      said(news ? 'A2' : 'A1', 10, { kind: 'ask', from: 'ask', text: words, ask, options: labels, askId: `ask-vent-${w}-${n}` }),
+      said(news ? 'A2' : 'A1', 10, { kind: 'ask', from: 'ask', text: words, ask, options: labels, askId: decision }),
     ] }],
   }
 }
@@ -763,7 +764,7 @@ for (const w of WIDTHS) {
   })
 }
 
-// 2026-12-27: his answer ends every card that asks the same (core/org/answered-there.ts). The other card keeps its
+// 2026-12-27: his answer ends every card that asks the same decision, by its id (core/org/answered-there.ts). The other card keeps its
 // question and what it offered, his pick marked, and says where he answered; back on the page it is one line, opened by a press.
 for (const w of WIDTHS) {
   test(`a decision he answered on another card keeps its question and its options, his pick marked (${w})`, async ({ page }) => {

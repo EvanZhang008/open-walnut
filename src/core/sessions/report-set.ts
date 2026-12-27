@@ -15,6 +15,7 @@ import { choiceShapes } from '../org/ask-card.js';
 import { ASK_KINDS, ASK_MORE_MAX, ASK_OPTIONS_MAX, ASK_OPTIONS_MIN, choiceCountHolds, type AskKind, type AskOption, type StatusLineBy, type StatusReport, type WaitKind } from '../user-status.js';
 import { AskOptionsError, readAskOptions } from '../ask-options.js';
 import { askSinceStamp, needsSinceOf, settleCheck, type UserSaid } from './user-spoke.js';
+import { readDeclared } from '../ask-decision.js';
 import { askFactsOf, askStamped, leavesQuestion, withOpenQuestion } from '../open-ask-kept.js';
 import { askSnoozeCarried } from '../action-needed.js';
 import { closeWhyOf } from '../org/thread-node-close.js';
@@ -318,8 +319,8 @@ async function saveTaskReport(
     if (!bound) throw new ReportChangeError(await unboundReason(task, parsed.same_as, all), 'same_ask', 409);
     parsed = bound;
   }
-  // One a card of a task above or below asks him already, word for word, waits behind that card (decision-twins.ts).
-  else if (by === 'self') parsed = await (await import('./decision-twins.js')).pointedAtTwin(task, parsed, await (await import('../task-manager.js')).taskStoreSnapshot(), raw as Record<string, unknown>);
+  // A decision it names by its id, which a card of a task above or below asks him already, waits behind that card (decision-twins.ts).
+  else if (by === 'self') parsed = await (await import('./decision-twins.js')).pointedAtTwin(task, parsed, readDeclared(parsed.ask_id, undefined).id, await (await import('../task-manager.js')).taskStoreSnapshot(), raw as Record<string, unknown>);
   // The writer's session comes from the resolved caller only, never from the request body.
   const { session_id: _fromBody, ...rest } = parsed;
   const sid = known?.sessionId?.trim();

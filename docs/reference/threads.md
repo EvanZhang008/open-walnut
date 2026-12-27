@@ -1189,7 +1189,8 @@ press the page read as one box of a card staying for him whose read the server f
 card from its group (a card in Waiting read as a new Acknowledge, so Known) greys the card whole as
 for its last box, or, with an answer still unread on it, keeps it live in its place, the
 Acknowledge's own fields among the ones held (`boxPressMoved`, `PLACE_FIELDS`).
-His pick on one card ends the same question on every other card (`answered-there.ts`), and those stay the same way too, as if he had
+His pick on one card ends the same decision on every other card (`answered-there.ts`; the same only by a decision id both hold for
+certain or by the pointer an agent named, never by equal words), and those stay the same way too, as if he had
 picked there (2026-12-27, `web/src/components/org/answered-there-stay.ts`: they were drawn anew under his eyes, 57 to 549 px of what
 was under them): greyed whole at their height with his pick marked, or their decision alone with words on them he has not read. One that
 asks him a second question too stays the same way: the answered question greyed where it asked, the other open with its options

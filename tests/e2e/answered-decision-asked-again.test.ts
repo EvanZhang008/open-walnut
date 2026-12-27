@@ -7,7 +7,7 @@
  * | row | he answers | then asks | should |
  * |---|---|---|---|
  * | 1  | a card of Shed | the same card | not wait on him again |
- * | 2a | one of two cards of Shed that ask it | (nothing: the other card asked already) | the other stops waiting |
+ * | 2a | one of three cards of Shed that ask it | (nothing: the others asked already) | the one that holds its decision id stops waiting; the one with the same words alone waits on |
  * | 2b | a card of Shed | another card of Shed | be refused |
  * | 3  | a card of Shed | Brush, in its report | be refused |
  * | 4  | the card of Brush's report | a card of Shed | be refused |
@@ -48,6 +48,7 @@ import { eachMessageRead } from '../../src/core/org/reads-nothing.js'
 import { openNodeThread, readThreads } from '../../src/core/org/threads-store.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
 import { askAgainIfRepeat, asksOnceOn } from '../../src/core/ask-repeat.js'
+import { shareDecision } from '../helpers/share-decision.js'
 import type { StatusReport } from '../../src/core/user-status.js'
 import { boxWire } from '../../src/core/org/box-ref.js'
 import { asAsked, keptQuestionOf } from '../../web/src/components/org/kept-question.js'
@@ -199,14 +200,15 @@ describe('row 1: the card he answered asks the same again', () => {
   })
 })
 
-describe('row 2a: two cards of one task ask it and he answers one', () => {
+describe('row 2a: three cards of one task ask it in the same words, two of them under one decision id, and he answers one of those', () => {
   const D: Decision = { ask: 'Which hook holds the ladder in the garage?', picks: ['The steel hook', 'Two old hooks'] }
   let shed: Node
-  let other = ''
-  it('the walk: one asks and goes on with a plain answer, so its question stays open; the other asks it too; he picks on the first', async () => {
+  let other = '', named = ''
+  it('the walk: one asks and goes on with a plain answer, so its question stays open; the others ask it too; he picks on the first', async () => {
     shed = await node('Shed')
     const first = await plainCard(shed, 'The ladder')
     other = await plainCard(shed, 'Room in the garage')
+    named = await plainCard(shed, 'The rafters')
     expect((await cardAsks(shed, first, D)).status).toBe(200)
     const plain = await call('PATCH', `/api/v1/tasks/${shed.id}/threads/${first}`, { state: 'answered', reply: 'The hinges are oiled now.' }, shed.sid)
     expect(plain.status, plain.text).toBe(200)
@@ -214,10 +216,16 @@ describe('row 2a: two cards of one task ask it and he answers one', () => {
     const second = await cardAsks(shed, other, D)
     expect(second.status, second.text).toBe(200)
     expect(asksHim(await cardOf(shed, other))).toBe(true)
+    const third = await cardAsks(shed, named, D)
+    expect(third.status, third.text).toBe(200)
+    await shareDecision([shed.id, first], [shed.id, named])
     await pick(shed, first, D.picks[0])
   })
-  it('the other card waits on him no more', async () => {
-    expect(asksHim(await cardOf(shed, other))).toBe(false)
+  it('the card that holds the decision he answered waits on him no more', async () => {
+    expect(asksHim(await cardOf(shed, named))).toBe(false)
+  })
+  it('the card with the same words and an id of its own waits on him still', async () => {
+    expect(asksHim(await cardOf(shed, other))).toBe(true)
   })
 })
 

@@ -3,12 +3,13 @@
  * this to its write (thread-requests-write.ts `twins`; undecided-write.ts endDecided runs it): the threads' model reads no judge
  * of a decision itself. Pure.
  */
-import { offersMore, threadWords } from './ask-alike.js';
-import { choiceShapes } from './ask-card.js';
+import { decisionsAsked, offersMore, threadWords } from './ask-alike.js';
+import { holdsDecisionIdCertainly } from './ask-id-words.js';
 import { endedBy, followsAnswer, givenOn, owesHim, takenBackOn, wasAnsweredThere, type AnswerThere, type TakenThere } from './answered-there.js';
-import { decisionOn } from './card-decision.js';
+import { asideNotByHim } from './card-decision.js';
 import { eachMessageRead } from './reads-nothing.js';
 import type { AnsweredAsk } from './his-answers.js';
+import { threadsOnNow } from './keeps-threads.js';
 import { hisOwnMessage } from './thread-answer-facts.js';
 import { FIRST_ROUND, askStands, decisionSettled, type ThreadReply } from './thread-requests.js';
 import { Edit } from './thread-requests-edit.js';
@@ -17,15 +18,20 @@ import type { OrgThread, ThreadsFile } from './threads-model.js';
 import { asksDecision } from './undecided.js';
 import { endOn } from './undecided-write.js';
 
-/** `t` as it asks what he answered in `said`, asked before he did; null: it asks something else, or not for certain. An answer that keeps no word of its choices proves nothing. */
+/** `t` as it asks him the decision `id`, by the id it holds for certain and never by words; undefined: it asks another, or an agent put it out of his sight. Pure. */
+export const askingById = (t: OrgThread, id: string): OrgThread | undefined => (threadsOnNow() && !asideNotByHim(t) ? decisionsAsked(t).find((as) => holdsDecisionIdCertainly(as, id)) : undefined);
+
+/**
+ * `t` as it asks what he answered in `said`, asked before he did: only the decision whose id both hold for certain. Equal words are
+ * no sign of it (2026-12-27: two tasks each asked "Go ahead?", Yes or No, one of the shed and one of the hedge, and his Yes to one
+ * ended both). Null: it asks another. An answer that keeps no word of its choices proves nothing.
+ */
 export function asksWhatHeSaid(t: OrgThread, said: AnsweredAsk): OrgThread | null {
-  if (!said.options) return null;
-  const on = decisionOn([t], { ...(said.certain && said.decision ? { id: said.decision } : {}), ask: said.ask, options: [...said.options] });
-  // decisionOn answers a card his words ended too, by likeness: that one asks him nothing.
-  if (!on || (on.as === t && t.state !== 'needs')) return null;
+  const as = said.options && said.certain ? askingById(t, said.decision) : undefined;
+  if (!as) return null;
   // One id over other choices: he would never see the new one, nor be offered the one he picked.
-  const asked = threadWords(on.as), his = { options: [...said.options] };
-  return offersMore(asked, his) || offersMore(his, asked) || (on.as.needsAt ?? on.as.createdAt) > said.at ? null : on.as;
+  const asked = threadWords(as), his = { options: [...said.options!] };
+  return offersMore(asked, his) || offersMore(his, asked) || (as.needsAt ?? as.createdAt) > said.at ? null : as;
 }
 
 /** How each question of `t` that he answered in one of `said` ends; null: he answered none there, or `t` holds words of his that wait first. */
@@ -39,10 +45,10 @@ function endedThere(t: OrgThread, said: readonly AnswerThere[]): ((r: ThreadRepl
   };
 }
 
-/** The card `t` as it asks the question of its task's report it holds the place of (OrgThread.reportAsk), for the one judge of a decision; null: it holds none, or he wrote there since. */
+/** The card `t` as it asks the question of its task's report it holds the place of (OrgThread.reportAsk), for asksWhatHeSaid; null: it holds none, or he wrote there since. */
 function placeAsks(t: OrgThread): OrgThread | null {
   const held = t.reportAsk;
-  if (!held?.ask || t.closed || t.movedTo || t.state === 'needs' || t.messages.some((m) => m.at > held.at && hisOwnMessage(m)) || wasAnsweredThere(t, { id: held.id }, Date.parse(held.at))) return null;
+  if (!held?.ask || t.closed || t.movedTo || t.state === 'needs' || t.messages.some((m) => m.at > held.at && hisOwnMessage(m)) || wasAnsweredThere(t, held.id, Date.parse(held.at))) return null;
   const { askIdByWords: _mark, ...card } = t;
   return { ...card, state: 'needs', ask: held.ask, options: (held.options ?? []).map((label, i) => ({ id: String(i + 1), label })), askId: held.id, needsAt: held.at };
 }
@@ -50,14 +56,7 @@ function placeAsks(t: OrgThread): OrgThread | null {
 /** Whether `t` shows its task's own question, and he answered that one in one of `said`: which. */
 function placeAnswered(t: OrgThread, said: readonly AnswerThere[]): AnswerThere | undefined {
   const as = said.length ? placeAsks(t) : null;
-  return as && !owesHim(t) ? said.find((a) => !(a.thread === t.id && !a.task) && askedAs(as).some((x) => !!asksWhatHeSaid(x, a.said))) : undefined;
-}
-
-const YES_NO = choiceShapes([], 'yes_no').map((o) => o.label);
-/** `card`, that shows the question of a report, as it can be asked: a yes or no is the same question on a card that offers those two and on one that offers none. Pure. */
-export function askedAs(card: OrgThread): OrgThread[] {
-  const labels = (card.options ?? []).map((o) => o.label);
-  return labels.length === YES_NO.length && labels.every((l, i) => l === YES_NO[i]) ? [card, { ...card, options: [] }] : [card];
+  return as && !owesHim(t) ? said.find((a) => !(a.thread === t.id && !a.task) && !!asksWhatHeSaid(as, a.said)) : undefined;
 }
 
 /**

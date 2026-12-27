@@ -1,16 +1,15 @@
 /**
  * He answers a decision at one place, and another place asks him the same: how that one is known and how it ends (2026-12-27:
  * two cards asked one question, he picked on one, and the other asked on; the same between a task and its subtask). The same
- * decision for certain is card-decision.ts decisionOn's alone to say (answered-twins.ts asks it); who ends the card's question is
+ * decision is one id both hold for certain, never equal words (answered-twins.ts asksWhatHeSaid); who ends the card's question is
  * undecided-write.ts endDecided; which tasks are read is sessions/decision-twins.ts. This file holds the words and facts of it.
  *
  * The question that ends keeps its words and choices, gets his choice as its own (`acted`, with `there`: where he answered),
- * and one sentence that says so (`voidWhy`, which the page draws under it). What keeps waiting: a card with other choices or
- * other words, one asked after his answer, and one with words of his nobody answered: those he is owed first. Pure.
+ * and one sentence that says so (`voidWhy`, which the page draws under it). What keeps waiting: a card with another decision's id,
+ * whatever its words, one with other choices, one asked after his answer, and one with words of his nobody answered: those he is owed first. Pure.
  */
 import { withoutCredentials } from '../credential-text.js';
-import type { DecisionWords } from '../ask-decision.js';
-import { sameDecisionExactly } from './ask-alike.js';
+import { replyAsksDecision } from './ask-id-words.js';
 import { answeredAsksOn, hisChoice, type AnsweredAsk } from './his-answers.js';
 import { owesHim as owes } from './thread-answer-ack.js';
 import { hisOwnMessage } from './thread-answer-facts.js';
@@ -90,7 +89,6 @@ export function endedBy(r: ThreadReply, a: AnswerThere): ThreadReply {
 /** Whether the question `r` ended by the answer that `a` took the place of. */
 export const followsAnswer = (r: ThreadReply, a: AnswerThere): boolean => !!a.was && r.kind === 'ask' && r.acted?.at === a.was && r.acted.there?.thread === a.thread && r.acted.there.task === a.task?.id;
 
-/** Whether a question of `t` that is the decision `d` (its id, or word for word) ended by his answer at another place, at or after `since` (ms). */
-export const wasAnsweredThere = (t: OrgThread, d: DecisionWords, since = 0): boolean => [t.opener, ...t.messages].some((h) =>
-  ((h as { replies?: ThreadReply[] } | undefined)?.replies ?? []).some((r) => !!r?.acted?.there && Date.parse(r.acted.at) >= since
-    && ((!!d.id && r.askId === d.id) || sameDecisionExactly({ ask: r.ask, options: choicesOf(r).map((c) => c.label) }, d))));
+/** Whether a question of `t` that is the decision `id` for certain ended by his answer at another place, at or after `since` (ms). */
+export const wasAnsweredThere = (t: OrgThread, id: string | null | undefined, since = 0): boolean => [t.opener, ...t.messages].some((h) =>
+  ((h as { replies?: ThreadReply[] } | undefined)?.replies ?? []).some((r) => !!r?.acted?.there && Date.parse(r.acted.at) >= since && replyAsksDecision(r, id)));

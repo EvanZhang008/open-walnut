@@ -2,8 +2,9 @@
  * His answer ends every place that asks him the same decision (2026-12-27, three walks with made-up cards: he answered a
  * decision in a task, and the card of the task above went on asking it, and the other way round; a task's report opened a
  * second card for what a card above asked already). The places: the cards of the task he answered in, and of the tasks above
- * and below it in the task tree (never beside it), and the question a report of theirs asks. The same for certain only
- * (org/card-decision.ts decisionOn). Who does what:
+ * and below it in the task tree (never beside it), and the question a report of theirs asks. The same only by a decision id both
+ * hold for certain, never by equal words (org/answered-twins.ts asksWhatHeSaid): a miss asks him twice, a guess ends what he never
+ * answered. Who does what:
  *  - the cards of the very task: in the write of his answer (org/undecided-write.ts endDecided);
  *  - the others: here, after that write, each by a write of its own that hands endDecided his answer (`there`);
  *  - a report's own question: off its report, with why (`last_ask.over`), once its card holds it as answered;
@@ -13,7 +14,7 @@
  *    note it gets (card-answered.ts);
  *  - another pick of his stands in each place in place of the one before it (answered-twins.ts), and an answer he takes back
  *    puts each back before him.
- * A question a report asks while a card above or below it waits on him for the same is left to that card from the start
+ * A report that names by its id a decision a card above or below it waits on him for is left to that card from the start
  * (pointedAtTwin), by the pointer a session names itself with same_as.
  *
  * Only while the experiment asks_once_across_org is on. One change at a time, in the order his words were written. A miss (a
@@ -24,11 +25,13 @@ import { log } from '../../logging/index.js';
 import { askedOnCard, memoryOf, stampSaidDecision, type AskFields } from '../ask-decision.js';
 import { asksOnceOn } from '../ask-repeat.js';
 import { whyThere, type AnswerThere, type TakenThere } from '../org/answered-there.js';
-import { askedAs, asksWhatHeSaid, type AnswersMoved } from '../org/answered-twins.js';
+import { askingById, asksWhatHeSaid, type AnswersMoved } from '../org/answered-twins.js';
+import { offersMore, threadWords } from '../org/ask-alike.js';
 import { choiceShapes } from '../org/ask-card.js';
+import { replyAsksDecision } from '../org/ask-id-words.js';
 import { withoutOwnAsk } from '../org/ask-taken-report.js';
 import { askThreadsServed, isCardOfAsk } from '../org/ask-threads.js';
-import { asksOwn, decisionOn, reportWords } from '../org/card-decision.js';
+import { asksOwn, reportWords } from '../org/card-decision.js';
 import { cardAsk, pointerTo, pointsAtCard, type DecisionPointer } from '../org/card-pointer.js';
 import { threadsOnNow } from '../org/keeps-threads.js';
 import { eachMessageRead } from '../org/reads-nothing.js';
@@ -120,7 +123,7 @@ const overBy = (r: StatusReport | null | undefined, g: TakenThere): boolean => {
 function reportAnswered(r: StatusReport | null | undefined, said: readonly AnswerThere[]): AnswerThere | undefined {
   if (!asksOwn(r)) return undefined;
   const card = { id: 'report', title: '', state: 'needs', ask: r.ask, options: choiceShapes(r.ask_options, r.ask_kind).map(({ label }, i) => ({ id: String(i + 1), label })), ...(r.ask_id ? { askId: r.ask_id } : {}), needsAt: r.ask_since ?? r.needs_since ?? r.at, messages: [] } as unknown as OrgThread;
-  return said.find((a) => askedAs(card).some((as) => !!asksWhatHeSaid(as, a.said)));
+  return said.find((a) => !!asksWhatHeSaid(card, a.said));
 }
 
 /** `r` asking nothing of its own, its question remembered whole with how it ended. No state is left of one that only asked: it says nothing of where the work stands till its task does. */
@@ -155,10 +158,10 @@ async function movePointers(node: string, rows: readonly OrgThread[], waiting: r
   }
 }
 
-/** Where he answered what `ref` points at on `card`, when that ended it there. */
+/** Where he answered what `ref` points at on `card`, when that ended it there: the question of the id it names; one that names none (an older pointer, or a card with none) by the words it was set on. */
 function endedBy(card: OrgThread, ref: DecisionPointer): { thread: string; task?: string } | undefined {
-  const asks = [card.opener, ...card.messages].flatMap((h) => (h as { replies?: Array<{ ask?: string; acted?: { there?: { thread: string; task?: string } } }> } | undefined)?.replies ?? []);
-  return asks.find((r) => !!r?.acted?.there && askKey(r.ask ?? '') === ref.askKey)?.acted!.there;
+  const asks = [card.opener, ...card.messages].flatMap((h) => (h as { replies?: Array<{ ask?: string; askId?: string; askIdAlike?: true; acted?: { there?: { thread: string; task?: string } } }> } | undefined)?.replies ?? []);
+  return asks.find((r) => !!r?.acted?.there && (ref.decisionId ? replyAsksDecision(r, ref.decisionId) : askKey(r.ask ?? '') === ref.askKey))?.acted!.there;
 }
 
 /** He took those answers back: what each ended on the tasks above and below waits on him again. */
@@ -199,26 +202,25 @@ async function reportAsksAgain(task: Task, gone: readonly TakenThere[]): Promise
 }
 
 /**
- * `report`, whose question a card of a task above or below asks him already for certain, left to that card: he is asked
- * once, and the task is told his answer there (same_as, decision-owner.ts). As it was when it says it is another decision,
- * when it asked first (it stands already), when nothing asks it, when that card only retells this task's own question, or when the task
- * may not be told that card's words. `input`: the write, for its same_ask_reason. Never throws.
+ * `report`, whose session names by its id (`named`) a decision a card of a task above or below asks him already, left to that
+ * card: he is asked once, and the task is told his answer there (same_as, decision-owner.ts). As it was when it names none, when
+ * it says it is another decision, when it asks that one itself already, when no such card asks it, when it offers a choice that
+ * card does not, when that card only retells this task's own question, or when the task may not be told that card's words.
+ * `input`: the write, for its same_ask_reason. Never throws.
  */
-export async function pointedAtTwin(task: Task, report: StatusReport, all: readonly Task[], input?: { same_ask_reason?: unknown } | null): Promise<StatusReport> {
+export async function pointedAtTwin(task: Task, report: StatusReport, named: string | undefined, all: readonly Task[], input?: { same_ask_reason?: unknown } | null): Promise<StatusReport> {
   try {
     const prev = task.status_report;
-    if (!asksOwn(report) || report.ask_distinct || sameAskReasonOf(input) || (asksOwn(prev) && askKey(prev.ask) === askKey(report.ask)) || !threadsOnNow() || !(await asksOnceOn())) return report;
+    if (!named || !asksOwn(report) || report.ask_distinct || sameAskReasonOf(input) || (asksOwn(prev) && prev.ask_id?.toLowerCase() === named.toLowerCase()) || !threadsOnNow() || !(await asksOnceOn())) return report;
     const { readThreads, threadTaskIds } = await import('../org/threads-store.js');
-    const holders = new Set(await threadTaskIds()), words = reportWords(report, report.ask_said ? report.ask_id : undefined);
-    // A yes or no is the same question on a card that offers those two and on one that offers none (answered-twins.ts askedAs).
-    const wordings = report.ask_kind === 'yes_no' ? [{ ...words, options: choiceShapes([], 'yes_no').map((o) => o.label) }, words] : [words];
+    const holders = new Set(await threadTaskIds()), words = reportWords(report, named);
     for (const owner of aboveAndBelow(task.id, all)) {
       if (over(owner) || !holders.has(owner.id)) continue;
       // Only the cards he sees: a task whose Threads are off shows those Walnut opened for its questions alone.
       // Nor one that lists this task: such a card reads as a pointer to the task's question (thread-task-ask.ts threadAskedIn), and each would leave it to the other.
-      const seen = askThreadsServed(owner, (await readThreads(owner.id)).threads).filter((t) => !t.tasks?.includes(task.id) && t.askOwner?.task !== task.id), on = wordings.map((w) => decisionOn(seen, w)).find((x) => !!x);
-      // Only a card that asks him that very question now, never one his words ended (decisionOn answers those by likeness).
-      if (!on || (on.as === on.card && on.card.state !== 'needs') || !(await mayBeTold(task, owner.id, on.card.tasks, all))) continue;
+      const seen = askThreadsServed(owner, (await readThreads(owner.id)).threads).filter((t) => !t.tasks?.includes(task.id) && t.askOwner?.task !== task.id);
+      const on = seen.flatMap((card) => { const as = askingById(card, named); return as && !offersMore(words, threadWords(as)) ? [{ card, as }] : []; })[0];
+      if (!on || !(await mayBeTold(task, owner.id, on.card.tasks, all))) continue;
       log.task.info('decision twins: the report asks what a card asks him already, left to it', { taskId: task.id, holder: owner.id, threadId: on.card.id });
       return { ...report, same_as: owner.id, decision_owner: pointerTo(cardAsk(owner, on.as)) };
     }

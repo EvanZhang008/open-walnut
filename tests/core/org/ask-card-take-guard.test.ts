@@ -194,13 +194,7 @@ const COMPARES: Record<string, Array<{ what: string; re: RegExp }>> = {
   ],
   'src/core/org/ask-explained.ts': [
     { what: 'withTakenExplained: the card that took the ask still asks it, by the taken ask\'s own words', re: /decisionOn\(\[t\], takenWords\(taken\)\)/ },
-  ],
-  'src/core/org/answered-twins.ts': [
-    { what: 'asksWhatHeSaid: whether a card asks what he answered elsewhere, by the words that answer keeps of its question', re: /decisionOn\(\[t\], \{ [^\n]*ask: said\.ask, options: \[\.\.\.said\.options\] \}\)/ },
-  ],
-  'src/core/sessions/decision-twins.ts': [
-    { what: 'pointedAtTwin: whether a card of a task above or below asks the report\'s question, by the report\'s own words', re: /words = reportWords\(report, report\.ask_said \? report\.ask_id : undefined\);[\s\S]*?wordings = [^\n]*\[\{ \.\.\.words, options: [^\n]*\}, words\] : \[words\];[\s\S]*?wordings\.map\(\(w\) => decisionOn\(seen, w\)\)/ },
-  ],
+  ],,
   'src/core/org/ask-taken.ts': [
     { what: 'a taken ask still carried by a card', re: /needsThreadOf\(threads, takenWords\(taken\)\)/ },
     { what: 'a taken ask carried where the card went', re: /needsThreadOf\(there, takenWords\(taken\)\)/ },
