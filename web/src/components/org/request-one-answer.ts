@@ -11,7 +11,7 @@ import type { OrgThread } from '@/api/org-threads';
 import { sameEnd } from '../../../../src/core/org/one-reply';
 import type { ThreadReply } from '../../../../src/core/org/thread-requests';
 import { withAnswersInPlace } from './decision-answer';
-import { withDecidedQuestions, withoutPicks, withQuestionAtHome } from './request-decided';
+import { withAnsweredAtHome, withDecidedQuestions, withoutPicks, withQuestionAtHome } from './request-decided';
 import type { ThreadConversations } from './conversation-status';
 import { withUnreadInView } from './request-unread-in-view';
 import { lastAsked, withHisWords } from './request-reactions';
@@ -107,13 +107,13 @@ export function oneAnswerOnce<B extends CardBoxes<OrgThreadMessage>>(boxes: B, t
  * Words that name none of his messages are on none of them: each is a box of its own (request-unnamed.ts). Last, the older words a reply carries that none of these drew (request-older-words.ts), and where on the card the answer of each message that has none under it stands (request-answered-at.ts).
  */
 export function requestBoxes(drawn: CardBoxes<OrgThreadMessage>, t: OrgThread, conv: ThreadConversations | null = null): CardBoxes<OrgThreadMessage> {
-  const { boxes, kept, whole } = asStored(drawn, t);
+  const { boxes: stands, kept, whole } = asStored(drawn, t), boxes = withAnsweredAtHome(stands, t);
   const stored = storedOwn(!!boxes.decision);
   const alone = storedAlone(!!boxes.decision, true);
   const said = new Set(boxes.open.map((b) => flat(b.text ?? '')));
   const filled: typeof stored = (m) => { const r = stored(m) ?? alone(m); return r?.atWork && said.has(flat(r.text)) ? undefined : r; };
   const heads = requestHeads(t);
-  const out = withAnswersInPlace(withAnsweredAt(withOlderWords(waitingAsServed(withHisWords(withUnreadInView(withUnnamed(withoutPicks(withQuestionAtHome(withDecidedQuestions(oneAnswerOnce(withMoreAnswers(withStoredReplies(withUpdatesUnder(withOwnAnswers(boxes, kept, stored, heads), kept, { stored, requests: true, news: true }), kept, filled), kept, stored), t), t), t), t), whole), t, conv)), t), t), t), heads);
+  const out = withAnswersInPlace(withAnsweredAt(withOlderWords(waitingAsServed(withHisWords(withUnreadInView(withUnnamed(withoutPicks(withQuestionAtHome(withDecidedQuestions(oneAnswerOnce(withMoreAnswers(withStoredReplies(withUpdatesUnder(withOwnAnswers(boxes, kept, stored, heads), kept, { stored, requests: true, news: true }), kept, filled), kept, stored), t), t), t), t), whole), t, conv)), t), t), t), heads, t);
   return out.decision ? { ...out, asRequests: true } : out;
 }
 

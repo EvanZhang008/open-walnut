@@ -8,12 +8,12 @@
  */
 import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
 import { answeredAsk } from '../../../../src/core/org/same-question';
-import { answeredByHim, type ThreadReply } from '../../../../src/core/org/thread-requests';
+import { answeredByHim, isTold, type ThreadReply } from '../../../../src/core/org/thread-requests';
 import type { OnQuestion } from '../../../../src/core/org/thread-message-types';
 import { optionAndWords } from './option-words';
 import { isWord } from './request-reactions';
-import { runOfBox, type RequestHead } from './request-runs';
-import type { CardBox, CardBoxes } from './thread-card-boxes-model';
+import { ownPart, runOfBox, type RequestHead } from './request-runs';
+import { flat, type CardBox, type CardBoxes } from './thread-card-boxes-model';
 
 type Box = CardBox<OrgThreadMessage>;
 type Holder = { replies?: ThreadReply[] };
@@ -46,10 +46,20 @@ export function besidePick(text: string, pick: string | undefined): string {
   return label.trim() === pick.trim() ? words : text;
 }
 
+/** The box of the question whose answer box `b`, the agent's words alone, came on: said there after it, and before he wrote again. They stand right after his words, in that question's card. */
+function cameOn(b: Box, t: OrgThread, homes: ReadonlyMap<string, Box>): Box | undefined {
+  const words = flat(ownPart(b.text ?? '')), holders = [t.opener as Holder | undefined, ...(t.messages as Holder[])];
+  for (const [ask, [m]] of words ? answersIn(t) : []) {
+    const home = homes.get(m!.id), next = t.messages.find((x) => x.at > m!.at)?.at ?? '9999';
+    if (home && home !== b && home.kind !== 'decision' && holders.find((h) => h?.replies?.includes(ask))!.replies!.some((r) => r.kind !== 'ask' && !r.noAnswer && !isTold(r) && r.at > m!.at && r.at < next && flat(ownPart(r.text)) === words)) return home;
+  }
+  return undefined;
+}
+
 const silent = (b: Box): boolean => !b.text?.trim() && !b.live && !b.more?.length && !b.ack && !b.handedTo?.length;
 
 /** `boxes` with each answer of his drawn at the question it answered (`answered`, request-decided.ts withDecidedQuestions), and its own box in that question's card. Itself with none. */
-export function withAnswersInPlace<B extends CardBoxes<OrgThreadMessage>>(boxes: B, heads: ReadonlyMap<string, RequestHead> | null): B {
+export function withAnswersInPlace<B extends CardBoxes<OrgThreadMessage>>(boxes: B, heads: ReadonlyMap<string, RequestHead> | null, t?: OrgThread): B {
   const all = [...boxes.earlier, ...boxes.open, ...(boxes.decision ? [boxes.decision] : [])];
   const at = new Map<string, Box>(), drawn = new Set<string>(), picks = new Set<string>();
   // One place for each: the first box that has the question.
@@ -75,7 +85,7 @@ export function withAnswersInPlace<B extends CardBoxes<OrgThreadMessage>>(boxes:
   };
   const now = (b: Box): Box[] => {
     const own = placed.get(b)!, there = b.messages.filter((m) => drawn.has(m.id)).map((m) => m.id);
-    if (!b.messages.some((m) => at.has(m.id))) return [own];
+    if (!b.messages.some((m) => at.has(m.id))) { const q = t && !b.messages.length && b.kind !== 'decision' ? cameOn(b, t, at) : undefined; return [q ? { ...own, card: cardOf(q) } : own]; }
     // Nothing is left of a box that held only his answer: a pick, which the options say whole (withoutPicks), or one drawn over the decision that waits now, a card of its own.
     if (b.kind !== 'decision' && there.length === b.messages.length && silent(b) && there.every((id) => picks.has(id) || at.get(id)?.kind === 'decision')) return [];
     const card = b.kind === 'decision' ? undefined : cardOf(b);

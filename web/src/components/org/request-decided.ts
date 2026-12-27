@@ -19,7 +19,7 @@ import { choicesOf, type AskChoice } from '../../../../src/core/org/thread-ask-c
 import type { Chose } from '../../../../src/core/org/thread-repick';
 import { answeredAsk } from '../../../../src/core/org/same-question';
 import type { OnQuestion } from '../../../../src/core/org/thread-message-types';
-import type { ThreadReply } from '../../../../src/core/org/thread-requests';
+import { answeredByHim, type ThreadReply } from '../../../../src/core/org/thread-requests';
 import type { MessageStatus5 } from '../../../../src/core/org/thread-status5';
 import { replyStatusOf } from './conversation-status';
 import { answersIn } from './decision-answer';
@@ -29,6 +29,7 @@ import { keptQuestionOf } from './kept-question';
 import { ownPart } from './request-runs';
 import { bare, standsIn } from '../../../../src/core/org/thread-text-stands';
 import { flat, type CardBoxes } from './thread-card-boxes-model';
+import { waitsOn } from './waits-on';
 
 interface Asked { ask: string; text: string; first?: true; /** Put otherwise since, and all of it stands in those words. */ within?: true; words: string; at: string; under?: string; chose?: Chose; answered?: readonly OrgThreadMessage[]; /** The agent took it back, and why. */ over?: string }
 type Keeps = { id?: string; replies?: ThreadReply[] };
@@ -162,6 +163,23 @@ export function withoutPicks(boxes: CardBoxes<OrgThreadMessage>, t: OrgThread): 
   const picks = new Set(t.messages.flatMap((m) => ((m as { replies?: ThreadReply[] }).replies ?? []).flatMap((r) => (r.kind === 'ask' && r.acted?.pick ? [flat(r.acted.pick.label)] : []))));
   const isPick = (b: CardBoxes<OrgThreadMessage>['open'][number]): boolean => b.kind !== 'decision' && !b.text?.trim() && !b.more?.length && !b.live && !b.ack && b.messages.length > 0 && b.messages.every((m) => !!(m as OrgThreadMessage).chose && picks.has(flat(m.text)));
   return picks.size ? { ...boxes, open: boxes.open.filter((b) => !isPick(b)), earlier: boxes.earlier.filter((b) => !isPick(b)) } : boxes;
+}
+
+/**
+ * A question he answered is drawn where the thread keeps it, from his answer on. Till the agent's reply it is the card's summary
+ * too, a box of its own: he answered, loaded the page and read it there, and as the reply took the summary's place the question
+ * went, with his words, into the card of the first post, a line by then (2026-12-26). `boxes` itself with none, or where no box of the card is of the message that keeps it. Pure.
+ */
+export function withAnsweredAtHome<B extends CardBoxes<OrgThreadMessage>>(boxes: B, t: OrgThread): B {
+  const all = [...boxes.open, ...boxes.earlier], of = answersIn(t), waits = waitsOn(t);
+  const kept = [{ ...(t.opener as Keeps | undefined), id: 'opener' }, ...(t.messages as Keeps[])].flatMap((m) => {
+    const home = all.find((b) => (m.id === 'opener' ? b.key === m.id : b.messages.some((x) => x.id === m.id)));
+    const asks = home ? (m.replies ?? []).filter((r) => r.kind === 'ask' && (answeredByHim(r) || of.has(r))) : [];
+    // Not beside an older answer of his there that waits: that one is a line, and this one stands whole.
+    return asks.filter((r) => !asks.some((x) => x !== r && of.get(x)?.some(waits))).map((r) => flat(ownPart(r.text)));
+  });
+  const summary = (b: B['open'][number]): boolean => b.kind === 'update' && !b.messages.length && !b.live && !!b.text?.trim() && kept.includes(flat(ownPart(b.text)));
+  return kept.length && all.some(summary) ? { ...boxes, open: boxes.open.filter((b) => !summary(b)), earlier: boxes.earlier.filter((b) => !summary(b)) } : boxes;
 }
 
 const ASKS: ReadonlySet<string> = new Set<MessageStatus5>(['decide', 'wait']);

@@ -4,7 +4,7 @@
  * question's explanation in one text ('longer'), the explanation alone ('update'), or the first post asked itself ('own').
  * He picks a choice, or types his answer: no painted frame has the card, the box or the card under it anywhere else, and
  * nothing is said twice. The agent's reply then adds itself alone, under that box. The page drawn anew has the question once
- * too, in its Request. At 2504, 1568 and 390 px. Fake data only; the Claude CLI alone is mocked.
+ * too, in its Request. And where he drew it anew before the reply came, the reply comes right under his words and nothing folds. At 2504, 1568 and 390 px. Fake data only; the Claude CLI alone is mocked.
  */
 import fs from 'node:fs'
 import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test'
@@ -82,6 +82,10 @@ const cards = (page: Page): Locator => page.locator(`.main-page-session-column .
 /** The card, open. */
 async function shown(page: Page, id: string): Promise<Locator> {
   const c = cards(page).and(page.locator(`[data-thread-id="${id}"]`))
+  // One whose agent is at work on his answer is in a group that starts shut.
+  const working = page.getByTestId('threads-only-view').getByRole('button', { name: /^WIP/ })
+  await expect(c.or(working).first()).toBeVisible({ timeout: 30_000 })
+  if (!await c.count()) await working.click()
   await expect(c).toHaveCount(1, { timeout: 30_000 })
   const show = c.getByTestId('org-thread-show')
   if (await show.count()) await show.first().click()
