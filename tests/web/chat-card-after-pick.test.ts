@@ -102,8 +102,8 @@ afterEach(async () => {
   vi.useRealTimers()
 })
 
-async function drawn(said: string, how: 'choice' | 'reply' = 'choice', latest = LINE) {
-  hold.threads = [thread(said, how, latest)]
+async function drawn(said: string, how: 'choice' | 'reply' = 'choice', latest = LINE, pick = false) {
+  hold.threads = [thread(said, how, latest, pick)]
   const piece = { kind: 'card' as const, thread: ID, text: WORDS, closed: true, tag: { state: 'needs', ask: ASK, options: LABELS, latest: LINE } }
   const card = createElement(ChatThreadCard, { piece, rowAt: iso(0), rowId: 'msg-bulbs-1', rowThreads: [{ id: ID, turnAt: iso(0) }], rowStreaming: false, scope: 'card-0', streaming: false, md: {} } as never)
   const value = { chat: 'task-bulbs-1', showOwn: () => {}, replyField: ChatCardReplyRow }
@@ -114,8 +114,8 @@ async function drawn(said: string, how: 'choice' | 'reply' = 'choice', latest = 
 }
 
 describe('a chat card that asked him, drawn anew once he answered', () => {
-  it('an option he picked: head and foot say it, the line that asked is gone, the question stands once', async () => {
-    const c = await drawn('15 November')
+  it.each([['as his message names it', false], ['as the question keeps it', true]])('an option he picked, %s: head and foot say it, the line that asked is gone, the question stands once', async (_name, pick) => {
+    const c = await drawn('15 November', 'choice', LINE, pick)
     expect(c.head).toMatch(/^Chose/)
     expect(c.foot).toContain('Chose 15 November')
     expect([c.line, c.asked]).toEqual([null, 1])

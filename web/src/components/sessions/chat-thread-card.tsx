@@ -70,7 +70,7 @@ import { threadBadge } from '@/components/org/thread-badge';
 import { questionsDrawn } from '@/components/org/kept-question';
 import { useAtWork } from '@/components/org/at-work-hooks';
 import { ThreadState, wordInRoom } from '@/components/org/ThreadState';
-import { stateWordOf } from '@/components/org/stay-words';
+import { choseWord, stateWordOf } from '@/components/org/stay-words';
 import type { BoxSays } from './thread-refs-context';
 import { TaskChips } from '@/components/org/ThreadTaskChips';
 import { useWordsEdit, WordsField, WordsPencil } from '@/components/org/thread-words-edit';
@@ -424,9 +424,10 @@ export function ChatThreadCard({ piece, rowAt, rowId, nth, headElsewhere, rowThr
   const askedBeside = headElsewhere && !piece.tag?.ask;
   const answered = useMemo(() => (t && !bare && !going && !askedBeside && chose === undefined ? decidedOn(t, piece.tag?.ask, { from: drawnAt - CHOSE_BEFORE_MS, until, asked: [...cardsDrawn.older, ...cardsDrawn.newer].flatMap((c) => c.ask ?? []) }) : undefined), [t, bare, going, askedBeside, chose, piece.tag?.ask, drawnAt, until, cardsDrawn]);
   const drawnWords = useMemo(() => bodyWithoutHead(shown, headLine), [shown, headLine]);
-  // Once he answered, the line that asked him leaves the head, its room kept on the card he pressed on. One written since
+  // Once he answered, the line that asked him leaves the head, its room kept on the card he pressed on, and so does one that says
+  // what he chose, which the head's own word says (thread-tldr.ts reads it off his message too). One written since
   // stays, and so does one its words leave to the head alone: the question is said nowhere else then.
-  const lineAsks = over || (!!answered && [piece.tag?.ask && piece.tag.latest, answered.ask].some((s) => sameWords(s, headLine)));
+  const lineAsks = over || (!!answered && [piece.tag?.ask && piece.tag.latest, answered.ask, answered.ended.pick && choseWord(answered.ended.pick)].some((s) => sameWords(s, headLine)));
   const lineOver = lineAsks && drawnWords === shown;
   // Once he chose, the decision's last row holds the card's Reply beside what he chose: a foot of its own grew the card at his press (2026-12-23, QA).
   const keyInBox = chose !== undefined && asksIt;
