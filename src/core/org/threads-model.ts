@@ -1612,6 +1612,16 @@ export function patchRewordsAsk(cur: Pick<OrgThread, 'state' | 'closed' | 'ask' 
 /** `turnAt`: the end of the turn whose line this is (closeAskOf). */
 export interface UpdateOpts { noteMade?: string; turnAt?: string; line?: boolean; author?: boolean; readTo?: string; answered?: boolean; snoozeSaidAt?: string }
 
+/**
+ * A reply that says what the unread ones say (`covers`) is no new wording of the decision that waits on `t`: it stands beside it,
+ * and the decision keeps its words and choices (undecided.ts), whatever state the call gives. 2026-12-27: a summary of three
+ * replies took the place of the question he had to answer. One that asks (`ask`, `options`) asks as before. Pure.
+ */
+export function besideDecision(t: Pick<OrgThread, 'state' | 'closed'>, patch: ThreadPatch, by: ThreadWriter): ThreadPatch {
+  return by === 'human' || t.closed || t.state !== 'needs' || patch.covers === undefined || !isStr(patch.reply) || !patch.reply.trim() || patch.ask !== undefined || patch.options !== undefined || (patch.state !== undefined && patch.state !== 'needs')
+    ? patch : { ...patch, state: 'answered' };
+}
+
 /** New choices under new words and no `ask`: the question of the choices before goes with them, or he would answer it by the new buttons. Pure. */
 function withoutOldQuestion(t: OrgThread, patch: ThreadPatch, by: ThreadWriter): ThreadPatch {
   if (by === 'human' || !t.ask || patch.ask !== undefined || patch.decision === 'same' || !isStr(patch.reply) || !patch.reply.trim()) return patch;
@@ -1647,7 +1657,7 @@ export const lineEndedAsk = (t: Pick<OrgThread, 'needsAt' | 'lineState'>): boole
  */
 export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, by: ThreadWriter, at: string, source?: ThreadTextSource, opts: UpdateOpts = {}): { file: ThreadsFile; thread: OrgThread } {
   checkPatch(patch);
-  patch = withItsChoices(find(file, id), withoutOldQuestion(find(file, id), patch, by), by);
+  patch = withItsChoices(find(file, id), withoutOldQuestion(find(file, id), besideDecision(find(file, id), patch, by), by), by);
   file = stampLegacyReplyAt(file);
   let cur = find(file, id);
   // The agent's word that the card's words no longer hold ends the question they ask (undecided.ts): the card stays, asking nothing.

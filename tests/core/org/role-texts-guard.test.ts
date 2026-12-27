@@ -140,6 +140,7 @@ const HINT_SAMPLES: Record<string, Record<string, unknown>> = {
   threads: { thread: { threadId: 'th-1', title: 'Bill', created: true, followUp: false, duplicate: false, open: [], closed: [] } },
   'threads-tidy': { threadsTidy: { key: 'k', items: ['summary', 'reacted', 'untitled', 'state', 'decide'].map((why, i) => ({ id: `th-${i}`, title: 'Bill', state: 'answered', why })) } },
   'threads-held': {},
+  'threads-pile': { threadsHeld: { piles: () => [{ id: 'th-1', title: 'Bill', n: 3, parts: [{ req: 3, at: ['2026-12-27T08:00:00.000Z', '2026-12-27T08:10:00.000Z', '2026-12-27T08:20:00.000Z'] }], newest: '2026-12-27T08:20:00.000Z' }] } },
   'hand-on': {},
   'still-lead': {},
   'team-guidance': {},

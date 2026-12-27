@@ -35,6 +35,7 @@ import { ASK_THREAD_RE, askHintText, askNameOf } from '../sessions/ask-thread.js
 import { briefHintText, type BriefHintState } from '../sessions/brief-hint.js';
 import { threadHintText, threadsTidyText, type ThreadHintState, type ThreadsTidyState } from '../org/thread-capture.js';
 import { heldIdentity, threadsHeldChangeText, threadsHeldText, type ThreadsHeldState } from '../org/threads-held.js';
+import { pilesDue, pileText } from '../org/unread-pile.js';
 import { ROLE_RULES_HINT, USER_WORDS_HINT, WALNUT_ONLY_KINDS } from './hint-origin.js';
 import { threadsOnNow } from '../org/keeps-threads.js';
 import { ORG_HAND_ON_HINT } from '../org/core-instructions.js';
@@ -300,6 +301,16 @@ const BUILT_IN: readonly HintSpec[] = [
       const text = threadsHeldText(i.threadsHeld);
       return text ? { text } : null;
     },
+  },
+  {
+    kind: 'threads-pile',
+    label: 'Unread replies pile up',
+    description: 'Main, the leads and a task with Threads on: a card of its own where three or more replies wait for the user to read, and the call that puts one summary in their place. With the next message once there are three, again after three more, or a day later while the pile still stands; at most two cards at a time.',
+    allowed: SCHEDULED,
+    // 2026-12-27, the user: three or more unread on one matter become one summary, written by the agent itself; "we just give a hint".
+    defaults: { enabled: true, triggers: ['session_start', 'on_change'], placement: 'after' },
+    identity: (i) => pilesDue(i.threadsHeld?.piles?.() ?? [], i.toldHash, Date.now())?.key ?? null,
+    render: (i) => { const now = pilesDue(i.threadsHeld?.piles?.() ?? [], i.toldHash, Date.now()); return now ? { text: pileText(now.due) } : null; },
   },
   {
     kind: 'hand-on',

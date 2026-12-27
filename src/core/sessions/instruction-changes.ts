@@ -94,4 +94,6 @@ export const INSTRUCTION_CHANGES: readonly InstructionChange[] = [
   // thread-rules.ts LINE_FACTS: the words of a wip or snoozed line are his to read too (org/reply-said.ts onlyTold).
   { on: '2026-12-27', meaning: '20b8c00e482e', why: 'losses and causes found, written on a plain wip line, were never shown to him' },
   { on: '2026-12-28', meaning: '242bef7ff841', why: 'he approves the exact words sent in his name, and had been shown a summary' },
+  // SAY_ONCE (org/thread-rules.ts): one summary in place of a pile of unread replies (org/unread-pile.ts).
+  { on: '2026-12-28', meaning: '9cc78e25c79c', why: 'he opened cards with three to nine replies to read one by one' },
 ];

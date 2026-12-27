@@ -475,9 +475,9 @@ async function teamGuidanceOf(task: Task | undefined | null, hints: readonly Eff
   return import('../org/reflection/team-guidance-hint.js').then((m) => m.teamGuidanceFor(task)).catch(() => null);
 }
 
-/** What a node that keeps Threads holds on them, for the `threads-held` hint; null elsewhere or with none. Never throws. */
+/** What a node that keeps Threads holds on them, for the `threads-held` and `threads-pile` hints; null elsewhere or with none. Never throws. */
 async function threadsHeldOf(task: Task | undefined | null, hints: readonly EffectiveHint[]): Promise<ThreadsHeldState | null> {
-  if (!task || !keepsThreads(task) || !hints.some((h) => h.kind === 'threads-held' && h.enabled)) return null;
+  if (!task || !keepsThreads(task) || !hints.some((h) => (h.kind === 'threads-held' || h.kind === 'threads-pile') && h.enabled)) return null;
   return import('../org/threads-held.js').then((m) => m.threadsHeldFor(task)).catch(() => null);
 }
 

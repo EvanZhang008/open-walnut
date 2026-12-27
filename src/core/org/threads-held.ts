@@ -19,6 +19,7 @@
  */
 import type { Task } from '../types.js';
 import { registerMemoryHolder, stringCharsOf } from '../observability/memory-ledger.js';
+import { pileOf, type UnreadPile } from './unread-pile.js';
 import type { OrgThread, ThreadWriter } from './threads-model.js';
 import { STATUS5_WORDS, THREAD_STATUSES5, type ThreadStatus5, type Work5 } from './thread-status5.js';
 import { pageStatusOf } from './thread-status5-served.js';
@@ -46,6 +47,8 @@ export interface ThreadsHeldState {
    * built on every send, and the pile of a node with hundreds of threads takes tens of milliseconds.
    */
   stale?: () => StalePile | null;
+  /** Its own cards where unread replies pile up (unread-pile.ts), worked out only for the hint that names them. */
+  piles?: () => UnreadPile[];
   /** Each own open thread: who opened it. */
   openedBy: Record<string, ThreadWriter | undefined>;
   /** Each own thread id no longer open: who ended it (its close, or who merged it away) and when. */
@@ -164,6 +167,7 @@ export function heldStateOf(node: string, threads: readonly OrgThread[], below: 
       .map((t) => rowOf(t, now, work, { id: t.owner!.task_id, title: t.owner!.title })).sort(newestFirst),
     closedDay: threads.filter((t) => t.closed && !t.movedTo && now - Date.parse(t.closed.at) <= DAY_MS).length,
     ...(stale ? { stale } : {}),
+    piles: () => own.flatMap((t) => pileOf(t, now) ?? []),
     openedBy, endedBy, endedAt,
   };
 }

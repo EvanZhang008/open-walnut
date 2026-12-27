@@ -277,6 +277,11 @@ prompt, `thread-rules.ts` `SAID_RULE`). The server checks every number a line na
 only when there is one): one line naming the open threads that need the node's decision and why
 (did he react to your answer? needs a title; answered, still new). Not sent while Walnut keeps the
 node's threads itself and can ask it, from the status answer or its reply's card lines.
+`threads-pile` (Main, the leads and a task with Threads on; with the next message): a card of its own where three or more
+replies wait for him to read, with the call that puts one summary in their place (`thread_update` `covers`). The hint names
+the card, how many replies stand in which Request and their times, never their words. A card is named again after three more replies, or a
+day later while the pile stands, and at most two cards at a time (`src/core/org/unread-pile.ts`; 2026-12-27, the user: he
+reads one summary, not the pieces, and Walnut only hints).
 `threads-held` (Main, the leads and a task with Threads on; at session start, after a compaction,
 every 10 messages, on any message 4 hours after the last list, and when the set of its open threads
 changed through someone else): the ids and titles of the node's open threads, and of the tasks below

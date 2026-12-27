@@ -207,6 +207,7 @@ describe('every op a message hint names is listed for the roles that get it', ()
     threads: { roles: ['thread_keeper', 'org'], inputs: [{ config: null, record: null, thread: thread as never }, { config: null, record: null, thread: { ...thread, created: false, followUp: true, follows: undefined, movedTo: undefined } as never }] },
     'threads-tidy': { roles: ['thread_keeper', 'org'], inputs: [{ config: null, record: null, threadsTidy: tidy as never }] },
     'threads-held': { roles: ['thread_keeper', 'org'], inputs: [{ config: null, record: null, threadsHeld: held as never }] },
+    'threads-pile': { roles: ['thread_keeper', 'org'], inputs: [{ config: null, record: null, threadsHeld: { ...held, piles: () => [{ id: 'th-0a1b2c3d4e5f', title: 'Beds', n: 3, parts: [{ req: 3, at: [1, 2, 3].map((h) => `2026-12-27T0${h}:00:00.000Z`) }], newest: '2026-12-27T03:00:00.000Z' }] } as never }] },
     brief: { roles: ORG, inputs: [{ config: null, record: null, brief: { at: null, stale: true, words: '2 lines moved since', key: 'k' } }] },
     'user-words': { roles: ALL_ROLES, inputs: [{ config: null, record: null, userWords: `What the user said in this task. ${readWholeCall('ua-1')}` }] },
     'role-rules': { roles: ORG, inputs: (['main', 'lead'] as const).map((r) => ({ config: null, record: null, roleRules: `${defaultOrgInstructions(r)}\n${LEAD_AFTER_COMPACTION}` })) },

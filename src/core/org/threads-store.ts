@@ -29,7 +29,7 @@ import { noteSnoozes } from './thread-snooze-times.js';
 import { withWaitTime } from './thread-wait-time.js';
 import { walnutLetterLanguage as letterLang } from '../human-inbox/walnut-letters/languages.js';
 import {
-  ackSeenFor, checkMovable, markSnoozesEnded, putSnoozes, heldNamedOf, patchCarriesMore, addMovedMessages, carryHisWords, withHisWordsFrom, closeAskOf, credentialFreeTitles, notReacted, reactedSince, deliveryOpen, emptyThreads, enteredNeeds, fileMessage, keepMergedIds, markClosesTold, markWipTold, markRechecked, mergeThreads, movedAway, moveStands, deliverySid, moveThreadIn, moveThreadOut, normalizeThreads, openThread, patchHandsToUser, patchRewordsAsk, relocateThreadOut, sentToSession, setAnswers, splitMessageInto, splitThreadMessage, stampLegacyReplyAt, sweepClosed, ThreadError, threadIdNow, updateThread, HAND_QUOTE_MARKS_MAX,
+  ackSeenFor, besideDecision, checkMovable, markSnoozesEnded, putSnoozes, heldNamedOf, patchCarriesMore, addMovedMessages, carryHisWords, withHisWordsFrom, closeAskOf, credentialFreeTitles, notReacted, reactedSince, deliveryOpen, emptyThreads, enteredNeeds, fileMessage, keepMergedIds, markClosesTold, markWipTold, markRechecked, mergeThreads, movedAway, moveStands, deliverySid, moveThreadIn, moveThreadOut, normalizeThreads, openThread, patchHandsToUser, patchRewordsAsk, relocateThreadOut, sentToSession, setAnswers, splitMessageInto, splitThreadMessage, stampLegacyReplyAt, sweepClosed, ThreadError, threadIdNow, updateThread, HAND_QUOTE_MARKS_MAX,
   type HandQuoteMark,
   type FileMessageInput, type FileMessageResult, type MergeOptions, type MoveEnd, type OpenThreadInput, type ThreadAskOwner, type ThreadMoveKind, type ThreadSnoozed, type OrgThread, type UpdateOpts, type ThreadAnswer, type ThreadDelivery, type ThreadMessage, type ThreadPatch, type ThreadState, type ThreadWipTold, type ThreadRecheck, type ThreadsFile, type ThreadTextSource, type ThreadWriter,
   type MergedId,
@@ -932,6 +932,8 @@ export async function patchThread(taskId: string, id: string, patch: ThreadPatch
   const pressBoxes = by === 'human' ? pressBoxesOf(patch) : null;
   const recording = pressBoxes && await ackStaysOn() ? pressBoxes : null;
   const { ask_owner: ownerId, place, place_why: placeWhy, branch_of: branchTo, branch_name: branchName, branch_was: branchWas, ack_replies: namedReplies, ...rest } = patch;
+  // Before any reader of what the call hands him: a reply with `covers` is beside the decision that waits here.
+  if (rest.covers !== undefined && by !== 'human') { const cur = (await readThreads(taskId)).threads.find((t) => t.id === id); if (cur) Object.assign(rest, besideDecision(cur, rest, by)); }
   // A Request's Acknowledge names each reply it draws and its boxes too: what a box reads by its replies joins those.
   const byBox = await repliesOfPress(taskId, id, rest, by, { replies: !!namedReplies?.length, more: !!door.items || patchCarriesMore({ ...patch, ack_replies: undefined }) });
   const ackReplies = [...(namedReplies ?? []), ...(byBox?.replies ?? []).filter((x) => !namedReplies?.some((y) => replyBox(y) === replyBox(x)))];

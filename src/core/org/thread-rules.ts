@@ -124,8 +124,11 @@ const EACH_WORDS = `Open each thread's words with ${CARD_OPEN_FORM}, end them wi
  *
  * 2026-12-26: a done line no longer ends an ask he has not decided (undecided.ts), so the sentence names what does. It paid
  * with a second telling of its reason: that a reply hides the last one is said once, at its end, for both.
+ *
+ * 2026-12-27: "thread_update adds no words" stood against the one summary in place of a pile of unread replies (unread-pile.ts),
+ * so the two things that call does to words are named together.
  */
-export const SAY_ONCE = 'Say a thing once, in a reply, on one card: thread_update adds no words, only ends asks his words void elsewhere (outdated=why, close_why, new ask; not a done line); '
+export const SAY_ONCE = 'Say a thing once, in a reply, on one card: thread_update only makes 3 or more unread replies one (covers) or ends asks his words void elsewhere (outdated=why, close_why, new ask; not a done line); '
   + 'handed tasks write it. '
   + 'Answers, decisions read alone (what each thing named is, the proof\'s path or URL); words only for a result, answer or decision new to him, by anyone; a step, new time or version: tldr only, as each reply hides the last. ';
 /**
