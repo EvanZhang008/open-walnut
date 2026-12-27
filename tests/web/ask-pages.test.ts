@@ -227,7 +227,7 @@ describe('the phone\'s cards take the button family (2026-11-21, the user: "2 is
     }
     expect(existsSync(join(IOS, 'Views/Shared/AskCardKeys.swift'))).toBe(false);
     // The words box is the one message box's corner.
-    expect(readFileSync(join(IOS, 'Views/Shared/ReplyBox.swift'), 'utf8')).toMatch(/in: MessageBox\.shape\)/);
+    expect(readFileSync(join(IOS, 'Views/Shared/ReplyBox.swift'), 'utf8')).toMatch(/MessageBox\.shape\.fill\(MessageBox\.ground\)/);
   });
 
   it('options are rows, and each card has at most one blue key', () => {
@@ -246,7 +246,7 @@ describe('the phone\'s cards take the button family (2026-11-21, the user: "2 is
     // Boxed and listed For your information (group "read", the one rule of 2026-12-08: whatever he
     // must act on has a button): with no box Acknowledge the card keeps its own, whatever its state.
     // Done with nothing unread (2026-12-23): no key at all (doneAndRead, as the web's thread-card-ack.ts).
-    expect(card).toMatch(/else if cardAckDrawn, let cardAck \{/);
+    expect(card).toMatch(/else if let cardAck \{/);
     expect(card).toMatch(/var cardAck: OrgThreadEntries\.CardAck\? \{\s*if boxes\?\.byReply == true \{ return owesHim \? nil : \.init\(edit: \.acknowledge, count: 1\) \}\s*return OrgThreadEntries\.cardAck\(entries, owes: owesHim\)\s*\}/);
     expect(card).toMatch(/var cardAckDrawn: Bool \{\s*!closed && !known && !waitsOnHim && boxes\?\.hasAck != true && !doneAndRead\s*&& \(OrgThreadTriage\.showsAcknowledge\(t\) \|\| \(boxes != nil && t\.group == "read"\)\)\s*&& cardAck != nil\s*\}/);
     expect(card).toMatch(/if waitsOnHim, canFollowUp, !choices\.isEmpty \{/);

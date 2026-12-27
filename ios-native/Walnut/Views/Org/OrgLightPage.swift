@@ -78,7 +78,7 @@ final class OrgLightPage {
               drafts: String, byReply: Bool, drawn: OrgDrawnOpen) -> OrgLightCard {
         let m = made[t.id] ?? Made()
         made[t.id] = m
-        let boxes = m.boxes.boxes(.init(thread: t, shared: reads.shared, now: reads.now, decision: reads.waitsOnHim, bodyless: reads.bodyless, byReply: byReply, sent: sent)) {
+        let boxes = m.boxes.boxes(.init(thread: t, shared: reads.shared, now: reads.now, decision: reads.waitsOnHim, bodyless: reads.bodyless, byReply: byReply, sent: sent, aside: true)) {
             reads.boxes(byReply: byReply, sent: sent, aside: true)
         }
         if !drawn.has(t.id), let boxes {

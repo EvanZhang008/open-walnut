@@ -270,7 +270,7 @@ extension OrgThreadsView {
         // Words left there for a question that is over are none for this one.
         OrgThreadFollowUpDraft.rehomeAnswer(card: card, open: OrgThreadReads(thread: t, shared: [], now: Date()).decisionLock)
         OrgThreadFollowUpDraft.setLock(answers ? OrgKeysBelow.decisionLock(asked) : row.box.key, card: draft)
-        let words = MessageAboutTag.strip(row.titled.text ?? row.box.text ?? "")
+        let words = MessageAboutTag.strip(CardTagLines.strip(row.titled.text ?? row.box.text ?? ""))
         lightPage.look.writing = .init(what: answers ? .answer : .reply, card: t.id, box: row.box.key, reply: OrgLightCard.drawn(row.box, t),
                                        title: answers ? row.name : OrgLight.firstSentence(words) ?? row.name, asked: asked,
                                        question: answers ? asked.flatMap { OrgThreadRequestTitle.same($0, row.name) ? nil : $0 } ?? OrgLight.question(in: words) : nil,

@@ -12,10 +12,10 @@ enum OrgLightChat {
         let his = rows.filter { $0.isUser && $0.kind == nil }
         if let key = m.key, let row = his.last(where: { [$0.walnutMessageId, $0.clientMessageId, $0.messageId].contains(key) }) { return row.id }
         guard let at = WalnutTask.parseISO(m.at) else { return nil }
-        let words = squashed(MessageAboutTag.strip(m.text))
+        let words = squashed(MessageAboutTag.strip(CardTagLines.strip(m.text)))
         guard !words.isEmpty else { return nil }
         return his.compactMap { row -> (id: String, off: TimeInterval)? in
-            guard squashed(MessageAboutTag.strip(row.textWithoutContext ?? row.text)) == words, let its = WalnutTask.parseISO(row.createdAt) else { return nil }
+            guard squashed(MessageAboutTag.strip(CardTagLines.strip(row.textWithoutContext ?? row.text))) == words, let its = WalnutTask.parseISO(row.createdAt) else { return nil }
             let off = abs(its.timeIntervalSince(at))
             return off <= near ? (row.id, off) : nil
         }

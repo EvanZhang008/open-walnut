@@ -59,6 +59,8 @@ final class OrgThreadCardMemo {
         let bodyless: Bool
         var byReply = false
         var sent: [OrgThreadSent] = []
+        /// A question put aside stands as itself (the lighter page).
+        var aside = false
         /// The holding rule's moments, which the pass reads (`OrgHoldingAck`).
         var holding = OrgHoldingAck.since
         var heldFrom = OrgHoldingAck.readFrom
