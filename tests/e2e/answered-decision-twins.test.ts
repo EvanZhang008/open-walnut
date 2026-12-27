@@ -156,6 +156,8 @@ const notesOn = async (w: Node, id: string): Promise<string[]> => told.told(w.si
 const noteOf = (m: string): string => m.slice(0, m.indexOf('</walnut-message>') + '</walnut-message>'.length)
 const ended = (w: Node, id: string): Promise<void> => vi.waitFor(async () => expect(await waits(w, id), 'the twin waits on him').toBe(false), SOON)
 const statusOf = async (w: Node) => (await getTask(w.id)).user_status
+/** His page no longer lists the task under Needs you. What it reads instead depends on the task (working, stopped, done), so the wait is for that one fact. */
+const needsHimNoMore = (w: Node): Promise<void> => vi.waitFor(async () => expect((await statusOf(w))?.state === 'needs', 'the task still reads Needs you').toBe(false), SOON)
 /** Time for a pass that must change nothing: a later answer of his went all the way to its own twin. */
 async function passed(): Promise<void> {
   const d: Decision = { ask: `Which pot holds the marker ${n += 1}?`, picks: ['The left pot', 'The right pot'] }
@@ -195,7 +197,7 @@ async function decidedThere(w: Node, id: string, d: Decision, pick: string, by: 
   // The decision is settled and not new to him; an older line of the agent's own stays as unread as it was.
   expect(r.id && now.messages[r.id]).toBe('acknowledged')
   expect(now.thread).not.toBe('decide')
-  await vi.waitFor(async () => expect((await statusOf(w))?.state).not.toBe('needs'), SOON)
+  await needsHimNoMore(w)
 }
 
 describe('one task, two cards', () => {
@@ -277,7 +279,7 @@ describe('the task above and the task below', () => {
     await ended(seat, below)
     await ended(tree, asked)
     await decidedThere(seat, below, D, D.picks[0]!, /answered this on .*The pear tree/)
-    await vi.waitFor(async () => expect((await statusOf(tree))?.state).not.toBe('needs'), SOON)
+    await needsHimNoMore(tree)
     await decidedThere(tree, asked, D, D.picks[0]!, /answered this on .*The pear tree/)
     await vi.waitFor(async () => expect((await getTask(tree.id)).status_report?.ask).toBeUndefined(), SOON)
     expect((await getTask(tree.id)).status_report?.last_ask?.over?.why).toMatch(/answered this on .*The pear tree/)
@@ -623,7 +625,9 @@ describe('a report whose question no card holds (ask_threads off)', () => {
       expect(asked).toMatchObject({ ask_more: REPLY, ask_own: { kind: 'user_own' }, ask_by_self: true })
       const above = await asking(shed, 'The beans', D)
       await says(shed, above, D.picks[0]!)
-      await vi.waitFor(async () => expect((await statusOf(beans))?.state).not.toBe('needs'), SOON)
+      // The report itself stops asking: that is the end of his answer's way here.
+      await vi.waitFor(async () => expect((await getTask(beans.id)).status_report?.ask).toBeUndefined(), SOON)
+      await needsHimNoMore(beans)
       const { status_report: r } = await getTask(beans.id)
       expect(r?.ask).toBeUndefined()
       expect(r?.last_ask?.over?.why).toBe(`You answered this on "The beans" of "${shed.title}": Jute.`)
