@@ -55,7 +55,7 @@ const sameQuestion = (a: AnsweredAsk, b: AnsweredAsk): boolean => a.at !== b.at 
 export function givenOn(was: OrgThread | undefined, t: OrgThread): Array<Pick<AnswerThere, 'said' | 'was'>> {
   // Only a choice of his ends another place, or words of his the agent said answer the decision (`quoted`, asked-answer.ts):
   // what else he writes there ("wait, let me think") is for the card he wrote it on, and Walnut reads nothing into it.
-  const now = t === was ? [] : answeredAsksOn(t).flatMap((said) => { const m = t.messages.find((x) => x.at === said.at && hisOwnMessage(x)); return m && (said.pick !== undefined || m.quoted) ? [{ said, m }] : []; });
+  const now = t === was ? [] : answeredAsksOn(t).flatMap((said) => { const m = t.messages.find((x) => x.at === said.at && hisOwnMessage(x)); return m && (said.pick !== undefined || said.marked) ? [{ said, m }] : []; });
   if (!now.length) return [];
   const had = new Map(was?.messages.map((m) => [m.id, m])), before = was ? answeredAsksOn(was) : [];
   // New in this write: his message, or the agent's word on one that stood there already (his chat words, put on the card first).

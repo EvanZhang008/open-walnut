@@ -39,6 +39,8 @@ export interface AnsweredAsk {
   certain: boolean;
   /** The choice he picked; absent when he answered in words of his own. */
   pick?: string;
+  /** Words of his own that the agent said answer the question (his message's `quoted`, asked-answer.ts): his answer, as a pick is. */
+  marked?: true;
   /** His words as filed: the choice, or what he typed. */
   chose: string;
   at: string;
@@ -83,9 +85,10 @@ export const asksAnew = (x: Asking, a: AnsweredAsk): boolean => later(x.at, a.at
  * He was offered choices and wrote words that pick none of them ("wait, let me look first"). Such words put the decision
  * behind him on the card he wrote them on and no further: the task he wrote them to, once it answered him, is never turned
  * away when it asks again (ask-repeat.ts answersFor; 2026-12-27: a card he had answered "wait" on was refused its own
- * question). Words under a question with no choices are his answer to it. Pure.
+ * question). Words under a question with no choices are his answer to it, and so are words the agent said answer it
+ * (`marked`). Pure.
  */
-export const picksNone = (a: Pick<AnsweredAsk, 'pick' | 'options'>): boolean => a.pick === undefined && !!a.options?.length;
+export const picksNone = (a: Pick<AnsweredAsk, 'pick' | 'options' | 'marked'>): boolean => a.pick === undefined && !a.marked && !!a.options?.length;
 
 /** The answer the asking message `r` of `t` keeps, or null. */
 function kept(t: OrgThread, r: ThreadReply, asks: readonly ThreadReply[]): AnsweredAsk | null {
@@ -105,7 +108,7 @@ function kept(t: OrgThread, r: ThreadReply, asks: readonly ThreadReply[]): Answe
   if (asks.some((x) => x !== r && later(x.at, at) && ((!!id && idOf(x).toLowerCase() === id.toLowerCase()) || sameDecisionExactly(words(x), its)))) return null;
   if (later(t.needsAt, at) && ((!!id && (holdsDecisionId(t, id) || wordsOnlyAskId(t) === id)) || sameDecisionExactly({ ask: t.ask, options: t.options?.map((o) => o.label) }, its))) return null;
   const certain = !!id && !r.askIdAlike && !marksAskId(t.askIdByWords, id) && !marksAskId(said?.took?.askIdByWords, id);
-  return { ask, options: its.options, decision: id, certain, ...(pick ? { pick } : {}), chose, at };
+  return { ask, options: its.options, decision: id, certain, ...(pick ? { pick } : said?.quoted ? { marked: true as const } : {}), chose, at };
 }
 
 /** The newest answer of `t` that its asking message does not keep (from before 2026-12-25), read from his message `m`; undefined: not this one. */

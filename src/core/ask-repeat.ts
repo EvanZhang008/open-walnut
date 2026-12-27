@@ -144,6 +144,8 @@ export interface HisAnswer {
   pick?: string;
   /** Words of his that pick none of the choices, which the card's task has not answered yet (org/thread-return.ts endedUnanswered). */
   unanswered?: true;
+  /** Words of his own that the agent said answer the question (his-answers.ts AnsweredAsk.marked). */
+  marked?: true;
   /** On the Threads of the very task that asks now (answersFor): only the same decision for certain counts (repeatLevel). */
   own?: true;
   /** His words as filed (the pressed label, or what he typed). */

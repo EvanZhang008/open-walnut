@@ -359,6 +359,10 @@ describe('the task above and the task below', () => {
     await passed()
     expect(await notesOn(tw, twin)).toHaveLength(1)
     expect([await waits(said, on), await waits(tw, twin), await waits(said, beside)]).toEqual([false, false, false])
+    // His words are his answer now: the task that said so is told it when it asks the decision again, as after a pick.
+    const again = await cardAsks(said, await plainCard(said, 'Asked again'), D)
+    expect(again.status, again.text.slice(0, 300)).toBe(409)
+    expect(JSON.parse(again.text).error.message).toContain(`he wrote "${words}"`)
   })
 
   it('a card with words of his that nobody answered keeps waiting', async () => {
