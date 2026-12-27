@@ -67,6 +67,12 @@ async function keepTakesHeard(page: Page): Promise<() => Promise<HeardTake[]>> {
 /** The synthetic mic's level is set, and the page's clock at that moment comes back. */
 const setMicAt = (page: Page, level: number) => page.evaluate((g) => { (window as unknown as { __micGain: (g: number) => void }).__micGain(g); return performance.now() }, level)
 
+/** The made-up voice (or the room, at QUIET) holds `level` for `ms`: how long something sounds, never a wait for the page to do its work. */
+async function holdMic(page: Page, level: number, ms: number): Promise<void> {
+  await micGain(page, level)
+  await page.waitForTimeout(ms)
+}
+
 /** From now on the engine takes `ms` over each take; the first reads as `first`, the ones after as `then`. What is heard ahead of a take's end is refused, so every take waits for it. */
 async function engineIsSlow(page: Page, ms: number, first: string, then: string): Promise<void> {
   let heard = 0
@@ -183,7 +189,7 @@ export function registerVoiceKeptWordsScenarios(): void {
     const column = await openVoice(page)
     const box = column.locator('textarea').first()
     // (The room is heard for a moment first: a steady made-up voice from the take's first sample on would be taken for the room.)
-    await page.waitForTimeout(500)
+    await holdMic(page, QUIET, 500)
     await talkSoftly(page, FAINT)
     await expect(page.getByTestId('voice-bar')).toHaveAttribute('data-phase', 'listening')
     await column.getByTestId('voice-orb').click()
@@ -289,7 +295,7 @@ export function registerVoiceKeptWordsScenarios(): void {
     const column = await openVoice(page)
     const bar = page.getByTestId('voice-bar')
     // (The room is heard for a moment first: a steady made-up voice from the take's first sample on would be taken for the room.)
-    await page.waitForTimeout(500)
+    await holdMic(page, QUIET, 500)
     await talkSoftly(page, FAINT)
     await expect(bar).toHaveAttribute('data-phase', 'listening')
     await column.getByTestId('voice-orb').click()
@@ -350,11 +356,10 @@ export function registerVoiceKeptWordsScenarios(): void {
     await talkAndPause(page)
     await expect(bar).toHaveAttribute('data-phase', 'transcribing', { timeout: 20_000 })
     // The first words of what they go on to say, then the gap between two words: the engine is done within it.
-    await micGain(page, LOUD)
-    await page.waitForTimeout(600)
+    await holdMic(page, LOUD, 600)
     await micGain(page, QUIET)
     await expect(bar).toHaveAttribute('data-phase', 'waiting', { timeout: 20_000 })
-    await page.waitForTimeout(150)
+    await holdMic(page, QUIET, 150)
     await micGain(page, LOUD)
     await expect(page.getByTestId('voice-status')).toHaveAttribute('title', 'Hearing you, pause to send', { timeout: 10_000 })
     await page.waitForTimeout(400)
@@ -385,8 +390,7 @@ export function registerVoiceKeptWordsScenarios(): void {
     await expect(bar).toHaveAttribute('data-phase', 'transcribing', { timeout: 20_000 })
     aside = true
     // Too soft and short to be called speech, and over before the engine is done.
-    await micGain(page, FAINT)
-    await page.waitForTimeout(700)
+    await holdMic(page, FAINT, 700)
     await micGain(page, QUIET)
     await expect(bar).toHaveAttribute('data-phase', 'waiting', { timeout: 20_000 })
     await expect(page.getByTestId('voice-aside')).toContainText('Heard, not sent: "And tomorrow?"', { timeout: 20_000 })
