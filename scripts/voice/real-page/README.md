@@ -222,7 +222,8 @@ within its filter's reach of the real one. It plays nothing.
 (transcribed, sent), a short acknowledgement is said, the answer is read, the person talks over it
 (it stops, by the talk-over rules or by the stop word in their sentence, and their words are sent), a
 second acknowledgement, a later answer, then a lone "Stop." (it stops, nothing is sent; needs
-`--stt`). Each step, with its time and the page's own log lines, is in `<work>/out/<name>/walk.json`;
+`--stt`); last, the person begins a sentence and leaves the session in the middle of it, and back
+there a line over the box says what was heard and not sent ("Add to draft" puts it in the box). Each step, with its time and the page's own log lines, is in `<work>/out/<name>/walk.json`;
 a step that did not work is named there, and the run ends with 3. So does a walk no take would count
 (`spoiled`: sound that missed the loop device, a clip the speech engine did not read, a text with no
 speech file, audio that fell behind the clock before the lone "Stop." or a clock nobody read there:

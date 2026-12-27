@@ -2,7 +2,9 @@
 // watch (with --video) and for a file that says what each step did (<out>/walk.json):
 //   the person says a sentence (transcribed, sent) -> a short acknowledgement is said -> the answer is
 //   read -> the person talks over it (it stops, their words are sent) -> a second acknowledgement ->
-//   a later answer -> a lone "Stop." (it stops, nothing is sent; needs the stop word, --stt).
+//   a later answer -> a lone "Stop." (it stops, nothing is sent; needs the stop word, --stt) -> the
+//   person begins a sentence and leaves the session in the middle of it -> back there, a line over the
+//   box says what was heard and not sent, and its button puts the words in the box.
 // Real: the page, its microphone, the browser's echo cancelling, the talk-over rules, the stop word.
 // Stand-ins, as in every take of the harness: the session (its replies are put in by hand), the words
 // a take is transcribed to (the true words of the file played), the answer's voice (files), and the
@@ -15,11 +17,15 @@ import path from 'node:path'
 const FIRST = { file: 'person-rms-p2.wav', text: 'Can you tell me which file you changed first and why you wanted to start with that one?', draft: 'Can you tell me which file you changed first and why you wanted to start with that one' }
 const OVER = { file: 'voice-near.wav', text: 'Wait, stop for a second. I have a question about that.', draft: 'Wait, stop for a second. I have a question about that' }
 const STOP = { file: 'person-rms-stop.wav', text: 'Stop.', draft: 'Stop' }
+/** The first sentence again, left in the middle: what the take that ends there is transcribed to (a stand-in, as every take's words). */
+const LEFT = { file: FIRST.file, text: 'Can you tell me which file you changed first', draft: 'Can you tell me which file you changed first' }
 /** The acknowledgement of the first and of the second message; make-speech.sh makes their files (speech-texts.json). */
 export const ACKS = ['Okay, let me look at which file came first.', 'Let me look at that question.']
 /** How far into an answer the person talks over it, and says the lone "Stop.". */
 const OVER_AT_MS = 8000
 const STOP_AT_MS = 6000
+/** How far into that sentence the person leaves the session. */
+const LEAVE_AT_MS = 3000
 /** A clip that comes within this long after the word began is a clip of the word. */
 const STOP_READ_MS = 3500
 
@@ -81,6 +87,36 @@ export async function walk(h) {
     return step(`${name}: said to its end`, speaking && (await p.leave('speaking', 15_000)), { speaking, then: await p.phase() })
   }
 
+  /**
+   * 5. The person begins a sentence and leaves the session in the middle of it (a page of the sidebar), then
+   * comes back (the browser's Back): a line over the box says what was heard and not sent, nothing went to the
+   * session, and "Add to draft" puts the words in the box.
+   */
+  const leavesMidSentence = async (sentBefore) => {
+    await h.airQuiet()
+    if (!step('voice mode listens again', await p.reach('listening', 15_000), { phase: await p.phase() })) return false
+    run.say = LEFT
+    const v = h.voice('near', 'flow', LEFT.file)
+    await v.done
+    await h.sleep(Math.max(0, began(v) + LEAVE_AT_MS - Date.now()))
+    const hearing = await p.ev(`document.querySelector('[data-testid="voice-status"]')?.getAttribute('title') ?? null`)
+    const to = await p.ev(`(() => { const a = [...document.querySelectorAll('a.sidebar-link[href]')].find((x) => !x.getAttribute('href').startsWith('/sessions') && x.getAttribute('aria-current') !== 'page'); a?.click(); return a?.getAttribute('href') ?? null })()`)
+    const gone = !!to && (await p.until(`!document.querySelector('[data-testid="voice-bar"]')`, 5000))
+    if (!step('the person begins a sentence and leaves the session in the middle of it', gone, { said: LEFT.text, to, afterVoiceStartMs: Date.now() - began(v), status: hearing, voiceError: v.error })) return false
+    await h.airQuiet()
+    await page.evaluate('history.back()')
+    const panel = `document.querySelector('.session-panel[data-session-id="${h.session}"]')`
+    const line = `${panel}?.querySelector('[data-testid="voice-aside"]')`
+    const told = await p.until(`${line}?.textContent.includes(${JSON.stringify(`Heard, not sent: "${LEFT.text}"`)})`, 30_000)
+    if (!step('back in the session, a line over the box says what was heard and not sent', told && (await p.sends()).length === sentBefore, { line: await p.ev(`${line}?.textContent ?? null`), sent: (await p.sends()).length, voiceMode: await p.phase() })) return false
+    // Long enough on the screen for the one who watches the video.
+    await h.sleep(2500)
+    await page.evaluate(`[...${line}.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Add to draft')?.click()`)
+    const box = `${panel}?.querySelector('textarea')?.value`
+    const inBox = await p.until(`(${box} ?? '').includes(${JSON.stringify(LEFT.text)}) && !${line}`, 5000)
+    return step('"Add to draft" puts the words in the box, and nothing is sent', inBox && (await p.sends()).length === sentBefore, { box: await p.ev(`${box} ?? null`), sent: (await p.sends()).length })
+  }
+
   let ok = false
   /** From an answer's start to the person's sound over it: the time in which audio that falls behind the clock spoils what follows. */
   const spans = { over: null, stop: null }
@@ -134,6 +170,7 @@ export async function walk(h) {
       const done = await logLine((l) => left(l) && l.data?.event === 'speech-done', laterAt, 90_000)
       step('a lone "Stop." over it', false, { why: 'not tried: the stop word needs a speech engine (--stt)' })
       step('the later answer is read to its end instead', !!done, { phase: await p.phase() })
+      await leavesMidSentence(2)
       return
     }
     await h.sleep(Math.max(0, laterAt + STOP_AT_MS - Date.now()))
@@ -159,6 +196,7 @@ export async function walk(h) {
     await h.sleep(5000)
     const resumed = (await logs()).some((l) => heard && l.t > heard.t && /^\[voice\] (transcribing|listening) -> speaking/.test(l.text))
     ok = step('nothing is sent, and the answer stays stopped', !!heard && (await p.sends()).length === 2 && !resumed, { sent: (await p.sends()).length, phase: await p.phase(), resumed })
+    ok = (await leavesMidSentence(2)) && ok
   }
   await go().catch((e) => step('the walk broke off', false, { error: String(e?.stack ?? e).slice(0, 400) }))
   await h.sleep(2000)
