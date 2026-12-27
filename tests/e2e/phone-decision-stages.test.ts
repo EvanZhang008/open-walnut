@@ -95,6 +95,8 @@ async function start(name: string, n: Node, title: string, cards: Record<string,
 const waiting = (t: Raw): Raw[] => [t.opener, ...t.messages].filter(Boolean).flatMap((m: Raw) => m.replies ?? [])
   .filter((r: Raw) => r.kind === 'ask' && t.status5.messages[r.id] === 'decide').map((r: Raw) => ({ ask: r.ask, text: r.text, options: r.options }))
 
+/** Why the questions of a card ask no more, where nothing else on it says so. */
+const over = (t: Raw): string[] => [t.opener, ...t.messages].filter(Boolean).flatMap((m: Raw) => m.replies ?? []).flatMap((r: Raw) => r.voidWhy ?? [])
 /** What he has not acknowledged on a card. */
 const unread = (t: Raw): string[] => [t.opener, ...t.messages].filter(Boolean).flatMap((m: Raw) => m.replies ?? []).filter((r: Raw) => r.kind !== 'ask' && !r.acted).map((r: Raw) => r.text)
 
@@ -223,8 +225,9 @@ describe('what he answered', () => {
     await save('asked')
     await picks(n, second, 'Wire')
     await save('after-his-pick')
-    expect(waiting(await cardOf(n, second)), 'the one he picked on asks no more').toEqual([])
-    // Whether the other card still asks is what the walk shows: the two asks have ids of their own, so nothing here says it must not.
+    for (const id of [first, second]) expect(waiting(await cardOf(n, id)), 'neither card asks more').toEqual([])
+    expect(over(await cardOf(n, first))).toEqual(['You answered this on "Spring budget": Wire.'])
+    expect(over(await cardOf(n, second)), 'the card he picked on says it by his pick').toEqual([])
   }, 60_000)
 
   it.each([['2b', 'in its status report'], ['2c', 'on a card of its own']] as const)('%s: a task below asks %s, and he answers there', async (name) => {
@@ -246,6 +249,10 @@ describe('what he answered', () => {
     await picks(below, asked.id, labels[0])
     await save('after-his-answer-below')
     expect(waiting(await cardOf(below, asked.id)), 'the task he answered in asks no more').toEqual([])
+    if (name === '2c') {
+      expect(waiting(await cardOf(lead, above)), 'the card above asks no more').toEqual([])
+      expect(over(await cardOf(lead, above))).toEqual(['You answered this on "The well" of "Water at the well": Repair.'])
+    }
     // 2b: the card above is a pointer to the task's question, before his answer and after it.
     if (name === '2b') expect(cases.at(-1)!.stages.map((s) => s.open.threads.find((t: Raw) => t.id === above).state)).toEqual(['pending', 'pending'])
   }, 60_000)
