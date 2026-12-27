@@ -60,13 +60,17 @@ Two more rules the user set and every part below serves:
   by a line, a merge, a split or `thread_file`, are kept there as his message, marked `beside`, and the
   question stays with its choices. The agent that reads them ends it: `words="..."` on its line,
   `thread_update` `user_words`, or `thread_file` `answers: true`, with `decision="<id>"` where several wait
-  (a line and `thread_update`). Walnut checks that he wrote those words after he was asked and stores that
-  message as his answer; words that are a choice's label are his pick. Otherwise the question stays and the
-  agent is told why in one line. So `state="done"` with `words=` ends the decision of a card that asks him,
-  and closes one that asks nothing. One exception, by plain equality: his whole message is a choice's label
-  (case, spaces and end punctuation aside) and nothing he wrote came after it. A letter and a Board choice
-  end by their own item alone. What he types on the card is his answer, as ever. One judge:
-  `src/core/org/asked-answer.ts`; one write: `src/core/org/answer-said.ts`;
+  (a line and `thread_update`). Walnut checks that he wrote those words himself after he was asked, on a card
+  or only in the chat of the holder's task or the writer's (`thread-elsewhere.ts` `hisWordsOn`; what a session
+  filed as his is no proof), and stores that message as his answer; quoted words that are a choice's label,
+  whole, are his pick (`quoted`). Otherwise the question stays and the agent is told why in one line; `user_words`
+  on a card that asks nothing answer nothing, and all else of that call is written. Nothing else ends it, a message
+  that is only a label neither: "Yes" to another question of the chat became his Yes to "Shall I burn down the old
+  shed?". A line with words never closes a card by surprise: with `state="done"` the card stays open where they answer
+  its question, stand in a message that answered one there already, or are newer than the chat answer its newest
+  question holds (he changed his mind: the newest stands), and the agent is told how to close it because he asked;
+  else it closes. A letter and a Board choice end by their own item alone. What he types on the card is his
+  answer, as ever. One judge: `src/core/org/asked-answer.ts`; one write: `src/core/org/answer-said.ts`;
   `tests/core/org/question-enders-guard.test.ts`, `tests/e2e/thread-answered-in-chat.test.ts`.
 - **One decision is asked once, wherever it is asked** (2026-12-26): every write ends with one look
   (`endDecided`): his answer to a decision (the same id, for certain) ends it on every card that holds it, left
@@ -1242,8 +1246,8 @@ when he had time to read it (`thread-goes-on.ts`, 2026-12-25): the answer is rep
 card stays open for the new one. A decision that waits there, the thread's own or the task's, is a message of its own: it is
 neither read nor answered by it and holds back no other (2026-12-26); only when it was the last thing said and nothing else is left to read is the mark refused (`decides`). Left off, the session is told once why. `merge="th-..."` alone joins
 the thread to that open one; `state="done"` may ride it when the reply answers his question
-there, with the same result (the reply that carries the line is that question's answer: below). `words="..."` quotes him: on a thread whose decision waits, with
-any state, they are his answer to it (2026-12-27, above); else with `state="done"` he asked to close the
+there, with the same result (the reply that carries the line is that question's answer: below). `words="..."` quotes him: on a thread whose decision waits, or holds an
+older answer from his chat, with any state, they are his answer to it (2026-12-27, above); else with `state="done"` he asked to close the
 thread (or said it is done or no longer wanted) and it closes now; with `merge` he asked to combine
 the two. They are `thread_update`'s `user_words`, read against what he wrote by the same store rule,
 so neither needs a call (2026-11-29, the user, on a turn that showed both a thread_update block and a

@@ -16,6 +16,7 @@ import { updateConfig } from '../../../src/core/config-manager.js'
 import { setAnswerBeforeAsk } from '../../../src/core/org/answer-before-ask-switch.js'
 import { ENDED_ASK_WORDS, prepareThreadCapture, threadHintText } from '../../../src/core/org/thread-capture.js'
 import { answerSaid } from '../../../src/core/org/answer-said.js'
+import { hisRepliesSince } from '../../../src/core/org/card-pointer.js'
 import { waitingOnCard } from '../../../src/core/org/asked-answer.js'
 import { settleLetterThread } from '../../../src/core/org/letter-thread-model.js'
 import { placeTurn } from '../../../src/core/org/thread-chat-first.js'
@@ -284,7 +285,7 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
     }
     const filed = async (texts: string[]) => { for (const text of texts) await fileThreadMessage(N, { text, at: now(), via: 'import', writer: BY, threadId: ID } as never); await node({ state: 'working', reply: 'I am on it.' }) }
     const DOORS = [['joined at the turn\'s end', turn], ['filed by the agent', filed]] as const
-    const said = (words: string, more: Raw = {}) => answerSaid(N, ID, words, { writer: N, ...more })
+    const said = async (words: string, more: Raw = {}) => (await answerSaid(N, ID, words, { writer: N, ...more }))?.why ?? null
     const copies = async (text: string) => (await readThreads(N)).threads.flatMap((t) => t.messages).filter((m) => m.text === text).length
     const LETTER = { letter: { id: 'lt-0a1d', task: N, options: PICKS.map((label) => ({ id: label.toLowerCase(), label })) } }
     const BOARD = { choice: { board: 'b1', id: 'ch-0a1d', options: PICKS.map((label) => ({ value: label.toLowerCase(), label })) } }
@@ -302,7 +303,7 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
 
     describe.each(DOORS)('%s', (_door, by) => {
       it.each(KINDS)('end nothing by themselves: %s', async (_kind, asked, n) => {
-        for (const text of ['no, wait', 'what is the difference?', 'wait, larch', 'Larch? hmm', 'the green one is nice', 'the roses need water']) {
+        for (const text of ['no, wait', 'what is the difference?', 'wait, larch', 'Larch? hmm', 'the roses need water', 'Oak', 'oak.']) {
           await put([card(ID, 1, 'Raised bed'), card(TWO, 2, 'Compost bin')]); await asked()
           expect(await open(), `${text}: before`).toHaveLength(n)
           await by([text])
@@ -311,53 +312,53 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
           expect(t.messages.filter((m: Raw) => m.text === text), 'his words are on the card, once').toHaveLength(1)
           expect((await asks()).filter((r) => r.kind === 'ask' && r.acted), text).toEqual([])
           if (!t.reportAsk) expect((await waits()).head, text).toBe('decide')
+          // Another task whose own question this card holds (card-pointer.ts) reads no answer in them either.
+          expect(hisRepliesSince(t as never, { thread: ID, at: ago(60) } as never).map((m) => m.text), text).toEqual([])
         }
       })
 
-      it('that are one of its choices, whole, are his pick: case, spaces and the end\'s marks aside', async () => {
-        for (const text of ['Oak', 'oak.', ' OAK! ']) {
-          await put([card(ID, 1, 'Raised bed')]); await ask(); await by([text])
-          expect(await waits(), text).toMatchObject({ decide: 0, requests: 0 })
-          expect((await asks())[0].acted, text).toMatchObject({ how: 'choice', pick: { label: 'Oak' } })
-        }
-        await put([card(ID, 1, 'Raised bed')]); await ask(); await by(['Oak?'])
-        expect((await waits()).decide, 'a question mark asks back').toBe(1)
-        await put([report()]); await by(['Oak'])
-        expect(await open(), 'the task\'s question too').toEqual([])
-      })
-
-      it('a choice in another script the same way: its own marks aside, and longer words are no pick', async () => {
-        const [yes, no] = ['\u8981', '\u4e0d\u8981'] // "want", "do not want": the first stands inside the second
-        for (const [text, pick] of [[`${no}\u3002`, no], [`${yes}\uff01`, yes], [`${yes}\uff1f`, null], [`${no}\u4e86\u5427`, null]] as const) {
-          await put([card(ID, 1, 'Raised bed')]); await ask(Q, ID, [yes, no]); await by([text])
-          expect([(await waits()).decide, (await asks())[0].acted?.pick?.label ?? null], text).toEqual([pick ? 0 : 1, pick])
-        }
-      })
-
-      it('a choice of two questions is a pick of neither', async () => {
-        await two(['Yes', 'No'], ['Yes', 'Later']); await by(['Yes'])
-        expect(await open()).toHaveLength(2)
+      it('a choice\'s label alone is no pick either: his Yes was to another question of the chat', async () => {
+        await put([card(ID, 1, 'Old shed')]); await ask('Shall I burn down the old shed?', ID, ['Yes', 'No']); await by(['Yes'])
+        expect([(await waits()).decide, (await asks())[0].acted, (await thread()).messages.at(-1).picked]).toEqual([1, undefined, undefined])
       })
     })
 
-    it('a choice sent with a picture is no pick, and a question with no choices takes none', async () => {
-      const post = (text: string, more: Raw = {}) => fileThreadMessage(N, { text, at: new Date().toISOString(), via: 'import', threadId: ID, sid: SID, ...more } as never)
-      await put([card(ID, 1, 'Raised bed')]); await ask(); await post('Oak', { images: ['/tmp/garden/bed.png'] })
-      expect((await waits()).decide).toBe(1)
-      await put([card(ID, 1, 'Raised bed')]); await ask(Q, ID, []); await post('Oak')
-      expect((await waits()).decide).toBe(1)
-      expect([await said('Oak'), (await waits()).decide, (await asks())[0].acted.how]).toEqual([null, 0, 'reply'])
+    it('the choice the agent quotes, whole, is his pick; case, spaces and the end\'s marks aside; any other words are words of his own', async () => {
+      const [yes, no] = ['\u8981', '\u4e0d\u8981'] // "want", "do not want": the first stands inside the second
+      for (const [text, words, picks, pick] of [
+        ['Oak', 'Oak', PICKS, 'Oak'], ['oak.', 'oak.', PICKS, 'Oak'], ['larch is too dark, so oak for the bed', 'oak for the bed', PICKS, null], ['I think Larch then', 'I think Larch then', PICKS, null],
+        ['Oak\nno, wait, larch', 'Oak\nno, wait, larch', PICKS, null], [`${no}\u3002`, `${no}\u3002`, [yes, no], no], [`${no}\u4e86\u5427`, `${no}\u4e86\u5427`, [yes, no], null], ['Oak', 'Oak', [], null],
+      ] as Array<[string, string, string[], string | null]>) {
+        await put([card(ID, 1, 'Raised bed')]); await ask(Q, ID, picks); await turn([text])
+        expect((await waits()).decide, text).toBe(1)
+        expect(await said(words), text).toBeNull()
+        const q = (await asks())[0], m = (await thread()).messages.find((x: Raw) => x.text.startsWith(text.split('\n')[0]))
+        expect([q.acted.at, q.acted.how, q.acted.pick?.label ?? null, m.answers?.ask_id, m.picked ?? null], text).toEqual([m.at, pick ? 'choice' : 'reply', pick, q.askId, pick ? true : null])
+      }
     })
 
-    it('a choice he took back or went on from in the same turn is no pick; the newest, with nothing after it, is', async () => {
-      await put([card(ID, 1, 'Raised bed')]); await ask(); await turn(['Larch', 'actually, oak please'])
-      expect((await waits()).decide).toBe(1)
-      expect(await said('actually, oak please')).toBeNull()
-      expect([(await waits()).decide, (await asks())[0].acted.how]).toEqual([0, 'reply'])
-      await put([card(ID, 1, 'Raised bed')]); await ask(); await turn(['Larch', 'Oak'])
-      expect((await asks())[0].acted).toMatchObject({ how: 'choice', pick: { label: 'Oak' } })
-      // The agent files the older one itself, while the newer still waits for its turn's end.
-      await put([card(ID, 1, 'Raised bed')]); await ask(); await chat('Larch', 'actually, oak please'); await filed(['Larch'])
+    it('he changed his mind in the chat: the newest words stand, in one turn and in a later one', async () => {
+      await put([card(ID, 1, 'Raised bed'), card(TWO, 2, 'Compost bin')]); await ask(); await turn(['Larch', 'actually, oak please'])
+      expect([await said('Larch'), (await asks())[0].acted.pick?.label]).toEqual([null, 'Larch'])
+      expect([await said('actually, oak please'), (await asks())[0].acted]).toEqual([null, expect.objectContaining({ how: 'reply', ended: true, at: (await thread()).messages.at(-1).at })])
+      await turn(['Oak'], { state: 'answered', done: true, reply: 'Changed.' })
+      expect([await said('Oak'), (await asks())[0].acted.pick?.label]).toEqual([null, 'Oak'])
+      // The older words again change nothing.
+      expect([await said('Larch'), (await asks())[0].acted.pick?.label, await open()]).toEqual([null, 'Oak', []])
+      // A pick changed to another is kept as his press keeps it.
+      await put([card(ID, 1, 'Raised bed')]); await ask(); await turn(['Larch']); await said('Larch'); await turn(['Oak']); await said('Oak')
+      expect((await thread()).messages.at(-1).repick).toMatchObject({ was: 'Larch', options: PICKS })
+    })
+
+    it('a decision on two cards: the changed mind reaches the other card too', async () => {
+      await put([asking(ID, 1), asking(TWO, 2)]); await turn(['Larch']); await said('Larch'); await turn(['Oak'])
+      expect(await said('Oak')).toBeNull()
+      expect([(await asks(ID))[0].acted.pick?.label, (await asks(TWO))[0].acted.pick?.label]).toEqual(['Oak', 'Oak'])
+    })
+
+    it('what a session filed as his is no proof that he wrote it; his own words are, whatever is filed beside them', async () => {
+      await ask(); await filed(['Oak, he told me'])
+      expect(await said('Oak, he told me')).toContain('no message of his says')
       expect((await waits()).decide).toBe(1)
     })
 
@@ -394,7 +395,7 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
     it('two on one card: the one the agent names, else it is told to name it', async () => {
       await two(); const words = 'the greenish one, please'; await turn([words])
       const why = (await said(words))!, ids = [...why.matchAll(/decision="([^"]+)"/g)].map((m) => m[1]!)
-      expect([why, ids.length, (await open()).length]).toEqual([expect.stringContaining('say which his words answer'), 2, 2])
+      expect([why, ids.length, (await open()).length]).toEqual([expect.stringContaining('name the one his words answer'), 2, 2])
       expect(why.split('\n')).toHaveLength(1)
       const green = (await open()).find((w) => w.labels.includes('Green'))!
       expect(await said(words, { decision: green.id })).toBeNull()

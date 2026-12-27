@@ -163,6 +163,7 @@ export const ASK_ID_READERS: Readonly<Record<string, { how: 'own' | 'carries' | 
   'src/core/org/thread-requests-replies.ts#fileOne': { how: 'other', why: 'a reply record against an event of the same card' },
   'src/core/org/one-decision-answered.ts#withQuestionsAnswered': { how: 'own', why: 'which message asks the card\'s own question; another card\'s is compared by its key, never one given by words' },
   'src/core/org/asked-answer.ts#waitingOnCard': { how: 'own', why: 'the ids of the decisions that wait on one card, for the agent to name one by' },
+  'src/core/org/asked-answer.ts#chatAnswered': { how: 'own', why: 'which question of the same card the agent named, whose answer newer words of his may take the place of' },
   'src/core/org/asked-answer.ts#answeredWith': { how: 'own', why: 'which reply of the same card asks the decision his words were said to answer' },
   'src/core/org/undecided.ts#undecidedOn': { how: 'own', why: 'which reply of the card is the question of the item the card holds (ofItem)' },
   'src/core/org/undecided-write.ts#keepMoved': { how: 'own', why: 'the card a message left asks the very question that message holds' },

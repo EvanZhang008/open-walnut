@@ -272,10 +272,10 @@ async function leaveAsChat(input: ForNowTurn, chat: readonly OrgThread[], row: (
   });
   for (const t of gone) row(t.id, { by: 'none', how: 'chat' });
   for (const id of kept) row(id, { by: 'none', how: 'own', kept: id });
-  // No thread holds them now: the Threads benchmark still counts them, by id and time (thread-chat-kept.ts).
+  // No thread holds them now: the Threads benchmark still counts them, by id and time, and a card's words="..." finds when he sent them (thread-chat-kept.ts).
   if (gone.length) {
-    const { noteChatKept } = await import('./thread-chat-kept.js');
-    await noteChatKept(input.taskId, gone.flatMap((t) => t.messages.map((m) => ({ id: m.id, at: m.at }))))
+    const { chatKeyOf, noteChatKept } = await import('./thread-chat-kept.js');
+    await noteChatKept(input.taskId, gone.flatMap((t) => t.messages.map((m) => ({ id: m.id, at: m.at, key: chatKeyOf(m.text) }))))
       .catch((err) => log.task.warn('one matter: his messages kept as chat were not kept for the benchmark', { taskId: input.taskId, error: err instanceof Error ? err.message : String(err) }));
   }
   return gone;

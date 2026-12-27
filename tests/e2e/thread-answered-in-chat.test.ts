@@ -23,7 +23,7 @@ import { threadsHeldFor, threadsHeldText } from '../../src/core/org/threads-held
 import { waitingOnCard } from '../../src/core/org/asked-answer.js'
 import { validReplies, type ThreadReply } from '../../src/core/org/thread-requests.js'
 import { _resetThreadsBackendForTesting, threadsDbOnNow } from '../../src/core/org/threads-backend.js'
-import { mergeThread, readThreads } from '../../src/core/org/threads-store.js'
+import { fileThreadMessage, mergeThread, readThreads } from '../../src/core/org/threads-store.js'
 import { createSessionRecord, updateSessionRecord } from '../../src/core/session-tracker.js'
 import { addTask, getTask, updateTaskRaw } from '../../src/core/task-manager.js'
 import type { Task } from '../../src/core/types.js'
@@ -101,9 +101,11 @@ describe('the question of the task\'s own report', () => {
     expect(rep.ok, JSON.stringify(rep)).toBe(true)
     await questionAfter(await turnEnds(rows, 'It is on the card.'))
     const card = await vi.waitFor(async () => { const t = (await readThreads(flow.taskId)).threads.find((x) => x.reportAsk); expect(t).toBeTruthy(); return t! }, { timeout: 20_000, interval: 100 })
-    for (const text of ['what is the difference?', 'the warmer one please']) await op('thread_file', { text, thread: card.id })
+    // Any message of his in this task's own chat ends its report's question by itself (user-status.ts askStands), so he writes these elsewhere.
+    expect((await op('thread_file', { text: 'what is the difference?', thread: card.id })).ok).toBe(true)
+    await fileThreadMessage(otherId, { text: 'the warmer one please', images: [], via: 'chat', sid: OTHER_SID, at: new Date().toISOString() } as never)
     expect(waitingOnCard(await thread(card.id)).map((w) => w.kind)).toEqual(['report'])
-    expect(refusedOf(await applyLine(`<walnut-card open="${card.id}"/>\nRed it is.\n<walnut-card thread="${card.id}" state="wip" words="the warmer one please" latest="Red"/>`, true))).toBe('')
+    expect(refusedOf(await applyLine(`<walnut-card open="${card.id}"/>\nRed it is.\n<walnut-card thread="${card.id}" state="wip" words="the warmer one please" latest="Red"/>`))).toBe('')
     expect(waitingOnCard(await thread(card.id))).toEqual([])
     expect((await op('task_report_set', { id: flow.taskId, report: { state: 'working', now: 'Painting the hen house red.' } })).ok).toBe(true)
   }, 120_000)
@@ -136,9 +138,8 @@ describe.each([['the JSON files', false], ['the database', true]] as const)('a d
     const wrong = await line('He wants the felt one')
     expect(refusedOf(wrong)).toContain('no message of his says "He wants the felt one"')
     await asksOn(id)
-    // His chat of that turn went on no card, so it is his message only once it is filed.
-    expect((await op('thread_file', { text: answer, thread: id })).ok).toBe(true)
-    await asksOn(id)
+    // His chat of that turn is on no card: it is found in the chat he wrote it in.
+    expect((await readThreads(flow.taskId)).threads.flatMap((t) => t.messages).filter((m) => m.text === answer)).toEqual([])
     expect(refusedOf(await line(answer))).toBe('')
     await over(id); await once(id, answer)
   }, 120_000)
@@ -156,14 +157,100 @@ describe.each([['the JSON files', false], ['the database', true]] as const)('a d
     await over(id); await once(id, 'the lighter one please')
   }, 240_000)
 
-  it('his whole message is a choice: his pick, as a click is; not when he wrote on after it', async () => {
-    const id = await asked(`Gate wood${N}`, `Is the gate willow or maple${N}?`, ['Willow', 'Maple'])
-    await chats(id, ['Willow', `actually, maple please${N}`], 'state="wip" latest="On it"')
+  it('a choice\'s label alone ends nothing: his Yes was to another question of the chat, on the one card the turn wrote', async () => {
+    const id = await asked(`Old shed${N}`, `Shall I burn down the old shed${N}?`, ['Yes', 'No'])
+    await say('And the beds, are they dry?')
+    await questionAfter(await turnEnds(await cliTakesAndAnswers(), 'They are dry. Shall I water them now?'))
+    await chats(id, ['Yes'], 'state="wip" latest="Beds watered"', 'The beds are watered.')
     await asksOn(id)
-    await chats(id, [onDb ? 'maple.' : 'Maple'], 'state="wip" latest="On it"')
+    expect((await questions(id))[0]!.acted).toBeUndefined()
+  }, 120_000)
+
+  it('his words of a turn that wrote no card are found in the chat by the next turn, and by an op', async () => {
+    for (const how of ['line', 'op'] as const) {
+      const id = await asked(`Arch ${how}${N}`, `Is the ${how} arch willow or maple${N}?`, ['Willow', 'Maple']), words = `the lighter one please, for the ${how} arch${N}`
+      await say(words)
+      await questionAfter(await turnEnds(await cliTakesAndAnswers(), 'All right, I look at the prices first.'))
+      expect((await readThreads(flow.taskId)).threads.flatMap((t) => t.messages).filter((m) => m.text === words), 'on no card').toEqual([])
+      await asksOn(id)
+      if (how === 'line') expect(refusedOf(await applyLine(`<walnut-card open="${id}"/>\nMaple it is.\n<walnut-card thread="${id}" state="wip" words="${words}" latest="Maple"/>`, true))).toBe('')
+      else { const r = await op('thread_update', { id, user_words: words, reply: 'Maple it is, ordered.', state: 'done' }); expect(r.ok, JSON.stringify(r)).toBe(true) }
+      await over(id); await once(id, words)
+    }
+  }, 240_000)
+
+  it('what he wrote while the question was still being asked answers another one, though the chat holds it later', async () => {
+    const words = `the tall one, thanks${N}`
+    await say(`Look at the ladder${N}.`)
+    const rows = await cliTakesAndAnswers()
+    await say(words)
+    const made = await op('thread_create', { title: `Ladder${N}`, from: 'task', text: `Tall or short${N}?`, reply: `Tall or short${N}? I recommend tall. Once you pick, I buy it.`, options: [{ label: 'Tall' }, { label: 'Short' }], user_kind: 'user_own', user_kind_why: 'He asked to pick this himself for his own garden.' })
+    const id = (made as { result: { thread: { id: string } } }).result.thread.id
+    await questionAfter(await turnEnds(rows, 'The card holds the choice.'))
+    await questionAfter(await turnEnds(await cliTakesAndAnswers(), 'Noted.'))
+    const no = await op('thread_update', { id, user_words: words })
+    expect([no.ok, JSON.stringify(no)]).toEqual([false, expect.stringContaining('before it was asked')])
+    await asksOn(id)
+  }, 120_000)
+
+  it('a done line with his answer keeps the card open and says so; the way it names closes it', async () => {
+    const id = await asked(`Swing${N}`, `Is the swing rope or chain${N}?`, ['Rope', 'Chain']), words = `forget the swing${N}, close that card`
+    await chats(id, [words], `state="done" words="${words}" latest="Closed"`, 'I order nothing.')
     await over(id)
-    expect((await questions(id))[0]!.acted).toMatchObject({ how: 'choice', pick: { label: 'Maple' } })
+    const line = `<walnut-card open="${id}"/>\nI ordered nothing, as you said.\n<walnut-card thread="${id}" state="done" words="${words}" latest="Nothing ordered"/>`, kept = `is kept as his answer; ${id} stays open`
+    const before = (await questions(id))[0]!.acted
+    // The same line again, and two turns at once: nothing changes, nothing closes.
+    expect(refusedOf(await applyLine(line, true))).toContain(kept)
+    for (const out of await Promise.all([applyLine(line, true), applyLine(line)])) expect(refusedOf(out)).toContain(kept)
+    const t = await thread(id)
+    expect([t.closed, (await questions(id))[0]!.acted]).toEqual([undefined, before]); await once(id, words)
+    const closed = await op('thread_update', { id, close: 'acked', user_words: words })
+    expect(closed.ok, JSON.stringify(closed)).toBe(true)
+    expect((await thread(id)).closed?.how).toBe('acked')
   }, 180_000)
+
+  it('two turns at once with the same done line, his question waiting: it ends once and the card stays open', async () => {
+    const id = await asked(`Bridge${N}`, `Is the bridge willow or maple${N}?`, ['Willow', 'Maple']), words = `the lighter one please, for the bridge${N}`
+    await chats(id, [words], 'state="wip" latest="Looking"')
+    const line = `<walnut-card open="${id}"/>\nMaple, ordered today.\n<walnut-card thread="${id}" state="done" words="${words}" latest="Maple"/>`
+    await Promise.all([applyLine(line, true), applyLine(line)])
+    await over(id); await once(id, words)
+    expect((await thread(id)).closed).toBeUndefined()
+  }, 120_000)
+
+  it('he changed his mind in a later turn: the newest answer stands, on an open card', async () => {
+    const id = await asked(`Gate wood${N}`, `Is the gate willow or maple${N}?`, ['Willow', 'Maple']), newer = `actually, maple please${N}`
+    await chats(id, ['Willow'], 'state="wip" words="Willow" latest="On it"')
+    expect((await questions(id))[0]!.acted).toMatchObject({ how: 'choice', pick: { label: 'Willow' } })
+    await chats(id, [newer], `state="done" words="${newer}" latest="Maple"`, 'I changed the order to maple.')
+    const t = await thread(id), m = t.messages.find((x) => x.text === newer)!, q = (await questions(id))[0]!
+    expect([t.closed, q.acted, m.answers?.ask_id]).toEqual([undefined, { at: m.at, how: 'reply', ended: true }, q.askId])
+    // The page reads the agent's quote on the message: no older choice is marked as his pick (request-decided.ts).
+    expect((await shown(id) as unknown as { messages: Array<{ text: string; quoted?: unknown }> }).messages.find((x) => x.text === newer)?.quoted).toEqual({})
+    await over(id)
+  }, 180_000)
+
+  it('he pressed on the card, or it asks nothing: a done line with his words closes it, as ever', async () => {
+    const id = await asked(`Hedge${N}`, `Is the hedge box or yew${N}?`, ['Box', 'Yew']), words = `Box please, for the hedge${N}`
+    await say(words); const rows = await cliTakesAndAnswers()
+    await fileThreadMessage(flow.taskId, { text: 'Box', images: [], via: 'follow-up', threadId: id, at: new Date().toISOString(), key: `press-${id}` } as never)
+    await questionAfter(await turnEnds(rows, `<walnut-card open="${id}"/>\nBox it is, it costs 40.\n<walnut-card thread="${id}" state="done" words="${words}" latest="Ordered"/>`))
+    await vi.waitFor(async () => expect((await thread(id)).closed?.how).toBe('acked'), { timeout: 10_000, interval: 100 })
+    expect((await questions(id))[0]!.acted).toMatchObject({ how: 'choice', pick: { label: 'Box' } })
+  }, 120_000)
+
+  it('user_words on a card that asks nothing lose no reply: it is written, and the receipt says no question waited', async () => {
+    await say(`Look at the rake${N}.`); const rows = await cliTakesAndAnswers()
+    const made = await op('thread_create', { title: `Rake${N}`, from: 'task', text: 'The rake is blunt.', reply: 'The rake is blunt.', state: 'wip' })
+    const id = (made as { result: { thread: { id: string } } }).result.thread.id
+    await questionAfter(await turnEnds(rows, 'Done.'))
+    const words = `sharpen the rake please${N}`
+    await chats(id, [words], 'state="wip" latest="On it"', 'I start on it.')
+    const done = await op('thread_update', { id, state: 'done', reply: 'The rake is sharp.', user_words: words })
+    expect([done.ok, JSON.stringify(done)]).toEqual([true, expect.stringContaining('no decision waits on him')])
+    const t = await thread(id)
+    expect([t.state, t.reply, t.closed]).toEqual(['answered', 'The rake is sharp.', undefined])
+  }, 120_000)
 
   it('two decisions on one card: the line names one by its id, else it is told both ids and none ends', async () => {
     const id = await asked(`Fence colour${N}`, `Is the fence grey or white${N}?`, ['Grey', 'White']), two = await asked(`Fence wood${N}`, `Is the fence larch or oak${N}?`, ['Larch', 'Oak'])
@@ -192,7 +279,16 @@ describe.each([['the JSON files', false], ['the database', true]] as const)('a d
     expect((await shown(id)).status5.thread, 'the answer is his to read').toBe('read')
 
     const other = await asked(`Compost${N}`, `Is the compost bin wood or wire${N}?`, ['Wood', 'Wire']), told = `whatever breathes best${N}`
-    expect((await op('thread_file', { text: 'what is the difference?', thread: other })).ok).toBe(true)
+    // The agent's own text is never filed as his to pass: not his, or from before he was asked, it is refused as a line is.
+    for (const [text, why] of [['Wood', 'no message of his says'], [words, 'before it was asked']] as const) {
+      const no = await op('thread_file', { text, thread: other, answers: true })
+      expect([no.ok, JSON.stringify(no)], text).toEqual([false, expect.stringContaining(why)])
+    }
+    expect((await thread(other)).messages).toEqual([])
+    await asksOn(other)
+    // Filed with no word that it answers, his message stands beside the question; said to answer, it is that message.
+    await say(told); await questionAfter(await turnEnds(await cliTakesAndAnswers(), 'I see.'))
+    expect((await op('thread_file', { text: told, thread: other })).ok).toBe(true)
     await asksOn(other)
     const filed = await op('thread_file', { text: told, thread: other, answers: true })
     expect(filed.ok, JSON.stringify(filed)).toBe(true)

@@ -1143,8 +1143,8 @@ export function fileMessage(file: ThreadsFile, input: FileMessageInput): FileMes
   // (2026-12-26: his words there marked every answer of the card read in the old marks, and the agent's word could read none of them after).
   const chatOnDecision = !chose && !notHis && choiceReadsNow() && input.via === 'chat' && !inBox && !!named && named === target && isOpen(named) && named.state === 'needs' && readsNothingNow(text);
   if (chatOnDecision) message.readsNothing = true;
-  // His chat words on a card that asks him: beside the question, unless the send says which one it answers (`said`) or they are one of its choices, whole (asked-answer.ts).
-  const ruled = !notHis && !inBox && !!named && named === target && isOpen(named) && !input.onCard && !said ? judged(named, message, file.threads) : message, beside = !!ruled.beside;
+  // His chat words on a card that asks him stand beside the question, unless the send says which one it answers (`said`; asked-answer.ts).
+  const ruled = !notHis && !inBox && !!named && named === target && isOpen(named) && !input.onCard && !said ? judged(named, message) : message, beside = !!ruled.beside;
   if (ruled !== message) Object.assign(message, ruled);
   if (!beside && answerBeforeAskNow() && !toOldLetter && named && isOpen(named) && (said ? said.pick !== undefined : (asksThere(named) || (taskAsks && !inBox)) && picksChoice(named, text))) message.picked = true;
   // A Follow up filed after the fact, or stated not live, may answer an older card than this thread now (ThreadMessage.notLive).
@@ -1453,14 +1453,19 @@ export const quotesHim = (text: string, words: string | undefined): boolean => {
  * writes thread `id` of this node: any task writes any thread, 2026-12-19), filed under `id` as his
  * copy, in its place by time, so the close or merge that quotes it reads it where it writes
  * (closeAskOf, askedToCombine), as carryHisWords does for his words on another thread of the same
- * node. The file as it is when `id` holds those words already (`since`: in a message after that time), or is closed or moved. Pure.
+ * node. The file as it is when `id` holds those words already, or is closed or moved. Pure.
  */
-export function withHisWordsFrom(file: ThreadsFile, id: string, words: string | undefined, his: Pick<ThreadMessage, 'at' | 'text' | 'via'>, since = ''): ThreadsFile {
+export function withHisWordsFrom(file: ThreadsFile, id: string, words: string | undefined, his: Pick<ThreadMessage, 'at' | 'text' | 'via'>): ThreadsFile {
   const t = file.threads.find((x) => x.id === id);
-  if (!t || t.closed || t.movedTo || !quotesHim(his.text, words) || t.messages.some((m) => m.at > since && quotesHim(m.text, words))) return file;
+  if (!t || t.closed || t.movedTo || !quotesHim(his.text, words) || t.messages.some((m) => quotesHim(m.text, words))) return file;
+  return withHisMessage(file, id, his).file;
+}
+
+/** A copy of his message `his` on thread `id`, in its place by time, and the copy's id. Pure. */
+export function withHisMessage(file: ThreadsFile, id: string, his: Pick<ThreadMessage, 'at' | 'text' | 'via'>): { file: ThreadsFile; id: string } {
   const copy: ThreadMessage = { id: newThreadMessageId(), at: his.at, ...hisWordsKept(his.text), via: his.via };
-  const messages = [...t.messages, copy].sort((a, b) => a.at.localeCompare(b.at));
-  return { ...file, threads: file.threads.map((x) => (x.id === id ? { ...x, messages } : x)) };
+  const placed = (messages: readonly ThreadMessage[]): ThreadMessage[] => [...messages, copy].sort((a, b) => a.at.localeCompare(b.at));
+  return { id: copy.id, file: { ...file, threads: file.threads.map((x) => (x.id === id ? { ...x, messages: placed(x.messages) } : x)) } };
 }
 
 /**

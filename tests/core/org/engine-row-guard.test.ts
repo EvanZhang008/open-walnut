@@ -36,6 +36,7 @@ const ASKS = /\bisEngineRow\(|\bisEngineErrorText\(|\bisReplyRow\(|\bturnReply\(
 /** Files that read rows for something that is no thread or topic content, and why. */
 const EXEMPT: Record<string, string> = {
   'src/core/org/reflection/context.ts': 'the reflection duty reads a chat for its own report to the node; nothing it reads goes on a thread',
+  'src/core/org/thread-elsewhere.ts': 'reads his own rows only (role user, the person\'s words by hisWordsInRow): an engine\'s row is an assistant\'s',
 }
 
 /** The vetted readers: each one's own body asks the predicate. */

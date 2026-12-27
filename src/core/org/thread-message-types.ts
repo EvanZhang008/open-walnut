@@ -149,6 +149,12 @@ export interface ThreadMessage extends ReplyCardMessageFields, RequestFields {
    */
   beside?: true;
   /**
+   * His chat words the agent said answer the decision `answers` names: it quoted them, and `pick` is the choice the quoted
+   * words are, whole; none where he answered in words of his own, whatever else the message says (asked-answer.ts, its one
+   * writer). Added 2026-12-27; an older release ignores it.
+   */
+  quoted?: { pick?: string };
+  /**
    * The decision these words ended when they were filed, its choices leaving the thread with them: what his
    * take-back of them, before anything read them, puts back (thread-take-back.ts). Additive: an older release keeps it unread.
    */

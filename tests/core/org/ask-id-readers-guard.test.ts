@@ -35,8 +35,8 @@ const READ = /\.askId\b(?!\s*=(?!=))|\[\s*['"`]askId['"`]\s*\](?!\s*=(?!=))|\b(?
 const READS: Readonly<Record<string, number>> = {
   'src/core/org/choice-reads.ts#decisionMessage': 2,
   'src/core/org/undecided-write.ts#keepUndecided': 2,
-  'src/core/org/undecided-write.ts#keepMoved': 2,
   'src/core/org/asked-answer.ts#waitingOnCard': 2,
+  'src/core/org/asked-answer.ts#chatAnswered': 2,
   'src/core/org/ask-alike.ts#decisionsAsked': 2,
   'src/core/org/same-question.ts#placeOf': 2,
   'src/core/org/pressed-question.ts#questionsOf': 3,

@@ -33,7 +33,7 @@ import { waitsOn } from './waits-on';
 
 interface Asked { ask: string; text: string; first?: true; /** Put otherwise since, and all of it stands in those words. */ within?: true; words: string; at: string; under?: string; chose?: Chose; answered?: readonly OrgThreadMessage[]; /** The agent took it back, and why. */ over?: string }
 type Keeps = { id?: string; replies?: ThreadReply[] };
-type Said = { at: string; text?: string; answers?: { ask_id: string }; took?: { askId?: string }; onQuestion?: OnQuestion };
+type Said = { at: string; text?: string; answers?: { ask_id: string }; took?: { askId?: string }; onQuestion?: OnQuestion; quoted?: { pick?: string }; beside?: true };
 
 /** What an option is known by: its id, else its label. */
 const keyOf = (c: AskChoice): string => c.id ?? c.label;
@@ -44,7 +44,7 @@ const keyOf = (c: AskChoice): string => c.id ?? c.label;
  * as it was settled. A letter or a Board choice has that pick alone; one settled before it was kept has no act on its question
  * at all, only his own reply that ended it `beside` it, by him, and none is marked. A question put otherwise is one with
  * the one it took the place of: the pick can stand on either. `how`: how it ended, as the server says (decision-ended.ts):
- * his answer in words of his own to a task's own question is known by that alone, and one that is history has no choices. `under`: the box that keeps
+ * his answer in words of his own to a task's own question is known by that alone, words of his chat the agent quoted (`quoted`) name a choice only as the question keeps it, and one that is history has no choices. `under`: the box that keeps
  * the question, where another option goes while the agent has written nothing since (`change`, core/org/thread-repick.ts). Pure.
  */
 function choseOn(r: ThreadReply, beside: readonly ThreadReply[], t: OrgThread, under: string, how: EndedHow | undefined): Asked['chose'] {
@@ -55,13 +55,13 @@ function choseOn(r: ThreadReply, beside: readonly ThreadReply[], t: OrgThread, u
   if (!options.length || how === 'history' || !ended) return undefined;
   const kept = act?.pick;
   const byWords = (): AskChoice | undefined => {
-    const named = (m: Said): string | undefined => optionNamedBy(m.text ?? '', options.map((c) => ({ value: keyOf(c), label: c.label })));
+    const named = (m: Said): string | undefined => (m.beside ? undefined : optionNamedBy(m.text ?? '', options.map((c) => ({ value: keyOf(c), label: c.label }))));
     const his = r.askId ? messages.filter((m) => answeredAsk(m) === r.askId) : [];
     const near = act?.how === 'choice' ? messages.filter((m) => m.at >= r.at && Math.abs(Date.parse(m.at) - Date.parse(act.at)) < 60_000) : [];
     const key = [...his, ...near].map(named).find(Boolean);
     return options.find((c) => keyOf(c) === key);
   };
-  const pick = kept ? options.find((c) => !!c.id && c.id === kept.id) ?? options.find((c) => c.label === kept.label) : item ? undefined : byWords();
+  const pick = kept ? options.find((c) => !!c.id && c.id === kept.id) ?? options.find((c) => c.label === kept.label) : item || messages.some((m) => m.quoted && m.at === act?.at) ? undefined : byWords();
   const change = pick && same.map((x) => repickAt(t as RepickThread, x, under)).find(Boolean);
   return { options, ...(pick ? { pick: pick.label } : {}), ...(change ? { change } : {}) };
 }

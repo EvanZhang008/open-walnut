@@ -22,7 +22,7 @@ import { setOneMatter } from '../../../src/core/org/thread-one-matter.js'
 import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
 import { settleForNow } from '../../../src/core/org/thread-for-now.js'
 import { clearRiding } from '../../../src/core/sessions/status-riding.js'
-import { CHAT_KEPT_DAYS, CHAT_KEPT_MAX, boundChatKept, noteChatKept, normalizeChatKept, readChatKept } from '../../../src/core/org/thread-chat-kept.js'
+import { CHAT_KEPT_DAYS, CHAT_KEPT_MAX, boundChatKept, chatKeyOf, noteChatKept, normalizeChatKept, readChatKept } from '../../../src/core/org/thread-chat-kept.js'
 import { addCounts, dayCounts, zeroCounts } from '../../../src/core/org/thread-benchmark-rules.js'
 import { normalizeBench } from '../../../src/core/org/thread-benchmark-store.js'
 import { benchSentence } from '../../../src/ops/thread-benchmark.js'
@@ -118,6 +118,10 @@ describe('the record and older shapes', () => {
     expect(addCounts(row.counts, { ...zeroCounts(), messages: 2, chat: 2 })).toMatchObject({ messages: 6, chat: 2 })
     expect(normalizeChatKept({ nodes: { a: [{ id: 'x' }, 'y', { id: 'z', at: 'not a time' }], b: 'nope' } })).toEqual({ version: 1, nodes: {} })
     expect(normalizeChatKept(null)).toEqual({ version: 1, nodes: {} })
+    // A mark of the words, never the words: it stays through a rewrite, and a row from before it has none.
+    const rows = [{ id: 'm-1', at: at(0), key: chatKeyOf('the  tall one ') }, { id: 'm-2', at: at(1) }]
+    expect(normalizeChatKept({ nodes: { a: rows } }).nodes.a).toEqual(rows)
+    expect([chatKeyOf('the tall one'), chatKeyOf('the short one') === rows[0]!.key]).toEqual([rows[0]!.key, false])
     // The sentence names them only when there are some, so an older row reads as it did.
     expect(benchSentence({ counts: { messages: 4, opened: 2 }, verdict: 'reasonable' })).toContain('his 4 message(s) opened 2 thread(s)')
     expect(benchSentence({ counts: { messages: 6, chat: 2, opened: 2 }, verdict: 'reasonable' })).toContain('his 6 message(s) (2 of them kept as chat, on no thread) opened 2 thread(s)')

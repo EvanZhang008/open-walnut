@@ -161,8 +161,10 @@ export const refusal = {
   asks: (thread: string, note: string): LineRefusal => ({ kind: 'asks', thread, key: `asks:${thread}:${note}`, reason: note }),
   /** A place a line named for its reply (continues, replaces) the server refused (thread-requests-said.ts): the line was written, its reply filed by the rule. Or its same (request-words-write.ts): nothing grouped. */
   said: (r: SaidRefusal): LineRefusal => ({ kind: 'said', thread: r.thread, key: `said:${r.thread}:${r.what}:${r.code}`, reason: r.text, rideApart: r.what, ...(r.what === 'answers' || r.code === 'meant' ? { notice: true as const } : {}) }),
-  /** The line's words="..." did not end the decision that waits on its thread (answer-said.ts, whose one line says why): the line itself is written. */
+  /** The line's words="..." ended no decision (answer-said.ts, whose one line says why and what to do): the line itself is written. */
   words: (c: CardTag, why: string): LineRefusal => ({ kind: 'said', thread: c.thread, key: `words:${c.thread}:${c.words}`, reason: `words="..." on ${c.thread} ended no decision: ${why}.`, notice: true }),
+  /** state="done" with words that answer the thread's decision: they are kept as his answer, and no card closes by surprise (answer-said.ts). */
+  keptOpen: (c: CardTag): LineRefusal => ({ kind: 'said', thread: c.thread, key: `kept-open:${c.thread}:${c.words}`, reason: `words="..." on ${c.thread} is kept as his answer; ${c.thread} stays open, its reply is his to read. To close it because he asked: thread_update {"id":"${c.thread}","close":"acked","user_words":"<his words>"}.`, notice: true }),
   /** Written, but a line's summary was over what a card holds and lost its end (card-full.ts lineSummaryMax). `name`: its thread, or a new thread's title. */
   /** `inReply` (threads_reply_is_card): the words were a card line's, whose card is the reply; a part's words or a summary's say where they go then. */
   cut: (name: string, length: number, max: number, thread?: string, inReply?: 'part' | 'summary' | 'turn'): LineRefusal => ({

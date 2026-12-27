@@ -3,13 +3,17 @@
  * 2026-12-19, the user: "every task can change the thread status"):
  *  - where the thread lives, followed through a merge on its holder to the thread that lives on
  *    (holdersOf: the card lines of one turn in one pass, thread-holder-find.ts findThreadHolders);
- *  - his words a close or merge quotes, read on the writer's own node, where he wrote them (hisWordsOn):
- *    the store files them under the thread it writes (threads-model.ts withHisWordsFrom);
+ *  - his words a close, a merge or an answer to a decision quotes, read on the writer's own node, where he wrote
+ *    them (hisWordsOn): the store files them under the thread it writes (threads-model.ts withHisWordsFrom,
+ *    answer-said.ts);
  *  - a merge on another node, which goes where both threads live, or moves the thread to the target's
  *    node first (mergeElsewhere).
  */
 import { movedAway, quotesHim, threadIdNow, type OrgThread, type ThreadMessage, type ThreadWriter } from './threads-model.js';
 import { mergedAway } from './thread-merged-record.js';
+import { hisOwnMessage } from './thread-answer-facts.js';
+import { hisWordsInRow } from './thread-row-words.js';
+import { withinMs } from '../../lib/within-ms.js';
 
 export interface ThreadThere { node: string; thread: OrgThread }
 
@@ -33,13 +37,38 @@ export async function holdersOf(taskId: string, ids: readonly string[]): Promise
   return out;
 }
 
-/** His message on `taskId`'s own Threads that holds `words` (the newest), as the store files it under another node's thread; undefined when none does. */
-export async function hisWordsOn(taskId: string, words: string | undefined): Promise<Pick<ThreadMessage, 'at' | 'text' | 'via'> | undefined> {
+export type HisWords = Pick<ThreadMessage, 'at' | 'text' | 'via'>;
+/** How long a chat may take to be read for his words: a host that hangs must not hold a turn's end or a call. */
+const CHAT_READ_MS = 15_000;
+
+/**
+ * His message on `taskId` that holds `words` (the newest), as the store files it under another thread; undefined when none
+ * does. Read on its Threads alone, but with `since` (his answer to a decision asked then: answer-said.ts) also in the task's
+ * chat, for his words a turn left on no thread are there and nowhere else (thread-chat-first.ts leaveAsChat); and then only
+ * what he wrote himself counts, never what a session filed as his. 'unread': the chat could not be read now.
+ */
+export async function hisWordsOn(taskId: string, words: string | undefined): Promise<HisWords | undefined>;
+export async function hisWordsOn(taskId: string, words: string, since: string): Promise<HisWords | 'unread' | undefined>;
+export async function hisWordsOn(taskId: string, words: string | undefined, since?: string): Promise<HisWords | 'unread' | undefined> {
   if (!words?.trim()) return undefined;
   const file = await (await import('./threads-store.js')).readThreads(taskId);
   let hit: ThreadMessage | undefined;
-  for (const t of file.threads) for (const m of t.messages) if (m.via !== 'letter' && quotesHim(m.text, words) && (!hit || m.at > hit.at)) hit = m;
-  return hit ? { at: hit.at, text: hit.text, via: hit.via } : undefined;
+  for (const t of file.threads) for (const m of t.messages) if (m.via !== 'letter' && (since === undefined || hisOwnMessage(m)) && quotesHim(m.text, words) && (!hit || m.at > hit.at)) hit = m;
+  const filed = hit ? { at: hit.at, text: hit.text, via: hit.via } : undefined;
+  if (since === undefined || (filed && filed.at > since)) return filed;
+  return await withinMs<HisWords | 'unread' | undefined>(inHisChat(taskId, words, since).catch(() => 'unread' as const), CHAT_READ_MS, 'unread') ?? filed;
+}
+
+/** His newest chat message on `taskId` since `since` that holds `words`, at the time he sent it: a row's own time is when the CLI took it, later than a question he had not seen (thread-chat-kept.ts). */
+async function inHisChat(taskId: string, words: string, since: string): Promise<HisWords | undefined> {
+  const { nodeSessionId, rowsSince } = await import('./thread-answers.js');
+  const sid = await nodeSessionId(taskId);
+  if (!sid) return undefined;
+  const said = (await rowsSince(sid, since)).flatMap((row) => { const text = row.role === 'user' && row.timestamp > since ? hisWordsInRow(row, true)?.text : undefined; return text && quotesHim(text, words) ? [{ at: row.timestamp, text }] : []; }).pop();
+  if (!said) return undefined;
+  const { chatKeyOf, readChatKept } = await import('./thread-chat-kept.js'), key = chatKeyOf(said.text);
+  const sent = (await readChatKept(taskId)).filter((k) => k.key === key && k.at <= said.at).pop();
+  return { at: sent?.at ?? said.at, text: said.text, via: 'chat' };
 }
 
 /**

@@ -162,7 +162,7 @@ export function withRequests(cur: ThreadsFile, next: ThreadsFile, o: WithRequest
   // His words a merge or a split brought onto a card that asks him, before anything below reads them (asked-answer.ts).
   if (!o.move?.back) for (const e of live) {
     const was = curThreads.get(e.t.id);
-    if (was) e.msgs.forEach((m, i) => { const from = curThreadOf.get(m.id); if (from !== undefined && from !== e.t.id) { const now = judged(was, m, next.threads); if (now !== m) e.replaceMessage(i, now); } });
+    if (was) e.msgs.forEach((m, i) => { const from = curThreadOf.get(m.id); if (from !== undefined && from !== e.t.id) { const now = judged(was, m); if (now !== m) e.replaceMessage(i, now); } });
   }
   for (const e of live) {
     // A malformed field (a hand edit, a bad sync) is taken off, never thrown on.

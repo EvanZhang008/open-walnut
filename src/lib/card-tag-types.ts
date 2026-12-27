@@ -65,6 +65,8 @@ export interface CardTag {
   words?: string;
   /** With `words`: the id of the decision they answer, where several wait on the thread (decision="..."). */
   answersId?: string;
+  /** It said "done" with words that answer the thread's decision: a reply there, whose card stays open (org/answer-said.ts toAnswer). */
+  keptOpen?: true;
   /** Why the thread his message opened is another subject than the open ones (org/thread-for-now.ts). */
   apart?: string;
   /** The open thread this one is a separate question of: it hangs under it (threads_layers, org/thread-under.ts). */

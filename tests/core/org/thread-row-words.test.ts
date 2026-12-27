@@ -237,7 +237,7 @@ describe('every match of a thread message against a chat row goes through the on
   }
 
   it('the one function reads the row; rowMatches and the resend read go through it', () => {
-    expect(sites(/\bhisWordsInRow\(/g)).toEqual(['src/core/org/thread-row-words.ts rowMatches'])
+    expect(sites(/\bhisWordsInRow\(/g)).toEqual(['src/core/org/thread-elsewhere.ts inHisChat', 'src/core/org/thread-row-words.ts rowMatches'])
     const src = read('src/core/org/thread-answer-rows.ts')
     const resend = src.slice(src.indexOf('export function resendsMessage('), src.indexOf('function resentAfter('))
     expect(resend).toMatch(/rowMatches\(\{ role: 'user', text: [^}]*\}, m, \{ whole: true \}\)/)
@@ -308,6 +308,7 @@ describe('every match of a thread message against a chat row goes through the on
 
   /** The files of the threads code that get transcript rows: the one matcher's file, and the four that read rows for something else. */
   const ROW_FILES: Record<string, string> = {
+    'src/core/org/thread-elsewhere.ts': 'his chat rows, read by hisWordsInRow, for the words an agent quoted: never matched to a thread message',
     'src/core/org/ask-id-words.ts': 'gets no row: its list of readers names the page\'s answersIn (web decision-answer.ts), his answers to a card\'s questions',
     'src/core/org/thread-row-words.ts': 'the one place a row is matched to his message (rowMatches), pure, shared with the web',
     'src/core/org/thread-answer-rows.ts': 'the answers job over the rows, through that match (it re-exports it)',
@@ -321,6 +322,8 @@ describe('every match of a thread message against a chat row goes through the on
   }
   /** Every function of those files (but the matcher's) that reads a text: its lines that read one, and why none compares his row with his message. */
   const TEXT_READS: Record<string, [number, string]> = {
+    'src/core/org/thread-elsewhere.ts hisWordsOn': [2, 'the words an agent quoted against his thread messages, and the one found; no row'],
+    'src/core/org/thread-elsewhere.ts inHisChat': [3, 'the words an agent quoted against his words in a row, and the mark of those for when he sent them'],
     'src/core/org/thread-chat-answers.ts chatAnswerFor': [1, 'the agent\'s own words of that row, filed as they are; his message is named by id'],
     'src/core/org/thread-chat-answers.ts isIt': [2, 'the agent\'s words against a reply on the card, so one answer is stored once; never his message'],
     'src/core/org/thread-chat-answers.ts refuse': [1, 'chatAnswers: whether the item has words at all'],

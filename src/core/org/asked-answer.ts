@@ -9,16 +9,18 @@
  *    kept on the card as his message, marked `beside` (ThreadMessage), and the question stays with its choices.
  *  - The agent says that they answer it, and with which words (`answerSaid`: words="..." on its line, thread_update
  *    user_words, thread_file answers): Walnut checks that he wrote them after he was asked, and the message is his answer.
- *  - Plain equality is the one exception: his whole message IS the label of one choice, and nothing he wrote came after it.
+ *    A choice is his pick there only when the words it quotes are that choice, whole (`quoted`).
+ *  - A label alone is no exception (2026-12-27: "Yes" to another question of the chat became his Yes to "Shall I burn down
+ *    the old shed?", on the one card that turn wrote).
  *
  * Of every kind: the card's own question, one left open beside it, the task's own question shown there, a letter and a Board
  * choice (these two end by their own item alone). A message filed before this rule has no mark and reads as it did.
  * Every write that ends a question is listed in tests/core/org/question-enders-guard.test.ts. Pure but for the switch.
  */
 import { eachMessageRead } from './reads-nothing.js';
-import { choicesOf, type Picked } from './thread-ask-choices.js';
-import { choseOn, itemQuestion, settledBy, withReplies } from './thread-picked.js';
-import { labelSaid, plainWords } from './thread-repick.js';
+import { choicesOf } from './thread-ask-choices.js';
+import { itemQuestion, settledBy, withReplies } from './thread-picked.js';
+import { labelSaid } from './thread-repick.js';
 import { decisionNamedIn, personsReply } from './thread-answer-facts.js';
 import { taskAskWaits } from './thread-decision-waits.js';
 import { decisionSettled, requestsOf, type RequestThread, type ThreadReply } from './thread-requests.js';
@@ -56,41 +58,32 @@ export function waitingOnCard(t: OrgThread): Waiting[] {
 /** He typed `m` on the card it is on, or to the letter that holds: about what it asks him (one a merge brought was typed elsewhere). */
 const typedThere = (m: Pick<ThreadMessage, 'via' | 'mergedFrom'>): boolean => (m.via === 'follow-up' || m.via === 'letter') && !m.mergedFrom;
 
-/** Something he wrote in the chat came after his message `m` (a held copy of the same words is `m` itself): "Willow", then "actually, maple". */
-function wroteAfter(threads: ReadonlyArray<Pick<OrgThread, 'messages'>>, m: ThreadMessage): boolean {
-  const chat = threads.flatMap((t) => t.messages).filter((x) => x.via === 'chat' && x.id !== m.id && personsReply(x) && (!m.sid || !x.sid || x.sid === m.sid));
-  const at = m.via === 'import' ? chat.filter((x) => plainWords(x.text) === plainWords(m.text)).map((x) => x.at).sort().pop() ?? m.at : m.at;
-  return chat.some((x) => x.at > at);
-}
-
 /**
- * His message `m` as it stands on `t`, which it reached by a door of the chat: with the decision it picks (`answers`), or marked
- * `beside`, so nothing reads it as an answer. As it is when he typed it there, when it says what it answers already, and on
- * a card that asks him nothing. `threads`: the node's, as they are in this write.
+ * His message `m` as it stands on `t`, which it reached by a door of the chat: marked `beside` where `t` asks him, so nothing
+ * reads it as an answer. As it is when he typed it there, when it names the decision it answers, and on a card that asks nothing.
  */
-export function judged(t: OrgThread, m: ThreadMessage, threads: ReadonlyArray<Pick<OrgThread, 'messages'>>): ThreadMessage {
+export function judged(t: OrgThread, m: ThreadMessage): ThreadMessage {
   if (!eachMessageRead() || m.beside || m.inBox || typedThere(m) || !personsReply(m) || decisionNamedIn(m)) return m;
-  const on = waitingOnCard(t);
-  if (!on.length) return m;
-  const picks = m.images?.length ? [] : on.filter((w) => m.at >= w.at && labelSaid(m.text, w.labels) !== undefined), one = picks.length === 1 ? picks[0]! : undefined;
-  return one?.id && (one.kind === 'own' || one.kind === 'report') && !wroteAfter(threads, m) ? { ...m, answers: { ask_id: one.id }, picked: true } : { ...m, beside: true };
+  return waitingOnCard(t).length ? { ...m, beside: true } : m;
 }
 
-/** The choice of `r` his message is, by its whole words (`judged`): "oak." for Oak. */
-export const pickSaid = (r: ThreadReply, words: string): Picked | undefined => {
-  const label = labelSaid(words, choicesOf(r).map((c) => c.label));
-  return label === undefined ? undefined : choicesOf(r).find((c) => c.label === label);
-};
+/** The newest question of `t` (or the one `id` names), where his chat words are its answer, with that message: newer words of his may take its place. */
+export function chatAnswered(t: OrgThread, id?: string): { w: Waiting; by: ThreadMessage } | undefined {
+  if (t.closed) return undefined;
+  const asks = [t.opener, ...t.messages].flatMap((h) => h?.replies ?? []).filter((r) => r.kind === 'ask' && (!id || r.askId?.toLowerCase() === id.toLowerCase()));
+  const r = asks.reduce<ThreadReply | undefined>((a, b) => (!a || b.at >= a.at ? b : a), undefined), by = r?.acted && t.messages.find((m) => m.quoted && m.at === r.acted!.at);
+  return r && by ? { w: { kind: 'own', ...(r.askId ? { id: r.askId } : {}), at: by.at, ask: r.ask ?? r.text, labels: choicesOf(r).map((c) => c.label), r }, by } : undefined;
+}
 
 /** `w` as the agent names it: by its id, with its first words. */
 const named = (w: Waiting): string => `${w.id ? `decision="${w.id}" ` : ''}(${w.ask.replace(/\s+/g, ' ').slice(0, 60)})`;
 
-/** The decision of `t` the agent's word is about: the one it names, else the one that waits; or why none, in one line for it. */
-export function whichDecision(t: OrgThread, id?: string): { w: Waiting } | { why: string } {
+/** The decision of `t` the agent's word is about: the one it names, else the one that waits; or why none, in one line for it (`none`: nothing waits there). */
+export function whichDecision(t: OrgThread, id?: string): { w: Waiting } | { why: string; none?: true } {
   const on = waitingOnCard(t), its = id ? on.filter((w) => w.id?.toLowerCase() === id.toLowerCase()) : on;
-  if (!on.length) return { why: `no decision waits on him on ${t.id}, so his words answer none there` };
-  if (!its.length) return { why: `${id} is no decision that waits on ${t.id}: ${on.map(named).join(', ')}` };
-  if (its.length > 1) return { why: `${its.length} decisions wait on ${t.id}: say which his words answer: ${its.map(named).join(', ')}` };
+  if (!on.length) return { none: true, why: `no decision waits on him on ${t.id}${t.closed ? ', which is closed; what is new for him goes on another thread' : '; his words close it only with state="done" on the line, or close in thread_update'}` };
+  if (!its.length) return { why: `${id} is no decision that waits on ${t.id}; name one of these: ${on.map(named).join(', ')}` };
+  if (its.length > 1) return { why: `${its.length} decisions wait on ${t.id}; name the one his words answer, on the line or in thread_update: ${its.map(named).join(', ')}` };
   const w = its[0]!;
   if (w.kind === 'letter') return { why: `${t.id} waits on his letter ${w.id}: answer that with human_inbox_answer {"id":"${w.id}"} and his words in user_words` };
   if (w.kind === 'choice') return { why: `${t.id} waits on a Board choice (${w.id}): it ends on its Board, by his press or your edit there` };
@@ -99,21 +92,20 @@ export function whichDecision(t: OrgThread, id?: string): { w: Waiting } | { why
 
 /**
  * `t` with his message `id`, which stands on it, as his answer to `w`, on the agent's word (`words`: the ones it quoted; a
- * choice they are, whole, is his pick). The question ends as it ends when he answers on the card. Pure.
+ * choice they are, whole, is his pick). The question ends as it ends when he answers on the card; one his chat words ended
+ * before (`was`, chatAnswered) holds this answer now, as another pick takes the place of a pick (thread-repick.ts). Pure.
  */
-export function answeredWith(t: OrgThread, w: Waiting, id: string, words: string, at: string): OrgThread {
-  const own = w.kind === 'own' && t.state === 'needs' && (!w.r || !w.r.undecided), { options: _o, ...asked } = t;
+export function answeredWith(t: OrgThread, w: Waiting, id: string, words: string, at: string, was?: ThreadMessage): OrgThread {
+  const own = !was && w.kind === 'own' && t.state === 'needs' && (!w.r || !w.r.undecided), { options: _o, ...asked } = t;
+  const pick = labelSaid(words, w.labels), old = was?.quoted?.pick;
   let m: ThreadMessage | undefined;
   const messages = t.messages.map((x) => {
     if (x.id !== id) return x;
     const { beside: _b, ...rest } = x;
-    return (m = { ...rest, ...(w.id ? { answers: { ask_id: w.id } } : {}), ...(labelSaid(words, w.labels) !== undefined ? { picked: true as const } : {}) });
+    return (m = { ...rest, quoted: pick === undefined ? {} : { pick }, ...(w.id ? { answers: { ask_id: w.id } } : {}), ...(pick === undefined ? {} : { picked: true as const }),
+      ...(old && pick && old !== pick ? { repick: { was: old, options: [...w.labels], ...(w.id ? { askId: w.id } : {}) } } : {}) });
   });
   if (!m) return t;
   const said = m, next: OrgThread = { ...(own ? { ...asked, state: 'working' as const } : t), ...(w.kind === 'report' ? endedReportAsk(t) : {}), messages, updatedAt: at };
-  return withReplies(next, (r) => {
-    if (r.kind !== 'ask' || decisionSettled(r) || !(w.r ? sameReply(r, w.r) : !!w.id && r.askId === w.id)) return r;
-    const pick = pickSaid(r, words);
-    return pick ? choseOn(r, said.at, pick) : settledBy(r, said);
-  });
+  return withReplies(next, (r) => (r.kind === 'ask' && (was || !decisionSettled(r)) && (w.r ? sameReply(r, w.r) : !!w.id && r.askId === w.id) ? settledBy(r, said) : r));
 }

@@ -158,10 +158,12 @@ export async function linesForBelow(task: Pick<Task, 'id'>, sessionId: string, c
       // The turn's answers there for other Requests than the line's: before it, or after a line that opens a closed card.
       const also = await writtenByTurn(mark, () => writeAlso(node, [{ ...c, thread: t.id }], mark.at, { said: saidOut }, { newsOnly: true, ...(readTo ? { readTo } : {}) }));
       let closed = false;
-      if (answersNow(t, c)) {
+      // Read again now: a turn beside this one may have written it since.
+      if (c.words && answersNow((await store.readThreads(node)).threads.find((x) => x.id === t.id) ?? t, c)) {
+        c = toAnswer(c);
         const no = await answerSaid(node, t.id, c.words!, { writer: task.id, ...(c.answersId ? { decision: c.answersId } : {}) });
-        if (no) refuse(refusal.words(c, no));
-        c = (({ words: _w, ...rest }) => rest as CardTag)(toAnswer(c));
+        if (no) refuse(refusal.words(c, no.why)); else if (c.keptOpen) refuse(refusal.keptOpen(c));
+        c = (({ words: _w, keptOpen: _k, ...rest }) => rest as CardTag)(c);
       }
       if (closesNow(c)) try {
         const said = saidThere(c, t.id, true);

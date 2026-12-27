@@ -9,8 +9,8 @@ import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 
 const ROOT = path.resolve(import.meta.dirname, '../../../src/core')
-/** What marks a question over: its answer (settledBy, choseOn, pickAdded), or that it asks no more (wasAsked, endedReportAsk). */
-const ENDS = /\b(?:settledBy|choseOn|pickAdded|wasAsked|endedReportAsk)\(/
+/** What marks a question over: its answer (settledBy, choseOn, pickAdded; at another place: endedBy), or that it asks no more (wasAsked, endedReportAsk). */
+const ENDS = /\b(?:settledBy|choseOn|pickAdded|wasAsked|endedReportAsk|endedBy)\(/
 /** What asks the judge, or reads what it left on his message. */
 const JUDGE = /\b(?:judged|mayAnswer|answerOf|repliedSinceAsk|decisionNamedIn|answersStanding)\(|\bm\.answers\b|\bbeside\b/
 
@@ -18,8 +18,12 @@ const JUDGE = /\b(?:judged|mayAnswer|answerOf|repliedSinceAsk|decisionNamedIn|an
 type How = 'words' | 'press' | 'agent' | 'item' | 'carries' | 'defines'
 const ENDERS: Readonly<Record<string, How>> = {
   'org/asked-answer.ts#answeredWith': 'agent',
+  'org/answered-there.ts#endedBy': 'defines',
   'org/held-thread-model.ts#settleHeldThread': 'item',
-  'org/one-decision-answered.ts#withQuestionsAnswered': 'carries',
+  'org/one-decision-answered.ts#withWhy': 'carries',
+  'org/answered-twins.ts#endPlace': 'carries',
+  'org/answered-twins.ts#endedThere': 'carries',
+  'org/answered-twins.ts#follow': 'carries',
   'org/thread-picked.ts#choseOn': 'defines',
   'org/thread-picked.ts#pickAdded': 'defines',
   'org/thread-picked.ts#settledBy': 'defines',
@@ -40,7 +44,6 @@ const ENDERS: Readonly<Record<string, How>> = {
   'org/thread-supersede.ts#askElsewhere': 'agent',
   'org/threads-model.ts#fileMessage': 'words',
   'org/undecided-write.ts#endDecided': 'carries',
-  'org/undecided-write.ts#keepMoved': 'words',
   'org/undecided-write.ts#keepUndecided': 'words',
   'org/undecided-write.ts#withoutHeld': 'agent',
 }
@@ -59,7 +62,8 @@ function functionsOf(source: string): Map<string, string> {
 }
 const files = (dir: string): string[] => fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? files(path.join(dir, e.name)) : e.name.endsWith('.ts') ? [path.join(dir, e.name)] : []))
 const all = files(ROOT).map((f) => ({ file: path.relative(ROOT, f), code: functionsOf(fs.readFileSync(f, 'utf8')) }))
-const found = new Map(all.flatMap(({ file, code }) => [...code].filter(([, body]) => ENDS.test(body)).map(([name, body]) => [`${file}#${name}`, body] as const)))
+// sessions/decision-twins.ts has a reader of its own by the name endedBy, which ends nothing.
+const found = new Map(all.filter(({ file }) => file !== 'sessions/decision-twins.ts').flatMap(({ file, code }) => [...code].filter(([, body]) => ENDS.test(body)).map(([name, body]) => [`${file}#${name}`, body] as const)))
 
 describe('every place that ends a question he was asked', () => {
   it('is listed with what lets it end one', () => {

@@ -401,12 +401,12 @@ export function hisOwnMessage(m: { via?: string; delivery?: { by?: string; state
 
 /**
  * A message that may be his answer to a decision on its card: his own words, never ones typed in one
- * box of the card (`re`: about that box), but for another option of a decision he picked on there (`repick`). Which decision it names and whether the words decide are
+ * box of the card (`re`: about that box), but for another option of a decision he picked on there (`repick`), nor chat words kept beside its question (mayAnswer). Which decision it names and whether the words decide are
  * the reader's own test. The one reading, shared by ask-repeat.ts answersOn,
  * sessions/standing-asks.ts endedHow and card-pointer.ts. Pure.
  */
-export function decisionReply(m: { via?: string; delivery?: { by?: string; state?: string }; text?: string; re?: unknown; repick?: unknown }): boolean {
-  return hisOwnMessage(m) && (!m.re || !!m.repick) && !!m.text?.trim();
+export function decisionReply(m: { via?: string; delivery?: { by?: string; state?: string }; text?: string; re?: unknown; repick?: unknown; beside?: true }): boolean {
+  return hisOwnMessage(m) && mayAnswer(m) && (!m.re || !!m.repick) && !!m.text?.trim();
 }
 
 /** Words of his that may be an answer to a question they stand on: not kept beside it (asked-answer.ts, the one judge). Asked by every reader that takes his words since a question for its answer. Pure. */

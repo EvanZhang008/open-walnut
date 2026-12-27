@@ -231,7 +231,7 @@ export async function applyReplyCards(input: { task: Task; sessionId: string; re
     const store = await import('./threads-store.js');
     // Each line as it names a thread now (an id a merge put under another thread names that one).
     let nowFile = await store.readThreads(task.id);
-    // His words on a line of a thread whose decision waits answer it (answer-said.ts): no close, so every reader below files the line's own words.
+    // His words on a line that are about a decision of its thread (answer-said.ts) close nothing, so every reader below files the line's own words.
     const asks = (c: CardTag): CardTag => { const t = c.words ? nowFile.threads.find((x) => x.id === threadIdNow(nowFile, c.thread)) : undefined; return t && answersNow(t, c) ? toAnswer(c) : c; };
     reads = reads.map((r) => ({ ...r, cards: r.cards.map(asks) })); read = reads[reads.length - 1]; mine.cards = mine.cards.map(asks);
     pairsRow = { ...pairsRow, ...turnJoinsRow(turnLinesNow(nowFile, reads)) };
@@ -329,7 +329,7 @@ async function writeCards(x: { joinHis?: (file: ThreadsFile, decided?: boolean) 
     // First, so what the turn's lines write next stands beside a question that is over.
     for (const c of older.cards.filter((y) => y.words && !y.merge && !y.close && !closesNow(y))) {
       const no = await answerSaid(task.id, c.thread, c.words!, { writer: task.id, ...(c.answersId ? { decision: c.answersId } : {}) });
-      if (no) refuse(refusal.words(c, no)); else applied.push(c.thread);
+      if (no) refuse(refusal.words(c, no.why)); else { applied.push(c.thread); if (c.keptOpen) refuse(refusal.keptOpen(c)); }
     }
     const saidOut: SaidRefusal[] = [...mine.said]; // the places the store refused, those of a decision stored early first (reply-held-decision.ts)
     // The merge lines first, a line's under= that is his follow-up's merge too (writeMerges); a decision one carried only when it went through (`unridden`).
