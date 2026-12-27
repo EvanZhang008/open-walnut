@@ -23,6 +23,11 @@ breaking changes).
 
 - `logs --json` prints JSON lines
 - A command that fails says why in one line, as `lists` does when Microsoft To-Do is not set up
+- A session you stop stays stopped until you write to it again, with Claude Code and Codex, from the
+  web or the phone. Walnut's own reminders, timers, ended background commands and restarts used to
+  start it again a few minutes later. What other tasks and triggers send it meanwhile waits in its
+  queue, shown there with the reason, and goes in with your next message
+- A Codex turn that a restart of the machine cut goes on by itself, as a Claude Code one does
 
 
 ## [0.6.53] - 2026-12-23
