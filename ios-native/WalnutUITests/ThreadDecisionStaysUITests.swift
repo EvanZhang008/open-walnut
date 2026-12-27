@@ -143,11 +143,13 @@ final class ThreadDecisionStaysUITests: XCTestCase {
         shot("2a-4-the-first-card-after-his-pick")
         answeredThere(there, "Chose Wire", Self.fence, other, "after his pick")
         shot("2a-5-the-first-card-says-where-he-answered")
+        XCTAssertFalse(element(other).buttons["org.thread.ack"].exists, "a done card with nothing left to read has an Acknowledge")
         try reopen(data, on: other)
         shot("2a-6-reopened")
         asksNoMore(other, "opened again", data)
         answeredThere(there, "Chose Wire", Self.fence, other, "opened again")
         shot("2a-7-reopened-with-the-fold-open")
+        XCTAssertFalse(element(other).buttons["org.thread.ack"].exists, "a done card with nothing left to read has an Acknowledge")
     }
 
     func testAnAnswerInTheTaskBelowThatReports() throws {

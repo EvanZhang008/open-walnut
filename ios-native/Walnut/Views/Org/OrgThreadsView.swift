@@ -2469,9 +2469,10 @@ struct OrgThreadCard: View {
     }
 
     /// Finished, with no word on it he has not read: what he picked was carried out as he picked it, so it
-    /// asks no Acknowledge and leaves by itself (the web's thread-card-ack.ts doneAndRead).
+    /// asks no Acknowledge and leaves by itself (the web's thread-card-ack.ts doneAndRead). The server's own
+    /// "done" says it, also of a card whose question he answered on another one, which has no done time.
     private var doneAndRead: Bool {
-        OrgThreadDoneKind.finished(t, doneKinds) && !OrgThreadDoneKind.unread(t, shared: shared)
+        t.status5?.thread == "done" || (OrgThreadDoneKind.finished(t, doneKinds) && !OrgThreadDoneKind.unread(t, shared: shared))
     }
 
     /// What it sends. A card drawn from the thread's list has each unread message's own key, so with none
