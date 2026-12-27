@@ -15,7 +15,7 @@ import { withoutCredentials } from '../credential-text.js';
 import { isInboxProject, sameProject } from '../inbox-project.js';
 import { asksHim } from '../org/ask-alike.js';
 import { hisRepliesSince, pointerNow, type DecisionPointer } from '../org/card-pointer.js';
-import { decisionReply } from '../org/thread-answer-facts.js';
+import { repliesToDecision } from '../org/thread-picked.js';
 import { closedByHim } from '../org/thread-closed-by.js';
 import type { OrgThread, ThreadMessage } from '../org/threads-model.js';
 import { sameTaskArea } from '../router/same-area.js';
@@ -87,7 +87,7 @@ export const cardFor = (card: Pick<OrgThread, 'id' | 'title'>, node: string, all
 /** He replied there since the task pointed at it, or was told (`ref.at`), to none of what it waits on: the card asked in other words, and no pass read whether that was its decision (2026-12-25, a review: such a task was told that he wrote nothing to it). `apart`: read, and another decision. */
 export function repliedUnread(card: OrgThread, ref: DecisionPointer, apart: DecisionPointer['apart']): boolean {
   const its = hisRepliesSince(card, ref);
-  return apart !== 'other' && card.messages.some((m) => decisionReply(m) && m.at > (ref.at ?? '') && !m.repick && !its.includes(m));
+  return apart !== 'other' && card.messages.some((m) => repliesToDecision(card, m) && m.at > (ref.at ?? '') && !m.repick && !its.includes(m));
 }
 
 /**

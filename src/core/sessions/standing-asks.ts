@@ -60,7 +60,8 @@ import { askKey, sameAskReworded, sameAskText, type TreeAsk } from '../same-ask.
 import type { Task } from '../types.js';
 import type { OrgThread } from '../org/threads-model.js';
 import { filedInstead, pointsAtCard } from '../org/card-pointer.js';
-import { decisionNamedIn, decisionReply, personsReply } from '../org/thread-answer-facts.js';
+import { personsReply } from '../org/thread-answer-facts.js';
+import { decisionNamedOn, repliesToDecision } from '../org/thread-picked.js';
 import { holdsDecisionId, replyAsksDecision, shownAskId } from '../org/ask-id-words.js';
 import { askTakenOf } from '../org/ask-taken-report.js';
 import { keptDecisions } from '../org/undecided.js';
@@ -448,8 +449,8 @@ export function endedHow(m: StandingAsk, place: PlaceNow, open: readonly HisAnsw
       if (!personsReply(msg) || msg.delivery?.state === 'dropped' || !msg.text?.trim()) continue;
       spoke ??= msg.at;
       // His choice of that decision: only a message he wrote himself.
-      const id = decisionNamedIn(msg);
-      if (!id || msg.answers?.stale || !decisionReply(msg) || QUESTION_BACK.test(msg.text)) continue;
+      const id = decisionNamedOn(card, msg);
+      if (!id || msg.answers?.stale || !repliesToDecision(card, msg) || QUESTION_BACK.test(msg.text)) continue;
       if (!m.decision || id.toLowerCase() === m.decision.toLowerCase()) {
         const press = pressOf(card, msg);
         return { how: 'answered', at: msg.at, ...(press?.picked?.length === 1 && !press.more ? { chose: press.picked[0]!, pressed: true } : { chose: msg.text }) };

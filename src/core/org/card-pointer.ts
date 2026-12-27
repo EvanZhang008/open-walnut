@@ -22,7 +22,7 @@ import { asksHim, decisionsAsked, inNeeds } from './ask-alike.js';
 import { shownAskId } from './ask-id-words.js';
 import { askThreadsServed } from './ask-threads.js';
 import { answeredAsk, headsOf } from './same-question.js';
-import { decisionNamedIn, decisionReply } from './thread-answer-facts.js';
+import { answeredInBox, decisionNamedOn, repliesToDecision } from './thread-picked.js';
 import { answeredByHim, askStands, decisionSettled, requestOn, validReplies, wasQuestion, type ThreadReply } from './thread-requests.js';
 import { threadAskText } from './thread-view.js';
 import { askedAt, askingCard, asQuestion } from './kept-served.js';
@@ -114,15 +114,34 @@ export function askedOnThrough(rows: readonly OrgThread[], threadId: string, car
  * it asks him that, or he replied to that there since the merge (words that name no decision only when they
  * ended that question by the card's own record, or the old card, and each it was by then, still asked as it went, which their records keep). Else as it is stored: the words from
  * before the merge are read from what the old card left (sessions/card-end.ts), and another question of
- * the kept card is read by meaning first (askedInstead).
+ * the kept card is read by meaning first (askedInstead). A split takes the question to a card of its own: it is that one (splitOut).
  */
 export function pointerNow(ref: DecisionPointer, rows: readonly OrgThread[]): DecisionPointer {
   const card = ref.thread ? cardNow(rows, ref.thread) : undefined;
-  if (!card || card.id === ref.thread) return ref;
+  if (!card || asksPointed(card, ref)) return !card || card.id === ref.thread ? ref : { ...ref, thread: card.id };
+  const out = splitOut(rows, card, ref);
+  if (out) return { ...ref, thread: out.id };
+  if (card.id === ref.thread) return ref;
   const joined = card.wasBy?.[ref.thread!]?.at;
   const replied = (): boolean => !!joined && hisRepliesSince(card, { ...ref, at: ref.at && ref.at > joined ? ref.at : joined })
     .some((m) => askedAsItWent(rows, ref.thread!, m.at) || (!!ref.decisionId && m.answers?.ask_id?.toLowerCase() === ref.decisionId.toLowerCase()) || endedPointed(card, ref, m));
-  return asksPointed(card, ref) || replied() ? { ...ref, thread: card.id } : ref;
+  return replied() ? { ...ref, thread: card.id } : ref;
+}
+
+/**
+ * The card a split put the pointed question on, by its id for certain: `card` holds it no more, and the question says it was there
+ * (ThreadReply.was). 2026-12-27: of two decisions merged on one card one was split out again, and the task that waited on it was
+ * said to wait on the one that stayed.
+ */
+function splitOut(rows: readonly OrgThread[], card: OrgThread, ref: DecisionPointer): OrgThread | undefined {
+  const id = ref.decisionId?.toLowerCase();
+  // Over the hundreds a node keeps: the stored questions alone are looked at.
+  const holds = (t: OrgThread): ThreadReply | undefined => {
+    for (const h of [t.opener, ...t.messages]) for (const r of (Array.isArray(h?.replies) ? h.replies : []) as ThreadReply[]) if (r?.kind === 'ask' && !r.askIdAlike && r.askId?.toLowerCase() === id) return r;
+    return undefined;
+  };
+  if (!id || holds(card)) return undefined;
+  return rows.find((t) => { const r = t.id === card.id || t.movedTo || t.mergedInto ? undefined : holds(t); return !!r?.was && wasOn(card, r); });
 }
 
 /** One turn files the new card and closes the old one in either order. */
@@ -140,7 +159,7 @@ function stoppedAskingAt(card: OrgThread): string {
   const closed = card.closed?.at;
   if (closed && card.state === 'needs') return closed;
   const asked = card.needsAt ?? card.createdAt;
-  const shown = [card.messages.find((m) => decisionReply(m) && m.at > asked)?.at, card.lineState, card.replyAt]
+  const shown = [card.messages.find((m) => repliesToDecision(card, m) && m.at > asked)?.at, card.lineState, card.replyAt]
     .filter((x): x is string => !!x && x > asked && (!closed || x <= closed)).sort();
   return shown[0] ?? closed ?? card.updatedAt;
 }
@@ -250,18 +269,18 @@ export function goneOn(of: OrgThread, ref: DecisionPointer): boolean {
  * each reply is judged by the question it answered (answersPointed), never by what the card asks now.
  */
 export function hisRepliesSince(card: OrgThread, ref: DecisionPointer): ThreadMessage[] {
-  const his = card.messages.filter((m) => decisionReply(m) && (!ref.at || m.at >= ref.at));
+  const his = card.messages.filter((m) => repliesToDecision(card, m) && (!ref.at || m.at >= ref.at));
   return his.length ? his.filter(isSignInCard(card) ? (m) => onSignIn(card, ref, m) : answersPointed(card, ref)) : [];
 }
 
 /** The sign-in card asks one question all along, under whatever id it has by now. */
 const onSignIn = (card: OrgThread, ref: DecisionPointer, m: ThreadMessage): boolean => {
-  const id = decisionNamedIn(m)?.toLowerCase();
+  const id = decisionNamedOn(card, m)?.toLowerCase();
   return !isDecisionId(id) || !ref.decisionId || id === ref.decisionId.toLowerCase() || id === cardDecisionIdOf(card)?.toLowerCase();
 };
 
 /** The question his words `m` are to, by its id: the one he answered or picked again, else the one he had before him as he wrote (same-question.ts). What his words took off a card that showed its task's question may be an older decision's id, so that names none. */
-const namedBy = (m: ThreadMessage): string | undefined => (decisionNamedIn(m) ?? (m.onQuestion || !m.took?.state ? answeredAsk(m) : undefined))?.toLowerCase();
+const namedBy = (card: OrgThread, m: ThreadMessage): string | undefined => (decisionNamedOn(card, m) ?? (m.onQuestion || !m.took?.state ? answeredAsk(m) : undefined))?.toLowerCase();
 
 /** `r` was asked on `card`, or came to it by a merge. Not where a card merged on is read as it left (sessions/card-end.ts): his words went on with it, and hold questions other cards brought there since. */
 function wasOn(card: OrgThread, r: ThreadReply): boolean {
@@ -311,11 +330,14 @@ function answersPointed(card: OrgThread, ref: DecisionPointer): (m: ThreadMessag
     return waiting.size <= (known || own ? 0 : 1);
   };
   /** Certain to be to it: it names it, was filed on it, or ended it. */
-  const sure = (m: ThreadMessage): boolean => { const id = namedBy(m); return (!!id && !!named(m, id)) || its.some((q) => endedBy(q.r, m)); };
+  const sure = (m: ThreadMessage): boolean => { const id = namedBy(card, m); return (!!id && !!named(m, id)) || its.some((q) => endedBy(q.r, m)); };
   return (m) => {
-    const id = namedBy(m), by = id ? named(m, id) : undefined;
+    // Answered in its own field, it is to that question and to no other, whatever else the card asked him then.
+    const field = answeredInBox(card, m);
+    if (field && !field.askId) return its.some(({ r }) => r.name === field.name && r.at === field.at);
+    const id = namedBy(card, m), by = id ? named(m, id) : undefined;
     // What he only had before him as he wrote tells which question his words are not to; the rest is read below.
-    if (by === false || (by && decisionNamedIn(m))) return by;
+    if (by === false || (by && decisionNamedOn(card, m))) return by;
     if (its.some((q) => endedBy(q.r, m))) return true;
     const before = its.filter((q) => q.r.at <= m.at);
     // Marked as left open (undecided.ts), it is ended by the words the card says ended it, and by none before them.
@@ -340,7 +362,7 @@ function inOtherRequest(card: OrgThread, q: StoredQuestion, m: ThreadMessage, su
   if (!first || first === firstOf(q.under) || (requestOn(m)?.req === requestOn(q.under)?.req && requestOn(m)?.reqNode === requestOn(q.under)?.reqNode)) return false;
   if (card.messages.some((x) => !!x.asks && firstOf(x) === first)) return true;
   if (first === m) return false;
-  const over = q.r.acted?.at ?? card.messages.find((x) => decisionReply(x) && sure(x))?.at;
+  const over = q.r.acted?.at ?? card.messages.find((x) => repliesToDecision(card, x) && sure(x))?.at;
   return !over || first.at < over;
 }
 
@@ -349,8 +371,8 @@ function inOtherRequest(card: OrgThread, q: StoredQuestion, m: ThreadMessage, su
  * may be about what the card is about by then, and nothing on the card tells: an answered card keeps the
  * id of what it asked while it goes on to another matter, and a merge brings words of another card.
  */
-export const repliesToPointed = (ref: DecisionPointer, m: ThreadMessage): boolean =>
-  !!ref.decisionId && decisionNamedIn(m)?.toLowerCase() === ref.decisionId.toLowerCase();
+export const repliesToPointed = (card: OrgThread, ref: DecisionPointer, m: ThreadMessage): boolean =>
+  !!ref.decisionId && decisionNamedOn(card, m)?.toLowerCase() === ref.decisionId.toLowerCase();
 
 /** hisRepliesSince as the words alone. */
 export const hisAnswersSince = (card: OrgThread, ref: DecisionPointer): string[] =>

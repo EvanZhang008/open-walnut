@@ -105,7 +105,7 @@ function noteOf(card: OrgThread, node: string, all: readonly Task[], { ref, read
       body: `The ${place}, which you said asks your decision, ${other && changed ? 'has asked him in other words since' : endWords(end, rest)}.\n${rest}`,
     };
   }
-  const his = told ? replies : replies.filter((m) => repliesToPointed(ref, m));
+  const his = told ? replies : replies.filter((m) => repliesToPointed(card, ref, m));
   const { words, cut } = wordsOf(his);
   const wrote = his.length
     ? `${again ? 'Only his new words' : 'He wrote there'}: "${words}"${cut ? ` (the start is cut${readIt ? `: ${readIt} reads the whole` : ''})` : ''}${his.length === replies.length ? '' : readIt ? ` He wrote more there: read it (${readIt}).` : ' He wrote more there, and that card is no longer there to read.'}`
@@ -322,7 +322,7 @@ export async function tellCardFollowers(node: string, threadId?: string): Promis
   if (waiting.has(key)) return;
   waiting.add(key);
   await tellFollowers(async (f, threadsOf) => f.node === node
-    && (!threadId || f.threadId === threadId || pointsAtCard(pointerOf(f), node, threadId, (await threadsOf(node)) ?? [])), () => waiting.delete(key));
+    && (!threadId || f.threadId === threadId || pointsAtCard(pointerOf(f), node, threadId, (await threadsOf(node)) ?? []) || readsOn(f, node, threadId, (await threadsOf(node)) ?? [])), () => waiting.delete(key));
 }
 
 /**

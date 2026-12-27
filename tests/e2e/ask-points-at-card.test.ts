@@ -38,7 +38,8 @@ import { startServer, stopServer } from '../../src/web/server.js'
 import { addTask, getTask, listTasks, updateTaskRaw } from '../../src/core/task-manager.js'
 import { sessionRunner } from '../../src/providers/claude-code-session.js'
 import { createSessionRecord, updateSessionRecord } from '../../src/core/session-tracker.js'
-import { fileThreadMessage, mergeThread, moveThread, readThreads, writeThreadsFor } from '../../src/core/org/threads-store.js'
+import { fileThreadMessage, mergeThread, moveThread, readThreads, splitThread, writeThreadsFor } from '../../src/core/org/threads-store.js'
+import { boxFields } from '../../src/core/org/thread-capture.js'
 import { replyOnThread } from '../../src/core/org/thread-reply.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
 import { ensureProjectLead } from '../../src/core/org/org-store.js'
@@ -800,5 +801,37 @@ describe('the lead answers something else on the card that asks', () => {
     await vi.waitFor(() => expect(sentTo(s.sid)).toHaveLength(1), { timeout: 5000 })
     expect(sentTo(s.sid)[0]!.text).toContain('He wrote there: "Not now"')
     expect(sentTo(s.sid)[0]!.text).not.toContain('By month')
+  })
+
+  /** 2026-12-27, a tester: he answered the older of two decisions of a card in that question's own field, which names the box it stands in and no decision id, and the task that waited on it was told nothing and said it waited on the other. */
+  it.each([['the card as it was', '4'], ['merged into a card that asks another', '5'], ['merged, then split out again', '6']] as const)('his answer in the kept question\'s own field reaches the task that waits on it, %s', async (how, k) => {
+    const [one, two, mine] = [`th-0a5ced0000${k}1`, `th-0a5ced0000${k}2`, `ask-mine0${k}`], s = await subtask(`Mend the hose ${k}`), other = await subtask(`Sort the seed ${k}`)
+    const c = { ...card(lead, one, mine, Q), options: [{ id: '1', label: 'Carry on' }, { id: '2', label: 'Not now' }] } as OrgThread
+    await putCard(lead, c)
+    expect((await pointAt(s, one)).status).toBe(200)
+    await pointsAt(s, one)
+    const held = kept(c).messages![0] as unknown as { replies: object[] }
+    await changeCard(lead, one, { ...kept(c), messages: [{ ...held, id: `tm-0a5ced0000${k}1`, replies: held.replies.map((r) => ({ ...r, id: `rp-0a5ced0000${k}1` })) }] as unknown as OrgThread['messages'] })
+    let at = one
+    if (k !== '4') {
+      await putCard(lead, { ...card(lead, two, `ask-othr0${k}`, 'Sort the seed by month or by bed?'), options: [{ id: '1', label: 'By month' }, { id: '2', label: 'By bed' }] } as OrgThread)
+      expect((await pointAt(other, two)).status).toBe(200)
+      expect((await call('PATCH', `/api/v1/tasks/${lead}/threads/${one}`, { merge_into: two })).status).toBe(200)
+      at = two
+    }
+    if (k === '6') at = (await splitThread(lead, two, `tm-0a5ced0000${k}1`, `task:${lead}`, { keepOpen: true })).thread.id
+    await settle()
+    expect((await getTask(s.id)).user_status?.sameAsk).toMatchObject({ id: lead, ask: Q })
+    // What the page sends from that question's field (web KeptAnswer.tsx): its box, by the name the question has on this card.
+    const asks = (await readThreads(lead)).threads.find((t) => t.id === at)!.messages.flatMap((m) => ((m as unknown as { replies?: Array<{ name: string; askId?: string }> }).replies ?? []).map((r) => ({ re: m.id, r }))).find((x) => x.r.askId === mine)!
+    await replyOnThread({ viewer: lead, node: lead, threadId: at, text: 'Not now', by: 'human', at: new Date().toISOString(), ...await boxFields({ threadId: at, box: { re: asks.re, replies: [asks.r.name] } }) })
+    await settle()
+    await vi.waitFor(() => expect(sentTo(s.sid), how).toHaveLength(1), { timeout: 5000 })
+    expect(sentTo(s.sid)[0]!.text).toContain('He wrote there: "Not now"')
+    expect((await getTask(s.id)).user_status).toMatchObject({ state: 'waiting', sameAsk: { id: lead, ask: Q, answered: true } })
+    if (k !== '4') expect((await getTask(other.id)).user_status?.sameAsk).toMatchObject({ ask: 'Sort the seed by month or by bed?' })
+    await catchUp()
+    expect(sentTo(s.sid)).toHaveLength(1)
+    expect(sentTo(other.sid)).toEqual([])
   })
 })

@@ -8,9 +8,9 @@
  */
 import { choicesIn, choicesOf, type Picked } from './thread-ask-choices.js';
 import { BOARD_CHOICE_REF, holdsHeld, liveHeld, markOf, type HeldKind } from './held-marks.js';
-import { personsReply } from './thread-answer-facts.js';
+import { decisionNamedIn, decisionReply, hisOwnMessage, mayAnswer, personsReply } from './thread-answer-facts.js';
 import { optionOf, pickOf, type RepickThread } from './thread-repick.js';
-import { answeredByHim, askStands, type ThreadReply } from './thread-requests.js';
+import { answeredByHim, askStands, validReplies, type ThreadReply } from './thread-requests.js';
 import type { ThreadMessage } from './thread-message-types.js';
 import type { OrgThread } from './thread-types.js';
 
@@ -124,3 +124,20 @@ export function pickBefore(t: OrgThread): OrgThread {
     return was ? choseOn(r, was.by.at, labelled(r, was.label)) : r;
   });
 }
+
+/** A message of his as these read it. */
+type HisWords = Pick<ThreadMessage, 'at' | 'text' | 're' | 'repick' | 'answers' | 'beside' | 'via' | 'delivery'>;
+/**
+ * The question of `t` his message `m` answered in that question's own field, as the question keeps it. A question a card keeps
+ * open (undecided.ts) is answered by the box it stands in: the message names that box (`re`) and no decision id, so read alone
+ * it is words about a box (2026-12-27: he answered one of two decisions of a card, and the task that waited on it was never
+ * told). Undefined: `m` names no box, or it ended none. Pure.
+ */
+export function answeredInBox(t: Pick<OrgThread, 'opener' | 'messages'>, m: HisWords): ThreadReply | undefined {
+  if (!m.re || m.repick || !hisOwnMessage(m) || !mayAnswer(m)) return undefined;
+  return [t.opener, ...t.messages].flatMap((h) => (h ? validReplies((h as { replies?: unknown }).replies) : [])).find((r) => r.kind === 'ask' && answeredByHim(r) && r.acted!.at === m.at && !r.acted!.there);
+}
+/** `m` may be his answer to a decision of the card `t`, from whichever field of it: THE reading for one who has the card. Pure. */
+export const repliesToDecision = (t: Pick<OrgThread, 'opener' | 'messages'>, m: HisWords): boolean => decisionReply(m) || (!!m.text?.trim() && !!answeredInBox(t, m));
+/** The decision his message `m` on the card `t` names: by itself, or by the question that keeps it as its answer. Pure. */
+export const decisionNamedOn = (t: Pick<OrgThread, 'opener' | 'messages'>, m: HisWords): string | undefined => decisionNamedIn(m) ?? answeredInBox(t, m)?.askId;
