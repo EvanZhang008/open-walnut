@@ -25,9 +25,9 @@ describe('a jump to a row of the chat', () => {
   it('leaves the live end first, by the jump every other place in the chat uses', () => {
     const chat = src('components/sessions/SessionChatHistory.tsx')
     const jump = chat.slice(chat.indexOf('const jumpToRow = '), chat.indexOf("addEventListener('expand-to-message'"))
-    expect(jump).toMatch(/jumpToPlace\(id, undefined, 'row'\)/)
+    expect(jump).toMatch(/jumpToPlace\(id, undefined, 'row', /)
     expect(jump.indexOf('takeBoxForJump(el)')).toBeGreaterThan(-1)
-    expect(jump.lastIndexOf('takeBoxForJump(el)')).toBeLessThan(jump.indexOf('flashChatRow('))
-    expect(chat.match(/flashChatRow\(/g), 'one row flash in the chat, after it left its end').toHaveLength(1)
+    expect(jump.lastIndexOf('takeBoxForJump(el)')).toBeLessThan(jump.indexOf('jump.go('))
+    expect(chat, 'only the jump scrolls the chat to a row (jump-landing.ts)').not.toMatch(/target\??\.scrollIntoView\(/)
   })
 })

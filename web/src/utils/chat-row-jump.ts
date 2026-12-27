@@ -1,18 +1,17 @@
 /**
- * Bring one row of a session's chat into view and mark it a moment: the chat's "my messages" list
+ * Go to one row of a session's chat and mark it a moment: the chat's "my messages" list
  * (SessionPanel.tsx), the chat's own expand-to-message (SessionChatHistory.tsx) and a thread card's
  * Show in chat (components/org/thread-chat-jump.ts) all do it this one way.
  */
 
-import { jumpBlock } from './chat-room';
+import type { SessionHistoryMessage } from '@/types/session';
 
 /** The class that marks a row a moment (globals.css), and for how long. */
 export const ROW_HIGHLIGHT = 'user-messages-highlight';
 export const ROW_HIGHLIGHT_MS = 1500;
 
-/** Scroll `row` into its chat's room (chat-room.ts: its middle, or the row's start at its top) and mark it a moment. */
-export function flashChatRow(row: Element): void {
-  row.scrollIntoView({ behavior: 'smooth', block: jumpBlock(row) });
+/** Mark the row a jump goes to a moment (the jump scrolls: components/sessions/jump-landing.ts). */
+export function markChatRow(row: Element): void {
   row.classList.add(ROW_HIGHLIGHT);
   window.setTimeout(() => row.classList.remove(ROW_HIGHLIGHT), ROW_HIGHLIGHT_MS);
 }
@@ -22,5 +21,16 @@ export function flashChatRow(row: Element): void {
  * (SessionChatHistory.tsx jumpToRow): it alone can leave its live end, which it goes back to otherwise.
  */
 export function showChatRow(history: Element, index: number): void {
-  history.dispatchEvent(new CustomEvent('expand-to-message', { detail: { messageIndex: index }, bubbles: false }));
+  history.dispatchEvent(new CustomEvent<RowAsk>('expand-to-message', { detail: { messageIndex: index }, bubbles: false }));
+}
+
+/** What the chat is asked: a row of the history it holds, or one to look for in a history still to load. */
+export type RowAsk = { messageIndex: number } | { find: (rows: readonly SessionHistoryMessage[]) => number | null; missing: () => void };
+
+/**
+ * The same for a chat with no rows yet: it goes to the row `find` gives once its history lands (any act of his before
+ * that ends it), and says `missing` when the whole of it does not hold one.
+ */
+export function showChatRowOnceLoaded(history: Element, find: (rows: readonly SessionHistoryMessage[]) => number | null, missing: () => void): void {
+  history.dispatchEvent(new CustomEvent<RowAsk>('expand-to-message', { detail: { find, missing }, bubbles: false }));
 }

@@ -57,9 +57,6 @@ const WRITERS: Record<string, { role: Role; why: string; n?: number }> = {
   'web/src/components/sessions/SessionChatHistory.tsx: el.scrollTop = el.scrollHeight - dist;': { role: 'older hold', why: '"Load earlier turns" with the experiment chat_render_window_bound off: the distance from the end' },
   'web/src/components/sessions/SessionChatHistory.tsx: ?.scrollIntoView({ block: \'nearest\', inline: \'nearest\' });': { role: 'his input', why: 'the comment card he opened comes into view whole' },
   'web/src/components/sessions/SessionChatHistory.tsx: if (Math.abs(delta) >= 1) box.scrollTop += delta;': { role: 'cause', why: 'the passage he asked about stays where he selected it while the view switches (askHold; the hold reads nothing meanwhile: `reading`)' },
-  'web/src/components/sessions/SessionChatHistory.tsx: el.scrollTo({ top: el.scrollTop + delta, behavior });': { role: 'moves', why: 'a jump to a passage: the hold is told its target first (`at`)' },
-  'web/src/components/sessions/SessionChatHistory.tsx: target.scrollIntoView({ behavior, block: jumpBlock(target, el) });': { role: 'moves', why: 'a jump to a message: the hold is told its target first (`at`)' },
-  'web/src/components/sessions/SessionChatHistory.tsx: el.scrollTo({ top, behavior: \'smooth\' });': { role: 'moves', why: 'Back from a jump: the hold lets go of its target (`at(null)`)' },
   'web/src/components/sessions/SessionChatHistory.tsx: el.scrollTop = sh;': { role: 'moves', why: 'the chat\'s end: the box follows it or is taken there (the arrow), and the hold reads nothing there (`reading`)' },
   'web/src/components/sessions/SessionChatHistory.tsx: el.scrollTop = Math.max(0, top - 8);': { role: 'moves', why: 'the phone opens a session at the start of its latest turn' },
   'web/src/components/sessions/SessionChatHistory.tsx: containerRef.current.scrollTop = containerRef.current.scrollHeight;': { role: 'moves', why: 'the chat\'s end: the box follows it or is taken there (the arrow), and the hold reads nothing there (`reading`)' },
@@ -69,7 +66,9 @@ const WRITERS: Record<string, { role: Role; why: string; n?: number }> = {
   'web/src/components/sessions/SessionChatHistory.tsx: el.scrollTop = el.scrollHeight - p.dist;': { role: 'older hold', why: 'a window step\'s distance from the end, when none of its rows is drawn any more' },
   'web/src/components/sessions/SessionChatHistory.tsx: el.scrollTop += roomMiddleShift(rr, chatRoom(el));': { role: 'moves', why: 'the comment card\'s passage brought to the middle: a jump' },
   'web/src/components/sessions/SessionChatHistory.tsx: box.scrollTop += delta;': { role: 'older hold', why: 'a fold above the reader: the first row on screen' },
-  'web/src/components/sessions/jump-landing.ts: row.scrollIntoView({ behavior: \'auto\', block: jumpBlock(row, box) });': { role: 'moves', why: 'the rest of a jump whose smooth scroll was cut short, once; the hold was told its target (`at`)' },
+  'web/src/components/sessions/jump-landing.ts: box.scrollTo({ top: box.scrollTop + short(), behavior });': { role: 'moves', why: 'a jump to a message or a passage (the hold is told its target first, `at`), and Back from one (it lets go of it, `at(null)`)' },
+  'web/src/components/sessions/jump-landing.ts: if (Math.abs(by) > LANDED_PX) box.scrollTo({ top: box.scrollTop + by, behavior: \'instant\' });': { role: 'moves', why: 'the rest of a jump whose smooth scroll was cut short, once; the hold was told its target (`at`)' },
+  'web/src/components/sessions/jump-landing.ts: if (moving) box.scrollTo({ top: box.scrollTop, behavior: \'instant\' });': { role: 'his input', why: 'his act on the way: the smooth scroll stops where it is' },
   'web/src/components/sessions/SessionDiffView.tsx: cell.scrollIntoView({ block: \'center\' });': { role: 'own box', why: 'the diff view' },
   'web/src/components/sessions/SessionFileExplorer.tsx: if (row) tree.scrollTop += row.getBoundingClientRect().top - tree.getBoundingClientRect().top - anchor.top;': { role: 'own box', why: 'the file tree' },
   'web/src/components/sessions/SessionFileExplorer.tsx: else tree.scrollTop = anchor.scrollTop;': { role: 'own box', why: 'the file tree' },
@@ -100,7 +99,6 @@ const WRITERS: Record<string, { role: Role; why: string; n?: number }> = {
   'web/src/components/common/PageFind.tsx: root.scrollTop += dy;': { role: 'his input', why: 'the page find on his keys brings a match into the room, clear of what lies over the box (clearInset)' },
   'web/src/components/common/PageFind.tsx: room.root.scrollTop = Math.max(0, st - room.px);': { role: 'his input', why: 'the page find closed: the room it made above the first row is given back' },
   'web/src/components/common/PageFind.tsx: row.scrollIntoView({ block: jumpBlock(row, s.root as HTMLElement) });': { role: 'his input', why: 'the page find on his keys lands on a row whose words are not in its visible text (chat-room.ts jumpBlock)' },
-  'web/src/utils/chat-row-jump.ts: row.scrollIntoView({ behavior: \'smooth\', block: jumpBlock(row) });': { role: 'his input', why: 'Show in chat: a jump to a row' },
   'web/src/hooks/scroll-jump.ts: el.scrollIntoView?.(how);': { role: 'his input', why: 'jumpTo: a scroll that is his own act, done for him (a card he sent, a card\'s reply opened), the keepers above told first' },
   'web/src/hooks/scroll-jump.ts: box.scrollTop += under > 0 ? under : -over;': { role: 'his input', why: 'jumpTo: the rest of the same jump, clear of the pinned rows the browser does not count, after the keeper was told' },
   'web/src/hooks/scroll-jump.ts: box.scrollTop += drift;': { role: 'his input', why: 'keepAt: his press folded or opened something above what he reads, which stays where he sees it, the keepers told first' },
@@ -382,9 +380,10 @@ describe('every scroll write in a session chat\'s code', () => {
     expect(Object.keys(OWN).filter((f) => !centred.includes(f)), 'an entry with no centring left').toEqual([])
     // The chat's own jumps ask it.
     const chat = disk.read(CHAT)
-    expect(chat).toMatch(/target\.scrollIntoView\(\{ behavior, block: jumpBlock\(target, el\) \}\);/)
-    expect(chat.match(/roomMiddleShift\(\w+, chatRoom\(el\)\)/g)?.length).toBe(2)
-    expect(disk.read('web/src/utils/chat-row-jump.ts')).toMatch(/row\.scrollIntoView\(\{ behavior: 'smooth', block: jumpBlock\(row\) \}\);/)
+    expect(chat.match(/roomMiddleShift\(\w+, chatRoom\(el\)\)/g)?.length).toBe(1)
+    const jump = disk.read('web/src/components/sessions/jump-landing.ts')
+    expect(jump).toMatch(/jumpBlock\(row, box\) === 'start' \? r\.top - room\.top : roomMiddleShift\(r, room\)/)
+    expect(jump).toMatch(/roomMiddleShift\(rect, chatRoom\(box\)\)/)
     expect(disk.read('web/src/components/sessions/chat-thread-card-foot.tsx')).toMatch(/jumpTo\(to, \{ block: jumpBlock\(to\) \}\);/)
     expect(disk.read('web/src/components/common/PageFind.tsx')).toMatch(/row\.scrollIntoView\(\{ block: jumpBlock\(row, s\.root as HTMLElement\) \}\);/)
   })

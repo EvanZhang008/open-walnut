@@ -107,7 +107,7 @@ describe('Show in chat wherever there is a way to the chat, and only there', () 
     const boxes = code(`${ORG}/thread-card-boxes.tsx`)
     expect(boxes.match(/const bringChat = useBringChat\(\), beside = !!bringChat;/g)).toHaveLength(2)
     // Every jump hands the way on.
-    expect(boxes.match(/showInChat\([^;]*?, bringChat\)/g)).toHaveLength(boxes.match(/showInChat\(/g)!.length)
+    expect(boxes.match(/showInChat\([^;]*?, bringChat, gone\)/g)).toHaveLength(boxes.match(/showInChat\(/g)!.length)
     expect(boxes).toMatch(/<Bubble key=\{m\.id\} m=\{m\} t=\{t\} onShow=\{beside \? show : null\} \/>/)
     // The menu's row, only for a box with a message of his to go to.
     expect(boxes).toMatch(/toChat = beside && !!his;/)

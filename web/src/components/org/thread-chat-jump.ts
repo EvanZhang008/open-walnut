@@ -13,12 +13,14 @@
  * chat is on screen is asked.
  *
  * When no chat on screen holds that message it says so (false); the card then tells him where he
- * clicked (thread-card-boxes.tsx, the panel's own toast).
+ * clicked (thread-card-boxes.tsx, the panel's own toast). A chat with no rows yet (a page just loaded, its
+ * saved copy or its server still to answer) does not hold it YET: the chat is asked to go there once they
+ * land (2026-12-27, WebKit: the first press said the message could not be found, and nothing moved).
  */
 import { getHistoryCache } from '@/cache/session-cache';
 import { rowMatches, type ThreadVia } from '@open-walnut/thread-row-words';
 import type { SessionHistoryMessage } from '@/types/session';
-import { showChatRow } from '@/utils/chat-row-jump';
+import { showChatRow, showChatRowOnceLoaded } from '@/utils/chat-row-jump';
 import { log } from '@/utils/log';
 import type { BringChat } from './thread-chat-beside';
 
@@ -74,9 +76,12 @@ function rowOf(sid: string, m: FiledWords): number | null {
   return messages ? chatIndexOf(messages, m) : null;
 }
 
-/** Go to his message in the chat of session `sid`, which `bring` puts on screen when it is not. False when it cannot: then nothing moved. */
-export function showInChat(sid: string | null | undefined, m: FiledWords, from: Element | null, bring: BringChat | null): boolean {
-  if (!sid || rowOf(sid, m) === null) return false;
+/**
+ * Go to his message in the chat of session `sid`, which `bring` puts on screen when it is not. False when it cannot: then
+ * nothing moved. `missing`: told later, when the rows that were still to load do not hold it either.
+ */
+export function showInChat(sid: string | null | undefined, m: FiledWords, from: Element | null, bring: BringChat | null, missing: () => void): boolean {
+  if (!sid || (getHistoryCache(sid) && rowOf(sid, m) === null)) return false;
   const history = chatHistoryFor(sid, from);
   if (!history) return false;
   if (!onScreen(history)) {
@@ -84,6 +89,10 @@ export function showInChat(sid: string | null | undefined, m: FiledWords, from: 
     bring();
   }
   // The row is looked up again as it is gone to: the chat may have taken rows while it came.
-  onceDrawn(history, () => { const index = rowOf(sid, m); if (index !== null) showChatRow(history, index); });
+  onceDrawn(history, () => {
+    const index = rowOf(sid, m);
+    if (index !== null) showChatRow(history, index);
+    else showChatRowOnceLoaded(history, (rows) => chatIndexOf(rows, m), missing);
+  });
   return true;
 }

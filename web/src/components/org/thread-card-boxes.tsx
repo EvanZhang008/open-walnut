@@ -267,8 +267,8 @@ function CardBoxRow({ b, t, now, state, leave, tasks, earlier, chatSid, status, 
   useBoxSeen(ref, b, t, state, earlier);
   const show = (m: OrgThreadMessage | undefined) => {
     // The session that answered his messages here, else the card's own.
-    if (m && showInChat(b.exchange?.answer?.sid ?? chatSid, m, ref.current, bringChat)) return;
-    toast.show({ text: CHAT_ROW_GONE_TEXT, toastReason: 'failure', ms: 4000 });
+    const gone = () => toast.show({ text: CHAT_ROW_GONE_TEXT, toastReason: 'failure', ms: 4000 });
+    if (!m || !showInChat(b.exchange?.answer?.sid ?? chatSid, m, ref.current, bringChat, gone)) gone();
   };
   const his = b.messages[b.messages.length - 1], toChat = beside && !!his;
   // His messages it draws (bubblesOf).
@@ -495,7 +495,10 @@ function BoxesGround({ t, boxes: given, description: described, now, state, leav
   const counts = compactCountsOf({ open: boxed, earlier: boxes.earlier }, open.length);
   const bringChat = useBringChat(), beside = !!bringChat;
   const toast = useThreadToast();
-  const showHis = (m: OrgThreadMessage, b?: Box) => { if (!showInChat(b?.exchange?.answer?.sid ?? chatSid, m, groundRef.current, bringChat)) toast.show({ text: CHAT_ROW_GONE_TEXT, toastReason: 'failure', ms: 4000 }); };
+  const showHis = (m: OrgThreadMessage, b?: Box) => {
+    const gone = () => toast.show({ text: CHAT_ROW_GONE_TEXT, toastReason: 'failure', ms: 4000 });
+    if (!showInChat(b?.exchange?.answer?.sid ?? chatSid, m, groundRef.current, bringChat, gone)) gone();
+  };
   // Each box's own status (cardBoxStatus): none with the switch off, or on a thread with no request data the server served no status for.
   const conv = useConversations(t);
   const readsWith = (b: Box) => (below ? readsWithOf(boxes, b) ?? undefined : undefined);
