@@ -2055,7 +2055,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   // "Back to where I was", armed by a jump for one press.
   const { canGoBack, arm: armJumpBack, jumpBack } = useJumpBack({
     containerRef, isAtBottom, messages, pageKey: currentKey, showRows,
-    rowsBelow: windowEnd.below, toLiveEnd: () => goLiveEnd.current(),
+    drawnRows: windowEnd.domRows, rowsBelow: windowEnd.below, toLiveEnd: () => goLiveEnd.current(),
     // The reader leaves the jump's target: where Back lands is their place (reader-anchor.ts).
     onBack: () => readerAnchor.at(null),
   });
@@ -2446,8 +2446,8 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
 
   /** Jump to a place in the transcript: reveal its message (the render window is
    *  a tail slice), then centre it — the PASSAGE when there is one, the row
-   *  otherwise — and flash it. What he was reading is remembered so "Back" can
-   *  undo a jump; losing your reading place is the cost of a look otherwise.
+   *  otherwise — and flash it. The place it leaves is remembered so "Back" can
+   *  undo a jump (useJumpBack.ts); losing your reading place is the cost of a look otherwise.
    *  Shared by the outline's pins, the stack's pop fallback and the linear view's
    *  gutter bars, which all name a place the same way. `via` only labels the log
    *  lines. */

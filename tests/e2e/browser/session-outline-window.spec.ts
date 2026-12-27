@@ -19,6 +19,7 @@ import { expect, test, type Locator, type Page } from '@playwright/test'
 import fs from 'node:fs/promises'
 import { openOutline } from './outline-helpers'
 import { taskRowFromSearch } from './home-search-open'
+import { openAllTurnFolds } from './turn-fold-helpers'
 
 const SESSION_ID = 'pw-outline-window-session'
 const TASK_ID = 'pw-task-outline-window'
@@ -37,14 +38,14 @@ async function shot(page: Page, name: string): Promise<void> {
   await page.screenshot({ path: `${dir}/${name}.png` })
 }
 
-async function openSession(page: Page): Promise<Locator> {
+async function openSession(page: Page, shows = LAST_REPLY): Promise<Locator> {
   const panel = page.locator(`.session-panel[data-session-id="${SESSION_ID}"]`)
   if (await panel.count() === 0) {
     const task = await taskRowFromSearch(page, SESSION_ID, TASK_ID)
     await task.locator('.todo-item-title').click()
   }
   await expect(panel).toBeVisible()
-  await expect(panel.locator('.session-history')).toContainText(LAST_REPLY, { timeout: 30_000 })
+  await expect(panel.locator('.session-history')).toContainText(shows, { timeout: 30_000 })
   return panel
 }
 
@@ -158,4 +159,68 @@ test.describe('Outline over a lazy tail', () => {
       return row ? Math.abs(row.getBoundingClientRect().top - el.getBoundingClientRect().top - top) : null
     }, was!), { timeout: 20_000 }).toBeLessThanOrEqual(2)
   })
+
+  // Tool calls have no message id, so a screen full of them gave Back nothing to go to: the button
+  // showed, and its press moved nothing.
+  for (const [name, target] of [['a reply already drawn', 'run-a-41'], ['a reply not drawn yet', 'run-a-1']] as const) {
+    test(`Back to a screen that is all tool calls, from ${name}`, async ({ page, request }) => {
+      const at = (i: number) => new Date(Date.UTC(2026, 10, 16, 8, 0, i)).toISOString()
+      const messages: Array<Record<string, unknown>> = []
+      for (let n = 0; n < 44; n++) {
+        messages.push({ role: 'user', text: `run question ${n}`, timestamp: at(messages.length), msgId: `run-u-${n}` })
+        if (n === 40) {
+          for (let c = 0; c < 60; c++) {
+            messages.push({
+              role: 'assistant', text: '', timestamp: at(messages.length), msgId: `run-c-${c}`,
+              tools: [{ name: 'Bash', toolUseId: `run-tool-${c}`, input: { command: `echo step ${c}` }, result: `step ${c}` }],
+            })
+          }
+        }
+        messages.push({ role: 'assistant', text: `run answer ${n}\n\n${'A line of the answer. '.repeat(40)}`, timestamp: at(messages.length), msgId: `run-a-${n}` })
+      }
+      await page.route(`**/api/sessions/${SESSION_ID}/history**`, async (route) => {
+        const streams = new URL(route.request().url()).searchParams.get('source') === 'streams'
+        await route.fulfill({ json: { messages, total: messages.length, ...(streams ? { firstPaintSource: 'snapshot' } : { cursor: messages.length }) } })
+      })
+      const res = await request.patch(`/api/sessions/${SESSION_ID}`, {
+        data: { pinned_messages: [{ msgId: target, role: 'assistant', label: 'the pin', timestamp: at(0), pinnedAt: new Date().toISOString() }] },
+      })
+      expect(res.ok(), await res.text()).toBe(true)
+      await page.goto('/')
+      const panel = await openSession(page, 'run answer 43')
+      const history = panel.locator('.session-history')
+      await openAllTurnFolds(panel)
+      await panel.getByRole('button', { name: 'Ran 60 commands', exact: true }).click()
+
+      // Up into the middle of the calls: only calls on screen, no row with a message id.
+      const call = panel.getByText('echo step 30', { exact: false }).first()
+      await history.hover()
+      await expect(async () => {
+        const [row, box] = [await call.boundingBox(), (await history.boundingBox())!]
+        const off = row ? row.y - (box.y + box.height / 2) : -400
+        if (Math.abs(off) > 60) await page.mouse.wheel(0, Math.max(-400, Math.min(400, off)))
+        expect(Math.abs(off)).toBeLessThanOrEqual(60)
+      }).toPass({ timeout: 30_000 })
+      const toc = panel.locator('.session-toc')
+      await openOutline(toc)
+      const topOf = () => call.evaluate((el) => el.getBoundingClientRect().top - el.closest('.session-history')!.getBoundingClientRect().top)
+      let was = await topOf()
+      await expect.poll(async () => { const before = was; was = await topOf(); return was - before }).toBe(0)
+      expect(await history.evaluate((el) => {
+        const box = el.getBoundingClientRect()
+        return [...el.querySelectorAll('[data-message-id]')].filter((r) => {
+          const b = r.getBoundingClientRect()
+          return b.height > 0 && b.bottom > box.top && b.top < box.bottom
+        }).length
+      }), 'no row with a message id is on screen').toBe(0)
+
+      await toc.locator('.session-toc-row').first().click()
+      await expect(panel.locator(`[data-message-id="${target}"]`)).toBeInViewport({ timeout: 30_000 })
+      await expect(call).not.toBeInViewport()
+      await openOutline(toc)
+      await toc.locator('.session-toc-back').click()
+      await expect(call).toBeInViewport({ timeout: 20_000 })
+      await expect.poll(async () => Math.abs(await topOf() - was)).toBeLessThanOrEqual(2)
+    })
+  }
 })

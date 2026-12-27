@@ -1,17 +1,22 @@
 /**
  * "Back to where I was", after a jump from the outline or the question map.
  *
- * The place is kept by the rows on screen (reading-place.ts), never as a scrollTop: rows come in and
- * go above the reader while the chat stands (the window opens older ones, a jump widens it, a cut
- * drops them), and every one of them moves what a scrollTop names. A row the window no longer draws
- * is drawn first, as for any other jump.
+ * The place is kept by the rows on screen, never as a scrollTop: rows come in and go above the reader
+ * while the chat stands (the window opens older ones, a jump widens it, a cut drops them), and every
+ * one of them moves what a scrollTop names. By the messages on screen first (reading-place.ts), then by
+ * the row at the box's top, which may be a run of calls with no message id (reader-row.ts topRowOf). A
+ * row the window no longer draws is drawn first, as for any other jump; one inside a shut fold by now
+ * is that fold; and with every row it names gone from the chat, the old scrollTop is still nearer than
+ * nothing. So a press always moves the box, and Back is not offered when there is nothing to name.
  */
 import { useLayoutEffect, useRef, type MutableRefObject, type RefObject } from 'react';
 import type { SessionHistoryMessage } from '@/types/session';
 import { useSetOnChange } from '@/hooks/useSetOnChange';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
-import { indexOfRowId } from './reader-row';
+import { isHistoryUserTurn } from '../../../../src/lib/history-turn-window';
+import { indexOfRowId, topRowDrift, topRowOf, type TopRow } from './reader-row';
 import { placeDrift, readPlace, type ReadingPlace } from './reading-place';
+import { turnStart } from './render-skips';
 
 interface JumpBackArgs {
   containerRef: RefObject<HTMLElement | null>;
@@ -21,7 +26,9 @@ interface JumpBackArgs {
   pageKey: string;
   /** Move the window to a row it does not draw (useWindowEnd.ts). */
   showRows: (from: number, at: number) => void;
-  /** Rows below the window's end that are not drawn: the box's end is not the chat's. */
+  /** The rows the DOM was last drawn from: a row's `data-msg-index` counts in them. */
+  drawnRows: MutableRefObject<readonly SessionHistoryMessage[] | null>;
+  /** How many of those, at the end, are not drawn: the box's end is not the chat's. */
   rowsBelow: MutableRefObject<number>;
   /** The way to the chat's live end. */
   toLiveEnd: () => void;
@@ -29,9 +36,11 @@ interface JumpBackArgs {
   onBack: () => void;
 }
 
+interface Left { place: ReadingPlace; row: TopRow | null; scrollTop: number }
+
 export function useJumpBack(a: JumpBackArgs) {
   const { containerRef, isAtBottom, pageKey } = a;
-  const from = useRef<ReadingPlace | null>(null);
+  const from = useRef<Left | null>(null);
   const [canGoBack, setCanGoBack] = useSetOnChange<boolean>(false);
   // Before paint, so a new page never shows the old page's Back for a frame.
   useLayoutEffect(() => {
@@ -42,34 +51,51 @@ export function useJumpBack(a: JumpBackArgs) {
   /** A jump is about to leave: this is the place it leaves from. */
   const arm = useLeanCallback(() => {
     const el = containerRef.current;
-    from.current = el && readPlace(el);
+    const read = el && readPlace(el);
+    // The end of the rows drawn is the chat's end only when none is held below it.
+    if (el && read) {
+      const place = { ...read, atBottom: read.atBottom && a.rowsBelow.current === 0 };
+      const row = topRowOf(el, a.drawnRows.current);
+      from.current = place.atBottom || place.rows.length > 0 || row ? { place, row, scrollTop: el.scrollTop } : null;
+    } else from.current = null;
     setCanGoBack(from.current !== null);
-  }, [containerRef, setCanGoBack]);
+  }, [a.drawnRows, a.rowsBelow, containerRef, setCanGoBack]);
 
   const jumpBack = useLeanCallback(() => {
     const el = containerRef.current;
-    const place = from.current;
-    if (!el || !place) return;
+    const left = from.current;
+    if (!el || !left) return;
     from.current = null;
     setCanGoBack(false);
     a.onBack();
+    const { place, row, scrollTop } = left;
     if (place.atBottom && a.rowsBelow.current > 0) { a.toLiveEnd(); return; }
-    const land = (): boolean => {
-      const drift = placeDrift(el, place);
-      if (drift === null) return false;
+    // Off the live end before the box moves, as a jump goes: a reply streaming in would write the box to
+    // its end under the scroll, and a window that follows it would cut the row back out.
+    if (!place.atBottom) isAtBottom.current = false;
+    const to = (drift: number) => {
       el.scrollTo({ top: el.scrollTop + drift, behavior: 'smooth' });
-      return true;
     };
-    if (land()) return;
-    const at = place.rows.map((r) => indexOfRowId(a.messages, r.id)).find((i) => i >= 0);
-    if (at === undefined) return;
-    // Off the live end first: a window following it would cut the row back out.
+    const rowDrift = () => {
+      const drawn = a.drawnRows.current;
+      return row && topRowDrift(el, row, drawn, drawn ? drawn.length - a.rowsBelow.current : 0);
+    };
+    const seen = rowDrift();
+    const here = placeDrift(el, place) ?? (seen?.own ? seen.by : null);
+    if (here !== null) { to(here); return; }
+    const indexOf = (id: string) => indexOfRowId(a.messages, id);
+    const at = [...(row?.id ? [row.id] : []), ...place.rows.map((r) => r.id)].map(indexOf).find((i) => i >= 0)
+      ?? (row && !row.id && row.at < a.messages.length ? row.at : -1);
+    const land = () => to(placeDrift(el, place) ?? rowDrift()?.by ?? scrollTop - el.scrollTop);
+    if (at < 0) { land(); return; }
     isAtBottom.current = false;
-    a.showRows(at, at);
+    a.showRows(turnStart(a.messages, at, isHistoryUserTurn, 0), at);
     // Two frames, as a jump gives the rows it asked for. A jump made since goes first.
-    requestAnimationFrame(() => requestAnimationFrame(() => { if (!from.current) land(); }));
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      if (!from.current) land();
+    }));
     // eslint-disable-next-line react-hooks/exhaustive-deps -- onBack, toLiveEnd read refs: any render's do
-  }, [a.messages, a.showRows, a.rowsBelow, containerRef, isAtBottom, setCanGoBack]);
+  }, [a.messages, a.showRows, a.drawnRows, a.rowsBelow, containerRef, isAtBottom, setCanGoBack]);
 
   return { canGoBack, arm, jumpBack };
 }
