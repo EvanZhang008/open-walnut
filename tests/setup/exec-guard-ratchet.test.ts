@@ -77,11 +77,10 @@ const LITERAL_PATH_BUDGET: Record<string, number> = {
   'tests/e2e/remote-session-autorespawn-e2e.test.ts': 1,
   'tests/e2e/session-cron-metadata-wire.test.ts': 1,
   'tests/e2e/session-cron-supervision.test.ts': 1,
-  'tests/e2e/session-transport-live.live.test.ts': 1,
   'tests/helpers/daemon-twin.ts': 1,
   'tests/model/providers/adapter-claude-cli.test.ts': 3,
   'tests/providers/acp-session-engine.test.ts': 1,
-  'tests/providers/claude-check-core.test.ts': 2,
+  'tests/providers/claude-check-core.test.ts': 1,
   'tests/providers/daemon-bounded-reads-twins-e2e.test.ts': 1,
   'tests/providers/daemon-bridge-slow-link-twins-e2e.test.ts': 1,
   'tests/providers/daemon-changes-memo-twins-e2e.test.ts': 1,
@@ -112,12 +111,11 @@ const LITERAL_PATH_BUDGET: Record<string, number> = {
   'tests/providers/local-daemon-platform.test.ts': 1,
   'tests/providers/pty-stream-core.test.ts': 2, // the env handed to the daemon's pty core and its expected value; its spawn is a fake, never a child process
   'tests/providers/remote-daemon-dir.test.ts': 2,
-  'tests/providers/remote-sh.test.ts': 2,
+  'tests/providers/remote-sh.test.ts': 1,
   'tests/providers/system-codex-path.test.ts': 5,
   'tests/scripts/cloud-ensure-harness.test.ts': 4,
   'tests/scripts/dev-prod-launchd-domain.test.ts': 1,
   'tests/scripts/dev-prod-launchd-priority.test.ts': 3,
-  'tests/scripts/install-sh.test.ts': 1,
   'tests/scripts/mac-dial.test.ts': 1, // an expectation of agentEnvFor's value, never a child's environment
   'tests/scripts/release-archives.test.ts': 1,
   'tests/setup/live-tier-only.test.ts': 2,
@@ -171,6 +169,8 @@ function literalPathCount(text: string): number {
   for (const line of text.split('\n')) {
     if (!/\bPATH\s*[:=]\s*['"`]|stubEnv\(\s*['"]PATH['"]\s*,\s*['"`]/.test(line)) continue
     if (/process\.env\.PATH|guardedPath\(/.test(line)) continue
+    // A shell's own line that puts a directory before the PATH it was given (a start file): the guard's stay on it.
+    if (/\bPATH=(["'])[^"'`]*:\$PATH\1/.test(line)) continue
     n++
   }
   return n
