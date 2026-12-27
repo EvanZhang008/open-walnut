@@ -89,6 +89,8 @@ describe('fold checkpoint', () => {
     const fold = foldText(fs.readFileSync(jsonl, 'utf8'))
     const st = fs.statSync(jsonl)
     const otherDev = `${st.dev + 2}:${st.ino}:${Math.floor(st.birthtimeMs)}`
+    // A disk that keeps no birth time (a temp directory in memory) names no file by its inode alone: compared whole, not kept.
+    if (Math.floor(st.birthtimeMs) === 0) { expect(make().write(jsonl, fold, task(2), otherDev)).toBe(false); return }
     // The caller's epoch still carries the device number of the boot before.
     expect(make().write(jsonl, fold, task(2), otherDev)).toBe(true)
     // The checkpoint on disk was written before the reboot: another dev, same inode and birth.

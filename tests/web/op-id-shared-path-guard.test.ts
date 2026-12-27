@@ -111,6 +111,8 @@ describe('every route that takes an op id goes through the shared path', () => {
       /^app\.use\('\/api', await \(await import\('\.\/middleware\/automated-client\.js'\)\)\.automatedClientMiddleware\(\)\)/,
       // The test-run scope (middleware/test-run.ts): the same, mounted beside it so both stand-ins are marked before any reader.
       /^app\.use\('\/api', await \(await import\('\.\/middleware\/test-run\.js'\)\)\.testRunMiddleware\(\)\)/,
+      // The refusal of a test run on the person's speech engine (middleware/stt-test-run.ts): it applies nothing, it only refuses.
+      /^app\.use\(\['\/api\/stt', '\/api\/v1\/stt', '\/api\/audio'\], \(await import\('\.\/middleware\/stt-test-run\.js'\)\)\.sttTestRunGuard\)/,
       // The app a request came from (middleware/send-client.ts): it applies nothing, it only marks the request.
       /^app\.use\('\/api', \(await import\('\.\/middleware\/send-client\.js'\)\)\.sendClientMiddleware\)/,
       // Machine-to-machine doors (not /api): each keeps its own dedupe (a journal's seq and op id, the witness records).

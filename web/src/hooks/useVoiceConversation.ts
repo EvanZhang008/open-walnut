@@ -31,6 +31,7 @@
 
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useLeanCallback } from './useLeanCallback';
+import { useSetOnChange } from './useSetOnChange';
 import { draftTranscribe, finalPassTimeoutMs, saveRecording, sttFailureMessage, transcribeAudio, warmupStt } from '../api/stt';
 import { voiceCut, voiceStatus, warmUpVoice, type SpokenReply, type TtsEngineId, type VoiceStatus } from '../api/voice';
 import { canHearAgain, openVoice, reduceVoice, type VoiceEffect, type VoiceEvent, type VoiceState } from '../voice/conversation-machine';
@@ -221,11 +222,11 @@ export function useVoiceConversation(
 ): VoiceConversation {
   const [state, setState] = useState<VoiceState | null>(null);
   const [level, setLevel] = useState(0);
-  const [hearingMore, setHearingMore] = useState(false);
+  const [hearingMore, setHearingMore] = useSetOnChange(false);
   const [engine, setEngine] = useState<TtsEngineId | null>(null);
   const [engineNote, setEngineNote] = useState<string | null>(null);
   const [micError, setMicError] = useState<string | null>(null);
-  const [micWarning, setMicWarning] = useState<string | null>(null);
+  const [micWarning, setMicWarning] = useSetOnChange<string | null>(null);
   const [opening, setOpening] = useState(false);
   const [liveText, setLiveText] = useState<string | null>(null);
   const [reading, setReading] = useState<Reading | null>(null);
@@ -1155,11 +1156,11 @@ export function useVoiceConversation(
       if (at && at.at > 0 && !isAck(at.text)) lastReadRef.current = at.text;
       if (!mic || !s) return;
       const { rms, warning } = mic.sample();
-      setMicWarning((prev) => (prev === warning ? prev : warning));
+      setMicWarning(warning);
       setLevel((prev) => prev * 0.6 + Math.min(1, rms * 4) * 0.4);
       // Someone talks on while the engine reads the take before, or just after: the recording that stands by has their voice.
       const more = (s.phase === 'transcribing' || s.phase === 'waiting') && mic.standingBy && standbySoundRef.current.sound;
-      setHearingMore((prev) => (prev === more ? prev : more));
+      setHearingMore(more);
       const now = performance.now();
       if (s.phase === 'listening') {
         takeSoundRef.current.push(rms);
