@@ -46,7 +46,7 @@ vi.mock('../../web/src/api/ws', () => ({
 
 import { NOTES_DIR, WALNUT_HOME } from '../../src/constants.js'
 import { bus } from '../../src/core/event-bus.js'
-import { rebuildIndex, resetNotesIndexer, scanForDrift } from '../../src/core/notes-indexer.js'
+import { DRIFT_SCAN_DELAY_MS, rebuildIndex, resetNotesIndexer, scanForDrift } from '../../src/core/notes-indexer.js'
 import { notesV2Router, settleIndexBootstrap } from '../../src/web/routes/notes-v2.js'
 
 const write = async (rel: string, text: string) => {
@@ -147,6 +147,22 @@ it('says that the list is unfinished until the first scan has ended, and tells t
   await scanForDrift()
   expect(told).toEqual(['notes:index-ready'])
   expect(titles(await list('?scanned=1'))).toEqual(['Garden'])
+})
+
+it('the scan by the clock runs after one asked for too: it finds what came between that one and the notes watcher', async () => {
+  const real = globalThis.setTimeout
+  const due: Array<() => void> = []
+  vi.stubGlobal('setTimeout', (cb: () => void, ms?: number, ...rest: unknown[]) => (ms === DRIFT_SCAN_DELAY_MS ? (due.push(cb), real(() => {}, 0)) : real(cb, ms, ...rest)))
+  try {
+    expect(titles(await list('?scanned=1'))).toEqual(['Garden', 'Rose garden'])
+  } finally { vi.unstubAllGlobals() }
+  expect(due).toHaveLength(1)
+  await write('plants/hb-1.md', '---\nid: n_herb\ntitle: Herb bed\n---\nBy the door.\n')
+  expect(titles(await list('?scanned=1')), 'nobody saw it come').not.toContain('Herb bed')
+  told.length = 0
+  due[0]!()
+  await vi.waitFor(() => expect(told).toContain('notes:index-ready'))
+  expect(titles(await list())).toEqual(['Garden', 'Herb bed', 'Rose garden'])
 })
 
 it('the first scan tells the pages though nothing changed: a link to no note is known to be one from then on', async () => {

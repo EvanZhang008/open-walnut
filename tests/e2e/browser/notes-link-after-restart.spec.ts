@@ -7,6 +7,7 @@
  * a press before the page is connected again, by the list it held from before the stop.
  *
  * Its own servers (plugin-restart-server.ts): the api process is stopped and started again under the page.
+ * Their scan by the clock is put off, so on a slow machine too it has not run when the page is used.
  */
 import { bunRuntime } from '../../helpers/bun-runtime.js'
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
@@ -25,7 +26,7 @@ const running = new Map<'api' | 'vite', ChildProcessWithoutNullStreams>()
 async function start(role: 'api' | 'vite'): Promise<void> {
   const child = spawn(bunRuntime(), ['tests/e2e/browser/plugin-restart-server.ts'], {
     cwd: process.cwd(),
-    env: { ...process.env, PW_RESTART_ROLE: role, PW_RESTART_HOME: home, PW_RESTART_API_PORT: String(apiPort), PW_RESTART_VITE_PORT: String(vitePort), PW_SLOW_BOOT_MS: '0' },
+    env: { ...process.env, PW_RESTART_ROLE: role, PW_RESTART_HOME: home, PW_RESTART_API_PORT: String(apiPort), PW_RESTART_VITE_PORT: String(vitePort), PW_SLOW_BOOT_MS: '0', PW_RESTART_DRIFT_SCAN_MS: '3600000' },
     stdio: ['ignore', 'pipe', 'pipe'],
   })
   running.set(role, child)

@@ -860,6 +860,9 @@ const DRIFT_SLICE_MS = 5
 
 /** How long after the index opens at a start the drift scan runs (initNotesIndex). */
 export const DRIFT_SCAN_DELAY_MS = 30_000
+let driftScanDelayMs = DRIFT_SCAN_DELAY_MS
+/** For a test of what a page does before that scan, however slow the machine is. */
+export function _setDriftScanDelayForTesting(ms: number): void { driftScanDelayMs = ms }
 
 /** A drift scan's answer: `skipped` when the index's list could not be read this round (notes-index.ts scanOffLoop). */
 export interface DriftScanResult { changed: number; deleted: number; skipped?: true }
@@ -1015,13 +1018,15 @@ export async function initNotesIndex(): Promise<void> {
     // the time-budget yield inside the scan itself, which caps continuous loop
     // occupancy at DRIFT_SLICE_MS whenever it runs, busy or not.
     const timer = setTimeout(() => {
-      if (stopped || !firstScanDue) return // someone asked for it before (firstScanNow)
+      // Also when someone asked for it before (firstScanNow): a file written after that scan and before the
+      // notes watcher was up is seen by nobody else.
+      if (stopped) return
       void scanForDriftUntilRead().catch((err) => {
         log.memory.warn('notes-index: drift scan failed', {
           error: err instanceof Error ? err.message : String(err),
         })
       })
-    }, DRIFT_SCAN_DELAY_MS)
+    }, driftScanDelayMs)
     timer.unref?.() // never keep the process alive for a maintenance scan
   }
   // Attachment OCR backfill: further deferred (60s), serial, hash-resumable.

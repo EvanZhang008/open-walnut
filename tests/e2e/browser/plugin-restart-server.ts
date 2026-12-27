@@ -22,6 +22,7 @@
  *
  * Run: PW_RESTART_ROLE=api|vite PW_RESTART_HOME=<dir> PW_RESTART_API_PORT=<n> [PW_RESTART_VITE_PORT=<n>]
  *      bun tests/e2e/browser/plugin-restart-server.ts
+ * PW_RESTART_DRIFT_SCAN_MS: how long after its start the api server scans the notes for changed files (else as always).
  * Prints `RESTART_API_READY <json>` / `RESTART_VITE_READY <json>` once serving.
  */
 
@@ -116,6 +117,10 @@ if (role === 'api') {
   process.argv.push('--_ephemeral-child', '--_own-accounts')
   await provision(home)
 
+  if (process.env.PW_RESTART_DRIFT_SCAN_MS) {
+    const { _setDriftScanDelayForTesting } = await import('../../../src/core/notes-indexer.js')
+    _setDriftScanDelayForTesting(Number(process.env.PW_RESTART_DRIFT_SCAN_MS))
+  }
   const { startServer, stopServer } = await import('../../../src/web/server.js')
   await startServer({ port: apiPort, dev: true })
   console.log(`RESTART_API_READY ${JSON.stringify({ apiPort, home })}`)
