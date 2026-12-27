@@ -132,22 +132,22 @@ export function useEditorDictation(editor: Editor | null) {
       dispatch(tr, { span: null, last }, true);
       // A draft never moves focus (it would collapse a selection the user is
       // dictating about); the final text does, once it is there.
-      requestAnimationFrame(() => { if (!editor.isDestroyed) editor.view.focus(); });
+      requestAnimationFrame(() => { if (!editor.isDestroyed) fromOutside(editor.view, () => editor.view.focus()); });
     });
   }, [editor, dispatch, anchorPos]);
 
   const onRefine = useCallback((finalText: string, provisional: string): boolean => {
-    const at = lastRef.current;
     if (!editor || editor.isDestroyed || !editor.isEditable) return false;
-    if (!at || at.text !== provisional || spanRef.current) return false;
-    if (spanText(editor.state.doc, at.from, at.to) !== provisional) return false;
-    if (finalText === provisional) return true;
-    // The caret at the words' end maps to the refined words' end by itself.
-    fromOutside(editor.view, () => {
+    return fromOutside(editor.view, () => {
+      const at = lastRef.current;
+      if (!at || at.text !== provisional || spanRef.current) return false;
+      if (spanText(editor.state.doc, at.from, at.to) !== provisional) return false;
+      if (finalText === provisional) return true;
+      // The caret at the words' end maps to the refined words' end by itself.
       const tr = editor.state.tr;
       dispatch(tr, { span: null, last: writeRefine(tr, at, finalText) }, false);
+      return true;
     });
-    return true;
   }, [editor, dispatch]);
 
   /** The mic was pressed to start a recording (not the press that stops one). */

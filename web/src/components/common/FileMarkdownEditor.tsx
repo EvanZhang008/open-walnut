@@ -28,7 +28,7 @@ import { useRef, useMemo, useState, useCallback, useImperativeHandle, forwardRef
 import type { Editor } from '@tiptap/core';
 import { NotesEditor } from '@/components/notes/NotesEditor';
 import { splitFrontmatter, joinFrontmatter } from '@/components/notes/frontmatter';
-import { showInEditor } from '@/components/notes/editor-merge';
+import { replaceDocument } from '@/components/notes/editor-merge';
 import { markdownKeepingSource, untouchedMarkdown } from '@/components/notes/editor-keep-source';
 import type { FileSourceEditorHandle } from './FileSourceEditor';
 
@@ -150,7 +150,7 @@ export const FileMarkdownEditor = forwardRef<FileSourceEditorHandle, FileMarkdow
         appliedRef.current = null;
         const ed = editorRef.current;
         if (ed && !ed.isDestroyed) {
-          showInEditor(ed, seedRef.current.body);
+          replaceDocument(ed, seedRef.current.body);
           appliedRef.current = { text, body: ed.storage.markdown.getMarkdown() as string };
           return;
         }

@@ -9,7 +9,9 @@
  * Held here, from the sources under web/src (the TypeScript parser): every call that writes the document, the
  * selection, the decorations or the editable state of a ProseMirror editor stands inside `fromOutside(...)`,
  * or is counted in OWN_INPUT with why the person's own key or press made it. One more write in any file fails.
- * Not seen: a write under a helper listed in OWN_INPUT that somebody calls from a timer or an answer.
+ * A callback put off inside `fromOutside(...)` runs later than the read, so it counts as outside of it.
+ * Not seen: a write under a helper listed in OWN_INPUT that somebody calls from a timer or an answer, and a
+ * write by another name (`const { commands } = editor`).
  */
 import { describe, expect, it } from 'vitest'
 import path from 'node:path'
@@ -20,28 +22,37 @@ const WEB_SRC = path.resolve(import.meta.dirname, '../../web/src')
 /** Calls on a view that write, and the editor's own names for the same. */
 const WRITES = new Set(['dispatch', 'updateState', 'setProps', 'setEditable', 'registerPlugin', 'unregisterPlugin', 'chain'])
 
+/** What runs its callback after the call returned. */
+const LATER = new Set(['setTimeout', 'setInterval', 'requestAnimationFrame', 'requestIdleCallback', 'queueMicrotask', 'then', 'catch', 'finally', 'addEventListener', 'on'])
+
 /** The writes of a file that stand outside `fromOutside(...)`, each with its line. */
 function writesOf(text: string): string[] {
   // CodeMirror's views have a dispatch of their own, and read the caret their own way.
   if (/from '@codemirror\//.test(text)) return []
-  if (!/\bdispatch\(|\bcommands\b|\bchain\(|\bupdateState\(|\bsetProps\(|\bsetEditable\(|\b(?:un)?registerPlugin\(/.test(text)) return []
+  if (!/\bfromOutside\(|\bdispatch\(|\bcommands\b|\bchain\(|\bupdateState\(|\bsetProps\(|\bsetEditable\(|\b(?:un)?registerPlugin\(|[vV]iew\.focus\(/.test(text)) return []
   const sf = ts.createSourceFile('x.tsx', text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX)
   const out: string[] = []
   const add = (at: ts.Node, call: ts.Node) => out.push(`${sf.getLineAndCharacterOfPosition(at.getStart(sf)).line + 1}: ${call.getText(sf).split('\n')[0]!.slice(0, 100)}`)
-  const visit = (n: ts.Node) => {
+  const visit = (n: ts.Node, read = false): void => {
+    if (ts.isAwaitExpression(n) && read) out.push(`${sf.getLineAndCharacterOfPosition(n.getStart(sf)).line + 1}: await inside fromOutside()`)
     if (ts.isCallExpression(n)) {
       const f = n.expression
-      if (ts.isIdentifier(f) && f.text === 'fromOutside') return
+      if (ts.isIdentifier(f) && f.text === 'fromOutside') { ts.forEachChild(n, (c) => visit(c, true)); return }
+      // What is put off runs after the caret was read, whatever it stands in.
+      const name = ts.isIdentifier(f) ? f.text : ts.isPropertyAccessExpression(f) ? f.name.text : ''
+      if (LATER.has(name)) { visit(f, read); n.arguments.forEach((a) => visit(a, false)); return }
       // A hook's own helper that is handed the transaction (useEditorDictation), or a ProseMirror command.
-      if (ts.isIdentifier(f) && f.text === 'dispatch' && n.arguments[0]?.getText(sf) === 'tr') add(f, n)
+      if (ts.isIdentifier(f) && f.text === 'dispatch' && n.arguments[0]?.getText(sf) === 'tr' && !read) add(f, n)
       if (ts.isPropertyAccessExpression(f)) {
         const on = f.expression
         const command = ts.isPropertyAccessExpression(on) && on.name.text === 'commands'
         const asked = on.getText(sf).endsWith('.can()') // asks whether it could, and writes nothing
-        if (command || (WRITES.has(f.name.text) && !asked)) add(f.name, n)
+        // A view's focus() writes the selection the editor knows into the page.
+        const focus = f.name.text === 'focus' && /(^|\.|_)view$/.test(on.getText(sf))
+        if (!read && (command || focus || (WRITES.has(f.name.text) && !asked))) add(f.name, n)
       }
     }
-    ts.forEachChild(n, visit)
+    ts.forEachChild(n, (c) => visit(c, read))
   }
   visit(sf)
   return out
@@ -58,8 +69,8 @@ const OWN_INPUT: Record<string, Own> = {
   'components/notes/extensions/image-clipboard.ts': { writes: 1, why: 'a paste' },
   'components/notes/extensions/image-keys.ts': { writes: 2, why: 'an arrow key or a deletion beside a picture' },
   'components/notes/extensions/list-indent.ts': { writes: 5, why: 'Tab, Shift+Tab, or the toolbar\'s indent' },
-  'components/notes/extensions/math-render.ts': { writes: 3, why: 'an arrow key past a formula, a press on one, and the focus, blur, press or key that shows or hides the source under the caret' },
-  'components/notes/image-zoom.ts': { writes: 2, why: 'a press on a picture, and the one that closes it' },
+  'components/notes/extensions/math-render.ts': { writes: 4, why: 'an arrow key past a formula, a press on one, and the focus, blur, press or key that shows or hides the source under the caret' },
+  'components/notes/image-zoom.ts': { writes: 4, why: 'a press on a picture, and the one that closes it' },
   'components/notes/link-prompt.ts': { writes: 2, why: 'Apply in the link dialog: the dialog has the keyboard, so the page\'s caret is not the note\'s, and the editor\'s own selection is the one the link is for' },
   'components/notes/slash-commands/SlashCommandPortal.tsx': { writes: 3, why: 'a pick from the slash menu, or Escape in it' },
   'components/notes/wiki-link/WikiLinkClickExtension.ts': { writes: 1, why: 'a press on a link' },
@@ -74,10 +85,12 @@ describe('a write into the notes editor from outside reads the caret first', () 
       'view.dispatch(tr)', 'editor.view.dispatch(tr)', 'editor.commands.setContent(md, { emitUpdate: false })',
       'editor.commands.setTextSelection(3)', 'editor!.chain().focus().insertContent("x").run()', 'editor.setEditable(false)',
       'view.updateState(state)', 'dispatch(tr, meta, false)', 'view.setProps({})', 'editor.registerPlugin(p)',
-      'fromOutside(editor.view, () => {}); editor.commands.focus()',
+      'fromOutside(editor.view, () => {}); editor.commands.focus()', 'editor.view.focus()',
+      'fromOutside(editor.view, () => { requestAnimationFrame(() => editor.view.focus()) })', 'fromOutside(view, () => { void load().then(() => view.dispatch(tr)) })',
+      'fromOutside(view, async () => { await load() })',
     ]
     for (const line of bad) expect(writesOf(`export function late() { ${line} }`), line).toHaveLength(1)
-    for (const line of ['fromOutside(editor.view, () => editor.commands.setContent(md))', 'fromOutside(view, () => { if (a) view.dispatch(tr) })', 'editor.can().chain().undo().run()', 'dispatch({ type: "x" })']) {
+    for (const line of ['fromOutside(editor.view, () => editor.commands.setContent(md))', 'fromOutside(view, () => { if (a) view.dispatch(tr) })', 'editor.can().chain().undo().run()', 'requestAnimationFrame(() => fromOutside(editor.view, () => editor.view.focus()))', 'input.focus()', 'dispatch({ type: "x" })']) {
       expect(writesOf(`export function late() { ${line} }`), line).toEqual([])
     }
   })

@@ -403,15 +403,19 @@ test('matching edits on both sides do not stop Live or duplicate the text', asyn
   expect((await readFile(abs, 'utf8')).match(/same-edit/g)).toHaveLength(1)
 })
 
-test('editing again after a clean external adoption uses the new Markdown base', async ({ page }) => {
+test('after a clean external adoption the caret is where it was, and editing again uses the new Markdown base', async ({ page }) => {
   const { abs } = await open(page, body())
   await replace(page, preview(page).locator('p').filter({ hasText: 'Editable introduction:' }), 'original', 'first-save')
   await settled(page, abs, 'first-save', 'External paragraph: original.')
   const disk = await readFile(abs, 'utf8')
+  await preview(page).locator('li').filter({ hasText: 'preserve edits' }).click()
+  await page.keyboard.press('End')
   await writeFile(abs, disk.replace('External paragraph: original.', 'External paragraph: adopted.'))
   await tool(page)
   await expect(preview(page)).toContainText('adopted')
   await expect(state(page)).toHaveText('Saved')
+  await page.keyboard.type(' typed on')
+  await settled(page, abs, 'preserve edits typed on', 'adopted')
   await replace(page, preview(page).locator('p').filter({ hasText: 'Editable introduction:' }), 'first-save', 'second-save')
   await settled(page, abs, 'second-save', 'adopted')
 })

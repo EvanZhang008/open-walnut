@@ -84,7 +84,7 @@ const HELD: Record<string, Held> = {
     why: 'the pills over the composer\'s text: a pill shows the token\'s own words, which are text in the box; a source\'s name is read only to draw the part of those words that is the name quieter',
     drawnAgainBy: 'nothing to draw: the words do not change with the name. Which part is drawn quieter is worked out again at the composer\'s next change of text or references',
   },
-  'components/common/FileMarkdownEditor.tsx: FileMarkdownEditor': { reads: ['markdownKeepingSource', 'showInEditor', 'untouchedMarkdown'], ...NOTE_EDITOR },
+  'components/common/FileMarkdownEditor.tsx: FileMarkdownEditor': { reads: ['markdownKeepingSource', 'replaceDocument', 'untouchedMarkdown'], ...NOTE_EDITOR },
   'components/notes/NotesEditor.tsx: NotesEditor': { reads: ['entityRefsToMarkdownLinks', 'entityRefsToMarkdownLinks', 'entityRefsToMarkdownLinks', 'loadsAs', 'replaceDocument'], ...NOTE_EDITOR },
   'components/notes/useLockedNoteEditor.ts: useLockedNoteEditor': { reads: ['markdownKeepingSource', 'markdownKeepingSource', 'mergeIntoEditor', 'showInEditor'], ...NOTE_EDITOR },
   'hooks/useFieldContent.ts: useFieldContent': { reads: ['markdownKeepingSource', 'showInEditor'], ...NOTE_EDITOR },
