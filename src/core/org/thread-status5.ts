@@ -271,6 +271,13 @@ function coveredIn(t: Status5Thread, requests: readonly RequestView[], hisIn: Re
   return { also, heard, others };
 }
 
+/**
+ * The node said this answer was wrong and gave the right one in the same Request (`corrects`): it stays to be seen as
+ * history, and only the newest asks him (2026-12-27: he was asked to read both). Read off the correction each time, never
+ * stored, so with the correction gone the answer asks again. Words that only tell how the work goes correct nothing.
+ */
+const corrected = (r: ThreadReply, replies: readonly ThreadReply[]): boolean => replies.some((x) => x !== r && !!x.corrects && x.replaces === r.name && !isTold(x));
+
 const NOTHING_COVERED: Covered = { also: new Map(), heard: new Set(), others: new Set() };
 const NO_PLACES: Pick<ReturnType<typeof placesOf>, 'drawnIn'> = { drawnIn: () => [] };
 
@@ -351,7 +358,7 @@ export function statusItemsOf(t: Status5Thread, { boxes: withBoxes = true }: { b
     }
     // A first post he wrote himself is his own words: nothing to read, and its card draws no key for it.
     const author = copy && hisOpener(opener) ? 'him' : 'node';
-    out.push({ key, reply, item: { author, kind: r.kind, acted: !!r.acted || decides(r), ...(snoozed ? { snoozed } : {}) }, ...(isTold(r) ? {} : decides(r) ? { boxes: [DECISION_KEY] } : saidIn(r)), ...(wasQuestion(r) && r.acted ? { ended: askEnd(r, t.messages as never) } : {}) });
+    out.push({ key, reply, item: { author, kind: r.kind, acted: !!r.acted || decides(r) || corrected(r, v.replies), ...(snoozed ? { snoozed } : {}) }, ...(isTold(r) ? {} : decides(r) ? { boxes: [DECISION_KEY] } : saidIn(r)), ...(wasQuestion(r) && r.acted ? { ended: askEnd(r, t.messages as never) } : {}) });
   }
 }
   // A decision held on the thread with no reply of its own (a task's held ask read onto it, an older

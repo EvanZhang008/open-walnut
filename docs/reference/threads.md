@@ -629,7 +629,9 @@ yet. "Every experiment on" turns it on.
   thread's it names, whatever number stands in it: a number of another thread is refused and told, with the request
   meant when it is `thread_get`'s own `n` (`validateSaid`; 2026-12-24: an answer went onto another card and wrote its
   latest over, for a rule of 2026-12-21 that moved a line to the thread its number lived on). No reply names are given: `replaces` names the request, and Walnut takes the
-  node's newest answer there. With this switch in force, the reply an answer slot was filed as, once a
+  node's newest answer there. Each correction is a reply of its own (`corrects`), several in one turn too, each of the one before it
+  (`turn-words.ts` byRequest), and `status5` reads an answer a later reply in its Request corrects as handled: it stays in sight
+  as history, in the order said, and only the newest asks him (2026-12-27: he was asked to read both). With this switch in force, the reply an answer slot was filed as, once a
   later reply replaces it, is history on the card that draws his messages with their answers too
   (`thread-answer-replaced.ts`, read by `thread-view.ts` exchangesOf), so it is drawn only under the
   newer reply's Earlier; a slot rewritten back to older words, or a sibling's rewrite of one answer filed

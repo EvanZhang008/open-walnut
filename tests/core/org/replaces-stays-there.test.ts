@@ -127,6 +127,21 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
       }
     })
 
+    const FIX = 'The pump runs again, with a new seal.', CHAIN = [[OLD, 'A1'], [NEW, 'A2', 'replaces A1'], [FIX, 'A3', 'replaces A2']]
+    it('an answer corrected twice, a turn each: only the newest is his to read, and with it gone the one before asks again', async () => {
+      const c = await card()
+      await turn(c, OLD, 'state="answered" continues="#1"', 15)
+      expect(await toRead(c)).toEqual([OLD])
+      await turn(c, NEW, 'state="answered" replaces="#1"', 10)
+      expect(await toRead(c)).toEqual([NEW])
+      await turn(c, FIX, 'state="answered" replaces="#1"', 5)
+      expect(await kept(c)).toEqual([CHAIN, [], []])
+      expect(await toRead(c)).toEqual([FIX])
+      const t = (await store.readThreads(c.holder)).threads.find((x) => x.id === c.id)!
+      const without = { ...t, messages: t.messages.map((m) => ({ ...m, replies: (m as unknown as { replies?: Reply[] }).replies?.filter((r) => r.text !== FIX) })) }, says = status5Of(without as never, Date.now()).messages as Record<string, string>
+      expect((without.messages[0]!.replies as unknown as Array<Reply & { id: string }>).map((r) => says[r.id])).toEqual(['acknowledged', 'read'])
+    })
+
     it('an old answer that stands only in his message\'s slot is kept as a reply and replaced', async () => {
       const c = await card()
       await turn(c, OLD, 'state="done" continues="#1"', 15)
