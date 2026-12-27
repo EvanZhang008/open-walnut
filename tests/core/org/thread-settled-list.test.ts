@@ -22,7 +22,8 @@ import { normalizeThreads } from '../../../src/core/org/threads-model.js'
 import { MADE_UP_NOW, madeUpThread, seeded } from '../../helpers/made-up-threads.js'
 
 type Raw = Record<string, any>
-const T0 = Date.parse('2026-12-20T08:00:00.000Z'), at = (min: number) => new Date(T0 + min * 60_000).toISOString()
+/** Two hours ago, never a set date: a closed card is swept once it is a week old (threads-db.ts dropExpired), and the cases read the real clock. */
+const T0 = Date.now() - 2 * 3_600_000, at = (min: number) => new Date(T0 + min * 60_000).toISOString()
 const dir = path.join(WALNUT_HOME, 'org', 'threads'), file = path.join(dir, 'bed-a.json')
 const A = 'th-00000000000a', B = 'th-00000000000b', C = 'th-00000000000c', id = (n: number) => `rp-${String(n).padStart(12, '0')}`
 const reply = (n: number, text: string, more: Raw = {}): Raw => ({ name: `A${n}`, id: id(n), n, from: 'answer', at: at(n), filedAt: at(n), text, kind: 'answer', ...more })
