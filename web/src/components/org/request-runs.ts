@@ -55,13 +55,6 @@ export function requestHeads(t: OrgThread): ReadonlyMap<string, RequestHead> {
   return out;
 }
 
-/** What its head line says under its plain line: how often he asked, or that this one asks an earlier one again. Pure. */
-export function askedWord(h: RequestHead, firstHere: boolean): string | null {
-  if (h.times < 2) return null;
-  if (!firstHere) return 'Asked again';
-  return h.times === 2 ? 'Asked twice' : `Asked ${h.times} times`;
-}
-
 /** The Request a box belongs to: its first message's; none for a box of the node's words, a decision's, or words that ask nothing. */
 export const headOfBox = (heads: ReadonlyMap<string, RequestHead> | null, b: { messages: ReadonlyArray<{ id: string }> }): RequestHead | undefined => heads?.get(b.messages[0]?.id ?? '');
 

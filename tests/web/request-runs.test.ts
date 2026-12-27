@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest'
 import type { OrgThread } from '../../web/src/api/org-threads'
 import { firstDrawn } from '../../web/src/components/org/drawn-open'
-import { askedWord, headOfBox, inAskedOrder, requestHeads, runOfBox, runsOf, withStoredReplies } from '../../web/src/components/org/request-runs'
+import { headOfBox, inAskedOrder, requestHeads, runOfBox, runsOf, withStoredReplies } from '../../web/src/components/org/request-runs'
 import type { CardBox, CardBoxes } from '../../web/src/components/org/thread-card-boxes-model'
 
 type Box = CardBox<OrgThread['messages'][number]>
@@ -61,12 +61,6 @@ describe('the Requests of a thread', () => {
     const h = requestHeads(thread([m('m1', 57, { asks: 'The heater' }), m('m2', 58, { asks: 'The pump' }), thanks('m3', 'm1'), thanks('m4', 'description'), thanks('m5')]))
     expect(['m3', 'm4', 'm5'].map((id) => h.get(id)?.id)).toEqual(['m1', undefined, undefined])
     expect(h.get('m1')).toMatchObject({ n: 1, times: 1 })
-  })
-  it('says how often he asked', () => {
-    expect(askedWord({ id: 'a', n: 1, times: 1 }, true)).toBeNull()
-    expect(askedWord({ id: 'a', n: 1, times: 2 }, true)).toBe('Asked twice')
-    expect(askedWord({ id: 'a', n: 1, times: 4 }, true)).toBe('Asked 4 times')
-    expect(askedWord({ id: 'a', n: 1, times: 4 }, false)).toBe('Asked again')
   })
   it('a Request stands where its first box stands; a decision keeps its own box', () => {
     const line = ['m1', 'm2', 'm3', 'm5'].map((id) => ({ b: box(id, t) }))

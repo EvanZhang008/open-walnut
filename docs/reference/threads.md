@@ -536,7 +536,7 @@ yet. "Every experiment on" turns it on.
   The card (`RequestCard.tsx`, which boxes: `request-runs.ts`; with `threads_keys_below`, never the one box above
   a chat) draws one white card per Request, in the place of its first box: "Request 2" (its place by when it was
   first asked among those with a title, not the `#57`), its title, its description on one grey line under it (none where it
-  only says the title again; never on a folded one), "Asked twice" or a link "Follow-up to Request 1", then each time he
+  only says the title again; never on a folded one), then each time he
   asked with its Response under it, and one last row whose Acknowledge reads every Response there in one write.
   The card's own key counts Requests. A Request hides behind Load earlier whole or not at all, and opened from
   there it shows its Responses, one stored only as a reply under his message included. A message that comes
