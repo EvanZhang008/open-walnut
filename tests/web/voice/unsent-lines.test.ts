@@ -51,6 +51,22 @@ describe('the lines of words not sent', () => {
     expect(lines.all().map((l) => l.id)).toEqual([other, ids[1], ids[2], fourth])
   })
 
+  it('a session is given its own lines and no session\'s, the same array while only another one\'s change', () => {
+    const lines = new UnsentLines()
+    expect(lines.shownIn('a')).toBe(lines.shownIn('a'))
+    const mine = lines.add(take(), words('here'), 'a'), anyone = lines.add(take(), words('left behind'), null)
+    const given = lines.shownIn('a')
+    expect(given.map((l) => l.id)).toEqual([mine, anyone])
+    const other = lines.add(take(), words('there'), 'b')
+    expect(lines.shownIn('a')).toBe(given)
+    expect(lines.shownIn('b').map((l) => l.id)).toEqual([anyone, other])
+    lines.reword(mine, words('said again'))
+    expect(lines.shownIn('a').map((l) => l.words)).toEqual(['said again', 'left behind'])
+    lines.remove(mine)
+    lines.remove(anyone)
+    expect(lines.shownIn('a')).toEqual([])
+  })
+
   it('a line about a sound only goes when they speak in its session, but not while its take is heard again', () => {
     const lines = new UnsentLines()
     const kept = lines.add(take(), words('one'), 'a')

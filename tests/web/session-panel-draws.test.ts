@@ -614,6 +614,8 @@ const HISTORY_CONTEXTS: Record<string, { reads: number; why: string }> = {
  * every panel shows alike, changed in Settings: a store now, where it was a state set from an effect.
  * 2026-12-26: where the threads this chat's own list does not hold live (web/src/components/sessions/thread-refs-store.ts,
  * read by card-rows.ts), asked by the ids of this chat's own cards: another chat's answer changes nothing here.
+ * 2026-12-27: the lines about takes that became no message (web/src/voice/unsent-lines.ts shownIn), asked by
+ * this chat's own session id: a line of another chat gives this one the same array.
  */
 const BODY_STORES: Record<string, number> = {
   '(body)': 26,
@@ -647,6 +649,7 @@ const BODY_STORES: Record<string, number> = {
   'useSessionSupervision': 1,
   'useTaskPinTier': 1,
   'useTreeSplit>usePageView>useView': 2,
+  'useVoiceConversation': 1,
 }
 
 const HISTORY_STORES: Record<string, number> = {

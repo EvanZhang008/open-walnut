@@ -29,7 +29,7 @@
  * A take still being said is kept in the browser as far as it got, for a page that goes away.
  */
 
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useLeanCallback } from './useLeanCallback';
 import { draftTranscribe, finalPassTimeoutMs, saveRecording, sttFailureMessage, transcribeAudio, warmupStt } from '../api/stt';
 import { voiceCut, voiceStatus, warmUpVoice, type SpokenReply, type TtsEngineId, type VoiceStatus } from '../api/voice';
@@ -220,8 +220,7 @@ export function useVoiceConversation(
   const [liveText, setLiveText] = useState<string | null>(null);
   const [reading, setReading] = useState<Reading | null>(null);
   // The page's lines (unsent-lines.ts) that are this session's, or no session's.
-  const everyLine = useSyncExternalStore(unsentLines.subscribe, unsentLines.all);
-  const asides = useMemo(() => everyLine.filter((l) => l.sessionId === null || l.sessionId === sessionId), [everyLine, sessionId]);
+  const asides = useSyncExternalStore(unsentLines.subscribe, () => unsentLines.shownIn(sessionId));
   const [stoppedReading, setStoppedReading] = useState<Reading | null>(null);
   /** The take that opened when the reading was cut short: speech in a later one takes `stoppedReading` away. */
   const stoppedTakeRef = useRef(0);

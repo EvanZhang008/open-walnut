@@ -31,6 +31,8 @@ export interface UnsentLine {
 
 export type UnsentLineText = Pick<UnsentLine, 'note' | 'words' | 'passing'>;
 
+const NONE: readonly UnsentLine[] = [];
+
 export class UnsentLines {
   private lines: readonly UnsentLine[] = [];
   /** The take each line is about, for hearing it again. */
@@ -39,6 +41,8 @@ export class UnsentLines {
   private busy = new Set<number>();
   private lastId = 0;
   private listeners = new Set<() => void>();
+  /** What each session was last given (shownIn). */
+  private given = new Map<string, readonly UnsentLine[]>();
 
   subscribe = (listener: () => void): (() => void) => {
     this.listeners.add(listener);
@@ -47,6 +51,19 @@ export class UnsentLines {
 
   /** Every line, oldest first (the same array until one changes). */
   all = (): readonly UnsentLine[] => this.lines;
+
+  /**
+   * The lines shown in `sessionId`, its own and no session's, oldest first: the same array until one of
+   * them changes, so a line of another session's chat draws nothing in this one.
+   */
+  shownIn(sessionId: string): readonly UnsentLine[] {
+    const now = this.lines.filter((l) => l.sessionId === null || l.sessionId === sessionId);
+    const last = this.given.get(sessionId) ?? NONE;
+    if (now.length === last.length && now.every((l, i) => l === last[i])) return last;
+    if (now.length) this.given.set(sessionId, now);
+    else this.given.delete(sessionId);
+    return now.length ? now : NONE;
+  }
 
   /** A new line about `take`; its id. */
   add(take: Unheard, text: UnsentLineText, sessionId: string | null): number {

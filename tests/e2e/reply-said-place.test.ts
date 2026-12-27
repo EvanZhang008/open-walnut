@@ -110,14 +110,14 @@ describe('a line\'s place for its reply, at the turn\'s end', () => {
     expect(ridingKeys(SID).filter((k) => k.startsWith(`card-line:${id}:`))).toEqual([`card-line:${id}:said:continues`])
   }, 90_000)
 
-  it('M1: the same wrong value on a later turn holds nothing; its turn\'s end tells it', async () => {
+  it('M1: the same value on a later turn, a place on the card by then, holds nothing; its turn\'s end tells how it was read', async () => {
     await say('Do the bulbs need feeding once they have flowered?', id)
     const rows = await cliTakes()
     const reply = `Feed them once with a potash feed after they flower.\n\n<walnut-card thread="${id}" state="answered" continues="#9"/>`
     expect((await stopHook(reply)).reason ?? '').not.toContain('continues="#9"')
     await questionAfter(await turnEnds(rows, reply))
-    // By now the number is thread_get's own of a reply on the thread: that is said first.
-    expect(pendingRiding(SID)!.text).toMatch(new RegExp(`continues="#9" was not applied \\(9 is thread_get's own number \\(n\\) of an item under #\\d+ on this thread: name #\\d+ if you meant that one; #9 is no request of ${id}`))
+    // By now 9 is a place on the card, that of his message under #6: the line is read as that message's, and told so.
+    expect(pendingRiding(SID)!.text).toContain('continues="#9" was read as #6: 9 is no request\'s number there but the place of his message in #6.')
   }, 90_000)
 
   it('B1, a wordless end: a close on his words with a new wrong value is closed at the turn\'s end and the place told once', async () => {
@@ -132,8 +132,8 @@ describe('a line\'s place for its reply, at the turn\'s end', () => {
     await vi.waitFor(async () => { expect((await bed(id)).closed).toBeDefined() }, { timeout: 10_000, interval: 200 })
     expect((await bed(id)).messages.some((m) => m.text === HIS)).toBe(true)
     await vi.waitFor(() => { expect(ridingKeys(SID).filter((k) => k.startsWith(`card-line:${id}:`))).toEqual([`card-line:${id}:said:continues`]) }, { timeout: 10_000, interval: 200 })
-    // By now the number is thread_get's own of a reply on the thread: that is said first.
-    expect(pendingRiding(SID)!.text).toMatch(new RegExp(`continues="#8" was not applied \\(8 is thread_get's own number \\(n\\) of an item under #\\d+ on this thread: name #\\d+ if you meant that one; #8 is no request of ${id}`))
+    // By now 8 is the place of a reply on the card, no message of his: that is said first.
+    expect(pendingRiding(SID)!.text).toContain(`continues="#8" was not applied (8 is the place on this thread of an item under #5: name #5 if you meant that one; #8 is no request of ${id}; its requests: `)
   }, 90_000)
 
   it('B1, an end with only its last message: a close on his words whose place is refused is closed at the turn\'s end and the place told once', async () => {
