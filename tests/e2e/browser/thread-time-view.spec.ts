@@ -876,10 +876,10 @@ for (const [name, width, n] of [['the side pane', 1440, 22], ['a phone', 390, 10
   await shot(page, at(page, 'org-threads').first(), `two-greyed-${width}`)
   await clearAll(lower)
   await framesDrawn(page, 40)
-  const after = { lower: (await lower.boundingBox())!.y, reading: (await reading.boundingBox())!.y }
+  const after = { second: (await lower.boundingBox())!.y, reading: (await reading.boundingBox())!.y }
   console.log('TWO', width, JSON.stringify({ two, read, bar, after }))
   // In a phone's short pane its head is under the bar as he presses: then the next one, which he sees whole or in part, stands (keep-past-clear.ts).
-  if (two >= bar - 16) expect(Math.abs(after.lower - Math.max(two, bar)), 'the lower of two stands where he pressed').toBeLessThan(2)
+  if (two >= bar - 16) expect(Math.abs(after.second - Math.max(two, bar)), 'the lower of two stands where he pressed').toBeLessThan(2)
   else expect(Math.abs(after.reading - read), 'its head out of sight, the one he sees under it stands where it stood').toBeLessThan(2)
 
   // Again under one whose words have no answer yet: let go, they are an item of their own far above, and nothing moves for it.
