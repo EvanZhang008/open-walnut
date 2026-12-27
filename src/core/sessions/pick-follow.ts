@@ -233,11 +233,6 @@ export async function tellPick(task: Task, f: PickFollow, all: readonly Task[], 
     await move(pick, f.pick);
     return false;
   }
-  // The mark that says what he chose there, for an ask made again, says this one (standing-ended-mark.ts).
-  if (!hidden && now) await write(task.id, (cur) => {
-    const old = (m: NonNullable<Task['standing_asks']>[number]) => !!m.chose && m.node === f.node && m.threadId === f.threadId;
-    return cur.standing_asks?.some(old) ? { standing_asks: cur.standing_asks.map((m) => (old(m) ? { ...m, chose: quoted(now.label, LABEL_MAX) } : m)) } : null;
-  });
   return true;
 }
 

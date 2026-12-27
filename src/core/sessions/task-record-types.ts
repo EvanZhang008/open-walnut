@@ -117,7 +117,7 @@ export interface PickFollow {
 // standing-asks.ts
 
 export interface StandingAsk {
-  /** The task's own ask the note was about (ask-standing.ts placeKey); empty: a write the check refused. */
+  /** The task's own ask that waits there. */
   ask: string;
   /** The place that keeps the decision. */
   with: string;
@@ -131,15 +131,10 @@ export interface StandingAsk {
   key?: string;
   /** When the task was told that place stopped asking it: followed no more (the pair stays told). */
   ended?: string;
-  /** How it ended, when his words are there: his choice (kept only when it may be told), or words of his to read. */
+  /** How it ended, when his words are there: his choice, or words of his to read. */
   how?: 'answered' | 'spoke';
-  chose?: string;
-  /** The place's words and title may not be told to this task (the privacy rule, when it ended). */
-  quiet?: true;
-  /** The place asks in other words under another id, read as another decision or, in the pass's tries, not at all: the mark holds the task's ask back no more (standing-reask.ts). */
+  /** Written by an older Walnut: the place asks something else, so the mark holds the task's ask back no more. */
   apart?: 'other' | 'unread';
-  /** The task asked that decision again after the end and was refused once (ask-repeat.ts refuseRepeat). */
-  again?: string;
 }
 
 // recheck-watch.ts

@@ -7,8 +7,7 @@
 import { describe, it, expect } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
-import { handedAsksFrom, handedReport, handedWordsCover, handedAskQuestion, HANDED_ASK_WINDOW_MS } from '../../src/core/handed-asks.js'
-import { askWords } from '../../src/core/same-ask.js'
+import { handedAsksFrom, handedReport, handedAskQuestion, HANDED_ASK_WINDOW_MS } from '../../src/core/handed-asks.js'
 import type { Task } from '../../src/core/types.js'
 import type { SessionRequest } from '../../src/core/session-requests.js'
 import type { StatusReport } from '../../src/core/user-status.js'
@@ -56,15 +55,6 @@ describe('the asks a task handed the nodes above it', () => {
     expect(kept.same_as_request).toBeUndefined()
   })
 
-  it('by words: nearly all of the ask in what was handed, in English and in Chinese', () => {
-    expect(handedWordsCover('Lock the iPhone and tap approve on the card', 'Blocked on two steps only he can do: lock the iPhone so Mirroring connects, then tap approve once on the card.', askWords)).toBe(true)
-    // A few generic words are in any long request: never matched by words alone.
-    expect(handedWordsCover('Lock the phone', 'Lock the phone so Mirroring connects, then tap approve.', askWords)).toBe(false)
-    expect(handedWordsCover('Pick the release date for the extension', 'Blocked on two steps only he can do: lock the iPhone, then tap approve.', askWords)).toBe(false)
-    // "Lock the iPhone, tap agree on the approval card", and the request naming both steps.
-    expect(handedWordsCover('\u9501\u4e0a iPhone\uff0c\u5728\u5ba1\u6279\u5361\u4e0a\u70b9\u540c\u610f', '\u5361\u5728\u4e24\u6b65\uff1a1. \u8bf7\u9501\u4e0a iPhone\u30022. \u5728\u5ba1\u6279\u5361\u4e0a\u70b9\u540c\u610f\u3002', askWords)).toBe(true)
-  })
-
   it('the status question lists them with how to name one', () => {
     const q = handedAskQuestion(handedAsksFrom([row('rq-000000000001', 'vp-1')], new Set(['sid-me']), byId.get('me')!, byId, NOW))
     expect(q).toContain('rq-000000000001')
@@ -81,13 +71,10 @@ describe('every place a status ask is written meets the handed asks', () => {
     expect(src('core/session-hooks/builtins.ts')).toMatch(/out\.same_as_request = request/)
   })
 
-  it('a deliberate status names one with same_as, and every outlet but a Board choice is refused by words', () => {
+  it('a deliberate status names one with same_as', () => {
     const set = src('core/sessions/report-set.ts')
     expect(set).toMatch(/same_as_request: c\.same_as\.trim\(\)\.toLowerCase\(\)/)
     expect(set).toMatch(/parsed = handedReport\(parsed/)
-    const tree = src('core/same-ask-tree.ts')
-    const fn = tree.slice(tree.indexOf('export async function refuseSameAsk'), tree.indexOf('function restatesStanding'))
-    expect(fn).toMatch(/\n {2}if \(what !== 'choice'\) await \(await import\('\.\/handed-asks\.js'\)\)\.refuseHandedAsk\(/)
     // A wait on it is a wait outside the user, answered or not: its kind is one (report-phase.ts reportNeedsEvidence).
     expect(src('core/handed-asks.ts')).toMatch(/waiting_kind: 'task',/)
     // A request keeps what it asked beyond its one-line preview.

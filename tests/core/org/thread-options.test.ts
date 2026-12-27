@@ -14,7 +14,7 @@ import { THREADS_OPTIONS_RULE } from '../../../src/core/org/thread-rules.js'
 import { THREADS_RULE_FORMS } from '../../../src/core/sessions/session-context.js'
 import { opsWhereRuleIsUnread } from './thread-rule-places.js'
 import { setOneCard } from '../../../src/core/org/one-card.js'
-import { emptyThreads, fileMessage, normalizeThreads, openThread, patchRewordsAsk, ThreadError, updateThread, type OrgThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
+import { emptyThreads, fileMessage, normalizeThreads, openThread, ThreadError, updateThread, type OrgThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
 import { sameOptions } from '../../../src/core/org/thread-return.js'
 import { hasOtherChoices, notItsChoices } from '../../../src/core/org/held-over.js'
 import { offersMore, sameDecisionExactly } from '../../../src/core/org/ask-alike.js'
@@ -130,13 +130,10 @@ describe('the pick\'s mark in a label makes no other choice, wherever a stored l
   const stored = threadOptionsOf(['Oak (recommended)', 'Larch']), marked = ['Larch', 'Oak (recommended)']
   const item = (options: object[]) => ({ state: 'needs', title: 'Wood', ask: 'Which wood for the raised bed by the wall?', options: stored, letter: { id: 'l1', options } }) as unknown as OrgThread
 
-  it('the same choices again are the card\'s, and a rewording only where one changed', () => {
+  it('the same choices again are the card\'s, and only a changed one is another choice', () => {
     expect(sameOptions(marked, stored)).toBe(true)
     expect(sameOptions(['Larch', 'Oak'], [{ id: 'o1', label: 'Oak (recommended)' }, { id: 'o2', label: 'Larch' }])).toBe(true)
     expect(sameOptions(['Larch', 'Ash (recommended)'], stored)).toBe(false)
-    const cur = { state: 'needs', options: stored } as unknown as OrgThread
-    expect(patchRewordsAsk(cur, { options: ['Oak (recommended)', 'Larch'] })).toBe(false)
-    expect(patchRewordsAsk(cur, { options: ['Oak', 'Larch (recommended)'] })).toBe(true)
   })
 
   it('two told apart by the mark alone stay two', () => {

@@ -56,13 +56,12 @@ import { LEFT_OPEN_ARG } from './thread-agent-files-switch.js';
 import type { ThreadVia } from './thread-row-words.js';
 import { mergedTurnWrites, normalizeTurnWrites } from './turn-write-mark.js';
 import { userKindVerdict, type UserKindInput } from './user-kind.js';
-import { choiceShapes } from './ask-card.js';
 import { asksThere, endedReportAsk, picksChoice, returnRefusal, returnedReply, sameOptions, wroteSinceNeeds } from './thread-return.js';
 import { answerBeforeAskNow } from './answer-before-ask-switch.js';
 import { judged } from './asked-answer.js';
 import { forNowMark, joinRefusal, waitsOnHisDecision } from './thread-one-matter.js';
 import type { AskOption } from '../user-status.js';
-import { AskOptionsError, optionsAsStored, threadOptionsOf } from './thread-options.js';
+import { AskOptionsError, threadOptionsOf } from './thread-options.js';
 import { tookOf, validOnQuestion, validTook } from './thread-take-back.js';
 import { repickBy, validRepick, type RepickThread } from './thread-repick.js';
 import { pressedQuestion, repickedBy } from './pressed-question.js';
@@ -1599,19 +1598,6 @@ export function patchHandsToUser(cur: Pick<OrgThread, 'state' | 'closed'>, patch
   return waitsOnUser(target) && (cur.state !== target || (patch.reopen === true && !!cur.closed && target === 'needs'));
 }
 
-/**
- * A write that changes what he is asked on a question already waiting on him, and leaves it waiting: its
- * ask, its summary or its choices, in words other than the ones stored. Only such a write is read by the
- * card checks: a title, a snooze, a task or the same words sent again never is (2026-12-23, QA: a title
- * alone was refused for what the card's choices left unsaid).
- */
-export function patchRewordsAsk(cur: Pick<OrgThread, 'state' | 'closed' | 'ask' | 'reply' | 'options'>, patch: Pick<ThreadPatch, 'state' | 'close' | 'ask' | 'reply' | 'options'>): boolean {
-  if (cur.state !== 'needs' || cur.closed || patch.close || (patch.state !== undefined && patch.state !== 'needs')) return false;
-  const reworded = (now: string | undefined, was: string | undefined): boolean => now !== undefined && now.trim() !== (was ?? '').trim();
-  return reworded(patch.ask, cur.ask) || reworded(patch.reply, cur.reply)
-    || (patch.options !== undefined && JSON.stringify(choiceShapes(optionsAsStored(patch.options))) !== JSON.stringify(choiceShapes(optionsAsStored(cur.options))));
-}
-
 /** updateThread's options. `answered`: the write comes with the answer to his words, a card line whose reply part is filed under them at the turn's end (reply-card-decision.ts). */
 /** `turnAt`: the end of the turn whose line this is (closeAskOf). */
 export interface UpdateOpts { turnAt?: string; line?: boolean; author?: boolean; readTo?: string; answered?: boolean; snoozeSaidAt?: string }
@@ -2495,7 +2481,7 @@ export interface OpenThreadInput {
   /** With user_kind: the user's earlier words the reason rests on, and what they were about (user-kind.ts). Never stored. */
   user_kind_words?: string;
   user_kind_about?: string;
-  /** With state needs from an agent: why it asks again what he answered already (ask-repeat.ts refuseAnsweredOnCard). Never stored. */
+  /** With Threads off, where the call asks by a letter: why it is another decision than the one refused (same-ask-tree.ts). Never stored. */
   same_ask_reason?: string;
   /** With state needs: the choices he picks from (thread-options.ts). */
   options?: unknown;

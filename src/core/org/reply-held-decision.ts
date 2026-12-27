@@ -10,7 +10,6 @@ import type { CardTag } from '../../lib/card-tag.js';
 import { readTurnBlocks } from '../../lib/card-turn-blocks.js';
 import { linesNamingChat } from './reply-card-named-chat.js';
 import { log } from '../../logging/index.js';
-import { refusalUnread } from '../ask-repeat.js';
 import { noteLineAsks } from '../sessions/status-thread-asked.js';
 import { queueCardWrite } from '../sessions/status-thread-carded.js';
 import { cardReadNow } from './card-read-now.js';
@@ -85,7 +84,6 @@ export function askHeldDecisions(input: { sid: string; reply: string | undefined
         log.task.info('reply card lines: a held reply\'s decision is stored before its turn ends', { taskId, sessionId: sid, thread: c.thread });
       } catch (err) {
         note?.undo();
-        refusalUnread(err);
         // The turn's end went on without it (a write that outlasted its place in the queue): the next status question names it.
         if (!holdsCards(sid)) noteLineAsks(taskId, [wait.thread], []);
         log.task.info('reply card lines: a held reply\'s decision waits for the turn\'s end', { taskId, sessionId: sid, thread: wait.thread, why: err instanceof Error ? err.message : String(err) });

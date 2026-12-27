@@ -11,7 +11,6 @@ import type { DecisionPointer } from '../../../src/core/org/card-pointer.js'
 import { foldAnsweredBody } from '../../../src/core/sessions/ask-answer.js'
 import { withdrawnNoteBody } from '../../../src/core/sessions/ask-withdraw.js'
 import { ownerEndLine } from '../../../src/core/sessions/owner-answered.js'
-import { endedMarkLine } from '../../../src/core/sessions/standing-ended-mark.js'
 
 const at = '2026-12-24T08:00:00.000Z'
 const TITLE = 'Surprise swing'
@@ -101,15 +100,5 @@ describe('the answer it was told of is taken back (withdrawnNoteBody)', () => {
     expect(body).toContain('the ask of the task own-1, which is gone, the same as yours, which you were told was answered there, was taken back.\n')
     expect(body).not.toContain('task_get')
     tellsNothing(body)
-  })
-})
-
-describe('its decision asked again after the place it left it to ended (endedMarkLine)', () => {
-  it.each(['answered', 'spoke'] as const)('the call names the card and its task, else it looks on the reader\'s own Threads: %s', (how) => {
-    const mark = { ask: '', with: 'own-1:th-0a0b0c0d', at, node: 'own-1', threadId: 'th-0a0b0c0d', ended: at, how, quiet: true as const }
-    const line = endedMarkLine(mark, TITLE)
-    expect(line).toContain('(thread_get {"id":"th-0a0b0c0d","task":"own-1"})')
-    expect(line).toContain('on the card th-0a0b0c0d of the task own-1')
-    tellsNothing(line)
   })
 })

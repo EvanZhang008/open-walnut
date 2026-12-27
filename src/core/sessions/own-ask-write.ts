@@ -43,8 +43,6 @@ import type { StatusReport } from '../user-status.js';
 import { readDeclared } from '../ask-decision.js';
 import type { TurnBound } from '../org/reply-card-op.js';
 import { THREAD_ID_RE } from '../org/threads-model.js';
-import { sameAskText } from '../same-ask.js';
-import { cutEnd } from '../text-cut.js';
 
 /** A turn end asked again for the same turn reads it within this of the first (report-phase.ts turnAnsweredPerson). */
 const SAME_TURN_MS = 5_000;
@@ -123,18 +121,11 @@ export function keepOwnAskWrite(report: StatusReport, prev: StatusReport | null 
   return kept;
 }
 
-/** Whether the answer's ask is `own`'s, by their words alone: a status line holds less than a report does, so both are cut as the line is. */
-async function saysTheAsk(answer: string | undefined, own: string): Promise<boolean> {
-  const { STATUS_FIELD_MAX } = await import('../session-hooks/builtins.js');
-  const line = (s: string): string => { const t = s.replace(/\s+/g, ' ').trim(); return t.slice(0, cutEnd(t, STATUS_FIELD_MAX)); };
-  return sameAskText(line(answer ?? ''), line(own));
-}
-
 /**
  * The card of another task that `answer` names for `own`, the ask the session wrote itself as a turn end
- * stores it. Only when the answer asks that very ask, by its decision's id or in its words (sameAskText: a
- * few words are no evidence): one that names the card for something else it asks says nothing of this one,
- * which would leave him unread. Never a card of its own (org/own-card-asks.ts) nor over a card it waits on
+ * stores it. The session's word is enough: its question and the card's are never compared, nor its words of
+ * now with the ones it wrote. Only an answer that says its ask is another decision than that one (its id line)
+ * names the card for something else. Never a card of its own (org/own-card-asks.ts) nor over a card it waits on
  * already. `unused`: the card is not taken, and the line that tells the session so. Whether the card asks
  * him now is the binding's to say (decision-owner.ts bindDecisionOwnerNow).
  */
@@ -150,7 +141,5 @@ export async function cardForOwnAsk(taskId: string, own: StatusReport, answer: S
     const rows = (await readThreads(at.taskId).catch(() => null))?.threads;
     return !rows || pointsAtCard(at, at.taskId, card, rows) ? {} : unused(`your ask waits on the card ${at.thread}, which you named before.`);
   }
-  const said = readDeclared(answer.ask_id, answer.ask_new);
-  if (!said.isNew && (said.id ? said.id === own.ask_id : await saysTheAsk(answer.ask, own.ask))) return { card };
-  return unused('the ask you named it for could not be told, by its words or its id, to be the one you put up yourself, which is before him now.');
+  return namesAnotherDecision(answer, own) ? unused('your answer says its ask is another decision than the one you put up yourself, which is before him now.') : { card };
 }

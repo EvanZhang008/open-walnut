@@ -94,7 +94,6 @@ const CHOKE_LINES: Array<[file: string, line: RegExp]> = [
   ['src/core/sessions/matter-news.ts', /withoutCredentials\(r\.said\)/],
   // Every excerpt a standing note quotes is cut by `flat`, which applies the rule; the kept ask goes through it.
   ['src/core/sessions/standing-asks.ts', /const flat = \(s: string, n: number\) => withoutCredentials\(s\)/],
-  ['src/core/sessions/standing-asks.ts', /said: flat\(keeps\.ask, SAID_MAX\)/],
   ['src/providers/subagent-runner.ts', /withoutCredentials\(data\.task\)/],
   ['src/web/routes/sessions.ts', /reportSnippet = withoutCredentials\(message\)/],
   ['web/src/hooks/useChat.ts', /body: withoutCredentials\(firstQ\)/],

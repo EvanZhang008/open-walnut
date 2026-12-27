@@ -5,30 +5,21 @@
  * chat, a plain message no ask check reads, and the task's turn-end status then put the same ask on
  * his Needs you, so he was asked twice.
  *
- * Two brakes, each where the judgment can be made:
- * - The turn-end status question lists these requests; the session that wrote them knows what each
- *   asked, and names one in FOR_USER_ASK_SAME (`rq-…`) when its ask is that one. The server then
- *   stores a wait on that node in place of the Needs you (handedReport): the node has it before him.
- * - A deliberate ask (a status set with task_report_set, a decision letter, a card) whose words are
- *   nearly all in such a request's words is refused (refuseHandedAsk, 409 same_ask), with
- *   same_ask_reason for an ask the node said is the task's own to put (no words can tell that).
+ * The turn-end status question lists these requests; the session that wrote them knows what each
+ * asked, and names one in FOR_USER_ASK_SAME (`rq-…`) when its ask is that one. The server then
+ * stores a wait on that node in place of the Needs you (handedReport): the node has it before him.
+ * No write is refused for sharing words with a request.
  */
 import { tasksByIdOf } from './task-tree-index.js';
 import type { Task } from './types.js';
 import type { StatusReport } from './user-status.js';
 import type { SessionRequest } from './session-requests.js';
-import type { AskOutlet, TreeAsk } from './same-ask.js';
 import { withoutCredentials } from './credential-text.js';
 
 /** How far back a request counts: the node is still on it, or told him lately. */
 export const HANDED_ASK_WINDOW_MS = 12 * 60 * 60 * 1000;
 /** At most this many, newest first, in the status question. */
 export const HANDED_ASKS_MAX = 5;
-/** The share of the ask's content words that must be in the request's own words to be the same ask. */
-export const HANDED_ASK_WORD_SHARE = 0.85;
-/** An ask of fewer distinct content words is never matched by words: a few generic words are in any long request. */
-export const HANDED_ASK_MIN_WORDS = 5;
-
 export interface HandedAsk {
   id: string;
   toTaskId: string;
@@ -126,40 +117,3 @@ export function handedReport(report: StatusReport, handed: readonly HandedAsk[])
 
 /** The fields of a needs report that belong to its ask (handedReport drops them). */
 const ASK_FIELD = /^(?:ask|same_as|decision_owner|needs_since|kindless_ask|user_kind)/;
-
-/** Whether nearly every content word of `ask` is in `text` (both by askWords). */
-export function handedWordsCover(ask: string, text: string, words: (s: string) => string[]): boolean {
-  const mine = [...new Set(words(ask))];
-  if (mine.length < HANDED_ASK_MIN_WORDS) return false;
-  const theirs = new Set(words(text));
-  return mine.filter((w) => theirs.has(w)).length / mine.length >= HANDED_ASK_WORD_SHARE;
-}
-
-/** The refusal's words. `apart`: the task that handed it, when the reader is another one that may not be told its words: ids and the call that reads them. */
-export function handedAskMessage(h: HandedAsk, verb: string, apart?: string): string {
-  if (apart) {
-    return `${verb}: the task ${apart} already handed this to the task ${h.toTaskId} to put before the user (request_get {"id":"${h.id}"} reads it). `
-      + 'Each thing is asked of him once: leave it to that node. If yours is another ask, say so in same_ask_reason.';
-  }
-  return `${verb}: you already handed this to [${h.toTaskId}] ${h.toTitle.replace(/\s+/g, ' ').slice(0, 80)} to put before the user (${h.id}, at ${h.at.slice(5, 16).replace('T', ' ')} UTC): "${h.text.replace(/\s+/g, ' ').slice(0, 200)}". `
-    + 'Each thing is asked of him once: wait on that node (report waiting on it) and ask it what came of it (task_send). '
-    + 'If it answered that this is yours to put to him, or yours is another ask, say so in same_ask_reason.';
-}
-
-/**
- * Refuses a deliberate ask (a status, a letter, a card) the writer handed to a node above it, by its
- * words (HANDED_ASK_WORD_SHARE of them in the request's words). Never throws anything but the refusal.
- * `told`: whether the reader may be told a place's words (same-ask-tree.ts toldTo): it can be another task than the writer.
- */
-export async function refuseHandedAsk(taskId: string, text: string, what: AskOutlet, everything: readonly Task[], verb: string, told: (a: Pick<TreeAsk, 'taskId' | 'lists'>) => Promise<boolean>): Promise<void> {
-  if (what === 'choice') return;
-  const handed = await handedAsksOf(taskId, everything);
-  if (!handed.length) return;
-  const { askByIds, askWords, SameAskError } = await import('./same-ask.js');
-  const h = handed.find((x) => handedWordsCover(text, x.text, askWords));
-  if (!h) return;
-  const { log } = await import('../logging/index.js');
-  log.task.info('same-ask: refused, handed to a node above', { taskId, what, request: h.id, toTaskId: h.toTaskId });
-  const may = await told({ taskId, lists: [h.toTaskId] }), named: TreeAsk = { taskId: h.toTaskId, title: h.toTitle, ask: h.text, where: 'status', relation: 'ancestor' };
-  throw new SameAskError(handedAskMessage(h, verb, may ? undefined : taskId), may ? named : askByIds(named));
-}

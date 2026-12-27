@@ -94,28 +94,13 @@ describe('a task that handed its VP a thing to tell the user', () => {
     expect((await getTask(a.id))!.phase).toBe('WAITING')
   })
 
-  it('a status set in other words of the same thing is refused naming the request; its reason sends it', async () => {
+  it('a status set in nearly the words it handed over, naming no request, is written: he is asked it twice at worst', async () => {
     const b = await worker('Shared password import three', 'Vault')
-    const rq = await createSessionRequest({ fromSessionId: b.sid, toSessionId: VP_SID, toTaskId: vp, text: HANDED, fromTaskId: b.id })
+    await createSessionRequest({ fromSessionId: b.sid, toSessionId: VP_SID, toTaskId: vp, text: HANDED, fromTaskId: b.id })
     const ask = 'Lock the iPhone so Mirroring can connect, then tap approve once on the approval card'
     const res = await report(b.id, { state: 'needs', ...MORE, ask, ...KIND }, b.sid)
-    expect(res.status, await res.clone().text()).toBe(409)
-    const body = JSON.stringify(await res.json())
-    expect(body).toContain('same_ask')
-    expect(body).toContain(rq.id)
-    const again = await report(b.id, { state: 'needs', ...MORE, ask, ...KIND, same_ask_reason: 'The VP answered that this one is mine to put to him.' }, b.sid)
-    expect(again.status, await again.clone().text()).toBe(200)
-  })
-
-  it('a report another task writes for a private one is refused by the ids alone, never by what that task handed over', async () => {
-    const b = await worker('Shared password import private', 'Vault')
-    const rq = await createSessionRequest({ fromSessionId: b.sid, toSessionId: VP_SID, toTaskId: vp, text: 'Two steps only he can do: open the seed cabinet with his key, then count the bean packets on the top shelf. Please tell him both.', fromTaskId: b.id })
-    await updateTaskRaw(b.id, { sync_hold: { target: 'local', state: 'private', by: 'user', at: '2026-12-20T00:00:00.000Z' } } as never, { source: 'test' })
-    const other = await worker('Shed inventory', 'Shed')
-    const ask = 'Open the seed cabinet with his key, then count the bean packets on the top shelf'
-    const text = await (await report(b.id, { state: 'needs', ...MORE, ask, ...KIND }, other.sid)).text()
-    for (const id of ['same_ask', rq.id, b.id, vp]) expect(text).toContain(id)
-    for (const word of ['seed cabinet', (await getTask(vp))!.title]) expect(text).not.toContain(word)
+    expect(res.status, await res.clone().text()).toBe(200)
+    expect((await getTask(b.id))!.status_report).toMatchObject({ state: 'needs', ask })
   })
 
   it('same_as naming the request stores the wait; naming no request of its own is refused', async () => {
@@ -126,12 +111,5 @@ describe('a task that handed its VP a thing to tell the user', () => {
     expect((await getTask(c.id))!.status_report!.state).toBe('waiting')
     const bad = await report(c.id, { state: 'needs', ...MORE, ask: 'Unlock step on the phone', ...KIND, same_as: 'rq-0123456789ab' }, c.sid)
     expect(bad.status, await bad.clone().text()).toBe(409)
-  })
-
-  it('another decision goes: words not in what was handed', async () => {
-    const d = await worker('Shared password import five', 'Vault')
-    await createSessionRequest({ fromSessionId: d.sid, toSessionId: VP_SID, toTaskId: vp, text: HANDED, fromTaskId: d.id })
-    const res = await report(d.id, { state: 'needs', ...MORE, ask: 'Pick which vault folder the imported work logins go into', ...KIND }, d.sid)
-    expect(res.status, await res.clone().text()).toBe(200)
   })
 })

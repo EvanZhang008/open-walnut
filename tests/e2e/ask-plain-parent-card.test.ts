@@ -312,18 +312,13 @@ describe('the ask it put up itself (task_report_set) before the parent\'s card a
   const NOT_USED = (threadId: string) => `The card ${threadId} you named was not used`
   it.each([
     ['this turn', '7e4b1013', 'Can I do it?', 'Is this ok?'],
-    ['an earlier turn', '7e4b1014', 'Merge it?', 'Merge it?'],
-  ] as const)('written in %s, too short to be told by its words: it stays on him, and the session is told once why the card was not used', async (turns, no, mine, said) => {
-    const { sub, threadId, endedMs } = await ownAsk(no, turns, { ...REPORT, ask: mine })
+    ['an earlier turn', '7e4b1014', 'Order forty more seed trays for the spring sowing?', OWN_ASK],
+  ] as const)('written in %s, in other words than the turn\'s end says it with: the card it names is taken, no wording is compared', async (turns, no, mine, said) => {
+    const { parent, sub, threadId, endedMs } = await ownAsk(no, turns, { ...REPORT, ask: mine })
     answers(sub, asking(said, threadId))
     expect(await askStatus(sub.id, sub.sid, endedMs)).toBe(true)
-    await asksHimItself(sub, mine)
-    expect(await nextNote(sub.sid)).toContain(NOT_USED(threadId))
-    // The same ask and the same card at the next turn's end: it knows.
-    unrideLine(sub.sid, `same-as:${sub.id}`)
-    answers(sub, asking(said, threadId))
-    expect(await askStatus(sub.id, sub.sid, endedMs + 30_000)).toBe(true)
-    await asksHimItself(sub, mine)
+    await waitsOnCard(sub, parent, threadId)
+    expect((await getTask(sub.id)).status_report?.ask).toBe(mine)
     expect(await nextNote(sub.sid)).not.toContain(NOT_USED(threadId))
   })
 
@@ -353,18 +348,6 @@ describe('the ask it put up itself (task_report_set) before the parent\'s card a
     expect(await askStatus(sub.id, sub.sid, endedMs + 60_000)).toBe(true)
     await waitsOnCard(sub, parent, threadId)
     expect(await nextNote(sub.sid)).toContain(`${NOT_USED(other)}: your ask waits on the card ${threadId}`)
-  })
-
-  it.each(TURNS)('written in %s, about something else than what the turn\'s end names the card for: it stays on him', async (turns) => {
-    const OTHER = 'Order forty more seed trays for the spring sowing, or reuse the cracked ones?'
-    const { sub, threadId, endedMs } = await ownAsk(turns === 'this turn' ? '7e4b1005' : '7e4b1006', turns,
-      { state: 'needs', ask: OTHER, ask_more: 'Half of the trays are cracked. I recommend forty new ones: the old ones leak on the shelf.', user_kind: 'spending', user_kind_why: 'It buys trays' })
-    answers(sub, asking(OWN_ASK, threadId))
-    expect(await askStatus(sub.id, sub.sid, endedMs)).toBe(true)
-    await asksHimItself(sub, OTHER)
-    const note = await nextNote(sub.sid)
-    expect(note).not.toContain(WAITS)
-    expect(note).toContain(NOT_USED(threadId))
   })
 
   it.each(TURNS)('written in %s, and the card it names asks him no more: its ask stays on him, and it is told why', async (turns) => {

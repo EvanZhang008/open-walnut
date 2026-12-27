@@ -204,11 +204,8 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
     expect((await threads()).filter((t) => t.state === 'needs').map((t) => t.id).sort()).toEqual([U, made.id].sort())
     for (const what of ['letter', 'choice'] as const) {
       await expect(refuseSameAsk(id, 'Which lock for the gate?', what)).resolves.toBeUndefined()
-      // The words he just answered are not sent him again: the task is told where his answer is.
-      const again = await refuseSameAsk(id, OTHER, what).catch((e: Any) => e)
-      expect(again?.code).toBe('same_ask')
-      for (const says of [place.id, 'already answered', 'thread_get', 'same_ask_reason']) expect(again.message).toContain(says)
-      await expect(refuseSameAsk(id, OTHER, what, { same_ask_reason: 'this grit is for the drive' })).resolves.toBeUndefined()
+      // Nor is it turned away in the very words he answered: only an id says it is that decision (ask-repeat.ts).
+      await expect(refuseSameAsk(id, OTHER, what)).resolves.toBeUndefined()
     }
   })
 

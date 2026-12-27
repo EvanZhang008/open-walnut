@@ -6,7 +6,7 @@
  *
  * Every task of a fixture org that has one task of each relation (a subtask, a grandchild, siblings
  * under one task, top-level siblings in one project, cousins across a VP's two projects, a lead's own
- * subtask, Inbox tasks, a project no lead leads) asks the user the same question. The real statusOf
+ * subtask, Inbox tasks, a project no lead leads) asks the user one decision, under one decision id. The real statusOf
  * runs pass after pass, as the sync does, until nothing moves. Then no two tasks that are related
  * (one above the other, or teammates) both show it, and every task that does not show it waits on
  * one that does. A new kind of team key in teamKeysOf fails until this fixture covers it.
@@ -30,7 +30,7 @@ function task(id: string, extra: Partial<Task> = {}): Task {
   return {
     id, title: `Task ${id}`, phase: asks ? 'NEED_ACTION' : 'IN_PROGRESS', project: 'Garden', status: 'todo',
     created_at: `2026-11-0${1 + (n % 3)}T00:00:${String(n).padStart(2, '0')}.000Z`, phase_changed_at: T0,
-    ...(asks ? { session_id: `sid-${id}`, status_report: { state: 'needs', ask: ASK, ask_own: { kind: 'user_own', why: 'He decides the design' }, at: '2026-11-04T09:30:00.000Z', rule: 2 } } : {}),
+    ...(asks ? { session_id: `sid-${id}`, status_report: { state: 'needs', ask: ASK, ask_id: 'ask-rollout1', ask_own: { kind: 'user_own', why: 'He decides the design' }, at: '2026-11-04T09:30:00.000Z', rule: 2 } } : {}),
     ...extra,
   } as Task
 }
@@ -116,10 +116,16 @@ function lineal(a: Task, b: Task, byId: Map<string, Task>): boolean {
 }
 
 describe('one decision shows once across a team', () => {
-  it('exact duplicate asks never create two Needs you items even when every task declares different', () => {
+  it('asks of one decision id never create two Needs you items even when every task declares different', () => {
     const start = ORG.map((t) => t.status_report ? { ...t, status_report: { ...t.status_report, ask_distinct: true as const } } : t);
     checkOnce(settle(start));
   });
+  it('the same words under ids of their own, or with none, are decisions of their own: every task shows its ask', () => {
+    for (const id of [(t: Task) => `ask-${t.id}`, () => undefined]) {
+      const start = ORG.map((t) => t.status_report ? { ...t, status_report: { ...t.status_report, ask_id: id(t) } } as Task : t)
+      expect(settle(start).filter((t) => t.status_report && t.user_status?.state !== 'needs').map((t) => t.id)).toEqual([])
+    }
+  })
   it('a shared decision id folds reworded asks but does not fold a different id and target', () => {
     const vp = task('stable-vp', { org_role: 'lead' });
     const a = task('stable-old', { created_at: '2026-11-01T00:00:00Z' });
@@ -220,8 +226,9 @@ describe('an ask a lead, VP or Main answered for the user', () => {
     const team = after.filter((t) => ['top', 'kid', 'grand', 'kid2', 'side', 'orchard', 'orchard-kid', 'vp-worker'].includes(t.id))
     expect(team.filter((t) => t.user_status?.state === 'needs').map((t) => t.id), 'an answered ask came back elsewhere in its team').toEqual([])
     expect(after.find((t) => t.id === holder.id)!.user_status).toMatchObject({ state: 'waiting', answeredFor: { by: 'main' } })
-    // A teammate that asks it only now reads it answered there, never a new Needs you.
-    const late = settle([...after, task('late', { project: 'Orchard', created_at: '2026-10-01T00:00:00.000Z' })])
+    // A teammate that asks it only now and says whose ask it is reads it answered there, never a new Needs you.
+    const asks = task('late', { project: 'Orchard', created_at: '2026-10-01T00:00:00.000Z' })
+    const late = settle([...after, { ...asks, status_report: { ...asks.status_report!, same_as: holder.id } }])
     expect(late.find((t) => t.id === 'late')!.user_status).toMatchObject({ state: 'waiting', sameAsk: { id: holder.id, answered: true } })
   })
 })

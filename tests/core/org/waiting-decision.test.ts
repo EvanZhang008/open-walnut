@@ -13,7 +13,6 @@ vi.mock('../../../src/constants.js', () => createMockConstants('walnut-waiting-d
 
 import { WALNUT_HOME } from '../../../src/constants.js'
 import { updateConfig } from '../../../src/core/config-manager.js'
-import { openOn } from '../../../src/core/ask-open.js'
 import { resolveDecisionOwner } from '../../../src/core/decision-owner.js'
 import { cardAnswerFit } from '../../../src/core/org/card-answer-thread.js'
 import { threadDecisionsOf } from '../../../src/core/org/card-decision.js'
@@ -66,7 +65,6 @@ const READERS: Record<string, (t: OrgThread) => string | null | undefined> = {
   'the Needs you of its task': (t) => taskThreadNeeds({ state: 'waiting' } as never, { threads: threadCounts([t], Date.parse(at(40))) } as never).ask,
   'a task that waits on the same decision': (t) => pointedAt(t)?.ask,
   'the key a new pointer keeps': (t) => (pointerTo(cardAsk(owner, t)).askKey === askKey(Q) ? Q : 'another'),
-  'a decision that waits anywhere in the org': (t) => openOn(NODE, [t])[0]?.ask,
   'a mark a standing pass follows': (t) => askedNowOf(t).now,
   'what holds a task\'s close': (t) => threadItemText(t),
   'a phone push': (t) => threadPushContent(t, owner).body,
@@ -87,7 +85,6 @@ describe('a card that keeps a decision under a later answer', () => {
   it('its choices, id, words and time go with it', () => {
     expect(waitingDecision(card())).toMatchObject({ id: 'ask-pump01', at: at(10), words: WORDS, kept: true, options: PICKS.map((label) => ({ label })) })
     expect(cardAsk(owner, card())).toMatchObject({ card: ID, since: at(10), decision: { id: 'ask-pump01' } })
-    expect(openOn(NODE, [card()])[0]).toMatchObject({ at: at(10) })
     expect(askedNowOf(card())).toMatchObject({ id: 'ask-pump01', now: Q })
   })
 
@@ -142,7 +139,6 @@ describe('a decision that is over', () => {
     expect(asksDecision(over())).toBe(false)
     expect(waitingDecision(over())).toBeUndefined()
     expect(threadCounts([over()], Date.parse(at(40))).ask).toBeUndefined()
-    expect(openOn(NODE, [over()])).toEqual([])
     expect(threadRead(over())).not.toHaveProperty('ask')
     expect(threadRead(over())).not.toHaveProperty('ask_replied')
     expect(threadRow(over())).not.toHaveProperty('ask')

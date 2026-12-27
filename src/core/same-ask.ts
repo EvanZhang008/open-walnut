@@ -3,24 +3,25 @@
  * sat in Needs you asking the user whether to create three alpha test accounts, and Main had the VP
  * merge them by hand; the user, 11-01: "why need me").
  *
- * When two tasks of one team ask the user the same thing, the user sees it once. A task and a task
+ * When two tasks of one team ask the user the same decision, the user sees it once. A task and a task
  * above or below it: from the task closest to the work (the deepest). Two tasks side by side under
  * one lead or VP (siblings, cousins; 2026-11-04, a VP's reflection again: a lead and the review task
  * beside it asked the same design decision with opposite picks): from the one that asked first. Two
  * halves:
- *  - the shown status (user-status-sync.ts statusOf): an ancestor whose own ask is the same as one
+ *  - the shown status (user-status-sync.ts statusOf): an ancestor whose own ask is the same decision as one
  *    its subtree carries up (rollUpAsks) reads Waiting on that subtask (`sameAsk` on its status), so
  *    every surface reading `user_status` (Home's Needs you rows, the Org Task view, a VP's or Main's
  *    rolled asks, the Brief, the phone) lists it once; answering the subtask settles both while the
  *    ancestor holds the same report, and its next status question says where the answer went;
- *  - the writes (same-ask-tree.ts): a report line, or a decision letter put on the user
- *    while a task in the same tree already holds the ask is refused (409 `same_ask`) with that ask
- *    and its task named; the turn-end status question lists the tree's open asks, so a session
+ *  - the turn-end status question (same-ask-tree.ts) lists the tree's open asks, so a session
  *    reads that its subtask already asked and says FOR_USER_ASK_SAME instead of asking again.
  *
- * Sameness is deterministic and cheap, and strict: the same content words in the same order (at
- * least three; askWords). A session's own word (FOR_USER_ASK_SAME: <id> | different) wins over the
- * text test and covers the same decision in other words; no model judges it. Only a session's
+ * Two tasks' asks are one decision only when both hold the same decision id, or when a session says so
+ * itself (FOR_USER_ASK_SAME: <id>, `same_as`). Their words are never compared, by code or by a model: equal
+ * words of two tasks are often two decisions ("Merge it now?"), and a question hidden or refused for them is
+ * one he never sees (2026-12-27). With no id and no word, he sees both. The word readings below
+ * (askWords, sameAskText, sameAskReworded) are for ONE task's own ask over time, and for which question
+ * a message of his answers. Only a session's
  * own question and a Board choice fold; the fold outlives the deeper ask only while that task still
  * holds it, or on evidence the user answered it there (a person's message to it after the fold).
  * Pure functions here; the tree reads are in same-ask-tree.ts.
@@ -93,10 +94,10 @@ export function askKey(text: string | undefined | null): string {
 }
 
 /**
- * Whether two asks ask the user the same thing, by their words alone: the same content words in the
+ * Whether two texts of ONE task ask the user the same thing, by their words alone: the same content words in the
  * same order, at least SAME_ASK_MIN_WORDS of them. Deliberately strict (2026-11-04 review: a looser
- * similarity folded "staging" under "production"): a fold hides an ask, a miss only shows it twice,
- * and the sessions' own word (FOR_USER_ASK_SAME) covers the same decision in other words.
+ * similarity took "staging" for "production"). Never for the asks of two tasks: those are one decision by
+ * its id or by a session's own word alone (foldSameAsk).
  */
 export function sameAskText(a: string | undefined | null, b: string | undefined | null): boolean {
   const wa = askWords(a);
@@ -429,22 +430,21 @@ export function foldSameAsk(selfId: string, derived: UserStatus, asks: readonly 
   const named = pointer && !ctx.decisionOwner ? undefined : own?.same_as;
   const draftContext = { more: derived.askForm?.more, kind: derived.askForm?.kind, options: derived.askForm?.options };
   const draftStillLocal = (ask: string): boolean => !isLocalDraftAsk(ask) || localDraftContext(derived.ask!, draftContext);
+  const sameId = (a: RolledAsk): boolean => !!derived.decision?.id && derived.decision.id === a.decision?.id;
   const same = (a: RolledAsk): boolean => {
     if (!draftStillLocal(a.ask) || ctx.isHold?.(a.id, a.ask)) return false;
     const theirs = ctx.declared?.(a.id);
     if (theirs?.decision_owner?.taskId === selfId) return false;
     // Hard identity cannot be waived by a model's generic "different" label.
-    if ((derived.decision?.id && derived.decision.id === a.decision?.id)
-      || sameAskText(derived.ask, a.ask)) return true;
+    if (sameId(a)) return true;
     if (theirs?.ask_distinct) return false;
     if ((a as RelativeAsk).matter && !own?.ask_distinct) return true;
-    return named === a.id || theirs?.same_as === selfId || sameAskText(derived.ask, a.ask);
+    return named === a.id || theirs?.same_as === selfId;
   };
   const pick = (): { hit: RolledAsk; team?: true } | undefined => {
     if (ctx.decisionOwner) return { hit: ctx.decisionOwner, team: true };
-    // "Different" protects genuinely different decisions, not duplicate stable ids or exact asks.
-    const hardSame = (a: RolledAsk): boolean => !!(derived.decision?.id && derived.decision.id === a.decision?.id) || sameAskText(derived.ask, a.ask);
-    if (own?.ask_distinct && !asks.some(hardSame) && !(ctx.relatives ?? []).some(hardSame)) return undefined;
+    // "Different" protects genuinely different decisions, not one under one id.
+    if (own?.ask_distinct && !asks.some(sameId) && !(ctx.relatives ?? []).some(sameId)) return undefined;
     // Below it first: the deepest task shows it.
     const below = asks.find(same);
     if (below) return { hit: below };
@@ -608,9 +608,9 @@ export const ASKS_ANSWERED_MAX = 8;
  *  in the task (SessionRecord.humanInputAt), which lifts a withdrawal made before it. */
 export interface AnswerDecision {
   id?: string; key?: string; said?: boolean; personAt?: string;
+  /** The id the writer itself wrote on this ask, also when it is another card's decision (the report then gets an id of its own). */
+  names?: string;
   more?: string; kind?: string; options?: readonly unknown[];
-  /** The question and the choices of the card that asks, as it will read; only the lookup of what he answered reads them (ask-repeat.ts). */
-  card?: { ask?: string | null; options?: readonly string[] };
 }
 
 /** The one local-only boundary for answers and folds, including the ask's hidden details. */
@@ -784,21 +784,12 @@ export interface TreeAsk {
   matter?: string;
 }
 
-/** The first open ask in the tree that asks what `text` asks (or one about the same matter), or null. */
-export function findSameAsk(text: string, asks: readonly TreeAsk[]): TreeAsk | null {
-  return asks.find((a) => sameAskText(text, a.ask)) ?? asks.find((a) => !!a.matter) ?? null;
-}
-
 /** The reason given for asking again anyway (one line), or ''. */
 export function sameAskReasonOf(input: { same_ask_reason?: unknown; sameAskReason?: unknown } | null | undefined): string {
   const raw = input?.same_ask_reason ?? input?.sameAskReason;
   const reason = typeof raw === 'string' ? raw.replace(/\s+/g, ' ').trim() : '';
   return reason.length >= SAME_ASK_REASON_MIN ? reason : '';
 }
-
-const RELATION_WORDS: Record<TreeAsk['relation'], string> = {
-  ancestor: 'a task above this one', descendant: 'a subtask of this one', team: 'a task in this team', elsewhere: 'another task',
-};
 
 /** `ask` for a reader that may not be told its words (sessions/card-end.ts mayBeToldIn): its ids alone. A refusal then gives the call that reads it. Pure. */
 export function askByIds(ask: TreeAsk): TreeAsk {
@@ -826,21 +817,10 @@ export function answeredAskMessage(answer: AskAnswer, what: AskOutlet, apart?: s
     + `Act on that answer. If it leaves a different decision open, ask that one in its own words, or pass same_ask_reason: one line (at least ${SAME_ASK_REASON_MIN} characters) saying why it is not answered.`;
 }
 
-/** The refusal's words for a decision letter that asks again what the task's own Needs you asks. `answeredOn`: the card he answered it on, not read yet. `ownAsk` '': a choice's reader may not be told it. */
-export function ownAskMessage(ownAsk: string, what: AskOutlet, taskId?: string, answeredOn?: string): string {
-  const asks = (call: string): string => wordsOr(ownAsk, call);
-  if (answeredOn) {
-    return `${outletVerb(what)}: the user already answered this on the card ${answeredOn}${ownAsk ? asks('') : ''}. `
-      + `Read his answer there first (thread_get {"id":"${answeredOn}","task":"${taskId}"}) and act on it. `
-      + `If it really is a separate decision, pass same_ask_reason: one line (at least ${SAME_ASK_REASON_MIN} characters) saying why.`;
-  }
-  if (what === 'choice') {
-    return `${outletVerb(what)}: the task it is about already asks the user this on his Needs you${asks(`task_get {"id":"${taskId}"}`)}. `
-      + 'Leave the choice off the Board and name that task there instead (<walnut-task>); its answer reaches you through that task. '
-      + `If it really is a separate decision, pass same_ask_reason: one line (at least ${SAME_ASK_REASON_MIN} characters) saying why.`;
-  }
-  return `${outletVerb(what)}: your own status already asks the user this on his Needs you${asks('')}. `
-    + 'One task asks the user one thing, in one place: a letter would put the same decision before him twice. '
+/** The refusal's words for a decision letter from a task whose own status asks the user already. */
+export function ownAskMessage(ownAsk: string): string {
+  return `${outletVerb('letter')}: your own status already asks the user on his Needs you${wordsOr(ownAsk, 'task_get')}. `
+    + 'One task asks the user one thing, in one place: a letter would put a second one before him. '
     + 'If the letter says it better (a new fact, a button), put that in your status ask instead (task_report_set, or your turn-end report). '
     + `If it really is a separate decision he must also make, pass same_ask_reason: one line (at least ${SAME_ASK_REASON_MIN} characters) saying why.`;
 }
@@ -853,26 +833,12 @@ export function outletVerb(what: AskOutlet): string {
   return what === 'letter' ? 'Not sent' : what === 'choice' ? 'Choice not added' : 'Not put on the user';
 }
 
-/** The refusal's words: which ask, where, and what to do instead. One without its words (askByIds) is named by its ids and the call that reads it. */
-export function sameAskMessage(hit: TreeAsk, what: AskOutlet): string {
-  const where = hit.where === 'letter' ? `in its open decision letter ${hit.letterId}`
-    : hit.where === 'thread' ? `on its card ${hit.ask ? `"${(hit.threadTitle ?? '').replace(/\s+/g, ' ').slice(0, 100)}" ` : ''}(thread ${hit.threadId}) of its Threads`
-    : 'in its status (Needs you)';
-  const verb = outletVerb(what);
-  const who = taskNamed(hit.title, hit.taskId);
-  const asks = wordsOr(hit.ask, readsPlace(hit));
-  if (hit.matter) {
-    return `${verb}: ${who}, in another team, already asks the user about ${matterWords(hit.matter)} ${where}${asks}. `
-      + 'One matter is asked of the user in one place. Do not ask it again: tell that task what you know or want (task_send), and its ask carries it; the user\'s answer reaches you through it. '
-      + `If yours is a separate decision the user must also make, pass same_ask_reason: one line (at least ${SAME_ASK_REASON_MIN} characters) saying why.`;
-  }
-  const instead = (hit.where === 'thread' || hit.signIn)
-    ? `Do not ask it again: the user answers it on that ${hit.signIn ? 'letter' : 'card'}. Point your status at it (task_report_set, needs, same_as "${hit.signIn ? hit.letterId : hit.threadId}") and you are told his answer.`
-    : what === 'choice'
-      ? 'Leave the choice off the Board and name that task there instead (<walnut-task>); its answer reaches you through that task.'
-    : 'Do not ask it again: the user answers it there, and that task carries the answer (task_send it if you need the answer too).';
-  return `${verb}: ${RELATION_WORDS[hit.relation]}, ${who}, already asks the user this ${where}${asks}. `
-    + `The user sees one decision once. ${instead} If it really is a different decision, write it so, or pass same_ask_reason: one line (at least ${SAME_ASK_REASON_MIN} characters) saying why it is not the same.`;
+/** The refusal's words for an ask about a matter (a ticket, an issue) another team asks him about already. One without its words (askByIds) is named by its ids and the call that reads it. */
+export function sameMatterMessage(hit: TreeAsk & { matter: string }, what: AskOutlet): string {
+  const where = hit.where === 'letter' ? `in its open decision letter ${hit.letterId}` : 'in its status (Needs you)';
+  return `${outletVerb(what)}: ${taskNamed(hit.title, hit.taskId)}, in another team, already asks the user about ${matterWords(hit.matter)} ${where}${wordsOr(hit.ask, readsPlace(hit))}. `
+    + 'One matter is asked of the user in one place. Do not ask it again: tell that task what you know or want (task_send), and its ask carries it; the user\'s answer reaches you through it. '
+    + `If yours is a separate decision the user must also make, pass same_ask_reason: one line (at least ${SAME_ASK_REASON_MIN} characters) saying why.`;
 }
 
 export class SameAskError extends Error {

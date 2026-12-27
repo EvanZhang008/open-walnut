@@ -6,11 +6,11 @@
  *     choice), and refuseSameAsk calls refuseRepeat after its own checks;
  *  2. every member of AskOutlet (same-ask.ts) is one of those doors;
  *  3. every writer of a task's status_report is an op door, the turn-end store (which asks the session
- *     once more before it stores a new ask he answered: askAgainIfRepeat), or listed with why it puts
+ *     once more before it stores an ask that names a decision he answered: askAgainIfRepeat), or listed with why it puts
  *     no new ask on him;
- *  4. the card door (a card opened in needs, moved there, or put up by a card line) is no caller of
- *     refuseSameAsk: a card is refused for one case alone, a decision he answered asked again word for word
- *     (refuseAnsweredOnCard), since a decision turned away can cost him the question and one shown twice a look;
+ *  4. the card door (a card opened in needs, moved there, or put up by a card line) reads none of it: a
+ *     card names no decision of another card, and its words are never compared, since a decision turned away can
+ *     cost him the question and one shown twice a look;
  *  5. the lookup runs the privacy rule on its inputs before any text is built, and only the op doors
  *     and the turn-end store call it.
  */
@@ -84,12 +84,12 @@ describe('every door that asks him a decision reads what he answered', () => {
     const src = code('src/core/ask-repeat.ts')
     // The one read of the answers filters them (answersFor: privacyAllows, which tells a writer under the private mark nothing of another's).
     const lookup = src.slice(src.indexOf('async function lookup('), src.indexOf('export async function refuseRepeat('))
-    expect(lookup).toMatch(/answersFor\(writer, found\.filter\([^\n]*\), byId, projects, opts\.reader\)/)
+    expect(lookup).toMatch(/answersFor\(writer, await hisAnswersNow\(everything\), byId, await getStoreProjects\(\), opts\.reader\)/)
     expect(src.slice(src.indexOf('export function answersFor('), src.indexOf('export function repeatLine('))).toMatch(/privacyAllows\(writer, a, byId, projects\)/)
     expect(src.slice(src.indexOf('export function privacyAllows('), src.indexOf('export function answersFor('))).toMatch(/\{\s*if \(keptFromProviders\(writer, projects\)\) return false;/)
-    // Every reader of answers (the levels, the line) reads the filtered ones only.
+    // Every reader of answers (the id, the line) reads the filtered ones only.
     expect(src.match(/\banswersOn\(/g)?.length, 'answersOn is called by the lookup only').toBe(2)
-    expect(src, 'the word levels read the filtered answers, less the open ones the writer asked first').toMatch(/const answers = read\.answers\.filter\([^\n]*\n(?:[^\n]*\n){0,3}[^\n]*repeatIn\(a, answers, /)
+    expect(src, 'the id is read against the filtered answers').toMatch(/answerNamed\(named, read\.answers, /)
   })
 
   it('the turn-end store asks once more before it stores the answer, and only it does', () => {
@@ -98,28 +98,15 @@ describe('every door that asks him a decision reads what he answered', () => {
     // An answer given while a turn runs is told so, and one not to be stored is not stored.
     expect(src).toMatch(/askAgainIfRepeat\(\{[\s\S]*midTurn: askedMidTurn[\s\S]*if \(!again\) return false[\s\S]*applyStatusAnswer\(/)
     // A session that left the ask out hears where he answered in its conversation (a side question never enters it).
-    expect(code('src/core/ask-repeat.ts')).toMatch(/const tells = !stillAsks && !opts\.inConversation && !\(await heardBefore\(opts\.taskId, found\.answer\)\);[\s\S]*await tellAnswered\(/)
+    expect(code('src/core/ask-repeat.ts')).toMatch(/const tells = !opts\.inConversation && !\(await heardBefore\(opts\.taskId, answer\)\);[\s\S]*await tellAnswered\(/)
     expect(src).toMatch(/afterStore = again\.after[\s\S]*applyStatusAnswer\([\s\S]*if \(stored\) await afterStore\?\.\(\)/)
     expect(filesWith(/\baskAgainIfRepeat\(/).filter((f) => f !== 'src/core/ask-repeat.ts')).toEqual([TURN_END])
-    expect(filesWith(/\brepeatOf\(/)).toEqual(['src/core/ask-repeat.ts'])
+    expect(filesWith(/\bansweredAlready\(/)).toEqual(['src/core/ask-repeat.ts'])
   })
 
-  it('the card door reads what he answered at each way a card is put before him, and nothing but that', () => {
-    expect(filesWith(/\brefuseAnsweredOnCard\(/).filter((f) => f !== 'src/core/ask-repeat.ts')).toEqual(['src/core/org/threads-store.ts'])
+  it('the card door turns no card away for what he answered or is asked', () => {
     const store = code('src/core/org/threads-store.ts')
-    // Right after the other refusal of a card about his answers, on the card as the write leaves it.
-    expect(store.match(/refuseOverHisReply\(taskId, by, dry, (?:opts|door)\.answers\);\n[^\n]*refuseAnsweredOnCard\(taskId, dry, by(?:, input)?\);/g)).toHaveLength(2)
-    // And where a card already waiting on him has its question or choices changed: that asks him another thing.
-    expect(store).toMatch(/\} else if \(cur && patchRewordsAsk\(cur, rest\)\) \{\n[^\n]*\n(?:\s*\/\/[^\n]*\n)*\s*await \(await import\('\.\.\/ask-repeat\.js'\)\)\.refuseAnsweredOnCard\(taskId, dry, by, \{\}, cur\);/)
-    expect(store.match(/refuseAnsweredOnCard\(/g)).toHaveLength(3)
-    // Only what he answered (`standing`: never an open ask, never the model), only for certain; the user's own writes never.
-    const src = code('src/core/ask-repeat.ts')
-    const door = src.slice(src.indexOf('export async function refuseAnsweredOnCard('), src.indexOf('async function refuseAfterEnd('))
-    expect(door).toMatch(/if \(by === 'human' \|\| sameAskReasonOf\(input\)\) return;/)
-    expect(door).toMatch(/if \(waiting && sameDecisionExactly\(threadWords\(waiting\), asks\)\) return;/)
-    expect(door).toMatch(/repeatOf\(taskId, \{[^\n]*certain: true \}, \{ standing: true, reader: readerId \}\)/)
-    // A held reply's line is tried before its turn's end, which nobody is told of: that try spends nothing.
-    expect(code('src/core/org/reply-held-decision.ts')).toMatch(/catch \(err\) \{[\s\S]*?refusalUnread\(err\);/)
+    expect(store).not.toMatch(/ask-repeat|refuseSameAsk|SameAskError/)
   })
 
   it('only refuseSameAsk calls refuseRepeat', () => {

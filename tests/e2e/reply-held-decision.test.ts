@@ -209,44 +209,6 @@ describe('a held reply\'s decision', () => {
     await stored(id)
   }, 90_000)
 
-  // asks_once_across_org (src/core/ask-repeat.ts refuseAnsweredOnCard): the early try of a held line tells nobody, so it is not the one refusal.
-  it('a decision he answered on another card is refused at the turn\'s end, not used up by the early try; in the next turn it goes through', async () => {
-    await setTag(true, { asks_once_across_org: true })
-    const BULBS = 'Which morning do we lay the bulb path?'
-    const lays = async (id: string, more = '') => {
-      await say('When do we lay it?', id)
-      const rows = await cliTakesAndAnswers()
-      const reply = `${WORDS}\n\n${line(id, BULBS)}${more}`
-      await streamMessage(reply)
-      return { rows, reply, stop: await stopHook(reply) }
-    }
-    const first = await matter('Is the bulb path gravel here?', 'The bulb path')
-    const asked = await lays(first)
-    await ends(asked.rows, asked.reply)
-    await stored(first)
-    await say('1 November', first)
-    await answeredWith(first, '1 November')
-    const done = `Laid on 1 November.\n\n<walnut-card thread="${first}" state="answered" latest="Laid"/>`
-    const next = await cliTakesAndAnswers()
-    await streamMessage(done)
-    await stopHook(done)
-    await ends(next, done)
-
-    const id = await matter('Is the edging for the beds here?', 'Edging for the beds')
-    const held = await lays(id, `\n${BROKEN(id)}`)
-    expect(held.stop.decision, held.stop.reason).toBe('block')
-    expect(await cardsWritten(flow.sid)).toBe(true)
-    expect((await thread(id)).state, 'the early try').not.toBe('needs')
-    await streamMessage('Nothing else is open.')
-    await ends(held.rows, 'Nothing else is open.')
-    expect((await thread(id)).state, 'the turn\'s end').not.toBe('needs')
-
-    const again = await lays(id)
-    await ends(again.rows, again.reply)
-    await stored(id)
-    await setTag(true, { asks_once_across_org: false })
-  }, 90_000)
-
   it('he answers it and the same turn asks another decision: a new one is asked on its own card', async () => {
     const id = await matter('Are the fritillary bulbs here?', 'The fritillary order')
     const { rows } = await decides(id, `\n${BROKEN(id)}`)

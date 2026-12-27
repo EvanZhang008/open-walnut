@@ -423,10 +423,8 @@ describe('the task above and the task below', () => {
     await passed()
     expect(await notesOn(tw, twin)).toHaveLength(1)
     expect([await waits(said, on), await waits(tw, twin), await waits(said, beside)]).toEqual([false, false, false])
-    // His words are his answer now: the task that said so is told it when it asks the decision again, as after a pick.
-    const again = await reportAsks(said, D, { ask_id: await decisionOf(said, on) })
-    expect(again.status, again.text.slice(0, 300)).toBe(409)
-    expect(JSON.parse(again.text).error.message).toContain(`he wrote "${words}"`)
+    // Asked again on another card, in the very words: a card names no decision, so it goes to him (ask-repeat.ts).
+    went(await reportAsks(said, D, { ask_id: await decisionOf(said, on) }))
   })
 
   it('one sentence under two decisions of a card: the agent\'s word for one of them ends that one elsewhere, and the other keeps asking', async () => {
@@ -545,8 +543,7 @@ describe('the task above and the task below', () => {
     const below = await asking(wall, 'Thermometer', D)
     await says(wall, below, D.picks[0]!)
     const above = await plainCard(shed, 'Walls')
-    // A card asked in words he answered elsewhere may be sent back once: whether it is, is no matter here.
-    if ((await cardAsks(shed, above, D)).status === 409) went(await cardAsks(shed, above, D))
+    went(await cardAsks(shed, above, D))
     await oneDecision([wall, below], [shed, above])
     await passed()
     expect(await waits(shed, above)).toBe(true)
@@ -581,9 +578,9 @@ describe('the task above and the task below', () => {
 })
 
 describe('a pick with a condition under it', () => {
-  it('is told whole: in the note, on the card, and in the refusal of a task that asks the same', async () => {
+  it('is told whole: in the note, on the card, and in what any other task is told of his answer', async () => {
     const D: Decision = { ask: 'Is the old fence taken down now?', picks: ['Yes', 'No'] }
-    const shed = await node('Shed'), hedge = await node('Hedge', shed.id), post = await node('Post', shed.id)
+    const shed = await node('Shed'), hedge = await node('Hedge', shed.id)
     const above = await asking(shed, 'The fence', D), below = await asking(hedge, 'The hedge', D)
     await oneDecision([hedge, below], [shed, above])
     await says(hedge, below, 'Yes\n\nbut only after the hedge is cut')
@@ -593,7 +590,7 @@ describe('a pick with a condition under it', () => {
     expect(r.voidWhy).toBe(`You answered this on "The hedge" of "${hedge.title}": Yes but only after the hedge is cut.`)
     const note = await vi.waitFor(async () => { const [m] = await notesOn(shed, above); expect(m).toBeDefined(); return m! }, SOON)
     expect(note).toContain('He chose: "Yes but only after the hedge is cut". Act on it and do not ask him again.')
-    // Whichever of the two cards a refusal names, the one he wrote on or the one that ended by it.
+    // Whichever of the two cards is named, the one he wrote on or the one that ended by it (his-answers.ts hisChoice, the one reader).
     for (const [w, id] of [[shed, above], [hedge, below]] as const) expect(answeredAsksOn(await stored(w, id)).map(hisChoice).map((x) => x.replace(/\s+/g, ' '))).toEqual(['Yes but only after the hedge is cut'])
     const again = await reportAsks(post, D, { ask_id: await decisionOf(hedge, below) })
     expect(again.status, again.text).toBe(409)

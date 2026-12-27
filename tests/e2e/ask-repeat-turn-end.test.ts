@@ -1,20 +1,20 @@
 /**
- * A decision he answered, asked again at a turn's end (src/core/ask-repeat.ts askAgainIfRepeat,
+ * A decision he answered, named again by its id at a turn's end (src/core/ask-repeat.ts askAgainIfRepeat,
  * wired in src/core/sessions/status-question.ts; experiment asks_once_across_org). A status answer
- * cannot be refused, so a NEW ask that repeats a decision he answered on a card of another team is
+ * cannot be refused, so an ask that names, by its id, a decision he answered on a card of another team is
  * not stored at once: the session is asked the status lines once more with where he answered, the
  * question that card asked and what he chose. Its second answer is kept as it is.
  *
  *   Orchard lead -> Pump task (its card asks; he presses "Wait for the timer" from the lead's view)
- *   Allotment lead -> a task whose turn ends asking the same; the Meadow lead (an org node) asking it in its chat
+ *   Allotment lead -> a task whose turn ends naming it; the Meadow lead (an org node) naming it in its chat
  *
- * Held here on a real server: the second question's words; no ask stored when the session leaves it
+ * Held here on a real server: an ask in that card's very words with no id is stored, asked about no more and
+ * told nothing; the second question's words; no ask stored when the session leaves it
  * out, and the session told in its conversation where he answered (a Walnut note to a live session,
  * a line on the next message of one with no CLI); the same ask stored and never asked about again
  * when the session keeps it, at an op door either; the first answer kept when the second does not
- * parse or asks something else; an ask the task already showed when he answered elsewhere; alike
- * words; an answer given while a turn runs not stored; a private task, another decision and the
- * switch off asked once.
+ * parse; an answer given while a turn runs not stored; told once across restarts; a private task
+ * and the switch off asked once.
  *
  * What's real: server, task store, threads store, the status question. Mocked: constants and the
  * Claude CLI (a fake session answers the status question). Invented garden data.
@@ -47,9 +47,7 @@ import { pendingRiding } from '../../src/core/sessions/status-riding.js'
 const ASK = 'Restart the greenhouse pump now, or wait for the timer to restart it tonight?'
 const CHOSE = 'Wait for the timer'
 const MORE = 'The pump stalled at noon and the seedlings are dry. The timer restarts it at nine tonight; a restart now loses the morning log. I recommend waiting for the timer.'
-const ALIKE = 'Should I restart the greenhouse pump now, or wait for the timer to restart it tonight for us?'
 const LATER = 'Prune the old pear tree before the frost, or leave it until spring?'
-const OTHER = 'Order forty more seed trays for the spring sowing, or reuse the cracked ones for one more year?'
 
 let base = ''
 let n = 0
@@ -63,14 +61,17 @@ async function call(method: string, p: string, body: unknown, sid?: string): Pro
 }
 const setSwitches = async (flags: Record<string, boolean>) => expect((await call('PUT', '/api/config', { experimental: flags })).status).toBe(200)
 
-/** The status lines a session answers with: asking `ask`, or asking nothing. */
-const asking = (ask: string, options = 'Wait for the timer (recommended) | Restart now') => [
+/** The decision he answered on the pump card, by its id. */
+let decided = ''
+/** The status lines a session answers with: asking `ask`, naming the decision `id` ('' for none), or asking nothing. */
+const asking = (ask: string, options = 'Wait for the timer (recommended) | Restart now', id = decided) => [
   'FOR_USER_STATE: needs-you',
   `FOR_USER_ASK: ${ask}`,
   'FOR_USER_ASK_OWN: user_own: only he knows whether the morning log may be lost',
   'FOR_USER_ASK_KIND: single',
   `FOR_USER_ASK_OPTIONS: ${options}`,
   `FOR_USER_ASK_MORE: ${MORE}`,
+  ...(id ? [`FOR_USER_ASK_ID: ${id}`] : []),
 ].join('\n')
 const WORKING = ['FOR_USER_STATE: working', 'FOR_USER_NOW: Leaving the pump to its timer, as he chose.'].join('\n')
 
@@ -102,7 +103,7 @@ function fakeSession(sid: string, answers: string[]) {
 }
 
 /** A card of `task` in needs asking `ask`; `press`: he answers it from the Orchard lead's Threads. */
-async function card(task: string, id: string, title: string, ask: string): Promise<{ press(chose: string): Promise<void> }> {
+async function card(task: string, id: string, title: string, ask: string): Promise<{ press(chose: string): Promise<string> }> {
   const c = {
     id, title, titled: true, ask, state: 'needs',
     options: [{ id: 'o1', label: 'Restart now' }, { id: 'o2', label: CHOSE }], needsAt: ago(30), createdAt: ago(31), updatedAt: ago(30), by: `task:${task}`,
@@ -116,6 +117,7 @@ async function card(task: string, id: string, title: string, ask: string): Promi
       expect(askId).toMatch(/^ask-/)
       expect((await call('POST', `/api/v1/tasks/${orchardLead}/threads`, { text: chose, thread: id, ask_id: askId })).status).toBeLessThan(300)
       expect((await readThreads(task)).threads.find((t) => t.id === id)?.messages.at(-1)).toMatchObject({ text: chose, answers: { ask_id: askId } })
+      return askId
     },
   }
 }
@@ -133,7 +135,7 @@ beforeAll(async () => {
   // His evening answer: the pump task's card asks; he presses "Wait for the timer" from the lead's Threads.
   pump = (await addTask({ title: 'Greenhouse pump', project: 'Orchard', parent_task_id: orchardLead } as never)).task.id
   await updateTaskRaw(pump, { phase: 'IN_PROGRESS', threads_on: true } as never, { source: 'test' })
-  await (await card(pump, 'th-feed0101', 'Greenhouse pump restart', ASK)).press(CHOSE)
+  decided = await (await card(pump, 'th-feed0101', 'Greenhouse pump restart', ASK)).press(CHOSE)
 }, 120_000)
 
 // What each session was told, taken by a CLI or not (tests/helpers/session-told.ts).
@@ -148,7 +150,22 @@ afterAll(async () => {
   await fs.rm(WALNUT_HOME, { recursive: true, force: true }).catch(() => {})
 })
 
-describe('a turn ends asking a decision he answered in another team', () => {
+describe('a turn ends asking, word for word, what he answered in another team, with no id', () => {
+  it('it is his decision again: asked once, stored as said, the session told nothing', async () => {
+    const w = await asker('Bean watering', 'Runner beans')
+    const side = w.answer([asking(ASK, undefined, ''), WORKING])
+    expect(await askStatus(w.id, w.sid, Date.now())).toBe(true)
+    expect(side).toHaveBeenCalledTimes(1)
+    await vi.waitFor(async () => {
+      const now = await getTask(w.id)
+      expect([now.status_report?.state, now.status_report?.ask, now.user_status?.state]).toEqual(['needs', ASK, 'needs'])
+    }, { timeout: 10_000 })
+    expect(await getQueue(w.sid)).toEqual([])
+    expect(pendingRiding(w.sid) ?? null).toBeNull()
+  })
+})
+
+describe('a turn ends naming a decision he answered in another team', () => {
   it('the session is asked once more with where he answered, the question and his choice; leaving the ask out, nothing is put on him', async () => {
     const w = await asker('North greenhouse watering', 'Allotment')
     const side = w.answer([asking(ASK), WORKING])
@@ -227,13 +244,13 @@ describe('a turn ends asking a decision he answered in another team', () => {
     expect((await getTask(w.id)).status_report).toMatchObject({ state: 'needs', ask: ASK })
     // Shown on him now, it is no news to the session: nothing told, and its own call setting it again is not refused.
     expect(JSON.stringify(await getQueue(w.sid))).not.toContain('already answered')
-    const set = await call('PUT', `/api/v1/tasks/${w.id}/report`, { state: 'needs', ask: ASK, ask_more: MORE, ask_kind: 'single', ask_options: reportAskOptions(CHOSE, 'Restart now'), user_kind: 'irreversible', user_kind_why: 'A restart now loses the morning log for good' }, w.sid)
+    const set = await call('PUT', `/api/v1/tasks/${w.id}/report`, { state: 'needs', ask: ASK, ask_id: decided, ask_more: MORE, ask_kind: 'single', ask_options: reportAskOptions(CHOSE, 'Restart now'), user_kind: 'irreversible', user_kind_why: 'A restart now loses the morning log for good' }, w.sid)
     expect(set.status, set.text).toBe(200)
   })
 
   it('refused once at an op door first, the same ask at its turn end is asked about no more', async () => {
     const w = await asker('Tray heating', 'Chard')
-    const set = await call('PUT', `/api/v1/tasks/${w.id}/report`, { state: 'needs', ask: ASK, ask_more: MORE, ask_kind: 'single', ask_options: reportAskOptions(CHOSE, 'Restart now'), user_kind: 'irreversible', user_kind_why: 'A restart now loses the morning log for good' }, w.sid)
+    const set = await call('PUT', `/api/v1/tasks/${w.id}/report`, { state: 'needs', ask: ASK, ask_id: decided, ask_more: MORE, ask_kind: 'single', ask_options: reportAskOptions(CHOSE, 'Restart now'), user_kind: 'irreversible', user_kind_why: 'A restart now loses the morning log for good' }, w.sid)
     expect(set.status, set.text).toBe(409)
     expect(set.text).toContain('Greenhouse pump restart')
     const side = w.answer([asking(ASK), WORKING])
@@ -252,29 +269,19 @@ describe('a turn ends asking a decision he answered in another team', () => {
     expect(await getQueue(w.sid)).toEqual([])
   })
 
-  it('an ask the task already showed when he answered it on another team\'s card: asked once more at its next turn end', async () => {
+  it('an ask the task already showed under the id of another team\'s card, answered there since: asked once more at its next turn end', async () => {
+    const pear = await card(pump, 'th-feed0102', 'Old pear tree', LATER)
+    const id = (await readThreads(pump)).threads.find((t) => t.id === 'th-feed0102')!.askId!
     const w = await asker('Pear pruning', 'Pears')
-    const first = w.answer([asking(LATER, 'Leave it until spring (recommended) | Prune it before the frost')])
-    expect(await askStatus(w.id, w.sid, Date.now())).toBe(true)
-    expect(first).toHaveBeenCalledTimes(1)
-    expect((await getTask(w.id)).status_report).toMatchObject({ state: 'needs', ask: LATER })
-    await (await card(pump, 'th-feed0102', 'Old pear tree', LATER)).press('Leave it until spring')
-    const side = w.answer([asking(LATER, 'Leave it until spring (recommended) | Prune it before the frost'), WORKING])
+    const line = asking(LATER, 'Leave it until spring (recommended) | Prune it before the frost', id)
+    await updateTaskRaw(w.id, { status_report: { state: 'needs', ask: LATER, ask_id: id, ask_said: true, at: ago(20), by: 'session' } } as never, { source: 'test' })
+    await pear.press('Leave it until spring')
+    const side = w.answer([line, WORKING])
     expect(await askStatus(w.id, w.sid, Date.now())).toBe(true)
     expect(side).toHaveBeenCalledTimes(2)
     expect(side.mock.calls[1][0] as string).toContain('on the card "Old pear tree"')
     const after = (await getTask(w.id)).status_report
     expect([after?.ask ?? '', after?.last_ask?.over?.why]).toEqual(['', 'You answered it on the card "Old pear tree".'])
-  })
-
-  it('alike words: asked once more, said as a likeness, with the card to read first', async () => {
-    const w = await asker('Seedling beds', 'Sorrel')
-    const side = w.answer([asking(ALIKE), WORKING])
-    expect(await askStatus(w.id, w.sid, Date.now())).toBe(true)
-    expect(side).toHaveBeenCalledTimes(2)
-    const retry = side.mock.calls[1][0] as string
-    expect(retry).toContain('The user answered what looks like this decision on the card "Greenhouse pump restart"')
-    expect(retry).toContain('Read that card first (thread_get).')
   })
 
   it('an answer given while a turn runs (a watch) that asks it is not stored: that turn\'s own end is asked', async () => {
@@ -316,87 +323,17 @@ describe('a turn ends asking a decision he answered in another team', () => {
     expect((await getTask(w.id)).status_report?.ask ?? '').toBe('')
   })
 
-  it('a card of another team asks it right now: asked once more, with where it is asked', async () => {
-    const HEAP = 'Turn the compost heap this weekend, or leave it until the rain stops?'
-    await card(pump, 'th-feed0103', 'Compost heap turning', HEAP)
-    const w = await asker('Leaf mould', 'Mulch')
-    const side = w.answer([asking(HEAP, 'Leave it until the rain stops (recommended) | Turn it this weekend'), WORKING])
-    expect(await askStatus(w.id, w.sid, Date.now())).toBe(true)
-    expect(side).toHaveBeenCalledTimes(2)
-    expect(side.mock.calls[1][0] as string).toContain('The user is already asked this on the card "Compost heap turning" (th-feed0103) of Greenhouse pump')
-    expect((await getTask(w.id)).status_report?.ask ?? '').toBe('')
-    expect(JSON.stringify(await getQueue(w.sid))).toContain('Ask that task for it (task_send: it owes you a reply once he answers)')
-    // What the turn-end door asked once does not open the op doors: the decision is still in front of him there.
-    const later = await call('PUT', `/api/v1/tasks/${w.id}/report`, { state: 'needs', ask: HEAP, ask_more: 'The heap is wet through and the forecast is rain all week.', ask_kind: 'single', ask_options: reportAskOptions('Leave it until the rain stops', 'Turn it this weekend'), user_kind: 'irreversible', user_kind_why: 'Turning it wet loses the heat for the season' }, w.sid)
-    expect(later.status, later.text).toBe(409)
-    expect(later.text).toContain('The user is already asked this on the card')
-  })
-
-  it('told once that a card asks it, it asks it again at a turn end after each restart: its status is put right each time, and it is told nothing again while that card asks', async () => {
-    const HEDGE = 'Cut the beech hedge back to the fence this month, or leave it until the birds have nested?'
-    const hedge = await card(pump, 'th-feed0104', 'Beech hedge', HEDGE)
+  it('told once of his answer, it names it again at a turn end after each restart: its status is put right each time, and it is told nothing again', async () => {
     const w = await asker('Hedge trimming', 'Hedges')
-    const notes = async () => (await toldLog.told(w.sid, (m) => m.includes('the user is already asked what your turn asked'))).length
-    const first = w.answer([asking(HEDGE), WORKING])
-    expect(await askStatus(w.id, w.sid, Date.now())).toBe(true)
-    expect(first).toHaveBeenCalledTimes(2)
-    expect(await notes()).toBe(1)
-    expect((await getTask(w.id)).standing_asks).toMatchObject([{ with: `${pump}:th-feed0104` }])
-    // The card's title changes meanwhile, as its owner rewrites it: the same place still.
-    await writeThreadsFor(pump, (cur) => ({ file: { ...cur, threads: cur.threads.map((t) => (t.id === 'th-feed0104' ? { ...t, title: 'Beech hedge by the fence' } : t)) }, out: null }))
+    const notes = async () => (await toldLog.told(w.sid, (m) => m.includes('the user already answered what your turn asked'))).length
     for (let wake = 0; wake < 3; wake += 1) {
       __resetAskRepeat()
-      const side = w.answer([asking(HEDGE), WORKING])
+      const side = w.answer([asking(ASK), WORKING])
       expect(await askStatus(w.id, w.sid, Date.now())).toBe(true)
       expect(side).toHaveBeenCalledTimes(2)
       expect((await getTask(w.id)).status_report?.ask ?? '').toBe('')
-      expect((await getTask(w.id)).user_status?.state).not.toBe('needs')
+      expect(await notes()).toBe(1)
     }
-    expect(await notes()).toBe(1)
-    // Another task that was never told is told, the first time.
-    const other = await asker('Hedge shears', 'Shears')
-    other.answer([asking(HEDGE), WORKING])
-    expect(await askStatus(other.id, other.sid, Date.now())).toBe(true)
-    expect(await toldLog.told(other.sid, (m) => m.includes('the user is already asked what your turn asked'))).toHaveLength(1)
-    // He answers there: that is news, so it is told where he answered; once, a restart later too.
-    await hedge.press(CHOSE)
-    const answered = async () => (await toldLog.told(w.sid, (m) => m.includes('the user already answered what your turn asked'))).length
-    for (let wake = 0; wake < 2; wake += 1) {
-      __resetAskRepeat()
-      w.answer([asking(HEDGE), WORKING])
-      expect(await askStatus(w.id, w.sid, Date.now())).toBe(true)
-      expect((await getTask(w.id)).status_report?.ask ?? '').toBe('')
-      expect(await answered()).toBe(1)
-    }
-    expect(await notes()).toBe(1)
-  })
-
-  it('another decision: asked once, stored as said', async () => {
-    const w = await asker('Seed trays', 'Hops')
-    const side = w.answer([asking(OTHER, 'Order forty new trays (recommended) | Reuse the cracked ones')])
-    expect(await askStatus(w.id, w.sid, Date.now())).toBe(true)
-    expect(side).toHaveBeenCalledTimes(1)
-    expect((await getTask(w.id)).status_report).toMatchObject({ state: 'needs', ask: OTHER })
-  })
-
-  it('he picked on a card of the task itself: its turn end asking that again is asked once more with his choice; words that only resemble it are not', async () => {
-    const w = await asker('Compost turning', 'Compost', { threads_on: true })
-    const picks = 'Turn it on Friday (recommended) | Leave it to the worms'
-    const turn = 'Turn the compost heap on Friday, or leave it to the worms until the thaw?'
-    const own = { id: 'th-feed0909', title: 'Compost heap', titled: true, ask: turn, state: 'needs', options: [{ label: 'Turn it on Friday', recommended: true }, { label: 'Leave it to the worms' }], needsAt: ago(30), createdAt: ago(31), updatedAt: ago(30), by: `task:${w.id}`,
-      reply: MORE, replyAt: ago(30), reply_by: `task:${w.id}`, opener: { text: 'The heap is cold.', at: ago(31), from: 'node', by: `task:${w.id}` }, messages: [] } as OrgThread
-    await writeThreadsFor(w.id, (cur) => ({ file: { ...cur, threads: [...cur.threads, own] }, out: null }))
-    // His click as the task's own page files it: his message, with nothing of the decision.
-    await fileThreadMessage(w.id, { text: 'Leave it to the worms', threadId: own.id, key: 'k-compost', at: ago(5), via: 'follow-up' })
-    expect((await readThreads(w.id)).threads.find((t) => t.id === own.id)?.messages.at(-1)).not.toHaveProperty('answers')
-    const alike = w.answer([asking('Should we turn the compost heap on Friday, or leave it to the worms until the thaw for now?', picks), WORKING])
-    expect(await askStatus(w.id, w.sid, Date.now())).toBe(true)
-    expect(alike).toHaveBeenCalledTimes(1)
-    const side = w.answer([asking(turn, picks), WORKING])
-    expect(await askStatus(w.id, w.sid, Date.now())).toBe(true)
-    expect(side).toHaveBeenCalledTimes(2)
-    expect(side.mock.calls[1][0] as string).toContain(`asked "${turn}", he chose "Leave it to the worms"`)
-    expect((await getTask(w.id)).status_report?.state).not.toBe('needs')
   })
 
   it('the switch off: today\'s behaviour, asked once', async () => {

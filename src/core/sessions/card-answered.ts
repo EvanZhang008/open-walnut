@@ -148,7 +148,6 @@ export async function sendPointerNote(task: Task, sid: string, { body, ...attrs 
     log.task.warn('card answered: note not delivered', { taskId: task.id, ...about, error: err instanceof Error ? err.message : String(err) });
     return false;
   }
-  if (typeof about.threadId === 'string') (await import('./waits-on-card.js')).endWaitsOn(sid, task.id, about.threadId);
   log.task.info('card answered: the task that pointed at it told', { taskId: task.id, ...about });
   return true;
 }

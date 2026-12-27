@@ -31,7 +31,6 @@ interface Refusal { op: string; code: string; status: number; message: string; a
 const REFUSALS: Record<string, Refusal> = {
   user_kind: { op: 'thread_update', code: 'user_kind', status: 409, message: 'Not handed to the user: name which kind it is with user_kind (one of: spending (it costs money)) and user_kind_why.', args: { id: ID, state: 'needs', reply: 'Canes or netting for the peas?' } },
   his_words: { op: 'thread_update', code: 'not_reacted', status: 409, message: `Not closed: thread ${ID} waits on his decision (state needs).`, args: { id: ID, close: 'acked' } },
-  answered: { op: 'thread_update', code: 'same_ask', status: 409, message: 'Not handed to the user: The user already answered this on the card "Pea rows" of Peas (peas-1): asked "Canes or netting for the peas?", he chose "Canes". If yours is that decision, do not ask it again. Sent again as it is, it goes through.', args: { id: ID, state: 'needs', reply: 'Canes or netting for the peas?' } },
   same_ask: { op: 'thread_update', code: 'same_ask', status: 409, message: 'Not handed to the user: the task "Pea rows" already asks him this.', args: { id: ID, state: 'needs', reply: 'Canes or netting for the peas?' } },
   watched: { op: 'thread_update', code: 'watched_by_user', status: 409, message: `Thread ${ID} is watched by the user: only he unwatches or closes it.`, args: { id: ID, close: 'acked', watch: false } },
 }

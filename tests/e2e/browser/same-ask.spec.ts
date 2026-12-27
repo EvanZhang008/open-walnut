@@ -47,8 +47,9 @@ test('a lead and its subtask asking the same decision show one Needs you row; an
   sessions.push(childSid)
   await interruptTurn(request, childSid)
   // Each task's own line, as its turn-end report would say it (set here as a person: never refused).
-  await api('PUT', `/api/v1/tasks/${lead}/report`, { state: 'needs', ask: 'Should we create three alpha test accounts?' })
+  // The lead names the subtask's decision as its own: equal words alone fold nothing.
   await api('PUT', `/api/v1/tasks/${child}/report`, { state: 'needs', ask: 'Create the three alpha test accounts?' })
+  await api('PUT', `/api/v1/tasks/${lead}/report`, { state: 'needs', ask: 'Should we create three alpha test accounts?', same_as: child })
   await expect.poll(async () => (await statusOf(lead))?.sameAsk?.id, { timeout: 30_000 }).toBe(child)
   expect((await statusOf(child))?.state).toBe('needs')
 
@@ -112,7 +113,7 @@ test('two sibling tasks asking the same show one row; their leader answering it 
   await interruptTurn(request, aSid)
   await api('PUT', `/api/v1/tasks/${a}/report`, { state: 'needs', ask: 'Should the deploy handler wait for the plugin rollout?' })
   await expect.poll(async () => (await statusOf(a))?.state, { timeout: 30_000 }).toBe('needs')
-  await api('PUT', `/api/v1/tasks/${b}/report`, { state: 'needs', ask: 'Should the deploy handler wait for the plugin rollout' })
+  await api('PUT', `/api/v1/tasks/${b}/report`, { state: 'needs', ask: 'Should the deploy handler wait for the plugin rollout', same_as: a })
   await expect.poll(async () => (await statusOf(b))?.sameAsk?.id, { timeout: 30_000 }).toBe(a)
 
   const context = await browser.newContext({

@@ -21,13 +21,13 @@ describe('every outlet of a new ask meets the task\'s own Needs you ask', () => 
     const outlets = [...union.matchAll(/'([a-z]+)'/g)].map((m) => m[1]).sort()
     const HANDLED: Record<string, string> = {
       letter: 'a decision letter from a task whose own status asks the user is refused, whatever its words (ownAskNow)',
-      choice: 'a Board choice about a task that asks the same words on its own Needs you is refused (ownAskNow + sameAskText)',
+      choice: 'a Board choice is a decision of its own with an id of its own: beside the task\'s own ask both show, its words are never compared',
       report: 'the report IS the task\'s own ask: a new one replaces it in the same place; one beside a card of its own that waits on him is asked back (org/own-card-asks.ts refuseBesideOwnCard)',
     }
     expect(outlets, 'a new AskOutlet: say here how it meets the writer\'s own Needs you ask').toEqual(Object.keys(HANDLED).sort())
     const body = src('core/same-ask-tree.ts')
-    const fn = body.slice(body.indexOf('export async function refuseSameAsk'), body.indexOf('function restatesStanding'))
-    expect(fn).toMatch(/\(what === 'letter' \|\| what === 'choice'\) && self \? await ownAskNow\(self\) : null/)
+    const fn = body.slice(body.indexOf('export async function refuseSameAsk'), body.indexOf('export function ownShownAsk('))
+    expect(fn).toMatch(/what === 'letter' && self \? await ownAskNow\(self\) : null/)
   })
 
   it('every caller names an outlet of the list', () => {

@@ -84,7 +84,6 @@ describe('every place that ends a question he was asked', () => {
 
   it('and only the judge marks his words or takes the mark off', () => {
     const writers = all.filter(({ code }) => [...code.values()].some((b) => /\bbeside: (?:true|_\w+)/.test(b))).map((x) => x.file)
-    // ask-repeat.ts: the words of a question written beside another, no message of his.
-    expect(writers.sort()).toEqual(['ask-repeat.ts', 'org/asked-answer.ts'])
+    expect(writers.sort()).toEqual(['org/asked-answer.ts'])
   })
 })

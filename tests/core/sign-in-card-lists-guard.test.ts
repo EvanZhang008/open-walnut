@@ -14,7 +14,6 @@ vi.mock('../../src/constants.js', () => createMockConstants('sign-in-card-lists'
 
 import { WALNUT_HOME } from '../../src/constants.js'
 import { saveConfig } from '../../src/core/config-manager.js'
-import { openOn } from '../../src/core/ask-open.js'
 import { bindDecisionOwnerNow, unboundReason } from '../../src/core/decision-owner.js'
 import { isSignInCard, syncSignInCard } from '../../src/core/human-inbox/sign-in-card.js'
 import { openLettersShared, sendLetterOnce, setArchived } from '../../src/core/human-inbox/store.js'
@@ -43,7 +42,6 @@ type Ids = Array<string | undefined>
 
 /** Every list of the places that ask him, as the ids of the cards and letters it holds. */
 const LISTS: Record<string, (s: Store) => Promise<Ids> | Ids> = {
-  'the open asks of a node (ask-open.ts openOn)': (s) => openOn(s.main.id, s.threads).map((a) => a.threadId),
   // Its two halves are one list: a card it leaves out is one whose letters the other half names.
   'the cards above a task and the sign-in letters (tree-cards.ts treeThreadAsksOf, same-ask-tree.ts signInAsksOf)': async (s) =>
     [...await treeThreadAsksOf(s.worker.id, s.all), ...await signInAsksOf(s.worker, s.all)].map((a) => a.threadId ?? a.letterId),

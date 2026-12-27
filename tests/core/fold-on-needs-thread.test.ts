@@ -17,7 +17,7 @@
  *
  * The real statusOf runs pass after pass as the sync does, and the real readFoldEvidence reads the
  * holder's stored threads (the store's read is the test's world), for every source a fold takes
- * (FOLDABLE_SOURCES) and for a session's ask both ways it folds: by its words and by an explicit
+ * (FOLDABLE_SOURCES) and for a session's ask both ways it folds: under one decision id and by an explicit
  * decision_owner pointer. A new foldable source fails here until it has a case.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -76,15 +76,15 @@ const holder = (ask?: string, id = D): Task => base('holder', { created_at: '202
 /** The holder once its decision moved to its thread (thread-report-ask.ts askNowOnThread): remembered as last_ask. */
 const moved = (t: Task, ask: string): Task => ({ ...t, status_report: { state: 'needs', at: ASKED, rule: 2, last_ask: { id: D, ask, at: ASKED } } })
 
+/** Foldable, but by nothing here: a Board choice is a decision of its own, whose id no other task's ask holds. */
+const NEVER_BY_ID = ['choice']
 /** The teammate, by the source its ask comes from; a session's ask both ways it folds. */
 const TEAMMATES: Record<string, { source: string; make: (ask: string, decision?: string) => Task; facts?: (ask: string) => (f: StatusFacts) => void }> = {
-  'session (its words)': { source: 'session', make: (ask) => base('mate', { created_at: '2026-11-02T00:00:00.000Z',
-    status_report: { state: 'needs', ask, ask_own: own, at: ASKED, rule: 2 } }) },
+  'session (its id)': { source: 'session', make: (ask, decision = D) => base('mate', { created_at: '2026-11-02T00:00:00.000Z',
+    status_report: { state: 'needs', ask, ask_id: decision, ask_own: own, at: ASKED, rule: 2 } }) },
   'session (decision_owner)': { source: 'session', make: (ask, decision = D) => base('mate', { created_at: '2026-11-02T00:00:00.000Z',
     status_report: { state: 'needs', ask: 'Confirm the decision the holder owns?', ask_own: own, at: ASKED, rule: 2,
       same_as: 'holder', decision_owner: { taskId: 'holder', decisionId: decision, askKey: askKey(ask) } } }) },
-  'choice': { source: 'choice', make: () => base('mate', { created_at: '2026-11-02T00:00:00.000Z', phase: 'IN_PROGRESS', session_id: undefined }),
-    facts: (ask) => (f) => f.choices.set('mate', [{ title: ask, board: 'mate', id: 'ch-fe4ce001', at: ASKED }]) },
 }
 
 function thread(id: string, extra: Partial<OrgThread>): OrgThread {
@@ -138,7 +138,7 @@ afterEach(() => { setThreadsOn(true); world.threads.clear() })
 
 describe('a fold under a decision its holder carries on a needs thread', () => {
   it('every foldable source has a case here', () => {
-    expect([...new Set(Object.values(TEAMMATES).map((c) => c.source))].sort()).toEqual([...FOLDABLE_SOURCES].sort())
+    expect([...new Set([...Object.values(TEAMMATES).map((c) => c.source), ...NEVER_BY_ID])].sort()).toEqual([...FOLDABLE_SOURCES].sort())
   })
 
   for (const [name, mate] of Object.entries(TEAMMATES)) {
@@ -214,16 +214,15 @@ describe('a fold under a decision its holder carries on a needs thread', () => {
     }
   }
 
-  it('B2: the same question with no id on the thread (an older build wrote it) still folds by the strict rule (the same content words)', async () => {
-    let tasks = await foldedFirst('session (its words)', EN)
-    tasks = swap(tasks, (t) => moved(t, EN.ask))
-    holderThreads(thread(TH, { state: 'needs', ask: 'Orchard fence: two metres tall, or three?' }))
-    tasks = await settle(tasks, NOW + 60_000)
-    expect(of(tasks, 'mate').user_status).toMatchObject({ state: 'waiting', sameAsk: { id: 'holder' } })
+  it('a Board choice in the very words of the holder\'s ask shows beside it', async () => {
+    holderThreads()
+    const choice = base('mate', { created_at: '2026-11-02T00:00:00.000Z', phase: 'IN_PROGRESS', session_id: undefined })
+    const tasks = await settle([lead, holder(EN.ask), choice], NOW, (f) => f.choices.set('mate', [{ title: EN.ask, board: 'mate', id: 'ch-fe4ce001', at: ASKED }]))
+    expect(needsYou(tasks).sort()).toEqual(['holder', 'mate'])
   })
 
   it('N1: the thread, still in needs, asks another question: the teammate shows his decision again, and the answer to the other is no answer to his', async () => {
-    let tasks = await foldedFirst('session (its words)', EN)
+    let tasks = await foldedFirst('session (its id)', EN)
     tasks = swap(tasks, (t) => moved(t, EN.ask))
     const onThread = thread(TH, { state: 'needs', ask: EN.onThread, askId: D })
     holderThreads(onThread)
@@ -244,7 +243,7 @@ describe('a fold under a decision its holder carries on a needs thread', () => {
   })
 
   it('C5: his message on another thread of the holder is no answer to it; on the thread that carried it, it is', async () => {
-    let tasks = await foldedFirst('session (its words)', EN)
+    let tasks = await foldedFirst('session (its id)', EN)
     tasks = swap(tasks, (t) => moved(t, EN.ask))
     holderThreads(thread(TH, { state: 'needs', ask: EN.onThread, askId: D }), thread(TH_B, { title: 'Orchard gate', messages: [] }))
     tasks = await settle(tasks, NOW + 60_000)
@@ -275,7 +274,7 @@ describe('a fold under a decision its holder carries on a needs thread', () => {
 
   it('with Threads off nothing is read and no fold keeps a decision', async () => {
     setThreadsOn(false)
-    const mate = TEAMMATES['session (its words)']!
+    const mate = TEAMMATES['session (its id)']!
     holderThreads(thread(TH, { state: 'needs', ask: EN.ask, askId: 'ask-fe4ce0c1' }))
     const tasks = await settle([lead, holder(), mate.make(EN.ask)], NOW)
     expect(of(tasks, 'mate').user_status).toMatchObject({ state: 'needs', ask: EN.ask })

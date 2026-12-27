@@ -4,7 +4,7 @@
  * Pure. Non-ASCII strings below are test data (CJK asks), written as \u escapes.
  */
 import { describe, it, expect } from 'vitest'
-import { answeredAbove, askContent, askIsPartOf, askKey, foldSameAsk, withdrawnAtOf, sameAskReworded, sameAskText, sharesHalf, findSameAsk, sameAskMessage, sameAskReasonOf } from '../../src/core/same-ask.js'
+import { answeredAbove, askContent, askIsPartOf, askKey, foldSameAsk, withdrawnAtOf, sameAskReworded, sameAskText, sharesHalf, sameMatterMessage, sameAskReasonOf } from '../../src/core/same-ask.js'
 import { relativeAsksIndex, teamKeysOf, teammatesIndex, treeAround, treeAsksOf } from '../../src/core/same-ask-tree.js'
 import { standsAbove } from '../../src/core/sessions/ask-answer.js'
 import { readStatusReport } from '../../src/core/session-hooks/builtins.js'
@@ -54,7 +54,9 @@ describe('sameAskText', () => {
 })
 
 const needs = (ask: string, extra: Partial<UserStatus> = {}): UserStatus => ({ state: 'needs', source: 'session', ask, now: 'Accounts drafted', at: '2026-11-04T10:00:00.000Z', ...extra })
-const child: RolledAsk = { id: 'child', title: 'Alpha stages', ask: 'Create the three alpha test accounts?' }
+/** One decision id: held by two tasks, their asks are one decision, whatever their words. */
+const ONE = { id: 'ask-acc0001', key: 'ask-acc0001' }
+const child: RolledAsk = { id: 'child', title: 'Alpha stages', ask: 'Create the three alpha test accounts?', decision: ONE }
 
 describe('sharesHalf', () => {
   it('holds for every two asks one of the word tests takes for one, so a pass may put the others aside', () => {
@@ -79,18 +81,26 @@ describe('foldSameAsk', () => {
   const NOW = '2026-11-04T10:05:00.000Z'
 
   it('shows an ancestor\'s same ask as Waiting on the subtask that asks it, keeping its words', () => {
-    const out = foldSameAsk('lead', { ...needs('Should we create three alpha test accounts?'), asks: [child] }, [child], { report, nowIso: NOW })
+    const out = foldSameAsk('lead', { ...needs('Should we create three alpha test accounts?', { decision: ONE }), asks: [child] }, [child], { report, nowIso: NOW })
     expect(out).toMatchObject({ state: 'waiting', kind: 'task', now: 'Accounts drafted', asks: [child], sameAsk: { id: 'child', title: 'Alpha stages', at: NOW } })
     expect(out.waitingOn).toContain('Alpha stages')
     expect(out).not.toHaveProperty('ask')
     expect(out).not.toHaveProperty('source')
   })
 
+  it('the same words, with no id both hold or under two ids, are two decisions: both show', () => {
+    for (const decision of [undefined, { id: 'ask-acc0002', key: 'ask-acc0002' }]) {
+      const own = needs(child.ask, decision ? { decision } : {})
+      expect(foldSameAsk('lead', own, [child], { report })).toBe(own)
+      expect(foldSameAsk('lead', own, [], { report, relatives: [{ ...child, createdAt: '2026-11-01T00:00:00.000Z' }], selfCreatedAt: '2026-11-03T00:00:00.000Z' })).toBe(own)
+    }
+  })
+
   it('leaves a different ask, a live prompt, a failure, a letter, a person\'s mark and every other state alone', () => {
     const other = needs('Sign in again on the dev box?')
     expect(foldSameAsk('lead', other, [child], { report })).toBe(other)
     for (const source of ['prompt', 'error', 'letter'] as const) {
-      const s = needs('Create the three alpha test accounts?', { source })
+      const s = needs('Create the three alpha test accounts?', { source, decision: ONE })
       expect(foldSameAsk('lead', s, [child], { report }), source).toBe(s)
     }
     const marked = needs('It was set to need you by hand: open it.', { source: undefined })
@@ -98,15 +108,15 @@ describe('foldSameAsk', () => {
     const working: UserStatus = { state: 'working' }
     expect(foldSameAsk('lead', working, [child], { report })).toBe(working)
     // A Board choice folds like a session's ask.
-    expect(foldSameAsk('lead', needs('Create the three alpha test accounts?', { source: 'choice' }), [child], {})).toMatchObject({ state: 'waiting' })
+    expect(foldSameAsk('lead', needs('Create the three alpha test accounts?', { source: 'choice', decision: ONE }), [child], {})).toMatchObject({ state: 'waiting' })
   })
 
-  it('takes explicit owner references but never lets a different label duplicate an exact ask', () => {
+  it('takes explicit owner references but never lets a different label duplicate one decision id', () => {
     const differentWords = needs('Go ahead with the stage plan?')
     expect(foldSameAsk('lead', differentWords, [child], { report: { ...report, same_as: 'child' } })).toMatchObject({ state: 'waiting', sameAsk: { id: 'child' } })
     expect(foldSameAsk('lead', differentWords, [child], { report, declared: (id) => (id === 'child' ? { same_as: 'lead' } : null) }))
       .toMatchObject({ state: 'waiting', sameAsk: { id: 'child' } })
-    const same = needs('Should we create three alpha test accounts?')
+    const same = needs('Should we create three alpha test accounts?', { decision: ONE })
     expect(foldSameAsk('lead', same, [child], { report: { ...report, ask_distinct: true } })).toMatchObject({ state: 'waiting' })
     expect(foldSameAsk('lead', same, [child], { report: { ...report, ask_distinct: true }, declared: () => ({ same_as: 'lead' }) })).toMatchObject({ state: 'waiting' })
     expect(foldSameAsk('lead', same, [child], { report, declared: () => ({ ask_distinct: true }) })).toMatchObject({ state: 'waiting' })
@@ -114,7 +124,7 @@ describe('foldSameAsk', () => {
   })
 
   it('keeps the fold once the subtask asks no more only when the user wrote to it after the fold', () => {
-    const own = needs('Should we create three alpha test accounts?')
+    const own = needs('Should we create three alpha test accounts?', { decision: ONE })
     const folded = foldSameAsk('lead', own, [child], { report, nowIso: NOW })
     // The user wrote to the subtask after the fold: the answer went there, until the lead reports anew.
     const after = foldSameAsk('lead', own, [], { report, prev: folded, personInputAt: () => '2026-11-04T10:06:00.000Z' })
@@ -136,7 +146,7 @@ describe('foldSameAsk', () => {
 
 const task = (id: string, extra: Partial<Task> = {}): Task => ({ id, title: id.toUpperCase(), phase: 'NEED_ACTION', project: 'Garden', ...extra }) as Task
 
-describe('the tree a write is checked against', () => {
+describe('the tree around a task', () => {
   const tasks = [
     task('vp', { org_role: 'lead', project: 'Garden', user_status: { state: 'waiting' } }),
     task('lead', { parent_task_id: 'top', user_status: needs('Should we create three alpha test accounts?') }),
@@ -152,21 +162,20 @@ describe('the tree a write is checked against', () => {
     expect(treeAround('vp', tasks).map((a) => a.task.id).sort()).toEqual(['child', 'done', 'grand', 'lead', 'top'])
   })
 
-  it('checks a write against the asks below and every open letter, never an ancestor\'s status ask', () => {
+  it('the status question lists every open ask around it, ancestors\' and letters too', () => {
     const letters = [{ id: 'lt-1', subject: 'Pick a launch date for the alpha', taskId: 'top' }, { id: 'lt-2', subject: 'Unrelated', taskId: 'elsewhere' }]
-    const forLead = treeAsksOf('lead', tasks, letters, true)
-    expect(forLead.map((a) => `${a.taskId}:${a.where}:${a.relation}`)).toEqual(['child:status:descendant', 'grand:status:descendant', 'top:letter:ancestor'])
-    // The subtask asking what its lead asks is the deeper one: let through.
-    expect(findSameAsk('Should we create three alpha test accounts?', treeAsksOf('child', tasks, [], true))).toBeNull()
-    // The lead asking what its subtask asks is refused, naming it.
-    const hit = findSameAsk('Should we create three alpha test accounts?', forLead)
-    expect(hit).toMatchObject({ taskId: 'child', relation: 'descendant' })
-    expect(sameAskMessage(hit!, 'letter')).toMatch(/^Not sent: a subtask of this one, "CHILD" \(child\), already asks the user this/)
-    // The status question lists every open ask around it, ancestors' too.
-    expect(treeAsksOf('child', tasks, [], false).map((a) => a.taskId)).toEqual(['grand', 'lead', 'top'])
+    expect(treeAsksOf('lead', tasks, letters).map((a) => `${a.taskId}:${a.where}:${a.relation}`)).toEqual(['child:status:descendant', 'grand:status:descendant', 'top:status:ancestor', 'top:letter:ancestor'])
+    expect(treeAsksOf('child', tasks, []).map((a) => a.taskId)).toEqual(['grand', 'lead', 'top'])
     // Not what one left for him at its own close: no other task's question is that.
     const left = tasks.map((t) => (t.id === 'lead' ? { ...t, user_status: { ...t.user_status, heldAsk: true } } as Task : t))
-    expect(treeAsksOf('child', left, [], false).map((a) => a.taskId)).toEqual(['grand', 'top'])
+    expect(treeAsksOf('child', left, []).map((a) => a.taskId)).toEqual(['grand', 'top'])
+  })
+
+  it('the refusal of an ask about another team\'s matter names that task, the matter and where he answers it', () => {
+    const said = sameMatterMessage({ taskId: 'other', title: 'Pond liner', ask: 'Order the liner?', where: 'status', relation: 'elsewhere', matter: 'jira:POND-12' } as never, 'letter')
+    expect(said).toMatch(/^Not sent: "Pond liner" \(other\), in another team, already asks the user about /)
+    expect(said).toContain('"Order the liner?"')
+    expect(said).toContain('same_ask_reason')
   })
 
   it('takes a reason of ten characters or more, and none shorter', () => {
@@ -212,64 +221,65 @@ describe('foldSameAsk beside it in its team', () => {
   const report = { at: '2026-11-04T10:00:00.000Z' }
   const NOW = '2026-11-04T10:05:00.000Z'
   const ASK = 'Should the handler wait for the plugin rollout?'
-  const sib = { id: 'sib', title: 'CR reviews', ask: 'Should the handler wait for the plugin rollout', createdAt: '2026-11-01T00:00:00.000Z' }
+  const ONE_R = { id: 'ask-roll001', key: 'ask-roll001' }
+  const sib = { id: 'sib', title: 'CR reviews', ask: 'Should the handler wait for the plugin rollout', decision: ONE_R, createdAt: '2026-11-01T00:00:00.000Z' }
 
   it('a newcomer asking what a teammate already shows waits on it', () => {
-    const out = foldSameAsk('lead', needs(ASK), [], { report, nowIso: NOW, relatives: [sib], selfCreatedAt: '2026-11-03T00:00:00.000Z' })
+    const out = foldSameAsk('lead', needs(ASK, { decision: ONE_R }), [], { report, nowIso: NOW, relatives: [sib], selfCreatedAt: '2026-11-03T00:00:00.000Z' })
     expect(out).toMatchObject({ state: 'waiting', kind: 'task', sameAsk: { id: 'sib', team: true, at: NOW } })
     expect(out.waitingOn).toMatch(/^the same decision in "CR reviews", beside it in its team/)
   })
 
   it('of two that both show it, the older keeps it and the newer waits, never both', () => {
     const shown = (id: string) => ({ state: 'needs' as const, source: 'session' as const, ask: ASK })
-    const older = foldSameAsk('old', needs(ASK), [], { report, prev: shown('old'), relatives: [{ ...sib, id: 'new', createdAt: '2026-11-03T00:00:00.000Z' }], selfCreatedAt: '2026-11-01T00:00:00.000Z' })
+    const older = foldSameAsk('old', needs(ASK, { decision: ONE_R }), [], { report, prev: shown('old'), relatives: [{ ...sib, id: 'new', createdAt: '2026-11-03T00:00:00.000Z' }], selfCreatedAt: '2026-11-01T00:00:00.000Z' })
     expect(older.state).toBe('needs')
-    const newer = foldSameAsk('new', needs(ASK), [], { report, prev: shown('new'), relatives: [{ ...sib, id: 'old', createdAt: '2026-11-01T00:00:00.000Z' }], selfCreatedAt: '2026-11-03T00:00:00.000Z' })
+    const newer = foldSameAsk('new', needs(ASK, { decision: ONE_R }), [], { report, prev: shown('new'), relatives: [{ ...sib, id: 'old', createdAt: '2026-11-01T00:00:00.000Z' }], selfCreatedAt: '2026-11-03T00:00:00.000Z' })
     expect(newer).toMatchObject({ state: 'waiting', sameAsk: { id: 'old', team: true } })
   })
 
-  it('keeps one holder for an exact decision even when a teammate labels it different', () => {
+  it('keeps one holder for one decision id even when a teammate labels it different', () => {
     const other = needs('Do we block the deploy until the CRD is ready?')
     expect(foldSameAsk('lead', other, [], { report: { ...report, same_as: 'sib' }, relatives: [sib] })).toMatchObject({ state: 'waiting', sameAsk: { id: 'sib' } })
     expect(foldSameAsk('lead', other, [], { report, relatives: [sib], declared: (id) => (id === 'sib' ? { same_as: 'lead' } : null) })).toMatchObject({ sameAsk: { id: 'sib' } })
-    expect(foldSameAsk('lead', needs(ASK), [], { report: { ...report, ask_distinct: true }, relatives: [sib] }).state).toBe('waiting')
-    expect(foldSameAsk('lead', needs(ASK), [], { report, relatives: [sib], declared: () => ({ ask_distinct: true }) }).state).toBe('waiting')
+    expect(foldSameAsk('lead', needs(ASK, { decision: ONE_R }), [], { report: { ...report, ask_distinct: true }, relatives: [sib] }).state).toBe('waiting')
+    expect(foldSameAsk('lead', needs(ASK, { decision: ONE_R }), [], { report, relatives: [sib], declared: () => ({ ask_distinct: true }) }).state).toBe('waiting')
     expect(foldSameAsk('lead', needs('Rename the stage?'), [], { report, relatives: [sib] }).state).toBe('needs')
   })
 
   it('a subtask below it wins over a teammate beside it', () => {
-    const below: RolledAsk = { id: 'kid', title: 'Kid', ask: ASK }
-    expect(foldSameAsk('lead', needs(ASK), [below], { report, relatives: [sib] }).sameAsk).toMatchObject({ id: 'kid' })
+    const below: RolledAsk = { id: 'kid', title: 'Kid', ask: ASK, decision: ONE_R }
+    expect(foldSameAsk('lead', needs(ASK, { decision: ONE_R }), [below], { report, relatives: [sib] }).sameAsk).toMatchObject({ id: 'kid' })
   })
 
   it('a teammate asking what a lead, VP or Main already answered beside it reads it answered at once', () => {
     const shown = { state: 'needs' as const, source: 'session' as const, ask: ASK }
-    const out = foldSameAsk('late', needs(ASK), [], { report, prev: shown, relatives: [{ ...sib, answered: true }], selfCreatedAt: '2026-10-01T00:00:00.000Z' })
+    const out = foldSameAsk('late', needs(ASK, { decision: ONE_R }), [], { report, prev: shown, relatives: [{ ...sib, answered: true }], selfCreatedAt: '2026-10-01T00:00:00.000Z' })
     expect(out).toMatchObject({ state: 'waiting', sameAsk: { id: 'sib', team: true, answered: true } })
   })
 
   it('stays answered once a lead, VP or Main answered the teammate\'s ask there', () => {
-    const folded = foldSameAsk('lead', needs(ASK), [], { report, nowIso: NOW, relatives: [sib] })
-    expect(foldSameAsk('lead', needs(ASK), [], { report, prev: folded, answeredAt: () => '2026-11-04T10:30:00.000Z' })).toMatchObject({ state: 'waiting', sameAsk: { id: 'sib', answered: true } })
-    expect(foldSameAsk('lead', needs(ASK), [], { report, prev: folded, answeredAt: () => '2026-11-04T09:00:00.000Z' }).state).toBe('needs')
+    const folded = foldSameAsk('lead', needs(ASK, { decision: ONE_R }), [], { report, nowIso: NOW, relatives: [sib] })
+    expect(foldSameAsk('lead', needs(ASK, { decision: ONE_R }), [], { report, prev: folded, answeredAt: () => '2026-11-04T10:30:00.000Z' })).toMatchObject({ state: 'waiting', sameAsk: { id: 'sib', answered: true } })
+    expect(foldSameAsk('lead', needs(ASK, { decision: ONE_R }), [], { report, prev: folded, answeredAt: () => '2026-11-04T09:00:00.000Z' }).state).toBe('needs')
   })
 
   it('an answer taken back there (sessions/ask-withdraw.ts): a teammate that read it answered reads it so no more: its own ask returns, or folds open while that task asks again', () => {
-    const folded = foldSameAsk('lead', needs(ASK), [], { report, nowIso: NOW, relatives: [sib] })
-    const answered = foldSameAsk('lead', needs(ASK), [], { report, prev: folded, answeredAt: () => '2026-11-04T10:30:00.000Z' })
+    const folded = foldSameAsk('lead', needs(ASK, { decision: ONE_R }), [], { report, nowIso: NOW, relatives: [sib] })
+    const answered = foldSameAsk('lead', needs(ASK, { decision: ONE_R }), [], { report, prev: folded, answeredAt: () => '2026-11-04T10:30:00.000Z' })
     expect(answered).toMatchObject({ sameAsk: { answered: true } })
     // The answer was taken back after the fold: no evidence left, its own ask is back.
     const taken = () => '2026-11-04T11:00:00.000Z'
-    expect(foldSameAsk('lead', needs(ASK), [], { report, prev: answered, withdrawnAt: taken }).state).toBe('needs')
+    expect(foldSameAsk('lead', needs(ASK, { decision: ONE_R }), [], { report, prev: answered, withdrawnAt: taken }).state).toBe('needs')
     // That task asks it again: still one ask, shown there, open.
-    const open = foldSameAsk('lead', needs(ASK), [], { report, prev: answered, withdrawnAt: taken, stillAsks: () => true })
+    const open = foldSameAsk('lead', needs(ASK, { decision: ONE_R }), [], { report, prev: answered, withdrawnAt: taken, stillAsks: () => true })
     expect(open).toMatchObject({ state: 'waiting', sameAsk: { id: 'sib' } })
     expect(open.sameAsk?.answered).toBeUndefined()
     // The user answered there after the withdrawal: answered again.
-    expect(foldSameAsk('lead', needs(ASK), [], { report, prev: answered, withdrawnAt: taken, personInputAt: () => '2026-11-04T11:30:00.000Z' }))
+    expect(foldSameAsk('lead', needs(ASK, { decision: ONE_R }), [], { report, prev: answered, withdrawnAt: taken, personInputAt: () => '2026-11-04T11:30:00.000Z' }))
       .toMatchObject({ sameAsk: { answered: true } })
     // A withdrawal from before the fold says nothing about it.
-    expect(foldSameAsk('lead', needs(ASK), [], { report, prev: answered, withdrawnAt: () => '2026-11-01T00:00:00.000Z' })).toMatchObject({ sameAsk: { answered: true } })
+    expect(foldSameAsk('lead', needs(ASK, { decision: ONE_R }), [], { report, prev: answered, withdrawnAt: () => '2026-11-01T00:00:00.000Z' })).toMatchObject({ sameAsk: { answered: true } })
   })
 
   it('withdrawnAtOf reads the task\'s own withdrawals of that ask, the newest', () => {
@@ -314,10 +324,10 @@ describe('the teams a task is in', () => {
     expect(teamKeysOf(tasks.find((t) => t.id === 'w')!, new Map(tasks.map((t) => [t.id, t])), tasks.filter((t) => t.org_role === 'lead'))).toEqual(['lead:vp', 'root:w'])
   })
 
-  it('the write check and the status question read the teammates too', () => {
+  it('the status question reads the teammates too', () => {
     const asking = tasks.map((t) => (t.id === 'b' ? { ...t, user_status: needs('Should the handler wait for the plugin rollout?') } : t))
     expect(treeAround('a1', asking).find((r) => r.task.id === 'b')?.relation).toBe('team')
-    expect(findSameAsk('Should the handler wait for the plugin rollout?', treeAsksOf('a1', asking, [], true))).toMatchObject({ taskId: 'b', relation: 'team' })
+    expect(treeAsksOf('a1', asking, []).find((a) => a.taskId === 'b')).toMatchObject({ relation: 'team' })
     expect(relativeAsksIndex(asking)(asking.find((t) => t.id === 'o')!)).toEqual([{ id: 'b', title: 'B', ask: 'Should the handler wait for the plugin rollout?', createdAt: at(4) }])
   })
 })

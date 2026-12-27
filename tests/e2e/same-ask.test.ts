@@ -7,13 +7,14 @@
  *    reading user_status (the web list, the v1 list the phone reads, the Org counts, a VP's Brief,
  *    the leader's rolled asks) has one Needs you;
  *  - answering the subtask settles both: the lead stays off the user's list;
- *  - the writes: a report line, a decision letter and a Thread put on the user while a task in the
- *    tree already asks the same are refused (409 same_ask, that task named), and go with a reason;
+ *  - two of them are one decision by a session's own word (same_as) or one decision id: the same words with
+ *    neither are written and shown twice, whoever writes them (a report line, a letter, a Thread);
  *  - the turn-end status question lists the tree's open asks.
  * Only the Claude CLI is mocked (nothing here runs one).
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
 import { untilSessionSettled } from '../helpers/session-settled.js'
+import { createHash } from 'node:crypto'
 import fs from 'node:fs/promises'
 import type { AddressInfo } from 'node:net'
 import { choiceOptions, reportAskOptions } from '../helpers/choice-card.js'
@@ -54,11 +55,14 @@ async function asking(title: string, ask: string | null, parent?: string, projec
   return { id, sid }
 }
 
-/** Its turn ended asking the user `ask` (what the status question stores, report-phase moves). */
-async function report(id: string, ask: string, kind = 'spending'): Promise<void> {
+/** The decision id of a task's question, as the stamp gives one (ask-decision.ts): the same words of one task keep it. */
+const askIdOf = (id: string, ask: string) => `ask-${createHash('sha1').update(`${id}|${ask}`).digest('hex').slice(0, 6)}`
+
+/** Its turn ended asking the user `ask`, the decision of the task `same` when it names one (what the status question stores, report-phase moves). */
+async function report(id: string, ask: string, kind = 'spending', same?: string): Promise<void> {
   await updateTask(id, { phase: 'NEED_ACTION' })
   await new Promise((r) => setTimeout(r, 5))
-  await updateTaskRaw(id, { status_report: { state: 'needs', ask, ask_own: { kind, why: 'It is his own decision' }, at: new Date().toISOString(), rule: 2 } } as never, { source: 'test' })
+  await updateTaskRaw(id, { status_report: { state: 'needs', ask, ask_id: askIdOf(id, ask), ask_own: { kind, why: 'It is his own decision' }, at: new Date().toISOString(), rule: 2, ...(same ? { same_as: same } : {}) } } as never, { source: 'test' })
 }
 
 /** The sync runs one level per pass (a leader re-derives from its subtasks' stored statuses). */
@@ -83,6 +87,10 @@ beforeAll(async () => {
   vpId = (await ensureProjectLead('Garden')).id
   lead = await asking('Platform lead', ASK_LEAD)
   child = await asking('Alpha stages', ASK_CHILD, lead.id)
+  await settle()
+  // Word for word but for its frame, and nobody said that it is one decision: he sees both.
+  expect([(await getTask(lead.id)).user_status?.state, (await getTask(child.id)).user_status?.state]).toEqual(['needs', 'needs'])
+  await report(lead.id, ASK_LEAD, 'spending', child.id)
   await settle()
 })
 
@@ -134,20 +142,19 @@ describe('a parent and its subtask ask the same decision', () => {
     await settle()
   })
 
-  it('a report line and a letter asking it again are refused, naming the subtask; a Thread is written', async () => {
+  it('a report line, a letter and a Thread asking it in the same words are written', async () => {
     const line = await call('PUT', `/api/v1/tasks/${lead.id}/report`, { state: 'needs', ...MORE, ask: ASK_LEAD, ask_kind: 'single', ask_options: reportAskOptions(...ACCOUNTS), user_kind: 'spending', user_kind_why: 'It creates paid accounts' }, lead.sid)
-    expect(line.status).toBe(409)
-    const lineBody = await line.json() as { error?: { code?: string; message?: string }; code?: string; message?: string }
-    expect(JSON.stringify(lineBody)).toContain('same_ask')
-    expect(JSON.stringify(lineBody)).toContain(child.id)
+    expect(line.status, await line.clone().text()).toBe(200)
+    await settle()
+    expect((await getTask(lead.id)).user_status).toMatchObject({ state: 'needs', ask: ASK_LEAD })
+    await report(lead.id, ASK_LEAD, 'spending', child.id)
+    await settle()
 
-    const letter = { type: 'action_required', subject: ASK_LEAD, markdown: 'Three accounts for the alpha stages.', actions: [{ id: 'yes', label: 'Create the accounts' }, { id: 'no', label: 'Skip the accounts' }], user_kind: 'spending', user_kind_why: 'It creates paid accounts' }
-    const sent = await call('POST', '/api/v1/human-inbox', letter, lead.sid)
-    expect(sent.status).toBe(409)
-    expect(JSON.stringify(await sent.json())).toMatch(/same_ask[\s\S]*Alpha stages/)
-    // With a reason it is a different decision and goes.
-    const again = await call('POST', '/api/v1/human-inbox', { ...letter, subject: `${ASK_LEAD} (billing owner)`, same_ask_reason: 'It asks who owns the bill, not whether to create them' }, lead.sid)
-    expect(again.status).toBe(201)
+    const letter = { type: 'action_required', subject: ASK_CHILD, markdown: 'Three accounts for the alpha stages.', actions: [{ id: 'yes', label: 'Create the accounts' }, { id: 'no', label: 'Skip the accounts' }], user_kind: 'spending', user_kind_why: 'It creates paid accounts' }
+    const bill = await asking('Billing', null, lead.id)
+    const sent = await call('POST', '/api/v1/human-inbox', letter, bill.sid)
+    expect(sent.status, await sent.clone().text()).toBe(201)
+    await updateTask(bill.id, { phase: 'COMPLETE' })
 
     const VP_SID = 'ffffffff-aaaa-4bbb-8ccc-dddddddddddd'
     await createSessionRecord(VP_SID, vpId, 'Garden', WALNUT_HOME)
@@ -255,10 +262,14 @@ describe('teammates beside each other, and an ask answered above (2026-11-04, af
     await settle();
   });
 
-  it('a teammate putting the same ask on the user from outside is refused, naming the one that asks', async () => {
+  it('a teammate asking it in the same words from outside, with no word that it is the same, is written and shown', async () => {
     const res = await call('PUT', `/api/v1/tasks/${second.id}/report`, { state: 'needs', ...MORE, ask: ASK_R, user_kind: 'user_own', user_kind_why: 'He decides the design' }, second.sid)
-    expect(res.status).toBe(409)
-    expect(JSON.stringify(await res.json())).toMatch(new RegExp(`same_ask[\\s\\S]*${first.id}`))
+    expect(res.status, await res.clone().text()).toBe(200)
+    await settle()
+    expect((await getTask(second.id)).user_status).toMatchObject({ state: 'needs', ask: ASK_R })
+    await report(second.id, ASK_R, 'user_own', first.id)
+    await settle()
+    expect((await getTask(second.id)).user_status).toMatchObject({ state: 'waiting', sameAsk: { id: first.id } })
   })
 
   it('answers_ask from a teammate or for a task asking nothing is refused', async () => {
@@ -333,10 +344,10 @@ describe('answers_ask guards (2026-11-04 review)', () => {
   it('a task whose ask shows on another is answered there: Walnut names that task', async () => {
     const a = await asking('Meadow holder', null, undefined, 'Meadow')
     const b = await asking('Meadow follower', null, undefined, 'Meadow')
-    for (const t of [a, b]) await report(t.id, 'Rename the Meadow staging stage to beta?', 'user_own')
+    const [holder, follower] = [a, b]
+    await report(holder.id, 'Rename the Meadow staging stage to beta?', 'user_own')
+    await report(follower.id, 'Rename the Meadow staging stage to beta?', 'user_own', holder.id)
     await settle()
-    const holder = (await getTask(b.id)).user_status?.sameAsk ? a : b
-    const follower = holder === a ? b : a
     expect((await getTask(follower.id)).user_status).toMatchObject({ sameAsk: { id: holder.id, team: true } })
     const res = await call('POST', '/api/v1/messages', { to: follower.id, title: 'Yes', text: 'Rename it.', answers_ask: true, expect_reply: false }, LEAD2_SID)
     expect(res.status).toBe(409)
@@ -371,7 +382,7 @@ describe('a task\'s own Needs you and its decision letter (2026-11-30)', () => {
     expect(res.status, await res.clone().text()).toBe(409)
     const body = JSON.stringify(await res.json())
     expect(body).toContain('same_ask')
-    expect(body).toContain('your own status already asks the user this on his Needs you')
+    expect(body).toContain('your own status already asks the user on his Needs you')
     const { listLetters } = await import('../../src/core/human-inbox/store.js')
     expect((await listLetters({ archived: false })).letters.filter((l) => l.sender?.taskId === own.id)).toHaveLength(0)
   })
@@ -384,7 +395,7 @@ describe('a task\'s own Needs you and its decision letter (2026-11-30)', () => {
     expect((await getTask(busy.id)).user_status?.state).toBe('working')
     const res = await call('POST', '/api/v1/human-inbox', letterOf('Plant order: yes or no?'), busy.sid)
     expect(res.status, await res.clone().text()).toBe(409)
-    expect(JSON.stringify(await res.json())).toContain('your own status already asks the user this on his Needs you')
+    expect(JSON.stringify(await res.json())).toContain('your own status already asks the user on his Needs you')
     await updateSessionRecord(busy.sid, { process_status: 'idle' } as never)
   })
 
@@ -410,12 +421,11 @@ describe('a task\'s own Needs you and its decision letter (2026-11-30)', () => {
     expect(after.status, await after.clone().text()).toBe(201)
   })
 
-  it('a Board choice about a task asking the same on its own Needs you is refused', async () => {
+  it('a Board choice in the words of a question its task asks on its own Needs you is written: only an id says it is that decision', async () => {
     const owner = await asking('Pantry board owner', 'Pick the grocery delivery slot for Saturday morning', undefined, 'Pantry')
     await settle()
     const html = `<html><body><h1>Pantry</h1><walnut-choice id="slot" title="Pick the grocery delivery slot for Saturday morning" options="a:Plan A: the eight o'clock slot,b:Plan B: the ten o'clock slot"></walnut-choice></body></html>`
     const res = await call('PUT', `/api/v1/tasks/${owner.id}/board`, { html }, owner.sid)
-    expect(res.status, await res.clone().text()).toBe(409)
-    expect(JSON.stringify(await res.json())).toContain('the task it is about already asks the user this on his Needs you')
+    expect(res.status, await res.clone().text()).toBe(200)
   })
 })

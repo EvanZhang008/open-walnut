@@ -35,7 +35,7 @@ const LISTED: Readonly<Record<string, readonly [number, Asks]>> = {
   'src/core/org/answered-twins.ts': [1, 'judge'],
   // A report that only asked keeps no state once its question ended.
   'src/core/sessions/decision-twins.ts': [1, 'judge'],
-  'src/core/ask-repeat.ts': [4, 'task'],
+  'src/core/ask-repeat.ts': [3, 'task'],
   'src/core/human-inbox/letter-to-thread.ts': [1, 'own'],
   'src/core/human-inbox/sign-in-card.ts': [3, 'own'],
   'src/core/org/ask-alike.ts': [2, 'own'],

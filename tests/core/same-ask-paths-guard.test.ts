@@ -14,6 +14,7 @@ import { describe, it, expect } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
 import { FOLDABLE_SOURCES } from '../../src/core/same-ask.js'
+import { quotedStrings } from '../helpers/source-literals.js'
 
 const ROOT = path.resolve(__dirname, '../..')
 const read = (rel: string) => fs.readFileSync(path.join(ROOT, rel), 'utf8')
@@ -120,13 +121,36 @@ describe('every write that asks the user is checked', () => {
 })
 
 describe('two questions are one decision only by an id or the agent\'s own word', () => {
-  it('the check at a write runs only in refuseSameAsk', () => {
-    expect(filesWith(/\bfindSameAsk\(/).filter((f) => f !== 'src/core/same-ask.ts')).toEqual(['src/core/same-ask-tree.ts'])
-    expect(code('src/core/same-ask-tree.ts').match(/\bfindSameAsk\(/g)).toHaveLength(1)
+  /** What compared two tasks' questions by their words or asked a model about them (2026-12-27: each refused or hid a question that was another decision). */
+  const GONE = [
+    // By a model.
+    'meaningCheckOn', 'sameAskByMeaning', 'sameAskByMeaningJudged', 'readMeaningAnswer', 'setMeaningJudgeOverride', 'runStandingAsks', 'keepersFor', 'sameTaskKeepers', 'passReader', 'readChanged', 'readMovedOwners', 'readMovedMarks', 'asks_same_by_meaning', 'asks_standing_tell',
+    // By words.
+    'repeatLevel', 'repeatIn', 'repeatOf', 'refuseAnsweredOnCard', 'refuseAfterEnd', 'refusalUnread', 'findSameAsk', 'sameAskMessage', 'refuseHandedAsk', 'handedWordsCover', 'openWordsCount', 'askedFirst',
+  ]
+  it('no code that judged it by words or by a model comes back', () => {
+    const named = new RegExp(`\\b(?:${GONE.join('|')})\\b`)
+    expect(filesWith(named).filter((f) => f.startsWith('src/core/'))).toEqual([])
   })
 
-  it('no file that decides it reads a model', () => {
-    for (const f of ['src/core/user-status-sync.ts', 'src/core/same-ask.ts', 'src/core/user-status.ts', 'src/core/ask-repeat.ts', 'src/core/decision-owner.ts', 'src/core/tree-cards.ts', 'src/core/sessions/standing-asks.ts', 'src/core/sessions/owner-answered.ts']) expect(code(f), f).not.toMatch(/fast-model-call/)
+  /** The modules that hold his questions, his answers and what two of them share. */
+  const QUESTIONS = /\/(?:same-ask|same-ask-tree|ask-repeat|ask-decision|decision-owner|tree-cards|his-answers|ask-alike|decision-twins|answered-twins|own-card-asks|standing-asks|owner-answered)\.js$/
+  /** The files that ask a fast model and read one of them, with what the model is asked. */
+  const ONE_QUESTION: Record<string, string> = {
+    'src/core/sessions/unclear-ask.ts': 'whether one question can be read on its own; no other question is in the input',
+  }
+  it('no file that asks a fast model reads the questions of two places', () => {
+    const askers = FILES.filter((f) => f.startsWith('src/core/')).filter((f) => {
+      const files = quotedStrings(read(f)).filter((s) => s.endsWith('.js'))
+      return files.some((s) => /\/(?:fast-model-call|cheap-model)\.js$/.test(s)) && files.some((s) => QUESTIONS.test(s))
+    })
+    expect(askers.sort(), 'a model\'s word never says that two questions are one decision: compare ids, or ask the session itself (FOR_USER_ASK_SAME, same_as)').toEqual(Object.keys(ONE_QUESTION).sort())
+  })
+
+  it('two tasks\' asks fold by an id, or by a session\'s own word', () => {
+    const src = code('src/core/same-ask.ts')
+    const fold = src.slice(src.indexOf('export function foldSameAsk('))
+    expect(fold.slice(0, fold.indexOf('\n}\n'))).not.toMatch(/sameAskText|sameAskReworded|askIsPartOf|sameDecision/)
   })
 })
 

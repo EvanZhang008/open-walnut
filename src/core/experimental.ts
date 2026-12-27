@@ -831,8 +831,8 @@ export const EXPERIMENTAL_FEATURES = [
     id: 'asks_once_across_org',
     category: 'teams',
     name: 'A decision is put to you once, in any team',
-    summary: 'An agent asking what you answered in the last 7 days, or what another team asks you now, is told where instead.',
-    description: 'When an agent puts a decision before you (a status it sets or says at the end of a turn, a VP\'s or Main\'s question in its chat, a card on its Threads, a decision letter, a Board choice) that you answered on a card in the last 7 days, or that another task is asking you right now, in any team, Walnut holds it back and tells the agent where: the card, what it asks, and what you chose when you answered. One you answered is held back once; asked again, it goes through. One still in front of you is held back until the agent says how its decision differs, and the task that asked first keeps its question. A card a task puts up for the decision its own Needs you already asks, in other words with the same choices, or a Needs you it sets for the decision its own card asks, is held back the same way until it uses the same words (then you see one). It is found by the same decision id, or the same or alike words. A private task is never told and its words are never shown to another task. Off: nothing is checked across teams, as before.',
+    summary: 'An agent that names a decision you answered in the last 7 days is told your answer instead.',
+    description: 'You answer a decision on one task\'s card, and another task needs the same one. With this on, a task that puts a decision before you naming one you answered (by its id) is held back once and told where: the card, what it asked and what you chose; asked again, it goes through. The wording of two questions is never compared, so a question no agent says is the same is always put to you, at worst a second time. Nothing on a private task\'s card is told to another task.',
     default: false,
   },
   {

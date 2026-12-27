@@ -53,6 +53,14 @@ beforeAll(async () => {
 beforeEach(() => { vi.restoreAllMocks(); projects.broken = false })
 afterAll(async () => { await fsp.rm(WALNUT_HOME, { recursive: true, force: true }) })
 
+/** A reader, and a task of another team that asks him about the ticket the reader works on. */
+async function sameTicket(over: Record<string, unknown>): Promise<{ reader: string; other: string; ask: string }> {
+  const ticket = `TKT-${8000 + n}`, ask = `Lay slate or gravel on the lower terrace path for ${ticket}?`
+  const reader = await task('Wall repair', {}, [`ticket:${ticket}`])
+  const top = await task('Path works', { project: over.project ?? 'Terraces' })
+  return { reader, ask, other: await task('Lower path', { ...asks(ask), parent_task_id: top, ...over }, [`ticket:${ticket}`]) }
+}
+
 /** A reader and another task beside it, under one lead that asks nothing. */
 async function beside(over: Record<string, unknown>, reader: Record<string, unknown> = {}): Promise<{ reader: string; other: string; lead: string }> {
   const lead = await task('Terrace lead')
@@ -73,13 +81,13 @@ describe.each(PAIRS)('an open ask of a task beside it %s', (_pair, over, told) =
     if (!told) expect(JSON.stringify(left)).not.toMatch(/slate|Lower path/)
   })
 
-  it(`is named ${told ? 'with its words' : 'by its id and the call that reads it'} in a refusal`, async () => {
-    const { reader, other } = await beside(over)
-    const why = await refusal(refuseSameAsk(reader, ASK, 'report'))
-    expect(why).toContain('already asks the user this in its status (Needs you)')
+  it(`is named ${told ? 'with its words' : 'by its id and the call that reads it'} in the refusal of an ask about the same ticket`, async () => {
+    const { reader, other, ask } = await sameTicket(over)
+    const why = await refusal(refuseSameAsk(reader, ask, 'report'))
+    expect(why).toContain('already asks the user about')
     expect(why).toContain(other)
     expect(why.includes('Lower path')).toBe(told)
-    expect(why.includes(`"${ASK}"`)).toBe(told)
+    expect(why.includes(`"${ask}"`)).toBe(told)
     expect(why.includes(`(task_get {"id":"${other}"} reads it)`)).toBe(!told)
   })
 
@@ -105,15 +113,13 @@ it('a list with nothing left out and nothing open says so', async () => {
 })
 
 describe('an open ask of a task below it', () => {
-  it.each(PAIRS)('is told with its words, in the question and in a refusal: a subtask %s', async (_pair, over) => {
+  it.each(PAIRS)('is told with its words in the question, and the same words asked by the reader are written: a subtask %s', async (_pair, over) => {
     const reader = await task('Terrace plan')
     const other = await task('Lower path', { ...asks(ASK), parent_task_id: reader, ...over })
     const q = await sameAskQuestionFor(reader)
     expect(q).toContain(`- [${other}] Lower path`)
     expect(q).toContain(`(your subtask): "${ASK}"`)
-    const why = await refusal(refuseSameAsk(reader, ASK, 'report'))
-    expect(why).toContain(`"${ASK}"`)
-    expect(why).not.toContain('reads it)')
+    expect(await refusal(refuseSameAsk(reader, ASK, 'report'))).toBe('')
   })
 
   it('a lead in the Inbox reads its own marked subtask, and not a marked task beside it', async () => {
@@ -174,13 +180,11 @@ describe('the note about another team\'s news (matterNewsBody)', () => {
 })
 
 describe('a Board choice about another task', () => {
-  it.each(PAIRS)('is refused to the Board\'s own task as that one may be told: a task %s', async (_pair, over, told) => {
+  it.each(PAIRS)('about what was answered for it is refused to the Board\'s own task as that one may be told: a task %s', async (_pair, over, told) => {
     const board = await task('Garden board')
+    // Its own ask in the same words is no reason: the choice is a decision of its own.
     const about = await task('Lower path', { ...asks(ASK), ...over })
-    const why = await refusal(refuseSameAsk(about, ASK, 'choice', null, [], null, board))
-    expect(why).toContain('the task it is about already asks the user this on his Needs you')
-    expect(why.includes(ASK)).toBe(told)
-    expect(why.includes(`(task_get {"id":"${about}"} reads it)`)).toBe(!told)
+    expect(await refusal(refuseSameAsk(about, ASK, 'choice', null, [], null, board))).toBe('')
     // An answer given to that task in the user's place is that task's too.
     const answered = await task('Upper path', { ...over, ask_answered: { ask: ASK, text: 'Gravel, it drains', by: board, byTitle: 'Garden desk', at: now() } })
     const again = await refusal(refuseSameAsk(answered, ASK, 'choice', null, [], null, board))
@@ -188,42 +192,18 @@ describe('a Board choice about another task', () => {
     expect(again.includes('Gravel, it drains')).toBe(told)
     expect(again.includes(answered)).toBe(!told)
   })
-
-  it('names an ask below the other task by ids to a Board it is not below', async () => {
-    const board = await task('Garden board')
-    const about = await task('Lower path')
-    const below = await task('Slate order', { ...asks(ASK), parent_task_id: about, project: 'Sheds', ...PRIVATE })
-    expect(await refusal(refuseSameAsk(about, ASK, 'report'))).toContain(`"${ASK}"`)
-    const why = await refusal(refuseSameAsk(about, ASK, 'choice', null, [], null, board))
-    expect(why).toContain(`(task_get {"id":"${below}"} reads it)`)
-    expect(why).not.toMatch(/Slate order|slate or gravel/)
-  })
-})
-
-describe('the place another task left its decision to, ended with his words (ask-repeat.ts refuseAfterEnd)', () => {
-  it('a Board choice about that task names it by ids; the task itself reads his words', async () => {
-    const board = await task('Garden board')
-    const node = await task('Lower path')
-    const mark = () => [{ ask: 'Slate or gravel?', said: ASK, with: `${node}:th-0a0b0c0d`, at: now(), node, threadId: 'th-0a0b0c0d', ended: now(), how: 'answered', chose: 'Gravel, it drains' }]
-    const about = await task('Upper path', { standing_asks: mark() })
-    const why = await refusal(refuseSameAsk(about, ASK, 'choice', null, [], null, board))
-    expect(why).toContain(`on the card th-0a0b0c0d of the task ${node}, and the user answered it there (thread_get {"id":"th-0a0b0c0d","task":"${node}"})`)
-    expect(why).not.toMatch(/Gravel, it drains|Lower path/)
-    await updateTaskRaw(about, { standing_asks: mark() } as never, { source: 'test' })
-    expect(await refusal(refuseSameAsk(about, ASK, 'report'))).toContain('he chose "Gravel, it drains"')
-  })
 })
 
 describe('when the projects cannot be read', () => {
   it('a task is still told its own ask, and nothing of another\'s words', async () => {
     const own = await task('Terrace plan', asks(ASK))
-    const { reader, other } = await beside({})
+    const { reader, other, ask } = await sameTicket({})
     projects.broken = true
     const why = await refusal(refuseSameAsk(own, 'May the neighbour cut the hedge?', 'letter'))
-    expect(why).toContain(`your own status already asks the user this on his Needs you: "${ASK}"`)
-    const theirs = await refusal(refuseSameAsk(reader, ASK, 'report'))
+    expect(why).toContain(`your own status already asks the user on his Needs you: "${ASK}"`)
+    const theirs = await refusal(refuseSameAsk(reader, ask, 'report'))
     expect(theirs).toContain(`(task_get {"id":"${other}"} reads it)`)
-    expect(theirs).not.toContain(ASK)
+    expect(theirs).not.toContain('slate')
   })
 })
 

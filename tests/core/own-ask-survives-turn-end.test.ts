@@ -25,7 +25,6 @@ import { addTask, getTask, updateTaskRaw } from '../../src/core/task-manager.js'
 import { createSessionRecord, updateSessionRecord } from '../../src/core/session-tracker.js'
 import type { StatusReport } from '../../src/core/user-status.js'
 import { askDecisionQuestion } from '../../src/core/ask-decision.js'
-import { readStatusReport } from '../../src/core/session-hooks/builtins.js'
 
 const ROOT = path.resolve(__dirname, '../..')
 const iso = (ms: number) => new Date(ms).toISOString()
@@ -251,34 +250,18 @@ describe('keepOwnAskWrite', () => {
   })
 })
 
-describe('cardForOwnAsk: a card the turn\'s end names is taken for the own ask only when the answer asks that very ask', () => {
+describe('cardForOwnAsk: a card the turn\'s end names is taken for the own ask, whatever the words, unless its id line says another decision', () => {
   const CARD = 'th-0a0b0c0d'
   const own = (ask: string, over: Partial<StatusReport> = {}): StatusReport => ({ state: 'needs', ask, ask_id: 'ask-1a2b', ask_by_self: true, at: iso(1), session_id: 'sid-own', ...over })
   const names = (ask: string, over: Partial<StatusReport> = {}): StatusReport => ({ state: 'needs', ask, same_as: CARD, at: iso(2), ...over })
-  const ORDER = 'Order forty new seed trays for the spring sowing?'
 
-  it('the same words, or its decision\'s id with any words', async () => {
-    expect(await cardForOwnAsk('no-such-task', own(ORDER), names(ORDER))).toEqual({ card: CARD })
-    expect(await cardForOwnAsk('no-such-task', own('Can I do it?'), names('Is this ok?', { ask_id: 'ask-1a2b' }))).toEqual({ card: CARD })
-  })
-
-  // Too few content words to say anything: such asks have the same key, or an empty one, whatever they are about.
   it.each([
-    ['two questions with no content word', 'Can I do it?', 'Is this ok?'],
-    ['one of a single word', 'Merge it?', 'Merge it?'],
-    ['two of another script, framing words alone', '\u53ef\u4ee5\u5417\uff1f', '\u597d\u5417\uff1f'],
-  ])('%s and no id: not taken, and the session is told', async (_what, mine, said) => {
-    expect(await cardForOwnAsk('no-such-task', own(mine), names(said))).toEqual({ unused: expect.stringContaining(`The card ${CARD} you named was not used`) })
-  })
-
-  it('one longer than a status line holds, said word for word, is that ask; another beginning is not', async () => {
-    const long = `Order ${Array.from({ length: 31 }, (_, i) => `tray${i + 10}`).join(', ')} for the spring sowing in the lower greenhouse?`
-    expect(long.length).toBeGreaterThan(280)
-    expect(long.length).toBeLessThanOrEqual(300)
-    const line = (ask: string) => readStatusReport(`FOR_USER_STATE: needs-you\nFOR_USER_ASK: ${ask}\nFOR_USER_ASK_OWN: spending: it buys trays\nFOR_USER_ASK_SAME: ${CARD}`)!
-    expect(line(long).ask!.length).toBeLessThan(long.length)
-    expect(await cardForOwnAsk('no-such-task', own(long), line(long))).toEqual({ card: CARD })
-    expect(await cardForOwnAsk('no-such-task', own(long), line(long.replace('tray10', 'pot10')))).toHaveProperty('unused')
+    ['the same words', 'Order forty new seed trays for the spring sowing?', 'Order forty new seed trays for the spring sowing?', {}],
+    ['its decision\'s id with other words', 'Can I do it?', 'Is this ok?', { ask_id: 'ask-1a2b' }],
+    ['other words and no id', 'Can I do it?', 'Is this ok?', {}],
+    ['words of another script', '\u53ef\u4ee5\u5417\uff1f', '\u597d\u5417\uff1f', {}],
+  ] as const)('%s', async (_what, mine, said, over) => {
+    expect(await cardForOwnAsk('no-such-task', own(mine), names(said, over))).toEqual({ card: CARD })
   })
 })
 

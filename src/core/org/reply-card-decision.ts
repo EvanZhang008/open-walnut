@@ -469,7 +469,7 @@ async function openNewDecision(taskId: string, before: OrgThread, card: CardTag,
     } catch (err) { if (!(err instanceof ThreadError && err.code === 'nothing_to_read')) throw err; }
   }
   // The open looks nothing up again (`checked`): a second answer could refuse what the first let through.
-  const opened = await store.openNodeThread(taskId, input, by, source, { author: true, answers, checked: true });
+  const opened = await store.openNodeThread(taskId, input, by, source, { author: true, answers });
   noteLineWrote([opened], op);
   return opened.id;
 }

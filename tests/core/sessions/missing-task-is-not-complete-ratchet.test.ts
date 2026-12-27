@@ -48,7 +48,6 @@ const APART = 'answers a missing task and a completed one apart'
 /** file → [how many, why each is right: it runs on the leader only, or takes the two apart]. */
 const LISTED: Record<string, [number, string]> = {
   'src/actions/inbox-triage-batch.ts': [1, CLOCK],
-  'src/core/ask-repeat.ts': [1, TURN_END],
   'src/core/boards/choice-threads.ts': [1, ORG],
   'src/core/handed-asks.ts': [1, TURN_END],
   'src/core/health-monitor/fix-task.ts': [3, CLOCK],

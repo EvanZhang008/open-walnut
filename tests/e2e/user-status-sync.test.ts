@@ -70,7 +70,7 @@ describe('user status sync', () => {
     await statusOf(lead.id, (t) => !t.user_status?.threads?.needs);
     await createSessionRecord('cedar-lead-session', lead.id, 'Cedar');
     await updateSessionRecord('cedar-lead-session', { process_status: 'idle' });
-    await updateTaskRaw(lead.id, { phase: 'NEED_ACTION', session_id: 'cedar-lead-session', status_report: { state: 'needs', ask, ask_distinct: true,
+    await updateTaskRaw(lead.id, { phase: 'NEED_ACTION', session_id: 'cedar-lead-session', status_report: { state: 'needs', ask, same_as: owner.id,
       ask_own: { kind: 'user_own', why: 'The same review is already owned.' }, at: new Date().toISOString() } }, { emitEvent: true, source: 'test' });
     const pointer = await statusOf(lead.id, (t) => t.user_status?.sameAsk?.id === owner.id);
     expect(pointer.user_status?.chatAsk).toBeUndefined();

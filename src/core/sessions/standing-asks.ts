@@ -24,7 +24,6 @@
  */
 import { withoutCredentials } from '../credential-text.js';
 import { log } from '../../logging/index.js';
-import type { HisAnswer } from '../ask-repeat.js';
 import { askKey, type AskAnswer } from '../same-ask.js';
 import type { Task } from '../types.js';
 import type { OrgThread } from '../org/threads-model.js';
@@ -53,55 +52,6 @@ export const TOLD_PER_PASS = 3;
 /** How many followed places a task keeps. */
 const KEPT_MAX = 30;
 const ASK_MAX = 200;
-/** How much of the followed place's question a mark keeps. */
-const SAID_MAX = 400;
-
-/**
- * A place as a mark on disk names it: the node and the card, or its status with the decision id its
- * report holds (another decision asked in that status later is another place). Never the question's
- * words: reworded, it is the same place, told once.
- */
-export const placeKey = (a: Pick<HisAnswer, 'node' | 'threadId' | 'statusId'>): string => `${a.node}:${a.threadId || `status${a.statusId ? `:${a.statusId}` : ''}`}`;
-
-/** The mark of a task following the place `keeps`; `cardId`: the decision id its card shows now. Pure. */
-function markOf(mine: string, keeps: HisAnswer, nowMs: number, cardId?: string): StandingAsk {
-  const decision = keeps.threadId ? cardId : keeps.statusId;
-  return {
-    ask: mine, with: placeKey(keeps), at: new Date(nowMs).toISOString(), node: keeps.node, ...(keeps.threadId ? { threadId: keeps.threadId } : {}),
-    said: flat(keeps.ask, SAID_MAX),
-    ...(decision ? { decision } : {}), key: askKey(keeps.ask),
-  };
-}
-
-/** The decision id the card of `keeps` shows now (ask-id-words.ts), or none: a status place, no card, an unreadable file. */
-async function cardIdOf(keeps: HisAnswer): Promise<string | undefined> {
-  if (!keeps.threadId) return undefined;
-  const store = await import('../org/threads-store.js');
-  const t = (await store.readThreads(keeps.node).catch(() => null))?.threads.find((x) => x.id === keeps.threadId);
-  return t ? shownAskId(t) : undefined;
-}
-
-/** The marks with one more, each kind within its own cap: the places its pointer may name, and those it was told of at a write. Pure. */
-function withMark(kept: readonly StandingAsk[], mark: StandingAsk): StandingAsk[] {
-  const all = [...kept, mark];
-  const told = all.filter((m) => m.ask).slice(-KEPT_MAX);
-  const door = all.filter((m) => !m.ask).slice(-KEPT_MAX);
-  return all.filter((m) => told.includes(m) || door.includes(m));
-}
-
-/**
- * The write check told `taskId` that its decision waits on him at `keeps` (ask-repeat.ts): the task
- * follows that place, once per place while it is followed. Never a second open mark for one place.
- */
-export async function followed(taskId: string, keeps: HisAnswer, nowMs = Date.now()): Promise<void> {
-  const { updateTaskRaw } = await import('../task-manager.js');
-  const mark = markOf('', keeps, nowMs, await cardIdOf(keeps));
-  // Read and written under the row's lock: a mark added meanwhile is kept.
-  await updateTaskRaw(taskId, (cur) => {
-    const kept = cur.standing_asks ?? [];
-    return kept.some((s) => s.with === mark.with && !s.ended) ? null : { standing_asks: withMark(kept, mark) };
-  }, { push: false, source: 'standing-asks' });
-}
 
 /** Another team's words as kept or quoted here: one line, cut, never a code or a password (credential-text.ts). */
 export const flat = (s: string, n: number) => withoutCredentials(s).replace(/\s+/g, ' ').trim().slice(0, n);
@@ -348,10 +298,8 @@ async function endedPass(nowMs: number): Promise<string[]> {
         const gone = there.threadId && ended.how === 'gone' ? cardEnd(card, keeper, false) : null;
         const signIn = gone && card ? await signInCardOver(task, card).catch(() => 'unknown' as const) : null;
         const words = mayBeToldIn(task, node, [m.node, ...(card?.tasks ?? [])], now);
-        // How it ended stays on the mark when his words are there to read: the task asking it again is refused once (standing-ended-mark.ts).
-        const how = keeper && (ended.how === 'answered' || ended.how === 'spoke')
-          ? { how: ended.how, ...(ended.how === 'answered' && words ? { chose: flat(ended.chose, 80) } : {}), ...(words ? {} : { quiet: true as const }) }
-          : {};
+        // That his words are there stays on the mark: its own ask, left to that place, is read as answered there (standing-pointer.ts).
+        const how = keeper && (ended.how === 'answered' || ended.how === 'spoke') ? { how: ended.how } : {};
         if (!(await write(task.id, (list) => list.map((k) => (samePlace(k, m) ? { ...k, ended: at, ...how } : k))))) break;
         const { buildWalnutMessage } = await import('../peers/walnut-message-tag.js');
         const { sendMessageToSession } = await import('../session-message-queue.js');
@@ -371,7 +319,7 @@ async function endedPass(nowMs: number): Promise<string[]> {
           // Not sent: what this write closed opens again, so the next pass sends it.
           await write(task.id, (list) => list.map((k) => {
             if (k.ended !== at || k.node !== m.node || (k.threadId ?? '') !== (m.threadId ?? '')) return k;
-            const { ended: _ended, how: _how, chose: _chose, quiet: _quiet, ...open } = k;
+            const { ended: _ended, how: _how, ...open } = k;
             return open;
           }));
         }

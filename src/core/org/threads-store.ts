@@ -28,7 +28,7 @@ import { noteSnoozes } from './thread-snooze-times.js';
 import { withWaitTime } from './thread-wait-time.js';
 import { walnutLetterLanguage as letterLang } from '../human-inbox/walnut-letters/languages.js';
 import {
-  ackSeenFor, checkMovable, markSnoozesEnded, putSnoozes, heldNamedOf, patchCarriesMore, addMovedMessages, carryHisWords, withHisWordsFrom, closeAskOf, credentialFreeTitles, notReacted, reactedSince, deliveryOpen, emptyThreads, enteredNeeds, fileMessage, keepMergedIds, markClosesTold, markRechecked, mergeThreads, movedAway, moveStands, deliverySid, moveThreadIn, moveThreadOut, normalizeThreads, openThread, patchHandsToUser, patchRewordsAsk, relocateThreadOut, sentToSession, setAnswers, splitMessageInto, splitThreadMessage, stampLegacyReplyAt, sweepClosed, ThreadError, threadIdNow, updateThread, HAND_QUOTE_MARKS_MAX,
+  ackSeenFor, checkMovable, markSnoozesEnded, putSnoozes, heldNamedOf, patchCarriesMore, addMovedMessages, carryHisWords, withHisWordsFrom, closeAskOf, credentialFreeTitles, notReacted, reactedSince, deliveryOpen, emptyThreads, enteredNeeds, fileMessage, keepMergedIds, markClosesTold, markRechecked, mergeThreads, movedAway, moveStands, deliverySid, moveThreadIn, moveThreadOut, normalizeThreads, openThread, patchHandsToUser, relocateThreadOut, sentToSession, setAnswers, splitMessageInto, splitThreadMessage, stampLegacyReplyAt, sweepClosed, ThreadError, threadIdNow, updateThread, HAND_QUOTE_MARKS_MAX,
   type HandQuoteMark,
   type FileMessageInput, type FileMessageResult, type MergeOptions, type MoveEnd, type OpenThreadInput, type ThreadAskOwner, type ThreadMoveKind, type ThreadSnoozed, type OrgThread, type UpdateOpts, type ThreadAnswer, type ThreadDelivery, type ThreadMessage, type ThreadPatch, type ThreadState, type ThreadRecheck, type ThreadsFile, type ThreadTextSource, type ThreadWriter,
   type MergedId,
@@ -737,8 +737,6 @@ async function refuseCitedWords(taskId: string, input: { user_kind?: unknown; us
 export type OpenChecksOpts = {
   /** threads_layers: the thread or named parent it opens under, in the open's own write (refused there with nothing written). */
   branchUnder?: string;
-  /** openNodeThreadChecks ran for this very card: what he answered is not looked up again (a second answer could refuse what the first let through). */
-  checked?: true;
 } & ThreadDoor;
 
 /** No open is refused for resembling another thread (2026-12-26): the door's answer lists the node's other open threads instead (threads-held.ts). */
@@ -780,7 +778,6 @@ export async function openNodeThreadChecks(taskId: string, input: OpenThreadInpu
   // The task's other asks it names as replaced (thread-supersede.ts).
   const { ownSuperseded, namedElsewhere, tookNothingOff, refuseOverHisReply } = await import('./thread-supersede.js');
   if (dry) await refuseOverHisReply(taskId, by, dry, opts.answers);
-  if (dry && !opts.checked) await (await import('../ask-repeat.js')).refuseAnsweredOnCard(taskId, dry, by, input);
   const replaced = needs ? await ownSuperseded(taskId, by, input) : [];
   // An ask it names beyond its own (its lead's card, a card below it): stepped aside there, or refused by name.
   const elsewhere = needs ? await namedElsewhere(taskId, by, input.supersedes, replaced) : [];
@@ -955,13 +952,7 @@ export async function patchThread(taskId: string, id: string, patch: ThreadPatch
       const dry = updateThread(await readThreads(taskId), id, rest, by, new Date().toISOString(), source, { ...(door.author ? { author: true } : {}), ...(door.withAnswer ? { answered: true } : {}) }).thread;
       await refuseCitedWords(taskId, rest);
       await (await import('./thread-supersede.js')).refuseOverHisReply(taskId, by, dry, door.answers);
-      await (await import('../ask-repeat.js')).refuseAnsweredOnCard(taskId, dry, by);
       replaced = await (await import('./thread-supersede.js')).ownSuperseded(taskId, by, rest, id);
-    } else if (cur && patchRewordsAsk(cur, rest)) {
-      const dry = updateThread(await readThreads(taskId), id, rest, by, new Date().toISOString(), source, door.author ? { author: true } : {}).thread;
-      // A card already waiting on him that now asks another thing is put before him anew: what he answered is
-      // read as for a card handed to him (2026-12-27: a waiting card changed to a decision he had answered).
-      await (await import('../ask-repeat.js')).refuseAnsweredOnCard(taskId, dry, by, {}, cur);
     }
     // The asks it names beyond its own, while this thread waits on him after the write (handed to him
     // now, or already there): stepped aside on their own node, or refused by name (thread-supersede.ts).

@@ -107,7 +107,7 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     },
     'the refusal of an ask he answered': {
       tell: async () => {
-        const err = await refuseRepeat(other.id, ASK, 'report' as never, { options: LABELS }, await listTasks()).then(() => null, (e: Error) => e)
+        const err = await refuseRepeat(other.id, 'report', { id: ASK_ID, said: true }, await listTasks()).then(() => null, (e: Error) => e)
         expect(err?.message).toContain('Replace the sheet')
         sent.push({ sid: other.sid, text: err!.message })
       },
@@ -227,7 +227,7 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
   })
 
   it('refused once and let through, its decision is another one: a changed pick is not told to it', async () => {
-    const ask = async () => refuseRepeat(other.id, ASK, 'report' as never, { options: LABELS }, await listTasks()).then(() => 'through', () => 'refused')
+    const ask = async () => refuseRepeat(other.id, 'report', { id: ASK_ID, said: true }, await listTasks()).then(() => 'through', () => 'refused')
     await press('Replace the sheet')
     expect([await ask(), await ask()]).toEqual(['refused', 'through'])
     await press('Patch it')
@@ -370,13 +370,13 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     expect(told()).toHaveLength(1)
   })
 
-  it('the mark of the first pick says the one of now, and words of his that change no pick go to no task told that way', async () => {
+  it('words of his that change no pick go to no task told that way', async () => {
     await follow()
     await press('Replace the sheet')
     await runStandingEnded(Date.now() + 5000)
     await press('Patch it')
     await tellCardFollowers(roof.id, CARD)
-    expect((await getTask(other.id)).standing_asks!.at(-1)).toMatchObject({ how: 'answered', chose: 'Patch it' })
+    expect((await getTask(other.id)).standing_asks!.at(-1)).toMatchObject({ how: 'answered' })
     clock += 1000
     await replyOnThread({ viewer: roof.id, node: roof.id, threadId: CARD, text: 'Mind the gutter.', by: 'human', at: new Date(clock).toISOString() } as never)
     await tellCardFollowers(roof.id, CARD)
