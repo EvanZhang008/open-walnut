@@ -1713,7 +1713,7 @@ function answerInbox(p, req, res, raw, url) {
 //        unknown action, else the answer is threaded as a human turn with a
 //        queued delivery.
 //   POST /__stub/stt?mode=ok|unavailable|empty[&text=T] → what
-//        POST /api/v1/stt/transcribe answers. `ok` returns T (default below).
+//        POST /api/v1/stt/{transcribe,recordings/:id/transcribe} answers. `ok` returns T (default below).
 //        `unavailable` is the real route's 503 stt_unavailable.
 // The cloud companion's words when there is no bridge to the Mac at all
 // (src/web/routes/bridge-offline-copy.ts): the case that provably sent nothing.
@@ -1752,7 +1752,7 @@ const settleTimers = new Set()
 function freshLetterReply() {
   return {
     delivery: 'queued', fail: 'none', failCount: 0, delayMs: 0, settleMs: 20_000, skewMs: 0, posts: [], hold: 'none',
-    sttMode: 'ok', sttText: STT_DEFAULT_TEXT, sttCalls: 0, readFailCount: 0, reads: 0, answers: [],
+    sttMode: 'ok', sttText: STT_DEFAULT_TEXT, sttCalls: 0, takes: new Map(), readFailCount: 0, reads: 0, answers: [],
   }
 }
 
@@ -1987,13 +1987,27 @@ function answerLetterReply(p, req, res, raw) {
     json(res, 200, { letter: { ...letter, body: `# ${letter.subject}\n\nThis is the body of ${letter.id}.` }, delivery })
     return true
   }
-  if (p === '/api/v1/stt/transcribe' && req.method === 'POST') {
+  // A take goes up in chunks, is committed, then heard (src/web/routes/voice-archive-v1.ts).
+  const take = p.match(/^\/api\/v1\/stt\/recordings\/([^/]+)\/(chunks|commit|text)$/)
+  if (take && req.method === 'POST') {
+    const id = decodeURIComponent(take[1])
+    let sent = {}
+    try { sent = JSON.parse(raw || '{}') } catch { /* answered as an empty body */ }
+    const saved = letterReply.takes.get(id) ?? { id, createdAt: nowISO(), format: 'wav', audioSizeBytes: 0, state: 'uploading', primarySaved: true }
+    for (const key of ['createdAt', 'format', 'audioSizeBytes', 'text']) if (sent[key] != null) saved[key] = sent[key]
+    if (take[2] !== 'chunks') saved.state = 'saved'
+    letterReply.takes.set(id, saved)
+    json(res, 200, saved)
+    return true
+  }
+  const heard = p.match(/^\/api\/v1\/stt\/recordings\/([^/]+)\/transcribe$/)
+  if ((heard || p === '/api/v1/stt/transcribe') && req.method === 'POST') {
     letterReply.sttCalls += 1
     if (letterReply.sttMode === 'unavailable') {
       // The real route's answer when no engine is reachable (src/web/routes/stt-v1.ts).
       json(res, 503, { error: { code: 'stt_unavailable', message: 'No speech engine is reachable right now' } })
     } else {
-      json(res, 200, { text: letterReply.sttMode === 'empty' ? '' : letterReply.sttText })
+      json(res, 200, { text: letterReply.sttMode === 'empty' ? '' : letterReply.sttText, ...(heard ? { recordingId: decodeURIComponent(heard[1]), primarySaved: true } : {}) })
     }
     return true
   }
