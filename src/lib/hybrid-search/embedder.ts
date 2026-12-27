@@ -21,6 +21,7 @@ import { fileURLToPath } from 'node:url';
 import { cosineInt8, type RecallRead } from './doc-vec-cosine.js';
 import { createQueryElsewhere, embedSpaceOf, type EmbedElsewhere, type EmbedSpace, type PassageSource } from './embed-elsewhere.js';
 import type { LogFn, WorkerLauncher } from './index.js';
+import { usableCores } from '../usable-cores.js';
 import { withinMs, type VectorReads } from './vector-reads.js';
 
 export { cosineInt8 };
@@ -452,6 +453,7 @@ export function createEmbedder(config: EmbedderRuntimeConfig, log: LogFn, option
         dbPath: config.dbPath,
         // The worker sizes onnxruntime per lane (embed-worker.ts ORT_LANE_OPTIONS).
         lane: role,
+        threads: Math.min(2, usableCores()),
       };
       let w: ChildProcess;
       try {

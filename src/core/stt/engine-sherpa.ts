@@ -9,6 +9,7 @@ import { readFile, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { log } from '../../logging/index.js';
 import { toHeardWav, cleanupTempFile, isFfmpegAvailable } from './audio-convert.js';
+import { usableCores } from '../../lib/usable-cores.js';
 import { assertVoiceHere, voiceOffHere } from './voice-here.js';
 import type { SttEngine, SttRequest, SttResult } from './types.js';
 
@@ -44,7 +45,7 @@ async function fileExists(p: string): Promise<boolean> {
 
 function buildRecognizerConfig(cfg: SherpaConfig) {
   const dir = cfg.modelDir;
-  const numThreads = cfg.numThreads ?? 4;
+  const numThreads = cfg.numThreads ?? Math.min(4, usableCores());
 
   switch (cfg.modelType) {
     case 'sense_voice':

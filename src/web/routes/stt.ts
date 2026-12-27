@@ -598,7 +598,7 @@ async function tryAutoHealSttConfig(): Promise<SttEngine | null> {
   // restore; while it is still installing (or will retry), an older Whisper on
   // disk must not take its place. A server that never ran the setup (skipped,
   // or not started) heals from Whisper as before.
-  const { getQwenSetupStatus, isIsolatedServer, hostFacts } = await import('../../core/stt/auto-setup.js');
+  const { getQwenSetupStatus, isIsolatedServer } = await import('../../core/stt/auto-setup.js');
   const setup = getQwenSetupStatus();
   if (setup.state === 'ready') {
     const existing = await getConfig();
@@ -611,7 +611,7 @@ async function tryAutoHealSttConfig(): Promise<SttEngine | null> {
   if (setup.state === 'failed' && (setup.attempts ?? 1) < 3) return null;
   // Boot has not reached the install yet (it starts a moment after listening).
   if (setup.state === 'idle' && bootPolicy('stt-auto-setup') && !(await isIsolatedServer())) {
-    const { planQwen } = await import('../../core/stt/qwen-plan.js');
+    const { hostFacts, planQwen } = await import('../../core/stt/qwen-plan.js');
     if (planQwen(hostFacts()).runtime !== 'none') return null;
   }
   const detection = await detectSystem();

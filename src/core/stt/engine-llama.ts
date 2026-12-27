@@ -44,6 +44,8 @@ export interface LlamaEngineConfig {
   port?: number;
   /** Seconds idle before llama-server unloads the model. */
   sleepIdleSec?: number;
+  /** How long a daemon asked to stop may take before it is killed (tests shorten it). */
+  stopGraceMs?: number;
   /** Install root (tests point it at a temp dir). */
   home?: string;
 }
@@ -73,6 +75,7 @@ export function createLlamaEngine(cfg: LlamaEngineConfig): SttEngine {
   const envPort = Number(process.env.WALNUT_STT_LLAMA_PORT);
   const port = cfg.port ?? (Number.isInteger(envPort) && envPort > 0 && envPort < 65536 ? envPort : DEFAULT_LLAMA_PORT);
   const paths = llamaModelPaths(cfg.size, home);
+  const threads = Math.max(1, cfg.threads);
   const pidFile = join(home, 'llama-server.pid');
   let child: ChildProcess | null = null;
   let ready = false;
@@ -93,16 +96,29 @@ export function createLlamaEngine(cfg: LlamaEngineConfig): SttEngine {
     }
   }
 
-  async function retireByPidFile(): Promise<void> {
+  /** The daemon on this port that the pid file names, when that pid is still THIS install's
+   *  llama-server: pids are reused, another Walnut on the box has an install of its own, and one that
+   *  shares this install on another port writes the same pid file. */
+  async function daemonOfPidFile(): Promise<{ pid: number; threads: number } | null> {
     const pid = Number((await readFile(pidFile, 'utf8').catch(() => '')).trim());
+    if (!pid) return null;
+    const args = (await readFile(`/proc/${pid}/cmdline`, 'utf8').catch(() => '')).split('\0');
+    if (!args.includes(llamaServerPath(home)) || args[args.indexOf('--port') + 1] !== String(port)) return null;
+    return { pid, threads: Number(args[args.indexOf('-t') + 1]) };
+  }
+
+  /** Stop that daemon and wait until it is gone: one that still answers would be adopted again. */
+  async function retireByPidFile(why: string): Promise<void> {
+    const pid = (await daemonOfPidFile())?.pid;
     if (!pid) return;
-    // Only signal a pid that is still THIS install's llama-server: pids are
-    // reused, and another Walnut on the box has an install of its own.
-    const cmd = await readFile(`/proc/${pid}/cmdline`, 'utf8').catch(() => '');
-    if (!cmd.split('\0').includes(llamaServerPath(home))) return;
-    log.stt.info(`Retiring llama-server pid=${pid} (another model)`);
-    try { process.kill(pid, 'SIGTERM'); } catch {}
-    for (let i = 0; i < 50 && (await probe()) !== 'none'; i++) await new Promise(r => setTimeout(r, 200));
+    log.stt.info(`Retiring llama-server pid=${pid} (${why})`);
+    for (const signal of ['SIGTERM', 'SIGKILL'] as const) {
+      // Asked again before each signal: the pid may be another program's by now.
+      if ((await daemonOfPidFile())?.pid !== pid) return;
+      try { process.kill(pid, signal); } catch {}
+      const until = Date.now() + (cfg.stopGraceMs ?? 10_000);
+      while (Date.now() < until && (await daemonOfPidFile())?.pid === pid) await new Promise(r => setTimeout(r, 200));
+    }
   }
 
   async function waitHealthy(deadline: number, proc: ChildProcess | null): Promise<void> {
@@ -122,6 +138,13 @@ export function createLlamaEngine(cfg: LlamaEngineConfig): SttEngine {
   async function start(): Promise<void> {
     // Before the probe: adopting the user's own server's daemon is running voice too (voice-here.ts).
     assertVoiceHere();
+    // Its thread count is fixed at its start, and it outlives the server that started it: one with
+    // more threads than this server's cores (an older Walnut counted the whole machine's) would stay
+    // slow. Before the probe: such a one may be too slow to answer it.
+    const running = await daemonOfPidFile();
+    if (running && running.threads > threads) {
+      await retireByPidFile(`it runs ${running.threads} threads, this server uses ${threads}`);
+    }
     const found = await probe();
     if (found === 'ours' || found === 'loading') {
       if (found === 'loading') await waitHealthy(Date.now() + STARTUP_TIMEOUT_MS, null);
@@ -129,17 +152,17 @@ export function createLlamaEngine(cfg: LlamaEngineConfig): SttEngine {
       ready = true;
       return;
     }
-    if (found === 'other-model') await retireByPidFile();
+    if (found === 'other-model') await retireByPidFile('another model');
     if (found === 'foreign' || (found === 'other-model' && (await probe()) !== 'none')) {
       throw new Error(`Port ${port} is held by another process; voice transcription cannot start`);
     }
     const args = [
       '-m', paths.model, '--mmproj', paths.mmproj,
       '--host', '127.0.0.1', '--port', String(port),
-      '-t', String(Math.max(1, cfg.threads)), '-c', String(CONTEXT_TOKENS), '-np', '1',
+      '-t', String(threads), '-c', String(CONTEXT_TOKENS), '-np', '1',
       '--no-webui', '--sleep-idle-seconds', String(cfg.sleepIdleSec ?? 600), '-lv', '2',
     ];
-    log.stt.info(`Starting llama-server ${cfg.size} on :${port} (${cfg.threads} threads)`);
+    log.stt.info(`Starting llama-server ${cfg.size} on :${port} (${threads} threads)`);
     // Output goes to a file, never to a pipe: the daemon outlives this server, and
     // a write to a pipe nobody reads any more would kill it with SIGPIPE.
     await mkdir(home, { recursive: true });

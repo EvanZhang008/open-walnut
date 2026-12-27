@@ -30,6 +30,7 @@ import { log } from '../../logging/index.js';
 import { sttSpawnEnv } from './spawn-env.js';
 import { isFfmpegAvailable, audioForUpload } from './audio-convert.js';
 import { probeDaemonPatiently, waitForPortReleased } from './daemon-health.js';
+import { whisperThreadArgs } from './whisper-threads.js';
 import { assertVoiceHere, voiceOffHere } from './voice-here.js';
 import type { SttEngine, SttRequest, SttResult } from './types.js';
 
@@ -204,6 +205,7 @@ export function createWhisperServerEngine(cfg: WhisperServerConfig): SttEngine {
       '--no-timestamps',
       '--suppress-nst',
       '--no-speech-thold', '0.2',
+      ...whisperThreadArgs(),
     ];
     if (cfg.vadModelPath) {
       args.push('--vad', '--vad-model', cfg.vadModelPath);

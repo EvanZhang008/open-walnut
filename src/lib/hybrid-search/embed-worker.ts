@@ -70,6 +70,8 @@ interface WorkerConfig {
   dbPath?: string;
   /** Which embedder lane started this worker (embedder.ts makeLane). */
   lane?: 'query' | 'passage';
+  /** onnxruntime's threads, default 2. */
+  threads?: number;
 }
 
 interface Job {
@@ -94,9 +96,10 @@ function reply(msg: object): void {
  * threads pinned at ~45% CPU each for the hours a vector backfill runs,
  * starving every other process (and the server's own event loop) of cores.
  * Embedding is a background lane; two threads keep it far off the interactive
- * path while only ~2x-ing per-batch latency.
+ * path while only ~2x-ing per-batch latency. The host asks for fewer where it
+ * has fewer cores (embedder.ts, usable-cores.ts).
  */
-const ORT_THREADS = { intraOpNumThreads: 2, interOpNumThreads: 1 };
+const ORT_THREADS = { intraOpNumThreads: config.threads ?? 2, interOpNumThreads: 1 };
 
 /**
  * Per-lane session options. The passage lane turns weight prepacking off:

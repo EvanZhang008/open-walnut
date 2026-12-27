@@ -22,7 +22,7 @@ import { join } from 'node:path';
 import { mkdir, rm, rename, stat, chmod } from 'node:fs/promises';
 import { log } from '../../logging/index.js';
 import type { Config } from '../types.js';
-import { planQwen, QWEN_MLX_MODEL, type QwenPlan, type HostFacts } from './qwen-plan.js';
+import { hostFacts, planQwen, QWEN_MLX_MODEL, type QwenPlan } from './qwen-plan.js';
 import { installLlama, isLlamaInstalled, downloadPinned, llamaDownloadBytes, type PinnedFile } from './llama-runtime.js';
 import type { SetupEvent } from './setup-stream.js';
 import { extractTarGz } from './untar.js';
@@ -58,10 +58,6 @@ export async function isIsolatedServer(): Promise<boolean> {
   // One reading of the rule for the install and for every voice process (voice-here.ts).
   const { isolatedHere } = await import('./voice-here.js');
   return isolatedHere() !== null;
-}
-
-export function hostFacts(): HostFacts {
-  return { platform: process.platform, arch: process.arch, cpus: os.cpus().length, totalMemBytes: os.totalmem() };
 }
 
 export interface AutoSetupInputs {

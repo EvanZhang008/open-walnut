@@ -16,6 +16,8 @@
  * so it needs at least 4 cores and 16 GB.
  */
 
+import os from 'node:os';
+
 export type QwenSize = '0.6B' | '1.7B';
 
 export type QwenPlan =
@@ -28,8 +30,13 @@ export type LlamaTarget = 'linux-x64' | 'linux-arm64';
 export interface HostFacts {
   platform: NodeJS.Platform;
   arch: string;
+  /** The machine's cores: with its memory, they pick the model's size. */
   cpus: number;
   totalMemBytes: number;
+}
+
+export function hostFacts(): HostFacts {
+  return { platform: process.platform, arch: process.arch, cpus: os.cpus().length, totalMemBytes: os.totalmem() };
 }
 
 export const QWEN_MLX_MODEL = 'mlx-community/Qwen3-ASR-1.7B-8bit';

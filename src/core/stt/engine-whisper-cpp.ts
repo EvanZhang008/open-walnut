@@ -10,6 +10,7 @@ import { stat } from 'node:fs/promises';
 import { log } from '../../logging/index.js';
 import { toHeardWav, cleanupTempFile, isFfmpegAvailable } from './audio-convert.js';
 import { sttSpawnEnv } from './spawn-env.js';
+import { whisperThreadArgs } from './whisper-threads.js';
 import { assertVoiceHere, voiceOffHere } from './voice-here.js';
 import type { SttEngine, SttRequest, SttResult } from './types.js';
 
@@ -89,6 +90,7 @@ export function createWhisperCppEngine(cfg: WhisperCppConfig): SttEngine {
           // Whispering-style noise suppression: reduce hallucination on silence/noise
           '--suppress-nst',
           '--no-speech-thold', '0.2',
+          ...whisperThreadArgs(),
         ];
         if (cfg.vadModelPath) {
           args.push('--vad', '--vad-model', cfg.vadModelPath);

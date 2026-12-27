@@ -257,6 +257,7 @@ const arg = (k) => args[args.indexOf(k) + 1];
 const model = arg('-m'), port = Number(arg('--port'));
 fs.appendFileSync(process.env.FAKE_LLAMA_SPAWNS, process.pid + ' ' + args.join(' ') + '\\n');
 let n = 0;
+if (process.env.FAKE_LLAMA_STUBBORN) process.on('SIGTERM', () => {});
 setTimeout(() => http.createServer((req, res) => {
   if (req.url === '/health') return res.end('{"status":"ok"}');
   if (req.url === '/props') return res.end(JSON.stringify({ model_path: model }));
@@ -365,6 +366,40 @@ describe('llama-server engine', () => {
     const again = await next.transcribe({ audio: pcmToWav(speech(3)).toString('base64'), format: 'wav' });
     expect(again.text).toMatch(/^seg3 nosys \d+$/);
     expect(fs.readFileSync(spawns, 'utf8').trim().split('\n').length).toBe(1);
+  }, 30_000);
+
+  it('replaces a running daemon that has more threads than this server may use, and only that one', async () => {
+    const port = await freePort();
+    const started = () => fs.readFileSync(spawns, 'utf8').trim().split('\n');
+    const wav = pcmToWav(speech(2)).toString('base64');
+    const say = (threads: number) => createLlamaEngine({ size: '0.6B', target: 'linux-arm64', threads, port, home }).transcribe({ audio: wav, format: 'wav' });
+    const before = started().length;
+    await say(48); // an older Walnut in a container counted the whole machine
+    const old = Number(started().at(-1)!.split(' ')[0]);
+    await say(2);
+    expect(started().length).toBe(before + 2);
+    expect(started().at(-1)).toContain('-t 2 ');
+    expect(() => process.kill(old, 0)).toThrow();
+    // A server on another port of the same install (one pid file) leaves it alone.
+    const elsewhere = createLlamaEngine({ size: '0.6B', target: 'linux-arm64', threads: 1, port: await freePort(), home });
+    const current = Number(started().at(-1)!.split(' ')[0]);
+    await elsewhere.transcribe({ audio: wav, format: 'wav' });
+    expect(() => process.kill(current, 0)).not.toThrow();
+    elsewhere.shutdown?.();
+    await say(4); // fewer than it could have is no reason to stop one that works
+    expect(started().length).toBe(before + 3);
+  }, 30_000);
+
+  it('kills a daemon with too many threads that does not stop when asked', async () => {
+    const port = await freePort();
+    const audio = pcmToWav(speech(2)).toString('base64');
+    const say = (threads: number) => createLlamaEngine({ size: '0.6B', target: 'linux-arm64', threads, port, home, stopGraceMs: 600 }).transcribe({ audio, format: 'wav' });
+    process.env.FAKE_LLAMA_STUBBORN = '1';
+    try { await say(48); } finally { delete process.env.FAKE_LLAMA_STUBBORN; }
+    const old = Number(fs.readFileSync(path.join(home, 'llama-server.pid'), 'utf8'));
+    await say(2);
+    expect(() => process.kill(old, 0)).toThrow();
+    expect(Number(fs.readFileSync(path.join(home, 'llama-server.pid'), 'utf8'))).not.toBe(old);
   }, 30_000);
 
   it('serves concurrent requests one at a time, sharing one start', async () => {
