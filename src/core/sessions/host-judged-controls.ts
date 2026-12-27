@@ -31,6 +31,7 @@ import type { EffortChangeResult, ModelChangeResult } from './session-controls.j
 import type { ModelChoice } from './model-restore.js'
 import type { RewindResult } from './session-rewind.js'
 import type { TerminateResult } from './session-lifecycle.js'
+import type { StoppedBy } from './person-stop.js'
 import type { HOST_CALL_ALLOWLIST } from '../session-channel/host-calls.js'
 import { hostTakesChecks } from './session-command-gate.js'
 import { log } from '../../logging/index.js'
@@ -146,6 +147,41 @@ export async function terminateOnHost(sessionId: string, opts: { force?: boolean
   }
   await takeAnsweredStop(sessionId, result)
   return result
+}
+
+/** How long a Stop of the running turn waits for its host's answer: under the phone's 20 s. */
+const STOP_TURN_WAIT_MS = 12_000
+
+/** A Stop whose host is away: said to whoever pressed it. */
+export const hostAwayStop = (host: string, rest: string): string => `Walnut cannot reach ${host}, where this session runs, so the turn was not stopped. ${rest}`
+
+/**
+ * A Stop of the running turn of a host-run session: done once its host took it. The button was
+ * answered at once and a host that could not be reached was named only in the log
+ * (found 2026-12-27), so the person believed a session stopped that ran on. Its
+ * host writes who stopped it (person-stop.ts), so a Stop that did not get there holds nothing.
+ */
+export async function interruptOnHost(sessionId: string, source: string, stoppedBy: StoppedBy, opts: { onlyMarks?: true; waitMs?: number } = {}): Promise<void> {
+  const [{ interruptHostRun }, { judgingHostOf }, { requestNotSent }, { SessionControlError }] = await Promise.all([
+    import('../../providers/host-judged-runner.js'), import('./judge-of.js'), import('../session-channel/leader-links.js'), import('./session-controls.js'),
+  ])
+  const host = judgingHostOf(sessionId) ?? 'its host'
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const late = new Promise<'late'>((resolve) => { timer = setTimeout(() => resolve('late'), opts.waitMs ?? STOP_TURN_WAIT_MS) })
+  const asked = interruptHostRun(sessionId, { sessionId, stoppedBy, busSource: source, ...(opts.onlyMarks ? { onlyMarks: true } : {}) }).then(() => 'took' as const)
+  void asked.catch(() => {})
+  let got: 'took' | 'late'
+  try {
+    got = await Promise.race([asked, late])
+  } catch (err) {
+    log.session.warn('host-run session: a Stop did not get to its host', { sessionId, host, source, error: err instanceof Error ? err.message : String(err) })
+    if (requestNotSent(err)) throw new SessionControlError(hostAwayStop(host, 'Press Stop again when it is back.'), 503, { code: 'host_unreachable' })
+    throw (await hostNotReady(err, STOP_NOT_READY)) ?? err
+  } finally { clearTimeout(timer) }
+  if (got === 'late') {
+    log.session.warn('host-run session: a Stop has no answer from its host', { sessionId, host, source })
+    throw new SessionControlError(`${host}, where this session runs, has not answered the Stop, so the turn may still be running. Press Stop again if it is.`, 504, { code: 'host_stop_unconfirmed' })
+  }
 }
 
 async function takeAnsweredStop(sessionId: string, result: TerminateResult | null | undefined): Promise<void> {

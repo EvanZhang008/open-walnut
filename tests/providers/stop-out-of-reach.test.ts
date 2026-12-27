@@ -1,0 +1,58 @@
+/**
+ * A Stop pressed while the session's host is out of reach is said to whoever pressed it, never answered
+ * as done (src/core/sessions/session-lifecycle.ts interruptSession). A session its host runs and judges:
+ * tests/providers/host-judged-runner.test.ts. Here: one this server runs on that host.
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { createMockConstants } from '../helpers/mock-constants.js'
+
+const link = vi.hoisted(() => ({ down: false }))
+vi.mock('../../src/constants.js', () => createMockConstants('walnut-stop-out-of-reach'))
+vi.mock('../../src/providers/daemon-connection.js', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  hostLinkDown: (host: string) => host === 'devbox' && link.down,
+}))
+
+import { SID, harness, probeSetup, probeTeardown } from '../helpers/runner-probe-harness.js'
+import { bus, EventNames } from '../../src/core/event-bus.js'
+import { interruptSession } from '../../src/core/sessions/session-lifecycle.js'
+import { personStopNow } from '../../src/core/sessions/person-stop.js'
+import { updateSessionRecord } from '../../src/core/session-tracker.js'
+
+async function runningOn(host: string | undefined, status: 'running' | 'idle' = 'running') {
+  const h = harness({ running: status === 'running' })
+  h.runner.init()
+  await h.runner.initialized
+  await updateSessionRecord(SID, { host, process_status: status } as never)
+  vi.spyOn(h.session, 'interrupt').mockResolvedValue(undefined)
+  return h
+}
+
+beforeEach(async () => { link.down = false; await probeSetup() })
+afterEach(async () => { vi.restoreAllMocks(); await probeTeardown() })
+
+describe('a Stop while the host is out of reach', () => {
+  it('is refused in words a person reads, and still keeps Walnut from starting anything new there', async () => {
+    await runningOn('devbox')
+    link.down = true
+    await expect(interruptSession(SID, 'web-ui', 'person')).rejects.toMatchObject({ statusCode: 503, message: expect.stringContaining('devbox') })
+    await vi.waitFor(async () => expect(await personStopNow(SID)).toMatchObject({ by: 'person' }))
+  })
+
+  it('is answered as before with the host linked, on this machine, and where no turn runs', async () => {
+    await runningOn('devbox')
+    await expect(interruptSession(SID, 'web-ui', 'person')).resolves.toMatchObject({ status: 'interrupted' })
+    link.down = true
+    await updateSessionRecord(SID, { process_status: 'idle' })
+    await expect(interruptSession(SID, 'web-ui', 'person')).resolves.toMatchObject({ status: 'interrupted' })
+    await updateSessionRecord(SID, { host: undefined, process_status: 'running' } as never)
+    await expect(interruptSession(SID, 'web-ui', 'person')).resolves.toMatchObject({ status: 'interrupted' })
+  })
+})
+
+it('a stop carried to a session is kept there without stopping its turn', async () => {
+  const h = await runningOn(undefined)
+  bus.emit(EventNames.SESSION_INTERRUPT, { sessionId: SID, stoppedBy: 'person', onlyMarks: true }, ['session-runner'], { source: 'engine-switch' })
+  await vi.waitFor(async () => expect(await personStopNow(SID)).toMatchObject({ by: 'person' }))
+  expect(h.session.interrupt).not.toHaveBeenCalled()
+})

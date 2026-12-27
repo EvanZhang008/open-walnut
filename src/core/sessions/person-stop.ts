@@ -99,7 +99,10 @@ export function spokenStop(sessionId: string): string | undefined { return ended
 /** The task went on in another session (`to`) by something other than a person's hand: the stop goes along. */
 export async function carryPersonStop(from: SessionRecord, to: string): Promise<void> {
   const stop = heldByPersonStop(from);
-  if (stop) await markPersonStop(to, stop.by, stop.how);
+  if (!stop) return;
+  // A session its host judges: the host writes it.
+  if ((await import('./judge-of.js')).judgeOf(to) === 'host') await (await import('./host-judged-controls.js')).interruptOnHost(to, 'engine-switch', stop.by, { onlyMarks: true });
+  else await markPersonStop(to, stop.by, stop.how);
 }
 
 /** A person spoke to it (or its stop did not happen): the mark goes. What it held goes out with the caller's send. */

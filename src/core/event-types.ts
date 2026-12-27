@@ -244,7 +244,7 @@ export interface SessionSendEvent {
   /** Walnut's own release of a row held for the turn's end: whoever wrote it, it is no word after a Stop pressed since. */
   atTurnEnd?: true;
   /**
-   * The leader handed this session over to be attached (a panel opened on it), words or none: in one a
+   * The leader handed this session over (a panel opened on it, or a delivery), words or none: in one a
    * person stopped, an ACP session's worker comes up for its controls and nothing in line goes to it.
    */
   attaches?: true;
@@ -256,6 +256,8 @@ export interface SessionSendEvent {
  *  sending a message. Distinct from SessionSendEvent{interrupt:true}, which
  *  interrupts AND delivers the queued message. */
 export interface SessionInterruptEvent {
+  /** Only the person's stop is kept: a stopped task went on in this session by something other than their hand (person-stop.ts carryPersonStop). */
+  onlyMarks?: true;
   sessionId: string;
   /** Who stops it (sessions/person-stop.ts): after a person's Stop only a person's words start work in
    *  the session again. Required, so every new way of stopping a turn says which it is. */

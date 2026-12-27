@@ -15163,7 +15163,7 @@ export class SessionRunner {
 
         case EventNames.SESSION_INTERRUPT: {
           // Bare Stop does not drain messages queued before the interruption.
-          const { sessionId, stoppedBy } = eventData<'session:interrupt'>(event)
+          const { sessionId, stoppedBy, onlyMarks } = eventData<'session:interrupt'>(event)
           if (!sessionId) break
           log.session.info('bare interrupt requested', { sessionId, stoppedBy })
           // Marked before anything is stopped, so nothing the stopped turn's end sets off gets in.
@@ -15172,6 +15172,7 @@ export class SessionRunner {
             await markPersonStop(sessionId, stoppedBy, 'turn')
               .catch((err) => log.session.error('person stop: the mark was not written; Walnut may wake the session again', { sessionId, error: err instanceof Error ? err.message : String(err) }))
           }
+          if (onlyMarks) break
           const acp = this.findAcpSession(sessionId)
           if (acp) {
             // A send the budget held must not go out after the Stop either.

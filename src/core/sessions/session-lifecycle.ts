@@ -1017,6 +1017,17 @@ export interface InterruptResult {
   wasRunning: boolean;
 }
 
+/** This server runs the session on a host it cannot reach now: the Stop is kept (person-stop.ts), its turn runs on. */
+async function refuseStopOutOfReach(record: SessionRecord): Promise<void> {
+  const [{ execHostOf }, { hostLinkDown }, { hostAwayStop }] = await Promise.all([
+    import('./session-row-owner.js'), import('../../providers/daemon-connection.js'), import('./host-judged-controls.js'),
+  ]);
+  const host = execHostOf(record);
+  if (!host || !hostLinkDown(host)) return;
+  log.session.warn('session interrupt: its host is out of reach; the turn runs on', { sessionId: record.claudeSessionId, host });
+  throw new SessionControlError(hostAwayStop(host, 'Nothing new will start in it. Press Stop again when the host is back.'), 503, { code: 'host_unreachable' });
+}
+
 /**
  * Stop the session's running turn and nothing else: no message, no queue drain, and the
  * process stays alive (terminateSession kills it). The runner's SESSION_INTERRUPT handler
@@ -1033,7 +1044,12 @@ export async function interruptSession(sessionId: string, source: string, stoppe
   // A queue file that cannot be written now never keeps the turn from stopping.
   await (await import('./queue-after-turn.js')).setAsideAfterTurnHolds(sessionId, keepsStopped(stoppedBy))
     .catch((err) => log.session.warn('session interrupt: lined-up messages were not set aside', { sessionId, error: err instanceof Error ? err.message : String(err) }));
-  bus.emit(EventNames.SESSION_INTERRUPT, { sessionId, stoppedBy }, ['session-runner'], { source });
+  // A session its host runs: its answer is waited for, so a Stop that did not get there is said to whoever
+  // pressed it. The event then goes to its listeners alone, never to this runner, which would ask it twice.
+  const onHost = judgeOf(sessionId) === 'host';
+  bus.emit(EventNames.SESSION_INTERRUPT, { sessionId, stoppedBy }, onHost ? [] : ['session-runner'], { source });
+  if (onHost) await (await import('./host-judged-controls.js')).interruptOnHost(sessionId, source, stoppedBy);
+  else if (record.process_status === 'running') await refuseStopOutOfReach(record);
   return { status: 'interrupted', sessionId, wasRunning: record.process_status === 'running' };
 }
 

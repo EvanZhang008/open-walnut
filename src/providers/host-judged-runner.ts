@@ -28,6 +28,7 @@ import type { StartBody } from '../core/session-channel/host-api.js'
 import { startBundle, type StartData } from './host-start-bundle.js'
 import { claimHostStarted, hostStartedSaid, noteHostSessionStarted } from '../core/session-channel/leader-tasks.js'
 import { _resetHostJudgedSendForTesting, confirmHostDisowns, forwardSend, inOrder } from './host-judged-send.js'
+import { keepsStopped, markPersonStop, type StoppedBy } from '../core/sessions/person-stop.js'
 import { HostCallError, hostHoldsNone, hostHoldsNoneErr } from '../core/session-channel/host-api.js'
 import { startOnHostCatchingUp } from '../core/session-channel/switch-catch-up.js'
 import { CwdMissingError } from './cwd-check.js'
@@ -113,7 +114,7 @@ export function routeHostJudgedEvent(event: BusEvent): Promise<void> | null {
       if (!host) return null
       // The provenance rides the envelope (phase.ts reads it): it goes with the command.
       const body = { ...(event.data as Record<string, unknown>), busSource: event.source }
-      if (event.name === EventNames.SESSION_INTERRUPT) return inOrder(sid, () => interruptOnItsHost(sid, body))
+      if (event.name === EventNames.SESSION_INTERRUPT) return interruptHostRun(sid, body)
       const { endsWait, sentAt } = event.data as { endsWait?: unknown; sentAt?: number }
       return forwardSend(sid, host, body, event.source, endsWait === true, sentAt)
     }
@@ -130,8 +131,8 @@ export function routeHostJudgedEvent(event: BusEvent): Promise<void> | null {
 
 /**
  * How long an interrupt of a host-run session waits for a hand-over of it that has not ended
- * (host-handover.ts) before its host is asked. The person's Stop button is answered at once
- * (web/routes/session-chat.ts) and nobody waits on this.
+ * (host-handover.ts) before its host is asked. Under the wait of the person's Stop button
+ * (sessions/host-judged-controls.ts STOP_TURN_WAIT_MS).
  */
 const INTERRUPT_HAND_OVER_WAIT_MS = 10_000
 
@@ -147,11 +148,18 @@ async function interruptOnItsHost(sid: string, body: Record<string, unknown>): P
   const host = judgingHostOf(sid)
   if (!host) {
     log.session.info('host-run session: an interrupt waited for its hand-over, which was taken back; nothing runs to interrupt', { sessionId: sid })
+    const by = body.stoppedBy as StoppedBy | undefined
+    if (keepsStopped(by)) await markPersonStop(sid, by, 'turn')
     return
   }
   const a = await (await leaderSide()).interruptOnHost(host, body)
   if (a.ok !== true && hostHoldsNone(a.error)) void confirmHostDisowns(sid, host)
   if (a.ok !== true) throw new Error(`the host ${host} refused the interrupt: ${a.error ?? 'no reason given'}`)
+}
+
+/** A Stop of a host-run session, in order with its other commands: settles with the host's answer. */
+export function interruptHostRun(sid: string, body: Record<string, unknown>): Promise<void> {
+  return inOrder(sid, () => interruptOnItsHost(sid, body))
 }
 
 // The hand-over of a start (and its no-answer window): host-handover.ts.

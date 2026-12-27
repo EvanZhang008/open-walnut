@@ -31,6 +31,9 @@ import { applyHanded } from '../helpers/handed-rows.js'
 import { handsNow } from '../../src/core/session-channel/handed-sessions.js'
 import { owedRowsNow } from '../../src/core/session-channel/answered-rows.js'
 import { bus, EventNames } from '../../src/core/event-bus.js'
+import { interruptSession } from '../../src/core/sessions/session-lifecycle.js'
+import { interruptOnHost } from '../../src/core/sessions/host-judged-controls.js'
+import { carryPersonStop } from '../../src/core/sessions/person-stop.js'
 import { WALNUT_HOME } from '../../src/constants.js'
 import { _resetLineParseCountForTesting, lineParsesOf } from '../../src/providers/line-parse-count.js'
 import { _parsedJsonlLineForTesting } from '../../src/providers/remote-session-manager.js'
@@ -38,7 +41,7 @@ import { getRegisteredSessionManager } from '../../src/providers/session-manager
 
 const HOST_SID = '50000000-0000-4000-8000-0000000000c1'
 
-function fakeSide(o: { refuse?: boolean; lost?: boolean; notSent?: boolean; notOwn?: boolean; answerSid?: string } = {}) {
+function fakeSide(o: { refuse?: boolean; lost?: boolean; notSent?: boolean; notOwn?: boolean; answerSid?: string; /** An interrupt's answer waits for this. */ answerLater?: Promise<void> } = {}) {
   const sent: Array<{ op: string; host: string; body: Record<string, unknown> }> = []
   const calls: Array<{ host: string } & HostCallBody> = []
   const resyncs: Array<{ host: string; sids: readonly string[] }> = []
@@ -53,7 +56,12 @@ function fakeSide(o: { refuse?: boolean; lost?: boolean; notSent?: boolean; notO
     },
     // `notOwn`: a host that does not hold the session (it never took the start) says so.
     sendToHost: async (host: string, body: Record<string, unknown>) => { sent.push({ op: 'send', host, body }); return o.notOwn ? { ok: false, error: 'not_own_session' } : o.refuse ? { ok: false, error: 'busy' } : { ok: true } },
-    interruptOnHost: async (host: string, body: Record<string, unknown>) => { sent.push({ op: 'interrupt', host, body }); return { ok: true } },
+    interruptOnHost: async (host: string, body: Record<string, unknown>) => {
+      sent.push({ op: 'interrupt', host, body })
+      if (o.notSent) throw new HostRequestNotSent(host, new Error('the host devbox is not connected'))
+      if (o.answerLater) await o.answerLater
+      return o.notOwn ? { ok: false, error: 'not_own_session' } : { ok: true }
+    },
     callHost: async (host: string, body: HostCallBody) => { calls.push({ host, ...body }); return body.member === 'isBackgroundWorkActive' ? true : body.member === 'markExpectedTeardown' ? { undoId: 'u-1' } : null },
   }
   _setActiveLeaderSideForTesting(side as unknown as LeaderSide)
@@ -106,6 +114,36 @@ describe('a host-judged session', () => {
     // Quiet time for the negative: nothing of it is delivered here.
     await settle(50)
     expect(h.writes).toEqual([])
+  })
+
+  it('a Stop is answered by its host: one that did not get there is said to whoever pressed it', async () => {
+    const h = harness()
+    h.runner.init()
+    await h.runner.initialized
+    await hostRow()
+    const took = fakeSide()
+    const heard: unknown[] = []
+    bus.subscribe('stop-listener', (e) => { heard.push(e.data) }, { global: true, interest: [EventNames.SESSION_INTERRUPT] })
+    await expect(interruptSession(HOST_SID, 'web-ui', 'person')).resolves.toMatchObject({ status: 'interrupted' })
+    bus.unsubscribe('stop-listener')
+    // Asked once, with who pressed it; what listens to a Stop on this server hears it too.
+    expect(took.sent.map((s) => [s.op, s.body])).toEqual([['interrupt', { sessionId: HOST_SID, stoppedBy: 'person', busSource: 'web-ui' }]])
+    expect(heard).toEqual([{ sessionId: HOST_SID, stoppedBy: 'person' }])
+    fakeSide({ notSent: true })
+    await expect(interruptSession(HOST_SID, 'mobile', 'person')).rejects.toMatchObject({ statusCode: 503, message: expect.stringContaining('was not stopped') })
+    let answer!: () => void
+    fakeSide({ answerLater: new Promise<void>((resolve) => { answer = resolve }) })
+    await expect(interruptOnHost(HOST_SID, 'web-ui', 'person', { waitMs: 50 })).rejects.toMatchObject({ statusCode: 504, message: expect.stringContaining('may still be running') })
+    answer()
+  })
+
+  it('a stopped task Walnut moves into it takes its stop along: the host keeps it and stops no turn', async () => {
+    harness()
+    await hostRow()
+    const { sent } = fakeSide()
+    const stop = { id: 's1', at: new Date().toISOString(), by: 'person' as const, how: 'turn' as const }
+    await carryPersonStop({ claudeSessionId: 'old-session', personStop: stop } as never, HOST_SID)
+    expect(sent.map((s) => [s.op, s.body])).toEqual([['interrupt', { sessionId: HOST_SID, stoppedBy: 'person', busSource: 'engine-switch', onlyMarks: true }]])
   })
 
   it('a send takes the lines queued here for it to its host\'s queue; a refused one puts them back', async () => {
