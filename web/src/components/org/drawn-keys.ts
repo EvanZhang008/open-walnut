@@ -39,7 +39,7 @@ export function namedAsDrawn(boxes: CardBoxes<OrgThreadMessage>, t: OrgThread, h
     if (b.kind === 'decision' || b.live || b.part) return b;
     const { keys: [ack, ...also], unread, through } = drawnKeys(as, b);
     // A summary the server asks nothing of (an answer says its words) keeps no key over the message it does ask him to read.
-    if (!ack && b.ack?.id === 'description' && as.status5?.boxes?.description !== 'read' && holdsUnread(held)) { const { also: _a, readBy: _r, unread: _u, ...was } = b; return { ...was, ack: null }; }
+    if (!ack && b.ack?.id === 'description' && as.status5?.boxes?.description !== 'read' && threadHoldsUnread(held)) { const { also: _a, readBy: _r, unread: _u, ...was } = b; return { ...was, ack: null }; }
     if (!ack || !(b.ack || unread)) return b;
     const { also: _also, readBy: _readBy, unread: _unread, ...rest } = b;
     // The mark on his message is older than his act on its answer: a key there reads nothing, and stood over the one he has not read.
@@ -60,7 +60,7 @@ const wordsOf = (b: Box): Box[] => { const { before, after } = besideOwn(b); ret
  */
 export function withUnreadDrawn(rows: CardBoxes<OrgThreadMessage>, t: OrgThread, held: ThreadConversations | null): CardBoxes<OrgThreadMessage> {
   const named = namedAsDrawn(rows, t, held);
-  if (t.closed || !held?.of || named.open.some((b) => b.ack && !b.live) || !(holdsUnread(held) || held.of.status5.boxes?.description === 'read')) return named;
+  if (t.closed || !held?.of || named.open.some((b) => b.ack && !b.live) || !(threadHoldsUnread(held) || held.of.status5.boxes?.description === 'read')) return named;
   const as = { ...t, status5: held.of.status5 };
   const next = requestBoxes(rows, t, held).open.filter((b) => b.kind !== 'decision' && !b.live && !b.part)
     .flatMap((b) => wordsOf(b).map((p) => ({ b, p, acks: eachOf(as, b, p).acks }))).filter((x) => x.acks.length > 0)
@@ -73,4 +73,4 @@ export function withUnreadDrawn(rows: CardBoxes<OrgThreadMessage>, t: OrgThread,
 }
 
 /** Some reply on the thread is his to read: with no key on a card that draws one message, it stands in none of its words, so the card has none that would read it unseen. */
-export const holdsUnread = (held: ThreadConversations | null): boolean => !!held?.of && held.requests.some((v) => v.replies.some((r) => replyStatusOf(held.of!, r, standingAsk(v.replies, held.of!) === r) === 'read'));
+export const threadHoldsUnread = (held: ThreadConversations | null): boolean => !!held?.of && held.requests.some((v) => v.replies.some((r) => replyStatusOf(held.of!, r, standingAsk(v.replies, held.of!) === r) === 'read'));

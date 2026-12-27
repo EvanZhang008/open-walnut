@@ -163,7 +163,7 @@ import { heldRows, holdWritten, useHeldRows } from './thread-words-held';
 import { repliedIn, replyRows, useReplyHeld } from './thread-reply-held';
 import { CardIdWordsOf, useRowWords, messageRowsOf, saysToHim } from './card-id-words';
 import { requestBoxes } from './request-one-answer';
-import { holdsUnread, withUnreadDrawn } from './drawn-keys';
+import { threadHoldsUnread, withUnreadDrawn } from './drawn-keys';
 import { ackAnswersPatch, cardAckDrawn, cardAckPatch, cardDrawn, everyBoxAck, everyCardAckSeen } from './thread-card-ack';
 // threads_ack_every_card: the page's flag into the card models (ack-every-card.ts).
 import './ack-every-card-switch';
@@ -423,7 +423,7 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
   // footer keeps one plain Acknowledge where the card without boxes has its own (all answers read, a
   // done card's quiet one), sending the same patch. With two or more boxes carrying their own, the card
   // adds "Acknowledge n replies" (CardAckAll); with one, that box's is the card's only one.
-  const footAck = cardAckKept(boxed, boxes) && (!boxed || saysToHim(drawnBoxes, rowWords)) && !(one && holdsUnread(conv));
+  const footAck = cardAckKept(boxed, boxes) && (!boxed || saysToHim(drawnBoxes, rowWords)) && !(one && threadHoldsUnread(conv));
   const headStatus = useHeadStatus(t);
   const badge = useHeadBadge(listBadge, live ? null : headStatus);
   // threads_ack_every_card, a card drawn without boxes: an unread word it shows with no key of its own gets the card's
@@ -669,7 +669,7 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
       {!boxed && oneCard && letter && !heldItem && <AskCardFrame testId="org-thread-letter-card" className="org-thread-ask" answer={<><GoneStayLabel threadId={t.id} /><ThreadLetterAnswer t={t} leave={leave} /></>} tools={<ThreadTools t={t} snoozed={snoozed} state={state} watched={watched} />} />}
       {!boxed && choice && !letter && <AskCardFrame testId="org-thread-choice-card" className="org-thread-ask" answer={<><GoneStayLabel threadId={t.id} /><ThreadChoiceAnswer t={t} leave={leave} /></>} tools={<ThreadTools t={t} snoozed={snoozed} state={state} watched={watched} />} />}
       {/* Boxed, every decision is its own box with its choices and its own field: this row is the card's foot, its tools alone (S1). */}
-      {(boxed ? !!decisionKind && decisionKind !== 'held' : needs && !heldItem && !letter && !choice) && <NeedsAnswer t={t} owner={owner} onFollowUp={onFollowUp} snoozed={snoozed} state={state} watched={watched} options={!boxed} field={!boxed} {...(below ? { ackAll: <CardAckAll t={t} boxes={boxes} onAck={(p) => ackEachBox(leave, p)} /> } : {})} />}
+      {(boxed ? !!decisionKind && decisionKind !== 'held' : needs && !heldItem && !letter && !choice) && <NeedsAnswer t={t} owner={owner} onFollowUp={onFollowUp} snoozed={snoozed} state={state} watched={watched} options={!boxed} field={!boxed} {...(below ? { ackAll: <CardAckAll t={t} boxes={boxes} compact={!!compact} onAck={(p) => ackEachBox(leave, p)} /> } : {})} />}
       {(needs || choice) && <CardWriteFailure failure={leave.failure ?? compactFailed} />}
       {/* A card waiting on him answers in the ask card's row just above (its own box and Snooze, or the
           held ask's): none of them twice, and no Acknowledge. */}

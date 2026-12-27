@@ -47,6 +47,13 @@ const inRow = (r: Rule): boolean => r.props.every(([k, v]) => k === 'display' &&
 const IN_LINE = { selector: '.org-thread-folded[data-ack-stay-box] > .top-thread-line > :is(.org-thread-folded-words, .top-thread-line-title)', props: ['flex', 'min-width'] }
 const inLine = (r: Rule): boolean => r.selector === IN_LINE.selector && r.props.every(([k]) => IN_LINE.props.includes(k))
 /**
+ * The card's own last row, whose keys go (IN_ROW), stays as tall as it stood at his press: the one rule here that keeps a height, for without
+ * it every card under it moved up (2026-12-27: 32 px where its keys took two lines). The height is the row's own, read before the press
+ * (keys-below.ts useKeysFoot); held by tests/e2e/browser/thread-card-ack-all.spec.ts. These two properties only.
+ */
+const IN_FOOT = { selector: /^\.org-thread\.is-keys-below\.is-keys-below\[data-ack-stay\] > :is\(\.org-thread-actions, \.ask-card-answer\)/, props: { 'min-height': 'var(--keys-row, 0px)', 'align-content': 'flex-start' } as Record<string, string> }
+const inFoot = (r: Rule): boolean => IN_FOOT.selector.test(r.selector) && r.props.every(([k, v]) => IN_FOOT.props[k] === v)
+/**
  * The labels drawn in the flow, by the selector of their rule: why, and what proves the card keeps its height.
  * Any other rule that places a greyed card's or box's label places it out of the flow (`position: absolute`).
  */
@@ -84,7 +91,7 @@ describe('the greyed stay is only a look over what he pressed', () => {
     const bad: string[] = []
     for (const r of stay) {
       // The label and what is inside it are drawn out of the flow (the last test holds that).
-      if (OWN_PARTS.test(r.selector) || inRow(r) || inLine(r)) continue
+      if (OWN_PARTS.test(r.selector) || inRow(r) || inLine(r) || inFoot(r)) continue
       for (const [k, v] of r.props) {
         // Kept out of the way as it stands: relative only places what is drawn over it.
         if (k === 'position' && v === 'relative') continue

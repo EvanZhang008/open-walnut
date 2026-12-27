@@ -35,7 +35,7 @@ import { ThreadCardBoxes } from './thread-card-boxes';
 import { COVER_LIST_PROPS } from './leave-motion-names';
 import { Bubble } from './thread-bubble';
 import { standingIn } from './decision-answer';
-import { holdsUnread } from './RequestCard';
+import { boxHoldsUnread } from './RequestCard';
 import { ThreadDecisionOnly, decidesAs, decisionOf } from './ThreadDecisionOnly';
 import { DECISION_BOX, answersDecision, boxGreyed, cardGreyed, type AckStays } from './ack-stay';
 import { asksAnew } from './thread-decided';
@@ -146,7 +146,7 @@ export function pressedAck(m: AckStays, c: Conversation, b: CardBox<OrgThreadMes
 export const greyedIn = (m: AckStays, c: Conversation): boolean => !!c.b && (cardGreyed(m, c.t.id) || (c.b.kind === 'decision' ? boxGreyed(m, c.t.id, DECISION_BOX) && !asksAnew(m.stays.get(c.t.id), c.t) : pressedAll(m, c)));
 /** Every box of it he pressed, with no message in it still his (the box's mark is the name of one of them), and none of the rest waits: a sentence of his with no reply yet leaves its Request open. */
 function pressedAll(m: AckStays, c: Conversation): boolean {
-  const boxes = boxesIn(c), did = (b: CardBox<OrgThreadMessage>): boolean => { const a = b.ack ?? pressedAck(m, c, b); return boxGreyed(m, c.t.id, a?.id, a?.at) && !holdsUnread(c.t, b, (k) => boxGreyed(m, c.t.id, k.id, k.at)); };
+  const boxes = boxesIn(c), did = (b: CardBox<OrgThreadMessage>): boolean => { const a = b.ack ?? pressedAck(m, c, b); return boxGreyed(m, c.t.id, a?.id, a?.at) && !boxHoldsUnread(c.t, b, (k) => boxGreyed(m, c.t.id, k.id, k.at)); };
   return boxes.some(did) && boxes.every((b) => did(b) || (!b.ack && b.waits === false) || (!b.ack && b.kind !== 'waiting'));
 }
 

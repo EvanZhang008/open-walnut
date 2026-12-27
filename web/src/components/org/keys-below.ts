@@ -8,7 +8,7 @@
  *   "Acknowledge n replies", at the bottom.
  * - useKeysFoot: the card's own last rows as tall as they are now (a line under the field, a second line
  *   typed), which a message's pinned row stands on: --keys-foot; its keys alone, which the field stands on
- *   where they are under it: --keys-row; and their width, which it leaves them beside it: --keys-width; what they
+ *   where they are under it, and as tall as which the row stays while his press greys the card: --keys-row; and their width, which it leaves them beside it: --keys-width; what they
  *   had as his press greyed the card, which the greyed label fits in: --keys-held (thread-keys-below.css);
  *   and what of the card is over them before they are pinned: --pin-room.
  */

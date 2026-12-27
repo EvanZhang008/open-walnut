@@ -18,7 +18,10 @@
  *     of his presses box by box; a box's own Acknowledge reached with Tab is in view;
  *  5. the card of a task below (PoppedThreadCard.tsx) on the rail: the same press, the same facts (N3);
  *  6. a waiting card with reply boxes and the node's update: after his press and the stay, no box he
- *     acknowledged is drawn again, also on a fresh page (D1: the update came back with its Acknowledge).
+ *     acknowledged is drawn again, also on a fresh page (D1: the update came back with its Acknowledge);
+ *  7. his questions as Requests (threads_request_response), 1568, 390 and 320 wide: the key at the card's foot, on a card of three
+ *     Requests, on one whose decision waits with an unread answer over it and on one of a task below, reads every message in one write; nothing
+ *     moves at the press or at its Undo, on the card or under it (at 390 the cards under it jumped 32 px, 2026-12-27).
  * The page pins production's switches for itself (page-flags.ts); the shared fixture server holds only
  * the three its reads of a reply card need, inside each test (beforeEach to afterEach), and the card of
  * a task below one more (threads_pop_up) inside its own test; never every_experiment.
@@ -35,7 +38,7 @@ import { STAMP } from './threads-hold-changes'
 import { framesDrawn } from './thread-close-motion-helpers'
 import { PROD, RAIL, endTimer, openLead, preparePage, type View } from './thread-leave-stay-helpers'
 import { ACK_STAY_MS } from '../../../web/src/components/org/ack-stay'
-import { ackRepliesLabel } from '../../../web/src/components/org/thread-card-ack'
+import { ackRepliesLabel, ackRequestsLabel } from '../../../web/src/components/org/thread-card-ack'
 import { ACK_WORD } from '../../../web/src/components/org/stay-words'
 import { atSend, rowPlace, scrollCard, type RowPlace } from './thread-card-ack-all-rows'
 import { storedThreads } from '../../helpers/numbered-threads.js'
@@ -65,6 +68,10 @@ const mid = (where: Where, k: string, i: number) => `tm-${HEX[where]}${k}${i}`.p
 const CARDS = { whole: 'e1', steps: 'e2', refused: 'e3', tall: 'e4', fill1: 'e5', fill2: 'e6', tallSteps: 'e7', waiting: 'e8' } as const
 /** The card of a task below the rail's lead (threads_pop_up). */
 const BELOW = 'f1'
+/** Cards of the Threads-only list whose questions are Requests: three of them, three beside a decision that waits, and three on a task below. */
+const REQUESTS = { plain: 'd1', decides: 'd2', below: 'd3' } as const
+const REQUEST_FLAGS = ['threads_cards_tree', 'threads_conversation_status', 'threads_requests', 'threads_holding_ack', 'threads_leave_at_once', 'threads_keys_below', 'threads_choice_reads_box', 'threads_request_response']
+const REQUEST_SERVER = { threads_kept_by_walnut: true, threads_card_stream: true, threads_reply_is_card: true, threads_reply_tag: true, threads_one_matter: true, threads_box_input: true, threads_card_boxes: true, threads_conversation_status: true, threads_requests: true, threads_holding_ack: true, threads_ack_stays: true, threads_reply_said: true, threads_request_response: true }
 const PLANTS = ['plum', 'pear', 'quince', 'cherry']
 
 test.describe.configure({ mode: 'default' })
@@ -86,7 +93,19 @@ function card(where: Where, k: string, title: string, n: number, minAgo: number,
     })),
   }
 }
+/** Three questions of his as Requests, one answer each, none read; `decides`: the second's answer stands over a decision that waits. */
+function requests(k: string, title: string, minAgo: number, decides = false) {
+  const now = Date.now(), ask = 'Which bed gets the beans?', askId = `ask-beans-${k}`, labels = ['East', 'West'], when = at(now, minAgo)
+  const reply = (n: number, i: number, ago: number, text: string, more: object = {}) => ({ name: `A${i}`, id: `rp-0000003e${k}${n}${i}`, at: at(now, ago), filedAt: at(now, ago), kind: 'answer', from: 'answer', placed: true, text, ...more })
+  const asked = (n: number, replies: object[]) => ({ id: mid('only', k, n), at: at(now, minAgo + 60 - n * 10), text: `How does the ${PLANTS[n]} row look?`, via: 'chat', req: n, round: 'A', readsNothing: true, asks: `How does the ${PLANTS[n]} row look?`, replies })
+  return {
+    id: tid('only', k), title: `${title} ${STAMP}`, titled: true, state: decides ? 'needs' : 'answered', createdAt: at(now, minAgo + 90), updatedAt: when,
+    ...(decides ? { ask, askId, needsAt: when, options: labels.map((label, i) => ({ id: `o${i + 1}`, label })), reply: ask, replyAt: when } : {}),
+    messages: [1, 2, 3].map((n) => asked(n, [reply(n, 1, minAgo + 58 - n * 10, `The ${PLANTS[n]} row is pruned and tied.`), ...(decides && n === 2 ? [reply(n, 2, minAgo, ask, { kind: 'ask', from: 'ask', ask, askId, options: labels })] : [])])),
+  }
+}
 const cardsOf = (where: Where) => [
+  ...(where === 'only' ? [requests(REQUESTS.plain, 'Rows as requests', 8), requests(REQUESTS.decides, 'Beans for a bed', 7, true)] : []),
   card(where, CARDS.whole, 'Whole press', 3, 10), card(where, CARDS.steps, 'Press by press', 3, 11), card(where, CARDS.refused, 'Refused press', 3, 12),
   card(where, CARDS.tall, 'Tall card', 4, 13, true), card(where, CARDS.fill1, 'Filler one', 1, 30), card(where, CARDS.fill2, 'Filler two', 1, 31),
   card(where, CARDS.tallSteps, 'Tall press by press', 3, 14, true),
@@ -121,6 +140,13 @@ test.beforeAll(async ({ request }) => {
   // card reads the three and the card stays listed (a press that closed it would take it off the lead's list).
   const grafts = card('rail', BELOW, 'Grafts below', 3, 16, true, { via: 'follow-up' })
   grafts.messages.push({ id: mid('rail', BELOW, 4), at: at(Date.now(), 2), text: 'And the cherry grafts?', via: 'chat', readsNothing: true, delivery: { state: 'pending' } } as unknown as typeof grafts.messages[number])
+  // The same for the Threads-only list, its questions Requests.
+  const under = (await send<{ task: { id: string } }>(request, 'post', '/api/tasks', { title: `Stake the rows ${STAMP}`, project: PROJECT, source: 'local', parent_task_id: nodes.only.task })).task.id
+  made.push(under)
+  await send(request, 'patch', `/api/tasks/${under}`, { threads_on: true })
+  const stakes = requests(REQUESTS.below, 'Stakes below', 6)
+  stakes.messages.push({ id: mid('only', REQUESTS.below, 4), at: at(Date.now(), 2), text: 'And the cherry stakes?', via: 'chat', req: 4, round: 'A', readsNothing: true, asks: 'And the cherry stakes?', replies: [], delivery: { state: 'pending' } } as unknown as typeof stakes.messages[number])
+  fs.writeFileSync(`${walnutHome}/org/threads/${under}.json`, storedThreads({ version: 1, taskId: under, threads: [stakes] }))
   fs.writeFileSync(`${walnutHome}/org/threads/${below}.json`, storedThreads({ version: 1, taskId: below, threads: [grafts] }))
   await expect.poll(async () => ((await (await request.get(`/api/v1/tasks/${below}/threads`)).json()) as { threads?: Array<{ id: string }> }).threads?.some((t) => t.id === tid('rail', BELOW)) ?? false, { timeout: 30_000 }).toBe(true)
   for (const where of ['rail', 'pane', 'only'] as const) {
@@ -524,6 +550,54 @@ test('rail: a waiting card\'s press reads its replies and the node\'s update; af
     await fresh.close()
   }
 })
+
+/** Each card, and the widths it is read at: at 320 the keys of its foot take two lines, and what stands there after his press takes one. */
+const FEET: Array<[k: string, what: string, widths: number[]]> = [
+  [REQUESTS.plain, 'three Requests', [1568, 390, 320]], [REQUESTS.decides, 'three Requests, a decision waiting in one', [1568, 390]], [REQUESTS.below, 'three Requests of a task below', [1568, 390]],
+]
+for (const [k, what, widths] of FEET) for (const width of widths) {
+  test(`only: ${what}: the foot key reads every message in one write, and neither it nor its Undo moves anything (${width})`, async ({ page, request }) => {
+    const release = await holdServerFlags(request, walnutHomeOfRun, { ...REQUEST_SERVER, ...(k === REQUESTS.below ? { threads_pop_up: true } : {}) })
+    try {
+      const id = tid('only', k), decides = k === REQUESTS.decides
+      await preparePage(page, { ...V, width, height: width < 700 ? 844 : 1003 }, [...PROD, ...REQUEST_FLAGS])
+      await seedColumns(page, [nodes.only.sid])
+      await loadHome(page)
+      const card = await openCard(page, 'only', id)
+      const all = card.getByTestId('org-thread-ack-all')
+      await expect(all).toHaveText(decides ? /^Acknowledge/ : ackRequestsLabel(3))
+      await expect(all).toHaveAttribute('data-n', '3')
+      const own = card.getByRole('button', { name: 'Acknowledge', exact: true }).filter({ visible: true })
+      await expect(own).toHaveCount(3)
+      await all.scrollIntoViewIfNeeded()
+      await stills(page, page.locator(rootSel('only')), `7-${k}-${width}-before`)
+      if (width === 320) expect(await card.locator('.ask-card-tools').first().evaluate((el) => el.getBoundingClientRect().top) - await all.evaluate((el) => el.getBoundingClientRect().bottom), 'two lines of keys').toBeGreaterThan(-1)
+      const before = await layoutOf(card), tops = () => card.evaluate((el) => el.getBoundingClientRect().top), at0 = await tops()
+      const sent = patchesOf(page, id)
+      await all.click()
+      const undo = card.getByRole('button', { name: 'Undo', exact: true }).filter({ visible: true })
+      await expect(undo).toHaveCount(1)
+      await expect(own).toHaveCount(0)
+      expect(sent, 'one write, whatever it reads').toHaveLength(1)
+      await framesDrawn(page, 10)
+      await stills(page, page.locator(rootSel('only')), `7-${k}-${width}-after`)
+      sameLayout(before, await layoutOf(card), 'his press')
+      expect(await tops(), 'the card stands where it stood').toBeCloseTo(at0, 0)
+      if (decides) await expect(card.getByTestId('org-thread-options').getByRole('button', { name: 'East' }), 'the decision goes on asking').toBeEnabled()
+      // In view first: the press itself scrolls to it.
+      await undo.scrollIntoViewIfNeeded()
+      const at1 = await tops()
+      await undo.click()
+      await expect(own).toHaveCount(3)
+      await expect(all).toHaveAttribute('data-n', '3')
+      await framesDrawn(page, 10)
+      sameLayout(before, await layoutOf(card), 'his Undo')
+      expect(await tops(), 'the card stands where it stood').toBeCloseTo(at1, 0)
+    } finally {
+      await release(request)
+    }
+  })
+}
 
 /** The card shown whole if it is folded, then every Acknowledge drawn for it anywhere on the page (its boxes', the card's). */
 async function noAckLeft(page: Page, id: string): Promise<number> {

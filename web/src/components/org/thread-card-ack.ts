@@ -85,17 +85,17 @@ export const ackRepliesLabel = (n: number): string => `Acknowledge ${n} ${n === 
  * the button would read boxes he cannot see there), on a card waiting on his decision (its decision
  * answers it; its row is the decision's), or on a closed card. `min`: the fewest it counts (ACK_ALL_MIN;
  * 1 for a card that has the button already, whose count follows his presses down to one: CardAckAll.tsx). `left`: what a box
- * still holds for him, where it is asked by its messages and not by its one mark. Pure.
+ * still holds for him, where it is asked by its messages and not by its one mark (a decision's box has none, and may hold some). Pure.
  */
 export function boxesAckAll<B extends Marked>(t: { closed?: unknown }, boxes: { decision: B | null; open: readonly B[] }, opts: { compact?: boolean; decides?: boolean; greyed?: (ack: { id: string; at: string }) => boolean; min?: number; left?: LeftOf<B> } = {}): { n: number; patch: OrgThreadPatch } | null {
   if (opts.compact || opts.decides || t.closed) return null;
   const leftOf = opts.left ?? leftByMark(opts.greyed);
-  const left = [...(boxes.decision ? [boxes.decision] : []), ...boxes.open].filter((b) => b.ack).map(leftOf).filter((names) => names.length > 0);
+  const left = [...(boxes.decision ? [boxes.decision] : []), ...boxes.open].map(leftOf).filter((names) => names.length > 0);
   // One answer filed in two boxes is named once: the Undo of this press is found by exactly the names the server filed.
   const names = [...new Map(left.flat().map((a) => [`${a.id} ${a.at}`, a])).values()];
   return left.length >= (opts.min ?? ACK_ALL_MIN) && left.length > 0 ? { n: left.length, patch: ackAnswersPatch(names) } : null;
 }
-/** What a box still holds for him, by the names a press reads it by; none: nothing. A box of several messages is asked by each of them (RequestCard.tsx leftIn). */
+/** What a box still holds for him, by the names a press reads it by; none: nothing. A box of several messages is asked by each of them (RequestCard.tsx holdsOf). */
 type LeftOf<B> = (b: B) => ReturnType<typeof acksOf>;
 type Marked = Pick<CardBox, 'ack' | 'also' | 'live'>;
 /** A box that is one message: all of it, till his press greyed it. */
@@ -105,12 +105,12 @@ export const leftByMark = (greyed?: (ack: { id: string; at: string }) => boolean
  * What that button reads at a press now, on a card that has it (boxesAckAll): the boxes with their own
  * Acknowledge that his presses have not greyed (`greyed`) and whose answer is not still being written
  * (never read by the button). Null: the card has no such button, or nothing is left for it to read.
- * The one rule for the button (CardAckAll.tsx) and for a combined box, which draws no key of its own
+ * The rule for a combined box, which draws no key of its own
  * while this one reads exactly its replies (thread-compact-model.ts compactOwnKey). Pure.
  */
-export function ackAllNow<B extends Marked>(t: { closed?: unknown }, boxes: { decision: B | null; open: readonly B[] }, opts: { compact?: boolean; decides?: boolean }, greyed: (ack: { id: string; at: string }) => boolean, left: LeftOf<B> = (b) => (b.live ? [] : leftByMark(greyed)(b))): { n: number; patch: OrgThreadPatch } | null {
+export function ackAllNow<B extends Marked>(t: { closed?: unknown }, boxes: { decision: B | null; open: readonly B[] }, opts: { compact?: boolean; decides?: boolean }, greyed: (ack: { id: string; at: string }) => boolean): { n: number; patch: OrgThreadPatch } | null {
   if (!boxesAckAll(t, boxes, opts)) return null;
-  return boxesAckAll(t, boxes, { ...opts, min: 1, left });
+  return boxesAckAll(t, boxes, { ...opts, min: 1, left: (b) => (b.live ? [] : leftByMark(greyed)(b)) });
 }
 
 /**

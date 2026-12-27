@@ -3,7 +3,8 @@
  * review: a box held two unread messages, he acknowledged the newest by its own key, and the card's key took the box for
  * done with: the older one was neither counted nor read, and in the Time view the box stood grey over it). The store's own
  * rows and writes, the list's own hook and real presses, in the list, by conversation and above a chat; then made-up threads
- * with some messages acknowledged one by one in any order. Invented garden data.
+ * with some messages acknowledged one by one in any order. And the messages in the box of a decision that waits, which has no
+ * mark of its own: the key left them out, unread, while it said "all" (2026-12-27, the next review). Invented garden data.
  */
 import fsp from 'node:fs/promises'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -36,6 +37,12 @@ vi.mock('../../web/src/hooks/useExperimental', async (orig) => ({
   useExperimentalFlags: () => flags, useExperimental: (k: string) => !!flags[k], experimentalOn: (k: string) => !!flags[k],
   experimentOnAt: (k: string) => (flags[k] ? '2026-12-01T00:00:00.000Z' : undefined),
 }))
+/** How often a message was matched with the replies the thread keeps: the work of a draw. */
+const work = vi.hoisted(() => ({ n: 0 }))
+vi.mock('../../web/src/components/org/request-each', async (orig) => {
+  const real = await orig<typeof import('../../web/src/components/org/request-each')>()
+  return { ...real, eachOf: (...a: Parameters<typeof real.eachOf>) => { work.n++; return real.eachOf(...a) } }
+})
 const plain = (text: string) => `<p>${String(text ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;')}</p>`
 vi.mock('@/utils/markdown', async (orig) => ({ ...(await orig<Record<string, unknown>>()), renderMarkdownWithRefs: plain, renderMarkdown: plain }))
 vi.mock('@/utils/log', () => ({ log: { debug: () => {}, info: () => {}, warn: () => {}, error: () => {} } }))
@@ -86,7 +93,7 @@ const at = (minAgo: number) => new Date(NOW - minAgo * 60_000).toISOString()
 const LEAD = { id: 'task-garden-1', title: 'Garden', phase: 'AGENT_COMPLETE', session_id: 'sess-garden-1', threads_on: true, org_role: 'lead', user_status: { state: 'working', actions: [] } } as never
 const NODE = 'task-garden-1', ID = 'th-000000000001'
 const NOBODY = new Set<string>()
-type View = 'list' | 'by conversation' | 'above a chat' | 'above a chat, opened whole'
+type View = 'list' | 'by conversation' | 'above a chat' | 'above a chat, opened whole' | 'popped out'
 let root: { render: (n: unknown) => void; unmount: () => void } | null = null
 let host: HTMLElement
 let list: ReturnType<typeof useAckStay> | null = null
@@ -124,10 +131,11 @@ const write = async (_id: string, patch: object, _card?: string, opts?: { saved?
 }
 function Drawn({ t }: { t: Served }) {
   list = useAckStay({ threads: [t], error: null, update, split: async () => true, heard: () => {} } as never, NODE, { every: true, placeTillInput: true })
-  const rows = list.state.threads!
+  const popped = view === 'popped out'
+  const rows = list.state.threads!.map((x: Thread) => (popped ? { ...x, owner: { task_id: 'task-beds-1', title: 'Beds' } } as never : x))
   return list.provide(view === 'by conversation'
     ? createElement(ConversationList, { threads: rows, root: { current: host }, handle: null, name: 'garden', shared: NOBODY, tasks: [LEAD], state: list.state, onFollowUp: async () => true, now: Date.now(), owner: LEAD, toCard: () => {}, whole: () => null, onNeeds: () => {} } as never)
-    : createElement('ul', { className: 'org-threads is-keys-below-list' }, rows.map((x: Thread) => createElement(ThreadItem, { key: x.id, t: x, all: rows, shared: NOBODY, tasks: [LEAD], state: list!.state, onFollowUp: async () => true, name: 'Garden', now: Date.now(), snoozed: false, owner: LEAD, foldable: false, ...(view === 'list' ? { inList: true } : view === 'above a chat, opened whole' ? {} : { compact: { onShowAll: () => {}, keysBelow: true } }) } as never)))) as never
+    : createElement('ul', { className: 'org-threads is-keys-below-list' }, rows.map((x: Thread) => createElement(ThreadItem, { key: x.id, t: x, all: rows, shared: NOBODY, tasks: [LEAD], state: list!.state, onFollowUp: async () => true, name: 'Garden', now: Date.now(), snoozed: false, owner: LEAD, foldable: false, ...(view === 'list' || popped ? { inList: true } : view === 'above a chat, opened whole' ? {} : { compact: { onShowAll: () => {}, keysBelow: true } }) } as never)))) as never
 }
 async function draw() {
   const t = await served()
@@ -152,9 +160,11 @@ const REQUEST = '[data-testid="org-thread-entry"]', OWN = '[data-testid="org-res
 /** The keys he can press now, on a message or on a box of several; none on what is greyed. */
 const keys = (el: Element = host) => [...el.querySelectorAll(OWN)].filter((e) => e.getAttribute('aria-disabled') !== 'true' && !e.closest('.org-thread[data-ack-stay], .is-greyed, .is-line'))
 const single = (el?: Element) => keys(el).filter((e) => !/all/.test(words(e)))
-const boxesWithKeys = () => [...host.querySelectorAll(REQUEST)].filter((e) => keys(e).length > 0)
+const boxesWithKeys = () => [...host.querySelectorAll(`${REQUEST}, [data-testid="org-thread-said-before"]`)].filter((e) => keys(e).length > 0)
 const foot = () => host.querySelector('[data-testid="org-thread-ack-all"]')
 const boxOf = (text: string) => [...host.querySelectorAll(REQUEST)].find((e) => words(e).includes(text))!
+/** The key in the row of the message itself, wherever that stands: over a decision too. */
+const keyAt = (text: string) => [...host.querySelectorAll('[data-testid="org-request-response"]')].filter((e) => words(e).includes(text)).flatMap((e) => single(e))[0]!
 const keyOf = (text: string) => { const piece = [...boxOf(text).querySelectorAll('[data-testid="org-request-response"]')].find((e) => words(e).includes(text)); return single(piece)[0] ?? single(boxOf(text))[0]! }
 const undoKeys = () => [...host.querySelectorAll('[data-testid="thread-ack-stay-undo"]')]
 
@@ -229,8 +239,83 @@ it('above a chat a press reads what the card draws and nothing behind it, and th
   expect(await unread(), JSON.stringify(sent.at(-1))).toEqual([])
 })
 
-/** Every message of it unread, open, asking nothing: what he reads here he reads by the keys. */
-const allUnread = (random: () => number, i: number): object => {
+const ask = (n: number, ago: number) => said(n, ago, 'Beans grow faster.', { kind: 'ask', ask: 'Which seed?', askId: 'ask-0c1b2c3d1' })
+const DUG = 'The first bed is dug.', RAKED = 'The second bed is raked.', FED = 'The second bed is fed.', SOWN = 'The third bed is sown.'
+const bed = (n: number, ago: number, replies: Array<{ text: string; at: string }>) => ({ id: `tm-0a1b2c3d4f0${n}`, at: at(ago), text: `Question ${n} about the beds.`, via: 'chat', by: 'human', readsNothing: true, req: 14 + n, round: 'A', answer: { text: replies.at(-1)!.text, at: replies.at(-1)!.at }, replies })
+/** Three questions of his, the second with a decision that waits after `over`, what was said on the way to it. */
+const asking = (over: Array<{ text: string; at: string }>) => ({ id: ID, title: 'Dig the beds', titled: true, state: 'needs', ask: 'Which seed?', askId: 'ask-0c1b2c3d1', options: [{ id: 'o1', label: 'Beans' }, { id: 'o2', label: 'Peas' }], needsAt: at(10), createdAt: at(60), updatedAt: at(1), nextN: 20, reply: 'Beans grow faster.', replyAt: at(10),
+  messages: [bed(1, 50, [said(1, 40, DUG, answer)]), bed(2, 25, [...over, ask(5, 10)]), bed(3, 9, [said(6, 8, SOWN, answer)])] })
+const OVER: Array<[string, Array<{ text: string; at: string }>, string[]]> = [
+  ['two answers over the decision', [said(3, 20, RAKED, answer), said(4, 15, FED, answer)], [RAKED, FED]],
+  ['one answer over it', [said(4, 15, FED, answer)], [FED]],
+  ['an update over it', [said(4, 15, FED)], [FED]],
+]
+const picks = () => ['Beans', 'Peas'].filter((x) => [...host.querySelectorAll('button')].some((e) => words(e).trim() === x && e.getAttribute('aria-disabled') !== 'true'))
+const asks = async () => [(await served() as unknown as { state: string }).state, picks()]
+const times = (x: string) => words(host).split(x).length - 1
+
+describe.each(OVER)('a decision waits in a question of his, %s', (_what, over, there) => {
+  const all = [DUG, ...there, SOWN].sort()
+  it.each(['list', 'above a chat, opened whole', 'popped out'] as const)('%s: Acknowledge all reads those too in one write, the decision goes on asking, and one Undo brings back exactly those', async (v) => {
+    view = v
+    await put(asking(over)); await draw()
+    expect(await unread()).toEqual(all)
+    for (const x of all) expect(times(x), x).toBe(1)
+    expect(single(), words(host)).toHaveLength(all.length)
+    expect([words(foot()), foot()!.getAttribute('data-n')], words(host)).toEqual(['Acknowledge all', '3'])
+    await click(foot()!)
+    expect(await unread(), JSON.stringify(sent)).toEqual([])
+    expect(sent, 'each answer named in the one write').toHaveLength(1)
+    expect(await asks(), words(host)).toEqual(['needs', ['Beans', 'Peas']])
+    expect([keys(), undoKeys().length], words(host)).toEqual([[], 1])
+    await click(undoKeys()[0]!)
+    expect([await unread(), single().length, foot()?.getAttribute('data-n')], words(host)).toEqual([all, all.length, '3'])
+    expect(await asks()).toEqual(['needs', ['Beans', 'Peas']])
+  })
+  it.each(['list', 'popped out'] as const)('%s: with the other questions read one by one, "all" goes, and those over the decision keep their own keys', async (v) => {
+    view = v
+    await put(asking(over)); await draw()
+    await click(keyAt(DUG))
+    expect(foot(), words(host)).not.toBeNull()
+    await click(keyAt(SOWN))
+    expect([foot(), single().length], words(host)).toEqual([null, there.length])
+    for (const x of there) await click(keyAt(x))
+    expect([await unread(), await asks()]).toEqual([[], ['needs', ['Beans', 'Peas']]])
+  })
+  it('by conversation each is an item with its own key, and the decision is one that no key reads', async () => {
+    view = 'by conversation'
+    await put(asking(over)); await draw()
+    for (const x of all) expect(times(x), `${x}: ${words(host)}`).toBe(1)
+    for (let n = 0; keys().length && n < 9; n++) await click(keys()[0]!)
+    expect([await unread(), await asks()], words(host)).toEqual([[], ['needs', ['Beans', 'Peas']]])
+  })
+  it('the short card above a chat asks the decision, and has no key that reads what it does not draw', async () => {
+    view = 'above a chat'
+    await put(asking(over)); await draw()
+    expect(await asks()).toEqual(['needs', ['Beans', 'Peas']])
+    const drawn = all.filter((x) => times(x) > 0)
+    expect(foot(), words(host)).toBeNull()
+    for (let n = 0; keys().length && n < 9; n++) await click(keys()[0]!)
+    expect(await unread(), words(host)).toEqual(all.filter((x) => !drawn.includes(x)))
+    expect(await asks()).toEqual(['needs', ['Beans', 'Peas']])
+  })
+})
+
+it('a draw of a long card matches each message once for all its keys, counts and greys', async () => {
+  const N = 40
+  await put({ ...asking([]), state: 'answered', ask: undefined, askId: undefined, options: undefined, needsAt: undefined, reply: 'Row 40 is weeded.', replyAt: at(1), nextN: 99,
+    messages: Array.from({ length: N }, (_, i) => ({ ...bed(1, 300 - i * 5, [{ ...said(1, 299 - i * 5, `Row ${i + 1} is weeded.`, answer), id: `rp-0a1b2c3d${String(i).padStart(4, '0')}` }]), id: `tm-0a1b2c3d${String(i).padStart(4, '0')}`, text: `Weed row ${i + 1}.`, req: i + 1 })) })
+  for (const how of ['drawn', 'drawn again with nothing new']) {
+    work.n = 0
+    await draw()
+    expect(foot()?.getAttribute('data-n'), words(host)).toBe(String(N))
+    expect(work.n, how).toBeLessThanOrEqual(N)
+  }
+})
+
+const SHADE = 'Is it the shade or the sun?'
+/** Every message of it unread, open, asking nothing: what he reads here he reads by the keys. `decides`: with a decision that waits, asked under one of his questions. */
+const allUnread = (random: () => number, i: number, decides = false): object => {
   const t = madeUpThread(random, i) as unknown as Record<string, unknown>
   if (t.state === 'needs') t.state = 'answered'
   for (const k of ['closed', 'known', 'reactedAt', 'needsAt', 'ask', 'options']) delete t[k]
@@ -238,17 +323,27 @@ const allUnread = (random: () => number, i: number): object => {
   // As a merge leaves them: an older message in the box of the first post, or of a question of his.
   const heads = [t.opener, ...(t.messages as object[])].filter(Boolean) as Array<{ at: string; replies?: object[] }>, into = heads[Math.floor(random() * heads.length)]
   if (into?.replies?.length) into.replies.push({ name: 'A9', id: 'rp-0a1b2c3d4e99', at: into.at, filedAt: into.at, kind: 'update', from: 'summary', text: 'The hose is coiled by the shed door.' })
-  return { ...t, id: ID }
+  const under = decides && (t.messages as Array<{ at: string; replies?: object[]; answer?: object }>).filter((m) => !!m.replies?.length).at(-1)
+  if (!under) return { ...t, id: ID }
+  const when = new Date(Date.parse(under.at) + 3_600_000).toISOString(), asks = { ask: SHADE, askId: 'ask-0c1b2c3d2' }
+  under.replies!.push({ name: 'A8', id: 'rp-0a1b2c3d4e98', at: when, filedAt: when, kind: 'ask', from: 'ask', text: SHADE, ...asks })
+  // Filed as the newest answer to his question, as the store files one, what was said before it stands over the decision; else in a box of its own.
+  const filed = random() < 0.6
+  if (filed) under.answer = { text: SHADE, at: when }
+  return { ...t, ...asks, ...(filed ? { reply: SHADE, replyAt: when, updatedAt: when } : {}), id: ID, state: 'needs', needsAt: when, options: [{ id: 'o1', label: 'Shade' }, { id: 'o2', label: 'Sun' }] }
 }
-it.each(Array.from({ length: 4 }, (_, i) => i))('made-up threads, some of it acknowledged one by one in any order, then the key that is left: nothing is unread (%i)', async (part) => {
-  let walked = 0
+it.each([false, true].flatMap((decides) => Array.from({ length: 4 }, (_, i) => ({ part: i, decides }))))('made-up threads, some of it acknowledged one by one in any order, then the key that is left: nothing is unread ($part, a decision waits: $decides)', async ({ part, decides }) => {
+  let walked = 0, asking = 0, over = 0
   for (let i = part * 30; i < part * 30 + 30; i++) {
     const random = seeded(i + 1)
     await clear(); sent.length = 0; closeThreadsDb()
     await fsp.rm(`${WALNUT_HOME}/org`, { recursive: true, force: true })
-    await put(allUnread(random, i)); await draw()
+    await put(allUnread(random, i, decides)); await draw()
     if (single().length < 2) continue
     walked++
+    const waits = (await served() as unknown as { state: string }).state === 'needs'
+    if (waits) asking++
+    if (host.querySelector('[data-testid="org-thread-said-before"]') && keys(host.querySelector('[data-testid="org-thread-said-before"]')!).length) over++
     const says = () => `thread ${i + 1}: ${JSON.stringify(sent)} ${words(host)}`
     for (let n = Math.floor(random() * single().length); n > 0 && single().length > 1; n--) {
       await click(single()[Math.floor(random() * single().length)]!)
@@ -257,7 +352,11 @@ it.each(Array.from({ length: 4 }, (_, i) => i))('made-up threads, some of it ack
     const last = foot() ?? keys().find((e) => /all/.test(words(e))) ?? keys()[0]
     // None left: the same words stood in two places, and one press read both.
     if (last) await click(last)
+    // Two over the decision and nothing else unread: each has its own key, and no other stands.
+    while (waits && !foot() && keys().length) await click(keys()[0]!)
     expect(await unread(), says()).toEqual([])
+    if (waits) expect((await served() as unknown as { state: string }).state, 'no key reads the decision').toBe('needs')
   }
   expect(walked).toBeGreaterThan(3)
+  if (decides) expect(asking > 3 && over > 0, `${asking} asked, ${over} with something unread over the decision`).toBe(true)
 }, 60_000)

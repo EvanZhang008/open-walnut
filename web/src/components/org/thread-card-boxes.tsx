@@ -99,7 +99,7 @@ import { ackAnswersPatch } from './thread-card-ack';
 import { ThreadCompactBox } from './ThreadCompactBox';
 import { openWithFold } from './thread-compact-model';
 import { MoreResponses, MoreWords } from './request-updates';
-import { didIn, holdsUnread, MessagesOver, RequestAsked, type Heads } from './RequestCard';
+import { didIn, boxHoldsUnread, MessagesOver, RequestAsked, type Heads } from './RequestCard';
 import { KeptRequestRow } from './request-row-kept';
 import { standingIn } from './decision-answer';
 import { besideOwn, ownWords } from './request-more-answers';
@@ -205,7 +205,7 @@ function DecisionRow({ b, words: drawWords, t: live, at, parts: partsNow, onShow
   const more = b.more ? besideOwn(b) : null;
   const answers = !more ? null : heads ? <MessagesOver b={b} t={nowT} now={now} tasks={tasks} words={drawWords} leave={leave} heads={heads} onShow={onShow} his={after} bubble={(m) => <RequestAsked bubbles={[m]} heads={heads} t={nowT} now={now} onShow={onShow} />} /> : <MoreResponses list={[...more.before, ...more.after]} t={t} now={now} words={drawWords} />;
   // In a Request they are its own row over the decision, with his words: his choice greys the decision and none of them (2026-12-25: one he had not read greyed with it, its Acknowledge gone).
-  const over = heads && answers ? <li className="org-thread-box is-request is-answer" data-testid="org-thread-said-before" {...(grey && !holdsUnread(t, b, () => false) ? { 'data-grey': '' } : {})}><div className="org-request-asked">{lead}{answers}</div></li> : null;
+  const over = heads && answers ? <li className="org-thread-box is-request is-answer" data-testid="org-thread-said-before" {...(grey && !boxHoldsUnread(t, b, () => false) ? { 'data-grey': '' } : {})}><div className="org-request-asked">{lead}{answers}</div></li> : null;
   const says = !!parts.question || !!description || !!lead;
   // His choice on it, held greyed for the stay: the box alone (an answer still unread on the card), or the whole card.
   const { attrs } = useBoxStay(t.id, DECISION_BOX);
@@ -535,7 +535,7 @@ function BoxesGround({ t, boxes: given, description: described, now, state, leav
   const quietOf = (b: Box, earlier: boolean): boolean => folds && quietBox(conv, boxes, b, earlier) && !!first?.lines.has(b.key);
   // One his press greyed in this visit is drawn as at the press, key and all: he is done with it all the same, once no other
   // answer in it is his to read (2026-12-25: "Acknowledged" stood at the name of a Request with two unread).
-  const pressed = (b: Box): boolean => inPlace && !!b.ack && !!stayGreys && acksOf(b).every(stayGreys) && !holdsUnread(t, b, stayGreys);
+  const pressed = (b: Box): boolean => inPlace && !!b.ack && !!stayGreys && acksOf(b).every(stayGreys) && !boxHoldsUnread(t, b, stayGreys);
   // By the one status of its messages: one whose decision waits, in a box of its own or not, needs him and is in no fold (conversation-status.ts servedBoxStatus).
   const quiet = (b: Box, earlier: boolean): boolean => (conv ? quietBox(conv, boxes, b, earlier) || pressed(b) || (inPlace && restsBox(conv, boxes, b, earlier)) : earlier);
   const drawnQuiet = (b: Box): boolean => !!first?.lines.has(b.key);

@@ -14,7 +14,7 @@
 import { useRef } from 'react';
 import type { OrgThread, OrgThreadMessage, OrgThreadPatch } from '@/api/org-threads';
 import { answersDecision, boxGreyed, cardGreyed } from './ack-stay';
-import { ACK_ALL_MIN, ackAllNow, ackAnswersPatch, boxesAckAll, leftByMark, ackRepliesLabel, ackRequestsLabel, ACK_ALL_LABEL } from './thread-card-ack';
+import { ACK_ALL_MIN, boxesAckAll, leftByMark, ackRepliesLabel, ackRequestsLabel, ACK_ALL_LABEL } from './thread-card-ack';
 import type { CardLeave } from './useLeaveCard';
 import type { CardBox, CardBoxes } from './thread-card-boxes-model';
 import { useAckStaysFor } from './ack-stay-store';
@@ -27,14 +27,16 @@ import { carriedShown } from './thread-card-boxes-model';
 import { useExperimental } from '@/hooks/useExperimental';
 import { drawnRun } from './drawn-open';
 import { headOfBox, requestHeads, runOfBox } from './request-runs';
-import { leftIn } from './RequestCard';
+import { acksOf } from './request-one-answer';
+import { holdsOf, type BoxHolds } from './RequestCard';
 
 /**
- * His "Acknowledge n replies" on a card that waits on his decision (threads_keys_below): each answer as
- * its own box's Acknowledge would read it, so every box greys in its place and the decision stays open.
+ * His "Acknowledge n replies" on a card that waits on his decision (threads_keys_below): one write of every message, as a press
+ * on boxes and not on the card, so each greys in its place, the decision stays open, and one Undo gives them all back. An
+ * answer goes by two names (its own, and its box's mark): a write for each had the server refuse the second as read already (2026-12-27).
  */
 export function ackEachBox(leave: Pick<CardLeave, 'patch'>, p: OrgThreadPatch): void {
-  for (const a of p.ack_answers ?? []) void leave.patch(ackAnswersPatch([a]), a.id);
+  void leave.patch(p, p.ack_answers?.at(-1)?.id);
 }
 
 /** The boxes the card's key reads and counts, with its keys at its bottom: what asks him to read, what he greyed, and what he put aside, which it never reads but whose room it keeps (his Snooze, its end and its time over move nothing). Not one on its way or read. Pure. */
@@ -63,12 +65,15 @@ export function CardAckAll({ t, boxes: card, compact, decides, onAck }: {
   // threads_request_response: a Request is one card with one Acknowledge, however many Responses it reads, so it counts once.
   const asRequests = useExperimental('threads_request_response') && below && !compact;
   const heads = asRequests ? requestHeads(t) : null;
-  // The one answer to what of a box is still his: the count, whether the key stands and what it names all ask it. A Request holds
-  // several messages, each with an Acknowledge of its own, so it is asked by each of them (leftIn). One still written keeps its room.
-  const byMark = leftByMark(greyed), reads = (b: CardBox<OrgThreadMessage>) => (heads ? leftIn(t, b, greyed) : b.live ? [] : byMark(b));
+  // The one answer to what of a box is still his, asked of each box once a draw: the count, whether the key stands and what it names all
+  // read it. A Request holds several messages, each with an Acknowledge of its own, and so may the box of a decision, which has no mark:
+  // they are asked by each of them (holdsOf). One still written keeps its room.
+  const byMark = leftByMark(greyed), each = [...(boxes.decision ? [boxes.decision] : []), ...boxes.open];
+  const holds = new Map(each.map((b): [CardBox<OrgThreadMessage>, BoxHolds] => [b, heads ? holdsOf(t, b, greyed) : { left: b.live ? [] : byMark(b), had: acksOf(b) }]));
+  const reads = (b: CardBox<OrgThreadMessage>) => holds.get(b)!.left, had = (b: CardBox<OrgThreadMessage>) => holds.get(b)!.had;
   const leftOf = (b: CardBox<OrgThreadMessage>) => { const names = reads(b); return names.length || !b.live ? names : byMark(b); };
   const keys = ({ left, written }: { left: boolean; written?: boolean }) => {
-    const read = [...(boxes.decision ? [boxes.decision] : []), ...boxes.open].filter((b) => b.ack && !(left && !(written ? reads(b) : leftOf(b)).length));
+    const read = each.filter((b) => had(b).length && !(left && !(written ? reads(b) : leftOf(b)).length));
     return { n: new Set(read.map((b) => drawnRun(t.id, b.key) ?? runOfBox(heads, b))).size, requests: read.every((b) => !!headOfBox(heads, b)?.n) };
   };
   // One left has its own Acknowledge, and a second key for the same press is one too many (2026-12-25, the user: "I don't want
@@ -77,13 +82,14 @@ export function CardAckAll({ t, boxes: card, compact, decides, onAck }: {
   const several = !heads || keys({ left: true }).n >= ACK_ALL_MIN;
   if (heads && keys({ left: false }).n < ACK_ALL_MIN) return null;
   // The card has the button: two or more boxes with their own Acknowledge, before his presses.
-  if (!boxesAckAll(t, boxes, opts)) return null;
+  const before = boxesAckAll(t, boxes, { ...opts, left: had });
+  if (!before) return null;
   // Those he has not greyed: the count follows his presses one by one, down to one.
   const left = boxesAckAll(t, boxes, { ...opts, min: 1, left: leftOf });
   // As wide as when it counts them all, so his presses move nothing beside it.
   const whole = keys({ left: false });
   const labelOf = (requests: boolean) => (!heads ? ackRepliesLabel : requests ? ackRequestsLabel : () => ACK_ALL_LABEL);
-  const room = labelOf(whole.requests)(heads ? whole.n : boxesAckAll(t, boxes, opts)!.n + (below ? carriedShown(boxes, () => false) : 0));
+  const room = labelOf(whole.requests)(heads ? whole.n : before.n + (below ? carriedShown(boxes, () => false) : 0));
   const inRoom = (word: string) => wordInRoom(word, { was: below ? room : undefined, own: true });
   if (several) { shown.current = true; spent.current = false; }
   else if (left) spent.current = true;
@@ -95,8 +101,8 @@ export function CardAckAll({ t, boxes: card, compact, decides, onAck }: {
   if (!left) return <button type="button" className="btn btn-sm btn-primary org-thread-ack-all" data-testid="org-thread-ack-all-off" disabled tabIndex={-1}>{inRoom('All acknowledged')}</button>;
   // His answer to the decision beside it greyed the card: this key's room alone, so the field and the keys by it stand where they stood.
   if (below && cardGreyed(m, t.id) && answersDecision(m.stays.get(t.id))) return <LiveRoom primary all>{room}</LiveRoom>;
-  // A box whose answer is still written (card-live-thread.ts) has no answer to read yet: never read by the button (ackAllNow).
-  const all = ackAllNow(t, boxes, opts, greyed, reads);
+  // A box whose answer is still written (card-live-thread.ts) has no answer to read yet: never read by the button (`reads`).
+  const all = boxesAckAll(t, boxes, { ...opts, min: 1, left: reads });
   // Only answers still written are left: the button's room, counted, not the sticky row's key
   // (org-threads.css reads .org-thread-ack-all), so it never covers the words being written.
   const own = heads ? keys({ left: true, written: !!all }) : { n: left.n };

@@ -193,9 +193,9 @@ export function RequestCard({ id, fromFoot, run, heads, h, t, now, state, leave,
   const live = !!lead?.live || (stay.on && reads.some((b) => b.live));
   const all = parts.flat();
   const pressed = useAckStaysOf((m) => all.filter((x) => { const a = x.each.acks[0] ?? x.each.own; return !!a && boxGreyed(m, t.id, a.id, a.at); }).map((x) => x.key).join('\n')).split('\n');
-  const unread = all.filter((x) => x.each.acks.length > 0);
+  const unread = leftOf(all, NOT_READ);
   // Each by its own mark: his press on the newest greys its box, and an older answer in that box is still his to read.
-  const left = unread.filter((x) => !pressed.includes(x.key));
+  const left = leftOf(all, (x) => pressed.includes(x.key));
   // In a card it stands whole for something he has to see (words to read, a decision in a box of its own, a question nobody answered), so what he is
   // through with is in a line: not one he opened from its own line, to read it, which is what an item of the Time view with nothing for him is.
   // A decision he answered stands whole while his answer waits or the reply to it is being written; its reply here, read or not, it is one line over it.
@@ -209,7 +209,7 @@ export function RequestCard({ id, fromFoot, run, heads, h, t, now, state, leave,
   const empty = ({ b, items }: Seg): boolean => items.every((x) => 'm' in x && !inTimeHere(b, x.m));
   // The Request's one status, beside its name: what asks him to read it says so there, whatever the thread's own head says.
   // A message whose status nobody served is asked for by its box alone (an older server).
-  const served = all.every((x) => !!x.each.status || !x.p.text?.trim() || !!x.p.live);
+  const served = servedIn(all);
   // The card greyed whole by his press here has its label here with nothing of the box greyed: read too, so no key beside it.
   const cardRead = !!stay.whole, done = stay.on || cardRead;
   const key = lead && !live && (done || !served || unread.length > 0 || all.some((x) => x.each.status === 'wait')) ? lead : null;
@@ -226,7 +226,11 @@ export function RequestCard({ id, fromFoot, run, heads, h, t, now, state, leave,
   const { b: his } = run[run.length - 1]!;
   // What his press left: here when it read several of them, in the row of the one it read otherwise; an earlier press's words are in their rows.
   const one = lead ? all.find((x) => x.each.own?.id === lead.ack!.id)?.each.acks.length || 1 : 1;
-  const label = !left.length && stay.last > (cardRead || !served || (lone.current && !left.length) ? 0 : one) ? stay.label : null;
+  // One press may have read messages of several Requests (the card's key beside a decision): its Undo stands once, at the last message it read.
+  const sent = useRef<Each['acks']>([]);
+  if (left.length) sent.current = acks;
+  const ends = !stay.end || sent.current.some((a) => a.id === stay.end) || all.some((x) => x.each.own?.id === stay.end);
+  const label = !left.length && ends && stay.last > (cardRead || !served || (lone.current && !left.length) ? 0 : one) ? stay.label : null;
   const readAs = (x: Piece) => cardRead || (greyed(x.b) && !x.each.acks.length);
   const inRow = (x: { key: string }) => x.key === lone.current && !(left.length && done);
   const ackKey = (key || (cardRead && mark)) && (label || !done) ? <>
@@ -399,10 +403,14 @@ const NOWHERE = () => null;
 const NOT_READ = () => false;
 
 type Greyed = (ack: { id: string; at: string }) => boolean;
-const isLeft = (greyed: Greyed) => (x: Piece): boolean => !!x.each.acks[0] && !greyed(x.each.acks[0]);
+/** THE judge of what is still his to read among the Responses `all`: every key, count and grey of a Request asks it. `read`: his press of this visit read it. Pure. */
+const leftOf = (all: readonly Piece[], read: (x: Piece) => boolean): Piece[] => all.filter((x) => x.each.acks.length > 0 && !read(x));
+const byName = (greyed: Greyed) => (x: Piece): boolean => greyed(x.each.acks[0]!);
+/** Each of them has a status of its own; not: an older server's, asked for by the box's one mark. */
+const servedIn = (all: readonly Piece[]): boolean => all.every((x) => !!x.each.status || !x.p.text?.trim() || !!x.p.live);
 
 /** A Response of box `b` is still his to read, with those `greyed` by his presses read. */
-export const holdsUnread = (t: OrgThread, b: Box, greyed: Greyed): boolean => piecesOf(t, b).some(isLeft(greyed));
+export const boxHoldsUnread = (t: OrgThread, b: Box, greyed: Greyed): boolean => leftOf(piecesOf(t, b), byName(greyed)).length > 0;
 
 /**
  * What a press that reads the Responses `left` of `all` names: each by its own name, and `boxes`, the ones it reads whole, by theirs. One he is
@@ -413,23 +421,35 @@ function namesOf(all: readonly Piece[], left: readonly Piece[], boxes: readonly 
   return [...new Map([...left.flatMap((x) => x.each.acks), ...boxes.flatMap(acksOf)].filter((a) => !through.has(a.id)).map((a) => [`${a.id} ${a.at}`, a])).values()];
 }
 
+/** What a box holds for him, by the names a press reads it by: what is `left`, and what it `had` before his presses of this visit. */
+export interface BoxHolds { left: Each['acks']; had: Each['acks'] }
 /**
- * What box `b` still holds for him, as a key that reads the box names it; none: he is through with it. By its messages, never by the box's own
+ * What box `b` holds for him, as a key that reads the box names it; nothing left: he is through with it. By its messages, never by the box's own
  * mark: that is the name of one of them, so his press on that one left an older message of the box out of "Acknowledge all", unread and
- * uncounted (2026-12-27). The mark speaks only for a box whose messages have no status of their own (an older server). Pure.
+ * uncounted, and the box of a decision that waits has none, so what was said on the way to it was left out too (2026-12-27). The question itself
+ * is no message to read: it is never named. The mark speaks only for a box whose messages have no status of their own (an older server). Pure.
  */
-export function leftIn(t: OrgThread, b: Box, greyed: Greyed): Each['acks'] {
-  const all = piecesOf(t, b).filter((x) => !x.p.live), left = all.filter(isLeft(greyed));
-  const served = all.every((x) => !!x.each.status || !x.p.text?.trim());
-  return left.length || !served ? namesOf(all, left, b.ack && !b.live && !greyed(b.ack) ? [b] : []) : [];
+export function holdsOf(t: OrgThread, b: Box, greyed: Greyed): BoxHolds {
+  const all = piecesOf(t, b), left = leftOf(all, byName(greyed));
+  const had = b.ack ? acksOf(b) : all.flatMap(({ each }) => (each.acks.length ? each.acks : each.own && greyed(each.own) ? [each.own] : []));
+  return { left: left.length || !servedIn(all) ? namesOf(all, left, b.ack && !b.live && !greyed(b.ack) ? [b] : []) : [], had };
 }
 
 const didOf = (x: Each): Did => ({ ...(x.untouched || x.unkept || x.passed ? { none: true as const } : {}), word: eachWord(x.status ?? 'acknowledged', x.ended, x.replied), ...(x.ended?.pick || x.ended?.lost ? { chose: true } : {}) });
 /** What he did with each Response of box `b`, for the line it folds to. */
 export const didIn = (t: OrgThread, b: Box): Did[] => piecesOf(t, b).filter((x) => !!x.p.text?.trim()).map((x) => didOf(x.each));
 
+/** The Responses of each box, worked out once for a thread as it is: a card's draw asks them for its key, its count, its grey and its words. */
+const PIECES = new WeakMap<OrgThread, WeakMap<Box, readonly Piece[]>>();
 /** The Responses of box `b`, in the order they were said. */
-function piecesOf(t: OrgThread, b: Box): Piece[] {
+function piecesOf(t: OrgThread, b: Box): readonly Piece[] {
+  let of = PIECES.get(t);
+  if (!of) PIECES.set(t, of = new WeakMap());
+  let made = of.get(b);
+  if (!made) of.set(b, made = makePieces(t, b));
+  return made;
+}
+function makePieces(t: OrgThread, b: Box): Piece[] {
   const { before, after } = besideOwn(b), own = ownWords(b);
   const piece = (p: Box, mine: boolean): Piece => ({ key: `${b.key}/${mine ? 'own' : `${p.at}/${p.text!.length}`}`, b, p, own: mine, each: mine && !b.text && !b.live ? { acks: [] } : eachOf(t, b, p) });
   const all = [...before.map((p) => piece(p, false)), piece(own, true), ...after.map((p) => piece(p, false))];
