@@ -8,6 +8,8 @@
  *  4. A question later in one Request says "No reply yet" until it is answered there, whatever is answered in another.
  *  5. The answer to what he asks in a Request stands in that Request, one card of it, before a reload and after.
  *
+ *  6. A card is as wide as its column, and its rows start on one line and end on one (card-lines.ts), By thread too.
+ *
  * Made-up threads only. Stills: LOOK_SHOTS.
  */
 import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test'
@@ -15,6 +17,7 @@ import { discoverBrowserFixture } from './codex-test-audit'
 import { holdServerFlags, type RestoreServerFlags } from './server-flags'
 import { framesDrawn } from './thread-close-motion-helpers'
 import { openLead, preparePage } from './thread-leave-stay-helpers'
+import { expectCardLines } from './card-lines'
 import { startNode } from './thread-reply-card-helpers'
 import { T, cleanLook, seedLook, shot, type Look } from './thread-look-helpers'
 import { TIME_FLAGS, TIME_SERVER_ON, at, items } from './thread-time-helpers'
@@ -52,11 +55,12 @@ const stored = async (request: APIRequestContext, id: string) => ((await (await 
 const ofThread = (page: Page, id: string, view: string) => (view === 'time' ? items(page) : at(page, 'org-thread')).and(page.locator(`[data-thread-id="${id}"]`))
 const message = (el: Locator, words: string) => el.getByTestId('org-request-response').filter({ hasText: words })
 const button = (el: Locator, name: string) => el.getByRole('button', { name, exact: true }).filter({ visible: true })
-async function openView(page: Page, width: number, view: string): Promise<void> {
-  await preparePage(page, { width: 1440, height: 1100, theme: 'light' }, FLAGS)
+async function openView(page: Page, width: number, view: string, wide = 1440): Promise<void> {
+  await preparePage(page, { width: wide, height: 1100, theme: 'light' }, FLAGS)
   await openLead(page, look!.project, T.beds[38]!)
   if (width < 500) await page.setViewportSize({ width, height: 844 })
   if (view === 'time') { await at(page, 'org-threads-view-time').click(); await at(page, 'org-threads-time-conversation').click() }
+  if (view === 'thread') { await at(page, 'org-threads-view-time').click(); await at(page, 'org-threads-time-thread').click() }
   await framesDrawn(page, 8)
 }
 
@@ -140,4 +144,15 @@ for (const width of WIDTHS) for (const view of VIEWS) test(`${width}, ${view}: c
     await expect(alarm).toContainText('No reply yet')
     await show(TWO, '5-after-reload')
   }
+})
+
+for (const width of [1568, 390]) for (const view of ['list', 'thread', 'time']) test(`${width}, ${view}: a card is as wide as its column, and its rows start on one line and end on one`, async ({ page, request }) => {
+  test.setTimeout(180_000)
+  look = await seedLook(request, 'Card lines', `${STAMP}l${width}${view}`, (() => threads(Date.now())) as never)
+  release = await holdServerFlags(request, (await discoverBrowserFixture(Number(process.env.PW_TEST_PORT ?? 3457))).walnutHome, { ...TIME_SERVER_ON, threads_request_response: true, threads_ack_clear: true, threads_reply_is_card: true })
+  await openView(page, width, view, 1568)
+  const cards = view === 'time' ? items(page) : at(page, 'org-thread')
+  await expect(cards.first()).toBeVisible()
+  await expectCardLines(cards, at(page, 'org-threads').first(), { least: 20 })
+  await shot(page, at(page, 'org-threads').first(), `lines-${view}-${width}`)
 })

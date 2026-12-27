@@ -15,6 +15,7 @@ import { expect, test, type APIRequestContext, type ElementHandle, type Locator,
 import { MOCK_SESSION_ID, mockSession, open, waitForWs } from './mock-session-harness'
 import { discoverBrowserFixture } from './codex-test-audit'
 import { holdServerFlags, type RestoreServerFlags } from './server-flags'
+import { expectCardLines } from './card-lines'
 import { pinPageFlags } from './page-flags'
 import { nodeSays, removeTask, send, sessionOf, startNode } from './thread-reply-card-helpers'
 import { closeMenus, pickMode } from './chat-cards-mode-helpers'
@@ -159,6 +160,12 @@ test('his answer and his Acknowledge grey the card above the chat where it stand
   const t = await topOf(page, walk, A)
   await expect(t.pos).toHaveText('1 / 3')
   await shot(page, 'top-a-before')
+  // It has the whole width of the chat's top, and its rows stand on one line (a phone's width: 390).
+  for (const width of [1568, 390, 1440]) {
+    await page.setViewportSize({ width, height: 1000 })
+    await settled(t.room)
+    await expectCardLines(t.card(A), t.top, { least: 4 })
+  }
 
   // a. His choice on the decision.
   let was = { card: await boxOf(t.card(A)), room: await boxOf(t.room) }

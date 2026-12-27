@@ -8,6 +8,7 @@ import fs from 'node:fs'
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import { MOCK_SESSION_ID, injectEvent, mockSession, open, waitForStream, waitForWs } from './mock-session-harness'
 import { discoverBrowserFixture } from './codex-test-audit'
+import { expectCardLines } from './card-lines'
 import { pinPageFlags } from './page-flags'
 import { pickCards } from './chat-cards-mode-helpers'
 import { holdsStill } from './holds-still-helpers'
@@ -134,6 +135,7 @@ for (const kind of (Object.keys(KINDS) as Kind[]).filter((k) => k !== 'before'))
       await page.waitForTimeout(120)
     }
     await card.screenshot({ path: `${SHOTS}/${kind}-before.png` })
+    await expectCardLines(card, card.locator('xpath=..'), { least: 2, blank: null })
     const heads = await headHeights(card)
     const was = await lines(card), at0 = (await card.boundingBox())!.y
     await ack.click()
@@ -149,6 +151,11 @@ for (const kind of (Object.keys(KINDS) as Kind[]).filter((k) => k !== 'before'))
     expect(await headHeights(card), 'the title wraps where it did, whatever word the state has now').toEqual(heads)
     // The thread's line stands right under its title, above the row that adds a description.
     if (kind === 'latest') expect(now.lines.findIndex((l) => l.endsWith('The hedge is cut'))).toBeLessThan(now.lines.findIndex((l) => l.endsWith('Add description')))
+    // Greyed, at a desk's and a phone's width: still as wide as its message (on a phone a message keeps room at its right for its own menu), its rows on one line.
+    for (const width of [1568, 390]) {
+      await page.setViewportSize({ width, height: 900 })
+      await expectCardLines(card, card.locator('xpath=..'), { least: 2, blank: null })
+    }
     expect(errors).toEqual([])
   })
 }

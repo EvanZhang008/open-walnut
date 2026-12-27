@@ -17,6 +17,7 @@
  */
 import fs from 'node:fs'
 import { expect, test, type Locator, type Page } from '@playwright/test'
+import { expectCardLines } from './card-lines'
 import { discoverBrowserFixture } from './codex-test-audit'
 import { loadHome, seedColumns } from './draft-helpers'
 import { isolateUiPrefs } from './todo-panel-helpers'
@@ -177,6 +178,8 @@ for (const width of [1440, 800]) {
       const input = panelOf(page).locator('.session-panel-input').first()
       await expect(input.getByText('Ask about the well pump.')).toBeVisible()
       const inputBox = (await input.boundingBox())!
+      // The list has the whole page here: a card still fills it, no blank at its sides.
+      await expectCardLines(cardIn(view, LONG), view.locator('.org-threads').first(), { least: 1 })
       await checkReach(page, cardIn(view, LONG), `threads-only-${width}`, async () => Math.round((await input.boundingBox())!.y))
       // The box and its note kept their place and size.
       expect(await input.boundingBox()).toEqual(inputBox)
