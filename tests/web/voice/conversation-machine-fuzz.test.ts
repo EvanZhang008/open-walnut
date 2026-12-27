@@ -83,7 +83,7 @@ function step(state: VoiceState, event: VoiceEvent, world: World): VoiceState {
         expect(effect.take, `finished a take that is not the open one, ${where()}`).toBe(world.openTake)
         world.openTake = null
         break
-      case 'discard-take':
+      case 'leave-take':
         expect(world.openTake, `discarded with no take open, ${where()}`).not.toBeNull()
         expect(world.heard, `a take with speech in it was thrown away, ${where()}`).toBe(false)
         world.openTake = null

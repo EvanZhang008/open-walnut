@@ -167,6 +167,49 @@ describe('a take that was not heard', () => {
   })
 })
 
+describe('a take still being said', () => {
+  it('is in the browser as far as it got, is handed over by the next page when this one goes away, and never by this one', async () => {
+    const at = browser()
+    const first = takes(at)
+    first.unheard.keepSoFar(clip('so far: one'))
+    first.unheard.keepSoFar(clip('so far: one two'))
+    await vi.waitFor(() => expect([...at.kept.values()].map((k) => Buffer.from(k.audio, 'base64').toString())).toEqual(['so far: one two']))
+    // This page lives: nothing of a take that is still going on is handed over.
+    await first.unheard.save()
+    await first.unheard.takeUp()
+    expect(first.deps.save).not.toHaveBeenCalled()
+    at.pageGone()
+    const next = takes(at)
+    await next.unheard.takeUp()
+    expect(next.deps.save).toHaveBeenCalledTimes(1)
+    expect(Buffer.from(next.deps.save.mock.calls[0]![0], 'base64').toString()).toBe('so far: one two')
+    expect(at.kept.size).toBe(0)
+  })
+
+  it('is let go once the take is over, also when its last part was still on its way to the storage', async () => {
+    const { unheard, kept } = takes()
+    unheard.keepSoFar(clip('so far'))
+    unheard.endSoFar()
+    // The next take's parts are kept under a key of their own.
+    unheard.keepSoFar(clip('the next take'))
+    await vi.waitFor(() => expect([...kept.values()].map((k) => Buffer.from(k.audio, 'base64').toString())).toEqual(['the next take']))
+    unheard.endSoFar()
+    await vi.waitFor(() => expect(kept.size).toBe(0))
+  })
+})
+
+describe('a take heard aside', () => {
+  it('that held no words is let go: nothing of it stays in the browser, and nothing goes to the server', async () => {
+    const { deps, unheard, kept } = takes()
+    const take = unheard.add(clip('a cough'))
+    await vi.waitFor(() => expect(kept.size).toBe(1))
+    unheard.letGo(take)
+    await vi.waitFor(() => expect(kept.size).toBe(0))
+    await unheard.save()
+    expect(deps.save).not.toHaveBeenCalled()
+  })
+})
+
 describe('the machine', () => {
   const at = (state: VoiceState, ...events: Parameters<typeof reduceVoice>[1][]) => events.reduce((s, e) => reduceVoice(s, e).state, state)
   const failedTake = () => {

@@ -123,15 +123,33 @@ export function VoiceReadingLine({ voice }: { voice: VoiceConversation }) {
   );
 }
 
-/** The line over the composer, with the way to hear a take again when that is what failed. */
+/**
+ * The lines over the composer: what voice mode has to say about itself, with the way to hear a take
+ * again when that is what failed; and a take that did not become a message (an answer began over
+ * it, it was taken for a noise, the engine found no words): its words, which go in the box on
+ * request and are never sent on their own, or that its recording is kept and can be tried again.
+ */
 export function VoiceNotice({ voice }: { voice: VoiceConversation }) {
   const notice = voiceNotice(voice);
-  if (!notice) return null;
+  const aside = voice.aside;
   return (
-    <div className="composer-prompt-warning voice-notice" role="status" data-testid="voice-error">
-      <span>{notice}</span>
-      {voice.hearAgain && <button type="button" className="btn btn-sm" onClick={voice.hearAgain} data-testid="voice-hear-again">Try again</button>}
-    </div>
+    <>
+      {notice && (
+        <div className="composer-prompt-warning voice-notice" role="status" data-testid="voice-error">
+          <span>{notice}</span>
+          {voice.hearAgain && <button type="button" className="btn btn-sm" onClick={voice.hearAgain} data-testid="voice-hear-again">Try again</button>}
+        </div>
+      )}
+      {aside && (
+        <div className="composer-prompt-warning voice-notice" role="status" data-testid="voice-aside">
+          <span>{aside.note}</span>
+          {aside.words
+            ? <button type="button" className="btn btn-sm" onClick={voice.asideKeep}>Put in the box</button>
+            : <button type="button" className="btn btn-sm" onClick={voice.asideRetry}>Try again</button>}
+          <button type="button" className="btn btn-sm" onClick={voice.asideDismiss}>Dismiss</button>
+        </div>
+      )}
+    </>
   );
 }
 

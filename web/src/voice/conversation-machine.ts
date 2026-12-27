@@ -41,6 +41,11 @@
  * kept in the composer (`keep-words`), not sent: the person reads them and
  * sends or drops them. A noise the engine mishears as words only shows there.
  *
+ * No other step drops words either. Wherever the open take ends without becoming a message (an
+ * answer begins, a sound over an answer turns out to be no speech, a take they asked for stays
+ * quiet), the machine only says the conversation leaves it (`leave-take`); what holds nothing
+ * over the room is dropped, anything else is kept and heard aside by useVoiceConversation.
+ *
  * The reducer returns the next state and the effects to run (open a take, send,
  * speak, stop speaking); useVoiceConversation runs them. Keeping the decisions
  * here, with no timers or browser calls, is what lets tests walk every path.
@@ -90,7 +95,8 @@ export type VoiceEffect =
   | { type: 'finish-take'; take: number }
   /** Hear the kept recording of this take once more. */
   | { type: 'hear-again'; take: number }
-  | { type: 'discard-take' }
+  /** The open take ends without becoming a message: dropped when nothing in it was over the room, else kept and heard aside. */
+  | { type: 'leave-take' }
   | { type: 'send'; text: string }
   | { type: 'speak'; text: string }
   /** Say a piece after what is being said (or now, when nothing is). */
@@ -168,7 +174,7 @@ export function openVoice(): Step {
 }
 
 function speak(state: VoiceState, spoken: string): Step {
-  const effects: VoiceEffect[] = state.phase === 'listening' ? [{ type: 'discard-take' }] : [];
+  const effects: VoiceEffect[] = state.phase === 'listening' ? [{ type: 'leave-take' }] : [];
   effects.push({ type: 'speak', text: spoken });
   return { state: { ...state, phase: 'speaking', heard: false, lastSpoken: spoken, error: null, pending: null, streamed: false, acking: false }, effects };
 }
@@ -211,7 +217,7 @@ const after = (state: VoiceState, text: string): VoiceEffect => ({ type: 'enqueu
 
 /** Start saying `text` after what is queued, or now. */
 function enqueue(state: VoiceState, text: string, patch: Partial<VoiceState> = {}): Step {
-  const effects: VoiceEffect[] = state.phase === 'listening' ? [{ type: 'discard-take' }] : [];
+  const effects: VoiceEffect[] = state.phase === 'listening' ? [{ type: 'leave-take' }] : [];
   effects.push(after(state, text));
   return { state: { ...state, phase: 'speaking', heard: false, lastSpoken: said(state, text), streamed: true, error: null, acking: false, ...patch }, effects };
 }
@@ -235,7 +241,7 @@ function hold(state: VoiceState): Step {
 /** The held take had no words in it: the answer goes on, then what came meanwhile; a turn still running joins it. */
 function resume(state: VoiceState): Step {
   const more = state.pending ?? null;
-  const effects: VoiceEffect[] = state.phase === 'listening' ? [{ type: 'discard-take' }] : [];
+  const effects: VoiceEffect[] = state.phase === 'listening' ? [{ type: 'leave-take' }] : [];
   effects.push({ type: 'resume-speaking', more, ...(state.acking ? { ack: true } : {}) });
   const lastSpoken = more ? (state.lastSpoken ? joinSpoken(state.lastSpoken, more) : more) : state.lastSpoken;
   return {
@@ -405,7 +411,7 @@ function reduce(state: VoiceState, event: VoiceEvent): Step {
       // is waited for again, so the rest of its answer is read; otherwise it keeps listening, and an answer may start.
       if (state.hold) return resume(state);
       if (state.pending) return speakHeld(state);
-      if (state.turn) return { state: { ...state, phase: 'waiting', listenFirst: false }, effects: [{ type: 'discard-take' }] };
+      if (state.turn) return { state: { ...state, phase: 'waiting', listenFirst: false }, effects: [{ type: 'leave-take' }] };
       return same({ ...state, listenFirst: false });
 
     case 'speech-done':
@@ -430,7 +436,7 @@ function reduce(state: VoiceState, event: VoiceEvent): Step {
         case 'listening':
           if (state.heard) return { state: { ...state, phase: 'transcribing' }, effects: [{ type: 'finish-take', take: state.take }] };
           if (event.sound) return { state: { ...state, phase: 'transcribing', pauseIfEmpty: true }, effects: [{ type: 'finish-take', take: state.take }] };
-          return { state: { ...state, phase: 'paused' }, effects: [{ type: 'discard-take' }] };
+          return { state: { ...state, phase: 'paused' }, effects: [{ type: 'leave-take' }] };
         case 'transcribing':
           return same(state);
         // Say more while it works (the message queues behind the running turn).

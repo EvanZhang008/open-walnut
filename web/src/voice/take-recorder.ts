@@ -15,9 +15,12 @@
  * six recorded answers with nobody talking (tests/fixtures/voice-cancelled-mic), loud time
  * began to be counted 12 times, 9 of them for one sample: 3 recorders are made, not 12.
  *
- * Only for a mic the browser cancels the output from (`mayBeginEarly`). One that hears the
- * speaker would record the answer's own voice, and the transcription would write it down as
- * the person's words.
+ * Through any mic whose output can be measured. One that hears the speaker (the Mac app's: no
+ * browser cancels the answer from it) cuts the answer the moment the talk-over is told, a third
+ * of a second and more into the person's words; a take begun only then lost their first words
+ * (2026-12-26). Begun with the count, it holds them, under what the mic heard of the answer in
+ * that third of a second: the person is the louder of the two there, or no talk-over was told.
+ * Never under the device's own voice, whose level nothing measures (voice-mic.ts).
  *
  * What this does not do: a short word said alone ("stop") is still not heard. Measured
  * 2026-12-21 on a silent sound card (Chromium, its cancelling on): of a made-up "Stop." of
@@ -62,8 +65,6 @@ export class TakeRecorder {
 
   constructor(
     private readonly stream: MediaStream,
-    /** The browser takes what it plays out of this mic, so a recording under an answer holds the person only. */
-    private readonly mayBeginEarly: () => boolean,
     private readonly make: MakeRecorder = (stream, options) => new MediaRecorder(stream, options),
     private readonly now: () => number = () => performance.now(),
   ) {}
@@ -100,7 +101,7 @@ export class TakeRecorder {
       this.discard();
       return;
     }
-    if (this.recorder || !this.mayBeginEarly()) return;
+    if (this.recorder) return;
     if (++this.rises < EARLY_AFTER_SAMPLES) return;
     try {
       this.begin();

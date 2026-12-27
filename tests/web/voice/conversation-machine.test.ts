@@ -69,7 +69,7 @@ describe('voice conversation', () => {
   it('an answer of a turn the session started itself is read while the person is quiet', () => {
     const { state, effects } = run([{ type: 'reply', spoken: 'The build finished.' }])
     expect(state.phase).toBe('speaking')
-    expect(effects).toEqual(['discard-take', 'speak'])
+    expect(effects).toEqual(['leave-take', 'speak'])
   })
 
   it('an answer with nothing speakable goes back to listening', () => {
@@ -83,7 +83,7 @@ describe('voice conversation', () => {
     expect(run([{ type: 'speech-start' }, { type: 'tap' }]).effects).toEqual(['finish-take'])
     const paused = run([{ type: 'tap' }])
     expect(paused.state.phase).toBe('paused')
-    expect(paused.effects).toEqual(['discard-take'])
+    expect(paused.effects).toEqual(['leave-take'])
     expect(run([{ type: 'tap' }], paused.state).state.phase).toBe('listening')
     const waiting = run([{ type: 'speech-start' }, { type: 'end-of-speech' }, { type: 'transcribed', take: 1, text: 'hi' }]).state
     expect(run([{ type: 'tap' }], waiting).state.phase).toBe('listening')
@@ -178,7 +178,7 @@ describe('voice conversation', () => {
       expect(ended.effects).toEqual([])
       expect(ended.state).toMatchObject({ phase: 'listening', turn: false, pending: 'First part. Second part. The rest is on screen.' })
       const read = run([{ type: 'take-quiet' }], ended.state)
-      expect(read.effects).toEqual(['discard-take', 'speak'])
+      expect(read.effects).toEqual(['leave-take', 'speak'])
       expect(read.state).toMatchObject({ phase: 'speaking', lastSpoken: 'First part. Second part. The rest is on screen.', pending: null })
       // Then it listens, as after any answer.
       expect(run([{ type: 'speech-done' }], read.state).state.phase).toBe('listening')
@@ -218,7 +218,7 @@ describe('voice conversation', () => {
     // A cough while it worked opened a take; nobody spoke.
     const quiet = run([{ type: 'barge-in' }, { type: 'take-quiet' }], waiting)
     expect(quiet.state).toMatchObject({ phase: 'waiting', listenFirst: false, turn: true })
-    expect(quiet.effects).toEqual(['start-take', 'discard-take'])
+    expect(quiet.effects).toEqual(['start-take', 'leave-take'])
     expect(run([{ type: 'piece', spoken: 'Here it is.' }], quiet.state).state.phase).toBe('speaking')
     // An answer that had ended meanwhile is read.
     const held = run([{ type: 'barge-in' }, { type: 'reply', spoken: 'All done.' }], waiting).state
@@ -338,7 +338,7 @@ describe('voice conversation: the answer read as it streams', () => {
     const { state, effects } = run([{ type: 'piece', spoken: 'The build finished.' }])
     expect(state.phase).toBe('speaking')
     expect(state.turn).toBe(true)
-    expect(effects).toEqual(['discard-take', 'enqueue'])
+    expect(effects).toEqual(['leave-take', 'enqueue'])
     expect(run([{ type: 'speech-done' }], state).state.phase).toBe('waiting')
   })
 
@@ -457,7 +457,7 @@ describe('a tap never drops words, and never sends words nobody meant to send', 
   // tap branch that discards such a take fails here.
   it.each(states().map((s, i) => [i, s.phase, s] as const))('state %i (%s): a tap on a take with sound discards nothing', (_i, _phase, state) => {
     const step = reduceVoice(state, { type: 'tap', sound: true })
-    expect(step.effects.map((e) => e.type)).not.toContain('discard-take')
+    expect(step.effects.map((e) => e.type)).not.toContain('leave-take')
   })
 
   it('no speech reported but sound in the take: it is transcribed, and its words are kept in the composer, not sent', () => {
@@ -510,7 +510,7 @@ describe('a tap never drops words, and never sends words nobody meant to send', 
 
   it('a silent take still pauses at once', () => {
     const { state, effects } = run([{ type: 'tap', sound: false }])
-    expect(effects).toEqual(['discard-take'])
+    expect(effects).toEqual(['leave-take'])
     expect(state.phase).toBe('paused')
   })
 })
@@ -635,7 +635,7 @@ describe('a talk-over holds the answer: words cut it, a take with no words lets 
 
   it('a take nobody spoke into lets it go on too (take-quiet), dropping the take', () => {
     const step = reduceVoice(heldTake, { type: 'take-quiet' })
-    expect(step.effects).toEqual([{ type: 'discard-take' }, { type: 'resume-speaking', more: null }])
+    expect(step.effects).toEqual([{ type: 'leave-take' }, { type: 'resume-speaking', more: null }])
     expect(step.state).toMatchObject({ phase: 'speaking', hold: false, listenFirst: false })
     // Speech was heard in it: the quiet clock does not take it back.
     const heard = run([{ type: 'speech-start' }], heldTake).state
@@ -647,25 +647,25 @@ describe('a talk-over holds the answer: words cut it, a take with no words lets 
     expect(waited.effects).toEqual([])
     expect(waited.state).toMatchObject({ phase: 'listening', hold: true, pending: 'Second part. Third part.' })
     const step = reduceVoice(waited.state, { type: 'take-quiet' })
-    expect(step.effects).toEqual([{ type: 'discard-take' }, { type: 'resume-speaking', more: 'Second part. Third part.' }])
+    expect(step.effects).toEqual([{ type: 'leave-take' }, { type: 'resume-speaking', more: 'Second part. Third part.' }])
     expect(step.state).toMatchObject({ phase: 'speaking', pending: null, lastSpoken: 'First part. Second part. Third part.', streamed: true })
     // The turn ended while the answer was held: its last line alone is kept too, since the answer goes on.
     const ended = run([{ type: 'reply', spoken: 'The rest is on screen.', streamed: true }], heldTake)
     expect(ended.state).toMatchObject({ hold: true, turn: false, pending: 'The rest is on screen.' })
     const read = reduceVoice(ended.state, { type: 'take-quiet' })
-    expect(read.effects).toEqual([{ type: 'discard-take' }, { type: 'resume-speaking', more: 'The rest is on screen.' }])
+    expect(read.effects).toEqual([{ type: 'leave-take' }, { type: 'resume-speaking', more: 'The rest is on screen.' }])
     expect(run([{ type: 'speech-done' }], read.state).state.phase).toBe('listening')
   })
 
   it('a whole answer that came meanwhile is read after the held one', () => {
     const step = run([{ type: 'reply', spoken: 'Another answer.' }, { type: 'take-quiet' }], heldWhole)
-    expect(step.effects).toEqual(['discard-take', 'resume-speaking'])
+    expect(step.effects).toEqual(['leave-take', 'resume-speaking'])
     expect(step.state).toMatchObject({ phase: 'speaking', lastSpoken: 'Hello there. Another answer.', pending: null })
   })
 
   it('a second sound over the answer that went on holds it again', () => {
     const again = run([{ type: 'take-quiet' }, { type: 'barge-in' }], heldTake)
-    expect(again.effects).toEqual(['discard-take', 'resume-speaking', 'hold-speaking', 'start-take'])
+    expect(again.effects).toEqual(['leave-take', 'resume-speaking', 'hold-speaking', 'start-take'])
     expect(again.state).toMatchObject({ phase: 'listening', hold: true })
   })
 
@@ -678,12 +678,12 @@ describe('a talk-over holds the answer: words cut it, a take with no words lets 
   })
 
   it('a tap that pauses, a failed transcription and a mic that went away cut it', () => {
-    expect(run([{ type: 'tap', sound: false }], heldTake)).toMatchObject({ effects: ['stop-speaking', 'mute-turn', 'discard-take'], state: { phase: 'paused', hold: false } })
+    expect(run([{ type: 'tap', sound: false }], heldTake)).toMatchObject({ effects: ['stop-speaking', 'mute-turn', 'leave-take'], state: { phase: 'paused', hold: false } })
     const failed = run([{ type: 'speech-start' }, { type: 'end-of-speech' }, { type: 'transcribe-failed', take: heldTake.take, error: 'no engine' }], heldTake)
     expect(failed).toMatchObject({ effects: ['finish-take', 'stop-speaking', 'mute-turn'], state: { phase: 'paused', hold: false } })
     expect(run([{ type: 'mic-failed', error: 'gone' }], heldTake)).toMatchObject({ effects: ['stop-speaking', 'mute-turn'], state: { phase: 'paused', hold: false } })
     // Replay is the person's own ask: the held answer is cut, then the last one is read from its start.
-    expect(run([{ type: 'replay', spoken: 'First part.' }], heldTake)).toMatchObject({ effects: ['stop-speaking', 'mute-turn', 'discard-take', 'speak'], state: { phase: 'speaking', hold: false } })
+    expect(run([{ type: 'replay', spoken: 'First part.' }], heldTake)).toMatchObject({ effects: ['stop-speaking', 'mute-turn', 'leave-take', 'speak'], state: { phase: 'speaking', hold: false } })
   })
 
   // The class: whatever the event, a held answer ends in exactly one of three ways. A new event type

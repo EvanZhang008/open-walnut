@@ -53,7 +53,7 @@ export class VoiceMic {
   ) {
     this.buf = new Float32Array(new ArrayBuffer(analyser.fftSize * 4));
     this.bytes = new Uint8Array(new ArrayBuffer(analyser.fftSize));
-    this.takes = new TakeRecorder(stream, () => this.echoCancelled);
+    this.takes = new TakeRecorder(stream);
     for (const track of stream.getAudioTracks()) {
       track.addEventListener('ended', () => {
         const tick = micHealthTrackEnded(this.health);
@@ -124,10 +124,10 @@ export class VoiceMic {
 
   /**
    * One sample of hearing for a talk-over (an answer is read, or the session works), judged by
-   * `activity`: true when it reports one. Through a mic the browser cancels the output from, the
-   * recording of the take that opens then began with the count of loud time, so the first words
-   * are in it (take-recorder.ts); any other mic records nothing early. Never under the device's
-   * own voice either (`echo` null): no browser takes that out of the mic. `dipped`: the answer is
+   * `activity`: true when it reports one. The recording of the take that opens then began with
+   * the count of loud time, so the first words are in it (take-recorder.ts). Never under the
+   * device's own voice (`echo` null): nothing measures it, so nothing says the person is the
+   * louder one. `dipped`: the answer is
    * turned down or just was (voice-speaker.ts `dipped()`), so the sample teaches nothing of the room.
    */
   hearTalkOver(activity: VoiceActivity, rms: number, now: number, echo: number | null, dipped = false): boolean {

@@ -8,6 +8,10 @@
  * soon as the server takes it: tried again after SAVE_EVERY_MS (then less often), on a reconnect,
  * and when the page next opens. One keeper per page (`unheardTakes`), not per
  * conversation: it outlives the one the take was said in.
+ *
+ * A take still being said is kept too, as far as it got (`keepSoFar`): a page that goes away in
+ * the middle of a sentence (a reload, a closed tab) leaves that much in the browser, and the next
+ * page hands it over like any other.
  */
 
 import { retranscribeRecording, saveRecording, transcribeAudio, type TranscribeResult } from '../api/stt';
@@ -62,7 +66,41 @@ export class UnheardTakes {
   private takingUp: Promise<void> | null = null;
   private wait = SAVE_EVERY_MS;
   private timer: ReturnType<typeof setTimeout> | null = null;
+  /** The key the take being said now is kept under as far as it got; null between takes. */
+  private soFarKey: string | null = null;
+  /** The writes of that key, one after the other: a part never lands after the take was let go. */
+  private soFarWork: Promise<void> = Promise.resolve();
   constructor(private readonly deps: UnheardDeps) {}
+
+  /**
+   * The take being said now, as far as it got. Only the browser's storage holds it, and nothing
+   * hands it over while this page lives: the take's end keeps it whole (`add`).
+   */
+  keepSoFar(clip: { blob: Blob; format: string }): void {
+    const key = (this.soFarKey ??= `take:${randomId()}`);
+    this.soFarWork = this.soFarWork.then(async () => {
+      if (this.soFarKey !== key) return;
+      if (!this.held.has(key)) {
+        const letGo = await this.deps.claim(key);
+        if (letGo) this.held.set(key, letGo);
+      }
+      const audio = await blobToBase64(clip.blob, 'take audio');
+      await this.deps.store.put(key, { audio, format: clip.format, updatedAt: Date.now() });
+    }).catch(() => {});
+  }
+
+  /** That take is over (kept whole, or holding nothing): what was kept of it so far is let go. */
+  endSoFar(): void {
+    const key = this.soFarKey;
+    if (!key) return;
+    this.soFarKey = null;
+    this.soFarWork = this.soFarWork.then(() => this.forget(key)).catch(() => {});
+  }
+
+  /** This take was heard and held no words: nothing of it is kept. */
+  letGo(take: Unheard): void {
+    this.drop(take);
+  }
 
   /** A take ended: kept from here on, whatever comes of it. */
   add(clip: { blob: Blob; format: string }): Unheard {

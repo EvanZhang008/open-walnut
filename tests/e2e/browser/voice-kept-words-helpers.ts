@@ -1,0 +1,231 @@
+/**
+ * Voice conversation never loses what the person said (2026-12-20, the user, of a take a tap
+ * dropped: "my voice was lost too"). A take ends without becoming a message in several ways: an
+ * answer begins while soft words were not called speech, a sound over an answer is taken for a
+ * noise, a tap pauses, the person goes back to the keyboard, the page reloads. In each of them
+ * the recording is dropped only when nothing in it was over the room. Otherwise it is heard
+ * aside: its words wait over the composer (never sent on their own), or the line says the
+ * recording is kept and can be tried again.
+ *
+ * Registered by voice-conversation.spec.ts (Chromium) and its .webkit twin, with the scenarios of
+ * voice-conversation-helpers.ts. The mic is the synthetic one; its level is set by the test.
+ */
+import { expect, test, type Page } from '@playwright/test'
+import { dropFakes } from './route-teardown'
+import { ALL_OF_IT, answer, hasFfmpeg, LONG_ANSWER, LOUD, loudMs, micGain, openVoice, QUIET, sends, setup, talkAndPause, talkSoftly } from './voice-conversation-helpers'
+
+/** A voice far under the level for speech, a few times over the quiet room: an engine still reads every word of it. */
+const FAINT = 0.004
+
+/** From now on a take heard aside (the route that keeps nothing) reads as `text`; each one asked is counted with its size. */
+async function asideReadsAs(page: Page, text: string): Promise<number[]> {
+  const asked: number[] = []
+  await page.route('**/api/stt/draft', (route) => {
+    const body = route.request().postDataJSON()
+    if (!body.final) return route.fulfill({ json: { text: '', durationMs: 5 } })
+    asked.push(String(body.audio).length)
+    return route.fulfill({ json: { text, durationMs: 300, audioMs: ALL_OF_IT } })
+  })
+  await page.route('**/api/stt/save', (route) => route.fulfill({ json: { recordingId: 'rec-aside', debugAudioPath: '' } }))
+  return asked
+}
+
+/** How many takes the browser's own storage holds. */
+const keptInBrowser = (page: Page) => page.evaluate(() => new Promise<number>((resolve) => {
+  const open = indexedDB.open('walnut-unheard-takes')
+  open.onsuccess = () => {
+    const db = open.result
+    if (!db.objectStoreNames.contains('takes')) { db.close(); resolve(0); return }
+    const count = db.transaction('takes').objectStore('takes').count()
+    count.onsuccess = () => { db.close(); resolve(count.result) }
+  }
+  open.onerror = () => resolve(-1)
+}))
+
+export function registerVoiceKeptWordsScenarios(): void {
+  test.afterEach(async ({ page }) => { await dropFakes(page) })
+
+  test('soft words said as an answer begins are heard aside: they wait over the box, unsent, and go in it on request', async ({ page }) => {
+    const captured = await setup(page, { serverVoice: true })
+    const asked = await asideReadsAs(page, 'And the second one?')
+    const column = await openVoice(page)
+    const box = column.locator('textarea').first()
+    await box.fill('typed before')
+    // Soft words, never called speech; then the session answers something of its own.
+    await talkSoftly(page)
+    await expect(page.getByTestId('voice-bar')).toHaveAttribute('data-phase', 'listening')
+    await answer(page, 'Two meetings and one review.')
+    await expect(page.getByTestId('voice-bar')).toHaveAttribute('data-phase', 'speaking', { timeout: 20_000 })
+    const line = page.getByTestId('voice-aside')
+    await expect(line).toContainText('Not sent: "And the second one?"', { timeout: 20_000 })
+    expect(asked).toHaveLength(1)
+    expect(asked[0]!).toBeGreaterThan(1000)
+    // Shown, not sent, and the answer was not cut for it.
+    expect(await sends(page)).toHaveLength(0)
+    expect(captured.cuts).toEqual([])
+    await expect(box).toHaveValue('typed before')
+    await line.screenshot({ path: 'test-results/voice-aside-words.png' })
+    await line.getByRole('button', { name: 'Put in the box' }).click()
+    await expect(box).toHaveValue('typed before And the second one?')
+    await expect(line).toHaveCount(0)
+    expect(await sends(page)).toHaveLength(0)
+  })
+
+  test('an answer that begins in a silent room drops the take: nothing is heard aside', async ({ page }) => {
+    await setup(page, { serverVoice: true })
+    const asked = await asideReadsAs(page, 'A word nobody said')
+    await openVoice(page)
+    await answer(page, 'Two meetings and one review.')
+    await expect(page.getByTestId('voice-bar')).toHaveAttribute('data-phase', 'speaking', { timeout: 20_000 })
+    await expect(page.getByTestId('voice-bar')).toHaveAttribute('data-phase', 'listening', { timeout: 20_000 })
+    expect(asked).toEqual([])
+    await expect(page.getByTestId('voice-aside')).toHaveCount(0)
+  })
+
+  test('a take heard aside that the engine cannot read says its recording is kept, and Try again reads it', async ({ page }) => {
+    await setup(page, { serverVoice: true })
+    await page.route('**/api/stt/draft', (route) => route.fulfill({ status: 500, json: { error: 'The speech model is still loading' } }))
+    await page.route('**/api/stt/transcribe**', (route) => route.fulfill({ json: { text: 'And the second one?', durationMs: 400, recordingId: 'rec-aside' } }))
+    // Only this browser has the recording until it is heard.
+    await page.route('**/api/stt/save', (route) => route.abort('connectionrefused'))
+    const column = await openVoice(page)
+    const box = column.locator('textarea').first()
+    await talkSoftly(page)
+    await answer(page, 'Two meetings and one review.')
+    const line = page.getByTestId('voice-aside')
+    await expect(line).toContainText('This may have your words, not sent. Recording saved.', { timeout: 20_000 })
+    await line.getByRole('button', { name: 'Try again' }).click()
+    await expect(line).toContainText('Not sent: "And the second one?"', { timeout: 20_000 })
+    await line.getByRole('button', { name: 'Dismiss' }).click()
+    await expect(line).toHaveCount(0)
+    await expect(box).toHaveValue('')
+    expect(await sends(page)).toHaveLength(0)
+  })
+
+  test('a tap on a voice far softer than speech still keeps its words in the box', async ({ page }) => {
+    await setup(page, { serverVoice: true })
+    const column = await openVoice(page)
+    const box = column.locator('textarea').first()
+    await talkSoftly(page, FAINT)
+    await expect(page.getByTestId('voice-bar')).toHaveAttribute('data-phase', 'listening')
+    await column.getByTestId('voice-orb').click()
+    await expect(page.getByTestId('voice-bar')).toHaveAttribute('data-phase', 'paused', { timeout: 20_000 })
+    await expect(box).toHaveValue('What is on today?')
+    expect(await sends(page)).toHaveLength(0)
+  })
+
+  test('speech the engine finds no words in says so, keeps listening, and Try again reads the kept recording', async ({ page }) => {
+    await setup(page, { serverVoice: true })
+    const again: string[] = []
+    await page.route('**/api/stt/transcribe**', (route) => route.fulfill({ json: { text: '', durationMs: 400, recordingId: 'rec-empty' } }))
+    await page.route('**/api/stt/recordings/*/transcribe', (route) => {
+      again.push(new URL(route.request().url()).pathname)
+      return route.fulfill({ json: { text: 'What I said first', durationMs: 400, recordingId: 'rec-empty' } })
+    })
+    const column = await openVoice(page)
+    await talkAndPause(page)
+    const line = page.getByTestId('voice-aside')
+    await expect(line).toContainText('No words found in what you said. Recording saved.', { timeout: 20_000 })
+    await expect(page.getByTestId('voice-bar')).toHaveAttribute('data-phase', 'listening')
+    await line.getByRole('button', { name: 'Try again' }).click()
+    await expect(line).toContainText('Not sent: "What I said first"', { timeout: 20_000 })
+    expect(again).toEqual(['/api/stt/recordings/rec-empty/transcribe'])
+    await line.getByRole('button', { name: 'Put in the box' }).click()
+    await expect(column.locator('textarea').first()).toHaveValue('What I said first')
+    expect(await sends(page)).toHaveLength(0)
+  })
+
+  test('going back to the keyboard in the middle of a sentence keeps it: what was said goes in the box', async ({ page }) => {
+    await setup(page, { serverVoice: true })
+    const column = await openVoice(page)
+    const box = column.locator('textarea').first()
+    await box.fill('typed before')
+    await micGain(page, LOUD)
+    await expect(page.getByTestId('voice-status')).toHaveAttribute('title', 'Hearing you, pause to send', { timeout: 10_000 })
+    await column.getByTestId('voice-close').click()
+    await expect(page.getByTestId('voice-bar')).toHaveCount(0)
+    await expect(column.locator('textarea').first()).toHaveValue('typed before What is on today?', { timeout: 20_000 })
+    expect(await sends(page)).toHaveLength(0)
+  })
+
+  test('going back to the keyboard while the answer is read tells the server what was heard of it', async ({ page }) => {
+    const captured = await setup(page, { serverVoice: true })
+    const column = await openVoice(page)
+    await talkAndPause(page)
+    await expect(page.getByTestId('voice-bar')).toHaveAttribute('data-phase', 'waiting', { timeout: 20_000 })
+    await answer(page, LONG_ANSWER)
+    await expect(page.getByTestId('voice-bar')).toHaveAttribute('data-phase', 'speaking', { timeout: 20_000 })
+    await expect.poll(async () => (await page.getByTestId('voice-reading-said').textContent())?.length ?? 0, { timeout: 5_000 }).toBeGreaterThan(0)
+    await column.getByTestId('voice-close').click()
+    await expect.poll(() => captured.cuts.length, { timeout: 10_000 }).toBe(1)
+    const heard = String(captured.cuts[0]!.heard)
+    expect(heard.length).toBeGreaterThan(0)
+    expect(LONG_ANSWER).toContain(heard)
+    expect(heard.length).toBeLessThan(LONG_ANSWER.length)
+  })
+
+  test('a page that reloads in the middle of a sentence leaves what was said so far for the next page to hand over', async ({ page }) => {
+    await setup(page, { serverVoice: true })
+    const saved: number[] = []
+    let handOver = false
+    await page.route('**/api/stt/save', (route) => {
+      if (!handOver) return route.abort('connectionrefused')
+      saved.push(String(route.request().postDataJSON().audio).length)
+      return route.fulfill({ json: { recordingId: 'rec-so-far', debugAudioPath: '' } })
+    })
+    await openVoice(page)
+    await micGain(page, LOUD)
+    await expect(page.getByTestId('voice-status')).toHaveAttribute('title', 'Hearing you, pause to send', { timeout: 10_000 })
+    // Still talking: what was said so far is in the browser's own storage.
+    await expect.poll(() => keptInBrowser(page), { timeout: 20_000 }).toBe(1)
+    handOver = true
+    page.on('dialog', (d) => void d.accept())
+    await page.reload()
+    await expect.poll(() => saved.length, { timeout: 20_000 }).toBe(1)
+    expect(saved[0]!).toBeGreaterThan(1000)
+    await expect.poll(() => keptInBrowser(page)).toBe(0)
+  })
+
+  // The Mac app's mic: no browser cancels the answer from it, so talking over the answer cuts it at once. The take
+  // of those words used to begin when the talk-over was reported, a third of a second and more into them.
+  test('through a mic that hears the speaker, the take of someone who talks over the answer holds their first words', async ({ page }) => {
+    test.skip(!hasFfmpeg(), 'the take is decoded with ffmpeg, which this machine has not')
+    const captured = await setup(page, { serverVoice: true, hearsSpeaker: true })
+    await page.addInitScript(() => {
+      // The take heard at its end is read here: Playwright does not see a Blob body in WebKit.
+      const w = window as unknown as { __takes?: Promise<{ audio: string; format: string }>[] }
+      const send = window.fetch
+      window.fetch = (input, init) => {
+        const body = init?.body
+        if (String(input).includes('/api/stt/transcribe') && body instanceof Blob) {
+          (w.__takes ??= []).push(new Promise((resolve) => {
+            const reader = new FileReader()
+            reader.onload = () => resolve({ audio: String(reader.result).split(',')[1] ?? '', format: body.type.includes('mp4') ? 'mp4' : 'webm' })
+            reader.readAsDataURL(body)
+          }))
+        }
+        return send(input, init)
+      }
+    })
+    await openVoice(page)
+    await talkAndPause(page)
+    await expect(page.getByTestId('voice-bar')).toHaveAttribute('data-phase', 'waiting', { timeout: 20_000 })
+    await answer(page, 'This is a long answer. '.repeat(8))
+    await expect(page.getByTestId('voice-bar')).toHaveAttribute('data-phase', 'speaking', { timeout: 20_000 })
+    await expect.poll(async () => (await page.getByTestId('voice-reading-said').textContent())?.length ?? 0, { timeout: 5_000 }).toBeGreaterThan(0)
+    const setAt = (level: number) => page.evaluate((g) => { (window as unknown as { __micGain: (g: number) => void }).__micGain(g); return performance.now() }, level)
+    const from = await setAt(LOUD)
+    await expect(page.getByTestId('voice-status')).toHaveAttribute('title', 'Hearing you, pause to send', { timeout: 5_000 })
+    const to = await setAt(QUIET)
+    await expect(page.getByTestId('voice-bar')).toHaveAttribute('data-phase', 'waiting', { timeout: 20_000 })
+    // That mic cuts the answer at once, and the words went out.
+    expect(await sends(page)).toHaveLength(2)
+    await expect.poll(() => captured.cuts.length).toBe(1)
+    const takes = await page.evaluate(() => Promise.all((window as unknown as { __takes?: Promise<{ audio: string; format: string }>[] }).__takes ?? []))
+    const sound = loudMs(takes.at(-1)!)
+    const measured = `said for ${Math.round(to - from)} ms, the take holds ${JSON.stringify(sound)}`
+    console.log(`[first words] ${measured}`)
+    // All of what was said but the moment the recorder takes to begin: not the third of a second the talk-over takes to be told.
+    expect(sound.loud, measured).toBeGreaterThan(to - from - 300)
+  })
+}

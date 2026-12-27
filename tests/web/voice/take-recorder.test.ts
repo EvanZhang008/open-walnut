@@ -40,12 +40,11 @@ class FakeRecorder {
 interface World { t: number; log: string[]; made: number; startedAt: number[] }
 const newWorld = (): World => ({ t: 1000, log: [], made: 0, startedAt: [] })
 
-function recorder(opts: { cancelled?: boolean; failFirst?: boolean } = {}) {
+function recorder(opts: { failFirst?: boolean } = {}) {
   const world = newWorld()
   let fail = !!opts.failFirst
   const takes = new TakeRecorder(
     {} as MediaStream,
-    () => opts.cancelled !== false,
     () => {
       if (fail) { fail = false; throw new Error('no recorder') }
       return new FakeRecorder(world, ++world.made) as unknown as MediaRecorder
@@ -66,7 +65,7 @@ describe('the take up to this moment, while it goes on', () => {
       addEventListener(_type: string, l: () => void) { listeners.push(l) },
       requestData() { this.hand('till now,') },
     }
-    const takes = new TakeRecorder({} as MediaStream, () => false, () => made as unknown as MediaRecorder, () => 0)
+    const takes = new TakeRecorder({} as MediaStream, () => made as unknown as MediaRecorder, () => 0)
     expect(await takes.soFar()).toBeNull()
     takes.start()
     made.hand('first,')
@@ -131,11 +130,11 @@ describe('the recording of a take may begin before the take', () => {
     expect(takes.earlyCounts).toEqual({ begun: 1, dropped: 0, taken: 1 })
   })
 
-  it('never through a mic that hears the speaker: nothing is recorded early, and the take begins when it opens', async () => {
-    const { takes, world } = recorder({ cancelled: false })
-    takes.follow(true)
-    takes.follow(true)
-    takes.follow(true)
+  it('nothing is recorded early while the count is not followed (the device\'s own voice): the take begins when it opens', async () => {
+    const { takes, world } = recorder()
+    takes.follow(false)
+    takes.follow(false)
+    takes.follow(false)
     expect(world.log).toEqual([])
     expect(takes.recording).toBe(false)
     world.t += 300
@@ -268,13 +267,17 @@ describe('the mic hands a talk-over the recording that began with its sound', ()
     expect(take!.blob.size).toBe(6)
   })
 
-  it('a mic that hears the speaker records nothing before the talk-over: its take is a new recorder, begun then', async () => {
-    const { mic, world, heardAfterMs } = under(TALKING, { cancelled: false })
+  // 2026-12-26: the Mac app's mic. Its take used to begin at the talk-over, a third of a second and more into the words.
+  it('a mic that hears the speaker hands over the recording that began with the sound too: the first words are in its take', async () => {
+    const { mic, world, heardAfterMs, from } = under(TALKING, { cancelled: false })
     expect(heardAfterMs).not.toBeNull()
-    expect(world.log).toEqual(['talk-over', 'start 1'])
-    expect(mic.earlyTakes).toEqual({ begun: 0, dropped: 0, taken: 0 })
+    expect(heardAfterMs!).toBeGreaterThanOrEqual(350)
+    expect(world.log).toEqual(['start 1', 'talk-over'])
+    expect(mic.earlyTakes).toEqual({ begun: 1, dropped: 0, taken: 1 })
+    expect(world.startedAt[0]! - from).toBe(100)
     world.t += 400
-    expect(await mic.finishTake()).toMatchObject({ ms: 400 })
+    // What was said before the talk-over was told, less the one sample the recording waits, and the 400 ms after.
+    expect(await mic.finishTake()).toMatchObject({ ms: heardAfterMs! - 100 + 400 })
   })
 
   it('under the device\'s own voice, which no browser takes out of the mic, nothing is recorded before the talk-over either', () => {

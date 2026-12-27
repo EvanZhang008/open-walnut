@@ -614,7 +614,8 @@ describe('the voice mode hook tells the rules what they cannot hear', () => {
     expect(hook).toContain("if (s.listenFirst && quietMs > (s.hold ? HOLD_QUIET_MS : LISTEN_FIRST_MS)) dispatch({ type: 'take-quiet' })")
     expect(hook).toContain('const HOLD_QUIET_MS = 1_500;')
     expect(hook).toContain('const LISTEN_FIRST_MS = 6_000;')
-    expect(hook).toMatch(/else if \(quietMs > TAKE_REFRESH_MS\) \{\s*mic\.startTake\(\);/)
+    // The minute that ends is not dropped unheard when something in it was over the room (take-sound.ts), then the take starts afresh.
+    expect(hook).toMatch(/else if \(quietMs > TAKE_REFRESH_MS\) \{\s*(\/\/[^\n]*\s*)?leaveTake\(mic, takeSoundRef\.current\.sound \|\| bySoundRef\.current === s\.take\);\s*takeSoundRef\.current\.begin\(\);\s*mic\.startTake\(\);/)
   })
 
   it('while the session works the mic is heard as under an answer, with the cue\'s own options: it teaches nothing about the room', () => {

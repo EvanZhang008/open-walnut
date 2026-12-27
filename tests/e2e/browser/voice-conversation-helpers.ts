@@ -24,12 +24,12 @@ import { CUE_HOLD_MS } from '../../../web/src/voice/quick-ack'
 import { CANCELLED_CUE_PEAK, CUE_PEAK, SWELL } from '../../../web/src/voice/waiting-cue'
 import { holdsWholeTake } from '../../../web/src/voice/hear-ahead'
 
-const LOUD = 0.3
-const QUIET = 0.0005
+export const LOUD = 0.3
+export const QUIET = 0.0005
 /** Louder than the room, below what voice activity calls speech: a few soft words. */
-const SOFT = 0.012
+export const SOFT = 0.012
 /** How long the engine says a clip is, where the test does not measure it: no take here is longer. */
-const ALL_OF_IT = 60_000
+export const ALL_OF_IT = 60_000
 
 /** A short silent WAV: decodable by Web Audio, so the server-voice path plays it (into the muted sink). */
 function silentWav(ms: number): Buffer {
@@ -49,11 +49,12 @@ function silentL16(ms: number): Buffer {
 
 interface Captured { sends: { message: string; hints?: unknown }[]; speaks: string[]; streamAsked: boolean[]; acks: { text?: string; busy?: boolean }[]; cuts: { path: string; heard: unknown; sendsBefore: number }[] }
 
-async function setup(page: Page, opts: { serverVoice: boolean; refuseMic?: boolean; pcm?: boolean; ack?: { kind: string; say: string | null } }): Promise<Captured> {
+export async function setup(page: Page, opts: { serverVoice: boolean; refuseMic?: boolean; pcm?: boolean; ack?: { kind: string; say: string | null }; hearsSpeaker?: boolean }): Promise<Captured> {
   const captured: Captured = { sends: [], speaks: [], streamAsked: [], acks: [], cuts: [] }
   // The track says what was asked of it, as a real one does: in Chromium voice mode asks for echo
   // cancelling, so a talk-over holds the answer; in WebKit it does not, so a talk-over cuts it at once.
-  await useSyntheticMic(page, { gain: QUIET, refuse: opts.refuseMic ? 'NotAllowedError' : undefined, asAsked: true })
+  // (`hearsSpeaker`: the track says nothing of it, as the Mac app's does: no browser cancels the answer from that mic.)
+  await useSyntheticMic(page, { gain: QUIET, refuse: opts.refuseMic ? 'NotAllowedError' : undefined, asAsked: !opts.hearsSpeaker })
   // Every loudness a sound of the page is ramped up to (the waiting cue's notes are the only ramps voice mode makes).
   await page.addInitScript(() => {
     const ramp = AudioParam.prototype.linearRampToValueAtTime
@@ -116,7 +117,7 @@ async function setup(page: Page, opts: { serverVoice: boolean; refuseMic?: boole
   return captured
 }
 
-async function sends(page: Page) {
+export async function sends(page: Page) {
   return page.evaluate(() => (window as unknown as { __voiceSends?: { message?: string; hints?: unknown }[] }).__voiceSends ?? [])
 }
 
@@ -128,10 +129,10 @@ async function delivered(page: Page) {
 }
 
 const rampPeaks = (page: Page) => page.evaluate(() => (window as unknown as { __rampPeaks?: number[] }).__rampPeaks ?? [])
-const micGain = (page: Page, g: number) => page.evaluate((v) => (window as unknown as { __micGain?: (g: number) => void }).__micGain?.(v), g)
+export const micGain = (page: Page, g: number) => page.evaluate((v) => (window as unknown as { __micGain?: (g: number) => void }).__micGain?.(v), g)
 const phase = (page: Page) => page.getByTestId('voice-bar').getAttribute('data-phase')
 
-async function openVoice(page: Page) {
+export async function openVoice(page: Page) {
   await open(page)
   await waitForWs(page)
   await waitForStream(page)
@@ -141,7 +142,7 @@ async function openVoice(page: Page) {
   return column
 }
 
-async function talkAndPause(page: Page) {
+export async function talkAndPause(page: Page) {
   await micGain(page, LOUD)
   await page.waitForTimeout(900)
   await micGain(page, QUIET)
@@ -167,13 +168,13 @@ async function wordAndGap(page: Page) {
 }
 
 /** A few soft words: how long the person talks, below what voice activity calls speech. */
-async function talkSoftly(page: Page) {
-  await micGain(page, SOFT)
+export async function talkSoftly(page: Page, level = SOFT) {
+  await micGain(page, level)
   await page.waitForTimeout(900)
   await micGain(page, QUIET)
 }
 
-async function answer(page: Page, text: string) {
+export async function answer(page: Page, text: string) {
   await injectEvent(page, 'session:result', { sessionId: MOCK_SESSION_ID, result: text })
 }
 
@@ -245,7 +246,7 @@ async function trackReading(page: Page) {
 const lastReading = (page: Page) => page.evaluate(() => (window as unknown as { __lastReading?: string }).__lastReading ?? '')
 
 /** Four sentences the voice reads as pieces: long enough that a sound lands inside one of them. */
-const LONG_ANSWER = 'The first point is about the build. The second point is about the tests. The third point is about the review. The fourth point is about the release.'
+export const LONG_ANSWER = 'The first point is about the build. The second point is about the tests. The third point is about the review. The fourth point is about the release.'
 
 /** `text` is `answer` from the start of one of its sentences to its end. */
 const restFromASentence = (answer: string, text: string) => answer.endsWith(text) && (text.length === answer.length || answer.slice(0, answer.length - text.length).endsWith('. '))
@@ -261,12 +262,12 @@ function allAsked(answer: string, speaks: string[]): boolean {
   return got.every((asked, k) => asked || answer[k] === ' ')
 }
 
-function hasFfmpeg(): boolean {
+export function hasFfmpeg(): boolean {
   try { execFileSync('ffmpeg', ['-version'], { stdio: 'ignore', timeout: 10_000 }); return true } catch { return false }
 }
 
 /** How much of a clip is loud, when the last loud moment ended, how long it is (ms), and how many words (sounds with a gap between) it holds, decoded by ffmpeg as the server decodes it. */
-function loudMs(clip: { audio: string; format: string }): { loud: number; lastLoud: number; total: number; words: number } {
+export function loudMs(clip: { audio: string; format: string }): { loud: number; lastLoud: number; total: number; words: number } {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'walnut-voice-clip-'))
   try {
     const file = path.join(dir, `clip.${clip.format}`)
@@ -446,9 +447,10 @@ export function registerVoiceConversationScenarios(): void {
   })
 
   // 2026-12-21: any noise can hold the answer, and a speech engine may write a made-up word for a noise. A held take in
-  // which no speech start follows is therefore never asked of the transcription: the word would cut the answer and go to
-  // the session as the person's message. Only a take in which speech was heard is asked.
-  test('a short sound over the answer is never transcribed, even when the engine would hear a word in it: the answer is read on; someone who goes on talking is', async ({ page }, testInfo) => {
+  // which no speech start follows therefore never cuts the answer and never goes to the session as the person's message.
+  // 2026-12-26: it is not dropped either (it may be a soft word): it is heard aside, and a word found in it waits over
+  // the box. Only a take in which speech was heard is cut for and sent.
+  test('a short sound over the answer never cuts it or goes out, even when the engine hears a word in it: the answer is read on and the word waits over the box; someone who goes on talking is sent', async ({ page }, testInfo) => {
     test.skip(testInfo.project.name === 'webkit', 'only a mic the browser cancels the output from holds the answer; WebKit is not asked to')
     const captured = await setup(page, { serverVoice: true })
     await openVoice(page)
@@ -457,6 +459,15 @@ export function registerVoiceConversationScenarios(): void {
     // From here the engine writes a word for whatever it is given.
     const said = { text: 'Stop.', asked: [] as number[] }
     await takesTranscribeTo(page, said)
+    // The pass that hears a take aside (it keeps nothing) writes that word too; it says no length, so no take is sent on its word.
+    const aside: number[] = []
+    await page.route('**/api/stt/draft', (route) => {
+      const body = route.request().postDataJSON()
+      if (!body.final) return route.fulfill({ json: { text: '', durationMs: 5 } })
+      aside.push(String(body.audio).length)
+      return route.fulfill({ json: { text: 'Stop.', durationMs: 300 } })
+    })
+    await page.route('**/api/stt/save', (route) => route.fulfill({ json: { recordingId: 'rec-aside', debugAudioPath: '' } }))
     await answer(page, LONG_ANSWER)
     await expect(page.getByTestId('voice-bar')).toHaveAttribute('data-phase', 'speaking', { timeout: 20_000 })
     await expect.poll(async () => (await page.getByTestId('voice-reading-said').textContent())?.length ?? 0, { timeout: 5_000 }).toBeGreaterThan(0)
@@ -465,8 +476,10 @@ export function registerVoiceConversationScenarios(): void {
     await quietOnceListening(page)
     await micGain(page, LOUD)
     await expect(page.getByTestId('voice-bar')).toHaveAttribute('data-phase', 'listening', { timeout: 5_000 })
-    // The answer is read on, and the take was dropped: nothing asked of the engine, nothing sent, no cut told.
+    // The answer is read on. The take was heard aside: its word waits over the box, nothing sent, no cut told.
     await expect(page.getByTestId('voice-bar')).toHaveAttribute('data-phase', 'speaking', { timeout: 6_000 })
+    await expect(page.getByTestId('voice-aside')).toContainText('Not sent: "Stop."', { timeout: 20_000 })
+    expect(aside).toHaveLength(1)
     expect(said.asked).toEqual([])
     expect(captured.cuts).toEqual([])
     expect(await sends(page)).toHaveLength(1)
