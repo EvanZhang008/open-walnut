@@ -52,6 +52,6 @@ export function pressedQuestion(t: OrgThread, text: string, press?: PressRef): P
 
 /** What his press on a question he picked on before changes: the option that stood, as another pick from its own card says it (thread-repick.ts). */
 export function repickedBy(t: RepickThread, q: PressedQuestion | undefined): { was: string; options: string[]; askId?: string } | undefined {
-  const was = q?.asked && !q.waits && q.pick !== undefined ? pickOf(q.asked, t.messages)?.label : undefined;
+  const was = q?.asked && !q.waits && q.pick !== undefined ? pickOf(q.asked, t)?.label : undefined;
   return was !== undefined && was !== q!.pick ? { was, options: [...q!.options], ...(q!.id ? { askId: q!.id } : {}) } : undefined;
 }

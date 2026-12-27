@@ -325,7 +325,7 @@ function chainLine(given: HeadThread, { ask, drawn = [], desc: drawnDesc }: Head
   const echoed = !!kept && wholeOf(kept, replies);
   if (kept && !echoed) return kept;
   // He has decided what that line asked: until the node writes the next, it says what he chose.
-  const decided = lastDecided(t), pick = decided && pickLabelOf(decided, t.messages), chose = pick ? said(withoutCredentials(choseWord(pick))) : null;
+  const decided = lastDecided(t), pick = decided && pickLabelOf(decided, t), chose = pick ? said(withoutCredentials(choseWord(pick))) : null;
   if (chose && lineOver(t)) return chose;
   const own = withoutCredentials((ask ?? (t.state === 'needs' ? t.ask : undefined)) ?? '').trim();
   const asked = own ? said(askLine(own)) : null;

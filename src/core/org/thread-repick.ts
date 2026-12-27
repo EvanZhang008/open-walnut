@@ -85,25 +85,33 @@ export const labelSaid = (words: string, labels: readonly string[]): string | un
 /** The message of his that settled `r`, by its time; none when he took it back, or it is not among `messages`. */
 const settledIt = (r: ThreadReply, messages: readonly Said[]): Said | undefined => messages.find((m) => m.at === r.acted?.at && !m.delivery?.withdrawn && personsReply(m));
 
+/** A thread as the pick on one of its questions is read: his messages, and the replies each box holds. */
+type Asked = Pick<RepickThread, 'messages' | 'opener'>;
+/** `m` was put in the box of another question than `r`: an older one kept open is answered by the reply it stands in, with no id of its question (2026-12-27). Pure. */
+const putElsewhere = (t: Asked, m: Said, r: ThreadReply): boolean => {
+  const asks = m.reReplies?.length ? (holdersOf(t).find((h) => h.re === m.re)?.replies ?? []).filter((x) => x.kind === 'ask' && m.reReplies!.includes(x.name)) : [];
+  return asks.length > 0 && !asks.some((x) => x === r || (!!x.id && x.id === r.id) || (!!r.askId && x.askId === r.askId));
+};
+
 /** What he picked on the decision `r`: his own newest message (never a task's, personsReply) that names this very decision, else the one he pressed as it was settled. One he took back before it went counts for nothing. The message that settled it says it first: what he picked is kept there (`acted.pick`), and words of his own there are no pick, whatever he picked before. Pure. */
-export function pickOf(r: ThreadReply, messages: readonly Said[]): { label: string; by: Said } | undefined {
+export function pickOf(r: ThreadReply, t: Asked): { label: string; by: Said } | undefined {
   if (!r.options?.length || (r.acted?.how !== 'choice' && r.acted?.how !== 'reply')) return undefined;
-  const { acted, options } = r;
+  const { acted, options } = r, { messages } = t;
   const by = settledIt(r, messages), said = by && (acted.pick?.label ?? optionOf(by, options, r.ask));
   if (by) return said ? { label: said, by } : undefined;
   const names = (m: Said): boolean => !!r.askId && [answeredAsk(m), m.repick?.askId].includes(r.askId);
   // Words that name another decision answer that one, however near they came (2026-12-27: his No to the next question read as his pick here, and could be pressed).
   const others = (m: Said): boolean => !!r.askId && [answeredAsk(m), m.onQuestion?.askId, m.repick?.askId].some((id) => !!id && id !== r.askId);
-  const near = (m: Said): boolean => acted.how === 'choice' && !others(m) && m.at >= r.at && Math.abs(Date.parse(m.at) - Date.parse(acted.at)) < 60_000;
+  const near = (m: Said): boolean => acted.how === 'choice' && m.at >= r.at && Math.abs(Date.parse(m.at) - Date.parse(acted.at)) < 60_000 && !others(m) && !putElsewhere(t, m, r);
   const picks = (of: (m: Said) => boolean) => messages.flatMap((m) => { const label = !m.delivery?.withdrawn && personsReply(m) && of(m) ? optionOf(m, options, r.ask) : undefined; return label ? [{ label, by: m }] : []; });
   const newest = (list: ReturnType<typeof picks>) => list.reduce<(typeof list)[number] | undefined>((a, b) => (!a || b.by.at >= a.by.at ? b : a), undefined);
   return newest(picks(names)) ?? newest(picks(near));
 }
 
 /** The label of the option he picked on `r`: as the question keeps it, else, for a choice made before it kept one, as his message names it (pickOf). Pure. */
-export const pickLabelOf = (r: ThreadReply, messages: readonly unknown[] | undefined): string | undefined => r.acted?.pick?.label ?? pickOf(r, (messages ?? []) as readonly Said[])?.label;
+export const pickLabelOf = (r: ThreadReply, t: { messages?: readonly unknown[]; opener?: unknown }): string | undefined => r.acted?.pick?.label ?? pickOf(r, { messages: t.messages ?? [], opener: t.opener } as Asked)?.label;
 
-const holdersOf = (t: RepickThread) => [{ re: 'opener', replies: t.opener?.replies ?? [] }, ...t.messages.map((m) => ({ re: m.id, replies: m.replies ?? [] }))];
+const holdersOf = (t: Asked) => [{ re: 'opener', replies: t.opener?.replies ?? [] }, ...t.messages.map((m) => ({ re: m.id, replies: m.replies ?? [] }))];
 
 /**
  * The agent whose decision it is (`whose`, the writer of its question) wrote on the thread after `at`: an answer, an
@@ -119,7 +127,7 @@ export function wroteSince(t: RepickThread, at: string, whose?: string): boolean
 /** Where another option of the decision `r` goes, held by box `re`; null once its pick stands: the node wrote since, the thread is over, or a letter holds it. `held`: he picked in this visit, and the card's row still asks it, the pick on it as `acted` alone; one he picked on another card (`there`) is changed on that card. Pure. */
 export function repickAt(t: RepickThread, r: ThreadReply, re: string, held = false): { re: string; replies: string[] } | null {
   const here = held && !!r.askId && t.askId === r.askId && r.acted?.how === 'choice' && !r.acted.there;
-  const by = pickOf(r, t.messages)?.by ?? (here ? { at: r.acted!.at, via: undefined } : undefined);
+  const by = pickOf(r, t)?.by ?? (here ? { at: r.acted!.at, via: undefined } : undefined);
   return by && by.via !== 'letter' && !t.closed && (t.state !== 'needs' || here) && !wroteSince(t, by.at, r.by) ? { re, replies: [r.name] } : null;
 }
 
@@ -157,7 +165,7 @@ export function pickNow(t: RepickThread, askId?: string, until?: string): PickNo
   const inWords = new Set<string>();
   for (const { r } of actedAsks(t, askId)) {
     if (r.askId && inWords.has(r.askId)) continue;
-    const pick = pickOf(r, messages);
+    const pick = pickOf(r, { ...t, messages });
     if (!pick && r.askId && settledIt(r, messages)) inWords.add(r.askId);
     if (pick) return { ...pick, options: r.options!, ...(r.askId ? { decision: r.askId } : {}) };
   }
@@ -167,6 +175,6 @@ export function pickNow(t: RepickThread, askId?: string, until?: string): PickNo
 /** What `text`, sent to the box `re` naming the replies `names`, changes: his pick on the decision among them, when it names another of its options. Pure. */
 export function repickBy(t: RepickThread, re: string, names: readonly string[], text: string): Repick | undefined {
   const r = holdersOf(t).find((h) => h.re === re)?.replies.find((x) => x.kind === 'ask' && names.includes(x.name));
-  const pick = r && pickOf(r, t.messages), next = r && optionOf({ text }, r.options ?? [], r.ask);
+  const pick = r && pickOf(r, t), next = r && optionOf({ text }, r.options ?? [], r.ask);
   return pick && next && next !== pick.label ? { was: pick.label, options: r.options!, ...(r.askId ? { askId: r.askId } : {}) } : undefined;
 }

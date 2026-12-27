@@ -31,7 +31,7 @@ const LABELS = ['Replace the sheet', 'Patch it', 'Leave it']
 const read = async (): Promise<OrgThread> => (await store.readThreads(NODE)).threads.find((t) => t.id === ID)!
 const view = (t: OrgThread) => t as unknown as RepickThread
 const askOf = (t: OrgThread): ThreadReply => (t.messages[0] as unknown as { replies: ThreadReply[] }).replies.find((r) => r.kind === 'ask')!
-const picked = (t: OrgThread) => pickOf(askOf(t), view(t).messages)?.label
+const picked = (t: OrgThread) => pickOf(askOf(t), view(t))?.label
 
 afterAll(async () => {
   _resetThreadsBackendForTesting(undefined)
@@ -143,12 +143,12 @@ describe('what counts as his pick, and as the node having written', () => {
   const thread = (messages: object[], more: object = {}): RepickThread => ({ messages: [{ id: M1, at: ago(60), replies: [ask()] }, ...messages], state: 'working', by: 'human', updatedAt: ago(20), ...more }) as RepickThread
 
   it('his newest one that went, with words of his under it too', () => {
-    expect(pickOf(ask(), [his('Patch it', 25), his('Leave it\n\nit is dry anyway', 20)])?.label).toBe('Leave it')
-    expect(pickOf(ask(), [his('Patch it', 25), his('Leave it', 20, { delivery: { withdrawn: true } })])?.label).toBe('Patch it')
+    expect(pickOf(ask(), { messages: [his('Patch it', 25), his('Leave it\n\nit is dry anyway', 20)] })?.label).toBe('Leave it')
+    expect(pickOf(ask(), { messages: [his('Patch it', 25), his('Leave it', 20, { delivery: { withdrawn: true } })] })?.label).toBe('Patch it')
     // The option on a line of its own, typed with a condition under it: the next line may be anything, and stands with the pick (2026-12-27: kept as words, he was asked again).
-    expect(pickOf(ask(), [his('Leave it\nonly this winter', 20)])?.label).toBe('Leave it')
-    expect(pickOf(ask(), [his('Leave it, only this winter', 20)])).toBeUndefined()
-    expect(pickOf(ask(), [his('what about the gutter?', 20)])).toBeUndefined()
+    expect(pickOf(ask(), { messages: [his('Leave it\nonly this winter', 20)] })?.label).toBe('Leave it')
+    expect(pickOf(ask(), { messages: [his('Leave it, only this winter', 20)] })).toBeUndefined()
+    expect(pickOf(ask(), { messages: [his('what about the gutter?', 20)] })).toBeUndefined()
   })
   // 2026-12-27: Yes to one on another card, No to the next here within a minute: the first one's choices went live again here, for a second, opposite answer.
   it('his answer to another decision is no pick on this one, however near it came and whatever it says', () => {
@@ -156,12 +156,21 @@ describe('what counts as his pick, and as the node having written', () => {
     for (const more of [{ answers: { ask_id: 'b' } }, { onQuestion: { askId: 'b', named: true, pick: 'No' } }, { onQuestion: { askId: 'b' } }, { took: { askId: 'b' } }, { repick: { was: 'Yes', options: ['Yes', 'No'], askId: 'b' } }]) {
       const no = { id: 'tm-0000e1c195', at: ago(19.5), text: 'No', ...more }
       const t = thread([no], { messages: [{ id: M1, at: ago(60), replies: [yes] }, no] })
-      expect(pickOf(yes, [no]), JSON.stringify(more)).toBeUndefined()
+      expect(pickOf(yes, { messages: [no] }), JSON.stringify(more)).toBeUndefined()
       expect(repicksHeld(t), JSON.stringify(more)).toEqual({ a: null })
       expect(repickBy(t, M1, ['A1'], 'No'), JSON.stringify(more)).toBeUndefined()
     }
+    // His answer to an older question kept open names only the reply it was put in, in the same box, another one or the first post.
+    const older = ask({ name: 'A2', id: 'rp-00000e1c02', ask: 'And the gutter?', askId: 'g', options: ['Yes', 'No'] })
+    for (const [re, t] of [[M1, { messages: [{ id: M1, at: ago(60), replies: [yes, older] }] }], ['opener', { opener: { replies: [older] }, messages: [{ id: M1, at: ago(60), replies: [yes] }] }]] as const) {
+      const no = { id: 'tm-0000e1c195', at: ago(19.5), text: 'No', re, reReplies: ['A2'] }
+      const on = thread([], { ...t, messages: [...t.messages, no] })
+      expect(pickOf(yes, on), re).toBeUndefined()
+      expect(repickBy(on, M1, ['A1'], 'No'), re).toBeUndefined()
+      expect(pickOf(yes, { ...on, messages: [...t.messages, { ...no, re: M1, reReplies: ['A1'] }] })?.label, re).toBe('No')
+    }
     // One of before the messages named their decision is still read by its time.
-    expect(pickOf(yes, [{ id: 'tm-0000e1c195', at: ago(19.5), text: 'No' }])?.label).toBe('No')
+    expect(pickOf(yes, { messages: [{ id: 'tm-0000e1c195', at: ago(19.5), text: 'No' }] })?.label).toBe('No')
   })
   it('the picks before the last one are no messages of the card; words he sent with one stay', () => {
     const over = (messages: object[]) => [...changedPicks(thread(messages))]

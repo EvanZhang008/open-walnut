@@ -120,7 +120,7 @@ export function pickBefore(t: OrgThread): OrgThread {
     const { acted } = r;
     if (r.kind !== 'ask' || !acted || !answeredByHim(r)) return r;
     const gone = t.messages.find((m) => m.repick && m.delivery?.withdrawn && m.at === acted.at && (m.repick.askId ?? r.askId) === r.askId);
-    const was = gone && pickOf(r, t.messages as unknown as RepickThread['messages']);
+    const was = gone && pickOf(r, t as unknown as RepickThread);
     return was ? choseOn(r, was.by.at, labelled(r, was.label)) : r;
   });
 }
