@@ -271,6 +271,59 @@ describe('a list that offers to make a note', () => {
   })
 })
 
+describe('whether to offer a new note', () => {
+  /** A list that counts how often the notes in it were looked at by title, which no row is drawn by. */
+  const counted = () => {
+    const seen = { looks: 0 }
+    const notes = WHOLE.notes.map(({ title, ...note }) => ({ ...note, get title() { seen.looks += 1; return title } }))
+    return { seen, body: { notes }, list: listOf({ notes }) }
+  }
+  type Counted = ReturnType<typeof counted>
+  /** Each list, drawn anew with every prop a new object but the notes: `name` typed, of the notes of `of`. */
+  const DRAWS: Record<string, (of: Counted, name: string) => Promise<void>> = {
+    'the [[ list': async (of, name) => {
+      const { WikiLinkAutocomplete } = await import('../../web/src/components/notes/wiki-link/WikiLinkAutocomplete')
+      await draw(WikiLinkAutocomplete, {
+        editor: { view: { coordsAtPos: () => ({ left: 0, top: 300, bottom: 310 }) } },
+        state: { phase: 'searching', range: { from: 1, to: 2 }, query: name }, list: of.list,
+        onClose: () => {}, onSelect: () => {}, onCreateNew: () => {},
+      })
+    },
+    'the slash menu, Link to note': async (of, name) => {
+      const { NoteLinkPanel } = await import('../../web/src/components/notes/slash-commands/NoteLinkPanel')
+      await draw(NoteLinkPanel, { list: of.list, onSelect: () => {}, onBack: () => {} })
+      if (field().input.value !== name) await type(name)
+    },
+    'the command palette': async (of, name) => {
+      const { CommandPalette } = await import('../../web/src/components/notes/CommandPalette')
+      const { notesListCorpus } = await import('../../web/src/stores/notes-corpus-store')
+      const first = !host.querySelector('input')
+      if (api.list !== of.body) { api.list = of.body; if (!first) await act(async () => { notesListCorpus.renew() }) }
+      await draw(CommandPalette, { onNavigate: () => {}, onCreate: () => {} })
+      if (first) await act(async () => { dom.window.dispatchEvent(Object.assign(new dom.window.Event('keydown'), { ctrlKey: true, key: 'k' })) })
+      if (field().input.value !== name) await type(name)
+      await pass(1_000)
+    },
+  }
+  for (const [place, drawn] of Object.entries(DRAWS)) {
+    it(`${place}: is found out once for a name and a list, however often it is drawn`, async () => {
+      const one = counted()
+      await drawn(one, 'A new idea')
+      expect(words()).toMatch(/(Create|Link new).*A new idea/)
+      const once = one.seen.looks
+      expect(once).toBeGreaterThan(0)
+      for (let i = 0; i < 5; i++) await drawn(one, 'A new idea')
+      expect(one.seen.looks, 'drawn again').toBe(once)
+      await drawn(one, 'Rose garden')
+      expect(one.seen.looks, 'another name').toBeGreaterThan(once)
+      expect(words()).not.toMatch(/(Create|Link new).*Rose garden/)
+      const two = counted()
+      await drawn(two, 'Rose garden')
+      expect(two.seen.looks, 'another list').toBeGreaterThan(0)
+    })
+  }
+})
+
 /** Each way to make a note for a name, by the function it is in, with how it knows that no note has it. */
 const ENTRIES: Record<string, string> = {
   'components/notes/wiki-link/useFollowWikiLink.ts decide: mayCreate': "resolveWikiLinkTarget said 'unresolved', by a list that is as of now",

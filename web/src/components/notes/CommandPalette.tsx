@@ -223,7 +223,7 @@ export function CommandPalette({ onNavigate, onCreate, onPreviewAttachment }: Co
   }, [query, open]);
 
   // Whether the words may name a new note: no note has them as its title or its file's name.
-  const mayMake = mayOfferNew(query, list);
+  const mayMake = useMemo(() => mayOfferNew(query, list), [query, list]);
 
   // ── Build the unified row list (jump on empty, hybrid + capture on query) ──
   const rows = useMemo<PaletteRow[]>(() => {

@@ -80,6 +80,8 @@ function findTarget(target: string, notes: NoteListItem[], moves: MoveMap | null
  * look for files changed while it was down that is not certain, and the offer stands all the same (it
  * lasts half a minute after every start): what is chosen is followed (useFollowWikiLink), which has
  * the server look first, and opens the note when there is one.
+ *
+ * It goes through every note: a component keeps the answer for as long as the name and the list are the same.
  */
 export function mayOfferNew(name: string, list: NotesList): boolean {
   if (!name.trim()) return false;
