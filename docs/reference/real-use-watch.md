@@ -94,7 +94,10 @@ route timing out, which was also a slow read).
 A task that ships (a land, deploy, push to main or publish its session ran, or `usage_watch`
 `ship`) names what real use should show: `usage_watch {"action":"set","targets":[...],"checks":{...}}`.
 At its check time each target is judged (Passed, Failed, Too little use, Unknown) and the verdict
-goes to the task, or to its lead when it is complete. A failure is told once: a failed verdict that
+goes to the task, or to its lead when it is complete. One that ends Too little use with no failure and
+no new code tells nobody (`runtime.ts` `nothingToTell`): there is nothing to do about it, and the Real
+Use page and `usage_watch get` show it (2026-12-27, the lead: 41 of them in three days, a turn each).
+A failure is told once: a failed verdict that
 reached a task keeps the hours of what it failed on (a place's page errors, an op's or route's own
 faults when their rate failed it, its new codes), and another watch's verdict over the same hours
 leaves those out and names the watch that had them; more of them in that hour, or any other hour,
@@ -106,12 +109,13 @@ tool's own request being kept under its op (`usage-watch/route-target.ts` `toolR
 count, faults and codes, never their time (its p95 is judged on the route's timed requests alone),
 and never a call that did not reach the route (a host away, arguments refused before any request).
 An op's alarm goes to a watch on the op itself; only with none does its failure alarm reach a route
-watch counting it, and its size alarms never do (`watches.ts` `armedWatchesFor`). A target real use is too quiet to judge is
-named when the watch is armed: `set` answers with each one whose recorded part of the last week, at
+watch counting it, and its size alarms never do (`watches.ts` `armedWatchesFor`). A target nobody
+used in the last week is refused when the watch is armed, with the routes, tools or places used lately
+that are most like it (`usage-watch/unused-target.ts`), unless the setter names it in `new_targets` as
+new in this ship (27 of those 41 held a target of 0 uses, and 20 a tool or route nobody had used the
+week before either). One used too little to judge is named when the watch is armed: `set` answers with each one whose recorded part of the last week, at
 that rate, gives fewer uses by the watch's last check than a verdict needs (`quiet`, `watches.ts`
-`quietTargets`; the watch is still armed, since a target new in the ship has no week behind it). A
-Too little use verdict says nothing failed and asks for a new watch only where the change still needs
-a verdict (`runtime.ts` `nextOfVerdict`). 2026-11-29, replayed on a copy of the Mac's store, its 90
+`quietTargets`; the watch is still armed). 2026-11-29, replayed on a copy of the Mac's store, its 90
 watches of 11-22 to 11-27 judged again by the same code (tools' calls counted under their routes):
 it would have named, when they were armed, 31 of the 40 that end Too little use, and a target of 3
 of the 27 that pass (two of them new in that ship: a route first recorded under its public name, a

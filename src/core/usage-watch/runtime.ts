@@ -136,7 +136,7 @@ export async function judgeInputs(): Promise<JudgeInputs> {
 const nextWatch = (): Promise<void> => new Promise((resolve) => setImmediate(resolve))
 
 /** A watch's check time came: judge it, keep the verdict, tell whoever still owns it. */
-async function checkDueWatches(now = Date.now()): Promise<void> {
+export async function checkDueWatches(now = Date.now()): Promise<void> {
   const due = listWatches({ states: ['watching'] }).filter((w) => w.checkAt <= now)
   const inputs = due.length ? await judgeInputs() : {}
   for (const w of due) {
@@ -152,7 +152,7 @@ async function checkDueWatches(now = Date.now()): Promise<void> {
     const done: Watch = { ...w, state: v.state, checkedAt: now, result: unclaimed(v.results) }
     putWatch(done)
     log.obs.info('usage watch: checked', { watch: w.id, taskId: w.taskId, state: v.state })
-    if (!(await realUseOn())) continue
+    if (!(await routeDeps.enabled())) continue
     const told = await tellVerdict(done, v.summary).catch((err) => `not told: ${err instanceof Error ? err.message : String(err)}`)
     putWatch({ ...done, result: v.results, told })
   }
@@ -193,6 +193,15 @@ export async function rejudgeEndedWatches(now = Date.now()): Promise<void> {
 }
 
 /**
+ * A verdict nobody is woken for: too little use, with no failure and no new code of either side. There is
+ * nothing to do about it, and each one told was a turn of its own (2026-12-27, the lead: 41 in three
+ * days, each answered with "received"). The Real Use page and `usage_watch get` show it.
+ */
+export function nothingToTell(w: Pick<Watch, 'state' | 'result'>): boolean {
+  return w.state === 'too_little_use' && !(w.result ?? []).some((r) => r.newCodes?.length || r.callerSide?.newCodes?.length)
+}
+
+/**
  * What a verdict asks of its task. Too little use judged nothing and names nothing to fix: the same
  * targets again would end the same (2026-11-28: such verdicts told tasks to fix, ship and arm again).
  */
@@ -208,6 +217,7 @@ export function nextOfVerdict(state: Watch['state']): string {
  * may be acting on an Unknown that was not one.
  */
 async function tellVerdict(w: Watch, summary: string, again: { rowId: string; toldBefore?: string } | null = null): Promise<string> {
+  if (nothingToTell(w)) return 'kept on the Real Use page: too little use, nothing failed'
   const task = await routeDeps.taskInfo(w.taskId)
   const rowId = again?.rowId ?? `${w.id}-verdict`
   const text = [

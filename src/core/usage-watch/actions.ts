@@ -11,6 +11,7 @@ import { ERROR_GROUPS, toolErrorsReport, type ErrorGroup } from './tool-errors.j
 import { isCountedPlace, pageTargetProblem, placeUseOf } from './page-uses.js'
 import { readHourNames, readPageUseKeys } from './store.js'
 import { routeShape, servedRouteName } from './route-target.js'
+import { nearRoutes, unusedTargetsProblem } from './unused-target.js'
 import { visitKeyOfTarget } from '../page-places.js'
 import {
   EXEMPT_KINDS, MAX_CHECK_AFTER_MS, MIN_CHECK_AFTER_MS, getWatch, listWatches, newWatch, putWatch, quietTargets, targetProblem,
@@ -169,6 +170,7 @@ export async function runUsageWatchAction(body: Record<string, unknown>, ctx: Ac
       }
       // A route target names a route this server serves, kept as the name it records the requests under.
       const renamed: string[] = []
+      const given = [...targets]
       for (let i = 0; i < targets.length; i++) {
         const t = targets[i]!
         if (!t.startsWith('route:')) continue
@@ -190,23 +192,27 @@ export async function runUsageWatchAction(body: Record<string, unknown>, ctx: Ac
         if (!w || w.complete) throw new UsageWatchError(400, 'bad_who', `who is "this task" or the id of an open task that watches it; ${who} is ${w ? 'complete' : 'no task'}.`)
         who = w.id
       }
-      const ship = lastShipOf(task)
-      const w = newWatch({ taskId: task, targets, checks, who, ...(trigger ? { triggerId: trigger } : {}), ...(ship ? { shipAt: ship.at } : {}), checkAt: now + span, createdAt: now, by: ctx.callerTask ? `task:${ctx.callerTask}` : 'human' })
-      putWatch(w)
-      // Armed all the same: a target new in this ship has no week behind it. A read that fails names none.
       let quiet: QuietTarget[] = []
       try {
         // A page target's visits by the day, as its verdict reads them.
         const inputs = targets.some((t) => t.startsWith('page:')) ? await (await import('./runtime.js')).judgeInputs() : {}
         quiet = await quietTargets(targets, checks, span, now, inputs)
-      } catch { /* the watch stands */ }
+      } catch { /* a read that fails names none: the watch is armed */ }
+      // One new in this ship has no week behind it: its setter says so, by the name it gave or the recorded one.
+      const isNew = new Set(Array.isArray(body.new_targets) ? body.new_targets.map(String) : typeof body.new_targets === 'string' ? [body.new_targets] : [])
+      quiet = quiet.filter((q) => !isNew.has(q.target) && !isNew.has(given[targets.indexOf(q.target)]!))
+      const unused = quiet.filter((q) => q.uses === 0)
+      if (unused.length) throw new UsageWatchError(400, 'unused_target', unusedTargetsProblem(unused, now))
+      const ship = lastShipOf(task)
+      const w = newWatch({ taskId: task, targets, checks, who, ...(trigger ? { triggerId: trigger } : {}), ...(ship ? { shipAt: ship.at } : {}), checkAt: now + span, createdAt: now, by: ctx.callerTask ? `task:${ctx.callerTask}` : 'human' })
+      putWatch(w)
       return {
         watch: watchView(w),
         outcome: `Watch ${w.id} armed on ${[...targets, ...(trigger ? [`trigger ${trigger}`] : [])].join(', ')} until ${new Date(w.checkAt).toISOString().slice(0, 16)} UTC.${renamed.length ? ` Named as their server records them: ${renamed.join('; ')}.` : ''}${quiet.length ? ` ${quietWords(quiet)}` : ''}`,
         ...(quiet.length ? { quiet: quiet.map((q) => ({ target: q.target, uses: q.uses, days: q.days, expected: q.expected, needs: q.needs })) } : {}),
         next: quiet.length
-          ? `Too quiet to judge, unless new in this ship: watch where its use goes instead (the op:<tool> that runs the change, the page that calls it), or drop it (usage_watch {"action":"drop","id":"${w.id}"}) and arm again with a longer check_after. An alarm on these targets comes to this task until the check time.`
-          : 'An alarm on these targets comes to this task until then; at the check time each target is judged and the result comes here.',
+          ? `Too quiet to judge: watch where its use goes instead (the op:<tool> that runs the change, the page that calls it), or drop it (usage_watch {"action":"drop","id":"${w.id}"}) and arm again with a longer check_after. An alarm on these targets comes to this task until the check time; too little use then tells nobody.`
+          : 'An alarm on these targets comes to this task until then; at the check time each target is judged, and a pass or a failure comes here (too little use tells nobody: usage_watch get reads it).',
       }
     }
     case 'exempt': {
@@ -317,24 +323,8 @@ function recordedUnder(want: string, now: number): boolean {
  */
 function routeTargetProblem(target: string, now: number): string {
   const want = target.slice(6)
-  const [method, path = ''] = want.includes(' ') ? want.split(' ') : ['', want]
-  // The recorded routes sharing the most leading parts with it (parameters' names left out), at most 8.
-  const parts = routeShape(path).split('/')
-  const shared = (name: string): number => {
-    const theirs = routeShape(name.slice(name.indexOf(' ') + 1)).split('/')
-    let n = 0
-    while (n < parts.length && n < theirs.length && parts[n] === theirs[n]) n++
-    return n
-  }
-  const names = new Map<string, number>()
-  // The names only: no request's sums are read for a refusal's words.
-  for (const name of readHourNames(Math.floor((now - 7 * 86_400_000) / 3_600_000) * 3_600_000, 'http')) {
-    if (names.has(name) || (method && !name.startsWith(`${method} `))) continue
-    const n = shared(name)
-    // More than the empty head and `api`: a route of the same area.
-    if (n > 2) names.set(name, n)
-  }
-  const near = [...names].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 8).map(([n]) => `route:${n}`)
+  const path = want.slice(want.indexOf(' ') + 1)
+  const near = nearRoutes(want, now)
   // A plugin's routes have no router template: one is taken once real use has recorded a request to it.
   const plugin = /^\/api\/plugins\//.test(path) ? ' A plugin route is taken once real use has recorded a request to it in the last 7 days.' : ''
   return `"${target.slice(0, 120)}" is no route this server serves, so its watch could never see a use. Name the route as its server records it (route:<METHOD> <template>, the template its router matches)${near.length ? `; recorded lately: ${near.join(', ')}` : ''}.${plugin}`

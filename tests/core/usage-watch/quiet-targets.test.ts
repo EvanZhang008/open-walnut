@@ -9,9 +9,13 @@
  *   - set names each target whose last week, at that rate, gives fewer uses by the watch's last check
  *     (its check time and once more as long again) than a verdict needs, of every target kind;
  *   - a busy target, or a quiet one given a long enough check_after or a low enough min_uses, is not named;
- *   - the watch is armed all the same (a target new in this ship has no week behind it);
+ *   - the watch is armed all the same on one used too little;
+ *   - one nobody used at all is refused, with what was used lately that is most like it, unless its setter
+ *     says it is new in this ship (2026-12-27: named only, such targets were armed all the same, and 41
+ *     watches in three days ended with nothing judged);
  *   - a page target reads its visits by the day too, as its verdict does;
- *   - a Too little use verdict says no failure was seen; every other verdict keeps its words.
+ *   - a Too little use verdict says no failure was seen; every other verdict keeps its words;
+ *   - it is told to nobody, unless it holds a new error code.
  */
 import fs from 'node:fs'
 import os from 'node:os'
@@ -19,9 +23,9 @@ import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { _resetUsageRecorderForTesting, flushUsage, recordHttp, recordOpCall } from '../../../src/core/usage-watch/record.js'
 import { closeUsageWatchStore, setUsageWatchFile } from '../../../src/core/usage-watch/store.js'
-import { TARGET_RE, getWatch, quietTargets } from '../../../src/core/usage-watch/watches.js'
+import { TARGET_RE, getWatch, listWatches, newWatch, putWatch, quietTargets, type Watch } from '../../../src/core/usage-watch/watches.js'
 import { runUsageWatchAction } from '../../../src/core/usage-watch/actions.js'
-import { nextOfVerdict, stopRealUse } from '../../../src/core/usage-watch/runtime.js'
+import { checkDueWatches, nextOfVerdict, routeDeps, stopRealUse } from '../../../src/core/usage-watch/runtime.js'
 import { flushVisitsNow, recordVisits, setPageVisitsFileForTesting } from '../../../src/core/page-visits.js'
 
 const ROOT = path.resolve(__dirname, '../../..')
@@ -120,11 +124,73 @@ describe('a target too quiet to judge is named when the watch is armed', () => {
     const busy = await runUsageWatchAction({ action: 'set', targets: ['op:task_get'], check_after: '24h' }, ctx) as Record<string, any>
     expect(busy.quiet).toBeUndefined()
     expect(busy.outcome).not.toContain('Too quiet')
-    expect(busy.next).toBe('An alarm on these targets comes to this task until then; at the check time each target is judged and the result comes here.')
+    expect(busy.next).toContain('a pass or a failure comes here (too little use tells nobody')
+  })
+
+  it('one nobody used last week is refused with what was used instead, of every kind; new in this ship, it is armed', async () => {
+    await week(30)
+    const set = (targets: string[], more: Record<string, unknown> = {}) => runUsageWatchAction({ action: 'set', targets, check_after: '24h', ...more }, ctx) as Promise<Record<string, any>>
+    // The page asks /api/v1/skills: /api/skills is served too, and nobody calls it.
+    const refused: Record<string, { unused: string; instead: string }> = {
+      op: { unused: 'op:skill_write', instead: 'op:skill_read' },
+      route: { unused: 'route:GET /api/v1/skills/:dirName', instead: 'route:GET /api/v1/skills' },
+      page: { unused: 'page:org', instead: 'page:home' },
+    }
+    expect(Object.keys(refused).sort()).toEqual(Object.keys(EXAMPLES).sort())
+    for (const { unused, instead } of Object.values(refused)) {
+      const err = await set(['op:task_get', unused]).then(() => null, (e: Error & { code?: string }) => e)
+      expect(err, unused).toMatchObject({ code: 'unused_target', status: 400 })
+      expect(err!.message).toContain(`Not armed: nobody used ${unused} in the last 7 days`)
+      expect(err!.message).toContain(`used lately: ${instead}`)
+      expect(err!.message).toContain(`"new_targets":["${unused}"]`)
+      expect(err!.message).not.toContain('op:task_get in the last')
+    }
+    expect(listWatches({ states: ['watching'] })).toEqual([])
+    const fresh = await set(['op:task_get', 'op:skill_write'], { new_targets: ['op:skill_write'] })
+    expect(fresh.watch.targets).toEqual(['op:task_get', 'op:skill_write'])
+    expect(fresh.outcome).not.toContain('Too quiet')
+    // A new store (less than a day recorded) refuses nothing: it cannot know.
+    await expect(runUsageWatchAction({ action: 'set', targets: ['op:skill_write'] }, { ...ctx, now: NOW - 6 * DAY - 20 * H })).resolves.toBeTruthy()
   })
 })
 
 describe('a verdict asks what it found', () => {
+  /** A watch at its last check, on a tool called `uses` times in it, `code` its last call's failure; whom its verdict told. */
+  async function ended(uses: number, last: { cls: 'error' | 'refused'; code: string } | null): Promise<{ w: Watch; told: string[] }> {
+    const w = { ...newWatch({ taskId: 't1', targets: ['op:skill_read'], checks: {}, who: 'this task', createdAt: NOW - 2 * H, checkAt: NOW }), extended: true }
+    putWatch(w)
+    for (let i = 0; i < uses; i++) {
+      const bad = i === uses - 1 ? last : null
+      recordOpCall({ op: 'skill_read', client: 'mcp', cls: bad?.cls ?? 'ok', ...(bad ? { code: bad.code } : {}), sid: 's1', size: 200, overLimit: false, ms: 20, now: NOW - H + i } as never)
+    }
+    flushUsage(NOW - H + 60_000)
+    const told: string[] = []
+    const saved = { ...routeDeps }
+    Object.assign(routeDeps, {
+      enabled: async () => true,
+      taskInfo: async (id: string) => ({ id, title: id, complete: id === 't1', project: 'Garden' }), leadOf: async () => ({ id: 'lead', title: 'Lead' }),
+      deliver: async (to: string, text: string) => { told.push(`${to}: ${text}`); return { ok: true, detail: 'told' } },
+    })
+    try {
+      await checkDueWatches(NOW + 1)
+    } finally {
+      Object.assign(routeDeps, saved)
+    }
+    return { w: getWatch(w.id)!, told }
+  }
+
+  it('too little use wakes nobody; with a failure or a new code of either side it is told', async () => {
+    const quiet = await ended(3, null)
+    expect(quiet.w).toMatchObject({ state: 'too_little_use', told: 'kept on the Real Use page: too little use, nothing failed' })
+    expect(quiet.told).toEqual([])
+    const refusal = await ended(3, { cls: 'refused', code: 'brand_new_rule' })
+    expect(refusal.w.state).toBe('too_little_use')
+    expect(refusal.told).toEqual([expect.stringMatching(/^lead: [\s\S]*new codes brand_new_rule/)])
+    const failure = await ended(3, { cls: 'error', code: 'internal' })
+    expect(failure.w.state).toBe('failed')
+    expect(failure.told).toHaveLength(1)
+  })
+
   it('too little use names nothing to fix; every other verdict keeps its words', () => {
     expect(nextOfVerdict('too_little_use')).toMatch(/^No failure was seen and nothing was judged/)
     expect(nextOfVerdict('too_little_use')).not.toMatch(/fix what it names/)

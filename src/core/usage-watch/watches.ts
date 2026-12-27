@@ -446,7 +446,7 @@ export interface QuietTarget { target: string; uses: number; days: number; expec
  * little use" with nothing judged (2026-11-28: four watches of one task ended so, days after they were
  * armed, on routes the phone or a sign-in page calls a few times a week). The rate is of the part of the
  * week this store recorded, and none with less than a day behind it. A target new in this ship has no
- * week behind it and reads quiet too: the setter knows which it is.
+ * week behind it and reads quiet too: its setter says which it is (actions.ts set, `new_targets`).
  */
 export async function quietTargets(targets: string[], checks: WatchChecks, span: number, now: number, inputs: JudgeInputs = {}): Promise<QuietTarget[]> {
   // The week, or the part of it this store recorded (a new install, a store begun this week).
@@ -485,7 +485,7 @@ export function judgeWatch(w: Watch, now = Date.now(), inputs: JudgeInputs = {})
     // A route no client called may be one only Walnut's tools call: those calls count under the tool's op.
     // (A tool whose op calls the route counts here; one that reaches it through steps of its own does not.)
     const opHint = (r: TargetResult) => (r.uses === 0 && r.target.startsWith('route:') && toolsCallingRoute(r.target.slice(6)).size === 0 ? ' (a Walnut tool that reaches this route through steps of its own counts under its op:<tool>, not here)' : '')
-    const words = short.map((r) => `${r.target}: ${r.uses} use${r.uses === 1 ? '' : 's'} (needs ${leastUses(w.checks, r.target)})${r.uses === 0 && r.notes.length ? `, ${r.notes.join('; ')}` : ''}${opHint(r)}`).join(' · ')
+    const words = short.map((r) => `${r.target}: ${r.uses} use${r.uses === 1 ? '' : 's'} (needs ${leastUses(w.checks, r.target)})${r.uses === 0 && r.notes.length ? `, ${r.notes.join('; ')}` : ''}${callerLine(r)}${opHint(r)}`).join(' · ')
     const head = none ? 'No use, cannot judge' : 'Too little use'
     return w.extended ? { state: 'too_little_use', results, summary: `${head}: ${words}` } : { state: 'extended', results, summary: `${head} so far, checked again: ${words}` }
   }
