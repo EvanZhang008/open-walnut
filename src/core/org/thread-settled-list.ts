@@ -4,7 +4,8 @@
  * word, never as an act of his (`acted.how` done), with the time of the newer reply that holds it (`in`), as a reply
  * written with `covers` leaves the ones before it (thread-covered.ts, which takes all up to a time and so fits no list).
  * One with `unread` goes the other way: his to read again, for an old rule marked it read and he pressed nothing
- * (`acted.how` reply, or legacy). It is marked as a reply marked unread by name is (thread-ack-undo.ts undoPress), so every
+ * (`acted.how` reply, or legacy), or this step marked it handled and it says what the newer one does not (`acted.how` done,
+ * with `in`; a reply written with `covers` leaves the very same mark, so both are taken: the list is read by a person). It is marked as a reply marked unread by name is (thread-ack-undo.ts undoPress), so every
  * record that says he read these words goes with the act, and no later write makes the act anew.
  * Every word stays. Two of the same words may be made one, by the rule of older threads (thread-one-shape-once.ts). Pure.
  *
@@ -14,7 +15,7 @@
  *
  * Refused, and named with why: one not on the thread, one that is a decision, one he need not read already or has put
  * aside, a closed thread not said to be (an open one said to be closed: `not_closed`), and an `in` that is not there, not newer or nothing he still has before him (this list's own included);
- * for `unread`, one with an act of his own (`his_press`) or a mark the node or the store put there (`other_mark`), one that is unread
+ * for `unread`, one with an act of his own (`his_press`) or any other mark the node or the store put there (`other_mark`: done with no `in`, told), one that is unread
  * already, one that would then not read as his to read, one that would make any other message of the thread read otherwise
  * (`also_unread`, each by id: the mark ends his Acknowledge of the whole card), and one that would change what else he is asked;
  * and one whose words, or those of its `in`, are not the ones that were read: a reply may grow in place and keep its id.
@@ -59,6 +60,8 @@ export function wordsAt(kept: Raw, x: SettleItem): SettleItem {
   for (const n of [reply, x.in]) { const r = n === undefined ? undefined : all.get(n); if (r) words[n!] = markOf(r); }
   return { ...x, reply, words };
 }
+/** Handled by the node's word for a newer reply says it: by this step, or by a write with `covers`. */
+const heldByNewer = (r: Said): boolean => r.acted?.how === 'done' && !!r.acted.in;
 const newer = (a: Said, b: Said): boolean => (a.at === b.at ? a.filedAt > b.filedAt : a.at > b.at);
 
 export function settleList(kept: Raw, items: readonly SettleItem[], read: ReadBy, now: number, named: ReadonlySet<string>): Settled {
@@ -73,7 +76,7 @@ export function settleList(kept: Raw, items: readonly SettleItem[], read: ReadBy
     if (closed !== !!said) return closed ? 'closed' : 'not_closed';
     if (r.kind === 'ask') return 'a_decision';
     if (words && [reply, by].some((id) => id !== undefined && byId.has(id) && words[id] !== markOf(byId.get(id)!))) return 'words_changed';
-    if (unread) return !r.acted ? 'unread_already' : r.acted.how === 'reply' || r.acted.how === 'legacy' ? null : hisOwnAct(r.acted.how) ? 'his_press' : 'other_mark';
+    if (unread) return !r.acted ? 'unread_already' : r.acted.how === 'reply' || r.acted.how === 'legacy' || heldByNewer(r) ? null : hisOwnAct(r.acted.how) ? 'his_press' : 'other_mark';
     if (of(reply) !== 'read') return of(reply) === 'wait' ? 'put_aside' : 'not_unread';
     if (by === undefined) return null;
     const holds = byId.get(by);
