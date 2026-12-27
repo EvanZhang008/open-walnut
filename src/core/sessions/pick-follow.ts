@@ -194,3 +194,11 @@ export async function tellPick(task: Task, f: PickFollow, all: readonly Task[], 
   });
   return true;
 }
+
+/** Whether the task was told before of his pick that stands at `at` on that card: its own record, which a restart keeps (ask-repeat.ts). */
+export async function heardPick(taskId: string, told: { node: string; threadId: string; at: string; decision?: string }): Promise<boolean> {
+  const [{ readThreads }, { getTask }] = await Promise.all([import('../org/threads-store.js'), import('../task-manager.js')]);
+  const card = (await readThreads(told.node)).threads.find((t) => t.id === told.threadId);
+  const pick = card && pickOn(card, told.decision, told.at);
+  return !!pick && !!(await getTask(taskId)).pick_follows?.some((f) => on(f, told.node, told.threadId) && f.pick === pick.by.id);
+}

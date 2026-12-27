@@ -635,6 +635,25 @@ async function followHisPick(taskId: string, a: HisAnswer, holds: boolean): Prom
   await (holds ? m.followPick(taskId, { node: a.node, threadId: a.threadId, at: a.at, decision: a.decision, ask: askKey(a.ask) }) : m.endPick(taskId, a.node, a.threadId));
 }
 
+/**
+ * Whether the writer was told before of that place, which asks him still, or of that answer of his: by the
+ * task's own record (the place it follows, the pick it was told), which a restart keeps and `spent` does not.
+ * A session that wakes on a clock asks the same at each turn end: after every restart it was told again of a
+ * card it already waits on. Never throws.
+ */
+async function heardBefore(taskId: string, a: HisAnswer): Promise<boolean> {
+  try {
+    if (a.open) {
+      const [{ getTask }, { placeKey }] = await Promise.all([import('./task-manager.js'), import('./ask-standing.js')]);
+      return !!(await getTask(taskId)).standing_asks?.some((m) => m.with === placeKey(a) && !m.ended);
+    }
+    return !a.own && !!a.threadId && await (await import('./sessions/pick-follow.js')).heardPick(taskId, { node: a.node, threadId: a.threadId, at: a.at, decision: a.decision });
+  } catch (err) {
+    log.task.debug('ask-repeat: what the writer was told before is not read', { taskId, error: err instanceof Error ? err.message : String(err) });
+    return false;
+  }
+}
+
 /** The writer follows the place it was told asks its decision already (sessions/standing-asks.ts followed). Never throws. */
 async function followPlace(taskId: string, a: HisAnswer): Promise<void> {
   try {
@@ -779,7 +798,9 @@ export async function askAgainIfRepeat<R extends StatusReport>(opts: {
     }
     // It left the ask out: a native session heard that only in a side question, so it is told in its
     // conversation, once the report is stored (the turn that note starts reads the stored status).
-    const tells = !stillAsks && !opts.inConversation;
+    // Its status is put right each time; told once of that place or answer, it hears it no second time.
+    const tells = !stillAsks && !opts.inConversation && !(await heardBefore(opts.taskId, found.answer));
+    if (!stillAsks && !opts.inConversation && !tells) log.session.info('ask-repeat: the task was told of that place or answer before, not told again', { taskId: opts.taskId, sessionId: opts.sessionId, node: found.answer.node, threadId: found.answer.threadId, open: !!found.answer.open });
     // Said there, it fills in no status line: what to do about a card above is what is done about any other place.
     const there = found.inTree ? repeatLine({ ...found, inTree: undefined }, found.nodeTitle) : line;
     if (!stillAsks && !found.answer.open) await followHisPick(opts.taskId, found.answer, true);

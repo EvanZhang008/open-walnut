@@ -38,7 +38,7 @@ import { askThreadsNow } from '../../src/core/org/keeps-threads.js'
 import { threadsPopUpNow } from '../../src/core/org/thread-popup.js'
 import { fileThreadMessage, readThreads, writeThreadsFor } from '../../src/core/org/threads-store.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
-import { asksOnceOn } from '../../src/core/ask-repeat.js'
+import { __resetAskRepeat, asksOnceOn } from '../../src/core/ask-repeat.js'
 import { createSessionRecord, updateSessionRecord } from '../../src/core/session-tracker.js'
 import { getQueue } from '../../src/core/session-message-queue.js'
 import { recordTold } from '../helpers/session-told.js'
@@ -330,6 +330,45 @@ describe('a turn ends asking a decision he answered in another team', () => {
     const later = await call('PUT', `/api/v1/tasks/${w.id}/report`, { state: 'needs', ask: HEAP, ask_more: 'The heap is wet through and the forecast is rain all week.', ask_kind: 'single', ask_options: reportAskOptions('Leave it until the rain stops', 'Turn it this weekend'), user_kind: 'irreversible', user_kind_why: 'Turning it wet loses the heat for the season' }, w.sid)
     expect(later.status, later.text).toBe(409)
     expect(later.text).toContain('The user is already asked this on the card')
+  })
+
+  it('told once that a card asks it, it asks it again at a turn end after each restart: its status is put right each time, and it is told nothing again while that card asks', async () => {
+    const HEDGE = 'Cut the beech hedge back to the fence this month, or leave it until the birds have nested?'
+    const hedge = await card(pump, 'th-feed0104', 'Beech hedge', HEDGE)
+    const w = await asker('Hedge trimming', 'Hedges')
+    const notes = async () => (await toldLog.told(w.sid, (m) => m.includes('the user is already asked what your turn asked'))).length
+    const first = w.answer([asking(HEDGE), WORKING])
+    expect(await askStatus(w.id, w.sid, Date.now())).toBe(true)
+    expect(first).toHaveBeenCalledTimes(2)
+    expect(await notes()).toBe(1)
+    expect((await getTask(w.id)).standing_asks).toMatchObject([{ with: `${pump}:th-feed0104` }])
+    // The card's title changes meanwhile, as its owner rewrites it: the same place still.
+    await writeThreadsFor(pump, (cur) => ({ file: { ...cur, threads: cur.threads.map((t) => (t.id === 'th-feed0104' ? { ...t, title: 'Beech hedge by the fence' } : t)) }, out: null }))
+    for (let wake = 0; wake < 3; wake += 1) {
+      __resetAskRepeat()
+      const side = w.answer([asking(HEDGE), WORKING])
+      expect(await askStatus(w.id, w.sid, Date.now())).toBe(true)
+      expect(side).toHaveBeenCalledTimes(2)
+      expect((await getTask(w.id)).status_report?.ask ?? '').toBe('')
+      expect((await getTask(w.id)).user_status?.state).not.toBe('needs')
+    }
+    expect(await notes()).toBe(1)
+    // Another task that was never told is told, the first time.
+    const other = await asker('Hedge shears', 'Shears')
+    other.answer([asking(HEDGE), WORKING])
+    expect(await askStatus(other.id, other.sid, Date.now())).toBe(true)
+    expect(await toldLog.told(other.sid, (m) => m.includes('the user is already asked what your turn asked'))).toHaveLength(1)
+    // He answers there: that is news, so it is told where he answered; once, a restart later too.
+    await hedge.press(CHOSE)
+    const answered = async () => (await toldLog.told(w.sid, (m) => m.includes('the user already answered what your turn asked'))).length
+    for (let wake = 0; wake < 2; wake += 1) {
+      __resetAskRepeat()
+      w.answer([asking(HEDGE), WORKING])
+      expect(await askStatus(w.id, w.sid, Date.now())).toBe(true)
+      expect((await getTask(w.id)).status_report?.ask ?? '').toBe('')
+      expect(await answered()).toBe(1)
+    }
+    expect(await notes()).toBe(1)
   })
 
   it('another decision: asked once, stored as said', async () => {
