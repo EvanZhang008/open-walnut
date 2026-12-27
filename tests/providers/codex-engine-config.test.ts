@@ -15,6 +15,11 @@ import { createMockConstants } from '../helpers/mock-constants.js'
 
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-codex-engine-config'))
 
+// A start reads its host's own config.toml for the permission (codex-launch-mode.ts): these hosts have none.
+vi.mock('../../src/core/daemon-file-reader.js', () => ({
+  DaemonFileReader: class { async readFileBytes(): Promise<null> { return null } },
+}))
+
 import { WALNUT_HOME } from '../../src/constants.js'
 import { _resetSessionTrackerForTesting } from '../../src/core/session-tracker.js'
 import { _resetForTesting } from '../../src/core/task-manager.js'
