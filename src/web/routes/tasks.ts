@@ -70,6 +70,7 @@ import {
   LEGACY_STATUS_TO_COMPLETION,
   MAX_QUERY_LIMIT,
   TaskQueryError,
+  TIME_BASES,
   type TaskQuery,
   type TaskQueryTime,
 } from '../../core/task-query.js'
@@ -505,7 +506,7 @@ function parseTaskQueryParams(rawQuery: Record<string, unknown>): TaskQuery {
     query.time = time
   } else if (raw.last_hours !== undefined || raw.last_days !== undefined
              || raw.time_from !== undefined || raw.time_until !== undefined) {
-    throw new QueryParamError('time_basis is required when a time window is given')
+    throw new QueryParamError(`time_basis is required when a time window is given: ${TIME_BASES.join(', ')}`)
   }
 
   if (raw.sort !== undefined) query.sort = raw.sort as TaskQuery['sort']

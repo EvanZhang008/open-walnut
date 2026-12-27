@@ -35,6 +35,8 @@ const SEEN: [op: string, given: Record<string, unknown>, read: Record<string, un
   ['memory_read', { file: 'memory/USER.md' }, { doc: 'user' }],
   ['memory_read', { file: 'USER.md' }, { doc: 'user' }],
   ['memory_read', { path: '~/.open-walnut/memory/MEMORY.md' }, { doc: 'global' }],
+  // 2026-12-25, a loop over three leaders.
+  ['task_list', { parent: 'abc-123', scope: 'all' }, { parent_task_id: 'abc-123', scope: 'all' }],
 ]
 
 describe('a name agents really sent is read as the declared one', () => {

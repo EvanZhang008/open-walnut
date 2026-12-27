@@ -88,7 +88,7 @@ export const QUERY_TASK_PHASES: readonly TaskPhase[] = [
 ];
 const TASK_PRIORITIES: readonly TaskPriority[] = VALID_PRIORITIES;
 const COMPLETIONS: readonly TaskCompletion[] = ['todo', 'in_progress', 'complete'];
-const TIME_BASES: readonly TimeBasis[] = ['created', 'updated', 'created_or_updated', 'due', 'completed'];
+export const TIME_BASES: readonly TimeBasis[] = ['created', 'updated', 'created_or_updated', 'due', 'completed'];
 const QUERY_SORTS: readonly TaskQuerySort[] = [
   'updated_desc',
   'created_desc',
@@ -180,12 +180,12 @@ function validateEnumArray<T extends string>(
 ): void {
   if (!value) return;
   const invalid = value.find((entry) => !allowed.includes(entry as T));
-  if (invalid !== undefined) queryError('invalid_enum', `Unknown ${field} value: ${invalid}`);
+  if (invalid !== undefined) queryError('invalid_enum', `Unknown ${field} value: ${invalid} (it takes ${allowed.join(', ')}; leave it out for all)`);
 }
 
 function validateEnum<T extends string>(value: string | undefined, allowed: readonly T[], field: string): void {
   if (value !== undefined && !allowed.includes(value as T)) {
-    queryError('invalid_enum', `Unknown ${field} value: ${value}`);
+    queryError('invalid_enum', `Unknown ${field} value: ${value} (it takes ${allowed.join(', ')})`);
   }
 }
 
@@ -216,7 +216,7 @@ function parseIsoTimestampValue(value: string): number {
 
 function parseIsoTimestamp(value: string, field: string): number {
   const parsed = parseIsoTimestampValue(value);
-  if (!Number.isFinite(parsed)) queryError('invalid_timestamp', `${field} must be a valid ISO-8601 timestamp`);
+  if (!Number.isFinite(parsed)) queryError('invalid_timestamp', `${field} must be a valid ISO-8601 timestamp, like 2026-01-31 or 2026-01-31T08:00:00Z (got ${value})`);
   return parsed;
 }
 

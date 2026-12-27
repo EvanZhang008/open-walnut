@@ -15,6 +15,8 @@ import { taskRefTag } from '../utils/entity-refs.js'
 import { awayAnswer, dispatchHint, withOutcome } from './outcome.js'
 import { startFailureKind, startFailureOf, startNeedsLeaderWords, startRefusedByDesign, startRunsOnMacWords, startTask, TASK_START_INPUT, taskView, type StartFailure } from './task-execution.js'
 import { PHASE_ORDER } from '../core/phase-order.js'
+import { VALID_PRIORITIES } from '../core/types.js'
+import { valueList } from './value-list.js'
 import { KEPT_ENTRIES_HEADER, NOTE_LEFT_OUT_FILE, splitNote } from '../core/note-sections.js'
 import { NOTE_REORG_CAP } from '../core/note-budget.js'
 import { isInboxProject } from '../core/inbox-project.js'
@@ -267,11 +269,11 @@ defineOp({
     // `status` is intentionally NOT an input here. It could not express
     // NEED_ACTION (it folded that into in_progress), so every caller reaching for
     // it lost the "waiting on the human" rows. Use phases= or completion=.
-    completion: z.string().optional().describe('Comma list of todo | in_progress | complete (in_progress includes NEED_ACTION)'),
-    phases: z.string().optional().describe(`Comma list of exact phases: ${PHASE_ORDER.join(' | ')}`),
+    completion: valueList(['todo', 'in_progress', 'complete'], { done: 'complete', completed: 'complete' }).optional().describe('Comma list of todo | in_progress | complete (in_progress includes NEED_ACTION); leave out for all'),
+    phases: valueList(PHASE_ORDER).optional().describe(`Comma list of exact phases: ${PHASE_ORDER.join(' | ')}`),
     project: z.string().optional().describe('Project name (exact, case-insensitive); "Inbox" (or "") for the Inbox'),
     projects: z.string().optional().describe('Comma list of project names'),
-    priorities: z.string().optional().describe('Comma list of immediate | important | backlog | none'),
+    priorities: valueList(VALID_PRIORITIES).optional().describe('Comma list of immediate | important | backlog | none'),
     source: z.string().optional().describe('Task source (exact), e.g. "local"'),
     sprint: z.string().optional().describe('Sprint name (exact)'),
     tag: z.string().optional().describe('Exact tag match (single). Tags are key:value (a plain word means label:<word>); created:YYYY-MM-DD / updated:YYYY-MM-DD match the task\'s own dates'),
@@ -300,6 +302,7 @@ defineOp({
     fields: z.enum(['list', 'full']).default('list').describe('list = slim rows (default); full = every field including note (heavy — combine with ids or a small limit)'),
     scope: z.enum(['folder', 'project', 'all']).optional().describe('How far around the caller to look: folder, project, or all (the whole board). From inside a task the DEFAULT is folder (project when your task has no folder); pass all for the board. A lookup (q, tag, tags_any, tags_all) with no hit there widens by itself to your project, then the board. Elsewhere the default is the whole board'),
   },
+  renamedInput: [{ from: 'parent', to: 'parent_task_id' }],
   // Declared so the route-parity test and the generated docs keep pointing at
   // the real route; the handler below is what actually executes (it needs to
   // decide the limit from the args first).

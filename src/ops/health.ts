@@ -12,6 +12,7 @@
 import { z } from 'zod'
 import { defineOp } from './registry.js'
 import { runDayReview, DAY_REVIEW_SECTIONS } from './day-review.js'
+import { valueList } from './value-list.js'
 import { HEALTH_MAX_SAMPLE_ROWS as MAX_SAMPLE_ROWS, HEALTH_MAX_TYPE_LENGTH, HEALTH_METRICS } from '../core/health/catalog.js'
 import { HEALTH_LOCAL_ONLY_MESSAGE } from '../lib/caller-origin.js'
 
@@ -235,7 +236,7 @@ defineOp({
     + `NEVER invent that section. ${PRIVACY}`,
   input: {
     date: DATE.optional().describe('YYYY-MM-DD (default today; yesterday before noon)'),
-    sections: z.string().max(200).optional().describe(`Comma list, any of: ${DAY_REVIEW_SECTIONS.join(', ')} (default all)`),
+    sections: valueList(DAY_REVIEW_SECTIONS).optional().describe(`Comma list, any of: ${DAY_REVIEW_SECTIONS.join(', ')} (default all)`),
   },
   // Local-only for its health sections alone: the other sections read public routes.
   routes: [
