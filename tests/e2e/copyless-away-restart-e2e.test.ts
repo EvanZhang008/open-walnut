@@ -109,9 +109,9 @@ describe.skipIf(!BUN)('a host\'s one service without a copy, restarted or fired 
       await waitFor(() => (deliveries(c, live.sid, FIRE.live) > 0 ? true : null), 150_000, 'the fire to reach the live session while the Mac is away')
       await waitFor(() => (deliveries(c, quiet.sid, FIRE.stopped) > 0 ? true : null), 150_000, 'the fire to wake the stopped session while the Mac is away')
       // Woken on the host: its CLI runs again, for the fire.
-      expect(sessionCliPid(c, quiet.sid)).toBeGreaterThan(0)
+      await waitFor(() => (sessionCliPid(c, quiet.sid) > 0 ? true : null), 30_000, 'the CLI of the session the fire woke')
       // The person's stop: the host was offered the fire and left it for the Mac, and nothing runs there.
-      await waitFor(() => (c.logs({ whole: true }).replica.includes('the user stopped that session') ? true : null), 150_000, 'the host to leave the held fire for the Mac')
+      await waitFor(() => (logSince(c, from).some((l) => l.msg === 'trigger host delivery skipped' && l.taskId === ours.task && l.reason === 'the user stopped this session') ? true : null), 150_000, 'the host to leave the held fire for the Mac')
       expect({ fires: deliveries(c, ours.sid, FIRE.held), cli: sessionCliPid(c, ours.sid) }).toEqual({ fires: 0, cli: 0 })
       const lines = logSince(c, from)
       show('fire lines', lines.filter((l) => /trigger/.test(String(l.msg))).map((l) => `${l.msg} ${l.reason ?? l.error ?? ''}`).slice(0, 30))

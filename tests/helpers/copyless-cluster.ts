@@ -149,6 +149,7 @@ done
 wait
 `
 
+let callers = 0
 /**
  * A caller inside session `s` (its CLI's child, so the host's gateway knows the call as that
  * session's, never an outside process's): the session is asked to run the loop above in a turn
@@ -156,7 +157,8 @@ wait
  * The session must take messages from the Mac: one started on the service running now.
  */
 export async function startSessionCaller(k: CopylessCluster, s: HostTask): Promise<SessionCaller> {
-  const dir = path.join(k.hostCwd, `caller-${s.sid.slice(0, 8)}`)
+  // A folder of its own each time: a second caller of one session would read the first one's stop file.
+  const dir = path.join(k.hostCwd, `caller-${s.sid.slice(0, 8)}-${++callers}`)
   fs.mkdirSync(dir, { recursive: true })
   fs.writeFileSync(path.join(dir, 'go'), '')
   fs.writeFileSync(path.join(dir, 'caller.sh'), callerScript(dir))
@@ -181,7 +183,7 @@ export async function startSessionCaller(k: CopylessCluster, s: HostTask): Promi
     async stop() {
       fs.writeFileSync(path.join(dir, 'stop'), '')
       // Waited for as long as the test runs, as the start above.
-      await waitFor(() => fs.existsSync(path.join(dir, 'caller.out')) && turnsWith(k.c, s.sid, 'caller.out') > 0, Infinity, `the caller in session ${s.sid} to end`)
+      await waitFor(() => fs.existsSync(path.join(dir, 'caller.out')) && turnsWith(k.c, s.sid, `${dir}/caller.out`) > 0, Infinity, `the caller in session ${s.sid} to end`)
     },
   }
 }
