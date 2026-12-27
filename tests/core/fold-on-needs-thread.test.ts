@@ -11,13 +11,8 @@
  *    fold came apart.
  *  - B2: a thread asking ANOTHER decision of the same subject holds nothing: the teammate's ask
  *    stays visible. Shared words were enough before ("two metres tall or three" and "the gate green
- *    or brown"). Since 2026-12-24 one kind of teammate is the exception, and only while the standing
- *    pass and its telling are on: one that NAMED the holder (decision_owner) stays behind it until the
- *    pass has read the two asks by meaning. That day the holder asked its one decision again in other
- *    words, on a card, and the two that had named it asked him too: he was asked one thing three times.
- *    The bound is the pass: every ten minutes, and after three passes with no verdict its own ask is
- *    his again (sessions/owner-reask.ts). With the pass off nobody would read them, so the old rule
- *    holds for a pointer too (the B2 rows below run with it off).
+ *    or brown"). One that NAMED the holder
+ *    (decision_owner) is no exception: its pointer holds the decision it named, never another.
  *  - C5: his message on another thread of the holder is no answer to it.
  *
  * The real statusOf runs pass after pass as the sync does, and the real readFoldEvidence reads the
@@ -38,7 +33,6 @@ vi.mock('../../src/core/org/threads-store.js', async (importOriginal) => ({
 
 import { _dropNodeThreadsForTesting, childrenByParent, completeStatusFacts, readFoldEvidence, statusOf, type StatusFacts } from '../../src/core/user-status-sync.js'
 import { askKey, FOLDABLE_SOURCES } from '../../src/core/same-ask.js'
-import { noteStandingSwitches } from '../../src/core/sessions/standing-asks.js'
 import { bindDecisionOwnerNow } from '../../src/core/decision-owner.js'
 import { cardDecision } from '../../src/core/org/card-decision.js'
 import { keepThreadDecisions } from '../../src/core/org/thread-popup-rules.js'
@@ -140,7 +134,7 @@ async function foldedFirst(name: string, s: Subject): Promise<Task[]> {
   return tasks
 }
 
-afterEach(() => { setThreadsOn(true); noteStandingSwitches(true); world.threads.clear() })
+afterEach(() => { setThreadsOn(true); world.threads.clear() })
 
 describe('a fold under a decision its holder carries on a needs thread', () => {
   it('every foldable source has a case here', () => {
@@ -205,8 +199,6 @@ describe('a fold under a decision its holder carries on a needs thread', () => {
   for (const [name, mate] of Object.entries(TEAMMATES)) {
     for (const [first, second] of PAIRS) {
       it(`${name}: B2, the thread asks another decision of the subject (${JSON.stringify(second).slice(0, 40)}): the teammate's ask is not folded under it`, async () => {
-        // Nobody reads by meaning whether it is another decision (the pass is off): not hidden, by any of the ways it folds.
-        noteStandingSwitches(false)
         let tasks = await foldedFirst(name, { ask: first, onThread: first, other: second })
         tasks = swap(tasks, (t) => moved(t, first))
         // The card line's id for it: a new decision, never the report's (cardDecision).
@@ -221,16 +213,6 @@ describe('a fold under a decision its holder carries on a needs thread', () => {
       })
     }
   }
-
-  it('B2 with the pass on: a teammate that named the holder itself stays behind it until the pass reads the two asks (tests/e2e/ask-owner-asks-again.test.ts); one folded by its words does not', async () => {
-    for (const [name, state] of [['session (decision_owner)', 'waiting'], ['session (its words)', 'needs']] as const) {
-      let tasks = await foldedFirst(name, EN)
-      tasks = swap(tasks, (t) => moved(t, EN.ask))
-      holderThreads(thread(TH, { state: 'needs', ask: EN.other, askId: 'ask-fe4ce0d1' }))
-      tasks = await settle(tasks, NOW + 60_000)
-      expect(of(tasks, 'mate').user_status, name).toMatchObject({ state })
-    }
-  })
 
   it('B2: the same question with no id on the thread (an older build wrote it) still folds by the strict rule (the same content words)', async () => {
     let tasks = await foldedFirst('session (its words)', EN)

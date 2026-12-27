@@ -14,7 +14,7 @@ import { WALNUT_HOME } from '../../../src/constants.js'
 import { updateConfig } from '../../../src/core/config-manager.js'
 import { cardAnswerFit } from '../../../src/core/org/card-answer-thread.js'
 import { setAnswerBeforeAsk } from '../../../src/core/org/answer-before-ask-switch.js'
-import { askedInstead, cardPointed, goneOn, hisAnswersSince, type DecisionPointer } from '../../../src/core/org/card-pointer.js'
+import { cardPointed, goneOn, hisAnswersSince, type DecisionPointer } from '../../../src/core/org/card-pointer.js'
 import { waitingDecision } from '../../../src/core/org/kept-served.js'
 import { replyOnThread } from '../../../src/core/org/thread-reply.js'
 import type { OrgThread } from '../../../src/core/org/threads-model.js'
@@ -162,7 +162,7 @@ describe('a card that keeps one decision', () => {
   })
 })
 
-/** Both run over every card of a node, the first for each task that waits on an ended card (2026-12-27: 16 ms and 75 ms at 400 cards, for 2 and 5 before). Counted, never timed: this host is busy. */
+/** It runs over every card of a node (2026-12-27: 75 ms at 400 cards, for 5 before). Counted, never timed: this host is busy. */
 describe('over the hundreds of cards a node keeps', () => {
   const node400 = () => {
     let reads = 0
@@ -171,10 +171,6 @@ describe('over the hundreds of cards a node keeps', () => {
     return { cards: counted, reads: () => reads / 400 }
   }
   it('what a card asks is read once for each, not in every step', () => {
-    const one = node400(), ended = { ...card('99', []), state: 'answered', needsAt: ago(41), closed: { how: 'acked', at: ago(38), by: 'human' } } as unknown as OrgThread
-    const found = askedInstead({ id: node, title: 'Garden lead' } as Task, [ended, ...one.cards], on('99'))
-    expect(found.length).toBe(800)
-    expect(one.reads()).toBeLessThan(15)
     const two = node400()
     expect(cardAnswerFit(two.cards, `Answer to "Paint the wheelbarrow green by Friday?": Yes`)).toBeNull()
     expect(two.reads()).toBeLessThan(4)

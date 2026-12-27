@@ -5,7 +5,7 @@
  * leaves it to that place.
  *
  *  - a card in needs on a node's Threads (openOn): open, here, with the question it asks
- *    (org/kept-served.ts; a card with none is known by its title, read by the model only:
+ *    (org/kept-served.ts; a card with none is known by its title, never read by its words:
  *    `byTitle`); a card he snoozed still holds its decision (he put it off, he is not asked it again
  *    elsewhere); never a letter's or a Board choice's card (their own doors hold those), a pointer to
  *    another task's ask or a card holding a task's own question (that task's status is read), or a
@@ -14,17 +14,14 @@
  *    shows it as the session's own.
  * Each is a HisAnswer with `open` set and nothing chosen. The lookup leaves out those of a task that
  * is complete, those older than OPEN_ASK_MAX_MS, and the status asks of the writer's own tree
- * (same-ask-tree.ts refuses and folds those; the cards of its tree are read here, that check reads
- * them only by the model and only on the nodes above the writer).
+ * (same-ask-tree.ts refuses and folds those; the cards of its tree are read here).
  * The one that asked first keeps its ask (askedFirst): an ask the writer already shows, in the same
  * words or reworded, no later than the other place's, never gives way to it. Pure.
  */
 import type { Task } from './types.js';
 import type { OrgThread } from './org/threads-model.js';
 import type { HisAnswer } from './ask-repeat.js';
-import { isSignInCard, shows } from './human-inbox/sign-in-card.js';
 import { cardStillAsks } from './org/card-pointer.js';
-import { snoozedNow } from './org/thread-view.js';
 import { waitingDecision } from './org/kept-served.js';
 import { SAME_ASK_MIN_WORDS, askKey, askWords, sameAskReworded, sameAskText } from './same-ask.js';
 
@@ -46,9 +43,6 @@ export function openOn(node: string, threads: readonly OrgThread[]): HisAnswer[]
       // Since it began to ask, else since it was made: never its last change (a message or a read moves that, and an old card would read as the later one).
       at: waits?.at ?? t.createdAt, tasks: [...new Set([node, ...(t.tasks ?? [])])],
       ...(asked ? {} : { byTitle: true as const }),
-      ...(waits?.words?.trim() ? { more: waits.words } : {}),
-      ...(snoozedNow(t) ? { snoozed: true as const } : {}),
-      ...(isSignInCard(t) ? { signIn: shows(t) } : {}),
     });
   }
   return out;
@@ -61,7 +55,7 @@ export function openStatusAsks(everything: readonly Task[]): HisAnswer[] {
     const s = t.user_status;
     const r = t.status_report;
     if (t.phase === 'COMPLETE' || t.status === 'done' || s?.state !== 'needs' || s.source !== 'session' || r?.state !== 'needs' || !r.ask?.trim()) continue;
-    out.push({ node: t.id, threadId: '', title: t.title, ask: r.ask, decision: OPEN_ASK, certain: false, chose: '', open: true, at: r.ask_since ?? r.at, tasks: [t.id], ...(r.ask_id ? { statusId: r.ask_id } : {}), ...(r.ask_more?.trim() ? { more: r.ask_more } : {}) });
+    out.push({ node: t.id, threadId: '', title: t.title, ask: r.ask, decision: OPEN_ASK, certain: false, chose: '', open: true, at: r.ask_since ?? r.at, tasks: [t.id], ...(r.ask_id ? { statusId: r.ask_id } : {}) });
   }
   return out;
 }
@@ -69,7 +63,7 @@ export function openStatusAsks(everything: readonly Task[]): HisAnswer[] {
 /**
  * Whether the words of a new ask can be read against the open ask `a` by its words at all: never a
  * card known only by its title, and never a question of fewer than SAME_ASK_MIN_WORDS content words
- * ("Proceed?" on two teams' cards is two decisions). Those are the model's to judge. Pure.
+ * ("Proceed?" on two teams' cards is two decisions). Pure.
  */
 export function openWordsCount(text: string, a: Pick<HisAnswer, 'byTitle'>): boolean {
   return !a.byTitle && askWords(text).length >= SAME_ASK_MIN_WORDS;

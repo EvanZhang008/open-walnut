@@ -1,12 +1,13 @@
 /**
  * Every task that was told what he picked on another task's card hears when another pick stands there: a change, one
  * put back, one taken back before it went, once each (src/core/sessions/pick-follow.ts). One case for each
- * way a task is told of a pick: its own pointer to the card, the standing pass, a fold under a teammate, and the
+ * way a task is told of a pick: its own pointer to the card, the mark of a place it follows, a fold under a teammate, and the
  * refusal of an ask he answered already. Both thread stores, a temp home, no session runs, invented garden data.
  */
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import fsp from 'node:fs/promises'
 import { createMockConstants } from '../../helpers/mock-constants.js'
+import { followPlaceOf } from '../../helpers/standing-mark.js'
 
 vi.mock('../../../src/constants.js', () => createMockConstants('walnut-changed-pick-told'))
 const sent: Array<{ sid: string; text: string }> = []
@@ -21,7 +22,7 @@ vi.mock('../../../src/core/session-message-queue.js', async (orig) => ({
 }))
 
 import { WALNUT_HOME } from '../../../src/constants.js'
-import { __resetAskRepeat, asksOnceOn, openAsksNow, refuseRepeat } from '../../../src/core/ask-repeat.js'
+import { __resetAskRepeat, asksOnceOn, refuseRepeat } from '../../../src/core/ask-repeat.js'
 import { updateConfig } from '../../../src/core/config-manager.js'
 import { moveThreadTo } from '../../../src/core/org/thread-follow.js'
 import { holdReplyWakesForTest, replyOnThread } from '../../../src/core/org/thread-reply.js'
@@ -36,7 +37,7 @@ import { createSessionRecord, updateSessionRecord } from '../../../src/core/sess
 import { tellFoldAnswered } from '../../../src/core/sessions/ask-answer.js'
 import { runCardAnswers, tellCardAnswered, tellCardFollowers } from '../../../src/core/sessions/card-answered.js'
 import { followsAnswerOf, oweAnswer } from '../../../src/core/sessions/pick-follow.js'
-import { __resetStandingAsks, followed, runStandingEnded, standingTellOn } from '../../../src/core/sessions/standing-asks.js'
+import { runStandingEnded } from '../../../src/core/sessions/standing-asks.js'
 import { addTask, getTask, listTasks, updateTaskRaw } from '../../../src/core/task-manager.js'
 
 const ASK = 'Patch the shed roof this week, or replace the whole sheet?', ASK_ID = 'ask-roof0001'
@@ -64,9 +65,9 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     closeThreadsDb()
     _resetThreadsBackendForTesting(db)
     holdReplyWakesForTest()
-    __resetStandingAsks(); __resetAskRepeat()
-    await updateConfig({ experimental: { asks_once_across_org: true, asks_standing_tell: true, ask_threads: true, threads_pop_up: true } } as never)
-    await vi.waitFor(async () => expect(await asksOnceOn() && await standingTellOn()).toBe(true), { timeout: 5000 })
+    __resetAskRepeat()
+    await updateConfig({ experimental: { asks_once_across_org: true, ask_threads: true, threads_pop_up: true } } as never)
+    await vi.waitFor(async () => expect(await asksOnceOn()).toBe(true), { timeout: 5000 })
     roof = await taskWithSession('Shed roof')
     other = await taskWithSession('Rain barrels')
     clock = Date.now()
@@ -89,7 +90,7 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     await replyOnThread({ viewer: roof.id, node: roof.id, threadId: CARD, text, by: 'human', at: new Date(clock).toISOString(), ...(to ? { re: to.re, reReplies: to.replies } : { askId: ASK_ID }) } as never)
   }
   const told = () => sent.filter((m) => m.sid === other.sid).map((m) => m.text)
-  const open = async () => (await openAsksNow())!.open.find((a) => a.threadId === CARD && a.node === roof.id)!
+  const follow = () => followPlaceOf(other.id, roof.id, CARD)
 
   /** Each way a task hears of his pick on that card: `before` it, and what tells it after. */
   const ways: Record<string, { before?: () => Promise<void>; tell: () => Promise<unknown> }> = {
@@ -97,8 +98,8 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
       before: async () => { await updateTaskRaw(other.id, { status_report: { state: 'needs', ask: 'The barrels wait for the roof.', at: ago(20), decision_owner: { taskId: roof.id, thread: CARD, decisionId: ASK_ID, askKey: askKey(ASK), at: ago(20) } } } as never, { source: 'test' }) },
       tell: async () => expect(await tellCardAnswered(other.id)).toBe(true),
     },
-    'the standing pass': {
-      before: async () => { await followed(other.id, await open()) },
+    'the mark of a place it follows': {
+      before: async () => { await follow() },
       tell: async () => expect(await runStandingEnded(Date.now() + 5000)).toEqual([other.id]),
     },
     'a fold under a teammate': {
@@ -151,7 +152,7 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
 
   it.each([['a mark', true], ['a mark', false], ['its pointer', true]] as const)('told by %s that names no decision id: his pick on another question of the card is no change (that one has an id: %s)', async (by, withId) => {
     if (by === 'a mark') {
-      await followed(other.id, await open())
+      await follow()
       await updateTaskRaw(other.id, (cur) => ({ standing_asks: cur.standing_asks!.map(({ decision: _d, ...m }) => m) }), { source: 'test' })
     } else await updateTaskRaw(other.id, { status_report: { state: 'needs', ask: 'The barrels wait for the roof.', at: ago(20), decision_owner: { taskId: roof.id, thread: CARD, askKey: askKey(ASK), at: ago(20) } } } as never, { source: 'test' })
     // The first question has no id of its own either.
@@ -196,7 +197,7 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
   const onlyPickBack = (id: string) => store.writeThreadsFor(roof.id, (cur) => ({ out: undefined, file: cur }), { last: (_read, made) => ({ ...made, threads: made.threads.map((t) => decisionBack({ ...t, messages: t.messages.map((m) => (m.id === id ? { ...m, delivery: { state: 'dropped' as const, at: new Date().toISOString(), withdrawn: true as const } } : m)) })!) }) })
 
   it('his only pick taken back before it went: told that none stands, then the one he makes', async () => {
-    await followed(other.id, await open())
+    await follow()
     await press('Replace the sheet')
     await runStandingEnded(Date.now() + 5000)
     const id = (await card()).messages.at(-1)!.id
@@ -266,7 +267,7 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
   })
 
   it('the card moved to the very task that was told: his pick reaches it as his reply there, not as a note too', async () => {
-    await followed(other.id, await open())
+    await follow()
     await press('Replace the sheet')
     await runStandingEnded(Date.now() + 5000)
     await moveThreadTo({ from: await getTask(roof.id), threadId: CARD, to: other.id, by: 'agent' as never, why: 'its work moved' })
@@ -280,7 +281,7 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
   })
 
   it('many looks at once tell a change once', async () => {
-    await followed(other.id, await open())
+    await follow()
     await press('Replace the sheet')
     await runStandingEnded(Date.now() + 5000)
     await press('Patch it')
@@ -316,7 +317,7 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
   })
 
   it('changed and put back while its session took no message: it hears nothing, for what it was told stands', async () => {
-    await followed(other.id, await open())
+    await follow()
     await press('Replace the sheet')
     await runStandingEnded(Date.now() + 5000)
     await press('Patch it'); await press('Replace the sheet')
@@ -326,7 +327,7 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
 
   for (const team of [false, true]) {
     it(`the card lists a private task by then, and the task that was told is of ${team ? 'the same project: told the words' : 'another project: told that another pick stands and where to read it, never the words'}`, async () => {
-      await followed(other.id, await open())
+      await follow()
       await press('Replace the sheet')
       await runStandingEnded(Date.now() + 5000)
       const listed = await taskWithSession('Surprise bed')
@@ -343,7 +344,7 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
   }
 
   it('the card moved to another task since: the change he makes there is told', async () => {
-    await followed(other.id, await open())
+    await follow()
     await press('Replace the sheet')
     await runStandingEnded(Date.now() + 5000)
     const to = await taskWithSession('Tool shed')
@@ -360,7 +361,7 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
   })
 
   it('a pick changed before the task was told of any: it hears the pick of now', async () => {
-    await followed(other.id, await open())
+    await follow()
     await press('Replace the sheet'); await press('Patch it')
     await runStandingEnded(Date.now() + 5000)
     expect(told()).toHaveLength(1)
@@ -370,7 +371,7 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
   })
 
   it('the mark of the first pick says the one of now, and words of his that change no pick go to no task told that way', async () => {
-    await followed(other.id, await open())
+    await follow()
     await press('Replace the sheet')
     await runStandingEnded(Date.now() + 5000)
     await press('Patch it')

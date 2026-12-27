@@ -10,7 +10,7 @@
  * The end is read from what the card, its task and the record it left SHOW, never from who wrote it:
  * a new way to close, merge or move a card ends it here too (tests/core/sessions/card-end.test.ts).
  */
-import { privacyAllows, type OpenNow } from '../ask-repeat.js';
+import { privacyAllows, type Projects } from '../ask-repeat.js';
 import { withoutCredentials } from '../credential-text.js';
 import { isInboxProject, sameProject } from '../inbox-project.js';
 import { asksHim } from '../org/ask-alike.js';
@@ -84,7 +84,7 @@ export const cardName = (card: Pick<OrgThread, 'id' | 'title'>, node: string, al
 export const cardFor = (card: Pick<OrgThread, 'id' | 'title'>, node: string, all: readonly Task[], told: boolean): string =>
   (told ? cardName(card, node, all) : `card ${card.id} of the task ${node}`);
 
-/** He replied there since the task pointed at it, or was told (`ref.at`), to none of what it waits on: the card asked in other words, and no pass read whether that was its decision (2026-12-25, a review: such a task was told that he wrote nothing to it). `apart`: read, and another decision. */
+/** He replied there since the task pointed at it, or was told (`ref.at`), to none of what it waits on: the card asked in other words, and nobody read whether that was its decision (2026-12-25, a review: such a task was told that he wrote nothing to it). `apart`: read, and another decision. */
 export function repliedUnread(card: OrgThread, ref: DecisionPointer, apart: DecisionPointer['apart']): boolean {
   const its = hisRepliesSince(card, ref);
   return apart !== 'other' && card.messages.some((m) => repliesToDecision(card, m) && m.at > (ref.at ?? '') && !m.repick && !its.includes(m));
@@ -153,7 +153,7 @@ function asLeft(now: OrgThread | undefined, threadId: string, left: OrgThread | 
  * (router/same-area.ts): so only where the holder and every task the card lists are known and of the
  * reader's area. Any other task may where privacyAllows does. Pure.
  */
-export function mayBeToldIn(task: Task, node: string, tasks: readonly string[] | null | undefined, now: Pick<OpenNow, 'byId' | 'projects'>): boolean {
+export function mayBeToldIn(task: Task, node: string, tasks: readonly string[] | null | undefined, now: { byId: ReadonlyMap<string, Task>; projects: Projects }): boolean {
   if (tasks === null) return false;
   const [own, holder] = [now.byId.get(task.id), now.byId.get(node)];
   const oneArea = (t: Task | undefined): boolean => !!own && !!t && sameTaskArea(own, t);
@@ -225,13 +225,13 @@ export async function pointerEndLine(task: Task | null | undefined): Promise<str
   const ref = task?.status_report?.state === 'needs' ? task.status_report.decision_owner : undefined;
   if (task && ref?.letter && !ref.told_at) return (await import('./letter-answered.js')).letterEndLine(task, ref, await (await import('../task-manager.js')).taskStoreSnapshot());
   if (!task || !ref || ref.told_at) return '';
-  // Behind the task's ask as it is now, on no card or another (decision-owner.ts): nothing of its own is before him.
+  // Folded under another task's ask: nothing of its own is before him.
   if (task.user_status?.sameAsk && !task.user_status.sameAsk.answered) return '';
   if (!ref.standing && (!ref.thread || ref.apart)) {
     if (task.user_status?.state !== 'needs') return '';
     const all = await (await import('../task-manager.js')).taskStoreSnapshot();
     const owner = all.find((t) => t.id === ref.taskId);
-    return (await import('./owner-reask.js')).ownerEndLine(ref, owner, await mayBeTold(task, ref.taskId, [], all));
+    return (await import('./owner-answered.js')).ownerEndLine(ref, owner, await mayBeTold(task, ref.taskId, [], all));
   }
   if (!ref.thread) return '';
   const [{ taskStoreSnapshot }, { readThreads }, { goneOn }] = await Promise.all([import('../task-manager.js'), import('../org/threads-store.js'), import('../org/card-pointer.js')]);

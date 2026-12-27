@@ -22,7 +22,7 @@ const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
 const SHOTS = process.env.SAID_ONCE_SHOTS ?? 'test-results/decision-said-once'
 /** Threads as the user has them: these on, those off. */
 const ON = [
-  'ask_threads', 'asks_once_across_org', 'asks_same_by_meaning', 'asks_standing_tell', 'letters_as_threads', 'reply_language_gate', 'reply_thread_line',
+  'ask_threads', 'asks_once_across_org', 'letters_as_threads', 'reply_language_gate', 'reply_thread_line',
   'reply_turn_threads', 'task_threads', 'thread_id_links', 'threads', 'threads_ack_clear', 'threads_ack_every_card', 'threads_ack_stays',
   'threads_answer_before_ask', 'threads_apart_own_card', 'threads_benchmark', 'threads_box_input', 'threads_branch_keeps_parent',
   'threads_card_boxes', 'threads_card_check', 'threads_card_stream', 'threads_cards_tree',

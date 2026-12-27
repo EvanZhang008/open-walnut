@@ -83,17 +83,13 @@ describe('every door that asks him a decision reads what he answered', () => {
   it('the lookup runs the privacy rule on its inputs before any text is built', () => {
     const src = code('src/core/ask-repeat.ts')
     // The one read of the answers filters them (answersFor: privacyAllows, which tells a writer under the private mark nothing of another's).
-    const lookup = src.slice(src.indexOf('async function lookup('), src.indexOf('export function meaningCandidates('))
+    const lookup = src.slice(src.indexOf('async function lookup('), src.indexOf('export async function refuseRepeat('))
     expect(lookup).toMatch(/answersFor\(writer, found\.filter\([^\n]*\), byId, projects, opts\.reader\)/)
     expect(src.slice(src.indexOf('export function answersFor('), src.indexOf('export function repeatLine('))).toMatch(/privacyAllows\(writer, a, byId, projects\)/)
     expect(src.slice(src.indexOf('export function privacyAllows('), src.indexOf('export function answersFor('))).toMatch(/\{\s*if \(keptFromProviders\(writer, projects\)\) return false;/)
-    // The model never judges one of the writer's own.
-    expect(src).toMatch(/async function repeatByMeaning\([^\n]*\n\s*const read = \{ \.\.\.all, answers: all\.answers\.filter\(\(a\) => !a\.own\) \};/)
-    // Every reader of answers (the word levels, the model's list, the line) reads the filtered ones only.
+    // Every reader of answers (the levels, the line) reads the filtered ones only.
     expect(src.match(/\banswersOn\(/g)?.length, 'answersOn is called by the lookup only').toBe(2)
     expect(src, 'the word levels read the filtered answers, less the open ones the writer asked first').toMatch(/const answers = read\.answers\.filter\([^\n]*\n(?:[^\n]*\n){0,3}[^\n]*repeatIn\(a, answers, /)
-    expect(src).toMatch(/repeatByMeaning\(\{ \.\.\.read, answers \}/)
-    expect(src).toMatch(/meaningCandidates\(asks, read\.answers/)
   })
 
   it('the turn-end store asks once more before it stores the answer, and only it does', () => {

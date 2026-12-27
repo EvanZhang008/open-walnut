@@ -10,7 +10,7 @@
 import { describe, it, expect } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
-import { askedOnThrough, cardNow, filedInstead, pointerNow, pointsAtCard, type DecisionPointer } from '../../src/core/org/card-pointer.js'
+import { askedOnThrough, cardNow, pointerNow, pointsAtCard, type DecisionPointer } from '../../src/core/org/card-pointer.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
 
 const ROOT = path.resolve(__dirname, '../..')
@@ -24,8 +24,6 @@ const NO_READING: Record<string, string> = {
     'the place an ended question of the report keeps, against his answer that ended it, changed or taken back: no stored pointer',
   "src/core/sessions/report-set.ts: if (!r || !held || (held.thread ?? held.letter) !== place || (undo ? held.told_at !== toldAt : !!held.told_at)) return null;":
     'the stored pointer found again under the lock, to mark that very one as told',
-  "src/core/decision-owner.ts: if (d.open && !out.some((a) => a.card === d.thread || (!!d.id && a.decision?.id === d.id))) out.push(threadAsk(owner, d));":
-    'two readings of one list of the owner, no stored pointer',
   "src/core/org/thread-report-ask.ts: const before = (await store.readThreads(taskId)).threads.find((t) => t.id === card.thread);":
     'the card a line of the reply names, no stored pointer',
 }
@@ -138,32 +136,5 @@ describe('the card a stored id names now', () => {
     expect(pointerNow(ref(), [row('th-0000000c')])).toEqual(ref())
     expect(pointerNow(ref(), [row('th-0000000a')])).toEqual(ref())
     expect(pointsAtCard(undefined, 'gardener', 'th-0000000a', [])).toBe(false)
-  })
-})
-
-describe('the cards that may be one filed again', () => {
-  const old = row('th-0000000a', { closed: { how: 'dropped', at: at(30), by: 'agent' }, state: 'answered' } as never)
-  const others = [row('th-000000b1', { needsAt: at(25) }), row('th-000000b2', { needsAt: at(40) }), row('th-000000b3', { needsAt: at(5) }), row('th-000000b4', { needsAt: at(200) }), row('th-000000b5', { needsAt: at(35), state: 'answered' })]
-
-  it('those put before him as it ended or soon after, the newest first', () => {
-    expect(filedInstead([old, ...others], old).map((t) => t.id)).toEqual(['th-000000b2', 'th-000000b1'])
-  })
-
-  it('its end is when it stopped waiting on him, not a later close or touch', () => {
-    const ids = (over: Partial<OrgThread>) => filedInstead([...others], { ...old, ...over } as OrgThread).map((t) => t.id)
-    const later = { closed: { how: 'dropped', at: at(200), by: 'agent' }, updatedAt: at(200) } as Partial<OrgThread>
-    const his30 = { id: 'tm-00000030', at: at(30), text: 'Go ahead', via: 'chat', answers: { ask_id: 'ask-permit01' } }
-    for (const over of [{ replyAt: at(30) }, { lineState: at(30), replyAt: at(190) }, { messages: [his30], replyAt: at(190) }] as Array<Partial<OrgThread>>) {
-      expect(ids({ ...later, ...over }), JSON.stringify(over)).toEqual(['th-000000b2', 'th-000000b1'])
-      expect(ids({ ...later, closed: undefined, ...over }), JSON.stringify(over)).toEqual(['th-000000b2', 'th-000000b1'])
-    }
-    // Closed while it asked him: the close is the end, whatever was written on it before.
-    expect(ids({ ...later, state: 'needs', replyAt: at(30) })).toEqual(['th-000000b4'])
-  })
-
-  it('none while it asks him, while its task has his words, or once it moved or was merged', () => {
-    for (const over of [{ closed: undefined, state: 'needs' }, { closed: undefined, state: 'working' }, { closed: undefined, state: 'new' }, { movedTo: { task: 'x' } }, { mergedInto: { id: 'th-000000b1' } }]) {
-      expect(filedInstead([old, ...others], { ...old, ...over } as OrgThread), JSON.stringify(over)).toEqual([])
-    }
   })
 })

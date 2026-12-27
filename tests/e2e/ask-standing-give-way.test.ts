@@ -2,16 +2,16 @@
  * A task told to leave its decision to another team's place can really give way
  * (src/core/decision-owner.ts, src/core/sessions/standing-pointer.ts, standing-asks.ts).
  *
- * A replay of 2026-12-23 on invented garden data: the pass told a task to leave its decision to a task
- * of another team. It ended its turn saying FOR_USER_ASK_SAME with that task's id, which was refused
+ * A replay of 2026-12-23 on invented garden data: a task was told to leave its decision to a task of
+ * another team. It ended its turn saying FOR_USER_ASK_SAME with that task's id, which was refused
  * as outside its team, so its ask stayed on him beside the other one.
  *
  *   Orchard lead -> keeper tasks: each asks on a card of its own (one asks in its status)
- *   Allotment lead -> follower tasks: each asks the same in its status, and is told by the pass
+ *   Allotment lead -> follower tasks: each asks the same in its status, and follows that place
  *
- * What's real: server, task store, threads store, the routes, the switches, both passes, the status
- * sync, the turn-end answer's store. Mocked: constants, the Claude CLI (no session runs), the send into
- * a session (kept, to count the notes). No fast model: the asks repeat by their words.
+ * What's real: server, task store, threads store, the routes, the switches, the pass, the status
+ * sync, the turn-end answer's store. Seeded: the mark (tests/helpers/standing-mark.ts). Mocked: constants,
+ * the Claude CLI (no session runs), the send into a session (kept, to count the notes).
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
 import fs from 'node:fs/promises'
@@ -41,13 +41,14 @@ import { createSessionRecord, updateSessionRecord } from '../../src/core/session
 import { readThreads, writeThreadsFor } from '../../src/core/org/threads-store.js'
 import { replyOnThread } from '../../src/core/org/thread-reply.js'
 import { mergeThreads, moveThreadIn, moveThreadOut, type OrgThread } from '../../src/core/org/threads-model.js'
-import { asksOnceOn, openAsksNow } from '../../src/core/ask-repeat.js'
+import { asksOnceOn } from '../../src/core/ask-repeat.js'
 import { askKey } from '../../src/core/same-ask.js'
 import { threadsPopUpNow } from '../../src/core/org/thread-popup.js'
 import { readStatusReport } from '../../src/core/session-hooks/builtins.js'
 import { applyStatusAnswer } from '../../src/core/sessions/status-question.js'
-import { __resetStandingAsks, followed, runStandingAsks, runStandingEnded, standingTellOn } from '../../src/core/sessions/standing-asks.js'
+import { runStandingEnded } from '../../src/core/sessions/standing-asks.js'
 import { runCardAnswers } from '../../src/core/sessions/card-answered.js'
+import { followPlaceOf } from '../helpers/standing-mark.js'
 import { recheckDue } from '../../src/core/sessions/needs-recheck.js'
 import { settleUserStatusSync, syncUserStatuses } from '../../src/core/user-status-sync.js'
 
@@ -119,21 +120,18 @@ async function settle(): Promise<void> {
 const sentTo = (t: Worker) => sent.filter((m) => m.sid === t.sid).map((m) => m.text)
 /** Every clock that could wake a task about its decision, once. */
 async function clocks(): Promise<void> {
-  await runStandingAsks()
   await runStandingEnded()
   await runCardAnswers()
   await settle()
 }
 
-/** A keeper of the Orchard asking `ask` on a card, and a follower of the Allotment the pass told to leave it there. */
+/** A keeper of the Orchard asking `ask` on a card, and a follower of the Allotment that was told to leave it there. */
 async function told(cardId: string, ask: string, title: string): Promise<{ keeper: Worker; follower: Worker }> {
   const keeper = await worker(`${title} keeper`, 'Orchard', orchardLead)
   await putCard(keeper.id, card(keeper.id, cardId, ask))
   const follower = await worker(`${title} follower`, 'Allotment', allotmentLead)
   await turnEnd(follower, ask)
-  __resetStandingAsks()
-  expect(await runStandingAsks()).toEqual([follower.id])
-  expect((await getTask(follower.id)).standing_asks?.[0]).toMatchObject({ node: keeper.id, threadId: cardId })
+  await followPlaceOf(follower.id, keeper.id, cardId, `${follower.id}:status`)
   sent.length = 0
   return { keeper, follower }
 }
@@ -147,7 +145,6 @@ async function gaveWay(follower: Worker, keeper: Worker): Promise<void> {
   expect(t.phase).toBe('NEED_ACTION')
   expect(t.wait_until).toBeUndefined()
   expect(recheckDue(t, { nowMs: Date.now() + 30 * 24 * 60 * 60_000 })).toBe(false)
-  expect((await openAsksNow())!.open.filter((a) => a.node === follower.id)).toEqual([])
   expect((await readThreads(follower.id)).threads.filter((c) => c.state === 'needs' && !c.closed)).toEqual([])
 }
 async function stillAsks(follower: Worker, ask: string): Promise<void> {
@@ -165,8 +162,8 @@ beforeAll(async () => {
   orchardLead = (await addTask({ title: 'Orchard lead', project: 'Orchard' })).task.id
   allotmentLead = (await addTask({ title: 'Allotment lead', project: 'Allotment' })).task.id
   for (const id of [orchardLead, allotmentLead]) await updateTaskRaw(id, { threads_on: true, phase: 'IN_PROGRESS' } as never, { source: 'test' })
-  await setSwitches({ ask_threads: true, threads_pop_up: true, asks_once_across_org: true, asks_standing_tell: true })
-  await vi.waitFor(async () => expect(threadsPopUpNow() && await asksOnceOn() && await standingTellOn()).toBe(true), { timeout: 5000 })
+  await setSwitches({ ask_threads: true, threads_pop_up: true, asks_once_across_org: true })
+  await vi.waitFor(async () => expect(threadsPopUpNow() && await asksOnceOn()).toBe(true), { timeout: 5000 })
 }, 120_000)
 
 afterAll(async () => {
@@ -174,7 +171,7 @@ afterAll(async () => {
   await fs.rm(WALNUT_HOME, { recursive: true, force: true }).catch(() => {})
 })
 
-describe('the pass told it, and it says the same at its turn end', () => {
+describe('it was told so, and it says the same at its turn end', () => {
   const ASK = 'Sow the broad beans in the south beds this week, or wait for March?'
   let keeper: Worker
   let follower: Worker
@@ -185,7 +182,6 @@ describe('the pass told it, and it says the same at its turn end', () => {
     await turnEnd(follower, ASK, keeper.id)
     await gaveWay(follower, keeper)
     expect((await getTask(follower.id)).status_report?.decision_owner).toMatchObject({ taskId: keeper.id, standing: expect.any(String) })
-    expect((await openAsksNow())!.open.filter((a) => a.node === keeper.id)).toHaveLength(1)
   })
 
   it('the keeper is snoozed: it stays given way, and nothing is sent', async () => {
@@ -236,8 +232,7 @@ describe('the keeper asks in its status, not on a card', () => {
     await turnEnd(keeper, ASK)
     const follower = await worker('Stone steps follower', 'Allotment', allotmentLead)
     await turnEnd(follower, ASK)
-    __resetStandingAsks()
-    expect(await runStandingAsks()).toEqual([follower.id])
+    await followPlaceOf(follower.id, keeper.id, '', `${follower.id}:status`)
     sent.length = 0
     await turnEnd(follower, ASK, keeper.id)
     await gaveWay(follower, keeper)
@@ -275,8 +270,7 @@ describe('the doors that name the place', () => {
     await updateSessionRecord(follower.sid, { turnEnds: { prev: ago(9), last: new Date().toISOString() } } as never)
     const keeper = await worker('Pond pump keeper', 'Orchard', orchardLead)
     await putCard(keeper.id, card(keeper.id, 'th-90ad0001', ASK))
-    __resetStandingAsks()
-    expect(await runStandingAsks()).toEqual([follower.id])
+    await followPlaceOf(follower.id, keeper.id, 'th-90ad0001', `${follower.id}:status`)
     await turnEnd(follower, ASK, keeper.id)
     await gaveWay(follower, keeper)
   })
@@ -291,8 +285,7 @@ describe('the doors that name the place', () => {
     const r = await report(mate, 'The ladder job cannot start until you have said how.', { same_as: follower.id })
     expect(r.status, r.text).toBe(200)
     await settle()
-    __resetStandingAsks()
-    expect(await runStandingAsks()).toEqual([follower.id])
+    await followPlaceOf(follower.id, keeper.id, 'th-c4e70001', `${follower.id}:status`)
     await turnEnd(follower, ASK, keeper.id)
     await gaveWay(follower, keeper)
     expect((await getTask(mate.id)).user_status).toMatchObject({ state: 'waiting', sameAsk: { id: follower.id } })
@@ -300,7 +293,7 @@ describe('the doors that name the place', () => {
 })
 
 describe('nothing is hidden on a guess', () => {
-  it('a task of another team with no mark of the pass: the ask stays, and the door refuses it', async () => {
+  it('a task of another team with no mark: the ask stays, and the door refuses it', async () => {
     const ASK = 'Lime the north field this autumn, or test the soil first?'
     const other = await worker('Lime keeper', 'Orchard', orchardLead)
     await putCard(other.id, card(other.id, 'th-11e00001', 'Shall the hen house be moved to the far paddock?'))
@@ -344,35 +337,20 @@ describe('nothing is hidden on a guess', () => {
     expect((await getTask(follower.id)).user_status).toMatchObject({ state: 'needs', ask: ASK })
   })
 
-  it('one that gave way and his switch for one decision once is off: no end is ever told, so its ask is on him again', async () => {
+  it('the switch for one decision once is off: the place it named holds all the same, and its end is told', async () => {
     const ASK = 'Rake the leaves off the lawn now, or leave them for the hedgehogs?'
     const { keeper, follower } = await told('th-1eaf0001', ASK, 'Leaf raking')
     await turnEnd(follower, ASK, keeper.id)
+    await setSwitches({ asks_once_across_org: false })
+    await vi.waitFor(async () => expect(await asksOnceOn()).toBe(false), { timeout: 5000 })
+    await settle()
     await gaveWay(follower, keeper)
-    for (const flag of ['asks_once_across_org', 'asks_standing_tell']) {
-      await setSwitches({ [flag]: false })
-      await vi.waitFor(async () => {
-        await settle()
-        expect((await getTask(follower.id)).user_status, flag).toMatchObject({ state: 'needs', ask: ASK })
-      }, { timeout: 20_000 })
-      await setSwitches({ [flag]: true })
-      await vi.waitFor(async () => {
-        await settle()
-        await gaveWay(follower, keeper)
-      }, { timeout: 20_000 })
-      await vi.waitFor(async () => expect(await asksOnceOn() && await standingTellOn()).toBe(true), { timeout: 5000 })
-    }
-  })
-
-  it('telling off: nobody would wake it, so the ask stays', async () => {
-    const ASK = 'Paint the beehives white again, or oil the bare wood?'
-    const { keeper, follower } = await told('th-bee50001', ASK, 'Beehives')
-    await setSwitches({ asks_standing_tell: false })
-    await vi.waitFor(async () => expect(await standingTellOn()).toBe(false), { timeout: 5000 })
-    await turnEnd(follower, ASK, keeper.id)
-    await stillAsks(follower, ASK)
-    await setSwitches({ asks_standing_tell: true })
-    await vi.waitFor(async () => expect(await standingTellOn()).toBe(true), { timeout: 5000 })
+    await changeCard(keeper.id, 'th-1eaf0001', { state: 'answered', options: undefined, closed: { at: new Date().toISOString(), by: 'agent' } } as never)
+    await clocks()
+    expect(sentTo(follower)).toHaveLength(1)
+    expect((await getTask(follower.id)).user_status).toMatchObject({ state: 'needs', ask: ASK })
+    await setSwitches({ asks_once_across_org: true })
+    await vi.waitFor(async () => expect(await asksOnceOn()).toBe(true), { timeout: 5000 })
   })
 })
 
@@ -519,7 +497,6 @@ describe('the keeper\'s card only points back at the follower\'s own ask', () =>
     await pointBack(keeper, 'th-a5c00001', follower)
     await turnEnd(follower, ASK, keeper.id)
     await stillAsks(follower, ASK)
-    expect((await openAsksNow())!.open.filter((a) => a.node === follower.id)).toHaveLength(1)
   })
 
   it('one that had given way gets its ask back, with one note', async () => {
@@ -530,16 +507,15 @@ describe('the keeper\'s card only points back at the follower\'s own ask', () =>
     expect(sentTo(follower)).toHaveLength(1)
     expect(sentTo(follower)[0]).toContain('no longer waits on him there')
     expect((await getTask(follower.id)).user_status).toMatchObject({ state: 'needs', ask: ASK })
-    expect((await openAsksNow())!.open.filter((a) => a.node === follower.id)).toHaveLength(1)
   })
 })
 
-describe('it points at a card of its own team that the write check also had it follow', () => {
+describe('it points at a card of its own team that it also follows by a mark', () => {
   it('one answer, one note: the card pointer\'s', async () => {
     const ASK = 'Cut the yew back hard this winter, or only trim the sides?'
     const follower = await worker('Yew steps follower', 'Orchard', orchardLead)
     await putCard(orchardLead, card(orchardLead, 'th-0e110001', ASK))
-    await followed(follower.id, (await openAsksNow())!.open.find((a) => a.threadId === 'th-0e110001')!)
+    await followPlaceOf(follower.id, orchardLead, 'th-0e110001')
     const r = await report(follower, 'The yew steps cannot start until you have said how.', { same_as: 'th-0e110001' })
     expect(r.status, r.text).toBe(200)
     await settle()

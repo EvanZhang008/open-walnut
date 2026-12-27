@@ -6,7 +6,7 @@
  * tests/e2e/ask-repeat-answered.test.ts. Invented garden data.
  */
 import { describe, expect, it } from 'vitest'
-import { answersFor, answersOn, meaningCandidates, privacyAllows, repeatIn, repeatLevel, repeatLine, type HisAnswer } from '../../src/core/ask-repeat.js'
+import { answersFor, answersOn, privacyAllows, repeatIn, repeatLevel, repeatLine, type HisAnswer } from '../../src/core/ask-repeat.js'
 import { askedFirst, openOn, openStatusAsks, openWordsCount } from '../../src/core/ask-open.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
 import type { Task } from '../../src/core/types.js'
@@ -182,15 +182,12 @@ describe('a decision waiting on him now in another team', () => {
     expect(openOn('node-a', [waiting()])).toEqual([{ node: 'node-a', threadId: 'th-a1b2c3', title: 'Tomato beds watering', ask: ASK, decision: 'open', certain: false, chose: '', open: true, at: ago(3), tasks: ['node-a'] }])
     // The question is the card's summary when it has no ask of its own, else its title.
     expect(openOn('node-a', [waiting({ ask: undefined, reply: 'Decision: water the beds tonight?' })])[0]?.ask).toBe('water the beds tonight?')
-    // Known by its title only: marked, so only the model reads it.
+    // Known by its title only: marked, so its words are never read.
     expect(openOn('node-a', [waiting({ ask: undefined, reply: undefined })])[0]).toMatchObject({ ask: 'Tomato beds watering', byTitle: true })
     // A card he snoozed still holds its decision: he put it off, he is not asked it again elsewhere.
     // Since it began to ask, else since it was made: a later change of the card never makes it the later asker.
     expect(openOn('node-a', [waiting({ needsAt: undefined, createdAt: ago(9), updatedAt: ago(1) })])[0]?.at).toBe(ago(9))
     expect(openOn('node-a', [waiting({ snoozed: { until: new Date(NOW + 3600_000).toISOString(), at: ago(1) } } as Partial<OrgThread>)])).toHaveLength(1)
-    // Put aside now, it says so (ask-standing.ts sameTaskKeepers); a snooze that ran out says nothing.
-    const until = (ms: number) => openOn('node-a', [waiting({ snoozed: { until: new Date(Date.now() + ms).toISOString(), at: new Date(Date.now() - 60_000).toISOString() } } as Partial<OrgThread>)])[0]?.snoozed
-    expect([until(3600_000), until(-1000)]).toEqual([true, undefined])
   })
 
   it.each([
@@ -219,7 +216,6 @@ describe('a decision waiting on him now in another team', () => {
     expect(repeatIn({ text: ASK }, [open], NOW)?.answer.open).toBe(true)
     // One he answered comes before one still waiting, at the same level.
     expect(repeatIn({ text: ASK }, [open, answer({ threadId: 'th-000009', at: ago(40) })], NOW)?.answer.threadId).toBe('th-000009')
-    expect(meaningCandidates([{ text: ASK }], [open], 8, NOW)).toHaveLength(1)
     expect(repeatIn({ text: ASK }, [{ ...open, at: ago(15 * 24) }], NOW)).toBeNull()
   })
 
@@ -260,30 +256,6 @@ describe('a decision waiting on him now in another team', () => {
     const status = repeatLine({ level: 'meaning', answer: answer({ open: true, chose: '', decision: 'open', certain: false, threadId: '', node: 'task-w' }) }, 'Watering')
     expect(status).toContain('The user is already asked what looks like this decision on the Needs you of Watering (task-w), since')
     expect(status).toContain('Read it first (task_get).')
-  })
-})
-
-describe('the answers the model reads for the meaning level', () => {
-  const pump = answer({ threadId: 'th-00000c', title: 'Greenhouse pump', ask: 'Restart the greenhouse pump now, or wait for the timer?', chose: 'Wait for the timer', at: ago(30) })
-  const beds = answer({ threadId: 'th-00000d', at: ago(2) })
-  const hedge = answer({ threadId: 'th-00000e', title: 'Hedge', ask: 'Trim the hedge on Monday?', chose: 'Yes', at: ago(1) })
-
-  it('the ones sharing the most words with the new ask first, then the newest, at most max; none shared, not listed', () => {
-    const asks = [{ text: 'Shall the pump in the greenhouse get a firmware update and a restart?' }]
-    const vents = answer({ threadId: 'th-00000a', title: 'Vents', ask: 'Open the greenhouse vents at noon?', chose: 'Yes', at: ago(1) })
-    const door = answer({ threadId: 'th-00000b', title: 'Door', ask: 'Paint the greenhouse door?', chose: 'Yes', at: ago(3) })
-    expect(meaningCandidates(asks, [beds, hedge, door, vents, pump], 8, NOW).map((a) => a.threadId)).toEqual(['th-00000c', 'th-00000a', 'th-00000b'])
-    expect(meaningCandidates(asks, [beds, hedge, door, vents, pump], 1, NOW).map((a) => a.threadId)).toEqual(['th-00000c'])
-    // Nothing he answered shares a word with the new ask: an empty list, so the model is not called.
-    expect(meaningCandidates(asks, [beds, hedge], 8, NOW)).toEqual([])
-  })
-
-  it('CJK words count by pairs; an answer older than 7 days is never listed', () => {
-    // "Restart the pump at a convenient time?" answered "wait for the update"; the new ask: "install the update and restart the pump?" (test data only).
-    const zh = answer({ threadId: 'th-00000f', title: '\u6c34\u6cf5', ask: '\u8981\u4e0d\u8981\u627e\u4e2a\u65b9\u4fbf\u7684\u65f6\u5019\u91cd\u542f\u6c34\u6cf5\uff1f', chose: '\u7b49\u66f4\u65b0\u81ea\u5df1\u91cd\u542f', at: ago(30) })
-    const asks = [{ text: '\u8981\u4e0d\u8981\u88c5\u66f4\u65b0\u5e76\u91cd\u542f\u6c34\u6cf5\uff1f' }]
-    expect(meaningCandidates(asks, [hedge, zh], 1, NOW).map((a) => a.threadId)).toEqual(['th-00000f'])
-    expect(meaningCandidates(asks, [{ ...zh, at: ago(7 * 24 + 1) }], 8, NOW)).toEqual([])
   })
 })
 

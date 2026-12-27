@@ -67,7 +67,7 @@ const READERS: Record<string, (t: OrgThread) => string | null | undefined> = {
   'a task that waits on the same decision': (t) => pointedAt(t)?.ask,
   'the key a new pointer keeps': (t) => (pointerTo(cardAsk(owner, t)).askKey === askKey(Q) ? Q : 'another'),
   'a decision that waits anywhere in the org': (t) => openOn(NODE, [t])[0]?.ask,
-  'a mark a standing pass follows': (t) => askedNowOf(t, t).now,
+  'a mark a standing pass follows': (t) => askedNowOf(t).now,
   'what holds a task\'s close': (t) => threadItemText(t),
   'a phone push': (t) => threadPushContent(t, owner).body,
   'thread_get': (t) => threadRead(t).ask as string,
@@ -87,8 +87,8 @@ describe('a card that keeps a decision under a later answer', () => {
   it('its choices, id, words and time go with it', () => {
     expect(waitingDecision(card())).toMatchObject({ id: 'ask-pump01', at: at(10), words: WORDS, kept: true, options: PICKS.map((label) => ({ label })) })
     expect(cardAsk(owner, card())).toMatchObject({ card: ID, since: at(10), decision: { id: 'ask-pump01' } })
-    expect(openOn(NODE, [card()])[0]).toMatchObject({ at: at(10), more: WORDS })
-    expect(askedNowOf(card(), card())).toMatchObject({ id: 'ask-pump01', more: WORDS })
+    expect(openOn(NODE, [card()])[0]).toMatchObject({ at: at(10) })
+    expect(askedNowOf(card())).toMatchObject({ id: 'ask-pump01', now: Q })
   })
 
   it('thread_get keeps the stored reply and state beside it', () => {

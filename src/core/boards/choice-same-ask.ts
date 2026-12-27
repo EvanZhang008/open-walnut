@@ -32,6 +32,6 @@ export async function refuseSameAskChoices(boardTaskId: string, before: string |
     const [title, ...options] = c.text.split('\n');
     // A choice's decision is the choice itself (ask-decision.ts statusDecision). Its question and choices go along as a card's do: what he answered is known by both.
     const id = `choice:${boardTaskId}/${c.id}`;
-    await refuseSameAsk(c.taskId, title, 'choice', input, options, { id, key: id, more: options.join('\n'), card: { ask: title, options } }, undefined, boardTaskId);
+    await refuseSameAsk(c.taskId, title, 'choice', input, options, { id, key: id, more: options.join('\n'), card: { ask: title, options } }, boardTaskId);
   }
 }

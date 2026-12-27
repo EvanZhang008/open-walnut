@@ -109,7 +109,7 @@ export function treeAsksOf(
 
 /**
  * The open sign-in letters that ask for the sign-in of `self`'s machine now, whoever sent them, as places
- * of the write check by meaning: he signs in once, whatever asks it. A letter stands under the task that
+ * he answers already (askedElsewhere): he signs in once, whatever asks it. A letter stands under the task that
  * sent it; one of no other task (Walnut's own, a script's) under the main agent, whose card shows it.
  */
 export async function signInAsksOf(self: Task, everything: readonly Task[]): Promise<TreeAsk[]> {
@@ -137,8 +137,7 @@ export async function signInAsksOf(self: Task, everything: readonly Task[]): Pro
  * Where the user already answers what an ask of `taskId` may ask again: the open letters of its tree and its machine's
  * sign-in, and, for an ask on its status line, the cards waiting on him on the Threads of the tasks above it. Never
  * the status line of another task: two tasks each told that the other one asks would both take their ask back, and he
- * would be asked by none. Only what the task may be told the words of (toldIn). The cards are read while the
- * experiment asks_same_by_meaning is on (treeThreadAsksOf).
+ * would be asked by none. Only what the task may be told the words of (toldIn).
  */
 export async function askedElsewhere(taskId: string, onStatus: boolean): Promise<TreeAsk[]> {
   const { taskStoreSnapshot } = await import('./task-manager.js');
@@ -150,7 +149,7 @@ export async function askedElsewhere(taskId: string, onStatus: boolean): Promise
   const own = new Set(open.flatMap((l) => (l.taskId === taskId ? [l.id] : [])));
   const signIns = (await signInAsksOf(self, everything)).filter((a) => !own.has(a.letterId!));
   const letters = treeAsksOf(taskId, everything, open, false).filter((a) => a.where === 'letter' && !own.has(a.letterId!) && !signIns.some((s) => s.letterId === a.letterId));
-  const cards = onStatus ? (await (await import('./same-ask-meaning.js')).treeThreadAsksOf(taskId, everything)).filter((a) => a.relation === 'ancestor') : [];
+  const cards = onStatus ? (await (await import('./tree-cards.js')).treeThreadAsksOf(taskId, everything)).filter((a) => a.relation === 'ancestor') : [];
   return [...signIns, ...letters, ...cards].filter(await toldIn(self, everything));
 }
 
@@ -266,7 +265,7 @@ export async function readOpenLetterTexts(letters: readonly OpenLetter[], sender
  * The tree's open asks, read from the store, and other teams' asks about the same matter as
  * `matterText` (with the task's own matter). The inbox only when there is something to compare.
  */
-async function readTree(taskId: string, forWrite: boolean, matterText?: string): Promise<{ self?: Task; asks: TreeAsk[]; everything: readonly Task[]; reports: MatterReport[]; letters?: OpenLetter[] }> {
+async function readTree(taskId: string, forWrite: boolean, matterText?: string): Promise<{ self?: Task; asks: TreeAsk[]; everything: readonly Task[]; reports: MatterReport[] }> {
   // The store's own rows, read only: every turn end's status question copied the whole board here (2026-12-15).
   const { taskStoreSnapshot } = await import('./task-manager.js');
   const everything = await taskStoreSnapshot();
@@ -279,14 +278,14 @@ async function readTree(taskId: string, forWrite: boolean, matterText?: string):
   if (!around.length && !keys.size) return { self, asks: [], everything, reports: [] };
   const letters = await readOpenLetters().catch(() => []);
   const asks = around.length ? treeAsksOf(taskId, everything, letters, forWrite) : [];
-  if (!keys.size) return { self, asks, everything, reports: [], letters };
+  if (!keys.size) return { self, asks, everything, reports: [] };
   const near = new Set([taskId, ...around.map((a) => a.task.id)]);
   const senders = new Set(letters.map((l) => l.taskId).filter((id): id is string => !!id && !near.has(id)));
   const texts = await readOpenLetterTexts(letters, senders).catch(() => []);
   const matter = matterAsksOf(taskId, keys, everything, texts, index.own);
   const asking = new Set(matter.map((a) => a.taskId));
   const reports = matterReportsOf(taskId, keys, everything, index.own).filter((r) => !asking.has(r.taskId));
-  return { self, asks: [...asks, ...matter], everything, reports, letters };
+  return { self, asks: [...asks, ...matter], everything, reports };
 }
 
 /**
@@ -328,16 +327,12 @@ export const toldTo = (readerId: string | undefined, everything: readonly Task[]
  */
 export async function refuseSameAsk(
   taskId: string | undefined, text: string | undefined, what: AskOutlet,
-  /** `supersedes`: the asks this one replaces (thread-supersede.ts); the meaning check never reads them. */
-  input?: { same_ask_reason?: unknown; sameAskReason?: unknown; supersedes?: unknown } | null,
+  input?: { same_ask_reason?: unknown; sameAskReason?: unknown } | null,
   /** The parts of the ask beside `text` (a letter's numbered items), checked against what was answered. */
   parts: readonly string[] = [],
   /** The decision the ask carries as it will be stored (a report: ask-decision.ts), so an answer to it
    *  holds or gives way as it does on the status (a new fact named since asks it again). */
   decision?: AnswerDecision | null,
-  /** The words the meaning check reads for the new ask when they are more than `text`, its parts and
-   *  the decision's detail (a card's title, question and summary). */
-  meaningWords?: string,
   /** The task that reads the refusal, when it is not `taskId`: a Board's own, for a choice about another task; the writer of a report or a card for another. */
   readerId = taskId,
 ): Promise<void> {
@@ -353,12 +348,6 @@ export async function refuseSameAsk(
     everything = tree.everything;
     hit = findSameAsk(text, tree.asks);
     reports = tree.reports;
-    // The words found nothing: the same decision in other words, judged once (same-ask-meaning.ts).
-    // Not the ask this task already shows, written again: it was judged when it was new, and an ask
-    // put up after it must not take it from the one that asked first.
-    if (!hit && !reason && !restatesStanding(everything.find((t) => t.id === taskId), text, decision)) {
-      hit = await sameDecisionByMeaning(taskId, meaningWords ?? matterText, everything, tree.letters ?? [], input?.supersedes);
-    }
   } catch (err) {
     log.task.debug('same-ask: tree unreadable, ask let through', { taskId, error: err instanceof Error ? err.message : String(err) });
     return;
@@ -370,7 +359,7 @@ export async function refuseSameAsk(
   const told = toldTo(readerId, everything);
   if (hit) {
     const named = await told(hit) ? hit : askByIds(hit);
-    log.task.info('same-ask: refused', { taskId, sameAsTaskId: hit.taskId, where: hit.where, what, byMeaning: !!hit.byMeaning });
+    log.task.info('same-ask: refused', { taskId, sameAsTaskId: hit.taskId, where: hit.where, what });
     throw new SameAskError(sameAskMessage(named, what), named);
   }
   const self = everything.find((t) => t.id === taskId);
@@ -413,7 +402,7 @@ export async function refuseSameAsk(
     throw new SameAskError(matterReportMessage(may ? report : { ...report, title: '', said: '' }, what), may ? named : askByIds(named));
   }
   // A decision he answered in the last 7 days, anywhere in the org (experiment asks_once_across_org, ask-repeat.ts).
-  await (await import('./ask-repeat.js')).refuseRepeat(taskId, text, what, decision, everything, [...parts, meaningWords ?? ''], restatesStanding(self, text, decision), readerId);
+  await (await import('./ask-repeat.js')).refuseRepeat(taskId, text, what, decision, everything, parts, restatesStanding(self, text, decision), readerId);
 }
 
 /**
@@ -461,25 +450,6 @@ export async function ownAskNow(self: Task): Promise<{ ask: string; answeredOn?:
 function restatesStanding(self: Task | undefined, text: string, decision?: AnswerDecision | null): boolean {
   const standing = self?.status_report?.state === 'needs' ? self.status_report : null;
   return !!standing && (decision?.id ? standing.ask_id === decision.id : askKey(standing.ask) === askKey(text));
-}
-
-/**
- * The tree's open asks in front of him (every relation: by meaning, the one that asked first keeps
- * it), the open sign-in letters and the cards waiting on him on the Threads above, judged once by the fast model. Null when
- * the experiment is off or it finds none. Only refuseSameAsk calls it (same-ask-paths-guard.test.ts).
- */
-async function sameDecisionByMeaning(taskId: string, words: string, everything: readonly Task[], letters: readonly OpenLetter[], supersedes?: unknown): Promise<TreeAsk | null> {
-  const { meaningCheckOn, sameAskByMeaning, treeThreadAsksOf } = await import('./same-ask-meaning.js');
-  if (!(await meaningCheckOn())) return null;
-  // An ask the write says it replaces (supersedes) is the same decision on purpose: the write's own
-  // rules settle what becomes of it (thread-supersede.ts), so it is never judged against it.
-  const replaced = new Set(Array.isArray(supersedes) ? supersedes.filter((x): x is string => typeof x === 'string') : []);
-  const self = everything.find((t) => t.id === taskId);
-  const signIns = self ? await signInAsksOf(self, everything).catch(() => []) : [];
-  const inTree = treeAsksOf(taskId, everything, letters, false).filter((a) => !signIns.some((s) => s.letterId === a.letterId));
-  const asks = [...inTree, ...signIns, ...await treeThreadAsksOf(taskId, everything)]
-    .filter((a) => !(a.threadId && replaced.has(a.threadId)) && !(a.letterId && replaced.has(a.letterId)));
-  return sameAskByMeaning(taskId, words, asks);
 }
 
 /** The refusal's words when another team reported on the matter of a new ask; with no words of it (`said` ''), its id and the call that reads it. */
@@ -535,8 +505,8 @@ export async function sameAskQuestionFor(taskId: string): Promise<string> {
     const me = await getTask(taskId).catch(() => null);
     const standing = me?.status_report?.state === 'needs' ? [me.status_report.ask, me.status_report.ask_more].filter(Boolean).join('\n') : '';
     ({ self, asks, everything, reports } = await readTree(taskId, false, standing));
-    // The cards waiting on him on the Threads above it (experiment asks_same_by_meaning): the session judges them too.
-    asks = [...asks, ...await (await import('./same-ask-meaning.js')).treeThreadAsksOf(taskId, everything)];
+    // The cards waiting on him on the Threads above it: the session judges them too.
+    asks = [...asks, ...await (await import('./tree-cards.js')).treeThreadAsksOf(taskId, everything)];
     // Other teams' news matters to an ask: a task asking nothing is not told it.
     if (!standing) reports = [];
   } catch {

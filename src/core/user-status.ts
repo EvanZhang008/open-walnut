@@ -231,15 +231,12 @@ export interface StatusReport {
   /** Explicit owner bound to the decision it held when referenced, not a free-form task link. */
   /** `thread`: the card it points at (org/card-pointer.ts), `at` when it was set,
    *  `told_at` when the task was told he replied there (sessions/card-answered.ts).
-   *  `standing`: the mark of the standing pass it gives way by (sessions/standing-pointer.ts), another
+   *  `standing`: the mark it gives way by (sessions/standing-pointer.ts), another
    *  team's place; `quiet` when that place's title may not be told.
    *  `letter`: the open letter it points at (sessions/letter-pointer.ts), its id in `taskId` too, so an
    *  older Walnut finds no such task and shows the ask; `machine`: the one whose sign-in it waits for.
-   *  `apart`: the task it names asked him something else, so the pointer holds no more: read as another
-   *  decision (`other`), not read in the pass's tries (`unread`), or over before it was read (`ended`)
-   *  (sessions/owner-reask.ts; an older Walnut reads such a pointer as one that does not hold too).
-   *  `answered_at`: he wrote in that task's chat while it asked the named ask, and what it asked next was
-   *  read as another decision then: his words answered the named one (same-ask.ts `pointed`).
+   *  `apart`, `answered_at`: written by an older Walnut. `apart`: the task it names asked him something else,
+   *  so the pointer holds no more. `answered_at`: he wrote in that task's chat while it asked the named ask.
    *  `named`: the session itself named that card, which asks one question: his answer to this ask is one to
    *  that question too (sessions/decision-twins.ts). Never on a place Walnut found by the ask's words. */
   decision_owner?: { taskId: string; decisionId?: string; askKey: string; thread?: string; at?: string; told_at?: string; standing?: string; quiet?: true; letter?: string; machine?: string; apart?: 'other' | 'unread' | 'ended'; answered_at?: string; named?: true };

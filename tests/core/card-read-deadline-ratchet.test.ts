@@ -3,7 +3,7 @@
  * (src/lib/answer-by.ts withCallerAnswerBy), so the read lets go before the caller stops waiting
  * (src/core/fast-model-call.ts fitToCaller). 2026-11-30: three thread_create calls in a row were
  * given up by their caller at 10 s while the same-ask meaning read and a read of the whole card
- * (gone since) ran to their own caps inside them.
+ * (both gone since) ran to their own caps inside them.
  *
  * Enumerated from the source: every route file under src/web/ that imports one of the doors of a
  * card that asks the user (DOORS) is listed in WRAPPED, with the code that proves its handlers run
@@ -32,14 +32,12 @@ const read = (rel: string) => fs.readFileSync(path.join(ROOT, rel), 'utf8')
 /** Code without comments, so a mention in a doc line is no call. */
 const code = (rel: string) => read(rel).replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '')
 
-/** The modules a card that asks the user goes through, each waiting on a model read before its write. */
+/** The modules a card that asks the user, or the words of a thread, go through: where a model read a write or an answer waits on sits, or once sat. */
 const DOORS = [
-  'core/org/threads-store', // thread_create, thread_update: the same-ask meaning read
+  'core/org/threads-store', // the threads routes, whose compact and organize an answer waits on
   'core/sessions/report-set', // task_report_set: the report's ask
   'core/human-inbox/letter-ops', // a decision letter (user-kind-letter.ts)
   'core/boards/choice-same-ask', // a new Board choice
-  'core/same-ask-tree', // refuseSameAsk, which makes the meaning read
-  'core/same-ask-meaning',
 ]
 const doorImport = new RegExp(`(?:\\.\\./)+(?:${DOORS.map((d) => d.replace(/[/-]/g, (c) => `\\${c}`)).join('|')})\\.js`)
 
@@ -72,7 +70,6 @@ const EXEMPT: Record<string, string> = {
 const READ_HELPERS = ['src/core/fast-model-call.ts']
 /** Files whose reads a write or an answer waits on: each carries a cap, so its caller's deadline cuts it. */
 const WAITED_ON = [
-  'src/core/same-ask-meaning.ts', // the same-ask read, before a card that asks him is written
 ]
 /** Files whose reads nothing waits on past their own bound, and what that bound is. */
 const BACKGROUND: Record<string, string> = {

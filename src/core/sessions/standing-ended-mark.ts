@@ -5,7 +5,7 @@
 import type { Task } from '../types.js';
 import { readCard } from './card-end.js';
 import type { StandingAsk } from './task-record-types.js';
-import { flat, sameWords } from './standing-asks.js';
+import { flat, asksThat } from './standing-asks.js';
 
 /** How long an ended mark holds a repeat of its decision back: as long as an answer of his (same-ask.ts ASK_ANSWER_HOLD_MS). */
 const ENDED_HOLD_MS = 7 * 24 * 60 * 60_000;
@@ -16,7 +16,7 @@ const ENDED_HOLD_MS = 7 * 24 * 60 * 60_000;
  * refuseAfterEnd), since no record anywhere else holds what he typed in a chat. Pure.
  */
 export function endedMarkFor(task: Pick<Task, 'standing_asks'>, texts: readonly string[], nowMs = Date.now()): StandingAsk | undefined {
-  return (task.standing_asks ?? []).find((m) => !!m.ended && !!m.how && !m.again && nowMs - Date.parse(m.ended) <= ENDED_HOLD_MS && texts.some((x) => sameWords(m, x)));
+  return (task.standing_asks ?? []).find((m) => !!m.ended && !!m.how && !m.again && nowMs - Date.parse(m.ended) <= ENDED_HOLD_MS && texts.some((x) => asksThat(m, x)));
 }
 
 /** The line a write that repeats an ended mark's decision is refused with. `title`: the place's task, told only when its words may be. Pure. */

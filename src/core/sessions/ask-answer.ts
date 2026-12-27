@@ -363,7 +363,7 @@ const oneLine = (s: string, max: number): string => s.replace(/\s+/g, ' ').trim(
 
 /**
  * That the ask of `self` was answered at `holder` (undefined: gone from the store), which asked `fold.ask`.
- * `told`: it may be told that ask's words, who answered and what (owner-reask.ts foldMayBeTold); else ids alone,
+ * `told`: it may be told that ask's words, who answered and what (owner-answered.ts foldMayBeTold); else ids alone,
  * with the call that reads the answer, and its own ask in its own words. Pure.
  */
 export function foldAnsweredBody(self: Pick<Task, 'status_report'>, fold: Pick<SameAskFold, 'id' | 'title' | 'ask' | 'matter'>, holder: Pick<Task, 'ask_answered' | 'asks_answered'> | undefined, told: boolean): string {
@@ -387,15 +387,15 @@ export function foldAnsweredBody(self: Pick<Task, 'status_report'>, fold: Pick<S
  * task held it, and the answer when one was recorded. A Walnut note, as the re-check sends it.
  */
 export async function tellFoldAnswered(task: Pick<Task, 'id' | 'title'>, fold: SameAskFold): Promise<boolean> {
-  // A task that gave way to another team's place is told once by the standing pass (standing-asks.ts).
+  // A task that gave way to another team's place is told once when that place ends (standing-asks.ts).
   if (fold.elsewhere) return false;
   const { listTasks } = await import('../task-manager.js');
   const all = await listTasks();
   const self = all.find((t) => t.id === task.id);
   if (!self) return false;
-  const { foldMayBeTold, tellOwnerAnswered } = await import('./owner-reask.js');
+  const { foldMayBeTold, tellOwnerAnswered } = await import('./owner-answered.js');
   const body = foldAnsweredBody(self, fold, all.find((t) => t.id === fold.id), await foldMayBeTold(self, fold, all));
-  // It left the decision there itself, so it waits for this: told stopped or not, and tried again (owner-reask.ts).
+  // It left the decision there itself, so it waits for this: told stopped or not, and tried again (owner-answered.ts).
   const ref = self.status_report?.decision_owner;
   // He may change that pick while its agent has not acted on it.
   const { followPick } = await import('./pick-follow.js');

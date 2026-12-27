@@ -34,7 +34,7 @@ export type UsageSource =
   | 'outbound-check' // whether a post or mail about to leave reads as a personal matter (core/outbound)
   | 'ask-check' // retired: older rows only (whether a task's ask read on its own, removed 2026-12-27)
   | 'thread-join-check' // whether a message joined to a thread by timing is that thread's subject (core/org/thread-join-check.ts)
-  | 'same-ask-meaning' // whether a new ask of the user is a decision his team already asks him, in other words (core/same-ask-meaning.ts)
+  | 'same-ask-meaning' // retired: older rows only (whether a new ask was a decision already asked in other words, removed 2026-12-27)
   | 'thread-answered-check' // past kind: whether a node's reply answered a question of his (the answered check, removed 2026-12-19 with threads_each_question); old usage records carry it
   | 'thread-seen-check' // retired: older rows only (whether his words since an answer were about it)
   | 'thread-readable' // retired: older rows only (a readable title and summary of a request of his, removed 2026-12-28)

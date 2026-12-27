@@ -20,9 +20,7 @@
  *
  * Sameness is deterministic and cheap, and strict: the same content words in the same order (at
  * least three; askWords). A session's own word (FOR_USER_ASK_SAME: <id> | different) wins over the
- * text test and covers the same decision in other words; the shown status reads no model. A write
- * the words let through is judged once more by meaning while the experiment asks_same_by_meaning
- * is on (same-ask-meaning.ts): it only refuses, never folds or hides. Only a session's
+ * text test and covers the same decision in other words; no model judges it. Only a session's
  * own question and a Board choice fold; the fold outlives the deeper ask only while that task still
  * holds it, or on evidence the user answered it there (a person's message to it after the fold).
  * Pure functions here; the tree reads are in same-ask-tree.ts.
@@ -290,18 +288,13 @@ export interface SameAskFold {
   /** Folded under another team's ask about the same matter (ask-matter.ts): the key both name. */
   matter?: string;
   /** The task gave way to another team's place (sessions/standing-pointer.ts): its pointer alone
-   *  says whether the fold holds, and the standing pass tells the task how it ends. */
+   *  says whether the fold holds, and one note tells the task how it ends (sessions/standing-asks.ts). */
   elsewhere?: true;
   /** `id` is a letter's (sessions/letter-pointer.ts): `elsewhere` too, and its own note tells the end. */
   letter?: true;
-  /** That task asks another question than the one this task left to it, and nobody has read yet whether
-   *  it is the same decision (sessions/owner-reask.ts): it only keeps this task's ask off him, and what
-   *  he says to that question answers nothing here. */
+  /** Written by an older Walnut: folded behind a question that nobody had read as this one. No evidence of
+   *  anything: such a fold is dropped, and this task's own ask is on him. */
   unread?: true;
-  /** With `unread`: the ask this task left there, when he wrote in that task's chat while it still asked it.
-   *  He may have answered it or asked back, so it is no answer until the ask of now was read as another
-   *  decision (`answered_at` on the pointer). */
-  pointed?: string;
   /** With `answered`: he wrote at the place it gave way to and named no decision. It is told to read
    *  that first, and to a task that waits on this one it is no answer. */
   spoke?: true;
@@ -321,8 +314,9 @@ export interface FoldContext {
   declared?: (taskId: string) => Pick<StatusReport, 'same_as' | 'ask_distinct' | 'decision_owner'> | null | undefined;
   /** Explicit owner reference after team and open-decision validation. */
   decisionOwner?: RelativeAsk;
-  /** The task its report left the decision to asks him in other words, or at another place, than it named (decision-owner.ts `follow`): it stays behind that ask, unless the pointed one was answered. */
-  ownerNow?: RelativeAsk;
+  /** The task its report left the decision to asks him another question now (another id, or other words
+   *  with none): what he writes in that chat may be to that one, so it is no answer to this ask. */
+  ownerAsksOther?: boolean;
   /** The task its report left the decision to, once this one was told that he answered there (decision-owner.ts toldAnswered): holds with no fold left to say so, while that task does not ask it again. */
   toldAnswered?: RelativeAsk;
   /** The report points at a card and that card was read: it alone says whether the fold holds. */
@@ -371,20 +365,8 @@ export interface RelativeAsk extends RolledAsk {
   elsewhere?: true;
   /** A letter it left its decision to (sessions/letter-pointer.ts): `elsewhere` too. */
   letter?: true;
-  /** Not the ask that was pointed at, and not read yet (SameAskFold.unread): the task whose pointer it is no more, the asker itself or one in between. */
-  unread?: string;
-  /** With `unread`: the pass leaves the asker alone, so nobody will read it (sessions/standing-reads.ts), and the asker is not kept behind it. */
-  noReader?: true;
   /** With `answered`: SameAskFold.spoke. */
   spoke?: true;
-}
-
-/** The fold made before, by what the pass read since (`pointer`, sessions/owner-reask.ts): the same decision, or another one after he had written there about the pointed one. */
-function foldRead(was: SameAskFold | undefined, pointer: StatusReport['decision_owner']): SameAskFold | undefined {
-  if (!was?.unread || !pointer) return was;
-  const { unread: _unread, pointed, decision, ...fold } = was;
-  if (pointer.askKey === askKey(was.ask)) return { ...fold, ...(decision ? { decision } : {}) };
-  return pointed && pointer.answered_at ? { ...fold, ask: pointed, answered: true } : was;
 }
 
 /** Of two teammates that both show the same ask, the one whose shows: the older task, then the lower id. */
@@ -411,12 +393,11 @@ function madeFor(prev: UserStatus | null | undefined, status: UserStatus, report
 
 /** Its wait in words, as every surface prints it after "Waiting on": what it is first, since a row
  *  shows one line (2026-11-05 UI review: the title first left "same decision" cut off). */
-export function foldWords(f: Pick<SameAskFold, 'title' | 'ask' | 'answered' | 'team' | 'matter' | 'elsewhere' | 'letter' | 'unread'>): string {
+export function foldWords(f: Pick<SameAskFold, 'title' | 'ask' | 'answered' | 'team' | 'matter' | 'elsewhere' | 'letter'>): string {
   const title = f.title.replace(/\s+/g, ' ').slice(0, 80);
   if (f.letter) return `the same decision, ${f.answered ? 'answered' : 'asked'} in the letter "${title}"`;
   if (f.elsewhere) return `the same decision, ${f.answered ? 'answered' : 'asked'} in "${title}", another team`;
   const where = f.matter ? `"${title}", another team on ${matterWords(f.matter)}` : f.team ? `"${title}", beside it in its team` : `its subtask "${title}"`;
-  if (f.unread) return `${where}, which asks something else now, not read yet: ${f.ask.replace(/\s+/g, ' ').slice(0, 160)}`;
   return f.answered
     ? `the same decision, answered in ${where}`
     : `the same decision in ${where}: ${f.ask.replace(/\s+/g, ' ').slice(0, 160)}`;
@@ -430,10 +411,9 @@ export function foldWords(f: Pick<SameAskFold, 'title' | 'ask' | 'answered' | 't
  * Once the deeper task asks no more, the fold stays only on evidence that the user answered it
  * there (a message from a person to it after the fold) and only while this task holds the same
  * report; anything else (the subtask moved away, snoozed, asks something else) brings this task's
- * own ask back, so an ask is never hidden on a guess. A fold under a question nobody read yet
- * (`unread`) is held by that question alone: no evidence answers it, until the pointer names it. While
- * the deeper task asks such a question, the pointed one is answered only by a record of an answer to it:
- * his words in that chat may as well have asked back (2026-12-24, a review: he asked "which office?", the
+ * own ask back, so an ask is never hidden on a guess. While the deeper task asks another question
+ * (`ownerAsksOther`), the pointed one is answered only by a record of an answer to it: his words in that
+ * chat may be to the other one, or may have asked back (2026-12-24, a review: he asked "which office?", the
  * task asked again in other words, and the one waiting on it was told "answered, do not ask again").
  *
  * What a task left for him at its close (heldAsk) neither folds nor is folded under: user-status-sync.ts shownStatusOf.
@@ -444,7 +424,7 @@ export function foldSameAsk(selfId: string, derived: UserStatus, asks: readonly 
   const key = askKey(derived.ask);
   const stamp = stampOf(derived, own);
   const pointer = own?.decision_owner;
-  const prev = foldRead(ctx.prev?.sameAsk, pointer);
+  const prev = ctx.prev?.sameAsk?.unread ? undefined : ctx.prev?.sameAsk;
   // With a stored pointer, it alone says whether the task it names is asked the same.
   const named = pointer && !ctx.decisionOwner ? undefined : own?.same_as;
   const draftContext = { more: derived.askForm?.more, kind: derived.askForm?.kind, options: derived.askForm?.options };
@@ -477,14 +457,9 @@ export function foldSameAsk(selfId: string, derived: UserStatus, asks: readonly 
   };
   const picked = pick();
   let fold: SameAskFold | null = null;
-  /** The pointed ask, once he wrote in that chat while it was asked and the task asks one nobody read by now. */
-  let pointed = prev?.unread && prev.key === key ? prev.pointed : undefined;
   const under = ({ hit, team }: { hit: RolledAsk; team?: true }): SameAskFold => {
-    const unread = !!(hit as RelativeAsk).unread;
     const kept = prev && prev.id === hit.id && prev.key === key;
-    // A question nobody read has a time of its own: what he wrote to it is no word to the pointed one, nor the other way round.
-    const goesOn = kept && (unread || prev.unread ? !!prev.unread === unread && askKey(prev.ask) === askKey(hit.ask) : true);
-    const at = goesOn && prev.at ? prev.at : (ctx.nowIso ?? new Date().toISOString());
+    const at = kept && prev.at ? prev.at : (ctx.nowIso ?? new Date().toISOString());
     const decision = ctx.foldsDecision ? hit.decision?.id ?? (kept ? prev.decision : undefined) : undefined;
     return {
       id: hit.id, title: hit.title, ask: hit.ask, key, stamp, at,
@@ -493,13 +468,12 @@ export function foldSameAsk(selfId: string, derived: UserStatus, asks: readonly 
       ...((hit as RelativeAsk).elsewhere ? { elsewhere: true as const } : {}),
       ...((hit as RelativeAsk).letter ? { letter: true as const } : {}),
       ...((hit as RelativeAsk).spoke ? { spoke: true as const } : {}),
-      ...(unread ? { unread: true as const, ...(pointed ? { pointed } : {}) } : {}),
       ...(decision ? { decision } : {}),
     };
   };
   if (picked) {
     fold = under(picked);
-  } else if (!ctx.cardPointer && !prev?.elsewhere && !prev?.unread && (!prev || draftStillLocal(prev.ask))) {
+  } else if (!ctx.cardPointer && !prev?.elsewhere && (!prev || draftStillLocal(prev.ask))) {
     // An answer given there for the user that was taken back since the fold (sessions/ask-withdraw.ts):
     // only what reached that task after it counts (2026-11-09 review: a teammate read the withdrawn
     // answer as answered for good).
@@ -508,7 +482,7 @@ export function foldSameAsk(selfId: string, derived: UserStatus, asks: readonly 
     const takenAt = prev?.at ? Date.parse(ctx.withdrawnAt?.(prev.id, [prev.ask, ...(left ? [left.askKey] : [])], left?.decisionId ?? prev.decision) ?? '') : NaN;
     const takenBack = Number.isFinite(takenAt) && takenAt >= Date.parse(prev!.at);
     const kept = !!prev?.at && prev.key === key && madeFor(ctx.prev, derived, own);
-    if (prev && kept && (!prev.answered || takenBack) && ctx.stillAsks?.(prev.id, prev.ask, prev.decision)) {
+    if (prev && kept && (!prev.answered || takenBack) && !ctx.ownerAsksOther && ctx.stillAsks?.(prev.id, prev.ask, prev.decision)) {
       const { answered: _answered, ...open } = prev;
       fold = open;
     } else if (prev && kept) {
@@ -517,17 +491,15 @@ export function foldSameAsk(selfId: string, derived: UserStatus, asks: readonly 
       const reached = (...at: Array<string | null | undefined>) => at.some((v) => Date.parse(v ?? '') >= since);
       const recorded = reached(ctx.answeredAt?.(prev.id, prev.ask), ctx.repliedThere?.(prev.id, prev.ask, prev.decision));
       const stands = !!prev.answered && !takenBack;
-      const words = stands || reached(ctx.personInputAt?.(prev.id, prev.decision));
+      const words = stands || reached(ctx.personInputAt?.(prev.id, prev.decision)) || !!ctx.answeredThere?.(prev.id);
       // Told already (a pointer with no time: by an older Walnut), or its next ask was read as another decision.
       const settled = stands && !!pointer && (!!pointer.told_at || !pointer.at || !!pointer.answered_at);
-      // Neither words of his in that chat nor how that task's own ask of now stands say anything of the pointed one while it asks a question nobody read.
-      if (recorded || settled || (!ctx.ownerNow?.unread && (words || ctx.answeredThere?.(prev.id)))) fold = { ...prev, answered: true };
-      else if (words) pointed = prev.ask;
+      // Neither words of his in that chat nor how that task's own ask of now stands say anything of the pointed one while it asks another.
+      if (recorded || settled || (!ctx.ownerAsksOther && words)) fold = { ...prev, answered: true };
     }
   }
-  if (!fold && !prev && ctx.toldAnswered && (!ctx.ownerNow || ctx.ownerNow.unread)) fold = under({ hit: ctx.toldAnswered, team: true });
-  // Answered before it was read, or read by nobody: no place to wait on, and no answer.
-  if (!fold && ctx.ownerNow && !(ctx.ownerNow.unread && (ctx.ownerNow.answered || ctx.ownerNow.noReader))) fold = under({ hit: ctx.ownerNow, team: true });
+  // Asked there again, that ask was picked above.
+  if (!fold && !prev && ctx.toldAnswered) fold = under({ hit: ctx.toldAnswered, team: true });
   if (!fold) return derived;
   const out: UserStatus = {
     state: 'waiting', kind: 'task', waitingOn: foldWords(fold), sameAsk: fold,
@@ -789,7 +761,7 @@ export interface TreeAsk {
   title: string;
   ask: string;
   /** Where it lives: the task's status (its own question, a Board choice), an open decision letter,
-   *  or a card waiting on him on the Threads of a task around it (read by the meaning check only, same-ask-meaning.ts). */
+   *  or a card waiting on him on the Threads of a task around it (tree-cards.ts). */
   where: 'status' | 'letter' | 'thread';
   letterId?: string;
   /** where 'letter': an open sign-in letter, which any task may point its status at (sessions/letter-pointer.ts). */
@@ -797,18 +769,14 @@ export interface TreeAsk {
   /** where 'thread': the card's id and title. */
   threadId?: string;
   threadTitle?: string;
-  /** When it was asked or last written (ISO), where known: the meaning check lists the newest first. */
+  /** When it was asked or last written (ISO), where known. */
   at?: string;
   /** where 'letter' or 'thread': when it began to wait on him (ISO), whatever was written to it since. */
   since?: string;
-  /** The meaning check found it (same-ask-meaning.ts), not the words: the refusal says so. */
-  byMeaning?: boolean;
-  /** What he reads under the question (a report's ask_more, a card's reply): the meaning check reads it to know what the question is about. */
+  /** What he reads under the question (a report's ask_more, a card's reply). */
   detail?: string;
   /** The tasks it lists beside its own: those its card or its letter names. Whether its words may be told is asked of them too. */
   lists?: readonly string[];
-  /** A decision he answered on that card (ask-repeat.ts), with his words: the meaning check lists it as answered, never as open. */
-  answered?: string;
   /** Where that task stands to the writer's task. */
   relation: 'ancestor' | 'descendant' | 'team' | 'elsewhere';
   /** Another team's ask about the same matter (ask-matter.ts): the ticket or issue both name. One
@@ -903,8 +871,7 @@ export function sameAskMessage(hit: TreeAsk, what: AskOutlet): string {
     : what === 'choice'
       ? 'Leave the choice off the Board and name that task there instead (<walnut-task>); its answer reaches you through that task.'
     : 'Do not ask it again: the user answers it there, and that task carries the answer (task_send it if you need the answer too).';
-  const judged = hit.byMeaning ? ' (in other words: a model judged it the same decision, and can be wrong)' : '';
-  return `${verb}: ${RELATION_WORDS[hit.relation]}, ${who}, already asks the user this ${where}${judged}${asks}. `
+  return `${verb}: ${RELATION_WORDS[hit.relation]}, ${who}, already asks the user this ${where}${asks}. `
     + `The user sees one decision once. ${instead} If it really is a different decision, write it so, or pass same_ask_reason: one line (at least ${SAME_ASK_REASON_MIN} characters) saying why it is not the same.`;
 }
 

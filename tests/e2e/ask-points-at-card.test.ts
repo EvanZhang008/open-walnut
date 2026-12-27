@@ -18,6 +18,7 @@ import fs from 'node:fs/promises'
 import type { AddressInfo } from 'node:net'
 import { createMockConstants } from '../helpers/mock-constants.js'
 import { mockLocalDaemonReader } from '../helpers/mock-local-daemon-reader.js'
+import { followPlaceOf } from '../helpers/standing-mark.js'
 import { LIVE_THREADS_FLAGS } from '../helpers/live-threads-flags.js'
 
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-ask-points-at-card-e2e'))
@@ -43,7 +44,6 @@ import { boxFields } from '../../src/core/org/thread-capture.js'
 import { replyOnThread } from '../../src/core/org/thread-reply.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
 import { ensureProjectLead } from '../../src/core/org/org-store.js'
-import { meaningCheckOn } from '../../src/core/same-ask-meaning.js'
 import { SessionHealthMonitor } from '../../src/core/session-health-monitor.js'
 import { sameAskQuestionFor } from '../../src/core/same-ask-tree.js'
 import { syncUserStatuses, settleUserStatusSync } from '../../src/core/user-status-sync.js'
@@ -137,8 +137,7 @@ beforeAll(async () => {
   const server = await startServer({ port: 0, dev: true })
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
   lead = (await ensureProjectLead(PROJECT)).id
-  await setSwitches({ threads_reply_tag: true, asks_same_by_meaning: true })
-  await vi.waitFor(async () => expect(await meaningCheckOn()).toBe(true), { timeout: 5000 })
+  await setSwitches({ threads_reply_tag: true })
 }, 120_000)
 
 afterAll(async () => {
@@ -459,11 +458,10 @@ describe('only his answer to the pointed decision tells the subtask', () => {
     for (const s of [closed, anew]) expect((await getTask(s.id)).card_follows ?? []).toEqual([])
   })
 
-  it('a task the write check had pointed at the card gets one note for one answer', async () => {
+  it('a task an older Walnut also told to leave its ask to the card gets one note for one answer', async () => {
     const s = await pointing('Twine reel', 'th-ca0d0043', 'ask-twin0001', 'Tie the raspberries with twine or with clips?')
-    const { followed, runStandingEnded } = await import('../../src/core/sessions/standing-asks.js')
-    await setSwitches({ asks_once_across_org: true, asks_standing_tell: true })
-    await followed(s.id, { node: lead, threadId: 'th-ca0d0043', title: 'Tie the raspberries', ask: 'Tie the raspberries with twine or with clips?', at: ago(30), open: true } as never)
+    const { runStandingEnded } = await import('../../src/core/sessions/standing-asks.js')
+    await followPlaceOf(s.id, lead, 'th-ca0d0043')
     await answers('th-ca0d0043', 'ask-twin0001', 'Twine.')
     await settle()
     await vi.waitFor(() => expect(notes(s)).toHaveLength(1), { timeout: 5000 })
@@ -472,7 +470,6 @@ describe('only his answer to the pointed decision tells the subtask', () => {
     await runStandingEnded()
     await catchUp()
     expect(notes(s)).toHaveLength(1)
-    await setSwitches({ asks_once_across_org: false, asks_standing_tell: false })
   })
 
   it('his id-less answer to a second question in place is none to the pointed one, though a third is asked', async () => {

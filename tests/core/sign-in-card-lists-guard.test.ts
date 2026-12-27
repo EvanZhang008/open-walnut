@@ -15,8 +15,6 @@ vi.mock('../../src/constants.js', () => createMockConstants('sign-in-card-lists'
 import { WALNUT_HOME } from '../../src/constants.js'
 import { saveConfig } from '../../src/core/config-manager.js'
 import { openOn } from '../../src/core/ask-open.js'
-import { openAsksNow } from '../../src/core/ask-repeat.js'
-import { sameTaskKeepers, standingOrder } from '../../src/core/ask-standing.js'
 import { bindDecisionOwnerNow, unboundReason } from '../../src/core/decision-owner.js'
 import { isSignInCard, syncSignInCard } from '../../src/core/human-inbox/sign-in-card.js'
 import { openLettersShared, sendLetterOnce, setArchived } from '../../src/core/human-inbox/store.js'
@@ -24,9 +22,9 @@ import { openCardsOf } from '../../src/core/org/card-pointer.js'
 import { ensureMainTask } from '../../src/core/org/org-store.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
 import { readThreads, writeThreadsFor } from '../../src/core/org/threads-store.js'
-import { treeThreadAsksOf } from '../../src/core/same-ask-meaning.js'
 import { sameAskQuestionFor, signInAsksOf } from '../../src/core/same-ask-tree.js'
 import { addTask, getTask, taskStoreSnapshot } from '../../src/core/task-manager.js'
+import { treeThreadAsksOf } from '../../src/core/tree-cards.js'
 import type { Task } from '../../src/core/types.js'
 import type { StatusReport } from '../../src/core/user-status.js'
 import { loadSources } from '../helpers/source-files.js'
@@ -46,14 +44,8 @@ type Ids = Array<string | undefined>
 /** Every list of the places that ask him, as the ids of the cards and letters it holds. */
 const LISTS: Record<string, (s: Store) => Promise<Ids> | Ids> = {
   'the open asks of a node (ask-open.ts openOn)': (s) => openOn(s.main.id, s.threads).map((a) => a.threadId),
-  'the places of the standing pass and of the write check (ask-repeat.ts openAsksNow)': async () => (await openAsksNow())!.open.map((a) => a.threadId),
-  'the pairs of one task (ask-standing.ts sameTaskKeepers)': async () => {
-    const now = (await openAsksNow())!
-    const order = standingOrder(now.open)
-    return order.flatMap((a) => sameTaskKeepers(a, order, now).flatMap((k) => [a.threadId, k.threadId]))
-  },
   // Its two halves are one list: a card it leaves out is one whose letters the other half names.
-  'the write check by meaning (same-ask-meaning.ts treeThreadAsksOf, same-ask-tree.ts signInAsksOf)': async (s) =>
+  'the cards above a task and the sign-in letters (tree-cards.ts treeThreadAsksOf, same-ask-tree.ts signInAsksOf)': async (s) =>
     [...await treeThreadAsksOf(s.worker.id, s.all), ...await signInAsksOf(s.worker, s.all)].map((a) => a.threadId ?? a.letterId),
   'the status question (same-ask-tree.ts sameAskQuestionFor)': async (s) => idsIn(await sameAskQuestionFor(s.worker.id)),
   'the cards a pointer may name (org/card-pointer.ts openCardsOf)': (s) => openCardsOf(s.main, s.threads).map((c) => c.id),
@@ -79,7 +71,7 @@ const moveClock = (hours: number) => { const real = Date.now.bind(Date); vi.spyO
 beforeAll(async () => {
   await fsp.rm(WALNUT_HOME, { recursive: true, force: true })
   await fsp.mkdir(WALNUT_HOME, { recursive: true })
-  await saveConfig({ experimental: { letters_as_threads: true, asks_once_across_org: true, asks_same_by_meaning: true } } as never)
+  await saveConfig({ experimental: { letters_as_threads: true, asks_once_across_org: true } } as never)
   const main = await ensureMainTask()
   const worker = (await addTask({ title: 'Order the seed', parent_task_id: main.id } as never)).task
   const keeper = (await addTask({ title: 'Shed keeper', parent_task_id: main.id } as never)).task
@@ -133,10 +125,9 @@ describe.each(Object.entries(LETTERS))('a sign-in letter and its card are one pl
 describe('what leaves the card out', () => {
   it('a file that asks whether a card is the sign-in card is listed here with why: only one that names its letter may leave it out', async () => {
     const READS: Record<string, string> = {
-      'src/core/ask-open.ts': 'keeps it, with the letters it shows',
       'src/core/org/card-pointer.ts': 'a stored pointer to it: rewritten, it is the same question',
       'src/core/org/threads-store.ts': 'its push: the letter\'s own went',
-      'src/core/same-ask-meaning.ts': 'left out where each of its letters is named in the same list (signInLettersNamed)',
+      'src/core/tree-cards.ts': 'left out where each of its letters is named in the same list (signInLettersNamed)',
       'src/core/sessions/letter-pointer.ts': 'how a pointer to it ends: as its letter does',
       'src/core/sessions/standing-asks.ts': 'a mark on it: rewritten, it is the same question',
     }

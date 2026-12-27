@@ -1,38 +1,35 @@
 /**
- * Giving way: a task may point its decision at the place the standing pass told it to leave it to
+ * Giving way to a place of another team: a task may point its decision at one it was told of and named
  * (standing-asks.ts marks), the one place of another team it may name. decision-owner.ts binds and
  * resolves that pointer with every other; what is read of the mark is here. The mark alone ends it:
  * runStandingEnded wakes the task once, and nothing else of the pointer tells it anything. Not one
  * word of that place's question is copied onto the task, and its title only where it may be told as
  * the line that names it is written (readToldPlaces), never as it was when the pointer was bound.
  */
-import { asksOnceOn } from '../ask-repeat.js';
 import { asksHim } from '../org/ask-alike.js';
 import type { OrgThread } from '../org/threads-model.js';
 import { askKey } from '../same-ask.js';
 import { tasksByIdOf } from '../tasks-by-id.js';
 import type { Task } from '../types.js';
 import { mayBeTold } from './card-end.js';
-import { endedHow, standingTellOn, standingPassKnownOff } from './standing-asks.js';
+import { endedHow } from './standing-asks.js';
 import { followedPlace } from './standing-follow.js';
 import type { StandingAsk } from './task-record-types.js';
 
-/** A mark of the pass the task still follows, whose place `named` (lower case) says: its task or node id, or its card's. */
+/** A mark the task still follows, whose place `named` (lower case) says: its task or node id, or its card's. */
 const follows = (m: StandingAsk, named: string): boolean =>
   !!m.ask && !m.ended && !!m.node && (m.node.toLowerCase() === named || m.threadId?.toLowerCase() === named);
 
 /** The mark a standing pointer is held by, by its `with`: the newest. */
 const markOf = (task: Pick<Task, 'standing_asks'>, withPlace: string): StandingAsk | undefined => (task.standing_asks ?? []).filter((m) => m.ask && m.with === withPlace).at(-1);
 
-/** Whether `named` is a place the pass told `task` to leave its decision to, and it still follows. */
+/** Whether `named` is a place `task` was told to leave its decision to, and it still follows. */
 export const namesFollowed = (task: Pick<Task, 'standing_asks'>, named: string): boolean =>
   (task.standing_asks ?? []).some((m) => follows(m, named.toLowerCase()));
 
 /** Whether the place of `m` asks him that decision now (a snoozed one does), by its own record. */
 function asksThere(m: StandingAsk, keeper: Task, threads: readonly OrgThread[] | undefined): boolean {
-  const ended = endedHow(m, { task: keeper, ...(threads ? { threads } : {}) }, []);
-  // In other words by now it asks him still: the pass reads whether that is the same decision.
-  if (ended && ended.how !== 'reasked') return false;
+  if (endedHow(m, { task: keeper, ...(threads ? { threads } : {}) })) return false;
   if (!m.threadId) return keeper.status_report?.state === 'needs' && (!keeper.status_report.decision_owner || !!keeper.status_report.decision_owner.apart);
   const card = threads?.find((t) => t.id === m.threadId);
   return !!card && asksHim(card);
@@ -53,7 +50,7 @@ const threadsAt = async (node: string): Promise<readonly OrgThread[] | undefined
 const mayName = (task: Task, node: string, m: StandingAsk, there: StandingAsk, threads: readonly OrgThread[] | undefined, all: readonly Task[]): Promise<boolean> =>
   mayBeTold(task, node, there.threadId && !threads ? null : [m.node!, ...(threads?.find((t) => t.id === there.threadId)?.tasks ?? [])], all);
 
-/** The tasks of `tasks` that point at a place the pass told them of and may be told its title now (decision-owner.ts standingPointed). */
+/** The tasks of `tasks` that point at a place they were told of and may be told its title now (decision-owner.ts standingPointed). */
 export async function readToldPlaces(tasks: Iterable<Task>, all: readonly Task[]): Promise<ReadonlySet<string>> {
   const told = new Set<string>();
   for (const task of tasks) {
@@ -69,12 +66,11 @@ export async function readToldPlaces(tasks: Iterable<Task>, all: readonly Task[]
 /**
  * The place `task` may point at by naming `named` with the words `ask`, or null. The one it points at
  * already stays while its mark is open (the end note is on its way), and after he answered there for
- * the very words it pointed with. A new pointer needs the place to ask him now, and the pass that tells
- * its end on (else nobody would wake the task).
+ * the very words it pointed with. A new pointer needs the place to ask him now.
  */
 export async function standingPlaceFor(task: Task, named: string, ask: string, all: readonly Task[]): Promise<StandingPlace | null> {
   const marks = (task.standing_asks ?? []).filter((m) => m.ask && m.node);
-  if (!marks.length || !(await standingTellOn()) || !(await asksOnceOn())) return null;
+  if (!marks.length) return null;
   const prev = task.status_report?.decision_owner;
   const held = prev?.standing ? marks.filter((m) => m.with === prev.standing).at(-1) : undefined;
   if (held && prev && (held.node!.toLowerCase() === named || held.threadId?.toLowerCase() === named || prev.taskId.toLowerCase() === named)
@@ -96,11 +92,11 @@ export async function standingPlaceFor(task: Task, named: string, ask: string, a
 
 /**
  * Where a standing pointer of `task` stands, by its mark `with`: held while the mark is open, answered
- * once the place ended with his words there (`spoke`: words to read first, no choice of his), else (closed, read as another decision, or the pass or its
- * telling off, so no end is ever told) not at all, and the task's own ask is on him again.
+ * once the place ended with his words there (`spoke`: words to read first, no choice of his), else (closed,
+ * asking something else, or `apart` by an older Walnut) not at all, and the task's own ask is on him again.
  */
 export function standingHeld(task: Pick<Task, 'standing_asks'>, withPlace: string): { answered?: true; spoke?: true } | null {
   const m = markOf(task, withPlace);
-  if (!m || standingPassKnownOff() || (m.ended ? !m.how : m.apart)) return null;
+  if (!m || (m.ended ? !m.how : m.apart)) return null;
   return m.ended ? { answered: true, ...(m.how === 'spoke' ? { spoke: true as const } : {}) } : {};
 }

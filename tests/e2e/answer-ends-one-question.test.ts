@@ -40,7 +40,7 @@ const REPLY = 'The rain comes on Friday. I take the first one unless you say oth
 const SWITCHES = {
   ask_threads: true, task_threads: true, threads_pop_up: true, threads_one_card: true, threads_card_boxes: true, threads_ask_is_needs: true,
   threads_choice_reads_box: true, threads_answer_before_ask: true, threads_request_response: true, threads_ack_every_card: true,
-  asks_once_across_org: true, asks_standing_tell: true,
+  asks_once_across_org: true,
 }
 const BROWSER = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15'
 const SOON = { timeout: 15_000, interval: 100 }

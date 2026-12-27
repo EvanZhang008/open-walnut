@@ -30,7 +30,7 @@ function srcFiles(dir: string): string[] {
 const bare = (text: string) => text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '')
 const code = (rel: string) => bare(fs.readFileSync(path.join(ROOT, rel), 'utf8'))
 const callsIn = (rel: string) => code(rel).match(/\bprivacyAllows\(/g)?.length ?? 0
-const FILES = [...srcFiles('src/core/sessions'), 'src/core/decision-owner.ts', 'src/core/ask-standing.ts']
+const FILES = [...srcFiles('src/core/sessions'), 'src/core/decision-owner.ts']
 
 /** The files that call privacyAllows, how often, and why each call is no note about a card. */
 const CALLS: Record<string, { calls: number; why: string }> = {
@@ -50,9 +50,9 @@ const WRITERS: Record<string, { asks: 'the rule' | 'asked before' | 'a stricter 
   'src/core/sessions/card-end.ts': { asks: 'the rule', why: 'the rule itself; where a card went (placeFor) and why an own ask is back (pointerEndLine) ask it there' },
   'src/core/sessions/card-answered.ts': { asks: 'the rule', why: 'once a note, as it is written (newsFor)' },
   'src/core/sessions/pick-follow.ts': { asks: 'the rule', why: 'once a note (tellPick), and before the note that he answered what the task asked him too (tellOwed)' },
-  'src/core/sessions/owner-reask.ts': { asks: 'the rule', why: 'of the owner and of each ask it quotes or names (tellApart); ownerEndLine is given it by pointerEndLine' },
-  'src/core/sessions/ask-answer.ts': { asks: 'the rule', why: 'of the ask a fold was made under (owner-reask.ts foldMayBeTold): a fold is made by one team or one matter, which span projects' },
-  'src/core/sessions/standing-asks.ts': { asks: 'the rule', why: 'as a place ends; the note that two places ask one decision goes only to a pair ask-standing.ts let through' },
+  'src/core/sessions/owner-answered.ts': { asks: 'the rule', why: 'of the ask a fold was made under (foldMayBeTold); ownerEndLine is given it by pointerEndLine' },
+  'src/core/sessions/ask-answer.ts': { asks: 'the rule', why: 'of the ask a fold was made under (owner-answered.ts foldMayBeTold): a fold is made by one team or one matter, which span projects' },
+  'src/core/sessions/standing-asks.ts': { asks: 'the rule', why: 'as a place ends' },
   'src/core/sessions/standing-ended-mark.ts': { asks: 'asked before', why: 'as the place ended, by standing-asks.ts, which keeps it on the mark (`quiet`)' },
   'src/core/decision-owner.ts': { asks: 'the rule', why: 'of the title of the task a refused same_as names; the card it was merged into is named by its id and the call alone' },
   'src/core/sessions/letter-answered.ts': { asks: 'a stricter one', why: 'a letter, which no task holds (letter-pointer.ts mayPointAt)' },
@@ -60,7 +60,7 @@ const WRITERS: Record<string, { asks: 'the rule' | 'asked before' | 'a stricter 
   'src/core/sessions/owed-note-lines.ts': { asks: 'none needed', why: 'a lead is told of the note of a task under it' },
   'src/core/same-ask.ts': { asks: 'asked before', why: 'by same-ask-tree.ts refuseSameAsk, which hands a refusal the ask by its ids alone (askByIds) where the reader may not be told it; else it names the writer\'s own ask and the card of its own task he answered it on (ownAskMessage)' },
   'src/core/same-ask-tree.ts': { asks: 'the rule', why: 'of each place around a task (toldIn), but of one below the reader, which is told whatever the mark, as a lead is told of the note of a task under it: a refusal names one it may not tell by ids and the call that reads it, the question at a turn\'s end (sameAskQuestionFor) leaves it out, and a fold there gives its task\'s id alone' },
-  'src/core/sessions/ask-withdraw.ts': { asks: 'the rule', why: 'of the ask whose answer was taken back, for a task folded under it (owner-reask.ts foldMayBeTold), as the note is written (noteOf)' },
+  'src/core/sessions/ask-withdraw.ts': { asks: 'the rule', why: 'of the ask whose answer was taken back, for a task folded under it (owner-answered.ts foldMayBeTold), as the note is written (noteOf)' },
   'src/core/sessions/matter-news.ts': { asks: 'the rule', why: 'of the task that reported, once a note, before it is recorded and sent' },
 }
 
@@ -89,8 +89,7 @@ describe('whether a note may tell a task a card is asked in one place', () => {
     expect(Object.entries(WRITERS).filter(([, w]) => w.asks === 'nothing yet').map(([f]) => f)).toEqual([])
   })
 
-  it('the standing pass pairs two asks by the rule, both ways, and the title of the place a task gave way to is judged by it', () => {
-    expect(code('src/core/ask-standing.ts').match(/\bmayBeToldIn\(/g)).toHaveLength(3)
+  it('the title of the place a task gave way to is judged by it', () => {
     expect(code('src/core/sessions/standing-pointer.ts')).toMatch(/\bmayBeTold\(/)
   })
 
@@ -108,8 +107,8 @@ describe('whether a note may tell a task a card is asked in one place', () => {
     const question = tree.slice(tree.indexOf('export async function sameAskQuestionFor('))
     expect(question.indexOf('asks.filter(may)')).toBeGreaterThan(0)
     expect(question.indexOf('asks.filter(may)')).toBeLessThan(question.indexOf('asks.slice(0, QUESTION_ASKS_MAX)'))
-    // The cards above it, read at every door, by the same helper.
-    expect(code('src/core/same-ask-meaning.ts')).toMatch(/await toldIn\(self, everything\)/)
+    // The cards above it, by the same helper.
+    expect(code('src/core/tree-cards.ts')).toMatch(/await toldIn\(self, everything\)/)
   })
 
   it('each door where one task writes for another says who reads the refusal', () => {

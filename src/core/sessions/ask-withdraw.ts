@@ -66,7 +66,7 @@ export function reportStillAsks(t: Pick<Task, 'phase' | 'status_report'>, answer
 
 /**
  * The Walnut note a task hears once. `told`: it may be told the words of the task that held the ask (`via`,
- * owner-reask.ts foldMayBeTold); else its id alone, with the call that reads them, and none once that task is `gone`. Pure.
+ * owner-answered.ts foldMayBeTold); else its id alone, with the call that reads them, and none once that task is `gone`. Pure.
  */
 export function withdrawnNoteBody(w: AskAnswerWithdrawal, o: { told: boolean; gone?: boolean }): string {
   const one = (s: string, n: number) => s.replace(/\s+/g, ' ').trim().slice(0, n);
@@ -95,7 +95,7 @@ const noteOf = async (task: Task, w: AskAnswerWithdrawal): Promise<string> => {
   if (w.via) {
     const { id } = w.via;
     const all = await (await import('../task-manager.js')).taskStoreSnapshot();
-    o = { told: await (await import('./owner-reask.js')).foldMayBeTold(task, { id, ask: w.ask }, all), gone: !all.some((t) => t.id === id) };
+    o = { told: await (await import('./owner-answered.js')).foldMayBeTold(task, { id, ask: w.ask }, all), gone: !all.some((t) => t.id === id) };
   }
   return buildWalnutMessage({ kind: 'notification', attrs: { from: 'Walnut', outcome: 'answer-withdrawn', note: 'an answer given in the user\'s place was taken back' }, body: withdrawnNoteBody(w, o) });
 };

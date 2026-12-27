@@ -241,11 +241,7 @@ async function tellFollowed(task: Task, f: CardFollow, all: readonly Task[], thr
   const replies = untold(card, f).filter((m) => !((m.quoted || (picks && optionOf(m, picks, undefined))) && followsAnswerOf(task, f.node, f.threadId, m)));
   const ref = task.status_report?.decision_owner;
   const held = pointsAtCard(ref, f.node, f.threadId, (await threadsOf(f.node)) ?? []) ? ref : undefined;
-  // It asks him in other words, and the standing pass reads whether that is the decision (owner-reask.ts): that pass tells the task, or nobody has to.
-  if (end?.how === 'changed' && held && !replies.length) {
-    if (held.apart) { await drop(); return false; }
-    if (await (await import('../decision-owner.js')).movedOwner(task, all)) return false;
-  }
+  if (end?.how === 'changed' && held?.apart && !replies.length) { await drop(); return false; }
   // It waits on that card with no clock of its own: told how it ended, or it waits for ever.
   const waits = !!end && !!held?.told_at && !f.quiet
     && (over || Date.now() - Math.max(Date.parse(held.told_at), Date.parse(f.at)) > TURN_MS);
@@ -342,7 +338,7 @@ export async function runCardAnswers(): Promise<string[]> {
   const told: string[] = [];
   for (const task of due) if (await tellCardAnswered(task.id)) told.push(task.id);
   told.push(...await tellFollowers(() => true));
-  // And those that named a task, not a card, that he answered (owner-reask.ts).
-  told.push(...await (await import('./owner-reask.js')).runOwnerAnswers());
+  // And those that named a task, not a card, that he answered (owner-answered.ts).
+  told.push(...await (await import('./owner-answered.js')).runOwnerAnswers());
   return told;
 }

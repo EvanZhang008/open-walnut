@@ -10,7 +10,7 @@ import { askKey, type AskAnswerWithdrawal } from '../../../src/core/same-ask.js'
 import type { DecisionPointer } from '../../../src/core/org/card-pointer.js'
 import { foldAnsweredBody } from '../../../src/core/sessions/ask-answer.js'
 import { withdrawnNoteBody } from '../../../src/core/sessions/ask-withdraw.js'
-import { apartNote, ownerEndLine } from '../../../src/core/sessions/owner-reask.js'
+import { ownerEndLine } from '../../../src/core/sessions/owner-answered.js'
 import { endedMarkLine } from '../../../src/core/sessions/standing-ended-mark.js'
 
 const at = '2026-12-24T08:00:00.000Z'
@@ -18,17 +18,6 @@ const TITLE = 'Surprise swing'
 const ASK = 'Hang the swing in the pear tree?'
 const owner = { id: 'own-1', title: TITLE } as Task
 const tellsNothing = (text: string) => expect(text).not.toMatch(/swing|pear|Orchard lead|In the pear/i)
-
-describe('a newer card of the owner that ended unread (apartNote)', () => {
-  const note = (ended?: { id: string; read?: string }) => apartNote(owner, { how: 'other', named: false, ...(ended ? { ended } : {}) }).body
-  it('by its id where it may be told, and with the call that reads it where not', () => {
-    const read = 'thread_get {"id":"th-0a0b0c0d","task":"own-1"}'
-    expect(note({ id: 'th-0a0b0c0d' })).toContain(' A newer card there (th-0a0b0c0d) ended before Walnut read whether it was your decision.')
-    expect(note({ id: 'th-0a0b0c0d', read })).toContain(` A newer card there (th-0a0b0c0d: ${read} reads it) ended before Walnut read whether it was your decision.`)
-    expect(note()).not.toContain('A newer card')
-    tellsNothing(note({ id: 'th-0a0b0c0d', read }))
-  })
-})
 
 describe('why its own ask is back, for a task that left it to another (ownerEndLine)', () => {
   const ref = { taskId: 'own-1', askKey: 'k', at } as DecisionPointer

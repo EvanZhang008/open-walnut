@@ -211,7 +211,7 @@ export async function markCardAnswerTold(taskId: string, place: string, toldAt: 
 }
 
 /**
- * Put `to` where the report's pointer stands as `from` (sessions/owner-reask.ts), under the task's lock.
+ * Put `to` where the report's pointer stands as `from` (sessions/owner-answered.ts), under the task's lock.
  * False when it is another pointer by now. Read by the status sync: it may take the task's own ask off him, or put it back.
  */
 export async function movePointer(taskId: string, from: DecisionPointer, to: DecisionPointer): Promise<boolean> {
@@ -309,7 +309,7 @@ async function saveTaskReport(
     const { refuseSameAsk } = await import('../same-ask-tree.js');
     const { SameAskError, answerContextOf } = await import('../same-ask.js');
     const { reportDecision } = await import('../ask-decision.js');
-    await refuseSameAsk(task.id, report.ask, 'report', raw as Record<string, unknown>, [], { ...reportDecision(report, task.due_date), ...answerContextOf(report) }, undefined, known?.taskId).catch((err) => {
+    await refuseSameAsk(task.id, report.ask, 'report', raw as Record<string, unknown>, [], { ...reportDecision(report, task.due_date), ...answerContextOf(report) }, known?.taskId).catch((err) => {
       throw err instanceof SameAskError ? new ReportChangeError(err.message, err.code, err.status) : err;
     });
     // Nor beside a card of its own that waits on him, unless it says which of the two it is (org/own-card-asks.ts).

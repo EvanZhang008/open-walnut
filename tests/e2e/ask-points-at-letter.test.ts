@@ -17,6 +17,7 @@ import path from 'node:path'
 import type { AddressInfo } from 'node:net'
 import { createMockConstants } from '../helpers/mock-constants.js'
 import { mockLocalDaemonReader } from '../helpers/mock-local-daemon-reader.js'
+import { followPlaceOf } from '../helpers/standing-mark.js'
 
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-ask-points-at-letter-e2e'))
 vi.mock('../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader())
@@ -637,16 +638,12 @@ describe('every kind of place a pointer can name has an end that reaches the tas
       return () => putCard(lead, closed(c))
     },
     standing: async (s) => {
-      expect((await call('PUT', '/api/config', { experimental: { asks_once_across_org: true, asks_standing_tell: true } })).status).toBe(200)
-      const { asksOnceOn } = await import('../../src/core/ask-repeat.js')
-      const { followed, runStandingEnded, standingTellOn } = await import('../../src/core/sessions/standing-asks.js')
-      await vi.waitFor(async () => expect(await asksOnceOn() && await standingTellOn()).toBe(true), { timeout: 5000 })
+      const { runStandingEnded } = await import('../../src/core/sessions/standing-asks.js')
       const other = (await ensureProjectLead('Orchard')).id
       const c = card(other, 'th-1e770002', 'Graft the old pear this winter?', [])
       await putCard(other, c)
-      await followed(s.id, { node: other, threadId: c.id, title: c.title, ask: c.ask!, at: ago(30), open: true } as never)
-      // As the pass leaves it: about an ask of the task's own.
-      await updateTaskRaw(s.id, (cur) => ({ standing_asks: cur.standing_asks!.map((m) => ({ ...m, ask: `${s.id}|status` })) }), { source: 'test' })
+      // A mark an older Walnut left, about an ask of the task's own.
+      await followPlaceOf(s.id, other, c.id, `${s.id}|status`)
       const r = await pointAt(s, c.id)
       expect(r.status, r.text).toBe(200)
       return async () => { await putCard(other, closed(c)); await runStandingEnded() }

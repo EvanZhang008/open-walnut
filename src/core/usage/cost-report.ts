@@ -111,6 +111,7 @@ const FEATURE: Record<string, string> = {
   'voice-ack': 'Voice mode\'s quick acknowledgement',
   'progress-translate': 'Progress lines translated into the user\'s language',
   'thread-join-check': 'Subject checks of messages joined to a thread by timing',
+  // A past kind (removed 2026-12-27): old usage records still carry it.
   'same-ask-meaning': 'Checks that a new ask is not a decision already asked in other words',
   // A past kind (the answered check, removed 2026-12-19): old usage records still carry it.
   'thread-answered-check': 'Checks of whether a reply answers his question',

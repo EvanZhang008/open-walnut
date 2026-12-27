@@ -55,8 +55,8 @@ const LOOPS: Record<string, Array<[Kind, string]>> = {
   'src/core/decision-owner.ts': [['short', 'cardInReach: reads the threads of the nodes in the asker\'s reach for the one card a pointer names, reads only']],
   'src/core/ask-repeat.ts': [
     ['short', 'readPlaces: reads each node\'s threads for the decisions he answered and the ones waiting on him, a few nodes at a time, reads only'],
-    ['short', 'lookup: the writer\'s own open asks picked out of that read, in memory (the model is asked after the loop, once)'],
-    ['short', 'openAsksNow: the open asks picked out of that read, in memory (the pass of sessions/standing-asks.ts asks the model, at most JUDGED_PER_PASS calls)'],
+    ['short', 'lookup: the writer\'s own open asks picked out of that read, in memory'],
+    ['short', 'refuseRepeat: the wordings of one write, in memory'],
   ],
   'src/core/search/thread-index.ts': [
     ['short', 'syncThreadNodes: reads each named node\'s threads, writes only the thread index'],

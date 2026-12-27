@@ -40,7 +40,7 @@ import { boardFactsOf, boardIdsOf, childrenInPass, layeredTasksById, seenInPass,
 import { sameTaskArea } from './router/same-area.js';
 import { askMatter, matterNamedIn, sharedMatter, type MatterIndex } from './ask-matter.js';
 import { owedToHim } from './peers/structured-reply.js';
-import { ownerChain, pointedLettersOf, resolveDecisionOwner, toldAnswered } from './decision-owner.js';
+import { isTaskPointer, ownerChain, pointedLettersOf, resolveDecisionOwner, toldAnswered } from './decision-owner.js';
 import { readPointedLetters, type LettersOf } from './sessions/letter-pointer.js';
 import { readToldPlaces } from './sessions/standing-pointer.js';
 import { isReportPending, onReportPendingChange } from './sessions/report-pending.js';
@@ -1360,7 +1360,7 @@ const sameAreaChildren = (task: Task, childrenOf: ChildrenOf) => (childrenOf.get
  * that points at it, and it is never the decision another task pointed at: what he says of it answers it alone. So once the
  * report's own question is taken off this task the hold speaks (here), it neither folds nor is folded under (same-ask.ts
  * foldSameAsk), only an answer to itself answers it (answeredAbove), and no pointer finds its decision in it
- * (decision-owner.ts holds, ownerAsksNow).
+ * (decision-owner.ts holds; ownerAsksOther).
  */
 function shownStatusOf(
   task: Task, facts: StatusFacts, childrenOf: ChildrenOf, nowMs: number,
@@ -1373,7 +1373,7 @@ function shownStatusOf(
 
 /** The fold the task's status holds, but one the Walnut before 2026-12-28 made under what the other task left for him at its close. */
 function foldedBefore(task: Task, facts: StatusFacts): UserStatus | null {
-  // A pointer found apart (sessions/owner-reask.ts): the fold it made is no evidence of anything.
+  // A pointer an older Walnut found apart: the fold it made is no evidence of anything.
   if (!task.user_status || task.status_report?.decision_owner?.apart) return null;
   const fold = task.user_status.sameAsk, owed = fold && facts.tasksById?.get(fold.id)?.result_report?.owed;
   return owed && askKey(fold.ask) === askKey(owed.ask) ? null : task.user_status;
@@ -1395,13 +1395,13 @@ function shownOf(
       ? [{ id: t.id, title: t.title, ask: t.user_status.ask, ...(t.user_status.decision ? { decision: t.user_status.decision } : {}) }] : []) : asks;
   const report = askingReportOf(input);
   const card = report?.decision_owner?.thread ? report.decision_owner : undefined;
-  const owned = explicitDecisionOwner(task, report, facts, true);
+  const owned = explicitDecisionOwner(task, report, facts);
   const foldedChat = foldSameAsk(task.id, forFold, nodeAsks, {
     cardPointer: !!card && !!facts.holderThreads?.has(card.taskId),
     report,
     prev: foldedBefore(task, facts),
-    decisionOwner: explicitDecisionOwner(task, report, facts),
-    ownerNow: owned,
+    decisionOwner: owned,
+    ownerAsksOther: ownerAsksOther(report, facts),
     toldAnswered: toldAnswered(report, facts.tasksById),
     declared: (id) => declaredOf(facts.tasksById?.get(id)),
     personInputAt: (id, decision) => facts.spokeThere?.(id, decision),
@@ -1473,11 +1473,19 @@ export function withAskThreads(s: UserStatus, places: ReadonlyMap<string, string
   return { ...s, actions: s.actions.map((i) => { const threadId = threadOf(i); return threadId ? { ...i, threadId } : i; }) };
 }
 
-/** `report`: the one whose ask he sees (askingReportOf). `follow`: also the task's ask as it is now, when it is no longer the one named (decision-owner.ts). */
-function explicitDecisionOwner(task: Task, report: Task['status_report'] | null, facts: StatusFacts, follow = false): RelativeAsk | undefined {
+/** The ask `report` (the one whose ask he sees, askingReportOf) points at, while its place asks it or he answered it there (decision-owner.ts). */
+function explicitDecisionOwner(task: Task, report: Task['status_report'] | null, facts: StatusFacts): RelativeAsk | undefined {
   const ref = report?.decision_owner;
   if (!ref || !facts.tasksById) return undefined;
-  return resolveDecisionOwner(task, ref.taskId, boardOf(facts), ref, (id) => facts.holderThreads?.get(id), follow ? report?.ask : undefined, facts.tasksById, facts.pointedLetters, follow, facts.toldPlaces);
+  return resolveDecisionOwner(task, ref.taskId, boardOf(facts), ref, (id) => facts.holderThreads?.get(id), undefined, facts.tasksById, facts.pointedLetters, facts.toldPlaces);
+}
+
+/** The task `report` left the decision to asks him something now; read where explicitDecisionOwner found it is not the pointed ask. Never what that task left for him at its close (heldAsk): words of no decision. */
+function ownerAsksOther(report: Task['status_report'] | null, facts: StatusFacts): boolean {
+  const ref = report?.decision_owner;
+  const s = isTaskPointer(ref) ? facts.tasksById?.get(ref.taskId)?.user_status : undefined;
+  // A prompt, a failure or an approval only covers the ask its report still holds.
+  return s?.state === 'needs' && !!s.ask && !s.heldAsk && !!s.source && !['prompt', 'error', 'approval'].includes(s.source);
 }
 
 /** The asks beside its own a task's may fold under: its teammates', and another team's about the same matter. */
@@ -1799,9 +1807,6 @@ async function derivePass(
     } else if (pointed?.letter) {
       // One that left it to a letter, how that letter ended (sessions/letter-answered.ts).
       if (!pointed.told_at && (next.state === 'needs' || next.sameAsk?.answered)) void import('./sessions/letter-answered.js').then((m) => m.tellLetterEnded(task.id)).catch(() => {});
-    } else if (pointed && prior?.sameAsk?.unread && !next.sameAsk && next.state === 'needs' && next.source === 'session' && !next.heldAsk) {
-      // The question it was kept behind ended before anybody read it: its own ask is his again, and it is told why.
-      void import('./sessions/owner-reask.js').then((m) => m.tellEndedUnread(task.id, prior.sameAsk!)).catch(() => {});
     } else if (next.sameAsk?.answered && next.sameAsk.team && !prior?.sameAsk?.answered) {
       // A teammate folded under another whose ask was just answered there is told once.
       void import('./sessions/ask-answer.js').then((m) => m.tellFoldAnswered(task, next.sameAsk!)).catch(() => {});
@@ -2200,8 +2205,6 @@ async function experimentSwitched(): Promise<boolean> {
   if (!isFallbackConfig(config)) (await import('./sessions/status-thread-line.js')).setLineWordsCurrent(experimentalEnabled(flags, 'threads_line_words_current'));
   // A thread with nothing left for him closes (org/thread-settle.ts): Threads turned on, the standing cards are swept.
   (await import('./org/thread-settle-run.js')).noteThreadsForSettle(experimentalEnabled(flags, 'threads'));
-  // A task that gave way stays off his Needs you only while the standing pass tells ends (sessions/standing-pointer.ts).
-  if (!isFallbackConfig(config)) (await import('./sessions/standing-asks.js')).noteStandingSwitches(experimentalEnabled(flags, 'asks_once_across_org') && experimentalEnabled(flags, 'asks_standing_tell'));
   // A thread whose task is working is drawn in Working (org/thread-at-work.ts): read by the thread-states route.
   (await import('./org/thread-at-work-switch.js')).setAtWorkSwitch(experimentalEnabled(flags, 'threads_working_by_task'));
   // Threads lists that keep still: each line of a task says since when it stands (task-lines.ts withLineSince).

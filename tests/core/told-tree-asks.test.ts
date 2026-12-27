@@ -177,13 +177,13 @@ describe('a Board choice about another task', () => {
   it.each(PAIRS)('is refused to the Board\'s own task as that one may be told: a task %s', async (_pair, over, told) => {
     const board = await task('Garden board')
     const about = await task('Lower path', { ...asks(ASK), ...over })
-    const why = await refusal(refuseSameAsk(about, ASK, 'choice', null, [], null, undefined, board))
+    const why = await refusal(refuseSameAsk(about, ASK, 'choice', null, [], null, board))
     expect(why).toContain('the task it is about already asks the user this on his Needs you')
     expect(why.includes(ASK)).toBe(told)
     expect(why.includes(`(task_get {"id":"${about}"} reads it)`)).toBe(!told)
     // An answer given to that task in the user's place is that task's too.
     const answered = await task('Upper path', { ...over, ask_answered: { ask: ASK, text: 'Gravel, it drains', by: board, byTitle: 'Garden desk', at: now() } })
-    const again = await refusal(refuseSameAsk(answered, ASK, 'choice', null, [], null, undefined, board))
+    const again = await refusal(refuseSameAsk(answered, ASK, 'choice', null, [], null, board))
     expect(again).toContain('already answered')
     expect(again.includes('Gravel, it drains')).toBe(told)
     expect(again.includes(answered)).toBe(!told)
@@ -194,7 +194,7 @@ describe('a Board choice about another task', () => {
     const about = await task('Lower path')
     const below = await task('Slate order', { ...asks(ASK), parent_task_id: about, project: 'Sheds', ...PRIVATE })
     expect(await refusal(refuseSameAsk(about, ASK, 'report'))).toContain(`"${ASK}"`)
-    const why = await refusal(refuseSameAsk(about, ASK, 'choice', null, [], null, undefined, board))
+    const why = await refusal(refuseSameAsk(about, ASK, 'choice', null, [], null, board))
     expect(why).toContain(`(task_get {"id":"${below}"} reads it)`)
     expect(why).not.toMatch(/Slate order|slate or gravel/)
   })
@@ -206,7 +206,7 @@ describe('the place another task left its decision to, ended with his words (ask
     const node = await task('Lower path')
     const mark = () => [{ ask: 'Slate or gravel?', said: ASK, with: `${node}:th-0a0b0c0d`, at: now(), node, threadId: 'th-0a0b0c0d', ended: now(), how: 'answered', chose: 'Gravel, it drains' }]
     const about = await task('Upper path', { standing_asks: mark() })
-    const why = await refusal(refuseSameAsk(about, ASK, 'choice', null, [], null, undefined, board))
+    const why = await refusal(refuseSameAsk(about, ASK, 'choice', null, [], null, board))
     expect(why).toContain(`on the card th-0a0b0c0d of the task ${node}, and the user answered it there (thread_get {"id":"th-0a0b0c0d","task":"${node}"})`)
     expect(why).not.toMatch(/Gravel, it drains|Lower path/)
     await updateTaskRaw(about, { standing_asks: mark() } as never, { source: 'test' })

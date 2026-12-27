@@ -9,14 +9,15 @@
  *
  *   Allotment lead -> its cards ask him
  *                  -> follower: "the same decision as that card" (same_as th-...)
- *   Orchard keeper -> a card asks him the same; the standing pass told the follower to leave it there
+ *   Orchard keeper -> a card asks him the same; the follower was told to leave it there, and did
  *
- * Linked, a pointer to the old id is one to the new. Not linked, whether it is still the decision is read
- * by the standing pass (sessions/owner-reask.ts), and until then nobody is told that it was answered.
+ * Linked, a pointer to the old id is one to the new. Not linked, nobody but the follower can tell whether
+ * it is still its decision: its own ask is his again at once, its next status question says why, and it
+ * is never told that what he said to the other words was its answer.
  *
  * What's real: server, task store, threads store and its merge, the report route, the turn-end answer,
  * the status sync, the passes of the clock. Mocked: constants, the Claude CLI (no session runs), the
- * send into a session (kept, to read the notes), and the fast model (its verdict is set).
+ * send into a session (kept, to read the notes).
  */
 import { describe, it, expect, beforeAll, afterAll, afterEach, beforeEach, vi } from 'vitest'
 import fs from 'node:fs/promises'
@@ -45,12 +46,11 @@ import { ensureProjectLead } from '../../src/core/org/org-store.js'
 import { closeAction } from '../../src/core/org/organize/close.action.js'
 import { executeOp } from '../../src/ops/index.js'
 import { SessionHealthMonitor } from '../../src/core/session-health-monitor.js'
-import { asksOnceOn, openAsksNow } from '../../src/core/ask-repeat.js'
-import { clearMeaningCache, meaningCheckOn, setMeaningJudgeOverride } from '../../src/core/same-ask-meaning.js'
+import { askThreadsNow } from '../../src/core/org/keeps-threads.js'
 import { readStatusReport } from '../../src/core/session-hooks/builtins.js'
 import { applyStatusAnswer } from '../../src/core/sessions/status-question.js'
-import { __resetStandingAsks, runStandingAsks, runStandingEnded, standingPassKnownOff, standingTellOn } from '../../src/core/sessions/standing-asks.js'
-import { __resetOwnerReask } from '../../src/core/sessions/owner-reask.js'
+import { runStandingEnded } from '../../src/core/sessions/standing-asks.js'
+import { followPlaceOf } from '../helpers/standing-mark.js'
 import { runCardAnswers } from '../../src/core/sessions/card-answered.js'
 import { sameAskQuestionFor } from '../../src/core/same-ask-tree.js'
 import { settleUserStatusSync, syncUserStatuses } from '../../src/core/user-status-sync.js'
@@ -135,8 +135,8 @@ async function runRead(text: string, t: Worker): Promise<OrgThread> {
   return (got.result as { thread: OrgThread }).thread
 }
 const pointerOf = async (t: Worker) => (await getTask(t.id)).status_report?.decision_owner
-/** One tick of the re-check clock, whole: the read, the ends, and the notes of cards. The tasks told. */
-const tick = async () => { const told = [...await runStandingAsks(), ...await runStandingEnded(), ...await runCardAnswers()]; await settle(); return told }
+/** One tick of the re-check clock, whole: the ends of followed places, and the notes of cards. The tasks told. */
+const tick = async () => { const told = [...await runStandingEnded(), ...await runCardAnswers()]; await settle(); return told }
 
 /** Every task the sync put on his Needs you, in order (its own log line, ids only). */
 const cameUp: string[] = []
@@ -148,7 +148,6 @@ async function behind(t: Worker, owner: string, since = 0): Promise<void> {
   expect(s).toMatchObject({ state: 'waiting', sameAsk: { id: owner } })
   expect(s?.ask).toBeUndefined()
   expect((s?.actions ?? []).filter((a) => a.kind === 'ask')).toEqual([])
-  expect((await openAsksNow())!.open.filter((a) => a.node === t.id)).toEqual([])
   expect(cameUp.slice(since)).not.toContain(t.id)
 }
 async function onHim(t: Worker, ask = MINE): Promise<void> {
@@ -176,10 +175,6 @@ async function privateTask(title = 'Surprise bed'): Promise<Worker> {
 }
 /** It is of another project than the lead from here on: a card that lists a private task may not be told it. */
 const toAnotherProject = (t: Worker) => updateTaskRaw(t.id, { project: 'Hedges' } as never, { source: 'test' })
-const noModel = async () => { throw new Error('no model') }
-/** The model reads the ask in these words as the same decision, and every other as another one. */
-const sameIs = (ask: string) => async (input: string) => { const line = input.split('\n').find((x) => x.includes(ask) && /^\d+\. /.test(x)); return line ? `SAME: ${line.split('.')[0]}` : 'NONE' }
-
 beforeAll(async () => {
   await fs.rm(WALNUT_HOME, { recursive: true, force: true })
   vi.spyOn(sessionRunner as unknown as { processNext(sessionId: string, mode?: string): Promise<void> }, 'processNext').mockResolvedValue(undefined)
@@ -196,18 +191,16 @@ beforeAll(async () => {
   lead = (await ensureProjectLead(PROJECT)).id
   orchard = (await addTask({ title: 'Orchard lead', project: 'Orchard' })).task.id
   await updateTaskRaw(orchard, { threads_on: true, phase: 'IN_PROGRESS' } as never, { source: 'test' })
-  expect((await call('PUT', '/api/config', { experimental: { ask_threads: true, threads_reply_tag: true, asks_once_across_org: true, asks_standing_tell: true, asks_same_by_meaning: true } })).status).toBe(200)
-  // The status sync notes the pass's switch by itself, a moment later: until then nothing is kept behind an unread card.
-  await vi.waitFor(async () => expect(await asksOnceOn() && await standingTellOn() && await meaningCheckOn() && !standingPassKnownOff()).toBe(true), { timeout: 5000 })
+  expect((await call('PUT', '/api/config', { experimental: { ask_threads: true, threads_reply_tag: true, asks_once_across_org: true } })).status).toBe(200)
+  await vi.waitFor(() => expect(askThreadsNow()).toBe(true), { timeout: 5000 })
 }, 120_000)
 
 afterAll(async () => {
-  setMeaningJudgeOverride(null)
   await stopServer()
   await fs.rm(WALNUT_HOME, { recursive: true, force: true }).catch(() => {})
 })
 
-beforeEach(() => { sent.length = 0; unbound.length = 0; __resetStandingAsks(); __resetOwnerReask(); clearMeaningCache(); setMeaningJudgeOverride(async () => 'NONE') })
+beforeEach(() => { sent.length = 0; unbound.length = 0 })
 afterEach(async () => {
   for (const id of made.splice(0)) await updateTaskRaw(id, { phase: 'COMPLETE', status: 'done' } as never, { source: 'test' })
   await writeThreadsFor(lead, (cur) => ({ file: { ...cur, threads: [] }, out: null, changed: { kind: 'updated' } }))
@@ -239,21 +232,23 @@ const REFILED: Record<string, (th: string) => Promise<{ th: string; askId: strin
 
 describe('a lead files its card again, and nothing links the new one to the old', () => {
   for (const [how, refile] of Object.entries(REFILED)) {
-    it(`${how}: the follower stays off him until the pass read it; the same, and his answer there reaches it once`, async () => {
-      const { th, follower, since } = await pair('Same')
+    it(`${how}: its own ask is his at once, and it is told why at its next status question; naming that card, his answer there reaches it once`, async () => {
+      const { th, follower } = await pair('Refiled')
       const now = await refile(th)
       await settle()
       expect(await rowOf(lead, now.th)).toMatchObject({ state: 'needs', ask: AGAIN, askId: now.askId })
       expect((await rowOf(lead, now.th))!.was ?? []).toEqual([])
-      await behind(follower, lead, since)
-      expect((await getTask(follower.id)).user_status?.sameAsk).toMatchObject({ ask: AGAIN, unread: true })
-      expect(sentTo(follower)).toEqual([])
-      setMeaningJudgeOverride(async () => 'SAME: 1')
+      await onHim(follower)
       expect(await tick()).toEqual([])
-      // From when that card was put before him: what he wrote there while it was read is his answer to it.
-      expect(await pointerOf(follower)).toMatchObject({ taskId: lead, thread: now.th, decisionId: now.askId, at: (await rowOf(lead, now.th))!.needsAt })
-      await behind(follower, lead, since)
-      expect((await getTask(follower.id)).user_status?.sameAsk?.unread).toBeUndefined()
+      expect(sentTo(follower)).toEqual([])
+      // The question names the old place and why it holds no more, and lists what the lead asks now.
+      const question = await sameAskQuestionFor(follower.id)
+      expect(question).toContain('your own ask is before him again')
+      expect(question).toContain(now.th)
+      expect(question).toContain(AGAIN)
+      await turnEnd(follower, MINE, now.th)
+      expect(await pointerOf(follower)).toMatchObject({ taskId: lead, thread: now.th, decisionId: now.askId })
+      await behind(follower, lead, cameUp.length)
       await answers(lead, now.th, 'Signed this morning', now.askId)
       await settle()
       await tick()
@@ -261,42 +256,9 @@ describe('a lead files its card again, and nothing links the new one to the old'
       expect(sentTo(follower)).toHaveLength(1)
       expect(sentTo(follower)[0]).toContain(`He replied on card ${now.th}`)
       expect(sentTo(follower)[0]).toContain('Signed this morning')
-      expect(cameUp.slice(since)).not.toContain(follower.id)
     })
 
-    it(`${how}: another decision, so its own ask is his again and it is told once`, async () => {
-      const { th, follower, since } = await pair('Other')
-      const now = await refile(th)
-      await settle()
-      await behind(follower, lead, since)
-      expect(await tick()).toEqual([follower.id])
-      await onHim(follower)
-      expect(sentTo(follower)).toHaveLength(1)
-      expect(sentTo(follower)[0]).toContain(`It asks him another decision now: "${AGAIN}".`)
-      // The lead has many cards: the note names the one that was read.
-      expect(sentTo(follower)[0]).toContain(`report needs with same_as ${now.th} once more`)
-      expect(await tick()).toEqual([])
-      expect(sentTo(follower)).toHaveLength(1)
-      await turnEnd(follower, MINE, now.th)
-      await behind(follower, lead, cameUp.length)
-    })
-
-    it(`${how}: no verdict in three passes, so its own ask is his again`, async () => {
-      const { th, follower, since } = await pair('Unread')
-      setMeaningJudgeOverride(noModel)
-      await refile(th)
-      await settle()
-      for (let i = 0; i < 2; i++) {
-        expect(await tick()).toEqual([])
-        await behind(follower, lead, since)
-      }
-      expect(await tick()).toEqual([follower.id])
-      await onHim(follower)
-      expect(sentTo(follower)).toHaveLength(1)
-      expect(sentTo(follower)[0]).toContain('it could not be read whether that is still yours')
-    })
-
-    it(`${how}: he answers it before anybody read it, and the follower is never told that this was its answer`, async () => {
+    it(`${how}: he answers it there, and the follower is never told that this was its answer`, async () => {
       const { th, follower } = await pair('Unjudged')
       const now = await refile(th)
       await settle()
@@ -304,64 +266,43 @@ describe('a lead files its card again, and nothing links the new one to the old'
       await settle()
       await tick()
       await onHim(follower)
-      expect(sentTo(follower)).toHaveLength(1)
-      expect(sentTo(follower)[0]).toContain('That ended before Walnut read whether it was your decision.')
-      expect(sentTo(follower)[0]).not.toMatch(/Yes, do it|your decision was answered|do not ask/)
+      expect(sentTo(follower).join('\n')).not.toMatch(/Yes, do it|your decision was answered|do not ask/)
     })
   }
 
-  for (const verdict of ['NONE', 'SAME: 1']) {
-    it(`he asked back on the card and the follower was told, then the card asks in other words: ${verdict === 'NONE' ? 'one note says it is another decision' : 'the same, so nothing more is told until he answers'}`, async () => {
-      const { th, follower } = await pair('Asked back')
-      await fileThreadMessage(lead, { text: 'What does it cost?', images: [], via: 'follow-up', threadId: th, at: new Date().toISOString(), key: `typed-${th}` })
-      await settle()
-      await vi.waitFor(() => expect(sentTo(follower)).toHaveLength(1), { timeout: 5000 })
-      await vi.waitFor(async () => expect((await getTask(follower.id)).card_follows).toHaveLength(1), { timeout: 5000 })
-      const askId = `ask-${th.slice(3)}9`
-      await putCard(lead, { ...(await rowOf(lead, th))!, state: 'needs', ask: AGAIN, askId, needsAt: at(0) } as OrgThread)
-      await settle()
-      // The clock's part that tells how cards ended comes first: it waits for the read.
-      expect(await runCardAnswers()).toEqual([])
-      setMeaningJudgeOverride(async () => verdict)
-      await tick()
-      await tick()
-      if (verdict === 'NONE') {
-        expect(sentTo(follower)).toHaveLength(2)
-        expect(sentTo(follower)[1]).toContain('It asks him another decision now')
-        await onHim(follower)
-        return
-      }
-      expect(sentTo(follower)).toHaveLength(1)
-      expect(await pointerOf(follower)).toMatchObject({ taskId: lead, thread: th, decisionId: askId })
-      await answers(lead, th, 'Signed this morning', askId)
-      await settle()
-      await tick()
-      await tick()
-      expect(sentTo(follower)).toHaveLength(2)
-      expect(sentTo(follower)[1]).toContain('Signed this morning')
-    })
-  }
+  it('he asked back on the card and the follower was told, then the card asks in other words: one note that it went on to another question', async () => {
+    const { th, follower } = await pair('Asked back')
+    await fileThreadMessage(lead, { text: 'What does it cost?', images: [], via: 'follow-up', threadId: th, at: new Date().toISOString(), key: `typed-${th}` })
+    await settle()
+    await vi.waitFor(() => expect(sentTo(follower)).toHaveLength(1), { timeout: 5000 })
+    await vi.waitFor(async () => expect((await getTask(follower.id)).card_follows).toHaveLength(1), { timeout: 5000 })
+    await putCard(lead, { ...(await rowOf(lead, th))!, state: 'needs', ask: AGAIN, askId: `ask-${th.slice(3)}9`, needsAt: at(0) } as OrgThread)
+    await settle()
+    await tick()
+    await tick()
+    expect(sentTo(follower)).toHaveLength(2)
+    expect(sentTo(follower)[1]).toContain('went on to another question')
+    await onHim(follower)
+  })
 
-  for (const [how, names, closes] of [['the follower says nothing more', false, false], ['the follower names the card again', true, false], ['the card is closed after it', false, true]] as const) {
-    it(`he asked back and the follower was told, then he answers the card\'s other words before anybody read them (${how}): the note says so, and never that he wrote nothing to its decision`, async () => {
+  for (const [how, closes] of [['the card stays open', false], ['the card is closed after it', true]] as const) {
+    it(`he asked back and the follower was told, then he answers the card\'s other words before it heard of them (${how}): the note says so, and never that he wrote nothing to its decision`, async () => {
       const { th, follower } = await pair('Told, then unjudged')
       await fileThreadMessage(lead, { text: 'What does it cost?', images: [], via: 'follow-up', threadId: th, at: new Date().toISOString(), key: `typed-${th}` })
       await settle()
       await vi.waitFor(() => expect(sentTo(follower)).toHaveLength(1), { timeout: 5000 })
       await vi.waitFor(async () => expect((await getTask(follower.id)).card_follows).toHaveLength(1), { timeout: 5000 })
       const askId = `ask-${th.slice(3)}9`
+      // In a turn it is not told yet: he has answered by then.
+      await updateSessionRecord(follower.sid, { process_status: 'running' } as never)
       await putCard(lead, { ...(await rowOf(lead, th))!, state: 'needs', ask: AGAIN, askId, needsAt: at(0) } as OrgThread)
       await settle()
-      if (names) await turnEnd(follower, MINE, th)
-      await behind(follower, lead)
-      // In a turn it is not told yet: by then the card is closed.
-      if (closes) await updateSessionRecord(follower.sid, { process_status: 'running' } as never)
       await answers(lead, th, 'Signed this morning', askId)
       if (closes) {
         await settle()
         await closeCard(lead, th)
-        await updateSessionRecord(follower.sid, { process_status: 'idle' } as never)
       }
+      await updateSessionRecord(follower.sid, { process_status: 'idle' } as never)
       await settle()
       await tick()
       await tick()
@@ -418,68 +359,7 @@ describe('a lead files its card again, and nothing links the new one to the old'
     })
   }
 
-  it('of several cards written since, the one read as the same is followed; one open from before is never read', async () => {
-    const old = cardId()
-    await putCard(lead, card(lead, old, 'Who feeds the hens on Sunday?', { needsAt: at(-90), createdAt: at(-90) }))
-    const { th, follower, since } = await pair('Several')
-    await closeCard(lead, th)
-    await pause()
-    const [again, other] = [cardId(), cardId()]
-    await putCard(lead, card(lead, again, AGAIN, { needsAt: at(0), createdAt: at(0) }))
-    await pause()
-    await putCard(lead, card(lead, other, OTHER, { needsAt: at(0), createdAt: at(0) }))
-    await settle()
-    await behind(follower, lead, since)
-    const inputs: string[] = []
-    setMeaningJudgeOverride(async (input) => { inputs.push(input); return sameIs(AGAIN)(input) })
-    expect(await tick()).toEqual([])
-    const read = inputs.find((x) => x.includes(MINE) && x.includes(AGAIN))!
-    // The newest first, and nothing that was open before.
-    expect(read.indexOf(OTHER)).toBeGreaterThan(-1)
-    expect(read.indexOf(OTHER)).toBeLessThan(read.indexOf(AGAIN))
-    expect(read).not.toContain('hens')
-    expect(await pointerOf(follower)).toMatchObject({ taskId: lead, thread: again })
-    await behind(follower, lead, since)
-  })
-
-  it('the new card lists a task under the private mark: for one of the lead\'s own team it is read all the same, and followed with nobody told', async () => {
-    const { th, follower, since } = await pair('Private')
-    const hidden = await privateTask()
-    const next = cardId()
-    await closeCard(lead, th)
-    await putCard(lead, card(lead, next, AGAIN, { needsAt: at(0), createdAt: at(0), tasks: [hidden.id] }))
-    await settle()
-    setMeaningJudgeOverride(sameIs(AGAIN))
-    for (let i = 0; i < 3; i++) expect(await tick()).toEqual([])
-    expect(await pointerOf(follower)).toMatchObject({ taskId: lead, thread: next })
-    await behind(follower, lead, since)
-    expect(sentTo(follower)).toEqual([])
-  })
-
-  for (const [ends, team] of [[false, false], [true, false], [true, true]] as const) {
-    it(`the new card lists a task under the private mark: its words are read by no model, and told ${team ? 'to the lead\'s own team alone' : 'to no task of another project'}${ends ? ', also when it ends unread' : ''}`, async () => {
-      const { th, follower } = await pair('Private')
-      const hidden = await privateTask()
-      if (!team) await toAnotherProject(follower)
-      const next = cardId()
-      await closeCard(lead, th)
-      await putCard(lead, card(lead, next, AGAIN, { needsAt: at(0), createdAt: at(0), tasks: [hidden.id] }))
-      await settle()
-      const inputs: string[] = []
-      setMeaningJudgeOverride(async (input) => { inputs.push(input); return 'SAME: 1' })
-      if (ends) { await closeCard(lead, next); await settle() }
-      for (let i = 0; i < 3; i++) await tick()
-      expect(inputs.filter((x) => x.includes(AGAIN) && x.includes(MINE))).toEqual([])
-      await onHim(follower)
-      expect(sentTo(follower)).toHaveLength(1)
-      expect(sentTo(follower)[0]).toContain(ends ? 'That ended before Walnut read' : 'it could not be read whether that is still yours')
-      expect(sentTo(follower)[0]!.includes(`: "${AGAIN}"`)).toBe(team)
-      expect(sentTo(follower)[0]!.includes(AGAIN)).toBe(team)
-      expect(sentTo(follower)[0]).toContain(`You left your decision to ${team ? `"${PROJECT} VP" (${lead})` : `task ${lead}`}. `)
-    })
-  }
-
-  it('the card ended and only other matters are open: its own ask is his at once, and nothing is read', async () => {
+  it('the card ended and only other matters are open: its own ask is his at once', async () => {
     await putCard(lead, card(lead, cardId(), 'Who feeds the hens on Sunday?', { needsAt: at(-90), createdAt: at(-90) }))
     const { th, follower } = await pair('Ended')
     await closeCard(lead, th)
@@ -499,25 +379,6 @@ describe('a lead files its card again, and nothing links the new one to the old'
     await onHim(follower)
     expect(sentTo(follower)).toEqual([])
   })
-
-  for (const [how, refile] of Object.entries(REFILED)) {
-    it(`${how}: its turn ends naming the old id before the pass, and it stays off him and unjudged`, async () => {
-      const { th, follower, since } = await pair('Named again')
-      const before = await pointerOf(follower)
-      const now = await refile(th)
-      await settle()
-      await turnEnd(follower, MINE, th)
-      expect(await pointerOf(follower)).toEqual(before)
-      expect(unbound).toEqual([])
-      await behind(follower, lead, since)
-      expect((await getTask(follower.id)).user_status?.sameAsk).toMatchObject({ unread: true, ask: AGAIN })
-      await answers(lead, now.th, 'Yes, do it', now.askId)
-      await settle()
-      await tick()
-      await onHim(follower)
-      expect(sentTo(follower).join('\n')).not.toMatch(/Yes, do it|your decision was answered/)
-    })
-  }
 
   for (const closes of [true, false]) {
     it(`settled days ago, its question his since; the card is ${closes ? 'closed' : 'touched'} today and another matter filed: the question stays his and nobody is told`, async () => {
@@ -572,123 +433,32 @@ describe('a lead files its card again, and nothing links the new one to the old'
     await update(th, { state: 'answered' }, -days, { line: true })
     await settle()
     await onHim(follower)
-    // A second follower, whose card still asks: once it is kept behind the new card, the sync has read that card.
-    const hens = cardId()
-    await putCard(lead, card(lead, hens, 'Who feeds the hens on Sunday?'))
-    const control = await worker('Hen house')
-    await turnEnd(control, 'The hens stay hungry on Sunday until you name someone.', hens)
-    await behind(control, lead, cameUp.length)
     // Organize asks the lead about that card alone, and the lead closes it as it was asked to.
     expect(closeAction.cards(await readThreads(lead), { now: Date.now() } as never).map((t) => t.id)).toEqual([th])
     await update(th, { close: 'acked' }, 0)
     expect(await rowOf(lead, th)).toMatchObject({ state: 'answered', closed: { how: 'acked' } })
-    await closeCard(lead, hens)
     const since = cameUp.length
     await pause()
     await putCard(lead, card(lead, cardId(), OTHER, { needsAt: at(0), createdAt: at(0) }))
     await settle()
-    await vi.waitFor(async () => expect((await getTask(control.id)).user_status?.sameAsk).toMatchObject({ ask: OTHER, unread: true }), { timeout: 5000 })
     await onHim(follower)
-    expect(await tick()).toEqual([control.id])
+    expect(await tick()).toEqual([])
     expect(sentTo(follower)).toEqual([])
     expect(cameUp.slice(since)).not.toContain(follower.id)
   })
 
-  it('settled and closed in one write today, and asked on a new card: read by the pass as a card filed again', async () => {
-    const { th, follower, since } = await pair('Settled and closed at once')
-    await update(th, { state: 'answered', close: 'dropped', close_why: 'Asked anew' }, 0)
-    await pause()
-    await putCard(lead, card(lead, cardId(), AGAIN, { needsAt: at(0), createdAt: at(0) }))
-    await settle()
-    await behind(follower, lead, since)
-    expect((await getTask(follower.id)).user_status?.sameAsk).toMatchObject({ ask: AGAIN, unread: true })
-  })
-
-  it('no model, and the lead writes a new card between the passes: three passes still give the question back', async () => {
-    const { th, follower, since } = await pair('New card each pass')
-    setMeaningJudgeOverride(noModel)
-    await closeCard(lead, th)
-    for (let i = 0; i < 3; i++) {
-      await pause()
-      await putCard(lead, card(lead, cardId(), `Which fence is painted first, number ${i} or the one by the pond?`, { needsAt: at(0), createdAt: at(0) }))
-      await settle()
-      await behind(follower, lead, since)
-      expect(await tick()).toEqual(i < 2 ? [] : [follower.id])
-    }
-    await onHim(follower)
-    expect(sentTo(follower)).toHaveLength(1)
-    expect(sentTo(follower)[0]).toContain('it could not be read whether that is still yours')
-  })
-
-  it('the task in between is snoozed, and a new card comes between the passes: the last one is read by the second pass all the same', async () => {
-    const th = cardId()
-    await putCard(lead, card(lead, th, FIRST))
-    const [middle, last] = [await worker('Snoozed middle'), await worker('Nets')]
-    // The last one left it to the middle one first, which then left it to the card.
-    await turnEnd(middle, MINE)
-    await turnEnd(last, 'The nets go up only once the beds are wet.', middle.id)
-    expect(await pointerOf(last)).toMatchObject({ taskId: middle.id })
-    await turnEnd(middle, MINE, th)
-    const since = cameUp.length
-    await updateTaskRaw(middle.id, { start_date: '2099-01-01' } as never, { source: 'test' })
-    await closeCard(lead, th)
-    for (let i = 0; i < 2; i++) {
-      await pause()
-      await putCard(lead, card(lead, cardId(), `Which fence is painted first, number ${i} or the one by the pond?`, { needsAt: at(0), createdAt: at(0) }))
-      await settle()
-      await behind(last, lead, since)
-      expect(sentTo(last)).toEqual([])
-      expect(await tick()).toEqual(i ? [last.id] : [])
-    }
-    expect(sentTo(last)).toHaveLength(1)
-    expect(sentTo(last)[0]).toContain('It asks him another decision now')
-  })
-
-  for (const [listsPrivate, hides] of [[false, false], [true, false], [true, true]] as const) {
-    it(`of two new cards he answers one before the pass, which reads the other: the note says that one ended unread${listsPrivate ? `, ${hides ? 'by ids and the call that reads it to a task of another project' : 'by its id to one of the lead\'s own'} when it lists a private task` : ''}`, async () => {
-      const { th, follower } = await pair('Answered unread')
-      const hidden = await privateTask()
-      if (hides) await toAnotherProject(follower)
-      await closeCard(lead, th)
-      await pause()
-      const [again, other] = [cardId(), cardId()]
-      await putCard(lead, card(lead, again, AGAIN, { needsAt: at(0), createdAt: at(0), ...(listsPrivate ? { tasks: [hidden.id] } : {}) }))
-      await pause()
-      await putCard(lead, card(lead, other, OTHER, { needsAt: at(0), createdAt: at(0) }))
-      await settle()
-      await answers(lead, again, 'Signed this morning', `ask-${again.slice(3)}`)
-      await settle()
-      setMeaningJudgeOverride(sameIs(AGAIN))
-      expect(await tick()).toEqual([follower.id])
-      await onHim(follower)
-      expect(sentTo(follower)).toHaveLength(1)
-      const [note] = sentTo(follower)
-      expect(note).toContain(`It asks him another decision now: "${OTHER}".`)
-      expect(note).toContain(`A newer card there (${again}${hides ? `: thread_get {"id":"${again}","task":"${lead}"} reads it` : ''}) ended before Walnut read whether it was your decision.`)
-      expect(note).toContain(`Read what he wrote there (task_history ${lead})`)
-      expect(note).toContain(`same_as ${other} once more`)
-      expect(note).not.toMatch(/Signed this morning|Both beds stand dry/)
-      if (hides) expect(await runRead(note!, follower)).toMatchObject({ id: again, ask: AGAIN })
-    })
-  }
-
-  it('one that waits on a task whose own pointer names the card stays behind with it', async () => {
+  it('one that waits on a task whose own pointer names the card: that task asks him itself, and it waits on that', async () => {
     const { th, follower: middle } = await pair('Middle')
     const last = await worker('Nets')
     await turnEnd(last, 'The nets go up only once the beds are wet.', middle.id)
-    const since = cameUp.length
     await closeCard(lead, th)
     await pause()
     const next = cardId()
     await putCard(lead, card(lead, next, AGAIN, { needsAt: at(0), createdAt: at(0) }))
     await settle()
-    await behind(middle, lead, since)
-    await behind(last, lead, since)
-    setMeaningJudgeOverride(async () => 'SAME: 1')
-    await tick()
-    await tick()
-    expect(await pointerOf(middle)).toMatchObject({ taskId: lead, thread: next })
-    await behind(last, lead, since)
+    await onHim(middle)
+    await turnEnd(middle, MINE, next)
+    await behind(middle, lead, cameUp.length)
     expect(sentTo(last)).toEqual([])
   })
 })
@@ -721,9 +491,8 @@ describe('the card was merged into another card of the lead', () => {
     await behind(follower, lead, cameUp.length)
   })
 
-  it('merged while it asks: the follower stays off him with nothing read or told, and his answer on the kept card reaches it once', async () => {
+  it('merged while it asks: the follower stays off him with nothing told, and his answer on the kept card reaches it once', async () => {
     const { th, follower, since } = await pair('Linked')
-    setMeaningJudgeOverride(noModel)
     const into = await merged(th)
     await settle()
     for (let i = 0; i < 4; i++) expect(await tick()).toEqual([])
@@ -799,16 +568,12 @@ describe('the card was merged into another card of the lead', () => {
     expect(sentTo(follower)[0]).toContain(`He replied on card ${third}`)
   })
 
-  it('the kept card asks it in words of its own, under its own id: read by the pass as any other words are', async () => {
-    const { th, follower, since } = await pair('Own words')
-    const into = await merged(th, { askId: 'ask-90189001' })
+  it('the kept card asks it in words of its own, under its own id: nobody can tell, so its own ask is his again', async () => {
+    const { th, follower } = await pair('Own words')
+    await merged(th, { askId: 'ask-90189001' })
     await settle()
-    await behind(follower, lead, since)
-    expect((await getTask(follower.id)).user_status?.sameAsk).toMatchObject({ unread: true, ask: AGAIN })
-    setMeaningJudgeOverride(async () => 'SAME: 1')
+    await onHim(follower)
     expect(await tick()).toEqual([])
-    expect(await pointerOf(follower)).toMatchObject({ taskId: lead, thread: into, decisionId: 'ask-90189001' })
-    await behind(follower, lead, since)
     expect(sentTo(follower)).toEqual([])
   })
 
@@ -845,17 +610,14 @@ describe('the card was merged into another card of the lead', () => {
     await neverItsAnswer(follower, roof)
   })
 
-  it('settled and merged so while the follower points at it: the old id named again before the pass keeps the question unjudged', async () => {
-    const { th, follower, since } = await pair('Settled later')
-    const before = await pointerOf(follower)
+  it('settled and merged so while the follower points at it: its own ask is his, and the old id named again is no pointer to what that card asks', async () => {
+    const { th, follower } = await pair('Settled later')
     const roof = await settledInto(th)
     await settle()
-    for (const id of [th, roof]) {
-      await turnEnd(follower, MINE, id)
-      expect(await pointerOf(follower)).toEqual(before)
-      await behind(follower, lead, since)
-      expect((await getTask(follower.id)).user_status?.sameAsk).toMatchObject({ unread: true, ask: OTHER })
-    }
+    await onHim(follower)
+    await turnEnd(follower, MINE, th)
+    expect(await pointerOf(follower)).toBeUndefined()
+    expect(unbound).toEqual(['card_ended'])
     await neverItsAnswer(follower, roof)
   })
 
@@ -967,7 +729,7 @@ describe('the card was merged into another card of the lead', () => {
   })
 })
 
-/** A keeper of the Orchard whose card asks him, and a follower the standing pass told to leave its decision there, and did. */
+/** A keeper of the Orchard whose card asks him, and a follower that was told to leave its decision there, and did. */
 async function marked(): Promise<{ keeper: Worker; follower: Worker; th: string; since: number }> {
   const th = cardId()
   const keeper = await worker('Parish form', { project: 'Orchard', parent: orchard })
@@ -975,7 +737,7 @@ async function marked(): Promise<{ keeper: Worker; follower: Worker; th: string;
   await settle()
   const follower = await worker('Watering')
   await turnEnd(follower, FIRST)
-  expect(await tick()).toEqual([follower.id])
+  await followPlaceOf(follower.id, keeper.id, th, `${follower.id}:status`)
   await turnEnd(follower, FIRST, keeper.id)
   expect(await pointerOf(follower)).toMatchObject({ taskId: keeper.id, standing: expect.any(String) })
   sent.length = 0
@@ -983,9 +745,8 @@ async function marked(): Promise<{ keeper: Worker; follower: Worker; th: string;
   await behind(follower, keeper.id, since)
   return { keeper, follower, th, since }
 }
-const markOf = async (t: Worker) => (await getTask(t.id)).standing_asks!.at(-1)!
 
-describe('a place of another team that the standing pass follows', () => {
+describe('a place of another team that a task follows', () => {
   /** The old card closed and a new one filed, as a holder does that files the same card again. */
   async function refiled(name: 'before' | 'after') {
     const m = await marked()
@@ -999,58 +760,19 @@ describe('a place of another team that the standing pass follows', () => {
   }
 
   for (const order of ['before', 'after'] as const) {
-    it(`a new card in other words, the old one closed ${order} it: not told that the place ended before that was read; the same, and his answer there reaches it once`, async () => {
-      const { keeper, follower, next, since } = await refiled(order)
-      setMeaningJudgeOverride(noModel)
-      expect(await tick()).toEqual([])
-      expect(sentTo(follower)).toEqual([])
-      await behind(follower, keeper.id, since)
-      setMeaningJudgeOverride(async () => 'SAME: 1')
-      expect(await tick()).toEqual([])
-      expect(await markOf(follower)).toMatchObject({ node: keeper.id, threadId: next, decision: `ask-${next.slice(3)}` })
-      expect(sentTo(follower)).toEqual([])
-      await behind(follower, keeper.id, since)
-      await answers(keeper.id, next, 'Signed this morning', `ask-${next.slice(3)}`)
-      await tick()
-      await tick()
+    it(`a new card in other words, the old one closed ${order} it: told once that the old one was closed, and its own ask is his`, async () => {
+      const { follower } = await refiled(order)
+      expect(await tick()).toEqual([follower.id])
       expect(sentTo(follower)).toHaveLength(1)
-      expect(sentTo(follower)[0]).toContain('Signed this morning')
-      expect(cameUp.slice(since)).not.toContain(follower.id)
+      expect(sentTo(follower)[0]).toContain('It no longer waits on him there: that card was closed')
+      await onHim(follower, FIRST)
+      expect(await tick()).toEqual([])
     })
   }
-
-  it('a new card that is another decision: told once that the old one was closed, and its own ask is his', async () => {
-    const { follower } = await refiled('before')
-    expect(await tick()).toEqual([follower.id])
-    expect(sentTo(follower)).toHaveLength(1)
-    expect(sentTo(follower)[0]).toContain('It no longer waits on him there: that card was closed')
-    await onHim(follower, FIRST)
-    expect(await tick()).toEqual([])
-  })
-
-  it('of two new cards one lists a private task: the other is read all the same, and the private words reach no model and no note', async () => {
-    const hidden = await worker('Surprise bed')
-    await updateTaskRaw(hidden.id, { sync_hold: { target: 'local', state: 'private', by: 'user', at: at(-60) } } as never, { source: 'test' })
-    const { keeper, follower, th, since } = await marked()
-    await closeCard(keeper.id, th)
-    await pause()
-    const again = cardId()
-    await putCard(keeper.id, card(keeper.id, again, AGAIN, { needsAt: at(0), createdAt: at(0) }))
-    await putCard(keeper.id, card(keeper.id, cardId(), OTHER, { needsAt: at(0), createdAt: at(0), tasks: [hidden.id] }))
-    await settle()
-    const inputs: string[] = []
-    setMeaningJudgeOverride(async (input) => { inputs.push(input); return sameIs(AGAIN)(input) })
-    expect(await tick()).toEqual([])
-    expect(await markOf(follower)).toMatchObject({ node: keeper.id, threadId: again })
-    await behind(follower, keeper.id, since)
-    expect(inputs.filter((x) => x.includes(FIRST) && x.includes(OTHER))).toEqual([])
-    expect(sentTo(follower)).toEqual([])
-  })
 
   it('merged into another card of that task, which asks the same decision: nothing changed, so nothing is told', async () => {
     const { keeper, follower, th, since } = await marked()
     await merged(th, {}, keeper.id)
-    setMeaningJudgeOverride(noModel)
     await settle()
     for (let i = 0; i < 4; i++) expect(await tick()).toEqual([])
     expect(sentTo(follower)).toEqual([])

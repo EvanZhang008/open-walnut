@@ -7,15 +7,15 @@
  * src/core/sessions/letter-answered.ts, src/core/same-ask-tree.ts).
  *
  * Invented garden data: the sign-in is a "greenhouse door code", the other machine the "potting-shed".
- * What's real: server, task store, inbox, the card's sync, the report route, the status sync, the write
- * check. Mocked: constants, the Claude CLI (no session runs), the send into a session (kept) and the fast
- * model (setMeaningJudgeOverride).
+ * What's real: server, task store, inbox, the card's sync, the report route, the status sync.
+ * Mocked: constants, the Claude CLI (no session runs) and the send into a session (kept).
  */
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import fs from 'node:fs/promises'
 import type { AddressInfo } from 'node:net'
 import { createMockConstants } from '../helpers/mock-constants.js'
 import { mockLocalDaemonReader } from '../helpers/mock-local-daemon-reader.js'
+import { followPlaceOf } from '../helpers/standing-mark.js'
 
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-sign-in-one-place-e2e'))
 vi.mock('../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader())
@@ -26,23 +26,22 @@ vi.mock('../../src/core/session-message-queue.js', async (orig) => ({
 }))
 
 import { WALNUT_HOME } from '../../src/constants.js'
-import { asksOnceOn, openAsksNow } from '../../src/core/ask-repeat.js'
 import { answerLetterAndDeliver } from '../../src/core/human-inbox/letter-ops.js'
 import { isSignInCard, syncSignInCard } from '../../src/core/human-inbox/sign-in-card.js'
 import { clearRenewedSignIns } from '../../src/core/human-inbox/sign-in-renewed.js'
 import { getLetter, openLettersShared, sendLetter, setArchived, settleLetter } from '../../src/core/human-inbox/store.js'
 import type { LetterRecord, NewLetter } from '../../src/core/human-inbox/types.js'
 import { cardAsk, pointerTo } from '../../src/core/org/card-pointer.js'
+import { askThreadsNow } from '../../src/core/org/keeps-threads.js'
 import { ensureMainTask } from '../../src/core/org/org-store.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
 import { readThreads, writeThreadsFor } from '../../src/core/org/threads-store.js'
-import { clearMeaningCache, meaningCheckOn, setMeaningJudgeOverride } from '../../src/core/same-ask-meaning.js'
 import { sameAskQuestionFor } from '../../src/core/same-ask-tree.js'
 import { SessionHealthMonitor } from '../../src/core/session-health-monitor.js'
 import { readStatusReport } from '../../src/core/session-hooks/builtins.js'
 import { createSessionRecord, updateSessionRecord } from '../../src/core/session-tracker.js'
 import { runLetterEnds } from '../../src/core/sessions/letter-answered.js'
-import { followed, runStandingAsks, runStandingEnded, standingTellOn } from '../../src/core/sessions/standing-asks.js'
+import { runStandingEnded } from '../../src/core/sessions/standing-asks.js'
 import { applyStatusAnswer } from '../../src/core/sessions/status-question.js'
 import { addTask, getTask, updateTaskRaw } from '../../src/core/task-manager.js'
 import { settleUserStatusSync, syncUserStatuses } from '../../src/core/user-status-sync.js'
@@ -148,13 +147,12 @@ beforeAll(async () => {
   const server = await startServer({ port: 0, dev: true })
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
   main = (await ensureMainTask()).id
-  const res = await fetch(`${base}/api/config`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ experimental: { letters_as_threads: true, asks_once_across_org: true, asks_same_by_meaning: true, asks_standing_tell: true, ask_threads: true } }) })
+  const res = await fetch(`${base}/api/config`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ experimental: { letters_as_threads: true, ask_threads: true } }) })
   expect(res.status).toBe(200)
-  await vi.waitFor(async () => expect(await asksOnceOn() && await meaningCheckOn() && await standingTellOn()).toBe(true), { timeout: 5000 })
+  await vi.waitFor(() => expect(askThreadsNow()).toBe(true), { timeout: 5000 })
 }, 120_000)
 
 afterEach(async () => {
-  setMeaningJudgeOverride(null)
   for (const id of made.splice(0)) await updateTaskRaw(id, { phase: 'COMPLETE', status: 'done', status_report: undefined } as never, { source: 'test' })
   for (const l of await openLettersShared()) await setArchived(l.id, true)
   await syncSignInCard()
@@ -210,39 +208,6 @@ describe('the card\'s id is another name for its letter', () => {
     const r = await report(s, { same_as: card.id })
     expect(r.status, r.text).toBe(200)
     await waitsOnLetter(s, l)
-  })
-})
-
-describe('the write check reads the open sign-in letters', () => {
-  it('a task that names nothing is refused with one call of the model, and the refusal names the letter', async () => {
-    const l = await codeLetter()
-    const card = await cardOf(l)
-    const s = await worker('Kale upload')
-    clearMeaningCache()
-    const read: string[] = []
-    setMeaningJudgeOverride(async (input) => { read.push(input); return /^1\. From /m.test(input) ? 'SAME: 1' : 'NONE' })
-    const r = await report(s, { ask: 'The greenhouse login ran out: please sign in again on this machine.' })
-    expect(r.status, r.text).toBe(409)
-    expect(read).toHaveLength(1)
-    expect(read[0]!.match(/^\d+\. From /gm), 'one place, not the letter and its card').toHaveLength(1)
-    expect(r.text).toContain(`same_as \\"${l.id}\\"`)
-    expect(r.text).not.toContain(card.id)
-    await settle()
-    expect((await getTask(s.id)).user_status?.state).not.toBe('needs')
-    // And what it says works.
-    expect((await report(s, { same_as: l.id })).status).toBe(200)
-    await waitsOnLetter(s, l)
-  })
-
-  it('a letter of a teammate too, and no card is needed for it', async () => {
-    const from = await worker('Shed keeper')
-    const l = await codeLetter(taskSender(from))
-    const s = await worker('Chard upload')
-    clearMeaningCache()
-    setMeaningJudgeOverride(async () => 'SAME: 1')
-    const r = await report(s, { ask: 'The greenhouse login ran out: please sign in again on this machine.' })
-    expect(r.status, r.text).toBe(409)
-    expect(r.text).toContain(`same_as \\"${l.id}\\"`)
   })
 })
 
@@ -403,8 +368,6 @@ describe('he signed in, and the letter of a task stays open (only signInDoneAt s
     await signsIn(l)
     const s = await worker('Swede upload')
     expect(await sameAskQuestionFor(s.id)).not.toContain(l.id)
-    clearMeaningCache()
-    setMeaningJudgeOverride(async (input) => (/^1\. From /m.test(input) ? 'SAME: 1' : 'NONE'))
     const r = await report(s, { ask: SIGN })
     expect(r.status, r.text).toBe(200)
     await settle()
@@ -447,41 +410,12 @@ describe('he signed in, and the letter of a task stays open (only signInDoneAt s
   })
 })
 
-describe('the pass over two places that ask him one decision', () => {
-  it('a task that asks for the sign-in itself is told where it stands; the card is never told to give way, and one note tells the end', async () => {
-    const l = await codeLetter()
-    const card = await cardOf(l)
-    const s = await worker('Quince upload')
-    // It got past the write check: the model gave no answer.
-    setMeaningJudgeOverride(async () => { throw new Error('no model') })
-    const r = await report(s, { ask: 'The greenhouse login ran out: please sign in again on this machine.' })
-    expect(r.status, r.text).toBe(200)
-    await settle()
-    clearMeaningCache()
-    setMeaningJudgeOverride(async () => 'SAME: 1')
-    expect(await runStandingAsks()).toEqual([s.id])
-    expect(sent).toHaveLength(1)
-    expect(notes(s)[0]).toContain(card.id)
-    // It leaves its ask to the letter: the mark on the card is followed no more, its own note tells the end.
-    expect((await report(s, { same_as: l.id })).status).toBe(200)
-    await waitsOnLetter(s, l)
-    sent.length = 0
-    await settleLetter(l.id, { reason: 'signed in again' })
-    await syncSignInCard()
-    await toldOnce(s, l)
-    await runStandingEnded()
-    expect(sent).toHaveLength(1)
-  })
-})
-
 describe('a task told to leave its sign-in ask to the card, by its standing mark, hears how that ended (2026-12-25: three tasks read "no answer of his is recorded there" after he had signed in)', () => {
   const TRY = 'Try your step again. If it still fails and you need him, ask it yourself as a new decision.'
-  /** `s` follows the card `id` of the main agent, as the write check or the pass has it follow a place. */
+  /** `s` follows the card `id` of the main agent, as a store of an older Walnut holds it. */
   async function follows(s: Worker, id: string): Promise<void> {
     await settle()
-    const place = (await openAsksNow())!.open.find((a) => a.node === main && a.threadId === id)
-    expect(place, 'the card asks him').toBeDefined()
-    await followed(s.id, place!)
+    await followPlaceOf(s.id, main, id)
   }
   /** The lines of the one end note, without its first (what it was told, and when) and its envelope. */
   async function endNote(s: Worker, card: { id: string }): Promise<string[]> {
@@ -579,7 +513,7 @@ describe('a task told to leave its sign-in ask to the card, by its standing mark
     expect(await endNote(s, card)).toEqual([
       `It no longer waits on him there: that card was closed, and no answer of his is recorded there (thread_get {"id":"${card.id}","task":"${main}"} says why).`,
       'If a card, a status or a reply of yours still tells him to do it, or waits for his answer to it, correct that in this turn: say plainly that it is off.',
-      'If your work still needs that decision, ask it yourself: the write check tells you if another place asks it by then.',
+      'If your work still needs that decision, ask it yourself.',
     ])
   })
 })

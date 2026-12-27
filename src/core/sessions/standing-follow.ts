@@ -11,14 +11,14 @@ import { askingCard } from '../org/kept-served.js';
 import type { StandingAsk } from './task-record-types.js';
 import { cardSays } from '../org/thread-said.js';
 
-/** What a place asks him under another id in other words; `more`: what he reads under them; `card`: a card filed instead of the marked one (org/card-pointer.ts filedInstead). */
-export interface AskedNow { now: string; id?: string; more?: string; card?: string }
+/** What a place asks him now, with the id of that decision. */
+export interface AskedNow { now: string; id?: string }
 
-/** What `card` asks him, for a mark on `marked`. */
-export function askedNowOf(of: OrgThread, marked: OrgThread): AskedNow {
+/** What `of` asks him. */
+export function askedNowOf(of: OrgThread): AskedNow {
   const card = askingCard(of) ?? of;
   const id = shownAskId(card), says = cardSays(card)?.text;
-  return { now: threadAskText(card)?.trim() || card.title, ...(id ? { id } : {}), ...(says?.trim() ? { more: says } : {}), ...(card.id === marked.id ? {} : { card: card.id }) };
+  return { now: threadAskText(card)?.trim() || card.title, ...(id ? { id } : {}) };
 }
 
 /** More moves and merges than a card makes; a circle ends here too. */

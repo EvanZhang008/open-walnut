@@ -119,34 +119,14 @@ describe('every write that asks the user is checked', () => {
   })
 })
 
-describe('one decision in other words (experiment asks_same_by_meaning)', () => {
-  it('the word test runs only in refuseSameAsk, and the meaning check right after it, through one function', () => {
-    // A new path that ran the word test itself would skip the meaning check: it calls refuseSameAsk instead.
+describe('two questions are one decision only by an id or the agent\'s own word', () => {
+  it('the check at a write runs only in refuseSameAsk', () => {
     expect(filesWith(/\bfindSameAsk\(/).filter((f) => f !== 'src/core/same-ask.ts')).toEqual(['src/core/same-ask-tree.ts'])
-    const tree = code('src/core/same-ask-tree.ts')
-    expect(tree.match(/\bfindSameAsk\(/g)).toHaveLength(1)
-    expect(tree).toMatch(/export async function refuseSameAsk[\s\S]*?hit = findSameAsk\([\s\S]*?if \(!hit && !reason && !restatesStanding\([^\n]*\n\s*hit = await sameDecisionByMeaning\([\s\S]*?if \(reason\)/)
-    // One caller of the model check over open asks and of the cards it reads beside the tree's asks;
-    // ask-repeat.ts asks it about decisions he answered, from refuseSameAsk too (refuseRepeat, its last check);
-    // sessions/standing-asks.ts asks it about two asks already in front of him, on a clock, never at a write.
-    expect(filesWith(/\bsameAskByMeaning(?:Judged)?\(/).filter((f) => f !== 'src/core/same-ask-meaning.ts')).toEqual(['src/core/ask-repeat.ts', 'src/core/same-ask-tree.ts', 'src/core/sessions/standing-asks.ts'])
-    expect(tree).toMatch(/async function sameDecisionByMeaning[\s\S]*?treeAsksOf\(taskId, everything, letters, false\)[\s\S]*?treeThreadAsksOf\([\s\S]*?sameAskByMeaning\(/)
-    // The turn-end status question lists the same cards, so the session judges them too (no model call there).
-    expect(tree).toMatch(/export async function sameAskQuestionFor[\s\S]*?treeThreadAsksOf\(/)
-    // The turn end cannot refuse, so its own check (ask-repeat.ts askAgainIfRepeat) reads those cards too: left to the
-    // session's word alone, a plain parent's card and its subtask's ask both stood before him (2026-12-25).
-    expect(filesWith(/\btreeThreadAsksOf\(/).filter((f) => f !== 'src/core/same-ask-meaning.ts')).toEqual(['src/core/ask-repeat.ts', 'src/core/same-ask-tree.ts'])
-    expect(code('src/core/ask-repeat.ts')).toMatch(/export async function askAgainIfRepeat[\s\S]*?repeatOf\([\s\S]*?tree: !r\.same_as/)
+    expect(code('src/core/same-ask-tree.ts').match(/\bfindSameAsk\(/g)).toHaveLength(1)
   })
 
-  it('the roll-up stays deterministic: no model call reads or folds the shown status', () => {
-    for (const f of ['src/core/user-status-sync.ts', 'src/core/same-ask.ts', 'src/core/user-status.ts']) expect(code(f), f).not.toMatch(/same-ask-meaning|fast-model-call/)
-  })
-
-  it('the call is bounded: one source, a hard cap, the fast model helper', () => {
-    const m = code('src/core/same-ask-meaning.ts')
-    expect(m).toMatch(/callFastModel\(\{[\s\S]*?source: 'same-ask-meaning'[\s\S]*?capMs: MEANING_CAP_MS/)
-    expect(code('src/core/fast-model-call.ts')).toMatch(/Math\.min\(fastCallBudgetMs\(config, c\.directMs\), c\.capMs \?\? Infinity\)/)
+  it('no file that decides it reads a model', () => {
+    for (const f of ['src/core/user-status-sync.ts', 'src/core/same-ask.ts', 'src/core/user-status.ts', 'src/core/ask-repeat.ts', 'src/core/decision-owner.ts', 'src/core/tree-cards.ts', 'src/core/sessions/standing-asks.ts', 'src/core/sessions/owner-answered.ts']) expect(code(f), f).not.toMatch(/fast-model-call/)
   })
 })
 

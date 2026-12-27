@@ -33,7 +33,7 @@ export interface FastModelCall {
    *  one is raised to it. The Claude Code CLI takes no such cap and uses its own. */
   maxTokens?: number;
   /** A hard cap on every channel, a CLI or a local model included: a check a write waits on
-   *  (same-ask-meaning.ts) gives up rather than hold the write for a minute. It also marks the read
+   *  gives up rather than hold the write for a minute. It also marks the read
    *  as one its caller waits on, so the caller's own deadline cuts it too (fitToCaller). */
   capMs?: number;
 }
