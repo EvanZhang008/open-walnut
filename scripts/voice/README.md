@@ -72,8 +72,8 @@ Steps:
    `ffmpeg -f lavfi -i "flite=textfile=answer.txt:voice=slt" -ar 16000 -ac 1 answer.wav` and
    `ffmpeg -f lavfi -i "flite=text='Stop.':voice=rms" -ar 16000 -ac 1 stop.wav`.
 2. The stop word: `bun scripts/voice/hear-check.ts --audio <folder> --walnut <url> > stop.json`, where
-   `<url>` is a Walnut with a speech engine of its own (an isolated one, or a running one: the route
-   it uses keeps nothing). It plays nothing and takes a few minutes. `--level 0.33` makes the word a
+   `<url>` is an isolated Walnut with a speech engine of its own, on a machine where no person's
+   engine runs (the user's own Walnut refuses a test run its speech routes). It plays nothing and takes a few minutes. `--level 0.33` makes the word a
    third as loud as the answer at the microphone (someone a metre off); `--dry` takes `stop.wav` as
    it is, for a file that is already the word as a room gives it from that distance. One file per
    distance; step 4 takes them all.

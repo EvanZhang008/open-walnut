@@ -212,6 +212,24 @@ describe('test-run objects stay off the board', () => {
     expect(await projectNames()).toContain('Probe Lead Room')
   })
 
+  // 2026-12-27: a voice test rig's 1,324 clips were read by the engine the person talks through.
+  it('a test run is refused the speech engine and the recorder; a read, and anyone else, goes on', async () => {
+    const clip = { audio: 'AAAA', format: 'wav' }
+    for (const route of ['/api/stt/draft', '/api/stt/warmup', '/api/audio/start']) {
+      const r = await api('POST', route, clip, TEST)
+      expect([r.status, r.data?.code], route).toEqual([409, 'test_run'])
+    }
+    for (const route of ['/api/v1/stt/draft', '/api/v1/stt/transcribe', '/api/v1/stt/recordings/none/transcribe']) {
+      const r = await api('POST', route, clip, TEST)
+      expect([r.status, r.data?.error?.code], route).toEqual([409, 'test_run'])
+    }
+    expect((await api('GET', '/api/stt/status', undefined, TEST)).status).toBe(200)
+    // The same request with no mark reaches the route (which has no engine here, or finds the clip bad): never this refusal.
+    const own = await api('POST', '/api/v1/stt/draft', clip)
+    expect(own.data?.error?.code).not.toBe('test_run')
+    expect(own.status).not.toBe(409)
+  })
+
   it('the CLI marks its writes with WALNUT_TEST_RUN', async () => {
     const { executeOp } = await import('../../src/ops/executor.js')
     process.env.WALNUT_TEST_RUN = 'cli-probe'

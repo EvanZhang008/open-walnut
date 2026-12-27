@@ -131,6 +131,17 @@ Throwaway servers (ephemeral, the test
 runner, a data home in a temp or task dir) ignore the header; `WALNUT_TEST_RUN_MARK=1` turns it on
 there, as `tests/e2e/test-run-objects.test.ts` does.
 
+**A test run does not use the person's speech engine** (`src/web/middleware/stt-test-run.ts`;
+2026-12-27: a voice test rig sent 1,324 clips in six hours to the user's own Walnut, and the engine
+he talks through read them all). On the user's own install every request of a test run under
+`/api/stt`, `/api/v1/stt` and `/api/audio` that is not a read answers 409 `test_run`. A test keeps
+its clips and reads them afterwards (`scripts/voice/real-page`, `--stt defer`), or runs against a
+throwaway Walnut on a machine where the person's engine does not run (a dev host), started with
+`WALNUT_STT_AUTO_SETUP=1` for an engine of its own. Not on the person's own Mac: a throwaway server
+opted in there takes over the engine already loaded on the shared ports
+(`src/core/stt/voice-here.ts`). `tests/web/middleware/stt-test-run.test.ts` fails on a speech router
+mounted where the guard does not stand.
+
 **A test run reaches what the user does and never writes as him** (`src/core/sessions/stand-in-client.ts`,
 the one question both this and a browser under automation answer; 2026-12-25: a check's script asked 27
 side-thread questions that went into their sessions as the user's own typing). On the user's own

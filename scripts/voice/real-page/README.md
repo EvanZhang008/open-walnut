@@ -31,7 +31,13 @@ A run in which `app-init.js` had to refuse something ends there and writes no re
   make the files on another machine and copy `www/audio` and `tts-cache` into the work folder. The
   Chinese answer (`--answer zh`) is spoken by `espeak-ng`; without it that one answer gets no files.
 - An isolated Walnut built from the commit you test, on the same machine.
-- For the stop word: a Walnut with a speech engine of its own. Its draft route keeps nothing.
+- For the stop word: `--stt defer`, which keeps the clips to read afterwards; or, on a machine where no
+  person's engine runs (a dev host), an isolated Walnut there with a speech engine of its own (start
+  it with `WALNUT_STT_AUTO_SETUP=1`; `WALNUT_STT_LLAMA_HOME=<folder>` keeps the Linux engine's files
+  between runs). Its draft route keeps nothing. Never the user's own Walnut: it refuses a test run
+  its speech routes, and `run.sh` refuses an `--stt` address that is not on this machine. Not an
+  opted-in isolated Walnut on the person's own Mac either: it takes over the engine already loaded
+  there, which is the one the person talks through.
 
 Speech, profiles and results are kept in the work folder, `$TMPDIR/walnut-voice-real-page` unless
 `--work <folder>` names another. It is never inside the repo.
@@ -138,10 +144,12 @@ A run whose delay cannot jump ends at that take (a loop started with delay 0 has
 and the clip cutting all run, each clip is kept (`<out>/clips/clip-<n>.wav`, with when it came and the
 fields the page sent in `log.jsonl`) and answered at once as a sound with no words. So the page never
 stops for a stop word in such a run, a take's result says `sttDeferred`, and the walk's lone "Stop."
-step only says whether the listener cut a clip of it. Afterwards, on a machine that reaches an engine:
+step only says whether the listener cut a clip of it. Afterwards, against an isolated Walnut that has an
+engine, on a machine where no person's engine runs (the user's own Walnut refuses a test run, and an
+opted-in isolated one on the person's Mac would read them with the person's engine):
 
 ```bash
-bun scripts/voice/real-page/read-deferred.mjs --clips <work>/out/<name>/clips --walnut <url of a Walnut with a speech engine>
+bun scripts/voice/real-page/read-deferred.mjs --clips <work>/out/<name>/clips --walnut <url of an isolated Walnut with a speech engine>
 ```
 
 It reads the clips one at a time through that Walnut's draft route, as the page would have sent them,

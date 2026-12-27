@@ -7,7 +7,7 @@
 # `defer`: for a machine that reaches no speech engine. No clip is read: each is kept, with when it came
 # and the fields the page sent with it, and answered at once as a sound with no words, so the page
 # never stops for a stop word. read-deferred.mjs reads the kept clips afterwards, where an engine is.
-import base64, json, os, sys, time, urllib.request
+import base64, json, os, sys, time, urllib.error, urllib.request
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 PORT = int(sys.argv[1]); OUT = sys.argv[2]; WALNUT = sys.argv[3].rstrip('/')
@@ -39,6 +39,7 @@ class H(BaseHTTPRequestHandler):
         text, error = '', None
         if not DEFER:
             try: text = read(body)
+            except urllib.error.HTTPError as e: error = '%s: %s' % (e, e.read().decode('utf-8', 'replace')[:400])  # the refusal's own words
             except Exception as e: error = str(e)
         ms = round((time.time() - t) * 1000)
         # `asked`: what the page sent beside the sound, for the one who reads the clip later to send again.

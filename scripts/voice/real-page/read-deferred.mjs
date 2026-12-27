@@ -16,7 +16,7 @@ import { isStopPhrase } from '../../../web/src/voice/stop-word.ts'
 
 const args = Object.fromEntries(process.argv.slice(2).flatMap((a, i, all) => (a.startsWith('--') ? [[a.slice(2), all[i + 1] && !all[i + 1].startsWith('--') ? all[i + 1] : '']] : [])))
 const CLIPS = args.clips, WALNUT = (args.walnut ?? '').replace(/\/$/, '')
-if (!CLIPS || !URL.canParse(WALNUT)) { console.error('usage: bun read-deferred.mjs --clips <folder> --walnut <url of a Walnut with a speech engine> [--only <n,n,...>]'); process.exit(2) }
+if (!CLIPS || !URL.canParse(WALNUT)) { console.error('usage: bun read-deferred.mjs --clips <folder> --walnut <url of an isolated Walnut with a speech engine> [--only <n,n,...>]'); process.exit(2) }
 const lines = (file) => (fs.existsSync(file) ? fs.readFileSync(file, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)) : [])
 if (!fs.existsSync(path.join(CLIPS, 'log.jsonl'))) { console.error(`read-deferred: ${CLIPS} has no log.jsonl: not the clips folder of a run`); process.exit(2) }
 const only = args.only ? new Set(args.only.split(',').map(Number)) : null

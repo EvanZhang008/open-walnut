@@ -8,7 +8,7 @@
 #   --scenarios <list>  such as a:5,b:5 (id, or id:takes; README.md lists them). Default a,b
 #   --sets <list>       off,on: the experiment voice_answer_dip. Default off
 #   --reps <n>          takes per scenario that names none. Default 2
-#   --stt <url>         a Walnut with a speech engine of its own: turns voice_stop_word on, and its clips are read there
+#   --stt <url>         an isolated Walnut on this machine with a speech engine of its own (never where a person's engine runs): turns voice_stop_word on, and its clips are read there
 #   --stt defer         no engine is reached from here: the stop word is on, its clips are kept and read afterwards
 #                       (read-deferred.mjs), and the page never stops for one (README.md)
 #   --runs <file>       write what was heard, for record-heard.ts; needs --commit
@@ -58,6 +58,9 @@ done
 [ -n "${VOICE_LOOP_DEVICE:-}" ] || refuse "VOICE_LOOP_DEVICE is not set: name the virtual loop device every sound goes to (its label or a part of it)"
 export VOICE_LOOP_DEVICE
 [ -n "$WALNUT" ] || refuse "--walnut <url> is needed: an isolated Walnut (bun run dev:ephemeral prints its port)"
+# Clips are read on this machine only: the user's own Walnut refuses a test run its speech routes
+# (src/web/middleware/stt-test-run.ts), and a relay to another machine's engine uses what a person talks through.
+case "$STT" in ''|defer|http://localhost:*|http://127.0.0.1:*) ;; *) refuse "--stt $STT is not on this machine: 'defer' keeps the clips to read afterwards; on a machine where no person's engine runs (a dev host), name the isolated Walnut here, started with WALNUT_STT_AUTO_SETUP=1" ;; esac
 command -v bun > /dev/null || refuse "bun is not installed"
 WORK="$(bun -e 'console.log(require("path").resolve(process.argv[1]))' "$WORK")"
 case "$WORK/" in "$REPO"/*) refuse "--work $WORK is inside the repo: sound files and profiles stay out of it" ;; esac
