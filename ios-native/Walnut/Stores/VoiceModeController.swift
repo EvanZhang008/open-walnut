@@ -313,11 +313,17 @@ final class VoiceModeController {
         ) { [weak self] _ in
             MainActor.assumeIsolated { self?.appBecameActive() }
         }
-        if handsFree {
-            resignObserver = notifications.addObserver(
-                forName: UIApplication.willResignActiveNotification, object: nil, queue: .main
-            ) { [weak self] _ in
-                MainActor.assumeIsolated { self?.appWillResign() }
+        // Hands-free pauses for anything over Walnut. A take the person opened and closes with a tap
+        // ends only when Walnut is really left: the recorder alone goes on behind other apps.
+        resignObserver = notifications.addObserver(
+            forName: handsFree ? UIApplication.willResignActiveNotification : UIApplication.didEnterBackgroundNotification,
+            object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                if self.handsFree { return self.appWillResign() }
+                self.pausedForAway = true
+                self.recorder.stopAsLeft()
             }
         }
     }
@@ -351,9 +357,12 @@ final class VoiceModeController {
         case .idle:
             noteCut()
             speaker.stop(handoff: true)
-            if !(await recorder.start()) {
+            guard await openMic(preRoll: 0) else {
                 notice = recorder.errorMessage
+                return
             }
+            // Left while the microphone was opening.
+            if pausedForAway { recorder.stopAsLeft() }
         }
     }
 

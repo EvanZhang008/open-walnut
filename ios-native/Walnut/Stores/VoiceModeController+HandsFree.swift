@@ -200,7 +200,7 @@ extension VoiceModeController {
         evaluate(now: Date())
     }
 
-    private func openMic(preRoll: TimeInterval) async -> Bool {
+    func openMic(preRoll: TimeInterval) async -> Bool {
         if let micOpener { return await micOpener() }
         if let duplex {
             var on = duplex.isOn

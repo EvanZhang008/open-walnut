@@ -1227,6 +1227,11 @@ final class VoiceRecorder: NSObject {
     /// user has not seen go into the draft, where they can read them first.
     var onDrainedText: ((String) -> Void)?
 
+    /// Voice mode with a tap for each take: Walnut was left with one running (2026-12-27: it went on
+    /// recording behind other apps, with nothing on screen to say so). It ends as a call ends one:
+    /// kept, heard, its words shown and never sent on their own. A dictation goes on (the contract above).
+    func stopAsLeft() { handleInterruptionBegan(kind: "left Walnut") }
+
     /// System interruptions & media-server resets end the take for us. Stop
     /// gracefully, PRESERVE the partial audio, then immediately try to
     /// transcribe it — success lands in the composer via `onAutoStopText`,
@@ -1235,8 +1240,11 @@ final class VoiceRecorder: NSObject {
         guard state == .recording else { return }
         AppLog.warn("voice", "recording interrupted — preserving", ["kind": kind, "elapsed": String(Int(elapsed))])
         let id = recordingID
+        // The running take was what kept Walnut awake behind other apps.
+        let time = VoiceBackgroundTime("voice-interrupted")
         preserveAndStop(reason: "interrupted")
         Task { [weak self] in
+            defer { time.end() }
             guard let self else { return }
             if let text = await self.retryPending(only: id) {
                 self.onAutoStopText?(text)

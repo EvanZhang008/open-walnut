@@ -63,14 +63,14 @@ final class VoiceKeptTakesTests: XCTestCase {
     }
 
     /// `onSend`: runs while the words are on their way.
-    private func rig(onSend: @escaping () async -> Void = {}) -> Rig {
+    private func rig(handsFree: Bool = true, app: NotificationCenter = NotificationCenter(), onSend: @escaping () async -> Void = {}) -> Rig {
         let recorder = VoiceRecorder(store: store)
         let speaker = Speaker()
         var send: ((String) -> Bool)?
         let voice = VoiceModeController(
-            sessionID: "kept", rows: [], recorder: recorder, speaker: speaker, handsFree: true,
+            sessionID: "kept", rows: [], recorder: recorder, speaker: speaker, handsFree: handsFree,
             liveWords: VoiceLiveWords(draft: { _ in "" }), isAppActive: { true },
-            notifications: NotificationCenter()
+            notifications: app
         ) { words in
             let sent = send?(words) ?? true
             await onSend()
@@ -155,6 +155,37 @@ final class VoiceKeptTakesTests: XCTestCase {
     }
 
     // MARK: - Cut off, closed, killed
+
+    /// With a tap for each take, leaving Walnut left the microphone on behind other apps. The take
+    /// ends there, and its words wait for his tap. Control Center over Walnut is not leaving it.
+    func testLeavingWalnutEndsATakeHeOpenedWithATapAndKeepsItsWords() async {
+        let app = NotificationCenter()
+        let r = rig(handsFree: false, app: app)
+        defer { r.voice.shutDown() }
+        await r.voice.micTapped()
+        XCTAssertEqual(r.voice.phase, .listening)
+        app.post(name: UIApplication.willResignActiveNotification, object: nil)
+        XCTAssertEqual(r.voice.phase, .listening, "a glance at Control Center ended his take")
+        app.post(name: UIApplication.didEnterBackgroundNotification, object: nil)
+        XCTAssertNotEqual(r.voice.recorder.state, .recording, "it records on behind other apps")
+        await waitUntil("its words shown") { r.voice.unsentText == "Turn on the lights" }
+        XCTAssertEqual(r.sent, [], "words went out without his tap")
+    }
+
+    /// He taps the mic and swipes home before it opened: it must not open behind the other app.
+    func testLeavingWhileTheMicOpensLeavesNothingRecording() async {
+        let app = NotificationCenter()
+        let r = rig(handsFree: false, app: app)
+        defer { r.voice.shutDown() }
+        let open = r.voice.micOpener
+        r.voice.micOpener = {
+            app.post(name: UIApplication.didEnterBackgroundNotification, object: nil)
+            return await open?() ?? false
+        }
+        await r.voice.micTapped()
+        XCTAssertEqual(r.mics.count, 1)
+        XCTAssertNotEqual(r.voice.recorder.state, .recording, "it records behind other apps")
+    }
 
     /// A call ends the take. Its words were transcribed and shown nowhere.
     func testTheWordsOfATakeACallCutOffAreShown() async {

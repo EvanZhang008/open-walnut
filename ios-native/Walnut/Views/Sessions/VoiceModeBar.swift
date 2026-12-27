@@ -31,6 +31,16 @@ struct VoiceModeBar: View {
     @ScaledMetric(relativeTo: .body) private var micSize: CGFloat = 64
 
     var body: some View {
+        bar
+            // The phone locking itself ends a take, and someone talking touches nothing. Ten minutes at
+            // most: a take opened with a tap and forgotten must not keep the phone lit.
+            .onChange(of: voice.phase == .listening && voice.recorder.elapsed < 600, initial: true) { _, awake in
+                UIApplication.shared.isIdleTimerDisabled = awake
+            }
+            .onDisappear { UIApplication.shared.isIdleTimerDisabled = false }
+    }
+
+    private var bar: some View {
         VStack(spacing: 8) {
             VoiceNoticeRows(
                 voice: voice.recorder, idPrefix: "voiceMode", whileRecording: voice.handsFree, why: voice.keptNote,
