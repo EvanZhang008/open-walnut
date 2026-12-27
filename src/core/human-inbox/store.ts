@@ -51,7 +51,7 @@ import { letterJoinedBy, matterLetterFor, noteJoinedOp, alertLettersAbout, adopt
 import { credentialAskBeyond, credentialAskWithin, credentialFullNote } from './credential-full.js';
 import { foldKeepOf, readFoldKeep, restoreFold, restoreFolds, writeFoldKeep, type FoldKeep } from './fold-keep.js';
 import { walnutLetterLanguage, type LetterLang } from './walnut-letters/languages.js';
-import { resolveCredentialAsk, findCredentialLetter, storedCredentialAskOf, credentialAskContext, credentialFoldAddsTurn, credentialAfterFold, credentialAskLeft, type CredentialKind, type RenewedSignIn, credentialScopes, type CredentialAsk } from './credential-ask.js';
+import { resolveCredentialAsk, findCredentialLetter, storedCredentialAskOf, credentialAskContext, credentialFoldAddsTurn, credentialAfterFold, credentialStopsChanged, credentialAskLeft, type CredentialKind, type RenewedSignIn, credentialScopes, type CredentialAsk } from './credential-ask.js';
 import { joinedLetterOf, type JoinedLetter } from './joined-letter.js';
 import { normalizeAskRead, type AskReadMark } from '../org/ask-read-mark.js';
 import { copyCallerCounter } from '../observability/memory-ledger.js';
@@ -974,6 +974,7 @@ export async function sendLetterOnce(
   let joined: JoinedLetter | null = null;
   // This send's words went into `first` as a new turn (a sign-in or matter fold).
   let turnAdded = false;
+  let stopsChanged = false;
   const addTurn = (kept: LetterRecord, text = record.textPreview) => {
     kept.read = false;
     kept.readAt = Date.now();
@@ -1021,6 +1022,9 @@ export async function sendLetterOnce(
           kept.credentialAsk = credentialAfterFold(credentialAsk, credentialLetter.credentialAsk);
           delete kept.signInDoneAt;
           addTurn(kept);
+        } else if (credentialAsk && credentialLetter.credentialAsk && credentialStopsChanged(credentialAsk, credentialLetter.credentialAsk)) {
+          kept.credentialAsk = credentialAfterFold(credentialAsk, credentialLetter.credentialAsk);
+          stopsChanged = true;
         }
         noteJoinedOp(kept, opKey);
         first = { ...kept };
@@ -1064,8 +1068,10 @@ export async function sendLetterOnce(
   if (first) {
     const kept: LetterRecord = first;
     if (kept.id !== id && !turnAdded) await fsp.rm(bodyFile, { force: true }).catch(() => {});
-    if (turnAdded && kept.credentialAsk) kept.subject = await refreshSignIn(kept.id) ?? kept.subject;
+    if ((turnAdded || stopsChanged) && kept.credentialAsk) kept.subject = await refreshSignIn(kept.id) ?? kept.subject;
     if (turnAdded) emitLetterEvent(kept, 'reply', record.textPreview, opts.quiet === true);
+    // No turn, so no event: the card is told here.
+    else if (stopsChanged) void import('./sign-in-card.js').then((m) => m.syncSignInCard()).catch(() => {});
     // Assigned inside the locked callback, so read back through a cast (TS keeps its `null` narrowing).
     const into = joined as JoinedLetter | null;
     if (into) {

@@ -1,7 +1,7 @@
 import type { Config } from '../types.js'
 import type { LetterRecord, NewLetter } from './types.js'
 import { inSignInRound } from './sign-in-round.js'
-import { CREDENTIAL_KINDS, type CredentialKind, type CredentialScope, type CredentialAsk } from './letter-types.js'
+import { CREDENTIAL_KINDS, type CredentialKind, type CredentialPart, type CredentialScope, type CredentialAsk } from './letter-types.js'
 export { CREDENTIAL_KINDS, type CredentialKind, type CredentialScope, type CredentialAsk } from './letter-types.js'
 
 const isKind = (k: unknown): k is CredentialKind => (CREDENTIAL_KINDS as readonly unknown[]).includes(k)
@@ -14,30 +14,50 @@ export const ALSO_MAX = 8
  */
 export const LETTER_ALSO_MAX = 31
 
+/** The longest `stops` (letter-check.ts says the same). */
+export const STOPS_MAX = 120
+
+/** One credential as it is kept; an empty `stops` is kept too: it takes the words away (partAfterFold). */
+function partOf(k: { kind: CredentialKind; expiresAt?: unknown; stops?: unknown }): CredentialPart {
+  return {
+    kind: k.kind,
+    ...(typeof k.expiresAt === 'number' && Number.isFinite(k.expiresAt) && k.expiresAt > 0 ? { expiresAt: k.expiresAt } : {}),
+    ...(typeof k.stops === 'string' ? { stops: k.stops.replace(/\s+/g, ' ').trim().slice(0, STOPS_MAX) } : {}),
+  }
+}
+
+/** Every credential a scope asks, its own first. */
+export const credentialParts = (s: CredentialScope): CredentialPart[] => [partOf(s), ...(s.folded ?? [])]
+
+const scopeOf = (host: string, [own, ...folded]: readonly CredentialPart[]): CredentialScope => ({ host, ...own!, ...(folded.length ? { folded } : {}) })
+
 function normalizeScope(raw: unknown): CredentialScope | undefined {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined
   const r = raw as Record<string, unknown>
   if (typeof r.host !== 'string' || !r.host.trim() || r.host.length > 200) return undefined
   if (!isKind(r.kind)) return undefined
   if (r.expiresAt !== undefined && (typeof r.expiresAt !== 'number' || !Number.isFinite(r.expiresAt) || r.expiresAt <= 0)) return undefined
-  const folded: Array<{ kind: CredentialKind; expiresAt?: number }> = []
+  const folded: CredentialPart[] = []
   for (const f of Array.isArray(r.folded) ? r.folded.slice(0, 12) : []) {
     const k = (f as { kind?: unknown } | null)?.kind
-    const at = (f as { expiresAt?: unknown } | null)?.expiresAt
     if (!isKind(k) || k === r.kind || folded.some((x) => x.kind === k)) continue
-    folded.push({ kind: k, ...(typeof at === 'number' && Number.isFinite(at) && at > 0 ? { expiresAt: at } : {}) })
+    folded.push(partOf({ ...(f as object), kind: k }))
   }
-  return { host: r.host.trim(), kind: r.kind, ...(r.expiresAt ? { expiresAt: r.expiresAt as number } : {}), ...(folded.length ? { folded } : {}) }
+  return scopeOf(r.host.trim(), [partOf({ ...r, kind: r.kind }), ...folded])
 }
 
-/** One scope per machine: the first named keeps its place, later ones for a machine already named drop. */
+/** One scope per machine: the first named keeps its place; another credential of a machine already named joins it there, the same one again drops. */
 function withAlso(primary: CredentialScope, others: readonly CredentialScope[]): CredentialAsk {
+  let first = primary
   const also: CredentialScope[] = []
+  const taking = (into: CredentialScope, s: CredentialScope) => scopeOf(into.host, [...credentialParts(into), ...credentialParts(s).filter((k) => !credentialParts(into).some((h) => h.kind === k.kind))])
   for (const s of others) {
-    if (s.host === primary.host || also.some((a) => a.host === s.host)) continue
-    if (also.length < LETTER_ALSO_MAX) also.push(s)
+    const i = also.findIndex((a) => a.host === s.host)
+    if (s.host === first.host) first = taking(first, s)
+    else if (i >= 0) also[i] = taking(also[i]!, s)
+    else if (also.length < LETTER_ALSO_MAX) also.push(s)
   }
-  return { ...primary, ...(also.length ? { also } : {}) }
+  return { ...first, ...(also.length ? { also } : {}) }
 }
 
 export function normalizeCredentialAsk(raw: unknown): CredentialAsk | undefined {
@@ -91,19 +111,46 @@ export function sameCredentialAsk(a: CredentialScope, b: CredentialScope): boole
   return a.expiresAt === undefined || b.expiresAt === undefined || a.expiresAt === b.expiresAt
 }
 
-/** Folding one machine's `asked` into that machine's scope of the open letter adds a turn. */
+/**
+ * Folding one machine's `asked` into that machine's scope of the open letter adds a turn: a credential
+ * it does not ask yet, or a known newer expiry of one it does.
+ */
 function scopeFoldAddsTurn(asked: CredentialScope, first: CredentialScope): boolean {
-  const newer = (known: number | undefined) => asked.expiresAt !== undefined && (known === undefined || asked.expiresAt > known)
-  if (asked.kind === first.kind) return newer(first.expiresAt)
-  // Of another kind: once per episode of that kind (a known newer expiry is told again).
-  const told = first.folded?.find((f) => f.kind === asked.kind)
-  return !told || newer(told.expiresAt)
+  return credentialParts(asked).some((k) => {
+    const told = credentialParts(first).find((f) => f.kind === k.kind)
+    return !told || (k.expiresAt !== undefined && (told.expiresAt === undefined || k.expiresAt > told.expiresAt))
+  })
+}
+
+/** The newest ask's time and words count; what it leaves out stays, and an empty `stops` takes the words away. */
+function partAfterFold(asked: CredentialPart, held: CredentialPart | undefined): CredentialPart {
+  // An older expiry is an old reading, sent beside something new: it moves no time back.
+  if (held?.expiresAt !== undefined && asked.expiresAt !== undefined && asked.expiresAt < held.expiresAt) return held
+  const stops = asked.stops ?? held?.stops
+  const expiresAt = asked.expiresAt ?? held?.expiresAt
+  return { kind: asked.kind, ...(expiresAt !== undefined ? { expiresAt } : {}), ...(stops ? { stops } : {}) }
 }
 
 function scopeAfterFold(asked: CredentialScope, first: CredentialScope): CredentialScope {
-  if (asked.kind === first.kind) return { ...first, ...(asked.expiresAt !== undefined ? { expiresAt: asked.expiresAt } : {}) }
-  const entry = { kind: asked.kind, ...(asked.expiresAt !== undefined ? { expiresAt: asked.expiresAt } : {}) }
-  return { ...first, folded: [...(first.folded ?? []).filter((f) => f.kind !== asked.kind), entry] }
+  let parts = credentialParts(first)
+  for (const k of credentialParts(asked)) {
+    const i = parts.findIndex((h) => h.kind === k.kind)
+    parts = i >= 0 ? parts.map((h, j) => (j === i ? partAfterFold(k, h) : h)) : [...parts, partAfterFold(k, undefined)]
+  }
+  return scopeOf(first.host, parts)
+}
+
+/**
+ * `asked` says other words of what stops for a credential the open letter asks already, of the same
+ * expiry: the letter takes them with no turn and no news (2026-12-27: a card named the certificate that had
+ * run out, and not the cookie due at 9:40 whose monitors would stop).
+ */
+export function credentialStopsChanged(asked: CredentialAsk, first: CredentialAsk): boolean {
+  const held = credentialScopes(first)
+  return credentialScopes(asked).some((s) => credentialParts(s).some((k) => {
+    const h = held.filter((x) => x.host === s.host).flatMap(credentialParts).find((x) => x.kind === k.kind)
+    return !!h && k.stops !== undefined && k.stops !== (h.stops ?? '') && (k.expiresAt === undefined || k.expiresAt === h.expiresAt)
+  }))
 }
 
 /**
@@ -130,7 +177,7 @@ export function credentialAfterFold(asked: CredentialAsk, first: CredentialAsk):
     if (s.host === own!.host) { own = scopeAfterFold(s, own!); continue }
     const i = others.findIndex((o) => o.host === s.host)
     if (i >= 0) others[i] = scopeAfterFold(s, others[i]!)
-    else others = [...others, { host: s.host, kind: s.kind, ...(s.expiresAt !== undefined ? { expiresAt: s.expiresAt } : {}) }]
+    else others = [...others, scopeOf(s.host, credentialParts(s))]
   }
   return withAlso(own!, others)
 }
@@ -195,15 +242,17 @@ export function findCredentialLetter(ask: CredentialAsk, letters: readonly Lette
     if (signInAskOpen(letter)) return asked.some((s) => signInAskedNow(letter, s.host, now, s))
     // Closed by its sender or a rule (settled, archived with a reason) is not the user having seen it.
     if (letter.settled || (letter.archived && letter.archivedReason)) return false
-    // Every machine asked, of the same kind and known expiry, is in it: the same ask again.
+    // Every credential asked, of the same known expiry, is in it: the same ask again.
     const held = credentialScopes(scope)
-    return asked.every((s) => s.expiresAt !== undefined && held.some((h) => h.host === s.host && h.kind === s.kind && h.expiresAt === s.expiresAt))
+    return asked.every((s) => credentialParts(s).every((k) => k.expiresAt !== undefined
+      && held.some((h) => h.host === s.host && credentialParts(h).some((p) => p.kind === k.kind && p.expiresAt === k.expiresAt))))
   })
 }
 
-/** The ask names this Mac's own sign-in (not only its login cookie), on any of its machines. */
+/** The ask names this Mac's own sign-in and not its login cookie, which no checker vouches for. */
 export function asksMacSignIn(ask: CredentialAsk): boolean {
-  return credentialScopes(ask).some((part) => part.host === '__local__' && part.kind !== 'login-cookie')
+  const own = credentialScopes(ask).filter((s) => s.host === '__local__').flatMap(credentialParts)
+  return own.length > 0 && !own.some((k) => k.kind === 'login-cookie')
 }
 
 /**
@@ -226,11 +275,8 @@ export function credentialAskLeft(ask: CredentialAsk, done: RenewedSignIn = {}):
   const left: CredentialScope[] = []
   for (const s of credentialScopes(ask)) {
     if (s.host !== host) { left.push(s); continue }
-    const kinds = [{ kind: s.kind, ...(s.expiresAt !== undefined ? { expiresAt: s.expiresAt } : {}) }, ...(s.folded ?? [])]
-      .filter((k) => !renewed(k))
-    if (!kinds.length) continue
-    const [first, ...rest] = kinds
-    left.push({ host: s.host, kind: first!.kind, ...(first!.expiresAt !== undefined ? { expiresAt: first!.expiresAt } : {}), ...(rest.length ? { folded: rest } : {}) })
+    const parts = credentialParts(s).filter((k) => !renewed(k))
+    if (parts.length) left.push(scopeOf(s.host, parts))
   }
   const [own, ...others] = left
   return own ? withAlso(own, others) : undefined

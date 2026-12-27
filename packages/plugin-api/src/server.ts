@@ -737,6 +737,8 @@ export interface LetterSignIn {
   kind: 'ssh-certificate' | 'login-cookie' | 'login'
   /** When the sign-in runs out, in epoch milliseconds, if known. */
   expiresAt?: number
+  /** What stops then, a noun phrase of at most 120 characters: the sign-in card says it first, with the time. */
+  stops?: string
 }
 
 export interface LetterSendInput {

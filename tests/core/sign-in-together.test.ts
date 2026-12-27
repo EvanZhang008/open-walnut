@@ -9,7 +9,7 @@ import { wipeInbox } from '../helpers/wipe-inbox.js'
 vi.mock('../../src/constants.js', () => createMockConstants('sign-in-together', { IS_EPHEMERAL: true }))
 import { WALNUT_HOME } from '../../src/constants.js'
 import { saveConfig } from '../../src/core/config-manager.js'
-import { getLetter, sendLetterOnce } from '../../src/core/human-inbox/store.js'
+import { getLetter, narrowSignIn, sendLetterOnce } from '../../src/core/human-inbox/store.js'
 import { togetherReader } from '../../src/core/human-inbox/walnut-letters/sign-in-together.js'
 import { signInMachines } from '../../src/core/human-inbox/sign-in-round.js'
 import { signInCardLabel, signInCardWords, signInSteps, signInTitle, STEPS_END, type SignInStep } from '../../src/core/human-inbox/walnut-letters/sign-in-words.js'
@@ -17,7 +17,8 @@ import { SSH_CERT_EXPIRY, sshCertExpiredTurn } from '../../src/core/human-inbox/
 import { HOST_SIGN_IN } from '../../src/core/human-inbox/walnut-letters/host-sign-in.js'
 import { latestFits } from '../../src/lib/thread-latest.js'
 import type { Config } from '../../src/core/types.js'
-import type { CredentialAsk } from '../../src/core/human-inbox/credential-ask.js'
+import { credentialAfterFold, findCredentialLetter, type CredentialAsk } from '../../src/core/human-inbox/credential-ask.js'
+import type { LetterRecord } from '../../src/core/human-inbox/types.js'
 
 const ZONE_WAS = process.env.TZ
 beforeAll(() => { process.env.TZ = 'America/Los_Angeles' })
@@ -116,5 +117,62 @@ describe('an open letter', () => {
     expect(after.id).toBe(letter.id)
     expect(after.subject).toContain('acmelogin-all')
     expect(after.body!.split(STEPS_END)[0]).toMatch(/`acmelogin-all`[\s\S]+Backup[\s\S]+`acmelogin -o -s`/)
+  })
+})
+
+describe('what stops, said by the sender (credential_ask stops)', () => {
+  const TOOL = 'the nightly region checks'
+  const asked: CredentialAsk = { host: 'cloudbox', kind: 'ssh-certificate', expiresAt: NOW - 3_600_000, folded: [{ kind: 'login-cookie', expiresAt: AT, stops: TOOL }] }
+  it('is the first line of the letter and the card and the line under the title, with its time; past it, it says so', async () => {
+    for (const lang of ['en', 'zh'] as const) {
+      const m = await machines(asked, [GROUP], lang)
+      for (const text of [signInSteps(lang, m, clock), signInCardWords(lang, m, clock)]) expect(text.split('\n')[0]).toMatch(/^\*\*.*1:40.*\*\*$/)
+      const { tldr } = signInCardLabel(lang, m, clock)
+      expect(tldr).toMatch(/1:40/)
+      expect(tldr).toContain('the nightly')
+      expect(latestFits(tldr)).toBe(true)
+      expect(signInCardWords(lang, m, { now: AT + 60_000 }).split('\n')[0]).toMatch(/^\*\*(Stopped tomorrow|Stopped today|.*\u5df2\u8fc7\u671f)/)
+    }
+    expect(signInCardWords('en', await machines(asked), clock).split('\n')[0]).toBe(`**Stops tomorrow at 1:40 AM unless you renew: ${TOOL}.**`)
+  })
+  it('the next to stop leads, and long words are cut before the time is', async () => {
+    const m = await machines({ ...asked, stops: 'pushes', folded: [{ kind: 'login-cookie', expiresAt: AT, stops: 'x '.repeat(55) }] })
+    expect(signInCardWords('en', m, clock)).toMatch(/^\*\*Stops [^\n]+\n\n\*\*Stopped [^\n]+pushes/)
+    const { tldr } = signInCardLabel('en', m, clock)
+    expect(tldr).toMatch(/^Stops Dec 27, 1:40 AM unless/)
+    expect(latestFits(tldr)).toBe(true)
+  })
+  it('one send names two credentials of a machine; the same ask again changes the words with no turn; renewed, they go', async () => {
+    await wipeInbox(WALNUT_HOME)
+    await saveConfig({ session: { reply_language: 'Talk to the user in English.' }, hosts: HOSTS } as never)
+    const soon = Date.now() + 3 * 3_600_000
+    const send = (stops?: string, expiresAt = soon) => sendLetterOnce({ subject: 'cloudbox', type: 'review', markdown: 'Both.', sender: { sessionId: 'external' },
+      credential_ask: { host: 'cloudbox', kind: 'ssh-certificate', expiresAt: soon, also: [{ host: 'cloudbox', kind: 'login-cookie', expiresAt, ...(stops !== undefined ? { stops } : {}) }] } }, { quiet: true })
+    const { letter } = await send('the backups')
+    const now = async () => (await getLetter(letter.id))!
+    expect((await now()).credentialAsk).toEqual({ host: 'cloudbox', kind: 'ssh-certificate', expiresAt: soon, folded: [{ kind: 'login-cookie', expiresAt: soon, stops: 'the backups' }] })
+    for (const [say, want] of [['the region checks', 'the region checks'], [undefined, 'the region checks'], ['', undefined], ['the backups', 'the backups']] as const) {
+      expect((await send(say)).letter.id).toBe(letter.id)
+      expect((await now()).credentialAsk!.folded![0]!.stops).toBe(want)
+      expect((await now()).thread).toHaveLength(0)
+    }
+    // A later expiry of the cookie moves the time and keeps the words.
+    await send(undefined, soon + 60_000)
+    expect((await now()).credentialAsk!.folded).toEqual([{ kind: 'login-cookie', expiresAt: soon + 60_000, stops: 'the backups' }])
+    await narrowSignIn(letter.id, { host: 'cloudbox', kinds: ['login-cookie'] }, () => null)
+    expect(JSON.stringify((await now()).credentialAsk)).not.toContain('backups')
+  })
+  it('an old reading of one credential, sent with something new, moves no time back; the usual line says a sooner expiry', async () => {
+    const held: CredentialAsk = { host: 'cloudbox', kind: 'ssh-certificate', expiresAt: AT }
+    const after = credentialAfterFold({ host: 'cloudbox', kind: 'ssh-certificate', expiresAt: AT - 60_000, folded: [{ kind: 'login-cookie', expiresAt: AT + 60_000, stops: TOOL }] }, held)
+    expect(after).toEqual({ ...held, folded: [{ kind: 'login-cookie', expiresAt: AT + 60_000, stops: TOOL }] })
+    expect(signInCardLabel('en', await machines(after), clock).tldr).not.toContain('nightly')
+    expect(signInCardWords('en', await machines(after), clock)).toContain(TOOL)
+  })
+  it('a letter the user closed for the certificate takes no ask that adds the cookie', () => {
+    const letter = { id: 'lt-1', createdAt: NOW, archived: true, thread: [], credentialAsk: { host: 'cloudbox', kind: 'ssh-certificate', expiresAt: AT } } as unknown as LetterRecord
+    const cert: CredentialAsk = { host: 'cloudbox', kind: 'ssh-certificate', expiresAt: AT }
+    expect(findCredentialLetter(cert, [letter], NOW)?.id).toBe('lt-1')
+    expect(findCredentialLetter({ ...cert, folded: [{ kind: 'login-cookie', expiresAt: AT }] }, [letter], NOW)).toBeUndefined()
   })
 })

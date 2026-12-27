@@ -15,6 +15,7 @@ import type { CredentialKind } from '../letter-types.js';
 import { MAC_WORDS, OTHER_WORDS } from '../../own-machine.js';
 import { loginCommandWords } from '../../sign-in-ask.js';
 import { clock24, clockTime, dayDate, pointInTime } from '../../time-words.js';
+import { cutToWidth, LATEST_MAX, widthUnits } from '../../../lib/thread-latest.js';
 import type { ByLang, LetterLang } from './languages.js';
 
 /** What to do on a machine: the command to run there, or the user's own words for it. */
@@ -35,8 +36,8 @@ export interface SignInTogether {
 export interface SignInMachine {
   /** The name the user sees (machineLabel). */
   name: string;
-  /** `signed`: when the sign-in that made it happened, for a certificate Walnut can read itself. */
-  runsOut: Array<{ kind: CredentialKind; at?: number; signed?: number }>;
+  /** `signed`: when the sign-in that made it happened, for a certificate Walnut can read itself. `stops`: what stops then, in its sender's words. */
+  runsOut: Array<{ kind: CredentialKind; at?: number; signed?: number; stops?: string }>;
   step?: SignInStep;
   /** The machine Walnut runs on: with no step known, its SSH sign-in is what to renew. */
   own?: boolean;
@@ -208,6 +209,41 @@ function certNote(lang: LetterLang, machines: readonly SignInMachine[], clock: L
   return all.length ? [all.join(zh ? '' : ' ')] : [];
 }
 
+/** What stops, and when, in the senders' words: the next to stop first, then what stopped already. */
+function stopsList(machines: readonly SignInMachine[], { now }: LetterClock): Array<{ stops: string; at?: number }> {
+  const all = machines.flatMap((m) => m.runsOut).flatMap(({ stops, at }) => {
+    const what = stops?.replace(/[.\u3002\s]+$/u, '');
+    return what ? [{ stops: what, ...(at !== undefined && at < MAX_DATE_MS ? { at } : {}) }] : [];
+  });
+  const rank = ({ at }: { at?: number }) => (at === undefined ? 1 : at > now ? 0 : 2);
+  return all.sort((a, b) => rank(a) - rank(b) || (rank(a) === 2 ? b.at! - a.at! : (a.at ?? 0) - (b.at ?? 0)));
+}
+
+/** One of them as a sentence with no full stop; `when` words its time. */
+function stopsClause(lang: LetterLang, { stops, at }: { stops: string; at?: number }, { now }: LetterClock, when: (at: number) => string): string {
+  if (lang === 'zh') return at === undefined ? `不续的话，${stops}会停` : at > now ? `${when(at)} 前不续，${stops}会停` : `${when(at)} 已过期，${stops}停着`;
+  return at === undefined ? `Stops unless you renew: ${stops}` : at > now ? `Stops ${when(at)} unless you renew: ${stops}` : `Stopped ${when(at)}: ${stops}`;
+}
+
+/** The first lines of the letter and the card, or none. */
+function stopsLines(lang: LetterLang, machines: readonly SignInMachine[], clock: LetterClock): string[] {
+  const all = stopsList(machines, clock).map((s) => `**${stopsClause(lang, s, clock, (at) => whenWords(lang, at, clock))}${lang === 'zh' ? '。' : '.'}**`);
+  return all.length ? [all.join('\n\n')] : [];
+}
+
+/**
+ * The line under the card's title: the next thing to stop, its words cut so the time always shows. None when
+ * something with no such words runs out before it: the usual line says that time.
+ */
+function stopsTldr(lang: LetterLang, machines: readonly SignInMachine[], clock: LetterClock): string | undefined {
+  const next = stopsList(machines, clock)[0];
+  if (!next) return undefined;
+  const { first } = standing(machines, clock);
+  if (first !== undefined && next.at !== first) return undefined;
+  const say = (stops: string) => stopsClause(lang, { ...next, stops }, clock, (at) => fixedTimeWords(lang, at));
+  return say(cutToWidth(next.stops, LATEST_MAX - widthUnits(say(''))));
+}
+
 /** The letter's title. */
 export function signInTitle(lang: LetterLang, machines: readonly SignInMachine[], clock: LetterClock): string {
   const { out, first, oneTime } = standing(machines, clock);
@@ -303,12 +339,13 @@ export function signInCardLabel(lang: LetterLang, machines: readonly SignInMachi
   const cert = certOnly(machines);
   const where = list(lang, machines.map((m) => m.name));
   const { groups, times } = tasks(machines);
+  const stops = stopsTldr(lang, machines, clock);
   if (lang === 'zh') {
     const act = !groups.length ? (n > 1 ? `等你登录 ${n} 台机器` : '等你重新登录一次') : times > 1 ? `等你登录 ${times} 次，续 ${n} 台` : `等你登录一次${n > 1 ? `，${n} 台一起续` : ''}`;
     const when = out.length ? (out.length < n ? `，其中 ${out.length} 台已过期` : n > 1 ? '，都已过期' : '，已经过期')
       : first !== undefined ? `，${oneTime ? '' : '最早 '}${fixedTimeWords(lang, first)} 过期` : '';
     return {
-      tldr: `${act}${when}`,
+      tldr: stops ?? `${act}${when}`,
       description: `${gap(where).trimStart()}上的${cert ? ' SSH 证书' : '登录'}每次只管一段时间，要你亲手续，Walnut 和 agent 都不能替你登录。不续的话，要用它的新会话、测试和自动任务会停。\n做好的样子：${n > 1 ? '每台机器都' : '这台机器'}重新登录过，这张卡自己消失。`,
     };
   }
@@ -316,7 +353,7 @@ export function signInCardLabel(lang: LetterLang, machines: readonly SignInMachi
   const when = out.length ? (out.length < n ? `; ${out.length} ran out already` : n > 1 ? '; all ran out' : '; it ran out')
     : first !== undefined ? `; ${oneTime ? '' : 'first '}runs out ${fixedTimeWords(lang, first)}` : '';
   return {
-    tldr: `${act}${when}`,
+    tldr: stops ?? `${act}${when}`,
     description: `The ${cert ? `SSH certificate${n > 1 ? 's' : ''}` : `sign-in${n > 1 ? 's' : ''}`} on ${where} last${n > 1 ? '' : 's'} a limited time and need${n > 1 ? '' : 's'} your own hand to renew: neither Walnut nor an agent can sign in for you. Without it, new sessions, tests and scheduled work that use it stop.\nDone when: ${n > 1 ? 'every machine is' : 'you are'} signed in again; this card then goes by itself.`,
   };
 }
@@ -332,12 +369,15 @@ export function signInCardWords(lang: LetterLang, machines: readonly SignInMachi
   const many = machines.length > 1;
   const cert = certOnly(machines);
   const note = certNote(lang, machines, clock);
+  const stops = stopsLines(lang, machines, clock);
   return lang === 'zh' ? [
+    ...stops,
     `${all ? '现在停着的' : out.length ? '过期的机器上已经停着、没过期的不续也会停的' : '不续会停的'}：${cert ? '新的 SSH 连接、走 SSH 的 git，和靠它们的新会话、测试、自动任务' : '要用这些登录的新会话、测试和自动任务'}，直到你续好。`,
     ...note,
     whatToDo(lang, machines, clock, '收件箱里的信'),
     `Walnut 不能替你登录。${many ? '都续好' : '续好'}后，这张卡会自己消失，不用点。`,
   ].join('\n\n') : [
+    ...stops,
     `${all ? 'Stopped now' : out.length ? 'Stopped where it ran out, and next on the others' : 'What stops without it'}: ${cert ? 'new SSH connections, git over SSH, and the new sessions, tests and scheduled work that need them' : `new sessions, tests and scheduled work that use ${many ? 'these sign-ins' : 'this sign-in'}`}, until you sign in again.`,
     ...note,
     whatToDo(lang, machines, clock, 'the letter in your inbox'),
@@ -365,9 +405,11 @@ export function signInSteps(lang: LetterLang, machines: readonly SignInMachine[]
   const rows = whatToDo(lang, machines, clock, lang === 'zh' ? '下面的消息' : 'the message below');
   const { groups, times } = tasks(machines);
   const note = certNote(lang, machines, clock);
+  const stops = stopsLines(lang, machines, clock);
   if (lang === 'zh') {
     const act = groups.length ? (times > 1 ? `登录 ${times} 次` : '登录一次') : many ? '在每台机器上各登录一次' : '重新登录一次';
     return [
+      ...stops,
       out.length ? `${certOnly(machines) ? 'SSH 证书' : '登录'}已过期，新的连接会登录不上。请${act}：`
         : first !== undefined ? `${bed ? '睡前' : '过期前'}请${act}，否则新的连接会登录不上：` : `请${act}：`,
       rows,
@@ -377,6 +419,7 @@ export function signInSteps(lang: LetterLang, machines: readonly SignInMachine[]
   }
   const each = groups.length ? (times > 1 ? ` ${times} times` : ' once') : many ? ' on each machine' : '';
   return [
+    ...stops,
     out.length ? `The ${certOnly(machines) ? 'SSH certificate' : 'sign-in'} ran out, so new connections fail. Sign in again${each}:`
       : first !== undefined ? `Sign in again${each} ${bed ? 'before bed' : 'before it runs out'}, or new connections fail:` : `Sign in again${each}:`,
     rows,

@@ -269,13 +269,18 @@ export interface AwayThreadMark {
   since: number | null;
 }
 
-/** One machine's part of a sign-in ask: the machine holding the credential, not the remote machine it signs in to. */
-export interface CredentialScope {
-  host: string
+/** One credential of a machine. `stops`: what stops once it runs out, in its sender's words; the letter and the card say it with the time. */
+export interface CredentialPart {
   kind: CredentialKind
   expiresAt?: number
+  stops?: string
+}
+
+/** One machine's part of a sign-in ask: the machine holding the credential, not the remote machine it signs in to. */
+export interface CredentialScope extends CredentialPart {
+  host: string
   /** Other parts of this machine's sign-in later asks folded into this letter as turns (credentialFoldAddsTurn). */
-  folded?: Array<{ kind: CredentialKind; expiresAt?: number }>
+  folded?: CredentialPart[]
 }
 
 /**

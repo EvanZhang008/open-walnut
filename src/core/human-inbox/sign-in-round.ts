@@ -67,7 +67,7 @@ export function signInMachines(lang: LetterLang, ask: CredentialAsk, nameOf: (ho
       ...(own ? { own } : {}),
       runsOut: [s, ...(s.folded ?? [])].map((k) => {
         const signed = own && k.kind === 'ssh-certificate' && k.expiresAt !== undefined ? certSignedAt(k.expiresAt) : undefined;
-        return { kind: k.kind, ...(k.expiresAt !== undefined ? { at: k.expiresAt } : {}), ...(signed !== undefined ? { signed } : {}) };
+        return { kind: k.kind, ...(k.expiresAt !== undefined ? { at: k.expiresAt } : {}), ...(k.stops ? { stops: k.stops } : {}), ...(signed !== undefined ? { signed } : {}) };
       }),
       ...(step ? { step } : {}),
       ...(together ? { together } : {}),

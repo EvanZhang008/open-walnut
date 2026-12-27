@@ -145,11 +145,13 @@ defineOp({
       host: z.string().min(1).max(200).describe('The machine holding the credential and where renewal must run, not the login target. Use __local__ for this computer.'),
       kind: z.enum(['ssh-certificate', 'login-cookie', 'login']),
       expiresAt: z.number().finite().positive().optional().describe('Credential expiry as epoch milliseconds, when known'),
+      stops: z.string().max(120).optional().describe('What stops when it runs out, as a noun phrase in the user\'s language ("the nightly backups"): the sign-in card says it first, with the time from expiresAt, and so does a letter Walnut wrote; say it in your own body too. Send the ask again to change it ("" removes it): no new turn.'),
       also: z.array(z.object({
         host: z.string().min(1).max(200),
         kind: z.enum(['ssh-certificate', 'login-cookie', 'login']),
         expiresAt: z.number().finite().positive().optional(),
-      })).max(ALSO_MAX).optional().describe('Other machines this same letter asks the user to renew in the same sign-in round, each with the step for it in the body; Walnut sends no separate letter for them while this one is open.'),
+        stops: z.string().max(120).optional(),
+      })).max(ALSO_MAX).optional().describe('Another credential of the same machine, or other machines this same letter asks the user to renew in the same sign-in round, each with the step for it in the body; Walnut sends no separate letter for them while this one is open.'),
     }).optional().describe('For a credential renewal letter: identify its machine and kind, and state where to run the exact renewal command in the body. Same credential requests from any task or from Walnut itself reuse the open letter about that machine.'),
     user_asked: z.boolean().optional().describe(
       'The user themself asked this task for this letter or report. Required on every info letter. Only then does a letter of Main or a lead about one of its open threads go out '
