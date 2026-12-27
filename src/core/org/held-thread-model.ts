@@ -88,8 +88,10 @@ export function settleHeldThread(file: ThreadsFile, threadId: string, kind: Held
   // It asks a question of its own by now (held-over.ts): only the item ends.
   if (!holdsHeld(cur, kind) || hasOtherChoices(cur, kind)) {
     if (outcome.kind === 'off') return null;
-    // Left open while the thread stood elsewhere (undecided.ts), its question goes with it, for him to answer nowhere any more.
-    const ended = { ...(outcome.kind === 'his' ? cur : itemOver(cur, kind, (r) => wasAsked(r, at))), [kind]: { ...mark, done: true } } as OrgThread;
+    // Left open while the thread stood elsewhere (undecided.ts), its question goes with an item another task answered, or he put away himself.
+    // One that is only gone was decided by nobody: he still owes the question, and the card asks it with a field of its own (kept-served.ts).
+    const over = outcome.kind === 'for_him' || (outcome.kind === 'moot' && !!outcome.byHim);
+    const ended = { ...(over ? itemOver(cur, kind, (r) => wasAsked(r, at)) : cur), [kind]: { ...mark, done: true } } as OrgThread;
     // The line Walnut opened it with said it waits for his pick (its time is the card's own): it goes; one its node wrote since stays.
     if (ended.latest_at === cur.createdAt) { delete ended.latest; delete ended.latest_at; delete ended.latestSaid; delete ended.latestCut; }
     return swap(outcome.kind === 'his' ? itemPicked(ended, kind, outcome, at, cur.reply) : ended);

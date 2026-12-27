@@ -48,7 +48,7 @@ Two more rules the user set and every part below serves:
   again in one of two ways: as a new hand-over that names its kind (`reopen` with any state and no new result),
   or with a result in the question's place; it never comes back, nor goes, in silence. A merge leaves both cards' questions
   open; words that name neither end neither. A letter, a Board choice and a report's question end by their
-  own item; a plain write takes the question of a letter or a choice that still waits no more than any other, and it goes with that item (2026-12-27: `undecided.ts` `ofItem`,
+  own item; a plain write takes the question of a letter or a choice that still waits no more than any other, and it goes with that item once he or another task answered it or he put it away (2026-12-27: `undecided.ts` `ofItem`,
   `held-thread-model.ts` `settleHeldThread`); one of those that left `needs` with its question still open asks by it as any other (2026-12-27: `kept-served.ts`
   `keptQuestion`, `item`): the letter's or the Board's own choices while it waits, his words there answer it, and with the
   letter over the card draws a field of its own, never Needs you with nothing to answer it
