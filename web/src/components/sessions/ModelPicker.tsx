@@ -196,10 +196,10 @@ const PROVIDER_ICONS: Partial<Record<string, React.FC<{ size?: number }>>> = {
 };
 
 /** An engine's mark on its own, its name as the tooltip (a session's title row). */
-export function EngineMark({ engine, name, className }: { engine: string; name: string; className?: string }) {
+export const EngineMark = React.memo(function EngineMark({ engine, name, className }: { engine: string; name: string; className?: string }) {
   const Icon = PROVIDER_ICONS[engine] ?? GenericEngineMark;
   return <span className={className} role="img" aria-label={name} title={name} data-engine={engine}><Icon size={14} /></span>;
-}
+});
 
 export function ProviderRail({ active, onSwitch, lockReason, onClose, onLockedPick }: {
   active: ProviderId;
