@@ -52,6 +52,34 @@ export function resolveWikiLinkTarget(target: string, list: NotesList, moves: Mo
   return found.kind === 'unresolved' && list.unfinished ? { kind: 'unknown' } : found;
 }
 
+/**
+ * The notes of a list by path and by name (title or file name), each in the list's order. Made at the first
+ * question about a list and kept with it: every link of the open note is asked for at every key and every
+ * move of the caret, and going through some thousands of notes for each took more than a key may. A list is
+ * never changed in place; the store puts another one there.
+ */
+interface NotesBy { path: Map<string, NoteListItem[]>; name: Map<string, NoteListItem[]> }
+const madeFor = new WeakMap<NoteListItem[], NotesBy>();
+
+function notesBy(notes: NoteListItem[]): NotesBy {
+  const kept = madeFor.get(notes);
+  if (kept) return kept;
+  const by: NotesBy = { path: new Map(), name: new Map() };
+  const add = (map: Map<string, NoteListItem[]>, key: string, note: NoteListItem) => {
+    const there = map.get(key);
+    if (there) there.push(note);
+    else map.set(key, [note]);
+  };
+  for (const note of notes) {
+    add(by.path, norm(note.path), note);
+    const [title, name] = [norm(note.title || note.name), norm(note.name)];
+    add(by.name, title, note);
+    if (name !== title) add(by.name, name, note);
+  }
+  madeFor.set(notes, by);
+  return by;
+}
+
 function findTarget(target: string, notes: NoteListItem[], moves: MoveMap | null): WikiLinkResolution {
   const t = target.trim();
   if (!t) return { kind: 'unresolved' };
@@ -60,19 +88,19 @@ function findTarget(target: string, notes: NoteListItem[], moves: MoveMap | null
   if (t.includes('/')) {
     const moved = movedPath(t, moves);
     for (const p of moved === t ? [t] : [moved, t]) {
-      const want = norm(p);
-      const byPath = notes.filter((n) => norm(n.path) === want);
-      if (byPath.length === 1) return { kind: 'resolved', note: byPath[0] };
-      if (byPath.length > 1) return { kind: 'ambiguous', candidates: byPath };
+      const byPath = of(notesBy(notes).path.get(norm(p)));
+      if (byPath) return byPath;
     }
   }
 
   // 2. Name form — match title or basename.
-  const want = norm(t);
-  const matches = notes.filter((n) => norm(n.title || n.name) === want || norm(n.name) === want);
-  if (matches.length === 1) return { kind: 'resolved', note: matches[0] };
-  if (matches.length > 1) return { kind: 'ambiguous', candidates: matches };
-  return { kind: 'unresolved' };
+  return of(notesBy(notes).name.get(norm(t))) ?? { kind: 'unresolved' };
+}
+
+/** What notes of one name or path come to; null for none. */
+function of(matches: NoteListItem[] | undefined): WikiLinkResolution | null {
+  if (!matches) return null;
+  return matches.length === 1 ? { kind: 'resolved', note: matches[0]! } : { kind: 'ambiguous', candidates: [...matches] };
 }
 
 /**
@@ -80,8 +108,6 @@ function findTarget(target: string, notes: NoteListItem[], moves: MoveMap | null
  * look for files changed while it was down that is not certain, and the offer stands all the same (it
  * lasts half a minute after every start): what is chosen is followed (useFollowWikiLink), which has
  * the server look first, and opens the note when there is one.
- *
- * It goes through every note: a component keeps the answer for as long as the name and the list are the same.
  */
 export function mayOfferNew(name: string, list: NotesList): boolean {
   if (!name.trim()) return false;

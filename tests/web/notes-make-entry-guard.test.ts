@@ -327,7 +327,7 @@ describe('whether to offer a new note', () => {
     },
   }
   for (const [place, drawn] of Object.entries(DRAWS)) {
-    it(`${place}: is found out once for a name and a list, however often it is drawn`, async () => {
+    it(`${place}: does not go through the list again when it is drawn again`, async () => {
       const one = counted()
       await drawn(one, 'A new idea')
       expect(words()).toMatch(/(Create|Link new).*A new idea/)
@@ -336,7 +336,6 @@ describe('whether to offer a new note', () => {
       for (let i = 0; i < 5; i++) await drawn(one, 'A new idea')
       expect(one.seen.looks, 'drawn again').toBe(once)
       await drawn(one, 'Rose garden')
-      expect(one.seen.looks, 'another name').toBeGreaterThan(once)
       expect(words()).not.toMatch(/(Create|Link new).*Rose garden/)
       const two = counted()
       await drawn(two, 'Rose garden')

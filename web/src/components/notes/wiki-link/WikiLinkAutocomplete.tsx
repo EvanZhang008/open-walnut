@@ -48,8 +48,7 @@ export function WikiLinkAutocomplete({
   // Offered only for a name no note has, by its title or its file: never while the list has no titles.
   const noAnswer = listNoAnswer(list);
   const newName = state.query.trim();
-  // Kept: it goes through every note, and this list is drawn again at each update of the editor.
-  const showCreateOption = useMemo(() => mayOfferNew(newName, list), [newName, list]);
+  const showCreateOption = mayOfferNew(newName, list);
 
   // Reset selection when results change
   useEffect(() => { setSelectedIdx(0); }, [filtered]);

@@ -45,7 +45,7 @@ export function NoteLinkPanel({ list, onSelect, onBack }: NoteLinkPanelProps) {
 
   // Offered only for a name no note has, by its title or its file: never while the list has no titles.
   const noAnswer = listNoAnswer(list);
-  const showCreate = useMemo(() => mayOfferNew(query, list), [query, list]);
+  const showCreate = mayOfferNew(query, list);
 
   // Total selectable rows = results + (create row?)
   const rowCount = results.length + (showCreate ? 1 : 0);
