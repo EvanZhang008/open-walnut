@@ -428,6 +428,40 @@ export function registerVoiceKeptWordsScenarios(): void {
     expect(await sends(page)).toHaveLength(0)
   })
 
+  // The engine still reads what they just said; they talk on, and the page goes away before the next take opens.
+  // That recording only stands by (take-recorder.ts `standby`), and used to be nowhere but in the page.
+  test('a page that reloads while the engine reads what was just said leaves what they went on to say for the next page to hand over', async ({ page }) => {
+    await setup(page, { serverVoice: true })
+    const saved: number[] = []
+    let handOver = false
+    await page.route('**/api/stt/save', (route) => {
+      if (!handOver) return route.abort('connectionrefused')
+      saved.push(String(route.request().postDataJSON().audio).length)
+      return route.fulfill({ json: { recordingId: `rec-left-${saved.length}`, debugAudioPath: '' } })
+    })
+    await page.route('**/api/stt/recordings/*/transcribe', (route) => route.fulfill({ json: { text: 'And tomorrow', durationMs: 400, recordingId: 'rec-left' } }))
+    await page.route('**/api/stt/draft', (route) => (route.request().postDataJSON().final ? route.fulfill({ status: 500, json: { error: 'busy' } }) : route.fulfill({ json: { text: '', durationMs: 5 } })))
+    await engineIsSlow(page, 25_000, 'What is on today?', 'And tomorrow?')
+    await openVoice(page)
+    await talkAndPause(page)
+    await expect(page.getByTestId('voice-bar')).toHaveAttribute('data-phase', 'transcribing', { timeout: 20_000 })
+    // The take the engine reads is in the browser's own storage until it is heard.
+    await expect.poll(() => keptInBrowser(page), { timeout: 10_000 }).toBe(1)
+    await micGain(page, LOUD)
+    // They talk on: what the recording that stands by holds so far joins it there.
+    await expect.poll(() => keptInBrowser(page), { timeout: 15_000 }).toBe(2)
+    handOver = true
+    page.on('dialog', (d) => void d.accept())
+    await page.reload()
+    // The next page hands both over and says what each held; nothing was sent.
+    await expect.poll(() => saved.length, { timeout: 20_000 }).toBe(2)
+    for (const size of saved) expect(size).toBeGreaterThan(1000)
+    await expect.poll(() => keptInBrowser(page)).toBe(0)
+    await expect(page.getByTestId('voice-aside')).toHaveCount(2, { timeout: 20_000 })
+    await expect(page.getByTestId('voice-aside').first()).toContainText('Heard, not sent: "And tomorrow"')
+    expect(await sends(page)).toHaveLength(0)
+  })
+
   // The Mac app's mic: no browser cancels the answer from it, so talking over the answer cuts it at once. The take
   // of those words used to begin when the talk-over was reported, a third of a second and more into them.
   test('through a mic that hears the speaker, the take of someone who talks over the answer holds their first words', async ({ page }) => {
