@@ -17,6 +17,9 @@ const { JUMP_QUIET_MS, passageBy, rowBy, startJump, tellJump } = await import('.
 vi.unstubAllGlobals()
 
 const rect = (top: number, height: number) => ({ top, bottom: top + height, height, left: 0, right: 0, width: 100 })
+/** What he is told when a jump cannot go there. */
+const missing = vi.fn()
+beforeEach(() => { missing.mockClear() })
 /** Where the chat stands with its row in the middle. */
 const LANDED = 4_750
 
@@ -66,14 +69,14 @@ describe('a jump until it has landed', () => {
 
   it('scrolls the box to its aim, as far as the box can go', () => {
     const { box, writes, aim } = chat()
-    startJump(box, () => false).go(aim, 'smooth')
-    startJump(box, () => false).go(() => 5_000, 'auto')
+    startJump(box, () => false, missing).go(aim, 'smooth')
+    startJump(box, () => false, missing).go(() => 5_000, 'auto')
     expect(writes).toEqual([{ top: LANDED, behavior: 'smooth' }, { top: 9_400, behavior: 'auto' }])
   })
 
   it('is over at once when its scroll is not smooth: what scrolls next stands', () => {
     const { box, writes, aim } = chat()
-    const jump = startJump(box, () => false)
+    const jump = startJump(box, () => false, missing)
     jump.go(aim, 'auto')
     expect(jump.wanted()).toBe(false)
     scrollTo(box, 7_000)
@@ -83,7 +86,7 @@ describe('a jump until it has landed', () => {
 
   it('goes the rest of the way once when its scroll was cut short', () => {
     const { box, writes, aim } = chat()
-    startJump(box, () => false).go(aim, 'smooth')
+    startJump(box, () => false, missing).go(aim, 'smooth')
     scrollTo(box, 8_000)
     vi.advanceTimersByTime(JUMP_QUIET_MS - 1)
     scrollTo(box, 7_000)
@@ -102,7 +105,7 @@ describe('a jump until it has landed', () => {
     ['the chat is placed by something else by then', () => true, 7_000],
   ] as const)('writes nothing more when %s', (_why, gone, top) => {
     const { box, writes, aim } = chat()
-    startJump(box, gone).go(aim, 'smooth')
+    startJump(box, gone, missing).go(aim, 'smooth')
     scrollTo(box, top)
     vi.advanceTimersByTime(10_000)
     expect(writes).toHaveLength(1)
@@ -112,7 +115,7 @@ describe('a jump until it has landed', () => {
 describe('any act of his ends it', () => {
   it.each(ACTS)('a %s on the %s stops the scroll under way where it is', (type, where) => {
     const { box, writes, aim } = chat()
-    const jump = startJump(box, () => false)
+    const jump = startJump(box, () => false, missing)
     jump.go(aim, 'smooth')
     scrollTo(box, 7_000)
     act(where === 'box' ? box : page, type)
@@ -125,7 +128,7 @@ describe('any act of his ends it', () => {
 
   it.each(ACTS)('a %s on the %s while its rows still load: they take him nowhere, and nothing is written', (type, where) => {
     const { box, writes, aim } = chat()
-    const jump = startJump(box, () => false)
+    const jump = startJump(box, () => false, missing)
     expect(jump.wanted()).toBe(true)
     act(where === 'box' ? box : page, type)
     expect(jump.wanted()).toBe(false)
@@ -144,7 +147,7 @@ describe('any act of his ends it', () => {
     // A click the page makes itself says nothing of his press.
     told.click!({ isTrusted: false, timeStamp: performance.now() })
     const { box } = chat()
-    const jump = startJump(box, () => false)
+    const jump = startJump(box, () => false, missing)
     late('pointerdown', pressed - 80)
     late('keydown', pressed)
     expect(jump.wanted(), 'the press that asked for it, still being told').toBe(true)
@@ -160,10 +163,10 @@ describe('a chat that is not drawn yet', () => {
 
   it('is gone to at once when it is, else in the frame that draws it, once', () => {
     const { box, draw } = chat(), go = vi.fn()
-    startJump(box, () => false).whenDrawn(go)
+    startJump(box, () => false, missing).whenDrawn(go)
     expect(go).toHaveBeenCalledTimes(1)
     draw(false)
-    startJump(box, () => false).whenDrawn(go)
+    startJump(box, () => false, missing).whenDrawn(go)
     frame(); frame()
     expect(go, 'a box that is not drawn cannot be scrolled').toHaveBeenCalledTimes(1)
     draw(true)
@@ -174,7 +177,7 @@ describe('a chat that is not drawn yet', () => {
   it('takes him nowhere once he acted while it came', () => {
     const { box, draw } = chat(), go = vi.fn()
     draw(false)
-    const jump = startJump(box, () => false)
+    const jump = startJump(box, () => false, missing)
     jump.whenDrawn(go)
     act(page, 'keydown')
     draw(true)
@@ -183,15 +186,67 @@ describe('a chat that is not drawn yet', () => {
     expect(jump.wanted()).toBe(false)
   })
 
-  it('is let go when it never comes', () => {
+  it('is let go when it never comes, and he is told', () => {
     const { box, draw } = chat(), go = vi.fn()
     draw(false)
-    const jump = startJump(box, () => false)
+    const jump = startJump(box, () => false, missing)
     jump.whenDrawn(go)
     for (let i = 0; i < 500 && frames.length; i += 1) frame()
     expect(frames, 'no frame asked for any more').toEqual([])
     expect(go).not.toHaveBeenCalled()
     expect(jump.wanted()).toBe(false)
+    expect(missing.mock.calls).toEqual([['undrawn']])
+  })
+
+  // 2026-12-27: looked for once, two frames after it was asked for, a row drawn in the third was never gone to, and nothing was said.
+  it('waits for a row for as long as the page takes to draw it, and says nothing', () => {
+    const { box } = chat(), go = vi.fn()
+    let row: string | null = null
+    startJump(box, () => false, missing).when(() => row, go)
+    for (let i = 0; i < 60; i += 1) frame()
+    expect(go).not.toHaveBeenCalled()
+    row = 'his message'
+    frame(); frame()
+    expect(go.mock.calls).toEqual([['his message']])
+    expect(missing).not.toHaveBeenCalled()
+  })
+
+  it('a row that never comes: he is told, once, and what waited for the jump goes on', () => {
+    const { box } = chat(), go = vi.fn(), instead = vi.fn()
+    const jump = startJump(box, () => false, missing)
+    jump.when(() => null, go, instead)
+    for (let i = 0; i < 500 && frames.length; i += 1) frame()
+    jump.miss('gone')
+    expect(missing.mock.calls).toEqual([['undrawn']])
+    expect(instead).toHaveBeenCalledTimes(1)
+    expect(go).not.toHaveBeenCalled()
+  })
+
+  it('he acts while it waits for a row: it is his own end, so nothing is said', () => {
+    const { box } = chat(), instead = vi.fn()
+    startJump(box, () => false, missing).when(() => null, vi.fn(), instead)
+    act(page, 'keydown')
+    frame(); frame()
+    expect(instead).toHaveBeenCalledTimes(1)
+    expect(missing).not.toHaveBeenCalled()
+    expect(frames).toEqual([])
+  })
+})
+
+describe('the end of the chat a jump starts from', () => {
+  it('is no place he came to until the jump is where it goes', () => {
+    const { box, aim } = chat()
+    const jump = startJump(box, () => false, missing)
+    expect(jump.onWay(), 'the box is not its own yet').toBe(false)
+    jump.take()
+    expect(jump.onWay()).toBe(true)
+    jump.go(aim, 'smooth')
+    expect(jump.onWay()).toBe(true)
+    box.scrollTop = LANDED
+    expect(jump.onWay()).toBe(false)
+    box.scrollTop = 9_400
+    jump.end()
+    expect(jump.onWay()).toBe(false)
   })
 })
 

@@ -901,7 +901,7 @@ test('beside the chat, a link in his own words on a greyed box opens; the bubble
   expect((await popup).url()).toBe(SHED_URL)
   await framesDrawn(page, 6)
   await expect(panel.locator('.session-history .user-messages-highlight')).toHaveCount(0)
-  // The bubble's other effect, its toast when the row is not in the chat (thread-card-boxes.tsx CHAT_ROW_GONE_TEXT): no toast at all.
+  // The bubble's other effect, its toast when the row is not in the chat (chat-row-jump.ts rowMissingText): no toast at all.
   await expect(page.locator('.thread-toast')).toHaveCount(0)
   await expect(box).toHaveAttribute('data-ack-stay-box', '')
   await expect(box.getByTestId('org-thread-entry-ack')).toBeHidden()

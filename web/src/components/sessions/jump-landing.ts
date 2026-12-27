@@ -19,16 +19,23 @@
  * jump looks: a message or a passage that is not where it was sent is gone to at once. Once, never
  * again after that: what grows late around it once it landed is the reader's place to hold
  * (reader-anchor.ts).
+ *
+ * He is at what he asked for, or he is told why not: a jump that nothing of his ended has no third end. What it waits
+ * for is looked for in every frame (`when`), never after a number of frames taken to be enough: the row to go to was
+ * looked for once, two frames after it was asked to be drawn, and on a page just loaded those two can pass before the
+ * page draws anything (2026-12-27, 2 first presses of 20: the chat came, stood at its end, and said nothing). When it
+ * never comes, `missing` hears so.
  */
 import { inputPressedAt } from '@/utils/input-time';
 import { log } from '@/utils/log';
 import { onReaderInput } from '@/utils/reader-hold-input';
 import { chatRoom, jumpBlock, roomMiddleShift, type Edges } from '@/utils/chat-room';
+import type { RowMissing } from '@/utils/chat-row-jump';
 import { READER_SCROLL_EVENT } from './phone-session-layer';
 
 /** The box is still once no scroll came for this long. */
 export const JUMP_QUIET_MS = 150;
-/** Frames a chat asked for has to be drawn in: far more than the page's switch takes. */
+/** Frames a chat or a row asked for has to be drawn in: far more than the page's switch or its next commit takes. */
 const DRAWN_WITHIN_FRAMES = 120;
 /** Off its place by no more than this, it has landed (the box scrolls in whole px). */
 const LANDED_PX = 2;
@@ -69,8 +76,17 @@ export type JumpAim = () => number | null;
 export interface JumpLanding {
   /** Whether the jump may still move the chat: not once the reader acted, or another jump began. */
   wanted(): boolean;
-  /** Runs `then` once the box is drawn: at once when it is, else in the frame that draws it. Never once the jump is over. */
+  /**
+   * Runs `then` with what `look` finds: at once, else in the frame that draws it. Never once the jump is over, nor when it
+   * does not come (`missing` hears that): `instead` runs then.
+   */
+  when<T>(look: () => T | null, then: (found: T) => void, instead?: () => void): void;
+  /** The same for the box itself. */
   whenDrawn(then: () => void): void;
+  /** The box is the jump's from here on, and whatever keeps it at its end is told (`tellJump`). */
+  take(): void;
+  /** The box is the jump's and not where it goes yet: the end of the chat it still stands at is no place he came to. */
+  onWay(): boolean;
   /**
    * Scrolls the box by what `aim` says, asked again once a smooth scroll is still (a row drawn again is another
    * element). One that is not smooth is there at once, and the jump is over: what scrolls next (a question's card
@@ -79,14 +95,20 @@ export interface JumpLanding {
   go(aim: JumpAim, behavior: ScrollBehavior): void;
   /** Over: a scroll on its way stops where it is, and nothing is watched any more. */
   end(): void;
+  /** Over, for it cannot go there: `missing` hears why. Nothing when it was over already. */
+  miss(why: RowMissing): void;
 }
 
-/** Starts a jump in `box`, from the press that asks for it. `gone`: the chat is somewhere else's to place by now (it follows its end again, its page is away). */
-export function startJump(box: HTMLElement, gone: () => boolean): JumpLanding {
+/**
+ * Starts a jump in `box`, from the press that asks for it. `gone`: the chat is somewhere else's to place by now (it follows
+ * its end again, its page is away). `missing`: told why when it cannot go where he asked.
+ */
+export function startJump(box: HTMLElement, gone: () => boolean, missing: (why: RowMissing) => void): JumpLanding {
   const pressedAt = pressToldAt();
   let over = false;
   /** On its way, until the box is still. */
   let moving = false;
+  let taken = false;
   let aim: JumpAim | null = null;
   let timer: ReturnType<typeof setTimeout> | undefined;
 
@@ -120,17 +142,26 @@ export function startJump(box: HTMLElement, gone: () => boolean): JumpLanding {
   document.addEventListener('keydown', onAct, true);
   box.addEventListener('scroll', onScroll, { passive: true });
 
-  const whenDrawn = (then: () => void, frames = DRAWN_WITHIN_FRAMES) => {
+  const miss = (why: RowMissing) => {
     if (over) return;
-    if (box.getClientRects().length > 0) { then(); return; }
-    if (frames > 0) { requestAnimationFrame(() => whenDrawn(then, frames - 1)); return; }
-    log.warn('session', 'jump: the chat asked for was never drawn');
     end();
+    missing(why);
+  };
+  const when = <T,>(look: () => T | null, then: (found: T) => void, instead?: () => void, frames = DRAWN_WITHIN_FRAMES) => {
+    const found = over ? null : look();
+    if (found !== null) { then(found); return; }
+    if (!over && frames > 0) { requestAnimationFrame(() => when(look, then, instead, frames - 1)); return; }
+    if (!over) log.warn('session', 'jump: what was asked for was never drawn', { chatDrawn: box.getClientRects().length > 0 });
+    miss('undrawn');
+    instead?.();
   };
 
   return {
     wanted: () => !over,
-    whenDrawn: (then) => whenDrawn(then),
+    when: (look, then, instead) => when(look, then, instead),
+    whenDrawn: (then) => when(() => (box.getClientRects().length > 0 ? true : null), then),
+    take: () => { taken = true; tellJump(box); },
+    onWay: () => taken && !over && (!aim || Math.abs(short()) > LANDED_PX),
     go: (to, behavior) => {
       if (over) return;
       aim = to;
@@ -140,5 +171,6 @@ export function startJump(box: HTMLElement, gone: () => boolean): JumpLanding {
       onScroll();
     },
     end,
+    miss,
   };
 }

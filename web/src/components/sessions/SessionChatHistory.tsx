@@ -169,7 +169,7 @@ import { liveAskKeyOf, strictAsksOf } from '@/utils/ask-answer';
 import { isLaterReplyPart, splitIndexOf, splitTaggedReplies } from '@/utils/tagged-reply-split';
 import { ThreadResolvedStrip } from './ThreadResolvedStrip';
 import { chatRoom } from '@/utils/chat-room';
-import { markChatRow, type FindRow, type RowAsk, type RowMissing } from '@/utils/chat-row-jump';
+import { markChatRow, rowMissingText, type FindRow, type RowAsk, type RowMissing } from '@/utils/chat-row-jump';
 import { useThreadToast } from './ThreadPanelToast';
 import { useThreadLanding } from '@/hooks/useThreadLanding';
 import { markFlagsOf, useAnsweringKeys, useThreadMarks } from '@/hooks/useThreadMarks';
@@ -2373,7 +2373,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
    *  chat still loads no longer forces its end. */
   const takeBoxForJump = useLeanCallback((el: HTMLElement) => {
     readerTookOver.current = true;
-    tellJump(el);
+    if (jumping.current?.wanted()) jumping.current.take(); else tellJump(el);
     isAtBottom.current = false;
     lastUserInput.current = Date.now();
     // The window opens no rows above while a jump is on its way (STEP_SCROLL_QUIET_MS).
@@ -2386,12 +2386,24 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
     was?.jump?.end();
     if (was?.quiet) was.onMissing?.('left');
   }, []);
-  const beginJump = useLeanCallback((el: HTMLElement): JumpLanding => {
+  /** `missing`: who tells him that it cannot go there; this chat, when nobody else does. */
+  const beginJump = useLeanCallback((el: HTMLElement, missing?: (why: RowMissing) => void): JumpLanding => {
     jumping.current?.end();
     dropPending();
-    return jumping.current = startJump(el, () => isAtBottom.current || !isShown(shownSignal));
+    return jumping.current = startJump(el, () => isAtBottom.current || !isShown(shownSignal),
+      missing ?? ((why) => toast.show({ text: rowMissingText(why), toastReason: 'failure', ms: 4000 })));
   }, []);
   useEffect(() => () => jumping.current?.end(), [sessionId]);
+  /** What waits for the pass that draws what was just asked for (`showRows`, `revealFolded`): counted by commits, for a
+   *  busy page lets any number of frames go by before one. */
+  const [rowsAsked, setRowsAsked] = useState(0);
+  const onceAsked = useRef<(() => void)[]>([]);
+  useLayoutEffect(() => { for (const run of onceAsked.current.splice(0)) run(); }, [rowsAsked]);
+  /** Runs `then` two frames after that pass: the box is laid out with its rows. */
+  const onceRowsDrawn = useLeanCallback((then: () => void) => {
+    onceAsked.current.push(() => requestAnimationFrame(() => requestAnimationFrame(then)));
+    setRowsAsked((n) => n + 1);
+  }, []);
 
   /** Why a row that is not among those held is not: its history is still loading, older rows are not loaded, a part of it
    *  cannot be read (what is shown may be an older copy: `lastGood`), or, with the whole of it held, the row is gone. Only the last may be said as a fact. */
@@ -2428,11 +2440,11 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
       return;
     }
     pendingJump.current = null;
-    pending.jump?.end();
     log.warn('session', 'jump: message not in the rows this chat could load', {
       sessionId, msgId: pending.msgId, via: pending.via, why, rows: messages.length,
     });
-    pending.onMissing?.(why === 'gone' ? 'gone' : 'unread');
+    const missing = why === 'gone' ? 'gone' : 'unread';
+    if (pending.jump) pending.jump.miss(missing); else pending.onMissing?.(missing);
   }, []);
   // Whatever a load changes: the rows, or that it is over.
   useEffect(goOnPending, [goOnPending, messages, loading, phase2Pending, olderHidden, olderWindowed, olderPageSeq]);
@@ -2450,10 +2462,12 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
       armBack?: boolean; onLanded?: () => void; stillWanted?: () => boolean;
       /** Render the row only: no scroll, no flash (the find bar scrolls to its match). */
       quiet?: boolean;
-      /** The jump cannot go there. */
+      /** `quiet` cannot go there (any other jump tells it itself: beginJump). */
       onMissing?: (why: RowMissing) => void;
       /** The jump this goes on with: its row was still to load. */
       jump?: JumpLanding | null;
+      /** How that jump looks for its row, should the rows be read anew before it is drawn; by `msgId` when not given. */
+      find?: FindRow;
     },
   ) => {
     // `armBack: false` (a stack pop's fallback): no outline Back, and no smooth
@@ -2466,6 +2480,11 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
     if (!el || !msgId || (opts?.quiet && opts.stillWanted && !opts.stillWanted())) { landed(); return; }
     const find: FindRow = (rows) => { const at = rows.findIndex((m) => (m.msgId ?? m.walnutMessageId) === msgId); return at < 0 ? null : at; };
     const index = find(messages);
+    /** The jump waits for its row to be among those held. */
+    const waitForRow = (jump: JumpLanding | null, look: FindRow, land: (index: number) => void) => {
+      pendingJump.current = { jump, msgId, find: look, via, quiet: opts?.quiet, onMissing: opts?.onMissing, stillWanted: opts?.stillWanted, olderAsked: null, land };
+      goOnPending();
+    };
     if (index === null) {
       // The rows held are a TAIL window; a pin on an older message is a real
       // destination the window just does not hold yet: the rest is loaded (the same
@@ -2476,11 +2495,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
       const jump = opts?.quiet ? null : opts?.jump ?? beginJump(el);
       // The find bar asks again for the row it waits for: the same request.
       if (opts?.quiet && pendingJump.current?.msgId !== msgId) dropPending();
-      pendingJump.current = {
-        jump, msgId, find, via, quiet: opts?.quiet, onMissing: opts?.onMissing, stillWanted: opts?.stillWanted, olderAsked: null,
-        land: () => jumpToPlace(msgId, quote, via, { armBack, quiet: opts?.quiet, onMissing: opts?.onMissing, stillWanted: opts?.stillWanted, jump }),
-      };
-      goOnPending();
+      waitForRow(jump, find, () => jumpToPlace(msgId, quote, via, { armBack, quiet: opts?.quiet, onMissing: opts?.onMissing, stillWanted: opts?.stillWanted, jump }));
       landed();
       return;
     }
@@ -2509,17 +2524,25 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
       landed();
       return;
     }
-    requestAnimationFrame(() => {
-      requestAnimationFrame(() => {
-        // Superseded on the way (another question's card opened since), or the reader acted: not ours to move.
-        if (!jump?.wanted() || (opts?.stillWanted && !opts.stillWanted())) { jump?.end(); landed(); return; }
-        // Identity first (`data-message-id`), index second: merged tool runs carry
-        // only the index of their first member.
-        const target = el.querySelector(`[data-message-id="${CSS.escape(msgId)}"]`)
-          ?? el.querySelector(`[data-msg-index="${index}"]`);
-        if (!target) {
-          log.warn('session', 'pin jump: target row did not render', { sessionId, msgId, index });
-          jump.end();
+    onceRowsDrawn(() => {
+      // Identity first (`data-message-id`), index second: merged tool runs carry only the index of their first member.
+      // `anew`: the rows were read again meanwhile, and none held has this id.
+      const look = (): Element | 'anew' | null => {
+        const row = el.querySelector(`[data-message-id="${CSS.escape(msgId)}"]`);
+        const now = row ? null : find(findState.current.messages);
+        return row ?? (now === null ? 'anew' : el.querySelector(`[data-msg-index="${now}"]`));
+      };
+      if (!jump) { landed(); return; }
+      jump.when(look, (target) => {
+        // Superseded on the way (another question's card opened since): not ours to move.
+        if (opts?.stillWanted && !opts.stillWanted()) { jump.end(); landed(); return; }
+        if (target === 'anew') {
+          log.info('session', 'jump: the rows were read anew before its row was drawn', { sessionId, msgId, via });
+          waitForRow(jump, opts?.find ?? find, (at) => {
+            const m = findState.current.messages[at];
+            const id = m && (m.msgId ?? m.walnutMessageId);
+            if (id) jumpToPlace(id, quote, via, { ...opts, onLanded: undefined, jump }); else jump.miss('undrawn');
+          });
           landed();
           return;
         }
@@ -2571,7 +2594,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
         }, behavior);
         landed();
         markChatRow(target);
-      });
+      }, landed);
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the anchor is one object for the component's life
   }, [messages, sessionId, quotePaint, revealFolded, showRows, adoptPlace]);
@@ -2579,25 +2602,21 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   // A row asked for by its place in the history (utils/chat-row-jump.ts: "my messages", a thread card's Show in chat)
   // is the same jump as every other. Drawn already, it was scrolled to with nothing told: a chat following its end
   // took the scroll back at once, and only the mark was seen (2026-12-24, QA: 5 of 5).
-  const jumpToRow = useLeanCallback((index: number, on?: JumpLanding | null) => {
+  const jumpToRow = useLeanCallback((index: number, on?: JumpLanding | null, find?: FindRow) => {
     const m = messages[index];
     const id = m && (m.msgId ?? m.walnutMessageId);
-    if (id) { jumpToPlace(id, undefined, 'row', { jump: on }); return; }
+    if (id) { jumpToPlace(id, undefined, 'row', { jump: on, find }); return; }
     // A row with no id of its own.
     const el = containerRef.current;
     if (!el) return;
     const jump = on ?? beginJump(el);
     takeBoxForJump(el);
     showRows(index, index);
-    requestAnimationFrame(() => {
-      requestAnimationFrame(() => {
-        const target = el.querySelector(`[data-msg-index="${index}"]`);
-        if (!target || !jump.wanted()) { jump.end(); return; }
-        takeBoxForJump(el);
-        jump.go(() => (target.isConnected ? rowBy(el, target) : null), 'smooth');
-        markChatRow(target);
-      });
-    });
+    onceRowsDrawn(() => jump.when(() => el.querySelector(`[data-msg-index="${index}"]`), (target) => {
+      takeBoxForJump(el);
+      jump.go(() => (target.isConnected ? rowBy(el, target) : null), 'smooth');
+      markChatRow(target);
+    }));
   }, []);
   /** True when the chat takes it; else it said why (`missing`), or has no box to move. */
   const jumpToAsked = useLeanCallback((ask: RowAsk): boolean => {
@@ -2606,10 +2625,10 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
     if (!el) return false;
     const why = ask.find(messages) === null ? whyNotHeld() : null;
     if (why === 'gone' || why === 'unread') { ask.missing(why); return false; }
-    const jump = beginJump(el);
+    const jump = beginJump(el, ask.missing);
     // Looked for once the chat is drawn: it may take rows while it comes.
     jump.whenDrawn(() => {
-      pendingJump.current = { jump, msgId: null, find: ask.find, via: 'row', onMissing: ask.missing, olderAsked: null, land: (index) => jumpToRow(index, jump) };
+      pendingJump.current = { jump, msgId: null, find: ask.find, via: 'row', olderAsked: null, land: (index) => jumpToRow(index, jump, ask.find) };
       goOnPending();
     });
     return true;
@@ -2703,13 +2722,10 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
     const at = messages.findIndex((m) => (m.msgId ?? m.walnutMessageId) === id);
     const index = at < 0 ? messages.length - 1 : at;
     if (index >= 0) showRows(index, index);
-    requestAnimationFrame(() => {
-      requestAnimationFrame(() => {
-        if (!jump.wanted()) return;
-        takeBoxForJump(el);
-        jump.go(() => placeShift(el, place)?.by ?? null, 'smooth');
-      });
-    });
+    onceRowsDrawn(() => jump.when(() => placeShift(el, place), () => {
+      takeBoxForJump(el);
+      jump.go(() => placeShift(el, place)?.by ?? null, 'smooth');
+    }));
   }, []);
 
   /**
@@ -3046,6 +3062,8 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
       }
       const prev = isAtBottom.current;
       if (!nearBottom) readerLeaves();
+      // A jump on its way starts from the end: its first frames there are not his return to it.
+      else if (jumping.current?.onWay()) { /* not his */ }
       else if (prev || followResumes(leave, el.scrollTop, el.scrollHeight - el.scrollTop - el.clientHeight, readerDownNow())) { isAtBottom.current = true; leave = null; }
       // Log only on transitions (not every scroll tick)
       if (isAtBottom.current !== lastLoggedAtBot) {

@@ -27,6 +27,9 @@
  * His message is not said to be missing while older rows are not loaded: they are, for this press; only when they cannot
  * be is he told so. A key made while the page is busy with his press ends the jump too. Back is what he was reading, where
  * it stood on the screen; and the find bar, waiting for an old turn, gives way to a pin he presses.
+ * And a page busy as one just loaded, which draws what a press asked for many frames later, still goes there: his words,
+ * a row of "my messages", a pin, Back (2026-12-27: looked for two frames after the press, and 2 first presses of 20 left the
+ * chat at its end with nothing said). A pin whose message is gone says so.
  *
  * The chat's rows are mocked (mock-session-harness.ts), long enough that his message is far from the chat's end;
  * the threads are the server's, invented. JUMP_SHOTS=<dir>: pictures.
@@ -40,7 +43,7 @@ import { pickCards } from './chat-cards-mode-helpers'
 import { framesDrawn } from './thread-close-motion-helpers'
 import { TIME_FLAGS } from './thread-time-helpers'
 import { removeTask, send, writeLeadThreads } from './thread-reply-card-helpers'
-import { atRest, expectMarked, fromEnd, marks, readingAt, topOf, watchMarks } from './chat-jump-helpers'
+import { atRest, drawsLate, expectMarked, fromEnd, marks, readingAt, topOf, watchMarks } from './chat-jump-helpers'
 import { openOutline } from './outline-helpers'
 import { findChord } from './find-chord'
 import { wheelLanded } from './wheel-seen'
@@ -279,6 +282,8 @@ test('390 wide, Threads only, a card above the chat: the top bar\'s Back is the 
 /** A long chat: LONG turns of nine rows each, an older one of them asked for. Its read of the whole history is held back. */
 const LONG = 60
 const OLDER = 32
+/** A chat left alone never draws this one: only a press for it does. */
+const OLDEST = 2
 const longId = (n: number) => `th-0000000db${String(n).padStart(3, '0')}`
 const longAsk = (n: number) => `What is next for garden bed ${n} this week?`
 const longAgo = (n: number) => 3_000 - n * 40
@@ -310,9 +315,9 @@ test.beforeAll(async ({ request }) => {
  * tail, as it does of a chat this long, so "Load earlier turns" stands above; `older`: what a read of the whole answers then;
  * `without`: a row it holds nowhere.
  */
-interface Served { tail?: number; older?: 'fails'; without?: string; /** The host is away: what is served is the last copy read. */ stale?: true }
+interface Served { tail?: number; older?: 'fails'; without?: string; /** The host is away: what is served is the last copy read. */ stale?: true; /** Every row read anew, under an id of its own. */ anew?: true }
 /** The page loaded anew on the long chat, drawn from what it kept (`cold`: it kept nothing), its read of the history held until `land`. */
-async function openLong(page: Page, request: APIRequestContext, mode: Mode, width: number, cold = false, served: Served = {}) {
+async function openLong(page: Page, request: APIRequestContext, mode: Mode, width: number, cold = false, served: Served = {}, n = OLDER) {
   const errors: string[] = []
   page.on('pageerror', (e) => errors.push(e.message))
   await send(request, 'patch', `/api/tasks/${longTask}`, { threads_on: true, threads_only: false })
@@ -323,6 +328,11 @@ async function openLong(page: Page, request: APIRequestContext, mode: Mode, widt
     const q = new URL(route.request().url()).searchParams
     if (held && (cold || q.get('source') !== 'streams')) await held
     const since = q.get('since')
+    if (held && served.anew) {
+      const all = (q.get('raw') === '1' ? LONG_RAW : LONG_ROWS).map((row) => ({ ...row, msgId: `${row.msgId}-anew` }))
+      await route.fulfill({ json: { messages: all, cursor: all.length, total: all.length, delta: false } }).catch(() => {})
+      return
+    }
     if (held && since === null && (served.tail || served.without)) {
       const tail = served.tail && (q.has('tail') || q.get('source') === 'streams') ? served.tail : 0
       if (served.tail && !tail && served.older === 'fails') { await route.fulfill({ status: 500, json: { error: 'the garden shed is shut' } }).catch(() => {}); return }
@@ -350,7 +360,7 @@ async function openLong(page: Page, request: APIRequestContext, mode: Mode, widt
   held = new Promise<void>((done) => { land = done })
   if (cold) await page.addInitScript(() => { IDBFactory.prototype.open = () => { throw new DOMException('no storage', 'UnknownError') } })
   await page.reload()
-  const card = list.locator(`[data-testid="org-thread"][data-thread-id="${longId(OLDER)}"]:not([data-copy])`)
+  const card = list.locator(`[data-testid="org-thread"][data-thread-id="${longId(n)}"]:not([data-copy])`)
   const bubble = card.getByTestId('org-thread-bubble').first()
   await expect(bubble).toBeVisible({ timeout: 60_000 })
   if (!cold) await expect(chat.locator('[data-message-id]').first(), 'the rows it kept').toBeAttached({ timeout: 60_000 })
@@ -382,15 +392,61 @@ for (const width of [1568, 390]) {
   }
 }
 
+for (const width of [1568, 390]) {
+  for (const mode of ['beside', 'only'] as const) {
+    test(`${width} wide, ${mode === 'only' ? 'Threads only' : 'Threads of a chat'}, a page that draws late: the first press shows the older message`, async ({ page, request }) => {
+      const late = await drawsLate(page)
+      const { chat, bubble, land, errors } = await openLong(page, request, mode, width, false, {}, OLDEST)
+      await expect(chat.locator(`[data-message-id="lg-u${OLDEST}"]`), 'not drawn').toHaveCount(0)
+      await late.press()
+      await bubble.click({ position: { x: 14, y: 14 } })
+      land()
+      await expectMarked(page, `lg-u${OLDEST}`)
+      await atRest(chat)
+      await expect(chat.locator(`[data-message-id="lg-u${OLDEST}"]`).first(), 'and the chat stands there').toBeInViewport({ ratio: 0.9 })
+      await expect(page.locator('.thread-toast')).toHaveCount(0)
+      expect(errors).toEqual([])
+    })
+  }
+}
+
+test('a page that draws late, and the rows are read anew under other ids meanwhile: the press goes to his message all the same', async ({ page, request }) => {
+  const late = await drawsLate(page)
+  const { chat, bubble, land, errors } = await openLong(page, request, 'only', 1568, false, { anew: true }, OLDEST)
+  await late.press()
+  await bubble.click({ position: { x: 14, y: 14 } })
+  land()
+  const mine = chat.locator(`[data-message-id="lg-u${OLDEST}-anew"]`).first()
+  await expect.poll(async () => (await marks(page)).at(-1), { timeout: 15_000 }).toMatch(new RegExp(`^lg-u${OLDEST}(-anew)?$`))
+  await atRest(chat)
+  await expect(mine).toBeInViewport({ ratio: 0.9 })
+  expect(errors).toEqual([])
+})
+
+test('a page that draws late: a row of "my messages" is gone to', async ({ page, request }) => {
+  const late = await drawsLate(page)
+  const { chat, land } = await openLong(page, request, 'beside', 1568, false, {}, OLDEST)
+  land()
+  await atRest(chat)
+  await late.press()
+  // What a press in that list asks of the chat (utils/chat-row-jump.ts showChatRow).
+  await chat.evaluate((el, messageIndex) => el.dispatchEvent(new CustomEvent('expand-to-message', { detail: { messageIndex } })), LONG_ROWS.findIndex((r) => r.msgId === `lg-u${OLDEST}`))
+  await expectMarked(page, `lg-u${OLDEST}`)
+  await atRest(chat)
+  await expect(chat.locator(`[data-message-id="lg-u${OLDEST}"]`).first()).toBeInViewport({ ratio: 0.9 })
+})
+
 test('1568 wide, Threads only, a long chat still loading: his own scroll on the way to the message is the last word', async ({ page, request }) => {
   const { chat, bubble, land, errors } = await openLong(page, request, 'only', 1568)
   await bubble.click({ position: { x: 14, y: 14 } })
   // The mark comes as the chat starts on its way.
   await expectMarked(page, `lg-u${OLDER}`)
   await chat.hover()
-  // Back down: the message is above, near the first row this chat holds.
-  expect(await wheelLanded(page, chat, 900, { step: 900 })).toBe('moved')
+  // Back down: the message is above, near the first row this chat holds. Asked of the message, not of how far the box went: the
+  // chat goes up for thousands of px between a read of its place and the wheel (3 of 6 runs said the wheel moved nothing).
+  await wheelLanded(page, chat, 900, { step: 900, timeoutMs: 2_000 })
   await atRest(chat)
+  await expect(chat.locator(`[data-message-id="lg-u${OLDER}"]`).first(), 'his wheel took him past it').not.toBeInViewport()
   const reads = await readingAt(chat)
   expect(reads).not.toBeNull()
   land()
@@ -533,9 +589,9 @@ test('a key he types while the chat is on its way to a message stops it there', 
 /** A chat of 460 rows whose first ones are not loaded (session-outline-window.spec.ts), two of its replies pinned: one of those, and a passage of a loaded one. */
 const PINNED = 'pw-outline-window-session'
 const replyId = (n: number) => `0199bd03-0000-4aaa-8bbb-${String(n - 1).padStart(12, '0')}`
-async function openPinned(page: Page, request: APIRequestContext) {
+async function openPinned(page: Page, request: APIRequestContext, first = 3) {
   const pin = (n: number, ago: number, quote?: string) => ({ msgId: replyId(n), role: 'assistant', label: `outline filler reply ${n}`, timestamp: new Date(START - ago).toISOString(), pinnedAt: new Date(START - 5_000).toISOString(), ...(quote ? { quote: { exact: quote } } : {}) })
-  expect((await request.patch(`/api/sessions/${PINNED}`, { data: { pinned_messages: [pin(3, 2 * 86_400_000), pin(150, 20_000, 'reply 150')] } })).ok()).toBe(true)
+  expect((await request.patch(`/api/sessions/${PINNED}`, { data: { pinned_messages: [pin(first, 2 * 86_400_000), pin(150, 20_000, 'reply 150')] } })).ok()).toBe(true)
   let held: Promise<void> | null = null, asked = 0, answered = 0
   let open = () => {}
   await page.route(`**/api/sessions/${PINNED}/history**`, async (route) => {
@@ -554,7 +610,7 @@ async function openPinned(page: Page, request: APIRequestContext) {
   const toc = panel.locator('.session-toc')
   const press = async (n: number) => { await openOutline(toc); await toc.locator('.session-toc-row').nth(n).click() }
   return {
-    chat, passage: panel.locator(`[data-message-id="${replyId(150)}"]`), loaded: () => press(1),
+    chat, first: () => press(0), passage: panel.locator(`[data-message-id="${replyId(150)}"]`), loaded: () => press(1),
     back: async () => { await openOutline(toc); await page.getByText('Back to where I was').first().click(); await atRest(chat) },
     /** From now on its history is held back until `land`; `waits`: one read of it was asked for. */
     hold: () => { held = new Promise<void>((done) => { open = done }) },
@@ -644,4 +700,26 @@ test('a jump to a passage cut short on its way is finished', async ({ page, requ
   await loaded()
   await atRest(chat)
   await expect(passage).toBeInViewport({ ratio: 0.9 })
+})
+
+test('a page that draws late: a pin is gone to, and Back is where he was', async ({ page, request }) => {
+  const late = await drawsLate(page)
+  const { passage, chat, loaded, back } = await openPinned(page, request)
+  const reads = (await readingAt(chat))!
+  await late.press()
+  await loaded()
+  await expect(passage).toBeInViewport({ timeout: 15_000 })
+  await atRest(chat)
+  await back()
+  await expect.poll(() => readingAt(chat), { timeout: 15_000 }).toBe(reads)
+  await expect(page.locator('.thread-toast')).toHaveCount(0)
+})
+
+test('a pin whose message the chat holds no more: he is told that, and the chat stays where it is', async ({ page, request }) => {
+  const { chat, first } = await openPinned(page, request, 999_999)
+  const reads = await readingAt(chat)
+  await first()
+  await expect(page.getByText(NOT_FOUND)).toBeVisible({ timeout: 15_000 })
+  await atRest(chat)
+  expect(await readingAt(chat)).toBe(reads)
 })

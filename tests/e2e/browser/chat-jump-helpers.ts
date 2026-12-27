@@ -43,3 +43,21 @@ export const readingAt = (chat: Locator) => chat.evaluate((box) => {
 /** How far the chat is from its end. */
 export const fromEnd = (chat: Locator) => chat.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight)
 export const topOf = (chat: Locator, id: string) => chat.locator(`[data-message-id="${id}"]`).first().evaluate((el) => Math.round(el.getBoundingClientRect().top))
+
+/**
+ * A page busy as one just loaded is: from `press` on, the page's own work (what React draws outside a press, posted to a
+ * MessagePort, and every timer, one of which could draw it on its way) runs `frames` frames after it was asked for, each
+ * time. Before the page loads.
+ */
+export async function drawsLate(page: Page, frames = 30): Promise<{ press: () => Promise<void> }> {
+  await page.addInitScript(() => {
+    const w = window as unknown as { __late: number }
+    w.__late = 0
+    const late = (run: () => void) => { let left = w.__late; const next = () => { if (left-- > 0) requestAnimationFrame(next); else run() }; next() }
+    const post = MessagePort.prototype.postMessage as (this: MessagePort, ...a: unknown[]) => void
+    MessagePort.prototype.postMessage = function (this: MessagePort, ...a: unknown[]) { late(() => post.apply(this, a)) } as typeof MessagePort.prototype.postMessage
+    const timer = window.setTimeout.bind(window) as (run: () => void, ms?: number) => number
+    window.setTimeout = ((run: unknown, ms?: number, ...a: unknown[]) => timer(() => late(() => (run as (...x: unknown[]) => void)(...a)), ms)) as typeof window.setTimeout
+  })
+  return { press: () => page.evaluate((n) => { (window as unknown as { __late: number }).__late = n }, frames) }
+}

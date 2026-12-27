@@ -122,6 +122,7 @@ import { STAY_GREYED } from '@/utils/stay-live';
 import { keepsTitle } from './thread-message-rows';
 import { ownDescriptionOf, withDescription, type ThreadDescription } from './thread-description';
 import { ThreadDescriptionRow } from './thread-description-row';
+import { rowMissingText } from '@/utils/chat-row-jump';
 import { keepAt, placeInList, scrollerOf, type Place } from '@/hooks/scroll-jump';
 import '@/styles/thread-card-boxes.css';
 import '@/styles/thread-keys-below.css';
@@ -133,17 +134,13 @@ type Box = CardBox<OrgThreadMessage>;
 /** A box as the card draws it: `earlier`, one he read. */
 type Line = { b: Box; earlier: boolean };
 
-/** Said where he clicked when the chat on screen holds no row of his message (the panel's toast, as useThreadLanding's jump). */
-export const CHAT_ROW_GONE_TEXT = "Couldn't find this message in the chat.";
-/** The same when a part of that chat could not be read: it may be there. */
-export const CHAT_ROW_UNREAD_TEXT = "Couldn't load the earlier part of the chat to find this message.";
-/** From a card (`from`) to his message in the chat of the session that answered it, else the card's own. */
+/** From a card (`from`) to his message in the chat of the session that answered it, else the card's own; said where he clicked when it cannot. */
 function useToHis(chatSid: string | null | undefined, from: RefObject<Element | null>) {
   const toast = useThreadToast(), bringChat = useBringChat();
   return {
     beside: !!bringChat,
     toHis: (m: OrgThreadMessage, b?: Box) => showInChat(b?.exchange?.answer?.sid ?? chatSid, m, from.current, bringChat,
-      (why) => toast.show({ text: why === 'gone' ? CHAT_ROW_GONE_TEXT : CHAT_ROW_UNREAD_TEXT, toastReason: 'failure', ms: 4000 })),
+      (why) => toast.show({ text: rowMissingText(why), toastReason: 'failure', ms: 4000 })),
   };
 }
 
