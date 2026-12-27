@@ -35,7 +35,7 @@ import { isHostAwayError } from '../hosts/remote-read-error.js';
 import { providerHistoryOptions } from './history-copy-first.js';
 import { keepStoreWork } from '../../lib/kept-work.js';
 import { textMoved, type TextMovedError } from '../text-version.js';
-import { endPersonStop, heldByPersonStop, keepsStopped, markPersonStop, undoPersonStop, type StoppedBy } from './person-stop.js';
+import { endPersonStop, heldByPersonStop, keepsStopped, markPersonStop, spokenStop, undoPersonStop, type StoppedBy } from './person-stop.js';
 
 // ── Shared helpers (moved from src/web/routes/sessions.ts) ──────────────────
 
@@ -1234,7 +1234,9 @@ export async function retrySession(sessionId: string, opts: { person?: boolean }
   // A person's Retry is their word after their own Stop (person-stop.ts); an agent's would start work in it, or a new session.
   if (!opts.person && heldByPersonStop(record)) throw new SessionControlError('The user stopped this session: it goes on when they write to it', 409, { code: 'person_stopped' });
   // A host that judges it hears so with a send, also when nothing waits in this queue: what the stop held is in the host's.
-  const tellsHost = !!opts.person && await endPersonStop(sessionId, 'a Retry') && judgeOf(sessionId) === 'host';
+  // Said again by each Retry until the host's own row shows it (an earlier one may have failed on the way there).
+  if (opts.person) await endPersonStop(sessionId, 'a Retry');
+  const tellsHost = !!opts.person && !!record.personStop && spokenStop(sessionId) === record.personStop.id && judgeOf(sessionId) === 'host';
 
   // "Prompt is too long": a reconnect cannot help, a compaction can. Retry from any surface (the
   // banner's Compact and resend, the phone, an agent) compacts and resends (context-full-recovery.ts).

@@ -85,7 +85,7 @@ export async function markPersonStop(sessionId: string, by: 'person' | 'stand-in
   const { updateSessionRecordConditionally } = await import('../session-tracker.js');
   // The whole session stopped after its turn was: a host that refuses the second leaves the first (undoPersonStop).
   const turn = how === 'session' ? await personStopNow(sessionId) : null;
-  const over = turn?.how === 'turn' ? { id: turn.id, at: turn.at, by: turn.by } : undefined;
+  const over = turn?.how === 'turn' ? { id: turn.id, at: turn.at, by: turn.by } : turn?.over;
   const personStop: PersonStop = { id: randomUUID(), at: new Date().toISOString(), by, how, ...(over ? { over } : {}) };
   await updateSessionRecordConditionally(sessionId, { personStop }, () => true, { judgeStub: true });
   log.session.info('a person stopped the session: it waits for a person\'s word', { sessionId, how, by });
@@ -127,6 +127,8 @@ export async function endPersonStop(sessionId: string, why: string): Promise<boo
  */
 export async function undoPersonStop(sessionId: string, why: string): Promise<'over' | 'stands' | 'none'> {
   const stop = await personStopNow(sessionId);
+  // A turn's stop is not the one refused (another task's was, or this ran already): it stands.
+  if (stop?.how === 'turn') return 'stands';
   if (!stop?.over) return await endPersonStop(sessionId, why) ? 'over' : 'none';
   const { updateSessionRecordConditionally } = await import('../session-tracker.js');
   const personStop: PersonStop = { ...stop.over, how: 'turn' };

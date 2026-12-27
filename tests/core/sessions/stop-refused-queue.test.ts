@@ -16,10 +16,12 @@ vi.mock('../../../src/providers/daemon-connection.js', async (orig) => ({
 
 import { WALNUT_HOME } from '../../../src/constants.js'
 import { bus, EventNames } from '../../../src/core/event-bus.js'
-import { AFTER_TURN_REASON, STOP_PARKED_REASON } from '../../../src/core/relay-fates.js'
+import { AFTER_TURN_REASON, PERSON_STOP_REASON, STOP_PARKED_REASON } from '../../../src/core/relay-fates.js'
 import { mutateStore } from '../../../src/core/session-queue-store.js'
 import { enqueueMessage, getQueue } from '../../../src/core/session-message-queue.js'
 import { sessionStops } from '../../../src/core/sessions/session-stop.js'
+import { markPersonStop, personStopNow, _resetPersonStopForTesting } from '../../../src/core/sessions/person-stop.js'
+import { terminateSession } from '../../../src/core/sessions/session-lifecycle.js'
 import { createSessionRecord, getSessionByClaudeId } from '../../../src/core/session-tracker.js'
 
 const SID = '5d0c3f52-1d4e-4b8a-9c21-5e6f7a8b9c0d'
@@ -29,6 +31,7 @@ beforeEach(async () => {
   await fs.rm(WALNUT_HOME, { recursive: true, force: true })
   await fs.mkdir(WALNUT_HOME, { recursive: true })
   sends.length = 0
+  _resetPersonStopForTesting()
   bus.subscribe('session-runner', (event) => { if (event.name === EventNames.SESSION_SEND) sends.push(event.data) })
   await createSessionRecord(SID, 'task-stop', 'Marina', '/w', { host: 'devbox', title: 'Stop refused' })
   for (const id of ['qm-on-its-way', 'qm-waiting', 'qm-after-turn']) await enqueueMessage(SID, `text of ${id}`, { id, sentBy: 'person' })
@@ -55,6 +58,19 @@ describe('the queue after a stop the host refused', () => {
     expect((await getQueue(SID)).find((r) => r.id === 'qm-waiting')?.stopFence).toBe(await sessionStops.fence(SID))
     await vi.waitFor(() => expect(sends).toEqual([{ sessionId: SID, message: '', taskId: 'task-stop' }]))
     expect((await getSessionByClaudeId(SID))?.process_status).not.toBe('stopped')
+  })
+
+  it.each([
+    ['the person, stopping the whole session after its turn', async () => { await terminateSession(SID, { by: 'human', force: true }) }],
+    ['another task', async () => { await sessionStops.request(SID) }],
+  ])('leaves a person\'s stop of its turn standing, whoever asked for the one refused: %s', async (_who, stop) => {
+    m.reply = { ok: true, stopped: false, reason: 'not_owned', detail: 'not_this_server' }
+    await markPersonStop(SID, 'person', 'turn')
+    const first = await personStopNow(SID)
+    await enqueueMessage(SID, 'Carry on', { id: 'qm-held', sentBy: 'agent', heldReason: PERSON_STOP_REASON, coldSend: { source: 'peer' } })
+    await stop()
+    expect(await personStopNow(SID)).toEqual(first)
+    expect((await rows())['qm-held']).toBe(PERSON_STOP_REASON)
   })
 
   it('a withdrawn stop sends nothing by itself', async () => {

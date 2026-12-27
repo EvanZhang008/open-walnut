@@ -121,6 +121,7 @@ export async function sendQueuedNow(input: {
   bus.emit(EventNames.SESSION_SEND, {
     sessionId: row.sessionId, taskId: input.taskId, message: input.message || row.message,
     ...(input.interrupt ? { interrupt: true } : {}), ...(input.endsWait ? { endsWait: true } : {}),
+    ...(input.atTurnEnd ? { atTurnEnd: true } : {}),
   }, ['session-runner'], { source: input.source });
   return { sent: true, sessionId: row.sessionId };
 }

@@ -15081,7 +15081,7 @@ export class SessionRunner {
           // carries no words included (sessions/person-stop.ts). What is in line waits, shown as held.
           const stop = await personStopNow(sendData.sessionId)
           if (stop && sendData.personSpoke === stop.id) await endPersonStop(sendData.sessionId, 'the person spoke on the leader')
-          if (stop && await personStopHolds(sendData.sessionId, sendSource)) {
+          if (stop && await personStopHolds(sendData.sessionId, sendData.atTurnEnd ? 'turn-end' : sendSource)) {
             const held = await holdQueueForPersonStop(sendData.sessionId)
             log.session.info('person stop: a send starts nothing', { sessionId: sendData.sessionId, source: sendSource, held })
             break

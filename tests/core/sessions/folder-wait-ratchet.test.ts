@@ -47,6 +47,9 @@ function callsOf(re: RegExp, defs: RegExp): Record<string, number> {
 const TAKE = /\b(markProcessing|markNextProcessing|takeLinesForHost)\(/
 const TAKE_DEF = /function (markProcessing|markNextProcessing|takeLinesForHost)\b/
 
+/** The queue's own takes ask themselves again (spokeMeanwhile: a person's word ended a Stop as they ran): no new take. */
+const TAKES_AGAIN = 'src/core/session-message-queue.ts'
+
 /** Each file's takes, and how the rows that waited on the folder ride ahead of each. */
 const TAKES: Record<string, { count: number; how: string }> = {
   'src/providers/claude-code-session.ts': { count: 4, how: 'processNextNow and the mid-turn write call unparkRowsAhead right before markProcessing; drainAcpQueue calls it before the ACP drain and the steer (both markNextProcessing)' },
@@ -80,7 +83,8 @@ const RETURNS: Record<string, { count: number; how: string }> = {
 
 describe('a message that waited on a gone folder goes once the folder is back, whichever way', () => {
   it('every delivery take lets the rows that waited on the folder ride ahead', () => {
-    const found = callsOf(TAKE, TAKE_DEF)
+    const { [TAKES_AGAIN]: again, ...found } = callsOf(TAKE, TAKE_DEF)
+    expect(again, 'only the two re-asks').toBe(2)
     expect(found, 'a new delivery take must call unparkRowsAhead first (core/session-queue-park.ts), or be listed here with why it needs none').toEqual(
       Object.fromEntries(Object.entries(TAKES).map(([f, k]) => [f, k.count])),
     )

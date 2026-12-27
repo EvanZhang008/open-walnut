@@ -101,4 +101,8 @@ it.each([{ alive: true }, { alive: false }])('a person\'s Retry with nothing que
   const { retrySession } = await import('../../src/core/sessions/session-lifecycle.js')
   await retrySession(HOST_SID, { person: true })
   await vi.waitFor(() => expect(link.sent.some((b) => b.personSpoke === 'ps-1' && !b.holdOnly)).toBe(true))
+  // A second press says it again: the first may have failed on its way to the host.
+  const before = link.sent.length
+  await retrySession(HOST_SID, { person: true })
+  await vi.waitFor(() => expect(link.sent.slice(before).some((b) => b.personSpoke === 'ps-1' && !b.holdOnly)).toBe(true))
 })

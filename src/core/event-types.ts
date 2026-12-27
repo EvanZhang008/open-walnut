@@ -241,6 +241,8 @@ export interface SessionSendEvent {
   /** A person's word on the leader ended this stop of theirs (its id, sessions/person-stop.ts): the host that
    *  judges the session hears it with the next send there, whatever that send's own source is. */
   personSpoke?: string;
+  /** Walnut's own release of a row held for the turn's end: whoever wrote it, it is no word after a Stop pressed since. */
+  atTurnEnd?: true;
   /** When it was sent (ms, this server's clock), for one that waited for this server (phase.ts sentAt). */
   sentAt?: number;
 }
