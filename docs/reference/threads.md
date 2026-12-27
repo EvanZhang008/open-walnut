@@ -554,7 +554,10 @@ install with Threads on has it (`threads_requests` ended on, 2026-12-25).
   decision, or a close on his words, is the card's last line wherever it stands. Of two such lines the first is read and the
   agent is told of the other. Named answers stand under their Requests; a decision holds the words that name none, as one
   message, and a close files them. The answers of the turn that read his words asking for the close do not hold it open
-  (`threads-model.ts` closeAskOf). The chat cuts the reply the same way (`card-chat-pieces.ts`), and draws one card per
+  (`threads-model.ts` closeAskOf). A decision stored before its turn ended (`reply-held-decision.ts`, or the session's own op)
+  that he answered meanwhile keeps its words on its message, with his answer: the end writes what else the turn said on that
+  card, as a message of its own, and with nothing else said those words answer nothing he wrote since (`answered-in-turn.ts`,
+  2026-12-27: its explanation stood on his card twice). The chat cuts the reply the same way (`card-chat-pieces.ts`), and draws one card per
   stored reply. Not cut: what stands beside a merge line of its card, or a line inside another card's words; those are told.
 - **What each message of his asks** (`threads_request_response`, its own switch, off; in force only with
   the line's word above): each question of his is a Request and the reply to it its Response. A card line
@@ -1376,7 +1379,8 @@ its words, when a reply opens it more than once), at most 6, each a line of its 
   the card (one the place asked before is kept there, `reportAsk.was`), `fileMessage` keeps it on his message (`onQuestion` with `named`, and `pick`), and `keepAnswered` files it with his answer; the one that
   waits is left as it is. A send with no id that quotes the question exactly (`Answer to "<question>": Oak`) names it by those words; one with neither (the phone's thread cards, an older page) is read by
   what the card asks as it is filed, and no question is filed for it. An option is what the page says it is, whatever words go with it; words alone are an option only when they are its whole label, or the label
-  with a paragraph under it (`thread-repick.ts` `optionOf`, the one reader). A place that goes, or is made anew, with words no message says leaves them behind Earlier (`settlePlace`). The words of a question he answered are never the
+  with a paragraph under it (`thread-repick.ts` `optionOf`, the one reader). A place that goes, or is made anew, with words no message says leaves them behind Earlier (`settlePlace`); once his answer files
+  that question with them, that copy leaves (`standAgain`), so the explanation he decided on is on the card once. The words of a question he answered are never the
   next one's (`anothersWords`), and what the agent said last, when its report says the very same, is drawn once (`heldOn`).
   A decision on a needs thread is still its task's to hold (`thread-held-decision.ts`), whether its
   report asked it first, never asked it, or asks another decision now: a teammate's same ask folds

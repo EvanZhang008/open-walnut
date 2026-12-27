@@ -7,18 +7,23 @@
  */
 import fs from 'node:fs'
 import { expect, test, type Page } from '@playwright/test'
+import { LIVE_THREADS_FLAGS } from '../../helpers/live-threads-flags.js'
 import { api, gates as gatesOf, helperWithThreads, sayDirective } from './card-stream-helpers'
 import { keepsHisLines } from './chat-card-news-helpers'
 import { pickCards } from './chat-cards-mode-helpers'
 import { discoverBrowserFixture } from './codex-test-audit'
+import { loadHome, seedColumns } from './draft-helpers'
+import { pressHeaderTool } from './header-tool-helpers'
 import { holdsStill } from './holds-still-helpers'
 import { pinPageFlags } from './page-flags'
 import { holdServerFlags, type RestoreServerFlags } from './server-flags'
+import { SAID_VIEWS, saidThere } from './said-once-helpers'
 import { removeTask } from './thread-reply-card-helpers'
 
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
 /** Threads as they are used today: the page's and the server's. */
 const FLAGS = ['task_threads', 'threads_sqlite', 'threads_pop_up', 'letters_as_threads', 'top_thread', 'reply_thread_line', 'threads_one_card', 'threads_reply_tag', 'threads_done_has_result', 'threads_one_matter', 'threads_card_whole', 'threads_close_settled', 'threads_done_group', 'threads_modes', 'ask_threads', 'threads_card_check', 'threads_line_words_current', 'threads_card_full', 'threads_layers', 'threads_close_motion', 'threads_reply_is_card', 'threads_hand_quoted', 'threads_fold_by_state', 'threads_card_stream', 'threads_card_boxes', 'threads_ask_is_needs', 'threads_ack_stays', 'threads_box_input', 'threads_feed_stable', 'threads_holding_ack', 'threads_reply_said', 'threads_followup_joins', 'threads_apart_own_card', 'threads_branch_keeps_parent', 'threads_settle_seen_own', 'threads_ack_every_card', 'threads_compact', 'threads_organize', 'threads_explicit_open', 'threads_sweep', 'threads_cards_tree', 'threads_keys_below', 'thread_id_links', 'threads_ref_cards', 'threads', 'reply_turn_threads', 'threads_kept_by_walnut', 'threads_answer_before_ask', 'threads_working_by_task', 'threads_leave_at_once', 'threads_ack_clear', 'threads_choice_reads_box', 'threads_requests', 'threads_node_closes_finished', 'threads_complete_task_closes', 'threads_request_readable', 'threads_one_matter_open', 'threads_search', 'threads_conversation_status', 'threads_chat_cards', 'threads_agent_files', 'threads_chat_first']
+const TODAY = [...new Set([...FLAGS, ...Object.keys(LIVE_THREADS_FLAGS).filter((k) => LIVE_THREADS_FLAGS[k]), 'threads_request_response', 'threads_time_view'])]
 const HOSE = 'The hose is mended and both taps run clear.'
 const BED = 'The first bed is watered; the soil is damp a hand deep.'
 const REST = 'The second bed takes ten minutes more.'
@@ -33,8 +38,8 @@ test.beforeAll(async ({ request }) => {
 test.afterAll(async ({ request }) => { if (release) await release(request); for (const id of made) await removeTask(request, id).catch(() => {}) })
 
 /** A mock session with Threads on, drawn as cards in its chat. */
-async function gardenChat(page: Page, title: string, folder?: string) {
-  await pinPageFlags(page, FLAGS)
+async function gardenChat(page: Page, title: string, folder?: string, flags = FLAGS) {
+  await pinPageFlags(page, flags)
   await page.setViewportSize({ width: 1440, height: 900 })
   const { panel, pane, taskId, sessionId } = await helperWithThreads(page, made, `${title} ${STAMP}`, folder)
   if (await pane.isVisible()) await panel.getByTestId('session-threads-chip').click()
@@ -73,8 +78,8 @@ test('a card with a newer one below keeps its own words, and the same words twic
 })
 
 /** A thread of his answered, then a reply on it that asks him a decision and is held by the stop check, its turn going on until `end`. */
-async function heldDecision(page: Page, title: string, gate: string, after: string[] = [], folder?: string) {
-  const chat = await gardenChat(page, title, folder)
+async function heldDecision(page: Page, title: string, gate: string, after: string[] = [], folder?: string, flags = FLAGS) {
+  const chat = await gardenChat(page, title, folder, flags)
   const { cards, open, say, sessionId } = chat
   await say(['<walnut-card open="{thread}"/>', HOSE, '<walnut-card thread="{thread}" state="answered" title="Tulip bulbs" latest="They came this morning"/>'], await open(`${gate}1`), 'are the bulbs here?')
   await expect(cards.first()).toHaveAttribute('data-foot', 'ack', { timeout: 90_000 })
@@ -237,6 +242,32 @@ test('the same turn says more on the thread he chose on: the card stays as it wa
     expect(under, 'and stands under it').toBeGreaterThanOrEqual(0)
   }
   await holdsStill(page, asWas, 2_000)
+})
+
+for (const [width, height] of [[1568, 995], [390, 844]] as const) test(`he chooses, and the same turn says more on that thread: in Threads the decision's explanation stands once, with his choice, and the new words once, at ${width} px`, async ({ page, request }) => {
+  test.setTimeout(300_000)
+  // The Threads views as they are used today: each Request with its messages, the options he did not take kept.
+  const { walnutHome } = await discoverBrowserFixture(Number(process.env.PW_TEST_PORT ?? 3457)), back = await holdServerFlags(request, walnutHome, Object.fromEntries(TODAY.map((f) => [f, true])))
+  try {
+    const more = 'Both mornings look dry, so the soil will hold.', explained = 'The soil is ready on both.'
+    const { cards, choices, end, id, sessionId, panel } = await heldDecision(page, `Frosts ${width}`, `f${width}`, ['', '<walnut-card open="{it}"/>', more, '<walnut-card thread="{it}" state="update" latest="Both look dry"/>'], undefined, TODAY)
+    await choices.first().click()
+    await expect(cards.filter({ hasText: 'Chose 1 November' }).filter({ visible: true })).toHaveCount(1, { timeout: 20_000 })
+    end()
+    await expect(cards.filter({ hasText: more }).filter({ visible: true })).toHaveCount(1, { timeout: 60_000 })
+    await expect(cards.last(), 'the turn is stored').toHaveAttribute('data-foot', /.+/, { timeout: 60_000 })
+    await expect(cards.filter({ hasText: more }).getByText('Latest reply'), 'the newest card names no later one').toHaveCount(0)
+    const once = async (when: string, pane = page.getByTestId('session-threads-pane')) => {
+      for (const view of SAID_VIEWS) await expect.poll(() => saidThere(page, pane, id, view, [explained, more], process.env.MY_OUT && `${process.env.MY_OUT}/turns-${width}-${when}-${view}.png`), { timeout: 30_000, message: `${view}, ${when}` }).toEqual({ words: [1, 1], picked: [expect.stringContaining('1 November')], open: [] })
+    }
+    await pressHeaderTool(page, panel, 'threads')
+    await page.setViewportSize({ width, height })
+    await once('live')
+    await seedColumns(page, [sessionId]); await loadHome(page)
+    const pane = page.getByTestId('session-threads-pane'), shown = page.locator(`.session-panel[data-session-id="${sessionId}"]`)
+    await expect(async () => { if (!(await pane.isVisible())) await pressHeaderTool(page, shown, 'threads'); await expect(pane).toBeVisible({ timeout: 5_000 }) }).toPass({ timeout: 60_000 })
+    await once('anew')
+  } finally { await back(request) }
 })
 
 for (const width of [1440, 390]) test(`his Reply from a card stands in the chat once and leaves the card as tall as it was, after a reload too, at ${width} px`, async ({ page }) => {

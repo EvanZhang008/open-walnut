@@ -14,7 +14,8 @@
  *  - Words of a report the agent wrote its card after are behind Earlier at once: never lost, never over the newer ones (keepBehindOwn).
  *  - Words behind Earlier that stand again leave it (standAgain), and words that came once he had answered are kept with the question he answered (keepWithAnswered).
  *  - The question he answers is filed with the words it was asked with (placeWords), so the next asking, whose words the place says from then on,
- *    leaves him what he decided on. A place that goes, or is made anew, with words no message says leaves them behind Earlier (settlePlace).
+ *    leaves him what he decided on. A place that goes, or is made anew, with words no message says leaves them behind Earlier (settlePlace);
+ *    his answer to that question, from a page that still drew it, files the question with them, and that copy leaves (standAgain).
  *  - Under a question left open while the card says other words, one message holds them (ThreadReply.explains).
  *  - A card that holds the report's own question (OrgThread.reportAsk) has no words of its own under it: the message that asks,
  *    and the first post of a card Walnut opened for it, are the report's, and say what it says now (sayOnPlace, 2026-12-27:
@@ -64,7 +65,7 @@ function keptBehind(e: Edit, head: HeadRef | null, askId: string | undefined, te
 }
 
 /** `now` stands under the question `askId`: a copy behind Earlier of words it says leaves, so opened, no words stand twice (2026-12-27: A, B, A). One he replied to, acted on or marked unread stays. */
-function standAgain(e: Edit, askId: string | undefined, now: string): void {
+export function standAgain(e: Edit, askId: string | undefined, now: string): void {
   const under = askId ?? e.t.id, named = repliedTo([e.t]);
   const again = (r: ThreadReply): boolean => r.stoodUnder === under && r.acted?.how === 'legacy' && !r.unread && !(r.id && named.has(r.id)) && standsIn(r.text, now);
   for (const k of e.keys()) {

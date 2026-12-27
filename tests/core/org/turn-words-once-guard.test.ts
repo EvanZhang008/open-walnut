@@ -8,7 +8,7 @@
  * both, so the answer stood in two replies, and the session was told its interim words were filed nowhere. With no
  * merge the same came of a decision stored while its reply was held (thread-requests-replies.ts askToItsQuestion).
  * The review of that fix found the two joins (the card's, his question's) still apart in the shapes under "one join".
- * Invented garden data.
+ * Also a decision he answered while its turn still ran: its words are on its message (turn-words.ts pastAnswered). Invented garden data.
  */
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import fsp from 'node:fs/promises'
@@ -25,7 +25,8 @@ import { setCardStream } from '../../../src/core/org/card-stream-switch.js'
 import { applyReplyCards } from '../../../src/core/org/reply-card.js'
 import { cardReadNow } from '../../../src/core/org/card-read-now.js'
 import { applyCloseCard, closeKey, needsKey, needsPatch } from '../../../src/core/org/reply-card-decision.js'
-import { holdCards, noteAskedEarly } from '../../../src/core/org/reply-card-held.js'
+import { clearHeld, holdCards, noteAskedEarly } from '../../../src/core/org/reply-card-held.js'
+import { setAnswerBeforeAsk } from '../../../src/core/org/answer-before-ask-switch.js'
 import { requestsOf } from '../../../src/core/org/thread-requests.js'
 import { _resetThreadsBackendForTesting } from '../../../src/core/org/threads-backend.js'
 import * as store from '../../../src/core/org/threads-store.js'
@@ -88,9 +89,11 @@ async function turn(first: (typeof FIRST)[string], state: string) {
 
 beforeEach(async () => {
   _resetThreadsBackendForTesting(false)
+  setAnswerBeforeAsk(false)
   for (const set of [setCardStream]) set(true)
 })
 afterAll(async () => {
+  setAnswerBeforeAsk(false)
   for (const set of [setCardStream]) set(false)
   _resetThreadsBackendForTesting(undefined)
   await fsp.rm(WALNUT_HOME, { recursive: true, force: true }).catch(() => {})
@@ -294,6 +297,37 @@ describe('one join: the card and his question hold the same words', () => {
     const { t, all, out } = await run({ once: [], before: async (node, h, x) => { await joinNow(node, h, x); await waits('other')(node, h) }, also: ONIONS, msgs: (h, x, _st, y) => [`${tag(`thread="${h}" state="needs" ${REASKED}`)}\n\n${MORE}\n\n${merge(h, x)}\n\n${second}\n\n${merge(h, y, JOIN)}`] }, 'needs')
     for (const words of [MORE, second]) expect(times(all, words), `${textsOf(all)} ${JSON.stringify(out.refused)}`).toBe(1)
     expect([t.state, t.reply]).toEqual(['needs', STOOD])
+  })
+
+  // 2026-12-27: his pick while the turn still ran, and the turn's end stored the decision's words once more, before what the turn said after it.
+  const DECISION = (h: string) => `${ANSWER}\n${endLine(h, 'needs')}`
+  const TURNS: Record<string, (h: string) => string[]> = {
+    'words after it, in a later message': (h) => [DECISION(h), `${MORE}\n\n${own(h, 'update')}`],
+    'words after it, in the same message': (h) => [`${tag(`open="${h}"`)}\n${DECISION(h)}\n\n${tag(`open="${h}"`)}\n${MORE}\n${own(h, 'update')}`],
+    'words before it': (h) => [`${MORE}\n\n${own(h, 'working')}`, DECISION(h)],
+    'no other words': (h) => [DECISION(h), 'Nothing else is open.'],
+  }
+  const DOORS: Record<string, { read?: true; again?: true }> = {
+    'his answer still in the queue': {},
+    'his answer read by the turn': { read: true },
+    'his answer in the queue, the server started again since': { again: true },
+  }
+  it.each(Object.keys(TURNS).flatMap((how) => Object.keys(DOORS).flatMap((door) => ['Open bed', 'Neither, ask the porter first'].map((his) => [how, door, his] as const))))('he answers a held reply\'s decision while its turn still runs, %s, %s (%s): its words stand once, with his answer, and the others are a message of their own', async (how, door, his) => {
+    setAnswerBeforeAsk(true)
+    setExperimentConfigReader(async () => ({ experimental: { threads_reply_tag: true, threads_one_matter: true, threads_reply_is_card: true, threads_requests: true, threads_card_stream: true, threads_answer_before_ask: true } }))
+    const node = `garden-${++n}`, sid = `sid-${node}`, prevEndedAt = iso(6), h = (await store.fileThreadMessage(node, { text: QUESTION, via: 'chat', at: iso(5) })).thread.id
+    await askEarly(node, h, DECISION(h))
+    if (DOORS[door]!.again) clearHeld()
+    const asked = Date.now()
+    await store.fileThreadMessage(node, { text: his, via: 'chat', at: new Date(asked + 20).toISOString(), threadId: h, by: 'human' } as never)
+    const msgs = TURNS[how]!(h), task = { id: node, title: 'Kitchen garden', status: 'todo', phase: 'IN_PROGRESS', threads_on: true } as unknown as Task
+    const endedAt = new Date(asked + (DOORS[door]!.read ? 40 : 10)).toISOString()
+    await applyReplyCards({ task, sessionId: sid, reply: msgs.at(-1)!, replies: msgs, endedAt, prevEndedAt, turn: { after: iso(30), upTo: endedAt } })
+    const t = (await store.readThreads(node)).threads.find((y) => y.id === h)!, all = requestsOf(t).flatMap((r) => r.replies), shape = JSON.stringify(all.map((r) => [r.name, r.kind, r.from, r.text, r.acted?.how]))
+    expect(all.filter((r) => r.text.includes(ANSWER)).map((r) => [r.kind, r.text, r.acted?.how]), shape).toEqual([['ask', ANSWER, his === 'Open bed' ? 'choice' : 'reply']])
+    expect(all.filter((r) => r.text.includes(MORE)).map((r) => [r.text, !!r.acted]), shape).toEqual(how === 'no other words' ? [] : [[MORE, false]])
+    expect(t.messages[0]!.answer?.text, 'what stands under his question').toBe(how === 'no other words' ? ANSWER : MORE)
+    expect(t.state).not.toBe('needs')
   })
 
   it('a later turn that says an open decision\'s words again in more leaves that decision\'s text as it was asked', async () => {

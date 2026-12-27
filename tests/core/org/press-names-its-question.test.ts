@@ -104,6 +104,26 @@ describe.each([['files', false, true], ['the database', true, true], ['the datab
     await quiet()
   })
 
+  /** Every message of the agent's on the card, with how he acted on it. */
+  const said = (t: Any) => [t.opener, ...t.messages].flatMap((m: Any) => m?.replies ?? []).map((r: Any) => [r.kind, r.text, r.acted?.how ?? 'waits'])
+  const PRESSED = ['the option he pressed', 'words of his own'] as const
+  it.each(Object.keys(WAYS).flatMap((w) => PRESSED.map((p) => [w, p] as const)))('%s: he answers the question before the next one with %s: its explanation is on the card once, with that question', async (way, how) => {
+    await WAYS[way]![0](); const [seen] = await asking(); await WAYS[way]![1]()
+    if (how === PRESSED[0]) await onPage(seen, 'Oak', { pick: 'Oak', quotes: true }); else await onPage(seen, 'Neither, ask the porter first', { quotes: true })
+    const t = await here(seen.id)
+    expect(said(t).filter((r: Any) => r[1].includes(FIRST)).map((r: Any) => r.slice(0, 2))).toEqual([['ask', FIRST]])
+    if (how === PRESSED[0]) expect(asks(t).filter((a: Any) => a[0] === ASK)).toEqual([[ASK, 'choice', 'Oak']])
+    expect((await asking()).map((x: Any) => [x.ask, x.options.map((o: Any) => o.label)])).toEqual([[NEXT, OPTIONS]])
+    await quiet()
+  })
+
+  it('what the report said before under that question stays behind Earlier, once', async () => {
+    const OLDER = 'Larch is sold out till spring.'
+    await report(ASK, OLDER); await report(ASK, FIRST); const [seen] = await asking(); await report(NEXT, ROTTEN)
+    await onPage(seen, 'Oak', { pick: 'Oak', quotes: true })
+    expect(said(await here(seen.id)).filter((r: Any) => [OLDER, FIRST].includes(r[1])).sort()).toEqual([['ask', FIRST, 'choice'], ['update', OLDER, 'legacy']])
+  })
+
   it.each(Object.keys(WAYS))('%s: a send that names no question is tied to none it quotes wrongly', async (way) => {
     await WAYS[way]![0](); const [c] = await asking()
     await onPage({ ...c, ask: 'Who holds the ladder on Monday?' }, 'Oak', { quotes: true, older: true })

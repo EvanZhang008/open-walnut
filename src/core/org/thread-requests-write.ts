@@ -50,7 +50,7 @@ import { ASK_OVER, type AskOver } from '../ask-decision.js';
 import type { ThreadWriter } from './thread-message-types.js';
 import { fileCarried, fileReplies, fileSummary, wasAsked, type AskedBy } from './thread-requests-replies.js';
 import { fileUnrecorded } from './thread-unrecorded-write.js';
-import { placeWords, settlePlace, settleReport } from './report-said.js';
+import { placeWords, settlePlace, settleReport, standAgain } from './report-said.js';
 import { endDecided, keepMoved, keepUndecided, type PointsThere } from './undecided-write.js';
 import { wasAnsweredThere, type TwinsEnd } from './answered-there.js';
 import { wroteSinceNeeds } from './thread-return.js';
@@ -693,7 +693,10 @@ function fileHeldAsk(e: Edit, held: NonNullable<OrgThread['reportAsk']>, m: Msg,
   // Under what was asked before it, never the Request a pick stored with a number of its own opened.
   const own = m.req === undefined ? null : requestKey(m.req, m.reqNode);
   const key = [e.latestRead(), e.askedBy(held.at)].find((k) => k && k !== own) ?? e.latest(), head = key ? e.head(key) : null;
-  if (key && head) fileCarried(head, e.round(key, FIRST_ROUND), { at: held.at, filedAt: at, kind: 'ask', text, from: 'ask', ask: held.ask, askId: held.id, ...(held.options?.length ? { options: [...held.options] } : {}), placed: true });
+  if (!key || !head) return;
+  fileCarried(head, e.round(key, FIRST_ROUND), { at: held.at, filedAt: at, kind: 'ask', text, from: 'ask', ask: held.ask, askId: held.id, ...(held.options?.length ? { options: [...held.options] } : {}), placed: true });
+  // Another question took its place before his press: its words went behind Earlier then (settlePlace), and stand with it again.
+  standAgain(e, held.id, text);
 }
 
 /**

@@ -2,7 +2,8 @@
  * A press answers the question he saw, and what he answered stays decided (2026-12-27). His page still draws one question
  * while the task asks another with the same options: his "Oak" is his answer to the one he read, and the other waits for him.
  * An option with a line of his, and words alone in the decision's own field, stand after a reload as they stood at his send:
- * the question with its explanation, its options off, his words. And on the card a report made, the question asked again
+ * the question with its explanation, its options off, his words. The explanation he decided on is on the card once, with that
+ * question, in every view. And on the card a report made, the question asked again
  * leaves the one he answered folded as it was. The page's own presses, a real server, invented garden words.
  */
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test'
@@ -10,6 +11,7 @@ import { LIVE_THREADS_FLAGS } from '../../helpers/live-threads-flags.js'
 import { discoverBrowserFixture } from './codex-test-audit'
 import { loadHome, seedColumns } from './draft-helpers'
 import { pinPageFlags } from './page-flags'
+import { SAID_VIEWS, saidThere } from './said-once-helpers'
 import { holdServerFlags, type RestoreServerFlags } from './server-flags'
 import { PROD } from './thread-leave-stay-helpers'
 import { chatForThread, nodeSays, removeTask, send, startNode } from './thread-reply-card-helpers'
@@ -21,9 +23,10 @@ const FLAGS = [...PROD, 'ask_threads', 'threads_cards_tree', 'threads_conversati
 const SIZES = [[1568, 995], [390, 844]] as const
 const KIND = { user_kind: 'spending', user_kind_why: 'the dearer one costs twice the budget he set' }
 const FIRST = 'Larch is the cheaper one. Oak lasts twice as long at the gate.', AGAIN = 'The shop called back. The oak came in this morning after all.'
-const NEXT = ['Shall the old boat be burned as firewood?', 'Is the kettle in the shed worth mending?'] as const
+const NEXT: Record<string, readonly string[]> = { stale: ['Shall the old boat be burned as firewood?', 'Is the kettle in the shed worth mending?'], words: ['When does the mason come?', 'How deep is the new well?'] }
+const EXPLAINED = 'Oak lasts twice as long at the gate.', ROTTEN = 'It has rotted through.', OWN = 'Neither, ask the porter first'
 /** One question a task, each a matter of its own: the same one asked by two tasks is refused at the report's door. */
-const ASKS: Record<string, string> = { '0stale': 'Who carries the boards in?', '1stale': 'Where do the old posts go?', '0both': 'Which rope holds the swing?', '1both': 'Which rope holds the net?', '0typed': 'What covers the wet bench?', '1typed': 'What covers the dry bench?', '0made': 'Who oils the long gate?', '1made': 'Who oils the small gate?' }
+const ASKS: Record<string, string> = { '0stale': 'Who carries the boards in?', '1stale': 'Where do the old posts go?', '0words': 'Who paints the back door?', '1words': 'Who paints the side door?', '0both': 'Which rope holds the swing?', '1both': 'Which rope holds the net?', '0typed': 'What covers the wet bench?', '1typed': 'What covers the dry bench?', '0made': 'Who oils the long gate?', '1made': 'Who oils the small gate?' }
 type Reply = { kind: string; text: string; ask?: string; acted?: { how?: string; pick?: { label: string } } }
 type Row = { id: string; closed?: unknown; heldAsk?: { ask: string }; reportAsk?: { ask?: string; explained?: string }; opener?: { replies?: Reply[] }; messages: Array<{ replies?: Reply[] }> }
 
@@ -75,24 +78,37 @@ async function start(page: Page, request: APIRequestContext, s: number, how: str
 }
 
 for (const [s, [w]] of SIZES.entries()) {
-  test(`his page still draws the question before: his press is his answer to that one, and the next one waits: ${w}`, async ({ page, request }) => {
+  for (const how of ['stale', 'words'] as const) test(`his page still draws the question before: ${how === 'stale' ? 'his press' : 'his own words in its field'} ${how === 'stale' ? 'is' : 'are'} his answer to that one, its explanation stands once, and the next one waits: ${w}`, async ({ page, request }) => {
     test.setTimeout(300_000)
-    const c = await start(page, request, s, 'stale'), next = NEXT[s]!
+    const c = await start(page, request, s, how), next = NEXT[how]![s]!, his = how === 'stale' ? [c.ask, 'choice', 'Oak'] : [c.ask, 'reply', '']
     // The page's reads hang, as on a slow line: it draws the old question while the task asks another.
     let held = true
     await page.route('**/api/**', async (r) => { if (held && r.request().method() === 'GET') await expect.poll(() => held, { timeout: 120_000, intervals: [100] }).toBe(false); await r.continue().catch(() => {}) })
-    await c.report('It has rotted through.', next)
+    await c.report(ROTTEN, next)
     await expect.poll(async () => (await c.now()).reportAsk?.ask, { timeout: 30_000 }).toBe(next)
     await expect(c.box, 'the page draws the one before').toContainText('Oak lasts twice as long')
     await c.shot('1-before-the-press')
-    await c.option('Oak').click()
-    await expect.poll(c.answered, { timeout: 60_000, message: 'his pick is of the question he saw' }).toContainEqual([c.ask, 'choice', 'Oak'])
+    if (how === 'stale') await c.option('Oak').click(); else { const field = c.box.locator('textarea').first(); await field.fill(OWN); await field.press('Enter') }
+    await expect.poll(c.answered, { timeout: 60_000, message: 'his answer is to the question he saw' }).toContainEqual(his)
     held = false
+    // Right after his press the card stays as it is: the next question waits behind the count above, and is drawn as the page is drawn anew.
+    const once = async (when: 'live' | 'anew') => {
+      const words = [EXPLAINED, ...(how === 'words' ? [OWN] : []), ...(when === 'anew' ? [ROTTEN] : [])]
+      for (const view of SAID_VIEWS) {
+        const look = async () => { const { open, ...at } = await saidThere(page, c.pane, c.id, view, words, process.env.MY_OUT && `${process.env.MY_OUT}/${w}-${how}-${when}-${view}.png`); return when === 'anew' ? { ...at, open } : at }
+        await expect.poll(look, { timeout: 30_000, message: `${view}, ${when}: each text once, his pick kept${when === 'anew' ? ', the next question with its options to press' : ''}` })
+          .toEqual({ words: words.map(() => 1), picked: how === 'stale' ? [expect.stringContaining('Oak')] : [], ...(when === 'anew' ? { open: [expect.stringContaining('Larch'), expect.stringContaining('Oak')] } : {}) })
+      }
+      await c.pane.getByTestId('org-threads-view-list').click()
+    }
+    await expect(c.pane.getByText(/1 needs? you/).first(), 'the next one is told of').toBeVisible({ timeout: 30_000 })
+    await once('live')
     await c.again()
+    await once('anew')
+    await expect(c.box, 'the one that waits').toContainText(next)
     expect((await c.answered()).filter(([ask, how]) => ask === next && how !== 'waits'), 'the one he never saw is not answered').toEqual([])
     expect((await c.now()).reportAsk?.ask).toBe(next)
     await c.open()
-    await expect(c.card.locator('[data-testid="org-answer-option"][data-chosen="true"]').filter({ hasText: 'Oak' }), 'his pick is marked on the one he saw').toHaveCount(1)
     await c.shot('2-after')
     expect((await c.text()).split(c.ask).length - 1, 'the question he answered is on the card').toBeGreaterThanOrEqual(1)
   })

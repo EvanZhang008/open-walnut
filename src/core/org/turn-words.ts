@@ -7,6 +7,7 @@
  *  - the card: every piece on its thread (cardsWithWords, for reply-card-merged.ts before and after the merges);
  *  - his question: the same pieces, all of them when the turn answers one question there; when it answers several,
  *    each piece goes with one of them (reply-part-answers.ts partByMessage), and none is left out.
+ * A decision he answered while the turn still ran keeps its words on its own message: the turn's end files the others alone (answered-in-turn.ts).
  * A piece already said is known by its sentences (joinTurnWords), never by the letters of another text ("No" is not
  * said by "Note the frost"). Pure.
  */
@@ -219,6 +220,9 @@ function byRequest(on: readonly TurnPiece[], t: OrgThread | undefined, endedAt?:
   groups.at(-1)!.on.push(...lead);
   return groups.map((g) => g.on);
 }
+
+/** The pieces of one thread its own line holds (`every`: all of the turn's there, in order): the last group's, the others standing beside it (CardTag `also`). Pure. */
+export const ownPieces = (every: readonly TurnPiece[], t: OrgThread | undefined, endedAt?: string): readonly TurnPiece[] => byRequest(every, t, endedAt)?.at(-1) ?? every;
 
 /** The turn's answer for one Request, beside the line written: its words with what their lines say of them. */
 function besideLine(on: readonly TurnPiece[]): CardTag {

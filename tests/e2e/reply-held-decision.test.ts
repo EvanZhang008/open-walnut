@@ -22,6 +22,7 @@ import { cardsWritten } from '../../src/core/sessions/status-thread-carded.js'
 import { resetCardNudges } from '../../src/core/org/reply-card-stop.js'
 import { turnDecisions } from '../../src/core/org/reply-held-decision.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
+import type { ThreadReply } from '../../src/core/org/thread-requests.js'
 import type { CardTag } from '../../src/lib/card-tag.js'
 import { threadsOnNow } from '../../src/core/org/keeps-threads.js'
 import { cliTakesAndAnswers, filedUnderNow, flow, noticeTurnEnds, say, setTag, startFlow, stopFlow, stopHook, streamMessage, turnEnds } from '../helpers/reply-card-flow.js'
@@ -125,6 +126,28 @@ describe('a held reply\'s decision', () => {
     await streamMessage(done)
     await stopHook(done)
     await ends(next, done)
+  }, 90_000)
+
+  // Its words are on its message, with his answer (src/core/org/answered-in-turn.ts); what the turn says there after it is a message of its own.
+  it.each([['picks', 'scilla', '1 November', 'choice'], ['answers in his own words', 'squill', 'Neither, ask the porter first', 'reply']])('he %s while the turn goes on and it says more on that card: the decision\'s words are stored once, the new ones on their own', async (_how, bulb, his, how) => {
+    await setTag(true, { threads_requests: true, threads_answer_before_ask: true })
+    const more = 'Both mornings look dry, so the soil will hold.'
+    const id = await matter(`Are the ${bulb} bulbs here?`, `The ${bulb} order`)
+    const { rows } = await decides(id, `\n${BROKEN(id)}`)
+    await stored(id)
+    await say(his, id)
+    await answeredWith(id, his)
+    const last = `${more}\n\n<walnut-card thread="${id}" state="update" latest="Both look dry"/>`
+    await streamMessage(last)
+    await ends(rows, last)
+    const t = await thread(id), said = t.messages.flatMap((m) => (m as { replies?: ThreadReply[] }).replies ?? []).slice(1)
+    expect(said.map((r) => [r.kind, r.text, r.acted?.how])).toEqual([['ask', WORDS, how], ['update', more, undefined]])
+    expect(t.messages.find((m) => m.text === 'When do we plant them?')?.answer?.text).toBe(more)
+    const next = await cliTakesAndAnswers(), done = `Planted.\n\n<walnut-card thread="${id}" state="answered" latest="In the ground"/>`
+    await streamMessage(done)
+    await stopHook(done)
+    await ends(next, done)
+    await setTag(true, { threads_requests: false, threads_answer_before_ask: false })
   }, 90_000)
 
   it('up already from an earlier turn and asked again: he answers, and the turn\'s end does not ask him again', async () => {

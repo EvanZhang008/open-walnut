@@ -1,0 +1,30 @@
+/** How often words stand on one thread's cards in each view of the Threads pane, every folded line opened: a text written to the user shows once. */
+import type { Locator, Page } from '@playwright/test'
+
+export const SAID_VIEWS = ['list', 'thread', 'conversation'] as const
+export type SaidView = (typeof SAID_VIEWS)[number]
+
+/** The cards of thread `id` in `view`, its copies in other groups left out. */
+export const saidCards = (pane: Locator, id: string, view: SaidView): Locator =>
+  pane.locator(`[data-testid="${view === 'conversation' ? 'thread-time-item' : 'org-thread'}"][data-thread-id="${id}"]:not([data-copy])`)
+
+export async function toView(pane: Locator, view: SaidView): Promise<void> {
+  await pane.getByTestId(view === 'list' ? 'org-threads-view-list' : 'org-threads-view-time').click()
+  if (view !== 'list') await pane.getByTestId(`org-threads-time-${view}`).click()
+}
+
+/** `[times each of `words` stands there, options he picked, options he can still press]`, with everything folded opened. */
+export async function saidThere(page: Page, pane: Locator, id: string, view: SaidView, words: readonly string[], shot?: string): Promise<{ words: number[]; picked: string[]; open: string[] }> {
+  await toView(pane, view)
+  const cards = saidCards(pane, id, view)
+  await cards.first().waitFor({ state: 'visible', timeout: 30_000 })
+  // What asks nothing of him any more is one line at the end of Time (time-for-him.ts restWords).
+  const rest = pane.getByRole('button', { name: /WIP and Done$/, expanded: false })
+  if (view !== 'list' && (await rest.count())) await rest.first().click()
+  const shut = cards.locator('button[aria-expanded="false"][data-testid$="-line"], [data-folded] button[aria-expanded="false"], [data-testid="org-request-read"] button[aria-expanded="false"], button[data-testid="org-request-read"][aria-expanded="false"]').filter({ visible: true })
+  for (let i = 0; i < 12 && (await shut.count()); i++) await shut.first().click()
+  const said = (await cards.allInnerTexts()).join(' ').replace(/\s+/g, ' ')
+  const options = await cards.getByTestId('org-answer-option').evaluateAll((all) => all.map((e) => ({ label: (e.textContent ?? '').trim(), chosen: e.getAttribute('data-chosen') === 'true', off: (e as HTMLButtonElement).disabled || e.getAttribute('aria-disabled') === 'true' })))
+  if (shot) { await cards.first().scrollIntoViewIfNeeded(); await page.screenshot({ path: shot }) }
+  return { words: words.map((w) => said.split(w).length - 1), picked: options.filter((o) => o.chosen).map((o) => o.label), open: options.filter((o) => !o.off && !o.chosen).map((o) => o.label) }
+}
