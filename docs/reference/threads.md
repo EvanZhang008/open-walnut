@@ -1187,7 +1187,9 @@ for its last box, or, with an answer still unread on it, keeps it live in its pl
 Acknowledge's own fields among the ones held (`boxPressMoved`, `PLACE_FIELDS`).
 His pick on one card ends the same question on every other card (`answered-there.ts`), and those stay the same way too, as if he had
 picked there (2026-12-27, `web/src/components/org/answered-there-stay.ts`: they were drawn anew under his eyes, 57 to 549 px of what
-was under them): greyed whole at their height with his pick marked, or their decision alone with words on them he has not read. The
+was under them): greyed whole at their height with his pick marked, or their decision alone with words on them he has not read. One that
+asks him a second question too stays the same way: the answered question greyed where it asked, the other open with its options
+(`Stay.gave`, `withGave` in `web/src/components/org/kept-question.ts`; it grew 197 px at his pick, 230 on a phone). The
 Clear all key stays with the card he pressed. Taken back, the question is live there again; drawn anew, the card says where he answered.
 A card he looks at that leaves the list by another's write stays the same way (2026-12-23,
 `web/src/components/org/gone-stay.ts`), one rule for every way out: closed, merged, split away, moved to

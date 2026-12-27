@@ -9,7 +9,7 @@ import { summaryAt, waitsForAnswer } from '@open-walnut/thread-view';
 import type { OrgThread } from '@/api/org-threads';
 import { replyOfBox } from '../../../../src/core/org/thread-requests';
 import { keepEqual } from '@/utils/keep-equal';
-import { asAsked, asksHim, type AskedRow } from './kept-question';
+import { asAsked, asksHim, withGave, type AskedRow } from './kept-question';
 import type { StayHold } from './thread-moves';
 import { REPLIED_WORD } from './stay-words';
 import { leftOnPress } from './thread-pressed';
@@ -345,7 +345,7 @@ const lastRows = new WeakMap<OrgThread, OrgThread>();
 function drawnRow(t: OrgThread, s: Stay): OrgThread {
   const kept = drawnRows.get(s);
   if (kept?.live === t) return kept.row;
-  const was = kept?.row ?? lastRows.get(s.row) ?? s.row, now = rowDrawn(t, s);
+  const was = kept?.row ?? lastRows.get(s.row) ?? s.row, drawn = rowDrawn(t, s), now = s.gave ? withGave(drawn, s.gave) : drawn;
   const row = keepEqual(was, now) === was ? was : now;
   drawnRows.set(s, { live: t, row });
   lastRows.set(s.row, row);

@@ -258,7 +258,7 @@ export const ASK_ID_READERS: Readonly<Record<string, { how: 'own' | 'carries' | 
   'src/core/org/held-marks.ts#openedForAsk': { how: 'own', why: 'the first reply under the card\'s own first post is the question the card was opened for' },
   'src/core/org/thread-message-numbers.ts#carryFirstPosts': { how: 'own', why: 'a merged card\'s first post keeps the id of the question it put' },
   'web/src/components/org/ack-stay.ts#withAskTimeOf': { how: 'own', why: 'the same card before and after his answer: still the decision he answered' },
-  'web/src/components/org/answered-there-stay.ts#answeredThereBetween': { how: 'own', why: 'the question a card asked, among the ended ones of that very card' },
+  'web/src/components/org/answered-there-stay.ts#nameOf': { how: 'own', why: 'the question a card asked, among the ended ones of that very card' },
   'web/src/components/org/answered-there-stay.ts#picksFollowed': { how: 'own', why: 'the same question on that very card, for the pick that stands now' },
   'web/src/components/org/ack-stay-draw.ts#choiceTakenBack': { how: 'own', why: 'the same card before and after an answer taken back: that very question asked again' },
   'web/src/components/org/decision-ended.ts#sameQuestion': { how: 'own', why: 'a question of one card against the other wordings of it kept beside it, all of that card' },

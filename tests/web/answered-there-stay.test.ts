@@ -5,8 +5,11 @@
  * Invented garden data.
  */
 import { describe, expect, it } from 'vitest'
-import { DECISION_BOX, NO_STAYS, answersDecision, stayChose, type AckStays } from '../../web/src/components/org/ack-stay'
-import { settleStays } from '../../web/src/components/org/ack-stay-draw'
+import { DECISION_BOX, NO_STAYS, answersDecision, elseWaits, stayChose, type AckStays } from '../../web/src/components/org/ack-stay'
+import { drawStays, settleStays } from '../../web/src/components/org/ack-stay-draw'
+import { askedAs, gaveHere, heldAsAsked } from '../../web/src/components/org/kept-question'
+import { withQuestionAtHome } from '../../web/src/components/org/request-decided'
+import { eachOf } from '../../web/src/components/org/request-each'
 import { answeredThereBetween, anyUntold, asSeenTill, picksFollowed, stayThere } from '../../web/src/components/org/answered-there-stay'
 import { repickHeld } from '../../src/core/org/thread-repick'
 import type { OrgThread } from '../../web/src/api/org-threads'
@@ -85,5 +88,86 @@ describe('a decision he answered on another card', () => {
     expect(answeredThereBetween([was], [mine])).toEqual([])
     const held = stayChose(NO_STAYS, was, T0, 'Chose North bed', false)
     expect(stayThere(held, answeredThereBetween([was], [now]), T0)).toBe(held)
+  })
+})
+
+const SHELF = 'Which wall takes the shelf?', KEPT = { undecided: true, keptOpen: iso(-10) }
+type Asked = { kind: string; ask?: string }
+/** A card that asks both: `first` is its older question, kept open under the newer one, which its decision box asks. */
+function askingBoth(first: 'bed' | 'shelf'): OrgThread {
+  const bed = { ask: ASK, askId: 'ask-b', options: BEDS }, shelf = { ask: SHELF, askId: 'ask-s', options: ['The east wall', 'The door'] }
+  const [old, last] = first === 'bed' ? [bed, shelf] : [shelf, bed]
+  const reply = (n: number, min: number, q: object, more: object = {}) => ({ id: `rp-0000000000c${n}`, name: 'A1', at: iso(min), filedAt: iso(min), kind: 'ask', from: 'ask', text: 'Either will do.', placed: true, n, ...q, ...more })
+  const request = (n: number, min: number, r: object) => ({ id: `tm-0000000000c${n}`, at: iso(min), text: `matter ${n}`, via: 'chat', req: n, round: 'A', readsNothing: true, replies: [r] })
+  return {
+    id: 'th-0000000000c0', title: 'The bench', titled: true, state: 'needs', ...last, needsAt: iso(-20), options: last.options.map((label, i) => ({ id: `o-${i + 1}`, label })), reply: 'Either will do.', replyAt: iso(-20), createdAt: iso(-60), updatedAt: iso(-20),
+    messages: [request(1, -50, reply(1, -40, old, KEPT)), request(2, -30, reply(2, -20, last))],
+  } as unknown as OrgThread
+}
+const bed = (t: OrgThread) => replies(t).find((r) => r.ask === ASK)!
+/** The same card as the server serves it once he picked `label` on another that asks which bed: that one over, the shelf still open. */
+function bedsEnded(t: OrgThread, label = 'South bed'): OrgThread {
+  const { options, ask, askId, needsAt, ...rest } = t
+  const over = (r: Asked): Asked => (r.ask === ASK ? { ...r, acted: { at: iso(0), how: 'choice', pick: { id: 'o-1', label }, there: { thread: 'th-0000000000a0' } } } as Asked : r)
+  const messages = (t.messages as unknown as Array<{ replies: Asked[] }>).map((m) => ({ ...m, replies: m.replies.map(over) }))
+  const served = { status5: { messages: { [bed(t).id]: 'acknowledged' }, ended: { [bed(t).id]: 'replied' } } }
+  return (ask === ASK ? { ...rest, ...served, state: 'answered', messages } : { ...rest, ...served, options, ask, askId, needsAt, messages }) as unknown as OrgThread
+}
+const replies = (t: OrgThread) => (t.messages as unknown as Array<{ replies: Array<{ id: string; name: string; at: string; ask: string; acted?: object }> }>).flatMap((m) => m.replies)
+/** The same card with both questions kept open: none is its plain decision, and each is drawn with its choices. */
+function bothKept(t: OrgThread): OrgThread {
+  const { ask: _a, askId: _i, options: _o, needsAt: _n, ...rest } = t
+  return { ...rest, state: 'answered', messages: (t.messages as unknown as Array<{ replies: object[] }>).map((m) => ({ ...m, replies: m.replies.map((r) => ({ ...r, ...KEPT })) })) } as unknown as OrgThread
+}
+const drawn = (m: AckStays, now: OrgThread): OrgThread => drawStays([now], m)!.find((t) => t.id === now.id)!
+
+describe('a decision he answered on another card, on a card that asks him a second question', () => {
+  it('its decision box greys with his pick, and the older question goes on asking', () => {
+    const was = askingBoth('shelf'), now = bedsEnded(was), cards = answeredThereBetween([was], [now])
+    expect(cards.map((c) => [c.asked.ask, !!c.beside])).toEqual([[ASK, false]])
+    const s = stayThere(NO_STAYS, cards, T0).stays.get(was.id)!
+    expect(answersDecision(s)).toBe(true)
+    expect(s).toMatchObject({ there: true, sent: { text: 'South bed', pick: true } })
+  })
+
+  it('greys its decision alone where the other question is drawn beside it, by his pick there or on the card itself', () => {
+    const was = bothKept(askingBoth('shelf')), s = stayThere(NO_STAYS, answeredThereBetween([was], [bedsEnded(was)]), T0).stays.get(was.id)!
+    expect([s.whole, [...s.boxes], answersDecision(s)]).toEqual([false, [DECISION_BOX], true])
+    expect(elseWaits(NO_STAYS, was.id, undefined, heldAsAsked(was), [{ id: DECISION_BOX }])).toBe(true)
+  })
+
+  it('the older question greys where it asked, his pick on it, and the decision box goes on asking', () => {
+    const was = askingBoth('bed'), now = bedsEnded(was), cards = answeredThereBetween([was], [now])
+    expect(cards.map((c) => [c.asked.ask, !!c.beside])).toEqual([[ASK, true]])
+    const m = settled(stayThere(NO_STAYS, cards, T0), now), s = m.stays.get(was.id)!, row = drawn(m, now)
+    expect([s.whole, answersDecision(s)]).toEqual([false, false])
+    expect([row.state, row.ask]).toEqual(['needs', SHELF])
+    const [bed] = replies(row)
+    expect(bed!.acted).toBeUndefined()
+    expect(gaveHere(askedAs(row, bed as never)!)?.acted?.pick?.label).toBe('South bed')
+    const b = { messages: [row.messages[0]!] }
+    expect(eachOf({ ...row, status5: { messages: {} } } as never, b as never, { asks: true, text: 'Either will do.', at: bed!.at, replies: [bed!.name] } as never)).toMatchObject({ status: 'acknowledged', ended: { pick: 'South bed' }, acks: [] })
+  })
+
+  it('stays drawn in its Request where it was, though the question left is the card\'s plain decision from then on', () => {
+    const plain = askingBoth('bed'), was = bothKept(plain), now = bedsEnded(plain)
+    const row = drawn(stayThere(NO_STAYS, answeredThereBetween([was], [now]), T0), now)
+    const boxes = { open: row.messages.map((m) => ({ key: m.id, kind: 'exchange', messages: [m], text: '', at: m.at, ack: null })), earlier: [], decision: { key: 'decision', kind: 'decision', messages: [], at: iso(-20), ack: null } }
+    expect(withQuestionAtHome(boxes as never, row).open[0]).toMatchObject({ more: [{ text: 'Either will do.', asks: true }] })
+    expect(withQuestionAtHome(boxes as never, now)).toBe(boxes)
+    // Beside a plain decision it is drawn as well (kept-question.ts besideBox), and stays.
+    expect(withQuestionAtHome(boxes as never, plain).open[0]).toMatchObject({ more: [{ text: 'Either will do.', asks: true }] })
+    expect(withQuestionAtHome(boxes as never, drawn(stayThere(NO_STAYS, answeredThereBetween([plain], [now]), T0), now)).open[0]).toMatchObject({ more: [{ text: 'Either will do.', asks: true }] })
+  })
+
+  it('the greyed one says the pick that stands, and asks him again once he took it back', () => {
+    const was = askingBoth('bed'), now = bedsEnded(was), m = stayThere(NO_STAYS, answeredThereBetween([was], [now]), T0)
+    expect(picksFollowed(m, [now])).toBe(m)
+    const pickOn = (row: OrgThread) => gaveHere(askedAs(row, replies(row)[0] as never)!)?.acted?.pick?.label
+    const other = bedsEnded(was, 'North bed')
+    expect(pickOn(drawn(picksFollowed(m, [other]), other))).toBe('North bed')
+    const back = picksFollowed(m, [was])
+    expect(back.stays.get(was.id)!.gave).toBeUndefined()
+    expect(pickOn(drawn(back, was))).toBeUndefined()
   })
 })

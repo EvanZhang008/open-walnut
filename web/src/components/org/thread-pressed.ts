@@ -10,7 +10,7 @@ import { exchangesOf, summaryAt, waitsForAnswer } from '@open-walnut/thread-view
 import { decisionBoxSeen } from '../../../../src/core/org/choice-reads';
 import { repeatsSeen } from '../../../../src/core/org/choice-reads-seen';
 import { DECISION_KEY, messageStatus, status5Of, statusItemsOf, type Served5, type Status5Thread, type ThreadStatus5 } from '../../../../src/core/org/thread-status5';
-import { asksHim, drawnBeside, keptQuestionOf } from './kept-question';
+import { asksHim, drawnBeside, keptQuestionOf, withGaveOver } from './kept-question';
 import { heardOn } from './thread-drawn-now';
 import { answersReadOn, type AckSeen } from './thread-left';
 
@@ -143,7 +143,8 @@ function unreadBeforeNumbers(t: OrgThread, but: ReadonlySet<string>): boolean {
  * status after it is not known (null), but what the other boxes ask of him is: they stand as they are ('decide'
  * is said then too). Pure but for the clock.
  */
-export function leftOnPress(t: OrgThread, pressed: Pressed, now: number = Date.now()): PressLeft {
+export function leftOnPress(held: OrgThread, pressed: Pressed, now: number = Date.now()): PressLeft {
+  const t = withGaveOver(held);
   const after = pressedOn(t, pressed, new Date(now).toISOString());
   const s = (after ?? t) as unknown as Status5Thread;
   const ids = new Set(typeof pressed === 'string' ? [] : standing(t, pressed).map((p) => p.id));

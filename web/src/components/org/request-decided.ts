@@ -25,7 +25,7 @@ import { replyStatusOf } from './conversation-status';
 import { answersIn } from './decision-answer';
 import { NO_LONGER_ASKED, asksNow, endedOf, sameQuestion, type Ended, type EndedHow } from './decision-ended';
 import { openerBoxOf } from './request-more-answers';
-import { besideBox } from './kept-question';
+import { besideBox, gaveTo } from './kept-question';
 import { ownPart } from './request-runs';
 import { bare, standsIn } from '../../../../src/core/org/thread-text-stands';
 import { flat, type CardBoxes } from './thread-card-boxes-model';
@@ -201,8 +201,8 @@ const ASKS: ReadonlySet<string> = new Set<MessageStatus5>(['decide', 'wait']);
  * (2026-12-26). One asked in another task (`askedIn`) is answered there, and the card says where. `boxes` itself with none. Pure.
  */
 export function withQuestionAtHome<B extends CardBoxes<OrgThreadMessage>>(boxes: B, t: OrgThread): B {
-  // One is the decision's box; any other kept beside it is a message of its Request.
-  const open = besideBox(t, !!boxes.decision).filter(({ r }) => ASKS.has(replyStatusOf(t as Parameters<typeof replyStatusOf>[0], r, true)));
+  // One is the decision's box; any other kept beside it is a message of its Request, one he answered on another card while he looks too (answered-there-stay.ts).
+  const open = besideBox(t, !!boxes.decision).filter(({ r }) => !!gaveTo(t, r) || ASKS.has(replyStatusOf(t as Parameters<typeof replyStatusOf>[0], r, true)));
   type Box = B['open'][number];
   let out: B = boxes;
   for (const { r, under } of open) {

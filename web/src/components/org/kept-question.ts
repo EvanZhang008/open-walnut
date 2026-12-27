@@ -26,8 +26,8 @@ export interface KeptQuestion {
   of?: string;
 }
 type Asked = Pick<OrgThread, 'state' | 'ask' | 'needsAt' | 'options' | 'askId' | 'letter' | 'choice'> & { kept: KeptQuestion };
-/** `asked`: what it asked at his press, while his answer holds it (heldAsAsked). */
-export type AskedRow = OrgThread & { asked?: Asked };
+/** `asked`: what it asked at his press, while his answer holds it (heldAsAsked). `gave`: the questions of it he answered on another card, still drawn where they asked him (withGave). */
+export type AskedRow = OrgThread & { asked?: Asked; gave?: Gave };
 type Asks = AskedRow & Partial<Asked>;
 
 const READ = new WeakMap<OrgThread, Asks>();
@@ -50,6 +50,23 @@ export function heldAsAsked(t: OrgThread): OrgThread {
   const { state, ask, needsAt, options, askId, letter, choice, kept } = asAsked(t) as Asks;
   return kept ? { ...t, asked: { state, ask, needsAt, options, letter, choice, ...(askId ? { askId } : {}), kept } } as Asks : t;
 }
+
+const keyOf = (r: Pick<ThreadReply, 'name' | 'at'>): string => `${r.name} ${r.at}`;
+/** Each question of a card he answered on another one while he looks at this: as it asked him, and as that answer ended it. */
+export type Gave = Readonly<Record<string, { asked: ThreadReply; ended: ThreadReply }>>;
+export const withQuestion = (gave: Gave | undefined, g: Gave[string]): Gave => ({ ...gave, [keyOf(g.asked)]: g });
+const repliesAs = (t: OrgThread, as: (r: ThreadReply) => ThreadReply): OrgThread => {
+  const of = <H,>(h: H): H => { const all = (h as { replies?: ThreadReply[] } | undefined)?.replies, now = all?.map(as); return now?.some((r, i) => r !== all![i]) ? { ...h, replies: now } : h; };
+  return { ...t, messages: t.messages.map(of), ...(t.opener ? { opener: of(t.opener) } : {}) };
+};
+/** `t` with those questions as they asked him, so besideBox gives each its place still; drawn greyed there with his pick (gaveTo). Pure. */
+export const withGave = (t: OrgThread, gave: Gave): OrgThread => ({ ...repliesAs(t, (r) => gave[keyOf(r)]?.asked ?? r), gave }) as AskedRow;
+/** The question `r` of such a `t` as his answer on another card ended it; none: he gave none. Pure. */
+export const gaveTo = (t: object, r: Pick<ThreadReply, 'name' | 'at'>): ThreadReply | undefined => (t as Partial<AskedRow>).gave?.[keyOf(r)]?.ended;
+/** The same for the one question `t` is read as asking (askedAs). Pure. */
+export const gaveHere = (t: OrgThread): ThreadReply | undefined => { const k = keptQuestionOf(t), name = k?.box.replies?.[0]; return k && name ? gaveTo(t, { name, at: k.at }) : undefined; };
+/** Such a `t` with those questions over, for what asks what is left of it for him. The same object with none. Pure. */
+export const withGaveOver = (t: OrgThread): OrgThread => ((t as AskedRow).gave ? repliesAs(t, (r) => gaveTo(t, r) ?? r) : t);
 
 function asks(t: Asks): Asks {
   if (t.asked) return { ...t, ...t.asked };

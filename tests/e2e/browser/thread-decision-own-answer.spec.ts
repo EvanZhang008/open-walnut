@@ -24,8 +24,10 @@ const at = (min: number) => new Date(Date.now() - min * 60_000).toISOString()
 const SIZES = [[1568, 995], [390, 844]] as const
 const VIEWS = ['list', 'time', 'conversation'] as const
 type View = typeof VIEWS[number]
-/** What he does on a card of its own in each view. `old`: words he had begun in the card's field at its end, before it was gone. `kept`: he wrote of something else while it waited, so the agent is at work again and the question is kept open. `three`: he answered three in one Request, and the last reply is unread. `twin`, `news`: they ask what `pick` asks, so his pick there ends them too (src/core/org/answered-there.ts, 2026-12-27); `news` with an update he has not read over it. Every other card asks a question of its own. */
-const CARDS = ['pick', 'twin', 'news', 'write', 'none', 'old', 'read', 'kept', 'three'] as const
+/** What he does on a card of its own in each view. `old`: words he had begun in the card's field at its end, before it was gone. `kept`: he wrote of something else while it waited, so the agent is at work again and the question is kept open. `three`: he answered three in one Request, and the last reply is unread. `twin`, `news`: they ask what `pick` asks, so his pick there ends them too (src/core/org/answered-there.ts, 2026-12-27); `news` with an update he has not read over it. `first`, `last`: they ask that too, and where a shelf goes, one in each of two Requests, both kept open: what `pick` asks is their first question or their last, and the shelf goes on asking. Every other card asks a question of its own. */
+const CARDS = ['pick', 'twin', 'news', 'write', 'none', 'old', 'read', 'kept', 'three', 'first', 'last'] as const
+const TWO = ['first', 'last'] as const, WALLS = ['The east wall', 'The door']
+const shelfOf = (c: Card) => `Which wall takes the shelf of the ${c === 'first' ? 'shed' : 'porch'}?`
 type Card = typeof CARDS[number]
 const ANSWER = 'Keep the two blue ones', NEXT = 'and the red one too', OLD = 'Words begun at the end of the card'
 /** What a card asks him: the same words are the same decision, on whichever card they stand. */
@@ -48,9 +50,16 @@ const threeOf = (id: string) => {
     messages: [{ id: tm(1), at: at(25), text: 'what about the pots by the gate', via: 'chat', req: 1, round: 'A', ownAnswer: true, replies: asks.flatMap((a, i) => [a.reply, answer(i)]) },
       ...asks.map((a, i) => ({ id: tm(i + 2), at: a.reply.acted.at, text: a.said, via: 'follow-up', answers: { ask_id: a.askId }, onQuestion: { askId: a.askId }, reactsTo: { req: 1 }, ownAnswer: true, answer: { text: answer(i).text, at: answer(i).at } }))] }
 }
-const idOf = (s: number, v: number, c: number) => `th-0000b2${s}${v}${c}0`
+const twoOf = (id: string, card: Card) => {
+  const pots = { ask: potsOf(card), askId: `ask-${id}`, options: ['Yes', 'No'] }, shelf = { ask: shelfOf(card), askId: `ask-${id}s`, options: WALLS }
+  return { id, title: `Old pots ${id.slice(-5)} ${STAMP}`, titled: true, createdAt: at(30), updatedAt: at(10), latest: 'The old pots', state: 'answered',
+    messages: (card === 'first' ? [pots, shelf] : [shelf, pots]).map((q, i) => ({ id: `tm-${id.slice(3)}${i + 1}`, at: at(26 - i * 8), text: `matter ${i + 1}`, via: 'chat', req: i + 1, round: 'AB'[i], readsNothing: true, asks: q === pots ? 'The old pots' : 'The shelf',
+      replies: [{ name: 'A1', id: `rp-${id.slice(3)}${i + 1}`, at: at(24 - i * 8), filedAt: at(24 - i * 8), placed: true, kind: 'ask', from: 'ask', text: 'Either is fine with us.', ...q, undecided: true, keptOpen: at(8) }] })) }
+}
+const idOf = (s: number, v: number, c: number) => `th-0000b2${s}${v}${c.toString(16)}0`
 const threadOf = (id: string, card: Card) => {
   if (card === 'three') return threeOf(id)
+  if (card === 'first' || card === 'last') return twoOf(id, card)
   const asks = card !== 'read', words = asks ? 'Five are cracked, two are blue and whole.' : 'The old pots are in the shed.'
   const ask = card === 'none' ? 'What colour should the new pots be?' : potsOf(card), options = card === 'none' ? [] : ['Yes', 'No']
   const r = { name: 'A1', id: `rp-${id.slice(3)}1`, at: at(10), filedAt: at(10), placed: true, text: words, ...(asks ? { kind: 'ask', from: 'ask', ask, options, askId: `ask-${id}` } : { kind: 'answer', from: 'answer' }) }
@@ -188,6 +197,19 @@ for (const [s, [w, h]] of SIZES.entries()) for (const [v, view] of VIEWS.entries
     await shot(page, `${w}-${view}-twins`)
   })
 
+  // It grew by 197 px at his pick, 230 on a phone, and the cards under it moved (2026-12-27).
+  await test.step('one that asks a second thing too stands as it stood: what he answered is greyed, the other still asks', async () => {
+    for (const c of TWO) {
+      const option = (name: string) => all(c).getByTestId('org-answer-option').filter({ hasText: new RegExp(`^${name}`), visible: true })
+      await expect(all(c).locator('[data-chosen="true"]'), c).toHaveText(/^Yes/)
+      for (const name of ['Yes', 'No']) await expect(option(name), `${c}: ${name}`).toBeDisabled()
+      for (const name of WALLS) await expect(option(name), `${c}: ${name}`).toBeEnabled()
+      for (const ask of [potsOf(c), shelfOf(c)]) await expect(all(c).getByText(ask).filter({ visible: true }), `${c}: ${ask}`).toHaveCount(1)
+      await all(c).first().scrollIntoViewIfNeeded()
+      await shot(page, `${w}-${view}-${c}`)
+    }
+  })
+
   await test.step('he writes: his words stay where he wrote them, and the next sentence is never lost', async () => {
     const field = box('write').locator('textarea').first()
     await field.scrollIntoViewIfNeeded()
@@ -233,6 +255,16 @@ for (const [s, [w, h]] of SIZES.entries()) for (const [v, view] of VIEWS.entries
       await expect(all(c).getByText(words, { exact: true }), `${c}: once`).toHaveCount(1)
       await expect(all(c).getByText('No reply yet'), `${c}: once`).toHaveCount(1)
       if (c === 'old') await expect(whole, 'the option he picked').toContainText('Chose Yes')
+    }
+  })
+
+  await test.step('and the shelf is asked still, where his answer to the pots is his no more to change', async () => {
+    for (const c of TWO) {
+      const wall = all(c).getByTestId('org-answer-option').filter({ hasText: WALLS[0]!, visible: true })
+      await expect(wall, c).toBeEnabled({ timeout: 30_000 })
+      await wall.scrollIntoViewIfNeeded()
+      await shot(page, `${w}-${view}-anew-${c}`)
+      for (const pots of await all(c).getByTestId('org-answer-option').filter({ hasText: /^(Yes|No)/, visible: true }).all()) await expect(pots, c).toBeDisabled()
     }
   })
 

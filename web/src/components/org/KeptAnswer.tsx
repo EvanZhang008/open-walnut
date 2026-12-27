@@ -14,7 +14,7 @@ import { AnswerFieldsContext, useAnswerFields, withOption } from './answer-field
 import { AskOptions } from './ask-options';
 import { DecidedPick, StandReadyContext, type DecidedWith } from './card-field-slot';
 import { decisionOf } from './card-field-target';
-import { keptQuestionOf } from './kept-question';
+import { gaveHere, keptQuestionOf } from './kept-question';
 import { StayInRow } from './message-keys';
 import { optionWithWords } from './option-words';
 import { askedIn } from './request-each';
@@ -51,9 +51,11 @@ export function AskedHere({ t, b, p, to, gave, onGave }: { t: OrgThread; b: Box;
 /** `t`: the thread as it asks this one question (askedAs). `onGave`: his answer went from here, or did not go after all. */
 function KeptAnswer({ t, to, onGave }: { t: OrgThread; to: BoxReplyTo; onGave: (on: boolean) => void }) {
   const fields = useAnswerFields(true);
-  const [gave, setGave] = useState<DecidedWith & { typed?: StaySent | undefined }>();
+  const [here, setGave] = useState<DecidedWith & { typed?: StaySent | undefined }>(), there = gaveHere(t), picked = there?.acted?.pick?.label;
+  // Answered on another card while he looks: greyed the same way, with that pick (answered-there-stay.ts).
+  const gave = useMemo(() => here ?? (there ? { past: false, ...(picked ? { pick: picked } : {}) } : undefined), [here, there, picked]);
   const root = useRef<HTMLDivElement>(null), standReady = useContext(StandReadyContext);
-  useLayoutEffect(() => { const from = gave && sentFromIn(root.current); if (from) standReady?.(from); }, [gave, standReady]);
+  useLayoutEffect(() => { const from = here && sentFromIn(root.current); if (from) standReady?.(from); }, [here, standReady]);
   const { box } = keptQuestionOf(t)!, options = t.options ?? [], recommended = options.find((o) => o.recommended)?.id;
   const send = async (text: string, images?: ImageAttachment[], pick?: string, words = text): Promise<boolean> => {
     const typed = typedIn({ text: words, pictures: images?.length ?? 0 });
