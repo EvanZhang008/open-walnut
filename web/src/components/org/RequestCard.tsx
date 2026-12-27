@@ -9,6 +9,7 @@
  * (`words`). While he looks nothing joins a card or leaves it (drawn-open.ts firstDrawn).
  */
 import { Fragment, useContext, useLayoutEffect, useReducer, useRef, type ReactNode } from 'react';
+import { keepAt, placeInList, type Place } from '@/hooks/scroll-jump';
 import type { Task } from '@open-walnut/core';
 import { hisOpener } from '@open-walnut/thread-view';
 import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
@@ -100,7 +101,7 @@ interface RequestCardProps {
   /** Its own status word, beside its name; none while one of its messages says it. */
   status: ReactNode;
   /** Its name is the line it folds to. */
-  fold: ((open: boolean) => void) | null;
+  fold: Turn | null;
   /** He opened it from its line: it stands where the line stood (thread-requests.css). */
   opened?: boolean;
   /** It asks him nothing and waits for nothing: grey. */
@@ -116,9 +117,11 @@ interface RequestCardProps {
   late?: string;
 }
 
+/** Folds or opens a Request by its name, `title`. */
+type Turn = (open: boolean, title: HTMLElement) => void;
 /** A Request's name as the line that folds it and opens it again, its status at the end (`more`: his words, where it has no title). */
-const FoldName = ({ open, turn, h, his, says, more }: { open: boolean; turn: (open: boolean) => void; h: RequestHead; his: boolean; says: ReactNode; more?: ReactNode }) => (
-  <DisclosureButton expanded={open} block className="org-request-line-key" data-testid={open ? 'org-thread-box-less' : 'org-thread-box-line'} {...STAY_LIVE} onClick={() => turn(!open)} trailing={(says || open) && <span className="org-request-state">{says}</span>}><Name h={h} his={his} />{more}</DisclosureButton>
+const FoldName = ({ open, turn, h, his, says, more }: { open: boolean; turn: Turn; h: RequestHead; his: boolean; says: ReactNode; more?: ReactNode }) => (
+  <DisclosureButton expanded={open} block className="org-request-line-key" data-testid={open ? 'org-thread-box-less' : 'org-thread-box-line'} {...STAY_LIVE} onClick={(e) => turn(!open, e.currentTarget.parentElement!)} trailing={(says || open) && <span className="org-request-state">{says}</span>}><Name h={h} his={his} />{more}</DisclosureButton>
 );
 
 interface RequestRowProps extends Omit<RequestCardProps, 'fold' | 'opened'> {
@@ -139,7 +142,15 @@ export function RequestRow({ rests, done, ...card }: RequestRowProps) {
   const wrote = repliesIn(t, run.map(({ b }) => b)).length > 0 || opens;
   const titleRef = useRef<HTMLDivElement>(null), whole = !done || open || wrote;
   useTitledItem(titleRef, !whole && !!h.title);
-  if (whole) return <RequestCard {...card} fold={done ? setOpen : null} opened={done && rests} />;
+  // Its name is pinned over the words he read down to: folded, it stays where he pressed it (2026-12-27: the list showed another card, his place gone).
+  const pressedAt = useRef<Place | null>(null);
+  const turn: Turn = (to, title) => { pressedAt.current = placeInList(title); setOpen(to); };
+  useLayoutEffect(() => {
+    const at = pressedAt.current;
+    pressedAt.current = null;
+    if (at && titleRef.current) keepAt(titleRef.current, at);
+  });
+  if (whole) return <RequestCard {...card} fold={done ? turn : null} opened={done && rests} />;
   const last = run[run.length - 1]!.b;
   // Folded, it says what it says whole: a question nobody answered, never "Acknowledged" over it. One he put aside says until when.
   const parts = run.map(({ b }) => piecesOf(t, b)), at = answeredAtWords(last, t, heads, h.id, now);
@@ -147,7 +158,7 @@ export function RequestRow({ rests, done, ...card }: RequestRowProps) {
   return (
     <li className="org-thread-box is-request is-line" data-testid="org-thread-entry" data-kind={last.kind} data-request={h.id} data-n={h.n || undefined} data-entry={last.key} data-ack-id={last.ackId} data-merged-from={fromThreads(run.map((x) => x.b))} data-folded="">
       <div ref={titleRef} className="org-request-title" data-titled={h.title ? '' : undefined}>
-        <FoldName open={false} turn={setOpen} h={h} his={standingIn(run[0]!.b).length > 0} says={says} more={h.title ? null : ` ${nameOf(h, t, run[0]!.b)}`} />
+        <FoldName open={false} turn={turn} h={h} his={standingIn(run[0]!.b).length > 0} says={says} more={h.title ? null : ` ${nameOf(h, t, run[0]!.b)}`} />
       </div>
     </li>
   );

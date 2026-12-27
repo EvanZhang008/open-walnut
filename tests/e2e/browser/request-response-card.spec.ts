@@ -188,8 +188,9 @@ const log = (w: Width) => {
     id: threadId(w, LOG), title: `The heater log ${STAMP}`, titled: true, state: 'answered', createdAt: at(500), updatedAt: at(5), latest: 'The switch goes in this afternoon',
     messages: [
       done(1, 490, 'set the barrel on bricks', 'Set the barrel on bricks', 'It stands on four of them.'), done(2, 450, 'did the seedlings get moved', 'Are the seedlings on the bench?', 'They are, since Saturday.'),
-      { ...asked(m(3), 3, 300, 'that heater went off again, what is going on', null, { asks: 'Why does the heater stop at night?' }), answer: { at: at(30), text: said[10]![1], part: true }, replies },
-      asked(m(4), 3, 120, 'yes, order the bigger switch', null),
+      // Each reply under his sentence it came after, as the store files it: one placed under the first answers nothing of the second.
+      { ...asked(m(3), 3, 300, 'that heater went off again, what is going on', null, { asks: 'Why does the heater stop at night?' }), replies: replies.slice(0, 8) },
+      { ...asked(m(4), 3, 120, 'yes, order the bigger switch', null), answer: { at: at(30), text: said[10]![1], part: true }, replies: replies.slice(8) },
     ],
   }
 }
@@ -716,8 +717,15 @@ for (const w of WIDTHS) {
     await expect(now.box.locator('[data-needs-him]')).toHaveCount(0)
     // He is done with it: his own press folds it, by its name.
     await expect(now.box.getByTestId('org-thread-box-less')).toBeVisible()
+    // Pressed where its name is pinned, at the end of its words: the name stays there, and the list where he was.
+    const name = now.box.locator('.org-request-title'), top = async () => Math.round((await name.boundingBox())!.y)
+    await now.box.getByTestId('org-request-response').last().evaluate((el) => el.scrollIntoView({ block: 'end' }))
+    await atRest(name)
+    const pinned = await top()
     await now.box.getByTestId('org-thread-box-less').click()
     await expect(now.box).toHaveAttribute('data-folded', '')
+    await atRest(name)
+    expect(Math.abs(await top() - pinned), `its name where he pressed it (${pinned})`).toBeLessThanOrEqual(2)
     now = await open()
     await openRuns(now.card)
     for (const n of [1, 2, 3]) await expect(cardN(now.card, n)).toHaveAttribute('data-folded', '')
