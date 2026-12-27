@@ -251,7 +251,7 @@ export function findCredentialLetter(ask: CredentialAsk, letters: readonly Lette
 
 /** The ask names this Mac's own sign-in and not its login cookie, which no checker vouches for. */
 export function asksMacSignIn(ask: CredentialAsk): boolean {
-  const own = credentialScopes(ask).filter((s) => s.host === '__local__').flatMap(credentialParts)
+  const own = credentialScopes(ask).filter((scope) => scope.host === '__local__').flatMap(credentialParts)
   return own.length > 0 && !own.some((k) => k.kind === 'login-cookie')
 }
 
