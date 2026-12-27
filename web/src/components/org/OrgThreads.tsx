@@ -594,6 +594,8 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
       {/* Its agent flagged its words as no longer holding (threads_organize): one line of why; nothing closes by itself. */}
       <ThreadOutdated t={t} />
       {asked && <AskedIn a={t.askedIn!} />}
+      {/* What the node said beside its question, which has an explanation of its own: never only behind the conversation (2026-12-27). */}
+      {held && !boxed && heldWords?.boxReply && <CardWords testId="org-thread-held-said"><AgentText text={heldWords.boxReply} compact shortLinks {...threadSummarySource(t)} /></CardWords>}
       {held && !boxed && (
         <div className="org-thread-held-ask" data-testid="org-thread-held-ask" data-ask-id={held.id}>
           {/* Its status a step behind (no item yet): the question in the agent's own rendering until it comes. */}
