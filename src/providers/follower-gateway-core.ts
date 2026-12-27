@@ -101,6 +101,13 @@ export function saysAskAgain(r: { ok: boolean; error?: { code: string; detail?: 
  */
 export type HoldAbout = 'kept_local' | 'nobody_leads'
 
+/** The companion's answer means it took nothing: it needs the Mac too (its own or its API's `needs_leader`), or did not lead. */
+export function tookNothing(r: FollowerGatewayResponse): boolean {
+  if (r.ok || !r.error) return false
+  const api = r.error.api && typeof r.error.api === 'object' ? (r.error.api as { code?: unknown }).code : undefined
+  return r.error.code === 'hub_unreachable' || r.error.code === 'needs_leader' || api === 'needs_leader'
+}
+
 /** Why the companion took nothing of a call, for the daemon's own log line (takenNotOf). */
 export interface TakenNot { takenNot: string; takenNotFields?: string[]; takenNotHost?: string }
 
@@ -453,13 +460,6 @@ export function createFollowerGateway<S>(deps: FollowerGatewayDeps<S>) {
     return 'ok'
   }
 
-  /** The companion's answer means it took nothing: it needs the Mac too (its own or its API's `needs_leader`), or did not lead. */
-  function notTaken(r: FollowerGatewayResponse): boolean {
-    if (r.ok || !r.error) return false
-    const api = r.error.api && typeof r.error.api === 'object' ? (r.error.api as { code?: unknown }).code : undefined
-    return r.error.code === 'hub_unreachable' || r.error.code === 'needs_leader' || api === 'needs_leader'
-  }
-
   /**
    * A final `needs_leader` while the companion leads: relayed to it. What it does not take, or with
    * no link to it, ends as the follower said, or held for the Mac (holdForLeader). Never the
@@ -482,7 +482,7 @@ export function createFollowerGateway<S>(deps: FollowerGatewayDeps<S>) {
     // "Ask again" for a wait is the companion's own word to the caller, passed as it is: never
     // read as "took nothing", so never this host's refusal in its place and never the hold.
     const askAgain = (r: FollowerGatewayResponse) => op === 'approval_wait' && saysAskAgain(r)
-    const sent = deps.relayElsewhere?.(e.call, (r) => (!askAgain(r) && notTaken(r) ? stand('not_taken', r) : e.respond(r)), timeoutMs) === true
+    const sent = deps.relayElsewhere?.(e.call, (r) => (!askAgain(r) && tookNothing(r) ? stand('not_taken', r) : e.respond(r)), timeoutMs) === true
     if (sent) deps.log('info', 'gateway: this host\'s Walnut server needs a leader for the call; asked of the cloud companion, which leads', { relayId, op, timeoutMs })
     else stand('no_link')
   }

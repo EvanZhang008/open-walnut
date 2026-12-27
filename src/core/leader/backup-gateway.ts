@@ -41,7 +41,7 @@ import { isCallId, messageIdOfCall } from '../../lib/op-call-id.js'
 import { keptStartAnswer } from './start-kept.js'
 import { relayedCallerUnproven } from '../../lib/caller-unproven.js'
 // Which calls close which task, read as the op executor reads them: one rule with the host and the primary.
-import { closesOfCall } from '../../ops/close-call.js'
+import { closesOfCall, readAsExecutor } from '../../ops/close-call.js'
 import { askAgainRefusal, isLedAskOp, ledAskNotTaken, ownsLedAskCall, planLedAsk, type LedAskDeps } from './led-asks-gateway.js'
 import { COMPANION_FIELD_OPS } from '../offline-merge/companion-task-fields.js'
 import { planCompanionFieldCall } from './companion-field-calls.js'
@@ -180,6 +180,21 @@ export function sendFieldsForPrimary(args: Record<string, unknown>): string[] {
   return SEND_FIELDS_FOR_PRIMARY.filter((k) => (k === 'wake' ? args.wake === false && args.force !== true : saysSomething(args[k])))
 }
 
+/**
+ * What a task write may name that the primary never takes from this box: the task merge carries no
+ * `director`, and a task's report is set on the primary alone. A write naming one is refused whole,
+ * else it is answered as saved and lost when the primary is back (2026-12-27 review). Every input of
+ * task_update is merged, a word of the call itself, or listed here (tests/core/backup-gateway-task-fields.test.ts).
+ */
+export const TASK_FIELDS_FOR_PRIMARY = ['director', 'report'] as const
+
+function taskFieldsForPrimary(name: string, args: Record<string, unknown>): string[] {
+  if (name !== 'task_update' && name !== 'task_update_bulk') return []
+  const read = readAsExecutor(name, args) ?? args
+  const rows = name === 'task_update' ? [read] : Array.isArray(read.updates) ? read.updates.map(asRecord) : []
+  return TASK_FIELDS_FOR_PRIMARY.filter((f) => rows.some((r) => r[f] !== undefined))
+}
+
 function saysSomething(v: unknown): boolean {
   if (v === undefined || v === null || v === false) return false
   if (typeof v === 'string') return v.trim() !== ''
@@ -190,7 +205,7 @@ function saysSomething(v: unknown): boolean {
 
 /**
  * A `leader.deliver` that went out and got no answer: the target host may have written it. Answered
- * `hub_timeout`, which the host reads as "it may have run" (follower-gateway-core.ts notTaken): never
+ * `hub_timeout`, which the host reads as "it may have run" (follower-gateway-core.ts tookNothing): never
  * held for the primary and never sent again blindly. A link that was down before it went is
  * `hub_unreachable`: nothing was sent.
  */
@@ -385,7 +400,7 @@ export function createBackupGateway(deps: BackupGatewayDeps) {
    * with no ship or watch of the task, and nothing checked it when the primary came back). The call
    * is read as the executor reads it (ops/close-call.ts, the host's rule too), so `task_id`, `taskId`
    * or `Phase` close here what they close there. The refusal takes nothing (a `hub_unreachable`), so
-   * the daemon offers it to its hold (follower-gateway-core.ts notTaken); it reaches here only when
+   * the daemon offers it to its hold (follower-gateway-core.ts tookNothing); it reaches here only when
    * the daemon did not hold it (its copy lacks the session, or names the task otherwise), and its
    * words say so (ownCloseNotTakenWords). A bulk call that holds one is refused whole (the daemon
    * sends one only when it could not hold that row). A close of another task, a lead's of its worker,
@@ -467,6 +482,8 @@ export function createBackupGateway(deps: BackupGatewayDeps) {
       if ('notTaken' in planned) return needsPrimary('companion_field', planned.notTaken)
       args = planned.args
     }
+    const primaryFields = taskFieldsForPrimary(name, args)
+    if (primaryFields.length) return needsPrimary('primary_fields', `"${name}" with ${primaryFields.join(', ')}`, primaryFields)
     if (frame.holdsOwnCloses === true) {
       const refused = await ownCloseRefusal(name, args, frame)
       if (refused) return refused

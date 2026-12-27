@@ -25,7 +25,7 @@ vi.mock('../../../src/constants.js', () => createMockConstants('walnut-apiv1-tas
 import { WALNUT_HOME, TASKS_DIR, TASK_QUEUE_DIR } from '../../../src/constants.js'
 import { startServer, stopServer } from '../../../src/web/server.js'
 import { createDevice, _resetDeviceAuthForTesting } from '../../../src/core/device-auth.js'
-import { addTask } from '../../../src/core/task-manager.js'
+import { addTask, getTask } from '../../../src/core/task-manager.js'
 
 let server: HttpServer
 let port: number
@@ -101,6 +101,15 @@ describe('Wave-1 task mutations dispatch to the primary on a REPLICA', () => {
     // those (a projection-blind '' description must never wipe the Mac's).
     expect(op!.touched).toContain('title')
     expect(op!.touched).not.toContain('description')
+  })
+
+  it('PATCH with a field the primary never takes from here → 501, and nothing of it is written', async () => {
+    const { task } = await addTask({ title: 'Cloud primary-only target' })
+    for (const body of [{ title: 'Not kept', director: 'no' }, { threads_on: true }, { threads_only: true }]) {
+      const res = await fetch(apiUrl(`/api/v1/tasks/${task.id}`), { method: 'PATCH', headers: authHeaders(), body: JSON.stringify(body) })
+      expect(res.status, JSON.stringify(body)).toBe(501)
+    }
+    expect((await getTask(task.id)).title).toBe('Cloud primary-only target')
   })
 
   // The retired star endpoint stays mounted for the frozen contract: it answers

@@ -667,6 +667,16 @@ close-capable op and close route is held or refused while away, by the one rule,
 hold first). E2E: `tests/providers/daemon-gateway-held-close-twins-e2e.test.ts` (a real daemon) and
 `tests/e2e/held-close-replay-e2e.test.ts` (the real server's replay and gate).
 
+**A write this host may not queue goes to the companion that leads it** (2026-12-27: a session closed
+another task with a result while the Mac slept, on a host with no Walnut server of its own, and the
+host refused it though the companion would have taken it). The daemon's own away answer refuses fields
+only a leader takes (`needs_leader`, `why: fields`; `offline-host-core.ts`). `sendGatewayRequest` then asks the
+companion, as a host's own Walnut server's refusal already does (`follower-gateway-core.ts`), and only
+for a Mac whose own-task closes are held here (`holdsOwnCloses`): to an older one the companion would
+complete the caller's own task with no check. When the companion takes nothing (`tookNothing`), the session
+hears this host's first answer. A field the Mac never takes from the companion (`director`, `report`)
+refuses the write there whole (`backup-gateway.ts` TASK_FIELDS_FOR_PRIMARY). `tests/e2e/companion-close-mac-away-live-e2e.test.ts` runs it whole.
+
 **A start asked while the Mac is away runs once when it is back** (2026-12-03: a session's task_create
 reached the companion, the task was made, its start answered "start it with task_start once your Mac
 answers", the caller never did, and the task sat not started for 80 minutes after the Mac was back).

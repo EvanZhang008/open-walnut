@@ -3296,7 +3296,9 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
     return fail('bad_request', 'follower.peer: kind is send or reply')
   }
 
-  function opQueued(home: string, callerSid: string, name: string, rawArgs: Record<string, unknown>): GatewayResult {
+  function opQueued(home: string, callerSid: string, name: string, given: Record<string, unknown>): GatewayResult {
+    // Under the names the executor reads, so a close's `summary` is its result here too, never dropped.
+    const rawArgs = readAsExecutor(name, given) ?? given
     const ref = typeof rawArgs.id === 'string' ? rawArgs.id : ''
     if (!ref) return fail('bad_request', `${name} needs "id"`)
     // A clock named as a duration ("6h") counts from now, not from when the server replays it:

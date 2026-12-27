@@ -1296,7 +1296,9 @@ reconcile, `NOTES_UPDATED` events) with the web UI's `/api/notes-v2`.
   Anything else is `400 bad_request`. A task row carries `threads_on: true` while they are
   on (never on Main or a lead, which always keep Threads). While on, the task's
   `GET /api/v1/tasks/:id/threads` and its thread routes answer as a lead's do; off, they
-  answer `409 not_org_node`. A thread push for such a task carries
+  answer `409 not_org_node`. The cloud companion answers `501 not_supported_cloud` to a PATCH that names
+  `threads_on`, `threads_only` or `director` while the Mac is away, and writes nothing of it (since
+  2026-12-27; before, it answered 200 and the change was lost when the Mac came back). A thread push for such a task carries
   `url: /tasks/<id>?view=threads` instead of `/org?node=...`.
 - A task's question is a thread (additive, 2026-12-01, experiment `ask_threads`): a thread Walnut
   opened for a task's question carries `askThread: { id, at }` (the decision it was opened for). A

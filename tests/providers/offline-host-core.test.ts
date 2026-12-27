@@ -771,6 +771,9 @@ describe('offline host: queued writes and the handover', () => {
       const r = await call(h, B, 'task_complete', { id: 'mtaskbbb-0002', [k]: k === 'force' ? true : 'Shipped, watch set' })
       expect(!r.ok && r.error.code, k).toBe('needs_leader')
     }
+    // The result under the op's other name for it is a result too: never queued with it dropped.
+    const renamed = await call(h, B, 'task_complete', { id: 'mtaskbbb-0002', summary: 'Shipped' })
+    expect(!renamed.ok && renamed.error).toMatchObject({ code: 'needs_leader', detail: { fields: ['result'] } })
     expect((await call(h, B, 'task_get', { id: 'mtaskbbb-0002' })).ok && h.host.drain(HOME).records.length).toBe(0)
     const empty = await call(h, B, 'task_complete', { id: 'mtaskbbb-0002', not_done: [], evidence: [], force: false, result: '' })
     expect(empty.ok).toBe(true)

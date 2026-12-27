@@ -78,7 +78,7 @@ import { createAttachmentCopy } from './attachment-copy-core.js'
 import { createFollowerReads } from './follower-reads-core.js'
 import { isMacGuarded } from '../core/hosts/mac-places.js'
 import { memoryLiveLimit } from '../lib/memory-live-limit.js'
-import { ASK_AGAIN_CAPABILITY, createFollowerGateway, holdOptionsOf, takenNotOf, type FollowerGatewayResponse, type GatewayCaller } from './follower-gateway-core.js'
+import { ASK_AGAIN_CAPABILITY, createFollowerGateway, holdOptionsOf, takenNotOf, tookNothing, type FollowerGatewayResponse, type GatewayCaller } from './follower-gateway-core.js'
 import { requestIdOfMessage } from '../lib/op-call-id.js'
 import { createOpenedRequests } from './opened-requests-core.js'
 import { awayCardRecordAnswer, hostActsOf, hostActsWords, isCardRecordCall } from './away-host-answers-core.js'
@@ -3078,6 +3078,11 @@ const liveSettings = createLiveSettings({
   log: (level, msg, data) => logMsg(level, msg, data),
 })
 
+/** This host's own answer: the write names fields only a leader takes (offline-host-core.ts, `why: 'fields'`). */
+function needsLeaderForFields(r: GatewayResponse): boolean {
+  return !r.ok && r.error.code === 'needs_leader' && (r.error as { detail?: { why?: unknown } }).detail?.why === 'fields'
+}
+
 /** A trusted socket of this Walnut's primary is open (heard or not). */
 function primarySocketOpen(home: string): boolean {
   for (const client of wsClients) {
@@ -5040,6 +5045,14 @@ function sendGatewayRequest(
       }
       if (unreachable(r as GatewayResponse)
         && forwardToBackup(home, capability, callerSid, payload, (b) => { if (unreachable(b) && waitHere()) return; heldOr(b) })) return
+      // A task write this host may not queue (a close with its result, a field its journal does not
+      // carry) is asked of the companion while it leads, as this host's own Walnut server's refusal is
+      // (follower-gateway-core.ts): 2026-12-27, such a close was refused though the companion took it.
+      // What it takes nothing of ends as this host said. Only for a Mac whose own-task closes are held
+      // here: to an older one the companion would complete the caller's own task with no check.
+      if (!target && needsLeaderForFields(r as GatewayResponse) && offlineHost.holdsOwnCloses(home)
+        && forwardToBackup(home, capability, callerSid, payload, (b) => respond(tookNothing(b as FollowerGatewayResponse) ? r as GatewayResponse : b),
+          relayAttemptMs(deadline, Date.now(), gatewayHubTimeoutMs()))) return
       // Not this host's to answer, and no server now: wait for one while the call has time.
       if (unreachable(r as GatewayResponse) && waitHere()) return
       heldOr(r as GatewayResponse, true)
