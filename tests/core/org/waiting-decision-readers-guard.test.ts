@@ -27,6 +27,7 @@ const LISTED: Readonly<Record<string, readonly [number, string]>> = {
   'src/core/org/thread-view.ts': [1, 'threadAskText itself: the words of a card as stored'],
   // Each question as its card asks it (askingCard, decisionsAsked), compared or keyed.
   'src/core/org/ask-alike.ts': [1, 'one question compared with another'],
+  'src/core/org/asked-answer.ts': [2, 'every question a card asks, each apart, to end the one his chat words answer; read only while the card itself asks'],
   'src/core/org/card-answer-thread.ts': [1, 'every question a card asks, against the one his words quote'],
   'src/core/org/card-pointer.ts': [1, 'the words of one question of a card, waiting or over'],
   'src/core/sessions/standing-follow.ts': [1, 'the card as it asks (askingCard)'],
