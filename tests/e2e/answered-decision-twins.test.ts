@@ -525,6 +525,27 @@ describe('a pick he takes back', () => {
   })
 })
 
+describe('a pick he takes back, on a question a report asked and its card holds', () => {
+  // 2026-12-27, QA: the card waited again, but the report still remembered the question as answered there.
+  it('the report no longer says it was answered, and the task\'s next report leaves the card waiting', async () => {
+    const D: Decision = { ask: 'Which hose reaches the far trough?', picks: ['The short hose', 'The long hose'] }
+    const shed = await node('Shed'), trough = await node('Trough', shed.id)
+    went(await reportAsks(trough, D))
+    const asked = (await reportCard(trough, D)).id
+    const above = await asking(shed, 'The trough', D)
+    await says(shed, above, D.picks[0]!)
+    await ended(trough, asked)
+    await takesBack(shed, above)
+    await vi.waitFor(async () => expect(await waits(trough, asked), 'the card of the report waits again').toBe(true), SOON)
+    // The task goes on with other work: its question stays before him.
+    went(await call('PUT', `/api/v1/tasks/${trough.id}/report`, { state: 'working', next: 'Roll out the hoses meanwhile' }, trough.sid))
+    await passed()
+    expect(await waits(trough, asked)).toBe(true)
+    expect(asAsked(await cardOf(trough, asked) as never).options?.map((o) => o.label)).toEqual(D.picks)
+    expect((await getTask(trough.id)).status_report?.last_ask?.over?.why ?? '').not.toMatch(/answered this on/)
+  })
+})
+
 /** The card above waits on him for the decision first, then the task below asks it in its report. */
 describe('a report that asks what a card of the task above asks', () => {
   async function behind(w: Node, holder: Node, card: string): Promise<void> {

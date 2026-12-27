@@ -171,19 +171,26 @@ async function takeBack(node: string, gone: readonly TakenThere[]): Promise<void
     try {
       if (task.id !== node) await moveOwed(task.id, node, [], gone);
       const back = task.id !== node && holders.has(task.id) ? await reopenAnsweredThere(task.id, there) : [];
-      if (!back.length) await reportAsksAgain(task, there);
+      await reportAsksAgain(task, there);
     } catch (err) { failed('a question he took his answer back on is not before him again', task.id)(err); }
   }
 }
 
-/** A report's question that no card holds is asked by the report again, as it is remembered. */
+/**
+ * A report's question that no card holds is asked by the report again, as it is remembered. One a card holds waits on that
+ * card again: the report only stops saying he answered it there (2026-12-27: the card asked him again while the report still
+ * read "You answered this on ...").
+ */
 async function reportAsksAgain(task: Task, gone: readonly TakenThere[]): Promise<void> {
   const its = (r: StatusReport | null | undefined): boolean => gone.some((g) => overBy(r, g));
   if (!its(task.status_report)) return;
   const { readThreads } = await import('../org/threads-store.js');
-  const id = task.status_report!.last_ask!.id;
-  if ((await readThreads(task.id)).threads.some((t) => [t.opener, ...t.messages].some((h) => ((h as { replies?: Array<{ askId?: string }> } | undefined)?.replies ?? []).some((r) => r?.askId === id)))) return;
   const { changeReportAsk } = await import('./report-set.js');
+  const id = task.status_report!.last_ask!.id;
+  if ((await readThreads(task.id)).threads.some((t) => [t.opener, ...t.messages].some((h) => ((h as { replies?: Array<{ askId?: string }> } | undefined)?.replies ?? []).some((r) => r?.askId === id)))) {
+    await changeReportAsk(task.id, (r) => { if (!its(r)) return null; const { over: _answered, ...asked } = r.last_ask!; return { ...r, last_ask: asked }; });
+    return;
+  }
   await changeReportAsk(task.id, (r) => {
     if (!its(r)) return null;
     const { last_ask, ...rest } = r;
