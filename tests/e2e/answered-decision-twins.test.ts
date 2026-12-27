@@ -186,9 +186,13 @@ afterAll(async () => {
 
 /** The twin reads as decided: its question and choices stand, with his pick and one sentence of why, and nothing on it is news to him. */
 async function decidedThere(w: Node, id: string, d: Decision, pick: string, by: RegExp): Promise<void> {
-  const r = await question(w, id, d)
+  // A report's card stops waiting with its report, and says his pick with the write after that.
+  const r = await vi.waitFor(async () => {
+    const q = await question(w, id, d)
+    expect(q.acted?.pick?.label).toBe(pick)
+    return q
+  }, SOON)
   expect(choicesOf(r).map((c) => c.label)).toEqual(d.picks)
-  expect(r.acted?.pick?.label).toBe(pick)
   expect(choicesOf(r).find((c) => c.id === r.acted?.pick?.id)?.label ?? pick).toBe(pick)
   expect(r.voidWhy).toMatch(by)
   expect(r.voidWhy).toContain(pick)
@@ -264,7 +268,7 @@ describe('the task above and the task below', () => {
     await send(lock, `Answer to "${D.ask}": ${D.picks[0]!}`, { threadId: below })
     await ended(shed, above)
     await decidedThere(shed, above, turned, D.picks[0]!, /answered this on/)
-    expect(await notesOn(shed, above)).toHaveLength(1)
+    await vi.waitFor(async () => expect(await notesOn(shed, above)).toHaveLength(1), SOON)
   })
 
   it('he answers above: the card below is decided, and so is one asked in a report, with the report itself', async () => {
@@ -282,7 +286,7 @@ describe('the task above and the task below', () => {
     await needsHimNoMore(tree)
     await decidedThere(tree, asked, D, D.picks[0]!, /answered this on .*The pear tree/)
     await vi.waitFor(async () => expect((await getTask(tree.id)).status_report?.ask).toBeUndefined(), SOON)
-    expect((await getTask(tree.id)).status_report?.last_ask?.over?.why).toMatch(/answered this on .*The pear tree/)
+    await vi.waitFor(async () => expect((await getTask(tree.id)).status_report?.last_ask?.over?.why).toMatch(/answered this on .*The pear tree/), SOON)
     for (const [w, id] of [[seat, below], [tree, asked]] as const) await vi.waitFor(async () => expect(await notesOn(w, id)).toHaveLength(1), SOON)
   })
 
@@ -542,7 +546,7 @@ describe('a pick he takes back, on a question a report asked and its card holds'
     await passed()
     expect(await waits(trough, asked)).toBe(true)
     expect(asAsked(await cardOf(trough, asked) as never).options?.map((o) => o.label)).toEqual(D.picks)
-    expect((await getTask(trough.id)).status_report?.last_ask?.over?.why ?? '').not.toMatch(/answered this on/)
+    await vi.waitFor(async () => expect((await getTask(trough.id)).status_report?.last_ask?.over?.why ?? '').not.toMatch(/answered this on/), SOON)
   })
 })
 

@@ -57,7 +57,7 @@ function readers(): Map<string, boolean> {
 /** Readers for which holding words are rightly "an answer is there", each with why. */
 const NOT_OWED: Record<string, string> = {
   'web/src/components/org/request-each.ts > eachOf': 'which message of his keeps the drawn words in its old place for an answer, holding words too, to ask the thread whether he read them (exchangesOf known); whether that message is over is the server\'s word (Status5.boxes)',
-  'src/core/org/undecided-write.ts > wordsBrought': 'whether anything was written under his chat words before they came to the card that asks: words the agent has answered in any way, holding too, are not taken for his answer to its question; it decides nothing about his being owed one',
+  'src/core/org/reply-card-saw.ts > sawMessage': 'a message with any answer was seen by the node: holding words are proof it read it',
   'src/core/org/thread-merge-keeps.ts > textsOf': 'every text a card holds, before and after a merge, so a copied one is found; it decides nothing about his being owed one',
   'src/core/org/thread-take-back.ts > decisionBack': 'the same as wordsTakenBack: any answer under his words means they were read, so nothing is put back',
   'src/core/org/thread-take-back.ts > wordsTakenBack': 'whether anything was written under his words: any answer, holding or not, means they were read, so they are never marked taken back',
@@ -112,7 +112,6 @@ const NOT_OWED: Record<string, string> = {
   'src/core/org/reflection/context.ts > threadTurns': 'the reflection replays the exchange as it was, holding words included',
   'src/core/org/reflection/pipeline.ts > languageFinding': 'a reflection finding quotes the answer it is about',
   'src/core/org/thread-requests-also.ts > asTurnRead': 'a message with any answer was read by the node: holding words are proof of it',
-  'src/core/org/reply-card.ts > sawMessage': 'a message with any answer was seen by the node: holding words are proof it read it',
   'src/core/org/thread-answer-ack.ts > legacyReadMarks': 'an old known mark gives read times to the answers it covered; the held fact is asked when reading (ackAnswerOn)',
   'src/core/org/thread-answer-off.ts > carryAnswer': 'one message from two copies keeps the answer either holds, holding marks and all',
   'src/core/org/thread-answer-off.ts > normalizedAnswerOff': 'the stored shape of a mark that took a reply off',
