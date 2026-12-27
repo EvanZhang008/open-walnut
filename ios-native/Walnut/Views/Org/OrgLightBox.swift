@@ -154,7 +154,7 @@ struct OrgLightBox: View {
     private var foot: some View {
         if let d = row.decision, row.state == .decides || ended != nil {
             decision(d)
-        } else if row.state != .plain {
+        } else if row.state != .plain, row.state != .words {
             VStack(alignment: .leading, spacing: 6) {
                 // Its keys keep their room, whatever stands in it.
                 keys(ended == nil ? row.state : .reads(OrgThreadAckSeen(id: "", at: "")))
@@ -228,9 +228,11 @@ struct OrgLightBox: View {
                 OrgLightStatus(words: ended.map { $0.snoozed ? $0.word : "Decided" } ?? (d.options.isEmpty ? "Your answer" : "Choose one"), asks: ended == nil)
                     .accessibilityIdentifier("org.thread.box.status")
                 Spacer(minLength: 0)
+                // Words he had begun when he chose stay his, to send as a reply.
+                if ended != nil { OrgLightReplyKey(draft: acts.draft(row), onlyDraft: true) { acts.write(row) } }
                 if let undo = ended?.undo { undoKey(undo) }
             }
-            .frame(minHeight: 28)
+            .modifier(OrgLightKeyRoom())
             VStack(spacing: 0) {
                 ForEach(d.options) { o in
                     choice(o)
@@ -274,6 +276,8 @@ struct OrgLightBox: View {
                 Image(systemName: "pencil").font(.subheadline).accessibilityHidden(true)
                 if let replied {
                     (Text("\(OrgStatusWords.replied) ").font(.subheadline) + Text(replied.said ?? "").font(.headline)).lineLimit(1)
+                } else if ended != nil {
+                    Text(OrgLight.ownAnswer).font(.headline).lineLimit(1)
                 } else {
                     OrgLightDraftWords(draft: acts.draft(row), empty: OrgLight.ownAnswer).font(.headline)
                 }
@@ -285,6 +289,12 @@ struct OrgLightBox: View {
         .accessibilityIdentifier(ended == nil ? "org.thread.option.own" : replied != nil ? "org.thread.acked" : "org.thread.option.left")
         .modifier(OrgLightMark(id: id, part: .choice("\nown")))
     }
+}
+
+/// A line that can get a key keeps the room of one: a press changes no height.
+struct OrgLightKeyRoom: ViewModifier {
+    @ScaledMetric(relativeTo: .callout) private var height: CGFloat = OrgLightLook.key
+    func body(content: Content) -> some View { content.frame(minHeight: height) }
 }
 
 /// One row of a question's frame.
@@ -346,18 +356,19 @@ struct OrgLightHisWords: View {
     }
 }
 
-/// Reply; "Draft" where words of his wait in it (`onlyDraft`: nothing while none do). It alone is drawn again as he types.
+/// Reply; "Draft" where words of his wait in it, "Not sent" once they did not go (`onlyDraft`: nothing while none do). It alone is drawn again as he types.
 struct OrgLightReplyKey: View {
     let draft: String
     var onlyDraft = false
     let action: () -> Void
+    @Environment(\.orgLightPage) private var page
     var body: some View {
         let holds = OrgLight.hasWords(draft)
         if holds || !onlyDraft {
             Button(action: action) {
                 HStack(spacing: 4) {
                     if holds { Image(systemName: "pencil").font(.footnote.weight(.semibold)) }
-                    Text(holds ? "Draft" : "Reply")
+                    Text(holds ? OrgLight.draftWord(notSent: page?.look.unsent.contains(draft) == true) : "Reply")
                 }
                 .frame(minWidth: 60)
             }
@@ -372,10 +383,11 @@ struct OrgLightReplyKey: View {
 struct OrgLightDraftWords: View {
     let draft: String
     let empty: String
+    @Environment(\.orgLightPage) private var page
     var body: some View {
         let words = ComposerDrafts.shared.draft(draft).split(whereSeparator: \.isWhitespace).joined(separator: " ")
         let holds = OrgLight.hasWords(draft)
-        Text(holds ? "Draft: \(words.isEmpty ? "a picture" : words)" : empty)
+        Text(holds ? "\(OrgLight.draftWord(notSent: page?.look.unsent.contains(draft) == true)): \(words.isEmpty ? "a picture" : words)" : empty)
             .lineLimit(1)
             .foregroundStyle(holds ? AnyShapeStyle(Theme.tint) : AnyShapeStyle(.primary))
     }

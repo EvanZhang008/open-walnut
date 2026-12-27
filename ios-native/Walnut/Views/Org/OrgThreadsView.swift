@@ -113,8 +113,6 @@ struct OrgThreadsView: View {
     /// What `content(now:)` works out once for all the cards it draws (`OrgThreadsDrawn`).
     @State var drawn = OrgThreadsDrawn()
     @State private var listHeight: CGFloat = 0
-    /// A reveal checking its jump landed; his own scroll or jump ends it.
-    @State var landing: Task<Void, Never>?
     /// Where the open conversations end, and the hold that keeps one just opened at its newest.
     @State private var ends = OrgThreadConversationEnds()
     /// What a card's opened Conversation calls (`OrgThreadConversationOpener`).
@@ -132,6 +130,8 @@ struct OrgThreadsView: View {
     private var ackStaysOn: Bool { lightOn || OrgAckStay.inForce(ServerClientSettings.shared.isOn) }
     /// The lighter page (`OrgLight`), where it is in force.
     @State var lightPage = OrgLightPage()
+    /// Its visits after the first: he came back to the app.
+    @State var lightVisit = 0
     var lightOn: Bool { OrgLight.inForce(ServerClientSettings.shared.isOn) }
     /// The list's greyed cards and the presses that set its timer.
     @State var ackStays = OrgAckStay.Stays()
@@ -266,7 +266,14 @@ struct OrgThreadsView: View {
             waitedTooLong: holdExpired)
         // Nothing waits on a draw he does not see (the cards hidden, the phone's copy before a read).
         let sections = feedOn && !lightOn ? arrangeFeed(byServer, now: now, live: !hides && store.lastRead != nil) : byServer
-        let lead = lightOn ? lightLead(sections, shared: shared, now: now) : []
+        // Worked out once for every card of this draw: each card's own approvals (a card compares
+        // only its own, never the whole list) and where the node's chat runs.
+        let _ = drawn.set(
+            approvals: OrgThreadApprovalsModel.byThread(store.threads ?? [], approvals: ApprovalCenter.shared.pending) { id in
+                tasks.taskRows.row(id)?.parentTaskId
+            },
+            place: nodeSessionPlace)
+        let light = lightOn ? lightCards(sections, shared: shared, now: now) : LightCards()
         let folded = approvalFolds(sections, all: all)
         // Made again while he looked at the chat: seen once it stands where he left it.
         let opensAt = lightOn && !cameBack && !owesFocus ? lightPage.opening(store.lightLeft) : nil
@@ -287,15 +294,8 @@ struct OrgThreadsView: View {
             feed.shifted = { [weak cardWindow, page = lightPage] in cardWindow?.shifted(by: $0); page.shifted(by: $0) }
             cardWindow.grewAbove = { [weak feed] in feed?.grewAbove(in: $0, by: $1) }
         }()
-        let first = firstDraw.draw(firstDraw.whole ? [] : lightOn ? lead.map(\.thread.id) : firstDrawOrder(sections, now: now), focus: cameBack || owesFocus ? focusThreadId : (backTo ?? opensAt?.place).map { $0.rows.first?.thread } ?? store.leftAt ?? focusThreadId)
+        let first = firstDraw.draw(firstDraw.whole ? [] : lightOn ? light.lead.map(\.thread.id) : firstDrawOrder(sections, now: now), focus: cameBack || owesFocus ? focusThreadId : (backTo ?? opensAt?.place).map { $0.rows.first?.thread } ?? store.leftAt ?? focusThreadId)
         let fillKey = store.threads != nil && first.fills ? first : nil
-        // Worked out once for every card of this draw: each card's own approvals (a card compares
-        // only its own, never the whole list) and where the node's chat runs.
-        let _ = drawn.set(
-            approvals: OrgThreadApprovalsModel.byThread(store.threads ?? [], approvals: ApprovalCenter.shared.pending) { id in
-                tasks.taskRows.row(id)?.parentTaskId
-            },
-            place: nodeSessionPlace)
         ScrollViewReader { proxy in
             let _ = conversationOpener.use { id in keepAtNewest(id, proxy: proxy) }
             // In three parts: as one expression it is more than Xcode 26 can type-check.
@@ -341,7 +341,7 @@ struct OrgThreadsView: View {
                     // (2026-12-06, the user: at the bottom, "the default is collapse"). Off: Pending
                     // triage first, Watching, Needs you (and Done) always open, then the folds.
                     if lightOn {
-                        lightList(lead, sections: sections, shared: shared, now: now, proxy: proxy, parents: parents, first: first)
+                        lightList(light, sections: sections, shared: shared, now: now, proxy: proxy, parents: parents, first: first)
                     } else {
                         ForEach(OrgThreadGroupFolds.drawOrder(on: foldsOn), id: \.self) { key in
                             if key == OrgThreadGroupFolds.triage {
@@ -439,16 +439,13 @@ struct OrgThreadsView: View {
             // Made again (he looked at Tasks or the chat): back where he left it. On a page opened anew, the
             // card he left it at comes to the top. A thread asked for since wins; one shown before is where he
             // left it (`reveal`).
-            // The lighter page opens once more when the first read takes the place of the phone's own copy.
-            .task(id: store.threads == nil ? 0 : lightOn && !store.fromCache ? 2 : 1) {
+            // The lighter page opens once more when the first read takes the place of the phone's own copy, and when he is
+            // back in the app.
+            .task(id: store.threads == nil ? 0 : lightOn && !store.fromCache ? 2 + lightVisit : 1) {
                 if lightOn { if store.threads != nil { lightOpen() }; return }
                 guard store.threads != nil, !cameBack else { return }
                 if let backTo {
-                    landing?.cancel()
-                    landing = Task { @MainActor in
-                        await stay.comeBack(to: backTo, cardWindow, feed) { if !cameBack { cameBack = true } }
-                        if !Task.isCancelled { landing = nil }
-                    }
+                    stay.ride.start { await stay.comeBack(to: backTo, cardWindow, feed) { if !cameBack { cameBack = true } } }
                     return
                 }
                 defer { cameBack = true }
@@ -549,7 +546,9 @@ struct OrgThreadsView: View {
         // R5: back in the app, the list is in its true order again (he was away).
         .onChange(of: scenePhase) { _, phase in
             if phase == .background { feed.left() }
-            if feedOn, !lightOn, phase == .active, feed.returned() { feedTick += 1 }
+            guard feedOn, phase == .active else { return }
+            let away = feed.away, moved = feed.returned()
+            if lightOn { if away { lightReturned() } } else if moved { feedTick += 1 }
         }
         // Done typing or speaking at the list's very top: what waited shows.
         .onReceive(feed.freed) { _ in
@@ -561,7 +560,8 @@ struct OrgThreadsView: View {
         }
         // A thread whose work waits on his approval: its fold opens, once per approval.
         .onChange(of: folded, initial: true) { _, folded in
-            for (id, f) in folded where !approvalsShown.contains("\(store.taskId)/\(id)") {
+            // On the lighter page that card stands open by itself.
+            for (id, f) in folded where !lightOn && !approvalsShown.contains("\(store.taskId)/\(id)") {
                 approvalsShown.insert("\(store.taskId)/\(id)")
                 revealFold(f)
             }
@@ -933,6 +933,7 @@ struct OrgThreadsView: View {
             AccessibilityNotification.Announcement(OrgThreadRevealModel.missingText).post()
         case .show(let fold):
             revealedAt.wrappedValue = focus.at
+            if lightOn { lightPage.brought() }
             store.leftAt = focus.threadId
             missingShown = false
             uncheckedShown = false
@@ -972,8 +973,7 @@ struct OrgThreadsView: View {
     /// fleet run: "frame y 3835, viewport 187 to 791"). Done once the card has been in view on
     /// two checks in a row, or after `landSeconds`; his own scroll or jump ends it at once.
     private func land(_ focus: OrgThreadFocus, instant: Bool, proxy: ScrollViewProxy) {
-        landing?.cancel()
-        landing = Task { @MainActor in
+        stay.ride.start {
             let deadline = Date().addingTimeInterval(OrgThreadRevealModel.landSeconds)
             // An animated jump is left to finish before it is judged.
             if !instant { try? await Task.sleep(for: .milliseconds(500)) }
@@ -995,7 +995,6 @@ struct OrgThreadsView: View {
             }
             guard !Task.isCancelled else { return }
             if scrolling { scrolling = false }
-            landing = nil
         }
     }
 
@@ -1021,7 +1020,7 @@ struct OrgThreadsView: View {
     }
 
     private func endLanding() {
-        if let l = landing { l.cancel(); landing = nil }
+        stay.ride.stop()
         if scrolling { scrolling = false }
     }
 
@@ -2596,7 +2595,7 @@ struct OrgThreadCard: View {
         guard keysBelow, ServerClientSettings.shared.isOn(OrgThreadBoxes.boxInputID) else { return waitsOnHim ? .decision : .card }
         return OrgKeysBelow.fieldTarget(boxes, open: decisionLock, lock: fieldLock, greyed: ackStayedBoxes)
     }
-    private var decisionLock: String? { reads.decisionLock }
+    var decisionLock: String? { reads.decisionLock }
     private var newLock: String {
         if case .conversation(let b, _) = OrgKeysBelow.fieldTarget(boxes, open: decisionLock, lock: nil, greyed: []) { return b.key }
         return decisionLock ?? "card"
@@ -2612,7 +2611,7 @@ struct OrgThreadCard: View {
         keysBelow && fieldLock != nil && (sentWords ?? "").isEmpty && !OrgThreadFollowUpSends.shared.takes(followUpKey, of: followUpKey)
     }
     /// Out of a question that is over, into the field he sees; never under his fingers, nor while they are on their way.
-    private func rehomeAnswer() {
+    func rehomeAnswer() {
         guard keysBelow, canFollowUp, !closed, !boxFieldsOn, !OrgThreadFollowUpSends.shared.inFlight.contains(followUpKey),
               list?.isWriting(in: t.id) != true else { return }
         OrgThreadFollowUpDraft.rehomeAnswer(card: followUpKey, open: decisionLock)

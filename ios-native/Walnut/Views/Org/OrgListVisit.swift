@@ -34,6 +34,8 @@ final class OrgListVisit {
     /// Where he left the list of each node.
     @ObservationIgnored private var places: [String: OrgListPlace] = [:]
     @ObservationIgnored private var returning = false
+    /// What moves the list by itself now.
+    @ObservationIgnored let ride = OrgListRide()
 
     nonisolated init() {}
 
@@ -76,6 +78,38 @@ final class OrgListVisit {
             if still >= 2 || Date().timeIntervalSince(start) > 0.7 { shown() }
             try? await Task.sleep(for: .milliseconds(30))
         }
+    }
+}
+
+/// The one that moves a list by itself: to a card asked for, back to where he was, or to what he pressed on. A new one takes
+/// over from the last, and his own finger ends it, so no two pull the list apart.
+@MainActor
+final class OrgListRide {
+    private var task: Task<Void, Never>?
+    private var ended: () -> Void = {}
+    nonisolated init() {}
+
+    var isOn: Bool { task != nil }
+
+    /// `cut`: another took over, or he did, before it was there.
+    func start(cut: @escaping () -> Void = {}, _ body: @escaping @MainActor () async -> Void) {
+        stop()
+        ended = cut
+        task = Task { @MainActor [weak self] in
+            await body()
+            guard !Task.isCancelled else { return }
+            self?.task = nil
+            self?.ended = {}
+        }
+    }
+
+    func stop() {
+        guard let t = task else { return }
+        task = nil
+        t.cancel()
+        let cut = ended
+        ended = {}
+        cut()
     }
 }
 

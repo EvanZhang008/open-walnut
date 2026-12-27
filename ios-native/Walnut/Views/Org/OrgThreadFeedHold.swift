@@ -71,7 +71,7 @@ final class OrgThreadFeedHold {
     /// The order drawn is not the list's true one (a card kept its place this visit).
     private var behind = false
     /// He left the app; back in it, the first news read soon after is drawn in its true order too.
-    private var away = false
+    private(set) var away = false
     private var backUntil = Date.distantPast
     static let backSeconds: TimeInterval = 10
 
@@ -79,6 +79,7 @@ final class OrgThreadFeedHold {
     private var showsNew: Bool {
         OrgThreadFeed.showsNewAtTop(atTop: (view?.lowerBound ?? .infinity) <= 1, typing: typing)
     }
+    var isWriting: Bool { typing }
     private var typing: Bool { field?.isFirstResponder == true || !dictating.isEmpty }
     func dictates(_ box: AnyObject, _ on: Bool) {
         if on { dictating.insert(ObjectIdentifier(box)); pickAnchor() } else if dictating.remove(ObjectIdentifier(box)) != nil { freed.send() }

@@ -8,8 +8,12 @@ struct OrgLightWriting: Identifiable, Equatable {
     let card: String
     /// The reply it is written on; nil for the thread.
     var box: String? = nil
+    /// Which reply that box drew as he began (`OrgLightCard.drawn`).
+    var reply: String? = nil
     /// The words he answers, or the thread's title.
     let title: String
+    /// The question he answers, as the thread has it.
+    var asked: String? = nil
     /// The agent's question, over his own answer to it.
     var question: String? = nil
     let draftKey: String
@@ -45,6 +49,8 @@ final class OrgLightPage {
         fileprivate(set) var turn = 0
         /// The reply the page took him to: a screen reader's focus goes to its title.
         fileprivate(set) var arrived: String?
+        /// The drafts whose words did not go after he had closed the sheet they were sent from.
+        fileprivate(set) var unsent: Set<String> = []
         var listOpen = false
         var writing: OrgLightWriting?
     }
@@ -59,26 +65,28 @@ final class OrgLightPage {
     @MainActor private final class Made { let boxes = OrgThreadCardMemo(); var input: OrgLightCard.Input?; var card = OrgLightCard() }
     private var made: [String: Made] = [:]
     private var visits: [String: OrgLightCard.Visit] = [:]
+    /// The cards that stand open among the rows of a group, for as long as he looks at it.
+    private var standing: Set<String> = []
     private var replies: [OrgLight.Reply] = []
     /// The cards of the list's open part, in this visit's order.
     private(set) var order: [String] = []
     /// The order the next draw keeps.
-    private var kept: [String] = []
+    private var kept: [String]?
 
     /// Card `t` as it is drawn now. Worked out again only when something it is made of changed.
-    func card(_ t: OrgThread, reads: OrgThreadReads, sent: [OrgThreadSent], stay: OrgLightCard.Stay, canReply: Bool, drafts: String,
-              byReply: Bool, drawn: OrgDrawnOpen) -> OrgLightCard {
+    func card(_ t: OrgThread, reads: OrgThreadReads, sent: [OrgThreadSent], stay: OrgLightCard.Stay, approvals: [OrgLightCard.Approval], canReply: Bool,
+              drafts: String, byReply: Bool, drawn: OrgDrawnOpen) -> OrgLightCard {
         let m = made[t.id] ?? Made()
         made[t.id] = m
         let boxes = m.boxes.boxes(.init(thread: t, shared: reads.shared, now: reads.now, decision: reads.waitsOnHim, bodyless: reads.bodyless, byReply: byReply, sent: sent)) {
-            reads.boxes(byReply: byReply, sent: sent)
+            reads.boxes(byReply: byReply, sent: sent, aside: true)
         }
         if !drawn.has(t.id), let boxes {
             // Words he left on a reply keep it, and so its card, whole.
             let holds = (boxes.open + boxes.earlier).map(\.key).filter { OrgLight.hasWords(OrgThreadFollowUpDraft.boxKey(card: drafts, box: $0)) }
             if !holds.isEmpty { visits[t.id, default: .init()].drafts.formUnion(holds) }
         }
-        var x = OrgLightCard.Input(thread: t, boxes: boxes, canReply: canReply, now: reads.now, visit: visits[t.id] ?? .init(), stay: stay)
+        var x = OrgLightCard.Input(thread: t, boxes: boxes, canReply: canReply, now: reads.now, sent: sent, approvals: approvals, visit: visit(t.id), stay: stay)
         x.cardAck = reads.cardAckDrawn(boxes, entries: boxes == nil ? reads.entries() : nil) != nil
         if let boxes {
             let open = ([boxes.decision].compactMap { $0 } + boxes.open).map(\.key) + x.visit.drafts
@@ -91,11 +99,22 @@ final class OrgLightPage {
         return m.card
     }
 
-    /// The cards of the list's open part as this draw has them.
-    func draws(_ cards: [(OrgThread, OrgLightCard)], keeps: Bool) {
-        let now = cards.flatMap { $1.replies(of: $0) }
+    /// What the page remembers of card `id` in this look at it.
+    func visit(_ id: String) -> OrgLightCard.Visit {
+        if let v = visits[id] { return v }
+        let v = OrgLightCard.Visit()
+        visits[id] = v
+        return v
+    }
+
+    /// The cards of the list's open part as this draw has them. `keeps`: the server's own, whose order stands.
+    /// `rows`: those that stand open in the groups below.
+    func draws(_ lead: [(OrgThread, OrgLightCard)], rows: [(OrgThread, OrgLightCard)], keeps: Bool) {
+        let cards = lead + rows, now = cards.flatMap { $1.replies(of: $0) }
         order = cards.map(\.0.id)
-        kept = keeps ? order : []
+        // The server's first read takes the place of the phone's own copy, which he may have begun to read.
+        if keeps, kept == nil, isOpen { stood = left }
+        kept = keeps ? lead.map(\.0.id) : nil
         guard now != replies else { return }
         replies = now
         settleSoon()
@@ -104,21 +123,24 @@ final class OrgLightPage {
     /// The visit's own order of the cards: new ones after those he has in front of him.
     func ordered(_ cards: [OrgThread]) -> [OrgThread] {
         let by = Dictionary(cards.map { ($0.id, $0) }) { a, _ in a }
-        return OrgLight.order(cards.map(\.id), kept: kept).compactMap { by[$0] }
+        return OrgLight.order(cards.map(\.id), kept: kept ?? []).compactMap { by[$0] }
+    }
+    /// Card `id` of a group stands open where it is, never as a row alone: `now` it has something of his (words not sent, an
+    /// approval, a write that was refused).
+    func stands(_ id: String, now: Bool) -> Bool {
+        if now { standing.insert(id) }
+        return standing.contains(id)
     }
     /// He put these away: what was handled folds.
     func putAway(_ ids: Set<String>) { for id in ids { visits[id] = nil }; look.turn += 1 }
-
-    /// His words on reply `box`, gone as the message `sent` (nil: they were not sent, and it is his again).
-    func said(_ words: String?, as sent: String?, card: String, box: String) {
-        visits[card, default: .init()].said[box] = words
-        visits[card]?.sent[box] = sent
-        look.turn += 1
-    }
-    /// The choice he took on an older question, gone as the message `sent`.
-    func picked(_ label: String?, as sent: String?, card: String, box: String) {
-        visits[card, default: .init()].picked[box] = label
-        visits[card]?.sent[box] = sent
+    /// He came back to the page: a new look at it. Those of `ids` keep what they show.
+    func startOver(keeping ids: Set<String>) {
+        visits = visits.filter { ids.contains($0.key) }
+        standing = []
+        kept = nil
+        his = false
+        isOpen = false
+        stood = nil
         look.turn += 1
     }
 
@@ -127,6 +149,15 @@ final class OrgLightPage {
     func row(_ box: String, on id: String) -> OrgLightCard.Row? {
         made[id].flatMap { m in (m.card.rows + m.card.past.flatMap(\.rows)).first { $0.box.key == box } }
     }
+
+    // MARK: - The writing sheet
+
+    /// The sheet of `w` goes. One he opened since stays.
+    func closes(_ w: OrgLightWriting) { if look.writing?.id == w.id { look.writing = nil } }
+    /// The words of `w` are on their way.
+    func sends(_ w: OrgLightWriting) { look.unsent.remove(w.draftKey) }
+    /// They did not go. Where he closed their sheet meanwhile, the key they are kept under says it.
+    func refused(_ w: OrgLightWriting) { if look.writing?.id != w.id { look.unsent.insert(w.draftKey) } }
 
     // MARK: - Frames
 
@@ -208,9 +239,14 @@ final class OrgLightPage {
     // MARK: - Where he goes
 
     enum End { case start, keys }
-    private var ride: Task<Void, Never>?
     /// He scrolled or pressed since the page opened: it never opens again under him.
     private(set) var his = false
+    /// It stands where it opened.
+    private var isOpen = false
+    /// Where he was in the phone's own copy as the first read took its place.
+    private var stood: OrgLight.Left?
+    /// It goes to a card someone asked for (a push): that is where it opens.
+    func brought() { his = true }
 
     /// What he pressed on: he is at it till he scrolls on.
     func pressed(_ id: String) {
@@ -223,9 +259,6 @@ final class OrgLightPage {
     /// He scrolls himself: the page goes nowhere on its own any more.
     func touched() {
         his = true
-        ride?.cancel()
-        ride = nil
-        going = nil
         if look.listOpen { look.listOpen = false }
     }
 
@@ -241,55 +274,61 @@ final class OrgLightPage {
     /// Takes him to reply `id`: its start under the heading, or its keys above the floating key's edge. From far it starts a
     /// little short of it, so he sees it come.
     func go(to id: String, _ to: End = .start) {
-        guard let window, let feed, let v = view, let scroll = window.scroll else { return }
-        ride?.cancel()
+        guard let window, let feed, view != nil, window.scroll != nil else { return }
         his = true
+        visit.ride.start(cut: { [weak self] in
+            self?.going = nil
+            self?.settleSoon()
+        }) { [weak self, visit] in
+            if await self?.ride(to: id, to, visit, window, feed) == true { self?.arrived(id) }
+        }
         going = id
         held = nil
         if look.arrived != nil { look.arrived = nil }
         window.keep(String(id.prefix { $0 != "\n" }))
         settleSoon()
-        let still = UIAccessibility.isReduceMotionEnabled, visit = visit
-        ride = Task { @MainActor [weak self] in
-            var top = v.head + OrgLight.View.gap
-            if to == .keys, let f = self?.frame(id) { top = v.free - v.top - OrgLight.View.gap - (f.bottom - f.top) }
-            guard let self, let place = self.place(id, top: top) else { return }
-            if !still {
-                let screen = v.free - v.top
-                let y = scroll.contentOffset.y + scroll.adjustedContentInset.top
-                if let f = window.at(place), abs(f - y) > screen, let near = self.place(id, top: top + (f > y ? 0.6 : -0.6) * screen) {
-                    await visit.comeBack(to: near, window, feed, rests: 1) {}
-                }
-                guard !Task.isCancelled else { return }
-                if let f = window.at(place), abs(f - (scroll.contentOffset.y + scroll.adjustedContentInset.top)) > 1 {
-                    feed.pageScrolls(0.5)
-                    let y = window.offset(f)
-                    scroll.setContentOffset(CGPoint(x: 0, y: y), animated: true)
-                    let start = Date()
-                    while !Task.isCancelled, abs(scroll.contentOffset.y - y) > 0.5, Date().timeIntervalSince(start) < 0.5 { try? await Task.sleep(for: .milliseconds(16)) }
-                }
+    }
+
+    /// False: another took over, or there is no such reply.
+    private func ride(to id: String, _ to: End, _ visit: OrgListVisit, _ window: OrgCardWindow, _ feed: OrgThreadFeedHold) async -> Bool {
+        guard let v = view, let scroll = window.scroll else { return false }
+        var top = v.head + OrgLight.View.gap
+        if to == .keys, let f = frame(id) { top = v.free - v.top - OrgLight.View.gap - (f.bottom - f.top) }
+        guard let place = place(id, top: top) else { return false }
+        if !UIAccessibility.isReduceMotionEnabled {
+            let screen = v.free - v.top, y = scroll.contentOffset.y + scroll.adjustedContentInset.top
+            if let f = window.at(place), abs(f - y) > screen, let near = self.place(id, top: top + (f > y ? 0.6 : -0.6) * screen) {
+                await visit.comeBack(to: near, window, feed, rests: 1) {}
             }
-            guard !Task.isCancelled else { return }
-            await visit.comeBack(to: place, window, feed) {}
-            guard !Task.isCancelled else { return }
-            self.arrived(id)
+            guard !Task.isCancelled else { return false }
+            if let f = window.at(place), abs(f - (scroll.contentOffset.y + scroll.adjustedContentInset.top)) > 1 {
+                feed.pageScrolls(0.5)
+                let y = window.offset(f), start = Date()
+                scroll.setContentOffset(CGPoint(x: 0, y: y), animated: true)
+                while !Task.isCancelled, abs(scroll.contentOffset.y - y) > 0.5, Date().timeIntervalSince(start) < 0.5 { try? await Task.sleep(for: .milliseconds(16)) }
+            }
         }
+        guard !Task.isCancelled else { return false }
+        await visit.comeBack(to: place, window, feed) {}
+        return !Task.isCancelled
     }
 
     private func arrived(_ id: String) {
         going = nil
-        ride = nil
         if let v = view { held = .init(id: id, at: v.top) }
         look.arrived = id
         settleSoon()
     }
 
-    /// Where the page opens, over the replies of its first draw; nil: at its top.
+    /// Where the page opens, over the replies of its first draw; nil: at its top. `left`: where he left it the last time.
     func opening(_ left: OrgLight.Left?) -> (id: String, place: OrgListPlace)? {
+        let left = isOpen ? stood : left
         guard case .reply(let id, let y) = OrgLight.opening(replies, left: left), let place = place(id, top: y ?? headHeight + OrgLight.View.gap) else { return nil }
         return (id, place)
     }
+    /// Nil: its own top.
     func opened(at id: String?) {
+        isOpen = true
         if let id, let v = view { held = .init(id: id, at: v.top) }
         settleSoon()
     }

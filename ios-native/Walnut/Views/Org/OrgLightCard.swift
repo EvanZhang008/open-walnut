@@ -90,15 +90,24 @@ struct OrgLightCard: Equatable {
     var past: [Past] = []
     /// The card's own Acknowledge, for words no reply of it can read by itself.
     var ack: State? = nil
+    /// The approvals its work waits on, over its replies.
+    var approvals: [Approval] = []
     /// The boxes it was made of, for what the card's older parts ask of them.
     var boxes: OrgThreadBoxes.Boxes? = nil
 
     /// The card's own Acknowledge among the replies of the page.
     static let ackKey = "\nack"
 
-    var waits: Bool { ack?.waits == true || rows.contains { $0.state.waits } }
+    struct Approval: Equatable, Identifiable {
+        let id: String
+        let name: String
+        /// Its row among the replies of the page.
+        var key: String { "\napproval\n\(id)" }
+    }
+
+    var waits: Bool { ack?.waits == true || !approvals.isEmpty || rows.contains { $0.state.waits } }
     /// The Requests it shows: with one alone, "Reply to thread" is in the card's three dots, else at its foot.
-    var requests: Int { rows.filter { $0.state != .words }.count + past.count }
+    var requests: Int { Set((rows.filter { $0.state != .words } + past.flatMap(\.rows)).map { $0.request.map(String.init) ?? $0.id }).count }
     /// Something he handled stands on it still.
     var handled: Bool { ack?.ended != nil || rows.contains { $0.state.ended?.snoozed == false } }
 
@@ -112,6 +121,9 @@ struct OrgLightCard: Equatable {
         /// Something takes his words.
         var canReply = true
         let now: Date
+        /// What he sent to it from here (`OrgThreadsStore.sent(on:)`).
+        var sent: [OrgThreadSent] = []
+        var approvals: [Approval] = []
         var place = OrgDrawnOpen.Boxes(lines: [], shown: [])
         var visit = Visit()
         var stay = Stay()
@@ -135,12 +147,8 @@ struct OrgLightCard: Equatable {
     struct Visit: Equatable {
         /// The questions it drew: one he answered keeps its choices where they stood.
         var asked: [String: Decision] = [:]
-        /// What he wrote on each from here.
-        var said: [String: String] = [:]
-        /// The message each of those, and each choice, went as: it stands on its reply, never as a row of its own too.
-        var sent: [String: String] = [:]
-        /// The choice he took on an older question.
-        var picked: [String: String] = [:]
+        /// This look at the page: what he did in it stands till he comes back.
+        var id = UUID()
         /// Replies that hold words of his he has not sent.
         var drafts: Set<String> = []
     }
@@ -155,22 +163,17 @@ struct OrgLightCard: Equatable {
     }
 
     static func of(_ x: Input) -> OrgLightCard {
-        guard let boxes = x.boxes else { return OrgLightCard(ack: ack(x)) }
+        guard let boxes = x.boxes else { return OrgLightCard(ack: ack(x), approvals: x.approvals) }
         let behind = Set(boxes.earlier.map(\.key))
         let all = OrgBoxRow.byTime(boxes.open + [boxes.decision].compactMap { $0 }.filter { $0.at.isEmpty },
                                    earlier: boxes.earlier + [boxes.decision].compactMap { $0 }.filter { !$0.at.isEmpty })
-        let sent = Set(x.visit.sent.values.map(OrgThreadEntries.flat)), t = x.thread
+        let t = x.thread
         func folds(_ b: OrgThreadBoxes.Box) -> Bool {
             guard b.kind != .decision, older(b, x) == nil, !x.visit.drafts.contains(b.key) else { return false }
             if behind.contains(b.key) { return !x.place.shown.contains(b.key) || x.place.lines.contains(b.key) }
             return x.place.lines.contains(b.key) && status(b, x) == .acknowledged
         }
-        /// His words that stand on the reply he wrote them on.
-        func stands(_ b: OrgThreadBoxes.Box) -> Bool {
-            b.kind == .waiting && b.drawn.messages.allSatisfy { $0.re != "description" && sent.contains(OrgThreadEntries.flat($0.text)) }
-        }
-        let shown = all.filter { !$0.onlyPicked && !stands($0) }
-        let whole = shown.filter { !folds($0) }, folded = shown.filter(folds)
+        let whole = apart(all.filter { !$0.onlyPicked && !folds($0) }, x), folded = all.filter { !$0.onlyPicked && folds($0) }
         let requests = t.requests?.list ?? []
         let places = OrgThreadHeadings.places(card: t.title, line: nil, whole.map(\.drawn), in: requests)
         var at: [String: Int] = [:]
@@ -182,7 +185,7 @@ struct OrgLightCard: Equatable {
             return Row(box: drawn, state: state(b, x), decision: decision(b, x), titled: titled, later: place?.later ?? [:],
                        name: request == nil && titled.title == nil ? OrgKeysBelow.firstWords(words, 14) : words, request: request)
         }
-        var out = OrgLightCard(boxes: boxes)
+        var out = OrgLightCard(approvals: x.approvals, boxes: boxes)
         out.rows = whole.map { row($0, place: places[$0.key]) }
         for r in folded.map({ row($0, place: nil) }) {
             // His line that waits for nothing ("ok, thanks") goes with what it was said under.
@@ -192,6 +195,36 @@ struct OrgLightCard: Equatable {
         }
         out.ack = ack(x)
         return out
+    }
+
+    /// `all` without the messages of his that stand on the reply he wrote them on, which says them itself. One the server
+    /// holds for his Mac stands by itself till that reply says it.
+    private static func apart(_ all: [OrgThreadBoxes.Box], _ x: Input) -> [OrgThreadBoxes.Box] {
+        let told = Set(x.sent.filter { s in
+            guard let on = s.on, on.visit == x.visit.id, let b = all.first(where: { $0.kind != .waiting && $0.key == on.box && drawn($0, x.thread) == on.reply }) else { return false }
+            return !s.held || state(b, x).ended != nil
+        }.flatMap { [$0.row, $0.filed].compactMap { $0 } })
+        guard !told.isEmpty else { return all }
+        return all.compactMap { b in
+            guard b.kind == .waiting else { return b }
+            var b = b
+            b.messages.removeAll { told.contains($0.id) }
+            return b.messages.isEmpty ? nil : b
+        }
+    }
+
+    /// Which reply box `b` draws: a box can come to draw another. A question no reply holds is told by its words and its time.
+    static func drawn(_ b: OrgThreadBoxes.Box, _ t: OrgThread) -> String {
+        if b.named?.reply == nil, b.kind == .decision { return "\(t.ask ?? "")\n\(t.replyAt ?? "")" }
+        return "\(b.named?.re ?? "")\n\(b.named?.reply ?? "")"
+    }
+    /// What he does on `b`, for the record of its send.
+    static func on(_ b: OrgThreadBoxes.Box, of t: OrgThread, said: String? = nil, option: OrgThread.Option? = nil, visit: UUID) -> OrgThreadSent.On {
+        .init(box: b.key, reply: drawn(b, t), said: said, option: option, visit: visit)
+    }
+    private static func did(_ b: OrgThreadBoxes.Box, _ x: Input) -> OrgThreadSent.On? {
+        let reply = drawn(b, x.thread)
+        return x.sent.last { $0.on?.box == b.key && $0.on?.reply == reply }?.on
     }
 
     private static func ack(_ x: Input) -> State? {
@@ -214,7 +247,11 @@ struct OrgLightCard: Equatable {
 
     /// A question before the one the card waits on that still waits for its answer.
     private static func older(_ b: OrgThreadBoxes.Box, _ x: Input) -> Decision? {
-        guard b.kind != .decision, b.status == OrgKeysBelow.Status.decide.rawValue, x.canReply, x.thread.closed == nil else { return nil }
+        b.kind != .decision && b.status == OrgKeysBelow.Status.decide.rawValue ? question(b, x) : nil
+    }
+
+    private static func question(_ b: OrgThreadBoxes.Box, _ x: Input) -> Decision? {
+        guard x.canReply, x.thread.closed == nil else { return nil }
         let r = reply(b, x.thread)
         return Decision(options: (r?.options ?? []).map { OrgThread.Option(id: $0, label: $0) }, cards: false,
                         question: r?.ask ?? b.question ?? b.text.map { OrgKeysBelow.firstWords($0, 12) })
@@ -222,21 +259,28 @@ struct OrgLightCard: Equatable {
 
     private static func decision(_ b: OrgThreadBoxes.Box, _ x: Input) -> Decision? {
         if b.kind == .decision {
-            guard x.canReply else { return nil }
-            let all = x.thread.options ?? []
-            return Decision(options: all.filter { $0.recommended == true } + all.filter { $0.recommended != true }, question: x.thread.ask)
+            return x.canReply ? cards(x.thread) : nil
         }
-        return older(b, x) ?? x.visit.asked[b.key]
+        if let asked = older(b, x) ?? x.visit.asked[b.key] { return asked }
+        // One he put aside is a question still, with its choices as they stood.
+        guard b.status == OrgKeysBelow.Status.wait.rawValue, let r = reply(b, x.thread), r.kind == "ask" else { return nil }
+        return OrgThreadItems.isCards(r, x.thread) ? cards(x.thread) : question(b, x)
+    }
+
+    /// The question the card waits on, the choice it recommends first.
+    private static func cards(_ t: OrgThread) -> Decision {
+        let all = t.options ?? []
+        return Decision(options: all.filter { $0.recommended == true } + all.filter { $0.recommended != true }, question: t.ask)
     }
 
     private static func state(_ b: OrgThreadBoxes.Box, _ x: Input) -> State {
         if b.kind == .waiting { return .words }
-        let status = status(b, x), key = OrgAckStay.stayKey(b), said = x.visit.said[b.key]
+        let status = status(b, x), key = OrgAckStay.stayKey(b), did = did(b, x), said = did?.said
+        /// The choice he took, by itself where he took it here (two can read alike), else by its words.
+        func chosen(_ is: (OrgThread.Option) -> Bool) -> String? { did?.option?.id ?? decision(b, x)?.options.first(where: `is`)?.id }
         if b.kind == .decision, let word = x.stay.chose {
-            let options = decision(b, x)?.options ?? []
-            return .ended(Ended(word: word, said: said, chosen: options.first { OrgAckStay.choseWord($0.label) == word }?.id))
+            return .ended(Ended(word: word, said: said, chosen: word == OrgStatusWords.replied ? nil : chosen { OrgAckStay.choseWord($0.label) == word }))
         }
-        if let label = x.visit.picked[b.key] { return .ended(Ended(word: OrgAckStay.choseWord(label), chosen: label)) }
         if b.ack != nil, x.stay.boxes.contains(key) {
             let followed = x.stay.followed.contains(key)
             return .ended(Ended(word: followed ? OrgStatusWords.replied : OrgStatusWords.acknowledged, said: followed ? said : nil,
@@ -245,11 +289,14 @@ struct OrgLightCard: Equatable {
         if status == .wait, b.snoozedUntil != nil {
             return .ended(Ended(word: OrgStatusWords.snoozedUntil(b.snoozedUntil, now: x.now), undo: .snooze, snoozed: true))
         }
-        let asks = b.kind == .decision ? x.canReply && status == .decide : older(b, x) != nil
+        let asks = b.kind == .decision ? x.canReply : older(b, x) != nil
         if asks || (b.ack != nil && x.thread.closed == nil) {
             if x.stay.whole, let word = x.stay.snoozed { return .ended(Ended(word: word, undo: x.stay.undoCard ? .card : nil, snoozed: true)) }
-            // He wrote on it from here, and the server has not said it took them.
-            if asks { return said.map { .ended(Ended(word: OrgStatusWords.replied, said: $0)) } ?? .decides }
+            // He answered it from here, and the server has not said so.
+            if asks, let did, did.visit == x.visit.id {
+                return .ended(did.option.map { Ended(word: OrgAckStay.choseWord($0.label), chosen: $0.id) } ?? Ended(word: OrgStatusWords.replied, said: said))
+            }
+            if asks { return .decides }
             return b.ack.map(State.reads) ?? .plain
         }
         guard status == .acknowledged else { return .plain }
@@ -257,11 +304,20 @@ struct OrgLightCard: Equatable {
         switch b.did {
         case .chose(let label)?:
             let word = OrgAckStay.choseWord(label ?? "")
-            return .ended(Ended(word: word, chosen: x.visit.asked[b.key]?.options.first { $0.label == label }?.id))
+            return .ended(Ended(word: word, chosen: chosen { $0.label == label }))
         case .replied?:
             return .ended(Ended(word: OrgStatusWords.replied, said: said ?? x.thread.messages.first { $0.at == r?.acted?.at }?.text))
         case nil: return .ended(Ended(word: OrgStatusWords.acknowledged))
         }
+    }
+
+    /// The row the words of the writing sheet go to: the one he began them on, while it draws the same reply; a question that has
+    /// stood in another row since, by its words, never the question that took its place. Nil: they go to the thread.
+    func takes(_ w: OrgLightWriting, on t: OrgThread) -> Row? {
+        let all = rows + past.flatMap(\.rows)
+        if let r = all.first(where: { $0.box.key == w.box && Self.drawn($0.box, t) == w.reply }) { return r }
+        guard w.what == .answer, let asked = w.asked else { return nil }
+        return all.first { $0.state == .decides && $0.decision?.question == asked }
     }
 
     // MARK: - Told to the page
@@ -278,7 +334,7 @@ struct OrgLightCard: Equatable {
             }
             return out
         }
-        var out = rows.map { one($0, folded: false) }
+        var out = approvals.map { OrgLight.Reply(card: t.id, box: $0.key, name: $0.name, cardTitle: t.title, asks: .approve) } + rows.map { one($0, folded: false) }
         if let ack {
             var own = OrgLight.Reply(card: t.id, box: Self.ackKey, name: t.title, cardTitle: t.title)
             if let e = ack.ended { own.ended = e.word; own.undo = e.undo != nil } else { own.asks = .acknowledge }

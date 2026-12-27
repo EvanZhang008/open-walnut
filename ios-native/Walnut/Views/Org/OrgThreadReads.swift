@@ -48,8 +48,9 @@ struct OrgThreadReads {
         return b.isEmpty ? nil : b
     }
 
-    func boxes(byReply: Bool, sent: [OrgThreadSent]) -> OrgThreadBoxes.Boxes? {
-        let b = OrgThreadBoxes.of(thread, shared: shared, decision: waitsOnHim, now: now, bodyless: bodyless, byReply: byReply, sent: sent)
+    /// `aside`: a question he put aside alone stands as itself (`OrgThreadItems.boxes`).
+    func boxes(byReply: Bool, sent: [OrgThreadSent], aside: Bool = false) -> OrgThreadBoxes.Boxes? {
+        let b = OrgThreadBoxes.of(thread, shared: shared, decision: waitsOnHim, now: now, bodyless: bodyless, byReply: byReply, sent: sent, aside: aside)
         return b.isEmpty ? nil : b
     }
 

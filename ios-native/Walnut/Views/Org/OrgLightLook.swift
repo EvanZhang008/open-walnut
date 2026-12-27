@@ -7,6 +7,8 @@ enum OrgLightLook {
     /// Words on the handled ground and under a title: 4.5:1 on both.
     static let quiet = Theme.secondaryOnCard
     static let edge: CGFloat = 1.5
+    /// How tall a key is at the usual text size.
+    static let key: CGFloat = 36
 
     /// The page's own ground, the card's and a reply's.
     static let page = Color(uiColor: .systemGroupedBackground)
@@ -63,7 +65,7 @@ struct OrgLightKeyStyle: ButtonStyle { // ui-standard-ok: the page's approved ke
     enum Look { case outlined, filled, quiet, tinted }
     let look: Look
     @Environment(\.isEnabled) private var enabled
-    @ScaledMetric(relativeTo: .callout) private var height: CGFloat = 36
+    @ScaledMetric(relativeTo: .callout) private var height: CGFloat = OrgLightLook.key
 
     func makeBody(configuration: Configuration) -> some View {
         let plain = look == .quiet || look == .tinted

@@ -10,6 +10,8 @@ enum OrgLightAct {
     /// The writing sheet: on a reply, or (nil) to the thread.
     case write(OrgLightCard.Row?)
     case snooze(OrgLightCard.Row, Date)
+    /// What the card's three dots do to the thread. They stay live on a card he handled.
+    case edit(OrgThreadEdit)
     /// Folds what he handled now.
     case clear
 }
@@ -28,10 +30,18 @@ extension OrgThreadCard {
                 lightTasks
             }
             .padding(.horizontal, 3.5)
-            OrgThreadApprovals(thread: t, mine: approvals)
+            ForEach(c.approvals) { a in
+                OrgLightPlace(thread: t.id, box: a.key, shows: a) {
+                    OrgThreadApprovals(thread: t, mine: approvals.filter { $0.id == a.id }, keysOf: OrgLight.id(t.id, a.key))
+                }
+            }
             OrgLightRows(thread: t, card: c, name: name, now: now, busy: busy, canReply: canFollowUp, live: live, taskOf: handedTask, acts: lightActs,
                          merges: mergesDrawn.map { .init(lines: $0, undone: undoneChanges, busy: busy, onUndo: onUndoChange) })
-            if let ack = c.ack { OrgLightCardAck(card: t.id, state: ack, busy: busy) { onLight(.ackCard) } onUndo: { onLight(.undo(box: OrgLightCard.ackKey, $0)) } }
+            if let ack = c.ack {
+                OrgLightPlace(thread: t.id, box: OrgLightCard.ackKey, shows: ack) {
+                    OrgLightCardAck(id: OrgLight.id(t.id, OrgLightCard.ackKey), state: ack, busy: busy) { onLight(.ackCard) } onUndo: { onLight(.undo(box: OrgLightCard.ackKey, $0)) }
+                }
+            }
             if refused {
                 Label(refusedWords, systemImage: "exclamationmark.circle").font(.footnote).foregroundStyle(Theme.needsText)
                     .accessibilityIdentifier("org.thread.refused")
@@ -57,6 +67,7 @@ extension OrgThreadCard {
         .overlay(alignment: .topLeading) { if highlighted { DebugRevealMarker(threadId: t.id, visible: true, outlineOf: highlightFocus) } }
         #endif
         .modifier(OrgLightCardMark(id: t.id))
+        .modifier(OrgLightRehome(card: t.id, open: decisionLock, go: rehomeAnswer))
         .modifier(OrgWholeWords(thread: t, wants: c.boxes.map { $0.clippedBesideUpdate || c.rows.contains { $0.box.cut } || (c.boxes?.anyCut == true && his.isOpen(c.past.flatMap(\.keys))) } ?? false,
                                 onWhole: onWhole))
         .accessibilityElement(children: .contain)
@@ -65,7 +76,7 @@ extension OrgThreadCard {
 
     func lightMenu(_ c: OrgLightCard) -> OrgLightMenu {
         OrgLightMenu(thread: t, snoozed: snoozed, watched: watched, now: now, writes: canFollowUp && !closed && c.requests < 2 ? followUpKey : nil,
-                     clears: c.handled, onEdit: onEdit, onWrite: { onLight(.write(nil)) }, onClear: { onLight(.clear) })
+                     clears: c.handled, onEdit: { onLight(.edit($0)) }, onWrite: { onLight(.write(nil)) }, onClear: { onLight(.clear) })
     }
 
     private var lightActs: OrgLightActs {
@@ -260,7 +271,7 @@ struct OrgLightRows: View {
                     OrgWindowed(window: window, key: "\(windowKey)\n\(b.key)", thread: thread.id, shows: r.row, held: r.live != nil,
                                 identifier: "org.thread.box.\(b.kind.rawValue)", card: windowKey) {
                         if r.row.state == .words, r.live == nil {
-                            OrgLightWaiting(row: r.row, now: now)
+                            OrgLightWaiting(row: r.row, now: now, canReply: canReply, acts: acts)
                         } else {
                             OrgLightBox(thread: thread, row: r.row, now: now, busy: busy, canReply: canReply,
                                         canSnooze: ServerClientSettings.shared.isOn(OrgThreadDescriptionRow.experimentID),
@@ -278,7 +289,27 @@ struct OrgLightRows: View {
 private struct OrgLightWaiting: View {
     let row: OrgLightCard.Row
     let now: Date
+    let canReply: Bool
+    let acts: OrgLightActs
     @OrgOpened private var his
+
+    /// What he can do on them: go on writing, and see them in the chat.
+    @ViewBuilder
+    private var tools: some View {
+        // One on its way, or held for his Mac, is no message of the thread yet.
+        let filed = row.box.sending == nil, chat = filed ? acts.chat : nil
+        if filed, canReply { OrgLightReplyKey(draft: acts.draft(row), onlyDraft: true) { acts.write(row) } }
+        if (filed && canReply) || chat != nil {
+            Menu {
+                if filed, canReply { Button("Reply", systemImage: "arrowshape.turn.up.left") { acts.write(row) }.accessibilityIdentifier("org.thread.box.reply") }
+                if let chat { Button("Show in chat", systemImage: "text.bubble") { chat(row) }.accessibilityIdentifier("org.thread.box.chat") }
+            } label: { OrgLightDots() }
+            .walnutMenuTouch()
+            .accessibilityLabel("More for this message")
+            .accessibilityIdentifier("org.thread.box.more")
+        }
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             if let title = row.titled.title { Text(MarkdownParser.inline(title)).font(.headline).handlingFilePathLinks().accessibilityIdentifier("org.thread.box.asks") }
@@ -288,9 +319,14 @@ private struct OrgLightWaiting: View {
                     OrgLightHisWords(message: m, time: orgBoxClock(m.at, now: now), open: his.isOpen([key])) { his.set([key], open: !his.isOpen([key])) }
                 }
             }
-            if let word = row.box.sending?.word ?? (OrgKeysBelow.owed(in: [row.box]) ? OrgKeysBelow.noReplyWords : nil) {
-                Text(word).font(.subheadline).foregroundStyle(OrgLightLook.quiet).accessibilityIdentifier("org.thread.box.waits")
+            HStack(spacing: 6) {
+                if let word = row.box.sending?.word ?? (OrgKeysBelow.owed(in: [row.box]) ? OrgKeysBelow.noReplyWords : nil) {
+                    Text(word).font(.subheadline).foregroundStyle(OrgLightLook.quiet).accessibilityIdentifier("org.thread.box.waits")
+                }
+                Spacer(minLength: 0)
+                tools
             }
+            .modifier(OrgLightKeyRoom())
         }
         .padding(.horizontal, 11)
         .padding(.vertical, 6)
@@ -302,12 +338,11 @@ private struct OrgLightWaiting: View {
 
 /// The card's own Acknowledge, where no reply on it can be read by itself.
 private struct OrgLightCardAck: View {
-    let card: String
+    let id: String
     let state: OrgLightCard.State
     let busy: Bool
     let onAck: () -> Void
     let onUndo: (OrgLightCard.Undo) -> Void
-    private var id: String { OrgLight.id(card, OrgLightCard.ackKey) }
 
     var body: some View {
         let ended = state.ended
@@ -327,7 +362,6 @@ private struct OrgLightCardAck: View {
         .modifier(OrgLightInk(on: ended != nil))
         .background { if ended != nil { OrgLightStripes() } else { OrgLightLook.reply } }
         .clipShape(OrgLightLook.box)
-        .modifier(OrgLightMark(id: id, part: .box))
         .modifier(OrgLightMark(id: id, part: .keys))
     }
 }
@@ -359,7 +393,7 @@ private struct OrgLightPast: View {
                     if his.isOpen(p.keys) {
                         ForEach(p.rows) { r in
                             Group {
-                                if r.state == .words { OrgLightWaiting(row: r, now: now) } else {
+                                if r.state == .words { OrgLightWaiting(row: r, now: now, canReply: canReply, acts: acts) } else {
                                     OrgLightBox(thread: thread, row: r, now: now, busy: busy, canReply: canReply, canSnooze: false, taskOf: taskOf, acts: acts)
                                 }
                             }
@@ -404,13 +438,42 @@ private struct OrgLightPast: View {
 private struct OrgLightThreadReply: View {
     let draft: String
     let action: () -> Void
+    @Environment(\.orgLightPage) private var page
     var body: some View {
         let holds = OrgLight.hasWords(draft)
         Button(action: action) {
-            Text(holds ? "Draft to thread\u{2026}" : "Reply to thread\u{2026}").font(.subheadline).foregroundStyle(Theme.tint).frame(minHeight: 36).walnutTouchTarget()
+            Text(holds ? "\(OrgLight.draftWord(notSent: page?.look.unsent.contains(draft) == true)) to thread\u{2026}" : "Reply to thread\u{2026}").font(.subheadline).foregroundStyle(Theme.tint).frame(minHeight: 36).walnutTouchTarget()
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("org.thread.reply")
+    }
+}
+
+/// One of a card's places he can be taken to besides its replies (an approval, the card's own Acknowledge), found as they are.
+private struct OrgLightPlace<Shows: Equatable, Content: View>: View {
+    let thread: String
+    let box: String
+    let shows: Shows
+    @ViewBuilder let content: () -> Content
+    @Environment(\.orgCardWindow) private var window
+    @Environment(\.orgCardWindowKey) private var windowKey
+    var body: some View {
+        OrgWindowed(window: window, key: "\(windowKey)\n\(box)", thread: thread, shows: shows, held: true, identifier: "org.thread.place", card: windowKey) {
+            content().modifier(OrgLightMark(id: OrgLight.id(thread, box), part: .box))
+        }
+    }
+}
+
+/// Words he began for a question that is over go to the thread's own draft, where he finds them: never while they are in the
+/// writing sheet.
+private struct OrgLightRehome: ViewModifier {
+    let card: String
+    let open: String?
+    let go: () -> Void
+    @Environment(\.orgLightPage) private var page
+    func body(content: Content) -> some View {
+        let writes = page?.look.writing?.card == card
+        content.onChange(of: [open ?? "", writes ? "writes" : ""], initial: true) { if !writes { go() } }
     }
 }
 

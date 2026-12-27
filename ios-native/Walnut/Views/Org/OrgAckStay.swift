@@ -402,6 +402,20 @@ enum OrgAckStay {
             if stays.isEmpty { presses = [:] }
         }
 
+        /// His Snooze of one reply (`until` nil: taken back), on a card held as it stood at an earlier press of his.
+        mutating func puts(_ id: String, reply: String, until: String?, now: String) {
+            guard var s = stays[id] else { return }
+            s.row = OrgThreadItems.snoozing(s.row, id: reply, until: until, now: now)
+            if let z = s.snoozed {
+                s.snoozed = Snoozed(word: z.word, was: z.was, before: z.before.map { b in
+                    var b = b
+                    b.row = OrgThreadItems.snoozing(b.row, id: reply, until: until, now: now)
+                    return b
+                })
+            }
+            stays[id] = s
+        }
+
         /// The timer ran out: these leave (the list draws them as it holds them).
         mutating func release(_ ids: Set<String>) {
             for id in ids { stays[id] = nil }

@@ -59,6 +59,8 @@ struct OrgLightBar: View {
 /// What lies over the list between the bar and the page's end: the pinned heading, the floating key, and the list of what waits.
 struct OrgLightOver<Head: View>: View {
     let page: OrgLightPage
+    /// The page's first card: its heading is measured unseen before any is pinned, so the first reply he is taken to stands clear of it.
+    let first: String?
     let onUndo: (String) -> Void
     @ViewBuilder let head: (String) -> Head
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -67,7 +69,7 @@ struct OrgLightOver<Head: View>: View {
         let look = page.look
         ZStack(alignment: .top) {
             VStack(spacing: 0) {
-                if let id = look.pinned {
+                if let id = look.pinned ?? first {
                     head(id)
                         .padding(.horizontal, 14)
                         .frame(maxWidth: .infinity, minHeight: 43)
@@ -75,9 +77,12 @@ struct OrgLightOver<Head: View>: View {
                         .padding(.horizontal, 15.5)
                         .background(OrgLightLook.page)
                         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { page.measured(head: $0) }
+                        .opacity(look.pinned == nil ? 0 : 1)
+                        .allowsHitTesting(look.pinned != nil)
+                        .accessibilityHidden(look.pinned == nil)
                 }
                 Spacer(minLength: 0)
-                OrgLightStrip(page: page, onUndo: onUndo)
+                OrgLightFloatingKey(page: page, onUndo: onUndo)
             }
             .accessibilityHidden(look.listOpen || look.writing != nil)
             if look.writing != nil { Color.black.opacity(0.17).ignoresSafeArea(edges: .bottom).allowsHitTesting(false) }
@@ -177,7 +182,7 @@ private struct OrgLightList: View {
 }
 
 /// The one floating key, at the bottom right: down to the keys of the reply he is at, or on to the next one.
-private struct OrgLightStrip: View {
+private struct OrgLightFloatingKey: View {
     let page: OrgLightPage
     let onUndo: (String) -> Void
 

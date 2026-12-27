@@ -17,6 +17,20 @@ struct OrgThreadSent: Equatable {
     var takenAt: Date? = nil
     /// The thread's own message it is now.
     var filed: String? = nil
+    /// The reply it answers, on a card that says there what he did (`OrgLightCard`); nil: a message of its own.
+    var on: On? = nil
+
+    /// What he did on one reply: his words, or the choice he took.
+    struct On: Equatable {
+        /// The box it stands in, and which reply that box drew then: a box can come to draw another.
+        let box: String
+        let reply: String
+        /// His words as that reply says them.
+        var said: String? = nil
+        var option: OrgThread.Option? = nil
+        /// The look at the page he did it in (`OrgLightCard.Visit.id`): the next one goes by what the server says.
+        var visit: UUID? = nil
+    }
 
     /// How far it got.
     enum Stage: Int {
@@ -36,7 +50,7 @@ struct OrgThreadSent: Equatable {
     init(held message: OrgThreadMessage, key: String) { row = message.id; self.message = message; self.key = key; held = true }
 
     /// `text` as a message of `t`, the newest there. `ref`: what he wrote it on.
-    init(_ text: String, on t: OrgThread?, ref: OrgThreadBoxes.Ref?, now: Date) {
+    init(_ text: String, on t: OrgThread?, ref: OrgThreadBoxes.Ref?, says: On? = nil, now: Date) {
         // Never before what he answers, whatever the phone's clock says.
         let at = ([OrgThreadModel.stamp(now)] + (t.map { [OrgAckStay.changedAt($0)] + $0.messages.map(\.at) } ?? [])).max()!
         var m = OrgThreadMessage(id: "sending-\(UUID().uuidString)", at: at, text: text, via: "follow-up")
@@ -47,6 +61,7 @@ struct OrgThreadSent: Equatable {
         }
         row = m.id
         message = m
+        on = says
     }
 
     /// The agent's message `ref` names, by its id.
@@ -97,6 +112,7 @@ struct OrgThreadSent: Equatable {
         var all = all
         if let old = all.firstIndex(where: { $0.key == key && $0.row != row }) {
             all[old].held = false
+            if let on = all.first(where: { $0.row == row })?.on { all[old].on = on }
             let kept = all[old].row
             all.removeAll { $0.row == row }
             return (kept, all)
@@ -106,7 +122,7 @@ struct OrgThreadSent: Equatable {
     }
 
     /// Those of `all` that stand on the card as it is drawn (`drawn`): its own message (`filed`), or a row of
-    /// its own (`filed` nil). `live`: the thread as last read. One filed once and gone from there since (moved
+    /// its own (`filed` nil); one that a reply of the card says (`on`) stands with it. `live`: the thread as last read. One filed once and gone from there since (moved
     /// to another card) stands no more. Pure.
     static func standing(_ all: [OrgThreadSent], on drawn: OrgThread, live: OrgThread?) -> [OrgThreadSent] {
         all.compactMap { s in
@@ -114,6 +130,7 @@ struct OrgThreadSent: Equatable {
             let was = s.filed
             s.filed = s.filedAs(drawn)
             if s.filed != nil { return s }
+            if s.on != nil { return s }
             return s.message != nil && (was == nil || live?.messages.contains { $0.id == was } == true) ? s : nil
         }
     }

@@ -36,14 +36,27 @@ final class OrgLightCardTests: XCTestCase {
         ])
     }
 
-    private func input(_ t: OrgThread, first: Bool = false, _ change: (inout OrgLightCard.Input) -> Void = { _ in }) -> OrgLightCard.Input {
-        let boxes = OrgThreadBoxes.of(t, shared: [], decision: t.state == "needs", now: Self.now, byReply: true)
-        var x = OrgLightCard.Input(thread: t, boxes: boxes, now: Self.now)
+    private func input(_ t: OrgThread, first: Bool = false, sent: [OrgThreadSent] = [], _ change: (inout OrgLightCard.Input) -> Void = { _ in }) -> OrgLightCard.Input {
+        let boxes = OrgThreadBoxes.of(t, shared: [], decision: t.state == "needs", now: Self.now, byReply: true, sent: sent, aside: true)
+        var x = OrgLightCard.Input(thread: t, boxes: boxes, now: Self.now, sent: sent, visit: look)
         change(&x)
         let quiet = OrgLightCard.quiet(x)
         // As `OrgDrawnOpen.draw` has it: drawn first now, or drawn whole from before.
         x.place = .init(lines: first ? quiet : [], shown: Set(((boxes.decision.map { [$0] } ?? []) + boxes.open).map(\.key)))
         return x
+    }
+
+    /// His look at the page.
+    private let look = OrgLightCard.Visit()
+
+    /// What he sent from here on the reply in `box` of `t`; `filed`: the message of the thread it is by now.
+    private func sent(_ text: String, on t: OrgThread, _ box: String, said: String? = nil, option: OrgThread.Option? = nil, filed: String? = nil) throws -> OrgThreadSent {
+        let rows = OrgLightCard.of(input(t)).rows
+        let row = try XCTUnwrap(rows.first { $0.box.key == box })
+        var s = OrgThreadSent(text, on: t, ref: nil, says: OrgLightCard.on(row.box, of: t, said: said, option: option, visit: look.id), now: Self.now)
+        s.filed = filed
+        if filed != nil { s.message = nil }
+        return s
     }
 
     func testEachReplyToReadStandsWholeUnderItsTitleWithItsOwnKeys() throws {
@@ -85,13 +98,14 @@ final class OrgLightCardTests: XCTestCase {
 
     func testHisReplySaysWhatHeWroteAndHisWordsAreNoRowOfTheirOwn() throws {
         var t = try two()
+        let way = try sent("Start on Monday.", on: t, "tm-1", said: "Start on Monday."), filed = try sent("Start on Monday.", on: t, "tm-1", said: "Start on Monday.", filed: "tm-3")
         t.messages.append(OrgThreadMessage(id: "tm-3", at: "2026-12-23T09:40:00.000Z", text: "Start on Monday.", via: "follow-up", re: "tm-1", inBox: true))
-        let c = OrgLightCard.of(input(t) {
-            $0.stay.boxes = ["#1 A1"]; $0.stay.followed = ["#1 A1"]
-            $0.visit.said = ["tm-1": "Start on Monday."]; $0.visit.sent = ["tm-1": "Start on Monday."]
-        })
-        XCTAssertEqual(c.rows[0].state, .ended(.init(word: "Replied", said: "Start on Monday.")))
-        XCTAssertFalse(c.rows.contains { $0.state == .words })
+        // On its way, and once the thread holds it.
+        for (thread, one) in [(try two(), way), (t, filed)] {
+            let c = OrgLightCard.of(input(thread, sent: [one]) { $0.stay.boxes = ["#1 A1"]; $0.stay.followed = ["#1 A1"] })
+            XCTAssertEqual(c.rows.map(\.box.key), ["tm-1", "tm-2"], "no row of its own")
+            XCTAssertEqual(c.rows[0].state, .ended(.init(word: "Replied", said: "Start on Monday.")))
+        }
         // To the thread they stand as his message, with no reply yet.
         XCTAssertTrue(OrgLightCard.of(input(t)).rows.contains { $0.state == .words })
     }
@@ -111,8 +125,135 @@ final class OrgLightCardTests: XCTestCase {
         let own = OrgLightCard.of(input(t) { $0.stay.chose = "Chose Oak"; $0.stay.boxes = [OrgAckStay.decisionBox] })
         XCTAssertEqual(own.rows.map(\.state), [.decides, .ended(.init(word: "Chose Oak", chosen: "o1"))])
         XCTAssertEqual(own.rows[1].decision?.options.count, 2, "its choices stand where they stood")
-        let older = OrgLightCard.of(input(t) { $0.visit.picked = ["tm-1": "Evening"] })
+        let older = OrgLightCard.of(input(t, sent: [try sent("Answer to \"Morning or evening?\": Evening", on: t, "tm-1", option: .init(id: "Evening", label: "Evening"))]))
         XCTAssertEqual(older.rows.map(\.state), [.ended(.init(word: "Chose Evening", chosen: "Evening")), .decides])
+    }
+
+    /// The same words twice: one says how he answered the first reply, the other is a message of its own on one he had handled.
+    func testTheSameWordsTwiceStandOnceEach() throws {
+        let t = try two(), one = try sent("Yes", on: t, "tm-1", said: "Yes")
+        let other = OrgThreadSent("Yes", on: t, ref: .init(re: "tm-2", at: nil), now: Self.now)
+        let c = OrgLightCard.of(input(t, sent: [one, other]) { $0.stay.boxes = ["#1 A1", "#2 A1"]; $0.stay.followed = ["#1 A1"] })
+        XCTAssertEqual(c.rows.map(\.box.key), ["tm-1", "tm-2", other.row])
+        XCTAssertEqual(c.rows[0].state.ended?.said, "Yes")
+        XCTAssertNil(c.rows[1].state.ended?.said)
+    }
+
+    /// A picture alone, or words with a reference in them, are sent otherwise than they are said: the record tells, not the words.
+    func testWordsSentOtherwiseThanTheyAreSaidAreNoRowOfTheirOwn() throws {
+        let t = try two()
+        for text in ["", "See <task-ref id=\"t-1\" label=\"the pump\"/>"] {
+            let c = OrgLightCard.of(input(t, sent: [try sent(text, on: t, "tm-1", said: "A picture")]) { $0.stay.boxes = ["#1 A1"]; $0.stay.followed = ["#1 A1"] })
+            XCTAssertEqual(c.rows.count, 2)
+            XCTAssertEqual(c.rows[0].state.ended?.said, "A picture")
+        }
+    }
+
+    /// Two choices that read alike: the one he pressed is marked.
+    func testOfTwoChoicesThatReadAlikeTheOneHePressedIsMarked() throws {
+        let long = "Water the beds by hand every morning before "
+        var t = try questions()
+        t.options = [.init(id: "o1", label: long + "eight"), .init(id: "o2", label: long + "nine")]
+        let own = try sent(long + "nine", on: t, "tm-2", option: .init(id: "o2", label: long + "nine"))
+        let c = OrgLightCard.of(input(t, sent: [own]) { $0.stay.chose = OrgAckStay.choseWord(long + "nine") })
+        XCTAssertEqual(c.rows[1].state.ended?.chosen, "o2")
+    }
+
+    // MARK: A question no message of the thread holds (an older server's)
+
+    private func loose(_ ask: String, at: String) throws -> OrgLightCard.Input {
+        var t = try two()
+        t.state = "needs"
+        t.ask = ask
+        t.options = [.init(id: "o1", label: "Oak"), .init(id: "o2", label: "Chestnut")]
+        t.replyAt = at
+        var b = OrgThreadBoxes.Box(key: OrgThreadBoxes.decisionKey, kind: .decision, messages: [], text: ask, at: at)
+        // What the server says of the message before it, which is all it has for this one.
+        b.status = "acknowledged"
+        b.named = .init(re: "description", reply: nil)
+        return OrgLightCard.Input(thread: t, boxes: .init(decision: b), now: Self.now, visit: look)
+    }
+
+    func testAQuestionNoMessageHoldsHasItsChoicesWhateverItsStatusSays() throws {
+        let c = OrgLightCard.of(try loose("Which posts?", at: "2026-12-23T09:15:00.000Z"))
+        XCTAssertEqual(c.rows.map(\.state), [.decides])
+        XCTAssertEqual(c.rows[0].decision?.options.count, 2)
+    }
+
+    func testHisAnswerToOneQuestionIsNoneToTheNextInItsPlace() throws {
+        var first = try loose("Which posts?", at: "2026-12-23T09:15:00.000Z")
+        let row = OrgLightCard.of(first).rows[0]
+        first.sent = [OrgThreadSent("Oak ones.", on: first.thread, ref: nil, says: OrgLightCard.on(row.box, of: first.thread, said: "Oak ones.", visit: look.id), now: Self.now)]
+        XCTAssertEqual(OrgLightCard.of(first).rows[0].state, .ended(.init(word: "Replied", said: "Oak ones.")))
+        var next = try loose("Which nails?", at: "2026-12-23T09:30:00.000Z")
+        next.sent = first.sent
+        XCTAssertEqual(OrgLightCard.of(next).rows.first { $0.box.kind == .decision }?.state, .decides)
+    }
+
+    /// The writing sheet stood open as the question changed: his words go to the one he began them on, or to the thread.
+    func testHisWordsGoToWhatHeBeganThemOn() throws {
+        func writing(_ x: OrgLightCard.Input, _ row: OrgLightCard.Row) -> OrgLightWriting {
+            .init(what: .answer, card: "th-1", box: row.box.key, reply: OrgLightCard.drawn(row.box, x.thread), title: row.name, asked: row.decision?.question, draftKey: "d")
+        }
+        let first = try loose("Which posts?", at: "2026-12-23T09:15:00.000Z"), one = OrgLightCard.of(first), next = try loose("Which nails?", at: "2026-12-23T09:30:00.000Z")
+        let w = writing(first, one.rows[0])
+        XCTAssertEqual(one.takes(w, on: first.thread)?.box.key, OrgThreadBoxes.decisionKey)
+        XCTAssertNil(OrgLightCard.of(next).takes(w, on: next.thread), "never the question that took its place")
+        // It stands in a row of its own by now, before a newer one.
+        let both = try questions()
+        let moved = OrgLightWriting(what: .answer, card: "th-1", box: OrgThreadBoxes.decisionKey, reply: "Morning or evening?\n", title: "", asked: "Morning or evening?", draftKey: "d")
+        XCTAssertEqual(OrgLightCard.of(input(both, first: true)).takes(moved, on: both)?.box.key, "tm-1")
+        // Decided meanwhile: they are a reply to it.
+        let own = writing(input(both, first: true), OrgLightCard.of(input(both, first: true)).rows[1])
+        let decided = OrgLightCard.of(input(both) { $0.stay.chose = "Chose Oak" })
+        XCTAssertEqual(decided.takes(own, on: both)?.state.ended?.word, "Chose Oak")
+    }
+
+    // MARK: What stands on the card besides its replies
+
+    func testAnApprovalWaitsWithTheRepliesAndIsDecidedAtItsOwnKeys() throws {
+        let t = try two()
+        let c = OrgLightCard.of(input(t) { $0.approvals = [.init(id: "ap-1", name: "Order the posts")] })
+        let all = c.replies(of: t)
+        XCTAssertEqual(all.map(\.asks), [.approve, .acknowledge, .acknowledge])
+        XCTAssertEqual(all.map(\.name).first, "Order the posts")
+        XCTAssertEqual(OrgLight.count(all), "1 to decide \u{00B7} 2 to acknowledge")
+        XCTAssertEqual(OrgLight.listed(all).first?.replies.map(\.id), [OrgLight.id("th-1", "\napproval\nap-1")])
+        XCTAssertEqual(OrgLight.after(nil, in: all), OrgLight.id("th-1", "\napproval\nap-1"), "Next stops at it")
+        XCTAssertEqual(OrgLight.Key.words(.approve), "Go to Approve")
+        XCTAssertTrue(OrgLightCard.of(.init(thread: t, boxes: nil, now: Self.now, approvals: [.init(id: "ap-1", name: "Order the posts")])).waits)
+    }
+
+    /// Two replies of one Request are one Request: "Reply to thread" stays in the card's three dots.
+    func testRequestsAreCountedOnceEach() throws {
+        let t = try thread("answered", "read", ["rp-1": "read", "rp-2": "read"], [
+            his("1", "09:00", "How often in the heat?", req: 1, reply("1", "A1", "09:05", "Twice a day."), reply("2", "A2", "09:15", "And in the morning.")),
+        ])
+        let c = OrgLightCard.of(input(t, first: true))
+        XCTAssertEqual(c.rows.count, 2)
+        XCTAssertEqual(c.requests, 1)
+    }
+
+    /// Put aside alone, the card's question keeps its place and its choices, and no second one takes its place.
+    func testAQuestionPutAsideKeepsItsRowAndItsChoices() throws {
+        let t = try questions(), aside = OrgThreadItems.snoozing(t, id: "rp-2", until: "2026-12-23T18:00:00.000Z", now: "2026-12-23T10:00:00.000Z")
+        let was = OrgLightCard.of(input(t)), now = OrgLightCard.of(input(aside))
+        XCTAssertEqual(now.rows.map(\.box.key), was.rows.map(\.box.key))
+        XCTAssertEqual(now.rows.map(\.decision), was.rows.map(\.decision))
+        XCTAssertEqual(now.rows[1].state.ended?.undo, .snooze)
+        XCTAssertEqual(now.replies(of: aside).map(\.waits), [true, false])
+    }
+
+    /// He pressed on the card before: the list draws it as it stood then, and his Snooze of one reply shows on that too.
+    func testASnoozeOfAReplyShowsOnACardHePressedOn() throws {
+        let t = try two()
+        var stays = OrgAckStay.Stays()
+        _ = stays.acknowledge(t, ids: ["#1 A1"], card: false, takesAway: false, owes: true, place: "read", at: Self.now)
+        stays.puts("th-1", reply: "rp-2", until: "2026-12-23T18:00:00.000Z", now: "2026-12-23T10:00:00.000Z")
+        let row = try XCTUnwrap(stays.drawn([t]).first)
+        XCTAssertEqual(OrgLightCard.of(input(row)).rows[1].state.ended?.undo, .snooze)
+        stays.puts("th-1", reply: "rp-2", until: nil, now: "2026-12-23T10:01:00.000Z")
+        XCTAssertEqual(OrgLightCard.of(input(try XCTUnwrap(stays.drawn([t]).first))).rows[1].state.waits, true)
     }
 
     func testAnAnsweredQuestionHeSawKeepsItsChoices() throws {
@@ -177,6 +318,7 @@ final class OrgLightCardTests: XCTestCase {
         XCTAssertEqual(OrgLight.firstSentence("## Watering\n\nTwice a day. Mornings are best."), "Watering")
         XCTAssertEqual(OrgLight.firstSentence("**Twice** a day, 1.5 l each. Mornings are best."), "Twice a day, 1.5 l each.")
         XCTAssertEqual(OrgLight.firstSentence("- one\n- two"), "one")
+        XCTAssertEqual(OrgLight.firstSentence("> * *Mornings* are best"), "Mornings are best")
         XCTAssertNil(OrgLight.firstSentence(" \n "))
     }
 

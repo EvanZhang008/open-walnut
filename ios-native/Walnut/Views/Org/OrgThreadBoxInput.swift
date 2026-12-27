@@ -117,6 +117,15 @@ extension OrgThreadFollowUpDraft {
         boxKey(card: key(nodeId: nodeId, threadId: threadId), box: box)
     }
 
+    /// The threads of node `nodeId` with words of his not sent, in any field of their cards.
+    @MainActor
+    static func threads(nodeId: String, drafts: ComposerDrafts = .shared) -> Set<String> {
+        let cards = "\(prefix)\(nodeId)/", said = OrgThreadDescriptionRow.draftKey(card: "")
+        return Set(drafts.holding { $0.hasPrefix(cards) || $0.hasPrefix(said + cards) }.compactMap { key in
+            threadId(of: key.hasPrefix(said) ? String(key.dropFirst(said.count)) : key, nodeId: nodeId)
+        })
+    }
+
     /// The card's one field's words and pictures (`card`), moved into a box's field (`into`) when
     /// that one holds none (web carryCardDraft): once, when the card's newest box field is first
     /// drawn. Idempotent.

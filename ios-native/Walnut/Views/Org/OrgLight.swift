@@ -19,6 +19,9 @@ enum OrgLight {
 
     static let ownAnswer = "Write my own answer"
 
+    /// What the key of a reply says while words of his wait in it: `notSent`, a send of theirs that did not go.
+    static func draftWord(notSent: Bool) -> String { notSent ? "Not sent" : "Draft" }
+
     /// Words of his no one has taken yet are in the draft `key`.
     @MainActor static func hasWords(_ key: String) -> Bool {
         !ComposerDrafts.shared.draft(key).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !ComposerDrafts.shared.images(key).isEmpty
@@ -31,6 +34,8 @@ enum OrgLight {
         case acknowledge
         /// `choices`: how many it offers, his own answer not counted; none: he writes it.
         case decide(choices: Int)
+        /// Its work waits for his approval.
+        case approve
 
         var decides: Bool { self != .acknowledge }
     }
@@ -153,6 +158,7 @@ enum OrgLight {
         static func words(_ a: Asks) -> String {
             switch a {
             case .acknowledge: return "Go to Acknowledge"
+            case .approve: return "Go to Approve"
             case .decide(let n): return n == 0 ? "Go to your answer" : "See all \(n + 1) choices"
             }
         }
@@ -229,8 +235,9 @@ enum OrgLight {
     /// The lines of `text` as they read, without their Markdown marks.
     private static func read(_ text: String) -> [String] {
         text.components(separatedBy: "\n").map { line in
-            let bare = line.trimmingCharacters(in: .whitespaces)
-            return String(MarkdownParser.inline(String(bare.drop { "#>-*".contains($0) || $0 == " " })).characters)
+            // A heading's, a quote's or a list's mark, never the stars of a bold word.
+            let bare = line.trimmingCharacters(in: .whitespaces).replacing(/^(?:#{1,6}\s+|>\s*|[-*+]\s+)+/, with: "")
+            return String(MarkdownParser.inline(bare).characters)
         }
     }
 

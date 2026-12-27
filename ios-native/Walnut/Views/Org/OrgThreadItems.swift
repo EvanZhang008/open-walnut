@@ -171,7 +171,8 @@ enum OrgThreadItems {
     /// `decides`: the card asks him its decision. `bodyless`: its body is its acknowledgement or the
     /// task that asks it, so only what he has not read is open. `question`: the words of a decision
     /// held by reference. `sending`: his words this list does not hold yet, where they will stand once it does.
-    static func boxes(_ t: OrgThread, decides: Bool, bodyless: Bool = false, question: String? = nil, sending: [OrgThreadSent] = []) -> OrgThreadBoxes.Boxes? {
+    /// `aside`: a question he put aside alone stands as itself (the lighter page), with no second one for the card's own.
+    static func boxes(_ t: OrgThread, decides: Bool, bodyless: Bool = false, question: String? = nil, sending: [OrgThreadSent] = [], aside: Bool = false) -> OrgThreadBoxes.Boxes? {
         guard let items = of(t) else { return nil }
         let picks = Self.picks(items)
         let closed = t.closed != nil
@@ -179,6 +180,7 @@ enum OrgThreadItems {
         let newest = node.last?.id, newestWords = node.last { $0.reply?.onlyTells != true }?.id
         var out = OrgThreadBoxes.Boxes(byReply: true)
         var his: [OrgThreadMessage] = []
+        let put = aside ? items.last { $0.reply?.kind == "ask" }.flatMap { $0.status == "wait" ? $0.id : nil } : nil
         for x in items {
             if let m = x.message { his.append(m); continue }
             let working = x.reply?.onlyTells == true
@@ -190,6 +192,7 @@ enum OrgThreadItems {
             var b = OrgThreadBoxes.Box(key: lines.first?.id ?? x.id, kind: kind(x.reply), messages: lines,
                                        text: x.reply?.text.trimmingCharacters(in: .whitespacesAndNewlines) ?? question, at: x.at, asked: lines.first?.at)
             b.question = x.reply?.kind == "ask" ? x.reply?.ask : nil
+            if x.id == put, decides, let ask = t.ask { b.question = ask }
             b.over = x.decision ? nil : over(x.reply, in: t)
             b.picked = picks.intersection(lines.map(\.id))
             b.status = closed ? "acknowledged" : x.status
@@ -216,7 +219,7 @@ enum OrgThreadItems {
             b.picked = picks.intersection(b.messages.map(\.id))
             return b
         }
-        if decides, out.decision == nil {
+        if decides, out.decision == nil, put == nil {
             var b = OrgThreadBoxes.Box(key: OrgAckStay.decisionBox, kind: .decision, messages: [], text: question, at: t.replyAt ?? "")
             b.status = "decide"
             b.named = .init(re: "description", reply: nil)
@@ -349,6 +352,11 @@ enum OrgThreadItems {
         }
         for id in ids where lists(id, t) { t.status5?.unrecorded?[id] = "acknowledged" }
         return t
+    }
+
+    /// Question `r` is the one the card of `t` waits on: its newest. Pure.
+    static func isCards(_ r: OrgThreadReply, _ t: OrgThread) -> Bool {
+        t.one_card == true && t.state == "needs" && of(t)?.last { $0.reply?.kind == "ask" }?.reply == r
     }
 
     /// `t` with the node's message `id` put aside until `until`, or (nil) his to read or decide again.

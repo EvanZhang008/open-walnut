@@ -61,8 +61,8 @@ final class OrgThreadsStore {
         return OrgThreadSent.standing(all, on: t, live: readThreads?.first { $0.id == t.id })
     }
     /// He sends `text` now: the row it is drawn as.
-    private func says(_ threadId: String, _ text: String, ref: OrgThreadBoxes.Ref?) -> String {
-        let one = OrgThreadSent(text.trimmingCharacters(in: .whitespacesAndNewlines), on: readThreads?.first { $0.id == threadId }, ref: ref, now: AppClock.now())
+    private func says(_ threadId: String, _ text: String, ref: OrgThreadBoxes.Ref?, on: OrgThreadSent.On? = nil) -> String {
+        let one = OrgThreadSent(text.trimmingCharacters(in: .whitespacesAndNewlines), on: readThreads?.first { $0.id == threadId }, ref: ref, says: on, now: AppClock.now())
         sent[threadId, default: []].append(one)
         return one.row
     }
@@ -804,9 +804,10 @@ final class OrgThreadsStore {
     /// `staysInPlace`: the list holds the card as at his choice (threads_ack_stays), so no line says it moved.
     /// `draftKey`: the field they were typed in, when it is not the card's own (they come back there).
     /// `asMessage`: drawn on the card at once (`OrgThreadSent`); an option he pressed is marked on its decision instead.
+    /// `on`: the reply that says it, on the lighter page.
     func followUp(_ threadId: String, sessionId: String, text: String, images: [SelectedImage] = [], marksCard: Bool = false,
-                  staysInPlace: Bool = false, draftKey: String? = nil, asMessage: Bool = true) async -> Bool {
-        let row = asMessage ? says(threadId, text, ref: nil) : nil
+                  staysInPlace: Bool = false, draftKey: String? = nil, asMessage: Bool = true, on: OrgThreadSent.On? = nil) async -> Bool {
+        let row = asMessage || on != nil ? says(threadId, text, ref: nil, on: on) : nil
         return await followUpSent(threadId, sessionId: sessionId, text: text, images: images, marksCard: marksCard, tells: !staysInPlace, typedIn: draftKey, row: row).went
     }
 
@@ -829,8 +830,8 @@ final class OrgThreadsStore {
     /// `staysInPlace`: the list keeps the card where it stands (threads_ack_stays), so no line says
     /// it moved.
     func followUpBox(_ threadId: String, sessionId: String, box: OrgThreadBoxes.Ref, draftKey: String, text: String,
-                     images: [SelectedImage] = [], staysInPlace: Bool = false, heard: (@MainActor () -> Void)? = nil) async -> FollowUpOutcome {
-        let row = says(threadId, text, ref: box)
+                     images: [SelectedImage] = [], staysInPlace: Bool = false, on: OrgThreadSent.On? = nil, heard: (@MainActor () -> Void)? = nil) async -> FollowUpOutcome {
+        let row = says(threadId, text, ref: box, on: on)
         let settings = ServerClientSettings.shared
         await settings.refresh()
         guard settings.takesBox else {

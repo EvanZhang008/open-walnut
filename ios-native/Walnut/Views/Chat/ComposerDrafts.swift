@@ -61,6 +61,11 @@ final class ComposerDrafts {
         for (key, slot) in slots where old[key].map(identity) != new[key].map(identity) { slot.changes &+= 1 }
     }
 
+    /// The drafts with words or pictures in them now, of those `of` takes. Not observed: whoever asks looks once.
+    func holding(_ of: (String) -> Bool) -> [String] {
+        text.filter { of($0.key) && !$0.value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }.map(\.key) + images.filter { of($0.key) && !$0.value.isEmpty }.map(\.key)
+    }
+
     private static let storageKey = "walnut.composerDrafts"
     private static let refsStorageKey = "walnut.composerDraftRefs"
     /// Cap the persisted set so a long-lived install can't grow it without
