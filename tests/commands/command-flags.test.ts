@@ -8,6 +8,7 @@ import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { DATA_COMMANDS, parseCommandArgs, usageLine } from '../../src/lib/command-flags.js'
 import { unknownOption } from '../../src/ops/arg-hints.js'
+import { quotedStrings } from '../helpers/source-literals.js'
 
 const ROOT = path.resolve(import.meta.dirname, '../..')
 
@@ -49,7 +50,7 @@ describe('every data command reads its options in one place', () => {
   const fast = fs.readFileSync(path.join(ROOT, 'src/cli-fast.ts'), 'utf8')
 
   it('each command the slim entry serves goes through parse(), or has a parser that refuses', () => {
-    const served = [...fast.match(/LITE_COMMANDS = new Set\(\[([\s\S]*?)\]\)/)![1].matchAll(/'([^']+)'/g)].map((m) => m[1])
+    const served = quotedStrings(fast.match(/LITE_COMMANDS = new Set\(\[([\s\S]*?)\]\)/)![1])
     const own = new Set(['tools', 'peers', 'trigger-check'])
     for (const name of served.filter((n) => !own.has(n))) expect(fast, name).toContain(`parse('${name}')`)
     expect(served.filter((n) => !own.has(n)).sort()).toEqual(Object.keys(DATA_COMMANDS).sort())
