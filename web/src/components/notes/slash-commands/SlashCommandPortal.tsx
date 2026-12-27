@@ -19,6 +19,7 @@ import { taskPath } from '@/utils/task-path';
 import { taskReferenceLabel } from '@/utils/project-display';
 import { useTasksContextSafe } from '@/contexts/TasksContext';
 import { useOverlayLayer } from '@/hooks/useOverlayLayer';
+import { useBesideCaret } from '../useBesideCaret';
 
 interface SlashCommandPortalProps {
   editor: Editor;
@@ -36,7 +37,6 @@ export function SlashCommandPortal({ editor, state, tasks, focusedTaskId, wikiLi
   const sharedTasks = useTasksContextSafe();
   const [subPanel, setSubPanel] = useState<'task-search' | 'note-link' | null>(null);
   const panelRef = useRef<HTMLDivElement>(null);
-  const [coords, setCoords] = useState<{ left: number; top: number } | null>(null);
   // Store the range when transitioning to sub-panels (range is lost from state)
   const rangeRef = useRef<SlashRange | null>(null);
 
@@ -47,33 +47,14 @@ export function SlashCommandPortal({ editor, state, tasks, focusedTaskId, wikiLi
     }
   }, [state]);
 
-  // Reset sub-panel and coords when the slash command state closes
+  // Reset the sub-panel when the slash command state closes
   useEffect(() => {
     if (state.phase === 'closed') {
       setSubPanel(null);
-      setCoords(null);
     }
   }, [state.phase]);
 
-  // Calculate cursor position for panel placement.
-  // Default: panel appears ABOVE the "/" (like editor autocomplete).
-  // Falls back to below if not enough space above.
-  useEffect(() => {
-    if (state.phase === 'closed') return;
-    const range = 'range' in state ? state.range : rangeRef.current;
-    if (!range) return;
-
-    try {
-      const c = editor.view.coordsAtPos(range.from);
-      const panelH = panelRef.current?.getBoundingClientRect().height || 120;
-      const aboveTop = c.top - panelH - 4;
-      const belowTop = c.bottom + 4;
-      const top = aboveTop >= 0 ? aboveTop : belowTop;
-      setCoords({ left: c.left, top });
-    } catch {
-      // coordsAtPos can fail for invalid positions — panel stays hidden
-    }
-  }, [state, editor]);
+  const place = useBesideCaret(editor, state.phase === 'closed' ? null : 'range' in state ? state.range : rangeRef.current, panelRef);
 
   const handleCommandSelect = useCallback((cmd: NoteSlashCommand) => {
     // Block-insert commands run immediately as one transaction, then close.
@@ -162,7 +143,7 @@ export function SlashCommandPortal({ editor, state, tasks, focusedTaskId, wikiLi
     passOutsideClick: true,
   });
 
-  if (state.phase === 'closed' || !coords) return null;
+  if (state.phase === 'closed') return null;
 
   let panel: React.ReactNode = null;
   if (subPanel === 'task-search') {
@@ -201,7 +182,7 @@ export function SlashCommandPortal({ editor, state, tasks, focusedTaskId, wikiLi
     <div
       ref={panelRef}
       className="notes-slash-portal wn-overlay"
-      style={{ position: 'fixed', left: coords.left, top: coords.top, overflow: 'hidden' }}
+      style={place}
     >
       {panel}
     </div>,

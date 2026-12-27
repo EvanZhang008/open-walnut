@@ -268,7 +268,7 @@ test('right after a restart, each way to a name opens the note that came meanwhi
   })
 })
 
-test('six pages with a list open rest and answer Enter; and before a page is connected again, each way to a name opens the note that came meanwhile', async ({ context, request }) => {
+test('a list opened in a note stands beside the line; six pages with one open rest and answer Enter; and before a page is connected again, each way to a name opens the note that came meanwhile', async ({ context, request }) => {
   const TAKES: Array<Case & { place: string; take: (page: Page, title: string) => Promise<void> }> = [
     // First: opening it asks for the list, which has the note once another press had the server look.
     { place: 'Create note in Ctrl+K', title: 'Plum tree', rel: 'plants/pt-1.md', take: createInPalette },
@@ -283,7 +283,9 @@ test('six pages with a list open rest and answer Enter; and before a page is con
   // A page for each: what one is answered the others do not hear, with no connection.
   await context.addInitScript(holdSocket)
   await context.addInitScript(countDraws)
-  const MORE: Case[] = [{ title: 'Elm gate', rel: 'plants/eg-1.md' }, { title: 'Rye field', rel: 'plants/rf-1.md' }]
+  // Ten tags, and lines enough to have one at the bottom of the window.
+  const TALL = `See [[Elm gate]].\n\n${Array.from({ length: 10 }, (_, i) => `#growing${i}`).join(' ')}\n\n${Array.from({ length: 40 }, (_, i) => `Bed ${i}.`).join('\n\n')}`
+  const MORE: Case[] = [{ title: 'Elm gate', rel: 'plants/eg-1.md', words: TALL }, { title: 'Rye field', rel: 'plants/rf-1.md' }]
   await writeFroms(request, [...TAKES, ...MORE])
   const all = await Promise.all([...TAKES, ...MORE].map(async (c) => {
     const page = await context.newPage()
@@ -292,6 +294,52 @@ test('six pages with a list open rest and answer Enter; and before a page is con
     return page
   }))
   const pages = all.slice(0, TAKES.length)
+  await test.step('a list opened in a note is beside the line typed in, not over it, and whole in the window', async () => {
+    const page = all[TAKES.length]!
+    const size = page.viewportSize()!
+    const line = (typed: string) => editorOf(page).getByText(typed, { exact: true })
+    /** How the list stands to the words typed in the line, and how high it is. */
+    const stands = (typed: string, list: string) => line(typed).evaluate((p, sel) => {
+      const words = document.createRange()
+      words.selectNodeContents(p)
+      const [w, l] = [words.getBoundingClientRect(), document.querySelector(sel)!.getBoundingClientRect()]
+      return {
+        overTheLine: l.top < w.bottom && l.bottom > w.top && l.left < w.right && l.right > w.left,
+        inTheWindow: l.top >= 0 && l.left >= 0 && l.bottom <= window.innerHeight && l.right <= window.innerWidth,
+        near: Math.min(Math.abs(w.top - l.bottom), Math.abs(l.top - w.bottom)) < 12,
+      }
+    }, list)
+    const WELL = { overTheLine: false, inTheWindow: true, near: true }
+    const LISTS = [
+      { what: 'the slash menu', typed: '/', list: '.notes-slash-portal', rows: '.notes-slash-item', least: 5 },
+      { what: 'Link to another note', typed: '/note', list: '.notes-slash-portal', rows: '.notes-task-search-item', least: 5, open: () => page.locator('.notes-slash-item').filter({ hasText: /link/i }).first().click() },
+      { what: 'the [[ list', typed: '[[From', list: '.notes-wikilink-panel', rows: '.notes-wikilink-item', least: 5 },
+      { what: 'the # tags', typed: '#growing', list: '.notes-tag-panel', rows: '.notes-tag-item', least: 10 },
+    ]
+    for (const [where, height, at] of [['near the top', size.height, 'first'], ['near the bottom', size.height, 'last'], ['in a low window', 420, 'first']] as const) {
+      await page.setViewportSize({ width: size.width, height })
+      if (at === 'first') await editorOf(page).locator('p').first().click()
+      else await endOfNote(page)
+      await page.keyboard.press('End')
+      // The editor is told of the caret in a later frame; an Enter before that would be at the line it was in.
+      await page.evaluate(() => new Promise<void>((resolve) => { requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(resolve))) }))
+      await page.keyboard.press('Enter')
+      for (const { what, typed, list, rows, least, open } of LISTS) {
+        await page.keyboard.type(typed)
+        await open?.()
+        if (at === 'last') expect(await line(typed).evaluate((p) => p.getBoundingClientRect().top / window.innerHeight), 'the line is low in the window').toBeGreaterThan(0.6)
+        await expect.poll(() => page.locator(rows).count(), `${what}: its rows`).toBeGreaterThanOrEqual(least)
+        await expect.configure({ soft: true }).poll(() => stands(typed, list), `${what}, ${where}`).toEqual(WELL)
+        await page.keyboard.press('Escape')
+        if (open) await page.keyboard.press('Escape')
+        await expect(page.locator(list)).toHaveCount(0)
+        await expect(editorOf(page), 'the keys are the note\'s again').toBeFocused()
+        for (let i = 0; i < typed.length; i++) await page.keyboard.press('Backspace')
+        await expect(line(typed)).toHaveCount(0)
+      }
+    }
+    await page.setViewportSize(size)
+  })
   for (const { what, typed, row, puts } of [
     { what: 'the [[ list', typed: `[[${fromOf(MORE[0]!)}`, row: '.notes-wikilink-item', puts: `[[${fromOf(MORE[0]!)}]]` },
     { what: 'the slash menu', typed: '/head', row: '.notes-slash-item', puts: null },

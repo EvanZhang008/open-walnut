@@ -91,9 +91,6 @@ const READERS: Record<string, { why: Why; note: string }> = {
   'utils/page-find-geometry.ts': { why: 'not a chat row', note: 'a find match\'s place; page-find.ts asks for the chat' },
   'components/common/HeaderFit.tsx': { why: 'not a chat row', note: 'a header\'s title' },
   'components/notes/NotesBubbleMenu.tsx': { why: 'not a chat row', note: 'the notes editor' },
-  'components/notes/slash-commands/SlashCommandPortal.tsx': { why: 'not a chat row', note: 'the notes editor' },
-  'components/notes/TagAutocomplete.tsx': { why: 'not a chat row', note: 'the notes editor' },
-  'components/notes/wiki-link/WikiLinkAutocomplete.tsx': { why: 'not a chat row', note: 'the notes editor' },
   'components/org/threads-found-marks.ts': { why: 'not a chat row', note: 'the Org list\'s found cards' },
   'components/sessions/SheetWidthEdges.tsx': { why: 'no DOM range', note: 'its own Range type, the sheet\'s width' },
 };

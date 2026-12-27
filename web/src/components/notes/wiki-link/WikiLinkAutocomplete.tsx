@@ -12,6 +12,7 @@ import type { NoteListItem, NotesList } from '@/api/notes-v2';
 import { NotesNoAnswerRow } from '../NotesNoAnswerRow';
 import { listNoAnswer, mayOfferNew } from './resolve-wiki-link';
 import { useOverlayLayer } from '@/hooks/useOverlayLayer';
+import { useBesideCaret } from '../useBesideCaret';
 import '@/styles/pick-and-nav.css';
 
 interface WikiLinkAutocompleteProps {
@@ -33,7 +34,6 @@ export function WikiLinkAutocomplete({
 }: WikiLinkAutocompleteProps) {
   const [selectedIdx, setSelectedIdx] = useState(0);
   const panelRef = useRef<HTMLDivElement>(null);
-  const [coords, setCoords] = useState<{ left: number; top: number } | null>(null);
   const rangeRef = useRef(state.range);
   rangeRef.current = state.range;
 
@@ -53,21 +53,7 @@ export function WikiLinkAutocomplete({
   // Reset selection when results change
   useEffect(() => { setSelectedIdx(0); }, [filtered]);
 
-  // Position the popup, clamped to viewport boundaries
-  useEffect(() => {
-    try {
-      const c = editor.view.coordsAtPos(state.range.from);
-      const panelH = panelRef.current?.getBoundingClientRect().height || 200;
-      const panelW = panelRef.current?.getBoundingClientRect().width || 300;
-      const aboveTop = c.top - panelH - 4;
-      const belowTop = c.bottom + 4;
-      const top = Math.max(4, aboveTop >= 0 ? aboveTop : belowTop);
-      const left = Math.max(4, Math.min(c.left, window.innerWidth - panelW - 8));
-      setCoords({ left, top });
-    } catch {
-      setCoords(null);
-    }
-  }, [editor, state.range.from, filtered]);
+  const place = useBesideCaret(editor, state.range, panelRef);
 
   // Select handler — declared before keyboard effect that depends on it
   const handleSelect = useCallback((idx: number) => {
@@ -116,18 +102,11 @@ export function WikiLinkAutocomplete({
   // and the outside click goes through: a press on the toolbar or the text does what it says.
   useOverlayLayer({ open: true, onClose, refs: [panelRef], trapFocus: false, passOutsideClick: true });
 
-  if (!coords) return null;
-
   return createPortal(
     <div
       ref={panelRef}
       className="notes-wikilink-panel wn-overlay wn-menu"
-      style={{
-        position: 'fixed',
-        left: coords.left,
-        top: coords.top,
-        zIndex: 'var(--z-menu)',
-      }}
+      style={{ ...place, zIndex: 'var(--z-menu)' }}
     >
       {filtered.length === 0 && !showCreateOption ? (
         noAnswer ? <NotesNoAnswerRow why={noAnswer} testId="wikilink-no-answer" /> : <EmptyState size="row" title="No notes found" />

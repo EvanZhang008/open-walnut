@@ -160,6 +160,8 @@ const SLOT = 'an empty slot or measuring box: it holds no painted words';
 const HEADER = 'a header or bar: no painter marks its words';
 /** Hides nothing a painter marks (thread marks, pins, comments, find), with why. */
 const NO_PAINTED_WORDS: Record<string, string> = {
+  // The slash menu, the [[ list and the # tags of a note: their own rows, before their place is known.
+  'web/src/components/notes/useBesideCaret.ts :: inline (1)': CONTROL,
   // The status a greyed card or message had (ConversationStatus.tsx ConversationWord: a dot and a word of Walnut's own), its room kept.
   'web/src/styles/thread-ack-stay.css :: :is(.org-thread[data-ack-stay], [data-ack-stay-box]) .org-conversation-status:not(:where([data-waits] *))': CONTROL,
   // The time of a decision he answered on a narrow card, which gives way to what he chose where the two meet, its room kept.

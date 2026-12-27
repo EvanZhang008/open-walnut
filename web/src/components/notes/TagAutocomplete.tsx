@@ -11,6 +11,7 @@ import type { Editor } from '@tiptap/core';
 import type { TagTriggerState } from './extensions/tag-trigger';
 import { normalizeTagName } from './extensions/tag-node';
 import { useOverlayLayer } from '@/hooks/useOverlayLayer';
+import { useBesideCaret } from './useBesideCaret';
 import '@/styles/pick-and-nav.css';
 
 export interface TagSuggestion { tag: string; count: number }
@@ -28,7 +29,6 @@ interface TagAutocompleteProps {
 export function TagAutocomplete({ editor, state, tags, onClose, onSelect }: TagAutocompleteProps) {
   const [selectedIdx, setSelectedIdx] = useState(0);
   const panelRef = useRef<HTMLDivElement>(null);
-  const [coords, setCoords] = useState<{ left: number; top: number } | null>(null);
 
   const query = normalizeTagName(state.query);
 
@@ -42,20 +42,7 @@ export function TagAutocomplete({ editor, state, tags, onClose, onSelect }: TagA
 
   useEffect(() => { setSelectedIdx(0); }, [filtered.length, showCreate]);
 
-  useEffect(() => {
-    try {
-      const c = editor.view.coordsAtPos(state.range.from);
-      const panelH = panelRef.current?.getBoundingClientRect().height || 180;
-      const panelW = panelRef.current?.getBoundingClientRect().width || 240;
-      const aboveTop = c.top - panelH - 4;
-      const belowTop = c.bottom + 4;
-      const top = Math.max(4, aboveTop >= 0 ? aboveTop : belowTop);
-      const left = Math.max(4, Math.min(c.left, window.innerWidth - panelW - 8));
-      setCoords({ left, top });
-    } catch {
-      setCoords(null);
-    }
-  }, [editor, state.range.from, filtered.length]);
+  const place = useBesideCaret(editor, state.range, panelRef, rowCount > 0);
 
   const choose = useCallback((idx: number) => {
     if (idx < filtered.length) onSelect(filtered[idx].tag);
@@ -77,13 +64,13 @@ export function TagAutocomplete({ editor, state, tags, onClose, onSelect }: TagA
   // and the outside click goes through: a press on the toolbar or the text does what it says.
   useOverlayLayer({ open: true, onClose, refs: [panelRef], trapFocus: false, passOutsideClick: true });
 
-  if (!coords || rowCount === 0) return null;
+  if (rowCount === 0) return null;
 
   return createPortal(
     <div
       ref={panelRef}
       className="notes-tag-panel wn-overlay wn-menu"
-      style={{ position: 'fixed', left: coords.left, top: coords.top, zIndex: 'var(--z-menu)' }}
+      style={{ ...place, zIndex: 'var(--z-menu)' }}
     >
       {filtered.map((t, i) => (
         <div

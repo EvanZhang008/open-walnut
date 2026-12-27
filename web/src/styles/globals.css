@@ -10850,6 +10850,7 @@ body.walnut-dragging {
 /* ===== Slash Command Panel ===== */
 
 .notes-slash-portal {
+  overflow: hidden;
   font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
 }
 
