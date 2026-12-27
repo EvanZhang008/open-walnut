@@ -52,3 +52,11 @@ export function atStep(ms, prefix, step, then) {
   timer = setTimeout(poll, 0);
   return () => { cancelled = true; if (timer) clearTimeout(timer); };
 }
+
+/**
+ * The deltas the mock CLI streams a reply in: whole words, so a path is never half drawn as another one. Joined they are the
+ * text itself, as the real CLI's are. The space a part began with (after `[[gate]]`) was left out once, so the whole message
+ * after the deltas read as other words: the server sent it again, and the chat drew every card of the reply twice, then none
+ * till the reply as written was read (2026-12-27, chat-thread-card-turns.spec.ts).
+ */
+export const wordPieces = (text) => text.match(/^\s+|\S+\s*/g) ?? [];

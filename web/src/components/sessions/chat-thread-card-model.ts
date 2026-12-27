@@ -362,6 +362,17 @@ export function rowPlacesOf(pieces: ReadonlyArray<Readonly<ChatPiece>>): Readonl
   }));
 }
 
+/**
+ * Whether the line of thread `t`, as the page read it, is from before the reply of `rowAt` that wrote `latest`. The turn's end
+ * stores a reply and its line in two writes, and the page can read the thread before or between them: the newest card, saved a
+ * moment ago, then said the line of the reply before ("Chose 1 November", his answer on the card above it, on two cards at
+ * once; 2026-12-27). Till the thread has a line as new as the reply, the card says its reply's own. Pure.
+ */
+export function lineBeforeReply(t: Pick<OrgThread, 'latest' | 'latest_at' | 'latestSaid'>, rowAt: string, latest: string | undefined): boolean {
+  const said = t.latest_at ?? t.latestSaid;
+  return !!latest?.trim() && !!t.latest && !!said && !sameWords(t.latest, latest) && Date.parse(said) < Date.parse(rowAt);
+}
+
 /** One card in the chat: its thread, its reply row, and how many cards of the thread stand above it in that row. */
 export const pressKey = (thread: string, row: string, nth = 0): string => `${thread}\n${row}${nth ? `\n${nth}` : ''}`;
 /** The row a card's seen mark names: the reply's, and for a later card of its thread there which one it is. */

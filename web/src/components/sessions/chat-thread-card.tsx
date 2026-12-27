@@ -92,7 +92,7 @@ import { ReplyThreadContext, useOpenReplyThread } from './reply-thread-line';
 import { threadNow } from './hidden-card-lines-model';
 import { useThreadElsewhere } from './thread-elsewhere';
 import { CHANGED_WORDS, CardWriteFailure, NOT_SAVED_WORDS, failureOfPatch, failureWords, undoGone, type WriteFailure } from '@/components/org/thread-write-failure';
-import { AWAY_FOOTS, GONE_TITLE, PART_FOOTS, UPDATED_WORDS, awayFootOf, elsewhereWord, chatPresses, lightBadgeOf, lightPartOf, partStandingOf, pressKey, pressNames, seenRowOf, pressUndoOf, type ChatPress, type PartAnswer } from './chat-thread-card-model';
+import { AWAY_FOOTS, GONE_TITLE, PART_FOOTS, UPDATED_WORDS, awayFootOf, elsewhereWord, chatPresses, lightBadgeOf, lightPartOf, lineBeforeReply, partStandingOf, pressKey, pressNames, seenRowOf, pressUndoOf, type ChatPress, type PartAnswer } from './chat-thread-card-model';
 import { CHAT_CARD_ROWS, FootLine, FootRoom, FootStanding } from './chat-thread-card-foot';
 import { LightRowTail } from './chat-thread-card-light';
 import { replyTargetOf } from './chat-card-reply-model';
@@ -409,7 +409,8 @@ export function ChatThreadCard({ piece, rowAt, rowId, nth, headElsewhere, rowThr
   // One he chose on keeps the line it had at his press, whatever its thread says since.
   const lineAsked = useRef<string | null | undefined>(undefined);
   const over = chose !== undefined || chosen;
-  const lineLive = past || going ? lineThen : lineNow;
+  // Nor the thread's while that is still the line of the reply before (lineBeforeReply).
+  const lineLive = past || going || (lineThen && t && lineBeforeReply(t, rowAt, lineThen)) ? lineThen : lineNow;
   if (!over) lineAsked.current = lineLive;
   const ownLine = over ? (lineAsked.current === undefined ? lineThen : lineAsked.current) : lineLive;
   // The question its decision box asks right below is not its head's line too.

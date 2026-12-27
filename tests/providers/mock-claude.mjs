@@ -24,7 +24,7 @@ import { randomUUID } from 'node:crypto';
 import { StringDecoder } from 'node:string_decoder';
 import { OPTIONAL_VALUE_FLAGS, VALUE_FLAGS } from './mock-claude-flags.mjs';
 import { noteUserMessage, sideQuestionAnswer } from './mock-claude-side-answer.mjs';
-import { atStep, takeTurnGates } from './mock-claude-turn-gates.mjs';
+import { atStep, takeTurnGates, wordPieces } from './mock-claude-turn-gates.mjs';
 
 const args = process.argv.slice(2);
 let transcriptParent = null;
@@ -2842,7 +2842,7 @@ if (outputFormat === 'stream-json') {
                 continue;
               }
               words += part;
-              for (const piece of part.match(/\S+\s*/g) ?? (part ? [part] : [])) {
+              for (const piece of wordPieces(part)) {
                 emitStream(wrap({ type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: piece } }));
                 await pause();
               }
@@ -2876,7 +2876,7 @@ if (outputFormat === 'stream-json') {
           emitStream(wrap({ type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } }));
           // Whole words per delta, so a path is never half-drawn as a different path.
           const stream = async (text) => {
-            for (const piece of text.match(/\S+\s*/g) ?? [text]) {
+            for (const piece of wordPieces(text)) {
               emitStream(wrap({ type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: piece } }));
               await pause();
             }
