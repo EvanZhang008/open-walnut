@@ -520,6 +520,21 @@ describe('resume queue', () => {
     expect(w.loss('a')).toMatchObject({ state: 'resumed', reason: 'resumed by another message' })
   })
 
+  it.each([
+    ['lives: a message that waited since before the restart went in, so nothing is sent', true, 0],
+    ['is gone: it is resumed at once', false, 1],
+  ])('a live-reading Codex session has no fold, and its worker %s', async (_what, alive, sends) => {
+    const w = new World()
+    const sar = new SessionAutoRecover(CFG, { ...w.deps(), acpWorkerAlive: async () => alive })
+    const { rec, before } = dead(w, 'a', 'IN_PROGRESS', { snapshot: null })
+    sar.noteLoss(rec, 'server_restart', before, { requireInfra: false })
+    await w.advance(5_000)
+    w.patch('a', { process_status: 'running' })
+    await w.advance(8 * 60_000)
+    expect(w.sends).toHaveLength(sends)
+    if (alive) expect(w.loss('a')).toMatchObject({ state: 'resumed', reason: 'resumed by another message' })
+  })
+
   it('a task the human moved meanwhile (done, handed back, parked) is left alone', async () => {
     const w = new World()
     const sar = make(w)

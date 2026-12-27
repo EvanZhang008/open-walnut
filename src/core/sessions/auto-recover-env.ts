@@ -4,6 +4,7 @@
  * scheduler's tests run with no server, daemon or clock.
  */
 
+import { isAcpEngine } from '../agents/engine-registry.js'
 import { judgedHereRecords } from './judge-of.js'
 import os from 'node:os'
 import fs from 'node:fs/promises'
@@ -90,6 +91,8 @@ export interface AutoRecoverDeps {
   recoveryOwner: (record: SessionRecord) => Promise<'server' | 'daemon' | 'unknown'>
   /** The host daemon's fold of the session's stream file; null when it cannot answer. */
   fetchSnapshot: (record: SessionRecord) => Promise<SessionSnapshot | null>
+  /** Does an ACP session's worker live on its host? null: another engine's session, or no answer. Optional in tests. */
+  acpWorkerAlive?: (record: SessionRecord) => Promise<boolean | null>
   /** The task's durable directory on the session's host; null = unknown. */
   taskDir: (taskId: string, host: string | null | undefined) => Promise<string | null>
   /** Does the session's cwd exist? null = cannot tell (remote host). */
@@ -253,6 +256,12 @@ export function defaultDeps(): AutoRecoverDeps {
       } catch {
         return null
       }
+    },
+    acpWorkerAlive: async (record) => {
+      if (!isAcpEngine(record.engine) || !record.acpRuntimeId) return null
+      const { getPooledSnapshotConnection } = await import('../../providers/daemon-connection.js')
+      const resp = await getPooledSnapshotConnection(execHostOf(record))?.send('acpState', { sid: record.acpRuntimeId }, 15_000) as { ok?: boolean; errorKind?: string } | undefined
+      return resp?.ok ? true : resp?.errorKind === 'no_worker' ? false : null
     },
     taskDir: async (taskId, host) => {
       try {

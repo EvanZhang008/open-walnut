@@ -886,15 +886,17 @@ export class SessionAutoRecover {
         // (A resume of ours that waited in the queue for the host is a message behind it.)
         const ask = !restartToldOf(rec) && !loss.waitingHost
         const snap = ask ? await this.deps.fetchSnapshot(rec).catch(() => null) : null
+        // An ACP session has no fold: its worker says it (a message that waited since before the restart went in).
+        const worker = ask && !snap ? await this.deps.acpWorkerAlive?.(rec).catch(() => null) ?? null : null
         // No fold proves nothing either way (a reboot that cleared the stream
         // files gives none at all): ask again for a few minutes, then resume
         // anyway. The host's one-CLI-per-session guard refuses a spawn over a
         // live CLI, so a resume of a session that lives costs nothing.
-        if (ask && !snap && this.deps.now() - lossClock(loss) < NO_FOLD_GRACE_MS) {
+        if (ask && !snap && worker === null && this.deps.now() - lossClock(loss) < NO_FOLD_GRACE_MS) {
           this.requeue(item, 60_000)
           return
         }
-        if (!ask || (snap && snap.cliState !== 'dead')) {
+        if (!ask || worker || (snap && snap.cliState !== 'dead')) {
           await this.deps.patchLoss(sid, (cur) => cur && { ...cur, state: 'resumed', reason: 'resumed by another message', waitingHost: undefined })
           // The session runs again: its held first line follows that message.
           await this.settleHeld(sid, 'deliver')

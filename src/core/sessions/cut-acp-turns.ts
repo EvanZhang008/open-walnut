@@ -79,6 +79,41 @@ export async function restartClosedLastTurn(journalPath: string, from = 0): Prom
   } catch { return null }
 }
 
+/** The journal's end that tells how its last turn stands: after an ended turn come a few meta lines, never this much. */
+const JOURNAL_END_BYTES = 1024 * 1024
+
+/**
+ * A reconnect found this session's worker gone: was its last turn still at work, or closed by a restart? Read from
+ * the journal's end over the connection that found it (`send`), wherever the host is. A turn that ended while
+ * nobody listened, whose idle worker was reaped since, was not cut: it is handed back as ended. So is one whose
+ * journal cannot be read.
+ */
+export async function turnCutInJournal(
+  row: Pick<SessionRecord, 'acpJournalPath'>, send: (command: 'fs.stat' | 'fs.readRange', payload: Record<string, unknown>) => Promise<Record<string, unknown>>,
+): Promise<boolean> {
+  const file = row.acpJournalPath
+  if (!file) return false
+  try {
+    const stat = await send('fs.stat', { path: file })
+    if (!stat.ok || !stat.exists || typeof stat.size !== 'number' || stat.size === 0) return false
+    const start = Math.max(0, stat.size - JOURNAL_END_BYTES)
+    const read = await send('fs.readRange', { path: file, start, length: JOURNAL_END_BYTES })
+    if (!read.ok || !(Number(read.bytesRead) > 0)) return false
+    const { rangeBytes } = await import('../range-gz.js')
+    const lines = (await rangeBytes(read, Number(read.bytesRead))).toString('utf8').split('\n')
+    for (const line of lines.reverse()) {
+      if (!line.startsWith('{"kind":"meta"')) continue
+      let event: { type?: string; reason?: string } | undefined
+      try { event = (JSON.parse(line) as { event?: typeof event }).event } catch { continue }
+      if (event?.type === 'turn-ended') return false
+      if (event?.type === 'turn-interrupted') return event.reason === 'daemon-restart'
+      if (event?.type === 'turn-started' || event?.type === 'prompt-accepted' || event?.type === 'prompt-dispatched') return true
+    }
+    // More of the turn than the window holds, and no end in it.
+    return start > 0
+  } catch { return false }
+}
+
 export interface CutAcpTurnsDeps {
   /** The rows to look at; default: every one this server judges. */
   rows?(): Promise<SessionRecord[]>

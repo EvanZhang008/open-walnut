@@ -400,19 +400,44 @@ describe('ACP reconnect hands the task back', () => {
     expect((await getTask(taskId)).phase).toBe('IN_PROGRESS')
   })
 
-  it('a worker gone while its turn ran, found at a reconnect, is given to restart recovery: the task stays', async () => {
+  /** A reconnect that finds the worker gone, on a session whose journal ends with these facts. */
+  async function workerGoneAfter(events: Array<Record<string, unknown>>) {
     const taskId = await seedAcp()
+    await updateSessionRecord('sid-acp', { acpJournalPath: '/streams/runtime-acp.acp.jsonl' })
     const { startSessionAutoRecover, resolveAutoRecoverConfig } = await import('../../src/core/session-auto-recover.js')
     const { getSessionByClaudeId } = await import('../../src/core/session-tracker.js')
+    const { DaemonConnection } = await import('../../src/providers/daemon-connection.js')
     const recovery = startSessionAutoRecover({ ...resolveAutoRecoverConfig(), delayMs: 600_000 },
       { fetchSnapshot: async () => null, recoveryOwner: async () => 'server' } as never)
+    const journal = Buffer.from(events.map((event) => `${JSON.stringify({ kind: 'meta', ts: 1, event })}\n`).join(''))
+    const conn = new DaemonConnection('__local__', null)
+    const send = vi.spyOn(conn, 'send').mockImplementation(async (command, payload) => {
+      if (command === 'acpState') return { ok: false, errorKind: 'no_worker' } as never
+      expect(payload).toMatchObject({ path: '/streams/runtime-acp.acp.jsonl' })
+      return (command === 'fs.stat' ? { ok: true, exists: true, size: journal.length }
+        : { ok: true, bytesRead: journal.length, data: journal.toString('base64') }) as never
+    })
     try {
-      await reconnect(async () => ({ ok: false, errorKind: 'no_worker' }))
-      expect(await getSessionByClaudeId('sid-acp')).toMatchObject({ process_status: 'stopped', status_reason: 'server_restart' })
-      expect(recovery.instance.hasPending('sid-acp')).toBe(true)
-      expect((await getTask(taskId)).phase).toBe('IN_PROGRESS')
-      await vi.waitFor(() => expect(recovery.instance.queuedIds()).toEqual(['sid-acp']))
-    } finally { recovery.stop() }
+      await (conn as unknown as { recoverDisconnectedSessions(): Promise<void> }).recoverDisconnectedSessions()
+      const taken = recovery.instance.hasPending('sid-acp')
+      if (taken) await vi.waitFor(() => expect(recovery.instance.queuedIds()).toEqual(['sid-acp']))
+      return { taken, status: (await getSessionByClaudeId('sid-acp'))?.process_status, phase: (await getTask(taskId)).phase }
+    } finally { send.mockRestore(); recovery.stop() }
+  }
+  const TURN = [{ type: 'prompt-accepted', commandId: 'c1' }, { type: 'turn-started', commandId: 'c1' }]
+
+  it.each([
+    ['still open', TURN],
+    ['closed by the restart', [...TURN, { type: 'turn-interrupted', reason: 'daemon-restart', commandId: 'c1' }]],
+  ])('a worker gone at a reconnect with its turn %s is given to restart recovery: the task stays', async (_what, events) => {
+    expect(await workerGoneAfter(events)).toEqual({ taken: true, status: 'stopped', phase: 'IN_PROGRESS' })
+  })
+
+  it.each([
+    ['ended while nobody listened, its idle worker reaped since', [...TURN, { type: 'turn-ended', commandId: 'c1', stopReason: 'end_turn' }]],
+    ['stopped by its user', [...TURN, { type: 'turn-interrupted', reason: 'user-cancelled', commandId: 'c1' }]],
+  ])('a worker gone at a reconnect whose turn %s is handed back, and nothing goes on', async (_what, events) => {
+    expect(await workerGoneAfter(events)).toEqual({ taken: false, status: 'idle', phase: HANDBACK_PHASE })
   })
 
   it.each(['revision', 'runtime', 'command'] as const)('rejects a stale missing-worker probe after a newer %s', async (change) => {
