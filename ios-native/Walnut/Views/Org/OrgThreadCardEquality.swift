@@ -13,7 +13,7 @@ extension OrgThreadCard: Equatable {
     /// The actions, never compared (the guard reads this list).
     static let actions = [
         "onOpenParent", "onUndoChange", "onAckUndo", "onClearAll", "onDescribe", "onEdit", "onCardAck", "onOpenTask", "onFollowUp",
-        "onBoxFollowUp", "onPick", "onWhole",
+        "onBoxFollowUp", "onPick", "onWhole", "onLight",
     ]
     /// Inputs compared by what the card shows from them, never whole (the guard reads this list):
     /// of the whole list, the titles it names (`followsTitle`, `mergedTitle`).
@@ -34,7 +34,7 @@ extension OrgThreadCard: Equatable {
         guard a.ackStayed == b.ackStayed, a.ackStayedBoxes == b.ackStayedBoxes, a.ackFadingBoxes == b.ackFadingBoxes,
               a.ackFollowedBoxes == b.ackFollowedBoxes,
               a.ackChoseWord == b.ackChoseWord, a.ackSnoozedWord == b.ackSnoozedWord, a.ackChoseBoxWord == b.ackChoseBoxWord,
-              a.ackUndoCard == b.ackUndoCard, a.ackUndoBoxes == b.ackUndoBoxes
+              a.ackUndoCard == b.ackUndoCard, a.ackUndoBoxes == b.ackUndoBoxes, a.light == b.light
         else { return false }
         // From the whole list a card shows only the titles it names (its approvals come worked out
         // by the list): never the list itself, or any thread's change would draw every card again.

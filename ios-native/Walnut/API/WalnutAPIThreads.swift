@@ -549,6 +549,8 @@ enum OrgThreadEdit: Equatable {
     case reopen
     /// An ISO time; "" takes the snooze off.
     case snooze(String)
+    /// One message of the node (its id, `rp-`) put aside until an ISO time; nil takes that off (threads_conversation_status).
+    case snoozeReply(String, String?)
     /// On or off his Watching list.
     case watch(Bool)
     /// Its place on the Watching list (an ISO time; oldest first).
@@ -577,7 +579,7 @@ enum OrgThreadEdit: Equatable {
         case .watch: return "watch"
         case .watchAt: return "watch_at"
         case .describe: return "description"
-        case .ackAnswer, .ackHeld, .ackAnswers, .unack: return nil
+        case .ackAnswer, .ackHeld, .ackAnswers, .unack, .snoozeReply: return nil
         }
     }
 
@@ -585,7 +587,7 @@ enum OrgThreadEdit: Equatable {
     var onlyReads: Bool {
         switch self {
         case .acknowledge, .ackAnswer, .ackHeld, .ackAnswers: return true
-        case .reopen, .snooze, .watch, .watchAt, .describe, .unack: return false
+        case .reopen, .snooze, .snoozeReply, .watch, .watchAt, .describe, .unack: return false
         }
     }
 
@@ -594,6 +596,14 @@ enum OrgThreadEdit: Equatable {
         case .acknowledge: return ["close": AnyEncodable("acked")]
         case .reopen: return ["reopen": AnyEncodable(true)]
         case .snooze(let until): return ["snooze": AnyEncodable(until)]
+        case .snoozeReply(let id, let until):
+            struct Put: Encodable {
+                let id: String, until: String?
+                enum CodingKeys: String, CodingKey { case id, until = "for" }
+                // `for` is always said: null takes the snooze off.
+                func encode(to encoder: Encoder) throws { var c = encoder.container(keyedBy: CodingKeys.self); try c.encode(id, forKey: .id); try c.encode(until, forKey: .until) }
+            }
+            return ["snooze_replies": AnyEncodable([Put(id: id, until: until)])]
         // `pin` too: a Mac on the build before the watch reads only that name.
         case .watch(let on): return ["watch": AnyEncodable(on), "pin": AnyEncodable(on)]
         case .watchAt(let at): return ["watch_at": AnyEncodable(at)]

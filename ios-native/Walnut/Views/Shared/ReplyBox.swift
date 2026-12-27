@@ -63,6 +63,8 @@ struct ReplyBox: View {
     var sent: String? = nil
     /// The height of the owner's line right under the box, kept over the keyboard with it.
     var roomBelow: CGFloat = 0
+    /// The keys stand on a row of their own under a taller field, this first in it (a writing sheet's Close). Nil: beside the field.
+    var under: AnyView? = nil
     let onSend: (String, [SelectedImage]) async -> Bool
 
     @Environment(TasksStore.self) private var store: TasksStore?
@@ -148,24 +150,7 @@ struct ReplyBox: View {
             if acceptsPictures {
                 ReplyPictureStrip(images: pictures, notice: $pictureNotice, idPrefix: idPrefix, size: 44)
             }
-            HStack(alignment: .bottom, spacing: 2) {
-                // Slim at rest, the pictures key takes no room (the field runs the box's width), yet
-                // stays in the tree: its picker stays up when the field lets go of the focus for it.
-                if acceptsPictures {
-                    ReplyPictureButton(
-                        images: pictures, notice: $pictureNotice, idPrefix: idPrefix,
-                        disabled: blocked, onWillPresent: { field.endEditing() }
-                    )
-                    .modifier(ReplyBoxKeyShown(shown: keysShown))
-                }
-                fieldWithMic
-                if keysShown {
-                    LetterSendButton(
-                        enabled: canSend || sending, waiting: sending || gate.isWaiting,
-                        identifier: "\(idPrefix).send", action: { gate.send { waited in send(waited: waited) } }
-                    )
-                }
-            }
+            Group { if let under { fieldOverKeys(under) } else { fieldBesideKeys } }
             // The Threads list holds the screen by this row while he types in it.
             .modifier(OrgFieldRow(list: list, key: fieldRow))
             // The open list floats over what is above the field (drawn after it, so on top) and
@@ -240,6 +225,55 @@ struct ReplyBox: View {
         .accessibilityIdentifier(idPrefix)
     }
 
+    private var fieldBesideKeys: some View {
+        HStack(alignment: .bottom, spacing: 2) {
+            // Slim at rest, the pictures key takes no room (the field runs the box's width), yet
+            // stays in the tree: its picker stays up when the field lets go of the focus for it.
+            if acceptsPictures {
+                ReplyPictureButton(
+                    images: pictures, notice: $pictureNotice, idPrefix: idPrefix,
+                    disabled: blocked, onWillPresent: { field.endEditing() }
+                )
+                .modifier(ReplyBoxKeyShown(shown: keysShown))
+            }
+            fieldWithMic
+            if keysShown {
+                LetterSendButton(
+                    enabled: canSend || sending, waiting: sending || gate.isWaiting,
+                    identifier: "\(idPrefix).send", action: { gate.send { waited in send(waited: waited) } }
+                )
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func fieldOverKeys(_ first: AnyView) -> some View {
+        let keys = { (mic: AnyView?) in
+            HStack(spacing: 8) {
+                first
+                Spacer(minLength: 0)
+                if acceptsPictures {
+                    ReplyPictureButton(images: pictures, notice: $pictureNotice, idPrefix: idPrefix, disabled: blocked, onWillPresent: { field.endEditing() })
+                }
+                if let mic { mic }
+                Button { gate.send { waited in send(waited: waited) } } label: {
+                    // The word keeps its room under the wheel.
+                    Text("Send").opacity(sending || gate.isWaiting ? 0 : 1).overlay { if sending || gate.isWaiting { ProgressView().controlSize(.small).tint(Color(uiColor: .systemBackground)) } }
+                }
+                .buttonStyle(.walnut(.ink))
+                .disabled(!canSend && !sending)
+                .accessibilityIdentifier("\(idPrefix).send")
+            }
+            .padding(.top, 8)
+        }
+        if let voiceBox {
+            VoiceDictationField(text: draft, surface: draftKey, box: voiceBox, placement: .below, blocked: blocked,
+                                refocus: { if !letsGo { focused = true } }, away: letsGo, keys: { AnyView(keys($0)) }) { replyField }
+        } else {
+            VStack(spacing: 0) { replyField; keys(nil) }
+        }
+    }
+
     @ViewBuilder
     private var fieldWithMic: some View {
         if let voiceBox {
@@ -261,7 +295,7 @@ struct ReplyBox: View {
             onCaretChange: { text, caret in suggest.update(text: text, caret: caret) },
             roomBelow: roomBelow
         )
-        .frame(maxWidth: .infinity)
+        .frame(maxWidth: .infinity, minHeight: under == nil ? nil : 76, alignment: .top)
         .overlay(alignment: .topLeading) {
             Text(placeholder)
                 .lineLimit(1)
@@ -272,7 +306,10 @@ struct ReplyBox: View {
                 .accessibilityHidden(true)
         }
         // The one message box's corner (`MessageBox`), as every box he types in.
-        .background(MessageBox.ground, in: MessageBox.shape)
+        .background {
+            // Under the words, so a tap on the room a taller field keeps goes to it too.
+            MessageBox.shape.fill(MessageBox.ground).onTapGesture { focused = true }.allowsHitTesting(under != nil)
+        }
     }
 
     private func pick(_ suggestion: ComposerSuggestion) {

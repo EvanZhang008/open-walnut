@@ -39,6 +39,9 @@ final class OrgDrawnOpen {
         return b
     }
 
+    /// Card `id` was drawn before.
+    func has(_ id: String) -> Bool { boxes[id] != nil }
+
     /// The merges card `id` says on a line: those it was first drawn with, for one made while he looks at it
     /// moves nothing (the line under its title says that one).
     func mergesDrawn(_ id: String, _ now: @autoclosure () -> [OrgThreadMergedIn]) -> [OrgThreadMergedIn] {

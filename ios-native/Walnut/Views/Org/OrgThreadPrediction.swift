@@ -38,7 +38,7 @@ extension OrgThreadModel {
         // reads the phone's own rule until the next read brings the server's word again. A watch
         // or its place moves no card, so those keep it.
         switch change {
-        case .edit(.watch), .edit(.watchAt), .edit(.describe): break
+        case .edit(.watch), .edit(.watchAt), .edit(.describe), .edit(.snoozeReply): break
         default:
             t.group = nil
             t.stands = nil
@@ -110,6 +110,9 @@ extension OrgThreadModel {
         case .edit(.unack):
             // His Undo is never guessed: the card is drawn as the server's answer returns it.
             return thread
+        case .edit(.snoozeReply(let id, let until)):
+            // The rest of the card, and where it stands, is the server's to say.
+            return OrgThreadItems.snoozing(t, id: id, until: until, now: at)
         case .edit(.snooze(let until)):
             t.snoozed = nil
             if until.isEmpty {

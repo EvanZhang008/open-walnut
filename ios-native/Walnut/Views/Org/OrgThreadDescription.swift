@@ -14,6 +14,9 @@ struct OrgThreadDescriptionRow: View {
     let canEdit: Bool
     /// The words he has not saved: kept as every box's are, whatever becomes of the card.
     let draftKey: String
+    /// The lighter card (`OrgLight`): the card's one grey line stands for this row. A tap on it shows the Description under
+    /// it, with the pencil in it; the outer nil is the card as it was.
+    var light: String?? = nil
     /// Answers whether the server took them.
     let onSave: (String) async -> Bool
 
@@ -47,20 +50,66 @@ struct OrgThreadDescriptionRow: View {
         Group {
             if writing, canEdit {
                 field.modifier(OrgAckStayInert())
+            } else if let light {
+                lighter(light)
             } else if let words {
                 shown(words)
             } else if canEdit {
-                Button("Add description") { write(nil) }
-                    .buttonStyle(.plain)
-                    .font(.footnote)
-                    .foregroundStyle(Theme.secondaryOnCard)
-                    .frame(minHeight: 32)
-                    .walnutTouchTarget()
-                    .accessibilityIdentifier("org.thread.description.add")
-                    .modifier(OrgAckStayInert())
+                add.modifier(OrgAckStayInert())
             }
         }
         .background { OrgDraftWatch(keys: [draftKey]) { if $0 { writing = true } } }
+    }
+
+    private var add: some View {
+        Button("Add description") { write(nil) }
+            .buttonStyle(.plain)
+            .font(.footnote)
+            .foregroundStyle(Theme.secondaryOnCard)
+            .frame(minHeight: 32)
+            .walnutTouchTarget()
+            .accessibilityIdentifier("org.thread.description.add")
+    }
+
+    @ViewBuilder
+    private func lighter(_ line: String?) -> some View {
+        let said = line ?? words.map { $0.components(separatedBy: "\n")[0] }
+        VStack(alignment: .leading, spacing: 4) {
+            if let said {
+                Button { list?.hold(card: row); open.toggle() } label: {
+                    Text(MarkdownParser.inline(said))
+                        .font(.subheadline)
+                        .foregroundStyle(Theme.secondaryOnCard)
+                        .lineLimit(1)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .walnutTouchTarget()
+                }
+                .buttonStyle(.plain)
+                .accessibilityHint(open ? "Hides the description" : "Shows the description")
+                .accessibilityValue(open ? "Open" : "Folded")
+                .accessibilityIdentifier("org.thread.description")
+            }
+            if said == nil || open {
+                if let words {
+                    HStack(alignment: .top, spacing: 4) {
+                        LetterMarkdownBody(markdown: words)
+                            .markdownBodyFont(.subheadline)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .accessibilityIdentifier("org.thread.description.text")
+                        if canEdit { pencil(words) }
+                    }
+                } else if canEdit { add }
+            }
+        }
+    }
+
+    private func pencil(_ words: String) -> some View {
+        Button { write(words) } label: {
+            Image(systemName: "pencil").font(.footnote).foregroundStyle(Theme.secondaryOnCard).frame(width: 32, height: 32).walnutTouchTarget()
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Edit the description")
+        .accessibilityIdentifier("org.thread.description.edit")
     }
 
     private func write(_ words: String?) {
@@ -87,15 +136,7 @@ struct OrgThreadDescriptionRow: View {
                 .buttonStyle(.plain)
                 .accessibilityValue(open ? "Open" : "Folded")
                 .accessibilityIdentifier("org.thread.description")
-                if canEdit {
-                    Button { write(words) } label: {
-                        Image(systemName: "pencil").font(.footnote).foregroundStyle(Theme.secondaryOnCard).frame(width: 32, height: 32).walnutTouchTarget()
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Edit the description")
-                    .accessibilityIdentifier("org.thread.description.edit")
-                    .modifier(OrgAckStayInert())
-                }
+                if canEdit { pencil(words).modifier(OrgAckStayInert()) }
             }
             if open {
                 LetterMarkdownBody(markdown: words)

@@ -161,13 +161,15 @@ struct VoiceDictationField<Field: View>: View {
     /// The mic shows beside the field (`.beside`); a slim box shows it only while in use. A take
     /// in progress always shows its controls.
     var micShown = true
+    /// `.below` only: the row under the field, given the mic to stand in it. Nil: the mic alone, at its end.
+    var keys: ((AnyView) -> AnyView)? = nil
     @ViewBuilder var field: () -> Field
 
     var body: some View {
         VoiceDictationBody(
             text: $text, surface: surface, box: box, placement: placement,
             blocked: blocked, recorder: recorder, refocus: refocus,
-            revealID: revealID, away: away, micShown: micShown, field: field
+            revealID: revealID, away: away, micShown: micShown, keys: keys, field: field
         )
         // Recorder and callback identity follow the object, not the view seat.
         // A late take retains the old binding instead of writing to the next box.
@@ -186,6 +188,7 @@ private struct VoiceDictationBody<Field: View>: View {
     let revealID: String?
     let away: Bool
     let micShown: Bool
+    let keys: ((AnyView) -> AnyView)?
     @ViewBuilder var field: () -> Field
     @State private var ownRecorder = VoiceRecorder()
     @FocusState private var focused: Bool
@@ -237,6 +240,8 @@ private struct VoiceDictationBody<Field: View>: View {
                 VoiceDictationNotices(voice: voice, surface: surface, idPrefix: idPrefix) { insert($0) }
                 if voice.state == .recording {
                     recordingBar
+                } else if let keys {
+                    keys(AnyView(mic))
                 } else {
                     HStack {
                         Spacer(minLength: 0)

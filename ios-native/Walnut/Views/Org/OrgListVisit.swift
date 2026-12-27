@@ -64,12 +64,13 @@ final class OrgListVisit {
 
     /// The list made anew goes back to `place`, and holds it while its cards take their heights; `shown` once
     /// it stands there, and always when this ends: his own scroll, a push or a send takes over by cancelling it.
-    func comeBack(to place: OrgListPlace, _ window: OrgCardWindow, _ feed: OrgThreadFeedHold, shown: () -> Void) async {
+    /// `rests`: how many looks in a row it has to stand there.
+    func comeBack(to place: OrgListPlace, _ window: OrgCardWindow, _ feed: OrgThreadFeedHold, rests: Int = 10, shown: () -> Void) async {
         returning = true
         defer { returning = false; shown() }
         let start = Date()
         var still = 0
-        while !place.rows.isEmpty, !Task.isCancelled, still < 10, Date().timeIntervalSince(start) < 2 {
+        while !place.rows.isEmpty, !Task.isCancelled, still < rests, Date().timeIntervalSince(start) < 2 {
             feed.pageScrolls(0.15)
             still = window.move(to: place) && !window.showsHole ? still + 1 : 0
             if still >= 2 || Date().timeIntervalSince(start) > 0.7 { shown() }

@@ -351,6 +351,23 @@ enum OrgThreadItems {
         return t
     }
 
+    /// `t` with the node's message `id` put aside until `until`, or (nil) his to read or decide again.
+    static func snoozing(_ t: OrgThread, id: String, until: String?, now: String) -> OrgThread {
+        var t = t
+        let put = until.map { OrgThread.Snoozed(until: $0, at: now) }
+        if t.opener?.id == id { t.opener?.snoozed = put }
+        func go(_ rs: inout OrgThreadReplies?, first: String?) {
+            for i in rs?.list.indices ?? 0..<0 where (rs!.list[i].id ?? (rs!.list[i].from == "opener" ? first : nil)) == id {
+                rs!.list[i].snoozed = put
+                t.status5?.messages?[id] = put != nil ? "wait" : rs!.list[i].kind == "ask" ? "decide" : "read"
+            }
+        }
+        let first = t.opener?.id
+        go(&t.opener.replies, first: first)
+        for i in t.messages.indices { go(&t.messages[i].replies, first: nil) }
+        return t
+    }
+
     /// What is left on the thread once those are read: the most urgent of it, nil for nothing.
     static func left(_ t: OrgThread) -> String? {
         let all = Set((of(t) ?? []).map(\.status))

@@ -354,11 +354,18 @@ final class OrgCardWindow {
         let folded = lines.first { $0.key.hasPrefix("\(row.card ?? "")\n") && $0.value.keys.contains { "\(row.card ?? "")\n\($0)" == row.key } }
         return folded.map { .at($0.value.frame) } ?? .gone
     }
+    /// The content that stands at the top of what he sees once he is at `place`; nil: nothing of it is there.
+    func at(_ place: OrgListPlace) -> CGFloat? { place.y(find)?.y }
+    /// The scroll offset that puts the content at `y` there, never past the list's ends.
+    func offset(_ y: CGFloat) -> CGFloat {
+        guard let s = scroll else { return y }
+        let inset = s.adjustedContentInset
+        return max(-inset.top, min(y - inset.top, s.contentSize.height + inset.bottom - s.bounds.height))
+    }
     /// Moves the list to `place`. True: it stood there already.
     func move(to place: OrgListPlace) -> Bool {
         guard let s = scroll, s.window != nil, let to = place.y(find) else { return false }
-        let inset = s.adjustedContentInset
-        let y = max(-inset.top, min(to.y - inset.top, s.contentSize.height + inset.bottom - s.bounds.height))
+        let y = offset(to.y)
         guard abs(y - s.contentOffset.y) > 0.5 else { return to.there }
         s.contentOffset.y = y
         return false

@@ -54,12 +54,14 @@ struct TaskThreadsSheet: View {
 
     var body: some View {
         NavigationStack {
-            OrgThreadsView(store: store, name: name, sessionId: sessionId, revealedAt: $revealedAt, cover: $cover, readingCard: reading)
+            OrgThreadsView(store: store, name: name, sessionId: sessionId, revealedAt: $revealedAt, cover: $cover, readingCard: reading, onClose: { dismiss() })
                 .background(Color(uiColor: .systemGroupedBackground))
                 // Nothing reads through the bar, and it names the card he is in once its title is above it.
                 .barPage(Color(uiColor: .systemGroupedBackground))
                 .modifier(OrgThreadReadingTitle(reading: reading, store: store))
                 .navigationBarTitleDisplayMode(.inline)
+                // The lighter page has a bar of its own; there they are turned off from the session's menu.
+                .toolbar(OrgLight.inForce(ServerClientSettings.shared.isOn) ? .hidden : .automatic, for: .navigationBar)
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
                         Button("Done") { dismiss() }

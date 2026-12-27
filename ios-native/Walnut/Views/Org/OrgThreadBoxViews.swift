@@ -390,12 +390,7 @@ struct OrgThreadBoxStack: View {
         // Words cut by the list read (an answer he reacted to, holding words): the thread whole, so
         // every box shows every word and one reply is matched whole. Once more a moment later, for a
         // read a newer list read superseded (the store drops a whole read older than a list read).
-        .task(id: "\(thread.id)-\(wantsWhole)-\(thread.updatedAt)") {
-            guard wantsWhole else { return }
-            await onWhole()
-            try? await Task.sleep(for: .seconds(3))
-            if !Task.isCancelled { await onWhole() }
-        }
+        .modifier(OrgWholeWords(thread: thread, wants: wantsWhole, onWhole: onWhole))
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("org.thread.boxes")
     }
