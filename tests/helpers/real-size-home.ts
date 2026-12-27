@@ -276,6 +276,9 @@ export async function fillThreads(): Promise<{ big: string; threadId: string }> 
   // The move of the files into the database (threads-backend.ts), once, as on a home that runs it.
   const store = await import('../../src/core/org/threads-store.js')
   for (const n of ['lead-node', ...Array.from({ length: 200 }, (_, i) => `node-${i}`)]) await store.readThreads(n)
+  // The lead's node written once, as a node in use is: the first write that loads a node stores each
+  // thread whose rows hold a shape the load fixes (threads-sync.ts mutateNow), and these come from a file.
+  await store.markNeedsBuzzed('lead-node', 'th-lead-node-3', new Date(now).toISOString())
   return { big: 'lead-node', threadId: 'th-lead-node-7' }
 }
 

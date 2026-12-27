@@ -44,6 +44,7 @@ const NOT_IN_TEST_BOOT: Array<{ path: string; why: string }> = [
 /** Literals a function returns as a base its callers complete, each with where it is completed. */
 const BASES: Array<{ literal: string; why: string }> = [
   { literal: '/api/v1/human-inbox/${encodeURIComponent(letterId)}/items/${encodeURIComponent(itemId)}', why: 'itemRoute() in web/src/api/human-inbox-items.ts; every caller adds /prepare, /execute, /execution or /tasks' },
+  { literal: '/api/v1/stt', why: 'STT_TEST_RUN_GUARDED in src/web/middleware/stt-test-run.ts: the prefix that guard is mounted on, never a request' },
 ]
 
 let stopServer: (() => Promise<void>) | null = null
