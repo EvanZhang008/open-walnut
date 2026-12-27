@@ -113,8 +113,8 @@ export function editDistance(a: string, b: string): number {
   return d[a.length][b.length]
 }
 
-/** Command options of an older version, and what says the same now (categories became projects). */
-const RETIRED_OPTIONS: Record<string, string> = { '--category': '--project', '-c': '--project' }
+/** Command options of an older version by their letters, and what says the same now (categories became projects). */
+const RETIRED_OPTIONS: Record<string, string> = { category: '--project', c: '--project' }
 
 /**
  * The words for an option a command does not have, with the closest one it has. `known`: its
@@ -123,11 +123,12 @@ const RETIRED_OPTIONS: Record<string, string> = { '--category': '--project', '-c
 export function unknownOption(typed: string, known: readonly string[] | string): string {
   const name = typed.split('=')[0]
   const options = typeof known === 'string' ? known.match(/--[a-z][\w-]*/g) ?? [] : known
-  const letters = name.replace(/^-+/, '').length
+  const bare = name.replace(/^-+/, '')
+  const letters = bare.length
   const [best] = letters < 2 ? [] : options
     .map((o) => ({ o, d: letters > 2 && o.startsWith(name) ? 0 : editDistance(name.toLowerCase(), o.toLowerCase()) }))
     .sort((a, b) => a.d - b.d)
-  const retired = RETIRED_OPTIONS[name]
+  const retired = RETIRED_OPTIONS[bare]
   // One slip in a short word, up to three in a long one.
   const near = retired && options.includes(retired) ? retired : best && best.d <= Math.min(3, Math.max(1, Math.floor(letters / 3))) ? best.o : undefined
   return `unknown option ${name}${near ? ` (did you mean ${near}?)` : ''}`
