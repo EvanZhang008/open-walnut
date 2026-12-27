@@ -33,6 +33,7 @@ import { statusReads } from './reads-nothing.js';
 import { fillsRoom } from './thread-answer-max.js';
 import { answerStands } from './request-groups.js';
 import { keptDecisions, standsAlone } from './undecided.js';
+import { unrecordedOf } from './thread-unrecorded.js';
 import { descriptionOf, flat, splitEarlier } from './thread-reply-view.js';
 import { standsIn } from './thread-text-stands.js';
 import { hisOpener, keptReading, setHisByActs, snoozedNow, summaryUnread } from './thread-view.js';
@@ -368,7 +369,10 @@ export function statusItemsOf(t: Status5Thread, { boxes: withBoxes = true }: { b
     }
   }
   // A summary no reply records has no act to go by: the old marks say whether he read it, as its box on the card does.
-  if (unreadUnrecorded(t, requests)) out.push({ item: { author: 'node', kind: 'update' }, boxes: ['description'] });
+  const summary = unreadUnrecorded(t, requests);
+  if (summary) out.push({ item: { author: 'node', kind: 'update' }, boxes: ['description'] });
+  // So has a first post or an answer kept as words alone; one the summary says is that message.
+  for (const u of unrecordedOf(t)) if (!u.read && !(summary && saysSummary(t, u.text))) out.push({ item: { author: 'node', kind: 'update' }, boxes: [u.under] });
   return out;
 }
 

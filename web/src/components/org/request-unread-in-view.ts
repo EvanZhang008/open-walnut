@@ -17,8 +17,9 @@
 import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
 import { isOpenerCopy } from '../../../../src/core/org/thread-message-fields';
 import { descriptionOf } from '../../../../src/core/org/thread-reply-view';
-import { replyBox, replyOfBox, standingAsk, type ThreadReply } from '../../../../src/core/org/thread-requests';
+import { replyBox, replyOfBox, standingAsk, type RequestThread, type ThreadReply } from '../../../../src/core/org/thread-requests';
 import type { MessageStatus5 } from '../../../../src/core/org/thread-status5';
+import { unrecordedOf } from '../../../../src/core/org/thread-unrecorded';
 import { hisOpener } from '../../../../src/core/org/thread-view';
 import { replyStatusOf, type ThreadConversations } from './conversation-status';
 import { openerBoxOf } from './request-more-answers';
@@ -40,13 +41,17 @@ const own = (text: string | undefined): string => flat(ownPart(text ?? ''));
 function saidOn(t: OrgThread, held: ThreadConversations): Said[] {
   const opener = t.opener as (OrgThread['opener'] & { id?: string } & NonNullable<Holds>) | undefined;
   const under = new Map((t.messages as ReadonlyArray<{ id: string } & NonNullable<Holds>>).flatMap((m) => (m.replies ?? []).map((r) => [`${r.name} ${r.at}`, m.id] as const)));
-  return held.requests.flatMap((v) => v.replies.flatMap((r): Said[] => {
+  // Words kept with no reply of their own, unread as the thread knows it (thread-unrecorded.ts): named by the message they are kept on.
+  const bare = unrecordedOf(t as unknown as RequestThread).filter((u) => !u.read).map((u): Said => ({
+    r: { name: '', at: u.at, filedAt: u.at, kind: 'update', text: u.text, from: u.under === OPENER ? 'opener' : 'answer' }, words: own(u.text), under: u.under, status: 'read', asked: u.under === OPENER ? [] : [u.under], name: { id: u.under, at: u.at },
+  }));
+  return [...bare, ...held.requests.flatMap((v) => v.replies.flatMap((r): Said[] => {
     const copy = isOpenerCopy(r);
     if (copy && hisOpener(opener)) return [];
     return [{ r, words: own(copy ? opener?.text ?? r.text : r.text), asked: v.messageIds, under: r.noAnswer ? UNNAMED : (copy ? undefined : under.get(`${r.name} ${r.at}`)) ?? v.messageIds[v.messageIds.length - 1] ?? OPENER,
       ...(v.no !== undefined && !copy ? { name: { id: replyBox({ req: v.no, ...(v.node ? { node: v.node } : {}), name: r.name }), at: r.at, words: r.text } } : {}),
       status: replyStatusOf(held.of ?? t, r, standingAsk(v.replies, t) === r) }];
-  }));
+  }))];
 }
 
 /** `held`: the thread's conversations as its card holds them (ConversationStatus.tsx useConversations): through his stay, so his press takes no box away under his eyes. */

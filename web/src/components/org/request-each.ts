@@ -11,6 +11,8 @@ import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
 import { sameEnd, twoTurns } from '../../../../src/core/org/one-reply';
 import { hisOwnAct, replyBox, requestsOf, type RequestThread, type ThreadReply } from '../../../../src/core/org/thread-requests';
 import { isOpenerCopy } from '../../../../src/core/org/thread-message-fields';
+import { standsIn as saidWhole } from '../../../../src/core/org/thread-text-stands';
+import { unrecordedOf } from '../../../../src/core/org/thread-unrecorded';
 import { saysSummary, STATUS5_WORDS, type MessageStatus5, type Status5, type Status5Thread } from '../../../../src/core/org/thread-status5';
 import { replyStatusOf } from './conversation-status';
 import { asksNow, endedOf, endedWord, type Ended } from './decision-ended';
@@ -113,7 +115,9 @@ export function eachOf(t: OrgThread, b: Pick<Box, 'messages'>, p: Pick<Box, 'tex
   const timed = said.length || summed ? [] : under.filter(({ r }) => r.at === p.at);
   const cut = timed.filter(({ r }) => within(r.text, words) || within(p.text!, ownPart(r.text)));
   const here = said.length ? said : cut.length ? cut : timed;
-  const base = here.length ? here : of.filter(({ r }) => says(r) && sameEnd(r.at, p.at));
+  const same = here.length ? here : of.filter(({ r }) => says(r) && sameEnd(r.at, p.at));
+  // Words kept as text alone (thread-unrecorded.ts) that a later reply there says whole are that reply's: its status, and one press for both.
+  const base = same.length ? same : under.filter(({ r }) => r.at >= p.at && saidWhole(p.text!, r.text)).slice(0, 1);
   // Its copies under other questions, and an older one its words hold whole: drawn nowhere else, so read with it.
   const all = of.filter((x) => base.includes(x) || (base.some((y) => sameEnd(y.r.at, x.r.at) && !twoTurns(y.r, x.r)) && says(x.r)) || (mine.size > 0 && on(x) && x.r.at < p.at && within(p.text!, ownPart(x.r.text))));
   const statusOf = (r: ThreadReply) => replyStatusOf(t as Parameters<typeof replyStatusOf>[0], readAs.get(r) ?? r, false);
@@ -128,6 +132,12 @@ export function eachOf(t: OrgThread, b: Pick<Box, 'messages'>, p: Pick<Box, 'tex
   if (unrecorded && summed) {
     const summary = { id: SUMMARY, at: p.at };
     return { status: 'read', acks: [summary], own: summary };
+  }
+  // Words kept with no reply of their own: read or not as the thread knows it, and his press names the message they are kept on (thread-unrecorded.ts).
+  const bare = unrecorded || old.length ? unrecordedOf(t as unknown as RequestThread).find((u) => (mine.size ? mine.has(u.under) : u.under === POST) && flat(ownPart(u.text)) === flat(words)) : undefined;
+  if (bare && !base.length) {
+    const own = { id: bare.under, at: bare.at };
+    return { status: bare.read ? 'acknowledged' : 'read', acks: bare.read ? [] : [own], own, ...(bare.read ? { passed: true as const } : {}) };
   }
   const over = unrecorded && (mine.size ? [...mine] : [POST]).every((id) => boxes?.[id] === 'acknowledged');
   const status = unread.length ? 'read' : base[0] ? statusOf(base[0].r) : over ? 'acknowledged' as const : undefined;

@@ -463,6 +463,8 @@ yet. "Every experiment on" turns it on.
   so an unread answer never makes it Acknowledged. The list, the group, the word and the keys go by this one rule: an open
   thread is listed for him (`shownToHim`) and grouped (`thread-groups.ts` statusGroupWhy) by its status, and a box of a Request has a key
   exactly while a reply it says is not acted on (`request-unread-in-view.ts`); a read mark counts only for words no reply records.
+  Those have a status all the same (2026-12-27: ten of them said only a time): a first post or an answer kept as its text alone
+  (`thread-unrecorded.ts`) is unread until an old mark or a press of his says he read it, counts for its card, and has its own Acknowledge.
   His Acknowledge reads a question in words
   (an ask with no choices) like any reply for him; one with choices only his choice reads
   (`thread-requests-ack.ts`). His Snooze of the node's messages rides the thread PATCH:

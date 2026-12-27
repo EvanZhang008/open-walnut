@@ -194,3 +194,60 @@ describe('a decision that waits on him can be answered where it stands', () => {
     expect(none).toEqual([])
   }, 60_000)
 })
+
+const { answerMark } = await import('../../src/core/org/answer-mark.js')
+const POST = 'The beds are dug and the soil is in.', OLD = 'The larch boards come on Monday.', NEW = 'The boards came; the bed stands.', HIS = 'Which day do the boards come?'
+const reply = (name: string, text: string, min: number, more: Raw = {}): Raw => ({ id: `rp-0000000000${name.toLowerCase()}`, name, kind: 'answer', from: 'answer', text, at: at(min), filedAt: at(min), ...more })
+const card = (over: Raw): Raw => ({ id: ID, title: 'Raised bed', titled: true, state: 'answered', by: BY, tno: 1, createdAt: at(300), updatedAt: at(5), messages: [], watched: { by: 'human', at: at(290) }, ...over })
+const post = (more: Raw = {}): Raw => ({ text: POST, at: at(300), from: 'node', by: BY, req: 1, round: 'A', ...more })
+/** His question with the answer kept on it as words alone, and the replies beside it. */
+const kept = (replies: Raw[], more: Raw = {}): Raw => ({ id: 'tm-000000000001', at: at(200), text: HIS, via: 'follow-up', req: 1, round: 'A', answer: { text: OLD, at: at(190) }, answerFiled: answerMark({ text: OLD, at: at(190) }), replies, ...more })
+const READ = { acted: { at: at(100), how: 'ack' } }
+const drawn = () => [...host.querySelectorAll('[data-testid="org-request-response"]')].filter((e) => words(e).trim())
+const saysOf = (text: string) => drawn().filter((e) => words(e).startsWith(text)).map((e) => (/Acknowledged/.test(words(e)) ? 'read' : /Needs you/.test(words(e)) && e.querySelector('[data-testid="org-response-ack"], [data-testid="org-thread-entry-ack"]') ? 'unread' : `none: ${words(e)}`))
+const press = async (text: string) => {
+  const key = drawn().find((e) => words(e).startsWith(text))!.querySelector('[data-testid="org-response-ack"], [data-testid="org-thread-entry-ack"]') as HTMLElement
+  await act(async () => { key.click(); await vi.waitFor(() => { if (!writes.length) throw new Error('the press wrote nothing') }); while (writes.length) await writes.shift() })
+  await draw()
+}
+
+describe('words kept with no reply of their own say their status, as every other message', () => {
+  const WHOLE: View[] = ['list', 'by conversation', 'above a chat, opened whole']
+  const show = async (v: View, t: Raw) => { view = v; await put(t); await draw() }
+
+  it.each(WHOLE)('%s: a first post kept as its text alone, never read, has its own Acknowledge, which reads it and nothing else', async (v) => {
+    await show(v, card({ opener: post({ replies: [reply('A2', NEW, 190)] }) }))
+    expect([saysOf(POST), saysOf(NEW)]).toEqual([['unread'], ['unread']])
+    await press(POST)
+    expect([saysOf(POST), saysOf(NEW)]).toEqual([['read'], ['unread']])
+    expect((await served()).status5.messages).toEqual({ 'rp-0000000000a2': 'read' })
+  })
+
+  it.each(WHOLE)('%s: an answer kept on his message, beside a later one, the same', async (v) => {
+    await show(v, card({ messages: [kept([reply('A1', NEW, 100)])] }))
+    expect([saysOf(OLD), saysOf(NEW)]).toEqual([['unread'], ['unread']])
+    await press(OLD)
+    expect([saysOf(OLD), saysOf(NEW)]).toEqual([['read'], ['unread']])
+    expect((await served()).status5.messages['rp-0000000000a1']).toBe('read')
+  })
+
+  it.each(WHOLE)('%s: one he was through with is never his to read again', async (v) => {
+    for (const messages of [[kept([reply('A1', NEW, 100, READ), reply('A2', 'And a lid?', 50)])], [kept([reply('A1', NEW, 100)], { readAt: at(150) })]]) {
+      await clear(); closeThreadsDb(); await fsp.rm(`${WALNUT_HOME}/org`, { recursive: true, force: true })
+      await show(v, card({ messages }))
+      expect(saysOf(OLD).filter((s) => s !== 'read')).toEqual([])
+      expect(drawn().filter((e) => !/Acknowledged|Needs you/.test(words(e))).map(words)).toEqual([])
+    }
+  })
+
+  it('counts as unread for its card until he read it, and one that a later reply says whole is read with that reply', async () => {
+    await show('list', card({ messages: [kept([])] }))
+    expect((await served()).status5).toMatchObject({ thread: 'read', boxes: { 'tm-000000000001': 'read' } })
+    expect(saysOf(OLD)).toEqual(['unread'])
+    await clear(); closeThreadsDb(); await fsp.rm(`${WALNUT_HOME}/org`, { recursive: true, force: true })
+    await show('list', card({ messages: [kept([reply('A1', `${OLD} ${NEW}`, 100)])] }))
+    expect(drawn().filter((e) => !/Acknowledged|Needs you/.test(words(e))).map(words)).toEqual([])
+    await press(OLD)
+    expect(await served()).toMatchObject({ status5: { thread: 'done' } })
+  })
+})
