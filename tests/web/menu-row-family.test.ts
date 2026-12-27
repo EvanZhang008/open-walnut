@@ -59,7 +59,7 @@ function familyRows(): Set<string> {
 const NOT_A_ONE_LINE_ROW: Record<string, string> = {
   'adopt-worker-row': 'a task title over its project line: two lines by design',
   'session-control-option': "a mode's name over its description: two lines by design",
-  'org-organize-act': "an Organize action's name over its one line, with what it would touch: two lines by design",
+  'org-organize-act': "an Organize action's name and, at its right, what it would touch: one line, its words read and not drawn (tests/web/thread-organize-render.test.ts)",
   'org-organize-prompt-key': "the icon key at the end of an Organize row (View prompt opens a dialog), a control beside the row's action, not a row",
   'cal-form-row': "the event form's calendar field, a trigger inside a form, not a menu row",
   'tp-row-title': "a table row's title, not a menu row",

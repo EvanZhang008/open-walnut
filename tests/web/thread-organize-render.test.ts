@@ -36,6 +36,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { parseHTML } from 'linkedom'
+import { scanCss } from './css-scan'
 import { createElement, act } from '../../web/node_modules/react/index.js'
 
 const page = vi.hoisted(() => ({
@@ -381,6 +382,21 @@ describe('the Organize menu', () => {
     const names = all('[role="menuitem"]').map((el) => el.getAttribute('aria-label') ?? words(el))
     expect(new Set(names).size).toBe(names.length)
     expect(names.length).toBe(9)
+  })
+
+  // 2026-12-22, the user, paraphrased: the menu was full of prose, its small link louder than the action.
+  it('is a plain menu: a name and a count are all it draws, and what stands beside an action is the quiet icon key', async () => {
+    const drawnOff = scanCss('thread-organize.css', readFileSync('web/src/styles/thread-organize.css', 'utf8')).filter((d) => d.prop === 'clip' && d.value.startsWith('rect(0')).flatMap((d) => d.selectors)
+    expect(drawnOff.length).toBeGreaterThan(0)
+    await draw(menuOf().el)
+    const menu = one(tid('thread-organize-menu'))!
+    // Every element with words of its own; what is only read to him by a screen reader is clipped away by the sheet.
+    const drawn = all('*', menu).filter((el) => [...el.childNodes].some((n) => n.nodeType === 3 && n.textContent!.trim()) && !drawnOff.some((sel) => el.matches(sel)))
+    expect(drawn.length).toBeGreaterThan(8)
+    expect(drawn.filter((el) => !el.matches('.wn-menu-heading, .org-organize-act-name, .org-organize-act-count')).map((el) => `${el.className}: ${words(el)}`), 'no line of prose').toEqual([])
+    const beside = all('button', menu).filter((el) => !el.matches('.org-organize-act'))
+    expect(beside.length).toBeGreaterThan(0)
+    for (const el of beside) expect([...el.classList].filter((c) => !c.startsWith('org-organize')), words(el)).toEqual(['btn', 'btn-icon', 'btn-sm'])
   })
 
   it('"Run all four…" is there, and the foot says what no action does', async () => {
