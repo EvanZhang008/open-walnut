@@ -75,7 +75,8 @@
 }
 
 /* Media controls keep their words, at the bar's height: the skips are the family's quiet small
-   keys (.btn.btn-ghost.btn-sm); the speed is a select drawn to match. */
+   keys (.btn.btn-ghost.btn-sm); the speed is a select drawn as one of them: the same round corner,
+   words and fill under the pointer (2026-12-27: it had an 8 px corner, muted words and half the fill). */
 .fv-doc-bar .fv-speed-select {
   height: 28px;
   display: inline-flex;
@@ -85,9 +86,9 @@
   font-weight: 500;
   padding: 0 8px;
   border: none;
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-full);
   background: none;
-  color: var(--fg-muted);
+  color: var(--fg-secondary);
 }
 .fv-doc-bar .fv-skip-btn svg { width: 14px; height: 14px; }
 /* The speed is a quiet pick-one like the rest of the line, not a native box. */
@@ -98,7 +99,8 @@
   background: no-repeat right 6px center / 10px 10px url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23888' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='3 6 8 10.5 13 6'/%3E%3C/svg%3E");
   cursor: pointer;
 }
-.fv-doc-bar .fv-speed-select:hover { background-color: var(--bg-hover); color: var(--fg); }
+/* The quiet key's own fill (--btn-fill is declared on .btn, so its recipe is written out here). */
+.fv-doc-bar .fv-speed-select:hover { background-color: color-mix(in srgb, var(--fg) var(--btn-strength), transparent); color: var(--fg); }
 
 /* Transient notes (Draft restored, Merged agent changes, Path copied). */
 .fv-doc-bar .fv-draft-note { margin-right: 6px; }
