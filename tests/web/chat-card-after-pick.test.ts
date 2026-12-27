@@ -47,6 +47,7 @@ vi.mock('../../web/src/hooks/useSessionSend', async (orig) => ({ ...(await orig<
 
 const { MemoryRouter } = await import('../../web/node_modules/react-router-dom')
 const { ChatThreadCard } = await import('../../web/src/components/sessions/chat-thread-card')
+const { rowPlacesOf } = await import('../../web/src/components/sessions/chat-thread-card-model')
 const { ChatCardReplyRow } = await import('../../web/src/components/sessions/chat-card-reply-row')
 const { DrawnCardsContext, drawnCardsStore } = await import('../../web/src/components/sessions/chat-card-fold')
 const { ReplyThreadContext } = await import('../../web/src/components/sessions/reply-thread-line')
@@ -141,7 +142,7 @@ describe('the other cards of the thread, which asked nothing', () => {
   async function chat(rows: ReturnType<typeof props>[], latest = LINE) {
     hold.threads = [thread('15 November', 'choice', latest)]
     const value = { chat: 'task-bulbs-1', showOwn: () => {}, replyField: ChatCardReplyRow }
-    const cards = createElement(DrawnCardsContext.Provider, { value: drawnCardsStore() } as never, ...rows.map((r) => createElement(ChatThreadCard, { key: r.rowId, ...r } as never)))
+    const cards = createElement(DrawnCardsContext.Provider, { value: drawnCardsStore() } as never, ...rows.map((r) => createElement(ChatThreadCard, { key: r.scope, ...r } as never)))
     await act(async () => { root!.render(createElement(MemoryRouter, null, createElement(ReplyThreadContext.Provider, { value } as never, cards))) })
     return [...host.querySelectorAll('[data-testid="chat-thread-card"]')]
   }
@@ -166,6 +167,24 @@ describe('the other cards of the thread, which asked nothing', () => {
     none(last!)
     expect(last!.textContent).toContain('First bulbs are in')
     expect(asked!.querySelector('[data-testid="chat-thread-card-decided"]'), 'it stands on the card that asked').not.toBeNull()
+  })
+
+  // 2026-12-27: the cards of one reply share its time, so neither is above or below the other, and the one that said more drew
+  // the question, its options and "Chose" a second time. As chat-cards.tsx draws them (rowPlacesOf).
+  const ofOneReply = (cards: ReturnType<typeof props>[]) => {
+    const places = rowPlacesOf(cards.map((c) => c.piece) as never)
+    return cards.map((c, n) => ({ ...c, scope: `card-0-${n}`, ...places.get(c.piece as never)! }))
+  }
+  const more = () => props('Both mornings look dry.', { state: 'working', update: true, latest: 'Both look dry' }, 0)
+  it.each([['under', () => [asks(), more()]], ['over', () => [more(), asks()]]])('one of the same reply %s the one that asked takes no part of it', async (where, cards) => {
+    const drawn = await chat(ofOneReply(cards()), 'Both look dry'), [asked, said] = where === 'under' ? drawn : [...drawn].reverse()
+    none(said!)
+    expect(said!.textContent).toContain('Both mornings look dry.')
+    expect(asked!.querySelector('[data-testid="chat-thread-card-decided"]'), 'it stands on the card that asked').not.toBeNull()
+  })
+  it('a question the node put itself stands on one card of the reply', async () => {
+    const drawn = await chat(ofOneReply([more(), props('The soil is ready on both days.', { state: 'answered', latest: 'Soil ready' }, 0)]))
+    expect(drawn.map((c) => !!c.querySelector('[data-testid="chat-thread-card-decided"]'))).toEqual([false, true])
   })
 })
 

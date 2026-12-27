@@ -419,7 +419,9 @@ export function ChatThreadCard({ piece, rowAt, rowId, nth, headElsewhere, rowThr
   // Until the next card's row began: one still written has no time of its own among the cards yet, and the card above it took
   // its question for its own at his press, grew by the options and pushed the card he had pressed on down (2026-12-26: 110 px).
   const next = cardsDrawn.newer[0], until = next && (Number.isFinite(next.since) ? next.since : next.at);
-  const answered = useMemo(() => (t && !bare && !going && chose === undefined ? decidedOn(t, piece.tag?.ask, { from: drawnAt - CHOSE_BEFORE_MS, until, asked: [...cardsDrawn.older, ...cardsDrawn.newer].flatMap((c) => c.ask ?? []) }) : undefined), [t, bare, going, chose, piece.tag?.ask, drawnAt, until, cardsDrawn]);
+  // Another card of its reply holds his decision (rowPlacesOf): one time for both, so neither is above the other, and this one takes no question it did not ask.
+  const askedBeside = headElsewhere && !piece.tag?.ask;
+  const answered = useMemo(() => (t && !bare && !going && !askedBeside && chose === undefined ? decidedOn(t, piece.tag?.ask, { from: drawnAt - CHOSE_BEFORE_MS, until, asked: [...cardsDrawn.older, ...cardsDrawn.newer].flatMap((c) => c.ask ?? []) }) : undefined), [t, bare, going, askedBeside, chose, piece.tag?.ask, drawnAt, until, cardsDrawn]);
   const drawnWords = useMemo(() => bodyWithoutHead(shown, headLine), [shown, headLine]);
   // Once he answered, the line that asked him leaves the head, its room kept on the card he pressed on. One written since
   // stays, and so does one its words leave to the head alone: the question is said nowhere else then.

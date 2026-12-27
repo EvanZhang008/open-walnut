@@ -205,7 +205,7 @@ test('he chooses while the turn still goes on: the card says what he chose, and 
   expect(await after.evaluate((x) => x.reads), 'his sentence on it once, and that aside as tall as before his Reply').toEqual({ tall: before, said: ['In the morning, please.'] })
 })
 
-test('the same turn says more on the thread he chose on: the card stays as it was at his press, and what is new stands under it', async ({ page }) => {
+test('the same turn says more on the thread he chose on: the card stays as it was at his press, and what is new stands on a card of its own under it', async ({ page }) => {
   test.setTimeout(300_000)
   const more = 'Both mornings look dry, so the soil will hold.'
   const { cards, choices, end } = await heldDecision(page, 'Mornings', 'm', ['', '<walnut-card open="{it}"/>', more, '<walnut-card thread="{it}" state="update" latest="Both look dry"/>'])
@@ -222,12 +222,19 @@ test('the same turn says more on the thread he chose on: the card stays as it wa
   await holdsStill(page, async () => expect(await until()).toEqual(await until()), 1_000)
   const was = await until()
   end()
-  // The turn's end joins the reply's two parts on the thread in one card.
-  await expect(card.getByTestId('chat-thread-card-words-since')).toContainText(more, { timeout: 60_000 })
+  // The turn's end reads what the reply says after its decision as a reply of its own (lib/card-turn-blocks.ts, 2026-12-27), so it
+  // has its own card, under the one he chose on, and says nothing of the decision: that one alone asked it.
+  const since = cards.filter({ hasText: more }).filter({ visible: true })
+  await expect(since).toHaveCount(1, { timeout: 60_000 })
   const asWas = async () => {
     expect(await until(), 'its words and its decision stand where they stood').toEqual(was)
     await expect(card.getByTestId('chat-thread-card-foot-line')).toHaveCount(0)
     expect(await card.getByTestId('chat-thread-card-ack').filter({ visible: true }).count(), 'nothing left to press on it').toBe(0)
+    expect(await card.getByTestId('chat-thread-card-words').textContent(), 'the new words are not on it').not.toContain(more)
+    const { said, options, under } = await since.evaluate((e, chosen) => ({ said: e.textContent ?? '', options: e.querySelectorAll('[data-testid="org-answer-option"]').length,
+      under: e.getBoundingClientRect().top - chosen!.getBoundingClientRect().bottom }), await card.elementHandle())
+    expect([said.includes('November'), said.includes('Which day'), options], 'the card under it says nothing of the decision').toEqual([false, false, 0])
+    expect(under, 'and stands under it').toBeGreaterThanOrEqual(0)
   }
   await holdsStill(page, asWas, 2_000)
 })
