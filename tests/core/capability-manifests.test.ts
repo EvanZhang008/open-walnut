@@ -71,6 +71,7 @@ const MOUNTED_NOT_A_CAPABILITY: Record<string, string> = {
   'responseCompression()': 'gzip of responses that leave this machine',
   "express.json({ limit: '15mb' })": 'the JSON body parser',
   "(await import('../core/companion-forward.js')).companionUnkeptKindReads": "the companion's reads of a copy it does not keep, forwarded to the Mac",
+  STT_TEST_RUN_GUARDED: "the refusal of a test run's speech requests (middleware/stt-test-run.ts): its paths are all under /api",
   'staticFailureLog()': 'one log line for each static file the server did not hand over',
   'staticRoot(staticDir)': 'the web app bundle',
   fileRawRefererRedirect: 'a redirect for files a page links to',
