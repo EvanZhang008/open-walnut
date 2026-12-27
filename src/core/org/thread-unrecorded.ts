@@ -22,7 +22,8 @@ const READING = {
     const post = t.opener as (NonNullable<RequestThread['opener']> & { id?: string }) | undefined;
     // A thread with no numbers yet is read from these very words (requestsOf derives them), each a reply there.
     const slots: Array<{ under: string; slot: Slot; replies: readonly ThreadReply[] }> = [];
-    if (post?.req !== undefined && !post.id && !hisOpener(post as Parameters<typeof hisOpener>[0]) && post.text?.trim()
+    // A write of the store gives such a post an id, never a reply: it stays his to read.
+    if (post?.req !== undefined && !hisOpener(post as Parameters<typeof hisOpener>[0]) && post.text?.trim()
       // The words of a question it was opened with are that question's (postAsk).
       && !postAsk(post.round ?? FIRST_ROUND, validReplies(post.replies), post.from)) slots.push({ under: 'opener', slot: post, replies: (post.replies ?? []) as ThreadReply[] });
     for (const m of t.messages as ReadonlyArray<RequestThread['messages'][number] & { answer?: Slot; via?: string; replies?: ThreadReply[] }>) {

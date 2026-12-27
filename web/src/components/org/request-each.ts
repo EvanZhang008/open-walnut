@@ -136,8 +136,9 @@ export function eachOf(t: OrgThread, b: Pick<Box, 'messages'>, p: Pick<Box, 'tex
   // Words kept with no reply of their own: read or not as the thread knows it, and his press names the message they are kept on (thread-unrecorded.ts).
   const bare = unrecorded || old.length ? unrecordedOf(t as unknown as RequestThread).find((u) => (mine.size ? mine.has(u.under) : u.under === POST) && flat(ownPart(u.text)) === flat(words)) : undefined;
   if (bare && !base.length) {
-    const own = { id: bare.under, at: bare.at };
-    return { status: bare.read ? 'acknowledged' : 'read', acks: bare.read ? [] : [own], own, ...(bare.read ? { passed: true as const } : {}) };
+    // A card he has just finished is held with its old marks (ack-stay-draw.ts): the served word of the box says his press.
+    const own = { id: bare.under, at: bare.at }, read = bare.read || boxes?.[bare.under] === 'acknowledged';
+    return { status: read ? 'acknowledged' : 'read', acks: read ? [] : [own], own, ...(bare.read ? { passed: true as const } : {}) };
   }
   const over = unrecorded && (mine.size ? [...mine] : [POST]).every((id) => boxes?.[id] === 'acknowledged');
   const status = unread.length ? 'read' : base[0] ? statusOf(base[0].r) : over ? 'acknowledged' as const : undefined;

@@ -76,9 +76,9 @@ export function answersReadOn(t: OrgThread, seen: readonly AckSeen[], at: string
   }
   const acked = ackAnswersOn(t, seen, at, shared);
   if (!acked.ok) return null;
-  if (ackClosesCard(t, acked)) return { ...t, messages: acked.messages, closed: { how: 'acked', at, by: 'human' }, updatedAt: at };
-  // A node entry read on its own (a boxed card's box) keeps its read mark, as the server stores it.
+  // A node entry read on its own (a boxed card's box) keeps its read mark, as the server stores it: on a card this press ends too, for whoever asks what is left there (thread-pressed.ts pressedOn).
   const read = acked.entriesRead ? { entriesRead: acked.entriesRead } : {};
+  if (ackClosesCard(t, acked)) return { ...t, messages: acked.messages, ...read, closed: { how: 'acked', at, by: 'human' }, updatedAt: at };
   // Still owed: Working again, or Waiting when only a hand-off's result is owed (ackOwedState).
   const state = ackOwedState(t, acked, shared);
   return state ? { ...t, messages: acked.messages, ...read, state, updatedAt: at } : { ...t, messages: acked.messages, ...read };

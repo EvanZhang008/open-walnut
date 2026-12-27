@@ -235,6 +235,23 @@ describe('words kept with no reply of their own say their status, as every other
     expect((await served()).status5.messages).toEqual({ 'rp-0000000000a2': 'read' })
   })
 
+  it('the last thing on a card: his press greys it there, with its Undo in its row', async () => {
+    await show('list', card({ opener: post({ replies: [] }) }))
+    await press(POST)
+    expect(saysOf(POST)).toEqual(['read'])
+    expect(drawn().find((e) => words(e).startsWith(POST))!.textContent).toContain('Undo')
+  })
+
+  it('a first post he has not read stays his to read when he reads another', async () => {
+    await show('list', card({ opener: post({ replies: [] }), messages: [kept([reply('A1', NEW, 100)], { req: 2, via: 'chat', readsNothing: true })] }))
+    expect([saysOf(POST), saysOf(OLD), saysOf(NEW)]).toEqual([['unread'], ['unread'], ['unread']])
+    for (const text of [OLD, NEW]) await press(text)
+    expect([saysOf(POST), saysOf(OLD), saysOf(NEW)]).toEqual([['unread'], ['read'], ['read']])
+    expect((await served()).status5.thread).toBe('read')
+    await press(POST)
+    expect([saysOf(POST), (await served()).status5.thread]).toEqual([['read'], 'done'])
+  })
+
   it.each(WHOLE)('%s: an answer kept on his message, beside a later one, the same', async (v) => {
     await show(v, card({ messages: [kept([reply('A1', NEW, 100)])] }))
     expect([saysOf(OLD), saysOf(NEW)]).toEqual([['unread'], ['unread']])
