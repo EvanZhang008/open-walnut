@@ -13,7 +13,6 @@
  */
 import { log } from '../../../logging/index.js';
 import type { Task } from '../../types.js';
-import { workStatusOf } from '../../user-status.js';
 import { answerObject } from './answer-json.js';
 import { sessionNowOf } from './candidates.js';
 import { clip, renderTurns, turnsAfter, type TurnText } from './context.js';
@@ -105,7 +104,7 @@ const same = (a: SentCorrection, b: SentCorrection) => a.taskId === b.taskId && 
 export async function standsNow(task: Task, items: readonly SentCorrection[], deps: HandledDeps, shown: readonly string[] = []): Promise<TurnText[]> {
   const s = await deps.askNow?.(task.id).catch(() => undefined) ?? task.user_status;
   // Where the work stands, and beside it a question that is still open: a task that is done keeps an older question of his.
-  const work = workStatusOf({ user_status: s });
+  const work = s?.work ?? s;
   const word = (state?: string) => (state === 'needs' ? 'waits on the user' : state ?? 'unknown');
   const asks = word(s?.state) === word('needs') && word(work?.state) !== word('needs') ? ', with a question still waiting on the user' : '';
   const says = [s?.now, s?.next, work?.waitingOn ? `waits on: ${work.waitingOn}` : ''].filter(Boolean).join(' ');
