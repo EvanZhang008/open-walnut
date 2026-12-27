@@ -75,6 +75,21 @@ describe('the take up to this moment, while it goes on', () => {
   })
 })
 
+describe('a recorder the browser stopped by itself', () => {
+  // The microphone went away in the middle of a sentence (headphones off): the recorder is inactive, and what it recorded is still here.
+  it('still hands over what it recorded until then', async () => {
+    const { takes, world } = recorder()
+    takes.start()
+    world.t += 700
+    const made = (takes as unknown as { recorder: FakeRecorder }).recorder
+    made.stop()
+    const take = await takes.finish()
+    expect(take).toMatchObject({ format: 'webm', ms: 700 })
+    expect(take!.blob.size).toBe(7)
+    expect(await takes.finish()).toBeNull()
+  })
+})
+
 describe('the recording of a take may begin before the take', () => {
   it('begins at the second sample in a row of loud time being counted, once, and is dropped when the count is spent', () => {
     const { takes, world } = recorder()
@@ -130,7 +145,7 @@ describe('the recording of a take may begin before the take', () => {
     expect(takes.earlyCounts).toEqual({ begun: 1, dropped: 0, taken: 1 })
   })
 
-  it('nothing is recorded early while the count is not followed (the device\'s own voice): the take begins when it opens', async () => {
+  it('nothing is recorded early while no sound rises: the take begins when it opens', async () => {
     const { takes, world } = recorder()
     takes.follow(false)
     takes.follow(false)

@@ -136,7 +136,6 @@ export function VoiceReadingLine({ voice }: { voice: VoiceConversation }) {
  */
 export function VoiceNotice({ voice }: { voice: VoiceConversation }) {
   const notice = voiceNotice(voice);
-  const aside = voice.aside;
   return (
     <>
       {notice && (
@@ -145,15 +144,15 @@ export function VoiceNotice({ voice }: { voice: VoiceConversation }) {
           {voice.hearAgain && <button type="button" className="btn btn-sm" onClick={voice.hearAgain} data-testid="voice-hear-again">Try again</button>}
         </div>
       )}
-      {aside && (
-        <div className="composer-prompt-warning voice-notice" role="status" data-testid="voice-aside">
+      {voice.asides.map((aside) => (
+        <div key={aside.id} className="composer-prompt-warning voice-notice" role="status" data-testid="voice-aside">
           <span>{aside.note}</span>
           {aside.words
-            ? <button type="button" className="btn btn-sm" onClick={voice.asideKeep}>Put in the box</button>
-            : <button type="button" className="btn btn-sm" onClick={voice.asideRetry}>Try again</button>}
-          <button type="button" className="btn btn-sm" onClick={voice.asideDismiss}>Dismiss</button>
+            ? <button type="button" className="btn btn-sm" onClick={() => voice.asideKeep(aside.id)}>Put in the box</button>
+            : <button type="button" className="btn btn-sm" onClick={() => voice.asideRetry(aside.id)}>Try again</button>}
+          <button type="button" className="btn btn-sm" onClick={() => voice.asideDismiss(aside.id)}>Dismiss</button>
         </div>
-      )}
+      ))}
     </>
   );
 }

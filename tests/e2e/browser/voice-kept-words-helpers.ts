@@ -71,6 +71,46 @@ export function registerVoiceKeptWordsScenarios(): void {
     expect(await sends(page)).toHaveLength(0)
   })
 
+  test('words waiting over the box stay there when a later take is heard aside, with or without words of its own', async ({ page }) => {
+    await setup(page, { serverVoice: true })
+    let reads = 'And the second one?'
+    const asked: string[] = []
+    await page.route('**/api/stt/draft', (route) => {
+      if (!route.request().postDataJSON().final) return route.fulfill({ json: { text: '', durationMs: 5 } })
+      asked.push(reads)
+      return route.fulfill({ json: { text: reads, durationMs: 300, audioMs: ALL_OF_IT } })
+    })
+    await page.route('**/api/stt/save', (route) => route.fulfill({ json: { recordingId: 'rec-aside', debugAudioPath: '' } }))
+    await openVoice(page)
+    const bar = page.getByTestId('voice-bar')
+    const lines = page.getByTestId('voice-aside')
+    const softWordsThenAnAnswer = async (text: string) => {
+      await expect(bar).toHaveAttribute('data-phase', 'listening', { timeout: 30_000 })
+      await talkSoftly(page)
+      await answer(page, text)
+    }
+    await softWordsThenAnAnswer('Two meetings and one review.')
+    await expect(lines).toHaveCount(1, { timeout: 20_000 })
+    await expect(lines.first()).toContainText('Not sent: "And the second one?"')
+    // A cough: heard aside, no words. The words of the take before it are still there.
+    reads = ''
+    await softWordsThenAnAnswer('The review is at three.')
+    await expect.poll(() => asked.length, { timeout: 20_000 }).toBe(2)
+    await expect(bar).toHaveAttribute('data-phase', 'speaking', { timeout: 20_000 })
+    await expect(lines).toHaveCount(1)
+    await expect(lines.first()).toContainText('Not sent: "And the second one?"')
+    // More words: a line of their own, under the first.
+    reads = 'Then the third.'
+    await softWordsThenAnAnswer('Nothing after that.')
+    await expect(lines).toHaveCount(2, { timeout: 20_000 })
+    await expect(lines.first()).toContainText('Not sent: "And the second one?"')
+    await expect(lines.nth(1)).toContainText('Not sent: "Then the third."')
+    await lines.first().getByRole('button', { name: 'Dismiss' }).click()
+    await expect(lines).toHaveCount(1)
+    await expect(lines.first()).toContainText('Not sent: "Then the third."')
+    expect(await sends(page)).toHaveLength(0)
+  })
+
   test('an answer that begins in a silent room drops the take: nothing is heard aside', async ({ page }) => {
     await setup(page, { serverVoice: true })
     const asked = await asideReadsAs(page, 'A word nobody said')
@@ -145,6 +185,30 @@ export function registerVoiceKeptWordsScenarios(): void {
     await column.getByTestId('voice-close').click()
     await expect(page.getByTestId('voice-bar')).toHaveCount(0)
     await expect(column.locator('textarea').first()).toHaveValue('typed before What is on today?', { timeout: 20_000 })
+    expect(await sends(page)).toHaveLength(0)
+  })
+
+  test('going back to the keyboard in the middle of a sentence the engine finds no words in keeps the recording and says so', async ({ page }) => {
+    await setup(page, { serverVoice: true })
+    // Speech was heard, so the take goes the way that keeps its recording, never the one that keeps nothing.
+    const kept: number[] = []
+    const aside = await asideReadsAs(page, '')
+    await page.route('**/api/stt/transcribe**', (route) => {
+      kept.push(route.request().postDataBuffer()?.length ?? 0)
+      return route.fulfill({ json: { text: '', durationMs: 400, recordingId: 'rec-closed' } })
+    })
+    const column = await openVoice(page)
+    const box = column.locator('textarea').first()
+    await box.fill('typed before')
+    await micGain(page, LOUD)
+    await expect(page.getByTestId('voice-status')).toHaveAttribute('title', 'Hearing you, pause to send', { timeout: 10_000 })
+    await column.getByTestId('voice-close').click()
+    await expect(page.getByTestId('voice-bar')).toHaveCount(0)
+    await expect(page.getByTestId('voice-mic-error')).toHaveText('No words found in what you said. Recording saved.', { timeout: 20_000 })
+    expect(kept).toHaveLength(1)
+    expect(kept[0]!).toBeGreaterThan(1000)
+    expect(aside).toEqual([])
+    await expect(column.locator('textarea').first()).toHaveValue('typed before')
     expect(await sends(page)).toHaveLength(0)
   })
 

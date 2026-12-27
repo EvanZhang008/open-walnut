@@ -93,9 +93,17 @@ const MAY_HOLD_WORDS_NOTE = 'This may have your words, not sent. Recording saved
 /** Speech was heard and the engine found no words in it. */
 const NO_WORDS_NOTE = 'No words found in what you said. Recording saved.';
 const notSentNote = (words: string): string => `Not sent: "${words}"`;
-/** A take being said is kept in the browser as far as it got this often at most, and less often as it grows (each time holds all of it). */
+/**
+ * A take being said is kept in the browser as far as it got this often at most, and less often as it grows (each
+ * time holds all of it), though never less often than SO_FAR_AT_LEAST_MS. One nobody was heard talking in yet,
+ * which only may hold words, starts later.
+ */
 const SO_FAR_EVERY_MS = 2_000;
+const SO_FAR_SOFT_EVERY_MS = 5_000;
 const SO_FAR_GROWTH = 0.25;
+const SO_FAR_AT_LEAST_MS = 15_000;
+/** Lines of takes that did not become a message shown at once: the oldest gives way, one without words first. */
+const ASIDES_MAX = 3;
 const withoutWaitingNote = (note: string | null): string | null => (note === WAITING_NOTE || note === LOADING_NOTE ? null : note);
 const withoutReadingNote = (note: string | null): string | null => (note === CUT_OFF_NOTE || note === NOT_READ_NOTE || note === NO_VOICE_NOTE ? null : withoutWaitingNote(note));
 
@@ -108,6 +116,7 @@ export interface VoiceSendOptions {
 
 /** A take that did not become a message: its words, or the line that says its recording is kept. */
 export interface AsideTake {
+  id: number;
   note: string;
   /** What it was heard to say; null when it was not heard, or held no words. */
   words: string | null;
@@ -146,14 +155,14 @@ export interface VoiceConversation {
   hearAgain: (() => void) | null;
   /** The person stopped the session's turn from the bar: its answer is not read. */
   stoppedRun: () => void;
-  /** The newest take that did not become a message and has something to show; null when there is none. */
-  aside: AsideTake | null;
-  /** Its words go in the composer. */
-  asideKeep: () => void;
-  /** It is heard once more. */
-  asideRetry: () => void;
-  /** The line goes away (the recording stays where it is kept). */
-  asideDismiss: () => void;
+  /** The takes that did not become a message and have something to show, oldest first (a few at most). */
+  asides: AsideTake[];
+  /** The words of that one go in the composer. */
+  asideKeep: (id: number) => void;
+  /** That one is heard once more. */
+  asideRetry: (id: number) => void;
+  /** That line goes away (the recording stays where it is kept). */
+  asideDismiss: (id: number) => void;
 }
 
 type Box<T> = { readonly current: T };
@@ -208,7 +217,7 @@ export function useVoiceConversation(
   const [opening, setOpening] = useState(false);
   const [liveText, setLiveText] = useState<string | null>(null);
   const [reading, setReading] = useState<Reading | null>(null);
-  const [aside, setAside] = useState<AsideTake | null>(null);
+  const [asides, setAsides] = useState<AsideTake[]>([]);
   const [stoppedReading, setStoppedReading] = useState<Reading | null>(null);
   /** The take that opened when the reading was cut short: speech in a later one takes `stoppedReading` away. */
   const stoppedTakeRef = useRef(0);
@@ -249,9 +258,10 @@ export function useVoiceConversation(
   const answerRef = useRef<VoiceAnswer | null>(null);
   /** The take the line "not transcribed" is about, heard again on request. */
   const unheardRef = useRef<Unheard | null>(null);
-  /** The take the `aside` line is about, and a count that tells the newest one heard aside from an older one still on its way. */
-  const asideRef = useRef<Unheard | null>(null);
-  const asideSeqRef = useRef(0);
+  /** The take each line of `asides` is about (by the line's id), the ones being heard again, and the last id given. */
+  const asideTakesRef = useRef(new Map<number, Unheard>());
+  const asideBusyRef = useRef(new Set<number>());
+  const asideIdRef = useRef(0);
   /** The take a talk-over opened: a sound set it off, so it may hold words whatever is heard in it afterwards. */
   const bySoundRef = useRef(0);
   /** The conversation (its `gen`) that closed back to the keyboard: the words of a take still being heard then go in the composer. */
@@ -308,7 +318,7 @@ export function useVoiceConversation(
     if (!current) return;
     // Whether the open take may hold words, read before anything below starts the hearing afresh: speech was
     // heard in it, something in it was over the room, or a sound over an answer opened it.
-    const mayHold = current.phase === 'listening' && (current.heard || takeSoundRef.current.sound || bySoundRef.current === current.take);
+    const mayHold = current.phase === 'listening' && (current.heard || takeHoldsSound() || bySoundRef.current === current.take);
     const step = reduceVoice(current, event);
     stateRef.current = step.state;
     setState(step.state);
@@ -447,57 +457,103 @@ export function useVoiceConversation(
     return micOpeningRef.current;
   };
 
-  /** What came of a take heard aside is shown while this conversation is open and no newer one was heard aside since. */
-  const showAside = (gen: number, seq: number, take: Unheard, line: AsideTake) => {
-    if (genRef.current !== gen || asideSeqRef.current !== seq) return;
-    asideRef.current = take;
-    setAside(line);
+  /**
+   * Something in the open take was over the room, by either measure: take-sound.ts (8 dB over the room, which
+   * finds a far softer voice in a quiet room) or the level near speech of voice-activity.ts (which finds a
+   * voice in a room loud enough that 8 dB over it is more than that).
+   */
+  const takeHoldsSound = () => takeSoundRef.current.sound || activityRef.current.sound;
+
+  /**
+   * What came of a take that did not become a message is shown while this conversation is open: a new line, or
+   * in place of the line `id` (that take heard again). A later take never takes an earlier one's words off the
+   * screen: only past ASIDES_MAX the oldest line goes, one without words first.
+   */
+  const showAside = (gen: number, take: Unheard, line: { note: string; words: string | null }, id?: number) => {
+    if (genRef.current !== gen) return;
+    if (id !== undefined) {
+      if (!asideTakesRef.current.has(id)) return;
+      setAsides((lines) => lines.map((l) => (l.id === id ? { ...line, id } : l)));
+      return;
+    }
+    const next = ++asideIdRef.current;
+    asideTakesRef.current.set(next, take);
+    setAsides((lines) => {
+      const all = [...lines, { ...line, id: next }];
+      while (all.length > ASIDES_MAX) {
+        const gone = all.find((l) => !l.words) ?? all[0]!;
+        all.splice(all.indexOf(gone), 1);
+        asideTakesRef.current.delete(gone.id);
+      }
+      return all;
+    });
+  };
+
+  /** Voice mode closed back to the keyboard: what came of a take that was open then goes in the composer, or the one line shown there says so. */
+  const afterClose = (sessionId: string, text: string | null | undefined, note: string | null) => {
+    if (sessionRef.current !== sessionId) return;
+    const words = text?.trim();
+    if (words) keepRef.current?.(words);
+    else if (note) setMicError(note);
   };
 
   /**
-   * A take that did not become a message is heard aside, by the pass that keeps nothing: a cough or a
-   * minute of the room leaves no recording behind. Words: they wait over the composer (`line`), or go
-   * in it (`box`: the conversation closed back to the keyboard), and the recording is kept with them.
-   * No words: it is let go. Not heard: the recording stays kept, and the line says so.
+   * A take that did not become a message is heard aside. Its words wait over the composer (`line`), or go in
+   * it (`box`: the conversation closed back to the keyboard), and are never sent on their own.
+   *
+   * `spoke`: speech was heard in it. It is heard like any take, by the pass that keeps the recording
+   * whatever comes of it, and no words found is said. Otherwise it only may hold words (a sound over the
+   * room): it is heard by the pass that keeps nothing, so a cough or a minute of the room leaves no
+   * recording, kept with its words when it has some, let go when it has none. Not heard at all, either
+   * kind stays kept and the line says so.
    */
-  const hearAside = (clip: Take, where: 'line' | 'box' | 'nowhere') => {
+  const hearAside = (clip: Take, where: 'line' | 'box' | 'nowhere', spoke: boolean, sessionId: string) => {
     const gen = genRef.current;
-    const seq = ++asideSeqRef.current;
-    const sessionId = sessionRef.current;
     const kept = unheardTakes.add(clip);
     unheardTakes.endSoFar();
+    const tell = (words: string, noWords: string | null) => {
+      log.info('voice', 'a take that was not sent was heard aside', { sessionId, takeMs: Math.round(clip.ms), chars: words.length, where, spoke });
+      if (where === 'box') afterClose(sessionId, words, noWords);
+      else if (where === 'line' && (words || noWords)) showAside(gen, kept, words ? { note: notSentNote(words), words } : { note: noWords!, words: null });
+    };
     void (async () => {
       try {
+        if (spoke) {
+          const result = await unheardTakes.hear(kept);
+          kept.recordingId ??= result.recordingId;
+          tell((result.text ?? '').trim(), NO_WORDS_NOTE);
+          return;
+        }
         const heard = await unheardTakes.keepBack(kept, hearTake(clip, new AbortController().signal));
         if (!heard) throw new Error('too long for the pass that keeps nothing');
         const words = heard.text.trim();
-        log.info('voice', 'a take that was not sent was heard aside', { sessionId, takeMs: Math.round(clip.ms), chars: words.length, where });
-        if (!words) { unheardTakes.letGo(kept); return; }
-        void unheardTakes.during(kept, () => keepTake(clip, heard)).catch((err) => log.warn('voice', 'the recording of a take was not kept', { sessionId, error: err instanceof Error ? err.message : String(err) }));
-        if (where === 'line') showAside(gen, seq, kept, { note: notSentNote(words), words });
-        else if (where === 'box' && sessionRef.current === sessionId) keepRef.current?.(words);
+        if (words) void unheardTakes.during(kept, () => keepTake(clip, heard)).catch((err) => log.warn('voice', 'the recording of a take was not kept', { sessionId, error: err instanceof Error ? err.message : String(err) }));
+        else unheardTakes.letGo(kept);
+        tell(words, null);
       } catch (err) {
         log.warn('voice', 'a take that was not sent could not be heard aside: its recording is kept', { sessionId, takeMs: Math.round(clip.ms), error: err instanceof Error ? err.message : String(err) });
-        if (where === 'line') showAside(gen, seq, kept, { note: MAY_HOLD_WORDS_NOTE, words: null });
-        // Back at the keyboard no voice line is shown: the one line there is says so.
-        else if (where === 'box' && sessionRef.current === sessionId) setMicError(MAY_HOLD_WORDS_NOTE);
+        if (where === 'line') showAside(gen, kept, { note: MAY_HOLD_WORDS_NOTE, words: null });
+        else if (where === 'box') afterClose(sessionId, null, MAY_HOLD_WORDS_NOTE);
       }
     })();
   };
 
   /**
    * The open take ends without becoming a message (the machine's `leave-take`, a take started afresh
-   * after a quiet minute, the conversation closing). `mayHoldWords`: something in it was over the room.
+   * after a quiet minute, the conversation closing). `mayHoldWords`: something in it was over the room;
+   * `spoke`: speech was heard in it.
    */
-  const leaveTake = (mic: VoiceMic | null, mayHoldWords: boolean, where: 'line' | 'box' | 'nowhere' = 'line') => {
+  const leaveTake = (mic: VoiceMic | null, mayHoldWords: boolean, where: 'line' | 'box' | 'nowhere' = 'line', spoke = false) => {
     if (!mic) return;
     if (!mayHoldWords || !mic.recording) {
       mic.discardTake();
       unheardTakes.endSoFar();
       return;
     }
+    // Read now: by the time the recorder hands the take over, another session may be shown.
+    const sessionId = sessionRef.current;
     void mic.finishTake().then((clip) => {
-      if (clip) hearAside(clip, where);
+      if (clip) hearAside(clip, where, spoke, sessionId);
       else unheardTakes.endSoFar();
     });
   };
@@ -531,15 +587,12 @@ export function useVoiceConversation(
         const claimed = ahead().claim(take);
         const sessionId = sessionRef.current;
         // The conversation closed while this take was heard: nothing is sent, and its recording is kept with its
-        // words; closed back to the keyboard, those words go in the composer.
-        const afterClose = (text: string | null | undefined) => {
-          const words = text?.trim();
-          if (words && boxGenRef.current === gen && sessionRef.current === sessionId) keepRef.current?.(words);
-        };
+        // words; closed back to the keyboard, those words go in the composer, and not heard is said there.
+        const closed = (text: string | null | undefined, note: string | null = null) => { if (boxGenRef.current === gen) afterClose(sessionId, text, note); };
         // Speech was heard and the engine found no words in it: said over the composer, with the way to hear it again.
         const noWords = (kept: Unheard) => {
           const s = stateRef.current;
-          if (s?.phase === 'transcribing' && s.take === take && !s.pauseIfEmpty) showAside(gen, ++asideSeqRef.current, kept, { note: NO_WORDS_NOTE, words: null });
+          if (s?.phase === 'transcribing' && s.take === take && !s.pauseIfEmpty) showAside(gen, kept, { note: NO_WORDS_NOTE, words: null });
         };
         void (async () => {
           let kept: Unheard | null = null;
@@ -548,7 +601,7 @@ export function useVoiceConversation(
             if (clip) kept = unheardTakes.add(clip);
             unheardTakes.endSoFar();
             if (genRef.current !== gen) {
-              if (kept) void unheardTakes.hear(kept).then((result) => afterClose(result.text), () => {});
+              if (kept) void unheardTakes.hear(kept).then((result) => closed(result.text), () => closed(null, MAY_HOLD_WORDS_NOTE));
               return;
             }
             if (!clip || !kept) { dispatch({ type: 'transcribed', take, text: '' }); return; }
@@ -557,8 +610,8 @@ export function useVoiceConversation(
             const keepHeard = (heard: Heard) => unheardTakes.during(mine, () => keepTake(clip, heard)).catch((err) => log.warn('voice', 'the recording of a take was not kept', { sessionId: sessionRef.current, error: err instanceof Error ? err.message : String(err) }));
             const early = claimed ? await unheardTakes.keepBack(mine, claimed) : null;
             if (genRef.current !== gen) {
-              if (early) { afterClose(early.text); void keepHeard(early); }
-              else void hearWhole().then((result) => afterClose(result.text), () => {});
+              if (early) { closed(early.text); void keepHeard(early); }
+              else void hearWhole().then((result) => closed(result.text), () => closed(null, MAY_HOLD_WORDS_NOTE));
               return;
             }
             if (early) {
@@ -570,12 +623,12 @@ export function useVoiceConversation(
               return;
             }
             const result = await hearWhole();
-            if (genRef.current !== gen) { afterClose(result.text); return; }
+            if (genRef.current !== gen) { closed(result.text); return; }
             mine.recordingId ??= result.recordingId;
             if (!(result.text ?? '').trim()) noWords(mine);
             dispatch({ type: 'transcribed', take, text: result.text ?? '' });
           } catch (err) {
-            if (genRef.current !== gen) return;
+            if (genRef.current !== gen) { closed(null, kept ? MAY_HOLD_WORDS_NOTE : null); return; }
             unheardRef.current = kept;
             dispatch({ type: 'transcribe-failed', take, error: notHeard(err, kept), kept: !!kept });
           }
@@ -726,13 +779,15 @@ export function useVoiceConversation(
     // In the middle of the answer: the session learns what was heard of it, as after any other cut.
     if (s && speaker && !speaker.idle && !s.acking && (s.phase === 'speaking' || s.hold)) reportCut();
     // In the middle of a take: what was said is not dropped. One already being heard goes on to its words.
-    if (s?.phase === 'listening') leaveTake(micRef.current, s.heard || takeSoundRef.current.sound || bySoundRef.current === s.take, toKeyboard ? 'box' : 'nowhere');
-    else unheardTakes.endSoFar();
+    if (s?.phase === 'listening') leaveTake(micRef.current, s.heard || takeHoldsSound() || bySoundRef.current === s.take, toKeyboard ? 'box' : 'nowhere', s.heard);
+    // (Only a conversation that was open ends a take here: the keeper is the page's one, and another panel's take may be going on.)
+    else if (s) unheardTakes.endSoFar();
     boxGenRef.current = toKeyboard ? genRef.current : 0;
     genRef.current++;
-    asideSeqRef.current++;
-    asideRef.current = null;
-    setAside(null);
+    bySoundRef.current = 0;
+    asideTakesRef.current.clear();
+    asideBusyRef.current.clear();
+    setAsides([]);
     setStoppedReading(null);
     live().clear();
     aheadRef.current?.close();
@@ -877,38 +932,40 @@ export function useVoiceConversation(
     return () => devices.removeEventListener('devicechange', changed);
   }, []);
 
-  const asideKeep = useLeanCallback(() => {
-    const words = aside?.words;
+  const asideGone = (id: number) => {
+    asideTakesRef.current.delete(id);
+    setAsides((lines) => lines.filter((l) => l.id !== id));
+  };
+
+  const asideKeep = useLeanCallback((id: number) => {
+    const words = asides.find((l) => l.id === id)?.words;
     if (!words) return;
     keepRef.current?.(words);
-    asideRef.current = null;
-    setAside(null);
-  }, [aside]);
+    asideGone(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [asides]);
 
-  const asideRetry = useLeanCallback(() => {
-    const take = asideRef.current;
-    if (!take) return;
+  const asideRetry = useLeanCallback((id: number) => {
+    const take = asideTakesRef.current.get(id);
+    // One press at a time: a second one before the server has the recording would upload it again.
+    if (!take || asideBusyRef.current.has(id)) return;
+    asideBusyRef.current.add(id);
     const gen = genRef.current;
-    const seq = ++asideSeqRef.current;
     void unheardTakes.hear(take).then(
       (result) => {
         const words = (result.text ?? '').trim();
         take.recordingId ??= result.recordingId;
-        showAside(gen, seq, take, words ? { note: notSentNote(words), words } : { note: NO_WORDS_NOTE, words: null });
+        showAside(gen, take, words ? { note: notSentNote(words), words } : { note: NO_WORDS_NOTE, words: null }, id);
       },
-      () => showAside(gen, seq, take, { note: MAY_HOLD_WORDS_NOTE, words: null }),
-    );
+      () => showAside(gen, take, { note: MAY_HOLD_WORDS_NOTE, words: null }, id),
+    ).finally(() => { asideBusyRef.current.delete(id); });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const asideDismiss = useLeanCallback(() => {
-    asideSeqRef.current++;
-    asideRef.current = null;
-    setAside(null);
-  }, []);
+  const asideDismiss = useLeanCallback((id: number) => asideGone(id), []);
 
   // A take that picked up sound is never dropped by a tap (conversation-machine.ts).
-  const tap = useLeanCallback(() => dispatch({ type: 'tap', sound: takeSoundRef.current.sound }), [dispatch]);
+  const tap = useLeanCallback(() => dispatch({ type: 'tap', sound: takeHoldsSound() }), [dispatch]);
 
   const stoppedRun = useLeanCallback(() => {
     answer().runStopped();
@@ -955,12 +1012,14 @@ export function useVoiceConversation(
         if (stillMs === null || stillMs < DRAFTS_REST_MS) live().tick(mic, s, now);
         // Before the pause is told: a sound in this very sample drops what was heard ahead of it.
         if (s.heard) ahead().tick(s.take, stillMs);
-        // They are talking: what the take holds so far is kept in the browser, for a page that goes away mid sentence.
-        if (s.heard && now >= soFarRef.current.nextAt) {
+        // They are talking, or may be (something was over the room): what the take holds so far is kept in the
+        // browser, for a page that goes away in the middle of a sentence.
+        const every = s.heard ? SO_FAR_EVERY_MS : takeHoldsSound() || bySoundRef.current === s.take ? SO_FAR_SOFT_EVERY_MS : null;
+        if (every !== null && now >= soFarRef.current.nextAt) {
           const part = mic.peekTake();
-          if (part && part.ms > soFarRef.current.ms) {
+          if (part && part.ms > soFarRef.current.ms && part.ms >= every) {
             unheardTakes.keepSoFar(part);
-            soFarRef.current = { ms: part.ms, nextAt: now + Math.max(SO_FAR_EVERY_MS, part.ms * SO_FAR_GROWTH) };
+            soFarRef.current = { ms: part.ms, nextAt: now + Math.min(SO_FAR_AT_LEAST_MS, Math.max(every, part.ms * SO_FAR_GROWTH)) };
           }
         }
         if (ev === 'speech-start') dispatch({ type: 'speech-start' });
@@ -973,8 +1032,11 @@ export function useVoiceConversation(
           if (s.listenFirst && quietMs > (s.hold ? HOLD_QUIET_MS : LISTEN_FIRST_MS)) dispatch({ type: 'take-quiet' });
           else if (quietMs > TAKE_REFRESH_MS) {
             // The minute that ends here is heard aside when anything in it was over the room.
-            leaveTake(mic, takeSoundRef.current.sound || bySoundRef.current === s.take);
+            leaveTake(mic, takeHoldsSound() || bySoundRef.current === s.take);
+            // The same take number goes on with a new recording: the sound that opened the old one is not in it.
+            if (bySoundRef.current === s.take) bySoundRef.current = 0;
             takeSoundRef.current.begin();
+            soFarRef.current = { ms: 0, nextAt: 0 };
             mic.startTake();
             activityRef.current.reset(LISTEN_OPTIONS);
             listenSinceRef.current = now;
@@ -1042,5 +1104,5 @@ export function useVoiceConversation(
     return () => close(false);
   }, [sessionId, close]);
 
-  return { open: state !== null || opening, state, level, engine, engineNote, micError, micWarning, liveText, reading, stoppedReading, start, stop, tap, replay, hearAgain: state && canHearAgain(state) ? hearAgain : null, stoppedRun, aside, asideKeep, asideRetry, asideDismiss };
+  return { open: state !== null || opening, state, level, engine, engineNote, micError, micWarning, liveText, reading, stoppedReading, start, stop, tap, replay, hearAgain: state && canHearAgain(state) ? hearAgain : null, stoppedRun, asides, asideKeep, asideRetry, asideDismiss };
 }

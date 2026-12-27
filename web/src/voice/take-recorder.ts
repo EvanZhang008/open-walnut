@@ -152,16 +152,23 @@ export class TakeRecorder {
     });
   }
 
-  /** The take so far, whole; null when no take is running. */
+  /**
+   * The take so far, whole; null when no take is running. A recorder the browser stopped by itself (the
+   * microphone went away in the middle of a sentence) still hands over what it recorded until then.
+   */
   finish(): Promise<Take | null> {
     const recorder = this.recorder;
-    if (!recorder || recorder.state === 'inactive') return Promise.resolve(null);
+    if (!recorder) return Promise.resolve(null);
     this.recorder = null;
     this.early = false;
     this.rises = 0;
     const ms = this.now() - this.startedAt;
     const parts = this.parts;
     this.parts = [];
+    if (recorder.state === 'inactive') {
+      const blob = new Blob(parts, { type: recorder.mimeType || 'audio/webm' });
+      return Promise.resolve(blob.size > 0 ? { blob, format: recorderFormat().format, ms } : null);
+    }
     return new Promise((resolve) => {
       recorder.onstop = () => {
         const blob = new Blob(parts, { type: recorder.mimeType || 'audio/webm' });

@@ -70,6 +70,8 @@ export class UnheardTakes {
   private soFarKey: string | null = null;
   /** The writes of that key, one after the other: a part never lands after the take was let go. */
   private soFarWork: Promise<void> = Promise.resolve();
+  /** The newest whole take on its way into the browser's storage: what was kept of it so far is let go only after it. */
+  private keeping: Promise<void> = Promise.resolve();
   constructor(private readonly deps: UnheardDeps) {}
 
   /**
@@ -94,7 +96,8 @@ export class UnheardTakes {
     const key = this.soFarKey;
     if (!key) return;
     this.soFarKey = null;
-    this.soFarWork = this.soFarWork.then(() => this.forget(key)).catch(() => {});
+    const whole = this.keeping;
+    this.soFarWork = this.soFarWork.then(() => whole).then(() => this.forget(key)).catch(() => {});
   }
 
   /** This take was heard and held no words: nothing of it is kept. */
@@ -107,7 +110,7 @@ export class UnheardTakes {
     const take: Unheard = { blob: clip.blob, format: clip.format };
     const key = `take:${randomId()}`;
     this.waiting.set(take, key);
-    void this.keepHere(take, key).catch(() => {});
+    this.keeping = this.keepHere(take, key).catch(() => {});
     this.saveLater();
     return take;
   }
