@@ -156,7 +156,8 @@ describe.each([
     expect(await read(id)).toEqual(t)
   })
 
-  it.each([['a question about it', 'What does each cost?', null], ['his choice', 'Oak', 'choice']] as const)('he wrote on in the chat after the decision, %s: it reads no answer by itself, and seen="yes" reads the last one alone', async (_what, words, how) => {
+  it.each([['a question about it', 'What does each cost?', null], ['his choice', 'Oak', 'choice']] as const)('he wrote on in the chat after the decision, %s: it reads no answer by itself, and seen="yes" reads the last one alone', async (_what, words, asked) => {
+    let how: 'choice' | null = asked
     const q1 = await say('Where does the compost bin go?', 50)
     const id = q1.thread.id
     await answer(q1.message.id, BIN, 45)
@@ -164,6 +165,8 @@ describe.each([
     await answer(q2.message.id, CAGE, 29)
     then(10)
     await decide(id)
+    // A choice said in the chat answers the card only when the agent says so (asked-answer.ts).
+    if (response) how = null
     const his = await say(words, 5, id)
     const before = await read(id)
     expect([acts(before), readAts(before)]).toEqual([[[BIN, null], [CAGE, null], ['Oak or larch for the cage?', how]], [null, null, null]])
@@ -246,7 +249,7 @@ describe.each([
     await decide(id)
     const his = await say('What does each cost?', 5, id)
     const before = await read(id)
-    expect([before.reportAsk?.id, before.state, decides(before)]).toEqual(['ask-gate01', 'working', ['Oak or larch for the cage?']])
+    expect([before.reportAsk?.id, before.state, decides(before)]).toEqual(['ask-gate01', response ? 'needs' : 'working', ['Oak or larch for the cage?']])
     expect(await seen(id, his.message.id)).toEqual(acked ? [{ thread: id, why: 'decides' }] : [])
     const t = await read(id)
     if (acked) expect(t).toEqual(before)
