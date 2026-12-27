@@ -40,7 +40,7 @@ const LISTED: Readonly<Record<string, readonly [number, Asks]>> = {
   'src/core/org/card-decision.ts': [1, 'move'],
   'src/core/org/card-line-below.ts': [3, 'line'],
   'src/core/org/card-pointer.ts': [3, 'own'],
-  'src/core/org/choice-reads.ts': [1, 'own'],
+  'src/core/org/choice-reads.ts': [2, 'own'],
   'src/core/org/done-has-result.ts': [1, 'words'],
   'src/core/org/held-marks.ts': [1, 'own'],
   'src/core/org/held-over.ts': [2, 'own'],

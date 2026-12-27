@@ -206,3 +206,23 @@ it('cards made at random by the store\'s writers: whatever came between, each vi
     }
   }
 }, 60_000)
+
+// The two cards of 2026-12-26, as the store holds them: the question the card asks now has an id of its own, and the task's report still
+// names the older one, in other words.
+describe.each(VIEWS)('%s, as two real cards are stored', (view) => {
+  const OLD = 'Shall Rosa see the two drafts?', oldAsk = (c: Card, late: boolean) => ({ id: 'ask-0c1b2c3d1', at: late ? at(c.min - 1) : at(11_940), ask: OLD, ...(late ? {} : { options: ['Both', 'Beds', 'None'] }) })
+  const opened = (c: Card) => { c.opens(FIRST); c.t.ask = OLD; c.t.opener.replies.find((r: Loose) => r.kind === 'ask').ask = OLD; return c }
+  it('the explanation begins with the question, after a merge and an unread update', async () => {
+    const c = opened(new Card().other(true)).merged().says(NEWS).again(why(1, 0))
+    const text = await draw(view, { ...c.page, reportAsk: oldAsk(c, false), askThread: { id: 'ask-0c1b2c3d1', at: at(11_940) } })
+    expect(PICKS.every((p) => text.includes(p)), text).toBe(true)
+    expect(times(END, text), text).toBe(1)
+  })
+  it('it was put first a week ago, and the report names the older question after it', async () => {
+    const c = opened(new Card()).says('Rosa is away.'), first = at(c.min - 60)
+    c.again(FIRST); c.step('a week', 9000); c.again(why(1, 1)); c.t.needsAt = first
+    const text = await draw(view, { ...c.page, reportAsk: oldAsk(c, true), askThread: { id: 'ask-0c1b2c3d1', at: at(11_940) } })
+    expect(PICKS.every((p) => text.includes(p)), text).toBe(true)
+    expect(times(END, text), text).toBe(1)
+  })
+})

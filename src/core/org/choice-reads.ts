@@ -37,9 +37,15 @@ export function askedAfterSummary(t: { needsAt?: string; replyAt?: string }): bo
 
 /** What decisionApart reads of a thread. */
 export interface DecisionShape {
-  needsAt?: string; replyAt?: string; closed?: unknown; state?: string;
+  needsAt?: string; replyAt?: string; closed?: unknown; state?: string; askId?: string;
   heldAsk?: unknown; reportAsk?: unknown; letter?: { done?: true; off?: true }; choice?: { done?: true; off?: true };
 }
+
+/**
+ * What `t` asks him is its task's own report, drawn from that. Never where the card asks a question of its own beside it: the report may
+ * still name the one that question took the place of (2026-12-26: two cards asked with no explanation, for the report's older id). Pure.
+ */
+const drawnFromReport = (t: DecisionShape): boolean => !!t.heldAsk || (!!t.reportAsk && !(t.state === 'needs' && !!t.askId && t.askId !== (t.reportAsk as { id?: string }).id));
 
 /**
  * The ONE rule "the decision is a box of its own, drawn from none of the card's entries": asked after
@@ -53,7 +59,7 @@ export interface DecisionShape {
  * (tests/web/decision-apart-guard.test.ts enumerates the page's decision kinds). Pure.
  */
 export function decisionApart(t: DecisionShape): boolean {
-  return askedAfterSummary(t) || !!t.heldAsk || !!t.reportAsk || holdsItem(t);
+  return askedAfterSummary(t) || drawnFromReport(t) || holdsItem(t);
 }
 
 /** A decision's message and all its words (`text`), with the messages of his in its Request (`under`: none for one written under the first post), and what else the node says there (`beside`). */
@@ -90,7 +96,7 @@ export function questionMessage(t: Parameters<typeof decisionsSaid>[0], id: stri
 const sameAsked = (r: ThreadReply, ask: string | undefined): boolean => !!ask?.trim() && flat(bare(r.ask ?? '')) === flat(bare(ask));
 /** The decision `t` asks him now: the message that stands, or the one its own question was put with (questionMessage) where none does or that one is newer: an older asking left open never speaks for it. None for a task's ask it holds, which is drawn from that. Pure. */
 export function decisionMessage(t: DecisionShape & { messages?: readonly unknown[] }): DecisionSaid | null {
-  if (t.closed || t.state !== 'needs' || t.heldAsk || t.reportAsk) return null;
+  if (t.closed || t.state !== 'needs' || drawnFromReport(t)) return null;
   const x = t as unknown as RequestThread;
   const a = requestsOf(x).map((v) => standingAsk(v.replies, x)).find((r) => !!r);
   const own = questionMessage(x, x.askId, x.ask);
@@ -193,6 +199,8 @@ export function entrySeen<M extends ViewMessage>(e: CardEntry<M>): AckSeen | nul
  * nothing, as the card he saw is not known. Pure.
  */
 export function decisionBoxSeen<M extends ViewMessage>(t: ViewThread<M> & Described & DecisionShape, shared: ReadonlySet<string>, sentAt?: string): AckSeen | null {
+  // Stored, a card says not whether he saw its own question or its task's report's (withHeldAsk): his choice reads neither box, and what was not on his card stays his to read.
+  if (t.reportAsk) return null;
   if (sentAt !== undefined && (questionAt(t) ?? '') > sentAt) return null;
   const e = decisionPick(t, cardView(t, shared, { reply: true }))?.entry;
   if (!e) return null;
