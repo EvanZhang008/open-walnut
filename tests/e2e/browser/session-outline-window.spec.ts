@@ -33,6 +33,8 @@ const EARLY = 3
 /** Row 228: inside the tail, today. */
 const LATE = 228
 const LAST_REPLY = 'outline filler reply 230'
+/** A comment of his, waiting for his next message. */
+const COMMENT = { id: 'pc-window-120', msgId: replyUuid(120), role: 'assistant', quote: { exact: 'outline filler reply 120' }, text: 'outline filler reply 120', comment: 'Look at this again.', createdAt: '2026-11-16T08:00:00.000Z' }
 
 async function shot(page: Page, name: string): Promise<void> {
   const dir = `/tmp/threads/e2e/${test.info().project.name}`
@@ -166,7 +168,7 @@ test.describe('Outline over a lazy tail', () => {
   // for the reader's own act, which ends a jump: the chat stood wherever it had come to, with no Back to press again.
   test('a double click on Back, and on a row, goes where one click goes; a click of its own stops the chat', async ({ page, request }) => {
     const res = await request.patch(`/api/sessions/${SESSION_ID}`, {
-      data: { pinned_messages: [120, 200].map((n) => ({ msgId: replyUuid(n), role: 'assistant', label: `outline filler reply ${n}`, pinnedAt: new Date().toISOString() })) },
+      data: { pinned_messages: [120, 200].map((n) => ({ msgId: replyUuid(n), role: 'assistant', label: `outline filler reply ${n}`, pinnedAt: new Date().toISOString() })), passage_comments: [COMMENT] },
     })
     expect(res.ok(), await res.text()).toBe(true)
     await page.goto('/')
@@ -182,23 +184,24 @@ test.describe('Outline over a lazy tail', () => {
     const top = (id: string) => history.evaluate((el, id) => el.querySelector(`[data-message-id="${id}"]`)!.getBoundingClientRect().top - el.getBoundingClientRect().top, id)
     const first = await history.evaluate((el) => [...el.querySelectorAll<HTMLElement>('[data-message-id]')].find((r) => r.getBoundingClientRect().top > el.getBoundingClientRect().top)!.dataset.messageId!)
     const was = await top(first)
-    /** Presses `on`, waits until the chat is on its way, and presses the same spot again: as click `count` of one double click. */
-    const twice = async (on: Locator, count: number) => {
-      await openOutline(toc)
+    /** Presses `on`, and the same spot again as click `count` of one double click: at once, or with the chat on its way or there. */
+    const twice = async (on: Locator, count: number, { stays = false, at: when = 'on its way' as 'once' | 'on its way' | 'there' } = {}) => {
+      if (!stays) await openOutline(toc)
       const at = (await on.boundingBox())!
       await page.mouse.move(at.x + at.width / 2, at.y + at.height / 2)
       const from = await history.evaluate((el) => {
         const box = el as HTMLElement
         delete box.dataset.under
-        document.addEventListener('mousedown', () => document.addEventListener('mousedown', (e) => { box.dataset.under = String(box.contains(e.target as Node) && !(e.target as Element).closest('.session-toc')) }, { capture: true, once: true }), { capture: true, once: true })
+        document.addEventListener('mousedown', () => document.addEventListener('mousedown', (e) => { box.dataset.under = String(box.contains(e.target as Node) && !(e.target as Element).closest('.session-toc')); setTimeout(() => { box.dataset.taken = String(!e.defaultPrevented) }) }, { capture: true, once: true }), { capture: true, once: true })
         return el.scrollTop
       })
       await page.mouse.down()
       await page.mouse.up()
-      await history.evaluate((el, from) => new Promise<void>((on) => { const look = () => { if (Math.abs(el.scrollTop - from) > 200) on(); else requestAnimationFrame(look) }; look() }), from)
+      if (when !== 'once') await history.evaluate((el, from) => new Promise<void>((on) => { const look = () => { if (Math.abs(el.scrollTop - from) > 200) on(); else requestAnimationFrame(look) }; look() }), from)
+      if (when === 'there') await atRest(history)
       await page.mouse.down({ clickCount: count })
       await page.mouse.up({ clickCount: count })
-      await expect(history, 'the second click was on the chat itself').toHaveAttribute('data-under', 'true')
+      await expect(history, 'the second click is on the chat itself, or on the list again').toHaveAttribute('data-under', String(!stays))
       await atRest(history)
     }
 
@@ -208,6 +211,13 @@ test.describe('Outline over a lazy tail', () => {
     await twice(back, 2)
     expect(Math.abs(await top(first) - was), 'Back').toBeLessThanOrEqual(2)
     expect(await page.evaluate(() => getSelection()!.toString()), 'no word of the chat is selected').toBe('')
+    // There already at the second click: what stands under the pointer now is not what he pressed.
+    await openOutline(toc)
+    await row(120).click()
+    await atRest(history)
+    await twice(back, 2, { at: 'there' })
+    await expect(history).toHaveAttribute('data-taken', 'false')
+    expect(Math.abs(await top(first) - was), 'Back, there before the second click').toBeLessThanOrEqual(2)
 
     await twice(row(120), 2)
     await expect(history.locator(`[data-message-id="${replyUuid(120)}"]`)).toBeInViewport()
@@ -216,11 +226,23 @@ test.describe('Outline over a lazy tail', () => {
     await atRest(history)
     expect(Math.abs(await top(first) - was), 'Back from a row he clicked twice').toBeLessThanOrEqual(2)
 
+    // A list that stays open asks again on the second click, half way there or there already.
+    const comment = panel.locator('.pending-comments-jump')
+    for (const at of ['on its way', 'there'] as const) {
+      await twice(comment, 2, { stays: true, at })
+      await expect(history.locator(`[data-message-id="${replyUuid(120)}"]`)).toBeInViewport()
+      await openOutline(toc)
+      await back.click()
+      await atRest(history)
+      expect(Math.abs(await top(first) - was), `Back from a comment he clicked twice, ${at} at the second`).toBeLessThanOrEqual(2)
+    }
+
     // Two clicks the system does not take for one double click: the second is his own act.
+    // Pressed at once: a slow machine, or WebKit, is there before a click that waits to see the chat move.
     await openOutline(toc)
     await row(120).click()
     await atRest(history)
-    await twice(back, 1)
+    await twice(back, 1, { at: 'once' })
     expect(Math.abs(await top(first) - was), 'stopped on its way').toBeGreaterThan(200)
   })
 

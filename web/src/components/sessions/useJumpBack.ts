@@ -11,7 +11,7 @@
  */
 import { useLayoutEffect, useRef, type MutableRefObject, type RefObject } from 'react';
 import type { SessionHistoryMessage } from '@/types/session';
-import type { JumpLanding } from './jump-landing';
+import { sameAsk, type JumpLanding } from './jump-landing';
 import { useSetOnChange } from '@/hooks/useSetOnChange';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { isHistoryUserTurn } from '../../../../src/lib/history-turn-window';
@@ -56,6 +56,9 @@ export function useJumpBack(a: JumpBackArgs) {
 
   /** A jump is about to leave: this is the place it leaves from. */
   const arm = useLeanCallback(() => {
+    // The second click of a double click, in a list that stays open, asks for the same jump again: the chat is on its way
+    // by then, or there, and the place he read at is the one kept on the first.
+    if (from.current && sameAsk()) return;
     const el = containerRef.current;
     const read = el && readPlace(el);
     // The end of the rows drawn is the chat's end only when none is held below it.

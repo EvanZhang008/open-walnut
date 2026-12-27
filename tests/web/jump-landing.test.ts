@@ -11,9 +11,9 @@ import { READER_SCROLL_EVENT } from '../../web/src/components/sessions/phone-ses
 import { pinBottomWhileLoading } from '../../web/src/components/sessions/load-bottom-pin'
 
 /** What the page hears of every press and key, as the module listens to it from the start. */
-const told: Record<string, (e: { isTrusted: boolean; timeStamp: number; target?: EventTarget }) => void> = {}
+const told: Record<string, (e: { isTrusted: boolean; timeStamp: number; target?: EventTarget; type?: string; pointerType?: string; detail?: number; preventDefault?: () => void }) => void> = {}
 vi.stubGlobal('window', { addEventListener: (type: string, f: (typeof told)[string]) => { told[type] = f } })
-const { JUMP_QUIET_MS, passageBy, rowBy, startJump, tellJump } = await import('../../web/src/components/sessions/jump-landing')
+const { JUMP_QUIET_MS, passageBy, rowBy, sameAsk, startJump, tellJump } = await import('../../web/src/components/sessions/jump-landing')
 vi.unstubAllGlobals()
 
 const rect = (top: number, height: number) => ({ top, bottom: top + height, height, left: 0, right: 0, width: 100 })
@@ -210,6 +210,7 @@ describe('the second click of the double click that asked for it', () => {
   const mouse = (type: string, detail: number, target: EventTarget = chatText) => {
     const e = new Event(type, { cancelable: true })
     for (const [k, value] of Object.entries({ timeStamp: performance.now(), detail, target, pointerType: 'mouse' })) Object.defineProperty(e, k, { value })
+    told[type]?.({ isTrusted: true, type, pointerType: 'mouse', timeStamp: performance.now(), target, detail, preventDefault: () => e.preventDefault() })
     page.dispatchEvent(e)
     return e
   }
@@ -235,12 +236,33 @@ describe('the second click of the double click that asked for it', () => {
     expect(mouse('click', 2).defaultPrevented, 'that one click only').toBe(false)
   })
 
-  it('on what he pressed first it is that one\'s own to act on', () => {
+  it('is not of what came under the pointer when the jump is there already either, until he presses anew', () => {
+    const { jump, box } = onItsWay()
+    scrollTo(box, LANDED)
+    vi.advanceTimersByTime(JUMP_QUIET_MS)
+    expect(jump.wanted(), 'there').toBe(false)
+    mouse('pointerdown', 0)
+    expect(mouse('mousedown', 2).defaultPrevented).toBe(true)
+    expect(mouse('click', 2).defaultPrevented).toBe(true)
+    mouse('pointerdown', 0)
+    expect(mouse('mousedown', 1).defaultPrevented, 'a word of his own choosing').toBe(false)
+    expect(mouse('mousedown', 2).defaultPrevented).toBe(false)
+  })
+
+  it('on what he pressed first it is that one\'s own to act on, and asks for the same jump', () => {
     const { jump, back } = onItsWay()
+    expect(sameAsk()).toBe(false)
     mouse('pointerdown', 0, back)
     expect(mouse('mousedown', 2, back).defaultPrevented).toBe(false)
     expect(mouse('click', 2, back).defaultPrevented).toBe(false)
     expect(jump.wanted()).toBe(true)
+    expect(sameAsk()).toBe(true)
+    mouse('mousedown', 1, back)
+    expect(sameAsk(), 'pressed anew').toBe(false)
+    onItsWay()
+    mouse('mousedown', 2, back)
+    told.keydown!({ isTrusted: true, timeStamp: performance.now(), type: 'keydown' })
+    expect(sameAsk(), 'a key asks for a jump of its own').toBe(false)
   })
 
   it('a click that begins anew ends the jump, and so does a press the page is told of in no other way', () => {
