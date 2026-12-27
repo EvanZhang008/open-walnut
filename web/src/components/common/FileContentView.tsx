@@ -87,6 +87,7 @@ import { usePreviewFrame } from '@/components/common/preview-frame';
 import { previewFrameName } from '@/components/common/preview-page-storage';
 import { openPopout } from '@/popout/openPopout';
 import { log } from '@/utils/log';
+import { untilComposed } from '@/utils/until-composed';
 import { releasePageSelection } from '@/utils/selection-release';
 import { useHidesHighlights } from '@/hooks/useHidesHighlights';
 import { UNDER_SHEET_ATTR, useSheetMark } from '@/hooks/useSheetMark';
@@ -2025,7 +2026,7 @@ export function FileContentView({
     // path that can fold another writer's work into unsaved typing (three-way
     // merge, and an honest conflict when it overlaps). A pane with no editor
     // (truncated/binary read) has nothing to merge — it just re-reads.
-    if (dirtyRef.current || sig?.content == null) {
+    if (dirtyRef.current || sig?.content == null || (canEditRef.current && untilComposed())) {
       if (canEditRef.current) liveRef.current?.pullNow('other-view');
       else setSelfReload((n) => n + 1);
       return;

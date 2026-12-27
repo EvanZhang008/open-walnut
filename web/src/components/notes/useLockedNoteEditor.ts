@@ -35,6 +35,7 @@ import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { noteDocKey, publishDocSaved } from '@/stores/file-save-signal';
 import { holdUnsavedWork } from '@/utils/unsaved-work';
 import { operationErrorWords } from '@/utils/operation-error-words';
+import { untilComposed } from '@/utils/until-composed';
 import { log } from '@/utils/log';
 
 const SAVE_DEBOUNCE_MS = 600;
@@ -149,6 +150,13 @@ export function useLockedNoteEditor(notePath: string) {
 
   /** Another save came first: merge with the editor as it is now, shown at once, and save that. */
   const mergeTheirs = useLeanCallback(async (edit: LockedEdit, theirs: LockedNoteText): Promise<boolean> => {
+    const composing = untilComposed();
+    if (composing) {
+      const epoch = epochRef.current;
+      dirtyRef.current = true; // hidden meanwhile, the text is unsaved, and hide keeps it
+      await composing;
+      if (!live(epoch)) return false;
+    }
     const disk = diskRef.current!;
     const editor = editorRef.current && !editorRef.current.isDestroyed ? editorRef.current : null;
     const ours = editor ? joinFrontmatter(disk.frontmatter, markdownKeepingSource(editor, disk.seed)) : (loadedRef.current ?? edit.text);
@@ -331,7 +339,10 @@ export function useLockedNoteEditor(notePath: string) {
     if (!disk || path == null || d?.source !== `notes/${path.replace(/\.md$/, '')}` || d.contentHash === disk.hash) return;
     if (busy()) return; // the next save merges
     const epoch = epochRef.current;
-    void lockedNotesApi.read(path).then((r) => {
+    void (async () => {
+      let r = await lockedNotesApi.read(path);
+      // Nothing goes in under a word being composed; what is typed by then is unsaved, and its save merges.
+      for (let composing = untilComposed(); composing; composing = untilComposed()) { await composing; if (!live(epoch)) return; r = await lockedNotesApi.read(path); }
       if (!live(epoch) || pathRef.current !== path || busy() || r.contentHash === diskRef.current!.hash) return;
       const editor = editorRef.current;
       if (!editor || editor.isDestroyed) { mount(r.content, r); return; }
@@ -339,7 +350,7 @@ export function useLockedNoteEditor(notePath: string) {
       showInEditor(editor, body);
       diskRef.current = { base: r.content, hash: r.contentHash, frontmatter, seed: body };
       setUpdatedAt(r.updatedAt);
-    }).catch(() => undefined);
+    })().catch(() => undefined);
   });
 
   // Passwords locked (Lock, another window, Lock all, the unlock running out): hidden at once.

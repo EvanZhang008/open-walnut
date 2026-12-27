@@ -9,6 +9,7 @@ import {
 } from '@/stores/file-save-signal';
 import type { Editor } from '@tiptap/core';
 import { log } from '@/utils/log';
+import { untilComposed } from '@/utils/until-composed';
 import { splitFrontmatter, joinFrontmatter } from '@/components/notes/frontmatter';
 import { noteProtectionOf, type NoteProtection } from '@/components/notes/locked-note';
 import { keepUnsavedEdit } from '@/components/notes/locked-note-saves';
@@ -452,8 +453,10 @@ export function useNoteContent(notePath: string | null, options: NoteContentOpti
     await pauseBeforeRead(mergeTriesRef.current);
     const b = (err.body && typeof err.body === 'object' ? err.body : {}) as { serverContent?: unknown; serverHash?: unknown; currentHash?: unknown };
     const givenHash = typeof b.serverHash === 'string' ? b.serverHash : typeof b.currentHash === 'string' ? b.currentHash : null;
-    const theirs: NoteVersion = typeof b.serverContent === 'string' && givenHash && mergeTriesRef.current < 3
+    let theirs: NoteVersion = typeof b.serverContent === 'string' && givenHash && mergeTriesRef.current < 3
       ? { content: b.serverContent, contentHash: givenHash } : await fetchNoteContent(pathToSave);
+    // Merged under a word being composed, its letters so far stay in the note: after it, with the note as it is by then.
+    for (let composing = untilComposed(); composing; composing = untilComposed()) { await composing; theirs = await fetchNoteContent(pathToSave); }
     if (visitRef.current !== visit) return false; // another note, or this one opened again: its words went on without this editor
     mergeTriesRef.current++;
     return takeIn(pathToSave, theirs);
@@ -469,6 +472,8 @@ export function useNoteContent(notePath: string | null, options: NoteContentOpti
     fetchNoteContent(targetPath)
       .then((r) => {
         if (currentPathRef.current !== targetPath) return;
+        const composing = untilComposed();
+        if (composing) { void composing.then(() => { if (currentPathRef.current === targetPath) reloadContent(targetPath, latest); }); return; }
         if (landedRef.current !== landed) { reloadContent(targetPath, latest); return; } // read before our own save landed
         // A save is out: it meets this version (409), or this is that save. Judged once it answers.
         if (savingRef.current) { pendingEchoRef.current = { hash: r.contentHash }; return; }
@@ -627,7 +632,7 @@ export function useNoteContent(notePath: string | null, options: NoteContentOpti
         return;
       }
       // No bytes (the server stamped an id into them): read rather than guess.
-      if (bytes == null) reloadContent(notePath);
+      if (bytes == null || untilComposed()) reloadContent(notePath);
       else takeIn(notePath, { content: bytes, contentHash: sig.contentHash });
     });
   }, [notePath, reloadContent]);
@@ -776,7 +781,7 @@ export function useNoteContent(notePath: string | null, options: NoteContentOpti
       loadNoteIntoCache(notePath)
         .then((r) => {
           if (cancelled || currentPathRef.current !== notePath || r.contentHash === contentHashRef.current) return;
-          if (landedRef.current !== landed) { reloadContent(notePath); return; } // read before our own save landed
+          if (landedRef.current !== landed || untilComposed()) { reloadContent(notePath); return; } // read before our own save landed, or a word is being composed
           // Changed on disk while it was closed. Typed in already: merged, or its save meets the change.
           if (savingRef.current) showPending({ kind: 'external', path: notePath });
           else takeIn(notePath, r);

@@ -10,11 +10,17 @@ import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { showInEditor } from '@/components/notes/editor-merge';
 import { threeWayMerge } from '@open-walnut/three-way-merge';
 import { log } from '@/utils/log';
+import { untilComposed } from '@/utils/until-composed';
 
 /** The field's saves share one key: a newer text takes the place of an older one still being tried. */
 const saveKey = (key: string | null) => (key === null ? null : `field:${key}`);
 /** What the server has not taken of a field has one copy too (unsaved-copies.ts), whichever visit sent it. */
 const copyOf = (field: string): string => `save:${field}`;
+
+/** A version of the field on disk. */
+interface Version { text: string; hash: string | undefined }
+/** One that came while a word was composed; `md`: the text a refused save carried. */
+interface Arrival { now: Version; md?: string }
 
 /**
  * useFieldContent — a save/load adapter that lets ANY flat markdown field (a task
@@ -91,7 +97,7 @@ export function useFieldContent(
   const latestRef = useRef({ text: initial, hash: opts.contentHash ?? undefined });
   latestRef.current = { text: initial, hash: opts.contentHash ?? undefined };
   /** The version the banner asks about: a refused save can bring one newer than the caller's. */
-  const theirsRef = useRef<{ text: string; hash: string | undefined } | null>(null);
+  const theirsRef = useRef<Version | null>(null);
 
   const DEBOUNCE_MS = 500;
 
@@ -179,7 +185,11 @@ export function useFieldContent(
           return;
         }
         const theirs = movedText(err);
-        if (theirs) { reconcile(editorText() ?? md, theirs); return; }
+        if (theirs) {
+          pastRef.current.delete(theirs.hash); // on disk now, so no late read
+          if (!afterComposing(theirs, md)) reconcile(editorText() ?? md, theirs);
+          return;
+        }
         if (conflict) pastRef.current.delete((err as { body?: { currentHash?: string } }).body?.currentHash ?? '');
         setSaveStatus('error');
         // 409: the bytes on disk are not the bytes we edited. The text stays unsaved, and the
@@ -215,17 +225,39 @@ export function useFieldContent(
     if (dirtyRef.current) { setSaveStatus('saving'); send(merge.merged, save); } else { dropCopy(copyOf(field)); setSaveStatus('saved'); }
   }, []);
 
-  // Re-seed when the field identity changes; a change from elsewhere meets text not saved yet.
-  useEffect(() => {
-    const now = latestRef.current;
+  /**
+   * A version that comes in while an input method composes a word here: it is taken in after the word.
+   * One wait and one version, the last that came, whether the page heard of it or a save was refused
+   * over it: two taken in one after the other put the older text back over the newer (2026-12-27).
+   */
+  const arrivedRef = useRef<Arrival | null>(null);
+  const afterComposing = useLeanCallback((now: Version, md?: string): boolean => {
+    const composing = untilComposed();
+    if (!composing) return false;
+    if (arrivedRef.current) { arrivedRef.current.now = now; arrivedRef.current.md = md ?? arrivedRef.current.md; return true; }
+    const mine: Arrival = { now, md };
+    arrivedRef.current = mine;
+    void composing.then(() => {
+      if (goneRef.current || arrivedRef.current !== mine) return;
+      arrivedRef.current = null;
+      takeIn(mine.now, mine.md);
+    });
+    return true;
+  }, []);
+
+  /**
+   * The field shows `now`: another field, or a change from elsewhere, which meets text not saved yet
+   * (`md`, that text when no editor can say it any more).
+   */
+  const takeIn = useLeanCallback((now: Version, md?: string) => {
     if (key === keyRef.current && (dirtyRef.current || pendingRef.current)) {
       const own = sentRef.current.has(now.text.trim());
       const news = now.hash ? now.hash !== hashRef.current && !pastRef.current.has(now.hash)
         : now.text.trim() !== savedRef.current.trim() && !own;
       // Its own save, heard of before its answer: what is typed since goes on from it.
       if (news && own && !pendingRef.current) { moveTo(now.text, now.hash); if (!timerRef.current) saveSoon(); return; }
-      const ours = editorText() ?? heldDraft(saveKey(key)!)?.md;
-      if (news && ours != null) reconcile(ours);
+      const ours = editorText() ?? heldDraft(saveKey(key)!)?.md ?? md;
+      if (news && ours != null) reconcile(ours, now);
       return;
     }
     if (key !== keyRef.current) editorRef.current = null; // the other field's editor: nothing of this one goes into it
@@ -237,11 +269,23 @@ export function useFieldContent(
     earlierRef.current = sending !== undefined;
     const held = key && sending === undefined ? heldDraft(saveKey(key)!) : undefined;
     pastRef.current = new Set();
-    savedRef.current = held?.base ?? initial;
+    savedRef.current = held?.base ?? now.text;
     hashRef.current = held ? held.hash ?? undefined : now.hash;
     setSaveStatus('idle');
-    if (held) { reconcile(held.md); return; }
-    show(key ? sending ?? initial : null);
+    if (held) { reconcile(held.md, now); return; }
+    show(key ? sending ?? now.text : null);
+  }, []);
+
+  useEffect(() => {
+    const now = latestRef.current;
+    if (key !== keyRef.current) arrivedRef.current = null;
+    else if (untilComposed() && (editorRef.current || now.text !== savedRef.current)) {
+      // A save of our own heard of, or a late read, is no news: the save's answer, or the next save, moves on from it.
+      const old = now.text === savedRef.current || sentRef.current.has(now.text.trim()) || (!!now.hash && pastRef.current.has(now.hash));
+      if (!old) afterComposing(now);
+      return;
+    }
+    takeIn(now);
   }, [key, initial, opts.contentHash]);
 
   const saveSoon = useLeanCallback(() => {
@@ -250,7 +294,10 @@ export function useFieldContent(
       timerRef.current = null;
       const md = editorText();
       if (md === null) { setSaveStatus('idle'); return; }
-      if (pendingRef.current) { reconcile(md, theirsRef.current ?? undefined); return; } // held: this edit may have made it merge
+      if (pendingRef.current) { // held: this edit may have made it merge
+        if (untilComposed()) saveSoon(); else reconcile(md, theirsRef.current ?? undefined);
+        return;
+      }
       if (md === savedRef.current) { dirtyRef.current = false; dropCopy(copyOf(keyRef.current!)); setSaveStatus('saved'); return; }
       send(md, save);
     }, DEBOUNCE_MS);

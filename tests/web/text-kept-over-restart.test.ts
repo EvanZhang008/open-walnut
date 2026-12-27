@@ -182,8 +182,23 @@ vi.mock('../../web/src/components/common/MicButton', () => ({ MicButton: () => n
 vi.mock('../../web/src/components/common/LinkifiedText', () => ({ LinkifiedText: () => null }));
 vi.mock('../../web/src/components/common/CollapsibleUrlEditor', () => ({ CollapsibleUrlEditor: () => null }));
 
+const locked = vi.hoisted(() => ({ text: '', hash: 'h0', saves: 0, Refused: class extends Error { status = 409; code = 'conflict'; } }));
+vi.mock('@/api/locked-notes', () => ({ lockedNotesApi: {
+  read: async (path: string) => ({ content: locked.text, contentHash: locked.hash, updatedAt: 'now', path }),
+  save: async (path: string, text: string, expected: string) => {
+    if (expected !== locked.hash) throw new locked.Refused('stale');
+    locked.text = text; locked.hash = `mine${++locked.saves}`;
+    return { contentHash: locked.hash, updatedAt: 'now', path };
+  },
+} }));
+vi.mock('@/api/vault', () => ({ VaultApiError: locked.Refused, isLockedError: () => false, onVaultSessionChange: () => () => {}, vaultSession: () => 'open' }));
+vi.mock('@/api/vault-live', () => ({}));
+vi.mock('@/components/passwords/with-passwords-unlock', () => ({ withPasswordsUnlock: (_sub: string, run: () => unknown) => run() }));
+
 const { useSessionNote } = await import('../../web/src/components/sessions/SessionNotes');
 const { useFieldContent } = await import('../../web/src/hooks/useFieldContent');
+const { useLockedNoteEditor } = await import('../../web/src/components/notes/useLockedNoteEditor');
+const { watchComposing } = await import('../../web/src/utils/until-composed');
 const { useNoteContent } = await import('../../web/src/hooks/useNoteContent');
 const { useGlobalNotes } = await import('../../web/src/hooks/useGlobalNotes');
 const { useChat } = await import('../../web/src/hooks/useChat');
@@ -230,6 +245,7 @@ beforeAll(() => {
   // Focus and visibility reloads of the notes hooks listen here; nothing fires them.
   Object.assign(globalThis, { localStorage: { getItem: () => null, setItem: () => {}, removeItem: () => {} } });
   Object.assign(globalThis, { document, window, IS_REACT_ACT_ENVIRONMENT: true });
+  watchComposing(document as unknown as Document);
 });
 beforeEach(() => {
   vi.useFakeTimers();
@@ -1790,6 +1806,152 @@ describe('text from elsewhere reaches the open field\'s editor', () => {
     expect(server.notes.get(G)).toBe('theirs\n');
     forgetHeld(G);
     await pad.close();
+  });
+});
+
+describe('nothing from elsewhere is written under a word being composed by an input method', () => {
+  const say = (type: string) => { const e = new (globalThis as unknown as { window: { Event: typeof Event } }).window.Event(type, { bubbles: true }); doc().body.dispatchEvent(e); };
+  const both = 'one, theirs\n\nwo m\n';
+
+  it('a note: a save that met another writer waits for the word, then merges and lands', async () => {
+    server.notes.set('ime.md', 'one\n\ntwo\n');
+    const note = mount(useNoteContent);
+    await note.show('ime.md');
+    const ed = liveEditor('one\n\ntwo\n');
+    server.notes.set('ime.md', 'one, theirs\n\ntwo\n');
+    say('compositionstart');
+    ed.md = 'one\n\nwo m\n';
+    await act(async () => { note.out.current.onEditorUpdate(ed as never); });
+    await wait(5_000);
+    expect(ed.md).toBe('one\n\nwo m\n');
+    ed.md = 'one\n\npicked\n';
+    say('compositionend');
+    await act(async () => { note.out.current.onEditorUpdate(ed as never); });
+    await wait(3_000);
+    expect(server.notes.get('ime.md')).toBe('one, theirs\n\npicked\n');
+    expect(ed.md).toBe('one, theirs\n\npicked\n');
+    await note.close();
+  });
+
+  it('the scratchpad waits too', async () => {
+    server.notes.set('global-notes.md', 'one\n\ntwo\n');
+    const pad = mount(useGlobalNotes);
+    await pad.show();
+    const ed = liveEditor('one\n\ntwo\n');
+    const type = async (text: string) => { ed.md = text; await act(async () => { pad.out.current.onEditorUpdate(ed as never); }); };
+    server.notes.set('global-notes.md', 'one, theirs\n\ntwo\n');
+    say('compositionstart');
+    await type('one\n\nwo m\n');
+    await wait(5_000);
+    expect(ed.md).toBe('one\n\nwo m\n');
+    say('compositionend');
+    await wait(3_000);
+    expect(ed.md).toBe(both);
+    expect(server.notes.get('global-notes.md')).toBe(both);
+    await pad.close();
+  });
+
+  it('a task field waits, both for a change the page hears of and for one a save meets', async () => {
+    const disk = { text: 'one\n\ntwo' };
+    const save = async (body: string, expected?: string) => { judge(disk.text, body, expected); disk.text = body; return { contentHash: computeContentHashClient(body) }; };
+    const field = mount((text: string) => useFieldContent('ime', text, save, { contentHash: computeContentHashClient(text) }));
+    await field.show(disk.text);
+    const ed = liveEditor(disk.text);
+    disk.text = 'one, theirs\n\ntwo';
+    say('compositionstart');
+    ed.md = 'one\n\nwo m';
+    await act(async () => { field.out.current.onEditorUpdate(ed as never); });
+    await wait(5_000);
+    await field.show(disk.text);
+    await wait(1_000);
+    expect(ed.md).toBe('one\n\nwo m');
+    say('compositionend');
+    await wait(3_000);
+    expect(ed.md).toBe(both.trim());
+    expect(disk.text).toBe(both.trim());
+    await field.close();
+  });
+
+  it.each([['one\n\npicked'], ['one\n\nwo men']])('a task field does not take its own earlier saves for news (%j)', async (picked) => {
+    const disk = { text: 'one\n\ntwo' };
+    const save = async (body: string, expected?: string) => {
+      await new Promise((r) => setTimeout(r, 150));
+      judge(disk.text, body, expected); disk.text = body; return { contentHash: computeContentHashClient(body) };
+    };
+    const field = mount((text: string) => useFieldContent('ime3', text, save, { contentHash: computeContentHashClient(text) }));
+    await field.show(disk.text);
+    const ed = liveEditor(disk.text);
+    const written = vi.spyOn(ed.commands, 'setContent');
+    const type = async (text: string) => { ed.md = text; await act(async () => { field.out.current.onEditorUpdate(ed as never); }); };
+    say('compositionstart');
+    await type('one\n\nwo');
+    await wait(550);
+    await field.show('one\n\nwo'); // heard of before its answer
+    await wait(300);
+    await type('one\n\nwo men');
+    await wait(900);
+    await field.show('one\n\nwo men'); // heard of after its answer
+    expect(written).not.toHaveBeenCalled();
+    if (picked !== ed.md) await type(picked);
+    say('compositionend');
+    for (let i = 0; i < 20; i++) await wait(100);
+    expect(field.out.current.pendingExternal).toBeNull();
+    expect(ed.md).toBe(picked);
+    expect(disk.text).toBe(picked);
+    await field.close();
+  });
+
+  it('a locked note, saved in the pause of a word, waits with the change it hears of', async () => {
+    Object.assign(locked, { text: 'one\n\ntwo\n', hash: 'h0', saves: 0 });
+    const note = mount(useLockedNoteEditor);
+    await note.show('secret.md');
+    await act(async () => { await note.out.current.show(); });
+    const ed = liveEditor('one\n\ntwo\n');
+    const type = async (text: string) => { ed.md = text; await act(async () => { note.out.current.onEditorUpdate(ed as never); }); };
+    say('compositionstart');
+    await type('one\n\nwo m\n');
+    await wait(2_000);
+    expect(locked.saves).toBe(1);
+    Object.assign(locked, { text: both, hash: 'h2' });
+    await act(async () => { server.events.get('notes:updated')!({ source: 'notes/secret', contentHash: 'h2' }); });
+    await wait(1_000);
+    expect(ed.md).toBe('one\n\nwo m\n');
+    ed.md = 'one\n\npicked\n';
+    say('compositionend');
+    await type(ed.md);
+    await wait(3_000);
+    expect(ed.md).toBe('one, theirs\n\npicked\n');
+    expect(locked.text).toBe(ed.md);
+    await note.close();
+  });
+
+  it('a task field takes in only the newest of two versions that came meanwhile', async () => {
+    const v0 = 'one\n\ntwo\n\nthree';
+    const v1 = 'one, first\n\ntwo\n\nthree';
+    const v2 = 'one, first\n\ntwo\n\nthree, second';
+    const disk = { text: v0 };
+    const save = async (body: string, expected?: string) => {
+      await new Promise((r) => setTimeout(r, 150));
+      judge(disk.text, body, expected); disk.text = body; return { contentHash: computeContentHashClient(body) };
+    };
+    const field = mount((text: string) => useFieldContent('ime2', text, save, { contentHash: computeContentHashClient(text) }));
+    await field.show(v0);
+    const ed = liveEditor(v0);
+    const type = async (text: string) => { ed.md = text; await act(async () => { field.out.current.onEditorUpdate(ed as never); }); };
+    say('compositionstart');
+    await type('one\n\nwo m\n\nthree');
+    disk.text = v1;
+    await field.show(v1);
+    disk.text = v2; // only a refused save tells of it
+    await wait(3_000);
+    expect(ed.md).toBe('one\n\nwo m\n\nthree');
+    ed.md = 'one\n\npicked\n\nthree';
+    say('compositionend');
+    await type(ed.md);
+    for (let i = 0; i < 50; i++) await wait(100); // short steps: one long one runs the two in another order
+    expect(disk.text).toBe('one, first\n\npicked\n\nthree, second');
+    expect(ed.md).toBe(disk.text);
+    await field.close();
   });
 });
 

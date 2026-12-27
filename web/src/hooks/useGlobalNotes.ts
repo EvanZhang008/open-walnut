@@ -6,6 +6,7 @@ import {
   type DocSavedSignal,
 } from '@/stores/file-save-signal';
 import { log } from '@/utils/log';
+import { untilComposed } from '@/utils/until-composed';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { leftText, saveDepartedNote, saveLeftText, takeBack, type LeftText, type OutSave } from '@/components/notes/departed-note-save';
 import { mergeOver, sameText, UNREAD_HASH, pauseBeforeRead, type SentText } from '@/components/notes/unsaved-words';
@@ -261,6 +262,8 @@ export function useGlobalNotes(): UseGlobalNotesReturn {
     fetchGlobalNotes()
       .then((r) => {
         if (landedRef.current !== landed) { reloadContent(); return; } // read before our own save landed
+        const composing = untilComposed();
+        if (composing) { void composing.then(() => reloadContent()); return; }
         // A save is out: it meets this version (409), or this is that save. Judged once it answers.
         if (inFlightRef.current) { deferredWsHashRef.current = r.contentHash; return; }
         takeIn(r);
@@ -318,7 +321,7 @@ export function useGlobalNotes(): UseGlobalNotesReturn {
         deferredWsHashRef.current = sig.contentHash;
         return;
       }
-      if (sig.content == null) { reloadContent(); return; }
+      if (sig.content == null || untilComposed()) { reloadContent(); return; }
       log.info('notes', 'Adopting global notes saved in another view');
       takeIn({ content: sig.content, contentHash: sig.contentHash });
     });
@@ -361,7 +364,8 @@ export function useGlobalNotes(): UseGlobalNotesReturn {
   const mergeTriesRef = useRef(0);
   const mergeOrHold = useLeanCallback(async (visit: number) => {
     await pauseBeforeRead(mergeTriesRef.current);
-    const theirs = await fetchGlobalNotes();
+    let theirs = await fetchGlobalNotes();
+    for (let composing = untilComposed(); composing; composing = untilComposed()) { await composing; theirs = await fetchGlobalNotes(); }
     if (visitRef.current !== visit) return; // closed meanwhile: its text went on without this editor
     mergeTriesRef.current++;
     if (takeIn(theirs)) { lastSaveFailedRef.current = false; return; }

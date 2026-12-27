@@ -27,6 +27,7 @@ import { deleteFileDraftIfText } from '@/utils/file-drafts';
 import { threeWayMerge, type MergeResult } from '@open-walnut/three-way-merge';
 import { useEvent } from '@/hooks/useWebSocket';
 import { log } from '@/utils/log';
+import { untilComposed } from '@/utils/until-composed';
 import { getHostStatus } from '@/hooks/useHostStatus';
 import { hostDisplayLabel } from '@/utils/host-display-label';
 import { computeContentHashClient } from '@/utils/content-hash';
@@ -767,6 +768,8 @@ export function useLiveEdit(opts: UseLiveEditOptions): LiveEdit {
       giveUp();
       return;
     }
+    const composing = untilComposed();
+    if (composing) await composing;
     if (!isCurrent(rec)) return;
     if (disk.content == null || disk.contentHash == null) { giveUp(); return; }
 
@@ -1131,6 +1134,9 @@ export function useLiveEdit(opts: UseLiveEditOptions): LiveEdit {
         track: reason === 'agent' ? 'agent' : undefined,
         signal: deadlineSignal(15_000),
       });
+      // Never under a word being composed: its letters so far would stay in the file.
+      const composing = untilComposed();
+      if (composing) await composing;
       if (!isCurrent(rec)) return;
       // 等待网络期间可能已保存或手动刷新，旧响应不能覆盖新基线。
       if (optsRef.current.bufferGenRef.current !== readGen || inFlightRef.current) {
