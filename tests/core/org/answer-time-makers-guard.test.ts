@@ -104,7 +104,7 @@ describe('every maker of a thread answer files at a time the chat card can find'
     expect(card).toMatch(/replyTurnOf\(sessionId,\s*input\.endedAt \? Date\.parse\(input\.endedAt\)/)
     expect(card).toMatch(/filePartAnswers\(\{/)
     const parts = src.code(`${DIR}/reply-part-answers.ts`)
-    expect(parts).toMatch(/partAnswers\(x\.file,\s*x\.cards,\s*x\.saw,\s*turn,\s*turn\.upTo\b/)
+    expect(parts).toMatch(/partAnswers\(x\.file,\s*cards,\s*x\.saw,\s*turn,\s*turn\.upTo\b/)
     expect(parts).toMatch(/heldBackAnswers\(x\.file,[\s\S]*?x\.queued,\s*turn,\s*turn\.upTo\)/)
   })
 })

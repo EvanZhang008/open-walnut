@@ -185,7 +185,7 @@ export function fileReplies(e: Edit, before: OrgThread | undefined, madeHere: bo
   e.uniqueNames();
   // The reply this turn's line filed takes its own words and place first.
   const written = e.msgs.filter((m) => m.req !== undefined && !!m.answer?.text?.trim() && wroteSlot(m));
-  if (asked) placeCardReply(e, asked, written, place);
+  if (asked) placeCardReply(e, asked, written, place, at);
   else for (const m of written) if (m.answerFiled !== answerMark(m.answer!)) askToItsQuestion(e, requestKey(m.req!, m.reqNode), m.answer!.text, m.at, { at: m.answer!.at, msgId: m.answer!.msgId, write: wrote.write });
   const known = repliesByRequest(e);
   // His messages and presses as they stand, read once, when a question is put.
@@ -589,9 +589,10 @@ function sameWords(a: string, b: string): boolean {
 /**
  * What the reply a card's line wrote on its thread holds once its turn's answers are filed (reply-part-answers.ts
  * noteCardReply): `text`, under the messages `under` when their answers are filed now (none: where it stands). `ask`: the
- * line put a decision to him.
+ * line put a decision to him. `standing`: the line asked the decision that stood on the card already (reply-card-decision.ts
+ * asksStanding: a thread_update of the turn put it), and its words, whole, went into that one: the line filed no reply, that decision is its reply.
  */
-export interface CardReply { ask: boolean; text: string; under: string[] }
+export interface CardReply { ask: boolean; text: string; under: string[]; standing?: string }
 /**
  * The session whose turn ends, and which replies its card lines filed: one filed since `began` (the turn's end), a decision
  * since `since` (when a held reply's was stored, else `began`). `replies`: by thread, what that reply holds now.
@@ -607,15 +608,25 @@ export interface AskedBy { sid: string; began: string; since: string; replies: R
  * it says by the turn's pieces: no text is compared. `written`: the answers of his this write put. A place the line named
  * (`place`) is where that reply was filed, and keeps it, as the answer to each of his lines there the turn answered
  * (2026-12-27: the older of two lines got the same words as a second reply).
+ *
+ * A decision the line's words went into (`CardReply.standing`) was put before the turn's end, under what he had asked on the
+ * card by then: his new chat message joins it only at the end (2026-12-27: the words stood in that decision under the older
+ * Request, and again as his new message's answer). It is known by its id, keeps its own words with the line's after them, and
+ * goes under his message the same way: he reads the words where he decides, and that message has its answer. A Request it
+ * leaves with no other answer is named by it (`for`), so it never waits again for having lost it.
  */
-function placeCardReply(e: Edit, asked: AskedBy, written: readonly Msg[], place: SaidPlace | null): void {
+function placeCardReply(e: Edit, asked: AskedBy, written: readonly Msg[], place: SaidPlace | null, at: string): void {
   const mine = asked.replies.get(e.t.id);
   if (!mine) return;
-  const its = (r: ThreadReply): boolean => (r.kind === 'ask') === mine.ask && r.from !== 'answer' && r.from !== 'opener' && (!actedOn(r) || r.acted?.how === 'done')
+  const { standing } = mine;
+  // The decision that waits, by its id; one filed before it had its id has none yet.
+  const its = (r: ThreadReply): boolean => standing !== undefined ? r.kind === 'ask' && r.from !== 'opener' && !actedOn(r) && (!r.askId || !e.t.askId || r.askId === e.t.askId) : (r.kind === 'ask') === mine.ask && r.from !== 'answer' && r.from !== 'opener' && (!actedOn(r) || r.acted?.how === 'done')
     && (!r.sid || r.sid === asked.sid) && r.filedAt >= (mine.ask ? asked.since : asked.began);
-  let was: { key: string; i: number; r: ThreadReply } | undefined;
-  for (const key of e.keys()) (e.head(key)?.replies() ?? []).forEach((r, i) => { if (its(r) && (!was || r.filedAt > was.r.filedAt || (r.filedAt === was.r.filedAt && r.at >= was.r.at))) was = { key, i, r }; });
+  let was: { key: string; r: ThreadReply } | undefined;
+  for (const key of e.keys()) (e.head(key)?.replies() ?? []).forEach((r) => { if (its(r) && (!was || r.filedAt > was.r.filedAt || (r.filedAt === was.r.filedAt && r.at >= was.r.at))) was = { key, r }; });
   if (!was) return;
+  const text = standing === undefined ? mine.text : joinedAsk(was.r.text, standing, mine.text, e.t.ask);
+  if (standing !== undefined) dropEarly(e, asked, text);
   const from = e.head(was.key)!;
   const on = written.filter((m) => mine.under.includes(m.id));
   const last = on.at(-1);
@@ -624,14 +635,39 @@ function placeCardReply(e: Edit, asked: AskedBy, written: readonly Msg[], place:
   if (!last || place || !to) {
     // The place its line named holds more of his lines this turn answered: the one reply answers them all, under the newest.
     const here = last ? on.filter((m) => requestKey(m.req!, m.reqNode) === was!.key) : [], newest = e.msgs.indexOf(here.at(-1)!);
-    from.set({ replies: from.replies().map((r, j) => (j === was!.i ? { ...r, text: mine.text } : r)) }, newest > from.home(was.r) ? new Map([[was.r.name, newest]]) : undefined);
+    from.set({ replies: from.replies().map((r) => (r.name === was!.r.name ? { ...r, text } : r)) }, newest > from.home(was.r) ? new Map([[was.r.name, newest]]) : undefined);
     for (const m of here) e.setMessage(e.msgs.indexOf(m), { answerFiled: answerMark(m.answer!) });
     return;
   }
   // One answer to several of his requests is one reply, under the last, and says which others it answers.
-  const others = [...new Set([...(was.r.for ?? []), ...on.filter((m) => (m.reqNode ?? '') === (last.reqNode ?? '')).map((m) => m.req!)])].filter((no) => no !== last.req);
-  moveReply(e, was, key, { ...was.r, text: mine.text, for: others }, e.msgs.indexOf(last));
+  const left = splitRequestKey(was.key), alone = standing !== undefined && !was.r.noAnswer && (left.node ?? '') === (last.reqNode ?? '') && !from.replies().some((r) => r.name !== was!.r.name && !isTold(r));
+  const others = [...new Set([...(was.r.for ?? []), ...(alone ? [left.req] : []), ...on.filter((m) => (m.reqNode ?? '') === (last.reqNode ?? '')).map((m) => m.req!)])].filter((no) => no !== last.req);
+  const { noAnswer: _none, ...ask } = was.r;
+  // Asked before he wrote what it answers now, it is asked now (askToItsPlace).
+  const reply = standing === undefined ? was.r : { ...ask, ...(ask.at < last.at ? { at } : {}) };
+  moveReply(e, was, key, { ...reply, text, for: others }, e.msgs.indexOf(last));
   for (const m of on) e.setMessage(e.msgs.indexOf(m), { answerFiled: answerMark(m.answer!) });
+}
+
+/**
+ * The line's decision was stored early, while its turn went on, and that turn's thread_update asked it anew: the first
+ * asking, all of whose words stand in the one that waits (`text`), is that one, never a replaced question beside it.
+ */
+function dropEarly(e: Edit, asked: AskedBy, text: string): void {
+  const goes = (x: ThreadReply): boolean => x.kind === 'ask' && x.acted?.how === 'legacy' && !!x.sid && x.sid === asked.sid && x.filedAt >= asked.since && x.filedAt < asked.began && standsIn(x.text, text);
+  for (const key of e.keys()) {
+    const head = e.head(key)!, replies = head.replies();
+    if (replies.some(goes)) head.set({ replies: replies.filter((x) => !goes(x)) });
+  }
+}
+
+/**
+ * A decision's own words and then the line's, `now`, each once. `whole`: all the line's words, which stand at the end of
+ * `text` when they joined it: those that answer another message of his (a merge of the turn) are no part of `now` and leave it.
+ */
+function joinedAsk(text: string, whole: string, now: string, ask: string | undefined): string {
+  const own = (whole && text.endsWith(whole) ? text.slice(0, text.length - whole.length) : text).trim(), words = withoutAsk(now, ask);
+  return !own ? now : !words ? own : wordsThenAsk(own, words);
 }
 
 /**

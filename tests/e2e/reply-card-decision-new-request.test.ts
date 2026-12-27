@@ -1,0 +1,196 @@
+/**
+ * A turn that starts with a new chat message of his, on a card another message opened, and asks him a decision there by
+ * thread_update: the words its reply says above its needs line stand once, in that decision, under his new message
+ * (2026-12-27: they stood twice, as the answer of his new message and joined to the decision under the older Request).
+ *
+ * What's real: server, routes, stores, the ops, the send path, the turn end. Mocked: constants, the daemon file reader,
+ * the CLI. Garden data.
+ */
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+import { createMockConstants } from '../helpers/mock-constants.js'
+import { mockLocalDaemonReader } from '../helpers/mock-local-daemon-reader.js'
+
+vi.mock('../../src/constants.js', () => createMockConstants('walnut-decision-new-request-e2e', { IS_EPHEMERAL: true }))
+vi.mock('../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader())
+
+import { LIVE_THREADS_FLAGS } from '../helpers/live-threads-flags.js'
+import { LOCAL_ORIGIN } from '../../src/lib/caller-origin.js'
+import { executeOp } from '../../src/ops/executor.js'
+import { readThreads } from '../../src/core/org/threads-store.js'
+import { _resetThreadsBackendForTesting, threadsDbOnNow } from '../../src/core/org/threads-backend.js'
+import { requestsOf } from '../../src/core/org/thread-requests.js'
+import { status5Of } from '../../src/core/org/thread-status5.js'
+import type { QueuedMessage } from '../../src/core/session-message-queue.js'
+import { cliStarts, cliTakes, cliTakesAndAnswers, flow, of, opensHisChat, questionAfter, resultEnds, say, setTag, startFlow, stopFlow, stopHook, streamMessage, turnEnds } from '../helpers/reply-card-flow.js'
+
+const SID = '5e55104a-0000-4000-8000-0000000a5c07'
+const WHY = 'Chestnut lasts forty years in wet ground. Pine is a third of the price and lasts eight.'
+const FIRST = 'The old posts are rotten at the foot.'
+const CLOSING = 'The sawmill holds both until Friday.'
+/** Each case asks about a thing of its own: a question he answered on another card is never put to him again. */
+let thing = ''
+const LABELS = ['Chestnut', 'Pine']
+
+const card = async (id: string) => of((await readThreads(flow.taskId)).threads, id)!
+/** Every Request of the card, with his words and what the node said under it. */
+const requests = async (id: string) => {
+  const t = await card(id)
+  return requestsOf(t).map((r) => ({
+    his: t.messages.filter((m) => r.messageIds.includes(m.id)).map((m) => m.text), said: r.replies.map((x) => [x.kind, x.text, x.acted?.how ?? null, ...(x.for?.length ? [{ for: x.for }] : [])]),
+  }))
+}
+const waits = async (id: string) => status5Of(await card(id) as never, Date.now()).unanswered ?? []
+const asks = async (id: string) => {
+  const r = await executeOp('thread_update', { id, state: 'needs', ask: `Which wood for the ${thing}?`, reply: WHY, options: [{ label: LABELS[0], recommended: true, detail: 'Dearer, forty years.' }, { label: LABELS[1], detail: 'Cheap, eight years.' }], user_kind: 'spending', user_kind_why: 'it is his money' }, { apiBase: `${flow.base}/api/v1`, callerSid: SID, origin: LOCAL_ORIGIN })
+  expect(r.ok, JSON.stringify(r)).toBe(true)
+}
+const opens = (id: string) => `<walnut-card open="${id}"/>`
+const needs = (id: string) => `<walnut-card thread="${id}" needs="you" options="${LABELS[0]} (recommended); ${LABELS[1]}" kind="spending" why="it is his money" latest="Which wood for the ${thing}"/>`
+const ends = async (rows: QueuedMessage[], reply: string) => {
+  await questionAfter(await turnEnds(rows, reply))
+  await fetch(`${flow.base}/api/v1/tasks/${flow.taskId}/threads`)
+}
+
+/** The thing this case asks about, named in his words too. */
+const about = (what: string, onDb: boolean): string => (thing = onDb ? `${what} by the pond` : what)
+async function starts(text: string): Promise<QueuedMessage[]> {
+  await say(text)
+  const rows = await cliTakes()
+  cliStarts(rows)
+  return rows
+}
+/** A card his first message opened, answered in a turn of its own. */
+async function standing(first: string): Promise<string> {
+  const rows = await starts(first)
+  const id = await opensHisChat(first.slice(0, 30))
+  await ends(rows, `${opens(id)}\n\n${FIRST}\n\n<walnut-card thread="${id}" state="done" latest="Posts are rotten"/>`)
+  return id
+}
+const ONE = [['ask', `${WHY}\n\n${CLOSING}`, null]]
+
+beforeAll(async () => {
+  await startFlow({ sid: SID, title: 'Fence helper', project: 'Garden' })
+  flow.statusAnswer = 'FOR_USER_STATE: working\nFOR_USER_NOW: Fence plan.'
+  await setTag(true, { ...LIVE_THREADS_FLAGS })
+}, 60_000)
+afterAll(stopFlow)
+
+/** Every place the closing words stand on the card: once, with the decision, whatever Request it is under. */
+const once = async (id: string) => (await requests(id)).flatMap((r) => r.said).filter((r) => (r[1] as string).includes(CLOSING))
+/** The turn as every case ends it: the card's opening line, the sentence, the needs line. */
+const closes = (id: string) => `${opens(id)}\n\n${CLOSING}\n\n${needs(id)}`
+
+describe.each([['the JSON files', false], ['the database', true]] as const)('the words above a needs line and the decision of the same turn, on %s', (_store, onDb) => {
+  beforeAll(async () => { _resetThreadsBackendForTesting(onDb); await readThreads(flow.taskId); expect(threadsDbOnNow()).toBe(onDb) })
+
+  it('his new chat message the card takes: once, in the decision, which answers that message', async () => {
+    const x = about('fence posts', onDb), first = `How are the ${x}?`, next = `What should the new ${x} be made of?`
+    const id = await standing(first)
+    const rows = await starts(next)
+    await asks(id)
+    await ends(rows, closes(id))
+    expect(await requests(id)).toEqual([{ his: [first], said: [['answer', FIRST, null]] }, { his: [next], said: ONE }])
+    expect(await waits(id)).toEqual([])
+    // His pick answers that one decision, and his sentence says the choice's name alone.
+    await say(LABELS[0]!, id)
+    expect((await requests(id)).flatMap((r) => r.said).filter((r) => r[0] === 'ask' && !r[2])).toEqual([])
+    await ends(await cliTakesAndAnswers(), `Ordered.\n\n<walnut-card thread="${id}" state="done" latest="Chestnut ordered"/>`)
+  }, 120_000)
+
+  it('the same with no thread_update: the decision is the sentence, under his new message', async () => {
+    const x = about('gate', onDb), first = `How is the ${x}?`, next = `What should the new ${x} be made of?`
+    const id = await standing(first)
+    const rows = await starts(next)
+    await ends(rows, closes(id))
+    expect(await requests(id)).toEqual([{ his: [first], said: [['answer', FIRST, null]] }, { his: [next], said: [['ask', CLOSING, null]] }])
+    expect(await waits(id)).toEqual([])
+  }, 90_000)
+
+  it('the line in an earlier message of the turn than the thread_update: once', async () => {
+    const x = about('trellis', onDb), first = `How is the ${x}?`, next = `What should the new ${x} be made of?`
+    const id = await standing(first)
+    const rows = await starts(next)
+    await streamMessage(closes(id), rows)
+    await asks(id)
+    await streamMessage('Both are on the card.')
+    await questionAfter(await resultEnds(rows, 'Both are on the card.'))
+    expect((await requests(id))[1]!.said).toEqual(ONE)
+    expect(await once(id)).toEqual(ONE)
+    expect(await waits(id)).toEqual([])
+  }, 90_000)
+
+  it('the line stored early by a held reply, before the thread_update: once', async () => {
+    const x = about('arbour', onDb), first = `How is the ${x}?`, next = `What should the new ${x} be made of?`
+    const id = await standing(first)
+    const rows = await starts(next)
+    // A line that cannot be read holds the reply, whose decision is stored while the turn goes on.
+    const reply = `${closes(id)}\n<walnut-card thread="${id}" state="maybe"/>`
+    await streamMessage(reply, rows)
+    expect((await stopHook(reply)).decision).toBe('block')
+    await vi.waitFor(async () => expect((await card(id)).state).toBe('needs'), { timeout: 10_000, interval: 50 })
+    await asks(id)
+    await streamMessage('Both are on the card.')
+    await questionAfter(await resultEnds(rows, 'Both are on the card.'))
+    expect(await requests(id)).toEqual([{ his: [first], said: [['answer', FIRST, null]] }, { his: [next], said: ONE }])
+    expect((await card(id)).reply).toBe(ONE[0]![1])
+    expect(await waits(id)).toEqual([])
+  }, 90_000)
+
+  it('a card opened by this very message: once', async () => {
+    const x = about('bench', onDb), his = `Which wood for the ${x}?`
+    const rows = await starts(his)
+    const id = await opensHisChat(his.slice(0, 30))
+    await asks(id)
+    await ends(rows, closes(id))
+    expect(await requests(id)).toEqual([{ his: [his], said: ONE }])
+    expect(await waits(id)).toEqual([])
+  }, 90_000)
+
+  it('a card the turn opened with the decision itself, his chat put on it by the line: once', async () => {
+    const x = about('stool', onDb), his = `Which wood for the ${x}, do you think?`
+    const rows = await starts(his)
+    const r = await executeOp('thread_create', { from: 'node', title: `Wood for the ${x}`, tldr: 'Chestnut or pine.', description: `He asked which wood the ${x} gets.`, text: `Which wood for the ${x}?`, reply: WHY, state: 'needs', options: [{ label: LABELS[0], recommended: true, detail: 'Dearer, forty years.' }, { label: LABELS[1], detail: 'Cheap, eight years.' }], user_kind: 'spending', user_kind_why: 'it is his money' }, { apiBase: `${flow.base}/api/v1`, callerSid: SID, origin: LOCAL_ORIGIN })
+    expect(r.ok, JSON.stringify(r)).toBe(true)
+    const { id } = (r as { result: { thread: { id: string } } }).result.thread
+    await ends(rows, closes(id))
+    expect(await once(id)).toHaveLength(1)
+    expect(await waits(id)).toEqual([])
+  }, 90_000)
+
+  it.each([['both before the thread_update', 'pergola'], ['the second after it', 'swing'], ['with no thread_update', 'ladder']])('two chat messages of his in the turn, %s: once, with the last, and neither waits for a reply', async (how, what) => {
+    const x = about(what, onDb), first = `How is the ${x}?`, a = `What should the new ${x} be made of?`, b = `And how long does that last for the ${x}?`
+    const id = await standing(first)
+    const rows = await starts(a)
+    const second = async () => { await say(b); const more = await cliTakes(); cliStarts(more); rows.push(...more) }
+    if (what === 'swing') { await asks(id); await second() } else { await second(); if (what === 'pergola') await asks(id) }
+    await ends(rows, closes(id))
+    // The last of the two has it, and the reply names the other.
+    const other = requestsOf(await card(id)).at(-2)!.no
+    expect((await requests(id)).slice(1)).toEqual([{ his: [a], said: [] }, { his: [b], said: [['ask', what === 'ladder' ? CLOSING : ONE[0]![1], null, { for: [other] }]] }])
+    expect(await waits(id)).toEqual([])
+  }, 90_000)
+
+  it('an older message only told of work, which the thread_update\'s decision answered: the decision goes under his new message and still names it', async () => {
+    const x = about('stile', onDb), first = `Tell me when the ${x} can go in`, next = `Which wood is it then for the ${x}?`
+    const rows = await starts(first)
+    const id = await opensHisChat(first.slice(0, 30))
+    await ends(rows, `I look into it.\n\n<walnut-card thread="${id}" state="wip" latest="Looking into it"/>`)
+    const more = await starts(next)
+    await asks(id)
+    expect(await waits(id)).toEqual([])
+    await ends(more, closes(id))
+    const no = requestsOf(await card(id))[0]!.no
+    expect(await requests(id)).toEqual([{ his: [first], said: [['update', 'I look into it.', 'told']] }, { his: [next], said: [[...ONE[0]!, { for: [no] }]] }])
+    expect(await waits(id)).toEqual([])
+  }, 90_000)
+
+  it('a needs line with no words of its own: the decision is his new message\'s answer', async () => {
+    const x = about('shed', onDb), first = `How is the ${x}?`, next = `What should the new ${x} be made of?`
+    const id = await standing(first)
+    const rows = await starts(next)
+    await asks(id)
+    await ends(rows, `${opens(id)}\n${needs(id)}`)
+    expect((await requests(id)).map((r) => r.said)).toEqual([[['answer', FIRST, null]], [['ask', WHY, null]]])
+    expect(await waits(id)).toEqual([])
+  }, 90_000)
+})

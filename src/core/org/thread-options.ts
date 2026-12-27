@@ -9,13 +9,24 @@
  * turns the errors into ThreadError.
  */
 import type { AskOption } from '../user-status.js';
-import { AskOptionsError, checkChoiceCount, readAskOptions } from '../ask-options.js';
+import { AskOptionsError, checkChoiceCount, readAskOptions, recommendedFirst } from '../ask-options.js';
+import { unmarked } from '../../lib/card-question.js';
 
-/** A thread's options from a write: none for absent or [], else 1 to ASK_OPTIONS_MAX. Throws AskOptionsError. */
+/**
+ * A thread's options from a write: none for absent or [], else 1 to ASK_OPTIONS_MAX. Throws AskOptionsError. A label that
+ * says "(recommended)" is the pick (2026-12-27: he pressed "Oak (recommended)" and his own sentence in the chat said the
+ * mark): it goes into the option's own field, as a card line's does (lib/card-question.ts choicesRead).
+ */
 export function threadOptionsOf(raw: unknown): AskOption[] {
   const list = readAskOptions(raw, 'options');
   if (list.length) checkChoiceCount(list, 'options');
-  return list;
+  const picked = list.some((o) => o.recommended);
+  return recommendedFirst(list.map((o) => {
+    const label = unmarked(o.label);
+    // Two choices of one name are told apart by the mark alone: it stays.
+    if (!label || label === o.label || list.some((x) => x !== o && x.label === label)) return o;
+    return { ...o, label, ...(picked ? {} : { recommended: true }) };
+  }));
 }
 
 export { AskOptionsError };

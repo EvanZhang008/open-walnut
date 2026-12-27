@@ -56,6 +56,15 @@ describe('the one reader of a choice\'s options', () => {
     expect(threadOptionsOf(AB)).toHaveLength(2)
   })
 
+  it('a label that says (recommended) is the pick, and its name goes without the mark: what he presses is what his sentence says', () => {
+    expect(threadOptionsOf([{ label: 'Pine' }, { label: 'Chestnut (recommended)', detail: 'Forty years.' }])).toEqual([
+      { id: 'o2', label: 'Chestnut', detail: 'Forty years.', recommended: true }, { id: 'o1', label: 'Pine' },
+    ])
+    expect(threadOptionsOf(['Chestnut (recommended)', { label: 'Pine', recommended: true }])).toEqual([{ id: 'o2', label: 'Pine', recommended: true }, { id: 'o1', label: 'Chestnut' }])
+    // Two of one name are told apart by the mark alone.
+    expect(threadOptionsOf(['Pine', 'Pine (recommended)']).map((o) => o.label)).toEqual(['Pine', 'Pine (recommended)'])
+  })
+
   it('the recommended one first, each group in the writer\'s order', () => {
     expect(recommendedFirst([{ id: 'a' }, { id: 'b', recommended: true }, { id: 'c' }]).map((o) => o.id)).toEqual(['b', 'a', 'c'])
   })

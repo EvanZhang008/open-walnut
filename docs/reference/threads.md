@@ -1451,12 +1451,20 @@ its words, when a reply opens it more than once), at most 6, each a line of its 
   decision already up with the same question and choices is left as it is there (`askedAlready`).
   A decision line with the choices of the decision that stands on its card only draws that card when it
   asks the very same question, or names none in the turn that put the decision, whatever its words name: what they
-  add goes into that one message (`asksStanding`). In a later turn the same choices are no sign, and the line is a
+  add goes into that one message (`asksStanding`). That message is also the answer of what he wrote in that turn: it goes
+  under his newest message there, with the line's words after its own, and they are filed as no answer beside it
+  (2026-12-27: his new chat message joins the card at the turn's end, after the thread_update, so the decision stayed under
+  the older Request and its last sentence stood again under the new one). The turn's end tells the store's write that the
+  line joined a standing decision (`CardReply.standing`, `thread-requests-replies.ts` `placeCardReply`), which knows it by its
+  id, never by its words. A Request it leaves with no other answer is named by it; a line with no words of its own answers
+  him with the decision; a decision a held reply stored early and the thread_update asked anew is one message
+  (`tests/e2e/reply-card-decision-new-request.test.ts`). In a later turn the same choices are no sign, and the line is a
   new asking. A line that asks another decision takes the first one's place in any turn, the one whose thread_update
   asked the first too (2026-12-27: that line yielded, its words were filed as a plain answer and he was never asked).
   It asks another only where it says decision="new", or gives choices of its own that are not the ones that wait, as a
   set of labels; no words, links or numbers are compared (`src/core/org/reply-card-asks.ts` `asksAnother`). A stored
-  label is read as the line's reader reads one ("(recommended)" off, split at ";": `asALineReads`). A question that
+  label is read as the line's reader reads one ("(recommended)" off, split at ";": `asALineReads`); since 2026-12-27 a
+  write keeps no such mark in a label: it is the choice's `recommended` field (`thread-options.ts`). A question that
   waits with no choices and gets some from a line that says it is that one, by its text in `ask=` or decision="same", is that
   same question, with buttons now (`givesItsChoices`); with neither they may be another question's. Where another is asked, the
   first stays on the card as replaced (its choices are kept with it; the page draws a replaced question without them), and the second asks with its own, or with none, never with the

@@ -66,6 +66,7 @@ import { log } from '../../logging/index.js';
 import type { SaidLine } from './reply-said.js';
 import type { AskedBy, CardReply } from './thread-requests-replies.js';
 import type { SaidRefusal } from './thread-requests-said.js';
+import { descriptionOf } from './thread-reply-view.js';
 
 /** A line in these states holds the work: its part is a holding answer (ThreadAnswer.interim), not the result. */
 const HOLDING: ReadonlySet<string> = new Set(['working', 'waiting', 'pending']);
@@ -206,6 +207,28 @@ function keepAskedWords(replies: Map<string, CardReply>, file: ThreadsFile, card
   for (const [id, r] of replies) {
     const said = r.ask ? replyPartText(cards.find((c) => c.thread === id && c.state === 'needs')?.part) : '', whole = file.threads.find((t) => t.id === id)?.reply ?? '';
     if (said && whole.length > said.length && whole.startsWith(said)) replies.set(id, { ...r, text: r.text + whole.slice(said.length) });
+  }
+}
+
+/**
+ * A decision line with no words of its own, on the decision that stands there (`standing`): it says that decision, so the
+ * decision's words are its part. His message of the turn has its answer in them, and is never left with none (2026-12-27). Pure.
+ */
+function sayingStanding(file: ThreadsFile, cards: readonly CardTag[], standing: ReadonlySet<string> | undefined): readonly CardTag[] {
+  if (!standing?.size) return cards;
+  return cards.map((c) => {
+    const whole = c.state === 'needs' && standing.has(c.thread) && !replyPartText(c.part) ? descriptionOf(file.threads.find((t) => t.id === c.thread) ?? {}) : undefined;
+    if (!whole) return c;
+    const { summary: _in, ...line } = c;
+    return { ...line, part: whole };
+  });
+}
+
+/** The cards whose decision line asked the decision that stands there already: that decision holds the line's words (CardReply.standing), wherever it was filed. */
+function onStanding(replies: Map<string, CardReply>, cards: readonly CardTag[], standing: ReadonlySet<string> | undefined): void {
+  for (const id of standing ?? []) {
+    const r = replies.get(id), line = r?.ask ? cards.find((c) => c.thread === id && c.state === 'needs') : undefined;
+    if (r && line) replies.set(id, { ...r, standing: replyPartText(line.part) });
   }
 }
 
@@ -400,16 +423,17 @@ export async function filePartAnswers(x: {
   /** Given: takes the write of the words whose thread lives on another node, for after the caller's one write of this node (thread-filings.ts writtenAsOne). */
   elsewhere?: (write: () => Promise<void>) => void;
 }): Promise<void> {
-  const { taskId, sessionId, turn, again, own } = x;
+  const { taskId, sessionId, turn, again, own } = x, cards = sayingStanding(x.file, x.cards, x.saidByAsk);
   const skips: PartSkip[] = [];
   const replies = new Map<string, CardReply>();
-  const parts = partAnswers(x.file, x.cards, x.saw, turn, turn.upTo, x.lines, again, own, skips, replies);
+  const parts = partAnswers(x.file, cards, x.saw, turn, turn.upTo, x.lines, again, own, skips, replies);
   if (skips.length) log.task.info('reply card lines: words filed under no message of his', { taskId, sessionId, skips });
-  const held = cardStreamNow() ? heldBackAnswers(x.file, x.cards, new Set(parts.map((p) => p.thread)), x.queued, turn, turn.upTo) : [];
+  const held = cardStreamNow() ? heldBackAnswers(x.file, cards, new Set(parts.map((p) => p.thread)), x.queued, turn, turn.upTo) : [];
   if (held.length) log.task.info('reply card lines: words of threads read as still queued, filed under his message', { taskId, sessionId, threads: held.map((p) => p.thread) });
-  for (const p of held) { const c = x.cards.find((y) => y.thread === p.thread && !y.merge && !closesNow(y)); if (c) noteCardReply(replies, c, [{ line: c, pieces: [] }], new Map([[c, p.messages]])); }
-  keepAskedWords(replies, x.file, x.cards);
-  const outside = outsideAnswer(x.file, x.cards, turn.unpaired, new Set([...parts, ...held].flatMap((p) => p.messages)), x.read ?? x.saw, turn, turn.upTo);
+  for (const p of held) { const c = cards.find((y) => y.thread === p.thread && !y.merge && !closesNow(y)); if (c) noteCardReply(replies, c, [{ line: c, pieces: [] }], new Map([[c, p.messages]])); }
+  keepAskedWords(replies, x.file, cards);
+  onStanding(replies, cards, x.saidByAsk);
+  const outside = outsideAnswer(x.file, cards, turn.unpaired, new Set([...parts, ...held].flatMap((p) => p.messages)), x.read ?? x.saw, turn, turn.upTo);
   if (outside.length) log.task.info('reply card lines: words outside every card filed under his message', { taskId, sessionId, threads: outside.map((p) => p.thread) });
   const all = [...parts, ...held, ...outside];
   const elsewhere = (): Promise<void> => fileWhereTheyLive(x, skips);
@@ -419,7 +443,9 @@ export async function filePartAnswers(x: {
   const source = await (await import('./thread-answers.js')).transcriptSource(sessionId);
   const continued = new Set(all.flatMap((p) => p.continued ?? []));
   const kept = await (await import('./threads-store.js')).setThreadAnswers(taskId, byMessage(all, source), { upTo: turn.upTo, own, ...(continued.size ? { continued } : {}), ...(again ? { again } : {}), ...(x.since ? { since: x.since } : {}), ...(x.asked ? { asked: { ...x.asked, replies } } : {}), ...(x.said ? { said: x.said, ...(x.saidOut ? { saidOut: x.saidOut } : {}) } : {}) });
-  const onAsk = all.filter((p) => x.saidByAsk?.has(p.thread));
+  // Where the turn's words were parted among his messages, those the decision does not hold are his to read.
+  const parted = new Set(all.filter((p) => replies.has(p.thread) && !p.messages.every((id) => replies.get(p.thread)!.under.includes(id))).map((p) => p.thread));
+  const onAsk = all.filter((p) => x.saidByAsk?.has(p.thread) && !parted.has(p.thread));
   await (await import('./thread-covered.js')).writeSaidByAsk(taskId, onAsk.map((p) => ({ thread: p.thread, at: p.answer.at })));
   log.task.info('reply card lines: parts filed as answers', { taskId, sessionId, threads: all.map((p) => p.thread), kept });
   // A card whose act just got a reply that adds nothing new (forAct) settles now, its turn

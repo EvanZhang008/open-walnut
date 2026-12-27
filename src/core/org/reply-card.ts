@@ -339,7 +339,9 @@ async function writeCards(x: { joinHis?: (file: ThreadsFile, decided?: boolean) 
     const answers = needs.length ? await answeredHere(current, sessionId, cards.filter((c) => !doneHeldLine(task.id, c.thread, replyPartText(c.part)))) : []; // words read as handed on answer nothing
     const saidByAsk = new Set(needs.filter((c) => current.some((t) => t.id === c.thread && asksStanding(t, c, bound))).map((c) => c.thread)); // that decision again: these words went into it
     for (const c of turnDecisions(mine, needs, current, (t, m) => sawMessage(t, m, x.saw), applied, refuse)) {
-      if (mine.asked.has(needsKey(c)) || upAlready(current, c, bound)) {
+      // One stored early (reply-held-decision.ts) is up, but for one the session's own thread_update wrote anew since: the line's words join that.
+      const early = mine.asked.has(needsKey(c)) && !(saidByAsk.has(c.thread) && current.some((t) => t.id === c.thread && opWroteThisTurn(t, bound)));
+      if (early || upAlready(current, c, bound)) {
         // Up already: no mark of a refusal stays; naming the task's decision id (ask-alike.ts declaresTaskDecision) one card.
         noteLineAsks(task.id, [], [c.thread]); if (c.decisionId) await (await import('./thread-report-ask.js')).declareTaskDecision(task.id, c);
         applied.push(c.thread);
