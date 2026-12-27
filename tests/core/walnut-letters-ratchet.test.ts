@@ -301,10 +301,10 @@ describe('(e) Walnut words written onto a letter come from the phrase tables', (
   })
 
   it('a stand-in title of an org thread is not English of its own', () => {
-    const FALLBACK = /(\|\||\?\?)\s*(['"`])([A-Za-z][a-z]*(?: [a-z]+)*)\2/g
+    const FALLBACK = /(\|\||\?\?)\s*(['"`])([A-Za-z][a-z]+(?: [a-z]+)*)\2/g
     const hits: string[] = []
     for (const { f, text } of files.filter(({ f }) => /^src\/core\/org\/thread/.test(f))) {
-      // Words, not a state or a code ('needs'): capitalized or more than one word.
+      // Words, not a state or a code ('needs'), nor the letter of a round ('A'): capitalized or more than one word.
       for (const m of text.matchAll(FALLBACK)) if (/^[A-Z]|\s/.test(m[3]!)) hits.push(`${f}: ${m[0]}`)
     }
     expect(hits, 'put the words in walnut-letters/receipt-words.ts (PICTURE_TITLE_WORDS)').toEqual([])
