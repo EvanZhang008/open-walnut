@@ -72,9 +72,9 @@ const DUP_ROWS = [
   { role: 'user', text: `DUP_ASK are the compost bins turned? ${STAMP}`, timestamp: at(6), msgId: 'dup-u1' },
   { role: 'assistant', text: stripTurnMarker(stripCardTags(DUP_REPLY)), timestamp: at(5), msgId: 'dup-1' },
 ]
-// Review dupline r1, N1: no opening, a working line under its words, more words, then an answered line of the same thread.
-// The store files the first line's words and refuses the later line (lib/card-merge-line.ts plainLineRead): the later
-// words went on no card, so the chat draws them as words below the card, never inside it.
+// No opening, a working line under its words, more words, then an answered line of the same thread. The turn's end reads each
+// line's words as a reply of their own, in any order (lib/card-turn-blocks.ts, 2026-12-27; until then the later line was
+// refused and its words went on no card). Neither names a Request, so they are one reply and one card holds both.
 const NETS = 'th-00000000ee22'
 const NETS_FIRST = 'NETS_LINE The beans are staked.'
 const NETS_LATER = 'NETS_LATER The peas are netted.'
@@ -217,7 +217,7 @@ test('QA\'s 12-15 shape: two working lines of one thread, the tasks line between
   expect(errors).toEqual([])
 })
 
-test('a later plain line of the same thread: its words are drawn below the card, not inside it', async ({ page }) => {
+test('a later plain line of the same thread: its words are on the thread\'s one card, under the first ones, once', async ({ page }) => {
   await pinPageFlags(page, FLAGS, ['top_thread', 'chat_hidden_parts'])
   const errors: string[] = []
   page.on('pageerror', (e) => errors.push(e.message))
@@ -238,12 +238,9 @@ test('a later plain line of the same thread: its words are drawn below the card,
   await expect(card.first()).toBeVisible({ timeout: 30_000 })
   await expect(card).toHaveCount(1)
   await expect(card.first()).toHaveAttribute('data-thread-id', NETS)
-  await expect(card.first().getByTestId('chat-thread-card-words')).toContainText('The beans are staked.')
-  // The refused line's words: in the row, below the card, never inside it.
-  await expect(card.first()).not.toContainText('NETS_LATER')
-  await expect(row).toContainText('NETS_LATER The peas are netted.')
-  const [cardBox, laterBox] = [await card.first().boundingBox(), await row.getByText('NETS_LATER', { exact: false }).boundingBox()]
-  expect(laterBox!.y).toBeGreaterThanOrEqual(cardBox!.y + cardBox!.height - 1)
+  await expect(card.first().getByTestId('chat-thread-card-words')).toContainText(/The beans are staked\.\s*NETS_LATER The peas are netted\./)
+  await expect(row.getByText('NETS_LATER', { exact: false })).toHaveCount(1)
+  expect(await sequence(row)).toEqual([`card:${NETS}`])
   await expect(row).not.toContainText(`<${CARD_TAG_NAME}`)
   expect(errors).toEqual([])
 })
