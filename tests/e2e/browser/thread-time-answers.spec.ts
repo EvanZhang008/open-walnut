@@ -126,8 +126,12 @@ for (const width of WIDTHS) {
     await expect(order.first()).toHaveClass(/is-greyed/)
     await nodeSays(request, look!.lead, ORDER[width], { reply: said, state: 'answered' })
     const answer = order.filter({ hasText: said })
-    await expect(answer, 'its answer comes in, with his words').toHaveCount(1, { timeout: 30_000 })
-    await expect(answer).toContainText(typed)
+    await expect(answer, 'its answer comes in').toHaveCount(1, { timeout: 30_000 })
+    // His words are said once: on the decision he answered, which stands greyed where it was while he looks.
+    const his = order.filter({ hasText: typed })
+    await expect(his).toHaveCount(1)
+    await expect(his).toHaveClass(/is-greyed/)
+    await expect(his).toContainText('Which shop for the soil?')
     // He reads that answer as the next question comes: it stays the item it is, where it is, and the question is one of its own.
     await answer.scrollIntoViewIfNeeded()
     await framesDrawn(page, 10)
