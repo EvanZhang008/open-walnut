@@ -201,7 +201,7 @@ describe('a task writes a thread another, unrelated task holds', () => {
     expect(ridingLine(SID2, holderToldKey(PUMP))).toContain(`wrote your thread ${PUMP} "Pond pump"`)
     fresh()
     const other = await getTask(otherId) as Task
-    const done = await applyReplyCards({ task: other, sessionId: SID2, reply: `<walnut-card thread="${PUMP}" state="working" summary="Checking the pump again."/>` })
+    const done = await applyReplyCards({ task: other, sessionId: SID2, reply: `<walnut-card thread="${PUMP}" state="wip" needs="nothing" summary="Checking the pump again."/>` })
     expect(done.refused.filter((r) => r.thread === PUMP)).toEqual([])
     expect(await on(otherId, PUMP)).toMatchObject({ closed: { by: `task:${taskId}`, why: expect.stringContaining('The pump runs again') }, latest: 'Checking the pump again.' })
   })
@@ -226,8 +226,8 @@ describe('a task writes a thread another, unrelated task holds', () => {
     expect(done.refused.filter((r) => r.thread === LILY1)).toEqual([])
     expect((await on(otherId, LILY1)).mergedInto?.id).toBe(LILY2)
     fresh()
-    await applyReplyCards({ task, sessionId: SID, reply: `Thinning the pads by the bridge and by the reeds together.\n\n<walnut-card thread="${LILY1}" state="working" latest="Thinning both together"/>` })
-    // A working line on another task's thread is no news by its own word: its state and TL;DR are written, its words are not.
+    await applyReplyCards({ task, sessionId: SID, reply: `Thinning the pads by the bridge and by the reeds together.\n\n<walnut-card thread="${LILY1}" state="wip" needs="nothing" latest="Thinning both together"/>` })
+    // A line on another task's thread that says nothing for him: its state and TL;DR are written, its words are not.
     expect(await on(otherId, LILY2)).toMatchObject({ state: 'working', latest: 'Thinning both together', reply: 'Looking at the lily pads two.' })
   })
 

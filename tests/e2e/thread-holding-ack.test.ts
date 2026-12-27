@@ -177,7 +177,7 @@ describe('holding words he can read get their own Acknowledge', () => {
     const q = t.messages[0]!
     await sayInBox('Can it run at night until then?', pump, q.id, q.answer!.at)
     const more = await cliTakes()
-    const asked2 = questionAfter(await turnEnds(more, `${BARE}\n\n<walnut-card thread="${pump}" state="working"/>`))
+    const asked2 = questionAfter(await turnEnds(more, `${BARE}\n\n<walnut-card thread="${pump}" state="wip" needs="nothing"/>`))
     await vi.waitFor(async () => { expect((await listed(pump)).messages).toHaveLength(2) }, { timeout: 20_000, interval: 300 })
     await vi.waitFor(async () => { expect((await listed(pump)).messages[1]!.answer).toMatchObject({ interim: true }) }, { timeout: 20_000, interval: 300 })
     await asked2

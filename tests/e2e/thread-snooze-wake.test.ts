@@ -167,13 +167,13 @@ const newTask = async (n: number) => {
 it('a snoozed line with until puts the thread aside to then, and the session is woken then', async () => {
   const { task, sid, id, thread } = await newTask(1)
   const endedAt = new Date().toISOString()
-  await turnEnds(task, sid, `The paint needs four hours to dry. I look at it again then.\n\n<walnut-card thread="${id}" state="snoozed" until="4h" latest="The first coat dries"/>`, endedAt)
+  await turnEnds(task, sid, `The paint needs four hours to dry. I look at it again then.\n\n<walnut-card thread="${id}" state="snoozed" needs="nothing" until="4h" latest="The first coat dries"/>`, endedAt)
   const until = Date.parse(endedAt) + 4 * 3_600_000
   expect((await thread()).snoozed).toMatchObject({ until: new Date(until).toISOString(), by: `task:${task}` })
   expect((await thread()).state).toBe('pending')
   expect(snoozedNow(await thread(), until - 1)).toBe(true)
   // A later snoozed line with no time leaves the first one standing.
-  await turnEnds(task, sid, `Still drying.\n\n<walnut-card thread="${id}" state="snoozed" latest="Still drying"/>`)
+  await turnEnds(task, sid, `Still drying.\n\n<walnut-card thread="${id}" state="snoozed" needs="nothing" latest="Still drying"/>`)
   await runThreadRecheck(until - 1)
   expect(await wakesOf(sid)).toHaveLength(0)
   expect(await runThreadRecheck(until)).toContain(task)
@@ -184,7 +184,7 @@ it('a snoozed line with until puts the thread aside to then, and the session is 
 
 it('a snoozed line with no time, or one already passed, waits four hours; no time is said once, a wrong one each time', async () => {
   const { task, sid, id, thread } = await newTask(2)
-  const line = (more: string) => `The paint dries.\n\n<walnut-card thread="${id}" state="snoozed"${more} latest="The first coat dries"/>`
+  const line = (more: string) => `The paint dries.\n\n<walnut-card thread="${id}" state="snoozed" needs="nothing"${more} latest="The first coat dries"/>`
   const hours = async () => (Date.parse((await thread()).snoozed!.until) - Date.now()) / 3_600_000
   const first = await turnEnds(task, sid, line(''))
   expect((await thread()).state).toBe('pending')
@@ -232,7 +232,7 @@ it.each([['with a time', ' until="2h"', 2], ['with none', '', 4]] as const)('a s
 
 it('a wip line after a snoozed one ends the wait: nobody is woken for it', async () => {
   const { task, sid, id, thread } = await newTask(20)
-  await turnEnds(task, sid, `The paint dries.\n\n<walnut-card thread="${id}" state="snoozed" latest="The first coat dries"/>`)
+  await turnEnds(task, sid, `The paint dries.\n\n<walnut-card thread="${id}" state="snoozed" needs="nothing" latest="The first coat dries"/>`)
   const until = Date.parse((await thread()).snoozed!.until)
   await turnEnds(task, sid, `It dried early, so I paint the second coat now.\n\n<walnut-card thread="${id}" state="wip" latest="The second coat goes on"/>`)
   expect(await thread()).toMatchObject({ state: 'working' })
@@ -243,7 +243,7 @@ it('a wip line after a snoozed one ends the wait: nobody is woken for it', async
 
 describe('a time nobody chose', () => {
   const HOUR = 3_600_000
-  const aside = (id: string, more = '') => `The paint dries.\n\n<walnut-card thread="${id}" state="snoozed"${more} latest="The first coat dries"/>`
+  const aside = (id: string, more = '') => `The paint dries.\n\n<walnut-card thread="${id}" state="snoozed" needs="nothing"${more} latest="The first coat dries"/>`
   /** Through his own route, as a park of a real task is written. */
   const put = async (task: string, fields: Record<string, unknown>) => {
     const res = await fetch(`${root}/api/v1/tasks/${task}`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify(fields) })
@@ -337,7 +337,7 @@ describe('a time nobody chose', () => {
     for (const latest of ['Still drying', 'Drying still']) {
       await runThreadRecheck(Date.parse((await thread()).snoozed!.until))
       await updateSessionRecord(sid, { process_status: 'stopped' } as never)
-      await turnEnds(task, sid, `Not dry yet.\n\n<walnut-card thread="${id}" state="snoozed" latest="${latest}"/>`)
+      await turnEnds(task, sid, `Not dry yet.\n\n<walnut-card thread="${id}" state="snoozed" needs="nothing" latest="${latest}"/>`)
       got.push(await hours())
     }
     expect(got).toEqual([4, 12, 24])
@@ -351,10 +351,10 @@ it('a snooze he set stands: a line with a time, one with none, and a session\'s 
   const { task, sid, id, thread } = await newTask(50)
   await patchThread(task, id, { snooze: '3d' }, 'human')
   const his = (await thread()).snoozed
-  const first = await turnEnds(task, sid, `The paint dries.\n\n<walnut-card thread="${id}" state="snoozed" until="4h" latest="The first coat dries"/>`)
+  const first = await turnEnds(task, sid, `The paint dries.\n\n<walnut-card thread="${id}" state="snoozed" needs="nothing" until="4h" latest="The first coat dries"/>`)
   expect((await thread()).snoozed).toEqual(his)
   expect(first.refused).toContainEqual(expect.objectContaining({ thread: id, reason: expect.stringContaining('He put this thread aside himself') }))
-  await turnEnds(task, sid, `Still.\n\n<walnut-card thread="${id}" state="snoozed" latest="Still drying"/>`)
+  await turnEnds(task, sid, `Still.\n\n<walnut-card thread="${id}" state="snoozed" needs="nothing" latest="Still drying"/>`)
   const out = await executeOp('thread_update', { id, title: 'Shed', snooze: '4h' }, { apiBase: root, origin: '__local__', callerMode: 'session', callerSid: sid })
   expect(JSON.stringify(out)).toContain('He put this thread aside himself')
   expect((await thread()).snoozed).toEqual(his)
@@ -365,9 +365,9 @@ it('a snooze he set stands on another task\'s thread too, whatever line names it
   const writer = await newTask(52)
   await patchThread(task, id, { snooze: '3d' }, 'human')
   const his = (await thread()).snoozed
-  const first = await turnEnds(writer.task, writer.sid, `The shed paint dries too.\n\n<walnut-card thread="${id}" state="snoozed" until="4h" latest="The shed dries"/>`)
+  const first = await turnEnds(writer.task, writer.sid, `The shed paint dries too.\n\n<walnut-card thread="${id}" state="snoozed" needs="nothing" until="4h" latest="The shed dries"/>`)
   expect(first.refused).toContainEqual(expect.objectContaining({ thread: id, reason: expect.stringContaining('He put this thread aside himself') }))
-  await turnEnds(writer.task, writer.sid, `Still drying.\n\n<walnut-card thread="${id}" state="snoozed" latest="The shed dries still"/>`)
+  await turnEnds(writer.task, writer.sid, `Still drying.\n\n<walnut-card thread="${id}" state="snoozed" needs="nothing" latest="The shed dries still"/>`)
   expect(await thread()).toMatchObject({ latest: 'The shed dries still', snoozed: his })
 })
 
@@ -378,7 +378,7 @@ it('a snoozed line on a card with an answer he has not read: it waits with a tim
   await turnEnds(task, sid, `The first coat is on, in the green you chose.\n\n<walnut-card thread="${id}" state="done" latest="The first coat is on"/>`)
   expect((await thread()).state).toBe('answered')
   await new Promise((r) => setTimeout(r, 20))
-  await turnEnds(task, sid, `The second coat waits until it is dry.\n\n<walnut-card thread="${id}" state="snoozed" latest="The first coat dries"/>`)
+  await turnEnds(task, sid, `The second coat waits until it is dry.\n\n<walnut-card thread="${id}" state="snoozed" needs="nothing" latest="The first coat dries"/>`)
   const t = await thread()
   expect(t).toMatchObject({ state: 'pending', snoozed: { by: `task:${task}`, byDefault: 1 } })
   expect(snoozedNow(t)).toBe(false)
@@ -492,7 +492,7 @@ it('a wip nobody works on is told to its session once, with why; again only when
   await experiments({ threads_requests: true, threads_card_boxes: true, threads_holding_ack: true, threads_conversation_status: true })
   onTestFinished(() => experiments({ threads_card_boxes: false, threads_holding_ack: false, threads_conversation_status: false }))
   const { task, sid, id } = await newTask(60)
-  const wip = () => turnEnds(task, sid, `I look at the paint first, then I start on the door.\n\n<walnut-card thread="${id}" state="wip" latest="Looking at the paint"/>`)
+  const wip = () => turnEnds(task, sid, `I look at the paint first, then I start on the door.\n\n<walnut-card thread="${id}" state="wip" needs="nothing" latest="Looking at the paint"/>`)
   /** Its session is between turns; what a pass `min` minutes later tells it. */
   const notes = async () => (await told.rowsTo(sid)).filter((r) => r.source === THREAD_RECHECK_SOURCE && !r.message.includes('snooze-ended'))
   const toldAt = async (min: number) => {
@@ -539,7 +539,7 @@ it('a wip is worked on while its task, or one below it, asks him but has somethi
   let n = 61
   for (const where of ['itself', 'a subtask'] as const) for (const goes of ['background work', 'own trigger', 'outside trigger'] as const) {
     const { task, sid, id } = await newTask(++n)
-    await turnEnds(task, sid, `I look at the paint first, then I start on the door.\n\n<walnut-card thread="${id}" state="wip" latest="Looking at the paint"/>`)
+    await turnEnds(task, sid, `I look at the paint first, then I start on the door.\n\n<walnut-card thread="${id}" state="wip" needs="nothing" latest="Looking at the paint"/>`)
     const worker = where === 'itself' ? task : (await addTask({ title: 'Shed door', project: `Shed${n}`, source: 'local', parent_task_id: task } as never)).task.id
     const asks = async (lines: unknown[]) => {
       await updateSessionRecord(sid, { process_status: 'stopped' } as never)

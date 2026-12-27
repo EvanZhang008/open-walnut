@@ -55,11 +55,11 @@ describe('a card line beside the same turn\'s thread_update keeps both texts on 
     expect(r.ok, JSON.stringify(r)).toBe(true)
     // What the op stores: the summary, written by no line, with the calling session as its writer.
     expect(await fenceNow(fence)).toMatchObject({ reply: LONG, reply_sid: SID, lineReplyAt: '1970-01-01T00:00:00.000Z', state: 'answered' })
-    const q = await questionAfter(await turnEnds(rows, `The posts go in on Monday.\n\n<walnut-card thread="${fence}" state="working"/>`))
+    const q = await questionAfter(await turnEnds(rows, `The posts go in on Monday.\n\n<walnut-card thread="${fence}" state="wip" needs="nothing"/>`))
     const now = await fenceNow(fence)
     expect(now.state).toBe('answered')
     expect(now.reply).toBe('The posts go in on Monday.')
-    // A line that says the work goes on is only told, never his to read; what the op answered is.
+    // A line that says nothing for him is only told, never his to read; what the op answered is.
     expect(repliesOf(now)).toEqual(expect.arrayContaining([{ text: LONG, unread: true }, { text: 'The posts go in on Monday.', unread: false }]))
     expect(listed(q.prompt)).not.toContain('Orchard fence')
   }, 40_000)

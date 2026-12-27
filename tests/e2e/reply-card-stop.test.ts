@@ -442,8 +442,8 @@ describe('the turn ends the log can count', () => {
     const APPLIED = 'reply card lines applied'
     try {
       const task = await getTask(taskId) as Task
-      // SEEDS waits on his decision: a working line says nothing new of it, so it changes nothing.
-      const reply = `Still with him.\n\n${cardTagLine(SEEDS, 'working')}`
+      // SEEDS waits on his decision: a line with nothing for him says nothing new of it, so it changes nothing.
+      const reply = `Still with him.\n\n<walnut-card thread="${SEEDS}" state="wip" needs="nothing"/>`
       // No check this turn (a hook the CLI cut off, an older hook): the gap is logged.
       const first = await applyReplyCards({ task, sessionId: SID, reply })
       expect(rows(GAP)).toEqual([{ taskId, sessionId: SID, lines: 1 }])

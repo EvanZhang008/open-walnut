@@ -129,10 +129,10 @@ interface Case {
   walnut: (joins: boolean, keeps: boolean) => { opens: 'open' | 'latest' | 'shut'; view?: Partial<ReturnType<typeof seen>>; words?: RegExp }
 }
 const CASES: Record<string, Case> = {
-  // Progress words only tell: they never open the card, never replace the answer he read, however much they say.
-  working: { reply: (p, f) => `${own(f)}\nSowing a test row of seed to see what comes up.\n<walnut-card thread="${p}" state="working"/>`, walnut: () => ({ opens: 'latest', words: /test row/ }) },
-  waiting: { reply: (p, f) => `${own(f)}\nStill on it.\n<walnut-card thread="${p}" state="waiting"/>`, walnut: () => ({ opens: 'latest', words: /Still on it/ }) },
-  working_news: { reply: (p, f) => `${own(f)}\n${NEWS}\n<walnut-card thread="${p}" state="working"/>`, walnut: () => ({ opens: 'latest', words: /soil test/ }) },
+  // Words that say nothing for him only tell: they never open the card, never replace the answer he read, however much they say. Without that they are news, and open it.
+  working: { reply: (p, f) => `${own(f)}\nSowing a test row of seed to see what comes up.\n<walnut-card thread="${p}" state="wip" needs="nothing"/>`, walnut: () => ({ opens: 'latest', words: /test row/ }) },
+  waiting: { reply: (p, f) => `${own(f)}\nStill on it.\n<walnut-card thread="${p}" state="snoozed" needs="nothing"/>`, walnut: () => ({ opens: 'latest', words: /Still on it/ }) },
+  working_news: { reply: (p, f) => `${own(f)}\n${NEWS}\n<walnut-card thread="${p}" state="working"/>`, walnut: () => ({ opens: 'open', view: { closed: false }, words: /soil test/ }) },
   answered: { reply: (p, f) => `${own(f)}\nThe soil test came back: the bed needs lime before sowing.\n<walnut-card thread="${p}" state="answered"/>`, walnut: () => ({ opens: 'open', view: { state: 'answered', group: 'read', news: true }, words: /lime/ }) },
   done: { reply: (p, f) => `${own(f)}\n<walnut-card thread="${p}" state="done" needs="nothing"/>`, walnut: () => ({ opens: 'shut' }) },
   needs: {
@@ -160,11 +160,11 @@ const CASES: Record<string, Case> = {
   // The opening line alone: it pairs with no line, so it writes nothing anywhere and is told.
   open: { reply: (p, f) => `${own(f)}\n<walnut-card open="${p}"/>\nThe seed shop answered: the stock is back next week.`, walnut: () => ({ opens: 'shut' }) },
   open_answered: { reply: (p, f) => `${own(f)}\n<walnut-card open="${p}"/>\nThe seed shop answered: the stock is back next week.\n<walnut-card thread="${p}" state="answered"/>`, walnut: () => ({ opens: 'open', view: { state: 'answered', group: 'read', news: true }, words: /stock is back/ }) },
-  // The op meets the card line's rule (thread-closed-by.ts closedUpdate): progress words are the latest line only,
+  // The op meets the card line's rule (thread-closed-by.ts closedUpdate): words with nothing for him are the latest line only,
   // a state alone changes nothing he sees, and news opens it, as the same words in a line would.
-  thread_update: { door: (p) => asSession('thread_update', { id: p, state: 'working', reply: 'Sowing a test row to see what comes up.' }), walnut: () => ({ opens: 'latest', words: /test row/ }) },
+  thread_update: { door: (p) => asSession('thread_update', { id: p, state: 'wip', needs: 'nothing', reply: 'Sowing a test row to see what comes up.' }), walnut: () => ({ opens: 'latest', words: /test row/ }) },
   thread_update_state: { door: (p) => asSession('thread_update', { id: p, state: 'working' }), walnut: () => ({ opens: 'shut' }) },
-  thread_update_news: { door: (p) => asSession('thread_update', { id: p, state: 'working', reply: NEWS }), walnut: () => ({ opens: 'latest', words: /soil test/ }) },
+  thread_update_news: { door: (p) => asSession('thread_update', { id: p, state: 'wip', reply: NEWS }), walnut: () => ({ opens: 'open', view: { closed: false }, words: /soil test/ }) },
   thread_update_result: { door: (p) => asSession('thread_update', { id: p, state: 'done', reply: NEWS }), walnut: () => ({ opens: 'open', view: { state: 'answered', group: 'read', news: true }, words: /bucket of lime/ }) },
   thread_create: { door: (p) => asSession('thread_create', { title: 'Seed shop order', text: 'The seed shop wrote that the order is ready.', from: 'mail', state: 'answered', reply: 'The order is ready to collect at the shop.', branch_of: p }), walnut: (_joins, keeps) => subCard(keeps) },
 }

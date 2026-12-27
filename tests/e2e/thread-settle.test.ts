@@ -84,7 +84,7 @@ async function thanksOn(id: string): Promise<void> {
   expect(filed.messages.at(-1)).toMatchObject({ text: THANKS, act: true })
   expect(filed.state).toBe('answered')
   expect(filed.closed).toBeUndefined()
-  await turnEnds(rows, `You are welcome.\n\n<walnut-card thread="${id}" state="working"/>`)
+  await turnEnds(rows, `You are welcome.\n\n<walnut-card thread="${id}" state="wip" needs="nothing"/>`)
 }
 
 /** Threads written as they stood a while ago, beside his real ones. */

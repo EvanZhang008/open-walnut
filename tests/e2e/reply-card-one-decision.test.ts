@@ -175,7 +175,7 @@ describe('one decision is shown once: a card line and the task\'s own ask', () =
     rows = await cliTakes()
     fence = await cardOf(rows[0])
     flow.statusAnswer = asking('Larch or oak for the orchard fence posts?', 'Larch (recommended) | Oak')
-    endedAt = await turnEnds(rows, `Larch or oak both last; oak costs more.\n\n<walnut-card thread="${fence}" state="working" title="Orchard fence posts"/>`)
+    endedAt = await turnEnds(rows, `Larch or oak both last; oak costs more.\n\n<walnut-card thread="${fence}" state="wip" needs="nothing" title="Orchard fence posts"/>`)
     await questionAfter(endedAt)
     // The task's own ask, on the fence thread, as before this change.
     expect((await task()).status_report?.ask).toBe('Larch or oak for the orchard fence posts?')
@@ -220,7 +220,7 @@ describe('one decision is shown once: a card line and the task\'s own ask', () =
     let rows = await cliTakes()
     const apples = await cardOf(rows[0])
     flow.statusAnswer = asking(APPLES, 'Monday (recommended) | Tuesday')
-    let endedAt = await turnEnds(rows, `Late winter, on a dry day.\n\n<walnut-card thread="${apples}" state="working" title="Pruning the apple trees"/>`)
+    let endedAt = await turnEnds(rows, `Late winter, on a dry day.\n\n<walnut-card thread="${apples}" state="wip" needs="nothing" title="Pruning the apple trees"/>`)
     await questionAfter(endedAt)
     expect((await task()).status_report?.ask).toBe(APPLES)
     const appleId = (await task()).status_report!.ask_id!

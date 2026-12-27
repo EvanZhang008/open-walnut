@@ -87,7 +87,7 @@ describe('his reaction on the card', () => {
 
   it('his bare thanks on the card, a working line with words: it stays answered and settles at that turn\'s end', async () => {
     const id = await ask('Which rootstock for a small plum?', 'Pixy rootstock keeps a plum under three metres.')
-    await onCard(id, THANKS, `You are welcome.\n\n<walnut-card thread="${id}" state="working"/>`)
+    await onCard(id, THANKS, `You are welcome.\n\n<walnut-card thread="${id}" state="wip" needs="nothing"/>`)
     const t = await card(id)
     expect(t.state).toBe('answered')
     expect(t.closed).toMatchObject({ how: 'acked', by: 'agent', settled: 'chat' })

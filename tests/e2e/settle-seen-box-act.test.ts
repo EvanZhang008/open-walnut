@@ -77,7 +77,7 @@ describe('his thanks typed in a box of an answered card (QA r33)', () => {
     const filed = await card(id)
     expect(filed.state).toBe('answered')
     expect(filed.messages.at(-1)?.act).toBe(true)
-    await questionAfter(await turnEnds(await cliTakes(), `You are welcome.\n\n<walnut-card thread="${id}" state="working"/>`))
+    await questionAfter(await turnEnds(await cliTakes(), `You are welcome.\n\n<walnut-card thread="${id}" state="wip" needs="nothing"/>`))
     await sleep(6_000)
     const t = await card(id)
     expect(t.state).toBe('answered')

@@ -73,9 +73,17 @@ describe('a card he put aside', () => {
     expect(t.status5.thread).toBe('decide')
   }, 90_000)
 
+  it('comes back with news of a line whose work goes on', async () => {
+    const id = await aside('How is the fig?')
+    await turn('And the fig?', `<walnut-card open="${id}"/>\nThe frost split the trunk of the fig. I am wrapping what is left of it.\n\n<walnut-card thread="${id}" state="wip" latest="Trunk split by frost"/>`)
+    const t = await shown(id)
+    expect(t.snoozed).toBeUndefined()
+    expect(t.status5.thread).toBe('read')
+  }, 90_000)
+
   it('stays aside through words that only tell where it stands', async () => {
     const id = await aside('How is the herb bed?')
-    await turn('Still at it?', `<walnut-card open="${id}"/>\nI am halfway through the herb bed, and the thyme goes in next.\n\n<walnut-card thread="${id}" state="wip" latest="Halfway"/>`)
+    await turn('Still at it?', `<walnut-card open="${id}"/>\nI am halfway through the herb bed, and the thyme goes in next.\n\n<walnut-card thread="${id}" state="wip" needs="nothing" latest="Halfway"/>`)
     const t = await shown(id)
     expect(t.snoozed).toBeDefined()
     expect(t.status5.thread).toBe('wait')

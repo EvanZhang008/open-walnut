@@ -73,7 +73,7 @@ async function handedQuestion(text: string): Promise<{ thread: string; id: strin
   const rq = String(sent.requestId)
   expect(rq).toMatch(/^rq-/)
   await tick()
-  const ended = await turnEnds(rows, `${HANDOFF}\n\n<walnut-card thread="${thread}" state="working"/>`)
+  const ended = await turnEnds(rows, `${HANDOFF}\n\n<walnut-card thread="${thread}" state="wip" needs="nothing"/>`)
   await vi.waitFor(async () => {
     expect(of(await threads(), thread)!.messages[0]!.answer).toMatchObject({ interim: true, handedTo: [worker], handedAsks: [rq] })
   }, { timeout: 20_000, interval: 300 })
