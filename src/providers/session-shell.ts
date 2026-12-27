@@ -25,12 +25,11 @@
 
 import { NODE_DISCOVERY_SHELL } from './host-runtime-core.js'
 import { shellQuote } from './host-exec-line.js'
+import { RC_SHELLS } from '../lib/account-env.js'
 import { removeTreeSync } from '../utils/remove-tree.js'
 
 /** A shell that reads no rc file of its own: a login shell from passwd is preferred over it. */
 const PLAIN_SH = new Set(['sh', 'dash'])
-/** The login shells whose rc file the preamble sources: the only ones taken from passwd. */
-const RC_SHELLS = new Set(['bash', 'zsh'])
 
 function baseName(file: string): string {
   return file.split('/').pop() || ''

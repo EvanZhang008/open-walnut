@@ -1,5 +1,5 @@
 /**
- * A Walnut service, and every program it starts, has the account's USER and LOGNAME, however it
+ * A Walnut service, and every program it starts, has the account's USER, LOGNAME and SHELL, however it
  * was started. 2026-12-23: the cron launcher an update had restarted ran without either, so every
  * session and plugin program of that host did too.
  *
@@ -10,9 +10,10 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { spawnSync } from 'node:child_process'
+import { execFileSync, spawnSync } from 'node:child_process'
 import { ACCOUNT_ENV_SH, fillAccountEnv } from '../../src/lib/account-env.js'
 import { accountInfo } from '../../src/lib/account.js'
+import { createHostRuntime } from '../../src/providers/host-runtime-core.js'
 import { renderDaemonBootScript } from '../../src/providers/daemon-service-boot-script.js'
 import { createCronServiceHost } from '../../src/providers/daemon-service-cron-host.js'
 import { renderLauncherScript } from '../../src/providers/service-launcher-script.js'
@@ -60,6 +61,35 @@ describe('fillAccountEnv', () => {
   })
   it('sets neither for an account with no passwd entry', () => {
     expect(fillAccountEnv({ HOME: '/h' } as Record<string, string>, () => { throw new Error('no entry') })).toEqual({ HOME: '/h' })
+  })
+})
+
+describe('the SHELL cron gives everyone', () => {
+  const shellOf = (env: Record<string, string>, login: string | (() => string)) =>
+    fillAccountEnv({ USER: 'a', LOGNAME: 'a', ...env } as Record<string, string>, undefined, typeof login === 'string' ? () => login : login).SHELL
+  const bash = ['/bin/bash', '/usr/bin/bash'].find((f) => fs.existsSync(f))!
+
+  it('becomes the account\'s own', () => {
+    expect(shellOf({ SHELL: '/bin/sh' }, bash)).toBe(bash)
+    expect(shellOf({ SHELL: '/usr/bin/dash' }, bash)).toBe(bash)
+  })
+  it('stays when a shell was chosen, without looking the account up', () => {
+    expect(shellOf({ SHELL: '/bin/zsh' }, () => { throw new Error('looked up') })).toBe('/bin/zsh')
+    expect(shellOf({ SHELL: '/opt/fish' }, () => { throw new Error('looked up') })).toBe('/opt/fish')
+    expect(shellOf({ SHELL: path.join(dir, 'sh') }, bash)).toBe(path.join(dir, 'sh')) // a wrapper named sh
+    expect(shellOf({}, bash)).toBeUndefined()
+  })
+  it('stays when passwd names none to take: sh, one with no login, one that is gone, no entry', () => {
+    for (const login of ['/bin/sh', '/usr/sbin/nologin', path.join(dir, 'zsh'), '']) expect(shellOf({ SHELL: '/bin/sh' }, login)).toBe('/bin/sh')
+    expect(shellOf({ SHELL: '/bin/sh' }, () => { throw new Error('no entry') })).toBe('/bin/sh')
+  })
+  it('no longer hides the user\'s start file from the service\'s PATH', () => {
+    const own = path.join(dir, 'own-bin')
+    fs.writeFileSync(path.join(dir, '.bashrc'), `export PATH="${own}:$PATH"\n`)
+    const cron = () => ({ HOME: dir, PATH: guardedPath([], '/usr/bin:/bin'), SHELL: '/bin/sh', LANG: 'C', USER: me, LOGNAME: me }) as Record<string, string>
+    const ask = (env: Record<string, string>) => createHostRuntime({ fs, env, execFileSync, platform: process.platform, arch: process.arch }).computeDaemonPath().path
+    expect(ask(cron())).not.toContain(own) // what the reboot did
+    expect(ask(fillAccountEnv(cron(), undefined, () => bash))).toContain(own)
   })
 })
 

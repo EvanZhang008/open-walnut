@@ -62,6 +62,9 @@ setup sets it, so no test reaches a real host this way).
 However it was started, the service and every program it starts have the account's `USER` and
 `LOGNAME` (`src/lib/account-env.ts`): the boot script and the launcher set them when they are
 missing, and so do the daemon and the server at their own start.
+`SHELL` too: cron gives everyone `/bin/sh`, so the service takes the account's bash or zsh from passwd
+in its place and asks that shell for its PATH (2026-12-26: after a reboot sh read no zsh start file, and
+triggers, `host_exec` and plugin programs ran the system's python3 and aws).
 
 Updates follow the service: a host with a user service or the cron boot script gets each
 new daemon build as `walnut daemon update --yes --scope <user|cron>`.
