@@ -13,6 +13,8 @@
  *    Earlier too (settleReport, run by the one write layer, thread-requests-write.ts, so no door is missed).
  *  - Words of a report the agent wrote its card after are behind Earlier at once: never lost, never over the newer ones (keepBehindOwn).
  *  - Words behind Earlier that stand again leave it (standAgain), and words that came once he had answered are kept with the question he answered (keepWithAnswered).
+ *  - The question he answers is filed with the words it was asked with (placeWords), so the next asking, whose words the place says from then on,
+ *    leaves him what he decided on. A place that goes, or is made anew, with words no message says leaves them behind Earlier (settlePlace).
  *  - Under a question left open while the card says other words, one message holds them (ThreadReply.explains).
  *  - A card that holds the report's own question (OrgThread.reportAsk) has no words of its own under it: the message that asks,
  *    and the first post of a card Walnut opened for it, are the report's, and say what it says now (sayOnPlace, 2026-12-27:
@@ -67,7 +69,7 @@ function standAgain(e: Edit, askId: string | undefined, now: string): void {
   const again = (r: ThreadReply): boolean => r.stoodUnder === under && r.acted?.how === 'legacy' && !r.unread && !(r.id && named.has(r.id)) && standsIn(r.text, now);
   for (const k of e.keys()) {
     const head = e.head(k)!;
-    if (head.replies().some(again)) head.set({ replies: head.replies().filter((r) => !again(r)) });
+    if (head.replies().some(again)) head.drop(again);
   }
 }
 
@@ -77,8 +79,13 @@ function saidOnPlace(t: OrgThread, id: string): { text: string; at: string } | u
   const place = t.reportAsk?.id === id && t.reportAsk.explained !== undefined ? { text: t.reportAsk.explained, at: t.reportAsk.explainedAt ?? t.reportAsk.at } : undefined;
   return own ? { text: own.text, at: (place && t.reportAsk!.explainedAt) ?? own.at } : place;
 }
-/** A version from before these words were kept put the question on `t`, a thread of his: its place says none, not even that there were none. */
-const placedBefore = (t: OrgThread, id: string): boolean => t.reportAsk?.id === id && t.reportAsk.explained === undefined && openedForAsk(t) !== id;
+/** What the question on a card's place says under it, which is what he answers there: its explanation, else the question alone. */
+export const placeWords = (place: { ask?: string; explained?: string }): string => place.explained?.trim() || place.ask || '';
+/**
+ * A version from before these words were kept put the question on `t`: its place says none, not even that there were none. On the card
+ * opened for it the first post says them while it asks; once he answered that, the place alone can.
+ */
+const placedBefore = (t: OrgThread, id: string): boolean => t.reportAsk?.id === id && t.reportAsk.explained === undefined && (openedForAsk(t) !== id || !headWith(new Edit(t), isAsk(id)));
 /** The report says something else under the question `ask` than the card has: never nothing, and never words the card has cut short. Also when the card's place has none kept: they are filled in, so the next ones are told from them. */
 export function saysElse(t: OrgThread, ask: { id: string; explained?: string }): boolean {
   if (ask.explained !== undefined && placedBefore(t, ask.id)) return true;
@@ -123,6 +130,19 @@ export function keepWithAnswered(t: OrgThread, askId: string | undefined, text: 
   if (!head || saidOnCard(e, text)) return t;
   keptBehind(e, head, askId, text, said, at);
   return e.t;
+}
+
+/**
+ * The last word of a write that takes the question's place off a card, or makes it anew (`before`: the card before it): what it said
+ * under it goes behind Earlier where no message says it, with the question he answered. A pick of his filed the two together already
+ * (thread-requests-write.ts fileHeldAsk); words of his that name no question, and a report that stops asking, did not. Not for a place
+ * that only went to another card, or whose question a card asks itself now (`elsewhere`): the words went with it.
+ */
+export function settlePlace(e: Edit, before: OrgThread | undefined, elsewhere: (id: string) => boolean, at: string): void {
+  const was = before?.reportAsk, now = e.t.reportAsk, text = was?.explained?.trim();
+  if (!was || !text || norm(text) === norm(was.ask ?? '') || (now?.id === was.id && now.at === was.at) || elsewhere(was.id)) return;
+  if (saidOnCard(e, text) || (now && standsIn(text, now.explained ?? ''))) return;
+  keptBehind(e, headWith(e, (r) => r.kind === 'ask' && r.askId === was.id), was.id, text, was.explainedAt ?? was.at, at);
 }
 
 /** The card asks the question itself again: each message that held a report's words under it, or under one that is over, is read, behind Earlier. */

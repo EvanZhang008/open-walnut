@@ -50,6 +50,7 @@ import type { ThreadWriter } from './thread-message-types.js';
 import { fileCarried, fileReplies, fileSummary, wasAsked, type AskedBy } from './thread-requests-replies.js';
 import { fileUnrecorded } from './thread-unrecorded-write.js';
 import { settleReport } from './report-said.js';
+import { placeWords, settlePlace, settleReport } from './report-said.js';
 import { endDecided, keepMoved, keepUndecided, type PointsThere } from './undecided-write.js';
 import { wasAnsweredThere, type TwinsEnd } from './answered-there.js';
 import { wroteSinceNeeds } from './thread-return.js';
@@ -206,7 +207,7 @@ export function withRequests(cur: ThreadsFile, next: ThreadsFile, o: WithRequest
   // Before his pick is read below: the choice he picked is one of them, with its id.
   if (!o.move) for (const e of live) if (acting(e)) keepChoices(e, curThreads.get(e.t.id));
   const reactions = numberRequests(live, marks, curThreads, heldBefore);
-  for (const e of live) if (acting(e)) { fileHeldAsk(e, curThreads.get(e.t.id), o.at); if (o.over) fileAskOver(e, curThreads.get(e.t.id), o.over, o.node, o.at); }
+  for (const e of live) if (acting(e)) { fileHeldAsk(e, curThreads.get(e.t.id), o.at); if (o.over) fileAskOver(e, curThreads.get(e.t.id), o.over, o.node, o.at); settlePlace(e, curThreads.get(e.t.id), placedElsewhere(e, live, o.over), o.at); }
   // His act on a card (a press, or words or a choice of his) reads what he acts on alone: words there with no reply of their own get one first.
   for (const e of live) if (acting(e) && curThreads.has(e.t.id) && (o.acts?.thread === e.t.id || e.msgs.some((m) => !curMsgs.has(m.id)))) fileUnrecorded(e);
   let sharedNow: ReadonlySet<string> | undefined;
@@ -676,19 +677,24 @@ function newestAsk(e: Edit, askId: string): { key: string; r: ThreadReply } | un
  * no reply holds it): the question and its choices are filed as the message they were, which his pick then answers. The
  * place goes once the task stops asking, and his pick stood alone under nothing (2026-12-25: 78 of them on one store).
  * Asked again under its id after he answered: the same question with the same choices is that message, which takes his new
- * pick (actOnAsk); in other words or with other choices it is a message of its own, for what he picked from stays as it was.
+ * pick (actOnAsk); in other words, with another explanation or with other choices it is a message of its own, for what he picked from stays as it was.
  */
 function fileHeldAsk(e: Edit, before: OrgThread | undefined, at: string): void {
   const held = before?.reportAsk;
   if (!held?.ask || before!.state === 'needs') return;
   const known = new Set(before!.messages.map((m) => m.id));
   if (!e.msgs.some((m) => !known.has(m.id) && m.answers?.ask_id === held.id && !m.answers.stale)) return;
-  const now = { text: held.ask, ask: held.ask }, choices = JSON.stringify(held.options ?? []);
+  // With the words it was asked with, which he decided on: the place says the next asking's from then on (report-said.ts placeWords).
+  const text = placeWords(held), now = { text, ask: held.ask }, choices = JSON.stringify(held.options ?? []);
   const last = newestAsk(e, held.id)?.r;
   if (last ? !decisionSettled(last) || (sameQuestion(last, now) && JSON.stringify(last.options ?? []) === choices) : e.keys().some((k) => e.head(k)?.replies().some((r) => r.askId === held.id))) return;
   const key = e.latestRead() ?? e.latest(), head = key ? e.head(key) : null;
-  if (key && head) fileCarried(head, e.round(key, FIRST_ROUND), { at: held.at, filedAt: at, kind: 'ask', text: held.ask, from: 'ask', ask: held.ask, askId: held.id, ...(held.options?.length ? { options: [...held.options] } : {}), placed: true });
+  if (key && head) fileCarried(head, e.round(key, FIRST_ROUND), { at: held.at, filedAt: at, kind: 'ask', text, from: 'ask', ask: held.ask, askId: held.id, ...(held.options?.length ? { options: [...held.options] } : {}), placed: true });
 }
+
+/** Whether the task's question `id`, gone from the card `e`, is asked at another place now: on another card, or by a card as its own. */
+const placedElsewhere = (e: Edit, live: readonly Edit[], over: WithRequestsOpts['over']) => (id: string): boolean =>
+  (over?.id === id && over.why === ASK_OVER.elsewhere) || live.some((x) => x !== e && x.t.reportAsk?.id === id);
 
 /**
  * The task's own question goes from a card that only showed it, and he did not answer it there: the card says why it is

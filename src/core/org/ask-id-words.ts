@@ -213,6 +213,7 @@ export const ASK_ID_READERS: Readonly<Record<string, { how: 'own' | 'carries' | 
   'src/core/org/ask-explained.ts#withTakenExplained': { how: 'own', why: 'the id of the card\'s own question, to file what the report said about it under that very message' },
   'src/core/org/report-said.ts#isAsk': { how: 'own', why: 'which message of the thread asks the question the card itself names' },
   'src/core/org/report-said.ts#keepWithAnswered': { how: 'other', why: 'the id on the message of the question he answered, to keep under it what the report said about it' },
+  'src/core/org/report-said.ts#settlePlace': { how: 'other', why: 'the id on the message of the question the place asked, to keep under it what the place said' },
   'src/core/org/report-said.ts#sayUnderQuestion': { how: 'own', why: 'the card\'s own question, whose message says the report\'s words' },
   'src/core/org/report-said.ts#settleReport': { how: 'own', why: 'the same card\'s question before the write, whose message says the report\'s words no more' },
   'src/core/org/thread-report-ask.ts#markThreadDecision': { how: 'own', why: 'the card holds this id already: nothing to write' },

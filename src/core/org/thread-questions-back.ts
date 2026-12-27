@@ -14,7 +14,7 @@ import { REPLY_ID_RE } from './thread-message-fields.js';
 import { isRaw, refOf, repliesIn, withHeads, type Raw } from './thread-one-shape.js';
 import type { ReadBy } from './thread-one-shape-once.js';
 import { choseOn, pickAdded } from './thread-picked.js';
-import { replyPlace, type ThreadReply } from './thread-requests.js';
+import { nextPlace, type ThreadReply } from './thread-requests.js';
 import { standsIn } from './thread-text-stands.js';
 import { newReplyId } from './threads-model.js';
 
@@ -73,7 +73,7 @@ function asking(kept: Raw, q: LostQuestion, waits: ReadonlySet<unknown>, there: 
   const head = headOf(kept, q, waits);
   if (!head) return waits.size ? 'only_one_that_waits' : 'no_message';
   const n = typeof kept.nextN === 'number' ? kept.nextN : undefined;
-  const place = repliesIn(head).reduce((k, x) => Math.max(k, isStr(x.name) ? replyPlace(x.name) : 0), 0) + 1;
+  const place = nextPlace(repliesIn(head), head);
   const reply = choseOn({
     name: `${isStr(head.round) ? head.round : 'A'}${place}`, id, ...(n !== undefined ? { n } : {}), at: asked.at, filedAt: asked.at, kind: 'ask', from: 'ask', text,
     ...(asked.ask ? { ask: asked.ask } : {}), ...(labels.length ? { options: labels } : {}), ...(saysMore(asked.choices) ? { choices: asked.choices } : {}), ...(asked.ask_id ? { askId: asked.ask_id } : {}),

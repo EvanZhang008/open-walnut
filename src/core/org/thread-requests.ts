@@ -208,6 +208,8 @@ export interface RequestFields extends ItemFields {
   round?: string;
   /** On the request's head only: the node's replies to it, oldest first. */
   replies?: ThreadReply[];
+  /** The highest place a reply of this request had whose message is gone (report-said.ts standAgain): a name is given once, so the next reply takes a later one (nextPlace). Absent: none went. */
+  namedTo?: number;
   /**
    * A message of his that is no request: his "ok, thanks" to a reply, or his choice on a decision. It
    * names the request it acted on (its number, and the numbering node when another); it opens no round.
@@ -296,6 +298,10 @@ export function replyPlace(name: string): number {
   const m = /(\d+)$/.exec(name);
   return m ? Number(m[1]) : 0;
 }
+
+/** The place the next reply beside `replies` takes: after each of theirs, and after one gone since (RequestFields.namedTo, of the messages `heads` they stand under). Pure. */
+export const nextPlace = (replies: ReadonlyArray<{ name?: unknown }>, ...heads: ReadonlyArray<{ namedTo?: unknown }>): number =>
+  Math.max(0, ...replies.map((r) => (isStr(r.name) ? replyPlace(r.name) : 0)), ...heads.map((h) => (validNo(h.namedTo) ? h.namedTo : 0))) + 1;
 
 /** A request's key in its thread: its number with the node that gave it (numbers are per node). */
 export const requestKey = (req: number, node?: string): string => `${node ?? ''}#${req}`;

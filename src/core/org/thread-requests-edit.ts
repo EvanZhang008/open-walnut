@@ -9,7 +9,7 @@
  */
 import type { OrgThread } from './thread-types.js';
 import type { ThreadMessage } from './thread-message-types.js';
-import { mergedReplies, postReplies, replyPlace, requestKey, validReplies, type RequestFields, type ThreadReply } from './thread-requests.js';
+import { mergedReplies, nextPlace, postReplies, replyPlace, requestKey, validReplies, type RequestFields, type ThreadReply } from './thread-requests.js';
 
 export type Msg = ThreadMessage & RequestFields & { re?: string; answers?: { ask_id: string } };
 export interface HeadRef {
@@ -21,6 +21,10 @@ export interface HeadRef {
    * A reply is under a message of this number or nowhere: his "Yes" or his press is a word on the request with no number of its own (`reactsTo`), so one named for it stays too.
    */
   set: (h: { replies: ThreadReply[] }, on?: ReadonlyMap<string, number>) => void;
+  /** Takes the replies `gone` off for good: their names are given to no other (RequestFields.namedTo). */
+  drop: (gone: (r: ThreadReply) => boolean) => void;
+  /** The place the next reply is named by. */
+  next: () => number;
   /** Where a reply that names no message goes: the last message of the request the node has read (-1: the first post). */
   last: () => number;
   /** The message reply `r` is stored under now. */
@@ -83,7 +87,7 @@ export class Edit {
     for (const at of this.index().at.values()) {
       if (at.length < 2) continue;
       const used = new Set<string>();
-      let top = Math.max(0, ...at.flatMap((i) => this.repliesAt(i).map((r) => replyPlace(r.name))));
+      let top = nextPlace(at.flatMap((i) => this.repliesAt(i)), ...at.map((i) => (i < 0 ? this.opener! : this.msgs[i]!))) - 1;
       for (const i of at) {
         const l = this.repliesAt(i);
         const own = l.map((r) => { const twice = used.has(r.name); const name = twice ? r.name.replace(/\d+$/, () => String(++top)) : r.name; used.add(name); return twice ? { ...r, name } : r; });
@@ -99,8 +103,18 @@ export class Edit {
     const at = this.index().at.get(key);
     if (!at) return null;
     const last = () => { for (let k = at.length - 1; k >= 0; k--) if (at[k]! < 0 || !unreadByNode(this.msgs[at[k]!]!)) return at[k]!; return at[at.length - 1]!; };
+    const held = (i: number): RequestFields => (i < 0 ? this.opener! : this.msgs[i]!);
     return {
       key, last,
+      next: () => nextPlace(at.flatMap((i) => this.repliesAt(i)), ...at.map(held)),
+      drop: (gone) => {
+        for (const i of at) {
+          const all = this.repliesAt(i), stay = all.filter((r) => !gone(r));
+          if (stay.length === all.length) continue;
+          const patch = { replies: stay.length ? stay : undefined, namedTo: nextPlace(all, held(i)) - 1 };
+          if (i < 0) this.setOpener({ ...patch, replies: stay }); else this.setMessage(i, patch);
+        }
+      },
       home: (r) => at.find((i) => this.repliesAt(i).some((x) => placeKey(x) === placeKey(r))) ?? at[0]!,
       replies: () => {
         const held = at.map((i) => this.repliesAt(i)).filter((l) => l.length);

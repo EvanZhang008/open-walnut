@@ -16,7 +16,7 @@
  *
  * And his act on a reply that a merge brought along with only the old read mark, where a source shows he did it.
  */
-import { actSettlesDecision, hisOwnAct, replyPlace, standingAsk, type ReplyAct, type ThreadReply } from './thread-requests.js';
+import { actSettlesDecision, hisOwnAct, nextPlace, standingAsk, type ReplyAct, type ThreadReply } from './thread-requests.js';
 import { REPLY_ID_RE } from './thread-message-fields.js';
 import { countThread, isRaw, refOf, repliesIn, storedReplies, withHeads, type Raw, type ShapeCounts } from './thread-one-shape.js';
 import { norm } from './thread-text-stands.js';
@@ -109,7 +109,7 @@ function build(kept: Raw, lost: Lost, there: ReadonlySet<unknown>, waits: Readon
     if (has !== undefined && (has > 0 || !standing(p.reply))) { out.left.push({ reply: id, gone: p.gone, why: 'twice' }); continue; }
     say(p.reply);
     const mine = under.get(head) ?? under.set(head, []).get(head)!, had = [...repliesIn(head), ...mine];
-    const round = isStr(head.round) ? head.round : 'A', place = had.reduce((k, x) => Math.max(k, isStr(x.name) ? replyPlace(x.name) : 0), 0) + 1;
+    const round = isStr(head.round) ? head.round : 'A', place = nextPlace(had, head);
     const { mark, by } = markOf(p.reply), over = r.kind === 'ask' && !actSettlesDecision(actOf(r)) && !(isRaw(r.acted) && r.acted.ended);
     const kind = mark === 'told' ? 'update' : over ? 'answer' : r.kind, named = isStr(replaces) ? names.get(`${p.gone} ${replaces}`) : undefined;
     const news = kind === 'answer' && (asNews || !!standingAsk(repliesIn(head) as unknown as ThreadReply[], kept as unknown as OrgThread));

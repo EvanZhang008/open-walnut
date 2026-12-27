@@ -1335,7 +1335,10 @@ its words, when a reply opens it more than once), at most 6, each a line of its 
   A card that holds the report's own question (`reportAsk`) says what is stored on it, `reportAsk.explained` and the message that asks: the next
   report's words take their place (`sayOnPlace`), and the old ones are behind Earlier, drawn once the card is drawn anew (web `replaced-words-later.ts`), in a line that counts them as
   updates, for he pressed nothing on them. A place an older version made has no `explained`: the first pass fills it in. Words that stand again leave Earlier
-  (`standAgain`); words that land after he answered are kept there with the question he answered (`keepWithAnswered`).
+  (`standAgain`), and the name of the message that left is given to no other (`namedTo`); words that land after he answered are kept there with the question he
+  answered (`keepWithAnswered`). His pick files the question with the explanation he decided on (`fileHeldAsk`), so one asked anew says its own and that one stays with
+  his answer; a place that goes, or is made anew, with words no message says leaves them behind Earlier (`settlePlace`). The words of a question he answered are never the
+  next one's (`anothersWords`), and what the agent said last, when its report says the very same, is drawn once (`heldOn`).
   A decision on a needs thread is still its task's to hold (`thread-held-decision.ts`), whether its
   report asked it first, never asked it, or asks another decision now: a teammate's same ask folds
   under the thread (its decision is a fold target, `threadRelatives`), a `same_as` pointer binds to

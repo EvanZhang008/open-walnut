@@ -12,7 +12,7 @@ import { loadHome, seedColumns } from './draft-helpers'
 import { pinPageFlags } from './page-flags'
 import { holdServerFlags, type RestoreServerFlags } from './server-flags'
 import { PROD } from './thread-leave-stay-helpers'
-import { nodeOpens, nodeSays, removeTask, send, startNode } from './thread-reply-card-helpers'
+import { chatForThread, nodeOpens, nodeSays, removeTask, send, startNode } from './thread-reply-card-helpers'
 import { isolateUiPrefs } from './todo-panel-helpers'
 
 const PORT = Number(process.env.PW_TEST_PORT ?? 3457)
@@ -21,7 +21,7 @@ const FLAGS = [...PROD, 'ask_threads', 'threads_cards_tree', 'threads_conversati
 const SIZES = [[1568, 995], [390, 844]] as const
 const VIEWS = ['list', 'time', 'conversation'] as const
 /** One question a card, each a matter of its own: the same one asked by two tasks is refused at the report's door. */
-const ASKS: Record<string, string> = { '0report': 'Which wood for the shop fence?', '1report': 'Who paints the long bench?', '0agent': 'Where does the ladder hang?', '1agent': 'When is the hedge cut?' }
+const ASKS: Record<string, string> = { '0report': 'Which wood for the shop fence?', '1report': 'Who paints the long bench?', '0agent': 'Where does the ladder hang?', '1agent': 'When is the hedge cut?', '0same': 'What goes under the gate post?', '1same': 'Which side does the gate open to?', '0next': 'Who carries the boards in?', '1next': 'Where do the old posts go?' }
 const HALF = 'I would rather'
 const KIND = { user_kind: 'spending', user_kind_why: 'the dearer one costs twice the budget he set' }
 const FIRST = 'Larch is the cheaper one. Oak lasts twice as long at the gate.'
@@ -35,6 +35,13 @@ const SAID = [
 const partsOf = (words: string): [string, string] => { const i = words.indexOf('. ') + 1; return [words.slice(0, i), words.slice(i + 1)] }
 /** The card: made by the report itself, or put up by the agent before its report asked the same. */
 const MADE = ['report', 'agent'] as const
+/**
+ * On a thread of his own words, where the agent put its question (one the agent opened has a first post that says the explanation, and
+ * never stood in the wrong place); he answers it, and the task's report asks the next question on that card, or the same one anew. With
+ * threads_answer_before_ask the same one waits till the agent wrote back to his pick, so that walk is with it off.
+ */
+const ANSWERED = ['next', 'same'] as const
+const NEXT: Record<string, string> = { '0next': 'How deep do the new holes go?', '1next': 'When do we begin at the gate?' }
 interface Node { task: string; sid: string; card: string; ask: string }
 const nodes = new Map<string, Node>()
 const made: string[] = []
@@ -43,22 +50,29 @@ let release: RestoreServerFlags | undefined
 const report = (request: APIRequestContext, n: Omit<Node, 'card'>, more: string) =>
   request.put(`/api/v1/tasks/${n.task}/report`, { data: { state: 'needs', ask: n.ask, ask_more: more, ask_kind: 'single', ask_options: ['Larch', 'Oak'], ...KIND }, headers: { 'x-walnut-caller-sid': n.sid } })
     .then(async (res) => { expect(res.ok(), await res.text()).toBe(true) })
-type Row = { id: string; title: string; state: string; closed?: unknown; heldAsk?: unknown; ask?: string; opener?: { replies?: Reply[] }; messages: Array<{ replies?: Reply[] }> }
-type Reply = { kind: string; text: string; acted?: unknown }
+type Row = { reportAsk?: { explained?: string }; id: string; title: string; state: string; closed?: unknown; heldAsk?: unknown; ask?: string; opener?: { replies?: Reply[] }; messages: Array<{ replies?: Reply[] }> }
+type Reply = { kind: string; text: string; acted?: { how?: string; pick?: { label: string } } }
 const cardsOf = async (request: APIRequestContext, task: string): Promise<Row[]> => ((await (await request.get(`/api/v1/tasks/${task}/threads`)).json()) as { threads: Row[] }).threads.filter((t) => !t.closed)
+
+/** The server's flags for these walks, in place of the ones held before. */
+const hold = async (request: APIRequestContext, home: string, answerFirst: boolean): Promise<void> => {
+  await release?.(request); release = undefined
+  release = await holdServerFlags(request, home, { ...LIVE_THREADS_FLAGS, ...Object.fromEntries(FLAGS.map((k) => [k, true])), threads_answer_before_ask: answerFirst })
+}
 
 test.beforeAll(async ({ request }) => {
   test.setTimeout(420_000)
   if (PORT === 3456) throw new Error('never production')
   const { walnutHome } = await discoverBrowserFixture(PORT)
-  release = await holdServerFlags(request, walnutHome, { ...LIVE_THREADS_FLAGS, ...Object.fromEntries(FLAGS.map((k) => [k, true])) })
-  for (const [s] of SIZES.entries()) for (const how of MADE) {
+  await hold(request, walnutHome, true)
+  for (const [s] of SIZES.entries()) for (const how of [...MADE, ...ANSWERED]) {
     // An ordinary task with Threads: a lead's own question takes no place on a card.
     const task = (await send<{ task: { id: string } }>(request, 'post', '/api/tasks', { title: `Mend the fence ${s}${how}`, project: `Fence ${STAMP}`, source: 'local' })).task.id
     made.push(task)
     const sid = await startNode(request, task), ask = ASKS[`${s}${how}`]!
     await send(request, 'patch', `/api/tasks/${task}`, { threads_on: true, threads_only: true })
-    const own = how === 'agent' ? await nodeOpens(request, task, { title: `Garden ${how} ${STAMP}`, text: FIRST, state: 'needs', ask, options: [{ label: 'Larch' }, { label: 'Oak' }], ...KIND }) : ''
+    if (how === 'next' || how === 'same') { nodes.set(`${s}${how}`, { task, sid, card: '', ask }); continue }
+    const own = how !== 'report' ? await nodeOpens(request, task, { title: `Garden ${how} ${STAMP}`, text: FIRST, state: 'needs', ask, options: [{ label: 'Larch' }, { label: 'Oak' }], ...KIND }) : ''
     if (own) await nodeSays(request, task, own, { state: 'needs', ask, reply: FIRST, options: [{ label: 'Larch' }, { label: 'Oak' }], ...KIND })
     await report(request, { task, sid, ask }, FIRST)
     let card = own
@@ -166,3 +180,63 @@ for (const [s, [w, h]] of SIZES.entries()) for (const how of MADE) test(`the sam
   expect(faults).toEqual([])
 })
 const STARTED = Date.now()
+
+for (const [s, [w, h]] of SIZES.entries()) for (const how of ANSWERED) test(`he answered the agent's card, and its task asks ${how === 'same' ? 'the same question anew' : 'its next question there'}: the decision says its own explanation, and the one he decided on stays with his answer: ${w}`, async ({ page, request }) => {
+  test.setTimeout(420_000)
+  const n = nodes.get(`${s}${how}`)!, now = SAID[2]!, ask = NEXT[`${s}${how}`] ?? n.ask
+  await page.setViewportSize({ width: w, height: h })
+  await isolateUiPrefs(page)
+  await pinPageFlags(page, FLAGS, [])
+  await seedColumns(page, [n.sid])
+  await loadHome(page)
+  const panel = page.locator(`.main-page-session-column .session-panel[data-session-id="${n.sid}"]`), pane = panel.getByTestId('threads-only-view')
+  const go = async (to: typeof VIEWS[number]) => {
+    await pane.getByTestId(to === 'list' ? 'org-threads-view-list' : 'org-threads-view-time').click()
+    if (to !== 'list') await pane.getByTestId(`org-threads-time-${to === 'time' ? 'thread' : 'conversation'}`).click()
+  }
+  const { walnutHome, fixtureRoot } = await discoverBrowserFixture(PORT), his = chatForThread(fixtureRoot, `Please see to the ${how} side of the gate.`)
+  const composer = panel.locator('.chat-input-textarea').last()
+  await composer.fill(his.message); await composer.press('Enter')
+  n.card = await his.take(request, n.task, `Gate ${how} ${STAMP}`)
+  await nodeSays(request, n.task, n.card, { state: 'needs', ask: n.ask, reply: FIRST, options: [{ label: 'Larch' }, { label: 'Oak' }], ...KIND })
+  const asks = (v: typeof VIEWS[number]) => pane.locator(`[data-testid="${v === 'conversation' ? 'thread-time-item' : 'org-thread'}"][data-thread-id="${n.card}"]:not([data-copy])`).filter({ has: page.locator('[data-decision-box]') }).first()
+  const cardNow = async () => (await cardsOf(request, n.task)).find((t) => t.id === n.card)!
+  const kept = async () => { const t = await cardNow(); return [t.opener, ...t.messages].flatMap((m) => m?.replies ?? []) }
+  const answered = async () => (await kept()).filter((r) => r.kind === 'ask' && r.acted?.how === 'choice').map((r) => [r.text, r.acted!.pick?.label])
+  const faults: string[] = []
+  const check = (ok: boolean, what: string) => { if (!ok) faults.push(what) }
+
+  await go('list')
+  const box = asks('list').locator('[data-decision-box]')
+  await expect(box).toContainText(partsOf(FIRST)[1], { timeout: 60_000 })
+  await shot(page, `${w}-${how}-0-asked`)
+  await box.getByTestId('org-answer-option').filter({ hasText: 'Oak' }).click()
+  await expect.poll(answered, { timeout: 60_000, message: 'his answer is on the card' }).toEqual([[FIRST, 'Oak']])
+  await hold(request, walnutHome, how !== 'same')
+  // Refused until a pass of the server saw his answer; accepted, it is sent once.
+  await expect(async () => report(request, { ...n, ask }, now)).toPass({ timeout: 60_000 })
+  await expect.poll(async () => (await cardNow()).reportAsk?.explained, { timeout: 20_000, message: 'the question is asked anew on the card' }).toBe(now)
+  await page.reload()
+  for (const view of VIEWS) {
+    await expect(pane.getByTestId('org-threads-view-list')).toBeVisible({ timeout: 60_000 })
+    await go(view)
+    const card = asks(view), decision = card.locator('[data-decision-box]').last()
+    await expect(decision).toBeVisible({ timeout: 60_000 })
+    await decision.scrollIntoViewIfNeeded()
+    await shot(page, `${w}-${how}-${view}-1`)
+    const text = (await decision.innerText()).replace(/\s+/g, ' ')
+    check(text.includes(partsOf(now)[1]), `${view}: the decision says its own explanation; it says: ${text.slice(0, 200)}`)
+    check(!text.includes(partsOf(FIRST)[1]), `${view}: the explanation he decided on stands under the new question`)
+    for (const x of partsOf(now)) check((await times(card, x)) === 1, `${view}: "${x.slice(0, 40)}" stands ${await times(card, x)} times, not once`)
+    for (const x of partsOf(FIRST)) check((await times(card, x)) <= 1, `${view}: what he decided on, "${x.slice(0, 40)}", stands ${await times(card, x)} times`)
+    check((await decision.getByTestId('org-answer-option').allInnerTexts()).join() === 'Larch,Oak', `${view}: its options`)
+  }
+  // What he decided on opens behind Earlier, with his answer.
+  await go('list')
+  const lines = asks('list').getByTestId('org-request-read')
+  for (let i = 0; i < await lines.count(); i++) { const b = lines.nth(i).locator('button').first(); await ((await b.count()) ? b : lines.nth(i)).click() }
+  await expect(asks('list').getByText(partsOf(FIRST)[1]).first(), 'what he decided on is reached on the card').toBeVisible({ timeout: 15_000 }).catch(() => check(false, 'what he decided on is not reached on the card'))
+  await shot(page, `${w}-${how}-list-2-earlier`)
+  check(JSON.stringify(await answered()) === JSON.stringify([[FIRST, 'Oak']]), `his answer and what he decided on: ${JSON.stringify(await answered())}`)
+  expect(faults).toEqual([])
+})

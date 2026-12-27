@@ -48,7 +48,7 @@ import { CUT_MARK, fillsRoom } from './thread-answer-max.js';
 import { THREAD_ANSWER_MAX } from './thread-answer-write.js';
 import { answerMayAttach } from './thread-answer-off.js';
 import { sameDoor, sameEnd, type FromWrite } from './one-reply.js';
-import { actedOn, answerMark, answerSays, oldAnswerSays, decisionSettled, carriesWords, FIRST_ROUND, higherSays, isTold, replyPlace, sayingNow, TOLD, wasQuestion, requestKey, requestOn, splitRequestKey, standingAsk, validReplies, type ReplyKind, type ReplySays, type RequestThread, type ThreadReply } from './thread-requests.js';
+import { actedOn, answerMark, answerSays, oldAnswerSays, decisionSettled, carriesWords, FIRST_ROUND, higherSays, isTold, sayingNow, TOLD, wasQuestion, requestKey, requestOn, splitRequestKey, standingAsk, validReplies, type ReplyKind, type ReplySays, type RequestThread, type ThreadReply } from './thread-requests.js';
 import { keepAsWaited, stillWaiting, toldAt, unnamedAnswer, type WaitingSaid } from './unnamed-answer.js';
 import { recordsInto } from './thread-merged-record.js';
 import { UNDO_SHOWN_MS } from './thread-undoable.js';
@@ -973,7 +973,7 @@ export function fileOne(head: HeadRef, round: string, filing: Filing, at: string
     move(replies[i]!, isTold(r) && !isTold(replies[i]!));
   };
   const append = (more: { replaces?: string; at?: string; from?: 'answer' } = {}) => {
-    const place = replies.reduce((n, r) => Math.max(n, replyPlace(r.name)), 0) + 1;
+    const place = head.next();
     replies.push(sayingNow({ name: `${round}${place}`, filedAt: at, ...withoutUndef(ev), placed: true, ...more } as ThreadReply, ev));
     where.set(`${round}${place}`, target);
   };
@@ -1066,7 +1066,7 @@ export function fileOne(head: HeadRef, round: string, filing: Filing, at: string
  */
 export function fileCarried(head: HeadRef, round: string, reply: Omit<ThreadReply, 'name'>, under?: number): ThreadReply {
   const replies = head.replies();
-  const place = replies.reduce((n, r) => Math.max(n, replyPlace(r.name)), 0) + 1;
+  const place = head.next();
   const filed = { ...reply, name: `${round}${place}` } as ThreadReply;
   head.set({ replies: [...replies, filed] }, under === undefined ? undefined : new Map([[filed.name, under]]));
   return filed;

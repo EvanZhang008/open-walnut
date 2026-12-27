@@ -22,7 +22,7 @@ import { isOpenerCopy } from './thread-message-fields.js';
 import { cardView, joinedNoteUnread, seenFrom, summaryAt, type CardEntry, type CardView, type ViewMessage, type ViewThread } from './thread-view.js';
 import { descriptionOf, flat, reportSaidOn, splitEarlier, type Described } from './thread-reply-view.js';
 import { decisionSettled, requestsOf, standingAsk, type RequestThread, type ThreadReply } from './thread-requests.js';
-import { bare, standsIn } from './thread-text-stands.js';
+import { bare, says as saysIt, standsIn } from './thread-text-stands.js';
 
 /**
  * The thread asked his decision after its summary was written (`needsAt` after `replyAt`): the
@@ -134,13 +134,15 @@ export function decisionWordsOf<M extends ViewMessage>(t: ViewThread<M> & Descri
  * another message's: one that is no question says those very words, or they were written after the question was put. Then the
  * box draws the question and its choices alone, and the words stand where they were said (2026-12-26: a plain answer written
  * after the question stood in its box as what he was asked). Words that hold the question, in bold too, are its own, and so
- * are those a message put it with. A thread of before the numbered replies says nothing of who wrote what: never there. Pure.
+ * are those a message put it with, but for one that was over by then: he decided on those, and they stay with it (2026-12-27: a question
+ * asked anew after his answer stood under the explanation of the one he answered, and its own was nowhere). A thread of before the numbered replies says nothing of who wrote what: never there. Pure.
  */
 export function anothersWords(t: { messages?: readonly unknown[]; opener?: unknown; replyAt?: string }, says: string | undefined, ask: string | undefined, askedAt: string | undefined): boolean {
   if (!says?.trim() || !ask?.trim() || standsIn(bare(ask), bare(says))) return false;
   const said = ([...(t.opener ? [t.opener] : []), ...(t.messages ?? [])] as ReadonlyArray<{ replies?: readonly ThreadReply[] }>).flatMap((m) => m.replies ?? []);
-  if (said.some((r) => r.kind === 'ask' && sameAsked(r, ask) && flat(r.text) === flat(says))) return false;
-  return said.some((r) => r.kind !== 'ask' && flat(r.text) === flat(says)) || (said.length > 0 && !!askedAt && !!t.replyAt && t.replyAt > askedAt);
+  const over = (r: ThreadReply): boolean => r.kind === 'ask' && decisionSettled(r) && !!askedAt && r.acted!.at <= askedAt && saysIt(r.text, says);
+  if (said.some((r) => r.kind === 'ask' && sameAsked(r, ask) && flat(r.text) === flat(says) && !over(r))) return false;
+  return said.some((r) => over(r) || (r.kind !== 'ask' && flat(r.text) === flat(says))) || (said.length > 0 && !!askedAt && !!t.replyAt && t.replyAt > askedAt);
 }
 
 /**

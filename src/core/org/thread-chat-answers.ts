@@ -26,7 +26,7 @@ import { waitsOn } from './thread-merged-back.js';
 import type { ReadBy } from './thread-one-shape-once.js';
 import { cutEnd } from '../text-cut.js';
 import { answerMark } from './answer-mark.js';
-import { replyPlace } from './thread-requests.js';
+import { nextPlace } from './thread-requests.js';
 import { norm } from './thread-text-stands.js';
 import { fileAnswer } from './thread-answer-write.js';
 import { newReplyId, type ThreadAnswer, type ThreadMessage } from './threads-model.js';
@@ -123,7 +123,7 @@ export function chatAnswers(kept: Raw, found: readonly ChatAnswerFound[], read: 
 /** The words of `x` as the reply they are, for his message `on` of `t`. */
 function newReply(t: Raw, on: Raw, { message, at, text, sid, host }: ChatAnswerFound): Raw {
   const words = text!.length > THREAD_ANSWER_MAX ? text!.slice(0, cutEnd(text!, THREAD_ANSWER_MAX)) : text!;
-  const place = repliesIn(on).reduce((k, r) => Math.max(k, typeof r.name === 'string' ? replyPlace(r.name) : 0), 0) + 1;
+  const place = nextPlace(repliesIn(on), on);
   return {
     id: newReplyId(`${String(t.id)}|${message}|${at}|chat`), name: `${typeof on.round === 'string' ? on.round : 'A'}${place}`, at, filedAt: at, kind: 'answer', from: 'answer', text: words, acted: { at, how: 'legacy' },
     ...(sid ? { sid } : {}), ...(host ? { host } : {}), ...(words.length < text!.length ? { clipped: true } : {}), ...(typeof t.nextN === 'number' ? { n: t.nextN } : {}),

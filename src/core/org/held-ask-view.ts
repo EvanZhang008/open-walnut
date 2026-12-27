@@ -8,6 +8,7 @@ import type { TaskAsk } from './thread-report-ask.js';
 import type { ThreadHeldAsk } from './thread-view.js';
 import type { OrgThread } from './threads-model.js';
 import { holdsItsAsk } from './held-marks.js';
+import { standsIn } from './thread-text-stands.js';
 
 /** `copy` is `whole` on one line, cut short or not. */
 const isCopyOf = (copy: string, whole: string): boolean => {
@@ -17,7 +18,6 @@ const isCopyOf = (copy: string, whole: string): boolean => {
 
 /** `t` reading as it holds `ask`: needs, the ask's id and words, its summary leading with the question, and `heldAsk` (`at`: when it was asked). Pure. */
 export function heldOn<T extends OrgThread>(t: T, ask: TaskAsk, at: string | undefined): T & { heldAsk: ThreadHeldAsk } {
-  const reply = t.reply?.trim() ? t.reply : undefined;
   // What the task's own card says under the question (the ask's detail) comes with it: the card that
   // takes the ask's place reads question, detail, then the thread's summary (2026-11-29: one showed its question and nothing else).
   // On the card Walnut opened for it, that detail is the first post (openAskThreadIn): one message with the question
@@ -28,6 +28,8 @@ export function heldOn<T extends OrgThread>(t: T, ask: TaskAsk, at: string | und
   // words stood under the question a moment before the card was written, and its own older ones beside them in a box. One from before keeps none.
   const kept = t.reportAsk?.explained, said = kept?.trim() ? kept : ask.more;
   const more = !said?.trim() ? undefined : post && isCopyOf(said, post.text) ? post.text : said;
+  // The agent's own last words may be the very ones its report says under the question: said once, there. The message they are stays as he left it, read or not.
+  const reply = t.reply?.trim() && !(more && standsIn(t.reply, more)) ? t.reply : undefined;
   // The other way round, the detail has said more since: the post reads as it, so no card says one text twice.
   const grown = post && more && more !== post.text && isCopyOf(post.text, more) ? { opener: { ...post, text: more } } : {};
   const heldAsk: ThreadHeldAsk = { id: ask.id, ask: ask.ask, ...(more ? { more } : {}), ...(reply ? { reply } : {}), was: t.state, ...(at ? { at } : {}) };
