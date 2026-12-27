@@ -382,6 +382,8 @@ async function fileWhereTheyLive(x: Parameters<typeof filePartAnswers>[0], skips
 export async function filePartAnswers(x: {
   taskId: string; sessionId: string; file: ThreadsFile; cards: readonly CardTag[];
   saw: (t: OrgThread, m: ThreadMessage) => boolean; queued: QueuedLines;
+  /** The same for the words outside every line, where `saw` leaves out what the lines' words cannot answer (answered-in-turn.ts: a decision's words answer nothing he wrote to it). */
+  read?: (t: OrgThread, m: ThreadMessage) => boolean;
   turn: { after?: string; upTo: string; unpaired?: string }; lines: readonly TurnLine[]; again?: string; own: TurnOwn;
   /** The session, and since when a decision it asked is this turn's (thread-requests-replies.ts AskedBy). */
   asked?: Omit<AskedBy, 'replies'>;
@@ -407,7 +409,7 @@ export async function filePartAnswers(x: {
   if (held.length) log.task.info('reply card lines: words of threads read as still queued, filed under his message', { taskId, sessionId, threads: held.map((p) => p.thread) });
   for (const p of held) { const c = x.cards.find((y) => y.thread === p.thread && !y.merge && !closesNow(y)); if (c) noteCardReply(replies, c, [{ line: c, pieces: [] }], new Map([[c, p.messages]])); }
   keepAskedWords(replies, x.file, x.cards);
-  const outside = outsideAnswer(x.file, x.cards, turn.unpaired, new Set([...parts, ...held].flatMap((p) => p.messages)), x.saw, turn, turn.upTo);
+  const outside = outsideAnswer(x.file, x.cards, turn.unpaired, new Set([...parts, ...held].flatMap((p) => p.messages)), x.read ?? x.saw, turn, turn.upTo);
   if (outside.length) log.task.info('reply card lines: words outside every card filed under his message', { taskId, sessionId, threads: outside.map((p) => p.thread) });
   const all = [...parts, ...held, ...outside];
   const elsewhere = (): Promise<void> => fileWhereTheyLive(x, skips);

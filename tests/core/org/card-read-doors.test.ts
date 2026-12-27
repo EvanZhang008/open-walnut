@@ -156,7 +156,7 @@ describe('every door that hands him a card reads it', () => {
     // A decision line writes a summary only when it brings one.
     // With no summary, the reply's own words above the line (its part), never the ask.
     const decision = all.find((a) => a.f === 'core/org/reply-card-decision.ts')!.s
-    expect(decision).toMatch(/c\.summary\?\.trim\(\) \? \{ reply: c\.summary \} : part \? \{ reply: part, reply_is: 'reply' as const \} : !another && summaryIsTheDecisions\(t\) \? \{\} : \{ reply: '' \}/)
+    expect(decision).toMatch(/c\.summary\?\.trim\(\) \? \{ reply: c\.summary \} : part \? \{ reply: part, reply_is: 'reply' as const \} : !another && !answeredAnother\(t, c\) && summaryIsTheDecisions\(t\) \? \{\} : \{ reply: '' \}/)
     expect(decision).toMatch(/const part = !c\.summary\?\.trim\(\) \? replyPartText\(c\.part\) : '';/)
   })
 

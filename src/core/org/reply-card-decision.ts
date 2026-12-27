@@ -32,7 +32,7 @@ import { asksHimIn } from '../../lib/card-question.js';
 import { askedAlready, asksAnother, asksNothingNew, hisWords, lineWords, onItsThread, sameAskAs, sameChoices, theseChoices, type DecisionThread } from './reply-card-asks.js';
 import { wordsThenAsk } from './thread-requests-replies.js';
 import { asksAboutDecision } from './thread-decision-words.js';
-import { validReplies, type ThreadReply } from './thread-requests.js';
+import { answeredByHim, validReplies, type ThreadReply } from './thread-requests.js';
 import { choicesOf } from './thread-ask-choices.js';
 import { standsIn } from './thread-text-stands.js';
 import { THREAD_ANSWER_MAX } from './thread-answer-max.js';
@@ -165,6 +165,12 @@ export function summaryIsTheDecisions(t: DecisionThread): boolean {
   return !!his && ms(his.at) > ms(t.needsAt) && ms(t.replyAt) <= ms(his.at);
 }
 
+/** The messages of the thread that ask him a decision. */
+const asksOn = (t: DecisionThread): ThreadReply[] => [t.opener, ...(t.messages ?? [])].flatMap((m) => validReplies((m as { replies?: unknown } | undefined)?.replies)).filter((r) => r.kind === 'ask');
+
+/** He answered the decision `t` asked last, as its message says, and line `c` asks another: the summary is the answered one's. Pure. */
+const answeredAnother = (t: DecisionThread, c: CardTag): boolean => t.state !== 'needs' && !sameAskAs(t, c) && asksOn(t).some((r) => answeredByHim(r) && sameAskAs(t, r));
+
 /**
  * Whether the words of `line`, a line of the turn on thread `t`, are what a decision line with no words of its own says
  * under its question: those of a line that asks, or that brings him something. A line that only goes on ("Looking into it")
@@ -181,10 +187,9 @@ export const saysTheDecision = (t: DecisionThread | undefined, line: Pick<CardTa
  * of the same turn gave): a line with no summary of its own leaves the summary of a thread that
  * already waits on him as it stands (it was written for that decision). So does the summary of a decision he wrote on and
  * the node asks again (his words moved it out of needs; the summary is still that decision's:
- * summaryIsTheDecisions). Any other summary is an earlier result's: it never stands under the new
- * question (review 2026-11-29: a decision read with the last result under it), so such a line
- * carries no summary into the store's check, which refuses a card with nothing but its question,
- * what was done since his words included. Choices the line names again as the thread keeps
+ * summaryIsTheDecisions), not when he made that decision and the line asks something else. Any other summary is an earlier result's:
+ * it never stands under the new question (review 2026-11-29), so such a line carries no summary into the store's check, which
+ * refuses a card with nothing but its question, what was done since his words included. Choices the line names again as the thread keeps
  * them, its pick still first, stay as stored, with the line each has under it. A line that asks the
  * decision the card asks already (asksStanding) puts no second one: that one's question, words, choices
  * and kind stay, and what the line's words say beyond them is added to it; one he wrote on is asked
@@ -205,7 +210,7 @@ export function needsPatch(t: DecisionThread, line: CardTag, op?: TurnBound): Th
   const again = askedAgainWhole(t, c), another = asksAnother(t, line);
   const kept = JSON.stringify(stored.map((o) => o.label)) === JSON.stringify(c.options ?? []) && stored.findIndex((o) => o.recommended) <= 0;
   return {
-    state: 'needs', ask, ...(c.summary?.trim() ? { reply: c.summary } : part ? { reply: part, reply_is: 'reply' as const } : !another && summaryIsTheDecisions(t) ? {} : { reply: '' }), ...again,
+    state: 'needs', ask, ...(c.summary?.trim() ? { reply: c.summary } : part ? { reply: part, reply_is: 'reply' as const } : !another && !answeredAnother(t, c) && summaryIsTheDecisions(t) ? {} : { reply: '' }), ...again,
     ...(c.latest ? { latest: c.latest } : {}),
     ...(c.options?.length && !kept && !again?.options ? { options: c.options.map((label, i) => ({ label, ...(i === 0 ? { recommended: true } : {}) })) } : another && !c.options?.length && stored.length ? { options: [] } : {}),
     ...(c.kind ? { user_kind: c.kind } : {}), ...(c.why ? { user_kind_why: c.why } : {}),
@@ -263,7 +268,7 @@ const withDetails = (c: CardTag, stored: ReadonlyArray<{ label: string; detail?:
 function askedAgainWhole(t: DecisionThread, c: CardTag): Pick<ThreadPatch, 'ask' | 'reply' | 'reply_is' | 'options'> | undefined {
   const same = sameAskAs(t, c) || (asksNothingNew(c) && !asksHimIn(`${lineWords(c)}\n${c.latest ?? ''}`, hisWords(t)));
   if (t.state === 'needs' || !(asksNothingNew(c) || same)) return undefined;
-  const asked = [t.opener, ...(t.messages ?? [])].flatMap((m) => validReplies((m as { replies?: unknown } | undefined)?.replies)).filter((r) => r.kind === 'ask').reduce<ThreadReply | undefined>((a, r) => (a && a.at > r.at ? a : r), undefined);
+  const asked = asksOn(t).reduce<ThreadReply | undefined>((a, r) => (a && a.at > r.at ? a : r), undefined);
   // Any words of his end it there: it is not made while they ask about it (thread-decision-words.ts), and is once he pressed or said what he wants.
   if (!asked || (asked.acted && !(asked.acted.how === 'reply' && (t.messages ?? []).some((m) => m.at > asked.at && asksAboutDecision(m.text))))) return undefined;
   const stored = choicesOf(asked), said = descriptionOf(t) ?? '', words = lineWords(c);

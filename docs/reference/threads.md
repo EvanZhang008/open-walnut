@@ -557,7 +557,8 @@ install with Threads on has it (`threads_requests` ended on, 2026-12-25).
   (`threads-model.ts` closeAskOf). A decision stored before its turn ended (`reply-held-decision.ts`, or the session's own op)
   that he answered meanwhile keeps its words on its message, with his answer: the end writes what else the turn said on that
   card, as a message of its own, and with nothing else said those words answer nothing he wrote since (`answered-in-turn.ts`,
-  2026-12-27: its explanation stood on his card twice). The chat cuts the reply the same way (`card-chat-pieces.ts`), and draws one card per
+  2026-12-27: its explanation stood on his card twice); plain words with no line still can. Said again whole on a later line
+  they are no second message, and another question asked there never stands over them: it has its own words, or none. The chat cuts the reply the same way (`card-chat-pieces.ts`), and draws one card per
   stored reply. Not cut: what stands beside a merge line of its card, or a line inside another card's words; those are told.
 - **What each message of his asks** (`threads_request_response`, its own switch, off; in force only with
   the line's word above): each question of his is a Request and the reply to it its Response. A card line
