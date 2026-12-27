@@ -6,7 +6,7 @@
 import { loopFailed, watchLoop, type WatchLoop } from '../watch-guard/loops.js'
 import { log } from '../../logging/index.js'
 import { OWN_FAULT_CLASSES, type UsageKind } from './agg.js'
-import { flushEvents, flushUsage, setWatchedOps, startUsageRecorder, stopUsageRecorder } from './record.js'
+import { badArgShareSince, flushEvents, flushUsage, setWatchedOps, startUsageRecorder, stopUsageRecorder } from './record.js'
 import { wrongCallersLine } from './wrong-callers.js'
 import { eventsLine, leadFor, routeUsageAlarm, sendDueNotes, type RouteDeps } from './route.js'
 import { usageTargetOf } from '../health-monitor/usage-alarms.js'
@@ -76,7 +76,6 @@ const PROBLEMS_OF: Record<string, readonly string[]> = {
 
 /** A share's alarm (a percentage, not a count) reads its codes from this many of the last day's events, the time its share is of. */
 const SHARE_EVENTS = 20
-const SHARE_MS = 24 * 3_600_000
 /** The alarm is judged up to a few minutes after its period ended. */
 const PERIOD_SLACK_MS = 5 * 60_000
 
@@ -87,7 +86,7 @@ export function alarmLine(input: Pick<RouteAlarmInput, 'def' | 'inst'>, target: 
   const span = share ? '24 h' : def.periodMin >= 60 ? `${def.periodMin / 60} h` : `${def.periodMin} min`
   const counted = `${inst.value ?? '?'} ${unitFor(def.unit, inst.value)} in the last ${span}`
   const read = share
-    ? { counted: SHARE_EVENTS, since: now - SHARE_MS, sample: true }
+    ? { counted: SHARE_EVENTS, since: badArgShareSince(now), sample: true }
     : { counted: Math.round(inst.value ?? 1), since: now - def.periodMin * 60_000 - PERIOD_SLACK_MS }
   // The last minute's calls are in the count and not on disk yet.
   flushEvents()

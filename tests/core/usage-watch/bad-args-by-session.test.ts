@@ -23,7 +23,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { closeUsageWatchStore, readEvents, readHours, readToolErrors, setUsageWatchFile } from '../../../src/core/usage-watch/store.js'
 import { emptyAgg, mergeAgg, sessionCalls, type Agg } from '../../../src/core/usage-watch/agg.js'
 import { callerLine, judgeTarget } from '../../../src/core/usage-watch/watches.js'
-import { BAD_ARGS_CODE, NO_SESSION_BAD_ARGS, _resetUsageRecorderForTesting, flushUsage, recordToolError } from '../../../src/core/usage-watch/record.js'
+import { BAD_ARGS_CODE, NO_SESSION_BAD_ARGS, badArgShareSince, _resetUsageRecorderForTesting, flushUsage, recordToolError } from '../../../src/core/usage-watch/record.js'
 import { NO_SESSION_SID, badArgsKeptSettled, recordGatewayCall } from '../../../src/core/usage-watch/gateway-record.js'
 import { alarmLine } from '../../../src/core/usage-watch/runtime.js'
 import { runUsageWatchAction, type ActionContext } from '../../../src/core/usage-watch/actions.js'
@@ -192,7 +192,7 @@ describe('how agents use a tool is read from the calls sessions made', () => {
       wrong(NO_SESSION_SID, NOW - 60_000)
       wrong(OTHER, NOW - 30 * 3_600_000)
       wrong(OTHER, NOW - 60_000, 'same_ask')
-      expect(lineOf()).toBe(`24.5 % of sessions' calls in the last 24 h; 14 of the 15 wrong calls came from one session, ${SID} (task ${TASK}), 12 of them within one minute.`)
+      expect(lineOf()).toBe(`24.5 % of sessions' calls had bad arguments in the last 24 h; 14 of the 15 wrong calls came from one session, ${SID} (task ${TASK}), 12 of them within one minute.`)
     })
 
     it('many sessions read as many, and slips far apart as no loop', () => {
@@ -201,7 +201,7 @@ describe('how agents use a tool is read from the calls sessions made', () => {
       wrong('0'.repeat(8), NOW - 12 * 3_600_000)
       expect(lineOf()).toContain('; the 11 wrong calls came from 9 sessions, at most 3 from one.')
       for (let i = 0; i < 12; i++) wrong(SID, NOW - (i + 1) * 3_600_000, BAD_ARGS_CODE, undefined, 'task_get')
-      expect(lineOf('task_get')).toContain(`; 12 of the 12 wrong calls came from one session, ${SID}.`)
+      expect(lineOf('task_get')).toContain(`; all 12 wrong calls came from one session, ${SID}.`)
     })
 
     it('a refusal of the arguments that keeps its own code counts for its session, through the gateway too', async () => {
@@ -210,7 +210,28 @@ describe('how agents use a tool is read from the calls sessions made', () => {
       await settle()
       flushUsage()
       const line = alarmLine({ def: ALARM, inst: { id: 'usage.bad_args{x}', defId: 'usage.bad_args', value: 60 } as never }, { kind: 'op', name: 'thread_create' })
-      expect(line).toContain(`error code missing_title; 12 of the 12 wrong calls came from one session, ${SID} (task ${TASK}), 12 of them within one minute.`)
+      expect(line).toContain(`error code missing_title; all 12 wrong calls came from one session, ${SID} (task ${TASK}), all within one minute.`)
+    })
+
+    // 2026-12-27 review, both reproduced: the line read a whole day and the share 23 hours and some
+    // minutes, so a loop at the edge took the blame for twelve sessions' slips; and a code a rule
+    // refuses with too gave its refusals to the wrong calls.
+    it('names only calls the share counts: not a loop from before its first hour, nor a rule\'s refusal under the same code', async () => {
+      const edge = badArgShareSince(NOW)
+      for (let i = 0; i < 40; i++) wrong(OTHER, edge - 60_000 + i)
+      for (let s = 0; s < 12; s++) wrong(`${s % 10}`.repeat(8 + s), edge + (s + 1) * 60_000)
+      expect(lineOf()).toContain('; the 12 wrong calls came from 12 sessions, at most 1 from one.')
+      calls(11, { ...REFUSED, code: 'missing_title' }, agent)
+      calls(1, { ...REFUSED, code: 'unknown_task' }, agent)
+      calls(20, { ok: false, message: 'gone', status: 404, code: 'unknown_task' }, { sid: OTHER, host: 'clouddev' })
+      await settle()
+      expect(lineOf('thread_create')).toContain(`; all 11 wrong calls whose caller was kept (12 in all) came from one session, ${SID}`)
+    })
+
+    it('a flood past what is kept by its caller says so, with the whole count', async () => {
+      calls(300, { ...REFUSED, code: 'missing_title' }, agent)
+      await settle()
+      expect(lineOf('thread_create')).toContain(`; all 100 wrong calls whose caller was kept (300 in all) came from one session, ${SID}`)
     })
 
     it('no usage alarm\'s title says who called: only its line knows', () => {

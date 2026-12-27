@@ -7,7 +7,8 @@
  * session most of the calls came from, or says how many sessions share them. A program's calls (no
  * session's) are in neither, as the share itself is of the calls sessions made (agg.ts sessionCalls).
  */
-import { readEvents, readToolErrors, type ToolErrorRow } from './store.js'
+import { sessionCalls } from './agg.js'
+import { readEvents, readHours, readToolErrors, type ToolErrorRow } from './store.js'
 import { BAD_ARGS_CODES, NO_SESSION_SID } from './record.js'
 
 const MINUTE_MS = 60_000
@@ -25,24 +26,39 @@ function mostInAMinute(rows: readonly ToolErrorRow[]): number {
   return most
 }
 
-/** Whose calls of `op` were refused for their arguments since `since`; null when none was kept by its caller. */
+/**
+ * Whose calls of `op` were refused for their arguments since `since` (record.ts badArgShareSince, the
+ * share's own start); null when none was kept by its caller. The tool counts every such call; its
+ * caller is kept for at most 100 a minute (record.ts noteGatewayRow), so the line says when some are missing.
+ */
 export function wrongCallersLine(op: string, since: number): string | null {
-  // An API's own refusal of the arguments keeps its code (missing_title), so the codes are read from the calls counted.
-  const codes = new Set<string>(BAD_ARGS_CODES)
-  for (const e of readEvents({ kind: 'op', name: op, problems: ['bad_args'], since, limit: 500 })) if (e.code) codes.add(e.code)
+  const codes = wrongCallCodes(op, since)
   const by = new Map<string, ToolErrorRow[]>()
-  let all = 0
+  let kept = 0
   for (const r of readToolErrors({ since, op })) {
     if (r.sid === NO_SESSION_SID || !codes.has(r.code)) continue
-    all++
+    kept++
     const own = by.get(r.sid)
     if (own) own.push(r); else by.set(r.sid, [r])
   }
   const [top] = [...by].sort((a, b) => b[1].length - a[1].length)
   if (!top) return null
   const [sid, rows] = top
-  if (rows.length * 2 <= all) return `the ${all} wrong calls came from ${by.size} sessions, at most ${rows.length} from one`
+  const counted = readHours(since, { kind: 'op', name: op }).reduce((n, h) => n + sessionCalls(h.agg).badArgs, 0)
+  const calls = kept < counted ? `${kept} wrong calls whose caller was kept (${counted} in all)` : `${kept} wrong calls`
+  if (rows.length * 2 <= kept) return `the ${calls} came from ${by.size} sessions, at most ${rows.length} from one`
   const task = rows.find((r) => r.taskId)?.taskId
   const burst = mostInAMinute(rows)
-  return `${rows.length} of the ${all} wrong calls came from one session, ${sid}${task ? ` (task ${task})` : ''}${burst >= BURST ? `, ${burst} of them within one minute` : ''}`
+  return `${rows.length === kept ? 'all' : `${rows.length} of the`} ${calls} came from one session, ${sid}${task ? ` (task ${task})` : ''}${burst >= BURST ? `, ${burst === rows.length ? 'all' : `${burst} of them`} within one minute` : ''}`
+}
+
+/**
+ * The codes the tool's wrong calls were kept under. An API's own refusal of the arguments keeps its
+ * code (missing_title), so they are read from the calls counted; one the tool also refuses by design
+ * or fails with (unknown_task: a 400 from one route, a 404 from another) tells nothing, and is left out.
+ */
+function wrongCallCodes(op: string, since: number): Set<string> {
+  const met = (problems: readonly string[]) => readEvents({ kind: 'op', name: op, problems, since, limit: 500 }).flatMap((e) => e.code ?? [])
+  const others = new Set(met(['refused', 'error', 'timeout', 'unreachable']))
+  return new Set([...BAD_ARGS_CODES, ...met(['bad_args']).filter((c) => !others.has(c))])
 }

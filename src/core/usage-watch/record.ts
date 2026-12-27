@@ -519,10 +519,19 @@ export function flushUsage(now = Date.now()): void {
   if (now - lastBadArgs >= BAD_ARGS_EVERY_MS) { lastBadArgs = now; reportBadArgShares(now) }
 }
 
+/**
+ * Where the last reported bad-argument shares begin: whole hours, so up to one less than a day. An
+ * alarm's line reads the same calls (2026-12-27 review: read over a whole day, it could name a
+ * session whose loop, 23 hours and 55 minutes old, was in no share).
+ */
+export function badArgShareSince(now = Date.now()): number {
+  return hourOf(lastBadArgs || now) - 23 * HOUR_MS
+}
+
 /** Bad-argument share per op of the calls sessions made (agg.ts sessionCalls) over the last 24 hours, for ops with 10 or more: a gauge the bad-args alarm reads. */
 const badArgGauges = new Set<string>()
 function reportBadArgShares(now: number): void {
-  const since = hourOf(now) - 23 * HOUR_MS
+  const since = badArgShareSince(now)
   const per = new Map<string, { calls: number; bad: number }>()
   for (const r of readHours(since, { kind: 'op' })) {
     const p = per.get(r.name) ?? { calls: 0, bad: 0 }
