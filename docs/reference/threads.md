@@ -48,7 +48,8 @@ Two more rules the user set and every part below serves:
   again in one of two ways: as a new hand-over that names its kind (`reopen` with any state and no new result),
   or with a result in the question's place; it never comes back, nor goes, in silence. A merge leaves both cards' questions
   open; words that name neither end neither. A letter, a Board choice and a report's question end by their
-  own item; one of those that left `needs` with its question still open asks by it as any other (2026-12-27: `kept-served.ts`
+  own item; a plain write takes the question of a letter or a choice that still waits no more than any other, and it goes with that item (2026-12-27: `undecided.ts` `ofItem`,
+  `held-thread-model.ts` `settleHeldThread`); one of those that left `needs` with its question still open asks by it as any other (2026-12-27: `kept-served.ts`
   `keptQuestion`, `item`): the letter's or the Board's own choices while it waits, his words there answer it, and with the
   letter over the card draws a field of its own, never Needs you with nothing to answer it
   (`ThreadLetterAnswer.tsx` `useAnswersLetter`; `tests/web/card-says-what-it-asks.test.ts`). `src/core/org/undecided.ts`, `src/core/org/undecided-write.ts`;
@@ -464,11 +465,14 @@ yet. "Every experiment on" turns it on.
   thread is listed for him (`shownToHim`) and grouped (`thread-groups.ts` statusGroupWhy) by its status, and a box of a Request has a key
   exactly while a reply it says is not acted on (`request-unread-in-view.ts`); a read mark counts only for words no reply records.
   Those have a status all the same (2026-12-27: ten of them said only a time): a first post or an answer kept as its text alone
-  (`thread-unrecorded.ts`) is unread until an old mark or a press of his says he read it, counts for its card, and has its own Acknowledge.
+  (`thread-unrecorded.ts`) is unread until an old mark or a press of his on it says he read it, counts for its card, and has its own Acknowledge; an act of his on a later
+  reply reads that reply alone, but one from before these words had a key (`OWN_KEY_SINCE`). Where a newer message took the place of a later reply of its
+  Request, it never comes back to him: it says "See newer message", a line among the others. A reply that says one sentence of it is not its record.
   A first post filed beside a question of its own moment says its own reading wherever that question has a box apart from it (kept open while the
-  thread stands elsewhere, or asked by the task's item); "Needs you" stands on the question (2026-12-27).
+  thread stands elsewhere, or asked by the task's item, or on a page whose Requests are off); "Needs you" stands on the question (2026-12-27).
   One stored reply is one text on the page, its newest (`thread-one-wording.ts`, 2026-12-27): the copy kept as the first post, or as the answer
-  on his message, is served with the words its reply says now, told by the id or mark they share and never by how alike they read.
+  on his message, is served with the words its reply says now, told by the id or mark they share and never by how alike they read. One answer kept on several messages of his
+  stays one, and the card's summary written again later is the reply that says those words (`replyOfSummary`), unless he wrote in between.
   The line under a card's title is never a question the card draws in a box (`thread-tldr.ts` `inQuestion`, 2026-12-27): the question says it, and a row that draws no question keeps the line.
   His Acknowledge reads a question in words
   (an ask with no choices) like any reply for him; one with choices only his choice reads
