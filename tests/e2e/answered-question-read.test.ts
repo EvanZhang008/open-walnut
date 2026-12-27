@@ -44,7 +44,7 @@ let act: typeof import('react').act, mount: (node: string, owner: unknown) => Pr
 let host: HTMLElement
 const rest = (ms = 60) => new Promise<void>((r) => { setTimeout(r, ms) })
 const OFF = ['threads_time_view', 'threads_cards_tree', 'threads_pop_up', 'threads_organize', 'threads_audit']
-let followUp: (threadId: string, text: string, images?: unknown, box?: { re?: string; at?: string; replies?: string[] }) => Promise<boolean>
+let followUp: (threadId: string, text: string, images?: unknown, box?: { re?: string; at?: string; replies?: string[] }, took?: unknown, seen?: unknown, press?: { ask: string; pick?: string }) => Promise<boolean>
 let NODE = ''
 
 beforeAll(async () => {
@@ -89,7 +89,8 @@ async function lead() {
   const sid = `sess-garden-${n}`
   await createSessionRecord(sid, task.id, `Garden${n}`)
   await updateSessionRecord(sid, { process_status: 'stopped' } as never)
-  followUp = async (threadId, text, _i, box) => { await fileThreadMessage(task.id, { text, via: 'thread', threadId, at: new Date().toISOString(), ...(box ? { re: box.re, reAt: box.at, reReplies: box.replies } : {}) } as never); await rest(5); void changed(); return true }
+  // What the page says of a press goes with it, as its own send carries it: which question, and which option.
+  followUp = async (threadId, text, _i, box, _took, _seen, press) => { await fileThreadMessage(task.id, { text, via: 'thread', threadId, at: new Date().toISOString(), ...(press ? { press } : {}), ...(box ? { re: box.re, reAt: box.at, reReplies: box.replies } : {}) } as never); await rest(5); void changed(); return true }
   const op = async (name: string, args: Record<string, unknown>) => { const out = await executeOp(name, args, { apiBase: root, origin: '__local__', callerMode: 'session', callerSid: sid }); if (!out.ok) throw new Error(out.message); return out.result as Record<string, any> }
   const his = async (text: string, threadId?: string) => (await fileThreadMessage(task.id, { text, via: threadId ? 'thread' : 'chat', ...(threadId ? { threadId } : {}), at: new Date().toISOString() } as never)).thread.id
   const ends = async (reply: string) => applyReplyCards({ task: await getTask(task.id), sessionId: sid, reply, endedAt: new Date().toISOString() } as never)
