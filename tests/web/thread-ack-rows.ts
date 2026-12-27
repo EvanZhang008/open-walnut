@@ -72,6 +72,7 @@ export const ACK_ROWS: Record<string, Record<string, { kind: AckRowKind; why: st
     'org-thread-ack-line': card('what his acknowledge left it waiting on: drawn once the reply after it is read'),
     'org-thread-overdue': card('it sat too long with nothing from the node'),
     AskedIn: card('its decision is asked in a task'),
+    'org-thread-held-said': card('what the node said beside the ask it holds, over it'),
     'org-thread-held-ask': card('the task\'s own ask it holds'),
     AskCard: card('inside the held ask'),
     'org-thread-held-question': card('inside the held ask'),

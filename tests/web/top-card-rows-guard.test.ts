@@ -47,6 +47,7 @@ const CARD: Record<string, Kind> = {
   // "Outdated" with its reason (threads_organize, ThreadOutdated.tsx): one more line of words among the card's lines.
   ThreadOutdated: as('banner'),
   AskedIn: as('banner'),
+  'org-thread-held-said': never('drawn only off the boxed card (!boxed): there it is a box'),
   'org-thread-held-ask': as('banner'),
   KnownBlock: as('banner'),
   ThreadYouAsked: never('drawn only off the boxed card (!boxed)'),

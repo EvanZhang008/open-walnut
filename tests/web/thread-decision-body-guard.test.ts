@@ -114,6 +114,7 @@ describe('a card whose body is its ask is all boxes', () => {
 
   it('every flat draw of the node\'s words on these cards is listed with why it is no follow-up\'s answer', () => {
     const FLAT: Record<string, string> = {
+      [`${CARD} org-thread-held-said`]: 'what the node said beside the held ask, on a card without boxes: no box is drawn there to hold it',
       [`${CARD} org-thread-held-question`]: 'the held ask\'s question and detail, while its item is a step behind, on a card without boxes: the ask, never an answer',
       [`${CARD} org-thread-reply card.summary`]: 'the summary of a card without its reply-is-card body: no boxes are drawn there',
       [`${CARD} org-thread-reply is-stand-in`]: 'Walnut\'s stand-in words while the node wrote none: no boxes are drawn there',
