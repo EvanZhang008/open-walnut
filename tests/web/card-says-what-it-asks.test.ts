@@ -318,6 +318,19 @@ describe('the first post of a card, beside a question that has a box of its own,
     expect(status5Of(raw as never, NOW).messages['rp-0000000000a1']).toBe('acknowledged')
   })
 
+  it('read last, with nothing else to read there, it leaves the card open: the question still waits', async () => {
+    const { answersReadOn } = await import('../../web/src/components/org/thread-left')
+    for (const how of Object.keys(APART)) {
+      const { reply: _r, replyAt: _a, ...only } = APART[how]!({})
+      await clear(); closeThreadsDb(); await fsp.rm(`${WALNUT_HOME}/org`, { recursive: true, force: true })
+      await put(only); const t = await served()
+      expect(answersReadOn(t, [{ id: 'opener', at: t.opener!.at }], at(0))?.closed, how).toBeUndefined()
+      await draw(); await press(POST)
+      expect([(await served()).closed, (await served()).status5.thread], how).toEqual([undefined, 'decide'])
+      expect(answers().length, how).toBeGreaterThan(0)
+    }
+  })
+
   it('drawn in the box of its question, as the thread itself asks it, it is that question', async () => {
     await put(card({ state: 'needs', ask: ASKS, askId: 'wood', needsAt: at(300), options: OPTS, reply: WHY, replyAt: at(300), opener: first({}, question()) })); await draw()
     expect((await served()).status5.messages['rp-0000000000a1']).toBe('decide')

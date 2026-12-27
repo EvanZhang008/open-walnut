@@ -19,6 +19,7 @@ import { changedForHimAt, inOneRead, listedForHim, listsForHim, nodeShared, shar
 import { headOf, threadGroupOf, type ThreadGroup } from '@open-walnut/thread-groups';
 import type { OrgThread, OrgThreadPatch } from '@/api/org-threads';
 import { ackAnswersOn, ackClosesCard, ackOwedState } from '../../../../src/core/org/thread-answer-ack';
+import { statusItemsOf, type Status5Thread } from '../../../../src/core/org/thread-status5';
 
 /** What he did on the card: words of his (a Follow up, a reply on a card waiting on him, a choice
  *  clicked, an answer to the ask the card holds), an Acknowledge, a Snooze. */
@@ -78,11 +79,15 @@ export function answersReadOn(t: OrgThread, seen: readonly AckSeen[], at: string
   if (!acked.ok) return null;
   // A node entry read on its own (a boxed card's box) keeps its read mark, as the server stores it: on a card this press ends too, for whoever asks what is left there (thread-pressed.ts pressedOn).
   const read = acked.entriesRead ? { entriesRead: acked.entriesRead } : {};
-  if (ackClosesCard(t, acked)) return { ...t, messages: acked.messages, ...read, closed: { how: 'acked', at, by: 'human' }, updatedAt: at };
+  // A question that still waits on him keeps the card open, as the server has it (threads-store.ts ackLastIsClose): closed here, the question was off the page until the next read.
+  if (ackClosesCard(t, acked) && !decidesStill(t)) return { ...t, messages: acked.messages, ...read, closed: { how: 'acked', at, by: 'human' }, updatedAt: at };
   // Still owed: Working again, or Waiting when only a hand-off's result is owed (ackOwedState).
   const state = ackOwedState(t, acked, shared);
   return state ? { ...t, messages: acked.messages, ...read, state, updatedAt: at } : { ...t, messages: acked.messages, ...read };
 }
+
+/** A decision of his waits on `t`, whatever else he reads there: the one judge's own list says it. */
+const decidesStill = (t: OrgThread): boolean => statusItemsOf(t as unknown as Status5Thread).some((x) => x.item.author === 'node' && !!x.item.decision);
 
 /** The head `t` is drawn under among `rows` (headOf): from his to decide to his to read is no move. Pure but for the switches. */
 function drawnGroupOf(t: OrgThread, rows: readonly OrgThread[], now: number): ThreadGroup {
