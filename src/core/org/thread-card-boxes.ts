@@ -39,7 +39,7 @@ import type { CardEntry, CardView, ThreadExchange, ViewMessage, ViewThread } fro
 import { cardMessages, carriedNoteText, exchangesOf, hasNodeWords, hisOpener, holdingAckRead, isInterim, summaryAt, summaryUnread, toldWaits, unreadReplyOf } from './thread-view.js';
 import { descriptionOf, noteSeen, splitEarlier, summaryHost, type Described } from './thread-reply-view.js';
 import type { AckSeen } from './thread-answer-ack.js';
-import { askedAfterSummary, decisionApart, decisionEntryOf, decisionMessage, decisionPick, decisionsSaid, decisionWordsOf, questionAt, type DecisionShape } from './choice-reads.js';
+import { askedAfterSummary, decisionApart, decisionEntryOf, decisionMessage, decisionPick, decisionsSaid, decisionWordsOf, questionAt, saidUnderAt, type DecisionShape } from './choice-reads.js';
 import { standsIn } from './thread-text-stands.js';
 import { asOneMessage, withFirstPost } from './thread-box-one-message.js';
 import { choiceReadsRead, eachMessageRead } from './reads-nothing.js';
@@ -60,6 +60,8 @@ export interface CardBox<M extends ViewMessage = ViewMessage> {
   text?: string;
   /** When those words were written; his message's time on a box with no answer. */
   at: string;
+  /** On the decision: when its task's report said the words under it that stand there now (choice-reads.ts saidUnderAt). Drawn in place of `at`, and nothing goes by it. */
+  saidAt?: string;
   /** When he asked (his first message's time); none on a node box. */
   asked?: string;
   /** What its Acknowledge reads (ack_answers' item); null: no Acknowledge on this box. */
@@ -443,7 +445,9 @@ export function boxesOfCard<M extends ViewMessage>(t: BoxedThread<M>, card: Card
   let boxes = boxesBefore(t, card, shared, decision, now);
   const stands = decision ? decisionMessage(t) : null;
   for (const one of decisionsSaid(t)) boxes = asOneMessage(boxes, one, one.reply === stands?.reply);
-  return stands ? withFirstPost(boxes, t, stands.reply) : boxes;
+  if (stands) boxes = withFirstPost(boxes, t, stands.reply);
+  const saidAt = boxes.decision ? saidUnderAt(t) : undefined;
+  return saidAt ? { ...boxes, decision: { ...boxes.decision!, saidAt } } : boxes;
 }
 type BoxedThread<M extends ViewMessage> = ViewThread<M> & Described & DecisionShape & { title?: string; ask?: string } & { closed?: unknown; reportAsk?: { at: string } };
 /** The card's boxes, the words a decision came with not yet joined to it. */

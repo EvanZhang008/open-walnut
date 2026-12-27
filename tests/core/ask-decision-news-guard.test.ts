@@ -562,6 +562,7 @@ describe('every path that tells an ask changed compares the decision', () => {
     const callers = filesWith(PRIMITIVES).filter((f) => !Object.hasOwn(PATHS, f))
     const READ_ONLY: Record<string, string> = {
       'src/core/org/threads-store.ts': 'writes the threads file through updateThread, which keeps a reworded ask quiet',
+      'src/core/org/ask-explained.ts': 'writes what a report says under a question its card asks already in place (report-said.ts): the ask itself, its time and its place do not change',
       'src/core/org/thread-reply.ts': 'rides a line telling the owner his reply answers an older ask, no ask of the user',
       'src/core/sessions/status-question.ts': 'rides one line telling a session the place its status answer named as asking its decision is no pointer, once per decision and place, no ask of the user',
       'src/core/ask-repeat.ts': 'rides one line telling a session with no CLI alive where he answered the ask it left out of its status answer, no ask of the user',

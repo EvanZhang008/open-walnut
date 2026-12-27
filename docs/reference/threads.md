@@ -1310,6 +1310,10 @@ its words, when a reply opens it more than once), at most 6, each a line of its 
   several taken at once each stay, are judged by his word on their own card (his answer on one card
   never settles another), and come back one at a time, the oldest first (`ask-taken-report.ts`,
   `ask-taken.ts`; `docs/reference/user-status.md`, 2026-12-16 review).
+  What a report says under such a question is kept apart from the card's own words (`reportSaid` on the thread, `report-said.ts`): the
+  card shows its own words, then the last report's with that report's time and no news, and an agent's own write to the card ends the report's part.
+  A card that holds the report's own question (`reportAsk`) says what is stored on it, `reportAsk.explained` and the message that asks: the next
+  report's words take their place (`sayOnPlace`), and the old ones are behind Earlier, drawn once the card is drawn anew (web `replaced-words-later.ts`).
   A decision on a needs thread is still its task's to hold (`thread-held-decision.ts`), whether its
   report asked it first, never asked it, or asks another decision now: a teammate's same ask folds
   under the thread (its decision is a fold target, `threadRelatives`), a `same_as` pointer binds to

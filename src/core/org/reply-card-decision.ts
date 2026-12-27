@@ -21,6 +21,7 @@ import { linesNow, patchHandsToUser, THREAD_ASK_MAX, THREAD_TITLE_MAX, threadIdN
 import { closedByHim, opensForNews } from './thread-closed-by.js';
 import { noteLineWrote, opAskedThisTurn, opWroteThisTurn, type TurnBound } from './reply-card-op.js';
 import { descriptionNow, replyIsCardNow } from './reply-is-card-switch.js';
+import { ownWordsOf, reportSaidOn } from './thread-reply-view.js';
 import { endsMatter, replyPartText } from './reply-part.js';
 import { answerBeforeAskNow } from './answer-before-ask-switch.js';
 import { queuedLines, queuedUnread } from './reply-queued.js';
@@ -244,8 +245,14 @@ const asksNothingNew = (c: CardTag): boolean => c.decision !== 'new' && namesNoQ
 /** His messages on the thread, as he wrote them. */
 const hisWords = (t: DecisionThread): string[] => (t.messages ?? []).map((m) => m.text);
 
-/** The line read on its thread: a question of his that its words say again is none of its own (lib/card-question.ts). */
-const onItsThread = (t: DecisionThread, c: CardTag): CardTag => withItsQuestion(c, lineWords(c), hisWords(t));
+/**
+ * The line read on its thread: a question of his that its words say again is none of its own (lib/card-question.ts), and one
+ * it calls new that waits there in these very words is that one, asked again (2026-12-26: read as up already, its new words were dropped).
+ */
+const onItsThread = (t: DecisionThread, line: CardTag): CardTag => {
+  const { decision, ...same } = line, c = decision === 'new' && askedAlready(t, line) ? same : line;
+  return withItsQuestion(c, lineWords(c), hisWords(t));
+};
 
 /** The line gives these choices, in any order. */
 const theseChoices = (labels: readonly string[], c: CardTag): boolean =>
@@ -270,7 +277,8 @@ export function asksStanding(t: DecisionThread, line: CardTag, op?: TurnBound): 
 
 /** What this line adds to the decision that stands on `t`: its words after that one's, and its pick when it is another choice. Nothing: the card says it all. */
 function standingNews(t: DecisionThread, c: CardTag): Pick<ThreadPatch, 'reply' | 'reply_is' | 'options'> {
-  const said = descriptionNow(t) ?? '', words = lineWords(c), stored = t.options ?? [];
+  // The card's own words, never its report's part: what a line says goes with them, and is newer than the report (report-said.ts).
+  const said = reportSaidOn(t) ? ownWordsOf(t) : descriptionNow(t) ?? '', words = lineWords(c), stored = t.options ?? [];
   const reply = !words || words === t.ask?.trim() ? said : wordsThenAsk(said, words);
   return {
     ...(reply === said ? {} : { reply, reply_is: 'reply' as const }),
@@ -333,8 +341,8 @@ export function upAlready(threads: readonly OrgThread[], c: CardTag, op?: TurnBo
   const own = threads.find((t) => t.id === c.thread);
   if (own && asksStanding(own, c, op)) { if (own.ask?.trim() && !Object.keys(standingNews(own, c)).length) return true; }
   // The very question with words that do not fit beside the ones that stand is asked anew, never dropped.
-  else if (own && askedAlready(own, c) && (own.reportAsk || c.decision === 'new')) return true;
-  return c.decision === 'new' && threads.some((t) => askedAlready(t, c));
+  else if (own && askedAlready(own, c) && own.reportAsk) return true;
+  return c.decision === 'new' && threads.some((t) => t !== own && askedAlready(t, c));
 }
 
 export { closesNow } from '../../lib/card-turn.js';

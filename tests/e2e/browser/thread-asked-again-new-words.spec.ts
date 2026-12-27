@@ -1,0 +1,165 @@
+/**
+ * A task reports a question; a card asks it. A minute later, while he looks at the card, the task reports the same question
+ * with another explanation (2026-12-27: the decision went on saying the old words under the new time, the old words stood once
+ * more in a box over it, and the decision was pushed down 172 px). Now the new words stand where the old ones stood, whole,
+ * once; nothing moves, nothing is new, and what he had half typed stays. The page drawn anew shows the same. For a card the
+ * report made, and for one the agent had put up before, in every view. Real server, real reports, invented garden words.
+ */
+import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test'
+import { LIVE_THREADS_FLAGS } from '../../helpers/live-threads-flags.js'
+import { discoverBrowserFixture } from './codex-test-audit'
+import { loadHome, seedColumns } from './draft-helpers'
+import { pinPageFlags } from './page-flags'
+import { holdServerFlags, type RestoreServerFlags } from './server-flags'
+import { PROD } from './thread-leave-stay-helpers'
+import { nodeOpens, nodeSays, removeTask, send, startNode } from './thread-reply-card-helpers'
+import { isolateUiPrefs } from './todo-panel-helpers'
+
+const PORT = Number(process.env.PW_TEST_PORT ?? 3457)
+const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
+const FLAGS = [...PROD, 'ask_threads', 'threads_cards_tree', 'threads_conversation_status', 'threads_requests', 'threads_holding_ack', 'threads_leave_at_once', 'threads_keys_below', 'threads_time_view', 'threads_choice_reads_box', 'threads_request_response', 'threads_answer_before_ask', 'threads_ack_clear', 'threads_ack_every_card', 'threads_kept_by_walnut', 'threads_reply_said']
+const SIZES = [[1568, 995], [390, 844]] as const
+const VIEWS = ['list', 'time', 'conversation'] as const
+/** One question a card, each a matter of its own: the same one asked by two tasks is refused at the report's door. */
+const ASKS: Record<string, string> = { '0report': 'Which wood for the shop fence?', '1report': 'Who paints the long bench?', '0agent': 'Where does the ladder hang?', '1agent': 'When is the hedge cut?' }
+const HALF = 'I would rather'
+const KIND = { user_kind: 'spending', user_kind_why: 'the dearer one costs twice the budget he set' }
+const FIRST = 'Larch is the cheaper one. Oak lasts twice as long at the gate.'
+/** What each later report says: two sentences, the last longer than the one before. */
+const SAID = [
+  'The porter asked at the shop again. It has no oak before Monday.',
+  'The shop called the porter back. The oak came in this morning after all.',
+  'The porter saw both woods at the shop. The larch has knots along one side, so four of the twelve boards would have to be sorted out before the work begins.',
+]
+/** An explanation as the card draws it: its first sentence may stand as the line under the title, and the decision says the rest. */
+const partsOf = (words: string): [string, string] => { const i = words.indexOf('. ') + 1; return [words.slice(0, i), words.slice(i + 1)] }
+/** The card: made by the report itself, or put up by the agent before its report asked the same. */
+const MADE = ['report', 'agent'] as const
+interface Node { task: string; sid: string; card: string; ask: string }
+const nodes = new Map<string, Node>()
+const made: string[] = []
+let release: RestoreServerFlags | undefined
+
+const report = (request: APIRequestContext, n: Omit<Node, 'card'>, more: string) =>
+  request.put(`/api/v1/tasks/${n.task}/report`, { data: { state: 'needs', ask: n.ask, ask_more: more, ask_kind: 'single', ask_options: ['Larch', 'Oak'], ...KIND }, headers: { 'x-walnut-caller-sid': n.sid } })
+    .then(async (res) => { expect(res.ok(), await res.text()).toBe(true) })
+type Row = { id: string; title: string; state: string; closed?: unknown; heldAsk?: unknown; ask?: string; opener?: { replies?: Reply[] }; messages: Array<{ replies?: Reply[] }> }
+type Reply = { kind: string; text: string; acted?: unknown }
+const cardsOf = async (request: APIRequestContext, task: string): Promise<Row[]> => ((await (await request.get(`/api/v1/tasks/${task}/threads`)).json()) as { threads: Row[] }).threads.filter((t) => !t.closed)
+
+test.beforeAll(async ({ request }) => {
+  test.setTimeout(420_000)
+  if (PORT === 3456) throw new Error('never production')
+  const { walnutHome } = await discoverBrowserFixture(PORT)
+  release = await holdServerFlags(request, walnutHome, { ...LIVE_THREADS_FLAGS, ...Object.fromEntries(FLAGS.map((k) => [k, true])) })
+  for (const [s] of SIZES.entries()) for (const how of MADE) {
+    // An ordinary task with Threads: a lead's own question takes no place on a card.
+    const task = (await send<{ task: { id: string } }>(request, 'post', '/api/tasks', { title: `Mend the fence ${s}${how}`, project: `Fence ${STAMP}`, source: 'local' })).task.id
+    made.push(task)
+    const sid = await startNode(request, task), ask = ASKS[`${s}${how}`]!
+    await send(request, 'patch', `/api/tasks/${task}`, { threads_on: true, threads_only: true })
+    const own = how === 'agent' ? await nodeOpens(request, task, { title: `Garden ${how} ${STAMP}`, text: FIRST, state: 'needs', ask, options: [{ label: 'Larch' }, { label: 'Oak' }], ...KIND }) : ''
+    if (own) await nodeSays(request, task, own, { state: 'needs', ask, reply: FIRST, options: [{ label: 'Larch' }, { label: 'Oak' }], ...KIND })
+    await report(request, { task, sid, ask }, FIRST)
+    let card = own
+    await expect.poll(async () => (card = own || ((await cardsOf(request, task)).find((t) => !!t.heldAsk)?.id ?? '')), { timeout: 60_000, message: 'a card asks it' }).not.toBe('')
+    nodes.set(`${s}${how}`, { task, sid, card, ask })
+  }
+})
+test.afterAll(async ({ request }) => { await release?.(request); for (const id of [...made].reverse()) await removeTask(request, id) })
+
+/** Each frame from now on: where the decision stands and what stands over it, until `stop`. */
+async function watch(page: Page, card: string): Promise<{ stop: () => Promise<{ tops: number[]; heights: number[]; over: number[] }> }> {
+  await page.evaluate((id) => {
+    const w = window as unknown as { __seen: { tops: number[]; heights: number[]; over: number[] }; __on: boolean }
+    w.__seen = { tops: [], heights: [], over: [] }; w.__on = true
+    const look = () => {
+      const box = [...document.querySelectorAll(`[data-thread-id="${id}"] [data-decision-box]`)].find((e) => e.getClientRects().length)
+      const root = box?.closest(`[data-thread-id="${id}"]`)
+      if (box && root) {
+        const r = box.getBoundingClientRect()
+        w.__seen.tops.push(Math.round(r.top * 10) / 10); w.__seen.heights.push(Math.round(r.height * 10) / 10)
+        w.__seen.over.push([...root.querySelectorAll('[data-testid="org-thread-entry"], [data-testid="org-request-read"]')].filter((e) => e !== box && !box.contains(e) && e.getClientRects().length).length)
+      }
+      if (w.__on) requestAnimationFrame(look)
+    }
+    look()
+  }, card)
+  return { stop: () => page.evaluate(() => { const w = window as unknown as { __seen: { tops: number[]; heights: number[]; over: number[] }; __on: boolean }; w.__on = false; return w.__seen }) }
+}
+const times = async (card: Locator, words: string): Promise<number> => (await card.innerText()).replace(/\s+/g, ' ').split(words).length - 1
+const shot = async (page: Page, name: string) => { if (process.env.MY_OUT) await page.screenshot({ path: `${process.env.MY_OUT}/${name}.png` }) }
+
+for (const [s, [w, h]] of SIZES.entries()) for (const how of MADE) test(`the same question with another explanation, on a card ${how === 'report' ? 'the report made' : 'the agent put up'}: ${w}`, async ({ page, request }) => {
+  test.setTimeout(420_000)
+  const n = nodes.get(`${s}${how}`)!
+  await page.setViewportSize({ width: w, height: h })
+  await isolateUiPrefs(page)
+  await pinPageFlags(page, FLAGS, [])
+  await seedColumns(page, [n.sid])
+  await loadHome(page)
+  const pane = page.locator(`.main-page-session-column .session-panel[data-session-id="${n.sid}"]`).getByTestId('threads-only-view')
+  const go = async (to: typeof VIEWS[number]) => {
+    await pane.getByTestId(to === 'list' ? 'org-threads-view-list' : 'org-threads-view-time').click()
+    if (to !== 'list') await pane.getByTestId(`org-threads-time-${to === 'time' ? 'thread' : 'conversation'}`).click()
+  }
+  const all = (v: typeof VIEWS[number]) => (v === 'conversation' ? pane.locator(`[data-testid="thread-time-item"][data-thread-id="${n.card}"]`) : pane.locator(`[data-testid="org-thread"][data-thread-id="${n.card}"]:not([data-copy])`))
+  const asks = (v: typeof VIEWS[number]) => all(v).filter({ has: page.locator('[data-decision-box]') }).first()
+  const unread = async () => (await cardsOf(request, n.task)).filter((t) => t.id === n.card).flatMap((t) => [t.opener, ...t.messages].flatMap((m) => m?.replies ?? [])).filter((r) => !r.acted).length
+  const faults: string[] = []
+  const check = (ok: boolean, what: string) => { if (!ok) faults.push(what) }
+
+  for (const [i, view] of VIEWS.entries()) await test.step(`${view}: the new words stand where the old ones stood`, async () => {
+    await go(view)
+    const card = asks(view), box = card.locator('[data-decision-box]'), was = i ? SAID[i - 1]! : FIRST, now = SAID[i]!, stays = how === 'agent' && !i
+    await expect(box).toContainText(partsOf(was)[1], { timeout: 60_000 })
+    const field = box.locator('textarea')
+    if (!(await field.inputValue())) { await field.click(); await page.keyboard.type(HALF) }
+    // He looks, he does not type: the browser itself holds a field that has the focus where it is.
+    await field.blur()
+    await box.evaluate((el) => el.scrollIntoView({ block: 'start' }))
+    await page.mouse.move(5, 5)
+    // A time of its own is one he can tell from the first one's: the reports are a minute apart.
+    if (!i) await expect.poll(() => Date.now() - Number(STARTED), { timeout: 120_000 }).toBeGreaterThan(61_000)
+    const read = await unread()
+    await shot(page, `${w}-${how}-${view}-0-before`)
+    const eye = await watch(page, n.card)
+    await report(request, n, now)
+    await expect(box.getByText(partsOf(now)[1]).first(), 'the new words are drawn').toBeVisible({ timeout: 30_000 }).catch(() => check(false, `${view}: the new words never came to the decision`))
+    // eslint-disable-next-line playwright/no-wait-for-timeout -- what comes late moves the card too
+    await page.waitForTimeout(1_500)
+    const { tops, over, heights } = await eye.stop()
+    await shot(page, `${w}-${how}-${view}-1-after`)
+    const text = (await box.innerText()).replace(/\s+/g, ' ')
+    check(text.includes(partsOf(now)[1]), `${view}: the decision says the new words; it says: ${text.slice(0, 200)}`)
+    for (const x of partsOf(now)) check((await times(card, x)) === 1, `${view}: "${x.slice(0, 40)}" stands ${await times(card, x)} times, not once`)
+    // The agent's own words on its card stay, with its report's after them; a report's own make room for the next one's.
+    for (const x of partsOf(was)) check((await times(card, x)) === (stays ? 1 : 0), `${view}: the words before, "${x.slice(0, 40)}", stand ${await times(card, x)} times`)
+    check(new Set(tops).size === 1, `${view}: the decision moved: tops ${[...new Set(tops)].join(', ')} (heights ${[...new Set(heights)].join(', ')})`)
+    check(new Set(over).size === 1, `${view}: boxes beside the decision went ${[...new Set(over)].join(' to ')}`)
+    check((await unread()) === read, `${view}: unread went ${read} to ${await unread()}`)
+    check((await field.inputValue()) === HALF, `${view}: his half typed words are "${await field.inputValue()}"`)
+    check((await box.getByTestId('org-answer-option').allInnerTexts()).join() === 'Larch,Oak', `${view}: its options`)
+  })
+
+  await test.step('the page drawn anew: the same picture, and each old explanation behind Earlier, once', async () => {
+    await page.reload()
+    for (const view of VIEWS) {
+      await expect(pane.getByTestId('org-threads-view-list')).toBeVisible({ timeout: 60_000 })
+      await go(view)
+      const card = asks(view), box = card.locator('[data-decision-box]')
+      await expect(box).toBeVisible({ timeout: 60_000 })
+      await box.scrollIntoViewIfNeeded()
+      await shot(page, `${w}-${how}-${view}-2-anew`)
+      const text = (await box.innerText()).replace(/\s+/g, ' ')
+      check(text.includes(partsOf(SAID[2]!)[1]), `anew ${view}: the decision says the last words; it says: ${text.slice(0, 200)}`)
+      for (const x of partsOf(SAID[2]!)) check((await times(card, x)) === 1, `anew ${view}: "${x.slice(0, 40)}" stands ${await times(card, x)} times, not once`)
+      for (const old of [...(how === 'report' ? [FIRST] : []), SAID[0]!, SAID[1]!].flatMap(partsOf)) check((await times(card, old)) === 0, `anew ${view}: the old "${old.slice(0, 40)}" in sight`)
+    }
+    const kept = (await cardsOf(request, n.task)).filter((t) => t.id === n.card).flatMap((t) => [t.opener, ...t.messages].flatMap((m) => m?.replies ?? []))
+    for (const old of [SAID[0]!, SAID[1]!]) check(kept.filter((r) => r.text === old && !!r.acted).length === 1, `kept once, whole and read: "${old.slice(0, 30)}"`)
+    if (how === 'report') check(kept.filter((r) => r.text === FIRST && !!r.acted).length === 1, 'kept once, whole and read: the first explanation')
+  })
+  expect(faults).toEqual([])
+})
+const STARTED = Date.now()

@@ -20,7 +20,7 @@ import { holdsItem } from './held-marks.js';
 import { eachMessageRead } from './reads-nothing.js';
 import { isOpenerCopy } from './thread-message-fields.js';
 import { cardView, joinedNoteUnread, seenFrom, summaryAt, type CardEntry, type CardView, type ViewMessage, type ViewThread } from './thread-view.js';
-import { descriptionOf, flat, splitEarlier, type Described } from './thread-reply-view.js';
+import { descriptionOf, flat, reportSaidOn, splitEarlier, type Described } from './thread-reply-view.js';
 import { decisionSettled, requestsOf, standingAsk, type RequestThread, type ThreadReply } from './thread-requests.js';
 import { bare, standsIn } from './thread-text-stands.js';
 
@@ -106,6 +106,16 @@ export function decisionMessage(t: DecisionShape & { messages?: readonly unknown
 export function questionAt(t: DecisionShape & { messages?: readonly unknown[] }): string | undefined {
   const own = decisionMessage(t)?.reply.at;
   return own && own > (t.needsAt ?? '') ? own : t.needsAt;
+}
+/**
+ * When its task's report said something else under what `t` asks him than it was asked with (report-said.ts); none: it did not.
+ * Only drawn, as the time of those words: what the question is found by, stands at and is new by stays when it was asked
+ * (2026-12-27: given as the box's own time, it pushed the decision down and drew an older asking of it beside it). Pure.
+ */
+export function saidUnderAt(t: DecisionShape & Described & { messages?: readonly unknown[] }): string | undefined {
+  const place = t.reportAsk as { at?: string; explainedAt?: string } | undefined;
+  const [asked, said] = t.heldAsk ? [place?.at, place?.explainedAt] : [questionAt(t), reportSaidOn(t)?.at];
+  return said && said > (asked ?? '') ? said : undefined;
 }
 /** Words drawn under these messages of his (none: the card's summary) are a decision's own: they stand in its message, and no other message of its Request says them. Pure. */
 export const inDecision = (text: string | undefined, under: ReadonlyArray<{ id: string }>, a: DecisionSaid): boolean =>

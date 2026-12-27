@@ -14,6 +14,7 @@
  * something new he has not had in view. What he sends himself shows at once where he wrote it, and is an
  * item of its own once there is more on it.
  */
+import { useReplacedLaterIn } from './replaced-words-later';
 import { memo, useContext, useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type Ref, type RefObject } from 'react';
 import type { Task } from '@open-walnut/core';
 import { decidesHere } from '@open-walnut/thread-view';
@@ -197,10 +198,10 @@ export interface TimeListHandle { /** Brings a thread's conversation `stop`, els
 /** What the model asks of a card here. */
 const factsOf = (a: Parameters<typeof decisionOf>[1], everyAck: boolean, once: boolean, status: boolean): CardFacts => ({ everyAck, once, status, decision: (t) => { const d = decisionOf(t, a); return { stored: d.stored, decides: decidesAs(d.kind) }; } });
 
-export function ConversationList({ threads, root, handle, from, name, waiting, onNeeds, ...item }: Omit<ItemProps, 'c' | 'open' | 'kept' | 'onOpen' | 'onStood'> & {
+export function ConversationList({ threads: given, root, handle, from, name, waiting, onNeeds, ...item }: Omit<ItemProps, 'c' | 'open' | 'kept' | 'onOpen' | 'onStood'> & {
   threads: readonly OrgThread[]; root: RefObject<HTMLElement | null>; handle: Ref<TimeListHandle>; /** The conversation he read as the list left the page: drawn to at once when it is back. */ from?: string; /** Which list this is: its node, and what of it he picked to see. */ name: string; /** Approvals waiting on its threads. */ waiting: number; /** Told which of them need him: the number over the list. */ onNeeds: (n: TimeNeeds | null) => void; whole: (t: OrgThread) => ReactNode;
 }) {
-  const { shared, now, owner } = item;
+  const { shared, now, owner } = item, threads = useReplacedLaterIn(given);
   // The read ones he opened, this visit only.
   const [opened, setOpened] = useState<ReadonlySet<string>>(new Set());
   // Rises as the order is made by the time again.

@@ -21,6 +21,7 @@ import { Edit } from './thread-requests-edit.js';
 import { fileCarried } from './thread-requests-replies.js';
 import { actedOn, FIRST_ROUND, isTold, type ThreadReply } from './thread-requests.js';
 import { sameWords } from './thread-keep-one.js';
+import { standsIn } from './thread-text-stands.js';
 
 /** One turn: the end of the turn before it, and its own end. */
 export interface AskingTurn { since: string; endedMs: number }
@@ -49,7 +50,8 @@ export function withExplanation(file: ThreadsFile, id: string, askId: string, mo
   for (const key of e.keys()) {
     const head = e.head(key)!, ask = head.replies().find((r) => r.kind === 'ask' && r.askId === askId && !r.acted);
     if (!ask) continue;
-    if (head.replies().some((r) => sameWords(r.text, more))) return file;
+    // Only words he has whole: a longer explanation says what the reply does not (2026-12-26).
+    if (head.replies().some((r) => standsIn(more, r.text))) return file;
     fileCarried(head, e.round(key, FIRST_ROUND), { at, filedAt: at, kind: 'update', from: 'answer', text: more, placed: true, acted: { at, how: 'done', in: ask.at } });
     return { ...file, threads: file.threads.map((x) => (x === t ? e.t : x)) };
   }

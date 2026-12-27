@@ -134,3 +134,22 @@ it.each([['typed', OWN, 'reply', `Replied: ${OWN}`, true], ['typed', OWN, 'reply
   expect(lines(), host.textContent!).toEqual([[ASK, end]])
   expect(times(NEWS), host.textContent!).toBe(1)
 })
+
+// 2026-12-27: what a report says under a question has a time of its own (core/org/choice-reads.ts saidUnderAt); given to every question put twice,
+// it moved decisions no report said anything under. Such a card draws as before: one decision, nothing replaced, at its own time.
+it.each([['written again by the agent', (x: Thread) => { x.put({ ...x.t, state: 'working', updatedAt: at(40) }, 40); x.ask(20) }, 'Needs you11:40 AM'],
+  ['filed a second time under the first', (x: Thread) => {
+    const t = x.t, on = t.messages[0], first = on.replies.find((r: Loose) => r.kind === 'ask')
+    const again = { ...first, id: 'rp-0c1b2c3d0099', n: 99, name: `A${on.replies.length + 1}`, at: at(20), filedAt: at(20) }
+    x.file = { ...x.file, threads: [{ ...t, messages: [{ ...on, replies: [...on.replies, again] }] }] }
+  }, 'Needs you11:10 AM']] as const)('one question asked twice in the same words, with no report between, is one decision at its own time: %s', async (_name, twice, time) => {
+  const x = new Thread(false)
+  twice(x)
+  for (const draw of [show, reload]) {
+    await draw(x)
+    expect(host.textContent).not.toMatch(/Replaced by a newer question|No longer asked/)
+    expect(host.querySelectorAll('[data-decision-box]').length, host.textContent!).toBe(1)
+    expect(times(WORDS), host.textContent!).toBe(1)
+    expect(host.textContent).toContain(time)
+  }
+})

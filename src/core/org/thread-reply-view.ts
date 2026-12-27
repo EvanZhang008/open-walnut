@@ -10,6 +10,7 @@
 import type { ThreadExchange, ViewMessage, ViewThread } from './thread-view.js';
 import { experimentalEnabled, type ExperimentalFlags } from '../experimental.js';
 import { summaryAt } from './thread-reply-standing.js';
+import type { ReportSaid } from './thread-reply-fields.js';
 
 /** The experiments threads_reply_is_card is in force only with: the card line it is read from, and one matter, one card. */
 export const REPLY_IS_CARD_NEEDS = ['threads_reply_tag', 'threads_one_matter'] as const;
@@ -134,7 +135,7 @@ interface HostTimes { replyAt?: string; updatedAt?: string; by?: string }
 export const HOST_MS = 60_000;
 
 /** What a thread keeps beside its `reply` (threads-model.ts OrgThread): read only here. */
-export interface Described { reply?: string; replyWhole?: string; replyEarlier?: string; replyKey?: string; seenNote?: string; replyJoined?: { key: string; at: string } }
+export interface Described { reply?: string; replyWhole?: string; replyEarlier?: string; replyKey?: string; seenNote?: string; replyJoined?: { key: string; at: string }; reportSaid?: ReportSaid }
 /** The whole and the note were written beside the `reply` it holds now. Pure. */
 const besideReply = (t: Described): boolean => !!t.replyKey && t.replyKey === replyKeyOf(t.reply);
 /** It holds a whole or a note written beside another `reply`: the next write drops them. Pure. */
@@ -149,6 +150,12 @@ export const asideStale = (t: Described): boolean => (t.replyWhole !== undefined
 export function descriptionOf(t: Described): string | undefined {
   return t.replyWhole !== undefined && besideReply(t) ? t.replyWhole : t.reply;
 }
+
+/** What the task's report put on `t` (report-said.ts), while its description is still the one made with it: an older version's write, or a merge, leaves another. Pure. */
+export const reportSaidOn = (t: Described): ReportSaid | undefined => (t.reportSaid && t.reportSaid.key === replyKeyOf(descriptionOf(t)) ? t.reportSaid : undefined);
+
+/** The card's own words: its description without the report's part. Pure. */
+export const ownWordsOf = (t: Described): string => reportSaidOn(t)?.own ?? descriptionOf(t)?.trim() ?? '';
 
 /** The earlier note a part keeps (`replyEarlier`, reply-earlier.ts), when written beside this `reply`. Pure. */
 export function earlierNoteOf(t: Described): string | undefined {
@@ -192,6 +199,15 @@ function rebased<T extends Described>(t: T, head: string): T {
   if (t.seenNote === stored) out.seenNote = replyKeyOf(head); else delete out.seenNote;
   if (t.replyJoined?.key === stored) out.replyJoined = { ...t.replyJoined, key: replyKeyOf(head) }; else delete out.replyJoined;
   return out;
+}
+
+/**
+ * `t` described by `text` (`head`: what its `reply` holds of it), at no new time: the note kept beside its summary and a
+ * merge's marks stay tied to it. Pure.
+ */
+export function redescribed<T extends Described>(t: T, text: string, head: string): T {
+  const note = earlierNoteOf(t), { replyWhole: _w, replyEarlier: _e, replyKey: _k, ...rest } = rebased(t, head);
+  return { ...rest, ...(text !== head ? { replyWhole: text } : {}), ...(note ? { replyEarlier: note } : {}), ...(text !== head || note ? { replyKey: replyKeyOf(head) } : {}) } as T;
 }
 
 /** The note under the summary holds only words he had read before a merge put it there (OrgThread.seenNote). Pure. */

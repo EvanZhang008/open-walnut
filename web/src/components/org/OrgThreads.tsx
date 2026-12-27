@@ -110,6 +110,7 @@ import { CardDecisionBoxes, decisionKindOf, type DecisionKind } from './thread-c
 import { CardBoxFootAck, useCardBoxes } from './thread-card-boxes';
 import { KeepReading } from './keep-reading';
 import { cardAckKept, storedOfHeld } from './thread-card-boxes-model';
+import { useReplacedLater } from './replaced-words-later';
 import { boxKeysOf } from './thread-box-draft';
 import { CardField } from './thread-card-field';
 import { sendsFrom, type BoxReplyTo } from './thread-box-reply';
@@ -753,7 +754,7 @@ export function ThreadItem({ t: given, all, shared, tasks, state, onFollowUp, na
   /** Drawn in this view's Threads list (OrgThreads' root): only there is a latest line held past a turn (thread-fold.tsx). */
   inList?: boolean;
 }) {
-  const t = useLostMarked(given);
+  const t = useReplacedLater(useLostMarked(given));
   // The card he just took away himself (useLeaveCard.ts) goes in this frame; its other cards with the lists, a frame later.
   const cardId = useId();
   // Past the list's first cards: its title now, the card a frame or two after (cards-soon.tsx). A

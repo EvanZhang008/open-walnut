@@ -589,8 +589,10 @@ export function clipAnswerText(text: string, max: number): string {
 }
 
 /** A read that cuts answers (the phone's) draws `reply`, the reply's bounded head: its whole stays home, on every row it lists. */
-function withoutWhole<T extends { replyWhole?: string }>(t: T): Omit<T, 'replyWhole'> {
-  const { replyWhole: _whole, ...head } = t
+function withoutWhole<T extends { replyWhole?: string; reportSaid?: unknown; reportAsk?: { explained?: string } }>(t: T): Omit<T, 'replyWhole' | 'reportSaid'> {
+  const { replyWhole: _whole, reportSaid: _parts, ...head } = t
+  // What its report says under its question is in the held ask it is served with.
+  if (head.reportAsk?.explained !== undefined) { const { explained: _said, ...place } = head.reportAsk; return { ...head, reportAsk: place } }
   return head
 }
 

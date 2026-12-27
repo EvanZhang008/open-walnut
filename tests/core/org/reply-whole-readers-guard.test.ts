@@ -53,8 +53,8 @@ describe('a reply whole is read only through descriptionOf', () => {
 
   it('the readers that need the reply itself ask descriptionOf; the store writes it in one place and drops it in setReply', () => {
     const view = code('src/core/org/thread-reply-view.ts')
-    // descriptionOf and its type, drawnSummary's whole kept beside the reply a client is sent (2), and split from the note written into its end (3).
-    expect(view.match(/\breplyWhole\b/g)?.length).toBe(9)
+    // descriptionOf and its type, drawnSummary's whole kept beside the reply a client is sent (2), split from the note written into its end (3), and a description put otherwise in place (redescribed, 2: the old one off, the new one on).
+    expect(view.match(/\breplyWhole\b/g)?.length).toBe(11)
     expect(view).toMatch(/return t\.replyWhole !== undefined && besideReply\(t\) \? t\.replyWhole : t\.reply;/)
     expect(code('src/core/org/thread-view.ts').match(/\breplyWhole\b/g)?.length).toBe(1)
     const model = code('src/core/org/threads-model.ts')
@@ -89,6 +89,7 @@ describe('a reply whole is read only through descriptionOf', () => {
  * small model, an agent's answer or a push would grow it eight times.
  */
 const CALLERS: Record<string, [number, string]> = {
+  'src/core/org/report-said.ts descriptionOf': [3, 'the card\'s own words and its task\'s report\'s kept apart: the description the two make, whether it says already what a report before it said, and whether another write says the report\'s words itself; stored, never handed on'],
   'src/core/org/thread-keep-one.ts descriptionOf': [1, 'the summary box of a card matched to the stored reply it is, word for word: the cut text of a long one would match none, and the reply he keeps would be read with the rest; compared only, never handed on'],
   'src/core/org/news-ends-snooze.ts descriptionOf': [1, 'whether a reply filed now says words the card showed before the write, so an older summary filed late is no news that ends his snooze: compared on the server and never handed on'],
   'src/core/org/thread-one-body.ts descriptionOf': [3, 'the opening write\'s one message, and whether a later write asks it in other words: compared on the server and never handed on'],
@@ -97,7 +98,7 @@ const CALLERS: Record<string, [number, string]> = {
   'src/core/org/thread-requests.ts descriptionOf': [1, 'threads_requests: a decision from before numbers read as its ask reply, the words the card shows for it'],
   'src/core/org/thread-requests-write.ts descriptionOf': [2, 'threads_requests: the summaries of the threads a merge or split moved messages between, so a carried note is no new reply; and whether the summary he read says the answer he replied to (saidIn)'],
   'src/core/org/thread-requests-replies.ts descriptionOf': [7, 'threads_requests: the summary filed as a reply (its words, and whether a write changed them; one no message says, fileSummary), the unread words a write took off the card (replacedWords), the words of the cards a merge made one (fileMergedWords), the card a carried note\'s words are found on, for its time and its session, and a decision\'s words as its ask reply, capped like an answer'],
-  'src/core/org/thread-reply-view.ts descriptionOf': [4, 'replyDescription: the card view\'s description (cardView with the reply option); summaryHost: which answer the description is, compared whole; summaryIsMessage: whether it is a message filed again, compared whole, for the head line only; withoutCarriedNote: whether a whole is kept beside the summary, then its note stays'],
+  'src/core/org/thread-reply-view.ts descriptionOf': [6, 'reportSaidOn: whether the description is still the one made with the report\'s part, by its digest; ownWordsOf: the card\'s own words of it; replyDescription: the card view\'s description (cardView with the reply option); summaryHost: which answer the description is, compared whole; summaryIsMessage: whether it is a message filed again, compared whole, for the head line only; withoutCarriedNote: whether a whole is kept beside the summary, then its note stays'],
   'src/core/org/reply-is-card-switch.ts descriptionOf': [1, 'descriptionNow itself'],
   'src/core/org/thread-card-boxes.ts descriptionOf': [2, 'a boxed card\'s read update and its decision\'s question, and whether the summary already says the earlier note (historyOf): the description\'s head (splitEarlier), as the card view reads it'],
   'src/core/org/threads-model.ts descriptionOf': [2, 'a part compares with the whole it would replace, and any write with the summary\'s own words less its note; and a summary that answers his message fills it whole (updateThread)'],

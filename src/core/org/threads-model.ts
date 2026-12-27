@@ -424,6 +424,7 @@ export function setReply(next: OrgThread, text: string | undefined, by: ThreadWr
   delete next.replyWhole;
   delete next.replyEarlier;
   delete next.replyKey;
+  delete next.reportSaid;
   // `latest` is the thread's TL;DR, what it is and where it stands, written at its open and kept current
   // by the node: new words never take it off, and it keeps no time older than theirs, so the card's head
   // goes on showing it (QA 2026-12-18: the reply wiped it, the card showed a title alone). When it was

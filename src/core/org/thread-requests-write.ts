@@ -48,6 +48,7 @@ import { answerBeforeAskNow } from './answer-before-ask-switch.js';
 import { ASK_OVER, type AskOver } from '../ask-decision.js';
 import type { ThreadWriter } from './thread-message-types.js';
 import { fileCarried, fileReplies, fileSummary, wasAsked, type AskedBy } from './thread-requests-replies.js';
+import { settleReport } from './report-said.js';
 import { endDecided, keepMoved, keepUndecided, type PointsThere } from './undecided-write.js';
 import { wroteSinceNeeds } from './thread-return.js';
 import type { TurnWrite } from './turn-write-mark.js';
@@ -214,6 +215,8 @@ export function withRequests(cur: ThreadsFile, next: ThreadsFile, o: WithRequest
       if (!acting(e)) continue;
       const before = curThreads.get(e.t.id);
       const madeHere = !before && !e.t.movedFrom && e.t.messages.every((m) => !curMsgs.has(m.id));
+      // A write of the card's own words ends what its task's report put under its question, before they are filed.
+      settleReport(e, before, o.at);
       const line = saidFor(o.said, e.t.id);
       const checked = line ? validateSaid(e, line, before, homesNow) : null;
       if (checked) refused.push(...checked.refused);

@@ -24,7 +24,10 @@ export function heldOn<T extends OrgThread>(t: T, ask: TaskAsk, at: string | und
   // (thread-requests.ts postReplies), so the post's own text is read, whole, where the item's is a copy on one line and cut
   // short. A detail the report worded otherwise since stands beside it: no text is lost.
   const post = holdsItsAsk(t) ? t.opener : undefined;
-  const more = !ask.more?.trim() ? undefined : post && isCopyOf(ask.more, post.text) ? post.text : ask.more;
+  // What the card has from its report (report-said.ts sayOnPlace), so every reader says what is stored on it: read from the status, new
+  // words stood under the question a moment before the card was written, and its own older ones beside them in a box. One from before keeps none.
+  const kept = t.reportAsk?.explained, said = kept?.trim() ? kept : ask.more;
+  const more = !said?.trim() ? undefined : post && isCopyOf(said, post.text) ? post.text : said;
   // The other way round, the detail has said more since: the post reads as it, so no card says one text twice.
   const grown = post && more && more !== post.text && isCopyOf(post.text, more) ? { opener: { ...post, text: more } } : {};
   const heldAsk: ThreadHeldAsk = { id: ask.id, ask: ask.ask, ...(more ? { more } : {}), ...(reply ? { reply } : {}), was: t.state, ...(at ? { at } : {}) };

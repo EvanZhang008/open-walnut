@@ -16,8 +16,17 @@ export interface ReplyCardMessageFields {
   readsNothing?: true;
 }
 
+/**
+ * What a task's report last put under the question its card asks (report-said.ts): `text`, at the report's time `at`; the
+ * card's `own` words, which stay when the next report takes its place; `key`: the digest of the description made of the
+ * two. With another description it reads as absent.
+ */
+export interface ReportSaid { text: string; at: string; own: string; key: string }
+
 /** Added to OrgThread. */
 export interface ReplyCardThreadFields {
+  /** The report's part of the description, kept apart from the card's own words. Written by report-said.ts alone; any other write of `reply` drops it (setReply). An older version keeps it unread. Added 2026-12-26. */
+  reportSaid?: ReportSaid;
   /**
    * `reply` is the node's chat reply itself, whole (its part above the card line, reply-part.ts;
    * experiment threads_reply_is_card), not a summary written apart. Gone once anyone writes `reply`

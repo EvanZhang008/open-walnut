@@ -49,6 +49,7 @@ export { repliedSinceAsk };
 import { askThreadsNow } from './keeps-threads.js';
 import { personsReply } from './thread-answer-facts.js';
 import { heldOn } from './held-ask-view.js';
+import { saidUnder, sayOnPlace, saysElse } from './report-said.js';
 import { COMPLETE_CLOSE_WHY } from './thread-complete-close.js';
 import { notItsItem } from './held-over.js';
 import { askSinceOf } from '../sessions/user-spoke.js';
@@ -74,7 +75,7 @@ const ASK_MORE_MAX = 1200;
  * card is compared with (taskAskWords): the shown `ask` may be a summary cut short, and a standing ask
  * shows no choices.
  */
-export interface TaskAsk { id: string; ask: string; /** What stands under the question on the task's own card (its ask's detail). */ more?: string; options?: AskOption[]; /** When the report that asks it was made. */ reported?: string; since?: string; asked?: DecisionWords }
+export interface TaskAsk { id: string; ask: string; /** What stands under the question on the task's own card (its ask's detail). */ more?: string; options?: AskOption[]; /** When the report that asks it was made. */ reported?: string; since?: string; asked?: DecisionWords; /** What its report says under the question, whole ('': nothing): its card says that in place of what it said before (report-said.ts sayOnPlace). */ explained?: string }
 
 type AskingTask = Pick<Task, 'id' | 'phase' | 'status' | 'user_status' | 'org_role' | 'threads_on'> & Partial<Pick<Task, 'status_report' | 'session_id' | 'ask_answered' | 'asks_answered'>>;
 
@@ -113,7 +114,7 @@ export function reportAskOf(r: StatusReport | null | undefined): TaskAsk | null 
   const d = reportOwnDecision(r);
   if (!d || !r) return null;
   const since = askBegan(r);
-  return { ...d, ...(since ? { since } : {}), asked: reportWords(r, d.id) };
+  return { ...d, ...(since ? { since } : {}), asked: reportWords(r, d.id), explained: saidUnder(r.ask_more) };
 }
 
 /**
@@ -221,7 +222,7 @@ const answeredPlace = (t: OrgThread, ask: TaskAsk): boolean => t.reportAsk?.id =
 
 /**
  * The file with `ask` placed on its thread: once per decision (a thread that already holds it keeps
- * it, unless the task now names another, or asks it again after his answer: answeredPlace), and one decision per task (an
+ * it, unless the task now names another, asks it again after his answer: answeredPlace; what it says under it now takes the place of what it said: report-said.ts sayOnPlace), and one decision per task (an
  * older one's place goes).
  * `ask` null: the report asks nothing now, so every place goes (asked again later, it is placed
  * again by the rule); so does an ask a thread in needs already carries (needsThreadOf). The same
@@ -237,13 +238,14 @@ export function placeAsk(file: ThreadsFile, ask: TaskAsk | null, at: string, nam
   const namedOk = !!ask && !!named && file.threads.some((t) => t.id === named && takesAsk(t) && !other(t));
   const target = !ask ? null : namedOk ? named! : held ? held.id : askThreadFor(file.threads, undefined, ask.since, words!);
   const stale = file.threads.some((t) => t.reportAsk && (t.reportAsk.id !== ask?.id || other(t) || endedUnanswered(t)));
-  const anew = !!held && !!ask && held.id === target && answeredPlace(held, ask);
-  if (!stale && !anew && (!target || held?.id === target)) return file;
+  const holds = held && ask && held.id === target ? { held, ask } : null;
+  const anew = !!holds && answeredPlace(holds.held, holds.ask), said = !!holds && !anew && saysElse(holds.held, holds.ask);
+  if (!stale && !anew && !said && (!target || held?.id === target)) return file;
   if (!ask) return { ...file, threads: file.threads.map(withoutPlace) };
   return {
     ...file,
     threads: file.threads.map((t) => {
-      if (t.id === target) return held?.id === target && !anew ? t : { ...t, reportAsk: askPlaceOf(ask, at) };
+      if (t.id === target) return said ? sayOnPlace(t, ask, ask.reported ?? at, at) : held?.id === target && !anew ? t : { ...t, reportAsk: askPlaceOf(ask, at) };
       // A thread that holds it and cannot be moved from (no other one takes it) keeps it.
       if (!target && t.reportAsk?.id === ask.id && !other(t) && !endedUnanswered(t)) return t;
       return withoutPlace(t);
@@ -347,9 +349,10 @@ function ownAskThreadAgain(file: ThreadsFile, ask: TaskAsk, at: string): Threads
   const own = file.threads.find((t) => t.askThread?.id === ask.id && !t.movedTo);
   if (!own) return null;
   const place = { reportAsk: askPlaceOf(ask, at) };
-  const { closed: _closed, ...rest } = own;
+  // What it says under it now, in place of what the card has from before.
+  const { closed: _closed, ...rest } = saysElse(own, ask) ? sayOnPlace({ ...own, ...place }, ask, at, at) : own;
   // Opened again, it is Walnut's quiet thread again from now (ask-threads.ts askThreadAsOpened).
-  const back: OrgThread = own.closed && !closedOnHisWord(own) ? { ...rest, state: 'pending' as const, updatedAt: at, askThread: { ...own.askThread!, at }, ...place } : { ...own, ...place };
+  const back: OrgThread = own.closed && !closedOnHisWord(own) ? { ...rest, state: 'pending' as const, updatedAt: at, askThread: { ...own.askThread!, at }, ...place } : { ...rest, ...(own.closed ? { closed: own.closed } : {}), ...place };
   return { ...file, threads: file.threads.map((t) => (t === own ? back : t)) };
 }
 
@@ -362,7 +365,7 @@ export function askPlaceWords(ask: TaskAsk): string {
 export function askPlaceOf(ask: TaskAsk, at: string): ThreadReportAsk {
   const words = askPlaceWords(ask);
   const options = taskAskWords(ask).options;
-  return { id: ask.id, at, ...(words ? { ask: words } : {}), ...(options?.length ? { options: [...options] } : {}) };
+  return { id: ask.id, at, ...(words ? { ask: words } : {}), ...(options?.length ? { options: [...options] } : {}), ...(ask.explained !== undefined ? { explained: ask.explained } : {}) };
 }
 
 /**
@@ -443,13 +446,17 @@ export async function keepAskOnThread(task: AskingTask, threads?: readonly OrgTh
   if (!placesAskOnThread(task)) return false;
   // The ask a card took off the report, asked again once that card stopped asking without his
   // answer (ask-taken.ts askAgainIfCardLeft). True: the report changed; its place follows at the next derive.
-  if (askTakenOf(task.status_report) && await (await import('./ask-taken.js')).askAgainIfCardLeft(task, threads)) return true;
+  if (askTakenOf(task.status_report)) {
+    if (await (await import('./ask-taken.js')).askAgainIfCardLeft(task, threads)) return true;
+    // What that report says under it, when the write that puts it on the card failed or was cut off.
+    await (await import('./ask-explained.js')).explainOnCard(task.id, null, { ...(threads ? { threads } : {}) });
+  }
   const now = taskAskNow(task);
   const reported = reportAskOf(task.status_report);
   // A status a step behind its report never places an older decision; none at all clears the places.
   const placedId = placedAskId(task, now, reported);
   // Compared with the threads as its report asks it (taskAskWords), whatever words the status shows.
-  const ask = !reported ? null : placedId ? { ...now!, id: placedId, ...(task.status_report?.at ? { reported: task.status_report.at } : {}), ...(reported.since ? { since: reported.since } : {}), ...(reported.asked ? { asked: reported.asked } : {}) } : undefined;
+  const ask = !reported ? null : placedId ? { ...now!, id: placedId, ...(task.status_report?.at ? { reported: task.status_report.at } : {}), ...(reported.since ? { since: reported.since } : {}), ...(reported.asked ? { asked: reported.asked } : {}), ...(reported.explained !== undefined ? { explained: reported.explained } : {}) } : undefined;
   // ask_threads: an asking task whose ask no rule places says why, once (ask-threads.ts askNotPlaced).
   if (!now) askNotPlaced(task.id, null);
   else if (!reported) askNotPlaced(task.id, unplacedWhy(task));
@@ -484,7 +491,7 @@ export async function keepAskOnThread(task: AskingTask, threads?: readonly OrgTh
       return wrote;
     }
     const cur = await read();
-    if (placed ? cur.some((t) => t.reportAsk?.id === placed.id && !askThreadOfAnother(t, taskAskWords(placed)) && !answeredPlace(t, placed)) || !askThreadFor(cur, undefined, placed.since, taskAskWords(placed)) : !cur.some((t) => t.reportAsk)) return false;
+    if (placed ? cur.some((t) => t.reportAsk?.id === placed.id && !askThreadOfAnother(t, taskAskWords(placed)) && !answeredPlace(t, placed) && !saysElse(t, placed)) || !askThreadFor(cur, undefined, placed.since, taskAskWords(placed)) : !cur.some((t) => t.reportAsk)) return false;
     if (!mayPlaceAsk(task.id, placeKey)) return false;
     return await store.placeTaskAsk(task.id, placed);
   } catch (err) {
@@ -632,6 +639,8 @@ export async function askNowOnThread(taskId: string, only?: (t: OrgThread) => bo
     // One left open keeps the id it was asked with: the card's own field is of what the card asks in needs.
     if (on.as === held && isDecisionId(id) && (!holdsDecisionId(held, id) || (!holdsDecisionIdCertainly(held, id) && sameDecisionExactly(threadWords(held), reportWords(was, id))))) await markThreadDecision(taskId, held.id, id, 'certain');
     await store.placeTaskAsk(taskId, null, askedElsewhere(askScopeOf(task, was), was.ask_id, was.at));
+    // What it said under the question goes on the card with it.
+    await (await import('./ask-explained.js')).explainOnCard(taskId, was);
     return true;
   } catch {
     return false;

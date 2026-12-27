@@ -358,6 +358,8 @@ async function saveTaskReport(
   // his own too; `task.status_report` is what this one was made from (org/ask-taken-report.ts withTakenCarried).
   const { withTakenCarried } = await import('../org/ask-taken-report.js');
   await updateTaskRaw(task.id, (cur) => ({ status_report: withTakenCarried(report, cur.status_report, task.status_report), ...askSnoozeCarried(cur, report) }), { emitEvent: true, source: 'report-set' });
+  // The question of one of its cards: what this report says under it goes on that card (org/ask-explained.ts).
+  await (await import('../org/ask-explained.js')).explainOnCard(task.id, task.status_report);
   // The line that an earlier place did not hold (status-question.ts) is over: this one does.
   if (report.decision_owner && sid) (await import('./status-riding.js')).unrideLine(sid, `same-as:${task.id}`);
   if (read?.owed && report.state === 'needs') void import('../org/card-owed.js').then((m) => m.afterDoorWrite('report', task.id, read));

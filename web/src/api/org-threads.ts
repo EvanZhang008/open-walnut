@@ -123,6 +123,8 @@ export interface OrgThread {
   /** With replyIs: the part whole when `reply` holds only its head, the result it replaced while he had
    *  not seen it, and the digest of the `reply` both were written beside (read through the shared view's cardView). */
   replyWhole?: string;
+  /** What its task's report last put under its question, and when (report-said.ts): the card shows that time. */
+  reportSaid?: { text: string; at: string; own: string; key: string };
   replyEarlier?: string;
   replyKey?: string;
   tasks?: string[];

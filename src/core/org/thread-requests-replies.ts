@@ -943,7 +943,9 @@ export function fileOne(head: HeadRef, round: string, filing: Filing, at: string
   const merged = (r: ThreadReply): ReplySays => mergedSays(saidOn ? r : { kind: r.kind, told: r.told }, ev);
   const { now, to, named: _named, alone, ...whole } = filing;
   // Capped like an answer slot (the chat keeps the whole reply).
-  const ev = whole.text.length > THREAD_ANSWER_MAX ? { ...whole, text: whole.text.slice(0, THREAD_ANSWER_MAX) } : whole;
+  // A decision holds two of them: its own words and what the task's report says under it (report-said.ts), neither cut for the other.
+  const cap = whole.kind === 'ask' ? 2 * THREAD_ANSWER_MAX + 2 : THREAD_ANSWER_MAX;
+  const ev = whole.text.length > cap ? { ...whole, text: whole.text.slice(0, cap) } : whole;
   // Done reads only its own write's reply: one of an earlier write he has not read stays unread, whatever joins it.
   const doneReads = (r: ThreadReply): boolean => !!ev.acted && r.kind !== 'ask' && (isTold(r) || sameWrite(r, ev));
   const replies = head.replies();
