@@ -64,9 +64,9 @@ const benches = (s: Size, n: number) => ({
 })
 /** The decision's card: the news read in the visit he picks in, after he comes back, and after that in Time. */
 const VENTS = { 'in the same visit': 4, 'once he comes back': 5, 'once he comes back, in Time': 6 } as const
-/** A decision with news he has not read over it. */
+/** A decision with news he has not read over it, its own on each card (one question on two cards is one decision: his choice on either ends both, 2026-12-27). */
 const vent = (s: Size, n: number) => {
-  const ask = 'Order the vent now, or on Monday?', words = 'Please decide: the shop has one today for 90 euros, or a better one on Monday.', labels = ['Order it now', 'Wait until Monday'], when = at(10)
+  const ask = `Order vent ${n} of the ${s.w === 390 ? 'small' : 'long'} roof now, or on Monday?`, words = 'Please decide: the shop has one today for 90 euros, or a better one on Monday.', labels = ['Order it now', 'Wait until Monday'], when = at(10)
   const reply = (k: number, minAgo: number, more: object) => ({ name: `A${k}`, id: `rp-0000002e${s.tag}9${n}${k}`, at: at(minAgo), filedAt: at(minAgo), placed: true, ...more })
   return {
     id: threadId(s, n), title: `The vent for the roof ${n} ${STAMP}`, titled: true, state: 'needs', createdAt: at(90), updatedAt: when, latest: 'Which vent, and when',

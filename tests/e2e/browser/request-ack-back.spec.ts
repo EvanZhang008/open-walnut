@@ -61,8 +61,9 @@ const old = (w: Width) => ({
     asked(msg(w, OLD, 2), 2, 5 * DAY, 'and the peppers, are they ready too', 'Are the peppers ready too?', [[5 * DAY - 10, 'I moved them to the bright bench to see how they do.'], [4 * DAY + 30, 'Not yet. They want warmer soil, so they go out one week later.']]),
   ],
 })
-/** A decision, waiting on him (`picked` null) or made that many minutes ago; `after`: what the agent wrote since. */
-function decision(w: Width, n: number, title: string, text: string, ask: string, words: string, labels: readonly string[], picked: number | null, after?: string) {
+/** A decision of its own at each width (one question on two cards is one decision: his choice on either ends both, 2026-12-27), waiting on him (`picked` null) or made that many minutes ago; `after`: what the agent wrote since. */
+function decision(w: Width, n: number, title: string, text: string, question: string, words: string, labels: readonly string[], picked: number | null, after?: string) {
+  const ask = `${w === 390 ? 'Small' : 'Long'} garden: ${question}`
   const q = asked(msg(w, n, 1), 1, 90, text, ask, []), askId = `ask-${n}-${w}`
   const reply = { name: 'A1', id: `rp-0000000d${TAG[w]}${n}aa`, at: at(60), filedAt: at(60), kind: 'ask', from: 'ask', text: words, ask, options: labels, askId, placed: true, ...(picked === null ? {} : { acted: { how: 'choice', at: at(picked), pick: { label: labels[0] } } }) }
   const waits = { state: 'needs', ask, askId, needsAt: at(60), reply: words, replyAt: at(60), replyIs: 'reply', by: 'agent', updatedAt: at(60), options: labels.map((label, i) => ({ id: `o${i + 1}`, label })) }
