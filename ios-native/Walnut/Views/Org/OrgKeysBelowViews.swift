@@ -34,6 +34,17 @@ struct OrgConversationStatus: View {
     }
 }
 
+extension OrgConversationStatus {
+    /// In the room of the status it takes the place of: a long time gave that one a line of its own above the keys
+    /// (`OrgConversationFoot`), and a shorter word beside them drew the card up under his finger.
+    func inRoom(of was: OrgConversationStatus?) -> some View {
+        ZStack(alignment: .leading) {
+            if let was { was.hidden().accessibilityHidden(true) }
+            self
+        }
+    }
+}
+
 /// An option of a decision he answered (`answer`, "Chose <label>" or "Replied"; nil: still his to
 /// make), where it stood and as tall: the one he took filled (its row's own style) with a check, the others faded.
 struct OrgChoiceAnswered: ViewModifier {

@@ -812,6 +812,7 @@ struct OrgThreadBoxRow: View {
             } else {
                 // With no time: beside this longer word it took a line of its own, and the card under it slid down.
                 OrgConversationStatus(status: .acknowledged, word: boxFollowed ? OrgStatusWords.replied : boxStayed ? nil : box.did?.word(short: !timed))
+                    .inRoom(of: box.ack == nil ? nil : OrgConversationStatus(status: .read, time: time))
                     .accessibilityIdentifier("org.thread.acked")
             }
         } else {

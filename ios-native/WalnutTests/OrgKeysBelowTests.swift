@@ -525,4 +525,25 @@ final class OrgKeysBelowTests: XCTestCase {
         XCTAssertGreaterThan(width(false), 60)
         XCTAssertEqual(width(true), width(false), accuracy: 0.5)
     }
+
+    /// His Acknowledge keeps the key row's lines, whatever time stood beside "Needs you": with a day before it the
+    /// time took a line of its own, "Acknowledged" did not, and all below moved up (2026-12-26).
+    func testAnAcknowledgeKeepsTheKeyRowsHeight() {
+        func height(_ status: some View, _ width: CGFloat) -> CGFloat {
+            let foot = OrgConversationFoot { status } keys: {
+                Button("Reply") {}.buttonStyle(.walnut(.tool, size: .small))
+                Button("Acknowledge") {}.buttonStyle(.walnut(.secondary, size: .small))
+            }
+            return UIHostingController(rootView: foot.frame(width: width)).sizeThatFits(in: CGSize(width: width, height: 400)).height
+        }
+        var lines: Set<CGFloat> = []
+        for time in ["9:10 PM", "12:48 AM", "Dec 26, 9:10 PM"] {
+            for width: CGFloat in [300, 334, 380] {
+                let was = OrgConversationStatus(status: .read, time: time), before = height(was, width)
+                XCTAssertEqual(height(OrgConversationStatus(status: .acknowledged).inRoom(of: was), width), before, accuracy: 0.5, "\(time) in \(width)")
+                lines.insert(before.rounded())
+            }
+        }
+        XCTAssertGreaterThan(lines.count, 1, "no time here took a line of its own")
+    }
 }
