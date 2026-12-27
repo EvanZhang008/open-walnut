@@ -434,13 +434,15 @@ test('the console reads its copies while the Mac sleeps, and comes back with no 
 
   await test.step('3e. the notes tree, a note and a notes search, from the copy', async () => {
     const tree = nextGet(page, '/api/notes-v2')
+    // Heard from before the visit: the page reopens the note the last page left open (its tabs are a
+    // synced preference), and when that is this note it is read then, not again at the click below.
+    const content = nextGet(page, `/api/notes-v2/content/${encodeURI(note.path)}`)
     await navTo(page, 'Notes')
     await expect(page.locator('.notes-tree-panel, .notes-tree-pane').first()).toBeVisible({ timeout: 30_000 })
     expect(offlineOf(await tree)).toBeGreaterThan(0)
     const folder = page.locator('.notes-tree-folder[data-node-path="Acme"]').first()
     await expect(folder).toBeVisible({ timeout: 30_000 })
     if (!((await folder.locator('.notes-tree-arrow').getAttribute('class')) ?? '').includes('expanded')) await folder.click()
-    const content = nextGet(page, '/api/notes-v2/content/')
     await page.locator('.notes-tree-file', { hasText: note.name }).first().click()
     const opened = await content
     expect(opened.status()).toBe(200)
