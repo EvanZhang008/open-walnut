@@ -1123,8 +1123,8 @@ export function useVoiceConversation(
           // said yet) the recording waits out a short quiet, so a sentence is not split where the engine was done.
           // (What is said in that quiet counts for it; a room that is never quiet does not hold it for the whole wait.)
           if (s.phase === 'waiting') standbySoundRef.current.push(rms);
-          if (now - standbySinceRef.current > STANDBY_AT_MOST_MS) leaveStandby(mic);
-          else if (activityRef.current.rising) standbyQuietRef.current = null;
+          if (activityRef.current.rising) standbyQuietRef.current = null;
+          else if (now - standbySinceRef.current > STANDBY_AT_MOST_MS) leaveStandby(mic);
           else if (s.phase === 'waiting' && now - (standbyQuietRef.current ??= now) < STANDBY_QUIET_MS) { /* still within the quiet */ }
           else leaveStandby(mic);
         }
