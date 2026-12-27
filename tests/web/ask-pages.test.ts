@@ -247,8 +247,10 @@ describe('the phone\'s cards take the button family (2026-11-21, the user: "2 is
     // must act on has a button): with no box Acknowledge the card keeps its own, whatever its state.
     // Done with nothing unread (2026-12-23): no key at all (doneAndRead, as the web's thread-card-ack.ts).
     expect(card).toMatch(/else if let cardAck \{/);
-    expect(card).toMatch(/var cardAck: OrgThreadEntries\.CardAck\? \{\s*if boxes\?\.byReply == true \{ return owesHim \? nil : \.init\(edit: \.acknowledge, count: 1\) \}\s*return OrgThreadEntries\.cardAck\(entries, owes: owesHim\)\s*\}/);
-    expect(card).toMatch(/var cardAckDrawn: Bool \{\s*!closed && !known && !waitsOnHim && boxes\?\.hasAck != true && !doneAndRead\s*&& \(OrgThreadTriage\.showsAcknowledge\(t\) \|\| \(boxes != nil && t\.group == "read"\)\)\s*&& cardAck != nil\s*\}/);
+    expect(card).toMatch(/var cardAck: OrgThreadEntries\.CardAck\? \{ reads\.cardAckDrawn\(boxes, entries: entries\) \}/);
+    const reads = readFileSync(join(IOS, 'Views/Org/OrgThreadReads.swift'), 'utf8');
+    expect(reads).toMatch(/func cardAck\([^\n]*\{\s*if boxes\?\.byReply == true \{ return owesHim \? nil : \.init\(edit: \.acknowledge, count: 1\) \}\s*return OrgThreadEntries\.cardAck\(entries, owes: owesHim\)\s*\}/);
+    expect(reads).toMatch(/func cardAckDrawn\([^\n]*\{\s*guard !closed, !known, !waitsOnHim, boxes\?\.hasAck != true, !doneAndRead,\s*OrgThreadTriage\.showsAcknowledge\(thread\) \|\| \(boxes != nil && thread\.group == \"read\"\) else \{ return nil \}\s*return cardAck\(boxes, entries: entries\)\s*\}/);
     expect(card).toMatch(/if waitsOnHim, canFollowUp, !choices\.isEmpty \{/);
     // The tools on the last line are the family's quiet tool.
     // A Menu drawn small grows its own frame to a finger (walnutMenuTouch, WalnutTouchTarget.swift).

@@ -1080,7 +1080,7 @@ export const EXPERIMENTAL_FEATURES = [
     id: 'threads_phone_light',
     name: 'A lighter Threads page on the phone',
     summary: 'On the phone, Threads opens on the first reply you have not handled, with one count at the top and one key below.',
-    description: 'On the phone, the Threads page opens on the first reply you have not handled and shows it whole. The top says how many wait ("4 to decide, 2 to acknowledge"); a tap lists them and takes you to one. One floating key goes to the keys of the reply you are at, or on to the next that waits. What you handle turns grey where it stands and folds to one line the next time you open the page. Every reply you write opens the same sheet, and half-typed words are kept. Needs the keys at the bottom of each message (threads_keys_below). Off: the page as before.',
+    description: 'On the phone, the Threads page opens on the first reply you have not handled and shows it whole. The top says how many wait ("4 to decide, 2 to acknowledge"); a tap lists them and takes you to one. One floating key goes to the keys of the reply you are at, or on to the next that waits. What you handle turns grey where it stands and folds to one line the next time you open the page. Every reply you write opens the same sheet, and half-typed words are kept. Needs the keys at the bottom of each message (threads_keys_below). It keeps its own switch. Off: the page as before.',
     default: false,
     inThreadsSet: false,
     ownSwitchOnly: true,
