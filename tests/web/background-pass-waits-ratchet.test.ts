@@ -36,6 +36,7 @@ const TIMER_READS: Record<string, { count: number; why: string }> = {
   'web/src/hooks/useThreadMarks.ts': { count: 1, why: 'a chat\'s first passage marks, in the task after its rows mount' },
   'web/src/hooks/useThreadLanding.ts': { count: 1, why: 'the landing place saved 300 ms after his scroll stopped' },
   'web/src/hooks/useArmAfterAppear.ts': { count: 1, why: 'a card\'s control armed once its row stops moving (100 ms checks for the card\'s life, phone layout only)' },
+  'web/src/utils/composer-caret-keep.ts': { count: 1, why: 'the caret\'s place after his own send, one task after the reply box lost the focus on a page with a frame: only then does the page say the frame has it, and a later answer would send his next keys nowhere' },
   'web/src/utils/unsaved-work.ts': { count: 2, why: 'the unsaved field he asked to see, looked for until it shows' },
   'web/src/utils/truncation-peek.ts': { count: 2, why: 'a cut row opened or closed after his hover or key' },
   'web/src/utils/session-open-latency.ts': { count: 1, why: 'a chat open\'s measure looking for its rows on screen until they show' },
