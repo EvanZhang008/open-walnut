@@ -42,6 +42,18 @@ const keptInBrowser = (page: Page) => page.evaluate(() => new Promise<number>((r
   open.onerror = () => resolve(-1)
 }))
 
+/** The keys of the takes the browser's own storage holds. */
+const keysInBrowser = (page: Page) => page.evaluate(() => new Promise<string[]>((resolve) => {
+  const open = indexedDB.open('walnut-unheard-takes')
+  open.onsuccess = () => {
+    const db = open.result
+    if (!db.objectStoreNames.contains('takes')) { db.close(); resolve([]); return }
+    const keys = db.transaction('takes').objectStore('takes').getAllKeys()
+    keys.onsuccess = () => { db.close(); resolve(keys.result.map(String)) }
+  }
+  open.onerror = () => resolve([])
+}))
+
 type HeardTake = { audio: string; format: string }
 
 /** From the next page load on, every take sent to be heard is kept for the test to read (Playwright does not see a Blob body in WebKit). */
@@ -431,12 +443,14 @@ export function registerVoiceKeptWordsScenarios(): void {
   // The engine still reads what they just said; they talk on, and the page goes away before the next take opens.
   // That recording only stands by (take-recorder.ts `standby`), and used to be nowhere but in the page.
   test('a page that reloads while the engine reads what was just said leaves what they went on to say for the next page to hand over', async ({ page }) => {
+    test.skip(!hasFfmpeg(), 'the recordings are decoded with ffmpeg, which this machine has not')
     await setup(page, { serverVoice: true })
-    const saved: number[] = []
+    const saved: HeardTake[] = []
     let handOver = false
     await page.route('**/api/stt/save', (route) => {
       if (!handOver) return route.abort('connectionrefused')
-      saved.push(String(route.request().postDataJSON().audio).length)
+      const body = route.request().postDataJSON()
+      saved.push({ audio: String(body.audio), format: String(body.format) })
       return route.fulfill({ json: { recordingId: `rec-left-${saved.length}`, debugAudioPath: '' } })
     })
     await page.route('**/api/stt/recordings/*/transcribe', (route) => route.fulfill({ json: { text: 'And tomorrow', durationMs: 400, recordingId: 'rec-left' } }))
@@ -445,17 +459,25 @@ export function registerVoiceKeptWordsScenarios(): void {
     await openVoice(page)
     await talkAndPause(page)
     await expect(page.getByTestId('voice-bar')).toHaveAttribute('data-phase', 'transcribing', { timeout: 20_000 })
-    // The take the engine reads is in the browser's own storage until it is heard.
-    await expect.poll(() => keptInBrowser(page), { timeout: 10_000 }).toBe(1)
+    // The take the engine reads is in the browser's own storage until it is heard: that one key and no other
+    // (what was kept of it so far while it was said is let go as it is kept whole), seen twice in a row.
+    let before = ''
+    await expect.poll(async () => {
+      const now = (await keysInBrowser(page)).join(' ')
+      const settled = now !== '' && !now.includes(' ') && now === before
+      before = now
+      return settled
+    }, { timeout: 10_000 }).toBe(true)
     await micGain(page, LOUD)
     // They talk on: what the recording that stands by holds so far joins it there.
-    await expect.poll(() => keptInBrowser(page), { timeout: 15_000 }).toBe(2)
+    await expect.poll(async () => (await keysInBrowser(page)).filter((key) => key !== before).length, { timeout: 15_000 }).toBe(1)
     handOver = true
     page.on('dialog', (d) => void d.accept())
     await page.reload()
     // The next page hands both over and says what each held; nothing was sent.
     await expect.poll(() => saved.length, { timeout: 20_000 }).toBe(2)
-    for (const size of saved) expect(size).toBeGreaterThan(1000)
+    // Each holds a voice: the take that was read, and what they went on to say.
+    for (const clip of saved) expect(loudMs(clip).loud, JSON.stringify(saved.map((c) => loudMs(c)))).toBeGreaterThan(300)
     await expect.poll(() => keptInBrowser(page)).toBe(0)
     await expect(page.getByTestId('voice-aside')).toHaveCount(2, { timeout: 20_000 })
     await expect(page.getByTestId('voice-aside').first()).toContainText('Heard, not sent: "And tomorrow"')

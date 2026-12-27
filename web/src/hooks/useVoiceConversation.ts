@@ -103,6 +103,8 @@ const SO_FAR_EVERY_MS = 2_000;
 const SO_FAR_SOFT_EVERY_MS = 5_000;
 const SO_FAR_GROWTH = 0.25;
 const SO_FAR_AT_LEAST_MS = 15_000;
+/** Nothing of the running recording is kept yet. `ms`: how much of it the last part kept held; `since`: when something worth keeping began in it. */
+const noneSoFar = (): { ms: number; nextAt: number; since: number | null } => ({ ms: 0, nextAt: 0, since: null });
 /** A recording that stood by while the engine read a take ends once the room was quiet this long after the session began to work (a gap between two words is shorter). */
 const STANDBY_QUIET_MS = 1_000;
 /** However the room sounds, it is not held longer than this: a take of its own opens when someone is heard talking. */
@@ -277,7 +279,7 @@ export function useVoiceConversation(
   /** The conversation (its `gen`) that closed back to the keyboard: the words of a take still being heard then go in the composer. */
   const boxGenRef = useRef(0);
   /** How long the take being said was when it was last kept so far, and when it is kept next. */
-  const soFarRef = useRef({ ms: 0, nextAt: 0 });
+  const soFarRef = useRef(noneSoFar());
   const liveRef = useRef<LiveWords | null>(null);
   const ackRef = useRef<QuickAck | null>(null);
   /** The acknowledgement of this round: its words, and whether its sound began. */
@@ -498,27 +500,31 @@ export function useVoiceConversation(
   const leaveStandby = (mic: VoiceMic | null, where: TakeGoes = 'line') => {
     if (!mic?.standingBy) return;
     standbyQuietRef.current = null;
-    if (standbySoundRef.current.sound) leaveTake(mic, true, where);
-    else mic.discardTake();
+    leaveTake(mic, standbySoundRef.current.sound, where);
   };
 
   const takeHoldsSound = () => takeSoundRef.current.sound || activityRef.current.sound;
 
   /**
    * What the running recording holds so far is kept in the browser, for a page that goes away in the middle
-   * of a sentence: no sooner than `every` ms into it (null: nothing in it yet is worth keeping), then as it grows.
+   * of a sentence. `every` (null: nothing in it yet is worth keeping): no sooner than this long after
+   * something worth keeping began in it, then as that grows. The quiet before it counts for neither: after a
+   * minute of it the first part would hold none of their words, and the next would come a quarter of a minute later.
    */
   const keepSoFar = (mic: VoiceMic, now: number, every: number | null) => {
-    if (every === null || now < soFarRef.current.nextAt) return;
+    if (every === null) return;
+    const since = (soFarRef.current.since ??= now);
+    if (now < soFarRef.current.nextAt || now - since < every) return;
     const part = mic.peekTake();
-    if (!part || part.ms <= soFarRef.current.ms || part.ms < every) return;
+    if (!part || part.ms <= soFarRef.current.ms) return;
     unheardTakes.keepSoFar(part);
-    soFarRef.current = { ms: part.ms, nextAt: now + Math.min(SO_FAR_AT_LEAST_MS, Math.max(every, part.ms * SO_FAR_GROWTH)) };
+    soFarRef.current = { ms: part.ms, since, nextAt: now + Math.min(SO_FAR_AT_LEAST_MS, Math.max(every, (now - since) * SO_FAR_GROWTH)) };
   };
 
   /**
    * The recording that stands by is kept so far like an open take, once something in it was over the room:
-   * they talked on while the engine read what they had just said, and the page went away before the next take opened.
+   * they talked on while the engine read what they had just said, and the page went away before the next take
+   * opened. (As often as a take speech was heard in: it lasts seconds, and it follows words of theirs.)
    */
   const keepStandbySoFar = (mic: VoiceMic, now: number) => {
     if (mic.standingBy && standbySoundRef.current.sound) keepSoFar(mic, now, SO_FAR_EVERY_MS);
@@ -612,7 +618,8 @@ export function useVoiceConversation(
         // A take that holds an answer listens with the levels that stopped it: the soft voice that did is still talking.
         activityRef.current.reset(stateRef.current?.hold ? HELD_TAKE_OPTIONS : LISTEN_OPTIONS);
         listenSinceRef.current = performance.now();
-        soFarRef.current = { ms: 0, nextAt: 0 };
+        // (A recording that stood by goes on as this take, and so does what is kept of it so far.)
+        if (!mic?.standingBy) soFarRef.current = noneSoFar();
         takeSoundRef.current.begin();
         // A recording that stood by while the take before was read is this take: what was over the room in it counts for it.
         if (mic?.standingBy && standbySoundRef.current.sound) bySoundRef.current = effect.take;
@@ -691,7 +698,7 @@ export function useVoiceConversation(
         })();
         // The engine reads the take from here on. Someone who talks on meanwhile is recorded (the mic handed the
         // take over above, before the first wait): the next take begins with it. Not after a tap that meant to pause.
-        if (!stateRef.current?.pauseIfEmpty) { mic?.standby(); standbySoundRef.current.begin(takeSoundRef.current); standbyQuietRef.current = null; standbySinceRef.current = performance.now(); soFarRef.current = { ms: 0, nextAt: 0 }; }
+        if (!stateRef.current?.pauseIfEmpty) { mic?.standby(); standbySoundRef.current.begin(takeSoundRef.current); standbyQuietRef.current = null; standbySinceRef.current = performance.now(); soFarRef.current = noneSoFar(); }
         return;
       }
       case 'hear-again': {
@@ -851,12 +858,9 @@ export function useVoiceConversation(
     // In the middle of a take: what was said is not dropped. One already being heard goes on to its words.
     if (s?.phase === 'listening') leaveTake(micRef.current, s.heard || takeHoldsSound() || bySoundRef.current === s.take, toKeyboard ? 'box' : 'elsewhere', s.heard);
     // (Only a conversation that was open ends a take here: the keeper is the page's one, and another panel's take may be going on.)
-    else if (s) {
-      // (A standby recording that is heard aside lets go of what was kept of it so far itself, once it is kept whole.)
-      const aside = !!micRef.current?.standingBy && standbySoundRef.current.sound;
-      leaveStandby(micRef.current, toKeyboard ? 'box' : 'elsewhere');
-      if (!aside) unheardTakes.endSoFar();
-    }
+    // (A recording that stands by lets go of what was kept of it so far itself: once it is kept whole, when it is heard aside.)
+    else if (micRef.current?.standingBy) leaveStandby(micRef.current, toKeyboard ? 'box' : 'elsewhere');
+    else if (s) unheardTakes.endSoFar();
     boxGenRef.current = toKeyboard ? genRef.current : 0;
     genRef.current++;
     bySoundRef.current = 0;
@@ -1115,7 +1119,7 @@ export function useVoiceConversation(
             // The same take number goes on with a new recording: the sound that opened the old one is not in it.
             if (bySoundRef.current === s.take) bySoundRef.current = 0;
             takeSoundRef.current.begin();
-            soFarRef.current = { ms: 0, nextAt: 0 };
+            soFarRef.current = noneSoFar();
             mic.startTake();
             activityRef.current.reset(LISTEN_OPTIONS);
             listenSinceRef.current = now;
@@ -1141,11 +1145,12 @@ export function useVoiceConversation(
           // said yet) the recording waits out a short quiet, so a sentence is not split where the engine was done.
           // (What is said in that quiet counts for it; a room that is never quiet does not hold it for the whole wait.)
           if (s.phase === 'waiting') standbySoundRef.current.push(rms);
-          keepStandbySoFar(mic, now);
           if (activityRef.current.rising) standbyQuietRef.current = null;
           else if (now - standbySinceRef.current > STANDBY_AT_MOST_MS) leaveStandby(mic);
           else if (s.phase === 'waiting' && now - (standbyQuietRef.current ??= now) < STANDBY_QUIET_MS) { /* still within the quiet */ }
           else leaveStandby(mic);
+          // (Only one that still stands by after that.)
+          keepStandbySoFar(mic, now);
         }
         // The waiting cue gives way to what may be someone: an echo of its own then ends before it counts as speech.
         if (s.phase === 'waiting' && activityRef.current.rising) speakerRef.current?.hushCue();
