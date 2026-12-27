@@ -281,7 +281,7 @@ describe('another team asks the decision he answered', () => {
     const tid = await openCard(w, 'Pump, my own notes')
     const r = await toNeeds(w, tid)
     expect(r.status, r.text).toBe(200)
-    expect(r.text).not.toContain('he chose')
+    expect(r.text).not.toMatch(/he (?:chose|wrote) /)
     expect(r.text).not.toContain('Greenhouse pump restart')
   })
 
@@ -336,7 +336,7 @@ describe('another team asks the decision he answered', () => {
     expect((await readThreads(own.id)).threads.find((t) => t.id === card.id)?.messages.at(-1)).toMatchObject({ text: 'Which hive do you mean?', answers: { ask_id: askId } })
     const r = await report(await taskWithSession('Honey shed', 'Clover', await teamOf('Clover')), ask, ['Keep them one more season', 'Replace them this month'])
     expect(r.status, r.text).toBe(200)
-    expect(r.text).not.toContain('he chose')
+    expect(r.text).not.toMatch(/he (?:chose|wrote) /)
   })
 
   it('the card asks a reworded question after his answer: his choice is not put beside words he never saw', async () => {
@@ -360,11 +360,12 @@ describe('another team asks the decision he answered', () => {
     // (org/his-answers.ts). The new words wait on him there: said as asked, never as answered.
     const old = await report(await taskWithSession('Lily pads', 'Lilies', await teamOf('Lilies')), first, ['Patch it this week', 'Drain the pond first'])
     expect(old.status, old.text).toBe(409)
-    expect(old.text).toContain(`asked \\"${first}\\", he chose \\"Patch it this week\\"`)
+    // That card listed no choices, so these are words he wrote, not a choice he took.
+    expect(old.text).toContain(`asked \\"${first}\\", he wrote \\"Patch it this week\\"`)
     const now = await report(await taskWithSession('Water lilies', 'Lotus', await teamOf('Lotus')), reworded, ['Keep patching the old one', 'Buy a new liner now'])
     expect(now.status, now.text).toBe(409)
     expect(now.text).toContain('The user is already asked this on the card \\"Pond liner\\"')
-    expect(now.text).not.toContain('he chose')
+    expect(now.text).not.toMatch(/he (?:chose|wrote) /)
   })
 
   it('the lookup misses its deadline: nothing is found and the ask goes as today', async () => {
@@ -385,7 +386,7 @@ describe('another team asks the decision he answered', () => {
     expect(first.text).toContain('The user is already asked this on the card \\"Compost heap turning\\" (th-feed0007) of Compost heap')
     expect(first.text).toContain('Ask that task for it (task_send: it owes you a reply once he answers) and wait on that.')
     expect(first.text).toContain('send it again with same_ask_reason')
-    expect(first.text).not.toContain('he chose')
+    expect(first.text).not.toMatch(/he (?:chose|wrote) /)
     expect(first.text).not.toContain('it goes through')
     // Nothing is chosen yet: the same write again would put a second card before him, so it is refused again.
     expect((await report(w, ask, picks)).status).toBe(409)
@@ -462,7 +463,7 @@ describe('another team asks the decision he answered', () => {
     const tid = await openCard(w, 'Pump for the south greenhouse')
     const r = await toNeeds(w, tid)
     expect(r.status, r.text).toBe(200)
-    expect(r.text).not.toContain('he chose')
+    expect(r.text).not.toMatch(/he (?:chose|wrote) /)
     expect(r.text).not.toContain('Greenhouse pump restart')
     const trays = await taskWithSession('Trays two', 'Herbs', herbLead)
     const rep = await report(trays, ALIKE, PUMP_PICKS)

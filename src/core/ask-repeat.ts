@@ -285,6 +285,9 @@ const placeOf = (a: HisAnswer, title: string): TreeAsk => ({
   taskId: a.node, title, ask: a.ask, relation: 'elsewhere', ...(a.threadId ? { where: 'thread' as const, threadId: a.threadId, threadTitle: a.title } : { where: 'status' as const }),
 });
 
+/** His words in the line: a choice with a condition under it stays whole (2026-12-27: 80 characters cut the condition off). */
+const HIS_WORDS_MAX = 300;
+
 /** The line that says where he answered, what he chose, and what to do. `inTree`: a card its status may point at. `told` false: its reader may not be told the words, so it names the place by ids and the call that reads it. Pure. */
 export function repeatLine(r: Repeat & { inTree?: true }, nodeTitle: string, told = true): string {
   const a = r.answer;
@@ -301,8 +304,13 @@ export function repeatLine(r: Repeat & { inTree?: true }, nodeTitle: string, tol
       + `${sure ? '' : `Read it first (${a.threadId ? 'thread' : 'task'}_get). `}If yours is that decision, do not ask it again: his answer there is yours too. Ask that task for it (task_send: it owes you a reply once he answers) and wait on that. `
       + 'If yours is another decision, ask it and say how it differs.';
   }
-  return `The user ${sure ? 'already answered this' : 'answered what looks like this decision'} ${byIds || `on the card "${clip(a.title, 60)}" of ${clip(nodeTitle, 40)} (${a.node})`} at ${a.at.slice(5, 16).replace('T', ' ')} UTC${told ? `: asked "${clip(a.ask, LINE_ASK_MAX)}", he chose "${clip(hisChoice(a), 80)}"` : ` (${readsPlace(placeOf(a, ''))} reads it)`}. `
-    + `${sure ? '' : 'Read that card first (thread_get). '}If yours is that decision, do not ask it again: act on his choice, only for what that card asked. `
+  // Words of his own that pick no choice are told as what he wrote, never as a choice (2026-12-27: "wait, let me think" read as
+  // `he chose`), and whole enough to keep a condition he put under a choice.
+  const typed = a.pick === undefined;
+  return `The user ${sure ? 'already answered this' : 'answered what looks like this decision'} ${byIds || `on the card "${clip(a.title, 60)}" of ${clip(nodeTitle, 40)} (${a.node})`} at ${a.at.slice(5, 16).replace('T', ' ')} UTC${told ? `: asked "${clip(a.ask, LINE_ASK_MAX)}", ${typed ? 'he wrote' : 'he chose'} "${clip(hisChoice(a), HIS_WORDS_MAX)}"` : ` (${readsPlace(placeOf(a, ''))} reads it)`}. `
+    + `${sure ? '' : 'Read that card first (thread_get). '}${typed && told
+      ? 'If that decides yours, do not ask it again: act on it, only for what that card asked; if it decides nothing (he asked to wait, or asked back), ask it. '
+      : 'If yours is that decision, do not ask it again: act on his choice, only for what that card asked. '}`
     + 'If yours is another step, a later occurrence of it, or one needing his own yes (outward, in his name, spending, credentials, permissions, deleting data, no undo), ask it and say how it differs.';
 }
 

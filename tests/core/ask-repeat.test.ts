@@ -255,7 +255,7 @@ describe('a decision waiting on him now in another team', () => {
     const line = repeatLine({ level: 'words', answer: answer({ open: true, chose: '', decision: 'open', certain: false, node: '5f0c2a8e-1111-4222-8333-444455556666' }) }, 'Vegetable garden lead')
     expect(line).toContain('The user is already asked this on the card "Tomato beds watering" (th-a1b2c3) of Vegetable garden lead (5f0c2a8e-1111-4222-8333-444455556666), since')
     expect(line).toContain(`: "${ASK}". If yours is that decision, do not ask it again: his answer there is yours too. Ask that task for it (task_send: it owes you a reply once he answers) and wait on that.`)
-    expect(line).not.toContain('he chose')
+    expect(line).not.toMatch(/he (?:chose|wrote) /)
     expect(Buffer.byteLength(line)).toBeLessThanOrEqual(640)
     const status = repeatLine({ level: 'meaning', answer: answer({ open: true, chose: '', decision: 'open', certain: false, threadId: '', node: 'task-w' }) }, 'Watering')
     expect(status).toContain('The user is already asked what looks like this decision on the Needs you of Watering (task-w), since')
@@ -326,17 +326,35 @@ describe('the privacy rule, on the lookup\'s inputs', () => {
 })
 
 describe('the line', () => {
+  const answerOf = answer
   it('names his choice alone: the option, or what he typed without the frame a card sends it in (2026-12-27)', () => {
     const framed = (choice: string) => `Answer to "${ASK}": ${choice}`
-    for (const [a, choice] of [[answer({ chose: framed('Leave them'), pick: 'Leave them' }), 'Leave them'], [answer({ chose: framed('Only the south row') }), 'Only the south row']] as const) {
+    for (const [a, said] of [[answer({ chose: framed('Leave them'), pick: 'Leave them' }), 'he chose "Leave them"'], [answer({ chose: framed('Only the south row') }), 'he wrote "Only the south row"']] as const) {
       const line = repeatLine({ level: 'words', answer: a }, 'Vegetable garden lead')
-      expect(line).toContain(`he chose "${choice}"`)
+      expect(line).toContain(said)
       expect(line).not.toContain('Answer to')
       console.info(`REFUSAL ${Buffer.byteLength(line)} bytes: ${line}`)
     }
   })
 
+  // 2026-12-27: "wait, let me think about it first", typed under a question, was told as `he chose`; and a condition under a
+  // choice was cut off at 80 characters.
+  it('words of his that pick no choice are what he wrote, with what to do when they decide nothing; a long condition stays whole', () => {
+    const line = repeatLine({ level: 'words', answer: answer({ chose: 'wait, let me think about it first' }) }, 'Vegetable garden lead')
+    expect(line).toContain('he wrote "wait, let me think about it first"')
+    expect(line).not.toContain('he chose')
+    expect(line).not.toContain('act on his choice')
+    expect(line).toContain('if it decides nothing (he asked to wait, or asked back), ask it.')
+    console.info(`REFUSAL typed ${Buffer.byteLength(line)} bytes: ${line}`)
+    const condition = `Wait for the rain\nbut only if the forecast still says rain at six, and ${'water the two beds by the wall by hand '.repeat(3)}first`
+    const whole = repeatLine({ level: 'words', answer: answer({ chose: condition, pick: 'Wait for the rain' }) }, 'Vegetable garden lead')
+    expect(whole).toContain('by hand first"')
+    // Told by ids alone, nothing of his words is said, so nothing is said about acting on them.
+    expect(repeatLine({ level: 'words', answer: answer({ chose: 'wait' }) }, 'Vegetable garden lead', false)).toContain('act on his choice')
+  })
+
   it('names the card, its node, when, and his choice; one line, bytes bounded (English)', () => {
+    const answer = (over: Partial<HisAnswer> = {}): HisAnswer => answerOf({ pick: 'Wait for the rain', ...over })
     const line = repeatLine({ level: 'words', answer: answer({ node: '5f0c2a8e-1111-4222-8333-444455556666' }) }, 'Vegetable garden lead')
     expect(line).toContain('"Tomato beds watering" of Vegetable garden lead (5f0c2a8e-1111-4222-8333-444455556666)')
     expect(line).toContain(`at ${ago(20).slice(5, 16).replace('T', ' ')} UTC: asked "${ASK}", he chose "Wait for the rain"`)

@@ -437,7 +437,7 @@ describe('a decision he answered can still be asked', () => {
     await vi.waitFor(async () => expect((await stored(w, id)).messages.at(-1)?.delivery?.withdrawn).toBe(true), { timeout: 15_000, interval: 100 })
     const other = await node('Wall')
     const r = await cardAsks(other, await plainCard(other, 'South wall'), D)
-    expect(r.text).not.toContain('he chose')
+    expect(r.text).not.toMatch(/he (?:chose|wrote) /)
     went(await cardAsks(w, id, D))
   })
 
@@ -479,7 +479,7 @@ describe('a decision he answered, asked again all the same, waits on him', () =>
     expect(r.status, r.text).toBe(409)
     expect(r.text).toContain('The user is already asked this on the card')
     expect(r.text).toContain(again)
-    expect(r.text).not.toContain('he chose')
+    expect(r.text).not.toMatch(/he (?:chose|wrote) /)
     // A card is written beside one that still waits on him (2026-12-26).
     const upper = await node('Upper beds')
     went(await cardAsks(upper, await plainCard(upper, 'Water for the beds'), D))
