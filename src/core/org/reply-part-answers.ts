@@ -228,7 +228,7 @@ function sayingStanding(file: ThreadsFile, cards: readonly CardTag[], standing: 
 function onStanding(replies: Map<string, CardReply>, cards: readonly CardTag[], standing: ReadonlySet<string> | undefined): void {
   for (const id of standing ?? []) {
     const r = replies.get(id), line = r?.ask ? cards.find((c) => c.thread === id && c.state === 'needs') : undefined;
-    if (r && line) replies.set(id, { ...r, standing: replyPartText(line.part) });
+    if (r && line) replies.set(id, { ...r, standing: replyPartText(line.part), ...(line.ask ? { lineAsk: line.ask } : {}) });
   }
 }
 

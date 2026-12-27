@@ -591,8 +591,9 @@ function sameWords(a: string, b: string): boolean {
  * noteCardReply): `text`, under the messages `under` when their answers are filed now (none: where it stands). `ask`: the
  * line put a decision to him. `standing`: the line asked the decision that stood on the card already (reply-card-decision.ts
  * asksStanding: a thread_update of the turn put it), and its words, whole, went into that one: the line filed no reply, that decision is its reply.
+ * `lineAsk`: the question that line names.
  */
-export interface CardReply { ask: boolean; text: string; under: string[]; standing?: string }
+export interface CardReply { ask: boolean; text: string; under: string[]; standing?: string; lineAsk?: string }
 /**
  * The session whose turn ends, and which replies its card lines filed: one filed since `began` (the turn's end), a decision
  * since `since` (when a held reply's was stored, else `began`). `replies`: by thread, what that reply holds now.
@@ -626,7 +627,7 @@ function placeCardReply(e: Edit, asked: AskedBy, written: readonly Msg[], place:
   for (const key of e.keys()) (e.head(key)?.replies() ?? []).forEach((r) => { if (its(r) && (!was || r.filedAt > was.r.filedAt || (r.filedAt === was.r.filedAt && r.at >= was.r.at))) was = { key, r }; });
   if (!was) return;
   const text = standing === undefined ? mine.text : joinedAsk(was.r.text, standing, mine.text, e.t.ask);
-  if (standing !== undefined) dropEarly(e, asked, text);
+  if (standing !== undefined) dropEarly(e, asked, { text, ask: e.t.ask }, mine.lineAsk);
   const from = e.head(was.key)!;
   const on = written.filter((m) => mine.under.includes(m.id));
   const last = on.at(-1);
@@ -651,10 +652,13 @@ function placeCardReply(e: Edit, asked: AskedBy, written: readonly Msg[], place:
 
 /**
  * The line's decision was stored early, while its turn went on, and that turn's thread_update asked it anew: the first
- * asking, all of whose words stand in the one that waits (`text`), is that one, never a replaced question beside it.
+ * asking, all of whose words stand in the one that waits (`now`), is that one, never a replaced question beside it. It is known by
+ * its question too: the one that waits, or the one the line itself names (`lineAsk`). Another question over the same words was
+ * replaced by this one, and stays on the card as such.
  */
-function dropEarly(e: Edit, asked: AskedBy, text: string): void {
-  const goes = (x: ThreadReply): boolean => x.kind === 'ask' && x.acted?.how === 'legacy' && !!x.sid && x.sid === asked.sid && x.filedAt >= asked.since && x.filedAt < asked.began && standsIn(x.text, text);
+function dropEarly(e: Edit, asked: AskedBy, now: { text: string; ask?: string }, lineAsk: string | undefined): void {
+  const its = (x: ThreadReply): boolean => !x.ask || norm(x.ask) === norm(lineAsk ?? '') || sameQuestion(x, now);
+  const goes = (x: ThreadReply): boolean => x.kind === 'ask' && x.acted?.how === 'legacy' && !!x.sid && x.sid === asked.sid && x.filedAt >= asked.since && x.filedAt < asked.began && standsIn(x.text, now.text) && its(x);
   for (const key of e.keys()) {
     const head = e.head(key)!, replies = head.replies();
     if (replies.some(goes)) head.set({ replies: replies.filter((x) => !goes(x)) });

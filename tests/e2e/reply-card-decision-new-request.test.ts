@@ -136,6 +136,24 @@ describe.each([['the JSON files', false], ['the database', true]] as const)('the
     expect(await waits(id)).toEqual([])
   }, 90_000)
 
+  it('a question a held reply stored early, replaced by another one with the same choices and the same sentence: both stay', async () => {
+    const x = about('coop', onDb), first = `How is the ${x}?`, next = `What should the new ${x} be made of?`, early = `Which wood for the floor of the ${x}?`
+    const id = await standing(first)
+    const rows = await starts(next)
+    const reply = `${opens(id)}\n\n${CLOSING}\n\n${needs(id).replace(' needs=', ` ask="${early}" needs=`)}\n<walnut-card thread="${id}" state="maybe"/>`
+    await streamMessage(reply, rows)
+    expect((await stopHook(reply)).decision).toBe('block')
+    await vi.waitFor(async () => expect((await card(id)).ask).toBe(early), { timeout: 10_000, interval: 50 })
+    await asks(id)
+    const last = closes(id)
+    await streamMessage(last)
+    await questionAfter(await resultEnds(rows, last))
+    const said = (await card(id)).messages.flatMap((m) => (m as { replies?: Array<{ kind: string; ask?: string; text: string; acted?: { how: string } }> }).replies ?? []).filter((r) => r.kind === 'ask')
+    expect(said.map((r) => [r.ask, r.acted?.how ?? null])).toEqual(expect.arrayContaining([[early, 'legacy'], [`Which wood for the ${x}?`, null]]))
+    expect(said).toHaveLength(2)
+    expect(await waits(id)).toEqual([])
+  }, 90_000)
+
   it('a card opened by this very message: once', async () => {
     const x = about('bench', onDb), his = `Which wood for the ${x}?`
     const rows = await starts(his)
