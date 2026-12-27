@@ -148,10 +148,18 @@ describe.each([['files', false, true], ['the database', true, true], ['the datab
     expect(asks(await here(c.id))).toEqual([[ASK, 'choice', 'Oak'], [ASK, 'choice', 'Larch']])
   })
 
-  it.each(['not "the cheap one": Oak', 'Oak\nis the one I do not want', 'Oak, but later', 'Oak?'])('words around an option are words: %j', async (words) => {
+  it.each(['not "the cheap one": Oak', 'Not oak\nLarch is dear', 'Oak, but later', 'Oak?'])('words around an option are words: %j', async (words) => {
     await report(); const [c] = await asking()
     for (const older of [false, true]) await onPage(c, words, { quotes: true, older })
     expect(asks(await here(c.id)).filter((a: Any) => a[2])).toEqual([])
+  })
+
+  // 2026-12-27: typed in the question's field and kept as words, the choice was asked again on every other card. His words stay with it, so one who reads it reads both.
+  it.each([['Oak\nonly on the front half', false], ['Oak\nonly on the front half', true], ['Oak\n\nonly on the front half', false]])('an option on a line of its own, his condition under it, is his choice: %j (an older page: %s)', async (words, older) => {
+    await report(); const [c] = await asking(); await onPage(c, words, { quotes: true, older })
+    const t = await here(c.id)
+    expect(asks(t)).toEqual([[ASK, 'choice', 'Oak']])
+    expect(t.messages.at(-1).text).toContain('only on the front half')
   })
 
   it('a page that says neither the question nor quotes it, as the phone does, is read as it was: no question is filed for it', async () => {

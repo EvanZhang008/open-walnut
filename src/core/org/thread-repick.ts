@@ -22,7 +22,7 @@ export interface Repick { was: string; options: string[]; askId?: string }
 /** A decision he made, as its options are drawn, each with its detail: the one he picked, by its label, and where another goes while it can still be his (repickAt). */
 export interface Chose { options: AskChoice[]; pick?: string; change?: { re: string; replies: string[] } }
 
-type Said = { id: string; at: string; text?: string; images?: string[]; via?: string; answers?: { ask_id: string }; took?: { askId?: string }; onQuestion?: OnQuestion; repick?: Repick; beside?: true; delivery?: { withdrawn?: true; by?: string }; answer?: { at: string }; replies?: ThreadReply[] };
+type Said = { id: string; at: string; text?: string; quoted?: true; images?: string[]; via?: string; answers?: { ask_id: string }; took?: { askId?: string }; onQuestion?: OnQuestion; repick?: Repick; beside?: true; delivery?: { withdrawn?: true; by?: string }; answer?: { at: string }; replies?: ThreadReply[] };
 export interface RepickThread { messages: readonly Said[]; opener?: { replies?: ThreadReply[] }; state?: string; askId?: string; closed?: unknown; replyAt?: string; reply_by?: string; by?: string; updatedAt?: string }
 
 /** `repick` as read from disk; undefined when it is no such record. Pure. */
@@ -40,22 +40,24 @@ const flat = (s: string | undefined): string => (s ?? '').replace(/\s+/g, ' ').t
  */
 export const waysRead = (text: string, ask?: string | null): string[] => [text, ...cardAnswerReadings(text).filter((r) => ask === undefined || (!!ask && flat(r.ask) === flat(ask))).map((r) => r.words)];
 
-/** The option of `labels` that `words` are, whole, alone or with a paragraph of his under it, as the page writes an option and his words (web option-words.ts). Pure. */
+/** The option of `labels` that `words` are, whole, alone or on a line of its own over words of his: as the page writes an option and his words (web option-words.ts), and as he types it ("The grey gravel", then "only on the front half"). Pure. */
 export function optionWithin(words: string, labels: readonly string[]): string | undefined {
-  const options = labels.map((label) => ({ value: label, label })), t = words.trim(), i = t.indexOf('\n\n');
+  const options = labels.map((label) => ({ value: label, label })), t = words.trim(), i = t.indexOf('\n');
   return optionNamedBy(t, options) ?? (i > 0 ? optionNamedBy(t.slice(0, i), options) : undefined);
 }
 
 /** What a message of his says of the option he picked. */
-type Pressed = Pick<Said, 'text' | 'onQuestion' | 'beside'>;
+type Pressed = Pick<Said, 'text' | 'onQuestion' | 'beside' | 'quoted'>;
 /**
  * The option of `labels` his message `m` picked on the question `ask`. THE one reader of a pick, whichever door it came through:
- * what the page said he pressed, or the agent quoted of his chat words (OnQuestion.pick), whatever words went with it; a send
- * that named its question and no option picked none, nor do chat words kept beside it (asked-answer.ts); else, from before that and from a door that says neither, his words when they are the option (optionWithin). Pure.
+ * what the page said he pressed, or the agent quoted of his chat words (OnQuestion.pick), whatever words went with it; none for
+ * chat words quoted that are no option, or kept beside it (asked-answer.ts); else, pressed or typed in the question's own field,
+ * his words when they are the option, alone or on a line of its own over a condition of his (optionWithin; 2026-12-27: he typed
+ * "Pear", a line under it, and it was kept as words, so the same question asked on elsewhere). Pure.
  */
 export function optionOf(m: Pressed | undefined, labels: readonly string[], ask: string | undefined): string | undefined {
   if (!m || m.beside) return undefined;
-  if (m.onQuestion?.named) return m.onQuestion.pick === undefined ? undefined : optionWithin(m.onQuestion.pick, labels);
+  if (m.onQuestion?.named && (m.onQuestion.pick !== undefined || m.quoted)) return m.onQuestion.pick === undefined ? undefined : optionWithin(m.onQuestion.pick, labels);
   return waysRead(m.text ?? '', ask ?? null).map((w) => optionWithin(w, labels)).find((l) => l !== undefined);
 }
 /** His message is one of `labels` and nothing more. Pure. */

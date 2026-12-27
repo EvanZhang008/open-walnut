@@ -151,8 +151,9 @@ describe('what counts as his pick, and as the node having written', () => {
   it('his newest one that went, with words of his under it too', () => {
     expect(pickOf(ask(), [his('Patch it', 25), his('Leave it\n\nit is dry anyway', 20)])?.label).toBe('Leave it')
     expect(pickOf(ask(), [his('Patch it', 25), his('Leave it', 20, { delivery: { withdrawn: true } })])?.label).toBe('Patch it')
-    // What follows on the next line is a sentence of his, not the option and a word with it (2026-12-27).
-    expect(pickOf(ask(), [his('Leave it\nis what I do not want', 20)])).toBeUndefined()
+    // The option on a line of its own, typed with a condition under it: the next line may be anything, and stands with the pick (2026-12-27: kept as words, he was asked again).
+    expect(pickOf(ask(), [his('Leave it\nonly this winter', 20)])?.label).toBe('Leave it')
+    expect(pickOf(ask(), [his('Leave it, only this winter', 20)])).toBeUndefined()
     expect(pickOf(ask(), [his('what about the gutter?', 20)])).toBeUndefined()
   })
   it('the picks before the last one are no messages of the card; words he sent with one stay', () => {

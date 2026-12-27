@@ -527,8 +527,8 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
     expect([page.open.filter(Boolean), behind(t)], 'the words he decided on stand with his answer alone').toEqual([['Noted.'], []])
     await quiet()
   })
-  it('a choice he picks on the page with words of his under it is that choice', async () => {
-    await START['his own thread']!(); await onPage(T, 'Oak\n\nbut only after the frost'); await derive()
+  it.each(['Oak\n\nbut only after the frost', 'Oak\nbut only after the frost'])('a choice he picks or types on the page with words of his under it is that choice: %j', async (said) => {
+    await START['his own thread']!(); await onPage(T, said); await derive()
     expect(decided(await last())).toEqual([[ASK, FIRST, 'choice', 'Oak']])
   })
   it.each([true, false])('words of his own on the page stay words: no pick, a message that waits for a reply, and the question kept with them, its explanation once (his words end a question: %s)', async (ends) => {
