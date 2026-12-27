@@ -8,14 +8,10 @@
  * them, `why`: the reason in a few plain words, and `unread`: the ids of his messages whose answers
  * he has not acknowledged, at most five, with `unreadTotal` when there are more (thread-group-why.ts,
  * read from the same rules, nothing stored).
- *
- * `entered` (threads_feed_stable only, thread-entry-read.ts): the group a read draws the thread in and
- * when it entered it, with the same inputs as `group` (entryInputsFor below).
  */
 import { atWork, backingNode, workingTaskIds, type WorkingTasks } from './thread-at-work.js';
 import { atWorkSwitchOn } from './thread-at-work-switch.js';
 import { threadGroupWhy, type GroupedThread, type ThreadGroup } from './thread-groups.js';
-import type { EntryInputs } from './thread-entered.js';
 import { threadWhy } from './thread-group-why.js';
 import { taskByIdIn } from '../task-tree-index.js';
 
@@ -45,12 +41,13 @@ export async function threadGroupFields(node: { id: string; org_role?: string },
   };
 }
 
+/** What a read draws a group by beyond the threads themselves: the tasks he reads as Working, and the node that backs its own threads. */
+export interface EntryInputs { working?: WorkingTasks; backing?: string }
+
 /**
- * The inputs a read of node `taskId`'s groups takes beyond its threads (thread-entered.ts
- * EntryInputs): the tasks he reads as Working (with threads_working_by_task on, as `group` above)
- * and the node that backs its own threads. The store stamps each write with the same ones, so a
- * write and a read agree on every thread's group. One task snapshot; never throws ({} on a failure:
- * the read settles what the write could not see).
+ * The inputs a read of node `taskId`'s groups takes beyond its threads: the tasks he reads as Working
+ * (with threads_working_by_task on, as `group` above) and the node that backs its own threads. One
+ * task snapshot; never throws ({} on a failure).
  */
 export async function entryInputsFor(taskId: string): Promise<EntryInputs> {
   try {

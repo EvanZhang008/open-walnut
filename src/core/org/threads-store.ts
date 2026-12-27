@@ -13,9 +13,6 @@ import { markThreadsReadOnly, setKeptFreeze } from './thread-kept.js';
 import type { AnswerSkip, TurnOwn } from './thread-answer-write.js';
 import { readBefore } from './reply-turn-read.js';
 import { withOneBody } from './thread-one-body.js';
-import { stampEntered, type EntryInputs } from './thread-entered.js';
-import { entryInputsFor } from './thread-group-fields.js';
-import { feedStableNow } from './thread-feed-switch.js';
 import { oneCardOn } from './one-card.js';
 import { filingsSettled } from './thread-filings.js';
 import { answeredEmpty, nothingToReadText } from './thread-answered-readable.js';
@@ -338,10 +335,6 @@ async function mutateThreads<R>(taskId: string, mutate: (cur: ThreadsFile) => { 
   forgetPointerThreads(taskId);
   let out: R | undefined;
   let entered: OrgThread[] = [];
-  // threads_feed_stable: the read's group inputs, so the stamp and every read agree (thread-entered.ts).
-  // Read once before the write's step: the step may run again, with the same inputs.
-  const feed = feedStableNow();
-  const entryInputs = feed ? await entryInputsFor(taskId) : {};
   // What an opening write says to him is stored once, whichever way opened it (thread-one-body.ts).
   if (!opts.move) {
     const opens = mutate;
@@ -439,11 +432,7 @@ async function mutateThreads<R>(taskId: string, mutate: (cur: ThreadsFile) => { 
     // and a card its own session puts before him has one (card-decision.ts).
     const file = giveOwnCardsDecisions(cur, keepThreadDecisions(cur, res.file));
     // A decision waiting on him gets its id, so a reply names the ask it answers (thread-popup.ts).
-    // Each thread this write moved to another group says since when (thread-entered.ts: his lists' order).
-    // Off: no stamp (the write costs what it did before the experiment); a stamp left from a time it
-    // was on is read against the group then (thread-entered.ts entryAt: a move with no write).
-    const asked = threadsPopUpNow() ? stampAskIds(cur, file) : file;
-    return back(feed ? enteredStamped(cur, asked, entryInputs) : asked);
+    return back(threadsPopUpNow() ? stampAskIds(cur, file) : file);
   };
   const file = threadsFile(taskId);
   let fileWritten = false;
@@ -510,16 +499,6 @@ async function mutateThreads<R>(taskId: string, mutate: (cur: ThreadsFile) => { 
 const readableNotices = new Set<Promise<void>>();
 /** Test seam (thread-readable-write.ts _readableSettledForTesting): every filed line has reached its wait. */
 export const _readableNoticesSettledForTesting = (): Promise<void> => inFlightSettled(readableNotices);
-
-/** stampEntered, never failing the write it rides on: on a throw the file goes as it is, its order read as before. */
-function enteredStamped(cur: ThreadsFile, file: ThreadsFile, inputs: EntryInputs): ThreadsFile {
-  try {
-    return stampEntered(cur, file, Date.now(), inputs);
-  } catch (err) {
-    log.task.warn('thread entry times not stamped', { taskId: file.taskId, error: err instanceof Error ? err.message : String(err) });
-    return file;
-  }
-}
 
 /** What a write of Walnut's own changed: one thread, or a sweep over several (thread-ended.ts). */
 type WrittenFor = { kind: 'opened' | 'updated' | 'merged' | typeof THREADS_MARKED; threadId: string } | { kind: 'swept' };

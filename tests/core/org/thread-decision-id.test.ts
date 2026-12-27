@@ -60,8 +60,8 @@ for (const [name, onDb] of [['JSON files', false], ['threads_sqlite', true]] as 
       const older = [thread('th-c0b1d001', { state: 'needs', ask: ASK }), thread('th-c0b1d002', { state: 'needs', ask: 'Lid or no lid for the bin?', askId: 'ak-0123456789' })]
       await put(`${node}-old`, older)
       const back = (await store.readThreads(`${node}-old`)).threads
-      // Every write stamps when each thread entered its group (thread-entered.ts) and numbers it; the rest reads as written.
-      expect(back.map(({ entered: _entered, ...t }) => unnumbered(t))).toEqual(older)
+      // Every write numbers a thread; the rest reads as written.
+      expect(back.map((t) => unnumbered(t))).toEqual(older)
       expect(threadDecisionsOf({ threads_on: true }, back).map((d) => [d.thread, d.id])).toEqual([['th-c0b1d001', undefined], ['th-c0b1d002', undefined]])
       // Word for word it is the same decision (2026-12-15, H2a); reworded, its words find nothing (only an id a card holds for certain does).
       expect(needsThreadOf(back, { id: D, ask: ASK })?.id).toBe('th-c0b1d001')

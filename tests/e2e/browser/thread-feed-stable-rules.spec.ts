@@ -63,7 +63,7 @@ const FLAGS = ['threads_card_boxes', 'threads_reply_is_card', 'threads_card_full
   'org_leaders', 'quiet_rail', 'topics', 'threads_feed_stable',
   // Where he clears greyed things himself, a move's line goes by no clock (OrgThreadsByState MoveNote `kept`).
   'threads_ack_clear']
-// threads_feed_stable on the server too: it stamps when each thread entered its group and serves it (core/org/thread-entry-read.ts).
+// threads_feed_stable on the server too, as he has it.
 const SERVER_FLAGS = ['threads_layers', 'task_threads', 'letters_as_threads', 'reply_thread_line', 'org_leaders', 'threads_modes', 'threads_one_matter', 'threads_feed_stable']
 const TOLERANCE = 2
 let releaseServer: RestoreServerFlags | null = null

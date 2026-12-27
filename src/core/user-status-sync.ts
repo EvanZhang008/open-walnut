@@ -2151,7 +2151,7 @@ async function experimentSwitched(): Promise<boolean> {
   if (!isFallbackConfig(config)) (await import('./sessions/standing-asks.js')).noteStandingSwitches(experimentalEnabled(flags, 'asks_once_across_org') && experimentalEnabled(flags, 'asks_standing_tell'));
   // A thread whose task is working is drawn in Working (org/thread-at-work.ts): read by the thread-states route.
   (await import('./org/thread-at-work-switch.js')).setAtWorkSwitch(experimentalEnabled(flags, 'threads_working_by_task'));
-  // Threads lists that keep still (org/thread-entered.ts): read by the store's stamp on every write.
+  // Threads lists that keep still: each line of a task says since when it stands (task-lines.ts withLineSince).
   (await import('./org/thread-feed-switch.js')).setFeedStableSwitch(experimentalEnabled(flags, 'threads_feed_stable'));
   // Each thread's five-status on every threads answer (org/thread-status5-served.ts): read by the threads routes' answer shaper.
   (await import('./org/conversation-status-switch.js')).setConversationStatus(experimentalEnabled(flags, 'threads_conversation_status'));

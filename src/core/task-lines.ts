@@ -47,8 +47,7 @@ export interface TaskLine {
   /** The Action needed item it is (kind ask): answered and snoozed there. */
   item?: string;
   /**
-   * When the line came in its state (threads_feed_stable: its line thread's place in a list,
-   * org/line-threads.ts): carried from the status before while the line keeps its id and state,
+   * When the line came in its state (threads_feed_stable): carried from the status before while the line keeps its id and state,
    * else the ask's own time, else the pass that first derived it (withLineSince). Stored with the
    * status, so every host reads the same time.
    */

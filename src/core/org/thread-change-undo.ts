@@ -79,7 +79,7 @@ function placed(file: ThreadsFile, t: OrgThread, k: TakenFrom, ids: readonly str
 }
 
 /** What a thread made by a split has while nothing was written on it but answers under its messages. */
-const BARE = new Set(['id', 'title', 'titled', 'state', 'messages', 'createdAt', 'updatedAt', 'by', 'splitOut', 'splitFrom', 'tookIn', 'was', 'wasBy', 'nextN', 'tno', 'branchOf', 'branchBefore', 'turnWrites', 'reactedAt', 'known', 'entered', 'enteredOn']);
+const BARE = new Set(['id', 'title', 'titled', 'state', 'messages', 'createdAt', 'updatedAt', 'by', 'splitOut', 'splitFrom', 'tookIn', 'was', 'wasBy', 'nextN', 'tno', 'branchOf', 'branchBefore', 'turnWrites', 'reactedAt', 'known']);
 const bare = (t: OrgThread): boolean => t.state !== 'needs' && Object.entries(t).every(([k, v]) => v === undefined || BARE.has(k));
 
 /** `file` with the thread `id`, split out of another, taken back: its words each in the place they have now, what was written on it since with the first of them. Pure; throws ThreadError. */

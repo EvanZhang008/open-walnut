@@ -150,7 +150,7 @@ describe('the list route and the one-thread route hand `went` to each wordless r
     // Started as soon as the rows are known, awaited where the rows are made.
     const list = src.indexOf('const wentP = wentRead(task.id, threads)')
     expect(list).toBeGreaterThan(src.indexOf('if (limit !== undefined) threads = threads.slice(0, limit)'))
-    expect(list).toBeLessThan(src.indexOf('const poppedRead = '))
+    expect(list).toBeLessThan(src.indexOf('const popped = '))
     expect(src).toContain('const went = await wentP')
     expect(src).toContain("...(went.has(t.id) ? { went: went.get(t.id) } : {}),")
     // The one-thread route the same: started before the first read it waits for, awaited after it.

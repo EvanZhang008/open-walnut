@@ -16,7 +16,6 @@ import { doneGroupShown, doneKind } from './thread-done-kind.js';
 import { atWork, backingNode, nodeWorks, withTasks, workingByTaskOn, type WorkingTasks } from './thread-at-work.js';
 import { questionOwed, threadStatus, type Status5Thread } from './thread-status5.js';
 import { statusReads } from './reads-nothing.js';
-import type { ThreadEntered } from './thread-entered.js';
 import { asksDecision, type AskingThread } from './undecided.js';
 import { waitingDecision } from './kept-served.js';
 
@@ -91,8 +90,8 @@ export function archivedNow(t: { closed?: { at?: string } }, now: number): boole
   return Number.isFinite(at) && now - at >= ARCHIVE_AFTER_MS;
 }
 
-/** A thread as the groups read it. `entered`: when it entered its group (thread-entered.ts). */
-export type GroupedThread = ViewThread & { state: string; closed?: { at?: string; why?: string; by?: string }; tasks?: readonly string[]; entered?: ThreadEntered };
+/** A thread as the groups read it. */
+export type GroupedThread = ViewThread & { state: string; closed?: { at?: string; why?: string; by?: string }; tasks?: readonly string[] };
 
 /**
  * A thread closed as finished or no longer valid, with its one line of why and no reaction of his, by
@@ -288,55 +287,10 @@ export function drawnGroups<T extends GroupedThread & { id: string; updatedAt: s
 }
 
 /**
- * The time a thread written before `entered` existed reads as having entered its group: one that
- * keeps today's order (newest change first) among such threads and comes before every stamped
- * entry, so they keep their places and every later entry goes after them. A pure function of the
- * thread (never its rank in a list), so the store's first stamp of it (stampEntered) writes the
- * very time each reader already ordered it by. Pure.
- */
-export function legacyEnteredAt(t: Parameters<typeof changedForHimAt>[0]): string {
-  const at = Date.parse(changedForHimAt(t));
-  const ms = Number.isFinite(at) ? Math.max(0, Math.min(LEGACY_LAST_MS, LEGACY_MIRROR_MS - at)) : 0;
-  return new Date(ms).toISOString();
-}
-/** 2000-01-01 + 2030-01-01: a change in the 2020s reads as a time in the 2000s, the newer the earlier. */
-const LEGACY_MIRROR_MS = Date.UTC(2000, 0, 1) + Date.UTC(2030, 0, 1);
-/** No legacy time reaches a real stamp (every one is from 2026 on). */
-const LEGACY_LAST_MS = Date.UTC(2020, 0, 1);
-
-/**
  * How long a thread his chat opened waits in Pending triage by its `forNow` mark before the web draws
  * it in its group anyway (a mark no turn end cleared): web thread-triage.ts and hidden-card-lines-model.ts.
  */
 export const TRIAGE_MAX_MS = 30 * 60_000;
-
-/**
- * Waiting in Pending triage by its mark, the clock aside (the web's thread-triage.ts awaitsTriage): a
- * thread his chat opened whose turn has not placed it yet. The write that places it (the mark
- * cleared, the agent's card or first answer since) is its entry into its group. Pure.
- */
-export function awaitsPlacing(t: { forNow?: string; closed?: unknown; state: string; replyAt?: string; messages?: ReadonlyArray<{ answer?: { at: string } }> }): boolean {
-  if (!t.forNow || t.closed || t.state === 'needs') return false;
-  if (t.replyAt && t.replyAt >= t.forNow) return false;
-  return !(t.messages ?? []).some((m) => m.answer && m.answer.at >= t.forNow!);
-}
-
-/** The key of a thread with no entry for its list, or one the page moved itself since the read: after every served entry. */
-const ENTERED_LAST = '\uffff';
-
-/**
- * `list` oldest entry first, by the entry the read served (`entered`, never worked out again here).
- * No list of his Threads is drawn in this order any more (2026-12-23, his words: "in list view
- * defualt from newst to oldest": every list is newest change first, orderedForHim); the entry is
- * still stamped and served. `groups`: the groups `list` is drawn as (one, or Done's two with the finished
- * kind in it); a thread whose served entry names another group moved since the read (the page saw it
- * first: a task's state, the clock) and goes last, as an entry does. null: a plain list, each thread
- * by its own entry. Ties (two entries in one millisecond) by thread id, on every client. Pure.
- */
-export function inEntryOrder<T extends { id: string; entered?: ThreadEntered }>(list: readonly T[], groups: readonly ThreadGroup[] | null): T[] {
-  const key = (t: T) => (t.entered && (!groups || groups.includes(t.entered.group)) ? t.entered.at : ENTERED_LAST);
-  return list.map((t) => ({ t, k: key(t) })).sort((a, b) => (a.k < b.k ? -1 : a.k > b.k ? 1 : a.t.id < b.t.id ? -1 : a.t.id > b.t.id ? 1 : 0)).map((x) => x.t);
-}
 
 /**
  * What a task's own threads say: the group and its newest thread (a Board card's chip reads it).

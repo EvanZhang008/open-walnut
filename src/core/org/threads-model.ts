@@ -600,6 +600,9 @@ function normalizeThread(t: unknown): OrgThread | null {
   if (next.recheck && !(typeof next.recheck === 'object' && isStr(next.recheck.since) && isStr(next.recheck.at))) delete next.recheck;
   // Written until 2026-12-26 for a reminder that is gone (thread-recheck.ts): never read, dropped at the thread's next write.
   delete (next as { unseenTold?: unknown }).unseenTold;
+  // Written until 2026-12-27, when it came into its group on each list: every list is newest change first, so nothing reads them.
+  delete (next as { entered?: unknown }).entered;
+  delete (next as { enteredOn?: unknown }).enteredOn;
   if (next.wipTold !== undefined && !(next.wipTold && typeof next.wipTold === 'object' && isStr(next.wipTold.on) && isStr(next.wipTold.at))) delete next.wipTold;
   for (const k of ['recheck', 'wipTold'] as const) if (next[k]?.named !== undefined && !Array.isArray(next[k].named)) { const { named: _n, ...mark } = next[k]; next[k] = mark as never; }
   liftLegacyWatch(next);

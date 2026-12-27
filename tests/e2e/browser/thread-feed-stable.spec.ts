@@ -54,7 +54,7 @@ const FLAGS = ['threads_card_boxes', 'threads_reply_is_card', 'threads_card_full
   // The page stays still by every rule of it: with the Clear all key no clock takes a "Moved to" line away under his eyes
   // (OrgThreadsByState.tsx MoveNote `kept`). Without it the line a step before left goes 6 s later, 38 px, in any cell.
   'threads_ack_clear', ...BUILD_FLAGS]
-// threads_feed_stable on the server too: it stamps when each thread entered its group and serves it (core/org/thread-entry-read.ts).
+// threads_feed_stable on the server too, as he has it.
 const SERVER_FLAGS = ['task_threads', 'letters_as_threads', 'reply_thread_line', 'org_leaders', 'threads_modes', 'threads_one_matter', ...(STABLE ? ['threads_feed_stable'] : []),
   // The statuses are the server's to serve: without them the page falls back to an older rule his build never draws.
   'threads_kept_by_walnut', 'threads_card_stream', 'threads_reply_is_card', 'threads_reply_tag', 'threads_box_input', 'threads_card_boxes', 'threads_conversation_status', 'threads_requests', 'threads_pop_up',

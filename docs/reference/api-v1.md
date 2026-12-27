@@ -2206,27 +2206,8 @@ a newer node never changes an older one's. A chosen one is stored on the task as
   Acknowledge, a seen mark or a reworded title). Every list of threads is drawn newest `changedAt`
   first inside each group; two equal times keep the order served. A client orders by this field
   and works none out itself.
-  With experiment `threads_feed_stable` on, each thread also carries `entered` (additive, since
-  2026-12-06; absent with it off): `{ group, at }`, the group this read draws it in (a group id of
-  `GET /api/v1/thread-states`: `needs`, `read`, `working`, `waiting`, `known`, `finished`, `done`,
-  `archived`; the same rule and inputs as `group`, the task lookup of `threads_working_by_task`
-  included) and when it entered that group. The server decides both, and for a thread whose group
-  on this list has not changed `at` never changes: across reads, its own writes, its task's status
-  updates, restarts and hosts. The stored stamp is its only source: every write stamps it with the read's own inputs
-  (`src/core/org/thread-entered.ts`; a thread new to the node, a move from another node included,
-  enters at that write), and a read that draws a thread in another group than its stamp (a move
-  with no write) serves the move's time from data that never moves afterwards (an archive time, a
-  snooze's end, the end of Pending triage's clock), else the moment that read first saw it, and
-  stores it once (`src/core/org/thread-entry-read.ts`); a thread never stamped gets a time before
-  every stamp that keeps the old order. A thread of a task below (`owner`) drawn on this list is held
-  the same way by a record for this list kept on the thread in its task's own file, stored once by
-  this list's read when its group here changes and dropped once the list no longer draws it; never
-  by a time that moves with the thread's own writes. A line thread (`lines=1`) carries the time stored with its
-  line (`user_status.lines[].since`). A client orders each group by `at`, oldest first, ties by
-  thread id, and never works it out again: a card entering a group goes last and an update never
-  moves one; within one visit a card that stays in its group also keeps the place it was drawn at.
-  A thread the client itself draws in another group than `entered.group` (it saw a move first) goes
-  last until the next read. An older client ignores it.
+  Until 2026-12-27 each thread also carried `entered`, when it came into its group; no client had
+  read it since every list is drawn newest `changedAt` first, so it is no longer worked out, stored or sent.
   `shown_count` counts the `counted` ones
   (`user_status.threads.shown` counts the same), so a client that reads part of the list still
   draws the number its header shows. A listed thread that is not counted (pinned or overdue in the

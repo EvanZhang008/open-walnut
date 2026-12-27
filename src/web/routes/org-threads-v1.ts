@@ -106,10 +106,6 @@ import { entryInputsFor, threadGroupFields } from '../../core/org/thread-group-f
 import { conversationStatusNow } from '../../core/org/conversation-status-switch.js'
 import type { Work5 } from '../../core/org/thread-status5.js'
 import { conversationStatusOn, status5Adder, withStatus5Answer } from '../../core/org/thread-status5-served.js'
-import { lineSinceOf } from '../../core/org/line-threads.js'
-import { readEntries } from '../../core/org/thread-entry-read.js'
-import type { ThreadEntered } from '../../core/org/thread-entered.js'
-import { feedStableOn } from '../../core/org/thread-feed-switch.js'
 import { LIVE_SEND_MS } from '../../core/org/reads-nothing.js'
 import { doneForNothing, threadCounts, threadStateOf, backingNode, threadsForHim, workingTaskIds } from '../../core/org/thread-groups.js'
 import { followerName, isFollower } from '../../core/server-role.js'
@@ -217,21 +213,11 @@ function drawnBody(body: unknown): unknown {
 
 /** A task's lines as threads, only under the experiment task_threads and for a task that is no Org node (an Org node's lines stay its chat's). */
 /** The task's own lines as threads, but the ask a stored thread already holds (org/thread-report-ask.ts): never twice. */
-function ownLineThreads(task: Task, stored: readonly { closed?: unknown; heldAsk?: { id: string } }[] = [], feed = false) {
+function ownLineThreads(task: Task, stored: readonly { closed?: unknown; heldAsk?: { id: string } }[] = []) {
   if (task.org_role || !threadsForEveryTask()) return []
   const held = new Set(stored.filter((t) => !t.closed && t.heldAsk).map((t) => t.heldAsk!.id))
-  // threads_feed_stable: each line by the time stored with it (core/task-lines.ts withLineSince), never the status's shared check time.
-  return lineThreads(task.user_status, task.user_status?.checkedAt ?? task.updated_at ?? new Date().toISOString(), feed ? lineSinceOf : undefined)
+  return lineThreads(task.user_status, task.user_status?.checkedAt ?? task.updated_at ?? new Date().toISOString())
     .filter((t) => !t.line.item || !held.has(t.line.item))
-}
-
-/** threads_feed_stable: one thread's `entered` field, as the list serves it (core/org/thread-entry-read.ts); with the switch off, none and nothing worked out. */
-async function enteredOne(taskId: string, t: OrgThread, listed: () => boolean, now = Date.now(), isBelow = false): Promise<{ entered?: ThreadEntered; enteredOn?: undefined }> {
-  // The lists' records (enteredOn) stay on the server. Off: a stamp stored while it was on is not sent either.
-  const kept = 'enteredOn' in t ? { enteredOn: undefined } : {}
-  if (!(await feedStableOn())) return 'entered' in t ? { ...kept, entered: undefined } : kept
-  const entries = await readEntries(taskId, now)
-  return { ...kept, entered: isBelow ? entries.other(t, listed()) : entries.own(t.id) ?? entries.other(t, listed()) }
 }
 
 export async function nodeTask(req: Request): Promise<Task> {
@@ -485,9 +471,7 @@ orgThreadsV1Router.get('/tasks/:id/threads', leaderOnly, route(async (req, res) 
   // reacted to yet) stays whole, and `GET .../threads/:thread` gives one thread whole.
   const answerMax = positive(req.query.answer_max)
   const popUp = !closedOnly && !askOnly && await threadsPopUpOn()
-  // Every node below this one reads (`owners`), for the feed's records of its threads on this list.
-  const poppedRead = popUp ? await poppedIndex({ onlyViewer: task.id, answerable: true, reader: 'above-list' }) : null
-  const popped = poppedRead?.byViewer.get(task.id) ?? []
+  const popped = popUp ? (await poppedIndex({ onlyViewer: task.id, answerable: true, reader: 'above-list' })).byViewer.get(task.id) ?? [] : []
   const below = popUp && view.carried.length ? [...popped, ...await carriedRows(view.carried, popped, { answerable: true })] : popped
   // Judged over ALL the node's threads and the ones below (an answer shared with a closed thread
   // counts). `shown`: his list holds it (thread-view.ts listedForHim). `counted`: it waits on him
@@ -498,13 +482,7 @@ orgThreadsV1Router.get('/tasks/:id/threads', leaderOnly, route(async (req, res) 
   const forHim = new Set<unknown>(inViewMemo(vm, () => threadsForHim([...all, ...below], now)))
   // threads_working_by_task: each thread says its group and whether a task of it works (thread-group-fields.ts); absent with the switch off.
   const groupOf = await threadGroupFields(task, now)
-  // threads_feed_stable: `entered`, the group this read draws each thread in and when it entered it (core/org/thread-entry-read.ts); off, none is sent.
-  const feed = await feedStableOn()
-  const listedSet = groupOf || feed ? new Set<unknown>(inViewMemo(vm, () => listedForHim([...all, ...below], now))) : null
-  // A thread of a task below is held on this list by its record for it, kept in its own node's file;
-  // a read that draws no threads below (closed only, ask only) leaves those records alone.
-  const belowRead = poppedRead ? { rows: below, listed: (t: unknown) => listedSet!.has(t), owners: poppedRead.owners } : undefined
-  const entries = feed ? await readEntries(task.id, now, { below: belowRead }) : null
+  const listedSet = groupOf ? new Set<unknown>(inViewMemo(vm, () => listedForHim([...all, ...below], now))) : null
   // A merged record's link goes to where its thread lives now, through every merge since (thread-merged-record.ts mergedEnd).
   const byId = new Map([...all, ...below].map((t) => [t.id, t] as const))
   // What an agent or Walnut did to a thread that he can take back (core/org/thread-undoable.ts), by row: a task's below is read with its own records.
@@ -512,11 +490,8 @@ orgThreadsV1Router.get('/tasks/:id/threads', leaderOnly, route(async (req, res) 
   const fieldsOf = (t: OrgThread, isBelow = false) => {
     // `changedAt`: when its content last changed for him (thread-view.ts changedForHimAt), the key every list orders by, newest first. Additive.
     const fields = { ...(groupOf ? groupOf(t, listedSet!.has(t), shared) : {}), changedAt: changedForHimAt(t), ...(t.mergedInto ? { mergedInto: mergedEnd(t, byId) } : {}), ...(undoable.has(t) ? { undoable: undoable.get(t) } : {}) }
-    // The lists' records (enteredOn) stay on the server. Off: a stamp stored while it was on is not sent either.
-    // Nor what a merged record keeps for a split back (thread-merged-record.ts MergeKept: the merged thread's own words).
-    const kept = { ...('enteredOn' in t ? { enteredOn: undefined } : {}), ...('mergeKept' in t ? { mergeKept: undefined } : {}) }
-    if (!entries) return 'entered' in t ? { ...fields, ...kept, entered: undefined } : { ...fields, ...kept }
-    return { ...fields, ...kept, entered: isBelow ? entries.other(t, listedSet!.has(t)) : entries.own(t.id) ?? entries.other(t, listedSet!.has(t)) }
+    // What a merged record keeps for a split back (thread-merged-record.ts MergeKept: the merged thread's own words) stays on the server.
+    return 'mergeKept' in t ? { ...fields, mergeKept: undefined } : fields
   }
   const layers = await layerFields(task.id, all, now, threads.map((t) => t.id))
   // threads_card_stream: the node's turn ends whose card lines are written, by session (org/turn-cards-read.ts).
@@ -552,7 +527,7 @@ orgThreadsV1Router.get('/tasks/:id/threads', leaderOnly, route(async (req, res) 
     // Action needed), never in shown_count.
     // threads_pop_up: what waits on him below this node, the owner's own records, outside `limit`.
     ...below.map((t) => ({ ...withResultSince((answerMax === undefined ? t : withoutWhole(t)), t), ...replyOfField(t), shown: true, counted: forHim.has(t), ...fieldsOf(t, true), ...oneCardField })),
-    ...(closedOnly || askOnly || !flag(req.query.lines) ? [] : ownLineThreads(task, all, feed)).map((t) => ({ ...(answerMax === undefined ? t : withoutWhole(t)), shown: true, ...oneCardField })),
+    ...(closedOnly || askOnly || !flag(req.query.lines) ? [] : ownLineThreads(task, all)).map((t) => ({ ...(answerMax === undefined ? t : withoutWhole(t)), shown: true, ...oneCardField })),
   ])
   // Answers still missing are read from the node's chat meanwhile; a kept one says so (org-threads:changed).
   void resolveThreadAnswers(task.id)
@@ -719,7 +694,7 @@ orgThreadsV1Router.get('/tasks/:id/threads/:thread', leaderOnly, route(async (re
       const groupOne = await threadGroupFields(task, Date.now())
       const listedOne = () => listedForHim([one]).includes(one)
       // merged_from only when the id was read as the thread it went into: a card below by that id is its own thread.
-      res.json({ task_id: task.id, ...(id !== raw ? mergedFrom : {}), thread: { ...one, ...replyOfField(one), shown: shownToHim(one, sharedAnswers([one]), Date.now()), counted: threadsForHim([one]).includes(one), ...(groupOne ? groupOne(one, listedOne()) : {}), ...(await enteredOne(task.id, one, listedOne, Date.now(), true)) } })
+      res.json({ task_id: task.id, ...(id !== raw ? mergedFrom : {}), thread: { ...one, ...replyOfField(one), shown: shownToHim(one, sharedAnswers([one]), Date.now()), counted: threadsForHim([one]).includes(one), ...(groupOne ? groupOne(one, listedOne()) : {}) } })
       return
     }
     if (!thread) throw new RouteError(404, 'no_thread', `No thread ${id} on this node.`)
@@ -732,7 +707,7 @@ orgThreadsV1Router.get('/tasks/:id/threads/:thread', leaderOnly, route(async (re
   const groupOf = await threadGroupFields(task, now)
   const listedOne = () => listedForHim(all, now).includes(thread)
   const went = (await wentP).get(thread.id)
-  res.json({ task_id: task.id, ...mergedFrom, thread: { ...layers?.get(thread.id), ...markShared(thread, shared), shown: shownToHim(thread, shared, now), counted: threadsForHim(all).includes(thread), ...(groupOf ? groupOf(thread, listedOne(), shared) : {}), ...(await enteredOne(task.id, thread, listedOne, now)), ...(went ? { went } : {}) } })
+  res.json({ task_id: task.id, ...mergedFrom, thread: { ...layers?.get(thread.id), ...markShared(thread, shared), shown: shownToHim(thread, shared, now), counted: threadsForHim(all).includes(thread), ...(groupOf ? groupOf(thread, listedOne(), shared) : {}), ...(went ? { went } : {}) } })
 }))
 
 orgThreadsV1Router.post('/tasks/:id/threads', leaderOnly, route(async (req, res) => {

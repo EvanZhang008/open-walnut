@@ -111,7 +111,6 @@ const UNWRAPPED: Record<string, [number, string]> = {
   'src/core/org/thread-tree-merge.ts mergeThread': [1, MERGE],
   'src/core/org/thread-tree-merge.ts markMergedThere': [1, MERGE],
   'src/core/org/thread-readable-write.ts setRequestReadable': [3, BOOK],
-  'src/core/org/thread-entry-read.ts writeThreadsFor': [1, BOOK],
   'src/core/org/thread-recheck.ts noteThreadsRechecked': [2, BOOK],
   'src/core/org/thread-recheck.ts noteThreadsWipTold': [1, BOOK],
   'src/core/org/thread-one-shape-run.ts rewriteThreads': [2, 'quiet: the one change of older threads and its way back, asked for by hand: no turn, no new words'],

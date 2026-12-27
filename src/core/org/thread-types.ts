@@ -7,7 +7,6 @@ import type { AskOption } from '../user-status.js';
 import type { AskReadMark } from './ask-read-mark.js';
 import type { ThreadOutdated } from './organize/outdated.js';
 import type { ThreadCompact } from './thread-compact.js';
-import type { ThreadEnteredFields } from './thread-entered.js';
 import type { ThreadBranchOf } from './thread-layers-view.js';
 import type {
   AckUndo, CompleteCloseFields, ThreadBranchRefused, ThreadChoice, ThreadFullTold,
@@ -210,7 +209,7 @@ export interface MergeKept {
   on?: string;
 }
 
-export interface OrgThread extends ReplyCardThreadFields, ThreadEnteredFields, RequestThreadFields, CompleteCloseFields {
+export interface OrgThread extends ReplyCardThreadFields, RequestThreadFields, CompleteCloseFields {
   id: string;
   /** A few words. Walnut's first line of the first message until the node writes one. */
   title: string;

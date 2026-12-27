@@ -75,9 +75,7 @@ describe.each([['answered', {}, 'Larch or oak for the raised bed?'], ['done', { 
     const agents = await list({ 'x-walnut-caller-sid': sid })
     expect(agents, 'an agent reads what is stored').toMatchObject({ state: kept.state, reply: LATER })
     expect(agents).not.toHaveProperty('storedAs')
-    // But when it came into its group on his page, which the list notes as it serves (thread-entry-read.ts).
-    const card = ({ entered: _noted, ...t }: Raw) => t
-    expect(card((await readThreads(node)).threads[0] as Raw), 'reading stores no asked shape').toEqual(card(kept))
+    expect((await readThreads(node)).threads[0], 'reading stores no asked shape').toEqual(kept)
 
     await api('POST', `/api/v1/sessions/${sid}/messages`, { text: 'Oak', messageId: `qm-${randomUUID()}`, threadId: id })
     await vi.waitFor(async () => expect(((await readThreads(node)).threads[0] as Raw).messages[0].replies.find((r: Raw) => r.kind === 'ask').acted).toMatchObject({ how: 'choice', pick: { label: 'Oak' } }), { timeout: 15_000, interval: 200 })
