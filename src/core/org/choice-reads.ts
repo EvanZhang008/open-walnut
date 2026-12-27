@@ -22,7 +22,7 @@ import { isOpenerCopy } from './thread-message-fields.js';
 import { cardView, joinedNoteUnread, seenFrom, summaryAt, type CardEntry, type CardView, type ViewMessage, type ViewThread } from './thread-view.js';
 import { descriptionOf, flat, splitEarlier, type Described } from './thread-reply-view.js';
 import { decisionSettled, requestsOf, standingAsk, type RequestThread, type ThreadReply } from './thread-requests.js';
-import { standsIn } from './thread-text-stands.js';
+import { bare, standsIn } from './thread-text-stands.js';
 
 /**
  * The thread asked his decision after its summary was written (`needsAt` after `replyAt`): the
@@ -76,17 +76,25 @@ const oneText = ([a, b]: string[]): string | undefined => (a === undefined || b 
 /**
  * The message on `t` that asked the decision `id` and that he has not answered, the newest one: what explains it, whatever the
  * agent said on the card since (2026-12-26: an update came a minute after the question, and its explanation was nowhere on the
- * card). None when it says no more than the question. Pure.
+ * card). One that puts the same question `ask` in the same words is it too: asked again, or given another id since, the thread
+ * and its message may name it apart, and by the id alone its explanation was dropped (2026-12-26). Never one left open beside
+ * it, which has a box of its own. None when it says no more than the question, or once the newest asking is over: an older one
+ * never speaks for it. Pure.
  */
-export function questionMessage(t: Parameters<typeof decisionsSaid>[0], id: string | undefined): DecisionSaid | undefined {
-  return !id ? undefined : decisionsSaid(t).filter(({ reply: r, text }) => r.kind === 'ask' && r.askId === id && !decisionSettled(r) && flat(text) !== flat(r.ask ?? '')).sort((a, b) => a.reply.at.localeCompare(b.reply.at)).pop();
+export function questionMessage(t: Parameters<typeof decisionsSaid>[0], id: string | undefined, ask?: string): DecisionSaid | undefined {
+  const its = (r: ThreadReply): boolean => (!!id && r.askId === id) || (sameAsked(r, ask) && !(r.undecided && r.keptOpen));
+  const asked = decisionsSaid(t).filter(({ reply: r }) => r.kind === 'ask' && its(r)).sort((a, b) => a.reply.at.localeCompare(b.reply.at)), newest = asked[asked.length - 1];
+  return !newest || decisionSettled(newest.reply) ? undefined : asked.filter(({ reply: r, text }) => !decisionSettled(r) && flat(text) !== flat(r.ask ?? '')).pop();
 }
-/** The decision `t` asks him now: the message that stands, else the one its own question was put with (questionMessage). None for a task's ask it holds, which is drawn from that. Pure. */
+/** `r` puts the question `ask`, word for word, the marks of its look aside. */
+const sameAsked = (r: ThreadReply, ask: string | undefined): boolean => !!ask?.trim() && flat(bare(r.ask ?? '')) === flat(bare(ask));
+/** The decision `t` asks him now: the message that stands, or the one its own question was put with (questionMessage) where none does or that one is newer: an older asking left open never speaks for it. None for a task's ask it holds, which is drawn from that. Pure. */
 export function decisionMessage(t: DecisionShape & { messages?: readonly unknown[] }): DecisionSaid | null {
   if (t.closed || t.state !== 'needs' || t.heldAsk || t.reportAsk) return null;
   const x = t as unknown as RequestThread;
   const a = requestsOf(x).map((v) => standingAsk(v.replies, x)).find((r) => !!r);
-  return (a ? decisionsSaid(x).find(({ reply: r }) => r.name === a.name && r.at === a.at && r.askId === a.askId) : questionMessage(x, x.askId)) ?? null;
+  const own = questionMessage(x, x.askId, x.ask);
+  return (a && !(own && own.reply.at > a.at) ? decisionsSaid(x).find(({ reply: r }) => r.name === a.name && r.at === a.at && r.askId === a.askId) : own) ?? null;
 }
 /** When what `t` asks him now was put: its own time once it was put otherwise while he was waited on (`needsAt` keeps since when that is). Pure. */
 export function questionAt(t: DecisionShape & { messages?: readonly unknown[] }): string | undefined {
@@ -109,12 +117,13 @@ export function decisionWordsOf<M extends ViewMessage>(t: ViewThread<M> & Descri
  * `says`, all a card has to draw its question `ask` with (put at `askedAt`) where no message on it is that question's, is
  * another message's: one that is no question says those very words, or they were written after the question was put. Then the
  * box draws the question and its choices alone, and the words stand where they were said (2026-12-26: a plain answer written
- * after the question stood in its box as what he was asked). Words that hold the question are its own. A thread of before
- * the numbered replies says nothing of who wrote what: never there. Pure.
+ * after the question stood in its box as what he was asked). Words that hold the question, in bold too, are its own, and so
+ * are those a message put it with. A thread of before the numbered replies says nothing of who wrote what: never there. Pure.
  */
 export function anothersWords(t: { messages?: readonly unknown[]; opener?: unknown; replyAt?: string }, says: string | undefined, ask: string | undefined, askedAt: string | undefined): boolean {
-  if (!says?.trim() || !ask?.trim() || standsIn(ask, says)) return false;
+  if (!says?.trim() || !ask?.trim() || standsIn(bare(ask), bare(says))) return false;
   const said = ([...(t.opener ? [t.opener] : []), ...(t.messages ?? [])] as ReadonlyArray<{ replies?: readonly ThreadReply[] }>).flatMap((m) => m.replies ?? []);
+  if (said.some((r) => r.kind === 'ask' && sameAsked(r, ask) && flat(r.text) === flat(says))) return false;
   return said.some((r) => r.kind !== 'ask' && flat(r.text) === flat(says)) || (said.length > 0 && !!askedAt && !!t.replyAt && t.replyAt > askedAt);
 }
 

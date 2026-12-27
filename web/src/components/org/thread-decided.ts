@@ -17,7 +17,7 @@
 import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
 import { draftHash } from '@/utils/drafts';
 import type { ThreadReply } from '../../../../src/core/org/thread-requests';
-import { standsIn } from '../../../../src/core/org/thread-text-stands';
+import { bare, standsIn } from '../../../../src/core/org/thread-text-stands';
 import { DECISION_BOX, answersDecision, type Stay } from './ack-stay';
 import type { AckStaysStore } from './ack-stay-store';
 import { besideDecided } from './beside-decided';
@@ -74,9 +74,6 @@ function inPicture(d: Decided, b: Box): boolean {
   if (b.kind === 'decision' || d.beside.has(b.key) || b.messages.length || b.ack || b.unread || b.live || b.more?.length || !b.text?.trim()) return false;
   return saysIt(d, b.text);
 }
-
-/** Words without the marks of their look: the question is bold in the words the node wrote, plain on the card. */
-const bare = (s: string): string => s.replace(/[*_`]+/g, '');
 
 /** The question of the picture `d`, as the thread kept it at his press. */
 const askedThen = (d: Decided): ThreadReply[] => [d.row.opener, ...(d.row.messages ?? [])].flatMap((m) => ((m as { replies?: ThreadReply[] } | undefined)?.replies ?? []).filter((r) => r.kind === 'ask' && !r.acted));

@@ -21,7 +21,7 @@
 import { exchangesOf } from '@open-walnut/thread-view';
 import { anothersWords, questionMessage } from '../../../../src/core/org/choice-reads';
 import { heldReplyHost } from '../../../../src/core/org/thread-reply-view';
-import { standsIn } from '../../../../src/core/org/thread-text-stands';
+import { bare, standsIn } from '../../../../src/core/org/thread-text-stands';
 import type { OrgThread } from '@/api/org-threads';
 import { questionSaidByTitle } from '../../../../src/core/org/title-said';
 export { questionSaidByTitle };
@@ -75,7 +75,7 @@ export function heldDecisionOf(t: OrgThread, question: string, shared: ReadonlyS
   const held = t.heldAsk!;
   const reply = decisionReplyOf(t), questionInTitle = questionSaidByTitle(t.title, question, t.reportAsk?.ask);
   // Asked by a message of its own on the card, that is what explains it; what the node said since stays in its box.
-  const own = questionMessage(t, held.id)?.text;
+  const own = questionMessage(t, held.id, held.ask)?.text;
   if (own) {
     const same = !reply || flat(reply) === flat(own) || standsIn(reply, own);
     return { questionInTitle, detail: own, summaryHere: same, ...(same ? {} : { boxReply: reply }) };
@@ -103,6 +103,6 @@ export function heldDecisionOf(t: OrgThread, question: string, shared: ReadonlyS
 /** The words the decision's own field shows while empty (its decision box's, thread-card-answer.tsx DecisionChoices). */
 export const DECISION_FIELD = 'Reply to this decision…';
 
-const unmarked = (s: string): string => s.replace(/[*_`]+/g, '').replace(/\s+/g, ' ').trim();
+const unmarked = (s: string): string => bare(s).replace(/\s+/g, ' ').trim();
 /** The words `said` hold the question `ask`, whole: a card that draws them asks it already. Pure. */
 export const saysQuestion = (said: string | null | undefined, ask: string | null | undefined): boolean => !!said && !!ask && !!unmarked(ask) && unmarked(said).includes(unmarked(ask));

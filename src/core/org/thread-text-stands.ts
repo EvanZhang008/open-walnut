@@ -11,6 +11,9 @@ export const CUT_MIN = 40;
 /** A text with each run of spaces and line breaks one space. */
 export const norm = (s: string): string => s.replace(/\s+/g, ' ').trim();
 
+/** A text without the marks of its look: an agent writes the question in bold where its explanation follows it. */
+export const bare = (s: string): string => s.replace(/[*_`]+/g, '');
+
 /** `words` are `text`, or the whole that `text` is the store's own cut of. */
 export const says = (words: string, text: string): boolean => norm(words) === norm(text) || isCutShortOf(text, words, CUT_MIN);
 

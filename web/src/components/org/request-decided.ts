@@ -27,7 +27,7 @@ import { NO_LONGER_ASKED, asksNow, endedOf, sameQuestion, type Ended, type Ended
 import { openerBoxOf } from './request-more-answers';
 import { keptQuestionOf } from './kept-question';
 import { ownPart } from './request-runs';
-import { standsIn } from '../../../../src/core/org/thread-text-stands';
+import { bare, standsIn } from '../../../../src/core/org/thread-text-stands';
 import { flat, type CardBoxes } from './thread-card-boxes-model';
 
 interface Asked { ask: string; text: string; first?: true; /** Put otherwise since, and all of it stands in those words. */ within?: true; words: string; at: string; under?: string; chose?: Chose; answered?: readonly OrgThreadMessage[]; /** The agent took it back, and why. */ over?: string }
@@ -99,9 +99,6 @@ export function decidedOn(t: OrgThread, ask: string | undefined, { from, until =
   const said = answeredWith(t, r, beside)?.[0];
   return { ask: flat(r.ask ?? ''), ended: { how: 'replied', ...(pick ? { pick } : {}) }, ...(chose ? { chose } : {}), ...(said && flat(said.text) !== flat(pick ?? '') ? { said } : {}) };
 }
-
-/** Words without the marks of their look: the question is bold where its background follows it. */
-const bare = (s: string): string => s.replace(/[*_`]+/g, '');
 
 /** What the question `r` was put as since: its choices stand under the words it is asked in last. */
 const otherwise = (r: ThreadReply, beside: readonly ThreadReply[]): ThreadReply | undefined => beside.find((x) => x.kind === 'ask' && !!x.replaces && x.replaces === r.name);
