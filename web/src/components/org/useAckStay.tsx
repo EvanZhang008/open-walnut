@@ -203,8 +203,8 @@ export function useAckStay(given: OrgThreadsState, key: string, opts?: AckStayOp
     // One whose decision he answered on another card first: that is his own answer, never another's write.
     const there = left ? [] : answeredThereBetween(was, given.threads);
     const gone = left ? [] : goneBetween(was, given.threads, drawnOnly ? (t) => openCards.current.has(t.id) : undefined);
-    const follows = picksFollowed(base, given.threads), own = there.length ? stayThere(follows, there, Date.now(), (id) => drawnAcks.current.get(id)) : follows;
-    const b = gone.length ? stayGone(own, gone, Date.now()) : own;
+    const follows = picksFollowed(base, given.threads), at = there.length || gone.length ? Date.now() : 0, own = there.length ? stayThere(follows, there, at, (id) => drawnAcks.current.get(id)) : follows;
+    const b = gone.length ? stayGone(own, gone, at) : own;
     if (!b.stays.size || !live || (rests && live.every((t) => !b.stays.has(t.id) || rests(t)))) return b;
     const listed = new Set(listedForHim(live, minute).map((t) => t.id));
     // Without the Clear all key nothing would end a grey the one stay keeps: the old ways out hold (settleStays `needs` null).
