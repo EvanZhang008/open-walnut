@@ -103,10 +103,7 @@ export async function openSession(page: Page) {
   }
 }
 
-export function findChord(page: Page): Promise<void> {
-  return page.evaluate(() => /Mac|iP/.test(navigator.platform))
-    .then((apple) => page.keyboard.press(apple ? 'Meta+f' : 'Control+f'));
-}
+export { findChord } from './find-chord';
 
 export const scrollTop = (page: Page) => page.locator(HISTORY).evaluate((el) => Math.round(el.scrollTop));
 

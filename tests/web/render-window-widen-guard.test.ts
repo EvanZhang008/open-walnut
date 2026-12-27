@@ -23,10 +23,18 @@ const EXEMPT: Record<string, string> = {
   'setTruncationOffset(messages.length - start + added)': 'an older page landing: reached after Load earlier or a jump (both leave the live end) or a reading-place restore (held)',
   'setTruncationOffset(messages.length - earliest)': 'the review pane holds the window (reviewHoldsWindow excludes the follow cut)',
 }
+/** A jump's one way to take the box: it leaves the live end (asserted below). */
+const LEAVES_THE_END = /\btakeBoxForJump\(el\)/
 /** Lines inside the question pages effect (stackMode excludes the follow cut). */
 const STACK_MODE_MARK = 'if (!stackMode) return;'
 
 describe('render window widenings', () => {
+  it('a jump that takes the box leaves the live end', () => {
+    const src = fs.readFileSync(path.join(DIR, 'SessionChatHistory.tsx'), 'utf8')
+    const body = src.split('const takeBoxForJump = ')[1]?.split('}, []);')[0]
+    expect(body).toContain('isAtBottom.current = false')
+  })
+
   it('each one leaves the live end first or names why it need not', () => {
     const offenders: string[] = []
     let sites = 0
@@ -38,6 +46,7 @@ describe('render window widenings', () => {
         sites++
         const before = lines.slice(Math.max(0, i - 14), i + 1).join('\n')
         if (/isAtBottom\.current = false/.test(before)) return
+        if (LEAVES_THE_END.test(before)) return
         if (Object.keys(EXEMPT).some((k) => line.includes(k))) return
         if (lines.slice(Math.max(0, i - 14), i).some((l) => l.includes(STACK_MODE_MARK))) return
         offenders.push(`${file}:${i + 1}: ${line.trim()}`)

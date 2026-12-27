@@ -42,7 +42,8 @@ import { TIME_FLAGS } from './thread-time-helpers'
 import { removeTask, send, writeLeadThreads } from './thread-reply-card-helpers'
 import { atRest, expectMarked, fromEnd, marks, readingAt, topOf, watchMarks } from './chat-jump-helpers'
 import { openOutline } from './outline-helpers'
-import { findChord } from './page-find-helpers'
+import { findChord } from './find-chord'
+import { wheelLanded } from './wheel-seen'
 import { taskRowFromSearch } from './home-search-open'
 import { cardOpenLine } from '../../../src/lib/card-tag'
 
@@ -388,7 +389,7 @@ test('1568 wide, Threads only, a long chat still loading: his own scroll on the 
   await expectMarked(page, `lg-u${OLDER}`)
   await chat.hover()
   // Back down: the message is above, near the first row this chat holds.
-  await page.mouse.wheel(0, 900)
+  expect(await wheelLanded(page, chat, 900, { step: 900 })).toBe('moved')
   await atRest(chat)
   const reads = await readingAt(chat)
   expect(reads).not.toBeNull()
@@ -574,7 +575,7 @@ test('a pin still to load: he scrolls meanwhile, and its history takes him nowhe
   await unloaded()
   const box = (await chat.boundingBox())!
   await page.mouse.move(box.x + box.width / 3, box.y + box.height / 2)
-  await page.mouse.wheel(0, -700)
+  expect(await wheelLanded(page, chat, -700, { step: 900 })).toBe('moved')
   await atRest(chat)
   const reads = await readingAt(chat)
   await land()
@@ -597,7 +598,7 @@ for (const end of [true, false]) {
     if (!end) {
       const box = (await chat.boundingBox())!
       await page.mouse.move(box.x + box.width / 3, box.y + box.height / 2)
-      await page.mouse.wheel(0, -900)
+      expect(await wheelLanded(page, chat, -900, { step: 900 })).toBe('moved')
       await atRest(chat)
     }
     const reads = (await readingAt(chat))!
