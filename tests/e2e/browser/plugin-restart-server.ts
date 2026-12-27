@@ -23,6 +23,7 @@
  * Run: PW_RESTART_ROLE=api|vite PW_RESTART_HOME=<dir> PW_RESTART_API_PORT=<n> [PW_RESTART_VITE_PORT=<n>]
  *      bun tests/e2e/browser/plugin-restart-server.ts
  * PW_RESTART_DRIFT_SCAN_MS: how long after its start the api server scans the notes for changed files (else as always).
+ * PW_RESTART_SERVES_PAGE=1: the api server serves the built page too (WALNUT_WEB_STATIC_DIR), as the product does: no vite role.
  * Prints `RESTART_API_READY <json>` / `RESTART_VITE_READY <json>` once serving.
  */
 
@@ -122,7 +123,7 @@ if (role === 'api') {
     _setDriftScanDelayForTesting(Number(process.env.PW_RESTART_DRIFT_SCAN_MS))
   }
   const { startServer, stopServer } = await import('../../../src/web/server.js')
-  await startServer({ port: apiPort, dev: true })
+  await startServer({ port: apiPort, dev: process.env.PW_RESTART_SERVES_PAGE !== '1' })
   console.log(`RESTART_API_READY ${JSON.stringify({ apiPort, home })}`)
 
   const shutdown = async () => {

@@ -44,46 +44,61 @@ async function setUp(page: Page, request: APIRequestContext) {
     index.building = false
     expect((await request.post('/api/notes-v2/index/rebuild')).ok()).toBe(true)
   }
+  /** Another build: the page learns of it when it asks for the list again, as it does when the palette opens. */
+  const buildAgain = async () => {
+    index.building = true
+    await page.keyboard.press('ControlOrMeta+k')
+    await expect(page.locator('.notes-cmdk')).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(page.locator('.notes-cmdk')).toHaveCount(0)
+  }
   const at = () => new URL(page.url()).searchParams.get('path')
-  return { titled, from, title, nowhere, link, endBuild, at }
+  return { titled, from, title, nowhere, link, endBuild, buildAgain, at }
 }
 
-test('a link pressed while the notes are indexed makes no note, and opens its own once they are', async ({ page, request }) => {
+test('while the notes are indexed no link and no [[ list makes a note of a name it cannot know, and both are right once they are', async ({ page, request }) => {
   const s = await setUp(page, request)
-  await expect(s.link(s.title)).toBeVisible()
-  await s.link(s.title).click()
-  await expect(s.link(s.title)).not.toHaveClass(/notes-wikilink-missing/)
-  expect(s.at()).toBe(s.from)
-  await s.endBuild()
-  await expect(editor(page)).toContainText('The words of the plan.', { timeout: 30_000 })
-  expect(s.at()).toBe(s.titled)
-  expect(await readNote(request, `${s.title}.md`)).toBeNull()
-})
-
-test('the links of an open note are drawn again when the index is whole', async ({ page, request }) => {
-  const s = await setUp(page, request)
-  for (const target of [s.title, s.nowhere]) {
-    await expect(s.link(target)).toBeVisible()
-    await expect(s.link(target)).not.toHaveClass(/notes-wikilink-missing/)
-  }
-  await s.endBuild()
-  await expect(s.link(s.nowhere)).toHaveClass(/notes-wikilink-missing/, { timeout: 30_000 })
-  await expect(s.link(s.title)).not.toHaveClass(/notes-wikilink-missing/)
-  // A link to a note no one wrote still opens it to write.
-  await s.link(s.nowhere).click()
-  await expect.poll(s.at).toBe(`${s.nowhere}.md`)
-  await expect(editor(page)).toBeVisible()
-})
-
-test('the [[ list offers no new note for a title it cannot know, and lists the note once it can', async ({ page, request }) => {
-  const s = await setUp(page, request)
-  await editor(page).click()
-  await page.keyboard.press('ControlOrMeta+End')
-  await page.keyboard.type(` [[${s.title}`)
+  const missing = /notes-wikilink-missing/
   const list = page.locator('.notes-wikilink-panel')
-  await expect(list).toContainText('Indexing notes…')
-  await expect(list.locator('.notes-wikilink-create')).toHaveCount(0)
-  await s.endBuild()
-  await expect(list.locator('.notes-wikilink-item')).toContainText(s.titled.slice(0, -'.md'.length), { timeout: 30_000 })
-  await expect(list.locator('.notes-wikilink-create')).toHaveCount(0)
+
+  await test.step('no link is drawn as missing', async () => {
+    for (const target of [s.title, s.nowhere]) {
+      await expect(s.link(target)).toBeVisible()
+      await expect(s.link(target)).not.toHaveClass(missing)
+    }
+  })
+  await test.step('the [[ list offers no new note', async () => {
+    await editor(page).click()
+    await page.keyboard.press('ControlOrMeta+End')
+    await page.keyboard.type(` [[${s.title}`)
+    await expect(list).toContainText('Indexing notes…')
+    await expect(list.locator('.notes-wikilink-create')).toHaveCount(0)
+  })
+  await test.step('the index is whole: the open list has the note, and the links of the open page are drawn again', async () => {
+    await s.endBuild()
+    await expect(list.locator('.notes-wikilink-item')).toContainText(s.titled.slice(0, -'.md'.length), { timeout: 30_000 })
+    await expect(list.locator('.notes-wikilink-create')).toHaveCount(0)
+    await expect(s.link(s.nowhere)).toHaveClass(missing, { timeout: 30_000 })
+    await expect(s.link(s.title)).not.toHaveClass(missing)
+    await list.locator('.notes-wikilink-item').click()
+    await expect(list).toHaveCount(0)
+  })
+  await test.step('indexed again: a pressed link opens nothing, and its own note once they are', async () => {
+    await s.buildAgain()
+    await expect(s.link(s.nowhere)).not.toHaveClass(missing, { timeout: 30_000 })
+    await s.link(s.title).click()
+    await expect(s.link(s.title)).not.toHaveClass(missing)
+    expect(s.at()).toBe(s.from)
+    await s.endBuild()
+    await expect(editor(page)).toContainText('The words of the plan.', { timeout: 30_000 })
+    expect(s.at()).toBe(s.titled)
+    expect(await readNote(request, `${s.title}.md`)).toBeNull()
+  })
+  await test.step('a link to a note no one wrote still opens it to write', async () => {
+    await page.goBack()
+    await expect(s.link(s.nowhere)).toHaveClass(missing, { timeout: 30_000 })
+    await s.link(s.nowhere).click()
+    await expect.poll(s.at).toBe(`${s.nowhere}.md`)
+    await expect(editor(page)).toBeVisible()
+  })
 })

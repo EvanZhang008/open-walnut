@@ -6,27 +6,31 @@
  * a new note picked by that name (the [[ list, Ctrl+K, the slash menu) must not make one either. Nor may
  * a press before the page is connected again, by the list it held from before the stop.
  *
- * Its own servers (plugin-restart-server.ts): the api process is stopped and started again under the page.
- * Their scan by the clock is put off, so on a slow machine too it has not run when the page is used.
+ * Its own server (plugin-restart-server.ts), stopped and started again under the page. It serves the page of
+ * the run's build (test-spa.ts); with no build (PW_DEV_SPA=1) a Vite beside it does.
+ * Its scan by the clock is put off, so on a slow machine too it has not run when the page is used.
+ * A restart takes seconds, so each test has one, and its cases are steps.
  */
 import { bunRuntime } from '../../helpers/bun-runtime.js'
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
-import { expect, test, type APIRequestContext, type Page } from '@playwright/test'
+import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test'
 import { reservePort } from './fixture-port'
+import { servedBuildDir } from './test-spa'
 
 let home = ''
 let apiPort = 0
 let vitePort = 0
+const built = servedBuildDir() !== null
 const running = new Map<'api' | 'vite', ChildProcessWithoutNullStreams>()
 
 /** Starts one of the two servers, and returns once it says that it serves. */
 async function start(role: 'api' | 'vite'): Promise<void> {
   const child = spawn(bunRuntime(), ['tests/e2e/browser/plugin-restart-server.ts'], {
     cwd: process.cwd(),
-    env: { ...process.env, PW_RESTART_ROLE: role, PW_RESTART_HOME: home, PW_RESTART_API_PORT: String(apiPort), PW_RESTART_VITE_PORT: String(vitePort), PW_SLOW_BOOT_MS: '0', PW_RESTART_DRIFT_SCAN_MS: '3600000' },
+    env: { ...process.env, PW_RESTART_ROLE: role, PW_RESTART_HOME: home, PW_RESTART_API_PORT: String(apiPort), PW_RESTART_VITE_PORT: String(vitePort), PW_SLOW_BOOT_MS: '0', PW_RESTART_DRIFT_SCAN_MS: '3600000', ...(built ? { PW_RESTART_SERVES_PAGE: '1' } : {}) },
     stdio: ['ignore', 'pipe', 'pipe'],
   })
   running.set(role, child)
@@ -58,8 +62,9 @@ test.beforeAll(async () => {
   test.setTimeout(300_000)
   home = await fs.mkdtemp(path.join(os.tmpdir(), 'walnut-notes-restart-'))
   apiPort = await reservePort()
-  vitePort = await reservePort()
   await start('api')
+  if (built) return
+  vitePort = await reservePort()
   await start('vite')
 })
 test.afterAll(async () => {
@@ -71,6 +76,7 @@ test.afterAll(async () => {
 // One after another: they share the servers.
 test.describe.configure({ mode: 'default' })
 const api = (p: string) => `http://127.0.0.1:${apiPort}/api/notes-v2${p}`
+const noteUrl = (name: string) => `http://127.0.0.1:${built ? apiPort : vitePort}/notes?path=${encodeURIComponent(`${name}.md`)}`
 const editorOf = (page: Page) => page.locator('.notes-editor-pane .notes-editor .tiptap').first()
 const pathOf = (page: Page) => new URL(page.url()).searchParams.get('path')
 const onDisk = (rel: string) => fs.access(path.join(home, 'notes', rel)).then(() => true, () => false)
@@ -90,179 +96,226 @@ function holdSocket() {
   }
 }
 
-/**
- * A page on a note with a link to `title`; then the server goes down, `title` is written at `rel`, and
- * the server is up again under the page, with the note in none of its rows yet. `connected` false (with
- * holdSocket): the page is not connected again.
- */
-async function comesWhileDown(page: Page, request: APIRequestContext, title: string, rel: string, { words = `See [[${title}]].`, connected = true } = {}): Promise<void> {
-  const titles = async () => ((await (await request.get(api('/list'))).json()).notes as Array<{ title: string }>).map((n) => n.title)
-  const from = `From ${title}`
-  expect((await request.put(api(`/content/${encodeURIComponent(from)}.md`), { data: { content: `---\ntitle: ${from}\n---\n${words}\n` } })).ok()).toBe(true)
-  await expect.poll(titles).toContain(from)
-  await page.goto(`http://127.0.0.1:${vitePort}/notes?path=${encodeURIComponent(`${from}.md`)}`)
-  await expect(editorOf(page)).toContainText('See', { timeout: 180_000 })
-  if (!connected) await page.evaluate(() => { (window as unknown as { __noSocket: boolean }).__noSocket = true })
-  await stop('api')
-  await fs.mkdir(path.dirname(path.join(home, 'notes', rel)), { recursive: true })
-  await fs.writeFile(path.join(home, 'notes', rel), `---\nid: n_${path.basename(rel, '.md').replace('-', '')}\ntitle: ${title}\n---\nThe words of ${title}.\n`)
-  const listed = connected && page.waitForResponse((r) => new URL(r.url()).pathname === '/api/notes-v2/list' && r.ok(), { timeout: 120_000 })
-  await start('api')
-  await listed // the page is connected again, and has asked for the list by itself
-  expect(await titles(), 'the server has yet to find the note').not.toContain(title)
+/** A name no note has, linked in every page: it is drawn as missing by a whole list only. */
+const NOWHERE = 'Nowhere at all'
+/** The part of a link that is drawn: an alias stands alone, with the brackets and the name hidden. */
+const linkIn = (page: Page, title: string) => editorOf(page).locator(`.notes-wikilink-ref[data-wikilink-target="${title}"]:not(.notes-wikilink-syntax)`).first()
+const missing = /notes-wikilink-missing/
+
+/** A note that comes while the server is down, and the words of the page that links to it. */
+interface Case { title: string; rel: string; words?: string }
+const wordsOf = ({ title, words }: Case) => words ?? `See [[${title}]].`
+const fromOf = ({ title }: Case) => `From ${title}`
+const titles = async (request: APIRequestContext) => ((await (await request.get(api('/list'))).json()).notes as Array<{ title: string }>).map((n) => n.title)
+
+async function writeFroms(request: APIRequestContext, cases: Case[]): Promise<void> {
+  for (const c of cases) expect((await request.put(api(`/content/${encodeURIComponent(fromOf(c))}.md`), { data: { content: `---\ntitle: ${fromOf(c)}\n---\n${wordsOf(c)}\n\nNone: [[${NOWHERE}]]\n` } })).ok()).toBe(true)
+  // A scan still due from the start is asked for, so the pages opened now hold a whole list.
+  expect((await request.get(api('/list?scanned=1'))).ok()).toBe(true)
+  await expect.poll(() => titles(request)).toEqual(expect.arrayContaining(cases.map(fromOf)))
 }
-async function openedTheOne(page: Page, title: string, rel: string): Promise<void> {
+async function openFrom(page: Page, c: Case): Promise<void> {
+  await page.goto(noteUrl(fromOf(c)))
+  await expect(linkIn(page, NOWHERE), 'the page holds a whole list').toHaveClass(missing, { timeout: 180_000 })
+}
+/** The server goes down, every case's note is written, and it is up again, with none of them in its rows. */
+async function comeWhileDown(request: APIRequestContext, cases: Case[]): Promise<void> {
+  await stop('api')
+  for (const { title, rel } of cases) {
+    await fs.mkdir(path.dirname(path.join(home, 'notes', rel)), { recursive: true })
+    await fs.writeFile(path.join(home, 'notes', rel), `---\nid: n_${path.basename(rel, '.md').replace('-', '')}\ntitle: ${title}\n---\nThe words of ${title}.\n`)
+  }
+  await start('api')
+  const found = await titles(request)
+  for (const { title } of cases) expect(found, 'the server has yet to find the note').not.toContain(title)
+}
+async function openedTheOne(page: Page, { title, rel }: Case): Promise<void> {
   await expect(editorOf(page)).toContainText(`The words of ${title}.`, { timeout: 30_000 })
   expect(pathOf(page)).toBe(rel)
   expect(await onDisk(`${title}.md`), 'a second note').toBe(false)
 }
 
-test.beforeEach(() => { test.setTimeout(300_000) })
-
-test('a link pressed right after a restart opens the note that came meanwhile, and makes no second one', async ({ page, request }) => {
-  await comesWhileDown(page, request, 'Rose garden', 'plants/rg-1.md')
-  await editorOf(page).locator('.notes-wikilink-ref[data-wikilink-target="Rose garden"]').click()
-  await openedTheOne(page, 'Rose garden', 'plants/rg-1.md')
-})
-
-test('Create in the [[ list right after a restart opens the note that came meanwhile', async ({ page, request }) => {
-  await comesWhileDown(page, request, 'Herb bed', 'plants/hb-1.md')
-  await editorOf(page).click()
-  await page.keyboard.press('ControlOrMeta+End')
-  await page.keyboard.type(' [[Herb bed')
-  const list = page.locator('.notes-wikilink-panel')
-  await expect(list.locator('.notes-wikilink-create')).toHaveText('Create "Herb bed"')
-  await page.keyboard.press('ArrowDown') // the notes that have the words in their name come first
-  await expect(list.locator('.notes-wikilink-create')).toHaveAttribute('data-active', 'true')
-  await page.keyboard.press('Enter')
-  await openedTheOne(page, 'Herb bed', 'plants/hb-1.md')
-})
-
-test('Create note in Ctrl+K right after a restart opens the note that came meanwhile, and makes one for a new name', async ({ page, request }) => {
-  await comesWhileDown(page, request, 'Pond plants', 'plants/pp-1.md')
-  const palette = page.locator('.notes-cmdk')
-  const make = async (name: string) => {
-    await page.keyboard.press('ControlOrMeta+k')
-    await palette.locator('input').fill(name)
-    await palette.locator('.notes-cmdk-create').click()
-    await expect(palette).toHaveCount(0)
+/**
+ * One page through a restart, for several cases: it is connected again, and before each case it holds the
+ * list of a server that has yet to look (`unfinished: 'scanning'`). The first case has the server look, so
+ * for the later ones every list but the one a press asks for (`scanned`) is answered as before that.
+ * `at(c)` opens the page of a case.
+ */
+async function overOneRestart(page: Page, request: APIRequestContext, cases: Case[]): Promise<(c: Case) => Promise<void>> {
+  await writeFroms(request, cases)
+  await openFrom(page, cases[0]!)
+  let early: string | null = null
+  await page.route((url) => url.pathname === '/api/notes-v2/list' && !url.searchParams.has('scanned'), (route) => (early ? route.fulfill({ contentType: 'application/json', body: early }) : route.continue()))
+  await comeWhileDown(request, cases)
+  early = await (await request.get(api('/list'))).text()
+  expect(JSON.parse(early)).toMatchObject({ unfinished: 'scanning' })
+  return async (c) => {
+    if (pathOf(page) !== `${fromOf(c)}.md`) {
+      // Opening the palette asks for the list again.
+      await page.keyboard.press('ControlOrMeta+k')
+      await page.locator('.notes-cmdk input').fill(fromOf(c))
+      await page.locator('.notes-cmdk-item:not(.notes-cmdk-create)').filter({ hasText: fromOf(c) }).first().click()
+      await expect.poll(() => pathOf(page)).toBe(`${fromOf(c)}.md`)
+    }
+    await expect(linkIn(page, NOWHERE), 'the list the page holds is of before the scan').not.toHaveClass(missing, { timeout: 60_000 })
   }
-  await make('Pond plants')
-  await openedTheOne(page, 'Pond plants', 'plants/pp-1.md')
-  await make('Gravel path')
-  await expect.poll(() => pathOf(page)).toBe('Gravel path.md')
-  expect(await onDisk('Gravel path.md')).toBe(true)
-})
+}
 
-test('Link new note in the slash menu right after a restart writes a link that leads to the note that came meanwhile', async ({ page, request }) => {
-  await comesWhileDown(page, request, 'Seed list', 'plants/sl-1.md')
+const endOfNote = async (page: Page) => {
   await editorOf(page).click()
   await page.keyboard.press('ControlOrMeta+End')
+}
+const createRow = (page: Page) => page.locator('.notes-wikilink-panel .notes-wikilink-create')
+async function createInPalette(page: Page, name: string): Promise<void> {
+  await page.keyboard.press('ControlOrMeta+k')
+  await page.locator('.notes-cmdk input').fill(name)
+  await page.locator('.notes-cmdk-create').click()
+}
+/** The slash menu's Link to note, with the new note taken; then the link it wrote is pressed. */
+async function linkNewAndPress(page: Page, title: string): Promise<void> {
+  await endOfNote(page)
   await page.keyboard.press('Enter')
   await page.keyboard.type('/note')
   await page.locator('.notes-slash-item').filter({ hasText: /link/i }).first().click()
   const panel = page.locator('.notes-task-search')
-  await panel.locator('input').fill('Seed list')
-  await panel.locator('.notes-task-search-item').filter({ hasText: 'Link new note "Seed list"' }).click()
-  const links = editorOf(page).locator('.notes-wikilink-ref[data-wikilink-target="Seed list"]')
+  await panel.locator('input').fill(title)
+  await panel.locator('.notes-task-search-item').filter({ hasText: `Link new note "${title}"` }).click()
+  const links = editorOf(page).locator(`.notes-wikilink-ref[data-wikilink-target="${title}"]`)
   await expect(links).toHaveCount(2)
   await links.last().click()
-  await openedTheOne(page, 'Seed list', 'plants/sl-1.md')
-})
+}
 
-const TAKES: Array<[place: string, title: string, rel: string, take: (page: Page, title: string) => Promise<void>]> = [
-  ['a pressed link', 'Fern bank', 'plants/fb-1.md', async (page, title) => {
-    await editorOf(page).locator(`.notes-wikilink-ref[data-wikilink-target="${title}"]`).click()
-  }],
-  ['Create in the [[ list', 'Moss wall', 'plants/mw-1.md', async (page, title) => {
-    await editorOf(page).click()
-    await page.keyboard.press('ControlOrMeta+End')
-    await page.keyboard.type(` [[${title}`)
-    await page.locator('.notes-wikilink-panel .notes-wikilink-create').click()
-  }],
-  ['Create note in Ctrl+K', 'Plum tree', 'plants/pt-1.md', async (page, title) => {
-    await page.keyboard.press('ControlOrMeta+k')
-    await page.locator('.notes-cmdk input').fill(title)
-    await page.locator('.notes-cmdk-create').click()
-  }],
-  ['Link new note in the slash menu, then its link', 'Bean row', 'plants/br-1.md', async (page, title) => {
-    await editorOf(page).click()
-    await page.keyboard.press('ControlOrMeta+End')
+test.beforeEach(() => { test.setTimeout(300_000) })
+
+test('right after a restart, each way to a name opens the note that came meanwhile, and makes no second one', async ({ page, request }) => {
+  const [link, brackets, palette, slash] = [
+    { title: 'Rose garden', rel: 'plants/rg-1.md' }, { title: 'Herb bed', rel: 'plants/hb-1.md' },
+    { title: 'Pond plants', rel: 'plants/pp-1.md' }, { title: 'Seed list', rel: 'plants/sl-1.md' },
+  ] as const
+  const at = await overOneRestart(page, request, [link, brackets, palette, slash])
+  await test.step('a pressed link', async () => {
+    await at(link)
+    await linkIn(page, link.title).click()
+    await openedTheOne(page, link)
+  })
+  await test.step('Create in the [[ list, by the keys', async () => {
+    await at(brackets)
+    await endOfNote(page)
+    await page.keyboard.type(` [[${brackets.title}`)
+    await expect(createRow(page)).toHaveText(`Create "${brackets.title}"`)
+    await page.keyboard.press('ArrowDown') // the notes that have the words in their name come first
+    await expect(createRow(page)).toHaveAttribute('data-active', 'true')
     await page.keyboard.press('Enter')
-    await page.keyboard.type('/note')
-    await page.locator('.notes-slash-item').filter({ hasText: /link/i }).first().click()
-    await page.locator('.notes-task-search input').fill(title)
-    await page.locator('.notes-task-search-item').filter({ hasText: `Link new note "${title}"` }).click()
-    await editorOf(page).locator(`.notes-wikilink-ref[data-wikilink-target="${title}"]`).last().click()
-  }],
-]
-for (const [place, title, rel, take] of TAKES) {
-  test(`${place}, before the page is connected again, opens the note that came meanwhile`, async ({ page, request }) => {
-    await page.addInitScript(holdSocket)
-    await comesWhileDown(page, request, title, rel, { connected: false })
-    const sockets = () => page.evaluate(() => (window as unknown as { __sockets: number }).__sockets)
-    const before = await sockets()
-    await take(page, title)
-    await openedTheOne(page, title, rel)
-    expect(await sockets(), 'it was not connected').toBe(before)
+    await openedTheOne(page, brackets)
   })
-}
-
-/** The part of a link that is drawn: an alias stands alone, with the brackets and the name hidden. */
-const linkIn = (page: Page, title: string) => editorOf(page).locator(`.notes-wikilink-ref[data-wikilink-target="${title}"]:not(.notes-wikilink-syntax)`).first()
-
-/** Holds the answer a pressed link waits for, until the returned function is called. */
-async function holdAnswer(page: Page): Promise<() => void> {
-  let release!: () => void
-  const held = new Promise<void>((resolve) => { release = resolve })
-  await page.route((url) => url.pathname === '/api/notes-v2/list' && url.searchParams.has('scanned'), async (route) => { await held; await route.continue() })
-  return release
-}
-
-for (const [clicks, title, rel, words] of [
-  [2, 'Ivy arch', 'plants/ia-1.md', 'See [[Ivy arch]].'],
-  [3, 'Oak bench', 'plants/ob-1.md', 'See [[Oak bench]].'],
-  [2, 'Yew hedge', 'plants/yh-1.md', 'See [[Yew hedge|the long green hedge]].'],
-] as const) {
-  test(`${clicks} clicks on ${words} while its note is looked for open it, as one does`, async ({ page, request }) => {
-    await comesWhileDown(page, request, title, rel, { words })
-    const release = await holdAnswer(page)
-    await linkIn(page, title).click({ clickCount: clicks })
-    release()
-    await openedTheOne(page, title, rel)
+  await test.step('Create note in Ctrl+K, and for a name nobody has it makes one', async () => {
+    await at(palette)
+    await createInPalette(page, palette.title)
+    await expect(page.locator('.notes-cmdk')).toHaveCount(0)
+    await openedTheOne(page, palette)
+    await createInPalette(page, 'Gravel path')
+    await expect(page.locator('.notes-cmdk')).toHaveCount(0)
+    await expect.poll(() => pathOf(page)).toBe('Gravel path.md')
+    expect(await onDisk('Gravel path.md')).toBe(true)
   })
-}
-
-test('a double click on Create in the [[ list while the note is looked for opens it, as one does', async ({ page, request }) => {
-  await comesWhileDown(page, request, 'Fig wall', 'plants/fw-1.md')
-  const release = await holdAnswer(page)
-  await editorOf(page).click()
-  await page.keyboard.press('ControlOrMeta+End')
-  await page.keyboard.type(' [[Fig wall')
-  await page.locator('.notes-wikilink-panel .notes-wikilink-create').dblclick()
-  release()
-  await openedTheOne(page, 'Fig wall', 'plants/fw-1.md')
+  await test.step('Link new note in the slash menu, then its link', async () => {
+    await at(slash)
+    await linkNewAndPress(page, slash.title)
+    await openedTheOne(page, slash)
+  })
 })
 
-for (const [clicks, title, rel, words] of [
-  [1, 'Rose bed', 'plants/rb-1.md', 'See [[Rose bed]] there.'],
-  [2, 'Lily pond', 'plants/lp-1.md', 'See [[Lily pond]] there.'],
-  [1, 'Tall grass', 'plants/tg-1.md', 'See [[Tall grass|the meadow]] there.'],
-] as const) {
-  test(`words typed after ${clicks} click(s) on ${words} stand after the link, and the page stays`, async ({ page, request }) => {
-    await comesWhileDown(page, request, title, rel, { words })
-    const release = await holdAnswer(page)
-    await linkIn(page, title).click({ clickCount: clicks })
-    await page.keyboard.type(' and more')
+test('before a page is connected again, each way to a name opens the note that came meanwhile', async ({ context, request }) => {
+  const TAKES: Array<Case & { place: string; take: (page: Page, title: string) => Promise<void> }> = [
+    // First: opening it asks for the list, which has the note once another press had the server look.
+    { place: 'Create note in Ctrl+K', title: 'Plum tree', rel: 'plants/pt-1.md', take: createInPalette },
+    { place: 'a pressed link', title: 'Fern bank', rel: 'plants/fb-1.md', take: (page, title) => linkIn(page, title).click() },
+    { place: 'Create in the [[ list', title: 'Moss wall', rel: 'plants/mw-1.md', take: async (page, title) => {
+      await endOfNote(page)
+      await page.keyboard.type(` [[${title}`)
+      await createRow(page).click()
+    } },
+    { place: 'Link new note in the slash menu, then its link', title: 'Bean row', rel: 'plants/br-1.md', take: linkNewAndPress },
+  ]
+  // A page for each: what one is answered the others do not hear, with no connection.
+  await context.addInitScript(holdSocket)
+  await writeFroms(request, TAKES)
+  const pages = await Promise.all(TAKES.map(async (c) => {
+    const page = await context.newPage()
+    await openFrom(page, c)
+    await page.evaluate(() => { (window as unknown as { __noSocket: boolean }).__noSocket = true })
+    return page
+  }))
+  const sockets = (page: Page) => page.evaluate(() => (window as unknown as { __sockets: number }).__sockets)
+  await comeWhileDown(request, TAKES)
+  for (const [i, c] of TAKES.entries()) {
+    await test.step(c.place, async () => {
+      const page = pages[i]!
+      const before = await sockets(page)
+      await c.take(page, c.title)
+      await openedTheOne(page, c)
+      expect(await sockets(page), 'it was not connected').toBe(before)
+    })
+  }
+})
+
+test('while its note is looked for: a double click opens it as one click does, and words typed do not go into the link', async ({ page, request }) => {
+  const CLICKS = [
+    { clicks: 2, title: 'Ivy arch', rel: 'plants/ia-1.md' },
+    { clicks: 3, title: 'Oak bench', rel: 'plants/ob-1.md' },
+    { clicks: 2, title: 'Yew hedge', rel: 'plants/yh-1.md', words: 'See [[Yew hedge|the long green hedge]].' },
+  ]
+  const create = { title: 'Fig wall', rel: 'plants/fw-1.md' }
+  const TYPED = [
+    { clicks: 1, title: 'Rose bed', rel: 'plants/rb-1.md', words: 'See [[Rose bed]] there.' },
+    { clicks: 2, title: 'Lily pond', rel: 'plants/lp-1.md', words: 'See [[Lily pond]] there.' },
+    { clicks: 1, title: 'Tall grass', rel: 'plants/tg-1.md', words: 'See [[Tall grass|the meadow]] there.' },
+  ]
+  const at = await overOneRestart(page, request, [...CLICKS, create, ...TYPED])
+  // The answer a press waits for is held until `release`.
+  let asked = 0
+  let open!: () => void
+  let held = Promise.resolve()
+  const hold = () => { asked = 0; held = new Promise<void>((resolve) => { open = resolve }) }
+  const release = async () => {
+    await expect.poll(() => asked, 'the server is asked').toBeGreaterThan(0)
     const answered = page.waitForResponse((r) => r.url().includes('scanned=1'))
-    release()
+    open()
     await answered
-    const kept = words.replace(']]', ']] and more')
-    await expect.poll(() => fs.readFile(path.join(home, 'notes', `From ${title}.md`), 'utf8'), 'saved').toContain(kept)
-    await expect(editorOf(page)).toContainText('and more')
-    expect(pathOf(page)).toBe(`From ${title}.md`)
+  }
+  await page.route((url) => url.pathname === '/api/notes-v2/list' && url.searchParams.has('scanned'), async (route) => { asked += 1; await held; await route.continue() })
+
+  for (const c of CLICKS) {
+    await test.step(`${c.clicks} clicks on ${wordsOf(c)}`, async () => {
+      await at(c)
+      hold()
+      await linkIn(page, c.title).click({ clickCount: c.clicks })
+      await release()
+      await openedTheOne(page, c)
+    })
+  }
+  await test.step('a double click on Create in the [[ list', async () => {
+    await at(create)
+    hold()
+    await endOfNote(page)
+    await page.keyboard.type(` [[${create.title}`)
+    await createRow(page).dblclick()
+    await release()
+    await openedTheOne(page, create)
   })
-}
+  for (const c of TYPED) {
+    await test.step(`words typed after ${c.clicks} click(s) on ${c.words} stand after the link, and the page stays`, async () => {
+      await at(c)
+      hold()
+      await linkIn(page, c.title).click({ clickCount: c.clicks })
+      await page.keyboard.type(' and more')
+      await release()
+      await expect.poll(() => fs.readFile(path.join(home, 'notes', `${fromOf(c)}.md`), 'utf8'), 'saved').toContain(c.words.replace(']]', ']] and more'))
+      await expect(editorOf(page)).toContainText('and more')
+      expect(pathOf(page)).toBe(`${fromOf(c)}.md`)
+    })
+  }
+})
 
 /** Page scripts: the browser's word that the caret moved comes late, as on a busy page, while `__caretLate` is set. */
 function lateCaret() {
@@ -270,53 +323,60 @@ function lateCaret() {
 }
 const caretLate = (page: Page, late: boolean) => page.evaluate((on) => { (window as unknown as { __caretLate: boolean }).__caretLate = on }, late)
 
-/** A page on a note with a link to no note and a last line, with the caret in its first line; then the last line is pressed. */
-async function pressLastLine(page: Page, request: APIRequestContext, name: string): Promise<{ missing: ReturnType<Page['locator']>; last: ReturnType<Page['locator']> }> {
+test('a press in the text just before the connection drops, or its links are drawn anew: the words typed next stand where it was', async ({ page, request }) => {
   await page.addInitScript(holdSocket)
   await page.addInitScript(lateCaret)
-  expect((await request.put(api(`/content/${encodeURIComponent(name)}.md`), { data: { content: `---\ntitle: ${name}\n---\nThe first line.\n\nSee [[${name} to come]].\n\nThe last line.\n` } })).ok()).toBe(true)
-  // The scan of the start is asked for, so the list is whole and the link is drawn as leading nowhere.
+  const put = async (name: string, words: string) => expect((await request.put(api(`/content/${encodeURIComponent(name)}.md`), { data: { content: `---\ntitle: ${name}\n---\n${words}\n` } })).ok()).toBe(true)
+  await put('Walled garden', `The first line.\n\nSee [[Kitchen garden]] and [[${NOWHERE}]].\n\nThe last line.`)
   expect((await request.get(api('/list?scanned=1'))).ok()).toBe(true)
-  await page.goto(`http://127.0.0.1:${vitePort}/notes?path=${encodeURIComponent(`${name}.md`)}`)
-  const missing = editorOf(page).locator(`.notes-wikilink-missing[data-wikilink-target="${name} to come"]`)
-  await expect(missing).toBeVisible({ timeout: 180_000 })
-  await editorOf(page).locator('p').first().click()
-  await page.keyboard.press('Home')
-  await page.keyboard.type('Here is ')
-  await expect(editorOf(page).locator('p').first()).toHaveText('Here is The first line.')
-  const last = editorOf(page).locator('p').last()
-  await caretLate(page, true)
-  await last.click()
-  await page.keyboard.press('End')
-  return { missing, last }
-}
-/** The caret's move is told now, and words typed: they stand in the line that was pressed, on the page and then on disk. */
-async function typedInLastLine(page: Page, last: ReturnType<Page['locator']>): Promise<void> {
-  await caretLate(page, false)
-  await page.keyboard.type(' And more.')
-  await expect(last).toHaveText('The last line. And more.')
-  await expect(editorOf(page).locator('p').first()).toHaveText('Here is The first line.')
-}
-async function lastLineSaved(name: string): Promise<void> {
-  if (!running.has('api')) await start('api')
-  await expect.poll(() => fs.readFile(path.join(home, 'notes', `${name}.md`), 'utf8'), { message: 'saved', timeout: 60_000 }).toContain('The last line. And more.')
-}
+  await page.goto(noteUrl('Walled garden'))
+  await expect(linkIn(page, 'Kitchen garden')).toHaveClass(missing, { timeout: 180_000 })
+  const first = editorOf(page).locator('p').first()
+  const last: Locator = editorOf(page).locator('p').last()
+  /** The caret is in the first line and words are typed there; then the last line is pressed, and the editor is not told yet. */
+  const pressLast = async (typed: string, now: string) => {
+    await first.click()
+    await page.keyboard.press('Home')
+    await page.keyboard.type(typed)
+    await expect(first).toHaveText(now)
+    await caretLate(page, true)
+    await last.click()
+    await page.keyboard.press('End')
+  }
+  /** It is told now, and words are typed. */
+  const type = async (typed: string, now: string, firstNow: string) => {
+    await caretLate(page, false)
+    await page.keyboard.type(typed)
+    await expect(last).toHaveText(now)
+    await expect(first).toHaveText(firstNow)
+  }
 
-test('a press in the text as the connection drops: the words typed next stand where it was, and no link is drawn anew', async ({ page, request }) => {
-  const { missing, last } = await pressLastLine(page, request, 'Walled garden')
-  const closed = () => page.evaluate(() => (window as unknown as { __closed: number }).__closed)
-  const before = await closed()
-  await stop('api')
-  await expect.poll(closed).toBeGreaterThan(before)
-  await typedInLastLine(page, last)
-  await expect(missing).toBeVisible()
-  await lastLineSaved('Walled garden')
-})
+  const saved = async (...lines: string[]) => {
+    for (const line of lines) await expect.poll(() => fs.readFile(path.join(home, 'notes', 'Walled garden.md'), 'utf8'), { message: 'saved', timeout: 60_000 }).toContain(line)
+  }
 
-test('a press in the text as the note a link lacked comes: the words typed next stand where it was', async ({ page, request }) => {
-  const { missing, last } = await pressLastLine(page, request, 'Kitchen garden')
-  expect((await request.put(api(`/content/${encodeURIComponent('Kitchen garden to come')}.md`), { data: { content: '---\ntitle: Kitchen garden to come\n---\nIt came.\n' } })).ok()).toBe(true)
-  await expect(missing, 'the links are drawn anew').toHaveCount(0, { timeout: 60_000 })
-  await typedInLastLine(page, last)
-  await lastLineSaved('Kitchen garden')
+  await test.step('the connection drops: no link is drawn anew', async () => {
+    const closed = () => page.evaluate(() => (window as unknown as { __closed: number }).__closed)
+    await pressLast('Here is ', 'Here is The first line.')
+    const before = await closed()
+    await stop('api')
+    await expect.poll(closed).toBeGreaterThan(before)
+    await type(' And more.', 'The last line. And more.', 'Here is The first line.')
+    for (const name of ['Kitchen garden', NOWHERE]) await expect(linkIn(page, name)).toHaveClass(missing)
+  })
+  await test.step('the server is back: the words are saved, and the page holds a whole list again', async () => {
+    await start('api')
+    await expect(linkIn(page, NOWHERE), 'until the server looked').not.toHaveClass(missing, { timeout: 60_000 })
+    expect((await request.get(api('/list?scanned=1'))).ok()).toBe(true)
+    await expect(linkIn(page, 'Kitchen garden')).toHaveClass(missing, { timeout: 60_000 })
+    await saved('Here is The first line.', 'The last line. And more.')
+  })
+  await test.step('the note a link lacked comes', async () => {
+    await pressLast('So ', 'So Here is The first line.')
+    await put('Kitchen garden', 'It came.')
+    await expect(linkIn(page, 'Kitchen garden'), 'the links are drawn anew').not.toHaveClass(missing, { timeout: 60_000 })
+    await expect(linkIn(page, NOWHERE)).toHaveClass(missing)
+    await type(' Once more.', 'The last line. And more. Once more.', 'So Here is The first line.')
+    await saved('So Here is The first line.', 'The last line. And more. Once more.')
+  })
 })
