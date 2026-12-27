@@ -53,6 +53,7 @@ import { RefusedWrite, checkResolvedPatch } from '../core/offline-merge/patch-ch
 import { opWriteFields } from '../core/offline-merge/journal-actor.js'
 import { createdRow, mintTaskId } from '../core/offline-merge/task-row-fold.js'
 import type { CallerPlacement } from '../core/sessions/caller-placement.js'
+import { projectOrInbox } from '../core/inbox-project.js'
 import { CREATE_LOCAL_CAP, INHERITED_PROJECT_CAP, placeAwayCreate, plainCaller } from './away-create-placement.js'
 
 /**
@@ -337,6 +338,20 @@ export function createWritePort(deps: WritePortDeps): WritePort {
     return { ...answer, body: { ...answer.body, task: { ...shown, replica_sync: 'pending' } } }
   }
 
+  /**
+   * What a create that asked for nothing says about outside services. A subtask filed in its parent's
+   * project takes the parent's choice (task-manager.ts addTask parentHere), as this host shows it now: the
+   * parent can be gone or moved by the drain. One still being checked says nothing, and the leader decides.
+   */
+  async function asItsParent(placement: { parentTaskId?: string; project?: string; inheritedProject?: string }): Promise<{ local_only?: true; not_local?: true }> {
+    const parent = placement.parentTaskId ? await deps.task(placement.parentTaskId) : null
+    const project = (v: unknown) => projectOrInbox(typeof v === 'string' ? v : undefined).trim().toLowerCase()
+    const named = placement.project ?? placement.inheritedProject
+    if (parent?.source !== 'local' || parent.org_role === 'lead' || (named !== undefined && project(named) !== project(parent.project))) return { not_local: true }
+    const state = (parent.sync_hold as { state?: string } | undefined)?.state
+    return state === 'checking' || state === 'unjudged' ? {} : { local_only: true }
+  }
+
   return {
     async taskUpdate(w, actor, taskId, patch) {
       const values = inputs(patch)
@@ -411,7 +426,7 @@ export function createWritePort(deps: WritePortDeps): WritePort {
         ...(placement.tier ? { focus_tier: placement.tier } : all.focus_tier !== undefined ? { focus_tier: all.focus_tier } : {}),
         ...(all.order !== undefined ? { order: all.order } : {}),
         // An older daemon refuses a field it does not know: it gets no word, and the leader holds the task.
-        ...(deps.capabilities?.()?.includes(CREATE_LOCAL_CAP) === true ? opts?.localOnly ? { local_only: true } : { not_local: true } : {}),
+        ...(deps.capabilities?.()?.includes(CREATE_LOCAL_CAP) === true ? opts?.localOnly ? { local_only: true } : await asItsParent(placement) : {}),
       }
       const r = await w.submit('task_create', args, undefined, actor)
       return settle(r, actor, { kind: 'task-create', taskId: id, fields: made, placement, ...(all.order !== undefined ? { order: all.order } : {}) }, (reply) => ({

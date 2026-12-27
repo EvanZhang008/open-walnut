@@ -83,7 +83,7 @@ function rig(caps: readonly string[] | null = [INHERITED_PROJECT_CAP]) {
   })
   const write = (opId?: string) => linkWrite({ request, linked: () => true, log: () => {} }, opId)
   const records = () => journalLines(dir).map((l) => JSON.parse(l)).filter((r) => typeof r.seq === 'number')
-  return { port, write, records, overlay, shown }
+  return { port, write, records, overlay, shown, copy }
 }
 
 const session = (sid: string): WriteActor => ({ kind: 'session', sid })
@@ -205,5 +205,24 @@ describe('what a create says about outside services', () => {
     expect(older.records()[0]).not.toHaveProperty('notLocal')
     // The words are the port's own: a body that carries one is refused as any field a create cannot queue.
     expect(await said.port.taskCreate(said.write(), PHONE, { title: 'Forged', not_local: true })).toMatchObject({ status: 503 })
+  })
+
+  it('a subtask in its local parent\'s project says local too, before the parent can move or go; elsewhere, under a lead or under a synced parent it does not', async () => {
+    const r = rig([INHERITED_PROJECT_CAP, CREATE_LOCAL_CAP])
+    const parents: Record<string, Partial<TaskRow>> = {
+      'mlocal-0001': { source: 'local', sync_hold: { state: 'chosen' } }, 'mlead-0001': { source: 'local', org_role: 'lead' },
+      'msynced-0001': { source: 'tracker' }, 'mchecking-0001': { source: 'local', sync_hold: { state: 'checking' } },
+    }
+    for (const [id, extra] of Object.entries(parents)) r.copy.set(id, { id, title: 'Parent', phase: 'TODO', project: 'Marina', ...extra } as TaskRow)
+    const under = async (parent_task_id: string, project: string) => {
+      expect(await r.port.taskCreate(r.write(), PHONE, { title: 'Under it', parent_task_id, project })).toMatchObject({ status: 201 })
+      const rec = r.records().at(-1)
+      return rec.localOnly ? 'local' : rec.notLocal ? 'not local' : 'no word'
+    }
+    expect(await under('mlocal-0001', 'Marina')).toBe('local')
+    expect(await under('mlocal-0001', 'Elsewhere')).toBe('not local')
+    expect(await under('mlead-0001', 'Marina')).toBe('not local')
+    expect(await under('msynced-0001', 'Marina')).toBe('not local')
+    expect(await under('mchecking-0001', 'Marina')).toBe('no word')
   })
 })

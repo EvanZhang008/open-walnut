@@ -553,9 +553,11 @@ describe('what a journal record does not carry', () => {
     let made: () => void = () => {}
     const held = new Promise<void>((resolve) => { made = resolve })
     const sent: string[] = []
+    let bystander = false
     relayOverride = (async (action, _sid, params) => {
       if (action !== 'server.tasks.apply') return { ok: true, result: { started: true } }
       const op = (params as { op: { type: string; task: Task } }).op
+      if (op.task?.title === 'Acme bystander') bystander = true
       if (!['Acme new parent', 'Acme moved about'].includes(op.task.title)) return { ok: true, result: { applied: true } } // queued by a test before
       if (op.type === 'create') await held
       sent.push(op.type === 'create' ? `create ${op.task.title}` : `${op.task.title} under ${op.task.parent_task_id || 'nothing'}`)
@@ -565,7 +567,9 @@ describe('what a journal record does not carry', () => {
       const parent = await createTask({ title: 'Acme new parent', project: 'Acme' })
       expect((await patch(child.id, { parent_task_id: parent.id })).status).toBe(200)
       expect((await patch(child.id, { parent_task_id: '' })).status).toBe(200)
-      await sleep(300)
+      // A write made after both moves reaches the Mac: they had their chance to go ahead of the create.
+      await createTask({ title: 'Acme bystander', project: 'Acme' })
+      await waitFor(() => bystander, 'a later write to reach the Mac')
       expect(sent).toEqual([])
       made()
       await waitFor(() => sent.length >= 3, 'the create and both moves to reach the Mac')
