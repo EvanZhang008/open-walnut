@@ -516,6 +516,8 @@ yet. "Every experiment on" turns it on.
   place; one in a form nothing can read is left out, and the line stands. `same-question.ts` headsOf is
   the one reading of `sameAs` (a pointer to a message not on the thread, or in a circle, joins nothing),
   for the card's drawing alone: every status, count and Acknowledge goes by each stored request.
+  Two stored as two Requests though they are one question are made one by hand with that same pointer, from a list of ids, and
+  taken back (`thread-one-request.ts`, step `one_request` of the repair run in [api-v1](api-v1.md)).
   A Request exists only once an agent gave it a title (2026-12-25, the user: "why request has no title etc?"): it is
   opened on purpose, never by Walnut. The title (`asks`) and its description (`asksAbout`) are stored on the message
   the Request stands on (`request-groups.ts`, the one grouping, asked by the card and by every write), by one write whatever the door (`request-titles.ts` titleRequest, writeTitles): a card line;

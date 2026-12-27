@@ -180,6 +180,18 @@ function point(e: Edit, key: string, from: string, to: string): void {
   });
 }
 
+/**
+ * `t` with the Request that stands on his message `join` one with the one that stands on `keep`, whichever is the older: what
+ * same="#57" writes of his newest message, for any two (thread-one-request.ts). Both are heads of a Request (request-groups.ts),
+ * which no pointer that counts is on, so no circle is made. Pure.
+ */
+export function askedAgainWith(t: OrgThread, keep: string, join: string): OrgThread {
+  const e = new Edit(t), i = e.msgs.findIndex((m) => m.id === join), m = e.msgs[i]!;
+  e.setMessage(i, { asksAgain: [...new Set([...(m.asksAgain ?? []), keep])] });
+  point(e, askedKey(m)!, join, keep);
+  return e.t;
+}
+
 /** The question of the newest grouped message of `his`, taken apart: every pointer that made it off. */
 function ungrouped(e: Edit, his: readonly Msg[], thread: string): OrgThread | Why {
   const heads = headsOf(e.msgs);

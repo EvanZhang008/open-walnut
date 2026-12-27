@@ -14,6 +14,9 @@ vi.mock('../../src/constants.js', () => createMockConstants('walnut-threads-one-
 import { WALNUT_HOME } from '../../src/constants.js'
 import { startServer, stopServer } from '../../src/web/server.js'
 import { addTask } from '../../src/core/task-manager.js'
+import { updateConfig } from '../../src/core/config-manager.js'
+import { LIVE_THREADS_FLAGS } from '../helpers/live-threads-flags.js'
+import { refreshPromptInputs } from '../../src/core/sessions/prompt-inputs.js'
 import { BEFORE_DIR } from '../../src/core/org/thread-one-shape-run.js'
 import { fileThreadMessage, patchThread, setThreadAnswers } from '../../src/core/org/threads-store.js'
 
@@ -139,10 +142,34 @@ it('counts, writes only what was counted, and takes it back', async () => {
   const home = { restore: 'all', step: 'placed', written: placed.body.at }
   expect((await call('POST', SHAPE, { ...home, dry_run_at: (await call('POST', SHAPE, { ...home, dry_run: true })).body.at })).status).toBe(200)
   expect(await over()).toEqual([wrong, moved])
+  // Two Requests of his that are one question, made one: each pair named in full, for its own dry run alone.
+  const two = { thread: 'th-1', keep: 'tm-1', join: 'tm-2' }
+  for (const o of [{}, { join: [] }, { join: [{ thread: 'th-1', keep: 'tm-1' }] }, { join: [{ ...two, title: '' }] }, { join: [{ ...two, about: 'x' }] }, { dry_run: false, join: [two] }, { step: 'placed', join: [two] }]) {
+    const r = await call('POST', SHAPE, { dry_run: true, step: 'one_request', ...o })
+    expect([r.status, r.body.error.code], JSON.stringify(o)).toEqual([400, 'bad_input'])
+  }
+  // As the phone is sent them: the grouping is served with the whole set on.
+  await updateConfig({ experimental: { ...LIVE_THREADS_FLAGS } } as never); await refreshPromptInputs()
+  const [a, b] = (await thread(id)).messages.slice(-2).map((m: any) => m.id)
+  for (const [m, title] of [[a, 'The fig'], [b, 'The hedge']]) {
+    const r = await call('PATCH', `/api/v1/tasks/${task}/threads/${id}`, { request: { in: (await thread(id)).messages.find((x: any) => x.id === m).req, title } })
+    expect(r.status, r.text).toBe(200)
+  }
+  const drawn = async () => ((await thread(id)).requests ?? []).map((r: any) => [r.ids, r.title])
+  const apartNow = await drawn()
+  expect(apartNow).toEqual([[[a], 'The fig'], [[b], 'The hedge']])
+  const pairOf = await call('POST', SHAPE, { dry_run: true, step: 'one_request', join: [two, { thread: id, keep: a, join: b }] })
+  expect([pairOf.status, pairOf.body.not_adding_up.count, pairOf.body.one_request.joined, pairOf.body.one_request.refused]).toEqual([200, 0, [{ node: task, thread: id, keep: a, join: b, into: expect.any(Number), from: expect.any(Number), messages: 2 }], [{ ...two, why: 'no_thread' }]])
+  const oneNow = await call('POST', SHAPE, { dry_run_at: pairOf.body.at, step: 'one_request' })
+  expect([oneNow.status, oneNow.body.nodes.written]).toEqual([200, 1])
+  expect(await drawn()).toEqual([[[a, b], 'The fig']])
+  const two2 = { restore: 'all', step: 'one_request', written: oneNow.body.at }
+  expect((await call('POST', SHAPE, { ...two2, dry_run_at: (await call('POST', SHAPE, { ...two2, dry_run: true })).body.at })).status).toBe(200)
+  expect(await drawn()).toEqual(apartNow)
   for (const history of ['/', 'aside', path.dirname(WALNUT_HOME)]) expect((await call('POST', SHAPE, { dry_run: true, step: 'merged_replies', history })).body.error.code).toBe('bad_input')
   expect((await call('POST', SHAPE, { dry_run: true, history: WALNUT_HOME })).body.error.code).toBe('bad_input')
   expect((await call('POST', SHAPE, { dry_run: true, step: 'questions', history: '/' })).body.error.code).toBe('bad_input')
   const gone = await call('POST', SHAPE, { dry_run: true, step: 'questions', history: WALNUT_HOME })
   expect([gone.status, gone.body.questions_lost.picks.no_source.count, gone.body.questions]).toMatchObject([200, 0, { asked: 0, choices: 0 }])
-  for (const r of [dry, wrote, back, where, placed]) expect(r.text).not.toMatch(/pear|plum|ladder|fig|hedge/i)
+  for (const r of [dry, wrote, back, where, placed, pairOf, oneNow]) expect(r.text).not.toMatch(/pear|plum|ladder|fig|hedge/i)
 })
