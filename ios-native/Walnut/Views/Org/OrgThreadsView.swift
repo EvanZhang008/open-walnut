@@ -1574,6 +1574,7 @@ struct OrgThreadCard: View {
     @Environment(\.orgCardStream) private var cardStream
     @Environment(\.orgDrawnOpen) private var drawnOpen
     @Environment(\.orgFeedHold) var list
+    @Environment(\.orgChatJump) var chatJump
     @Environment(\.orgFeedRow) var row
     /// A card that folds (`folds`): opened by him, folded by him, or as it comes (nil).
     private var opened: Bool? {

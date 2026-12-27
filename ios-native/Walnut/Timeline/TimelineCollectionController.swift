@@ -255,7 +255,10 @@ final class TimelineCollectionController: UIViewController {
                 self.collectionView.reloadData()
                 self.layout.invalidateLayout()
                 self.followOrRestore(anchor: anchor, holdsRow: holdsRow, gestureRow: gestureRow)
-                if isFinal { self.tellOpenClock() }
+                if isFinal {
+                    self.showAsked()
+                    self.tellOpenClock()
+                }
             }
         } else {
             // Targeted update — one tracked batch, touched cells only.
@@ -293,6 +296,7 @@ final class TimelineCollectionController: UIViewController {
                 }
                 followOrRestore(anchor: anchor, holdsRow: holdsRow, gestureRow: gestureRow)
             }
+            showAsked()
             tellOpenClock()
         }
     }
@@ -493,6 +497,40 @@ final class TimelineCollectionController: UIViewController {
         // run to cancel the automatic animated clamp described above (skipping
         // it when cur == target left the animation alive → offset drift).
         cv.setContentOffset(CGPoint(x: 0, y: target), animated: false)
+    }
+
+    // MARK: - A message asked for
+
+    private var asked: (messageID: String, then: () -> Void)?
+
+    /// Brings a message in sight, under the top edge, and marks it a moment: now, or with the rows that hold it.
+    func show(messageID: String, then: @escaping () -> Void) {
+        asked = (messageID, then)
+        showAsked()
+    }
+
+    private func showAsked() {
+        guard isViewLoaded, let cv = collectionView, let to = asked,
+              let i = rows.firstIndex(where: { messageID(fromRowID: $0.id) == to.messageID }), let minY = layout.rowMinY(i) else { return }
+        asked = nil
+        // He reads it, no longer the end.
+        programmaticFreezeUntil = CACurrentMediaTime() + 0.25
+        setPinned(false)
+        let top = -cv.adjustedContentInset.top
+        let end = max(top, cv.contentSize.height - cv.bounds.height + cv.adjustedContentInset.bottom)
+        cv.setContentOffset(CGPoint(x: 0, y: min(max(minY + top - 12, top), end)), animated: false)
+        cv.layoutIfNeeded()
+        if let cell = cv.cellForItem(at: IndexPath(item: i, section: 0)) {
+            let mark = UIView(frame: cell.bounds)
+            mark.backgroundColor = UIColor(Theme.tint).withAlphaComponent(0.16)
+            mark.layer.cornerRadius = 12
+            mark.isUserInteractionEnabled = false
+            cell.addSubview(mark)
+            UIView.animate(withDuration: 0.5, delay: 1.2) { mark.alpha = 0 } completion: { _ in mark.removeFromSuperview() }
+            UIAccessibility.post(notification: .layoutChanged, argument: cell)
+        }
+        noteEndGap(distanceFromBottom())
+        to.then()
     }
 
     // MARK: - Bottom pin

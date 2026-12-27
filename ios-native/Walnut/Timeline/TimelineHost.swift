@@ -56,6 +56,9 @@ struct TimelineHost: UIViewControllerRepresentable {
     /// Bumped by the store when a layout-shifting mutation should re-assert
     /// the pinned bottom (send, turn-end, streaming re-assert).
     var scrollToBottomSignal: Int
+    /// The message to bring in sight, once per jump, and the word that it is.
+    var show: TimelineShow? = nil
+    var onShown: () -> Void = {}
     /// Sticky user intent — same closures the ScrollBottomTracking modifier
     /// consumed (reads/writes the store's @ObservationIgnored bottomPinned).
     var isPinned: () -> Bool
@@ -136,6 +139,10 @@ struct TimelineHost: UIViewControllerRepresentable {
             coordinator.lastScrollSignal = scrollToBottomSignal
             controller.scrollToBottom(animated: false)
         }
+        if let show, show != coordinator.lastShow {
+            coordinator.lastShow = show
+            controller.show(messageID: show.messageID, then: onShown)
+        }
     }
 
     @MainActor
@@ -143,6 +150,7 @@ struct TimelineHost: UIViewControllerRepresentable {
         weak var controller: TimelineCollectionController?
         var latestInput: TimelineInput?
         var lastScrollSignal = 0
+        var lastShow: TimelineShow?
         var expandedRowIDs: Set<String> = []
         var onAction: (TimelineRowAction) -> Void = { _ in }
         /// Chosen at the first build: a session page takes the layout made ahead for it.

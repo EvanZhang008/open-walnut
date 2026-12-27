@@ -10,7 +10,6 @@ enum OrgLightAct {
     /// The writing sheet: on a reply, or (nil) to the thread.
     case write(OrgLightCard.Row?)
     case snooze(OrgLightCard.Row, Date)
-    case chat(OrgLightCard.Row)
     /// Folds what he handled now.
     case clear
 }
@@ -72,6 +71,7 @@ extension OrgThreadCard {
     private var lightActs: OrgLightActs {
         OrgLightActs(ack: { onLight(.ack($0, $1)) }, undo: { onLight(.undo(box: $0.box.key, $1)) }, pick: { onLight(.pick($0, $1)) },
                      write: { onLight(.write($0)) }, snooze: { onLight(.snooze($0, $1)) },
+                     chat: chatJump.map { jump in { jump.asked = $0.box.messages.last } },
                      draft: { OrgThreadFollowUpDraft.boxKey(card: followUpKey, box: $0.box.key) })
     }
 

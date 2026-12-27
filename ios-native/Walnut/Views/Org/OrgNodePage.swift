@@ -77,6 +77,8 @@ struct OrgNodePageHost: ViewModifier {
     /// The chat stops covering itself (`SessionConversationView.coveredUntilPage`): the restored
     /// page is on top, or it will not go up.
     var uncover: () -> Void = {}
+    /// Its cards' way to a message of the chat (`OrgChatJump`).
+    var chatJump: OrgChatJump? = nil
     @Environment(\.orgPagePlace) private var orgPagePlace
     @State private var pages = OrgPagesOnScreen.shared
     /// Which Brief rewrite was read here: the Brief segment's dot (`OrgBriefSeen`).
@@ -93,6 +95,7 @@ struct OrgNodePageHost: ViewModifier {
                 OrgNodePage(route: route, followsLinks: follows, link: link)
                     // Said again here: a pushed page is not promised the environment of its host.
                     .environment(\.orgPagePlace, orgPagePlace)
+                    .environment(\.orgChatJump, chatJump)
                     // Not a chat, though it opens over one: its thread cards keep the app's colour
                     // (the web's `.top-thread`), whatever palette the chat under it paints with.
                     .walnutPalette(.app)

@@ -345,6 +345,32 @@ final class SessionConversationStore {
         scrollToBottomSignal += 1
     }
 
+    /// The message the timeline is to bring in sight ("Show in chat"); nil once it did.
+    private(set) var show: TimelineShow?
+    @ObservationIgnored private var shows = 0
+    func shown() { Task { @MainActor in show = nil } }
+
+    /// Goes to message `m` of a thread, reading older pages while one can hold it. False: it is not in this chat.
+    func showInChat(_ m: OrgThreadMessage) async -> Bool {
+        // The older pages stay while he is not at the end.
+        let pinned = bottomPinned
+        bottomPinned = false
+        while isActive {
+            if let id = OrgLightChat.row(of: m, in: messages) {
+                shows += 1
+                show = .init(messageID: id, n: shows)
+                return true
+            }
+            guard showsLoadEarlier, OrgLightChat.canBeOlder(m, than: historyMessages) else { break }
+            let first = historyMessages.first?.createdAt
+            await loadEarlier()
+            while loadingEarlier, isActive { try? await Task.sleep(for: .milliseconds(50)) }
+            guard historyMessages.first?.createdAt != first else { break }
+        }
+        bottomPinned = pinned
+        return false
+    }
+
     /// A send of his own that did not go sits at the end, out of sight when he reads earlier: the
     /// jump says so. Only the bubbles drawn as "Not sent" count (`ChatMessage.showsNotSent`), never
     /// one waiting for its automatic retry, which sends itself. Only the unsettled bubbles are read.

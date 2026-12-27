@@ -131,10 +131,11 @@ struct OrgLightBox: View {
     @ViewBuilder
     private var menu: some View {
         let reply = canReply && !row.state.waits, snooze = canSnooze && box.named?.reply != nil && row.state.waits
-        if reply || snooze || acts.chat != nil {
+        let chat = box.messages.isEmpty ? nil : acts.chat
+        if reply || snooze || chat != nil {
             Menu {
                 if reply { Button("Reply", systemImage: "arrowshape.turn.up.left") { acts.write(row) }.accessibilityIdentifier("org.thread.box.reply") }
-                if let chat = acts.chat { Button("Show in chat", systemImage: "text.bubble") { chat(row) }.accessibilityIdentifier("org.thread.box.chat") }
+                if let chat { Button("Show in chat", systemImage: "text.bubble") { chat(row) }.accessibilityIdentifier("org.thread.box.chat") }
                 if snooze {
                     Section("Snooze this reply") {
                         ForEach(OrgLight.snoozes(now: Date()), id: \.label) { s in Button(s.label) { acts.snooze(row, s.until) } }

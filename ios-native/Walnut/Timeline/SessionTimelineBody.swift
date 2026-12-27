@@ -149,6 +149,8 @@ struct SessionTimelineBody: View {
                 // Experiment threads_list_hidden: an agent's own thread list leaves every reply.
                 listHidden: ServerClientSettings.shared.listHidden,
                 scrollToBottomSignal: store.scrollToBottomSignal + repinSignal,
+                show: store.show,
+                onShown: { store.shown() },
                 isPinned: { store.bottomPinned },
                 openClockSession: previewSessionID,
                 setPinned: { store.bottomPinned = $0 },

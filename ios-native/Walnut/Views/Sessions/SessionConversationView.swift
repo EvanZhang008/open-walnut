@@ -50,6 +50,8 @@ struct SessionConversationView: View {
     @State private var showTask = false
     /// An Org node's Threads, Tasks or Brief page, pushed over its chat.
     @State private var orgRoute: OrgNodeRoute?
+    /// "Show in chat", asked on a thread's card.
+    @State private var chatJump = OrgChatJump()
     /// The Chat tab's copy: it opens the node's page for a thread push (`OrgNodePageLink`), and
     /// that page takes later requests itself. Off for a chat opened anywhere else.
     private let followsOrgLinks: Bool
@@ -233,7 +235,12 @@ struct SessionConversationView: View {
             .modifier(OrgNodePageHost(
                 route: $orgRoute, node: orgNodeIdentity, sessionId: session.id,
                 follows: followsOrgLinks, link: .shared, restore: restoredOrgPage,
-                uncover: { coveredUntilPage = false }))
+                uncover: { coveredUntilPage = false }, chatJump: chatJump))
+            .onChange(of: chatJump.asked) { _, m in
+                guard let m else { return }
+                chatJump.asked = nil
+                showInChat(m)
+            }
             // The page over the chat is kept per node, so a relaunch or a return puts it back;
             // Back forgets it (`ViewMemory`).
             .onChange(of: orgRoute) { old, route in
@@ -268,6 +275,7 @@ struct SessionConversationView: View {
                         .presentationDetents([.large])
                         .presentationDragIndicator(.visible)
                         .modifier(OrgCardStreamHost(live: store.cardStream, threads: OrgThreadsStore.forNode(taskId)))
+                        .environment(\.orgChatJump, chatJump)
                 }
             }
             .alert("Threads did not save", isPresented: $threadsFailed) {
@@ -717,9 +725,20 @@ struct SessionConversationView: View {
                     // Taken once: a page rebuilt (Show Chat and back, a mode switch) does not replay it.
                     onFocusTaken: { onlyFocus = nil })
                 .modifier(OrgCardStreamHost(live: store.cardStream, threads: OrgThreadsStore.forNode(taskId)))
+                .environment(\.orgChatJump, chatJump)
             }
         } else {
             messageList
+        }
+    }
+
+    /// "Show in chat" on a thread's reply: the chat comes up, whatever of its Threads lies over it, and goes to his message.
+    private func showInChat(_ m: OrgThreadMessage) {
+        showThreads = false
+        orgRoute = nil
+        if threadsOnlyActive { onlyChatShown = true }
+        Task {
+            if await !store.showInChat(m) { store.errorMessage = "That message is not in this chat." }
         }
     }
 

@@ -168,7 +168,6 @@ extension OrgThreadsView {
             at(row.box.key)
             lightPick(t, row, option)
         case .write(let row): lightWrite(t, row)
-        case .chat: break
         case .clear:
             Task {
                 let kept = ackStays.unanswered.union(store.writing)
