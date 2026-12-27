@@ -1062,12 +1062,12 @@ export function fileOne(head: HeadRef, round: string, filing: Filing, at: string
 /**
  * Files `reply` as a reply of its own under `head` (named next in `round`),
  * never merged into one before it: the first post of a thread a merge ended, carried onto the kept
- * card (thread-message-numbers.ts). Answers the reply as filed.
+ * card (thread-message-numbers.ts). `under`: the message it goes under (-1: the first post); none: the last the node has read. Answers the reply as filed.
  */
-export function fileCarried(head: HeadRef, round: string, reply: Omit<ThreadReply, 'name'>): ThreadReply {
+export function fileCarried(head: HeadRef, round: string, reply: Omit<ThreadReply, 'name'>, under?: number): ThreadReply {
   const replies = head.replies();
   const place = replies.reduce((n, r) => Math.max(n, replyPlace(r.name)), 0) + 1;
   const filed = { ...reply, name: `${round}${place}` } as ThreadReply;
-  head.set({ replies: [...replies, filed] });
+  head.set({ replies: [...replies, filed] }, under === undefined ? undefined : new Map([[filed.name, under]]));
   return filed;
 }

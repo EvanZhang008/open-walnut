@@ -319,13 +319,14 @@ export function replyDescription<M extends ViewMessage>(t: Pick<ViewThread<M>, '
 /**
  * The answer is the description: the same words, or the reply the description is a part of (`isReply`:
  * OrgThread.replyIs). The earlier note a write carried into the description's end (splitEarlier) is
- * no part of its words: a summary that is an answer plus such a note is that answer. Pure.
+ * no part of its words: a summary that is an answer plus such a note is that answer. Nor is the one an answer carries
+ * (thread-one-wording.ts oneText). Pure.
  */
 export function answerIsDescription(answer: string | undefined, description: string, isReply: boolean): boolean {
   if (!answer) return false;
   const a = flat(answer);
   const d = flat(splitEarlier(description).head);
-  return !!d && (a === d || (isReply && a.includes(d)));
+  return !!d && (a === d || flat(splitEarlier(answer).head) === d || (isReply && a.includes(d)));
 }
 
 /**

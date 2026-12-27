@@ -103,7 +103,9 @@ for (const width of [1568, 390] as const) for (const view of ['list', 'conversat
 
   const twice = await show(TWICE, '4-one-reply')
   await expect(twice.getByText(NEWEST)).toHaveCount(1)
-  await expect(twice.getByText(FIRST)).toHaveCount(0)
+  // What only the older copy says stands once too, under the newest words as the card's earlier note, in that one message.
+  await expect(twice.getByText(FIRST)).toHaveCount(1)
+  await expect(twice.locator('[data-testid="org-request-response"]').filter({ hasText: NEWEST }).filter({ hasText: 'Earlier on this card' }).filter({ hasText: FIRST })).toHaveCount(1)
 
   const line = await show(LINE, '5-question-once')
   await expect(line.getByText(Q5)).toHaveCount(1)

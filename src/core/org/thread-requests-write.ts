@@ -48,6 +48,7 @@ import { answerBeforeAskNow } from './answer-before-ask-switch.js';
 import { ASK_OVER, type AskOver } from '../ask-decision.js';
 import type { ThreadWriter } from './thread-message-types.js';
 import { fileCarried, fileReplies, fileSummary, wasAsked, type AskedBy } from './thread-requests-replies.js';
+import { fileUnrecorded } from './thread-unrecorded-write.js';
 import { settleReport } from './report-said.js';
 import { endDecided, keepMoved, keepUndecided, type PointsThere } from './undecided-write.js';
 import { wasAnsweredThere, type TwinsEnd } from './answered-there.js';
@@ -206,6 +207,8 @@ export function withRequests(cur: ThreadsFile, next: ThreadsFile, o: WithRequest
   if (!o.move) for (const e of live) if (acting(e)) keepChoices(e, curThreads.get(e.t.id));
   const reactions = numberRequests(live, marks, curThreads, heldBefore);
   for (const e of live) if (acting(e)) { fileHeldAsk(e, curThreads.get(e.t.id), o.at); if (o.over) fileAskOver(e, curThreads.get(e.t.id), o.over, o.node, o.at); }
+  // His act on a card (a press, or words or a choice of his) reads what he acts on alone: words there with no reply of their own get one first.
+  for (const e of live) if (acting(e) && curThreads.has(e.t.id) && (o.acts?.thread === e.t.id || e.msgs.some((m) => !curMsgs.has(m.id)))) fileUnrecorded(e);
   let sharedNow: ReadonlySet<string> | undefined;
   const shared = () => (sharedNow ??= sharedAnswers(next.threads));
   placeReactions(reactions, curMsgs, acting, shared, (e, askId, since) => askedAgain(curThreads.get(e.t.id), askId, since));

@@ -7,6 +7,7 @@
 import type { OrgThread } from './thread-types.js';
 import type { ThreadWriter } from './thread-message-types.js';
 import type { ThreadReply } from './thread-requests.js';
+import { holdsLines } from './thread-one-wording.js';
 
 /** A message by its internal id (tm- his, rp- the node's or its first post) and the thread that held it when it was named. */
 export interface ItemRef { thread: string; id: string }
@@ -102,10 +103,10 @@ function idsOf(t: OrgThread): { node: Map<string, ItemRec>; his: Set<string> } {
   return { node, his: new Set(t.messages.map((m) => m.id)) };
 }
 
-/** The message `r` no longer says the words his card drew (`words`; none named: not asked): his act on it was on other words. One rule for his Snooze and his Acknowledge by name. A write can change a message in place and keep its name and time. Pure. */
+/** The message `r` no longer says the words his card drew (`words`; none named: not asked): his act on it was on other words. One rule for his Snooze and his Acknowledge by name. A write can change a message in place and keep its name and time. A card that drew every line of it, with those of an older copy (thread-one-wording.ts), drew its words. Pure. */
 export const reworded = (words: string | undefined, r: { text?: unknown } | undefined): boolean => {
   const flat = (x: unknown): string => (isStr(x) ? x.replace(/\s+/g, ' ').trim() : '');
-  return words !== undefined && flat(r?.text) !== flat(words);
+  return words !== undefined && flat(r?.text) !== flat(words) && !holdsLines(words, String(r?.text ?? ''));
 };
 
 /** Why a door's fields by id cannot go on this thread now, or null: read under the lock, on the file the write holds. */

@@ -144,8 +144,9 @@ async function draw() {
 const words = (el: Element | null | undefined) => (el?.textContent ?? '').replace(/\s+/g, ' ')
 const put = async (t: object) => { await fsp.mkdir(`${WALNUT_HOME}/org/threads`, { recursive: true }); await fsp.writeFile(`${WALNUT_HOME}/org/threads/${NODE}.json`, JSON.stringify({ version: 1, taskId: NODE, threads: [t] })) }
 
-const { openLetterThread } = await import('../../src/core/org/letter-thread-model.js')
-const { openChoiceThread } = await import('../../src/core/org/choice-thread-model.js')
+const { openLetterThread, settleLetterThread } = await import('../../src/core/org/letter-thread-model.js')
+const { choiceOutcome, openChoiceThread, settleChoiceThread } = await import('../../src/core/org/choice-thread-model.js')
+const { letterOutcome } = await import('../../src/core/human-inbox/letter-threads.js')
 const LT = 'lt-00000000-0000-4000-8000-000000000001'
 const Q = 'Larch or oak for the raised bed?', WHY = 'Larch is cheaper; oak lasts longer.'
 const OPTS = [{ id: 'a', label: 'Larch' }, { id: 'b', label: 'Oak' }]
@@ -200,6 +201,25 @@ describe('a decision that waits on him can be answered where it stands', () => {
     expect(none).toEqual([])
   }, 60_000)
 
+  it('ended by its asker with a reason after a plain answer, it asks no more and the card says why', async () => {
+    const why = 'The boards are bought.', letter = { id: LT, subject: Q, thread: [] }
+    const ENDS: Array<[() => Raw, (t: Raw) => Raw | undefined]> = [
+      [letterCard, (t) => settleLetterThread({ version: 1, taskId: NODE, threads: [t] } as never, ID, letterOutcome({ ...letter, answered: { actionId: 'withdrawn', label: 'Withdrawn', at: Date.now(), freeText: why } } as never, 'withdrawn')!, at(0))?.thread as Raw],
+      [boardCard, (t) => settleChoiceThread({ version: 1, taskId: NODE, threads: [t] } as never, ID, choiceOutcome({ over: true, option: '', text: why, text_by: 'agent' }), at(0))?.thread as Raw],
+    ]
+    for (const [make, end] of ENDS) {
+      await clear(); await emptyHome(); inInbox(false)
+      await put({ ...make(), id: ID }); await store.readThreads(NODE)
+      await store.patchThread(NODE, ID, { watch: true } as never, 'human')
+      await store.patchThread(NODE, ID, { reply: 'The soil is in.', state: 'answered' } as never, `task:${NODE}` as never, { sid: 'sess-garden-1', host: '__local__' } as never, { author: true } as never)
+      const ended = end(structuredClone((await store.readThreads(NODE)).threads[0] as Raw))!
+      await emptyHome(); await put(ended); await draw()
+      expect([(await served()).status5.thread, answers().length]).toEqual(['read', 0])
+      await openAll()
+      expect(words(host)).toContain(why)
+    }
+  })
+
   it('a letter that waits no more, whose card says news since: the news stays on the card, and the question has a field', async () => {
     inInbox(false)
     const { status5: _s, ...raw } = await hold(letterCard(), 'needs', true) as Raw
@@ -218,11 +238,16 @@ const card = (over: Raw): Raw => ({ id: ID, title: 'Raised bed', titled: true, s
 const post = (more: Raw = {}): Raw => ({ text: POST, at: at(300), from: 'node', by: BY, req: 1, round: 'A', ...more })
 /** His question with the answer kept on it as words alone, and the replies beside it. */
 const kept = (replies: Raw[], more: Raw = {}): Raw => ({ id: 'tm-000000000001', at: at(200), text: HIS, via: 'follow-up', req: 1, round: 'A', answer: { text: OLD, at: at(190) }, answerFiled: answerMark({ text: OLD, at: at(190) }), replies, ...more })
-/** Before OWN_KEY_SINCE (thread-unrecorded.ts): his act then was on all he saw there. */
-const READ = { acted: { at: '2026-12-20T00:00:00.000Z', how: 'ack' } }
+/** An act of his with no record of the words before it: an older version's, on all he saw there (thread-unrecorded.ts). */
+const READ = { acted: { at: at(40), how: 'ack' } }
 const wipe = async () => { await clear(); await emptyHome() }
 const drawn = () => [...host.querySelectorAll('[data-testid="org-request-response"]')].filter((e) => words(e).trim())
 const saysOf = (text: string) => drawn().filter((e) => words(e).startsWith(text)).map((e) => (/Acknowledged/.test(words(e)) ? 'read' : /See newer message/.test(words(e)) ? 'newer' : /Needs you/.test(words(e)) && e.querySelector('[data-testid="org-response-ack"], [data-testid="org-thread-entry-ack"]') ? 'unread' : `none: ${words(e)}`))
+/** Opens what the card folds: its Requests, their lines and its boxes. */
+const openAll = async () => {
+  await act(async () => { (host.querySelector('[data-testid="org-request-all"]') as HTMLElement | null)?.click() })
+  for (let i = 0; i < 4; i++) for (const e of host.querySelectorAll('[aria-expanded="false"]')) if (/^org-(request|response|thread-box-line)/.test(e.getAttribute('data-testid') ?? '')) await act(async () => { (e as HTMLElement).click() })
+}
 const press = async (text: string) => {
   const key = drawn().find((e) => words(e).startsWith(text))!.querySelector('[data-testid="org-response-ack"], [data-testid="org-thread-entry-ack"]') as HTMLElement
   await act(async () => { key.click(); await vi.waitFor(() => { if (!writes.length) throw new Error('the press wrote nothing') }); while (writes.length) await writes.shift() })
@@ -301,6 +326,33 @@ describe('words kept with no reply of their own say their status, as every other
       expect((await served()).status5.messages['rp-0000000000a6']).toBe('read')
       for (const e of host.querySelectorAll('[data-testid="org-request-read"]')) await act(async () => { (e as HTMLElement).click() })
       expect(saysOf(text)).toEqual(['newer'])
+    }
+  })
+
+  it('an act of his with no record beside it is an older version\'s and read what stood before it, whenever that was', async () => {
+    for (const when of ['2026-12-20T00:00:00.000Z', at(40), '2027-03-01T00:00:00.000Z']) for (const [old, make] of [[POST, (r: Raw[]) => card({ opener: post({ replies: r }) })], [OLD, (r: Raw[]) => card({ messages: [kept(r)] })]] as Array<[string, (r: Raw[]) => Raw]>) {
+      await wipe(); await show('list', make([reply('A2', NEW, 100, { acted: { at: when, how: 'ack' } })]))
+      expect((await served()).status5.thread, when).toBe('done')
+      await openAll(); expect(saysOf(old)).toEqual(['read'])
+    }
+  })
+
+  it('his words to a later reply, or his answer to it given on another card, read that one alone: the words before it stay his', async () => {
+    await show('list', card({ opener: post({ replies: [reply('A2', NEW, 190)] }), messages: [kept([reply('B1', 'Two boards are left.', 100)], { req: 2, round: 'B', via: 'chat', readsNothing: true })] }))
+    await store.fileThreadMessage(NODE, { text: 'Good, keep those two for the shed door.', at: new Date().toISOString(), via: 'follow-up', threadId: ID, re: 'tm-000000000001', reReplies: ['B1'], sid: 'sess-garden-1' } as never)
+    await draw()
+    expect([saysOf(POST), saysOf(OLD), saysOf(NEW)]).toEqual([['unread'], ['unread'], ['unread']])
+    await wipe()
+    await show('list', card({ opener: post({ replies: [reply('A2', WHY, 190, { kind: 'ask', from: 'ask', ask: Q, askId: 'wood', options: ['Larch', 'Oak'], acted: { at: at(50), how: 'choice', pick: { label: 'Oak' }, there: { thread: 'th-000000000002' } } })] }) }))
+    expect(saysOf(POST)).toEqual(['unread'])
+  })
+
+  it('a later note that is done of itself, naming no newer message, takes the place of nothing', async () => {
+    for (const acted of [{ at: at(50), how: 'done' }, { at: at(50), how: 'done', in: at(299) }]) {
+      await wipe(); await show('list', card({ opener: post({ at: at(290), replies: [reply('A2', 'Which tap? No longer asked: the tap is in.', 50, { kind: 'update', from: 'ask', placed: true, acted })] }) }))
+      expect([saysOf(POST), (await served()).status5.thread]).toEqual([['unread'], 'read'])
+      await wipe(); await show('list', card({ messages: [kept([reply('A1', 'Watered today.', 50, { kind: 'update', acted })])] }))
+      expect([saysOf(OLD), (await served()).status5.thread]).toEqual([['unread'], 'read'])
     }
   })
 
@@ -395,11 +447,12 @@ describe('the first post of a card, beside a question that has a box of its own,
   })
 })
 
-describe('one stored reply is one text on the card, its newest', () => {
+describe('one stored reply is one text on the card', () => {
   const FIRST = 'The beds are dug. Rosa waters the ferns until Friday, twice a day.', NEWEST = 'The beds are dug. Rosa waters the ferns until Sunday, as the heat stays.'
   const its = (more: Raw = {}): Raw => reply('A1', NEWEST, 300, { kind: 'update', from: 'opener', ...more })
   const count = (text: string) => words(host).split(text).length - 1
   const SHAPES: Record<string, () => Raw> = {
+    // What only the older copy says is under the newest words, as the card's earlier note (`noted`).
     'the first post, its reply written again': () => card({ opener: post({ id: 'rp-0000000000a1', text: FIRST, replies: [its()] }) }),
     'the first post, its reply written again, and the summary': () => card({ reply: NEWEST, replyAt: at(280), opener: post({ id: 'rp-0000000000a1', text: FIRST, replies: [its({ at: at(280) })] }) }),
     'the first post, its summary kept again later with the same words': () => card({ reply: NEWEST, replyAt: at(290), opener: post({ id: 'rp-0000000000a1', text: NEWEST, replies: [its()] }) }),
@@ -408,9 +461,11 @@ describe('one stored reply is one text on the card, its newest', () => {
   }
   it.each((['list', 'by conversation', 'above a chat, opened whole'] as View[]).flatMap((v) => Object.keys(SHAPES).map((how) => [how, v] as const)))('%s, %s: drawn once, read with one press', async (how, v) => {
     view = v; await put(SHAPES[how]!()); await draw()
-    expect([count(NEWEST), count(FIRST), saysOf(NEWEST)]).toEqual([1, 0, ['unread']])
+    const noted = how.includes('written again') ? 1 : 0
+    expect([count(NEWEST), count(FIRST), saysOf(NEWEST)]).toEqual([1, noted, ['unread']])
+    if (noted) expect(words(host)).toMatch(/Earlier.*The beds are dug\. Rosa waters the ferns until Friday/)
     await press(NEWEST)
-    expect([count(NEWEST), count(FIRST), saysOf(NEWEST)]).toEqual([1, 0, ['read']])
+    expect([count(NEWEST), count(FIRST), saysOf(NEWEST)]).toEqual([1, noted, ['read']])
     expect((await served()).status5.thread).toBe('done')
   })
 
@@ -423,13 +478,13 @@ describe('one stored reply is one text on the card, its newest', () => {
 
   it('the answer kept on his message, its reply the summary of that moment and written in place of the first', async () => {
     await put(card({ messages: [kept([reply('A1', 'On it.', 195, { told: true, acted: { at: at(195), how: 'told' } }), reply('A2', NEWEST, 190, { from: 'summary', replaces: 'A1' })], { answer: { text: FIRST, at: at(190), part: true }, answerFiled: answerMark({ text: FIRST, at: at(190) }) })] }))
-    await one(NEWEST); expect(count(FIRST)).toBe(0)
+    await one(NEWEST); expect(count(FIRST)).toBe(1)
   })
 
   it('one answer kept on several messages, its reply written again, stays one answer of one Request', async () => {
     const mine = (n: number, replies: Raw[]) => kept(replies, { id: `tm-00000000000${n}`, req: n, at: at(200 - n), text: `Question ${n}?`, answer: { text: FIRST, at: at(190), part: true }, answerFiled: answerMark({ text: FIRST, at: at(190) }) })
     await put(card({ messages: [mine(1, []), mine(2, []), mine(3, [reply('A1', NEWEST, 190)])] })); await draw()
-    expect([count(FIRST), count(NEWEST), host.querySelectorAll('[data-testid="org-thread-entry"]').length]).toEqual([0, 1, 1])
+    expect([count(FIRST), count(NEWEST), host.querySelectorAll('[data-testid="org-thread-entry"]').length]).toEqual([1, 1, 1])
     expect(words(host)).not.toContain('Answered with')
   })
 
@@ -437,11 +492,43 @@ describe('one stored reply is one text on the card, its newest', () => {
     const ask = (name: string, text: string, min: number, more: Raw): Raw => reply(name, text, min, { kind: 'ask', from: 'summary', ask: 'Larch or oak?', askId: 'wood', options: ['Larch', 'Oak'], ...more })
     await put(card({ state: 'needs', ask: 'Larch or oak?', askId: 'wood', needsAt: at(190), options: OPTS, reply: 'Oak lasts.', replyAt: at(100), opener: post({ replies: [ask('A2', NEWEST, 190, { acted: { at: at(100), how: 'legacy' } }), ask('A3', 'Oak lasts.', 100, { replaces: 'A2' })] }),
       messages: [kept([], { req: undefined, round: undefined, reactsTo: { req: 1 }, readsNothing: true, answer: { text: FIRST, at: at(190), part: true }, answerFiled: answerMark({ text: FIRST, at: at(190) }) })] })); await draw()
-    await act(async () => { (host.querySelector('[data-testid="org-request-all"]') as HTMLElement | null)?.click() })
-    for (let i = 0; i < 3; i++) for (const e of host.querySelectorAll('[aria-expanded="false"]')) if (/^org-(request|response)/.test(e.getAttribute('data-testid') ?? '')) await act(async () => { (e as HTMLElement).click() })
-    expect(count(FIRST)).toBe(0)
+    await openAll()
+    expect(count(FIRST)).toBe(1)
     expect(drawn().filter((e) => !/Acknowledged|Needs you|Replaced by|Replied/.test(words(e))).map(words)).toEqual([])
     expect(words(host)).toContain('Replaced by a newer question')
+  })
+
+  const MORE = `${FIRST}\n\nThe hose is in the shed; please lock it.`
+  const TWICE: Record<string, [string, string]> = {
+    'the older copy has one more paragraph': [MORE, FIRST],
+    'the older copy has lines between those of the newer': [`The beds are dug.\nThe hose leaks.\nRosa waters the ferns.`, 'The beds are dug.\nRosa waters the ferns.'],
+    'the newer has one more paragraph': [FIRST, MORE],
+    'no line of one is in the other': ['The larch came late.\nThe saw is dull.', 'Paint the shed on Monday.'],
+    'some lines are': ['The beds are dug.\nThe hose leaks.', 'The beds are dug.\nRosa mended the hose.'],
+  }
+  const PLACES: Record<string, (old: string, now: string, more?: Raw) => Raw> = {
+    'the first post': (old, now, more) => card({ ...LINE, opener: post({ id: 'rp-0000000000a1', text: old, replies: [its({ text: now, ...more })] }) }),
+    'the first post, also the summary': (old, now, more) => card({ ...LINE, reply: now, replyAt: at(280), opener: post({ id: 'rp-0000000000a1', text: old, replies: [its({ text: now, at: at(280), ...more })] }) }),
+    'the answer on his message': (old, now, more) => card({ ...LINE, messages: [kept([reply('A1', now, 190, more)], { answer: { text: old, at: at(190) }, answerFiled: answerMark({ text: old, at: at(190) }) })] }),
+    'the answer on his message, also the summary': (old, now, more) => card({ ...LINE, reply: now, replyAt: at(190), messages: [kept([reply('A1', now, 190, { from: 'summary', ...more })], { answer: { text: old, at: at(190) }, answerFiled: answerMark({ text: old, at: at(190) }) })] }),
+  }
+  const linesOf = (text: string) => text.split('\n').map((l) => l.trim()).filter(Boolean)
+  it.each((['list', 'by conversation', 'above a chat, opened whole'] as View[]).flatMap((v) => Object.keys(PLACES).flatMap((where) => Object.keys(TWICE).map((how) => [where, how, v] as const))))('%s, %s, %s: every line of both has its place once, on one message, unread and read', async (where, how, v) => {
+    const [old, now] = TWICE[how]!, all = [...new Set([...linesOf(old), ...linesOf(now)])]
+    // A card with nothing for him has no row in a conversation.
+    for (const more of v === 'by conversation' ? [{}] : [{}, READ]) {
+      await wipe(); view = v; await put(PLACES[where]!(old, now, more)); await draw(); await openAll()
+      const drawnLines = Object.fromEntries(all.map((l) => [l, count(l)]))
+      // A line both have stands again in the earlier note only where neither copy holds the other.
+      for (const l of all) expect(drawnLines[l], l).toBe(how === 'some lines are' && l === 'The beds are dug.' ? 2 : 1)
+      expect(drawn(), words(host)).toHaveLength(1)
+      expect((await served()).status5.thread).toBe(more === READ ? 'done' : 'read')
+    }
+  })
+
+  it('an update of the very moment of the kept answer is another message: both are drawn, each with its own key', async () => {
+    await put(card({ messages: [kept([reply('A1', 'Shall I order the lid?', 190, { kind: 'update', from: 'summary' })])] })); await draw()
+    expect([saysOf(OLD), saysOf('Shall I order the lid?')]).toEqual([['unread'], ['unread']])
   })
 
   it('two answers of one session message, at two times, stay two', async () => {
