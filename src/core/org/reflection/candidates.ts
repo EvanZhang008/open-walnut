@@ -62,7 +62,7 @@ export interface ReflectionThread {
 }
 
 /** The thread as the card he reads: asking the decision it keeps. Pure. */
-const asRead = (th: ReflectionThread): ReflectionThread => (th.kept ? { ...th, askId: undefined, replySid: undefined, ...th.kept, state: 'needs' } : th);
+export const asRead = (th: ReflectionThread): ReflectionThread => (th.kept ? { ...th, askId: undefined, replySid: undefined, ...th.kept, state: 'needs' } : th);
 
 export interface Candidate {
   key: string;

@@ -13,13 +13,14 @@
  */
 import { log } from '../../../logging/index.js';
 import type { Task } from '../../types.js';
+import { workStatusOf } from '../../user-status.js';
 import { answerObject } from './answer-json.js';
 import { sessionNowOf } from './candidates.js';
 import { clip, renderTurns, turnsAfter, type TurnText } from './context.js';
 import { holdCorrection } from './held-corrections.js';
 import { cardNow, LINE_GONE, type HandledDeps } from './moment-age.js';
 import { quoteHolds } from './judge.js';
-import { ownCardsOf, ownCardText } from './own-cards.js';
+import { ownCardsOf, ownCardText, waitsOnHim } from './own-cards.js';
 import { appendDayNote } from './records.js';
 import { cardKeyOf, localDate, readReflectionState, updateReflectionState, type SentCorrection } from './state.js';
 
@@ -103,8 +104,12 @@ const same = (a: SentCorrection, b: SentCorrection) => a.taskId === b.taskId && 
 /** How the task stands now, and the tasks the corrected thread, or a card written since, went to: what no reply of the session says (2026-12-27 audit: a task put back to waiting, a plan another task had written, read as not seen). */
 export async function standsNow(task: Task, items: readonly SentCorrection[], deps: HandledDeps, shown: readonly string[] = []): Promise<TurnText[]> {
   const s = await deps.askNow?.(task.id).catch(() => undefined) ?? task.user_status;
-  const says = [s?.now, s?.next, s?.waitingOn ? `waits on: ${s.waitingOn}` : ''].filter(Boolean).join(' ');
-  const out: TurnText[] = [{ role: 'agent', at: 'now', text: `The task now: phase ${task.phase}, status ${s?.state === 'needs' ? 'waits on the user' : s?.state ?? 'unknown'}.${says ? ` Its status line: ${clip(says, 600)}` : ''}` }];
+  // Where the work stands, and beside it a question that is still open: a task that is done keeps an older question of his.
+  const work = workStatusOf({ user_status: s });
+  const word = (state?: string) => (state === 'needs' ? 'waits on the user' : state ?? 'unknown');
+  const asks = word(s?.state) === word('needs') && word(work?.state) !== word('needs') ? ', with a question still waiting on the user' : '';
+  const says = [s?.now, s?.next, work?.waitingOn ? `waits on: ${work.waitingOn}` : ''].filter(Boolean).join(' ');
+  const out: TurnText[] = [{ role: 'agent', at: 'now', text: `The task now: phase ${task.phase}, status ${word(work?.state)}${asks}.${says ? ` Its status line: ${clip(says, 600)}` : ''}` }];
   const on = new Set(items.flatMap((i) => (i.card?.thread ? [i.card.thread.id] : [])));
   const corrected = on.size ? (await deps.readThreads(task.id).catch(() => [])).filter((th) => on.has(th.id)).flatMap((th) => th.tasks ?? []) : [];
   const handed = [...new Set([...corrected, ...shown])].filter((id) => id !== task.id).slice(0, 4);
@@ -140,7 +145,7 @@ export async function followUp(node: Task, nodeName: string, tasks: readonly Tas
     for (const s of items) {
       if (!s.card) continue;
       const now = await cardNow({ task, ...(s.card.thread ? { thread: s.card.thread } : {}) }, deps, false).catch(() => 'unknown' as const);
-      if (now === null) cards.push({ role: 'agent', at: 'now', text: `(correction ${items.indexOf(s) + 1}) ${!s.card.thread && own.some((th) => th.state === 'needs' && !th.closed) ? LINE_GONE : CARD_GONE}` });
+      if (now === null) cards.push({ role: 'agent', at: 'now', text: `(correction ${items.indexOf(s) + 1}) ${!s.card.thread && own.some(waitsOnHim) ? LINE_GONE : CARD_GONE}` });
       else if (now !== 'unknown') cards.push(...now.map((t) => ({ ...t, text: `(correction ${items.indexOf(s) + 1}) ${t.text}` })));
     }
     for (const th of own) cards.push({ role: 'agent', at: 'now', text: ownCardText(th) });

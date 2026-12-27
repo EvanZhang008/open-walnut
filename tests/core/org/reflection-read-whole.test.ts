@@ -58,6 +58,20 @@ describe('what he reads of an ask is its line and the cards of its Threads', () 
     expect(prompt.split('the pier closes at nine')).toHaveLength(2)
   })
 
+  it('a decision left open under newer words is read as waiting on him, with those words beside it', async () => {
+    const kept = { reply: 'Close the pier at nine or at ten?', replyAt: iso(-HOUR), options: [{ label: 'At nine' }] }
+    const prompt = await lookBack([card({ state: 'done', reply: 'The tide was read.', options: undefined, kept })])
+    expect(prompt).toContain('Close the pier at nine or at ten?')
+    expect(prompt).toContain('[At nine]')
+    expect(prompt).toContain('The tide was read.')
+    expect(prompt).not.toContain('waits on the user no more')
+  })
+
+  it('says where the work stands, not only the older question left open beside it', async () => {
+    const prompt = await lookBack([card()], { askNow: async () => ({ state: 'needs', ask: LINE, work: { state: 'done' } }) })
+    expect(prompt).toContain('status done, with a question still waiting on the user.')
+  })
+
   it('a line off his list still leaves the card that asks the same to be read', async () => {
     const prompt = await lookBack([card()], { askNow: async () => ({ state: 'working' }) })
     expect(prompt).toContain(LINE_GONE)

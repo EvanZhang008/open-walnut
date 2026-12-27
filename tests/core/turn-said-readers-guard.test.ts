@@ -22,6 +22,7 @@ const WORK: Record<string, string> = {
   'core/org/team-note.ts': 'the lead\'s note: what the task asks the user, and beside it where its work stands',
   'core/org/own-turns.ts': 'whether the wait its lead was told of is still the same',
   'core/org/ask-taken-report.ts': 'a card takes the question off the report or gives it back: the turn\'s own word stays',
+  'core/org/reflection/follow-up.ts': 'whether what a correction asked for was done: how the work stands, and beside it a question still open',
   'core/sessions/machine-wake.ts': 'work that waits on the machine is woken when it is back',
   'core/sessions/session-request-notify.ts': 'whether a request\'s target still works, before "ended without a reply"',
   'core/sessions/status-push.ts': 'the line a follower or an asker hears of a move: both',
