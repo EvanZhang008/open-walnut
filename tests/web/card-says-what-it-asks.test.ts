@@ -95,6 +95,14 @@ const sent: Array<{ ack_answers?: Array<{ id: string }>; unack?: object }> = []
 const clear = async () => { if (root) { await act(async () => { root!.unmount() }); root = null } document.body.innerHTML = '' }
 beforeAll(() => setReadsNothingRead(() => true))
 afterAll(() => setReadsNothingRead(() => false))
+/** No card is left, in files or in the database: with the database kept, a card written anew was at times read as it was before. */
+const emptyHome = async () => {
+  closeThreadsDb()
+  await fsp.rm(WALNUT_HOME, { recursive: true, force: true })
+  await fsp.mkdir(WALNUT_HOME, { recursive: true })
+  await updateConfig({ experimental: { ...LIVE_THREADS_FLAGS } })
+  await refreshPromptInputs()
+}
 beforeEach(async () => {
   view = 'list'
   localStorage.clear()
@@ -103,11 +111,7 @@ beforeEach(async () => {
     threads_reply_is_card: true, threads_card_boxes: true, threads_box_input: true, threads_one_card: true, threads_conversation_status: true, threads_requests: true,
     threads_ack_stays: true, threads_ack_clear: true, threads_keys_below: true, threads_request_response: true, threads_ack_every_card: true, threads_answer_before_ask: true, letters_as_threads: true, threads_time_view: true,
   })
-  closeThreadsDb()
-  await fsp.rm(WALNUT_HOME, { recursive: true, force: true })
-  await fsp.mkdir(WALNUT_HOME, { recursive: true })
-  await updateConfig({ experimental: { ...LIVE_THREADS_FLAGS } })
-  await refreshPromptInputs()
+  await emptyHome()
 })
 afterEach(async () => { await clear(); for (const k of Object.keys(flags)) delete flags[k] })
 
@@ -167,7 +171,7 @@ async function hold(card: Raw, state: string, bare: boolean): Promise<Served> {
   const { status5: _s, ...raw } = await served() as Raw
   const opener = structuredClone(raw.opener)
   for (const r of opener.replies.filter((x: Raw) => x.kind === 'ask')) { if (bare) { delete r.choices; delete r.options } if (state !== 'needs') { r.keptOpen = at(30); r.undecided = true } }
-  closeThreadsDb(); await fsp.rm(`${WALNUT_HOME}/org`, { recursive: true, force: true })
+  await emptyHome()
   await put({ ...raw, opener, state, ...(state === 'needs' ? {} : { options: undefined }) })
   return served()
 }
@@ -199,7 +203,7 @@ describe('a decision that waits on him can be answered where it stands', () => {
   it('a letter that waits no more, whose card says news since: the news stays on the card, and the question has a field', async () => {
     inInbox(false)
     const { status5: _s, ...raw } = await hold(letterCard(), 'needs', true) as Raw
-    closeThreadsDb(); await fsp.rm(`${WALNUT_HOME}/org`, { recursive: true, force: true })
+    await emptyHome()
     await put({ ...raw, reply: 'The boards came.', replyAt: at(10) }); await draw()
     expect(words(host)).toContain('The boards came.')
     expect(answers().some((e) => e.querySelector(FIELD))).toBe(true)
@@ -216,7 +220,7 @@ const post = (more: Raw = {}): Raw => ({ text: POST, at: at(300), from: 'node', 
 const kept = (replies: Raw[], more: Raw = {}): Raw => ({ id: 'tm-000000000001', at: at(200), text: HIS, via: 'follow-up', req: 1, round: 'A', answer: { text: OLD, at: at(190) }, answerFiled: answerMark({ text: OLD, at: at(190) }), replies, ...more })
 /** Before OWN_KEY_SINCE (thread-unrecorded.ts): his act then was on all he saw there. */
 const READ = { acted: { at: '2026-12-20T00:00:00.000Z', how: 'ack' } }
-const wipe = async () => { await clear(); closeThreadsDb(); await fsp.rm(`${WALNUT_HOME}/org`, { recursive: true, force: true }) }
+const wipe = async () => { await clear(); await emptyHome() }
 const drawn = () => [...host.querySelectorAll('[data-testid="org-request-response"]')].filter((e) => words(e).trim())
 const saysOf = (text: string) => drawn().filter((e) => words(e).startsWith(text)).map((e) => (/Acknowledged/.test(words(e)) ? 'read' : /See newer message/.test(words(e)) ? 'newer' : /Needs you/.test(words(e)) && e.querySelector('[data-testid="org-response-ack"], [data-testid="org-thread-entry-ack"]') ? 'unread' : `none: ${words(e)}`))
 const press = async (text: string) => {
@@ -264,7 +268,7 @@ describe('words kept with no reply of their own say their status, as every other
 
   it.each(WHOLE)('%s: one he was through with is never his to read again', async (v) => {
     for (const messages of [[kept([reply('A1', NEW, 100, READ), reply('A2', 'And a lid?', 50)])], [kept([reply('A1', NEW, 100)], { readAt: at(150) })]]) {
-      await clear(); closeThreadsDb(); await fsp.rm(`${WALNUT_HOME}/org`, { recursive: true, force: true })
+      await clear(); await emptyHome()
       await show(v, card({ messages }))
       expect(saysOf(OLD).filter((s) => s !== 'read')).toEqual([])
       expect(drawn().filter((e) => !/Acknowledged|Needs you/.test(words(e))).map(words)).toEqual([])
@@ -316,7 +320,7 @@ describe('words kept with no reply of their own say their status, as every other
     await show('list', card({ messages: [kept([])] }))
     expect((await served()).status5).toMatchObject({ thread: 'read', boxes: { 'tm-000000000001': 'read' } })
     expect(saysOf(OLD)).toEqual(['unread'])
-    await clear(); closeThreadsDb(); await fsp.rm(`${WALNUT_HOME}/org`, { recursive: true, force: true })
+    await clear(); await emptyHome()
     await show('list', card({ messages: [kept([reply('A1', `${OLD} ${NEW}`, 100)])] }))
     expect(drawn().filter((e) => !/Acknowledged|Needs you/.test(words(e))).map(words)).toEqual([])
     await press(OLD)
@@ -365,7 +369,7 @@ describe('the first post of a card, beside a question that has a box of its own,
     const { answersReadOn } = await import('../../web/src/components/org/thread-left')
     for (const how of Object.keys(APART)) {
       const { reply: _r, replyAt: _a, ...only } = APART[how]!({})
-      await clear(); closeThreadsDb(); await fsp.rm(`${WALNUT_HOME}/org`, { recursive: true, force: true })
+      await clear(); await emptyHome()
       await put(only); const t = await served()
       expect(answersReadOn(t, [{ id: 'opener', at: t.opener!.at }], at(0))?.closed, how).toBeUndefined()
       await draw(); await press(POST)
