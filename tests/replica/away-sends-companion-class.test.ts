@@ -65,6 +65,7 @@ const STOPPED_HERE_HELD: Record<string, string> = {
   'delivered.reason': 'the daemon\'s resume did not start it, classified below',
   'r.reason': 'the daemon\'s resume did not start it, classified below',
   '\'the asking session runs on another host\'': 'the request itself names the asker\'s other host',
+  '\'the user stopped this session\'': 'only the user\'s own words start it (core/sessions/person-stop.ts)',
   // The daemon's resume: nothing was written for any of these.
   '\'not a session id\'': 'nothing the daemon can start',
   '\'no transcript of that session on this host\'': 'there is nothing here to resume',
@@ -86,7 +87,8 @@ const STOPPED_HERE_HELD: Record<string, string> = {
 const NOT_STARTED_WHEN: Record<string, string> = {
   // away-sends.ts: the holds of a stopped target.
   'stopped !== undefined && target.taskId && (await deps.task(target.taskId))?.phase === \'COMPLETE\'': 'a complete task is reopened by the Mac alone',
-  'stopped !== undefined && notStarted(raw)': 'the daemon was asked and started none, for a reason of STOPPED_HERE_HELD',
+  'personStopped': 'the user stopped it: only their own words start it, and the Mac\'s queue keeps the message for them (core/sessions/person-stop.ts)',
+  'notStarted(raw)': 'the daemon was asked and wrote none, for a reason of STOPPED_HERE_HELD',
   // away-sends.ts resolveTarget: a target it calls elsewhere is never started.
   'current && (await deps.session(current))?.acp': 'its runner is the Mac\'s ACP worker, never a CLI of this host',
   'online && live.length !== 1': 'only while the Mac answers: it picks',
@@ -105,6 +107,7 @@ const NOT_STARTED_WHEN: Record<string, string> = {
 const REPLIES_NOT_HERE: Record<string, Outcome> = {
   '`Request ${id} is not held by this host`': { via: 'held', why: 'no copy here holds the request, and the companion holds none either: only the Mac knows its asker' },
   'why': { via: 'companion', how: 'an asker stopped on this host is started with the answer (STOPPED_HERE_HELD names each reason it is not); the asker runs on another host: relayed through the companion by the daemon (follower-peer-relay-v1, followerRelayReply), settled here once; held for the Mac only when it cannot be relayed (not_relayed)' },
+  '`The user stopped the asking session (${asker.slice(0, 8)})`': { via: 'held', why: 'only the user\'s own words start a session they stopped: the Mac\'s queue keeps the answer for them (core/sessions/person-stop.ts)' },
 }
 
 /** The routeSend needsPrimary() reasons, by code (core/leader/not-taken-why.ts). */
@@ -243,7 +246,7 @@ describe('a message not delivered on its host while the Mac is away: every reaso
   it('a session stopped on this host is started by both ways a message comes, and held when the start says no', () => {
     // The host's own server: the one hold after a start asks for the start first.
     const sends = read('src/replica/away-sends.ts')
-    expect(sends).toMatch(/if \(stopped !== undefined && notStarted\(raw\)\) return hold\(/)
+    expect(sends).toMatch(/if \(notStarted\(raw\)\) return hold\(/)
     expect(sends).toMatch(/stopped !== undefined \? \{ resume: true \}/)
     expect(read('src/replica/away-replies.ts')).toMatch(/if \(stopped\) return await answerAsker\(ctx, \{ \.\.\.given, start: true \}\) \?\? notHere\(/)
     // The daemon's own answer: the same function, for a send and an answer; never a second way to start one.

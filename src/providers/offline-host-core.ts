@@ -5119,7 +5119,8 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
         if (denied) return denied
         const mid = messageId(d.messageId)
         const delivered = await deliverWithTaskRouting(home, d.toSid, d.text, mid)
-        if (!delivered.ok) return fail(delivered.personStopped ? 'not_running' : 'internal', `delivery failed: ${delivered.reason}`)
+        if (!delivered.ok && delivered.personStopped) return fail('not_running', delivered.reason)
+        if (!delivered.ok) return fail('internal', `delivery failed: ${delivered.reason}`)
         append(home, {
           kind: 'delivery', fromSessionId: typeof d.fromSessionId === 'string' ? d.fromSessionId : '', toSessionId: d.toSid,
           messageId: mid, ...(typeof d.requestId === 'string' ? { requestId: d.requestId } : {}), ...(d.reply === true ? { reply: true } : peerOfText(d.text)),

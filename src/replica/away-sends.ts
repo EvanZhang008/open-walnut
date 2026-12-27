@@ -338,9 +338,9 @@ export function awaySends(deps: AwaySendsDeps): RequestHandler {
       host: view.host, ...(ask ? { requestId: ask.id } : {}),
     }, { title: str(b.title) || undefined })
     // A person stopped it, by this host's own row (person-stop.ts): the leader's queue holds the message for them.
-    if (target.sid && (await deps.session(target.sid))?.personStopped) {
-      return online ? serverDelivers('The user stopped that session; your Mac holds the message for their next words there.') : hold(w, sid, b, mid, 'target_not_started')
-    }
+    const personStopped = !!target.sid && !!(await deps.session(target.sid))?.personStopped
+    if (personStopped && online) return serverDelivers('The user stopped that session; your Mac holds the message for their next words there.')
+    if (personStopped) return hold(w, sid, b, mid, 'target_not_started')
     // A session this host judges: its runner watches the CLI before the line goes in (host-judged-lines.ts).
     await attachJudgeFirst(target.sid ?? null, 'away-sends')
     const raw = await w.call('follower.peer', {
