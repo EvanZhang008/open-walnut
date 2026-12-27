@@ -86,11 +86,15 @@ function kept(t: OrgThread, r: ThreadReply, asks: readonly ThreadReply[]): Answe
   if (!r.acted || !answeredByHim(r)) return null;
   const { at } = r.acted, said = t.messages.find((m) => m.at === at);
   if (said && !hisOwnMessage(said)) return null;
-  const pick = r.acted.pick?.label ?? pickOf(r, t.messages)?.label;
+  const its = words(r);
+  // A press on a card whose asking message keeps no choices of its own (a report's card) is filed as a plain reply with no
+  // pick: the choice his words name, alone or with words of his under it, is his pick (2026-12-27).
+  const named = (text: string | undefined): string | undefined => (its.options?.length && text ? [cardAnswerWordsOn(text, [its.ask ?? '']), ...cardAnswerReadings(text).map((x) => x.words)].map((w) => optionOf(w, its.options!)).find((o) => o !== undefined) : undefined);
+  const pick = r.acted.pick?.label ?? pickOf(r, t.messages)?.label ?? named(said?.text);
   // His words stand on the card he wrote them on: another card his answer ended too keeps what he wrote under his pick, else has none to tell.
   const chose = said?.text?.trim() || (pick && r.acted.there?.words) || pick;
   if (!chose || !(pick || r.acted.ended) || asksBack(chose, pick)) return null;
-  const its = words(r), id = idOf(r), ask = its.ask?.trim() || said?.took?.ask?.trim();
+  const id = idOf(r), ask = its.ask?.trim() || said?.took?.ask?.trim();
   if (!ask) return null;
   // Asked again since, answered or not: that asking is the one to read.
   if (asks.some((x) => x !== r && later(x.at, at) && ((!!id && idOf(x).toLowerCase() === id.toLowerCase()) || sameDecisionExactly(words(x), its)))) return null;

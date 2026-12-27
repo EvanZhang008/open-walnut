@@ -250,6 +250,21 @@ describe('the task above and the task below', () => {
     await decidedThere(shed, above, D, D.picks[0]!, /answered this on/)
   })
 
+  // 2026-12-27, QA: his press on the card of a report, the card above offering the same choices in another order.
+  it('he presses a choice on the card of the report below, the card above lists the choices in another order: it is decided, and its task is told', async () => {
+    const D: Decision = { ask: 'When does the new gate get its lock?', picks: ['On Monday', 'After the paint'] }
+    const shed = await node('Shed'), lock = await node('Lock', shed.id)
+    went(await reportAsks(lock, D))
+    const below = (await reportCard(lock, D)).id
+    const turned: Decision = { ask: D.ask, picks: [D.picks[1]!, D.picks[0]!] }
+    const above = await asking(shed, 'The gate', turned)
+    // The page's press on a task's own question: the choice in the frame of a card's answer, into the task's session, on that card.
+    await send(lock, `Answer to "${D.ask}": ${D.picks[0]!}`, { threadId: below })
+    await ended(shed, above)
+    await decidedThere(shed, above, turned, D.picks[0]!, /answered this on/)
+    expect(await notesOn(shed, above)).toHaveLength(1)
+  })
+
   it('he answers above: the card below is decided, and so is one asked in a report, with the report itself', async () => {
     const D: Decision = { ask: 'Which seat goes under the pear tree?', picks: ['The stone seat', 'The swing'] }
     const shed = await node('Shed'), seat = await node('Seat', shed.id), tree = await node('Tree', shed.id)
