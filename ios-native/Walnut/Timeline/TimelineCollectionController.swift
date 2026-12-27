@@ -529,7 +529,6 @@ final class TimelineCollectionController: UIViewController {
             UIView.animate(withDuration: 0.5, delay: 1.2) { mark.alpha = 0 } completion: { _ in mark.removeFromSuperview() }
             UIAccessibility.post(notification: .layoutChanged, argument: cell)
         }
-        noteEndGap(distanceFromBottom())
         to.then()
     }
 

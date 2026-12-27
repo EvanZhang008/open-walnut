@@ -340,16 +340,19 @@ struct OrgThreadsView: View {
                     // its name and count until he taps its head; Pending triage last, folded at first
                     // (2026-12-06, the user: at the bottom, "the default is collapse"). Off: Pending
                     // triage first, Watching, Needs you (and Done) always open, then the folds.
-                    if lightOn { lightList(lead, sections: sections, shared: shared, now: now, proxy: proxy, parents: parents, first: first) }
-                    ForEach(lightOn ? [] : OrgThreadGroupFolds.drawOrder(on: foldsOn), id: \.self) { key in
-                        if key == OrgThreadGroupFolds.triage {
-                            triageGroup(sections, shared: shared, now: now, proxy: proxy, parents: parents, first: first)
-                        } else if key == OrgThreadGroupFolds.watching {
-                            watchingGroup(sections, shared: shared, now: now, proxy: proxy, first: first)
-                        } else if let g = OrgThreadModel.Group(rawValue: key), OrgThreadModel.openGroups.contains(g) {
-                            openGroup(g, sections: sections, shared: shared, now: now, proxy: proxy, parents: parents, first: first)
-                        } else if let f = Fold(rawValue: key) {
-                            foldGroup(f, sections: sections, shared: shared, now: now, proxy: proxy, parents: parents, first: first)
+                    if lightOn {
+                        lightList(lead, sections: sections, shared: shared, now: now, proxy: proxy, parents: parents, first: first)
+                    } else {
+                        ForEach(OrgThreadGroupFolds.drawOrder(on: foldsOn), id: \.self) { key in
+                            if key == OrgThreadGroupFolds.triage {
+                                triageGroup(sections, shared: shared, now: now, proxy: proxy, parents: parents, first: first)
+                            } else if key == OrgThreadGroupFolds.watching {
+                                watchingGroup(sections, shared: shared, now: now, proxy: proxy, first: first)
+                            } else if let g = OrgThreadModel.Group(rawValue: key), OrgThreadModel.openGroups.contains(g) {
+                                openGroup(g, sections: sections, shared: shared, now: now, proxy: proxy, parents: parents, first: first)
+                            } else if let f = Fold(rawValue: key) {
+                                foldGroup(f, sections: sections, shared: shared, now: now, proxy: proxy, parents: parents, first: first)
+                            }
                         }
                     }
                 }

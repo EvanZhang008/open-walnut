@@ -32,6 +32,7 @@ const OPENS_THE_PAGE: Record<string, string> = {
 const HANDS_TO_HOST: Record<string, string> = {
   // The Org node page owns what shows over it (its `cover`), so a push lowers it in one place.
   'Views/Org/OrgThreadsView.swift': 'Views/Org/OrgNodePage.swift',
+  'Views/Org/OrgLightCardView.swift': 'Views/Org/OrgNodePage.swift',
   'Views/Org/OrgNodeTasksView.swift': 'Views/Org/OrgNodePage.swift',
 }
 

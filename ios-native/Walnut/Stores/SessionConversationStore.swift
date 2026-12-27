@@ -352,9 +352,6 @@ final class SessionConversationStore {
 
     /// Goes to message `m` of a thread, reading older pages while one can hold it. False: it is not in this chat.
     func showInChat(_ m: OrgThreadMessage) async -> Bool {
-        // The older pages stay while he is not at the end.
-        let pinned = bottomPinned
-        bottomPinned = false
         while isActive {
             if let id = OrgLightChat.row(of: m, in: messages) {
                 shows += 1
@@ -367,7 +364,6 @@ final class SessionConversationStore {
             while loadingEarlier, isActive { try? await Task.sleep(for: .milliseconds(50)) }
             guard historyMessages.first?.createdAt != first else { break }
         }
-        bottomPinned = pinned
         return false
     }
 
