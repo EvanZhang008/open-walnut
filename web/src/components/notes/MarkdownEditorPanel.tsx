@@ -12,6 +12,7 @@ import type { FollowLink } from './wiki-link/useFollowWikiLink';
 import type { PendingExternalChange } from '@/hooks/useNoteContent';
 import { flushRawNote } from './raw-note-flush';
 import { bindRawText } from './unsaved-words';
+import { fromOutside } from './extensions/outside-write';
 import { normalizeForEditor } from './notes-content-preprocess';
 import {
   rememberScrollFraction,
@@ -375,7 +376,7 @@ export function MarkdownEditorPanel({
       const currentMd = editor.storage.markdown.getMarkdown();
       if (currentMd !== body) {
         flushingRef.current = path;
-        try { editor.commands.setContent(normalizeForEditor(body), { emitUpdate: true }); } finally { flushingRef.current = null; }
+        try { fromOutside(editor.view, () => editor.commands.setContent(normalizeForEditor(body), { emitUpdate: true })); } finally { flushingRef.current = null; }
       }
       return;
     }

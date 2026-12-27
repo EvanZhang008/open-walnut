@@ -22,7 +22,7 @@ import type { Node as PMNode } from '@tiptap/pm/model';
 import { Plugin, PluginKey, TextSelection } from '@tiptap/pm/state';
 import type { EditorView } from '@tiptap/pm/view';
 import { Decoration, DecorationSet } from '@tiptap/pm/view';
-import { redraw } from './redraw';
+import { redraw } from './outside-write';
 import { loadMath, mathStatus, renderMath, shouldLoadMath, type MathStatus } from './math-katex';
 import './math-render.css';
 

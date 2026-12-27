@@ -27,9 +27,8 @@
 import { useRef, useMemo, useState, useCallback, useImperativeHandle, forwardRef } from 'react';
 import type { Editor } from '@tiptap/core';
 import { NotesEditor } from '@/components/notes/NotesEditor';
-import { normalizeForEditor } from '@/components/notes/notes-content-preprocess';
 import { splitFrontmatter, joinFrontmatter } from '@/components/notes/frontmatter';
-import { entityRefsToMarkdownLinks } from '@/utils/markdown';
+import { showInEditor } from '@/components/notes/editor-merge';
 import { markdownKeepingSource, untouchedMarkdown } from '@/components/notes/editor-keep-source';
 import type { FileSourceEditorHandle } from './FileSourceEditor';
 
@@ -139,8 +138,8 @@ export const FileMarkdownEditor = forwardRef<FileSourceEditorHandle, FileMarkdow
        * on the first real edit. Before that (a clean buffer, which is exactly
        * the agent-pull case) there is no editor to command, so the new seed goes
        * through NotesEditor's OWN external-content sync instead, which a
-       * re-render triggers. `emitUpdate: false` on the imperative path is what
-       * keeps a programmatic set from being reported as a user edit.
+       * re-render triggers. Neither path reports the change as a user edit, and
+       * both keep the caret beside the words it was at.
        */
       setValue: (text: string, base?: string) => {
         // See FileSourceEditor.setValue: a merge's text is not the disk bytes, an
@@ -151,10 +150,7 @@ export const FileMarkdownEditor = forwardRef<FileSourceEditorHandle, FileMarkdow
         appliedRef.current = null;
         const ed = editorRef.current;
         if (ed && !ed.isDestroyed) {
-          ed.commands.setContent(
-            normalizeForEditor(entityRefsToMarkdownLinks(seedRef.current.body)),
-            { emitUpdate: false },
-          );
+          showInEditor(ed, seedRef.current.body);
           appliedRef.current = { text, body: ed.storage.markdown.getMarkdown() as string };
           return;
         }

@@ -38,3 +38,18 @@ describe('the caret stays beside the same words', () => {
     it(what, () => { expect(shown(before, after).trim()).toBe(want); });
   }
 });
+
+describe('the caret the browser moved, and has not told of yet', () => {
+  it('a change from another writer keeps it where the person just put it', () => {
+    const editor = new Editor({ element: null as never, extensions: buildNotesExtensions(), content: 'first\n\nlast' } as never);
+    editor.commands.setTextSelection(1);
+    // The page of an editor on screen: its observer, asked, reads where the browser has the caret.
+    const observer = { flush: () => { editor.commands.setTextSelection(editor.state.doc.content.size - 1); } };
+    const view = new Proxy({ domObserver: observer }, { get: (own, key) => (key === 'domObserver' ? own.domObserver : (Object.getOwnPropertyDescriptor(Editor.prototype, 'view')!.get!.call(editor) as Record<PropertyKey, unknown>)[key]) });
+    Object.defineProperty(editor, 'view', { get: () => view });
+    showInEditor(editor, 'first\n\nan agent wrote this\n\nlast');
+    editor.commands.insertContentAt(editor.state.selection.from, '|');
+    expect(editor.storage.markdown.getMarkdown()).toBe('first\n\nan agent wrote this\n\nlast|');
+    editor.destroy();
+  });
+});

@@ -8,6 +8,7 @@ import type { Editor } from '@tiptap/core';
 import type { MergeResult } from '@open-walnut/three-way-merge';
 import { splitFrontmatter } from './frontmatter';
 import { placeIn } from './caret-place';
+import { fromOutside } from './extensions/outside-write';
 import { loadsAs } from './editor-keep-source';
 import { mergeOver } from './unsaved-words';
 import { normalizeForEditor } from './notes-content-preprocess';
@@ -18,10 +19,18 @@ export function showInEditor(editor: Editor, body: string): void {
   // Saves keep the note's own bytes, so compare documents, not spellings.
   const shown = editor.storage.markdown.getMarkdown();
   if (body === shown || loadsAs(editor, body, shown)) return;
-  const { selection: { from, to }, doc: before } = editor.state;
-  editor.commands.setContent(normalizeForEditor(entityRefsToMarkdownLinks(body)), { emitUpdate: false });
-  const place = placeIn(before, editor.state.doc);
-  editor.commands.setTextSelection({ from: place(from), to: place(to) });
+  replaceDocument(editor, body);
+}
+
+/** Put `body` in place of the document, with the selection beside the same words. It is no edit: nothing is saved for it. */
+export function replaceDocument(editor: Editor, body: string): void {
+  fromOutside(editor.view, () => {
+    const { selection: { from, to }, doc: before } = editor.state;
+    // Normalized on the way in (an orphan checkbox), or `- [ ]` alone would not parse as one.
+    editor.commands.setContent(normalizeForEditor(entityRefsToMarkdownLinks(body)), { emitUpdate: false });
+    const place = placeIn(before, editor.state.doc);
+    editor.commands.setTextSelection({ from: place(from), to: place(to) });
+  });
 }
 
 export type EditorMerge =

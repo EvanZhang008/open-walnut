@@ -12,6 +12,7 @@
 import type { Editor } from '@tiptap/core';
 import { uploadNoteImage } from '@/api/notes';
 import { uploadNoteAttachment } from '@/api/notes-v2';
+import { fromOutside } from './extensions/outside-write';
 
 /**
  * The picture a paste carries, or null. `files` first: macOS WebKit hands a
@@ -48,18 +49,18 @@ export function insertImageFile(file: File, editor: Editor, notePath?: string): 
       if (notePath && editor.schema.nodes.wikiEmbed) {
         const { path } = await uploadNoteAttachment(notePath, base64, mediaType);
         if (editor.isDestroyed) return;
-        editor.chain().focus()
+        fromOutside(editor.view, () => editor.chain().focus()
           .insertContent({ type: 'wikiEmbed', attrs: { target: path } })
-          .run();
+          .run());
       } else {
         const url = await uploadNoteImage(base64, mediaType);
         if (editor.isDestroyed) return;
-        editor.chain().focus().setImage({ src: url }).run();
+        fromOutside(editor.view, () => editor.chain().focus().setImage({ src: url }).run());
       }
     } catch {
       if (editor.isDestroyed) return;
       const dataUrl = reader.result as string;
-      if (dataUrl) editor.chain().focus().setImage({ src: dataUrl }).run();
+      if (dataUrl) fromOutside(editor.view, () => editor.chain().focus().setImage({ src: dataUrl }).run());
     }
   };
   reader.onerror = () => { /* silently skip — user can retry */ };

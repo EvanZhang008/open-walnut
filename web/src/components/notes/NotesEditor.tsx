@@ -30,7 +30,7 @@ import { WikiLinkClickExtension, WIKI_LINK_REFRESH } from './wiki-link/WikiLinkC
 import { WikiLinkDisambiguation } from './wiki-link/WikiLinkDisambiguation';
 import { drawnAsMissing } from './wiki-link/resolve-wiki-link';
 import { useFollowWikiLink, type FollowLink } from './wiki-link/useFollowWikiLink';
-import { redraw } from './extensions/redraw';
+import { fromOutside, redraw } from './extensions/outside-write';
 import { tableExtensions } from './extensions/table-kit';
 import { ListAutoJoin } from './extensions/list-auto-join';
 import { EmptyAwareTaskItem } from './extensions/empty-task-item';
@@ -61,7 +61,7 @@ import { NO_NOTES_LIST_YET } from '@/stores/notes-corpus-store';
 import type { Task } from '@open-walnut/core';
 import { openExternalLink, openInDefaultBrowser } from '@/plugins/link-handlers';
 import { loadsAs } from './editor-keep-source';
-import { placeIn } from './caret-place';
+import { replaceDocument } from './editor-merge';
 import { focusWhenLaidOut } from '@/utils/focus-when-laid-out';
 import { dropFocus } from '@/utils/composer-caret-keep';
 import './notes-editor.css';
@@ -573,7 +573,7 @@ export function NotesEditor({ content, readOnly = false, onDirty, placeholder, c
   useEffect(() => {
     if (!editor || editor.isDestroyed) return;
     if (editor.isEditable === !readOnly) { wasReadOnly.current = readOnly; return; }
-    editor.setEditable(!readOnly);
+    fromOutside(editor.view, () => editor.setEditable(!readOnly));
     if (wasReadOnly.current && !readOnly) editor.commands.focus('end');
     if (readOnly) dropFocus(editor.view.dom as HTMLElement);
     wasReadOnly.current = readOnly;
@@ -655,17 +655,8 @@ export function NotesEditor({ content, readOnly = false, onDirty, placeholder, c
       const scrollEl = editor.view.dom.closest('.global-notes-body, .notes-popup-body') as HTMLElement | null;
       const savedScroll = scrollEl?.scrollTop ?? 0;
 
-      // Save cursor position
-      const { selection: { from, to }, doc: before } = editor.state;
       isExternalUpdate.current = true;
-      // TipTap 3.x: second arg is an options object (was a boolean emitUpdate in 2.x).
-      // Normalize on the way IN (orphan-checkbox ZWSP) so the editor parses it;
-      // the comparison above stays on the bare form so unchanged notes don't
-      // trigger a spurious re-render (the serializer emits the bare form).
-      editor.commands.setContent(normalizeForEditor(preprocessed), { emitUpdate: false });
-      // Restore cursor, beside the same words
-      const place = placeIn(before, editor.state.doc);
-      editor.commands.setTextSelection({ from: place(from), to: place(to) });
+      replaceDocument(editor, content);
       isExternalUpdate.current = false;
 
       // Restore scroll after DOM update

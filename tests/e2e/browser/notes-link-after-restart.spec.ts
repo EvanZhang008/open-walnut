@@ -341,7 +341,7 @@ function lateCaret() {
 }
 const caretLate = (page: Page, late: boolean) => page.evaluate((on) => { (window as unknown as { __caretLate: boolean }).__caretLate = on }, late)
 
-test('a press in the text just before the connection drops, or its links are drawn anew: the words typed next stand where it was', async ({ page, request }) => {
+test('a press in the text just before the connection drops, its links are drawn anew or another writer changes the note: the words typed next stand where it was', async ({ page, request }) => {
   await page.addInitScript(holdSocket)
   await page.addInitScript(lateCaret)
   const put = async (name: string, words: string) => expect((await request.put(api(`/content/${encodeURIComponent(name)}.md`), { data: { content: `---\ntitle: ${name}\n---\n${words}\n` } })).ok()).toBe(true)
@@ -409,5 +409,14 @@ test('a press in the text just before the connection drops, or its links are dra
     await expect(linkIn(page, NOWHERE)).toHaveClass(missing)
     await type(' Once more.', 'The last line. And more. Once more.', 'So Here is The first line.')
     await saved('So Here is The first line.', 'The last line. And more. Once more.')
+  })
+  await test.step('another writer changes this note', async () => {
+    await pressLast('Now ', 'Now So Here is The first line.')
+    await saved('Now So Here is The first line.')
+    const disk = await fs.readFile(path.join(home, 'notes', 'Walled garden.md'), 'utf8')
+    expect((await request.put(api('/content/Walled%20garden.md'), { data: { content: disk.replace('\n\nSee ', '\n\nAn agent wrote this.\n\nSee ') } })).ok()).toBe(true)
+    await expect(editorOf(page), 'the change is shown').toContainText('An agent wrote this.', { timeout: 60_000 })
+    await type(' At last.', 'The last line. And more. Once more. At last.', 'Now So Here is The first line.')
+    await saved('An agent wrote this.', 'The last line. And more. Once more. At last.')
   })
 })

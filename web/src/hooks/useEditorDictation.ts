@@ -18,6 +18,7 @@
 import { useCallback, useEffect, useRef } from 'react';
 import type { Editor } from '@tiptap/core';
 import { TextSelection, type Transaction } from '@tiptap/pm/state';
+import { fromOutside } from '@/components/notes/extensions/outside-write';
 import {
   mapDictationSpan,
   planFirstWrite,
@@ -100,37 +101,39 @@ export function useEditorDictation(editor: Editor | null) {
     }
     if (!isDraft) inFlight.current = false;
     if (!editor || editor.isDestroyed || !editor.isEditable) return;
-    const span = spanRef.current;
+    fromOutside(editor.view, () => {
+      const span = spanRef.current;
 
-    if (isDraft) {
-      const tr = editor.state.tr;
-      const next = writeDraft(tr, span, words, anchorPos());
-      if (next) dispatch(tr, { span: next, last: lastRef.current }, false);
-      return;
-    }
+      if (isDraft) {
+        const tr = editor.state.tr;
+        const next = writeDraft(tr, span, words, anchorPos());
+        if (next) dispatch(tr, { span: next, last: lastRef.current }, false);
+        return;
+      }
 
-    // Final text. Take the draft (and its padding) back out without a history
-    // entry, then write the final words where it started as one undoable step.
-    let place: { at: number; pre: string; post: string } | null;
-    if (span) {
+      // Final text. Take the draft (and its padding) back out without a history
+      // entry, then write the final words where it started as one undoable step.
+      let place: { at: number; pre: string; post: string } | null;
+      if (span) {
+        const tr = editor.state.tr;
+        const before = tr.doc;
+        place = takeBackDraft(tr, span);
+        dispatch(tr, { span: null, last: words ? lastRef.current : null }, false);
+        // Nothing was said after all, or the take-back was refused (a plugin
+        // filtered it): writing now would leave both the draft and the words.
+        if (!words || (tr.docChanged && editor.state.doc === before)) return;
+      } else {
+        place = words ? planFirstWrite(editor.state.doc, anchorPos()) : null;
+      }
+      if (!place) return;
       const tr = editor.state.tr;
-      const before = tr.doc;
-      place = takeBackDraft(tr, span);
-      dispatch(tr, { span: null, last: words ? lastRef.current : null }, false);
-      // Nothing was said after all, or the take-back was refused (a plugin
-      // filtered it): writing now would leave both the draft and the words.
-      if (!words || (tr.docChanged && editor.state.doc === before)) return;
-    } else {
-      place = words ? planFirstWrite(editor.state.doc, anchorPos()) : null;
-    }
-    if (!place) return;
-    const tr = editor.state.tr;
-    const last = writeFinal(tr, place.at, place.pre, place.post, words);
-    tr.setSelection(TextSelection.create(tr.doc, last.to));
-    dispatch(tr, { span: null, last }, true);
-    // A draft never moves focus (it would collapse a selection the user is
-    // dictating about); the final text does, once it is there.
-    requestAnimationFrame(() => { if (!editor.isDestroyed) editor.view.focus(); });
+      const last = writeFinal(tr, place.at, place.pre, place.post, words);
+      tr.setSelection(TextSelection.create(tr.doc, last.to));
+      dispatch(tr, { span: null, last }, true);
+      // A draft never moves focus (it would collapse a selection the user is
+      // dictating about); the final text does, once it is there.
+      requestAnimationFrame(() => { if (!editor.isDestroyed) editor.view.focus(); });
+    });
   }, [editor, dispatch, anchorPos]);
 
   const onRefine = useCallback((finalText: string, provisional: string): boolean => {
@@ -140,8 +143,10 @@ export function useEditorDictation(editor: Editor | null) {
     if (spanText(editor.state.doc, at.from, at.to) !== provisional) return false;
     if (finalText === provisional) return true;
     // The caret at the words' end maps to the refined words' end by itself.
-    const tr = editor.state.tr;
-    dispatch(tr, { span: null, last: writeRefine(tr, at, finalText) }, false);
+    fromOutside(editor.view, () => {
+      const tr = editor.state.tr;
+      dispatch(tr, { span: null, last: writeRefine(tr, at, finalText) }, false);
+    });
     return true;
   }, [editor, dispatch]);
 

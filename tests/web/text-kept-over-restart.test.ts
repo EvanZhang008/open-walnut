@@ -133,7 +133,7 @@ vi.mock('../../web/src/components/notes/NotesEditor', async () => {
       md, own: false, isDestroyed: false, props: null as unknown as Props,
       on: (_e: string, fn: () => void) => { gone.push(fn); },
       storage: { markdown: { getMarkdown: () => { if (ed.isDestroyed) throw new Error('destroyed'); return ed.md; } } },
-      state: { selection: { from: 0, to: 0 }, doc: { content: { size: 0 } } },
+      view: {}, state: { selection: { from: 0, to: 0 }, doc: { content: { size: 0 } } },
       commands: {
         setContent: (text: string, o: { emitUpdate: boolean }) => { ed.md = text; if (o.emitUpdate) { ed.own = true; ed.props.onDirty(ed); } },
         setTextSelection: () => {},
@@ -234,7 +234,7 @@ const liveEditor = (md: string) => {
   const ed = {
     md, isDestroyed: false, on: () => {},
     storage: { markdown: { getMarkdown: () => ed.md } },
-    state: { selection: { from: 0, to: 0 }, doc: { content: { size: 0 } } },
+    view: {}, state: { selection: { from: 0, to: 0 }, doc: { content: { size: 0 } } },
     commands: { setContent: (text: string) => { ed.md = text; }, setTextSelection: () => {} },
   };
   return ed;
@@ -1791,7 +1791,7 @@ describe('text from elsewhere reaches the open field\'s editor', () => {
     const pad = mount(useGlobalNotes);
     await pad.show();
     const ed = {
-      md: 'old\n', isDestroyed: false, on: () => {}, storage: { markdown: { getMarkdown: () => ed.md } },
+      md: 'old\n', isDestroyed: false, on: () => {}, view: {}, storage: { markdown: { getMarkdown: () => ed.md } },
       state: { selection: { from: 0, to: 0 }, doc: { content: { size: 0 } } },
       commands: { setContent: (text: string) => { ed.md = text; }, setTextSelection: () => {} },
     };
