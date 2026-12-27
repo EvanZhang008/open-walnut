@@ -1132,7 +1132,7 @@ orgThreadsV1Router.patch('/tasks/:id/threads/:thread', leaderOnly, route(async (
   const items = snoozes ? { items: snoozes } : {}
   // Checked first and written last, so a call is refused whole. Alone, it tells no holder and reads no card: no words of anyone's moved.
   const titleOnly = !!titles && !snoozes && !joinFor && !Object.keys(patch).length
-  const titledAt = [there?.node ?? task.id, id, titles ?? [], !!(patch.reopen || patch.close)] as const
+  const titledAt = [there?.node ?? task.id, id, titles ?? []] as const
   if (titles) await checkRequestCalls(...titledAt)
   const titlesDone = titles ? { request_done: requestDone(titles) } : {}
   if (there) {

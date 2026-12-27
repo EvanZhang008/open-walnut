@@ -64,19 +64,16 @@ const step = (calls: readonly RequestCall[]) => (home: OrgThread, read: ThreadsF
   return new Map(to === home ? [] : [[home, to]]);
 };
 
-/** What a closed thread's refusal goes on with: a title goes on an open one, so the call opens it too. */
-const whenClosed = (id: string, calls: readonly RequestCall[]): string => `, so nothing was written: send thread_update {"id":"${id}","reopen":true,"request":{"in":"#${calls[0]?.in ?? 18}","title":"..."}}`;
-
 /** Refuses what the write would, before anything of the call is written. */
-export async function checkRequestCalls(taskId: string, threadId: string, calls: readonly RequestCall[], closedToo = false): Promise<void> {
+export async function checkRequestCalls(taskId: string, threadId: string, calls: readonly RequestCall[]): Promise<void> {
   const file = await (await import('./threads-store.js')).readThreads(taskId);
-  step(calls)(titledHome(file, taskId, threadId, closedToo, whenClosed(threadId, calls)), file);
+  step(calls)(titledHome(file, taskId, threadId), file);
 }
 
 /** The Requests of `calls` titled on thread `threadId` of `taskId`; answers the thread as stored. */
-export async function writeRequestCalls(taskId: string, threadId: string, calls: readonly RequestCall[], closedToo = false): Promise<OrgThread> {
-  const id = await writeTitles(taskId, threadId, step(calls), { closedToo, whenClosed: whenClosed(threadId, calls) });
-  return titledHome(await (await import('./threads-store.js')).readThreads(taskId), taskId, id, true);
+export async function writeRequestCalls(taskId: string, threadId: string, calls: readonly RequestCall[]): Promise<OrgThread> {
+  const id = await writeTitles(taskId, threadId, step(calls));
+  return titledHome(await (await import('./threads-store.js')).readThreads(taskId), taskId, id);
 }
 
 /** What the call did, a sentence for each Request. Pure. */

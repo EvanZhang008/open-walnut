@@ -6,9 +6,9 @@
  *     -> { task_id, thread, written: ['tm-...'], left: [{ message, why }] }
  *     why: no_question, empty, too_long (over 160 characters), has_line (its Request has one, never reworded), not_this_line (undo: it says something else now)
  *     about: its Request's description, one line of what is wanted and why.
- *     undo: true takes off exactly these lines, on a closed thread and with the experiment off too: give it what a write answered as `written`.
+ *     undo: true takes off exactly these lines, with the experiment off too: give it what a write answered as `written`.
  *
- * 409 request_response_off while the experiment is off (nothing is written) and 409 thread_closed, neither for an undo; 404 for
+ * 409 request_response_off while the experiment is off (nothing is written), never for an undo; 404 for
  * a thread that is not there. 503 primary_only on every replica (leaderOnly).
  */
 import { Router } from 'express'

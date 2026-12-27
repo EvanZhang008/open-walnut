@@ -22,7 +22,7 @@ import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
 import { setOneMatter } from '../../../src/core/org/thread-one-matter.js'
 import { _forgetNumberMarks } from '../../../src/core/org/thread-numbers.js'
 import { checkRequestCalls, requestCallOf, withRequestCalls, writeRequestCalls } from '../../../src/core/org/request-call.js'
-import { threadTitleOf, titledHome } from '../../../src/core/org/request-titles.js'
+import { threadTitleOf } from '../../../src/core/org/request-titles.js'
 import { withQuestionLines, writeQuestionLines } from '../../../src/core/org/request-asks-fill.js'
 import { withRequestWords, writeRequestWords, type RequestWords } from '../../../src/core/org/request-words-write.js'
 import { requestHomes } from '../../../src/core/org/thread-requests-said.js'
@@ -220,13 +220,23 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     expect(await bare()).toMatch(/readAt|entriesRead/)
   })
 
+  it('a closed thread takes a title and stays as it was: closed, its times, marks and every word', async () => {
+    const his = (await now()).messages as M[]
+    await store.writeThreadsFor(NODE, (cur) => ({ file: { ...cur, threads: cur.threads.map((t) => ({ ...t, closed: { by: 'human', how: 'acked', at: ago(1) } }) as never) }, out: null }))
+    const bareNow = async () => JSON.parse(JSON.stringify(await store.readThreads(NODE), (k, v) => (k === 'asks' || k === 'asksAbout' ? undefined : v)))
+    const was = await bareNow()
+    await checkRequestCalls(NODE, id, requestCallOf({ in: `#${his[0]!.req}`, title: 'Planting day' })!)
+    const out = await writeRequestCalls(NODE, id, requestCallOf({ in: `#${his[0]!.req}`, title: 'Planting day', about: 'When the tulips go in' })!)
+    expect((out.messages[0] as M & { asks?: string }).asks).toBe('Planting day')
+    expect(out.closed).toBeTruthy()
+    expect(await bareNow()).toEqual(was)
+  })
+
   it('a refused call writes nothing, and the lines added to older questions take a description by the same write', async () => {
     const before = JSON.stringify(await store.readThreads(NODE))
     const his = (await now()).messages as M[]
     for (const door of [checkRequestCalls, writeRequestCalls]) await expect(door(NODE, id, requestCallOf([{ in: `#${his[0]!.req}`, title: 'Planting day' }, { in: '#77', title: 'Leaks' }])!)).rejects.toThrow('#77 is no message of his')
     await expect(writeRequestCalls(NODE, 'th-0000000000ff', requestCallOf({ in: '#1', title: 'Leaks' })!)).rejects.toMatchObject({ code: 'no_thread' })
-    const closed = { ...(await store.readThreads(NODE)) }
-    expect(() => titledHome({ ...closed, threads: closed.threads.map((t) => ({ ...t, closed: { by: 'human', how: 'acked', at: ago(1) } })) } as never, NODE, id, false, ', so: x')).toThrow(`Thread ${id} is closed, so: x.`)
     expect(JSON.stringify(await store.readThreads(NODE))).toBe(before)
     const lines = [{ message: his[0]!.id, asks: 'Planting day', about: 'When the tulips go in' }]
     expect((await writeQuestionLines(NODE, id, lines)).written).toEqual([his[0]!.id])

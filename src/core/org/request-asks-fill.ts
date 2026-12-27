@@ -42,9 +42,9 @@ export function withQuestionLines(t: OrgThread, lines: readonly QuestionLine[], 
 }
 
 /**
- * The same, written on `taskId`'s open thread; answers what was written and left. Written as every
- * title is (request-titles.ts writeTitles): it changes no word, number or read mark. Undo works on a closed thread
- * too, and finds each message wherever the node holds it now (a question split out took its line along).
+ * The same, written on `taskId`'s thread; answers what was written and left. Written as every
+ * title is (request-titles.ts writeTitles): it changes no word, number or read mark. A closed thread takes them too,
+ * and an undo finds each message wherever the node holds it now (a question split out took its line along).
  */
 export async function writeQuestionLines(taskId: string, threadId: string, lines: readonly QuestionLine[], undo = false): Promise<LinesDone & { thread: string }> {
   const out: LinesDone & { thread: string } = { thread: threadId, written: [], left: [] };
@@ -63,6 +63,6 @@ export async function writeQuestionLines(taskId: string, threadId: string, lines
     put(home, lines.filter((l) => !away.includes(l)));
     for (const l of away) put(read.threads.find((t) => !isPointerThread(t) && t.messages.some((m) => m.id === l.message)) ?? home, [l]);
     return changed;
-  }, { closedToo: undo });
+  });
   return out;
 }

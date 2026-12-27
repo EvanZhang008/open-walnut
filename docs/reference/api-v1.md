@@ -1548,11 +1548,11 @@ reconcile, `NOTES_UPDATED` events) with the web UI's `/api/notes-v2`.
   { lines: [{ message, asks, about? }], undo? }` puts one plain line (at most 160 characters) at the head of a question he asked before
   `threads_request_response` was on, and answers `{ task_id, thread, written, left: [{ message, why }] }`. It adds that
   line only, and `about` (additive, 2026-12-26), its Request's description (`core/org/request-asks-fill.ts`); a question whose Request has a line already is left (`has_line`). `undo: true` takes off
-  exactly these lines, on a closed thread and with the experiment off too. A write answers `409 request_response_off` while the experiment is off.
+  exactly these lines, with the experiment off too. Both work on a closed thread, which stays closed. A write answers `409 request_response_off` while the experiment is off.
 - The title of a Request of his (additive, 2026-12-26, `threads_request_response`): `PATCH
   /api/v1/tasks/:id/threads/:thread { request: { in: "#18", title, about? } }`, or a list of 1 to 50 of them. `in` is the number of
-  a message of his on that thread, in the Request to title; the answer carries `request_done`, a sentence for each. No
-  title, or a number that is no message of his there: `400 bad_input`, nothing of the call written, the message holds the call
+  a message of his on that thread, in the Request to title; the answer carries `request_done`, a sentence for each. A closed
+  thread takes it and stays closed. No title, or a number that is no message of his there: `400 bad_input`, nothing of the call written, the message holds the call
   that works; `409 bad_input` while the experiment is off. On a message it is `asks` and `asksAbout`; a Request with no `asks` on any
   message is drawn as his words, with no number.
 - Older threads to today's shape (additive, 2026-12-24): `POST /api/v1/org/threads-one-shape`, asked for by hand, never made

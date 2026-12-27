@@ -136,11 +136,13 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     expect(await file()).not.toContain('"asks"')
   })
 
-  it('a closed thread and one that is not there are refused', async () => {
+  it('a closed thread takes them and stays closed; one that is not there is refused', async () => {
     const q = await store.fileThreadMessage(NODE, { text: 'is the hose long enough', via: 'chat', at: ago(5) })
     const lines = [{ message: q.thread.messages[0]!.id, asks: 'Is the hose long enough?' }]
     await expect(writeQuestionLines(NODE, 'th-0000000000ff', lines)).rejects.toMatchObject({ code: 'no_thread' })
     await store.writeThreadsFor(NODE, (cur) => ({ file: { ...cur, threads: cur.threads.map((t) => ({ ...t, closed: { how: 'acked', at: ago(1), by: 'human' } }) as OrgThread) }, out: null }))
-    await expect(writeQuestionLines(NODE, q.thread.id, lines)).rejects.toMatchObject({ code: 'thread_closed' })
+    const was = (await store.readThreads(NODE)).threads.map(({ messages: _m, ...t }) => t)
+    expect((await writeQuestionLines(NODE, q.thread.id, lines)).written).toEqual([lines[0]!.message])
+    expect((await store.readThreads(NODE)).threads.map(({ messages: _m, ...t }) => t)).toEqual(was)
   })
 })

@@ -520,7 +520,7 @@ yet. "Every experiment on" turns it on.
   opened on purpose, never by Walnut. The title (`asks`) and its description (`asksAbout`) are stored on the message
   the Request stands on (`request-groups.ts`, the one grouping, asked by the card and by every write), by one write whatever the door (`request-titles.ts` titleRequest, writeTitles): a card line;
   `thread_update` `request: {"in":"#18","title","about"}` (`request-call.ts`; the route takes a list, all of it written or
-  none); the lines added to older questions (`request-asks-fill.ts`). A line titles it again as often as the title no
+  none; a closed thread takes it and stays closed); the lines added to older questions (`request-asks-fill.ts`). A line titles it again as often as the title no
   longer fits, naming it by a number; a line for an earlier request (`continues`, `replaces`) with `request="new"` titles
   nothing and is told, so a late result never renames his newest Request. A title a later message had before `same` put it
   with an earlier one stays on it unseen, and is its own again when that is taken off; `asks="..."`, what an older prompt writes, counts while it has none. A title is no message: it moves no

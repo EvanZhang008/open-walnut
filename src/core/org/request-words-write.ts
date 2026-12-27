@@ -224,7 +224,7 @@ export async function writeRequestWords(taskId: string, cards: readonly CardTag[
       const got = withTitleWords(home, said, saw, () => requestHomes(read.threads), closing.has(thread));
       no = isWhy(got) ? [refusalOf(home.id, said, { what: 'request', ...got })] : [];
       return new Map(isWhy(got) || got === home ? [] : [[home, got]]);
-    }, { closedToo: true }).catch(noThread);
+    }).catch(noThread);
     refused.push(...no);
   }
   return refused;

@@ -53,12 +53,12 @@ export type TitledThreads = ReadonlyMap<OrgThread, OrgThread>;
 
 /**
  * Write what `step` makes of the titles on thread `threadId` of `taskId`; answers its id now. Nothing changed: no
- * event. Refused where it is not there, or closed (`closedToo`: a closed one takes it).
+ * event. Refused where it is not there. A closed one takes it and stays closed: a title is no message (2026-12-27).
  */
-export async function writeTitles(taskId: string, threadId: string, step: (home: OrgThread, read: ThreadsFile) => TitledThreads, opts: { closedToo?: boolean; whenClosed?: string } = {}): Promise<string> {
+export async function writeTitles(taskId: string, threadId: string, step: (home: OrgThread, read: ThreadsFile) => TitledThreads): Promise<string> {
   const { writeThreadsFor } = await import('./threads-store.js');
   let id = threadId;
-  const homeOf = (file: ThreadsFile): OrgThread => titledHome(file, taskId, threadId, opts.closedToo, opts.whenClosed);
+  const homeOf = (file: ThreadsFile): OrgThread => titledHome(file, taskId, threadId);
   await writeThreadsFor(taskId, (cur) => {
     const home = homeOf(cur);
     return { file: cur, out: null, ...(step(home, cur).size ? { changed: { kind: 'updated' as const, threadId: home.id } } : {}) };
@@ -75,11 +75,10 @@ export async function writeTitles(taskId: string, threadId: string, step: (home:
   return id;
 }
 
-/** The thread a title is written on, or why it takes none (`whenClosed`: the call that works on a closed one). Pure. */
-export function titledHome(file: ThreadsFile, taskId: string, threadId: string, closedToo = false, whenClosed = ''): OrgThread {
+/** The thread a title is written on, open or closed, or why it takes none. Pure. */
+export function titledHome(file: ThreadsFile, taskId: string, threadId: string): OrgThread {
   const id = threadIdNow(file, threadId);
   const t = file.threads.find((x) => x.id === id && !isPointerThread(x));
   if (!t) throw new ThreadError('no_thread', 404, `No thread ${threadId} on ${taskId}.`);
-  if (t.closed && !closedToo) throw new ThreadError('thread_closed', 409, `Thread ${t.id} is closed${whenClosed}.`);
   return t;
 }
