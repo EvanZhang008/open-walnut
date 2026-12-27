@@ -83,8 +83,10 @@ function PendingCard({ send: { id, text, at, where }, now, onShowChat }: { send:
 interface ThreadsOnlyProps {
   task: Task;
   sessionId: string;
-  /** The chat is shown (the ⋮ menu's Show chat, a press on his words in a card): in a narrow column it takes the place and the way back lies over it. */
+  /** The chat is shown (the ⋮ menu's Show chat, a press on his words in a card): in a narrow column it takes the place. */
   chatShown: boolean;
+  /** The phone's top bar has the way back from that chat, so none lies over the chat's top too (2026-12-27: it covered the keys there). */
+  barBack: boolean;
   onShowChat: (shown: boolean) => void;
   /** Says when the column turns narrow or wide (the panel lays the shown chat out by it). */
   onNarrow: (narrow: boolean) => void;
@@ -102,7 +104,7 @@ export function ThreadsOnlyView(props: ThreadsOnlyProps) {
   return <SessionCardStream sessionId={props.sessionId}><ThreadsOnlyList {...props} /></SessionCardStream>;
 }
 
-function ThreadsOnlyList({ task, sessionId, chatShown, onShowChat, onNarrow, searchKeySlot }: ThreadsOnlyProps) {
+function ThreadsOnlyList({ task, sessionId, chatShown, barBack, onShowChat, onNarrow, searchKeySlot }: ThreadsOnlyProps) {
   // Read here, not by the panel: a read of the threads draws this view, never the whole panel and its chat.
   const threads = useOrgThreads(task.id, true);
   // Search inside these threads (threads_search): its field above the list (on a phone, behind the top bar's key).
@@ -231,7 +233,7 @@ function ThreadsOnlyList({ task, sessionId, chatShown, onShowChat, onNarrow, sea
   const followUp = useMemo(() => threadFollowUp(send, sessionId), [send, sessionId]);
 
   return (<>
-    {covered && (
+    {covered && !barBack && (
       <div className="threads-only-view is-bar-only" data-testid="threads-only-bar">
         <button type="button" className="btn btn-sm threads-only-back" onClick={() => onShowChat(false)}><span className="wn-dir-mark is-lead" aria-hidden="true">{ICON_CHEVRON_LEFT}</span>Threads</button>
       </div>

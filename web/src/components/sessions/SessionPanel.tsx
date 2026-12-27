@@ -3178,12 +3178,13 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
     parentId: phoneLayer ? `session:${sessionId}` : phoneHostSlot,
     onClose: () => { setActiveView(null); collapseChat(false); },
   });
+  const onPhoneLayer = !!(phoneLayer || phoneHostSlot);
   // The chat shown over the Threads (a press on his words in a card, Show chat) is the layer opened last:
   // Back is the Threads again, where he left them, never the page under both.
   const chatOverThreads = usePhoneLayerWithBar({
     id: `chat-over-threads:${sessionId}`,
     kind: 'viewer',
-    active: !!(phoneLayer || phoneHostSlot) && (activeView ? activeView === 'threads' && !chatCollapsed : onlyChatShown && onlyNarrow),
+    active: onPhoneLayer && (activeView ? activeView === 'threads' && !chatCollapsed : onlyChatShown && onlyNarrow),
     title: phoneTitle,
     subtitle: phoneSubtitle,
     withAction: !!phoneLayer,
@@ -4631,7 +4632,7 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
         {/* (The Threads-only view has no bar of its own: while its code loads, the loading state stands in its place, under the header.) */}
         {threadsOnly && sessionTask && (
           <Suspense fallback={<div className="threads-only-view" data-testid="threads-only-loading"><LoadingState size="pane" title="Loading Threads…" /></div>}>
-            <ThreadsOnlyView key={sessionId} task={sessionTask} sessionId={sessionId} chatShown={onlyChatShown} onShowChat={showOnlyChat} onNarrow={setOnlyNarrow} searchKeySlot={kebabSlot ? onlyPhoneSearchSlot : onlySearchSlot} />
+            <ThreadsOnlyView key={sessionId} task={sessionTask} sessionId={sessionId} chatShown={onlyChatShown} barBack={chatOverThreads.phone && onPhoneLayer} onShowChat={showOnlyChat} onNarrow={setOnlyNarrow} searchKeySlot={kebabSlot ? onlyPhoneSearchSlot : onlySearchSlot} />
           </Suspense>
         )}
         <KeptBox keep={keptChain?.body} className="session-panel-body" ref={bodyRef}>

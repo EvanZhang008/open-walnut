@@ -12,6 +12,8 @@
  *  3. the menu's Show in chat does the same;
  *  4. the title of that card in the chat: the Threads show, that card in view;
  *  5. a selection in his words, and a press on a link in them, go nowhere.
+ * And on a phone in Threads only, with a card above the chat (top_thread): one way back, the top bar's, and
+ * nothing lies over what he can press there (2026-12-27: a second key lay over that card's arrows).
  *
  * The chat's rows are mocked (mock-session-harness.ts), long enough that his message is far from the chat's end;
  * the threads are the server's, invented. JUMP_SHOTS=<dir>: pictures.
@@ -80,15 +82,16 @@ type Mode = 'beside' | 'only'
 /** Each mode's list, and his way back to it from the chat that took its place: the page's own key there, and the phone's Back. */
 const VIEW = {
   beside: { list: '[data-testid="session-threads-pane"]', back: (panel: Locator) => panel.getByRole('button', { name: 'Hide chat' }) },
-  only: { list: '[data-testid="threads-only-view"]', back: (panel: Locator) => panel.getByRole('button', { name: 'Threads', exact: true }) },
+  // The top bar's own Back, and no second key over the chat.
+  only: { list: '[data-testid="threads-only-view"]', back: (panel: Locator) => phoneBack(panel.page()) },
 } as const
 const phoneBack = (page: Page) => page.locator('.phone-topbar-back')
 
-async function openThreads(page: Page, request: APIRequestContext, mode: Mode, width: number) {
+async function openThreads(page: Page, request: APIRequestContext, mode: Mode, width: number, topCard = false) {
   const errors: string[] = []
   page.on('pageerror', (e) => errors.push(e.message))
   await send(request, 'patch', `/api/tasks/${task}`, { threads_on: true, threads_only: false })
-  await pinPageFlags(page, FLAGS, ['top_thread', 'threads_close_motion'])
+  await pinPageFlags(page, topCard ? [...FLAGS, 'top_thread'] : FLAGS, topCard ? ['threads_close_motion'] : ['top_thread', 'threads_close_motion'])
   await mockSession(page, ROWS, 'idle', undefined, { taskId: task, project: PROJECT })
   await page.route(`**/api/sessions/${MOCK_SESSION_ID}/history**`, async (route) => {
     if (new URL(route.request().url()).searchParams.get('raw') !== '1') return route.fallback()
@@ -200,3 +203,58 @@ for (const width of [390, 700]) {
     })
   }
 }
+
+/**
+ * Of the keys he sees in `places`, those something else lies over: a press in the middle of one would not reach it
+ * (`covered`), or another key of the page is drawn over it (`over`: on a phone each key takes a press 44 px tall, above its
+ * neighbours, so the arrows still took one under the key that hid them).
+ */
+const coveredKeys = (page: Page, places: string) => page.evaluate((sel) => {
+  const keys = [...document.querySelectorAll<HTMLElement>(sel)].flatMap((place) => [...place.querySelectorAll<HTMLElement>('button, a[href], [role="button"]')])
+    .filter((el) => el.checkVisibility({ visibilityProperty: true, opacityProperty: true }) && el.getBoundingClientRect().width > 0)
+  const nameOf = (el: Element | null) => el && (el.getAttribute('aria-label') || el.textContent?.trim().slice(0, 40) || el.className.toString())
+  // Of this session's page: Home lies whole under it. The chat's own keys scroll by under the bars, cut at their edge.
+  const drawn = [...document.querySelectorAll<HTMLElement>('.phone-topbar button, .session-panel button')].filter((el) => !el.closest('.session-history') && el.checkVisibility({ visibilityProperty: true, opacityProperty: true }))
+  const meet = (a: DOMRect, b: DOMRect) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1
+  return {
+    seen: keys.map(nameOf),
+    over: keys.flatMap((el) => drawn.filter((x) => !el.contains(x) && !x.contains(el) && meet(el.getBoundingClientRect(), x.getBoundingClientRect())).map((x) => `${nameOf(x)} is drawn over ${nameOf(el)}`)),
+    covered: keys.flatMap((el) => {
+      const r = el.getBoundingClientRect()
+      const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)
+      return top && el.contains(top) ? [] : [`${nameOf(el)} is under ${nameOf(top)}`]
+    }),
+  }
+}, places)
+
+test('390 wide, Threads only, a card above the chat: the top bar\'s Back is the one way back, and nothing lies over a key', async ({ page, request }) => {
+  const { panel, chat, card, bubble, errors } = await openThreads(page, request, 'only', 390, true)
+  await bubble.scrollIntoViewIfNeeded()
+  await framesDrawn(page, 30)
+  const was = await placeOf(card)
+  await shot(page, '390-top-1-card')
+  await bubble.click({ position: { x: 14, y: 14 } })
+  await expectLanded(page, chat)
+  const top = panel.getByTestId('session-top')
+  await expect(top, 'a card stands above the chat').toBeVisible()
+  await framesDrawn(page, 30)
+  await shot(page, '390-top-2-chat')
+
+  const keys = await coveredKeys(page, '.phone-topbar, [data-testid="session-top"]')
+  expect(keys.seen, 'the arrows to the card before and after are among them').toEqual(expect.arrayContaining(['Back', expect.stringMatching(/^Previous thread/), expect.stringMatching(/^Next thread/)]))
+  expect(keys.covered).toEqual([])
+  expect(keys.over).toEqual([])
+  await expect(page.getByRole('button', { name: /^(Back|Threads)$/ }), 'one way back').toHaveCount(1)
+
+  // The arrow takes his press, and Back is the card where it stood, to the pixel.
+  const place = await top.innerText()
+  await top.getByTestId('top-thread-next').click()
+  await expect.poll(() => top.innerText(), 'the next card shows').not.toBe(place)
+  await phoneBack(page).click()
+  await expect(card).toBeVisible()
+  await expect(chat, 'the Threads have the page').toBeHidden()
+  await framesDrawn(page, 40)
+  expect(await placeOf(card), 'the card stands where he left it').toEqual(was)
+  await shot(page, '390-top-3-back')
+  expect(errors).toEqual([])
+})
