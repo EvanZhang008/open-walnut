@@ -105,6 +105,8 @@ const SO_FAR_GROWTH = 0.25;
 const SO_FAR_AT_LEAST_MS = 15_000;
 /** A recording that stood by while the engine read a take ends once the room was quiet this long after the session began to work (a gap between two words is shorter). */
 const STANDBY_QUIET_MS = 1_000;
+/** However the room sounds, it is not held longer than this: a take of its own opens when someone is heard talking. */
+const STANDBY_AT_MOST_MS = 20_000;
 const withoutWaitingNote = (note: string | null): string | null => (note === WAITING_NOTE || note === LOADING_NOTE ? null : note);
 const withoutReadingNote = (note: string | null): string | null => (note === CUT_OFF_NOTE || note === NOT_READ_NOTE || note === NO_VOICE_NOTE ? null : withoutWaitingNote(note));
 
@@ -266,6 +268,10 @@ export function useVoiceConversation(
   const unheardRef = useRef<Unheard | null>(null);
   /** Since when the room was quiet with a recording standing by and the session at work; null while someone may be talking. */
   const standbyQuietRef = useRef<number | null>(null);
+  /** When the recording that stands by began. */
+  const standbySinceRef = useRef(0);
+  /** A take whose words were heard ahead of its end and are being sent now, its recording not kept yet; null otherwise. */
+  const sentAheadRef = useRef<Unheard | null>(null);
   /** The take a talk-over opened: a sound set it off, so it may hold words whatever is heard in it afterwards. */
   const bySoundRef = useRef(0);
   /** The conversation (its `gen`) that closed back to the keyboard: the words of a take still being heard then go in the composer. */
@@ -643,9 +649,11 @@ export function useVoiceConversation(
             if (early) {
               if (roundRef.current) roundRef.current.marks.aheadEngineMs = early.ms;
               if (!early.text.trim()) noWords(mine);
-              // Its words go out now, and its recording is kept after: a page that goes away in between must not say they were not sent.
-              if (early.text.trim()) unheardTakes.sent(mine);
+              // Its words go out now, and its recording is kept after: once the send is taken, a page that goes away
+              // before the recording is kept must not say they were not sent (the `send` effect marks it).
+              sentAheadRef.current = early.text.trim() ? mine : null;
               dispatch({ type: 'transcribed', take, text: early.text });
+              sentAheadRef.current = null;
               // Kept like any take: the pass that heard it keeps nothing.
               void keepHeard(early);
               return;
@@ -663,7 +671,7 @@ export function useVoiceConversation(
         })();
         // The engine reads the take from here on. Someone who talks on meanwhile is recorded (the mic handed the
         // take over above, before the first wait): the next take begins with it. Not after a tap that meant to pause.
-        if (!stateRef.current?.pauseIfEmpty) { mic?.standby(); standbySoundRef.current.begin(); standbyQuietRef.current = null; }
+        if (!stateRef.current?.pauseIfEmpty) { mic?.standby(); standbySoundRef.current.begin(); standbyQuietRef.current = null; standbySinceRef.current = performance.now(); }
         return;
       }
       case 'hear-again': {
@@ -699,6 +707,8 @@ export function useVoiceConversation(
         // `acked` also when it turns out too late for one: the session's own first sentence would come later still.
         const opts: VoiceSendOptions = { acked: !!ack?.on, onAccepted: (id) => acked?.accepted(id) };
         const sendNow = () => sendRef.current(effect.text, opts);
+        // The take these words came from, when they were heard ahead of its recording being kept.
+        const aheadOf = sentAheadRef.current;
         // Beside the send, not before it: the work does not wait for the sentence.
         const acked = ack?.begin(effect.text, answer().last()?.text ?? null, busyRef.current, roundRef.current?.at);
         // Words over a held answer cut it in this same step: the cut is with the server before the message is.
@@ -708,6 +718,7 @@ export function useVoiceConversation(
           : sendNow();
         void sending.then((ok) => {
           if (ok) mark('sentMs');
+          if (ok && aheadOf) unheardTakes.sent(aheadOf);
           if (!ok) acked?.failed();
           if (!ok && genRef.current === gen) dispatch({ type: 'send-failed', error: 'The message did not go out. Tap and say it again.' });
         }, (err) => { acked?.failed(); if (genRef.current === gen) dispatch({ type: 'send-failed', error: err instanceof Error ? err.message : String(err) }); });
@@ -1110,7 +1121,10 @@ export function useVoiceConversation(
         if (mic.standingBy && !talkOver) {
           // Someone who talks on pauses between two words: while the session only works (nothing of its own is
           // said yet) the recording waits out a short quiet, so a sentence is not split where the engine was done.
-          if (activityRef.current.rising) standbyQuietRef.current = null;
+          // (What is said in that quiet counts for it; a room that is never quiet does not hold it for the whole wait.)
+          if (s.phase === 'waiting') standbySoundRef.current.push(rms);
+          if (now - standbySinceRef.current > STANDBY_AT_MOST_MS) leaveStandby(mic);
+          else if (activityRef.current.rising) standbyQuietRef.current = null;
           else if (s.phase === 'waiting' && now - (standbyQuietRef.current ??= now) < STANDBY_QUIET_MS) { /* still within the quiet */ }
           else leaveStandby(mic);
         }

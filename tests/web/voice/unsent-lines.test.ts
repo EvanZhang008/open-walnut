@@ -42,6 +42,15 @@ describe('the lines of words not sent', () => {
     expect(lines.all().map((l) => l.id)).toEqual([c, d, e])
   })
 
+  it('the lines of another session do not push this one\'s out', () => {
+    const lines = new UnsentLines()
+    const other = lines.add(take(), words('said in another session'), 'b')
+    const ids = [1, 2, 3].map((n) => lines.add(take(), words(`here ${n}`), 'a'))
+    expect(lines.all().map((l) => l.id)).toEqual([other, ...ids])
+    const fourth = lines.add(take(), words('here 4'), 'a')
+    expect(lines.all().map((l) => l.id)).toEqual([other, ids[1], ids[2], fourth])
+  })
+
   it('a line about a sound only goes when they speak in its session, but not while its take is heard again', () => {
     const lines = new UnsentLines()
     const kept = lines.add(take(), words('one'), 'a')

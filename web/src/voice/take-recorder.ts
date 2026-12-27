@@ -135,14 +135,15 @@ export class TakeRecorder {
     }
   }
 
-  /** A standby recording is running. */
+  /** A standby recording is there: running, or stopped by the browser (the microphone went away) with what it recorded until then. */
   get standingBy(): boolean {
-    return this.held && this.recording;
+    return this.held && this.recorder !== null;
   }
 
   /** A take opens. A recording that began early is that take; otherwise a new one begins now. */
   start(): void {
-    if (this.early && this.recording) {
+    // (A standby recording the browser stopped is still that take: it hands over what it holds.)
+    if (this.early && (this.recording || this.standingBy)) {
       this.early = false;
       this.held = false;
       this.earlyCounts.taken++;

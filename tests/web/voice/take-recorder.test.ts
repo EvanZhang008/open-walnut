@@ -95,6 +95,19 @@ describe('a recording that stands by while the engine reads the take before', ()
     expect(takes.earlyCounts).toEqual({ begun: 1, dropped: 0, taken: 1 })
   })
 
+  it('stopped by the browser (the microphone went away) still hands over what it recorded', async () => {
+    const { takes, world } = recorder()
+    takes.standby()
+    world.t += 800
+    ;(takes as unknown as { recorder: FakeRecorder }).recorder.stop()
+    expect(takes.recording).toBe(false)
+    expect(takes.standingBy).toBe(true)
+    const take = await takes.finish()
+    expect(take).toMatchObject({ ms: 800 })
+    expect(take!.blob.size).toBe(8)
+    expect(takes.standingBy).toBe(false)
+  })
+
   it('is handed over when no take opens, and never begins over a take that runs', async () => {
     const { takes, world } = recorder()
     takes.standby()

@@ -8,8 +8,9 @@
  * was said in and shows only there, or to none: a take that was open when the person left its session,
  * or that an earlier page left behind, is told wherever they are now.
  *
- * A later take never takes an earlier one's words off the screen: only past LINES_MAX the oldest line
- * goes, one without words first, never the one just added.
+ * A later take never takes an earlier one's words off the screen: only past LINES_MAX lines shown
+ * together the oldest goes, one without words first, never the one just added. Another session's
+ * lines do not count.
  */
 
 import type { Unheard } from './unheard-takes';
@@ -52,8 +53,10 @@ export class UnsentLines {
     const id = ++this.lastId;
     this.takes.set(id, take);
     const all = [...this.lines, { ...text, id, sessionId }];
-    while (all.length > LINES_MAX) {
-      const gone = all.slice(0, -1).find((l) => !l.words && !this.busy.has(l.id)) ?? all[0]!;
+    // The lines shown beside the new one: its session's and no session's (every line, for one of no session).
+    const beside = () => all.filter((l) => sessionId === null || l.sessionId === null || l.sessionId === sessionId);
+    for (let shown = beside(); shown.length > LINES_MAX; shown = beside()) {
+      const gone = shown.slice(0, -1).find((l) => !l.words && !this.busy.has(l.id)) ?? shown[0]!;
       all.splice(all.indexOf(gone), 1);
       this.forget(gone.id);
     }
