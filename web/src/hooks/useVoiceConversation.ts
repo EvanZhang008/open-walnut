@@ -221,6 +221,8 @@ export function useVoiceConversation(
   const [stoppedReading, setStoppedReading] = useState<Reading | null>(null);
   /** The take that opened when the reading was cut short: speech in a later one takes `stoppedReading` away. */
   const stoppedTakeRef = useRef(0);
+  /** `stoppedReading` holds a line now: the timer takes it away once, not at every sample. */
+  const stoppedShownRef = useRef(false);
   /** The piece of the answer being read that was last seen with some of it said (since the reading began). */
   const lastReadRef = useRef<string | null>(null);
 
@@ -332,7 +334,9 @@ export function useVoiceConversation(
     const cutShort = event.type === 'barge-in' || event.type === 'tap' || event.type === 'stop-word' || event.type === 'run-stopped';
     if (current.phase === 'speaking' && step.state.phase !== 'speaking') {
       stoppedTakeRef.current = step.state.take;
-      setStoppedReading(cutShort && !current.acking ? whereReadingStopped() : null);
+      const stopped = cutShort && !current.acking ? whereReadingStopped() : null;
+      stoppedShownRef.current = stopped !== null;
+      setStoppedReading(stopped);
     }
     // The answer is over (not cut, not held for a sound): the next one begins with nothing of it read. A message sent and a replay do too.
     if (step.state.phase !== current.phase && step.state.phase === 'listening' && !step.state.hold && !cutShort) lastReadRef.current = null;
@@ -1022,7 +1026,7 @@ export function useVoiceConversation(
         return prev?.text === next?.text && prev?.at === next?.at ? prev : next;
       });
       // Something is read again (the answer goes on after a noise, a new one, the acknowledgement): the line is its own now.
-      if (at) setStoppedReading((prev) => (prev ? null : prev));
+      if (at && stoppedShownRef.current) { stoppedShownRef.current = false; setStoppedReading(null); }
       if (at && at.at > 0 && !isAck(at.text)) lastReadRef.current = at.text;
       if (!mic || !s) return;
       const { rms, warning } = mic.sample();
