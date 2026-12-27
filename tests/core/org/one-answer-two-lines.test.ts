@@ -14,6 +14,8 @@ vi.mock('../../../src/constants.js', () => createMockConstants('walnut-one-answe
 
 import { WALNUT_HOME } from '../../../src/constants.js'
 import { updateConfig } from '../../../src/core/config-manager.js'
+import { composeHinted, renderHintBlock } from '../../../src/core/hints/hint-format.js'
+import { enqueueMessage, markProcessing, removeProcessed, resetCache } from '../../../src/core/session-message-queue.js'
 import { refreshPromptInputs } from '../../../src/core/sessions/prompt-inputs.js'
 import { applyReplyCards, resetHeldCards } from '../../../src/core/org/reply-card.js'
 import { resetTurnEndsHeard } from '../../../src/core/org/turn-end-late.js'
@@ -31,7 +33,8 @@ let n = 0
 
 afterAll(async () => { _resetThreadsBackendForTesting(undefined); closeThreadsDb(); await fsp.rm(WALNUT_HOME, { recursive: true, force: true }).catch(() => {}) })
 
-type Line = { req: number; min: number; text: string; said?: string }
+/** `queue`: whose session's queue the line still waits in. `seen`: its words were read on the card all the same. */
+type Line = { req: number; min: number; text: string; said?: string; queue?: 'writer' | 'holder'; seen?: boolean }
 type Reply = { id: string; text: string; for?: number[] }
 
 describe.each([['JSON files', false], ['the Threads database', true]] as const)('on %s', (_store, db) => {
@@ -40,19 +43,24 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     beforeEach(async () => {
       closeThreadsDb()
       await fsp.rm(WALNUT_HOME, { recursive: true, force: true }); await fsp.mkdir(path.join(WALNUT_HOME, 'org', 'threads'), { recursive: true })
-      _resetThreadsBackendForTesting(db); _forgetNumberMarks(); _forgetThreadHoldersForTesting(); resetHeldCards()
+      _resetThreadsBackendForTesting(db); _forgetNumberMarks(); _forgetThreadHoldersForTesting(); resetHeldCards(); resetCache()
       await updateConfig({ experimental: { ...LIVE_THREADS_FLAGS } } as never); await refreshPromptInputs()
       writer = `writer-${++n}`; holder = own ? writer : `holder-${n}`
     })
 
+    const sidOf = (whose: 'writer' | 'holder') => `sid-${whose === 'writer' ? writer : holder}`
     /** His card, holding these lines of his. */
     const card = async (...lines: Line[]) => {
       const messages = lines.map((l, i) => ({
         id: `tm-0000000be0${i + 1}`, at: ago(l.min), text: l.text, via: 'chat', readsNothing: true, req: l.req, round: 'A',
+        ...(l.queue ? { key: `qm-bed-${i}`, sid: sidOf(l.queue) } : {}), ...(l.seen ? { delivery: { state: 'pending', at: ago(l.min), seen: ago(l.min - 1) } } : {}),
         ...(l.said ? { answer: { text: l.said, at: ago(l.min - 1) }, replies: [{ id: `rp-0000000be0${i + 1}`, name: 'A1', at: ago(l.min - 1), filedAt: ago(l.min - 1), kind: 'answer', text: l.said, from: 'answer', placed: true, acted: { how: 'ack', at: ago(l.min - 2) } }] } : {}),
       }))
       const thread = { id: T, title: 'Two beds', titled: true, state: 'working', createdAt: ago(90), updatedAt: ago(5), messages }
       await fsp.writeFile(path.join(WALNUT_HOME, 'org', 'threads', `${holder}.json`), JSON.stringify({ version: 1, taskId: holder, threads: [thread] }))
+      // The database learns of a file written beside it when the card is read: the holder's lookup goes by a list of files kept for a moment.
+      expect((await now()).messages).toHaveLength(lines.length)
+      for (const [i, l] of lines.entries()) if (l.queue) await enqueueMessage(sidOf(l.queue), composeHinted(l.text, { before: [renderHintBlock('threads', `filed under thread ${T} "Two beds"`)], after: [] }), { sentBy: 'person', id: `qm-bed-${i}` })
     }
     /** One turn of the writer, ended `end` minutes ago or at that time, answers on the card. */
     const says = async (words: string, attrs: string, end: number | string) => {
@@ -96,6 +104,40 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
       await says(ANSWER, 'continues="#1"', 10)
       expect(await kept()).toEqual([[], [ANSWER], []])
       expect(await left()).toEqual({ wait: [3], read: 1 })
+    })
+
+    // 2026-12-27: he added a line while the agent worked; the answer it was writing stood under that line, which read as answered.
+    describe.each([['the writer\'s', 'writer'], ['the holder\'s', 'holder']] as const)('a line still in %s queue', (_q, queue) => {
+      it.each([
+        ['after a line that has its answer', 'Yes, by the wall.'],
+        ['after a line that waits', undefined],
+      ] as const)('%s: it holds nothing of the answer and waits, until a turn that read it answers', async (_what, said) => {
+        await card({ req: 1, min: 30, text: 'How deep is the near bed?', ...(said ? { said } : {}) }, { req: 1, min: 5, text: 'And is it stony?', queue })
+        for (const _ of [1, 2]) {
+          await says('It is two feet deep.', 'continues="#1"', 3)
+          expect(await kept()).toEqual([[...(said ? [said] : []), 'It is two feet deep.'], []])
+          expect(await left()).toEqual({ wait: [2], read: 1 })
+          resetHeldCards()
+        }
+        await markProcessing(sidOf(queue)); await removeProcessed(sidOf(queue))
+        await says('Stony, yes.', 'continues="#1"', 1)
+        expect((await kept())[1]).toEqual(['Stony, yes.'])
+        expect((await left()).wait).toEqual([])
+      })
+
+      it('one the agent read on the card is answered by what it says next', async () => {
+        await card({ req: 1, min: 30, text: 'How deep is the near bed?', said: 'Two feet.' }, { req: 1, min: 5, text: 'And is it stony?', queue, seen: true })
+        await says('Stony, yes.', 'continues="#1"', 1)
+        expect(await kept()).toEqual([['Two feet.'], ['Stony, yes.']])
+        expect(await left()).toEqual({ wait: [], read: 1 })
+      })
+
+      it('one alone in the Request the line names is answered: the agent knew its number', async () => {
+        await card({ req: 1, min: 30, text: 'Is the gate shut?', said: 'It is shut.' }, { req: 2, min: 5, text: 'Is it stony?', queue })
+        await says('Stony, yes.', 'continues="#2"', 1)
+        expect(await kept()).toEqual([['It is shut.'], ['Stony, yes.']])
+        expect(await left()).toEqual({ wait: [], read: 1 })
+      })
     })
 
     it('the same short words of two turns stay two answers, each under its line', async () => {

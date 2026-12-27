@@ -140,6 +140,7 @@ const QUEUED_READERS: Record<string, Record<string, string>> = {
     'src/core/sessions/status-thread-question.ts > threadQuestionFor': 'the status question\'s fence for each thread',
     'src/core/org/turn-queued.ts > queuedOnThreads': 'the live card\'s list of his messages still waiting per session, which the web skips (answeredByLive)',
     'src/core/org/reply-card-decision.ts > readAllSinceAsk': 'a reply answers his words since the decision only when none of them is still queued for the session',
+    'src/core/org/reply-queued.ts > queuedOnCard': 'an answer on a card another task holds: the writer\'s queue and those his lines there went to',
     'src/core/org/reply-queued.ts > waitingRowIds': 'the rows not read yet, by id, for a thread_create for his chat (thread-explicit-open.ts): a host\'s held rows through it, and the queue\'s own rows whatever their hint names',
   },
   fenceTurn: {
@@ -159,11 +160,11 @@ const QUEUED_READERS: Record<string, Record<string, string>> = {
   },
   // The live card's own reading: only what certainly waits (review 1206 livebox r1, F2); the fence above keeps "unsure waits".
   surelyQueued: {
-    'src/core/org/reply-card.ts > writeCards': 'the card as the turn could read it: the unsure stay on it, or its words would go under an older question of his',
+    'src/core/org/reply-queued.ts > notRead': 'the card as the turn could read it: the unsure stay on it, or its words would go under an older question of his',
     'src/core/org/turn-queued.ts > queuedOnThreads': 'the session\'s lines certainly waiting, the unsure and the fence over every thread left out, for the live card',
   },
   surelyWaiting: {
-    'src/core/org/reply-card.ts > writeCards': 'his messages the turn had certainly not read, so no answer of its own stands under them (thread-requests-also.ts asTurnRead)',
+    'src/core/org/reply-queued.ts > notRead': 'his messages the turn had certainly not read, so no answer of its own stands under them (thread-requests-also.ts asTurnRead)',
     'src/core/org/turn-queued.ts > queuedOnThreads': 'which of a thread\'s messages certainly wait in the queue, per message, for the live card',
   },
   // Whether the CLI took his message's row: the fence's own placement, never a second reading of the queue.

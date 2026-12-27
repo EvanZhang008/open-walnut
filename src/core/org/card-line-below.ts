@@ -17,6 +17,7 @@
  * its task below).
  */
 import { answeredBelow } from './reply-card-answers.js';
+import { notRead, queuedOnCard } from './reply-queued.js';
 import { readBefore } from './reply-turn-read.js';
 import { writtenByTurn } from './turn-wrote.js';
 import { replyPartText } from './reply-part.js';
@@ -111,7 +112,7 @@ export function belowPatchOn(t: OrgThread, c: CardTag, op?: TurnBound): ThreadPa
  * there, its refusal to `refuse`. `at`: the turn's end, which places its mark (turn-wrote.ts). An
  * outrun end (a newer one was read first) writes none there and says so.
  */
-export async function linesForBelow(task: Pick<Task, 'id'>, sessionId: string, cards: CardTag[], refuse: (...rs: LineRefusal[]) => void, opts: { at?: string; outrun?: boolean; op?: TurnBound } = {}): Promise<CardTag[]> {
+export async function linesForBelow(task: Pick<Task, 'id'>, sessionId: string, cards: CardTag[], refuse: (...rs: LineRefusal[]) => void, opts: { at?: string; outrun?: boolean; trace?: string; op?: TurnBound } = {}): Promise<CardTag[]> {
   if (!cards.length) return cards;
   const store = await import('./threads-store.js');
   // A thread handed on keeps a moved copy here: it is written where it lives now (review 2026-12-18 F4).
@@ -153,7 +154,8 @@ export async function linesForBelow(task: Pick<Task, 'id'>, sessionId: string, c
       // What the line says of its reply goes with the write (saidThere): without it the store guessed news from the length.
       const saidOut: SaidRefusal[] = [];
       // The turn's answers there for other Requests than the line's: before it, or after a line that opens a closed card.
-      const also = await writtenByTurn(mark, () => writeAlso(node, [{ ...c, thread: t.id }], mark.at, { said: saidOut }, { newsOnly: true, ...(readTo ? { readTo } : {}) }));
+      const seen = notRead(await queuedOnCard(t, sessionId, opts.trace));
+      const also = await writtenByTurn(mark, () => writeAlso(node, [{ ...c, thread: t.id }], mark.at, { said: saidOut }, { newsOnly: true, ...(readTo ? { readTo } : {}), ...seen }));
       let closed = false;
       c = await answeredBelow(node, t, c, task.id, refuse);
       if (closesNow(c)) try {
@@ -183,7 +185,7 @@ export async function linesForBelow(task: Pick<Task, 'id'>, sessionId: string, c
         const wrong = c.until ? untilError(c.until, mark.at) : null;
         const patch = belowPatchOn(t, wrong ? { ...c, until: undefined } : c, opts.op);
         if (!patch || !Object.keys(patch).length) { await writtenByTurn(mark, also.opened); await writtenByTurn(mark, also.kept); refuse(...saidOut.map(refusal.said)); continue; }
-        if (c.also) [c] = ownPlaces((await store.readThreads(node)).threads, [{ ...c, thread: t.id }], mark.at, saidOut) as [CardTag];
+        if (c.also) [c] = ownPlaces((await store.readThreads(node)).threads, [{ ...c, thread: t.id }], mark.at, saidOut, seen.unread) as [CardTag];
         const said = withStored(saidThere(c, t.id, !!patch.reply), new Set([...also.stored].map(() => t.id)));
         const after = await writtenByTurn(mark, () => store.patchThread(node, t.id, patch, by, source, { author: true, ...(said ? { said, saidOut } : {}) }));
         if (c.state === 'needs') noteLineWrote([after]);

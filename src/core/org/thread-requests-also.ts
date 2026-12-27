@@ -33,16 +33,21 @@ type Unread = (t: OrgThread, m: ThreadMessage) => boolean;
 
 /**
  * The card as the turn that ended at `w.at` could read it: without what he wrote after, or what had not reached it. A message
- * with an answer was read, and so was one of a Request a line names, up to the end. `late`: his newest is one of those left
+ * with an answer was read. Of a Request a line names, what had reached the turn was; where none of it had, the turn knew it
+ * from the card, up to the end (2026-12-27: a line he added while the agent worked read as answered by words written before
+ * the agent saw it). `late`: his newest is one of those left
  * out, and surely: where nothing says which of his lines the session took, only one he wrote after the end is. Pure.
  */
 export function asTurnRead(t: OrgThread, named: ReadonlySet<number>, w: { at: string; unread?: Unread | undefined; unsure?: Unsure | undefined }): { t: OrgThread; late: boolean } {
   type Numbered = ThreadMessage & { req?: number; replies?: unknown[] };
-  // A line that names a Request read what he had asked in it by then, never what he wrote there after the end.
-  const then = new Set(t.messages.flatMap((m) => (m.at <= w.at ? [(m as Numbered).req] : [])));
+  const waits = (m: ThreadMessage): boolean => unreadByNode(m) || !!w.unread?.(t, m), by = (m: ThreadMessage): boolean => m.at <= w.at;
+  const reached = (m: ThreadMessage): boolean => by(m) && (!waits(m) || !!m.delivery?.seen);
+  const reqs = (of: (m: ThreadMessage) => boolean): Set<number | undefined> => new Set(t.messages.filter(of).map((m) => (m as Numbered).req));
+  const some = reqs(reached), then = reqs(by);
   const out = new Set(t.messages.filter((m) => {
     const { req, replies } = m as Numbered;
-    return !(req !== undefined && named.has(req) && (m.at <= w.at || !then.has(req))) && !m.answer && !replies?.length && (m.at > w.at || unreadByNode(m) || !!w.unread?.(t, m));
+    const knew = req !== undefined && named.has(req) && (reached(m) || (!some.has(req) && (by(m) || !then.has(req))));
+    return !knew && !m.answer && !replies?.length && (!by(m) || waits(m));
   }));
   if (!out.size) return { t, late: false };
   const newest = t.messages.at(-1)!;

@@ -257,6 +257,24 @@ export function surelyWaiting(t: Pick<OrgThread, 'id' | 'messages'>, sure: Queue
 /** Whether nothing says which of his lines on `thread` the CLI took: it is fenced whole (host-held-lines.ts), or a line of it is `unsure`. Pure. */
 export const queueUnsure = (queued: QueuedLines, thread: string): boolean => queued.has(ALL_THREADS) || !!queued.get(thread)?.some((l) => !l.id || l.unsure);
 
+/** What a turn's end had not read, for the answers it files (thread-requests-also.ts asTurnRead): his lines certainly waiting, and the threads where nothing says. */
+export function notRead(queued: QueuedLines): { unread: (t: OrgThread, m: ThreadMessage) => boolean; unsure: (t: OrgThread) => boolean } {
+  const sure = surelyQueued(queued);
+  return { unread: (t, m) => surelyWaiting(t, sure, m), unsure: (t) => queueUnsure(queued, t.id) };
+}
+
+/**
+ * The lines of his that wait on a card another task holds, for a turn of `writer` that answers there: those in its own queue
+ * (`trace`: as its end said), and those in the queue of each session a message there with no answer went to.
+ */
+export async function queuedOnCard(t: Pick<OrgThread, 'messages'>, writer: string, trace?: string): Promise<QueuedLines> {
+  const out = new Map<string, QueuedLine[]>();
+  for (const sid of new Set([writer, ...t.messages.flatMap((m) => (m.sid && !m.answer ? [m.sid] : []))])) {
+    for (const [thread, lines] of await queuedLines(sid, sid === writer && trace !== undefined ? { trace } : {})) out.set(thread, [...(out.get(thread) ?? []), ...lines]);
+  }
+  return out;
+}
+
 export type QueueFate = 'taken' | 'waiting' | 'unsure';
 
 /**
