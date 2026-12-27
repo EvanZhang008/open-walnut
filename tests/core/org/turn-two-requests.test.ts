@@ -211,11 +211,18 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     it.each([
       ['a number that is none, then no name', [part(PUMP, 'state="done" continues="#9"'), part(SEAL, 'state="done"')], '#9 is no request of'],
       ['no name, then a number that is none', [part(PUMP, 'state="done"'), part(SEAL, 'state="done" continues="#9"')], '#9 is no request of'],
-      ['a correction of nothing, then no name', [part(PUMP, 'state="done" replaces="#2"'), part(SEAL, 'state="done"')], 'nothing of yours to replace'],
       ['no name, then a correction of nothing', [part(PUMP, 'state="done"'), part(SEAL, 'state="done" replaces="#3"')], 'nothing of yours to replace'],
     ])('%s: one reply under his newest question, told, and the same read again', async (_what, said, told) => {
       expect((await turn(said)).split(told).length - 1, 'told once').toBe(1)
       const once = { 1: [], 2: [], 3: [`${PUMP}\n\n${SEAL}`] }
+      expect(await replies()).toEqual(once)
+      await read(said)
+      expect(await replies()).toEqual(once)
+    })
+
+    it('a correction of nothing, then no name: the words stay under the Request it names, told, and the same read again', async () => {
+      const said = [part(PUMP, 'state="done" replaces="#2"'), part(SEAL, 'state="done"')], once = { 1: [], 2: [PUMP], 3: [SEAL] }
+      expect((await turn(said)).split('nothing of yours to replace').length - 1, 'told once').toBe(1)
       expect(await replies()).toEqual(once)
       await read(said)
       expect(await replies()).toEqual(once)

@@ -201,9 +201,13 @@ describe('refused places: told, and the reply filed as with no place (C4, C5, C7
     expect(shape(placed.file)[0]!.replies).toEqual(['A1 answer', 'A2 answer'])
   })
 
-  it('C7: replaces with nothing of the node\'s there, and a name the request does not hold', () => {
-    expect(refusedLike(garden(), summary(DEPTH, 9), said('answer', { replaces: { req: 3 } })).map((r) => [r.code, r.text.includes('nothing of yours to replace under #3')])).toEqual([['nothing', true]])
-    expect(refusedLike(garden(), summary(DEPTH, 9), said('answer', { replaces: { req: 1, name: 'A7' } })).map((r) => [r.code, r.text.includes('#1 has no reply A7; its replies: A1')])).toEqual([['noreply', true]])
+  it('replaces with nothing of the node\'s there, or a name the request does not hold: told, and the words are a plain reply under it', () => {
+    const line = (replaces: { req: number; name?: string }) => run(garden(), summary(DEPTH, 9), 9, [said('answer', { replaces })])
+    const none = line({ req: 3 }), wrong = line({ req: 1, name: 'A7' })
+    expect(none.refused.map((r) => [r.code, r.text])).toEqual([['nothing', `${T}: its line's replaces="#3" was not applied (nothing of yours to replace under #3), so its reply was filed under #3.`]])
+    expect(shape(none.file).map((r) => r.replies)).toEqual([['A1 told'], ['B1 answer']])
+    expect(wrong.refused.map((r) => [r.code, r.text.includes('#1 has no reply A7; its replies: A1')])).toEqual([['noreply', true]])
+    expect(shape(wrong.file).map((r) => r.replies)).toEqual([['A1 told', 'A2 answer'], []])
   })
 
   it('a refused replaces keeps a continues that holds', () => {

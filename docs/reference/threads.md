@@ -523,7 +523,9 @@ yet. "Every experiment on" turns it on.
   that is no Request's there but the place of a message of his on the card is that message, and the agent is told (`requestAt`);
   but `replaces` corrects nothing by such a place while another card holds a Request of that number: the words are a plain reply, and the agent is told which card.
   The server checks each place at every write (`thread-requests-said.ts` `validateSaid`); a place it
-  refuses is dropped, the reply filed by the rule, and the session told once at the turn's end
+  refuses is dropped, the reply filed by the rule, and the session told once at the turn's end. A `replaces` that names a
+  Request here with nothing to take back (never answered, a decision, an answer that stands under another Request too) is
+  still that Request's: the words are a plain reply there, and the session is told what it could name instead
   (one riding item per attribute). A refused place reaches the turn's end through each door's
   explicit list (`WriteOpts.saidOut`).
   A turn is one line per card, its last one's, but each answer keeps the place its own line names: those for other

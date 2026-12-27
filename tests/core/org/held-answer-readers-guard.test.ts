@@ -111,6 +111,7 @@ const NOT_OWED: Record<string, string> = {
   'src/core/org/reflection/context.ts > threadLater': 'the reflection reads what the node said later, holding words included',
   'src/core/org/reflection/context.ts > threadTurns': 'the reflection replays the exchange as it was, holding words included',
   'src/core/org/reflection/pipeline.ts > languageFinding': 'a reflection finding quotes the answer it is about',
+  'src/core/org/thread-requests-said.ts > fileOldSlot': 'an old answer that stands only in its slot is filed as the reply it is, so a correction can name it; holding words are left where they are (isTold), and it decides nothing about his being owed one',
   'src/core/org/thread-requests-also.ts > asTurnRead': 'a message with any answer was read by the node: holding words are proof of it',
   'src/core/org/thread-answer-ack.ts > legacyReadMarks': 'an old known mark gives read times to the answers it covered; the held fact is asked when reading (ackAnswerOn)',
   'src/core/org/thread-answer-off.ts > carryAnswer': 'one message from two copies keeps the answer either holds, holding marks and all',

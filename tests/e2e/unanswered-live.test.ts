@@ -186,3 +186,28 @@ it('a number that is a place on the card, or a Request of another card, is told 
   expect(t.messages.flatMap((m) => m.replies ?? []).filter((r) => r.replaces)).toEqual([])
   expect(await handed(from, 'replaces="#71" was not applied')).toContain(`#71 is on ${hedge}`)
 }, 120_000)
+
+it('a correction of a Request whose one answer stands under another stays under the Request it names, and the session is told what it can name', async () => {
+  const { id, wide, deep } = await asksInBoth('0000be000061'), near = 'tm-0000be000062', nearSaid = (await read(id)).messages.find((m) => m.id === near)!.replies![0]!
+  const no = async (x: string) => (await read(id)).messages.find((m) => m.id === x)!.req!
+  const BOTH = 'Both beds are three feet wide and deep.', RIGHT = 'The far bed is four feet wide.', [w, d] = [await no(wide), await no(deep)]
+  const turn = async (words: string, attrs: string) => {
+    const mid = await replies(id, near, nearSaid, `stream-partial-say:${Buffer.from(`${words}\n\n<walnut-card thread="${id}" state="done" ${attrs}/>`).toString('base64url')}`)
+    await untilSessionSettled(sid)
+    await vi.waitFor(async () => expect((await read(id)).messages.flatMap((m) => m.replies ?? []).map((r) => r.text)).toContain(words), { timeout: 10_000, interval: 100 })
+    return mid
+  }
+  await turn(BOTH, `continues="#${w} #${d}"`)
+  expect([under(await read(id), wide) ?? [], under(await read(id), deep)]).toEqual([[], [BOTH]])
+
+  const from = daemon.getCommandHistory().length, newest = await turn(RIGHT, `replaces="#${w}"`), t = await read(id)
+  expect([under(t, wide), under(t, deep), under(t, newest) ?? []]).toEqual([[RIGHT], [BOTH], []])
+  expect(t.messages.flatMap((m) => (m.replies ?? []) as Array<Reply & { replaces?: string }>).filter((r) => r.replaces)).toEqual([])
+  await replies(id, near, nearSaid, 'and thank you')
+  const got = () => daemon.getCommandHistory().slice(from).filter((c) => ['start', 'send'].includes(c.cmd) && c.payload.sid === sid).map((c) => String(c.payload.message ?? '')).join('\n')
+  // The name it is given is that of a reply under the other Request with those words.
+  const names = t.messages.filter((m) => m.req === d).flatMap((m) => (m.replies ?? []) as Array<Reply & { name: string }>).filter((r) => r.text === BOTH).map((r) => r.name)
+  const given = (name: string) => `replaces="#${w}" was not applied (nothing of yours to replace under #${w}: the answer to it is ${name} under #${d}, which it answers too; to correct it for both, say replaces="#${d} ${name}")`
+  await vi.waitFor(() => expect(names.filter((name) => got().includes(given(name))), got()).toHaveLength(1), { timeout: 20_000, interval: 100 })
+  expect(got()).toContain(`so its reply was filed under #${w}.`)
+}, 120_000)

@@ -186,7 +186,9 @@ function byRequest(on: readonly TurnPiece[], t: OrgThread | undefined, endedAt?:
   const same = (a: string, b: string) => a === b || (!!newest && ((!a && b === newest) || (!b && a === newest)));
   let groups: Array<{ key: string; on: TurnPiece[] }> = [], lead: TurnPiece[] = [];
   for (const p of on) {
-    const key = placeKey(p.c, t, endedAt), last = groups.at(-1);
+    const named = placeKey(p.c, t, endedAt), last = groups.at(-1);
+    // A correction of a request the turn answered above it stands apart, with any further one: that answer is what they correct.
+    const key = p.c.replaces && t && !named.includes('"replaces"') && groups.some((g) => g.key === named && g.on.some((x) => namesRequest(x.c))) ? `${named} corrected` : named;
     const again = groups.find((g) => (!key || !g.key) && g.on.some((x) => says(x.text, p.text) || says(p.text, x.text)));
     const its = again ?? (key || !onlyTells(p.c) ? groups.find((g) => decides(p) ? !key && !g.key : same(g.key, key)) : last);
     if (!its && !key && onlyTells(p.c)) { lead.push(p); continue; }

@@ -18,13 +18,14 @@
  * replaces: the request as above, then the reply it corrects: the one named (a name replaced already
  * is the newest of its chain), else the node's newest answer or news there. Never a decision (changed
  * with decision="same|new"), the first post that opened the request (a trigger's or a mail's), or a
- * request with nothing to replace. A request another node numbered is corrected as any other (2026-12-21).
+ * request with nothing to replace: refused then, but the words stay a plain reply under the request it names (2026-12-27: they
+ * went under his newest question). A request another node numbered is corrected as any other (2026-12-21).
  * A needs line's continues is taken as any other: its decision is the reply to the requests it names (2026-12-26).
  * A thread closed before the write, or moved away, takes no place at all.
  * Pure.
  */
 import { movedAway, type OrgThread } from './threads-model.js';
-import { isPointerThread, isTold, requestKey, requestOn, splitRequestKey, type ThreadReply } from './thread-requests.js';
+import { answerMark, answerReply, FIRST_ROUND, isPointerThread, isTold, replyPlace, requestKey, requestOn, splitRequestKey, type ThreadReply } from './thread-requests.js';
 import { Edit } from './thread-requests-edit.js';
 import type { SaidLine } from './reply-said.js';
 
@@ -154,8 +155,8 @@ export function newestOfChain(replies: readonly ThreadReply[], r: ThreadReply): 
   }
 }
 
-/** The reply `replaces` corrects under request `key`, or why there is none. Pure. */
-function replacedOf(e: Edit, key: string, name: string | undefined): { name: string } | { code: SaidRefusalCode; why: string } {
+/** The reply `replaces` corrects under request `key`, or why there is none. An old answer it names is filed in `e` first (fileOldSlot). */
+function replacedOf(e: Edit, key: string, name: string | undefined, before: OrgThread | undefined): { name: string } | { code: SaidRefusalCode; why: string } {
   // Under another node's request too: any node corrects a reply on its thread (2026-12-21).
   const { req } = splitRequestKey(key);
   const replies = e.head(key)?.replies() ?? [];
@@ -173,16 +174,48 @@ function replacedOf(e: Edit, key: string, name: string | undefined): { name: str
     const r = replies[i]!;
     if (ownWords(r) && !isTold(r)) return { name: newestOfChain(replies, r).name };
   }
+  const slot = fileOldSlot(e, key, before);
+  if (slot) return { name: slot };
   const last = replies[replies.length - 1];
   if (last?.kind === 'ask') return decision(last.name);
   if (last?.from === 'opener') return opener(last.name);
-  return { code: 'nothing', why: `nothing of yours to replace under #${req}` };
+  const shared = sharedAnswer(e, key);
+  if (shared) return { code: 'nothing', why: `nothing of yours to replace under #${req}: the answer to it is ${shared.name} under ${label(shared.key)}, which it answers too; to correct it for both, say replaces="#${splitRequestKey(shared.key).req} ${shared.name}"` };
+  return { code: 'nothing', why: `nothing of yours to replace under #${req}${replies.some(ownWords) ? ', where your words only told how the work goes' : ''}` };
+}
+
+/** The newest answer that stands under another request and names `key` as one it answers too (`for`). It is no reply of `key`'s, and may still be right for the other. Pure. */
+function sharedAnswer(e: Edit, key: string): { key: string; name: string } | null {
+  const { node, req } = splitRequestKey(key);
+  const on = e.keys().filter((k) => k !== key && splitRequestKey(k).node === node).flatMap((k) => (e.head(k)?.replies() ?? []).filter((r) => ownWords(r) && !isTold(r) && r.for?.includes(req)).map((r) => ({ key: k, name: r.name, at: r.at })));
+  return on.reduce<(typeof on)[number] | null>((a, b) => (!a || b.at > a.at ? b : a), null);
+}
+
+/**
+ * An answer from before replies were stored stands only in its message's slot: filed as the reply it is, so a correction names
+ * it and it stays readable behind the new one. Read from the thread `before` the write, whose own words may have taken the
+ * slot. One that a write marked (`answerFiled`) is a reply somewhere already. Its name, or null for none.
+ */
+function fileOldSlot(e: Edit, key: string, before: OrgThread | undefined): string | null {
+  const head = e.head(key), was = new Map((before?.messages ?? e.msgs).map((m) => [m.id, m as (typeof e.msgs)[number]]));
+  const slot = e.msgs.flatMap((m, i) => {
+    const old = was.get(m.id), a = old?.answer;
+    return m.req !== undefined && requestKey(m.req, m.reqNode) === key && a?.text?.trim() && old!.answerFiled === undefined ? [{ i, a, read: old!.readAt, stands: m.answer?.text === a.text && m.answer.at === a.at }] : [];
+  }).at(-1);
+  // One answer in the slots of several requests is one reply, under the last of them (fileReplies): none of this one's to take back.
+  if (!head || !slot || [...was.values()].some((m) => m.req !== undefined && requestKey(m.req, m.reqNode) !== key && m.answer?.text === slot.a.text && m.answer.at === slot.a.at)) return null;
+  const { i, a, stands } = slot, replies = head.replies();
+  const r = answerReply(a, e.round(key, FIRST_ROUND), !!slot.read, slot.read, replies.reduce((n, x) => Math.max(n, replyPlace(x.name)), 0) + 1);
+  if (isTold(r)) return null;
+  head.set({ replies: [...replies, r] }, new Map([[r.name, i]]));
+  if (stands) e.setMessage(i, { answerFiled: answerMark(a) });
+  return r.name;
 }
 
 /**
  * The place a line names for the words its write puts on `e`'s thread, checked; and what was refused.
  * `before`: the thread before the write (closed already: no place). `homes`: where the node's own
- * numbers are now (asked only when a number is not on this thread). Pure.
+ * numbers are now (asked only when a number is not on this thread). `e` may take an old answer the line corrects (fileOldSlot).
  */
 export function validateSaid(e: Edit, said: SaidLine, before: OrgThread | undefined, homes: () => RequestHomes): { place: SaidPlace | null; refused: SaidRefusal[] } {
   const asks = (['continues', 'replaces'] as const).filter((w) => (w === 'continues' ? !!said.reqs?.length : !!said.replaces));
@@ -208,8 +241,12 @@ export function validateSaid(e: Edit, said: SaidLine, before: OrgThread | undefi
   if (said.replaces) {
     const key = at('replaces', said.replaces.req);
     if (!key) refused.push({ what: 'replaces', ...notHere(e, said.replaces.req, homes) }); else {
-      const r = replacedOf(e, key, said.replaces.name);
-      if ('name' in r) rep = { key, name: r.name }; else refused.push({ what: 'replaces', ...r });
+      const r = replacedOf(e, key, said.replaces.name, before);
+      if ('name' in r) rep = { key, name: r.name }; else {
+        refused.push({ what: 'replaces', ...r });
+        // It names his request all the same: its words stay there, a plain reply, unless a continues of the line holds.
+        cont ??= [key];
+      }
     }
   }
   // A place that did not hold is told as refused alone, with what the number was read as.
