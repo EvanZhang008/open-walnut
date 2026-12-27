@@ -146,7 +146,8 @@ describe('a decision not made yet, then other words, state done', () => {
     await reads(n, card)
     const save = await start(name, n, 'Build the raised bed', { asks: card })
     const holds = async () => { expect(waiting(await cardOf(n, card))).toEqual([{ ask: Q, text: WHY, options: WOODS }]) }
-    await asks(n, card, Q, WHY, WOODS)
+    // Once case 1a's bed has his answer, the same question for this one is refused once and goes through the second time (ask-repeat.ts).
+    await asks(n, card, Q, WHY, WOODS).catch((e: Error) => { if (!e.message.includes('"code":"same_ask"')) throw e; return asks(n, card, Q, WHY, WOODS) })
     await holds(); await save('asked')
     await writes(n, card, { state: 'done', reply: PLAIN })
     await holds(); await save('after-the-answer')
