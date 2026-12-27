@@ -1,7 +1,7 @@
 #!/bin/bash
 # Voice mode's recording in the Mac app's engine, on a CI Mac only: no real microphone, no sound.
 #  1. The recorder in the system's own WKWebView: is a take asked for in the middle whole?
-#  2. Voice mode's page in Playwright's WebKit: heard ahead when whole, heard at its end when not.
+#  2. Voice mode's page in Playwright's WebKit: every scenario the engine can run.
 set -euo pipefail
 if [ "${GITHUB_ACTIONS:-}" != true ]; then
     echo "test-desktop-voice: runs on a CI Mac only, never on a Mac a person uses"
@@ -25,9 +25,12 @@ else
     echo "voice recorder: the probe failed"
     failed=1
 fi
+# Every scenario of voice mode: talking over the answer, the line where the reading stopped, the words
+# that were not sent. Left out by name are the three that hold the answer on a noise, which only a mic
+# the browser cancels the output from does (WebKit is not asked to): they would only skip.
 PW_WEBKIT=1 PW_IGNORE_LOAD=1 bun x playwright test tests/e2e/browser/voice-conversation.webkit.spec.ts --project webkit \
     --workers=1 --retries=0 --reporter=list --output=test-results/desktop-voice \
-    -g "really runs|whole recording|less than was said|will not hand over|heard while its pause|pauses and talks on" | tee "$OUT/pages.log" || failed=1
+    --grep-invert "a noise over the answer only holds it|a noise over a streaming answer|a short sound over the answer never cuts it" | tee "$OUT/pages.log" || failed=1
 # A scenario that was skipped proved nothing.
 if grep -qE '[0-9]+ skipped' "$OUT/pages.log"; then echo "voice pages: a scenario was skipped"; failed=1; fi
 exit "$failed"
