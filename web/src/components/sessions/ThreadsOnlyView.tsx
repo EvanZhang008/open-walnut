@@ -235,7 +235,7 @@ function ThreadsOnlyList({ task, sessionId, chatShown, barBack, onShowChat, onNa
   return (<>
     {covered && !barBack && (
       <div className="threads-only-view is-bar-only" data-testid="threads-only-bar">
-        <button type="button" className="btn btn-sm threads-only-back" onClick={() => onShowChat(false)}><span className="wn-dir-mark is-lead" aria-hidden="true">{ICON_CHEVRON_LEFT}</span>Threads</button>
+        <button type="button" className="btn btn-ghost btn-sm threads-only-back" onClick={() => onShowChat(false)}><span className="wn-dir-mark is-lead" aria-hidden="true">{ICON_CHEVRON_LEFT}</span>Threads</button>
       </div>
     )}
     {searchKeySlot && createPortal(<ThreadsSearchKey search={search} className="btn-ghost task-action-btn" />, searchKeySlot)}

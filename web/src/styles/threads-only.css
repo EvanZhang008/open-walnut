@@ -11,7 +11,7 @@
 .threads-only-view.is-bar-only { flex: none; display: flex; padding: 6px 8px 0; overflow: visible; }
 
 /* It lies over the chat's own lines, so it has a ground of its own. */
-.threads-only-back { --btn-under: var(--bg); display: inline-flex; align-items: center; gap: 4px; margin-bottom: 8px; }
+.threads-only-back { --btn-under: var(--bg); display: inline-flex; align-items: center; gap: 4px; }
 
 /* A card a message just landed in: one small bounce and a short light (alone when motion is reduced). */
 .threads-only-view .org-thread.is-landed,
@@ -94,6 +94,8 @@
   top: calc(var(--sp-cover, var(--sp-header-h, 76px)) + 4px);
   left: 8px;
   padding: 0;
+  background: var(--bg);
+  border-radius: var(--radius-full);
 }
 .session-panel-chat-col.is-threads-only > .threads-only-view.is-bar-only ~ .session-panel-body { --sp-top-h: 40px; }
 /* The list waits behind it, not drawn: he comes back to it as he left it. */
