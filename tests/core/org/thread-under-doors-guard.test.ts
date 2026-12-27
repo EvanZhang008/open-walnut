@@ -60,7 +60,7 @@ const PERFORMERS: Record<string, string> = {
 
 const WORDS: Record<string, string> = {
   'src/core/org/thread-followup-joins.ts keptUnderWords': 'told after a line\'s under= was written as a branch (threads_followup_joins kept it under because the reply gives the parent its own words): it names the branch it left and offers merge_into as the next step, never another under',
-  'src/core/org/thread-agent-files-switch.ts joinWords': 'the one form of a join each door that knows the layers names (cardLineWords, proposalWords, reply-card-told.ts nothingText): the call; the door says the branch beside it',
+  'src/core/org/thread-agent-files-switch.ts joinWords': 'the one form of a join each door that knows the layers names (cardLineWords, proposalWords): the call; the door says the branch beside it',
   'src/core/org/reply-card-told.ts LINE_TOLD_TEXTS.merge': KNOWS,
   'src/core/org/thread-merge-left.ts leftOpenMissing': 'the merge the session chose itself, asked for what it leaves open: the way was chosen before',
   'src/core/org/threads-model.ts mergeThreads': 'the join refusal naming the merge that states his words are that decision, for the same two cards, only once a try of it goes: never a branch, his words join the decision card',

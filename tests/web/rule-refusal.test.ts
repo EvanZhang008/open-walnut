@@ -50,7 +50,7 @@ describe('the request log of a rule refusal', () => {
   // The real Threads route wrapper, refusing as the card rules do.
   server.patch('/api/v1/tasks/:id/threads/:thread', route(async (req: Request) => {
     const how = (req.body as { how?: string }).how
-    if (how === 'card') throw new ThreadError('not_on_card', 409, 'Not handed to the user: read alone, the card leaves unsaid what X is.')
+    if (how === 'card') throw new ThreadError('user_kind', 409, 'Not handed to the user: the card names none of his kinds.')
     if (how === 'merge') throw new ThreadError('bad_input', 409, 'Thread th-a holds your own post, so th-b goes under it.')
     if (how === 'off') throw new RouteError(409, 'threads_off', 'Threads are off for this task.')
     if (how === 'shape') throw new ThreadError('bad_input', 400, '`state` must be a string')
@@ -75,7 +75,7 @@ describe('the request log of a rule refusal', () => {
   }
 
   it('logs a card refusal, a merge-direction refusal and a route rule refusal at info, the answer unchanged', async () => {
-    expect(await send('card')).toEqual({ level: 'info', status: 409, marked: 'not_on_card', code: 'not_on_card' })
+    expect(await send('card')).toEqual({ level: 'info', status: 409, marked: 'user_kind', code: 'user_kind' })
     expect(await send('merge')).toEqual({ level: 'info', status: 409, marked: 'bad_input', code: 'bad_input' })
     expect(await send('off')).toEqual({ level: 'info', status: 409, marked: 'threads_off', code: 'threads_off' })
   })

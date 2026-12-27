@@ -81,7 +81,7 @@ describe('no test holds wall clock under a fixed number', () => {
     expect(seen('expect(link.ms()).toBeLessThan(1_000)')).toBe(1)
     // A bound of names, paths and calls with no pass timed on this machine is fixed too.
     expect(seen('const took = Date.now() - t0\nexpect(took).toBeLessThan(LONG.quietMs / 2)')).toBe(1)
-    expect(seen('expect(Date.now() - t0).toBeLessThan(doneReadTimes().stopWaitMs + 1_000)')).toBe(1)
+    expect(seen('expect(Date.now() - t0).toBeLessThan(readTimes().stopWaitMs + 1_000)')).toBe(1)
     expect(seen('expect(Date.now() - t0).toBeLessThan(SHUTDOWN_BAIL_MS - 1_000)')).toBe(1)
     // A deadline read off the clock, a multi-line or soft expect, a boolean assert, hrtime.
     expect(seen('const by = Date.now() + 5_000\nexpect(Date.now()).toBeLessThan(by)')).toBe(1)

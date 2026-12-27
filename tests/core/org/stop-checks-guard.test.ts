@@ -119,7 +119,7 @@ describe('the card line check sends back only lines to write', () => {
   })
 
   it('the check writes nothing: no store write, no decision, no close, no model read', () => {
-    expect(src).not.toMatch(/\b(?:applyNeedsCard|applyCloseCard|patchThread|mergeThread|writeThreads\w*|mutateThreads|judge\w+|startDoneRead)\(/)
+    expect(src).not.toMatch(/\b(?:applyNeedsCard|applyCloseCard|patchThread|mergeThread|writeThreads\w*|mutateThreads|judge\w+)\(/)
   })
 
   it('the hook\'s second stop of a turn (stop_hook_active) runs no card check', () => {

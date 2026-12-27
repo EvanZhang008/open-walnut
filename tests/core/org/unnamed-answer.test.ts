@@ -53,7 +53,7 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
   /** Where each reply with these words stands: the message of his, and whether it answers none. */
   const stands = async (words = WORDS) => (await thread()).messages.flatMap((m: Raw) => (m.replies ?? []).filter((r: Raw) => r.text === words).map((r: Raw) => [m.id, !!r.noAnswer]))
   const ask = async (text: string, on: number) => (await fileThreadMessage(N, { text, at: new Date().toISOString(), via: 'follow-up', threadId: ID, re: tm(on), reReply: rp(on), sid: SID } as never)).message as Raw
-  const update = async (patch: Raw) => { const told: string[] = []; await patchThread(N, ID, patch as never, BY, { sid: SID, host: '__local__' }, { author: true, gapOut: told }); return told }
+  const update = async (patch: Raw) => { const told: string[] = []; await patchThread(N, ID, patch as never, BY, { sid: SID, host: '__local__' }, { author: true, placesOut: told }); return told }
   const line = async (reqs: number[], text = WORDS) => { const saidOut: Raw[] = []; await patchThread(N, ID, { state: 'answered', reply: text, reply_is: 'reply' } as never, BY, { sid: SID, host: '__local__' }, { author: true, line: true, said: [{ thread: ID, kind: 'answer', readTo: new Date().toISOString(), ...(reqs.length ? { reqs } : { answeredNone: true }) }], saidOut: saidOut as never }); return saidOut.map((x) => x.text) }
 
   it.each([['done', { state: 'answered', done: true }], ['with no state', {}], ['done in a word', { state: 'answered', done: true, reply: 'Yes.' }]])('one waits, asked before the newest answer: a thread_update %s is its answer', async (_how, patch) => {

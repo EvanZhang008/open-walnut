@@ -7,7 +7,7 @@
  */
 import { describe, it, expect } from 'vitest'
 import { CARD_STOP_LINES } from '../../../src/core/org/reply-card-stop.js'
-import { LINE_TOLD_TEXTS, nothingText, refusal, refusalText, type LineRefusal } from '../../../src/core/org/reply-card-told.js'
+import { LINE_TOLD_TEXTS, refusal, refusalText, type LineRefusal } from '../../../src/core/org/reply-card-told.js'
 import type { CardTag } from '../../../src/lib/card-tag.js'
 import type { OrgThread } from '../../../src/core/org/threads-model.js'
 
@@ -48,10 +48,7 @@ const TOLD_SAMPLES: { [K in keyof typeof refusal]: () => LineRefusal[] } = {
   close: () => [refusal.close(card, new Error('he did not ask to close it'))],
   needs: () => [refusal.needs(card, new Error('a card that waits on him needs options'))],
   yielded: () => [refusal.yielded(card), refusal.yielded(card, true)],
-  nothing: () => [refusal.nothing(T, 'Posts in.', 'passed on'), refusal.nothing(T, 'Posts in.', 'passed on', true)],
   unwritten: () => (['kept_result', 'acked', 'store_refused'] as const).map((why) => refusal.unwritten(T, why)),
-  thin: () => [refusal.thin(T, 'it names a page and does not say what it holds')],
-  asks: () => [refusal.asks(T, 'it asks him to pick a day, and its work waits on that')],
   words: () => [refusal.words({ ...card, words: 'Oak' }, 'nothing he wrote in this chat says it')],
   keptOpen: () => [refusal.keptOpen({ ...card, words: 'Oak' })],
   cut: () => [refusal.cut(T, 20_000, 16_000, T, 'part'), refusal.cut(T, 400, 240, T, 'summary')],
@@ -76,7 +73,6 @@ describe('with the switch in force, no text names summary="..."', () => {
 
   it('each says the words go above the line, in the reply', async () => {
     for (const text of await everyText()) expect(text).not.toMatch(/summary=/)
-    expect(nothingText(T, false)).toContain('say it in the reply above the same line')
     // A part over the cap: say less in the reply, never thread_update.
     const part = refusal.cut(T, 20_000, 16_000, T, 'part').reason
     expect(part).toContain('Say less in the reply, or point to a file by its path.')

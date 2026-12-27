@@ -33,7 +33,7 @@ import { emptyThreads, fileMessage, setAnswers, updateThread, type OrgThread, ty
 import { readThreads } from '../../../src/core/org/threads-store.js'
 import { hasThreadNews } from '../../../src/core/org/thread-view.js'
 import { heldResult } from '../../../src/core/org/thread-words-over.js'
-import { earlierInline } from '../../../src/core/org/thread-one-matter.js'
+import { EARLIER_HEADS } from '../../../src/core/org/thread-reply-view.js'
 import { applyThreadLines } from '../../../src/core/sessions/status-threads.js'
 import { ackKnown } from '../../../src/core/org/thread-ack.js'
 import { cardLines } from '../../../src/core/org/reply-card.js'
@@ -142,7 +142,7 @@ describe('(b) a line with new words is written, told, or quiet for a stated reas
     await seed(task, f)
     const before = f.threads.find((x) => x.id === b.id)!
     // All he had not read on it: the result a line's words went above, or the whole summary.
-    const unread = !before.closed && before.state === 'answered' && hasThreadNews(before) ? heldResult(before) ?? earlierInline(before.reply ?? '') : undefined
+    const unread = !before.closed && before.state === 'answered' && hasThreadNews(before) ? heldResult(before) ?? (before.reply ?? '').replace(EARLIER_HEADS, '\n\n').trim() : undefined
     const [says, quiet] = line.split(', ') as [NonNullable<CardTag['state']>, string?]
     const tag: CardTag = { thread: b.id, state: says, summary: NEW, ...(quiet ? { nothing: true } : {}) }
     const read = cardLines(f, [tag], { queued: new Map(), endedAt: ENDED })

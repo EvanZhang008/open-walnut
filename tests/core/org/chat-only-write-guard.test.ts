@@ -27,8 +27,6 @@ const STORE = 'src/core/org/threads-store.ts'
 const KEEPS: Record<string, string> = {
   fileThreadMessage: 'his own message\'s filing: it opens the chat-only thread, or adds his words to one',
   markNeedsBuzzed: 'the phone push\'s own mark',
-  markAskRead: 'the mark that his ask was read',
-  markFullTold: 'the mark of what the session was told in full',
   setRequestReadable: 'the readable version of his request, made by Walnut',
   updateReplyDeliveries: 'the delivery state of his message to the session',
   noteSentToSession: 'the session his message was sent to',

@@ -14,7 +14,7 @@ const ROOT = path.resolve(import.meta.dirname, '../../..')
 const SRC = path.join(ROOT, 'src')
 /** Each read of the shared reads (thread-audit-call.ts auditRead) and the builder of its input: none of them reads pairs now. */
 const READS: Record<string, string> = {
-  propose: 'meaningInput', whole: 'wholeInput', words: 'wholeInput', confirm: 'confirmInput', ask: 'askInput',
+  propose: 'meaningInput',
   // Compact's words for one thread's unread replies (thread-compact-run.ts): one card, no pair.
   compact: 'compactInput',
   // A thread's description (thread-describe.ts) and whether its matter was finished (thread-unfinished.ts): one thread each, no pair.
