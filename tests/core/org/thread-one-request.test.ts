@@ -186,6 +186,15 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
     expect((await dry({})).one_request!.refused.map((x) => x.why)).toEqual(['same_request'])
   })
 
+  it.each([[[1, 3], [1, 2]], [[1, 2], [1, 3]]])('two he took apart himself never meet through a third, whatever the order of the list (%j, %j)', async (...list) => {
+    const { writeWithinThread } = await import('../../../src/core/org/request-apart.js')
+    await put(beds([his(1, [said(1)]), his(2, [said(2)]), his(3, [said(3)], { sameAs: tm(2) }), his(4, [said(4)])]))
+    await writeWithinThread(N, T, tm(3), 'apart')
+    const { plan } = await step(...list.map(([keep, join]) => ({ keep: tm(keep!), join: tm(join!) })))
+    expect(plan.one_request!.refused.map((x) => x.why)).toEqual(['apart'])
+    expect(requests(await stored()).map(([ns]) => ns).some((ns) => (ns as number[]).includes(2) && (ns as number[]).includes(3))).toBe(false)
+  })
+
   it('what the agent and he write to either old number next is in the one Request', async () => {
     await put(beds())
     await step({})

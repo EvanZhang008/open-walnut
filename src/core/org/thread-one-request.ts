@@ -60,7 +60,8 @@ function asOne(t: Raw, keep: string, join: string, title: string | undefined, re
   if (into === from) return 'same_request';
   const [head, late] = [into, from].map((g) => byId.get(g.head)!) as [Msg, Msg];
   if (!askedKey(head) || !askedKey(late)) return 'no_number';
-  const tookOut = (a: RequestGroup, b: RequestGroup): boolean => a.ids.some((id) => { const m = byId.get(id)!; return !m.sameAs && !!m.apartFrom && b.ids.includes(m.apartFrom); });
+  // Also once it was put with another since: his word stands whatever the order of the list.
+  const tookOut = (a: RequestGroup, b: RequestGroup): boolean => a.ids.some((id) => { const m = byId.get(id)!; return !!m.apartFrom && b.ids.includes(m.apartFrom); });
   if (tookOut(from, into) || tookOut(into, from)) return 'apart';
   const named = namedAs(into, byId), called = title === undefined ? named.title : asksLine(title);
   if (!called) return 'no_title';
