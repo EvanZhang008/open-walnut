@@ -72,9 +72,12 @@ export async function syncRulesFor(config: Pick<Config, 'private_tasks'>, provid
 }
 
 
+/** A hold only a person lifts: their own Local choice, or a task whose choice was lost on its way here. */
+const staysForUser = (hold: Task['sync_hold']): boolean => hold?.by === 'user' || hold?.asked === 'unknown';
+
 /**
  * Give back to its service every task Walnut kept out of one whose check is off: a hold the
- * rules or a parent set (never the user's own Local choice) no longer applies, so the task syncs
+ * rules or a parent set (never the user's own Local choice, nor one that may be: staysForUser) no longer applies, so the task syncs
  * again (linked to its old outside copy when it has one) and its open letter is settled. Runs
  * once the boot's plugins loaded and when the settings change. Returns the ids released. A task
  * whose service is not loaded is left as it is: its default is unknown.
@@ -92,13 +95,13 @@ export async function releaseHoldsOfUnsharedServices(): Promise<string[]> {
   const byId = new Map(tasks.map((t) => [t.id, t]));
   for (const task of tasks) {
     const hold = task.sync_hold;
-    if (task.source !== 'local' || !hold || hold.by === 'user') continue;
+    if (task.source !== 'local' || !hold || staysForUser(hold)) continue;
     if (!registry.get(hold.target) || (await syncRulesFor(config, hold.target)).check) continue;
     // A release sends it to its project's service now: only when that is still this one.
     if ((await tm.projectSyncSourceOf(task.project)) !== hold.target) continue;
     // A subtask follows a parent the user chose to keep local.
     const parent = task.parent_task_id ? byId.get(task.parent_task_id) : undefined;
-    if (parent?.source === 'local' && parent.org_role !== 'lead' && parent.sync_hold?.by === 'user') continue;
+    if (parent?.source === 'local' && parent.org_role !== 'lead' && staysForUser(parent.sync_hold)) continue;
     // Only the hold this pass read: a choice made meanwhile stands.
     const same = (t: Readonly<Task>) => t.sync_hold?.at === hold.at && t.sync_hold?.state === hold.state;
     const r = await tm.releaseSyncHold(task.id, same).catch((err) => {

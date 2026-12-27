@@ -447,6 +447,13 @@ async function drainRounds(
   hostClockOffset: typeof import('./offline-merge/host-clock.js').hostClockOffset,
 ): Promise<boolean> {
   const { conn, v2, result } = batch;
+  // To a companion that does not say which new tasks were asked to stay local, `task-create` is named only
+  // to take the ones it journaled already (held here: apply-v2.ts createTask), in order with what follows
+  // them; the drain ends on a round that does not name it, so it journals no more (drainedV2Kinds).
+  const withCreates = (kinds: readonly string[]): string[] => (kinds.includes('task-create') ? [...kinds] : [...kinds, 'task-create']);
+  const companion = v2 && conn.hostKey === COMPANION_HANDOVER_HOST;
+  let ending = false;
+  if (companion) batch.kinds = withCreates(batch.kinds);
   for (let round = 0; round < MAX_ROUNDS; round++) {
     // Revoked while this drain runs: the rounds left stay on the host, unread and unacked (N3).
     if (round > 0 && await drainRevoked(conn)) { batch.result.held = true; batch.leftOther = true; return false; }
@@ -464,17 +471,21 @@ async function drainRounds(
     // same drain, not in the next one, so it stops taking what it cannot hand back at once. At most
     // one extra round per change of its word.
     let nextKinds: string[] | null = null;
-    if (v2 && conn.hostKey === COMPANION_HANDOVER_HOST) {
+    if (companion) {
       noteCompanionWrites(reply.writes);
       // And which of them it still holds something open of: named with the experiment off until it ended.
       noteCompanionHolds(reply.holds);
-      const now = await drainedV2Kinds(conn.hostKey);
+      const named = await drainedV2Kinds(conn.hostKey);
+      // The ending round brought something written meanwhile: taken from a round that names every kind.
+      if (ending && records.length > 0) { ending = false; batch.kinds = withCreates(named); continue; }
+      const now = ending ? named : withCreates(named);
       const changed = now.length !== batch.kinds.length || now.some((k) => !batch.kinds.includes(k));
       if (changed && records.length === 0) { batch.kinds = now; continue; }
       // This round's records were handed out for the kinds it named, so they are taken under those
       // (the answer that carries a led ask's last state is the one that says none is held any
       // more); the next round names the new list.
       if (changed) nextKinds = now;
+      if (records.length === 0 && !ending && !named.includes('task-create')) { ending = true; batch.kinds = named; continue; }
     }
     if (records.length === 0) return true;
     result.rounds++;

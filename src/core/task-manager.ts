@@ -2779,6 +2779,9 @@ export interface AddTaskInput {
   /** The plugin whose own view is the only place the task shows (see Task.plugin_only). Such a
    *  task never syncs (born local) and is never pinned. */
   plugin_only?: string;
+  /** Whether its maker asked for local only was lost on the way here (offline-merge/apply-v2.ts): bound for an
+   *  outside service, it is held until a person sends it. */
+  localUnknown?: boolean;
   /** Don't block the return on the external sync push. The task is written locally and
    *  returned immediately; the push to the external target runs in the background and
    *  backfills ext/external_url/sync_error via a TASK_UPDATED event. Set by the web
@@ -4875,6 +4878,10 @@ export async function addTask(input: AddTaskInput): Promise<{ task: Task; syncRe
       syncHold = decided.hold && !explicitLocal && parentHold && decided.hold.state === 'chosen'
         ? { ...decided.hold, reason: 'Its parent task is kept local' }
         : decided.hold;
+      if (input.localUnknown && target !== 'local' && (!syncHold || syncHold.state === 'checking')) {
+        source = 'local';
+        syncHold = { target, state: 'unjudged', asked: 'unknown', reason: 'Made while this computer was away, and whether it was to stay local was not kept', at: now };
+      }
     }
 
     // Pin + tier, resolved BEFORE the row is built so an unknown tier fails the

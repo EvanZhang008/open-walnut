@@ -45,8 +45,11 @@ async function drain(writes: unknown, hostKey = COMPANION_HANDOVER_HOST, holds?:
       return { ok: true, records: [], more: false, now: Date.now(), ...(writes === undefined ? {} : { writes }), ...(holds === undefined ? {} : { holds }) }
     },
   })
-  return named
+  // Without the round that ends a drain of a companion that does not say which new tasks were to stay
+  // local: it names all but `task-create` (tests/core/plugin-new-task-defaults.test.ts).
+  return named.filter((kinds) => kinds.includes('task-create'))
 }
+const sorted = (kinds: readonly string[]) => [...kinds].sort()
 
 const names = (rounds: string[][]) => rounds.map((kinds) => kinds.includes(KIND))
 const experiment = (on: boolean) => updateConfig({ experimental: { companion_owns_asks: on } })
@@ -63,7 +66,7 @@ describe('the Mac names a switched kind only to a companion that said it writes 
         const rounds = await drain(answer)
         expect(names(rounds), `${JSON.stringify(answer)} drain ${i}`).toEqual([false])
         // Every classic kind is named as ever, and the companion's own field word: only the switched one is held back.
-        expect(rounds[0]).toEqual([...CLASSIC, COMPANION_FIELDS_KIND])
+        expect(sorted(rounds[0])).toEqual(sorted([...CLASSIC, COMPANION_FIELDS_KIND]))
       }
     }
   })
@@ -72,7 +75,7 @@ describe('the Mac names a switched kind only to a companion that said it writes 
     expect(names(await drain([KIND]))).toEqual([false, true])
     const later = await drain([KIND])
     expect(names(later)).toEqual([true])
-    expect(later[0]).toEqual([...APPLIED_V2_KINDS, COMPANION_FIELDS_KIND])
+    expect(sorted(later[0])).toEqual(sorted([...APPLIED_V2_KINDS, COMPANION_FIELDS_KIND]))
   })
 
   it('this Mac restarted: it knows nothing, so one round later again, in its first drain', async () => {
@@ -150,13 +153,14 @@ describe('both sides name the same kinds', () => {
   it('the companion\'s drain answers with the list, and the Mac\'s drain reads it for the companion\'s journal alone', () => {
     const read = (f: string) => fs.readFileSync(path.join(ROOT, f), 'utf8')
     const journal = read('src/core/companion-journal.ts')
-    expect(journal).toContain('const writes = [...SWITCHED_KINDS_WRITTEN]')
+    expect(journal).toContain('const writes = [...SWITCHED_KINDS_WRITTEN, CREATES_SAY_NOT_LOCAL]')
     expect(journal).toContain('return { ok: true, ...out, writes, holds }')
     // The door hands the store's answer on whole.
     expect(read('src/web/routes/bridge-journal.ts')).toContain('res.json(out.ok ? out : {')
     const handover = read('src/core/offline-handover.ts')
     expect(handover).toContain('kinds: await drainedV2Kinds(conn.hostKey),')
-    expect(handover).toContain('if (v2 && conn.hostKey === COMPANION_HANDOVER_HOST) {\n      noteCompanionWrites(reply.writes);')
+    expect(handover).toContain('if (companion) {\n      noteCompanionWrites(reply.writes);')
+    expect(handover).toContain('const companion = v2 && conn.hostKey === COMPANION_HANDOVER_HOST;')
     // No drain names the kinds without saying whose journal it reads.
     const code = handover.split('\n').filter((l) => !/^\s*(\/\/|\/?\*)/.test(l)).join('\n')
     expect(code).not.toMatch(/drainedV2Kinds\(\)/)

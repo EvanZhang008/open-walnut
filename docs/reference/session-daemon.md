@@ -677,7 +677,12 @@ complete the caller's own task with no check. When the companion takes nothing (
 hears this host's first answer. A field the Mac never takes from the companion (`director`, `report`)
 refuses the write there whole (`backup-gateway.ts` TASK_FIELDS_FOR_PRIMARY). The companion's own task routes
 refuse the same kind of update, and a task it makes with a field a journal record does not carry (a local-only
-mark, `director`, `pure_leader`) goes to the Mac as its whole row (`src/core/leader/primary-task-fields.ts`). `tests/e2e/companion-close-mac-away-live-e2e.test.ts` runs it whole.
+mark, `director`, `pure_leader`) goes to the Mac as its whole row (`src/core/leader/primary-task-fields.ts`).
+A Mac trusts no record that does not say whether its maker asked for local only: until the companion's drain
+answer says its build does (`CREATES_SAY_NOT_LOCAL`), the Mac ends each drain without naming `task-create`, so
+that build keeps new tasks in its queue, whole; and a record without the word, from it or from a person on a
+host (a quick start there drops the choice), makes a task held off outside services until a person sends it
+(`apply-v2.ts` localChoiceOf). A session's create on a host that asks for local only is refused there while away. `tests/e2e/companion-close-mac-away-live-e2e.test.ts` runs it whole.
 
 **A start asked while the Mac is away runs once when it is back** (2026-12-03: a session's task_create
 reached the companion, the task was made, its start answered "start it with task_start once your Mac

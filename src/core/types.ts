@@ -1627,6 +1627,8 @@ export interface SyncHold {
    *  task moved into another service's project), so that project going local clears it. Absent:
    *  the task's own hold, which no project change clears (hold-owner.ts). An older Walnut ignores it. */
   via?: 'project';
+  /** Whether its maker asked for local only is not known (AddTaskInput localUnknown): only a person sends it. */
+  asked?: 'unknown';
   /** One line the user reads on the task. */
   reason?: string;
   /** ISO time of the last change. */

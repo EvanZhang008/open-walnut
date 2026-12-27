@@ -47,8 +47,9 @@ export function startSyncGate(task: Pick<Task, 'id' | 'sync_hold'>): void {
   const hold = task.sync_hold;
   if (!hold) return;
   if (hold.state === 'checking') { runSyncGate(task.id); return; }
-  if (hold.state === 'private' && hold.by === 'words' && !inflight.has(task.id)) {
-    const work = tellKeptLocal(task.id, 'created').finally(() => inflight.delete(task.id));
+  // Kept by the hard rules, or born without its maker's choice known (AddTaskInput localUnknown).
+  if (((hold.state === 'private' && hold.by === 'words') || hold.state === 'unjudged') && !inflight.has(task.id)) {
+    const work = tellKeptLocal(task.id, hold.state === 'unjudged' ? 'unjudged' : 'created').finally(() => inflight.delete(task.id));
     inflight.set(task.id, work);
   }
 }

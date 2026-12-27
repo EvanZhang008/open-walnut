@@ -44,7 +44,7 @@ import { createOfflineJournal, type AppendOpts, type AppendResult, type JournalR
 import { writeJsonFile } from '../utils/fs.js'
 import { followerKind } from './server-role.js'
 import type { NoteFrom } from './sessions/kept-session-patch.js'
-import { COMPANION_FIELDS_KIND } from './offline-merge/companion-task-fields.js'
+import { COMPANION_FIELDS_KIND, CREATES_SAY_NOT_LOCAL } from './offline-merge/companion-task-fields.js'
 
 /** The one home this journal keeps (its files are named by it). */
 export const COMPANION_JOURNAL_HOME = 'mac'
@@ -190,6 +190,8 @@ export function journalTaskCreate(input: {
   taskId: string
   fields: Record<string, unknown>
   placement: { parentTaskId?: string; project?: string; groupId?: string; tier?: string }
+  /** Its maker did not ask for local only: a Mac keeps a record that does not say so off outside services. */
+  notLocal?: true
   /** Proven original human action, carried through the journal's replay. */
   humanTouchAt?: string
   /** The session whose create this was (a worker's, in its own project): the Mac's drain files it beside it. */
@@ -198,6 +200,7 @@ export function journalTaskCreate(input: {
   if (!macDrains('task-create')) return null
   const r = journalOf().append(COMPANION_JOURNAL_HOME, {
     kind: 'task-create', taskId: input.taskId, fields: input.fields, placement: input.placement,
+    ...(input.notLocal ? { notLocal: true } : {}),
     ...(input.humanTouchAt ? { humanTouchAt: input.humanTouchAt } : {}),
   }, { opId: input.opId, limit: true, ...(input.actor ? { actor: input.actor } : {}) })
   if (r.ok) {
@@ -685,7 +688,7 @@ export async function drainCompanionJournal(kinds: string[] | null): Promise<{ o
     }
   }
   const out = journalOf().drain(COMPANION_JOURNAL_HOME, { kinds, batch: COMPANION_DRAIN_BATCH })
-  const writes = [...SWITCHED_KINDS_WRITTEN]
+  const writes = [...SWITCHED_KINDS_WRITTEN, CREATES_SAY_NOT_LOCAL]
   const holds = await kindsStillHeld()
   if (out.error) return { ok: false, ...out, writes, holds }
   if (out.records.length) log.session.info('companion journal: drained', { records: out.records.length, more: out.more, firstSeq: out.records[0].seq, lastSeq: out.records[out.records.length - 1].seq })

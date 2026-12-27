@@ -33,6 +33,13 @@ export type CompanionTaskField = (typeof COMPANION_TASK_FIELDS)[number]
  */
 export const COMPANION_FIELDS_KIND = 'task-fields-watch-brief'
 
+/**
+ * In the companion's drain answers (`writes`): a new task whose maker asked for local only never goes in a `task-create`
+ * record there, and every record says so (`notLocal`). A Mac names `task-create` to this box only once
+ * it read the word (offline-merge/apply-v2.ts drainedV2Kinds).
+ */
+export const CREATES_SAY_NOT_LOCAL = 'task-create-says-not-local'
+
 /** The op that writes each field, as the companion's gateway takes it while it leads a host. */
 export const COMPANION_FIELD_OPS: Readonly<Record<string, CompanionTaskField>> = { task_watch: 'watch', brief_write: 'brief' }
 

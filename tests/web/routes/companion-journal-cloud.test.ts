@@ -514,6 +514,7 @@ describe('what a journal record does not carry', () => {
       // Every other create goes into the journal as before.
       const plain = await createTask({ ...body, title: 'Acme picnic' })
       await waitFor(() => recordsFor(plain.id).length === 1, 'the plain create in the journal')
+      expect(recordsFor(plain.id)[0]).toMatchObject({ notLocal: true })
       const lead = await createTask({ ...body, title: 'Acme launch lead', director: 'yes' })
       await waitFor(async () => (await queuedFor(lead.id)).length === 1, 'the director\'s create in the queue')
       expect((await queuedFor(lead.id))[0]).toMatchObject({ task: { director: 'yes' } })

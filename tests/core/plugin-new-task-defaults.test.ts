@@ -436,3 +436,76 @@ describe('a task created from the phone (cloud outbox op) is defaulted like any 
     expect((await getTask('phone-task-1'))?.sprint).toBe('Sprint 42');
   });
 });
+
+describe('a task the companion journaled while this server was away', () => {
+  const CREATES = 'task-create-says-not-local';
+
+  /** One drain of the companion's journal holding `records`, against its real order of rounds. The kinds each round named. */
+  async function drainOf(records: Array<Record<string, unknown>>, writes: string[], hostKey = 'companion'): Promise<string[][]> {
+    const { runOfflineHandover } = await import('../../src/core/offline-handover.js');
+    let left = [...records];
+    const named: string[][] = [];
+    await runOfflineHandover({
+      hostKey, journalV2: true,
+      send: async (cmd: string, params?: Record<string, unknown>) => {
+        const kinds = (params?.kinds as string[] | undefined) ?? [];
+        if (cmd === 'offline.ack') { left = left.filter((r) => !(params?.seqs as number[]).includes(r.seq as number)); return { ok: true, remaining: left.length }; }
+        if (cmd !== 'offline.drain') return { ok: true };
+        named.push(kinds);
+        return { ok: true, records: left.filter((r) => kinds.includes(r.kind as string)), more: false, now: Date.now(), writes };
+      },
+    } as never);
+    expect(left).toEqual([]);
+    return named;
+  }
+  const create = (seq: number, id: string, extra: Record<string, unknown> = {}) => ({
+    v: 2, seq, opId: `00179839614797${seq}-0000`, rev: 1, at: Date.now(), kind: 'task-create', taskId: id, fields: { title: `Task ${seq}` }, placement: { project: PROJECT }, ...extra,
+  });
+
+  it('from a build that does not say whether it was to stay local: kept off the outside service, and that build is told to journal no more of them', async () => {
+    const { _resetCompanionWritesForTesting } = await import('../../src/core/offline-merge/apply-v2.js');
+    _resetCompanionWritesForTesting();
+    installPlugin(PLUGIN_ID, () => ({}));
+    await ensureProject(PROJECT, PLUGIN_ID);
+    const named = await drainOf([create(1, 'away-old-1')], ['approval-state']);
+    expect(named[0]).toContain('task-create');
+    expect(named.at(-1)).not.toContain('task-create');
+    expect(named.at(-1)).toContain('task-fields');
+    expect(await getTask('away-old-1')).toMatchObject({ source: 'local', sync_hold: { state: 'unjudged', target: PLUGIN_ID } });
+
+    // A build that says so, and a record that does: created and pushed as ever, every round naming the kind.
+    const later = await drainOf([create(2, 'away-new-2', { notLocal: true })], ['approval-state', CREATES]);
+    expect(later.every((kinds) => kinds.includes('task-create'))).toBe(true);
+    await vi.waitFor(() => { expect(pushed.map((t) => t.id)).toContain('away-new-2'); }, { timeout: 10_000, interval: 10 });
+    // A record its older build left in the journal is still held after the upgrade.
+    await drainOf([create(3, 'away-left-3')], ['approval-state', CREATES]);
+    expect(await getTask('away-left-3')).toMatchObject({ source: 'local', sync_hold: { state: 'unjudged' } });
+    expect(pushed.map((t) => t.id)).not.toEqual(expect.arrayContaining(['away-old-1']));
+    expect(pushed.map((t) => t.id)).not.toEqual(expect.arrayContaining(['away-left-3']));
+  });
+
+  it('from a host: a person\'s record that does not say is held (its quick start, local by default, drops the choice); one that says, and a session\'s, are as asked', async () => {
+    installPlugin(PLUGIN_ID, () => ({}));
+    await ensureProject(PROJECT, PLUGIN_ID);
+    const { createDevice, listDeviceRecords } = await import('../../src/core/device-auth.js');
+    await createDevice('marina-phone');
+    const actor = { kind: 'device', deviceId: (await listDeviceRecords()).find((d) => d.name === 'marina-phone')!.id };
+    await drainOf([
+      create(4, 'host-quick-4', { actor }), create(5, 'host-local-5', { actor, localOnly: true }), create(6, 'host-synced-6', { actor, notLocal: true }),
+      create(7, 'host-routine-7', { actor: { kind: 'trigger', id: 'cj-morning' } }),
+    ], [], 'build-box');
+    await vi.waitFor(() => { expect(pushed.map((t) => t.id)).toContain('host-synced-6'); }, { timeout: 10_000, interval: 10 });
+    expect(await getTask('host-quick-4')).toMatchObject({ source: 'local', sync_hold: { state: 'unjudged' } });
+    expect(await getTask('host-local-5')).toMatchObject({ source: 'local', sync_hold: { state: 'chosen' } });
+    expect(await getTask('host-routine-7')).toMatchObject({ source: 'local', sync_hold: { state: 'chosen' } });
+    expect(pushed.map((t) => t.id)).not.toContain('host-routine-7');
+    // The sweep that gives tasks back to a service whose check is off (at boot, after a settings write) leaves them.
+    const { releaseHoldsOfUnsharedServices, syncRulesFor } = await import('../../src/core/private-tasks/provider-rules.js');
+    const { updateConfig, getConfig } = await import('../../src/core/config-manager.js');
+    await updateConfig({ private_tasks: { providers: { [PLUGIN_ID]: { check: false } } } } as never);
+    expect((await syncRulesFor(await getConfig(), PLUGIN_ID)).check).toBe(false);
+    expect(await releaseHoldsOfUnsharedServices()).toEqual([]);
+    expect(pushed.map((t) => t.id)).not.toContain('host-quick-4');
+    expect(pushed.map((t) => t.id)).not.toContain('host-local-5');
+  });
+});

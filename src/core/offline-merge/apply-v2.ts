@@ -31,7 +31,7 @@ import { applyFields, closeTimeOf, entryBase, exactTask, opKeyOf, pairValidator,
 import { actorOptions, actorRules, createCaller, opWriteFields, type JournalActorLike } from './journal-actor.js';
 import type { ExperimentalFeatureId } from '../experimental.js';
 import { COMPANION_HANDOVER_HOST } from '../companion-journal-drain.js';
-import { COMPANION_FIELDS_KIND } from './companion-task-fields.js';
+import { COMPANION_FIELDS_KIND, CREATES_SAY_NOT_LOCAL } from './companion-task-fields.js';
 
 export { RefusedWrite, replayFailure };
 
@@ -86,6 +86,14 @@ const LED_STATE_KIND = 'approval-state';
  * names the kind from its next round: offline-handover.ts drainRounds).
  */
 const companionWrites = new Set<string>();
+/**
+ * The companion's build says of every new task it journals that its maker did not ask for local only
+ * (companion-task-fields.ts CREATES_SAY_NOT_LOCAL). An older build drops that choice from the record, so
+ * the task could be sent to the outside service its project syncs to (2026-12-27). Until it says so
+ * this Mac does not name `task-create` to it as a drain ends: it then keeps a new task in its task
+ * queue, which carries the whole row, the choice with it.
+ */
+let companionCreatesSayNotLocal = false;
 
 /**
  * Keep what one drain answer of the companion's journal said it writes. An answer with no `writes`
@@ -93,6 +101,7 @@ const companionWrites = new Set<string>();
  * earlier build said. True when a switched kind is known now that was not before.
  */
 export function noteCompanionWrites(writes: unknown): boolean {
+  companionCreatesSayNotLocal = Array.isArray(writes) && writes.includes(CREATES_SAY_NOT_LOCAL);
   const said = new Set(Array.isArray(writes) ? writes.filter((k): k is string => typeof k === 'string' && k in SWITCHED_V2_KINDS) : []);
   const widened = [...said].some((k) => !companionWrites.has(k));
   companionWrites.clear();
@@ -121,6 +130,7 @@ export function noteCompanionHolds(holds: unknown): boolean {
 export function _resetCompanionWritesForTesting(): void {
   companionWrites.clear();
   companionHolds.clear();
+  companionCreatesSayNotLocal = false;
 }
 
 /**
@@ -159,7 +169,8 @@ export async function drainedV2Kinds(journal?: string): Promise<string[]> {
   if (closing && kinds.includes(LED_STATE_KIND)) kinds.push((await import('../approvals/led-asks.js')).LED_ASKS_CLOSING);
   // The companion's journal alone: this Mac merges the fields only the companion writes
   // (companion-task-fields.ts). A word, not a record kind; no host is told it.
-  return journal === COMPANION_HANDOVER_HOST ? [...kinds, COMPANION_FIELDS_KIND] : kinds;
+  if (journal !== COMPANION_HANDOVER_HOST) return kinds;
+  return [...kinds.filter((k) => k !== 'task-create' || companionCreatesSayNotLocal), COMPANION_FIELDS_KIND];
 }
 /**
  * What `leader.configure {drains}` names: the kinds, plus device actors this Mac checks, plus
@@ -340,6 +351,22 @@ function bornValue(field: string): unknown {
 /** The fields addTask takes itself; the rest land through applyFields after the row exists. */
 const CREATE_FIELDS = new Set(['title', 'description', 'priority', 'due_date', 'start_date', 'end_date', 'tags', 'sprint', 'project', 'group_id', 'parent_task_id', 'focus_tier', 'pinned']);
 
+/**
+ * Whether the task's maker asked for local only, as its record says it. Two writers dropped that choice
+ * without a word: a companion from before CREATES_SAY_NOT_LOCAL, and a host's own quick start (local by
+ * default online, replica/ask-launch.ts), whose record is a person's (`device`). A record of theirs that
+ * does not say is held off outside services (AddTaskInput localUnknown). A session's create on a host
+ * that asks for local only is refused there, so one without a word was not asked.
+ */
+function localChoiceOf(ctx: V2Context, record: V2Record): { source?: 'local'; localUnknown?: true } {
+  if (record.localOnly === true) return { source: 'local' };
+  if (record.notLocal === true) return {};
+  const kind = (record.actor as { kind?: unknown } | undefined)?.kind;
+  // A routine's run a host started: local, as every routine's run is online (routines/run-start-deps.ts).
+  if (kind === 'trigger') return { source: 'local' };
+  return kind === 'device' || ctx.hostKey === COMPANION_HANDOVER_HOST ? { localUnknown: true } : {};
+}
+
 async function applyTaskCreate(ctx: V2Context, record: V2Record): Promise<void> {
   const minted = String(record.taskId ?? '');
   const fields = (record.fields ?? {}) as Record<string, unknown>;
@@ -456,6 +483,7 @@ async function createTask(
     ...(str(fields.sprint) ? { sprint: String(fields.sprint) } : {}),
     ...(stampedFolder ?? {}),
     ...(pluginOnly ? { plugin_only: pluginOnly } : {}),
+    ...localChoiceOf(ctx, record),
     explicitId: id,
     ...(record.opId ? { createdByOp: record.opId } : {}),
     // The moment it was made where it was made (a phone's task keeps its time).
