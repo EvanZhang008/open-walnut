@@ -7,7 +7,7 @@
  * leave comments and tables byte-for-byte alone.
  *
  * `approval_policy` and `sandbox_mode` are also what Walnut reads to pick a new
- * Codex session's initial approval preset (resolveCodexInitialMode), so a
+ * Codex session's initial approval preset (providers/codex-launch-mode.ts), so a
  * change here is felt on the next session start.
  */
 

@@ -56,11 +56,8 @@ import { DraftV6Body } from './DraftV6Body';
 import { useDraftV6 } from './DraftV6Panel';
 import { HostGateErrorBar, useRestoreImages, type DraftGateError } from './HostGateErrorBar';
 import { useModelOptions } from './path-selector/model-options';
-import { useEnabledModes } from '@/hooks/useEnabledModes';
-import { useClaudeLaunchMode } from '@/hooks/useClaudeLaunchMode';
-import { nextSessionMode } from './session-mode-cycle';
-import { DraftModePill } from './DraftModePill';
-import { DEFAULT_SESSION_MODE, SESSION_EFFORTS, modelSupportsEffort, modelSupportsMaxEffort, modelSupportsXhighEffort, type SessionEffort, type SessionEngine, type SessionMode } from '@open-walnut/core';
+import { useDraftPermission } from './use-draft-permission';
+import { SESSION_EFFORTS, modelSupportsEffort, modelSupportsMaxEffort, modelSupportsXhighEffort, type SessionEffort, type SessionEngine, type SessionMode } from '@open-walnut/core';
 import { useEngineCatalog } from '@/hooks/useEngineCatalog';
 import { useHostEngineAvailability } from '@/hooks/useHostEngineAvailability';
 import {
@@ -618,18 +615,17 @@ export function DraftSessionPanel({
   // The launch starts on the fallback engine: the pill and the mode follow it.
   const onFallback = !fallbackNamed && fallbackNow?.fallback ? fallbackNow.fallback : null;
   const launchEngine = isWalnut ? 'claude' : resolveEngineForHost(shownMeta.engine, draft.host, engineCatalog);
-  const claudeModes = engineEntry(engineCatalog, onFallback?.engine ?? launchEngine).capabilities.modeControl === 'claude-modes';
-  const showModePill = !!onModeChange && !isFork && claudeModes;
-  const enabledModes = useEnabledModes();
-  const { mode: defaultClaudeMode, autoLimit } = useClaudeLaunchMode(draft.host, draft.cwd, claudeModes, (onFallback ?? shownMeta).model);
-  // No one picked a mode: Claude Code starts in its own default (claude-launch-mode.ts), another
-  // engine in Walnut's. Absent while that default is read, null when it could not be (never a guess).
-  const draftMode: SessionMode | null | undefined = choice && choice.from.mode !== 'global' ? choice.mode
-    : draft.meta.mode ?? (claudeModes ? defaultClaudeMode : DEFAULT_SESSION_MODE);
-  // Where each value comes from, for the model picker's note and the mode pill's title.
-  const shownModel = onFallback ? onFallback.model : shownMeta.model;
   // Another engine's models by their names (the picker's list), not their ids.
   const noteEngine = onFallback?.engine ?? launchEngine;
+  // Every engine's draft says what the session may do before it starts.
+  const permission = useDraftPermission({
+    draft, engine: noteEngine, engineName: engineName(engineEntry(engineCatalog, noteEngine).displayName),
+    claudeModes: engineEntry(engineCatalog, noteEngine).capabilities.modeControl === 'claude-modes', model: (onFallback ?? shownMeta).model,
+    picked: choice && choice.from.mode !== 'global' ? choice.mode : draft.meta.mode, projectMode: projectDefaults.mode,
+    onModeChange: isFork ? undefined : onModeChange, onMetaChange,
+  });
+  // Where each value comes from, for the model picker's note and the mode pill's title.
+  const shownModel = onFallback ? onFallback.model : shownMeta.model;
   const noteModels = useFallbackModels(choice && noteEngine !== 'claude' ? noteEngine : null);
   const sourceRows = choice ? launchSourceRows(choice.from, {
     engineName: engineName(engineEntry(engineCatalog, noteEngine).displayName),
@@ -640,7 +636,7 @@ export function DraftSessionPanel({
     ...(noteEngine === 'claude' ? { defaultModelName: 'Auto' } : {}),
     // Every engine starts in the mode the chain decided (an ACP engine maps it to its own),
     // so the note names it even where no mode pill is drawn.
-    mode: draftMode ?? 'auto', ...(draftMode ? {} : { modeLabel: draftMode === null ? "Claude Code's own default" : 'Reading Claude Code settings…' }), showMode: !isFork, project: choice.project, onFallback: !!onFallback,
+    mode: permission.mode ?? 'auto', ...(permission.modeLabel ? { modeLabel: permission.modeLabel } : {}), showMode: !isFork, project: choice.project, onFallback: !!onFallback,
   }) : null;
   // The picker's note: the rows, what a pick here does or why the project's engine gave way, and
   // the way back to the project's values after a pick of this task's own.
@@ -650,7 +646,7 @@ export function DraftSessionPanel({
     onMetaChange(draft.id, (m) => ({
       ...m,
       ...(projectDefaults.engine ? { engine: undefined, model: undefined } : {}),
-      ...(projectDefaults.mode ? { mode: undefined } : {}),
+      ...(projectDefaults.mode ? { mode: undefined, modeBeforePlan: undefined } : {}),
     }), { touched: projectDefaults.engine ? false : !!draft.metaTouched });
   }, [onMetaChange, draft.id, draft.metaTouched, projectDefaults.engine, projectDefaults.mode]);
   const sourceNote = sourceRows ? (
@@ -660,15 +656,6 @@ export function DraftSessionPanel({
         : sourceRows.some((r) => r.source === 'project') ? 'A pick here is this task\'s own; the project keeps its defaults.' : undefined}
       {...(ownOverProject ? { action: { label: 'Use project defaults', onClick: resetToProject } } : {})} />
   ) : undefined;
-  const nextDraftMode = draftMode ? nextSessionMode(draftMode, enabledModes) : enabledModes[0] ?? 'auto';
-  const pickDraftMode = useCallback((next: SessionMode) => {
-    if (showModePill) onModeChange?.(draft.id, next);
-  }, [showModePill, onModeChange, draft.id]);
-  const cycleDraftMode = useCallback(() => {
-    if (!showModePill) return;
-    onModeChange?.(draft.id, nextDraftMode);
-  }, [showModePill, onModeChange, draft.id, nextDraftMode]);
-
   // A bound draft's task EXISTS: the header gets its real kebab (live writes; pin
   // state from the Focus Bar store). A plain draft edits its task fields from the
   // launch bar (chips + More), and so does a repair (its project is the server's,
@@ -880,10 +867,7 @@ export function DraftSessionPanel({
     void startWith(text.trim());
   }, [startWith, text]);
 
-  const modePill = showModePill && (
-    <DraftModePill mode={draftMode} nextMode={nextDraftMode} onPick={pickDraftMode} autoLimit={autoLimit}
-      source={sourceRows?.find((r) => r.key === 'mode')} />
-  );
+  const modePill = permission.pill(plainChat ? undefined : sourceRows?.find((r) => r.key === 'mode'));
   // Why the last Start did not start (a refusal, the host gate) and the fallback engine: both layouts.
   const gateBar = gateError && <HostGateErrorBar gate={gateError} draftHost={draft.host} label={draft.hostLabel || gateError.body.host}
     onClear={clearGate} onStartAnyway={() => { overrideNextRef.current = true; handleStartClick(); }} />;
@@ -956,7 +940,7 @@ export function DraftSessionPanel({
       enableEntityMention={!plainChat}
       mentionSelfTaskId={draft.taskId}
       // Shift+Tab cycles the permission mode, as it does in a running session.
-      onToggleMode={showModePill ? cycleDraftMode : undefined}
+      onToggleMode={permission.cycle}
       {...(plainChat && composerPill ? { contextPill: composerPill } : {})}
       // A plain chat (the browser side panel) picks its mode and model as every composer does
       // (2026-11-09, the user: "why can't i choose model, and mode etc"), after its own chips.
@@ -964,7 +948,7 @@ export function DraftSessionPanel({
         <>
           {composerBar}
           <div className="session-mode-bar draft-actions-bar is-plain-chat-pickers">
-            {showModePill && <DraftModePill mode={draftMode} nextMode={nextDraftMode} onPick={pickDraftMode} autoLimit={autoLimit} />}
+            {modePill}
             <DraftModelPill
               meta={draft.meta}
               onMetaChange={(updater) => onMetaChange(draft.id, updater)}
@@ -976,7 +960,7 @@ export function DraftSessionPanel({
           </div>
         </>
       ) : (
-        <div className="session-mode-bar draft-actions-bar">
+        <div className={`session-mode-bar draft-actions-bar${permission.codexPill ? ' is-codex' : ''}`}>
           {/* The row reads like a running session's: mode first, then model.
               The mode is the one launch choice that changes what the session
               MAY do, so it is never hidden behind a menu. */}
@@ -1018,7 +1002,7 @@ export function DraftSessionPanel({
       sendSlot={v6 ? null
         : !isBound && !isFork && !isWalnut ? (
         <button
-          className="btn btn-sm draft-later-btn"
+          className="btn btn-sm draft-later-btn" data-glyph-first={permission.codexPill || undefined}
           disabled={!text.trim() || saveBusy}
           aria-busy={saveBusy || undefined}
           onClick={() => { void onSaveAsTask(draft.id, text); }}

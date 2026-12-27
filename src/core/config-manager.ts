@@ -235,10 +235,14 @@ function withUserLanguages(config: Config): Config {
   return { ...config, session };
 }
 
-/** The user's language settings and his Codex guard switch, each a copy-only row of its own, folded back into `session`. */
+/** The user's language settings and his two Codex settings, each a copy-only row of its own, folded back into `session`. */
 function withCopiedSession(config: Config): Config {
   const read = withUserLanguages(config);
-  return config.codex_provider_guard === true ? { ...read, session: { ...(read.session ?? {}), codex_provider_guard: true } } : read;
+  const codex = {
+    ...(config.codex_provider_guard === true ? { codex_provider_guard: true } : {}),
+    ...(config.codex_default_mode ? { codex_default_mode: config.codex_default_mode } : {}),
+  };
+  return Object.keys(codex).length > 0 ? { ...read, session: { ...(read.session ?? {}), ...codex } } : read;
 }
 
 /**

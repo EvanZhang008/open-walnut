@@ -83,6 +83,9 @@ export interface QuickStartTaskMeta {
    *  about THIS task, so a folder pick never rewrites it and picking one never
    *  switches that memory off. */
   mode?: SessionMode;
+  /** The permission a Codex draft had when Plan was turned on, back when it is turned off; null: no
+   *  pick of this task's own. Codex keeps Plan beside its permission; a start names one mode. */
+  modeBeforePlan?: SessionMode | null;
   /** Reasoning effort the session spawns at (the picker's Effort column). undefined = no
    *  --effort, so Claude Code's own settings decide. Claude Code only; like the mode it is a
    *  choice about THIS task, never part of a folder's launch memory. */

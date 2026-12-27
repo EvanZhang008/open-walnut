@@ -273,6 +273,13 @@ describe('engine switch inside a task', () => {
     expect(await activeSessionFor(sid)).toBe(newSid);
   });
 
+  it('Codex that asked, with no mode named, to Gemini: the new session asks too', async () => {
+    const { taskId, sid } = await taskOn('codex');
+    await updateSessionRecord(sid, { mode: 'default', acpConfig: { mode: 'agent' }, acpStartMode: 'agent' });
+    await requestEngineSwitch({ taskId, engine: 'gemini', message: 'Go on.', source: 'ui' });
+    expect(edges.starts[0]).toMatchObject({ engine: 'gemini', mode: 'default' });
+  });
+
   it('a round trip back to Claude Code resumes the first session with only the turns it missed', async () => {
     const { taskId, sid } = await taskOn('claude');
     const first = await requestEngineSwitch({ taskId, engine: 'codex', message: 'Continue on Codex.', source: 'ui' });

@@ -205,7 +205,7 @@ test('7. a fork draft draws no mode pill: the sibling inherits the source sessio
   await expect(modePill(fork)).toHaveCount(0)
 })
 
-test('7b. an engine whose modes are its own config options (Codex, ACP) draws no pill', async ({ page }) => {
+test('7b. a Codex draft says before the start the permission config.toml gives it, and takes another pick', async ({ page }) => {
   const cwd = `${fixtureRoot}/projects/wallets`
   await page.setViewportSize({ width: 1400, height: 900 })
   await loadHome(page)
@@ -215,8 +215,29 @@ test('7b. an engine whose modes are its own config options (Codex, ACP) draws no
   // after the folder); the mode pill follows the engine that will actually spawn,
   // the same rule the model pill reads.
   await pickDraftFolder(page, panel, cwd, { engine: 'Codex' })
-  await expect(modePill(panel)).toHaveCount(0)
+  // This fixture's config.toml says full access (test-server.ts); a file that says nothing is
+  // tests/providers/codex-launch-mode.test.ts. The words are the running session's own.
+  const codexPill = panel.locator('.draft-actions-bar .mode-toggle-pill').first()
+  await expect(codexPill).toHaveText('Full access')
   await expect(modelPill(panel)).toBeVisible()
+  await codexPill.click()
+  await expect(page.locator('.session-control-option')).toHaveText([/Approve for me/, /Full access/, /Plan mode/])
+  await page.locator('.session-control-option', { hasText: 'Approve for me' }).click()
+  await expect(codexPill).toHaveText('Approve for me')
+  // Plan on and off again, and Shift+Tab out of Plan, both go back to that pick, never to the file's full access.
+  for (const leave of ['menu', 'Shift+Tab']) {
+    await codexPill.click()
+    await page.locator('.session-control-option', { hasText: 'Plan mode' }).click()
+    await expect(panel.locator('.draft-actions-bar .mode-toggle-pill.plan-active')).toBeVisible()
+    if (leave === 'menu') {
+      await codexPill.click()
+      await page.locator('.session-control-option', { hasText: 'Plan mode' }).click()
+    } else await draftComposer(page).press('Shift+Tab')
+    await expect(panel.locator('.draft-actions-bar .mode-toggle-pill.plan-active')).toHaveCount(0)
+    await expect(codexPill).toHaveText('Approve for me')
+  }
+  await draftComposer(page).press('Shift+Tab')
+  await expect(codexPill).toHaveText('Full access')
 })
 
 test('8. the Shift+Tab cycle follows the enabled modes from Settings', async ({ page }) => {

@@ -95,6 +95,8 @@ const ALLOW: Record<string, AllowSpec> = {
   // Copy-only (derived from session.codex_provider_guard, only while it is on): a host that starts its own
   // sessions gives them the hook too. A row of its own: an older replica refuses only it.
   codex_provider_guard: true,
+  // Copy-only (derived from session.codex_default_mode, only where it is set), a row of its own for the same reason.
+  codex_default_mode: true,
   session_limits: { '*': true },
   session: {
     cron_policy: true, output_mode: true, acp_walnut_mcp: true, acp_walnut_tools: true, idle_timeout_minutes: true, max_idle: true,
@@ -215,6 +217,7 @@ export const CONFIG_COPY_DROPPED_FIELDS: Readonly<Record<string, Readonly<Record
     reply_language: 'the reply language every session\'s prompt carries, copied as its own row user_languages',
     outward_language: 'the language of words for other people, a line and a hook every session gets, copied as its own row user_languages',
     codex_provider_guard: 'a hook of every session, copied as its own row codex_provider_guard',
+    codex_default_mode: 'the preset a Codex start with no mode takes, copied as its own row codex_default_mode',
     idle_compaction: 'the idle compaction runs on the Mac only (sessions/idle-compaction.ts)',
     local_idle_exit_minutes: 'the idle exit of the Mac\'s own sessions, sized for that machine (sessions/live-sessions.ts)',
     local_live_limit: 'the live session limit of the Mac\'s own machine (sessions/live-sessions.ts)',
@@ -477,9 +480,10 @@ function withHostsRunSessions(config: Readonly<Record<string, unknown>>, aliases
   // While the switch is on for any host (so an older replica, which refuses this row, sees nothing
   // new while it is off), and only from a leader that runs the session channel.
   const speaks = process.env.WALNUT_LEADER_SESSION_CHANNELS !== '0' && hostRunsSessionsAny(config as Partial<Config>)
+  const codexDefaultMode = (config.session as Config['session'] | undefined)?.codex_default_mode
   // user_languages goes with them, and always ({} for none): a replica then tells a cleared
   // setting from a leader that sends no row (sessions/block-sources.ts).
-  return speaks ? { ...withOn, leader_capabilities: [LEADER_CHANNEL_CAP, LEADER_HOST_RECOVERY_CAP], user_languages: userLanguagesOf(config.session), ...(codexGuardOn(config.session) ? { codex_provider_guard: true } : {}) } : withOn
+  return speaks ? { ...withOn, leader_capabilities: [LEADER_CHANNEL_CAP, LEADER_HOST_RECOVERY_CAP], user_languages: userLanguagesOf(config.session), ...(codexGuardOn(config.session) ? { codex_provider_guard: true } : {}), ...(codexDefaultMode ? { codex_default_mode: codexDefaultMode } : {}) } : withOn
 }
 
 /**

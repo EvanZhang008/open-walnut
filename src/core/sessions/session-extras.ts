@@ -107,8 +107,9 @@ export async function applySessionControl(
       const mirroredMode: SessionMode = value === 'plan'
         ? 'plan'
         : record.mode === 'plan' ? 'default' : record.mode;
-      // Leaving plan writes 'default' as a mirror, not a permission choice.
-      await persistSessionModeChange(record, sessionId, mirroredMode, { modeChosen: record.modeChosen === true || mirroredMode !== 'default' });
+      // A mirror, not a permission choice, on the way in or out: marked as one, a session whose full
+      // access came from a setting kept it on a host that says read-only (carried-permission.ts).
+      await persistSessionModeChange(record, sessionId, mirroredMode, { modeChosen: record.modeChosen === true });
     }
     return {
       engine: caps.id,

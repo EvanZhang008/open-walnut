@@ -68,7 +68,7 @@ export async function managedModePresent(read: (path: string) => Promise<Buffer 
 }
 
 /** `host` names this machine: none, '__local__', or on a host replica its own key or any alias of it. */
-function isThisMachine(host: string | null | undefined): boolean {
+export function isThisMachine(host: string | null | undefined): boolean {
   return !host || host === '__local__' || (isHostReplica() && (host === thisHostKey() || isSelfHost(host)))
 }
 

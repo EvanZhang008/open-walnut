@@ -11,8 +11,9 @@
  *   leader_name          the leader machine's name after a leader switch (hosts/own-host-row.ts)
  *   user_languages       the user's Reply language and language for other people (sessions/reply-language-context.ts)
  *   codex_provider_guard `session.codex_provider_guard` while it is on (providers/codex-provider-guard-hook.ts)
+ *   codex_default_mode   `session.codex_default_mode` where it is set (providers/codex-launch-mode.ts)
  */
-export const COPY_ONLY_CONFIG_KEYS: readonly string[] = ['hosts_run_sessions', 'leader_capabilities', 'host_engines', 'leader_machine', 'leader_name', 'user_languages', 'codex_provider_guard']
+export const COPY_ONLY_CONFIG_KEYS: readonly string[] = ['hosts_run_sessions', 'leader_capabilities', 'host_engines', 'leader_machine', 'leader_name', 'user_languages', 'codex_provider_guard', 'codex_default_mode']
 
 const COPY_ONLY = new Set(COPY_ONLY_CONFIG_KEYS)
 

@@ -8,6 +8,12 @@ breaking changes).
 
 ### Changed
 
+- A new Codex session no longer starts with full access when you never chose a permission: it writes
+  inside its folder and asks for the rest. This also applies after an upgrade; sessions you already
+  have keep the permission they run with. To have full access again, pick Full access beside the
+  model before you start, or for every new session write `sandbox_mode = "danger-full-access"` in
+  `~/.codex/config.toml` (or `codex_default_mode: agent-full-access` under `session` in
+  `~/.open-walnut/config.yaml`)
 - A command refuses an option it does not have and names the closest one it has. `add`, `tasks`,
   `done`, `recall`, `projects`, `sessions`, `start` and `guide` used to drop it without a word, so an
   old `add "title" -c Work` saved the task in the Inbox: write `--project Work`

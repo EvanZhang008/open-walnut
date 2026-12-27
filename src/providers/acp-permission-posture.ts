@@ -57,10 +57,10 @@ export function codexPresetForSessionMode(mode: SessionMode): string {
  *
  * Order: the session's own persisted preset (a respawn keeps what it ran on) →
  * the mode the start named (it wins over any config file) → the user's own
- * codex configuration (`configured`: ~/.codex/config.toml, else
- * `session.codex_default_mode`), which applies only when the start named no
- * mode → Walnut's own default for the mode (bypass for a start with none,
- * the same as a Claude Code session).
+ * codex configuration (`configured`: the host's config.toml, else
+ * `session.codex_default_mode`: codex-launch-mode.ts), which applies only when
+ * the start named no mode → the mode's own preset (a new start with none has
+ * 'default', which asks; an old record with none keeps bypass).
  */
 export function resolveCodexStartPreset(o: {
   persisted?: string

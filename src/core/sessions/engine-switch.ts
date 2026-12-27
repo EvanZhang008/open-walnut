@@ -50,7 +50,7 @@ import { engineHostBlocker, LOCAL_HOST, normalizeHost } from '../transfer/planne
 import { engineSwitchedReason, isSupersededSession } from './engine-switch-marker.js';
 import { contextFingerprint, planResume, resumeEarlier } from './engine-switch-resume.js';
 import { takeoverPlace } from './engine-switch-place.js';
-import { recordedSessionMode } from './acp-recorded-mode.js';
+import { carriedPermission } from './carried-permission.js';
 import { hostGone } from './host-lost.js';
 import { revokedWhy } from '../session-channel/revoked-hosts.js';
 import { writeMarksWhenHere } from './held-session-marks.js';
@@ -877,7 +877,7 @@ async function handOver(
     const started = await startSessionForTask({
       taskIdPrefix: taskId, message: prepared.message, cwd: prepared.cwd, host: host === LOCAL_HOST ? '__local__' : host,
       engine, ...(prepared.model ? { model: prepared.model } : {}), ...(prepared.effort ? { effort: prepared.effort } : {}),
-      ...(prepared.mode ? { mode: prepared.mode } : {}), expectReply: false, source: 'engine-switch', ownMove: true, awaitStart: true,
+      ...(prepared.mode ? { mode: prepared.mode } : {}), ...(prepared.codexPreset ? { codexPreset: prepared.codexPreset } : {}), expectReply: false, source: 'engine-switch', ownMove: true, awaitStart: true,
       ...(prepared.message ? {} : { idle: true }),
       ...(prepared.fork ? { forkedFromSessionId: prepared.fork, ...(prepared.forkCut ? { forkCut: prepared.forkCut } : {}) } : {}),
     });
@@ -1201,11 +1201,11 @@ async function prepare(task: Task, old: SessionRecord, rows: SessionRecord[], st
   const targetUnread = resume ? (await tracker.getSessionByClaudeId(resume.prev.claudeSessionId).catch(() => undefined))?.switchContext?.text : undefined;
   const resumeBlock = resume ? fit([...(targetUnread ? [targetUnread] : []), renderHintBlock(ENGINE_SWITCH_HINT, resume.text + cut)]).join('\n') : undefined;
   const message = words ? composeHinted(words, { before: blocks, after: [] }) : '';
-  // An old ACP record's unchosen 'default' is no mode to carry (acp-recorded-mode.ts).
-  const mode = state.to.permission_mode ?? (recordedSessionMode(old).chosen ? old.mode : undefined);
+  // The switch's own, else what the old session ran in, never wider (carried-permission.ts).
+  const { mode, codexPreset } = state.to.permission_mode ? { mode: state.to.permission_mode, codexPreset: undefined } : await carriedPermission(old, engine, host);
   const { model, effort } = kept;
   return {
-    message, context: words ? undefined : blocks.join('\n'), cwd, carried, transcriptPath, compacted: ctx.compacted, source: ctx.source, mode, model, effort, left, moved, clearable, leftCopies, records,
+    message, context: words ? undefined : blocks.join('\n'), cwd, carried, transcriptPath, compacted: ctx.compacted, source: ctx.source, mode, codexPreset, model, effort, left, moved, clearable, leftCopies, records,
     ...(fork ? { fork, ...(forkCut ? { forkCut } : {}) } : {}),
     ...(resume && resumeBlock ? { resume: { ...resume, message: words ? composeHinted(words, { before: [resumeBlock], after: [] }) : '', context: words ? undefined : resumeBlock } } : {}),
   };

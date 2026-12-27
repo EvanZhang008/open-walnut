@@ -182,6 +182,7 @@ import { moveOutOfGoneFolder, prepareSessionFolder } from './session-folder-prep
 import { isFolderGoneReason } from '../core/sessions/folder-gone-words.js'
 import { isFolderComing, wasSaidNotComing } from '../core/sessions/folder-wait.js'
 import { isSessionStopSuperseded } from '../core/sessions/session-stop.js'
+import { unnamedAcpStartMode, type CodexPreset } from './codex-launch-mode.js'
 import { recordedSessionMode } from '../core/sessions/acp-recorded-mode.js'
 import { importedModeUnchosen } from '../core/sessions/imported-mode.js'
 import { isWalnutOwnToolUse } from './acp-permission-posture.js'
@@ -224,7 +225,7 @@ import { orgRoleOfPrompt } from '../core/org/org-prompt-role.js'
 import type { AutoPermissionDenial, SessionRecord, SessionMode, ProcessStatus, TaskPhase, SessionModelCatalogEntry, SessionEffort, StatusReason, StatusChangedBy, SessionErrorKind, SessionTurnSpeed } from '../core/types.js'
 import {
   SESSION_MODEL_CLI_MAP, modelSupportsEffort, VALID_SESSION_EFFORT_IDS,
-  SESSION_MODE_CLI_MAP, VALID_SESSION_MODE_IDS, sessionModeFromCli, DEFAULT_SESSION_MODE, START_NOT_SENT,
+  SESSION_MODE_CLI_MAP, VALID_SESSION_MODE_IDS, sessionModeFromCli, START_NOT_SENT,
 } from '../core/types.js'
 import { classifyStreamEvent, classifyDelta } from './claude-stream-event-map.js'
 import { accumulateWorkflowProgress, sortedPhases, sortedAgents } from '../core/workflow-progress.js'
@@ -16138,6 +16139,8 @@ export class SessionRunner {
     resumeSessionAtMessageUuid?: string
     /** With it: the row of that session's history the fork's inherited history ends at. */
     rewoundAtRowId?: string
+    /** The preset a Codex session starts in, taken over from the session before it (core/sessions/carried-permission.ts). */
+    codexPreset?: CodexPreset
   }, framedBy?: string,
   /** What the leader that handed this server the start read of it (its start bundle, session-channel/host-routes.ts): see assertCopySource. */
   handed: { sourceScope?: 'shared' } = {}): Promise<{ claudeSessionId: string; title: string }> {
@@ -16729,6 +16732,7 @@ export class SessionRunner {
    * accepted.
    */
   private async handleAcpStart(data: {
+    codexPreset?: CodexPreset
     taskId: string
     message: string
     host?: string
@@ -16803,11 +16807,12 @@ export class SessionRunner {
       taskId: data.taskId,
       project: data.project ?? '',
       cwd,
-      // A start that names no mode runs as a Claude Code start of the task does
-      // (DEFAULT_SESSION_MODE); only then may the engine's own config file pick its
-      // preset (acp-permission-posture.ts). Same mode, same posture, on every engine.
-      mode: modeNamed ? data.mode as SessionMode : DEFAULT_SESSION_MODE,
+      // Only a start that names no mode takes the engine's own config file's preset
+      // (acp-permission-posture.ts); with nothing chosen there either, Codex asks
+      // (codex-launch-mode.ts), as Claude Code's own default does.
+      mode: modeNamed ? data.mode as SessionMode : unnamedAcpStartMode(engine, data.lane),
       modeNamed,
+      ...(engine === 'codex' && data.codexPreset ? { startPreset: data.codexPreset } : {}),
       engine,
       ...(remoteHost ? { host: remoteHost } : {}),
       ...(draftAcpConfig ? { acpConfig: draftAcpConfig } : {}),

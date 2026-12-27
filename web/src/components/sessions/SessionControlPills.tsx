@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 import type { SessionControl } from '@/api/sessions';
 import { createPortal } from 'react-dom';
-import { useMenuPlacement } from '@/hooks/useMenuPlacement';
+import { useMenuPlacement, menuPlacementStyle } from '@/hooks/useMenuPlacement';
 import { useOverlayLayer } from '@/hooks/useOverlayLayer';
 import '@/styles/pick-and-nav.css';
 import { MenuCaret } from '@/components/controls';
@@ -145,7 +145,8 @@ function ApprovalControlPills({
   setControl,
   engineName,
 }: SessionControlPillsProps) {
-  const rootRef = useRef<HTMLSpanElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const menu = useRef<HTMLSpanElement>(null);
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
 
@@ -153,8 +154,9 @@ function ApprovalControlPills({
   const collab = controls.find((control) => control.id === 'collaboration_mode');
   const planOn = collab?.currentValue === 'plan';
 
-  // The root holds the pill and its menu (drawn in place, not portalled).
-  useOverlayLayer({ passOutsideClick: true, open, onClose: () => setOpen(false), refs: [rootRef] });
+  // On the page's own layer: drawn in place, a column narrower than the menu cut it off.
+  const placement = useMenuPlacement(open, trigger, menu, { preferSide: 'up', align: 'start', onAnchorLost: () => setOpen(false) });
+  useOverlayLayer({ passOutsideClick: true, open, onClose: () => setOpen(false), refs: [menu, trigger] });
 
   if (!mode) return null;
   const current = mode.options.find((option) => option.value === mode.currentValue);
@@ -168,8 +170,9 @@ function ApprovalControlPills({
 
   return (
     <>
-      <span className="session-control-picker" ref={rootRef}>
+      <span className="session-control-picker">
         <button
+          ref={trigger}
           type="button"
           className="btn btn-sm btn-ghost mode-toggle-pill"
           aria-haspopup="listbox"
@@ -182,8 +185,10 @@ function ApprovalControlPills({
           </span>
           <MenuCaret />
         </button>
-        {open && (
-          <span className="session-control-menu wn-overlay wn-menu" role="listbox" aria-label={mode.name}>
+        {open && createPortal(
+          <span ref={menu} className="session-control-menu wn-overlay wn-menu" role="listbox" aria-label={mode.name}
+            onPointerDown={(event) => event.stopPropagation()}
+            style={{ ...menuPlacementStyle(placement), bottom: 'auto', ...(placement ? { left: 'auto' } : {}), zIndex: 'var(--z-menu)' }}>
             <span className="session-control-menu-title">
               How should {engineName} actions be approved?
             </span>
@@ -242,7 +247,8 @@ function ApprovalControlPills({
                 </button>
               </>
             )}
-          </span>
+          </span>,
+          document.body,
         )}
       </span>
       {planOn && collab && (

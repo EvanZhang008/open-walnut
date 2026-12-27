@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { apiGet } from '@/api/client';
+import { ENGINE_SETTINGS_CHANGED } from '@/api/engine-settings';
 import { VALID_SESSION_MODE_IDS, isClaudeModelName, type SessionMode } from '@open-walnut/core';
 import type { AutoLimitView } from '@/utils/auto-limit-words';
 
@@ -20,15 +21,29 @@ import type { AutoLimitView } from '@/utils/auto-limit-words';
 export function useClaudeLaunchMode(
   host: string | null | undefined, cwd: string | undefined, enabled: boolean, model?: string,
 ): { mode: SessionMode | null | undefined; autoLimit?: AutoLimitView } {
+  return useEngineLaunchMode('claude', host, cwd, enabled, model);
+}
+
+/** The approval preset a Codex start that names no mode takes on this host (its config.toml, else
+ *  `session.codex_default_mode`, else one that asks: codex-launch-mode.ts), and its Walnut mode. */
+export function useCodexLaunchMode(
+  host: string | null | undefined, enabled: boolean,
+): { mode: SessionMode | null | undefined; preset?: string } {
+  return useEngineLaunchMode('codex', host, undefined, enabled);
+}
+
+function useEngineLaunchMode(
+  engine: 'claude' | 'codex', host: string | null | undefined, cwd: string | undefined, enabled: boolean, model?: string,
+): { mode: SessionMode | null | undefined; autoLimit?: AutoLimitView; preset?: string } {
   // Only a name that is not Claude's changes the answer, so a pick among Claude's models reads nothing again.
   const other = model && model !== 'default' && !isClaudeModelName(model) ? model : undefined;
-  const key = launchModeKey(host, cwd) + (other ? `\n${other}` : '');
+  const key = (engine === 'claude' ? '' : `${engine}:`) + launchModeKey(host, cwd) + (other ? `\n${other}` : '');
   const [nonce, setNonce] = useState(0);
   useEffect(() => {
     const reload = () => setNonce(n => n + 1);
-    window.addEventListener('walnut:claude-default-mode-changed', reload);
-    window.addEventListener('focus', reload);
-    return () => { window.removeEventListener('walnut:claude-default-mode-changed', reload); window.removeEventListener('focus', reload); };
+    const events = ['walnut:claude-default-mode-changed', ENGINE_SETTINGS_CHANGED, 'focus'];
+    for (const name of events) window.addEventListener(name, reload);
+    return () => { for (const name of events) window.removeEventListener(name, reload); };
   }, []);
   // The last read's outcome, a new object each time so an answer always draws (the mode itself
   // lands in the cache; null = that read failed).
@@ -36,20 +51,25 @@ export function useClaudeLaunchMode(
   useEffect(() => {
     if (!enabled) return;
     const controller = new AbortController();
-    apiGet<{ mode: SessionMode; autoLimit?: AutoLimitView }>('/api/engines/claude/launch-mode', {
+    apiGet<{ mode: SessionMode; autoLimit?: AutoLimitView; preset?: string; degraded?: true }>(`/api/engines/${engine}/launch-mode`, {
       host: host || '__local__', ...(cwd ? { cwd } : {}), ...(other ? { model: other } : {}),
     }, { signal: controller.signal, timeoutMs: 7000 }).then(result => {
       if (controller.signal.aborted) return;
       if (!isSessionMode(result.mode)) { setLastRead({ key, mode: null }); return; }
+      // Codex's config.toml on that host was not read: an earlier answer stands, and with none the mode is not known.
+      if (result.preset && result.degraded) { setLastRead({ key, mode: null }); return; }
       rememberLaunchMode(key, result.mode);
+      if (result.preset) presets.set(key, result.preset);
       if (result.autoLimit) limits.set(key, { ...result.autoLimit, ...(host && host !== '__local__' ? { host } : {}) });
       else limits.delete(key);
       setLastRead({ key, mode: result.mode });
     }, () => { if (!controller.signal.aborted) setLastRead({ key, mode: null }); });
     return () => controller.abort();
-  }, [key, host, cwd, other, enabled, nonce]);
+  }, [key, engine, host, cwd, other, enabled, nonce]);
   const read = lastRead?.key === key ? lastRead : null;
-  return { mode: loadKnown().get(key) ?? (read?.mode === null ? null : undefined), autoLimit: limits.get(key) };
+  // Codex's stored mode alone does not tell read-only from Agent: the pill waits for this page's own read.
+  const mode = engine === 'codex' && !presets.has(key) ? undefined : loadKnown().get(key);
+  return { mode: mode ?? (read?.mode === null ? null : undefined), autoLimit: limits.get(key), preset: presets.get(key) };
 }
 
 const STORE_KEY = 'walnut:claude-launch-modes';
@@ -58,6 +78,8 @@ const MAX_KEPT = 64;
 let known: Map<string, SessionMode> | null = null;
 /** Auto's limit per key, from this page's own reads. */
 const limits = new Map<string, AutoLimitView>();
+/** Codex's own preset per key, from this page's own reads (two presets share the mode 'default'). */
+const presets = new Map<string, string>();
 
 function launchModeKey(host: string | null | undefined, cwd: string | undefined): string {
   return `${host || '__local__'}\n${cwd ?? ''}`;

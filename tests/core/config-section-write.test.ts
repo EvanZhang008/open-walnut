@@ -47,7 +47,7 @@ const REPLACED_MAPS = [
 const NOT_OBJECTS = [
   'version', 'plugin_sources', 'local_capabilities', 'ssh_login_files', 'ssh_login_hint', 'sign_in_together', 'ssh_cert_letter', 'trigger_sign_ins',
   'host_service_offer', 'api_keys', 'push_tokens', 'placement_min_disk_gb', 'hosts_run_sessions', 'leader_capabilities', 'leader_name',
-  'codex_provider_guard',
+  'codex_provider_guard', 'codex_default_mode',
 ]
 
 describe('every top-level config section is classified', () => {

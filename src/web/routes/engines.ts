@@ -16,7 +16,7 @@ import { Router, type Request, type Response } from 'express'
 import { engineOffReason } from '../../core/agents/engine-switch-gate.js'
 import type { ExperimentalFlags } from '../../core/experimental.js'
 import { ENGINE_REGISTRY, DEFAULT_ENGINE, engineCaps, type EngineCapabilities } from '../../core/agents/engine-registry.js'
-import { DEFAULT_PICKER_ENGINES, type SessionEngine } from '../../core/types.js'
+import { DEFAULT_PICKER_ENGINES, DEFAULT_SESSION_MODE, type SessionEngine } from '../../core/types.js'
 import { probeEngines, type EngineAvailability } from '../../core/agents/engine-probe.js'
 import {
   EngineSettingsError,
@@ -274,9 +274,14 @@ enginesRouter.post('/:id/recover-permission', async (req: Request, res: Response
 
 enginesRouter.get('/:id/launch-mode', async (req: Request, res: Response) => {
   const caps = ENGINE_REGISTRY.get(String(req.params.id) as SessionEngine)
-  if (caps?.modeControl !== 'claude-modes') { res.json({ mode: 'default', source: 'engine' }); return }
+  if (caps && caps.modeControl !== 'claude-modes' && caps.id !== 'codex') { res.json({ mode: DEFAULT_SESSION_MODE, source: 'fallback' }); return }
+  if (!caps) { res.json({ mode: 'default', source: 'engine' }); return }
   const target = await resolveSettingsTarget(req.query)
   if ('error' in target) { res.status(400).json({ error: target.error }); return }
+  if (caps.id === 'codex') {
+    res.json(await (await import('../../providers/codex-launch-mode.js')).resolveCodexLaunchMode(target.host))
+    return
+  }
   const { knownAutoLimit, resolveClaudeLaunchMode } = await import('../../providers/claude-launch-mode.js')
   const model = typeof req.query.model === 'string' ? req.query.model : undefined
   const choice = await resolveClaudeLaunchMode(target.host, target.ctx.cwd, model)

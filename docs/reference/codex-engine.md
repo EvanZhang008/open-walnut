@@ -352,7 +352,15 @@ Walnut or picked for the session:
 - the session's MCP mounts, beside yours (a mount with the name of one of yours is left out);
 - the session folder marked trusted, so its `AGENTS.md` loads;
 - the approval and sandbox policy of the session's permission mode. A start that names no mode
-  takes it from `approval_policy` and `sandbox_mode` in `~/.codex/config.toml` on this machine.
+  takes it from `approval_policy` and `sandbox_mode` in the `config.toml` of the host it runs on,
+  else from `session.codex_default_mode` in Walnut's `config.yaml` (`read-only`, `agent` or
+  `agent-full-access`), else it runs in the Agent mode: it writes inside its folder and asks for the
+  rest. Before 0.6.54 such a start ran with full access; to keep that, write
+  `sandbox_mode = "danger-full-access"` in `config.toml`, or set `codex_default_mode` to
+  `agent-full-access`. The new-task composer shows the mode before the start.
+  Walnut's own chat on Codex, with none of these written, keeps full access: its turns also start with
+  nobody there to approve. A task moved to another host keeps what its session ran in, or takes that
+  host's `config.toml` when that is stricter and the permission was never picked;
   In the Agent mode (workspace write), your `[sandbox_workspace_write]` table (writable roots,
   network access, the temp directory switches) is kept in the sandbox each turn sends;
 - who reviews approval requests, when neither your `config.toml` nor `CODEX_CONFIG` names an

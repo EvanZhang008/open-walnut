@@ -108,7 +108,7 @@ export function useAskObjectDraft(draftId: string, opts: { task?: boolean; seed?
   }, []);
   // The permission mode the first message starts the session in (the side panel's mode pill).
   const onModeChange = useCallback((_id: string, mode: SessionMode) => {
-    setDraft((d) => ({ ...d, meta: { ...d.meta, mode }, metaTouched: true, userTouched: true }));
+    setDraft((d) => ({ ...d, meta: { ...d.meta, mode, modeBeforePlan: undefined }, metaTouched: true, userTouched: true }));
   }, []);
   const onTaskFieldChange = useCallback((_id: string, patch: DraftTaskFieldPatch) => {
     setDraft((d) => applyDraftTaskFieldEdit(d, patch));

@@ -486,47 +486,6 @@ export { parseCodexBaseConfig }
  * turn "not a managed session" into a confusing `unknown_caller`.
  */
 /**
- * Initial approval preset for a codex session, resolved from the user's OWN
- * codex configuration — configure once in codex, every client respects it.
- *
- * Priority: `~/.codex/config.toml` (`approval_policy` + `sandbox_mode`,
- * top-level keys only) → walnut config.yaml `session.codex_default_mode` →
- * undefined (adapter default: 'agent'). Mapping mirrors the adapter's three
- * presets: sandbox danger-full-access → agent-full-access, read-only →
- * read-only, workspace-write → agent; a bare `approval_policy = "never"`
- * only fits the full-access preset (it is the sole preset that never asks).
- */
-export function resolveCodexInitialMode(
-  options: { env?: NodeJS.ProcessEnv; walnutDefault?: string } = {},
-): string | undefined {
-  const env = options.env ?? process.env
-  const home = env.HOME || env.USERPROFILE
-  if (home) {
-    try {
-      const raw = fsModule.readFileSync(path.join(home, '.codex/config.toml'), 'utf8')
-      let approval: string | undefined
-      let sandbox: string | undefined
-      for (const line of raw.split(/\r?\n/)) {
-        const trimmed = line.trim()
-        // Top-level keys only — [projects."…"] tables can carry unrelated keys.
-        if (trimmed.startsWith('[')) break
-        const m = trimmed.match(/^(approval_policy|sandbox_mode)\s*=\s*"([^"]+)"/)
-        if (!m) continue
-        if (m[1] === 'approval_policy') approval = m[2]
-        else sandbox = m[2]
-      }
-      if (sandbox === 'danger-full-access') return 'agent-full-access'
-      if (sandbox === 'read-only') return 'read-only'
-      if (sandbox === 'workspace-write') return 'agent'
-      if (approval === 'never') return 'agent-full-access'
-    } catch { /* no config.toml — fall through to the walnut default */ }
-  }
-  const w = options.walnutDefault
-  if (w === 'read-only' || w === 'agent' || w === 'agent-full-access') return w
-  return undefined
-}
-
-/**
  * Add the launching server's API env to the walnut MCP mount: the provider spawns
  * MCP servers with the env list it is given, so inheriting the adapter's env is
  * not something to count on. Other mounts are left exactly as configured.
@@ -623,6 +582,9 @@ export interface AcpSessionConfig {
   /** The start named `mode` itself: it then wins over the engine's own config file
    *  (acp-permission-posture.ts resolveCodexStartPreset). */
   modeNamed?: boolean
+  /** The preset a new Codex session starts in, taken over from the session before it: it wins over the
+   *  mode's own preset and over any config file (core/sessions/carried-permission.ts). */
+  startPreset?: string
   /** Which ACP engine backs this session. Defaults to codex (back-compat). */
   engine?: SessionEngine
   /** Lane binding (Personal AI chat conversation) — persisted on the record at
@@ -1449,7 +1411,7 @@ export class AcpSession {
         if (mirrored !== record.mode) {
           this._mode = mirrored
           const { persistSessionModeChange } = await import('../core/sessions/session-lifecycle.js')
-          await persistSessionModeChange(record, sid, mirrored, { modeChosen: record.modeChosen === true || mirrored !== 'default' }).catch(() => {})
+          await persistSessionModeChange(record, sid, mirrored, { modeChosen: record.modeChosen === true }).catch(() => {})
         }
       }
     }
@@ -1816,16 +1778,16 @@ export class AcpSession {
     // replayPersistedConfig), then the mode the start named, then the user's own
     // ~/.codex/config.toml or walnut config.yaml session.codex_default_mode, which
     // apply only to a start that named no mode, then Walnut's mode (bypass for a
-    // start with none, as a Claude Code session of the task runs).
-    const persistedMode = record?.acpConfig?.mode ?? this.cfg.acpConfig?.mode
+    // start with none: 'default' for a new one, which asks; codex-launch-mode.ts).
+    // A record cut off before the start's own write holds only the preset it started in.
+    const cutStart = record?.mode === 'default' && !record.acpConfig?.mode && record.modeChosen !== true ? record.acpStartMode : undefined
+    const persistedMode = record?.acpConfig?.mode ?? this.cfg.acpConfig?.mode ?? cutStart
     if (persistedMode) this._chosenMode = persistedMode
-    const configured = persistedMode || this.cfg.modeNamed ? undefined : resolveCodexInitialMode({
-      walnutDefault: (walnutConfig as { session?: { codex_default_mode?: string } } | undefined)?.session?.codex_default_mode,
-      // ~/.codex/config.toml of THIS machine says nothing about another host's codex.
-      ...(this.remote ? { env: {} } : {}),
-    })
-    const start = resolveCodexStartPreset({ persisted: persistedMode, modeNamed: this.cfg.modeNamed === true, walnutMode: this._mode, configured })
-    this._mode = start.walnutMode
+    const configured = this.cfg.startPreset ?? (persistedMode || this.cfg.modeNamed ? undefined
+      : (await (await import('./codex-launch-mode.js')).chosenCodexPreset(this.remote ? this.host : undefined, { retry: true })).preset)
+    const start = resolveCodexStartPreset({ persisted: persistedMode, modeNamed: this.cfg.modeNamed === true && !this.cfg.startPreset, walnutMode: this._mode, configured })
+    // A mode the start named stays its record's mode (Plan too), whatever preset it took over.
+    if (!this.cfg.modeNamed) this._mode = start.walnutMode
     const initialAgentMode = start.preset
     this._startAgentMode = persistedMode ? undefined : start.preset
     // Non-lane codex sessions get the same walnut context every native claude
@@ -2551,6 +2513,10 @@ export class AcpSession {
         // workers), mis-marking the session 'remote_unreachable'.
         await createSessionRecord(resp.sessionId, this.taskId, this.project, this.cfg.cwd, {
           mode: this._mode,
+          // With the record itself: a restart before the start's own write read a session that asks as one that
+          // never does. Never acpConfig here: the replay right after reads the start's picks only while it is absent.
+          ...(this._startAgentMode ? { acpStartMode: this._startAgentMode } : {}),
+          ...(this.cfg.modeNamed ? { modeChosen: true } : {}),
           initialProcessStatus: 'idle',
           messageCount: 0,
           engine: this.persistedEngine,

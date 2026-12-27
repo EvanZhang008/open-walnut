@@ -1818,7 +1818,7 @@ export function MainPage({ visible = true, navigateRef }: MainPageProps) {
    *  model/engine memory, and a mode pick must leave it following the folder. */
   const handleDraftModeChange = useLeanCallback((draftId: string, mode: SessionMode) => {
     setDraftColumns(prev => prev.map(d => (d.id === draftId
-      ? { ...d, meta: { ...d.meta, mode }, userTouched: true }
+      ? { ...d, meta: { ...d.meta, mode, modeBeforePlan: undefined }, userTouched: true }
       : d)));
   }, []);
 

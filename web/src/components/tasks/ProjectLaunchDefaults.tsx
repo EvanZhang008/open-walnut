@@ -26,7 +26,7 @@ import { launchSourceWords, useGlobalClaudeLaunchDefaults, useGlobalDefaultEngin
 import { EFFORT_CHOICES, effortName } from '@/components/settings/sections/claude-launch-defaults-select';
 import { ENGINE_OFF_WORDS, engineEntry, offeredEngines } from '@/utils/engines';
 import { LaunchSourceTag } from '@/components/sessions/LaunchSourceNote';
-import { useClaudeLaunchMode } from '@/hooks/useClaudeLaunchMode';
+import { useClaudeLaunchMode, useCodexLaunchMode } from '@/hooks/useClaudeLaunchMode';
 import { useExperimental } from '@/hooks/useExperimental';
 import '@/styles/header-fit.css';
 
@@ -54,12 +54,15 @@ export function ProjectLaunchDefaults({ project, row }: { project: string; row: 
   // The project's engine is not on this server: new tasks start Claude Code (the server's rule).
   const missing = !!engine && engine !== 'claude' && engineEntry(catalog, engine).availability.installed === false;
   // The mode a start that names none runs in: Claude Code's own default on the project's host and
-  // folder (its settings, else Auto), another engine's Walnut's.
+  // folder (its settings, else Auto), Codex's on that host (its settings, else one that asks),
+  // another engine's Walnut's.
   const startsClaude = (engine ?? globalEngine) === 'claude' || missing;
   const { mode: claudeMode } = useClaudeLaunchMode(row?.defaultHost, row?.defaultCwd, startsClaude, missing ? undefined : model ?? undefined);
-  const globalMode = startsClaude ? claudeMode : DEFAULT_SESSION_MODE;
+  const startsCodex = !startsClaude && (engine ?? globalEngine) === 'codex';
+  const { mode: codexMode } = useCodexLaunchMode(row?.defaultHost, startsCodex);
+  const globalMode = startsClaude ? claudeMode : startsCodex ? codexMode : DEFAULT_SESSION_MODE;
   const globalModeLabel = globalMode ? (SESSION_MODE_LABELS as Record<string, string>)[globalMode] ?? globalMode
-    : globalMode === null ? "Claude Code's own" : 'Loading…'; // empty-state-ok: option label
+    : globalMode === null ? "The engine's own" : 'Loading…'; // empty-state-ok: option label
   // A saved model the list does not carry (still loading, an older catalog) stays shown and selected.
   const modelRows = useMemo(() => (model && !models.options.some((o) => o.value === model)
     ? [{ value: model, label: model }, ...models.options] : models.options), [model, models.options]);

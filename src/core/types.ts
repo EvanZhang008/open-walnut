@@ -2022,6 +2022,8 @@ export interface Config {
   /** Only in a replica's config copy, never in config.yaml: `session.codex_provider_guard` while it is on, so a
    *  host that starts its own sessions gives them the hook too. */
   codex_provider_guard?: boolean;
+  /** Only in a replica's config copy, never in config.yaml: `session.codex_default_mode` where it is set. */
+  codex_default_mode?: 'read-only' | 'agent' | 'agent-full-access';
   /** Startup warmup of every explicitly configured host's session daemon.
    *  On by default: without it the FIRST folder-picker open on a host pays the
    *  whole first-connect cost (runtime install + daemon upload, minutes).
@@ -2176,6 +2178,11 @@ export interface Config {
      *  `-c model_provider=<name>` (src/providers/codex-provider-guard-hook.ts), for someone whose
      *  default Codex account is not the one sessions should spend. Unset = off. */
     codex_provider_guard?: boolean;
+
+    /** The approval preset a Codex start that names no mode takes where the host's own config.toml
+     *  names none (src/providers/codex-launch-mode.ts): 'read-only', 'agent' (writes inside the
+     *  folder, asks for the rest) or 'agent-full-access' (no sandbox, never asks). Unset = 'agent'. */
+    codex_default_mode?: 'read-only' | 'agent' | 'agent-full-access';
 
     /** Message hints (src/core/hints/): per kind, the user's or an agent's change to a
      *  built-in hint (question, rich-output, voice-reply, ...), or a whole

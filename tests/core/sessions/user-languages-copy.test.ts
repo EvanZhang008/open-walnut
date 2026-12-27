@@ -108,3 +108,15 @@ describe('the Codex provider guard reaches a host that starts its own sessions',
     expect(currentCodexProviderGuard()).toBe(false)
   })
 })
+
+describe('the Codex default preset reaches a host that starts its own sessions', () => {
+  it('is copied as its own row where set, and read back as the session setting', async () => {
+    replica = false
+    const row = (session: Record<string, unknown>) => configCopyRows(speaking(session) as never).rows.find((x) => x.key === 'codex_default_mode')?.value
+    expect(row({ codex_default_mode: 'agent-full-access' })).toBe('agent-full-access')
+    expect(row({})).toBeUndefined()
+    replica = true
+    copy = { version: 1, session: { cron_policy: 'session-only' }, codex_default_mode: 'agent-full-access' }
+    expect((await getConfig()).session?.codex_default_mode).toBe('agent-full-access')
+  })
+})

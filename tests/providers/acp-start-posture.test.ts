@@ -21,6 +21,7 @@ import { _resetForTesting } from '../../src/core/task-manager.js'
 import type { SessionEngine, SessionMode } from '../../src/core/types.js'
 import { AcpSession, hostAdapterEnv } from '../../src/providers/acp-session.js'
 import { AcpModeRefusedError, acpPostureAllowsAll, acpSupposedFullAccess } from '../../src/providers/acp-permission-posture.js'
+import { unnamedAcpStartMode } from '../../src/providers/codex-launch-mode.js'
 import { ACP_AUTH_ENV } from '../../src/providers/acp-worker/adapter-env.js'
 import { engineCaps } from '../../src/core/agents/engine-registry.js'
 import { bus } from '../../src/core/event-bus.js'
@@ -36,10 +37,12 @@ async function establish(o: {
   /** The worker's state extras: its initialize answer and model catalog. */
   initializeResponse?: unknown; models?: unknown
   acpConfig?: Record<string, string>
+  startPreset?: string
+  providerSessionId?: string
 }) {
   const session = new AcpSession({
     taskId: '', project: '', cwd: '/tmp', mode: o.mode, modeNamed: o.modeNamed, engine: o.engine,
-    runtimeId: `acp-${o.sid}`, artifacts: ARTIFACTS, ...(o.acpConfig ? { acpConfig: o.acpConfig } : {}),
+    runtimeId: `acp-${o.sid}`, artifacts: ARTIFACTS, ...(o.acpConfig ? { acpConfig: o.acpConfig } : {}), ...(o.startPreset ? { startPreset: o.startPreset } : {}), ...(o.providerSessionId ? { providerSessionId: o.providerSessionId } : {}),
   })
   const send = vi.fn(async (command: string, params?: Record<string, unknown>) => {
     if (command === 'acpStart') {
@@ -104,7 +107,14 @@ describe('codex start preset', () => {
     expect(session.mode).toBe('default')
   })
 
-  it('with no config.toml, a start that names no mode runs as a Claude Code start does (bypass)', async () => {
+  it('with no config.toml, a new start that names no mode asks (its mode is unnamedAcpStartMode)', async () => {
+    await fs.rm(path.join(home, '.codex'), { recursive: true, force: true })
+    const { env, session } = await establish({ engine: 'codex', mode: unnamedAcpStartMode('codex'), modeNamed: false, sid: 'codex-new-unnamed' })
+    expect(env.INITIAL_AGENT_MODE).toBe('agent')
+    expect(session.mode).toBe('default')
+  })
+
+  it('with no config.toml, an old record that names no mode keeps the bypass it ran in', async () => {
     await fs.rm(path.join(home, '.codex'), { recursive: true, force: true })
     const { env, session } = await establish({ engine: 'codex', mode: 'bypass', modeNamed: false, sid: 'codex-noconfig' })
     expect(env.INITIAL_AGENT_MODE).toBe('agent-full-access')
@@ -115,6 +125,31 @@ describe('codex start preset', () => {
     await fs.writeFile(path.join(home, '.codex/config.toml'), 'sandbox_mode = "danger-full-access"\n')
     const { env } = await establish({ engine: 'codex', mode: 'default', modeNamed: true, sid: 'codex-default' })
     expect(env.INITIAL_AGENT_MODE).toBe('agent')
+  })
+
+  it('a preset taken over from the session before wins over config.toml and the mode, and is on the record at once', async () => {
+    await fs.writeFile(path.join(home, '.codex/config.toml'), 'sandbox_mode = "danger-full-access"\n')
+    const narrow = await establish({ engine: 'codex', mode: 'default', modeNamed: false, startPreset: 'read-only', sid: 'codex-moved' })
+    expect(narrow.env.INITIAL_AGENT_MODE).toBe('read-only')
+    expect(narrow.session.mode).toBe('default')
+    expect(await getSessionByClaudeId('codex-moved')).toMatchObject({ mode: 'default', acpStartMode: 'read-only' })
+    const plan = await establish({ engine: 'codex', mode: 'plan', modeNamed: true, startPreset: 'read-only', sid: 'codex-moved-plan' })
+    expect([plan.env.INITIAL_AGENT_MODE, plan.session.mode]).toEqual(['read-only', 'plan'])
+  })
+})
+
+describe('a new codex start', () => {
+  it('cut off by a restart before its own write, it comes back in the preset it started in, whatever config.toml says', async () => {
+    await fs.writeFile(path.join(home, '.codex/config.toml'), 'sandbox_mode = "danger-full-access"\n')
+    await createSessionRecord('codex-cut', '', '', '/tmp', { mode: 'default', engine: 'codex', acpStartMode: 'agent', acpRuntimeId: 'acp-codex-cut' })
+    const { env } = await establish({ engine: 'codex', mode: 'default', modeNamed: false, sid: 'codex-cut', providerSessionId: 'codex-cut' })
+    expect(env.INITIAL_AGENT_MODE).toBe('agent')
+  })
+
+  it('sends the model picked for it, though its record is made with the start preset', async () => {
+    const model = { id: 'model', type: 'select', currentValue: 'gpt-a', options: [{ value: 'gpt-a' }, { value: 'gpt-b' }] }
+    const { sets } = await establish({ engine: 'codex', mode: 'default', modeNamed: false, sid: 'codex-picked-model', controls: [model], acpConfig: { model: 'gpt-b' } })
+    expect(sets).toContainEqual(expect.objectContaining({ configId: 'model', value: 'gpt-b' }))
   })
 })
 

@@ -17526,6 +17526,22 @@ a.tag-chip:hover .tag-chip-value,
 @container (max-width: 250px) {
   .draft-later-short { display: none; }
 }
+/* A Codex draft's permission is longer words ("Approve for me"): the Todo key is its glyph alone from
+   the first of those widths, so it stays on the model's line; a narrower row wraps, as a running session's does. */
+@container (min-width: 300px) {
+  .draft-actions-bar.is-codex { flex-wrap: nowrap; min-width: 0; }
+  .draft-actions-bar.is-codex > .session-control-picker { flex: none; }
+}
+/* Narrower than the pill: its words end in "..." (its title has them) and the send arrow stays in the box. */
+@container (max-width: 299px) {
+  .draft-actions-bar.is-codex { min-width: 56px; }
+  .draft-actions-bar.is-codex > .session-control-picker { min-width: 0; max-width: 100%; }
+  .draft-actions-bar.is-codex > .session-control-picker > .mode-toggle-pill { min-width: 0; max-width: 100%; }
+  .draft-actions-bar.is-codex .mode-toggle-pill-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } /* meta: the mode's name, whole in the pill's title */
+}
+@container (max-width: 380px) {
+  .draft-later-btn[data-glyph-first] .draft-later-short { display: none; }
+}
 
 /* Inline retry button in session error banner */
 .session-retry-btn {

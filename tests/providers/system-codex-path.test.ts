@@ -7,7 +7,6 @@ import {
   EngineExecutableError,
   parseCodexBaseConfig,
   resolveAcpArtifacts,
-  resolveCodexInitialMode,
   resolveEngineExecutable,
   resolveSystemCodexPath,
   SystemCodexPathError,
@@ -85,41 +84,6 @@ describe('buildAcpAdapterEnv', () => {
   it('forwards the startup approval preset as INITIAL_AGENT_MODE', () => {
     expect(buildAcpAdapterEnv('/usr/local/bin/codex', { initialAgentMode: 'agent-full-access' }))
       .toEqual({ CODEX_PATH: '/usr/local/bin/codex', INITIAL_AGENT_MODE: 'agent-full-access' })
-  })
-})
-
-describe('resolveCodexInitialMode', () => {
-  const writeToml = (content: string): NodeJS.ProcessEnv => {
-    const home = fs.mkdtempSync(path.join(tmpDir, 'home-'))
-    fs.mkdirSync(path.join(home, '.codex'), { recursive: true })
-    fs.writeFileSync(path.join(home, '.codex/config.toml'), content)
-    return { HOME: home }
-  }
-
-  it('maps sandbox danger-full-access to the full-access preset', () => {
-    const env = writeToml('approval_policy = "on-request"\nsandbox_mode = "danger-full-access"\n')
-    expect(resolveCodexInitialMode({ env })).toBe('agent-full-access')
-  })
-
-  it('maps workspace-write to agent and read-only to read-only', () => {
-    expect(resolveCodexInitialMode({ env: writeToml('sandbox_mode = "workspace-write"\n') })).toBe('agent')
-    expect(resolveCodexInitialMode({ env: writeToml('sandbox_mode = "read-only"\n') })).toBe('read-only')
-  })
-
-  it('maps approval_policy never (no sandbox key) to full access', () => {
-    expect(resolveCodexInitialMode({ env: writeToml('approval_policy = "never"\n') })).toBe('agent-full-access')
-  })
-
-  it('ignores keys inside [projects] tables', () => {
-    const env = writeToml('[projects."/tmp/x"]\ntrust_level = "trusted"\nsandbox_mode = "danger-full-access"\n')
-    expect(resolveCodexInitialMode({ env })).toBeUndefined()
-  })
-
-  it('falls back to the walnut default, validated', () => {
-    const env = { HOME: fs.mkdtempSync(path.join(tmpDir, 'nohome-')) }
-    expect(resolveCodexInitialMode({ env, walnutDefault: 'agent-full-access' })).toBe('agent-full-access')
-    expect(resolveCodexInitialMode({ env, walnutDefault: 'bogus' })).toBeUndefined()
-    expect(resolveCodexInitialMode({ env })).toBeUndefined()
   })
 })
 
@@ -290,8 +254,8 @@ describe('resolveSystemCodexPath', () => {
   it('uses deterministic PATH then home fallback ordering under a minimal PATH', () => {
     const pathCandidate = executable('minimal-bin/codex')
     const home = path.join(tmpDir, 'home')
-    const toolboxCandidate = executable('home/.toolbox/bin/codex')
-    executable('home/.local/bin/codex')
+    const homeCandidate = executable('home/.local/bin/codex')
+    executable('home/.npm-global/bin/codex')
 
     expect(resolveWith({
       PATH: path.dirname(pathCandidate),
@@ -302,7 +266,7 @@ describe('resolveSystemCodexPath', () => {
     expect(resolveWith({
       PATH: path.dirname(pathCandidate),
       HOME: home,
-    })).toBe(toolboxCandidate)
+    })).toBe(homeCandidate)
   })
 
   it('skips a PATH ENTRY that is itself inside node_modules (npm-injected shim)', () => {

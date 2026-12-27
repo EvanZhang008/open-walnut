@@ -2575,6 +2575,7 @@ export async function createSessionRecord(
     acpRuntimeId?: string;
     acpJournalPath?: string;
     acpCapabilities?: AcpSessionCapabilities;
+    acpStartMode?: string;
     /** Run and judged by its host's own service (sessions/session-row-owner.ts). */
     judge?: 'host';
   },
@@ -2742,6 +2743,7 @@ export async function createSessionRecord(
         ...(extra?.acpRuntimeId ? { acpRuntimeId: extra.acpRuntimeId } : {}),
         ...(extra?.acpJournalPath ? { acpJournalPath: extra.acpJournalPath } : {}),
         ...(extra?.acpCapabilities ? { acpCapabilities: extra.acpCapabilities } : {}),
+        ...(extra?.acpStartMode ? { acpStartMode: extra.acpStartMode } : {}),
         statusRevision: 1,
         statusUpdatedAt: now,
       };

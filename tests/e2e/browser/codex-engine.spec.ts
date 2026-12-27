@@ -229,8 +229,8 @@ test('Codex session controls cycle on Homepage', async ({ page }) => {
   // The pill/menu use the ChatGPT-parity wording overlaid on codex's mode ids
   // (SessionControlPills CHATGPT_MODE_WORDING): agent → "Approve for me",
   // agent-full-access → "Full access", read-only → "Ask for approval".
-  // A start that names no mode runs in bypass, as a Claude Code start does
-  // (80a1060d1), so a fresh Codex session opens on the full-access preset.
+  // A start that names no mode runs in what config.toml says, and this fixture's
+  // says full access (test-server.ts; src/providers/codex-launch-mode.ts).
   const modePill = panel.locator('.mode-toggle-pill').filter({ hasText: 'Full access' })
   await expect(modePill).toBeVisible({ timeout: 15_000 })
 
@@ -246,7 +246,7 @@ test('Codex session controls cycle on Homepage', async ({ page }) => {
     candidate.request().method() === 'POST'
       && new URL(candidate.url()).pathname === `/api/sessions/${sessionId}/controls`)
   await panel.locator('.mode-toggle-pill').filter({ hasText: 'Ask for approval' }).click()
-  await panel.locator('.session-control-option', { hasText: 'Approve for me' }).click()
+  await page.locator('.session-control-option', { hasText: 'Approve for me' }).click()
   expect((await clickModeResponse).status()).toBe(200)
   await expect(panel.locator('.mode-toggle-pill').filter({ hasText: 'Approve for me' })).toBeVisible()
 
@@ -254,7 +254,7 @@ test('Codex session controls cycle on Homepage', async ({ page }) => {
     candidate.request().method() === 'POST'
       && new URL(candidate.url()).pathname === `/api/sessions/${sessionId}/controls`)
   await panel.locator('.mode-toggle-pill').first().click()
-  await panel.locator('.session-control-option', { hasText: 'Plan mode' }).click()
+  await page.locator('.session-control-option', { hasText: 'Plan mode' }).click()
   expect((await collaborationResponse).status()).toBe(200)
   await expect(panel.locator('.mode-toggle-pill.plan-active')).toBeVisible()
 

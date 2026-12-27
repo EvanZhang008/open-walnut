@@ -16,6 +16,9 @@
  */
 import { ApiError, apiGet, apiPatch } from './client';
 
+/** Fired on window after a save here: what reads an engine's settings elsewhere on the page reads them again. */
+export const ENGINE_SETTINGS_CHANGED = 'walnut:engine-settings-changed';
+
 /** The host value that means "this machine" everywhere in Walnut. */
 export const LOCAL_HOST = '__local__';
 
@@ -235,7 +238,7 @@ export function patchEngineSettings(
   return apiPatch<EngineSettingsWriteResult>(url, patch, {
     timeoutMs: WRITE_TIMEOUT_MS,
     quietStatuses: QUIET_WRITE_STATUSES,
-  });
+  }).then((result) => { window.dispatchEvent(new Event(ENGINE_SETTINGS_CHANGED)); return result; });
 }
 
 /**
