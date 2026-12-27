@@ -36,7 +36,7 @@ import { addsNothing, complaintOf, foundBefore, foundLine, lessonOf, complaintSe
 export { ANSWER_GRACE_MS, MOMENT_MAX_AGE_MS, type Candidate } from './candidates.js';
 export { nearlySame } from './records.js';
 import { EVIDENCE_MS, MOMENT_MAX_AGE_MS } from './candidates.js';
-import { askTidy, tellHeldLines, tellQuotedOver } from './guidance-tidy.js';
+import { askTidy, settleQueue, tellHeldLines, tellQuotedOver } from './guidance-tidy.js';
 import { followUp, tellLead } from './follow-up.js';
 import { gatedPoint, heldPoint, holdCorrection, sendHeld } from './held-corrections.js';
 import { compactGuidance } from './guidance-compact.js';
@@ -758,12 +758,13 @@ export async function reflectForNode(node: Task, nodeName: string, all: readonly
   // Every pass is counted in the day's JSON: a node with nothing to judge still shows it ran.
   await recordDayPass(node.id, nodeName, today, { candidates: result.candidates, judged: result.judged, skipped: result.skipped }, now)
     .catch((err) => log.task.warn('reflection: the pass was not counted in the day record', { nodeId: node.id, error: err instanceof Error ? err.message : String(err) }));
+  await settleQueue(node, deps, now).catch((err) => log.task.warn('reflection: the waiting lessons were not checked against the guidance', { nodeId: node.id, error: err instanceof Error ? err.message : String(err) }));
   // Lessons a full day dropped are taken up again, a few a pass, after this pass's own findings had their places.
   await backfillDropped(node, nodeName, { ...deps, makeRoom: (n) => compactGuidance(node, nodeName, n, deps, now) }, now).catch((err) => log.task.warn('reflection: dropped lessons not taken up', { nodeId: node.id, error: err instanceof Error ? err.message : String(err) }));
   // What this pass's own merges and compactions left out of the guidance is kept beside it (named tonight, nightly.ts).
   await weighOwnLosses(node, nodeName, deps, now).catch((err) => log.task.warn('reflection: what its own rewrite dropped was not weighed', { nodeId: node.id, error: err instanceof Error ? err.message : String(err) }));
   // A full guidance is the node's to tidy: told once a day which lessons wait for room.
-  await askTidy(node, nodeName, deps, now).catch((err) => log.task.warn('reflection: the node was not asked to tidy its guidance', { nodeId: node.id, error: err instanceof Error ? err.message : String(err) }));
+  await askTidy(node, nodeName, deps, now, true).catch((err) => log.task.warn('reflection: the node was not asked to tidy its guidance', { nodeId: node.id, error: err instanceof Error ? err.message : String(err) }));
   // What has no place in the guidance stands beside it, and the sessions read the newest of it from now on.
   await writeWaitingFile(node, nodeName, deps, now).catch((err) => log.task.warn('reflection: the waiting lessons were not written', { nodeId: node.id, error: err instanceof Error ? err.message : String(err) }));
   // A line already in the guidance that the step check holds is named to the node, once each.

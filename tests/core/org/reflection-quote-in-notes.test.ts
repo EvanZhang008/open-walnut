@@ -1,6 +1,7 @@
 /**
  * Walnut told a lead to keep a long quote of the user's in its own notes and say the rule in its own words; it did, and
- * five minutes later another notice said it had lost his line and put it back, so the rule stood twice (2026-12-27).
+ * five minutes later another notice said it had lost his line and put it back, so the rule stood twice (2026-12-27). Two other
+ * leads' files held a rule twice too: a lesson that waited went in where there was room before anyone asked whether a line said it.
  * Invented data.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -14,6 +15,8 @@ import type { Task } from '../../../src/core/types.js'
 import { WALNUT_HOME } from '../../../src/constants.js'
 import { changeNodeMemory } from '../../../src/core/artifacts/node-memory.js'
 import { markGuidanceSeen, tellLostGuidance } from '../../../src/core/org/reflection/guidance-lost.js'
+import { COVERED_SYSTEM } from '../../../src/core/org/reflection/guidance-tidy.js'
+import { reflectForNode, type ReflectDeps } from '../../../src/core/org/reflection/pipeline.js'
 import { guidanceFileOf, readGuidance, reflectionDayFileOf, renderGuidance } from '../../../src/core/org/reflection/records.js'
 import { localDate, readReflectionState, updateReflectionState } from '../../../src/core/org/reflection/state.js'
 import { memoryFolderOf, writeOwnNote } from '../../../src/core/sessions/memory-folder.js'
@@ -108,4 +111,23 @@ describe.each(NODES)('a quote of his that left the guidance of $title', (node) =
     await rewrite(node, NEW).catch(() => {})
     expect((await readReflectionState(node.id, NOW + 60_000)).guidanceSeen?.lines).toEqual([OLD])
   })
+})
+
+describe.each(NODES)('a lesson that waits for a place in the guidance of $title', (node) => {
+  const LESSON = 'Never answer a safety question from a summary; go to the source data.'
+  const pass = async (covered: boolean) => {
+    await updateReflectionState(node.id, (s) => { s.since = new Date(NOW - 86_400_000).toISOString(); s.backfillCarried = [{ text: LESSON, date: '2026-12-10', own: false }] }, NOW)
+    await write(node, [NEW])
+    await markGuidanceSeen(node.id, NOW)
+    await reflectForNode(node, node.title, [node], {
+      readThreads: async () => [], readMessages: async () => [], readTranscript: async () => [], send: async () => true, confirmSend: async () => true, rulesText: async () => '', userRules: async () => '',
+      orgSkills: async () => [], replyLanguage: async () => null, nowMs: () => NOW, checkStep: async () => ({ steps: [], why: '', by: 'model' as const }),
+      callModel: async (system: string) => (system === COVERED_SYSTEM ? JSON.stringify({ covered: covered ? [{ lesson: 1, words: 'read the official table first' }] : [], same: [] }) : '{}'),
+    } as unknown as ReflectDeps)
+    return (await readGuidance(node.id)).map((l) => l.text)
+  }
+
+  it('stays out when a line says it already', async () => { expect(await pass(true)).toEqual([NEW]) })
+
+  it('goes in when none does', async () => { expect(await pass(false)).toEqual([NEW, LESSON]) })
 })

@@ -211,8 +211,20 @@ export function tidyNote(file: string, roomLeft: number, waiting: readonly strin
   ].join('\n');
 }
 
-/** Ask the node once today when lessons wait for room. True when it was asked. */
-export async function askTidy(node: Task, nodeName: string, deps: TidyDeps, nowMs: number): Promise<boolean> {
+/**
+ * The day's covered check on the queue, before the backfill adds any of it (2026-12-27: it ran after, so where there was
+ * room a lesson the guidance said already went in first, and three leads' files said one rule twice).
+ */
+export async function settleQueue(node: Task, deps: TidyDeps, nowMs: number): Promise<void> {
+  const date = localDate(nowMs);
+  const state = await readReflectionState(node.id, nowMs);
+  if (state.coveredChecked === date && !recordsLeft(state, date)) return;
+  const texts = (await readGuidance(node.id)).map((l) => l.text);
+  await settleCovered(node, (await waitingLessons(node.id, texts, deps, nowMs)).lessons.map((l) => l.text), texts, deps, nowMs);
+}
+
+/** Ask the node once today when lessons wait for room. True when it was asked. `settledFirst`: this pass ran settleQueue. */
+export async function askTidy(node: Task, nodeName: string, deps: TidyDeps, nowMs: number, settledFirst = false): Promise<boolean> {
   const date = localDate(nowMs);
   const state = await readReflectionState(node.id, nowMs);
   // Asked today and the day's queue settled already: nothing to read (it would read 30 days of records every pass).
@@ -222,7 +234,7 @@ export async function askTidy(node: Task, nodeName: string, deps: TidyDeps, nowM
   const room = guidanceRoomLeft(nodeName, texts);
   const queued = (await waitingLessons(node.id, texts, deps, nowMs)).lessons.map((l) => l.text);
   // Once a day, the ones a line, his rules or an org skill already says leave the queue first.
-  const settled = new Set((await settleCovered(node, queued, texts, deps, nowMs).catch(() => [])).map(normalizeForQuote));
+  const settled = new Set((settledFirst ? [] : await settleCovered(node, queued, texts, deps, nowMs).catch(() => [])).map(normalizeForQuote));
   const waiting = queued.filter((w) => !settled.has(normalizeForQuote(w)));
   if (state.tidyAsked === date) return false;
   if (!waiting.length) return false;
