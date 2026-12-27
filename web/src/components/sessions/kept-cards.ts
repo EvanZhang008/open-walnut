@@ -47,10 +47,10 @@ const openedIn = memoByText((key): string => {
 const ids = (threads: readonly string[]): string => [...new Set(threads)].join(' ');
 const threadsOf = (r: CardReply): string => (r.written ? drawnIn(r.written) : openedIn(`${r.words}\u0000${r.lines}`));
 
-/** The words a reply's card of `thread` draws: its own part, or the whole reply before the chat holds it as written. `writing`: it may still grow, so it is not kept. */
+/** The words a reply's cards of `thread` draw: its own parts, or the whole reply before the chat holds it as written. `writing`: it may still grow, so it is not kept. */
 function wordsOf(r: CardReply, thread: string, writing: boolean): string {
-  const part = chatCardsWhileWritten(r.written ?? r.lines, writing)?.pieces.find((p) => p.kind === 'card' && p.thread === thread);
-  return (part?.kind === 'card' && part.text.trim()) || r.words;
+  const parts = chatCardsWhileWritten(r.written ?? r.lines, writing)?.pieces.flatMap((p) => (p.kind === 'card' && p.thread === thread ? [p.text] : [])) ?? [];
+  return parts.join('\n\n').trim() || r.words;
 }
 
 /**

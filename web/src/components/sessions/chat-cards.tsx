@@ -22,11 +22,11 @@ import { useChatThreadsSettled } from './chat-cards-threads';
 import { ChatThreadCard, type ChatWordsProps } from './chat-thread-card';
 import { useThreadsOf } from './reply-thread-line';
 import { threadNow } from './hidden-card-lines-model';
-import { lightPartOf, writtenIsShown } from './chat-thread-card-model';
+import { lightPartOf, rowPlacesOf, writtenIsShown } from './chat-thread-card-model';
 import { useWrittenReply } from './written-replies';
 
 /**
- * The pieces of this reply with the mode on, one card per thread by the reply's own merge lines (chatCards: read
+ * The pieces of this reply with the mode on, one card per reply it gives a thread (chatCards: read
  * once per reply text, so a reload of the threads builds no card again), else null (drawn as today). `written`: the reply as
  * written, as the row holds it (SessionMessage `written`); `shown`: the row's words; `eligible`: the
  * row is a plain reply. A row whose words are not the written reply less Walnut's lines (one part of a
@@ -63,7 +63,7 @@ export function useCardThreadIds(chat: SharedChatCards | null, rowThreads?: read
   return useMemo(() => ids && new Set(ids), [ids]);
 }
 
-/** The reply's pieces in order: words as the reply's words, parts as their cards, one card per thread (chatCards). */
+/** The reply's pieces in order: words as the reply's words, parts as their cards, one per reply it gives a thread (chatCards). */
 export function ChatCardPieces({ pieces: chat, msgId, rowAt, rowThreads, streaming, md }: {
   pieces: SharedChatCards; msgId: string | undefined; rowAt: string; streaming: boolean; md: ChatWordsProps;
   /** The row's thread entries as served (`thread`, then `wrote`): each card finds its answer's time there. */
@@ -72,12 +72,13 @@ export function ChatCardPieces({ pieces: chat, msgId, rowAt, rowThreads, streami
   // The piece still written while the reply streams is the one holding its last words, wherever a fold put it.
   const { pieces, tail } = chat;
   const rowCards = pieces.flatMap((p) => (p.kind === 'card' && !lightPartOf(p, p.text) ? [p.thread] : [])).join(' ');
+  const places = useMemo(() => rowPlacesOf(pieces), [pieces]);
   return (
     <>
       {pieces.map((p, i) => {
         // The first piece keeps the reply's own scope, so nothing of it is built again when a card arrives below it.
         const scope = i === 0 ? msgId : `${msgId ?? ''}:p${i}`;
-        if (p.kind === 'card') return <ChatThreadCard key={`c${i}:${p.thread}`} piece={p} rowAt={rowAt} rowId={msgId} rowThreads={rowThreads} rowCards={rowCards} rowStreaming={streaming} scope={scope ?? `p${i}`} streaming={streaming && i === tail} md={md} />;
+        if (p.kind === 'card') return <ChatThreadCard key={`c${i}:${p.thread}`} piece={p} rowAt={rowAt} rowId={msgId} {...places.get(p)!} rowThreads={rowThreads} rowCards={rowCards} rowStreaming={streaming} scope={scope ?? `p${i}`} streaming={streaming && i === tail} md={md} />;
         const text = stripTurnMarker(stripQuestionTag(p.text), streaming && i === tail);
         return text ? <RichMarkdown key={`w${i}`} text={text} cwd={md.cwd} host={md.host} inlineImages={md.inlineImages} scope={scope} /> : null;
       })}

@@ -29,6 +29,7 @@ import type { ReplyThread } from '@open-walnut/reply-thread';
 import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
 import { drawnKeys, type ReplyRef } from '@/components/org/drawn-keys';
 import { boxesOfCard, type BoxKind, type CardBox } from '@/components/org/thread-card-boxes-model';
+import type { ChatPiece } from '../../../../src/lib/card-chat-pieces';
 import { bareHold } from '../../../../src/core/org/thread-answer-facts';
 import type { CardState, CardTag } from '@open-walnut/card-tag';
 import type { WriteFailure } from '@/components/org/thread-write-failure';
@@ -348,8 +349,23 @@ const marks = new Map<string, ChatCardMarks>();
 const listeners = new Set<() => void>();
 const tell = () => { for (const fn of [...listeners]) fn(); };
 
-/** One card in the chat: its thread and its reply row. */
-export const pressKey = (thread: string, row: string): string => `${thread}\n${row}`;
+/** Of one reply's cards of a thread, one per stored reply: how many stand above it, and whether another of them asks his decision. */
+export interface RowPlace { nth: number; asksElsewhere: boolean }
+
+/** Where each card of a reply stands among those of its thread there. His decision is asked by the card whose line asks it, else by the last. Pure. */
+export function rowPlacesOf(pieces: ReadonlyArray<Readonly<ChatPiece>>): ReadonlyMap<Readonly<ChatPiece>, RowPlace> {
+  const by = new Map<string, Extract<ChatPiece, { kind: 'card' }>[]>();
+  for (const p of pieces) if (p.kind === 'card') by.set(p.thread, [...(by.get(p.thread) ?? []), p]);
+  return new Map([...by.values()].flatMap((cards) => {
+    const asks = cards.filter((p) => p.tag?.state === 'needs').at(-1) ?? cards.filter((p) => !lightPartOf(p, p.text)).at(-1);
+    return cards.map((p, nth) => [p, { nth, asksElsewhere: !!asks && asks !== p }] as const);
+  }));
+}
+
+/** One card in the chat: its thread, its reply row, and how many cards of the thread stand above it in that row. */
+export const pressKey = (thread: string, row: string, nth = 0): string => `${thread}\n${row}${nth ? `\n${nth}` : ''}`;
+/** The row a card's seen mark names: the reply's, and for a later card of its thread there which one it is. */
+export const seenRowOf = (rowId: string | undefined, rowAt: string, nth: number): string => `${rowId || `at:${rowAt}`}${nth ? `#${nth + 1}` : ''}`;
 
 export const chatPresses = {
   subscribe(fn: () => void): () => void { listeners.add(fn); return () => { listeners.delete(fn); }; },
