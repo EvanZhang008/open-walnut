@@ -140,11 +140,11 @@ describe('every box for an AI takes pictures', () => {
     expect(card).toMatch(/const sayBelow = async \(text: string, images: ImageAttachment\[\] \| undefined, /)
     expect(card).toMatch(/saved: await post\(text, images, from, /)
     // The decision's choices and field are every card's (thread-card-answer.tsx DecisionChoices), given that handler.
-    expect(card).toMatch(/const answerBelow: OnAnswer = \(_id, text, images, box, _on, seen\) => sayBelow\(text, images, /)
+    expect(card).toMatch(/const answerBelow: OnAnswer = \(_id, text, images, box, _on, seen, press\) => sayBelow\(text, images, /)
     expect(card).toMatch(/<DecisionChoices t=\{asks\} onFollowUp=\{answerBelow\}/)
     const choices = read('components/org/thread-card-answer.tsx')
     expect(choices).toMatch(/onAnswer\(t\.id, text, images, /)
-    expect(choices).toMatch(/give\('choice', optionWithWords\(label, words\), images\)/)
+    expect(choices).toMatch(/give\('choice', optionWithWords\(label, words\), images, /)
     expect(choices).toMatch(/give\('reply', text, images, draft\)/)
     expect(card).toMatch(/const fieldSend: WordsSend = async \(text, images\) => \{/)
     expect(variablesOf(card, 'fieldSend', 'card.tsx')).toEqual([expect.stringContaining('words.send(() => followSend(text, images, box, !!message || lined))')])
@@ -159,7 +159,7 @@ describe('every box for an AI takes pictures', () => {
     const sender = read('components/org/thread-follow-up-send.ts')
     expect(sender).toMatch(/await buildImageRefsPayload\(images\)/)
     // After the pictures, what the card drew at his press may follow (replyOnOrgThread's `seen`).
-    expect(sender).toMatch(/replyOnOrgThread\(to\.viewer, to\.threadId, text, from\.box \? undefined : to\.askId, key, pictures[,)]/)
+    expect(sender).toMatch(/replyOnOrgThread\(to\.viewer, to\.threadId, text, from\.box \? undefined : from\.press \?\? \(to\.askId \? \{ ask: to\.askId \} : undefined\), key, pictures[,)]/)
     expect(read('api/org-threads.ts')).toMatch(/\.\.\.\(key \? \{ key \} : \{\}\), \.\.\.pictures[,} ]/)
     const route = fs.readFileSync(path.resolve(WEB_SRC, '../../src/web/routes/org-threads-v1.ts'), 'utf8')
     expect(route).toMatch(/\.\.\.\(await savedPicturePaths\(b\)\)/)
