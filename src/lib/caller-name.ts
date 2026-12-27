@@ -10,6 +10,8 @@
  *   x-walnut-caller       `<kind>` or `<kind>:<detail>` (a hook's name, a plugin's id), CALLER_KINDS
  *   x-walnut-caller-op    the op a self-call runs for (ops/executor.ts)
  *   x-walnut-caller-task  the task the calling session works for, when its process knows it
+ * A script an agent wrote says only its task, by that header or as its agent string (`walnut-task/<id>`,
+ * scriptTaskOf): the log names it `task-script`.
  * The apps already say which they are (`x-walnut-client`, core/sessions/sent-from.ts) or are told by
  * their agent string; the log reads those as their name, and a request that says nothing is logged
  * `unnamed` with what can trace it.
@@ -39,6 +41,7 @@ export const CALLER_KINDS = {
   launcher: 'a launcher extension (detail: alfred, raycast)',
   windows: 'the Windows app',
   script: "one of this repo's scripts that run or deploy the server (detail: which)",
+  'task-script': 'a script an agent wrote for its task, calling the API itself: it says its task and nothing else',
   browser: 'a browser request that named nothing: a beacon, an image, a page (its Sec-Fetch-Site)',
 } as const
 
@@ -78,6 +81,13 @@ export function parseCallerValue(raw: unknown): { kind: CallerKind; detail?: str
 export function taskIdOf(raw: unknown): string | undefined {
   const v = (Array.isArray(raw) ? raw[0] : raw)
   return typeof v === 'string' && TASK.test(v.trim()) ? v.trim() : undefined
+}
+
+const TASK_AGENT = /^walnut-task\/([A-Za-z0-9-]{4,64})(?=\s|$)/
+
+/** The task a script that names no program says it works for: its header, else its agent string. */
+export function scriptTaskOf(header: unknown, agent: string | undefined): string | undefined {
+  return taskIdOf(header) ?? TASK_AGENT.exec(agent ?? '')?.[1]
 }
 
 /** An environment as this file reads it: no Node types, so the browser extension's build loads it too. */

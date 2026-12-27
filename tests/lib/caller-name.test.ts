@@ -91,6 +91,19 @@ describe('request log: who sent it', () => {
     expect(callerLogFields(req({ 'sec-fetch-site': 'same-origin', 'user-agent': 'Mozilla/5.0' }))).toEqual({ caller: 'browser' })
   })
 
+  // 2026-12-27: about 24,300 reads a day from one task's script said their task and were logged unnamed.
+  it('a script that says only its task, by its header or its agent string, reads as that task\'s', () => {
+    const TASK = '3fc40625-d2a4-5b96-ad6d-04623f2455ea'
+    expect(callerLogFields(req({ [CALLER_TASK_HEADER]: TASK, 'user-agent': 'Python-urllib/3.14' }))).toEqual({ caller: 'task-script', ua: 'Python-urllib/3.14', task: TASK })
+    expect(callerLogFields(req({ 'user-agent': `walnut-task/${TASK} (thread count, read only)` }))).toEqual({ caller: 'task-script', ua: `walnut-task/${TASK} (thread count, read only)`, task: TASK })
+    expect(callerLogFields(req({ 'user-agent': 'walnut-task/3fc40625' })).task).toBe('3fc40625')
+    expect(forwardRequestHeaders({ [CALLER_TASK_HEADER]: TASK })[CALLER_HEADER]).toBe('task-script')
+    // An empty task (curl drops the header, a script outside a session has no id) or a made-up one is no name.
+    for (const ua of ['walnut-task/', 'walnut-task/a b', 'my-walnut-task/abcd']) expect(callerLogFields(req({ 'user-agent': ua, [CALLER_TASK_HEADER]: '' })).caller, ua).toBe('unnamed')
+    // A program that names itself keeps its own name.
+    expect(callerLogFields(req({ [CALLER_HEADER]: 'cli', [CALLER_TASK_HEADER]: TASK }))).toEqual({ caller: 'cli', task: TASK })
+  })
+
   it('nothing named it: unnamed, with what traces it and never a header\'s value', () => {
     const f = callerLogFields(req({ 'user-agent': 'curl/8.7.1', 'x-walnut-op-call': '1', 'x-walnut-sender-key': 'secret-value-never-logged', authorization: 'Bearer nope' }))
     expect(f).toEqual({ caller: 'unnamed', ua: 'curl/8.7.1', from: '127.0.0.1', walnutHeaders: 'x-walnut-op-call,x-walnut-sender-key' })

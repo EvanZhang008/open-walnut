@@ -57,6 +57,16 @@ describe('the request log names who asked', () => {
     for (const l of lines) expect(l).toMatchObject({ caller: 'cli', op: 'task_list', sid: 'sess-caller-0001' })
   })
 
+  it('a script that says only its task: task-script and the task', async () => {
+    const TASK = '3fc40625-d2a4-5b96-ad6d-04623f2455ea'
+    const said = await linesOf('/api/v1/tasks', () => fetch(`${base}/api/v1/tasks?limit=1`, { headers: { 'x-walnut-caller-task': TASK } }))
+    const byAgent = await linesOf('/api/v1/tasks', () => fetch(`${base}/api/v1/tasks?limit=1`, { headers: { 'user-agent': `walnut-task/${TASK} (count)` } }))
+    for (const lines of [said, byAgent]) {
+      expect(lines.length).toBeGreaterThan(0)
+      for (const l of lines) expect(l).toMatchObject({ caller: 'task-script', task: TASK })
+    }
+  })
+
   it("a hook's op call names the hook", async () => {
     const lines = await linesOf('/api/', () => executeOp('agent_memory_read', { hook: 'startup' }, { apiBase: `${base}/api/v1`, origin: LOCAL_ORIGIN, callerSid: 'sess-caller-0002', forAgent: 'cli' }))
     expect(lines.length).toBeGreaterThan(0)

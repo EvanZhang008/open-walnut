@@ -142,9 +142,10 @@ Pick the source the user is already signed in to, in this order:
    It handles the login itself.
 2. **Walnut, on this Mac.** A plugin's own routes and ops answer over loopback
    with no token; use `$WALNUT_SERVER_URL` so a test server talks to itself:
-   `curl -s "${WALNUT_SERVER_URL:-http://127.0.0.1:3456}/api/plugins/<id>/..."`,
+   `curl -s -H "x-walnut-caller-task: <task id>" "${WALNUT_SERVER_URL:-http://127.0.0.1:3456}/api/plugins/<id>/..."`,
    or one plugin op:
-   `curl -s -X POST "${WALNUT_SERVER_URL:-http://127.0.0.1:3456}/api/plugin-runtime/<plugin>/ops/<op>" -H 'content-type: application/json' -d '{...}'`.
+   `curl -s -H "x-walnut-caller-task: <task id>" -X POST "${WALNUT_SERVER_URL:-http://127.0.0.1:3456}/api/plugin-runtime/<plugin>/ops/<op>" -H 'content-type: application/json' -d '{...}'`.
+   `<task id>` is your task's id written out (a check has no `$WALNUT_TASK_DIR`), so the server's log says whose it is.
    Core data (tasks, notes) is `walnut tools call <op>`. A check on another host
    cannot reach this loopback; arm it with `host: "__local__"` from a session here.
    A check's `walnut` calls act for its trigger's task, with that task's grants:

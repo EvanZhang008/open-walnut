@@ -22,7 +22,7 @@ base=${WALNUT_SERVER_URL:-http://localhost:3456}
 Git share snippet:
 
 ```bash
-curl -s -X POST "$base/api/plugin-sources" \
+curl -s -H "x-walnut-caller-task: ${WALNUT_TASK_DIR##*/}" -X POST "$base/api/plugin-sources" \
   -H 'Content-Type: application/json' \
   -d '{"walnut_plugin_source":"https://example.com/team/plugins.git"}'
 ```
@@ -30,7 +30,7 @@ curl -s -X POST "$base/api/plugin-sources" \
 Git URL with an optional branch or tag:
 
 ```bash
-curl -s -X POST "$base/api/plugin-sources" \
+curl -s -H "x-walnut-caller-task: ${WALNUT_TASK_DIR##*/}" -X POST "$base/api/plugin-sources" \
   -H 'Content-Type: application/json' \
   -d '{"url":"https://example.com/team/plugins.git","ref":"main"}'
 ```
@@ -38,7 +38,7 @@ curl -s -X POST "$base/api/plugin-sources" \
 An install link (`open-walnut://install-plugin?url=…&ref=…` or `?spec=…`, what the store's "Copy install link" makes) goes in `url` as it is:
 
 ```bash
-curl -s -X POST "$base/api/plugin-sources" \
+curl -s -H "x-walnut-caller-task: ${WALNUT_TASK_DIR##*/}" -X POST "$base/api/plugin-sources" \
   -H 'Content-Type: application/json' \
   -d '{"url":"open-walnut://install-plugin?url=https%3A%2F%2Fexample.com%2Fteam%2Fplugins.git"}'
 ```
@@ -48,7 +48,7 @@ The same works from a terminal: `walnut plugin add '<link, git URL, npm spec or 
 npm registry package:
 
 ```bash
-curl -s -X POST "$base/api/plugin-sources" \
+curl -s -H "x-walnut-caller-task: ${WALNUT_TASK_DIR##*/}" -X POST "$base/api/plugin-sources" \
   -H 'Content-Type: application/json' \
   -d '{"spec":"@scope/my-plugin@1.2.3"}'
 ```
@@ -60,7 +60,7 @@ Translate install errors instead of hiding them: invalid source, duplicate sourc
 ## Read status
 
 ```bash
-curl -s "$base/api/plugin-sources" | jq .
+curl -s -H "x-walnut-caller-task: ${WALNUT_TASK_DIR##*/}" "$base/api/plugin-sources" | jq .
 ```
 
 | Status | Meaning | Action |
@@ -80,9 +80,9 @@ A plugin in `needs-config` waits for required settings (`missing`). Configure it
 ## Check, update, and remove
 
 ```bash
-curl -s -X POST "$base/api/plugin-sources/<slug>/check"
-curl -s -X POST "$base/api/plugin-sources/<slug>/update"
-curl -s -X DELETE "$base/api/plugin-sources/<slug>"
+curl -s -H "x-walnut-caller-task: ${WALNUT_TASK_DIR##*/}" -X POST "$base/api/plugin-sources/<slug>/check"
+curl -s -H "x-walnut-caller-task: ${WALNUT_TASK_DIR##*/}" -X POST "$base/api/plugin-sources/<slug>/update"
+curl -s -H "x-walnut-caller-task: ${WALNUT_TASK_DIR##*/}" -X DELETE "$base/api/plugin-sources/<slug>"
 ```
 
 Updates are always explicit. Git sources report commit SHAs. npm sources report resolved versions and integrity. If a response carries `restartRequired: true`, tell the user that the running code remains active until a safe restart.

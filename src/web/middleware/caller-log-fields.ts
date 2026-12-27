@@ -7,7 +7,9 @@
  *   2. the app's own word or agent string, as a person's send reads it (core/sessions/sent-from.ts
  *      sendClientOf): `web`, `mac`, `iphone`, `callerBy: "agent"` when only the agent string said;
  *   3. a browser's fetch metadata (`Sec-Fetch-Site`): `browser`, a page request that named nothing;
- *   4. else `unnamed`, with what can trace it: the agent string, the address, the names (never the
+ *   4. the task a script says it works for (caller-name.ts scriptTaskOf): `task-script`, with its agent string
+ *      (2026-12-27: 24,300 reads a day of one task's script, its task on each line, read as `unnamed`);
+ *   5. else `unnamed`, with what can trace it: the agent string, the address, the names (never the
  *      values) of its `x-walnut-*` headers.
  * Beside it, when the request says them: `op` (the op a self-call runs for), `sid` (the calling
  * session, `x-walnut-caller-sid`), `task` and `via` (a host's Walnut server that forwarded it).
@@ -16,7 +18,7 @@
  * reads only, no lookup: it runs on every request's line.
  */
 import type { IncomingHttpHeaders } from 'node:http'
-import { CALLER_HEADER, CALLER_OP_HEADER, CALLER_TASK_HEADER, OP_NAME, UNNAMED_CALLER, callerValue, parseCallerValue, taskIdOf } from '../../lib/caller-name.js'
+import { CALLER_HEADER, CALLER_OP_HEADER, CALLER_TASK_HEADER, OP_NAME, UNNAMED_CALLER, callerValue, parseCallerValue, scriptTaskOf, taskIdOf } from '../../lib/caller-name.js'
 import { SEND_CLIENT_HEADER } from '../../lib/send-client-wire.js'
 import { sendClientOf } from '../../core/sessions/sent-from.js'
 import { MCP_TOOL_HEADER } from '../../core/sessions/loaded-tools.js'
@@ -27,6 +29,7 @@ interface CallerRequestLike {
   socket?: { remoteAddress?: string; localPort?: number }
 }
 
+const TASK_SCRIPT = callerValue('task-script')
 const SID = /^[A-Za-z0-9._:-]{1,80}$/
 /** The phone app's own extensions (its share sheet, widgets, password fill): `Walnut<Name>/<build> CFNetwork/...`. */
 const PHONE_EXTENSION = /^Walnut([A-Z][A-Za-z]{1,30})\/\S+ .*CFNetwork\//
@@ -54,7 +57,8 @@ export function callerNameOf(h: IncomingHttpHeaders, loopback: boolean): { calle
   if (app) return { caller: app, ...(one(h, SEND_CLIENT_HEADER) ? {} : { by: 'agent' as const }) }
   const extension = PHONE_EXTENSION.exec(one(h, 'user-agent') ?? '')?.[1]
   if (extension) return { caller: callerValue('iphone', extension), by: 'agent' }
-  return one(h, 'sec-fetch-site') ? { caller: 'browser' } : undefined
+  if (one(h, 'sec-fetch-site')) return { caller: 'browser' }
+  return scriptTaskOf(h[CALLER_TASK_HEADER], one(h, 'user-agent')) ? { caller: TASK_SCRIPT } : undefined
 }
 
 /** Read when the request arrives: once its client hung up, the socket no longer says its address. */
@@ -62,9 +66,11 @@ export function callerLogFields(req: CallerRequestLike): Record<string, unknown>
   const h = req.headers
   const out: Record<string, unknown> = {}
   const named = callerNameOf(h, ownLoopback(req))
+  const script = named?.caller === TASK_SCRIPT
   if (named) {
     out.caller = named.caller
     if (named.by) out.callerBy = named.by
+    if (script) out.ua = one(h, 'user-agent')?.slice(0, 120) ?? '(none)'
   } else {
     out.caller = UNNAMED_CALLER
     // What can still trace it: never a header's value but these, which hold no secret.
@@ -78,7 +84,7 @@ export function callerLogFields(req: CallerRequestLike): Record<string, unknown>
   if (op && OP_NAME.test(op)) out.op = op
   const sid = one(h, 'x-walnut-caller-sid')
   if (sid && SID.test(sid)) out.sid = sid
-  const task = taskIdOf(h[CALLER_TASK_HEADER])
+  const task = script ? scriptTaskOf(h[CALLER_TASK_HEADER], one(h, 'user-agent')) : taskIdOf(h[CALLER_TASK_HEADER])
   if (task) out.task = task
   const via = one(h, 'x-walnut-via')
   if (via && VIA.test(via)) out.via = via

@@ -54,7 +54,7 @@ rule, at most 100 per tick, open tasks first), and idle imports are swept.
 ## Run an import now
 
 ```bash
-curl -s -X POST http://localhost:3456/api/sessions/import-external \
+curl -s -H "x-walnut-caller-task: ${WALNUT_TASK_DIR##*/}" -X POST http://localhost:3456/api/sessions/import-external \
   -H 'Content-Type: application/json' -d '{"days":30}'
 ```
 
@@ -90,7 +90,7 @@ If it's missing after an import run, the usual reasons:
 ## Import specific sessions by id
 
 ```bash
-curl -s -X POST http://localhost:3456/api/sessions/import-external \
+curl -s -H "x-walnut-caller-task: ${WALNUT_TASK_DIR##*/}" -X POST http://localhost:3456/api/sessions/import-external \
   -H 'Content-Type: application/json' \
   -d '{"host":"__local__","sessionIds":["<session-id>"]}'
 ```

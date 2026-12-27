@@ -58,7 +58,7 @@ Two hard rules:
 ## 1. Check what this machine can provision
 
 ```bash
-curl -s ${WALNUT_SERVER_URL:-http://localhost:3456}/api/cloud-setup/providers
+curl -s -H "x-walnut-caller-task: ${WALNUT_TASK_DIR##*/}" ${WALNUT_SERVER_URL:-http://localhost:3456}/api/cloud-setup/providers
 ```
 
 Returns `{ providers: [{ id, label, costHint, canProvision, detect }] }`:
@@ -105,7 +105,7 @@ and `instanceType` if they care; otherwise omit them and let the defaults win.
 ## 3. Start the job
 
 ```bash
-curl -s -X POST ${WALNUT_SERVER_URL:-http://localhost:3456}/api/cloud-setup/start \
+curl -s -H "x-walnut-caller-task: ${WALNUT_TASK_DIR##*/}" -X POST ${WALNUT_SERVER_URL:-http://localhost:3456}/api/cloud-setup/start \
   -H 'Content-Type: application/json' \
   -d '{"provider":"aws","domainMode":"own-domain","domain":"wn.example.com"}'
 ```
@@ -127,7 +127,7 @@ plus the user's default engine from Settings; there is no engine field.
   before doing anything:
 
 ```bash
-curl -s ${WALNUT_SERVER_URL:-http://localhost:3456}/api/cloud-setup/job
+curl -s -H "x-walnut-caller-task: ${WALNUT_TASK_DIR##*/}" ${WALNUT_SERVER_URL:-http://localhost:3456}/api/cloud-setup/job
 ```
 
 Then act on that job's `status`: `awaiting-input` → answer it (section 6);
@@ -168,7 +168,7 @@ whenever Walnut provisioned the VM itself).
 ## 5. Poll — one short command per poll
 
 ```bash
-curl -s ${WALNUT_SERVER_URL:-http://localhost:3456}/api/cloud-setup/job
+curl -s -H "x-walnut-caller-task: ${WALNUT_TASK_DIR##*/}" ${WALNUT_SERVER_URL:-http://localhost:3456}/api/cloud-setup/job
 ```
 
 **Each poll must be its own separate short command, roughly 30s apart.** Do
@@ -191,7 +191,7 @@ started one.
 it is written for the user. All three answers go to the same endpoint:
 
 ```bash
-curl -s -X POST ${WALNUT_SERVER_URL:-http://localhost:3456}/api/cloud-setup/job/input \
+curl -s -H "x-walnut-caller-task: ${WALNUT_TASK_DIR##*/}" -X POST ${WALNUT_SERVER_URL:-http://localhost:3456}/api/cloud-setup/job/input \
   -H 'Content-Type: application/json' -d '<one of the bodies below>'
 ```
 
@@ -253,7 +253,7 @@ they already have: **start the job first** (section 3), then fetch the boot
 script, which needs the job's pairing code to exist.
 
 ```bash
-curl -s "${WALNUT_SERVER_URL:-http://localhost:3456}/api/cloud-setup/user-data?provider=manual"
+curl -s -H "x-walnut-caller-task: ${WALNUT_TASK_DIR##*/}" "${WALNUT_SERVER_URL:-http://localhost:3456}/api/cloud-setup/user-data?provider=manual"
 ```
 
 Optional query params `domainMode` and `domain` default to the job's own values,
@@ -291,7 +291,7 @@ to build in the new one. Never suggest retrying until the account matches.
 Retry re-runs from the failed step and keeps everything already done:
 
 ```bash
-curl -s -X POST ${WALNUT_SERVER_URL:-http://localhost:3456}/api/cloud-setup/job/retry
+curl -s -H "x-walnut-caller-task: ${WALNUT_TASK_DIR##*/}" -X POST ${WALNUT_SERVER_URL:-http://localhost:3456}/api/cloud-setup/job/retry
 ```
 
 **200** `{ job }` → resume polling. **409** means it can't be retried right now

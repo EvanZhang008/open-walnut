@@ -6,8 +6,9 @@
  * log line could say which process sent them. The guard: every source file that makes an HTTP request
  * names its caller on each (callerHeaders, the op executor, the plugin fetch) or is listed below with how
  * many it does not name and why. A NEW UNNAMED REQUEST FAILS HERE, in a new file or an old one.
- * Not covered: a script a person or an agent writes, a skill's curl line, this repo's test and one-off
- * scripts. Those are logged `unnamed` with their agent string.
+ * Not covered: a script a person or an agent writes, this repo's test and one-off scripts. One that says
+ * its task is logged `task-script`, any other `unnamed` with its agent string; the skills' own examples,
+ * which agents copy, say it (tests/docs/skill-api-examples-name-their-task.test.ts).
  * The apps are named by what they already send: the console by `x-walnut-client` (its fetch wrapper,
  * web/src/api/auth-fetch.ts, wraps every page call), the Mac and phone apps by their agent string.
  */
