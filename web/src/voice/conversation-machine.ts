@@ -118,7 +118,11 @@ export type VoiceEvent =
   | { type: 'speech-start' }
   /** A pause long enough after speech: the take is done. */
   | { type: 'end-of-speech' }
-  | { type: 'transcribed'; take: number; text: string }
+  /**
+   * Speech-to-text returned for a take. `stop`: the take was said over the answer and its words only asked
+   * to stop (the page's judge, with the experiment `voice_stop_word`): they are no message.
+   */
+  | { type: 'transcribed'; take: number; text: string; stop?: boolean }
   /** `kept`: its recording is, so it can be heard again. */
   | { type: 'transcribe-failed'; take: number; error: string; kept?: boolean }
   /** The person asked for the take that was not heard to be heard again. */
@@ -286,7 +290,8 @@ export function reduceVoice(state: VoiceState, event: VoiceEvent): Step {
   const released: VoiceState = { ...step.state, hold: false };
   if (step.effects.some((e) => e.type === 'resume-speaking')) return { state: released, effects: step.effects };
   // A stop word over a held acknowledgement whose answer began meanwhile is over that answer: none of it is read.
-  const over = event.type === 'stop-word' && state.pending ? { ...state, acking: false } : state;
+  const stop = event.type === 'stop-word' || (event.type === 'transcribed' && !!event.stop);
+  const over = stop && state.pending ? { ...state, acking: false } : state;
   return { state: { ...released, acking: false }, effects: [...cut(over), ...step.effects] };
 }
 
@@ -305,6 +310,15 @@ function reduce(state: VoiceState, event: VoiceEvent): Step {
     case 'transcribed': {
       if (state.phase !== 'transcribing' || event.take !== state.take) return same(state);
       const text = event.text.trim();
+      // The take was said over the answer and its words only asked to stop: no message. The answer is over: one
+      // the take held is cut (reduceVoice), what came of it meanwhile is not read (it stays in what Replay reads),
+      // nor is the rest of a turn whose answer had begun (muted again where a cut already did: that changes nothing);
+      // and it listens again. (After a tap that meant to pause, below, the words wait in the composer as any do.)
+      if (event.stop && !state.pauseIfEmpty) {
+        const lastSpoken = state.pending ? (state.lastSpoken ? joinSpoken(state.lastSpoken, state.pending) : state.pending) : state.lastSpoken;
+        const begun = !!state.turn && (!!state.streamed || !!state.pending);
+        return listen({ ...state, pending: null, lastSpoken }, begun && !state.hold ? [{ type: 'mute-turn' }] : []);
+      }
       // The tap meant to pause and the take held no words after all: paused, as asked. An answer
       // that came meanwhile is kept for Replay, as any answer that ends while paused.
       if (state.pauseIfEmpty) {

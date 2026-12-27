@@ -49,7 +49,7 @@ function silentL16(ms: number): Buffer {
 
 interface Captured { sends: { message: string; hints?: unknown }[]; speaks: string[]; streamAsked: boolean[]; acks: { text?: string; busy?: boolean }[]; cuts: { path: string; heard: unknown; sendsBefore: number }[] }
 
-export async function setup(page: Page, opts: { serverVoice: boolean; refuseMic?: boolean; pcm?: boolean; ack?: { kind: string; say: string | null }; hearsSpeaker?: boolean }): Promise<Captured> {
+export async function setup(page: Page, opts: { serverVoice: boolean; refuseMic?: boolean; pcm?: boolean; ack?: { kind: string; say: string | null }; hearsSpeaker?: boolean; stopWord?: boolean }): Promise<Captured> {
   const captured: Captured = { sends: [], speaks: [], streamAsked: [], acks: [], cuts: [] }
   // The track says what was asked of it, as a real one does: in Chromium voice mode asks for echo
   // cancelling, so a talk-over holds the answer; in WebKit it does not, so a talk-over cuts it at once.
@@ -87,7 +87,7 @@ export async function setup(page: Page, opts: { serverVoice: boolean; refuseMic?
     const res = await route.fetch()
     const json = await res.json()
     // The flag on for this page only (the shared fixture server's config is left alone).
-    json.config.experimental = { ...(json.config.experimental ?? {}), voice_conversation: true }
+    json.config.experimental = { ...(json.config.experimental ?? {}), voice_conversation: true, ...(opts.stopWord ? { voice_stop_word: true } : {}) }
     await route.fulfill({ response: res, json })
   })
   await page.route('**/api/stt/transcribe**', (route) => route.fulfill({ json: { text: 'What is on today?', durationMs: 900, recordingId: 'rec-voice-1' } }))
@@ -546,6 +546,48 @@ export function registerVoiceConversationScenarios(): void {
     expect(JSON.stringify(sent[1])).toContain('Stop.')
     await expect.poll(() => captured.cuts.length).toBe(1)
     expect(captured.cuts[0]!.sendsBefore).toBe(1)
+  })
+
+  // 2026-12-27, a walk on the real page: a lone "Stop." over the answer stopped it, and half a second later
+  // "Stop." went to the session as a message. The take its sound opened had heard it as speech; the listener
+  // beside the mic read the same word, before or after. With the stop word on, such a take is the stop itself.
+  test('with the stop word on, a take over the answer that only says stop cuts the answer and is no message; the line where it stopped goes with the next thing they say', async ({ page }) => {
+    // (A mic that hears the speaker, in both engines: it has no listener beside it, whose second stream the made-up
+    // mic would give the voice to instead. The take is the same one; conversation-machine.test.ts has the held answer.)
+    const captured = await setup(page, { serverVoice: true, stopWord: true, hearsSpeaker: true })
+    await openVoice(page)
+    await talkAndPause(page)
+    await expect(page.getByTestId('voice-bar')).toHaveAttribute('data-phase', 'waiting', { timeout: 20_000 })
+    const said = { text: 'Stop.', asked: [] as number[] }
+    await takesTranscribeTo(page, said)
+    await answer(page, LONG_ANSWER)
+    await expect(page.getByTestId('voice-bar')).toHaveAttribute('data-phase', 'speaking', { timeout: 20_000 })
+    await expect.poll(async () => (await page.getByTestId('voice-reading-said').textContent())?.length ?? 0, { timeout: 5_000 }).toBeGreaterThan(0)
+
+    // They say it over the answer, loud and long enough to be heard as speech in the take it opens.
+    await micGain(page, LOUD)
+    await expect(page.getByTestId('voice-status')).toHaveAttribute('title', 'Hearing you, pause to send', { timeout: 10_000 })
+    await micGain(page, QUIET)
+    await expect.poll(() => said.asked.length, { timeout: 20_000 }).toBe(1)
+    // The answer is cut and stays cut, it listens again, and the word went nowhere.
+    await expect(page.getByTestId('voice-bar')).toHaveAttribute('data-phase', 'listening', { timeout: 10_000 })
+    await expect.poll(() => captured.cuts.length, { timeout: 10_000 }).toBe(1)
+    expect(await sends(page)).toHaveLength(1)
+    await expect(page.getByTestId('voice-aside')).toHaveCount(0)
+    await expect(page.getByTestId('voice-mic-error')).toHaveCount(0)
+    expect(((await page.getByTestId('voice-reading-stopped-said').textContent()) ?? '').length).toBeGreaterThan(0)
+
+    // The next thing they say: the line has done its work, and these words are a message.
+    said.text = 'What is on tomorrow?'
+    await micGain(page, LOUD)
+    await expect(page.getByTestId('voice-status')).toHaveAttribute('title', 'Hearing you, pause to send', { timeout: 10_000 })
+    await expect(page.getByTestId('voice-reading-stopped-said')).toHaveCount(0)
+    await micGain(page, QUIET)
+    await expect(page.getByTestId('voice-bar')).toHaveAttribute('data-phase', 'waiting', { timeout: 20_000 })
+    const sent = await sends(page)
+    expect(sent).toHaveLength(2)
+    expect(JSON.stringify(sent[1])).toContain('What is on tomorrow?')
+    expect(captured.cuts).toHaveLength(1)
   })
 
   test('a tap on soft words the voice activity did not call speech keeps them in the box, unsent; a tap on silence pauses', async ({ page }) => {

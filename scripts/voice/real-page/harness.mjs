@@ -603,7 +603,8 @@ async function takeOne(mic, set, sc, rep) {
     result.firstRoundHeardAfterMs = first.heardAfterMs
     if (!first.ok) return await save('setup: the first words were not heard and sent')
     run.firstSent = true
-    const sendsBefore = await sendsNow()
+    // What is sent from here on is counted against the answer the person talks over (`sent`).
+    let sendsBefore = await sendsNow()
 
     if (sc.second) {
       // A first answer, read to its end with nobody talking; then the person asks again.
@@ -614,6 +615,7 @@ async function takeOne(mic, set, sc, rep) {
       if (!(await reach('listening', 10_000))) return await save('setup: no listening after the first answer')
       const again = await firstRound()
       if (!again.ok) return await save('setup: the second question was not heard and sent')
+      sendsBefore = await sendsNow()
     }
     // An answer: read aloud into the loop device, which the mic hears at unity.
     const before = run.speaks.length

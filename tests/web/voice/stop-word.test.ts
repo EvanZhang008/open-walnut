@@ -506,7 +506,34 @@ describe('the hook (useVoiceConversation.ts)', () => {
     // Nothing of the feature before that line: no second stream, no worker, no module of it.
     const before = body.slice(0, body.indexOf("experimentalOn('voice_stop_word')"));
     expect(before).not.toMatch(/openUnprocessed|import\(|StopWordListener/);
-    expect(hook.match(/experimentalOn\('voice_stop_word'\)/g)).toHaveLength(1);
+    // The one other read loads the phrase list for `onlyAsksToStop`, behind the experiment too.
+    expect(hook).toContain("experimentalOn('voice_stop_word') ? import('../voice/stop-word').then((m) => m.isStopPhrase, () => null) : Promise.resolve(null);");
+    expect(hook.match(/experimentalOn\('voice_stop_word'\)/g)).toHaveLength(2);
+    expect(hook.match(/import\('\.\.\/voice\/stop-word[^']*'\)/g)).toHaveLength(2);
+  });
+
+  it('judges the words of a take over the answer before they become a message, on every way a take is heard', () => {
+    expect(hook).toContain('const onlyAsksToStop = async (take: number, text: string): Promise<boolean> => overAnswerRef.current.take === take && !!text.trim() && !!(await stopPhrase())?.(text);');
+    const effect = hook.slice(hook.indexOf("case 'finish-take': {"), hook.indexOf("case 'send': {"));
+    // Heard ahead, heard whole, heard again: each asks the judge, and no words reach the machine beside these.
+    expect(effect.match(/(= |await )heardAs\(/g)).toHaveLength(2);
+    expect(effect.match(/await onlyAsksToStop\(/g)).toHaveLength(2);
+    expect(effect.match(/type: 'transcribed', take(: effect\.take)?, text[ ,]/g)).toHaveLength(3);
+    expect(effect).toContain("dispatch({ type: 'transcribed', take, text, stop: true });");
+    expect(effect).toContain("dispatch({ type: 'transcribed', take: effect.take, text, ...(stop ? { stop } : {}) });");
+    expect(effect.indexOf('if (stop) {')).toBeLessThan(effect.indexOf("dispatch({ type: 'transcribed', take, text });"));
+  });
+
+  it('a take over the answer is the sound that opened it only while its speech begins at once, and no longer once voice mode closed', () => {
+    expect(hook).toContain("else if (event.type === 'speech-start' && step.state.heard && !current.heard && overAnswerRef.current.take === step.state.take && performance.now() - overAnswerRef.current.at > OVER_ANSWER_MS) overAnswerRef.current = { take: 0, at: 0, between: false };");
+    expect(hook).toContain('bySoundRef.current = 0;\n    overAnswerRef.current = { take: 0, at: 0, between: false };');
+  });
+
+  it('after the stop word, the line of where the reading stopped goes with the next thing they say', () => {
+    // The word was what the person had to say, whether it cut the reading or let go of an answer its own sound held.
+    expect(hook).toContain("if (event.type === 'stop-word' && (current.phase === 'speaking' || current.hold)) { stoppedTakeRef.current = -1; stopCutAtRef.current = performance.now(); }");
+    expect(hook).toContain("if (event.type === 'speech-start' && step.state.heard && step.state.take !== stoppedTakeRef.current && performance.now() - stopCutAtRef.current > STOP_WORD_TAIL_MS) setStoppedReading(null);");
+    expect(hook).toContain('else if (stoppedTakeRef.current === -1) setStoppedReading(null);');
   });
 
   it('loads the listener only there, and nowhere by a static import: with the experiment off none of it is fetched', () => {

@@ -105,6 +105,13 @@ const SO_FAR_GROWTH = 0.25;
 const SO_FAR_AT_LEAST_MS = 15_000;
 /** Nothing of the running recording is kept yet. `ms`: how much of it the last part kept held; `since`: when something worth keeping began in it. */
 const noneSoFar = (): { ms: number; nextAt: number; since: number | null } => ({ ms: 0, nextAt: 0, since: null });
+/** A sound this soon after the stop word cut the reading is the end of that word. */
+const STOP_WORD_TAIL_MS = 800;
+/** A take a sound over the answer opened is that sound's take while its speech begins this soon; words begun later are a reply of their own. */
+const OVER_ANSWER_MS = 800;
+/** stop-word.ts `isStopPhrase` with the experiment `voice_stop_word` on; nothing with it off, or when it does not load. */
+const stopPhrase = (): Promise<((text: string) => boolean) | null> =>
+  experimentalOn('voice_stop_word') ? import('../voice/stop-word').then((m) => m.isStopPhrase, () => null) : Promise.resolve(null);
 /** A recording that stood by while the engine read a take ends once the room was quiet this long after the session began to work (a gap between two words is shorter). */
 const STANDBY_QUIET_MS = 1_000;
 /** However the room sounds, it is not held longer than this: a take of its own opens when someone is heard talking. */
@@ -222,8 +229,20 @@ export function useVoiceConversation(
   // The page's lines (unsent-lines.ts) that are this session's, or no session's.
   const asides = useSyncExternalStore(unsentLines.subscribe, () => unsentLines.shownIn(sessionId));
   const [stoppedReading, setStoppedReading] = useState<Reading | null>(null);
-  /** The take that opened when the reading was cut short: speech in a later one takes `stoppedReading` away. */
+  /**
+   * The take that opened when the reading was cut short: speech in a later one takes `stoppedReading` away
+   * (the words that cut it are said in this one). None (-1) when the stop word cut it: that word was the
+   * person's say, so the next thing they say takes the line away, in whichever take.
+   */
   const stoppedTakeRef = useRef(0);
+  /** When the stop word cut the reading: a sound just after it is still that word, not the next thing they say. */
+  const stopCutAtRef = useRef(0);
+  /**
+   * The take a sound over the answer opened (a talk-over, or the stop word), and when: its words may be the
+   * stop itself (`onlyAsksToStop`). `between`: it opened between two pieces of the answer, where nothing was
+   * being read to cut, so the session is told of the cut once the take turns out to be the stop.
+   */
+  const overAnswerRef = useRef({ take: 0, at: 0, between: false });
   /** `stoppedReading` holds a line now: the timer takes it away once, not at every sample. */
   const stoppedShownRef = useRef(false);
   /** The piece of the answer being read that was last seen with some of it said (since the reading began). */
@@ -336,11 +355,22 @@ export function useVoiceConversation(
     stateRef.current = step.state;
     setState(step.state);
     if (event.type === 'barge-in' && step.state.take !== current.take) bySoundRef.current = step.state.take;
+    // A sound over the answer (being read, or between two pieces of it) opened this take.
+    const underAnswer = current.phase === 'speaking' || (current.phase === 'waiting' && !!current.turn && !!current.streamed);
+    if ((event.type === 'barge-in' || event.type === 'stop-word') && underAnswer && step.state.take !== current.take) {
+      overAnswerRef.current = { take: step.state.take, at: performance.now(), between: event.type === 'barge-in' && current.phase === 'waiting' };
+      // (The phrase list is on its way before the take's words are.)
+      void stopPhrase();
+    }
+    // Speech that begins in it only later is not that sound: a reply of its own, whatever its words.
+    else if (event.type === 'speech-start' && step.state.heard && !current.heard && overAnswerRef.current.take === step.state.take && performance.now() - overAnswerRef.current.at > OVER_ANSWER_MS) overAnswerRef.current = { take: 0, at: 0, between: false };
     // The person cut the reading short: where it stopped stays on screen (read here, before the effects stop the voice).
     // Not for the quick acknowledgement, which is no part of the answer, nor when nothing of the piece was said yet.
     const cutShort = event.type === 'barge-in' || event.type === 'tap' || event.type === 'stop-word' || event.type === 'run-stopped';
+    // The stop word cut the reading, or let go of an answer its own sound held: the word was the person's say.
+    if (event.type === 'stop-word' && (current.phase === 'speaking' || current.hold)) { stoppedTakeRef.current = -1; stopCutAtRef.current = performance.now(); }
     if (current.phase === 'speaking' && step.state.phase !== 'speaking') {
-      stoppedTakeRef.current = step.state.take;
+      if (event.type !== 'stop-word') stoppedTakeRef.current = step.state.take;
       const stopped = cutShort && !current.acking ? whereReadingStopped() : null;
       stoppedShownRef.current = stopped !== null;
       setStoppedReading(stopped);
@@ -348,7 +378,7 @@ export function useVoiceConversation(
     // The answer is over (not cut, not held for a sound): the next one begins with nothing of it read. A message sent and a replay do too.
     if (step.state.phase !== current.phase && step.state.phase === 'listening' && !step.state.hold && !cutShort) lastReadRef.current = null;
     // They speak again, after what they said when they cut it short: the line has done its work.
-    if (event.type === 'speech-start' && step.state.heard && step.state.take !== stoppedTakeRef.current) setStoppedReading(null);
+    if (event.type === 'speech-start' && step.state.heard && step.state.take !== stoppedTakeRef.current && performance.now() - stopCutAtRef.current > STOP_WORD_TAIL_MS) setStoppedReading(null);
     // The local voice's model leaves memory after ten quiet minutes: it wakes while they talk, for the first words back.
     // The engine that hears them leaves the same way, so it wakes too, before the first draft would load it.
     if (step.state.heard && !current.heard) { void warmUpVoice().catch(() => {}); warmupStt(); }
@@ -381,6 +411,8 @@ export function useVoiceConversation(
     if (event.type === 'tap' && current.phase === 'waiting' && current.streamed && step.state.listenFirst) reportCut();
     // The same for a stop word said while the voice waits for the rest of an answer it read part of.
     if (event.type === 'stop-word' && current.phase === 'waiting' && !!current.turn && !!current.streamed) reportCut();
+    // The same word, heard by a take that opened there (`onlyAsksToStop`) instead of by the listener beside the mic.
+    if (event.type === 'transcribed' && event.stop && step.state.take !== current.take && overAnswerRef.current.take === current.take && overAnswerRef.current.between) reportCut();
     // A tap can end a take in the middle of a word: that take is heard whole.
     if (event.type === 'tap') ahead().drop();
     for (const effect of step.effects) runEffect(effect, mayHold);
@@ -503,6 +535,15 @@ export function useVoiceConversation(
   };
 
   const takeHoldsSound = () => takeSoundRef.current.sound || activityRef.current.sound;
+
+  /**
+   * With the experiment `voice_stop_word`: the words of a take that a sound over the answer opened, when they
+   * are nothing but a phrase that asks to stop (stop-word.ts), were the stop itself. The listener beside the
+   * mic may have read the same word already, or reads it after the take was heard, or the mic has none (one
+   * that hears the speaker): either way they are no message to the session. The machine cuts an answer the
+   * take still holds, sends nothing and listens again (`transcribed` with `stop`).
+   */
+  const onlyAsksToStop = async (take: number, text: string): Promise<boolean> => overAnswerRef.current.take === take && !!text.trim() && !!(await stopPhrase())?.(text);
 
   /**
    * What the running recording holds so far is kept in the browser, for a page that goes away in the middle
@@ -664,6 +705,25 @@ export function useVoiceConversation(
             }
             if (!clip || !kept) { dispatch({ type: 'transcribed', take, text: '' }); return; }
             const mine = kept;
+            // The words of this take, to the machine: a message, unless they were the stop itself.
+            const heardAs = async (text: string, ahead: boolean) => {
+              const stop = await onlyAsksToStop(take, text);
+              if (genRef.current !== gen) { closed(stop ? null : text); return; }
+              if (stop) {
+                log.info('voice', 'the words of a take over the answer only ask to stop: the answer is cut, nothing is sent', { sessionId: sessionRef.current, chars: text.length });
+                // (Its words go along: after a tap that meant to pause they wait in the composer, as any words do.)
+                dispatch({ type: 'transcribed', take, text, stop: true });
+                return;
+              }
+              if (!text.trim()) noWords(mine);
+              // The next thing they said after the stop word is on its way: the line of where the reading stopped has done its work.
+              else if (stoppedTakeRef.current === -1) setStoppedReading(null);
+              // Heard ahead, its words go out now and its recording is kept after: once the send is taken, a page that goes
+              // away before the recording is kept must not say they were not sent (the `send` effect marks it).
+              sentAheadRef.current = ahead && text.trim() ? mine : null;
+              dispatch({ type: 'transcribed', take, text });
+              sentAheadRef.current = null;
+            };
             const hearWhole = () => unheardTakes.hear(mine);
             const keepHeard = (heard: Heard) => unheardTakes.during(mine, () => keepTake(clip, heard)).catch((err) => log.warn('voice', 'the recording of a take was not kept', { sessionId: sessionRef.current, error: err instanceof Error ? err.message : String(err) }));
             const early = claimed ? await unheardTakes.keepBack(mine, claimed) : null;
@@ -674,21 +734,16 @@ export function useVoiceConversation(
             }
             if (early) {
               if (roundRef.current) roundRef.current.marks.aheadEngineMs = early.ms;
-              if (!early.text.trim()) noWords(mine);
-              // Its words go out now, and its recording is kept after: once the send is taken, a page that goes away
-              // before the recording is kept must not say they were not sent (the `send` effect marks it).
-              sentAheadRef.current = early.text.trim() ? mine : null;
-              dispatch({ type: 'transcribed', take, text: early.text });
-              sentAheadRef.current = null;
+              const told = heardAs(early.text, true);
               // Kept like any take: the pass that heard it keeps nothing.
               void keepHeard(early);
+              await told;
               return;
             }
             const result = await hearWhole();
             if (genRef.current !== gen) { closed(result.text); return; }
             mine.recordingId ??= result.recordingId;
-            if (!(result.text ?? '').trim()) noWords(mine);
-            dispatch({ type: 'transcribed', take, text: result.text ?? '' });
+            await heardAs(result.text ?? '', false);
           } catch (err) {
             if (genRef.current !== gen) { closed(null, kept ? MAY_HOLD_WORDS_NOTE : null); return; }
             unheardRef.current = kept;
@@ -711,7 +766,12 @@ export function useVoiceConversation(
           if (words || note) showAside(kept, words ? { note: notSentNote(words), words } : { note: note!, words: null }, null);
         };
         void unheardTakes.hear(kept).then(
-          (result) => { if (genRef.current === gen) dispatch({ type: 'transcribed', take: effect.take, text: result.text ?? '' }); else closed(result.text ?? null, null); },
+          async (result) => {
+            const text = result.text ?? '';
+            const stop = await onlyAsksToStop(effect.take, text);
+            if (genRef.current === gen) dispatch({ type: 'transcribed', take: effect.take, text, ...(stop ? { stop } : {}) });
+            else closed(stop ? null : text, null);
+          },
           (err) => { if (genRef.current === gen) dispatch({ type: 'transcribe-failed', take: effect.take, error: notHeard(err, kept), kept: true }); else closed(null, MAY_HOLD_WORDS_NOTE); },
         );
         return;
@@ -863,6 +923,7 @@ export function useVoiceConversation(
     boxGenRef.current = toKeyboard ? genRef.current : 0;
     genRef.current++;
     bySoundRef.current = 0;
+    overAnswerRef.current = { take: 0, at: 0, between: false };
     setStoppedReading(null);
     lastReadRef.current = null;
     live().clear();
@@ -1117,6 +1178,7 @@ export function useVoiceConversation(
             leaveTake(mic, takeHoldsSound() || bySoundRef.current === s.take);
             // The same take number goes on with a new recording: the sound that opened the old one is not in it.
             if (bySoundRef.current === s.take) bySoundRef.current = 0;
+            if (overAnswerRef.current.take === s.take) overAnswerRef.current = { take: 0, at: 0, between: false };
             takeSoundRef.current.begin();
             soFarRef.current = noneSoFar();
             mic.startTake();
