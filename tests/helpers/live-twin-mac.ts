@@ -143,11 +143,12 @@ function serverEnv(s: LiveServer, extra: Record<string, string>): NodeJS.Process
   })
 }
 
-async function bootServer(s: LiveServer, script: string, env: NodeJS.ProcessEnv, ownDaemon: boolean, onLine?: (line: string) => void): Promise<void> {
-  await bootLiveServer(world.procs!, s, { base: world.base, repo: REPO_ROOT, file: path.join(world.base, `${s.name}-boot.mts`), script, env, ownDaemon, onLine })
+async function bootServer(s: LiveServer, script: string, env: NodeJS.ProcessEnv, ownDaemon: boolean, onLine?: (line: string) => void, repo = REPO_ROOT): Promise<void> {
+  await bootLiveServer(world.procs!, s, { base: world.base, repo, file: path.join(world.base, `${s.name}-boot.mts`), script, env, ownDaemon, onLine })
 }
 
 async function startCompanion(): Promise<void> {
+  const repo = twinOpts.companionRepo ?? REPO_ROOT
   const { companion, tokens } = world
   await prepareServer(companion, world.base, 'companion')
   await fsp.mkdir(path.join(world.base, 'hub'), { recursive: true })
@@ -163,13 +164,13 @@ async function startCompanion(): Promise<void> {
   await bootServer(companion, `
 ${BOOT_HEAD}
 ${twinOpts.recordCompanionOutward ? outwardRecorder(companionOutwardLog()) : ''}
-const c = await import(${JSON.stringify(path.join(REPO_ROOT, 'src/constants.ts'))})
+const c = await import(${JSON.stringify(path.join(repo, 'src/constants.ts'))})
 if (c.WALNUT_HOME !== ${JSON.stringify(companion.data)} || !c.CLOUD_MODE) { process.stderr.write('REFUSING: wrong home ' + c.WALNUT_HOME + '\\n'); process.exit(3) }
-const { startServer, stopServer, armGracefulSignalExit } = await import(${JSON.stringify(path.join(REPO_ROOT, 'src/web/server.ts'))})
+const { startServer, stopServer, armGracefulSignalExit } = await import(${JSON.stringify(path.join(repo, 'src/web/server.ts'))})
 const server = await startServer({ port: 0, dev: true, bindAddress: '127.0.0.1' })
 const addr = server.address()
 process.stdout.write('WALNUT_PORT=' + (typeof addr === 'object' && addr ? addr.port : addr) + '\\n')
-${BOOT_TAIL}`, serverEnv(companion, { WALNUT_CLOUD_MODE: '1', WALNUT_GIT_HUB_DIR: path.join(world.base, 'hub'), WALNUT_LEADER_TICK_MS: '300', ...twinOpts.companionEnv }), false)
+${BOOT_TAIL}`, serverEnv(companion, { WALNUT_CLOUD_MODE: '1', WALNUT_GIT_HUB_DIR: path.join(world.base, 'hub'), WALNUT_LEADER_TICK_MS: '300', ...twinOpts.companionEnv }), false, undefined, repo)
 }
 
 /**
@@ -268,6 +269,7 @@ async function preparePrimary(): Promise<void> {
     ...(world.leaderSwitch ? leaderSwitchConfig(world.leaderSwitch) : []),
     ...(twinOpts.macConfig ?? []), '',
   ].join('\n'))
+  await twinOpts.prepareMac?.(primary.data)
 }
 
 let firstBootSnippet = ''
@@ -282,6 +284,10 @@ export interface TwinOptions {
   macConfig?: string[]; macEnv?: Record<string, string>; companionEnv?: Record<string, string>; leaderSwitch?: boolean; recordCompanionOutward?: boolean
   /** Lines added to the companion's own config.yaml (its settings are its own file, never a copy of the Mac's). */
   companionConfig?: string[]
+  /** Files put in the Mac's data dir before its first boot (a plugin, say). */
+  prepareMac?: (dataDir: string) => Promise<void>
+  /** Another checkout the companion runs from: the build production's companion is on, beside this tree's Mac and host. */
+  companionRepo?: string
   /** S runs the step CLI (live-step-session.ts): the test has it run real commands, as its agent's Bash tool would. */
   stepCli?: boolean
   /** More sessions on the dev box, each started by the Walnut at `home` (the Mac's with none; another Walnut's else). */
