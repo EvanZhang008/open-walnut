@@ -189,11 +189,11 @@ describe('a held reply\'s decision', () => {
   // asks_once_across_org (src/core/ask-repeat.ts refuseAnsweredOnCard): the early try of a held line tells nobody, so it is not the one refusal.
   it('a decision he answered on another card is refused at the turn\'s end, not used up by the early try; in the next turn it goes through', async () => {
     await setTag(true, { asks_once_across_org: true })
-    const PATH = 'Which morning do we lay the bulb path?'
+    const BULBS = 'Which morning do we lay the bulb path?'
     const lays = async (id: string, more = '') => {
       await say('When do we lay it?', id)
       const rows = await cliTakesAndAnswers()
-      const reply = `${WORDS}\n\n${line(id, PATH)}${more}`
+      const reply = `${WORDS}\n\n${line(id, BULBS)}${more}`
       await streamMessage(reply)
       return { rows, reply, stop: await stopHook(reply) }
     }
