@@ -14,8 +14,8 @@ vi.mock('../../src/providers/daemon-connection.js', async (importOriginal) => ({
 }))
 
 import { SID, harness, probeSetup, probeTeardown } from '../helpers/runner-probe-harness.js'
-import { bus, EventNames } from '../../src/core/event-bus.js'
 import { interruptSession } from '../../src/core/sessions/session-lifecycle.js'
+import { keepPersonStop } from '../../src/core/sessions/host-lifecycle.js'
 import { personStopNow } from '../../src/core/sessions/person-stop.js'
 import { updateSessionRecord } from '../../src/core/session-tracker.js'
 
@@ -35,8 +35,15 @@ describe('a Stop while the host is out of reach', () => {
   it('is refused in words a person reads, and still keeps Walnut from starting anything new there', async () => {
     await runningOn('devbox')
     link.down = true
-    await expect(interruptSession(SID, 'web-ui', 'person')).rejects.toMatchObject({ statusCode: 503, message: expect.stringContaining('devbox') })
+    await expect(interruptSession(SID, 'web-ui', 'person')).rejects.toMatchObject({ statusCode: 503, message: expect.stringMatching(/devbox.*Nothing new will start/) })
     await vi.waitFor(async () => expect(await personStopNow(SID)).toMatchObject({ by: 'person' }))
+  })
+
+  it('promises an agent nothing it does not keep: only a person\'s Stop holds the session', async () => {
+    await runningOn('devbox')
+    link.down = true
+    await expect(interruptSession(SID, 'api', 'agent')).rejects.toMatchObject({ message: expect.not.stringContaining('Nothing new') })
+    expect(await personStopNow(SID)).toBeNull()
   })
 
   it('is answered as before with the host linked, on this machine, and where no turn runs', async () => {
@@ -52,7 +59,7 @@ describe('a Stop while the host is out of reach', () => {
 
 it('a stop carried to a session is kept there without stopping its turn', async () => {
   const h = await runningOn(undefined)
-  bus.emit(EventNames.SESSION_INTERRUPT, { sessionId: SID, stoppedBy: 'person', onlyMarks: true }, ['session-runner'], { source: 'engine-switch' })
-  await vi.waitFor(async () => expect(await personStopNow(SID)).toMatchObject({ by: 'person' }))
+  await keepPersonStop(SID, 'person', 'turn')
+  expect(await personStopNow(SID)).toMatchObject({ by: 'person', how: 'turn' })
   expect(h.session.interrupt).not.toHaveBeenCalled()
 })

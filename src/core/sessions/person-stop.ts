@@ -100,8 +100,8 @@ export function spokenStop(sessionId: string): string | undefined { return ended
 export async function carryPersonStop(from: SessionRecord, to: string): Promise<void> {
   const stop = heldByPersonStop(from);
   if (!stop) return;
-  // A session its host judges: the host writes it.
-  if ((await import('./judge-of.js')).judgeOf(to) === 'host') await (await import('./host-judged-controls.js')).interruptOnHost(to, 'engine-switch', stop.by, { onlyMarks: true });
+  // A session its host judges: the host writes it (one on an older Walnut refuses, and nothing else happens there).
+  if ((await import('./judge-of.js')).judgeOf(to) === 'host') await (await import('./host-judged-controls.js')).onJudgingHost(to, 'keepPersonStop', [stop.by, stop.how]);
   else await markPersonStop(to, stop.by, stop.how);
 }
 

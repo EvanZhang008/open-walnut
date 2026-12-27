@@ -41,7 +41,7 @@ import { getRegisteredSessionManager } from '../../src/providers/session-manager
 
 const HOST_SID = '50000000-0000-4000-8000-0000000000c1'
 
-function fakeSide(o: { refuse?: boolean; lost?: boolean; notSent?: boolean; notOwn?: boolean; answerSid?: string; /** An interrupt's answer waits for this. */ answerLater?: Promise<void> } = {}) {
+function fakeSide(o: { refuse?: boolean; lost?: boolean; notSent?: boolean; notOwn?: boolean; cut?: boolean; answerSid?: string; /** An interrupt's answer waits for this. */ answerLater?: Promise<void> } = {}) {
   const sent: Array<{ op: string; host: string; body: Record<string, unknown> }> = []
   const calls: Array<{ host: string } & HostCallBody> = []
   const resyncs: Array<{ host: string; sids: readonly string[] }> = []
@@ -60,6 +60,7 @@ function fakeSide(o: { refuse?: boolean; lost?: boolean; notSent?: boolean; notO
       sent.push({ op: 'interrupt', host, body })
       if (o.notSent) throw new HostRequestNotSent(host, new Error('the host devbox is not connected'))
       if (o.answerLater) await o.answerLater
+      if (o.cut) throw new Error('socket hang up')
       return o.notOwn ? { ok: false, error: 'not_own_session' } : { ok: true }
     },
     callHost: async (host: string, body: HostCallBody) => { calls.push({ host, ...body }); return body.member === 'isBackgroundWorkActive' ? true : body.member === 'markExpectedTeardown' ? { undoId: 'u-1' } : null },
@@ -130,20 +131,24 @@ describe('a host-judged session', () => {
     expect(took.sent.map((s) => [s.op, s.body])).toEqual([['interrupt', { sessionId: HOST_SID, stoppedBy: 'person', busSource: 'web-ui' }]])
     expect(heard).toEqual([{ sessionId: HOST_SID, stoppedBy: 'person' }])
     fakeSide({ notSent: true })
-    await expect(interruptSession(HOST_SID, 'mobile', 'person')).rejects.toMatchObject({ statusCode: 503, message: expect.stringContaining('was not stopped') })
+    await expect(interruptSession(HOST_SID, 'mobile', 'person')).rejects.toMatchObject({ statusCode: 503, extra: { code: 'host_reconnecting', host: 'devbox' }, message: expect.stringContaining('was not stopped') })
+    // The link cut under the request: the host may have it, and the socket's own words stay in the log.
+    fakeSide({ cut: true })
+    await expect(interruptSession(HOST_SID, 'web-ui', 'person')).rejects.toMatchObject({ statusCode: 503, message: expect.stringMatching(/^devbox, .*may still be running/) })
     let answer!: () => void
     fakeSide({ answerLater: new Promise<void>((resolve) => { answer = resolve }) })
-    await expect(interruptOnHost(HOST_SID, 'web-ui', 'person', { waitMs: 50 })).rejects.toMatchObject({ statusCode: 504, message: expect.stringContaining('may still be running') })
+    await expect(interruptOnHost(HOST_SID, 'web-ui', 'person', 50)).rejects.toMatchObject({ statusCode: 503, message: expect.stringContaining('may still be running') })
     answer()
   })
 
   it('a stopped task Walnut moves into it takes its stop along: the host keeps it and stops no turn', async () => {
     harness()
     await hostRow()
-    const { sent } = fakeSide()
+    const { sent, calls } = fakeSide()
     const stop = { id: 's1', at: new Date().toISOString(), by: 'person' as const, how: 'turn' as const }
     await carryPersonStop({ claudeSessionId: 'old-session', personStop: stop } as never, HOST_SID)
-    expect(sent.map((s) => [s.op, s.body])).toEqual([['interrupt', { sessionId: HOST_SID, stoppedBy: 'person', busSource: 'engine-switch', onlyMarks: true }]])
+    expect(calls).toEqual([expect.objectContaining({ host: 'devbox', sid: HOST_SID, target: 'lifecycle', member: 'keepPersonStop', args: ['person', 'turn'] })])
+    expect(sent).toEqual([])
   })
 
   it('a send takes the lines queued here for it to its host\'s queue; a refused one puts them back', async () => {

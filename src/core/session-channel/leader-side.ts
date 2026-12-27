@@ -559,7 +559,8 @@ export function createLeaderSide(deps: LeaderSideDeps) {
       return request(hostKey, 'send', payload, deps.callTimeoutMs ?? 60_000)
     },
     async interruptOnHost(hostKey: string, payload: unknown): Promise<HostCallAnswer> {
-      return request(hostKey, 'interrupt', payload, deps.callTimeoutMs ?? 60_000)
+      // Under the wait of whoever pressed Stop (host-judged-controls.ts): the next press is not held behind this one.
+      return request(hostKey, 'interrupt', payload, deps.callTimeoutMs ?? 12_000)
     },
     /** A delete this leader just made of `hostKey`'s sessions: sent now when the host is linked, else at its next link. */
     async dropOnHost(hostKey: string): Promise<void> {

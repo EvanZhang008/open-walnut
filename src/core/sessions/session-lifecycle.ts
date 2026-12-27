@@ -1017,15 +1017,15 @@ export interface InterruptResult {
   wasRunning: boolean;
 }
 
-/** This server runs the session on a host it cannot reach now: the Stop is kept (person-stop.ts), its turn runs on. */
-async function refuseStopOutOfReach(record: SessionRecord): Promise<void> {
-  const [{ execHostOf }, { hostLinkDown }, { hostAwayStop }] = await Promise.all([
+/** This server runs the session on a host it cannot reach now: its turn runs on. A person's Stop is kept all the same (person-stop.ts). */
+async function refuseStopOutOfReach(record: SessionRecord, stays: boolean): Promise<void> {
+  const [{ execHostOf }, { hostLinkDown }, { hostAwayStop, stopNotDone }] = await Promise.all([
     import('./session-row-owner.js'), import('../../providers/daemon-connection.js'), import('./host-judged-controls.js'),
   ]);
   const host = execHostOf(record);
   if (!host || !hostLinkDown(host)) return;
   log.session.warn('session interrupt: its host is out of reach; the turn runs on', { sessionId: record.claudeSessionId, host });
-  throw new SessionControlError(hostAwayStop(host, 'Nothing new will start in it. Press Stop again when the host is back.'), 503, { code: 'host_unreachable' });
+  throw await stopNotDone(host, hostAwayStop(host, stays ? 'Nothing new will start in it. ' : ''));
 }
 
 /**
@@ -1049,7 +1049,7 @@ export async function interruptSession(sessionId: string, source: string, stoppe
   const onHost = judgeOf(sessionId) === 'host';
   bus.emit(EventNames.SESSION_INTERRUPT, { sessionId, stoppedBy }, onHost ? [] : ['session-runner'], { source });
   if (onHost) await (await import('./host-judged-controls.js')).interruptOnHost(sessionId, source, stoppedBy);
-  else if (record.process_status === 'running') await refuseStopOutOfReach(record);
+  else if (record.process_status === 'running') await refuseStopOutOfReach(record, keepsStopped(stoppedBy));
   return { status: 'interrupted', sessionId, wasRunning: record.process_status === 'running' };
 }
 

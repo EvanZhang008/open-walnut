@@ -40,7 +40,7 @@ describe.skipIf(!RUN)('Stop while the session\'s host is away', () => {
       const at = Date.now()
       const away = await h.c.mac('POST', `/api/v1/sessions/${sid}/interrupt`, {})
       process.stdout.write(`stop-host-away: with the link cut, ${Date.now() - at} ms: ${away.status} ${JSON.stringify(away.json)}\n`)
-      expect([503, 504]).toContain(away.status)
+      expect(away.status).toBe(503)
       expect(JSON.stringify(away.json)).toMatch(/was not stopped|may still be running/)
       expect((await hostRow(sid))?.process_status).toBe('running')
     } finally { h.c.mendLink() }
