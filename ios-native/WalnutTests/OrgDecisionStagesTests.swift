@@ -93,7 +93,8 @@ final class OrgDecisionStagesTests: XCTestCase {
     /// The same row as the server keeps one the agent took back: its reason, never his answer.
     func testAQuestionTakenBackSaysWhy() throws {
         var t = try row("2a", "other", "after-his-pick")
-        t.opener?.replies = OrgThreadReplies((t.opener?.replies?.list ?? []).map { r in
+        let stood = t.opener?.replies?.list ?? []
+        t.opener?.replies = OrgThreadReplies(stood.map { r in
             guard r.voidWhy != nil else { return r }
             var r = r
             r.acted = .init(at: r.at, how: "legacy")
