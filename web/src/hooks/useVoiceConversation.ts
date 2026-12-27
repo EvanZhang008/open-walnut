@@ -92,7 +92,7 @@ const NO_VOICE_NOTE = 'This device has no voice of its own for this language. Th
 const MAY_HOLD_WORDS_NOTE = 'This may have your words, not sent. Recording saved.';
 /** Speech was heard and the engine found no words in it. */
 const NO_WORDS_NOTE = 'No words found in what you said. Recording saved.';
-const notSentNote = (words: string): string => `Not sent: "${words}"`;
+const notSentNote = (words: string): string => `Heard, not sent: "${words}"`;
 /**
  * A take being said is kept in the browser as far as it got this often at most, and less often as it grows (each
  * time holds all of it), though never less often than SO_FAR_AT_LEAST_MS. One nobody was heard talking in yet,

@@ -148,7 +148,7 @@ export function VoiceNotice({ voice }: { voice: VoiceConversation }) {
         <div key={aside.id} className="composer-prompt-warning voice-notice" role="status" data-testid="voice-aside">
           <span>{aside.note}</span>
           {aside.words
-            ? <button type="button" className="btn btn-sm" onClick={() => voice.asideKeep(aside.id)}>Put in the box</button>
+            ? <button type="button" className="btn btn-sm" onClick={() => voice.asideKeep(aside.id)}>Add to draft</button>
             : <button type="button" className="btn btn-sm" onClick={() => voice.asideRetry(aside.id)}>Try again</button>}
           <button type="button" className="btn btn-sm" onClick={() => voice.asideDismiss(aside.id)}>Dismiss</button>
         </div>

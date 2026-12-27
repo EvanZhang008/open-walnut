@@ -527,7 +527,7 @@ export function registerVoiceConversationScenarios(): void {
     await expect(page.getByTestId('voice-bar')).toHaveAttribute('data-phase', 'listening', { timeout: 5_000 })
     // The answer is read on. The take was heard aside: its word waits over the box, nothing sent, no cut told.
     await expect(page.getByTestId('voice-bar')).toHaveAttribute('data-phase', 'speaking', { timeout: 6_000 })
-    await expect(page.getByTestId('voice-aside')).toContainText('Not sent: "Stop."', { timeout: 20_000 })
+    await expect(page.getByTestId('voice-aside')).toContainText('Heard, not sent: "Stop."', { timeout: 20_000 })
     expect(aside).toHaveLength(1)
     expect(said.asked).toEqual([])
     expect(captured.cuts).toEqual([])
