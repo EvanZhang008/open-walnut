@@ -48,7 +48,15 @@ import { noteDroppedRecords } from './dropped-records.js'
 import type { SessionRecord } from '../types.js'
 import type { BusEvent, SubscribeOptions, SubscriberHandler } from '../event-bus.js'
 import { startLoopBudget } from './start-budget.js'
+import { shareToldTexts } from '../told-texts.js'
 import type { SaidRows } from './said-rows.js'
+
+/** A row as it is now, kept to diff the next write against: its long told texts are the shared ones. */
+function copyOf(row: SessionRecord): SessionRecord {
+  const copy = JSON.parse(JSON.stringify(row)) as SessionRecord
+  shareToldTexts(copy as unknown as Record<string, unknown>)
+  return copy
+}
 
 export const HOST_EMITTER_SUBSCRIBER = 'host-session-channel'
 const CHANNEL_SOURCE = 'host-channel'
@@ -283,7 +291,7 @@ export function createHostEmitter(o: HostEmitterOptions): HostEmitter {
    * The whole row again (a boot, the leader's ask): `resync`, which a leader applies whole and never
    * says as a start; an older leader reads it as a patch of every field (no `born`: no start either).
    */
-  function appendWhole(row: SessionRecord, copy = JSON.parse(JSON.stringify(row)) as SessionRecord): void {
+  function appendWhole(row: SessionRecord, copy = copyOf(row)): void {
     const sid = row.claudeSessionId
     if (append(sid, 'row', { resync: true, patch: copy })) keep(sid, copy, true)
     own.add(sid)
@@ -293,7 +301,7 @@ export function createHostEmitter(o: HostEmitterOptions): HostEmitter {
   function startRow(row: SessionRecord): void {
     const sid = row.claudeSessionId
     if (!o.said) return appendWhole(row)
-    const copy = JSON.parse(JSON.stringify(row)) as SessionRecord
+    const copy = copyOf(row)
     if (!o.said.has(copy, countOf(sid))) return appendWhole(row, copy)
     lastRows.set(sid, copy)
     own.add(sid)
@@ -410,7 +418,7 @@ export function createHostEmitter(o: HostEmitterOptions): HostEmitter {
     const from = expected.get(sid)
     if (from !== undefined && !lastRows.has(sid)) rename(from, sid)
     const before = lastRows.get(sid)
-    const copy = JSON.parse(JSON.stringify(row)) as SessionRecord
+    const copy = copyOf(row)
     // The row the leader has is the one the last kept record made: a record the log did not take
     // leaves it, so the next patch (diffed against it) still carries what this one missed.
     if (!before) {

@@ -42,6 +42,7 @@ import { LEAD_MIN_BYTES, paddedPayload, type StoredPayload } from './session-pay
 import { textSerial, varintBytes } from '../lib/sqlite-row-pad.js';
 import { noteStoreOpenFailure } from '../lib/store-open-failures.js';
 import { walLeftAtOpen } from './sqlite-wal-checkpoint.js';
+import { shareToldTexts } from './told-texts.js';
 
 /** SQLite file path. Sits next to the legacy sessions.json in WALNUT_HOME. */
 export const SESSION_DB_PATH = path.join(WALNUT_HOME, 'sessions.sqlite');
@@ -1663,7 +1664,7 @@ function payloadOf(row: Record<string, any>): Record<string, any> {
   try {
     const parsed = JSON.parse(row.payload);
     // A fresh object of its own (the callers build the record on it): no copy.
-    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) return parsed;
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) { shareToldTexts(parsed); return parsed; }
   } catch (err) {
     log.session.warn('rowToSession: payload JSON parse failed', { claudeSessionId: row.claude_session_id, err: String(err) });
   }
