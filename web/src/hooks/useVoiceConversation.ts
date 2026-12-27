@@ -221,6 +221,8 @@ export function useVoiceConversation(
   const [stoppedReading, setStoppedReading] = useState<Reading | null>(null);
   /** The take that opened when the reading was cut short: speech in a later one takes `stoppedReading` away. */
   const stoppedTakeRef = useRef(0);
+  /** The piece of the answer being read that was last seen with some of it said (since the reading began). */
+  const lastReadRef = useRef<string | null>(null);
 
   const stateRef = useRef<VoiceState | null>(null);
   /** The rest of this answer will not be read: what is still queued of it does not take the note away. */
@@ -327,10 +329,10 @@ export function useVoiceConversation(
     // Not for the quick acknowledgement, which is no part of the answer, nor when nothing of the piece was said yet.
     if (current.phase === 'speaking' && step.state.phase !== 'speaking') {
       const cutShort = event.type === 'barge-in' || event.type === 'tap' || event.type === 'stop-word' || event.type === 'run-stopped';
-      const at = cutShort && !current.acking ? speakerRef.current?.reading() ?? null : null;
       stoppedTakeRef.current = step.state.take;
-      setStoppedReading(at && at.at > 0 ? { text: at.text, at: at.at } : null);
+      setStoppedReading(cutShort && !current.acking ? whereReadingStopped() : null);
     }
+    if (current.phase !== 'speaking' && step.state.phase === 'speaking') lastReadRef.current = null;
     // They speak again, after what they said when they cut it short: the line has done its work.
     if (event.type === 'speech-start' && step.state.heard && step.state.take !== stoppedTakeRef.current) setStoppedReading(null);
     // The local voice's model leaves memory after ten quiet minutes: it wakes while they talk, for the first words back.
@@ -458,6 +460,19 @@ export function useVoiceConversation(
   };
 
   /**
+   * Where the answer's reading is now, for the line that stays when the person cuts it short. Between two
+   * pieces, or in the first word of one, it is the piece before, read to its end. Null when nothing of the
+   * answer was said yet (the quick acknowledgement is no part of it).
+   */
+  const whereReadingStopped = (): Reading | null => {
+    const ack = ackSaidRef.current?.text;
+    const now = speakerRef.current?.reading() ?? null;
+    if (now && now.at > 0 && now.text !== ack) return { text: now.text, at: now.at };
+    const last = lastReadRef.current;
+    return last && last !== ack ? { text: last, at: last.length } : null;
+  };
+
+  /**
    * Something in the open take was over the room, by either measure: take-sound.ts (8 dB over the room, which
    * finds a far softer voice in a quiet room) or the level near speech of voice-activity.ts (which finds a
    * voice in a room loud enough that 8 dB over it is more than that).
@@ -481,7 +496,7 @@ export function useVoiceConversation(
     setAsides((lines) => {
       const all = [...lines, { ...line, id: next }];
       while (all.length > ASIDES_MAX) {
-        const gone = all.find((l) => !l.words) ?? all[0]!;
+        const gone = all.slice(0, -1).find((l) => !l.words) ?? all[0]!;
         all.splice(all.indexOf(gone), 1);
         asideTakesRef.current.delete(gone.id);
       }
@@ -545,7 +560,8 @@ export function useVoiceConversation(
    */
   const leaveTake = (mic: VoiceMic | null, mayHoldWords: boolean, where: 'line' | 'box' | 'nowhere' = 'line', spoke = false) => {
     if (!mic) return;
-    if (!mayHoldWords || !mic.recording) {
+    // (A recorder the browser stopped by itself, the microphone gone, still hands over what it holds: not asked whether it runs.)
+    if (!mayHoldWords) {
       mic.discardTake();
       unheardTakes.endSoFar();
       return;
@@ -638,9 +654,12 @@ export function useVoiceConversation(
       case 'hear-again': {
         const kept = unheardRef.current;
         if (!kept) return;
+        const sessionId = sessionRef.current;
+        // (Closed back to the keyboard while it was heard again: its words go in the composer, as for any take.)
+        const closed = (text: string | null, note: string | null) => { if (boxGenRef.current === gen) afterClose(sessionId, text, note); };
         void unheardTakes.hear(kept).then(
-          (result) => { if (genRef.current === gen) dispatch({ type: 'transcribed', take: effect.take, text: result.text ?? '' }); },
-          (err) => { if (genRef.current === gen) dispatch({ type: 'transcribe-failed', take: effect.take, error: notHeard(err, kept), kept: true }); },
+          (result) => { if (genRef.current === gen) dispatch({ type: 'transcribed', take: effect.take, text: result.text ?? '' }); else closed(result.text ?? null, null); },
+          (err) => { if (genRef.current === gen) dispatch({ type: 'transcribe-failed', take: effect.take, error: notHeard(err, kept), kept: true }); else closed(null, MAY_HOLD_WORDS_NOTE); },
         );
         return;
       }
@@ -999,6 +1018,7 @@ export function useVoiceConversation(
       });
       // Something is read again (the answer goes on after a noise, a new one, the acknowledgement): the line is its own now.
       if (at) setStoppedReading((prev) => (prev ? null : prev));
+      if (at && at.at > 0 && at.text !== ackSaidRef.current?.text) lastReadRef.current = at.text;
       if (!mic || !s) return;
       const { rms, warning } = mic.sample();
       setMicWarning((prev) => (prev === warning ? prev : warning));
@@ -1022,7 +1042,8 @@ export function useVoiceConversation(
             soFarRef.current = { ms: part.ms, nextAt: now + Math.min(SO_FAR_AT_LEAST_MS, Math.max(every, part.ms * SO_FAR_GROWTH)) };
           }
         }
-        if (ev === 'speech-start') dispatch({ type: 'speech-start' });
+        // (Speech begins: what was said so far is kept at the next sample, not when a soft sound before it had set.)
+        if (ev === 'speech-start') { soFarRef.current.nextAt = 0; dispatch({ type: 'speech-start' }); }
         else if (ev === 'end-of-speech') dispatch({ type: 'end-of-speech' });
         else if (!s.heard && !activityRef.current.rising) {
           // Silence never pauses the conversation. A take they asked for and said nothing into gives way

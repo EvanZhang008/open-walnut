@@ -198,6 +198,28 @@ describe('a take still being said', () => {
   })
 })
 
+describe('a take that ended while it was kept so far', () => {
+  it('keeps what was said so far until the whole take is in the browser: a reload between the two loses nothing', async () => {
+    const at = browser()
+    const put = at.store.put
+    let letWholeIn = () => {}
+    const gate = new Promise<void>((done) => { letWholeIn = done })
+    const said = (k: Kept) => Buffer.from(k.audio, 'base64').toString()
+    at.store.put = async (k: string, v: Kept) => { if (said(v) === 'the whole take') await gate; await put(k, v) }
+    const { unheard, kept } = takes(at)
+    unheard.keepSoFar(clip('so far'))
+    await vi.waitFor(() => expect([...kept.values()].map(said)).toEqual(['so far']))
+    unheard.add(clip('the whole take'))
+    unheard.endSoFar()
+    // The whole take is still on its way to the storage: what was kept so far is the only copy there.
+    await new Promise((r) => setImmediate(r))
+    await new Promise((r) => setImmediate(r))
+    expect([...kept.values()].map(said)).toEqual(['so far'])
+    letWholeIn()
+    await vi.waitFor(() => expect([...kept.values()].map(said)).toEqual(['the whole take']))
+  })
+})
+
 describe('a take heard aside', () => {
   it('that held no words is let go: nothing of it stays in the browser, and nothing goes to the server', async () => {
     const { deps, unheard, kept } = takes()
