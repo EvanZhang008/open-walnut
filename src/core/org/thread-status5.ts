@@ -309,7 +309,11 @@ export function statusItemsOf(t: Status5Thread, { boxes: withBoxes = true }: { b
   const its = opener && v === requests[0] && !hisOpener(opener) ? postAsk(v.round, v.replies, opener.from) : null;
   // Each box of his, before the node's words in it: he waits for an answer there until one says more than "on it", or he is through with it (coveredIn).
   // Words that are the decision's stand in its box; a first post with nothing else to say has no box of its own.
-  const decides = (r: ThreadReply): boolean => r === stood || standsAlone(r, t) || (isOpenerCopy(r) && (item || (!!its && its === stood)));
+  // A first post filed beside the question of the same moment is in the question's own box while the thread itself asks it. Asked by the task's
+  // item, or kept open while the thread stands elsewhere, the question has a box of its own words alone, and the post stands by itself: a message
+  // he has read or not (2026-12-27: it said "Needs you" with no key, over the question's own choices).
+  const apart = !!its && v.replies.some((r) => r !== its && isOpenerCopy(r)) && (its === stood || standsAlone(its, t)) && !(its === stood && t.state === 'needs' && !(t as { heldAsk?: unknown }).heldAsk);
+  const decides = (r: ThreadReply): boolean => r === stood || standsAlone(r, t) || (isOpenerCopy(r) && !apart && (item || (!!its && its === stood)));
   const drawnAlone = v.messageIds.length > 0 || !v.replies.length || v.replies.some((r) => !decides(r));
   if (withBoxes && drawnAlone) boxes.forEach((b, i) => {
     const box: Served5 = v.messageIds.length ? waits(his[i]!, news) : { item: { author: 'him' }, boxes: [b], owed: false };
@@ -331,13 +335,13 @@ export function statusItemsOf(t: Status5Thread, { boxes: withBoxes = true }: { b
       // A snooze that ended puts nothing aside: the question then waits as one with none does, never news to read.
       const put = (t as { snoozed?: ReplySnooze & { ended?: unknown } }).snoozed;
       const aside = r === its && !stands && !r.acted && holdsItsAsk(t) && !put?.ended ? put : undefined;
-      const said: Served5 = { key, reply, ...(r === its && opener?.id && opener.id !== key ? { post: opener.id } : {}), item: { author: 'node', kind: r.kind, decision: decidesNow(r, t, stands), acted: (!stands && !aside) || !!r.acted, ...(snoozed ?? aside ? { snoozed: snoozed ?? aside } : {}) }, ...(stands ? { boxes: [DECISION_KEY] } : saidIn(r)), ...(stands ? {} : { ended: askEnd(r, t.messages as never) }) };
+      const said: Served5 = { key, reply, ...(r === its && !apart && opener?.id && opener.id !== key ? { post: opener.id } : {}), item: { author: 'node', kind: r.kind, decision: decidesNow(r, t, stands), acted: (!stands && !aside) || !!r.acted, ...(snoozed ?? aside ? { snoozed: snoozed ?? aside } : {}) }, ...(stands ? { boxes: [DECISION_KEY] } : saidIn(r)), ...(stands ? {} : { ended: askEnd(r, t.messages as never) }) };
       out.push(said);
       if (r === its) post = { asks: r, item: said };
       continue;
     }
     // Words the write that put the question filed beside it (stored before they were one): what the question says, they say.
-    if (copy && its && isOpenerCopy(r)) {
+    if (copy && its && isOpenerCopy(r) && !apart) {
       const stands = its === stood;
       const said: Served5 = { key, reply, item: { author: 'node', kind: its.kind, decision: decidesNow(its, t, stands), acted: !stands || !!its.acted }, boxes: [stands ? DECISION_KEY : OPENER_KEY], ...(stands ? {} : { ended: askEnd(its, t.messages as never) }) };
       out.push(said);

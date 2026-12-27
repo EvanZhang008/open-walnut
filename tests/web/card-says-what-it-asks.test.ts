@@ -193,8 +193,18 @@ describe('a decision that waits on him can be answered where it stands', () => {
     }
     expect(none).toEqual([])
   }, 60_000)
+
+  it('a letter that waits no more, whose card says news since: the news stays on the card, and the question has a field', async () => {
+    inInbox(false)
+    const { status5: _s, ...raw } = await hold(letterCard(), 'needs', true) as Raw
+    closeThreadsDb(); await fsp.rm(`${WALNUT_HOME}/org`, { recursive: true, force: true })
+    await put({ ...raw, reply: 'The boards came.', replyAt: at(10) }); await draw()
+    expect(words(host)).toContain('The boards came.')
+    expect(answers().some((e) => e.querySelector(FIELD))).toBe(true)
+  })
 })
 
+const { heldOn } = await import('../../src/core/org/held-ask-view.js')
 const { answerMark } = await import('../../src/core/org/answer-mark.js')
 const POST = 'The beds are dug and the soil is in.', OLD = 'The larch boards come on Monday.', NEW = 'The boards came; the bed stands.', HIS = 'Which day do the boards come?'
 const reply = (name: string, text: string, min: number, more: Raw = {}): Raw => ({ id: `rp-0000000000${name.toLowerCase()}`, name, kind: 'answer', from: 'answer', text, at: at(min), filedAt: at(min), ...more })
@@ -249,5 +259,50 @@ describe('words kept with no reply of their own say their status, as every other
     expect(drawn().filter((e) => !/Acknowledged|Needs you/.test(words(e))).map(words)).toEqual([])
     await press(OLD)
     expect(await served()).toMatchObject({ status5: { thread: 'done' } })
+  })
+})
+
+describe('the first post of a card, beside a question that has a box of its own, says its own reading', () => {
+  const ASKS = 'Larch or oak?'
+  const question = (more: Raw = {}): Raw => reply('A2', WHY, 300, { kind: 'ask', from: 'ask', ask: ASKS, askId: 'wood', options: ['Larch', 'Oak'], ...more })
+  const first = (more: Raw, asks: Raw): Raw => post({ id: 'rp-0000000000a1', replies: [reply('A1', POST, 300, { kind: 'update', from: 'opener', ...more }), asks] })
+  /** The two ways the question stands apart: kept open while the thread is elsewhere, and asked by the task's own item. */
+  const APART: Record<string, (more: Raw) => Raw> = {
+    'kept open': (more) => card({ reply: NEW, replyAt: at(100), opener: first(more, question({ undecided: true, keptOpen: at(110) })) }),
+    'asked by the task': (more) => heldOn(card({ reply: undefined, reportAsk: { id: 'wood', ask: ASKS, options: ['Larch', 'Oak'], at: at(300) }, opener: first(more, question()) }) as never, { id: 'wood', ask: ASKS, more: WHY, options: OPTS } as never, at(300)) as Raw,
+  }
+  const HOW = Object.keys(APART).flatMap((how) => (['list', 'by conversation'] as View[]).map((v) => [how, v] as const))
+
+  it.each(HOW)('%s, %s: not read, it has its own Acknowledge, which reads it and leaves the question; "Needs you" stands on the question', async (how, v) => {
+    view = v; await put(APART[how]!({})); await draw()
+    const its = (await served()).status5.messages
+    expect([its['rp-0000000000a1'], its['rp-0000000000a2']]).toEqual(['read', 'decide'])
+    expect(saysOf(POST)).toEqual(['unread'])
+    expect(answers().some((e) => /Larch.*Oak/.test(words(e)))).toBe(true)
+    await press(POST)
+    expect(saysOf(POST)).toEqual(['read'])
+    const after = (await served()).status5
+    expect([after.messages['rp-0000000000a1'], after.messages['rp-0000000000a2'], after.thread]).toEqual(['acknowledged', 'decide', 'decide'])
+  })
+
+  it.each(HOW)('%s, %s: read before, it asks for nothing', async (how, v) => {
+    view = v; await put(APART[how]!(READ)); await draw()
+    expect((await served()).status5.messages['rp-0000000000a1']).toBe('acknowledged')
+    expect(saysOf(POST).filter((s) => s !== 'read')).toEqual([])
+  })
+
+  it('counts on the key of the card, and his answer to the question reads it too', async () => {
+    await put(APART['kept open']!({})); await draw()
+    expect(words(host)).toContain('Acknowledge all')
+    const { status5: _s, ...raw } = structuredClone(await served()) as Raw
+    raw.opener.replies[1].acted = { at: at(1), how: 'choice', pick: { label: 'Oak' } }
+    expect(status5Of(raw as never, NOW).messages['rp-0000000000a1']).toBe('acknowledged')
+  })
+
+  it('drawn in the box of its question, as the thread itself asks it, it is that question', async () => {
+    await put(card({ state: 'needs', ask: ASKS, askId: 'wood', needsAt: at(300), options: OPTS, reply: WHY, replyAt: at(300), opener: first({}, question()) })); await draw()
+    expect((await served()).status5.messages['rp-0000000000a1']).toBe('decide')
+    expect(drawn().filter((e) => words(e).startsWith(POST))).toEqual([])
+    expect(words(host)).toContain(POST)
   })
 })
