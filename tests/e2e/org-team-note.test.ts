@@ -18,6 +18,7 @@
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
 import fs from 'node:fs/promises'
 import { createMockConstants } from '../helpers/mock-constants.js'
+import { recordTold } from '../helpers/session-told.js'
 
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-org-team-note'))
 
@@ -281,15 +282,14 @@ describe('what reaches the lead without a message from anyone', () => {
     await updateTask(bed, { phase: 'WAITING' }, { source: 'api' })
     const began = (await getTask(bed)).phase_changed_at
     let n = 0
+    const log = recordTold()
     const asks = async (waiting_on: string) => {
       const at = new Date(Date.now() + ++n * 1_000).toISOString()
       await updateTaskRaw(bed, { status_report: { state: 'waiting', waiting_kind: 'lead', waiting_on, now: 'The frame stands.', at } }, { emitEvent: true, source: 'status-report' })
       await until('the status is read from that report', async () => { const s = (await getTask(bed)).user_status; return s?.kind === 'lead' && s.at === at })
       expect((await getTask(bed)).phase_changed_at, 'the same wait').toBe(began)
       _resetTeamNoteClaimsForTesting()
-      const woke = await tellLead(leadId)
-      // Read as it is sent: the lead's session takes it off the queue soon after.
-      return woke ? (await getQueue(LEAD_SID)).filter((m) => m.message.includes(`"Fill the bed" (just now): ${waiting_on}`)).map((m) => m.id) : null
+      return await tellLead(leadId) ? (await log.rowsTo(LEAD_SID)).filter((m) => m.message.includes(`"Fill the bed" (just now): ${waiting_on}`)).map((m) => m.id) : null
     }
     const soil = await asks('Which soil goes in the bed?')
     expect(soil).toHaveLength(1)
@@ -298,6 +298,7 @@ describe('what reaches the lead without a message from anyone', () => {
     expect(gravel).toHaveLength(1)
     // Its own id: under the first one's it would be merged into that message.
     expect(gravel).not.toEqual(soil)
+    log.stop()
     for (const m of await getQueue(LEAD_SID)) await deleteMessage(LEAD_SID, m.id)
     await completeTask(bed)
     _setLeadWaitClocksForTesting()

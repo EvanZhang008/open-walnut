@@ -12,6 +12,7 @@ const READS_OVER_ANOTHER_METHOD: Record<string, string> = {
   mcp_read: 'POST carries the server and resource it reads; the route only reads it',
   op_card_record: 'display data only: a copy writes the same chat card again',
   task_start_check: 'POST carries the start it checks; nothing starts',
+  thread_get: 'POST /shown notes which of his own replies the session was shown whole, once: nothing he wrote or sees changes, and sent again it marks none',
   trigger_template_check: 'POST carries the template it checks; nothing is saved',
 }
 

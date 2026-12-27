@@ -153,7 +153,12 @@ describe('the list route and the one-thread route hand `went` to each wordless r
     expect(list).toBeLessThan(src.indexOf('const poppedRead = '))
     expect(src).toContain('const went = await wentP')
     expect(src).toContain("...(went.has(t.id) ? { went: went.get(t.id) } : {}),")
-    expect(src.indexOf('const wentP = wentRead(task.id, [thread])')).toBeLessThan(src.indexOf('await ownerSees(req, task.id, thread)'))
+    // The one-thread route the same: started before the first read it waits for, awaited after it.
+    const one = src.indexOf('const wentP = wentRead(task.id, [thread])'), next = src.indexOf('await layerFields(task.id, all, undefined, [thread.id])')
+    expect(one).toBeGreaterThan(-1)
+    expect(next).toBeGreaterThan(one)
+    expect(src.slice(one, next), 'nothing is waited for between').not.toContain('await ')
+    expect(src.indexOf('const went = (await wentP).get(thread.id)')).toBeGreaterThan(next)
     expect(src).toContain('const went = (await wentP).get(thread.id)')
   })
 })
