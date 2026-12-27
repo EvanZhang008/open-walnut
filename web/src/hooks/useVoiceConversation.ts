@@ -273,7 +273,9 @@ export function useVoiceConversation(
   const liveRef = useRef<LiveWords | null>(null);
   const ackRef = useRef<QuickAck | null>(null);
   /** The acknowledgement of this round: its words, and whether its sound began. */
-  const ackSaidRef = useRef<{ text: string; sounded: boolean; until: number } | null>(null);
+  const ackSaidRef = useRef<{ text: string; chunks: readonly string[]; sounded: boolean; until: number } | null>(null);
+  /** Whether a piece being read is the quick acknowledgement (or one sentence of it), which is no part of the answer. */
+  const isAck = (text: string) => { const ack = ackSaidRef.current; return !!ack && (ack.text === text || ack.chunks.includes(text)); };
   /** One round's clock, from the end of the person's words to the first sound of the answer (logged once per round). */
   const roundRef = useRef<{ at: number; marks: Record<string, number> } | null>(null);
   const mark = (name: string, extraMs = 0) => {
@@ -327,12 +329,13 @@ export function useVoiceConversation(
     if (event.type === 'barge-in' && step.state.take !== current.take) bySoundRef.current = step.state.take;
     // The person cut the reading short: where it stopped stays on screen (read here, before the effects stop the voice).
     // Not for the quick acknowledgement, which is no part of the answer, nor when nothing of the piece was said yet.
+    const cutShort = event.type === 'barge-in' || event.type === 'tap' || event.type === 'stop-word' || event.type === 'run-stopped';
     if (current.phase === 'speaking' && step.state.phase !== 'speaking') {
-      const cutShort = event.type === 'barge-in' || event.type === 'tap' || event.type === 'stop-word' || event.type === 'run-stopped';
       stoppedTakeRef.current = step.state.take;
       setStoppedReading(cutShort && !current.acking ? whereReadingStopped() : null);
     }
-    if (current.phase !== 'speaking' && step.state.phase === 'speaking') lastReadRef.current = null;
+    // The answer is over (not cut, not held for a sound): the next one begins with nothing of it read. A message sent and a replay do too.
+    if (step.state.phase !== current.phase && step.state.phase === 'listening' && !step.state.hold && !cutShort) lastReadRef.current = null;
     // They speak again, after what they said when they cut it short: the line has done its work.
     if (event.type === 'speech-start' && step.state.heard && step.state.take !== stoppedTakeRef.current) setStoppedReading(null);
     // The local voice's model leaves memory after ten quiet minutes: it wakes while they talk, for the first words back.
@@ -465,11 +468,10 @@ export function useVoiceConversation(
    * answer was said yet (the quick acknowledgement is no part of it).
    */
   const whereReadingStopped = (): Reading | null => {
-    const ack = ackSaidRef.current?.text;
     const now = speakerRef.current?.reading() ?? null;
-    if (now && now.at > 0 && now.text !== ack) return { text: now.text, at: now.at };
+    if (now && now.at > 0 && !isAck(now.text)) return { text: now.text, at: now.at };
     const last = lastReadRef.current;
-    return last && last !== ack ? { text: last, at: last.length } : null;
+    return last && !isAck(last) ? { text: last, at: last.length } : null;
   };
 
   /**
@@ -664,6 +666,7 @@ export function useVoiceConversation(
         return;
       }
       case 'send': {
+        lastReadRef.current = null;
         speakerRef.current?.forget();
         // The local voice leaves memory after ten quiet minutes: it loads while the answer is thought out.
         // Its status names the local voice once the server has checked it: a conversation opened before that asks for it from the next answer on.
@@ -808,6 +811,7 @@ export function useVoiceConversation(
     asideBusyRef.current.clear();
     setAsides([]);
     setStoppedReading(null);
+    lastReadRef.current = null;
     live().clear();
     aheadRef.current?.close();
     speakerRef.current?.stop();
@@ -880,7 +884,7 @@ export function useVoiceConversation(
         onCutOff: ({ text, begun }) => {
           if (genRef.current !== gen) return;
           // Only the acknowledgement stayed unsaid: no answer was cut.
-          if (stateRef.current?.acking || text === ackSaidRef.current?.text) { ackSaidRef.current = null; return; }
+          if (stateRef.current?.acking || isAck(text)) { ackSaidRef.current = null; return; }
           setEngineNote(begun ? CUT_OFF_NOTE : NOT_READ_NOTE);
           // The session is told where the person stopped hearing; an answer nobody began to read was not cut short.
           if (begun) reportCut();
@@ -920,7 +924,7 @@ export function useVoiceConversation(
       ackRef.current = makeAck(sessionRef, status?.ack === true, mark, (reply, until) => {
         if (genRef.current !== gen || stateRef.current?.phase !== 'waiting' || stateRef.current.streamed) return false;
         answer().aside(reply);
-        ackSaidRef.current = { text: reply.text, sounded: false, until };
+        ackSaidRef.current = { text: reply.text, chunks: reply.chunks, sounded: false, until };
         dispatch({ type: 'ack', spoken: reply.text });
         return true;
       }, playCue);
@@ -998,6 +1002,7 @@ export function useVoiceConversation(
     const last = answer().last();
     if (!last) return;
     speakerRef.current?.reopen(last.turn);
+    lastReadRef.current = null;
     dispatch({ type: 'replay', spoken: last.text });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [dispatch]);
@@ -1018,7 +1023,7 @@ export function useVoiceConversation(
       });
       // Something is read again (the answer goes on after a noise, a new one, the acknowledgement): the line is its own now.
       if (at) setStoppedReading((prev) => (prev ? null : prev));
-      if (at && at.at > 0 && at.text !== ackSaidRef.current?.text) lastReadRef.current = at.text;
+      if (at && at.at > 0 && !isAck(at.text)) lastReadRef.current = at.text;
       if (!mic || !s) return;
       const { rms, warning } = mic.sample();
       setMicWarning((prev) => (prev === warning ? prev : warning));
