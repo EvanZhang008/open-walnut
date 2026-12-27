@@ -192,7 +192,7 @@ describe.each([['the JSON files', false], ['the database', true]] as const)('the
     const x = about('stile', onDb), first = `Tell me when the ${x} can go in`, next = `Which wood is it then for the ${x}?`
     const rows = await starts(first)
     const id = await opensHisChat(first.slice(0, 30))
-    await ends(rows, `I look into it.\n\n<walnut-card thread="${id}" state="wip" latest="Looking into it"/>`)
+    await ends(rows, `I look into it.\n\n<walnut-card thread="${id}" state="wip" needs="nothing" latest="Looking into it"/>`)
     const more = await starts(next)
     await asks(id)
     expect(await waits(id)).toEqual([])
