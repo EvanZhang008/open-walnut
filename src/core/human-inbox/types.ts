@@ -13,7 +13,6 @@
 import type { InboxLetterItem } from '../../../packages/plugin-api/src/inbox-items.js';
 import type { LetterOrigin } from './letter-origin.js';
 import type { CredentialAsk } from './credential-ask.js';
-import type { AskReadMark } from '../org/ask-read-mark.js';
 import type { LetterRecord, LetterType, LetterSender, LetterAction, ThreadEntry } from './letter-types.js';
 export type {
   LetterRecord, LetterType, LetterBodyFormat, LetterSender, LetterArchiveReason, LetterSettled, LetterAnsweredBy,
@@ -90,8 +89,6 @@ export interface NewLetter {
   same_ask_reason?: string;
   /** Stamped by the route from the caller's sid, not by the agent. */
   sender: LetterSender;
-  /** The door's read of its card (user-kind-letter.ts), stored as LetterRecord.askRead; a sender's own is dropped (withoutUserKind). */
-  askRead?: AskReadMark;
 }
 
 /** A rich thread reply from the origin agent. */

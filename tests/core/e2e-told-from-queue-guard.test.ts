@@ -2,7 +2,7 @@
  * An e2e test reads what a session was told from what its queue stored (tests/helpers/session-told.ts
  * recordTold), never from the queue as it is now.
  *
- * The bug (2026-12-21, tests/e2e/card-owed.test.ts:248): a `notes(sid)` helper read the card check's
+ * The bug (2026-12-21, an e2e test of a card check since removed): a `notes(sid)` helper read the card check's
  * notes out of getQueue and the test counted them at each step: told once, told again after a reword.
  * The file believed no CLI ran, but the note started the session's CLI stand-in
  * (tests/setup/claude-stand-in.ts), which took the first note and answered it, so its row left the

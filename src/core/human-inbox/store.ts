@@ -53,7 +53,6 @@ import { foldKeepOf, readFoldKeep, restoreFold, restoreFolds, writeFoldKeep, typ
 import { walnutLetterLanguage, type LetterLang } from './walnut-letters/languages.js';
 import { resolveCredentialAsk, findCredentialLetter, storedCredentialAskOf, credentialAskContext, credentialFoldAddsTurn, credentialAfterFold, credentialStopsChanged, credentialAskLeft, type CredentialKind, type RenewedSignIn, credentialScopes, type CredentialAsk } from './credential-ask.js';
 import { joinedLetterOf, type JoinedLetter } from './joined-letter.js';
-import { normalizeAskRead, type AskReadMark } from '../org/ask-read-mark.js';
 import { copyCallerCounter } from '../observability/memory-ledger.js';
 import {
   LETTER_INLINE_BODY_MAX_BYTES,
@@ -80,7 +79,7 @@ export class LetterError extends Error {
   constructor(
     message: string,
     readonly code: 'invalid' | 'not_found' | 'already_answered' | 'human_approval' | 'user_words' | 'task_snoozed' | 'user_kind'
-      | 'duplicate_letter' | 'duplicate_reply' | 'same_ask' | 'credential' | 'info_not_inbox' | 'not_on_card' | 'settled'
+      | 'duplicate_letter' | 'duplicate_reply' | 'same_ask' | 'credential' | 'info_not_inbox' | 'settled'
       // A test run or a browser under automation answering, replying to or settling a letter (letter-ops.ts refuseStandIn).
       | 'stand_in',
     readonly status: number,
@@ -957,7 +956,6 @@ export async function sendLetterOnce(
     ...(opKey ? { createdByOp: opKey } : {}),
     ...(opts.awayThread ? { awayThread: { ...opts.awayThread } } : {}),
     ...(credentialAsk ? { credentialAsk, credentialNamed: true as const } : {}),
-    ...(normalizeAskRead(input.askRead) ? { askRead: normalizeAskRead(input.askRead)! } : {}),
   };
   record.origin = letterOriginOf(record, !!kindOfLetter(record));
 
@@ -1420,17 +1418,6 @@ export async function writeItemReceipt(id: string, itemId: string, receipt: Inbo
     }
   }));
   bus.emit('human-inbox:item', { letterId: id, itemId, receipt }, ['web-ui'], { source: 'human-inbox' });
-}
-
-/**
- * A decision letter's card read (org/ask-read-mark.ts, org/card-owed.ts): Walnut's own, quietly
- * (no event, nothing he sees changes). A letter that is gone keeps nothing.
- */
-export async function markLetterAskRead(id: string, mark: AskReadMark): Promise<void> {
-  await withWriteLock(() => withStore((store) => {
-    const letter = store.letters.find((l) => l.id === id);
-    if (letter) letter.askRead = mark;
-  }));
 }
 
 /** The three flags that belong to the reader rather than to the work. */

@@ -24,10 +24,10 @@ const SHOTS = process.env.SAID_ONCE_SHOTS ?? 'test-results/decision-said-once'
 const ON = [
   'ask_threads', 'asks_once_across_org', 'asks_same_by_meaning', 'asks_standing_tell', 'letters_as_threads', 'reply_language_gate', 'reply_thread_line',
   'reply_turn_threads', 'task_threads', 'thread_id_links', 'threads', 'threads_ack_clear', 'threads_ack_every_card', 'threads_ack_stays',
-  'threads_answer_before_ask', 'threads_apart_own_card', 'threads_ask_is_needs', 'threads_benchmark', 'threads_box_input', 'threads_branch_keeps_parent',
-  'threads_card_boxes', 'threads_card_check', 'threads_card_full', 'threads_card_stream', 'threads_card_whole', 'threads_cards_tree',
+  'threads_answer_before_ask', 'threads_apart_own_card', 'threads_benchmark', 'threads_box_input', 'threads_branch_keeps_parent',
+  'threads_card_boxes', 'threads_card_check', 'threads_card_stream', 'threads_cards_tree',
   'threads_chat_cards', 'threads_choice_reads_box', 'threads_close_motion', 'threads_compact', 'threads_complete_task_closes',
-  'threads_conversation_status', 'threads_done_has_result', 'threads_feed_stable', 'threads_fold_by_state', 'threads_followup_joins',
+  'threads_conversation_status', 'threads_feed_stable', 'threads_fold_by_state', 'threads_followup_joins',
   'threads_hand_quoted', 'threads_holding_ack', 'threads_keys_below', 'threads_layers', 'threads_layers_auto', 'threads_leave_at_once',
   'threads_line_words_current', 'threads_modes', 'threads_node_closes_finished', 'threads_one_card', 'threads_one_matter_open', 'threads_organize',
   'threads_pop_up', 'threads_ref_cards', 'threads_request_readable', 'threads_request_response', 'threads_search', 'threads_sqlite', 'threads_sweep',

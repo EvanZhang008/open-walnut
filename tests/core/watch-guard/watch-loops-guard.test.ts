@@ -59,7 +59,7 @@ const ONE_SHOT: Record<string, readonly string[]> = {
   ],
   'a wait clock: watch-guard/sources.ts clock-late names one that passed and woke nobody': ['src/core/task-wait-until.ts'],
   'follows an event within seconds or minutes; what it says is also on the task, the letter or the alarm it is about': [
-    'src/core/approvals/tell-asker.ts', 'src/core/browser-control/sign-in-ring.ts', 'src/core/hosts/host-auth-alert.ts', 'src/core/hosts/local-network-alert.ts', 'src/core/org/card-owed.ts', 'src/core/org/thread-reply.ts',
+    'src/core/approvals/tell-asker.ts', 'src/core/browser-control/sign-in-ring.ts', 'src/core/hosts/host-auth-alert.ts', 'src/core/hosts/local-network-alert.ts', 'src/core/org/thread-reply.ts',
     'src/core/push/work-card.ts', 'src/core/task-news.ts', 'src/core/sessions/engine-switch.ts',
   ],
   'a pause or a time limit inside one call': [

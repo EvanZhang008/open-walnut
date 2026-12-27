@@ -8,7 +8,6 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { numbered } from '../../helpers/numbered-threads.js'
 import { emptyThreads, fileMessage, updateThread, type OrgThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
 import { DONE_DAY_MS, doneDayPassed, doneKind, drawDoneGroup } from '../../../src/core/org/thread-done-kind.js'
-import { rememberDoneRead, resetDoneReads } from '../../../src/core/org/done-has-result.js'
 import { drawnGroups, groupLabel, groupThreads, threadCounts, threadGroupOf, threadsForHim } from '../../../src/core/org/thread-groups.js'
 import { doneDayFile } from '../../../src/core/org/thread-settle.js'
 import { patchForLine } from '../../../src/core/sessions/status-threads.js'
@@ -29,7 +28,7 @@ function done(over: Partial<OrgThread> = {}): { file: ThreadsFile; t: OrgThread 
   return { file: { ...one.file, threads: [t] }, t }
 }
 
-afterEach(() => { drawDoneGroup(false); resetDoneReads() })
+afterEach(() => { drawDoneGroup(false) })
 
 describe('the finished kind', () => {
   it('is a done thread nothing came to since; his word or a newer summary makes it the ordinary kind', () => {
@@ -62,14 +61,6 @@ describe('the node says which kind it is, and its word stands', () => {
     for (const words of ['Sent for review as you picked: https://example.com/reviews/12', 'Twelve trays ordered; the receipt is at /tmp/garden/receipt.pdf', 'Twelve trays ordered; the shop will check the size.']) {
       expect(line(t, words), words).toMatchObject({ line_done: true })
     }
-  })
-
-  it('a done line the Done check read as asking him is answered; any other verdict leaves the word of the node', () => {
-    const { t } = done({ doneAt: undefined })
-    rememberDoneRead(TASK, t.id, 'The hedge is booked: Tuesday or Friday?', 'asks')
-    expect(line(t, 'The hedge is booked: Tuesday or Friday?')).not.toHaveProperty('line_done')
-    rememberDoneRead(TASK, t.id, 'The hedge is booked for Tuesday morning.', 'result')
-    expect(line(t, 'The hedge is booked for Tuesday morning.')).toMatchObject({ line_done: true })
   })
 
   it('any other line on a done thread ends the mark, even one that writes nothing else; an unchanged done keeps its clock', () => {

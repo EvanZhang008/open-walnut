@@ -184,7 +184,7 @@ async function describeOne(taskId: string, id: string, o: DescribeOptions): Prom
   if (!t || why) return why ?? 'changed';
   const input = describeInput(t, newMarker(), await aboutOf(taskId, t));
   if (!input) return 'nothing';
-  // A card that waits on him keeps its title: other words there are read as another ask (ask-read-mark.ts).
+  // A card that waits on him keeps its title: other words there read as another ask.
   const wantsTitle = t.state !== 'needs' && titleIsHisWords(t);
   const system = [o.prompt?.trim() || DESCRIBE_PROMPT, ...(wantsTitle ? [TITLE_ASK] : []), answerForm(wantsTitle)].join('\n');
   // No cap: background work, which no caller's deadline cuts (fast-model-call.ts fitToCaller).

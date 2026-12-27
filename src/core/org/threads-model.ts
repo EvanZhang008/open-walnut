@@ -96,8 +96,6 @@ import { normalizeThreadLetter } from './letter-thread-model.js';
 import { normalizeThreadChoice } from './choice-thread-model.js';
 import { normalizeWordsOver, wordsOverMark } from './thread-words-over.js';
 import { carriedSummaryOf, leftReplyStands, mergeCarryOf, type CarriedSummary, type MergeCarry } from './thread-merge-carry.js';
-import { normalizeFullTold } from './card-full-told.js';
-import { normalizeAskRead } from './ask-read-mark.js';
 import { ackHoldsResult, lineMay, NO_LINE_REPLY } from './thread-known.js';
 import { reactionHomeClear } from './thread-agent-files.js';
 import { asksQuestion, inReplyTurn, isPlainReaction, mergedState, wordsKey, type ReplyTurn } from './thread-question.js';
@@ -247,7 +245,7 @@ export function movedAway(t: Pick<OrgThread, 'closed' | 'movedTo'>): boolean {
   return !!t.closed && !!t.movedTo;
 }
 
-export type ThreadErrorCode = 'no_thread' | 'no_message' | 'bad_input' | 'thread_closed' | 'thread_merged' | 'thread_changed' | 'last_message' | 'same_thread' | 'not_reacted' | 'user_kind' | 'watched_by_user' | 'same_ask' | 'same_node' | 'returned_ask' | 'other_open_asks' | 'he_has_it' | 'not_on_card' | 'no_answer' | 'already_read' | 'undo_gone' | 'first_request' | 'nothing_to_read';
+export type ThreadErrorCode = 'no_thread' | 'no_message' | 'bad_input' | 'thread_closed' | 'thread_merged' | 'thread_changed' | 'last_message' | 'same_thread' | 'not_reacted' | 'user_kind' | 'watched_by_user' | 'same_ask' | 'same_node' | 'returned_ask' | 'other_open_asks' | 'he_has_it' | 'no_answer' | 'already_read' | 'undo_gone' | 'first_request' | 'nothing_to_read';
 
 export class ThreadError extends Error {
   /** A merge's refusal: its reason (thread-merge-way.ts MERGE_REFUSALS). */
@@ -586,8 +584,9 @@ function normalizeThread(t: unknown): OrgThread | null {
   if (next.heldUntil !== undefined && !(isStr(next.heldUntil) && Number.isFinite(Date.parse(next.heldUntil)))) delete next.heldUntil;
   if (next.branchRefused !== undefined) { const r = normalizeBranchRefused(next.branchRefused); if (r) next.branchRefused = r; else delete next.branchRefused; }
   if (next.layersRead !== undefined && !(isStr(next.layersRead) && Number.isFinite(Date.parse(next.layersRead)))) delete next.layersRead;
-  if (next.fullTold !== undefined) { const f = normalizeFullTold(next.fullTold); if (f) next.fullTold = f; else delete next.fullTold; }
-  if (next.askRead !== undefined) { const m = normalizeAskRead(next.askRead); if (m) next.askRead = m; else delete next.askRead; }
+  // The marks of the reads that graded a card (gone since 2026-12-27): off the thread with its next write.
+  delete (next as { fullTold?: unknown }).fullTold;
+  delete (next as { askRead?: unknown }).askRead;
   if (next.handQuoted !== undefined) { const q = normalizeHandQuoted(next.handQuoted); if (q.length) next.handQuoted = q; else delete next.handQuoted; }
   if (next.turnWrites !== undefined) { const w = normalizeTurnWrites(next.turnWrites); if (w) next.turnWrites = w; else delete next.turnWrites; }
   if (next.quoteKept !== undefined && !(next.quoteKept && typeof next.quoteKept === 'object' && isStr(next.quoteKept.owners) && isStr(next.quoteKept.at))) delete next.quoteKept;
@@ -2110,7 +2109,7 @@ export function mergeThreads(file: ThreadsFile, fromId: string, intoId: string, 
   // A keep either thread had goes with the kept one, the older when both (review 2026-12-04): a kept
   // thread merged into one that is not would follow again.
   const quoteKept = [into.quoteKept, from.quoteKept].filter((k): k is QuoteKept => !!k).sort((a, b) => a.at.localeCompare(b.at))[0];
-  // With the turn's line still to come, only that line says answered: words the Done check held ("handed to another task") are no answer to him.
+  // With the turn's line still to come, only that line says answered.
   const turn = mergedState(from, into, opts.lineToCome ? undefined : opts.replyTurn);
   // The turns that wrote `from` wrote this thread from now on: their replies list it (turn-wrote.ts).
   const turnWrites = mergedTurnWrites(into.turnWrites, from.turnWrites);

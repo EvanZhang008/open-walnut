@@ -27,7 +27,7 @@ import { answerBeforeAskNow } from './answer-before-ask-switch.js';
 import { queuedLines, queuedUnread } from './reply-queued.js';
 import { asksHim } from './ask-alike.js';
 import { slotsAmong } from '../../lib/card-merge-line.js';
-import { saidLinesNow } from './reply-said.js';
+import { saidOfLines } from './reply-said.js';
 import { asksHimIn, unmarked } from '../../lib/card-question.js';
 import { askedAlready, asksAnother, asksNothingNew, asksUnheard, asALineReads, givesItsChoices, hisWords, lineWords, onItsThread, sameAskAs, sameChoices, theseChoices, type DecisionThread } from './reply-card-asks.js';
 import { wordsThenAsk } from './thread-requests-replies.js';
@@ -347,7 +347,7 @@ export async function applyCloseCard(taskId: string, sessionId: string, card: Ca
   if (why) throw new Error(why);
   const { resolveThreadCaller } = await import('./thread-caller.js');
   const { source } = await resolveThreadCaller(sessionId).catch(() => ({ source: undefined }));
-  const said = saidLinesNow([card]);
+  const said = saidOfLines([card]);
   await store.patchThread(taskId, card.thread, { close: 'acked', user_words: card.words, ...closeReply(card) }, `task:${taskId}`, source, { turnAt, ...(said ? { said, ...(saidOut ? { saidOut } : {}) } : {}) });
 }
 
@@ -382,9 +382,7 @@ export async function answeredHere(threads: readonly OrgThread[], sessionId: str
  * lines); the same decision again never reaches here (upAlready). Both callers pass it. `saidOut`: as applyCloseCard's.
  * `answers`: the cards the same reply answers him on (answeredHere).
  */
-export async function applyNeedsCard(taskId: string, sessionId: string, card: CardTag, op?: TurnBound, saidOut?: SaidRefusal[], answers: readonly string[] = []): Promise<{ opened?: string; yielded?: true; question?: string; unheard?: true; gap?: string }> {
-  // What the card leaves unsaid (card-whole.ts): the turn's end tells it, the line is written all the same.
-  const gapOut: string[] = [];
+export async function applyNeedsCard(taskId: string, sessionId: string, card: CardTag, op?: TurnBound, saidOut?: SaidRefusal[], answers: readonly string[] = []): Promise<{ opened?: string; yielded?: true; question?: string; unheard?: true }> {
   const store = await import('./threads-store.js');
   const file = await store.readThreads(taskId);
   const why = notOpenReason(file, card.thread);
@@ -411,12 +409,12 @@ export async function applyNeedsCard(taskId: string, sessionId: string, card: Ca
   let target = card.thread;
   let opened: string | undefined;
   if (lack === 'new') {
-    opened = await openNewDecision(taskId, before, card, patch, source, gapOut, saidOut, answers);
+    opened = await openNewDecision(taskId, before, card, patch, source, saidOut, answers);
     target = opened;
   } else {
     // A line's write, never an op's for the next line (reply-card-op.ts noteLineWrote).
-    const said = saidLinesNow([card]);
-    noteLineWrote([await store.patchThread(taskId, card.thread, patch, by, source, { author: true, line: true, gapOut, ...(withAnswer ? { withAnswer: true } : {}), answers, ...(said ? { said, ...(saidOut ? { saidOut } : {}) } : {}) })]);
+    const said = saidOfLines([card]);
+    noteLineWrote([await store.patchThread(taskId, card.thread, patch, by, source, { author: true, ...(withAnswer ? { withAnswer: true } : {}), answers, ...(said ? { said, ...(saidOut ? { saidOut } : {}) } : {}) })]);
   }
   // Written: a mark left by an earlier refusal of this thread's decision goes (status-thread-asked.ts).
   noteLineAsks(taskId, [], [card.thread, ...(opened ? [opened] : [])]);
@@ -427,7 +425,7 @@ export async function applyNeedsCard(taskId: string, sessionId: string, card: Ca
   await asks.markThreadDecision(taskId, target, given.id, given.how);
   // The task's own ask, when it is this decision, is the thread's from now on: shown once (thread-report-ask.ts).
   await asks.askNowOnThread(taskId);
-  return { ...(opened ? { opened } : {}), ...(gapOut.length ? { gap: gapOut.join('\n') } : {}) };
+  return opened ? { opened } : {};
 }
 
 /**
@@ -437,7 +435,7 @@ export async function applyNeedsCard(taskId: string, sessionId: string, card: Ca
  * (threads-store.ts openNodeThread). A thread still waiting on him with nothing of his since is not
  * answered: `supersedes` steps it aside (thread-supersede.ts). Answers the new thread's id.
  */
-async function openNewDecision(taskId: string, before: OrgThread, card: CardTag, patch: ThreadPatch, source: Parameters<typeof import('./threads-store.js').patchThread>[4], gapOut: string[], saidOut?: SaidRefusal[], answers: readonly string[] = []): Promise<string> {
+async function openNewDecision(taskId: string, before: OrgThread, card: CardTag, patch: ThreadPatch, source: Parameters<typeof import('./threads-store.js').patchThread>[4], saidOut?: SaidRefusal[], answers: readonly string[] = []): Promise<string> {
   const store = await import('./threads-store.js');
   const by = `task:${taskId}` as const;
   const input = {
@@ -450,21 +448,18 @@ async function openNewDecision(taskId: string, before: OrgThread, card: CardTag,
   };
   // Every refusal of the new thread first: a refused decision leaves his message unanswered here,
   // never an answered card with no decision behind it (review 2026-11-25).
-  const first = await store.openNodeThreadChecks(taskId, input, by, source, { author: true, line: true, answers });
+  await store.openNodeThreadChecks(taskId, input, by, source, { author: true, answers });
   if (wroteSinceNeeds(before)) {
-    const said = saidLinesNow([card]);
+    const said = saidOfLines([card]);
     // With no `since` words and no answer under his message the old card would read answered with
     // nothing to read (thread-answered-readable.ts): it stays as it is, and the new decision opens all
     // the same, stepping it aside (supersedes; review r1 of 2026-12-11, B m5).
     try {
       noteLineWrote([await store.patchThread(taskId, before.id, { state: 'answered', reply: card.since ?? '' }, by, source, said ? { said, ...(saidOut ? { saidOut } : {}) } : {})]);
-      // threads_card_full: its `since` words are the answered card's summary, read after the turn like a line.
-      (await import('./card-full.js')).readThreadLater({ taskId, ...(source?.sid ? { sessionId: source.sid } : {}), before, door: 'decision_since' });
     } catch (err) { if (!(err instanceof ThreadError && err.code === 'nothing_to_read')) throw err; }
   }
-  // The open reuses those reads, the matter's and the whole card's: the model is asked once for this
-  // card (two waits each otherwise, and a second answer that could refuse what the first let through).
-  const opened = await store.openNodeThread(taskId, input, by, source, { author: true, line: true, gapOut, whole: first.judged, answers, checked: true });
+  // The open looks nothing up again (`checked`): a second answer could refuse what the first let through.
+  const opened = await store.openNodeThread(taskId, input, by, source, { author: true, answers, checked: true });
   noteLineWrote([opened]);
   return opened.id;
 }

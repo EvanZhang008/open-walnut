@@ -296,9 +296,8 @@ export interface ThreadAnswer {
   /**
    * The answer under his act alone (ThreadMessage.act) that holds no new result
    * for him, so it needs no reaction of his to be seen (thread-settle.ts actAnswered): a part a done,
-   * working or waiting line filed (reply-part-answers.ts partAnswer), or a whole reply with no line the
-   * Done check read as no result (act-reply-read.ts). An answered line's words never get it. An older
-   * build keeps the field unread.
+   * working or waiting line filed (reply-part-answers.ts partAnswer). An answered line's words never get it, nor
+   * a whole reply with no line (rows of before 2026-12-27 may). An older build keeps the field unread.
    */
   forAct?: true;
   /**

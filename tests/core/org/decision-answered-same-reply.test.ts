@@ -2,7 +2,7 @@
  * One reply answers him on one card and asks the same decision on another (2026-12-26): the decision was refused, because
  * his words on the first card had no answer yet, though the same reply gives it: a reply's decisions are written before
  * its answers (src/core/org/reply-card-decision.ts answeredHere, thread-supersede.ts refuseOverHisReply). With no answer
- * in the reply, or only word that the work goes on or was handed on, it stays refused. The whole turn's end is run, on both stores.
+ * in the reply, or only word that the work goes on, it stays refused. The whole turn's end is run, on both stores.
  * Made-up garden data.
  */
 import fsp from 'node:fs/promises'
@@ -16,7 +16,6 @@ import { setAnswerBeforeAsk } from '../../../src/core/org/answer-before-ask-swit
 import { updateConfig } from '../../../src/core/config-manager.js'
 import { applyReplyCards, resetHeldCards } from '../../../src/core/org/reply-card.js'
 import { refreshPromptInputs } from '../../../src/core/sessions/prompt-inputs.js'
-import { resetDoneReads, setDoneJudgeOverride } from '../../../src/core/org/done-has-result.js'
 import { status5Of } from '../../../src/core/org/thread-status5.js'
 import { _forgetNumberMarks } from '../../../src/core/org/thread-numbers.js'
 import { _resetThreadsBackendForTesting } from '../../../src/core/org/threads-backend.js'
@@ -30,13 +29,11 @@ const ASK = 'Publish the watering change?', LABELS = ['Publish it', 'Not yet']
 const KIND = { user_kind: 'user_own', user_kind_why: 'It is his garden.' }
 const PIPE = 'It is the pipe of the simulator, not the real one.'
 let NODE = '', n = 0, first = '', second = ''
-/** What the Done check reads a done line's words as. */
-let reads = 'result'
 const card = async (id: string) => (await store.readThreads(NODE)).threads.find((t) => t.id === id)!
 const at = (min: number) => { vi.setSystemTime(NOW - min * 60_000) }
 
 afterAll(async () => {
-  vi.useRealTimers(); setAnswerBeforeAsk(false); setDoneJudgeOverride(null)
+  vi.useRealTimers(); setAnswerBeforeAsk(false)
   _resetThreadsBackendForTesting(undefined)
   closeThreadsDb()
   await fsp.rm(WALNUT_HOME, { recursive: true, force: true }).catch(() => {})
@@ -56,8 +53,7 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
   beforeEach(async () => {
     vi.useFakeTimers({ toFake: ['Date'], now: NOW })
     NODE = `node-same-reply-${++n}`
-    closeThreadsDb(); resetHeldCards(); _forgetNumberMarks(); resetDoneReads(); reads = 'result'
-    setDoneJudgeOverride(async (input) => input.split('\n').filter((l) => l.startsWith('{')).map((l) => JSON.stringify({ id: (JSON.parse(l) as { id: string }).id, kind: reads, why: 'by its words' })).join('\n'))
+    closeThreadsDb(); resetHeldCards(); _forgetNumberMarks()
     await fsp.rm(WALNUT_HOME, { recursive: true, force: true })
     await fsp.mkdir(WALNUT_HOME, { recursive: true })
     _resetThreadsBackendForTesting(db)
@@ -82,11 +78,5 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     expect([(await card(second)).options, await owed()]).toEqual([undefined, 1])
     expect(await turn(onFirst('Looking into what the pipe means.', 'state="wip" needs="nothing"'), decision())).toContain('has no answer yet')
     expect([(await card(second)).options, await owed()]).toEqual([undefined, 1])
-  })
-
-  it('a done line whose words only hand the matter on is no answer: the decision stays refused', async () => {
-    reads = 'handed'
-    expect(await turn(onFirst('Handed to the simulator task; it reports back here.', 'state="done"'), decision())).toContain('has no answer yet')
-    expect([(await card(second)).options, (await card(first)).messages[0]!.answer]).toMatchObject([undefined, { interim: true }])
   })
 })

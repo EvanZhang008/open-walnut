@@ -259,8 +259,6 @@ export function startNeedsRecheck(opts: { ephemeral?: boolean } = {}): void {
     ...(ephemeral ? [] : [
       // Walnut's own letters nobody needs any more; never from a copy: a host grant it settles would tell the copied sessions.
       part('Walnut letters', async () => (await import('../human-inbox/walnut-letters/sweep.js')).settleUnneededWalnutLetters()),
-      // Cards that ask him and went to him unread, read again until each has a verdict (org/card-owed.ts); never from a copy.
-      part('card owed reads', async () => (await import('../org/card-owed.js')).runOwedReads()),
       // Another team's news on the matter of an open ask (matter-news.ts); never from a copy of Walnut.
       part('matter news', async () => (await import('./matter-news.js')).runMatterNews()),
       // Two places asking him one decision at once: the one that gives way is told, and told again when

@@ -53,7 +53,7 @@ test.beforeAll(async ({ request }) => {
   test.setTimeout(300_000)
   if (TEST_PORT === 3456) throw new Error('This spec writes tasks and threads: run it on a test server, never production')
   const { fixtureRoot, walnutHome } = await discoverBrowserFixture(TEST_PORT)
-  release = await holdServerFlags(request, walnutHome, { ...Object.fromEntries(FLAGS.map((f) => [f, true])), threads_card_check: false, threads_card_whole: false, threads_card_full: false, threads_layers_auto: false })
+  release = await holdServerFlags(request, walnutHome, { ...Object.fromEntries(FLAGS.map((f) => [f, true])), threads_card_check: false, threads_layers_auto: false })
   made.push((await send<{ task: { id: string } }>(request, 'post', '/api/tasks', { title: `Dig the beds ${STAMP}`, project: PROJECT, source: 'local' })).task.id)
   lead = (await send<{ task: { id: string } }>(request, 'post', '/api/v1/org/contact', { to: PROJECT })).task.id
   made.push(lead)

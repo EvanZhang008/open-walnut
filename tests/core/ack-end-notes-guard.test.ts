@@ -23,7 +23,7 @@ type Entry =
 const SOURCES: Record<string, Entry> = {
   'thread-recheck': { builders: ['src/core/org/thread-recheck.ts'] },
   'thread-audit': { why: 'older queued rows only: the retired thread check sent its notes under it, and nothing sends under it now' },
-  'card-check': { builders: ['src/core/org/card-owed.ts'] },
+  'card-check': { why: 'older queued rows only: the retired card read told a card\'s writer under it what the card left out, and nothing sends under it now' },
   'organize-stale': { builders: ['src/core/org/organize/stale.action.ts'] },
   'choice-recheck': { builders: ['src/core/sessions/needs-recheck.ts'] },
   'brief-refresh': { builders: ['src/core/sessions/brief-refresh.ts'] },

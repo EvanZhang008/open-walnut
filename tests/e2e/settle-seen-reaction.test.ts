@@ -4,7 +4,7 @@
  * reacted to never closed; his "ok, thanks" on the card made it working and stayed open):
  *   - his words about the answer on the card and a bare done seen line: the seen mark alone does not close it;
  *   - his bare thanks on the card with a working line and words: it stays answered, and settles at that turn's end;
- *   - his bare thanks on the card with courtesy words only, which the Done check reads as no result: it stays
+ *   - his bare thanks on the card with courtesy words only: it stays
  *     answered, open while those words are unread; with words only that hold a result: it stays answered, the words wait for him (B3);
  *   - his "yes, thanks" to an offer: a request, the card working, the result under it waits for him (r2, M1);
  *   - his bare thanks, then a correction with an answered line: open (B3);
@@ -21,11 +21,10 @@ vi.mock('../../src/constants.js', () => createMockConstants('walnut-settle-seen-
 vi.mock('../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader())
 
 import { readThreads } from '../../src/core/org/threads-store.js'
-import { resetDoneReads, setDoneJudgeOverride } from '../../src/core/org/done-has-result.js'
 import { cliStarts, cliTakes, flow, of, opensHisChat, questionAfter, readTime, say, setTag, startFlow, stopFlow, turnEnds } from '../helpers/reply-card-flow.js'
 
 const SID = '5e55104a-0000-4000-8000-0000005ee31a'
-const ON = 'ack_means_known action_needed_everywhere ask_threads asks_same_by_meaning letters_as_threads org_leaders reply_thread_line reply_turn_threads task_threads threads_ack_clear threads_ack_stays threads_apart_own_card threads_ask_is_needs threads_below threads_box_input threads_branch_keeps_parent threads_card_boxes threads_card_check threads_card_full threads_card_stream threads_card_whole threads_chat_cards threads_choice_reads_box threads_close_motion threads_close_settled threads_complete_task_closes threads_done_group threads_done_has_result threads_feed_stable threads_fold_by_state threads_followup_joins threads_hand_quoted threads_holding_ack threads_kept_by_walnut threads_layers threads_layers_auto threads_leave_at_once threads_line_words_current threads_modes threads_node_closes_finished threads_one_card threads_one_matter threads_one_matter_open threads_pop_up threads_reply_is_card threads_reply_said threads_reply_tag threads_request_readable threads_requests threads_search threads_sqlite threads_working_by_task'.split(' ')
+const ON = 'ack_means_known action_needed_everywhere ask_threads asks_same_by_meaning letters_as_threads org_leaders reply_thread_line reply_turn_threads task_threads threads_ack_clear threads_ack_stays threads_apart_own_card threads_below threads_box_input threads_branch_keeps_parent threads_card_boxes threads_card_check threads_card_stream threads_chat_cards threads_choice_reads_box threads_close_motion threads_close_settled threads_complete_task_closes threads_done_group threads_feed_stable threads_fold_by_state threads_followup_joins threads_hand_quoted threads_holding_ack threads_kept_by_walnut threads_layers threads_layers_auto threads_leave_at_once threads_line_words_current threads_modes threads_node_closes_finished threads_one_card threads_one_matter threads_one_matter_open threads_pop_up threads_reply_is_card threads_reply_said threads_reply_tag threads_request_readable threads_requests threads_search threads_sqlite threads_working_by_task'.split(' ')
 const SWITCHES = { ...Object.fromEntries(ON.map((k) => [k, true])) }
 
 const all = async () => (await readThreads(flow.taskId)).threads
@@ -66,14 +65,12 @@ async function replyFiled(id: string) {
 }
 
 beforeAll(async () => {
-  // A courtesy reply ("You are welcome...") reads as an acknowledgement, anything else as a result.
-  setDoneJudgeOverride(async (input) => input.split('\n').filter((l) => l.startsWith('{')).map((l) => { const c = JSON.parse(l) as { id: string; summary: string }; return JSON.stringify({ id: c.id, kind: /^you are welcome/i.test(c.summary) ? 'ack' : 'result', why: 'by its words' }) }).join('\n'))
   await startFlow({ sid: SID, title: 'Orchard helper', project: 'Garden' })
   flow.statusAnswer = 'FOR_USER_STATE: working\nFOR_USER_NOW: Orchard plan.'
   await setTag(true, SWITCHES)
   await vi.waitFor(() => {; }, { timeout: 5000 })
 }, 60_000)
-afterAll(async () => { setDoneJudgeOverride(null); resetDoneReads(); await stopFlow() })
+afterAll(async () => { await stopFlow() })
 
 // Chinese: "OK, thanks", QA's words.
 const THANKS = '\u597d\u7684\uff0c\u8c22\u8c22'

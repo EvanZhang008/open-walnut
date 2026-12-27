@@ -50,7 +50,6 @@ const WRITES: Record<string, Array<{ what: string; case: Case; re: RegExp }>> = 
   ],
   'src/core/sessions/report-set.ts': [
     { what: 'task_report_set and PUT /tasks/:id/report (saveTaskReport), his own too', case: 'carries', re: /updateTaskRaw\(task\.id, \(cur\) => \(\{ status_report: withTakenCarried\(report, cur\.status_report, task\.status_report\), \.\.\.askSnoozeCarried\(cur, report\) \}\)/ },
-    { what: 'the card read kept with the ask (keepReportRead): only on a report that asks', case: 'keeps the stored report', re: /const r = cur\.status_report;\s*return reportIsDoorCard\(r\)[^\n]*\{ status_report: \{ \.\.\.r, ask_read: mark \} \}/ },
     { what: 'the mark that he answered the card the report points at, set or taken off again (markCardAnswerTold): only on the stored pointer', case: 'keeps the stored report', re: /status_report: \{ \.\.\.r, decision_owner: \{ \.\.\.pointer, [^\n]*told_at: / },
     { what: 'the pointer to a task whose ask changed (movePointer): only while the stored pointer is the one read', case: 'keeps the stored report', re: /JSON\.stringify\(r\.decision_owner\) === was \? \{ status_report: \{ \.\.\.r, same_as: to\.taskId, decision_owner: to \} \}/ },
     { what: 'changeReportAsk: his answer on another card ends the question, or it is asked again as it was once he takes that back', case: 'carries', re: /const r = cur\.status_report, report = [^\n]*next\(r\) : null;\s*return report \? \{ status_report: withTakenCarried\(report, r\) \} : null;/ },
@@ -245,7 +244,7 @@ const KEEPS: Record<Case, () => Array<{ what: string; out: StatusReport; holds: 
     { what: 'a take of its own beside them', out: withTakenCarried(takenOff(withoutOwnAsk(hedge), hedge, 'th-c0ffee03', LATER), two), holds: ['th-c0ffee01', 'th-c0ffee02', 'th-c0ffee03'] },
     { what: 'a report made before one came back meanwhile', out: withTakenCarried(working, withTakenAskBack(two), two), holds: ['th-c0ffee01', 'th-c0ffee02'] },
   ],
-  'keeps the stored report': () => [{ what: 'a spread with a mark', out: { ...two, ask_read: NEWER } as StatusReport, holds: ['th-c0ffee01', 'th-c0ffee02'] }],
+  'keeps the stored report': () => [{ what: 'a spread with a mark', out: { ...two, next: 'Water the beds' } as StatusReport, holds: ['th-c0ffee01', 'th-c0ffee02'] }],
   takes: () => {
     const third = { ...withoutOwnAsk(two), state: 'needs', ask: hedge.ask, at: LATER } as StatusReport
     return [{ what: 'a third take', out: takenOff(withoutOwnAsk(third), third, 'th-c0ffee03', LATER), holds: ['th-c0ffee01', 'th-c0ffee02', 'th-c0ffee03'] }]

@@ -48,7 +48,6 @@ const SENDERS: Record<string, Kind> = {
   'src/core/sessions/user-asks.ts': { kind: 'once', why: 'ask.wokenAt on disk, written before the send and never cleared' },
   'src/core/session-auto-continue.ts': { kind: 'once', why: 'needs a fresh error result, which means the earlier continue ran; its timer is dropped by a restart' },
   'src/core/status-consistency.ts': { kind: 'once', why: 'status-check-told.json keyed by task and phase_changed_at, written before the send' },
-  'src/core/org/card-owed.ts': { kind: 'once', why: "the card's ask-read mark on disk for that card version" },
   'src/core/approvals/tell-asker.ts': { kind: 'once', why: 'askerToldAt / held-asks toldAt on disk, marked before the send' },
   'src/core/sessions/matter-news.ts': { kind: 'once', why: 'task.matter_news on disk, one entry per ask and reporter' },
   'src/core/sessions/card-answered.ts': { kind: 'once', why: 'the first note, and the ones about a letter (letter-answered.ts) or a task it named (owner-reask.ts): decision_owner.told_at on the task report, then his own answer after one a task gave, once more: task.letter_follows, the letter taken off; a later one: task.card_follows[].at, the newest word told, the follow taken off by a last one, or marked quiet by the one that says nobody asks there any more. Each written under the task lock before the send, taken back when it fails' },

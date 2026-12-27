@@ -83,11 +83,6 @@ export function saidOfLines(cards: readonly CardTag[]): SaidLine[] {
   return [...by.values()];
 }
 
-/** The lines' words: what a door is handed. `asks`: threads whose done line asks him something (doneAsksHim): a result, his to read. */
-export function saidLinesNow(cards: readonly CardTag[], asks?: ReadonlySet<string>): SaidLine[] {
-  return saidOfLines(cards).map((s) => { if (!s.done || !asks?.has(s.thread)) return s; const { done: _d, ...rest } = s; return rest; });
-}
-
 export { TELLS };
 
 /**

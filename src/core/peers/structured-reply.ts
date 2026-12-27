@@ -122,8 +122,8 @@ export interface TaskOwed {
    */
   toCloser?: true;
   /**
-   * Every item is a line of the task's own note that names the user, which no agent said is his
-   * (experiment needs_his_kinds_only): the hold answers its closer, like a lead's, and never reads as
+   * Every item is a line of the task's own note that names the user, which no agent said is his:
+   * the hold answers its closer, like a lead's, and never reads as
    * his Needs you; its lead settles it. Kept while the same lines hold it again.
    */
   fromNote?: true;

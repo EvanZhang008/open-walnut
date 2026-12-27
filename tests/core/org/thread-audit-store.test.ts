@@ -38,7 +38,7 @@ describe('the day rows', () => {
   })
 
   // Nothing stamps lastPassAt since the thread check was retired: a node it last read long ago keeps its records.
-  it('a node with an old lastPassAt keeps its Organize, judged, whole and told records', () => {
+  it('a node with an old lastPassAt keeps its Organize and judged records, and loses what only the retired reads wrote', () => {
     const young = new Date(NOW - DAY).toISOString()
     const raw = { version: 1, days: {}, nodes: { n1: {
       lastPassAt: new Date(NOW - (DAYS_KEPT + 30) * DAY).toISOString(),
@@ -51,9 +51,9 @@ describe('the day rows', () => {
     const t = trimAudit(normalizeAudit(JSON.parse(JSON.stringify(raw))), NOW)
     const n = t.nodes.n1
     expect(n).toBeTruthy()
-    expect(n.told).toEqual(raw.nodes.n1.told)
+    expect(n).not.toHaveProperty('told')
+    expect(n).not.toHaveProperty('whole')
     expect(n.judged).toEqual(raw.nodes.n1.judged)
-    expect(n.whole).toEqual(raw.nodes.n1.whole)
     expect(n.organize).toEqual(raw.nodes.n1.organize)
     expect(n.proposal).toEqual(raw.nodes.n1.proposal)
     expect(n).not.toHaveProperty('lastPassAt')
@@ -77,13 +77,13 @@ describe('the day rows', () => {
     const judged: Record<string, JudgedPair> = { 'repeat:a+b': { verdict: 'same', sig: 's', at: new Date(NOW).toISOString() } }
     const t = trimAudit({ version: 1, days: {}, nodes: { n: { ...emptyNode(), judged } } }, NOW)
     expect(t.nodes.n.judgedDroppedAt).toBeUndefined()
-    expect(normalizeAudit({ nodes: { n: { told: {}, judged: {} } } }).nodes.n.judgedDroppedAt).toBeUndefined()
+    expect(normalizeAudit({ nodes: { n: { judged: {} } } }).nodes.n.judgedDroppedAt).toBeUndefined()
     expect(normalizeAudit({ nodes: { n: { told: {}, judged: {}, judgedDroppedAt: 'not a time' } } }).nodes.n.judgedDroppedAt).toBeUndefined()
     expect(normalizeAudit({ nodes: { n: { told: {}, judged: {}, judgedDroppedAt: '2026-11-29T10:00:00.000Z' } } }).nodes.n.judgedDroppedAt).toBe('2026-11-29T10:00:00.000Z')
   })
 
   it('a malformed file reads as empty, and a write goes through the lock', async () => {
-    expect(normalizeAudit({ nodes: { x: { told: 'bad' } }, days: [] })).toEqual({ version: 1, nodes: { x: { told: {}, judged: {} } }, days: {} })
+    expect(normalizeAudit({ nodes: { x: { told: 'bad' } }, days: [] })).toEqual({ version: 1, nodes: { x: { judged: {} } }, days: {} })
     await updateAudit((cur) => ({ ...cur, nodes: { ...cur.nodes, n1: { ...emptyNode(), judged: { 'repeat:a+b': { verdict: 'same', sig: 's', at: new Date().toISOString() } } } } }))
     expect((await readAudit()).nodes.n1.judged['repeat:a+b']).toMatchObject({ verdict: 'same' })
   })
@@ -172,12 +172,10 @@ describe('the record across releases', () => {
       organize: { applied: [] },
     } } }
     const n = normalizeAudit(JSON.parse(JSON.stringify(older))).nodes.n1
-    for (const gone of ['lastPassAt', 'wokeAt', 'sent', 'ride', 'again']) expect(n, gone).not.toHaveProperty(gone)
+    for (const gone of ['lastPassAt', 'wokeAt', 'sent', 'ride', 'again', 'told', 'whole']) expect(n, gone).not.toHaveProperty(gone)
     expect(n.judged['repeat:th-a1+th-b1']).toEqual(newer)
-    expect(n.told).toEqual(older.nodes.n1.told)
-    expect(n.whole).toEqual(older.nodes.n1.whole)
     expect(n.organize).toEqual({ applied: [] })
-    // An older day's counts stay as they were written; a new day gets only the Done check's.
+    // An older day's counts stay as they were written.
     expect(normalizeAudit(JSON.parse(JSON.stringify(older))).days[dayOf(NOW)].n1).toMatchObject({ passes: 2, calls: 3 })
   })
 })

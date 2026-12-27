@@ -78,17 +78,13 @@ export const AGENT_OPENS_TAG_RULE = AGENT_OPENS_MARK + ' a note gives each its n
  * info letter as its thread's update; what needs him while he is away, a decision as action_required,
  * is the user-away hint's own words (hints/hint-registry.ts). Kept after review: a decision's kind, why
  * and its 1 to 5 options (else every first decision line is refused at the turn's end) and a thread id
- * only Walnut gave (its refusal does not hold the turn). The card-read sentences
- * (what each thing named is, write to him as "you", point at nothing the card does not write out)
- * leave only while the card read catches them (threads_card_full: withCardRead).
+ * only Walnut gave (its refusal does not hold the turn).
  */
 const HEAD = (where: string): string => `Your Threads (${where}) are the user's requests to you, one per subject; `;
 /** Right after the line's facts, in every card form and nowhere else in any Threads rules (SAID_AT). */
 const CARD_ID = 'Use only a thread id Walnut gave you. ';
 // Its criteria stay: a seen mark marks his answer known and closes a done card, and no check reads it by default.
 const CARD_SEEN = `seen="yes" for your last answer there only where his words ${GOES_ON}. `;
-/** How a card names people: said only while threads_card_full is off (withCardRead). */
-const CARD_READ_WORDS = 'Write to him as "you", others by role. ';
 const CARD_REST = CARD_ID + CARD_SEEN
   // Its kind, why and 1 to 5 options are said, not left to the refusal, which comes only after the turn.
   + 'A decision he must make, no state: needs="you" options="Larch; Oak" (1 to 5, your pick first) kind="<its user_kind>" why="<what makes it that kind>". '
@@ -111,8 +107,7 @@ const EACH_WORDS = `Open each thread's words with ${CARD_OPEN_FORM}, end them wi
  * "it is repeating again"). A session answered in its reply, then wrote the same by thread_update to "reword the summary": the op's
  * reply was named a summary, and it is one more message on the card. So the rule says where the words go, what a
  * second write does to him, and that progress is only its news (cards retold whole for one new line). It was "Answer
- * once, in the chat" and left the prompt while threads_card_full was on, but that read sees the card alone, never
- * the chat, so nothing said it. Trial and counts: docs/reference/threads.md, "Said once".
+ * once, in the chat" and left the prompt for a while for a read of the card alone, which never saw the chat, so nothing said it. Trial and counts: docs/reference/threads.md, "Said once".
  *
  * 2026-12-24: one matter has one card too. Two cards asked him about one change; he answered one, and the same
  * news was then written on both, three parts for him to read. So the sentence says one card, that thread_update
@@ -130,7 +125,7 @@ const EACH_WORDS = `Open each thread's words with ${CARD_OPEN_FORM}, end them wi
  */
 export const SAY_ONCE = 'Say a thing once, in a reply, on one card: thread_update adds no words, only ends asks his words void elsewhere (outdated=why, close_why, new ask; not a done line); '
   + 'handed tasks write it. '
-  + 'Answers, decisions read alone (what each thing named is, the proof\'s path or URL); words only for a result, answer or decision new to him, by anyone; a step, new time or version: tldr only, as each reply hides the last. ';
+  + 'Answers, decisions read alone (the proof\'s path or URL); words only for a result, answer or decision new to him, by anyone; a step, new time or version: tldr only, as each reply hides the last. ';
 /**
  * The reply itself is its thread's card, whole (reply-part.ts writes it), so it is written to be read
  * alone; said one way (review round 1, S5): each thread's words between its opening line and its line,
@@ -140,7 +135,7 @@ export const SAY_ONCE = 'Say a thing once, in a reply, on one card: thread_updat
  */
 const CARD_RULES = SAY_ONCE
   + `${EACH_WORDS}every line carries latest, e.g. ${CARD_TAG_FORM.replace('/>', ' latest="..."/>')}. `
-  + CARD_READ_WORDS + LINE_FACTS + CARD_REST;
+  + LINE_FACTS + CARD_REST;
 /**
  * The line's own word on its reply (reply-said.ts; stage 3 plan,
  * "Prompt bytes"): what the reply is, in the line's facts (LINE_FACTS) and, for an earlier request
@@ -185,23 +180,6 @@ export const REQUEST_RULE = 'Head each question of his with a plain line repeati
  * the rules (tests/core/org/thread-one-tag-size.test.ts).
  */
 export const SAID_AT = CARD_ID;
-/**
- * The card read (experiment threads_card_full, card-full.ts) reads every card that comes into his sight
- * and tells the session what it leaves unsaid, so while it is on the card rules leave out the sentences
- * it catches: `[off, on]`; off, the rules stay as built.
- */
-export const CARD_READ_SWAPS: ReadonlyArray<readonly [string, string]> = [
-  ['read alone (what each thing named is, the proof', 'read alone (the proof'],
-  [CARD_READ_WORDS, ''],
-];
-/** `text` with the card-read sentences left out while `on` (session-context.ts reads the switch). Pure. */
-export function withCardRead(text: string, on: boolean): string {
-  if (!on) return text;
-  let out = text;
-  // split/join, never a replacement string: a `$` in a rule's words would be read as a pattern.
-  for (const [was, now] of CARD_READ_SWAPS) out = out.split(was).join(now);
-  return out;
-}
 /** The end for a task with Threads on: handing an ask on (one place per update and his inbox while he is away ride human_inbox_send and the user-away hint, a decision as action_required too). */
 export const TASK_LAST = 'Hand his ask on with its thread (thread on task_create, task_send, task_start).';
 /** The end for Main and a lead: THREADS_MOVE_RULE in fewer words (thread_move carries it whole). */

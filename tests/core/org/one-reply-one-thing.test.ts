@@ -24,7 +24,6 @@ import { cardView, changedForHimAt, choiceLeftUnread, exchangesOf, hasThreadNews
 import { descriptionOf, drawnSummary, replyKeyOf, summaryHost } from '../../../src/core/org/thread-reply-view.js'
 import { ackAnswersOn, ackClosesCard, ackLeavesOwed, type AckSeen } from '../../../src/core/org/thread-answer-ack.js'
 import { unreadReplyOf } from '../../../src/core/org/thread-answer-facts.js'
-import { putsInSight } from '../../../src/core/org/card-full.js'
 import type { OrgThread } from '../../../src/core/org/threads-model.js'
 
 // threads_reply_is_card in force: it, and the card lines and one matter it needs.
@@ -181,20 +180,13 @@ describe('holding words stay owed until the node, after he read its result, says
   })
 })
 
-describe('no news, no return; and no check on a card he read whole', () => {
+describe('no news, no return', () => {
   it('a line that only repeats a state neither lists the card nor moves its place', () => {
     const t = reported('2026-12-05T20:35:10.000Z')
     const read = { ...t, messages: t.messages.map((m) => ({ ...m, readAt: '2026-12-05T20:36:59.471Z' })) } as T
     const again = { ...read, lineState: '2026-12-05T20:42:35.000Z', updatedAt: '2026-12-05T20:42:35.000Z' }
     expect(listed(again)).toBe(false)
     expect(changedForHimAt(again)).toBe(changedForHimAt(read))
-  })
-  it('card full reads a card a line put in his sight only while it holds something unread for him', () => {
-    const t = reported('2026-12-05T20:35:10.000Z')
-    const read = { ...t, messages: t.messages.map((m) => ({ ...m, readAt: '2026-12-05T20:36:59.471Z' })) } as unknown as OrgThread
-    const before = { ...read, state: 'working' } as OrgThread
-    expect(putsInSight(before, read)).toBe(false)
-    expect(putsInSight(before, { ...read, reply: 'New words about the beds.', replyAt: '2026-12-05T20:45:00.000Z' } as OrgThread)).toBe(true)
   })
 })
 

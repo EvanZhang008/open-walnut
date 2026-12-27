@@ -2,21 +2,17 @@
  * The words of a card never lose their end without a word (2026-12-02: a session rewrote a card he had
  * complained about in one line, and its stored summary was exactly 240 characters, cut mid-sentence,
  * the session never told). On a real server: the reply above a card line is the card (the status
- * question's line writes no words, 2026-12-19), whole past 240 characters with threads_card_full on or
- * off; past the summary's own cap (2,000) the answer under his message still holds every word.
- * The fast model is stubbed through the thread check's read seam (every card reads whole here).
+ * question's line writes no words, 2026-12-19), whole past 240 characters; past the summary's own cap (2,000) the answer under his message still holds every word.
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
 import { createMockConstants } from '../helpers/mock-constants.js'
 import { mockLocalDaemonReader } from '../helpers/mock-local-daemon-reader.js'
 
-vi.mock('../../src/constants.js', () => createMockConstants('walnut-card-full-length-e2e'))
+vi.mock('../../src/constants.js', () => createMockConstants('walnut-card-line-length-e2e'))
 vi.mock('../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader())
 
 import { readThreads } from '../../src/core/org/threads-store.js'
 import { THREAD_REPLY_MAX } from '../../src/core/org/threads-model.js'
-import { setAuditReadOverride } from '../../src/core/org/thread-audit-call.js'
-import { cardFullSettled } from '../../src/core/org/card-full.js'
 import { PROGRESS_MAX } from '../../src/core/sessions/status-threads.js'
 import { clearRiding, ridingKeys } from '../../src/core/sessions/status-riding.js'
 import { cardOf, cliTakes, flow, listed, questionAfter, say, setTag, startFlow, stopFlow, turnEnds } from '../helpers/reply-card-flow.js'
@@ -42,10 +38,6 @@ const refOf = (prompt: string, title: string): string => {
 /** The words of his card and its line: the reply above the line is the card. */
 const line = (id: string, words: string) => `${words}\n\n<walnut-card thread="${id}" state="answered" title="Garden beds"/>`
 
-async function switches(full: boolean): Promise<void> {
-  await setTag(true, { threads_card_full: full })
-}
-
 /** He asks; the turn ends with `reply`; the status question after it is answered with `status`. Returns his thread. */
 async function askAndEnd(question: string, reply: (id: string) => string, status: string | ((prompt: string) => string) = WORKING): Promise<string> {
   await say(question)
@@ -53,20 +45,18 @@ async function askAndEnd(question: string, reply: (id: string) => string, status
   const id = await cardOf(rows[0])
   flow.statusAnswer = status
   await questionAfter(await turnEnds(rows, reply(id)))
-  await cardFullSettled()
   return id
 }
 
 beforeAll(async () => {
   await startFlow({ sid: SID, title: 'Balcony garden', project: 'Garden' })
-  setAuditReadOverride('whole', async () => 'Cannot place: nothing\nWHOLE')
+  await setTag(true)
 }, 40_000)
 
-afterAll(async () => { setAuditReadOverride('whole', null); await stopFlow() })
+afterAll(async () => { await stopFlow() })
 
 describe('the words above a card line reach him whole', () => {
-  it('card line, on: past 240 characters it is written whole, and nothing is told', async () => {
-    await switches(true)
+  it('card line: past 240 characters it is written whole, and nothing is told', async () => {
     clearRiding()
     const id = await askAndEnd('How are the garden beds doing?', (id) => line(id, LONG))
     expect(LONG.length).toBeGreaterThan(PROGRESS_MAX)
@@ -74,7 +64,7 @@ describe('the words above a card line reach him whole', () => {
     expect(ridingKeys(SID).filter((k) => k.endsWith(':cut'))).toEqual([])
   }, 90_000)
 
-  it('card line, on: past the summary\'s cap the card\'s line of it is cut, and his answer holds every word, so nothing is told', async () => {
+  it('card line: past the summary\'s cap the card\'s line of it is cut, and his answer holds every word, so nothing is told', async () => {
     clearRiding()
     const id = await askAndEnd('And the drip line, every bed?', (id) => line(id, HUGE))
     const t = await thread(id)
@@ -84,8 +74,7 @@ describe('the words above a card line reach him whole', () => {
   }, 90_000)
 
   // Since 2026-12-19 a status answer moves a thread's state alone (status-thread-line.ts stateOnlyLine): no length to cut, nothing to tell.
-  it('status line, on: its words are written nowhere, short of the cap or past it, and nothing is told', async () => {
-    await switches(true)
+  it('status line: its words are written nowhere, short of the cap or past it, and nothing is told', async () => {
     clearRiding()
     const end = LONG.slice(-40)
     for (const [q, said, words] of [
@@ -100,12 +89,4 @@ describe('the words above a card line reach him whole', () => {
     }
     expect(ridingKeys(SID).filter((k) => k.endsWith(':cut'))).toEqual([])
   }, 120_000)
-
-  it('switch off: the reply above the line is written whole all the same, and nothing is told', async () => {
-    await switches(false)
-    clearRiding()
-    const id = await askAndEnd('Is the basil ready?', (id) => line(id, LONG))
-    expect((await thread(id)).reply).toBe(LONG)
-    expect(ridingKeys(SID).filter((k) => k.endsWith(':cut'))).toEqual([])
-  }, 90_000)
 })

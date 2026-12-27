@@ -102,8 +102,7 @@ import { CLI_VALUE_RE } from '../../providers/host-start-core.js'
 import { AGENT_MEMORY_ELSEWHERE, AGENT_MEMORY_IS, AGENT_MEMORY_MAX_CHARS } from './agent-memory-limits.js'
 import { askThreadsNow, keepsThreads, threadsOnNow, threadsOnlyFor } from '../org/keeps-threads.js'
 import { withNodeCloses } from '../org/thread-node-close.js'
-import { PROOF_IN_PLACE_RULE, proofInPlaceRule, THREAD_ONE_PLACE_RULE, SAID_AT, SAID_RULE, REQUEST_RULE, withCardRead, ORG_LAST, TASK_LAST, threadsRules } from '../org/thread-rules.js'
-import { cardFullNow } from '../org/card-full-switch.js'
+import { PROOF_IN_PLACE_RULE, proofInPlaceRule, THREAD_ONE_PLACE_RULE, SAID_AT, SAID_RULE, REQUEST_RULE, ORG_LAST, TASK_LAST, threadsRules } from '../org/thread-rules.js'
 import { requestResponseNow } from '../org/request-response-switch.js'
 import { TEAM_CHARTER, TEAM_CHARTER_NODE, TEAM_CHARTER_PURE_LEADER, TEAM_CHARTER_WORKER } from '../team-charter.js'
 import { leadsOthersNow } from '../org/leads-others.js'
@@ -482,7 +481,7 @@ export function orgRoleParts(task: OrgRoleTask): Array<[PromptBlockId, string]> 
   // Any other task: its role is its own, plus the Threads rules once the user turned them on.
   if (keepsThreads(task)) {
     const block = threadsOnlyFor(task) ? TASK_THREADS_ONLY_LINE : TASK_THREADS_LINE
-    return [['org-role', reversioned(block, withSaid(withNodeCloses(withCardRead(block, cardFullNow()))))]]
+    return [['org-role', reversioned(block, withSaid(withNodeCloses(block)))]]
   }
   // Only a task he turned off on purpose hears it; one that never had Threads pays nothing, and
   // with Threads off as a whole (the experiment threads) nobody has them to turn off.
@@ -525,7 +524,7 @@ const ORG_MANUALS = (task: OrgRoleTask): string => {
   if (!keepsThreads(task)) return AWAY_INBOX_OFF_LINE + brief + ORG_THREADS_OFF_LINE + MESSAGE_ABOUT_LINE
   const onlyLine = threadsOnlyFor(task) ? ORG_THREADS_ONLY_LINE : ''
   const rules = briefOffNow() ? ORG_THREADS_LINES.off : ORG_THREADS_LINES.on
-  return withSaid(withNodeCloses(withCardRead(AWAY_INBOX_LINE + brief + rules + onlyLine, cardFullNow()))) + MESSAGE_ABOUT_LINE
+  return withSaid(withNodeCloses(AWAY_INBOX_LINE + brief + rules + onlyLine)) + MESSAGE_ABOUT_LINE
 }
 
 
@@ -544,7 +543,7 @@ export const withSaid = (text: string): string =>
 
 /**
  * A versioned block (a task's Threads: instruction-diff.ts versionedBlock) a switch reworded after it
- * was built (withCardRead, withNodeCloses, withSaid) under a version of its own words, so a running
+ * was built (withNodeCloses, withSaid) under a version of its own words, so a running
  * session is told the reworded lines: dueChanges skips a block whose version the session holds.
  * `block` as built; the same text when nothing was reworded, or when it is no versioned block.
  */

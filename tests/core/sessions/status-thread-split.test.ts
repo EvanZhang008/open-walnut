@@ -20,7 +20,7 @@ import { createMockConstants } from '../../helpers/mock-constants.js'
 vi.mock('../../../src/constants.js', () => createMockConstants('walnut-status-thread-split'))
 
 import { WALNUT_HOME } from '../../../src/constants.js'
-import { emptyThreads, fileMessage, normalizeThreads, SAME_CONVERSATION_MS, setAnswers, splitThreadMessage, updateThread, type OrgThread, type ThreadMessage, type ThreadsFile } from '../../../src/core/org/threads-model.js'
+import { emptyThreads, fileMessage, normalizeThreads, SAME_CONVERSATION_MS, setAnswers, splitThreadMessage, THREAD_REPLY_MAX, updateThread, type OrgThread, type ThreadMessage, type ThreadsFile } from '../../../src/core/org/threads-model.js'
 import { threadHintText } from '../../../src/core/org/thread-capture.js'
 import { readThreads } from '../../../src/core/org/threads-store.js'
 import { applyThreadLines, listForQuestion, readThreadLines, threadQuestionBlock, type LineCut } from '../../../src/core/sessions/status-threads.js'
@@ -180,16 +180,16 @@ describe('reading the answer', () => {
     expect(quiet.joins_checked).toEqual([{ id, messageId: ids[1], ...when }])
   })
 
-  it('two split lines cut at the same length are each named, so each is told (threads_card_full, 2026-12-02 review)', async () => {
+  it('two split lines cut at the same length are each named, so each is told (2026-12-02 review)', async () => {
     let f = emptyThreads(TASK)
     for (let i = 0; i < 2; i++) f = pairAt(f, i * 10, `bed ${i} needs water`, `and prune hedge ${i}`)
     const { refs } = ask(f)
-    const words = 'Pruned it back to the second bud on every branch, as the guide says.'
+    const words = 'Pruned it back to the second bud on every branch, as the guide says. '.repeat(40)
     const cuts: LineCut[] = []
-    readThreadLines(`FOR_USER_THREAD_SPLIT: t1 | Hedge one | answered | ${words}\nFOR_USER_THREAD_SPLIT: t2 | Hedge two | answered | ${words}`, refs, { max: 40, cuts })
+    readThreadLines(`FOR_USER_THREAD_SPLIT: t1 | Hedge one | answered | ${words}\nFOR_USER_THREAD_SPLIT: t2 | Hedge two | answered | ${words}`, refs, { cuts })
     expect(cuts).toHaveLength(2)
     const { refusal } = await import('../../../src/core/org/reply-card-told.js')
-    const keys = cuts.map((c) => refusal.cut(c.name, c.length, 40).key)
+    const keys = cuts.map((c) => refusal.cut(c.name, c.length, THREAD_REPLY_MAX).key)
     expect(new Set(keys).size).toBe(2)
   })
 

@@ -16,7 +16,7 @@ import path from 'node:path'
 const ROOT = path.resolve(__dirname, '../../..')
 const STORE = 'src/core/org/threads-store.ts'
 /** Exports of the store that write nothing. */
-const READERS = new Set(['threadTaskIds', 'readThreads', 'threadsVersion', 'withTaskAsks', 'nodeView', 'listThreadNodes', 'threadHolder', 'hasOpenDeliveries', 'askReadSig', 'askThreadsPlaced', 'prefetchThreadReads', 'storedThreads'])
+const READERS = new Set(['threadTaskIds', 'readThreads', 'threadsVersion', 'withTaskAsks', 'nodeView', 'listThreadNodes', 'threadHolder', 'hasOpenDeliveries', 'askThreadsPlaced', 'prefetchThreadReads', 'storedThreads'])
 
 const INSIDE_CARDS = 'inside: reached only from writeCards or applyNeedsCard, which the turn\'s end and its Stop check run inside writtenByTurn'
 const INSIDE_OPEN = 'inside: reached only from POST /threads/open, which runs it inside writtenByTurn'
@@ -52,7 +52,6 @@ const UNWRAPPED: Record<string, [number, string]> = {
   'src/core/push/thread-push.ts markNeedsBuzzed': [1, BOOK],
   'src/core/org/held-threads.ts writeThreadsFor': [1, GAP],
   'src/core/human-inbox/sign-in-card.ts writeThreadsFor': [1, 'quiet: Walnut\'s own sign-in card, never a session\'s reply'],
-  'src/core/org/done-turn-end.ts writeThreadsFor': [1, 'quiet: a late Done check verdict takes a line of the turn\'s end off its card again (undoLate); that line\'s own write, inside writtenByTurn, already linked the reply, and the undo only puts back what the card held before that line, never new words'],
   'src/core/org/turn-wrote.ts writeThreadsFor': [1, 'inside: markTurnLines, reached only from writeCards, which the turn\'s end runs inside writtenByTurn (outside a door it writes nothing)'],
   'src/core/org/thread-explicit-open.ts writeThreadsFor': [1, INSIDE_OPEN],
   'src/core/org/thread-explicit-open.ts mergeThread': [1, INSIDE_OPEN],
@@ -65,7 +64,6 @@ const UNWRAPPED: Record<string, [number, string]> = {
   'src/core/org/thread-reply.ts fileThreadMessage': [1, HIS],
   'src/core/org/thread-reply.ts updateReplyDeliveries': [8, BOOK],
   'src/core/org/thread-settle-run.ts writeThreadsFor': [2, SETTLE],
-  'src/core/org/act-reply-read.ts writeThreadsFor': [1, 'quiet: marks the whole reply under his act nothing new for him (forAct) after the chat\'s answers were filed, outside any turn; then Walnut\'s own settle'],
   'src/core/org/thread-complete-close-run.ts writeThreadsFor': [1, SETTLE],
   'src/core/org/thread-follow.ts fileThreadMessage': [1, HIS],
   'src/core/org/thread-follow.ts moveThread': [2, MOVE],
@@ -85,14 +83,12 @@ const UNWRAPPED: Record<string, [number, string]> = {
   'src/core/org/request-words-write.ts writeThreadsFor': [1, 'quiet: what a card line says of his messages (which repeats another, which builds on it, what each asks): no summary, state or new words; the line itself is written inside writtenByTurn'],
   'src/core/org/thread-describe.ts writeThreadsFor': [1, 'quiet: Walnut\'s own run writes a thread\'s description (and a title that was only his message), or gives the earlier words back (undescribeNode; describeOne writes the same way): no summary, state or new thread, and no reply of a turn is on it'],
   'src/core/org/thread-compact-run.ts writeThreadsFor': [4, 'quiet: Compact stores one thread\'s compact record, leaves it as the memory of his Undo or of a node\'s apart, or takes that memory off once it is spent (compactOne, undoCompact, keepApart, dropSpentUndos), by Walnut\'s automatic run, his key or a node\'s answer, never a thread op of a turn: no summary, state or new thread'],
-  'src/core/org/card-full-told.ts markFullTold': [1, BOOK],
   'src/core/org/reply-part-answers.ts setThreadAnswers': [1, ANSWER],
   'src/core/org/thread-reply-follow.ts updateReplyDeliveries': [2, BOOK],
   'src/core/org/thread-hand-quote-settle.ts takeHandQuoted': [1, BOOK],
   'src/core/org/thread-handoff-run.ts holdHandedAnswers': [1, BOOK],
   'src/core/org/thread-handoff-run.ts patchThread': [3, PLACE],
   'src/core/org/thread-handoff-run.ts noteHandQuoted': [1, BOOK],
-  'src/core/org/card-owed-doors.ts markAskRead': [1, BOOK],
   'src/core/org/reply-card-decision.ts patchThread': [3, INSIDE_CARDS],
   'src/core/org/reply-card-decision.ts writeThreadsFor': [1, 'quiet: names the question of a card the turn\'s own op put up with none; the op, inside writtenByTurn, linked the reply, and no word of the card changes but that question'],
   'src/core/org/reply-card-decision.ts openNodeThreadChecks': [1, INSIDE_CARDS],

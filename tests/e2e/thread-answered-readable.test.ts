@@ -29,7 +29,7 @@ const NOTICE = '[walnut] A teammate task says: the allotment committee met tonig
 const SWITCHES = {
   threads_kept_by_walnut: true, threads_one_matter: true, threads_reply_is_card: true,
   threads_line_words_current: true, threads_card_stream: true, threads_requests: true,
-  threads_close_settled: true, threads_layers: true, reply_turn_threads: true, threads_card_full: true,
+  threads_close_settled: true, threads_layers: true, reply_turn_threads: true,
 }
 
 const all = async () => (await readThreads(flow.taskId)).threads

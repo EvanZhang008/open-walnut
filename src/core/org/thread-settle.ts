@@ -169,8 +169,7 @@ function actAwaitsReply(m: ThreadMessage, now: number): boolean {
 /**
  * The exchange is his act alone (actsOnly) and the node's reply under it holds nothing new for him
  * (2026-12-13, QA r31: each reaction of his made a new answer to react to): no reply, or one a done,
- * working or waiting line filed, or a whole reply the Done check read as no result (ThreadAnswer.forAct,
- * reply-part-answers.ts, act-reply-read.ts), in the act's own session,
+ * working or waiting line filed (ThreadAnswer.forAct, reply-part-answers.ts), in the act's own session,
  * while he was there (`present`). An answered line with words, a whole reply, a letter's or another
  * session's reply, or one written while he was away is read as any answer (review r31 r1, B3). Pure.
  */

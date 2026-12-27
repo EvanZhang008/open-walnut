@@ -40,25 +40,11 @@ item as before, never both and never nothing. Everything else stays on the row: 
 AskUserQuestion, errors only he can clear, his own mark, To read, letters, Board choices and
 approvals. The status is otherwise the same with the experiment on or off.
 
-### Only his own kinds, with the exact words (experiment needs_his_kinds_only)
+### Only his own kinds
 
-`src/core/org/card-kind-read.ts`, 2026-12-18. Two VPs' reflections of 2026-12-17 found six cards in one day that
-reached his Needs you with a kind of his named (the word door, `org/user-kind.ts`) though the agent could decide
-them: whether to look into something, whether to draft a reply, whether to open a subtask, a patch or the root fix
-in a beta under development (his words: "U need to make irgth decision this is under development"), two ways to
-write one setting where only his Touch ID was his, a new item of a request he had already approved. Cards asking
-him to approve a reply in his name showed a summary of it, not the words ("simplier and put tbe link wiht this").
+What is his is the charter's (`USERS_OWN_YES_RULE`) and the kind the write names (`org/user-kind.ts`). No model judges
+afterwards whether a card was his to decide, or how it reads (removed 2026-12-27).
 
-With the switch on (it needs `threads_card_whole`, which comes with Threads, and it keeps its own switch), every door that hands him a card with
-a kind named runs the words read (`src/core/org/card-kind-read.ts`) beside the gap read, on its cap: a thread moved to needs or opened waiting on
-him (a card line's decision too, a reword of one waiting on him), `task_report_set` with `ask_own`, and a decision
-letter. A Board choice names no kind and is not read. Not covered: a turn end's `FOR_USER_ASK_OWN` (its status
-question is a side question the session cannot act on, so a refusal there would only drop the ask), and a card that
-is not in needs but asks him in its body.
-
-- Whether a decision is his at all is no longer judged (removed 2026-12-23): that refusal told an agent to do the
-  step itself on a model's word, without his yes. What is his is the charter's (`USERS_OWN_YES_RULE`) and the kind
-  the write names.
 - **A refused close makes him no Needs you out of note lines** (`sessions/owed-to-user.ts` `noteLinesOnly`; 2026-12-18:
   a peer's close of a task was held because its note still had a `[TODO] You:` line done a month before, and the hold
   put it on his Needs you, twice). A hold whose items are all open Progress lines of the task's own note that name
@@ -68,24 +54,8 @@ is not in needs but asks him in its body.
   first open lead above it with a live session is told once. The closer is told to put a line that really is his
   before him through a door that names its kind. A note line beside an ask already in front of him is held as
   before. Test: `tests/e2e/owed-close-note-lines.test.ts`.
-- **The words read**: a step that sends words other people read as his must carry them word for word, in the
-  language they go out in, with the full link of the thread, ticket or mail they go into (a mail names its address);
-  else it is sent back. Code, a code review, a ticket or a release are not words. It judges only what a press of the
-  card does: a press that sends nothing and only picks what comes before the words (which days, which way), with the
-  words shown to him at a later step, carries none, and they are checked at that step (2026-12-18, a leave card); a
-  press that approves the send or lets it go out needs them now, whatever it promises. Nothing on the server yet holds
-  a task to that later step: it rests on the rule that an outward step waits for his yes.
 - **A choice comes with its buttons**: the `options` field asks for them, and a card with none goes to him all the
   same, answered in words (2026-12-26). What a button starts is said in the prompt, never scanned for.
-- The words read refuses one card at most twice in a row (`LET_THROUGH_AFTER`), then it goes as written, logged. No
-  answer, an unreadable one or a failure lets the card go. The log row keeps the read, the verdict, whether it was
-  used and the count, never words.
-
-Measured on the fast model (2026-12-18, rules sha `MEASURED_RULES_SHA`), 3 runs a card: the invented set
-`tests/helpers/card-kind-cases.ts` and a private replay of the real cards of 2026-12-16 and 12-17, words read 148 of
-150. With the later-step rule (2026-12-19): the invented set (44 cards) 127 of 132, one of them a wrong refusal of a
-card that is his. Guards: `tests/core/org/card-kind-read.test.ts` (a change to the rules fails until they are measured
-again) and `tests/core/org/card-read-doors.test.ts` (each door reads the card the same way).
 
 ## A status change is pushed, and a "needs you" says when it was checked
 

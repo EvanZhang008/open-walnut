@@ -57,17 +57,8 @@ import { handsToAppErrorHandler } from '../middleware/link-failure-answer.js'
 import { logRouteError } from './route-error-log.js'
 import { startRouteSource } from '../../core/sessions/send-sent-by.js'
 import { callerSidOrOutside, wordsCallerSid } from './changed-by.js'
-import { withoutReportBookkeeping } from '../../core/org/ask-read-mark.js'
 
 export const taskV1Router = Router()
-
-// A card's read mark (org/ask-read-mark.ts) is Walnut's own bookkeeping: no task a v1 answer here
-// carries has it on its ask.
-taskV1Router.use('/tasks', (_req: Request, res: Response, next: NextFunction) => {
-  const json = res.json.bind(res)
-  res.json = (b: unknown) => json(withoutReportBookkeeping(b))
-  next()
-})
 
 
 /** Express 5 params can be string[] on routers with wildcard routes. */
@@ -538,7 +529,7 @@ taskV1Router.put('/tasks/:id/report', async (req: Request, res: Response, next: 
       setter = { unknown: true }
     }
     try {
-      // Under the request's deadline (lib/answer-by.ts): the report's ask waits on the same-ask and whole-card reads.
+      // Under the request's deadline (lib/answer-by.ts): the report's ask waits on the same-ask reads.
       const { withCallerAnswerBy } = await import('../../lib/answer-by.js')
       res.json(await withCallerAnswerBy(req.headers, () => setTaskReport(paramStr(req.params.id), req.body, setter)))
     } catch (err) {

@@ -8,7 +8,6 @@ import { describe, it, expect } from 'vitest'
 import { cardView, STAND_IN_MAX } from '../../../src/core/org/thread-view.js'
 import { replyIsCardIn } from '../../../src/core/org/thread-view.js'
 import type { OrgThread } from '../../../src/core/org/threads-model.js'
-import { fullNote } from '../../../src/core/org/card-full.js'
 import { THREADS_BY_RUN } from '../../../src/core/experimental.js'
 
 const at = (min: number) => new Date(Date.UTC(2026, 11, 2, 9, min)).toISOString()
@@ -67,14 +66,6 @@ describe('the card with the switch on', () => {
       { id: 'tm-bbbbbbbbbbbb', text: 'and for rabbits?', via: 'chat', at: at(3), answer: { text: ANSWER, at: at(4) } },
     ] })
     expect(cardView(t, undefined, { reply: true }).summary).toMatchObject({ text: ANSWER, from: 'answer', whole: true })
-  })
-})
-
-describe('the checks that read the description read the reply card', () => {
-  it('the card-full note asks for the next reply, not a summary apart', () => {
-    expect(fullNote('th-aaaaaaaaaaaa', 'which posts', true)).toContain('His card is your reply itself')
-    expect(fullNote('th-aaaaaaaaaaaa', 'which posts', true)).not.toContain('thread_update')
-    expect(fullNote('th-aaaaaaaaaaaa', 'which posts')).toContain('thread_update')
   })
 })
 

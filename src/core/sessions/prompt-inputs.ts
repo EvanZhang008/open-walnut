@@ -3,7 +3,7 @@
  * defaultInstructions): the user's profile (USER.md), the Reply language and the other settings
  * read with it, and the experiment switches the prompt reads synchronously: task_threads (every
  * task keeps Threads), threads_modes (Threads only), threads_card_stream, ask_threads,
- * threads_card_full and brief_off (the wording of the Threads and Brief rules), and which tasks
+ * brief_off (the wording of the Brief rules), and which tasks
  * have an open subtask (org/leads-others.ts: who reads the charter's bullets for a leader). Every switch the prompt builder reads
  * synchronously is set here (tests/core/sessions/prompt-switches-guard.test.ts). Each is a cached copy; whoever builds a prompt, compares one against the current
  * instructions or restates them reads them all first, through this one call.
@@ -29,7 +29,6 @@ import { setFollowUpJoins, setThreadsLayers } from '../org/thread-layers-switch.
 import { setApartOwnCard } from '../org/reply-card-apart-switch.js'
 import { nodeClosesNow, setNodeCloses } from '../org/thread-node-close.js'
 import { pureLeaderNow, setPureLeaderSwitch } from '../org/pure-leader-switch.js'
-import { cardFullNow, setCardFull } from '../org/card-full-switch.js'
 import { openParentsGeneration, refreshOpenParents } from '../org/leads-others.js'
 import { ownReadbackEnabled } from './own-readback-mark.js'
 import { promptRollback } from './prompt-blocks.js'
@@ -68,8 +67,6 @@ async function readSwitches(): Promise<void> {
     setNodeCloses(experimentalEnabled(flags, 'threads_node_closes_finished'))
     // A task's Pure leader switch (org/pure-leader.ts): its block and its hand-on hint.
     setPureLeaderSwitch(experimentalEnabled(flags, 'pure_leader'))
-    // The card read (org/card-full.ts): while on, the card rules leave out what it catches (thread-rules.ts withCardRead).
-    setCardFull(experimentalEnabled(flags, 'threads_card_full'))
   } catch { /* unread: its block is not told gone (block-sources.ts) */ }
 }
 
@@ -104,7 +101,7 @@ export function promptInputsKey(): string {
   const flags = [
     threadsOnNow(), threadsForEveryTask(), threadsModesOn(), askThreadsNow(), briefOffNow(),
     currentApprovalsAsk(), currentRealUseWatch(),
-    promptRollback(), ownReadbackEnabled(), requestResponseNow(), nodeClosesNow(), pureLeaderNow(), cardFullNow(),
+    promptRollback(), ownReadbackEnabled(), requestResponseNow(), nodeClosesNow(), pureLeaderNow(),
   ].map((on) => (on ? 1 : 0)).join('')
   return `${flags}|${id}|${openParentsGeneration()}|${currentReplyLanguage() ?? ''}|${JSON.stringify(currentOutwardLanguage())}`
 }

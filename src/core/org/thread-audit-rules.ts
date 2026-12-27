@@ -14,9 +14,9 @@ import { candidatesIn, subjectIndex, type TreeThreads } from './thread-same-subj
 import { firstSentence } from './ask-card.js';
 import { DUP_SOURCES, type DupSource } from './thread-dup-words.js';
 import { oneLayer } from './thread-under.js';
-import type { AuditKind, AuditCard } from './thread-audit-types.js';
+import type { AuditCard } from './thread-audit-types.js';
 import { waitingDecision } from './kept-served.js';
-export { AUDIT_KINDS, type AuditKind, type AuditCard, type PairVerdict } from './thread-audit-types.js';
+export { type AuditCard, type PairVerdict } from './thread-audit-types.js';
 
 /** What the model reads of one card. */
 const TITLE_MAX = 120;
@@ -24,7 +24,7 @@ const ASK_MAX = 160;
 const SENTENCE_MAX = 200;
 
 export interface AuditFinding {
-  kind: AuditKind;
+  kind: 'repeat';
   /** The kind and the thread ids. */
   key: string;
   thread: AuditCard;

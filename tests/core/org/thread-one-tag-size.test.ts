@@ -6,8 +6,7 @@
  */
 import { afterEach, describe, expect, it } from 'vitest'
 import { THREADS_RULE_FORMS, withSaid } from '../../../src/core/sessions/session-context.js'
-import { AGENT_OPENS_TAG_RULE, CARD_READ_SWAPS, LINE_FACTS, REQUEST_RULE, SAID_AT, SAID_RULE, SAY_ONCE, withCardRead } from '../../../src/core/org/thread-rules.js'
-import { setCardFull } from '../../../src/core/org/card-full-switch.js'
+import { AGENT_OPENS_TAG_RULE, LINE_FACTS, REQUEST_RULE, SAID_AT, SAID_RULE, SAY_ONCE } from '../../../src/core/org/thread-rules.js'
 import { setRequestResponse } from '../../../src/core/org/request-response-switch.js'
 import { withNodeCloses } from '../../../src/core/org/thread-node-close.js'
 import { CARD_STOP_LINES } from '../../../src/core/org/reply-card-stop.js'
@@ -34,7 +33,7 @@ const SAID_MAX = 221
 // 2026-12-25: + 161 for request=, title= and about= in place of asks= (the user wants each Request titled by the agent, and titled again as it changes).
 const REQUEST_MAX = 591
 
-afterEach(() => { setRequestResponse(false); setCardFull(false) })
+afterEach(() => { setRequestResponse(false) })
 
 describe('the Threads rules stay short', () => {
   it('each form is within its cap', () => {
@@ -81,28 +80,12 @@ describe('the Threads rules stay short', () => {
     }
   })
 
-  /**
-   * The card read (threads_card_full, card-full.ts) catches a card written past him: while it is on, the card
-   * rules leave that sentence to it; off, it is said.
-   */
-  it('the card-read sentences leave only while the card read is on', () => {
-    const said = 'Write to him as "you"'
+  it('says a thing once, and that a decision is read alone', () => {
     for (const [name, text] of FORMS) {
-      const on = withCardRead(text, true)
-      expect(text, name).toContain(said)
-      expect(on, name).not.toContain(said)
-      expect(withCardRead(text, false), name).toBe(text)
-      // Each swap applies once, and nothing else moves.
-      const cut = CARD_READ_SWAPS.reduce((n, [was, now]) => n + (text.includes(was) ? bytes(was) - bytes(now) : 0), 0)
-      expect(bytes(text) - bytes(on), name).toBe(cut)
-      // The card read sees the card, never the chat: only this sentence says a thing once (2026-12-23), so it stays.
-      expect(on, name).toContain('Say a thing once, in a reply')
-      expect(on, name).toContain('Answers, decisions read alone (the proof')
+      // Only this sentence says a thing once (2026-12-23), so it stays.
+      expect(text, name).toContain('Say a thing once, in a reply')
+      expect(text, name).toContain('Answers, decisions read alone (the proof')
     }
-    // Through the prompt: the switch read as the prompt reads it.
-    for (const k of keepers()) expect(k.text, k.name).toContain(said)
-    setCardFull(true)
-    for (const k of keepers()) expect(k.text, k.name).not.toContain(said)
   })
 
   it('a decision line written as the block shows it is one Walnut reads', () => {

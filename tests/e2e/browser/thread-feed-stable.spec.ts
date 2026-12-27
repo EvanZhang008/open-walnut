@@ -41,14 +41,14 @@ const ONLY = (process.env.FEED_ONLY ?? '').split('|').filter(Boolean)
 const PROJECT = `Orchard feed ${STAMP}`
 /** The Threads switches on in the build the user runs, beside those the feed itself is made of (FLAGS). */
 const BUILD_FLAGS = [
-  'threads_reply_tag', 'threads_done_has_result', 'threads_card_whole', 'ask_threads', 'threads_card_check', 'threads_line_words_current',
-  'threads_layers_auto', 'threads_hand_quoted', 'threads_ask_is_needs', 'threads_ack_stays', 'threads_box_input', 'threads_holding_ack', 'threads_reply_said', 'threads_followup_joins',
+  'threads_reply_tag', 'ask_threads', 'threads_card_check', 'threads_line_words_current',
+  'threads_layers_auto', 'threads_hand_quoted', 'threads_ack_stays', 'threads_box_input', 'threads_holding_ack', 'threads_reply_said', 'threads_followup_joins',
   'threads_apart_own_card', 'threads_branch_keeps_parent', 'threads_settle_seen_own', 'threads_ack_every_card', 'threads_compact', 'threads_organize',
   'threads_explicit_open', 'threads_sweep', 'threads_cards_tree', 'threads_keys_below', 'threads_time_view', 'thread_id_links', 'threads_ref_cards', 'threads', 'reply_turn_threads',
   'threads_kept_by_walnut', 'threads_answer_before_ask', 'threads_working_by_task', 'threads_leave_at_once', 'threads_choice_reads_box', 'threads_requests',
   'threads_request_readable', 'threads_one_matter_open', 'threads_search', 'threads_conversation_status', 'threads_chat_cards', 'threads_chat_first',
 ]
-const FLAGS = ['threads_card_boxes', 'threads_reply_is_card', 'threads_card_full', 'threads_close_motion', 'threads_fold_by_state', 'threads_close_settled', 'threads_done_group', 'threads_card_stream',
+const FLAGS = ['threads_card_boxes', 'threads_reply_is_card', 'threads_close_motion', 'threads_fold_by_state', 'threads_close_settled', 'threads_done_group', 'threads_card_stream',
   'threads_layers', 'threads_one_matter', 'threads_modes', 'task_threads', 'threads_pop_up', 'letters_as_threads', 'top_thread', 'reply_thread_line', 'ack_means_known', 'threads_one_card', 'brief_off',
   'org_leaders', 'quiet_rail', 'topics', ...(STABLE ? ['threads_feed_stable'] : []),
   // The page stays still by every rule of it: with the Clear all key no clock takes a "Moved to" line away under his eyes

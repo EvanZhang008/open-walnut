@@ -43,7 +43,7 @@ export async function joinOnObject(taskId: string, input: OpenThreadInput, by: T
   if (!hit) return null;
   if (apart) { log.task.info('thread open about an open thread\'s object kept apart by its reason', { taskId, beside: hit.thread.id, object: hit.object.split(':')[0], by }); return null; }
   try {
-    // The node's own card handed to him, as its thread_update would be (author: the card-whole read);
+    // The node's own card handed to him, as its thread_update would be (author: a wait it names has a time);
     // under the lock the thread must still be open here: one closed or moved since the read takes nothing, and the open goes on.
     // threads_explicit_open: a description the open gave goes on the thread it joins when that has none (thread-label-check.ts).
     const described = input.description?.trim() && !hit.thread.description?.trim() ? { description: input.description } : {};

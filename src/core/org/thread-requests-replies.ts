@@ -79,7 +79,7 @@ export type Filing = ReplyEvent & { now?: true; to?: number; named?: true; alone
  */
 export function kindSaid(said: SaidLine | null, guess: ReplySays, at: string, interim = false): ReplySays & { said?: true; acted?: ThreadReply['acted'] } {
   if (!said || said.kind === 'ask' || guess.kind === 'ask') return guess;
-  // Done over words that only hold the work (the Done check read them as handed on): no news for him either way.
+  // Done over words that only hold the work: no news for him either way.
   if (interim && said.kind === 'answer') return said.done ? { ...TOLD, said: true } : guess;
   return { kind: said.kind, ...(isTold(said) ? { told: true as const } : {}), said: true, ...(said.done ? { acted: { at, how: 'done' as const } } : {}) };
 }

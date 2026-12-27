@@ -4,7 +4,6 @@
  */
 // @ts-ignore Shared type-only package contract is outside the server emit root.
 import type { InboxLetterItem } from '../../../packages/plugin-api/src/inbox-items.js';
-import type { AskReadMark } from '../org/ask-read-mark.js';
 
 /** WHY the letter exists. Drives how the UI treats it (badges, the Action needed chip). */
 export type LetterType = 'completion' | 'action_required' | 'review' | 'info';
@@ -257,11 +256,6 @@ export interface LetterRecord {
    * `kept`): it owes no sign-in now (sign-in-card.ts). A new sign-in that joins clears it.
    */
   signInDoneAt?: number;
-  /**
-   * A decision letter's card read (org/ask-read-mark.ts): set by its door (user-kind-letter.ts) or a
-   * later read (org/card-owed.ts), never by a sender. None: owed a read.
-   */
-  askRead?: AskReadMark;
 }
 
 export interface AwayThreadMark {

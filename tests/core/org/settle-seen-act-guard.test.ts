@@ -61,7 +61,6 @@ const READERS: Record<string, string> = {
   'src/core/org/thread-settle-run.ts actsWaitedOut': 'a card holding only his act with no reply, an hour on, settles on the recheck pass',
   'src/core/org/reply-part-answers.ts actsOn': 'the words under his act hold nothing for him (forAct, no holding words)',
   'src/core/org/thread-requests-write.ts reactionOf': 'his act is a reaction, never a numbered request',
-  'src/core/org/act-reply-read.ts actWholeReply': 'a whole reply under his act is read by the Done check, and settles as no result',
   'src/core/org/thread-ended.ts hisOpenWords': 'his act is no word of his left open (the sweeps and the settled rule hold no card for it)',
   'src/core/org/thread-answer-facts.ts asksAnswer': 'his act asks no answer: the card face never draws it as a question with no answer yet',
 }

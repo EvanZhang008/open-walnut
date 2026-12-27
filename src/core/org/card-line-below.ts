@@ -21,7 +21,7 @@ import { notRead, queuedOnCard } from './reply-queued.js';
 import { readBefore } from './reply-turn-read.js';
 import { writtenByTurn } from './turn-wrote.js';
 import { replyPartText } from './reply-part.js';
-import { onlyTold, saidLinesNow, withStored, type SaidLine } from './reply-said.js';
+import { onlyTold, saidOfLines, withStored, type SaidLine } from './reply-said.js';
 import { type SaidRefusal } from './thread-requests-said.js';
 import { idsLeft } from './request-by-id.js';
 import { refusal, type LineRefusal } from './reply-card-told.js';
@@ -52,12 +52,11 @@ const tldrOf = (c: CardTag): string | undefined => c.latest ?? (noNews(c) ? c.su
 
 /**
  * What the store is told of the reply a line writes there: the line's own word (reply-said.ts), under the id the
- * thread has now. None when no reply is written. A `done` line is a result he has not read: whether it is
- * finished with nothing new for him is the Done check's to say (done-turn-end.ts), which reads only the lines
- * of the writer's own threads; a close on his words keeps it.
+ * thread has now. None when no reply is written. A `done` line there is a result he has not read,
+ * never stored acknowledged; a close on his words keeps it.
  */
 function saidThere(c: CardTag, id: string, replied: boolean): SaidLine[] | undefined {
-  const said = replied ? saidLinesNow([{ ...c, thread: id }]) : undefined;
+  const said = replied ? saidOfLines([{ ...c, thread: id }]) : undefined;
   return closesNow(c) ? said : said?.map(({ done: _d, ...s }) => s);
 }
 

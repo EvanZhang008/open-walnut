@@ -11,7 +11,7 @@
  *   called in readSwitches with that switch's own experiment id, so a NEW switch read there fails
  *   here until it is read with the others;
  * - the reported case: with the switch on in the config and nothing but a prompt build having run,
- *   the Threads rules carry the wording of the switch (threads_card_full), and setting it again changes nothing.
+ *   the Threads rules carry the wording of the switch (threads_request_response), and setting it again changes nothing.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import fs from 'node:fs/promises';
@@ -25,12 +25,12 @@ import { addTask } from '../../../src/core/task-manager.js';
 import { updateConfig } from '../../../src/core/config-manager.js';
 import { parseInstructions } from '../../../src/core/sessions/instruction-diff.js';
 import { buildSessionContext } from '../../../src/core/sessions/session-context.js';
-import { cardFullNow, setCardFull } from '../../../src/core/org/card-full-switch.js';
+import { requestResponseNow, setRequestResponse } from '../../../src/core/org/request-response-switch.js';
 import type { Config } from '../../../src/core/types.js';
 
 const ROOT = path.resolve(__dirname, '../../..');
-/** The sentence the card rules say only while the card read is off (thread-rules.ts withCardRead). */
-const CARD_READ_CATCHES = 'Write to him as "you"';
+/** The sentence the card rules say only with the switch threads_request_response on (thread-rules.ts REQUEST_RULE). */
+const REQUEST_SENTENCE = 'Head each question of his with a plain line';
 const read = (rel: string): string => fsSync.readFileSync(path.join(ROOT, rel), 'utf8');
 
 /**
@@ -45,8 +45,6 @@ const SWITCHES: Record<string, { setter: string; id: string }> = {
   briefOffNow: { setter: 'setBriefOff', id: 'brief_off' },
   // His messages the agent says are one question: one sentence after the one above (thread-rules.ts REQUEST_RULE).
   requestResponseNow: { setter: 'setRequestResponse', id: 'threads_request_response' },
-  // The card read: while on, the card rules leave out the sentences it catches (thread-rules.ts withCardRead).
-  cardFullNow: { setter: 'setCardFull', id: 'threads_card_full' },
 };
 
 /** The `...Now` names session-context.ts imports from the org modules, with the module of each. */
@@ -96,31 +94,31 @@ describe('the wording of the Threads rules follows the config from the first pro
     await fs.rm(WALNUT_HOME, { recursive: true, force: true });
     await fs.mkdir(WALNUT_HOME, { recursive: true });
     // As after a restart: nothing has read the switch yet.
-    setCardFull(false);
+    setRequestResponse(false);
   });
 
   const threadsRules = async (taskId: string) => parseInstructions((await buildSessionContext(taskId)).systemPrompt).blocks.get('task-threads')!;
 
-  it('leaves out what the card read catches with the switch on, before anything else read it, and setting it again changes nothing', async () => {
-    await updateConfig({ experimental: { task_threads: true, threads_card_full: true } } as Partial<Config>);
+  it('says the sentence of the switch with it on, before anything else read it, and setting it again changes nothing', async () => {
+    await updateConfig({ experimental: { task_threads: true, threads_request_response: true } } as Partial<Config>);
     const { task } = await addTask({ title: 'Stake the tomatoes' });
     const cold = await threadsRules(task.id);
-    expect(cardFullNow()).toBe(true);
-    expect(cold.words.join(' ')).not.toContain(CARD_READ_CATCHES);
+    expect(requestResponseNow()).toBe(true);
+    expect(cold.words.join(' ')).toContain(REQUEST_SENTENCE);
     // The switch is set again later: the same words, the same version, nothing to tell a session.
-    setCardFull(true);
+    setRequestResponse(true);
     const warm = await threadsRules(task.id);
     expect(warm.version).toBe(cold.version);
     expect(warm.words).toEqual(cold.words);
   });
 
-  it('says it with the switch off, whatever was read before', async () => {
-    await updateConfig({ experimental: { task_threads: true, threads_card_full: false } } as Partial<Config>);
+  it('leaves it out with the switch off, whatever was read before', async () => {
+    await updateConfig({ experimental: { task_threads: true, threads_request_response: false } } as Partial<Config>);
     const { task } = await addTask({ title: 'Stake the tomatoes' });
     // A value left from before (another process's sync, an earlier config).
-    setCardFull(true);
+    setRequestResponse(true);
     const rules = await threadsRules(task.id);
-    expect(cardFullNow()).toBe(false);
-    expect(rules.words.join(' ')).toContain(CARD_READ_CATCHES);
+    expect(requestResponseNow()).toBe(false);
+    expect(rules.words.join(' ')).not.toContain(REQUEST_SENTENCE);
   });
 });

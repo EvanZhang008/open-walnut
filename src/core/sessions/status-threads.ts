@@ -26,7 +26,7 @@ import { waitWordsNameUser, type StatusReport } from '../user-status.js';
 import { cutEnd } from '../text-cut.js';
 import { spokenPart, type SpokenThread } from './status-thread-carded.js';
 import { holdsAskThreads, keepsThreads } from '../org/keeps-threads.js';
-import { THREAD_TITLE_MAX, type OrgThread, type ThreadsFile } from '../org/threads-model.js';
+import { THREAD_REPLY_MAX, THREAD_TITLE_MAX, type OrgThread, type ThreadsFile } from '../org/threads-model.js';
 import type { AskScope } from '../org/ask-threads.js';
 import { exchangesOf } from '../org/thread-view.js';
 import { DONE_KINDS_CLAUSE } from '../org/thread-done-kind.js';
@@ -41,7 +41,7 @@ import { answerSteps } from './status-thread-pre.js';
 import { CARD_KEEPS_LINE, cardPart } from './status-thread-card.js';
 import { ASKED_MARK, askedRule, noteLineAsks, REFUSED_RULE, refusedMark } from './status-thread-asked.js';
 // The line-to-write rule lives in status-thread-line.ts; its names stay importable from here.
-import type { OwnThreadWrite, OwnWritesOut } from '../org/threads-store.js';
+import type { OwnWritesOut } from '../org/threads-store.js';
 import type { TurnBound } from '../org/reply-card-op.js';
 import type { SaidLine } from '../org/reply-said.js';
 import type { SaidRefusal } from '../org/thread-requests-said.js';
@@ -205,17 +205,17 @@ function oneLine(s: string, max: number): string {
 
 const stateWord = (raw: string): ThreadLineState | null => statusLineState(raw) ?? null;
 
-/** A new thread's or a split's summary that lost its end to `max` (card-full.ts lineSummaryMax): its title, and its length. */
+/** A new thread's or a split's summary that lost its end to the store's cap (THREAD_REPLY_MAX): its title, and its length. */
 export interface LineCut { name: string; length: number }
 
 /**
  * The thread lines of an answer, by the refs the question listed. Unknown refs and state words are
- * dropped. `max`: a summary's length (today 240); `cuts` collects each that lost its end to it. Pure.
+ * dropped. A summary keeps the store's own length (a line is hidden text, its length costs him
+ * nothing); `cuts` collects each that lost its end to it. Pure.
  */
-export function readThreadLines(answer: string, refs: ThreadRefs, opts: { max?: number; cuts?: LineCut[] } = {}): Pick<StatusReport, ThreadReportKey> {
-  const max = opts.max ?? PROGRESS_MAX;
+export function readThreadLines(answer: string, refs: ThreadRefs, opts: { cuts?: LineCut[] } = {}): Pick<StatusReport, ThreadReportKey> {
   const progressOf = (raw: string, name: string): string => {
-    const p = oneLine(raw, max);
+    const p = oneLine(raw, THREAD_REPLY_MAX);
     if (opts.cuts && p.length < flat(raw).length) opts.cuts.push({ name, length: flat(raw).length });
     return p;
   };
@@ -238,7 +238,7 @@ export function readThreadLines(answer: string, refs: ThreadRefs, opts: { max?: 
     const state = stateWord(parts[1] ?? '');
     if (!target || !state || threads.has(target.id)) continue;
     // Its words are written nowhere (status-thread-line.ts stateOnlyLine), so no cut of them is told.
-    const progress = oneLine(parts.slice(2).join('|'), max);
+    const progress = oneLine(parts.slice(2).join('|'), THREAD_REPLY_MAX);
     threads.set(target.id, { id: target.id, title: target.title, state, ...(progress ? { progress } : {}), ...(target.upTo !== undefined ? { upTo: target.upTo } : {}), ...(target.hisAt !== undefined ? { hisAt: target.hisAt } : {}) });
   }
   // A title for any thread the question named (2026-12-21: a rename is the session's to make), a reaction only where he wrote since an answer.
@@ -257,7 +257,7 @@ export function readThreadLines(answer: string, refs: ThreadRefs, opts: { max?: 
   return {
     ...(threads.size ? { threads: [...threads.values()] } : {}), ...(opened.length ? { threads_new: opened } : {}), ...(named ? { ask_thread: named.id } : {}),
     ...(titles.size ? { thread_titles: [...titles.values()] } : {}), ...(seen.size ? { threads_seen: [...seen.values()] } : {}),
-    ...readSplitLines(answer, refs, { ref: refOf, state: stateWord, text: oneLine, titleMax: THREAD_TITLE_MAX, progressMax: max, progress: (raw, name) => progressOf(raw, name) }),
+    ...readSplitLines(answer, refs, { ref: refOf, state: stateWord, text: oneLine, titleMax: THREAD_TITLE_MAX, progressMax: THREAD_REPLY_MAX, progress: (raw, name) => progressOf(raw, name) }),
     ...readMergeLines(answer, refs, refOf, threads.size > 0),
   };
 }
@@ -335,7 +335,7 @@ export { patchForLine, planThreadWrites } from './status-thread-line.js';
  * card lines' word on their replies (org/reply-said.ts), handed to the store's write, whose refused
  * places go to `out.said` (org/thread-requests-said.ts); the status question's own lines give none.
  */
-export async function applyThreadLines(taskId: string, report: Pick<StatusReport, ThreadReportKey>, asks?: StatusReport | null, from?: 'reply card lines', sid?: string, scope?: AskScope, out?: { outcomes?: LineOutcome[]; said?: SaidRefusal[]; made?: OwnWritesOut['made'] }, op?: TurnBound, said?: readonly SaidLine[]): Promise<string[]> {
+export async function applyThreadLines(taskId: string, report: Pick<StatusReport, ThreadReportKey>, asks?: StatusReport | null, from?: 'reply card lines', sid?: string, scope?: AskScope, out?: { outcomes?: LineOutcome[]; said?: SaidRefusal[] }, op?: TurnBound, said?: readonly SaidLine[]): Promise<string[]> {
   // A new subject opens where it says, whatever open thread its title repeats (2026-12-21: dedupe is the agent's job).
   // An answer's new subject (FOR_USER_THREAD_NEW, asked of no session since threads_explicit_open became everyone's) opens
   // nothing, whatever it says: thread_create alone opens a thread (a brake, QA 2026-12-18 N2).
@@ -369,14 +369,8 @@ export async function applyThreadLines(taskId: string, report: Pick<StatusReport
     let written: string[] = [];
     let outcomes: LineOutcome[] = [];
     // The writes the store did not make (threads-store.ts writeOwnThreads): their lines say so.
-    const stored: OwnWritesOut = { refused: [], ...(out?.said ? { said: out.said } : {}), ...(out?.made ? { made: out.made } : {}) };
-    let before: ThreadsFile | null = null;
-    // What the lines themselves wrote, and the threads there were: the card read reads only those (org/card-full.ts linesToRead).
-    let planned: OwnThreadWrite[] = [];
-    let had = new Set<string>();
+    const stored: OwnWritesOut = { refused: [], ...(out?.said ? { said: out.said } : {}) };
     const changed = await writeOwnThreads(taskId, (cur) => {
-      before = cur;
-      had = new Set(cur.threads.map((t) => t.id));
       const said = steps.after(lines, marks);
       // Each line and mark as it names a thread now: a merge since the answer's list put its thread under another.
       const now = <T extends { id: string }>(of: readonly T[]) => linesNow(cur, of, (l) => l.id, (l, id) => ({ ...l, id })).lines;
@@ -391,14 +385,10 @@ export async function applyThreadLines(taskId: string, report: Pick<StatusReport
       restated = p.restated;
       written = p.writes.map((w) => w.id);
       outcomes = p.outcomes;
-      planned = p.writes;
       return p;
     }, by, ask !== undefined ? { ask, ...(report.ask_thread ? { named: report.ask_thread } : {}), ...(scope ? { scope } : {}) } : undefined, steps.pre, stored, said);
     outcomes = withStoreRefusals(outcomes, stored.refused);
     const did = steps.done();
-    // threads_card_full: an answered card these lines put in his sight is read alone, after the turn; what it leaves unsaid rides to the session (org/card-full.ts).
-    const full = await import('../org/card-full.js');
-    full.readLinesLater({ taskId, ...(sid ? { sessionId: sid } : {}), before, changed: full.linesToRead(changed, planned, had), door: from ? 'card_line' : 'status_line' });
     if (did.opened.length) log.session.info('status question: joined messages split into threads of their own', { taskId, opened: did.opened });
     if (did.merged.length) log.session.info('status question: repeated titles merged', { taskId, merged: did.merged });
     // Its merges of threads holding his words were never made: each is proposed to the chat, the judge's SAME's way (org/thread-for-now.ts proposeRead).

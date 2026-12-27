@@ -58,7 +58,7 @@ const VALUES = (msgId: string): unknown[] => [at(50), true, 'threads', { through
 
 describe('only seeing changes nothing', () => {
   it('finds the seen fields in the model (the list the guard sets)', () => {
-    for (const f of ['known', 'entriesRead', 'seenNote', 'askRead']) expect(THREAD_FIELDS).toContain(f)
+    for (const f of ['known', 'entriesRead', 'seenNote']) expect(THREAD_FIELDS).toContain(f)
     expect(MESSAGE_FIELDS).toContain('readAt')
   })
 
@@ -87,6 +87,6 @@ describe('only seeing changes nothing', () => {
     const rule = src('src/core/org/thread-status5.ts')
     const code = rule.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '')
     for (const f of [...THREAD_FIELDS, ...MESSAGE_FIELDS]) expect(code, `thread-status5.ts reads ${f}`).not.toMatch(new RegExp(`\\.${f}\\b`))
-    expect(code).not.toMatch(/card-seen|ask-read-mark|card-read-now/)
+    expect(code).not.toMatch(/card-seen|card-read-now/)
   })
 })

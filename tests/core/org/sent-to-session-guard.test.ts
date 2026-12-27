@@ -20,7 +20,6 @@ import path from 'node:path'
 import { deliverySid, sentToSession, type OrgThread, type ThreadDelivery, type ThreadMessage, type ThreadsFile } from '../../../src/core/org/threads-model.js'
 import { owedMessage } from '../../../src/core/org/reply-card-stop.js'
 import { reactedOnCard } from '../../../src/core/org/thread-settle.js'
-import { actRepliesToRead } from '../../../src/core/org/act-reply-read.js'
 import { pendingBySession } from '../../../src/core/org/thread-answers.js'
 import { exchangesOf } from '../../../src/core/org/thread-view.js'
 
@@ -143,17 +142,6 @@ describe('a relayed message, once delivered, reads as one typed in the session i
       const last = exchangesOf(card(mk)).at(-1)!
       expect(reactedOnCard(last, true), mk.name).toBe(true)
       expect(reactedOnCard(exchangesOf(card(mk, 's-other')).at(-1)!, true), `${mk.name}: another session's reply`).toBe(false)
-    }
-  })
-
-  it('a whole reply to his act in that session is read by the Done check (act-reply-read.ts actWholeReply, r31)', () => {
-    const card = (mk: typeof typed, sid = S) => file(thread([
-      typed('tm-1', 5, { answer: { text: 'Two metres tall.', at: at(6), sid: S } as ThreadMessage['answer'] }),
-      mk('tm-2', 10, { act: true, answer: { text: 'You are welcome.', at: at(11), sid } as ThreadMessage['answer'] }),
-    ], 'answered'))
-    for (const mk of [typed, relayed]) {
-      expect(actRepliesToRead(card(mk)).map((r) => r.thread), mk.name).toEqual(['th-bean00000001'])
-      expect(actRepliesToRead(card(mk, 's-other')), `${mk.name}: another session's reply`).toEqual([])
     }
   })
 })

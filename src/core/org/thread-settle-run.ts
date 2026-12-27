@@ -138,7 +138,7 @@ export async function settleAtTurnEnd(task: Pick<Task, 'id' | 'org_role'> & { th
 
 /**
  * Threads `ids` of node `taskId`, whose act of his just got the node's reply (reply-part-answers.ts
- * filePartAnswers, act-reply-read.ts readActReplies), settle now as at their turn's end, his words read up to
+ * filePartAnswers), settle now as at their turn's end, his words read up to
  * `upTo`; every other thread waits for its own pass. It reads neither keepsThreads nor `kept` from
  * setThreadAnswers: both are safe to skip, the rule reads the stored file. Never throws.
  */

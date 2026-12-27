@@ -118,7 +118,6 @@ const WRITERS: Record<string, string[]> = {
   'src/core/human-inbox/letter-to-thread.ts': ['state:answered'],
   // The sign-in card once nothing is owed: Walnut's own card, no question of a task's.
   'src/core/human-inbox/sign-in-card.ts': ['state:answered', 'closed.by:agent'],
-  'src/core/org/act-reply-read.ts': ['state:answered'],
   // The card that showed the task's question he answered on another card: his word (takenAskHeld reads it, wasAnsweredThere).
   'src/core/org/answered-twins.ts': ['state:working'],
   'src/core/org/ask-threads.ts': ['closed.by:agent'],

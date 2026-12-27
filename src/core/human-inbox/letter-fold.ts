@@ -103,6 +103,5 @@ export function adoptLetterInto(alert: LetterRecord, record: LetterRecord): void
   alert.sender = { ...record.sender };
   if (record.type === 'action_required' || record.actions?.length) alert.type = 'action_required';
   if (record.actions?.length) alert.actions = record.actions.map((a) => ({ ...a }));
-  if (record.askRead) alert.askRead = { ...record.askRead };
   if (record.taskRefs?.length) alert.taskRefs = [...new Set([...(alert.taskRefs ?? []), ...record.taskRefs])];
 }

@@ -3,7 +3,7 @@
  * (2026-11-30, production: the lines refused at a turn's end were only logged; the node believed them
  * written, and the user saw duplicate cards and results that never reached a card). Only that: a line
  * written as given is told nothing about its words (2026-12-23, the user: no pile of checks over an
- * agent's words); what a fast model reads unsaid on a written card is card-full.ts's one note.
+ * agent's words).
  *
  * reply-card.ts applyReplyCards hands every refusal here (tests/core/org/reply-card-told-guard.test.ts),
  * built by `refusal`. Each is logged, and told:
@@ -38,13 +38,13 @@ import { WORDS_ON_NO_CARD, type CardRead, type CardTag } from '../../lib/card-ta
 import { LATER_WORDS_ON_NO_CARD } from '../../lib/card-merge-line.js';
 import { closeKey, needsKey } from './reply-card-decision.js';
 import { clause } from '../../utils/format.js';
-import { joinWords } from './thread-agent-files-switch.js';
+import { THREAD_REPLY_MAX } from './threads-model.js';
 import { underNow } from './thread-under.js';
 import type { SaidRefusal } from './thread-requests-said.js';
 import type { GoesOnRefusal } from './thread-goes-on.js';
 import { LINE_TOLD, LINE_TOLD_ALWAYS, lineWordsCurrentNow, type LineOutcome, type LineUnwrittenReason } from '../sessions/status-thread-line.js';
 
-export type RefusalKind = 'asksOn' | 'stands' | 'seen' | 'until' | 'unread' | 'opening' | 'unnamed' | 'gone' | 'merge' | 'under' | 'close' | 'needs' | 'yielded' | 'nothing' | 'unwritten' | 'thin' | 'asks' | 'cut' | 'newer' | 'turnunread' | 'said' | 'notapplied';
+export type RefusalKind = 'asksOn' | 'stands' | 'seen' | 'until' | 'unread' | 'opening' | 'unnamed' | 'gone' | 'merge' | 'under' | 'close' | 'needs' | 'yielded' | 'unwritten' | 'cut' | 'newer' | 'turnunread' | 'said' | 'notapplied';
 
 /** A card line that was not written, or (`notice`) one that was and whose session is told something of it. */
 export interface LineRefusal {
@@ -57,8 +57,6 @@ export interface LineRefusal {
   reason: string;
   /** A line for a closed thread that carried a result: that result is on no card now. */
   lostResult?: boolean;
-  /** A Done check verdict took the line's words and state off the card again after they were written (done-turn-end.ts). */
-  undone?: true;
   /** A state line with new words that wrote nothing (sessions/status-thread-line.ts LINE_TOLD): why, and (store_refused) the store's words. */
   why?: LineUnwrittenReason;
   store?: { code: string; text: string };
@@ -151,21 +149,15 @@ export const refusal = {
   turnUnread: (endedAt: string): LineRefusal => ({ kind: 'turnunread', key: `turnunread:${endedAt}`, reason: `Walnut could not read all of your turn that ended at ${endedAt}: write any card line of it again in your next reply.` }),
   /** The turn end's write of the lines failed part way, or before it began (reply-card.ts applyReplyCards, card-lines-lost.ts): some or all were not written. Told once per turn end. */
   notApplied: (endedAt: string): LineRefusal => ({ kind: 'notapplied', key: `notapplied:${endedAt}`, reason: `Walnut failed while writing the card lines of your turn that ended at ${endedAt}, so some or all of them were not written: read each thread they named (thread_get) and write again, in your next reply, every line whose state or words are not there.` }),
-  /** The Done check read the line's words as only handing the work on (done-turn-end.ts): they are not on the card. `undone`: they were, and were taken off again. */
-  nothing: (thread: string, summary: string, why = '', undone = false): LineRefusal => ({ kind: 'nothing', thread, key: `nothing:${thread}:${summary}`, reason: `${thread}: the Done check read its card as handed on${why ? ` (${why})` : ''}; ${undone ? 'its words and state were taken off the card again' : 'its words were not written'}`, ...(undone ? { undone: true as const } : {}) }),
   /** A state line whose new words wrote nothing (threads_line_words_current; reply-card.ts writeCards). Told once while it stands. */
   unwritten: (thread: string, why: LineUnwrittenReason, store?: { code: string; text: string }): LineRefusal => ({ kind: 'unwritten', thread, key: `${UNWRITTEN}${thread}:${why}`, reason: `${thread}: its line's words were not written (${why}${store ? `: ${store.code}` : ''})`, why, ...(store ? { store } : {}) }),
-  /** Written, but read alone the card leaves something unsaid (card-full.ts, after the turn's end): `note` is what it is told. */
-  thin: (thread: string, note: string): LineRefusal => ({ kind: 'thin', thread, key: `thin:${thread}:${note}`, reason: note }),
-  /** Written as a result, yet its own words ask him something its work waits on (card-ask.ts, threads_ask_is_needs): its own ride, never the gap's. */
-  asks: (thread: string, note: string): LineRefusal => ({ kind: 'asks', thread, key: `asks:${thread}:${note}`, reason: note }),
   /** A place a line named for its reply (continues, replaces) the server refused (thread-requests-said.ts): the line was written, its reply filed by the rule. Or its same (request-words-write.ts): nothing grouped. */
   said: (r: SaidRefusal): LineRefusal => ({ kind: 'said', thread: r.thread, key: `said:${r.thread}:${r.what}:${r.code}`, reason: r.text, rideApart: r.what, ...(r.what === 'answers' || r.code === 'meant' ? { notice: true as const } : {}) }),
   /** The line's words="..." ended no decision (answer-said.ts, whose one line says why and what to do): the line itself is written. */
   words: (c: CardTag, why: string): LineRefusal => ({ kind: 'said', thread: c.thread, key: `words:${c.thread}:${c.words}`, reason: `words="..." on ${c.thread} ended no decision: ${clause(why)}.`, notice: true }),
   /** state="done" with words that answer the thread's decision: they are kept as his answer, and no card closes by surprise (answer-said.ts). */
   keptOpen: (c: CardTag): LineRefusal => ({ kind: 'said', thread: c.thread, key: `kept-open:${c.thread}:${c.words}`, reason: `words="..." on ${c.thread} is kept as his answer; ${c.thread} stays open, its reply is his to read. To close it because he asked: thread_update {"id":"${c.thread}","close":"acked","user_words":"<his words>"}.`, notice: true }),
-  /** Written, but a line's summary was over what a card holds and lost its end (card-full.ts lineSummaryMax). `name`: its thread, or a new thread's title. */
+  /** Written, but a line's summary was over what a card holds and lost its end (threads-model.ts THREAD_REPLY_MAX). `name`: its thread, or a new thread's title. */
   /** `inReply`: the words were a card line's, whose card is the reply; a part's words or a summary's say where they go then. */
   cut: (name: string, length: number, max: number, thread?: string, inReply?: 'part' | 'summary' | 'turn'): LineRefusal => ({
     kind: 'cut', key: `cut:${thread ?? name}:${length}`, ...(thread ? { thread } : {}),
@@ -185,7 +177,7 @@ export function unwrittenText(thread: string, why: LineUnwrittenReason | undefin
   switch (why) {
     case 'kept_result': return `${head}: its card holds a result he has not read. Write what changed with thread_update {"id":"${thread}","reply":"<your new words>"}.`;
     case 'acked': return `${head}: he acknowledged its result. A line with state="done" needs="nothing" closes it; real news for him goes on with thread_update {"id":"${thread}","state":"done","reply":"..."}.`;
-    case 'nothing_to_read': return store ? `${thread}: ${store.text}` : `${head}: it gave no words of its own (none, or words the Done check read as only handing the work on), and its card holds nothing for him to read (no summary, no answer under a message of his), so it keeps its state. Give the line again with what he should read, readable on its own.`;
+    case 'nothing_to_read': return store ? `${thread}: ${store.text}` : `${head}: it gave no words of its own, and its card holds nothing for him to read (no summary, no answer under a message of his), so it keeps its state. Give the line again with what he should read, readable on its own.`;
     case 'answer_in_reply': return `${thread}: this status line did not mark it answered: his newest message there still waits, and no part of your reply answered it. The answer goes in your chat reply, above this thread's card line.`;
     // A reopen or a needs a line never makes: giving the line again would be dropped the same way.
     case 'store_refused': return store?.code === 'hands_to_user'
@@ -194,10 +186,6 @@ export function unwrittenText(thread: string, why: LineUnwrittenReason | undefin
     default: return `${head}${why ? ` (${why})` : ''}.`;
   }
 }
-
-/** A line whose words the Done check read as only handing the work on: they are on no card, and what to give instead. */
-export const nothingText = (thread: string, undone: boolean): string =>
-  `the words of the line for ${thread} only say the work was passed on or is under way, so ${undone ? 'they were taken off the card again, and it holds what it held before that line' : 'they were not written on the card'}. If nothing is in for him yet, its line with state="snoozed" (others or a time have it) or state="wip"; ${underNow() ? `if it serves the work of another open thread, ${joinWords(thread)}; if a separate question of it, add under="th-..."` : `if it is the same matter as another open thread, ${joinWords(thread)}`}; if the result is in, say it in the reply above the same line.`;
 
 const period = (s: string) => (/[.!?]$/.test(s) ? s : `${s}.`);
 
@@ -278,15 +266,12 @@ export async function refusalText(r: LineRefusal): Promise<string> {
     case 'close': return L.close(t, r.reason);
     case 'needs': return L.needs(t, r.reason);
     case 'yielded': return r.question ? yieldedQuestionText(t, r.question) : `${r.unbounded ? yieldedUnboundedText(t) : yieldedText(t)}${r.unheard ? UNHEARD_ASK : ''}`;
-    case 'nothing': return nothingText(t, !!r.undone);
     case 'unwritten': return unwrittenText(t, r.why, r.store);
     case 'opening':
     case 'asksOn':
     case 'stands':
     case 'seen':
     case 'until':
-    case 'thin':
-    case 'asks':
     case 'cut':
     case 'newer':
     case 'said':
@@ -376,6 +361,11 @@ export async function tellRefusals(input: { taskId: string; sessionId: string; r
   }
   log.task.info('reply card lines: refused', { taskId, sessionId, ...(input.via ? { via: input.via } : {}), refused: out.map((r) => ({ thread: r.thread, kind: r.kind, reason: r.reason, ...(r.notice ? { notice: true } : {}), told: r.told ? 'now' : 'before' })) });
   return out;
+}
+
+/** What status lines lost to the store's cap, told to the session that wrote them (its next message, its next question's row). */
+export async function tellLineCuts(input: { taskId: string; sessionId: string; cuts: ReadonlyArray<{ name: string; length: number }> }): Promise<void> {
+  await tellRefusals({ taskId: input.taskId, sessionId: input.sessionId, refusals: input.cuts.map((c) => refusal.cut(c.name, c.length, THREAD_REPLY_MAX)), turnEnd: new Date().toISOString() });
 }
 
 /** A decision that was not written: its thread, the words told for it, its riding item, and the thread's row that may say it instead. */

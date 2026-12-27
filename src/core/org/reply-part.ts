@@ -197,11 +197,6 @@ export function itsRequestOnly(t: Pick<OrgThread, 'messages'>, ids: readonly str
   return ids.filter((id) => !asks.has(id) || named(id) || also(id) || stands(at, id));
 }
 
-/** The lines as the Done check reads them (done-read.ts tellDoneLate): a line under words of the reply reads those words, its card. Pure. */
-export function doneLines<C extends Pick<CardTag, 'part' | 'summary'>>(cards: readonly C[]): C[] {
-  return cards.map((c) => { const part = replyPartText(c.part); return part ? { ...c, summary: part } : c; });
-}
-
 /**
  * A line of the status answer with the switch on: its words are the latest line, never the
  * description, whatever its state and whoever wrote the description (a reply's part, an op, an

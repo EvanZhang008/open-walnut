@@ -2,8 +2,8 @@
  * Ratchet: a route whose write waits on a model read runs under its caller's deadline
  * (src/lib/answer-by.ts withCallerAnswerBy), so the read lets go before the caller stops waiting
  * (src/core/fast-model-call.ts fitToCaller). 2026-11-30: three thread_create calls in a row were
- * given up by their caller at 10 s while the same-ask meaning read and the whole-card read ran to
- * their own caps inside them.
+ * given up by their caller at 10 s while the same-ask meaning read and a read of the whole card
+ * (gone since) ran to their own caps inside them.
  *
  * Enumerated from the source: every route file under src/web/ that imports one of the doors of a
  * card that asks the user (DOORS) is listed in WRAPPED, with the code that proves its handlers run
@@ -12,7 +12,7 @@
  * What it cannot see: a route that reaches a door through another module (an import chain longer
  * than one step), and a handler of a listed file that its wrapper does not cover. A read made
  * outside any scope (a turn-end check, a background job) has no caller to outlast, so it is not
- * checked here; the one read built to outlive its request says so (`outlivesCaller`).
+ * checked here.
  *
  * The other half: only a read something waits on is cut to its caller. Such a read carries a cap
  * (`capMs`); a read with none is background work that keeps its budget whichever request started
@@ -34,20 +34,18 @@ const code = (rel: string) => read(rel).replace(/\/\*[\s\S]*?\*\//g, '').replace
 
 /** The modules a card that asks the user goes through, each waiting on a model read before its write. */
 const DOORS = [
-  'core/org/threads-store', // thread_create, thread_update: the same-ask meaning read and the whole-card read
+  'core/org/threads-store', // thread_create, thread_update: the same-ask meaning read
   'core/sessions/report-set', // task_report_set: the report's ask
   'core/human-inbox/letter-ops', // a decision letter (user-kind-letter.ts)
-  'core/human-inbox/user-kind-letter',
   'core/boards/choice-same-ask', // a new Board choice
   'core/same-ask-tree', // refuseSameAsk, which makes the meaning read
   'core/same-ask-meaning',
-  'core/org/card-whole',
 ]
 const doorImport = new RegExp(`(?:\\.\\./)+(?:${DOORS.map((d) => d.replace(/[/-]/g, (c) => `\\${c}`)).join('|')})\\.js`)
 
 /** Route files whose handlers run under the scope, and the code that shows it. */
 const WRAPPED: Record<string, RegExp> = {
-  // A few lines may come first (the answer's own shaping: card-full-told.ts withoutFullTold), as in board-v1.ts.
+  // A few lines may come first (the answer's own shaping: thread-own-marks.ts withoutOwnMarks), as in board-v1.ts.
   // A GET's handler runs in its read scope too (core/read-scope.ts), inside the deadline's.
   // The whole handler is `answer`, what shapes the answer included, and only `run` (that handler) is run.
   'src/web/routes/org-threads-v1.ts': /function route\(fn[^\n]*\) \{\s*return \(req: Request, res: Response\) => \{\s*const answer = async \(\) => \{(?:(?!\n {4}\})[\s\S])*?\n\s*await fn\(req, res\)\n\s*\}\n\s*const run = req\.method === 'GET' \? \(\) => withReadScope\(answer\) : answer\n\s*withCallerAnswerBy\(req\.headers, run\)/,
@@ -74,11 +72,6 @@ const EXEMPT: Record<string, string> = {
 const READ_HELPERS = ['src/core/fast-model-call.ts', 'src/core/org/thread-audit-call.ts']
 /** Files whose reads a write or an answer waits on: each carries a cap, so its caller's deadline cuts it. */
 const WAITED_ON = [
-  'src/core/org/card-whole.ts', // the whole-card read, before a card that asks him is written
-  'src/core/org/card-kind-read.ts', // whether the step a card asks for sends his own words, beside the whole-card read and on its cap
-  'src/core/org/card-full-confirm.ts', // the confirm of a gap the whole-card read named, in what is left of that read's cap
-  'src/core/org/card-ask.ts', // the ask read beside an answered card's read (threads_ask_is_needs), on its own cap (ASK_CAP_MS), outside the write's deadline
-  'src/core/org/done-has-result.ts', // the Done check's read (it opts out: outlivesCaller)
   'src/core/org/thread-compact-run.ts', // the combined words of a compact: the route's answer waits on it, and its own run by itself keeps the same cap
   'src/core/org/organize/close.action.ts', // the Organize close's read of the threads the rule may close: the route's answer waits on it
   'src/core/org/organize/merge.action.ts', // the Organize merge's read of the pairs it proposes: the route's answer waits on it
@@ -152,21 +145,16 @@ describe('a route that waits on a card read runs under its caller\'s deadline', 
   it('the executor sends its own deadline on every call, and the reads honour it', () => {
     expect(code('src/ops/executor.ts')).toMatch(/\.\.\.answerByHeader\(Date\.now\(\) \+ Math\.min\(timeoutMs, CLIENT_HOLD_MAX_MS\)\)/)
     const fast = code('src/core/fast-model-call.ts')
-    expect(fast).toMatch(/const budget = c\.capMs && !c\.outlivesCaller \? fitToCaller\(channel\) : channel;\s*if \(budget === null\) throw new FastCallTimeoutError\(\);/)
+    expect(fast).toMatch(/const budget = c\.capMs \? fitToCaller\(channel\) : channel;\s*if \(budget === null\) throw new FastCallTimeoutError\(\);/)
     expect(code('src/core/org/thread-audit-call.ts')).toMatch(/const cap = c\.capMs \? fitToCaller\(c\.capMs\) : Infinity;\s*if \(cap === null\)/)
   })
 
   it('every read is one something waits on (capped) or background work (no cap), never a mix', () => {
     const makers = routeFiles('src').filter((f) => !READ_HELPERS.includes(f) && calls(f).length > 0).sort()
-    expect(calls('src/core/org/card-whole.ts')[0], 'the whole of a call is read, to its closing bracket').toMatch(/^auditRead\('whole', \{[\s\S]*\}\)$/)
+    expect(calls('src/core/org/thread-compact-run.ts')[0], 'the whole of a call is read, to its closing bracket').toMatch(/^auditRead\('compact', \{[\s\S]*\}\)$/)
     expect(makers, 'a new model read: give it a capMs and list its file in WAITED_ON when a write or an answer waits on it, else list it in BACKGROUND with what bounds it')
       .toEqual([...WAITED_ON, ...Object.keys(BACKGROUND)].sort())
     for (const f of WAITED_ON) for (const c of calls(f)) expect(c, `${f}: a read something waits on carries a cap`).toMatch(/\bcapMs\b/)
     for (const f of Object.keys(BACKGROUND)) for (const c of calls(f)) expect(c, `${f}: a capped read is cut to its caller; move the file to WAITED_ON`).not.toMatch(/\bcapMs\b/)
-  })
-
-  it('only the Done check\'s read outlives its caller', () => {
-    const outlives = routeFiles('src').filter((f) => /\boutlivesCaller: true\b/.test(code(f)))
-    expect(outlives, 'a read that ignores its caller\'s deadline: say here why it is built to outlive its request').toEqual(['src/core/org/done-has-result.ts'])
   })
 })

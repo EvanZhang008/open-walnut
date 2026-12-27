@@ -61,7 +61,7 @@ describe('a line\'s word, built from the line', () => {
   })
 })
 
-/** His reply's words above a line, read the way the turn's end reads them, and the line's word for the write (reply-card.ts saidLinesNow). */
+/** His reply's words above a line, read the way the turn's end reads them, and the line's word for the write (reply-card.ts saidOfLines). */
 const lineSaid = (state: string, more = '') => saidOfLines(readCardTags(`<walnut-card thread="${T}" state="${state}"${more}/>`, { said: true }).cards)
 /** The line's part as the turn's end files it under his message: holding words for working and update alike (reply-part-answers.ts HOLDING). */
 const part = (text: string) => (x: ThreadsFile) => put(x, withAnswer(get(x, T), 'tm-f00001', text, 5, { part: true, interim: true }))

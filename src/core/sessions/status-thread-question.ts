@@ -122,7 +122,7 @@ export async function threadQuestionFor(task: Pick<Task, 'id' | 'org_role' | 'th
     // The card lines this session's turn end did not write, said on their rows (org/reply-card-told.ts).
     const refused = refusedRowsFor(task.id, at.sessionId, readAt);
     const queued = at.sessionId ? await queuedLines(at.sessionId) : new Map<string, QueuedLine[]>();
-    // The threads its own op wrote in the turn asked about, unless something is told on their row (a refusal, a card-full telling).
+    // The threads its own op wrote in the turn asked about, unless something is told on their row (a refusal).
     const opWrote = new Set(file.threads.filter((t) => !refused.has(t.id) && opWroteThisTurn(t, at.bound)).map((t) => t.id));
     const out = threadQuestionOf(file, task, { carded, dropped: linesThatAsked(task.id, readAt, file.threads), refused, last: lastListed(task.id), ...(queued.size ? { queued } : {}), ...(opWrote.size ? { opWrote } : {}) }, langName, readAt);
     // The rows that say a refusal: told only once the question reached the session (status-question.ts askStatus).

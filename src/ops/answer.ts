@@ -228,7 +228,7 @@ const keepKey = (key: string): boolean => KEEP_KEYS.has(key) || /(^id$|_id$|Id$|
  * only "keep", its last option cut with the tail of the list. Such a list is never cut in part: its
  * texts may be shortened, and when nothing else is left it is left out whole, which `_cut` names. A
  * long list under such a name is lookup results, cut like any list. A card's `buttons` are its
- * options under the name the card shows them by (card-whole.ts CardFace): the same set.
+ * options under the name the card shows them by (ask-card.ts choiceShapes): the same set.
  */
 const CHOICE_KEYS = /(^|_)(options|choices|buttons)$|(Options|Choices|Buttons)$/
 export const CHOICES_WHOLE_MAX = 12

@@ -398,8 +398,6 @@ async function resolveOnce(taskId: string, endedAt: string | null): Promise<numb
   const upTo = endedAt ?? new Date().toISOString();
   const kept = await store.setThreadAnswers(taskId, found, { upTo });
   if (kept) log.task.info('org threads: answers kept', { taskId, kept });
-  // A whole reply under his act is read by the Done check, and settles when it holds no result (act-reply-read.ts); nothing waits for it.
-  if (kept) void import('./act-reply-read.js').then((m) => m.readActReplies(taskId, upTo), () => undefined);
   return kept;
 }
 

@@ -228,8 +228,8 @@ export async function settleChatFirst(input: ForNowTurn, threads: readonly OrgTh
  * reopen one it did not finish. Checked inside the write: `t` still chat only with the messages read,
  * `into` still joinable, so the store never refuses it.
  * `lineToCome`: the turn's line for `into` is written after this join
- * (joinBeforeLines) and alone says answered: its words may be held by the Done check, which left his
- * new message on a card called answered with only "handed to another task" under it (2026-12-25).
+ * (joinBeforeLines) and alone says answered (2026-12-25: his new message stood on a card
+ * called answered with only "handed to another task" under it).
  * Answers whether it joined.
  */
 async function joinTurn(input: ForNowTurn, t: OrgThread, into: string, lineToCome = false): Promise<boolean> {

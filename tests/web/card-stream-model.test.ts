@@ -16,7 +16,7 @@ import { LiveStore } from '../../web/src/components/org/card-stream'
 import { neverReadBlocks } from '../../web/src/stream/render-filter'
 import { heldReplies } from '../../web/src/stream/sent-back'
 import type { StreamingBlock } from '../../web/src/stream/stream-reducer'
-import { CHECK_WAIT_MS, WHOLE_CAP_MS } from '../../src/core/org/reply-card-wait'
+import { CHECK_WAIT_MS, TURN_CARDS_WRITTEN_MS } from '../../src/core/org/reply-card-wait'
 import { cardOpenLine, cardTagLine } from '../../src/lib/card-tag'
 
 const A = 'th-aaaaaaaaaaaa'
@@ -146,10 +146,11 @@ describe('the words wait for the server\'s write by the server\'s own bound (rev
   const written = thread(A, { messages: [{ id: `tm-${A}`, at: at(1), text: 'How deep?', via: 'chat', answer: { text: 'Forty cm', at: at(6), part: true } }] })
 
   it('the bound is the server\'s worst case, read from its constants', () => {
-    expect(END_WAIT_MS).toBeGreaterThan(CHECK_WAIT_MS + WHOLE_CAP_MS)
+    expect(END_WAIT_MS).toBe(TURN_CARDS_WRITTEN_MS)
+    expect(END_WAIT_MS).toBeGreaterThan(CHECK_WAIT_MS)
   })
 
-  for (const ms of [CHECK_WAIT_MS, 5_000, WHOLE_CAP_MS]) {
+  for (const ms of [CHECK_WAIT_MS, 5_000, 8_000]) {
     it(`a write ${ms} ms after the turn ended: the words stay until it, and the stored card is the same render`, () => {
       // Before the write: the end line came and nothing changed, so the words stay (the bound,
       // above, is past every one of these writes).

@@ -80,16 +80,12 @@ export const notesIn = (summary: string): string[] => (EARLIER_NOTE.exec(summary
 /**
  * A summary as its own words and the earlier note written into its end (a card written by the
  * older writers keeps the note inside `reply`): `note` its words, the heads taken off; none when it
- * holds no note. `was`: the words the card held before a write (thread-one-matter.ts cardWordsOf).
- * Walnut writes the note only from those words (withEarlier cuts them, older builds' merges and status
- * lines kept them whole), so a note whose words were not on the card is a node's own text under a head
- * it typed, and stays in `head` (the card-full read, card-full.ts answeredFace). Pure.
+ * holds no note. Pure.
  */
-export function splitEarlier(summary: string, was?: string): { head: string; note?: string } {
+export function splitEarlier(summary: string): { head: string; note?: string } {
   const m = EARLIER_NOTE.exec(summary);
   if (!m) return { head: summary.trim() };
   const note = m[0].replace(EARLIER_HEADS, '\n\n').trim();
-  if (was !== undefined && note && !flat(was).includes(flat(note).replace(/\u2026$/, '').trimEnd())) return { head: summary.trim() };
   return { head: summary.slice(0, m.index).trim(), ...(note ? { note } : {}) };
 }
 

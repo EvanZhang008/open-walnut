@@ -5,7 +5,7 @@
  * read; two sites judged it twice). Every answer carrying a thread or a list of them gets it once per
  * thread; nothing else is touched; and it is applied in the one place every threads answer is shaped
  * (org-threads-v1.ts shapeAnswer, inside route(), which every handler of the threads routes and the
- * items door runs through: tests/core/org/card-full-told.test.ts), set before the handler runs; no
+ * items door runs through), set before the handler runs; no
  * other route judges it. Invented garden data.
  */
 import { readdirSync, readFileSync } from 'node:fs'

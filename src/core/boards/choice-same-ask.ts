@@ -6,9 +6,6 @@
  */
 import { choiceSpecs } from './board-html.js';
 import { resolveChoiceRef } from './open-choice.js';
-import type { CardFace, DoorRead } from '../org/card-whole.js';
-import type { BoardChoiceSpec } from './board-html.js';
-import type { AskReadMark } from '../org/ask-read-mark.js';
 
 /** The choices `after` adds to `before`, with the task each asks for (its `task`, else the Board's). */
 export function newChoices(boardTaskId: string, before: string | undefined, after: string, allIds: readonly string[]): Array<{ id: string; taskId: string; text: string }> {
@@ -37,42 +34,4 @@ export async function refuseSameAskChoices(boardTaskId: string, before: string |
     const id = `choice:${boardTaskId}/${c.id}`;
     await refuseSameAsk(c.taskId, title, 'choice', input, options, { id, key: id, more: options.join('\n'), card: { ask: title, options } }, undefined, boardTaskId);
   }
-}
-
-/**
- * The door's read of each new choice of a Board write (org/card-whole.ts readCardAtDoor): away from the
- * Board its card shows its title and options only. Read by meaning, one call a new choice. The route
- * keeps their marks, tells what one leaves unsaid on its answer, and reads again soon one that went
- * with no verdict, once it is written (org/card-owed.ts).
- */
-export async function readNewChoices(boardTaskId: string, before: string | undefined, after: string): Promise<Array<{ id: string; ref: string; read: DoorRead }>> {
-  const old = before ? choiceSpecs(before) : {};
-  const { readCardAtDoor } = await import('../org/card-whole.js');
-  const reads: Array<{ id: string; ref: string; read: DoorRead }> = [];
-  for (const [id, spec] of Object.entries(choiceSpecs(after))) {
-    if (Object.hasOwn(old, id) || !spec.title?.trim()) continue;
-    const read = await readCardAtDoor(choiceFace(spec), 'choice', boardTaskId, `choice:${boardTaskId}/${id}`);
-    reads.push({ id, ref: `${boardTaskId}/${id}`, read });
-  }
-  return reads;
-}
-
-/** A Board choice's card as he reads it away from the Board: its title and its options. The one builder, the door's and the later read's (org/card-owed.ts). Pure. */
-export function choiceFace(spec: Pick<BoardChoiceSpec, 'title' | 'options'>): CardFace {
-  return { title: spec.title, buttons: spec.options.map((o) => ({ label: o.label })) };
-}
-
-/**
- * Keep `mark` with the choice `id` of `boardTaskId`'s Board, quietly (no version, no event), while
- * the choice there still `holds` it (its words are the ones read); marks of choices gone go too.
- */
-export async function markChoiceRead(boardTaskId: string, id: string, mark: AskReadMark, holds: (spec: BoardChoiceSpec) => boolean): Promise<void> {
-  const { updateBoard } = await import('./board-store.js');
-  await updateBoard(boardTaskId, (cur) => {
-    if (!cur) throw new Error('no board');
-    const specs = choiceSpecs(cur.html);
-    const spec = specs[id];
-    const kept = Object.fromEntries(Object.entries(cur.choice_read ?? {}).filter(([k]) => Object.hasOwn(specs, k)));
-    return { ...cur, choice_read: spec && holds(spec) ? { ...kept, [id]: mark } : kept };
-  }).catch(() => { /* no board: nothing to keep */ });
 }

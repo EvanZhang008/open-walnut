@@ -35,13 +35,12 @@ beforeAll(async () => {
   // His one switch, as Settings writes it: Threads on, nothing else of Threads.
   const put = await fetch(`${flow.base}/api/config`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ experimental: { threads: true } }) })
   expect(put.status).toBe(200)
-  // The model reads the set makes answer at once: the card says it all, and nothing joins.
-  setAuditReadOverride('whole', async () => 'Cannot place: nothing\nWHOLE')
+  // The model reads the set makes answer at once: nothing joins.
   setAuditReadOverride('join', async () => '')
   flow.statusAnswer = 'FOR_USER_STATE: working\nFOR_USER_NOW: Digging the beds.'
 }, 180_000)
 
-afterAll(async () => { setAuditReadOverride('whole', null); setAuditReadOverride('join', null); await stopFlow() })
+afterAll(async () => { setAuditReadOverride('join', null); await stopFlow() })
 
 /** A thread call as the session makes it (its caller header). */
 async function asSession(method: string, path: string, body: unknown): Promise<{ status: number; json: Record<string, any> }> {

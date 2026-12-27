@@ -15,8 +15,7 @@
  * it on every call) its budget is cut to what is left of that less the way back; with almost
  * nothing left it throws its timeout at once (fitToCaller). A read with no cap is background work
  * nothing waits on (the thread check, a join check started beside a write): it keeps its budget
- * whichever request it was started in. A capped read built to outlive its request opts out
- * (`outlivesCaller`).
+ * whichever request it was started in.
  */
 import { ambientAnswerBy } from '../lib/answer-by.js';
 import { MODEL_CATALOG } from '../model/providers/model-catalog.js';
@@ -42,9 +41,6 @@ export interface FastModelCall {
    *  (same-ask-meaning.ts) gives up rather than hold the write for a minute. It also marks the read
    *  as one its caller waits on, so the caller's own deadline cuts it too (fitToCaller). */
   capMs?: number;
-  /** The read is built to run past the request it starts in (the Done check's, told at the turn's
-   *  end: done-has-result.ts): no caller's deadline cuts it. */
-  outlivesCaller?: boolean;
 }
 
 /**
@@ -102,7 +98,7 @@ export async function callFastModel(c: FastModelCall): Promise<{ text: string; m
   const config = await getConfig();
   const model = c.model ?? fastModelFor(config);
   const channel = Math.min(fastCallBudgetMs(config, c.directMs), c.capMs ?? Infinity);
-  const budget = c.capMs && !c.outlivesCaller ? fitToCaller(channel) : channel;
+  const budget = c.capMs ? fitToCaller(channel) : channel;
   if (budget === null) throw new FastCallTimeoutError();
   const started = Date.now();
   const maxTokens = Math.max(c.maxTokens ?? 0, FAST_READ_MIN_TOKENS);

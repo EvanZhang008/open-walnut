@@ -48,21 +48,12 @@ import { markRuleRefusal } from '../middleware/rule-refusal.js'
 import { isImageAttachError } from './images.js'
 import { callerSidHeader, wordsCallerSid } from './changed-by.js'
 import { withCallerAnswerBy } from '../../lib/answer-by.js'
-import { withoutLetterBookkeeping } from '../../core/org/ask-read-mark.js'
 import {
   LETTER_HTML_MAX_BYTES, letterFieldMaxBytes,
   type AgentReplyInput, type NewLetter,
 } from '../../core/human-inbox/types.js'
 
 export const humanInboxV1Router = Router()
-
-// A card's read mark (org/ask-read-mark.ts) is Walnut's own bookkeeping: no letter a v1 answer carries
-// has it, whatever route or relay wrote the answer.
-humanInboxV1Router.use('/human-inbox', (_req: Request, res: Response, next: NextFunction) => {
-  const json = res.json.bind(res)
-  res.json = (b: unknown) => json(withoutLetterBookkeeping(b))
-  next()
-})
 
 /** Relay actions ignore sessionId; pass the same placeholder as notifications. */
 const SERVER_RELAY_SID = '__server__'
@@ -122,8 +113,6 @@ const ERROR_CODES: Record<string, string> = {
   credential: 'credential',
   // An info letter the user did not ask for, from a session (info-letter-rule.ts).
   info_not_inbox: 'info_not_inbox',
-  // A decision letter that refers to content it does not carry (org/card-whole.ts).
-  not_on_card: 'not_on_card',
   // A test run or a browser under automation answering, replying to or settling a letter (letter-ops.ts refuseStandIn).
   stand_in: 'stand_in',
 }
@@ -140,7 +129,7 @@ function asLetterError(err: unknown): LetterErrorLike | null {
  * Run one handler under the route deadline, translating store errors into the
  * frozen shape. `next` still funnels genuinely unexpected failures. The handler
  * runs under the earlier of its request's deadline and this route's own (lib/answer-by.ts): a
- * decision letter waits on the same-ask and whole-card reads, which let go before either ends.
+ * decision letter waits on the same-ask reads, which let go before it ends.
  */
 async function guard(
   req: Request,

@@ -40,7 +40,7 @@ export type UsageSource =
   | 'thread-readable' // a readable title and summary of a long or other-language request of his (core/org/thread-readable-write.ts, experiment threads_request_readable)
   | 'thread-audit' // Walnut's small-model reads of thread cards (core/org/thread-audit-call.ts auditRead: card reads, one-matter checks, Organize)
   | 'thread-benchmark' // retired: older rows only (the Threads benchmark's model read of a day, removed 2026-12-18)
-  | 'thread-done-check' // whether an answered or done card line holds something for him (core/org/done-has-result.ts, experiment threads_done_has_result)
+  | 'thread-done-check' // retired: older rows only (whether a Done card held something for him, removed 2026-12-27)
   | 'reply-language' // retired: older rows only (a progress line rewritten in the user's language)
   | 'voice-ack' // voice mode's one-sentence acknowledgement while the session starts on the message (core/sessions/voice-ack.ts)
   | 'progress-translate' // progress lines in another language than the user's, translated for him to read (core/sessions/step-translate.ts)

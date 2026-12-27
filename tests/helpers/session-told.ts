@@ -11,7 +11,7 @@
  * Never read what a session was told from its live queue alone: a row leaves it as soon as the
  * session's CLI takes and answers it, and an e2e session can run one (the CLI stand-in,
  * tests/setup/claude-stand-in.ts, since 2026-10-02). A count of rows told at different times then
- * depends on how fast the stand-in took the first (2026-12-21, tests/e2e/card-owed.test.ts:248: the
+ * depends on how fast the stand-in took the first (2026-12-21, an e2e test since removed: the
  * first card-check note was taken and gone before the second was counted).
  * Guard: tests/core/e2e-told-from-queue-guard.test.ts.
  *

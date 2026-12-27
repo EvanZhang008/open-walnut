@@ -174,8 +174,7 @@ describe('(a) no door leaves a thread answered with nothing to read', () => {
 })
 
 // Words of every kind under an answered line: a result, one that reads like holding words (review r1), holding words
-// themselves. The state is the node's word (2026-12-23): a line that means work still under way says working, and the
-// Done check (done-read.ts, status-thread-line-done-held.test.ts) is what catches one that says answered all the same.
+// themselves. The state is the node's word (2026-12-23): a line that means work still under way says working.
 const RESULTS: Record<string, string> = {
   'a real result in Chinese': '\u4e24\u4e2a 300 \u5347\u5806\u80a5\u7bb1\u5df2\u4e0b\u5355\uff0c\u5468\u4e94\u9001\u5230\u3002',
   'English "It\'s working now."': 'It\'s working now.',
@@ -307,7 +306,6 @@ const LISTED: Record<string, [number, string]> = {
   'src/core/org/thread-take-back.ts': [2, 'his words taken back unread: the state the thread had before them, its answer as it was'],
   'src/core/org/threads-model.ts': [13, 'updateThread itself (the rule runs before its return: patch.state, a question the agent calls void with outdated, a reopen, a hidden card with new words), the normalizer, openThread (an open is in the state it gives), mergeThreads, which raises a card only with the joined words carried in, and boxActOn, whose state is ackOwedState\'s (working or pending, never answered)'],
   'src/core/org/threads-store.ts': [3, 'a status answer\'s new subject, opened answered and moved to its own state in the same write, answered only with something to read (writeOwnThreads checks answeredEmpty, else working), and the refused record of that answered write (nothing_to_read, never written)'],
-  'src/core/org/act-reply-read.ts': [1, 'the line shape the Done check reads a whole reply under his act as, never a write of a card'],
   'src/core/org/unnamed-answer.ts': [1, 'asks, on a copy, which questions would wait once the thread is handed back; never stored'],
   'src/core/sessions/status-thread-line.ts': [7, 'a line\'s patch (TARGET, the done path, linePatch\'s shorthand `{ state }`), checked by readablePlan, where it fills or refuses; readablePlan\'s own read of the state the patch leaves; and a done line\'s close of a card his reaction is on (reactedOnItsCard), answered with its answers read, through updateThread'],
   'src/core/sessions/status-thread-split.ts': [2, 'a status answer line as parsed, written through the line plan'],

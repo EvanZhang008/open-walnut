@@ -4,19 +4,17 @@
  *           organize/, and older rows of the removed card check): both cards as they were,
  *           what nominated the pair, the verdict and reason, and whether the node kept it apart;
  *           kept JUDGED_KEPT_MS, at most JUDGED_MAX a node. And the node's last proposal by meaning
- *           (thread-audit-meaning.ts), the Organize key's records, and the cards the retired thread
- *           check marked told or whole (`told`, `whole`: still read). The fields only that check
- *           read (ride, sent, again, wokeAt, lastPassAt, a pair's second read) are dropped when an
- *           older file is read, so the next write leaves them out.
- *   days    per day (UTC) and per node: the reads of answered or done lines at a turn's end
- *           (done-has-result.ts: `done` per class, `doneMs`), and the older days' thread-check
- *           counts as they were written (no new day gets them). Kept DAYS_KEPT days.
- * A lost file only means verdicts asked again and a day's counts gone.
+ *           (thread-audit-meaning.ts), the Organize key's records. The fields only the retired
+ *           thread check and card read used (told, whole, ride, sent, again, wokeAt, lastPassAt, a
+ *           pair's second read) are dropped when an older file is read, so the next write leaves
+ *           them out.
+ *   days    older days' counts of reads that are gone, as they were written (no new day gets one).
+ *           Kept DAYS_KEPT days.
+ * A lost file only means verdicts asked again.
  *
  * The file is written at most once every AUDIT_WRITE_GAP_MS and when the server stops: a change
  * waits in memory meanwhile, and every reader here reads the file with the waiting changes on it
- * (below). The Done check's reads are gathered in memory and written with the file's next write,
- * at the latest DONE_FLUSH_MS after the first of them.
+ * (below).
  */
 import fsp from 'node:fs/promises';
 import path from 'node:path';
@@ -26,10 +24,9 @@ import { createSpacedWrites } from '../../utils/spaced-writes.js';
 import { homeWritesStopped } from '../../lib/leader-clocks.js';
 import { log } from '../../logging/index.js';
 import { readJsonFileShaped } from '../../utils/json-kept.js';
-import { type AuditCard, type AuditKind } from './thread-audit-rules.js';
+import { type AuditCard } from './thread-audit-rules.js';
 import { DUP_HOWS, DUP_REASONS, DUP_SOURCES } from './thread-dup-words.js';
 import type { MeaningProposal } from './thread-audit-meaning.js';
-import { normalizeWholeMark, type WholeMark } from './thread-audit-whole.js';
 import type { NodeAudit, JudgedPair } from './thread-audit-types.js';
 export type { NodeAudit, JudgedPair, DupOutcome } from './thread-audit-types.js';
 
@@ -38,18 +35,6 @@ const DAY_MS = 24 * 3_600_000;
 /** How long a judged pair stays on record, and how many a node keeps (newest first). */
 export const JUDGED_KEPT_MS = 30 * DAY_MS;
 export const JUDGED_MAX = 300;
-
-export type KindCounts = Record<AuditKind, number>;
-export interface DayCounts {
-  /** Older days only: the retired thread check's counts, as they were written. */
-  passes?: number; found?: KindCounts; reported?: KindCounts; fixed?: KindCounts; calls?: number; callMs?: number;
-  /** Lines read by the Done check, per class it gave (result, handed, ...; none: no answer), and the reads' milliseconds. */
-  done?: Record<string, number>; doneMs?: number;
-  /** Of those reads: the ones with no answer by their cap. */
-  doneTimedOut?: number;
-  /** Older days only: verdicts that came after the Stop check stopped waiting, as they were written. */
-  doneLate?: number;
-}
 
 const isStr = (v: unknown): v is string => typeof v === 'string';
 const isCard = (c: unknown): c is AuditCard => !!c && typeof c === 'object' && isStr((c as AuditCard).id) && isStr((c as AuditCard).taskId);
@@ -80,13 +65,13 @@ function normalizeProposal(raw: unknown): MeaningProposal | undefined {
 export function keptApart(j: Pick<JudgedPair, 'apart'> | undefined, eitherSig: string): boolean {
   return !!j?.apart && j.apart.sig === eitherSig;
 }
-export interface AuditFile { version: 1; nodes: Record<string, NodeAudit>; days: Record<string, Record<string, DayCounts>> }
+export interface AuditFile { version: 1; nodes: Record<string, NodeAudit>; days: Record<string, Record<string, unknown>> }
 
 export const auditFilePath = (): string => path.join(WALNUT_HOME, 'org', 'thread-audit.json');
-export const emptyNode = (): NodeAudit => ({ told: {}, judged: {} });
+export const emptyNode = (): NodeAudit => ({ judged: {} });
 
-/** The fields of a node only the retired thread check read: dropped on read, so a write leaves them out. */
-type RetiredNodeFields = { lastPassAt?: unknown; ride?: unknown; sent?: unknown; again?: unknown; wokeAt?: unknown };
+/** The fields of a node only the retired thread check and card read read: dropped on read, so a write leaves them out. */
+type RetiredNodeFields = { lastPassAt?: unknown; ride?: unknown; sent?: unknown; again?: unknown; wokeAt?: unknown; whole?: unknown; told?: unknown };
 
 /** A stored file as read: anything missing or malformed reads as empty; anything unknown is kept as it is. Pure. */
 export function normalizeAudit(raw: unknown): AuditFile {
@@ -97,14 +82,12 @@ export function normalizeAudit(raw: unknown): AuditFile {
     const judged: Record<string, JudgedPair> = {};
     for (const [key, j] of Object.entries(obj<unknown>(n?.judged))) { const v = normalizeJudged(j); if (v) judged[key] = v; }
     const {
-      proposal: rawProposal, judgedDroppedAt: rawDropped, whole: rawWhole,
-      lastPassAt: _lastPassAt, ride: _ride, sent: _sent, again: _again, wokeAt: _wokeAt, ...rest
+      proposal: rawProposal, judgedDroppedAt: rawDropped,
+      lastPassAt: _lastPassAt, ride: _ride, sent: _sent, again: _again, wokeAt: _wokeAt, whole: _whole, told: _told, ...rest
     } = n ?? {};
     const proposal = normalizeProposal(rawProposal);
     const dropped = isStr(rawDropped) && !Number.isNaN(Date.parse(rawDropped)) ? rawDropped : undefined;
-    const whole: Record<string, WholeMark> = {};
-    for (const [key, m] of Object.entries(obj<unknown>(rawWhole))) { const v = normalizeWholeMark(m); if (v) whole[key] = v; }
-    nodes[id] = { ...rest, told: obj(n?.told), judged, ...(proposal ? { proposal } : {}), ...(dropped ? { judgedDroppedAt: dropped } : {}), ...(Object.keys(whole).length ? { whole } : {}) };
+    nodes[id] = { ...rest, judged, ...(proposal ? { proposal } : {}), ...(dropped ? { judgedDroppedAt: dropped } : {}) };
   }
   return { version: 1, nodes, days: obj(r.days) };
 }
@@ -135,96 +118,6 @@ export function trimAudit(file: AuditFile, now: number): AuditFile {
   return { ...file, days, nodes };
 }
 
-/** One read of the Done check: its lines' classes, its milliseconds, and how it ended. */
-interface DoneRead { kinds: readonly string[]; ms: number; timedOut?: boolean }
-
-/** `row` with one more read of the Done check counted. Pure. */
-function withDoneRead(row: DayCounts | undefined, r: DoneRead): DayCounts {
-  const base: DayCounts = { ...row };
-  const done = { ...base.done };
-  for (const k of r.kinds) done[k] = (done[k] ?? 0) + 1;
-  const next: DayCounts = { ...base, done, doneMs: (base.doneMs ?? 0) + r.ms };
-  if (r.timedOut) next.doneTimedOut = (base.doneTimedOut ?? 0) + 1;
-  return next;
-}
-
-// ── The Done check's reads, gathered between writes ──
-//
-// Each read at a turn's end bumped a counter on its node's day row by writing the whole file again
-// (2026-12-09 on the Mac: 3.3 MB a write, 15 writes and 49 MiB in ten minutes, on a day the server
-// wrote 89 GiB to disk). The reads are gathered here and go into the file with the next write that
-// changes it anyway (a pass, a note taken back: updateAudit), else in a write of their own
-// DONE_FLUSH_MS after the first of them, and when the server stops. A write of their own every
-// five minutes was still two of the file's three writes in ten minutes (2026-12-10, 3.4 MB each).
-// A crash loses at most that long of these counts, well inside the day's counts a lost file
-// already costs (the header). readAudit adds the reads not yet written to what it returns, so the
-// counts a person reads are whole (but for a read made while its write is under way: its batch is
-// in neither until the write lands).
-
-export const DONE_FLUSH_MS = 30 * 60_000;
-/** The reads not yet in the file, per day and node (day first: a day is 10 characters). */
-let doneWaiting = new Map<string, DoneRead[]>();
-let doneTimer: ReturnType<typeof setTimeout> | undefined;
-const doneKey = (day: string, taskId: string) => `${day}${taskId}`;
-
-/** `file` with `reads` on their day rows (the nodes shared, untrimmed). Pure. */
-function withDoneReads(file: AuditFile, reads: ReadonlyMap<string, readonly DoneRead[]>): AuditFile {
-  const days = { ...file.days };
-  for (const [key, list] of reads) {
-    const day = key.slice(0, 10);
-    const taskId = key.slice(10);
-    days[day] = { ...days[day], [taskId]: list.reduce<DayCounts>(withDoneRead, { ...days[day]?.[taskId] }) };
-  }
-  return { ...file, days };
-}
-
-/** One read of the Done check (done-has-result.ts), counted now and written with the next flush. */
-export function noteDoneReads(taskId: string, kinds: readonly string[], ms: number, now: number, how: { timedOut?: boolean } = {}): void {
-  const key = doneKey(dayOf(now), taskId);
-  doneWaiting.set(key, [...(doneWaiting.get(key) ?? []), { kinds, ms, ...how }]);
-  armDoneFlush();
-}
-
-function armDoneFlush(): void {
-  if (doneTimer) return;
-  doneTimer = setTimeout(() => { void flushDoneReads(); }, DONE_FLUSH_MS);
-  doneTimer.unref?.();
-}
-
-/** The write of gathered reads on its way, so a second flush (the server's stop) waits for it. */
-let doneFlushing: Promise<void> | undefined;
-
-/**
- * The gathered reads go into the file in one write (the timer, and the server's stop), after any
- * such write already on its way. Never throws: a write that failed keeps them for the next.
- * `atStop`: the server's own stop, which writes them under a leader switch too (as the threads'
- * files are, before the final batch); the timer's write is not made once a switch's stop began.
- */
-export async function flushDoneReads(atStop = false): Promise<void> {
-  if (doneTimer) { clearTimeout(doneTimer); doneTimer = undefined; }
-  while (doneFlushing) await doneFlushing;
-  // A leader switch's stop began: the timer writes nothing more, the stop's own step writes them.
-  if (!atStop && homeWritesStopped()) return;
-  const write = (async () => {
-    // A change of the file, so its write takes the reads along (writeWaiting): every read noted
-    // before the file is read under its lock is in this write.
-    if (doneWaiting.size) { waiting.push((cur) => trimAudit(cur, Date.now())); applied = undefined; }
-    // The reads' own time is up, or the server stops: written now, with every change that waits.
-    await flushAuditWrites(atStop);
-    // Not written (the lock, the read or the write failed): they wait for the next write.
-    if (doneWaiting.size) armDoneFlush();
-  })();
-  doneFlushing = write;
-  try { await write; } finally { if (doneFlushing === write) doneFlushing = undefined; }
-}
-
-/** Tests: forget the reads not yet written. */
-export function _forgetDoneReadsForTesting(): void {
-  _resetAuditWritesForTesting();
-  if (doneTimer) { clearTimeout(doneTimer); doneTimer = undefined; }
-  doneWaiting = new Map();
-}
-
 // ── Changes between writes ──
 //
 // Every change wrote the whole file again: 3.6 MB a write, 14 writes and 48 MB in the ten minutes
@@ -235,7 +128,7 @@ export function _forgetDoneReadsForTesting(): void {
 // server's stop. Every reader here reads the file with the waiting changes applied, so nothing in
 // this process sees an older state. The write applies them to the file as it is then, under the
 // file's lock, so a change made to the file from outside meanwhile is kept. A crash loses at most
-// the gap of them: findings told once more, a pair judged again, a day's counts short (the header).
+// the gap of them: a pair judged again (the header).
 // A change may run more than once (for a read, then for the write): it must be a function of the
 // file it is given. A pass's change sets its node whole, so a change made to that same node from
 // outside while the pass waits is lost to it (nothing but a test writes this file from outside).
@@ -300,7 +193,7 @@ function withChanges(base: AuditFile): AuditFile {
   return out;
 }
 
-/** The waiting changes and the gathered reads go into the file in one write. Throws when it is not made: they wait on. */
+/** The waiting changes go into the file in one write, trimmed. Throws when it is not made: they wait on. */
 async function writeWaiting(): Promise<void> {
   if (!waiting.length) return;
   // A leader switch's stop began: nothing more is written until this server's own stop writes it.
@@ -309,26 +202,14 @@ async function writeWaiting(): Promise<void> {
   const changes = waiting;
   waiting = [];
   writing = { changes, base };
-  let taken: Map<string, DoneRead[]> | undefined;
   try {
     await updateJsonFile<unknown>(auditFilePath(), null, (raw) => {
       let cur = normalizeAudit(raw);
       for (const change of changes) cur = change(cur);
-      if (!doneWaiting.size) return cur;
-      taken = doneWaiting;
-      doneWaiting = new Map();
-      return withDoneReads(cur, taken);
+      return trimAudit(cur, Date.now());
     });
-    // Nothing waits any more: the next read arms its own write, DONE_FLUSH_MS after it.
-    if (taken && !doneWaiting.size && doneTimer) { clearTimeout(doneTimer); doneTimer = undefined; }
   } catch (err) {
     waiting = [...changes, ...waiting];
-    if (taken) {
-      // Back in front of what came meanwhile, for the next write.
-      for (const [key, list] of doneWaiting) taken.set(key, [...(taken.get(key) ?? []), ...list]);
-      doneWaiting = taken;
-      armDoneFlush();
-    }
     throw err;
   } finally {
     writing = undefined;
@@ -341,9 +222,7 @@ async function writeWaiting(): Promise<void> {
  * (2026-12-05), half of them reads of a file nobody had written since.
  */
 export async function readAudit(): Promise<AuditFile> {
-  const file = withChanges(await currentBase());
-  // With the Done check's reads not yet written (above): a copy of the day rows only, the nodes shared.
-  return doneWaiting.size ? withDoneReads(file, doneWaiting) : file;
+  return withChanges(await currentBase());
 }
 
 /**

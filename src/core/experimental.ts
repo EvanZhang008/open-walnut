@@ -469,42 +469,6 @@ export const EXPERIMENTAL_FEATURES = [
     ownSwitchOnly: true,
   },
   {
-    id: 'threads_card_whole',
-    name: 'A card that asks you carries what it names',
-    description: 'When an agent puts a question before you (a card on its Threads, a Needs you set by a call, a decision letter, a Board choice), a fast model reads exactly what the card shows and checks that everything it refers to is on it: the questions it asks you to answer one of, the list or options it names, a page with its path or link. The card goes up as written, and the agent is told once, in the answer of its call, what is missing, so it can add it. A card that went up unread (the model did not answer in time) is read again later by a small model, and its agent is told. The model can be wrong and never holds a card back. Off: cards are not read.',
-    summary: 'A fast model tells the agent what a card asking you leaves out (the questions, the list); it never holds the card back.',
-    default: false,
-    inThreadsSet: true,
-    ownSwitchOnly: true,
-  },
-  {
-    id: 'threads_card_full',
-    name: 'Every card you read says what each thing it names is',
-    description: 'A card that comes into your sight is read the way you read it, alone, by a fast model: a card that asks you must carry in full what you are asked to approve or send (not only a path to it), name each person the decision turns on with who they are, say what each counted or bare id thing is, and leave no "he", "that one" or "1, 2, 3" you cannot place. A card that tells you a result is read the same way after its agent writes it: the card is written as given, and the agent is told what it leaves unsaid and asked to write the whole picture. The model can be wrong: an agent is told at most twice per card. Off: cards are read as before.',
-    summary: 'A fast model reads each card you see alone; its agent is told what it leaves unsaid (who, which, what the count is).',
-    default: false,
-    inThreadsSet: true,
-    ownSwitchOnly: true,
-  },
-  {
-    id: 'threads_ask_is_needs',
-    name: 'A card that asks you says so',
-    description: 'While "Every card you read says what each thing it names is" is on, a card that tells you a result gets one more read of its own, which finds a card whose own words ask you to decide, approve, choose, confirm or give something its work waits on, though it is not in your Needs you. Its agent is told before its turn ends: when the decision is one of yours (an outward step, spending, credentials, permissions, a cloud delete, a hard-to-reverse step, a fact only you have, your own matter), it puts it before you as a decision with its options; otherwise it decides itself and says what it chose. An offer you may take or leave, a pointer to a decision on another card and a question quoted from someone are never told. The model can be wrong: an agent is told of an ask on one card at most twice, apart from what the card leaves unsaid. Off: cards are read as before.',
-    summary: 'A card that asks you something its work waits on, outside your Needs you: its agent is told to ask you or decide.',
-    default: false,
-    inThreadsSet: true,
-    ownSwitchOnly: true,
-  },
-  {
-    id: 'needs_his_kinds_only',
-    category: 'teams',
-    name: 'A reply in your name shows its exact words',
-    description: 'While "A card that asks you carries what it names" is on, a card an agent hands you as your own decision gets one more read by a small model: does the step send words in your name, and does the card carry those words as they will go out, with the link of where they go? A card with only a summary of them is sent back to add them, at most twice, then it goes as written. A refused close of a task whose own note still names you in an open line no longer puts that line on your Needs you: it goes to the task\'s lead, who settles it. "Every experiment on" does not turn this on: it holds back cards meant for you, so it keeps its own switch. Off: cards are read as before.',
-    summary: 'A card asking you to approve a reply in your name shows its exact words and link, not a summary.',
-    default: false,
-    ownSwitchOnly: true,
-  },
-  {
     id: 'threads_card_stream',
     name: 'A card shows its reply as it is written',
     description: 'An agent that keeps your Threads opens each thread\'s words with a hidden line naming the thread, and the card of that thread, beside the agent\'s chat (its Threads pane, Threads only, the card above the chat), shows those words as they are written, the way the chat does, marked as being written, until the finished card takes their place. Only the words between that opening line and the thread\'s own line are its card, so a reply about several threads never puts all of it on every card. It works only while "The reply is the card" is in force. Off: a card waits for the whole reply, as before.',
@@ -589,15 +553,6 @@ export const EXPERIMENTAL_FEATURES = [
     name: 'Walnut puts threads of one matter under one parent',
     description: 'With "Say which thread a thread belongs to" on, Walnut\'s small model reads a thread when it opens and puts it under the open thread it came out of, and reads the threads you already have for ones of one matter, which it puts under the first one you asked or under a short name. A thread Walnut placed says so on its "Parent:" line, with one Undo; a thread you undo is never placed by Walnut again, a thread an agent placed is never moved by it, and an agent\'s later word that a thread is another matter takes Walnut\'s placement off. When unsure it leaves threads apart, and a model that does not answer in time places nothing. Off: only agents put threads under a parent.',
     summary: 'Walnut reads new and existing threads and puts the ones of one matter under one parent; one click takes one out.',
-    default: false,
-    inThreadsSet: true,
-    ownSwitchOnly: true,
-  },
-  {
-    id: 'threads_done_has_result',
-    name: 'A Done card holds something for you',
-    description: 'When an agent\'s reply marks a thread answered or done, a small, cheap model reads its words once as the turn ends. Words that only say the work was handed on or is under way are not put on the card as its answer, and the agent is told so once. The model never closes or hides a card. Off: the lines are written as given.',
-    summary: 'A small model reads each answered or done reply once; words that only hand the work on are not shown as its answer.',
     default: false,
     inThreadsSet: true,
     ownSwitchOnly: true,
@@ -1262,7 +1217,9 @@ export const GRADUATED_EXPERIMENTS: readonly string[] = ['camera_capture', 'foll
  * threads_decision_one_card: the agent in charge merges cards, Walnut never does by itself, and a card named
  * as replaced keeps its replies; 2026-12-26, threads_compact_ask: no reminder asks how unread replies are
  * shown, each is his to read on its own, and
- * threads_card_check: no card an agent opens is refused for resembling another): the behavior of each one off is everyone's, and the code behind it on is gone. A stored choice stays in the config
+ * threads_card_check: no card an agent opens is refused for resembling another; 2026-12-27, threads_card_whole,
+ * threads_card_full, threads_ask_is_needs and threads_done_has_result: no second model grades an agent's card or its
+ * done line, what a good card holds is said once in its prompt): the behavior of each one off is everyone's, and the code behind it on is gone. A stored choice stays in the config
  * as an unknown flag and does nothing, but one turned on still says its config chose Threads
  * (threadsExperimentOn), and every client is told it is off (effectiveExperimentalFlags), so an older
  * phone or page that reads one by id stops applying its rule.
@@ -1272,6 +1229,7 @@ export const RETIRED_THREADS_EXPERIMENTS: readonly string[] = [
   'threads_dup_record', 'threads_reminder', 'threads_reminder_quiet', 'threads_list_hidden', 'threads_below',
   'threads_related', 'threads_one_id', 'threads_request_view', 'threads_each_question', 'threads_matter_home', 'threads_work_ended_tell',
   'threads_join_later', 'threads_decision_one_card', 'threads_compact_ask', 'threads_card_check',
+  'threads_card_whole', 'threads_card_full', 'threads_ask_is_needs', 'threads_done_has_result',
 ];
 
 /**

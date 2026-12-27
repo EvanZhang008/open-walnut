@@ -1,6 +1,6 @@
 /**
- * A refused close makes the user no Needs you out of its task's own note lines (experiment
- * needs_his_kinds_only, with threads_card_whole; docs/reference/user-status.md "Only his own kinds").
+ * A refused close makes the user no Needs you out of its task's own note lines
+ * (docs/reference/user-status.md, "Only his own kinds").
  * 2026-12-18: a peer's close of a task was held because its note still had a "[TODO] You:" line done a
  * month before; the hold (owed-to-user.ts) put it on his Needs you, and a second close wrote it again.
  * No agent said the line is his, and a note line can be long done.
@@ -9,18 +9,15 @@
  * Needs you. What keeps the 2026-11-02 protection (a real "You: resubmit the form" line is never read as
  * done) is here, enforced by the server: only a task that stands above it, or the person, settles it, and
  * the first lead above it with a live session is told once, so a real line reaches someone who decides
- * whether to put it before him through a door that names its kind (card-kind-read.ts).
+ * whether to put it before him through a door that names its kind (org/user-kind.ts).
  */
 import { log } from '../../logging/index.js';
 import type { Task } from '../types.js';
 import type { TaskOwed } from '../peers/structured-reply.js';
 
 /** Every item is an open Progress line of the note that names him, or an item of such a hold again. */
-export async function noteLinesOnly(items: ReadonlyArray<{ source: string }>, held: TaskOwed | undefined): Promise<boolean> {
-  const ok = items.length > 0 && items.every((i) => i.source === 'progress' || (i.source === 'held' && held?.fromNote === true));
-  if (!ok) return false;
-  const [{ wordsReadOn }, { cardWholeOn }] = await Promise.all([import('../org/card-kind-read.js'), import('../org/card-whole.js')]);
-  return (await wordsReadOn().catch(() => false)) && (await cardWholeOn().catch(() => false));
+export function noteLinesOnly(items: ReadonlyArray<{ source: string }>, held: TaskOwed | undefined): boolean {
+  return items.length > 0 && items.every((i) => i.source === 'progress' || (i.source === 'held' && held?.fromNote === true));
 }
 
 /**

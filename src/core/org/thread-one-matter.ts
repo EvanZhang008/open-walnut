@@ -11,10 +11,9 @@
  *
  * Pure. No store import here: the model and the stores import this.
  */
-import { EARLIER_HEADS, earlierHeadFor, flat } from './thread-reply-view.js';
+import { earlierHeadFor, flat } from './thread-reply-view.js';
 import { liveHeld } from './held-thread-model.js';
 import type { OrgThread, ThreadWriter } from './threads-model.js';
-import { heldResult } from './thread-words-over.js';
 import { threadsLayersNow } from './thread-layers-switch.js';
 import { cardSummaryOf, earlierLines, withoutEarlier } from './reply-earlier-of.js';
 import { EARLIER_MAX } from './thread-answer-max.js';
@@ -95,22 +94,8 @@ export { EARLIER_MAX };
 // The note an earlier write left at the summary's end (the next one replaces it: a card is no log of
 // its thread), and its heads: one pattern, in thread-reply-view.ts.
 
-/**
- * All of a summary as one block: its earlier note's words kept as paragraphs under it, the note's
- * head taken off, so the whole can go under newer words as ONE note, never a note in a note (review
- * r1: a line kept only the newest result and dropped the unread one its note held). Pure.
- */
-export function earlierInline(summary: string): string {
-  return summary.replace(EARLIER_HEADS, '\n\n').trim();
-}
-
 // A summary without its earlier note, and the summary a card stands for: reply-earlier-of.ts (light imports, the web reads them).
 export { cardSummaryOf, withoutEarlier };
-
-/** The words a card holds that a write's earlier note may copy: its summary with its own note, and a result a status line held. Pure. */
-export function cardWordsOf(t: Pick<OrgThread, 'reply' | 'replyAt' | 'wordsOver'>): string {
-  return [earlierInline(t.reply ?? ''), heldResult(t) ?? ''].join('\n\n');
-}
 
 /**
  * `summary` with `earlier` (the card's result before this write) kept under it as one short note,

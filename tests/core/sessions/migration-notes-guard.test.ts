@@ -25,7 +25,6 @@ const SOURCE = fs.readFileSync(path.join(ROOT, 'src/core/sessions/session-contex
 
 /** Swappers whose change of the rules says all a running session must know, with the reason. */
 const NO_NOTE: Record<string, string> = {
-  withCardRead: 'threads_card_full leaves out sentences Walnut now says itself; nothing for the session to change',
   withNodeCloses: 'it lets the node close a finished thread; existing threads need nothing',
 };
 
@@ -34,7 +33,7 @@ const swappers = [...new Set([...SOURCE.matchAll(/\b(with[A-Z][A-Za-z]*)\(/g)].m
 
 describe('migration notes guard', () => {
   it('finds the swappers it guards', () => {
-    expect(swappers).toEqual(expect.arrayContaining(['withSaid', 'withCardRead', 'withNodeCloses']));
+    expect(swappers).toEqual(expect.arrayContaining(['withSaid', 'withNodeCloses']));
   });
 
   it('every swapper of the Threads rules has a migration note or a reason it needs none', () => {

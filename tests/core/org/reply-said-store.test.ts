@@ -76,7 +76,7 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
 
   it('C2: short news on an update line is an update reply, the thread still working', async () => {
     const q = await asked()
-    // The line as the turn's end reads it, and the word it hands every door (reply-card.ts saidLinesNow).
+    // The line as the turn's end reads it, and the word it hands every door (reply-card.ts saidOfLines).
     const said = saidOfLines(readCardTags(`<walnut-card thread="${q.thread.id}" state="update"/>`, { said: true }).cards)
     await store.setThreadAnswers(NODE, new Map([[q.message.id, { text: 'Bed 3 planted.', at: ago(29), part: true, interim: true }]]), { said })
     expect(await kinds(q.thread.id)).toEqual([['A1', 'update', true]])

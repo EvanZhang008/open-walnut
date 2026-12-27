@@ -430,16 +430,14 @@ export async function askStatus(taskId: string, sessionId: string, turnEndedMs: 
       if (again.lines && (await import('./status-marker.js')).markerRe('FOR_USER_THREAD(?:_NEW)?', 'm').test(again.lines)) answer = again.lines;
       afterStore = again.after;
     }
-    const full = await import('../org/card-full.js');
-    const max = await full.lineSummaryMax();
     const cuts: import('./status-threads.js').LineCut[] = [];
-    const report = read && threads.block ? { ...read, ...readThreadLines(answer, threads.refs, { ...(max ? { max, cuts } : {}) }) } : read;
+    const report = read && threads.block ? { ...read, ...readThreadLines(answer, threads.refs, { cuts }) } : read;
     if (!report) {
       log.session.warn('status question: no status in the answer', { sessionId, taskId, why, head: answer.slice(0, 200) });
       return false;
     }
     stored = await applyStatusAnswer(taskId, sessionId, report, turnEndedMs, { midTurn: why === 'watch' && sessionRunner.isTurnRunning(sessionId), askedAtMs: askedAt, bound, ...(turn ? { turn } : {}) });
-    if (max && cuts.length) await full.tellLineCuts({ taskId, sessionId, cuts, max });
+    if (cuts.length) await (await import('../org/reply-card-told.js')).tellLineCuts({ taskId, sessionId, cuts });
     if (stored) await afterStore?.();
     log.session.info('status question answered', { sessionId, taskId, why, state: report.state, elapsedMs: Date.now() - askedAt });
     return stored;

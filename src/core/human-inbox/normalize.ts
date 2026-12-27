@@ -27,7 +27,6 @@ import { normalizeCredentialAsk } from './credential-ask.js';
 
 /** How many joined op keys a letter keeps (letter-fold.ts): the newest win, an alert's retry is soon after its send. */
 export const JOINED_OPS_MAX = 20;
-import { normalizeAskRead } from '../org/ask-read-mark.js';
 
 /** `lt-<timestamp36>-<rand>` — the only id shape that can name a body file. */
 export const LETTER_ID_RE = /^lt-[0-9a-z]{1,12}-[0-9a-z]{4,12}$/;
@@ -243,8 +242,6 @@ function normalizeRecord(raw: unknown): LetterRecord | null {
     ...(normalizeCredentialAsk(r.credentialAsk) ? { credentialAsk: normalizeCredentialAsk(r.credentialAsk)! } : {}),
     ...(r.credentialNamed === true ? { credentialNamed: true as const } : {}),
     ...(typeof r.signInDoneAt === 'number' && Number.isFinite(r.signInDoneAt) ? { signInDoneAt: r.signInDoneAt } : {}),
-    // A rewrite must keep it: a decision letter's card read (org/card-owed.ts); dropped, it is read once more.
-    ...(normalizeAskRead(r.askRead) ? { askRead: normalizeAskRead(r.askRead)! } : {}),
   });
 }
 

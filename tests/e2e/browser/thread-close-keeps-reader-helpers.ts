@@ -13,7 +13,7 @@ import { pinPageFlags } from './page-flags'
 import { send } from './thread-reply-card-helpers'
 import { framesDrawn, type Rec } from './thread-close-motion-helpers'
 
-export const FLAGS = ['threads_reply_is_card', 'threads_reply_tag', 'threads_one_matter', 'brief_off', 'threads_one_card', 'threads_fold_by_state', 'threads_leave_at_once', 'threads_close_motion', 'threads_card_full', 'threads_card_whole']
+export const FLAGS = ['threads_reply_is_card', 'threads_reply_tag', 'threads_one_matter', 'brief_off', 'threads_one_card', 'threads_fold_by_state', 'threads_leave_at_once', 'threads_close_motion']
 export const RAIL = '[data-testid="org-rail"]'
 export const BOX = `${RAIL} .org-rail-body:has(> .org-threads)`
 export const cardSel = (id: string) => `${RAIL} [data-testid="org-thread"][data-thread-id="${id}"]:not([data-copy])`

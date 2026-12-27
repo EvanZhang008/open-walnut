@@ -386,7 +386,7 @@ export async function admitSessionClose(
   }
   // Lines of its own note nobody said are his: never his Needs you, whoever closes (owed-note-lines.ts).
   const { noteLinesOnly, noteHoldLead, tellLeadOfNoteHold } = await import('./owed-note-lines.js');
-  const fromNote = await noteLinesOnly(items, held).catch(() => false);
+  const fromNote = noteLinesOnly(items, held);
   let failed: string | undefined;
   try {
     await holdOpen(task, items, closer, callerSid, opts.fields, wroteSinceHold, byLead, fromNote);

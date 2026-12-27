@@ -321,7 +321,6 @@ const HOLD_FILES: Record<string, string> = {
   'src/core/org/thread-snooze-wake.ts': 'sends: the note of a snooze that ended (sendThreadNote), held for the receiver\'s turn end',
   'src/core/org/thread-recheck.ts': 'sends: a thread note (sendThreadNote), held for the receiver\'s turn end when asked',
   'src/core/org/reply-card-told.ts': 'sends: a late refusal of a decision line, held for the receiver\'s turn end',
-  'src/core/org/card-owed.ts': 'sends: what a card that asks the user leaves out, told to its writer and held for the writer\'s turn end',
 }
 
 const MARK = /AFTER_TURN_REASON|queue-after-turn\.js|handed-holds(-back)?\.js|\bafterTurn\b/

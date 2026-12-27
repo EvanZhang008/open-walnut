@@ -58,7 +58,7 @@ const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const STILLS = process.env.STILLS_OUT
 const DARK = process.env.STILLS_DARK === '1'
 const PROJECT = `Orchard rules ${STAMP}`
-const FLAGS = ['threads_card_boxes', 'threads_reply_is_card', 'threads_card_full', 'threads_close_motion', 'threads_fold_by_state', 'threads_close_settled', 'threads_done_group', 'threads_card_stream',
+const FLAGS = ['threads_card_boxes', 'threads_reply_is_card', 'threads_close_motion', 'threads_fold_by_state', 'threads_close_settled', 'threads_done_group', 'threads_card_stream',
   'threads_layers', 'threads_one_matter', 'threads_modes', 'task_threads', 'threads_pop_up', 'letters_as_threads', 'top_thread', 'reply_thread_line', 'ack_means_known', 'threads_one_card', 'brief_off',
   'org_leaders', 'quiet_rail', 'topics', 'threads_feed_stable',
   // Where he clears greyed things himself, a move's line goes by no clock (OrgThreadsByState MoveNote `kept`).

@@ -128,7 +128,7 @@ import { withCallerAnswerBy } from '../../lib/answer-by.js'
 import { branchViaOf, WALNUT_WRITER } from '../../core/org/thread-layers-view.js'
 import { ACK_ANSWERS_MAX, ackAtValid, parseAckAnswers } from '../../core/org/thread-answer-ack.js'
 import { ACK_REPLIES_MAX, parseAckReplies } from '../../core/org/thread-requests.js'
-import { withoutFullTold } from '../../core/org/card-full-told.js'
+import { withoutOwnMarks } from '../../core/org/thread-own-marks.js'
 import { cardStreamNow } from '../../core/org/card-stream-switch.js'
 import { turnCardsRead } from '../../core/org/turn-cards-read.js'
 import { queuedOnThreads, queuedServed, queuedSessionsOf } from '../../core/org/turn-queued.js'
@@ -143,7 +143,7 @@ import { threadsPage } from '../../ops/threads-page.js'
 export const orgThreadsV1Router = Router()
 
 /**
- * What every answer of these routes carries. Never a card's `fullTold` (card-full-told.ts): it is
+ * What every answer of these routes carries. Never a card's `describeWas` (thread-own-marks.ts): it is
  * Walnut's own bookkeeping, and no read carries it, the phone's, the web's and an agent's thread_get
  * and thread_list alike. And a client's read (the web, the phone: no caller session) gets each
  * thread as it is drawn (drawnSummary: the summary without
@@ -169,12 +169,12 @@ function shapeAnswer(req: Request, res: Response, work: Work5): void {
   // One reply is one text to him, its newest (thread-one-wording.ts): said so before its Requests are made of it and it is judged.
   // And its task's question says what the report said last under it, on a card an older version left with the words before (report-said.ts).
   const worded = (body: unknown) => (his ? onThreads(body, (t) => newestWords(saidNewest(t as OrgThread))) : body)
-  res.json = (body: unknown) => json(drawn ? drawnBody(withoutFullTold(worded(body))) : withoutFullTold(worded(body)))
+  res.json = (body: unknown) => json(drawn ? drawnBody(withoutOwnMarks(worded(body))) : withoutOwnMarks(worded(body)))
 }
 
 /**
  * Every handler runs under the deadline its request carries (lib/answer-by.ts): a card write waits
- * on model reads (the same-ask meaning read, the whole-card read), and none of them may run past
+ * on model reads (the same-ask meaning read), and none of them may run past
  * the moment its caller stops waiting (2026-11-30: three thread_create calls given up at 10 s).
  * A GET is one read (core/read-scope.ts): each threads file and config.yaml it reads is asked
  * about once in it.
@@ -865,17 +865,14 @@ orgThreadsV1Router.post('/tasks/:id/threads/open', leaderOnly, route(async (req,
     res.status(200).json({ task_id: task.id, thread: await projected(task.id, joined.thread), joined: { into: joined.thread.id, object: joined.object, words: join.joinedWords(joined) }, ...(toFix ? { to_fix: toFix } : {}) })
     return
   }
-  const gaps: string[] = []
-  const open = () => openNodeThread(task.id, input, by, source, { author: true, gapOut: gaps, ...under })
+  const open = () => openNodeThread(task.id, input, by, source, { author: true, ...under })
   const thread = await writtenByTurn(opTurn(source, 'thread_create', req.headers['x-walnut-op-id']), open)
   log.task.info('org thread opened by the node', { taskId: task.id, threadId: thread.id, by, from: thread.opener?.from, parentId: thread.branchOf?.id })
   // What the node holds beside it, so it judges itself whether the new one repeats one (threads-held.ts).
   const { createdAnswerFor } = await import('../../core/org/threads-held.js')
   const held = by === 'human' ? null : await createdAnswerFor(task.id, thread, thread.tasks ?? [])
-  // threads_card_full: an answered card it opened is read alone; what it leaves unsaid is in this answer (core/org/card-full.ts).
-  const card = await (await import('../../core/org/card-full.js')).opCardRead({ taskId: task.id, by, ...(source?.sid ? { sessionId: source.sid } : {}), before: undefined, after: thread, door: 'thread_create' })
   const toFix = described ? (await import('../../core/org/thread-label-check.js')).labelNote(thread.id, { title: thread.title, description: thread.description, latest: thread.latest, latestCut: thread.latestCut }) : null
-  res.status(201).json({ task_id: task.id, thread: await projected(task.id, thread), ...(held ?? {}), ...cardNote(waitNote(thread, {}, by)), ...card, ...toFixOf(toFix, gaps), ...(await otherAsks(task.id, by, true, thread, input)) })
+  res.status(201).json({ task_id: task.id, thread: await projected(task.id, thread), ...(held ?? {}), ...cardNote(waitNote(thread, {}, by)), ...(toFix ? { to_fix: toFix } : {}), ...(await otherAsks(task.id, by, true, thread, input)) })
 }))
 
 /** thread_create for his chat: `tldr` is stored as the thread's `latest` line. */
@@ -985,17 +982,11 @@ const cardNote = (...said: Array<string | undefined>): { card_note?: string } =>
   return words ? { card_note: words } : {}
 }
 
-/** The one `to_fix` of a write's answer: its label's gaps (core/org/thread-label-check.ts), and what a card that asks him leaves unsaid (core/org/card-whole.ts gapLine). Pure. */
-const toFixOf = (label: string | null, gaps: readonly string[]): { to_fix?: string } => {
-  const lines = [...(label ? [label] : []), ...gaps]
+/** A thread_update's `to_fix`: a TL;DR it gave that was cut to fit his card (core/org/thread-label-check.ts), and the places of its words the store could not make (`places`). */
+async function updateToFix(by: ThreadWriter, patch: { latest?: unknown }, thread: OrgThread, places: readonly string[]): Promise<{ to_fix?: string }> {
+  const cut = by === 'human' || patch.latest === undefined ? null : (await import('../../core/org/thread-label-check.js')).labelNote(thread.id, { latest: thread.latest, latestCut: thread.latestCut }, false)
+  const lines = [...(cut ? [cut] : []), ...places]
   return lines.length ? { to_fix: lines.join('\n') } : {}
-}
-
-/** A thread_update's `to_fix`: a TL;DR it gave that was cut to fit his card, and `gaps`. */
-async function updateToFix(by: ThreadWriter, patch: { latest?: unknown }, thread: OrgThread, gaps: readonly string[]): Promise<{ to_fix?: string }> {
-  if (by === 'human' || patch.latest === undefined) return toFixOf(null, gaps)
-  const note = (await import('../../core/org/thread-label-check.js')).labelNote(thread.id, { latest: thread.latest, latestCut: thread.latestCut }, false)
-  return toFixOf(note, gaps)
 }
 
 /** What else the writer's task still asks him, beside the card this write put before him (core/org/thread-supersede.ts otherAsksNote). */
@@ -1119,18 +1110,17 @@ orgThreadsV1Router.patch('/tasks/:id/threads/:thread', leaderOnly, route(async (
   // this node does not hold and no view of it shows is found by its id alone (thread-holder-find.ts).
   const writes = Object.keys(patch).length > 0 || !!snoozes || !!titles
   const there = named !== undefined && !mergeInto ? (writes ? named : null) : writes && !mergeInto ? await threadWhereItLives(task.id, id, !!(patch.reopen || patch.watch)) : null
-  // threads_card_full: the card as it stood, so a summary this call puts in his sight is read alone (core/org/card-full.ts).
+  // The card as it stood, for what this call hands on or tells its holder.
   const was = by === 'human' || !Object.keys(patch).length ? undefined : (await readThreads(there?.node ?? task.id)).threads.find((t) => t.id === id)
-  // What a card that asks him leaves unsaid, for this answer (core/org/card-whole.ts).
-  const gaps: string[] = []
-  const cardRead = async (node: string, after: OrgThread) => (await import('../../core/org/card-full.js')).opCardRead({ taskId: node, by, ...(source?.sid ? { sessionId: source.sid } : {}), before: was, after, door: 'thread_update' })
+  // The places of its words the store could not make, for this answer (core/org/unnamed-answer.ts).
+  const places: string[] = []
   if (there && patch.branch_of !== undefined) {
     throw new ThreadError('bad_input', 409, `Thread ${id} lives on ${there.node}'s Threads: it hangs under a thread there, never under one of this node's.`)
   }
   // The messages it names, on the file of the node that holds the thread now (again under the lock, in the write).
   if (snoozes) itemsDoor!.refuseItems((await readThreads(there?.node ?? task.id)).threads, snoozes)
   const items = snoozes ? { items: snoozes } : {}
-  // Checked first and written last, so a call is refused whole. Alone, it tells no holder and reads no card: no words of anyone's moved.
+  // Checked first and written last, so a call is refused whole. Alone, it tells no holder: no words of anyone's moved.
   const titledAt = [there?.node ?? task.id, id, titles ?? []] as const
   if (titles) await checkRequestCalls(...titledAt)
   // user_words with no close, merge or read of his: they answer the decision that waits here (core/org/answer-said.ts). Refused, nothing of the call
@@ -1166,7 +1156,7 @@ orgThreadsV1Router.patch('/tasks/:id/threads/:thread', leaderOnly, route(async (
     if (titleOnly) thread = await writeRequestCalls(...titledAt)
     else if (snoozeOnly) thread = await itemsDoor!.writeItemStamps(there.node, snoozes!)
     else if (!thread) {
-      const write = () => patchThread(there.node, id, patch, by, source, { author: true, told, gapOut: gaps, hisWords, snoozeSaidAt, ...items })
+      const write = () => patchThread(there.node, id, patch, by, source, { author: true, told, placesOut: places, hisWords, snoozeSaidAt, ...items })
       thread = await writtenByTurn(opTurn(source, 'thread_update', req.headers['x-walnut-op-id']), write)
       if (snoozes) itemsDoor!.heldOrRefused(thread, snoozes)
       await noteNodeHandOff(task.id, by, was, patch, thread)
@@ -1177,13 +1167,13 @@ orgThreadsV1Router.patch('/tasks/:id/threads/:thread', leaderOnly, route(async (
     log.task.info('org thread updated on its owner', { taskId: task.id, owner: there.node, threadId: id, by, fields: Object.keys(patch), snoozed: snoozes?.replies.length, titled: titles?.length })
     // Still a result carried here: its card keeps `carries` (its Acknowledge), as the list reads it.
     const carries = (await nodeThreadsView(task.id, { reader: 'web' })).carried.find((c) => c.thread.id === id)?.carries
-     res.json({ task_id: task.id, thread: { ...await poppedOne({ node: there.node, thread: await projected(there.node, thread) }), ...(carries ? { carries } : {}) }, ...cardNote(unasked, snoozeRaisedNote(thread, patch.snooze, by), hisSnoozeNote(thread, patch.snooze, by), snoozeStandsNote(thread, patch, by), waitNote(thread, patch, by)), ...(snoozeOnly || titleOnly ? {} : await cardRead(there.node, thread)), ...titlesDone, ...(heard.skipped?.length ? { skipped: heard.skipped } : {}), ...(await updateToFix(by, patch, thread, gaps)), ...(await otherAsks(there.node, by, patch.state === 'needs', thread, patch)) })
+     res.json({ task_id: task.id, thread: { ...await poppedOne({ node: there.node, thread: await projected(there.node, thread) }), ...(carries ? { carries } : {}) }, ...cardNote(unasked, snoozeRaisedNote(thread, patch.snooze, by), hisSnoozeNote(thread, patch.snooze, by), snoozeStandsNote(thread, patch, by), waitNote(thread, patch, by)), ...titlesDone, ...(heard.skipped?.length ? { skipped: heard.skipped } : {}), ...(await updateToFix(by, patch, thread, places)), ...(await otherAsks(there.node, by, patch.state === 'needs', thread, patch)) })
     return
   }
   if (snoozeOnly) thread = await itemsDoor!.writeItemStamps(task.id, snoozes!)
   else if (Object.keys(patch).length) {
     // reply_turn_threads: the calling session's turn is linked to what it wrote (core/org/turn-wrote.ts).
-    const write = () => patchThread(task.id, id, patch, by, source, { author: true, told, gapOut: gaps, snoozeSaidAt, ...items })
+    const write = () => patchThread(task.id, id, patch, by, source, { author: true, told, placesOut: places, snoozeSaidAt, ...items })
     thread = await writtenByTurn(opTurn(source, 'thread_update', req.headers['x-walnut-op-id']), write)
     if (snoozes) itemsDoor!.heldOrRefused(thread, snoozes)
     await noteNodeHandOff(task.id, by, was, patch, thread)
@@ -1227,7 +1217,7 @@ orgThreadsV1Router.patch('/tasks/:id/threads/:thread', leaderOnly, route(async (
   if (!thread) throw new RouteError(400, 'bad_request', 'Nothing to change: pass title, ask, ask_owner, state, reply, latest, description, options, tasks, add_tasks, known, ack_answer, ack_answers, ack_replies, close, reopen, snooze, snooze_replies, watch, watch_at, request or merge_into.')
   log.task.info('org thread updated', { taskId: task.id, threadId: id, by, fields: Object.keys(patch), mergeInto, mergedOn: mergedOn?.task, snoozed: snoozes?.replies.length, titled: titles?.length })
   // Additive: `merged_on` names the task holding the merged thread when it is not this one.
-  res.json({ task_id: task.id, thread: await projected(mergedOn?.task ?? task.id, thread), ...(merged ? { merged } : {}), ...(mergedOn ? { merged_on: mergedOn } : {}), ...cardNote(unasked, leftUnsaid, snoozeRaisedNote(thread, patch.snooze, by), hisSnoozeNote(thread, patch.snooze, by), snoozeStandsNote(thread, patch, by), merged ? undefined : waitNote(thread, patch, by), merged ? undefined : await askedBeside(req, task, by, patch, thread)), ...(merged || snoozeOnly || titleOnly ? {} : await cardRead(task.id, thread)), ...titlesDone, ...(heard.skipped?.length ? { skipped: heard.skipped } : {}), ...(await updateToFix(by, patch, thread, gaps)), ...(await otherAsks(task.id, by, patch.state === 'needs', thread, patch)) })
+  res.json({ task_id: task.id, thread: await projected(mergedOn?.task ?? task.id, thread), ...(merged ? { merged } : {}), ...(mergedOn ? { merged_on: mergedOn } : {}), ...cardNote(unasked, leftUnsaid, snoozeRaisedNote(thread, patch.snooze, by), hisSnoozeNote(thread, patch.snooze, by), snoozeStandsNote(thread, patch, by), merged ? undefined : waitNote(thread, patch, by), merged ? undefined : await askedBeside(req, task, by, patch, thread)), ...titlesDone, ...(heard.skipped?.length ? { skipped: heard.skipped } : {}), ...(await updateToFix(by, patch, thread, places)), ...(await otherAsks(task.id, by, patch.state === 'needs', thread, patch)) })
 }))
 
 orgThreadsV1Router.post('/tasks/:id/threads/:thread/split', leaderOnly, route(async (req, res) => {

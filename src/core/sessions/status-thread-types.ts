@@ -20,13 +20,6 @@ export interface StatusThreadLine {
   update?: true;
   /** The card's one line of what is newest (org/thread-latest-write.ts). */
   latest?: string;
-  /**
-   * The Done check read this line's words as only handing the work on or holding it (org/done-has-result.ts
-   * kind `handed`): its verdict wins, so the words are holding words (readablePlan), never the description
-   * (2026-12-12, QA: a line read `handed` was still written, "written as given"). Set by the card turn-end
-   * door (org/reply-card.ts cardLines) and by planThreadWrites from the read of the line's words.
-   */
-  doneHeld?: true;
 }
 /** A new subject the task follows that no thread covers. */
 export interface StatusThreadNew { title: string; state: 'working' | 'waiting'; progress?: string }

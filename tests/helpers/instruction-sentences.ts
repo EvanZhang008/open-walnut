@@ -17,7 +17,6 @@ import {
 import { setRequestResponse, requestResponseNow } from '../../src/core/org/request-response-switch.js'
 import { setNodeCloses, nodeClosesNow } from '../../src/core/org/thread-node-close.js'
 import { setPureLeaderSwitch, pureLeaderNow } from '../../src/core/org/pure-leader-switch.js'
-import { setCardFull, cardFullNow } from '../../src/core/org/card-full-switch.js'
 import { DEMO_CONTEXT_LINE, composeInstructions, type InstructionTask } from '../../src/core/sessions/session-context.js'
 import { approvalsLine, outwardLanguageLine, realUseLine, replyLanguageLine } from '../../src/core/sessions/reply-language-context.js'
 import { userProfileLine } from '../../src/core/sessions/user-profile-context.js'
@@ -36,7 +35,6 @@ export const PROMPT_SWITCHES: ReadonlyArray<{ id: ExperimentalFeatureId; set: (o
   { id: 'threads_request_response', set: setRequestResponse, now: requestResponseNow },
   { id: 'threads_node_closes_finished', set: setNodeCloses, now: nodeClosesNow },
   { id: 'pure_leader', set: setPureLeaderSwitch, now: pureLeaderNow },
-  { id: 'threads_card_full', set: setCardFull, now: cardFullNow },
 ]
 
 /** The user's own text in a fixture: no sentence of Walnut's. */

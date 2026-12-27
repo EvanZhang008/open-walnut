@@ -1,10 +1,10 @@
 /**
- * A refused close never makes the user a Needs you out of its task's own note lines (experiment
- * needs_his_kinds_only, src/core/sessions/owed-to-user.ts noteLinesOnly). 2026-12-18: a peer's close of
+ * A refused close never makes the user a Needs you out of its task's own note lines
+ * (src/core/sessions/owed-to-user.ts, owed-note-lines.ts noteLinesOnly). 2026-12-18: a peer's close of
  * a task was held because the task's note still had a "[TODO] You:" line, done a month before; the hold
- * put it on his Needs you, and a second close wrote it again. No agent said the line is his: with the
- * switch on, such a hold answers its closer as a lead's does (Partial, phase kept, its lead settles), and
- * a decision that is his reaches him only through a door that names its kind and is read.
+ * put it on his Needs you, and a second close wrote it again. No agent said the line is his:
+ * such a hold answers its closer as a lead's does (Partial, phase kept, its lead settles), and
+ * a decision that is his reaches him only through a door that names its kind.
  * Only the Claude CLI is absent; session records are written directly.
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
@@ -32,8 +32,6 @@ const json = (method: string, url: string, body: unknown, sid?: string) => fetch
   method, headers: { 'content-type': 'application/json', ...(sid ? { 'x-walnut-caller-sid': sid } : {}) },
   body: JSON.stringify(body),
 })
-// The gate needs the card read it rides with (threads_card_whole) on too.
-const setSwitch = async (on: boolean) => expect((await json('PUT', '/api/config', { experimental: { needs_his_kinds_only: on, threads_card_whole: true } })).status).toBe(200)
 
 // The case's shape, in invented words: a step of the user's that was done long ago, still [TODO] in the note.
 const STALE = 'You: sign in to the garden sensor hub once so it can sync'
@@ -70,7 +68,6 @@ afterAll(async () => {
 
 describe('a hold made only of the note\'s own lines is not his Needs you', () => {
   it('a peer\'s close: 409 to the peer, Partial, phase kept, no Needs you; the same close again writes nothing; its lead settles it', async () => {
-    await setSwitch(true)
     const lead = await worker()
     const peer = await worker()
     const { task } = await worker()
@@ -106,7 +103,6 @@ describe('a hold made only of the note\'s own lines is not his Needs you', () =>
   }, 60_000)
 
   it('its own session\'s close: held to itself, told to bring the note up to date, never his Needs you', async () => {
-    await setSwitch(true)
     const { task, sid } = await worker()
     await updateTaskRaw(task.id, { note: NOTE(STALE) }, { emitEvent: true })
     const res = await json('POST', `/api/v1/tasks/${task.id}/complete`, {}, sid)
@@ -116,20 +112,7 @@ describe('a hold made only of the note\'s own lines is not his Needs you', () =>
     expect(await settledState(task.id)).not.toBe('needs')
   }, 60_000)
 
-  it('switch off: the same close is his Needs you, as before', async () => {
-    await setSwitch(false)
-    const peer = await worker()
-    const { task } = await worker()
-    await updateTaskRaw(task.id, { note: NOTE(STALE) }, { emitEvent: true })
-    expect((await json('POST', `/api/v1/tasks/${task.id}/complete`, {}, peer.sid)).status).toBe(409)
-    const after = await getTask(task.id)
-    expect(after.phase).toBe('NEED_ACTION')
-    expect(after.result_report?.owed?.fromNote).toBeUndefined()
-    expect(await settledState(task.id)).toBe('needs')
-  }, 60_000)
-
   it('a note line beside an ask already in front of him is held as his, as before', async () => {
-    await setSwitch(true)
     const peer = await worker()
     const { task } = await worker()
     await updateTaskRaw(task.id, { note: NOTE(STALE) }, { emitEvent: true })
@@ -145,7 +128,6 @@ describe('a hold made only of the note\'s own lines is not his Needs you', () =>
   // anyone else read the held item as his.
   for (const first of ['peer then lead', 'lead'] as const) {
     it(`${first} held it, the note is fixed, its own session closes: still not his Needs you`, async () => {
-      await setSwitch(true)
       const lead = await worker()
       const peer = await worker()
       const { task, sid } = await worker()
@@ -164,7 +146,6 @@ describe('a hold made only of the note\'s own lines is not his Needs you', () =>
   }
 
   it('only a task above it settles a note-lines hold: its own session and a peer are refused, its lead settles it', async () => {
-    await setSwitch(true)
     const lead = await worker()
     const peer = await worker()
     const { task, sid } = await worker()
@@ -184,7 +165,6 @@ describe('a hold made only of the note\'s own lines is not his Needs you', () =>
   }, 60_000)
 
   it('the first open lead above it with a live session is told once, never the closer itself', async () => {
-    await setSwitch(true)
     __resetNoteHoldTold()
     const rows: Array<{ msg: string; data: Record<string, unknown> }> = []
     const info = log.task.info.bind(log.task)
@@ -206,7 +186,6 @@ describe('a hold made only of the note\'s own lines is not his Needs you', () =>
   }, 60_000)
 
   it('a lead\'s own close is told to nobody else', async () => {
-    await setSwitch(true)
     __resetNoteHoldTold()
     const rows: string[] = []
     const info = log.task.info.bind(log.task)

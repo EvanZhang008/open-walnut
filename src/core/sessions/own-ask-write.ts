@@ -74,10 +74,10 @@ export function keepOwnTurnWrite(own: StatusReport, answer: StatusReport): Statu
   return { ...own, ...(answer.now ? { now: answer.now } : {}), at: answer.at };
 }
 
-/** The fields that make the ask: its words, how he answers, its detail, its kind, its decision, the mark, its card's read. */
+/** The fields that make the ask: its words, how he answers, its detail, its kind, its decision, the mark. */
 export const OWN_ASK_FIELDS = [
   'ask', 'ask_kind', 'ask_options', 'ask_more', 'ask_own', 'kindless_ask',
-  'ask_id', 'ask_new', 'same_as', 'ask_distinct', 'decision_owner', 'ask_by_self', 'ask_read',
+  'ask_id', 'ask_new', 'same_as', 'ask_distinct', 'decision_owner', 'ask_by_self',
 ] as const satisfies ReadonlyArray<keyof StatusReport>;
 
 /** Whether the answer says its ask is another decision than the stored one. */

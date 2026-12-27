@@ -1,5 +1,5 @@
 /**
- * A task's Threads block a switch rewords after it was built (withCardRead, withNodeCloses, withSaid) carries a
+ * A task's Threads block a switch rewords after it was built (withNodeCloses, withSaid) carries a
  * version of its own words, so a running session is told the reworded lines: dueChanges skips a block
  * whose version the session already holds (instruction-diff.ts). Before, the reworded block kept the
  * version of the words it was built from, and a session that started with the switch off never heard it.
@@ -7,7 +7,6 @@
 import { describe, expect, it } from 'vitest'
 import { reversioned, TASK_THREADS_LINE, TASK_THREADS_ONLY_LINE } from '../../../src/core/sessions/session-context.js'
 import { withNodeCloses } from '../../../src/core/org/thread-node-close.js'
-import { withCardRead } from '../../../src/core/org/thread-rules.js'
 import { dueChanges, parseInstructions } from '../../../src/core/sessions/instruction-diff.js'
 
 const versionOf = (block: string): string => /\((v[0-9a-f]{8})\)/.exec(block)![1]
@@ -23,15 +22,14 @@ describe('a reworded Threads block gets a version of its own words', () => {
     expect(reversioned('no version here\nline', 'other words')).toBe('other words')
   })
 
-  it('node closes and the card read each reword every form, and each is versioned anew', () => {
+  it('node closes reword every form, and it is versioned anew', () => {
     for (const block of BLOCKS) {
-      for (const text of [withNodeCloses(block, true), withCardRead(block, true)]) {
-        expect(text).not.toBe(block)
-        const out = reversioned(block, text)
-        expect(out).not.toContain(versionOf(block))
-        // The same reworded words always get the same version.
-        expect(reversioned(block, text)).toBe(out)
-      }
+      const text = withNodeCloses(block, true)
+      expect(text).not.toBe(block)
+      const out = reversioned(block, text)
+      expect(out).not.toContain(versionOf(block))
+      // The same reworded words always get the same version.
+      expect(reversioned(block, text)).toBe(out)
     }
   })
 

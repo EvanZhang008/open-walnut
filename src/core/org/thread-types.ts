@@ -4,12 +4,11 @@
  * modules write in thread-mark-types.ts. Types and their plain constants only, no server import.
  */
 import type { AskOption } from '../user-status.js';
-import type { AskReadMark } from './ask-read-mark.js';
 import type { ThreadOutdated } from './organize/outdated.js';
 import type { ThreadCompact } from './thread-compact.js';
 import type { ThreadBranchOf } from './thread-layers-view.js';
 import type {
-  AckUndo, CompleteCloseFields, ThreadBranchRefused, ThreadChoice, ThreadFullTold,
+  AckUndo, CompleteCloseFields, ThreadBranchRefused, ThreadChoice,
   ThreadLetter, ThreadMerged, ThreadOpened,
 } from './thread-mark-types.js';
 import type { ReplyItemFields } from './thread-message-fields.js';
@@ -379,10 +378,6 @@ export interface OrgThread extends ReplyCardThreadFields, RequestThreadFields, C
   watched?: ThreadWatched;
   /** When its last move into needs buzzed his phone (push/thread-push.ts): one buzz per absence. */
   needsBuzzedAt?: string;
-  /** The card-full tellings its node got (card-full-told.ts), kept so a restart never resets them. An older version keeps it unread. */
-  fullTold?: ThreadFullTold;
-  /** The read its card got while it asks him (ask-read-mark.ts, card-owed.ts): none for its words now, it is owed one. An older version keeps it unread. */
-  askRead?: AskReadMark;
   /**
    * Tasks a hand-off listed on it because its text quoted his waiting words (experiment
    * threads_hand_quoted, thread-hand-quote.ts): settled at the caller's turn end (handed on as if

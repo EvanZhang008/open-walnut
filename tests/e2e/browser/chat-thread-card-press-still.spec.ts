@@ -23,7 +23,7 @@ const SHOTS = process.env.CHAT_CARD_STILL_SHOTS ?? 'test-results/chat-card-press
 const made: string[] = []
 const lead = { task: '' }
 let releaseServer: RestoreServerFlags | null = null
-const FLAGS = ['threads_chat_cards', 'threads_conversation_status', 'reply_thread_line', 'threads_layers', 'threads_card_boxes', 'threads_one_card', 'threads_modes', 'threads_reply_is_card', 'threads_reply_tag', 'threads_one_matter', 'threads_ack_stays', 'threads_ack_every_card', 'threads_holding_ack', 'threads_card_whole', 'threads_card_full', 'threads_box_input', 'threads_keys_below', 'threads_line_words_current', 'ack_means_known']
+const FLAGS = ['threads_chat_cards', 'threads_conversation_status', 'reply_thread_line', 'threads_layers', 'threads_card_boxes', 'threads_one_card', 'threads_modes', 'threads_reply_is_card', 'threads_reply_tag', 'threads_one_matter', 'threads_ack_stays', 'threads_ack_every_card', 'threads_holding_ack', 'threads_box_input', 'threads_keys_below', 'threads_line_words_current', 'ack_means_known']
 
 const now = Date.now()
 const at = (minAgo: number) => new Date(now - minAgo * 60_000).toISOString()

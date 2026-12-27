@@ -4,19 +4,6 @@
  */
 import type { ThreadWriter } from './thread-message-types.js';
 
-// card-full-told.ts
-
-/**
- * How many tellings, the card signatures told (newest last), the gaps told in the model's words
- * (`gaps`, newest last; a record an older version wrote has none), and when the last one was.
- */
-export interface ThreadFullTold {
-  count: number;
-  sigs: string[];
-  gaps?: string[];
-  at: string;
-}
-
 // choice-thread-model.ts
 
 /** The Board choice a thread holds (OrgThread.choice). An older build keeps it unread (normalizeThread spreads unknown fields). */

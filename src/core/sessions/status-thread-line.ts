@@ -15,7 +15,7 @@
  *  - every line with new words that writes nothing is told to the session that wrote it, by its
  *    reason (LINE_TOLD, reply-card.ts writeCards; tests/core/org/line-words-guard.test.ts).
  * The outcomes are counted and logged whatever the switch says (`unwritten` on the log rows).
- * Pure but for the switch and the Done check's read (doneReadKind).
+ * Pure but for the switch.
  */
 import { askQuestionStands, lastUserAt, type OrgThread, type ThreadPatch, type ThreadsFile } from '../org/threads-model.js';
 import type { OwnThreadOpen, OwnThreadWrite, OwnWriteRefused } from '../org/threads-store.js';
@@ -26,7 +26,6 @@ import { opensForNews } from '../org/thread-closed-by.js';
 import { TELLS } from '../org/threads-model-facts.js';
 import { doneKind } from '../org/thread-done-kind.js';
 import { stillHis } from '../org/thread-requests.js';
-import { doneReadKind } from '../org/done-has-result.js';
 import { withoutEarlier } from '../org/thread-one-matter.js';
 import { lineWordsCurrentNow, ownResult, wordsOverOrigin } from '../org/thread-words-over.js';
 import { cardHolds, keepsCardWords, withoutRestated } from './status-thread-card.js';
@@ -66,8 +65,7 @@ export interface ThreadMarks { titles?: readonly ThreadMark[]; seen?: readonly T
  *   answer_in_reply a status answer's answered or done line for a thread whose newest
  *                  message of his still waits for its answer, which no part gave (answerInReply): the
  *                  thread keeps its state, and the session is told its answer goes in its reply (status-threads.ts)
- *   nothing_to_read an answered or done line with no words of its own (none, or ones the Done check read as handed on) for a
- *                  card it would leave with nothing to read (readablePlan), or over a choice he pressed that nothing was said
+ *   nothing_to_read an answered or done line with no words of its own for a card it would leave with nothing to read (readablePlan), or over a choice he pressed that nothing was said
  *                  of since (org/thread-owed.ts pickRefusal, its words in `store`): it keeps its state, told whatever the switch
  */
 export const LINE_REASONS = ['written', 'same', 'kept_result', 'acked', 'he_wrote_since', 'closed', 'own_question', 'no_thread', 'restated', 'store_refused', 'yielded', 'answer_in_reply', 'nothing_to_read'] as const;
@@ -132,18 +130,17 @@ const nodeOpened = (t: OrgThread): boolean => !!t.opener && t.opener.by !== 'hum
 /** The thread state each line writes; done is a close, or answered (lineOutcome). */
 const TARGET: Record<Exclude<ThreadLineState, 'done'>, OrgThread['state']> = { working: 'working', waiting: 'pending', answered: 'answered' };
 
-/** The write one line makes on its thread, or null for none (lineOutcome says why). Pure but for the Done check's read. */
-export function patchForLine(t: OrgThread, line: StatusThreadLine, taskId?: string): ThreadPatch | null {
-  return lineOutcome(t, line, taskId).patch;
+/** The write one line makes on its thread, or null for none (lineOutcome says why). Pure. */
+export function patchForLine(t: OrgThread, line: StatusThreadLine): ThreadPatch | null {
+  return lineOutcome(t, line).patch;
 }
 
 /**
  * The write one line makes on its thread, or none and why. A thread the node had said done on
  * (`doneAt`, org/thread-done-kind.ts) is the ordinary kind again after any other line: answered,
- * working or waiting, even one that writes nothing else (`line_done: false`). `taskId`: the node,
- * for the Done check's read of the line (org/done-has-result.ts doneReadKind). Pure but for that read.
+ * working or waiting, even one that writes nothing else (`line_done: false`). Pure.
  */
-export function lineOutcome(t: OrgThread, line: StatusThreadLine, taskId?: string, settled = false): LinePlan {
+export function lineOutcome(t: OrgThread, line: StatusThreadLine, settled = false): LinePlan {
   // A thread Walnut or an agent closed (org/thread-closed-by.ts opensForNews) opens again only for a line whose words are
   // his to read and the card does not say, and only when they go on it. A done line, no words, or the card's own words
   // again leave it closed, whatever the state (review r1: he answered "ok thanks", Walnut settled it, and a bare working
@@ -154,29 +151,24 @@ export function lineOutcome(t: OrgThread, line: StatusThreadLine, taskId?: strin
     if (TELLS.has(TARGET[line.state]) && !line.update) return { patch: { latest: line.latest ?? line.progress }, why: 'written' };
     const { closed: _c, ...open } = t;
     // Its result was settled by his own word: the line's news replaces it (lineSummary keeps none).
-    const p = lineOutcome(open, line, taskId, true);
+    const p = lineOutcome(open, line, true);
     if (!p.patch) return p;
     const onCard = p.patch.reply !== undefined && p.patch.reply !== descriptionOf(t);
     return onCard ? { patch: { ...p.patch, reopen: true }, why: 'written' } : { patch: null, why: 'same' };
   }
   // His "ok, thanks" on the answered card is his act, not a request (org/thread-settle.ts standsAfterAct).
   if ((line.state === 'working' || line.state === 'waiting') && standsAfterAct(t)) return { patch: null, why: 'same' };
-  const plan = linePatch(t, line, taskId, settled);
+  const plan = linePatch(t, line, settled);
   if (!t.doneAt || t.closed || line.state === 'done' || plan.patch?.close) return plan;
   return { patch: { ...(plan.patch ?? {}), line_done: false }, why: 'written' };
 }
 
 /**
  * A done line on his request is the finished kind (nothing for him to look at) by the node's own word
- * (2026-12-23: a link in it, or the Done check's "he learns something", used to turn it back to answered,
- * so he acknowledged what he had picked himself). What is still his holds it open: a decision not
- * made, an earlier answer he has not read (stillHis), and words the Done check read as asking him. Pure but for the check's read.
+ * (2026-12-23: a link in it used to turn it back to answered, so he acknowledged what he had picked
+ * himself). What is still his holds it open: a decision not made, an earlier answer he has not read (stillHis). Pure.
  */
-function doneNothingToSee(t: OrgThread, reply: string | undefined, taskId: string | undefined): boolean {
-  // A decision stands, or an earlier answer is unread: still his.
-  if (asksDecision(t) || (!doneKind(t) && stillHis(t))) return false;
-  return !(taskId && reply && doneReadKind(taskId, t.id, reply) === 'asks');
-}
+const doneNothingToSee = (t: OrgThread): boolean => !asksDecision(t) && (doneKind(t) || !stillHis(t));
 
 const none = (why: LineUnwrittenReason): LinePlan => ({ patch: null, why });
 const wrote = (patch: ThreadPatch): LinePlan => ({ patch, why: 'written' });
@@ -185,7 +177,7 @@ function closes(close: 'acked' | 'dropped', reply: string | undefined, more: Pic
   return wrote({ close, ...more, ...(reply ? { reply, line_done: true } : {}) });
 }
 
-function linePatch(t: OrgThread, line: StatusThreadLine, taskId?: string, settled = false): LinePlan {
+function linePatch(t: OrgThread, line: StatusThreadLine, settled = false): LinePlan {
   // A thread waiting on him takes a line as any other (2026-12-21: the node moves its card as it sees fit).
   if (t.closed) return none('closed');
   // The thread of the task's own question while it asks (ask_threads): a done would close the question
@@ -207,7 +199,7 @@ function linePatch(t: OrgThread, line: StatusThreadLine, taskId?: string, settle
     // by the node's word. A done that still asks him something is answered, and ends an earlier done mark.
     // A result of the node's these words go over is one he has not read.
     const kept = 'same' in own ? hasThreadNews(t) && wordsOverOrigin(t) : own.patch.words_over;
-    const kind = !kept && doneNothingToSee(t, reply, taskId);
+    const kind = !kept && doneNothingToSee(t);
     const mark = kind ? { line_done: true } : t.doneAt ? { line_done: false } : {};
     // The same words again: an unchanged done keeps its clock (the day counts from its newest answer).
     if (same(t, 'answered', card)) return !(kind && doneKind(t)) && Object.keys(mark).length ? wrote(mark) : none('same');
@@ -306,24 +298,16 @@ export function answerInReply(t: OrgThread, line: Pick<StatusThreadLine, 'state'
  * words as its description (a working or waiting line's words are no result, review r1 B M2): its
  * summary, or a status answer's words, its latest line even when equal to the card's and so left off
  * the write (A M1). A line with none is not written (nothing_to_read, told). A card already answered and
- * empty stays as it is. What the words say is judged by the state the line gives, and by the
- * Done check alone: a line it read as handing on or holding (`doneHeld`) writes them nowhere, is judged
- * as a line with no words but its latest line, and closes nothing (nothing_to_read, 2026-12-12). Pure.
+ * empty stays as it is. What the words say is judged by the state the line gives alone. Pure.
  */
-export function readablePlan(t: OrgThread, line: Pick<StatusThreadLine, 'state' | 'progress' | 'latest' | 'part' | 'doneHeld'>, plan: LinePlan): LinePlan | 'nothing_to_read' {
-  const held = !!line.doneHeld && endsMatter(line.state) && !!plan.patch?.reply;
-  // A close under words the Done check read `handed` closes nothing: the work is not
-  // done, so the card stays as it was and the session is told (nothing_to_read), as for an answered line (review r2 of the fix, M2).
-  if (plan.patch?.close && endsMatter(line.state) && line.doneHeld) return 'nothing_to_read';
-  const p = held ? withoutReply(plan.patch!) : plan.patch;
+export function readablePlan(t: OrgThread, line: Pick<StatusThreadLine, 'state' | 'progress' | 'latest' | 'part'>, plan: LinePlan): LinePlan | 'nothing_to_read' {
+  const p = plan.patch;
   if (p ? p.close || p.reply?.trim() : plan.why !== 'same') return plan;
   const after = { ...t, ...(p?.state ? { state: p.state } : {}) };
-  const said = held ? line.latest : line.progress?.trim() || line.latest;
-  const words = endsMatter(line.state) ? (line.part && !held ? line.progress : said?.trim() || undefined) : undefined;
+  const words = endsMatter(line.state) ? (line.part ? line.progress : (line.progress?.trim() || line.latest)?.trim() || undefined) : undefined;
   const verdict = answeredReadable(t, after, words);
   if ('refuse' in verdict) return 'nothing_to_read';
-  // Read `handed` by the Done check, the line marks nothing answered either: only what else it writes goes on (2026-12-12).
-  if (!('fill' in verdict)) return held ? doneOff(t, plan, p!) : plan;
+  if (!('fill' in verdict)) return plan;
   return { ...plan, patch: { ...(p ?? {}), reply: verdict.fill }, why: 'written' };
 }
 
@@ -342,34 +326,6 @@ export function stateOnlyLine(line: StatusThreadLine): StatusThreadLine {
 /** The line's plan ends the thread (a close, or answered where it was not) and says nothing: no words, no new one line. Pure. */
 const endsWordless = (t: OrgThread, line: StatusThreadLine, plan: LinePlan): boolean => endsMatter(line.state) && !line.part && !line.progress?.trim()
   && !(line.latest?.trim() && cutToWidth(line.latest) !== (t.latest ?? '')) && (!!plan.patch?.close || (plan.patch?.state === 'answered' && t.state !== 'answered'));
-
-/** A line the Done check read `handed`, its words and its state left off: what else it writes, or nothing to read (told). Pure. */
-function doneOff(t: OrgThread, plan: LinePlan, rest: ThreadPatch): LinePlan | 'nothing_to_read' {
-  // Every field but the state: it writes no state at all, and no done mark, for the work it says done is not.
-  const other = Object.fromEntries(Object.entries(rest).filter(([k, v]) => k !== 'state' && !(k === 'line_done' && v === true))) as ThreadPatch;
-  return Object.keys(other).length ? heldOff(t, plan, other) : 'nothing_to_read';
-}
-
-/** The line, marked as holding the work when the Done check read its words `handed` (org/done-has-result.ts): its verdict wins (2026-12-12). Pure but for that read. */
-function withDoneHeld(taskId: string | undefined, line: StatusThreadLine): StatusThreadLine {
-  if (line.doneHeld || !taskId || !line.progress?.trim()) return line;
-  return doneReadKind(taskId, line.id, line.progress) === 'handed' ? { ...line, doneHeld: true } : line;
-}
-
-/** The line's write with its holding words left off: what else it writes, or nothing when that is only the state the card has. Pure. */
-function heldOff(t: OrgThread, plan: LinePlan, rest: ThreadPatch): LinePlan {
-  const more = Object.keys(rest).some((k) => k !== 'state') || (rest.state !== undefined && rest.state !== t.state);
-  return more ? { ...plan, patch: rest, why: 'written' } : { patch: null, why: 'same' };
-}
-
-/** A line's write without its words for the card (the description, and the marks that go with it). Pure. */
-function withoutReply(p: ThreadPatch): ThreadPatch {
-  const rest = { ...p };
-  delete rest.reply;
-  delete rest.reply_is;
-  delete rest.words_over;
-  return rest;
-}
 
 /** Nothing new: the same state and words again never move its clock or its place in the list. */
 function same(t: OrgThread, state: OrgThread['state'], reply: string | undefined): boolean {
@@ -433,7 +389,7 @@ export function planThreadWrites(file: ThreadsFile, lines: readonly StatusThread
     const given = stateOnly ? stateOnlyLine(said) : said;
     const found = file.threads.find((x) => x.id === given.id);
     // A status answer's words are the latest line, never the description (org/reply-part.ts).
-    const line = withDoneHeld(file.taskId, side && found ? statusLineWords(given) : given);
+    const line = side && found ? statusLineWords(given) : given;
     const note = (why: LineReason) => outcomes.push({ id: line.id, why, news: newWords(found, line.progress) });
     if (!found) { note('no_thread'); continue; }
     if (movedSince(found, line.upTo)) { note('he_wrote_since'); continue; }
@@ -445,7 +401,7 @@ export function planThreadWrites(file: ThreadsFile, lines: readonly StatusThread
     const reacted = reactedOnItsCard(t);
     const own = !t.closed && line.state === 'done' && !ackHoldsResult(t) && (seen.has(t.id) || reacted) && !wroteSinceQuestion(file, line.hisAt) && (t.state === 'answered' || reacted) && !nodeOpened(t);
     const words = line.progress || undefined;
-    const planned: LinePlan = own ? closes('acked', words, t.state !== 'answered' ? { state: 'answered' } : {}) : lineOutcome(t, line, file.taskId);
+    const planned: LinePlan = own ? closes('acked', words, t.state !== 'answered' ? { state: 'answered' } : {}) : lineOutcome(t, line);
     // Done or closed with no words, over a choice he pressed that nothing was said of since: it keeps its state, and is told which.
     const pick = endsWordless(t, line, planned) ? pickRefusal(t, planned.patch?.close ? 'closed' : 'marked done') : null;
     if (pick) { outcomes.push({ id: t.id, why: 'nothing_to_read', news: true, store: { code: pick.code, text: pick.message } }); continue; }
@@ -464,8 +420,7 @@ export function planThreadWrites(file: ThreadsFile, lines: readonly StatusThread
     const back: ThreadPatch = { state: 'answered', ...onCard.patch, ...(patch.latest !== undefined ? { latest: patch.latest } : {}) };
     // No fallback that would leave it answered with nothing to read: the store applies a line's writes as planned (threads-model.ts updateThread `line`).
     const readable = !('refuse' in answeredReadable(t, { ...t, ...back }, back.reply));
-    // A line the Done check read `handed` never falls back to answered with its words (review r2 of the fix, B1; it closes nothing in readablePlan).
-    const fallback = patch.close && !line.doneHeld && !same(t, 'answered', back.reply) && lineMay(t, back) && readable ? back : undefined;
+    const fallback = patch.close && !same(t, 'answered', back.reply) && lineMay(t, back) && readable ? back : undefined;
     const w: OwnThreadWrite = { id: t.id, patch, ...(fallback ? { fallback } : {}) };
     writes.push(w);
     note(plan.wordsHeld ?? 'written');

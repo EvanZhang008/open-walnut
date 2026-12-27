@@ -80,7 +80,6 @@ describe('experimental choices', () => {
     // Sessions read on after a restart (2026-12-04): turned on by hand and watched over one restart first.
     // Work handed on with his quoted words takes their thread (2026-12-04): it moves his cards, measured alone.
     // Quiet thread cards start folded (2026-12-04): it changes how every card first shows, judged alone.
-    // A card that asks him told to its writer (2026-12-06): it changes what agents are asked to put before him, as threads_card_full does.
     // An acknowledged card that stays greyed in place (2026-12-06): it changes how every card leaves, judged alone.
     // A Follow up field in each box of a card (2026-12-07): it changes what a card reads as read and what agents hear, judged alone.
     // The new Threads screen (2026-12-09): it changes the whole Threads view, turned on by hand once he approved it.
@@ -107,7 +106,7 @@ describe('experimental choices', () => {
     // The parts of Threads in the Threads set (2026-12-19) come with Threads and keep no switch of
     // their own; the three measured alone were retired on 2026-12-20 (RETIRED_THREADS_EXPERIMENTS).
     // The lighter Threads page of the iPhone app (2026-12-27): it changes the whole page he reads, turned on by hand once his own cards were compared.
-    expect(own.sort()).toEqual(['antigravity_engine', 'asks_standing_tell', 'companion_owns_asks', 'door_daemon_calls', 'host_runs_sessions', 'host_service_sets', 'macos_one_service', 'needs_his_kinds_only', 'net_survives_restart', 'passkey_given_hands_back', 'plugin_backend_on_host', 'restart_handover', 'restore_drill', 'service_without_copy', 'sessions_attach_read_on', 'stopped_target_goes_up', 'switchable_leader', 'task_list_cards_hidden', 'threads_phone_light', 'threads_request_response', 'voice_answer_dip', 'voice_stop_word', 'voice_wait_repeats']);
+    expect(own.sort()).toEqual(['antigravity_engine', 'asks_standing_tell', 'companion_owns_asks', 'door_daemon_calls', 'host_runs_sessions', 'host_service_sets', 'macos_one_service', 'net_survives_restart', 'passkey_given_hands_back', 'plugin_backend_on_host', 'restart_handover', 'restore_drill', 'service_without_copy', 'sessions_attach_read_on', 'stopped_target_goes_up', 'switchable_leader', 'task_list_cards_hidden', 'threads_phone_light', 'threads_request_response', 'voice_answer_dip', 'voice_stop_word', 'voice_wait_repeats']);
     for (const id of own) {
       // "Every experiment on" changes none of them: each stays at its own default (host_runs_sessions
       // graduated by its default, so it is on with or without it), and its own choice wins either way.

@@ -273,7 +273,7 @@ defineOp({
 })
 
 /** A type, not an interface: withOutcome takes it as a Record. */
-/** `card_note`: what the read of an answered card this call put in his sight leaves unsaid (core/org/card-full.ts, threads_card_full). */
+/** `card_note`: what the write has to say of the card it wrote (org-threads-v1.ts cardNote). */
 type CardRead = { card_note?: string; /** The Requests it titled, a sentence each (core/org/request-call.ts requestDone). */ request_done?: string[] }
 type PatchAnswer = { thread: ThreadView; merged?: string; merged_on?: { task: string; title: string }; closed_already?: true; skipped?: Array<{ id: string; code: string }> } & CardRead
 
