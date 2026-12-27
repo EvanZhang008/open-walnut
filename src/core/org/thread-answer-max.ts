@@ -84,6 +84,8 @@ export function cutFormsOf(whole: string, min: number): ReadonlySet<string> {
  * before the mark. Pure.
  */
 export function isCutShortOf(stored: string, whole: string, min: number): boolean {
+  // Nearly every text ends another way: told by its last characters, before a word of either is read.
+  if (!stored.trimEnd().endsWith(CUT_MARK)) return false;
   const s = flat(stored);
-  return s.endsWith(CUT_MARK) && s.length <= flat(whole).length && cutFormsOf(whole, min).has(s);
+  return s.length <= flat(whole).length && cutFormsOf(whole, min).has(s);
 }

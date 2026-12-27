@@ -18,8 +18,18 @@ export const bare = (s: string): string => s.replace(/[*_`]+/g, '');
 export const withoutAsk = (words: string, ask: string | undefined): string =>
   !ask?.trim() ? words : words.split(/\n\s*\n/).filter((p) => norm(bare(p)) !== norm(bare(ask))).join('\n\n').trim();
 
+/** So much of a text's beginning tells it from nearly every other text of its card. */
+const GLANCE = 80;
+/**
+ * False when `part` cannot stand in `whole`, whatever their spaces: a run of characters it begins with is nowhere there. A card
+ * compares each of its texts with every other one, nearly none the same, and reading both whole for each pair held the server for a
+ * quarter of a second in one write of a thread (2026-12-27); this reads neither.
+ */
+const mayStandIn = (part: string, whole: string): boolean => part.trimStart().slice(0, GLANCE).split(/\s+/).every((run) => whole.includes(run));
+
 /** `words` are `text`, or the whole that `text` is the store's own cut of. */
-export const says = (words: string, text: string): boolean => norm(words) === norm(text) || isCutShortOf(text, words, CUT_MIN);
+export const says = (words: string, text: string): boolean =>
+  (mayStandIn(words, text) && norm(words) === norm(text)) || isCutShortOf(text, words, CUT_MIN);
 
 // A sentence ends at a Western mark before a space, or at a Chinese one (it takes no space); a closing quote, bracket or emphasis goes with it.
 const CLOSE = '["\'\\u201d\\u2019)\\]*_\\u300d\\u300f\\uff09]*';
@@ -39,9 +49,12 @@ const NEAR = 12;
 
 /** `part` stands in `whole`: the same words, starting at a line, a bullet or a sentence, and stopping where one ends. */
 export function standsIn(part: string, whole: string): boolean {
-  if (says(whole, part)) return true;
-  const p = norm(part);
-  if (!p) return false;
+  if (isCutShortOf(part, whole, CUT_MIN)) return true;
+  if (!mayStandIn(part, whole)) return false;
+  const p = norm(part), w = norm(whole);
+  if (p === w) return true;
+  // The lines below, joined, are `w`: words that are nowhere in it stand on no line of it. Nearly every pair a card compares ends here.
+  if (!p || !w.includes(p)) return false;
   const lines = whole.split(/\s*\n\s*/).map(norm).filter(Boolean);
   const text = lines.join(' ');
   const starts: number[] = [];
