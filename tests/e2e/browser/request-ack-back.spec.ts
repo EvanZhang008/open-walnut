@@ -346,5 +346,6 @@ for (const w of WIDTHS) {
     await expect(card.getByTestId('org-thread-write-failed')).toHaveText('Not marked unread. Try again.')
     await still(page, card, 'o-refused', w)
     await page.unrouteAll({ behavior: 'wait' })
+    await isolateUiPrefs(page)
   })
 }
