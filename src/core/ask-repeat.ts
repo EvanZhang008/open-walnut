@@ -18,7 +18,9 @@
  * id the task itself names again, or the question and its choices word for word. Never `alike` or
  * `meaning`, nor an id Walnut kept for it by likeness of words: a later question of a task that only
  * resembles one he answered it is its own business. A routine that asks the same each day pays one
- * refused call for each of his answers.
+ * refused call for each of his answers. Words of his that pick none of the choices ("wait, let me look
+ * first") are not such an answer for the task he wrote them to: once it answered him, it asks again
+ * unrefused (answersFor; 2026-12-27).
  *
  * How sure (RepeatLevel), the surest first:
  *  - `id`: the new ask carries the decision id his card held for certain (ask-id-words.ts
@@ -107,7 +109,8 @@ import { THREAD_ID_RE, ThreadError, threadIdNow, type OrgThread, type ThreadWrit
 import { sameDecisionExactly, threadWords } from './org/ask-alike.js';
 import { writerTask } from './org/thread-named-verdict.js';
 import { choiceShapes } from './org/ask-card.js';
-import { answeredAsksOn, asksAnew, asksBack, askingNow, decides, hisChoice, type Asking } from './org/his-answers.js';
+import { answeredAsksOn, asksAnew, asksBack, askingNow, hisChoice, picksNone, type Asking } from './org/his-answers.js';
+import { endedUnanswered } from './org/thread-return.js';
 import { ASK_ANSWER_HOLD_MS, SAME_ASK_REASON_MIN, SameAskError, askKey, askWords, outletVerb, askByIds, readsPlace, sameAskReasonOf, sameAskText, taskNamed, type AnswerDecision, type AskOutlet, type TreeAsk } from './same-ask.js';
 import type { StatusReport } from './user-status.js';
 import { sameTaskArea } from './router/same-area.js';
@@ -139,6 +142,8 @@ export interface HisAnswer {
   options?: readonly string[];
   /** The choice he picked; absent when he answered in words of his own. */
   pick?: string;
+  /** Words of his that pick none of the choices, which the card's task has not answered yet (org/thread-return.ts endedUnanswered). */
+  unanswered?: true;
   /** On the Threads of the very task that asks now (answersFor): only the same decision for certain counts (repeatLevel). */
   own?: true;
   /** His words as filed (the pressed label, or what he typed). */
@@ -199,7 +204,7 @@ const onList = new WeakMap<readonly OrgThread[], HisAnswer[]>();
 export function answersOn(node: string, threads: readonly OrgThread[]): HisAnswer[] {
   const kept = onList.get(threads);
   if (kept) return kept;
-  const all = threads.flatMap((t) => answeredAsksOn(t).map((a): HisAnswer => ({ node, threadId: t.id, title: t.title, tasks: [...new Set([node, ...(t.tasks ?? [])])], ...a })));
+  const all = threads.flatMap((t) => answeredAsksOn(t).map((a): HisAnswer => ({ node, threadId: t.id, title: t.title, tasks: [...new Set([node, ...(t.tasks ?? [])])], ...a, ...(picksNone(a) && endedUnanswered(t) ? { unanswered: true as const } : {}) })));
   const out = all.length ? stillStands(all, askingNow(threads)) : all;
   onList.set(threads, out);
   return out;
@@ -275,11 +280,11 @@ export function privacyAllows(writer: Task, a: Pick<HisAnswer, 'tasks'>, byId: R
 /**
  * The answers `writer` may be told of: each on its own Threads, marked `own` (never an open ask there: that is its own to
  * keep), and another's only where the privacy rule allows (privacyAllows). `reader`: the task that writes the ask, when it
- * writes it for `writer`. Words of his that pick nothing never count against the task he wrote them to when it asks itself:
- * it read them and answered him, and what it asks after is a new ask (his-answers.ts decides). Pure.
+ * writes it for `writer`. Words of his that pick none of the choices never count against the task he wrote them to when it
+ * asks itself, once it answered them: what it asks after is a new ask (his-answers.ts picksNone). Pure.
  */
 export function answersFor(writer: Task, answers: readonly HisAnswer[], byId: ReadonlyMap<string, Task>, projects: Projects, reader = writer.id): HisAnswer[] {
-  const own = (a: HisAnswer): HisAnswer[] => (a.open || (reader === writer.id && !decides(a)) ? [] : [{ ...a, own: true }]);
+  const own = (a: HisAnswer): HisAnswer[] => (a.open || (reader === writer.id && picksNone(a) && !a.unanswered) ? [] : [{ ...a, own: true }]);
   return answers.flatMap((a): HisAnswer[] => (a.node === writer.id ? own(a) : privacyAllows(writer, a, byId, projects) ? [a] : []));
 }
 

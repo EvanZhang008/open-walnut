@@ -435,6 +435,21 @@ describe('a decision he answered can still be asked', () => {
     expect(asksHim(await cardOf(w, on))).toBe(true)
   })
 
+  it('not before the task answered him: its report that asks again is refused, and goes through once it has', async () => {
+    const WORDS = 'wait, let me look at both of them first'
+    const D: Decision = { ask: 'Which barrow carries the bark?', picks: ['The steel barrow', 'The wooden barrow'] }
+    const { w, id } = await answered('Bark', D, WORDS, true)
+    refused(await reportAsks(w, D), WORDS)
+    await acts(w, id)
+    went(await reportAsks(w, D))
+  })
+
+  it('words under a question that offered no choices are his answer: the task that asks it again is refused', async () => {
+    const D: Decision = { ask: 'What name goes on the garden plaque?', picks: [] }
+    const { w } = await answered('Plaque', D, 'Rose Garden')
+    refused(await cardAsks(w, await plainCard(w, 'The engraver'), D), 'Rose Garden')
+  })
+
   it('another task that asks it is told once what he wrote, and decides itself whether to ask', async () => {
     const WORDS = 'wait, let me look at both of them first'
     const D: Decision = { ask: 'Which barrow carries the sand?', picks: ['The steel barrow', 'The wooden barrow'] }

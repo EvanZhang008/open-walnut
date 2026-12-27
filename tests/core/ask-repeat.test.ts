@@ -312,12 +312,17 @@ describe('the privacy rule, on the lookup\'s inputs', () => {
   })
 
   it('an answer on the writer\'s own Threads needs no such rule, and says it is its own; an open ask there is not held against it', () => {
-    const all = [answer({ node: 'w', threadId: 'th-00000a', tasks: ['w'], pick: 'Wait for the rain' }), answer({ node: 'node-a', threadId: 'th-00000b' }), answer({ node: 'w', threadId: 'th-00000c', open: true })]
+    const all = [answer({ node: 'w', threadId: 'th-00000a', tasks: ['w'], pick: 'Wait for the rain', options: ['Water now', 'Wait for the rain'] }), answer({ node: 'node-a', threadId: 'th-00000b' }), answer({ node: 'w', threadId: 'th-00000c', open: true })]
     expect(answersFor(task('w'), all, byId(task('w'), task('node-a')), PROJECTS).map((a) => [a.threadId, a.own])).toEqual([['th-00000a', true], ['th-00000b', undefined]])
     // Words of his that pick nothing, written to the writer: not held against its own next ask, and still told to a task that writes for it.
-    const words = [answer({ node: 'w', threadId: 'th-00000d', tasks: ['w'] }), answer({ node: 'node-a', threadId: 'th-00000b' })]
+    const CHOICES = ['Water now', 'Wait for the rain']
+    const words = [answer({ node: 'w', threadId: 'th-00000d', tasks: ['w'], options: CHOICES }), answer({ node: 'node-a', threadId: 'th-00000b' })]
     expect(answersFor(task('w'), words, byId(task('w'), task('node-a')), PROJECTS).map((a) => a.threadId)).toEqual(['th-00000b'])
     expect(answersFor(task('w'), words, byId(task('w'), task('node-a')), PROJECTS, 'node-a').map((a) => [a.threadId, a.own])).toEqual([['th-00000d', true], ['th-00000b', undefined]])
+    // Not while the writer has not answered them; nor words under a question that offered no choices: those are his answer.
+    for (const held of [{ options: CHOICES, unanswered: true as const }, { options: [] }, {}]) {
+      expect(answersFor(task('w'), [answer({ node: 'w', threadId: 'th-00000e', tasks: ['w'], ...held })], byId(task('w')), PROJECTS).map((a) => a.own)).toEqual([true])
+    }
     // The privacy rule still runs on another's; the shared list is never marked.
     expect(answersFor(task('w'), all, byId(task('w'), task('node-a', { router_area_id: 'home' } as never)), PROJECTS).map((a) => a.threadId)).toEqual(['th-00000a'])
     expect(all.some((a) => a.own)).toBe(false)
