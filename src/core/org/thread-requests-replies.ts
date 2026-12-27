@@ -605,7 +605,8 @@ export interface AskedBy { sid: string; began: string; since: string; replies: R
  * messages, so that reply takes the words and the place it was given (`CardReply`), a decision with its id, its question
  * and its choices: the answer stands once, under its question. Which reply it is, is known by its turn (AskedBy), and what
  * it says by the turn's pieces: no text is compared. `written`: the answers of his this write put. A place the line named
- * (`place`) is where that reply was filed, and keeps it.
+ * (`place`) is where that reply was filed, and keeps it, as the answer to each of his lines there the turn answered
+ * (2026-12-27: the older of two lines got the same words as a second reply).
  */
 function placeCardReply(e: Edit, asked: AskedBy, written: readonly Msg[], place: SaidPlace | null): void {
   const mine = asked.replies.get(e.t.id);
@@ -620,7 +621,13 @@ function placeCardReply(e: Edit, asked: AskedBy, written: readonly Msg[], place:
   const last = on.at(-1);
   const key = last && !place ? requestKey(last.req!, last.reqNode) : was.key;
   const to = e.head(key);
-  if (!last || place || !to) { from.set({ replies: from.replies().map((r, j) => (j === was!.i ? { ...r, text: mine.text } : r)) }); return; }
+  if (!last || place || !to) {
+    // The place its line named holds more of his lines this turn answered: the one reply answers them all, under the newest.
+    const here = last ? on.filter((m) => requestKey(m.req!, m.reqNode) === was!.key) : [], newest = e.msgs.indexOf(here.at(-1)!);
+    from.set({ replies: from.replies().map((r, j) => (j === was!.i ? { ...r, text: mine.text } : r)) }, newest > from.home(was.r) ? new Map([[was.r.name, newest]]) : undefined);
+    for (const m of here) e.setMessage(e.msgs.indexOf(m), { answerFiled: answerMark(m.answer!) });
+    return;
+  }
   // One answer to several of his requests is one reply, under the last, and says which others it answers.
   const others = [...new Set([...(was.r.for ?? []), ...on.filter((m) => (m.reqNode ?? '') === (last.reqNode ?? '')).map((m) => m.req!)])].filter((no) => no !== last.req);
   moveReply(e, was, key, { ...was.r, text: mine.text, for: others }, e.msgs.indexOf(last));

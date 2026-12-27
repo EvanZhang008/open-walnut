@@ -134,6 +134,18 @@ it('two lines of his in one Request are answered by the one answer', async () =>
   expect((await read(id)).status5.unanswered).toBeUndefined()
 }, 90_000)
 
+it('a line that names their Request answers two lines of his with one reply, under the newest', async () => {
+  const { id, near, nearSaid } = await twoBeds('0000be000071')
+  const deep = await replies(id, near, nearSaid, 'how deep is it')
+  await untilSessionSettled(sid)
+  const no = (await read(id)).messages.find((m) => m.id === deep)!.req!, words = 'It is two feet deep, and stony.'
+  const stony = await replies(id, near, nearSaid, `stream-partial-say:${Buffer.from(`${words}\n\n<walnut-card thread="${id}" state="done" continues="#${no}"/>`).toString('base64url')}`)
+  await untilSessionSettled(sid)
+  await vi.waitFor(async () => expect((await read(id)).status5.unanswered).toBeUndefined(), { timeout: 10_000, interval: 100 })
+  const t = await read(id)
+  expect([deep, stony].map((x) => under(t, x) ?? [])).toEqual([[], [words]])
+}, 90_000)
+
 it('a decision a turn asks is the reply to what he asked in it, and the one question left takes the next', async () => {
   const { id, far, near, farSaid, nearSaid } = await twoBeds('0000be000031')
   const wide = await replies(id, far, farSaid, 'how wide is the far bed')
@@ -197,17 +209,19 @@ it('a correction of a Request whose one answer stands under another stays under 
     await vi.waitFor(async () => expect((await read(id)).messages.flatMap((m) => m.replies ?? []).map((r) => r.text)).toContain(words), { timeout: 10_000, interval: 100 })
     return mid
   }
-  await turn(BOTH, `continues="#${w} #${d}"`)
-  expect([under(await read(id), wide) ?? [], under(await read(id), deep)]).toEqual([[], [BOTH]])
+  // Under the near bed's Request he has two lines by now: the answer stands once, under the newest.
+  const both = await turn(BOTH, `continues="#${w} #${d}"`), kept = (t: Shown) => t.messages.flatMap((m) => (m.replies ?? []).filter((r) => r.text === BOTH).map(() => m.id))
+  expect(kept(await read(id))).toEqual([both])
 
   const from = daemon.getCommandHistory().length, newest = await turn(RIGHT, `replaces="#${w}"`), t = await read(id)
-  expect([under(t, wide), under(t, deep), under(t, newest) ?? []]).toEqual([[RIGHT], [BOTH], []])
+  expect([under(t, wide), under(t, deep) ?? [], under(t, both), under(t, newest) ?? []]).toEqual([[RIGHT], [], [BOTH], []])
   expect(t.messages.flatMap((m) => (m.replies ?? []) as Array<Reply & { replaces?: string }>).filter((r) => r.replaces)).toEqual([])
   await replies(id, near, nearSaid, 'and thank you')
   const got = () => daemon.getCommandHistory().slice(from).filter((c) => ['start', 'send'].includes(c.cmd) && c.payload.sid === sid).map((c) => String(c.payload.message ?? '')).join('\n')
   // The name it is given is that of a reply under the other Request with those words.
   const names = t.messages.filter((m) => m.req === d).flatMap((m) => (m.replies ?? []) as Array<Reply & { name: string }>).filter((r) => r.text === BOTH).map((r) => r.name)
   const given = (name: string) => `replaces="#${w}" was not applied (nothing of yours to replace under #${w}: the answer to it is ${name} under #${d}, which it answers too; to correct it for both, say replaces="#${d} ${name}")`
-  await vi.waitFor(() => expect(names.filter((name) => got().includes(given(name))), got()).toHaveLength(1), { timeout: 20_000, interval: 100 })
+  expect(names).toHaveLength(1)
+  await vi.waitFor(() => expect(got()).toContain(given(names[0]!)), { timeout: 20_000, interval: 100 })
   expect(got()).toContain(`so its reply was filed under #${w}.`)
 }, 120_000)

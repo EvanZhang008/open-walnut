@@ -33,13 +33,16 @@ type Unread = (t: OrgThread, m: ThreadMessage) => boolean;
 
 /**
  * The card as the turn that ended at `w.at` could read it: without what he wrote after, or what had not reached it. A message
- * with an answer was read, and so was one a line names. `late`: his newest is one of those left
+ * with an answer was read, and so was one of a Request a line names, up to the end. `late`: his newest is one of those left
  * out, and surely: where nothing says which of his lines the session took, only one he wrote after the end is. Pure.
  */
 export function asTurnRead(t: OrgThread, named: ReadonlySet<number>, w: { at: string; unread?: Unread | undefined; unsure?: Unsure | undefined }): { t: OrgThread; late: boolean } {
+  type Numbered = ThreadMessage & { req?: number; replies?: unknown[] };
+  // A line that names a Request read what he had asked in it by then, never what he wrote there after the end.
+  const then = new Set(t.messages.flatMap((m) => (m.at <= w.at ? [(m as Numbered).req] : [])));
   const out = new Set(t.messages.filter((m) => {
-    const { req, replies } = m as ThreadMessage & { req?: number; replies?: unknown[] };
-    return !(req !== undefined && named.has(req)) && !m.answer && !replies?.length && (m.at > w.at || unreadByNode(m) || !!w.unread?.(t, m));
+    const { req, replies } = m as Numbered;
+    return !(req !== undefined && named.has(req) && (m.at <= w.at || !then.has(req))) && !m.answer && !replies?.length && (m.at > w.at || unreadByNode(m) || !!w.unread?.(t, m));
   }));
   if (!out.size) return { t, late: false };
   const newest = t.messages.at(-1)!;
