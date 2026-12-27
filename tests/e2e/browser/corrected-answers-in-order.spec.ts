@@ -4,7 +4,7 @@
  * only the last asks him: one "Needs you", one Acknowledge, which leaves nothing to read. A real mock session writes every
  * reply. Invented garden data.
  */
-import { expect, test, type Locator } from '@playwright/test'
+import { expect, test, type Page, type TestInfo } from '@playwright/test'
 import { LIVE_THREADS_FLAGS } from '../../helpers/live-threads-flags'
 import { api } from './card-stream-helpers'
 import { chatsOf } from './chat-card-news-helpers'
@@ -30,16 +30,16 @@ test.afterAll(async ({ request }) => {
   if (release) await release(request)
 })
 
-for (const [width, height] of [[1568, 900], [390, 844]] as const) test(`${width}: an answer corrected twice in one turn asks him once, by its last words`, async ({ page }, info) => {
-  test.setTimeout(300_000)
-  const still = async (card: Locator, name: string) => { await card.evaluate((el) => el.scrollIntoView({ block: 'start' })); await page.screenshot({ path: info.outputPath(`${name}-${width}.png`) }) }
-  page.setDefaultTimeout(20_000)
-  const c = await chatOf(page, `Lamp ${width}`, [FIRST])
-  const req = (await c.thread().then((t) => t.messages.find((m) => m.replies?.length) as unknown as { req: number })).req
-  await c.tell(SAID.flatMap((words, i) => ['<walnut-card open="{it}"/>', words, `<walnut-card thread="{it}" state="answered" ${i ? 'replaces' : 'continues'}="#${req}" latest="Shed lamp ${i + 1}"/>`, '']), 9)
-  await expect.poll(async () => (await c.thread()).messages.flatMap((m) => m.replies ?? []).map((r) => r.text), { timeout: 90_000 }).toEqual([FIRST, ...SAID])
-  expect(await c.unread()).toEqual([FIRST, SAID[2]].sort())
+const SIZES = [[1568, 900], [390, 844]] as const
+const line = (words: string, how: string, n: number) => ['<walnut-card open="{it}"/>', words, `<walnut-card thread="{it}" state="answered" ${how} latest="Shed lamp ${n}"/>`, '']
+type Chat = Awaited<ReturnType<typeof chatOf>>
 
+/** The Request of the card's one answer so far. */
+const reqOf = async (c: Chat) => (await c.thread().then((t) => t.messages.find((m) => m.replies?.length) as unknown as { req: number })).req
+const kept = async (c: Chat) => (await c.thread()).messages.flatMap((m) => m.replies ?? []).map((r) => r.text)
+
+/** The thread of `c` on the List of its task, opened, and the box of the Request that says `words`. */
+async function onList(page: Page, info: TestInfo, c: Chat, [width, height]: (typeof SIZES)[number], words: string) {
   const sid = (await c.panel.getAttribute('data-session-id'))!, task = made.at(-1)!, id = (await c.thread()).id
   await api('PATCH', `/api/tasks/${task}`, { threads_only: true })
   await page.setViewportSize({ width, height })
@@ -49,19 +49,51 @@ for (const [width, height] of [[1568, 900], [390, 844]] as const) test(`${width}
   await expect(card).toHaveCount(1, { timeout: 60_000 })
   const show = card.getByTestId('org-thread-show')
   if (await show.count()) await show.first().click()
-  const box = card.locator('[data-request]').filter({ hasText: SAID[2] })
+  const box = card.locator('[data-request]').filter({ hasText: words })
   await expect(box).toBeVisible()
-  const keys = box.getByRole('button', { name: 'Acknowledge', exact: true })
+  return {
+    box, keys: box.getByRole('button', { name: 'Acknowledge', exact: true }), fold: box.getByTestId('org-request-read').filter({ hasText: 'Acknowledged' }),
+    still: async (name: string) => { await card.evaluate((el) => el.scrollIntoView({ block: 'start' })); await page.screenshot({ path: info.outputPath(`${name}-${width}.png`) }) },
+    /** These words stand on the box one under the other. */
+    order: (...said: readonly string[]) => expect.poll(async () => { const text = await box.innerText(); let from = 0; return said.every((w) => { const n = text.indexOf(w, from); from = n + w.length; return n >= 0 }) }, { message: `in this order: ${said.join(' / ')}` }).toBe(true),
+  }
+}
+
+for (const size of SIZES) test(`${size[0]}: an answer corrected twice in one turn asks him once, by its last words`, async ({ page }, info) => {
+  test.setTimeout(300_000)
+  page.setDefaultTimeout(20_000)
+  const c = await chatOf(page, `Lamp ${size[0]}`, [FIRST]), req = await reqOf(c)
+  await c.tell(SAID.flatMap((words, i) => line(words, `${i ? 'replaces' : 'continues'}="#${req}"`, i + 1)), 9)
+  await expect.poll(() => kept(c), { timeout: 90_000 }).toEqual([FIRST, ...SAID])
+  expect(await c.unread()).toEqual([FIRST, SAID[2]].sort())
+  const { keys, fold, still, order } = await onList(page, info, c, size, SAID[2])
   await expect(keys, 'one key each for what he has not read').toHaveCount(2)
-  await still(card, 'folded')
+  await still('folded')
   // What was corrected is one line, before the words that stand.
-  const fold = box.getByTestId('org-request-read').filter({ hasText: 'Acknowledged' })
-  const order = (...words: readonly string[]) => expect.poll(async () => { const text = await box.innerText(); return words.map((w) => text.indexOf(w)).every((n, i, all) => n >= 0 && (!i || n > all[i - 1]!)) }, { message: `in this order: ${words.join(' / ')}` }).toBe(true)
   await order(FIRST, 'Acknowledged', SAID[2])
   await fold.click()
   await order(FIRST, ...SAID)
-  await still(card, 'opened')
+  await still('opened')
   await expect(keys, 'what was corrected has no key').toHaveCount(2)
   await keys.last().click()
   await expect.poll(c.unread, { message: 'one press read the answer with its corrections' }).toEqual([FIRST])
+})
+
+for (const size of SIZES) test(`${size[0]}: an answer a later turn corrects and then says again stands last`, async ({ page }, info) => {
+  test.setTimeout(300_000)
+  page.setDefaultTimeout(20_000)
+  const c = await chatOf(page, `Lamp again ${size[0]}`, [SAID[0]]), how = `replaces="#${await reqOf(c)}"`
+  await c.tell([...line(SAID[1], how, 2), ...line(SAID[0], how, 3)], 9)
+  await expect.poll(() => kept(c), { timeout: 90_000 }).toEqual([SAID[0], SAID[1], SAID[0]])
+  expect(await c.unread()).toEqual([SAID[0]])
+  const { box, keys, fold, still, order } = await onList(page, info, c, size, SAID[0])
+  await expect(keys, 'one key, for the words that stand').toHaveCount(1)
+  await still('again-folded')
+  await order('Acknowledged', SAID[0])
+  await fold.click()
+  await order(SAID[1], SAID[0])
+  expect((await box.innerText()).split(SAID[1]).at(-1), 'under the words it took back stands the answer that asks him').toContain('Needs you')
+  await still('again-opened')
+  await keys.click()
+  await expect.poll(c.unread).toEqual([])
 })
