@@ -290,3 +290,13 @@ it.each(['list', 'conversation'] as View[])('a decision he answered is its quest
   expect(text(host)).toContain('Both beds are ready.')
   expect(host.querySelectorAll('[data-testid="org-thread-decided-options"]')).toHaveLength(1)
 })
+
+it('by conversation the line of a handled Request says its title, his words only where it has none, and nothing the thread is called already', async () => {
+  const card = 'The rain barrel', SAID = 'uh so um that barrel thing can you like do it'
+  const asked = (n: number, asks?: string): Row => ({ id: `tm-0a1b2c3d4e0${n}`, at: at(90 - n), text: `${SAID} ${n}`, via: 'chat', req: n, round: 'A', readsNothing: true, readAt: at(3), ...(asks ? { asks } : {}), replies: [reply(n, 60 - n, `Barrel ${n} stands.`, { acted: ACK })] })
+  const t = { id: 'th-0a1b2c3d4e5f', title: card, titled: true, state: 'answered', createdAt: at(99), updatedAt: at(3), messages: [asked(1, 'Set the barrel on bricks'), asked(2), asked(3, card)] }
+  await draw(serve(t), 'conversation')
+  if (!host.querySelector('[data-testid="thread-time-line"]')) await click(host.querySelector('[data-testid="thread-time-rest"]')!)
+  const said = [...host.querySelectorAll('[data-testid="thread-time-line"]')].map((l) => text(l.querySelector('.thread-time-line-words') ?? document.createElement('p')))
+  expect(said.sort()).toEqual(['', 'Set the barrel on bricks', `${SAID} 2`])
+})

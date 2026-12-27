@@ -28,7 +28,7 @@ import { oneAnswerOnce, waitingAsServed } from './request-one-answer';
 import { withHisWords } from './request-reactions';
 import { everyBoxAck } from './thread-card-ack';
 import { asStored } from './request-stored-words';
-import { ownPart, requestHeads, runOfBox, storedAlone, withOwnAnswers, withStoredReplies, withUpdatesUnder } from './request-runs';
+import { headOfBox, ownPart, requestHeads, runOfBox, storedAlone, withOwnAnswers, withStoredReplies, withUpdatesUnder } from './request-runs';
 import { boxesAsking } from './kept-question';
 import { flat, readsWithOf, type CardBox, type CardBoxes } from './thread-card-boxes-model';
 import { isLocalWords } from './thread-drawn-now';
@@ -45,6 +45,8 @@ export interface Conversation {
   b: CardBox<OrgThreadMessage> | null;
   /** Every box of its Request, in the order he asked, where it has more than `b`: the one that asks him, else the newest. */
   run?: ReadonlyArray<CardBox<OrgThreadMessage>>;
+  /** What its Request is called; none: it is in none that has a title. */
+  title?: string;
   /** When its newest words came. */
   at: string;
   /** When the node's newest words on it came; none on words of his with no answer yet. What is new to him goes by it, never by his own words. */
@@ -124,9 +126,9 @@ export function itemsOfThread(t: OrgThread, shared: ReadonlySet<string>, now: nu
     // A sentence of his nobody answered is never one he is done with: folded as read, it said nothing of that (2026-12-26), whatever words he read stand beside it: the list the card's own Requests ask. Nor his answer to a decision.
     const read = by === 'asks' || owed(b) ? false : by === 'through' || (earlier ? !b.unread : facts.everyAck && NODE_WORDS.has(b.kind) && !ack && !b.live && !b.seen);
     // The answers that came after the first are its words too: a new one is as new here as one of its own.
-    const news = latest(b.at, ...(b.more ?? []).map((r) => r.at));
+    const news = latest(b.at, ...(b.more ?? []).map((r) => r.at)), title = headOfBox(heads, b)?.title;
     return {
-      id: `${key}/${(b as Apart).item ?? b.key}`, t, b: box,
+      id: `${key}/${(b as Apart).item ?? b.key}`, t, b: box, ...(title ? { title } : {}),
       at: latest(news, b.asked, b.messages[b.messages.length - 1]?.at) || b.before || t.createdAt,
       said: b.kind !== 'waiting' ? news : by === 'asks' ? latest(...(b.more ?? []).map((r) => r.at)) : '',
       read,
@@ -157,7 +159,7 @@ function byRequest(items: readonly Conversation[], request: (b: CardBox<OrgThrea
     // One he is done with waits for nothing beside one that does.
     const drawn = run.map((c) => (c.read && c.b!.waits !== false ? { ...c.b!, waits: false as const } : c.b!));
     joined.set(first, {
-      id: first.id, t: first.t, b: drawn[run.indexOf(last)]!, run: drawn,
+      id: first.id, t: first.t, b: drawn[run.indexOf(last)]!, run: drawn, ...(first.title ? { title: first.title } : {}),
       at: latest(...run.map((c) => c.at)), said: latest(...run.map((c) => c.said)),
       read: run.every((c) => c.read), his: !asks.length && run.some((c) => c.his && !c.read),
     });

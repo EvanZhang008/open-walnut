@@ -2554,7 +2554,8 @@ node, By thread first; both are there so the user can feel which one works, and 
 - By conversation: one item per Request of a card, with every message in it (by the card's own grouping,
   `request-runs.ts` requestHeads), or words an agent wrote on its own, each at the time of its newest
   words. His Reply in an item is in that item, never one more (2026-12-26; one item per box of the card until
-  then). Each message shows once: `tests/web/one-message-once.test.ts`. An item is drawn by the card's own
+  then). Each message shows once: `tests/web/one-message-once.test.ts`. Folded, its line says the Request's title, and
+  his words only where it has none (2026-12-27: a handled one read by what he had dictated). An item is drawn by the card's own
   parts, so its keys do what they do on the card. A thread of a task below stays its one card.
 - Words that say they answer none of his messages (`ThreadReply.noAnswer`) are kept under one of his, and the page draws
   them as an item of their own, "Update", once, in every view (`request-unnamed.ts`). `status5.boxes` counts them in the box they are

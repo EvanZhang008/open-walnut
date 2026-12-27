@@ -156,8 +156,8 @@ for (const s of SIZES) {
     await expect(items.filter({ hasText: 'Pump and heater trip the switch' })).toHaveCount(0)
     const only = '[data-testid="threads-only-view"]'
     await openRest(page, { root: only, list: page.locator(only) })
-    // There it is a line of its own, by his words; opened, its Request is named as on its card.
-    await items.getByTestId('thread-time-line').filter({ hasText: 'so um why does it uh stop at night the pump' }).click()
+    // There it is a line of its own, by its Request's title; opened, that is named as on its card.
+    await items.getByTestId('thread-time-line').filter({ hasText: 'Pump and heater trip the switch' }).click()
     await expect(items.locator('.org-request-head', { hasText: 'Request 1 Pump and heater trip the switch' })).toBeVisible({ timeout: 15_000 })
     await still(page, '4-time', s)
   })

@@ -85,10 +85,10 @@ interface ItemProps {
   onStood: (thread: string, s: SentInPlace, on: boolean) => void;
 }
 
-/** What a read one says on its line: what he said, or the reply to nothing of his. */
+/** What a read one says on its line: its Request's title; in one with none, what he said, or the reply to nothing of his. */
 function ReadLine({ c, onOpen, now }: Pick<ItemProps, 'c' | 'onOpen' | 'now'>) {
   const b = boxesIn(c)[0];
-  const words = b?.messages[0]?.text || b?.text;
+  const words = c.title ?? (b?.messages[0]?.text || b?.text);
   return (
     <DisclosureButton expanded={false} block className="thread-time-line" data-testid="thread-time-line" onClick={() => onOpen(c.id, true)}
       trailing={<span className="thread-time-when" title={fullTime(c.at)}>{timeAgo(c.at, { now })}</span>}>
