@@ -348,9 +348,8 @@ export function useVoiceConversation(
     if (event.type === 'speech-start' && step.state.heard && step.state.take !== stoppedTakeRef.current) setStoppedReading(null);
     // The local voice's model leaves memory after ten quiet minutes: it wakes while they talk, for the first words back.
     // The engine that hears them leaves the same way, so it wakes too, before the first draft would load it.
+    if (step.state.heard && !current.heard) { void warmUpVoice().catch(() => {}); warmupStt(); }
     if (step.state.heard && !current.heard) {
-      void warmUpVoice().catch(() => {});
-      warmupStt();
       // They speak: a line about a sound nobody was heard talking in has done its work.
       setAsides((lines) => {
         const stay = lines.filter((l) => !l.passing);
