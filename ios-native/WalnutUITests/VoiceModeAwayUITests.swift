@@ -27,8 +27,8 @@ final class VoiceModeAwayUITests: VoiceModeUITestBase {
         attach(app, "panel-3-closed")
     }
 
-    /// Another session takes the page: voice mode is off, and what he was saying waits in the box
-    /// of the session he said it to.
+    /// Another session takes the page: voice mode is off, and what he said is with the session he
+    /// said it to: waiting in its box, or sent when he paused before the other one opened.
     @MainActor
     func testAnotherSessionTurnsItOffAndKeepsTheTake() throws {
         try openTheSession(handsFree: true)
@@ -42,7 +42,10 @@ final class VoiceModeAwayUITests: VoiceModeUITestBase {
         XCTAssertFalse(said.exists, "his words went to a session he did not say them to")
         openDrawer()
         open("pricing", titled: "Redesign the pricing page")
-        assertOffAndKept("switch-3-back")
+        let kept = element(app, "chat.voicePendingRow").waitForExistence(timeout: 15)
+        attach(app, "switch-3-back")
+        XCTAssertFalse(status.exists, "voice mode is on again by itself")
+        XCTAssertTrue(kept || said.exists, "what he said is neither sent nor offered")
     }
 
     /// Another tab: the same.
@@ -101,9 +104,10 @@ final class VoiceModeAwayUITests: VoiceModeUITestBase {
 
     private var status: XCUIElement { element(app, "voiceMode.status") }
 
-    /// The sentence the demo hears in every take.
+    /// The sentence the demo hears in every take, as a message: a bubble is a text view, while the
+    /// words waiting on the bar are static texts.
     private var said: XCUIElement {
-        app.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] %@ AND identifier != %@ AND NOT label BEGINSWITH %@", "counter quotes", "voiceMode.liveWords", "Not sent")).firstMatch
+        app.textViews.matching(NSPredicate(format: "label CONTAINS[c] %@", "counter quotes")).firstMatch
     }
 
     @MainActor
