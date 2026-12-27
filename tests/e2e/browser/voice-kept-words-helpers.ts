@@ -298,8 +298,11 @@ export function registerVoiceKeptWordsScenarios(): void {
     await column.getByTestId('voice-orb').click()
     await expect(bar).toHaveAttribute('data-phase', 'listening', { timeout: 20_000 })
     await expect(line).toHaveCount(1)
-    await micGain(page, LOUD)
-    await expect(page.getByTestId('voice-status')).toHaveAttribute('title', 'Hearing you, pause to send', { timeout: 10_000 })
+    // (The mic opens again after the pause, and the level is set on the newest stream only: set until it is heard.)
+    await expect(async () => {
+      await micGain(page, LOUD)
+      await expect(page.getByTestId('voice-status')).toHaveAttribute('title', 'Hearing you, pause to send', { timeout: 1_500 })
+    }).toPass({ timeout: 20_000 })
     await expect(line).toHaveCount(0)
     await micGain(page, QUIET)
     expect(await sends(page)).toHaveLength(0)
