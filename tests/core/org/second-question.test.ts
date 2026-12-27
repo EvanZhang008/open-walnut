@@ -193,8 +193,8 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
       expect((await card()).said).toMatchObject([{ kind: 'ask', text: `${W1}\n\n${MORE}`, over: null }])
     })
   })
-  it.each([['in a later turn', 3], ...TURNS] as const)('a question with no choices, %s: a line that gives some, with its ask= or none, gives it buttons; it keeps its id, words and place', async (_when, prev) => {
-    for (const [more, words, text] of [['', MORE, `${W1}\n\n${MORE}`], [` ask="${Q1}"`, MORE, `${W1}\n\n${MORE}`], ['', W1, W1], [` ask="${Q1}"`, `**${Q1}**`, W1], [' decision="same"', '', W1]] as const) {
+  it.each([['in a later turn', 3], ...TURNS] as const)('a question with no choices, %s: a line that gives some and says it is that question gives it buttons; it keeps its id, words and place', async (_when, prev) => {
+    for (const [more, words, text] of [[` ask="${Q1}"`, MORE, `${W1}\n\n${MORE}`], [` ask="${Q1}"`, `**${Q1}**`, W1], [' decision="same"', '', W1]] as const) {
       id = (await store.fileThreadMessage(NODE, { text: `How is the raised bed? ${n += 1}`, via: 'chat', at: ago(60) })).thread.id
       await op(Q1, W1, [], 5)
       const was = await idOf(), out = await ends(`${words}\n\n${line(id, P1, more)}`, prev)
@@ -214,7 +214,7 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
       id = (await store.fileThreadMessage(NODE, his.startsWith('Which') ? { text: `${his} ${n += 1}`, via: 'chat', at: ago(8) } : { text: `How is the raised bed? ${n += 1}`, via: 'chat', at: ago(60) })).thread.id
       if (!his.startsWith('Which')) await store.fileThreadMessage(NODE, { text: his, via: 'follow-up', at: ago(8), threadId: id, by: 'human' } as never)
       await op(Q1, W1, asked, 5)
-      const out = await ends(`${words}\n\n${line(id, P1)}`, 10)
+      const out = await ends(`${words}\n\n${line(id, P1, asked.length ? '' : ` ask="${Q1}"`)}`, 10)
       expect([(await card()).said, out.refused, asked.length], words).toEqual([[{ kind: 'ask', text, options: P1, over: null }], [], asked.length])
     }
   })
@@ -230,6 +230,20 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     await op(Q1, W1, [], 5)
     await ends(`${W2}\n\n${line(id, P2, ' decision="new"')}`, 10)
     expect((await store.readThreads(NODE)).threads.filter((t) => t.state === 'needs').map((t) => [t.reply, t.options!.map((o) => o.label)])).toEqual([[W2, P2]])
+  })
+  it('a question with no choices, a later line with some and no ask=: they are never put under it, for it may ask another; that line asks, and his Yes is to it', async () => {
+    await op(Q1, W1, [], 5)
+    await ends(`**Shall I order the compost for 90 euros?**\n\n${line(id, ['Yes', 'No'])}`, 3)
+    const now = await card()
+    expect(now).toMatchObject({ state: 'needs', options: ['Yes', 'No'], waits: 'decide' })
+    expect(now.ask).not.toBe(Q1)
+    expect(now.said.filter((r) => r.kind === 'ask' && !r.over).map((r) => [r.text.includes('compost for 90'), r.options])).toEqual([[true, ['Yes', 'No']]])
+  })
+  it.each(TURNS)('a question with no choices, a line with some and no ask=, %s: no button goes under it, and the session is told how to ask another', async (_when, prev) => {
+    await op(Q1, W1, [], 5)
+    await ends(`**Shall I order the compost for 90 euros?**\n\n${line(id, ['Yes', 'No'])}`, prev)
+    expect(await card()).toMatchObject({ state: 'needs', ask: Q1, options: undefined, waits: 'decide' })
+    expect(TOLD()).toContain(UNHEARD_ASK)
   })
   it.each(TURNS)('a question with no choices, a line with another ask= and some, %s: the question stays as it is, and the session is told how to ask another', async (_when, prev) => {
     await op(Q1, W1, [], 5)

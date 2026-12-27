@@ -54,12 +54,16 @@ export const onItsThread = (t: DecisionThread, line: CardTag): CardTag => {
 export const theseChoices = (labels: readonly string[], c: CardTag): boolean =>
   !!labels.length && JSON.stringify(asALineReads(labels).sort()) === JSON.stringify([...(c.options ?? [])].sort());
 
-/** The question that waits on `t` has no choices, and the line gives it some: its ask= is that question's, or it gave none. Pure. */
-export const givesItsChoices = (t: DecisionThread, c: CardTag): boolean =>
-  !!c.options?.length && !t.options?.length && c.decision !== 'new' && (asksNothingNew(c) || sameAskAs(t, c));
-
 /** The line says itself that it asks the decision that waits on `t`: decision="same", or that one's id. */
 const saysSame = (t: DecisionThread, c: CardTag): boolean => c.decision === 'same' && (!c.decisionId || c.decisionId.toLowerCase() === t.askId?.toLowerCase());
+
+/**
+ * The question that waits on `t` has no choices, and the line gives it some: only when it says it is that question, by its text in
+ * ask= or by decision="same". With no ask= they may be another question's ("Yes; No" of a new one stood under an older one, and his
+ * Yes was told as his answer to that, 2026-12-27). Pure.
+ */
+export const givesItsChoices = (t: DecisionThread, c: CardTag): boolean =>
+  !!c.options?.length && !t.options?.length && c.decision !== 'new' && (saysSame(t, c) || (!!t.ask?.trim() && sameAskAs(t, c)));
 
 /**
  * The line asks another decision than the one that waits on `t`, so it takes that one's place, in the turn whose op asked the
@@ -75,8 +79,8 @@ export function asksAnother(t: DecisionThread, line: CardTag): boolean {
   return c.decision === 'new' || (!!c.options?.length && !!t.options?.length && !theseChoices(t.options.map((o) => o.label), c));
 }
 
-/** A line that yields gave an ask= that is not the text of the question that waits: it may be another decision, which he does not see. Pure. */
+/** A line that yields gave an ask= that is not the text of the question that waits, or choices to a question that has none without saying it is that one: it may be another decision, which he does not see. Pure. */
 export function asksUnheard(t: DecisionThread, line: CardTag): boolean {
   const c = onItsThread(t, line);
-  return !asksNothingNew(c) && !saysSame(t, c) && !sameAskAs(t, c);
+  return !saysSame(t, c) && (asksNothingNew(c) ? !!c.options?.length && !t.options?.length : !sameAskAs(t, c));
 }

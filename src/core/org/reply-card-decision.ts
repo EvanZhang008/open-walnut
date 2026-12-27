@@ -229,7 +229,7 @@ export const needsKey = (c: CardTag): string => JSON.stringify([c.thread, c.ask,
  * task or call wrote it, and whatever its words name. In a later turn the same choices alone are no sign: "Yes; No" fits
  * any question, and his Yes to one would stand under both. So is that line a new asking, and one whose words do not fit
  * beside the ones that stand. A question that waits with no choices and gets some from the line is that same question, in any
- * turn (givesItsChoices, 2026-12-27). A question a report asked keeps its own rule. Pure.
+ * turn, when the line says it is that one (givesItsChoices, 2026-12-27). A question a report asked keeps its own rule. Pure.
  */
 export function asksStanding(t: DecisionThread, line: CardTag, op?: TurnBound): boolean {
   const c = onItsThread(t, line);

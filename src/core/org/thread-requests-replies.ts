@@ -878,14 +878,14 @@ const fromBoth = (a: ReplySays & { from: ThreadReply['from'] }, b: typeof a): Th
 /**
  * The very same question put again: its words, its line to decide, its choices with their detail, in any order (a message
  * stored before 2026-12-25 may keep the labels alone, and is compared by them), its pick marked in the label or not. One
- * that had no choices is the same with its first ones (2026-12-27). Anything else is a new message
+ * that had no choices is the same with its first ones, one that named no line to decide with its first one (2026-12-27). Anything else is a new message
  * with its own time, for he must see that it changed since he read it (2026-12-25, one question put four ways over seven
  * hours, each with the time of the first).
  */
 const asksSame = (r: ThreadReply, ev: ReplyEvent): boolean => {
   const whole = !!r.choices && !!ev.choices;
   const list = (x: ThreadReply | ReplyEvent): string => (whole ? choicesOf(x).map((c) => choiceSig({ ...c, label: unmarked(c.label) })) : (x.options ?? []).map(unmarked)).sort().join('\u0001');
-  return same(r.text, ev.text) && same(r.ask ?? '', ev.ask ?? '') && (!choicesOf(r).length || list(r) === list(ev));
+  return same(r.text, ev.text) && (!r.ask || same(r.ask, ev.ask ?? '')) && (!choicesOf(r).length || list(r) === list(ev));
 };
 /** The same question with words added: all it said stands in the new asking. One message, of the time it grew, as an answer that grows (2026-12-26). */
 const asksMore = (r: ThreadReply, ev: ReplyEvent): boolean => !r.acted && standsIn(r.text, ev.text) && asksSame({ ...r, text: ev.text }, ev);
