@@ -224,7 +224,8 @@ struct VoicePanelStrip: View {
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(Color.primary)
                 .padding(.horizontal, 16)
-                .frame(minHeight: 44)
+                // A half-height sheet is drawn at 96% on iOS 26: 44 pt on the screen takes 46 here.
+                .frame(minHeight: 46)
                 .background(Capsule().fill(Self.key))
                 .contentShape(Capsule())
         }

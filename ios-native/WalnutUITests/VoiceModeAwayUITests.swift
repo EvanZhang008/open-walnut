@@ -70,9 +70,11 @@ final class VoiceModeAwayUITests: VoiceModeUITestBase {
 
     @MainActor
     func testEveryPanelSaysItIsOnInTheDark() throws {
-        XCUIDevice.shared.appearance = .dark
         defer { XCUIDevice.shared.appearance = .light }
         try openTheSession(handsFree: true)
+        // Once the app is up: set before the launch, the app opened light (run 52178369387).
+        XCUIDevice.shared.appearance = .dark
+        sleep(2)
         try walkThePanels("dark")
     }
 
