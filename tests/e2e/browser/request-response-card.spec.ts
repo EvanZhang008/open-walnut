@@ -157,18 +157,21 @@ const barrel = (w: Width) => {
  * last answer the store filed under both; the first of the two was read, with its message, before the news came in.
  */
 const PUMP = 6
-/** A decision that waits on him; `news`: with something he has not read over it. */
+/** Where each card's cases are played: one lead holds both, and one question on two of its cards is ONE decision (his answer ends both, 2026-12-27). */
+const PLACE: Record<Width, string> = { 1280: 'long', 390: 'small' }
+/** A decision that waits on him; `news`: with something he has not read over it. Each asks its own question, but the twins (2 and 3): they ask the same. */
 const VENT = 9
-const vent = (w: Width, news: boolean) => {
-  const id = news ? threadId(w, VENT) : threadId(w, VENT).replace(/0$/, '1'), m = msg(w, VENT, news ? 1 : 2), when = at(10), ask = 'Order the vent now, or on Monday?'
+const vent = (w: Width, news: boolean, twin?: 2 | 3) => {
+  const n = twin ?? (news ? 0 : 1), of = `the ${PLACE[w]} ${twin ? 'cellar' : news ? 'porch' : 'roof'}`
+  const id = threadId(w, VENT).replace(/0$/, `${n}`), m = msg(w, VENT, n + 1), when = at(10), ask = `Order the vent for ${of} now, or on Monday?`
   const words = 'Please decide: the shop has one today for 90 euros, or a better one on Monday.', labels = ['Order it now', 'Wait until Monday']
-  const said = (name: string, minAgo: number, more: object) => ({ name, id: `rp-0000000e${TAG[w]}9${news ? 'a' : 'b'}${name.slice(1)}`, at: at(minAgo), filedAt: at(minAgo), placed: true, ...more })
+  const said = (name: string, minAgo: number, more: object) => ({ name, id: `rp-0000000e${TAG[w]}9${'abcd'[n]}${name.slice(1)}`, at: at(minAgo), filedAt: at(minAgo), placed: true, ...more })
   return {
-    id, title: `The vent for the roof ${news ? 'with news ' : ''}${STAMP}`, titled: true, state: 'needs', createdAt: at(90), updatedAt: when, latest: 'Which vent, and when',
-    ask, askId: `ask-vent-${w}-${news}`, needsAt: when, reply: words, replyAt: when, replyIs: 'reply', options: labels.map((label, i) => ({ id: `o${i + 1}`, label, ...(i ? {} : { recommended: true }) })),
-    messages: [{ ...asked(m, 1, 60, 'the roof needs a vent that opens by itself', null, { asks: 'Which vent for the roof?' }), replies: [
+    id, title: `The vent for ${of} ${twin ? `asked ${twin === 2 ? 'first' : 'again'} ` : ''}${STAMP}`, titled: true, state: 'needs', createdAt: at(90), updatedAt: when, latest: 'Which vent, and when',
+    ask, askId: `ask-vent-${w}-${n}`, needsAt: when, reply: words, replyAt: when, replyIs: 'reply', options: labels.map((label, i) => ({ id: `o${i + 1}`, label, ...(i ? {} : { recommended: true }) })),
+    messages: [{ ...asked(m, 1, 60, `${of} needs a vent that opens by itself`, null, { asks: `Which vent for ${of}?` }), replies: [
       ...(news ? [said('A1', 40, { kind: 'update', from: 'summary', text: 'The first order is written.' })] : []),
-      said(news ? 'A2' : 'A1', 10, { kind: 'ask', from: 'ask', text: words, ask, options: labels, askId: `ask-vent-${w}-${news}` }),
+      said(news ? 'A2' : 'A1', 10, { kind: 'ask', from: 'ask', text: words, ask, options: labels, askId: `ask-vent-${w}-${n}` }),
     ] }],
   }
 }
@@ -242,7 +245,7 @@ const bell = (w: Width) => ({
   ],
 })
 const STAKES = 13
-const STAKE_ASK = 'How do we stake the pear tree?'
+const stakeAsk = (w: Width) => `How do we stake the ${PLACE[w]} pear tree?`
 /** One with a description that wraps on a phone, the recommended one, and one with none. */
 const STAKE_OPTIONS = [
   { id: 'two', label: 'Two stakes', detail: 'One on each side with a soft tie, so the trunk can still move a little and grows strong', recommended: true },
@@ -272,7 +275,7 @@ test.beforeAll(async ({ request }) => {
   made.push((await send<{ task: { id: string } }>(request, 'post', '/api/tasks', { title: `Greenhouse ${STAMP}`, project: PROJECT, source: 'local' })).task.id)
   lead.task = (await send<{ task: { id: string } }>(request, 'post', '/api/v1/org/contact', { to: PROJECT })).task.id
   made.push(lead.task)
-  writeLeadThreads(walnutHome, lead.task, [...WIDTHS.flatMap((w) => [heater(w), seedlings(w), lamps(w), barrel(w), pump(w), log(w), vent(w, true), vent(w, false), labels(w), bell(w), stakes(w), ...Object.values(PILES).map((n) => pile(w, n))]), watering(), chosen()])
+  writeLeadThreads(walnutHome, lead.task, [...WIDTHS.flatMap((w) => [heater(w), seedlings(w), lamps(w), barrel(w), pump(w), log(w), vent(w, true), vent(w, false), vent(w, false, 2), vent(w, false, 3), labels(w), bell(w), stakes(w), ...Object.values(PILES).map((n) => pile(w, n))]), watering(), chosen()])
   await send(request, 'post', '/api/sessions/quick-start', { cwd: `${fixtureRoot}/projects/walnut`, message: 'snapshot-clean-turn:Started.', taskId: lead.task })
   await expect.poll(async () => (lead.sid = (await (await request.get(`/api/tasks/${lead.task}`)).json()).task?.session_id ?? ''), { timeout: 90_000 }).not.toBe('')
   await send(request, 'patch', `/api/tasks/${lead.task}`, { threads_only: true })
@@ -280,7 +283,7 @@ test.beforeAll(async ({ request }) => {
   const agent = { 'x-walnut-caller-sid': lead.sid }
   for (const w of WIDTHS) {
     const asks = await request.patch(`/api/v1/tasks/${lead.task}/threads/${threadId(w, STAKES)}`, { headers: agent, data: {
-      state: 'needs', ask: STAKE_ASK, reply: 'The young pear leans to the east, and the wind picks up next week.', options: STAKE_OPTIONS, user_kind: 'user_own', user_kind_why: 'The spec plays a decision only the user makes',
+      state: 'needs', ask: stakeAsk(w), reply: 'The young pear leans to the east, and the wind picks up next week.', options: STAKE_OPTIONS, user_kind: 'user_own', user_kind_why: 'The spec plays a decision only the user makes',
     } })
     expect(asks.ok(), await asks.text()).toBe(true)
     const letter = await request.post('/api/v1/human-inbox', { headers: agent, data: {
@@ -760,6 +763,40 @@ for (const w of WIDTHS) {
   })
 }
 
+// 2026-12-27: his answer ends every card that asks the same (core/org/answered-there.ts). The other card keeps its
+// question and what it offered, his pick marked, and says where he answered; back on the page it is one line, opened by a press.
+for (const w of WIDTHS) {
+  test(`a decision he answered on another card keeps its question and its options, his pick marked (${w})`, async ({ page }) => {
+    const [here, there] = [vent(w, false, 2), vent(w, false, 3)]
+    const card = await openCard(page, w, here.id)
+    const other = page.locator(`[data-testid="threads-only-view"] [data-testid="org-thread"][data-thread-id="${there.id}"]:not([data-copy])`)
+    await expect(other.getByTestId('org-thread-options').locator('button')).toHaveCount(2)
+    // Both in his sight: what he is done with folds only while he does not see it (request-folds.tsx).
+    await page.setViewportSize({ width: w, height: 1800 })
+    await card.evaluate((el) => el.scrollIntoView({ block: 'start' }))
+    await expect(other).toBeInViewport({ ratio: 0.9 })
+    await card.getByTestId('org-thread-options').getByRole('button', { name: 'Wait until Monday' }).click()
+    await expect(card.locator('[data-chosen="true"]')).toHaveText('Wait until Monday')
+    await expect.poll(async () => (await threadsNow(page)).find((x) => x.id === there.id)?.state).not.toBe('needs')
+    const same = async (options: Locator, name: string) => {
+      await expect(other).toContainText(there.ask)
+      await expect(options).toHaveCount(1)
+      await expect(options.locator('button')).toHaveText(['Order it now', 'Wait until Monday'])
+      await expect(options.locator('[data-chosen="true"]')).toHaveText('Wait until Monday')
+      await still(page, other, name, w)
+    }
+    const made = other.getByTestId('org-thread-decided-options')
+    await same(made, '12-twin-live')
+
+    await openCard(page, w, there.id)
+    await expect(other.getByTestId('org-thread-box-line')).toContainText('Chose Wait until Monday')
+    await still(page, other, '12-twin-line', w)
+    await openTo(other, made)
+    await same(made, '12-twin-open')
+    await expect(other, 'where he answered').toContainText(`You answered this on "${here.title}"`)
+  })
+}
+
 /** Each option row as drawn: its label, what stands beside it, whether it is marked, and its height. */
 const optionRows = (options: Locator) => options.locator('[data-testid="org-answer-option"]').evaluateAll((els) => els.map((el) => {
   const said = (pseudo: string) => { const c = getComputedStyle(el, pseudo).content; return c === 'none' || c === 'normal' ? '' : c.replace(/^"|"$/g, '') }
@@ -772,7 +809,7 @@ for (const [w, screen] of [[1280, 1440], [390, 390]] as const) {
       const letter = of === 'a letter', again = of === 'its recommended option'
       const id = letter ? (await threadsNow(page)).find((t) => t.title.startsWith(`Net the cherries (${w})`))!.id : threadId(w, STAKES)
       if (again) {
-        const asks = await page.request.patch(`/api/v1/tasks/${lead.task}/threads/${id}`, { headers: { 'x-walnut-caller-sid': lead.sid }, data: { state: 'needs', ask: 'And how do we stake the plum tree?', reply: 'The plum beside it leans too.', options: STAKE_OPTIONS, user_kind: 'user_own', user_kind_why: 'The spec plays a decision only the user makes' } })
+        const asks = await page.request.patch(`/api/v1/tasks/${lead.task}/threads/${id}`, { headers: { 'x-walnut-caller-sid': lead.sid }, data: { state: 'needs', ask: `And how do we stake the ${PLACE[w]} plum tree?`, reply: 'The plum beside it leans too.', options: STAKE_OPTIONS, user_kind: 'user_own', user_kind_why: 'The spec plays a decision only the user makes' } })
         expect(asks.ok(), await asks.text()).toBe(true)
       }
       let card = await openCard(page, screen, id)

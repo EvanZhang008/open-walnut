@@ -122,12 +122,12 @@ const at = (minAgo: number) => new Date(Date.now() - minAgo * 60_000).toISOStrin
 /** The first option's name on the phone's card: longer than its decision's last row is wide there. */
 const LONG_OPTION = 'Pine bark, the coarse grade from the yard by the river'
 
-/** A thread of the task below waiting on his decision, his follow-up before it answered at length and unread. `first`: its first option under another name. */
+/** A thread of the task below waiting on his decision, its own (one question on two cards is one decision: his choice on either ends both, 2026-12-27), his follow-up before it answered at length and unread. `first`: its first option under another name. */
 function decisionCard(k: string, first?: string) {
   const asked = at(10)
   return {
     id: tid(k), title: `Mulch for the roses ${k} ${STAMP}`, titled: true, state: 'needs', createdAt: at(120), updatedAt: asked,
-    ask: 'Which mulch goes on the rose bed?', reply: SUMMARY, replyAt: asked, replyIs: 'reply', needsAt: asked, options: first ? [{ ...OPTIONS[0]!, label: first }, ...OPTIONS.slice(1)] : OPTIONS,
+    ask: `Which mulch goes on the rose bed ${k}?`, reply: SUMMARY, replyAt: asked, replyIs: 'reply', needsAt: asked, options: first ? [{ ...OPTIONS[0]!, label: first }, ...OPTIONS.slice(1)] : OPTIONS,
     messages: [{ id: mid(k, 1), at: at(30), text: 'Do the roses need feeding before the mulch goes on?', via: 'follow-up', answer: { text: ANSWER1, at: at(26), part: true } }],
   }
 }
