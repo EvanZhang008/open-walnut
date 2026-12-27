@@ -273,6 +273,7 @@ export const ASK_ID_READERS: Readonly<Record<string, { how: 'own' | 'carries' | 
   'src/core/org/thread-answer-facts.ts#decisionNamedIn': { how: 'own', why: 'the decision his own message names: the one he answered, or whose pick he changed' },
   'src/core/org/thread-picked.ts#decisionNamedOn': { how: 'own', why: 'the question of this card that keeps his message as its answer' },
   'src/core/org/thread-picked.ts#pickBefore': { how: 'own', why: 'a changed pick he took back, on the question of this thread it was on' },
+  'src/core/org/reply-part-answers.ts#sayingStanding': { how: 'own', why: 'the message that asks the decision the card holds, whose words the line without words says' },
   'src/core/org/thread-repick.ts#validRepick': { how: 'own', why: 'the record of a changed pick as read from disk' },
   'src/core/org/thread-repick.ts#putElsewhere': { how: 'own', why: 'the question whose box his message was put in, against another of the same thread' },
   'src/core/org/thread-repick.ts#pickOf': { how: 'other', why: 'a question of the thread against his own messages in it: the one that answered it' },
