@@ -41,6 +41,8 @@ const HELD = '[data-ack-stay], :has(.org-thread-box[data-kind="decided"])';
 const GREYED = '[data-ack-stay]:not([data-ack-gone])';
 /** The width each card's keys had, by thread: drawn anew greyed (the Undo of Clear all), it has no keys to read it from. */
 const keysHeld = new Map<string, number>();
+/** And how tall their row was: a card drawn anew greyed (Undo of Clear all) has no keys to read it off (2026-12-27: 4 px shorter). */
+const rowHeld = new Map<string, number>();
 const footOf = (card: HTMLElement): HTMLElement[] => Array.from(card.querySelectorAll<HTMLElement>(FOOT));
 
 /** How far down from the top of its list `el` reaches while it is pinned there: under the list's own bar, which it is pinned below. One that does not stay: 0. */
@@ -87,7 +89,9 @@ const keepRoom = frameLater(() => {
     const held = greyed ? said('--keys-held') || keysHeld.get(id) || 0 : beside;
     const wide = greyed && held ? held : Math.max(beside, card.matches(HELD) ? said('--keys-width') : 0);
     if (id && beside && !greyed) keysHeld.set(id, beside);
-    return { card, drawn: card.offsetWidth > 0, held, room: { '--pin-room': Math.min(over, head + WORDS_OVER), '--keys-foot': stacked ? field + keys : Math.max(field, keys), '--keys-row': keys, '--keys-width': wide } };
+    if (id && keys && !greyed) rowHeld.set(id, keys);
+    const row = greyed ? Math.max(keys, said('--keys-row') || rowHeld.get(id) || 0) : keys;
+    return { card, drawn: card.offsetWidth > 0, held, room: { '--pin-room': Math.min(over, head + WORDS_OVER), '--keys-foot': stacked ? field + keys : Math.max(field, keys), '--keys-row': row, '--keys-width': wide } };
   });
   for (const { card, held } of read) {
     if (!held) { if (card.offsetWidth) card.style.removeProperty('--keys-held'); } else if (card.style.getPropertyValue('--keys-held') !== `${held}px`) card.style.setProperty('--keys-held', `${held}px`);
