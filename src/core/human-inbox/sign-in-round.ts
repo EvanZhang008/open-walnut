@@ -10,7 +10,7 @@
 import type { LetterRecord } from './types.js';
 import type { CredentialAsk, CredentialKind, CredentialScope } from './credential-ask.js';
 import { sameSender } from './joined-letter.js';
-import { machineLabel, signInTitle, type LetterClock, type SignInMachine, type SignInStep } from './walnut-letters/sign-in-words.js';
+import { machineLabel, type SignInMachine, type SignInStep, type SignInTogether } from './walnut-letters/sign-in-words.js';
 import type { LetterLang } from './walnut-letters/languages.js';
 import { isOwnMachineHost, yourMachine } from '../own-machine.js';
 import { certSignedAt } from '../../providers/ssh-credential-evidence.js';
@@ -32,6 +32,11 @@ function askedLately(letter: Pick<LetterRecord, 'createdAt' | 'sender' | 'thread
   return now - Math.max(...said) <= SIGN_IN_ROUND_MS;
 }
 
+/** When the letter last asked: sent, a later turn of a sender, or brought back to the inbox. */
+export function askedAt(l: Pick<LetterRecord, 'createdAt' | 'archivedAt' | 'thread'>): number {
+  return Math.max(l.createdAt, l.archivedAt ?? 0, ...(l.thread ?? []).filter((t) => t.from === 'agent').map((t) => t.at));
+}
+
 /** Walnut's own alerts about this machine's sign-in: each closes its letter once the sign-in works. */
 const OWN_ALERT = /^(?:ssh-cert-expiry|host-sign-in):/;
 
@@ -49,13 +54,14 @@ export function inSignInRound(letter: Pick<LetterRecord, 'createdAt' | 'sender' 
 
 /**
  * The machines a sign-in letter asks for now, by the names the user sees, each with what runs out there
- * and the step `stepOf` knows for it.
+ * and the step `stepOf` knows for it. `togetherOf`: the one command that renews it with others (sign-in-together.ts).
  */
-export function signInMachines(lang: LetterLang, ask: CredentialAsk, nameOf: (host: string) => string, stepOf?: (host: string) => SignInStep | undefined): SignInMachine[] {
+export function signInMachines(lang: LetterLang, ask: CredentialAsk, nameOf: (host: string) => string, stepOf?: (host: string) => SignInStep | undefined, togetherOf?: (host: string) => SignInTogether | undefined): SignInMachine[] {
   const { also, ...first } = ask;
   return [first, ...(also ?? [])].map((s) => {
     const own = isOwnMachineHost(s.host);
     const step = stepOf?.(s.host);
+    const together = togetherOf?.(s.host);
     return {
       name: machineLabel(lang, own ? yourMachine() : nameOf(s.host)),
       ...(own ? { own } : {}),
@@ -64,11 +70,7 @@ export function signInMachines(lang: LetterLang, ask: CredentialAsk, nameOf: (ho
         return { kind: k.kind, ...(k.expiresAt !== undefined ? { at: k.expiresAt } : {}), ...(signed !== undefined ? { signed } : {}) };
       }),
       ...(step ? { step } : {}),
+      ...(together ? { together } : {}),
     };
   });
-}
-
-/** The title of a sign-in letter of Walnut's own for the machines it asks for now. */
-export function signInSubject(lang: LetterLang, ask: CredentialAsk, nameOf: (host: string) => string, clock: LetterClock): string {
-  return signInTitle(lang, signInMachines(lang, ask, nameOf), clock);
 }

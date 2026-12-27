@@ -82,6 +82,7 @@ export function fullConfigFixture(): Record<string, unknown> {
     local_capabilities: ['gpu'],
     ssh_login_files: ['/Users/marina/.ssh/id_planted'],
     ssh_login_hint: 'run the planted login command on this Mac',
+    sign_in_together: [{ machines: ['__local__', 'devbox'], run: 'planted-login-all', on: '__local__', steps: ['Touch the planted key.'], note: 'The planted note.' }],
     ssh_cert_letter: true,
     trigger_sign_ins: [{ name: 'the planted sign-in', check: 'test -f /tmp/planted-signed-in', uses: ['planted-tool'], hosts: ['devbox'] }],
     host_service_offer: ['devbox'],

@@ -1,18 +1,20 @@
 /**
  * "SSH sign-in to <hosts> failed": SSH refuses this machine's sign-in (hosts/host-auth-alert.ts).
- * The next step is from config `ssh_login_hint` (sign-in-words.ts hintStep); the
+ * The next step is from config `sign_in_together` (one command for several machines) or `ssh_login_hint` (sign-in-words.ts hintStep); the
  * generic step stands in when config names none.
  */
 import type { ByLang, LetterLang } from './languages.js';
 import { heldByAlert } from './alert-held.js';
 import { letterKind } from './kind.js';
-import { hintStep, machineLabel, stepClause } from './sign-in-words.js';
+import { hintStep, machineLabel, stepClause, togetherClause, type SignInTogether } from './sign-in-words.js';
 import { yourMachine } from '../../own-machine.js';
 
 export interface HostSignInParams {
   hosts: Array<{ label: string; error?: string }>;
   /** config `ssh_login_hint`, as the user wrote it. */
   hint?: string;
+  /** The one command that renews this machine with others (sign-in-together.ts). */
+  together?: SignInTogether;
   /** Walnut re-dials these on its own (a login failure); a key refusal waits for a Retry. */
   retries?: boolean;
   /**
@@ -32,6 +34,8 @@ interface Words {
   retrying: string;
   retryYourself: string;
   sshSaid: string;
+  /** This machine's own step, when one command renews several. */
+  backup: (clause: string) => string;
   keyStep: string;
   keyFileStep: (file: string) => string;
 }
@@ -47,6 +51,7 @@ const WORDS: ByLang<Words> = {
     retrying: 'Walnut keeps retrying and archives this letter by itself once the host connects again.',
     retryYourself: 'Then use Retry on the host (or start work there); this letter archives itself once the host connects.',
     sshSaid: 'What SSH said:',
+    backup: (clause) => `Backup, for this machine only: ${clause}.`,
     keyStep: 'check that the key your SSH settings use for it is on this computer and that the host accepts it',
     keyFileStep: (file) => `put the key file ${file} that your SSH settings name for it on this computer, or point IdentityFile at a key you have`,
   },
@@ -60,6 +65,7 @@ const WORDS: ByLang<Words> = {
     retrying: 'Walnut 会自动重试；主机重新连上后，这封信会自动归档。',
     retryYourself: '然后在该主机上点"重试"（或在那里开始工作）；主机连上后，这封信会自动归档。',
     sshSaid: 'SSH 的原话：',
+    backup: (clause) => `备用，只续这一台：${clause}。`,
     keyStep: '确认 SSH 设置为它使用的密钥在这台电脑上，并且该主机接受这把密钥',
     keyFileStep: (file) => `把 SSH 设置为它指定的密钥文件 ${file} 放到这台电脑上，或把 IdentityFile 改成你已有的密钥`,
   },
@@ -87,15 +93,16 @@ export const HOST_SIGN_IN = letterKind<HostSignInParams>({
   type: 'review',
   callers: ['src/core/hosts/host-auth-alert.ts'],
   marked: true,
-  render: (lang, { hosts, hint, retries, key }) => {
+  render: (lang, { hosts, hint, together, retries, key }) => {
     const w = WORDS[lang];
     const labels = hosts.map((h) => h.label);
-    const step = (code: boolean) => (key ? (key.keyFile ? w.keyFileStep(key.keyFile) : w.keyStep) : stepOf(lang, hint, code));
+    const step = (code: boolean) => (key ? (key.keyFile ? w.keyFileStep(key.keyFile) : w.keyStep) : together ? (code ? togetherClause(lang, together) : stepClause(lang, { command: together.run }, together.on, false)) : stepOf(lang, hint, code));
     const names = labels.length <= 1 ? (labels[0] ?? w.someHost) : w.names(labels);
     const subject = w.subject(names, step(false));
     const bold = labels.map((l) => `**${l}**`);
     const named = bold.length > 1 ? w.list(bold) : (bold[0] ?? w.someHost);
-    const lines = [w.cannot(named, step(true)), retries ? w.retrying : w.retryYourself];
+    const how = together && !key ? [...(together.steps.length ? [together.steps.map((s, i) => `${i + 1}. ${s}`).join('\n')] : []), ...(together.note ? [together.note] : []), ...(hintStep(hint) ? [w.backup(stepOf(lang, hint, true))] : [])] : [];
+    const lines = [w.cannot(named, step(true)), ...how, retries ? w.retrying : w.retryYourself];
     const said = hosts.filter((h) => h.error).map((h) => `${h.label}: ${h.error!.replace(/\s+/g, ' ').slice(0, 300)}`);
     if (said.length) lines.push(`${w.sshSaid}\n\n~~~\n${said.join('\n').replace(/~~~/g, '~ ~ ~')}\n~~~`);
     return { subject: subject.length > 200 ? `${subject.slice(0, 199)}…` : subject, markdown: lines.join('\n\n') };

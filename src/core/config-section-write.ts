@@ -71,6 +71,7 @@ export const CONFIG_SECTION_WRITE: { readonly [K in keyof Required<Config>]: Con
   placement_min_disk_gb: 'replace',
   ssh_login_files: 'replace',
   ssh_login_hint: 'replace',
+  sign_in_together: 'replace',
   ssh_cert_letter: 'replace',
   trigger_sign_ins: 'replace',
   host_service_offer: 'replace',

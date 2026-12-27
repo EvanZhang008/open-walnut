@@ -10,14 +10,15 @@ import path from 'node:path'
 import { createMockConstants } from '../helpers/mock-constants.js'
 vi.mock('../../src/constants.js', () => createMockConstants('sign-in-renewed', { IS_EPHEMERAL: true }))
 /** What the certificate on disk says, in place of a real ssh. */
-const cert = vi.hoisted(() => ({ reads: 0, expiresAt: 0 }))
+const cert = vi.hoisted(() => ({ reads: 0, expiresAt: 0, signedAt: undefined as number | undefined }))
 vi.mock('../../src/providers/ssh-credential-evidence.js', async (importOriginal) => ({
   ...await importOriginal<typeof import('../../src/providers/ssh-credential-evidence.js')>(),
   sshCertificateExpiry: async () => { cert.reads++; return cert.expiresAt },
+  certSignedAt: (at: number) => (at === cert.expiresAt ? cert.signedAt : undefined),
 }))
 import { WALNUT_HOME } from '../../src/constants.js'
 import { saveConfig } from '../../src/core/config-manager.js'
-import { sendLetterOnce, getLetter } from '../../src/core/human-inbox/store.js'
+import { sendLetterOnce, getLetter, setLetterState } from '../../src/core/human-inbox/store.js'
 import { clearRenewedSignIns, reportSignInRenewed } from '../../src/core/human-inbox/sign-in-renewed.js'
 import { credentialAskLeft } from '../../src/core/human-inbox/credential-ask.js'
 import { joinedInstruction } from '../../src/core/human-inbox/joined-letter.js'
@@ -92,6 +93,80 @@ describe('a renewed sign-in leaves the open letters', () => {
       expect(left?.credentialAsk).toMatchObject({ host: 'cloudbox' })
       expect(left?.credentialAsk?.also).toBeUndefined()
     } finally { stop(); vi.unstubAllEnvs() }
+  })
+  describe('one command signs in to the whole machine (config sign_in_together)', () => {
+    const TOGETHER = [{ machines: ['__local__', 'cloudbox'], run: 'acmelogin-all' }]
+    const setTogether = async (sign_in_together?: unknown) => saveConfig({ ssh_login_hint: 'run acmelogin on the Mac', ...(sign_in_together ? { sign_in_together } : {}),
+      hosts: { cloudbox: { hostname: 'box.example.test', label: 'Cloud workstation', user: 'dev' } } } as never)
+    /** 2026-12-26: Walnut's warning, joined by the box's check that also asks this machine's cookie; then he signs in here. */
+    async function renewedAfter(sign_in_together: unknown, signedAt: () => number) {
+      await setTogether(sign_in_together)
+      await fsp.rm(path.join(WALNUT_HOME, 'local'), { recursive: true, force: true })
+      const soon = Date.now() + HOUR
+      Object.assign(cert, { expiresAt: soon, signedAt: undefined })
+      vi.stubEnv('WALNUT_SSH_CERT_LETTER', '1')
+      const stop = await startCertExpiryAlert({})
+      try {
+        await runningCertExpiryAlert()!.check()
+        const id = (await runningCertExpiryAlert()!.episode())!.letterId!
+        const joined = await sendLetterOnce({ subject: 'cloudbox needs its login', type: 'review', markdown: 'Both.', sender: { sessionId: 'external' },
+          credentialAsk: { host: 'cloudbox', kind: 'ssh-certificate', expiresAt: soon, also: [{ host: '__local__', kind: 'login-cookie', expiresAt: soon }] } }, { quiet: true })
+        expect(joined.letter.id).toBe(id)
+        expect((await reportSignInRenewed(id, { host: 'cloudbox', valid_until: NEW })).renewed).toBe('narrowed')
+        Object.assign(cert, { expiresAt: NEW, signedAt: signedAt() })
+        await runningCertExpiryAlert()!.check()
+        return (await getLetter(id))!
+      } finally { stop(); vi.unstubAllEnvs(); cert.signedAt = undefined }
+    }
+    it('a new certificate closes the letter that also asked for the cookie, at the first check', async () => {
+      expect(await renewedAfter(TOGETHER, () => Date.now() + 1000)).toMatchObject({ archived: true, archivedReason: 'settled' })
+    })
+    it('nothing named, or a letter that asked again after the sign-in: the cookie stays asked', async () => {
+      for (const l of [await renewedAfter(undefined, () => Date.now() + 1000), await renewedAfter(TOGETHER, () => Date.now() - HOUR)]) {
+        expect(l.archived).toBe(false)
+        expect(l.credentialAsk).toMatchObject({ host: '__local__', kind: 'login-cookie' })
+        expect(l.credentialAsk?.also).toBeUndefined()
+        await wipeInbox(WALNUT_HOME)
+      }
+    })
+    it('a question with buttons the warning joined stays open: its sender\u2019s to close', async () => {
+      await setTogether(TOGETHER)
+      await fsp.rm(path.join(WALNUT_HOME, 'local'), { recursive: true, force: true })
+      const soon = Date.now() + HOUR
+      const { letter } = await sendLetterOnce({ subject: 'Sign in again here, or drop the run?', type: 'action_required', markdown: 'Pick one.', actions: [{ id: 'drop', label: 'Drop the run' }],
+        credentialAsk: { host: '__local__', kind: 'login-cookie', expiresAt: soon }, sender: { sessionId: 's-1', taskId: 'task-1' } }, { quiet: true })
+      Object.assign(cert, { expiresAt: soon, signedAt: undefined })
+      vi.stubEnv('WALNUT_SSH_CERT_LETTER', '1')
+      const stop = await startCertExpiryAlert({})
+      try {
+        await runningCertExpiryAlert()!.check()
+        expect((await runningCertExpiryAlert()!.episode())!.letterId).toBe(letter.id)
+        Object.assign(cert, { expiresAt: NEW, signedAt: Date.now() + 1000 })
+        await runningCertExpiryAlert()!.check()
+      } finally { stop(); vi.unstubAllEnvs(); cert.signedAt = undefined }
+      const kept = (await getLetter(letter.id))!
+      expect(kept.archived).toBe(false)
+      expect(kept.signInDoneAt).toBeGreaterThan(0)
+    })
+    it('a letter he brings back after the sign-in asks again', async () => {
+      const id = (await renewedAfter(TOGETHER, () => Date.now() + 1000)).id
+      await setLetterState(id, 'archived', false)
+      await clearRenewedSignIns({ host: '__local__', kinds: ['login-cookie', 'login'] }, { askedBefore: (await getLetter(id))!.archivedAt ?? 0 })
+      expect((await getLetter(id))!.archived).toBe(false)
+    })
+    it('a letter no warning holds is cleared too; another sender\u2019s stays for its sender to close', async () => {
+      await setTogether(TOGETHER)
+      await fsp.rm(path.join(WALNUT_HOME, 'local'), { recursive: true, force: true })
+      const { letter } = await sendLetterOnce({ subject: 'My check needs this login', type: 'review', markdown: 'Mine.',
+        credentialAsk: { host: '__local__', kind: 'login-cookie', expiresAt: NEW }, sender: { sessionId: 's-1', taskId: 'task-1' } }, { quiet: true })
+      Object.assign(cert, { expiresAt: NEW, signedAt: Date.now() + 1000 })
+      vi.stubEnv('WALNUT_SSH_CERT_LETTER', '1')
+      const stop = await startCertExpiryAlert({})
+      try { await runningCertExpiryAlert()!.check() } finally { stop(); vi.unstubAllEnvs(); cert.signedAt = undefined }
+      const kept = (await getLetter(letter.id))!
+      expect(kept.archived).toBe(false)
+      expect(kept.signInDoneAt).toBeGreaterThan(0)
+    })
   })
   it('a sign-in that works before the warned expiry is no renewal: the report names the new one', async () => {
     const soon = Date.now() + 2 * HOUR

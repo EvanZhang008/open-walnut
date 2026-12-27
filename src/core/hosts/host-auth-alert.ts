@@ -31,7 +31,7 @@
  * restart at any point neither sends a letter twice nor forgets to close one.
  *
  * The wording is generic; the user's own next step (their login command) comes
- * from config `ssh_login_hint`.
+ * from config `ssh_login_hint`, or `sign_in_together` when one command renews this machine with others.
  */
 
 import fs from 'node:fs/promises'
@@ -41,6 +41,7 @@ import { log } from '../../logging/index.js'
 import { readJsonFile, writeJsonFile } from '../../utils/fs.js'
 import { CLOUD_BOX_HOST_ALIAS } from './cloud-box-host.js'
 import { classifyHostConnectError, missingKeyOf } from '../sessions/host-connect-hint.js'
+import type { SignInTogether } from '../human-inbox/walnut-letters/sign-in-words.js'
 import { HOST_SIGN_IN, HOST_SIGN_IN_DONE, genericSignInStep } from '../human-inbox/walnut-letters/host-sign-in.js'
 import type { LetterLang } from '../human-inbox/walnut-letters/languages.js'
 
@@ -119,12 +120,12 @@ interface EpisodeFile { version: 1; episodes: Episode[] }
 export function signInLetter(
   hosts: Array<{ label: string; error?: string }>,
   hint?: string,
-  opts: { retries?: boolean; lang?: LetterLang; key?: true } = {},
+  opts: { retries?: boolean; lang?: LetterLang; key?: true; together?: SignInTogether } = {},
 ): { subject: string; markdown: string } {
   // A key refusal is the host's own problem: its step is about the key (the one named missing, when one is), never the login hint.
   const keyFile = opts.key ? hosts.map((h) => missingKeyOf(h.error)).find(Boolean) : undefined
   const { subject, markdown } = HOST_SIGN_IN.render(opts.lang ?? 'en', {
-    hosts, ...(hint !== undefined ? { hint } : {}), ...(opts.retries ? { retries: true } : {}),
+    hosts, ...(hint !== undefined ? { hint } : {}), ...(opts.together ? { together: opts.together } : {}), ...(opts.retries ? { retries: true } : {}),
     ...(opts.key ? { key: keyFile ? { keyFile } : {} } : {}),
   })
   return { subject, markdown }
@@ -138,6 +139,8 @@ export interface HostAuthAlertDeps {
   archive: (ref: { letterId?: string; opKey: string }) => Promise<boolean | void>
   /** The user's own next step (config ssh_login_hint). */
   loginHint: () => Promise<string | undefined>
+  /** The one command that renews this machine with others (config sign_in_together). */
+  together?: (lang: LetterLang) => Promise<SignInTogether | undefined>
   /** The language the letter is written in (the user's letter language); English when absent. */
   language?: () => Promise<LetterLang>
   /** Enabled hosts in Settings right now (a host gone from it cannot keep an episode open). */
@@ -320,10 +323,12 @@ export function createHostAuthAlert(deps: HostAuthAlertDeps): HostAuthAlert {
   }
 
   async function sendOwn(key: string, ep: Episode, hosts: Array<[string, FailingHost]>): Promise<void> {
+    const lang = await deps.language?.().catch(() => 'en' as const) ?? 'en'
+    const together = key === 'login' ? await deps.together?.(lang).catch(() => undefined) : undefined
     const letter = signInLetter(
       hosts.map(([, f]) => ({ label: f.label, ...(f.error ? { error: f.error } : {}) })),
       await deps.loginHint().catch(() => undefined),
-      { retries: key === 'login', ...(key === 'login' ? {} : { key: true as const }), lang: await deps.language?.().catch(() => 'en' as const) ?? 'en' },
+      { retries: key === 'login', ...(key === 'login' ? {} : { key: true as const }), lang, ...(together ? { together } : {}) },
     )
     try {
       ep.letterId = await deps.send({ ...letter, opKey: ep.opKey })
@@ -494,6 +499,7 @@ export async function startHostAuthAlert(opts: { knownHosts: () => Set<string>; 
       const hint = (await getConfig()).ssh_login_hint
       return typeof hint === 'string' ? hint : undefined
     },
+    together: async (l) => (await (await import('../human-inbox/walnut-letters/sign-in-together.js')).togetherReader(await getConfig(), l))('__local__'),
     language: walnutLetterLanguage,
     knownHosts: opts.knownHosts,
     isConnected: (host) => isDaemonConnected(host),

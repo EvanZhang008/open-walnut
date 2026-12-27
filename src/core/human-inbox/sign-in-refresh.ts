@@ -7,10 +7,11 @@ import { keepStoreWork } from '../../lib/kept-work.js';
 import type { LetterRecord } from './types.js';
 import { credentialScopes } from './credential-ask.js';
 import { openLettersShared, rewriteOpenLetter } from './store.js';
-import { signInMachines, signInSubject } from './sign-in-round.js';
+import { signInMachines } from './sign-in-round.js';
 import { kindOfLetter } from './walnut-letters/registry.js';
 import { walnutLetterLanguage } from './walnut-letters/languages.js';
-import { hintStep, signInSteps, stepIn, STEPS_END, withSteps, type LetterClock, type SignInStep } from './walnut-letters/sign-in-words.js';
+import { hintStep, signInSteps, signInTitle, stepIn, STEPS_END, withSteps, type LetterClock, type SignInStep } from './walnut-letters/sign-in-words.js';
+import { togetherReader } from './walnut-letters/sign-in-together.js';
 import { loginCommandWords } from '../sign-in-ask.js';
 import { isOwnMachineHost } from '../own-machine.js';
 import { ownRowsOf } from '../hosts/this-machine-row.js';
@@ -63,8 +64,9 @@ export async function refreshSignInLetter(id: string, clock: LetterClock = { now
     const said = await Promise.all(letter.thread.filter((t) => t.from === 'agent').reverse()
       .map(async (t) => (t.bodyFile ? await read(t.bodyFile).catch(() => '') : '') || t.text));
     const stepOf = stepReader(config, said, credentialScopes(ask).map((x) => x.host));
-    title = signInSubject(lang, ask, nameOf, clock);
-    return { subject: title, body: withSteps(body, signInSteps(lang, signInMachines(lang, ask, nameOf, stepOf), clock)) };
+    const machines = signInMachines(lang, ask, nameOf, stepOf, await togetherReader(config, lang));
+    title = signInTitle(lang, machines, clock);
+    return { subject: title, body: withSteps(body, signInSteps(lang, machines, clock)) };
   });
   if (changed && title) void keepStoreWork(mirrorTitle(id, title));
   return title;

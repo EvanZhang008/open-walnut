@@ -19,7 +19,8 @@
  *
  * The episode lives in WALNUT_HOME/local (never synced), written BEFORE the letter is sent with
  * the op key the store dedupes on, so a restart neither sends a letter twice nor forgets one.
- * The wording is generic; the user's own renew step comes from config `ssh_login_hint`.
+ * The wording is generic; the user's own renew step comes from config `ssh_login_hint`, or
+ * `sign_in_together` when one command renews this machine with others.
  */
 
 import { loopFailed, watchLoop, type WatchLoop } from '../watch-guard/loops.js'
@@ -32,6 +33,7 @@ import { readJsonFile, writeJsonFile } from '../../utils/fs.js'
 import { SSH_CERT_DONE, SSH_CERT_EXPIRY, sshCertExpiredTurn } from '../human-inbox/walnut-letters/ssh-cert-expiry.js'
 import { letterOpKey } from '../human-inbox/walnut-letters/kind.js'
 import type { LetterLang } from '../human-inbox/walnut-letters/languages.js'
+import type { SignInTogether } from '../human-inbox/walnut-letters/sign-in-words.js'
 import { sshAliasOptions, sshDestination, type SshTarget } from '../../providers/session-io.js'
 import { certificateWarningDue, certificateWarningCheckMs, watchCertificatePresence } from './cert-warning-time.js'
 import { trialDialRefusal } from '../../providers/daemon-dial-gate.js'
@@ -117,6 +119,8 @@ export interface CertExpiryAlertDeps {
   joinedLetterOpen?: (letterId: string) => Promise<boolean>
   /** The user's own renew step (config ssh_login_hint). */
   loginHint: () => Promise<string | undefined>
+  /** The one command that renews this machine with others (config sign_in_together). */
+  together?: (lang: LetterLang) => Promise<SignInTogether | undefined>
   /**
    * Its letter was archived (renewed, hosts gone, handed off): a sign-in failure joined to it
    * (host-auth-alert.ts unjoin) is on its own again.
@@ -235,6 +239,10 @@ export function createCertExpiryAlert(deps: CertExpiryAlertDeps): CertExpiryAler
 
   const lang = async (): Promise<LetterLang> => (await deps.language?.().catch(() => 'en' as const)) ?? 'en'
   const hint = async (): Promise<string | undefined> => deps.loginHint().catch(() => undefined)
+  const together = async (): Promise<{ together?: SignInTogether }> => {
+    const one = await deps.together?.(await lang()).catch(() => undefined)
+    return one ? { together: one } : {}
+  }
   const lastHandoff = new Map<string, string>()
   const handedOff = async (phase: 'ahead' | 'expired'): Promise<boolean> => {
     const off = (await deps.handedOff?.(phase).catch(() => false)) ?? false
@@ -279,7 +287,7 @@ export function createCertExpiryAlert(deps: CertExpiryAlertDeps): CertExpiryAler
     const letterId = into ?? ep?.letterId
     if (!ep || !letterId || ep.expiredTold) return
     await deps.addTurn(letterId, sshCertExpiredTurn(await lang(), {
-      hosts: ep.labels.length ? ep.labels : ep.hosts, expiresAt: ep.expiresAt, ...(error ? { error } : {}), hint: await hint(),
+      hosts: ep.labels.length ? ep.labels : ep.hosts, expiresAt: ep.expiresAt, ...(error ? { error } : {}), hint: await hint(), ...(await together()),
       owner: await deps.ownerLabel?.(),
     }))
     ep.expiredTold = true
@@ -306,7 +314,7 @@ export function createCertExpiryAlert(deps: CertExpiryAlertDeps): CertExpiryAler
   async function send(expired?: { error?: string }): Promise<void> {
     const ep = episode!
     const { subject, markdown } = SSH_CERT_EXPIRY.render(await lang(), {
-      hosts: ep.labels.length ? ep.labels : ep.hosts, expiresAt: ep.expiresAt, now: now(), hint: await hint(),
+      hosts: ep.labels.length ? ep.labels : ep.hosts, expiresAt: ep.expiresAt, now: now(), hint: await hint(), ...(await together()),
       owner: await deps.ownerLabel?.(),
       ...(expired ? { expired: true, ...(expired.error ? { error: expired.error } : {}) } : {}),
     })
@@ -528,7 +536,8 @@ export async function startCertExpiryAlert(opts: { enabled?: boolean }): Promise
   const { walnutLetterLanguage } = await import('../human-inbox/walnut-letters/languages.js')
   const { linkTarget } = await import('./link.js')
   const { CLOUD_BOX_HOST_ALIAS } = await import('./cloud-box-host.js')
-  const { sshCertificateExpiry } = await import('../../providers/ssh-credential-evidence.js')
+  const { certSignedAt, sshCertificateExpiry } = await import('../../providers/ssh-credential-evidence.js')
+  const { togetherReader } = await import('../human-inbox/walnut-letters/sign-in-together.js')
   const { execFile } = await import('../../lib/spawn-off-thread.js')
   const targetOf = async (host: string): Promise<SshTarget | null> => {
     const t = linkTarget(host, await getConfig())
@@ -548,6 +557,20 @@ export async function startCertExpiryAlert(opts: { enabled?: boolean }): Promise
   const certExpiry = async (host: string) => {
     const t = await targetOf(host)
     return t ? sshCertificateExpiry(sshDestination(t)) : null
+  }
+  /**
+   * When this machine's whole sign-in was last done, or undefined. Where the user named one command that
+   * renews this machine, a certificate signed anew means that command ran, so the login cookie is new
+   * too. 2026-12-26: the letter also asked for the cookie, and stayed open nine minutes after he had
+   * signed in, until another check read the cookie. Nothing named: a certificate proves only itself.
+   * Another sender's letter stays that sender's to close (clearRenewedSignIns).
+   */
+  const wholeSignInAt = async (): Promise<number | undefined> => {
+    if (!(await togetherReader(await getConfig(), 'en'))('__local__')) return undefined
+    const ends = (await Promise.all((await watchedHosts()).map((h) => certExpiry(h.host).catch(() => null)))).filter((t): t is number => t !== null)
+    // The oldest of them all: one a tool renews by itself for one host is no sign-in of the user's.
+    const signed = ends.map((t) => certSignedAt(t))
+    return signed.length && signed.every((t) => t !== undefined) ? Math.min(...signed as number[]) : undefined
   }
   alert = createCertExpiryAlert({
     warningLetter: (expiresAt) => readCertificateWarning(expiresAt),
@@ -584,8 +607,12 @@ export async function startCertExpiryAlert(opts: { enabled?: boolean }): Promise
     archive: async ({ letterId, opKey }) => archiveAlertLetter({ ...(letterId ? { letterId } : {}), opKey }, {
       done: { host: '__local__', kinds: ['ssh-certificate'] }, reason: SSH_CERT_DONE[await walnutLetterLanguage()],
     }).then((r) => r !== 'narrowed' && r !== 'kept'),
-    renewed: async (expiredBefore) => (await import('../human-inbox/sign-in-renewed.js'))
-      .clearRenewedSignIns({ host: '__local__', kinds: ['ssh-certificate'], expiredBefore }),
+    renewed: async (expiredBefore) => {
+      const { clearRenewedSignIns } = await import('../human-inbox/sign-in-renewed.js')
+      await clearRenewedSignIns({ host: '__local__', kinds: ['ssh-certificate'], expiredBefore })
+      const askedBefore = await wholeSignInAt()
+      if (askedBefore !== undefined) await clearRenewedSignIns({ host: '__local__', kinds: ['login-cookie', 'login'] }, { askedBefore })
+    },
     refreshLetters: async () => (await import('../human-inbox/sign-in-refresh.js')).refreshSignInLetters(),
     joinedLetterOpen: async (letterId) => {
       const l = await getLetter(letterId, { deferBodies: true })
@@ -595,6 +622,7 @@ export async function startCertExpiryAlert(opts: { enabled?: boolean }): Promise
       const hint = (await getConfig()).ssh_login_hint
       return typeof hint === 'string' ? hint : undefined
     },
+    together: async (l) => (await togetherReader(await getConfig(), l))('__local__'),
     handedOff: async (phase) => certLetterHandedOff((await getConfig()).ssh_cert_letter, Date.now(), undefined, phase),
     loginLetterOf: async (hosts, sinceMs) => (await (await import('./host-auth-alert.js')).runningHostAuthAlert()?.loginLetterFor(hosts, sinceMs)) ?? null,
     onLetterClosed: async (letterId, opts) => { await (await import('./host-auth-alert.js')).runningHostAuthAlert()?.unjoin(letterId, opts) },

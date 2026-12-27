@@ -24,7 +24,7 @@ import { validReplies } from '../org/thread-requests.js';
 import { log } from '../../logging/index.js';
 import { experimentCache } from '../experimental-cache.js';
 import { credentialAfterFold, credentialScopes, signInAskOpen, type CredentialAsk } from './credential-ask.js';
-import { inSignInRound, signInMachines } from './sign-in-round.js';
+import { askedAt, inSignInRound, signInMachines } from './sign-in-round.js';
 import { SIGN_IN_CARD_DONE, SIGN_IN_CARD_OFF, signInCardLabel, signInCardWords, signInTitle, type CardWords, type LetterClock } from './walnut-letters/sign-in-words.js';
 import { walnutLetterLanguage } from './walnut-letters/languages.js';
 import type { LetterRecord } from './types.js';
@@ -58,11 +58,6 @@ export const shows = (t: OrgThread): readonly string[] => t.signInLetters ?? (t.
 const isLive = (t: OrgThread): boolean => !t.closed && t.state === 'needs' && !t.messages.length;
 
 type Asking = Pick<LetterRecord, 'id' | 'createdAt' | 'archivedAt' | 'thread'>;
-
-/** When the letter last asked: sent, a later turn of a sender, or brought back to the inbox. */
-function askedAt(l: Asking): number {
-  return Math.max(l.createdAt, l.archivedAt ?? 0, ...(l.thread ?? []).filter((t) => t.from === 'agent').map((t) => t.at));
-}
 
 /** Walnut's own last words on a card: it closed it itself, so it may open it again. */
 const OWN_LAST_WORDS = new Set([...Object.values(SIGN_IN_CARD_DONE), ...Object.values(SIGN_IN_CARD_OFF)].map((w) => w.reply));
@@ -175,8 +170,8 @@ function newCard(id: string, letters: readonly string[], words: CardWords, at: s
 
 /** What the card says for `letters`: their machines together, each with the step its sender gave. */
 async function cardWords(letters: readonly LetterRecord[], clock: LetterClock): Promise<CardWords> {
-  const [{ getConfig }, { getLetter }, { stepReader }, lang] = await Promise.all([
-    import('../config-manager.js'), import('./store.js'), import('./sign-in-refresh.js'), walnutLetterLanguage().catch(() => 'en' as const),
+  const [{ getConfig }, { getLetter }, { stepReader }, { togetherReader }, lang] = await Promise.all([
+    import('../config-manager.js'), import('./store.js'), import('./sign-in-refresh.js'), import('./walnut-letters/sign-in-together.js'), walnutLetterLanguage().catch(() => 'en' as const),
   ]);
   const config = await getConfig();
   const ask = letters.slice(1).reduce<CredentialAsk>((all, l) => credentialAfterFold(l.credentialAsk!, all), letters[0]!.credentialAsk!);
@@ -189,7 +184,7 @@ async function cardWords(letters: readonly LetterRecord[], clock: LetterClock): 
     if (full.body && full.bodyFormat !== 'html') said.push(full.body);
   }
   const nameOf = (host: string) => config.hosts?.[host]?.label || host;
-  const machines = signInMachines(lang, ask, nameOf, stepReader(config, said, credentialScopes(ask).map((s) => s.host)));
+  const machines = signInMachines(lang, ask, nameOf, stepReader(config, said, credentialScopes(ask).map((s) => s.host)), await togetherReader(config, lang));
   return { title: signInTitle(lang, machines, clock), reply: signInCardWords(lang, machines, clock), ...signInCardLabel(lang, machines, clock) };
 }
 

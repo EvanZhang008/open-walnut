@@ -20,6 +20,18 @@ import type { ByLang, LetterLang } from './languages.js';
 /** What to do on a machine: the command to run there, or the user's own words for it. */
 export type SignInStep = { command: string } | { words: string };
 
+/** One command that renews several machines at once (sign-in-together.ts, config `sign_in_together`). */
+export interface SignInTogether {
+  /** The command, no backticks. */
+  run: string;
+  /** Where to run it, and every machine it renews: the names the user sees. */
+  on: string;
+  names: string[];
+  /** What to do while it runs, in the user's own words. */
+  steps: string[];
+  note?: string;
+}
+
 export interface SignInMachine {
   /** The name the user sees (machineLabel). */
   name: string;
@@ -28,6 +40,8 @@ export interface SignInMachine {
   step?: SignInStep;
   /** The machine Walnut runs on: with no step known, its SSH sign-in is what to renew. */
   own?: boolean;
+  /** The one command that renews it with others: asked first, its own step is then the backup. */
+  together?: SignInTogether;
 }
 
 /** When a letter is written; its times are in the server's zone, which is the user's (time-words.ts). */
@@ -139,9 +153,17 @@ export function gap(name: string): string {
 function list(lang: LetterLang, names: readonly string[]): string {
   const shown = names.slice(0, NAMED_MAX);
   const more = names.length - shown.length;
-  if (lang === 'zh') return more > 0 ? `${shown.join('、')} 等 ${names.length} 台机器` : shown.length > 1 ? `${shown.slice(0, -1).join('、')} 和 ${shown.at(-1)}` : shown[0]!;
+  if (lang === 'zh') return more > 0 ? `${shown.join('、')} 等 ${names.length} 台机器` : shown.length > 1 ? `${gap(shown.slice(0, -1).join('、')).trimStart()}和${gap(shown.at(-1)!).trimEnd()}` : shown[0]!;
   if (more > 0) return `${shown.join(', ')} and ${more} more`;
   return shown.length > 1 ? `${shown.slice(0, -1).join(', ')} and ${shown.at(-1)}` : shown[0]!;
+}
+
+/** What the user does: one command per group that is asked, the machines no command covers, and how many sign-ins that is. */
+function tasks(machines: readonly SignInMachine[]): { groups: Array<{ one: SignInTogether; asked: SignInMachine[] }>; rest: SignInMachine[]; times: number } {
+  const groups = [...new Set(machines.flatMap((m) => (m.together ? [m.together] : [])))]
+    .map((one) => ({ one, asked: machines.filter((m) => m.together === one) }));
+  const rest = machines.filter((m) => !m.together);
+  return { groups, rest, times: groups.length + rest.length };
 }
 
 /** Where the letter stands: what ran out, and when the first of the rest does. */
@@ -193,16 +215,23 @@ export function signInTitle(lang: LetterLang, machines: readonly SignInMachine[]
   const many = machines.length > 1;
   const bed = first !== undefined && !out.length && beforeBed(first, clock);
   const cert = certOnly(machines);
+  const { groups, rest } = tasks(machines);
   let title: string;
   if (lang === 'zh') {
-    const act = `请在${gap(where)}上${many ? '各登录一次' : '重新登录一次'}`;
+    const act = groups.length ? `请${[
+      ...groups.map(({ one, asked }) => `在${gap(one.on)}上运行一次 ${one.run}${asked.length > 1 ? `，${gap(list(lang, asked.map((m) => m.name))).trimStart()}一起续` : ''}`),
+      ...(rest.length ? [`在${gap(list(lang, rest.map((m) => m.name)))}上${rest.length > 1 ? '各' : ''}登录一次`] : []),
+    ].join('，再')}` : `请在${gap(where)}上${many ? '各登录一次' : '重新登录一次'}`;
     title = out.length ? `${out.length < machines.length ? `${list(lang, out.map((m) => m.name))} 的${cert ? ' ' : ''}` : ''}${cert ? 'SSH 证书' : '登录'}已过期，${act}`
       : first !== undefined ? `${oneTime ? '' : '最早'}${whenWords(lang, first, clock)} ${cert ? 'SSH 证书' : '登录'}过期，${bed ? '睡前' : ''}${act}` : act;
   } else {
-    const act = `sign in again on ${where}`;
+    const act = groups.length ? [
+      ...groups.map(({ one, asked }) => `run ${one.run} once on ${one.on}${asked.length > 1 ? ` to renew ${list(lang, asked.map((m) => m.name))}` : ''}`),
+      ...(rest.length ? [`sign in again on ${list(lang, rest.map((m) => m.name))}`] : []),
+    ].join(', then ') : `sign in again on ${where}`;
     const what = cert ? 'SSH certificate' : 'Sign-in';
     title = out.length ? `${what} ran out${out.length < machines.length ? ` on ${list(lang, out.map((m) => m.name))}` : ''}: ${act}`
-      : first !== undefined ? `${what} runs out ${oneTime ? '' : 'as early as '}${whenWords(lang, first, clock)}: ${act}${bed ? ' before bed' : ''}` : `S${act.slice(1)}`;
+      : first !== undefined ? `${what} runs out ${oneTime ? '' : 'as early as '}${whenWords(lang, first, clock)}: ${act}${bed ? ' before bed' : ''}` : capital(act);
   }
   return title.length > 200 ? `${title.slice(0, 199)}…` : title;
 }
@@ -223,16 +252,46 @@ function runsOutWords(lang: LetterLang, m: SignInMachine, clock: LetterClock): s
 }
 
 /** One line per machine: its name, what to do there, and when its sign-in runs out. `below`: where a step Walnut could not read is said. */
-function machineRows(lang: LetterLang, machines: readonly SignInMachine[], clock: LetterClock, below: string): string {
+function machineRows(lang: LetterLang, machines: readonly SignInMachine[], clock: LetterClock, below: string, mark?: string): string {
   const many = machines.length > 1;
   return machines.map((m, i) => {
     const step = m.step;
     const what = lang === 'zh'
       ? step ? ('command' in step ? `在这台机器上运行 \`${step.command}\`` : step.words) : m.own ? '续期这台机器的 SSH 登录凭据' : `在这台机器上重新登录，做法见${below}`
       : step ? ('command' in step ? `run \`${step.command}\` there` : step.words) : m.own ? 'renew its SSH login credentials' : `sign in again there, as ${below} says`;
-    return `${many ? `${i + 1}. ` : ''}**${m.name}**${lang === 'zh' ? '：' : ': '}${what}${lang === 'zh' ? `（${runsOutWords(lang, m, clock)}）` : ` (${runsOutWords(lang, m, clock)})`}`;
+    return `${mark ?? (many ? `${i + 1}. ` : '')}**${m.name}**${lang === 'zh' ? '：' : ': '}${what}${lang === 'zh' ? `（${runsOutWords(lang, m, clock)}）` : ` (${runsOutWords(lang, m, clock)})`}`;
   }).join('\n');
 }
+
+/**
+ * What to do, for the letter and the card: the one command that renews several machines and what it asks
+ * while it runs, then the machines it does not cover, then each machine's own step as the backup.
+ * With no such command, one line per machine.
+ */
+function whatToDo(lang: LetterLang, machines: readonly SignInMachine[], clock: LetterClock, below: string): string {
+  const { groups, rest } = tasks(machines);
+  if (!groups.length) return machineRows(lang, machines, clock, below);
+  const zh = lang === 'zh';
+  const parts = groups.flatMap(({ one }) => [
+    [`**${capital(togetherClause(lang, one))}**${zh ? '：' : ':'}`, ...one.steps.map((s, i) => `${i + 1}. ${s}`)].join('\n'),
+    ...(one.note ? [one.note] : []),
+  ]);
+  if (rest.length) parts.push(`${zh ? '另外还要单独登录：' : 'Sign in on its own as well:'}\n${machineRows(lang, rest, clock, below, '- ')}`);
+  // A machine whose own step is that very command has no other one.
+  const backup = groups.flatMap(({ one, asked }) => asked.filter((m) => !(m.step && 'command' in m.step && m.step.command === one.run)));
+  if (backup.length) parts.push(`${zh ? '备用（上面没续上的，单独续那一台）：' : 'Backup, for a machine that did not get renewed:'}\n${machineRows(lang, backup, clock, below, '- ')}`);
+  return parts.join('\n\n');
+}
+
+/** "run `x` on your Mac to renew A and B together", as a clause. */
+export function togetherClause(lang: LetterLang, one: SignInTogether, code = true): string {
+  const run = stepClause(lang, { command: one.run }, one.on, code);
+  const all = one.names.length > 1 ? list(lang, one.names) : '';
+  if (lang === 'zh') return `${run}${all ? `，${gap(all).trimStart()}一起续` : ''}`;
+  return `${run}${all ? ` to renew ${all} together` : ''}`;
+}
+
+const capital = (s: string): string => `${s[0]!.toUpperCase()}${s.slice(1)}`;
 
 /** A card's title, its one post, the line under its title (at most LATEST_MAX wide), and what the card is about. */
 export interface CardWords { title: string; reply: string; tldr: string; description?: string }
@@ -243,18 +302,21 @@ export function signInCardLabel(lang: LetterLang, machines: readonly SignInMachi
   const n = machines.length;
   const cert = certOnly(machines);
   const where = list(lang, machines.map((m) => m.name));
+  const { groups, times } = tasks(machines);
   if (lang === 'zh') {
+    const act = !groups.length ? (n > 1 ? `等你登录 ${n} 台机器` : '等你重新登录一次') : times > 1 ? `等你登录 ${times} 次，续 ${n} 台` : `等你登录一次${n > 1 ? `，${n} 台一起续` : ''}`;
     const when = out.length ? (out.length < n ? `，其中 ${out.length} 台已过期` : n > 1 ? '，都已过期' : '，已经过期')
       : first !== undefined ? `，${oneTime ? '' : '最早 '}${fixedTimeWords(lang, first)} 过期` : '';
     return {
-      tldr: `${n > 1 ? `等你登录 ${n} 台机器` : '等你重新登录一次'}${when}`,
+      tldr: `${act}${when}`,
       description: `${gap(where).trimStart()}上的${cert ? ' SSH 证书' : '登录'}每次只管一段时间，要你亲手续，Walnut 和 agent 都不能替你登录。不续的话，要用它的新会话、测试和自动任务会停。\n做好的样子：${n > 1 ? '每台机器都' : '这台机器'}重新登录过，这张卡自己消失。`,
     };
   }
+  const act = !groups.length ? `Sign in ${n > 1 ? `on ${n} machines` : 'once'}` : `${times > 1 ? `${times} sign-ins` : 'One sign-in'}${n > 1 ? `, ${n} machines` : ''}`;
   const when = out.length ? (out.length < n ? `; ${out.length} ran out already` : n > 1 ? '; all ran out' : '; it ran out')
     : first !== undefined ? `; ${oneTime ? '' : 'first '}runs out ${fixedTimeWords(lang, first)}` : '';
   return {
-    tldr: `Sign in ${n > 1 ? `on ${n} machines` : 'once'}${when}`,
+    tldr: `${act}${when}`,
     description: `The ${cert ? `SSH certificate${n > 1 ? 's' : ''}` : `sign-in${n > 1 ? 's' : ''}`} on ${where} last${n > 1 ? '' : 's'} a limited time and need${n > 1 ? '' : 's'} your own hand to renew: neither Walnut nor an agent can sign in for you. Without it, new sessions, tests and scheduled work that use it stop.\nDone when: ${n > 1 ? 'every machine is' : 'you are'} signed in again; this card then goes by itself.`,
   };
 }
@@ -273,12 +335,12 @@ export function signInCardWords(lang: LetterLang, machines: readonly SignInMachi
   return lang === 'zh' ? [
     `${all ? '现在停着的' : out.length ? '过期的机器上已经停着、没过期的不续也会停的' : '不续会停的'}：${cert ? '新的 SSH 连接、走 SSH 的 git，和靠它们的新会话、测试、自动任务' : '要用这些登录的新会话、测试和自动任务'}，直到你续好。`,
     ...note,
-    machineRows(lang, machines, clock, '收件箱里的信'),
+    whatToDo(lang, machines, clock, '收件箱里的信'),
     `Walnut 不能替你登录。${many ? '都续好' : '续好'}后，这张卡会自己消失，不用点。`,
   ].join('\n\n') : [
     `${all ? 'Stopped now' : out.length ? 'Stopped where it ran out, and next on the others' : 'What stops without it'}: ${cert ? 'new SSH connections, git over SSH, and the new sessions, tests and scheduled work that need them' : `new sessions, tests and scheduled work that use ${many ? 'these sign-ins' : 'this sign-in'}`}, until you sign in again.`,
     ...note,
-    machineRows(lang, machines, clock, 'the letter in your inbox'),
+    whatToDo(lang, machines, clock, 'the letter in your inbox'),
     `Walnut cannot sign in for you. This card goes by itself once ${many ? 'every machine is' : 'you are'} signed in again.`,
   ].join('\n\n');
 }
@@ -300,23 +362,26 @@ export function signInSteps(lang: LetterLang, machines: readonly SignInMachine[]
   const { out, first } = standing(machines, clock);
   const many = machines.length > 1;
   const bed = first !== undefined && !out.length && beforeBed(first, clock);
-  const rows = machineRows(lang, machines, clock, lang === 'zh' ? '下面的消息' : 'the message below');
+  const rows = whatToDo(lang, machines, clock, lang === 'zh' ? '下面的消息' : 'the message below');
+  const { groups, times } = tasks(machines);
   const note = certNote(lang, machines, clock);
   if (lang === 'zh') {
+    const act = groups.length ? (times > 1 ? `登录 ${times} 次` : '登录一次') : many ? '在每台机器上各登录一次' : '重新登录一次';
     return [
-      out.length ? `${certOnly(machines) ? 'SSH 证书' : '登录'}已过期，新的连接会登录不上。请${many ? '在每台机器上各登录一次' : '重新登录一次'}：`
-        : first !== undefined ? `${bed ? '睡前' : '过期前'}请${many ? '在每台机器上各登录一次' : '重新登录一次'}，否则新的连接会登录不上：` : `请${many ? '在每台机器上各登录一次' : '重新登录一次'}：`,
+      out.length ? `${certOnly(machines) ? 'SSH 证书' : '登录'}已过期，新的连接会登录不上。请${act}：`
+        : first !== undefined ? `${bed ? '睡前' : '过期前'}请${act}，否则新的连接会登录不上：` : `请${act}：`,
       rows,
       ...note,
-      `${many ? '登录一台不会更新另一台。' : ''}Walnut 不能替你登录。${many ? '全部登录后' : '登录后'}，这封信会自己关掉。`,
+      `${many && !groups.length ? '登录一台不会更新另一台。' : ''}Walnut 不能替你登录。${many ? '全部登录后' : '登录后'}，这封信会自己关掉。`,
     ].join('\n\n');
   }
+  const each = groups.length ? (times > 1 ? ` ${times} times` : ' once') : many ? ' on each machine' : '';
   return [
-    out.length ? `The ${certOnly(machines) ? 'SSH certificate' : 'sign-in'} ran out, so new connections fail. Sign in again${many ? ' on each machine' : ''}:`
-      : first !== undefined ? `Sign in again${many ? ' on each machine' : ''} ${bed ? 'before bed' : 'before it runs out'}, or new connections fail:` : `Sign in again${many ? ' on each machine' : ''}:`,
+    out.length ? `The ${certOnly(machines) ? 'SSH certificate' : 'sign-in'} ran out, so new connections fail. Sign in again${each}:`
+      : first !== undefined ? `Sign in again${each} ${bed ? 'before bed' : 'before it runs out'}, or new connections fail:` : `Sign in again${each}:`,
     rows,
     ...note,
-    `${many ? 'Signing in on one machine does not update another. ' : ''}Walnut cannot sign in for you. This letter closes itself once ${many ? 'every machine is' : 'you are'} signed in again.`,
+    `${many && !groups.length ? 'Signing in on one machine does not update another. ' : ''}Walnut cannot sign in for you. This letter closes itself once ${many ? 'every machine is' : 'you are'} signed in again.`,
   ].join('\n\n');
 }
 

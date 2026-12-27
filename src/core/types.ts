@@ -2064,6 +2064,13 @@ export interface Config {
    *  letter Walnut sends (core/hosts/host-auth-alert.ts); unset reads
    *  "refresh your login credentials". */
   ssh_login_hint?: string;
+  /** Machines one command signs in to together: every sign-in letter and the sign-in card then ask for
+   *  that one step first, and each machine's own step is the backup (human-inbox/walnut-letters/
+   *  sign-in-together.ts). `machines`: their keys or labels in Settings (`__local__` is this one);
+   *  `run`: the command; `on`: where to run it (this machine when absent); `steps`: what to do while it
+   *  runs, in order; `note`: one more line. With this machine in the list, a new SSH certificate here
+   *  counts as its whole sign-in renewed. */
+  sign_in_together?: Array<{ machines: string[]; run: string; on?: string; steps?: string[]; note?: string }>;
   /** false: another reminder owns this machine's SSH certificate expiry (a plugin that warns and
    *  signs in itself), so Walnut sends no certificate letter of its own and archives an open one
    *  (core/hosts/ssh-cert-expiry-alert.ts). The sign-in letter for a refused login still goes out.

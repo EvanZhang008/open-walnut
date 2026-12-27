@@ -18,6 +18,7 @@
 import type { LetterAnsweredBy, LetterRecord } from './types.js';
 import { CREDENTIAL_KINDS, credentialAskContext, credentialScopes, type CredentialKind, type CredentialScope, type RenewedSignIn } from './credential-ask.js';
 import { LetterError, getLetter, narrowSignIn, openLettersShared, type SignInClose } from './store.js';
+import { askedAt } from './sign-in-round.js';
 import { kindOfLetter } from './walnut-letters/registry.js';
 import { walnutLetterLanguage, type ByLang } from './walnut-letters/languages.js';
 import { log } from '../../logging/index.js';
@@ -103,13 +104,15 @@ export async function reportSignInRenewed(id: string, raw: unknown, by?: LetterA
 
 /**
  * `done` was seen renewed: it leaves every open letter, whoever sent it, and closes the ones Walnut
- * sent itself with nothing left. Another sender's letter is that sender's to close. Returns the ids it closed.
+ * sent itself with nothing left. Another sender's letter is that sender's to close. `askedBefore`: only
+ * letters that asked nothing since then. Returns the ids it closed.
  */
-export async function clearRenewedSignIns(done: RenewedSignIn & { host: string }): Promise<string[]> {
+export async function clearRenewedSignIns(done: RenewedSignIn & { host: string }, opts: { askedBefore?: number } = {}): Promise<string[]> {
   const closed: string[] = [];
   const reason = SIGN_IN_RENEWED_DONE[await walnutLetterLanguage()];
   for (const l of await openLettersShared()) {
     if (!l.credentialAsk || !credentialScopes(l.credentialAsk).some((s) => s.host === done.host)) continue;
+    if (opts.askedBefore !== undefined && askedAt(l) >= opts.askedBefore) continue;
     const did = await takeOut(l.id, done, (kept) => (ownSignIn(kept) ? { settle: reason } : null));
     if (did === 'closed') closed.push(l.id);
     if (did === 'closed' || did === 'narrowed') log.notif.info('human-inbox: a renewed sign-in left an open letter', { letterId: l.id, host: done.host, did });

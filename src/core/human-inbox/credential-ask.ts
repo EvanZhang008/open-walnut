@@ -1,3 +1,4 @@
+import type { Config } from '../types.js'
 import type { LetterRecord, NewLetter } from './types.js'
 import { inSignInRound } from './sign-in-round.js'
 import { CREDENTIAL_KINDS, type CredentialKind, type CredentialScope, type CredentialAsk } from './letter-types.js'
@@ -135,9 +136,8 @@ export function credentialAfterFold(asked: CredentialAsk, first: CredentialAsk):
 }
 
 /** Server context is shared by core, plugin, route and task sends. No credential reads. */
-export async function credentialAskContext(): Promise<CredentialAskContext> {
-  const { getConfig } = await import('../config-manager.js')
-  const config = await getConfig()
+export async function credentialAskContext(given?: Config): Promise<CredentialAskContext> {
+  const config = given ?? await (await import('../config-manager.js')).getConfig()
   const { credentialHost } = await import('../hosts/credential-host.js')
   return {
     names: [
