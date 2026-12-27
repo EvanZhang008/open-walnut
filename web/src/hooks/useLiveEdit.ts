@@ -20,8 +20,9 @@
 import { useCallback, useEffect, useRef, useState, type MutableRefObject } from 'react';
 import {
   saveFileContent, fetchFileContent, fetchFileContentConditional,
-  FileSaveConflictError, FileSaveHttpError, isNetworkFetchError,
+  FileReadError, FileSaveConflictError, FileSaveHttpError, FileSaveUnreachableError, HOST_RECONNECTING_CODE, isNetworkFetchError,
 } from '@/api/files';
+import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { READ_ONLY_TOOLS } from '@/utils/embedded-image-freshness';
 import { deleteFileDraftIfText } from '@/utils/file-drafts';
 import { threeWayMerge, type MergeResult } from '@open-walnut/three-way-merge';
@@ -85,6 +86,13 @@ export function classifyWriteFailure(err: unknown): WriteFailureKind {
   if (isNetworkFetchError(err)) return 'unreachable';
   if (err instanceof FileSaveHttpError && GATEWAY_STATUSES.has(err.status)) return 'unreachable';
   return 'refused';
+}
+
+/** A failed read of the file for a merge, as the same failure of a save when nobody answered it; else null. */
+function unansweredRead(err: unknown): Error | null {
+  if (err instanceof TypeError) return new FileSaveUnreachableError(err);
+  return err instanceof FileReadError && (GATEWAY_STATUSES.has(err.status) || err.code === HOST_RECONNECTING_CODE)
+    ? new FileSaveHttpError(err.message, err.status, err.code) : null;
 }
 
 /** Wait before the n-th retry (n = failures so far, 1-based). Doubles to a 16s
@@ -716,6 +724,68 @@ export function useLiveEdit(opts: UseLiveEditOptions): LiveEdit {
   }, [clearTimer, flush]);
   scheduleRef.current = schedule;
 
+  /** `rec` could not go out, or be merged, because nobody answered: it stays armed and goes again on a backoff. */
+  const waitForServer = useLeanCallback((rec: PendingWrite, err: unknown) => {
+    const msg = err instanceof Error ? err.message : String(err);
+    // Nothing reached the server, so nothing about the file is decided (see
+    // the block comment at classifyWriteFailure).
+    if (!isCurrent(rec)) {
+      // A file we have left has no timer and no editor to retry from. The
+      // draft store still holds these bytes and offers them on the next open.
+      log.warn('file-editor', 'live write for a left file did not reach the server; its draft is kept', {
+        path: rec.path, host: rec.host, error: msg,
+      });
+      return;
+    }
+    if (!onRef.current) {
+      // Live was turned off (or an explicit Save took over) while this write
+      // was in flight. Nobody will retry it, so nothing may say so: the text
+      // is in the editor and the draft store, where the user's own Save
+      // finds it.
+      clearOutage();
+      log.info('file-editor', 'live write did not reach the server; live is off now, not retrying', {
+        path: rec.path, host: rec.host, error: msg,
+      });
+      return;
+    }
+    const now = Date.now();
+    const outage = outageRef.current ?? { since: now, failures: 0 };
+    outage.failures += 1;
+    outageRef.current = outage;
+    // Name the hop that failed: the file's host when Walnut answered for it.
+    const hop = failedHop(err) === 'host'
+      ? hostDisplayLabel(rec.host, rec.host ? getHostStatus(rec.host)?.label : undefined)
+      : null;
+    setUnreachableHost(hop);
+    if (offlineGivesUp(outage.since, now)) {
+      outageRef.current = null;
+      setUnreachable(false);
+      suspendHere(rec, 'unreachable');
+      optsRef.current.onError(liveUnreachablePausedMessage(hop ?? undefined));
+      log.error('file-editor', 'live edit paused: the server stayed unreachable', {
+        path: rec.path, host: rec.host, error: msg, failures: outage.failures, downMs: now - outage.since,
+      });
+      return;
+    }
+    setUnreachable(true);
+    // Keep the text armed unless the user typed since: theirs is the newer
+    // record and already carries everything this one had. The retry re-reads
+    // the buffer before sending either way.
+    if (!pendingRef.current) pendingRef.current = rec;
+    const delay = offlineRetryDelay(outage.failures);
+    log.warn('file-editor', 'live write did not reach the server; retrying', {
+      path: rec.path, host: rec.host, error: msg, failures: outage.failures, retryInMs: delay,
+    });
+    scheduleRef.current?.(delay);
+  }, []);
+
+  /**
+   * Texts sent with no answer (a gateway's 504, a cut connection), while the editor still holds what
+   * was typed on from them. Found on disk, one of them is our own save that landed, not another writer's.
+   */
+  const lostSends = useRef<{ gen: number; texts: Set<string> } | null>(null);
+  const landedUnsaid = (text: string) => lostSends.current?.gen === optsRef.current.bufferGenRef.current && lostSends.current.texts.has(text);
+
   /**
    * 409 → pull disk, merge, apply, write the merge, until it lands. What does not merge becomes the explicit-Save
    * conflict UI with live mode paused for this file.
@@ -762,20 +832,26 @@ export function useLiveEdit(opts: UseLiveEditOptions): LiveEdit {
     let disk;
     try {
       disk = await fetchFileContent(rec.path, rec.host, { noCache: true, track: 'agent' });
-    } catch {
-      giveUp();
+    } catch (err) {
+      const away = unansweredRead(err);
+      if (away) waitForServer(rec, away); else giveUp();
       return;
     }
     const composing = untilComposed();
     if (composing) await composing;
     if (!isCurrent(rec)) return;
+    if (disk.loading || disk.code === HOST_RECONNECTING_CODE) { waitForServer(rec, new FileSaveHttpError(disk.error ?? 'the host did not answer', 503, HOST_RECONNECTING_CODE)); return; }
     if (disk.content == null || disk.contentHash == null) { giveUp(); return; }
 
-    // The base moved while we were reading: an agent pull landed in between and
-    // already folded disk into the editor (and advanced the lock). Merging
-    // against the base we captured would apply that pull's hunks a second time.
-    // Nothing is lost — the buffer is the merged text — so just write it again
-    // under the lock the pull established.
+    // The editor was given other text during the wait (Refresh, a pull, a restored draft): what it
+    // shows is not what was refused, so the write is planned again from there. Written as it is, the
+    // disk's own bytes after a Refresh passed for a save of his, and that dropped the draft with his words.
+    if (o.bufferGenRef.current !== rec.bufferGen || o.getBaseText() !== base) {
+      log.info('file-editor', 'live edit: the buffer was replaced mid-conflict; planning the write again', { path: rec.path, host: rec.host, attempt });
+      pendingRef.current ??= rec;
+      scheduleRef.current?.(BUSY_RECHECK_MS);
+      return;
+    }
     // A merged write is still a write: text that does not parse waits like typing
     // does (the buffer already holds it; the next keystroke checks again).
     const holdIfInvalid = (next: PendingWrite): boolean => {
@@ -785,23 +861,8 @@ export function useLiveEdit(opts: UseLiveEditOptions): LiveEdit {
       setHeldInvalid(invalid);
       return true;
     };
-    if (o.getBaseText() !== base) {
-      const text = o.getText() ?? rec.text;
-      log.info('file-editor', 'live edit base moved mid-conflict; rewriting the merged buffer', {
-        path: rec.path, host: rec.host, attempt,
-      });
-      const next: PendingWrite = {
-        ...rec, text, capturedAt: Date.now(), bufferGen: o.bufferGenRef.current,
-        // The pull that moved the base is what this text now sits on top of.
-        baseText: o.getBaseText(),
-      };
-      if (holdIfInvalid(next)) return;
-      await writeOnceRef.current?.(next, 'merge', attempt + 1, true);
-      return;
-    }
-
     const ours = o.getText() ?? rec.text;
-    const decision = decideAfterConflict(threeWayMerge(base, ours, disk.content));
+    const decision = decideAfterConflict(threeWayMerge(landedUnsaid(disk.content) ? disk.content : base, ours, disk.content));
     // The disk bytes are real information either way — the pane's notion of
     // "what is on disk" should not stay wrong just because we can't fold it in.
     o.onDiskContent(disk.content, disk.contentHash, disk.size);
@@ -884,6 +945,7 @@ export function useLiveEdit(opts: UseLiveEditOptions): LiveEdit {
         }
         text = plan.text;
         baseText = plan.baseText;
+        rec = { ...rec, text, baseText, bufferGen: currentGen }; // what goes out, for a refusal to go on from
       }
       // THE TOKEN COMES FROM THE BYTES, never from a ref.
       //
@@ -939,6 +1001,7 @@ export function useLiveEdit(opts: UseLiveEditOptions): LiveEdit {
       // read and a delete in two transactions can land after it.
       if (!isCurrent(rec)) { void deleteFileDraftIfText(rec.host, rec.path, text); return; }
       const o = optsRef.current;
+      lostSends.current = null;
       o.lockHashRef.current = res.contentHash;
       o.baseContentRef.current = text;
       o.onWrote(text, res);
@@ -985,56 +1048,9 @@ export function useLiveEdit(opts: UseLiveEditOptions): LiveEdit {
       }
       const msg = err instanceof Error ? err.message : String(err);
       if (classifyWriteFailure(err) === 'unreachable') {
-        // Nothing reached the server, so nothing about the file is decided (see
-        // the block comment at classifyWriteFailure).
-        if (!isCurrent(rec)) {
-          // A file we have left has no timer and no editor to retry from. The
-          // draft store still holds these bytes and offers them on the next open.
-          log.warn('file-editor', 'live write for a left file did not reach the server; its draft is kept', {
-            path: rec.path, host: rec.host, error: msg,
-          });
-          return;
-        }
-        if (!onRef.current) {
-          // Live was turned off (or an explicit Save took over) while this write
-          // was in flight. Nobody will retry it, so nothing may say so: the text
-          // is in the editor and the draft store, where the user's own Save
-          // finds it.
-          clearOutage();
-          log.info('file-editor', 'live write did not reach the server; live is off now, not retrying', {
-            path: rec.path, host: rec.host, error: msg,
-          });
-          return;
-        }
-        const now = Date.now();
-        const outage = outageRef.current ?? { since: now, failures: 0 };
-        outage.failures += 1;
-        outageRef.current = outage;
-        // Name the hop that failed: the file's host when Walnut answered for it.
-        const hop = failedHop(err) === 'host'
-          ? hostDisplayLabel(rec.host, rec.host ? getHostStatus(rec.host)?.label : undefined)
-          : null;
-        setUnreachableHost(hop);
-        if (offlineGivesUp(outage.since, now)) {
-          outageRef.current = null;
-          setUnreachable(false);
-          suspendHere(rec, 'unreachable');
-          optsRef.current.onError(liveUnreachablePausedMessage(hop ?? undefined));
-          log.error('file-editor', 'live edit paused: the server stayed unreachable', {
-            path: rec.path, host: rec.host, error: msg, failures: outage.failures, downMs: now - outage.since,
-          });
-          return;
-        }
-        setUnreachable(true);
-        // Keep the text armed unless the user typed since: theirs is the newer
-        // record and already carries everything this one had. The retry re-reads
-        // the buffer before sending either way.
-        if (!pendingRef.current) pendingRef.current = rec;
-        const delay = offlineRetryDelay(outage.failures);
-        log.warn('file-editor', 'live write did not reach the server; retrying', {
-          path: rec.path, host: rec.host, error: msg, failures: outage.failures, retryInMs: delay,
-        });
-        scheduleRef.current?.(delay);
+        if (lostSends.current?.gen !== rec.bufferGen) lostSends.current = { gen: rec.bufferGen, texts: new Set() };
+        lostSends.current.texts.add(rec.text);
+        waitForServer(rec, err);
         return;
       }
       log.error('file-editor', 'live write failed', { path: rec.path, host: rec.host, error: msg });
@@ -1171,7 +1187,7 @@ export function useLiveEdit(opts: UseLiveEditOptions): LiveEdit {
       // This very conflict is on screen already: nothing new to say.
       if (ours != null && sameConflict(shownConflictRef.current, { path: rec.path, host: rec.host, disk: disk.contentHash, lock: cur.lockHashRef.current, ours })) return;
       const merge = base != null && ours != null
-        ? threeWayMerge(base, ours, disk.content)
+        ? threeWayMerge(landedUnsaid(disk.content) ? disk.content : base, ours, disk.content)
         : ({ ok: false, conflicts: 1 } as MergeResult);
       cur.onDiskContent(disk.content, disk.contentHash, disk.size);
       if (!merge.ok) {
