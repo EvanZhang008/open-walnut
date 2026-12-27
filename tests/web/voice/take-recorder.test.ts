@@ -75,6 +75,39 @@ describe('the take up to this moment, while it goes on', () => {
   })
 })
 
+describe('a recording that stands by while the engine reads the take before', () => {
+  it('is not dropped by the count of loud time, and is the next take when one opens, from where it began', async () => {
+    const { takes, world } = recorder()
+    takes.standby()
+    expect(world.log).toEqual(['start 1'])
+    expect(takes.standingBy).toBe(true)
+    takes.follow(false)
+    takes.follow(false)
+    expect(takes.standingBy).toBe(true)
+    world.t += 600
+    takes.start()
+    expect(takes.standingBy).toBe(false)
+    expect(world.log).toEqual(['start 1'])
+    // A take now, as any other: the count neither drops it nor starts another.
+    takes.follow(false)
+    world.t += 400
+    expect(await takes.finish()).toMatchObject({ ms: 1000 })
+    expect(takes.earlyCounts).toEqual({ begun: 1, dropped: 0, taken: 1 })
+  })
+
+  it('is handed over when no take opens, and never begins over a take that runs', async () => {
+    const { takes, world } = recorder()
+    takes.standby()
+    world.t += 500
+    expect(await takes.finish()).toMatchObject({ ms: 500 })
+    expect(takes.standingBy).toBe(false)
+    takes.start()
+    takes.standby()
+    expect(takes.standingBy).toBe(false)
+    expect(world.log).toEqual(['start 1', 'stop 1', 'start 2'])
+  })
+})
+
 describe('a recorder the browser stopped by itself', () => {
   // The microphone went away in the middle of a sentence (headphones off): the recorder is inactive, and what it recorded is still here.
   it('still hands over what it recorded until then', async () => {

@@ -136,7 +136,8 @@ export function VoiceReadingLine({ voice }: { voice: VoiceConversation }) {
  * request and are never sent on their own, or that its recording is kept and can be tried again.
  */
 export function VoiceNotice({ voice }: { voice: VoiceConversation }) {
-  const notice = voiceNotice(voice);
+  // The conversation's own notice shows while it is open; the lines of words not sent stay after it closed.
+  const notice = voice.open ? voiceNotice(voice) : null;
   return (
     <>
       {notice && (

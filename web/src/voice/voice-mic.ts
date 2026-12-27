@@ -151,6 +151,15 @@ export class VoiceMic {
     return this.takes.soFar();
   }
 
+  /** A recording begins while the engine reads the take before (take-recorder.ts `standby`). */
+  standby(): void {
+    this.takes.standby();
+  }
+
+  get standingBy(): boolean {
+    return this.takes.standingBy;
+  }
+
   /** The take so far, whole; null when no take is running. */
   finishTake(): Promise<Take | null> {
     return this.takes.finish();

@@ -72,6 +72,8 @@ export class UnheardTakes {
   private soFarWork: Promise<void> = Promise.resolve();
   /** The newest whole take on its way into the browser's storage: what was kept of it so far is let go only after it. */
   private keeping: Promise<void> = Promise.resolve();
+  /** Takes of an earlier page handed over by this one, not asked for yet (`leftByEarlierPage`). */
+  private handedOver: Unheard[] = [];
   constructor(private readonly deps: UnheardDeps) {}
 
   /**
@@ -157,6 +159,15 @@ export class UnheardTakes {
     return (this.takingUp ??= this.takeUpAll().finally(() => { this.takingUp = null; }));
   }
 
+  /**
+   * The takes of an earlier page this one handed over since it was last asked: each was being said,
+   * or not heard yet, when that page went away (a reload in the middle of a sentence). The server
+   * has them; who asks hears them and says what they held.
+   */
+  leftByEarlierPage(): Unheard[] {
+    return this.handedOver.splice(0);
+  }
+
   private async takeUpAll(): Promise<void> {
     for (const key of await this.deps.store.keysWithPrefix('take:')) {
       // Another open page's, or this one's: that page hands it over itself.
@@ -165,8 +176,9 @@ export class UnheardTakes {
       try {
         const kept = await this.deps.store.get(key);
         if (!kept) continue;
-        await this.deps.save(kept.audio, kept.format);
+        const { recordingId } = await this.deps.save(kept.audio, kept.format);
         await this.deps.store.delete(key);
+        this.handedOver.push({ blob: new Blob([]), format: kept.format, recordingId });
       } catch {
         // Away, or this one is refused: the others still go; it waits for the next reconnect or page.
       } finally {
@@ -242,8 +254,8 @@ export const unheardTakes = new UnheardTakes({
 
 let takenUp = false;
 /** The page opened: once, however many panels it shows. */
-export function takeUpUnheard(): void {
-  if (takenUp) return;
+export function takeUpUnheard(): Promise<void> | null {
+  if (takenUp) return null;
   takenUp = true;
-  void unheardTakes.takeUp();
+  return unheardTakes.takeUp();
 }

@@ -58,6 +58,8 @@ export class TakeRecorder {
   private startedAt = 0;
   /** The running recording began on the detector's count, and no take has taken it yet. */
   private early = false;
+  /** That early recording is a standby one (`standby`). */
+  private held = false;
   /** Samples in a row the detector's count has been running with nothing recording. */
   private rises = 0;
   /** Recordings begun early, and how each ended, for the log line real use is read by. */
@@ -96,7 +98,8 @@ export class TakeRecorder {
   follow(rising: boolean): void {
     if (!rising) {
       this.rises = 0;
-      if (!this.early) return;
+      // (A standby recording is not the count's to drop: who asked for it ends it.)
+      if (!this.early || this.held) return;
       this.earlyCounts.dropped++;
       this.discard();
       return;
@@ -113,10 +116,35 @@ export class TakeRecorder {
     }
   }
 
+  /**
+   * A recording begins though no take is open and nothing was heard yet: the stretch in which the
+   * engine reads the take before, when someone who talks on would otherwise not be recorded. It is
+   * the next take when one opens (`start`), is handed over by `finish` or dropped by `discard`;
+   * the count of loud time (`follow`) leaves it alone. Nothing happens while a recording runs.
+   */
+  standby(): void {
+    if (this.recorder) return;
+    try {
+      this.begin();
+      this.early = true;
+      this.held = true;
+      this.earlyCounts.begun++;
+    } catch {
+      // No recorder now: the next take begins when it is opened.
+      this.recorder = null;
+    }
+  }
+
+  /** A standby recording is running. */
+  get standingBy(): boolean {
+    return this.held && this.recording;
+  }
+
   /** A take opens. A recording that began early is that take; otherwise a new one begins now. */
   start(): void {
     if (this.early && this.recording) {
       this.early = false;
+      this.held = false;
       this.earlyCounts.taken++;
       return;
     }
@@ -161,6 +189,7 @@ export class TakeRecorder {
     if (!recorder) return Promise.resolve(null);
     this.recorder = null;
     this.early = false;
+    this.held = false;
     this.rises = 0;
     const ms = this.now() - this.startedAt;
     const parts = this.parts;
@@ -182,6 +211,7 @@ export class TakeRecorder {
     const recorder = this.recorder;
     this.recorder = null;
     this.early = false;
+    this.held = false;
     this.rises = 0;
     this.parts = [];
     if (recorder && recorder.state !== 'inactive') {

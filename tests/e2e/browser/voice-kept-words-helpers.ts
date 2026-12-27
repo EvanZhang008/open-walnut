@@ -42,6 +42,41 @@ const keptInBrowser = (page: Page) => page.evaluate(() => new Promise<number>((r
   open.onerror = () => resolve(-1)
 }))
 
+type HeardTake = { audio: string; format: string }
+
+/** From the next page load on, every take sent to be heard is kept for the test to read (Playwright does not see a Blob body in WebKit). */
+async function keepTakesHeard(page: Page): Promise<() => Promise<HeardTake[]>> {
+  await page.addInitScript(() => {
+    const w = window as unknown as { __takes?: Promise<{ audio: string; format: string }>[] }
+    const send = window.fetch
+    window.fetch = (input, init) => {
+      const body = init?.body
+      if (String(input).includes('/api/stt/transcribe') && body instanceof Blob) {
+        (w.__takes ??= []).push(new Promise((resolve) => {
+          const reader = new FileReader()
+          reader.onload = () => resolve({ audio: String(reader.result).split(',')[1] ?? '', format: body.type.includes('mp4') ? 'mp4' : 'webm' })
+          reader.readAsDataURL(body)
+        }))
+      }
+      return send(input, init)
+    }
+  })
+  return () => page.evaluate(() => Promise.all((window as unknown as { __takes?: Promise<{ audio: string; format: string }>[] }).__takes ?? []))
+}
+
+/** The synthetic mic's level is set, and the page's clock at that moment comes back. */
+const setMicAt = (page: Page, level: number) => page.evaluate((g) => { (window as unknown as { __micGain: (g: number) => void }).__micGain(g); return performance.now() }, level)
+
+/** From now on the engine takes `ms` over each take; the first reads as `first`, the ones after as `then`. What is heard ahead of a take's end is refused, so every take waits for it. */
+async function engineIsSlow(page: Page, ms: number, first: string, then: string): Promise<void> {
+  let heard = 0
+  await page.route('**/api/stt/transcribe**', async (route) => {
+    const text = ++heard === 1 ? first : then
+    await new Promise((done) => setTimeout(done, ms))
+    await route.fulfill({ json: { text, durationMs: ms, recordingId: `rec-slow-${heard}` } }).catch(() => {})
+  })
+}
+
 export function registerVoiceKeptWordsScenarios(): void {
   test.afterEach(async ({ page }) => { await dropFakes(page) })
 
@@ -229,6 +264,97 @@ export function registerVoiceKeptWordsScenarios(): void {
     expect(heard.length).toBeLessThan(LONG_ANSWER.length)
   })
 
+  test('words waiting over the box stay when voice mode closes back to the keyboard, and still go in the box', async ({ page }) => {
+    await setup(page, { serverVoice: true })
+    await asideReadsAs(page, 'And the second one?')
+    const column = await openVoice(page)
+    await talkSoftly(page)
+    await answer(page, 'Two meetings and one review.')
+    const line = page.getByTestId('voice-aside')
+    await expect(line).toContainText('Heard, not sent: "And the second one?"', { timeout: 20_000 })
+    await column.getByTestId('voice-close').click()
+    await expect(page.getByTestId('voice-bar')).toHaveCount(0)
+    await expect(line).toContainText('Heard, not sent: "And the second one?"')
+    await line.getByRole('button', { name: 'Add to draft' }).click()
+    await expect(column.locator('textarea').first()).toHaveValue('And the second one?')
+    await expect(line).toHaveCount(0)
+    expect(await sends(page)).toHaveLength(0)
+  })
+
+  test('a tap that pauses on a sound the engine finds no words in says so, and the line goes when they next speak', async ({ page }) => {
+    await setup(page, { serverVoice: true })
+    await page.route('**/api/stt/transcribe**', (route) => route.fulfill({ json: { text: '', durationMs: 400, recordingId: 'rec-sound' } }))
+    const column = await openVoice(page)
+    const bar = page.getByTestId('voice-bar')
+    await talkSoftly(page, FAINT)
+    await expect(bar).toHaveAttribute('data-phase', 'listening')
+    await column.getByTestId('voice-orb').click()
+    await expect(bar).toHaveAttribute('data-phase', 'paused', { timeout: 20_000 })
+    const line = page.getByTestId('voice-aside')
+    await expect(line).toContainText('No words found in what you said. Recording saved.', { timeout: 20_000 })
+    await expect(line.getByRole('button', { name: 'Try again' })).toBeVisible()
+    await expect(column.locator('textarea').first()).toHaveValue('')
+    // They go on: the line was about a sound, and has done its work once they speak.
+    await column.getByTestId('voice-orb').click()
+    await expect(bar).toHaveAttribute('data-phase', 'listening', { timeout: 20_000 })
+    await expect(line).toHaveCount(1)
+    await micGain(page, LOUD)
+    await expect(page.getByTestId('voice-status')).toHaveAttribute('title', 'Hearing you, pause to send', { timeout: 10_000 })
+    await expect(line).toHaveCount(0)
+    await micGain(page, QUIET)
+    expect(await sends(page)).toHaveLength(0)
+  })
+
+  // While the engine reads a take nothing used to be recorded: someone who paused and went on lost the words they
+  // said in that second or two.
+  test('someone who talks on while the engine reads what they just said is recorded from their first word', async ({ page }) => {
+    test.skip(!hasFfmpeg(), 'the take is decoded with ffmpeg, which this machine has not')
+    await setup(page, { serverVoice: true })
+    const takesHeard = await keepTakesHeard(page)
+    await page.route('**/api/stt/draft', (route) => (route.request().postDataJSON().final ? route.fulfill({ status: 500, json: { error: 'busy' } }) : route.fulfill({ json: { text: '', durationMs: 5 } })))
+    await engineIsSlow(page, 1_500, 'What is on today?', 'And tomorrow?')
+    await openVoice(page)
+    const bar = page.getByTestId('voice-bar')
+    await talkAndPause(page)
+    await expect(bar).toHaveAttribute('data-phase', 'transcribing', { timeout: 20_000 })
+    const from = await setMicAt(page, LOUD)
+    // The first words go out, and what they went on to say is the next take.
+    await expect.poll(async () => (await sends(page)).length, { timeout: 20_000 }).toBe(1)
+    await expect(page.getByTestId('voice-status')).toHaveAttribute('title', 'Hearing you, pause to send', { timeout: 10_000 })
+    const to = await setMicAt(page, QUIET)
+    await expect.poll(async () => (await sends(page)).length, { timeout: 20_000 }).toBe(2)
+    const takes = await takesHeard()
+    expect(takes).toHaveLength(2)
+    const sound = loudMs(takes[1]!)
+    const measured = `said for ${Math.round(to - from)} ms from the middle of the engine's reading, the next take holds ${JSON.stringify(sound)}`
+    console.log(`[talked on] ${measured}`)
+    expect(to - from, measured).toBeGreaterThan(1_500)
+    expect(sound.loud, measured).toBeGreaterThan(to - from - 300)
+  })
+
+  test('a few words said while the engine reads the take before, and nothing after, wait over the box', async ({ page }) => {
+    await setup(page, { serverVoice: true })
+    let aside = false
+    await page.route('**/api/stt/draft', (route) => {
+      if (!route.request().postDataJSON().final) return route.fulfill({ json: { text: '', durationMs: 5 } })
+      return aside ? route.fulfill({ json: { text: 'And tomorrow?', durationMs: 300, audioMs: ALL_OF_IT } }) : route.fulfill({ status: 500, json: { error: 'busy' } })
+    })
+    await page.route('**/api/stt/save', (route) => route.fulfill({ json: { recordingId: 'rec-aside', debugAudioPath: '' } }))
+    await engineIsSlow(page, 2_500, 'What is on today?', 'never asked')
+    await openVoice(page)
+    const bar = page.getByTestId('voice-bar')
+    await talkAndPause(page)
+    await expect(bar).toHaveAttribute('data-phase', 'transcribing', { timeout: 20_000 })
+    aside = true
+    // Too soft and short to be called speech, and over before the engine is done.
+    await micGain(page, FAINT)
+    await page.waitForTimeout(700)
+    await micGain(page, QUIET)
+    await expect(bar).toHaveAttribute('data-phase', 'waiting', { timeout: 20_000 })
+    await expect(page.getByTestId('voice-aside')).toContainText('Heard, not sent: "And tomorrow?"', { timeout: 20_000 })
+    expect(await sends(page)).toHaveLength(1)
+  })
+
   test('a page that reloads in the middle of a sentence leaves what was said so far for the next page to hand over', async ({ page }) => {
     await setup(page, { serverVoice: true })
     const saved: number[] = []
@@ -237,6 +363,11 @@ export function registerVoiceKeptWordsScenarios(): void {
       if (!handOver) return route.abort('connectionrefused')
       saved.push(String(route.request().postDataJSON().audio).length)
       return route.fulfill({ json: { recordingId: 'rec-so-far', debugAudioPath: '' } })
+    })
+    const heardAgain: string[] = []
+    await page.route('**/api/stt/recordings/*/transcribe', (route) => {
+      heardAgain.push(new URL(route.request().url()).pathname)
+      return route.fulfill({ json: { text: 'What is on', durationMs: 400, recordingId: 'rec-so-far' } })
     })
     await openVoice(page)
     await micGain(page, LOUD)
@@ -249,6 +380,10 @@ export function registerVoiceKeptWordsScenarios(): void {
     await expect.poll(() => saved.length, { timeout: 20_000 }).toBe(1)
     expect(saved[0]!).toBeGreaterThan(1000)
     await expect.poll(() => keptInBrowser(page)).toBe(0)
+    // And the page that took it up says what it held: the words wait over the box, voice mode closed.
+    await expect(page.getByTestId('voice-aside')).toContainText('Heard, not sent: "What is on"', { timeout: 20_000 })
+    expect(heardAgain).toEqual(['/api/stt/recordings/rec-so-far/transcribe'])
+    expect(await sends(page)).toHaveLength(0)
   })
 
   // The Mac app's mic: no browser cancels the answer from it, so talking over the answer cuts it at once. The take
@@ -256,37 +391,21 @@ export function registerVoiceKeptWordsScenarios(): void {
   test('through a mic that hears the speaker, the take of someone who talks over the answer holds their first words', async ({ page }) => {
     test.skip(!hasFfmpeg(), 'the take is decoded with ffmpeg, which this machine has not')
     const captured = await setup(page, { serverVoice: true, hearsSpeaker: true })
-    await page.addInitScript(() => {
-      // The take heard at its end is read here: Playwright does not see a Blob body in WebKit.
-      const w = window as unknown as { __takes?: Promise<{ audio: string; format: string }>[] }
-      const send = window.fetch
-      window.fetch = (input, init) => {
-        const body = init?.body
-        if (String(input).includes('/api/stt/transcribe') && body instanceof Blob) {
-          (w.__takes ??= []).push(new Promise((resolve) => {
-            const reader = new FileReader()
-            reader.onload = () => resolve({ audio: String(reader.result).split(',')[1] ?? '', format: body.type.includes('mp4') ? 'mp4' : 'webm' })
-            reader.readAsDataURL(body)
-          }))
-        }
-        return send(input, init)
-      }
-    })
+    const takesHeard = await keepTakesHeard(page)
     await openVoice(page)
     await talkAndPause(page)
     await expect(page.getByTestId('voice-bar')).toHaveAttribute('data-phase', 'waiting', { timeout: 20_000 })
     await answer(page, 'This is a long answer. '.repeat(8))
     await expect(page.getByTestId('voice-bar')).toHaveAttribute('data-phase', 'speaking', { timeout: 20_000 })
     await expect.poll(async () => (await page.getByTestId('voice-reading-said').textContent())?.length ?? 0, { timeout: 5_000 }).toBeGreaterThan(0)
-    const setAt = (level: number) => page.evaluate((g) => { (window as unknown as { __micGain: (g: number) => void }).__micGain(g); return performance.now() }, level)
-    const from = await setAt(LOUD)
+    const from = await setMicAt(page, LOUD)
     await expect(page.getByTestId('voice-status')).toHaveAttribute('title', 'Hearing you, pause to send', { timeout: 5_000 })
-    const to = await setAt(QUIET)
+    const to = await setMicAt(page, QUIET)
     await expect(page.getByTestId('voice-bar')).toHaveAttribute('data-phase', 'waiting', { timeout: 20_000 })
     // That mic cuts the answer at once, and the words went out.
     expect(await sends(page)).toHaveLength(2)
     await expect.poll(() => captured.cuts.length).toBe(1)
-    const takes = await page.evaluate(() => Promise.all((window as unknown as { __takes?: Promise<{ audio: string; format: string }>[] }).__takes ?? []))
+    const takes = await takesHeard()
     const sound = loudMs(takes.at(-1)!)
     const measured = `said for ${Math.round(to - from)} ms, the take holds ${JSON.stringify(sound)}`
     console.log(`[first words] ${measured}`)

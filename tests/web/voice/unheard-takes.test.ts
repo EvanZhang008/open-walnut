@@ -164,6 +164,13 @@ describe('a take that was not heard', () => {
     await after.unheard.takeUp()
     expect(Buffer.from(after.deps.save.mock.calls[1]![0], 'base64').toString()).toBe('said while Walnut was away')
     expect(at.kept.size).toBe(0)
+    // The page that took it up can say so: the take the server has now, once.
+    const left = after.unheard.leftByEarlierPage()
+    expect(left.map((t) => t.recordingId)).toEqual(['saved-1'])
+    expect(after.unheard.leftByEarlierPage()).toEqual([])
+    await after.unheard.hear(left[0]!)
+    expect(after.deps.hearStored).toHaveBeenCalledWith('saved-1')
+    expect(after.deps.hear).not.toHaveBeenCalled()
   })
 })
 

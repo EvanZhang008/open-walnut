@@ -4742,7 +4742,7 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
           {voice.micError && !voice.open && (
             <div className="composer-prompt-warning" role="alert" data-testid="voice-mic-error">{voice.micError}</div>
           )}
-          {voice.open && <VoiceNotice voice={voice} />}
+          <VoiceNotice voice={voice} />
           {macSessionAway && <MacAwayComposer />}
           <PendingCommentsTray
             pending={ownPendingComments}
