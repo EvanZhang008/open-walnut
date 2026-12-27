@@ -92,7 +92,9 @@ export function pickOf(r: ThreadReply, messages: readonly Said[]): { label: stri
   const by = settledIt(r, messages), said = by && (acted.pick?.label ?? optionOf(by, options, r.ask));
   if (by) return said ? { label: said, by } : undefined;
   const names = (m: Said): boolean => !!r.askId && [answeredAsk(m), m.repick?.askId].includes(r.askId);
-  const near = (m: Said): boolean => acted.how === 'choice' && m.at >= r.at && Math.abs(Date.parse(m.at) - Date.parse(acted.at)) < 60_000;
+  // Words that name another decision answer that one, however near they came (2026-12-27: his No to the next question read as his pick here, and could be pressed).
+  const others = (m: Said): boolean => !!r.askId && [answeredAsk(m), m.onQuestion?.askId, m.repick?.askId].some((id) => !!id && id !== r.askId);
+  const near = (m: Said): boolean => acted.how === 'choice' && !others(m) && m.at >= r.at && Math.abs(Date.parse(m.at) - Date.parse(acted.at)) < 60_000;
   const picks = (of: (m: Said) => boolean) => messages.flatMap((m) => { const label = !m.delivery?.withdrawn && personsReply(m) && of(m) ? optionOf(m, options, r.ask) : undefined; return label ? [{ label, by: m }] : []; });
   const newest = (list: ReturnType<typeof picks>) => list.reduce<(typeof list)[number] | undefined>((a, b) => (!a || b.by.at >= a.by.at ? b : a), undefined);
   return newest(picks(names)) ?? newest(picks(near));

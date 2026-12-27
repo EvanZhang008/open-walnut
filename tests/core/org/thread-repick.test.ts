@@ -19,7 +19,7 @@ import { _forgetNumberMarks } from '../../../src/core/org/thread-numbers.js'
 import { prepareThreadCapture, threadHintText } from '../../../src/core/org/thread-capture.js'
 import { replyOnThread, holdReplyWakesForTest } from '../../../src/core/org/thread-reply.js'
 import { pressOf } from '../../../src/core/org/thread-pressed.js'
-import { changedPicks, pickOf, repickHeld, repickOn, wroteSince, type RepickThread } from '../../../src/core/org/thread-repick.js'
+import { changedPicks, pickOf, repickBy, repickHeld, repickOn, repicksHeld, wroteSince, type RepickThread } from '../../../src/core/org/thread-repick.js'
 import type { OrgThread } from '../../../src/core/org/threads-model.js'
 import type { ThreadReply } from '../../../src/core/org/thread-requests.js'
 
@@ -149,6 +149,19 @@ describe('what counts as his pick, and as the node having written', () => {
     expect(pickOf(ask(), [his('Leave it\nonly this winter', 20)])?.label).toBe('Leave it')
     expect(pickOf(ask(), [his('Leave it, only this winter', 20)])).toBeUndefined()
     expect(pickOf(ask(), [his('what about the gutter?', 20)])).toBeUndefined()
+  })
+  // 2026-12-27: Yes to one on another card, No to the next here within a minute: the first one's choices went live again here, for a second, opposite answer.
+  it('his answer to another decision is no pick on this one, however near it came and whatever it says', () => {
+    const yes = ask({ options: ['Yes', 'No'], acted: { how: 'choice', at: ago(20), pick: { label: 'Yes' }, there: { thread: 'th-00000e1c0002' } } })
+    for (const more of [{ answers: { ask_id: 'b' } }, { onQuestion: { askId: 'b', named: true, pick: 'No' } }, { onQuestion: { askId: 'b' } }, { took: { askId: 'b' } }, { repick: { was: 'Yes', options: ['Yes', 'No'], askId: 'b' } }]) {
+      const no = { id: 'tm-0000e1c195', at: ago(19.5), text: 'No', ...more }
+      const t = thread([no], { messages: [{ id: M1, at: ago(60), replies: [yes] }, no] })
+      expect(pickOf(yes, [no]), JSON.stringify(more)).toBeUndefined()
+      expect(repicksHeld(t), JSON.stringify(more)).toEqual({ a: null })
+      expect(repickBy(t, M1, ['A1'], 'No'), JSON.stringify(more)).toBeUndefined()
+    }
+    // One of before the messages named their decision is still read by its time.
+    expect(pickOf(yes, [{ id: 'tm-0000e1c195', at: ago(19.5), text: 'No' }])?.label).toBe('No')
   })
   it('the picks before the last one are no messages of the card; words he sent with one stay', () => {
     const over = (messages: object[]) => [...changedPicks(thread(messages))]
