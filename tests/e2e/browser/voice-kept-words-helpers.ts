@@ -347,6 +347,11 @@ export function registerVoiceKeptWordsScenarios(): void {
     await talkAndPause(page)
     await expect(bar).toHaveAttribute('data-phase', 'transcribing', { timeout: 20_000 })
     const from = await setMicAt(page, LOUD)
+    // While the engine still reads the first words, the bar says it listens to what they go on to say (not "Sending").
+    await expect.poll(() => page.evaluate(() => {
+      const voiceBar = document.querySelector('[data-testid="voice-bar"]')
+      return voiceBar?.getAttribute('data-phase') === 'transcribing' && voiceBar.querySelector('[data-testid="voice-status"]')?.textContent === 'Listening'
+    }), { timeout: 1_400, intervals: [40] }).toBe(true)
     // The first words go out, and what they went on to say is the next take.
     await expect.poll(async () => (await sends(page)).length, { timeout: 20_000 }).toBe(1)
     await expect(page.getByTestId('voice-status')).toHaveAttribute('title', 'Hearing you, pause to send', { timeout: 10_000 })

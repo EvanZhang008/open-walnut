@@ -19,6 +19,10 @@ const STATUS: Record<VoicePhase, { title: string; hint: string; button: string }
 };
 
 const GETTING_READY = { ...STATUS.speaking, title: STATUS.waiting.title };
+const HEARING_HINT = 'Hearing you, pause to send';
+// While the engine reads the words before: what they add is recorded, and is sent only if they are still talking
+// when it is done (else it is kept and shown as not sent), so this line promises no send.
+const HEARING_MORE_HINT = 'Hearing you';
 
 function OrbIcon({ phase, busy }: { phase: VoicePhase; busy: boolean }) {
   if (busy || phase === 'transcribing' || phase === 'waiting') {
@@ -71,11 +75,14 @@ export function VoiceKeys({ voice }: { voice: VoiceConversation }) {
   const phase: VoicePhase = state?.phase ?? 'paused';
   // An answer is on its way to the voice and nothing of it sounds yet (the local voice loads): not "Speaking".
   const gettingReady = phase === 'speaking' && !voice.reading;
-  const status = gettingReady ? GETTING_READY : STATUS[phase];
-  const ring = phase === 'listening' || phase === 'speaking' ? Math.min(1, voice.level) : 0;
+  // They talk on while the take before is sent or worked on (2026-12-27: the bar said "Sending" over their words):
+  // those words are recorded and wait their turn, so the bar says it listens, as it does. The key keeps its own job.
+  const hearingMore = voice.hearingMore && (phase === 'transcribing' || phase === 'waiting');
+  const status = gettingReady ? GETTING_READY : hearingMore ? { ...STATUS[phase], title: STATUS.listening.title, hint: HEARING_MORE_HINT } : STATUS[phase];
+  const ring = phase === 'listening' || phase === 'speaking' || hearingMore ? Math.min(1, voice.level) : 0;
   const engineLabel = voice.engine === 'elevenlabs' ? 'Voice: ElevenLabs' : voice.engine === 'device' ? 'Voice: built-in' : '';
   const title = state ? status.title : 'Opening the microphone';
-  const hint = state ? (phase === 'listening' && state.heard ? 'Hearing you, pause to send' : status.hint) : '';
+  const hint = state ? (phase === 'listening' && state.heard ? HEARING_HINT : status.hint) : '';
   const canReplay = !!state?.lastSpoken && phase !== 'speaking' && phase !== 'transcribing' && !(phase === 'listening' && state.heard);
   return (
     <span className={`voice-keys is-${phase}`} data-testid="voice-bar" data-phase={phase} data-engine={voice.engine ?? ''} role="group" aria-label="Voice conversation">
@@ -97,7 +104,7 @@ export function VoiceKeys({ voice }: { voice: VoiceConversation }) {
         data-testid="voice-orb"
         style={{ '--voice-level': ring.toFixed(3) } as React.CSSProperties}
       >
-        <OrbIcon phase={phase} busy={gettingReady} />
+        <OrbIcon phase={hearingMore ? 'listening' : phase} busy={gettingReady} />
       </button>
       <button type="button" className="btn btn-icon" onClick={voice.stop} data-testid="voice-close" title="Back to the keyboard" aria-label="Back to the keyboard">
         {ICON_CLOSE}

@@ -135,6 +135,8 @@ export interface VoiceConversation {
   state: VoiceState | null;
   /** Mic loudness 0..1, for the orb's ring. */
   level: number;
+  /** Someone talks on while the take before is being sent or worked on: the recording that stands by holds their voice. */
+  hearingMore: boolean;
   /** The voice answers are read with. */
   engine: TtsEngineId | null;
   /** One line when the voice changed on its own (the server voice failed). */
@@ -219,6 +221,7 @@ export function useVoiceConversation(
 ): VoiceConversation {
   const [state, setState] = useState<VoiceState | null>(null);
   const [level, setLevel] = useState(0);
+  const [hearingMore, setHearingMore] = useState(false);
   const [engine, setEngine] = useState<TtsEngineId | null>(null);
   const [engineNote, setEngineNote] = useState<string | null>(null);
   const [micError, setMicError] = useState<string | null>(null);
@@ -480,6 +483,7 @@ export function useVoiceConversation(
     micRef.current?.close();
     micRef.current = null;
     setLevel(0);
+    setHearingMore(false);
   };
 
   /** The mic of the conversation `gen`, opened again after a pause; null when that conversation ended. */
@@ -945,6 +949,7 @@ export function useVoiceConversation(
     setState(null);
     setOpening(false);
     setLevel(0);
+    setHearingMore(false);
     setMicWarning(null);
     setReading(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1152,6 +1157,9 @@ export function useVoiceConversation(
       const { rms, warning } = mic.sample();
       setMicWarning((prev) => (prev === warning ? prev : warning));
       setLevel((prev) => prev * 0.6 + Math.min(1, rms * 4) * 0.4);
+      // Someone talks on while the engine reads the take before, or just after: the recording that stands by has their voice.
+      const more = (s.phase === 'transcribing' || s.phase === 'waiting') && mic.standingBy && standbySoundRef.current.sound;
+      setHearingMore((prev) => (prev === more ? prev : more));
       const now = performance.now();
       if (s.phase === 'listening') {
         takeSoundRef.current.push(rms);
@@ -1267,5 +1275,5 @@ export function useVoiceConversation(
     return () => close(false);
   }, [sessionId, close]);
 
-  return { open: state !== null || opening, state, level, engine, engineNote, micError, micWarning, liveText, reading, stoppedReading, start, stop, tap, replay, hearAgain: state && canHearAgain(state) ? hearAgain : null, stoppedRun, asides, asideKeep, asideRetry, asideDismiss };
+  return { open: state !== null || opening, state, level, hearingMore, engine, engineNote, micError, micWarning, liveText, reading, stoppedReading, start, stop, tap, replay, hearAgain: state && canHearAgain(state) ? hearAgain : null, stoppedRun, asides, asideKeep, asideRetry, asideDismiss };
 }
