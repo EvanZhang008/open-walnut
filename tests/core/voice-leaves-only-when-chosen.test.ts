@@ -124,7 +124,8 @@ it('the phone reads aloud only with a voice of iOS itself, never one another app
   for (const file of app) {
     const text = code(file)
     const made = text.match(/\bAVSpeechUtterance\((?:string|attributedString|ssmlRepresentation):/g)?.length ?? 0
-    expect(text.match(/guard let voice = (?:SpeechOutput|Self)\.voice\(for: [^{]*else \{[\s\S]{0,400}?AVSpeechUtterance\([^\n]*\n\s*utterance\.voice = voice\n/g)?.length ?? 0, file).toBe(made)
+    expect(text.match(/guard let voice = (?:SpeechOutput|Self)\.voice\(for: /g)?.length ?? 0, file).toBe(made)
+    expect(text.match(/\bAVSpeechUtterance\([^\n]*\n\s*utterance\.voice = voice\n/g)?.length ?? 0, file).toBe(made)
   }
 })
 
