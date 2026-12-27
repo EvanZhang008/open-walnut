@@ -40,6 +40,7 @@
  *   (2026-12-26: it stayed under his newest one, whatever it named). A place refused there, or none, is the rule as before.
  * Pure.
  */
+import { ofItem } from './undecided.js';
 import { choicesIn, choicesOf, type AskChoice } from './thread-ask-choices.js';
 import { endedMoot } from './held-marks.js';
 import type { OrgThread } from './threads-model.js';
@@ -310,7 +311,7 @@ export function fileReplies(e: Edit, before: OrgThread | undefined, madeHere: bo
       fileOne(e.head(key)!, e.round(key, FIRST_ROUND), ev, at, saidOn, hisNow, post);
       const its = ev.now && !isTold(ev) && ev.acted?.how !== 'reply' ? findLastOf(e.head(key)!.replies(), (r) => says(r.text, ev.text)) : undefined;
       if (its) filed.push({ key, name: its.name });
-      if (ev.kind === 'ask') askedHere(e, key, ev, at, before?.askId);
+      if (ev.kind === 'ask') askedHere(e, key, ev, at, before);
     }
   }
   if (place && !place.replaces && said?.kind === 'ask') askToItsPlace(e, place, at, filed);
@@ -805,16 +806,22 @@ export function fileSummary(e: Edit, more: Pick<ThreadReply, 'carried'> = {}): T
  * answered: the same decision under an older request of his (his question about it came between), and
  * one with another id, on any request, also when the new one has none (another task's line, 2026-12-26: he had two to decide). Each stays, history, read (askStands ends it by its id too, but
  * only while the new id is on the thread). Both open, one decision counted as two (2026-12-23). `own`: the id of the
- * decision the thread asked before this one.
+ * decision the thread asked before this one. A question it keeps open already, asked again in its own words, is that one asked
+ * once more: it takes its own earlier asking alone, and the thread's own (`before`) is left open beside it (undecided-write.ts
+ * keepUndecided), for the agent put no other in its place (2026-12-27).
  */
-function askedHere(e: Edit, key: string, ev: ReplyEvent, at: string, own?: string): void {
+function askedHere(e: Edit, key: string, ev: ReplyEvent, at: string, before?: OrgThread | null): void {
   let words = false;
+  const own = before?.askId;
+  const repeats = (r: ThreadReply) => r.kind === 'ask' && !!r.undecided && !decisionSettled(r) && r.askId !== own && (r.askId && r.askId === ev.askId ? true : norm(r.ask ?? r.text) === norm(ev.ask ?? ev.text));
+  const waited = !!before && !!own && own !== ev.askId && before.state === 'needs' && e.keys().some((k) => e.head(k)!.replies().some(repeats));
+  const beside = (r: ThreadReply) => waited && r.askId === own && !ofItem(r, before!, e.t);
   // Left open here by a merge (undecided.ts): another matter's question, which this one does not replace.
-  const apart = (r: ThreadReply) => !!r.undecided && !!r.askId && !!own && r.askId !== own && r.askId !== ev.askId;
+  const apart = (r: ThreadReply) => !!r.undecided && !!r.askId && !!own && r.askId !== own && r.askId !== ev.askId && !repeats(r);
   for (const k of e.keys()) {
     const head = e.head(k);
     const replies = head?.replies() ?? [];
-    const over = (r: ThreadReply) => r.kind === 'ask' && !decisionSettled(r) && !apart(r)
+    const over = (r: ThreadReply) => r.kind === 'ask' && !decisionSettled(r) && !apart(r) && !beside(r)
       && (r.askId && ev.askId ? k !== key || r.askId !== ev.askId : r.askId ? k !== key || !same(r.text, ev.text) : k !== key && same(r.ask ?? r.text, ev.ask ?? ev.text));
     words ||= replies.some((r) => over(r) && takesWords(r, ev.text));
     if (head && replies.some(over)) head.set({ replies: replies.map((r) => (over(r) ? wasAsked(r, at, ev.text) : r)) });

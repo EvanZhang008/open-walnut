@@ -140,6 +140,8 @@ export interface NumberItemsOpts {
   outOf?: string;
   /** The write is an Undo: it puts words back where they were. */
   back?: true;
+  /** The write is a merge that says the two ask one decision (threads-model.ts MergeOptions). */
+  sameDecision?: true;
   /** What else this write files, once the first posts it carried stand on their card and before anything is numbered. */
   filed?: () => void;
   /** A new id for the node's message from its seed (default threads-model.ts newReplyId). */
@@ -231,7 +233,7 @@ function carryFirstPosts(edits: readonly Edit[], curThreads: ReadonlyMap<string,
     const read = copy ? actedOn(copy) : was!.entriesRead?.opener === first.at ? { at: o.at, how: 'legacy' as const } : undefined, waits = kept.t.reportAsk && kept.t.state !== 'needs' ? { ...kept.t, state: 'needs' as const, askId: kept.t.reportAsk.id } : kept.t, stands = standingAsk(head.replies(), waits);
     // The first post's question as it reads here: still asked, or over.
     // One he has not decided waits on here, whatever this card asks (undecided.ts).
-    const waiting = postQuestion(was as never, under, kept.t as never, o.at), waitsOn = (r: { id?: string; name?: string; at?: string }): boolean => !!waiting && (r.id && waiting.id ? r.id === waiting.id : r.name === waiting.name && r.at === waiting.at);
+    const waiting = postQuestion(was as never, under, kept.t as never, o.at, o.sameDecision), waitsOn = (r: { id?: string; name?: string; at?: string }): boolean => !!waiting && (r.id && waiting.id ? r.id === waiting.id : r.name === waiting.name && r.at === waiting.at);
     const left = waiting ? { kind: 'ask' as const, undecided: true as const, keptOpen: waiting.keptOpen!, ...(waiting.askIdAlike ? { askIdAlike: true as const } : {}) } : undefined;
     const asIts = (r: Pick<ThreadReply, 'kind' | 'acted'> & { id?: string; name?: string; at?: string }) => (left && waitsOn(r) ? left : { ...(stands ? { kind: 'update' as const } : { kind: r.kind }), ...(r.acted ? { acted: r.acted } : r.kind === 'ask' && (stands || !askStands(r as ThreadReply, waits)) ? { acted: { at: o.at, how: 'legacy' as const } } : {}) });
     const names = new Map<string, string>();

@@ -8,11 +8,13 @@ import { Edit, type Msg } from './thread-requests-edit.js';
 import { fileCarried, wasAsked } from './thread-requests-replies.js';
 import { answerOn, endedBy, owesHim, type TakenThere, type TwinsEnd } from './answered-there.js';
 import { certainAskId } from './ask-id-words.js';
+import { sameDecisionExactly } from './ask-alike.js';
 import { asksBack } from './his-answers.js';
 import { decisionKey } from './thread-merge-way.js';
 import { decisionNamedIn } from './thread-answer-facts.js';
 import { questionsOn, sameReply as same } from './asked-answer.js';
 import { pickedIn, withReplies } from './thread-picked.js';
+import { choicesOf } from './thread-ask-choices.js';
 import type { OrgThread } from './threads-model.js';
 import { asksDecision, heldOnClose, keptDecisions, leftOpen, saysVoid, undecidedOn } from './undecided.js';
 
@@ -84,11 +86,12 @@ export function keepMoved(e: Edit, before: ReadonlyMap<string, OrgThread>, threa
 
 /**
  * The question of the first post of `was` (`under`: its replies) that waits on him, as it goes with that post onto `kept` (thread-message-numbers.ts
- * carryFirstPosts): left open there. None where the kept card asks that very decision, or asked it: one decision waits on one card.
+ * carryFirstPosts): left open there. None where the kept card asks that very decision, or asked it: one decision waits on one card. `said`: the
+ * merge says the two ask one decision, so the same question in its own words is that one too (askSameOnce).
  */
-export function postQuestion(was: OrgThread, under: readonly ThreadReply[], kept: OrgThread, at: string): ThreadReply | undefined {
+export function postQuestion(was: OrgThread, under: readonly ThreadReply[], kept: OrgThread, at: string, said?: boolean): ThreadReply | undefined {
   const r = was.closed ? null : undecidedOn(was, under), key = r ? decisionOf(r, was) : undefined;
-  return r && !(key && repliesOn(kept).some((x) => x.kind === 'ask' && decisionOf(x, kept) === key)) ? leftOpen(r, at, alike(r, was)) : undefined;
+  return r && !(key && repliesOn(kept).some((x) => x.kind === 'ask' && decisionOf(x, kept) === key)) && !(said && repliesOn(kept).some((x) => x.kind === 'ask' && askStands(x, kept) && oneQuestion(x, r))) ? leftOpen(r, at, alike(r, was)) : undefined;
 }
 
 /** The id of `r` on `t` was given by likeness of words (ask-id-words.ts), so no other card asks the same for certain. */
@@ -126,6 +129,19 @@ function askedTwice(t: OrgThread): ThreadReply[] {
   const by = new Map<string, ThreadReply[]>();
   for (const r of repliesOn(t)) { const key = askStands(r, t) ? decisionOf(r, t) : undefined; if (key) by.set(key, [...(by.get(key) ?? []), r]); }
   return [...by.values()].flatMap((rs) => { const kept = rs.find((r) => !r.undecided) ?? rs.reduce((a, r) => (r.filedAt >= a.filedAt ? r : a)); return rs.filter((r) => r !== kept && r.undecided); });
+}
+
+/** Two askings of one question word for word, with the same choices (ask-alike.ts). */
+const oneQuestion = (a: ThreadReply, b: ThreadReply): boolean => { const words = (r: ThreadReply) => ({ ask: r.ask, options: choicesOf(r).map((c) => c.label) }); return sameDecisionExactly(words(a), words(b)); };
+/**
+ * A merge that says the two ask one decision (MergeOptions.sameDecision): a question it brought that is the card's own word for word,
+ * with the same choices, is asked there once; the card's own, else the newest, stands. Never by the words alone: "Shall I go on?"
+ * on two cards is two decisions until someone says it is one. Pure.
+ */
+export function askSameOnce(e: Edit, at: string): void {
+  const open = repliesOn(e.t).filter((r) => r.kind === 'ask' && askStands(r, e.t));
+  const twice = open.filter((r) => r.undecided && open.some((x) => x !== r && (!x.undecided || x.at > r.at) && oneQuestion(x, r)));
+  if (twice.length) endOn(e, (r) => twice.some((x) => same(x, r)), (r) => wasAsked(r, at));
 }
 
 /** Whether the question `r` of `t` (as it was, or as the write leaves it) is only a pointer to one a task asks him, or asked and he answered there. */

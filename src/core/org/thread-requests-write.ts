@@ -51,7 +51,7 @@ import type { ThreadWriter } from './thread-message-types.js';
 import { fileCarried, fileReplies, fileSummary, wasAsked, type AskedBy } from './thread-requests-replies.js';
 import { fileUnrecorded } from './thread-unrecorded-write.js';
 import { placeWords, settlePlace, settleReport, standAgain } from './report-said.js';
-import { endDecided, keepMoved, keepUndecided, type PointsThere } from './undecided-write.js';
+import { endDecided, askSameOnce, keepMoved, keepUndecided, type PointsThere } from './undecided-write.js';
 import { wasAnsweredThere, type TwinsEnd } from './answered-there.js';
 import { wroteSinceNeeds } from './thread-return.js';
 import type { TurnWrite } from './turn-write-mark.js';
@@ -250,12 +250,13 @@ export function withRequests(cur: ThreadsFile, next: ThreadsFile, o: WithRequest
     for (const e of live) if (acting(e)) keepChoices(e, e.t);
   }
   if (!o.move?.back) for (const e of live) if (reshaped.has(e)) keepMoved(e, curThreads, curThreadOf, o.at, live);
+  if (o.move?.sameDecision) for (const e of live) if (e.t.was?.some((id) => !curThreads.get(e.t.id)?.was?.includes(id))) askSameOnce(e, o.at);
   // Last, on every write: a question he has decided, wherever it was asked, waits nowhere.
   endDecided(live, curThreads, o.at, { points: o.points, standIn: o.standIn, twins: o.twins });
   for (const e of live) keepWords(e, curThreads, curThreadOf);
 
   // Each message's number in its thread and each reply's id, on everything the write left (a move too; a merge's closed record says where its first post went).
-  numberItems(edits, cur, { node: o.node, at: o.at, acting, live: liveRecord, curThreadOf, curMsgs, stamps: o.items ?? null, filed: () => summariesSaid(live, curThreads, o.move?.back), ...(o.move?.outOf ? { outOf: o.move.outOf } : {}), ...(o.move?.back ? { back: true as const } : {}) });
+  numberItems(edits, cur, { node: o.node, at: o.at, acting, live: liveRecord, curThreadOf, curMsgs, stamps: o.items ?? null, filed: () => summariesSaid(live, curThreads, o.move?.back), ...(o.move?.outOf ? { outOf: o.move.outOf } : {}), ...(o.move?.back ? { back: true as const } : {}), ...(o.move?.sameDecision ? { sameDecision: true as const } : {}) });
 
   if (!edits.some((e) => e.changed)) return { file: next, marks, refused, answered };
   return { file: { ...next, threads: edits.map((e) => e.t) }, marks, refused, answered };

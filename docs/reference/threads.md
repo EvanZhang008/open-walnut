@@ -93,6 +93,9 @@ Two more rules the user set and every part below serves:
 - **A card draws every decision it keeps** (2026-12-27): with two cards merged, or two asked in turn, the box of the
   decision holds the card's own question (else the newest it keeps), and each other one stands in its Request with its
   words, its choices and its own state, until he answers it, its agent ends it, or another is asked in its place.
+  A question it keeps already, asked again word for word, is that one asked once more and takes no other's place; a new
+  one takes the place of the card's own alone. Two cards merged as the same decision, with one question and the same
+  choices, ask it once.
   What stands outside that box has one rule, `web/src/components/org/kept-question.ts` `besideBox`;
   `tests/core/org/two-decisions-one-card.test.ts`, `tests/e2e/browser/thread-two-decisions-merged.spec.ts`.
 - **One decision is asked once, wherever it is asked** (2026-12-26): every write ends with one look

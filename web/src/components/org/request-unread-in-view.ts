@@ -22,6 +22,7 @@ import type { MessageStatus5 } from '../../../../src/core/org/thread-status5';
 import { unrecordedOf } from '../../../../src/core/org/thread-unrecorded';
 import { hisOpener } from '../../../../src/core/org/thread-view';
 import { replyStatusOf, type ThreadConversations } from './conversation-status';
+import { asksInBox } from './decision-ended';
 import { openerBoxOf } from './request-more-answers';
 import { ownPart } from './request-runs';
 import { flat, saysNote, type CardBox, type CardBoxes } from './thread-card-boxes-model';
@@ -116,9 +117,10 @@ export function withUnreadInView(boxes: CardBoxes<OrgThreadMessage>, t: OrgThrea
     const { readBy: _readBy, also: _also, ...bare } = b;
     return { ...bare, ack, ackId: ack.id, unread: true, ...(also.length ? { also } : {}) };
   };
-  // The decision's own box says its words: with nothing else to ask or to show, a box of the same words is not drawn again.
+  // The decision's own box says its words: with nothing else to ask or to show, a box of the same words is not drawn again. One
+  // that asks him something open is no repeat, whatever its words: the card's stored `ask` can be a question it keeps beside that box (2026-12-27).
   const decided = boxes.decision ? [boxes.decision.text, (t as { ask?: string }).ask].map(own).filter(Boolean) : [];
-  const again = (b: Box): boolean => !b.ack && !b.readBy && !b.live && !b.messages.length && !b.handedTo?.length && decided.includes(own(b.text));
+  const again = (b: Box): boolean => !asksInBox(b) && !b.ack && !b.readBy && !b.live && !b.messages.length && !b.handedTo?.length && decided.includes(own(b.text));
   const earlier = acted.earlier.map((b, i) => one(b, boxes.earlier[i]!)).filter((b) => !again(b));
   // Unread words another box's Acknowledge reads (`readBy`) have no key, and stand in view as well.
   const out = (b: Box): boolean => !!b.ack || (!!b.readBy && !!b.unread);

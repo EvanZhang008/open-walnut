@@ -70,15 +70,15 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
   const tick = () => { const from = Date.now(); return vi.waitFor(() => { if (Date.now() <= from + 1) throw new Error('the clock has not moved') }, { interval: 1 }) }
 
   /** A card that asks `which`: under a message of his, or opened by the node; `kept`: the agent answered something else there since. */
-  async function card(which: Which, how: How): Promise<string> {
-    const { q, options, more } = ASKS[which]
+  async function card(which: Which, how: How, more: string = ASKS[which].more): Promise<string> {
+    const { q, options } = ASKS[which], words = `${q} ${more}`.trim()
     await tick()
     let id: string
-    if (how.startsWith('node')) id = (await openNodeThread(N, { title: `About the ${which}`, from: 'node', text: `${q} ${more}`, ask: q, state: 'needs', options, ...KIND } as never, by())).id
+    if (how.startsWith('node')) id = (await openNodeThread(N, { title: `About the ${which}`, from: 'node', text: words, ask: q, state: 'needs', options, ...KIND } as never, by())).id
     else {
       id = (await fileThreadMessage(N, { text: `How is the ${which}?`, at: new Date().toISOString(), via: 'chat', newThread: true, title: `About the ${which}` } as never)).thread.id
       await tick()
-      await patch(id, { state: 'needs', ask: q, reply: `${q} ${more}`, options, ...KIND })
+      await patch(id, { state: 'needs', ask: q, reply: words, options, ...KIND })
     }
     if (how.endsWith('kept')) { await tick(); await patch(id, { state: 'answered', done: true, reply: LATER }) }
     return id
@@ -106,6 +106,12 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
     }))
     const own = boxes.decision && (askedNow(t, true)[0] as Raw)
     return [...beside, ...(own ? [{ ask: own.ask, options: own.options.map((o: Raw) => o.label), says: boxes.decision!.text ?? '', word: cardBoxStatus(conv, boxes, boxes.decision!, { earlier: false, below: true })?.status }] : [])]
+  }
+  /** How many questions the Time view asks him, where each message is an item of its own. */
+  async function inTime(id: string): Promise<number> {
+    const { t } = await page(id), items = itemsOfThread(t as never, NONE, Date.now(), { decision: (x) => ({ stored: x, decides: true }), everyAck: true, once: true, status: true })
+    const beside = items.flatMap((c) => boxesIn(c) as Raw[]).flatMap((x) => [x, ...(x.more ?? [])]).filter((x) => x.asks)
+    return items.filter((c) => (c.b as Raw | null)?.kind === 'decision').length + new Set(beside.map((x) => x.text)).size
   }
   /** He answers as the page sends it: the thread's own question by its id, any other from the box it stands in. */
   async function answers(id: string, which: Which, text: string): Promise<void> {
@@ -143,10 +149,7 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
         expect(x.says, x.ask).not.toContain(other.more)
         expect(x.word, x.ask).toBe('decide')
       }
-      // The Time view, where each message is an item of its own.
-      const { t } = await page(id), items = itemsOfThread(t as never, NONE, Date.now(), { decision: (x) => ({ stored: x, decides: true }), everyAck: true, once: true, status: true })
-      const beside = items.flatMap((c) => boxesIn(c) as Raw[]).flatMap((x) => [x, ...(x.more ?? [])]).filter((x) => x.asks)
-      expect(items.filter((c) => (c.b as Raw | null)?.kind === 'decision').length + new Set(beside.map((x) => x.text)).size, 'in Time').toBe(2)
+      expect(await inTime(id), 'in Time').toBe(2)
       // His answer on its way, before the server has it: the question's own field says it, so nothing is drawn beside it.
       const texts = (p: Awaited<ReturnType<typeof page>>) => [...p.boxes.earlier, ...p.boxes.open].flatMap((b) => b.messages.map((m) => m.text)), was = texts(await page(id))
       for (const { box } of list) if (box) expect(texts(await page(id, (x) => heardOn(x, undefined, 'Oak', new Date().toISOString(), { re: box.re, answers: true, seen: null } as never)))).toEqual(was)
@@ -199,6 +202,55 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
       expect(await stands(refs[w]), w).toMatchObject({ ask: ASKS[w].q, answered: true })
       for (const o of left) expect((await stands(refs[o])), `${o} after ${w}`).not.toHaveProperty('answered')
     }
+  })
+
+  it.each(['his', 'his, kept', 'node', 'node, kept'] as const)('a question whose words are the question alone (the older card %s, then a plain reply) is drawn beside the newer', async (how) => {
+    // The box with the older question's words is no repeat of the card's own `ask`: it asks him.
+    const one = await card('bed', how, ''), two = await card('pump', how.startsWith('node') ? 'node, kept' : 'his, kept')
+    if (!how.endsWith('kept')) { await tick(); await patch(one, { state: 'answered', done: true, reply: LATER }) }
+    await mergeThread(N, two, one, 'human')
+    expect(decisionsAsked(await read(one)).map((q) => q.ask).sort()).toEqual([ASKS.bed.q, ASKS.pump.q].sort())
+    expect(asked(await drawn(one))).toEqual(each('bed', 'pump'))
+    expect(await inTime(one)).toBe(2)
+  })
+
+  it.each([['his, kept', 'his'], ['node, kept', 'node'], ['his, kept', 'node'], ['node, kept', 'his']] as const)('a question the card keeps (%s), asked again word for word on a card (%s) that asks another: it is asked once, and the other waits on', async (a, b) => {
+    const one = await card('bed', a), two = await card('pump', b), pump = await pointer(two)
+    await mergeThread(N, one, two, 'human')
+    await tick()
+    const { q, options, more } = ASKS.bed
+    await patch(two, { state: 'needs', ask: q, reply: `${q} ${more}`, options, ...KIND })
+    expect(asked(await drawn(two))).toEqual(each('bed', 'pump'))
+    expect(await inTime(two)).toBe(2)
+    // Nothing of its earlier asking stands on the card a second time.
+    const { boxes } = await page(two), said = [...boxes.earlier, ...boxes.open, boxes.decision!].flatMap((b) => [b.text, ...(b.more ?? []).map((m) => m.text)]).filter((x) => x?.includes(more))
+    expect(said).toHaveLength(1)
+    expect(await stands(pump)).toMatchObject({ ask: ASKS.pump.q, card: two })
+    expect((await stands(pump))?.answered).toBeUndefined()
+    await answers(two, 'bed', 'Oak')
+    expect(asked(await drawn(two))).toEqual(each('pump'))
+    // Another question, new to the card, takes the place of the card's own, as ever.
+    await answers(two, 'pump', 'Yes')
+    expect(asked(await drawn(two))).toEqual([])
+  })
+
+  it('a question new to the card takes the place of the one it asks, and of none it keeps from a merge', async () => {
+    const one = await card('bed', 'his, kept'), two = await card('pump', 'his')
+    await mergeThread(N, one, two, 'human')
+    await tick()
+    const { q, options, more } = ASKS.net
+    await patch(two, { state: 'needs', ask: q, reply: `${q} ${more}`, options, ...KIND })
+    expect(asked(await drawn(two))).toEqual(each('bed', 'net'))
+  })
+
+  it.each(['his', 'node'] as const)('two cards (%s) with one question and the same choices, merged as the same decision: asked once, and his answer is told to who waited on either', async (how) => {
+    const one = await card('bed', how), two = await card('bed', how), refs = [await pointer(one), await pointer(two)]
+    await mergeThread(N, two, one, 'human', { sameDecision: true })
+    expect(asked(await drawn(one))).toEqual(each('bed'))
+    expect(await inTime(one)).toBe(1)
+    await answers(one, 'bed', 'Oak')
+    expect(asked(await drawn(one))).toEqual([])
+    for (const ref of refs) expect(await stands(ref)).toMatchObject({ ask: ASKS.bed.q, answered: true })
   })
 
   it('words of his an agent files on the card leave both drawn', async () => {
