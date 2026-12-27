@@ -104,7 +104,7 @@ const LISTED: Readonly<Record<string, readonly [number, Asks]>> = {
   'src/core/org/thread-requests-ack.ts': [1, 'own'],
   'src/core/org/thread-requests-also.ts': [2, 'line'],
   'src/core/org/thread-requests-replies.ts': [8, 'move'],
-  'src/core/org/thread-requests-write.ts': [9, 'move'],
+  'src/core/org/thread-requests-write.ts': [10, 'move'],
   'src/core/org/thread-requests.ts': [4, 'judge'],
   'src/core/org/thread-return.ts': [4, 'move'],
   'src/core/org/thread-settle.ts': [2, 'judge'],

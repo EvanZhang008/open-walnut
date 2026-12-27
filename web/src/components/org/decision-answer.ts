@@ -8,6 +8,7 @@
  */
 import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
 import { answeredAsk } from '../../../../src/core/org/same-question';
+import { waysRead } from '../../../../src/core/org/thread-repick';
 import { answeredByHim, isTold, type ThreadReply } from '../../../../src/core/org/thread-requests';
 import type { OnQuestion } from '../../../../src/core/org/thread-message-types';
 import { optionAndWords } from './option-words';
@@ -42,8 +43,7 @@ export function answersIn(t: Pick<OrgThread, 'opener' | 'messages'>): ReadonlyMa
 /** What of his answer `text` the options do not say already: the words he sent with the one he picked, all of it where none is marked. Pure. */
 export function besidePick(text: string, pick: string | undefined): string {
   if (!pick) return text;
-  const { label, words } = optionAndWords(text.trim());
-  return label.trim() === pick.trim() ? words : text;
+  return waysRead(text).map((w) => optionAndWords(w.trim())).find(({ label }) => label.trim() === pick.trim())?.words ?? text;
 }
 
 /** The box of the question whose answer box `b`, the agent's words alone, came on: said there after it, and before he wrote again. They stand right after his words, in that question's card. */

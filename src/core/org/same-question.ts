@@ -66,7 +66,7 @@ const pressedOn = (m: TypedIn): string | undefined => (m.pressedReply ? m.replyT
 /** What a message keeps of the question he wrote it on (ThreadMessage.onQuestion; `answers`: the id his send named), and the questions put to him under it. */
 interface WithAsks extends AskedMessage, TypedIn {
   at?: string;
-  onQuestion?: OnQuestion; answers?: { ask_id?: string }; took?: { askId?: string; state?: string };
+  onQuestion?: OnQuestion; answers?: { ask_id?: string; stale?: boolean }; took?: { askId?: string; state?: string };
   replies?: ReadonlyArray<{ id?: string; name?: string; kind?: string; at?: string; askId?: string; acted?: unknown; noAnswer?: unknown }>;
   passedAt?: string;
 }
@@ -85,6 +85,8 @@ export function answeredAsk(m: Pick<WithAsks, 'answers' | 'onQuestion' | 'took'>
   const { onQuestion: on } = m;
   return m.answers?.ask_id ?? (on ? (on.thanks ? undefined : on.askId) : m.took?.askId);
 }
+/** His words `m` stand as an answer to the question `id`: not one the card had replaced by then, nor one he took back. THE one test of it. Pure. */
+export const answersAsk = (m: Pick<WithAsks, 'answers' | 'onQuestion' | 'took'> & { delivery?: { withdrawn?: true } }, id: string): boolean => answeredAsk(m) === id && !m.answers?.stale && !m.delivery?.withdrawn;
 /**
  * His message whose Request the words `m` belong in, by the question he wrote them on: the one place his words on a decision
  * have, asked by the server's numbering, the grouping and the page. A place only: nothing there is read by it. One id may be

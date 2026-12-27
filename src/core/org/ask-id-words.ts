@@ -192,6 +192,8 @@ export const ASK_ID_READERS: Readonly<Record<string, { how: 'own' | 'carries' | 
   'src/core/org/thread-requests-write.ts#numberRequests': { how: 'other', why: 'a reaction names the ask it answers' },
   'src/core/org/thread-requests-write.ts#newestAsk': { how: 'own', why: 'the newest asking on the same card of the question his pick, or its place, names' },
   'src/core/org/thread-requests-write.ts#fileHeldAsk': { how: 'own', why: 'whether a reply of the same card already keeps the question its place names' },
+  'src/core/org/thread-requests-write.ts#keepPicked': { how: 'own', why: 'whether a reply of the same card already keeps the question he picked on, which its place names' },
+  'src/core/org/thread-requests-write.ts#placedElsewhere': { how: 'own', why: 'whether the card itself holds the id of the question its place named, which his words ended there' },
   'src/core/org/thread-requests-write.ts#placeReactions': { how: 'other', why: 'his answer finds the request of the same card that asked it' },
   'src/core/org/thread-requests-write.ts#actOnAsk': { how: 'other', why: 'a reply record of the same card' },
   'src/core/org/thread-requests-write.ts#askingOf': { how: 'own', why: 'which message of the card asks the decision the card holds, to keep its choices on and to read with his answer' },

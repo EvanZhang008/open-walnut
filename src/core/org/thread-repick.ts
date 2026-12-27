@@ -9,8 +9,9 @@
  * its way as the node wrote is still filed and told as a change: his press is never dropped. Pure, browser-safe.
  */
 import { optionNamedBy } from '../ask-options.js';
+import { cardAnswerReadings } from '../user-status.js';
 import { personsReply } from './thread-answer-facts.js';
-import { answeredAsk } from './same-question.js';
+import { answeredAsk, answersAsk } from './same-question.js';
 import type { AskChoice } from './thread-ask-choices.js';
 import type { OnQuestion } from './thread-message-types.js';
 import type { ThreadReply } from './thread-requests.js';
@@ -31,11 +32,33 @@ export function validRepick(raw: unknown): Repick | undefined {
   return { was: x.was, options: x.options, ...(typeof x.askId === 'string' ? { askId: x.askId } : {}) };
 }
 
-/** The option of `labels` these words are, alone or with words of his under it (option-words.ts). Pure. */
-export const optionOf = (text: string | undefined, labels: readonly string[]): string | undefined => {
-  const options = labels.map((label) => ({ value: label, label })), said = text ?? '';
-  return optionNamedBy(said, options) ?? optionNamedBy(said.trim().split('\n', 1)[0]!, options);
-};
+/** Each way his words read: as they stand, and without the frame the page sends his answer to a task's own question in (`Answer to "<question>": Oak`, user-status.ts askAnswerText). Pure. */
+export const waysRead = (text: string): string[] => [text, ...cardAnswerReadings(text).map((r) => r.words)];
+
+/**
+ * The option of `labels` his words are, alone or with words of his under it (option-words.ts), with those words as they read
+ * then. THE one reader of a pick, whichever door it came through (2026-12-27: the frame was read by one reader of his answers
+ * alone, so his pick on the page of a report's question was none to the card, which kept neither question nor explanation). Pure.
+ */
+export function pickSaid(text: string | undefined, labels: readonly string[]): { label: string; words: string } | undefined {
+  const options = labels.map((label) => ({ value: label, label }));
+  for (const words of waysRead(text ?? '')) {
+    const label = optionNamedBy(words, options) ?? optionNamedBy(words.trim().split('\n', 1)[0]!, options);
+    if (label !== undefined) return { label, words };
+  }
+  return undefined;
+}
+export const optionOf = (text: string | undefined, labels: readonly string[]): string | undefined => pickSaid(text, labels)?.label;
+/** His words are one of `labels` and nothing more. Pure. */
+export const pickedAlone = (text: string | undefined, labels: readonly string[]): boolean => { const options = labels.map((label) => ({ value: label, label })); return waysRead(text ?? '').some((w) => optionNamedBy(w, options) !== undefined); };
+
+/**
+ * His message `m` is his answer to the task's own question on a card's place: it names that question (every pick does since
+ * 2026-12-27, fileMessage), or, stored before that, it is one of its options and he wrote it on that question. Words of his own that
+ * name none may be about anything on the card: the question waits on (thread-goes-on.test.ts). THE one test of it. Pure.
+ */
+export const answersPlace = (m: Pick<Said, 'text' | 'answers' | 'took' | 'onQuestion' | 'delivery'>, place: { id: string; options?: readonly string[] }): boolean =>
+  answersAsk(m, place.id) && (!!m.answers || pickSaid(m.text, place.options ?? []) !== undefined);
 
 /** The message of his that settled `r`, by its time; none when he took it back, or it is not among `messages`. */
 const settledIt = (r: ThreadReply, messages: readonly Said[]): Said | undefined => messages.find((m) => m.at === r.acted?.at && !m.delivery?.withdrawn && personsReply(m));
@@ -90,7 +113,7 @@ export const repickHeld = (t: RepickThread, asked: { askId?: string }) => (asked
 /** His picks another one took the place of (`repick`), by message id: the options say which one stands, so no line of his own says an older one. What he sent with one, words or a picture, keeps it (2026-12-27: a picture went with its pick). Pure. */
 export function changedPicks(t: Pick<RepickThread, 'messages'>): ReadonlySet<string> {
   return new Set(t.messages.flatMap(({ repick, at, delivery }) => (repick?.askId && !delivery?.withdrawn
-    ? t.messages.filter((m) => m.at < at && !m.images?.length && personsReply(m) && [answeredAsk(m), m.repick?.askId].includes(repick.askId) && optionOf(m.text, repick.options) === m.text?.trim()).map((m) => m.id) : [])));
+    ? t.messages.filter((m) => m.at < at && !m.images?.length && personsReply(m) && [answeredAsk(m), m.repick?.askId].includes(repick.askId) && pickedAlone(m.text, repick.options)).map((m) => m.id) : [])));
 }
 
 export type PickNow = NonNullable<ReturnType<typeof pickOf>> & { options: string[]; decision?: string };

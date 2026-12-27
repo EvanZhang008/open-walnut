@@ -462,8 +462,10 @@ export function useAckStay(given: OrgThreadsState, key: string, opts?: AckStayOp
     const word = choiceWord(row, how, words);
     // What he sent, drawn where the field was from his send on (stay-sent.ts): his words, or the option he clicked marked.
     // With the decision box greyed alone too (his choice or his typed reply: else the field stood empty and greyed, his
-    // words nowhere on the card). An answer to the ask the card holds keeps its own answer row there.
-    const sent = (!owed || how !== 'answer') && holdsChoice(how) && (words?.trim() || pictures) ? { ...pressSaid(row, how, words), pictures } : null;
+    // words nowhere on the card). Words of his own to the ask the card holds keep their own answer row there; the option he
+    // picked is marked there as on any other question (2026-12-27: it was marked only once the page was drawn anew).
+    const said = pressSaid(row, how, words);
+    const sent = (!owed || how !== 'answer' || said.pick) && holdsChoice(how) && (words?.trim() || pictures) ? { ...said, pictures } : null;
     setPressed((h) => { const next = stayChose(h.m, row, Date.now(), word, owed, words ?? '', drawnNow?.filter(readBy)); return { key: h.key, m: sent ? withSent(next, threadId, sent) : next }; });
     const end = pressOut(threadId);
     // Held in place, the card goes nowhere at his press: a move meanwhile is the node's (heldNoLeave).

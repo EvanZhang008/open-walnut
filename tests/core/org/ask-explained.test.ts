@@ -27,6 +27,7 @@ import { cardView, changedForHimAt } from '../../../src/core/org/thread-view.js'
 import { __resetOwnCardAsks, askAgainBesideOwnCard } from '../../../src/core/org/own-card-asks.js'
 import { applyNeedsCard, upAlready } from '../../../src/core/org/reply-card-decision.js'
 import { keepAskOnThread, withHeldAsk } from '../../../src/core/org/thread-report-ask.js'
+import { prepareThreadCapture } from '../../../src/core/org/thread-capture.js'
 import { replyOnThread } from '../../../src/core/org/thread-reply.js'
 import { _resetThreadsBackendForTesting } from '../../../src/core/org/threads-backend.js'
 import { closeThreadsDb } from '../../../src/core/org/threads-db.js'
@@ -37,6 +38,7 @@ import { refreshPromptInputs } from '../../../src/core/sessions/prompt-inputs.js
 import { setTaskReport } from '../../../src/core/sessions/report-set.js'
 import { applyStatusAnswer } from '../../../src/core/sessions/status-question.js'
 import { addTask, getTask, updateTaskRaw } from '../../../src/core/task-manager.js'
+import { askAnswerText } from '../../../src/core/user-status.js'
 import { storedOfHeld } from '../../../web/src/components/org/thread-card-boxes-model.js'
 import { heldDecisionOf } from '../../../web/src/components/org/thread-decision-words.js'
 
@@ -505,6 +507,48 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
   })
   /** The messages and first posts that say `words`, on every card. */
   const saying = async (words: string) => (await stored()).flatMap((t) => { const its = replies(t).filter((r) => r.text.includes(words)).map((r) => r.text); return its.length || !t.opener?.text.includes(words) ? its : [t.opener.text] })
+  /** What the page sends for his answer on the card `cid`: a card's answer that quotes the question, into the task's session, on that card (OrgInlineAnswer.tsx). It names no decision id. */
+  const onPage = async (cid: string, words: string) => {
+    await later(); const sent = await prepareThreadCapture({ task: await task(), message: askAnswerText({ summary: ASK, kind: 'single' }, { words }), inChat: true, threadId: cid, key: `qm-${cid}-${words.length}`, sid: SID } as Any)
+    await sent!.commit({} as Any); return sent!.hint
+  }
+  const hisLast = (t: Any) => t.messages.at(-1)
+  it.each(ANSWERED.flatMap((name) => ([true, false] as const).map((ends) => [name, ends] as const)))('he picks on the page, and the question is asked anew: the pick is stored as one from any other card, with its question and explanation: %s (his words end a question: %s)', async (name, ends) => {
+    setAnswerBeforeAsk(ends); await updateConfig({ experimental: { ...LIVE_THREADS_FLAGS, threads_answer_before_ask: ends } } as Any); await refreshPromptInputs()
+    await START[name]!(); const [c] = await asking(); const hint = await onPage(c.id, 'Oak'); await derive()
+    const here = async () => (await stored()).find((t) => t.id === c.id), kept = [ASK, FIRST, 'choice', 'Oak'], one = await here()
+    expect([decided(one), hint.endedAsk]).toEqual([[kept], undefined])
+    // An act on the Request that asked, never a message of its own that waits for a reply.
+    expect([hisLast(one).req, !!hisLast(one).reactsTo]).toEqual([undefined, true])
+    expect(await asking()).toEqual([]); await quiet()
+    await later(); await patchThread(id, c.id, { state: 'answered', reply: 'Noted.' } as Any, `task:${id}` as Any); await anew(NEW)
+    const [t, ...more] = await asking(), page = drawn(t)
+    expect([t.id, more, page.says, decided(t)]).toEqual([c.id, [], NEW, [kept]])
+    expect([page.open.filter(Boolean), behind(t)], 'the words he decided on stand with his answer alone').toEqual([['Noted.'], []])
+    await quiet()
+  })
+  it('a choice he picks on the page with words of his under it is that choice', async () => {
+    await START['his own thread']!(); await onPage(T, 'Oak\n\nbut only after the frost'); await derive()
+    expect(decided(await last())).toEqual([[ASK, FIRST, 'choice', 'Oak']])
+  })
+  it.each([true, false])('words of his own on the page stay words: no pick, a message that waits for a reply, and the explanation on the card once (his words end a question: %s)', async (ends) => {
+    setAnswerBeforeAsk(ends); await updateConfig({ experimental: { ...LIVE_THREADS_FLAGS, threads_answer_before_ask: ends } } as Any); await refreshPromptInputs()
+    await START['his own thread']!(); await onPage(T, 'Oak would be too dear, take the pine.'); await derive()
+    expect([hisLast(await last()).answers, hisLast(await last()).req > 1, decided(await last())]).toEqual([undefined, true, []])
+    await quiet(); await asksNothing()
+    expect(await saying(FIRST)).toEqual([FIRST])
+    await quiet()
+  })
+  it('a pick on the page an older version stored, with no mark of its question: the next write files the question with it, once, and nothing is new to read', async () => {
+    const { writeThreadsFor } = await import('../../../src/core/org/threads-store.js')
+    await START['his own thread']!(); const was = await last(); await onPage(T, 'Oak')
+    const { answers: _a, picked: _p, reactsTo: _r, ...m } = hisLast(await last())
+    await writeThreadsFor(id, (f: Any) => ({ file: { ...f, threads: f.threads.map((t: Any) => (t.id === T ? { ...was, state: 'working', messages: [...was.messages, { ...m, req: 2, round: 'B' }] } : t)) }, out: undefined }) as Any, { marksOnly: true })
+    await derive(); await anew(NEW)
+    const [t] = await asking()
+    expect([drawn(t).says, decided(t), behind(t), unreadOf(t)]).toEqual([NEW, [[ASK, FIRST, 'choice', 'Oak']], [], 0])
+    await quiet()
+  })
   it.each(ANSWERED.flatMap((name) => [[name, true], [name, false]] as const))('he writes and names no question, and the next report asks nothing: the explanation is on the card, once: %s (his words end a question: %s)', async (name, ends) => {
     setAnswerBeforeAsk(ends); await START[name]!(); await answers((await asking())[0].id, undefined, 'Neither before the spring.'); await asksNothing()
     expect(await saying(FIRST)).toEqual([FIRST])

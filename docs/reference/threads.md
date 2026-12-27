@@ -1337,7 +1337,9 @@ its words, when a reply opens it more than once), at most 6, each a line of its 
   updates, for he pressed nothing on them. A place an older version made has no `explained`: the first pass fills it in. Words that stand again leave Earlier
   (`standAgain`), and the name of the message that left is given to no other (`namedTo`); words that land after he answered are kept there with the question he
   answered (`keepWithAnswered`). His pick files the question with the explanation he decided on (`fileHeldAsk`), so one asked anew says its own and that one stays with
-  his answer; a place that goes, or is made anew, with words no message says leaves them behind Earlier (`settlePlace`). The words of a question he answered are never the
+  his answer. A pick on the page is stored as one from any other card (`answers`, set by `fileMessage`), though the page sends it in the frame `Answer to "<question>": Oak`: one reader
+  takes the option out of his words (`thread-repick.ts` `pickSaid`), an exact one alone, and one test says he answered the question on a place (`answersPlace`: words of his own that name none are no
+  answer to it). A pick stored before that has its question filed at the card's next write (`keepPicked`). A place that goes, or is made anew, with words no message says leaves them behind Earlier (`settlePlace`). The words of a question he answered are never the
   next one's (`anothersWords`), and what the agent said last, when its report says the very same, is drawn once (`heldOn`).
   A decision on a needs thread is still its task's to hold (`thread-held-decision.ts`), whether its
   report asked it first, never asked it, or asks another decision now: a teammate's same ask folds

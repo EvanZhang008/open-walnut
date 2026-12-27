@@ -20,6 +20,7 @@ import { status5Of, type Status5Thread } from '../../../../src/core/org/thread-s
 import type { ServedStatus5 } from './conversation-status';
 import { answersIn, saidWith } from './decision-answer';
 import { optionAndWords, pressSaid } from './option-words';
+import { waysRead } from '../../../../src/core/org/thread-repick';
 import { saysAnothers } from './request-stored-words';
 import { isLocalWords } from './thread-drawn-now';
 
@@ -37,7 +38,7 @@ function answersOwed(t: OrgThread): string[] {
       && !!h.replies?.some((r) => r.at > m.at && (h === m || r.at < next) && !r.noAnswer && !isTold(r)));
   };
   return [...answersIn(t)].flatMap(([r, said]) => {
-    const labels = new Set(choicesOf(r).map((c) => c.label.trim())), pickAlone = (text: string): boolean => { const { label, words } = optionAndWords(text.trim()); return !words.trim() && labels.has(label.trim()); };
+    const labels = new Set(choicesOf(r).map((c) => c.label.trim())), pickAlone = (text: string): boolean => waysRead(text).some((w) => { const { label, words } = optionAndWords(w.trim()); return !words.trim() && labels.has(label.trim()); });
     return (said as readonly Msg[]).filter((m) => !pickAlone(m.text) && !met(m)).map((m) => m.id);
   });
 }

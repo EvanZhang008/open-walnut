@@ -19,12 +19,12 @@
  */
 import type { DecisionWords } from '../ask-decision.js';
 import { optionNamedBy } from '../ask-options.js';
-import { cardAnswerReadings, cardAnswerWordsOn } from '../user-status.js';
+import { cardAnswerWordsOn } from '../user-status.js';
 import { decisionsAsked, sameDecisionExactly, threadWords } from './ask-alike.js';
 import { certainAskId, holdsDecisionId, holdsDecisionIdCertainly, marksAskId, replyAsksDecision, wordsOnlyAskId } from './ask-id-words.js';
 import { decisionNamedIn, decisionReply, hisOwnMessage } from './thread-answer-facts.js';
 import { choicesOf } from './thread-ask-choices.js';
-import { optionOf, pickOf } from './thread-repick.js';
+import { optionOf, pickOf, pickSaid } from './thread-repick.js';
 import { answeredByHim, decisionSettled, validReplies, type ThreadReply } from './thread-requests.js';
 import type { OrgThread, ThreadMessage } from './threads-model.js';
 import { asksDecision } from './undecided.js';
@@ -51,10 +51,9 @@ export interface AnsweredAsk {
  * them (2026-12-27: "Yes", and under it "but only after the hedge is cut", was told as "Yes. Act on it"). Pure.
  */
 export function hisChoice({ ask, pick, chose }: Pick<AnsweredAsk, 'ask' | 'pick' | 'chose'>): string {
-  const words = cardAnswerWordsOn(chose, [ask]);
-  if (pick === undefined) return words;
+  if (pick === undefined) return cardAnswerWordsOn(chose, [ask]);
   // The frame may quote the question in other words than the record keeps: what stands after it names the choice.
-  const said = [words, ...cardAnswerReadings(chose).map((r) => r.words)].find((w) => optionOf(w, [pick]) !== undefined);
+  const said = pickSaid(chose, [pick])?.words;
   return said && !optionNamedBy(said, [{ value: pick, label: pick }]) ? said.trim() : pick;
 }
 
@@ -87,10 +86,9 @@ function kept(t: OrgThread, r: ThreadReply, asks: readonly ThreadReply[]): Answe
   const { at } = r.acted, said = t.messages.find((m) => m.at === at);
   if (said && !hisOwnMessage(said)) return null;
   const its = words(r);
-  // A press on a card whose asking message keeps no choices of its own (a report's card) is filed as a plain reply with no
-  // pick: the choice his words name, alone or with words of his under it, is his pick (2026-12-27).
-  const named = (text: string | undefined): string | undefined => (its.options?.length && text ? [cardAnswerWordsOn(text, [its.ask ?? '']), ...cardAnswerReadings(text).map((x) => x.words)].map((w) => optionOf(w, its.options!)).find((o) => o !== undefined) : undefined);
-  const pick = r.acted.pick?.label ?? pickOf(r, t.messages)?.label ?? named(said?.text);
+  // A press on a report's card from before 2026-12-27 is filed as a plain reply with no pick, and an asking message may keep its
+  // choices apart (choicesOf): the choice his words name, alone or with words of his under it, is his pick.
+  const pick = r.acted.pick?.label ?? pickOf(r, t.messages)?.label ?? optionOf(said?.text, its.options);
   // His words stand on the card he wrote them on: another card his answer ended too keeps what he wrote under his pick, else has none to tell.
   const chose = said?.text?.trim() || (pick && r.acted.there?.words) || pick;
   if (!chose || !(pick || r.acted.ended) || asksBack(chose, pick)) return null;

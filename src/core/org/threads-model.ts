@@ -63,7 +63,7 @@ import { forNowMark, joinRefusal, waitsOnHisDecision, withoutEarlier } from './t
 import type { AskOption } from '../user-status.js';
 import { AskOptionsError, threadOptionsOf } from './thread-options.js';
 import { tookOf, validOnQuestion, validTook } from './thread-take-back.js';
-import { repickBy, validRepick, type RepickThread } from './thread-repick.js';
+import { optionOf, repickBy, validRepick, type RepickThread } from './thread-repick.js';
 import { homeOf } from './thread-home.js';
 import { asStored, changedFields } from './thread-kept-fields.js';
 import { mergeMarks, validTaken, type BranchBefore, type TakenFrom } from './thread-undoable.js';
@@ -1133,7 +1133,7 @@ export function fileMessage(file: ThreadsFile, input: FileMessageInput): FileMes
   // (2026-12-26: his words there marked every answer of the card read in the old marks, and the agent's word could read none of them after).
   const chatOnDecision = !chose && !notHis && choiceReadsNow() && input.via === 'chat' && !inBox && !!named && named === target && isOpen(named) && named.state === 'needs' && readsNothingNow(text);
   if (chatOnDecision) message.readsNothing = true;
-  if (answerBeforeAskNow() && !toOldLetter && named && isOpen(named) && asksThere(named) && picksChoice(named, text)) message.picked = true;
+  if (answerBeforeAskNow() && !toOldLetter && named && isOpen(named) && (asksThere(named) || (taskAsks && !inBox)) && picksChoice(named, text)) message.picked = true;
   // A Follow up filed after the fact, or stated not live, may answer an older card than this thread now (ThreadMessage.notLive).
   if (input.via === 'follow-up' && (input.notLive || input.filedLate)) message.notLive = true;
   if (target && (isOpen(target) || reopened)) {
@@ -1188,6 +1188,9 @@ export function fileMessage(file: ThreadsFile, input: FileMessageInput): FileMes
       // His bare thanks stands with the question and answers it not: with threads_answer_before_ask on it ends all the same, as any reply ends it.
       message.onQuestion = questionOn(target, !images.length && readsAsThanks(text) && !picksChoice(target, text));
     }
+    // His pick on the task's own question names that question, as a pick made on any other card does (thread-reply.ts): the one
+    // record of it, so the question is filed with it (thread-requests-write.ts fileHeldAsk; 2026-12-27: it was kept nowhere).
+    if (taskAsks && !notHis && !inBox && !message.answers && optionOf(text, target.reportAsk!.options ?? []) !== undefined) message.answers = { ask_id: target.reportAsk!.id };
     const rest = keepsDecision && target.options ? { ...unasked, options: target.options } : unasked;
     // A message that reads nothing there writes no receipt on what came before it (readsNothingNow); a
     // Follow up typed on this card does, its mark kept for the node's other threads (reads-nothing.ts).

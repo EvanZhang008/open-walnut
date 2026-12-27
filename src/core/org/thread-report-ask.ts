@@ -59,6 +59,7 @@ import { oneCardNow } from './one-card.js';
 import { replyTagNow, replyTagOn } from './reply-card-switch.js';
 import { rethrowFrozenWrite } from './frozen-read.js';
 import { askHeldThroughBox, askedSince } from './held-through-box.js';
+import { answersPlace } from './thread-repick.js';
 import { askIdByWords, holdsDecisionId, holdsDecisionIdCertainly, shownAskId, withAskId, type AskIdHow } from './ask-id-words.js';
 import { askTakenOf, saysWhatItAsks, stampedAsCardHolds, stillTaken, takenAskedBack, takenFull, takenOff, withoutOwnAsk, type AskTaken } from './ask-taken-report.js';
 
@@ -219,7 +220,7 @@ export function askThreadFor(threads: readonly OrgThread[], named?: string, sinc
  * had answered already: a pick from new choices was no pick, and his own words took nothing's place (2026-12-26).
  */
 const answeredPlace = (t: OrgThread, ask: TaskAsk): boolean => t.reportAsk?.id === ask.id && !!ask.reported
-  && t.messages.some((m) => m.answers?.ask_id === ask.id && !m.answers.stale && !m.delivery?.withdrawn && personsReply(m) && m.at > t.reportAsk!.at && m.at < ask.reported!);
+  && t.messages.some((m) => answersPlace(m, t.reportAsk!) && personsReply(m) && m.at > t.reportAsk!.at && m.at < ask.reported!);
 
 /**
  * The file with `ask` placed on its thread: once per decision (a thread that already holds it keeps
