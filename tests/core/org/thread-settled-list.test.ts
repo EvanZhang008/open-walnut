@@ -257,6 +257,38 @@ describe.each([['the JSON files', false], ['the Threads database', true]] as con
     expect(await now(), 'that one write taken back alone').toEqual(was)
   })
 
+  const TOLD = (n: number): Raw => ({ kind: 'update', told: true, acted: { at: at(n), how: 'told' } })
+  it('words stored as only telling how the work goes are put back alone, unread and no longer told; a later write leaves them so; and it goes back', async () => {
+    await lay([thread(A, [reply(2, 'Two beds are dug.', TOLD(2)), reply(3, 'The frost took nine of the ten plums.', TOLD(3)), reply(4, 'The hedge is next.', TOLD(4))])])
+    const was = await now(), before = await says()
+    const { plan, wrote } = await step([{ thread: A, reply: id(3), unread: true }])
+    expect([plan.settled!.refused, wrote.settled!.unread.map((x) => x.reply), wrote.after.unread, wrote.not_adding_up.count]).toEqual([[], [id(3)], wrote.before.unread + 1, 0])
+    // The question it stands under had no words but these: it is answered now.
+    expect([wrote.before.unanswered, wrote.after.unanswered]).toEqual([1, 0])
+    expect(await says()).toEqual({ ...before, thread: 'read', [id(3)]: 'read' })
+    const t = (await now())[0]!
+    expect([said(t)[1]!.told, said(t)[1]!.acted, said(t)[1]!.unread.by, said(t)[1]!.text]).toEqual([undefined, undefined, 'agent', 'The frost took nine of the ten plums.'])
+    expect([0, 2].map((i) => said(t)[i])).toEqual([0, 2].map((i) => said(was[0]!)[i]))
+    const plans = await takeOneShapeBack('all', { step: 'settled', written: wrote.at, dryRun: true })
+    await takeOneShapeBack('all', { step: 'settled', written: wrote.at, dryRunAt: plans.at })
+    expect(await now(), 'to the letter').toEqual(was)
+    await step([{ thread: A, reply: id(3), unread: true }])
+    await fileThreadMessage('bed-a', { text: 'Are the plums next?', via: 'chat', at: new Date().toISOString(), threadId: A })
+    await patchThread('bed-a', A, { state: 'answered', reply: 'The plums are next.' } as never, 'task:bed-a')
+    expect(await says()).toMatchObject({ [id(2)]: before[id(2)], [id(3)]: 'read', [id(4)]: before[id(4)] })
+  })
+
+  it('told words on a closed card: refused unless the item says closed, then the card opens to ask him; beside his Acknowledge nothing else comes back', async () => {
+    const end = { closed: { at: new Date().toISOString(), by: 'human', how: 'acked' }, updatedAt: new Date().toISOString() }
+    await lay([thread(A, [reply(3, 'The frost took nine plums.', TOLD(3)), reply(5, 'All six are tied.', OLD(5, 'ack'))], end),
+      thread(B, [reply(6, 'The frost took a fig.', TOLD(6)), reply(7, 'The net is up.', OLD(7, 'ack'))], { state: 'pending', ackedAt: at(15) })])
+    expect((await dry([{ thread: A, reply: id(3), unread: true }])).settled!.refused.map((x) => x.why)).toEqual(['closed'])
+    const { plan } = await step([{ thread: A, reply: id(3), unread: true, closed: true }, { thread: B, reply: id(6), unread: true }])
+    expect(plan.settled!.refused).toEqual([])
+    expect([await says(A), await says(B)]).toMatchObject([{ [id(3)]: 'read', [id(5)]: 'acknowledged' }, { [id(6)]: 'read', [id(7)]: 'acknowledged' }])
+    expect((await now()).map((t) => t.closed)).toEqual([undefined, undefined])
+  })
+
   it('put back, no later write marks it handled again, and a card he acknowledged since asks him again', async () => {
     const held = (n: number, text: string): Raw => reply(n, text, { acted: { at: at(8), how: 'done', in: at(5) } })
     await lay([thread(A, [held(2, 'Four are tied.'), held(3, 'The wire may snap in frost.'), held(4, 'The hedge is cut.'), reply(5, 'All six are tied and the hedge is cut.', OLD(5, 'ack'))], { state: 'pending', ackedAt: at(15) })])

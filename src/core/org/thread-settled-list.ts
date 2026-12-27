@@ -5,7 +5,8 @@
  * written with `covers` leaves the ones before it (thread-covered.ts, which takes all up to a time and so fits no list).
  * One with `unread` goes the other way: his to read again, for an old rule marked it read and he pressed nothing
  * (`acted.how` reply, or legacy), or this step marked it handled and it says what the newer one does not (`acted.how` done,
- * with `in`; a reply written with `covers` leaves the very same mark, so both are taken: the list is read by a person). It is marked as a reply marked unread by name is (thread-ack-undo.ts undoPress), so every
+ * with `in`; a reply written with `covers` leaves the very same mark, so both are taken: the list is read by a person), or its
+ * words were stored as only telling how the work goes (`acted.how` told) and hold news. It is marked as a reply marked unread by name is (thread-ack-undo.ts undoPress), so every
  * record that says he read these words goes with the act, and no later write makes the act anew.
  * Every word stays. Two of the same words may be made one, by the rule of older threads (thread-one-shape-once.ts). Pure.
  *
@@ -15,9 +16,9 @@
  *
  * Refused, and named with why: one not on the thread, one that is a decision, one he need not read already or has put
  * aside, a closed thread not said to be (an open one said to be closed: `not_closed`), and an `in` that is not there, not newer or nothing he still has before him (this list's own included);
- * for `unread`, one with an act of his own (`his_press`) or any other mark the node or the store put there (`other_mark`: done with no `in`, told), one that is unread
+ * for `unread`, one with an act of his own (`his_press`) or any other mark the node or the store put there (`other_mark`: done with no `in`), one that is unread
  * already, one that would then not read as his to read, one that would make any other message of the thread read otherwise
- * (`also_unread`, each by id: the mark ends his Acknowledge of the whole card), and one that would change what else he is asked;
+ * (`also_unread`, each by id: the mark ends his Acknowledge of the whole card), and one that would change what else he is asked (but words that only told are, as news, the answer to what he asked there);
  * and one whose words, or those of its `in`, are not the ones that were read: a reply may grow in place and keep its id.
  */
 import { createHash } from 'node:crypto';
@@ -35,7 +36,7 @@ import { saidOnce, type ReadBy } from './thread-one-shape-once.js';
 export interface SettleItem { thread: string; reply: string; in?: string; same?: string; unread?: true; /** Its thread is closed. */ closed?: true; /** What the words of the reply and of `in` were at the dry run (wordsAt). */ words?: Record<string, string> }
 export const REFUSED = ['not_found', 'closed', 'not_closed', 'a_decision', 'words_changed', 'not_unread', 'put_aside', 'in_not_found', 'in_not_newer', 'in_not_before_him', 'stays_two', 'his_press', 'other_mark', 'unread_already', 'would_not_read', 'also_unread', 'would_change_more'] as const;
 export interface Settled {
-  made: Raw; marked: string[]; /** His to read again. */ unread: string[]; joined: readonly Joined[]; twice: number;
+  made: Raw; marked: string[]; /** His to read again. */ unread: string[]; /** Messages of his that have their answer in one of those (words that only told were none). */ answered: number; joined: readonly Joined[]; twice: number;
   /** `stays_two`: it is handled as the others are, only not made one. */
   refused: Array<{ reply: string; why: (typeof REFUSED)[number]; /** The other messages that would read otherwise with it. */ also_unread?: string[] }>;
 }
@@ -60,12 +61,14 @@ export function wordsAt(kept: Raw, x: SettleItem): SettleItem {
   for (const n of [reply, x.in]) { const r = n === undefined ? undefined : all.get(n); if (r) words[n!] = markOf(r); }
   return { ...x, reply, words };
 }
+/** Acts he never made: an older mark read as one, and the mark of words stored as only telling how the work goes. */
+const READ_BY_A_RULE: ReadonlySet<string> = new Set(['reply', 'legacy', 'told']);
 /** Handled by the node's word for a newer reply says it: by this step, or by a write with `covers`. */
 const heldByNewer = (r: Said): boolean => r.acted?.how === 'done' && !!r.acted.in;
 const newer = (a: Said, b: Said): boolean => (a.at === b.at ? a.filedAt > b.filedAt : a.at > b.at);
 
 export function settleList(kept: Raw, items: readonly SettleItem[], read: ReadBy, now: number, named: ReadonlySet<string>): Settled {
-  const out: Settled = { made: kept, marked: [], unread: [], joined: [], twice: 0, refused: [] };
+  const out: Settled = { made: kept, marked: [], unread: [], answered: 0, joined: [], twice: 0, refused: [] };
   const byId = byName(kept), listed = new Set(items.map((x) => x.reply)), closed = isRaw(kept.closed);
   // What the page says of each is what decides: a mark no reader takes as one to read is none of his.
   const t = read(kept), says = t ? status5Of(t as unknown as Status5Thread, now).messages : {};
@@ -76,7 +79,7 @@ export function settleList(kept: Raw, items: readonly SettleItem[], read: ReadBy
     if (closed !== !!said) return closed ? 'closed' : 'not_closed';
     if (r.kind === 'ask') return 'a_decision';
     if (words && [reply, by].some((id) => id !== undefined && byId.has(id) && words[id] !== markOf(byId.get(id)!))) return 'words_changed';
-    if (unread) return !r.acted ? 'unread_already' : r.acted.how === 'reply' || r.acted.how === 'legacy' || heldByNewer(r) ? null : hisOwnAct(r.acted.how) ? 'his_press' : 'other_mark';
+    if (unread) return !r.acted ? 'unread_already' : READ_BY_A_RULE.has(r.acted.how) || heldByNewer(r) ? null : hisOwnAct(r.acted.how) ? 'his_press' : 'other_mark';
     if (of(reply) !== 'read') return of(reply) === 'wait' ? 'put_aside' : 'not_unread';
     if (by === undefined) return null;
     const holds = byId.get(by);
@@ -98,12 +101,14 @@ export function settleList(kept: Raw, items: readonly SettleItem[], read: ReadBy
     out.marked.push(x.reply);
     return { ...(r as Raw), acted: { at, how: 'done', ...(x.in ? { in: byId.get(x.in)!.at } : {}) } };
   }) } : h));
+  // Words that only told answered nothing of his; as news they are the answer to what he asked there, which then waits no more.
+  const answersNow = new Set(again.filter((x) => byId.get(x)?.acted?.how === 'told'));
   for (const reply of again) {
     const made = unreadAgain(out.made, reply, read, now), was = countThread(out.made, read(out.made), now), after = countThread(made, read(made), now);
     const others = alsoMoved(read(out.made) as OrgThread, read(made) as OrgThread, reply, now);
     if (others.length) { out.refused.push({ reply, why: 'also_unread', also_unread: others }); continue; }
-    const no = status5Of(read(made) as unknown as Status5Thread, now).messages[reply] !== 'read' ? 'would_not_read' : after.unread !== was.unread + 1 || after.decisions !== was.decisions || after.unanswered !== was.unanswered ? 'would_change_more' : null;
-    if (no) out.refused.push({ reply, why: no }); else { out.made = made; out.unread.push(reply); }
+    const no = status5Of(read(made) as unknown as Status5Thread, now).messages[reply] !== 'read' ? 'would_not_read' : after.unread !== was.unread + 1 || after.decisions !== was.decisions || (answersNow.has(reply) ? after.unanswered > was.unanswered : after.unanswered !== was.unanswered) ? 'would_change_more' : null;
+    if (no) out.refused.push({ reply, why: no }); else { out.made = made; out.unread.push(reply); out.answered += was.unanswered - after.unanswered; }
   }
   return out;
 }
