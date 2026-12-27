@@ -98,9 +98,12 @@ async function openTaskSession(page: Page, taskId: string, sessionId: string, se
   return panel
 }
 
+/** Below this row width the engine's mark leaves it (web/src/components/sessions/useTitleRowTight.ts, whose `@/` imports a spec cannot load). */
+const TITLE_ROW_SLIM_PX = 250
+
 /** What the title row holds besides the title area, by kind; anything unknown is named. */
 async function titleRowParts(panel: Locator): Promise<string[]> {
-  return panel.locator('.session-panel-header-top').evaluate((row) => {
+  return panel.locator('.session-panel-header-top').evaluate((row, slimPx) => {
     const kinds: string[] = []
     const kindOf = (c: HTMLElement): string => {
       if (c.matches('[data-testid="session-header-labels"]')) return 'tags'
@@ -124,15 +127,26 @@ async function titleRowParts(panel: Locator): Promise<string[]> {
       }
       kinds.push(`UNKNOWN:${el.className || el.tagName}`)
     }
-    // The title area holds the unread dot, the phase circle and the title, nothing else.
+    // The title area holds the unread dot, the phase circle, the engine's mark and the title, nothing else.
     const area = row.querySelector(':scope > .session-panel-title-area')
+    // The mark (Claude Code, Codex, ...; 2026-12-27) stands once, right before the title, with the
+    // engine's name; a row too narrow for it (TITLE_ROW_SLIM_PX, useTitleRowTight.ts) has none.
+    const marks = Array.from(area?.querySelectorAll('.session-panel-engine-mark') ?? [])
+    const wanted = row.getBoundingClientRect().width >= slimPx ? 1 : 0
+    if (marks.length !== wanted) kinds.push(`ENGINE-MARKS:${marks.length} of ${wanted}`)
     for (const c of Array.from(area?.children ?? []) as HTMLElement[]) {
+      if (c.classList.contains('session-panel-engine-mark')) {
+        const next = c.nextElementSibling
+        const beforeTitle = !!next && (next.classList.contains('session-panel-title') || next.classList.contains('session-panel-title-input'))
+        if (!beforeTitle || !c.getAttribute('aria-label') || !c.dataset.engine) kinds.push('ENGINE-MARK-misplaced-or-unnamed')
+        continue
+      }
       const ok = c.classList.contains('session-panel-title') || c.classList.contains('session-panel-title-input')
         || c.classList.contains('task-unread-dot') || c.classList.contains('task-quick-actions')
       if (!ok) kinds.push(`UNKNOWN-in-title-area:${c.className || c.tagName}`)
     }
     return kinds
-  })
+  }, TITLE_ROW_SLIM_PX)
 }
 
 const MATRIX = /matrix r5/i
@@ -361,6 +375,8 @@ test('a narrow row puts the labels on a line under the title, each in full', asy
   // Narrow the panel itself (the column) below the row's fold width.
   await panel.evaluate((el) => { (el as HTMLElement).style.width = '400px'; (el as HTMLElement).style.flex = 'none' })
   await expect(row).toHaveAttribute('data-header-fit', 'tight')
+  const mark = row.locator('.session-panel-title-area > .session-panel-engine-mark')
+  await expect(mark, 'four columns on a wide screen still say the engine').toBeVisible()
   const title = (await panel.locator('.session-panel-title-area').boundingBox())!
   for (const pill of [trigger, row.locator('[data-testid="leader-pill"]')]) {
     // The word, not a letter, on the line under the title.
@@ -376,8 +392,12 @@ test('a narrow row puts the labels on a line under the title, each in full', asy
   await expectTitleRoom(panel, 0.8)
   await fs.mkdir(SHOT_DIR, { recursive: true })
   await panel.locator('.session-panel-header').screenshot({ path: `${SHOT_DIR}/${browserName}-narrow.png`, animations: 'disabled' })
-  // Wide again: the words come back.
+  // Slimmer still, the engine's mark gives its room to the title.
+  await panel.evaluate((el) => { (el as HTMLElement).style.width = '240px' })
+  await expect(mark).toHaveCount(0)
+  // Wide again: the words and the mark come back.
   await panel.evaluate((el) => { (el as HTMLElement).style.width = '700px' })
+  await expect(mark).toBeVisible()
   await expect(row).not.toHaveAttribute('data-header-fit', 'tight')
   await expect(trigger.locator('.task-pill-long')).toBeVisible()
 })
@@ -395,7 +415,7 @@ test('the Ask Walnut slot header shows no run status and no unknown part', async
     const p = panels.nth(i)
     if (await p.locator('.session-panel-header-top').count() === 0) continue
     const parts = await titleRowParts(p)
-    expect(parts.filter((k) => k.startsWith('UNKNOWN'))).toEqual([])
+    expect(parts.filter((k) => k.startsWith('UNKNOWN') || k.startsWith('ENGINE'))).toEqual([])
     await expect(p.locator('.session-panel-header-top .task-tag-pills')).toHaveCount(0)
     await expectNoStatus(p)
   }
