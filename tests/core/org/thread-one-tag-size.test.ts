@@ -32,7 +32,8 @@ const keepers = () => keeperPrompts().filter((k) => k.keeps)
  * 2026-12-11 (the user: "do not put what is not needed into the context"): cut to what a session needs on
  * every turn; each sentence that left is said where the session meets it.
  */
-const CAPS: Record<string, number> = { task: 2_970, 'task, Threads only': 3_300, org: 2_875, 'org, Brief off': 2_858 }
+// 2026-12-27: + 25 for the one sentence that says his chat words answer a decision (76 bytes, 52 taken out beside it): only the session can tell an answer from a question back.
+const CAPS: Record<string, number> = { task: 2_995, 'task, Threads only': 3_325, org: 2_900, 'org, Brief off': 2_883 }
 /** The two gated sentences: what a reply is to an earlier request, and what his newest message asks. */
 const SAID_MAX = 221
 // 2026-12-25: + 161 for request=, title= and about= in place of asks= (the user wants each Request titled by the agent, and titled again as it changes).

@@ -41,6 +41,7 @@ const LISTED: Readonly<Record<string, readonly [number, Asks]>> = {
   'src/core/org/ask-taken-report.ts': [1, 'task'],
   'src/core/org/card-answer-thread.ts': [1, 'own'],
   'src/core/org/card-decision.ts': [1, 'move'],
+  'src/core/org/asked-answer.ts': [2, 'own'],
   'src/core/org/card-line-below.ts': [3, 'line'],
   'src/core/org/card-pointer.ts': [3, 'own'],
   'src/core/org/choice-reads.ts': [2, 'own'],

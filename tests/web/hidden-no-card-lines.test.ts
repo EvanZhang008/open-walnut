@@ -213,7 +213,6 @@ describe('a reply\'s pieces while its end line streams in (chat-cards-held.ts, s
     ['no id at all', tag('thread="none" state="done"')],
     ['a merge of the thread into itself', tag(`thread="${BEDS}" merge="${BEDS}"`)],
     ['a seen that is not yes', tag(`thread="${BEDS}" seen="no" state="done"`)],
-    ['words with a state that is not done', tag(`thread="${BEDS}" words="close it" state="answered"`)],
     ['an ask with a state that is not needs', tag(`thread="${BEDS}" ask="Oak or pine?" state="answered"`)],
   ]
   it.each(REFUSED)('%s: plain words at every character and once saved, never a card', (_name, line) => {

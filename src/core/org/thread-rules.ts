@@ -54,7 +54,7 @@ export const AGENT_OPENS_TAG_RULE = AGENT_OPENS_MARK + ' a note gives each its n
   + 'A new matter: thread_create {from: "chat", title, tldr, description} (tldr, one line: where it stands; latest= rewrites it), which answers its id, takes this turn\'s messages, lists your other open threads; '
   + 'more of an open thread: your lines for it, which take them when they write one thread; neither: chat. '
   + 'A thread is like a task: title, tldr, description. '
-  + DESCRIPTION_RULE + 'Never a thread per message, nor his words on a thread waiting on his decision';
+  + DESCRIPTION_RULE + 'Never a thread per message';
 
 /**
  * The whole Threads rules of a node (2026-11-30,
@@ -98,6 +98,8 @@ const CARD_REST = CARD_ID + CARD_SEEN
   // alone let the trial's session buy at a price he had not agreed to (10 of 10), so changed terms go back to him.
   + 'It replaces the last one. Ask again what he picked only when its terms changed: else his answer looks lost. '
   + 'When he asks to close one or calls it done (it closes): state="done" words="<his words, exactly>". '
+  // 2026-12-27: he answered in the chat and the card asked on for ever. Only the session can tell an answer from a question back (asked-answer.ts).
+  + 'When he answers its decision in chat: words= too, else it keeps asking him. '
   // 2026-12-24: he asked why a thread was "answered" when he had acknowledged nothing: the node had read its own state back
   // to him as the thread's status. thread_get's status5 is that status in the words his page shows (thread-status5.ts STATUS5_WORDS).
   + 'Never tell him what you did to a thread; its status only in his page\'s words: they count what he read. '

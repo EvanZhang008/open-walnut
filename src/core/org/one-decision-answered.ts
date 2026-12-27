@@ -56,6 +56,7 @@ import type { FileMessageInput, FileMessageResult, OrgThread, ThreadMessage, Thr
 import { isDecisionId } from '../ask-decision.js';
 import { askIdByWords } from './ask-id-words.js';
 import { pickedIn, withReplies } from './thread-picked.js';
+import { eachMessageRead } from './reads-nothing.js';
 import { askStands, type ThreadReply } from './thread-requests.js';
 
 /** A card whose needs belongs to a letter or a Board choice: answered by that item's own door. */
@@ -101,6 +102,8 @@ export function answersStanding(standing: StandingAsk | null | undefined, m: Pic
   // His words to a letter answer that letter, never the question beside it.
   if (!standing || m.via === 'letter' || Date.parse(m.at) < Date.parse(standing.at)) return undefined;
   if (standing.onCard && m.answers?.ask_id !== standing.id) return undefined;
+  // His chat words end no question of a card by being written after it was asked (asked-answer.ts): only by its id.
+  if (eachMessageRead() && (m.via === 'chat' || m.via === 'import') && m.answers?.ask_id !== standing.id) return undefined;
   return decisionKey('report', standing.id);
 }
 

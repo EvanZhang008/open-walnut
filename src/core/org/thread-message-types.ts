@@ -143,6 +143,12 @@ export interface ThreadMessage extends ReplyCardMessageFields, RequestFields {
    */
   picked?: true;
   /**
+   * His words from the chat, on a card whose decision waited on him, that the agent has not said answer it: his message
+   * there, which ends no question (asked-answer.ts, the one that sets it and takes it off). Added 2026-12-27: a message
+   * filed before has none and reads as it did; an older release ignores it.
+   */
+  beside?: true;
+  /**
    * The decision these words ended when they were filed, its choices leaving the thread with them: what his
    * take-back of them, before anything read them, puts back (thread-take-back.ts). Additive: an older release keeps it unread.
    */

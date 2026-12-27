@@ -88,4 +88,7 @@ export const INSTRUCTION_CHANGES: readonly InstructionChange[] = [
   { on: '2026-12-26', wording: ['86af5c4aa3ad', 'ac1a79e84d01'] },
   // thread-rules.ts: each block of a card in one message is filed by its own line.
   { on: '2026-12-26', meaning: 'd0f5d315e1e5', why: 'answers to two of his questions were joined into one, under neither' },
+  // thread-rules.ts: his chat words answer a decision when the session says so (org/asked-answer.ts), so they may go on its card.
+  { on: '2026-12-27', meaning: '9bdda04fa4b6', why: 'he answered in the chat and the card asked on for ever' },
+  { on: '2026-12-27', meaning: '45420ed87b87', why: 'his words on a waiting decision end nothing by themselves now, so they may go on its card' },
 ];

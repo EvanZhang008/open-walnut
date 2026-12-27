@@ -34,7 +34,8 @@ import { decisionPick } from './choice-reads.js';
 import { heldAskSeen } from './held-marks.js';
 import { choicesAsked, withChoices } from './thread-ask-choices.js';
 import { pickedIn, settledBy } from './thread-picked.js';
-import { personsReply } from './thread-answer-facts.js';
+import { mayAnswer, personsReply } from './thread-answer-facts.js';
+import { judged } from './asked-answer.js';
 import { sameQuestion } from './thread-said-twice.js';
 import { repeatsDecision } from './thread-card-boxes.js';
 import { reworded, isOpenerCopy, type ItemStamps } from './thread-message-fields.js';
@@ -158,6 +159,11 @@ export function withRequests(cur: ThreadsFile, next: ThreadsFile, o: WithRequest
   const reshaped = new Map<Edit, string[]>();
   const curById = new Map(cur.threads.map((t) => [t.id, t]));
 
+  // His words a merge or a split brought onto a card that asks him, before anything below reads them (asked-answer.ts).
+  if (!o.move?.back) for (const e of live) {
+    const was = curThreads.get(e.t.id);
+    if (was) e.msgs.forEach((m, i) => { const from = curThreadOf.get(m.id); if (from !== undefined && from !== e.t.id) { const now = judged(was, m, next.threads); if (now !== m) e.replaceMessage(i, now); } });
+  }
   for (const e of live) {
     // A malformed field (a hand edit, a bad sync) is taken off, never thrown on.
     e.msgs.forEach((m, i) => { const n = normalizeRequestFields(m); if (n !== m) e.replaceMessage(i, n); });
@@ -243,7 +249,7 @@ export function withRequests(cur: ThreadsFile, next: ThreadsFile, o: WithRequest
     for (const e of live) if (acting(e)) readWithDecision(e, curThreads.get(e.t.id), cur);
     for (const e of live) if (acting(e)) keepChoices(e, e.t);
   }
-  if (!o.move?.back) for (const e of live) if (reshaped.has(e)) keepMoved(e, curThreads, curThreadOf, o.at, live, !!o.move?.sameDecision);
+  if (!o.move?.back) for (const e of live) if (reshaped.has(e)) keepMoved(e, curThreads, curThreadOf, o.at, live);
   // Last, on every write: a question he has decided, wherever it was asked, waits nowhere.
   endDecided(live, curThreads, o.at, { points: o.points, standIn: o.standIn, twins: o.twins });
   for (const e of live) keepWords(e, curThreads, curThreadOf);
@@ -367,7 +373,7 @@ function waited(r: ThreadReply, e: Edit, before: ReadonlyMap<string, OrgThread>,
  */
 function decideInWords(e: Edit, before: OrgThread): void {
   const had = new Set(before.messages.map((m) => m.id));
-  const said = e.msgs.filter((m) => !had.has(m.id) && !m.inBox && !m.re && !m.answer && !m.reactsTo && !!m.text?.trim());
+  const said = e.msgs.filter((m) => !had.has(m.id) && mayAnswer(m) && !m.inBox && !m.re && !m.answer && !m.reactsTo && !!m.text?.trim());
   if (!said.length) return;
   const open = e.keys().flatMap((key) => {
     const r = standingAsk(e.head(key)?.replies() ?? [], before);
@@ -453,7 +459,7 @@ function decisionEnded(e: Edit, before: OrgThread): ThreadReply['acted'] | null 
 /** The words of his this write put on the thread since (`since`) the decision `before` waited on was asked. */
 function answerOf(e: Edit, before: OrgThread, since = before.needsAt, id = before.state === 'needs' ? before.askId : undefined): Msg | undefined {
   const known = new Set(before.messages.map((m) => m.id));
-  return e.msgs.find((x) => !known.has(x.id) && !x.inBox && !x.re && !(since && since > x.at) && !(id && namesAnother(x, id)));
+  return e.msgs.find((x) => !known.has(x.id) && mayAnswer(x) && !x.inBox && !x.re && !(since && since > x.at) && !(id && namesAnother(x, id)));
 }
 
 /** Whether this write put an answer on a message of the thread that `before` did not hold. Pure. */
@@ -566,9 +572,9 @@ function numberRequests(live: Edit[], marks: NumberMarks, curThreads: ReadonlyMa
       if (m.req !== undefined || m.reactsTo) { pending = null; return; }
       // His words that name a choice of an open decision are his choice, whichever door filed them,
       // before any reading as a plain reaction: a click on "Yes", "OK" or "Done" is a choice.
-      const own = m.answers?.ask_id ? null : boxAsk(e, m);
+      const own = m.answers?.ask_id || !mayAnswer(m) ? null : boxAsk(e, m);
       if (own) { reactions.push({ e, id: m.id, how: 'choice', ask: own, again: true }); pending = null; return; }
-      const named = m.answers?.ask_id ? null : askNamedBy(m, asks ??= openAsks(e, curThreads.get(e.t.id)));
+      const named = m.answers?.ask_id || !mayAnswer(m) ? null : askNamedBy(m, asks ??= openAsks(e, curThreads.get(e.t.id)));
       if (named) { reactions.push({ e, id: m.id, how: 'choice', ask: named.reply ? { ...named.reply, ...(named.askId ? { askId: named.askId } : {}) } : { ...(named.askId ? { askId: named.askId } : {}) } }); pending = null; return; }
       const how = reactionOf(m, earlierSpoke);
       if (how) { reactions.push({ e, id: m.id, how }); pending = null; return; }
@@ -693,16 +699,18 @@ function fileHeldAsk(e: Edit, held: NonNullable<OrgThread['reportAsk']>, m: Msg,
 /**
  * The question a send of his, new in this write, says it answers (OnQuestion.named; `answers`) is kept with that answer: one the
  * card only showed as its task's, or shows no more, is filed as the message it was, and his words settle that one alone,
- * with the option he pressed or in words of his own. The option alone settles it as the act it is (placeReactions).
+ * with the option he pressed or in words of his own. The option alone settles it as the act it is (placeReactions). A message
+ * that stood here already and is named as his answer now (answer-said.ts) is new as an answer: it settles it here.
  */
 function keepAnswered(e: Edit, before: OrgThread | undefined, at: string): void {
-  const known = new Set((before?.messages ?? []).map((m) => m.id)), places = before?.reportAsk ? [before.reportAsk, ...(before.reportAsk.was ?? [])] : [];
+  const was = new Map((before?.messages ?? []).map((m) => [m.id, m] as const)), places = before?.reportAsk ? [before.reportAsk, ...(before.reportAsk.was ?? [])] : [];
   for (const m of e.msgs) {
-    const id = known.has(m.id) || !(m.onQuestion?.named || (m.answers && !m.answers.stale)) ? undefined : answeredAsk(m);
+    const stood = was.get(m.id), now = !!m.answers && !m.answers.stale, names = stood ? now && stood.answers?.ask_id !== m.answers!.ask_id : now || m.onQuestion?.named;
+    const id = names ? answeredAsk(m) : undefined;
     if (!id) continue;
     const held = places.find((p) => p.id === id && !!p.ask);
     if (held) fileHeldAsk(e, held, m, at);
-    const its = m.answers || !personsReply(m) ? undefined : newestAsk(e, id);
+    const its = (m.answers && !stood) || !personsReply(m) ? undefined : newestAsk(e, id);
     if (its) actOnAskReply(e, its.key, its.r.name, m, m.onQuestion?.pick !== undefined);
   }
 }

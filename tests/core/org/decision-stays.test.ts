@@ -15,12 +15,16 @@ import { WALNUT_HOME } from '../../../src/constants.js'
 import { updateConfig } from '../../../src/core/config-manager.js'
 import { setAnswerBeforeAsk } from '../../../src/core/org/answer-before-ask-switch.js'
 import { ENDED_ASK_WORDS, prepareThreadCapture, threadHintText } from '../../../src/core/org/thread-capture.js'
+import { answerSaid } from '../../../src/core/org/answer-said.js'
+import { waitingOnCard } from '../../../src/core/org/asked-answer.js'
+import { settleLetterThread } from '../../../src/core/org/letter-thread-model.js'
+import { placeTurn } from '../../../src/core/org/thread-chat-first.js'
 import { requestsOf, validReplies } from '../../../src/core/org/thread-requests.js'
 import { status5Of } from '../../../src/core/org/thread-status5.js'
 import { asksDecision } from '../../../src/core/org/undecided.js'
 import { closeThreadsDb } from '../../../src/core/org/threads-db.js'
 import { _resetThreadsBackendForTesting } from '../../../src/core/org/threads-backend.js'
-import { fileThreadMessage, mergeThread, noteWordsTakenBack, openNodeThread, patchThread, readThreads, splitThread, writeOwnThreads } from '../../../src/core/org/threads-store.js'
+import { fileThreadMessage, mergeThread, noteWordsTakenBack, openNodeThread, patchThread, readThreads, splitThread, writeOwnThreads, writeThreadsFor } from '../../../src/core/org/threads-store.js'
 import { refreshPromptInputs } from '../../../src/core/sessions/prompt-inputs.js'
 import { LIVE_THREADS_FLAGS } from '../../helpers/live-threads-flags.js'
 
@@ -264,18 +268,168 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
     expect((await both()).map((w) => w.decide)).toEqual([0, 0])
   })
 
-  it.each([['as asked', false], ['left open by a plain reply', true]] as const)('chat words of his that opened a card, merged into the one that asks, answer it as words filed there do: %s', async (_how, left) => {
-    await ask(); if (left) await node({ state: 'answered', done: true, reply: 'The soil came today.' })
-    const chat = (text: string) => fileThreadMessage(N, { text, at: new Date().toISOString(), via: 'chat', sid: SID } as never)
-    const fresh = (await chat('Oak, it lasts longer')).thread.id
-    await mergeThread(N, fresh, ID, BY, { sameDecision: true } as never)
-    expect(await waits()).toMatchObject({ decide: 0, requests: 0 })
-    expect((await thread()).state).not.toBe('needs')
-    // His own merge of a card says nothing of the question.
-    await node({ state: 'answered', reply: 'Oak it is, for the raised bed.' }); await ask('Paint it green?', ID, ['Yes, green', 'No'])
-    const later = (await chat('The gate squeaks')).thread.id
-    await mergeThread(N, later, ID, 'human', { sameDecision: true } as never)
-    expect((await waits()).decide).toBe(1)
+  /** His chat words answer a decision only where the agent that read them says so (src/core/org/asked-answer.ts); no code reads them. */
+  describe('his chat words', () => {
+    let last = 0
+    const now = () => new Date((last = Math.max(Date.now(), last + 1))).toISOString()
+    const chat = async (...texts: string[]) => { const ids: string[] = []; for (const text of texts) ids.push((await fileThreadMessage(N, { text, at: now(), via: 'chat', sid: SID, asksLines: true } as never)).thread.id); return ids }
+    /** The turn's end: each of his chat messages joins the one card the reply's lines write, by the placing rule, then the line is written. */
+    const turn = async (texts: string[], patch: Raw = { state: 'working', reply: 'I am on it.' }) => {
+      for (const id of await chat(...texts)) {
+        const file = await readThreads(N), t = file.threads.find((x) => x.id === id)!
+        expect(placeTurn(file.threads, [{ thread: ID, state: patch.state }] as never, [t]).get(id), 'it joins the card').toEqual({ how: 'join', into: ID })
+        await mergeThread(N, id, ID, BY, { record: false })
+      }
+      await node(patch)
+    }
+    const filed = async (texts: string[]) => { for (const text of texts) await fileThreadMessage(N, { text, at: now(), via: 'import', writer: BY, threadId: ID } as never); await node({ state: 'working', reply: 'I am on it.' }) }
+    const DOORS = [['joined at the turn\'s end', turn], ['filed by the agent', filed]] as const
+    const said = (words: string, more: Raw = {}) => answerSaid(N, ID, words, { writer: N, ...more })
+    const copies = async (text: string) => (await readThreads(N)).threads.flatMap((t) => t.messages).filter((m) => m.text === text).length
+    const LETTER = { letter: { id: 'lt-0a1d', task: N, options: PICKS.map((label) => ({ id: label.toLowerCase(), label })) } }
+    const BOARD = { choice: { board: 'b1', id: 'ch-0a1d', options: PICKS.map((label) => ({ value: label.toLowerCase(), label })) } }
+    const item = (mark: Raw): Raw => ({ id: ID, title: Q, titled: true, ask: Q, state: 'needs', by: BY, createdAt: ago(30), updatedAt: ago(30), opener: { text: Q, at: ago(30), from: mark.letter ? 'letter' : 'node', by: BY, round: 'A' }, messages: [], ...mark })
+    /** A letter's or a Board choice's card as Walnut opens it: through the write that files its question. */
+    const opens = async (mark: Raw) => { await put([]); await writeThreadsFor(N, (cur) => ({ file: { ...cur, threads: [item(mark)] as never }, out: null })) }
+    const report = (): Raw => ({ ...card(ID, 1, 'Raised bed'), reportAsk: { id: 'ask-beans1', at: ago(40), ask: Q, options: PICKS } })
+    const two = async (a = PICKS, b = ['Green', 'Blue']) => { await ask(Q, ID, a); await ask('Green or blue?', TWO, b); await mergeThread(N, TWO, ID, 'human', { sameDecision: true } as never) }
+    /** Every kind of decision a card holds, how many wait on it, and what says so. */
+    const KINDS: Array<[string, () => Promise<unknown>, number]> = [
+      ['its own question', () => ask(), 1], ['one left open by a plain reply', async () => { await ask(); await node({ state: 'answered', done: true, reply: 'The soil came today.' }) }, 1],
+      ['two on one card', () => two(), 2], ['a letter', () => opens(LETTER), 1], ['a Board choice', () => opens(BOARD), 1], ['its task\'s own question', () => put([report()]), 1],
+    ]
+    const open = async () => waitingOnCard(await thread() as never)
+
+    describe.each(DOORS)('%s', (_door, by) => {
+      it.each(KINDS)('end nothing by themselves: %s', async (_kind, asked, n) => {
+        for (const text of ['no, wait', 'what is the difference?', 'wait, larch', 'Larch? hmm', 'the green one is nice', 'the roses need water']) {
+          await put([card(ID, 1, 'Raised bed'), card(TWO, 2, 'Compost bin')]); await asked()
+          expect(await open(), `${text}: before`).toHaveLength(n)
+          await by([text])
+          expect((await open()).map((w) => w.labels.length), text).toEqual(Array(n).fill(2))
+          const t = await thread()
+          expect(t.messages.filter((m: Raw) => m.text === text), 'his words are on the card, once').toHaveLength(1)
+          expect((await asks()).filter((r) => r.kind === 'ask' && r.acted), text).toEqual([])
+          if (!t.reportAsk) expect((await waits()).head, text).toBe('decide')
+        }
+      })
+
+      it('that are one of its choices, whole, are his pick: case, spaces and the end\'s marks aside', async () => {
+        for (const text of ['Oak', 'oak.', ' OAK! ']) {
+          await put([card(ID, 1, 'Raised bed')]); await ask(); await by([text])
+          expect(await waits(), text).toMatchObject({ decide: 0, requests: 0 })
+          expect((await asks())[0].acted, text).toMatchObject({ how: 'choice', pick: { label: 'Oak' } })
+        }
+        await put([card(ID, 1, 'Raised bed')]); await ask(); await by(['Oak?'])
+        expect((await waits()).decide, 'a question mark asks back').toBe(1)
+        await put([report()]); await by(['Oak'])
+        expect(await open(), 'the task\'s question too').toEqual([])
+      })
+
+      it('a choice in another script the same way: its own marks aside, and longer words are no pick', async () => {
+        const [yes, no] = ['\u8981', '\u4e0d\u8981'] // "want", "do not want": the first stands inside the second
+        for (const [text, pick] of [[`${no}\u3002`, no], [`${yes}\uff01`, yes], [`${yes}\uff1f`, null], [`${no}\u4e86\u5427`, null]] as const) {
+          await put([card(ID, 1, 'Raised bed')]); await ask(Q, ID, [yes, no]); await by([text])
+          expect([(await waits()).decide, (await asks())[0].acted?.pick?.label ?? null], text).toEqual([pick ? 0 : 1, pick])
+        }
+      })
+
+      it('a choice of two questions is a pick of neither', async () => {
+        await two(['Yes', 'No'], ['Yes', 'Later']); await by(['Yes'])
+        expect(await open()).toHaveLength(2)
+      })
+    })
+
+    it('a choice sent with a picture is no pick, and a question with no choices takes none', async () => {
+      const post = (text: string, more: Raw = {}) => fileThreadMessage(N, { text, at: new Date().toISOString(), via: 'import', threadId: ID, sid: SID, ...more } as never)
+      await put([card(ID, 1, 'Raised bed')]); await ask(); await post('Oak', { images: ['/tmp/garden/bed.png'] })
+      expect((await waits()).decide).toBe(1)
+      await put([card(ID, 1, 'Raised bed')]); await ask(Q, ID, []); await post('Oak')
+      expect((await waits()).decide).toBe(1)
+      expect([await said('Oak'), (await waits()).decide, (await asks())[0].acted.how]).toEqual([null, 0, 'reply'])
+    })
+
+    it('a choice he took back or went on from in the same turn is no pick; the newest, with nothing after it, is', async () => {
+      await put([card(ID, 1, 'Raised bed')]); await ask(); await turn(['Larch', 'actually, oak please'])
+      expect((await waits()).decide).toBe(1)
+      expect(await said('actually, oak please')).toBeNull()
+      expect([(await waits()).decide, (await asks())[0].acted.how]).toEqual([0, 'reply'])
+      await put([card(ID, 1, 'Raised bed')]); await ask(); await turn(['Larch', 'Oak'])
+      expect((await asks())[0].acted).toMatchObject({ how: 'choice', pick: { label: 'Oak' } })
+      // The agent files the older one itself, while the newer still waits for its turn's end.
+      await put([card(ID, 1, 'Raised bed')]); await ask(); await chat('Larch', 'actually, oak please'); await filed(['Larch'])
+      expect((await waits()).decide).toBe(1)
+    })
+
+    it.each(KINDS.filter(([kind]) => !/letter|Board|two/.test(kind)))('the agent\'s word ends it by his message, wherever that is: %s', async (_kind, asked) => {
+      const words = 'the reddish one, please'
+      for (const where of ['on the card', 'in the chat', 'on another card'] as const) {
+        await put([card(ID, 1, 'Raised bed'), card(TWO, 2, 'Compost bin')]); await asked()
+        if (!(await readThreads(N)).threads.some((t) => t.id === TWO)) await put([...(await readThreads(N)).threads as Raw[], card(TWO, 2, 'Compost bin')])
+        if (where === 'on the card') await turn([words]); else if (where === 'in the chat') await chat(words); else await write(words, {}, TWO)
+        expect(await open(), where).toHaveLength(1)
+        expect(await said(words), where).toBeNull()
+        expect(await open(), where).toEqual([])
+        expect(await waits(), where).toMatchObject({ decide: 0, requests: 0 })
+        const t = await thread(), m = t.messages.filter((x: Raw) => x.text === words)
+        expect([m.length, m[0].beside, t.state === 'needs', t.options], where).toEqual([1, undefined, false, undefined])
+        const q = (await asks()).find((r) => r.kind === 'ask')
+        if (q) expect(q.acted, where).toMatchObject({ how: 'reply', ended: true, at: m[0].at })
+        if (where === 'in the chat') expect(await copies(words), 'the chat holds no second card of it').toBe(1)
+        await node({ state: 'answered', done: true, reply: 'It is ordered.' })
+        expect([await open(), await said(words)], 'said again it is over, and nothing is told').toEqual([[], null])
+      }
+    })
+
+    it('words that are not his, or from before he was asked, end nothing, and the agent is told why in one line', async () => {
+      await turn(['the reddish one, please']); await vi.waitFor(() => expect(Date.now()).toBeGreaterThan(last + 1)); await ask()
+      expect(await said('the reddish one, please')).toContain('before it was asked')
+      expect(await said('I want the oak one')).toContain('no message of his says "I want the oak one"')
+      expect(await said('no')).toContain('no message of his says')
+      expect((await waits()).decide).toBe(1)
+      await node({ state: 'needs', outdated: 'x' }).catch(() => {}); await write('Oak')
+      expect(await said('something he never wrote')).toContain('no decision waits on him')
+    })
+
+    it('two on one card: the one the agent names, else it is told to name it', async () => {
+      await two(); const words = 'the greenish one, please'; await turn([words])
+      const why = (await said(words))!, ids = [...why.matchAll(/decision="([^"]+)"/g)].map((m) => m[1]!)
+      expect([why, ids.length, (await open()).length]).toEqual([expect.stringContaining('say which his words answer'), 2, 2])
+      expect(why.split('\n')).toHaveLength(1)
+      const green = (await open()).find((w) => w.labels.includes('Green'))!
+      expect(await said(words, { decision: green.id })).toBeNull()
+      expect((await open()).map((w) => w.labels)).toEqual([PICKS])
+      expect(await said(words, { decision: 'ak-0000000000' })).toContain('is no decision that waits')
+    })
+
+    it.each([['a letter', LETTER, 'human_inbox_answer'], ['a Board choice', BOARD, 'ends on its Board']] as const)('%s ends by its own item: the agent is told its door', async (_kind, mark, door) => {
+      await opens(mark); await turn(['Oak, it lasts longer'])
+      expect(await said('Oak, it lasts longer')).toContain(door)
+      expect(await open()).toHaveLength(1)
+    })
+
+    it.each([['his', { kind: 'his', words: 'You answered: Oak', pick: { id: 'oak', label: 'Oak' } }], ['for him', { kind: 'for_him', words: 'Bed B answered: Oak' }], ['moot', { kind: 'moot', words: 'It was withdrawn.' }]] as const)('a letter whose card a plain line moved on waits there still, and ends with the letter: %s', async (_how, end) => {
+      // As a card the node opened for a question of its own reads after the same line: one Request that needs him.
+      await opens(LETTER); await node({ state: 'working', reply: 'I am filling the bed.' })
+      expect([(await waits()).requests, (await open()).map((w) => w.kind)]).toEqual([1, ['letter']])
+      await writeThreadsFor(N, (cur) => ({ file: settleLetterThread(cur, ID, end as never, new Date().toISOString())!.file, out: null }))
+      expect([(await waits()).requests, await open()]).toEqual([0, []])
+      await node({ state: 'answered', done: true, reply: 'The path is swept.' })
+      expect((await waits()).requests).toBe(0)
+    })
+
+    it('one decision on two cards: his words, on the agent\'s word, end it on both', async () => {
+      await put([asking(ID, 1), asking(TWO, 2)]); await turn(['the reddish one, please'])
+      expect([(await waits(ID)).decide, (await waits(TWO)).decide]).toEqual([1, 1])
+      expect(await said('the reddish one, please')).toBeNull()
+      expect([(await waits(ID)).decide, (await waits(TWO)).decide]).toEqual([0, 0])
+    })
+
+    it('a merge the agent makes says nothing of the question either, whatever it says of the two cards', async () => {
+      await ask(); const [fresh] = await chat('Oak, it lasts longer')
+      await mergeThread(N, fresh!, ID, BY, { sameDecision: true } as never)
+      expect((await waits()).decide).toBe(1)
+    })
   })
 
   it.each([['as asked', false], ['left open by a plain reply', true]] as const)('words of his about something else, on a card put with the one that asks because he asked for it, answer nothing: %s', async (_how, left) => {
@@ -405,9 +559,11 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
     expect([await owed(), (await waits()).decide]).toEqual([0, 1])
   })
 
-  it('chat words of his that the agent files on the card are his answer too', async () => {
+  it('chat words of his that the agent files on the card end nothing until it says they answer it', async () => {
     await ask(); await node({ state: 'answered', done: true, reply: 'The soil came today.' })
     await fileThreadMessage(N, { text: 'What does larch cost?', at: new Date().toISOString(), via: 'chat', threadId: ID, sid: SID } as never)
+    expect((await waits()).decide).toBe(1)
+    expect(await answerSaid(N, ID, 'What does larch cost?', { writer: N })).toBeNull()
     expect((await waits()).decide).toBe(0)
   })
 

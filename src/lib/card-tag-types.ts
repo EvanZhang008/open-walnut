@@ -61,8 +61,10 @@ export interface CardTag {
   decision?: (typeof CARD_DECISIONS)[number];
   /** decision="ask-...": the task's decision this line asks, named (decision reads "same"; org/ask-alike.ts). */
   decisionId?: string;
-  /** His own words, quoted: with done, his ask to close the thread; with merge, his ask to combine. */
+  /** His own words, quoted: on a thread whose decision waits, his answer to it; with done, his ask to close the thread; with merge, his ask to combine. */
   words?: string;
+  /** With `words`: the id of the decision they answer, where several wait on the thread (decision="..."). */
+  answersId?: string;
   /** Why the thread his message opened is another subject than the open ones (org/thread-for-now.ts). */
   apart?: string;
   /** The open thread this one is a separate question of: it hangs under it (threads_layers, org/thread-under.ts). */

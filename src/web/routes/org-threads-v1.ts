@@ -324,6 +324,9 @@ async function threadNowOf(req: Request, taskId: string): Promise<string> {
   return threadIdNowOrBelow(taskId, threadIdOf(req))
 }
 
+/** What user_words speak for when they go with one of these: a close, or what he read. Alone, or with the node's own words, they are his answer. */
+const WORDS_FOR_OTHER = ['close', 'known', 'ack_answer', 'ack_answers', 'ack_replies', 'covers'] as const
+
 /** `merge_into` as it names a thread on this node now (one on another task of the tree stays as given). */
 async function mergeIntoNow(taskId: string, id: string | undefined): Promise<string | undefined> {
   return id === undefined || !THREAD_ID_RE.test(id) ? id : threadIdNowOrBelow(taskId, id)
@@ -770,11 +773,21 @@ orgThreadsV1Router.post('/tasks/:id/threads', leaderOnly, route(async (req, res)
   }
   // Freedom first (the user, 12-21): a filing always goes through on its first call, whatever is open.
   const filer = await writerOf(req)
+  // The agent says his words answer the decision waiting there (core/org/answer-said.ts): by the message Walnut holds, else by the one filed here.
+  const answers = b.answers === true && !!thread && filer !== 'human'
+  const ends = async (): Promise<string | null> => (await import('../../core/org/answer-said.js')).answerSaid(task.id, await threadIdNowOrBelow(task.id, thread!), text, { writer: task.id })
+  if (answers && (await ends()) === null) {
+    const held = await readThreads(task.id), id = await threadIdNowOrBelow(task.id, thread!), now = held.threads.find((t) => t.id === id)!
+    res.json({ task_id: task.id, thread: await inItsTree(task.id, now), created: false, duplicate: true })
+    return
+  }
   const out = await fileThreadMessage(task.id, {
     text, images, via: 'import', at: atIso, ...(thread ? { threadId: thread } : {}),
     // Who wrote it: his post here is his new words (a request's readable version); an agent's never as his.
     writer: await writerOf(req),
   })
+  const unended = answers ? await ends() : null
+  if (answers && !unended) out.thread = (await readThreads(task.id)).threads.find((t) => t.id === out.thread.id) ?? out.thread
   log.task.info('org thread message filed', { taskId: task.id, threadId: out.thread.id, created: out.created, by: await writerOf(req) })
   // A session's new thread: its receipt lists the other open threads, so it may merge it if it judges them one matter.
   const others = out.created && filer !== 'human' && filer !== 'agent' && !askOnly
@@ -783,7 +796,7 @@ orgThreadsV1Router.post('/tasks/:id/threads', leaderOnly, route(async (req, res)
       return choices.length ? { open_threads: open.chatChoiceLines(choices, undefined, work), words: open.chatChoiceWords(choices.length, out.thread.id).trim() } : {}
     }))
     : {}
-  res.status(out.created ? 201 : 200).json({ task_id: task.id, thread: await inItsTree(task.id, out.thread), message: out.message, created: out.created, duplicate: out.duplicate, ...others })
+  res.status(out.created ? 201 : 200).json({ task_id: task.id, thread: await inItsTree(task.id, out.thread), message: out.message, created: out.created, duplicate: out.duplicate, ...(unended ? { words: `Filed, and no decision ended: ${unended}.` } : {}), ...others })
 }))
 
 /** The paths of the pictures a reply carries as uploads or inline, saved in the images folder. */
@@ -1136,9 +1149,19 @@ orgThreadsV1Router.patch('/tasks/:id/threads/:thread', leaderOnly, route(async (
   if (snoozes) itemsDoor!.refuseItems((await readThreads(there?.node ?? task.id)).threads, snoozes)
   const items = snoozes ? { items: snoozes } : {}
   // Checked first and written last, so a call is refused whole. Alone, it tells no holder and reads no card: no words of anyone's moved.
-  const titleOnly = !!titles && !snoozes && !joinFor && !Object.keys(patch).length
   const titledAt = [there?.node ?? task.id, id, titles ?? []] as const
   if (titles) await checkRequestCalls(...titledAt)
+  // user_words with no close, merge or read of his: they answer the decision that waits here (core/org/answer-said.ts). Refused, nothing of the call is written.
+  if (by.startsWith('task:') && !mergeInto && patch.user_words && !WORDS_FOR_OTHER.some((k) => patch[k] !== undefined)) {
+    const { user_words: hisAnswer, decision: which } = patch
+    delete patch.user_words
+    const byId = which !== undefined && which !== 'same' && which !== 'new'
+    if (byId) delete patch.decision
+    const why = await (await import('../../core/org/answer-said.js')).answerSaid(there?.node ?? task.id, id, hisAnswer, { writer: task.id, ...(byId ? { decision: which } : {}) })
+    if (why) throw new ThreadError('bad_input', 409, `Nothing written: ${why}.`)
+    if (!Object.keys(patch).length && !snoozes && !titles) thread = (await readThreads(there?.node ?? task.id)).threads.find((t) => t.id === id)
+  }
+  const titleOnly = !!titles && !snoozes && !joinFor && !Object.keys(patch).length
   const titlesDone = titles ? { request_done: requestDone(titles) } : {}
   if (there) {
     // His words a close quotes are in this node's chat: they go under the thread it closes there (core/org/thread-elsewhere.ts).
@@ -1146,7 +1169,7 @@ orgThreadsV1Router.patch('/tasks/:id/threads/:thread', leaderOnly, route(async (
     const hisWords = patch.close && patch.user_words ? await elsewhere.hisWordsOn(task.id, patch.user_words) : undefined
     if (titleOnly) thread = await writeRequestCalls(...titledAt)
     else if (snoozeOnly) thread = await itemsDoor!.writeItemStamps(there.node, snoozes!)
-    else {
+    else if (!thread) {
       const write = () => patchThread(there.node, id, patch, by, source, { author: true, told, gapOut: gaps, hisWords, ...items })
       thread = await writtenByTurn(opTurn(source, 'thread_update', req.headers['x-walnut-op-id']), write)
       if (snoozes) itemsDoor!.heldOrRefused(thread, snoozes)

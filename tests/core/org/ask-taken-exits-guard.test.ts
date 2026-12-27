@@ -123,6 +123,9 @@ const WRITERS: Record<string, string[]> = {
   // The card that showed the task's question he answered on another card: his word (takenAskHeld reads it, wasAnsweredThere).
   'src/core/org/answered-twins.ts': ['state:working'],
   'src/core/org/ask-threads.ts': ['closed.by:agent'],
+  // The agent said that words he wrote in the chat after the question answer it: that message stands on the card.
+  'src/core/org/answer-said.ts': ['his message after the ask'],
+  'src/core/org/asked-answer.ts': ['his message after the ask'],
   'src/core/org/held-thread-model.ts': ['state:answered', 'closed.reacted', 'closed.by:human'],
   // Opened for a message filed on it: the question it was closed on is over, asked again as after that close.
   'src/core/org/news-opens-card.ts': ['state:answered'],

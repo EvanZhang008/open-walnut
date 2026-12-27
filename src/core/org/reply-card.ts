@@ -57,6 +57,7 @@ import { doneLines, endsMatter, hisInTurn, partWords, replyPartText, REPLY_PART_
 import { handedThisTurn } from './thread-handed-on.js';
 import { noteLinesSpoken } from './lines-spoken.js';
 import { writtenAsOne } from './thread-filings.js';
+import { answerSaid, answersNow, toAnswer } from './answer-said.js';
 import { keepsThreads } from './keeps-threads.js';
 import { closedByHim, opensForNews } from './thread-closed-by.js';
 import { threadTitleOf } from './request-titles.js';
@@ -230,6 +231,9 @@ export async function applyReplyCards(input: { task: Task; sessionId: string; re
     const store = await import('./threads-store.js');
     // Each line as it names a thread now (an id a merge put under another thread names that one).
     let nowFile = await store.readThreads(task.id);
+    // His words on a line of a thread whose decision waits answer it (answer-said.ts): no close, so every reader below files the line's own words.
+    const asks = (c: CardTag): CardTag => { const t = c.words ? nowFile.threads.find((x) => x.id === threadIdNow(nowFile, c.thread)) : undefined; return t && answersNow(t, c) ? toAnswer(c) : c; };
+    reads = reads.map((r) => ({ ...r, cards: r.cards.map(asks) })); read = reads[reads.length - 1]; mine.cards = mine.cards.map(asks);
     pairsRow = { ...pairsRow, ...turnJoinsRow(turnLinesNow(nowFile, reads)) };
     const saidNow = cardsNowRead(nowFile, read.cards);
     const said = saidNow.cards;
@@ -322,6 +326,11 @@ async function writeCards(x: { joinHis?: (file: ThreadsFile, decided?: boolean) 
     // The node spoke for these threads now, whatever each line comes to: Walnut's own judges leave them alone for this reply (lines-spoken.ts).
     noteLinesSpoken(task.id, older.cards.flatMap((c) => (c.merge ? [c.thread, c.merge] : [c.thread])));
     const by = `task:${task.id}` as const;
+    // First, so what the turn's lines write next stands beside a question that is over.
+    for (const c of older.cards.filter((y) => y.words && !y.merge && !y.close && !closesNow(y))) {
+      const no = await answerSaid(task.id, c.thread, c.words!, { writer: task.id, ...(c.answersId ? { decision: c.answersId } : {}) });
+      if (no) refuse(refusal.words(c, no)); else applied.push(c.thread);
+    }
     const saidOut: SaidRefusal[] = [...mine.said]; // the places the store refused, those of a decision stored early first (reply-held-decision.ts)
     // The merge lines first, a line's under= that is his follow-up's merge too (writeMerges); a decision one carried only when it went through (`unridden`).
     const joined = await (await import('./reply-card-merged.js')).writeMerges({ task, sessionId, cards: older.cards, turn: x.turn, applied, closing, refuse, unridden });

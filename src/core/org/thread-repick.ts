@@ -72,6 +72,14 @@ export const pickedAlone = (m: Pressed, labels: readonly string[], ask: string |
 export const answersPlace = (m: Pick<Said, 'answers' | 'took' | 'onQuestion' | 'delivery'>, place: { id: string }): boolean =>
   answersAsk(m, place.id) && (!!m.answers || !!m.onQuestion?.named);
 
+/** His words as a choice's label reads: case, spaces and the end's punctuation aside. A question mark stays: "Oak?" asks back. */
+export const plainWords = (s: string): string => s.normalize('NFKC').replace(/\s+/g, ' ').trim().toLowerCase().replace(/[\s.!,;:\u3002\u3001\u2026~]+$/u, '');
+/** The one label his whole words are. */
+export const labelSaid = (words: string, labels: readonly string[]): string | undefined => {
+  const said = plainWords(words), hits = said ? labels.filter((l) => plainWords(l) === said) : [];
+  return hits.length === 1 ? hits[0] : undefined;
+};
+
 /** The message of his that settled `r`, by its time; none when he took it back, or it is not among `messages`. */
 const settledIt = (r: ThreadReply, messages: readonly Said[]): Said | undefined => messages.find((m) => m.at === r.acted?.at && !m.delivery?.withdrawn && personsReply(m));
 

@@ -124,7 +124,7 @@ const NEEDS_ARG = z.enum(NEEDS_WORDS).optional().describe('"you": he reads or ch
 /** The two facts as the one state the store takes, in the one mapping a card line has. */
 function olderStateIn(patch: Record<string, unknown>): void {
   if (patch.state === undefined && patch.needs === undefined) return
-  const r = olderState({ state: String(patch.state ?? ''), needs: patch.needs as string | undefined, asks: patch.ask !== undefined || patch.options !== undefined, ends: patch.user_words !== undefined }, false)
+  const r = olderState({ state: String(patch.state ?? ''), needs: patch.needs as string | undefined, asks: patch.ask !== undefined || patch.options !== undefined, ends: patch.user_words !== undefined && patch.close !== undefined }, false)
   if ('error' in r) throw new OwnRefusalError('bad_state', r.error, { status: 400 })
   delete patch.needs
   patch.state = r.state
@@ -311,7 +311,7 @@ const UPDATE_INPUT = {
   tldr: z.string().max(LATEST_MAX * 4).optional().describe(`The thread in one short line (${LATEST_MAX} characters): what it is, where it stands`),
   description: z.string().max(THREAD_DESCRIPTION_MAX).optional().describe(DESCRIPTION_FIELD),
   since_you_wrote: z.string().max(600).optional().describe('Back to needs after he wrote: one line on what you did about it, never in place of his answer'),
-  decision: z.enum(['same', 'new']).optional().describe('Only over live buttons of a letter or Board choice: "same" asks it again, "new" ends it for this one, or is refused (thread_create it). With merge_into, "same": both cards ask him one decision'),
+  decision: z.string().regex(/^(?:same|new|(?:ask|ak)-[a-z0-9]{4,12})$/i).optional().describe('Only over live buttons of a letter or Board choice: "same" asks it again, "new" ends it for this one, or is refused (thread_create it). With merge_into, "same": both cards ask him one decision'),
   supersedes: SUPERSEDES_ARG,
   separate_reason: SEPARATE_REASON_ARG,
   options: z.array(OPTION_ARG).max(ASK_OPTIONS_MAX).optional().describe(OPTIONS_WHY),
@@ -326,7 +326,7 @@ const UPDATE_INPUT = {
   answer_off: z.string().max(40).optional().describe('His message (tm-...) with a wrong answer from Walnut: it comes off for good'),
   close: z.enum(['acked', 'dropped']).optional().describe('acked (finished) or dropped (not wanted); progress he has not read counts as handled. Refused over an unread answer or a decision of his: off his list, he believes nobody answered.'),
   close_why: z.string().max(200).optional().describe('With close: why it is over, in one line'),
-  user_words: z.string().max(500).optional().describe('His exact words. With close: asking for it, from his latest message here, after all else said in it (merge the thread holding them first). With merge_into: asking to combine them'),
+  user_words: z.string().max(500).optional().describe('His exact words. Alone or with your reply: they answer the decision waiting here, which ends (decision: its id, if several wait). With close: asking for it, from his latest message here, after all else said in it (merge the thread holding them first). With merge_into: asking to combine them'),
   reopen: z.boolean().optional().describe('Reopen a closed thread'),
   place: z.enum(ACK_PLACES).optional().describe('After his Acknowledge, when his card asks where it goes: closed (over), waiting (on something outside) or working, with place_why'),
   place_why: z.string().max(PLACE_WHY_MAX).optional().describe('What it waits on, or why over'),
@@ -630,15 +630,16 @@ defineOp({
     thread: THREAD_ID.optional().describe('Put it under this thread'),
     separate_reason: z.string().max(400).optional().describe('Optional: why his words are none of your open threads'),
     at: z.string().optional().describe('When he said it (ISO); default now'),
+    answers: z.boolean().optional().describe('With thread: they answer the decision waiting there, which ends. Without it, it keeps asking him'),
     task: TASK_ARG,
   },
   handler: async (args, call) => {
     const id = await ownTask(args, call)
     const body = await call('POST', `/tasks/${encodeURIComponent(id)}/threads`, {
-      text: args.text, ...(args.thread ? { thread: args.thread } : {}), ...(args.at ? { at: args.at } : {}),
+      text: args.text, ...(args.answers ? { answers: true } : {}), ...(args.thread ? { thread: args.thread } : {}), ...(args.at ? { at: args.at } : {}),
       ...(typeof args.separate_reason === 'string' ? { separate_reason: args.separate_reason } : {}),
     }) as { thread: ThreadView; created: boolean; open_threads?: string[]; words?: string }
-    return withOutcome(body, body.created ? `Filed as a new thread ${body.thread.id}.${body.words ? ` ${body.words}` : ''}` : `Filed under ${body.thread.id} "${body.thread.title}".`,
+    return withOutcome(body, body.created ? `Filed as a new thread ${body.thread.id}.${body.words ? ` ${body.words}` : ''}` : `Filed under ${body.thread.id} "${body.thread.title}".${body.words ? ` ${body.words}` : ''}`,
       body.created ? `Give it a short title with thread_update {"id":"${body.thread.id}","title":"..."}.` : 'No further action is required.')
   },
   answer: {

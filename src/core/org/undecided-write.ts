@@ -3,20 +3,18 @@
  * (thread-requests-write.ts withRequests). Pure but for the switch.
  */
 import { eachMessageRead } from './reads-nothing.js';
-import { FIRST_ROUND, askStands, decisionSettled, isTold, requestsOf, standingAsk, validReplies, type RequestThread, type ThreadReply } from './thread-requests.js';
+import { FIRST_ROUND, askStands, decisionSettled, standingAsk, validReplies, type ThreadReply } from './thread-requests.js';
 import { Edit, type Msg } from './thread-requests-edit.js';
 import { fileCarried, wasAsked } from './thread-requests-replies.js';
 import { answerOn, endedBy, owesHim, type TakenThere, type TwinsEnd } from './answered-there.js';
 import { certainAskId } from './ask-id-words.js';
 import { asksBack } from './his-answers.js';
 import { decisionKey } from './thread-merge-way.js';
-import { decisionNamedIn, personsReply } from './thread-answer-facts.js';
+import { decisionNamedIn } from './thread-answer-facts.js';
+import { questionsOn, sameReply as same } from './asked-answer.js';
 import { pickedIn, settledBy, withReplies } from './thread-picked.js';
 import type { OrgThread } from './threads-model.js';
 import { asksDecision, heldOnClose, keptDecisions, leftOpen, saysVoid, undecidedOn } from './undecided.js';
-
-/** The same message of the agent, before a write and after it. */
-const same = (a: ThreadReply, b: ThreadReply): boolean => (a.id && b.id ? a.id === b.id : a.name === b.name && a.at === b.at);
 
 /**
  * A decision he has not made stays through a write of the agent that says nothing of it (undecided.ts): the ones that waited
@@ -60,21 +58,19 @@ export function withoutHeld(t: OrgThread, at: string): OrgThread {
   return e.t;
 }
 
-/** His own words that a write of the agent brought to `e` from another card, new to the agent (nothing of its answers them) and said since `since`. */
-const wordsBrought = (e: Edit, threadOf: ReadonlyMap<string, string>, since: string): Msg | undefined =>
-  (e.t.by === 'human' ? undefined : e.msgs.find((m) => { const from = threadOf.get(m.id); return from !== undefined && from !== e.t.id && m.at > since && personsReply(m) && !m.inBox && !m.re && !m.answer && validReplies(m.replies).every(isTold); }));
-
 /**
  * A merge or a split takes no decision from him (undecided.ts): one that waited on the thread its message was on is left open
  * where it stands now, beside the one that thread asks. A thread still in needs with that very question keeps it, as a message
- * of its own, for one decision waits on one card. Chat words of his that opened a card, put by the agent on the card that asks,
- * answer its one question as words filed there do, where the merge says they are about it (`sameDecision`): words about
- * something else, on a card he only asked to put away with this one, answer nothing.
+ * of its own, for one decision waits on one card. Words of his that it brings end a question there only where they pick it
+ * by name (asked-answer.ts `judged`: they are one of its choices, whole); any others are his message beside it.
  */
-export function keepMoved(e: Edit, before: ReadonlyMap<string, OrgThread>, threadOf: ReadonlyMap<string, string>, at: string, live: readonly Edit[], sameDecision = false): void {
+export function keepMoved(e: Edit, before: ReadonlyMap<string, OrgThread>, threadOf: ReadonlyMap<string, string>, at: string, live: readonly Edit[]): void {
   if (!eachMessageRead() || e.t.closed) return;
-  const own = before.get(e.t.id), asked = sameDecision && own ? questionsOn(own) : [], said = asked.length === 1 ? wordsBrought(e, threadOf, asked[0]!.at) : undefined;
-  if (said) endOn(e, (r) => same(r, asked[0]!), (r) => settledBy(r, said));
+  const own = before.get(e.t.id), brought = e.msgs.filter((m) => { const at = threadOf.get(m.id); return at !== undefined && at !== e.t.id && !!m.answers && !m.answers.stale; });
+  if (own) for (const q of questionsOn(own)) {
+    const said = brought.find((m) => m.at >= q.at && m.answers!.ask_id === q.askId);
+    if (said) endOn(e, (r) => same(r, q), (r) => settledBy(r, said));
+  }
   const from = [...new Set(e.msgs.map((m) => threadOf.get(m.id)))].map((id) => (id === undefined ? undefined : before.get(id))).filter((t): t is OrgThread => !!t && t.id !== e.t.id && !t.closed);
   for (const t of from) for (const s of questionsOn(t)) {
     const its = (r: ThreadReply) => r.kind === 'ask' && !decisionSettled(r) && same(s, r);
@@ -90,9 +86,6 @@ export function keepMoved(e: Edit, before: ReadonlyMap<string, OrgThread>, threa
     }
   }
 }
-
-/** The questions that wait on `t`, that no item ends. */
-const questionsOn = (t: OrgThread): ThreadReply[] => (t.closed ? [] : requestsOf(t as unknown as RequestThread).flatMap((v) => undecidedOn(t, v.replies) ?? []));
 
 /**
  * The question of the first post of `was` (`under`: its replies) that waits on him, as it goes with that post onto `kept` (thread-message-numbers.ts

@@ -40,7 +40,8 @@
  *            one: Walnut answers this thread and opens the new decision as its own, reply-card-decision.ts);
  *            or the task's own decision id (ask-...): this line asks that decision, read as "same" by
  *            the store (org/ask-alike.ts: the one door that makes a card the task's ask for certain)
- *   words    his own words, quoted: with state="done" he asked to close the thread (or said it is done
+ *   words    his own words, quoted. On a thread whose decision waits, with any state: they answer it (org/answer-said.ts),
+ *            decision="<its id>" naming which where several wait. Else with state="done" he asked to close the thread (or said it is done
  *            or no longer wanted) and it closes now; with merge he asked to combine the two. The store
  *            reads them against what he wrote, as thread_update's user_words (2026-11-29, the user, on a
  *            turn that called thread_update to close one thread and wrote a line for another: why two
@@ -150,6 +151,8 @@ const ASKS: readonly Attribute[] = ['ask', 'options'];
 export const CARD_DECISIONS = ['same', 'new'] as const;
 /** A task's decision id as a line's decision names it (core/ask-decision.ts isDecisionId). */
 const DECISION_ID = /^ask-[a-z0-9]{4,12}$/i;
+/** The id of any decision that waits on a card, the card's own (ak-...) too, as a refusal names it (core/org/asked-answer.ts whichDecision). */
+const WAITING_ID = /^(?:ask|ak)-[a-z0-9]{4,12}$/i;
 
 
 /** The line as a session is told to write it, in the words he sees (card-line-words.ts). */
@@ -239,15 +242,16 @@ function stateLine(thread: string, got: ReadonlyMap<Attribute, string>, opts: Ca
   const seen = got.get('seen');
   if (seen !== undefined && seen !== 'yes') return { error: `${thread}: seen is "yes" or left out` };
   const needs = state === 'needs';
-  if (got.has('words') && state !== 'done') return { error: `${thread}: words="..." quotes him asking to close the thread, with state="done" (or to combine two, with merge)` };
-  const stray = NEEDS_ONLY.filter((a) => got.has(a));
+  // Beside words= a decision's id says which one his words answer.
+  const names = !!got.get('words') && WAITING_ID.test(got.get('decision') ?? '');
+  const stray = NEEDS_ONLY.filter((a) => got.has(a) && !(names && a === 'decision'));
   if (!needs && stray.length) return { error: `${thread}: ${stray.join(', ')} go with needs="you" only` };
   // Its words stand above the line, said once: with no ask= of its own the question is the bold one they ask, else its one line of what is newest (card-question.ts).
   const asked = got.get('ask') || (needs ? got.get('latest') || got.get('title') : undefined);
   if (needs && !asked) return { error: `${thread}: a decision takes latest="what he decides, in one line"` };
   const decision = got.get('decision');
-  const decisionId = decision !== undefined && DECISION_ID.test(decision) ? decision : undefined;
-  if (decision !== undefined && !decisionId && !(CARD_DECISIONS as readonly string[]).includes(decision)) return { error: `${thread}: decision is "same", "new" or the task's decision id (ask-...), not "${decision}"` };
+  const decisionId = !names && decision !== undefined && DECISION_ID.test(decision) ? decision : undefined;
+  if (decision !== undefined && !names && !decisionId && !(CARD_DECISIONS as readonly string[]).includes(decision)) return { error: `${thread}: decision is "same", "new" or the task's decision id (ask-...), not "${decision}"` };
   const under = got.get('under');
   if (under !== undefined && (!THREAD_ID.test(under) || under === thread)) return { error: `${thread}: under names another open thread (th-...), not "${under}"` };
   // threads_followup_joins: under with apart is a separate piece of work under that thread (its why); else one or the other.
@@ -273,7 +277,7 @@ function stateLine(thread: string, got: ReadonlyMap<Attribute, string>, opts: Ca
     const v = name === 'ask' ? asked : got.get(name);
     if (v) card[name] = v;
   }
-  if (decisionId) { card.decision = 'same'; card.decisionId = decisionId; } else if (decision) card.decision = decision as CardTag['decision'];
+  if (decisionId) { card.decision = 'same'; card.decisionId = decisionId; } else if (names) card.answersId = decision; else if (decision) card.decision = decision as CardTag['decision'];
   if (seen) card.seen = true;
   if (options.length) card.options = options;
   return { card };

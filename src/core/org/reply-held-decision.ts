@@ -69,7 +69,8 @@ export function askHeldDecisions(input: { sid: string; reply: string | undefined
         if (!holdsCards(sid)) return;
         const file = await store.readThreads(taskId);
         const c = readTurnBlocks([reply], cardReadNow(replyIsCardNow())).reads.flatMap((r) => cardsNow(file, r.cards)).find((x) => needsKey(x) === needsKey(wait));
-        if (!c || !(c.summary?.trim() || replyPartText(c.part))) continue;
+        // One that answers the question before it first (words=): the turn's end writes both, in that order.
+        if (!c || c.words || !(c.summary?.trim() || replyPartText(c.part))) continue;
         // He settled this very question before it was stored: the turn's end, which knows what the reply saw, decides.
         const t = file.threads.find((x) => x.id === c.thread);
         if (t && sameAskAs(t, c) && settledSince(t, t.needsAt)) continue;

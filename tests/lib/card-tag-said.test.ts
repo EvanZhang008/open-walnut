@@ -74,9 +74,9 @@ describe('with the switch on', () => {
     for (const state of ['working', 'waiting', 'answered', 'done'] as const) expect(on(`state="${state}"`).cards[0]).not.toHaveProperty('update')
   })
 
-  it('state="update" keeps working\'s rules: no decision fields, no words of his', () => {
+  it('state="update" keeps working\'s rules: no decision fields; words of his may answer the decision that waits there', () => {
     expect(on('state="update" ask="Plant now?"').errors[0]).toBe(`${BED}: ask go with needs="you" only`)
-    expect(on('state="update" words="close it"').errors[0]).toContain('words="..." quotes him asking to close the thread')
+    expect(on('state="update" words="bed three"')).toMatchObject({ errors: [], cards: [{ state: 'working', words: 'bed three' }] })
   })
 
   it('a state that is none names update among the states there are', () => {

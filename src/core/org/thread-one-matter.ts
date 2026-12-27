@@ -24,6 +24,7 @@ import { EARLIER_MAX } from './thread-answer-max.js';
 // The switch's cache is its own module (one-matter-switch.ts), so another switch can read it with no rule module.
 import { oneMatterNow } from './one-matter-switch.js';
 import { keptDecisions } from './undecided.js';
+import { eachMessageRead } from './reads-nothing.js';
 export { setOneMatter, oneMatterNow, oneMatterOn } from './one-matter-switch.js';
 
 /**
@@ -50,6 +51,8 @@ const heldElsewhere = (t: Pick<OrgThread, 'letter' | 'choice'>): boolean => live
  * choice still held counts as ever. Pure but for the switches.
  */
 export function waitsOnHisDecisionFor(into: Asking & Pick<OrgThread, 'needsAt'>, from: Pick<OrgThread, 'messages'>): boolean {
+  // Words that join end no question by joining (asked-answer.ts), so none keeps them out.
+  if (eachMessageRead()) return false;
   if (heldElsewhere(into)) return true;
   if (!askedOnCard(into)) return false;
   const before = (asked: string | undefined) => !!asked && from.messages.length > 0 && from.messages.every((m) => m.at < asked);

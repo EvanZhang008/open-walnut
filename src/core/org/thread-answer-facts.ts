@@ -409,6 +409,9 @@ export function decisionReply(m: { via?: string; delivery?: { by?: string; state
   return hisOwnMessage(m) && (!m.re || !!m.repick) && !!m.text?.trim();
 }
 
+/** Words of his that may be an answer to a question they stand on: not kept beside it (asked-answer.ts, the one judge). Asked by every reader that takes his words since a question for its answer. Pure. */
+export const mayAnswer = (m: { beside?: true }): boolean => !m.beside;
+
 /** The decision such a message names: the one he answered, or whose pick he changed. Pure. */
 export const decisionNamedIn = (m: { answers?: { ask_id: string }; repick?: { askId?: string } }): string | undefined => m.answers?.ask_id ?? m.repick?.askId;
 

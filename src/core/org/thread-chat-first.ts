@@ -45,7 +45,7 @@ export type TurnPlace = { how: 'opened' } | { how: 'join'; into: string } | { ho
 const writtenBy = (c: Pick<CardTag, 'thread' | 'merge'>): string => c.merge ?? c.thread;
 /** A line that names `id` in any form: its own line, a merge into it, a sub-card under it. */
 const namesIt = (c: Pick<CardTag, 'thread' | 'merge' | 'under' | 'named'>, id: string): boolean => c.thread === id || c.named === id || c.merge === id || c.under === id;
-/** A thread his chat-only messages (`from`) may join: open here and not waiting on a decision they could answer (thread-one-matter.ts waitsOnHisDecisionFor). The one rule placeTurn and the join's own check read. Pure but for the switches. */
+/** A thread his chat-only messages (`from`) may join: open here; one that waits on his decision too, as they end none by joining (thread-one-matter.ts waitsOnHisDecisionFor). The one rule placeTurn and the join's own check read. Pure but for the switches. */
 const joinable = (t: OrgThread | undefined, from: Pick<OrgThread, 'messages'> | undefined): t is OrgThread => !!t && !!from && !t.closed && !t.mergedInto && !t.movedTo && !waitsOnHisDecisionFor(t, from);
 
 /**
@@ -70,7 +70,8 @@ export function placementLines(file: Pick<ThreadsFile, 'threads'>, reads: readon
  *  1. A line names it in any form: the node's word already, `opened` (its marks go, it is a card).
  *  2. Else the turn's lines write exactly one thread (a merge line writes its target; a thread merged
  *     away by a line writes none), open here and not waiting on a decision his words could answer (one
- *     asked after them, as by this turn's own line, they cannot): it `join`s that one.
+ *     asked after them, as by this turn's own line, they cannot; with every message read on its own, none can by joining,
+ *     asked-answer.ts): it `join`s that one.
  *  3. Else (no line, or lines for two or more threads, or the one waits on his decision): `chat`.
  * No clock and no reading of his words: the node's lines, and through joinable one order alone (whether
  * a decision was asked after his words, thread-one-matter.ts waitsOnHisDecisionFor). Pure but for the switches.

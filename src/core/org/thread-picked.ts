@@ -9,7 +9,7 @@
 import { choicesIn, choicesOf, type AskChoice, type Picked } from './thread-ask-choices.js';
 import { BOARD_CHOICE_REF, holdsHeld, liveHeld, markOf, type HeldKind } from './held-marks.js';
 import { personsReply } from './thread-answer-facts.js';
-import { optionOf, pickOf, type RepickThread } from './thread-repick.js';
+import { labelSaid, optionOf, pickOf, type RepickThread } from './thread-repick.js';
 import { answeredByHim, askStands, type ThreadReply } from './thread-requests.js';
 import type { ThreadMessage } from './thread-message-types.js';
 import type { OrgThread } from './thread-types.js';
@@ -30,11 +30,11 @@ const labelled = (r: ThreadReply, label: string | undefined): Picked | undefined
 export const pickAdded = (r: ThreadReply, at: string, pick: Picked): ThreadReply => choseOn(r, r.acted?.at ?? at, pick.id ? pick : labelled(r, pick.label) ?? pick);
 
 /** The choice of `r` his message `m` is, alone or with words of his under it. */
-export const pickedIn = (r: ThreadReply, m: Pick<ThreadMessage, 'text' | 'delivery' | 'onQuestion'>): Picked | undefined =>
-  (personsReply(m) ? labelled(r, optionOf(m, choicesOf(r).map((c) => c.label), r.ask)) : undefined);
+export const pickedIn = (r: ThreadReply, m:  Pick<ThreadMessage, 'text' | 'delivery' | 'onQuestion'> & { via?: string }): Picked | undefined =>
+  (personsReply(m) ? labelled(r,  optionOf(m, choicesOf(r).map((c) => c.label), r.ask) ?? (m.via === 'chat' || m.via === 'import' ? labelSaid(m.text, choicesOf(r).map((c) => c.label)) : undefined)) : undefined);
 
 /** The asking message `r` settled by his message `m`: the choice it names is his pick. */
-export const settledBy = (r: ThreadReply, m: Pick<ThreadMessage, 'at' | 'text' | 'delivery' | 'onQuestion'>): ThreadReply => choseOn(r, m.at, pickedIn(r, m), personsReply(m));
+export const settledBy = (r: ThreadReply, m:  Pick<ThreadMessage, 'at' | 'text' | 'delivery' | 'onQuestion'> & { via?: string }): ThreadReply => choseOn(r, m.at, pickedIn(r, m), personsReply(m));
 
 /** `t` with each reply as `f` gives it; `t` itself when none changed. Pure. */
 export const withReplies = (t: OrgThread, f: (r: ThreadReply) => ThreadReply): OrgThread => {
@@ -48,7 +48,7 @@ const bringsItem = (t: OrgThread, kind: HeldKind, post: { from?: string; ref?: s
   (kind === 'letter' ? post?.from === 'letter' && !!post.ref && post.ref === t.letter?.id : !!post && post === t.opener && post.ref === BOARD_CHOICE_REF);
 
 /** The message that asks the letter or Board choice of `t`: the one with the item's choices, else the one still open under the item's own post, else the one the thread waits on for it. */
-function itemQuestion(t: OrgThread, kind: HeldKind): ThreadReply | undefined {
+export function itemQuestion(t: OrgThread, kind: HeldKind): ThreadReply | undefined {
   const open = (rs: readonly ThreadReply[] | undefined) => (rs ?? []).filter((r) => r.kind === 'ask' && !r.options?.length);
   const posts = [t.opener, ...t.messages], asks = posts.flatMap((h) => open(h?.replies));
   const its = JSON.stringify(choicesIn(markOf(t, kind) as Parameters<typeof choicesIn>[0]));

@@ -354,7 +354,7 @@ describe('a decision line carries what a write after his words needs', () => {
 
   // 2026-11-29, real use: a turn closed one thread with a thread_update call and wrote a line for
   // another; a line carries his words now, so neither a close he asked for nor a combine needs a call.
-  it('a line carries his own words: a close with done, a combine with merge, nowhere else', () => {
+  it('a line carries his own words: a close with done, a combine with merge, his answer to a waiting decision with any state', () => {
     const close = readCardTags(`<walnut-card thread="${FENCE}" state="done" words="the fence is done, close it" summary="Posts are in."/>`)
     expect(close.errors).toEqual([])
     expect(close.cards).toEqual([{ thread: FENCE, state: 'done', words: 'the fence is done, close it', summary: 'Posts are in.' }])
@@ -362,14 +362,16 @@ describe('a decision line carries what a write after his words needs', () => {
     expect(readCardTags(`<walnut-card thread="${FENCE}" state="done" user_words="close it"/>`).cards).toEqual([{ thread: FENCE, state: 'done', words: 'close it' }])
     const other = 'th-0000000000b2'
     expect(readCardTags(`<walnut-card thread="${FENCE}" merge="${other}" words="put these two together"/>`).cards).toEqual([{ thread: FENCE, merge: other, words: 'put these two together' }])
-    // A merge still goes alone otherwise, and words mean nothing on any other state.
+    // A merge still goes alone otherwise.
     expect(readCardTags(`<walnut-card thread="${FENCE}" merge="${other}" words="together" title="Fence"/>`).errors[0]).toMatch(/merge goes alone/)
     expect(readCardTags(`<walnut-card thread="${FENCE}" merge="${other}" words="together" summary="Fence"/>`, RIDES).errors[0]).toMatch(/merge goes alone/)
-    for (const state of ['working', 'waiting', 'answered', 'needs']) {
-      const read = readCardTags(`<walnut-card thread="${FENCE}" state="${state}" ask="Which wood?" words="close it"/>`)
-      expect(read.cards, state).toEqual([])
-      expect(read.errors[0], state).toMatch(/words="\.\.\." quotes him asking to close the thread, with state="done"/)
+    // On a thread whose decision waits they answer it, with whatever state the line gives it; the id names one of several (2026-12-27).
+    for (const state of ['working', 'waiting', 'answered', 'done']) {
+      const read = readCardTags(`<walnut-card thread="${FENCE}" state="${state}" decision="ak-1cedar22" words="cedar, please"/>`)
+      expect(read.errors, state).toEqual([])
+      expect(read.cards[0], state).toMatchObject({ words: 'cedar, please', answersId: 'ak-1cedar22' })
     }
+    expect(readCardTags(`<walnut-card thread="${FENCE}" state="working" decision="ak-1cedar22"/>`).errors[0]).toMatch(/decision go with/)
   })
 
   it('the op\'s own field names read as the same attributes, one table', () => {

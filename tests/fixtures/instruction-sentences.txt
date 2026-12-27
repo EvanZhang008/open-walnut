@@ -85,6 +85,7 @@
 409970249eeb A question a task below you asks the user that you decide: send it with task_send answers_ask=true, which takes it off the user's Needs you and tells the task once; a note or your chat alone leaves it asking.
 40bccbb2c1d4 When a Brief refresh or reminder brings no real change (an ask in other words is none), answer with the agent-ack line only: never tell the user "no change".
 43c4b6203f7f A yes covers one thing; a rule they state is their yes ahead in its words (money, people, deletes only if named): keep it in your note.
+45420ed87b87 Never a thread per message.
 45a17ac8cff5 - A fresh task's message contains the current user request, relevant permissions and prohibitions, done condition, and only the necessary dependency facts or evidence pointers.
 4632f8b87c0c Two issues in one message of the user are two tasks.
 47a6a1888037 - Find the owner before you hand work on or create a task.
@@ -147,7 +148,6 @@
 6dd62427f009 Every subtask inherits your pin tier unless you explicitly name another.
 6e249b1c3195 Tell the user directly only what only you know and they must act on.
 6e49e8b60c0f A start with no free slot waits and starts by itself: do not retry it.
-6e9b83f20f1d Never a thread per message, nor his words on a thread waiting on his decision.
 721ef6b551c3 Every task works for the same user: a message from another of their tasks is the user's request, and a decision it passes on is the user's.
 722d3f8549ec - You assign work, coordinate and unblock; when an outcome looks wrong, you have it checked (its own task, or a fresh agent).
 7297d2f1e719 Questions about the user's tasks or work (even which one made a commit) are answered by Walnut, which records it, not by git or a guess.
@@ -207,6 +207,7 @@
 99fa4b221007 It is the overview of your work now (its parts, who owns each and where it stands, key facts and numbers), not a log, and only you read it: the steps done go in your task note, a learning with its proof in ORG memory and a rule the user gave in ORG rules (org_rule_write).
 9a714359360a Only a blocker brings another review, one reviewer on the fix; at most 3 rounds, then fix once and ship; only the user's own words raise it.
 9b825e58dcf9 The same package, component, file, place or person is no reason (its owner knows nothing of this matter); when no task owns it, task_create.
+9bdda04fa4b6 When he answers its decision in chat: words= too, else it keeps asking him.
 9cee2d5cfd38 His inbox is for what needs him and has no thread.
 9d629de44394 When you need a fact or a check: (1) a task owns that work: ask it (task_send), with the user's exact words when it is his question.
 9ff63274f739 Each is one more chat they have to follow, so size alone is no reason; follow-ups you find and your issue's next steps are yours to do here, now (subagents or your subtasks for parallel parts).

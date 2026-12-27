@@ -2,7 +2,8 @@
  * A decision he has not made never leaves him by itself (2026-12-26, threads_request_response: an agent asked him one, then
  * wrote a plain answer to something else, and the question and its choices were gone from his card). It goes in three ways:
  *
- * 1. he picked or wrote an answer (any words of his on it, a question back too, or his own close of the card);
+ * 1. he picked or wrote an answer (any words he typed on the card, a question back too, or his own close of it); words from his
+ *    chat only when the agent says they answer it (asked-answer.ts);
  * 2. the agent says it is void, and why: a close with close_why (thread-node-close.ts), or, on a card that stays open, its
  *    `outdated` line (organize/outdated.ts);
  * 3. the agent asks another decision in its place: a new question on the card (thread-requests-replies.ts askedHere), or a
@@ -57,7 +58,7 @@ export function ofItem(r: ThreadReply, t: AskingThread, after?: AskingThread): b
 export function undecidedOn(before: AskingThread, replies: readonly ThreadReply[], after?: AskingThread): ThreadReply | null {
   if (!eachMessageRead()) return null;
   const r = standingAsk(replies, before as never);
-  return r && askStands(r, before as never) && !ofItem(r, before, after) ? r : null;
+  return r && askStands(r, before as never) && (!ofItem(r, before, after) || (items && r.askId !== before.reportAsk?.id)) ? r : null;
 }
 
 /** The write says the question is void, on a card that stays open: a new `outdated` line, on one that leaves him. */

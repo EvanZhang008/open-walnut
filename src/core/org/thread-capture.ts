@@ -134,7 +134,7 @@ async function askThreadCapture(taskId: string, input: CaptureInput, words: NonN
   const messageId = newThreadMessageId();
   const draft: FileMessageInput = {
     text: words.text, images: words.images, via: input.threadId ? 'follow-up' : words.via, threadId: target.id,
-    key: input.key ?? `fu-${messageId}`, ...(input.sid ? { sid: input.sid } : {}),
+    key: input.key ?? `fu-${messageId}`, onCard: true, ...(input.sid ? { sid: input.sid } : {}),
     // A filing only (a drained send): not live from his card (threads-model.ts ThreadMessage.notLive).
     ...(input.fileOnly ? { notLive: true as const } : {}),
     ...(input.threadId && input.press ? { press: input.press } : {}),
@@ -275,6 +275,7 @@ export async function prepareThreadCapture(input: {
     ...(card ? { asksLines: true } : {}),
     ...(words.about ? { about: words.about } : {}),
     ...(words.letter ? { letter: words.letter } : {}),
+    ...(cardThread ? { onCard: true } : {}),
     ...(named ? { threadId: named } : { joinRecent: windowMs('WALNUT_THREAD_JOIN_SECS', SAME_CONVERSATION_MS) }),
     // A Follow up carries a key of its own, so a send of it on to the node holding the thread now
     // (it moved between this plan and the write) finds it filed (thread-follow.ts deliverMovedFollowUp).

@@ -1,0 +1,86 @@
+/**
+ * A decision he has not made leaves him in three ways only: he answered it, the agent said it is void and why, or it asked
+ * another in its place. His chat words are an answer only through the one judge (src/core/org/asked-answer.ts, 2026-12-27: two
+ * reviews each found doors that did not ask it). So every place in src/core that ends a question is listed here with what
+ * lets it, read from the source: a new one fails until it has a row, and one whose row says his words must ask the judge.
+ */
+import fs from 'node:fs'
+import path from 'node:path'
+import { describe, expect, it } from 'vitest'
+
+const ROOT = path.resolve(import.meta.dirname, '../../../src/core')
+/** What marks a question over: its answer (settledBy, choseOn, pickAdded), or that it asks no more (wasAsked, endedReportAsk). */
+const ENDS = /\b(?:settledBy|choseOn|pickAdded|wasAsked|endedReportAsk)\(/
+/** What asks the judge, or reads what it left on his message. */
+const JUDGE = /\b(?:judged|mayAnswer|answerOf|repliedSinceAsk|decisionNamedIn|answersStanding)\(|\bm\.answers\b|\bbeside\b/
+
+/** `words`: his words end it, so the function asks the judge. `press`: by the id or the box he pressed. `agent`: the agent's own word. `item`: its own item ended. `carries`: moves an end that was made elsewhere. */
+type How = 'words' | 'press' | 'agent' | 'item' | 'carries' | 'defines'
+const ENDERS: Readonly<Record<string, How>> = {
+  'org/asked-answer.ts#answeredWith': 'agent',
+  'org/held-thread-model.ts#settleHeldThread': 'item',
+  'org/one-decision-answered.ts#withQuestionsAnswered': 'carries',
+  'org/thread-picked.ts#choseOn': 'defines',
+  'org/thread-picked.ts#pickAdded': 'defines',
+  'org/thread-picked.ts#settledBy': 'defines',
+  'org/thread-picked.ts#itemPicked': 'item',
+  'org/thread-picked.ts#pickBefore': 'carries',
+  'org/thread-message-numbers.ts#carryFirstPosts': 'carries',
+  'org/thread-questions-back.ts#asking': 'carries',
+  'org/thread-questions-back.ts#pickPut': 'carries',
+  'org/thread-requests-replies.ts#askedHere': 'agent',
+  'org/thread-requests-replies.ts#fileOne': 'agent',
+  'org/thread-requests-replies.ts#wasAsked': 'defines',
+  'org/thread-requests-write.ts#keepDecisions': 'words',
+  'org/thread-requests-write.ts#keepWords': 'carries',
+  'org/thread-requests-write.ts#fileHeldAsk': 'words',
+  'org/thread-requests-write.ts#actOnAsk': 'press',
+  'org/thread-requests-write.ts#actOnAskReply': 'press',
+  'org/thread-return.ts#endedReportAsk': 'defines',
+  'org/thread-supersede.ts#askElsewhere': 'agent',
+  'org/threads-model.ts#fileMessage': 'words',
+  'org/undecided-write.ts#endDecided': 'carries',
+  'org/undecided-write.ts#keepMoved': 'words',
+  'org/undecided-write.ts#keepUndecided': 'words',
+  'org/undecided-write.ts#withoutHeld': 'agent',
+}
+
+/** The code of a file with no comments, by its top-level function. */
+function functionsOf(source: string): Map<string, string> {
+  const out = new Map<string, string>()
+  let name = ''
+  for (const line of source.replace(/\/\*[\s\S]*?\*\//g, (c) => c.replace(/[^\n]/g, '')).split('\n')) {
+    const starts = /^(?:export )?(?:async )?(?:function\*?|const|let) (\w+)/.exec(line)
+    if (starts) name = starts[1]!
+    if (/^import\b/.test(line)) name = ''
+    if (name) out.set(name, `${out.get(name) ?? ''}${line.replace(/(^|\s)\/\/.*$/, '')}\n`)
+  }
+  return out
+}
+const files = (dir: string): string[] => fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? files(path.join(dir, e.name)) : e.name.endsWith('.ts') ? [path.join(dir, e.name)] : []))
+const all = files(ROOT).map((f) => ({ file: path.relative(ROOT, f), code: functionsOf(fs.readFileSync(f, 'utf8')) }))
+const found = new Map(all.flatMap(({ file, code }) => [...code].filter(([, body]) => ENDS.test(body)).map(([name, body]) => [`${file}#${name}`, body] as const)))
+
+describe('every place that ends a question he was asked', () => {
+  it('is listed with what lets it end one', () => {
+    expect([...found.keys()].filter((k) => !ENDERS[k]), 'a new one: his words end a question only through asked-answer.ts').toEqual([])
+    expect(Object.keys(ENDERS).filter((k) => !found.has(k)), 'gone: take its row off').toEqual([])
+  })
+
+  it('asks the one judge where his words end it', () => {
+    const words = Object.entries(ENDERS).filter(([, how]) => how === 'words').map(([k]) => k)
+    expect(words.length).toBeGreaterThan(3)
+    expect(words.filter((k) => !JUDGE.test(found.get(k) ?? ''))).toEqual([])
+  })
+
+  it('and the readers that take his later words for an answer read the judge\'s mark', () => {
+    const body = (key: string): string => { const [file, name] = key.split('#') as [string, string]; return all.find((x) => x.file === file)?.code.get(name) ?? '' }
+    for (const key of ['org/thread-requests-write.ts#answerOf', 'org/thread-requests-write.ts#decideInWords', 'org/thread-requests-write.ts#numberRequests', 'org/ask-threads.ts#repliedSinceAsk']) expect(body(key), key).toMatch(/\bmayAnswer\(/)
+  })
+
+  it('and only the judge marks his words or takes the mark off', () => {
+    const writers = all.filter(({ code }) => [...code.values()].some((b) => /\bbeside: (?:true|_\w+)/.test(b))).map((x) => x.file)
+    // ask-repeat.ts: the words of a question written beside another, no message of his.
+    expect(writers.sort()).toEqual(['ask-repeat.ts', 'org/asked-answer.ts'])
+  })
+})

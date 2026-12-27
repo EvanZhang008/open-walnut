@@ -40,7 +40,7 @@ import type { ThreadWriter } from './thread-message-types.js';
 import { log } from '../../logging/index.js';
 import { askThreadsNow, holdsAskThreads, keepsThreads, setAskThreads, type ThreadKeeper } from './keeps-threads.js';
 import { openNotWaiting, snoozedNow, watchedNow } from './thread-view.js';
-import { deliveryOpen, waitsForAnswer } from './thread-answer-facts.js';
+import { deliveryOpen, mayAnswer, waitsForAnswer } from './thread-answer-facts.js';
 import { typedInBox } from './reads-nothing.js';
 import { namesAnother } from './same-question.js';
 import { isAskThread } from './ask-thread-mark.js';
@@ -162,12 +162,12 @@ export function askPlacesOf(task: PlacedTask | null | undefined, threads: readon
  * stayed in Needs you after his reply: "why this even keep showing after I replied?"). An agent's
  * reply on his behalf and one that never went (dropped) are not his answer, nor his words typed in
  * one box of the card (reads-nothing.ts typedInBox): a question about that box, the decision still
- * his to make (2026-12-07). Pure.
+ * his to make (2026-12-07), nor his chat words kept beside the question (asked-answer.ts). Pure.
  */
 export function repliedSinceAsk(t: Pick<OrgThread, 'messages'> & Partial<Pick<OrgThread, 'reportAsk'>>, askedAt: string | undefined): boolean {
   if (!askedAt) return false;
   // What he said to another question, by the send's own word, is none to this one (pressed-question.ts).
-  return t.messages.some((m) => m.at > askedAt && !(t.reportAsk && namesAnother(m, t.reportAsk.id)) && !typedInBox(m) && m.delivery?.state !== 'dropped' && (!m.delivery?.by || m.delivery.by === 'human'));
+  return t.messages.some((m) => m.at > askedAt && mayAnswer(m) && !(t.reportAsk && namesAnother(m, t.reportAsk.id)) && !typedInBox(m) && m.delivery?.state !== 'dropped' && (!m.delivery?.by || m.delivery.by === 'human'));
 }
 
 /**
