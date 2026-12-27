@@ -5,6 +5,8 @@
  * After each step, and after the page is loaded again: the sentence nobody answered says "No reply yet" beside its own time, once, and its Request never "Acknowledged";
  * the answered one shows its answer with a key of its own; the one whose decision waits says "Needs you".
  * A sentence the agent passed over and a new one in the same Request are two that wait: words that name none answer neither.
+ * A question typed at the card's foot, under words that name none, and one typed with Reply in the first box are two that wait, each in
+ * the box where he put it (2026-12-27): words that name none answer neither and move neither, live and loaded again.
  * And in Time: a line of his in no box, then his Reply in an older Request, answered: the line waits on.
  * Real server and real clicks; the CLI is the mock. Invented garden threads.
  */
@@ -25,17 +27,22 @@ const PAGE_ON = [...PROD, 'threads_cards_tree', 'threads_conversation_status', '
 const SERVER_ON = { ...TIME_SERVER_ON, ...Object.fromEntries(['threads_request_response', 'threads_reply_is_card', 'threads_reply_tag', 'threads_box_input', 'threads_answer_before_ask', 'threads_choice_reads_box'].map((k) => [k, true])) }
 const SIZES = [{ w: 1568, h: 995 }, { w: 390, h: 844 }] as const
 type Size = (typeof SIZES)[number]
-const WALKS = ['ask', 'line', 'reply', 'passed'] as const
+const WALKS = ['ask', 'line', 'reply', 'passed', 'none'] as const
 type Walk = (typeof WALKS)[number]
 
 const now = Date.now(), at = (m: number) => new Date(now - m * 60_000).toISOString()
 const keyOf = (s: Size, walk: Walk) => `00000a${s.w === 390 ? 2 : 1}${WALKS.indexOf(walk) + 1}000`
 const threadOf = (s: Size, walk: Walk) => `th-${keyOf(s, walk)}0`
 const asked = (key: string, k: number, m: number, asks: string, text: string, more: readonly string[] = []) => ({ id: `tm-${key}${k}`, at: at(m + 3), text: asks.toLowerCase(), asks, via: 'chat', req: k, round: 'A', readsNothing: true, answer: { text, at: at(m) }, replies: [{ name: 'A1', id: `rp-${key}${k}0`, at: at(m), filedAt: at(m), from: 'answer', placed: true, kind: 'answer', text }, ...more.map((said, i) => ({ name: `A${i + 2}`, id: `rp-${key}${k}${i + 1}`, at: at(m - i - 1), filedAt: at(m - i - 1), from: 'answer', placed: true, kind: 'answer', text: said }))] })
-const beds = (s: Size, walk: Walk) => ({
+const beds = (s: Size, walk: Walk) => (walk === 'none' ? wetBed(s) : {
   id: threadOf(s, walk), title: `Two beds ${STAMP}`, titled: true, state: 'answered', createdAt: at(90), updatedAt: at(40), latest: 'Both beds are dug',
   messages: [asked(keyOf(s, walk), 1, 60, 'Does the far bed get sun?', 'The far bed gets sun until three.', walk === 'reply' ? ['The far end is in shade by noon.', 'The gate is oiled.'] : []), ...(walk === 'ask' || walk === 'passed' ? [asked(keyOf(s, walk), 2, 40, 'Does the near bed drain?', 'The near bed drains well.')] : [])],
 })
+/** His messages here have no title, so no box has a number. */
+const wetBed = (s: Size) => {
+  const his = (k: number, m: number, text: string, said: Array<[string, number, string]>) => ({ id: `tm-${keyOf(s, 'none')}${k}`, at: at(m), text, via: 'follow-up', req: 39 + k, round: 'AB'[k - 1], readsNothing: true, inBox: true, ...(said.length ? { answer: { text: said.at(-1)![2], at: at(said.at(-1)![1]) } } : {}), replies: said.map(([kind, min, words], i) => ({ name: `${'AB'[k - 1]}${i + 1}`, id: `rp-${keyOf(s, 'none')}${k}${i}`, at: at(min), filedAt: at(min), from: 'answer', placed: true, kind, text: words })) })
+  return { id: threadOf(s, 'none'), title: `One wet bed ${STAMP}`, titled: true, state: 'answered', createdAt: at(90), updatedAt: at(20), latest: 'The valve is fine', messages: [his(1, 80, 'how did the water get in', [['answer', 70, 'By the wet marks: only the lower shelf was wet.'], ['update', 20, 'Watching it through the night.']]), his(2, 15, 'please change the timer and tell me', [])] }
+}
 
 type Lead = { task: string; sid: string }
 const leads = new Map<string, Lead>(), made: string[] = []
@@ -215,6 +222,67 @@ for (const s of SIZES) test(`one passed over and a new one in its Request: words
   await expect(box(1)).toContainText(SIZE, { timeout: 60_000 })
   await expect(box(1).getByText('No reply yet')).toHaveCount(0)
   await shot(page, card(), `7-both-named-${s.w}`)
+})
+
+// 2026-12-27: the line at the foot moved into the first box after a reload, and one reply that named none ended both.
+for (const s of SIZES) test(`a line at the foot and a Reply in the first box: words that name none answer neither and move neither, ${s.w}`, async ({ page, request }) => {
+  const lead = leads.get(`none${s.w}`)!, id = threadOf(s, 'none'), FIRST = 'Which shelf was wet?', TAP = 'Is the tap by the wall shut?', LONG = 'How long did the shelf stay wet?'
+  let pane = await openPane(page, s, lead)
+  await pane.getByTestId('org-threads-view-list').first().click()
+  const card = () => pane.locator(`[data-testid="org-thread"][data-thread-id="${id}"]:not([data-copy])`).first()
+  // Whole, or folded to its line once the page is loaded anew.
+  const box = (words: string) => card().locator('[data-request]').filter({ hasText: words })
+  const sends = async (words: string) => { await expect(page.locator('textarea:focus')).toBeVisible(); await page.keyboard.type(words); await page.keyboard.press('Enter'); return numberOf(request, lead.task, id, words) }
+  const reply = async (words: string) => { await card().getByRole('button', { name: 'Reply', exact: true }).filter({ visible: true }).first().click(); return sends(words) }
+  const foot = async (words: string) => { await card().locator('textarea').last().click(); const no = await sends(words); await page.keyboard.press('Escape'); return no }
+  const waiting = async () => { const t = await stored(request, lead.task, id); return (t.status5.unanswered ?? []).map((x) => t.messages.find((m) => m.id === x)?.text) }
+
+  await foot('Is the shut valve warm?')
+  await reply(FIRST)
+  // Named by nothing while several wait, these words are an item of their own: the last of the card, over its foot.
+  await nodeSays(request, lead.task, id, { reply: '**The lower shelf was wet.** The upper one stayed dry.', state: 'answered' })
+  await expect(card()).toContainText('The upper one stayed dry.')
+  const nos = (await stored(request, lead.task, id)).messages.slice(1).map((m) => `#${m.req}`), DONE = 'The timer is changed and the valve is cold.'
+  await agentLine(request, lead.sid, `${DONE}\n\n<walnut-card thread="${id}" state="answered" continues="${[...new Set(nos)].join(' ')}"/>`)
+  await expect(card()).toContainText(DONE, { timeout: 60_000 })
+  await expect.poll(waiting).toEqual([])
+
+  await foot(TAP)
+  const long = await reply(LONG)
+  const NONE = 'Two hours. Then all was dry.'
+  /** Both wait, each in its own box; `none`: the words that name none stand on the card once, in neither. */
+  const both = async (when: string, none: boolean) => {
+    for (const words of [TAP, LONG]) {
+      await expect(box(words), `${when}: ${words}`).toHaveCount(1)
+      await beside(box(words), [words], when)
+      if (none) await expect(box(words), `${when}: ${words}`).not.toContainText(NONE)
+    }
+    await expect(box(LONG), `${when}: in the first box`).toContainText(FIRST)
+    await expect(box(TAP), `${when}: in a box of its own`).not.toContainText(FIRST)
+    await expect(card().getByText('No reply yet').filter({ visible: true }), when).toHaveCount(2)
+    if (none) await expect(card().getByText(NONE).filter({ visible: true }), when).toHaveCount(1)
+    expect(await waiting(), when).toEqual([TAP, LONG])
+  }
+  await both('asked', false)
+  await shot(page, card(), `8-both-asked-${s.w}`)
+  await nodeSays(request, lead.task, id, { reply: NONE, state: 'answered' })
+  await expect(card()).toContainText(NONE)
+  await both('named none', true)
+  await shot(page, card(), `8-named-none-${s.w}`)
+  pane = await openPane(page, s, lead)
+  await both('loaded again', true)
+  await shot(page, card(), `8-named-none-loaded-${s.w}`)
+
+  // One is named; the other waits alone, so the next words that name none are its answer.
+  await agentLine(request, lead.sid, `It was wet for two hours in all.\n\n<walnut-card thread="${id}" state="answered" continues="#${long}"/>`)
+  await expect(box(LONG)).toContainText('It was wet for two hours in all.', { timeout: 60_000 })
+  await expect(box(LONG).getByText('No reply yet')).toHaveCount(0)
+  expect(await waiting(), 'one named').toEqual([TAP])
+  await nodeSays(request, lead.task, id, { reply: 'The tap is shut and dry.', state: 'answered' })
+  await expect(box(TAP)).toContainText('The tap is shut and dry.')
+  await expect(card().getByText('No reply yet')).toHaveCount(0)
+  expect(await waiting(), 'one waited').toEqual([])
+  await shot(page, card(), `8-both-answered-${s.w}`)
 })
 
 // 2026-12-26: "No reply yet" stood in the room his field had, beside his words, and pressed them to a grey line till he loaded the page again.

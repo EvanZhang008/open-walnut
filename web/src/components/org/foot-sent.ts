@@ -169,9 +169,9 @@ export function useFootSends(t: OrgThread, { slot, sent }: Pick<ReturnType<typeo
     /** He sends `words`, a reply to box `to` (none: to the card). Null: not drawn as a message. */
     send: (words: string, images: readonly ImageAttachment[] | undefined, to: CardBox<OrgThreadMessage> | null): SentInPlace | null => {
       if (!on || t.closed) return null;
-      const re = to ? wordsRefOf(t, to).re : undefined;
+      const ref = to ? wordsRefOf(t, to) : undefined, re = ref?.re;
       const s = sentNow(t, words, { from: 'foot', images, re });
-      const asked = !!re && !!askedOn(t.messages, re).sameAs;
+      const asked = !!ref && !!askedOn(t.messages, ref).sameAs;
       s.run = (asked && drawnRun(t.id, to!.key)) || s.key;
       const card = cardNow(), end = card && endInList(card);
       const el = card && Array.from(card.querySelectorAll('textarea[data-draft-key]')).find((x) => x.getAttribute('data-draft-key') === key), list = el && scrollerOf(el), unread = list ? unreadInSight(list) : [];

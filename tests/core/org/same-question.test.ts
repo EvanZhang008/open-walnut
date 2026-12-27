@@ -8,7 +8,7 @@
  */
 import { describe, expect, it } from 'vitest'
 import type { OrgThread, ThreadMessage } from '../../../src/core/org/threads-model.js'
-import { headsOf } from '../../../src/core/org/same-question.js'
+import { headsOf, saidAgain, typedAt } from '../../../src/core/org/same-question.js'
 import { withRequestWords, type RequestWords } from '../../../src/core/org/request-words-write.js'
 import { threadStatus } from '../../../src/core/org/thread-status5.js'
 import { requestsOf, type RequestThread, type ThreadReply } from '../../../src/core/org/thread-requests.js'
@@ -144,5 +144,23 @@ describe('what a line\'s follows and asks store', () => {
   it('a message sent while the reply was written is not spoken for', () => {
     const t = put(three(), { asks: 'How deep, again?' }, (_t, m) => m.id !== 'tm-a00003').t
     expect((t.messages as Array<Msg & { asks?: string }>).map((m) => m.asks)).toEqual([undefined, 'How deep, again?', undefined])
+  })
+})
+
+describe('typed on words that answer none of his (kept under his message, drawn on their own)', () => {
+  const none = { id: 'rp-none', noAnswer: true as const }
+  const box = answered(1, 10, 'How deep do the tulips go?', '15 cm.')
+  const kept = { ...box, replies: [...box.replies!, reply('A2', 14, 'The bed was measured.', none)] } as Msg
+  const typed = (extra: object) => msg(2, 20, 'And the roses?', { re: box.id, ...extra } as Partial<Msg>)
+  it.each([['by the reply he pressed', { replyTo: { thread: T, id: 'rp-none' } }], ['by the name his send gave', { reReplies: ['A2'] }]])('is in no box of his, known %s', (_how, extra) => {
+    expect(typedAt([kept, typed(extra)], typed(extra)).re).toBe('rp-none')
+  })
+  it.each([['the answer beside it', { reReplies: ['A1'] }], ['both', { reReplies: ['A1', 'A2'] }], ['none by name', {}]])('typed on %s, it is in the box it names', (_how, extra) => {
+    expect(typedAt([kept, typed(extra)], typed(extra)).re).toBe(box.id)
+  })
+  it('one filed in that box before this rule is not taken for one the agent said he asked again', () => {
+    const old = typed({ sameAs: box.id, reReplies: ['A2'] })
+    expect(saidAgain([kept, old], old)).toEqual([])
+    expect(headsOf([kept, old]).get(old.id)).toBe(box.id)
   })
 })

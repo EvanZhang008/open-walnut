@@ -13,7 +13,7 @@ import { answersReadOn, type AckSeen } from './thread-left';
 import { boxFollowUpOn } from '../../../../src/core/org/thread-box-follow-up';
 import { withRecord } from './thread-row-merge';
 import { ackAnswerOn } from '../../../../src/core/org/thread-answer-ack';
-import { requestToBe } from '../../../../src/core/org/same-question';
+import { requestToBe, typedAt } from '../../../../src/core/org/same-question';
 import { choiceReadsRead } from '../../../../src/core/org/reads-nothing';
 
 /**
@@ -21,7 +21,7 @@ import { choiceReadsRead } from '../../../../src/core/org/reads-nothing';
  * reads (none: it draws none), and its key on the page (`key`: thread-card-boxes.tsx `data-entry`;
  * where the focus follows from, ack-stay-focus.ts boxPressOf).
  */
-export interface HeardBox { re: string; seen: AckSeen | null; key?: string; /** Pictures went with his words, or alone. */ pictures?: true }
+export interface HeardBox { re: string; /** The replies of it his words name (box-ref.ts BoxRef). */ replies?: readonly string[]; seen: AckSeen | null; key?: string; /** Pictures went with his words, or alone. */ pictures?: true }
 
 /** The id of his words drawn before the server files them (heardOn): never a message of the server's. */
 const LOCAL_WORDS = 'local-';
@@ -50,11 +50,24 @@ export function filedFor(messages: readonly OrgThread['messages'][number][], wor
 export const guessFiled = (m: OrgThread['messages'][number], messages: readonly OrgThread['messages'][number][]): boolean =>
   isLocalWords(m) && !!filedFor(messages, m.text, m.at);
 
-/** The question of his he typed in the box of, whose Request his words are part of: as the server files them (thread-requests-write.ts askedIn). None for a box of the node's own words. */
-export const askedOn = (messages: readonly OrgThread['messages'][number][], re: string): { sameAs?: string } => (messages.some((m) => m.id === re && !(m as { reactsTo?: unknown }).reactsTo) ? { sameAs: re } : {});
+type TypedIn = Pick<HeardBox, 're' | 'replies'>;
+/** The box his words are in, by the server's own rule: words of the agent's that answer none of his are an item of their own (`reReplies`: their name), not the message they are kept under (same-question.ts typedAt). */
+const boxOf = (messages: readonly OrgThread['messages'][number][], { re, replies }: TypedIn): { re: string; reReplies?: readonly string[] } => {
+  const at = replies && typedAt(messages as Parameters<typeof typedAt>[0], { id: '', re, reReplies: replies }).re;
+  return at && at !== re ? { re: at, reReplies: replies } : { re };
+};
 
-/** The request his words typed in box `re` are filed in: the one before them, or one of their own under the question of that box. */
-const inRequest = (messages: OrgThread['messages'], re: string) => { const { joins, ...to } = requestToBe(messages, { re }); return joins ? to : { ...askedOn(messages, re), ...to }; };
+/** The question of his he typed in the box of, whose Request his words are part of: as the server files them (thread-requests-write.ts askedIn). None for a box of the node's own words. */
+export const askedOn = (messages: readonly OrgThread['messages'][number][], box: TypedIn): { sameAs?: string } => {
+  const { re } = boxOf(messages, box);
+  return messages.some((m) => m.id === re && !(m as { reactsTo?: unknown }).reactsTo) ? { sameAs: re } : {};
+};
+
+/** The request his words typed in `box` are filed in: the one before them, or one of their own under the question of that box. */
+const inRequest = (messages: OrgThread['messages'], box: TypedIn) => {
+  const on = boxOf(messages, box), { joins, ...to } = requestToBe(messages, on);
+  return { ...(on.reReplies ? { reReplies: [...on.reReplies] } : {}), ...(joins ? {} : askedOn(messages, box)), ...to };
+};
 
 /**
  * A thread he just wrote on, as the server files it: working (the node's move), its held ask
@@ -73,7 +86,7 @@ export function heardOn(t: OrgThread, saved?: OrgThread, words?: string, at: str
   // the whole card, an older answer he had not read was greyed and its thread off the top of the chat until the
   // server answered, and both came back (2026-12-24, QA: the card he chose on jumped 29 to 79 px).
   const pick = !box && t.state === 'needs' && choiceReadsRead();
-  const local = { id: localId(at), at, text: words ?? '', via: 'follow-up' as const, ...(box ? { re: box.re, readsNothing: true as const, ...inRequest(rest.messages, box.re) } : pick ? { chose: true as const, notLive: true as const, readsNothing: true as const } : {}) };
+  const local = { id: localId(at), at, text: words ?? '', via: 'follow-up' as const, ...(box ? { re: box.re, readsNothing: true as const, ...inRequest(rest.messages, box) } : pick ? { chose: true as const, notLive: true as const, readsNothing: true as const } : {}) };
   // The record the server answered with is the owner's own: what the list adds (its owner, can_answer_now) stays (thread-row-merge.ts).
   const merged = saved ? withRecord(rest, saved)
     : (words?.trim() || box?.pictures) && !filed(rest.messages, words ?? '', at) ? { ...rest, messages: [...rest.messages, local] } : rest;

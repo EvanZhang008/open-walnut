@@ -62,7 +62,7 @@ interface TypedIn { re?: string; reReplies?: readonly string[]; replyTo?: { id: 
 interface WithAsks extends AskedMessage, TypedIn {
   at?: string;
   onQuestion?: OnQuestion; answers?: { ask_id?: string }; took?: { askId?: string; state?: string };
-  replies?: ReadonlyArray<{ id?: string; kind?: string; at?: string; askId?: string; acted?: unknown }>;
+  replies?: ReadonlyArray<{ id?: string; name?: string; kind?: string; at?: string; askId?: string; acted?: unknown; noAnswer?: unknown }>;
   passedAt?: string;
 }
 /** His message the newest of the questions `is` keeps was put under, of those asked by `by` where it is given. */
@@ -100,14 +100,27 @@ const repliedUnder = (messages: readonly WithAsks[], m: WithAsks): string | unde
   return to ? messages.find((x) => x.id !== m.id && !x.reactsTo && x.replies?.some((r) => r.id === to))?.id : undefined;
 };
 /**
- * `m` as typed in the box it names; where that is no message of his (a box of the agent's own words, one gone since), under the message
- * whose answer he replied to (2026-12-26: such a Reply left the question before it read as answered with it); else in the Request of the question he wrote it on (placeOf; 2026-12-26: his answer in his
+ * The words of the agent's that `m` is a reply to, where they answer none of his (ThreadReply.noAnswer): the store keeps them under a
+ * message of his, a place only, and the card draws them as an item of their own. What he types on that item, or at the card's foot
+ * under it, is in no Request of his (2026-12-27: it was filed in the Request of that message, so two questions he had put in two
+ * places were one that waited, and words that named neither answered both). Pure.
+ */
+const onKeptWords = (messages: readonly WithAsks[], m: WithAsks): string | undefined => {
+  const to = m.replyTo?.id, names = to ? [] : named(m), box = names.length ? messages.find((x) => x.id === m.re) : undefined;
+  const its = (x: WithAsks): boolean => x === box || (box?.req !== undefined && x.req === box.req && x.reqNode === box.reqNode);
+  if (!to && !box) return undefined;
+  const on = messages.flatMap((x) => (x.id === m.id || (!to && !its(x)) ? [] : (x.replies ?? []).filter((r) => (to ? r.id === to : names.includes(r.name ?? '')))));
+  return on.length && on.every((r) => r.noAnswer && r.kind !== 'ask') ? on[on.length - 1]!.id : undefined;
+};
+/**
+ * `m` as typed in the box it names: the item itself, where that is words of the agent's that answer none of his (onKeptWords);
+ * where it is no message of his (a box of the agent's own words, one gone since), under the message whose answer he replied to (2026-12-26: such a Reply left the question before it read as answered with it); else in the Request of the question he wrote it on (placeOf; 2026-12-26: his answer in his
  * own words, and what he typed on under it, were each a "Message" of no Request after a reload). The number it gets, the
  * question it is read under and the page's guess of both ask here. Pure.
  */
 export function typedAt<M extends WithAsks>(messages: readonly WithAsks[], m: M): M {
   const his = !!m.re && messages.some((x) => x.id === m.re);
-  const re = (his ? undefined : repliedUnder(messages, m)) ?? m.re ?? placeOf(messages, m);
+  const re = onKeptWords(messages, m) ?? (his ? undefined : repliedUnder(messages, m)) ?? m.re ?? placeOf(messages, m);
   return re && re !== m.re ? { ...m, re } : m;
 }
 /**
@@ -115,7 +128,7 @@ export function typedAt<M extends WithAsks>(messages: readonly WithAsks[], m: M)
  * line's write kept them, else, on one stored before it did, a pointer to another message than that box. Pure.
  */
 export function saidAgain(messages: readonly WithAsks[], m: WithAsks & { asksAgain?: readonly string[] }): readonly string[] {
-  return m.asksAgain ?? (m.sameAs && m.sameAs !== typedAt(messages, m).re ? [m.sameAs] : []);
+  return m.asksAgain ?? (m.sameAs && m.sameAs !== m.re && m.sameAs !== typedAt(messages, m).re ? [m.sameAs] : []);
 }
 /** The replies his words name: a Reply that reads none (NO_REPLY) names none. */
 const named = (m: TypedIn): readonly string[] => (m.reReplies ?? []).filter((n) => n !== NO_REPLY);
