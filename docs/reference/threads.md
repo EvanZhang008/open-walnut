@@ -62,8 +62,8 @@ Two more rules the user set and every part below serves:
   `thread_update` `user_words`, or `thread_file` `answers: true`, with `decision="<id>"` where several wait
   (a line and `thread_update`). Walnut checks that he wrote those words himself after he was asked, on a card
   or only in the chat of the holder's task or the writer's (`thread-elsewhere.ts` `hisWordsOn`; what a session
-  filed as his is no proof), and stores that message as his answer; quoted words that are a choice's label,
-  whole, are his pick (`quoted`, with the question and the choice kept as a press keeps them, `onQuestion`). A quote under 6 letters must be the whole message. Marking it is the reply to it: a marked
+  filed as his is no proof), and stores that message as his answer, whole; only when the whole message is a choice's label is it
+  his pick, for a quote may be half of what he said ("by hand" out of "Not by hand, please"; `quoted`, with the question and the choice kept as a press keeps them, `onQuestion`). A quote under 6 letters must be the whole message. Marking it is the reply to it: a marked
   answer never says "No reply yet" and holds back no next question, though he wrote on after it (`thread-status5.ts` `hisOf`,
   as a choice he pressed); only the same question again, and a close with no words, wait until the agent says what came of it. His
   chats are read for 5 s at most, inside the call's own limit, and nothing is written once the caller stopped waiting.

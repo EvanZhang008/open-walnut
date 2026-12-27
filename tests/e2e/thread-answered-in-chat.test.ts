@@ -296,6 +296,18 @@ describe.each([['the JSON files', false], ['the database', true]] as const)('a d
     expect([t.state, t.reply, t.closed]).toEqual(['answered', 'The rake is sharp.', undefined])
   }, 120_000)
 
+  it('a choice quoted out of a longer message is no pick: his answer is the whole message; the choice alone is one', async () => {
+    const PICKS = ['By hand', 'With the digger']
+    for (const [i, [words, quote, pick]] of ([['Not by hand, please, my back hurts.', 'by hand', undefined], ['With the digger only if it rains, else ask me again.', 'With the digger', undefined], ['by hand.', 'by hand', 'By hand']] as const).entries()) {
+      const id = await asked(`Trench ${i}${N}`, `How is trench ${i} dug${N}?`, PICKS)
+      await chats(id, [words], `state="wip" words="${quote}" latest="On it"`)
+      const [q] = await questions(id)
+      expect([q.acted?.how, q.acted?.pick?.label], words).toEqual([pick ? 'choice' : 'reply', pick])
+      expect((await thread(id)).messages.map((m: { text?: string }) => m.text)).toContain(words)
+      await over(id)
+    }
+  }, 240_000)
+
   it('two decisions on one card: the line names one by its id, else it is told both ids and none ends', async () => {
     const id = await asked(`Fence colour${N}`, `Is the fence grey or white${N}?`, ['Grey', 'White']), two = await asked(`Fence wood${N}`, `Is the fence larch or oak${N}?`, ['Larch', 'Oak'])
     await mergeThread(flow.taskId, two, id, 'human', { sameDecision: true } as never)

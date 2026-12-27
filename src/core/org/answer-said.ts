@@ -91,7 +91,7 @@ export async function answerSaid(taskId: string, threadId: string, words: string
     const held = now.t.messages.find(itself) ?? now.t.messages.find((m) => m.via === 'import' && personsReply(m) && m.at > now.w.at && sameWords(m.text, said.text));
     if (held && !o.decision && answering(now.t)(held)) return { file: cur, out: null };
     const next = held ? { file: cur, id: held.id } : withHisMessage(cur, threadId, { at: said.at, text: said.text, via: said.via === 'follow-up' ? 'chat' : said.via });
-    const after = answeredWith(next.file.threads.find((x) => x.id === threadId)!, now.w, next.id, words, at, now.was), m = after.messages.find((x) => x.id === next.id);
+    const after = answeredWith(next.file.threads.find((x) => x.id === threadId)!, now.w, next.id, at, now.was), m = after.messages.find((x) => x.id === next.id);
     const ended = settleSameDecision({ ...next.file, threads: next.file.threads.map((x) => (x.id === threadId ? after : x)) }, now.t, after, at, undefined, m);
     return { file: ended, out: null, changed: { kind: 'updated', threadId } };
   });

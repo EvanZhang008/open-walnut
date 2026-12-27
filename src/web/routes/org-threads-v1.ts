@@ -72,6 +72,7 @@
  * The session that wrote a summary or a first post is the caller's own, read from its session
  * record (core/org/thread-caller.ts); a `sid`, `host` or `by` in the body is never read.
  */
+import { clause } from '../../utils/format.js';
 import { Router, type NextFunction, type Request, type Response } from 'express'
 import { withReadScope } from '../../core/read-scope.js'
 import { headOutOfMarkup } from '../../core/text-cut.js'
@@ -777,13 +778,13 @@ orgThreadsV1Router.post('/tasks/:id/threads', leaderOnly, route(async (req, res)
   let unended: string | undefined
   if (b.answers === true && thread && filer !== 'human') {
     const id = await threadIdNowOrBelow(task.id, thread), no = await (await import('../../core/org/answer-said.js')).answerSaid(task.id, id, text, { writer: task.id })
-    if (no && !no.none) throw new ThreadError('bad_input', 409, `Nothing filed: ${no.why}.`)
+    if (no && !no.none) throw new ThreadError('bad_input', 409, `Nothing filed: ${clause(no.why)}.`)
     if (!no) {
       const now = (await readThreads(task.id)).threads.find((t) => t.id === id)!
       res.json({ task_id: task.id, thread: await inItsTree(task.id, now), created: false, duplicate: true })
       return
     }
-    unended = `Filed; it answered nothing: ${no.why}.`
+    unended = `Filed; it answered nothing: ${clause(no.why)}.`
   }
   const out = await fileThreadMessage(task.id, {
     text, images, via: 'import', at: atIso, ...(thread ? { threadId: thread } : {}),
@@ -1163,8 +1164,8 @@ orgThreadsV1Router.patch('/tasks/:id/threads/:thread', leaderOnly, route(async (
     if (byId) delete patch.decision
     const no = await (await import('../../core/org/answer-said.js')).answerSaid(there?.node ?? task.id, id, hisAnswer, { writer: task.id, ...(byId ? { decision: which } : {}) })
     const more = Object.keys(patch).length > 0 || !!snoozes || !!titles
-    if (no && (!no.none || !more)) throw new ThreadError('bad_input', 409, `Nothing written: ${no.why}.`)
-    if (no) unasked = `Written; user_words answered nothing: ${no.why}.`
+    if (no && (!no.none || !more)) throw new ThreadError('bad_input', 409, `Nothing written: ${clause(no.why)}.`)
+    if (no) unasked = `Written; user_words answered nothing: ${clause(no.why)}.`
     else if (!more) thread = (await readThreads(there?.node ?? task.id)).threads.find((t) => t.id === id)
   }
   const titleOnly = !!titles && !snoozes && !joinFor && !Object.keys(patch).length

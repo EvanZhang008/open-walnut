@@ -9,7 +9,7 @@
  *    kept on the card as his message, marked `beside` (ThreadMessage), and the question stays with its choices.
  *  - The agent says that they answer it, and with which words (`answerSaid`: words="..." on its line, thread_update
  *    user_words, thread_file answers): Walnut checks that he wrote them after he was asked, and the message is his answer.
- *    A choice is his pick there only when the words it quotes are that choice, whole: kept as a press is (`onQuestion`), marked `quoted`.
+ *    A choice is his pick there only when his whole message is that choice: kept as a press is (`onQuestion`), marked `quoted`.
  *  - A label alone is no exception (2026-12-27: "Yes" to another question of the chat became his Yes to "Shall I burn down
  *    the old shed?", on the one card that turn wrote).
  *
@@ -91,13 +91,14 @@ export function whichDecision(t: OrgThread, id?: string): { w: Waiting } | { why
 }
 
 /**
- * `t` with his message `id`, which stands on it, as his answer to `w`, on the agent's word (`words`: the ones it quoted; a
- * choice they are, whole, is his pick). The question ends as it ends when he answers on the card; one his chat words ended
+ * `t` with his message `id`, which stands on it, as his answer to `w`, on the agent's word. His pick only when his whole message is that
+ * choice: the words the agent quoted may be half of what he said (2026-12-27: "by hand" out of "Not by hand, please" was stored
+ * as By hand). Any other message is his answer in words, whole. The question ends as it ends when he answers on the card; one his chat words ended
  * before (`was`, chatAnswered) holds this answer now, as another pick takes the place of a pick (thread-repick.ts). Pure.
  */
-export function answeredWith(t: OrgThread, w: Waiting, id: string, words: string, at: string, was?: ThreadMessage): OrgThread {
+export function answeredWith(t: OrgThread, w: Waiting, id: string, at: string, was?: ThreadMessage): OrgThread {
   const own = !was && w.kind === 'own' && t.state === 'needs' && (!w.r || !w.r.undecided), { options: _o, ...asked } = t;
-  const pick = labelSaid(words, w.labels), old = was?.onQuestion?.pick;
+  const pick = labelSaid(t.messages.find((x) => x.id === id)?.text ?? '', w.labels), old = was?.onQuestion?.pick;
   let m: ThreadMessage | undefined;
   const messages = t.messages.map((x) => {
     if (x.id !== id) return x;
