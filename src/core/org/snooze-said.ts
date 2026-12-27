@@ -8,6 +8,7 @@
  * are the agent's reading. They answer no decision.
  */
 import { ambientAnswerBy } from '../../lib/answer-by.js';
+import { clause } from '../../utils/format.js';
 import { ANSWER_RETURN_MS } from '../fast-model-call.js';
 import { CHAT_READ_MS, notHisWords } from './answer-said.js';
 import { waitingOnCard } from './asked-answer.js';
@@ -20,7 +21,7 @@ import { ThreadError, type OrgThread, type ThreadPatch, type ThreadWriter } from
 /** How old the words may be: his "wait for Monday" of last week says nothing about a question of today. */
 export const SNOOZE_WORDS_MS = 24 * 3_600_000;
 
-const refused = (why: string): ThreadError => new ThreadError('bad_input', 409, `Nothing written: ${why}. Without user_words the snooze is your own: it wakes you, and what waits on him may stay in his sight.`);
+const refused = (why: string): ThreadError => new ThreadError('bad_input', 409, `Nothing written: ${clause(why)}. Without user_words the snooze is your own: it wakes you, and what waits on him may stay in his sight.`);
 
 /**
  * Words he wrote at `saidAt` count as a press of Snooze at that moment. So they are over once he pressed Snooze, Unsnooze or
@@ -32,9 +33,10 @@ export function checkSnoozeWords(t: OrgThread, saidAt: string, shared: ReadonlyS
   const s = t.snoozed, runs = !!s && Date.parse(s.until) > nowMs && !s.ended;
   const pressed = s?.by === 'human' && !s.wordsAt ? s.at : '', heard = [t.snoozeHeardAt ?? '', pressed].sort().pop()!;
   if (heard >= saidAt && !(runs && s.wordsAt === saidAt)) throw refused('those words put this card aside once already, or he set its snooze himself since he wrote them: leave it with him until he says so again');
-  const replies = [t.opener, ...t.messages].flatMap((h) => validReplies((h as { replies?: unknown } | undefined)?.replies)).filter((r) => !r.acted && !isTold(r) && (r.kind === 'answer' || r.kind === 'update'));
+  const replies = [t.opener, ...t.messages].flatMap((h) => validReplies((h as { replies?: unknown } | undefined)?.replies)).filter((r) => !r.acted && !isTold(r));
   const newest = (of: ReadonlyArray<{ at: string }>): string | undefined => of.map((x) => x.at).filter((at) => at > saidAt).sort().pop();
-  const asked = newest(waitingOnCard(t)), said = asked ?? newest([...replies, ...sweepUnseen(t, nowMs, shared)]);
+  // A second question on a card that asks him already keeps the first one's time on the card (needsAt): its own message says when it came.
+  const asked = newest([...waitingOnCard(t), ...replies.filter((r) => r.kind === 'ask')]), said = asked ?? newest([...replies, ...sweepUnseen(t, nowMs, shared)]);
   if (said) throw refused(`${asked ? 'the question' : 'a reply he has not read'} of ${said} came after his words of ${saidAt}, so they are not about it, and the card stays with him`);
 }
 

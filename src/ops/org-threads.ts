@@ -330,7 +330,7 @@ const UPDATE_INPUT = {
   reopen: z.boolean().optional().describe('Reopen a closed thread'),
   place: z.enum(ACK_PLACES).optional().describe('After his Acknowledge, when his card asks where it goes: closed (over), waiting (on something outside) or working, with place_why'),
   place_why: z.string().max(PLACE_WHY_MAX).optional().describe('What it waits on, or why over'),
-  snooze: z.string().max(40).optional().describe('Hide until a time or duration ("4h", "3d", max a year) that wakes you, or news; "" ends it. On his word: user_words'),
+  snooze: z.string().max(40).optional().describe('Hide until a time or duration ("4h", "3d", max a year) that wakes you, or news; "" ends it'),
   watch: z.boolean().optional().describe('true adds it to his Watching group, false takes it off; never unwatch or close his'),
   watch_at: z.string().max(40).optional().describe('Its place in Watching (ISO time, oldest first)'),
   // The Organize key's stale request (core/org/organize/outdated.ts). A plain string, no union (thread-op-size.test.ts).

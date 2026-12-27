@@ -74,7 +74,10 @@ describe.each([['the JSON files', false], ['the database', true]] as const)('a s
     clock(30); await patchThread(N, id, { state: 'needs', ask: 'Pay 400 for new peas?', reply: 'Pay 400 for new peas? The old ones are lost.', options: [{ label: 'Pay' }, { label: 'Wait' }], user_kind: 'user_own', user_kind_why: 'He asked to decide this himself.' } as never, BY)
     clock(31); await unseen(25, `the question of ${at(30)}`)
     expect((await card(id)).snoozed).toBeUndefined()
-    clock(40); expect((await onHisWords(id, 900, 35))!.by).toBe('human')
+    // A second question on a card that asks him already.
+    clock(40); await patchThread(N, id, { state: 'needs', ask: 'Pay 900 for a fence, or drop the bed?', reply: 'Pay 900 for a fence, or drop the bed? Rabbits ate the rest.', options: [{ label: 'Fence' }, { label: 'Drop it' }], user_kind: 'user_own', user_kind_why: 'He asked to decide this himself.', decision: 'new' } as never, BY)
+    clock(41); await unseen(35, `the question of ${at(40)}`)
+    clock(50); expect((await onHisWords(id, 900, 45))!.by).toBe('human')
   })
 
   it('the words are his, of the last 24 hours', async () => {
