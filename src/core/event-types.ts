@@ -238,6 +238,9 @@ export interface SessionSendEvent {
    *  subtask's completion or error): its turn ends the wait for good instead of
    *  giving it back (core/task-wait-resume.ts). */
   endsWait?: boolean;
+  /** A person's word on the leader ended this stop of theirs (its id, sessions/person-stop.ts): the host that
+   *  judges the session hears it with the next send there, whatever that send's own source is. */
+  personSpoke?: string;
   /** When it was sent (ms, this server's clock), for one that waited for this server (phase.ts sentAt). */
   sentAt?: number;
 }

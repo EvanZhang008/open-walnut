@@ -188,6 +188,7 @@ export async function releaseColdHolds(sessionId: string, why: string): Promise<
     for (const row of s.queues[sessionId] ?? []) {
       if (!isWakeHold(row)) continue;
       out.push({ id: row.id, source: row.coldSend?.source ?? 'cold-hold', ...(row.coldSend?.endsWait ? { endsWait: true as const } : {}) });
+      if (isPersonStopHold(row)) row.afterStop = true;
       leaveParked(row, now);
       row.status = 'pending';
     }
@@ -309,6 +310,9 @@ export async function sweepColdHolds(now = Date.now(), early = 0): Promise<void>
       if (!rows.some(isWakeHold)) continue;
       holding++;
       queueMayHold = true;
+      // Another server judges it (its host, or the leader that took it back from this host): that
+      // one's hold sends it (handed-holds.ts, handed-holds-back.ts), never a second send from here.
+      if (!judgedHere(sid)) continue;
       // A person stopped it: nothing held goes until they speak. Once they did (on another server, or
       // before a restart cut their send off), what waited for that goes.
       if (await personStopNow(sid)) continue;
@@ -317,9 +321,6 @@ export async function sweepColdHolds(now = Date.now(), early = 0): Promise<void>
         continue;
       }
       const held = rows.filter(isColdHold);
-      // Another server judges it (its host, or the leader that took it back from this host): that
-      // one's hold sends it (handed-holds.ts, handed-holds-back.ts), never a second send from here.
-      if (!judgedHere(sid)) continue;
       try {
         const due = held.some((r) => coldHoldReleaseAt(r) <= now + early);
         if (due) await releaseAndSend(sid, 'the oldest held message reached its max hold');

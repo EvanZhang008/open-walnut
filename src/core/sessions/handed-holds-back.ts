@@ -39,7 +39,7 @@
  */
 import { globalClock, type SettleClock } from '../../lib/kept-work.js'
 import { log } from '../../logging/index.js'
-import { AFTER_TURN_REASON, COLD_HOLD_REASON } from '../relay-fates.js'
+import { AFTER_TURN_REASON, COLD_HOLD_REASON, PERSON_STOP_REASON } from '../relay-fates.js'
 import { noteQueueExit } from '../session-queue-exits.js'
 import { heldEnqueueOptions, heldOf, isHandedHold } from './handed-holds.js'
 import type { QueuedLine } from '../session-channel/host-api.js'
@@ -315,7 +315,7 @@ async function takeIn(host: string, handed: HandedBack[]): Promise<{ taken: Reco
         log.session.info('host queue: held lines a host kept for a session taken back are this leader\'s again', { sessionId: sid, host, lines: added.length })
         // Judged here: released at its turn's end or its next wake; judged by another host: handed there with its hold.
         if (reasons.has(AFTER_TURN_REASON)) noteAfterTurnHold(sid)
-        if (reasons.has(COLD_HOLD_REASON)) noteColdHold(sid)
+        if (reasons.has(COLD_HOLD_REASON) || reasons.has(PERSON_STOP_REASON)) noteColdHold(sid)
         handHeldRowsToHost(sid)
       }
     } catch (err) {

@@ -509,6 +509,9 @@ export const sessionStops = new SessionStopCoordinator({
   unpark: async (sid, since, fence, rows) => {
     const { mutateStore } = await import('../session-queue-store.js')
     if (rows) await (await import('../session-queue-park.js')).refenceRows(sid, rows.from, fence)
+    // The host refused it and the session runs on: over before its rows go, or they would wait for a word (person-stop.ts).
+    if (rows) await (await import('./person-stop.js')).endPersonStop(sid, 'its host refused the stop')
+    const freed = rows ? (await (await import('./cold-hold.js')).releaseColdHolds(sid, 'its host refused the stop')).count : 0
     const only = rows ? new Set(rows.ids) : null
     let back = 0
     const { STOP_PARKED_REASON } = await import('../relay-fates.js')
@@ -523,7 +526,7 @@ export const sessionStops = new SessionStopCoordinator({
       }
     }, false, true)
     // A withdrawn stop (no `rows`) puts back as before and sends nothing itself: the switch it was for goes on.
-    if (!rows || !back) return
+    if (!rows || !(back + freed)) return
     // Nothing else starts a session that is between turns: its queue is drained now.
     const [{ bus, EventNames }, record] = await Promise.all([import('../event-bus.js'), import('../session-tracker.js').then((m) => m.getSessionByClaudeId(sid))])
     bus.emit(EventNames.SESSION_SEND, { sessionId: sid, message: '', ...(record?.taskId ? { taskId: record.taskId } : {}) }, ['session-runner'], { source: 'stop-refused' })

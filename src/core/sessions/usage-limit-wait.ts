@@ -24,6 +24,7 @@
  * restart picks it up again. Primary only.
  */
 import { judgedHereOnly, judgedHereRecords } from './judge-of.js'
+import { personStopHoldsPress, type StoppedBy } from './person-stop.js'
 import { bus, EventNames } from '../event-bus.js'
 import type { BusEvent } from '../event-bus.js'
 import type { SessionRecord, SessionUsageLimit, SessionUsageLimitContinued } from '../types.js'
@@ -170,7 +171,7 @@ export class UsageLimitWaiter {
   }
 
   /** A person's (or an agent's) choice from the session: continue now, turn the auto-continue off, or on again. */
-  async act(sid: string, action: UsageLimitAction): Promise<{ ok: true; usageLimit: SessionUsageLimit | null } | { ok: false; error: string }> {
+  async act(sid: string, action: UsageLimitAction, pressedBy: StoppedBy = 'agent'): Promise<{ ok: true; usageLimit: SessionUsageLimit | null } | { ok: false; error: string }> {
     const rec = await this.deps.getSession(sid)
     if (!rec) return { ok: false, error: 'session not found' }
     if (action === 'dismiss') {
@@ -182,6 +183,8 @@ export class UsageLimitWaiter {
     if (action === 'continue') {
       // Its continue went in already: its turn decides (a second continue would queue behind it).
       if (w.state === 'resumed') return { ok: false, error: 'it is already continuing' }
+      // The person's Continue now ends their own Stop; an agent's does not (person-stop.ts).
+      if (await personStopHoldsPress(sid, pressedBy, 'Continue now')) return { ok: false, error: 'the user stopped this session: it goes on when they write to it' }
       await this.resume(rec, w, true)
       return { ok: true, usageLimit: (await this.deps.getSession(sid))?.usageLimit ?? null }
     }

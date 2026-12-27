@@ -37,6 +37,7 @@ import { globalClock, type SettleClock } from '../lib/kept-work.js'
 import { sendSourceReopensTerminal } from '../core/phase.js'
 import { judgingHostOf } from '../core/sessions/judge-of.js'
 import { heldOf } from '../core/sessions/handed-holds.js'
+import { spokenStop } from '../core/sessions/person-stop.js'
 import { forgetHeldOnHost, noteHeldOnHost } from '../core/org/host-held-lines.js'
 import type { QueuedLine } from '../core/session-channel/host-api.js'
 import type { QueuedMessage } from '../core/session-queue-store.js'
@@ -257,6 +258,7 @@ async function deliver(sid: string, host: string, o: DeliverOpts): Promise<void>
     queued: [] as QueuedLine[],
     busSource: (o.body?.busSource as string | undefined) ?? o.source,
     ...(kick ? {} : { holdOnly: true }),
+    ...(spokenStop(sid) ? { personSpoke: spokenStop(sid) } : {}),
   }
   const w = stateOf(sid)
   // The send this kick stands for: its task input edge waits for the host to take it.

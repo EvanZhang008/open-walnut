@@ -818,8 +818,21 @@ function parkAutomatedOnRevoked(queue: QueuedMessage[], host: string | null): vo
 async function personStopped(sessionId: string): Promise<boolean> {
   return !!(await (await import('./sessions/person-stop.js')).personStopNow(sessionId));
 }
-function parkForPersonStop(queue: QueuedMessage[]): void {
-  for (const m of queue) if (m.status === 'pending') holdForPersonStop(m);
+function parkForPersonStop(queue: QueuedMessage[]): boolean {
+  const waiting = queue.filter((m) => m.status === 'pending');
+  for (const m of waiting) holdForPersonStop(m);
+  return waiting.length > 0;
+}
+/**
+ * After a hand-out held rows: true when the person spoke between its look at the stop and its write,
+ * so their own words may be among them. What it held is back in line then, and the hand-out runs again.
+ */
+async function spokeMeanwhile(sessionId: string): Promise<boolean> {
+  const { noteColdHold, releaseColdHolds } = await import('./sessions/cold-hold.js');
+  noteColdHold(sessionId);
+  if (await personStopped(sessionId)) return false;
+  await releaseColdHolds(sessionId, 'the person spoke meanwhile');
+  return true;
 }
 
 /**
@@ -857,6 +870,7 @@ export async function markProcessing(
   if (demoAdmissionClosed()) return [];
   const revokedOn = await revokedHostOfSession(sessionId);
   const stoppedByPerson = await personStopped(sessionId);
+  let heldNow = false;
   // A session spawned before its default instructions changed learns the changed
   // lines on the first line frozen for it (sessions/instruction-notice.ts). Read before the lock, and
   // only when a fresh row waits to be frozen.
@@ -879,7 +893,7 @@ export async function markProcessing(
     }
     if (queue.length === 0) { delete s.queues[sessionId]; return []; }
     parkAutomatedOnRevoked(queue, revokedOn);
-    if (stoppedByPerson) parkForPersonStop(queue);
+    if (stoppedByPerson) heldNow = parkForPersonStop(queue);
     if (stopFence !== undefined) {
       for (const message of queue) {
         if (message.status !== 'pending' || (message.stopFence ?? null) === stopFence) continue;
@@ -944,6 +958,7 @@ export async function markProcessing(
   }, stopFence !== undefined || dropped.length > 0);
   if (dropped.length) log.session.info('quiet turn row dropped: something else holds the session', { sessionId, rows: dropped });
   if (dropped.includes(liveQuietRow ?? '')) noteQuietTurnDelivery(sessionId, []);
+  if (heldNow && await spokeMeanwhile(sessionId)) return markProcessing(sessionId, stopFence, opts);
   if (pending.length === 0) return [];
   // The take marker names these rows whichever way the line goes out.
   noteLineCarries(sessionId, pending[0].lineUuid, pending.map((m) => m.id));
@@ -993,15 +1008,19 @@ export async function markNextProcessing(sessionId: string): Promise<QueuedMessa
   const routing = await pendingTaskRouting(sessionId);
   const revokedOn = await revokedHostOfSession(sessionId);
   const stoppedByPerson = await personStopped(sessionId);
+  let heldNow = false;
   const picked = await mutateStore((s) => {
     if (demoAdmissionClosed()) return null;
     const queue = s.queues[sessionId];
     if (!queue) return null;
     parkAutomatedOnRevoked(queue, revokedOn);
-    if (stoppedByPerson) parkForPersonStop(queue);
+    if (stoppedByPerson) heldNow = parkForPersonStop(queue);
     if (queue.some((message) => message.status === 'processing')) return null;
 
-    const next = queue.find((message) => message.status === 'pending');
+    const pending = queue.filter((message) => message.status === 'pending');
+    // What waited behind a person's Stop never runs ahead of the words that ended it: "carry on" from
+    // another task, one turn before his "drop that" (one prompt a turn: no line holds both).
+    const next = (pending[0]?.afterStop && pending.find((message) => message.sentBy === 'person')) || pending[0];
     if (!next) return null;
 
     next.status = 'processing';
@@ -1009,6 +1028,7 @@ export async function markNextProcessing(sessionId: string): Promise<QueuedMessa
     if (routing && isFreshRow(next)) next.message = routing.apply(next.message, queue, undefined, next.sentBy === 'person');
     return { next, queueDepth: queue.length };
   });
+  if (heldNow && await spokeMeanwhile(sessionId)) return markNextProcessing(sessionId);
   if (!picked) return [];
   noteQuietTurnDelivery(sessionId, [picked.next.id]);
   log.session.info('next message selected for delivery', {

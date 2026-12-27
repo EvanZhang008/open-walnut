@@ -104,6 +104,17 @@ async function pushStartingSession(event: { name: string; data: unknown }): Prom
   if (record && inHostCopy(record, Date.now())) pushHostSliceToHost(normalizeHostKey(record.host));
 }
 
+/** A field of this session its host reads by itself changed (a person's Stop): its host's copy goes now. */
+export function pushHostSliceForSession(sid: string): void {
+  if (!syncStarted) return;
+  void (async () => {
+    const [{ getSessionByClaudeId }, { pushHostSliceToHost }, { normalizeHostKey }] = await Promise.all([
+      import('./session-tracker.js'), import('../providers/daemon-connection.js'), import('./host-slice.js')]);
+    const record = await getSessionByClaudeId(sid);
+    if (record) pushHostSliceToHost(normalizeHostKey(record.host));
+  })().catch((err) => log.session.warn('host slice: push for a session failed', { sessionId: sid, error: err instanceof Error ? err.message : String(err) }));
+}
+
 export function ensureHostSliceSync(): void {
   if (syncStarted) return;
   syncStarted = true;

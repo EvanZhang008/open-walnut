@@ -3871,15 +3871,7 @@ sessionsRouter.post('/:sessionId/usage-limit', async (req: Request, res: Respons
       res.status(409).json({ error: 'the usage-limit wait is not running on this server', code: 'usage_limit_wait_off' })
       return
     }
-    if (action === 'continue') {
-      // The person's Continue now ends their own Stop; an agent's does not (core/sessions/person-stop.ts).
-      const { personStopHoldsPress } = await import('../../core/sessions/person-stop.js')
-      if (await personStopHoldsPress(sessionId, routeStopper(req), 'Continue now')) {
-        res.status(409).json({ error: 'the user stopped this session: it goes on when they write to it', code: 'person_stopped' })
-        return
-      }
-    }
-    const out = await waiter.act(sessionId, action)
+    const out = await waiter.act(sessionId, action, routeStopper(req))
     if (!out.ok) {
       res.status(out.error === 'session not found' ? 404 : 409).json({ error: out.error })
       return

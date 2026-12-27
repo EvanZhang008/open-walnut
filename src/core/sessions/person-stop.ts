@@ -86,7 +86,12 @@ export async function markPersonStop(sessionId: string, by: 'person' | 'stand-in
   const personStop: PersonStop = { id: randomUUID(), at: new Date().toISOString(), by, how };
   await updateSessionRecordConditionally(sessionId, { personStop }, () => true, { judgeStub: true });
   log.session.info('a person stopped the session: it waits for a person\'s word', { sessionId, how, by });
+  // Its host writes same-host messages into it by its own copy: that copy goes now, not with the next event.
+  (await import('../host-slice-sync.js')).pushHostSliceForSession(sessionId);
 }
+
+/** The stop of this session a person's word ended here: a host that judges it hears of it with the next send (SessionSendEvent.personSpoke). */
+export function spokenStop(sessionId: string): string | undefined { return ended.get(sessionId); }
 
 /** The task went on in another session (`to`) by something other than a person's hand: the stop goes along. */
 export async function carryPersonStop(from: SessionRecord, to: string): Promise<void> {
@@ -107,6 +112,9 @@ export async function endPersonStop(sessionId: string, why: string): Promise<boo
     await updateSessionRecordConditionally(sessionId, { personStop: undefined }, (row) => row.personStop?.id === stop.id, { judgeStub: true });
   }
   log.session.info('a person\'s stop is over', { sessionId, why, stoppedAt: stop.at });
+  // Whoever ended it sends what it held; the sweep is there for a word that sends nothing itself.
+  (await import('./cold-hold.js')).noteColdHold(sessionId);
+  (await import('../host-slice-sync.js')).pushHostSliceForSession(sessionId);
   return true;
 }
 

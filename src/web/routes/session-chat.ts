@@ -332,7 +332,7 @@ export function registerSessionChatRpc(): void {
       // this very id (core/sessions/send-now.ts, shared with message_send_now).
       const { sendQueuedNow } = await import('../../core/sessions/send-now.js')
       const again = await sendQueuedNow({
-        sessionId: data.sessionId, messageId: data.retryOf, taskId: record?.taskId, byItself: data.autoResend === true,
+        sessionId: data.sessionId, messageId: data.retryOf, taskId: record?.taskId,
         message: data.message as string, source: resendSource(person), unpark: person && data.autoResend !== true,
       })
       if (again.sent) return { messageId: data.retryOf }

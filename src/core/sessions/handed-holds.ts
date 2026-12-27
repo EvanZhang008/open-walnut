@@ -1,7 +1,8 @@
 /**
  * The holds of a session its host runs and judges live on that host (docs/plan/one-service-every-host.md,
  * phase 2, the resend family on the host). A message the leader lines up for after the running turn
- * (queue-after-turn.ts) or holds for a cold session's next wake (cold-hold.ts) is decided on the
+ * (queue-after-turn.ts), holds for a cold session's next wake (cold-hold.ts) or holds because a person
+ * stopped the session (person-stop.ts) is decided on the
  * leader, where the send is made, and then handed to the host with its hold:
  *
  *   leader   sendMessageToSession stores the held row, then handHeldRowsToHost: the row leaves this
@@ -11,18 +12,19 @@
  *            lines (session-message-queue.ts takeLinesForHost).
  *   host     the routes queue each handed line held under the same reason (queueLinesOnHost), so the
  *            host's own queue-after-turn releases it when the host's turn ends and its cold hold
- *            when the session wakes or the hold reaches its max, whether the leader is there or not.
+ *            when the session wakes or the hold reaches its max, and what a Stop holds when the person
+ *            speaks, whether the leader is there or not.
  *
- * Only these two reasons cross: any other held row (parked for a failure, held for a move) stays
+ * Only these three reasons cross: any other held row (parked for a failure, held for a move) stays
  * where it is. The leader's panel lists the rows the host keeps parked or held, and their Retry and
  * Discard go there (host-queue-rows.ts); an edit of one is not built yet.
  */
 import { log } from '../../logging/index.js'
-import { AFTER_TURN_REASON, COLD_HOLD_REASON } from '../relay-fates.js'
+import { AFTER_TURN_REASON, COLD_HOLD_REASON, PERSON_STOP_REASON } from '../relay-fates.js'
 import type { QueuedMessage } from '../session-queue-store.js'
 import type { QueuedLine } from '../session-channel/host-api.js'
 
-export const HANDED_HOLD_REASONS: readonly string[] = [AFTER_TURN_REASON, COLD_HOLD_REASON]
+export const HANDED_HOLD_REASONS: readonly string[] = [AFTER_TURN_REASON, COLD_HOLD_REASON, PERSON_STOP_REASON]
 
 /** A held row that goes to the host with its hold. */
 export function isHandedHold(row: Pick<QueuedMessage, 'status' | 'parkedReason'>): boolean {
@@ -49,7 +51,7 @@ export function handHeldRowsToHost(sid: string): void {
 export function heldEnqueueOptions(line: Pick<QueuedLine, 'held'>): { heldReason?: string; coldSend?: { source: string; endsWait?: true } } {
   const h = line.held
   if (!h || typeof h.reason !== 'string' || !HANDED_HOLD_REASONS.includes(h.reason)) return {}
-  return { heldReason: h.reason, ...(h.reason === COLD_HOLD_REASON && h.coldSend && typeof h.coldSend.source === 'string' ? { coldSend: h.coldSend } : {}) }
+  return { heldReason: h.reason, ...(h.reason !== AFTER_TURN_REASON && h.coldSend && typeof h.coldSend.source === 'string' ? { coldSend: h.coldSend } : {}) }
 }
 
 /**
@@ -113,6 +115,6 @@ export async function queueLinesOnHost(sid: string, lines: readonly QueuedLine[]
     await releaseColdHolds(sid, 'a message that goes now')
   }
   if (reasons.has(AFTER_TURN_REASON)) (await import('./queue-after-turn.js')).noteAfterTurnHold(sid)
-  if (reasons.has(COLD_HOLD_REASON)) (await import('./cold-hold.js')).noteColdHold(sid)
+  if (reasons.has(COLD_HOLD_REASON) || reasons.has(PERSON_STOP_REASON)) (await import('./cold-hold.js')).noteColdHold(sid)
   return quiet === undefined ? {} : { quiet }
 }

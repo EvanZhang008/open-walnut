@@ -17,7 +17,7 @@ import { WALNUT_HOME } from '../../../src/constants.js';
 import { sessionRunner } from '../../../src/providers/claude-code-session.js';
 import { bus, EventNames } from '../../../src/core/event-bus.js';
 import {
-  enqueueMessage, getQueue, loadQueue, markNextProcessing, markProcessing, resetCache, sendMessageToSession, SendNoLongerWantedError,
+  deleteMessage, enqueueMessage, getQueue, removeProcessed, loadQueue, markNextProcessing, markProcessing, resetCache, sendMessageToSession, SendNoLongerWantedError,
 } from '../../../src/core/session-message-queue.js';
 import { createSessionRecord, getSessionByClaudeId, updateSessionRecord, _resetSessionTrackerForTesting } from '../../../src/core/session-tracker.js';
 import { getSessionQueuePayload } from '../../../src/core/sessions/session-extras.js';
@@ -100,6 +100,17 @@ describe('a session a person stopped', () => {
     expect((await rows()).at(-1)).toMatchObject({ text: 'And step four', status: 'pending' });
   });
 
+  it('an engine that takes one message a turn (Codex) gets the person\'s words before what waited', async () => {
+    await stopped();
+    await sendMessageToSession(SID, 'Carry on with step two', { source: 'peer', taskId: 't-stop' });
+    await sendMessageToSession(SID, 'Do step three instead', { source: 'ui', taskId: 't-stop' });
+    const [first] = await markNextProcessing(SID);
+    expect(wordsOf(first!.message)).toBe('Do step three instead');
+    await deleteMessage(SID, first!.id);
+    await removeProcessed(SID, [first!.id]);
+    expect((await markNextProcessing(SID)).map((m) => wordsOf(m.message))).toEqual(['Carry on with step two']);
+  });
+
   it('a send that only says "go on" is not made, and Walnut\'s own reminder is not even tried', async () => {
     await stopped();
     for (const source of GO_ON_SOURCES) {
@@ -152,12 +163,66 @@ describe('a session a person stopped', () => {
     await sendMessageToSession(SID, 'Carry on', { source: 'peer', taskId: 't-stop' });
     const [row] = await getQueue(SID);
     await sendQueuedNow({ messageId: row.id, sessionId: SID, source: 'peer', unpark: true });
-    await sendQueuedNow({ messageId: row.id, sessionId: SID, source: 'ui', unpark: true, byItself: true });
+    await sendQueuedNow({ messageId: row.id, sessionId: SID, source: 'ui', unpark: false });
     expect(await personStopNow(SID)).not.toBeNull();
     expect(await handOut()).toEqual([]);
     await sendQueuedNow({ messageId: row.id, sessionId: SID, source: 'ui', unpark: true });
     expect(await personStopNow(SID)).toBeNull();
     expect(await handOut()).toEqual(['Carry on']);
+  });
+});
+
+describe('a stop that is over lets everything go', () => {
+  it('a client that repeats its own send (a lost answer) is no word of the person', async () => {
+    await stopped();
+    await enqueueMessage(SID, 'Carry on', { userUuid: '11111111-1111-4111-8111-111111111111', sentBy: 'person' });
+    await markProcessing(SID);
+    kicks = [];
+    const { sameSendSettled } = await import('../../../src/core/sessions/send-once.js');
+    const again = { sessionId: SID, userUuid: '11111111-1111-4111-8111-111111111111', message: 'Carry on', source: 'ui' };
+    await sameSendSettled({ ...again, autoResend: true });
+    expect(await personStopNow(SID)).not.toBeNull();
+    expect(kicks).toEqual([]);
+    await sameSendSettled({ ...again, autoResend: false });
+    expect(await personStopNow(SID)).toBeNull();
+    expect(kicks).toEqual(['it:ui']);
+  });
+
+  it('a person who speaks while a hand-out holds the row still gets it out', async () => {
+    await stopped();
+    await enqueueMessage(SID, 'Carry on', { sentBy: 'person' });
+    const first = markProcessing(SID);
+    await endPersonStop(SID, 'a message');
+    const got = [...(await first), ...(await markProcessing(SID))].map((m) => wordsOf(m.message));
+    expect(got).toEqual(['Carry on']);
+  });
+
+  it('what a hold keeps goes by itself once the stop is over, whoever ended it', async () => {
+    await stopped();
+    await enqueueMessage(SID, 'Carry on', { sentBy: 'person' });
+    await markProcessing(SID);
+    await endPersonStop(SID, 'its host refused the stop');
+    kicks = [];
+    await sweepColdHolds();
+    expect(kicks).toHaveLength(1);
+    expect(await handOut()).toEqual(['Carry on']);
+  });
+
+  it('an agent cannot Retry it, which could open a new session for the same work', async () => {
+    await updateSessionRecord(SID, { process_status: 'stopped' });
+    await stopped();
+    const { retrySession } = await import('../../../src/core/sessions/session-lifecycle.js');
+    await expect(retrySession(SID)).rejects.toMatchObject({ statusCode: 409 });
+    expect(await personStopNow(SID)).not.toBeNull();
+  });
+
+  it('the host that judges it hears that the person spoke with the next send, whatever its source', async () => {
+    const stop = { id: 'stop-1', at: new Date().toISOString(), by: 'person' as const, how: 'turn' as const };
+    await updateSessionRecord(SID, { personStop: stop });
+    noteHostJudged(SID, 'devbox');
+    await endPersonStop(SID, 'a Retry');
+    const { spokenStop } = await import('../../../src/core/sessions/person-stop.js');
+    expect(spokenStop(SID)).toBe('stop-1');
   });
 });
 

@@ -22,6 +22,7 @@
 import type { SessionRecord } from '../types.js'
 import { classifySessionError } from '../session-error-kind.js'
 import { LOCAL_HOST, onThisMachine } from './auto-recover-env.js'
+import { heldByPersonStop } from './person-stop.js'
 import { isServerStopping } from '../server-stopping.js'
 
 /** How long a death waits for its host's shutdown to show (a crash is handed back this much later). */
@@ -49,6 +50,8 @@ export function shutdownCheckApplies(record: SessionRecord, processDied = false)
   // Only a stop still on its way: a finished one stays on the record for good (restart-death.ts), and while
   // it stands the row reads stopped by the user (below).
   if (record.archived || record.stopRequest?.state === 'pending' || !record.taskId) return false
+  // A person stopped its turn and has not spoken since: nothing to bring back (person-stop.ts).
+  if (heldByPersonStop(record)) return false
   if (record.type && record.type !== 'interactive') return false
   if (record.status_changed_by === 'user') return false
   const reason: string = record.status_reason ?? ''

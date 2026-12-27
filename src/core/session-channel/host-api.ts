@@ -152,7 +152,7 @@ export interface QueuedLine {
   /**
    * A row the leader held (a message lined up for after the running turn, one held for a cold
    * session's next wake): the host keeps it held under the same reason and releases it itself
-   * (its queue-after-turn and cold hold). Only those two reasons cross (HANDED_HOLD_REASONS).
+   * (its queue-after-turn, cold hold and a person's Stop). Only those reasons cross (HANDED_HOLD_REASONS).
    */
   held?: { reason: string; coldSend?: { source: string; endsWait?: true } }
   /**

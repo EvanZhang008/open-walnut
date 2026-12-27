@@ -50,6 +50,8 @@ export interface QueuedMessage {
    * phase as the send would have. Cleared when the row leaves the hold.
    */
   coldSend?: { source: string; endsWait?: true };
+  /** It waited behind a person's Stop (sessions/person-stop.ts): an engine that takes one row a turn takes the person's words first (markNextProcessing). */
+  afterStop?: true;
   /**
    * How many times Walnut put this row back in line by itself after a delivery failure parked it
    * (sessions/delivery-retry.ts): its next try waits longer each time. Kept across parks.

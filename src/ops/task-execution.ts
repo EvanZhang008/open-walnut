@@ -211,7 +211,7 @@ export async function startTask(id: string, body: Record<string, unknown>, call:
   return withOutcome(
     { ...started, execution: { state } },
     (started.continued === true
-      ? `Task ${started.taskId} already had its conversation; the message continued it (a task has one active session; task_switch_engine changes its engine).`
+      ? `Task ${started.taskId} already had its conversation; the message continued it (a task has one active session; task_switch_engine changes its engine).${typeof started.personStoppedAt === 'string' ? ` The user stopped that session (${started.personStoppedAt}): the message waits there for the user's next words, and nothing else starts it.` : ''}`
       : started.preparing === true ? `Task ${started.taskId}'s isolated workspace is being made; its session starts in it once the workspace is ready.${isolationNote(started)}`
       : state === 'running' ? `Task ${started.taskId} started.`
       : started.starting === true ? `Task ${started.taskId}'s session is still starting (its engine takes longer than this answer waits); it has not failed so far, and task_get shows it running once it is up.`

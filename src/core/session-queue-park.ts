@@ -462,7 +462,10 @@ export async function holdQueueForPersonStop(sessionId: string): Promise<number>
     for (const row of rows) holdForPersonStop(row);
     return rows.length;
   });
-  if (n > 0) log.session.info('person stop: queued messages wait for a person\'s word', { sessionId, count: n });
+  if (n > 0) {
+    log.session.info('person stop: queued messages wait for a person\'s word', { sessionId, count: n });
+    (await import('./sessions/cold-hold.js')).noteColdHold(sessionId);
+  }
   return n;
 }
 
@@ -487,6 +490,7 @@ export async function setAsideHeld(sessionId: string, keepFence?: string | null,
     return count;
   });
   if (n > 0) log.session.info('rows held for the turn end set aside by a stop', { sessionId, count: n });
+  if (n > 0 && byPerson) (await import('./sessions/cold-hold.js')).noteColdHold(sessionId);
   return n;
 }
 

@@ -24,7 +24,7 @@ import { removeTaken } from '../../../src/core/session-queue-lines.js'
 import { createSessionRecord } from '../../../src/core/session-tracker.js'
 import { _resetJudgeOfForTesting, noteHostJudged } from '../../../src/core/sessions/judge-of.js'
 import { AFTER_TURN_REASON, releaseAfterTurn, stopQueueAfterTurn } from '../../../src/core/sessions/queue-after-turn.js'
-import { COLD_HOLD_REASON } from '../../../src/core/relay-fates.js'
+import { COLD_HOLD_REASON, PERSON_STOP_REASON } from '../../../src/core/relay-fates.js'
 import { HANDED_HOLD_REASONS } from '../../../src/core/sessions/handed-holds.js'
 import { stopColdHold } from '../../../src/core/sessions/cold-hold.js'
 import { _resetHandBackForTesting, _setHandBackCallForTesting, askHeldLinesBack, settleHandBackFor, type HandedBack } from '../../../src/core/sessions/handed-holds-back.js'
@@ -266,7 +266,7 @@ describe('the leader takes back the held lines a host kept for a session it took
 
   it('every hold a host is handed comes back under its own reason, a cold hold with its send', async () => {
     // A new reason that crosses to a host needs its release here too (takeIn notes each by reason).
-    expect([...HANDED_HOLD_REASONS].sort()).toEqual([AFTER_TURN_REASON, COLD_HOLD_REASON].sort())
+    expect([...HANDED_HOLD_REASONS].sort()).toEqual([AFTER_TURN_REASON, COLD_HOLD_REASON, PERSON_STOP_REASON].sort())
     hostQueue.set(SID, [
       line('qm-after-1'),
       { id: 'qm-cold-1', message: 'when it wakes', sentBy: 'agent', held: { reason: COLD_HOLD_REASON, coldSend: { source: 'api-agent' } } },

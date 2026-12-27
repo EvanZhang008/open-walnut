@@ -35,7 +35,7 @@ import { isHostAwayError } from '../hosts/remote-read-error.js';
 import { providerHistoryOptions } from './history-copy-first.js';
 import { keepStoreWork } from '../../lib/kept-work.js';
 import { textMoved, type TextMovedError } from '../text-version.js';
-import { endPersonStop, keepsStopped, markPersonStop, type StoppedBy } from './person-stop.js';
+import { endPersonStop, heldByPersonStop, keepsStopped, markPersonStop, type StoppedBy } from './person-stop.js';
 
 // ── Shared helpers (moved from src/web/routes/sessions.ts) ──────────────────
 
@@ -930,7 +930,9 @@ export async function terminateSession(
     try {
       const request = await sessionStops.request(sessionId, opts.by);
       // The host refused it: the session runs on, so nobody's messages wait for a word.
-      if (byPerson && request.state === 'failed') await endPersonStop(sessionId, 'its host refused the stop');
+      if (byPerson && request.state === 'failed' && await endPersonStop(sessionId, 'its host refused the stop')) {
+        await (await import('./cold-hold.js')).releaseAndSend(sessionId, 'its host refused the stop');
+      }
       const { isHostLostStopError } = await import('./host-lost.js');
       const lost = request.state === 'pending' && isHostLostStopError(request.error)
         ? (await getSessionByClaudeId(sessionId))?.hostLost : undefined;
@@ -1028,7 +1030,9 @@ export async function interruptSession(sessionId: string, source: string, stoppe
   log.session.info('session interrupt requested', { sessionId, source, stoppedBy });
   // A Stop is the person taking the session back: what they lined up for the turn's end
   // waits for their word (Send all / Send now) instead of starting by itself.
-  await (await import('./queue-after-turn.js')).setAsideAfterTurnHolds(sessionId, keepsStopped(stoppedBy));
+  // A queue file that cannot be written now never keeps the turn from stopping.
+  await (await import('./queue-after-turn.js')).setAsideAfterTurnHolds(sessionId, keepsStopped(stoppedBy))
+    .catch((err) => log.session.warn('session interrupt: lined-up messages were not set aside', { sessionId, error: err instanceof Error ? err.message : String(err) }));
   bus.emit(EventNames.SESSION_INTERRUPT, { sessionId, stoppedBy }, ['session-runner'], { source });
   return { status: 'interrupted', sessionId, wasRunning: record.process_status === 'running' };
 }
@@ -1227,8 +1231,9 @@ export async function retrySession(sessionId: string, opts: { person?: boolean }
     throw new SessionControlError('Session has no associated task', 400);
   }
 
-  // A person's Retry is their word after their own Stop (person-stop.ts); an agent's sends nothing then.
+  // A person's Retry is their word after their own Stop (person-stop.ts); an agent's would start work in it, or a new session.
   if (opts.person) await endPersonStop(sessionId, 'a Retry');
+  else if (heldByPersonStop(record)) throw new SessionControlError('The user stopped this session: it goes on when they write to it', 409, { code: 'person_stopped' });
 
   // "Prompt is too long": a reconnect cannot help, a compaction can. Retry from any surface (the
   // banner's Compact and resend, the phone, an agent) compacts and resends (context-full-recovery.ts).

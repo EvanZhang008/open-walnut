@@ -263,7 +263,7 @@ import { clearModeUntold, markModeUntold, modeIsUntold, savedModeToStartIn } fro
 import { takeModelHeldForSpawn } from '../core/sessions/model-held-for-spawn.js'
 import type { RespawnOpts } from '../core/sessions/prompt-refresh-respawn.js'
 import { noteLiveSession } from './claude-code-session-census.js'
-import { keepsStopped, markPersonStop, personStopHolds } from '../core/sessions/person-stop.js'
+import { endPersonStop, keepsStopped, markPersonStop, personStopHolds, personStopNow } from '../core/sessions/person-stop.js'
 import { holdQueueForPersonStop } from '../core/session-queue-park.js'
 
 /** stale-notice.ts, loaded when a line is written (its imports reach most of the core). */
@@ -15079,11 +15079,15 @@ export class SessionRunner {
           if (await (await import('../core/sessions/mac-resume-hold.js')).macToolsResumeHeld(sendData.sessionId, sendSource)) break
           // A person stopped this session: nothing but a person's word starts work in it, a kick that
           // carries no words included (sessions/person-stop.ts). What is in line waits, shown as held.
-          if (await personStopHolds(sendData.sessionId, sendSource)) {
+          const stop = await personStopNow(sendData.sessionId)
+          if (stop && sendData.personSpoke === stop.id) await endPersonStop(sendData.sessionId, 'the person spoke on the leader')
+          if (stop && await personStopHolds(sendData.sessionId, sendSource)) {
             const held = await holdQueueForPersonStop(sendData.sessionId)
             log.session.info('person stop: a send starts nothing', { sessionId: sendData.sessionId, source: sendSource, held })
             break
           }
+          // Over with this send: what it held goes in with it.
+          if (stop) await (await import('../core/sessions/cold-hold.js')).releaseColdHolds(sendData.sessionId, 'a person spoke')
           if (this.stoppedSince(takenIn, sendData.sessionId)) break
           // The send is what a waiting task waited for (a reply, a finished subtask): task-wait-resume.ts.
           const endsWait = sendData.endsWait === true

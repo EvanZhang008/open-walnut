@@ -80,16 +80,19 @@ export async function continueTaskConversation(
   record: SessionRecord,
   opts: {
     text: string; callerSid?: string; expectReply?: boolean; replyTimeoutSecs?: number; handsOn?: string; source?: string;
+    /** What started the task, when `source` says something else (task-start.ts keptStartSource): a person's Start ends their own Stop. */
+    startSource?: string;
     /** The plugin job a caller `external` is, as its host vouched: the message names its App's job (session-send-core.ts). */
     callerJob?: import('../plugin-jobs/job-caller.js').VouchedJob;
     /** An outside program's sender key: into a task it created, the message is its own (core/program-owner.ts). */
     callerProgram?: import('../program-owner.js').ProgramCaller;
   },
-): Promise<{ sessionId: string; requestId?: string; delivery: 'queued' | 'deferred'; handedOn?: string[]; handOnRefused?: { id: string; reason: string }[] }> {
+): Promise<{ sessionId: string; requestId?: string; delivery: 'queued' | 'deferred'; handedOn?: string[]; handOnRefused?: { id: string; reason: string }[]; personStoppedAt?: string }> {
   const { updateSessionRecord } = await import('../session-tracker.js');
   if (record.archived) {
     await updateSessionRecord(record.claudeSessionId, { archived: false, archive_reason: undefined });
   }
+  if (opts.startSource && !opts.callerSid?.trim()) await (await import('./person-stop.js')).personStopHolds(record.claudeSessionId, opts.startSource);
   const { performSessionSend } = await import('./session-send-core.js');
   const sent = await performSessionSend({
     to: record.claudeSessionId,
@@ -108,6 +111,7 @@ export async function continueTaskConversation(
   });
   return {
     sessionId: record.claudeSessionId, requestId: sent.requestId, delivery: sent.delivery,
+    ...(sent.personStoppedAt ? { personStoppedAt: sent.personStoppedAt } : {}),
     ...(sent.handedOn ? { handedOn: sent.handedOn } : {}), ...(sent.handOnRefused ? { handOnRefused: sent.handOnRefused } : {}),
   };
 }

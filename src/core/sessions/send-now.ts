@@ -76,11 +76,11 @@ export type SendNowResult = { sent: true; sessionId: string } | { sent: false; w
  * now leaves it parked, since that park was told to the asker and may be the user's call.
  */
 export async function sendQueuedNow(input: {
-  messageId: string; sessionId?: string; taskId?: string; message?: string; source: string; unpark?: boolean;
+  messageId: string; sessionId?: string; taskId?: string; message?: string; source: string;
+  /** Someone pressed it. Without it the client repeats itself (a lost answer, a reconnect): a parked row stays, and so does a person's Stop. */
+  unpark?: boolean;
   /** Stop the running turn first, so the row goes out in a fresh one (a person's "Send now" while the session works). */
   interrupt?: boolean;
-  /** The client sends it again by itself (a lost answer, a reconnect): nobody spoke, so it ends no person's Stop. */
-  byItself?: boolean;
   /** The send ends its task's wait (a hold's release of a reply: QueuedMessage.sentAs). */
   endsWait?: boolean;
 }): Promise<SendNowResult> {
@@ -99,7 +99,7 @@ export async function sendQueuedNow(input: {
   // now is the word it waits for (person-stop.ts); an agent's leaves the row held and says why.
   const { isColdHold, isPersonStopHold, releaseColdHolds } = await import('./cold-hold.js');
   const { personStopHolds } = await import('./person-stop.js');
-  if (await personStopHolds(row.sessionId, input.byItself ? 'auto-resend' : input.source)) return { sent: false, why: 'parked', reason: PERSON_STOP_REASON };
+  if (await personStopHolds(row.sessionId, input.unpark ? input.source : 'auto-resend')) return { sent: false, why: 'parked', reason: PERSON_STOP_REASON };
   // Released already (the sweep, another send) counts too: the row is in line, this only asks for the drain.
   const cold = isColdHold(row) || isPersonStopHold(row) ? await releaseColdHolds(row.sessionId, 'send now') : null;
   if (cold) {

@@ -873,6 +873,7 @@ export class SessionAutoRecover {
       }
       if (this.withdrawn.delete(sid) || !rec || rec.archived || heldByPersonStop(rec) || !loss || loss.state !== 'queued' || !rec.taskId) {
         log.session.info('restart recovery: dropped, record changed', { sessionId: sid, state: loss?.state ?? null })
+        if (rec && heldByPersonStop(rec)) await this.deps.patchLoss(sid, (cur) => cur?.state === 'queued' ? { ...cur, state: 'skipped', reason: 'the user stopped the session' } : cur).catch(() => undefined)
         await this.settleHeld(sid, rec && !rec.archived ? 'deliver' : { park: notStartedReason('the session was archived') })
         return
       }

@@ -129,6 +129,8 @@ export interface SessionStartResult {
   isolation?: { provider: string; displayName: string; byDefault: true };
   /** The task already had its one session: the message continued it (one-session-per-task.ts). */
   continued?: boolean;
+  /** `continued`, and a person stopped that session: the message waits there for their next words (person-stop.ts). */
+  personStoppedAt?: string;
   /** It started on the fallback engine: the default engine was out of usage (agents/fallback-engine.ts). */
   fallback?: EngineFallbackNote;
   /**
@@ -637,12 +639,12 @@ async function startSessionForTaskNow(params: SessionStartParams, picked: { spli
         text: params.message?.trim() || task.description || `Working on task: ${task.title}`,
         callerSid: params.callerSid, ...(params.callerJob ? { callerJob: params.callerJob } : {}),
         ...(params.callerProgram ? { callerProgram: params.callerProgram } : {}),
-        source: keptStartSource(params), expectReply: params.expectReply, replyTimeoutSecs: params.replyTimeoutSecs,
+        source: keptStartSource(params), startSource: params.source, expectReply: params.expectReply, replyTimeoutSecs: params.replyTimeoutSecs,
         ...(params.handsOn ? { handsOn: params.handsOn } : {}),
       }).then((r) => { resumeSlot?.(SLOT_HOLD_MS); return r; }, (e: unknown) => { resumeSlot?.(0); throw e; });
       return {
         taskId: task.id, title: task.title, sessionId: sent.sessionId, requestId: sent.requestId, started: true, continued: true, applied: [],
-        ...(sent.handedOn ? { handedOn: sent.handedOn } : {}), ...(sent.handOnRefused ? { handOnRefused: sent.handOnRefused } : {}),
+        ...(sent.personStoppedAt ? { personStoppedAt: sent.personStoppedAt } : {}), ...(sent.handedOn ? { handedOn: sent.handedOn } : {}), ...(sent.handOnRefused ? { handOnRefused: sent.handOnRefused } : {}),
       };
     }
     // The start's own checks first: nothing is placed or set up on a host for a start refused here.
@@ -1027,12 +1029,12 @@ export async function moveFromLostHost(task: Task, params: SessionStartParams): 
     text: params.message?.trim() || task.description || `Working on task: ${task.title}`,
     callerSid: params.callerSid, ...(params.callerJob ? { callerJob: params.callerJob } : {}),
     ...(params.callerProgram ? { callerProgram: params.callerProgram } : {}),
-    source: keptStartSource(params), expectReply: params.expectReply, replyTimeoutSecs: params.replyTimeoutSecs,
+    source: keptStartSource(params), startSource: params.source, expectReply: params.expectReply, replyTimeoutSecs: params.replyTimeoutSecs,
     ...(params.handsOn ? { handsOn: params.handsOn } : {}),
   });
   return {
     taskId: task.id, title: task.title, sessionId: sent.sessionId, requestId: sent.requestId, started: true, continued: true, applied: [], hostLost,
-    ...(sent.handedOn ? { handedOn: sent.handedOn } : {}), ...(sent.handOnRefused ? { handOnRefused: sent.handOnRefused } : {}),
+    ...(sent.personStoppedAt ? { personStoppedAt: sent.personStoppedAt } : {}), ...(sent.handedOn ? { handedOn: sent.handedOn } : {}), ...(sent.handOnRefused ? { handOnRefused: sent.handOnRefused } : {}),
   };
 }
 const sameHost = (a?: string, b?: string) => (LOCAL_ALIASES.has(a ?? '') && LOCAL_ALIASES.has(b ?? '')) || a === b;

@@ -131,7 +131,7 @@ async function expectFollowUpAnswered(ws: WebSocket, sid: string, text: string):
 }
 
 const savedDisableSearch = process.env.WALNUT_DISABLE_SEARCH
-const TASKS = ['001', '002', '003', '004', '005', '006', '007', '008', '009', '010', '011', '012', '013']
+const TASKS = ['001', '002', '003', '004', '005', '006', '007', '008', '009', '010', '011', '012', '013', '014']
 
 beforeAll(async () => {
   // Search indexing is unrelated here, and stopServer waits for any embedding in
@@ -251,6 +251,33 @@ describe('turn stop keeps the CLI process alive', () => {
       const lines = daemon.getCommandHistoryFor('send').filter((c) => c.payload.sid === sid).slice(written).map((c) => JSON.stringify(c.payload)).join('\n')
       for (const words of ['from another task', 'from a trigger', 'go on now']) expect(lines).toContain(words)
       expect(lines).not.toContain('keep going')
+    } finally {
+      ws.close()
+    }
+  }, 40000)
+
+  it('a host hears from its leader that the person spoke, and gives out what the stop held', async () => {
+    const ws = await connectWs()
+    try {
+      const sid = await startLongTurn(ws, 'int-alive-014', 'snapshot-long-turn:60000:text')
+      const stoppedTurn = waitForWsEvent(ws, 'session:result', (d) => d.sessionId === sid, 10000)
+      expect((await sendWsRpc(ws, 'session:interrupt', { sessionId: sid })).ok).toBe(true)
+      await stoppedTurn
+      await untilSessionSettled(sid, { timeout: 5000, statuses: ['idle'], what: 'idle record' })
+      const stop = (await getSessionByClaudeId(sid))!.personStop!
+      const { sendMessageToSession } = await import('../../src/core/session-message-queue.js')
+      const { bus, EventNames } = await import('../../src/core/event-bus.js')
+      await sendMessageToSession(sid, 'snapshot-clean-turn:held words', { source: 'peer', taskId: 'int-alive-014' })
+      // A Retry on the leader reaches this server as a kick of its own source, naming the stop it ended
+      // (providers/host-judged-send.ts). One that names no stop, or another, changes nothing.
+      const kick = (personSpoke?: string) => bus.emit(EventNames.SESSION_SEND, { sessionId: sid, message: '', ...(personSpoke ? { personSpoke } : {}) }, ['session-runner'], { source: 'retry' })
+      kick(); kick('another-stop')
+      await delay(1000)
+      expect((await getSessionByClaudeId(sid))!.personStop?.id).toBe(stop.id)
+      const answer = waitForWsEvent(ws, 'session:result', (d) => d.sessionId === sid && String(d.result ?? '').includes('held words'), 15000)
+      kick(stop.id)
+      expect((await answer).data!.isError).toBe(false)
+      expect((await getSessionByClaudeId(sid))!.personStop).toBeUndefined()
     } finally {
       ws.close()
     }

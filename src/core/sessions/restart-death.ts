@@ -23,6 +23,7 @@
 import type { SessionRecord } from '../types.js'
 import { RESCUABLE_STOPPED_WINDOW_MS, classifySessionError } from '../session-error-kind.js'
 import { onThisMachine } from './auto-recover-env.js'
+import { heldByPersonStop } from './person-stop.js'
 import { log } from '../../logging/index.js'
 
 /** How recent a death the record already shows may still be taken for a restart's. */
@@ -64,6 +65,8 @@ export function restartWitness(
   // 2026-12-26: a host rebooted under seven sessions stopped once days before and at work again since;
   // none was taken on, and one land stood still for 17 hours.
   if (record.archived || record.stopRequest?.state === 'pending') return null
+  // A person stopped its turn and has not spoken since: nobody's work was lost (person-stop.ts).
+  if (heldByPersonStop(record)) return null
   // A stop someone asked for, or one Walnut meant (idle reap, completion teardown).
   if (record.status_changed_by === 'user') return null
   if (record.status_reason === 'expected_teardown') return null
