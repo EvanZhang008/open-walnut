@@ -781,7 +781,7 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
   // A narrow title row puts its labels on a line under the title (useTitleRowTight.ts), and
   // its Watch pill draws the eye alone. A wrapped title gives the row its first line band, so
   // the labels and the kebab line up with the title's first line.
-  const [titleRowRef, titleRowTight, titleRowBand] = useTitleRowTight();
+  const [titleRowRef, titleRowTight, titleRowBand, titleRowSlim] = useTitleRowTight();
   // Fork and Board (and the kebab's Locate) need the session's task. Whether they exist is decided
   // on the first frame from what this page already knows (the status store, which
   // every list naming the session seeds); a session known to have no task gets
@@ -4011,8 +4011,8 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
                   onCompleted={completedInColumn}
                 />
               )}
-              {/* Which engine runs it: the model picker's own mark, small. */}
-              {!loading && session && <EngineMark engine={engineUi.id} name={engineName(engineUi.displayName)} className="session-panel-engine-mark" />}
+              {/* Which engine runs it: the model picker's own mark, small; a slim row gives its room to the title. */}
+              {!loading && session && !titleRowSlim && <EngineMark engine={engineUi.id} name={engineName(engineUi.displayName)} className="session-panel-engine-mark" />}
               {headerTitle
                 ? <EditableSessionTitle
                     sessionId={sessionId}

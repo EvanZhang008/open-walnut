@@ -4,6 +4,9 @@ import { useSetOnChange } from '@/hooks/useSetOnChange';
 
 /** Below this width the session title row puts its labels on a line under the title. */
 export const TITLE_ROW_TIGHT_PX = 440;
+/** Below this width the engine's mark leaves the row: the title needs its room, and at 160 px the
+ *  mark made the whole column scroll sideways (2026-12-27). */
+export const TITLE_ROW_SLIM_PX = 250;
 
 /**
  * A title that wraps: the row's first line band (`band`, the height the row would have with a
@@ -86,11 +89,12 @@ const sameBandKept = (held: TitleRowBand | null, next: TitleRowBand | null) => (
  *
  * Returns a callback ref for the row (it mounts after the record loads) and the answers.
  */
-export function useTitleRowTight(): [(el: HTMLElement | null) => void, boolean, TitleRowBand | null] {
+export function useTitleRowTight(): [(el: HTMLElement | null) => void, boolean, TitleRowBand | null, boolean] {
   const [el, setEl] = useState<HTMLElement | null>(null);
   // Read at mount and at every resize, nearly always the same answer: that is no call, because React
   // would keep it in the panel's queue and run the whole panel once more for it (useSetOnChange.ts).
   const [tight, setTight] = useSetOnChange(false);
+  const [slim, setSlim] = useSetOnChange(false);
   const [band, , setBand] = useHeldState<TitleRowBand | null>(null, sameBandKept);
   // Before paint at mount, so a narrow column never shows the words for one frame.
   useLayoutEffect(() => {
@@ -98,6 +102,7 @@ export function useTitleRowTight(): [(el: HTMLElement | null) => void, boolean, 
     const read = () => {
       const w = el.getBoundingClientRect().width;
       setTight(w > 0 && w < TITLE_ROW_TIGHT_PX);
+      setSlim(w > 0 && w < TITLE_ROW_SLIM_PX);
       setBand(readTitleRowBand(el));
     };
     read();
@@ -118,5 +123,5 @@ export function useTitleRowTight(): [(el: HTMLElement | null) => void, boolean, 
     if (area) ro.observe(area);
     return () => { ro.disconnect(); if (raf) cancelAnimationFrame(raf); };
   }, [el]);
-  return [setEl, tight, band];
+  return [setEl, tight, band, slim];
 }
