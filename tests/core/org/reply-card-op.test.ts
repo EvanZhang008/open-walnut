@@ -212,12 +212,12 @@ describe('member 4: a decision line yields to the op\'s decision card of the sam
     return id
   }
 
-  it('the line\'s other summary and choices are not written: the card keeps the op\'s summary and the detail of each choice', async () => {
+  it('the line\'s other summary and question are not written: the card keeps the op\'s summary and the detail of each choice', async () => {
     const id = await seedDecision()
     const before = (await readThreads(TASK)).threads.find((t) => t.id === id)!
-    const line: CardTag = { thread: id, state: 'needs', ask: 'Which filter for the hood?', options: ['Charcoal', 'Mesh'], summary: 'Two filters fit.' }
-    expect(await applyNeedsCard(TASK, SID, line, { sid: SID, since: at(8) })).toEqual({ yielded: true })
-    expect(await applyNeedsCard(TASK, SID, line, { sid: SID })).toEqual({ yielded: true })
+    const line: CardTag = { thread: id, state: 'needs', ask: 'Which filter for the hood?', options: ['Metal mesh', 'Charcoal'], summary: 'Two filters fit.' }
+    expect(await applyNeedsCard(TASK, SID, line, { sid: SID, since: at(8) })).toEqual({ yielded: true, unheard: true })
+    expect(await applyNeedsCard(TASK, SID, line, { sid: SID })).toEqual({ yielded: true, unheard: true })
     const after = (await readThreads(TASK)).threads.find((t) => t.id === id)!
     expect(after).toMatchObject({ reply: LONG, ask: before.ask, options: before.options })
   })
@@ -245,6 +245,6 @@ describe('member 4: a decision line yields to the op\'s decision card of the sam
     const src = (f: string) => fs.readFileSync(path.join('src', 'core', 'org', f), 'utf8')
     const end = src('reply-card.ts')
     expect(end).toMatch(/applyNeedsCard\(task\.id, sessionId, c, bound(?:, saidOut, answers)?\)/)
-    expect(end).toMatch(/if \(r\.yielded\) \{ refuse\(refusal\.yielded\(c, !bound\.since, r\.question\)\)/)
+    expect(end).toMatch(/if \(r\.yielded\) \{ refuse\(refusal\.yielded\(c, !bound\.since, r\.question, r\.unheard\)\)/)
   })
 })

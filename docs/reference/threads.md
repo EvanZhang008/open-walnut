@@ -1427,20 +1427,23 @@ its words, when a reply opens it more than once), at most 6, each a line of its 
   line (`readBefore`). The check writes nothing: it keeps the lines it read for the turn's end, and a
   decision already up with the same question and choices is left as it is there (`askedAlready`).
   A decision line with the choices of the decision that stands on its card only draws that card when it
-  asks the very same question, or names none in the turn that put the decision: what its words add goes
-  into that one message (`asksStanding`). In a later turn the same choices are no sign, and the line is a
+  asks the very same question, or names none in the turn that put the decision, whatever its words name: what they
+  add goes into that one message (`asksStanding`). In a later turn the same choices are no sign, and the line is a
   new asking. A line that asks another decision takes the first one's place in any turn, the one whose thread_update
-  asked the first too (2026-12-27: that line yielded, its words were filed as a plain answer and he was never asked): the
+  asked the first too (2026-12-27: that line yielded, its words were filed as a plain answer and he was never asked).
+  It asks another only where it says decision="new", or gives choices of its own that are not the ones that wait, as a
+  set of labels; no words, links or numbers are compared (`src/core/org/reply-card-asks.ts` `asksAnother`). The
   first stays on the card as replaced (its choices are kept with it; the page draws a replaced question without them), and the second asks with its own, or with none, never with the
-  first one's words or choices (`src/core/org/reply-card-asks.ts` `asksAnother`, by the line's own question, else by its choices;
-  `tests/core/org/second-question.test.ts`). A decision he wrote on and did not make is asked again whole by the first line after his
+  first one's words or choices (`tests/core/org/second-question.test.ts`). With the same choices or none, the question
+  its turn's thread_update asked keeps its words and buttons; the line's words are filed as an answer, and where it gave
+  an `ask=` of its own the session is told at once how to ask another (`asksUnheard`, `reply-card-told.ts` `UNHEARD_ASK`). A decision he wrote on and did not make is asked again whole by the first line after his
   words: under its own question, the line's words and then its own, what each choice leads to on the buttons
   (`askedAgainWhole`). A line whose words ask him something may ask another decision with these choices: the
   older question, words and what its choices lead to then stand below as text, and no button says them.
   A line's question is its `ask=`, else the bold question its words put to him (never "You asked: ..."), else its
   `latest`, which is the card's newest line and names no question (`src/lib/card-question.ts`, one rule for the turn's
   end and the web's chat card).
-  Known limits: two yes or no questions of one turn, the second only in plain words (no `ask=`, not bold), read as one; asked again in other words in a later turn, with nothing of his in between, the new asking replaces the fuller one.
+  Known limits: two questions of one turn with the same choices, the second with no `ask=`, read as one; asked again in other words in a later turn, with nothing of his in between, the new asking replaces the fuller one.
 - **No thread bookkeeping in his chat.** Whatever a session writes after a hook sends its turn back
   is a chat message to him (2026-11-25: sent back about answers he had written after, a session
   closed its reply with "I've left those three threads as they are ... so I haven't marked any of

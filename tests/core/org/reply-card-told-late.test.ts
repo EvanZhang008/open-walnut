@@ -28,7 +28,7 @@ vi.mock('../../../src/core/org/thread-recheck.js', async (importOriginal) => {
 import { WALNUT_HOME } from '../../../src/constants.js'
 import { addTask, updateTaskRaw } from '../../../src/core/task-manager.js'
 import { createSessionRecord, updateSessionRecord } from '../../../src/core/session-tracker.js'
-import { NOTE_ROW_MS, NOTES_IN_A_ROW, decisionNote, refusal, refusalText, resetToldRefusals, tellRefusals } from '../../../src/core/org/reply-card-told.js'
+import { NOTE_ROW_MS, NOTES_IN_A_ROW, decisionNote, refusal, refusalText, resetToldRefusals, tellRefusals, UNHEARD_ASK, yieldedText } from '../../../src/core/org/reply-card-told.js'
 import { clearRiding, ridingLine } from '../../../src/core/sessions/status-riding.js'
 import { refusedRowsFor, resetLineAsks } from '../../../src/core/sessions/status-thread-asked.js'
 import type { CardTag } from '../../../src/lib/card-tag.js'
@@ -91,6 +91,16 @@ describe('a decision that was not written', () => {
     const closed = refusal.gone(needsLine(BED), `${BED} is closed: a new ask about it is a new thread`, true)
     await tellRefusals({ taskId, sessionId: sid, refusals: [closed], turnEnd: at(2000), now: NOW + 2000 })
     expect(sent.notes).toHaveLength(2)
+  })
+
+  it('a question that yielded to the one that waits is told at once, with how to ask another; a line that yielded with none only rides', async () => {
+    const { taskId, sid } = await node()
+    const plain = refusal.yielded(needsLine(SHED)), unheard = refusal.yielded(needsLine(BED), false, undefined, true)
+    await tellRefusals({ taskId, sessionId: sid, refusals: [plain, unheard], turnEnd: at(0), now: NOW })
+    expect(sent.notes.map((x) => x.message)).toEqual([decisionNote([yieldedText(BED) + UNHEARD_ASK])])
+    expect(UNHEARD_ASK).toContain('decision="new" and its options')
+    expect(UNHEARD_ASK.length).toBeLessThanOrEqual(150)
+    expect(ridingLine(sid, `card-line:${SHED}:yielded`)).toContain(yieldedText(SHED))
   })
 
   it('the same turn end announced again sends nothing', async () => {

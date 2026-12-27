@@ -2,11 +2,9 @@
  * Which decision a card line asks, read against the one its thread holds: that one again, or another. THE one place for both
  * (reply-card-decision.ts writes the line by it: asksStanding, needsPatch, applyNeedsCard). Pure.
  */
-import { answersOnly, optionsChanged, pointsElsewhere, sameOwnDecision } from '../ask-decision.js';
 import { cutEnd } from '../text-cut.js';
 import type { CardTag } from '../../lib/card-tag.js';
-import { boldQuestionIn, namesNoQuestion, withItsQuestion } from '../../lib/card-question.js';
-import { descriptionNow } from './reply-is-card-switch.js';
+import { namesNoQuestion, withItsQuestion } from '../../lib/card-question.js';
 import { replyPartText } from './reply-part.js';
 import { THREAD_ASK_MAX, type OrgThread } from './threads-model.js';
 
@@ -53,19 +51,24 @@ export const onItsThread = (t: DecisionThread, line: CardTag): CardTag => {
 export const theseChoices = (labels: readonly string[], c: CardTag): boolean =>
   !!labels.length && JSON.stringify([...labels].sort()) === JSON.stringify([...(c.options ?? [])].sort());
 
+/** The line says itself that it asks the decision that waits on `t`: decision="same", or that one's id. */
+const saysSame = (t: DecisionThread, c: CardTag): boolean => c.decision === 'same' && (!c.decisionId || c.decisionId.toLowerCase() === t.askId?.toLowerCase());
+
 /**
  * The line asks another decision than the one that waits on `t`, so it takes that one's place, in the turn whose op asked the
  * first too (2026-12-27: the line yielded to that op, its words were filed as a plain answer, and he was never asked the second).
- * Its own question says so when it is not that one's (ask-decision.ts sameOwnDecision): its ask=, or the bold one over a plain yes
- * and no, which fit any question; so do words that name another order, review or link. A line that names no question is known by
- * its choices: that one's, worded shorter too, or none, only draw the card. Pure.
+ * Only by what the line says: decision="new", or choices of its own that are not the ones that wait, as a set of labels. No
+ * words, links or numbers are compared: a reply's closing line names a run where the question names a change, and took the
+ * question off his card. Asked in other words with those choices, or none, it is told how to ask another (asksUnheard). Pure.
  */
 export function asksAnother(t: DecisionThread, line: CardTag): boolean {
-  const c = onItsThread(t, line), words = lineWords(c), labels = (t.options ?? []).map((o) => o.label), given = c.options ?? [];
-  if (t.closed || t.state !== 'needs' || (c.decision === 'same' && (!c.decisionId || c.decisionId.toLowerCase() === t.askId?.toLowerCase()))) return false;
-  if (c.decision !== 'new' && sameAskAs(t, c) && theseChoices(labels, c)) return false;
-  if (c.decision === 'new' || pointsElsewhere(`${t.ask ?? ''}\n${descriptionNow(t) ?? ''}`, `${c.ask ?? ''}\n${words}`)) return true;
-  const own = asksNothingNew(c) ? (given.length && given.every(answersOnly) ? boldQuestionIn(words, hisWords(t)) : undefined) : c.ask;
-  if (own && t.ask?.trim()) return !sameOwnDecision({ ask: t.ask, options: labels }, { ask: own, options: given });
-  return !!given.length && optionsChanged({ kind: 'single', options: labels }, { ask_kind: 'single', ask_options: given.map((label, i) => ({ id: `o${i}`, label })) });
+  const c = onItsThread(t, line);
+  if (t.closed || t.state !== 'needs' || saysSame(t, c)) return false;
+  return c.decision === 'new' || (!!c.options?.length && !theseChoices((t.options ?? []).map((o) => o.label), c));
+}
+
+/** A line that yields gave an ask= that is not the text of the question that waits: it may be another decision, which he does not see. Pure. */
+export function asksUnheard(t: DecisionThread, line: CardTag): boolean {
+  const c = onItsThread(t, line);
+  return !asksNothingNew(c) && !saysSame(t, c) && !sameAskAs(t, c);
 }
