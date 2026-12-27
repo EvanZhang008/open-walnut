@@ -192,6 +192,12 @@ export interface EngineCapabilities {
    * servers. Only Claude Code takes that profile today; every other engine is refused.
    */
   readonly areaProfile?: boolean;
+  /**
+   * Whether a start names one of the engine's approval presets (read-only, agent,
+   * agent-full-access) and the user's own settings may pick it when nobody named one
+   * (providers/codex-launch-mode.ts). Codex only today.
+   */
+  readonly approvalPresets?: boolean;
 }
 
 const CLAUDE: EngineCapabilities = {
@@ -250,6 +256,7 @@ const CODEX: EngineCapabilities = {
   displayName: 'Codex',
   startTextChannel: 'developer-instructions',
   rolloutUsage: true,
+  approvalPresets: true,
   slashCommands: CODEX_COMMANDS,
   settings: CODEX_SETTINGS,
 };

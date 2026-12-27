@@ -5,7 +5,7 @@
  * until 2026-12-27 a Codex session that asked had its unnamed mode dropped here, so the same task on
  * another ACP engine ran in bypass, and on another host in whatever that host's config.toml said.
  */
-import { isAcpEngine } from '../agents/engine-registry.js';
+import { engineCaps, isAcpEngine } from '../agents/engine-registry.js';
 import { ACP_ASKING_MODE_VALUES } from '../../providers/acp-permission-posture.js';
 import type { CodexPreset } from '../../providers/codex-launch-mode.js';
 import type { SessionEngine, SessionMode, SessionRecord } from '../types.js';
@@ -30,13 +30,14 @@ export async function carriedPermission(
   if (isAcpEngine(old.engine) && recorded.mode !== 'plan' && presetNow && ACP_ASKING_MODE_VALUES.includes(presetNow)
     && (recorded.mode === 'bypass' || repicked)) recorded = { mode: 'default', chosen: true };
   const named = recorded.chosen ? { mode: recorded.mode } : {};
-  if (engine === 'codex') {
-    const before = old.engine === 'codex'
+  if (engineCaps(engine).approvalPresets) {
+    const hadPreset = engineCaps(old.engine).approvalPresets === true;
+    const before = hadPreset
       ? isPreset(presetNow) ? presetNow : recorded.mode === 'bypass' ? 'agent-full-access' : 'agent'
       : isAcpEngine(old.engine) && !recorded.chosen && recorded.mode === 'default' ? 'agent' : undefined;
     if (!before) return named;
     // Picked for this session (its start named it, or its own control did): exactly that, on any host.
-    const picked = old.engine === 'codex' && (old.modeChosen === true || (isPreset(presetNow) && presetNow !== old.acpStartMode));
+    const picked = hadPreset && (old.modeChosen === true || (isPreset(presetNow) && presetNow !== old.acpStartMode));
     // Full access picked in the session's control over a start that asked: its mode says so too, or the start undoes it.
     if (picked) return { ...(before === 'agent-full-access' && recorded.mode === 'default' ? { mode: 'bypass' as const } : named), codexPreset: before };
     // Taken from a setting or the default: what the new host's own config.toml says, when that lets it do less.

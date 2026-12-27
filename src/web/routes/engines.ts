@@ -274,11 +274,11 @@ enginesRouter.post('/:id/recover-permission', async (req: Request, res: Response
 
 enginesRouter.get('/:id/launch-mode', async (req: Request, res: Response) => {
   const caps = ENGINE_REGISTRY.get(String(req.params.id) as SessionEngine)
-  if (caps && caps.modeControl !== 'claude-modes' && caps.id !== 'codex') { res.json({ mode: DEFAULT_SESSION_MODE, source: 'fallback' }); return }
+  if (caps && caps.modeControl !== 'claude-modes' && !caps.approvalPresets) { res.json({ mode: DEFAULT_SESSION_MODE, source: 'fallback' }); return }
   if (!caps) { res.json({ mode: 'default', source: 'engine' }); return }
   const target = await resolveSettingsTarget(req.query)
   if ('error' in target) { res.status(400).json({ error: target.error }); return }
-  if (caps.id === 'codex') {
+  if (caps.approvalPresets) {
     res.json(await (await import('../../providers/codex-launch-mode.js')).resolveCodexLaunchMode(target.host))
     return
   }
