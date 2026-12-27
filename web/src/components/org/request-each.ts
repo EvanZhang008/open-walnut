@@ -45,16 +45,16 @@ export interface Each {
   untouched?: true;
   /** He is through with it by no press of his (words that only tell, or what the task's own later word ended): a line of it counts an update. */
   passed?: true;
-  /** The node said a later message says it all again (core/org/thread-covered.ts, thread-settled-list.ts). */
+  /** The node said a newer message takes its place (core/org/thread-covered.ts, thread-settled-list.ts). */
   later?: true;
   /** The thread keeps no record of it (a first post whose own is gone from a long thread), so nothing says a status of it, and no answer he has not read says these words. */
   unkept?: true;
 }
 
-/** A message whose words a later one says again, so he has nothing to read in it: he pressed nothing, so never "Acknowledged" (2026-12-27). */
-export const SAID_LATER_WORD = 'Said again later';
+/** A message a newer one took the place of (its words again, in short, or what is so now): he pressed nothing, so never "Acknowledged" (2026-12-27). */
+export const SEE_NEWER_WORD = 'See newer message';
 export const eachWord = (s: MessageStatus5, ended?: Ended, replied = false, later = false): string =>
-  (s !== 'acknowledged' ? STATUS5_WORDS[s] : ended ? endedWord(ended) : replied ? REPLIED_WORD : later ? SAID_LATER_WORD : STATUS5_WORDS[s]);
+  (s !== 'acknowledged' ? STATUS5_WORDS[s] : ended ? endedWord(ended) : replied ? REPLIED_WORD : later ? SEE_NEWER_WORD : STATUS5_WORDS[s]);
 
 interface Held { holders: readonly Holds[]; readAs: ReadonlyMap<ThreadReply, ThreadReply> }
 const AS_STORED: Held['readAs'] = new Map();

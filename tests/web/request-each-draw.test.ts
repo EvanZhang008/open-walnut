@@ -182,7 +182,7 @@ describe('each Response of a Request', () => {
       return eachWord(e.status!, e.ended, e.replied, e.later)
     }
     // He pressed nothing on it (2026-12-27: his older replies said Acknowledged).
-    expect(how('done', { in: at(30) })).toBe('Said again later')
+    expect(how('done', { in: at(30) })).toBe('See newer message')
     expect([how('reply'), how('reaction'), how('ack')]).toEqual(['Replied', 'Replied', 'Acknowledged'])
   })
 
