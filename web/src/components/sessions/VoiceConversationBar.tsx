@@ -111,13 +111,18 @@ export function VoiceKeys({ voice }: { voice: VoiceConversation }) {
  * was given), in full, with the words already said in the text colour and the rest of it quiet.
  * The whole answer is in the transcript; this line is only where the voice is now. Nothing
  * announces it (the voice itself is the announcement), but a screen reader can read it.
+ *
+ * When the person cuts the reading short (2026-12-20, the user: "you have to know where I
+ * interrupted"), the line stays as it was at that moment, so they see where it stopped while they
+ * say what they have to say. It goes when something is read again or they speak a second time.
  */
 export function VoiceReadingLine({ voice }: { voice: VoiceConversation }) {
-  const reading = voice.reading;
-  if (!reading || voice.state?.phase !== 'speaking') return null;
+  const live = voice.state?.phase === 'speaking' ? voice.reading : null;
+  const reading = live ?? voice.stoppedReading;
+  if (!reading) return null;
   return (
-    <div className="voice-reading" data-testid="voice-reading" data-at={reading.at} role="group" aria-label="Being read aloud">
-      <span className="voice-reading-said" data-testid="voice-reading-said">{reading.text.slice(0, reading.at)}</span>
+    <div className="voice-reading" data-testid="voice-reading" data-at={reading.at} data-stopped={live ? undefined : 'true'} role="group" aria-label={live ? 'Being read aloud' : 'Where the reading stopped'}>
+      <span className="voice-reading-said" data-testid={live ? 'voice-reading-said' : 'voice-reading-stopped-said'}>{reading.text.slice(0, reading.at)}</span>
       <span className="voice-reading-rest">{reading.text.slice(reading.at)}</span>
     </div>
   );

@@ -349,7 +349,13 @@ export function registerVoiceConversationScenarios(): void {
     await expect.poll(async () => (await page.getByTestId('voice-reading-said').textContent())?.length ?? 0, { timeout: 5_000 }).toBeGreaterThan(0)
     await micGain(page, LOUD)
     await expect(page.getByTestId('voice-bar')).toHaveAttribute('data-phase', 'listening', { timeout: 5_000 })
-    await expect(line).toHaveCount(0)
+    // 2026-12-20, the user: "you have to know where I interrupted". The line stays as it was when the voice
+    // stopped: the same piece, the part already said, and it says it is where the reading stopped.
+    await expect(line).toHaveAttribute('data-stopped', 'true')
+    await expect(line).toHaveText('This is a long answer.')
+    const stoppedAt = (await page.getByTestId('voice-reading-stopped-said').textContent()) ?? ''
+    expect(stoppedAt.length).toBeGreaterThan(0)
+    expect('This is a long answer.'.startsWith(stoppedAt)).toBe(true)
     // The voice stopped, and the answer is only held: whether it is cut is for the take to say.
     // (A mic that hears the speaker, WebKit's here, cuts it at once: the cut is told before the words.)
     const askedBefore = captured.speaks.length
@@ -359,6 +365,9 @@ export function registerVoiceConversationScenarios(): void {
     await micGain(page, QUIET)
     await expect(page.getByTestId('voice-bar')).toHaveAttribute('data-phase', 'waiting', { timeout: 20_000 })
     expect(await sends(page)).toHaveLength(2)
+    // Through what they said, and while the session works on it, the line is still there, where it stopped.
+    await expect(line).toHaveAttribute('data-stopped', 'true')
+    expect(await page.getByTestId('voice-reading-stopped-said').textContent()).toBe(stoppedAt)
     // Words: now it is a cut. Told once, for this session, with words of the answer and not the whole of
     // it, and before the message it belongs with went out.
     await expect.poll(() => captured.cuts.length).toBe(1)
@@ -372,6 +381,44 @@ export function registerVoiceConversationScenarios(): void {
     await expect.poll(() => captured.speaks.at(-1), { timeout: 20_000 }).toBe('A fresh reply now.')
     expect(captured.speaks.slice(askedBefore)).toEqual(['A fresh reply now.'])
     expect(captured.cuts).toHaveLength(1)
+    // What is read next takes the line: it is the new piece's, and no longer where something stopped.
+    await expect(line).toHaveText('A fresh reply now.', { timeout: 20_000 })
+    await expect(line).not.toHaveAttribute('data-stopped', 'true')
+  })
+
+  test('a tap that cuts the reading leaves the line where it stopped too; it stays through what they say, and goes when they speak a second time', async ({ page }) => {
+    await setup(page, { serverVoice: true })
+    const column = await openVoice(page)
+    await talkAndPause(page)
+    await expect(page.getByTestId('voice-bar')).toHaveAttribute('data-phase', 'waiting', { timeout: 20_000 })
+    await answer(page, LONG_ANSWER)
+    await expect(page.getByTestId('voice-bar')).toHaveAttribute('data-phase', 'speaking', { timeout: 20_000 })
+    await expect.poll(async () => (await page.getByTestId('voice-reading-said').textContent())?.length ?? 0, { timeout: 5_000 }).toBeGreaterThan(0)
+    await column.getByTestId('voice-orb').click()
+    await expect(page.getByTestId('voice-bar')).toHaveAttribute('data-phase', 'listening', { timeout: 5_000 })
+    const line = page.getByTestId('voice-reading')
+    await expect(line).toHaveAttribute('data-stopped', 'true')
+    expect(LONG_ANSWER).toContain((await line.textContent())!.replace(/\s+/g, ' ').trim())
+    expect(((await page.getByTestId('voice-reading-stopped-said').textContent()) ?? '').length).toBeGreaterThan(0)
+    // What they say after the tap: the line stays through it.
+    await talkAndPause(page)
+    await expect(page.getByTestId('voice-bar')).toHaveAttribute('data-phase', 'waiting', { timeout: 20_000 })
+    await expect(line).toHaveAttribute('data-stopped', 'true')
+    // They speak a second time, while the session works: it has done its work.
+    await micGain(page, LOUD)
+    await expect(line).toHaveCount(0, { timeout: 10_000 })
+    await micGain(page, QUIET)
+  })
+
+  test('an answer read to its end leaves no line behind', async ({ page }) => {
+    await setup(page, { serverVoice: true })
+    await openVoice(page)
+    await talkAndPause(page)
+    await expect(page.getByTestId('voice-bar')).toHaveAttribute('data-phase', 'waiting', { timeout: 20_000 })
+    await answer(page, 'Two meetings and one review.')
+    await expect(page.getByTestId('voice-bar')).toHaveAttribute('data-phase', 'speaking', { timeout: 20_000 })
+    await expect(page.getByTestId('voice-bar')).toHaveAttribute('data-phase', 'listening', { timeout: 20_000 })
+    await expect(page.getByTestId('voice-reading')).toHaveCount(0)
   })
 
   // 2026-12-21: with the softer levels for a mic the browser cancels, typing or a cough stops the voice. It must not lose the answer.

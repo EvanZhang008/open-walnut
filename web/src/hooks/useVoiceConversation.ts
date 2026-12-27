@@ -131,6 +131,12 @@ export interface VoiceConversation {
   liveText: string | null;
   /** The piece of the answer being read aloud and how many of its characters were said; null when silent. */
   reading: Reading | null;
+  /**
+   * Where the reading stopped when the person cut it short (talked over it, tapped, said stop, stopped the
+   * turn): the piece and how far it was said, as `reading` showed it at that moment. It stays through what
+   * they say next, and goes when something is read again or they speak a second time. Null otherwise.
+   */
+  stoppedReading: Reading | null;
   start: () => void;
   stop: () => void;
   tap: () => void;
@@ -203,6 +209,9 @@ export function useVoiceConversation(
   const [liveText, setLiveText] = useState<string | null>(null);
   const [reading, setReading] = useState<Reading | null>(null);
   const [aside, setAside] = useState<AsideTake | null>(null);
+  const [stoppedReading, setStoppedReading] = useState<Reading | null>(null);
+  /** The take that opened when the reading was cut short: speech in a later one takes `stoppedReading` away. */
+  const stoppedTakeRef = useRef(0);
 
   const stateRef = useRef<VoiceState | null>(null);
   /** The rest of this answer will not be read: what is still queued of it does not take the note away. */
@@ -304,6 +313,16 @@ export function useVoiceConversation(
     stateRef.current = step.state;
     setState(step.state);
     if (event.type === 'barge-in' && step.state.take !== current.take) bySoundRef.current = step.state.take;
+    // The person cut the reading short: where it stopped stays on screen (read here, before the effects stop the voice).
+    // Not for the quick acknowledgement, which is no part of the answer, nor when nothing of the piece was said yet.
+    if (current.phase === 'speaking' && step.state.phase !== 'speaking') {
+      const cutShort = event.type === 'barge-in' || event.type === 'tap' || event.type === 'stop-word' || event.type === 'run-stopped';
+      const at = cutShort && !current.acking ? speakerRef.current?.reading() ?? null : null;
+      stoppedTakeRef.current = step.state.take;
+      setStoppedReading(at && at.at > 0 ? { text: at.text, at: at.at } : null);
+    }
+    // They speak again, after what they said when they cut it short: the line has done its work.
+    if (event.type === 'speech-start' && step.state.heard && step.state.take !== stoppedTakeRef.current) setStoppedReading(null);
     // The local voice's model leaves memory after ten quiet minutes: it wakes while they talk, for the first words back.
     // The engine that hears them leaves the same way, so it wakes too, before the first draft would load it.
     if (step.state.heard && !current.heard) { void warmUpVoice().catch(() => {}); warmupStt(); }
@@ -714,6 +733,7 @@ export function useVoiceConversation(
     asideSeqRef.current++;
     asideRef.current = null;
     setAside(null);
+    setStoppedReading(null);
     live().clear();
     aheadRef.current?.close();
     speakerRef.current?.stop();
@@ -920,6 +940,8 @@ export function useVoiceConversation(
         const next = at ?? (speaking && prev ? { text: prev.text, at: prev.text.length } : null);
         return prev?.text === next?.text && prev?.at === next?.at ? prev : next;
       });
+      // Something is read again (the answer goes on after a noise, a new one, the acknowledgement): the line is its own now.
+      if (at) setStoppedReading((prev) => (prev ? null : prev));
       if (!mic || !s) return;
       const { rms, warning } = mic.sample();
       setMicWarning((prev) => (prev === warning ? prev : warning));
@@ -1020,5 +1042,5 @@ export function useVoiceConversation(
     return () => close(false);
   }, [sessionId, close]);
 
-  return { open: state !== null || opening, state, level, engine, engineNote, micError, micWarning, liveText, reading, start, stop, tap, replay, hearAgain: state && canHearAgain(state) ? hearAgain : null, stoppedRun, aside, asideKeep, asideRetry, asideDismiss };
+  return { open: state !== null || opening, state, level, engine, engineNote, micError, micWarning, liveText, reading, stoppedReading, start, stop, tap, replay, hearAgain: state && canHearAgain(state) ? hearAgain : null, stoppedRun, aside, asideKeep, asideRetry, asideDismiss };
 }
