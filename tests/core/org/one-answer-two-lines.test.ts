@@ -16,6 +16,7 @@ import { WALNUT_HOME } from '../../../src/constants.js'
 import { updateConfig } from '../../../src/core/config-manager.js'
 import { refreshPromptInputs } from '../../../src/core/sessions/prompt-inputs.js'
 import { applyReplyCards, resetHeldCards } from '../../../src/core/org/reply-card.js'
+import { resetTurnEndsHeard } from '../../../src/core/org/turn-end-late.js'
 import { _forgetThreadHoldersForTesting } from '../../../src/core/org/thread-holder-find.js'
 import { _forgetNumberMarks } from '../../../src/core/org/thread-numbers.js'
 import { _resetThreadsBackendForTesting } from '../../../src/core/org/threads-backend.js'
@@ -53,10 +54,10 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
       const thread = { id: T, title: 'Two beds', titled: true, state: 'working', createdAt: ago(90), updatedAt: ago(5), messages }
       await fsp.writeFile(path.join(WALNUT_HOME, 'org', 'threads', `${holder}.json`), JSON.stringify({ version: 1, taskId: holder, threads: [thread] }))
     }
-    /** One turn of the writer, ended `end` minutes ago, answers on the card. */
-    const says = async (words: string, attrs: string, end: number) => {
-      const reply = `<walnut-card open="${T}"/>\n${words}\n<walnut-card thread="${T}" state="answered" ${attrs}/>`, at = ago(end)
-      await applyReplyCards({ task: { id: writer, title: 'Beds', threads_on: true } as never, sessionId: `sid-${writer}`, reply, replies: [reply], endedAt: at, turn: { after: ago(end + 2), upTo: at } as never } as never)
+    /** One turn of the writer, ended `end` minutes ago or at that time, answers on the card. */
+    const says = async (words: string, attrs: string, end: number | string) => {
+      const reply = `<walnut-card open="${T}"/>\n${words}\n<walnut-card thread="${T}" state="answered" ${attrs}/>`, at = typeof end === 'string' ? end : ago(end)
+      await applyReplyCards({ task: { id: writer, title: 'Beds', threads_on: true } as never, sessionId: `sid-${writer}`, reply, replies: [reply], endedAt: at, turn: { after: new Date(Date.parse(at) - 120_000).toISOString(), upTo: at } as never } as never)
     }
     const now = async () => (await store.readThreads(holder)).threads.find((t) => t.id === T)!
     /** Under each line of his, the answers kept there. */
@@ -97,14 +98,19 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
       expect(await left()).toEqual({ wait: [3], read: 1 })
     })
 
-    // On another task's card the second "Done." is not filed at all, before this change too: a fault of its own.
-    if (own) it('the same short words of two turns stay two answers, each under its line', async () => {
+    it('the same short words of two turns stay two answers, each under its line', async () => {
       await card({ req: 1, min: 30, text: 'Water the near bed.' })
-      await says('Done.', 'continues="#1"', 25)
-      const more = { id: 'tm-0000000be02', at: ago(20), text: 'Now the far bed.', via: 'chat', readsNothing: true, req: 1, round: 'A' }
+      // In real time, one after the other: each turn ends after what stands on the card by then.
+      const tick = async () => { await new Promise((r) => setTimeout(r, 5)); return new Date().toISOString() }
+      await says('Done.', 'continues="#1"', await tick())
+      const more = { id: 'tm-0000000be02', at: await tick(), text: 'Now the far bed.', via: 'chat', readsNothing: true, req: 1, round: 'A' }
       await store.writeThreadsFor(holder, (cur) => ({ file: { ...cur, threads: cur.threads.map((t) => (t.id === T ? { ...t, messages: [...t.messages, more as never] } : t)) }, out: undefined, changed: { kind: 'updated' as const, threadId: T } }))
-      await says('Done.', 'continues="#1"', 15)
-      expect(await kept()).toEqual([['Done.'], ['Done.']])
+      const end = await tick()
+      for (const again of [false, true]) {
+        if (again) { resetHeldCards(); resetTurnEndsHeard() }
+        await says('Done.', 'continues="#1"', end)
+        expect(await kept(), again ? 'the same end read again' : 'read once').toEqual([['Done.'], ['Done.']])
+      }
       expect((await left()).wait).toEqual([])
     })
   })

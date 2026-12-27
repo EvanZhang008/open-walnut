@@ -12,7 +12,7 @@ import type { CardTag } from '../../lib/card-tag.js';
 import { closesNow } from '../../lib/card-turn.js';
 import { replyPartText } from './reply-part.js';
 import { saidOfLine } from './reply-said.js';
-import { waitsForAnswer } from './thread-answer-facts.js';
+import { asksAnswer, waitsForAnswer } from './thread-answer-facts.js';
 import { answerMark, FIRST_ROUND, isPointerThread, isTold, requestKey, splitRequestKey, type RequestThread, type ThreadReply } from './thread-requests.js';
 import { Edit, unreadByNode } from './thread-requests-edit.js';
 import { fileOne, kindSaid, storedOnce, tellWaiting, unnamedPlace, type Filing } from './thread-requests-replies.js';
@@ -97,7 +97,9 @@ export function withAlso(t: OrgThread, also: readonly CardTag[], own: CardTag | 
     const byEnd = (keys: ReadonlySet<string>) => e.msgs.flatMap((m, i) => (m.req !== undefined && keys.has(requestKey(m.req, m.reqNode)) && m.at <= w.at && !unreadByNode(m) ? [i] : []));
     // The reply hangs on his newest message there the turn could have read.
     const to = byEnd(new Set([key])).at(-1);
-    fileOne(head, e.round(key, FIRST_ROUND), { ...ev, ...(to !== undefined && to !== head.last() ? { to } : {}) }, w.filedAt, true, () => []);
+    // The same short words he was told before he wrote that message ("Done.") are no answer to it.
+    const older = to !== undefined && head.replies().some((r) => r.placed && r.at < e.msgs[to]!.at && says(r.text, text));
+    fileOne(head, e.round(key, FIRST_ROUND), { ...ev, ...(to !== undefined && (older || to !== head.last()) ? { to } : {}) }, w.filedAt, true, () => []);
     const now = e.head(key)!.replies().filter((r) => r.at === w.at && r.text === text).at(-1);
     if (now) { filed.push({ key, name: now.name, named: !!place }); taken.add(`${key} ${now.name}`); last.set(key, text); }
     if (said.kind !== 'answer' || ev.noAnswer) continue;
@@ -136,14 +138,15 @@ export function ownPlaces(threads: readonly OrgThread[], cards: readonly CardTag
 
 /**
  * The words of `c`, a line's only answer, stand on `t`: said since `since` (nothing older counts, for "Done." is said of many
- * things). `named`: under a Request the line names, whenever they were said there. Pure.
+ * things). `named`: under a Request the line names, said after all he had asked there by the turn's end (that time). Pure.
  */
-function standsThere(t: OrgThread, c: CardTag, how: { since?: (r: ThreadReply) => boolean; named?: boolean }): boolean {
+function standsThere(t: OrgThread, c: CardTag, how: { since?: (r: ThreadReply) => boolean; named?: string }): boolean {
   const text = replyPartText(c.part)!, e = new Edit(t), line = saidOfLine({ ...c, thread: t.id });
   const place = line && validateSaid(e, line, t, () => new Map()).place, of = place && [place.key, ...(place.for ?? []).map((n) => requestKey(n, splitRequestKey(place.key).node))];
   if (how.named && !of) return true;
+  const asked = how.named ? e.msgs.filter((m) => m.req !== undefined && of!.includes(requestKey(m.req, m.reqNode)) && m.at <= how.named! && !unreadByNode(m) && asksAnswer(m)).reduce((at, m) => (m.at > at ? m.at : at), '') : '';
   const its = e.keys().flatMap((k) => e.head(k)!.replies().map((r) => ({ r, on: [k, ...(r.for ?? []).map((n) => requestKey(n, splitRequestKey(k).node))] })));
-  return its.some(({ r, on }) => !r.noAnswer && (standsIn(text, r.text) || says(text, r.text)) && (!of || of.some((k) => on.includes(k))) && (!how.since || how.since(r)))
+  return its.some(({ r, on }) => !r.noAnswer && (standsIn(text, r.text) || says(text, r.text)) && (!of || of.some((k) => on.includes(k))) && r.at >= asked && (!how.since || how.since(r)))
     || (!of && its.some(({ r }) => !!r.noAnswer && (standsIn(text, r.text) || says(text, r.text)) && !!how.since?.(r)));
 }
 
@@ -196,5 +199,5 @@ export async function writeAlso(node: string, cards: readonly CardTag[], at: str
   };
   await write(cards.filter((c) => c.also?.length), false);
   await only((t, _c, late) => late && !answersHis?.(t));
-  return { stored, opened: () => write(closed.splice(0), true), kept: (asked) => only((t, c, late) => (late || asked?.has(t.id) ? !standsThere(t, c, { since }) : !standsThere(t, c, { named: true }))) };
+  return { stored, opened: () => write(closed.splice(0), true), kept: (asked) => only((t, c, late) => (late || asked?.has(t.id) ? !standsThere(t, c, { since }) : !standsThere(t, c, { named: at }))) };
 }
