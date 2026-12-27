@@ -40,7 +40,7 @@ import { pickCards } from './chat-cards-mode-helpers'
 import { framesDrawn } from './thread-close-motion-helpers'
 import { TIME_FLAGS } from './thread-time-helpers'
 import { removeTask, send, writeLeadThreads } from './thread-reply-card-helpers'
-import { atRest, expectMarked, gapOf, marks, readingAt, topOf, watchMarks } from './chat-jump-helpers'
+import { atRest, expectMarked, fromEnd, marks, readingAt, topOf, watchMarks } from './chat-jump-helpers'
 import { openOutline } from './outline-helpers'
 import { findChord } from './page-find-helpers'
 import { taskRowFromSearch } from './home-search-open'
@@ -478,7 +478,7 @@ for (const [name, served, words] of [
     await expect(page.getByText(words)).toBeVisible({ timeout: 15_000 })
     await atRest(chat)
     expect(await marks(page)).toEqual([])
-    expect(await gapOf(chat)).toBeLessThanOrEqual(4)
+    expect(await fromEnd(chat)).toBeLessThanOrEqual(4)
   })
 }
 
@@ -608,7 +608,7 @@ for (const end of [true, false]) {
     await back()
     expect(await readingAt(chat)).toBe(reads)
     expect(Math.abs((await topOf(chat, reads)) - stood), 'where it stood on the screen').toBeLessThanOrEqual(2)
-    if (end) expect(await gapOf(chat)).toBeLessThanOrEqual(4)
+    if (end) expect(await fromEnd(chat)).toBeLessThanOrEqual(4)
   })
 }
 

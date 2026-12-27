@@ -63,6 +63,8 @@ const CLOCK_IN_LISTENER: Record<string, string> = {
   'tests/e2e/browser/session-usage-limit.spec.ts: start = performance.now()': 'how long the frames are watched, at most',
   'tests/e2e/browser/thread-cards-tree-press.spec.ts: rec.t0 = performance.now()': 'when each frame was read, printed; what is judged is what each frame shows and their order',
   'tests/e2e/browser/thread-close-motion.spec.ts: rec.t0 = performance.now()': 'only which of two later times came first is judged, both from this one start',
+  'tests/e2e/browser/thread-jump-one-on-screen.spec.ts: performance.now() - since': 'how long the page is kept busy with the press; what is judged is where the chat stands',
+  'tests/e2e/browser/thread-jump-one-on-screen.spec.ts: since = performance.now()': 'from when the page is kept busy with the press; what is judged is where the chat stands',
   'tests/e2e/browser/thread-leaves-at-once.spec.ts: rec.handler = performance.now()': 'how long the event waited, printed; the times start at the guard\'s t0, read above it',
   'tests/e2e/browser/thread-send-click-focus.spec.ts: performance.now() - sf.pressedAt': 'when each key after the click arrived, printed; what is judged is which element held the focus at each key',
   'tests/e2e/browser/thread-send-click-focus.spec.ts: sf.pressedAt = performance.now()': 'from when the frames after the click are numbered, printed; what is judged is the count of frames and keys off the field',
