@@ -65,7 +65,6 @@ const STOPPED_HERE_HELD: Record<string, string> = {
   'delivered.reason': 'the daemon\'s resume did not start it, classified below',
   'r.reason': 'the daemon\'s resume did not start it, classified below',
   '\'the asking session runs on another host\'': 'the request itself names the asker\'s other host',
-  '\'the user stopped this session\'': 'only the user\'s own words start it (core/sessions/person-stop.ts)',
   // The daemon's resume: nothing was written for any of these.
   '\'not a session id\'': 'nothing the daemon can start',
   '\'no transcript of that session on this host\'': 'there is nothing here to resume',
