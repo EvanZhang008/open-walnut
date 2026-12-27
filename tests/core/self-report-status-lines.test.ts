@@ -126,7 +126,7 @@ describe('an ask with no kind of the user\'s own (org/user-kind.ts)', () => {
   })
 
   it('a made-up kind, a kind with no reason and an empty line are all no kind', () => {
-    for (const own of ['convenience: it would be nice', 'spending', 'spending: short', 'none', '']) {
+    for (const own of ['convenience: it would be nice', 'spending', 'spending:', 'none', '']) {
       expect(readStatusReport(`${ASK}\nFOR_USER_ASK_OWN: ${own}`, AT), own).toMatchObject({ state: 'waiting', kindless_ask: true })
     }
   })
@@ -136,6 +136,11 @@ describe('an ask with no kind of the user\'s own (org/user-kind.ts)', () => {
       expect(readStatusReport(`${ASK}\nFOR_USER_ASK_OWN: ${own}`, AT), own)
         .toMatchObject({ state: 'needs', ask: 'Please look at the usage page', ask_own: { kind: 'spending', why: 'it buys a paid plan' } })
     }
+  })
+
+  it('a short reason is a reason: the ask reaches the user as written', () => {
+    expect(readStatusReport(`${ASK}\nFOR_USER_ASK_OWN: spending: short`, AT))
+      .toMatchObject({ state: 'needs', ask: 'Please look at the usage page', ask_own: { kind: 'spending', why: 'short' } })
   })
 
   it('no ask, or a state that is not needs-you, is never asked for a kind', () => {

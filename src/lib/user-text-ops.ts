@@ -58,7 +58,7 @@ export const USER_TEXT_OPS: Record<string, UserTextSpec> = {
     // request.title and request.about: the head of a Request on his card and the line under it.
     fields: ['reply', 'title', 'ask', 'since_you_wrote', 'tldr', 'description', 'options.label', 'options.detail', 'artifacts.title', 'request.title', 'request.about'],
     what: 'Your thread (thread_update)',
-    others: { user_words: HIS_WORDS, user_kind_words: HIS_WORDS, user_kind_why: KIND_WHY, same_ask_reason: FOR_WALNUT, separate_reason: FOR_WALNUT, place_why: FOR_WALNUT },
+    others: { user_words: HIS_WORDS, user_kind_words: HIS_WORDS, user_kind_why: KIND_WHY, separate_reason: FOR_WALNUT, place_why: FOR_WALNUT },
     links: 'Write the summary again with the links (thread_update with reply).',
   },
   thread_create: {

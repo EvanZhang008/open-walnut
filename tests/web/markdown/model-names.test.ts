@@ -364,6 +364,7 @@ describe('the app finds its own controls, never a model\'s', () => {
       'web/src/undo/TaskUndoContext.tsx: .wn-context-menu, .task-kebab-menu, [role="menu"]': 'overlay roles: model markup keeps none (OVERLAY_ROLES)',
       'web/src/components/board/kanban/KanbanCardDetail.tsx: .task-kebab-menu, [role="menu"], .lightbox-overlay': 'the app\'s own names, and overlay roles: model markup keeps none (OVERLAY_ROLES)',
       'web/src/utils/composer-caret-keep.ts: [aria-modal="true"], dialog[open]': 'model markup keeps neither: <dialog> is forbidden (markdown.ts) and aria-modal is taken off (model-names.ts)',
+      'web/src/utils/composer-caret-keep.ts: iframe': "asks only whether the page holds any frame, a reply's own island included: a press in either takes the keys the same way",
     };
     // The whole page: the document itself, its body or its root element (a model's markup is in the
     // body). The head is not: it holds the app's own links and none of a model's.
