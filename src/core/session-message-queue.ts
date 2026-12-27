@@ -474,7 +474,7 @@ export async function sendMessageToSession(
     // A person stopped this session: only a person's words start work in it (sessions/person-stop.ts).
     // Theirs end that here, before any note or row of this send is decided; any other is held below.
     const { GO_ON_SOURCES, personStopHolds } = await import('./sessions/person-stop.js');
-    const personStop = await personStopHolds(sessionId, opts?.source);
+    const personStop = await personStopHolds(sessionId, opts?.source, areaRecord ?? null);
     if (personStop && GO_ON_SOURCES.has(opts?.source ?? '')) {
       log.session.info('person stop: a send that only says go on is not made', { sessionId, source: opts?.source, stoppedAt: personStop.at });
       throw new SendNoLongerWantedError();

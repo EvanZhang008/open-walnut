@@ -140,10 +140,12 @@ export async function undoPersonStop(sessionId: string, why: string): Promise<'o
 
 /**
  * May a send of `source` start work in this session now? A person's word ends the stop and goes; any
- * other is held while it stands. Null: go.
+ * other is held while it stands. Null: go. `row`: the record the caller read this moment, so it is not read again.
  */
-export async function personStopHolds(sessionId: string, source: string | undefined): Promise<PersonStop | null> {
-  const stop = await personStopNow(sessionId);
+export async function personStopHolds(
+  sessionId: string, source: string | undefined, row?: SessionRecord | null,
+): Promise<PersonStop | null> {
+  const stop = row === undefined ? await personStopNow(sessionId) : heldByPersonStop(row);
   if (!stop) return null;
   if (!endsPersonStop(stop, source)) return stop;
   await endPersonStop(sessionId, `a message (${source})`);

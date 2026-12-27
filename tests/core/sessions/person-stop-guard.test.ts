@@ -153,7 +153,7 @@ describe('the places a turn starts', () => {
   });
 
   it('the send and the runner\'s own kick ask it before anything else is decided', () => {
-    expect(body(read('src/core/session-message-queue.ts'), 'export async function sendMessageToSession(')).toContain('await personStopHolds(sessionId, opts?.source)');
+    expect(body(read('src/core/session-message-queue.ts'), 'export async function sendMessageToSession(')).toContain('await personStopHolds(sessionId, opts?.source, areaRecord ?? null)');
     const runner = read('src/providers/claude-code-session.ts');
     const send = runner.slice(runner.indexOf('case EventNames.SESSION_SEND: {'), runner.indexOf('case EventNames.SESSION_SEND: {') + 6_000);
     expect(send).toContain('personStopHolds(');
