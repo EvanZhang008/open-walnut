@@ -387,13 +387,16 @@ async function readPlaces(everything: readonly Task[]): Promise<HisAnswer[]> {
   const { threadTaskIds, readThreads } = await import('./org/threads-store.js');
   const nodes = await threadTaskIds();
   const found: HisAnswer[] = [];
+  const { asksOwn } = await import('./org/card-decision.js');
+  const { askThreadsServed } = await import('./org/ask-threads.js');
+  const byId = tasksByIdOf(everything);
   // A few nodes at a time: a cold read of every node's file never opens them all at once.
+  // A card waits on him only where he is shown it: a task that keeps no Threads of its own shows its ask threads alone
+  // (2026-12-27: a hidden card of the task above turned the question of the task below away, and nobody asked him).
   for (let i = 0; i < nodes.length; i += READ_BATCH) {
-    const part = await Promise.all(nodes.slice(i, i + READ_BATCH).map((n) => readThreads(n).then((f) => [...answersOn(n, f.threads), ...openOn(n, f.threads)]).catch(() => [] as HisAnswer[])));
+    const part = await Promise.all(nodes.slice(i, i + READ_BATCH).map((n) => readThreads(n).then((f) => [...answersOn(n, f.threads), ...openOn(n, askThreadsServed(byId.get(n), f.threads))]).catch(() => [] as HisAnswer[])));
     found.push(...part.flat());
   }
-  const { asksOwn } = await import('./org/card-decision.js');
-  const byId = tasksByIdOf(everything);
   // One its own report asks him anew is void too, also in the turn that wrote it, before his Needs you shows it.
   const standing = found.filter((a) => { const r = byId.get(a.node)?.status_report; return !!a.open || !asksOwn(r) || stillStands([a], [reportAsking(r)]).length > 0; });
   return [...standing, ...openStatusAsks(everything)];

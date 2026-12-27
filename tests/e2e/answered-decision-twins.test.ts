@@ -570,6 +570,17 @@ describe('a report that asks what a card of the task above asks', () => {
     await reportCard(lime, D)
     expect((await getTask(lime.id)).status_report?.decision_owner).toBeUndefined()
   })
+  // 2026-12-27: the report door counted that hidden card as a place that asks him, and turned the task's question away
+  // toward a card he never sees: the question was lost.
+  it('nor does it turn the task\'s question away when the task sets it itself: the report is stored and its card asks him', async () => {
+    const D: Decision = { ask: 'Which crate holds the seed potatoes?', picks: ['The low crate', 'The tall crate'] }
+    const shed = await node('Shed'), crate = await node('Crate', shed.id)
+    await asking(shed, 'The potatoes', D)
+    await updateTaskRaw(shed.id, { threads_on: false } as never, { source: 'test' })
+    went(await reportAsks(crate, D))
+    expect(await waits(crate, (await reportCard(crate, D)).id)).toBe(true)
+    expect((await getTask(crate.id)).status_report?.decision_owner).toBeUndefined()
+  })
   it('a card above that lists the task only retells its question: the task asks it, and the two never leave it to each other', async () => {
     const D: Decision = { ask: 'Which hose waters the far bed?', picks: ['The red hose', 'The long hose'] }
     const shed = await node('Shed'), hose = await node('Hose', shed.id)
