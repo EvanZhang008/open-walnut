@@ -23,6 +23,21 @@ final class OrgDecisionStagesTests: XCTestCase {
         }
     }
 
+    /// The same replies filed under his own words from a box's field, which wait for an answer of their own.
+    func testRepliesUnderHisWordsFromABoxAreNoNewsEither() throws {
+        func moved(_ stage: String) throws -> OrgThread {
+            var t = try row("1a", "asks", stage)
+            let replies = try XCTUnwrap(t.opener?.replies), at = try XCTUnwrap(t.opener?.at)
+            var his = try JSONDecoder().decode(OrgThreadMessage.self, from: Data(#"{"id":"tm-aaaa01","at":"\#(at)","text":"Price the wood","inBox":true}"#.utf8))
+            his.replies = replies
+            t.opener?.replies = nil
+            t.messages.append(his)
+            return t
+        }
+        let was = try moved("after-the-answer")
+        XCTAssertFalse(OrgAckStay.newerForHim(try moved("after-his-pick"), was: was))
+    }
+
     /// The same card with a message that came after his pick.
     func testAMessageAfterHisPickIsNews() throws {
         for (name, card, before, after, owed) in Self.picks {

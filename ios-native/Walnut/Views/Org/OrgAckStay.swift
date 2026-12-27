@@ -85,13 +85,15 @@ enum OrgAckStay {
         func see(_ v: String?) { if let v, v > last { last = v } }
         see(t.replyAt)
         see(t.opener?.at)
-        // Every reply on the card, those under its first post too: the server serves one of them as the summary, another
-        // once he answered a question the card kept, and one that stood here already is no news (2026-12-26).
-        for r in t.opener?.replies?.list ?? [] where !r.onlyTells { see(r.at) }
+        // Every reply on the card, under its first post and under his words from a box too: the server serves
+        // one of them as the summary, another once he answered a question the card kept, and one that stood
+        // here already is no news (2026-12-26).
+        for replies in [t.opener?.replies] + t.messages.map(\.replies) {
+            for r in replies?.list ?? [] where !r.onlyTells { see(r.at) }
+        }
         for m in readMessages(t) {
             see(m.at)
             see(m.answer?.at)
-            for r in m.replies?.list ?? [] where !r.onlyTells { see(r.at) }
         }
         return last
     }
