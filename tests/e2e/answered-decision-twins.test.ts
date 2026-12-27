@@ -287,15 +287,22 @@ describe('the task above and the task below', () => {
     await decidedThere(house, over, E, 'No', /answered this on/)
   })
 
-  it('words of his own are told in his words', async () => {
-    const D: Decision = { ask: 'What is planted along the fence?', picks: ['Hazel', 'Currants'] }
+  // 2026-12-27, QA: "wait, let me think about it first" typed on one card took the question off the other and told its task
+  // "He chose: ...". Only a choice of his ends another place; what else he writes is for the card he wrote it on.
+  it.each([
+    ['wait, let me think about it first', 'What is planted along the fence?'],
+    ['Neither, leave the grass', 'What is planted along the wall?'],
+  ])('words of his own that pick no choice end nothing elsewhere: %s', async (words, ask) => {
+    const D: Decision = { ask, picks: ['Hazel', 'Currants'] }
     const shed = await node('Shed'), fence = await node('Fence', shed.id)
     const above = await asking(shed, 'The fence', D), below = await asking(fence, 'Planting', D)
-    await says(fence, below, 'Neither, leave the grass')
-    await ended(shed, above)
-    const r = await question(shed, above, D)
-    expect(r.acted).toMatchObject({ how: 'reply', ended: true })
-    expect(r.voidWhy).toContain('Neither, leave the grass')
+    const beside = await asking(fence, 'The fence line', D)
+    await says(fence, below, words)
+    await passed()
+    expect(await waits(shed, above)).toBe(true)
+    expect(await waits(fence, beside)).toBe(true)
+    expect((await question(shed, above, D)).acted).toBeUndefined()
+    expect(await notesOn(shed, above)).toEqual([])
   })
 
   it('a card with words of his that nobody answered keeps waiting', async () => {

@@ -52,7 +52,8 @@ const sameQuestion = (a: AnsweredAsk, b: AnsweredAsk): boolean => a.at !== b.at 
  * took the place of another (`was`: that one's time), by another pick or by one he took back. None for an answer of his that ended it from another card.
  */
 export function givenOn(was: OrgThread | undefined, t: OrgThread): Array<Pick<AnswerThere, 'said' | 'was'>> {
-  const now = t === was ? [] : answeredAsksOn(t).flatMap((said) => { const m = t.messages.find((x) => x.at === said.at && hisOwnMessage(x)); return m ? [{ said, m }] : []; });
+  // Only a choice of his ends another place: what else he writes there ("wait, let me think") is for the card he wrote it on.
+  const now = t === was ? [] : answeredAsksOn(t).flatMap((said) => { const m = said.pick === undefined ? undefined : t.messages.find((x) => x.at === said.at && hisOwnMessage(x)); return m ? [{ said, m }] : []; });
   if (!now.length) return [];
   const had = new Set(was?.messages.map((m) => m.id)), before = was ? answeredAsksOn(was) : [];
   return now.flatMap(({ said, m }) => { const old = before.find((b) => sameQuestion(b, said)); return old ? [{ said, was: old.at }] : had.has(m.id) ? [] : [{ said }]; });
