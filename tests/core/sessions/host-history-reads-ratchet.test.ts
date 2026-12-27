@@ -188,7 +188,6 @@ const ACP_BRANCH_FILES: Record<string, { reads: true } | { reads: false; why: st
   'src/web/routes/maintenance.ts': { reads: false, why: 'the repair of saved tails leaves an ACP session out before any read (its journal holds no scheduler fire)' },
   'src/core/agents/fallback-engine-words.ts': { reads: false, why: 'names the custom engine in a sentence; reads no history' },
   'src/providers/claude-code-session.ts': { reads: false, why: 'a Codex draft model at a start; reads no history' },
-  'src/core/sessions/carried-permission.ts': { reads: false, why: 'the permission a switch carries, from the record; reads no history' },
   'src/providers/codex-launch-mode.ts': { reads: false, why: 'the mode a Codex start with none takes; reads no history' },
   'src/core/sessions/engine-switch-setting.ts': { reads: false, why: 'whether a setting refuses a Codex start before a switch; reads no history' },
   'src/providers/engine-model-probe.ts': { reads: false, why: 'which binary lists an engine\'s models' },
