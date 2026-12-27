@@ -178,6 +178,47 @@ describe('the earlier note never goes into a stored reply', () => {
   })
 })
 
+describe('a summary that is two replies joined goes off the card', () => {
+  const rows = (bed: string, k: number) => Array.from({ length: k }, (_, i) => `Row ${i} of the ${bed} bed is weeded and watered today.`).join(' ')
+  const PUMP = `The pump runs again.\n\n${rows('north', 22)}`, HOSE = `The hose is on the tap by the greenhouse door.\n\n${rows('south', 30)}\n\nThe tap needs a washer.`
+  const SAID = 'The shed roof has a hole over the bench.', cut = (whole: string) => `${whole.slice(0, 1999).trimEnd()}\u2026`
+  // The room left for the first reply when the cut falls ten letters into the second one's second line.
+  const TAIL = '\n\nThe hose is on the tap by the greenhouse door.\n\nRow 0 of t', FULL = `${rows('north', 40).slice(0, 1998 - TAIL.length)}.`
+  /** What stood on the card before, and whether it holds words no reply says. */
+  const CASES: ReadonlyArray<[string, string, boolean]> = [
+    ['both replies whole', [RESULT, NEWS].join('\n\n'), false],
+    ['both, cut inside a paragraph of the second', cut([PUMP, HOSE].join('\n\n')), false],
+['both, cut a few letters into a paragraph of the second', cut([FULL, HOSE].join('\n\n')), false],
+    ['both, and one new sentence', [RESULT, NEWS, SAID].join('\n\n'), true],
+    ['the first, and a new sentence cut after a few words', cut([FULL, `${SAID} ${SAID}`].join('\n\n')), true],
+    ['both, one new sentence between them, cut', cut([PUMP, SAID, HOSE].join('\n\n')), true],
+    ['a cut whose last words stand in no reply', cut([PUMP, rows('west', 30)].join('\n\n')), true],
+  ]
+  /** His card with the replies as messages, and `summary` as its words, as an older release left it: no reply of its own. */
+  async function joinedCard(summary: string): Promise<string> {
+    const id = await answered('How is the pump?', [RESULT, PUMP, FULL].find((x) => summary.startsWith(x)))
+    await store.patchThread(NODE, id, { state: 'answered', reply: summary.startsWith(RESULT) ? NEWS : HOSE }, 'task:node-shed')
+    setThreadsRequests(false)
+    await store.patchThread(NODE, id, { state: 'answered', reply: summary }, by())
+    setThreadsRequests(true)
+    expect(replies(await read(id))).toHaveLength(2)
+    return id
+  }
+  const DONE = 'All of the garden is ready for the winter.'
+  for (const [what, summary, filed] of CASES) {
+    it(`a write, ${what}: ${filed ? 'it is kept as a message' : 'no message is made of it'}`, async () => {
+      const id = await joinedCard(summary), had = texts(await read(id))
+      await store.patchThread(NODE, id, { state: 'answered', reply: DONE }, by())
+      expect(texts(await read(id)).filter((x) => !had.includes(x) && x !== DONE)).toEqual(filed ? [summary] : [])
+    })
+    it(`a merge, ${what}: ${filed ? 'it is kept as a message' : 'no message is made of it'}`, async () => {
+      const id = await joinedCard(summary), had = texts(await read(id)), kept = await answered('And the shed?', DONE)
+      await store.mergeThread(NODE, id, kept, by(), {})
+      expect(texts(await read(kept)).filter((x) => !had.includes(x) && x !== DONE)).toEqual(filed ? [summary] : [])
+    })
+  }
+})
+
 describe('a summary longer than the short field holds keeps its end', () => {
   const LONG = Array.from({ length: 60 }, (_, i) => `Row ${i} of the long bed is weeded and watered today.`).join(' ')
   it('written on a card: the stored reply, the answer under his message and the description hold all of it, the short field its head', async () => {

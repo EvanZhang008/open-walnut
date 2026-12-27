@@ -44,7 +44,7 @@ import { choicesIn, choicesOf, type AskChoice } from './thread-ask-choices.js';
 import { endedMoot } from './held-marks.js';
 import type { OrgThread } from './threads-model.js';
 import { descriptionOf, earlierNoteOf, EARLIER_HEADS, EARLIER_LABEL, notesIn, splitEarlier } from './thread-reply-view.js';
-import { CUT_MARK } from './thread-answer-max.js';
+import { CUT_MARK, fillsRoom } from './thread-answer-max.js';
 import { THREAD_ANSWER_MAX } from './thread-answer-write.js';
 import { answerMayAttach } from './thread-answer-off.js';
 import { sameDoor, sameEnd, type FromWrite } from './one-reply.js';
@@ -735,6 +735,20 @@ export function saysNote(text: string, note: string): boolean {
 }
 
 /**
+ * The last paragraph of a summary cut to the card's room stands in one of `texts`, from the start of a line there. A few
+ * letters name nothing: they count with the paragraph before them, in one text (2026-12-26: two replies joined on the card
+ * and cut inside the second came back as a third, unread). In doubt they stand nowhere, and the summary is kept. Pure.
+ */
+function lastWordsStand(note: string, parts: readonly string[], texts: readonly string[]): boolean {
+  const last = parts.at(-1) ?? '';
+  if (!fillsRoom(note) || !last.endsWith(CUT_MARK)) return false;
+  let words = norm(last.slice(0, -CUT_MARK.length));
+  if (words.length < CUT_MIN) words = norm(`${parts.at(-2) ?? ''} ${words}`);
+  if (words.length < CUT_MIN) return false;
+  return texts.some((t) => { const lines = t.split('\n').map(norm).filter(Boolean); return lines.some((_l, i) => lines.slice(i).join(' ').startsWith(words)); });
+}
+
+/**
  * The older words a note carried are on the thread once: nothing when a stored reply or the first post
  * says them, else a reply of their own before the new one, with the time and his read mark they had
  * where they stood before this write (`were`: a reply, else a summary). Words found nowhere are the
@@ -743,7 +757,8 @@ export function saysNote(text: string, note: string): boolean {
 function fileOlder(e: Edit, key: string, note: string, newAt: string, at: string, were: ReadonlyMap<string, OrgThread>, more: Pick<ThreadReply, 'carried'> = {}): void {
   // Its paragraphs may stand in several: a note an older thread carried is read so.
   const stand = [...(e.opener ? [e.opener.text] : []), ...e.keys().flatMap((k) => e.head(k)!.replies().map((r) => r.text))];
-  if ([[note], paragraphsOf(note)].some((parts) => parts.every((p) => stand.some((w) => saysNote(w, p))))) return;
+  const parts = paragraphsOf(note), stands = (p: string) => stand.some((w) => saysNote(w, p));
+  if (stands(note) || (parts.slice(0, -1).every(stands) && (stands(parts.at(-1)!) || lastWordsStand(note, parts, stand)))) return;
   let found: Omit<ThreadReply, 'name' | 'filedAt'> | null = null;
   // This thread first, then another a merge took them from.
   const own = were.get(e.t.id);
