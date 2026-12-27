@@ -59,7 +59,7 @@ too. A source checkout (git plus `bun install`) is only for working on Walnut it
 First see whether a Walnut already answers. If it does, use it and do not start a second one:
 
 ```bash
-curl -s http://localhost:3456/api/system/health
+curl -s -H "x-walnut-caller-task: ${WALNUT_TASK_DIR##*/}" http://localhost:3456/api/system/health
 ```
 
 Otherwise start it, keep it running, and use a second shell below:
@@ -71,7 +71,7 @@ walnut web         # serves http://localhost:3456
 **1. Walnut found Claude Code:**
 
 ```bash
-curl -s http://localhost:3456/api/system/health | grep -oE '"(claudeCliAvailable|hasReadyProvider)":[a-z]+'
+curl -s -H "x-walnut-caller-task: ${WALNUT_TASK_DIR##*/}" http://localhost:3456/api/system/health | grep -oE '"(claudeCliAvailable|hasReadyProvider)":[a-z]+'
 # expect both true
 ```
 
@@ -80,7 +80,7 @@ This only says that `claude` is installed, not that it can answer. So:
 **2. A real model call through it:**
 
 ```bash
-curl -s -X POST http://localhost:3456/api/config/test-provider \
+curl -s -H "x-walnut-caller-task: ${WALNUT_TASK_DIR##*/}" -X POST http://localhost:3456/api/config/test-provider \
   -H 'content-type: application/json' -d '{"provider_name":"claude_cli"}'
 # success: {"ok":true,"latencyMs":...,"model":"..."}
 # failure: {"ok":false,"error":"<the real error>"}
