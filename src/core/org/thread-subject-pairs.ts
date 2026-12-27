@@ -24,7 +24,7 @@
  * reverted" would have hidden the margins). Pure.
  */
 import { isFrozenList } from '../../lib/frozen-list.js';
-import { tasksByIdOf } from '../task-tree-index.js';
+import { PartById, tasksByIdOf } from '../tasks-by-id.js';
 import { sameTaskArea, type AreaScoped } from '../router/same-area.js';
 import { threadReactionAt, type ThreadAskedIn } from './thread-view.js';
 import { hisLastAt } from './thread-reply-standing.js';
@@ -46,56 +46,55 @@ export const asksOnThread = (t: AskTask): boolean => t.phase !== 'COMPLETE' && t
 const carryCandidate = (t: Pick<OrgThread, 'closed' | 'state' | 'tasks'>): boolean => !t.closed && t.state !== 'needs' && !!t.tasks?.length;
 
 /**
- * For each task id a thread may name: the tasks whose own Threads may hold that thread, in the
- * order of `byId`: the task itself, and each task under it (BELOW_DEPTH up its parent chain, every
- * link in `byId`) whose status says a thread of its own waits on him (a subtask asking for the work
- * its lead's thread names; no file is read for the rest). In the node's area, never the node.
- * Built once per `byId` and node row: one pass over the tasks around the node, where a walk of all of
- * them for every linked thread, twice a read, was a tenth of the server's samples (2026-12-14).
+ * For each task of `byId`, the tasks under it (BELOW_DEPTH up the parent chain, every link in `byId`)
+ * whose status says a thread of its own waits on him (a subtask asking for the work its lead's thread
+ * names; no file is read for the rest). Built once per `byId`: a walk of all of them for every linked
+ * thread, twice a read, was a tenth of the server's samples (2026-12-14). It holds the few that ask, never
+ * a row for each task: every node reads a list of its own (node-view-compute.ts), so what this keeps is
+ * kept about a hundred times (2026-12-26: 70 MB, with those lists' id maps).
  */
-interface OwnIndex { at: Map<string, number>; under: Map<string, AskTask[]> }
-const ownIndexes = new WeakMap<ReadonlyMap<string, AskTask>, WeakMap<AreaScoped, OwnIndex>>();
+const askersUnder = new WeakMap<ReadonlyMap<string, AskTask>, ReadonlyMap<string, AskTask[]>>();
 let ownIndexRows = 0;
 /** Tests and the bench: task rows read to build these indexes so far (the work a read pays). */
 export function ownIndexRowsRead(): number { return ownIndexRows; }
 
-function ownIndexOf(node: AreaScoped, byId: ReadonlyMap<string, AskTask>): OwnIndex {
-  let perNode = ownIndexes.get(byId);
-  if (!perNode) ownIndexes.set(byId, perNode = new WeakMap());
-  const hit = perNode.get(node);
+function askersUnderOf(byId: ReadonlyMap<string, AskTask>): ReadonlyMap<string, AskTask[]> {
+  const hit = askersUnder.get(byId);
   if (hit) return hit;
-  const at = new Map<string, number>();
   const under = new Map<string, AskTask[]>();
-  const add = (key: string, task: AskTask) => (under.get(key) ?? under.set(key, []).get(key)!).push(task);
-  let i = 0;
   for (const task of byId.values()) {
     ownIndexRows++;
-    if (task.id === node.id || !sameTaskArea(node, task)) continue;
-    at.set(task.id, i++);
-    add(task.id, task);
     if (!asksOnThread(task)) continue;
     let up = task.parent_task_id ? byId.get(task.parent_task_id) : undefined;
     for (let d = 0; up && d < BELOW_DEPTH; d++) {
-      if (up.id !== task.id) add(up.id, task);
+      if (up.id !== task.id) (under.get(up.id) ?? under.set(up.id, []).get(up.id)!).push(task);
       up = up.parent_task_id ? byId.get(up.parent_task_id) : undefined;
     }
   }
-  const index = { at, under };
-  perNode.set(node, index);
-  return index;
+  askersUnder.set(byId, under);
+  return under;
 }
 
-/** The tasks whose own Threads may hold this thread (ownIndexOf), in the order of `byId`. Pure. */
+/** `found`, in the order `byId` holds them. */
+function inOrderOf(byId: ReadonlyMap<string, AskTask>, found: ReadonlySet<AskTask>): AskTask[] {
+  if (found.size < 2) return [...found];
+  if (!(byId instanceof PartById)) return [...byId.values()].filter((t) => found.has(t));
+  return [...found].map((t) => ({ t, at: byId.placeOf(t.id) })).sort((a, b) => a.at - b.at).map((x) => x.t);
+}
+
+/** The tasks whose own Threads may hold this thread, in the order of `byId`: each task it names, and
+ *  those under it that ask him (askersUnderOf). In the node's area, never the node. Pure. */
 function ownThreadTasks(t: Pick<OrgThread, 'tasks'>, node: AreaScoped, byId: ReadonlyMap<string, AskTask>): AskTask[] {
   const named = new Set((t.tasks ?? []).filter((id) => id !== node.id));
   if (!named.size) return [];
-  const { at, under } = ownIndexOf(node, byId);
+  const under = askersUnderOf(byId);
   const out = new Set<AskTask>();
-  for (const id of named) for (const task of under.get(id) ?? []) out.add(task);
-  return [...out].sort((a, b) => at.get(a.id)! - at.get(b.id)!);
+  const add = (task: AskTask | undefined) => { if (task && task.id !== node.id && sameTaskArea(node, task)) out.add(task); };
+  for (const id of named) { add(byId.get(id)); under.get(id)?.forEach(add); }
+  return inOrderOf(byId, out);
 }
 
-/** One id map per task list, so every read of the same list shares one OwnIndex (ownThreadTaskIds, askPointerView). */
+/** One id map per task list, so every read of the same list shares one index (ownThreadTaskIds, askPointerView). */
 const byIdOf = new WeakMap<readonly AskTask[], { length: number; byId: ReadonlyMap<string, AskTask> }>();
 export function askTasksById<T extends AskTask>(tasks: readonly T[]): ReadonlyMap<string, T> {
   if (isFrozenList(tasks)) return tasksByIdOf(tasks);

@@ -151,6 +151,31 @@ describe('a kept Threads view holds no task list', () => {
     expect(by.treeMs, 'and their time').toBeGreaterThan(by1.treeMs)
   })
 
+  it('views computed one after another, each on the list of its own write, keep none of those lists', async () => {
+    _forgetNodeViewsForTesting()
+    await addTasksBulk(Array.from({ length: WRITES }, (_, i) => [
+      row(`vp-${i}`, { title: `Barn VP ${i}`, org_role: 'lead', project: `Barn ${i}` }),
+      row(`barn-${i}`, { title: `Paint barn ${i}`, project: `Barn ${i}`, parent_task_id: `vp-${i}`, user_status: needs(`Paint barn ${i} red?`) }),
+    ]).flat() as never)
+    for (let i = 0; i < WRITES; i++) await threadOn(`vp-${i}`, `barn-${i}`, `Paint barn ${i} red?`)
+    offset += RACY_MS + 50
+    const lists: Array<WeakRef<readonly Task[]>> = []
+    const views: unknown[] = []
+    for (let i = 0; i < WRITES; i++) {
+      await updateTaskRaw('far-plot', { title: `A plot beside barn ${i}` } as never)
+      lists.push(new WeakRef(await taskStoreSnapshot()))
+      const view = await nodeThreadsView(`vp-${i}`)
+      expect(view.threads[0]?.askedIn?.task, 'the view read the rows around the node, by id').toBe(`barn-${i}`)
+      views.push(view)
+    }
+    const gc = (globalThis as { Bun?: { gc(full: boolean): void } }).Bun!.gc
+    for (let round = 0; round < 2; round++) { await new Promise((r) => setTimeout(r, 0)); gc(true) }
+    await new Promise((r) => setTimeout(r, 0))
+    const old = lists.slice(0, WRITES - RECENT - 1)
+    expect(old.filter((ref) => ref.deref() !== undefined).length, `of the ${old.length} oldest lists, still alive`).toBeLessThanOrEqual(2)
+    expect(views).toHaveLength(WRITES)
+  })
+
   it("a view read on the store's list and on a list filtered from it, in turns, reads the tree again once, not at every turn, and still sees a row around it change", async () => {
     // The store's list and orgTaskView's list without test-run tasks have two tree shapes and take
     // turns: each turn read the whole tree around the node again (2026-12-17 on the Mac: 61 such

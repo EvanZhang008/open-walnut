@@ -229,6 +229,7 @@ const SAFE_CALLS: Record<string, string> = {
   isInboxProject: 'reads a project name string, already a listed field',
   isFrozenList: 'whether the list itself is frozen (src/lib/frozen-list.ts): reads no row',
   sealedList: 'marks the list itself as one nobody edits (src/lib/frozen-list.ts): reads no row',
+  keepPartOf: 'gives a list the board places it was made from (src/core/tasks-by-id.ts): reads ids only, on the list as it was made',
   Set: 'a constructor', Map: 'a constructor', WeakMap: 'a constructor', Array: 'a constructor',
 }
 /** Task field names the tree code reads off something that is not a task, each with why. */
@@ -286,6 +287,7 @@ describe('source ratchet: the tree reads only TREE_SHAPE_FIELDS', () => {
       if (ts.isImportDeclaration(n) && !n.importClause?.isTypeOnly) imports.push((n.moduleSpecifier as ts.StringLiteral).text)
     })
     // ../lib/frozen-list.js: whether the list is frozen, no row read (SAFE_CALLS isFrozenList).
-    expect(imports.sort()).toEqual(['../lib/frozen-list.js', './brief-team.js', './router/same-area.js'])
+    // ./tasks-by-id.js: the id map of a part of the board (SAFE_CALLS keepPartOf).
+    expect(imports.sort()).toEqual(['../lib/frozen-list.js', './brief-team.js', './router/same-area.js', './tasks-by-id.js'])
   })
 })

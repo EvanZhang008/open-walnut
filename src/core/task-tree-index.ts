@@ -17,6 +17,7 @@ import type { TreeAsk } from './same-ask.js';
 import { briefTeam } from './brief-team.js';
 import { sameTaskArea } from './router/same-area.js';
 import { isFrozenList, sealedList } from '../lib/frozen-list.js';
+import { keepPartOf } from './tasks-by-id.js';
 
 export { tasksByIdOf } from './tasks-by-id.js';
 
@@ -104,6 +105,11 @@ export interface TreeOptions { allOpen?: boolean }
 const everyOpen = (): boolean => true;
 
 type Relation = TreeAsk['relation'];
+/** The rows around a node, by their places in the list, and each one's RELATIONS number. Numbers, not an
+ *  object per row: every node with Threads keeps its own, and they were a tenth of the heap's objects
+ *  (400,000 on a board of 9,500 tasks, 2026-12-26), marked again by every collection. */
+interface Around { at: Int32Array; relation: Uint8Array }
+const RELATIONS: readonly Relation[] = ['ancestor', 'descendant', 'team', 'elsewhere'];
 /** A list's teammates read: positions in the list it is asked on (any list of the same shape). */
 type Teammates = (task: Task, rows: readonly Task[]) => number[];
 
@@ -139,7 +145,7 @@ interface TreeShape {
   childrenOf?: Map<string, number[]>;
   teammates: Map<boolean, Teammates>;
   /** treeAround's answers by task id and allOpen, as positions. */
-  around: Map<string, ReadonlyArray<{ at: number; relation: Relation }>>;
+  around: Map<string, Around>;
 }
 
 /** One list's index: the shape it has, and what is read on its own rows. */
@@ -156,7 +162,7 @@ interface TreeIndex {
  * made only when treeAround asks.
  */
 interface AroundRead {
-  at: ReadonlyArray<{ at: number; relation: Relation }>;
+  at: Around;
   tasks: readonly Task[];
   rows?: ReadonlyArray<Readonly<{ task: Task; relation: Relation }>>;
 }
@@ -407,7 +413,7 @@ export function treeAround(taskId: string, everything: readonly Task[], opts: Tr
   // every node it reads (2026-11-24: nodeView and treeAround were 10 to 20% of the server's CPU in
   // the memory bursts after a restart, the whole org walked for Main on every call).
   const read = aroundRead(taskId, everything, opts);
-  read.rows ??= read.tasks.map((task, i) => Object.freeze({ task, relation: read.at[i]!.relation }));
+  read.rows ??= read.tasks.map((task, i) => Object.freeze({ task, relation: RELATIONS[read.at.relation[i]!]! }));
   return read.rows.slice();
 }
 
@@ -432,9 +438,14 @@ function aroundRead(taskId: string, everything: readonly Task[], opts: TreeOptio
     let at = index.shape.around.get(key);
     if (!at) {
       const shape = writableShape(index, everything);
-      shape.around.set(key, at = treeAroundAt(taskId, everything, shape, opts));
+      const rows = treeAroundAt(taskId, everything, shape, opts);
+      shape.around.set(key, at = { at: Int32Array.from(rows, (r) => r.at), relation: Uint8Array.from(rows, (r) => RELATIONS.indexOf(r.relation)) });
     }
-    index.around.set(key, read = { at, tasks: sealedList(at.map((r) => everything[r.at]!)) });
+    const rows: Task[] = new Array(at.at.length);
+    for (let i = 0; i < rows.length; i++) rows[i] = everything[at.at[i]!]!;
+    const tasks = sealedList(rows);
+    keepPartOf(tasks, at.at, index.shape.pos, everything.length);
+    index.around.set(key, read = { at, tasks });
   }
   return read;
 }

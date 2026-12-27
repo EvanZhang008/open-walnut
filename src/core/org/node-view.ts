@@ -234,6 +234,9 @@ async function viewNow(taskId: string, opts: NodeViewOpts & { tasks?: readonly T
       // A kept view is read only: its threads' readings are kept with them (thread-kept.ts).
       markThreadsReadOnly(view.threads);
       const { all: read, ...rest } = inputs;
+      // The rows in a list of its own: the board's list of them carries its id map and what is made from
+      // it (tasks-by-id.ts PartById), and the places of a tree that may be gone long before this view.
+      if (rest.around) rest.around = [...rest.around];
       kept.delete(key);
       kept.set(key, { source, epoch, view, inputs: rest, list: read ? { id: listIdOf(read), shape: treeShapeIdOf(read) } : null, sessionGen, usedAt: Date.now() });
       if (kept.size > KEPT_MAX) kept.delete(kept.keys().next().value as string);
