@@ -19,8 +19,6 @@ type How = 'words' | 'press' | 'agent' | 'item' | 'carries' | 'defines'
 const ENDERS: Readonly<Record<string, How>> = {
   'org/asked-answer.ts#answeredWith': 'agent',
   'org/answered-there.ts#endedBy': 'defines',
-  'org/card-pointer.ts#endedPointed': 'defines',
-  'org/card-pointer.ts#answersPointed': 'defines',
   'org/held-thread-model.ts#settleHeldThread': 'item',
   'org/one-decision-answered.ts#withWhy': 'carries',
   'org/answered-twins.ts#endPlace': 'carries',
