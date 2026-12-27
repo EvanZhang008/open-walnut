@@ -143,7 +143,7 @@ describe('the thread says how its letter ended', () => {
     expect(letterOutcome({ ...base, answered: { actionId: 'withdrawn', label: 'Withdrawn', at: 1 } }, 'withdrawn')?.kind).toBe('moot')
     expect(letterOutcome({ ...base, thread: [{ from: 'human', text: 'Go with the small ones', at: 2 }] }, 'withdrawn'))
       .toEqual({ kind: 'his', words: 'You wrote back: “Go with the small ones”' })
-    expect(letterOutcome({ ...base, settled: { reason: 'Ordered already', at: 3 } }, 'withdrawn')).toEqual({ kind: 'moot', words: 'Settled: Ordered already' })
+    expect(letterOutcome({ ...base, settled: { reason: 'Ordered already', at: 3 } }, 'withdrawn')).toEqual({ kind: 'moot', words: 'Settled: Ordered already', why: 'Ordered already' })
     expect(letterOutcome({ ...base, archived: true }, 'withdrawn')).toMatchObject({ kind: 'moot', byHim: true })
     expect(letterOutcome({ ...base, archived: true, archivedReason: 'settled' }, 'withdrawn')).toMatchObject({ kind: 'moot', byHim: false })
   })
