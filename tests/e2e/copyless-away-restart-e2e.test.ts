@@ -137,9 +137,9 @@ describe.skipIf(!BUN)('a host\'s one service without a copy, restarted or fired 
       expect(seen).toEqual({ host: 1, mac: 1 })
     }
     // The person's: still stopped with the Mac back, and its fire is kept in its queue, shown as held.
-    const rows = (await c.mac('GET', `/api/v1/sessions/${ours.sid}/queue`)).json.messages as Array<{ text?: string; message?: string; status?: string }>
+    const rows = (await c.mac('GET', `/api/v1/sessions/${ours.sid}/queue`)).json.messages as Array<{ heldReason?: string }>
     show('the held fire', rows)
-    expect(rows.filter((m) => JSON.stringify(m).includes(FIRE.held)).map((m) => m.status)).toEqual(['parked'])
+    expect(rows.filter((m) => JSON.stringify(m).includes(FIRE.held)).map((m) => m.heldReason)).toEqual([expect.stringContaining('you stopped this session')])
     expect({ fires: deliveries(c, ours.sid, FIRE.held), cli: sessionCliPid(c, ours.sid) }).toEqual({ fires: 0, cli: 0 })
   }, 900_000)
 
