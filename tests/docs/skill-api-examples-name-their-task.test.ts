@@ -10,16 +10,19 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { CALLER_TASK_HEADER } from '../../src/lib/caller-name.js'
 
-const SKILLS = path.join(__dirname, '../../src/data/skills')
+const ROOT = path.join(__dirname, '../..')
 
-const calls = (fs.readdirSync(SKILLS, { recursive: true }) as string[])
-  .filter((f) => f.endsWith('.md'))
-  .flatMap((f) => fs.readFileSync(path.join(SKILLS, f), 'utf8').split('\n').map((text, i) => ({ at: `${f}:${i + 1}`, text })))
+/** Everywhere a skill ships from: Walnut's own, a built-in plugin's, the plugin store's, the repo's. */
+const calls = ['src/data/skills', 'src/integrations', 'plugin-store', 'skills', 'examples', '.claude/skills']
+  .flatMap((dir) => (fs.readdirSync(path.join(ROOT, dir), { recursive: true }) as string[]).map((f) => path.join(dir, f)))
+  .filter((f) => /(^|\/)(agent-)?skills\/.*\.md$/.test(f) && !f.includes('node_modules'))
+  .flatMap((f) => fs.readFileSync(path.join(ROOT, f), 'utf8').split('\n').map((text, i) => ({ at: `${f}:${i + 1}`, text })))
   .filter(({ text }) => /\bcurl -/.test(text) && /WALNUT_SERVER_URL|:3456\/|"\$base/.test(text))
 
 describe('the API examples in the shipped skills', () => {
   it('each names its task', () => {
-    expect(calls.length).toBeGreaterThan(10)
+    expect(calls.length).toBeGreaterThan(20)
+    expect(calls.some(({ at }) => at.startsWith('src/integrations/'))).toBe(true)
     expect(calls.filter(({ text }) => !text.includes(`-H "${CALLER_TASK_HEADER}: `)).map(({ at }) => at)).toEqual([])
   })
 })

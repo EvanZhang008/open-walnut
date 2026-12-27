@@ -17,7 +17,7 @@ import { ownerOfApprovalId } from '../../core/approvals/approval-owner.js'
 import { AUTOMATED_CLIENT_HEADER, automatedClientOf } from '../../core/sessions/automated-client.js'
 import { SEND_CLIENT_HEADER, sendClientOf } from '../../core/sessions/sent-from.js'
 import type { IncomingHttpHeaders } from 'node:http'
-import { CALLER_HEADER } from '../../lib/caller-name.js'
+import { CALLER_HEADER, CALLER_TASK_HEADER } from '../../lib/caller-name.js'
 import { callerNameOf } from '../middleware/caller-log-fields.js'
 
 /** The methods a forwarded call may use. */
@@ -492,6 +492,7 @@ export function forwardRequestHeaders(input: unknown): Record<string, string> {
   // its caller name, for the Mac's request log only (middleware/caller-log-fields.ts).
   const named = !client && !out[CALLER_HEADER] && input && typeof input === 'object' ? callerNameOf(input as IncomingHttpHeaders, false) : undefined
   if (named) out[CALLER_HEADER] = named.caller
+  if (named?.task) out[CALLER_TASK_HEADER] = named.task
   return out
 }
 

@@ -204,7 +204,7 @@ walnut web         # serves http://localhost:3456; keep it running and use a sec
 test endpoint — it actually calls the model (Haiku, 1 token) with the config you wrote:
 
 ```bash
-curl -s -X POST http://localhost:3456/api/config/test-connection \
+curl -s -H "x-walnut-caller-task: ${WALNUT_TASK_DIR##*/}" -X POST http://localhost:3456/api/config/test-connection \
   -H 'content-type: application/json' -d '{}' | python3 -m json.tool
 # success → {"ok": true, "authMethod": "...", "latencyMs": ...}
 # failure → {"ok": false, "error": "<the real AWS/Anthropic error>"}
@@ -212,7 +212,7 @@ curl -s -X POST http://localhost:3456/api/config/test-connection \
 
 Cross-check overall health:
 ```bash
-curl -s http://localhost:3456/api/system/health | python3 -m json.tool
+curl -s -H "x-walnut-caller-task: ${WALNUT_TASK_DIR##*/}" http://localhost:3456/api/system/health | python3 -m json.tool
 # expect "hasReadyProvider": true and "credentialSource": "config"
 ```
 

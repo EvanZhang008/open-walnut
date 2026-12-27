@@ -97,7 +97,13 @@ describe('request log: who sent it', () => {
     expect(callerLogFields(req({ [CALLER_TASK_HEADER]: TASK, 'user-agent': 'Python-urllib/3.14' }))).toEqual({ caller: 'task-script', ua: 'Python-urllib/3.14', task: TASK })
     expect(callerLogFields(req({ 'user-agent': `walnut-task/${TASK} (thread count, read only)` }))).toEqual({ caller: 'task-script', ua: `walnut-task/${TASK} (thread count, read only)`, task: TASK })
     expect(callerLogFields(req({ 'user-agent': 'walnut-task/3fc40625' })).task).toBe('3fc40625')
-    expect(forwardRequestHeaders({ [CALLER_TASK_HEADER]: TASK })[CALLER_HEADER]).toBe('task-script')
+    // Through the companion too, which drops the agent string.
+    const crossed = { [CALLER_HEADER]: 'task-script', [CALLER_TASK_HEADER]: TASK }
+    expect(forwardRequestHeaders({ [CALLER_TASK_HEADER]: TASK })).toEqual(crossed)
+    expect(forwardRequestHeaders({ 'user-agent': `walnut-task/${TASK}` })).toEqual(crossed)
+    expect(callerLogFields(req(crossed))).toEqual({ caller: 'task-script', task: TASK })
+    // A name this version does not know (a newer Walnut elsewhere) is a program, not a script.
+    expect(callerLogFields(req({ [CALLER_HEADER]: 'future-kind', [CALLER_TASK_HEADER]: TASK }))).toMatchObject({ caller: 'unnamed', task: TASK })
     // An empty task (curl drops the header, a script outside a session has no id) or a made-up one is no name.
     for (const ua of ['walnut-task/', 'walnut-task/a b', 'my-walnut-task/abcd']) expect(callerLogFields(req({ 'user-agent': ua, [CALLER_TASK_HEADER]: '' })).caller, ua).toBe('unnamed')
     // A program that names itself keeps its own name.

@@ -66,7 +66,7 @@ All dates are **tz-less local ISO** — the server's local wall time, never a
 
 ```bash
 # Events in a date range (inclusive days)
-curl -s 'http://localhost:3456/api/calendar/events?from=2026-08-03&to=2026-08-09'
+curl -s -H "x-walnut-caller-task: ${WALNUT_TASK_DIR##*/}" 'http://localhost:3456/api/calendar/events?from=2026-08-03&to=2026-08-09'
 # → { "events": [ { "id", "title", "start", "end", "allDay", "calendarId",
 #      "calendarName", "accountName", "color", "location?", "readonly?",
 #      "status?", "selfStatus?", "hidden?" } ],
@@ -75,10 +75,10 @@ curl -s 'http://localhost:3456/api/calendar/events?from=2026-08-03&to=2026-08-09
 
 # Add fresh=1 when a stale answer would be worse than a slow one (~0.25s extra):
 # it bypasses the read cache and re-reads macOS.
-curl -s 'http://localhost:3456/api/calendar/events?from=2026-08-27&to=2026-08-27&fresh=1'
+curl -s -H "x-walnut-caller-task: ${WALNUT_TASK_DIR##*/}" 'http://localhost:3456/api/calendar/events?from=2026-08-27&to=2026-08-27&fresh=1'
 
 # List the calendars themselves (and which one is the default)
-curl -s 'http://localhost:3456/api/calendar/sources'
+curl -s -H "x-walnut-caller-task: ${WALNUT_TASK_DIR##*/}" 'http://localhost:3456/api/calendar/sources'
 # → { "sources": [...], "calendars": [ { "id", "title", "account", "color",
 #      "readonly", "hidden", "default?" } ],
 #     "defaultCalendar": { "id", "configuredId", "title?", "account?", "warning?" } }
@@ -139,18 +139,18 @@ through both.
 ```bash
 # Create on the default calendar (end defaults are NOT applied server-side: always send end).
 # Add "calendarId":"<id from /sources>" only when the user named a calendar.
-curl -s -X POST http://localhost:3456/api/calendar/events \
+curl -s -H "x-walnut-caller-task: ${WALNUT_TASK_DIR##*/}" -X POST http://localhost:3456/api/calendar/events \
   -H 'Content-Type: application/json' \
   -d '{"title":"Dentist","start":"2026-08-05T15:00:00","end":"2026-08-05T16:00:00"}'
 # All-day: use date-only start/end (end inclusive) and "allDay": true.
 
 # Move / retime / rename a private Walnut-created block (start AND end required)
-curl -s -X PATCH 'http://localhost:3456/api/calendar/events/<url-encoded id>' \
+curl -s -H "x-walnut-caller-task: ${WALNUT_TASK_DIR##*/}" -X PATCH 'http://localhost:3456/api/calendar/events/<url-encoded id>' \
   -H 'Content-Type: application/json' \
   -d '{"start":"2026-08-06T15:00:00","end":"2026-08-06T16:00:00","title":"Dentist (moved)"}'
 
 # Delete a private Walnut-created block. Use hide for remove/skip a meeting.
-curl -s -X DELETE 'http://localhost:3456/api/calendar/events/<url-encoded id>'
+curl -s -H "x-walnut-caller-task: ${WALNUT_TASK_DIR##*/}" -X DELETE 'http://localhost:3456/api/calendar/events/<url-encoded id>'
 ```
 
 ## Hide an event in Walnut only
@@ -162,13 +162,13 @@ occurrence, and only that occurrence is hidden.
 
 ```bash
 # Hide (hidden:false shows it again). Repeating a call is harmless.
-curl -s -X PATCH 'http://localhost:3456/api/calendar/events/<url-encoded id>/visibility' \
+curl -s -H "x-walnut-caller-task: ${WALNUT_TASK_DIR##*/}" -X PATCH 'http://localhost:3456/api/calendar/events/<url-encoded id>/visibility' \
   -H 'Content-Type: application/json' -d '{"hidden":true}'
 # → { "id", "hidden", "changed", "sources" }
 
 # Hidden events are left out of GET /events; include_hidden=1 returns them
 # marked "hidden": true (use this to find one to show again).
-curl -s 'http://localhost:3456/api/calendar/events?from=2026-08-03&to=2026-08-09&include_hidden=1'
+curl -s -H "x-walnut-caller-task: ${WALNUT_TASK_DIR##*/}" 'http://localhost:3456/api/calendar/events?from=2026-08-03&to=2026-08-09&include_hidden=1'
 ```
 
 - Take the id from `GET /events`. A missing event answers 404. A source without

@@ -144,7 +144,8 @@ read `error.message` and correct the arguments rather than retrying unchanged.
 Batch several calls into one Bash invocation. Every op is also an HTTP route on
 the local server (`tools help <op>` prints it), so
 `curl -s -H "x-walnut-caller-task: ${WALNUT_TASK_DIR##*/}" http://127.0.0.1:3456/api/v1/...` works too; no auth on the primary box.
-A script of yours that calls it sends that header on every request, so the server's log says whose it is.
+A script of yours that calls it sends that header on every request (the id written out when it runs outside
+a session), so the server's log says whose it is.
 
 ### Recipes
 

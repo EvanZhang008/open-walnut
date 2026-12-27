@@ -18,7 +18,7 @@
  * reads only, no lookup: it runs on every request's line.
  */
 import type { IncomingHttpHeaders } from 'node:http'
-import { CALLER_HEADER, CALLER_OP_HEADER, CALLER_TASK_HEADER, OP_NAME, UNNAMED_CALLER, callerValue, parseCallerValue, scriptTaskOf, taskIdOf } from '../../lib/caller-name.js'
+import { type CallerKind, CALLER_HEADER, CALLER_OP_HEADER, CALLER_TASK_HEADER, OP_NAME, UNNAMED_CALLER, callerValue, parseCallerValue, scriptTaskOf, taskIdOf } from '../../lib/caller-name.js'
 import { SEND_CLIENT_HEADER } from '../../lib/send-client-wire.js'
 import { sendClientOf } from '../../core/sessions/sent-from.js'
 import { MCP_TOOL_HEADER } from '../../core/sessions/loaded-tools.js'
@@ -29,7 +29,6 @@ interface CallerRequestLike {
   socket?: { remoteAddress?: string; localPort?: number }
 }
 
-const TASK_SCRIPT = callerValue('task-script')
 const SID = /^[A-Za-z0-9._:-]{1,80}$/
 /** The phone app's own extensions (its share sheet, widgets, password fill): `Walnut<Name>/<build> CFNetwork/...`. */
 const PHONE_EXTENSION = /^Walnut([A-Z][A-Za-z]{1,30})\/\S+ .*CFNetwork\//
@@ -41,13 +40,15 @@ function one(headers: IncomingHttpHeaders, name: string): string | undefined {
   return typeof v === 'string' && v.trim() ? v.trim() : undefined
 }
 
+const agentOf = (h: IncomingHttpHeaders): string => one(h, 'user-agent')?.slice(0, 120) ?? '(none)'
+
 /**
  * The name a request's headers give, and what gave it; undefined when nothing does. The one reading the
  * log and the companion's forward share (v1-forward/policy.ts): the forward drops the agent string and
  * the browser's metadata, so it sends the name they gave. An older MCP server or plugin call, from
  * before callers named themselves, is told by the header it already sends.
  */
-export function callerNameOf(h: IncomingHttpHeaders, loopback: boolean): { caller: string; by?: 'agent' | 'header' } | undefined {
+export function callerNameOf(h: IncomingHttpHeaders, loopback: boolean): { caller: string; by?: 'agent' | 'header'; task?: string } | undefined {
   const said = parseCallerValue(h[CALLER_HEADER])
   if (said) return { caller: said.detail ? `${said.kind}:${said.detail}` : said.kind }
   const plugin = one(h, 'x-walnut-plugin-id')
@@ -58,7 +59,9 @@ export function callerNameOf(h: IncomingHttpHeaders, loopback: boolean): { calle
   const extension = PHONE_EXTENSION.exec(one(h, 'user-agent') ?? '')?.[1]
   if (extension) return { caller: callerValue('iphone', extension), by: 'agent' }
   if (one(h, 'sec-fetch-site')) return { caller: 'browser' }
-  return scriptTaskOf(h[CALLER_TASK_HEADER], one(h, 'user-agent')) ? { caller: TASK_SCRIPT } : undefined
+  // A program whose name this version does not know (a newer Walnut on another machine) is no script of a task.
+  const task = one(h, CALLER_HEADER) ? undefined : scriptTaskOf(h[CALLER_TASK_HEADER], one(h, 'user-agent'))
+  return task ? { caller: 'task-script' satisfies CallerKind, task } : undefined
 }
 
 /** Read when the request arrives: once its client hung up, the socket no longer says its address. */
@@ -66,16 +69,15 @@ export function callerLogFields(req: CallerRequestLike): Record<string, unknown>
   const h = req.headers
   const out: Record<string, unknown> = {}
   const named = callerNameOf(h, ownLoopback(req))
-  const script = named?.caller === TASK_SCRIPT
   if (named) {
     out.caller = named.caller
     if (named.by) out.callerBy = named.by
-    if (script) out.ua = one(h, 'user-agent')?.slice(0, 120) ?? '(none)'
+    // A task has many scripts: its agent string says which.
+    if (named.task) out.ua = agentOf(h)
   } else {
     out.caller = UNNAMED_CALLER
     // What can still trace it: never a header's value but these, which hold no secret.
-    const ua = one(h, 'user-agent')
-    out.ua = ua ? ua.slice(0, 120) : '(none)'
+    out.ua = agentOf(h)
     out.from = String(req.socket?.remoteAddress ?? '(in process)').slice(0, 64)
     const walnut = Object.keys(h).filter((n) => n.startsWith('x-walnut-')).sort()
     if (walnut.length) out.walnutHeaders = walnut.join(',').slice(0, 200)
@@ -84,7 +86,7 @@ export function callerLogFields(req: CallerRequestLike): Record<string, unknown>
   if (op && OP_NAME.test(op)) out.op = op
   const sid = one(h, 'x-walnut-caller-sid')
   if (sid && SID.test(sid)) out.sid = sid
-  const task = script ? scriptTaskOf(h[CALLER_TASK_HEADER], one(h, 'user-agent')) : taskIdOf(h[CALLER_TASK_HEADER])
+  const task = named?.task ?? taskIdOf(h[CALLER_TASK_HEADER])
   if (task) out.task = task
   const via = one(h, 'x-walnut-via')
   if (via && VIA.test(via)) out.via = via
