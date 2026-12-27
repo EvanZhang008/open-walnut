@@ -130,7 +130,7 @@ final class ReviewSurfaceTests: XCTestCase {
     func testTheDemoOpensNewSessionWithNoFolderAndTheDefaultMode() throws {
         XCTAssertFalse(NewSessionChatView.preselectsFolder(inDemo: true))
         XCTAssertTrue(NewSessionChatView.preselectsFolder(inDemo: false))
-        XCTAssertTrue(try source("Walnut/Demo/DemoServer.swift").contains(#"["mode": "default", "preset": "agent", "source": "fallback"]"#),
+        XCTAssertTrue(try source("Walnut/Demo/DemoServerSessions.swift").contains(#""mode": own ?? "default", "source": own == nil ? "fallback" : "project""#),
                       "a demo start would open on a mode that does not ask")
     }
 
