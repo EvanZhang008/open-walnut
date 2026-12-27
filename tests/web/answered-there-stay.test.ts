@@ -170,4 +170,29 @@ describe('a decision he answered on another card, on a card that asks him a seco
     expect(back.stays.get(was.id)!.gave).toBeUndefined()
     expect(pickOn(drawn(back, was))).toBeUndefined()
   })
+
+  // 2026-12-27: he answered the last question on the card, and it left the card with its words and its choices.
+  it.each([['its decision answered on another card', true], ['its decision answered on this one', false]])('the older question he answers here then stays where it asked, with his pick, %s', (_how, there) => {
+    const was = askingBoth('shelf'), [, bedIs] = replies(was), asked = replies(was)[0]!
+    const mine = (t: OrgThread, name: string, label: string): OrgThread => ({ ...t, state: 'working', messages: (t.messages as unknown as Array<{ replies: Asked[] }>).map((m) => ({ ...m, replies: m.replies.map((r) => (r.ask === name ? { ...r, acted: { at: iso(1), how: 'choice', pick: { label } } } : r)) })) }) as unknown as OrgThread
+    const one = there ? bedsEnded(was) : mine(was, ASK, 'South bed')
+    const held = there ? stayThere(NO_STAYS, answeredThereBetween([was], [one]), T0) : stayChose(NO_STAYS, heldAsAsked(was), T0, 'Chose South bed', true, 'South bed')
+    const first = picksFollowed(settled(held, one), [one]), both = mine(one, SHELF, 'The door')
+    const greyed = (m: AckStays, now: OrgThread): void => {
+      const row = drawn(m, now), shelf = replies(row).find((r) => r.ask === SHELF)!
+      expect(shelf.acted).toBeUndefined()
+      expect(gaveHere(askedAs(row, shelf as never, (row.messages[0] as { id: string }).id))?.acted?.pick?.label).toBe('The door')
+    }
+    // As the page draws each read: his answer in, the stay settled by it, and the agent's next words.
+    let m = picksFollowed(settled(first, both), [both])
+    greyed(m, both)
+    const later = { ...both, updatedAt: iso(3), by: 'task:garden', reply: 'Both are noted.', replyAt: iso(3) } as unknown as OrgThread
+    m = picksFollowed(settled(m, later), [later])
+    greyed(m, later)
+    // Another pick there is the one it says; taken back, it asks him again.
+    const other = mine(both, SHELF, 'The east wall'), row = drawn(picksFollowed(m, [other]), other)
+    expect(gaveHere(askedAs(row, asked as never, (row.messages[0] as { id: string }).id))?.acted?.pick?.label).toBe('The east wall')
+    expect(picksFollowed(m, [one]).stays.get(was.id)?.gave).toBeUndefined()
+    expect(bedIs!.ask).toBe(ASK)
+  })
 })

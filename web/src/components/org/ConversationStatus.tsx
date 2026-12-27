@@ -10,7 +10,7 @@ import { NoticeStatus } from '@/components/common/NoticeCard';
 import { pointInTime } from '@/utils/time';
 import { endedWord, type Ended } from './decision-ended';
 import { useLostMarked } from './undelivered-answers';
-import { boxStatusOf, cardHeadStatus, conversationsOf, headBadgeOf, heldHeadStatus, STATUS_LOOK, withSnoozesOf, withWhatCame, type HeadStatus, type ServedStatus5, type ThreadConversations } from './conversation-status';
+import { boxStatusOf, cardHeadStatus, conversationsOf, headBadgeOf, heldHeadStatus, STATUS_LOOK, withGaveSaid, withSnoozesOf, withWhatCame, type HeadStatus, type ServedStatus5, type ThreadConversations } from './conversation-status';
 import { placeOnly } from './ack-stay-place';
 import { headLeft } from './stay-head-part';
 import { DECISION_BOX, type AckStays } from './ack-stay';
@@ -98,7 +98,7 @@ function useConversationsNow(t: OrgThread | undefined): ThreadConversations | nu
 export function useConversations(t: OrgThread | undefined): ThreadConversations | null {
   const now = useConversationsNow(t);
   const held = useStayHeld(t?.id ?? '', now, { grey: true });
-  return useMemo(() => withWhatCame(withSnoozesOf(held, now), now), [held, now]);
+  return useMemo(() => withWhatCame(withGaveSaid(withSnoozesOf(held, now), now), now), [held, now]);
 }
 
 /**

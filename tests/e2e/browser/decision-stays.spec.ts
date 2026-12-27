@@ -70,6 +70,20 @@ const changeCard = (lead: string, w: number, v: View, k: Change, i: number) => {
     ] }
 }
 
+/** A card with two open decisions, both answered while he looks: the newest on this card, or on another one that asks it too, then the older one here. */
+const WAYS = ['here', 'there'] as const
+type Way = (typeof WAYS)[number]
+const bothId = (w: number, way: Way | 'other') => `th-0000000e${w === 390 ? 'f' : 'e'}00${[...WAYS, 'other'].indexOf(way)}`
+const bothQ = (w: number, way: Way) => ({ newest: `Which tray for the ${way === 'here' ? 'basil' : 'mint'}${w === 390 ? ' cuttings' : ''}?`, older: `Where does the ${way === 'here' ? 'spade' : 'broom'} hang${w === 390 ? ' now' : ''}?` })
+const bothNodes = new Map<number, { lead: string; sid: string }>()
+const bothCards = (lead: string, w: number): object[] => {
+  const as = (k: Change, id: string, way: Way, i: number): object => {
+    const from = changeId(w, 'list', k), q = bothQ(w, way), swap: Array<[string, string]> = [[from.slice(3), id.slice(3)], [changeQ(w, 'list', k), q.newest], [`Where does the rake hang${w === 390 ? ' now' : ''}?`, q.older]]
+    return JSON.parse(swap.reduce((s, [a, b]) => s.split(a).join(b), JSON.stringify(changeCard(lead, w, 'list', k, i)))) as object
+  }
+  return [as('two', bothId(w, 'here'), 'here', 6), as('two', bothId(w, 'there'), 'there', 7), as('alone', bothId(w, 'other'), 'there', 8)]
+}
+
 test.setTimeout(180_000)
 test.beforeAll(async ({ request }) => {
   test.setTimeout(300_000)
@@ -91,6 +105,15 @@ test.beforeAll(async ({ request }) => {
     made.push(node)
     writeLeadThreads(walnutHome, node, CHANGES.map((k, i) => changeCard(node, w, v, k, i)))
     changeNodes.set(`${w}${v}`, { lead: node, sid: await startNode(request, node) })
+    await send(request, 'patch', `/api/tasks/${node}`, { threads_only: true })
+  }
+  for (const w of WIDTHS) {
+    const at = `Trays ${w} ${STAMP}`
+    made.push((await send<{ task: { id: string } }>(request, 'post', '/api/tasks', { title: `Shelf ${at}`, project: at, source: 'local' })).task.id)
+    const node = (await send<{ task: { id: string } }>(request, 'post', '/api/v1/org/contact', { to: at })).task.id
+    made.push(node)
+    writeLeadThreads(walnutHome, node, bothCards(node, w))
+    bothNodes.set(w, { lead: node, sid: await startNode(request, node) })
     await send(request, 'patch', `/api/tasks/${node}`, { threads_only: true })
   }
 })
@@ -296,5 +319,62 @@ for (const w of WIDTHS) for (const v of VIEWS) for (const k of CHANGES) {
     await press('Wood')
     await picked('Wood')
     await shot('2-changed')
+  })
+}
+
+// 2026-12-27: with both answered the card was drawn from what the server says of it now, and the older question left it with its choices.
+for (const w of WIDTHS) for (const way of WAYS) {
+  test(`both ${w} ${way}: the older of two decisions stays where it asked with his pick, once both are answered`, async ({ page, request }) => {
+    const { lead, sid } = bothNodes.get(w)!, q = bothQ(w, way)
+    await page.setViewportSize({ width: w, height: 900 })
+    await isolateUiPrefs(page); await pinPageFlags(page, ON, []); await seedColumns(page, [sid])
+    await loadHome(page)
+    const pane = page.locator(`.main-page-session-column .session-panel[data-session-id="${sid}"]`).getByTestId('threads-only-view')
+    const open = async (id: string): Promise<Locator> => {
+      const c = pane.locator(`[data-testid="org-thread"][data-thread-id="${id}"]:not([data-copy])`)
+      await expect(c).toHaveCount(1, { timeout: 30_000 })
+      const show = c.getByTestId('org-thread-show')
+      if (await show.count()) await show.first().click()
+      return c
+    }
+    const c = await open(bothId(w, way)), other = way === 'there' ? await open(bothId(w, 'other')) : c
+    const option = (on: Locator, label: string) => on.getByTestId('org-answer-option').filter({ hasText: label })
+    await expect(option(c, 'In the shed')).toBeVisible({ timeout: 30_000 })
+    /** What he sees of the older question, and where on the card. */
+    const older = () => c.evaluate((el, ask) => {
+      const top = el.getBoundingClientRect().top, seen = (x: Element) => x.getClientRects().length > 0
+      const options = [...el.querySelectorAll('[data-testid="org-answer-option"]')].filter((x) => seen(x) && /door|shed/.test(x.textContent ?? ''))
+      const words = [...el.querySelectorAll('*')].filter((x) => seen(x) && !x.children.length && (x.textContent ?? '').includes(ask))
+      return { height: Math.round(el.getBoundingClientRect().height), words: words.length, options: options.map((x) => Math.round(x.getBoundingClientRect().top - top)) }
+    }, q.older)
+    const served = async (id: string) => {
+      const { threads } = await (await request.get(`/api/v1/tasks/${lead}/threads`)).json() as { threads: Array<{ id: string; messages: Array<{ replies?: Array<{ ask?: string; acted?: { pick?: { label: string } } }> }> }> }
+      return Object.fromEntries(threads.find((x) => x.id === id)?.messages.flatMap((m) => m.replies ?? []).filter((r) => r.ask).map((r) => [r.ask, r.acted?.pick?.label]) ?? [])
+    }
+    const shot = async (name: string) => { await c.scrollIntoViewIfNeeded(); await page.screenshot({ path: `${SHOTS}/both-${w}-${way}-${name}.png` }) }
+    await shot('0')
+    const was = await older()
+    expect(was.options).toHaveLength(2)
+    expect(was.words).toBeGreaterThan(0)
+    await option(other, 'Clay').click()
+    await expect(option(c, 'Clay')).toHaveAttribute('data-chosen', 'true', { timeout: 20_000 })
+    await expect(option(c, 'In the shed')).toBeEnabled()
+    await shot('1-newest')
+    const before = await older()
+    await option(c, 'In the shed').click()
+    await expect(option(c, 'In the shed')).toHaveAttribute('data-chosen', 'true')
+    await expect.poll(() => served(bothId(w, way)), { timeout: 20_000 }).toEqual({ [q.newest]: 'Clay', [q.older]: 'In the shed' })
+    // The page has read that too: the card asks him nothing any more.
+    await expect(c.getByTestId('org-thread-state').first()).not.toContainText('Needs you', { timeout: 20_000 })
+    // Nor does the Request the older one stands in (2026-12-27: it said "Needs you" over his pick).
+    await expect(c.getByTestId('org-conversation-status').filter({ hasText: 'Needs you', visible: true })).toHaveCount(0)
+    await shot('2-both')
+    const now = await older()
+    expect(now.words, 'its question stands').toBe(was.words)
+    await expect(option(c, 'In the shed')).toHaveAttribute('data-chosen', 'true')
+    await expect(option(c, 'Clay')).toHaveAttribute('data-chosen', 'true')
+    expect(now.options, 'its choices stand').toHaveLength(2)
+    for (const [i, y] of now.options.entries()) expect(Math.abs(y - before.options[i]!), `no choice moved: ${before.options} to ${now.options}`).toBeLessThanOrEqual(1)
+    expect(Math.abs(now.height - before.height), `the card keeps its height: ${before.height} to ${now.height}`).toBeLessThanOrEqual(1)
   })
 }

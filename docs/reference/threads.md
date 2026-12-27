@@ -97,6 +97,8 @@ Two more rules the user set and every part below serves:
   place; with other words under it, it may be another matter, so both are asked and nothing is ended. A new one takes the
   place of the card's own alone. Two cards merged as the same decision, with one question and the same
   choices, ask it once.
+  One he answers while he looks, here or on another card, stays where it asked, greyed with his pick, until the card lets go
+  (`kept-question.ts` `gaveSince`); it asks again when he takes the answer back. An answer that names one decision is never read as his pick on another.
   What stands outside that box has one rule, `web/src/components/org/kept-question.ts` `besideBox`;
   `tests/core/org/two-decisions-one-card.test.ts`, `tests/e2e/browser/thread-two-decisions-merged.spec.ts`.
 - **One decision is asked once, wherever it is asked** (2026-12-26): every write ends with one look

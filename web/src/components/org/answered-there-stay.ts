@@ -11,7 +11,7 @@
  */
 import type { OrgThread } from '@/api/org-threads';
 import { snoozedNow } from '@open-walnut/thread-view';
-import type { ThreadReply } from '../../../../src/core/org/thread-requests';
+import { answeredByHim, type ThreadReply } from '../../../../src/core/org/thread-requests';
 import { DECISION_BOX, answersDecision, elseWaits, placeOnly, rowOf, stayAside, stayChose, type AckStays, type Stay } from './ack-stay';
 import { asAsked, asksHim, besideBox, heldAsAsked, withQuestion, type Gave } from './kept-question';
 import { REPLIED_WORD, choseWord } from './stay-words';
@@ -81,8 +81,9 @@ export function picksFollowed(m: AckStays, rows: readonly OrgThread[] | null): A
   return stays ? { ...m, stays } : m;
 }
 
+/** `s` with each question it holds so as `t` has it now: answered elsewhere or on this card, else it asks him again. */
 function besideFollowed(s: Stay, t: OrgThread): Stay {
-  const ended = endedThere(t), had = Object.values(s.gave!), now = had.flatMap((g) => { const r = ended.find(same(g.asked)); return r ? [{ ...g, ended: r }] : []; });
+  const ended = repliesOf(t).filter((r) => !!r.acted?.there || answeredByHim(r)), had = Object.values(s.gave!), now = had.flatMap((g) => { const r = ended.find(same(g.asked)); return r ? [{ ...g, ended: r }] : []; });
   if (now.length === had.length && now.every((x, i) => x.ended.acted?.pick?.label === had[i]!.ended.acted?.pick?.label)) return s;
   const { gave: _g, ...rest } = s, gave = now.reduce<Gave | undefined>(withQuestion, undefined);
   return gave ? { ...rest, gave } : rest;

@@ -54,7 +54,7 @@ import { REPLIED_WORD, choseWord } from './stay-words';
 import type { StaySent } from './stay-sent';
 import { pressSaid } from './option-words';
 import { leftOnPress, type Press } from './thread-pressed';
-import { asksHim, type Gave } from './kept-question';
+import { asksHim, gaveSince, type Gave } from './kept-question';
 import { boxesOver } from './stay-reply-names';
 import { replyOfBox } from '../../../../src/core/org/thread-requests';
 
@@ -104,7 +104,7 @@ export const ACK_STAY_MS = 300_000;
  * shows them, so they are drawn as the thread files them, a new box at the card's end (ack-stay-draw.ts greyedLive).
  * `decided`: a decision he answered is drawn greyed on the card for as long as any stay holds it (thread-decided.ts), news or not.
  * `there`: he answered its decision on another card that asks the same (answered-there-stay.ts): asked again, it is his at once.
- * `gave`: the questions of it, not its decision, he answered on another card: drawn greyed where they asked him, whatever else the stay holds (kept-question.ts withGave).
+ * `gave`: the questions of it, not its decision, he answered on another card, or here (gaveOf): drawn greyed where they asked him, whatever else the stay holds (kept-question.ts withGave).
  * `back`: his Undo of a Clear all brought it back, so it stands where it stood before (turn-groups.ts placesLeft).
  */
 export interface Stay { row: OrgThread; base: string; filed: boolean; done: boolean; whole: boolean; boxes: ReadonlySet<string>; followed?: ReadonlySet<string>; kept?: true; seen?: ReadonlyMap<string, string>; pending?: { row: OrgThread; kept: boolean; box: string }; lastBox?: string; choseReads?: readonly string[]; word?: string; said?: true; taken?: readonly FiledPress[]; snoozed?: { was: string }; folded?: true; place?: true; answered?: ReadonlyMap<string, string>; gone?: OrgThread; sent?: StaySent; pressWords?: readonly string[]; ownClose?: true; undone?: true; undoOut?: true; undoing?: true; news?: true; drawn?: true; decided?: true; there?: true; gave?: Gave; back?: true }
@@ -244,8 +244,11 @@ export function pressWordsWith(was: Stay | undefined, words?: string): { pressWo
   return pressWords.length ? { pressWords } : {};
 }
 
-/** What he answered on another card stays greyed on this one through whatever its stay turns into. Pure. */
-export const gaveOf = (s: Stay | undefined): { gave?: Gave } => (s?.gave ? { gave: s.gave } : {});
+/** What he answered beside its decision, on another card or, as `now` has it, on this one since the press `s` holds, stays greyed here through whatever its stay turns into. Pure. */
+export function gaveOf(s: Stay | undefined, now?: OrgThread): { gave?: Gave } {
+  const here = s && now ? gaveSince(s.row, now) : undefined;
+  return here || s?.gave ? { gave: { ...here, ...s?.gave } } : {};
+}
 
 const withoutWord = (s: Stay): Stay => { const { word: _w, said: _s, ...rest } = s; return rest; };
 /** `s` after his Acknowledge on a card his choice greyed: his last press says the card ("Acknowledged", counted so: ThreadGroupHead), his filed choice still no news (`said`; 2026-12-10 review m5). */

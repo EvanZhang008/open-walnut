@@ -136,7 +136,7 @@ const decidedOn = (s: Stay): { decided?: true } => (s.decided || answersDecision
  */
 export function placeOf(row: OrgThread, s: Stay): Stay {
   // His press filed it off his view (`filed`): a drop of its row from the list is that press's (ownClose).
-  return { row, base: readBase(row), filed: s.filed, done: false, whole: false, boxes: NO_BOXES, kept: true, place: true, ...decidedOn(s), ...gaveOf(s), ...(s.folded ? { folded: true } : {}), ...(s.snoozed ? { snoozed: s.snoozed } : {}), ...(s.word ? { word: s.word } : {}), ...wordsOwed(row, s), ...(s.filed || s.ownClose ? { ownClose: true as const } : {}) };
+  return { row, base: readBase(row), filed: s.filed, done: false, whole: false, boxes: NO_BOXES, kept: true, place: true, ...decidedOn(s), ...gaveOf(s, row), ...(s.folded ? { folded: true } : {}), ...(s.snoozed ? { snoozed: s.snoozed } : {}), ...(s.word ? { word: s.word } : {}), ...wordsOwed(row, s), ...(s.filed || s.ownClose ? { ownClose: true as const } : {}) };
 }
 
 /**
@@ -198,7 +198,7 @@ function wordsOwed(row: OrgThread, s: Stay): { pressWords?: readonly string[] } 
  * clicked is clicked, grey it out"). Pure.
  */
 export function greyedAgain(row: OrgThread, s: Stay, word: string | undefined = s.word): Stay {
-  return { row, base: readBase(row), filed: s.filed, done: false, whole: true, boxes: NO_BOXES, kept: true, ...decidedOn(s), ...gaveOf(s), ...(word ? { word } : {}), ...(s.folded ? { folded: true } : {}), ...(s.snoozed ? { snoozed: s.snoozed } : {}), ...wordsOwed(row, s), ...(s.ownClose ? { ownClose: true as const } : {}) };
+  return { row, base: readBase(row), filed: s.filed, done: false, whole: true, boxes: NO_BOXES, kept: true, ...decidedOn(s), ...gaveOf(s, row), ...(word ? { word } : {}), ...(s.folded ? { folded: true } : {}), ...(s.snoozed ? { snoozed: s.snoozed } : {}), ...wordsOwed(row, s), ...(s.ownClose ? { ownClose: true as const } : {}) };
 }
 
 /** His words sent from the card `id` while a stay holds it, with no grey of their own (something else on it still waits for him): they are that stay's press, no act that ends it. Pure. */

@@ -14,7 +14,7 @@ import type { StayHold } from './thread-moves';
 import { REPLIED_WORD } from './stay-words';
 import { leftOnPress } from './thread-pressed';
 import { withRepicks } from './pick-change';
-import { DECISION_BOX, NO_STAYS, ackedNow, cardGreyed, greyedAgain, greyedOn, greysSome, hisDoing, newerForHim, placeAfterUndo, placeOf, placeOnly, placeWithReads, readBase, refuseChoice, readOf, rowOf, undoAnswered, undoAtOnce, undoRefused, undoStay, withSummaryOf, type AckStays, type FiledPress, type Stay } from './ack-stay';
+import { DECISION_BOX, NO_STAYS, ackedNow, cardGreyed, gaveOf, greyedAgain, greyedOn, greysSome, hisDoing, newerForHim, placeAfterUndo, placeOf, placeOnly, placeWithReads, readBase, refuseChoice, readOf, rowOf, undoAnswered, undoAtOnce, undoRefused, undoStay, withSummaryOf, type AckStays, type FiledPress, type Stay } from './ack-stay';
 
 /** `id` is no longer greyed, its card and its boxes: news on it. The timer goes on for the others, and ends with the last. Pure. */
 export function dropStay(m: AckStays, id: string): AckStays {
@@ -86,7 +86,7 @@ export function settleStays(m: AckStays, live: readonly OrgThread[] | null, list
     // A read of the same row (a new object, the thread not changed since) changes nothing: the model stays the same.
     if (placeOnly(s)) {
       if (needs && s.news && !needs(row)) edit().set(id, greyedAgain(row, s));
-      else if (row !== s.row && row.updatedAt !== s.row.updatedAt) edit().set(id, { ...s, row });
+      else if (row !== s.row && row.updatedAt !== s.row.updatedAt) edit().set(id, { ...s, row, ...gaveOf(s, row) });
       continue;
     }
     // News ends a stay: on a list that holds every press, its grey only (placeOf), never its place.
@@ -346,11 +346,16 @@ const lastRows = new WeakMap<OrgThread, OrgThread>();
 function drawnRow(t: OrgThread, s: Stay): OrgThread {
   const kept = drawnRows.get(s);
   if (kept?.live === t) return kept.row;
-  const was = kept?.row ?? lastRows.get(s.row) ?? s.row, drawn = rowDrawn(t, s), now = s.gave ? withGave(drawn, s.gave) : drawn;
+  const was = kept?.row ?? lastRows.get(s.row) ?? s.row, now = withAnswered(t, s, rowDrawn(t, s));
   const row = keepEqual(was, now) === was ? was : now;
   drawnRows.set(s, { live: t, row });
   lastRows.set(s.row, row);
   return row;
+}
+/** `drawn` with each question beside its decision's box he answered while he looks still where it asked him, on another card or here (gaveOf); where another pick of his goes is what the live thread `t` says. */
+function withAnswered(t: OrgThread, s: Stay, drawn: OrgThread): OrgThread {
+  const { gave } = gaveOf(s, s.undoOut ? undefined : t);
+  return gave ? withRepicks(withGave(drawn, gave), t) : drawn;
 }
 function rowDrawn(t: OrgThread, s: Stay): OrgThread {
   if (placeOnly(s)) return s.undoOut || (t.closed && !s.row.closed && s.ownClose) ? s.row : t;

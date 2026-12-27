@@ -12,7 +12,7 @@ import { leftBeside } from '../../../../src/core/org/undecided';
 import { itemAsked } from '../../../../src/core/org/thread-picked';
 import { choicesOf } from '../../../../src/core/org/thread-ask-choices';
 import { decisionsSaid, inDecision } from '../../../../src/core/org/choice-reads';
-import type { ThreadReply } from '../../../../src/core/org/thread-requests';
+import { answeredByHim, type ThreadReply } from '../../../../src/core/org/thread-requests';
 import type { CardView } from '../../../../src/core/org/thread-view';
 import { boxesOfCard, repeatsTitle, type CardBoxes } from './thread-card-boxes-model';
 import { ownQuestionOf } from './thread-decision-words';
@@ -65,6 +65,19 @@ export const withGave = (t: OrgThread, gave: Gave): OrgThread => ({ ...repliesAs
 export const gaveTo = (t: object, r: Pick<ThreadReply, 'name' | 'at'>): ThreadReply | undefined => (t as Partial<AskedRow>).gave?.[keyOf(r)]?.ended;
 /** The same for the one question `t` is read as asking (askedAs). Pure. */
 export const gaveHere = (t: OrgThread): ThreadReply | undefined => { const k = keptQuestionOf(t), name = k?.box.replies?.[0]; return k && name ? gaveTo(t, { name, at: k.at }) : undefined; };
+/**
+ * The questions `was`, a card's row at his press, asked beside its decision's box that he answered since, as the thread `now` has
+ * them. The card draws only a question that still asks him in its place (request-decided.ts withQuestionAtHome), and what is over
+ * is said by `now`: so it went from under his hand at his press on the last one (2026-12-27). Held so it stands where it asked
+ * him, greyed with his pick. None: undefined. Pure.
+ */
+export function gaveSince(was: OrgThread, now: OrgThread): Gave | undefined {
+  const replies = [now.opener, ...now.messages].flatMap((h) => (h as { replies?: ThreadReply[] } | undefined)?.replies ?? []);
+  return besideBox(was, true).reduce<Gave | undefined>((gave, { r }) => {
+    const ended = replies.find((x) => keyOf(x) === keyOf(r));
+    return ended && answeredByHim(ended) ? withQuestion(gave, { asked: r, ended }) : gave;
+  }, undefined);
+}
 /** Such a `t` with those questions over, for what asks what is left of it for him. The same object with none. Pure. */
 export const withGaveOver = (t: OrgThread): OrgThread => ((t as AskedRow).gave ? repliesAs(t, (r) => gaveTo(t, r) ?? r) : t);
 

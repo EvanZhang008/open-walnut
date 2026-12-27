@@ -19,7 +19,7 @@
  */
 import { isTold, REQUEST_STATUSES, standingAsk, type RequestStatus, type ThreadReply, type ThreadRequestView } from '../../../../src/core/org/thread-requests';
 import { standsAlone } from '../../../../src/core/org/undecided';
-import { drawnBeside } from './kept-question';
+import { drawnBeside, type AskedRow } from './kept-question';
 import { withoutUnnamed } from './request-unnamed';
 import { asksInBox, endedOf, type Ended, type EndedMessages } from './decision-ended';
 import { decidesNow, DECISION_KEY, MESSAGE_STATUSES5, messageStatus, moreUrgent5, OPENER_KEY, statusItemsOf, STATUS5_WORDS, THREAD_STATUSES5, type MessageStatus5, type Status5, type ThreadStatus5 } from '../../../../src/core/org/thread-status5';
@@ -267,6 +267,20 @@ export function withWhatCame(held: ThreadConversations | null, now: ThreadConver
   const came = fresh.flatMap((r) => r.replies.flatMap((x) => (x.id && !had.has(name(x)) ? [x.id] : [])));
   const only = <V,>(all: Record<string, V> | undefined, ids: readonly string[]) => Object.fromEntries(ids.flatMap((id) => (all?.[id] !== undefined ? [[id, all[id]]] : [])));
   return { ...held, requests, of: { ...held.of, status5: { ...held.of.status5, messages: { ...held.of.status5.messages, ...only(messages, came) }, boxes: { ...held.of.status5.boxes, ...only(boxes, fresh.flatMap((r) => r.messageIds)) } } } };
+}
+
+/**
+ * `held`, a card's conversations as at his press on one of its messages, with every question beside its decision he answered since
+ * (kept-question.ts withGave) as `now` says it: that is a press of its own, and its Request asks him no more (2026-12-27: it
+ * stood with his pick under a head that went on saying "Needs you"). `held` itself with none. Pure.
+ */
+export function withGaveSaid(held: ThreadConversations | null, now: ThreadConversations | null): ThreadConversations | null {
+  if (!held?.of || !now?.of || held === now) return held;
+  const was = held.of.status5, is = now.of.status5;
+  const over = Object.values((now.of as AskedRow).gave ?? {}).flatMap(({ asked: { id } }) => (id && is.messages[id] && is.messages[id] !== was.messages[id] && ASKS_HIM.has(was.messages[id]!) && !ASKS_HIM.has(is.messages[id]!) ? [id] : []));
+  if (!over.length) return held;
+  const said = <V,>(all: Readonly<Record<string, V>> | undefined): Record<string, V> => Object.fromEntries(over.flatMap((id) => (all?.[id] !== undefined ? [[id, all[id]]] : [])));
+  return { ...held, of: { ...held.of, status5: { ...was, messages: { ...was.messages, ...said(is.messages) }, ended: { ...was.ended, ...said(is.ended) } } } };
 }
 
 /** The statuses that ask something of him, the five-status' and today's rule's, a card's or a message's; and those of an answer on its way. */
