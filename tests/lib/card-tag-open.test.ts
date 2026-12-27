@@ -214,7 +214,7 @@ describe('faults: one clear behaviour each, told once, his card never guessed', 
     expect(after[1].cards.map((c) => [c.thread, c.part])).toEqual([[B, 'Tulips in November.'], [A, 'The fence is up.']])
     // In the same message as its pair, a second line is no start over: two lines name it, the first is read, the later refused (2026-12-15).
     const same = readCardTags(reply(cardOpenLine(A), 'One.', end(A), 'Two.', end(A)), { reply: true })
-    expect(same.errors).toEqual([`2 card lines name ${A}: one line per thread: the first was read, the later one was not`])
+    expect(same.errors).toEqual([`2 card lines name ${A}: the first was read, the later one was not`])
     expect(same.cards.map((c) => [c.thread, c.part])).toEqual([[A, 'One.']])
     // Live: the earlier words, then the words above the line below them once it comes.
     expect(cardStreamParts([msgs[0], 'Checked the gauge.'])).toEqual([{ thread: A, words: 'Still looking.', closed: true }])

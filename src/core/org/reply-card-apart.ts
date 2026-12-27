@@ -198,7 +198,7 @@ export async function apartFirst<R extends { cards: CardTag[] }>(taskId: string,
   const one = oneLinePerSlot(x.cards, linesViaApart(file, x.cards, turn), lineSlot);
   if (one.dropped.length) {
     const { refusal } = await import('./reply-card-told.js');
-    refuse(...one.dropped.map((d) => refusal.unread(`Two lines of the reply name ${d.to} now (his tangent left ${d.from} for that card of its own): one line per thread, only the later one was written`, d.to)));
+    refuse(...one.dropped.map((d) => refusal.unread(`Two lines of the reply name ${d.to} now (his tangent left ${d.from} for that card of its own): only the later one was written`, d.to)));
   }
   return {
     cards: one.cards,

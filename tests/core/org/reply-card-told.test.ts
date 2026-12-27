@@ -65,7 +65,7 @@ describe('what a turn\'s reads tell (readRefusals)', () => {
     const worded = lines('The fence is up.', working, 'The gate is hung.', answered)
     const told = readRefusals(readCardTurn([worded, 'More.'], { reply: true, mergeCloses: true }))
     expect(told.map((r) => [r.kind, r.thread])).toEqual([['unread', FENCE]])
-    expect(told[0].reason).toBe(`2 card lines name ${FENCE}: one line per thread: the first was read, the later one was not${LATER_WORDS_ON_NO_CARD}`)
+    expect(told[0].reason).toBe(`2 card lines name ${FENCE}: the first was read, the later one was not${LATER_WORDS_ON_NO_CARD}`)
     expect(told[0].reason).not.toContain('give them again')
   })
   it('a refused merge says where its words went', () => {
@@ -83,7 +83,7 @@ describe('a refusal says which line was not written and why', () => {
     expect(await refusalText(refusal.needs(needs, new Error('name its user_kind')))).toBe(LINE_TOLD_TEXTS.needs(FENCE, 'name its user_kind'))
     expect(await refusalText(refusal.unread('state is not "finished"', FENCE))).toBe(CARD_STOP_LINES.unread('state is not "finished"'))
     expect(await refusalText(refusal.unnamed('none'))).toBe(LINE_TOLD_TEXTS.unnamed('none'))
-    expect(threadIn(`2 card lines name ${FENCE}: one line per thread`)).toBe(FENCE)
+    expect(threadIn(`2 card lines name ${FENCE} and only one of them can stand`)).toBe(FENCE)
   })
 
   it('a line for a closed thread that carried a result says the result is on no card, and how to go on', async () => {
@@ -172,9 +172,9 @@ describe('told once', () => {
   })
 
   it('two refusals of one thread share its row, and both stop riding when it is told', async () => {
-    await tellRefusals({ taskId: TASK, sessionId: SID, turnEnd: END, refusals: [refusal.unread(`2 card lines name ${FENCE}: one line per thread`, FENCE), refusal.merge(card({ merge: SHED }), new Error('his own question'))] })
+    await tellRefusals({ taskId: TASK, sessionId: SID, turnEnd: END, refusals: [refusal.unread(`2 card lines name ${FENCE} and only one of them can stand`, FENCE), refusal.merge(card({ merge: SHED }), new Error('his own question'))] })
     expect(refusedRowsFor(TASK, SID).get(FENCE)).toContain(LINE_TOLD_TEXTS.merge(FENCE, 'his own question'))
-    expect(refusedRowsFor(TASK, SID).get(FENCE)).toContain('one line per thread')
+    expect(refusedRowsFor(TASK, SID).get(FENCE)).toContain('only one of them can stand')
     toldOnRows(TASK, SID, [FENCE])
     expect(ridingKeys(SID)).toEqual([])
   })

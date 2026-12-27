@@ -78,8 +78,8 @@ export function cardsNowRead(file: ThreadsFile, cards: readonly CardTag[]): { ca
 export function droppedWhy(d: { thread: string; under: string; crossed?: true }): string {
   const named = d.thread === d.under ? `${d.thread} has` : `${d.thread} is under ${d.under} now, which has`;
   return d.crossed
-    ? `${named} a merge line and a decision or close line (or two state lines) in this turn, and a merge line stands beside one plain state line of its thread only (wip, snoozed or done); one line per thread, the other was not written`
-    : `${d.thread} is under ${d.under} now, which another line of the reply names: one line per thread`;
+    ? `${named} a merge line and a decision or close line (or two state lines) in this turn, and a merge line stands beside one plain state line of its thread only (wip, snoozed or done): the other was not written`
+    : `${d.thread} is under ${d.under} now, which another line of the reply names: this one was not written`;
 }
 
 /**
@@ -357,16 +357,16 @@ export function unclosed(c: CardTag): CardTag {
 /**
  * Write one close line the way thread_update does (close with user_words: the store reads his words
  * against what he wrote, threads-store.ts patchThread), with what it files on the closed card
- * (closeReply). Throws the store's own refusal. `saidOut`: gets the line's places the store refused.
+ * (closeReply). Throws the store's own refusal. `turnAt`: the turn's end. `saidOut`: gets the line's places the store refused.
  */
-export async function applyCloseCard(taskId: string, sessionId: string, card: CardTag, saidOut?: SaidRefusal[]): Promise<void> {
+export async function applyCloseCard(taskId: string, sessionId: string, card: CardTag, turnAt: string, saidOut?: SaidRefusal[]): Promise<void> {
   const store = await import('./threads-store.js');
   const why = notOpenReason(await store.readThreads(taskId), card.thread);
   if (why) throw new Error(why);
   const { resolveThreadCaller } = await import('./thread-caller.js');
   const { source } = await resolveThreadCaller(sessionId).catch(() => ({ source: undefined }));
   const said = saidLinesNow([card]);
-  await store.patchThread(taskId, card.thread, { close: 'acked', user_words: card.words, ...closeReply(card) }, `task:${taskId}`, source, said ? { said, ...(saidOut ? { saidOut } : {}) } : {});
+  await store.patchThread(taskId, card.thread, { close: 'acked', user_words: card.words, ...closeReply(card) }, `task:${taskId}`, source, { turnAt, ...(said ? { said, ...(saidOut ? { saidOut } : {}) } : {}) });
 }
 
 /** The session has read every message of his this reply would answer: none still waits in its queue (reply-queued.ts). */

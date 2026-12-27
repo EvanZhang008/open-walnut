@@ -110,7 +110,7 @@ describe('a turn of two messages', () => {
       expect(all.filter((r) => r.text.includes(words)), `"${words}" once on the node, got ${shape}`).toHaveLength(1)
     }
     // Nothing the turn's words are on is told as filed nowhere.
-    expect(JSON.stringify(out.refused)).not.toContain('one line per thread')
+    expect(JSON.stringify(out.refused)).not.toMatch(/only one of them can stand|was not written/)
     if (state !== 'needs') return
     expect(t).toMatchObject({ state: 'needs', ask: 'Open bed or cold frame for the leeks?' })
     expect(t.options?.map((o) => o.label)).toEqual(['Cold frame', 'Open bed'])
@@ -188,7 +188,7 @@ describe('one join: the card and his question hold the same words', () => {
     // In the order the turn wrote them.
     const at = SHAPES[how]!.once.map((w) => `${req.replies[0]!.text}\n`.indexOf(w))
     expect(at, shape).toEqual([...at].sort((a, b) => a - b))
-    expect(JSON.stringify(out.refused)).not.toContain('one line per thread')
+    expect(JSON.stringify(out.refused)).not.toMatch(/only one of them can stand|was not written/)
     if (state !== 'needs') return
     expect(t.state).toBe('needs')
     expect(req.replies[0]).toMatchObject({ kind: 'ask', ask: 'Open bed or cold frame for the leeks?', options: ['Cold frame', 'Open bed'] })

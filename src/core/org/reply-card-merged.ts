@@ -126,7 +126,7 @@ export function turnWordsNow(file: ThreadsFile, given: readonly CardTag[], reads
 
 /** What a moved line that lost its words to the target's own line is told (review 2026-12-10 r1, M3). */
 export const droppedOnMerge = (d: { thread: string; under: string }): LineRefusal =>
-  refusal.unread(`${d.thread} was merged into ${d.under} this turn, and another line of the reply gives ${d.under} its own words: one line per thread, so the words on the ${d.thread} line were not filed`, d.thread);
+  refusal.unread(`${d.thread} was merged into ${d.under} this turn, and another line of the reply gives ${d.under} its own words, so the words on the ${d.thread} line were not filed`, d.thread);
 
 /**
  * The turn's lines once its merges are written (reply-card.ts writeCards): `cards`, the lines to write,

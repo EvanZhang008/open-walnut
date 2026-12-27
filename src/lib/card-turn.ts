@@ -41,6 +41,11 @@ export const pieceOf = (c: Pick<CardTag, 'part'>): string => (c.part ?? '').trim
  */
 export const closesNow = (c: Pick<CardTag, 'state' | 'words' | 'merge'>): boolean => c.state === 'done' && !!c.words && !c.merge;
 
+/** Whether a line names Requests for its words (continues, replaces), one of the thread's or not. Pure. */
+export const namesRequest = (c: Pick<CardTag, 'continues' | 'replaces'>): boolean => !!c.continues?.length || !!c.replaces;
+/** A line whose words only tell how the work goes: they have no place of their own, and go with the words before them. Pure. */
+export const onlyTells = (c: Pick<CardTag, 'state' | 'update'>): boolean => (c.state === 'working' || c.state === 'waiting') && !c.update;
+
 /**
  * Whether a thread's line (`part`: its own words) takes the turn's other words for that thread: every line but a close
  * on his words, and a decision with no words of its own, which keeps the description it has (2026-12-24: "Joined this

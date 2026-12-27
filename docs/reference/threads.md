@@ -491,9 +491,14 @@ yet. "Every experiment on" turns it on.
   none of them, and an end read twice files them once. A result that names none, or a place the card does not take, is for his
   newest question; a progress word, or the same words again, goes with the line before it (2026-12-26: two late results were one reply under neither Request).
   The same on a card another task holds, with what the line says of his Requests (`request`, `same`, `follows`).
-  One message may hold several blocks of one card, each its opening, its words and its line: the turn's end reads each as a
-  message of its own (`card-turn-blocks.ts`; until 2026-12-26 only the first was read). Only a block below the card's own
-  decision, merge or close line is not, and the agent is told.
+  One message may say several things on one card. Where it says more after the card had its line, a new block starts
+  (`card-turn-blocks.ts`), at an opening line or at a line with none, and the turn's end reads each block as a message of
+  its own; a line with no words needs no opening. The blocks are said at once, so their order takes nothing away: a
+  decision, or a close on his words, is the card's last line wherever it stands. Of two such lines the first is read and the
+  agent is told of the other. Named answers stand under their Requests; a decision holds the words that name none, as one
+  message, and a close files them. The answers of the turn that read his words asking for the close do not hold it open
+  (`threads-model.ts` closeAskOf). The chat cuts the reply the same way (`card-chat-pieces.ts`), and draws one card per
+  stored reply. Not cut: what stands beside a merge line of its card, or a line inside another card's words; those are told.
   It acts only with the reply as the card in force (`threads_reply_is_card`;
   `reply-is-card-switch.ts` `replyIsCardNow`, which both the line reader and the store read): with the
   card a separate summary, the chat's answer read files the whole reply under the message the turn

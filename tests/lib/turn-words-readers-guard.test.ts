@@ -26,6 +26,8 @@ type Why = { why: string } | { handsTo: string; why: string }
 const LISTED: Record<string, Why> = {
   'src/lib/card-turn.ts:turnPiecesOf': { why: 'the rule\'s own input: each message\'s piece for one thread, which joinTurnWords joins' },
   'src/lib/card-turn-blocks.ts:readTurnBlocks': { why: 'gives each block of a message as a read of its own; its callers join the words' },
+  'src/lib/card-turn-blocks.ts:decidedLast': { why: 'puts the line that ends a card last of its message, its words with it; joins none' },
+  'src/lib/card-turn-blocks.ts:ownWords': { why: 'takes words two lines share off the card that has others in the message; joins none' },
   'src/lib/card-turn.ts:turnOpensCards': { why: 'reads only whether an opening line came, no words' },
   'src/lib/card-turn.ts:turnPairsRow': { why: 'the log row: thread ids and counts, no words' },
   'src/lib/card-turn.ts:turnTextOutsidePairs': { why: 'the text outside every pair, the words of no thread\'s card' },

@@ -120,9 +120,9 @@ describe('a worded line that stays behind gives its words to the target (2026-12
     expect(linesAfterMerges(after, [own, said], merged)).toEqual({ cards: [own, said, { thread: HEAP, part: words }], dropped: [] })
   })
 
-  it('a close on his words kept on the target files no part: the merge line\'s words are named to be told', () => {
+  it('a close on his words kept on the target files its own words alone: the merge line\'s are named to be told', () => {
     const own: CardTag = { thread: HEAP, state: 'done', words: 'that is all, thanks', part: 'Closed.' }
-    expect(linesAfterMerges(after, [own, said], merged)).toEqual({ cards: [own, said], dropped: [{ thread: WINTER, under: HEAP }] })
+    expect(linesAfterMerges(after, [own, said], merged)).toEqual({ cards: [{ ...own, close: 'files' }, said], dropped: [{ thread: WINTER, under: HEAP }] })
   })
 
   it('the moved state line and the merge line with other words: one line, both joined in the order written', () => {

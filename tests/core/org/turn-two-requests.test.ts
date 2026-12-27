@@ -256,11 +256,11 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
       expect((await replies())[1]).toEqual([PUMP])
     })
 
-    it.runIf(blocks)('a block below the decision of its card is on no card and told, the decision stands', async () => {
+    it.runIf(blocks)('a block below the decision of its card is an answer beside it, and the decision stands', async () => {
       const told = await turn([part('One seal is left. Order a spare?', ASKS), part(PUMP, 'state="done" continues="#1"')])
-      expect(told).toContain('opened twice in one reply, the second time below its decision')
-      expect((await kept()).state).toBe('needs')
-      expect(JSON.stringify(await kept())).not.toContain(PUMP)
+      expect(told).not.toContain('went on no card')
+      expect(await kept()).toMatchObject({ state: 'needs', reply: 'One seal is left. Order a spare?' })
+      expect(await replies()).toEqual({ 1: [PUMP], 2: [], 3: [] })
     })
   })
 })

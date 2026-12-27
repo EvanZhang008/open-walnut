@@ -11,6 +11,7 @@ import { describe, expect, it } from 'vitest'
 import { CARD_ATTRIBUTES, CARD_TAG_NAME, readCardTags } from '../../src/lib/card-tag.js'
 import { REPLY_READ, chatCards } from '../../src/lib/card-chat-pieces.js'
 import { CARD_STREAM_READ } from '../../src/lib/card-stream.js'
+import { readTurnBlocks } from '../../src/lib/card-turn-blocks.js'
 import { LATER_WORDS_ON_NO_CARD, plainStateLine } from '../../src/lib/card-merge-line.js'
 
 const A = 'th-a1b2c3d4e5f6'
@@ -18,8 +19,8 @@ const B = 'th-0f1e2d3c4b5a'
 const C = 'th-c0ffee123456'
 const WORDS = 'The tomato beds are dug and the netting is up.'
 const tag = (attrs: string) => `<${CARD_TAG_NAME} ${attrs}/>`
-const once = (n: number) => `${n} card lines name ${A}: one line per thread: the first was read, the later ${n > 2 ? 'ones were' : 'one was'} not`
-const worded = `2 card lines name ${A}: one line per thread: the first with words above it was read, the other was not`
+const once = (n: number) => `${n} card lines name ${A}: the first was read, the later ${n > 2 ? 'ones were' : 'one was'} not`
+const worded = `2 card lines name ${A}: the first with words above it was read, the other was not`
 const MORE = 'The mint goes in the north bed.'
 
 type Attr = (typeof CARD_ATTRIBUTES)[number]
@@ -122,28 +123,26 @@ describe('two plain state lines of one thread: the first is read, only the later
     })
   }
 
-  // Review dupline r1, N1: the chat draws what the store files. The read line's words are its card, the refused line's
-  // words (filed on no card) are words below it, never inside it. Every line the chat reads alone too (CARD_STREAM_READ).
+  // Review dupline r1, N1: the chat draws what the store files. The turn's end reads the two lines as two blocks
+  // (card-turn-blocks.ts), so each line's own words are its card's. Every line the chat reads alone too (CARD_STREAM_READ).
   const drawn = plainLines.filter((l) => readCardTags(l, CARD_STREAM_READ).cards.length === 1)
-  it('the chat draws the line the store reads: its card with its words, a refused line\'s own words as words', () => {
+  it('the chat draws every line\'s own words in the card of its thread, as the turn\'s end reads them', () => {
     expect(drawn.length).toBeGreaterThan(PLAIN_STATES.length)
     for (const first of drawn) {
       for (const later of drawn) {
         const shapes = [
-          { raw: `${WORDS}\n\n${first}\n${later}`, words: [] as string[] },
-          { raw: `${first}\n\n${WORDS}\n\n${later}`, words: [] },
-          { raw: `${WORDS}\n\n${first}\n\n${MORE}\n\n${later}`, words: [MORE] },
+          `${WORDS}\n\n${first}\n${later}`,
+          `${first}\n\n${WORDS}\n\n${later}`,
+          `${WORDS}\n\n${first}\n\n${MORE}\n\n${later}`,
           // Review dupline r2, R1: another thread's line right before a line with no words of its own.
-          { raw: `${MORE}\n\n${other}\n${first}\n\n${WORDS}\n\n${later}`, words: [] },
-          { raw: `${MORE}\n\n${other}\n\n${first}\n\n${WORDS}\n\n${later}`, words: [] },
+          `${MORE}\n\n${other}\n${first}\n\n${WORDS}\n\n${later}`,
+          `${MORE}\n\n${other}\n\n${first}\n\n${WORDS}\n\n${later}`,
         ]
-        for (const { raw, words } of shapes) {
-          const kept = readCardTags(raw, REPLY_READ).cards
+        for (const raw of shapes) {
+          const { reads } = readTurnBlocks([raw], REPLY_READ), kept = reads.flatMap((r) => r.cards).filter((c) => c.part?.trim())
+          expect(reads.flatMap((r) => r.errors), raw).toEqual([])
           const pieces = chatCards(raw)!.pieces
-          const label = `${first} then ${later}, ${words.length ? 'words between' : 'one part'}`
-          expect(pieces.filter((p) => p.kind === 'card').map((p) => p.kind === 'card' && [p.thread, p.text, p.tag?.state]), label)
-            .toEqual(kept.map((c) => [c.thread, c.part, c.state]))
-          expect(pieces.filter((p) => p.kind === 'words').map((p) => p.kind === 'words' && p.text), label).toEqual(words)
+          expect(pieces.flatMap((p) => (p.kind === 'card' ? p.text.split('\n\n').map((x) => [p.thread, x]) : [[p.text]])), raw).toEqual(kept.map((c) => [c.thread, c.part]))
         }
       }
     }
@@ -161,7 +160,7 @@ describe('two plain state lines of one thread: the first is read, only the later
     // Lines with no words first, then three more: the first with words is read, the others are told in one error.
     const late = readCardTags(`${a}\n${c}\n\n${WORDS}\n\n${b}\n${c}`, REPLY_READ)
     expect(late.cards).toEqual([{ thread: A, state: 'answered', title: 'Herb bed', part: WORDS }])
-    expect(late.errors).toEqual([`4 card lines name ${A}: one line per thread: the first with words above it was read, the others were not`])
+    expect(late.errors).toEqual([`4 card lines name ${A}: the first with words above it was read, the others were not`])
   })
 })
 
@@ -184,7 +183,7 @@ describe('a merge or a decision among them keeps today\'s rule: every line of th
     const read = readCardTags(`${WORDS}\n\n${lines.join('\n')}\n${tag(`thread="${C}" state="answered"`)}`, REPLY_READ)
     expect(read.cards.map((c) => c.thread)).toEqual([C])
     expect(read.errors).toHaveLength(1)
-    expect(read.errors[0]).toMatch(new RegExp(`^\\d card lines name ${A}: one line per thread(?!: the first was read)`))
+    expect(read.errors[0]).toMatch(new RegExp(`^\\d card lines name ${A} and only one of them can stand(?!: the first was read)`))
     expect(read.unread.map((u) => u.thread)).toContain(A)
   })
 })

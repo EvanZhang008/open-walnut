@@ -1,0 +1,136 @@
+/**
+ * One message can say several things on one card, in any order: answers to two of his Requests, a decision for him, the
+ * card's close, a line with no opening of its own. Each is read as when it is a message of its own: its words are stored
+ * once, where its line puts them, or the agent is told. 2026-12-26: two answers and then a decision left the second answer
+ * on no Request; an answer and then a line that only closes the card kept neither. What the chat draws and what the card
+ * keeps say the same. Made-up garden data.
+ */
+import fsp from 'node:fs/promises'
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+import { LIVE_THREADS_FLAGS } from '../../helpers/live-threads-flags.js'
+import { createMockConstants } from '../../helpers/mock-constants.js'
+
+vi.mock('../../../src/constants.js', () => createMockConstants('walnut-block-orders'))
+
+import { WALNUT_HOME } from '../../../src/constants.js'
+import { updateConfig } from '../../../src/core/config-manager.js'
+import { refreshPromptInputs } from '../../../src/core/sessions/prompt-inputs.js'
+import { applyReplyCards, resetHeldCards } from '../../../src/core/org/reply-card.js'
+import { _forgetThreadHoldersForTesting } from '../../../src/core/org/thread-holder-find.js'
+import { _forgetNumberMarks } from '../../../src/core/org/thread-numbers.js'
+import { _resetThreadsBackendForTesting } from '../../../src/core/org/threads-backend.js'
+import { closeThreadsDb } from '../../../src/core/org/threads-db.js'
+import type { OrgThread } from '../../../src/core/org/threads-model.js'
+import * as store from '../../../src/core/org/threads-store.js'
+import { chatCards } from '../../../src/lib/card-chat-pieces.js'
+
+const ago = (min: number) => new Date(Date.now() - min * 60_000).toISOString()
+let n = 0
+
+afterAll(async () => {
+  _resetThreadsBackendForTesting(undefined)
+  closeThreadsDb()
+  await fsp.rm(WALNUT_HOME, { recursive: true, force: true }).catch(() => {})
+})
+
+type Kept = OrgThread & { messages: Array<{ req?: number; replies?: Array<{ text: string; kind: string }> }> }
+/** What one block says: its words, whether it opens the card, and its line. */
+interface Block { words?: string; open?: false; attrs: string; /** The Request its words are for: none, his newest one. */ to?: number; decides?: true }
+const LATEST = 'latest="Pond pump: looked at"'
+const BLOCKS: Record<string, Block> = {
+  'answer #3': { words: 'It takes the 40 mm seal.', attrs: `state="done" continues="#3" ${LATEST}`, to: 3 },
+  'answer #2': { words: 'The filter was cleaned this morning.', attrs: `state="done" continues="#2" ${LATEST}`, to: 2 },
+  decision: { words: 'One seal is left in the shed. Shall I order a spare?', attrs: `state="needs" ask="Order a spare seal?" options="Order it; Wait" kind="user_own" why="He asked to choose the seal himself" ${LATEST}`, decides: true },
+  close: { words: 'All three are settled now.', attrs: 'state="done" words="close it please"', decides: true },
+  'close with no words': { open: false, attrs: 'state="done" words="close it please"', decides: true },
+  'line with no opening': { open: false, words: 'The seal lies in the shed.', attrs: `state="done" ${LATEST}` },
+  'line with no words': { open: false, attrs: `state="wip" ${LATEST}` },
+}
+const textOf = (id: string, b: Block) => [...(b.open === false ? [] : [`<walnut-card open="${id}"/>`]), ...(b.words ? [b.words] : []), `<walnut-card thread="${id}" ${b.attrs}/>`].join('\n')
+
+/** His card: #1, answered before, #2 and #3, and where he asked to close it, those words last (#4). */
+async function card(holder: string, writer: string, asksClose: boolean): Promise<string> {
+  let id = ''
+  for (const [i, text] of ['Is the pond pump running?', 'And is the filter clean?', 'Which seal does it take?', ...(asksClose ? ['Thanks, close it please'] : [])].entries()) {
+    const m = await store.fileThreadMessage(holder, { text, via: 'chat', at: ago([60, 32, 31, 30][i]!) })
+    if (id) await store.mergeThread(holder, m.thread.id, id, `task:${holder}`)
+    else id = m.thread.id
+  }
+  await turn(writer, textOf(id, { words: 'The pump runs since noon.', attrs: `state="done" continues="#1" ${LATEST}` }), 39, 35)
+  return id
+}
+async function turn(writer: string, reply: string, after: number, end: number): Promise<string> {
+  const endedAt = ago(end)
+  const res = await applyReplyCards({ task: { id: writer, title: 'Pond', threads_on: true } as never, sessionId: `sid-${writer}`, reply, replies: [reply], endedAt, turn: { after: ago(after), upTo: endedAt } as never })
+  return JSON.stringify([...res.refused, ...res.notes])
+}
+beforeAll(async () => {
+  _resetThreadsBackendForTesting(false)
+  _forgetNumberMarks(); _forgetThreadHoldersForTesting(); resetHeldCards()
+  await updateConfig({ experimental: { ...LIVE_THREADS_FLAGS } } as never)
+  await refreshPromptInputs()
+})
+
+const names = Object.keys(BLOCKS), apart = (o: string[]) => new Set(o).size === o.length
+const TWO = [...names.map((a) => [a]), ...names.flatMap((a) => names.map((b) => [a, b])).filter(apart)]
+const THREE = TWO.filter((o) => o.length === 2).flatMap((o) => names.map((c) => [...o, c])).filter(apart)
+/** A kept reply says a card's words: all it says, or whole paragraphs of it. */
+const says = (reply: string, words: string) => `\n\n${reply}\n\n`.includes(`\n\n${words}\n\n`)
+
+describe.each([['the writer\'s own card', true, [...TWO, ...THREE]], ['a card another task holds', false, TWO]] as const)('the blocks of one message, in every order: %s', (_whose, own, orders) => {
+  it.each(orders.map((o) => [o.join(', then '), o] as const))('%s', async (_name, order) => {
+    const writer = `writer-${++n}`, holder = own ? writer : `holder-${n}`, blocks = order.map((x) => BLOCKS[x]!), closes = order.some((x) => x.startsWith('close'))
+    // Two lines that each say how the card ends: one of them at most is taken, and the agent is told of the other.
+    const clash = blocks.filter((b) => b.decides).length > 1
+    const id = await card(holder, writer, closes), message = blocks.map((b) => textOf(id, b)).join('\n\n'), told = await turn(writer, message, 34, 1)
+    const t = (await store.readThreads(holder)).threads.find((x) => x.id === id)! as Kept, newest = closes ? 4 : 3
+    // A decision that names none is for his newest question that waits, with the words before it that name none either: one
+    // message that says it all and asks. An answer that names his newest question takes those words instead.
+    const to = blocks.flatMap((b) => b.to ?? []), waits = [2, 3, ...(closes ? [4] : [])].filter((x) => !to.includes(x)), asks = own && waits.length ? Math.max(...waits) : newest
+    const plain = to.includes(newest) ? '' : blocks.includes(BLOCKS['line with no opening']!) ? BLOCKS['line with no opening']!.words! : ''
+    const ask = [...(plain ? [plain] : []), BLOCKS.decision!.words!].join('\n\n'), decided = blocks.find((b) => b.decides) === BLOCKS.decision
+    const kept = t.messages.flatMap((m) => (m.replies ?? []).map((r) => ({ req: m.req!, kind: r.kind, text: r.text })))
+    const drawn = (chatCards(message)?.pieces ?? []).flatMap((p) => (p.kind === 'card' ? [p.text] : []))
+    for (const b of blocks) {
+      if (!b.words) continue
+      const its = kept.filter((r) => says(r.text, b.words!))
+      if (clash && b.decides && !its.length) { expect(told).toMatch(/went on no card/); continue }
+      const inAsk = b === BLOCKS.decision || (decided && b.words === plain)
+      expect(its.map((r) => [r.req, r.kind === 'ask']), `${b.words} ${told}`).toEqual([[b.to ?? (inAsk ? asks : newest), inAsk]])
+      // The question he reads is the decision's own words, no answer to a Request that another line names.
+      if (b === BLOCKS.decision) expect([its[0]!.text, t.reply, t.state]).toEqual([ask, ask, 'needs'])
+      expect(drawn.filter((d) => says(d, b.words!)), 'the chat draws it once').toHaveLength(1)
+    }
+    if (clash) return
+    expect(told).not.toMatch(/card lines name|opened twice|not applied|went on no card/)
+    expect(!!t.closed, told).toBe(closes)
+    for (const d of drawn) expect(kept.filter((r) => says(r.text, d)), 'a card of the chat is one kept reply, or a part of it').toHaveLength(1)
+  })
+})
+
+describe.each([['the writer\'s own card', true], ['a card another task holds', false]] as const)('a close on his words, when he has not read all of it: %s', (_whose, own) => {
+  const start = async (closes: boolean) => { const writer = `writer-${++n}`, holder = own ? writer : `holder-${n}`; return { writer, holder, id: await card(holder, writer, closes) } }
+  const read = async (c: { holder: string; id: string }) => {
+    const t = (await store.readThreads(c.holder)).threads.find((x) => x.id === c.id)! as Kept & { messages: Array<{ replies?: Array<{ text: string; acted?: unknown }> }> }
+    return { closed: !!t.closed, state: t.state, of: (words: string) => t.messages.flatMap((m) => m.replies ?? []).filter((r) => r.text.includes(words)).map((r) => !!r.acted) }
+  }
+  const SETTLED = 'All of it is settled now.', close = (quote: string, words?: string) => ({ ...(words ? { words } : { open: false as const }), attrs: `state="done" words="${quote}"` })
+
+  it('a close on words he never wrote is refused, and the words above it wait for him unread', async () => {
+    const c = await start(true)
+    expect(await turn(c.writer, textOf(c.id, close('you may shut this card', SETTLED)), 34, 1)).toMatch(/Not closed/)
+    const t = await read(c)
+    expect([t.closed, t.of(SETTLED)]).toEqual([false, [false]])
+  })
+
+  it.each([
+    ['a decision', BLOCKS.decision!],
+    ['an answer to another message of his', BLOCKS['answer #3']!],
+  ])('%s of an earlier turn, said after he asked to close: the card stays open', async (_what, before) => {
+    const c = await start(true)
+    await turn(c.writer, textOf(c.id, before), 34, 20)
+    await turn(c.writer, [textOf(c.id, BLOCKS['answer #2']!), textOf(c.id, close('close it please'))].join('\n\n'), 19, 1)
+    const t = await read(c)
+    expect([t.closed, t.of(before.words!), t.of(BLOCKS['answer #2']!.words!)]).toEqual([false, [false], [false]])
+  })
+})

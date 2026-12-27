@@ -113,7 +113,7 @@ export function withAlso(t: OrgThread, also: readonly CardTag[], own: CardTag | 
  */
 export function ownPlaces(threads: readonly OrgThread[], cards: readonly CardTag[], at: string, told: SaidRefusal[], unread?: Unread): CardTag[] {
   return cards.map((c) => {
-    const t = c.also?.length && !c.merge && replyPartText(c.part) ? threads.find((x) => x.id === c.thread && !isPointerThread(x)) : undefined, line = t && saidOfLine(c);
+    const t = c.also?.length && !c.merge && !closesNow(c) && replyPartText(c.part) ? threads.find((x) => x.id === c.thread && !isPointerThread(x)) : undefined, line = t && saidOfLine(c);
     if (!t || !line || line.kind === 'ask' || isTold(line)) return c;
     const was = asTurnRead(t, namedBy([...c.also!, c]), { at, unread }).t, e = new Edit(was), { place, refused } = validateSaid(e, line, was, () => requestHomes(threads));
     const key = place ? null : e.askedBy(at), req = key ? splitRequestKey(key).req : 0;

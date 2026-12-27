@@ -316,7 +316,7 @@ async function writeCards(x: { joinHis?: (file: ThreadsFile, decided?: boolean) 
   const { applied, opened } = x.out;
   // The threads the lines spoke for, and those their merge or close closed (listed all the same, reply-card-end.ts).
   let spoke: Array<{ id: string; upTo: string }> = [], done = false;
-  const closing = new Set<string>(), unridden = new Set<string>();
+  const closing = new Set<string>(), unridden = new Set<string>(), hisClose = new Set<string>();
   try {
     const store = await import('./threads-store.js');
     // The node spoke for these threads now, whatever each line comes to: Walnut's own judges leave them alone for this reply (lines-spoken.ts).
@@ -370,22 +370,22 @@ async function writeCards(x: { joinHis?: (file: ThreadsFile, decided?: boolean) 
         noteLineAsks(task.id, [c.thread], []);
       }
     }
-    // A thread he asked to close, in his own words on the line: closed as thread_update closes it.
+    // A thread he asked to close, in his own words on the line: closed as thread_update closes it. One he closed himself, not on a line's words of his, is refused and told once (review r3).
     for (const c of cards.filter(closesNow)) {
-      // Closed already; one he closed himself, not on a line's words of his, is refused and told once (review r3).
       const shut = (await store.readThreads(task.id)).threads.find((t) => t.id === c.thread)?.closed;
-      if (shut) { if (shut.by === 'human' && !shut.reacted) refuse(refusal.close(c, new Error(`${c.thread} is closed (he closed it himself): nothing of this line is written`), true)); else { applied.push(c.thread); closing.add(c.thread); } continue; }
+      if (shut) { if (shut.by === 'human' && !shut.reacted) { hisClose.add(c.thread); refuse(refusal.close(c, new Error(`${c.thread} is closed (he closed it himself): nothing of this line is written`), true)); } else { applied.push(c.thread); closing.add(c.thread); } continue; }
       try {
-        await applyCloseCard(task.id, sessionId, c, saidOut);
+        await applyCloseCard(task.id, sessionId, c, end, saidOut);
         applied.push(c.thread);
         closing.add(c.thread);
       } catch (err) { refuse(refusal.close(c, err)); }
     }
-    [cards, all] = [cards, all].map((cs) => cs.map((c) => (c.close && closesNow(c) && !closing.has(c.thread) ? unclosed(c) : c))) as [CardTag[], CardTag[]]; // a close not made: the answer it ends is still filed
+    [cards, all] = [cards, all].map((cs) => cs.map((c) => (c.close && closesNow(c) && !closing.has(c.thread) && !hisClose.has(c.thread) ? unclosed(c) : c))) as [CardTag[], CardTag[]]; // a close not made: the answer it ends is still filed
     let nowFile = await store.readThreads(task.id);
     // Every decision and close of the turn stands: what of his words waited for one joins now, so the words filed next find his message.
     nowFile = beforeOwnReply(x.joinHis ? await x.joinHis(nowFile, true) : nowFile, x.own, x.again); // the Threads read may have filed this turn's whole reply first
-    if (all.some((c) => c.also)) { [cards, all] = [ownPlaces(nowFile.threads, cards, end, [], unread), ownPlaces(nowFile.threads, all, end, saidOut, unread)]; saidLines = saidNow(); }
+    if (all.some((c) => c.also)) [cards, all] = [ownPlaces(nowFile.threads, cards, end, [], unread), ownPlaces(nowFile.threads, all, end, saidOut, unread)];
+    saidLines = saidNow(); // as the lines read now: a close not made says no done
     // seen="yes": his chat message of this turn reads the thread's last answer before it (thread-goes-on.ts), so the line below is read with that answer behind him.
     const goesOn = goesOnAsks(nowFile, cards, x, (t, m) => sawMessage(t, m, x.saw));
     if (goesOn.length) { refuse(...(await readByHisWords(task.id, goesOn, Date.now())).map((r) => refusal.seen(r.thread, r.why))); nowFile = beforeOwnReply(await store.readThreads(task.id), x.own, x.again); }

@@ -173,9 +173,9 @@ describe('the agent\'s word on its reply: its sentences, only while the contract
 
 describe('what left the block is taught by the refusal that fires', () => {
   const read = (lines: string[]) => readCardTags(['Done.', ...lines].join('\n')).errors.join(' | ')
-  it('one line per thread, at most six, at the reply\'s end, a quote as &quot;, a merge alone', () => {
+  it('two lines of one thread, at most six, at the reply\'s end, a quote as &quot;, a merge alone', () => {
     const a = '<walnut-card thread="th-aaaaaaaaaaaa" state="answered"/>'
-    expect(read([a, a])).toMatch(/one line per thread/)
+    expect(read([a, a])).toMatch(/2 card lines name th-aaaaaaaaaaaa: the first was read, the later one was not/)
     expect(read(Array.from({ length: 7 }, (_, i) => `<walnut-card thread="th-aaaaaaaaaa0${i}" state="answered"/>`))).toMatch(/at most 6 card lines/)
     expect(readCardTags(`${a}\nOne.\nTwo.\nThree.\nFour.`).errors.join(' ')).toMatch(/not among the reply's last lines: move it to the end/)
     expect(read(['<walnut-card thread="th-aaaaaaaaaaaa" state="answered" summary="he said "yes" today"/>'])).toMatch(/a quote inside a value is &quot;/)

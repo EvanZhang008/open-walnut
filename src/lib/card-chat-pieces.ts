@@ -13,7 +13,7 @@
  * The chat draws what was written: a part is a card when its own end line reads as a card line read
  * ALONE (readCardTags of that one tag, as the live card reads: CARD_STREAM_READ) and the part has words.
  * The whole reply's read decides nothing here (2026-12-11, a real reply of 6 parts and 2 more lines drew
- * no card at all): its brakes on writes (CARD_MAX lines, one line per thread) are no drawing rules, so a
+ * no card at all): its brakes on writes (CARD_MAX lines, lines that cannot stand together) are no drawing rules, so a
  * reply of nine parts draws nine pieces. The chat then draws ONE card per thread a reply's parts name, by
  * the reply's own merge lines (foldCardPieces; the lead, 2026-12-14: every extra card is one more "seen" mark for him). An opened
  * part may end with
@@ -31,12 +31,13 @@
  * an opened part whose end line the reader refuses alone (an attribute it does not know) stays its
  * thread's card, with no line of its own (2026-12-11, the user, paraphrased: a card turned into plain
  * text all of a sudden). With no opening a refused line names no part, so its words stay words, as
- * they were while written; so does a plain state line the whole reply's read refuses for another line of
- * its thread (one line per thread: card-merge-line.ts plainLineRead). Pure, shared with the web client.
+ * they were while written. A reply that says more on a thread after its line is read block by block, as the turn's
+ * end reads it (card-turn-blocks.ts). Pure, shared with the web client.
  */
 import { withItsQuestion } from './card-question.js';
 import { CARD_TAG_NAME, cardSpans, partRanges, readCardTags, type CardReadOptions, type CardSpan, type CardTag } from './card-tag.js';
-import { takesTurnWords } from './card-turn.js';
+import { closesNow, namesRequest, onlyTells, takesTurnWords } from './card-turn.js';
+import { blockStarts, messageBlocks } from './card-turn-blocks.js';
 import { cardPairs, emptyCarry, openingOf, tagText, withoutEmptyOpenings } from './card-pairs.js';
 import { openingsAlone } from './card-open-inline.js';
 import { plainStateLine } from './card-merge-line.js';
@@ -112,6 +113,11 @@ export function chatCardPieces(raw: string, streaming = false): ChatPiece[] | nu
   // An opening's frame: the key of the part its words make.
   const frameOf = new Map<number, string>();
   const gapAfter = (n: number) => ({ from: spans[n].end + 1, to: spans[n + 1]?.start ?? lines.length });
+  // Lines with no opening whose words above are their part, as stored, though the reply opens cards: one that starts a block of
+  // its own (card-turn-blocks.ts), and those of a first block that opens none.
+  const blocks = blockStarts(lines, spans), starts = new Map(blocks.map((b) => [b.span, b.from] as const));
+  const first = opening.slice(0, blocks[0]?.span ?? 0);
+  if (!first.some((o) => o !== null)) first.forEach((_o, n) => starts.set(n, n ? spans[n - 1]!.end + 1 : 0));
   const pairs = opening.some((o) => o !== null) ? cardPairs(lines, spans, opening, tagOf, emptyCarry(), !streaming) : null;
   if (pairs) {
     // A thread whose words are still open at the end: a card from its opening on (its line may come later).
@@ -163,18 +169,21 @@ export function chatCardPieces(raw: string, streaming = false): ChatPiece[] | nu
       parts.set(`${n}`, { thread, ended: true, ...(tag ? { tag } : {}) });
       owner.fill(`${n}`, from, s.start);
     });
+    for (const [n, from] of starts) {
+      const tag = opening[n] === null && !used.has(n) ? lineOf(n) : undefined;
+      if (!tag || from >= spans[n]!.start) continue;
+      used.add(n);
+      parts.set(`${n}`, { thread: tag.thread, ended: true, tag });
+      owner.fill(`${n}`, from, spans[n]!.start);
+    }
   } else {
     const ranges = partRanges(lines, spans);
-    // A plain state line the whole reply's read refuses for another of its thread (card-merge-line.ts plainLineRead, the
-    // rule the turn's end files by) names no part, as a refused line: its words went on no card and stay words, below the
-    // card of the line read (review dupline r1, N1: folded into that card, they read as filed there).
-    const refused = new Set(readCardTags(lines.join('\n'), REPLY_READ).plainRefused ?? []);
     spans.forEach((_s, n) => {
       const c = lineOf(n);
       const r = ranges[n];
       // No opening: a line with words of its own is its thread's card, a merge line too (the store files
       // those words once, as the answer on the thread it merges into); a line with none draws nothing.
-      if (!c || !r.own || refused.has(n)) return;
+      if (!c || !r.own) return;
       const key = `${n}`;
       parts.set(key, { thread: c.thread, ended: true, tag: c });
       owner.fill(key, r.from, r.to);
@@ -228,19 +237,19 @@ type CardPiece = Extract<ChatPiece, { kind: 'card' }>;
 export const REPLY_READ: Readonly<CardReadOptions> = { reply: true, under: true, said: true, request: true, underApart: true, mergeCloses: true, mergeRides: true };
 
 /**
- * The merges the reply's own lines make, merged thread to target: the merge lines the whole reply's read keeps
- * (readCardTags, whose one-line-per-thread rule is card-merge-line.ts slotsAmong, the rule the turn's end writes by).
+ * The merges the reply's own lines make, merged thread to target: the merge lines the read of each of its blocks keeps
+ * (card-turn-blocks.ts messageBlocks, readCardTags, whose one-line-per-thread rule is card-merge-line.ts slotsAmong, the rule the turn's end writes by).
  * A merge line that read refuses (its slot taken twice, more than CARD_MAX lines) merges nothing here. Pure.
  */
 export function replyMerges(raw: string, streaming = false): ReadonlyMap<string, string> {
   const merges = new Map<string, string>();
   if (!raw.includes(HEAD)) return merges;
   const { lines } = replyLines(raw, streaming);
-  for (const c of readCardTags(lines.join('\n'), REPLY_READ).cards) if (c.merge && !merges.has(c.thread)) merges.set(c.thread, c.merge);
+  for (const block of messageBlocks(lines.join('\n'))) for (const c of readCardTags(block!, REPLY_READ).cards) if (c.merge && !merges.has(c.thread)) merges.set(c.thread, c.merge);
   return merges;
 }
 
-/** A reply as the chat draws it: its pieces, one card per thread, and which piece holds the reply's last words (`tail`). */
+/** A reply as the chat draws it: its pieces, one card per reply it gives a thread, and which piece holds the reply's last words (`tail`). */
 export interface ChatCards { pieces: ChatPiece[]; tail: number }
 
 /**
@@ -252,14 +261,38 @@ export function chatCards(raw: string, streaming = false): ChatCards | null {
 }
 
 /**
- * One card per thread in one reply (the lead, 2026-12-14: in one reply one thread draws ONE card; QA saw a merge into
- * X beside X's answer draw a second card of X). Parts fold by what the reply itself wrote (the owner, 2026-12-14),
+ * Which card each of the reply's parts on one thread is on (a key, the same for parts of one card), as they are one reply where
+ * they are stored (core/org/turn-words.ts byRequest): all of them, a decision with what it came with, where none names a
+ * Request; else each Request's own, the parts that name none, and a decision or a close by itself. One of those two is
+ * stored below what the reply says after it, so nothing below joins it. Pure.
+ */
+function replyKeys(parts: readonly CardPiece[]): Map<CardPiece, string> {
+  const named = parts.some((p) => p.tag && namesRequest(p.tag)), keys = new Map<CardPiece, string>();
+  let last: string | undefined, ended = false;
+  for (const [n, p] of parts.entries()) {
+    const own = `${n}`, { tag } = p, ends = !!tag && (tag.state === 'needs' || closesNow(tag));
+    // A part whose line is still being written, below an answer that names its Request, is most likely one more of those.
+    const key = ended || (named && (ends || !tag)) ? own
+      : !named || !tag ? ''
+        : namesRequest(tag) ? JSON.stringify([[...(tag.continues ?? [])].sort((a, b) => a - b), tag.replaces ?? null])
+          : onlyTells(tag) ? last ?? '' : '';
+    keys.set(p, key);
+    last = key; ended ||= ends && !named;
+  }
+  return keys;
+}
+
+/**
+ * One card for all a reply says to one of a thread's Requests, and one for all its parts where a merge brings words in (the
+ * lead, 2026-12-14: in one reply one thread draws ONE card; QA saw a merge into X beside X's answer draw a second card of
+ * X). Answers that name different Requests, and a decision beside them, are replies of their own on the thread, so each is a card of its
+ * own (2026-12-26: three answers in one card matched none of the three stored, and it said "Not on the card"). Parts fold by what the reply itself wrote (the owner, 2026-12-14),
  * never by where the threads stand now: two parts of the same thread, or a part whose thread the reply's own merge
  * lines (`merges`: replyMerges) take into another one's, as the turn's end joins a merge line's words into the line it
  * keeps for the target (core/org/turn-words.ts cardsWithWords). A later merge or split never folds an old reply
  * again, so each card stays matched to the one box its words were filed in.
  *
- * A later part joins the first card of its thread, and the words written between them go inside the card with it, in
+ * A later part joins the first card of its reply, and the words written between them go inside the card with it, in
  * the order written, so no word reads after the part it came before (a card of another thread between them stays
  * after the folded card). The card is closed once every part of it is. It stands on the thread its parts land on once a
  * part of that thread is among them, with that thread's kept line (review onecard r2 M1: a merge part written first kept
@@ -284,19 +317,23 @@ export function foldCardPieces(pieces: readonly ChatPiece[], merges: ReadonlyMap
   // A merge line's or a moved state line's words join every line kept on the target that takes them (card-turn.ts takesTurnWords, the store's rule).
   const takesNoWords = (k: string) => { const at = kept.get(k); return !!at?.tag && !takesTurnWords({ ...at.tag, part: at.text }); };
   const onWords = (p: CardPiece, k: string) => k !== p.thread && (!!p.tag?.merge || moves(p)) && takesNoWords(k);
+  // Where a merge brings words in, all the thread's parts are one reply.
+  const merged = new Set(cardsGiven.filter((p) => p.tag?.merge || landsOn(p.thread) !== p.thread).map((p) => landsOn(p.thread)));
+  const keys = new Map<ChatPiece, string>([...new Set(cardsGiven.map((p) => p.thread))].filter((t) => !merged.has(landsOn(t))).flatMap((t) => [...replyKeys(cardsGiven.filter((p) => p.thread === t))]));
   const out: ChatPiece[] = [];
   const made = new Set<ChatPiece>();
   let tail: ChatPiece | undefined;
   for (const given of pieces) {
     let p: ChatPiece = given;
     if (p.kind === 'card') {
-      const k = landsOn(p.thread);
-      const i = out.findIndex((o) => o.kind === 'card' && landsOn(o.thread) === k);
+      const k = landsOn(p.thread), key = keys.get(p);
+      const i = out.findIndex((o) => o.kind === 'card' && landsOn(o.thread) === k && keys.get(o) === key);
       if (onWords(p, k)) p = { kind: 'words', text: p.text };
       else if (i >= 0) {
         const first = out[i] as CardPiece;
         const card: CardPiece = made.has(first) ? first : { ...first };
         made.add(card);
+        if (key !== undefined) keys.set(card, key);
         // The words written since that card go inside it, in order; a card of another thread stays where it is.
         const between = out.slice(i + 1).filter((o) => o.kind === 'words');
         out.splice(i, out.length - i, card, ...out.slice(i + 1).filter((o) => o.kind !== 'words'));

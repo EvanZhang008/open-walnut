@@ -65,7 +65,7 @@ import { isOpenerCopy } from './thread-message-fields.js';
 
 interface ReplyEvent { at: string; text: string; kind: ReplyKind; told?: true; from: ThreadReply['from']; ask?: string; options?: string[]; choices?: AskChoice[]; askId?: string; sid?: string; host?: string; msgId?: string; for?: number[]; replaces?: string; corrects?: true; said?: true; write?: string; acted?: ThreadReply['acted']; noAnswer?: true }
 /** `now`: this write put the words there (an older slot only filed now is no door of it). `to`: the message of his they answer, when they are on one. `named`: the line named the requests they answer. */
-export type Filing = ReplyEvent & { now?: true; to?: number; named?: true };
+export type Filing = ReplyEvent & { now?: true; to?: number; named?: true; alone?: true };
 
 /**
  * The kind of words this write put on the thread: the line's word when it gave one (`said`), else
@@ -251,7 +251,8 @@ export function fileReplies(e: Edit, before: OrgThread | undefined, madeHere: bo
   if (came.length) carried = [...(carried ?? []), ...[before!, ...came].flatMap((x) => [descriptionOf(x) ?? '', x.opener?.text ?? ''])];
   if (base && latest) {
     // A decision is a reply like any other (2026-12-26, the user): of the requests its line names, else of the one that waits, else of none of several.
-    const askedAt = (ev: Filing): [string, Filing] => {
+    const askedAt = (given: Filing): [string, Filing] => {
+      const ev: Filing = said?.alone ? { ...given, alone: true } : given;
       if (place && !place.replaces) return [place.key, { ...ev, ...(place.for ? { for: place.for } : {}) }];
       const stands = was && (!said || said.op || said.answeredNone) ? unnamedAnswer(was) : null;
       if (stands?.which.length) none = true;
@@ -925,7 +926,7 @@ function findLast<T>(xs: readonly T[], f: (x: T) => boolean): number { for (let 
  */
 export function fileOne(head: HeadRef, round: string, filing: Filing, at: string, saidOn: boolean, his: () => readonly string[], post?: { text: string; at: string }): void {
   const merged = (r: ThreadReply): ReplySays => mergedSays(saidOn ? r : { kind: r.kind, told: r.told }, ev);
-  const { now, to, named: _named, ...whole } = filing;
+  const { now, to, named: _named, alone, ...whole } = filing;
   // Capped like an answer slot (the chat keeps the whole reply).
   const ev = whole.text.length > THREAD_ANSWER_MAX ? { ...whole, text: whole.text.slice(0, THREAD_ANSWER_MAX) } : whole;
   // Done reads only its own write's reply: one of an earlier write he has not read stays unread, whatever joins it.
@@ -967,7 +968,7 @@ export function fileOne(head: HeadRef, round: string, filing: Filing, at: string
   // The words of the write that put the decision, filed apart from it: one message, which carries the choices. The answer before the "on it".
   const itsWords = (): number => {
     const asks = replies.filter(wasQuestion);
-    const beside = (r: ThreadReply): boolean => !wasQuestion(r) && !isOpenerCopy(r) && !actedOn(r) && ((cameWith(r, { ...ev, filedAt: at }, asks) && fits(r, ev)) || itsText(replies.indexOf(r)));
+    const beside = (r: ThreadReply): boolean => !wasQuestion(r) && !isOpenerCopy(r) && !actedOn(r) && ((!alone && cameWith(r, { ...ev, filedAt: at }, asks) && fits(r, ev)) || itsText(replies.indexOf(r)));
     const news = findLast(replies, (r) => beside(r) && !isTold(r));
     return news >= 0 ? news : findLast(replies, beside);
   };

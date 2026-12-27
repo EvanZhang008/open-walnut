@@ -105,7 +105,7 @@ import { asksQuestion, inReplyTurn, isPlainReaction, mergedState, wordsKey, type
 import { mergedAway, mergeKeptOf, normalizeMergedRecord, threadsAfterMerge, validMerged } from './thread-merged-record.js';
 import { carryAnswer, normalizedAnswerOff, takeAnswerOff } from './thread-answer-off.js';
 import { fileAnswer, letterAnswerMissing, THREAD_ANSWER_MAX, verifiedSource, withSource, type ThreadAnswer, type ThreadTextSource } from './thread-answer-write.js';
-import { normalizeRequestFields, numberedHolds, stillHis, validTno, type RequestThread } from './thread-requests.js';
+import { isTold, normalizeRequestFields, numberedHolds, stillHis, validTno, type RequestThread } from './thread-requests.js';
 import { unnamedAnswer } from './unnamed-answer.js';
 import { HANDED_TO_MAX } from './thread-handed-on.js';
 import { actMarked, deliveryOpen, heldForHisAct, heldOpen, mayFillHeld, personsReply, resultOfHandOff, unreadReplyOf, waitsForAnswer } from './thread-answer-facts.js';
@@ -1411,12 +1411,13 @@ const quotes = (text: string, quote: string): boolean => {
  * is merged in first, so his words about one subject never close another) written after every
  * word the node said in it, except its own reply to that message, and after his every other
  * message in it. Silence still is not knowing: an answer the node gave after those words (to an
- * earlier question of his) keeps the thread open, and no known mark rides on them.
+ * earlier question of his) keeps the thread open, and no known mark rides on them. `turnAt`: the end of the turn that
+ * read his words; an answer of that turn is said with the close it makes, so it keeps nothing open.
  */
-export function closeAskOf(t: OrgThread, words: string | undefined): ThreadMessage | null {
+export function closeAskOf(t: OrgThread, words: string | undefined, turnAt?: string): ThreadMessage | null {
   const quote = wordsKey(words ?? '');
   if (!quote) return null;
-  return t.messages.find((m) => quotes(m.text, quote) && afterAllSaid(t, m)) ?? null;
+  return t.messages.find((m) => quotes(m.text, quote) && afterAllSaid(t, m, turnAt)) ?? null;
 }
 
 /** Whether `text` (a message of his) holds his words `words` as a close or merge quotes them. Pure. */
@@ -1446,10 +1447,10 @@ export function withHisWordsFrom(file: ThreadsFile, id: string, words: string | 
  * closes several threads, "close those three", is filed on one of them only), and where the quote
  * is in its words as keyed (wordsKey). Null when no message of his holds them. Pure.
  */
-export function closeQuoteOf(file: ThreadsFile, t: OrgThread, words: string | undefined): NonNullable<ThreadClosed['quoted']> | null {
+export function closeQuoteOf(file: ThreadsFile, t: OrgThread, words: string | undefined, turnAt?: string): NonNullable<ThreadClosed['quoted']> | null {
   const quote = wordsKey(words ?? '');
   if (!quote) return null;
-  let hit = closeAskOf(t, words);
+  let hit = closeAskOf(t, words, turnAt);
   if (!hit) for (const x of file.threads) for (const m of x.messages) if (quotes(m.text, quote) && (!hit || m.at > hit.at)) hit = m;
   if (!hit) return null;
   // The last place they are: in a card answer his own words come after the ask it quotes.
@@ -1499,10 +1500,16 @@ export function carryHisWords(
   }
 }
 
-/** `m` came after everything said in `t` but the node's own reply to it. */
-function afterAllSaid(t: OrgThread, m: ThreadMessage): boolean {
-  if (t.opener && t.opener.at >= m.at) return false;
-  return t.messages.every((x) => x.id === m.id || (x.at <= m.at && !(x.answer && x.answer.at > m.at)));
+/**
+ * `m` came after everything said in `t` but the node's own reply to it, and what it said at `turnAt`. An answer or a decision
+ * is read from `replies` too: words another task gave on the card stand only there. A decision asked beside `m` itself holds;
+ * words that only tell how the work goes, and a summary filed after the fact, do not.
+ */
+function afterAllSaid(t: OrgThread, m: ThreadMessage, turnAt?: string): boolean {
+  const later = (at: string): boolean => at > m.at && at !== turnAt;
+  const unheard = (x: Pick<ThreadMessage, 'replies'> | undefined, own = false): boolean => !!x?.replies?.some((r) => (r.kind === 'ask' || (!own && !isTold(r) && (!r.noAnswer || !!r.othersWaited))) && later(r.at));
+  if (t.opener && (t.opener.at >= m.at || unheard(t.opener))) return false;
+  return t.messages.every((x) => !unheard(x, x.id === m.id) && (x.id === m.id || (x.at <= m.at && !(x.answer && later(x.answer.at)))));
 }
 
 /**
@@ -1574,7 +1581,8 @@ export function patchRewordsAsk(cur: Pick<OrgThread, 'state' | 'closed' | 'ask' 
 }
 
 /** updateThread's options. `answered`: the write comes with the answer to his words, a card line whose reply part is filed under them at the turn's end (reply-card-decision.ts). `noteMade`: words that do not fit in this summary, to be a message of their own (thread-merge-left.ts leftWrite); no other note is made. */
-export interface UpdateOpts { noteMade?: string; line?: boolean; author?: boolean; readTo?: string; answered?: boolean }
+/** `turnAt`: the end of the turn whose line this is (closeAskOf). */
+export interface UpdateOpts { noteMade?: string; turnAt?: string; line?: boolean; author?: boolean; readTo?: string; answered?: boolean }
 
 /** New choices under new words and no `ask`: the question of the choices before goes with them, or he would answer it by the new buttons. Pure. */
 function withoutOldQuestion(t: OrgThread, patch: ThreadPatch, by: ThreadWriter): ThreadPatch {
@@ -1869,10 +1877,10 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
     // answer he has not read: off his list, he believes nobody answered. His own words asking for the close pass it. A card
     // the agent opened and he never wrote on may go over a letter, a Board choice or a report's question, which ends by its own item.
     const ownUnseen = patch.close === 'dropped' && !!cur.opener && !cur.messages.length && by === cur.opener.by;
-    const refused = by === 'human' || closeAskOf(cur, patch.user_words) || (ownUnseen && !mayVoid(cur)) ? null : finishedCloseRefusal(cur, nodeWhy) ?? (nodeWhy ? null : wordless('closed'));
+    const refused = by === 'human' || closeAskOf(cur, patch.user_words, opts.turnAt) || (ownUnseen && !mayVoid(cur)) ? null : finishedCloseRefusal(cur, nodeWhy) ?? (nodeWhy ? null : wordless('closed'));
     if (refused) throw new ThreadError(refused.code, refused.status, refused.message);
     // The words of his the close quotes, for the Threads benchmark's count of who closed (ThreadClosed.quoted).
-    const quoted = by !== 'human' ? closeQuoteOf(file, cur, patch.user_words) : null;
+    const quoted = by !== 'human' ? closeQuoteOf(file, cur, patch.user_words, opts.turnAt) : null;
     // A close that rests on his word: words of his it quotes, or his Acknowledge of its result (thread-report-ask.ts closedOnHisWord).
     const onHisWord = by !== 'human' && (!!quoted || (!nodeWhy && ackHoldsResult(cur)));
     next.closed = { how: patch.close, at, by, ...(nodeWhy ? { why: nodeWhy } : {}), ...(onHisWord ? { onHisWord: true } : {}), ...(quoted ? { quoted } : {}), ...(by !== 'human' ? { unread: [] } : {}) };

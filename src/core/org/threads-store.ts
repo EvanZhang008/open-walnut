@@ -760,6 +760,8 @@ export interface ThreadDoor {
   answers?: readonly string[];
   /** The note under these words (threads-model.ts UpdateOpts.noteMade). */
   noteMade?: UpdateOpts['noteMade'];
+  /** The end of the turn a closing line is of: that turn's answers are said with the close (threads-model.ts closeAskOf). */
+  turnAt?: UpdateOpts['turnAt'];
   /** The write of his Unsnooze itself: what follows it is its caller's (unsnoozed). */
   unsnoozed?: true;
   /** Only while the thread is still open here, decided under the lock (threads_one_matter_open: an open joined to it). */
@@ -1131,9 +1133,9 @@ export async function patchThread(taskId: string, id: string, patch: ThreadPatch
     if (ack && acking.closes && ackOpen && before && !before.closed && !ack.isKnown(before)) held.reading = ack.ackOutcome(before, ackOpen);
     // His words that close it, filed on another thread, go under it first (carryHisWords): no card of their own stays behind.
     if (door.hisWords && rest.user_words) cur = withHisWordsFrom(cur, id, rest.user_words, door.hisWords);
-    if (carryLang) cur = carryHisWords(cur, id, rest.user_words, by, at, carryLang, (t) => !!closeAskOf(t, rest.user_words));
+    if (carryLang) cur = carryHisWords(cur, id, rest.user_words, by, at, carryLang, (t) => !!closeAskOf(t, rest.user_words, door.turnAt));
     const r = held.reading ? ack!.ackKnown(cur, id, at)
-      : Object.keys(acking.patch).length || !before ? updateThread(cur, id, acking.patch, by, at, source, { ...(door.author ? { author: true } : {}), ...(door.withAnswer ? { answered: true } : {}), ...(door.noteMade ? { noteMade: door.noteMade } : {}), ...(readTo ? { readTo } : {}) }) : { file: cur, thread: before };
+      : Object.keys(acking.patch).length || !before ? updateThread(cur, id, acking.patch, by, at, source, { ...(door.author ? { author: true } : {}), ...(door.withAnswer ? { answered: true } : {}), ...(door.noteMade ? { noteMade: door.noteMade } : {}), ...(door.turnAt ? { turnAt: door.turnAt } : {}), ...(readTo ? { readTo } : {}) }) : { file: cur, thread: before };
     // The card waiting on him as written under the lock, against the one read above: never a model call.
     let next = stillWhole(taskId, r.thread, judged, r.file.threads);
     if (ackMod) next = ackMod.nodePlaced(before, next, placing, at, by !== 'human' && rest.state === 'pending');

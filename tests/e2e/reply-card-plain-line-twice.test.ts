@@ -3,9 +3,8 @@
  * session, cards mode on, 3 of 3 runs): its opening line, a sentence, `state="working"`, the tasks line, then a second
  * `state="working"` line for the same thread with `title` and `apart`. The reader refused both lines (lib/card-merge-line.ts
  * onePerThread), so no card was drawn, the thread his message opened was never placed, and no refusal was logged for it.
- * The org's rule: one line per thread per reply, a conflicting line drops only itself. On a real server with only the CLI
- * faked: the first line places and writes the thread, its words are filed once, and the Stop check sends back one error,
- * naming only the later line. Invented garden data.
+ * A reply that says more on a card after its line is read block by block (lib/card-turn-blocks.ts). On a real server with
+ * only the CLI faked: both lines are read, the words are filed once, and the Stop check lets the reply end. Invented garden data.
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
 import { createMockConstants } from '../helpers/mock-constants.js'
@@ -35,7 +34,7 @@ describe('two plain state lines of one thread in one reply', () => {
   }, 60_000)
   afterAll(stopFlow)
 
-  it('the first line places and writes the thread, its words are filed once, and the Stop check sends back the later line only', async () => {
+  it('both lines are read: the first places the thread with its words, filed once, the later one names it', async () => {
     await say('Are the compost bins turned yet?')
     const rows = await cliTakes()
     const bins = await cardOf(rows[0])
@@ -45,11 +44,7 @@ describe('two plain state lines of one thread in one reply', () => {
       '<walnut-about tasks="task-garden1"/>',
       `<${CARD_TAG_NAME} thread="${bins}" state="working" title="Compost bins" apart="the shed roof is another matter"/>`,
     ].join('\n')
-    // The Stop check sends back one error: the later line, the first read.
-    const stop = await stopHook(reply)
-    expect(stop.decision).toBe('block')
-    expect(stop.reason ?? '').toContain(`2 card lines name ${bins}: one line per thread: the first was read, the later one was not`)
-    expect((stop.reason ?? '').match(/card lines name/g)).toHaveLength(1)
+    expect((await stopHook(reply)).reason ?? '').not.toContain('card lines name')
     await questionAfter(await turnEnds(rows, reply))
     // The thread his message opened is placed and written from the first line.
     await vi.waitFor(async () => {
@@ -60,10 +55,10 @@ describe('two plain state lines of one thread in one reply', () => {
     // Its words, filed once.
     const t = (await thread(bins))!
     expect(t.messages.filter((m) => m.answer?.text.includes(SAID))).toHaveLength(1)
-    // The later line wrote nothing: no title from it, no thread split off by its apart.
-    expect(t.title).not.toBe('Compost bins')
+    // The later line's title is the card's; its apart says why it is a card of its own, and splits nothing off.
+    expect(t.title).toBe('Compost bins')
     expect((await readThreads(flow.taskId)).threads.some((x) => /shed roof/.test(x.title ?? ''))).toBe(false)
-    // The chat draws one card of the thread from the first line, no card tag in any piece.
+    // The chat draws one card of the thread with its words, no card tag in any piece.
     const cards = chatCards(reply)?.pieces.filter((p) => p.kind === 'card') ?? []
     expect(cards).toHaveLength(1)
     expect(cards[0]).toMatchObject({ thread: bins, text: SAID, tag: { thread: bins, state: 'working' } })
@@ -78,9 +73,7 @@ describe('two plain state lines of one thread in one reply', () => {
     const peas = await cardOf(rows[0])
     const answer = 'The peas are netted and the beans are staked.'
     const reply = [`<${CARD_TAG_NAME} thread="${peas}" state="working"/>`, answer, `<${CARD_TAG_NAME} thread="${peas}" state="answered"/>`].join('\n')
-    const stop = await stopHook(reply)
-    expect(stop.reason ?? '').toContain(`2 card lines name ${peas}: one line per thread: the first with words above it was read, the other was not`)
-    expect(stop.reason ?? '').not.toContain('went on no card')
+    expect((await stopHook(reply)).reason ?? '').not.toMatch(/card lines name|went on no card/)
     await questionAfter(await turnEnds(rows, reply))
     await vi.waitFor(async () => { expect((await thread(peas))?.state).toBe('answered') }, { timeout: 10_000, interval: 200 })
     expect((await thread(peas))!.messages.filter((m) => m.answer?.text.includes(answer))).toHaveLength(1)
@@ -106,9 +99,7 @@ describe('two plain state lines of one thread in one reply', () => {
       `<${CARD_TAG_NAME} thread="${gate}" state="working"/>`,
       hung, `<${CARD_TAG_NAME} thread="${gate}" state="answered"/>`,
     ].join('\n')
-    const stop = await stopHook(reply)
-    expect(stop.reason ?? '').toContain(`2 card lines name ${gate}: one line per thread: the first with words above it was read, the other was not`)
-    expect(stop.reason ?? '').not.toContain('went on no card')
+    expect((await stopHook(reply)).reason ?? '').not.toMatch(/card lines name|went on no card/)
     await questionAfter(await turnEnds(rows, reply))
     await vi.waitFor(async () => {
       expect((await thread(gate))?.state).toBe('answered')

@@ -48,7 +48,7 @@ const PER_LINE_UNREAD: Trip = {
   raw: ['The hedge is trimmed.', end(A), 'The pond is clean.', tag(`thread="${B}" state="answered" colour="green"`), 'The gate is oiled.', end(C)].join('\n'), threads: [A, C],
 };
 const NAMED_TWICE: Trip = {
-  why: 'one thread named by two lines', opts: CARD_STREAM_READ, error: /one line per thread/,
+  why: 'one thread named by two lines', opts: CARD_STREAM_READ, error: /only one of them can stand/,
   raw: ['The hedge is trimmed.', end(A), 'The path is swept.', tag(`thread="${A}" state="done" needs="nothing"`), 'The gate is oiled.', end(C)].join('\n'), threads: [A, A, C],
 };
 const many = Array.from({ length: CARD_MAX + 1 }, (_v, n) => `th-${n}${n}aabbccddee`);

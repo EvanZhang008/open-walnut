@@ -41,8 +41,8 @@ import { cardsNow, lineSlot, saysTheDecision, turnLinesNow } from './reply-card-
 import { cardStreamNow } from './card-stream-switch.js';
 import type { ThreadsFile } from './threads-model.js';
 
-/** A card that carries no words of its own: no part, and no summary (an older-rule line keeps its summary as its words). Pure. */
-const wordless = (c: CardTag): boolean => !replyPartText(c.part) && !c.summary?.trim();
+/** A card that carries no words: no part, no summary (an older-rule line keeps its summary as its words), and none of the turn's answers beside it (CardTag `also`). Pure. */
+const wordless = (c: CardTag): boolean => !replyPartText(c.part) && !c.summary?.trim() && !c.also?.length;
 
 /** A message's text with Walnut's lines out, its paragraphs folded as the chat shows them. Pure. */
 const wholeText = (text: string): string => replyPartText(withoutWalnutControl(text).replace(/[ \t]+$/gm, '').replace(/\n{3,}/g, '\n\n'));

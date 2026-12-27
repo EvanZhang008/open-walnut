@@ -97,7 +97,7 @@ describe('the forms a card line takes', () => {
     expect(spread.cards).toEqual([{ thread: SEEDS, merge: FENCE, part: `Posts first.\n\n${WORDS}` }])
     // A plain state line of a thread written twice is two lines: the first is read, the later one refused alone (2026-12-15).
     const plainTwice = readCardTags(`${WORDS}\n\n${cardTagLine(FENCE)}\n${cardTagLine(FENCE)}`, RIDES)
-    expect(plainTwice.errors).toEqual([`2 card lines name ${FENCE}: one line per thread: the first was read, the later one was not`])
+    expect(plainTwice.errors).toEqual([`2 card lines name ${FENCE}: the first was read, the later one was not`])
     expect(plainTwice.cards).toEqual([{ thread: FENCE, state: 'answered', part: WORDS }])
   })
 
@@ -124,7 +124,7 @@ describe('the forms a card line takes', () => {
     // A third line of the thread that takes a slot again (a second state line) is refused with the other state line and
     // the merge (review rawcard r2, m1); another thread's line still reads.
     const third = readCardTags(`${shape}\n${cardTagLine(SEEDS, 'working')}\n${cardTagLine(BEDS)}`, RIDES)
-    expect(third.errors).toEqual([expect.stringMatching(new RegExp(`^3 card lines name ${SEEDS}: one line per thread`))])
+    expect(third.errors).toEqual([expect.stringMatching(new RegExp(`^3 card lines name ${SEEDS} and only one of them can stand`))])
     expect(third.cards.map((c) => [c.thread, c.state ?? `merge ${c.merge}`])).toEqual([[BEDS, 'answered']])
   })
 
@@ -142,7 +142,7 @@ describe('the forms a card line takes', () => {
     for (const order of [[line, `<walnut-card thread="${SEEDS}" merge="${FENCE}"/>`], [`<walnut-card thread="${SEEDS}" merge="${FENCE}"/>`, line]]) {
       for (const opts of [RIDES, { ...RIDES, mergeCloses: true }, { reply: true }]) {
         const read = readCardTags(`${WORDS}\n\n${order.join('\n')}\n${cardTagLine(BEDS)}`, opts)
-        expect(read.errors, JSON.stringify(opts)).toEqual([expect.stringMatching(new RegExp(`^2 card lines name ${SEEDS}: one line per thread`))])
+        expect(read.errors, JSON.stringify(opts)).toEqual([expect.stringMatching(new RegExp(`^2 card lines name ${SEEDS} and only one of them can stand`))])
         expect(read.cards.map((c) => c.thread), JSON.stringify(opts)).toEqual([BEDS])
         expect(read.unread.map((u) => u.thread)).toEqual([SEEDS])
         expect(read.text).not.toContain('<walnut-card')
@@ -160,7 +160,7 @@ describe('the forms a card line takes', () => {
     const BEDS = 'th-00000000000b'
     for (const opts of [RIDES, { ...RIDES, mergeCloses: true }]) {
       const read = readCardTags(`${WORDS}\n\n${lines}\n${cardTagLine(BEDS)}`, opts)
-      expect(read.errors, JSON.stringify(opts)).toEqual([expect.stringMatching(new RegExp(`^${n} card lines name ${SEEDS}: one line per thread`))])
+      expect(read.errors, JSON.stringify(opts)).toEqual([expect.stringMatching(new RegExp(`^${n} card lines name ${SEEDS} and only one of them can stand`))])
       expect(read.cards.map((c) => c.thread), JSON.stringify(opts)).toEqual([BEDS])
     }
     // A merge line saying answered alone, or beside its own plain line with no state of its own: read.
@@ -196,7 +196,7 @@ describe('the forms a card line takes', () => {
     const read = readCardTags(`${WORDS}\n\n${one}`, { ...RIDES, mergeCloses: true })
     expect(read.cards).toEqual([])
     expect(read.errors).toHaveLength(1)
-    expect(read.errors[0]).toMatch(new RegExp(`^2 card lines name ${twice}: one line per thread \\(.*not read either\\); the words above them went on no card`))
+    expect(read.errors[0]).toMatch(new RegExp(`^2 card lines name ${twice} and only one of them can stand \\(.*not read either\\); the words above them went on no card`))
     expect(read.unread.map((u) => [u.thread, u.needs]).sort()).toEqual([[SEEDS, false], [FENCE, true]])
   })
 
@@ -220,7 +220,7 @@ describe('the forms a card line takes', () => {
       const read = readCardTags(`${WORDS}\n\n${tail}`, { ...RIDES, mergeCloses: true })
       expect(read.cards, tail).toEqual([])
       expect(read.errors, tail).toHaveLength(1)
-      expect(read.errors[0], tail).toMatch(new RegExp(`^\\d card lines name ${SEEDS}: one line per thread \\(one merge line into ${FENCE} says state="done", another carries a decision on it: give one; neither, nor the decision, was read\\); the words above them went on no card`))
+      expect(read.errors[0], tail).toMatch(new RegExp(`^\\d card lines name ${SEEDS} and only one of them can stand \\(one merge line into ${FENCE} says state="done", another carries a decision on it: give one; neither, nor the decision, was read\\); the words above them went on no card`))
       expect(read.unread.map((u) => [u.thread, u.needs]).sort(), tail).toEqual([[SEEDS, false], [FENCE, true]])
       expect(read.notes ?? [], 'no note of a latest that nothing reads').toEqual([])
     }
@@ -309,8 +309,8 @@ describe('a wrong line is not read, and says why in one line', () => {
   it('a thread named twice gives no card for it and one reason; the others still read', () => {
     const read = readCardTags(`${WORDS}\n${cardTagLine(FENCE)}\n${cardTagLine(FENCE, 'done')}\n${cardTagLine(SEEDS, 'working')}`)
     expect(read.cards).toEqual([{ thread: SEEDS, state: 'working' }])
-    expect(read.errors).toEqual([`2 card lines name ${FENCE}: one line per thread`])
-    expect(read.unread).toEqual([{ thread: FENCE, needs: false, error: `2 card lines name ${FENCE}: one line per thread` }])
+    expect(read.errors).toEqual([`2 card lines name ${FENCE} and only one of them can stand`])
+    expect(read.unread).toEqual([{ thread: FENCE, needs: false, error: `2 card lines name ${FENCE} and only one of them can stand` }])
   })
 
   // 2026-12-15, QA (3 of 3 runs, a real session, cards on): one reply opened its thread, said a sentence, wrote the working
@@ -323,7 +323,7 @@ describe('a wrong line is not read, and says why in one line', () => {
     for (const opts of [{ ...RIDES, mergeCloses: true, under: true, said: true, underApart: true }, RIDES, { reply: true }]) {
       const read = readCardTags(shape, opts)
       expect(read.cards, JSON.stringify(opts)).toEqual([{ thread: SEEDS, state: 'working', part: said }])
-      expect(read.errors, JSON.stringify(opts)).toEqual([`2 card lines name ${SEEDS}: one line per thread: the first was read, the later one was not`])
+      expect(read.errors, JSON.stringify(opts)).toEqual([`2 card lines name ${SEEDS}: the first was read, the later one was not`])
       expect(read.unread, JSON.stringify(opts)).toEqual([])
       expect(read.opens).toEqual([SEEDS])
       expect(read.text).not.toContain('<walnut-card')

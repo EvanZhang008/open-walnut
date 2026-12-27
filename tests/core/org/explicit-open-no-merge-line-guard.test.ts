@@ -33,6 +33,7 @@ const thread = (id: string, title: string): OrgThread => ({ id, title, state: 'a
 const SITES: Record<string, string> = {
   'src/lib/card-merge-line.ts': 'the reader\'s fix for a malformed merge line; such a line merges nothing anyway',
   'src/lib/card-pairs.ts': 'the reader\'s own pattern',
+  'src/lib/card-turn-blocks.ts': 'the reader\'s own pattern',
 }
 
 const hint = (): ThreadHintState => ({

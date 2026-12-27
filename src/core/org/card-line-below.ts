@@ -27,7 +27,7 @@ import { saysOfHis, writeRequestWords } from './request-words-write.js';
 import type { CardTag } from '../../lib/card-tag.js';
 import { noteLineWrote, type TurnBound } from './reply-card-op.js';
 import { movedAway, threadIdNow, type OrgThread, type ThreadPatch, type ThreadsFile } from './threads-model.js';
-import { closedWhy, closeReply, closesNow, needsPatch, notOpenReason } from './reply-card-decision.js';
+import { closedWhy, closeReply, closesNow, needsPatch, notOpenReason, unclosed } from './reply-card-decision.js';
 import { mergeLineRefused, mergeLineRefusal } from './thread-agent-files-switch.js';
 import { closedByHim, opensForNews } from './thread-closed-by.js';
 import { descriptionOf } from './thread-reply-view.js';
@@ -154,6 +154,18 @@ export async function linesForBelow(task: Pick<Task, 'id'>, sessionId: string, c
       const saidOut: SaidRefusal[] = [];
       // The turn's answers there for other Requests than the line's: before it, or after a line that opens a closed card.
       const also = await writtenByTurn(mark, () => writeAlso(node, [{ ...c, thread: t.id }], mark.at, { said: saidOut }, { newsOnly: true, ...(readTo ? { readTo } : {}) }));
+      let closed = false;
+      if (closesNow(c)) try {
+        const said = saidThere(c, t.id, true);
+        const after = await writtenByTurn(mark, () => store.patchThread(node, t.id, { close: 'acked', user_words: c.words, ...closeReply(c) }, by, source, { turnAt: mark.at, ...(hisWords ? { hisWords } : {}), ...(said ? { said, saidOut } : {}) }));
+        await tellHolder(node, task.id, t, after);
+        closed = true;
+      } catch (err) {
+        if (!c.close) throw err;
+        // A close not made: the answer it ends is still filed, as on the writer's own card.
+        refuse(refusal.close(c, err));
+        c = unclosed(c);
+      }
       if (c.merge) {
         const file = await store.readThreads(node);
         const intoId = threadIdNow(file, c.merge);
@@ -166,11 +178,7 @@ export async function linesForBelow(task: Pick<Task, 'id'>, sessionId: string, c
           await writtenByTurn(mark, () => mergeAcrossNodes({ from: node, threadId: t.id, intoId: c.merge!, by, opts: { ...(c.words ? { userWords: c.words } : {}), ...(hisWords ? { hisWords } : {}) } }));
         }
         carried(c);
-      } else if (closesNow(c)) {
-        const said = saidThere(c, t.id, true);
-        const after = await writtenByTurn(mark, () => store.patchThread(node, t.id, { close: 'acked', user_words: c.words, ...closeReply(c) }, by, source, { ...(hisWords ? { hisWords } : {}), ...(said ? { said, saidOut } : {}) }));
-        await tellHolder(node, task.id, t, after);
-      } else {
+      } else if (!closed) {
         const wrong = c.until ? untilError(c.until, mark.at) : null;
         const patch = belowPatchOn(t, wrong ? { ...c, until: undefined } : c, opts.op);
         if (!patch || !Object.keys(patch).length) { await writtenByTurn(mark, also.opened); await writtenByTurn(mark, also.kept); refuse(...saidOut.map(refusal.said)); continue; }

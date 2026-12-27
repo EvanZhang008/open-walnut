@@ -90,7 +90,7 @@ import { openingOf, cardPairs, carryActive, tagText, withHad, withoutEmptyOpenin
 import { openingStartsAt, openingsAlone } from './card-open-inline.js';
 import { fewWords, LINE_STATES, olderState } from './card-line-words.js';
 import { CONTINUES_MAX, requestPlaces, requestTitled, saidPlaces } from './card-said-places.js';
-import { addTailLines, mergeLine, namedTwice, onePerThread, plainRefused, setParts, type LineRead, type TailLine } from './card-merge-line.js';
+import { addTailLines, mergeLine, namedTwice, onePerThread, setParts, type LineRead, type TailLine } from './card-merge-line.js';
 import type { CardFault, CardRead, CardReadOptions, CardTag, CardUnread } from './card-tag-types.js';
 
 export type { CardFault, CardRead, CardReadOptions, CardTag, CardUnread } from './card-tag-types.js';
@@ -444,7 +444,6 @@ export function readCardTags(text: string | undefined, opts: CardReadOptions = {
   unread.push(...twice.unread);
   // Asked again with the parts set: a plain slot reads its first line with words (card-merge-line.ts plainLineRead).
   const keptNow = onePerThread(read);
-  const refusedPlain = plainRefused(read).flatMap((e) => e.at);
   let cards = read.filter(keptNow).map((e) => e.card);
   // What a line read said that is not written (card-merge-line.ts): told once after the turn.
   let notes = [...new Map(read.filter(keptNow).flatMap((e) => e.notes.map((note) => [note, { thread: e.card.thread, error: note }] as const))).values()];
@@ -470,7 +469,7 @@ export function readCardTags(text: string | undefined, opts: CardReadOptions = {
   const card = owner.map((n) => n >= 0);
   // Every opening as written: a reader of stored lines, their words left out, sees a full pair with nothing in it.
   const opens = [...new Set(written.map((s) => (s.closed ? openingOf(tagText(lines, s)) : null)).flatMap((o) => (o && 'thread' in o ? [o.thread] : [])))];
-  return { text: withoutCards(lines, card), cards, errors, unread, unnamed, tagged: true, ...moved, ...(unclosed.length ? { unclosed } : {}), ...(opens.length ? { opens } : {}), ...(pairs?.faults.length ? { faults: pairs.faults } : {}), ...(notes.length ? { notes } : {}), ...(refusedPlain.length ? { plainRefused: refusedPlain } : {}), ...(opts.carry ? { carry: pairs?.carry ?? withHad(opts.carry, lines, spans) } : {}), ...(pairs ? { outside: pairs.outside } : {}) };
+  return { text: withoutCards(lines, card), cards, errors, unread, unnamed, tagged: true, ...moved, ...(unclosed.length ? { unclosed } : {}), ...(opens.length ? { opens } : {}), ...(pairs?.faults.length ? { faults: pairs.faults } : {}), ...(notes.length ? { notes } : {}), ...(opts.carry ? { carry: pairs?.carry ?? withHad(opts.carry, lines, spans) } : {}), ...(pairs ? { outside: pairs.outside } : {}) };
 }
 
 /** Which of these lines are card lines, every line of a tag that runs over several (cardSpans; for a reader that goes line by line too: the Brief). Pure. */

@@ -1,46 +1,52 @@
 /**
- * A turn's messages cut where one opens the same thread again, so each block of one thread is read as a message of its own
- * is (card-turn.ts readCardTurn): its words, its line, and the Request that line names. One message that answered three of
- * his questions on one card, each block with its own continues="#N", kept its first block alone; the others were on no card
- * (2026-12-26). What the server reads at a turn's end goes through here. Two blocks that name no Request are one answer that
- * goes on, as two messages are (core/org/turn-words.ts).
+ * A turn's messages cut where one says more on a card that had its line already, so each block of one card is read as a
+ * message of its own is (card-turn.ts readCardTurn): its words, its line, and the Request that line names. One message that
+ * answered three of his questions on one card, each block with its own continues="#N", kept its first block alone; the others
+ * were on no card (2026-12-26). A block starts at an opening line, or at a line with none: a line that only closes the card
+ * needs no opening, and an answer above it was lost with it. What the server reads at a turn's end goes through here, and the
+ * chat draws the same blocks (card-chat-pieces.ts). Two blocks that name no Request are one answer that goes on, as two
+ * messages are (core/org/turn-words.ts).
  *
- * Not cut below a block whose line decides more than its words: a decision, a merge, a close on his words. The line kept for
- * a thread is its last one, so a block after such a line would take its place; that block is refused and told, as before
- * (card-pairs.ts).
+ * The blocks of one message are said at once, so a decision or a close on his words is its card's last line wherever it
+ * stands (decidedLast). Not cut: what stands beside a merge line of its card, for the two are read as one (card-merge-line.ts),
+ * and a line inside the words of another card.
  * Pure.
  */
-import { cardSpans, type CardRead, type CardReadOptions } from './card-tag.js';
+import { CARD_TAG_NAME, cardSpans, type CardRead, type CardReadOptions, type CardSpan, type CardTag } from './card-tag.js';
 import { openingOf, tagText, withoutEmptyOpenings } from './card-pairs.js';
 import { openingsAlone } from './card-open-inline.js';
-import { readCardTurn } from './card-turn.js';
+import { closesNow, pieceOf, readCardTurn } from './card-turn.js';
 
 const NAMED = /\sthread="([^"]*)"/u;
-/** A line that does more than say its words: nothing of its thread comes after it in one message. */
-const DECIDES = /\s(?:merge|words|options|ask)="|\sstate="needs"/u;
+const MERGES = /\smerge="/u;
 
-/** One message as its blocks, in order: itself when it opens no thread twice. Pure. */
-export function messageBlocks(text: string | undefined): Array<string | undefined> {
-  if (!text?.includes('open="')) return [text];
-  const lines = openingsAlone(text).text.split('\n');
-  const spans = withoutEmptyOpenings(lines, cardSpans(lines));
-  const cuts: number[] = [];
-  // The threads this block opened, or gave a line.
-  let named = new Set<string>();
-  const decided = new Set<string>();
+/** Where the blocks after the first start, by line, and the span each starts with. `spans`: withoutEmptyOpenings'. Pure. */
+export function blockStarts(lines: readonly string[], spans: readonly CardSpan[]): Array<{ from: number; span: number }> {
+  const starts: Array<{ from: number; span: number }> = [];
+  // Of this block: the cards it opened, and those that had their line. Of the message: the cards with a merge line.
+  let opened = new Set<string>(), lined = new Set<string>();
+  const merged = new Set<string>();
   spans.forEach((s, n) => {
-    if (!s.closed) return;
-    const tag = tagText(lines, s), o = openingOf(tag);
-    const line = o ? undefined : NAMED.exec(tag)?.[1];
+    const tag = s.closed ? tagText(lines, s) : '', o = openingOf(tag);
+    const card = o ? ('thread' in o ? o.thread : undefined) : NAMED.exec(tag)?.[1];
+    if (!card) return;
     // An opening right over its own line opened nothing: the words above both are that line's (card-pairs.ts withoutEmptyOpenings).
-    const thread = o ? ('thread' in o ? o.thread : undefined) : s.line === undefined ? undefined : line;
-    if (thread && named.has(thread) && !decided.has(thread)) {
-      cuts.push(o ? s.start : (spans[n - 1]?.end ?? -1) + 1);
-      named = new Set();
+    const again = o || s.line !== undefined ? opened.has(card) || lined.has(card) : lined.has(card) && [...opened].every((t) => lined.has(t));
+    if (again && !merged.has(card) && !MERGES.test(tag)) {
+      starts.push({ from: o ? s.start : (spans[n - 1]?.end ?? -1) + 1, span: n });
+      opened = new Set(); lined = new Set();
     }
-    for (const t of [thread, line]) if (t) named.add(t);
-    if (line && DECIDES.test(tag)) decided.add(line);
+    if (o) opened.add(card);
+    else { lined.add(card); if (MERGES.test(tag)) merged.add(card); }
   });
+  return starts;
+}
+
+/** One message as its blocks, in order: itself when it says one thing on each card. Pure. */
+export function messageBlocks(text: string | undefined): Array<string | undefined> {
+  if (!text?.includes(`<${CARD_TAG_NAME}`)) return [text];
+  const lines = openingsAlone(text).text.split('\n');
+  const cuts = blockStarts(lines, withoutEmptyOpenings(lines, cardSpans(lines))).map((x) => x.from);
   if (!cuts.length) return [text];
   return [0, ...cuts].map((from, i) => lines.slice(from, cuts[i] ?? lines.length).join('\n'));
 }
@@ -54,14 +60,49 @@ export interface TurnBlocks { reads: CardRead[]; texts: Array<string | undefined
  */
 export function readTurnBlocks(messages: ReadonlyArray<string | undefined>, opts: Omit<CardReadOptions, 'carry' | 'last'> = {}): TurnBlocks {
   const cut = messages.map((m) => (opts.reply ? messageBlocks(m) : [m]));
-  const texts = cut.flat(), of = cut.flatMap((b, i) => b.map(() => i));
-  const reads = readCardTurn(texts, opts);
+  const texts = cut.flat(), out: TurnBlocks = { reads: [], texts: [], of: [] };
+  const read = readCardTurn(texts, opts);
   for (const [i, blocks] of cut.entries()) {
-    if (blocks.length < 2) continue;
-    const mine = reads.filter((_r, k) => of[k] === i), last = mine.at(-1)!;
-    const unclosed = mine.flatMap((r) => r.unclosed ?? []);
-    Object.assign(last, { errors: mine.flatMap((r) => r.errors), unread: mine.flatMap((r) => r.unread), unnamed: mine.flatMap((r) => r.unnamed), tagged: true, ...(unclosed.length ? { unclosed } : {}) });
-    for (const r of mine.slice(0, -1)) { r.errors = []; r.unread = []; r.unnamed = []; delete r.unclosed; }
+    const mine = decidedLast(ownWords(read.splice(0, blocks.length))), last = mine.at(-1)!;
+    if (mine.length > 1) {
+      const unclosed = mine.flatMap((r) => r.unclosed ?? []);
+      Object.assign(last, { errors: mine.flatMap((r) => r.errors), unread: mine.flatMap((r) => r.unread), unnamed: mine.flatMap((r) => r.unnamed), tagged: true, ...(unclosed.length ? { unclosed } : {}) });
+      for (const r of mine.slice(0, -1)) { r.errors = []; r.unread = []; r.unnamed = []; delete r.unclosed; }
+    }
+    out.reads.push(...mine); out.texts.push(...mine.map((_r, k) => (k < blocks.length ? blocks[k] : ''))); out.of.push(...mine.map(() => i));
   }
-  return { reads, texts, of };
+  return out;
+}
+
+/** A line right after another card's shares the words above that one (card-tag.ts partRanges), unless its message says other words of its card below. */
+function ownWords(reads: CardRead[]): CardRead[] {
+  const saysMore = (c: CardTag, i: number) => reads.slice(i + 1).some((x) => x.cards.some((y) => y.thread === c.thread && pieceOf(y)));
+  for (const [i, r] of reads.entries()) {
+    r.cards = r.cards.map((c, n) => (pieceOf(c) && r.cards.slice(0, n).some((x) => x.thread !== c.thread && x.part === c.part) && saysMore(c, i) ? { ...c, part: '' } : c));
+  }
+  return reads;
+}
+
+/** A line that says how its card stands after the message: a decision, or a close on his words. */
+const ends = (c: CardTag): boolean => !c.merge && !c.rides && (c.state === 'needs' || closesNow(c));
+
+/**
+ * One message's blocks with the line that ends a card last of that card: what stands below it was said with it. Such a line
+ * goes into a block of its own at the end, and its words with it. A card ends one way in a message: the first line that says
+ * how is read, and another is told.
+ */
+function decidedLast(reads: CardRead[]): CardRead[] {
+  const first = new Map<string, CardTag>(), errors: string[] = [];
+  const early = reads.flatMap((r, i) => r.cards.flatMap((c) => {
+    if (!ends(c)) return [];
+    if (first.has(c.thread)) return [c];
+    first.set(c.thread, c);
+    return reads.slice(i + 1).some((x) => x.cards.some((y) => y.thread === c.thread && !y.merge)) ? [c] : [];
+  }));
+  if (!early.length) return reads;
+  for (const r of reads) r.cards = r.cards.filter((c) => !early.includes(c));
+  const kept = early.filter((c) => first.get(c.thread) === c);
+  for (const c of early) if (!kept.includes(c)) errors.push(`two lines of one reply say how ${c.thread} ends, a decision or a close on his words each: the first was read, the later one was not${pieceOf(c) ? '; the words above it went on no card: give them again above another line' : ''}`);
+  const { carry } = reads.at(-1)!;
+  return [...reads, { text: '', cards: kept, errors, unread: [], unnamed: [], tagged: true, ...(carry ? { carry, outside: '' } : {}) }];
 }

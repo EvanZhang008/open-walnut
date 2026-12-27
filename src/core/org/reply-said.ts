@@ -54,6 +54,8 @@ export interface SaidLine extends ReplySays {
   readTo?: string;
   /** These words stand on the card already, filed as the turn's end found it, for he wrote there since (thread-requests-also.ts writeAlso): this write files them no more. */
   stored?: true;
+  /** A decision's: the turn's answers beside it (CardTag `also`) are replies of their own, never the words it came with. */
+  alone?: true;
   /** What a merge leaves open (thread-merge-left.ts), Walnut's own write: news for him whatever the switch, never words that only tell. */
   left?: true;
 }
@@ -65,7 +67,7 @@ const SAYS_OF_STATE: Readonly<Record<string, ReplySays>> = { working: TOLD, wait
 export function saidOfLine(c: CardTag): SaidLine | null {
   const says: ReplySays | undefined = c.update ? { kind: 'update' } : c.state ? SAYS_OF_STATE[c.state] : undefined;
   if (!says || c.merge) return null;
-  return { thread: c.thread, ...says, ...(c.state === 'done' ? { done: true as const } : {}), ...(c.continues?.length ? { reqs: [...c.continues] } : {}), ...(c.kept ? { kept: true as const } : {}), ...(c.replaces ? { replaces: { ...c.replaces } } : {}) };
+  return { thread: c.thread, ...says, ...(c.state === 'done' ? { done: true as const } : {}), ...(c.continues?.length ? { reqs: [...c.continues] } : {}), ...(c.kept ? { kept: true as const } : {}), ...(c.state === 'needs' && c.also?.length ? { alone: true as const } : {}), ...(c.replaces ? { replaces: { ...c.replaces } } : {}) };
 }
 
 /** The lines' words, one per thread (the last line naming one wins). Pure. */
