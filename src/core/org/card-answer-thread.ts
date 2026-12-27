@@ -27,7 +27,7 @@
  * through letter-follow-up.ts; only for a task that keeps Threads). Pure but for cardAnswerLetter's reads.
  */
 import { cardAnswerReadings, type CardAnswer } from '../user-status.js';
-import { askIsPartOf, askShape, sameAskReworded, sameAskText } from '../same-ask.js';
+import { askContent, askIsPartOf, askShape, sameAskReworded, sameAskText, sharesHalf } from '../same-ask.js';
 import { answersOnly } from '../ask-decision.js';
 import { openingLabel } from '../pressed-button.js';
 import { decisionsAsked } from './ask-alike.js';
@@ -43,14 +43,23 @@ const flat = (s: string): string => s.replace(/\s+/g, ' ').trim().toLowerCase();
 /** The card as it asks each decision that waits on it (ask-alike.ts), one it keeps under newer words too; as it stands when none does: he may resend an answer. */
 const asking = (t: AskingThread): AskingThread[] => { const of = decisionsAsked({ ...t, messages: t.messages ?? [] } as OrgThread); return of.length ? of : [t]; };
 
-/** What the thread asks him, in each place it keeps it: its ask or summary, its report's ask, the node's first post, its letter's subject (the title). */
-function asksOf(t: AskingThread): string[] {
-  return [...asking(t).map(threadAskText), t.reportAsk?.ask, t.opener?.text, t.letter ? t.title : undefined].filter((a): a is string => !!a?.trim());
-}
+type Content = ReturnType<typeof askContent>;
+/** One reading of his message, with what its ask holds (sharesHalf). */
+type Reading = CardAnswer & { of: Content };
 
-/** The labels he could pick on its card: its needs choices and its letter's options. */
-function labelsOf(t: AskingThread): string[] {
-  return [...asking(t).flatMap((as) => as.options ?? []), ...(t.letter?.options ?? [])].map((o) => o.label).filter((l) => !!l?.trim());
+/** What a thread asks him, as one card answer is held against every open thread of a node: read once a thread (asked). */
+interface Asked {
+  /** In each place it keeps it: its ask or summary, its report's ask, the node's first post, its letter's subject (the title). */
+  asks: Array<{ ask: string; of: Content }>;
+  /** The labels he could pick on its card: its needs choices and its letter's options. */
+  labels: string[];
+}
+function asked(t: AskingThread): Asked {
+  const as = asking(t);
+  return {
+    asks: [...as.map(threadAskText), t.reportAsk?.ask, t.opener?.text, t.letter ? t.title : undefined].filter((a): a is string => !!a?.trim()).map((ask) => ({ ask, of: askContent(ask) })),
+    labels: [...as.flatMap((x) => x.options ?? []), ...(t.letter?.options ?? [])].map((o) => o.label).filter((l) => !!l?.trim()),
+  };
 }
 
 /** The label his words pick: the words alone, or the label first and his own words after it (askAnswerText joins them with ". " or ", "). */
@@ -79,10 +88,12 @@ function wordsWithin(part: string, whole: string): boolean {
  * How the thread asks what the card answer answers: 'ask' the same content words; 'pick' the same
  * ask in other words and his pick among its own options; null neither.
  */
-function fits(t: AskingThread, ask: string, words: string): 'ask' | 'pick' | null {
-  const asks = asksOf(t);
+function fits(t: Asked, { ask, words, of }: Reading): 'ask' | 'pick' | null {
+  // No test below takes two asks for one without this, and it is cheap: most cards of a node ask something else.
+  const asks = t.asks.filter((a) => sharesHalf(a.of, of)).map((a) => a.ask);
+  if (!asks.length) return null;
   if (asks.some((a) => sameAskText(a, ask))) return 'ask';
-  const label = pickedLabel(words, labelsOf(t));
+  const label = pickedLabel(words, t.labels);
   if (!label || answersOnly(label)) return null;
   return asks.some((a) => askIsPartOf(a, ask) || askIsPartOf(ask, a) || wordsWithin(a, ask) || wordsWithin(ask, a) || sameAskReworded(a, ask)) ? 'pick' : null;
 }
@@ -97,10 +108,10 @@ function fits(t: AskingThread, ask: string, words: string): 'ask' | 'pick' | nul
  *    here (its words open with the rest of the ask, not a label), and a longer one that fits has taken
  *    words of his that quote a label (review 2026-11-26: `Ops said "<label>": <label>` lost his words).
  */
-function readingFor(t: AskingThread, readings: readonly CardAnswer[], kind: 'ask' | 'pick'): { card: CardAnswer; own: boolean } | null {
-  const fitting = readings.filter((r) => fits(t, r.ask, r.words) === kind);
+function readingFor(t: Asked, readings: readonly Reading[], kind: 'ask' | 'pick'): { card: CardAnswer; own: boolean } | null {
+  const fitting = readings.filter((r) => fits(t, r) === kind);
   if (!fitting.length) return null;
-  const mine = new Set(asksOf(t).map(flat));
+  const mine = new Set(t.asks.map((a) => flat(a.ask)));
   const own = fitting.find((r) => mine.has(flat(r.ask)));
   return own ? { card: own, own: true } : { card: kind === 'ask' ? fitting[fitting.length - 1] : fitting[0], own: false };
 }
@@ -112,16 +123,16 @@ function readingFor(t: AskingThread, readings: readonly CardAnswer[], kind: 'ask
  * longest quoted ask (one thread's ask can be the piece of another's before its inner `": `). Pure.
  */
 export function cardAnswerFit<T extends AskingThread>(threads: readonly T[], text: string): { thread: T; card: CardAnswer } | null {
-  const readings = cardAnswerReadings(text);
+  const readings = cardAnswerReadings(text).map((r) => ({ ...r, of: askContent(r.ask) }));
   if (!readings.length) return null;
-  const open = threads.filter((t) => !t.closed && !t.movedTo);
+  const open = threads.filter((t) => !t.closed && !t.movedTo).map((thread) => ({ thread, asks: asked(thread) }));
   for (const kind of ['ask', 'pick'] as const) {
-    const hits = open.flatMap((thread) => { const r = readingFor(thread, readings, kind); return r ? [{ thread, ...r }] : []; });
+    const hits = open.flatMap(({ thread, asks }) => { const r = readingFor(asks, readings, kind); return r ? [{ thread, ...r }] : []; });
     if (!hits.length) continue;
     const waiting = hits.filter((h) => asksDecision({ ...h.thread, messages: h.thread.messages ?? [] }) || liveLetter(h.thread));
     const pool = waiting.length ? waiting : hits;
     const one = pool.length === 1 ? pool[0] : onlyOwn(pool);
-    return one ? { thread: one.thread, card: one.card } : null;
+    return one ? { thread: one.thread, card: { ask: one.card.ask, words: one.card.words } } : null;
   }
   return null;
 }

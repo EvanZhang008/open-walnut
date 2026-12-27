@@ -26,7 +26,7 @@ function keptOn(t: Record<string, unknown>): Pick<ReflectionThread, 'kept'> {
   if (!heads.some((h) => Array.isArray(h?.replies))) return {};
   const [opener, ...messages] = heads.map((h) => (h ? { ...h, replies: validReplies(h.replies) } : undefined));
   const d = waitingDecision({ ...t, opener, messages: messages.filter((m) => !!m) });
-  return d?.kept && d.at ? { kept: { reply: d.words ?? '', replyAt: d.at, options: d.options.map((o) => ({ label: o.label, ...(o.recommended ? { recommended: true } : {}) })), ...(d.id ? { askId: d.id } : {}) } } : {};
+  return d?.kept && d.at ? { kept: { reply: d.words ?? '', replyAt: d.at, options: d.options.map((o) => ({ label: o.label, ...(o.recommended ? { recommended: true } : {}) })), ...(d.id ? { askId: d.id } : {}), ...(d.sid ? { replySid: d.sid } : {}) } } : {};
 }
 
 /** A node's Threads (threads-model.ts OrgThread[]) as the candidate stage reads them. */

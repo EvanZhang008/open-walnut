@@ -83,7 +83,9 @@ Two more rules the user set and every part below serves:
   open questions agents are checked against, the reflection, `thread_get` and `thread_list`) reads
   `src/core/org/kept-served.ts`: the card's own question in `needs`, else the newest it keeps, which is
   the one the card draws first; its words, choices, id and time go together. A task that points at one of two
-  decisions of a card follows that one. `thread_get` keeps the stored `state` and `reply` and gives the kept
+  decisions of a card follows that one, and a reply of his is told to it only when it is to that one: it names it, or
+  names none while no other question waits there and stands in no other Request of the card, and never words
+  that question outlived (`card-pointer.ts` `hisRepliesSince`, `tests/core/org/pointed-replies.test.ts`). `thread_get` keeps the stored `state` and `reply` and gives the kept
   question in `ask` and `options`, with `ask_id` and `asked_at` for such a card alone; a question that is over
   is in neither read, but for the one his words with no answer yet came on (`ask_replied` in `thread_get`). `tests/core/org/waiting-decision.test.ts`, `tests/core/org/waiting-decision-readers-guard.test.ts`.
 - **One decision is asked once, wherever it is asked** (2026-12-26): every write ends with one look

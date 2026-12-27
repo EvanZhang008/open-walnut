@@ -116,6 +116,11 @@ async function answers(threadId: string, askId: string, text: string): Promise<v
   await replyOnThread({ viewer: lead, node: lead, threadId, text, askId, by: 'human', at: new Date().toISOString() })
 }
 
+const catchUp = async () => {
+  const m = await import('../../src/core/sessions/card-answered.js') as { runCardAnswers?: () => Promise<string[]> }
+  await m.runCardAnswers?.()
+}
+
 async function pointsAt(s: { id: string }, threadId: string): Promise<void> {
   await settle()
   const t = await getTask(s.id)
@@ -360,10 +365,6 @@ describe('only his answer to the pointed decision tells the subtask', () => {
     expect(r.status, r.text).toBe(200)
     await pointsAt(s, threadId)
     return s
-  }
-  const catchUp = async () => {
-    const m = await import('../../src/core/sessions/card-answered.js') as { runCardAnswers?: () => Promise<string[]> }
-    await m.runCardAnswers?.()
   }
 
   it('his answer to the card\'s next decision is not one to the decision pointed at', async () => {
@@ -763,5 +764,29 @@ describe('the lead answers something else on the card that asks', () => {
     await changeCard(lead, ID, { closed: closedMark() })
     await settle()
     expect((await getTask(lead)).user_status?.threads?.id).not.toBe(ID)
+  })
+
+  it.each([['a press', '2'], ['plain words', '3']] as const)('merged into a card that asks another, %s on that one tells the task nothing; his answer to its own does', async (how, k) => {
+    const [one, two, mine] = [`th-0a5ced0000${k}1`, `th-0a5ced0000${k}2`, `ask-mine0${k}`], s = await subtask(`Mend the hose ${k}`)
+    await putCard(lead, { ...card(lead, one, mine, Q), options: [{ id: '1', label: 'Carry on' }, { id: '2', label: 'Not now' }] } as OrgThread)
+    expect((await pointAt(s, one)).status).toBe(200)
+    await pointsAt(s, one)
+    const c = card(lead, one, mine, Q), held = kept(c).messages![0] as unknown as { replies: object[] }
+    await changeCard(lead, one, { ...kept(c), messages: [{ ...held, id: `tm-0a5ced0000${k}1`, replies: held.replies.map((r) => ({ ...r, id: `rp-0a5ced0000${k}1` })) }] as unknown as OrgThread['messages'] })
+    await putCard(lead, { ...card(lead, two, `ask-othr0${k}`, 'Sort the seed by month or by bed?'), options: [{ id: '1', label: 'By month' }, { id: '2', label: 'By bed' }] } as OrgThread)
+    await mergeThread(lead, one, two, 'human')
+    await settle()
+    if (how === 'a press') await answers(two, `ask-othr0${k}`, 'By month')
+    else await fileThreadMessage(lead, { text: 'By month, I think.', images: [], via: 'follow-up', threadId: two, at: new Date().toISOString(), key: `seed-${k}` })
+    await settle()
+    await catchUp()
+    expect(sentTo(s.sid)).toEqual([])
+    expect((await getTask(s.id)).user_status?.sameAsk).toMatchObject({ id: lead, ask: Q })
+    expect((await getTask(s.id)).user_status?.sameAsk?.answered).toBeUndefined()
+    await answers(two, mine, 'Not now')
+    await settle()
+    await vi.waitFor(() => expect(sentTo(s.sid)).toHaveLength(1), { timeout: 5000 })
+    expect(sentTo(s.sid)[0]!.text).toContain('He wrote there: "Not now"')
+    expect(sentTo(s.sid)[0]!.text).not.toContain('By month')
   })
 })

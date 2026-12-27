@@ -46,6 +46,7 @@ const READS: Record<string, string> = {
   'src/core/human-inbox/replica-state.ts': 'whether a turn is the same answer',
   'src/core/human-inbox/store.ts': 'a refusal to whoever answers twice',
   'src/core/offline-merge/apply-inbox-reply.ts': 'whether a turn is the same answer',
+  'src/core/org/card-pointer.ts': 'whether his words ended the decision a task points at: that task is told by card-answered.ts, the holder had the press',
   'src/core/org/card-answer-thread.ts': 'finds the thread his answer goes to',
   'src/core/org/choice-thread-model.ts': 'the choice\'s thread as he sees it',
   'src/core/org/follow-up-answer.ts': 'a quiet note after his words already reached the session: which option the Board read in them',

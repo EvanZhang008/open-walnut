@@ -19,7 +19,7 @@ import { cardAnswerFit } from '../../../src/core/org/card-answer-thread.js'
 import { threadDecisionsOf } from '../../../src/core/org/card-decision.js'
 import { cardAsk, cardPointed, cardsFor, onceAsked, pointerTo, type DecisionPointer } from '../../../src/core/org/card-pointer.js'
 import { asStored, servedAsking, waitingDecision } from '../../../src/core/org/kept-served.js'
-import { threadCardText } from '../../../src/core/org/reflection/candidates.js'
+import { collectCandidates, threadCardText } from '../../../src/core/org/reflection/candidates.js'
 import { threadsFromRecords } from '../../../src/core/org/reflection/inputs.js'
 import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
 import { cardHead } from '../../../src/core/org/thread-audit-rules.js'
@@ -111,6 +111,17 @@ describe('a card that keeps a decision under a later answer', () => {
     const [th] = threadsFromRecords([card()])
     expect(th).toMatchObject({ state: 'working', reply: LATER })
     expect(threadCardText(th!)).toBe(`Thread card: Pump\n${WORDS}\nButtons: [Carry on] [Not now]`)
+  })
+
+  it('a finding of the reflection about it goes to the session that asked it, never to the one that wrote the later answer', async () => {
+    const node = { ...owner, org_duties: { reflection: { on: true, at: at(-600) } } } as unknown as Task
+    const found = async (t: OrgThread) => (await collectCandidates(node, [node], at(-60), new Set(), {
+      readTranscript: async () => [], readMessages: async () => [], readThreads: async () => threadsFromRecords([t]), replyLanguage: async () => null, nowMs: () => Date.parse(at(120)),
+    } as never)).candidates.filter((c) => c.signal === 'needs_ask').map((c) => ({ sessionId: c.sessionId, hold: c.hold }))
+    const by = { reply_sid: 'sid-later' }
+    expect(await found(card([asked(10, 'A2', 'ask-pump01', WORDS, PICKS, { sid: 'sid-asked' })], by))).toEqual([{ sessionId: 'sid-asked', hold: undefined }])
+    // Nobody knows who asked: it is held, and the later writer is not told of a question it never put.
+    expect(await found(card(undefined, by))).toEqual([{ sessionId: '', hold: 'no_asking_session' }])
   })
 
   it('his answer that quotes either question finds the card', () => {

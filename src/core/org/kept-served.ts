@@ -106,12 +106,12 @@ export function onThreads<B>(body: B, f: (t: object) => object): B {
  * the newest of several, which the card draws first (keptAsked).
  */
 
-/** `t` as the card that asks the question `r` it keeps, in the shape of a card in needs: that one's words, choices, time and id, an id given by likeness of words marked as the card marks its own. Never stored. Pure. */
+/** `t` as the card that asks the question `r` it keeps, in the shape of a card in needs: that one's words, choices, time and id, an id given by likeness of words marked as the card marks its own. Its session is the one that asked, none where the record names none. Never stored. Pure. */
 export function asQuestion(t: OrgThread, r: ThreadReply, choices = choicesAsked(t, { r })): OrgThread {
-  const { askId: own, askIdByWords: mark, ...card } = t;
+  const { askId: own, askIdByWords: mark, reply_sid: _later, reply_host: _host, ...card } = t;
   const as: OrgThread = {
     ...card, state: 'needs', ask: r.ask?.trim() || undefined, reply: r.text.trim() || undefined, replyAt: r.at, needsAt: r.at,
-    options: choices.map((c, i) => ({ ...c, id: c.id ?? String(i + 1) })),
+    options: choices.map((c, i) => ({ ...c, id: c.id ?? String(i + 1) })), ...(r.sid ? { reply_sid: r.sid, ...(r.host ? { reply_host: r.host } : {}) } : {}),
   };
   if (!r.askId) return as;
   return r.askIdAlike ? withAskId(as, r.askId, 'words') : { ...as, askId: r.askId, ...(mark && r.askId === own ? { askIdByWords: mark } : {}) };
@@ -125,6 +125,9 @@ export function askingCard(t: OrgThread): OrgThread | undefined {
   return kept && asQuestion(t, kept.r, choicesAsked(t, kept));
 }
 
+/** When the question that waits on `t` was put before him, or was last where none waits: the time of askingCard alone, for a pass over every card of a node. Pure. */
+export const askedAt = (t: OrgThread): string | undefined => keptAsked(t)?.r.at ?? t.needsAt;
+
 export interface WaitingDecision {
   /** The question in one line: its own line, else its words' first sentence. Null: it was put with neither (its title names it). */
   ask: string | null;
@@ -135,6 +138,8 @@ export interface WaitingDecision {
   id?: string;
   /** When it was put before him. */
   at?: string;
+  /** The session that put it, when known. */
+  sid?: string;
   /** The card's own `reply` says something newer than this question. */
   kept: boolean;
 }
@@ -143,7 +148,7 @@ export interface WaitingDecision {
 export function waitingDecision(t: object): WaitingDecision | undefined {
   const as = askingCard(t as OrgThread), id = as && shownAskId(as);
   return as && {
-    ask: threadAskText(as), ...(as.reply ? { words: as.reply } : {}), options: as.options ?? [], ...(id ? { id } : {}), ...(as.needsAt ? { at: as.needsAt } : {}), kept: as !== t,
+    ask: threadAskText(as), ...(as.reply ? { words: as.reply } : {}), options: as.options ?? [], ...(id ? { id } : {}), ...(as.needsAt ? { at: as.needsAt } : {}), ...(as.reply_sid ? { sid: as.reply_sid } : {}), kept: as !== t,
   };
 }
 

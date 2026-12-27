@@ -216,6 +216,7 @@ export const ASK_ID_READERS: Readonly<Record<string, { how: 'own' | 'carries' | 
   'src/core/org/thread-popup-rules.ts#stampAskIds': { how: 'own', why: 'keeps or mints the card\'s own id' },
   'src/core/org/thread-popup-rules.ts#keepThreadDecisions': { how: 'own', why: 'the same card asking another question gets a new id' },
   'src/core/org/choice-reads.ts#questionMessage': { how: 'own', why: 'the card\'s own message that asked the question it shows, by that question\'s id' },
+  'src/core/org/card-pointer.ts#answersPointed': { how: 'own', why: 'which of the questions of one card his reply there is to: the id his reply names or was filed on, against the ids of that card\'s questions, and two wordings of one question there; whether a question is the pointed one is asked of the id shown (cardDecisionIdOf)' },
   'src/core/org/kept-served.ts#asQuestion': { how: 'own', why: 'the ids of the card\'s own questions, each handed on with its mark: holdsDecisionId judges them' },
   'src/core/org/kept-served.ts#asksNow': { how: 'own', why: 'a question of one card against a later wording of it kept beside it, all of that card' },
   'src/core/org/kept-served.ts#servedAsking': { how: 'own', why: 'the card is served with the id of the question it keeps itself' },

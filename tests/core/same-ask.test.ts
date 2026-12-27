@@ -4,7 +4,7 @@
  * Pure. Non-ASCII strings below are test data (CJK asks), written as \u escapes.
  */
 import { describe, it, expect } from 'vitest'
-import { answeredAbove, askKey, foldSameAsk, withdrawnAtOf, sameAskText, findSameAsk, sameAskMessage, sameAskReasonOf } from '../../src/core/same-ask.js'
+import { answeredAbove, askContent, askIsPartOf, askKey, foldSameAsk, withdrawnAtOf, sameAskReworded, sameAskText, sharesHalf, findSameAsk, sameAskMessage, sameAskReasonOf } from '../../src/core/same-ask.js'
 import { relativeAsksIndex, teamKeysOf, teammatesIndex, treeAround, treeAsksOf } from '../../src/core/same-ask-tree.js'
 import { standsAbove } from '../../src/core/sessions/ask-answer.js'
 import { readStatusReport } from '../../src/core/session-hooks/builtins.js'
@@ -55,6 +55,24 @@ describe('sameAskText', () => {
 
 const needs = (ask: string, extra: Partial<UserStatus> = {}): UserStatus => ({ state: 'needs', source: 'session', ask, now: 'Accounts drafted', at: '2026-11-04T10:00:00.000Z', ...extra })
 const child: RolledAsk = { id: 'child', title: 'Alpha stages', ask: 'Create the three alpha test accounts?' }
+
+describe('sharesHalf', () => {
+  it('holds for every two asks one of the word tests takes for one, so a pass may put the others aside', () => {
+    const asks = [
+      'Should the raised bed be larch or oak?', 'Larch or oak for the raised bed?', 'Should the raised bed be larch or oak, with a lid?', 'Should the raised bed not be larch or oak?',
+      'Move the pots from the shed to the porch?', 'Move the pots from the porch to the shed?', 'Move the 3 clay pots from the shed to the porch today?', 'Move the 4 clay pots from the shed to the porch today?',
+      'Go on?', 'Yes?', 'Never?', 'Not?', '', 'Water the beds', 'Water the seed beds twice this week?', '\u6d47\u82b1\u56ed\u5417', '\u4eca\u5929\u6d47\u82b1\u56ed\u5417',
+    ]
+    let alike = 0
+    for (const a of asks) for (const b of asks) {
+      if (!(sameAskText(a, b) || sameAskReworded(a, b) || askIsPartOf(a, b) || askIsPartOf(b, a))) continue
+      if (a !== b) alike++
+      expect(sharesHalf(askContent(a), askContent(b)), `${a} | ${b}`).toBe(true)
+    }
+    expect(alike).toBeGreaterThan(4)
+    expect(sharesHalf(askContent(asks[0]), askContent(asks[4]))).toBe(false)
+  })
+})
 
 describe('foldSameAsk', () => {
   const report = { at: '2026-11-04T10:00:00.000Z' }
