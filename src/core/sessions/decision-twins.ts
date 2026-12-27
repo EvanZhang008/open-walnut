@@ -194,8 +194,8 @@ async function reportAsksAgain(task: Task, gone: readonly TakenThere[]): Promise
 /**
  * `report`, whose question a card of a task above or below asks him already for certain, left to that card: he is asked
  * once, and the task is told his answer there (same_as, decision-owner.ts). As it was when it says it is another decision,
- * when it asked first (it stands already), when nothing asks it, or when the task may not be told that card's words. `input`: the write, for its
- * same_ask_reason. Never throws.
+ * when it asked first (it stands already), when nothing asks it, when that card only retells this task's own question, or when the task
+ * may not be told that card's words. `input`: the write, for its same_ask_reason. Never throws.
  */
 export async function pointedAtTwin(task: Task, report: StatusReport, all: readonly Task[], input?: { same_ask_reason?: unknown } | null): Promise<StatusReport> {
   try {
@@ -208,7 +208,8 @@ export async function pointedAtTwin(task: Task, report: StatusReport, all: reado
     for (const owner of aboveAndBelow(task.id, all)) {
       if (over(owner) || !holders.has(owner.id)) continue;
       // Only the cards he sees: a task whose Threads are off shows those Walnut opened for its questions alone.
-      const seen = askThreadsServed(owner, (await readThreads(owner.id)).threads), on = wordings.map((w) => decisionOn(seen, w)).find((x) => !!x);
+      // Nor one that lists this task: such a card reads as a pointer to the task's question (thread-task-ask.ts threadAskedIn), and each would leave it to the other.
+      const seen = askThreadsServed(owner, (await readThreads(owner.id)).threads).filter((t) => !t.tasks?.includes(task.id) && t.askOwner?.task !== task.id), on = wordings.map((w) => decisionOn(seen, w)).find((x) => !!x);
       // Only a card that asks him that very question now, never one his words ended (decisionOn answers those by likeness).
       if (!on || (on.as === on.card && on.card.state !== 'needs') || !(await mayBeTold(task, owner.id, on.card.tasks, all))) continue;
       log.task.info('decision twins: the report asks what a card asks him already, left to it', { taskId: task.id, holder: owner.id, threadId: on.card.id });

@@ -546,6 +546,19 @@ describe('a report that asks what a card of the task above asks', () => {
     await reportCard(lime, D)
     expect((await getTask(lime.id)).status_report?.decision_owner).toBeUndefined()
   })
+  it('a card above that lists the task only retells its question: the task asks it, and the two never leave it to each other', async () => {
+    const D: Decision = { ask: 'Which hose waters the far bed?', picks: ['The red hose', 'The long hose'] }
+    const shed = await node('Shed'), hose = await node('Hose', shed.id)
+    const above = await asking(shed, 'The far bed', D)
+    went(await call('PATCH', `/api/v1/tasks/${shed.id}/threads/${above}`, { add_tasks: [hose.id] }, shed.sid))
+    const now = new Date().toISOString()
+    await applyStatusAnswer(hose.id, hose.sid, { state: 'needs', ask: D.ask, ask_kind: 'single', ask_options: D.picks.map((label) => ({ label })), at: now, turn_ended_at: now } as never, Date.now())
+    const own = await reportCard(hose, D)
+    expect((await getTask(hose.id)).status_report?.decision_owner).toBeUndefined()
+    await vi.waitFor(async () => expect((await cardOf(shed, above)) as unknown as { state: string; askedIn?: { task: string } }).toMatchObject({ state: 'pending', askedIn: { task: hose.id } }), SOON)
+    await says(hose, own.id, D.picks[0]!)
+    await vi.waitFor(async () => expect((await question(shed, above, D)).acted?.pick?.label).toBe(D.picks[0]), SOON)
+  })
   it('one that says it is another decision is asked beside it', async () => {
     const D: Decision = { ask: 'Which bulb goes in the porch lamp?', picks: ['The warm one', 'The bright one'] }
     const shed = await node('Shed'), porch = await node('Porch', shed.id)
