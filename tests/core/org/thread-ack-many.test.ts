@@ -89,7 +89,9 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
   // 2026-12-26 review: the store cut a press at so many replies and said nothing of the rest.
   it('a box that holds more replies than one press reads: the rest is named back unread, the card stays, and the next press reads it', async () => {
     const over = 3, id = await manyAnswered(1), t = await read(id), m = t.messages[0]!
-    const full = { ...t, messages: [{ ...m, replies: Array.from({ length: ACK_REPLIES_MAX + over }, (_, i) => ({ id: `rp-${String(i).padStart(12, '0')}`, n: i + 1, name: `A${i + 1}`, kind: 'answer', text: `Row ${i + 1} is dug.`, at: ago(150), filedAt: ago(150), from: i ? 'summary' : 'answer', placed: true })) }] }
+    // The answer kept on his message is the first of those replies: words no reply holds would be filed as one more, unread (thread-unrecorded-write.ts).
+    const said = ago(150)
+    const full = { ...t, messages: [{ ...m, answer: { ...m.answer!, text: 'Row 1 is dug.', at: said }, replies: Array.from({ length: ACK_REPLIES_MAX + over }, (_, i) => ({ id: `rp-${String(i).padStart(12, '0')}`, n: i + 1, name: `A${i + 1}`, kind: 'answer', text: `Row ${i + 1} is dug.`, at: said, filedAt: said, from: i ? 'summary' : 'answer', placed: true })) }] }
     await store.writeThreadsFor(NODE, (cur) => ({ file: { ...cur, threads: [full] as never }, out: null }))
     const all = await unread(id)
     expect(all).toBeGreaterThan(ACK_REPLIES_MAX)
