@@ -128,8 +128,8 @@ describe('follower.peer: a reply', () => {
     const r = await h.host.handleFollowerPeer(JHOME, { ...REPLY, alsoSettle: [two.id], part: 1, opId: 'op-reply-3' })
     expect(r).toMatchObject({ ok: true, result: { alsoSettled: [two.id] } })
     expect(h.journal.records(JHOME).map((x) => [x.kind, (x as { requestId?: string }).requestId])).toEqual([['settle', copy.id], ['delivery', copy.id], ['settle', two.id]])
-    // Its own key per asker's part of the call.
-    expect(h.journal.records(JHOME)[1]).toMatchObject({ opId: 'op-reply-3-p1' })
+    // Its own key per asker's part of the call, named by the asker.
+    expect(h.journal.records(JHOME)[1]).toMatchObject({ opId: `op-reply-3-a${REPLY.toSessionId.replaceAll('-', '').slice(0, 12)}` })
   })
 })
 

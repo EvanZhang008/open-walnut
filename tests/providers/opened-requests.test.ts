@@ -158,13 +158,24 @@ describe('it stands only until the leader\'s list can speak for it', () => {
     expect(await h.answer()).toMatchObject(notHeld)
   })
 
-  it('a clock set since is read anew', async () => {
+  // A link that stalled hands a copy over late: made before the request, it says nothing of it, however late.
+  it.each([1_000, 30_000, 70_000, 200_000])('a copy made before it was opened and %d ms on its way does not end it', async (late) => {
+    const h = setup()
+    h.opens()
+    h.clock.now = T0 - 1_000 + late
+    h.host.configure(jslice(at(-1_000)))
+    expect(await h.answer()).toMatchObject({ ok: true })
+  })
+
+  it('a clock set since is read anew, once a second copy says the same', async () => {
     const h = setup()
     h.clock.now += 600_000
-    h.host.configure(jslice(at(1_000)))
+    h.host.configure(jslice(at(0)))
+    h.clock.now += 20_000
+    h.host.configure(jslice(at(20_000)))
     h.opens()
     h.clock.now += 1_000
-    h.host.configure(jslice(at(2_000)))
+    h.host.configure(jslice(at(21_000)))
     expect(h.host.pendingFor(JHOME, 0)).not.toHaveProperty('opened')
   })
 
@@ -243,12 +254,12 @@ describe('an answer given never reaches its asker twice', () => {
     expect(h.journal.records(JHOME).filter((x) => x.kind === 'op')).toMatchObject([{ args: { in_reply_to: [OPEN], text: 'forty trays' } }])
   })
 
-  it('the rest of a call whose first part went is held under another message id, once', async () => {
+  it('the rest of a call is held once', async () => {
     const h = setup()
     h.opens()
-    await h.answer('qm-host-feedface01')
+    await h.answer('qm-first-1')
     const args = { in_reply_to: [RQ, OPEN] }
-    expect(holdOf(h, args, 'oc-feedface01')).toMatchObject({ ok: true, result: { held: true, messageId: 'qm-host-feedface01-rest' } })
+    expect(holdOf(h, args, 'oc-feedface01')).toMatchObject({ ok: true, result: { held: true, messageId: 'qm-host-feedface01' } })
     expect(holdOf(h, args, 'oc-feedface01')).toMatchObject({ ok: true, result: { held: true, duplicate: true } })
     expect(h.kinds().filter((k) => k === 'op')).toHaveLength(1)
   })

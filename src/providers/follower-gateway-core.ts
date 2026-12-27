@@ -497,7 +497,7 @@ export function createFollowerGateway<S>(deps: FollowerGatewayDeps<S>) {
     if (!held) return false
     const op = typeof e.call.payload.name === 'string' ? e.call.payload.name : undefined
     const at = { relayId, op, ...(why ? { why } : {}), ...cause, ...(about ? { about } : {}) }
-    if (held.ok) deps.log('info', 'gateway: a call nobody leading takes now is held for the Mac', at)
+    if (held.ok) deps.log('info', (held.result as { held?: unknown } | undefined)?.held === true ? 'gateway: a call nobody leading takes now is held for the Mac' : 'gateway: a call nobody leading takes now was answered from what this host did already', at)
     else deps.log('warn', 'gateway: a call nobody leading takes now could not be held for the Mac', { ...at, code: held.error?.code })
     e.respond(held)
     return true

@@ -42,11 +42,13 @@ function slice(over: Partial<HostSlice> = {}): HostSlice {
 }
 
 /** One daemon over its own journal; `live` and `prompts` are the CLI facts only it knows. */
-function daemon(s: HostSlice) {
+function daemon(s: HostSlice, dir = journalTmpDir()) {
   const clock = { now: T0 }
-  const h = journalHost(journalTmpDir(), clock, { drains: [...JOURNAL_V2_DRAINS, 'held-op'] })
+  const h = journalHost(dir, clock, { drains: [...JOURNAL_V2_DRAINS, 'held-op'] })
   const delivered: Array<{ sid: string; text: string; messageId: string }> = []
   const live = new Set([SID_A, SID_B, SID_D])
+  /** Sessions a write into fails for now. */
+  const broken = new Set<string>()
   const prompts = new Map<string, string>()
   const deps: OfflineHostDeps = {
     ...h.deps,
@@ -54,11 +56,11 @@ function daemon(s: HostSlice) {
     pendingPrompt: (sid) => prompts.get(sid) ?? null,
     streamOffset: (sid) => (sid === SID_B ? 4096 : undefined),
     turnActive: (sid) => sid === SID_B,
-    deliver: async (sid, text, messageId) => { delivered.push({ sid, text, messageId }); return { ok: true } },
+    deliver: async (sid, text, messageId) => { if (broken.has(sid)) return { ok: false, reason: 'its input is closed' }; delivered.push({ sid, text, messageId }); return { ok: true } },
   }
   const host = createOfflineHost(deps)
   host.configure(s)
-  return { host, journal: h.journal, delivered, live, prompts, clock }
+  return { host, journal: h.journal, delivered, live, prompts, clock, broken, dir }
 }
 
 type Daemon = ReturnType<typeof daemon>
@@ -206,6 +208,103 @@ describe('a message from this host: the follower writes what the daemon writes (
     expect(r.body).toMatchObject({ repliedTo: 'rq-aaaaaa000001', answered: ['rq-aaaaaa000001', 'rq-aaaaaa000002'] })
     expect(shown(b)).toEqual(shown(a))
     expect(words(b)).toEqual(words(a))
+  })
+
+  // One answer to two askers whose second part did not go, the process restarted, the same call asked again. The
+  // first request is known by its answer alone then: the second must never be answered from the first one's record.
+  describe('the same call asked again after a restart, its second asker\'s part not sent yet', () => {
+    const R1 = 'rq-aaaaaa000001'
+    const R2 = 'rq-aaaaaa000002'
+    const req = (id: string, from: string) => ({ id, fromSessionId: from, toSessionId: SID_B, toTaskId: TASK_B, preview: 'p', status: 'pending' as const, createdAt: '2026-11-20T11:00:00Z', deadlineAt: T0 + 3_600_000 })
+    const body = { in_reply_to: [R1, R2], text: 'both done' }
+    type Send = (d: Daemon, s: HostSlice, ids?: string[]) => Promise<Record<string, any>>
+    /** What the host's server leaves to a leader is offered to the hold when none takes it (follower-gateway-core.ts). */
+    const orHeld = (d: Daemon, args: Record<string, unknown>) => {
+      const r = d.host.holdWrite(JHOME, SID_B, 'tools.call', { name: 'task_send', args, callId: CALL })!
+      return r.ok ? r.result : { error: r.error }
+    }
+    const viaServer: Send = async (d, s, ids) => {
+      const r = (await follower(d, s).post(SID_B, { ...body, ...(ids ? { in_reply_to: ids } : {}) })).body
+      return r.error?.code === 'needs_leader' ? orHeld(d, { ...body, ...(ids ? { in_reply_to: ids } : {}) }) : r
+    }
+    const viaDaemon: Send = async (d, _s, ids) => {
+      const call = { name: 'task_send', args: { ...body, ...(ids ? { in_reply_to: ids } : {}), messageId: 'qm-host-0123456789abcdef' }, callId: CALL }
+      const r = await d.host.handle(JHOME, SID_B, 'tools.call', call)
+      const last = r.ok || r.error.code !== 'hub_unreachable' ? r : d.host.holdWrite(JHOME, SID_B, 'tools.call', call)!
+      return last.ok ? last.result : { error: last.error }
+    }
+    async function restarted(send: Send, listed: ReturnType<typeof req>[]) {
+      const s = slice({ requests: [req(R1, SID_A), req(R2, SID_D)] })
+      const first = daemon(s)
+      first.broken.add(SID_D)
+      expect(await send(first, s)).toMatchObject({ answered: [R1], notAnswered: [R2] })
+      expect(first.delivered.map((x) => x.sid)).toEqual([SID_A])
+      const later = slice({ requests: listed, asOf: T0 + 1, hash: 'later' })
+      return { d: daemon(later, first.dir), later }
+    }
+    // One part whose start broke off (`unsure`): only what it named is left out of the hold.
+    it.each([[undefined, [R2]], [[R2], undefined]])('one part may have gone, naming %j as well: %j is held', async (also, held) => {
+      const first = daemon(slice({ requests: [] }))
+      first.journal.append(JHOME, { kind: 'delivery', reply: true, unsure: true, ...(also ? { also } : {}), fromSessionId: SID_B, toSessionId: SID_A, requestId: R1, messageId: 'qm-host-0123456789abcdef-aaaaaaaa1111' } as never)
+      const later = slice({ requests: [req(R1, SID_A)], asOf: T0 + 1, hash: 'later' })
+      const d = daemon(later, first.dir)
+      const r = await viaDaemon(d, later)
+      expect(d.journal.records(JHOME).filter((x) => x.kind === 'op').map((x) => (x as unknown as { args: { in_reply_to: string[] } }).args.in_reply_to)).toEqual(held ? [held] : [])
+      if (!held) expect(r.error).toMatchObject({ code: 'hub_timeout' })
+    })
+
+    it('two long message ids that differ only at the end name two parts', async () => {
+      const s = slice({ requests: [req(R1, SID_A), req(R2, SID_D)] })
+      for (const make of [async (d: Daemon, messageId: string) => { await d.host.handle(JHOME, SID_B, 'tools.call', { name: 'task_send', args: { ...body, messageId } }) }, async (d: Daemon, messageId: string) => { await follower(d, s).post(SID_B, { ...body, messageId }) }]) {
+        const mids: string[] = []
+        for (const end of ['1', '2']) { const d = daemon(s); await make(d, `qm-${'a'.repeat(60)}${end}`); mids.push(...d.delivered.map((x) => x.messageId)) }
+        expect(new Set(mids).size).toBe(4)
+        expect(mids.every((m) => m.length <= 67)).toBe(true)
+      }
+    })
+
+    for (const [way, send] of [['the host\'s server', viaServer], ['the process manager', viaDaemon]] as const) {
+      for (const [what, listed] of [['only the second is listed', [req(R2, SID_D)]], ['both are listed', [req(R1, SID_A), req(R2, SID_D)]]] as const) {
+        it(`${way}, ${what}: the second asker gets it, once, and the first nothing more`, async () => {
+          const { d, later } = await restarted(send, [...listed])
+          expect((await send(d, later)).answered).toContain(R2)
+          expect(d.delivered.map((x) => [x.sid, x.messageId])).toEqual([[SID_D, 'qm-host-0123456789abcdef-dddddddd4444']])
+          await send(d, later)
+          expect(d.delivered).toHaveLength(1)
+        })
+      }
+      it(`${way}: an asker keeps its message id though an earlier asker's answered id is listed no more`, async () => {
+        const R3 = 'rq-aaaaaa000003'
+        const s = slice({ requests: [req(R1, SID_A), req(R3, SID_A), req(R2, SID_D)] })
+        const ids = [R1, R3, R2]
+        const first = daemon(s)
+        first.broken.add(SID_D)
+        await send(first, s, ids)
+        const later = slice({ requests: [req(R3, SID_A), req(R2, SID_D)], asOf: T0 + 1, hash: 'later' })
+        const d = daemon(later, first.dir)
+        expect((await send(d, later, [R2, R3, R1])).answered).toContain(R2)
+        expect(d.delivered.map((x) => [x.sid, x.messageId])).toEqual([[SID_D, 'qm-host-0123456789abcdef-dddddddd4444']])
+      })
+
+      it(`${way}: an answer held for a stopped asker is not sent as well once it runs, by the same call or another`, async () => {
+        const { d, later } = await restarted(send, [req(R2, SID_D)])
+        d.live.delete(SID_D)
+        expect(await send(d, later)).toMatchObject({ held: true })
+        d.live.add(SID_D)
+        expect(await send(d, later)).toMatchObject({ held: true, duplicate: true })
+        expect(await d.host.handle(JHOME, SID_B, 'tools.call', { name: 'task_send', args: { in_reply_to: R2, text: 'other words' } })).toMatchObject({ ok: false, error: { code: 'already_answered', message: expect.stringContaining('held on this host') } })
+        expect(d.delivered).toEqual([])
+        expect(d.journal.records(JHOME).filter((x) => x.kind === 'op')).toHaveLength(1)
+      })
+
+      it(`${way}, neither is listed: the second is held for the Mac, once`, async () => {
+        const { d, later } = await restarted(send, [])
+        expect(await send(d, later)).toMatchObject({ held: true, queued: true })
+        await send(d, later)
+        expect(d.delivered).toEqual([])
+        expect(d.journal.records(JHOME).filter((x) => x.kind === 'op')).toMatchObject([{ args: { in_reply_to: [R2], text: 'both done' } }])
+      })
+    }
   })
 
   it('a target not running here is held for the Mac, as the daemon holds it', async () => {

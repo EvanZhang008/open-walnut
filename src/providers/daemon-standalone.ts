@@ -5025,7 +5025,7 @@ function sendGatewayRequest(
       const held = unreachable(r) ? offlineHost.holdWrite(home, callerSid, capability, payload) as GatewayResponse | null : null
       if (!own && unreachable(r)) {
         const at = { op: payload.name, callerSid, why: 'not_taken', ...takenNotOf(r as FollowerGatewayResponse) }
-        logMsg('info', held?.ok ? 'gateway: a call nobody leading takes now is held for the Mac' : 'gateway: the cloud companion took nothing of a call this host does not hold', at)
+        logMsg('info', held?.ok ? (held.result as { held?: unknown } | undefined)?.held === true ? 'gateway: a call nobody leading takes now is held for the Mac' : 'gateway: a call nobody leading takes now was answered from what this host did already' : 'gateway: the cloud companion took nothing of a call this host does not hold', at)
       }
       respond(held ?? r)
     }

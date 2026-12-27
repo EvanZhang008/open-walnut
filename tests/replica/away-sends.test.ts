@@ -154,7 +154,7 @@ describe('a message from this host, the follower\'s own rules', () => {
     expect(r.status).toBe(202)
     expect(r.body).toMatchObject({ repliedTo: 'rq-aaaaaa000001', answered: ['rq-aaaaaa000001'], notAnswered: ['rq-aaaaaa000002'] })
     expect(h.calls.map((c) => c.kind)).toEqual(['reply'])
-    expect(h.calls[0]).toMatchObject({ toSessionId: A, requestId: 'rq-aaaaaa000001', messageId: 'qm-host-feedfacefeedface' })
+    expect(h.calls[0]).toMatchObject({ toSessionId: A, requestId: 'rq-aaaaaa000001', messageId: 'qm-host-feedfacefeedface-aaaaaaaa1111' })
   })
 
   it('one answer to two askers, the first not running here: the whole call is held, and nothing of it is sent here too', async () => {
@@ -176,10 +176,10 @@ describe('a message from this host, the follower\'s own rules', () => {
     const r = await h.post({ in_reply_to: ['rq-aaaaaa000001', 'rq-aaaaaa000003', 'rq-aaaaaa000002'], text: 'all done' })
     expect(r.body).toMatchObject({ answered: ['rq-aaaaaa000002'] })
     expect([...r.body.alreadyAnswered].sort()).toEqual(['rq-aaaaaa000001', 'rq-aaaaaa000003'])
-    expect(h.calls).toEqual([expect.objectContaining({ kind: 'reply', requestId: 'rq-aaaaaa000002', messageId: 'qm-host-feedfacefeedface' })])
+    expect(h.calls).toEqual([expect.objectContaining({ kind: 'reply', requestId: 'rq-aaaaaa000002', messageId: 'qm-host-feedfacefeedface-aaaaaaaa1111' })])
     expect(h.calls[0]).not.toHaveProperty('alsoSettle')
     // Asked again, the answer that went leads, so the daemon knows it for the same one.
-    const again = harness({}, { pending: [...pending, { kind: 'settle', seq: 4, requestId: 'rq-aaaaaa000002', status: 'replied' }, { kind: 'delivery', seq: 5, reply: true, requestId: 'rq-aaaaaa000002', messageId: 'qm-host-feedfacefeedface' }] })
+    const again = harness({}, { pending: [...pending, { kind: 'settle', seq: 4, requestId: 'rq-aaaaaa000002', status: 'replied' }, { kind: 'delivery', seq: 5, reply: true, requestId: 'rq-aaaaaa000002', messageId: 'qm-host-feedfacefeedface-aaaaaaaa1111' }] })
     await again.post({ in_reply_to: ['rq-aaaaaa000001', 'rq-aaaaaa000003', 'rq-aaaaaa000002'], text: 'all done' })
     expect(again.calls[0]).toMatchObject({ kind: 'reply', requestId: 'rq-aaaaaa000002' })
   })

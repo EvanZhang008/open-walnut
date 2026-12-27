@@ -68,6 +68,19 @@ describe('follower.peer: an answer to an asker on another host', () => {
     ])
   })
 
+  it('relayed with no word back, the same call is never held (its replay would be a second message); another answer is', async () => {
+    let up = true
+    const h = host({ requests: [COPY], relay: async () => (up ? { ok: false, reason: 'no answer in time', mayHaveRun: true } : { ok: false, reason: 'not reachable' }) })
+    const args = { in_reply_to: COPY.id, text: 'done' }
+    const hold = (messageId: string) => h.host.holdWrite(JHOME, SID_B, 'tools.call', { name: 'task_send', args: { ...args, messageId } }, `op-hold-${messageId}`)
+    expect(await h.host.handleFollowerPeer(JHOME, { ...RELAY, opId: 'op-relay-g1' })).toMatchObject({ ok: false, error: { code: 'hub_timeout' } })
+    up = false
+    expect(await h.host.handleFollowerPeer(JHOME, { ...RELAY, opId: 'op-relay-g2' })).toMatchObject({ ok: false, error: { code: 'needs_leader' } })
+    expect(hold(RELAY.messageId)).toMatchObject({ ok: false, error: { code: 'hub_timeout' } })
+    expect(h.journal.records(JHOME)).toEqual([])
+    expect(hold('qm-host-relay9')).toMatchObject({ ok: true, result: { held: true } })
+  })
+
   it('a retry of the same call is answered from the journal, also while the first still runs: relayed once', async () => {
     let open!: () => void
     const gate = new Promise<void>((r) => { open = r })

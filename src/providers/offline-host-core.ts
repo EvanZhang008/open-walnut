@@ -87,6 +87,7 @@ export const OFFLINE_HOST_STATE: Record<string, { fold: string } | { stays: stri
   routingTold: { stays: 'keyed by session id' },
   routedMids: { stays: 'keyed by message id' },
   brokenOff: { stays: 'keyed by message id' },
+  relayGone: { stays: 'keyed by request id and message id' },
   peerSends: { stays: 'the peer throttle, keyed by the sending session' },
   peerDups: { stays: 'keyed by sender, target and text' },
 }
@@ -273,7 +274,7 @@ export type OfflineRecord =
    * `unsure`: the session was started for the message and its write broke off part way, so it may or
    * may not have it (startForMessage): recorded as sent, so no retry, hold or replay sends it again.
    */
-  | { seq: number; at: number; online?: true; kind: 'delivery'; fromSessionId: string; toSessionId: string; toTaskId?: string; messageId: string; requestId?: string; reply?: boolean; routingTold?: string; person?: true; words?: string; threadId?: string; peerOpen?: string; peerWords?: string; handOff?: RecordHandOff; handOffText?: string; unsure?: true }
+  | { seq: number; at: number; online?: true; kind: 'delivery'; fromSessionId: string; toSessionId: string; toTaskId?: string; messageId: string; requestId?: string; reply?: boolean; also?: string[]; routingTold?: string; person?: true; words?: string; threadId?: string; peerOpen?: string; peerWords?: string; handOff?: RecordHandOff; handOffText?: string; unsure?: true }
   /**
    * `base`: the copy's updated_at for that task when the write was queued (the server's clock).
    * `trigger`: for a trigger created, paused, resumed or deleted here, the trigger as this host
@@ -2144,13 +2145,38 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
    * sendMessageIdOf), so it is answered from this record and never sent, held or replayed again.
    */
   function answerSentHere(home: string, id: string, mid: string): Record<string, unknown> | undefined {
+    const ours = (m: unknown, to: unknown) => m === mid || (typeof to === 'string' && m === partMid(mid, to))
     for (const r of recordsOf(home) as unknown as Array<Record<string, unknown>>) {
       const relayed = r.relayed && typeof r.relayed === 'object' ? r.relayed as Record<string, unknown> : null
       const rowId = r.row && typeof r.row === 'object' ? (r.row as { id?: unknown }).id : undefined
-      if (relayed && relayed.messageId === mid && (r.requestId === id || rowId === id)) return r
-      if (r.kind === 'delivery' && r.reply === true && r.requestId === id && r.messageId === mid) return r
+      if (relayed && ours(relayed.messageId, relayed.toSessionId) && (r.requestId === id || rowId === id)) return r
+      if (r.kind === 'delivery' && r.reply === true && (r.requestId === id || (Array.isArray(r.also) && r.also.includes(id))) && ours(r.messageId, r.toSessionId)) return r
     }
     return undefined
+  }
+
+  /**
+   * The message id of one asker's part of an answer to a list (`mid`: the call's own). Named by the asker,
+   * never by its place in the list: a retry after a restart finds fewer of the ids listed, and a counted
+   * place would be another asker's then, whose record or queue would answer for this one (2026-12-27).
+   * Its twin: replica/away-replies.ts partMid.
+   */
+  function partMid(mid: string, asker: string): string {
+    return `${partBase(mid)}${askerTag(asker)}`
+  }
+  /** What every part of the call `mid` starts with: the id itself, or, too long to carry a tag, its hash. */
+  function partBase(mid: string): string {
+    return `qm-${mid.length <= 50 ? mid.slice(3) : createHash('sha256').update(mid).digest('hex').slice(0, 40)}-`
+  }
+  function askerTag(asker: string): string { return asker.replace(/[^A-Za-z0-9]/g, '').slice(0, 12) }
+
+  /** The answer to request `id` held here for the leader, not taken yet: its replay reaches the asker. */
+  function answerHeldHere(home: string, id: string): Record<string, unknown> | undefined {
+    return (recordsOf(home) as unknown as Array<Record<string, unknown>>).find((r) => {
+      if (r.kind !== 'op' || r.held !== true || !isMessageOp(String(r.op)) || !r.args || typeof r.args !== 'object') return false
+      const to = asOpReads(String(r.op), r.args as Record<string, unknown>).in_reply_to
+      return Array.isArray(to) ? to.includes(id) : to === id
+    })
   }
 
   /**
@@ -2163,6 +2189,13 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
     const sent = answerSentHere(home, id, mid)
     if (sent?.unsure === true || brokenOff.has(mid)) return { refused: startMayHaveRun('answer') }
     if (sent) return { sent }
+    const held = answerHeldHere(home, id)
+    if (held) {
+      const m = String((held.args as { messageId?: unknown }).messageId ?? '')
+      if (m && (m === mid || mid.startsWith(partBase(m)))) return { refused: ok(heldAnswerOf(home, String(held.op), held, true)) }
+      return { refused: fail('already_answered', `An answer to request ${id} is held on this host already and reaches its asker once the Walnut server is back, so this second answer was not sent. `
+        + 'Nothing else is required; if it says something new, send it as a plain message (to) instead.') }
+    }
     if (answerableHere(home, id, journalOf(home).rows[id])) return null
     return { refused: fail('already_answered', `Request ${id} was answered from this host already while the Walnut server is away, so this second answer was not sent. `
       + 'Nothing else is required; if it says something new, send it as a plain message (to) instead.') }
@@ -2187,9 +2220,9 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
   /** The answer to request `id` this host is writing or relaying right now (answerOnce). */
   const answeringNow = (home: string, id: string) => answering.get(`${walnutOf(home)}\n${id}`)
 
-  /** Whether this host gave request `id` an answer already: under message id `mid`, or by another call. */
+  /** Whether this host gave request `id` an answer already, under message id `mid` or by another call, or holds one. */
   function hasAnswer(home: string, id: string, mid: string): boolean {
-    return !!answerSentHere(home, id, mid) || !answerableHere(home, id, journalOf(home).rows[id])
+    return !!answerSentHere(home, id, mid) || !!answerHeldHere(home, id) || !answerableHere(home, id, journalOf(home).rows[id])
   }
 
   /**
@@ -2198,9 +2231,18 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
    * this host answered every one of them, or is answering it now.
    */
   function openOfAnswer(home: string, ids: readonly string[], mid: string): { open: string[] } | { said: GatewayResult } {
-    const open = brokenOff.has(mid) ? [] : ids.filter((id) => !answeringNow(home, id) && !hasAnswer(home, id, mid))
+    // One that may have reached its asker with no record of it (the start broke off and its record was
+    // taken; relayed with no word back) is never held: it would reach the asker again.
+    const mayHave = (id: string) => {
+      const { own, copy } = findRequest(home, id)
+      const row = own ?? copy
+      return [mid, ...(row ? [partMid(mid, row.fromSessionId)] : [])].some((m) => brokenOff.has(m) || relayGone.has(`${id}\n${m}`))
+    }
+    const open = ids.filter((id) => !answeringNow(home, id) && !hasAnswer(home, id, mid) && !mayHave(id))
     if (open.length) return { open }
-    const said = answeredHere(home, ids.find((id) => answerSentHere(home, id, mid)) ?? ids[0]!, mid)
+    if (ids.every(mayHave)) return { said: startMayHaveRun('answer') }
+    // What is held says so before what was sent: that part has not gone.
+    const said = answeredHere(home, ids.find((id) => answerHeldHere(home, id)) ?? ids.find((id) => answerSentHere(home, id, mid)) ?? ids[0]!, mid)
     if (said && (said.ok || said.error.code !== 'already_answered' || ids.length === 1)) return { said }
     return { said: said ? fail('already_answered', repliesAnsweredElsewhereWords(ids)) : fail('already_answering', answeringWords(ids.join(', '))) }
   }
@@ -2318,7 +2360,7 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
    * settled here (this host's own row, or the copy's) with the reply's score, and the delivery
    * journaled. Nothing written: nothing settled.
    */
-  async function deliverReply(home: string, p: { fromSessionId: string; toSessionId: string; requestId: string; text: string; messageId: string; replierTaskId?: string; score?: unknown; online: boolean; opId?: string; start?: boolean }): Promise<DeliverResult> {
+  async function deliverReply(home: string, p: { fromSessionId: string; toSessionId: string; requestId: string; text: string; messageId: string; replierTaskId?: string; score?: unknown; online: boolean; opId?: string; start?: boolean; also?: readonly string[] }): Promise<DeliverResult> {
     const own = journalOf(home).rows[p.requestId]
     const delivered = await writeOrStart(home, { sid: p.toSessionId, text: p.text, messageId: p.messageId, online: p.online, start: p.start === true })
     // `unsure`: it may be in the asker's session, so it is never sent again; the request stays open (as
@@ -2326,7 +2368,7 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
     const unsure = !delivered.ok && delivered.mayHaveRun === true
     if (!delivered.ok && !unsure) return delivered
     if (!unsure) settleHere(home, p.requestId, own, p.replierTaskId, p.score, p.online)
-    append(home, { kind: 'delivery', fromSessionId: p.fromSessionId, toSessionId: p.toSessionId, messageId: p.messageId, requestId: p.requestId, reply: true, ...(unsure ? { unsure: true as const } : {}) }, p.online, p.opId ? { opId: p.opId } : {})
+    append(home, { kind: 'delivery', fromSessionId: p.fromSessionId, toSessionId: p.toSessionId, messageId: p.messageId, requestId: p.requestId, reply: true, ...(unsure ? { unsure: true as const, ...(p.also?.length ? { also: [...p.also] } : {}) } : {}) }, p.online, p.opId ? { opId: p.opId } : {})
     return delivered
   }
 
@@ -2356,6 +2398,12 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
    * restart after the drain forgets them.
    */
   const brokenOff = new Set<string>()
+  /** Answers relayed to another host with no word back, by <request id>\n<message id>, the last 200: sent again it is one message there, held it would be another. */
+  const relayGone = new Set<string>()
+  function noteRelayGone(ids: readonly string[], mid: string): void {
+    for (const id of ids) relayGone.add(`${id}\n${mid}`)
+    while (relayGone.size > 200) relayGone.delete(relayGone.values().next().value as string)
+  }
   async function whileResuming<T>(home: string, sid: string, run: () => Promise<T>): Promise<T> {
     const key = `${walnutOf(home)}\n${sid}`
     if (resuming.has(key)) return run()
@@ -2502,8 +2550,8 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
   async function opReplies(home: string, callerSid: string, args: Record<string, unknown>, text: string, ids: readonly string[]): Promise<GatewayResult> {
     const me = callerIdentity(home, callerSid)
     const byAsker = new Map<string, string[]>()
-    // One message id per asker's delivery: a queue that dedups by message id must not take the
-    // second asker's answer for a retry of the first's.
+    // One message id per asker's delivery (partMid): a queue that dedups by message id must not take
+    // the second asker's answer for a retry of the first's.
     const mid = messageId(args.messageId)
     // Refused because another call answered it, or is answering it now: settled elsewhere, never told to be resent.
     const alreadyAnswered: string[] = []
@@ -2526,9 +2574,8 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
     // session already, so it is neither settled nor told to be sent again (relayMayHaveRunWords).
     const mayHaveGone: string[] = []
     if (!byAsker.size) { const all = openOfAnswer(home, ids, mid); if ('said' in all) return all.said }
-    let n = 0
-    for (const asked of byAsker.values()) {
-      const part = n++ ? `qm-${mid.slice(3, 63)}-${n}` : mid
+    for (const [asker, asked] of byAsker) {
+      const part = partMid(mid, asker)
       // Those of this asker another call answered are left out of this answer. All answered, or this
       // very answer went already or is on its way (a retry): the first one's record speaks for the group (opReply).
       const sentLead = asked.find((id) => answerSentHere(home, id, part) || answeringNow(home, id)?.mid === part)
@@ -2537,7 +2584,7 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
       alreadyAnswered.push(...asked.filter((id) => !group.includes(id)))
       const [lead, ...rest] = group
       const named = rest.length ? `${text}\n\n(This one answer also settles ${rest.join(', ')}: nothing more comes for ${rest.length === 1 ? 'it' : 'them'}.)` : text
-      const sent = await opReply(home, callerSid, { ...args, in_reply_to: lead, messageId: part }, named)
+      const sent = await opReply(home, callerSid, { ...args, in_reply_to: lead, messageId: part }, named, rest)
       if (!sent.ok && sent.error.code === 'hub_timeout') {
         firstGone ??= sent
         mayHaveGone.push(...group)
@@ -2590,7 +2637,7 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
       + `Do NOT send it again for ${ids.length === 1 ? 'it' : 'them'}; if the asker says it has nothing, answer once more then.`
   }
 
-  async function opReply(home: string, callerSid: string, args: Record<string, unknown>, text: string): Promise<GatewayResult> {
+  async function opReply(home: string, callerSid: string, args: Record<string, unknown>, text: string, also: readonly string[] = []): Promise<GatewayResult> {
     const id = String(args.in_reply_to)
     const { own, copy } = findRequest(home, id)
     const row = own ?? copy
@@ -2607,7 +2654,7 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
     if (before) return before
     // Its asker is being started right now: once that ended, everything above is asked again (it may have an answer by then).
     const busy = startUnderWay(home, row.fromSessionId)
-    if (busy) { await busy; return opReply(home, callerSid, args, text) }
+    if (busy) { await busy; return opReply(home, callerSid, args, text, also) }
     const admitted = admitCompleteTarget(home, sessionOf(home, row.fromSessionId)?.taskId, args, text, 'reply')
     if ('error' in admitted) return admitted.error
     // The asker runs elsewhere: only a leader can carry the answer there.
@@ -2626,14 +2673,14 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
       if (remoteHost) {
         const relayed = await deps.relay!(home, { toHost: remoteHost, toSid: row.fromSessionId, text: wrapped, messageId: mid, requestId: id, reply: true, fromSessionId: callerSid })
         // Sent and never answered: it may be in the asker's session already, so it is neither held nor settled.
-        if (!relayed.ok && relayed.mayHaveRun) return fail('hub_timeout', relayMayHaveRunWords(remoteHost))
+        if (!relayed.ok && relayed.mayHaveRun) { noteRelayGone([id, ...also], mid); return fail('hub_timeout', relayMayHaveRunWords(remoteHost)) }
         if (!relayed.ok) return needsServer(`The asking session runs on ${remoteHost} and the answer could not be routed there (${relayed.reason}); answering it`)
         // The host that writes the text into the asker's session journals the delivery: not this one.
         // Its settle says where it went and under which message id, so a retry finds it (answerSentHere).
         settleHere(home, id, own, me.taskId, args.score, false, { relayed: { toSessionId: row.fromSessionId, messageId: mid, host: remoteHost } })
         return ok({})
       }
-      const answer = { fromSessionId: callerSid, toSessionId: row.fromSessionId, requestId: id, text: wrapped, messageId: mid, replierTaskId: me.taskId, score: args.score, online: false }
+      const answer = { fromSessionId: callerSid, toSessionId: row.fromSessionId, requestId: id, text: wrapped, messageId: mid, replierTaskId: me.taskId, score: args.score, online: false, also }
       if (start) {
         return startForMessage(home, callerSid, { sid: row.fromSessionId }, async () => {
           const d = await deliverReply(home, { ...answer, start: true })
@@ -2644,7 +2691,7 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
       return delivered.ok ? ok({}) : fail('internal', `delivery to the asking session failed: ${delivered.reason}`)
     })
     // A retry of this same call came while the first ran: asked again, it answers from the first's record.
-    if (sent === 'again') return opReply(home, callerSid, args, text)
+    if (sent === 'again') return opReply(home, callerSid, args, text, also)
     if (isNotStarted(sent)) return notRunning()
     if (!sent.ok) return sent
     deps.log('info', 'offline host: reply delivered', { home, requestId: id, from: callerSid, to: row.fromSessionId, viaLeader: !!remoteHost, started: start })
@@ -3093,8 +3140,8 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
       const base = typeof req.opId === 'string' && OP_ID_RE.test(req.opId) ? req.opId : ''
       if (!base) return fail('bad_request', 'follower.peer needs the op id of the call')
       // One call answering several askers writes one message per asker: each its own key.
-      const part = typeof req.part === 'number' && Number.isInteger(req.part) && req.part > 0 && req.part < 100 ? req.part : 0
-      const opId = part ? `${base.slice(0, 72)}-p${part}` : base
+      // Named by the asker, as its message id is (partMid), so the call's own id is left for what is held of it.
+      const opId = typeof req.part === 'number' && typeof req.toSessionId === 'string' ? `${base.slice(0, 64)}-a${askerTag(req.toSessionId)}` : base
       const key = `${walnutOf(home)}\n${opId}`
       // A retry while the first still writes (its answer late) waits for that one: written once.
       const running = peerInFlight.get(key)
@@ -3216,17 +3263,17 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
     if (denied) return denied
     const relay = deps.relay
     const replierTaskId = str(req.replierTaskId) || undefined
+    // The asker's other requests this one answer settles (in_reply_to as a list): it reads it once.
+    const also = Array.isArray(req.alsoSettle) ? req.alsoSettle.filter((x): x is string => typeof x === 'string' && /^rq-[a-f0-9]{6,}$/.test(x)) : []
     const sent = await answerOnce(home, requestId, p.mid, async () => {
       const relayed = await relay(home, { toHost: remoteHost, toSid: p.to, text: p.text, messageId: p.mid, requestId, reply: true, fromSessionId: p.from })
-      if (!relayed.ok && relayed.mayHaveRun) return fail('hub_timeout', relayMayHaveRunWords(remoteHost))
+      if (!relayed.ok && relayed.mayHaveRun) { noteRelayGone([requestId, ...also], p.mid); return fail('hub_timeout', relayMayHaveRunWords(remoteHost)) }
       if (!relayed.ok) return notRelayed(`the answer could not be routed to ${remoteHost} (${relayed.reason})`)
       settleHere(home, requestId, own, replierTaskId, req.score, false, { opId, relayed: { toSessionId: p.to, messageId: p.mid, host: remoteHost } })
       return ok({})
     })
     if (sent === 'again') return followerRelayReply(home, req, opId, p)
     if (!sent.ok) return sent
-    // The asker's other requests this one answer settles (in_reply_to as a list): it reads it once.
-    const also = Array.isArray(req.alsoSettle) ? req.alsoSettle.filter((x): x is string => typeof x === 'string' && /^rq-[a-f0-9]{6,}$/.test(x)) : []
     for (const id of also) settleHere(home, id, journalOf(home).rows[id], replierTaskId, req.score)
     deps.log('info', 'offline host: a follower\'s reply relayed to its asker\'s host', { home, requestId, from: p.from, to: p.to, toHost: remoteHost, messageId: p.mid, opId })
     return ok({ delivered: true, viaLeader: true, host: remoteHost, targetSessionId: p.to, messageId: p.mid, repliedTo: requestId, ...(also.length ? { alsoSettled: also } : {}) })
@@ -3280,13 +3327,13 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
       }
       const denied = start ? null : (online ? null : admitWrite(from)) ?? roomFor(home)
       if (denied) return denied
-      const answer = { fromSessionId: from, toSessionId: to, requestId, text, messageId: mid, replierTaskId: str(req.replierTaskId) || undefined, score: req.score, online, opId, start }
+      // The asker's other requests this one answer settles (in_reply_to as a list): it reads it once.
+      const also = Array.isArray(req.alsoSettle) ? req.alsoSettle.filter((x): x is string => typeof x === 'string' && /^rq-[a-f0-9]{6,}$/.test(x)) : []
+      const answer = { fromSessionId: from, toSessionId: to, requestId, text, messageId: mid, replierTaskId: str(req.replierTaskId) || undefined, score: req.score, online, opId, start, also }
       const write = async (): Promise<GatewayResult> => { const delivered = await deliverReply(home, answer); return delivered.ok ? ok({}) : notWritten(delivered, 'answer', 'delivery to the asking session failed') }
       const sent = online ? await write() : await answerOnce(home, requestId, mid, write)
       if (sent === 'again') return followerWrite(home, req, opId, p)
       if (!sent.ok) return sent
-      // The asker's other requests this one answer settles (in_reply_to as a list): it reads it once.
-      const also = Array.isArray(req.alsoSettle) ? req.alsoSettle.filter((x): x is string => typeof x === 'string' && /^rq-[a-f0-9]{6,}$/.test(x)) : []
       for (const id of also) settleHere(home, id, journalOf(home).rows[id], str(req.replierTaskId) || undefined, req.score, online)
       deps.log('info', 'offline host: a follower\'s reply delivered', { home, requestId, from, to, messageId: mid, online })
       const asker = sessionOf(home, to)
@@ -3998,8 +4045,6 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
         if (given.length) {
           for (const k of Object.keys(args)) if (readAs(name, k) === 'in_reply_to') delete args[k]
           args.in_reply_to = left.open
-          // The answer that went carries this message id: its asker's queue must not take this one for it.
-          if (given.some((id) => answerSentHere(home, id, mid))) args.messageId = `qm-${mid.slice(3, 60)}-rest`
           note = ` It is held for ${left.open.join(', ')} only: ${repliesAnsweredElsewhereWords(given)}`
         }
       }

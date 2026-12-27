@@ -76,7 +76,9 @@ export interface OpenedRequest {
 
 /** As noted: `openedAt` is read from what is known of the leader's clock when it is asked. */
 type Noted = Omit<OpenedRequest, 'openedAt'>
-/** A reading of the leader's clock this much under the best one says a clock was set, not that it came late. */
+/** Two readings of the leader's clock this close, both CLOCK_SET_MS under the best one and taken this far apart, say a clock was set. */
+const CLOCK_AGREE_MS = 5_000
+const CLOCK_APART_MS = 10_000
 const CLOCK_SET_MS = 60_000
 /** Ids no answer of an opening call brings back, kept per Walnut at most, the newest. */
 const GONE_MAX = 400
@@ -126,18 +128,27 @@ export function createOpenedRequests(deps: { now(): number }) {
   const byHome = new Map<string, Map<string, Noted>>()
   /** The leader's clock minus this host's, per Walnut (heardAt). */
   const offsets = new Map<string, number>()
+  /** The last reading far under the best one, until another agrees with it. */
+  const low = new Map<string, { heard: number; at: number }>()
   /** Requests answered through the leader (forget): their opening call's answer may still be on its way. */
   const gone = new Map<string, Set<string>>()
 
   /**
    * The leader said something it stamped `at` (a list, a probe of one, an ack), just now. The way here
-   * makes each reading short, never long, so the largest is the best one, unless a clock was set since.
+   * makes each reading short, never long, so the largest is the best one, unless a clock was set since: one
+   * far under it may only have come late (a link that stalled), so it counts once a later one agrees (two that waited in one queue arrive together).
    */
   function heardAt(home: string, at: unknown): void {
     if (typeof at !== 'number' || !Number.isFinite(at)) return
     const heard = Math.round(at - deps.now())
     const best = offsets.get(home)
-    if (best === undefined || heard > best || best - heard > CLOCK_SET_MS) offsets.set(home, heard)
+    const far = best !== undefined && best - heard > CLOCK_SET_MS
+    const before = low.get(home)
+    const agrees = far && before !== undefined && Math.abs(before.heard - heard) <= CLOCK_AGREE_MS
+    const set = agrees && deps.now() - before.at >= CLOCK_APART_MS
+    if (!far || set) low.delete(home)
+    else if (!agrees) low.set(home, { heard, at: deps.now() })
+    if (best === undefined || heard > best || set) offsets.set(home, heard)
   }
   const openedAt = (home: string, r: Noted): number => Date.parse(r.createdAt) + (offsets.get(home) ?? 0)
 
@@ -197,6 +208,7 @@ export function createOpenedRequests(deps: { now(): number }) {
       byHome.delete(from)
       const offset = offsets.get(from)
       offsets.delete(from)
+      low.delete(from)
       if (offset !== undefined && !offsets.has(to)) offsets.set(to, offset)
       forget(to, [...(gone.get(from) ?? [])])
       gone.delete(from)

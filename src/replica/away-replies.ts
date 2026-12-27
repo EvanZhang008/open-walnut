@@ -23,6 +23,7 @@
  * (not-delivered-why.ts).
  */
 
+import { createHash } from 'node:crypto'
 import type { ReplicaWrite } from './dispatch.js'
 import { needsLeaderAnswer, refusalAnswer, type PortAnswer } from './write-port.js'
 import { composeReplyText, readStructuredReply, scoreProblem } from '../core/peers/structured-reply.js'
@@ -99,7 +100,15 @@ function requestLookup(ctx: ReplyContext): Requests {
   const opened = new Map<string, OpenedHere>()
   const answers = new Map<string, { mids: Set<string> }>()
   // A `settle` or a replied `row` says it was answered; the `delivery`, or `relayed`, under which message id.
+  // One held for the Mac reaches the asker at its replay: answered too.
   const noteAnswer = (x: Record<string, unknown>) => {
+    if (x.kind === 'op' && x.held === true && x.args && typeof x.args === 'object') {
+      for (const [k, v] of Object.entries(x.args)) {
+        if (k.replace(/[_-]/g, '').toLowerCase() !== 'inreplyto') continue
+        for (const held of Array.isArray(v) ? v : [v]) if (typeof held === 'string' && !answers.has(held)) answers.set(held, { mids: new Set() })
+      }
+      return
+    }
     const row = x.row as { id?: unknown; status?: unknown } | undefined
     const id = x.kind === 'row' ? (row?.status === 'replied' ? row.id : undefined) : x.kind === 'settle' || (x.kind === 'delivery' && x.reply === true) ? x.requestId : undefined
     if (typeof id !== 'string') return
@@ -148,9 +157,9 @@ function requestLookup(ctx: ReplyContext): Requests {
 const isLive = (s: HostSession | undefined) => !!s && (s.state === 'working' || s.state === 'idle')
 
 /** One answer written into its asker's session; `rest`: the same asker's other ids it settles. */
-async function replyOne(ctx: ReplyContext, { find }: Requests, id: string, words: string, mid: string, part: number, rest: string[]): Promise<PortAnswer> {
+async function replyOne(ctx: ReplyContext, { find }: Requests, id: string, words: string, mid: string, part: number | undefined, rest: string[]): Promise<PortAnswer> {
   const { b, me, sid, online, deps } = ctx
-  const mayHold = part === 0
+  const mayHold = !part
   const hit = await find(id)
   if ('none' in hit) return notHere(ctx, `Request ${id} is not held by this host`, mayHold, hit.none)
   const row = hit.row
@@ -187,13 +196,13 @@ async function replyOne(ctx: ReplyContext, { find }: Requests, id: string, words
  * The answer written into its asker's session on this host, live or (`start`) stopped and started with
  * it. Null: the daemon started none and wrote nothing (only with `start`).
  */
-async function answerAsker(ctx: ReplyContext, a: { id: string; asker: string; askerTask?: string; title: string | null; text: string; mid: string; part: number; rest: string[]; start?: boolean }): Promise<PortAnswer | null> {
+async function answerAsker(ctx: ReplyContext, a: { id: string; asker: string; askerTask?: string; title: string | null; text: string; mid: string; part: number | undefined; rest: string[]; start?: boolean }): Promise<PortAnswer | null> {
   const { b, me, sid, online, deps } = ctx
   const { id, asker, askerTask, title, text, mid, part, rest } = a
   // A session this host judges: its runner watches the CLI before the line goes in (host-judged-lines.ts).
   await attachJudgeFirst(asker, 'away-replies')
   const raw = await ctx.w.call('follower.peer', {
-    kind: 'reply', online, ...(a.start ? { resume: true } : {}), ...(part ? { part } : {}), fromSessionId: sid, toSessionId: asker, requestId: id, text, messageId: mid,
+    kind: 'reply', online, ...(a.start ? { resume: true } : {}), ...(part === undefined ? {} : { part }), fromSessionId: sid, toSessionId: asker, requestId: id, text, messageId: mid,
     ...(me.taskId ? { replierTaskId: me.taskId } : {}), ...(b.score !== undefined ? { score: b.score } : {}), ...(rest.length ? { alsoSettle: rest } : {}),
   }, { timeoutMs: a.start ? RESUME_TIMEOUT_MS : ctx.timeoutMs })
   if (a.start && notStarted(raw)) return null
@@ -223,10 +232,10 @@ async function answerAsker(ctx: ReplyContext, a: { id: string; asker: string; as
  * answered here once), and the call goes on as before (held for the Mac). Any other refusal is the
  * answer: a `hub_timeout` says it may be there already, never held, never sent again.
  */
-async function relayToAsker(ctx: ReplyContext, a: { id: string; asker: string; askerTask?: string; text: string; mid: string; part: number; rest: string[] }): Promise<PortAnswer | null> {
+async function relayToAsker(ctx: ReplyContext, a: { id: string; asker: string; askerTask?: string; text: string; mid: string; part: number | undefined; rest: string[] }): Promise<PortAnswer | null> {
   const { b, me, sid, deps } = ctx
   const r = await ctx.w.call('follower.peer', {
-    kind: 'reply', relay: true, online: false, ...(a.part ? { part: a.part } : {}), fromSessionId: sid, toSessionId: a.asker, requestId: a.id, text: a.text, messageId: a.mid,
+    kind: 'reply', relay: true, online: false, ...(a.part === undefined ? {} : { part: a.part }), fromSessionId: sid, toSessionId: a.asker, requestId: a.id, text: a.text, messageId: a.mid,
     ...(me.taskId ? { replierTaskId: me.taskId } : {}), ...(b.score !== undefined ? { score: b.score } : {}), ...(a.rest.length ? { alsoSettle: a.rest } : {}),
   }, { timeoutMs: RELAY_TIMEOUT_MS })
   if (r.kind === 'refused' && r.code === 'needs_leader') {
@@ -235,6 +244,7 @@ async function relayToAsker(ctx: ReplyContext, a: { id: string; asker: string; a
   }
   const answer = ctx.peerAnswer(r)
   if (!answer.ok) return answer.answer
+  if (answer.reply.held === true) return { answered: false, status: 202, body: { ...answer.reply, delivery: 'queued', targetSessionId: null } }
   const host = typeof answer.reply.host === 'string' ? answer.reply.host : null
   deps.log('info', 'replica: an answer to an asker on another host was relayed through the cloud companion', { requestId: a.id, from: sid, to: a.asker, host, opId: ctx.w.opId })
   const messageId = typeof answer.reply.messageId === 'string' ? answer.reply.messageId : a.mid
@@ -249,6 +259,10 @@ async function relayToAsker(ctx: ReplyContext, a: { id: string; asker: string; a
     },
   }
 }
+
+/** The message id of one asker's part of an answer to a list, named by the asker and never by its place (offline-host-core.ts partMid, its twin). */
+const partMid = (mid: string, asker: string): string =>
+  `qm-${mid.length <= 50 ? mid.slice(3) : createHash('sha256').update(mid).digest('hex').slice(0, 40)}-${asker.replace(/[^A-Za-z0-9]/g, '').slice(0, 12)}`
 
 /** in_reply_to as the daemon answers it: every id checked before anything is sent, then one answer per asker. */
 export async function replyTo(ctx: ReplyContext, text: string): Promise<PortAnswer> {
@@ -266,7 +280,7 @@ export async function replyTo(ctx: ReplyContext, text: string): Promise<PortAnsw
   const words = composeReplyText(text, readStructuredReply(b))
   if (!words) return refusalAnswer('bad_request', 'text must be a non-empty string')
   const requests = requestLookup(ctx)
-  if (ids.length === 1) return replyOne(ctx, requests, ids[0] as string, words, ctx.mid, 0, [])
+  if (ids.length === 1) return replyOne(ctx, requests, ids[0] as string, words, ctx.mid, undefined, [])
   const byAsker = new Map<string, string[]>()
   // Refused because another call answered it, or is answering it now (the daemon's already_answered,
   // already_answering): settled elsewhere, so never in notAnswered either.
@@ -296,10 +310,11 @@ export async function replyTo(ctx: ReplyContext, text: string): Promise<PortAnsw
     return notHere(ctx, `Request ${id} is not held by this host`, true, 'request_not_held')
   }
   let n = 0
-  for (const asked of byAsker.values()) {
+  for (const [asker, asked] of byAsker) {
+    const part = n++
     // The daemon's rule (opReplies): those of this asker another call answered are left out; a retry of
     // the answer that went is led by the one it went for.
-    const midHere = n ? `qm-${ctx.mid.slice(3, 63)}-${n + 1}` : ctx.mid
+    const midHere = partMid(ctx.mid, asker)
     const sentLead = asked.find((id) => requests.given(id)?.mids.has(midHere))
     const open = sentLead ? [] : asked.filter((id) => !requests.given(id))
     const group = open.length ? open : sentLead ? [sentLead, ...asked.filter((id) => id !== sentLead)] : asked
@@ -307,7 +322,6 @@ export async function replyTo(ctx: ReplyContext, text: string): Promise<PortAnsw
     const [lead, ...rest] = group as [string, ...string[]]
     const named = rest.length ? `${words}\n\n(This one answer also settles ${rest.join(', ')}: nothing more comes for ${rest.length === 1 ? 'it' : 'them'}.)` : words
     // One message id per asker's delivery (the daemon's rule): a queue that dedups by id never takes the second for a retry of the first.
-    const part = n++
     const sent = await replyOne(ctx, requests, lead, named, midHere, part, rest)
     const ok = !sent.answered && sent.status < 300
     const error = sent.answered ? undefined : sent.body.error as { code?: unknown; message?: unknown } | undefined

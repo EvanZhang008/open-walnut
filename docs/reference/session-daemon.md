@@ -733,7 +733,9 @@ host, a day, and 200 newer ones. An op whose answer can name a request joins `RE
 `replied` and `withdrawn` stay the Mac's.
 An answer this host gave already is never held, alone or in a list and also after a restart, since its
 replay would reach the asker again: of a list only the requests with no answer yet are sent or held
-(`openOfAnswer`, `opReplies`; the server's twin `replyTo`). The leader's clock is read from every slice,
+(`openOfAnswer`, `opReplies`; the server's twin `replyTo`). Each asker's part of a list has a message
+and op id named by the asker (`partMid`), so on a retry after a restart one asker's record never answers
+for another. An answer held for the Mac counts as given (`answerHeldHere`). The leader's clock is read from every slice,
 probe and ack (`heardAt`), so a host whose clock is minutes off keeps the same rule.
 
 **Why this host's own server did not deliver a message is a code too** (`src/replica/not-delivered-why.ts`),
