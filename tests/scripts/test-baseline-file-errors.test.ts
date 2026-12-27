@@ -51,6 +51,8 @@ const FIXTURES: Record<string, [string, string]> = {
   ],
 }
 const PASSING = 'tests/passes.test.mjs'
+/** A test of its own that fails on one field of an object: the matcher's message names no field. */
+const COMPARED = 'tests/compared.test.mjs'
 
 let tmp: string
 let out = ''
@@ -64,6 +66,7 @@ beforeAll(async () => {
     fs.writeFileSync(path.join(tmp, f), `import { afterAll, beforeAll, describe, it } from 'vitest'\n${src}\n`)
   }
   fs.writeFileSync(path.join(tmp, PASSING), "import { it } from 'vitest'\nit('ok', () => {})\n")
+  fs.writeFileSync(path.join(tmp, COMPARED), "import { describe, expect, it } from 'vitest'\ndescribe('d', () => { it('one field', () => { expect({ ok: true, home: '/a/long/enough/place', field: 'MARK_RECEIVED', more: 1 }).toMatchObject({ ok: true, home: '/a/long/enough/place', field: 'MARK_EXPECTED' }) }) })\n")
   // Keep vitest's results cache out of the shared node_modules.
   fs.writeFileSync(path.join(tmp, 'vitest.fixture.config.mjs'), "export default { cacheDir: '.vite-cache', test: { include: ['tests/**/*.test.mjs'] } }\n")
   fs.writeFileSync(path.join(tmp, 'baseline.json'), JSON.stringify({ count: 0, failures: [] }))
@@ -127,5 +130,15 @@ describe('a file that failed outside its tests says what failed', () => {
 
   it('an uncaught rejection is named too, with its file', () => {
     expect(out).toMatch(/uncaught error\(s\) outside the tests:[\s\S]*tests\/uncaught-then-hook\.test\.mjs: .*MARK_UNCAUGHT/)
+  })
+})
+
+describe('a test that compared two values', () => {
+  it('says in its full message which field differed', () => {
+    const at = out.indexOf(`Full message: ${COMPARED} :: d one field`)
+    expect(at, out).toBeGreaterThan(-1)
+    const full = out.slice(at).split('Full message: ')[1]!
+    expect(full).toMatch(/^-.*MARK_EXPECTED/m)
+    expect(full).toMatch(/^\+.*MARK_RECEIVED/m)
   })
 })

@@ -169,6 +169,7 @@ const firstLine = (msgs) => {
 // (2026-10-11: a takeover e2e failed three times on CI, and the log said only
 // "timed out waiting for B's prompt in the detail | --- companion ---").
 const MESSAGE_CAP = 8_000;
+const DIFF_CAP = 3_000;
 const fullMessages = new Map();
 const wholeMessage = (msgs) => {
   const text = (Array.isArray(msgs) ? msgs : [msgs])
@@ -185,7 +186,8 @@ function readFileErrors(file) {
   try { raw = JSON.parse(fs.readFileSync(file, 'utf-8')); } catch { /* no file: the JSON message is all there is */ }
   fs.rmSync(file, { force: true });
   const byFile = new Map(Object.entries(raw?.files ?? {}).map(([f, texts]) => [fileKey(f), texts]));
-  return { byFile, unhandled: raw?.unhandled ?? [] };
+  const diffs = new Map(Object.entries(raw?.diffs ?? {}).map(([f, byTest]) => [fileKey(f), byTest]));
+  return { byFile, unhandled: raw?.unhandled ?? [], diffs };
 }
 /**
  * What a file that failed outside its tests failed with: every error the reporter kept for it,
@@ -208,7 +210,9 @@ for (const file of report.testResults ?? []) {
     const key = `${rel} :: ${a.fullName}`;
     failures.add(key);
     reasons.set(key, firstLine(a.failureMessages));
-    fullMessages.set(key, wholeMessage(a.failureMessages));
+    // What differed, first: a matcher's message names no field of an object.
+    const diff = fileErrors.diffs.get(rel)?.[a.fullName];
+    fullMessages.set(key, wholeMessage([...(diff ? [diff.slice(0, DIFF_CAP)] : []), ...(a.failureMessages ?? [])]));
   }
 
   // A file that dies at IMPORT/COLLECTION time reports status:'failed' with an

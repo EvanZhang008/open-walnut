@@ -10,8 +10,14 @@
  * Output at $WALNUT_FILE_ERRORS_OUT: { files: { "<file path>": ["<where>\n<stack>", ...] },
  * unhandled: [{ file: "<file path>" | null, text: "<type>\n<stack>" }, ...] }. An uncaught error
  * is in both: under the file vitest names in it, and in `unhandled`, as it fails no file by itself.
+ *
+ * `diffs`: { "<file path>": { "<full test name>": "<expected and received, line by line>" } }, for
+ * each failed test whose matcher compared two values. The JSON report keeps the message alone, which
+ * for an object names no field ("expected { ok: true, …(20) } to match object { ok: true, …(6) }",
+ * 2026-12-27: one field of eight differed, and the log could not say which).
  */
 import fs from 'node:fs'
+import { stripVTControlCharacters } from 'node:util'
 
 /**
  * One error as text: its name and message, then its stack's frames, its cause after. Not the stack
@@ -48,12 +54,31 @@ export function fileErrors(file) {
   return out
 }
 
+/** The diff of each failed test of `file` that has one, by the full name the JSON report gives it. */
+export function testDiffs(file) {
+  const out = {}
+  const walk = (suite, names) => {
+    for (const t of suite.tasks ?? []) {
+      const full = [...names, t.name]
+      if (t.type === 'suite') { walk(t, full); continue }
+      // The last try's: the one that failed the test.
+      const diff = t.result?.state === 'fail' ? (t.result.errors ?? []).map((e) => e?.diff).filter((d) => typeof d === 'string' && d.trim()).at(-1) : null
+      if (diff) out[full.join(' ')] = stripVTControlCharacters(diff).trim()
+    }
+  }
+  walk(file, [])
+  return out
+}
+
 /** The report for `files` and the run's unhandled `errors`: each unhandled error under the file vitest names in it. */
 export function collect(files = [], errors = []) {
   const byFile = {}
+  const diffs = {}
   for (const f of files) {
     const own = fileErrors(f)
     if (own.length) byFile[f.filepath] = own
+    const compared = testDiffs(f)
+    if (Object.keys(compared).length) diffs[f.filepath] = compared
   }
   const unhandled = []
   for (const e of errors) {
@@ -63,7 +88,7 @@ export function collect(files = [], errors = []) {
     if (where) (byFile[where] ??= []).push(text)
     unhandled.push({ file: where ?? null, text })
   }
-  return { files: byFile, unhandled }
+  return { files: byFile, unhandled, diffs }
 }
 
 export default class FileErrorsReporter {

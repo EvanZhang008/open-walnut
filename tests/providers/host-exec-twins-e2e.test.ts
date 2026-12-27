@@ -31,6 +31,9 @@ afterAll(() => { if (root.includes('walnut-host-exec-twins-')) fs.rmSync(root, {
 const BUN: string | undefined = testBun()
 const STANDALONE = path.resolve(__dirname, '../../src/providers/daemon-standalone.ts')
 
+/** The login shell of each daemon here. */
+const LOGIN_SH = 'login-sh'
+
 let proc: ChildProcess | null = null
 let ws: WebSocket | null = null
 let rpcId = 1
@@ -48,9 +51,13 @@ afterEach(async () => {
 async function boot(dir: string, more: Record<string, string> = {}): Promise<string> {
   const home = path.join(dir, 'home')
   fs.mkdirSync(home, { recursive: true })
+  // sh by a name of its own: for a plain `sh` the service takes the account's shell from passwd
+  // (account-env.ts, session-shell.ts), so the shell in the answer was this machine's account's.
+  const sh = path.join(dir, LOGIN_SH)
+  fs.symlinkSync('/bin/sh', sh)
   const env: Record<string, string | undefined> = {
     // The exec guard's dir leads, so a stray ssh/scp is caught, never the real one.
-    ...process.env, SHELL: '/bin/sh', PATH: guardedPath([], '/usr/bin:/bin'), HOME: home, WALNUT_HOME_OVERRIDE: home,
+    ...process.env, SHELL: sh, PATH: guardedPath([], '/usr/bin:/bin'), HOME: home, WALNUT_HOME_OVERRIDE: home,
     WALNUT_DAEMON_DIR: path.join(dir, 'daemon'), WALNUT_STREAMS_DIR: path.join(dir, 'streams'),
     WALNUT_LEGACY_STREAMS_DIR: path.join(dir, 'no-legacy'), WALNUT_SPAWN_JOURNAL: path.join(dir, 'spawn-journal.jsonl'),
     WALNUT_TASK_DIR_ROOT: path.join(dir, 'state', 'tasks'),
@@ -218,7 +225,7 @@ describe.skipIf(!BUN)('standalone daemon (bun)', () => {
     const taskId = 'task-hx-v2'
     const taskDir = path.join(dir, 'state', 'tasks', taskId)
     const r = await rpc({ cmd: 'exec.run', jobId: 'hx-v2-one', taskId, home: '/data/walnut-home', command: 'echo ===; [ -n "$BASH_VERSION" ] && echo bash; printf %s "$WALNUT_TASK_DIR"' })
-    expect(r).toMatchObject({ ok: true, exitCode: 0, output: `===\nbash\n${taskDir}`, shell: 'bash', loginShell: 'sh', taskDir, taskId, blocked: null })
+    expect(r).toMatchObject({ ok: true, exitCode: 0, output: `===\nbash\n${taskDir}`, shell: 'bash', loginShell: LOGIN_SH, taskDir, taskId, blocked: null })
     expect(r.logFile).toBe(path.join(taskDir, 'host-exec', 'hx-v2-one.log'))
     expect(JSON.parse(fs.readFileSync(path.join(taskDir, '.walnut-task.json'), 'utf8'))).toMatchObject({ taskId, home: '/data/walnut-home' })
     // The caller chose the id: a second run under it is refused, whoever asks.
