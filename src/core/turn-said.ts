@@ -8,11 +8,12 @@
  * on its lead, read Needs you, and its lead was never told). tests/core/turn-said-readers-guard.test.ts lists every reader.
  */
 import type { StatusReport, TurnSaid } from './user-status.js';
+import type { AskFields } from './ask-decision.js';
 import { askKey } from './same-ask.js';
 import { OWN_ASK_FIELDS } from './sessions/own-ask-write.js';
 
 /** Every field that makes a report's ask: the ones a session may write itself, and what stamping adds (ask-decision.ts, user-spoke.ts). */
-export const ASK_FIELDS = [...OWN_ASK_FIELDS, 'ask_rev', 'ask_said', 'ask_since', 'ask_legacy_key'] as const satisfies ReadonlyArray<keyof StatusReport>;
+export const ASK_FIELDS = [...OWN_ASK_FIELDS, 'ask_rev', 'ask_said', 'ask_since', 'ask_legacy_key'] as const satisfies ReadonlyArray<keyof AskFields>;
 
 /**
  * `said` (a report that asks nothing itself) with the question `asked` beside it: that question's fields as they were, and

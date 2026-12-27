@@ -21,7 +21,7 @@
  * pointers are looked for once.
  */
 import { log } from '../../logging/index.js';
-import { askedOnCard, memoryOf, stampSaidDecision } from '../ask-decision.js';
+import { askedOnCard, memoryOf, stampSaidDecision, type AskFields } from '../ask-decision.js';
 import { asksOnceOn } from '../ask-repeat.js';
 import { whyThere, type AnswerThere, type TakenThere } from '../org/answered-there.js';
 import { askedAs, asksWhatHeSaid, type AnswersMoved } from '../org/answered-twins.js';
@@ -128,7 +128,7 @@ function askEndedThere(r: StatusReport, by: AnswerThere, at: string): StatusRepo
   const said = withoutOwnAsk(r);
   if (said.state === 'needs') delete said.state;
   const next = stampSaidDecision(said, r), memory = next.last_ask ?? memoryOf(r);
-  const asked: Partial<StatusReport> = Object.fromEntries(ASK_FIELDS.flatMap((f) => (r[f] === undefined ? [] : [[f, r[f]]])));
+  const asked: AskFields = Object.fromEntries(ASK_FIELDS.flatMap((f) => (r[f] === undefined ? [] : [[f, r[f]]])));
   return memory ? { ...next, last_ask: { ...memory, over: { why: whyThere(by), at, there: { thread: by.thread, ...(by.task ? { task: by.task.id } : {}), at: by.said.at, asked } } } } : next;
 }
 
