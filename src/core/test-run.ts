@@ -24,7 +24,9 @@
  * On a real install a test run only reads, unless its label says it means that Walnut
  * (`production:<label>`): every other write of it is refused at the doors a request comes in by
  * (web/middleware/test-run.ts, web/ws/handler.ts, and on the companion a host's relayed call,
- * leader/backup-gateway.ts), so a new route needs no guard of its own. Why
+ * leader/backup-gateway.ts), so a new route needs no guard of its own. A host keeps nothing of a
+ * `production:` one either while the leader is away: its journal has no label, so the write goes to the
+ * companion that leads, or is refused (daemon-standalone.ts, replica/dispatch.ts, replica/ws-writes.ts). Why
  * (2026-12-27): two batches of test calls reached the user's Walnut in a day, 1,324 clips to his
  * speech engine and 49 thread_create calls of a practice session (lib/practice-run.ts), each
  * from a script whose author never meant it to go there.
@@ -36,6 +38,9 @@
  */
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { PRACTICE_LABEL } from '../lib/practice-run.js';
+import { parseTestRunLabel } from '../lib/test-run-label.js';
+
+export { parseTestRunLabel };
 
 export const TEST_RUN_HEADER = 'x-walnut-test-run';
 /** The `plugin_only` owner of a test task. Never a plugin id: those start with [a-z0-9]. */
@@ -47,15 +52,6 @@ export const TEST_RUN_PROJECT_KEY = 'test_run';
 interface TestRunScope { label: string; live: () => boolean }
 
 const ambient = new AsyncLocalStorage<TestRunScope>();
-
-/** A header-safe label of at most 60 printable characters, or undefined for none. */
-export function parseTestRunLabel(raw: unknown): string | undefined {
-  const value = Array.isArray(raw) ? raw[0] : raw;
-  if (typeof value !== 'string') return undefined;
-  const clean = value.replace(/[^\x20-\x7e]/g, '').trim().slice(0, 60);
-  if (!clean || clean === '0' || clean.toLowerCase() === 'false') return undefined;
-  return clean;
-}
 
 /** The header a command puts on a request it sends itself: `WALNUT_TEST_RUN=<label>` in its environment, or nothing. */
 export function ownTestRunHeader(env: NodeJS.ProcessEnv = process.env): Record<string, string> {
@@ -155,6 +151,14 @@ export function ambientTestRun(): string | undefined {
 
 export function isTestRunTask(task: { plugin_only?: string } | null | undefined): boolean {
   return task?.plugin_only === TEST_RUN_OWNER;
+}
+
+/**
+ * Run `fn` for `task` as it is replayed here: what it makes beside a test task (its new project) is a test
+ * object too, as when the call ran here. The records that bring a task from another machine carry no label.
+ */
+export function asItsTestRun<T>(task: { plugin_only?: string } | null | undefined, fn: () => T): T {
+  return withTestRun(isTestRunTask(task) ? 'replayed' : undefined, fn);
 }
 
 export function isTestRunProject(record: { metadata?: Record<string, unknown> } | null | undefined): boolean {

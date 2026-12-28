@@ -389,7 +389,11 @@ describe('task-outbox: primary side', () => {
     await create('gulls-1', 'Gull Count', { plugin_only: '@test-run' });
     await create('gulls-2', 'Harbour', { plugin_only: '@test-run' });
     await create('lights-1', 'Lighthouse', {});
+    const moved = await tm.getTask('gulls-1');
+    await outbox.applyTaskOp({ opId: 'op-move', type: 'update', at, task: { ...moved, project: 'Gull Archive', updated_at: '2027-01-01T00:00:00Z' } as never });
+    expect((await tm.getTask('gulls-1')).project).toBe('Gull Archive');
     const projects = await tm.getStoreProjects();
+    expect(projects['Gull Archive']?.metadata?.test_run).toBeTruthy();
     expect(Object.fromEntries(['Gull Count', 'Harbour', 'Lighthouse'].map((p) => [p, !!projects[p]?.metadata?.test_run])))
       .toEqual({ 'Gull Count': true, Harbour: false, Lighthouse: false });
     expect((await tm.getTask('gulls-1')).plugin_only).toBe('@test-run');

@@ -21,6 +21,7 @@
  * safe to repeat: hub_unreachable means nothing was sent, and the server runs a call id at most
  * once (src/ops/op-calls.ts).
  */
+import { parseTestRunLabel } from '../lib/test-run-label.js'
 import type { GatewayOp, GatewayRequest } from './gateway-core.js'
 import { GATEWAY_MIN_RELAY_MS, GATEWAY_WAIT_MAX_MS, gatewayWaitMs } from './gateway-core.js'
 
@@ -80,8 +81,8 @@ export function waitNoticeText(waitMs: number): string {
  * (core/peers/capability-router.ts). An older hub ignores the field.
  */
 export function testRunArg(env: NodeJS.ProcessEnv = process.env): { testRun?: string } {
-  const label = (env.WALNUT_TEST_RUN ?? '').replace(/[^\x20-\x7e]/g, '').trim().slice(0, 60)
-  return label && label !== '0' && label.toLowerCase() !== 'false' ? { testRun: label } : {}
+  const label = parseTestRunLabel(env.WALNUT_TEST_RUN)
+  return label ? { testRun: label } : {}
 }
 
 /**

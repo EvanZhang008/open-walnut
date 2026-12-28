@@ -104,6 +104,7 @@ SOURCES=(
   src/providers/daemon-swap-gap.ts
   src/providers/wn-cli.ts
   src/lib/practice-run.ts
+  src/lib/test-run-label.ts
   src/providers/screen-gate.ts
   src/providers/gateway-request.ts
   src/providers/tool-args-source.ts

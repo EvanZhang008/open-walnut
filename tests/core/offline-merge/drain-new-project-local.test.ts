@@ -43,6 +43,17 @@ async function drain(record: Record<string, unknown>): Promise<void> {
 }
 
 describe('a queued move into a new project name', () => {
+  it('of a test task makes a test project (core/test-run.ts)', async () => {
+    const id = (await addTask({ title: 'Count the gulls', plugin_only: '@test-run' } as never)).task.id
+    await drain({
+      v: 2, seq: 3, at: Date.now() + 60_000, kind: 'task-fields', opId: 'op-newproj-000003', rev: 1,
+      actor: { kind: 'trigger', id: 'trg-newproj' }, op: 'task_update', taskId: id,
+      fields: { project: { base: '', value: 'Gulls from away' } },
+    })
+    expect((await getTask(id)).project).toBe('Gulls from away')
+    expect((await getProjectRecord('Gulls from away'))?.metadata?.test_run).toBeTruthy()
+  })
+
   it('drops a synced task\'s move and leaves no project behind', async () => {
     await ensureProject('A-land', 'svc-a')
     const id = (await addTask({ title: 'Work item', project: 'A-land' } as never)).task.id

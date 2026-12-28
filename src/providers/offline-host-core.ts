@@ -46,6 +46,7 @@ import { createTriggerWatches, type TriggerWatches } from '../core/routines/trig
 import { pickHostTriggerTarget, type HostTriggerSession, type HostTriggerTarget } from '../core/routines/host-trigger-target.js'
 // Which calls close which task, read as the op executor reads them: one rule with the companion and the Mac.
 import { requestIdOfMessage } from '../lib/op-call-id.js'
+import { parseTestRunLabel } from '../lib/test-run-label.js'
 import { createOpenedRequests } from './opened-requests-core.js'
 import { CLOSE_OPS, bulkWithout, closesOfCall, readAsExecutor, type CloseRow } from '../ops/close-call.js'
 
@@ -3030,7 +3031,7 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
   function localCall(home: string, rawCallerSid: string, capability: string, payload: Record<string, unknown>): { callerSid: string; args: Record<string, unknown>; text: string; mid: string } | null {
     if (!deps.pendingPrompt || capability !== 'tools.call') return null
     // Whether a test run may write is the server's to say (core/test-run.ts).
-    if (payload.testRun !== undefined) return null
+    if (parseTestRunLabel(payload.testRun)) return null
     const callerSid = callerSidOf(home, rawCallerSid)
     const name = typeof payload.name === 'string' ? payload.name : ''
     if (LOCAL_SEND_OPS.indexOf(name) === -1 || typeof payload.argsFile === 'string') return null
@@ -4043,7 +4044,7 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
     try {
       const name = typeof payload.name === 'string' ? payload.name : ''
       // A test run's write is refused, never held (core/test-run.ts): the replay has no label, so it would be an ordinary write.
-      if (payload.testRun !== undefined) return null
+      if (parseTestRunLabel(payload.testRun)) return null
       // A close: held only as a session's close of its own task, however the hold is asked; a bulk
       // call's own row only by the gateway, which sends the rest on (holdOwnClose).
       if ((CLOSE_OPS as readonly string[]).indexOf(name) !== -1) {
@@ -4352,7 +4353,7 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
     { held: GatewayResult; taskId: string; rest?: Record<string, unknown>; dropped?: number } | null {
     try {
       const name = typeof payload.name === 'string' ? payload.name : ''
-      if (capability !== 'tools.call' || (CLOSE_OPS as readonly string[]).indexOf(name) === -1 || typeof payload.argsFile === 'string' || payload.testRun !== undefined) return null
+      if (capability !== 'tools.call' || (CLOSE_OPS as readonly string[]).indexOf(name) === -1 || typeof payload.argsFile === 'string' || parseTestRunLabel(payload.testRun)) return null
       if (!holdsOwnCloses(home)) return null
       const callerSid = callerSidOf(home, rawCallerSid)
       if (!callerSid || !sessionOf(home, callerSid)) return null
@@ -4851,7 +4852,7 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
       // may wait for the server does. This host's name is its slice's, so a call to itself names the
       // session's own shell; whether a companion leads the daemon says (daemon-standalone.ts).
       // A test run's write is never kept here: whether it may be made is the server's to say (core/test-run.ts).
-      if (payload.testRun !== undefined && !answersRead(name, home)) return needsServer("A test run's write", home)
+      if (testRunWrite(payload, home)) return needsServer("A test run's write", home)
       const acts = deps.hostActs?.of(payload)
       if (acts && deps.hostActs) return fail('hub_unreachable', deps.hostActs.words(acts.op, acts.args, slices.get(home)?.host ?? null))
       switch (name) {
@@ -5347,6 +5348,15 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
   }
 
   /**
+   * A test run's write (core/test-run.ts): nothing on this host takes it, neither this daemon's journal nor
+   * this host's own Walnut server's, for a record has no label and the Mac would replay an ordinary write.
+   * It goes to a leader (the Mac, or the companion while it leads), or is refused.
+   */
+  function testRunWrite(payload: Record<string, unknown>, home: string): boolean {
+    return !!parseTestRunLabel(payload.testRun) && !answersRead(payload.name, home)
+  }
+
+  /**
    * Any record the leading Mac can take that it has not taken yet, made while it was away
    * or not (a record parked for a newer Mac is not one: an old Mac would drain forever).
    */
@@ -5633,7 +5643,7 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
     /** noteRoutineTask, waiting out another process's journal lock: a routine run's task (clock-host-start-v1). */
     noteRoutineTaskWaiting: (home: string, rec: Parameters<typeof noteRoutineTask>[1], opId: string, jobId: string) => whenUnlocked(home, 'task-create', () => noteRoutineTask(home, rec, opId, jobId)),
     noteRoutineTask, checkRoutineRun, knowsSession,
-    pendingFor, journalStats, onResult, sweep, deliverTrigger, deliverTriggerTo, liveSessionsOf, deliverFromLeader, deliverHuman, callerOf, answersRead, sessionsOf, sliceRowsOf, noteSession, checkSession, checkTaskStart,
+    pendingFor, journalStats, onResult, sweep, deliverTrigger, deliverTriggerTo, liveSessionsOf, deliverFromLeader, deliverHuman, callerOf, answersRead, testRunWrite, sessionsOf, sliceRowsOf, noteSession, checkSession, checkTaskStart,
     triggerHolds, triggerHoldsByHome, applyTriggerHolds, homes: () => [...slices.keys()], freshHomes, journal, QUEUEABLE, RETIRED_TASK_INPUTS, CLOSE_NEEDS_SERVER,
     /** The follower's read of this Walnut's triggers here (follower.triggers, follower-triggers-v1). */
     followerTriggers,

@@ -53,7 +53,7 @@ import path from 'node:path';
 import { CLOUD_MODE, TASKS_DIR } from '../constants.js';
 import { writeJsonFile } from '../utils/fs.js';
 import { log } from '../logging/index.js';
-import { isTestRunTask, withTestRun } from './test-run.js';
+import { asItsTestRun } from './test-run.js';
 import type { Task } from './types.js';
 import { opByPerson, type TaskWriter } from './user-ask-park.js';
 import { appendNoteEntry } from './note-sections.js';
@@ -410,7 +410,7 @@ export async function applyTaskOp(op: TaskOp): Promise<ApplyTaskOpResult> {
     if (!isInboxProject(snapshotProject)) {
       try {
         // A test task's new project is a test project here too, as addTask makes it (test-run.ts).
-        const ensured = await withTestRun(isTestRunTask(snapshot) ? 'companion' : undefined, () => tm.ensureProject(snapshotProject, 'local', { writer: 'cloud-outbox' }));
+        const ensured = await asItsTestRun(snapshot, () => tm.ensureProject(snapshotProject, 'local', { writer: 'cloud-outbox' }));
         // Take the name the registry decided on, not the phone's spelling: it is
         // the canonical casing, and for a project deleted here it is Inbox ('')
         // or the survivor of a rename — the replica has no way to know either.
@@ -545,7 +545,7 @@ export async function applyTaskOp(op: TaskOp): Promise<ApplyTaskOpResult> {
   if (typeof patch.project === 'string' && !isInboxProject(patch.project) && movesProject(patch.project)) {
     try {
       const requested = patch.project.trim();
-      const ensured = await tm.ensureProject(requested, 'local', { writer: 'cloud-outbox' });
+      const ensured = await asItsTestRun(existing, () => tm.ensureProject(requested, 'local', { writer: 'cloud-outbox' }));
       if (ensured.blocked) {
         // The project was deleted on the primary after the replica took its
         // snapshot. Moving the task into Inbox on the strength of a stale phone

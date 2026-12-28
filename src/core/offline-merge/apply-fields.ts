@@ -16,6 +16,7 @@
 
 import { isInboxProject, projectOrInbox } from '../inbox-project.js';
 import { log } from '../../logging/index.js';
+import { asItsTestRun } from '../test-run.js';
 import { WALNUT_HOME } from '../../constants.js';
 import { READ_MARKER_KEYS, type Task, type TaskPhase, type TaskStatus } from '../types.js';
 import { HELD_PHASES, OFFLINE_PEER_DELIVERY_SOURCE, deriveStatusFromPhase, phaseDerivedFields, phaseFromStatus } from '../phase.js';
@@ -152,7 +153,7 @@ async function settleProject(
   try {
     // A new name is a LOCAL project, never the moved task's service (as online, updateTask):
     // only an explicit create says a project syncs somewhere.
-    ensured = await tm.ensureProject(project, 'local', { writer: 'offline-handover' });
+    ensured = await asItsTestRun(task, () => tm.ensureProject(project, 'local', { writer: 'offline-handover' }));
   } catch (err) {
     throw new RefusedWrite(`project ${project}: ${err instanceof Error ? err.message : String(err)}`);
   }

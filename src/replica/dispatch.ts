@@ -62,6 +62,7 @@ import { forwardHttp, forwardUpgrade, isLinkDropped, type ForwardTarget, type Up
 import { wasNotSent } from '../host-server/daemon-link.js'
 import type { Route } from '../host-server/route.js'
 import { classify, isRead, type AwayRule, type RouteDecision } from './route-table.js'
+import { ambientTestRun } from '../core/test-run.js'
 import { HELPER_SCOPE_REFUSAL, helperCallAllowed } from '../lib/self-api-root.js'
 import { timeHex } from '../lib/time-ordered-id.js'
 import { closeAtFrame, closeFrame, FrameCursor } from './ws-frames.js'
@@ -490,6 +491,8 @@ export function createDispatcher(deps: DispatchDeps): Dispatcher {
     const opId = ensureOpId(req)
     /** One follower write command, its answer lost asked again under the same op id. */
     const run = async (cmd: string, params: Record<string, unknown>, op: string, timeoutMs = OP_TIMEOUT_MS): Promise<ReplicaWriteResult> => {
+      // A test run's write is never journaled here: the record has no label (core/test-run.ts).
+      if (ambientTestRun() !== undefined) { needsLeader(req, res, 'test_run'); return { kind: 'answered' } }
       const send = cmd === 'follower.op'
         ? (p: Record<string, unknown>) => deps.followerOp!(p, timeoutMs)
         : deps.followerCall

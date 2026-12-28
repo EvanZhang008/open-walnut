@@ -24,6 +24,7 @@ import { leaderWords } from '../core/replication/needs-leader.js'
 import { followUpThreadOf } from '../core/org/thread-follow-up-intent.js'
 import { socketIsPerson } from '../core/sessions/send-sent-by.js'
 import { threadBoxOf } from '../core/org/box-ref.js'
+import { ambientTestRun } from '../core/test-run.js'
 
 const TRIES = 3
 const TIMEOUT_MS = 5_000
@@ -40,6 +41,8 @@ export interface LinkWriteDeps {
 export function linkWrite(deps: LinkWriteDeps, given?: string): ReplicaWrite {
   const opId = given && OP_ID_RE.test(given) ? given : mintOpId()
   const run = async (cmd: string, params: Record<string, unknown>): Promise<ReplicaWriteResult> => {
+    // A test run's write is never journaled here: the record has no label (core/test-run.ts).
+    if (ambientTestRun() !== undefined) return { kind: 'refused', code: 'needs_leader', message: 'A test run writes nothing on this host while your Mac is away.', detail: { why: 'test_run' } }
     let lost = false
     const by = Date.now() + TIMEOUT_MS
     for (let attempt = 1; attempt <= TRIES; attempt++) {

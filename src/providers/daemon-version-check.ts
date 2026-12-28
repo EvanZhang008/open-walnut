@@ -110,6 +110,7 @@ export const DAEMON_SOURCE_FILES = [
   'src/providers/wn-cli.ts',
   // A practice session's calls label themselves a test run (wn-cli.ts runWalnutCli).
   'src/lib/practice-run.ts',
+  'src/lib/test-run-label.ts',
   // The screen gate its `screen-gate` verb runs and the pass its `approve --screen-pass` writes (bundled into the CLI above).
   'src/providers/screen-gate.ts',
   // Every gateway line the CLI and its MCP server write, with its wait (bundled into the CLI above).

@@ -5035,7 +5035,9 @@ function sendGatewayRequest(
   // No leader to relay to, or one still taking this host's journal: the call is this host's own
   // Walnut server's (follower-gateway-core.ts), a session's and an outside caller's read alike. It
   // comes back to the rules below when it hands it back.
-  const followers = !!home && (!target || offlineHost.pendingHandover(home)) && (!external || readable) && !plan.ownServerAsked
+  // A test run's write is no host's to take (offline-host-core.ts testRunWrite): to the companion below, or refused.
+  const testWrite = !!home && capability === 'tools.call' && offlineHost.testRunWrite(payload, home)
+  const followers = !!home && (!target || offlineHost.pendingHandover(home)) && (!external || readable) && !plan.ownServerAsked && !testWrite
   if (home && followers && followerGateway.answers(home)) {
     const fallback = () => sendGatewayRequest(capability, callerSid, payload, respond, { ...plan, ownServerAsked: true })
     const left = () => gatewayCallerLeft.get(respond)?.() === true
@@ -5066,7 +5068,7 @@ function sendGatewayRequest(
   // again when it says hello or a step later. The daemon's own away answer below is for a host with no
   // follower, or a call whose wait is over (FOLLOWER_WAIT_MS, or what the server needs of its time left).
   const waitForFollower = (): boolean => {
-    if (!home || plan.never || plan.ownServerAsked || !followerHere(home).kept) return false
+    if (!home || plan.never || plan.ownServerAsked || testWrite || !followerHere(home).kept) return false
     const now = Date.now()
     if (plan.followerBy === undefined && now - (followerWaitMissed.get(home) ?? -Infinity) < FOLLOWER_MISS_HOLD_MS) return false
     const by = plan.followerBy ?? now + FOLLOWER_WAIT_MS

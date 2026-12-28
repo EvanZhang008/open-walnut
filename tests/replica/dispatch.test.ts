@@ -24,6 +24,7 @@ import { WebSocket, WebSocketServer } from 'ws'
 import { createDispatcher, closeFrame, ensureOpId, sendNeedsLeader, ANSWERED_VIA_HEADER, writeBudgetOf, WRITE_BUDGET_MS, MAX_WRITE_BUDGET_MS, OP_ID_HEADER, FORWARDED_AT_HEADER, OFFLINE_HEADER, WAIT_HEADER, type Dispatcher, type DispatchDeps, type ReplicaWriteResult } from '../../src/replica/dispatch.js'
 import { classify, type RouteDecision } from '../../src/replica/route-table.js'
 import type { Route } from '../../src/host-server/route.js'
+import { parseTestRunLabel, withTestRun } from '../../src/core/test-run.js'
 import { notSent } from '../../src/host-server/daemon-link.js'
 import { LINK_DROPPED } from '../../src/host-server/proxy.js'
 import { encodeBearerProtocol, offeredProtocols, selectWsProtocol, wsProtocolsFor, WS_APP_PROTOCOL } from '../../src/lib/ws-bearer-protocol.js'
@@ -153,7 +154,8 @@ function reset(): void {
 async function local(req: IncomingMessage, res: ServerResponse): Promise<void> {
   const w = req.replicaWrite
   if (w) {
-    const r: ReplicaWriteResult = await w.submit('task-fields', { id: 't1', title: 'Acme' }, { title: 'old' })
+    // As web/middleware/test-run.ts puts a labelled request in its scope.
+    const r: ReplicaWriteResult = await withTestRun(parseTestRunLabel(req.headers['x-test-run-scope']), () => w.submit('task-fields', { id: 't1', title: 'Acme' }, { title: 'old' }))
     if (r.kind === 'answered') return
     res.writeHead(r.kind === 'applied' ? 200 : 409, { 'content-type': 'application/json' })
     res.end(JSON.stringify({ from: 'replica', result: r, opId: w.opId, raw: w.raw.toString() }))
@@ -499,6 +501,14 @@ describe('what every answer says about presence (front.ts header: the contract w
 
 describe('follower.op (the away write, WP10 calls it)', () => {
   beforeEach(() => { state.route = { kind: 'alone', why: 'mac-away' }; state.table = QUEUE_ROW })
+
+  it('a test run\'s write is never journaled (core/test-run.ts): 503 needs_leader, no follower.op', async () => {
+    const r = await call('POST', '/api/queued/x', { body: '{"title":"Acme"}', headers: { 'x-test-run-scope': 'production:gulls' } })
+    expect(r.status).toBe(503)
+    expect(r.json.error).toMatchObject({ code: 'needs_leader', why: 'test_run' })
+    expect(state.ops).toEqual([])
+    expect(mac.seen).toEqual([])
+  })
 
   it('leader_answers (the view was stale): forwarded to the Mac once, with the same op id and the raw body', async () => {
     state.opAnswers.push({ ok: false, errorKind: 'leader_answers', error: 'the leader answers' })
