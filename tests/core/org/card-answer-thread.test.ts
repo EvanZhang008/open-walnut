@@ -195,6 +195,12 @@ describe('cardAnswerThread: the answer finds the thread that asked', () => {
     expect(cardAnswerThread(f.threads, more)?.id).toBe(id)
   })
 
+  it('punctuation is no other question: the quoted ask with its question mark dropped still finds its thread, one more word does not', () => {
+    const { f, id } = letterThread(emptyThreads(TASK), 0, ASK.replace('?', '!'))
+    expect(cardAnswerThread(f.threads, TAPPED)?.id).toBe(id)
+    expect(cardAnswerThread(letterThread(emptyThreads(TASK), 0, `Please: ${ASK}`).f.threads, TAPPED)).toBeNull()
+  })
+
   it('the thread asks the quoted question in the same words: that thread, whatever he answered', () => {
     const one = chat(emptyThreads(TASK), 'book the bike repair', 0)
     const f = updateThread(one.file, one.thread.id, { state: 'needs', reply: ASK, user_kind: 'user_fact', user_kind_why: 'only he knows' } as never, 'human', at(5)).file

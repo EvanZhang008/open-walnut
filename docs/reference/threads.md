@@ -1508,8 +1508,8 @@ its words, when a reply opens it more than once), at most 6, each a line of its 
   status answer that asks it again names that id as `FOR_USER_ASK_ID`, so the same decision in
   other words with no choices is still one card. A decision an open thread of the task stores in needs is that thread's
   (`needsThreadOf`, `src/core/org/card-decision.ts`): by that id held for certain (`holdsDecisionId`),
-  or by the same question with the same choices word for word (`sameDecisionExactly`, case and spaces
-  aside); a card whose words are only alike joins nothing; when `askNowOnThread` takes the report's ask off for it, the
+  or by the same question with the same choices word for word (`sameDecisionExactly`: letter case,
+  spaces and punctuation aside); a card whose words are only alike joins nothing; when `askNowOnThread` takes the report's ask off for it, the
   thread takes the report's id, unless another card had that one. A card is judged against the decision as the report asks it, its whole
   question and its choices (`reportWords`, or `taskAskWords` of an ask holding `asked`), never the
   status's shown words: a standing ask shows no choices and a current one's summary is cut at 120
@@ -1552,7 +1552,8 @@ its words, when a reply opens it more than once), at most 6, each a line of its 
   its id (`resolveDecisionOwner`, also at a later hop of a chain of pointers), and a fold keeps the
   id of the decision it folded under (`SameAskFold.decision`), so it stays folded while a thread
   carries that id. With no id on one side (a thread or a fold an older build wrote), only the same
-  question word for word counts (`askedInWords`). His message on the
+  question word for word counts (`askedInWords`: letter case, spaces and punctuation aside, no word
+  dropped). His message on the
   thread that carries the decision is his answer to it (`repliedOnThread`); one on another thread
   of the holder is not. A change of the holder's Threads re-derives the tasks folded under it.
   A card an older version left with the last report's words on its place alone is served to him, and read by the next report's write,
@@ -1688,7 +1689,7 @@ its words, when a reply opens it more than once), at most 6, each a line of its 
   decision (275 bytes and each question, at most 3 of 160 characters, with its card's decision id). A send-back
   ends with 101 bytes (one line) or 132 (several). Off, no text names the tag and nothing reads it.
 - **Two places are one decision** only by an id (`ask-id-words.ts` `holdsDecisionId`) or the same
-  question with the same choices word for word after case and spaces (`ask-alike.ts`
+  question with the same choices word for word, punctuation aside (`ask-alike.ts`
   `sameDecisionExactly`). Words only alike join nothing, stop nothing and are told to nobody (the
   owner, 2026-12-23; from 2026-12-15 until then a likeness was sent back once): both show until the
   session's card line names the task's decision (`decision="ask-..."`, `cardDecision`,
@@ -2054,8 +2055,8 @@ a question's thread apart. What it brought and every node keeps:
   naming no thread, the quoted ask's question mark made it "his own question", and it opened a
   second card no merge could take while the letter stayed open). The frame is read where it is
   written (`user-status.ts` `parseCardAnswer` beside `askAnswerText`). Such an answer finds its thread
-  by the question it quotes (`card-answer-thread.ts`): the thread that asks it word for word (case and
-  spaces aside, or cut the way a button quotes a long one), whatever he answered. A question in other
+  by the question it quotes (`card-answer-thread.ts`): the thread that asks it word for word (case,
+  spaces and punctuation aside, or cut the way a button quotes a long one), whatever he answered. A question in other
   words is another one, also when his pick is one of its options (2026-12-28): his words stay in the
   chat, the card keeps asking, and the agent says itself which card they end (`words=`,
   `answer-said.ts`). A thread still waiting on him comes first; two that fit, or none, is no answer and

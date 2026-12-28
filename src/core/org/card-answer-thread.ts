@@ -5,7 +5,7 @@
  * the one that asked.
  *
  * Here the answer finds its thread, by the question it quotes alone: a thread of this one task that
- * asks it word for word (case and spaces aside, or cut the way a button quotes a long one), whatever he
+ * asks it word for word (same-ask.ts exactWords, or cut the way a button quotes a long one), whatever he
  * answered. A question in other words, with detail added or left out, is another one, also when his pick
  * is one of its options: his words stay in the chat, where the session reads them with the question they
  * answer, and it says itself which card they end (`words=` on a card line, answer-said.ts). No thread
@@ -22,6 +22,7 @@
  */
 import { askFormFrom, cardAnswerReadings, type CardAnswer } from '../user-status.js';
 import { openingLabel } from '../pressed-button.js';
+import { exactWords } from '../same-ask.js';
 import { decisionsAsked } from './ask-alike.js';
 import { threadAskText } from './thread-task-ask.js';
 import { liveLetter } from './letter-thread-model.js';
@@ -42,7 +43,7 @@ const asking = (t: AskingThread): AskingThread[] => { const of = decisionsAsked(
  */
 function asked(t: AskingThread): ReadonlySet<string> {
   const asks = [...asking(t).map(threadAskText), t.reportAsk?.ask, t.opener?.text, t.letter ? t.title : undefined].filter((a): a is string => !!a?.trim());
-  return new Set(asks.flatMap((a) => [flat(a), flat(askFormFrom(a).summary)]));
+  return new Set(asks.flatMap((a) => [exactWords(a), exactWords(askFormFrom(a).summary)]).filter(Boolean));
 }
 
 /** The label his words pick: the words alone, or the label first and his own words after it (askAnswerText joins them with ". " or ", "). */
@@ -55,7 +56,7 @@ export function pickedLabel(words: string, labels: readonly string[]): string | 
  * a shorter one that fits too is a piece of it, with the rest of the ask read as his words.
  */
 const readingFor = (asks: ReadonlySet<string>, readings: readonly CardAnswer[]): CardAnswer | undefined =>
-  readings.filter((r) => asks.has(flat(r.ask))).at(-1);
+  readings.filter((r) => asks.has(exactWords(r.ask))).at(-1);
 
 /**
  * The thread a card answer goes to with the reading of the message it asks (the ask he answered and

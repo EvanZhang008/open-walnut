@@ -570,8 +570,8 @@ export const ASKS_WITHDRAWN_MAX = 8;
 
 /**
  * When an answer to `ask` was last taken back on that task (Task.asks_withdrawn), or null: by the decision id when the
- * record and the asker (`decision`) both have one, else by the same words or their key (recordOfAsk), never by close words
- * or a part of them. Several: any of the words the one decision is known by. Pure.
+ * record and the asker (`decision`) both have one, else word for word or by the key a pointer keeps (recordOfAsk), never by
+ * close words or a part of them. Several: any of the words the one decision is known by. Pure.
  */
 export function withdrawnAtOf(list: readonly AskAnswerWithdrawal[] | null | undefined, ask: string | readonly string[] | null | undefined, decision?: string): string | null {
   // With no words, its id alone still says it.
@@ -608,20 +608,38 @@ function localDraftContext(ask: string, context?: AnswerDecision | null): boolea
 /** Both are there and name two decisions: whatever the words, one is not the other. */
 const idsDiffer = (a: string | undefined, b: string | undefined): boolean => !!a && !!b && a.toLowerCase() !== b.toLowerCase();
 
-/** The same question word for word, once case and spaces are set aside. Pure. */
+/** A mark of the sentence. One that carries a value or names a thing is none: "50%", "C#", "#12", "-5", "a/b". */
+const MARK = String.raw`(?![%\u2030#@&*/\\_\p{Pd}])[\p{P}\u0060]`;
+const WIDE_MARKS = new RegExp(String.raw`(?![\u0000-\u007f])${MARK}`, 'gu');
+const LAST_MARKS = new RegExp(`(?:${MARK})+$`, 'u');
+const FIRST_MARKS = /^[\p{Ps}\p{Pi}\p{Pf}"'\u0060]+/u;
+const CJK_GAP = / (?=[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}])|(?<=[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]) /gu;
+
+/**
+ * The words of a question, all of them, in order: letter case, runs of white space and the punctuation of the sentence set
+ * aside (at the ends of a word, a dash standing alone, a full-width mark anywhere). A mark inside a word stays ("1.5",
+ * "10:30", "Ann's"). Every word counts, "please" too, unlike askKey, which leaves out framing words and plurals. Pure.
+ */
+export function exactWords(text: string | null | undefined): string {
+  return (text ?? '').toLowerCase().replace(/[\u2018\u2019]/g, "'").replace(WIDE_MARKS, ' ').split(/\s+/)
+    .map((w) => (/^\p{Pd}+$/u.test(w) ? '' : w.replace(FIRST_MARKS, '').replace(LAST_MARKS, '')))
+    .filter(Boolean).join(' ').replace(CJK_GAP, '');
+}
+
+/** "Word for word": the same words in the same order (exactWords). The one meaning of it wherever two questions are compared. Pure. */
 export function askedInWords(a: string | null | undefined, b: string | null | undefined): boolean {
-  const plain = (s: string | null | undefined): string => (s ?? '').replace(/\s+/g, ' ').trim().toLowerCase();
-  return !!plain(a) && plain(a) === plain(b);
+  const words = exactWords(a);
+  return !!words && words === exactWords(b);
 }
 
 /** Two of ONE task's records (an answer, one taken back) are of one decision: by their ids when both have one, else word for word. Pure. */
 export const sameAnswered = (a: Pick<AskAnswer, 'ask' | 'askId'>, b: Pick<AskAnswer, 'ask' | 'askId'>): boolean =>
   (a.askId && b.askId ? !idsDiffer(a.askId, b.askId) : askedInWords(a.ask, b.ask));
 
-/** `r` (an answer, or one taken back) is of the question `ask` of that task, known there by `id`: by the ids when both have one, else the same
- *  words or their askKey (`ask` may be the key itself, all a pointer keeps). Pure. */
+/** `r` (an answer, or one taken back) is of the question `ask` of that task, known there by `id`: by the ids when both have one, else word
+ *  for word (`ask` may be the record's askKey itself, all a pointer keeps). Pure. */
 export const recordOfAsk = (r: Pick<AskAnswer, 'key' | 'ask' | 'askId'>, ask: string, id?: string): boolean =>
-  (r.askId && id ? !idsDiffer(r.askId, id) : (!!r.key && r.key === askKey(ask)) || askedInWords(r.ask, ask));
+  (r.askId && id ? !idsDiffer(r.askId, id) : (!!r.key && r.key === ask) || askedInWords(r.ask, ask));
 
 /**
  * Whether `answer` still answers `ask` now, inside the hold (past it, for an ask the user withdrew):

@@ -202,7 +202,7 @@ describe('an ask written for another task', () => {
     const self = await task('Upper path', { asks_answered: [gone] })
     const report = await refusal(refuseSameAsk(self, ASK, 'report', null, [], { id: 'ask-path01' }))
     expect(report).toContain('Do not ask me again')
-    expect((await refusal(refuseSameAsk(self, ASK, 'letter'))).replace('Not sent', 'Not put on the user')).toBe(report)
+    for (const words of [ASK, ASK.replace('?', '')]) expect((await refusal(refuseSameAsk(self, words, 'letter'))).replace('Not sent', 'Not put on the user'), words).toBe(report)
     for (const words of ['Lay slate or gravel on the lower terrace path before the frost, please?', 'Lay slate on the lower terrace path?']) {
       expect(await refusal(refuseSameAsk(self, words, 'letter')), words).toBe('')
     }

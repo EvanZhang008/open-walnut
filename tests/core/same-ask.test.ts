@@ -4,7 +4,7 @@
  * Pure. Non-ASCII strings below are test data (CJK asks), written as \u escapes.
  */
 import { describe, it, expect } from 'vitest'
-import { answerFor, answerHolds, answeredAbove, askKey, foldSameAsk, keptAnswers, withdrawnAtOf, sameAskReworded, sameAskText, sameMatterMessage, sameAskReasonOf } from '../../src/core/same-ask.js'
+import { answerFor, answerHolds, answeredAbove, askedInWords, askKey, foldSameAsk, keptAnswers, withdrawnAtOf, sameAskReworded, sameAskText, sameMatterMessage, sameAskReasonOf } from '../../src/core/same-ask.js'
 import { answerContextOf } from '../../src/core/ask-decision.js'
 import { relativeAsksIndex, teamKeysOf, teammatesIndex, treeAround, treeAsksOf } from '../../src/core/same-ask-tree.js'
 import { answeredHold, standsAbove, unansweredHold } from '../../src/core/sessions/ask-answer.js'
@@ -186,6 +186,48 @@ describe('an answer to one decision in the words of another', () => {
       expect(answerHolds({ ...a, askId: 'ask-1111' }, now, Date.now(), { id: 'ask-1111' }), `${now}: an id kept from the words`).toBe(false)
     }
     expect(answerHolds(answer(), `  ${W.toUpperCase().replace(' ', '\n ')}`)).toBe(true)
+  })
+  it('word for word sets case, spaces and punctuation aside, and drops or moves no word', () => {
+    for (const [a, b] of [
+      ['Mend the garden gate before the rain?', 'Mend the garden gate before the rain'],
+      ['Mend the garden gate before the rain?', 'mend the  garden gate\nbefore the rain!'],
+      ['Mend the "garden" gate, before the rain?', 'Mend the garden gate before the rain.'],
+      ['Mend the gate (the small one) \u2014 now?', 'Mend the gate the small one now?!'],
+      ['Mend Ann\u2019s gate?', "Mend Ann's gate"],
+      // Chinese, its marks full-width or left out: "Mend the garden gate, all right?"
+      ['\u4fee\u82b1\u56ed\u7684\u95e8\uff0c\u597d\u5417\uff1f', '\u4fee\u82b1\u56ed\u7684\u95e8 \u597d\u5417'],
+      ['\u4fee\u82b1\u56ed\u7684\u95e8\uff0c\u597d\u5417\uff1f', '\u4fee\u82b1\u56ed\u7684\u95e8\u597d\u5417?'],
+    ]) expect(askedInWords(a, b), `${a} | ${b}`).toBe(true)
+    for (const [a, b] of [
+      ['Mend the garden gate?', 'Please mend the garden gate?'],
+      ['Mend the garden gate?', 'Mend a garden gate?'],
+      ['Mend the garden gate?', 'Mend the gate garden?'],
+      ['Mend the garden gate?', 'Mend the garden gates?'],
+      // A mark that says a value or sits inside a word is no punctuation of the sentence.
+      ['Keep the greenhouse at -5?', 'Keep the greenhouse at 5?'],
+      ['Water 50% of the beds?', 'Water 50 of the beds?'],
+      ['Dig the pond 1.5 metres deep?', 'Dig the pond 15 metres deep?'],
+      ['Water at 10:30?', 'Water at 1030?'],
+      ['Plant row C#?', 'Plant row C?'],
+      ['?', '!'], ['', ''],
+    ]) expect(askedInWords(a, b), `${a} | ${b}`).toBe(false)
+  })
+  it('an answer holds, is kept once and is taken back whatever the punctuation; one more word or another order is another question', () => {
+    const bare = W.replace('?', ''), loud = W.replace('?', '!')
+    const gone = { ...answer('ask-1111'), at: '2026-11-01T00:00:00.000Z', withdrawn: true as const }
+    const back = (ask: string) => [{ key: askKey(ask), ask, text: 'x', answeredBy: 'a', answeredByTitle: 'A', answeredAt: gone.at, by: 'b', byTitle: 'B', at: gone.at, needsAgain: true, told: 'now' as const }]
+    for (const now of [bare, loud]) {
+      expect(answerHolds(answer('ask-1111'), now, Date.now(), { id: 'ask-1111' }), now).toBe(true)
+      expect(answerHolds(gone, now), now).toBe(true)
+      expect(keptAnswers([answer()], { ...answer(), ask: now }), now).toHaveLength(1)
+      expect(withdrawnAtOf(back(W), now), now).toBe(gone.at)
+    }
+    for (const now of [`Please ${W}`, 'Merge the finished gate change now into the main line?']) {
+      expect(answerHolds(answer('ask-1111'), now, Date.now(), { id: 'ask-1111' }), now).toBe(false)
+      expect(answerHolds(gone, now), now).toBe(false)
+      expect(keptAnswers([answer()], { ...answer(), ask: now }), now).toHaveLength(2)
+      expect(withdrawnAtOf(back(W), now), now).toBeNull()
+    }
   })
   it('the id a session names, or a fold keeps, holds in any words, until a new fact is named', () => {
     const asked = 'Shall the gate go in with the rest?'
