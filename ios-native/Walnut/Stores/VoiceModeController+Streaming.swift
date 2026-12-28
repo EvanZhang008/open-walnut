@@ -132,7 +132,7 @@ extension VoiceModeController {
 
     private func flushPart(_ text: String) {
         guard var turn = streamTurn, turn.read, !turn.stopped, !turn.held, !turn.done,
-              isAppActive(), !startingTake, recorder.state == .idle else { return }
+              isPresent, !startingTake, recorder.state == .idle else { return }
         var queue = turn.queue
         let pieces = queue.next(text, final: true)
         turn.queue = VoiceReadQueue(language: queue.language)
@@ -178,7 +178,7 @@ extension VoiceModeController {
         }
         // Away, or a take opening: nothing new starts speaking. The text waits; it is
         // read from where the voice was on return (`evaluate`).
-        guard isAppActive(), !startingTake else {
+        guard isPresent, !startingTake else {
             streamTurn = turn
             return
         }
@@ -217,7 +217,7 @@ extension VoiceModeController {
             guard let self else { return }
             // Also after a cut or a newer turn: the mic waits on `speakingSoon`.
             defer { self.followSpeaking() }
-            if behindAck, !self.isAppActive() { self.holdUnheardTurn(id) }
+            if behindAck, !self.isPresent { self.holdUnheardTurn(id) }
             for piece in pieces {
                 guard !Task.isCancelled, let now = self.streamTurn, now.id == id, !now.stopped, !now.held else { return }
                 if piece.isRest { self.restSaid = (id, piece.text) }

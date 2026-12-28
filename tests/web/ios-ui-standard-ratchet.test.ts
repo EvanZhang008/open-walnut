@@ -499,6 +499,7 @@ describe('iOS UI standard: one look per kind of control', () => {
       { rel: 'WalnutAutoFill/AutoFillRootView.swift', match: 'Choose Another Place', why: 'the system .borderedProminent style pads its 30 pt label to a 44 pt key' },
       { rel: 'WalnutWidgets/TalkLiveActivityWidget.swift', match: 'TalkCancelIntent', why: 'a Live Activity button: the system draws and hit-tests it outside the app' },
       { rel: 'WalnutWidgets/TalkLiveActivityWidget.swift', match: 'TalkSendNowIntent', why: 'a Live Activity button: the system draws and hit-tests it outside the app' },
+      { rel: 'WalnutWidgets/VoiceLiveActivityWidget.swift', match: 'VoiceModeOffIntent', why: 'a Live Activity button: the system draws and hit-tests it outside the app' },
       { rel: 'Walnut/Views/Tasks/FocusSpaceViews.swift', match: 'tasks.focus', why: 'a toolbar menu: the navigation bar gives its items their own touch' },
       { rel: 'Walnut/Views/Tasks/TaskBoardRow.swift', match: 'ringTargetWidth', why: 'the ring draws 21 pt; its frame is the 44 pt wide, full-height target (ringTargetWidth)' },
       { rel: 'Walnut/Views/Calendar/CalendarMonthView.swift', match: 'calendar.day.', why: 'a month grid cell: the 32 pt number, its dots and padding make a 45 pt cell a seventh of the width' },

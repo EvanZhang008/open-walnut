@@ -77,7 +77,7 @@ extension VoiceModeController {
             ask: { try await api.voiceAck(sessionId: sessionID, $0) },
             send: { words, messageID in await store.send(words, voice: true, ackedMessageID: messageID) }
         )
-        return VoiceModeController(
+        let voice = VoiceModeController(
             sessionID: sessionID, rows: store.messages, awaitingAnswer: awaitingAnswer,
             ownerShowsUnsent: { store.showsFailedSend(of: $0) },
             speaker: speaker, handsFree: handsFree ?? handsFreeIsOn, isAppActive: isAppActive, notifications: notifications,
@@ -88,5 +88,8 @@ extension VoiceModeController {
         ) { text in
             await store.send(text, voice: true)
         }
+        // Only the open microphone can go on with Walnut left: iOS lets no app open one from behind.
+        if voice.handsFree, voice.duplex != nil { voice.card = VoiceLiveActivity() }
+        return voice
     }
 }

@@ -344,8 +344,18 @@ final class VoiceRecorder: NSObject {
         elapsed = 0
         state = .recording
         startTicker()
+        if uploadsOnceSpoken { return }
         startLiveUpload(url: url, id: id)
         WalnutAPI.wakeVoiceEngine()
+    }
+
+    /// Hands-free voice mode listens on for as long as it is on: a take goes to the server while it is
+    /// recorded only once someone talks in it (`speechBegan`), or an hour of quiet would send 115 MB.
+    @ObservationIgnored var uploadsOnceSpoken = false
+
+    func speechBegan() {
+        guard uploadsOnceSpoken, state == .recording, !live.isRunning, let fileURL, let recordingID else { return }
+        startLiveUpload(url: fileURL, id: recordingID)
     }
 
     /// The take a silent run records (`AudioSilence`): the real manifest, store, ticker,

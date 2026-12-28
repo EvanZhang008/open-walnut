@@ -45,6 +45,11 @@ final class VoiceDuplex {
     var isStandIn: Bool { standIn != nil }
     /// The person talked over the voice.
     var onBargeIn: (() -> Void)?
+    /// iOS took the audio (a call, Siri) and it is off now; and it can be had again.
+    var onTaken: (() -> Void)?
+    var onGivenBack: (() -> Void)?
+    /// What the voice came out of went away (earphones taken out).
+    var onEarphonesGone: (() -> Void)?
 
     private let engine = AVAudioEngine()
     private let input = DuplexInput()
@@ -58,20 +63,25 @@ final class VoiceDuplex {
     private var observers: [NSObjectProtocol] = []
 
     /// On, and the system did not stop it under us (a call, Siri, a headset change).
-    var isOn: Bool { running && engine.isRunning }
+    var isOn: Bool { running && (engine.isRunning || changingOver != nil) }
+    /// Other hardware took over (earphones in or out): the engine starts again on it, with the session, a take
+    /// being written and the reading kept. Never switched off for it: with Walnut left, iOS lets no app open
+    /// the microphone again.
+    private var changingOver: Task<Bool, Never>?
 
     init(standIn: (any DuplexStandIn)? = nil) {
         self.standIn = standIn
         speaker = DuplexSpeaker(standIn: standIn)
         // Only in front of the person: away, nothing is listened to.
         speaker.ensureRunning = { [weak self] in
+            if let changing = self?.changingOver { return await changing.value }
             guard UIApplication.shared.applicationState == .active else { return false }
             return await self?.start() ?? false
         }
         let center = NotificationCenter.default
         let names: [Notification.Name] = [
             AVAudioSession.interruptionNotification, .AVAudioEngineConfigurationChange,
-            AVAudioSession.mediaServicesWereResetNotification,
+            AVAudioSession.mediaServicesWereResetNotification, AVAudioSession.routeChangeNotification,
         ]
         for name in names {
             observers.append(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] note in
@@ -90,20 +100,93 @@ final class VoiceDuplex {
         // The engine and its nodes are gone with the media services: no restart of them
         // works, so the rest of this voice mode uses the usual speaker.
         if note.name == AVAudioSession.mediaServicesWereResetNotification { broken = true }
-        guard running else { return }
         switch note.name {
         case AVAudioSession.interruptionNotification:
             let type = (note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt).flatMap(AVAudioSession.InterruptionType.init)
-            guard type == .began else { return }
+            guard type == .began else {
+                if type == .ended { onGivenBack?() }
+                return
+            }
         case .AVAudioEngineConfigurationChange:
             // The engine stops itself on a change it cannot carry (a route change);
             // one it carries leaves it running.
-            guard !engine.isRunning else { return }
+            if running, !engine.isRunning, changingOver == nil { changeOver() }
+            return
+        case AVAudioSession.routeChangeNotification:
+            let why = (note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt).flatMap(AVAudioSession.RouteChangeReason.init)
+            if running, why == .oldDeviceUnavailable { onEarphonesGone?() }
+            return
         default: break
         }
-        AppLog.info("voice-mode", "the open mic was stopped by the system", ["why": note.name.rawValue])
-        stop()
+        guard running else { return }
+        taken(why: note.name.rawValue, release: note.name != AVAudioSession.interruptionNotification)
     }
+
+    private func taken(why: String, release: Bool = true) {
+        AppLog.info("voice-mode", "the open mic was stopped by the system", ["why": why])
+        stop(release: release)
+        onTaken?()
+    }
+
+    private func changeOver() {
+        let mine = generation
+        speaker.hold()
+        changingOver = Task { @MainActor [weak self] in
+            // The new hardware may take a moment to answer.
+            for attempt in 0..<8 {
+                if attempt > 0 { try? await Task.sleep(for: .milliseconds(250)) }
+                guard let self, self.generation == mine else { return false }
+                do {
+                    try self.startAgain()
+                } catch {
+                    AppLog.info("voice-mode", "the audio engine did not start on the new hardware yet", ["error": String(describing: error)])
+                    continue
+                }
+                self.changingOver = nil
+                AppLog.info("voice-mode", "listening on other hardware", ["tries": String(attempt + 1)])
+                self.speaker.goOn()
+                return true
+            }
+            guard let self, self.generation == mine else { return false }
+            self.taken(why: "other hardware")
+            return false
+        }
+    }
+
+    private func startAgain() throws {
+        speaker.detach(from: engine)
+        if let standIn {
+            standIn.close()
+            input.change(format: try standIn.open(engine))
+            speaker.attach(to: engine)
+            try engine.start()
+            standIn.run(engine, into: input)
+            return
+        }
+        input.change(format: try tapTheMicrophone())
+        speaker.attach(to: engine)
+        engine.prepare()
+        try engine.start()
+    }
+
+    private func tapTheMicrophone() throws -> AVAudioFormat {
+        let format = engine.inputNode.outputFormat(forBus: 0)
+        guard format.sampleRate > 0, format.channelCount > 0 else {
+            throw NSError(domain: "VoiceDuplex", code: 1, userInfo: [NSLocalizedDescriptionKey: "no microphone format"])
+        }
+        let input = self.input
+        engine.inputNode.removeTap(onBus: 0)
+        engine.inputNode.installTap(onBus: 0, bufferSize: 1024, format: format) { buffer, _ in input.take(buffer) }
+        return format
+    }
+
+    #if DEBUG
+    /// The hardware changes under it, as iOS says it; the engine has stopped by then.
+    func _hardwareChanges() {
+        engine.stop()
+        NotificationCenter.default.post(name: .AVAudioEngineConfigurationChange, object: engine)
+    }
+    #endif
 
     /// A duplex engine when the person turned talking over the voice on and the app can
     /// play sound (never under `AudioSilence`).
@@ -119,6 +202,7 @@ final class VoiceDuplex {
     private var starting: Task<Bool, Never>?
     /// The media services were reset under the engine.
     private var broken = false
+    var isBroken: Bool { broken }
 
     /// Switch the session and the engine on. False (and nothing left on) when it cannot.
     /// Callers that come while it is switching on wait for that one start.
@@ -170,16 +254,7 @@ final class VoiceDuplex {
             sessionOn = true
             // Voice processing is set while the engine is stopped; it covers the output too.
             try engine.inputNode.setVoiceProcessingEnabled(true)
-            let format = engine.inputNode.outputFormat(forBus: 0)
-            guard format.sampleRate > 0, format.channelCount > 0 else {
-                throw NSError(domain: "VoiceDuplex", code: 1, userInfo: [NSLocalizedDescriptionKey: "no microphone format"])
-            }
-            input.prepare(format: format)
-            let input = self.input
-            engine.inputNode.removeTap(onBus: 0)
-            engine.inputNode.installTap(onBus: 0, bufferSize: 1024, format: format) { buffer, _ in
-                input.take(buffer)
-            }
+            input.prepare(format: try tapTheMicrophone())
             speaker.attach(to: engine)
             engine.prepare()
             try engine.start()
@@ -199,10 +274,12 @@ final class VoiceDuplex {
         return true
     }
 
-    /// Everything off: the engine, the session, any take being written.
-    func stop() {
+    /// Everything off: the engine, the session, any take being written. `release` false: iOS has the session
+    /// (a call), and says when it is over only to an app that did not give it up.
+    func stop(release: Bool = true) {
         generation += 1
         starting = nil
+        changingOver = nil
         ticker?.cancel()
         ticker = nil
         speaker.halt()
@@ -211,7 +288,7 @@ final class VoiceDuplex {
         if let standIn { standIn.close() } else { engine.inputNode.removeTap(onBus: 0) }
         if engine.isRunning { engine.stop() }
         speaker.detach(from: engine)
-        if running, standIn == nil { AudioSessionHandoff.deactivateOffMain() }
+        if running, release, standIn == nil { AudioSessionHandoff.deactivateOffMain() }
         running = false
     }
 
@@ -315,6 +392,14 @@ final class DuplexInput: @unchecked Sendable {
             converter = AVAudioConverter(from: format, to: takeFormat)
             recent = []
             recentFrames = 0
+        }
+    }
+
+    /// The microphone is another one now: the take being written goes on.
+    func change(format: AVAudioFormat) {
+        lock.withLock {
+            self.format = format
+            converter = AVAudioConverter(from: format, to: takeFormat)
         }
     }
 

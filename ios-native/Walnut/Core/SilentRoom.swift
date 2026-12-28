@@ -1,5 +1,6 @@
 #if DEBUG
 import AVFoundation
+import UIKit
 
 /// A room with no hardware in it, for a walk of voice mode with the microphone open over the
 /// voice (`VoiceDuplex`) where nothing may sound: the real engine, speaker, talk-over
@@ -27,6 +28,8 @@ final class SilentRoom: DuplexStandIn {
     var echoLate: TimeInterval = 0
     /// How long the voice takes to make its first sound.
     var synthesisDelay: Duration = .milliseconds(120)
+    /// The microphone is not to be had (a call has it).
+    var refuses = false
     /// Said over the voice, this long after it began to sound; once.
     var talksOver: (after: TimeInterval, sound: [Float])?
     /// Said whenever listening begins, in turn.
@@ -41,6 +44,7 @@ final class SilentRoom: DuplexStandIn {
     private(set) var voices = 0
     var personTalks: Bool { at < person.count }
 
+    private var leaving: NSObjectProtocol?
     private var person: [Float] = []
     private var at = 0
     /// The voice on the room's own clock (`now`), which a held-up run slows down.
@@ -62,6 +66,7 @@ final class SilentRoom: DuplexStandIn {
     }
 
     func open(_ engine: AVAudioEngine) throws -> AVAudioFormat {
+        if refuses { throw CancellationError() }
         if !engine.isInManualRenderingMode {
             try engine.enableManualRenderingMode(.offline, format: format, maximumFrameCount: 1_024)
         }
@@ -208,7 +213,8 @@ final class SilentRoom: DuplexStandIn {
     // MARK: - A UI test's room
 
     /// `-walnut.debug.silentRoom <sound file>`: the person says it
-    /// `-walnut.debug.silentRoomTalksOver <seconds>` into the first thing the voice says. The words
+    /// `-walnut.debug.silentRoomTalksOver <seconds>` into the first thing the voice says, or
+    /// `-walnut.debug.silentRoomSaysLeft <seconds>` after Walnut is left. The words
     /// that launch the session come before this engine is on: `talkReplayFile` says those.
     static func asked() -> SilentRoom? {
         let defaults = UserDefaults.standard
@@ -217,7 +223,27 @@ final class SilentRoom: DuplexStandIn {
         let room = SilentRoom()
         let after = defaults.double(forKey: "walnut.debug.silentRoomTalksOver")
         if after > 0 { room.talksOver = (after, sound) }
+        let left = defaults.double(forKey: "walnut.debug.silentRoomSaysLeft")
+        if left > 0 { room.says(sound, afterLeaving: left) }
         return room
+    }
+
+    /// Said once Walnut has been left for `seconds`. No audio of this room keeps Walnut running behind other
+    /// apps, as an open microphone does on a phone: iOS's own half minute does, which is a walk's length.
+    private func says(_ sound: [Float], afterLeaving seconds: TimeInterval) {
+        leaving = NotificationCenter.default.addObserver(
+            forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                let time = VoiceBackgroundTime("silent-room")
+                Task { @MainActor in
+                    try? await Task.sleep(for: .seconds(seconds))
+                    self?.talk(sound)
+                    try? await Task.sleep(for: .seconds(25))
+                    time.end()
+                }
+            }
+        }
     }
 }
 

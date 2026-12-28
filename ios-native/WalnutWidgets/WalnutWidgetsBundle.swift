@@ -8,5 +8,6 @@ struct WalnutWidgetsBundle: WidgetBundle {
     var body: some Widget {
         WorkCardLiveActivity()
         TalkLiveActivityWidget()
+        VoiceLiveActivityWidget()
     }
 }

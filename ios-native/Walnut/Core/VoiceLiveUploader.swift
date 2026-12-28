@@ -35,6 +35,7 @@ final class VoiceLiveUploader {
     nonisolated static let maxFailures = 5
 
     private var task: Task<Outcome, Never>?
+    var isRunning: Bool { task != nil }
 
     func start(fileURL: URL, send: @escaping Send) {
         task?.cancel()

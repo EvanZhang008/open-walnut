@@ -107,6 +107,7 @@ struct SessionConversationView: View {
     @State private var repinSignal = 0
     /// Voice mode, while it is on: its bar takes the composer's place.
     @State private var voiceMode: VoiceModeController?
+    @State private var voiceLink: VoicePageLink?
     /// `voiceModeOnOpen` is honoured once: a page shown again keeps the mode the
     /// person left it in.
     @State private var voiceModeOnOpenDone = false
@@ -336,20 +337,6 @@ struct SessionConversationView: View {
                     // Covered by the host's page, or by this page's own fork.
                     .environment(\.composerCovered, coveredByHost || forkedSession != nil)
             }
-        }
-        // Voice mode hears each turn end and each new row. A cheap key, not the
-        // rows: comparing a whole transcript on every body pass would cost the
-        // page's busiest moments, and nothing here is needed while it is off.
-        .onChange(of: voiceTurnKey) { _, key in
-            guard key != nil else { return }
-            voiceMode?.observe(rows: store.messages, streaming: store.streaming,
-                               turnRowsPending: store.turnRowsPending,
-                               liveText: store.liveText, liveTextTruncated: store.liveTextTruncated,
-                               turnEnds: store.turnEnds)
-        }
-        .onChange(of: lifecycle.pendingPermissions.map(\.requestId)) { _, ids in
-            guard let voiceMode, !ids.isEmpty else { return }
-            Task { await voiceMode.announceWaitingOnYou(requestIDs: ids) }
         }
         // Over the chat and its composer, until the page it opens with is on top.
         .overlay {
@@ -797,37 +784,12 @@ struct SessionConversationView: View {
         return send.id
     }
 
-    private struct VoiceTurnKey: Equatable {
-        let rows: Int
-        let lastID: String?
-        let lastLength: Int
-        let streaming: Bool
-        /// The turn-end read landing is a turn end too: a turn with nothing to read
-        /// may change no row, and voice mode still has to hear it.
-        let turnRowsPending: Bool
-        /// The answer being written grows: voice mode reads each finished sentence.
-        /// Its length in bytes, which a native string knows without counting.
-        let liveBytes: Int
-        /// Turn ends counted: a turn's end, told from the page pausing.
-        let turnEnds: Int
-    }
-
-    private var voiceTurnKey: VoiceTurnKey? {
-        guard voiceMode != nil else { return nil }
-        let last = store.historyMessages.last
-        return VoiceTurnKey(
-            rows: store.historyMessages.count, lastID: last?.id,
-            lastLength: last?.text.utf8.count ?? 0, streaming: store.streaming,
-            turnRowsPending: store.turnRowsPending, liveBytes: store.liveText.utf8.count,
-            turnEnds: store.turnEnds
-        )
-    }
-
     /// Voice mode on: what is on the page now is never read, only what comes next.
     private func startVoiceMode(awaitingAnswer: Bool, ackFor: String? = nil, saidAt: Date? = nil) {
         let voice = VoiceModeController.sessionPage(store, sessionID: session.id, awaitingAnswer: awaitingAnswer, ackForLaunch: ackFor, saidAt: saidAt)
         voice.closesInto = "session:\(session.id)"
         voiceMode = voice
+        voiceLink = VoicePageLink(voice: voice, store: store, lifecycle: lifecycle)
         // Hands-free listens at once (or once the answer on its way was read).
         voice.begin()
         AppLog.info("voice-mode", "voice mode on", ["sessionId": session.id, "handsFree": voice.handsFree ? "true" : "false"])
@@ -835,6 +797,8 @@ struct SessionConversationView: View {
 
     private func stopVoiceMode() {
         guard let voiceMode else { return }
+        voiceLink?.stop()
+        voiceLink = nil
         voiceMode.shutDown()
         self.voiceMode = nil
         AppLog.info("voice-mode", "voice mode off", ["sessionId": session.id])
@@ -1172,6 +1136,9 @@ final class SessionPageOperations {
     func setActive(_ active: Bool) {
         guard self.active != active else { return }
         self.active = active
+        // Voice mode goes on with Walnut left: the page is still read. LifecycleHub puts it to sleep once
+        // voice mode ends.
+        if !active, store.staysAwake { return }
         invalidate()
         guard visible else { return }
         if active {

@@ -507,6 +507,8 @@ final class ConnectionStore {
 }
 
 extension ConnectionStore: LifecycleSuspendable {
+    var staysAwake: Bool { VoiceOnAir.shared.goesOnAway }
+
     func suspendForBackground() {
         isActive = false
         probeTask?.cancel()

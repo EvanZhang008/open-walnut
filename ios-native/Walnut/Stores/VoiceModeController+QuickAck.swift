@@ -79,7 +79,7 @@ extension VoiceModeController {
     private func ackIsPast(kind: String, busy: Bool, since: Date, saidAt: Date?) -> String? {
         if Date().timeIntervalSince(since) > VoiceQuickAck.lateSeconds { return "late" }
         if !awaitingAnswer { return "the answer came first" }
-        if !isAppActive() { return "Walnut is away" }
+        if !isPresent { return "Walnut is away" }
         if recorder.state != .idle || startingTake { return "the person talks" }
         if duplex?.unrecordedTalk != nil { return Self.theyTalkOn }
         if speaker.isSpeaking || speakingSoon || ackSpeaking != nil { return "something is read" }

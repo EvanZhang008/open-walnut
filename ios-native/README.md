@@ -223,15 +223,28 @@ message on agent `general`).
 
 ## Voice mode when Walnut is left or the phone locks
 
-- Leaving Walnut or locking the phone ends what voice mode records. Hands-free sends the words
-  already said and listens again on the way back. A recording opened with a tap becomes text that
-  waits on the voice bar with **Send again**; it never goes by itself
-  (`VoiceModeController`, `VoiceRecorder.stopAsLeft`). Dictation in the message box is
-  not voice mode: it goes on behind a locked screen.
-- Because a lock ends the recording, the screen stays on while voice mode listens, for 10 minutes
-  at most. The keyboard key closes voice mode, and the phone locks as usual again. There is no
-  switch for it: to take it out, remove the `isIdleTimerDisabled` lines in
-  `Walnut/Views/Sessions/VoiceModeBar.swift`; a phone that locks by itself then ends the recording.
+- Hands-free voice mode goes on: it listens, sends on a pause, reads the answer and says when a card
+  waits. Its card (a Live Activity, `VoiceLiveActivityWidget`) says so on the Lock Screen and in the
+  Dynamic Island from the moment voice mode is on, and **Turn off voice** there turns it off. Only the
+  person turns it off: a quiet minute, a failed send and earphones taken out do not. Swiping the card
+  away turns it off too, and iOS ends a card after 8 hours, which does the same.
+- It needs `voice_talk_over` (one microphone that stays open: iOS lets no app open one from behind) and
+  Live Activities allowed for Walnut. Without either, leaving pauses hands-free: words already said are
+  sent, and it listens again on the way back, with a line that says how to turn the card on.
+- A call or Siri takes the microphone: the card says **Voice stopped**. It goes on by itself when iOS
+  gives the microphone back, or when Walnut is opened. Earphones put in or taken out change the
+  hardware under one running engine (`VoiceDuplex.changeOver`); taken out, the answer stops being read
+  aloud and it listens on.
+- With Walnut left only the session's page and the connection stay awake (`LifecycleHub`,
+  `staysAwake`), fed to voice mode by `VoicePageLink`, never by a view: iOS draws none then. A take
+  goes to the server while it is recorded only once someone talks in it.
+- A recording opened with a tap (hands-free off) ends when Walnut is left. It becomes text that waits
+  on the voice bar with **Send again**; it never goes by itself (`VoiceRecorder.stopAsLeft`).
+  Dictation in the message box is not voice mode: it goes on behind a locked screen.
+- The screen stays on while voice mode listens, until a quiet minute and for 10 minutes at most. There
+  is no switch for it: remove the `isIdleTimerDisabled` lines in
+  `Walnut/Views/Sessions/VoiceModeBar.swift` to take it out.
+- No simulator shows iOS's own part: a locked phone's microphone, a call, real earphones.
 
 ## Voice mode under a panel
 

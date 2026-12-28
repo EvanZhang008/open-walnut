@@ -84,6 +84,8 @@ const ALLOWED: Record<string, string> = {
     'it only writes buffers for the player node, in synthesizeNext(), checked there; it never speaks aloud itself',
   'ios-native/Walnut/Core/DuplexSpeaker.swift say .play()':
     'the node plays into the duplex engine: checked unless a stand-in is there, whose engine renders by hand to no device',
+  'ios-native/Walnut/Core/DuplexSpeaker.swift goOn .play()':
+    'the reading going on after other hardware took over: the same check as say()',
   'ios-native/Walnut/Core/DuplexSpeaker.swift DuplexSpeaker AVAudioPlayerNode(':
     'a node opens nothing: it sounds only through the duplex engine and play() in say(), both checked',
   'ios-native/Walnut/Views/Sessions/SessionMediaView.swift makeUIViewController AVPlayerViewController(':

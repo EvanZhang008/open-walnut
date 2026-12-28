@@ -48,16 +48,17 @@ extension SpeechOutput: VoiceSpeaker {}
 /// on (the baseline), and anything read before. A turn that ends while the person
 /// is recording is held, not dropped: Replay reads it.
 ///
-/// Nothing new starts speaking while Walnut is away (the phone locked, another app
-/// in front): an answer that becomes due then is read when Walnut is back. An
-/// answer already being read when the person leaves is read to its end.
+/// Hands-free goes on with Walnut left or the phone locked, while its card shows there
+/// (VoiceModeController+Away.swift). Without the card, and in the voice mode of one tap a
+/// take, nothing new starts speaking while Walnut is away: an answer that becomes due then
+/// is read when Walnut is back, and one already being read is read to its end.
 ///
 /// Hands-free (`handsFree`, the `voice_conversation` experiment): one tap turns
 /// voice mode on and it listens on its own. A pause after speech sends the take
 /// (`TalkPauseDetector`), the answer is read, and it listens again, with no tap in
 /// between. While it listens, the words heard so far show in the box
 /// (`VoiceLiveWords`). A tap of the mic sends what was said at once, or, before
-/// anything was said, pauses listening; a minute of quiet pauses it too. Over
+/// anything was said, pauses listening; nothing else does. Over
 /// the answer the mic is off (the phone's speaker would hear itself): a tap of the
 /// mic or Stop ends the reading and listens. The loop is in
 /// VoiceModeController+HandsFree.swift.
@@ -139,8 +140,8 @@ final class VoiceModeController {
     /// have said what they cut it for and talk once more.
     var stoppedReading: VoiceReading?
     @ObservationIgnored var spokeSinceStop = false
-    /// Hands-free is listening on its own: off after the person paused it, after a
-    /// minute of quiet, or after something failed, until a tap of the mic.
+    /// Hands-free is listening on its own: off after the person paused it, or after
+    /// something failed, until a tap of the mic.
     var listensOnItsOwn = false
     /// The take being recorded has heard speech (a tap then sends it, not pauses).
     var takeHeardSpeech = false
@@ -156,9 +157,20 @@ final class VoiceModeController {
     @ObservationIgnored var speakingSoon = false
     /// Listening stopped because Walnut went to the background; it resumes on return.
     @ObservationIgnored var pausedForAway = false
+
+    // Going on with Walnut left (VoiceModeController+Away.swift).
+    @ObservationIgnored var card: (any VoiceCard)?
+    /// iOS took the microphone while it listened on its own: it goes on once it can have it again.
+    var wasTaken = false
+    /// Nobody has said anything for `quietPauseSeconds`: listening goes on, and the screen may go dark.
+    var isQuiet = false
+    @ObservationIgnored var troubleSaidAgainFrom = Date.distantPast
+    @ObservationIgnored var toldCardIsOff = false
+    /// The cards on the page that wait for the person, some maybe not said yet.
+    @ObservationIgnored var waitingCards: [String] = []
     @ObservationIgnored var resignObserver: NSObjectProtocol?
     /// How long a quiet stretch after speech sends the take (the web's endSilenceMs),
-    /// and how long listening with nothing said pauses (the web's IDLE_MS). The unit
+    /// and how long a take with nothing said runs before the next one begins. The unit
     /// tests shorten them.
     @ObservationIgnored var pauseToSendSeconds: TimeInterval = 1.2
     @ObservationIgnored var quietPauseSeconds: TimeInterval = 60
@@ -281,6 +293,8 @@ final class VoiceModeController {
         self.notifications = notifications
         self.awaitingAnswer = awaitingAnswer
         self.recorder.surface = Self.surface(sessionID)
+        // Listening for hours sends the server nothing until someone talks.
+        self.recorder.uploadsOnceSpoken = handsFree
         // Retry sends at once here, so it takes only what was said to this conversation; a take of
         // another box (a letter's, another chat's) waits with Retry in that box and the chat's.
         self.recorder.restrictRecoveryToSurface = true
@@ -407,6 +421,7 @@ final class VoiceModeController {
                     if recorder.lastTakeHadNoWords { noteNoWords(take: takeID, heldASound: heldASound) }
                     if pausesIfEmpty {
                         listensOnItsOwn = false
+                        closeIfPaused()
                     } else {
                         listenOnAfterTheCut()
                     }
@@ -414,7 +429,7 @@ final class VoiceModeController {
                 }
                 // The recorder's own sentence says why.
                 keptNote = nil
-                if handsFree { listensOnItsOwn = false }
+                if handsFree { waitForTheirTap() }
                 if recorder.errorMessage == nil { notice = "No speech heard. Tap the mic and try again." }
                 return
             }
@@ -448,7 +463,9 @@ final class VoiceModeController {
         guard !trimmed.isEmpty else {
             if handsFree {
                 // The engine found no words in it: listen on (or stay paused, for a tap).
-                if pausesIfEmpty { listensOnItsOwn = false } else { resumeIfQuiet() }
+                if pausesIfEmpty { listensOnItsOwn = false }
+                // Paused, it only closes the microphone when Walnut was left meanwhile.
+                resumeIfQuiet()
                 return
             }
             notice = "No speech heard. Tap the mic and try again."
@@ -470,7 +487,7 @@ final class VoiceModeController {
             dropAck()
             awaitingAnswer = false
             // Not sent: listening on would talk past words that are not there.
-            listensOnItsOwn = false
+            waitForTheirTap(said: trimmed)
             if !ownerShowsUnsent(trimmed) { keepUnsent(trimmed) }
         }
         sending = nil
@@ -536,11 +553,18 @@ final class VoiceModeController {
 
     /// The session is waiting on the person (a permission or a question card).
     /// They may not be looking, so say it once per request; never over a take
-    /// or an answer being read.
+    /// or an answer being read (hands-free says it after, `resumeIfQuiet`).
     func announceWaitingOnYou(requestIDs: [String]) async {
-        let fresh = Self.newRequests(requestIDs, announced: announcedRequests)
-        announcedRequests.formUnion(requestIDs)
-        // Not while Walnut is away either: nothing new is read then. The card and
+        waitingCards = requestIDs
+        await sayWaitingCard()
+    }
+
+    var hasCardToSay: Bool { !Self.newRequests(waitingCards, announced: announcedRequests).isEmpty }
+
+    func sayWaitingCard() async {
+        let fresh = Self.newRequests(waitingCards, announced: announcedRequests)
+        if !handsFree { announcedRequests.formUnion(waitingCards) }
+        // Not while Walnut is away and nothing is read there. The card and
         // the status line are on the page when the person is back.
         guard !fresh.isEmpty else { return }
         // After the acknowledgement being said, never instead of the card.
@@ -549,10 +573,11 @@ final class VoiceModeController {
             // The answer goes first when it waited too; closed meanwhile, nothing is said.
             guard !speakingSoon, activeObserver != nil else { return }
         }
-        guard let first = fresh.first, isAppActive(), !speaker.isSpeaking, !startingTake else { return }
+        guard let first = fresh.first, isPresent, !speaker.isSpeaking, !startingTake else { return }
         // A hands-free take nobody spoke into yet gives way; one with words does not.
         if handsFree, recorder.state == .recording, !takeMayHoldWords { yieldTake(reason: "gave way to a card") }
         guard recorder.state == .idle else { return }
+        announcedRequests.formUnion(waitingCards)
         speakingSoon = true
         stoppedReading = nil
         await speaker.speak(Self.needsAnswerLine, language: "en-US", id: "needs-answer-\(first)")
@@ -582,6 +607,7 @@ final class VoiceModeController {
     /// provisional row's grace ran out while away, and its canonical row is late).
     func appBecameActive() {
         evaluate(now: Date())
+        cameBack()
         if pausedForAway {
             pausedForAway = false
             resumeIfQuiet()
@@ -621,6 +647,7 @@ final class VoiceModeController {
         enqueueChain?.cancel()
         speaker.stop(handoff: false)
         duplex?.stop()
+        endCard()
         if recorder.state == .recording { recorder.preserveAndStop(reason: "view-dismissed") }
         if closesInto != nil, let words = unsentText {
             unsentText = nil
@@ -699,7 +726,7 @@ final class VoiceModeController {
             // rows the page reads on return) reads it then. Before this, the
             // provisional row's grace timer could fire away from the page and read
             // a new answer in the background (App Store gate r9, LOW 2).
-            guard isAppActive() else { return }
+            guard isPresent else { return }
             // A take is opening: decided once it is open (`startTake` asks again).
             guard !startingTake else { return }
             provisionalSince = nil
@@ -720,7 +747,7 @@ final class VoiceModeController {
         speakingSoon = true
         guard await waitForAck() else { return }
         // Left Walnut while the acknowledgement was said: read on return, as any new answer.
-        if !isAppActive(), row.id == lastAnswer?.id, takeAsUnread(row) {
+        if !isPresent, row.id == lastAnswer?.id, takeAsUnread(row) {
             // Also closes an open mic (`followSpeaking`).
             followSpeaking()
             return

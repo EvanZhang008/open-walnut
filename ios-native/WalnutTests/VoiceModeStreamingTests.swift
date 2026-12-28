@@ -314,8 +314,10 @@ final class VoiceModeStreamingTests: XCTestCase {
         r.voice.begin()
         await waitUntil("listening") { r.voice.phase == .listening }
         r.mic.level = -54
-        await waitUntil("paused") { r.voice.pausedByPerson && r.voice.phase == .ready }
-        XCTAssertEqual(store.pending().count, 1, "the soft take is kept, with Retry")
+        await waitUntil("the next take") { r.takeURLs.count == 2 }
+        let id = r.takeURLs[0].deletingPathExtension().lastPathComponent
+        XCTAssertTrue(store.pending().contains { $0.id == id }, "the soft take is kept, with Retry")
+        XCTAssertFalse(r.voice.pausedByPerson)
         XCTAssertEqual(r.sent, [], "nothing is sent on its own")
     }
 
@@ -338,8 +340,7 @@ final class VoiceModeStreamingTests: XCTestCase {
         r.voice.quietPauseSeconds = 1
         r.voice.begin()
         await waitUntil("listening") { r.voice.phase == .listening }
-        await waitUntil("paused") { r.voice.pausedByPerson && r.voice.phase == .ready }
-        XCTAssertEqual(store.pending().count, 0)
+        await waitUntil("the next take") { r.takeURLs.count == 2 }
         XCTAssertFalse(FileManager.default.fileExists(atPath: r.takeURLs[0].path))
     }
 

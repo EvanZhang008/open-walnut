@@ -3,7 +3,7 @@ import Foundation
 /// Hands-free voice mode: listen, hear the pause, send, read the answer, listen again.
 ///
 ///   listening ──(speech, then a 1.2 s pause)──▶ transcribing ──(words)──▶ waiting
-///       ▲   │ (a tap before any words, a minute of quiet, a failure)             │
+///       ▲   │ (a tap before any words, a failure)                                │
 ///       │   └──────────────▶ paused ──(a tap)──▶ listening                       ▼
 ///       └────────────(the answer was read, or the turn had nothing to read)── speaking
 ///
@@ -27,6 +27,8 @@ extension VoiceModeController {
     func begin() {
         guard handsFree else { return }
         listensOnItsOwn = true
+        // Before the microphone: iOS keeps one open with Walnut left only under a card that shows.
+        putUpCard()
         if let quickAck { Task { await quickAck.learn() } }
         if let words = ackForLaunch {
             ackForLaunch = nil
@@ -34,12 +36,14 @@ extension VoiceModeController {
         }
         if let duplex {
             duplex.onBargeIn = { [weak self] in self?.bargeIn() }
+            followTheHardware(duplex)
             // The engine first, so the first answer and the first take both go through it.
             Task {
                 if !(await duplex.start()) {
-                    self.duplex = nil
-                    self.replaceSpeaker(with: SpeechOutput.shared)
+                    self.loseDuplex()
                 }
+                // Walnut may have been left while it switched on.
+                self.awayChanged()
                 self.resumeIfQuiet()
                 self.evaluate(now: Date())
             }
@@ -53,6 +57,16 @@ extension VoiceModeController {
 
     /// Listen again when nothing else is going on: no take, no voice, no answer due.
     func resumeIfQuiet() {
+        closeIfPaused()
+        // A card that came while an answer was read, or while they talked.
+        if handsFree, hasCardToSay, isPresent, !pausedForAway, !speaker.isSpeaking, !speakingSoon, ackSpeaking == nil,
+           recorder.state == .idle, !startingTake, !isClosed {
+            Task {
+                await sayWaitingCard()
+                if !speaker.isSpeaking, !speakingSoon { await startTake(fromTap: false) }
+            }
+            return
+        }
         guard mayListenOnItsOwn, recorder.state == .idle, !startingTake else { return }
         Task { await startTake(fromTap: false) }
     }
@@ -62,7 +76,7 @@ extension VoiceModeController {
     /// an answer is written and read (the speaker is quiet between its sentences); once
     /// the person cut it, it listens.
     private var mayListenOnItsOwn: Bool {
-        handsFree && listensOnItsOwn && !retrying && !pausedForAway && isAppActive()
+        handsFree && listensOnItsOwn && !retrying && !pausedForAway && isPresent
             && !speaker.isSpeaking && !speakingSoon && ackSpeaking == nil && !awaitingAnswer && !streamTurnBeingRead
     }
 
@@ -99,6 +113,7 @@ extension VoiceModeController {
             }
         case .idle:
             listensOnItsOwn = true
+            isQuiet = false
             noteCut()
             speakingFollow?.cancel()
             speakingSoon = false
@@ -113,7 +128,7 @@ extension VoiceModeController {
     /// them from a moment before they were heard.
     func bargeIn() {
         guard handsFree, recorder.state == .idle, !startingTake, speaker.isSpeaking,
-              isAppActive(), !pausedForAway else { return }
+              isPresent, !pausedForAway else { return }
         listensOnItsOwn = true
         noteCut()
         speakingFollow?.cancel()
@@ -162,7 +177,7 @@ extension VoiceModeController {
         saidOver = nil
         guard recorder.state == .idle, !startingTake, !retrying else { return }
         takeSaidOver = nil
-        guard fromTap ? handsFree && listensOnItsOwn && isAppActive() : mayListenOnItsOwn else { return }
+        guard fromTap ? handsFree && listensOnItsOwn && isPresent : mayListenOnItsOwn else { return }
         startingTake = true
         defer { startingTake = false }
         speaker.stop(handoff: true)
@@ -171,6 +186,7 @@ extension VoiceModeController {
         ])
         let started = await openMic(preRoll: preRoll)
         takePreRoll = duplex != nil ? preRoll : 0
+        if started { wasTaken = false }
         guard started else {
             listensOnItsOwn = false
             notice = recorder.errorMessage ?? "Couldn't start the microphone."
@@ -178,10 +194,11 @@ extension VoiceModeController {
         }
         // Turned off, the app left, or an answer started while the mic was opening:
         // the answer has the audio session, so the take gives way.
-        guard listensOnItsOwn, !pausedForAway, isAppActive(), !speaker.isSpeaking, !speakingSoon else {
+        guard listensOnItsOwn, !pausedForAway, isPresent, !speaker.isSpeaking, !speakingSoon else {
             yieldTake(reason: "opened too late")
             return
         }
+        if !isQuiet { WalnutAPI.wakeVoiceEngine() }
         var detector = TalkPauseDetector()
         detector.sendsOnPause = true
         detector.pauseToSend = pauseToSendSeconds
@@ -206,9 +223,10 @@ extension VoiceModeController {
             var on = duplex.isOn
             if !on { on = await duplex.start() }
             if on { return await recorder.start(on: duplex, preRoll: preRoll) }
+            // A call has the microphone: it comes back with the call's end.
+            if wasTaken, !duplex.isBroken { return false }
             // The engine would not start: the usual speaker and recorder, for this voice mode.
-            self.duplex = nil
-            replaceSpeaker(with: SpeechOutput.shared)
+            loseDuplex()
         }
         #if DEBUG
         if let path = TalkDebug.replayFile {
@@ -260,8 +278,12 @@ extension VoiceModeController {
                 if self.detector.hasSpeech != self.takeHeardSpeech {
                     self.takeHeardSpeech = self.detector.hasSpeech
                     if self.takeHeardSpeech { self.noteSpokeAfterStop() }
-                    // It may have gone back to sleep while nobody talked.
-                    if self.takeHeardSpeech { WalnutAPI.wakeVoiceEngine() }
+                    if self.takeHeardSpeech {
+                        self.isQuiet = false
+                        // It may have gone back to sleep while nobody talked.
+                        WalnutAPI.wakeVoiceEngine()
+                        self.recorder.speechBegan()
+                    }
                 }
                 self.hearTakeSoFar(elapsed: elapsed)
                 switch decision {
@@ -273,10 +295,11 @@ extension VoiceModeController {
                     ])
                     self.logTakeEnd(decision == .tooLong ? "max duration" : "pause", seconds: elapsed)
                     Task { await self.finishTake() }
+                case .noSpeech where level >= self.detector.thresholdDB:
+                    // Someone may be starting to talk: the next take would lack their first word.
+                    continue
                 case .noSpeech:
-                    AppLog.info("voice-mode", "listening paused after a quiet minute", [:])
-                    self.endQuietTake()
-                    self.listensOnItsOwn = false
+                    self.quietMinute()
                 }
                 return
             }
@@ -328,16 +351,21 @@ extension VoiceModeController {
             self.speakingSoon = false
             // Read to its end with Walnut away: the open mic closes (nothing is listened
             // to away); a take reopens it on return.
-            if self.pausedForAway || !self.isAppActive(), self.recorder.state != .recording {
+            if self.pausedForAway || !self.isPresent, self.recorder.state != .recording {
                 self.duplex?.stop()
             }
             self.resumeIfQuiet()
         }
     }
 
-    /// Walnut leaves the front: a take nobody spoke into is dropped and listening
-    /// waits for the return; words already said are sent.
+    /// Walnut leaves the front. With its card showing, voice mode goes on. Without: a take nobody
+    /// spoke into is dropped and listening waits for the return; words already said are sent.
     func appWillResign() {
+        guard !goesOnAway else {
+            AppLog.info("voice-mode", "going on with Walnut left", [:])
+            closeIfPaused(leaving: true)
+            return
+        }
         // Away, nothing is listened to: the open mic closes unless the voice still reads
         // (an answer being read is read to its end); a take reopens it on return.
         if let duplex, duplex.isOn, !speaker.isSpeaking, recorder.state != .recording {

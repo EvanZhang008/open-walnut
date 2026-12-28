@@ -279,6 +279,8 @@ final class TalkSession {
         self.destination = destination
         guard isPaired() else { throw StartError.notPaired }
         let foreground = isForeground()
+        // One microphone: the take they pressed for has it.
+        if VoiceOnAir.shared.wantsTheMicrophoneAway, !foreground { VoiceOnAir.shared.turnOffAll(why: "a take of Talk to Walnut") }
         switch micAccess() {
         case .denied: throw StartError.micDenied
         case .undetermined where !foreground: throw StartError.micNotAsked
@@ -842,6 +844,7 @@ final class TalkSession {
         // limit); `recovering` is that read and the listing after it.
         let launchedAt = Date()
         recovering = Task { await self.listKeptTakes(copy: copy, before: launchedAt) }
+        VoiceLiveActivity.endLeftovers()
         // A take listed below gets a new entry id, which no card the dead process left
         // carries: the leftovers end now, before the read.
         activity.endLeftovers(keeping: Set(outbox.entries.map(\.id)))

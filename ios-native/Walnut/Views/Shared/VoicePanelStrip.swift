@@ -42,16 +42,30 @@ final class VoiceOnAir {
         lives.removeAll { $0.voice === voice }
     }
 
+    /// A voice mode goes on with Walnut left, so what it needs of the app stays awake.
+    var goesOnAway: Bool { lives.contains { $0.voice.goesOnAway } }
+
+    /// Or iOS took the microphone from it for a while, and it would take it back.
+    var wantsTheMicrophoneAway: Bool { lives.contains { $0.voice.goesOnAway || $0.voice.wasTaken } }
+
+    func turnOff(_ voice: VoiceModeController) { lives.first { $0.voice === voice }?.turnOff() }
+
+    /// The card's button, or something else that takes the microphone with Walnut left.
+    func turnOffAll(why: String) {
+        AppLog.info("voice-mode", "turned off from outside Walnut", ["by": why])
+        for live in lives { live.turnOff() }
+        // One a process that died left up has no voice mode under it.
+        VoiceLiveActivity.endLeftovers()
+    }
+
     /// The newest voice mode `panel` covers.
     func covered(by panel: UUID) -> Live? {
         lives.last { !$0.inside.contains(panel) }
     }
 }
 
-/// What the strip says voice mode is doing: the voice bar's phases in a word or two.
-enum VoicePanelStatus: Equatable {
-    case listening, sending, working, needsAnswer, speaking, paused
-
+/// What the strip says voice mode is doing: the voice bar's phases (the words are in VoiceActivityAttributes.swift).
+extension VoicePanelStatus {
     init(
         phase: VoiceModeController.Phase, handsFree: Bool, sayingAck: Bool, pausedByPerson: Bool, working: Bool, needsAnswer: Bool = false
     ) {
@@ -65,28 +79,6 @@ enum VoicePanelStatus: Equatable {
         case .speaking: self = sayingAck ? .working : .speaking
         case .ready:
             if handsFree { self = pausedByPerson ? .paused : .listening } else { self = working ? .working : .paused }
-        }
-    }
-
-    var words: String {
-        switch self {
-        case .listening: "Listening"
-        case .sending: "Sending"
-        case .working: "Working on it"
-        case .needsAnswer: "Waiting for you"
-        case .speaking: "Speaking"
-        case .paused: "Voice is paused"
-        }
-    }
-
-    /// The strip's layout is made for these, so the words never move from one phase to the next.
-    static let longest = [VoicePanelStatus.paused, .needsAnswer].map(\.words)
-
-    var icon: String {
-        switch self {
-        case .listening, .sending, .working, .needsAnswer: "mic"
-        case .speaking: "waveform"
-        case .paused: "mic.slash"
         }
     }
 }
@@ -157,11 +149,7 @@ private struct VoicePanelStripModifier: ViewModifier {
 
 @MainActor
 private extension VoiceOnAir.Live {
-    var status: VoicePanelStatus {
-        VoicePanelStatus(
-            phase: voice.phase, handsFree: voice.handsFree, sayingAck: voice.isSayingAck,
-            pausedByPerson: voice.pausedByPerson, working: working, needsAnswer: needsAnswer)
-    }
+    var status: VoicePanelStatus { voice.status(working: working, needsAnswer: needsAnswer) }
 }
 
 extension View {

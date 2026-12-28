@@ -37,6 +37,8 @@ final class DuplexSpeaker: VoiceSpeaker {
     /// The reading the person stopped: pieces still on their way for it are not said.
     @ObservationIgnored private var stoppedID: String?
     @ObservationIgnored private let standIn: (any DuplexStandIn)?
+    /// The hardware changes under it: silent, and still reading.
+    @ObservationIgnored private var held = false
     /// Switches the duplex engine on again (it closes while Walnut is away).
     @ObservationIgnored var ensureRunning: (() async -> Bool)?
 
@@ -122,6 +124,7 @@ final class DuplexSpeaker: VoiceSpeaker {
         AppLog.info("voice-mode", replacing ? "speaking over the open mic" : "speaking on over the open mic", [
             "id": id, "language": language, "chars": String(trimmed.count),
         ])
+        guard !held else { return }
         if !player.isPlaying { player.play() }
         synthesizeNext()
     }
@@ -195,7 +198,7 @@ final class DuplexSpeaker: VoiceSpeaker {
 
     /// Where the voice is, and whether it ended (the duplex engine's ticker, 20 times a second).
     func updateProgress() {
-        guard speakingID != nil else { return }
+        guard speakingID != nil, !held else { return }
         let now = played.position(generation: generation)
         if let now, var current = ownReading {
             let word = Self.word(in: current.text, at: now.char, within: now.piece)
@@ -227,13 +230,38 @@ final class DuplexSpeaker: VoiceSpeaker {
             fallback.stop(handoff: handoff)
             fellBack = false
         }
+        silence()
+        speakingID = nil
+        held = false
+    }
+
+    private func silence() {
         generation += 1
         pending = []
         synthesizing = false
         played.reset(generation: generation)
         if synthesizer.isSpeaking { synthesizer.stopSpeaking(at: .immediate) }
         player.stop()
-        speakingID = nil
+    }
+
+    /// The engine stopped for other hardware and starts again at once: what was not said yet waits.
+    func hold() {
+        guard speakingID != nil, !held else { return }
+        silence()
+        held = true
+    }
+
+    /// Read on from the word it was at.
+    func goOn() {
+        guard held else { return }
+        held = false
+        guard let current = ownReading, speakingID == current.id else { return }
+        let text = current.text as NSString
+        let rest = text.substring(from: min(current.spoken.location, text.length))
+        guard rest.contains(where: \.isLetter), standIn != nil || !AudioSilence.isOn else { return }
+        pending = [(rest, SpokenText.language(of: rest), text.length - (rest as NSString).length)]
+        player.play()
+        synthesizeNext()
     }
 
     /// The word around UTF-16 offset `char`, inside `piece`.

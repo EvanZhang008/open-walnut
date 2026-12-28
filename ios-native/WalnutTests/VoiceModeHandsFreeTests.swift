@@ -354,18 +354,16 @@ final class VoiceModeHandsFreeTests: XCTestCase {
         await waitUntil("sent") { r.sent == ["Turn on the lights"] }
     }
 
-    /// The engine decides after a quiet stretch (the detector can miss a voice): a quiet
-    /// room has no words in it, and listening pauses.
-    func testAQuietStretchPausesListening() async {
+    /// Only the person pauses it (the user, 2026-12-21): a quiet take gives way to the next one.
+    func testAQuietStretchListensOn() async {
         let r = rig()
         defer { r.voice.shutDown() }
         r.words = ""
         r.voice.begin()
         await waitUntil("listening") { r.voice.phase == .listening }
-        await waitUntil("paused after the quiet", seconds: 4) { r.voice.pausedByPerson }
-        XCTAssertEqual(r.voice.phase, .ready)
+        await waitUntil("a second take after the quiet", seconds: 4) { r.mics.count == 2 }
+        XCTAssertFalse(r.voice.pausedByPerson)
         XCTAssertEqual(r.sent, [], "a quiet take sent something")
-        XCTAssertEqual(r.mics.count, 1)
     }
 
     func testATakeWithNoWordsInItListensOn() async {

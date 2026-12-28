@@ -172,7 +172,67 @@ final class VoiceModeAwayUITests: VoiceModeUITestBase {
         assertOffAndKept("tab-2-back")
     }
 
-    /// Another app, then the lock screen: it stops, and listens again on the way back.
+    /// The switches Evan has on: with another app in front it hears him, sends, and reads the answer.
+    @MainActor
+    func testWithAnotherAppInFrontItListensSendsAndReads() throws {
+        try openTheSession(handsFree: true, talkOver: true, ["-walnut.debug.silentRoomSaysLeft", "4"])
+        listen()
+        attach(app, "left-1-listening-in-front")
+        XCUIDevice.shared.press(.home)
+        sleep(2)
+        shotOfThePhone("left-2-another-app")
+        sleep(22)
+        shotOfThePhone("left-3-another-app-later")
+        app.activate()
+        XCTAssertTrue(status.waitForExistence(timeout: 10), "voice mode was gone after another app")
+        attach(app, "left-4-back")
+        XCTAssertTrue(said.exists, "what he said with another app in front was not sent: \(status.label)")
+        XCTAssertFalse(element(app, "voiceMode.sendAgain").exists, "his words were kept unsent")
+        XCTAssertFalse(status.label.contains("Paused"), "it paused by itself: \(status.label)")
+        listen(timeout: 60)
+    }
+
+    /// On the lock screen its card says it listens, follows what it does, and turns it off.
+    @MainActor
+    func testOnTheLockScreenTheCardSaysItListensAndTurnsItOff() throws {
+        try openTheSession(handsFree: true, talkOver: true, ["-walnut.debug.silentRoomSaysLeft", "6"])
+        listen()
+        XCUIDevice.shared.perform(NSSelectorFromString("pressLockButton"))
+        sleep(2)
+        XCUIDevice.shared.press(.home)
+        XCTAssertTrue(onThePhone("Listening").waitForExistence(timeout: 10), "the lock screen does not say it listens")
+        shotOfThePhone("lock-1-listening")
+        // iOS asks once, with the first card on a lock screen.
+        let allow = springboard.buttons["Allow"]
+        if allow.exists, allow.isHittable { allow.tap() }
+        XCTAssertTrue(onThePhone("Speaking").waitForExistence(timeout: 25), "the answer was not read with the phone locked")
+        shotOfThePhone("lock-2-reads-the-answer")
+        let off = springboard.buttons["Turn off voice"]
+        XCTAssertTrue(off.waitForExistence(timeout: 5), "no way to turn it off on the lock screen")
+        off.tap()
+        XCTAssertTrue(off.waitForNonExistence(timeout: 10), "the card stayed")
+        shotOfThePhone("lock-3-turned-off")
+        app.activate()
+        XCTAssertTrue(element(app, "chat.voiceMode").waitForExistence(timeout: 15), "voice mode is still on")
+        XCTAssertFalse(status.exists)
+        attach(app, "lock-4-back-off")
+    }
+
+    private var springboard: XCUIApplication { XCUIApplication(bundleIdentifier: "com.apple.springboard") }
+
+    private func onThePhone(_ words: String) -> XCUIElement {
+        springboard.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", words)).firstMatch
+    }
+
+    private func shotOfThePhone(_ name: String) {
+        let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        shot.name = name
+        shot.lifetime = .keepAlways
+        add(shot)
+    }
+
+    /// Without the microphone open over the voice it cannot go on from behind: it stops, and listens again
+    /// on the way back.
     @MainActor
     func testAnotherAppOrTheLockScreenPausesIt() throws {
         try openTheSession(handsFree: true)
@@ -269,11 +329,12 @@ final class VoiceModeAwayUITests: VoiceModeUITestBase {
     }
 
     @MainActor
-    private func openTheSession(handsFree: Bool, _ arguments: [String] = []) throws {
+    private func openTheSession(handsFree: Bool, talkOver: Bool = false, _ arguments: [String] = []) throws {
         let audio = try XCTUnwrap(Bundle(for: Self.self).path(forResource: "talk-en", ofType: "caf"))
         app = UITestLaunch.launch([
             UITestLaunch.serverURLArgument, Self.demoURL, "-walnut.deviceToken", Self.demoToken, "-walnut.debug.showTouches", "YES",
-        ] + (handsFree ? ["-walnut.debug.demoExperiments", "voice_conversation", "-walnut.debug.talkReplayFile", audio] : []) + arguments)
+        ] + (handsFree ? ["-walnut.debug.demoExperiments", "voice_conversation" + (talkOver ? ",voice_talk_over" : ""), "-walnut.debug.talkReplayFile", audio] : [])
+            + (talkOver ? ["-walnut.debug.silentRoom", audio] : []) + arguments)
         XCTAssertTrue(app.tab(.tasks).waitForExistence(timeout: 60), "the demo never opened")
         app.tab(.tasks).tap()
         if !element(app, "tasks.drawer.scrim").waitForExistence(timeout: 3) { openDrawer() }

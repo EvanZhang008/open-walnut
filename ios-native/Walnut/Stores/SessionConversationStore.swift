@@ -117,6 +117,8 @@ final class SessionConversationStore {
     /// When each file send's progress was last written to its kept copy.
     @ObservationIgnored private var heldSavedAt: [String: Date] = [:]
     private var isActive = true
+    /// Voice mode on this page goes on with Walnut left (`VoicePageLink`).
+    @ObservationIgnored var staysAwakeFor: (() -> Bool)?
     /// Only open() claims a screen. A speculative SwiftUI initializer must not
     /// become a foreground stream owner before its page has ever appeared.
     private var viewClosed = true
@@ -3563,6 +3565,7 @@ final class SessionConversationStore {
 }
 
 extension SessionConversationStore: LifecycleSuspendable {
+    var staysAwake: Bool { staysAwakeFor?() ?? false }
     func suspendForBackground() { suspend() }
     func resumeForForeground() { resume() }
 }

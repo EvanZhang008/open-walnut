@@ -33,9 +33,9 @@ struct VoiceModeBar: View {
 
     var body: some View {
         bar
-            // The phone locking itself ends a take, and someone talking touches nothing. Ten minutes at
-            // most: a take opened with a tap and forgotten must not keep the phone lit.
-            .onChange(of: voice.phase == .listening && voice.recorder.elapsed < 600, initial: true) { _, awake in
+            // Someone talking touches nothing, and the words show as they talk. Until a quiet minute, and
+            // ten minutes at most: a take opened with a tap and forgotten must not keep the phone lit.
+            .onChange(of: voice.phase == .listening && !voice.isQuiet && voice.recorder.elapsed < 600, initial: true) { _, awake in
                 UIApplication.shared.isIdleTimerDisabled = awake
             }
             // A panel over this bar says voice mode is on, and turns it off, in its place.
