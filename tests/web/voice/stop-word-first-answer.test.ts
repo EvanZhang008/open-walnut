@@ -47,7 +47,7 @@ describe('the first answer after a silence: the answer is taken out of the mic f
     // Not before the sound has reached the mic at the longest delay and been looked at twice; and then the room is learned at once.
     expect(knownAtMs! - 2000).toBeGreaterThan(600);
     expect(knownAtMs! - 2000).toBeLessThan(1500);
-    expect(readyAtMs! - knownAtMs!).toBeLessThan(400);
+    expect(readyAtMs! - knownAtMs!).toBeLessThan(400); // wall-clock-ok: places in the made-up sound, counted in its samples; no clock is read
     expect(rms(left, lead + 6 * RATE)).toBeLessThan(0.02 * rms(mic, lead + 6 * RATE));
   });
 
