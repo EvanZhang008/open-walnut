@@ -13,6 +13,7 @@ import { MicInput } from '@/components/common/BoxMic';
 import { pickOnMove, usePickedRow } from '../usePickedRow';
 import { EmptyState } from '@/components/common/EmptyState';
 import { ICON_ARROW_LEFT, ICON_STAR_FILLED } from '@/components/common/Icons';
+import { isImeKey } from '@/utils/ime-key';
 import '@/styles/pick-and-nav.css';
 import { keyIsTheKeysOwn, pressActs } from '@/components/controls/press-acts';
 
@@ -87,7 +88,7 @@ export function TaskSearchPanel({ tasks, focusedTaskId, onSelect, onBack }: Task
   }, [selectedIdx]);
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
-    if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+    if (isImeKey(e.nativeEvent)) return;
     // The Back key's own Enter and Space go back: they do not pick the highlighted row.
     if (keyIsTheKeysOwn(e)) return;
     if (e.key === 'ArrowDown') {

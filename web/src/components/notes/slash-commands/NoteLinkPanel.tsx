@@ -13,6 +13,7 @@ import { listNoAnswer, mayOfferNew, resolveWikiLinkTarget } from '../wiki-link/r
 import { MicInput } from '@/components/common/BoxMic';
 import { EmptyState } from '@/components/common/EmptyState';
 import { ICON_ARROW_LEFT } from '@/components/common/Icons';
+import { isImeKey } from '@/utils/ime-key';
 import '@/styles/pick-and-nav.css';
 import { keyIsTheKeysOwn, pressActs } from '@/components/controls/press-acts';
 
@@ -68,7 +69,7 @@ export function NoteLinkPanel({ list, onSelect, onBack }: NoteLinkPanelProps) {
   }, [results, showCreate, query, onSelect]);
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
-    if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+    if (isImeKey(e.nativeEvent)) return;
     // The Back key's own Enter and Space go back: they do not pick the highlighted row.
     if (keyIsTheKeysOwn(e)) return;
     if (e.key === 'ArrowDown') {

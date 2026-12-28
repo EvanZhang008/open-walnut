@@ -14,6 +14,7 @@ import { useOverlayLayer } from '@/hooks/useOverlayLayer';
 import { useBesideCaret } from './useBesideCaret';
 import { pickOnMove, usePickedRow } from './usePickedRow';
 import { closedHere } from './extensions/tell-on-change';
+import { isImeKey } from '@/utils/ime-key';
 import '@/styles/pick-and-nav.css';
 
 export interface TagSuggestion { tag: string; count: number }
@@ -53,7 +54,7 @@ export function TagAutocomplete({ editor, state, tags, onClose, onSelect }: TagA
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.isComposing || e.keyCode === 229) return;
+      if (isImeKey(e)) return;
       if (e.key === 'ArrowDown') { e.preventDefault(); e.stopPropagation(); pick(selectedIdx + 1); return; }
       if (e.key === 'ArrowUp') { e.preventDefault(); e.stopPropagation(); pick(selectedIdx - 1); return; }
       if (e.key === 'Enter' || e.key === 'Tab') { e.preventDefault(); e.stopPropagation(); choose(selectedIdx); return; }

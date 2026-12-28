@@ -79,6 +79,15 @@ describe('the picked row of a list in a note', () => {
     expect(list.picked()).toBe('rose')
   })
 
+  it('is not the row that makes a note when he did not go to it and a row that answers came', async () => {
+    const list = await mount({ query: 'zebra', found: [], withNew: true })
+    expect(list.picked()).toBe('new')
+    await list.show({ query: 'zebra', found: [], withNew: true })
+    expect(list.picked(), 'still the only row').toBe('new')
+    await list.show({ query: 'zebra', found: ['zebra crossing'], withNew: true })
+    expect(list.picked()).toBe('zebra crossing')
+  })
+
   it('stays inside the list at either end', async () => {
     const list = await mount({ query: 'r', found: ['rose', 'rue'] })
     await list.pick(-1)

@@ -11,6 +11,7 @@ import type { NoteSlashCommand, SlashCommandGroup } from './types';
 import { NOTE_SLASH_COMMANDS, GROUP_LABELS } from './types';
 import { EmptyState } from '@/components/common/EmptyState';
 import { pickOnMove } from '../usePickedRow';
+import { isImeKey } from '@/utils/ime-key';
 import '@/styles/pick-and-nav.css';
 
 interface SlashCommandMenuProps {
@@ -80,6 +81,7 @@ export function SlashCommandMenu({ query, atBlockStart, onSelect, onClose }: Sla
   // Keyboard handler — capture phase so we intercept before Tiptap
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
+      if (isImeKey(e)) return; // an Escape too: it drops the word being composed
       if (e.key === 'Escape') {
         e.preventDefault();
         e.stopPropagation();
@@ -87,7 +89,6 @@ export function SlashCommandMenu({ query, atBlockStart, onSelect, onClose }: Sla
         return;
       }
       if (filtered.length === 0) return;
-      if (e.isComposing || e.keyCode === 229) return;
 
       if (e.key === 'ArrowDown') {
         e.preventDefault();

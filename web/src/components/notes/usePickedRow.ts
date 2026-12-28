@@ -22,6 +22,8 @@ interface Rows<T> {
  * itself is held, by its key: the list is read again behind it (what is typed in a note is saved, and a save
  * has the notes list read again). Held by its number, the pick went back to the first row or on to another
  * note, and Enter linked that one (2026-12-28). It stays among the rows shown for as long as it answers.
+ * The row that makes what was typed is held only once he went to it: picked because nothing else answered, it
+ * gives way to the first row that does, or Enter would make a second note.
  */
 export function usePickedRow<T>(query: string, { found, limit, keyOf, withNew = false, isNew }: Rows<T>) {
   const [held, setHeld] = useState<{ query: string; key: string | null }>({ query, key: null });
@@ -40,7 +42,8 @@ export function usePickedRow<T>(query: string, { found, limit, keyOf, withNew = 
   if (withNew) keys.push(NEW);
   const picked = was === null ? 0 : Math.max(0, keys.indexOf(was));
   const key = keys[picked] ?? null;
-  if (held.query !== query || held.key !== key) setHeld({ query, key });
+  const hold = key === NEW && was === null ? null : key;
+  if (held.query !== query || held.key !== hold) setHeld({ query, key: hold });
 
   /** Pick the row at `i`; past either end, the last one there. */
   const pick = (i: number) => {

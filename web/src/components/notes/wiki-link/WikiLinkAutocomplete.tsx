@@ -16,6 +16,7 @@ import { useBesideCaret } from '../useBesideCaret';
 import { pickOnMove, usePickedRow } from '../usePickedRow';
 import { closedHere } from '../extensions/tell-on-change';
 import { WIKI_LINK_KEY } from './WikiLinkExtension';
+import { isImeKey } from '@/utils/ime-key';
 import '@/styles/pick-and-nav.css';
 
 /** The rows shown. */
@@ -71,6 +72,7 @@ export function WikiLinkAutocomplete({
   // Keyboard navigation
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
+      if (isImeKey(e)) return; // Enter takes the word being composed, not a note
       if (e.key === 'ArrowDown') {
         e.preventDefault();
         e.stopPropagation();
