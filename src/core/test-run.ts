@@ -22,8 +22,9 @@
  * check can find what it made.
  *
  * On a real install a test run only reads, unless its label says it means that Walnut
- * (`production:<label>`): every other write of it is refused at the two doors a request comes in by
- * (web/middleware/test-run.ts, web/ws/handler.ts), so a new route needs no guard of its own. Why
+ * (`production:<label>`): every other write of it is refused at the doors a request comes in by
+ * (web/middleware/test-run.ts, web/ws/handler.ts, and on the companion a host's relayed call,
+ * leader/backup-gateway.ts), so a new route needs no guard of its own. Why
  * (2026-12-27): two batches of test calls reached the user's Walnut in a day, 1,324 clips to his
  * speech engine and 49 thread_create calls of a practice session (lib/practice-run.ts), each
  * from a script whose author never meant it to go there.

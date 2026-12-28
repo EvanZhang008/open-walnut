@@ -236,13 +236,16 @@ function linesOf(file: string): Array<Record<string, any>> {
   } catch { return [] }
 }
 
-/** A call a session makes on its own host, as the `walnut` command there does: over the process manager's socket. */
-export function gatewayCall(d: LiveDaemon, sid: string, name: string, args: Record<string, unknown> = {}): Promise<GatewayResponse> {
+/**
+ * A call a session makes on its own host, as the `walnut` command there does: over the process manager's socket.
+ * `testRun`: the label `WALNUT_TEST_RUN` puts on it (providers/gateway-request.ts testRunArg).
+ */
+export function gatewayCall(d: LiveDaemon, sid: string, name: string, args: Record<string, unknown> = {}, testRun?: string): Promise<GatewayResponse> {
   return new Promise((resolve, reject) => {
     const s = net.connect(d.sock)
     let buf = ''
     const t = setTimeout(() => { s.destroy(); reject(new Error(`gateway ${name} timeout`)) }, 30_000)
-    s.on('connect', () => s.write(JSON.stringify({ v: 1, op: 'tools.call', sid, args: { name, args } }) + '\n'))
+    s.on('connect', () => s.write(JSON.stringify({ v: 1, op: 'tools.call', sid, args: { name, args, ...(testRun ? { testRun } : {}) } }) + '\n'))
     s.on('data', (c) => {
       buf += c.toString('utf8')
       const nl = buf.indexOf('\n')

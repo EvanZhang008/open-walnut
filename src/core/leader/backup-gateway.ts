@@ -427,7 +427,29 @@ export function createBackupGateway(deps: BackupGatewayDeps) {
     return null
   }
 
-  async function answer(host: string, raw: GatewayRequestFrame): Promise<Outcome> {
+  /**
+   * A host's `WALNUT_TEST_RUN=<label> walnut ...` rides the relay as `testRun`, and is read here as on
+   * the Mac's gateway (capability-router.ts): what the call makes is a test object, and a write whose
+   * label does not name this Walnut is refused (core/test-run.ts). The routes refuse an op's write
+   * themselves; a send and a kept start (ROUTED_OPS) never reach a route, so the refusal is here for all.
+   */
+  async function answer(host: string, frame: GatewayRequestFrame): Promise<Outcome> {
+    const payload = asRecord(frame.payload)
+    const { TEST_RUN_CODE, heldOffMessage, meansProduction, parseTestRunLabel, testRunMarkingEnabled, testRunsHeldOff, withTestRun } = await import('../test-run.js')
+    const label = frame.capability === 'tools.call' ? parseTestRunLabel(payload.testRun) : undefined
+    const heldOff = !!label && await testRunsHeldOff()
+    if (!label || !(heldOff || await testRunMarkingEnabled())) return answerCall(host, frame)
+    if (heldOff && !meansProduction(label)) {
+      const { getOp } = await import('../../ops/index.js')
+      if (typeof payload.name !== 'string' || getOp(payload.name)?.tags.readonly !== true) {
+        return { ok: false, code: 'bad_request', message: heldOffMessage(label), api: { status: 409, code: TEST_RUN_CODE } }
+      }
+    }
+    let open = true
+    return withTestRun(label, () => answerCall(host, frame).finally(() => { open = false }), () => open)
+  }
+
+  async function answerCall(host: string, raw: GatewayRequestFrame): Promise<Outcome> {
     // An ACP session's worker runtime id names its session record from here on.
     const frame = typeof raw.callerSid === 'string' && raw.callerSid.startsWith('acp-')
       ? { ...raw, callerSid: (await import('../sessions/acp-caller-sid.js')).canonicalCallerSid(raw.callerSid) }
