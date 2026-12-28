@@ -248,7 +248,7 @@ async function expectOneNote(page: Page): Promise<number> {
 }
 
 /** Keeps the piece shown as being read, so a test can ask which one a sound stopped (the line leaves with the voice). */
-async function trackReading(page: Page) {
+export async function trackReading(page: Page) {
   await page.evaluate(() => {
     const w = window as unknown as { __lastReading?: string }
     new MutationObserver(() => {
@@ -257,13 +257,13 @@ async function trackReading(page: Page) {
     }).observe(document.body, { childList: true, subtree: true, characterData: true })
   })
 }
-const lastReading = (page: Page) => page.evaluate(() => (window as unknown as { __lastReading?: string }).__lastReading ?? '')
+export const lastReading = (page: Page) => page.evaluate(() => (window as unknown as { __lastReading?: string }).__lastReading ?? '')
 
 /** Four sentences the voice reads as pieces: long enough that a sound lands inside one of them. */
 export const LONG_ANSWER = 'The first point is about the build. The second point is about the tests. The third point is about the review. The fourth point is about the release.'
 
 /** `text` is `answer` from the start of one of its sentences to its end. */
-const restFromASentence = (answer: string, text: string) => answer.endsWith(text) && (text.length === answer.length || answer.slice(0, answer.length - text.length).endsWith('. '))
+export const restFromASentence = (answer: string, text: string) => answer.endsWith(text) && (text.length === answer.length || answer.slice(0, answer.length - text.length).endsWith('. '))
 
 /** Every word of `answer` is in something that was asked of the voice (each a run of its words; the space between two is in neither). */
 function allAsked(answer: string, speaks: string[]): boolean {

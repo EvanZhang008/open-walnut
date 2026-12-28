@@ -32,7 +32,7 @@ import { parseHTML } from 'linkedom'
 import { createElement, act } from '../../web/node_modules/react/index.js'
 import { createRoot } from '../../web/node_modules/react-dom/client.js'
 import { pressSites, productFrames, siteAskedFrom } from './capture-open-scan'
-import { dictationMicOpen } from '../../web/src/utils/dictation-live'
+import { dictationMicOpen, holdDictationMic } from '../../web/src/utils/dictation-live'
 
 // The page reads a frame as drawn in a posted task (client-budgets.ts): run by the test, apart from its timers.
 let tasks: Array<() => void> = []
@@ -439,6 +439,25 @@ describe('a press taken back before its look is drawn opens no device', () => {
     // What a case added to CASES without a press of its own would leave behind.
     await proves({ press: async () => {}, takeBack: async () => {} })
     expect(proof).toEqual([PROVEN[0], 'pressed again: asked for 0 before its frame was read as drawn, 0 once it was', 'asked from: nowhere'])
+  })
+
+  // Paused, the conversation's microphone is closed. A tap while a dictation records opens no take (what is
+  // said is the box's), and used to open no microphone either: when the dictation ended into a wait or an
+  // answer, nothing opened one, and the bar invited a talk-over nothing could hear (2026-12-28).
+  it('the voice conversation: paused, then a tap while a dictation records opens its microphone all the same', async () => {
+    const api = await pausedConversation()
+    let release = () => {}
+    await act(async () => { release = holdDictationMic() })
+    expect(api.current.state).toMatchObject({ phase: 'paused', dictating: true })
+    await act(async () => { api.current.tap() })
+    await everythingDrawn()
+    expect(api.current.state).toMatchObject({ phase: 'listening', dictating: true })
+    expect(live(), 'the microphone is open, for when the dictation ends').toBe(1)
+    await act(async () => { release() })
+    expect(api.current.state).toMatchObject({ phase: 'listening', dictating: false })
+    expect(live()).toBe(1)
+    await act(async () => { api.current.stop() })
+    expect(live()).toBe(0)
   })
 
   it('the voice conversation: Keyboard while a tap\'s microphone waits for its frame, and nothing is asked for', async () => {

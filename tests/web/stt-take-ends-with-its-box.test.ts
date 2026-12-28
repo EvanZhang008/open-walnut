@@ -121,6 +121,33 @@ describe('a take ends with the box it records for', () => {
     expect(onTranscribe).not.toHaveBeenCalled()
   })
 
+  // A voice conversation on the page listens again when this says the dictation's microphone is gone
+  // (utils/dictation-live.ts): by then the recorder has stopped and the stream's tracks have ended, so
+  // nothing the dictation recorded can be in the conversation's next take. Told before the stop (an
+  // unmount did, by one task), the conversation would open its take over the dictation's last sound.
+  it.each(['the mic key pressed again', 'its box unmounting'])('the page is told a dictation has the microphone from the press until its tracks have ended: %s', async (end) => {
+    const { stt, unmount } = await mount()
+    const { dictationMicOpen, onDictationChange } = await import('../../web/src/utils/dictation-live')
+    const gone: Array<{ recorder: string; tracksStopped: boolean }> = []
+    const stop = onDictationChange(() => {
+      if (!dictationMicOpen()) gone.push({ recorder: FakeRecorder.made[0]?.state ?? 'none', tracksStopped: track.stop.mock.calls.length > 0 })
+    })
+    const pressed = stt.toggleRecording()
+    expect(dictationMicOpen(), 'from the press, the microphone still opening').toBe(true)
+    await pressed
+    expect(FakeRecorder.made[0]!.state).toBe('recording')
+    expect(dictationMicOpen()).toBe(true)
+
+    if (end === 'its box unmounting') unmount()
+    else await stt.toggleRecording()
+    await settle()
+    await settle()
+
+    expect(dictationMicOpen()).toBe(false)
+    expect(gone).toEqual([{ recorder: 'inactive', tracksStopped: true }])
+    stop()
+  })
+
   it('leaves a box with no take alone when it unmounts', async () => {
     const { unmount } = await mount()
     unmount()

@@ -52,7 +52,8 @@ export const dictatingIn = (root: Pick<Element, 'contains'>): boolean => dictati
 
 /**
  * The dictations whose microphone is open on this page, or opening since the press on their key:
- * every mic key and the quick bar (useSpeechToText.ts says so), and a camera recording with sound,
+ * every mic key and the quick bar shown in the page (useSpeechToText.ts says so, from the press until
+ * its stream is closed), and a camera recording with sound,
  * whose words go in the message the same way (useClipRecorder.ts). The page has one microphone: a
  * voice conversation open on it hears the same sound, so it stands aside while one of these runs
  * (useVoiceConversation.ts). 2026-12-28: a sentence dictated into the box with voice mode on went

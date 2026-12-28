@@ -48,138 +48,18 @@
  * over the room is dropped, anything else is kept and heard aside by useVoiceConversation.
  *
  * A dictation on the same page has the one microphone (`dictating`): what is said then is said to a
- * box (2026-12-28: it went to the session as well, a pause after it was said). The machine hears
- * nothing meanwhile, reads nothing over it (an answer being read stops as for a tap, one that comes
- * waits), and when the dictation ends it reads what waited and listens in a take of its own.
+ * box, and the machine stands aside until it ends (conversation-dictation.ts).
  *
  * The reducer returns the next state and the effects to run (open a take, send,
  * speak, stop speaking); useVoiceConversation runs them. Keeping the decisions
  * here, with no timers or browser calls, is what lets tests walk every path.
  */
 
-export type VoicePhase = 'listening' | 'transcribing' | 'waiting' | 'speaking' | 'paused';
+import { aside, dictation, holdOutlives, saidToBox, type Moves } from './conversation-dictation';
 
-export interface VoiceState {
-  phase: VoicePhase;
-  /** In `listening`: speech was heard in this take. */
-  heard: boolean;
-  /** What the person said last (shown under the orb). */
-  lastHeard: string | null;
-  /** What is being or was last said aloud. */
-  lastSpoken: string | null;
-  /** One sentence when something went wrong; cleared by the next take. */
-  error: string | null;
-  /** Bumps on every new take, so a late transcription of an old take is dropped. */
-  take: number;
-  /** An answer, or the pieces of one still streaming, that came while another was read or the
-   *  person talked: read once it is quiet again, dropped when they say something new. */
-  pending?: string | null;
-  /** A turn of the session is running (set by a send or a piece, cleared by its reply). */
-  turn?: boolean;
-  /** A piece of the running turn was said: `lastSpoken` holds that turn so far. */
-  streamed?: boolean;
-  /** The person asked to talk (talked over the voice, or tapped while it worked): nothing
-   *  starts speaking into this take; an answer waits as `pending`. */
-  listenFirst?: boolean;
-  /** In `transcribing`: the take was ended by a tap that meant to pause (no speech was
-   *  reported, but it held sound). The mic pauses whatever it holds; its words, if any, are kept in the composer. */
-  pauseIfEmpty?: boolean;
-  /** The take whose recording is kept and was not heard: it can be heard again while it is still the last one. */
-  unheard?: number;
-  /** That take was ended by a tap that meant to pause: its words go in the composer, not out. */
-  unheardToBox?: boolean;
-  /** The person talked over the answer and the speaker holds it: this take (`listening`, then
-   *  `transcribing`) says whether it is cut (words) or goes on (none). Never set outside that take. */
-  hold?: boolean;
-  /** The running turn's answer was cut and they have said nothing since: their next words mute the rest of it.
-   *  Over once they do, once a take stays quiet, and with the turn. */
-  cut?: boolean;
-  /** A dictation's microphone is open on this page: what is said is a box's. Nothing is heard as a take or
-   *  as a talk-over, and nothing is read over it; an answer that comes waits (`pending`) until it ends. */
-  dictating?: boolean;
-}
+import type { Step, VoiceEffect, VoiceEvent, VoiceState } from './conversation-types';
 
-export type VoiceEffect =
-  | { type: 'start-take'; take: number }
-  | { type: 'finish-take'; take: number }
-  /** Hear the kept recording of this take once more. */
-  | { type: 'hear-again'; take: number }
-  /** The open take ends without becoming a message: dropped when nothing in it was over the room, else kept and heard aside. */
-  | { type: 'leave-take' }
-  | { type: 'send'; text: string }
-  | { type: 'speak'; text: string }
-  /** Say a piece after what is being said (or now, when nothing is). */
-  | { type: 'enqueue'; text: string }
-  /** `goesOn`: the turn may still say more that is read (`mute-begun`), so it is no cut of its answer yet. */
-  | { type: 'stop-speaking'; goesOn?: true }
-  /** The voice stops at once and the speaker keeps the answer: the piece being read and what is queued behind it. */
-  | { type: 'hold-speaking' }
-  /** The held answer goes on, from the start of the sentence or clause it was in; `more` (what came meanwhile) is said after it. */
-  | { type: 'resume-speaking'; more: string | null }
-  /** Nothing more of the running turn is read (the person talked over it or stopped it). */
-  | { type: 'mute-turn' }
-  /** Only the messages of the running turn begun so far: one that begins later is read. */
-  | { type: 'mute-begun' }
-  /** Words of a take the tap meant to pause on: put in the composer, not sent. */
-  | { type: 'keep-words'; text: string };
-
-export type VoiceEvent =
-  /** Voice activity began in the current take. */
-  | { type: 'speech-start' }
-  /** A pause long enough after speech: the take is done. */
-  | { type: 'end-of-speech' }
-  /**
-   * Speech-to-text returned for a take. `stop`: the take was said over the answer and its words only asked
-   * to stop (the page's judge, with the experiment `voice_stop_word`): they are no message.
-   */
-  | { type: 'transcribed'; take: number; text: string; stop?: boolean }
-  /** `kept`: its recording is, so it can be heard again. */
-  | { type: 'transcribe-failed'; take: number; error: string; kept?: boolean }
-  /** The person asked for the take that was not heard to be heard again. */
-  | { type: 'hear-again' }
-  | { type: 'send-failed'; error: string }
-  /**
-   * The session's turn ended; `spoken` is what to say (null: nothing speakable).
-   * `streamed`: the answer was already said as it streamed, and `spoken` is only a
-   * last line to add after it (the rest-on-screen line). `continues`: this ended an
-   * older turn, and the turn of a message sent meanwhile still runs.
-   */
-  | { type: 'reply'; spoken: string | null; streamed?: boolean; continues?: boolean }
-  /** Part of the answer of a turn still running, as it streams. */
-  | { type: 'piece'; spoken: string }
-  /** The person stopped the session's turn from the bar: nothing more of it is read. */
-  | { type: 'run-stopped' }
-  /** Read the last answer again (the Replay button). */
-  | { type: 'replay'; spoken: string }
-  /**
-   * The person talked while the answer was being read, or while the session worked on it.
-   * `cut`: the mic hears the speaker (no browser cancels it), so it took a long, loud stretch
-   * to get here and a short word ("stop") is over by now with nothing of it in the take: the
-   * answer is cut at once, as it always was there. Without it the answer is held for the take
-   * to decide.
-   */
-  | { type: 'barge-in'; cut?: boolean }
-  /** A take the person asked for (talked over, tapped while it worked) heard nothing for a while. */
-  | { type: 'take-quiet' }
-  | { type: 'speech-done' }
-  | { type: 'speak-failed'; error: string }
-  /**
-   * The person said a word that asks the voice to stop ("stop", alone, too short for a talk-over;
-   * stop-word.ts). The answer is cut wherever it stands: being read, held by a sound, or waiting
-   * for its next piece.
-   */
-  | { type: 'stop-word' }
-  /** The mic did not open again (after a pause). */
-  | { type: 'mic-failed'; error: string }
-  /** A dictation's microphone opened (`on`: from the press on its key) or closed on this page (utils/dictation-live.ts). */
-  | { type: 'dictation'; on: boolean }
-  /** The big button. `sound`: the take running now picked up something louder than the room. */
-  | { type: 'tap'; sound?: boolean };
-
-export interface Step {
-  state: VoiceState;
-  effects: VoiceEffect[];
-}
+export type { Step, VoiceEffect, VoiceEvent, VoicePhase, VoiceState } from './conversation-types';
 
 /** The state voice mode opens in: listening, a take already started. */
 export function openVoice(): Step {
@@ -303,11 +183,8 @@ function nobodySpoke(state: VoiceState, anew = false): Step {
   return anew ? listen(state, [{ type: 'leave-take' }]) : same({ ...state, listenFirst: false });
 }
 
-/** What the microphone tells the machine: none of it counts while a dictation has the microphone. */
-const HEARD: ReadonlySet<VoiceEvent['type']> = new Set(['speech-start', 'end-of-speech', 'barge-in', 'stop-word', 'take-quiet']);
-
-/** While a dictation records the person has the floor: a wait for the session is a take, which nothing is read into (`quietListening`). */
-const aside = (step: Step): Step => (step.state.dictating && step.state.phase === 'waiting' ? listen(step.state, step.effects) : step);
+/** What a dictation's steps are made of (conversation-dictation.ts). */
+const MOVES: Moves = { listen, hold, nobodySpoke };
 
 /** The turn ended with its answer already said as it streamed; `line` is added after it. */
 function streamedReply(state: VoiceState, line: string | null, continues: boolean): Step {
@@ -316,29 +193,31 @@ function streamedReply(state: VoiceState, line: string | null, continues: boolea
     case 'paused':
       return same(line ? { ...ended, lastSpoken: said(state, line), streamed: false } : { ...ended, streamed: false });
     case 'speaking':
-      return line ? { state: { ...ended, lastSpoken: said(state, line), streamed: false }, effects: [{ type: 'enqueue', text: line }] } : same({ ...ended, streamed: false });
+      // (Read behind a replay while a dictation records, it would be a new answer over the box: it waits like the default below.)
+      if (!state.dictating) return line ? { state: { ...ended, lastSpoken: said(state, line), streamed: false }, effects: [{ type: 'enqueue', text: line }] } : same({ ...ended, streamed: false });
+      break;
     case 'waiting':
       if (line) return enqueue(ended, line, { streamed: false });
       return continues ? same({ ...ended, streamed: false }) : listen({ ...ended, streamed: false });
-    default:
-      // The person is talking, or a take they asked for is open: the last line alone is not worth
-      // cutting in, but it ends an answer whose pieces were kept for when the take turns out quiet,
-      // and an answer held by a talk-over that goes on when the take holds no words.
-      return same({ ...ended, streamed: false, pending: line && (state.pending || state.hold) ? held(state, line) : state.pending });
   }
+  // The person is talking, or a take they asked for is open: the last line alone is not worth
+  // cutting in, but it ends an answer whose pieces were kept for when the take turns out quiet,
+  // and an answer held by a talk-over that goes on when the take holds no words.
+  return same({ ...ended, streamed: false, pending: line && (state.pending || state.hold) ? held(state, line) : state.pending });
 }
 
 /**
  * The next state and its effects. The one place a held answer is let go: a step that leaves the
  * take holding it (another phase, another take, or `hold` taken off) without resuming it is a cut,
  * whatever the event was (a tap, the bar's Stop, a failure, an event added later). So the speaker
- * never keeps an answer nobody will resume, and a held answer is never read twice.
+ * never keeps an answer nobody will resume, and a held answer is never read twice. (A take that
+ * changes under a dictation is the box's: the answer stays held, conversation-dictation.ts.)
  */
 export function reduceVoice(state: VoiceState, event: VoiceEvent): Step {
-  if (state.dictating && HEARD.has(event.type)) return same(state);
-  const step = aside(reduce(state, event));
+  if (saidToBox(state, event)) return same(state);
+  const step = aside(reduce(state, event), MOVES);
   if (!state.hold) return step;
-  const inTake = (step.state.phase === 'listening' || step.state.phase === 'transcribing') && step.state.take === state.take;
+  const inTake = (step.state.phase === 'listening' || step.state.phase === 'transcribing') && (step.state.take === state.take || holdOutlives(step));
   if (step.state.hold && inTake) return step;
   const released: VoiceState = { ...step.state, hold: false };
   if (step.effects.some((e) => e.type === 'resume-speaking')) return { state: released, effects: step.effects };
@@ -379,7 +258,7 @@ function reduce(state: VoiceState, event: VoiceEvent): Step {
         return text ? { state: paused, effects: [{ type: 'keep-words', text }] } : same(paused);
       }
       // Noise, a cough: nothing to send; an answer the talk-over held goes on, one that came meanwhile is read, else keep listening.
-      // (While a dictation records nothing is read: the answer waits on, and one the take held is cut.)
+      // (While a dictation records nothing is read: the answer waits on, and one the take held stays held.)
       if (!text) return state.dictating ? listen(state) : state.hold ? resume(state) : state.pending ? speakHeld(state) : listen(state);
       // They said something new: an answer that came while they talked is stale now, and so is the rest of a turn
       // they cut to say it (what the session writes after it got these words is read: the send opens the turn again).
@@ -397,8 +276,11 @@ function reduce(state: VoiceState, event: VoiceEvent): Step {
       return { state: { ...state, phase: 'transcribing', error: null, unheard: undefined, pauseIfEmpty: !!state.unheardToBox }, effects: [{ type: 'hear-again', take: state.take }] };
 
     case 'send-failed':
-      if (state.phase !== 'waiting') return same(state);
-      return { state: { ...state, phase: 'paused', error: event.error }, effects: [] };
+      if (state.phase === 'waiting') return { state: { ...state, phase: 'paused', error: event.error }, effects: [] };
+      // It listens already (a tap or their voice during the send, a dictation): the line says the words did not
+      // go out, and no turn began with them, so none is waited for afterwards (a turn that does run says so by its next piece).
+      if ((state.phase === 'listening' || state.phase === 'transcribing') && state.turn) return same({ ...state, turn: false, error: event.error });
+      return same(state);
 
     case 'reply': {
       const continues = !!event.continues;
@@ -421,6 +303,8 @@ function reduce(state: VoiceState, event: VoiceEvent): Step {
         case 'paused':
           return same({ ...running, lastSpoken: said(state, event.spoken), streamed: true });
         case 'speaking':
+          // (Only a replay is read while a dictation records: a new answer waits behind it.)
+          if (state.dictating) return same({ ...running, pending: held(state, event.spoken) });
           return { state: { ...running, lastSpoken: said(state, event.spoken), streamed: true }, effects: [{ type: 'enqueue', text: event.spoken }] };
         case 'waiting':
           return enqueue(running, event.spoken);
@@ -474,24 +358,13 @@ function reduce(state: VoiceState, event: VoiceEvent): Step {
       if (state.phase !== 'listening' || state.heard || !state.listenFirst) return same(state);
       return nobodySpoke(state);
 
-    case 'dictation': {
-      if (event.on === !!state.dictating) return same(state);
-      if (event.on) {
-        const box: VoiceState = { ...state, dictating: true };
-        // What they were saying to the voice ends here, unsent (it is kept aside), and the take that opens is the box's.
-        if (state.phase === 'listening') return listen(box, [{ type: 'leave-take' }]);
-        // An answer being read stops, as for a tap: its sound would be in what they dictate.
-        if (state.phase === 'speaking') return interrupt(box);
-        // (A wait becomes a take: `aside`. A take being heard was said before: it goes out. Paused stays paused.)
-        return same(box);
-      }
-      const back: VoiceState = { ...state, dictating: false };
-      // Nobody spoke to the voice meanwhile: an answer that waited is read, a turn still working is waited for, else it listens.
-      return back.phase === 'listening' ? nobodySpoke(back, true) : same(back);
-    }
+    case 'dictation':
+      return dictation(state, event.on, MOVES);
 
     case 'speech-done':
       if (state.phase !== 'speaking') return same(state);
+      // (A replay ended while a dictation records: what came meanwhile waits on.)
+      if (state.dictating) return listen(state);
       // An answer that came meanwhile is read next.
       if (state.pending) return speak(state, state.pending);
       // The turn still works: wait for the rest of its answer.

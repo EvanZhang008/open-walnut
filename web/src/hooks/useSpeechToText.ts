@@ -188,6 +188,16 @@ const isMediaRecorderSupported =
   !!navigator.mediaDevices?.getUserMedia &&
   typeof MediaRecorder !== 'undefined';
 
+/**
+ * What a dictation holds while its microphone is open or opening: the music of this machine off
+ * (api/media-hold.ts), and the page told that a dictation has the microphone (utils/dictation-live.ts).
+ */
+function holdMic(): MediaHoldHandle {
+  const music = acquireMediaHold('mic');
+  const said = holdDictationMic();
+  return { release() { music.release(); said(); } };
+}
+
 export function useSpeechToText({ onTranscribe, onDraft, onRefine, onTake, language }: UseSpeechToTextOptions): UseSpeechToTextReturn {
   const [isRecording, setIsRecording] = useState(false);
   const [isTranscribing, setIsTranscribing] = useState(false);
@@ -288,10 +298,6 @@ export function useSpeechToText({ onTranscribe, onDraft, onRefine, onTake, langu
   const [finishTick, setFinishTick] = useState(0);
   const busyRenderedRef = useRef(false);
   busyRenderedRef.current = isRecording || isTranscribing;
-  // From the press on the key (the mic still opening) until the recording stops, the page knows this
-  // dictation has the microphone (dictation-live.ts): a voice conversation open on it stands aside.
-  const micInUse = micOpening || isRecording;
-  useEffect(() => (micInUse ? holdDictationMic() : undefined), [micInUse]);
   const isMountedRef = useRef(true);
   // Reset on every mount, not just set-false on unmount: this component can be
   // unmounted+remounted while a recording's async onstop is still pending (parent
@@ -301,12 +307,17 @@ export function useSpeechToText({ onTranscribe, onDraft, onRefine, onTake, langu
     isMountedRef.current = true;
     return () => { isMountedRef.current = false; };
   }, []);
-  // While this hook's microphone is open (or opening), the music of this machine is
-  // paused (api/media-hold.ts); an unmount gives it back like a stop.
-  const mediaHoldRef = useRef<MediaHoldHandle | null>(null);
+  // While this hook's microphone is open (or opening), from the press on its key, the music of this
+  // machine is paused and the page knows a dictation has the microphone (`holdMic`). Both are let go
+  // once the stream is closed (`stopStream`), never before: a voice conversation that listens again
+  // must find nothing of the dictation still being recorded. An unmount gives them back like a stop;
+  // a take still recording then ends with its box (below), and its stop's handler closes the stream first.
+  const micHoldRef = useRef<MediaHoldHandle | null>(null);
   useEffect(() => () => {
-    mediaHoldRef.current?.release();
-    mediaHoldRef.current = null;
+    const recorder = mediaRecorderRef.current;
+    if (recorder && recorder.state !== 'inactive') return;
+    micHoldRef.current?.release();
+    micHoldRef.current = null;
   }, []);
 
   /**
@@ -349,9 +360,6 @@ export function useSpeechToText({ onTranscribe, onDraft, onRefine, onTake, langu
   }, []);
 
   const stopStream = useCallback(() => {
-    // The mic is closed: the music Walnut paused for it may play again.
-    mediaHoldRef.current?.release();
-    mediaHoldRef.current = null;
     if (draftTimerRef.current !== undefined) {
       clearInterval(draftTimerRef.current);
       draftTimerRef.current = undefined;
@@ -370,6 +378,9 @@ export function useSpeechToText({ onTranscribe, onDraft, onRefine, onTake, langu
     mediaRecorderRef.current = null;
     lanesRef.current?.stopAll();
     lanesRef.current = null;
+    // The mic is closed, its tracks ended: the music Walnut paused for it may play again, and a voice conversation on the page may listen.
+    micHoldRef.current?.release();
+    micHoldRef.current = null;
     setLevel(0);
     setSilenceWarning(null);
     setDraftNotice(null);
@@ -396,15 +407,15 @@ export function useSpeechToText({ onTranscribe, onDraft, onRefine, onTake, langu
       if (cancelOpenRef.current) {
         cancelOpenRef.current = false;
         setMicOpening(true);
-        mediaHoldRef.current?.release();
-        mediaHoldRef.current = acquireMediaHold('mic');
+        micHoldRef.current?.release();
+        micHoldRef.current = holdMic();
         return;
       }
       cancelOpenRef.current = true;
       setMicOpening(false);
       // The music comes back now, not when the browser finally answers (a permission prompt can wait for good).
-      mediaHoldRef.current?.release();
-      mediaHoldRef.current = null;
+      micHoldRef.current?.release();
+      micHoldRef.current = null;
       return;
     }
 
@@ -417,8 +428,8 @@ export function useSpeechToText({ onTranscribe, onDraft, onRefine, onTake, langu
       cancelOpenRef.current = false;
       setMicOpening(true);
       // Music off before the mic opens, so it is not under the first words.
-      mediaHoldRef.current?.release();
-      mediaHoldRef.current = acquireMediaHold('mic');
+      micHoldRef.current?.release();
+      micHoldRef.current = holdMic();
       // The starting look above is drawn first: the mic is asked for once that frame has left
       // the page, and not at all when the press was taken back by then (capture-open.ts).
       let askedAt = clickAt;
@@ -434,8 +445,8 @@ export function useSpeechToText({ onTranscribe, onDraft, onRefine, onTake, langu
       if (!stream || cancelOpenRef.current || !isMountedRef.current) {
         cancelOpenRef.current = false;
         for (const track of stream?.getTracks() ?? []) track.stop();
-        mediaHoldRef.current?.release();
-        mediaHoldRef.current = null;
+        micHoldRef.current?.release();
+        micHoldRef.current = null;
         setMicOpening(false);
         return;
       }

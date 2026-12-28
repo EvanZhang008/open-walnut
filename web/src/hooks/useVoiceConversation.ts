@@ -288,6 +288,8 @@ export function useVoiceConversation(
   const drainRef = useRef<Promise<SpeakOutcome> | null>(null);
   /** Holds of the answer being read whose take held no words (see NOISE_HOLDS_MAX); a new answer starts at none. */
   const noiseHoldsRef = useRef(0);
+  /** The answer the speaker holds was held for a dictation, not by a sound. */
+  const heldForBoxRef = useRef(false);
   /**
    * Counts the answers, for the stop word's listener: a word still with the speech engine stops only the answer it was
    * said over. A new one begins with a message sent, with a turn the session starts itself, and where the machine
@@ -375,7 +377,8 @@ export function useVoiceConversation(
     else if (event.type === 'speech-start' && step.state.heard && !current.heard && overAnswerRef.current.take === step.state.take && performance.now() - overAnswerRef.current.at > OVER_ANSWER_MS) overAnswerRef.current = { take: 0, at: 0, between: false };
     // The person cut the reading short: where it stopped stays on screen (read here, before the effects stop the voice).
     // Not when nothing of the piece was said yet.
-    const cutShort = event.type === 'barge-in' || event.type === 'tap' || event.type === 'stop-word' || event.type === 'run-stopped';
+    // (A dictation that begins holds it: the line stands until the reading goes on.)
+    const cutShort = event.type === 'barge-in' || event.type === 'tap' || event.type === 'stop-word' || event.type === 'run-stopped' || event.type === 'dictation';
     // The stop word cut the reading, or let go of an answer its own sound held: the word was the person's say.
     if (event.type === 'stop-word' && (current.phase === 'speaking' || current.hold)) { stoppedTakeRef.current = -1; stopCutAtRef.current = performance.now(); }
     if (current.phase === 'speaking' && step.state.phase !== 'speaking') {
@@ -532,9 +535,11 @@ export function useVoiceConversation(
     const ctx = ctxRef.current;
     if (!ctx) return Promise.resolve(null);
     if (micOpeningRef.current) return micOpeningRef.current;
-    // Still this conversation, and still listening: asked just before the device is, so a tap that
-    // pauses again before the listening look is drawn opens no microphone at all.
-    const listening = () => genRef.current === gen && stateRef.current?.phase === 'listening';
+    // Still this conversation, and not paused: asked just before the device is, so a tap that
+    // pauses again before the listening look is drawn opens no microphone at all. (It may have moved
+    // on from listening meanwhile, to a wait or an answer: a talk-over is heard there, so the mic stays.
+    // A dictation that ended in between left it deaf under "Working on it", 2026-12-28.)
+    const listening = () => genRef.current === gen && !!stateRef.current && stateRef.current.phase !== 'paused';
     const opening: Promise<VoiceMic | null> = VoiceMic.open(ctx, listening).then((mic) => {
       if (micOpeningRef.current === opening) micOpeningRef.current = null;
       if (!mic) return null;
@@ -573,6 +578,15 @@ export function useVoiceConversation(
    * A recording that stood by while the engine read the take before (take-recorder.ts `standby`) ends without
    * becoming a take: heard aside when something in it was over the room, dropped when nothing was.
    */
+  /** A recording stands by while the engine reads the take before: someone who talks on meanwhile is in the next take. */
+  const standBy = (mic: VoiceMic | null) => {
+    mic?.standby();
+    standbySoundRef.current.begin(takeSoundRef.current);
+    standbyQuietRef.current = null;
+    standbySinceRef.current = performance.now();
+    soFarRef.current = noneSoFar();
+  };
+
   const leaveStandby = (mic: VoiceMic | null, where: TakeGoes = 'line') => {
     if (!mic?.standingBy) return;
     standbyQuietRef.current = null;
@@ -709,7 +723,12 @@ export function useVoiceConversation(
         // A recording that stood by while the take before was read is this take: what was over the room in it counts for it.
         if (mic?.standingBy && standbySoundRef.current.sound) bySoundRef.current = effect.take;
         // A dictation records: this take is the box's, and nothing of it is recorded here (a take of its own opens when it ends).
-        if (stateRef.current?.dictating) { mic?.discardTake(); return; }
+        // A microphone closed by a pause opens all the same: when the dictation ends it is what hears them.
+        if (stateRef.current?.dictating) {
+          if (mic) mic.discardTake();
+          else void reopenMic(gen);
+          return;
+        }
         if (mic) mic.startTake();
         else void reopenMic(gen).then((m) => {
           // Still this take: a tap or a pause in between started another one or none.
@@ -802,7 +821,7 @@ export function useVoiceConversation(
         })();
         // The engine reads the take from here on. Someone who talks on meanwhile is recorded (the mic handed the
         // take over above, before the first wait): the next take begins with it. Not after a tap that meant to pause.
-        if (!stateRef.current?.pauseIfEmpty) { mic?.standby(); standbySoundRef.current.begin(takeSoundRef.current); standbyQuietRef.current = null; standbySinceRef.current = performance.now(); soFarRef.current = noneSoFar(); }
+        if (!stateRef.current?.pauseIfEmpty) standBy(mic);
         return;
       }
       case 'hear-again': {
@@ -870,14 +889,19 @@ export function useVoiceConversation(
         // (Read before the take's effect resets the count.)
         const began = activityRef.current.loudSince;
         speakerRef.current?.hold(began === null ? 0 : performance.now() - began);
+        heldForBoxRef.current = !!stateRef.current?.dictating;
         setEngineNote(withoutWaitingNote);
         return;
       }
       case 'resume-speaking': {
         const speaker = speakerRef.current;
         // The answer goes on: the mic is heard under it the way it is under a new answer, until noises have held it too often.
+        // (A hold for a dictation was no noise: it is not counted as one.)
+        const byNoise = !heldForBoxRef.current;
+        heldForBoxRef.current = false;
         if (speaker?.resume()) {
-          activityRef.current.reset(talkOverOptions(++noiseHoldsRef.current < NOISE_HOLDS_MAX && !!micRef.current?.echoCancelled));
+          if (byNoise) noiseHoldsRef.current++;
+          activityRef.current.reset(talkOverOptions(noiseHoldsRef.current < NOISE_HOLDS_MAX && !!micRef.current?.echoCancelled));
           // A noise held it: the dips just before that hold were nobody's beginning, and count against their budget again.
           duckRef.current?.wentOn();
         }
@@ -1164,7 +1188,11 @@ export function useVoiceConversation(
     const on = dictationMicOpen();
     // A recording that stood by is of before the dictation: it ends here, heard aside if anything was said in it.
     if (on && stateRef.current && !stateRef.current.dictating) leaveStandby(micRef.current);
+    const was = !!stateRef.current?.dictating;
     dispatch({ type: 'dictation', on });
+    // It ended while the engine still reads the take before: the recording stands by again, so what they say on to the voice is in the next take.
+    const now = stateRef.current;
+    if (!on && was && now?.phase === 'transcribing' && !now.pauseIfEmpty) standBy(micRef.current);
   }, [dispatch]);
   useEffect(() => onDictationChange(dictationTold), [dictationTold]);
 

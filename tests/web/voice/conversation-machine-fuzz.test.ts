@@ -15,7 +15,9 @@
  *    both and never neither: the state says it is held exactly while the speaker holds it,
  *    and only inside the take that decides;
  *  - while a dictation has the microphone nothing it hears is a take, a talk-over or a stop
- *    word, no take ends as a message, and the voice starts only when asked (Replay);
+ *    word, no take ends as a message, and the voice starts only when asked (Replay), with
+ *    nothing new read behind it; an answer being read is held and goes on when the dictation
+ *    ends, never cut by it, and a pause stays a pause;
  *  - no state is a dead end: a tap, or the events the machine waits for, always
  *    lead back to listening.
  */
@@ -104,7 +106,8 @@ function step(state: VoiceState, event: VoiceEvent, world: World): VoiceState {
         break
       case 'resume-speaking':
         expect(world.held, `resumed with nothing held, ${where()}`).toBe(true)
-        expect(event.type === 'take-quiet' || (event.type === 'transcribed' && !event.text.trim()), `resumed on ${event.type}, ${where()}`).toBe(true)
+        // (Or the dictation that held it ended: nobody spoke to the voice meanwhile.)
+        expect(event.type === 'take-quiet' || (event.type === 'transcribed' && !event.text.trim()) || (event.type === 'dictation' && !event.on), `resumed on ${event.type}, ${where()}`).toBe(true)
         expect(next.phase, `resumed with no speaking phase, ${where()}`).toBe('speaking')
         world.held = false
         break
@@ -118,7 +121,8 @@ function step(state: VoiceState, event: VoiceEvent, world: World): VoiceState {
         // that take stayed quiet (take-quiet: nobody spoke into it); never over words already heard.
         // The same once a dictation ended: what was said went to a box, and nobody spoke to the voice.
         expect(state.phase === 'listening' && !!(state.heard || (state.listenFirst && event.type !== 'replay' && event.type !== 'take-quiet' && event.type !== 'dictation')), `the voice started over the person, ${where()}`).toBe(false)
-        if (state.dictating && state.phase !== 'speaking') expect(event.type === 'replay' || event.type === 'dictation', `the voice started over a dictation on ${event.type}, ${where()}`).toBe(true)
+        // While a dictation records only a replay is read (their own press), also behind a replay being read.
+        if (state.dictating) expect(event.type === 'replay' || event.type === 'dictation', `the voice started over a dictation on ${event.type}, ${where()}`).toBe(true)
         expect(next.phase, `a voice with no speaking phase, ${where()}`).toBe('speaking')
         break
     }
@@ -128,6 +132,13 @@ function step(state: VoiceState, event: VoiceEvent, world: World): VoiceState {
   if (state.dictating) {
     if (['speech-start', 'end-of-speech', 'barge-in', 'stop-word', 'take-quiet'].includes(event.type)) expect(next, `${event.type} was heard over a dictation, ${where()}`).toBe(state)
     expect(has('finish-take'), `a take ended as a message while a dictation recorded, ${where()}`).toBe(false)
+  }
+  // A dictation holds an answer and never cuts one, and it neither pauses the conversation nor ends a pause.
+  if (event.type === 'dictation') {
+    expect(has('stop-speaking') || has('mute-turn') || has('mute-begun'), `a dictation cut an answer, ${where()}`).toBe(false)
+    expect(next.phase === 'paused', `a dictation changed a pause, ${where()}`).toBe(state.phase === 'paused')
+    if (event.on && !state.dictating && state.phase === 'speaking') expect(has('hold-speaking') && !!next.hold, `an answer being read was not held for a dictation, ${where()}`).toBe(true)
+    if (!event.on && state.dictating && state.hold && state.phase === 'listening') expect(has('resume-speaking'), `a held answer did not go on after the dictation, ${where()}`).toBe(true)
   }
   if (next.dictating) {
     expect(next.phase, `waiting with a dictation recording, ${where()}`).not.toBe('waiting')
