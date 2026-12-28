@@ -112,6 +112,7 @@ final class VoiceReadOnTests: XCTestCase {
     func testAnAnswerIsNotLostToATurnThatOnlyBegan() async {
         let p = await soundOverTheAnswer(hears: "")
         defer { p.end() }
+        await waitUntil("recording") { p.recorder.state == .recording }
         p.answer(answer, then: "The garden gate is open.")
         p.answer(answer, then: "The garden gate is open.", writingOn: true)
         await waitUntil("the answer that landed") { p.room.said.last == "The garden gate is open." }
