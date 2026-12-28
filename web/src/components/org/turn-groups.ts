@@ -136,7 +136,8 @@ export function useTurnGroups(groups: Groups<OrgThread> | null, all: readonly Or
   }
   const held = useMemo(() => heldBut(wanted, freed, past), [wanted, freed, past]);
   useEffect(() => { if (held !== past) setPast(held); }, [held, past]);
-  useLetGoOnInput(past.size > 0, (inside) => setPast((p) => (p.size ? new Map([...p].filter(([id]) => inside.has(id))) : p)));
+  // Waits through the turn too, so a press begun in it is known at its end; an input lets go only what is past its turn (pastLetGo).
+  useLetGoOnInput(past.size > 0, (inside) => { if (pastLetGo(held, now, inside) !== held) setPast((p) => pastLetGo(p, now, inside)); }, () => pastLetGo(held, now, NO_IDS) !== held);
   const turn = useMemo((): ReadonlySet<string> => (held.size || placed.size ? new Set([...held.keys(), ...placed]) : NO_IDS), [held, placed]);
   const kept = useMemo(() => (groups ? keepTurnGroups(groups, was, turn, placed) : null), [groups, was, turn, placed]);
   // After each commit: where every card not in a turn is drawn; a card in a turn keeps where it was.
@@ -195,6 +196,17 @@ export function heldPast(past: Past, now: ReadonlySet<string>, all: readonly Org
   }
   for (const id of fresh) { const t = byId.get(id); if (t && !out.has(id)) out.set(id, keptMarkOf(t)); }
   return samePast(out, past) ? past : out;
+}
+
+/**
+ * `past` after an input of his in the cards `inside`: a card past its turn goes, one he acts in stays, and so does one in its turn
+ * now (`now`), which the next draw would hold again (heldPast). 2026-12-28: that one was let go too, so while an agent worked on
+ * any card every key he let up in a list drew the whole list twice, and the wait that began anew between the two draws read the
+ * scroll offset of every box over the list. `past` itself when nothing goes: a caller then sets nothing. Pure.
+ */
+export function pastLetGo(past: Past, now: ReadonlySet<string>, inside: ReadonlySet<string>): Past {
+  const stays = [...past].filter(([id]) => inside.has(id) || now.has(id));
+  return stays.length === past.size ? past : new Map(stays);
 }
 
 function sameDrawn(a: ReadonlyMap<string, DrawnAt>, b: ReadonlyMap<string, DrawnAt>): boolean {

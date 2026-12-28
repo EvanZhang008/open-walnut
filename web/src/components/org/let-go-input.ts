@@ -19,6 +19,7 @@ const AT_ONCE = ['wheel', 'touchmove', 'keyup'] as const;
 const THREADS_LIST = '[data-testid="org-threads"]';
 const THREAD_CARD = '[data-testid="org-thread"]';
 const NOWHERE: ReadonlySet<string> = new Set();
+const ALWAYS = () => true;
 
 /**
  * The presses of his that have not ended, page wide (a mouse button, a finger, a pen), kept while any
@@ -102,8 +103,11 @@ function cardsWhereWheelBegan(e: Event, list: Element, seen: Seen): ReadonlySet<
   return out;
 }
 
-/** One who waits for his next input: `cards`, told of an input in a Threads list with the cards it was in; else of any input on the page, and of no card. */
-interface Waiter { cards: boolean; go: (inside: ReadonlySet<string>) => void }
+/**
+ * One who waits for his next input: `cards`, told of an input in a Threads list with the cards it was in; else of any input on
+ * the page, and of no card. `may`: an input could let something of it go now; while none could, his wheel is not looked at.
+ */
+interface Waiter { cards: boolean; go: (inside: ReadonlySet<string>) => void; may: () => boolean }
 /** An input told to those who waited when it came (`to`): one who began to wait since never hears of it. `inside`: null, in no Threads list. */
 interface Told { inside: ReadonlySet<string> | null; to: readonly Waiter[] }
 
@@ -132,10 +136,15 @@ function keepSeen(): () => void {
   };
 }
 
-/** Where the input `e` was, read once for all who wait. By shape, not instanceof: a target from another window (a popped-out list) counts too. */
+/**
+ * Where the input `e` was, read once for all who wait. By shape, not instanceof: a target from another window (a popped-out list)
+ * counts too. Only a wheel reads the page for it (where it began), so only when it could let something go: at once, or, with a
+ * press of his down, once that press ends. A key and a press ask their target alone.
+ */
 function toldOf(e: Event): Told {
   const to = [...waiters], el = e.target as Partial<Element> | null;
-  const list = to.some((w) => w.cards) ? el?.closest?.(THREADS_LIST) : null;
+  const asks = e.type !== 'wheel' || pressPending() ? (w: Waiter) => w.cards : (w: Waiter) => w.cards && w.may();
+  const list = to.some(asks) ? el?.closest?.(THREADS_LIST) : null;
   return { to, inside: !list ? null : e.type === 'wheel' ? cardsWhereWheelBegan(e, list, seen) : cardsHolding(el) };
 }
 /** Someone hears of it. */
@@ -209,10 +218,14 @@ function waitWith(w: Waiter): () => void {
  * nothing of the card he acts in goes (his Acknowledge, Reply or Show on the held card). While a
  * press is down nothing lets go: a key released or a wheel turned then (the last key he typed, let
  * up after he pressed a button) goes with that press, the frame after it ends.
+ * `letGo` runs at every key he types in a list: one that has nothing to let go sets no state, so it draws nothing.
+ * `may`: whether an input could let anything go now, for a caller that also waits while none could (turn-groups.ts:
+ * a card still in its turn): his wheel is looked at only while it says so. None: always.
  */
-export function useLetGoOnInput(on: boolean, letGo: (inside: ReadonlySet<string>) => void): void {
+export function useLetGoOnInput(on: boolean, letGo: (inside: ReadonlySet<string>) => void, may: () => boolean = ALWAYS): void {
   const go = useLeanCallback(letGo, []);
-  useEffect(() => (on ? waitWith({ cards: true, go }) : undefined), [on, go]);
+  const could = useLeanCallback(may, []);
+  useEffect(() => (on ? waitWith({ cards: true, go, may: could }) : undefined), [on, go, could]);
 }
 
 /**
@@ -222,5 +235,5 @@ export function useLetGoOnInput(on: boolean, letGo: (inside: ReadonlySet<string>
  */
 export function useInputEnded(on: boolean, ended: () => void): void {
   const go = useLeanCallback(ended, []);
-  useEffect(() => (on ? waitWith({ cards: false, go }) : undefined), [on, go]);
+  useEffect(() => (on ? waitWith({ cards: false, go, may: ALWAYS }) : undefined), [on, go]);
 }

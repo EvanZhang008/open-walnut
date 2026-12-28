@@ -64,6 +64,9 @@ function writingAt(root: HTMLElement, doc: Doc): Element[] {
   return [...(active && root.contains(active) && isTypingField(active) ? [active] : []), ...dictationPlacesIn(root)];
 }
 
+/** He writes in the list `root` now, by his keys or by his voice: read from the focus and the dictations, no place on the page. */
+const writesIn = (root: HTMLElement | null, doc: Doc = page()): boolean => !!root && writingAt(root, doc).length > 0;
+
 /**
  * Where he is in the list `root`: the box that scrolls it at its very top (a list in no scrolling box
  * is at it), and the focus in a field of the list he types in (isTypingField) or a dictation running
@@ -72,7 +75,7 @@ function writingAt(root: HTMLElement, doc: Doc): Element[] {
 export function listTopOf(root: HTMLElement | null, doc: Doc = page()): ListTop {
   if (!root) return { atTop: false, typing: false };
   const box = scrollBoxOf(root);
-  return { atTop: !box || box.scrollTop <= AT_TOP_PX, typing: writingAt(root, doc).length > 0 };
+  return { atTop: !box || box.scrollTop <= AT_TOP_PX, typing: writesIn(root, doc) };
 }
 
 /** The rule read from a list's root. */
@@ -117,7 +120,8 @@ export function useShowsNewAtTop(on: boolean, rootRef: RefObject<HTMLElement | n
   const owed = useRef(false);
   const [turn, setTurn] = useState(0);
   const ended = useLeanCallback(() => {
-    if (!owed.current || !writingOver({ typing: listTopOf(rootRef.current).typing, pressed: pressPending() })) return;
+    // Asked at every key he types and every wheel: his writing alone, never where the list is scrolled, which lays the page out.
+    if (!owed.current || !writingOver({ typing: writesIn(rootRef.current), pressed: pressPending() })) return;
     owed.current = false;
     setTurn((n) => n + 1);
   }, [rootRef]);
