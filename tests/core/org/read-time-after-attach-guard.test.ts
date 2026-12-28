@@ -17,7 +17,7 @@ import path from 'node:path'
 
 const DIR = path.resolve(__dirname, '../../e2e')
 const ATTACHES = /answer\?\.text/
-const REACTS = /seen="yes"|threads_seen|\.known\)\.toBeTruthy|known: ?'all'|how\)\.toBe\('acked'\)|readAt\)\.toBe(Truthy|Defined)/
+const REACTS = /seen="yes"|threads_seen|\.known\)\.toBeTruthy|known: ?'all'|how\)\.toBe\('acked'\)|(?:readAt|\.acted)\)\.toBe(Truthy|Defined)/
 const WAITS = /\bawait readTime\(/
 const ON_FLOW = /\bstartFlow\(/
 /** A test file that runs on the flow's server (importing one of its helpers alone is not enough). */

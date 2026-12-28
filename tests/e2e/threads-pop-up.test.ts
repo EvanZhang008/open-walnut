@@ -313,7 +313,9 @@ describe('threads pop up', () => {
   it('a popped-up row read with answer_max never carries the reply whole', async () => {
     const t = await ask(trays.taskId, 'Buy the blue watering can or the green one?', 'Buy the blue can', 'Buy the green can')
     const long = `The cans compared:\n\n${'The blue can holds ten litres and has a brass rose; the green one holds eight and is lighter. '.repeat(40).trim()}`
-    await patchThread(trays.taskId, t.id, { reply: long, reply_is: 'reply' }, `task:${trays.taskId}`)
+    // The decision asked again in these words: a plain reply beside a waiting decision is a message of its own, and the card keeps the decision's.
+    await patchThread(trays.taskId, t.id, { state: 'needs', reply: long, reply_is: 'reply', user_kind: 'spending', user_kind_why: 'It buys orchard supplies with real money',
+      options: choiceOptions('Buy the blue can', 'Buy the green can') } as never, `task:${trays.taskId}`)
     const stored = (await readThreads(trays.taskId)).threads.find((x) => x.id === t.id)!
     expect(stored.replyWhole).toBe(long)
     await vi.waitFor(async () => expect((await listOf(plan.taskId)).threads.find((x) => x.id === t.id)?.replyWhole).toBe(long), { timeout: 10_000, interval: 200 })
