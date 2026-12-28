@@ -1,7 +1,6 @@
 /**
  * A merge taken back, as it is written (thread-unmerge.ts is the pure step): the one way every Undo of
- * a merge goes, the card's and the Organize panel's (thread-change-undo.ts), and a session's
- * (POST /org/organize/merges/split-back).
+ * a merge goes, the card's, the Organize panel's and a session's (thread-change-undo.ts).
  *
  * All or nothing. On one node it is one write under the node's lock: the file is read there, and the
  * write is held to rule 1 on it (organize/guards.ts guardWrite; the two threads change shape on

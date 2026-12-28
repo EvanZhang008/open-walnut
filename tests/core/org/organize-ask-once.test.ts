@@ -318,7 +318,7 @@ describe('the preview', () => {
     expect(before).toEqual({ agents: 1, cards: 2, unreached: 2 })
     expect(world.sends).toEqual([])
     await send(LEAD, 'run-1')
-    expect((await organizePreview(LEAD)).stale).toEqual({ agents: 0, cards: 0, unreached: 2 })
+    expect((await organizePreview(LEAD)).stale).toEqual({ agents: 0, cards: 0, unreached: 2, asked: 2 })
   }, 60_000)
 
   it('names who a send would reach and whose cards it would leave out, with why, from the read its counts come from', async () => {
@@ -423,7 +423,7 @@ describe('all four pressed at once', () => {
     const all = await send(LEAD, 'run-3', 'all')
     expect(all.sent.map((s) => s.task)).toEqual([LEAD, WATER])
     expect(sentTo(LEAD)[1]!.message).not.toContain('"close":"acked"')
-    expect((await organizePreview(LEAD)).all).toEqual({ agents: 0, cards: 0, unreached: 0 })
+    expect((await organizePreview(LEAD)).all).toEqual({ agents: 0, cards: 0, unreached: 0, asked: 5 })
   }, 60_000)
 
   it('one card\'s Compact names that card alone', async () => {

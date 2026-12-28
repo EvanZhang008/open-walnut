@@ -68,6 +68,8 @@ describe('the confirm', () => {
   it('one message to each agent, about how many, and that nothing takes it back', () => {
     expect(confirmSendWords('all', MANY)).toBe('This sends one message to about 4 agents, on 21 cards. Once sent it cannot be taken back.')
     expect(confirmSendWords('compact', MANY)).toBe('This sends one message to about 1 agent, on 2 cards. Once sent it cannot be taken back.')
+    // Asked by a press of the last hour: not "nothing to do".
+    expect(menuRows(ACTIONS, { ...MANY, close: { ...c(0, 0), asked: 3 } }).find((r) => r.id === 'close')).toMatchObject({ count: 'Asked within the hour', nothing: true })
     expect(confirmRows(ACTIONS, { ...MANY, close: c(0, 0) }, { compactOff: true }).map((r) => r.words)).toEqual(['Compact is off', NOTHING_WORDS, '2 agents · 9 cards', '3 agents · 7 cards'])
   })
 

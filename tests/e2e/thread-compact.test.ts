@@ -36,7 +36,7 @@ import { sharedAnswers } from '../../src/core/org/thread-view.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
 import { threadsSqliteOn, useThreadsDb } from '../../src/core/org/threads-backend.js'
 import { compactDrawn, compactHolds, compactParts, liveParts, partRef, withoutCompact, type CompactThread } from '../../src/core/org/thread-compact.js'
-import { compactOn } from '../../src/core/org/thread-compact-run.js'
+import { compactOn, forgetUndo } from '../../src/core/org/thread-compact-run.js'
 
 // The real switch of the Threads database: a forced run of the suites must not decide the round trip below.
 delete process.env.WALNUT_THREADS_SQLITE
@@ -251,17 +251,22 @@ describe('several replies written as one', () => {
     expect((await stored(TWO)).compact).toMatchObject({ text: words, model: true })
   })
 
-  it('a press combines nothing: with no session to ask it says so, the replies stay as they are, and an Undo of his is forgotten', async () => {
+  it('a press combines nothing: with no session to ask it says so, the replies stay as they are, and an Undo of his is kept while nobody was asked', async () => {
     const before = await stored(KEEP)
     const out = await press(KEEP)
     expect(out).toMatchObject({ compacted: [], skipped: [], asked: { agents: 0, sent: [], failed: [], unreached: [{ task: leadId, cards: 1, why: 'no_session' }] } })
     expect(await stored(KEEP)).toEqual(before)
     // Nothing to combine: why, and nobody asked.
     expect(await press(A2)).toEqual({ compacted: [], skipped: [{ thread: A2, why: 'few' }] })
-    // Undone, then pressed: he asks for it now, so what he had kept apart may be combined again.
+    // Undone, then pressed: he asks for it now, but nobody was asked, so what he took apart is still kept apart.
     expect((await run(KEEP)).compacted).toHaveLength(1)
     expect(await (await post('undo', { node: leadId, thread: KEEP })).json()).toEqual({ undone: true })
-    expect((await press(KEEP)).asked).toBeDefined()
+    const undone = await stored(KEEP)
+    expect(undone.compact).toMatchObject({ undone: true })
+    expect((await press(KEEP)).asked).toMatchObject({ sent: [], unreached: [{ task: leadId, cards: 1 }] })
+    expect(await stored(KEEP)).toEqual(undone)
+    // Its agent asked, the memory of the Undo goes: the card reads as it did before.
+    await forgetUndo(leadId, KEEP)
     expect(await stored(KEEP)).toEqual(before)
   })
 

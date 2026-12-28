@@ -19,9 +19,9 @@ import { CLOSE_WHY, organizeClosedReason } from '../../../src/core/org/organize/
 import { mergeAction, mergedPairs } from '../../../src/core/org/organize/merge.action.js'
 import { STALE_PROMPT_DEFAULT, staleAction } from '../../../src/core/org/organize/stale.action.js'
 import { compactAction } from '../../../src/core/org/organize/compact.action.js'
-import { askMessage, notAskedYet, partsFor, runIdOf, type AskPart, type Target } from '../../../src/core/org/organize/ask.js'
+import { askMessage, notAskedYet, PART_CARDS_MAX, partsFor, runIdOf, type AskPart, type Target } from '../../../src/core/org/organize/ask.js'
 import { ASKED_MAX, ASK_KEEP_MS, RUNS_MAX, askedByNode, askedKey, normalizeAsks, prunedAsks, runOf, validAsks, withRun, type AskRecord } from '../../../src/core/org/organize/ask-record.js'
-import { ORGANIZE_PROMPT_MAX, OrganizePromptError, promptOf, promptToStore, storedPrompt } from '../../../src/core/org/organize/prompts.js'
+import { ORGANIZE_PROMPT_MAX, OrganizePromptError, promptOf, promptToStore, storedPrompt, writtenForAgent } from '../../../src/core/org/organize/prompts.js'
 import { OUTDATED_WHY_MAX, outdatedHolds, outdatedWhyOf } from '../../../src/core/org/organize/outdated.js'
 import { decisionHold, readMarks, titleSaid } from '../../../src/core/org/organize/guards.js'
 
@@ -125,6 +125,7 @@ describe('close', () => {
     ['one with a reply he has not read', () => unread('Compost report'), 'unseen'],
     // The settle rule's own check (waitsOnHim) names it before the card's owed check is asked.
     ['one whose question of his has no answer', () => thread('Compost question', 'answered', [q(90, 'Is it turned?', 'It is turned.', read(90)), q(70, 'When is it ready?')]), 'waits'],
+    ['one he opened again himself, nothing said since', () => seen('Compost reopened', { reopenedByHim: ago(20) }), 'reopened'],
     ['one still worked on', () => thread('Compost working', 'working', [q(90, 'Is it turned?', 'It is turned.', read(90))]), 'state'],
     ['one handed on', () => thread('Compost pending', 'pending', [q(90, 'Who turns it?', 'Handed to the pump task.', read(90))]), 'state'],
   ])('%s: it stays open, with the stay named, unless it says so', (_name, make, stay) => {
@@ -240,7 +241,8 @@ describe('the request', () => {
     expect(notAskedYet([garden], ['stale', 'compact'], asked)).toEqual({ targets: [target(NODE, P('stale', '2'), P('compact', '1'))], left: [askedKey(NODE, 'th-0000bb01', 'stale')] })
     expect(notAskedYet([garden], ['stale', 'compact'], new Map())).toEqual({ targets: [garden], left: [] })
     // A task with nothing left is no target; one card alone is nothing to merge.
-    expect(notAskedYet([target(NODE, P('merge', '1', '2'))], ['merge'], askedAt([askedKey(NODE, 'th-0000bb01', 'merge')])).targets).toEqual([])
+    expect(notAskedYet([target(NODE, P('stale', '1'))], ['stale'], asked).targets).toEqual([])
+    expect(notAskedYet([target(NODE, P('merge', '1'))], ['merge'], new Map()).targets).toEqual([])
   })
 
   it('replies combined or taken apart since the ask are asked about again: that ask was answered', () => {
@@ -336,7 +338,38 @@ describe('the record of what was asked', () => {
   })
 })
 
+describe('cards asked before, when one new card came', () => {
+  const card = (n: number) => ({ thread: `th-${hex(9000 + n)}`, title: `Bed ${n}` })
+  const target = (action: 'merge' | 'close', n: number): Target => ({ task: NODE, title: 'Garden', session: 's', parts: [{ action, cards: Array.from({ length: n }, (_x, i) => card(i)) }] })
+  const askedFor = (action: 'merge' | 'close', ns: number[]) => new Map(ns.map((n) => [askedKey(NODE, card(n).thread, action), { at: ago(5), node: NODE }] as const))
+
+  it('a merge names all of them again, the new one first; a close names the new one alone', () => {
+    const merge = notAskedYet([target('merge', 3)], ['merge'], askedFor('merge', [0, 1]) as never)
+    expect(merge.targets[0].parts[0].cards.map((c) => c.title)).toEqual(['Bed 2', 'Bed 0', 'Bed 1'])
+    expect(merge.left).toEqual([])
+    expect(notAskedYet([target('close', 3)], ['close'], askedFor('close', [0, 1]) as never).targets[0].parts[0].cards.map((c) => c.title)).toEqual(['Bed 2'])
+    // Nothing new: nobody is asked again.
+    expect(notAskedYet([target('merge', 2)], ['merge'], askedFor('merge', [0, 1]) as never)).toMatchObject({ targets: [], left: [expect.any(String), expect.any(String)] })
+  })
+
+  it('one request names a bounded number of cards; the next press names the rest', () => {
+    const first = notAskedYet([target('close', PART_CARDS_MAX + 20)], ['close'], new Map())
+    expect(first.targets[0].parts[0].cards).toHaveLength(PART_CARDS_MAX)
+    const next = notAskedYet([target('close', PART_CARDS_MAX + 20)], ['close'], askedFor('close', Array.from({ length: PART_CARDS_MAX }, (_x, i) => i)) as never)
+    expect(next.targets[0].parts[0].cards.map((c) => c.title)).toEqual(Array.from({ length: 20 }, (_x, i) => `Bed ${PART_CARDS_MAX + i}`))
+  })
+})
+
 describe('the prompt in force', () => {
+  it('a version saved for the small model is not sent to an agent; one saved for the agent, and any stale version, is', () => {
+    const old = { text: 'Answer JSON.', at: ago(5), by: 'human' }
+    for (const id of ['compact', 'close', 'merge'] as const) {
+      expect(writtenForAgent(id, old)).toBeUndefined()
+      expect(writtenForAgent(id, { ...old, for: 'agent' })).toMatchObject({ text: 'Answer JSON.' })
+    }
+    expect(writtenForAgent('stale', old)).toBe(old)
+  })
+
   const DEF = 'Sort the garden cards.\nKeep the seed cards open.'
   const OWN = 'Close only the compost cards.'
 

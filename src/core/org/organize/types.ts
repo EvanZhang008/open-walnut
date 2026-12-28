@@ -55,6 +55,8 @@ export interface OrganizeAction {
   on?(): Promise<boolean>;
   /** The fewest cards of one agent it asks about: two for a merge. */
   min?: number;
+  /** The cards are judged against each other, so one new card among them has all of them named again, the new ones first. */
+  whole?: true;
   /** The cards of one node this action asks about, by record alone. Pure but for the switches a card's view reads. */
   cards(file: Pick<ThreadsFile, 'taskId' | 'threads'>, ctx: GuardContext): OrgThread[];
 }

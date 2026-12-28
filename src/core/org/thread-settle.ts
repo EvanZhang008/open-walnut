@@ -23,6 +23,7 @@
  * reopenSettled), and so does a session's line with something for him to read within a day of the
  * close (thread-closed-by.ts opensForLine: a state line with words, a decision); a thread put under
  * it never opens it, nor does a bare progress line. A thread he closed himself, or one dropped, stays closed.
+ * One he opened again himself stays open until something new is said on it (thread-closed-by.ts openedByHim).
  *
  * Pure (thread-settle-run.ts runs it under the node's lock; threads-model.ts
  * updateThread lets a node's own close of such a thread through: thread-reaction-ratchet.test.ts).
@@ -35,7 +36,7 @@ import { actMarked, markSeen, ThreadError, type OrgThread, type ThreadMessage, t
 import { doneDayPassed } from './thread-done-kind.js';
 import { holdsForHim, type Status5Thread } from './thread-status5.js';
 import { keptDecisions } from './undecided.js';
-import { closedByHim, reopened, settledByWalnut } from './thread-closed-by.js';
+import { closedByHim, openedByHim, reopened, settledByWalnut } from './thread-closed-by.js';
 import { branchKeepsParentNow } from './thread-layers-switch.js';
 import { hasOpenSubCard, withOpenSubCards } from './thread-layers-view.js';
 import type { SettleOpts } from './thread-settle-types.js';
@@ -47,7 +48,7 @@ export const SUMMARY_TURN_MS = 2 * 60_000;
 /** Why a thread stays open, one per condition, for the log and the count. */
 export const SETTLE_STAYS = [
   'closed', 'node_opened', 'needs', 'not_answered', 'watched', 'acknowledged', 'decision', 'unanswered', 'running',
-  'unread', 'not_seen_on_card',
+  'unread', 'not_seen_on_card', 'reopened',
 ] as const;
 export type SettleStay = typeof SETTLE_STAYS[number];
 export type SettleVerdict = { closes: true; seenAt: string } | { closes: false; why: SettleStay };
@@ -226,6 +227,7 @@ export function settleVerdict(t: OrgThread, file: ThreadsFile, opts: SettleOpts)
   if (t.state !== 'answered') return stay('not_answered');
   const waits = waitsOnHim(t, file, opts);
   if (waits) return stay(waits);
+  if (openedByHim(t)) return stay('reopened');
   // 3. He reacted to every answer on it (reactedOnCard), never merely wrote about something else.
   const his = hisChatMessages(file, opts.upTo);
   const awayMs = opts.awayMs ?? awayAfterMs();

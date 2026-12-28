@@ -121,11 +121,11 @@ async function askToCompact(taskId: string, only: { node: string; id: string } |
     const why = await compactAskStay(only.node, only.id, own)
     if (why) return { compacted: [], skipped: [{ thread: only.id, why }] }
   }
-  // Replies he took apart after an earlier ask: that ask was answered, so this one goes out.
-  const since = only && own ? await forgetUndo(only.node, only.id) : undefined
   const id = run ?? `compact-${randomUUID()}`
   try {
-    const asked = await askAgents(only?.node ?? taskId, 'compact', id, { by, ...(only ? { card: { task: only.node, thread: only.id, ...(since ? { since } : {}) } } : {}) })
+    const asked = await askAgents(only?.node ?? taskId, 'compact', id, { by, ...(only ? { card: { task: only.node, thread: only.id, own } } : {}) })
+    // His Undo is forgotten only once its agent was asked: a request that failed leaves the replies as he put them.
+    if (only && own && asked.sent.length) await forgetUndo(only.node, only.id)
     return { compacted: [], skipped: [], asked }
   } catch (err) {
     if (err instanceof AskError) throw new RouteError(err.status, err.code, err.message)

@@ -6,7 +6,7 @@
  */
 import { afterEach, describe, expect, it } from 'vitest'
 import { numbered, readUpTo } from '../../helpers/numbered-threads.js'
-import { emptyThreads, fileMessage, mergeThreads, updateThread, ThreadError, type OrgThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
+import { emptyThreads, fileMessage, mergeThreads, normalizeThreads, updateThread, ThreadError, type OrgThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
 import { patchForLine } from '../../../src/core/sessions/status-threads.js'
 import { setBranchKeepsParent } from '../../../src/core/org/thread-layers-switch.js'
 import { drawDoneGroup } from '../../../src/core/org/thread-done-kind.js'
@@ -69,6 +69,23 @@ describe('a thread with nothing left for him closes', () => {
     expect(shownToHim(t, new Set(), NOW)).toBe(false)
     // A thread that took a message in the turn just ended is left alone.
     expect(r.file.threads.find((x) => x.id === f.next)!.closed).toBeUndefined()
+  })
+
+  it('one he opened again himself stays until something new is said on it; one an agent opened does not', () => {
+    const f = asked()
+    const closed = settleFile(f.file, { now: NOW, except: new Set([f.next!]) }).file
+    const open = (by: 'human' | `task:${string}`) => normalizeThreads(updateThread(closed, f.id, { reopen: true, ...(by === 'human' ? {} : { state: 'answered' as const }) }, by, at(130)).file, TASK)
+    const later = { now: T0 + 200 * 60_000 }
+    const his = open('human')
+    expect(stays({ file: his, id: f.id }, later)).toBe('reopened')
+    expect(settleFile(his, later).closed).not.toContain(f.id)
+    expect(stays({ file: open(`task:${TASK}`), id: f.id }, later)).not.toBe('reopened')
+    // An answer he reacted to since: the rule reads the card as before.
+    const said = { ...his, threads: his.threads.map((t) => (t.id === f.id ? { ...t, messages: t.messages.map((m) => ({ ...m, answer: { ...m.answer!, at: at(140) } })) } : t)) } as ThreadsFile
+    expect(stays({ file: said, id: f.id }, later)).not.toBe('reopened')
+    // His own close and a second reopen by an agent leave no mark behind.
+    const shut = updateThread(his, f.id, { close: 'acked' }, `task:${TASK}`, at(150)).file
+    expect(updateThread(shut, f.id, { reopen: true, state: 'answered' }, `task:${TASK}`, at(151)).thread.reopenedByHim).toBeUndefined()
   })
 
   it('threads_branch_keeps_parent on: a matter card with an open sub-card under it stays while that work runs; a closed or merged sub-card does not hold it; off, it closes as on main (r27)', () => {

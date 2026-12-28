@@ -5,11 +5,10 @@
  *   GET    /api/v1/org/organize/actions              -> { actions: [{ id, name, line, never, prompt, default, overridden, at?, by? }] }
  *   PUT    /api/v1/org/organize/prompts/:id { text } -> { prompt }   (an empty text or the default restores the default)
  *   DELETE /api/v1/org/organize/prompts/:id          -> { prompt }   (reset to the default)
- *   GET    /api/v1/org/organize/preview?node=        -> { all, compact, close, merge, stale: { agents, cards, unreached }, partial?,
+ *   GET    /api/v1/org/organize/preview?node=        -> { all, compact, close, merge, stale: { agents, cards, unreached, asked? }, partial?,
  *                                                        who: { [all or an action]: { agents: [{ title, cards }], more?, unreached: [{ title, cards, why }], moreUnreached? } } }
  *   POST   /api/v1/org/organize/run { node, action, run } -> { action, result }   (`action`: one of the four, or "all"; result: ask.ts AskSent)
  *   GET    /api/v1/org/organize/merges?node=         -> { merged: [{ from, into, title, intoTitle, at }] }
- *   POST   /api/v1/org/organize/merges/split-back { node, from, into }
  *   POST   /api/v1/org/organize/outdated { node, thread, why, check?, closes? }   (why null or "" takes the flag off) -> { thread }
  *          (`check: true` writes nothing and answers { ok: true } when the same call would be taken: the op
  *          thread_update asks it before its other fields are written, so the two writes land together or not at
@@ -29,11 +28,10 @@
  * rule), newest first; the page takes one back by the card's door (POST /tasks/:id/threads/:thread/undo).
  *
  * A refusal's `message` is a sentence for a person: it names a thread by its title, never by id.
- * The id is in the error body's `thread` (and `rule`, which rule refused).
+ * The id is in the error body's `thread`.
  *
  * The user and a session call them alike; every write records who asked. With the experiment off every
- * route answers 409 `organize_off`. All answer 501 on a replica (it holds no threads). A split-back the
- * server's own rules refuse (core/org/organize/guards.ts) answers 409 `organize_refused`, nothing written.
+ * route answers 409 `organize_off`. All answer 501 on a replica (it holds no threads).
  * Every handler runs under its caller's deadline (`route`).
  */
 import { Router, type Request } from 'express'
@@ -42,11 +40,9 @@ import { isFollower } from '../../core/server-role.js'
 import { THREAD_ID_RE, threadIdNow } from '../../core/org/threads-model.js'
 import { patchThread, readThreads } from '../../core/org/threads-store.js'
 import { inItsTree } from '../../core/org/thread-layers-served.js'
-import { OrganizeGuardError } from '../../core/org/organize/guards.js'
 import { actionList, isOrganizeActionId, ORGANIZE_ACTIONS } from '../../core/org/organize/registry.js'
 import { effectivePrompt, OrganizePromptError, resetPrompt, savePrompt } from '../../core/org/organize/prompts.js'
 import { mergedPairs } from '../../core/org/organize/merge.action.js'
-import { splitBack } from '../../core/org/thread-merge-back.js'
 import { askAgents, AskError, organizePreview, runIdOf } from '../../core/org/organize/ask.js'
 import { compactOn } from '../../core/org/thread-compact-run.js'
 import { OUTDATED_WITH_CLOSE, outdatedWhyOf } from '../../core/org/organize/outdated.js'
@@ -80,12 +76,11 @@ function threadId(raw: unknown, field: string): string {
   return raw
 }
 
-/** What the core refuses, as this route answers it: the server's rules 409, a bad prompt or a missing run id 400. */
+/** What the core refuses, as this route answers it: a bad prompt or a missing run id 400, a request that could not be recorded 503. */
 async function refusals<T>(fn: () => Promise<T>): Promise<T> {
   try {
     return await fn()
   } catch (err) {
-    if (err instanceof OrganizeGuardError) throw new RouteError(err.status, err.code, err.message, { rule: err.rule, ...(err.where.thread ? { thread: err.where.thread } : {}), ...(err.where.messageId ? { message_id: err.where.messageId } : {}) })
     if (err instanceof OrganizePromptError) throw new RouteError(err.status, err.code, err.message)
     if (err instanceof AskError) throw new RouteError(err.status, err.code, err.message)
     throw err
@@ -146,24 +141,6 @@ orgOrganizeV1Router.get('/org/organize/merges', route(async (req, res) => {
   const task = await nodeOf(req, req.query.node)
   await ready()
   res.json({ merged: mergedPairs(await readThreads(task.id), Date.now()) })
-}))
-
-/** The pair a merge call names: two different thread ids. */
-function pairOf(b: Record<string, unknown>): { from: string; into: string } {
-  const [from, into] = [threadId(b.from, 'from'), threadId(b.into, 'into')]
-  if (from === into) throw new RouteError(400, 'bad_request', 'from and into must be two threads.')
-  return { from, into }
-}
-
-orgOrganizeV1Router.post('/org/organize/merges/split-back', route(async (req, res) => {
-  const b = body(req)
-  const task = await nodeOf(req, b.node)
-  await ready()
-  const { from, into } = pairOf(b)
-  const { by } = await callerOf(req)
-  const out = await refusals(() => splitBack(task.id, into, from, by))
-  if (!out.thread) throw new RouteError(409, 'not_merged', 'That thread holds no message a merge of the other brought in: there is nothing to split back.', { thread: into, from })
-  res.json({ thread: await inItsTree(out.node, out.thread), messages: out.messages })
 }))
 
 orgOrganizeV1Router.post('/org/organize/outdated', route(async (req, res) => {

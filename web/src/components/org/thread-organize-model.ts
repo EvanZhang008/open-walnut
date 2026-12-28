@@ -19,6 +19,8 @@ export const ORGANIZE_MENU_HEADING = 'Organize this view';
 /** The menu's last line: what holds of every action here. */
 export const NONE_SEEN_WORDS = 'Each one asks the agents that keep the cards. None of these marks anything as seen.';
 export const NOTHING_WORDS = 'Nothing to do';
+/** A row whose cards were all asked about by a press of the last hour. */
+export const ASKED_WORDS = 'Asked within the hour';
 /** The word on a card whose agent flagged its words as no longer holding (ThreadOutdated.tsx). */
 export const OUTDATED_WORD = 'Outdated';
 export const VIEW_PROMPT_WORDS = 'View prompt';
@@ -65,7 +67,8 @@ export function previewWords(ask: OrganizeAsk, p: OrganizePreview, knows: MenuKn
 export function nothingWords(id: OrganizeActionId, p: OrganizePreview, knows: MenuKnows = {}): string {
   if (id === 'compact' && knows.compactOff) return COMPACT_OFF_WORDS;
   if (uncounted(id, p, knows)) return UNCOUNTED_WORDS;
-  const { unreached } = p[id];
+  const { unreached, asked } = p[id];
+  if (asked) return ASKED_WORDS;
   return unreached > 0 ? `${countOf(unreached, 'card', 'cards')}: agent not running` : NOTHING_WORDS;
 }
 
@@ -125,7 +128,7 @@ export function confirmSendWords(ask: OrganizeAsk, p: OrganizePreview): string {
   return `This sends one message to ${to}. Once sent it cannot be taken back.`;
 }
 /** What follows a press: whose judgement it is and what an Undo still takes back. */
-export const CONFIRM_THEN_WORDS = 'Each agent decides on its own cards, and what it combines, merges or closes can be undone on the card. Nothing is marked seen.';
+export const CONFIRM_THEN_WORDS = 'Each agent decides on its own cards. Replies it combines and cards it merges can be undone on the card, and a card it closes can be opened again.';
 
 /** What the confirm of "Run all four…" lists: each action and whom it asks. Pure. */
 export function confirmRows(actions: readonly OrganizeActionRow[], preview: OrganizePreview, knows: MenuKnows = {}): Array<{ id: OrganizeActionId; name: string; words: string }> {

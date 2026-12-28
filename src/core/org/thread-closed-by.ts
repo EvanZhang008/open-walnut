@@ -93,8 +93,19 @@ export function closeGivesWay(t: Closable): boolean {
 /** He closed it himself, or its close rests on his word: no session writes on it. Pure. */
 export const closedByHim = (t: Closable): boolean => closedBy(t) === 'him';
 
+/**
+ * He opened this card again himself and nothing was said on it since (no message of his, no answer, no summary): he wants it
+ * open, so the turn-end rule does not close it (a later completion of its task still may). Without this the next turn's end closed it again within the hour, for the very
+ * reasons it was closed the first time (2026-12-28). A session's own close still goes through. Pure.
+ */
+export function openedByHim(t: Pick<OrgThread, 'reopenedByHim' | 'messages' | 'reply' | 'replyAt'>): boolean {
+  const at = t.reopenedByHim;
+  if (!at) return false;
+  return !(t.reply && (t.replyAt ?? '') > at) && !t.messages.some((m) => m.at > at || (m.answer?.at ?? '') > at);
+}
+
 /** Fields a reopen takes off: the close, the node's done mark (thread-done-kind.ts), whose state it was (lineState), and why it opened the time before. */
-type Reopened = Pick<OrgThread, 'closed' | 'doneAt' | 'lineState' | 'state' | 'updatedAt' | 'openedAgain'>;
+type Reopened = Pick<OrgThread, 'closed' | 'doneAt' | 'lineState' | 'state' | 'updatedAt' | 'openedAgain' | 'reopenedByHim'>;
 
 /** A reopened thread's state: one out of his sight comes back as answered, unless the write names a state (`named`). Pure. */
 export function reopenedState<S extends OrgThread['state']>(state: S, named: boolean): S | 'answered' {
@@ -108,7 +119,7 @@ export function reopenedState<S extends OrgThread['state']>(state: S, named: boo
  * messages and known marks stay. `at`: the write's time. Pure.
  */
 export function reopened<T extends Reopened>(t: T, at: string, named = false): T {
-  const { closed: _c, doneAt: _d, lineState: _l, openedAgain: _o, ...open } = t;
+  const { closed: _c, doneAt: _d, lineState: _l, openedAgain: _o, reopenedByHim: _h, ...open } = t;
   return { ...open, updatedAt: at, state: reopenedState(open.state, named) } as T;
 }
 

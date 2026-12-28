@@ -1741,7 +1741,7 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
   // An Outdated flag alone (organize/outdated.ts): only the flag is written, so the card neither moves nor reads newer.
   if (onlyOutdated(patch)) return outdatedOnly(file, cur, patch, by, at);
   // A reopen is the one reopen write (thread-closed-by.ts reopened): its close, done mark and state mark go first; its state is settled below.
-  const next: OrgThread = patch.reopen ? { ...reopened(cur, at, true), by } : { ...cur, updatedAt: at, by };
+  const next: OrgThread = patch.reopen ? { ...reopened(cur, at, true), by, ...(by === 'human' ? { reopenedByHim: at } : {}) } : { ...cur, updatedAt: at, by };
   if (patch.answer_off !== undefined) {
     const off = takeAnswerOff(patch.reopen ? { ...cur, closed: undefined } : cur, patch.answer_off, by, at);
     if (!Array.isArray(off)) throw new ThreadError(off.code, off.status, off.message);

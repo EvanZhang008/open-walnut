@@ -28,7 +28,7 @@ export interface OrganizeActionRow {
 }
 
 /** How many agents and cards one press would reach; `unreached`: cards no agent takes now (no session, or one a person stopped). */
-export interface OrganizeCount { agents: number; cards: number; unreached: number }
+export interface OrganizeCount { agents: number; cards: number; unreached: number; /** Cards whose agent was asked the same within the hour. */ asked?: number }
 
 /** What a press of each action, and of all of them, would reach now. Nothing written, nothing sent. */
 export type OrganizePreview = Record<OrganizeAsk, OrganizeCount> & {

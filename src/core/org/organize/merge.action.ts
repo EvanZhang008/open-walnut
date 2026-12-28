@@ -46,6 +46,7 @@ export const mergeAction: OrganizeAction = {
   how: 'Call: thread_update {"id":"<the card that goes>","merge_into":"<the card that stays>","left_open":"<what is still open on it, or none>"}.',
   never: [...NEVER_ALWAYS, 'Not asked about: a card that waits on your decision, or one you put aside.'],
   min: 2,
+  whole: true,
   cards(file, ctx) {
     return file.threads.filter((t) => !t.closed && !t.movedTo && !t.splitOut && !snoozedNow(t, ctx.now) && !decisionHold(t, file, ctx));
   },

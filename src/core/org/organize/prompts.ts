@@ -9,8 +9,12 @@
  *                         default is in force again); longer than ORGANIZE_PROMPT_MAX is refused;
  *   resetPrompt(id)       takes his version off.
  *
- * The prompt is only the model's instruction. What an action may never do is code (guards.ts), so no
- * wording here can make an action mark something seen, close unseen words or merge a decision.
+ * The prompt is what the agent that keeps the cards is asked to judge. What a write may never do is code
+ * (thread-owed.ts, threads-model.ts), so no wording here can close or merge a decision of his.
+ *
+ * A version saved before 2026-12-28 for compact, close or merge was written for a small model that
+ * answered in a format of its own, so it is not sent to an agent: a row says whom it was written for
+ * (`for`), and one of those three without it counts as none (it stays in the config until he saves one).
  */
 import type { ThreadWriter } from '../threads-model.js';
 import { organizeAction } from './registry.js';
@@ -19,7 +23,7 @@ import type { OrganizeActionId } from './types.js';
 export const ORGANIZE_PROMPT_MAX = 4000;
 
 /** His version of one action's prompt, as the config keeps it. */
-export interface StoredPrompt { text: string; at: string; by?: string }
+export interface StoredPrompt { text: string; at: string; by?: string; for?: 'agent' }
 
 /** The prompt in force for one action. `default`: the action's own text; `at` / `by`: when and who saved his version. */
 export interface EffectivePrompt { text: string; default: string; overridden: boolean; at?: string; by?: string }
@@ -40,6 +44,11 @@ export function storedPrompt(raw: unknown, def: string): StoredPrompt | undefine
   const x = raw as Partial<StoredPrompt> | null | undefined;
   if (!x || typeof x !== 'object' || typeof x.text !== 'string' || !x.text.trim() || same(x.text, def)) return undefined;
   return { text: x.text.slice(0, ORGANIZE_PROMPT_MAX), at: typeof x.at === 'string' ? x.at : '', ...(typeof x.by === 'string' ? { by: x.by } : {}) };
+}
+
+/** The stored row when it was written for the agent (a stale row always was), else none. Pure. */
+export function writtenForAgent(id: OrganizeActionId, raw: unknown): unknown {
+  return id === 'stale' || (raw as Partial<StoredPrompt> | null | undefined)?.for === 'agent' ? raw : undefined;
 }
 
 /** The prompt in force, from the action's default and the stored row. Pure. */
@@ -71,7 +80,7 @@ async function storedRows(): Promise<Record<string, unknown>> {
 
 /** The prompt in force for one action, read from the config now. */
 export async function effectivePrompt(id: OrganizeActionId): Promise<EffectivePrompt> {
-  return promptOf(defaultOf(id), (await storedRows())[id]);
+  return promptOf(defaultOf(id), writtenForAgent(id, (await storedRows())[id]));
 }
 
 /** Read-modify-write `org.organize_prompts[id]` under the config lock; `next` undefined takes the row off. */
@@ -96,7 +105,7 @@ async function writeRow(id: OrganizeActionId, next: StoredPrompt | undefined): P
 /** Save his version of one action's prompt (an empty text or the default takes it off). Returns the prompt in force after. */
 export async function savePrompt(id: OrganizeActionId, raw: unknown, by: ThreadWriter): Promise<EffectivePrompt> {
   const text = promptToStore(raw, defaultOf(id));
-  await writeRow(id, text === null ? undefined : { text, at: new Date().toISOString(), by });
+  await writeRow(id, text === null ? undefined : { text, at: new Date().toISOString(), by, for: 'agent' });
   return effectivePrompt(id);
 }
 

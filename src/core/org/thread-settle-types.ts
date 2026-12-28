@@ -32,6 +32,8 @@ export interface SettleOpts {
 /** What the rules read beside the two files: the time, and what the node's view adds to its stored threads. */
 export interface GuardContext extends Pick<SettleOpts, 'now' | 'tasks'> {
   extras?: ReadonlyMap<string, ThreadExtras>;
+  /** The one card whose own Compact he pressed: replies he took apart before are asked about again. */
+  own?: string;
   /**
    * Threads this write changes the shape of on purpose (a split back out of a merge: the kept thread
    * gives messages back, the merged one is a card again): their own marks may be re-pointed by the

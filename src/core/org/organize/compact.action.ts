@@ -2,7 +2,7 @@
  * Organize, "Compact replies": the threads that hold two or more replies he has not seen, whose agent is
  * asked to write the one reply that says them all (thread_compact with its own text). Until it answers,
  * and for good when it leaves a card, each reply stays a box of its own. Replies of a compact he undid
- * are left out (thread-compact.ts compactPlan). With Compact not in force (experiment threads_compact,
+ * are left out (thread-compact.ts compactPlan), unless he presses Compact on that very card (`own`). With Compact not in force (experiment threads_compact,
  * or the boxed card it draws on) there is nothing to ask.
  */
 import { compactOn } from '../thread-compact-run.js';
@@ -26,6 +26,6 @@ export const compactAction: OrganizeAction = {
   on: compactOn,
   cards(file, ctx) {
     const shared = sharedAnswers(file.threads);
-    return file.threads.filter((t) => !t.closed && !t.movedTo && !compactPlan(t, shared, ctx.now, COMPACT_ASKED_MIN, false).why);
+    return file.threads.filter((t) => !t.closed && !t.movedTo && !compactPlan(t, shared, ctx.now, COMPACT_ASKED_MIN, t.id === ctx.own).why);
   },
 };

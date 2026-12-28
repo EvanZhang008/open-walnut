@@ -110,7 +110,7 @@ export function ThreadOrganizePrompt({ action, onClose }: { action: OrganizeActi
           <button type="button" className="btn btn-icon wn-dialog-close" aria-label="Close" data-testid="thread-organize-prompt-close" onClick={onClose}>{ICON_CLOSE}</button>
         </div>
         <p className="org-organize-prompt-owner" data-testid="thread-organize-prompt-owner" data-own={prompt.overridden ? 'true' : 'false'}>
-          The prompt Walnut gives the model for this action. {promptOwnerWords(prompt, (at) => pointInTime(at, { now: Date.now() }))}
+          What this action asks each agent. {promptOwnerWords(prompt, (at) => pointInTime(at, { now: Date.now() }))}
         </p>
         {editing ? (
           <MicField boxRef={area} text={draft.text} setText={draft.setText} handleRef={mic} target={draft.key} disabled={busy}>

@@ -76,16 +76,22 @@ export function partsOf(actions: readonly OrganizeAction[], file: Pick<ThreadsFi
   return actions.map((a): AskPart => ({ action: a.id, cards: a.cards(file, ctx).map((t: OrgThread) => ({ thread: t.id, title: t.title, ...(a.id === 'compact' && t.compact?.at ? { since: t.compact.at } : {}) })) }));
 }
 
-/** `targets` for these actions without the cards asked the same within the keep time (`asked`), an action left with fewer than it needs dropped, and a task left with none; `left`: the keys left out for having been asked. Pure. */
+/** The most cards one action names to one agent; the next press names the rest. */
+export const PART_CARDS_MAX = 100;
+
+/** `targets` for these actions without the cards asked the same within the keep time (`asked`), an action left with fewer than it needs dropped, and a task left with none. An action that judges its cards against each other (`whole`) names all of them again once one is new. `left`: the keys left out for having been asked. Pure. */
 export function notAskedYet(targets: readonly Target[], ids: readonly OrganizeActionId[], asked: ReadonlyMap<string, AskedBy>): { targets: Target[]; left: string[] } {
   const left: string[] = [];
   const out = targets.flatMap((t): Target[] => {
     const parts = partsFor(t.parts, ids).flatMap((p): AskPart[] => {
       const key = (c: AskCard): string => askedKey(t.task, c.thread, p.action);
       const was = (c: AskCard): boolean => (asked.get(key(c))?.at ?? '') > (c.since ?? '');
-      left.push(...p.cards.filter(was).map(key));
-      const cards = p.cards.filter((c) => !was(c));
-      return cards.length >= (ORGANIZE_ACTIONS.find((a) => a.id === p.action)?.min ?? 1) ? [{ ...p, cards }] : [];
+      const action = ORGANIZE_ACTIONS.find((a) => a.id === p.action);
+      const [old, fresh] = [p.cards.filter(was), p.cards.filter((c) => !was(c))];
+      const again = !!action?.whole && fresh.length > 0;
+      if (!again) left.push(...old.map(key));
+      const cards = (again ? [...fresh, ...old] : fresh).slice(0, PART_CARDS_MAX);
+      return cards.length >= (action?.min ?? 1) ? [{ ...p, cards }] : [];
     });
     return parts.length ? [{ ...t, parts }] : [];
   });
@@ -128,7 +134,7 @@ async function actionsOn(): Promise<OrganizeAction[]> {
  * Every agent of the node's Threads with what each action asks about on its cards, handed to `take` as
  * each is read (the node first). `only`: these tasks alone. Sends nothing.
  */
-async function readTargets(node: string, now: number, take: (t: Target) => void, only?: ReadonlySet<string>): Promise<void> {
+async function readTargets(node: string, now: number, take: (t: Target) => void, only?: ReadonlySet<string>, pressed?: string): Promise<void> {
   const [{ treeOpenThreads }, { readThreads }, { getSessionsForTask }, { pickDeliverySession }, { personStopped }, { taskStoreSnapshot }, { extrasOf }, actions] = await Promise.all([
     import('../thread-same-subject.js'), import('../threads-store.js'), import('../../session-tracker.js'),
     import('../../routines/session-target.js'), import('../thread-recheck.js'), import('../../task-manager.js'), import('../thread-settle-run.js'), actionsOn(),
@@ -144,7 +150,7 @@ async function readTargets(node: string, now: number, take: (t: Target) => void,
     if ((only && !only.has(f.task.id)) || !f.file.threads.some((t) => !t.closed)) continue;
     // What the node's view adds to its threads (a decision asked in a task): read as every close Walnut makes reads it.
     const extras = await extrasOf(f.task.id).catch(() => new Map());
-    const parts = partsOf(actions, f.file, { now, tasks, extras });
+    const parts = partsOf(actions, f.file, { now, tasks, extras, ...(pressed ? { own: pressed } : {}) });
     if (!parts.some((p) => p.cards.length)) continue;
     const session = pickDeliverySession(await getSessionsForTask(f.task.id).catch(() => []));
     const at = { task: f.task.id, title: f.task.title, parts };
@@ -161,7 +167,7 @@ export function whoTitle(title: string): string {
 }
 
 /** What a press of one action (or of all) would reach: `unreached` counts the cards no agent takes now. */
-export interface AskCount { agents: number; cards: number; unreached: number }
+export interface AskCount { agents: number; cards: number; unreached: number; /** Cards left out because their agent was asked the same within the hour; absent: none. */ asked?: number }
 /** Per action and for all of them: the counts, and who a press would reach by name (absent: nobody to name). `partial`: the deadline came before every agent was read. */
 export type OrganizePreview = Record<OrganizeAsk, AskCount> & { who: { [K in OrganizeAsk]?: PreviewWho }; partial?: true };
 
@@ -199,7 +205,12 @@ export async function organizePreview(node: string, opts: { now?: number; ms?: n
   read.catch(() => undefined);
   const how = await Promise.race([read, late]).finally(() => clearTimeout(timer));
   const asked = askedByNode(await readAsks(), now);
-  const rows = (['all', ...ORGANIZE_ACTIONS.map((a) => a.id)] as OrganizeAsk[]).map((ask) => [ask, countOf(notAskedYet(targets, idsOf(ask), asked).targets)] as const);
+  const rows = (['all', ...ORGANIZE_ACTIONS.map((a) => a.id)] as OrganizeAsk[]).map((ask) => {
+    const due = notAskedYet(targets, idsOf(ask), asked);
+    const row = countOf(due.targets);
+    const before = new Set(due.left.map(cardOf)).size;
+    return [ask, before ? { ...row, count: { ...row.count, asked: before } } : row] as const;
+  });
   return {
     ...(Object.fromEntries(rows.map(([ask, r]) => [ask, r.count])) as Record<OrganizeAsk, AskCount>),
     who: Object.fromEntries(rows.flatMap(([ask, r]) => (r.who ? [[ask, r.who]] : []))),
@@ -227,7 +238,7 @@ export function resetAsksForTests(): void {
   sending = Promise.resolve();
 }
 
-export interface AskInput { by: string; now?: number; /** One card alone (its own menu's Compact): the task that keeps it and its id. */ card?: { task: string; thread: string; since?: string } }
+export interface AskInput { by: string; now?: number; /** One card alone (its own menu's Compact): the task that keeps it and its id. */ card?: { task: string; thread: string; /** His own press: replies he took apart before are asked about again. */ own?: boolean } }
 
 /**
  * Ask the agents of `node` for these actions: one message per agent, after the turn in progress.
@@ -255,8 +266,8 @@ async function sendNow(node: string, ask: OrganizeAsk, run: string, input: AskIn
   const all: Target[] = [];
   const { card } = input;
   await readTargets(node, now, (t) => {
-    all.push(card ? { ...t, parts: t.parts.map((p) => ({ ...p, cards: p.cards.filter((c) => c.thread === card.thread).map((c) => (card.since ? { ...c, since: card.since } : c)) })) } : t);
-  }, card ? new Set([card.task]) : undefined);
+    all.push(card ? { ...t, parts: t.parts.map((p) => ({ ...p, cards: p.cards.filter((c) => c.thread === card.thread) })) } : t);
+  }, card ? new Set([card.task]) : undefined, card?.own ? card.thread : undefined);
   const askedBy = askedByNode(records, now);
   const fresh = notAskedYet(all, ids, askedBy);
   const before = new Set(fresh.left.map(cardOf)).size;

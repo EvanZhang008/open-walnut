@@ -151,11 +151,9 @@ afterAll(async () => {
 describe('with the switch off', () => {
   it('every route answers 409 organize_off and nothing changes', async () => {
     const before = await store.readThreads(lead)
-    const pair = { node: lead, from: M_FROM, into: M_INTO }
     const calls: Array<[string, string, unknown?]> = [
       ['GET', '/api/v1/org/organize/actions'], ['PUT', '/api/v1/org/organize/prompts/close', { text: 'x' }], ['DELETE', '/api/v1/org/organize/prompts/close'],
       ['GET', `/api/v1/org/organize/preview?node=${lead}`], ['GET', `/api/v1/org/organize/merges?node=${lead}`],
-      ['POST', '/api/v1/org/organize/merges/split-back', pair],
       ['POST', '/api/v1/org/organize/outdated', { node: lead, thread: FLAG, why: 'x' }],
       ...ORGANIZE_ACTION_IDS.map((a): [string, string, unknown] => ['POST', '/api/v1/org/organize/run', { node: lead, action: a, run: 'run-off' }]),
     ]
@@ -255,7 +253,8 @@ describe('with the switch on', () => {
     expect(unseenIds(kept)).toEqual(expect.arrayContaining(unseen))
     expect(kept.messages.filter((m) => m.readAt).map((m) => m.id).sort()).toEqual(into.messages.filter((m) => m.readAt).map((m) => m.id).sort())
     expect((await api('GET', `/api/v1/org/organize/merges?node=${lead}`)).json.merged).toEqual([expect.objectContaining({ from: M_FROM, into: M_INTO, title: 'Greenhouse heater trips again' })])
-    const back = await api('POST', '/api/v1/org/organize/merges/split-back', { node: lead, from: M_FROM, into: M_INTO })
+    const [{ at }] = (await api('GET', `/api/v1/org/organize/merges?node=${lead}`)).json.merged
+    const back = await api('POST', `/api/v1/tasks/${lead}/threads/${M_FROM}/undo`, { kind: 'merge', at })
     expect(back.status).toBe(200)
     expect([(await stored(M_FROM)).closed, unseenIds(await stored(M_FROM))]).toEqual([undefined, unseen])
     expect((await api('GET', `/api/v1/org/organize/merges?node=${lead}`)).json.merged).toEqual([])

@@ -422,6 +422,8 @@ export interface OrgThread extends ReplyCardThreadFields, RequestThreadFields, C
   ackedAt?: string;
   /** News for him opened this card again after an agent or Walnut closed it (news-opens-card.ts): when, and the close it had. The next reopen takes it off. */
   openedAgain?: { at: string; was: Omit<ThreadClosed, 'unread' | 'told' | 'quoted'> };
+  /** When he opened this closed card again himself: no rule closes it until something new is said on it (thread-closed-by.ts openedByHim). The next reopen takes it off. */
+  reopenedByHim?: string;
   /**
    * Whether what he acknowledged held its result (thread-known.ts ackHoldsResult): true when it
    * stood answered or needs then, and no status line writes it again; false when he acknowledged it
