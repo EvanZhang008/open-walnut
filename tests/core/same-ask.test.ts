@@ -4,7 +4,7 @@
  * Pure. Non-ASCII strings below are test data (CJK asks), written as \u escapes.
  */
 import { describe, it, expect } from 'vitest'
-import { answeredAbove, askContent, askIsPartOf, askKey, foldSameAsk, withdrawnAtOf, sameAskReworded, sameAskText, sharesHalf, sameMatterMessage, sameAskReasonOf } from '../../src/core/same-ask.js'
+import { answerContextOf, answerHolds, answeredAbove, askContent, askIsPartOf, askKey, foldSameAsk, keptAnswers, withdrawnAtOf, sameAskReworded, sameAskText, sharesHalf, sameMatterMessage, sameAskReasonOf } from '../../src/core/same-ask.js'
 import { relativeAsksIndex, teamKeysOf, teammatesIndex, treeAround, treeAsksOf } from '../../src/core/same-ask-tree.js'
 import { standsAbove } from '../../src/core/sessions/ask-answer.js'
 import { readStatusReport } from '../../src/core/session-hooks/builtins.js'
@@ -145,6 +145,57 @@ describe('foldSameAsk', () => {
 })
 
 const task = (id: string, extra: Partial<Task> = {}): Task => ({ id, title: id.toUpperCase(), phase: 'NEED_ACTION', project: 'Garden', ...extra }) as Task
+
+describe('a fold stored by an older Walnut', () => {
+  const W = 'Merge the finished pump change into the main line now?'
+  const AT = '2026-12-28T09:00:00.000Z'
+  const derived = { state: 'needs', source: 'session', ask: W, decision: { id: 'ask-2222', key: 'k2' } } as UserStatus
+  const stored = (over: Record<string, unknown> = {}) => ({ state: 'waiting', kind: 'task', sameAsk: { id: 'one', title: 'Pump one', ask: W, key: askKey(W), stamp: `report:${AT}`, at: AT, team: true, ...over } }) as UserStatus
+  const see = (prev: UserStatus, report: Record<string, unknown> = {}, ctx: Record<string, unknown> = {}) =>
+    foldSameAsk('two', derived, [], { report: { at: AT, ...report } as never, prev, stillAsks: () => true, ...ctx } as never)
+
+  it('by equal words alone it is dropped, answered there or not: the task\'s own question is on him again', () => {
+    for (const over of [{}, { decision: 'ask-1111' }, { answered: true }]) expect(see(stored(over)), JSON.stringify(over)).toBe(derived)
+  })
+
+  it('it holds on what makes two asks one: an id both hold, a shared matter, a word or a pointer of either task', () => {
+    const rests: Array<[string, UserStatus]> = [
+      ['id', see(stored({ decision: 'ask-2222' }))],
+      ['matter', see(stored({ matter: 'BED-12' }))],
+      ['its own word', see(stored(), { same_as: 'one' })],
+      ['its pointer', see(stored(), { decision_owner: { taskId: 'one', askKey: askKey(W) } })],
+      ['the other task\'s word', see(stored(), {}, { declared: (id: string) => (id === 'one' ? { same_as: 'two' } : null) })],
+    ]
+    for (const [what, s] of rests) expect(s.sameAsk, what).toMatchObject({ id: 'one' })
+  })
+
+  it('one this build makes says so, and outlives the record that made it', () => {
+    const asks = [{ id: 'one', title: 'Pump one', ask: W, decision: { id: 'ask-2222', key: 'k2' } }]
+    const made = foldSameAsk('two', derived, asks as never, { report: { at: AT } as never })
+    expect(made.sameAsk).toMatchObject({ id: 'one', said: true })
+    expect(see(made).sameAsk).toMatchObject({ id: 'one' })
+  })
+})
+
+describe('an answer to one decision in the words of another', () => {
+  const W = 'Merge the finished gate change into the main line now?'
+  const answer = (askId?: string) => ({ key: askKey(W), ask: W, text: 'Yes', by: 'lead', byTitle: 'Lead', at: new Date().toISOString(), ...(askId ? { askId } : {}) })
+  it('two ids that differ: no words are read; an id missing on either side: the words count as before', () => {
+    expect(answerHolds(answer('ask-1111'), W, Date.now(), { id: 'ask-2222' })).toBe(false)
+    expect(answerHolds(answer('ask-1111'), W, Date.now(), { id: 'ASK-1111' })).toBe(true)
+    expect(answerHolds(answer('ask-1111'), W)).toBe(true)
+    expect(answerHolds(answer(), W, Date.now(), { id: 'ask-2222' })).toBe(true)
+  })
+  it('a report\'s id goes with its own question alone', () => {
+    const report = { ask: W, ask_id: 'ask-2222' }
+    expect(answerContextOf(report).id).toBe('ask-2222')
+    expect(answerContextOf(report, 'Paint the shed door green this week?').id).toBeUndefined()
+  })
+  it('both answers are kept: the first is not pushed out by the second one\'s equal words', () => {
+    expect(keptAnswers([answer('ask-1111')], answer('ask-2222')).map((a) => a.askId)).toEqual(['ask-1111', 'ask-2222'])
+    expect(keptAnswers([answer('ask-1111')], answer('ask-1111'))).toHaveLength(1)
+  })
+})
 
 describe('the tree around a task', () => {
   const tasks = [

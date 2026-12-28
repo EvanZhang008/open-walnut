@@ -271,10 +271,12 @@ describe('the ask it put up itself (task_report_set) before the parent\'s card a
   }
   const TURNS = ['this turn', 'an earlier turn'] as const
   const idOf = async (sub: Made) => (await getTask(sub.id)).status_report!.ask_id!
+  /** The turn's end says `ask` with the id of the ask it put up itself, and names `place`. */
+  const naming = async (sub: Made, ask: string, place: string) => `${asking(ask, place)}\nFOR_USER_ASK_ID: ${await idOf(sub)}`
 
   it.each(TURNS)('written in %s: it waits on the card, as it wrote it, and his answer there reaches it', async (turns) => {
     const { parent, sub, threadId, askId, endedMs } = await ownAsk(turns === 'this turn' ? '7e4b1001' : '7e4b1002', turns)
-    answers(sub, asking(OWN_ASK, threadId))
+    answers(sub, await naming(sub, OWN_ASK, threadId))
     expect(await askStatus(sub.id, sub.sid, endedMs)).toBe(true)
     await waitsOnCard(sub, parent, threadId)
     expect((await getTask(sub.id)).status_report).toMatchObject({ ask: OWN_ASK, ask_more: MORE, ask_by_self: true })
@@ -283,8 +285,7 @@ describe('the ask it put up itself (task_report_set) before the parent\'s card a
 
   it.each(TURNS)('written in %s, said in other words by its decision\'s id: the same', async (turns) => {
     const { parent, sub, threadId, endedMs } = await ownAsk(turns === 'this turn' ? '7e4b1003' : '7e4b1004', turns)
-    const id = await idOf(sub)
-    const asked = answers(sub, `${asking('Shall the pebbles go beneath that edge?', threadId)}\nFOR_USER_ASK_ID: ${id}`)
+    const asked = answers(sub, await naming(sub, 'Shall the pebbles go beneath that edge?', threadId))
     expect(await askStatus(sub.id, sub.sid, endedMs)).toBe(true)
     expect(asked).toHaveLength(1)
     await waitsOnCard(sub, parent, threadId)
@@ -296,7 +297,7 @@ describe('the ask it put up itself (task_report_set) before the parent\'s card a
 
   it('pointed at that card by mistake at one turn\'s end, "different" at the next takes it back: it is on him, as it wrote it, and stays there', async () => {
     const { parent, sub, threadId, endedMs } = await ownAsk('7e4b1012', 'an earlier turn')
-    answers(sub, asking(OWN_ASK, threadId))
+    answers(sub, await naming(sub, OWN_ASK, threadId))
     expect(await askStatus(sub.id, sub.sid, endedMs)).toBe(true)
     await waitsOnCard(sub, parent, threadId)
     answers(sub, asking(OWN_ASK, 'different'))
@@ -313,20 +314,28 @@ describe('the ask it put up itself (task_report_set) before the parent\'s card a
   it.each([
     ['this turn', '7e4b1013', 'Can I do it?', 'Is this ok?'],
     ['an earlier turn', '7e4b1014', 'Order forty more seed trays for the spring sowing?', OWN_ASK],
-  ] as const)('written in %s, in other words than the turn\'s end says it with: the card it names is taken, no wording is compared', async (turns, no, mine, said) => {
+  ] as const)('written in %s, in other words than the turn\'s end says it with, by its id: the card it names is taken, no wording is compared', async (turns, no, mine, said) => {
     const { parent, sub, threadId, endedMs } = await ownAsk(no, turns, { ...REPORT, ask: mine })
-    answers(sub, asking(said, threadId))
+    answers(sub, await naming(sub, said, threadId))
     expect(await askStatus(sub.id, sub.sid, endedMs)).toBe(true)
     await waitsOnCard(sub, parent, threadId)
     expect((await getTask(sub.id)).status_report?.ask).toBe(mine)
     expect(await nextNote(sub.sid)).not.toContain(NOT_USED(threadId))
   })
 
+  it.each(TURNS)('written in %s, the card named with no id: it stays on him, even in its own words, and the session is told which question that is', async (turns) => {
+    const { sub, threadId, endedMs } = await ownAsk(turns === 'this turn' ? '7e4b1018' : '7e4b1019', turns)
+    answers(sub, asking(OWN_ASK, threadId))
+    expect(await askStatus(sub.id, sub.sid, endedMs)).toBe(true)
+    await asksHimItself(sub)
+    expect(await nextNote(sub.sid)).toContain(`${NOT_USED(threadId)} for your question "${OWN_ASK}" (${await idOf(sub)}), which stays before him`)
+  })
+
   it.each(TURNS)('written in %s, longer than a status line holds, its words said again: it waits on the card, whole', async (turns) => {
     const long = `${OWN_ASK.slice(0, -1)}, ${Array.from({ length: 27 }, (_, i) => `row${i + 10}`).join(', ')}, and leave the upper path?`
     expect(long.length).toBeGreaterThan(280)
     const { parent, sub, threadId, endedMs } = await ownAsk(turns === 'this turn' ? '7e4b1015' : '7e4b1016', turns, { ...REPORT, ask: long })
-    answers(sub, asking(long, threadId))
+    answers(sub, await naming(sub, long, threadId))
     expect(await askStatus(sub.id, sub.sid, endedMs)).toBe(true)
     await waitsOnCard(sub, parent, threadId)
     expect((await getTask(sub.id)).status_report?.ask).toBe(long)
@@ -335,25 +344,25 @@ describe('the ask it put up itself (task_report_set) before the parent\'s card a
 
   it('it waits on one card and the turn\'s end names another: it stays where it waits, and the session is told so', async () => {
     const { parent, sub, threadId, endedMs } = await ownAsk('7e4b1017', 'an earlier turn')
-    answers(sub, asking(OWN_ASK, threadId))
+    answers(sub, await naming(sub, OWN_ASK, threadId))
     expect(await askStatus(sub.id, sub.sid, endedMs)).toBe(true)
     await waitsOnCard(sub, parent, threadId)
     const other = 'th-7e4b1117'
     await putCard(parent.id, { ...card(parent.id, other, 'ask-wall1117', []), ask: 'Which mortar for the upper steps?' } as OrgThread)
     // The card it waits on, named again, is no news.
-    answers(sub, asking(OWN_ASK, threadId))
+    answers(sub, await naming(sub, OWN_ASK, threadId))
     expect(await askStatus(sub.id, sub.sid, endedMs + 30_000)).toBe(true)
     expect(await nextNote(sub.sid)).not.toContain('was not used')
-    answers(sub, asking(OWN_ASK, other))
+    answers(sub, await naming(sub, OWN_ASK, other))
     expect(await askStatus(sub.id, sub.sid, endedMs + 60_000)).toBe(true)
     await waitsOnCard(sub, parent, threadId)
-    expect(await nextNote(sub.sid)).toContain(`${NOT_USED(other)}: your ask waits on the card ${threadId}`)
+    expect(await nextNote(sub.sid)).toContain(`${NOT_USED(other)} for your question "${OWN_ASK}" (${await idOf(sub)}), which waits on the card ${threadId} you named before.`)
   })
 
   it.each(TURNS)('written in %s, and the card it names asks him no more: its ask stays on him, and it is told why', async (turns) => {
     const { parent, sub, threadId, askId, endedMs } = await ownAsk(turns === 'this turn' ? '7e4b1007' : '7e4b1008', turns)
     await closeCard(parent, threadId, askId, [sub.id])
-    answers(sub, asking(OWN_ASK, threadId))
+    answers(sub, await naming(sub, OWN_ASK, threadId))
     expect(await askStatus(sub.id, sub.sid, endedMs)).toBe(true)
     await asksHimItself(sub)
     expect(await nextNote(sub.sid)).toContain('it does not hold')
@@ -362,7 +371,7 @@ describe('the ask it put up itself (task_report_set) before the parent\'s card a
   it.each(TURNS)('written in %s, and he answered on the card before it is named: its ask stays on him, never waits on that card, and it is told why', async (turns) => {
     const { parent, sub, threadId, askId, endedMs } = await ownAsk(turns === 'this turn' ? '7e4b1009' : '7e4b1010', turns)
     await replyOnThread({ viewer: parent.id, node: parent.id, threadId, text: 'Lay the gravel', askId, by: 'human', at: new Date().toISOString() })
-    const asked = answers(sub, asking(OWN_ASK, threadId))
+    const asked = answers(sub, await naming(sub, OWN_ASK, threadId))
     expect(await askStatus(sub.id, sub.sid, endedMs)).toBe(true)
     expect(asked).toHaveLength(1)
     await asksHimItself(sub)

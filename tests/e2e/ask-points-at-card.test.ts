@@ -137,7 +137,7 @@ beforeAll(async () => {
   const server = await startServer({ port: 0, dev: true })
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
   lead = (await ensureProjectLead(PROJECT)).id
-  await setSwitches({ threads_reply_tag: true })
+  await setSwitches({ threads_reply_tag: true, asks_once_across_org: true })
 }, 120_000)
 
 afterAll(async () => {

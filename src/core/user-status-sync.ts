@@ -1243,7 +1243,7 @@ function stillAsksOf(t: Task | undefined, ask: string, nowMs = Date.now(), held?
   const key = askKey(ask);
   // Answered there for the user (a lead, VP or Main, or the answer reached its own holder): it no
   // longer holds it, and the fold reads answered.
-  if (answerFor(answersOf(t), ask, nowMs, answerContextOf(t.status_report)) || answeredThereOf(t)) return false;
+  if (answerFor(answersOf(t), ask, nowMs, answerContextOf(t.status_report, ask)) || answeredThereOf(t)) return false;
   // On a needs thread of its own, where he answers it (org/thread-held-decision.ts).
   if (holdsOnThread(t, held, ask, decision)) return true;
   const r = t.status_report;
@@ -1281,7 +1281,7 @@ export function askCheckedAtOf(task: Pick<Task, 'recheck_watch'>, checks: Readon
 
 /** When a lead, VP or Main answered `ask` of that task for the user (Task.ask_answered), or null. */
 function answeredAtOf(t: Task | undefined, ask: string, nowMs = Date.now()): string | null {
-  return (t && answerFor(answersOf(t), ask, nowMs, answerContextOf(t.status_report))?.at) ?? null;
+  return (t && answerFor(answersOf(t), ask, nowMs, answerContextOf(t.status_report, ask))?.at) ?? null;
 }
 
 /** Its subtasks by parent id, for statusOf (task-tree-index.ts groupByParent). */

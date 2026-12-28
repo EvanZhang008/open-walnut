@@ -299,6 +299,9 @@ export interface SameAskFold {
   /** With `answered`: he wrote at the place it gave way to and named no decision. It is told to read
    *  that first, and to a task that waits on this one it is no answer. */
   spoke?: true;
+  /** Folded by an id both hold, a shared matter or a session's own word, the only ways there are. Absent: by an older
+   *  Walnut, which folded equal words too, so it holds only while the records still show one of those (foldRests). */
+  said?: true;
   /** The id of the decision it folded under, which the holder may carry on a
    *  needs thread of its own later (org/thread-held-decision.ts). Absent with the experiment off. */
   decision?: string;
@@ -392,6 +395,12 @@ function madeFor(prev: UserStatus | null | undefined, status: UserStatus, report
   return stamp === stampOf(status, report) || (!!report?.at && prev?.at === report.at && stamp === stampOf(status, null));
 }
 
+/** Whether the fold `f` rests on what makes two asks one decision: a pointer or a word of either task, a shared matter, or one id on both. Pure. */
+function foldRests(selfId: string, f: SameAskFold, derived: UserStatus, own: FoldContext['report'], ctx: FoldContext): boolean {
+  return !!f.said || !!f.matter || !!own?.decision_owner || own?.same_as === f.id || ctx.declared?.(f.id)?.same_as === selfId
+    || (!!f.decision && f.decision === derived.decision?.id);
+}
+
 /** Its wait in words, as every surface prints it after "Waiting on": what it is first, since a row
  *  shows one line (2026-11-05 UI review: the title first left "same decision" cut off). */
 export function foldWords(f: Pick<SameAskFold, 'title' | 'ask' | 'answered' | 'team' | 'matter' | 'elsewhere' | 'letter'>): string {
@@ -425,7 +434,8 @@ export function foldSameAsk(selfId: string, derived: UserStatus, asks: readonly 
   const key = askKey(derived.ask);
   const stamp = stampOf(derived, own);
   const pointer = own?.decision_owner;
-  const prev = ctx.prev?.sameAsk?.unread ? undefined : ctx.prev?.sameAsk;
+  // One an older Walnut made by equal words is no fold: this task's own question is on him again (2026-12-28).
+  const prev = ctx.prev?.sameAsk && !ctx.prev.sameAsk.unread && foldRests(selfId, ctx.prev.sameAsk, derived, own, ctx) ? ctx.prev.sameAsk : undefined;
   // With a stored pointer, it alone says whether the task it names is asked the same.
   const named = pointer && !ctx.decisionOwner ? undefined : own?.same_as;
   const draftContext = { more: derived.askForm?.more, kind: derived.askForm?.kind, options: derived.askForm?.options };
@@ -462,7 +472,7 @@ export function foldSameAsk(selfId: string, derived: UserStatus, asks: readonly 
     const at = kept && prev.at ? prev.at : (ctx.nowIso ?? new Date().toISOString());
     const decision = ctx.foldsDecision ? hit.decision?.id ?? (kept ? prev.decision : undefined) : undefined;
     return {
-      id: hit.id, title: hit.title, ask: hit.ask, key, stamp, at,
+      id: hit.id, title: hit.title, ask: hit.ask, key, stamp, at, said: true,
       ...(team ? { team: true as const } : {}), ...((hit as RelativeAsk).answered ? { answered: true as const } : {}),
       ...((hit as RelativeAsk).matter ? { matter: (hit as RelativeAsk).matter } : {}),
       ...((hit as RelativeAsk).elsewhere ? { elsewhere: true as const } : {}),
@@ -619,10 +629,13 @@ function localDraftContext(ask: string, context?: AnswerDecision | null): boolea
     && (!context?.kind || context.kind === 'yes_no' || context.kind === 'text');
 }
 
-/** The current ask's shape accompanies its words wherever a prior answer is checked. */
-export function answerContextOf(report: Pick<StatusReport, 'ask_more' | 'ask_kind' | 'ask_options'> | null | undefined): AnswerDecision {
-  return { more: report?.ask_more, kind: report?.ask_kind, options: report?.ask_options };
+/** The current ask's shape, and its decision's id, accompany its words wherever a prior answer is checked. `ask`: the question checked, when it may be another than the report's own (the id is that one's alone). */
+export function answerContextOf(report: Pick<StatusReport, 'ask' | 'ask_id' | 'ask_more' | 'ask_kind' | 'ask_options'> | null | undefined, ask = report?.ask): AnswerDecision {
+  return { more: report?.ask_more, kind: report?.ask_kind, options: report?.ask_options, ...(report?.ask_id && askKey(ask) === askKey(report.ask) ? { id: report.ask_id } : {}) };
 }
+
+/** Both are there and name two decisions: whatever the words, one is not the other. */
+const idsDiffer = (a: string | undefined, b: string | undefined): boolean => !!a && !!b && a.toLowerCase() !== b.toLowerCase();
 
 /**
  * Whether `answer` still answers `ask` now, inside the hold (past it, for an ask the user withdrew):
@@ -632,7 +645,8 @@ export function answerContextOf(report: Pick<StatusReport, 'ask_more' | 'ask_kin
  * on its own (2026-11-05: Main answered six questions at once, and the task asked one of them again in
  * a letter of its own). An id Walnut kept from the words alone never holds it by itself: hiding an ask
  * needs more than keeping it quiet (2026-11-10, a review: a shared-word rule hid "delete production"
- * under an answer about staging). Pure.
+ * under an answer about staging). Two ids that differ are two decisions, and no words are read then
+ * (2026-12-28: a lead answered "Merge it?" once, and the same question about a second change was hidden as answered). Pure.
  */
 export function answerHolds(
   answer: AskAnswer | null | undefined, ask: string | null | undefined, nowMs = Date.now(),
@@ -646,7 +660,8 @@ export function answerHolds(
   // A withdrawal holds for good until the user writes in the task after it: then they brought it up.
   const withdrawn = !!answer.withdrawn && !(decision?.personAt && decision.personAt > answer.at);
   if (!Number.isFinite(at) || (!withdrawn && nowMs - at > ASK_ANSWER_HOLD_MS)) return false;
-  const sameId = !!decision?.id && !!answer.askId && decision.id.toLowerCase() === answer.askId.toLowerCase();
+  const theirs = answer.askId, sameId = !!decision?.id && !!theirs;
+  if (idsDiffer(decision?.id, theirs)) return false;
   // The same decision with a new fact since (a revision, deadline, option or link): asked again,
   // whatever its words.
   if (sameId && decision!.key && answer.decisionKey && decision!.key !== answer.decisionKey) return false;
@@ -689,12 +704,12 @@ export function answerFor(
 
 /**
  * The answers a task keeps once `answer` is recorded (Task.asks_answered, oldest first): it replaces an
- * earlier answer to the same ask, the newest ASKS_ANSWERED_MAX of them kept, except that an ask the
+ * earlier answer to the same ask (never one to a decision with another id, which would come back to him unanswered), the newest ASKS_ANSWERED_MAX of them kept, except that an ask the
  * user withdrew for good stays withdrawn: a later plain answer to it never replaces that record, and
  * nothing pushes it out (one per ask: a withdrawal of the same ask replaces it). Pure.
  */
 export function keptAnswers(prev: readonly AskAnswer[], answer: AskAnswer): AskAnswer[] {
-  const others = prev.filter((a) => a.key !== answer.key || (a.withdrawn && !answer.withdrawn));
+  const others = prev.filter((a) => a.key !== answer.key || idsDiffer(a.askId, answer.askId) || (a.withdrawn && !answer.withdrawn));
   const all = [...others, answer];
   const plain = all.filter((a) => !a.withdrawn).slice(-ASKS_ANSWERED_MAX);
   return all.filter((a) => a.withdrawn || plain.includes(a));

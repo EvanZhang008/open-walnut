@@ -64,6 +64,7 @@ const listed = async (writer: string) => (await treeThreadAsksOf(writer, await t
 beforeAll(async () => {
   await fsp.rm(WALNUT_HOME, { recursive: true, force: true })
   await fsp.mkdir(WALNUT_HOME, { recursive: true })
+  await saveConfig({ version: 1, experimental: { asks_once_across_org: true } } as never)
 }, 60_000)
 beforeEach(() => { vi.mocked(readThreads).mockClear() })
 afterAll(async () => {
@@ -93,6 +94,20 @@ describe('every kind of task that keeps Threads', () => {
       expect(question, `the status question names ${id}`).toContain(`its card ${id} `)
     }
   })
+})
+
+it('the experiment off, as it is by default: no Threads are read for the list, and the question names no card', async () => {
+  const holder = await plain('Terrace rebuild', { threads_on: true }), writer = await plain('Wall drainage', {}, holder), id = await card(holder, [writer])
+  await saveConfig({ version: 1 } as never)
+  try {
+    vi.mocked(readThreads).mockClear()
+    expect(await listed(writer)).toEqual([])
+    expect(readOf()).not.toContain(holder)
+    expect(await sameAskQuestionFor(writer)).not.toContain(id)
+  } finally {
+    await saveConfig({ version: 1, experimental: { asks_once_across_org: true } } as never)
+  }
+  expect(await listed(writer)).toContain(id)
 })
 
 describe('a card is read only where its words may be told to the writer (sessions/card-end.ts mayBeToldIn), in both alike', () => {

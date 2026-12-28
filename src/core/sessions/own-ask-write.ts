@@ -34,8 +34,10 @@
  * (a session's first turn): the write stands, as a thread op does.
  *
  * Naming a card of another task as the place that already asks him that decision (FOR_USER_ASK_SAME) is
- * the one word of the answer that moves its own ask too: it then waits on that card, as it wrote it
- * (cardForOwnAsk; before 2026-12-26 it had no effect, and he had both). A card named by mistake is taken back
+ * the one word of the answer that moves its own ask too, and only when the answer says by its id that this is the
+ * ask it means: it then waits on that card, as it wrote it (cardForOwnAsk; before 2026-12-26 it had no effect, and
+ * he had both; 2026-12-28, a review: with no id the card was named for the question of that turn, and the one he had
+ * not answered went off his list for it). A card named by mistake is taken back
  * the same way: an answer that still asks the ask and says it is another decision than every one it was
  * told of (FOR_USER_ASK_SAME: different) puts it before him again (keepOwnAskWrite).
  */
@@ -84,6 +86,12 @@ function namesAnotherDecision(report: StatusReport, prev: StatusReport): boolean
   return !!said.isNew || (!!said.id && said.id !== prev.ask_id);
 }
 
+/** Whether the answer names the stored ask by its id: the one way it says which question it means. */
+function namesDecision(report: StatusReport, prev: StatusReport): boolean {
+  const said = readDeclared(report.ask_id, report.ask_new);
+  return !!said.id && said.id.toLowerCase() === prev.ask_id?.toLowerCase();
+}
+
 /** Whether a person wrote in the task after the ask was first shown to him (ask_since; an older record: its report's time). */
 function wroteSince(personWroteAt: string | undefined, prev: StatusReport): boolean {
   const wrote = Date.parse(personWroteAt ?? '');
@@ -123,23 +131,24 @@ export function keepOwnAskWrite(report: StatusReport, prev: StatusReport | null 
 
 /**
  * The card of another task that `answer` names for `own`, the ask the session wrote itself as a turn end
- * stores it. The session's word is enough: its question and the card's are never compared, nor its words of
- * now with the ones it wrote. Only an answer that says its ask is another decision than that one (its id line)
- * names the card for something else. Never a card of its own (org/own-card-asks.ts) nor over a card it waits on
- * already. `unused`: the card is not taken, and the line that tells the session so. Whether the card asks
+ * stores it. Only an answer that names that ask by its id (FOR_USER_ASK_ID) says the card is for it: with none, or
+ * another, the card may be for a question of this turn, and his answer there would end one he never saw answered. The
+ * wordings are never compared, the card's or its own. Never a card of its own (org/own-card-asks.ts) nor over a card it waits on
+ * already. `unused`: the card is not taken, and the line that tells the session which question stays where it is. Whether the card asks
  * him now is the binding's to say (decision-owner.ts bindDecisionOwnerNow).
  */
 export async function cardForOwnAsk(taskId: string, own: StatusReport, answer: StatusReport): Promise<{ card?: string; unused?: string }> {
   const card = answer.same_as?.toLowerCase();
   if (!card || !THREAD_ID_RE.test(card) || !own.ask_by_self || own.state !== 'needs' || !own.ask) return {};
   if (await (await import('../ask-repeat.js')).isOwnCard(taskId, card) !== false) return {};
-  const unused = (why: string): { unused: string } => ({ unused: `- The card ${card} you named was not used: ${why} If that card asks the same decision, send yours again with same_as "${card}" (task_report_set).` });
+  const mine = `your question "${own.ask.replace(/\s+/g, ' ').trim().slice(0, 160)}"${own.ask_id ? ` (${own.ask_id})` : ''}`;
+  const unused = (stays: string): { unused: string } => ({ unused: `- The card ${card} you named was not used for ${mine}, which ${stays} If that card asks this same decision, send it again with same_as "${card}" (task_report_set).` });
   if (own.same_as) {
     const at = own.decision_owner;
     if (!at?.thread || at.apart || at.told_at) return {};
     const [{ readThreads }, { pointsAtCard }] = await Promise.all([import('../org/threads-store.js'), import('../org/card-pointer.js')]);
     const rows = (await readThreads(at.taskId).catch(() => null))?.threads;
-    return !rows || pointsAtCard(at, at.taskId, card, rows) ? {} : unused(`your ask waits on the card ${at.thread}, which you named before.`);
+    return !rows || pointsAtCard(at, at.taskId, card, rows) ? {} : unused(`waits on the card ${at.thread} you named before.`);
   }
-  return namesAnotherDecision(answer, own) ? unused('your answer says its ask is another decision than the one you put up yourself, which is before him now.') : { card };
+  return namesDecision(answer, own) ? { card } : unused('stays before him: your answer did not name it in FOR_USER_ASK_ID.');
 }

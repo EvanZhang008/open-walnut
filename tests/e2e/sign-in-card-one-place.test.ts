@@ -147,7 +147,7 @@ beforeAll(async () => {
   const server = await startServer({ port: 0, dev: true })
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
   main = (await ensureMainTask()).id
-  const res = await fetch(`${base}/api/config`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ experimental: { letters_as_threads: true, ask_threads: true } }) })
+  const res = await fetch(`${base}/api/config`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ experimental: { letters_as_threads: true, asks_once_across_org: true, ask_threads: true } }) })
   expect(res.status).toBe(200)
   await vi.waitFor(() => expect(askThreadsNow()).toBe(true), { timeout: 5000 })
 }, 120_000)

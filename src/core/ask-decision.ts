@@ -427,7 +427,7 @@ export function askDecisionQuestion(prev: StatusReport | null | undefined): stri
   return `\n\nYour ask to the user is decision ${memory.id}: "${words}".${last}\n`
     + `FOR_USER_ASK_ID: needs-you only: ${memory.id} while you ask the user that same decision, in whatever words (Walnut keeps it as one ask, and tells no one it changed); "new" when you now ask the user a different decision. Otherwise none.\n`
     + 'FOR_USER_ASK_NEW: needs-you with the same decision only: what is really new about it since you last asked, in one line: a new fact, a new option or a new deadline. Other words, added detail or a time estimate are not new. Otherwise none.\n'
-    + 'FOR_USER_ASK_CLOSE_WHY: only when that decision is over though the user has not answered it: why, in one line he reads on its card. Without it the question stays with him, for a report that asks nothing ends no question. Otherwise none.';
+    + 'FOR_USER_ASK_CLOSE_WHY: only when that decision is over though the user has not answered it, or he answered it on another card: why, in one line he reads on its card. Without it the question stays with him, for a report that asks nothing ends no question. Otherwise none.';
 }
 
 /**

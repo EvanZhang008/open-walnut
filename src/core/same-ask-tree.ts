@@ -28,7 +28,7 @@ import { taskIsOpen as open, teammatesIndex, treeAround } from './task-tree-inde
 import { askDecisionQuestion } from './ask-decision.js';
 import { askMatter, matterIndex, matterNamedIn, matterWords, sharedMatter } from './ask-matter.js';
 import {
-  FOLDABLE_SOURCES, askByIds, askKey, outletVerb, taskNamed, type AskOutlet, answeredAskMessage, ownAskMessage, answerFor, answersOf, SameAskError, sameMatterMessage, sameAskReasonOf, type AnswerDecision, type RelativeAsk, type TreeAsk,
+  FOLDABLE_SOURCES, askByIds, askKey, outletVerb, taskNamed, type AskOutlet, answerContextOf, answeredAskMessage, ownAskMessage, answerFor, answersOf, SameAskError, sameMatterMessage, sameAskReasonOf, type AnswerDecision, type RelativeAsk, type TreeAsk,
 } from './same-ask.js';
 
 // The tree itself (who is above, below and beside a task) lives in task-tree-index.ts.
@@ -420,7 +420,7 @@ export function ownShownAsk(
   if (!notDerived && s?.state !== 'working') return null;
   if (s?.snoozed || s?.sameAsk || s?.answeredFor) return null;
   if (opts.personAt && Date.parse(opts.personAt) >= at) return null;
-  if (answerFor(answersOf(self), r.ask, opts.nowMs ?? Date.now())) return null;
+  if (answerFor(answersOf(self), r.ask, opts.nowMs ?? Date.now(), answerContextOf(r))) return null;
   return r.ask;
 }
 

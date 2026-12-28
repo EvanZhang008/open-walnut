@@ -130,6 +130,9 @@ export const ASK_ID_WRITERS: Readonly<Record<string, { how: 'words' | 'certain' 
   'thread-return.ts#endedReportAsk': { how: 'certain', why: 'he wrote back on a card that showed its task\'s own question: the card keeps that question\'s id, the one it showed him, so it is known which decision his words ended' },
 };
 
+/** The decision id of a card's message, when it is certain: none for one its card had by likeness of words. Pure. */
+export const replyDecisionId = (r: { askId?: string; askIdAlike?: true }): string | undefined => (r.askIdAlike ? undefined : r.askId);
+
 /** The question a card's message asks is the decision `id`, for certain: never by an id its card had by likeness of words (ThreadReply.askIdAlike). Pure. */
 export const replyAsksDecision = (r: { askId?: string; askIdAlike?: true }, id: string | null | undefined): boolean =>
   !!id && !!r.askId && !r.askIdAlike && r.askId.toLowerCase() === id.toLowerCase();
@@ -291,5 +294,6 @@ export const ASK_ID_READERS: Readonly<Record<string, { how: 'own' | 'carries' | 
   'src/core/sessions/ask-withdraw.ts#withdrawAskAnswer': { how: 'other', why: 'the id of the answer taken back, kept on the record of that' },
   'src/core/same-ask.ts#withdrawnAtOf': { how: 'other', why: 'an answer taken back on a task against the decision a stored pointer or a fold names there, both ids Walnut minted' },
   'src/core/same-ask.ts#answerHolds': { how: 'other', why: 'an answer to a task\'s ask against the decision a fold kept (card-decision.ts threadDecisionsOf gives only certain ids)' },
+  'src/core/same-ask.ts#keptAnswers': { how: 'other', why: 'two answers recorded on one task: one to another decision never takes the place of the first' },
   'src/core/approvals/led-mirrors.ts#readLedAskState': { how: 'other', why: 'an approval\'s journal row' },
 };

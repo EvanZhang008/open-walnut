@@ -272,15 +272,17 @@ describe('a place that has not ended is never told as ended (the class guard)', 
     const told = await pass()
     expect(told).toEqual([])
   })
-  it('D the same task asks the same question on a new card (the old one closed): still asked', async () => {
+  it('D the same task asks the same decision, by its id, on a new card (the old one closed): still asked; the same words under another id: another decision, told once', async () => {
     const k = await taskWithSession('Apple press', 'Orchard', orchardLead)
     const ASK = 'Sign for the apple press rental at the village hall counter on Thursday, or send your neighbour with a letter?'
     await putCard(k.id, needsCard(k.id, 'th-a9910001', 'ak-pres0001', ASK))
-    await follower('Cider bottles', 'th-a9910001')
+    const w = await follower('Cider bottles', 'th-a9910001')
     await changeCard(k.id, 'th-a9910001', { state: 'answered', options: undefined, closed: { at: new Date().toISOString(), by: 'agent' } } as never)
-    await putCard(k.id, needsCard(k.id, 'th-a9910002', 'ak-pres0001', ASK))
-    const told = await pass()
-    expect(told).toEqual([])
+    await putCard(k.id, needsCard(k.id, 'th-a9910002', await shownId(k.id, 'th-a9910001'), ASK))
+    expect(await pass()).toEqual([])
+    await changeCard(k.id, 'th-a9910002', { askId: 'ask-0ther001' })
+    expect(await pass()).toEqual([w.id])
+    expect(await pass()).toEqual([])
   })
   it('E a status ask then put on a card of the same task: still asked', async () => {
     const k = await taskWithSession('Pond liner', 'Orchard', orchardLead)
@@ -288,7 +290,7 @@ describe('a place that has not ended is never told as ended (the class guard)', 
     expect((await report(k.id, k.sid, ASK)).status).toBe(200)
     expect((await statusOfNow(k.id))?.state).toBe('needs')
     await follow('Pond plants', k.id)
-    await putCard(k.id, needsCard(k.id, 'th-b0a10001', 'ak-pond0001', ASK))
+    await putCard(k.id, needsCard(k.id, 'th-b0a10001', (await getTask(k.id)).status_report!.ask_id!, ASK))
     await updateTaskRaw(k.id, { status_report: { ...(await getTask(k.id)).status_report, state: 'working', ask: undefined } } as never, { source: 'test' })
     await statusOfNow(k.id)
     const told = await pass()
@@ -324,8 +326,10 @@ describe('endedHow, pure', () => {
     expect(endedHow(m, asking('OK to reboot that machine now, while nobody is watering?', 'ak-1'))).toBeNull()
     // Another id in other words: no code tells whether that is the same decision, so the follower is asked to read it.
     expect(endedHow(m, asking('Order a second heater for the greenhouse?', 'ak-2'))).toEqual({ how: 'changed', now: 'Order a second heater for the greenhouse?' })
-    // Another id in the very words it was left with: the question itself, asked again.
-    expect(endedHow(m, asking('Restart the greenhouse computer tonight?', 'ak-2'))).toBeNull()
+    // Another id in the very words it was left with: another decision by the record, the follower's to read too.
+    expect(endedHow(m, asking('Restart the greenhouse computer tonight?', 'ak-2'))).toMatchObject({ how: 'changed' })
+    // No id on one side: the words it was left with are the question itself.
+    expect(endedHow({ ...m, decision: undefined }, asking('Restart the greenhouse computer tonight?', 'ak-2'))).toBeNull()
     // Two questions that are framing words alone are told apart by their text.
     const framed = { ...m, decision: undefined, said: 'Shall we go ahead?' }
     expect(endedHow(framed, asking('Shall we go ahead?'))).toBeNull()
@@ -594,10 +598,12 @@ describe('what the review of 2026-12-23 found: the mark outlives the first note,
     const k = await taskWithSession('Stone steps', 'Orchard', orchardLead)
     const ASK = 'Order the grey stone for the garden steps this week, or wait for the sale in February?'
     await putCard(k.id, needsCard(k.id, 'th-e0020001', 'ak-step0001', ASK))
-    const w = await follower('Garden bench', 'th-e0020001')
+    const w = await follower('Garden bench', 'th-e0020001'), asked = await shownId(k.id, 'th-e0020001')
     await closeCard(k.id, 'th-e0020001')
     const r = await report(k.id, k.sid, ASK, { same_ask_reason: 'asked in the status from now on' })
     expect(r.status, r.text).toBe(200)
+    // The decision goes on under its id.
+    await updateTaskRaw(k.id, { status_report: { ...(await getTask(k.id)).status_report, ask_id: asked } } as never, { source: 'test' })
     expect((await statusOfNow(k.id))?.state).toBe('needs')
     expect(await pass()).toEqual([])
     const a = { key: askKey(ASK), ask: ASK, text: 'Wait for the sale', by: 'human', byTitle: 'The user', at: new Date().toISOString() }

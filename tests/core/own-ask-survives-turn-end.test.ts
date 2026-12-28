@@ -250,18 +250,29 @@ describe('keepOwnAskWrite', () => {
   })
 })
 
-describe('cardForOwnAsk: a card the turn\'s end names is taken for the own ask, whatever the words, unless its id line says another decision', () => {
+describe('cardForOwnAsk: a card the turn\'s end names is taken for the own ask only when the answer names that ask by its id, whatever the words', () => {
   const CARD = 'th-0a0b0c0d'
   const own = (ask: string, over: Partial<StatusReport> = {}): StatusReport => ({ state: 'needs', ask, ask_id: 'ask-1a2b', ask_by_self: true, at: iso(1), session_id: 'sid-own', ...over })
   const names = (ask: string, over: Partial<StatusReport> = {}): StatusReport => ({ state: 'needs', ask, same_as: CARD, at: iso(2), ...over })
 
   it.each([
-    ['the same words', 'Order forty new seed trays for the spring sowing?', 'Order forty new seed trays for the spring sowing?', {}],
-    ['its decision\'s id with other words', 'Can I do it?', 'Is this ok?', { ask_id: 'ask-1a2b' }],
-    ['other words and no id', 'Can I do it?', 'Is this ok?', {}],
-    ['words of another script', '\u53ef\u4ee5\u5417\uff1f', '\u597d\u5417\uff1f', {}],
-  ] as const)('%s', async (_what, mine, said, over) => {
-    expect(await cardForOwnAsk('no-such-task', own(mine), names(said, over))).toEqual({ card: CARD })
+    ['other words', 'Can I do it?', 'Is this ok?', 'ask-1a2b'],
+    ['the id in other case', 'Can I do it?', 'Can I do it?', 'ASK-1A2B'],
+    ['words of another script', '\u53ef\u4ee5\u5417\uff1f', '\u597d\u5417\uff1f', 'ask-1a2b'],
+  ] as const)('its id, with %s: taken', async (_what, mine, said, ask_id) => {
+    expect(await cardForOwnAsk('no-such-task', own(mine), names(said, { ask_id }))).toEqual({ card: CARD })
+  })
+
+  it.each([
+    ['no id and the same words', 'Order forty new seed trays for the spring sowing?', {}],
+    ['no id and other words', 'Restart the boiler tonight?', {}],
+    ['the word new', 'Order forty new seed trays for the spring sowing?', { ask_id: 'new' }],
+    ['another id', 'Order forty new seed trays for the spring sowing?', { ask_id: 'ask-3c4d' }],
+  ] as const)('%s: not taken, and the session is told which question stays before him', async (_what, said, over) => {
+    const got = await cardForOwnAsk('no-such-task', own('Order forty new seed trays for the spring sowing?'), names(said, over))
+    expect(got.card).toBeUndefined()
+    expect(got.unused).toContain(`The card ${CARD} you named was not used for your question "Order forty new seed trays for the spring sowing?" (ask-1a2b), which stays before him`)
+    expect(got.unused).toContain(`same_as "${CARD}"`)
   })
 })
 

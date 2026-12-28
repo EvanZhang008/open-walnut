@@ -2,6 +2,9 @@
  * The cards waiting on him on the Threads above a task, for the turn-end status question
  * (same-ask-tree.ts sameAskQuestionFor): the session reads what is asked there already and says itself
  * whether its own ask is one of them (FOR_USER_ASK_SAME). Walnut judges it by no word and no model.
+ *
+ * Only while the experiment `asks_once_across_org` is on, as the list of his answers beside it (recent-answers.ts):
+ * it costs up to THREAD_NODES_MAX Org nodes' and as many plain tasks' Threads read at a turn end, and a line per card.
  */
 import { log } from '../logging/index.js';
 import type { Task } from './types.js';
@@ -22,7 +25,7 @@ const LOGGED_MAX = 8;
  * cards are read as they were before those. In that order, so the nearest task's cards come first. A card that
  * points at a task's ask (askOwner) or holds a task's report ask (reportAsk) is that task's ask, already
  * listed by its status. The sign-in card is left out where its letters are named beside this list
- * (same-ask-tree.ts, both callers). Empty when anything cannot be read.
+ * (same-ask-tree.ts, both callers). Empty when the experiment is off, or anything cannot be read.
  *
  * Whether a card's words may be told to the task is asked here, by the one rule of a card's words (same-ask-tree.ts toldIn). One
  * that may not is on no list: a status question is answered with no tool, so a session told of it by its ids
@@ -30,6 +33,7 @@ const LOGGED_MAX = 8;
  */
 export async function treeThreadAsksOf(taskId: string, everything: readonly Task[]): Promise<TreeAsk[]> {
   try {
+    if (!(await (await import('./ask-repeat.js')).asksOnceOn())) return [];
     const { treeAround, leadsOver, tasksByIdOf, toldIn } = await import('./same-ask-tree.js');
     const { sameTaskArea } = await import('./router/same-area.js');
     const self = everything.find((t) => t.id === taskId);

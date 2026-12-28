@@ -1,6 +1,8 @@
 /**
  * The places tasks left a decision to, followed until each stops asking it (`standing_asks`).
  *
+ * Nothing writes a new mark any more: these are the ones an older Walnut wrote, each followed to its end.
+ *
  * A mark names the place and what it asked then. It is the pointer of a task that named another team's
  * place as the one that asks its decision (standing-pointer.ts), or was written when the task was told
  * that its decision waits on him elsewhere. Walnut never judges whether two questions are one decision,
@@ -14,8 +16,8 @@
  *
  * An end is only what the place's own record SHOWS (endedHow): his answer filed there, the card closed or
  * settled by its task, a card that only points at a task's ask, another question there, the task
- * complete. A question is known again by its decision id, or by its own words as they were (askKey);
- * never by likeness. A card that moved or was merged is read where it is now (standing-follow.ts), and an
+ * complete. A question is known again by its decision id; only where the mark or the place has none, by its own words
+ * as they were (askKey): the same words under another id are another decision. Never by likeness. A card that moved or was merged is read where it is now (standing-follow.ts), and an
  * end note whose send fails opens the mark again. A place that could not be read, whose session runs a
  * turn, or that he snoozed or asked a question back on, has not ended: the mark stays. A card missing
  * from a Threads list that came back empty is not known either (a failed read can come back empty). While
@@ -32,7 +34,7 @@ import { isOrgNode } from '../org/org-enabled.js';
 import { pointsAtCard } from '../org/card-pointer.js';
 import { personsReply } from '../org/thread-answer-facts.js';
 import { decisionNamedOn, repliesToDecision } from '../org/thread-picked.js';
-import { holdsDecisionId, holdsDecisionIdCertainly, replyAsksDecision, shownAskId } from '../org/ask-id-words.js';
+import { holdsDecisionId, holdsDecisionIdCertainly, replyDecisionId } from '../org/ask-id-words.js';
 import { askTakenOf } from '../org/ask-taken-report.js';
 import { keptDecisions } from '../org/undecided.js';
 import { pressOf } from '../org/thread-pressed.js';
@@ -49,8 +51,6 @@ export type { StandingAsk } from './task-record-types.js';
 
 /** At most this many tasks are told a pass. */
 export const TOLD_PER_PASS = 3;
-/** How many followed places a task keeps. */
-const KEPT_MAX = 30;
 const ASK_MAX = 200;
 
 /** Another team's words as kept or quoted here: one line, cut, never a code or a password (credential-text.ts). */
@@ -65,6 +65,10 @@ export const asksThat = (m: StandingAsk, ask: string | null | undefined): boolea
   const key = askKey(ask);
   return key ? key === (m.key || askKey(m.said)) : text(ask) === text(m.said);
 };
+
+/** The question `ask`, whose decision is `id`, is the one of the mark: by the two ids when both have one, else by the mark's own words. */
+const isMarked = (m: StandingAsk, id: string | null | undefined, ask: string | null | undefined): boolean =>
+  (m.decision && id ? id.toLowerCase() === m.decision.toLowerCase() : asksThat(m, ask));
 
 /** The decision id an answer recorded on a task was given to (same-ask.ts AskAnswer). */
 const answeredId = ({ askId }: AskAnswer): string => (askId ?? '').toLowerCase();
@@ -85,7 +89,7 @@ export type Ended =
   | { how: 'answered'; chose: string; at: string; by?: string; pressed?: true; record?: true }
   /** He wrote on the card (or, `chat`, in that task's chat) after the mark, with no decision named: his words are there to read, never "no answer". */
   | { how: 'spoke'; at: string; chat?: true }
-  /** It asks him something under another id, in other words (`now`): whether that is still the decision is the follower's to read. */
+  /** It asks him something under another id (`now`), in other words or the same: whether that is still the decision is the follower's to read. */
   | { how: 'changed'; now?: string }
   | { how: 'gone' };
 
@@ -99,13 +103,13 @@ export function endedHow(m: StandingAsk, place: PlaceNow): Ended | null {
   // His answer to that task's own question, recorded since the mark (same-ask.ts): it counts for a
   // card place too, when the question went from the card to the task's status and was answered there.
   const recorded = [...(t?.asks_answered ?? []), ...(t?.ask_answered ? [t.ask_answered] : [])]
-    .filter((a) => a.at > m.at && ((!!m.decision && answeredId(a) === m.decision.toLowerCase()) || asksThat(m, a.ask)))
+    .filter((a) => a.at > m.at && isMarked(m, answeredId(a), a.ask))
     .sort((x, y) => (x.at < y.at ? 1 : -1))[0];
   const answered = (): Ended | null => (recorded ? { how: 'answered', chose: recorded.text, at: recorded.at, record: true, ...(recorded.by !== 'human' ? { by: recorded.byTitle } : {}) } : null);
   const r = t?.status_report;
   // The same question waits on him elsewhere on that task: in its status, or on another card of its list.
-  const elsewhere = (!!m.threadId && r?.state === 'needs' && ((!!m.decision && !!r.ask?.trim() && r.ask_id === m.decision) || asksThat(m, r.ask)))
-    || !!place.threads?.some((x) => x.id !== m.threadId && asksHim(x) && ((!!m.decision && holdsDecisionIdCertainly(x, m.decision)) || asksThat(m, askedNowOf(x).now)));
+  const elsewhere = (!!m.threadId && r?.state === 'needs' && !!r.ask?.trim() && isMarked(m, r.ask_id, r.ask))
+    || !!place.threads?.some((x) => x.id !== m.threadId && asksHim(x) && (holdsDecisionIdCertainly(x, m.decision) || (!(m.decision && askedNowOf(x).id) && asksThat(m, askedNowOf(x).now))));
   // He wrote in that task's chat since the mark: no end is told as "no answer of his" then.
   const chat = (): Ended | null => (place.personAt && place.personAt > m.at ? { how: 'spoke', at: place.personAt, chat: true } : null);
   const over = (e: Ended): Ended | null => answered() ?? (elsewhere ? null : chat() ?? e);
@@ -137,11 +141,11 @@ export function endedHow(m: StandingAsk, place: PlaceNow): Ended | null {
     // A card that only points at a task's own ask (askOwner) asks him nothing: the decision shows there.
     if (!card.closed && card.askOwner) return ends({ how: 'gone' });
     // Left open there by a plain reply, whatever the card says now: he still owes it (org/undecided.ts).
-    if (keptDecisions(card).some((r) => replyAsksDecision(r, m.decision) || asksThat(m, r.ask ?? r.text))) return null;
+    if (keptDecisions(card).some((r) => isMarked(m, replyDecisionId(r), r.ask ?? r.text))) return null;
     if (!card.closed && card.state === 'needs') {
       const asked = askedNowOf(card);
-      // The same decision by its id, in whatever words (the sign-in card's are written again as time passes); with no id on either side, by the words.
-      if (isSignInCard(card) || (m.decision && holdsDecisionId(card, m.decision)) || asksThat(m, asked.now)) return null;
+      // The same decision by its id, in whatever words (the sign-in card's are written again as time passes); where one side has no id, by the words.
+      if (isSignInCard(card) || holdsDecisionId(card, m.decision) || (!(m.decision && asked.id) && asksThat(m, asked.now))) return null;
       if (m.decision && !asked.id) return null;
       return ends({ how: 'changed', now: asked.now });
     }
@@ -153,7 +157,7 @@ export function endedHow(m: StandingAsk, place: PlaceNow): Ended | null {
   if (recorded) return answered();
   if (t.phase === 'COMPLETE' || t.status === 'done') return over({ how: 'gone' });
   if (r?.state === 'needs' && r.ask?.trim()) {
-    if ((m.decision && r.ask_id ? m.decision === r.ask_id : false) || asksThat(m, r.ask)) return null;
+    if (isMarked(m, r.ask_id, r.ask)) return null;
     if (m.decision && !r.ask_id) return null;
     return over({ how: 'changed', now: r.ask });
   }
@@ -200,7 +204,7 @@ export function endedBody(m: StandingAsk, ended: Ended, keeperTitle: string | un
   if (ended.how === 'changed') {
     return [
       first,
-      `That place asks him in other words now${tell && ended.now ? `: "${flat(ended.now, ASK_MAX)}"` : ''}. No answer of his to the earlier question is recorded there, and only you can tell whether this is still the decision you left to it.`,
+      `That place asks him ${asksThat(m, ended.now) ? 'a new question' : 'in other words'} now${tell && ended.now ? `: "${flat(ended.now, ASK_MAX)}"` : ''}. No answer of his to the earlier question is recorded there, and only you can tell whether this is still the decision you left to it.`,
       `Read it there (${read}). If it still asks your decision, take your own ask off him and ask that task for his answer (task_send); else ask yours yourself. You are told this once.`,
     ].join('\n');
   }
