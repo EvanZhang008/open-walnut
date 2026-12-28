@@ -187,7 +187,8 @@ it('every write of a thread file goes through the step that decides it, and no w
   const files = ((await fsp.readdir(src, { recursive: true })) as string[]).filter((f) => f.endsWith('.ts'))
   const read = new Map(await Promise.all(files.map(async (f) => [f, await fsp.readFile(path.join(src, f), 'utf-8')] as const)))
   const having = (re: RegExp) => [...read].filter(([, text]) => re.test(text)).map(([f]) => f).sort()
-  expect(having(/\bwithNewsOpening\(/)).toEqual(['core/org/news-opens-card.ts', 'core/org/threads-store.ts'])
+  // thread-step-check.ts stores nothing: it runs the store's next write in memory, to say whether a repair leaves that write anything to do.
+  expect(having(/\bwithNewsOpening\(/)).toEqual(['core/org/news-opens-card.ts', 'core/org/thread-step-check.ts', 'core/org/threads-store.ts'])
   const text = read.get('core/org/threads-store.ts')!
   const step = text.slice(text.indexOf('const stepRequests = '), text.indexOf('const stepCore = '))
   // With no condition: a writer has no option that skips it.
