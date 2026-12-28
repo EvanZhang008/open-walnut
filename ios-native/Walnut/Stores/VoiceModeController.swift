@@ -139,6 +139,10 @@ final class VoiceModeController {
     @ObservationIgnored var link = LinkWatch.shared
     /// How long after a failure a link that never went down is tried again.
     @ObservationIgnored var linkRetryAfter: TimeInterval = 5
+    /// How often the waiting takes were heard again since the newest of them, or since the link moved.
+    @ObservationIgnored var lostTriesMade = 0
+    /// The line that says a take waits, as it stands in `keptNote`.
+    @ObservationIgnored var lostNote: String?
     /// Retry is out: nothing starts to listen under it.
     @ObservationIgnored var retrying = false
     /// `shutDown` ran.
@@ -437,7 +441,7 @@ final class VoiceModeController {
                 cutHeldAnswer()
                 // It may hold words: nothing of the turn they stopped is read before it is heard.
                 stopWholeTurn()
-                if handsFree, !isClosed, recorder.lastTakeLostTheLink, let takeID,
+                if handsFree, !isClosed, recorder.lastTakeGotNoAnswer, let takeID,
                    waitForTheLink(LostTake(id: takeID, ended: ended, paused: pausesIfEmpty, over: over)) { return }
                 // The recorder's own sentence says why.
                 keptNote = nil

@@ -27,13 +27,22 @@
  *                  "refuse503"   never forwarded, answered 503 bridge_offline;
  *                  "hold:<ms>"   forwarded at once, its answer held <ms>, and
  *                                dropped when the client left meanwhile;
+ *                  "lost"        forwarded, and its answer never comes: the connection
+ *                                drops once the server has taken it;
  *                  "stall:<ms>"  never forwarded; answered 504 after <ms>, unless
  *                                the client left first (then nothing at all);
  *                  "bank"        kept, answered 202 { queued: true } at once, as the
  *                                companion answers while the Mac is away.
  *   POST mac-back    the Mac is back: every banked POST goes to the server, oldest
  *                    first, under its own message id
- *   GET  state   {posts: [...]} every message POST seen since the reset
+ *   GET  state   {posts: [...], link, requests: [...]} every message POST seen since the
+ *                reset, and what became of every request of the phone (mac-gate.ts)
+ *   POST link    {to: "up"|"cut"|"away", upAfterUploads?, when?: {text, afterMs}}: the link
+ *                between the phone and this server (mac-gate.ts); with `when`, it goes away
+ *                by itself once a turn holding `text` ended on the phone's stream
+ *   POST hears   {words}: what the voice engine hears in every recording from now on
+ *   POST experiments  {id: true|false}: this server's experiments
+ *   GET  applog  {lines: [...]} the app's own log lines about voice, as it sent them
  *   GET  rows    ?kind=session|chat&id=<id>&text=<words>: how many user and
  *                assistant rows of the server's own record hold those words
  *   POST shot    ?name=<n>: the PNG body is saved to <outDir>/shots/<n>.png
@@ -44,6 +53,7 @@ import http from 'node:http'
 import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
+import { MacGate, type MacLink } from './mac-gate.js'
 
 const [portArg, outArg] = process.argv.slice(2)
 const PROXY_PORT = Number(portArg)
@@ -180,6 +190,7 @@ interface Post {
 }
 let posts: Post[] = []
 let rules: Array<{ marker: string; plan: string[]; seen: number }> = []
+const gate = new MacGate(note)
 /** Sends a `bank` step kept, as the companion keeps them while the Mac is away. */
 let banked: Array<{ post: Post; url: string; headers: http.IncomingHttpHeaders; body: Buffer }> = []
 
@@ -228,6 +239,7 @@ async function control(req: http.IncomingMessage, res: http.ServerResponse, url:
       posts = []
       rules = []
       banked = []
+      gate.reset()
       note({ reset: true })
       return json(res, 200, { ok: true })
     case '/__uitest/arm': {
@@ -238,7 +250,23 @@ async function control(req: http.IncomingMessage, res: http.ServerResponse, url:
       return json(res, 200, { ok: true })
     }
     case '/__uitest/state':
-      return json(res, 200, { posts })
+      return json(res, 200, { posts, link: gate.link, requests: gate.events })
+    case '/__uitest/link': {
+      const p = JSON.parse(body.toString('utf8') || '{}') as { to?: MacLink; upAfterUploads?: number; when?: { text: string; afterMs: number } }
+      if (p.to !== 'up' && p.to !== 'cut' && p.to !== 'away') return json(res, 400, { error: 'to: up, cut or away' })
+      if (p.when) gate.goAwayWhen(p.when.text, p.when.afterMs)
+      else gate.set(p.to, p.upAfterUploads ?? null)
+      return json(res, 200, { ok: true })
+    }
+    case '/__uitest/hears':
+      gate.hears(String((JSON.parse(body.toString('utf8') || '{}') as { words?: unknown }).words ?? ''))
+      return json(res, 200, { ok: true })
+    case '/__uitest/experiments': {
+      const put = await apiCall('PUT', '/api/config', { experimental: JSON.parse(body.toString('utf8') || '{}') })
+      return json(res, put.status, put.body)
+    }
+    case '/__uitest/applog':
+      return json(res, 200, { lines: gate.appLog })
     case '/__uitest/rows': {
       const kind = url.searchParams.get('kind')
       const id = url.searchParams.get('id') ?? ''
@@ -289,6 +317,10 @@ const proxy = http.createServer((req, res) => {
   void (async () => {
     const url = new URL(req.url ?? '/', 'http://proxy')
     if (url.pathname.startsWith('/__uitest/')) return control(req, res, url)
+    const body = await readBody(req)
+    if (!await gate.admit(req, res, url.pathname)) return
+    if (gate.engine(req, url.pathname, body, (answer) => json(res, 200, answer))) return
+    if (url.pathname === '/api/v1/client-logs') gate.noteAppLog(body)
     const match = req.method === 'POST' ? MESSAGE_POST.exec(url.pathname) : null
     if (!match) {
       // Everything else, streams included, is passed through as it flows.
@@ -297,14 +329,14 @@ const proxy = http.createServer((req, res) => {
         headers: { ...req.headers, host: `127.0.0.1:${API_PORT}` },
       }, (upRes) => {
         res.writeHead(upRes.statusCode ?? 502, upRes.headers)
+        gate.follow(res, upRes)
         upRes.pipe(res)
       })
       up.on('error', () => { if (!res.headersSent) res.writeHead(502); res.end() })
       res.on('close', () => up.destroy())
-      req.pipe(up)
+      up.end(body)
       return
     }
-    const body = await readBody(req)
     let parsed: { text?: unknown; messageId?: unknown } | null = null
     try { parsed = JSON.parse(body.toString('utf8')) } catch { parsed = null }
     const text = typeof parsed?.text === 'string' ? parsed.text : ''
@@ -356,6 +388,7 @@ const proxy = http.createServer((req, res) => {
       note({ answer: post.n, status, body: buf.toString('utf8').slice(0, 300) })
       const answer = (): void => {
         if (post.clientGone || res.destroyed) { note({ answerDropped: post.n }); return }
+        if (kind === 'lost') { note({ answerLost: post.n }); req.socket.destroy(); return }
         res.writeHead(status, headers)
         res.end(buf)
       }

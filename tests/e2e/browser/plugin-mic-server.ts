@@ -19,6 +19,8 @@
  * bundled Drawing plugin (plugin-store/walnut-drawing, built first when its dist is missing or
  * stale) with the drawing_app and apps_stay_open experiments on, and runs sessions on the repo's
  * mock CLI (drawing-app-integration.spec.ts, drawing-composer.spec.ts).
+ * PW_PLUGIN_FIXTURE=send-once is no plugin: the iPhone tests' harness that stages lost answers and a lost
+ * link (ios-native/tests/ui/send-once-server.ts) runs instead, for the runs GitHub pairs to this server.
  */
 
 import fs from 'node:fs/promises'
@@ -28,6 +30,18 @@ import { fixtureHome } from './fixture-home'
 import { ensureDrawingPluginBuilt } from './drawing-plugin-build'
 
 const port = Number(process.env.PW_PLUGIN_MIC_PORT ?? 3462)
+if (process.env.PW_PLUGIN_FIXTURE === 'send-once') {
+  const { spawn } = await import('node:child_process')
+  const out = await fs.mkdtemp(path.join(os.tmpdir(), 'walnut-send-once-out-'))
+  const harness = path.resolve(path.dirname(new URL(import.meta.url).pathname), '../../../ios-native/tests/ui/send-once-server.ts')
+  // It ends with this process, and prints a device token of its own that belongs in no log.
+  const child = spawn('bun', [harness, String(port), out], { stdio: ['ignore', 'ignore', 'inherit'], env: { SEND_ONCE_UI_MAX_MIN: '90', ...process.env } })
+  child.on('exit', (code) => process.exit(code ?? 1))
+  for (const end of ['SIGTERM', 'SIGINT'] as const) process.on(end, () => { child.kill(end) })
+  while (!(await fs.stat(path.join(out, 'ready.json')).catch(() => null))?.size) await new Promise((r) => setTimeout(r, 300))
+  console.log(`PLUGIN_MIC_READY ${JSON.stringify({ port })}`)
+  await new Promise(() => {})
+}
 // Its own home for real: Bun reads HOME only at startup (fixture-home.ts).
 const tmpBase = await fixtureHome(path.join(os.tmpdir(), `walnut-plugin-mic-${port}-${Date.now()}`))
 

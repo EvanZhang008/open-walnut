@@ -12,7 +12,9 @@
 #       "the booted one" is whichever simctl lists first. With no test named it runs
 #       SendOnceUITests; name another test of this harness to run it instead
 #       (-only-testing:WalnutUITests/TalkMacAwayUITests: Talk to Walnut while the Mac is
-#       away, a voice run that no Mac of the fleet takes).
+#       away, or .../VoiceLostLinkUITests: hands-free voice mode while the link drops or the Mac
+#       does not answer; voice runs that no Mac of the fleet takes, a GitHub runner does with
+#       `--server send-once`).
 #   ios-native/tests/ui/run-send-once-ui.sh --serve [seconds]
 #       start the harness only, print its address and token, and keep it up for the
 #       given seconds (default 1800) or until <out>/done exists. For a caller that

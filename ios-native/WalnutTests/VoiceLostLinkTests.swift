@@ -182,11 +182,68 @@ final class VoiceLostLinkTests: XCTestCase {
         p.duplex.stop()
     }
 
-    func testASecondFailureLeavesRetryAndTellsThem() async {
+    func testStillNoAnswerWaitsOnAndGoesOutOnceWhenItIsHeard() async {
         let p = await listeningPhone()
         defer { p.end() }
         await loseTakes(on: p)
+        p.voice.linkRetryAfter = 0.3
+        p.loses = 2
+        p.link.pathChanged(SilentPhone.cellular)
+        await waitUntil("sent at the third try") { !p.sent.isEmpty }
+        await linkIsBackForAWhile(p)
+        XCTAssertEqual(p.sent, ["turn on the lights"])
+        XCTAssertEqual(p.takes.count, 4, "the first, two with no answer, and the one heard")
+        XCTAssertTrue(p.voice.listensOnItsOwn)
+        XCTAssertNil(p.recorder.errorMessage)
+        XCTAssertNil(p.voice.keptNote)
+    }
+
+    /// A Mac away for good is not asked for ever, and after ten minutes the take is a kept one with Retry.
+    func testTheTriesComeToAnEnd() async {
+        let p = await listeningPhone()
+        defer { p.end() }
+        await loseTakes(on: p)
+        p.voice.linkRetryAfter = 0.02
+        p.loses = 100
+        p.link.pathChanged(SilentPhone.cellular)
+        let tries = 1 + VoiceModeController.lostTries.count
+        await waitUntil("every try made", seconds: 40) { p.takes.count == tries }
+        try? await Task.sleep(for: .seconds(2))
+        XCTAssertEqual(p.takes.count, tries)
+        XCTAssertEqual(p.voice.lostTakes.count, 1, "it goes on waiting for the link to move")
+        XCTAssertEqual(p.voice.phase, .listening)
+        p.voice.lostTakes = p.voice.lostTakes.map { .init(id: $0.id, ended: Date().addingTimeInterval(-VoiceModeController.sendsLostWithin)) }
+        await waitUntil("given up") { p.voice.lostTakes.isEmpty }
+        XCTAssertNil(p.voice.keptNote)
+        await p.recorder.recountPending()
+        XCTAssertEqual(p.recorder.pendingCount, 1)
+        XCTAssertEqual(p.sent, [])
+    }
+
+    // MARK: - Order, age and what else goes on
+
+    /// The first of two gets no answer again: the second does not go out before it.
+    func testNoAnswerToTheFirstKeepsTheSecondBehindIt() async {
+        let p = await listeningPhone()
+        defer { p.end() }
+        await loseTakes(2, on: p)
+        p.voice.linkRetryAfter = 0.3
         p.loses = 1
+        p.hears = ["turn on the lights", "and close the door"]
+        p.link.pathChanged(SilentPhone.cellular)
+        await waitUntil("sent") { !p.sent.isEmpty }
+        XCTAssertEqual(p.sent, ["turn on the lights and close the door"])
+        XCTAssertEqual(p.takes.count, 5)
+    }
+
+    /// The server refuses the first of two: both are left to Retry, and it says so.
+    func testARefusalLeavesTheLaterTakesToRetryToo() async {
+        let p = await listeningPhone()
+        defer { p.end() }
+        await loseTakes(2, on: p)
+        p.recorder.uploadOverride = { _ in
+            throw APIError.server(status: 413, code: "too_large", message: "too large", serverHash: nil, serverContent: nil)
+        }
         p.link.pathChanged(SilentPhone.cellular)
         await waitUntil("waits for a tap") { !p.voice.listensOnItsOwn }
         XCTAssertNotNil(p.recorder.errorMessage)
@@ -194,26 +251,6 @@ final class VoiceLostLinkTests: XCTestCase {
         p.link.pathChanged(SilentPhone.noLink)
         await linkIsBackForAWhile(p)
         XCTAssertEqual(p.sent, [])
-        XCTAssertEqual(p.takes.count, 2, "tried a third time by itself")
-        await p.recorder.recountPending()
-        XCTAssertEqual(p.recorder.pendingCount, 1)
-    }
-
-    // MARK: - Order, age and what else goes on
-
-    /// The first of two fails again: the second must not go out before it.
-    func testAFailureLeavesTheLaterTakesToRetryToo() async {
-        let p = await listeningPhone()
-        defer { p.end() }
-        await loseTakes(2, on: p)
-        p.loses = 1
-        p.link.pathChanged(SilentPhone.cellular)
-        await waitUntil("waits for a tap") { !p.voice.listensOnItsOwn }
-        XCTAssertEqual(p.voice.lostTakes, [])
-        p.link.pathChanged(SilentPhone.noLink)
-        await linkIsBackForAWhile(p)
-        XCTAssertEqual(p.sent, [])
-        XCTAssertEqual(p.takes.count, 3)
         await p.recorder.recountPending()
         XCTAssertEqual(p.recorder.pendingCount, 2)
     }
@@ -258,9 +295,9 @@ final class VoiceLostLinkTests: XCTestCase {
         p.voice.lostHearingLimit = 0.5
         p.hearsAfter = .seconds(60)
         p.link.pathChanged(SilentPhone.cellular)
-        await waitUntil("given up") { !p.voice.listensOnItsOwn }
-        XCTAssertEqual(p.recorder.state, .idle)
-        XCTAssertEqual(p.voice.lostTakes, [])
+        await waitUntil("being heard") { p.voice.hearsLostTakes }
+        await waitUntil("he can talk again", seconds: 5) { p.voice.phase == .listening }
+        XCTAssertEqual(p.voice.lostTakes.count, 1, "it waits on")
         XCTAssertEqual(p.sent, [])
     }
 
@@ -350,15 +387,36 @@ final class VoiceLostLinkTests: XCTestCase {
     // MARK: - A server that answers
 
     /// A server that answers with an error is not a lost link: he is told as before.
-    func testAnErrorFromTheServerDoesNotWaitForTheLink() async {
+    /// The server answers for a Mac asleep: the take waits, and the line is the server's own.
+    func testAServerWithNoMacToAskKeepsItWaiting() async {
         let p = await listeningPhone()
         defer { p.end() }
+        let hears = p.recorder.uploadOverride
+        p.voice.linkRetryAfter = 1
         p.recorder.uploadOverride = { _ in
-            throw APIError.server(status: 503, code: "unavailable", message: "asleep", serverHash: nil, serverContent: nil)
+            throw APIError.server(status: 503, code: "stt_unavailable", message: "Your Mac is asleep", serverHash: nil, serverContent: nil)
         }
         p.room.talk(SilentRoom.words(seconds: 1.5))
-        await waitUntil("waits for a tap") { !p.voice.listensOnItsOwn }
-        XCTAssertEqual(p.voice.lostTakes, [])
-        XCTAssertNotNil(p.recorder.errorMessage)
+        await waitUntil("waits") { p.voice.lostTakes.count == 1 }
+        XCTAssertTrue(p.voice.keptNote?.hasPrefix("Your Mac is asleep.") == true, p.voice.keptNote ?? "no line")
+        XCTAssertNil(p.recorder.errorMessage)
+        XCTAssertTrue(p.voice.listensOnItsOwn)
+        p.recorder.uploadOverride = hears
+        await waitUntil("sent") { !p.sent.isEmpty }
+        XCTAssertEqual(p.sent, ["turn on the lights"])
+        XCTAssertNil(p.voice.keptNote)
+    }
+
+    /// A refusal of the take itself, or of this phone, is told at once.
+    func testARefusalDoesNotWait() async {
+        for error in [APIError.unauthorized, .server(status: 413, code: "too_large", message: "too large", serverHash: nil, serverContent: nil)] {
+            let p = await listeningPhone()
+            p.recorder.uploadOverride = { _ in throw error }
+            p.room.talk(SilentRoom.words(seconds: 1.5))
+            await waitUntil("waits for a tap") { !p.voice.listensOnItsOwn }
+            XCTAssertEqual(p.voice.lostTakes, [])
+            XCTAssertNotNil(p.recorder.errorMessage)
+            p.end()
+        }
     }
 }

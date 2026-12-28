@@ -529,16 +529,20 @@ final class VoiceRecorder: NSObject {
     /// mode listens on instead of pausing on it.
     private(set) var lastTakeHadNoWords = false
 
-    /// The last take asked about got no answer at all: the link was down or died under it. A server
-    /// that answered with an error (its Mac asleep, a 503) is not this.
-    private(set) var lastTakeLostTheLink = false
+    /// The last take asked about was heard by nobody: the link was down or died under it, or the server had no
+    /// Mac or voice engine to ask (a 5xx). A refusal of the take itself (4xx) is not this.
+    private(set) var lastTakeGotNoAnswer = false {
+        didSet { if !lastTakeGotNoAnswer { lastServerNotice = nil } }
+    }
+    /// What the server said then, when it was a server that answered.
+    private(set) var lastServerNotice: String?
 
     /// `ahead`: the take's words when they were heard already (`VoiceHearAhead`), asked once its
     /// file is complete; nil from it and the take is transcribed whole.
     func stopAndTranscribe(ahead: ((URL) async -> String?)? = nil) async -> String? {
         guard state == .recording, let url = fileURL, let id = recordingID else { return nil }
         lastTakeHadNoWords = false
-        lastTakeLostTheLink = false
+        lastTakeGotNoAnswer = false
         stopCapture()
         state = .transcribing
         var words: String?
@@ -788,7 +792,7 @@ final class VoiceRecorder: NSObject {
         userInitiated: Bool = true, includeRetired: Bool = false, only: String? = nil, now: Date = Date()
     ) async -> String? {
         guard canStart else { return nil }
-        lastTakeLostTheLink = false
+        lastTakeGotNoAnswer = false
         let live = recordingID
         var recs = await VoicePendingScans.shared.pending(in: store)
         // Nor while a take is being opened: ending this would end that take's state under it.
@@ -1003,7 +1007,7 @@ final class VoiceRecorder: NSObject {
     private func transcribeOne(
         url: URL, id: String, trigger: AttemptTrigger = .liveTake
     ) async -> TranscribeOutcome {
-        lastTakeLostTheLink = false
+        lastTakeGotNoAnswer = false
         do {
             guard let recording = store.recording(id: id) else {
                 throw VoiceRecordingStore.StoreError.recordingMissing
@@ -1089,7 +1093,13 @@ final class VoiceRecorder: NSObject {
             return .text(trimmed)
         } catch let error as APIError {
             if error.isCancelled { return noteCancelled(id: id, trigger: trigger) }
-            if case .network = error { lastTakeLostTheLink = true }
+            switch error {
+            case .network: lastTakeGotNoAnswer = true
+            case .server(let status, _, _, _, _) where status >= 500:
+                lastTakeGotNoAnswer = true
+                lastServerNotice = Self.sentence(error.voiceNotice)
+            default: break
+            }
             return note(
                 VoiceRetryPlan.classify(error), id: id,
                 message: error.localizedDescription,
@@ -1099,7 +1109,7 @@ final class VoiceRecorder: NSObject {
         } catch is CancellationError {
             return noteCancelled(id: id, trigger: trigger)
         } catch {
-            lastTakeLostTheLink = (error as NSError).domain == NSURLErrorDomain
+            lastTakeGotNoAnswer = (error as NSError).domain == NSURLErrorDomain
             return note(
                 VoiceRetryPlan.classify(error), id: id,
                 message: (error as NSError).localizedDescription,
