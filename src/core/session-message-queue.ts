@@ -1038,6 +1038,8 @@ export async function markNextProcessing(sessionId: string): Promise<QueuedMessa
   });
   if (heldNow && await spokeMeanwhile(sessionId)) return markNextProcessing(sessionId);
   if (!picked) return [];
+  // Such an engine says nothing of its lines: the hand-over is the take (org/reply-queued.ts queuedLines).
+  noteLinesTaken(sessionId, [picked.next]);
   noteQuietTurnDelivery(sessionId, [picked.next.id]);
   log.session.info('next message selected for delivery', {
     sessionId,

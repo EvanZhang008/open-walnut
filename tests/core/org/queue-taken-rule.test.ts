@@ -18,7 +18,7 @@ vi.mock('../../../src/constants.js', async (importOriginal) => {
 })
 
 import { WALNUT_HOME } from '../../../src/constants.js'
-import { enqueueMessage, markProcessing, removeProcessed, resetCache } from '../../../src/core/session-message-queue.js'
+import { enqueueMessage, markNextProcessing, markProcessing, removeProcessed, resetCache } from '../../../src/core/session-message-queue.js'
 import { awaitAnswer, awaitLine, forgetReleasing, noteReleasing, resetLineConsumption, takeLine } from '../../../src/providers/line-consumption.js'
 import { noteEndHeard, noteLinesTaken, resetLinesTakenForTesting, takenBeforeLastEnd } from '../../../src/providers/lines-taken-since.js'
 import { parkMessages } from '../../../src/core/session-queue-park.js'
@@ -179,6 +179,17 @@ describe('a line the CLI took after a turn\'s end was heard waits for that end, 
     await removeProcessed(SID)
     expect(await at(t, 'end-1')).toBe(true)
     expect(await at(t)).toBe(false)
+  })
+
+  it('an engine given one message a turn: handed over after the end was heard, unread by it', async () => {
+    const { t } = await oneQuestion()
+    noteEndHeard('end-1', SID)
+    expect(await markNextProcessing(SID)).toHaveLength(1)
+    expect(await at(t, 'end-1')).toBe(true)
+    await removeProcessed(SID)
+    expect(await at(t, 'end-1')).toBe(true)
+    noteEndHeard('end-2', SID)
+    expect(await at(t, 'end-2')).toBe(false)
   })
 
   it('a line sent again to a new process after an end: its last take counts', async () => {

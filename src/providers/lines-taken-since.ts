@@ -23,7 +23,7 @@ const taken = new Map<string, Map<string, { row: TakenRow; at: number }>>()
 /** By the end's event (BusEvent.traceId): its place in the same order. */
 const ends = new Map<string, { sid: string; at: number; turn?: number }>()
 
-/** The CLI took these rows' line (ClaudeCodeSession.settleTakenLine; session-message-queue.ts markProcessing for a CLI that never says so). */
+/** The CLI took these rows' line (ClaudeCodeSession.settleTakenLine; session-message-queue.ts markProcessing and markNextProcessing for one that never says so). */
 export function noteLinesTaken(sessionId: string, rows: readonly TakenRow[]): void {
   if (!rows.length) return
   const mine = taken.get(sessionId) ?? new Map<string, { row: TakenRow; at: number }>()
