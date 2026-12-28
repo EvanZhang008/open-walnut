@@ -72,6 +72,26 @@ final class OrgLightCardTests: XCTestCase {
         XCTAssertEqual(c.replies(of: try two()).map(\.asks), [.acknowledge, .acknowledge])
     }
 
+    /// The grey line about a Request stands under its title, unless the card's own line says it.
+    func testTheLineAboutARequestStandsUnderItsTitle() throws {
+        var t = try two()
+        t.requests?.list[0].about = "How much water the beds need in July"
+        t.requests?.list[1].about = "Which wood lasts"
+        XCTAssertEqual(OrgLightCard.of(input(t)).rows.map(\.titled.about), ["How much water the beds need in July", "Which wood lasts"])
+        t.latest = "Which wood lasts"
+        XCTAssertEqual(OrgLightCard.of(input(t)).rows.map(\.titled.about), ["How much water the beds need in July", nil])
+    }
+
+    /// His message to an older reply names it where that does not stand right over it, once.
+    func testHisMessageSaysWhatItRepliesTo() throws {
+        var t = try two()
+        t.messages[1].re = "tm-1"
+        XCTAssertEqual(OrgLightCard.of(input(t)).rows.map(\.replyTo), [[:], [:]], "it stands right over it")
+        t = try two(read: true)
+        t.messages[1].re = "tm-1"
+        XCTAssertEqual(OrgLightCard.of(input(t, first: true)).rows.map(\.replyTo), [["tm-2": "How often in the heat?"]], "folded, it is out of sight")
+    }
+
     func testWhatHeReadBeforeHeCameIsFoldedAtTheFoot() throws {
         let t = try two(read: true), c = OrgLightCard.of(input(t, first: true))
         XCTAssertEqual(c.rows.map(\.name), ["Which posts to buy"])

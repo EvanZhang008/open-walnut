@@ -69,12 +69,13 @@ struct OrgLightBox: View {
 
     @ViewBuilder
     private var words: some View {
-        let titled = sawLive || live != nil ? OrgThreadRequestTitle.Drawn(title: row.titled.title, about: nil, text: box.text) : row.titled
-        if let title = titled.title { heading(title, first: true) }
+        let titled = sawLive || live != nil ? OrgThreadRequestTitle.Drawn(title: row.titled.title, about: row.titled.about, text: box.text) : row.titled
+        if titled.title != nil || titled.about != nil { heading(titled.title, about: titled.about, first: true) }
         ForEach(box.messages, id: \.drawnId) { m in
-            let later = row.later[m.id]?.title
-            if let later { heading(later, first: false).padding(.top, 4) }
-            if !OrgThreadRequestTitle.isTitle(m, later ?? (m.id == box.messages.first?.id ? titled.title : nil)) {
+            let later = row.later[m.id]
+            if let later { heading(later.title, about: later.about, first: false).padding(.top, 4) }
+            if let to = row.replyTo[m.id] { note("Reply to: \(to)", id: "org.thread.box.replyTo").lineLimit(1) }
+            if !OrgThreadRequestTitle.isTitle(m, later?.title ?? (m.id == box.messages.first?.id ? titled.title : nil)) {
                 OrgLightHisWords(message: m, time: orgBoxClock(m.at, now: now), open: his.isOpen([wordsKey + m.id])) {
                     his.set([wordsKey + m.id], open: !his.isOpen([wordsKey + m.id]))
                 }
@@ -111,14 +112,20 @@ struct OrgLightBox: View {
         if box.shared { note("One reply to this and another thread", id: "org.thread.box.shared") }
     }
 
-    private func heading(_ title: String, first: Bool) -> some View {
-        Text(MarkdownParser.inline(title))
-            .font(.headline)
-            .fixedSize(horizontal: false, vertical: true)
-            .handlingFilePathLinks()
-            .accessibilityAddTraits(.isHeader)
-            .modifier(OrgLightFocus(id: first ? id : ""))
-            .accessibilityIdentifier("org.thread.box.asks")
+    /// What his Request is called, and the one grey line about it, never cut: nothing else on the card says it.
+    private func heading(_ title: String?, about: String?, first: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            if let title {
+                Text(MarkdownParser.inline(title))
+                    .font(.headline)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .handlingFilePathLinks()
+                    .accessibilityAddTraits(.isHeader)
+                    .modifier(OrgLightFocus(id: first ? id : ""))
+                    .accessibilityIdentifier("org.thread.box.asks")
+            }
+            if let about { note(about, id: "org.thread.box.about").fixedSize(horizontal: false, vertical: true) }
+        }
     }
 
     private func note(_ words: String, id: String) -> some View {

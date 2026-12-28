@@ -66,6 +66,8 @@ struct OrgLightCard: Equatable {
         var titled: OrgThreadRequestTitle.Drawn
         /// The headings over his later messages in it.
         var later: [String: OrgThreadHeadings.Heading] = [:]
+        /// What a message of his in it replies to, by its id, where that does not stand right over it.
+        var replyTo: [String: String] = [:]
         /// What it is called in the list and in its card's folded lines.
         var name: String
         /// The Request it is of, by its place in the thread's list.
@@ -180,17 +182,20 @@ struct OrgLightCard: Equatable {
         }
         let whole = apart(all.filter { !$0.onlyPicked && !folds($0) }, x), folded = all.filter { !$0.onlyPicked && folds($0) }
         let requests = t.requests?.list ?? []
-        let places = OrgThreadHeadings.places(card: t.title, line: nil, whole.map(\.drawn), in: requests)
+        let places = OrgThreadHeadings.places(card: t.title, line: OrgThreadEntries.latestLine(t), whole.map(\.drawn), in: requests)
         var at: [String: Int] = [:]
         for (i, r) in requests.enumerated() { for id in r.ids where at[id] == nil { at[id] = i } }
+        let standing = all.filter { !$0.onlyPicked }, lines = Set(folded.map(\.key))
         func row(_ b: OrgThreadBoxes.Box, place: OrgThreadHeadings.Place?) -> Row {
+            var replyTo: [String: String] = [:]
+            for m in b.messages where m.re != nil || m.replyTo != nil { replyTo[m.id] = OrgKeysBelow.repliesTo(m, in: t, drawn: standing, folded: lines) }
             let request = (b.messages.map(\.id) + [b.named?.re].compactMap { $0 }).lazy.compactMap { at[$0] }.first
             let drawn = b.drawn, titled = OrgThreadRequestTitle.of(drawn, place: place)
             let state = state(b, x), decision = decision(b, x), r = reply(b, t)
             // A question no one titled is called what it asks: that is what he decides.
             let asks = decision?.question ?? (r?.kind == "ask" ? r?.ask : nil)
             let words = request.map { requests[$0].title } ?? titled.title ?? asks ?? drawn.messages.first?.text ?? b.asks(on: t) ?? b.text ?? ""
-            return Row(box: drawn, state: state, decision: decision, change: state.ended?.chosen == nil || decision == nil ? nil : change(b, x), titled: titled, later: place?.later ?? [:],
+            return Row(box: drawn, state: state, decision: decision, change: state.ended?.chosen == nil || decision == nil ? nil : change(b, x), titled: titled, later: place?.later ?? [:], replyTo: replyTo,
                        name: request == nil && titled.title == nil ? OrgKeysBelow.firstWords(words, 14) : words, request: request)
         }
         var out = OrgLightCard(approvals: x.approvals, boxes: boxes)

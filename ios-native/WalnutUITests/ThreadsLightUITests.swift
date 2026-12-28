@@ -306,6 +306,10 @@ final class ThreadsLightUITests: ThreadStagesUITestCase {
         shot("91-three-dots-of-a-card")
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.5)).tap()
         rest(1)
+        // What a Request is about stands under its title, whole.
+        goes(to: D.boatTitle)
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "identifier == 'org.thread.box.about' AND label == %@", D.boatAbout)).firstMatch.waitForExistence(timeout: 5), "nothing says what the Request is about")
+        shot("90-a-request-and-its-line")
         // The groups are under the last of the cards.
         goes(to: D.bikeTitle)
         let head = el("org.threads.fold.working")
