@@ -120,7 +120,7 @@ const PAIRING: Record<string, Record<string, string>> = {
     'src/core/org/reply-queued.ts > fenceTurn': 'the fence itself: names only his queued messages inside the turn\'s window',
     'src/core/org/reply-card-apart.ts > apartRunOf': 'his tangent a line marks apart leaves only with the messages the fenced turn read: one still queued first, and none leaves',
     'src/core/org/reply-card-apart.ts > apartOutOf': 'an untitled kept-apart record names its card only for the fenced turn that read the message that left (review r27 M3)',
-    'src/core/org/thread-question.ts > mergedState x2': 'a merge of a thread whose question this reply answers, and of one all of whose asks it answers: never one the fenced turn names as queued',
+    'src/core/org/thread-question.ts > mergedState': 'a merge of a thread all of whose asks this reply answers: never one the fenced turn names as queued',
     'src/core/org/threads-model.ts > arrived': 'a merged message this reply answered keeps its time: never one still queued',
   },
   replyTurnOf: {
@@ -139,7 +139,6 @@ const QUEUED_READERS: Record<string, Record<string, string>> = {
     'src/core/org/reply-card.ts > applyReplyCards': 'what the turn\'s end saw: its lines, its parts and its read mark',
     'src/core/sessions/status-thread-question.ts > threadQuestionFor': 'the status question\'s fence for each thread',
     'src/core/org/turn-queued.ts > queuedOnThreads': 'the live card\'s list of his messages still waiting per session, which the web skips (answeredByLive)',
-    'src/core/org/reply-card-decision.ts > readAllSinceAsk': 'a reply answers his words since the decision only when none of them is still queued for the session',
     'src/core/org/reply-queued.ts > queuedOnCards x2': 'an answer on a card another task holds: the writer\'s queue and those his lines there went to',
     'src/core/org/reply-queued.ts > waitingForWrite': 'the writer\'s queue, for a write whose turn has not handed on what its end saw',
     'src/core/org/card-line-below.ts > linesForBelow': 'the writer\'s queue as its turn\'s end saw it, for its lines on cards another task holds',
@@ -155,7 +154,6 @@ const QUEUED_READERS: Record<string, Record<string, string>> = {
   },
   queuedUnread: {
     'src/core/org/reply-card-stop.ts > check': 'owedMessage skips his queued lines',
-    'src/core/org/reply-card-decision.ts > readAllSinceAsk': 'the same reading, per owed message',
     'src/core/org/reply-card-saw.ts > sawMessage': 'the one predicate every card-line pairing reads',
     'src/core/org/reply-queued.ts > fenceTurn': 'the turn\'s fence names the messages it says, inside the turn\'s window',
     'src/core/sessions/status-thread-question.ts > listForQuestion': 'the newest message the session read, per message',

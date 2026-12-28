@@ -4,7 +4,7 @@
  */
 import { cutEnd } from '../text-cut.js';
 import type { CardTag } from '../../lib/card-tag.js';
-import { choicesRead, namesNoQuestion, withItsQuestion } from '../../lib/card-question.js';
+import { choicesRead, namesNoQuestion } from '../../lib/card-question.js';
 import { replyPartText } from './reply-part.js';
 import { THREAD_ASK_MAX, type OrgThread } from './threads-model.js';
 
@@ -35,19 +35,13 @@ export const sameChoices = (t: Pick<OrgThread, 'options'>, c: Pick<CardTag, 'opt
 /** The words a decision line gives: its summary, else those above it. */
 export const lineWords = (c: CardTag): string => c.summary?.trim() || replyPartText(c.part);
 
-/** The line gave no ask= of its own: its question is one its words ask, or its latest line (lib/card-question.ts). */
-export const asksNothingNew = (c: CardTag): boolean => c.decision !== 'new' && namesNoQuestion(c, lineWords(c));
+/** The line gave no ask= of its own (lib/card-question.ts). */
+export const asksNothingNew = (c: CardTag): boolean => c.decision !== 'new' && namesNoQuestion(c);
 
-/** His messages on the thread, as he wrote them. */
-export const hisWords = (t: DecisionThread): string[] => (t.messages ?? []).map((m) => m.text);
-
-/**
- * The line read on its thread: a question of his that its words say again is none of its own (lib/card-question.ts), and one
- * it calls new that waits there in these very words is that one, asked again (2026-12-26: read as up already, its new words were dropped).
- */
+/** The line read on its thread: one it calls new that waits there in these very words is that one, asked again (2026-12-26: read as up already, its new words were dropped). */
 export const onItsThread = (t: DecisionThread, line: CardTag): CardTag => {
-  const { decision, ...same } = line, c = decision === 'new' && askedAlready(t, line) ? same : line;
-  return withItsQuestion(c, lineWords(c), hisWords(t));
+  const { decision, ...same } = line;
+  return decision === 'new' && askedAlready(t, line) ? same : line;
 };
 
 /** The line gives these choices, in any order. */

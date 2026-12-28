@@ -34,7 +34,6 @@
  * they were while written. A reply that says more on a thread after its line is read block by block, as the turn's
  * end reads it (card-turn-blocks.ts). Pure, shared with the web client.
  */
-import { withItsQuestion } from './card-question.js';
 import { CARD_TAG_NAME, cardSpans, partRanges, readCardTags, type CardReadOptions, type CardSpan, type CardTag } from './card-tag.js';
 import { closesNow, namesRequest, onlyTells, takesTurnWords } from './card-turn.js';
 import { blockStarts, messageBlocks } from './card-turn-blocks.js';
@@ -222,7 +221,7 @@ export function chatCardPieces(raw: string, streaming = false): ChatPiece[] | nu
     // An ended part with no words the screen shows draws nothing (its merge or state note stays on the thread).
     if (closed && !shownWords(text)) continue;
     drawnCard = true;
-    pieces.push({ kind: 'card', thread: part.thread, text, closed, ...(part.tag ? { tag: withItsQuestion(part.tag, text) } : {}) });
+    pieces.push({ kind: 'card', thread: part.thread, text, closed, ...(part.tag ? { tag: part.tag } : {}) });
   }
   return drawnCard ? pieces : null;
 }

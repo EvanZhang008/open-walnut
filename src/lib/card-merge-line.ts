@@ -19,7 +19,6 @@
  */
 import type { CardReadOptions, CardTag, CardUnread } from './card-tag-types.js';
 import { stripAboutTag } from '../core/org/message-about.js';
-import { withItsQuestion } from './card-question.js';
 
 /** What a merge line may carry beside thread, merge and words, with `mergeRides`: the reply's state and the card's details. */
 export const MERGE_DETAILS = ['state', 'latest', 'title', 'request', 'about'] as const;
@@ -127,7 +126,7 @@ export function setParts(read: readonly TailLine[], parts: ReadonlyArray<string 
   for (const e of read) {
     const own = decided.get(e);
     const part = own ?? wordsOf(e, halvesOf(read, e).map((d) => decided.get(d)).find((w) => w !== undefined));
-    e.card = { ...withItsQuestion(e.card, part), part };
+    e.card = { ...e.card, part };
   }
   if (ownWords) for (const e of read) if (!e.words.some((n) => ownWords[n])) e.bare = true;
 }

@@ -1,8 +1,8 @@
 /**
  * What he picks or writes on a decision waits for the agent until the agent writes after it (thread-status5.ts hisOf, the one
  * judge; 2026-12-26). Typed in the decision's own field it has no number of its own (`reactsTo`), and it was owed by nobody:
- * the card asked nobody for an answer, and the same decision could be put before him again at once. His words are a question
- * with no reply yet; a choice he pressed asks for no words, but it is owed an act before that decision is asked again.
+ * the card asked nobody for an answer. His words are a question with no reply yet; a choice he pressed asks for no words, but
+ * it is owed an act before the card closes. A decision asked beside either goes up and ends neither (2026-12-27).
  * Through the store's own doors, on both backends. Invented garden data in a temp home.
  */
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -74,7 +74,6 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
     await tick()
     return (await thread()).messages.at(-1) as Raw
   }
-  const REFUSED = { code: 'returned_ask' }
 
   // His chat words end no decision by themselves (asked-answer.ts; decision-stays.test.ts has those the agent marks).
   it('a question he types back in the chat waits for its answer beside the decision, which asks on', async () => {
@@ -98,13 +97,14 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
   })
 
   describe.each(DOORS)('typed in %s', (d) => {
-    it('a question he types back waits for its answer: the card says so, it holds the close, and no decision comes first', async () => {
+    it('a question he types back waits for its answer: the card says so, it holds the close, and a decision asked first ends none of it', async () => {
       await ask()
       const m = await answers(d, 'What does larch cost?')
       expect(await reads()).toEqual({ head: 'wip', unanswered: 1, picked: 0, owed: 1, forSame: 1, ended: true })
       expect(unansweredOf((await thread()) as never), 'it names his message').toEqual([m.id])
-      await expect(ask(), 'the same decision again').rejects.toMatchObject(REFUSED)
-      await expect(ask('Water by hand or by hose?', ID, ['Hand', 'Hose']), 'another one').rejects.toMatchObject(REFUSED)
+      await ask()
+      expect(unansweredOf((await thread()) as never), 'the same decision again leaves his words waiting').toEqual([m.id])
+      expect(await reads()).toMatchObject({ head: 'decide', unanswered: 1 })
       expect(questionRefusal((await thread()) as never, 'closed')?.message, 'a close over it').toContain(`his message ${m.id} "What does larch cost?" has no answer yet`)
       await expect(node({ close: 'acked' })).rejects.toMatchObject({ status: 409 })
       await node({ state: 'answered', reply: 'Larch costs 40 for the whole bed.' })
@@ -119,7 +119,6 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
       expect(m.picked).toBe(true)
       expect(await reads(), 'nobody owes him an answer').toEqual({ head: 'wip', unanswered: 0, picked: 1, owed: 0, forSame: 1, ended: false })
       expect(status5Of((await thread()) as never, Date.now()).boxes[m.id]).toBe('acknowledged')
-      await expect(ask(), 'the same decision again').rejects.toMatchObject(REFUSED)
       await node({ state: 'answered', reply: 'Oak it is: the boards are ordered.' })
       expect(await reads(), 'the agent wrote after it').toMatchObject(NOTHING)
     })
@@ -135,7 +134,8 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
       await ask()
       await answers(d, 'Oak\nWhat does it cost?')
       expect(await reads()).toMatchObject({ unanswered: 1, owed: 1, ended: true })
-      await expect(ask('Water by hand or by hose?', ID, ['Hand', 'Hose'])).rejects.toMatchObject(REFUSED)
+      await ask('Water by hand or by hose?', ID, ['Hand', 'Hose'])
+      expect(await reads()).toMatchObject({ head: 'decide', unanswered: 1 })
     })
   })
 
@@ -143,7 +143,6 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
     await ask('Order the oak boards?', ID, ['Yes', 'Not yet'])
     await answers('the decision field', 'Yes')
     expect(await reads()).toMatchObject({ unanswered: 0, picked: 1, owed: 0, forSame: 1 })
-    await expect(ask('Order the oak boards?', ID, ['Yes', 'Not yet'])).rejects.toMatchObject(REFUSED)
   })
 
   it('his thanks on a decision is owed nothing', async () => {

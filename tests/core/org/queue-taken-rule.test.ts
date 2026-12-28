@@ -28,7 +28,6 @@ import { fenceTurn, linesWaitingOn, notRead, queueFateOf, queuedLines, queuedUnr
 import { noteHeldOnHost, noteHostReportsLines, resetHostHeldForTesting } from '../../../src/core/org/host-held-lines.js'
 import { forgetHostJudged, noteHostJudged } from '../../../src/core/sessions/judge-of.js'
 import { seenUpTo } from '../../../src/core/org/reply-card.js'
-import { answeredHere } from '../../../src/core/org/reply-card-decision.js'
 
 const SID = 'a11ce000-0000-4000-8000-00000000f00d'
 const WORDS = 'when do the tulip bulbs go in?'
@@ -202,17 +201,6 @@ describe('a line the CLI took after a turn\'s end was heard waits for that end, 
     noteLinesTaken(SID, rows)
     await removeProcessed(SID)
     expect(await at(t, 'end-1')).toBe(true)
-  })
-
-  it('a decision of the same reply: the card is not answered over a question taken after the end, and is by the next end', async () => {
-    const { t } = await oneQuestion()
-    const started = await take()
-    noteEndHeard('end-1', SID)
-    started()
-    noteEndHeard('end-2', SID)
-    const line = { thread: t.id, state: 'answered' as const, part: 'The tulip bulbs go in this week.' }
-    expect(await answeredHere([t], SID, [line], await queuedLines(SID, { trace: 'end-1' }))).toEqual([])
-    expect(await answeredHere([t], SID, [line], await queuedLines(SID, { trace: 'end-2' }))).toEqual([t.id])
   })
 
   it('answered since by its own turn: still unseen by the end before it, for the card line, the turn and the part alike', async () => {

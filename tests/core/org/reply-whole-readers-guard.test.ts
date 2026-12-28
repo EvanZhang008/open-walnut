@@ -107,7 +107,7 @@ const CALLERS: Record<string, [number, string]> = {
   'src/core/org/threads-model.ts descriptionOf': [3, 'the summary his reply on the card marks read (recordReaction); a part compares with the whole it would replace, and any write with the summary\'s own words less its note; and a summary that answers his message fills it whole (updateThread)'],
   'src/core/sessions/status-thread-line.ts descriptionOf': [3, 'newWords, the settled onCard compare and same: the line pipeline\'s compares'],
   'src/core/org/reply-card-op.ts descriptionOf': [1, 'saysWhatStands: a line that says what the op left standing'],
-  'src/core/org/reply-card-decision.ts descriptionOf': [4, 'asksStanding, standingNews and askedAgainWhole: the decision that stands, or that he wrote on, whole, beside what a line asking it again says; giveLineQuestion: whether the line\'s question names another order, review or link than the description he reads under it'],
+  'src/core/org/reply-card-decision.ts descriptionOf': [2, 'asksStanding and standingNews: the decision that stands, whole, beside what a line asking it again says'],
   'src/core/org/choice-reads.ts descriptionOf': [1, 'the decision\'s own words when no unread entry holds them (decisionWordsOf): the description\'s head, the one pick the card and the server\'s read of his choice share'],
   'src/core/org/thread-box-follow-up.ts descriptionOf': [1, 'the few words of the summary box a box\'s Follow up follows, for the node\'s note (boxQuestionOf, cut)'],
   'src/core/org/thread-done-marks.ts descriptionOf': [1, 'whether the description is the words the node said are not for him (done), so its read mark goes with them'],

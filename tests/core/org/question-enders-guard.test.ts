@@ -79,7 +79,7 @@ describe('every place that ends a question he was asked', () => {
 
   it('and the readers that take his later words for an answer read the judge\'s mark', () => {
     const body = (key: string): string => { const [file, name] = key.split('#') as [string, string]; return all.find((x) => x.file === file)?.code.get(name) ?? '' }
-    for (const key of ['org/thread-requests-write.ts#answerOf', 'org/thread-requests-write.ts#decideInWords', 'org/thread-requests-write.ts#numberRequests', 'org/ask-threads.ts#repliedSinceAsk']) expect(body(key), key).toMatch(/\bmayAnswer\(/)
+    for (const key of ['org/thread-requests-write.ts#answerOf', 'org/thread-requests-write.ts#numberRequests', 'org/ask-threads.ts#repliedSinceAsk']) expect(body(key), key).toMatch(/\bmayAnswer\(/)
   })
 
   it('and only the judge marks his words or takes the mark off', () => {

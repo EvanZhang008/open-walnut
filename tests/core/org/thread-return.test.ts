@@ -174,7 +174,7 @@ describe('class guard: every way a thread is put before him steps aside what it 
     expect(body('patchThread')).toMatch(/applySupersedes\(/)
     const model = all.find((a) => a.f === 'core/org/threads-model.ts')!.s
     const update = model.slice(model.indexOf('export function updateThread('), model.indexOf('\nexport ', model.indexOf('export function updateThread(') + 10))
-    expect(update).toMatch(/returnRefusal\(cur, patch, by, handing, opts\.answered\)/)
+    expect(update).toMatch(/returnRefusal\(cur, patch, by, handing\)/)
   })
 
   it('the thread ops take the new fields', async () => {

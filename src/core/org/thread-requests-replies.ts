@@ -53,6 +53,7 @@ import { answerMayAttach } from './thread-answer-off.js';
 import { sameDoor, sameEnd, type FromWrite } from './one-reply.js';
 import { actedOn, answerMark, answerSays, oldAnswerSays, decisionSettled, carriesWords, FIRST_ROUND, higherSays, hisOwnAct, isTold, sayingNow, TOLD, wasQuestion, requestKey, requestOn, splitRequestKey, standingAsk, validReplies, type ReplyKind, type ReplySays, type RequestThread, type ThreadReply } from './thread-requests.js';
 import { keepAsWaited, stillWaiting, toldAt, unnamedAnswer, type WaitingSaid } from './unnamed-answer.js';
+import { passedOver } from './thread-return.js';
 import { recordsInto } from './thread-merged-record.js';
 import { UNDO_SHOWN_MS } from './thread-undoable.js';
 import { Edit, type HeadRef, type Msg } from './thread-requests-edit.js';
@@ -260,9 +261,11 @@ export function fileReplies(e: Edit, before: OrgThread | undefined, madeHere: bo
       if (place && !place.replaces) return [place.key, { ...ev, ...(place.for ? { for: place.for } : {}) }];
       const its = answerOf(e, events, ev);
       if (its) return [its, ev];
-      const stands = was && (!said || said.op || said.answeredNone) ? unnamedAnswer(was) : null;
-      if (stands?.which.length) none = true;
-      return stands ? unnamedPlace(e, ev, stands.to, undefined, latest) : [latest, ev];
+      const unsaid = was && (!said || said.op || said.answeredNone) ? was : undefined, stands = unsaid ? unnamedAnswer(unsaid) : null;
+      // Asked again over words of his it says nothing to: it answers none of them, so they stay "No reply yet" and the write says so (2026-12-27).
+      const over = !!unsaid && passedOver(unsaid as unknown as OrgThread).length > 0;
+      if (over || stands?.which.length) none = true;
+      return stands || over ? unnamedPlace(e, ev, over ? [] : stands!.to, undefined, latest) : [latest, ev];
     };
     const words = descriptionOf(t);
     const prev = descriptionOf(base);

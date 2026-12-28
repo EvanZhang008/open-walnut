@@ -7,7 +7,7 @@
  * him something else (another of its threads waiting on him, a decision letter of its own he has
  * not answered) says which: `supersedes` names the asks this one replaces, and their questions end now,
  * marked with the card that asks instead (askElsewhere: nothing else on such a card changes; a letter, or the
- * letter a thread holds, is settled with a line naming that card). Naming none refuses nothing (2026-12-26): both stay, but for a decision he answered on another card with no answer to that yet (refuseOverHisReply). Only a task's
+ * letter a thread holds, is settled with a line naming that card). Naming none refuses nothing (2026-12-26): both stay. Only a task's
  * own asks are read: his own threads and other teams' asks are same-ask.ts's. A write that goes through is told of
  * its other asks and the call that takes one off (`other_asks`, otherAsksNote).
  *
@@ -28,10 +28,9 @@ import { asksDecision } from './undecided.js';
 import { threadWords } from './ask-alike.js';
 import { askStands, validReplies, type RequestThread } from './thread-requests.js';
 import { wasAsked } from './thread-requests-replies.js';
-import { ASK_OVER, askedOnCard, oneDecision } from '../ask-decision.js';
+import { ASK_OVER, askedOnCard } from '../ask-decision.js';
 import type { HeldKind } from './held-marks.js';
 import { endItem, itemKey } from './held-over.js';
-import { answerFirstWords, endedUnanswered, quotedWhole } from './thread-return.js';
 import { namedHeldWhy, namedVerdict, writerTask, type NamedRefusedWhy } from './thread-named-verdict.js';
 
 // The verdict on a named card lives where the merge's refusal reads it too (thread-merge-way.ts), outside this module's cycle.
@@ -83,23 +82,6 @@ function otherItem(t: OrgThread, ref?: string): boolean {
   const a = (t.opener?.ref ?? '').trim();
   const b = (ref ?? '').trim();
   return !!a && !!b && a !== b;
-}
-
-/**
- * Refuse a decision asked again on another card (`card`, as the write leaves it) while his pick or his words on the first
- * have no answer (409 other_open_asks): the new card reads to him as his words ignored, and nobody answers them on the old one.
- * `answers`: the cards the same reply answers him on, whose words are filed after its decisions.
- */
-export async function refuseOverHisReply(nodeTaskId: string, by: ThreadWriter, card: OrgThread, answers: readonly string[] = []): Promise<void> {
-  const taskId = writerTask(by);
-  if (!taskId) return;
-  const { readThreads } = await import('./threads-store.js');
-  const file = await readThreads(nodeTaskId);
-  // The open route takes no `ask`, so a new card's question is often its title or its summary.
-  const asks = [threadWords(card).ask, card.title];
-  const held = file.threads.find((t) => t.id !== card.id && !answers.includes(t.id) && !t.closed && !t.movedTo && !otherItem(t, card.opener?.ref) && (t.opener?.by === by || taskId === file.taskId) && endedUnanswered(t, true)
-    && (asks.some((ask) => oneDecision({ ask: threadWords(t).ask ?? t.title }, { ask })) || oneDecision({ ask: cardSays(t)?.text }, { ask: cardSays(card)?.text })));
-  if (held) throw new ThreadError('other_open_asks', 409, `Not handed to the user: on ${held.id} ("${held.title.slice(0, 80)}") ${answerFirstWords(held)} Answer him there; a decision still needed then goes on that card.`, quotedWhole(held));
 }
 
 /** The ids `supersedes` names that are the writer's own open asks (anything else is ignored). */

@@ -264,7 +264,7 @@ export function partAnswers(
     const his = hisOf(t);
     // A full answer (an answered or done line whose words read on their own) also goes under every message of his there
     // the session read that is still owed one (reply-part.ts owedBefore), with this line's words. So does a decision line with
-    // threads_answer_before_ask: the store took it for the answer these words give (reply-card-decision.ts `withAnswer`), in
+    // threads_answer_before_ask: its words answer him before it asks, in
     // the turn of the note that asked for that answer too, or his question would stand unanswered above the buttons.
     const full = (endsMatter(c.state) || (c.state === 'needs' && answerBeforeAskNow())) && !c.carriedState && fullAnswer({ text });
     const owed = new Set(full ? owedBefore(t, turn, (m) => saw(t, m)).map((m) => m.id) : []);

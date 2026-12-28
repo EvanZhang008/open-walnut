@@ -382,6 +382,13 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
     ]
     const open = async () => waitingOnCard(await thread() as never)
 
+    it.each([['a letter', LETTER], ['a Board choice', BOARD]] as const)('%s he has not answered waits on him whatever state the agent gives its card', async (_kind, mark) => {
+      for (const patch of [{ state: 'working', latest: 'Looking.' }, { state: 'pending', latest: 'Waiting for the soil.' }, { state: 'answered', done: true, reply: 'The soil came today.' }]) {
+        await opens(mark); await node(patch)
+        expect([(await open()).map((w) => w.labels.length), (await waits()).head, (await waits()).requests, asksDecision(await thread() as never)], patch.state).toEqual([[2], 'decide', 1, true])
+      }
+    })
+
     describe.each(DOORS)('%s', (_door, by) => {
       it.each(KINDS)('end nothing by themselves: %s', async (_kind, asked, n) => {
         for (const text of ['no, wait', 'what is the difference?', 'wait, larch', 'Larch? hmm', 'the roses need water', 'Oak', 'oak.']) {
@@ -427,22 +434,22 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
       expect([q.map((r) => [r.text, r.acted?.pick?.label]), await open()]).toEqual([[[explained, 'Oak']], []])
     })
 
-    it('an answer the agent marked waits for no reply, and the next question follows it; the same one again waits for what came of it', async () => {
+    it('an answer the agent marked waits for no reply, and the next question follows it', async () => {
       for (const words of ['Oak', 'the darker one, please']) {
         await put([card(ID, 1, 'Raised bed')]); await ask(); await turn([words]); expect(await said(words), words).toBeNull()
         const t = await thread()
         expect([status5Of(t as never, Date.now()).unanswered, unansweredOf(t as never), endedUnanswered(t as never)], words).toEqual([undefined, [], false])
-        await expect(ask(), 'the same question').rejects.toMatchObject({ code: 'returned_ask', message: expect.stringContaining(`he answered "${words}", and you have not said what came of it`) })
         await ask('Water by hand or by hose?', ID, ['Hand', 'Hose'])
         expect((await waits()).head, words).toBe('decide')
       }
     })
 
-    it('a question of his in the chat that ended nothing: asking again says that it has no answer and that the decision still asks him', async () => {
+    it('a question of his in the chat that ended nothing still has no answer once another decision takes the place of the one there', async () => {
       await ask(); await turn(['How long does larch last?'], { state: 'working', latest: 'Looking.' })
-      const again = expect(ask('Water by hand or by hose?', ID, ['Hand', 'Hose'])).rejects
-      await again.toMatchObject({ code: 'returned_ask', message: expect.stringMatching(/he wrote "How long does larch last\?", which has no answer yet\. The decision there still asks him/) })
-      await expect(ask('Water by hand or by hose?', ID, ['Hand', 'Hose'])).rejects.toMatchObject({ message: expect.not.stringContaining('ended the decision') })
+      const owed = unansweredOf((await thread()) as never)
+      expect(owed).toHaveLength(1)
+      await ask('Water by hand or by hose?', ID, ['Hand', 'Hose'])
+      expect(unansweredOf((await thread()) as never)).toEqual(owed)
       expect((await waits()).decide).toBe(1)
     })
 

@@ -23,7 +23,6 @@ import {
   type OrgThread, type ThreadsFile,
 } from '../../../src/core/org/threads-model.js'
 import { askAnswerText, askFormFrom, cardAnswerReadings, parseCardAnswer } from '../../../src/core/user-status.js'
-import { asksQuestion } from '../../../src/core/org/thread-question.js'
 import { cardAnswerFit, cardAnswerThread } from '../../../src/core/org/card-answer-thread.js'
 
 const TASK = 'bike-card-answer'
@@ -89,9 +88,8 @@ describe('an ask that holds the frame\'s own marks still finds its thread, and h
         expect(fit?.thread.id, text).toBe(id)
         expect(fit?.card).toEqual({ ask: ask.trim(), words: said })
         expect(cardAnswerThread(threads, text)?.id).toBe(id)
-        // It stays a card answer for every reader, and never a question of his.
+        // It stays a card answer for every reader.
         expect(parseCardAnswer(text)).not.toBeNull()
-        expect(asksQuestion(text)).toBe(false)
       })
     }
   }
@@ -159,7 +157,6 @@ describe('a card answer is never a question of his', () => {
   for (const [name, text] of frames) {
     it(name, () => {
       expect(parseCardAnswer(text), text).not.toBeNull()
-      expect(asksQuestion(text), text).toBe(false)
     })
   }
 
@@ -169,8 +166,6 @@ describe('a card answer is never a question of his', () => {
     for (const text of ['Answer the bike shop today?', 'the answer to "which bike" is the red one?', ASK]) {
       expect(parseCardAnswer(text), text).toBeNull()
     }
-    // His own question typed in the chat stays a question.
-    expect(asksQuestion(ASK)).toBe(true)
   })
 
   it('filed with no thread asking it, it is an ordinary thread, so it merges', () => {

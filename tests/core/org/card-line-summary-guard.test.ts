@@ -83,7 +83,6 @@ const RULE: Record<string, string> = {
   'src/core/org/reply-card-decision.ts needsPatch: reply: \'\'': 'built only by applyNeedsCard, after its opWroteThisTurn check',
   'src/core/org/reply-card-decision.ts needsPatch: reply: part': 'threads_reply_is_card: the reply\'s words above a decision line with no summary; built only by applyNeedsCard, after its opWroteThisTurn check',
   'src/core/org/reply-card-decision.ts askedAgainWhole: reply: words': 'a decision he wrote on, asked again by a line that names it: the line\'s words are the decision\'s now, whole, and the older ones stay in the message that asked before',
-  'src/core/org/reply-card-decision.ts askedAgainWhole: reply#1': 'a decision he wrote on, asked again by the first line after his words: what the line says, then that decision\'s own words whole',
   'src/core/org/reply-card-decision.ts standingNews: reply#1': 'a line that asks the decision standing there again: that decision\'s own words whole, with what the line adds after them in the same turn; in a later turn the line\'s words, whole',
   'src/core/sessions/status-thread-line.ts linePatch: reply#1': 'threads_reply_is_card: a done line\'s words are the chat reply itself (line.part), planned only past cardLines\' opWroteThisTurn check',
   'src/core/sessions/status-thread-line.ts linePatch: reply#2': 'threads_reply_is_card: a state line\'s words are the chat reply itself (line.part), planned only past cardLines\' opWroteThisTurn check',
@@ -263,6 +262,6 @@ describe('class guard: no card line sets a summary over the op\'s fuller word un
     expect(lines).toMatch(/const opWrote = opWroteThisTurn\(t, op\);[\s\S]*?if \(opWrote && !part\.part\) \{[\s\S]*?\} else \{[\s\S]*?threads\.push\(/)
     expect(lines.match(/threads\.push\(/g)).toHaveLength(1)
     // Both decision callers pass the turn's bound.
-    expect(card).toMatch(/applyNeedsCard\(task\.id, sessionId, c, bound(?:, saidOut, answers, x\.saw\.queued)?\)/)
+    expect(card).toMatch(/applyNeedsCard\(task\.id, sessionId, c, bound(?:, saidOut)?\)/)
   })
 })

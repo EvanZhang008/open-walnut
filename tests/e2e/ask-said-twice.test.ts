@@ -44,10 +44,10 @@ const update = async (args: Record<string, unknown>) => {
   return JSON.stringify(r)
 }
 const tells = (id: string, state = 'answered') => update({ id, state, reply: UPDATE })
-const asks = (id: string) => update({ id, state: 'needs', ask: ASK, reply: DECISION, options: [{ label: LABELS[0], recommended: true, detail: 'Two evenings, no cost.' }, { label: LABELS[1], detail: 'One day, 90 euros.' }], user_kind: 'user_own', user_kind_why: 'The digger costs him money he has not set aside' })
-const askLine = (id: string, more = '') => `<walnut-card thread="${id}" state="needs" needs="you" ask="${ASK}" options="${LABELS.join('; ')}" kind="user_own" why="The digger costs him money he has not set aside" latest="Clay under the bed"${more}/>`
+const asks = (id: string) => update({ id, state: 'needs', ask: ASK, reply: DECISION, options: [{ label: LABELS[0], recommended: true, detail: 'Two evenings, no cost.' }, { label: LABELS[1], detail: 'One day, all at once.' }], user_kind: 'user_own', user_kind_why: 'It is a choice about the garden' })
+const askLine = (id: string, more = '') => `<walnut-card thread="${id}" state="needs" needs="you" ask="${ASK}" options="${LABELS.join('; ')}" kind="user_own" why="It is a choice about the garden" latest="Clay under the bed"${more}/>`
 /** The line as agents are taught it: it names no question. */
-const taught = (id: string) => `<walnut-card thread="${id}" needs="you" options="${LABELS.join('; ')}" kind="user_own" why="The digger costs him money he has not set aside" latest="Clay: how to break it up"/>`
+const taught = (id: string) => `<walnut-card thread="${id}" needs="you" options="${LABELS.join('; ')}" kind="user_own" why="It is a choice about the garden" latest="Clay: how to break it up"/>`
 const line = (id: string, state: string) => `<walnut-card thread="${id}" state="${state}" latest="Clay under the bed"/>`
 
 async function asked(question: string) {
@@ -94,7 +94,7 @@ describe('a turn that asks by its reply\'s line', () => {
     await asks(id)
     await questionAfter(await turnEnds(rows, `${UPDATE}\n\n${askLine(id)}`))
     await settled()
-    expect((await decides(id)).options?.map((o) => o.detail)).toEqual(['Two evenings, no cost.', 'One day, 90 euros.'])
+    expect((await decides(id)).options?.map((o) => o.detail)).toEqual(['Two evenings, no cost.', 'One day, all at once.'])
     expect((await said(id)).map((x) => [x.text, x.acted])).toEqual([[`${DECISION}\n\n${UPDATE}`, null]])
   }, 90_000)
 
@@ -103,7 +103,7 @@ describe('a turn that asks by its reply\'s line', () => {
     await asks(id)
     await questionAfter(await turnEnds(rows, `How do you want it broken up?\n\n${taught(id)}`))
     await settled()
-    expect((await decides(id)).options?.map((o) => o.detail)).toEqual(['Two evenings, no cost.', 'One day, 90 euros.'])
+    expect((await decides(id)).options?.map((o) => o.detail)).toEqual(['Two evenings, no cost.', 'One day, all at once.'])
     expect((await said(id)).filter((x) => x.ask)).toMatchObject([{ text: `${DECISION}\n\nHow do you want it broken up?`, acted: null }])
   }, 90_000)
 
@@ -117,7 +117,7 @@ describe('a turn that asks by its reply\'s line', () => {
     await questionAfter(await turnEnds(next, `Yes, with ten centimetres to spare.\n\n${taught(id)}`))
     await settled()
     const t = await card(id)
-    expect([t.state, t.ask, t.reply, ...(t.options ?? []).map((o) => o.detail)]).toEqual(['needs', ASK, `Yes, with ten centimetres to spare.\n\n${DECISION}`, 'Two evenings, no cost.', 'One day, 90 euros.'])
+    expect([t.state, t.ask, t.reply, ...(t.options ?? []).map((o) => o.detail)]).toEqual(['needs', ASK, `Yes, with ten centimetres to spare.\n\n${DECISION}`, 'Two evenings, no cost.', 'One day, all at once.'])
     expect(await unread(id)).toEqual([`decides: ${t.reply}`])
   }, 90_000)
 

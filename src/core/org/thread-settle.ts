@@ -30,7 +30,6 @@
  */
 import { awayAfterMs } from './away-after.js';
 import { heldWhy } from './thread-ended.js';
-import { asksQuestion } from './thread-question.js';
 import { exchangesOf, heldOpen, onSummarySince, seenFrom, summaryAt, summaryUnread, waitsForAnswer, threadReactionAt, uncheckedJoin, type ThreadExchange } from './thread-view.js';
 import { actMarked, markSeen, ThreadError, type OrgThread, type ThreadMessage, type ThreadSettled, type ThreadsFile } from './threads-model.js';
 import { doneDayPassed } from './thread-done-kind.js';
@@ -84,30 +83,6 @@ export function beforeHisOpenWord(file: ThreadsFile, now: number): string | unde
 function presentAt(his: readonly ThreadMessage[], at: string, awayMs: number): boolean {
   const t = Date.parse(at);
   return his.some((h) => h.at <= at && t - Date.parse(h.at) < awayMs);
-}
-
-/** Marks a reply may close on after its last words: emphasis, quotes, brackets. */
-const TRAILING_MARKS = /[\s*_`'"\u201d\u2019)\]\uff09\u300d]+$/;
-
-/**
- * The answer ends by asking him something: its last sentence is a question (thread-question.ts
- * asksQuestion), ending in a question mark. A question word inside a statement ("what changed is
- * ...", common in Chinese) is no question to him.
- */
-function endsAsking(text: string): boolean {
-  const tail = text.replace(TRAILING_MARKS, '');
-  if (!/[?\uff1f]$/.test(tail)) return false;
-  const last = tail.split(/(?<=[.!\u3002\uff01\n])/).pop() ?? tail;
-  return asksQuestion(last);
-}
-
-/**
- * The card asks him something: its summary or its newest answer ends on a question (endsAsking). Asked only when his
- * thanks on it is filed (threads-model.ts actOnAnswered): a thanks to a question answers it, so the node gets its turn. Pure.
- */
-export function cardAsksHim(t: Pick<OrgThread, 'reply' | 'messages'>): boolean {
-  const last = [...t.messages].reverse().find((m) => !!m.answer), newest = last && answerTo(last);
-  return endsAsking(cardSays(t)?.text ?? '') || (!!newest && endsAsking(newest.text));
 }
 
 /**

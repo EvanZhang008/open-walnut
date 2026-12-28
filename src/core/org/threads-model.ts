@@ -97,7 +97,7 @@ import { normalizeWordsOver, wordsOverMark } from './thread-words-over.js';
 import { carriedSummaryOf, leftReplyStands, mergeCarryOf, type CarriedSummary, type MergeCarry } from './thread-merge-carry.js';
 import { ackHoldsResult, lineMay, NO_LINE_REPLY } from './thread-known.js';
 import { reactionHomeClear } from './thread-agent-files.js';
-import { asksQuestion, inReplyTurn, isPlainReaction, mergedState, wordsKey, type ReplyTurn } from './thread-question.js';
+import { inReplyTurn, isPlainReaction, mergedState, wordsKey, type ReplyTurn } from './thread-question.js';
 import { mergedAway, mergeKeptOf, normalizeMergedRecord, threadsAfterMerge, validMerged } from './thread-merged-record.js';
 import { carryAnswer, normalizedAnswerOff, takeAnswerOff } from './thread-answer-off.js';
 import { fileAnswer, THREAD_ANSWER_MAX, verifiedSource, withSource, type ThreadAnswer, type ThreadTextSource } from './thread-answer-write.js';
@@ -114,7 +114,8 @@ import { hadOn, lastReactionAt, reactedSince } from './thread-reacted.js';
 export { fileAnswer, letterAnswerMissing, setAnswers, THREAD_ANSWER_MAX, verifiedSource, type ThreadAnswer, type ThreadTextSource } from './thread-answer-write.js';
 // A reply he wrote himself, and one still on its way: one rule each, kept with the answer facts (thread-answer-facts.ts personsReply, deliveryOpen).
 export { deliveryOpen, personsReply } from './thread-answer-facts.js';
-import { cardAsksHim, reopenSettled, settledByWalnut } from './thread-settle.js';
+import { keptDecisions } from './undecided.js';
+import { reopenSettled, settledByWalnut } from './thread-settle.js';
 import { endedInHisWords } from './his-ended-words.js';
 import { closedByHim, closedUpdate, closeGivesWay, reopened, reopenedState } from './thread-closed-by.js';
 import { withoutOpeningTagsIn } from './thread-open-tags.js';
@@ -237,7 +238,7 @@ export function movedAway(t: Pick<OrgThread, 'closed' | 'movedTo'>): boolean {
   return !!t.closed && !!t.movedTo;
 }
 
-export type ThreadErrorCode = 'no_thread' | 'no_message' | 'bad_input' | 'thread_closed' | 'thread_merged' | 'thread_changed' | 'last_message' | 'same_thread' | 'not_reacted' | 'user_kind' | 'watched_by_user' | 'same_ask' | 'same_node' | 'returned_ask' | 'other_open_asks' | 'he_has_it' | 'no_answer' | 'already_read' | 'undo_gone' | 'first_request' | 'nothing_to_read';
+export type ThreadErrorCode = 'no_thread' | 'no_message' | 'bad_input' | 'thread_closed' | 'thread_merged' | 'thread_changed' | 'last_message' | 'same_thread' | 'not_reacted' | 'user_kind' | 'watched_by_user' | 'same_ask' | 'same_node' | 'returned_ask' | 'he_has_it' | 'no_answer' | 'already_read' | 'undo_gone' | 'first_request' | 'nothing_to_read';
 
 export class ThreadError extends Error {
   /** A merge's refusal: its reason (thread-merge-way.ts MERGE_REFUSALS). */
@@ -1287,8 +1288,7 @@ function boxActOn(t: OrgThread, acted: ThreadMessage, seen: Parameters<typeof bo
  * message a thanks or a receipt (plain-reaction.ts readsAsThanks: never a bare consent such as "yes" or
  * "ok", which may say yes to something) with no picture, not a letter's, not opening it again nor typed in
  * a box of it that reads nothing (`otherDoor`; a kept box that reads its entries is his act on that box,
- * QA r33), and nothing on the card asks him anything (thread-settle.ts
- * cardAsksHim). The lead's rule: a thanks is an act, not a request.
+ * QA r33), and no decision waits on the card. The lead's rule: a thanks is an act, not a request.
  * Decided only when the message is filed (fileMessage), kept as its `act` mark. Pure.
  */
 export function actOnAnswered(t: Pick<OrgThread, 'state' | 'closed' | 'messages' | 'reply'>, m: Pick<ThreadMessage, 'text' | 'via' | 'images' | 'delivery'>, otherDoor = false): boolean {
@@ -1296,8 +1296,7 @@ export function actOnAnswered(t: Pick<OrgThread, 'state' | 'closed' | 'messages'
   // Only his own words are his act: an agent's, an automation's or a test run's reply is not (personsReply).
   if (!personsReply(m)) return false;
   if (m.via === 'letter' || m.images?.length || !readsAsThanks(m.text)) return false;
-  // A reply to an answer that asks him something (an offer, a "shall I?") answers it: the node's turn, as before.
-  return !cardAsksHim(t);
+  return !keptDecisions(t).length;
 }
 
 // The one reading of his act's mark (actMarked) lives with the readers the web shares (thread-answer-facts.ts).
@@ -1505,8 +1504,8 @@ export function closeQuoteOf(file: ThreadsFile, t: OrgThread, words: string | un
  * thread was closed, waiting for his Acknowledge). When a node closes thread `id`, or merges into
  * it, quoting words of his (`user_words`) that are in a message filed on ANOTHER open thread of this
  * node, that message moves under `id`: with its whole thread when it is the only message there,
- * else alone. Only a message that asks nothing (thread-question.ts asksQuestion): one that also asks
- * something keeps its thread, where that question is answered. `holds` says the words are where
+ * else alone. Only a message quoted whole: one that says more keeps its thread, where the rest is
+ * answered (2026-12-27: whether it also asked something was read from its words). `holds` says the words are where
  * they must be (default: some message of `id` holds them); the file as it was when they already
  * are, no such message is found, the move is refused, or `holds` still fails after it. Pure.
  */
@@ -1523,7 +1522,7 @@ export function carryHisWords(
   for (const t of file.threads) {
     if (t.id === id || t.closed || t.movedTo) continue;
     for (const m of t.messages) {
-      if (m.via === 'letter' || !quotes(m.text, quote) || asksQuestion(m.text)) continue;
+      if (m.via === 'letter' || wordsKey(m.text) !== quote) continue;
       if (!hit || m.at > hit.message.at) hit = { thread: t, message: m };
     }
   }
@@ -1605,10 +1604,9 @@ export function patchHandsToUser(cur: Pick<OrgThread, 'state' | 'closed'>, patch
   return waitsOnUser(target) && (cur.state !== target || (patch.reopen === true && !!cur.closed && target === 'needs'));
 }
 
-/** updateThread's options. `answered`: the write comes with the answer to his words, a card line whose reply part is filed under them at the turn's end (reply-card-decision.ts). */
 /** `turnAt`: the end of the turn whose line this is (closeAskOf). */
 /** `hisAt`: with `known`, his message the session was shown and says goes on from the answer (status-thread-line.ts). */
-export interface UpdateOpts { hisAt?: string; turnAt?: string; line?: boolean; author?: boolean; readTo?: string; answered?: boolean; snoozeSaidAt?: string }
+export interface UpdateOpts { hisAt?: string; turnAt?: string; line?: boolean; author?: boolean; readTo?: string; snoozeSaidAt?: string }
 
 /** New choices under new words and no `ask`: the question of the choices before goes with them, or he would answer it by the new buttons. Pure. */
 function withoutOldQuestion(t: OrgThread, patch: ThreadPatch, by: ThreadWriter): ThreadPatch {
@@ -1721,8 +1719,8 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
   }
   // Another decision on a card that asked him before is its own card (thread-return.ts).
   const handing = patchHandsToUser(cur, patch);
-  const back = returnRefusal(cur, patch, by, handing, opts.answered);
-  if (back) throw new ThreadError('returned_ask', 409, back, quotedWhole(cur));
+  const back = returnRefusal(cur, patch, by, handing);
+  if (back) throw new ThreadError('returned_ask', 409, back);
   if (handing && by !== 'human' && !answerBeforeAskNow() && wroteSinceNeeds(cur) && isStr(patch.since_you_wrote) && patch.since_you_wrote.trim()) {
     patch = { ...patch, reply: returnedReply(cur, patch.since_you_wrote, isStr(patch.reply) ? patch.reply : cur.reply ?? '') };
   }

@@ -52,7 +52,7 @@ describe('the Threads rules stay short', () => {
         '<walnut-card thread="th-..." state="done" latest="..."/>', 'Use only a thread id Walnut gave you.', 'proof\'s path or URL',
         'Never tell him what you did to a thread', 'Write each line bare.', 'state="done" words="<his words, exactly>"',
       ]) expect(text, `${name}: ${words}`).toContain(words)
-      expect(text, name).toMatch(/no state: needs="you" options="Larch; Oak" \(1 to 5, your pick first\) kind="<its user_kind>" why="<what makes it that kind>"/)
+      expect(text, name).toMatch(/no state: needs="you" ask="<question>" options="Larch; Oak" \(1 to 5, your pick first\) kind="<its user_kind>" why="<what makes it that kind>"/)
       // 2026-12-24: a thread's own state read back to him as its status ("answered") told him it was over. Said once, with its why.
       expect(text.split('its status only in his page\'s words: they count what he read').length, name).toBe(2)
       // 2026-11-30 replay: a rule worded "show a line only in backticks" made sessions wrap their real lines in them.

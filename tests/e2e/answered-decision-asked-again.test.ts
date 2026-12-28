@@ -235,7 +235,7 @@ describe('row 2b: another card of the same task asks it after he answered', () =
     await pick(shed, first, D.picks[0])
     second = await cardAsks(shed, await plainCard(shed, 'Rope to buy'), D)
   })
-  // Whichever rule of a task's own Threads refuses it (thread-supersede.ts answers `other_open_asks`), the code is its own.
+  // Whichever rule of a task's own Threads refuses it, the code is its own.
   it('it is refused', () => {
     expect(second, 'the walk before this one').toBeDefined()
     expect(second!.status, second!.text.slice(0, 200)).toBe(409)
@@ -350,7 +350,7 @@ describe('words of his that pick nothing', () => {
     expect(asksHim(await cardOf(w, on))).toBe(true)
   })
 
-  // 2026-12-28: his line was still in the queue, the refusal quoted it and said to answer him first, and the answer did not count.
+  // The message is still in the queue: an answer to it must count.
   it.each([
     ['its own card', false],
     ['another card of the task', true],

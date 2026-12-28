@@ -48,6 +48,7 @@
 281a971c5a45 Read its result; reopen with task_send force=true and a reason only for a real continuation of that deliverable (a regression is one).
 28fa947510ee (head) Pure leader, the user's setting for your task (v): it is on for your task (he turned it On), so you lead it and hand the work on. This version (v) is the lines below, up to the next blank line:
 29126337a24b After them add only context you checked, each fact with its source (else whose word it is), and never steer: no instruction, plan, fix, checklist, options or pick of your own, because the task holds more context and decides; the discussion with the user comes at the end.
+2992754dc38c A decision he must make, no state: needs="you" ask="<question>" options="Larch; Oak" (1 to 5, your pick first) kind="<its user_kind>" why="<what makes it that kind>". ask= (else latest) heads your words above; say it once.
 2a335e2e39ff (head) Language for other people, the user's setting (v): what colleagues and anyone outside read. This version (v) is the lines below, up to the next blank line:
 2a36a4fd0f5f Each project's lead and teams know the detail.
 2a45fc69e32f It does not park this task: pass wait:true only once nothing is left for the user to read, never when answering them (a parked task leaves their list); the fire brings it back.
@@ -245,7 +246,6 @@ ba104a777752 (head) Threads, the user's setting for your task (v): he set Thread
 bcbbfec2c707 The switch changes only what Walnut stops, never whose decision a step is: still get the user's own explicit yes before anything that involves other people or speaks in the user's name, spending money, changing credentials, changing permissions, deleting cloud resources or data, or a hard-to-reverse step, and settle a teammate's ask of those kinds (task_send answers_ask) only with user_words quoting them.
 bdd5ce56295e (head) Your user cleared the instructions for your role at 2026-01-02 03:04 UTC; Walnut's default for your role applies (v; your user may rewrite them). They replace every earlier version. This version (v) is the lines below, up to the next blank line:
 be12ffcd5d5c What you create lands beside yours: same project, folder and board tier, same host and directory.
-c00efafcdce4 A decision he must make, no state: needs="you" options="Larch; Oak" (1 to 5, your pick first) kind="<its user_kind>" why="<what makes it that kind>".
 c1bd3b3cf42b This session is how that task runs, so the task id is how everything else addresses your work.
 c21265ff62b7 It replaces the last one.
 c2c34c4d70fc Big tests, the full walk and video come after it is live and never hold it.

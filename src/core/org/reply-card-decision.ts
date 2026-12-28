@@ -12,26 +12,22 @@
  *    one), so no tool call is asked of a session whose one send-back a turn is a card line.
  */
 import { withNumbers } from './request-by-id.js';
-import { pointsElsewhere } from '../ask-decision.js';
 import { cutEnd } from '../text-cut.js';
 import type { CardRead, CardTag } from '../../lib/card-tag.js';
 import { noteLineAsks } from '../sessions/status-thread-asked.js';
-import { answerFirstWords, lastHisMessage, owedSinceAsk, quotedWhole, returnLack, wroteSinceNeeds } from './thread-return.js';
+import { lastHisMessage, returnLack, wroteSinceNeeds } from './thread-return.js';
 import { linesNow, patchHandsToUser, THREAD_ASK_MAX, THREAD_TITLE_MAX, threadIdNow, ThreadError, type OrgThread, type ThreadPatch, type ThreadsFile } from './threads-model.js';
 import { closedByHim, opensForNews } from './thread-closed-by.js';
 import { noteLineWrote, opAskedThisTurn, opWroteThisTurn, saidThisTurn, type TurnBound } from './reply-card-op.js';
 import { descriptionOf } from './thread-reply-view.js';
 import { ownWordsOf, reportSaidOn } from './thread-reply-view.js';
 import { endsMatter, replyPartText } from './reply-part.js';
-import { answerBeforeAskNow } from './answer-before-ask-switch.js';
-import { queuedLines, queuedUnread, type QueuedLines } from './reply-queued.js';
 import { asksHim } from './ask-alike.js';
 import { slotsAmong } from '../../lib/card-merge-line.js';
 import { saidOfLines } from './reply-said.js';
-import { asksHimIn, unmarked } from '../../lib/card-question.js';
-import { askedAlready, asksAnother, asksNothingNew, asksUnheard, asALineReads, givesItsChoices, hisWords, lineWords, namesDecision, onItsThread, sameAskAs, saysSame, sameChoices, theseChoices, type DecisionThread } from './reply-card-asks.js';
+import { namesNoQuestion, unmarked } from '../../lib/card-question.js';
+import { askedAlready, asksAnother, asksNothingNew, asksUnheard, asALineReads, givesItsChoices, lineWords, namesDecision, onItsThread, sameAskAs, sameChoices, saysSame, theseChoices, type DecisionThread } from './reply-card-asks.js';
 import { wordsThenAsk } from './thread-requests-replies.js';
-import { asksAboutDecision } from './thread-decision-words.js';
 import { answeredByHim, validReplies, type ThreadReply } from './thread-requests.js';
 import { choicesOf } from './thread-ask-choices.js';
 import { standsIn, withoutAsk } from './thread-text-stands.js';
@@ -225,7 +221,7 @@ export const needsKey = (c: CardTag): string => JSON.stringify([c.thread, c.ask,
 /**
  * The line asks the decision its card waits on him for already, so it only draws the card (2026-12-26: the ask a
  * thread_update wrote whole, link and all, was replaced by the question alone). The same choices, and: the very same
- * question; or no question of its own and decision="same"; or words that decision says; or no question of its own in the turn (`op`) that put the decision, whichever
+ * question; or no question of its own and decision="same"; or words that decision says, its question alone too; or no question of its own in the turn (`op`) that put the decision, whichever
  * task or call wrote it, and whatever its words name. In a later turn the same choices alone are no sign: "Yes; No" fits
  * any question, and his Yes to one would stand under both. So is that line a new asking, and one whose words do not fit
  * beside the ones that stand. A question that waits with no choices and gets some from the line is that same question, in any
@@ -237,7 +233,7 @@ export function asksStanding(t: DecisionThread, line: CardTag, op?: TurnBound): 
   const gives = givesItsChoices(t, c);
   if (!gives && !theseChoices((t.options ?? []).map((o) => o.label), c)) return false;
   const said = descriptionOf(t) ?? '', words = lineWords(c);
-  const same = gives || sameAskAs(t, c) || (asksNothingNew(c) && (saysSame(t, c) || (!!words && standsIn(words, said)) || opAskedThisTurn(t, op) || opWroteThisTurn(t, op)));
+  const same = gives || sameAskAs(t, c) || (asksNothingNew(c) && (saysSame(t, c) || (!!words && (!withoutAsk(words, t.ask) || standsIn(words, said))) || opAskedThisTurn(t, op) || opWroteThisTurn(t, op)));
   return same && (!saidThisTurn(t, op) || wordsThenAsk(said, words).length <= THREAD_ANSWER_MAX);
 }
 
@@ -273,45 +269,35 @@ const withDetails = (c: CardTag, stored: readonly Choice[]): NonNullable<ThreadP
 };
 
 /**
- * The decision he wrote on and did not make, asked again by the first line after his words: a new asking, with the
- * line's words, which answer him, over that decision's own, so its link and what each choice leads to stay before him
- * (2026-12-26). His words took it off the thread with its choices: they are read from the message that asked it, while
- * he has not made it. A line that asks nothing itself (its words answer him, its `latest` is the card's newest line) asks
- * that decision: its own question comes back with it, and what each choice leads to on the buttons. One whose words ask
- * may ask another with these choices, so the older words stand below under their own question, what its choices lead to
- * with them, and no button says it. A line that names the decision (namesDecision) gives its words whole: they are the
- * decision's now, and the older ones stay in the message that asked before (2026-12-28: he asked for a shorter letter, and
- * both stood). A line that names none only answers him, so the decision's own words stand under its own. Pure.
+ * The decision he wrote on and did not press, asked again by the first line after his words, when the line names it
+ * (namesDecision): a new asking, with its question and what each choice leads to on the buttons (2026-12-26). His words took
+ * it off the thread with its choices: they are read from the message that asked it. The line's words are the decision's now,
+ * whole, and the older ones stay in the message that asked before, else both
+ * stand; with no words, the card keeps its own. A line that does not name it asks what it says itself: "Yes; No" fits any question. Pure.
  */
 function askedAgainWhole(t: DecisionThread, c: CardTag): Pick<ThreadPatch, 'ask' | 'reply' | 'reply_is' | 'options'> | undefined {
-  const same = sameAskAs(t, c) || (asksNothingNew(c) && !asksHimIn(`${lineWords(c)}\n${c.latest ?? ''}`, hisWords(t)));
-  if (t.state === 'needs' || !(asksNothingNew(c) || same)) return undefined;
+  if (t.state === 'needs' || !namesDecision(t, c)) return undefined;
   const asked = asksOn(t).reduce<ThreadReply | undefined>((a, r) => (a && a.at > r.at ? a : r), undefined);
-  // Any words of his end it there: it is not made while they ask about it (thread-decision-words.ts), and is once he pressed or said what he wants.
-  if (!asked || (asked.acted && !(asked.acted.how === 'reply' && (t.messages ?? []).some((m) => m.at > asked.at && asksAboutDecision(m.text))))) return undefined;
-  const stored = choicesOf(asked), said = descriptionOf(t) ?? '', words = lineWords(c);
-  if (!theseChoices(stored.map((o) => o.label), c) || !summaryIsTheDecisions({ ...t, options: stored as never }) || pointsElsewhere(said, `${c.ask ?? ''}\n${words}`)) return undefined;
-  if (words && namesDecision(t, c)) return { reply: words, reply_is: 'reply', ask: t.ask!, options: withDetails(c, stored) };
-  const leads = stored.filter((o) => o.detail && !standsIn(o.detail, said)).map((o) => `- ${o.label}: ${o.detail}`).join('\n');
-  const older = (same ? [said] : [t.ask?.trim() ?? '', said, leads]).filter((p) => p && !standsIn(p, words)).join('\n\n'), reply = [words, older].filter(Boolean).join('\n\n');
-  return { ...(reply !== said && reply.length <= THREAD_ANSWER_MAX ? { reply, reply_is: 'reply' as const } : {}), ...(same ? { ...(t.ask?.trim() ? { ask: t.ask } : {}), options: withDetails(c, stored) } : {}) };
+  if (!asked || (asked.acted && asked.acted.how !== 'reply')) return undefined;
+  const stored = choicesOf(asked), words = lineWords(c);
+  if (!theseChoices(stored.map((o) => o.label), c) || !summaryIsTheDecisions({ ...t, options: stored as never })) return undefined;
+  return { ...(words ? { reply: words, reply_is: 'reply' as const } : {}), ...(t.ask?.trim() ? { ask: t.ask } : {}), options: withDetails(c, stored) };
 }
 
 /**
  * A line that yields to the op still says what the card asks: a card the op put before him with no
  * question of its own takes the line's, under the same choices. Without it the task's own ask worded
  * as the line is no decision of that card, and is shown beside it. Nothing the op wrote is replaced.
- * A question that names another order, review or link than the card's description is another decision's
- * (pointsElsewhere), and is not written: he would approve one while he reads the other. Answers the
+ * Its ask= is its word for it: nothing is read from the two texts. Answers the
  * question it wrote, so the session is told what the card asks now.
  */
 async function giveLineQuestion(taskId: string, card: CardTag): Promise<string | undefined> {
   const ask = cut(card.ask ?? '', THREAD_ASK_MAX).trim();
-  if (!ask || !card.options?.length) return undefined;
+  if (!ask || namesNoQuestion(card) || !card.options?.length) return undefined;
   const [{ writeThreadsFor }, { askNowOnThread }] = await Promise.all([import('./threads-store.js'), import('./thread-report-ask.js')]);
   const wrote = await writeThreadsFor(taskId, (cur) => {
     const t = cur.threads.find((x) => x.id === card.thread);
-    if (!t || !asksHim(t) || t.ask?.trim() || !sameChoices(t, card) || pointsElsewhere(descriptionOf(t) ?? '', ask)) return { file: cur, out: false };
+    if (!t || !asksHim(t) || t.ask?.trim() || !sameChoices(t, card)) return { file: cur, out: false };
     return { file: { ...cur, threads: cur.threads.map((x) => (x === t ? { ...t, ask } : x)) }, out: true, changed: { kind: 'updated', threadId: t.id } };
   }).catch(() => false);
   // The task's own ask, when its report asks it in these words already, is the card's from now on.
@@ -361,27 +347,6 @@ export async function applyCloseCard(taskId: string, sessionId: string, card: Ca
   await store.patchThread(taskId, card.thread, { close: 'acked', user_words: card.words, ...closeReply(card) }, `task:${taskId}`, source, { turnAt, ...(said ? { said, ...(saidOut ? { saidOut } : {}) } : {}) });
 }
 
-/** The session has read every message of his this reply would answer: none still waits in its queue (reply-queued.ts), as the turn's end saw it (`saw`), else as now. */
-async function readAllSinceAsk(t: OrgThread, sessionId: string, saw?: QueuedLines): Promise<boolean> {
-  const owed = owedSinceAsk(t);
-  if (!owed.length) return true;
-  const queued = saw ?? await queuedLines(sessionId);
-  return !owed.some((m) => queuedUnread(t, queued, m));
-}
-
-/**
- * The cards of `lines` whose words answer him in this reply (an answered or done line with words above it), every
- * message of his there read by the session. A decision of the same reply is written first, so it is told of them.
- */
-export async function answeredHere(threads: readonly OrgThread[], sessionId: string, lines: readonly CardTag[], saw: QueuedLines): Promise<string[]> {
-  const out: string[] = [];
-  for (const c of lines) {
-    const t = endsMatter(c.state) && replyPartText(c.part) ? threads.find((x) => x.id === c.thread) : undefined;
-    if (t && await readAllSinceAsk(t, sessionId, saw)) out.push(t.id);
-  }
-  return out;
-}
-
 /**
  * Write one decision line the way thread_update does; a new decision opens its own thread. Throws
  * the store's own refusal (ThreadError). Answers the
@@ -390,9 +355,8 @@ export async function answeredHere(threads: readonly OrgThread[], sessionId: str
  * of (`question`: giveLineQuestion), with `unheard` when its own ask= is not on the card (asksUnheard: the session is told how to ask another) (2026-12-02: a
  * decision line of the same turn would replace the op's summary, and its choices with their detail
  * lines); the same decision again never reaches here (upAlready). Both callers pass it. `saidOut`: as applyCloseCard's.
- * `answers`: the cards the same reply answers him on (answeredHere). `saw`: his lines that waited when the turn ended.
  */
-export async function applyNeedsCard(taskId: string, sessionId: string, card: CardTag, op?: TurnBound, saidOut?: SaidRefusal[], answers: readonly string[] = [], saw?: QueuedLines): Promise<{ opened?: string; beside?: [thread: string, ask: string, note: string]; yielded?: true; question?: string; unheard?: true }> {
+export async function applyNeedsCard(taskId: string, sessionId: string, card: CardTag, op?: TurnBound, saidOut?: SaidRefusal[]): Promise<{ opened?: string; beside?: [thread: string, ask: string, note: string]; yielded?: true; question?: string; unheard?: true }> {
   const store = await import('./threads-store.js');
   const file = await store.readThreads(taskId);
   const why = notOpenReason(file, card.thread);
@@ -409,22 +373,17 @@ export async function applyNeedsCard(taskId: string, sessionId: string, card: Ca
   const report = (await (await import('../task-manager.js')).getTask(taskId).catch(() => null))?.status_report;
   const by = `task:${taskId}` as const;
   const patch = needsPatch(before, card, op);
-  // threads_answer_before_ask: the reply's words above the line answer his message in the same turn, unless this session has not read it yet.
-  const words = answerBeforeAskNow() ? replyPartText(card.part) : '';
-  const withAnswer = !!words && await readAllSinceAsk(before, sessionId, saw);
-  const lack = returnLack(before, patch, by, patchHandsToUser(before, patch), withAnswer);
-  // Asked before his words on the card had their answer (threads_answer_before_ask).
-  if (lack === 'answer') throw new ThreadError('returned_ask', 409, answerFirstWords(before), quotedWhole(before));
+  const lack = returnLack(before, patch, by, patchHandsToUser(before, patch));
   const [asks, cards] = await Promise.all([import('./thread-report-ask.js'), import('./card-decision.js')]);
   let target = card.thread;
   let opened: string | undefined;
   if (lack === 'new') {
-    opened = await openNewDecision(taskId, before, card, patch, source, saidOut, answers, op);
+    opened = await openNewDecision(taskId, before, card, patch, source, saidOut, op);
     target = opened;
   } else {
     // A line's write, never an op's for the next line (reply-card-op.ts noteLineWrote).
     const said = saidOfLines([card]);
-    noteLineWrote([await store.patchThread(taskId, card.thread, patch, by, source, { author: true, ...(withAnswer ? { withAnswer: true } : {}), answers, ...(said ? { said, ...(saidOut ? { saidOut } : {}) } : {}) })], op, before.replyAt);
+    noteLineWrote([await store.patchThread(taskId, card.thread, patch, by, source, { author: true, ...(said ? { said, ...(saidOut ? { saidOut } : {}) } : {}) })], op, before.replyAt);
   }
   // Written: a mark left by an earlier refusal of this thread's decision goes (status-thread-asked.ts).
   noteLineAsks(taskId, [], [card.thread, ...(opened ? [opened] : [])]);
@@ -446,7 +405,7 @@ export async function applyNeedsCard(taskId: string, sessionId: string, card: Ca
  * (threads-store.ts openNodeThread). A thread still waiting on him with nothing of his since is not
  * answered: `supersedes` steps it aside (thread-supersede.ts). Answers the new thread's id.
  */
-async function openNewDecision(taskId: string, before: OrgThread, card: CardTag, patch: ThreadPatch, source: Parameters<typeof import('./threads-store.js').patchThread>[4], saidOut?: SaidRefusal[], answers: readonly string[] = [], op?: TurnBound): Promise<string> {
+async function openNewDecision(taskId: string, before: OrgThread, card: CardTag, patch: ThreadPatch, source: Parameters<typeof import('./threads-store.js').patchThread>[4], saidOut?: SaidRefusal[], op?: TurnBound): Promise<string> {
   const store = await import('./threads-store.js');
   const by = `task:${taskId}` as const;
   const input = {
@@ -459,7 +418,7 @@ async function openNewDecision(taskId: string, before: OrgThread, card: CardTag,
   };
   // Every refusal of the new thread first: a refused decision leaves his message unanswered here,
   // never an answered card with no decision behind it (review 2026-11-25).
-  await store.openNodeThreadChecks(taskId, input, by, source, { author: true, answers });
+  await store.openNodeThreadChecks(taskId, input, by, source, { author: true });
   if (wroteSinceNeeds(before)) {
     const said = saidOfLines([card]);
     // With no `since` words and no answer under his message the old card would read answered with
@@ -470,7 +429,7 @@ async function openNewDecision(taskId: string, before: OrgThread, card: CardTag,
     } catch (err) { if (!(err instanceof ThreadError && err.code === 'nothing_to_read')) throw err; }
   }
   // The open looks nothing up again (`checked`): a second answer could refuse what the first let through.
-  const opened = await store.openNodeThread(taskId, input, by, source, { author: true, answers });
+  const opened = await store.openNodeThread(taskId, input, by, source, { author: true });
   noteLineWrote([opened], op);
   return opened.id;
 }

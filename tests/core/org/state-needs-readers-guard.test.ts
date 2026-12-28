@@ -39,7 +39,6 @@ const LISTED: Readonly<Record<string, readonly [number, Asks]>> = {
   'src/core/human-inbox/letter-to-thread.ts': [1, 'own'],
   'src/core/human-inbox/sign-in-card.ts': [3, 'own'],
   'src/core/org/ask-alike.ts': [2, 'own'],
-  'src/core/org/ask-beside-reply.ts': [1, 'own'],
   // When the question it asks now was put: a press kept through an outage is judged against it.
   'src/core/org/held-press.ts': [1, 'own'],
   // Whether the card itself asks now: only then does it take the question of the decision it asks.
@@ -103,7 +102,6 @@ const LISTED: Readonly<Record<string, readonly [number, Asks]>> = {
   'src/core/org/thread-one-shape-steps.ts': [1, 'old'],
   'src/core/org/thread-owed.ts': [2, 'judge'],
   'src/core/org/thread-popup-rules.ts': [4, 'move'],
-  'src/core/org/thread-question.ts': [1, 'move'],
   'src/core/org/thread-questions-lost.ts': [4, 'old'],
   'src/core/org/thread-repick.ts': [1, 'own'],
   'src/core/org/thread-reply.ts': [1, 'own'],
@@ -153,11 +151,10 @@ const LISTED: Readonly<Record<string, readonly [number, Asks]>> = {
   'src/core/worker-status.ts': [1, 'task'],
   'src/lib/card-chat-pieces.ts': [1, 'line'],
   'src/lib/card-merge-line.ts': [1, 'line'],
-  'src/lib/card-question.ts': [1, 'line'],
   'src/lib/card-tag.ts': [1, 'line'],
   'src/lib/card-turn-blocks.ts': [1, 'line'],
   'src/lib/card-turn.ts': [1, 'line'],
-  'src/web/routes/org-threads-v1.ts': [4, 'line'],
+  'src/web/routes/org-threads-v1.ts': [3, 'line'],
   'web/src/components/org/ConversationStatus.tsx': [1, 'words'],
   'web/src/components/org/OrgThreads.tsx': [2, 'words'],
   'web/src/components/org/ThreadChoiceAnswer.tsx': [1, 'own'],

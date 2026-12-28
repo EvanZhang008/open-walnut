@@ -10,7 +10,7 @@
  *    status-threads.ts applyThreadLines: planThreadWrites, patchForLine, lineMay and the rest), with
  *    its title and its "he reacted" mark under the same conditions the question's lines have;
  *  - needs: the thread_update op's own write (threads-store.ts patchThread), so every refusal of
- *    that op holds (user_kind, returned_ask, other_open_asks),
+ *    that op holds (user_kind, returned_ask),
  *    and a new decision opens its own thread (reply-card-decision.ts);
  *  - merge: thread_update merge_into (thread-tree-merge.ts, threads-store.ts mergeThread);
  *  - under (threads_layers): thread_update branch_of, the store's own write and refusals
@@ -33,7 +33,7 @@ import { readCardTags, type CardTag } from '../../lib/card-tag.js';
 import { readTurnBlocks } from '../../lib/card-turn-blocks.js'; import { turnJoinsRow, turnPairsRow, turnReplyTexts } from '../../lib/card-turn.js';
 import { unpairedOf } from './turn-unpaired.js';
 import { cutEnd } from '../text-cut.js';
-import type { Task } from '../types.js'; import { answeredHere, applyCloseCard, applyNeedsCard, asksStanding, cardsNow, cardsNowRead, closesNow, droppedWhy, lineSlot, needsKey, notOpenReason, unclosed, upAlready, turnLinesNow } from './reply-card-decision.js';
+import type { Task } from '../types.js'; import { applyCloseCard, applyNeedsCard, asksStanding, cardsNow, cardsNowRead, closesNow, droppedWhy, lineSlot, needsKey, notOpenReason, unclosed, upAlready, turnLinesNow } from './reply-card-decision.js';
 import type { StatusReport } from '../user-status.js';
 import {
   applyThreadLines, wroteSinceAnswer,
@@ -340,7 +340,6 @@ async function writeCards(x: { joinHis?: (file: ThreadsFile, decided?: boolean, 
     // The turn's bound: a line yields to the session's own op of this turn (reply-card-op.ts), after a restart too.
     const { bound } = x;
     const yielded: string[] = [];
-    const answers = needs.length ? await answeredHere(current, sessionId, cards, x.saw.queued) : [];
     const saidByAsk = new Set(needs.filter((c) => current.some((t) => t.id === c.thread && asksStanding(t, c, bound))).map((c) => c.thread)); // that decision again: these words went into it
     for (const c of turnDecisions(mine, needs, current, (t, m) => sawMessage(t, m, x.saw), applied, refuse)) {
       // One stored early (reply-held-decision.ts) is up, but for one the session's own thread_update wrote anew since: the line's words join that.
@@ -352,7 +351,7 @@ async function writeCards(x: { joinHis?: (file: ThreadsFile, decided?: boolean, 
         applied.push(c.thread); continue;
       }
       try {
-        const r = await applyNeedsCard(task.id, sessionId, c, bound, saidOut, answers, x.saw.queued);
+        const r = await applyNeedsCard(task.id, sessionId, c, bound, saidOut);
         if (r.yielded) { refuse(refusal.yielded(c, !bound.since, r.question, r.unheard)); yielded.push(c.thread); continue; }
         applied.push(c.thread); if (r.beside) refuse(refusal.leftUnread(...r.beside));
         // A new decision is its own thread: named, so the status question after this turn lists it.

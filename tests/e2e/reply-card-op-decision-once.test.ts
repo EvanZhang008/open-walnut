@@ -77,7 +77,7 @@ const asking = (ask: string, labels: string, words: string) => (prompt: string):
   return [
     'FOR_USER_STATE: needs-you',
     `FOR_USER_ASK: ${ask}`,
-    'FOR_USER_ASK_OWN: spending: it is his money',
+    'FOR_USER_ASK_OWN: spending: it is a choice about the garden',
     'FOR_USER_ASK_KIND: single',
     `FOR_USER_ASK_OPTIONS: ${labels}`,
     ...(id ? [`FOR_USER_ASK_SAME: ${id}`] : []),
@@ -99,11 +99,11 @@ async function opens(text: string, title: string): Promise<{ rows: QueuedMessage
 /** thread_update puts the card before him, with its summary and choices and no `ask`. */
 const putsUp = (card: string, summary: string, labels: [string, string]) => op('thread_update', {
   id: card, state: 'needs', reply: withAfterPick(summary), options: choiceOptions(...labels),
-  user_kind: 'spending', user_kind_why: 'it is his money',
+  user_kind: 'spending', user_kind_why: 'it is a choice about the garden',
 })
 
 const line = (card: string, ask: string, labels: [string, string]) =>
-  `<walnut-card thread="${card}" state="needs" ask="${ask}" options="${labels[0]} (recommended); ${labels[1]}" kind="spending" why="it is his money"/>`
+  `<walnut-card thread="${card}" state="needs" ask="${ask}" options="${labels[0]} (recommended); ${labels[1]}" kind="spending" why="it is a choice about the garden"/>`
 
 /**
  * What he sees after the status answer: of this turn's cards one waits on him, this one, and the
@@ -195,10 +195,10 @@ describe('a decision a card of the turn puts to him is shown once', () => {
     const { rows, card } = await opens(`Which pots for the herbs${where}?`, `Pots for the herbs${where}`)
     if (where) await say('Do they stand frost?', card)
     if (where === ' by the door') rows.push(...await cliTakes())
-    await op('thread_update', { id: card, state: 'needs', ask: 'Red or blue pots?', reply: why, options: choiceOptions(...labels), user_kind: 'spending', user_kind_why: 'it is his money' })
+    await op('thread_update', { id: card, state: 'needs', ask: 'Red or blue pots?', reply: why, options: choiceOptions(...labels), user_kind: 'spending', user_kind_why: 'it is a choice about the garden' })
     if (where === ' on the wall') rows.push(...await cliTakes())
     flow.statusAnswer = 'FOR_USER_STATE: working\nFOR_USER_NOW: Waiting for his choice on the card.'
-    await questionAfter(await turnEnds(rows, `${closing}\n\n<walnut-card thread="${card}" state="needs" options="${labels[0]} (recommended); ${labels[1]}" kind="spending" why="it is his money" latest="Pots: which colour"/>`))
+    await questionAfter(await turnEnds(rows, `${closing}\n\n<walnut-card thread="${card}" state="needs" options="${labels[0]} (recommended); ${labels[1]}" kind="spending" why="it is a choice about the garden" latest="Pots: which colour"/>`))
     const t = of((await readThreads(taskId)).threads, card)!, said = requestsOf(t).flatMap((r) => r.replies)
     expect(said.filter((r) => r.text.includes(closing)).map((r) => [r.kind, r.text, r.acted?.how]), JSON.stringify(said)).toEqual([['ask', `${why}\n\n${closing}`, undefined]])
     await presses(card, 'Red pots')

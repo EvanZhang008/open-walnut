@@ -26,9 +26,6 @@
  * Pure but for that switch; threads-model.ts updateThread calls it.
  */
 import type { OrgThread, ThreadPatch, ThreadWriter } from './threads-model.js';
-import { withoutCredentials } from '../credential-text.js';
-import { oneDecision } from '../ask-decision.js';
-import { clipTo } from './thread-answer-max.js';
 import { plainLabels } from '../../lib/card-question.js';
 import { isAskThread } from './ask-thread-mark.js';
 import { liveHeld } from './held-marks.js';
@@ -36,10 +33,7 @@ import { notItsChoices } from './held-over.js';
 import { answerBeforeAskNow } from './answer-before-ask-switch.js';
 import { pickedOf, unansweredOf, type Status5Thread } from './thread-status5.js';
 import { reachedAt } from './thread-reply-standing.js';
-import { threadAskText } from './thread-view.js';
 import { optionWithin } from './thread-repick.js';
-import { asksDecision } from './undecided.js';
-import { cardSays } from './thread-said.js';
 
 const ms = (iso: string | undefined): number => { const n = Date.parse(iso ?? ''); return Number.isFinite(n) ? n : 0; };
 
@@ -102,17 +96,12 @@ export function endedReportAsk(t: OrgThread): Partial<OrgThread> {
 
 /**
  * His reply ended the decision `t` asked and has no answer yet (threads_answer_before_ask). Until it
- * has one, that decision asked of him in another place is the same push: on a new card
- * (thread-supersede.ts), or as the task's own question (card-decision.ts needsThreadOf). `picksToo`
+ * has one, that decision asked of him as the task's own question is the same push (card-decision.ts needsThreadOf). `picksToo`
  * as in owedSinceAsk, for a reader that compares the question. Pure but for the switch.
  */
 export function endedUnanswered(t: OrgThread, picksToo = false): boolean {
   return answerBeforeAskNow() && !!t.needsAt && t.state !== 'needs' && !t.closed && !t.movedTo && !t.mergedInto && !t.askOwner && owedSinceAsk(t, picksToo).length > 0;
 }
-
-/** The write asks in the words the thread asked last (his "Not yet" pressed, then that decision again, is a push too). Pure. */
-const asksSameQuestion = (t: OrgThread, patch: ThreadPatch): boolean =>
-  oneDecision({ ask: threadAskText(t) }, { ask: threadAskText({ ask: patch.ask ?? t.ask, reply: typeof patch.reply === 'string' ? patch.reply : cardSays(t)?.text }) });
 
 /** The write brings choices that are not those of the letter or Board choice whose buttons are on the card. Pure. */
 const otherChoicesOverItem = (cur: OrgThread, patch: ThreadPatch): boolean => (['letter', 'choice'] as const).some((kind) => liveHeld(cur, kind) && notItsChoices(patch.options, cur, kind));
@@ -126,16 +115,14 @@ export function sameOptions(next: readonly unknown[], cur: ReadonlyArray<{ id: s
 }
 
 /**
- * What a node's write that puts the card before him lacks, or null: `answer` (his reply ended the decision
- * there and has none yet, nor does this write come with it: threads_answer_before_ask), `decision` (live buttons are on it, its
+ * What a node's write that puts the card before him lacks, or null: `decision` (live buttons are on it, its
  * summary, question or choices change, and the write says not whether it is still that decision, or says it is with other choices), `new` (another
  * decision than this card asked before: a card line's opens its own card, reply-card-decision.ts; an op's goes
  * on this one, but over live buttons: returnRefusal). `handsToUser`: the write moves the card into needs. Pure.
  */
-export function returnLack(cur: OrgThread, patch: ThreadPatch, by: ThreadWriter, handsToUser: boolean, answered = false): 'answer' | 'new' | 'decision' | null {
+export function returnLack(cur: OrgThread, patch: ThreadPatch, by: ThreadWriter, handsToUser: boolean): 'new' | 'decision' | null {
   if (by === 'human') return null;
   const first = answerBeforeAskNow() && handsToUser;
-  if (first && !answered && askedBefore(cur) && owedSinceAsk(cur, asksSameQuestion(cur, patch)).length > 0) return 'answer';
   // A press there answers the item, so "the same decision" with other choices says two things (2026-12-27).
   if (patch.decision === 'same') return otherChoicesOverItem(cur, patch) ? 'decision' : null;
   // Only a write that keeps it in needs: answering him (answered), stepping aside (pending) never asks.
@@ -149,36 +136,12 @@ export function returnLack(cur: OrgThread, patch: ThreadPatch, by: ThreadWriter,
   return (handsToUser ? wroteSinceNeeds(cur) : changed && askedBefore(cur)) ? 'new' : null;
 }
 
-/** The most characters of his line a refusal quotes: nearly every line whole, for the session may not have it yet (lines-told.ts). */
-const QUOTED_MAX = 2_000;
-/** The line of his on `cur` the agent answers first, as a refusal quotes it. */
-function quotedLine(cur: OrgThread): { his: OrgThread['messages'][number] | undefined; owed: boolean; words: string; whole: boolean } {
-  const owed = owedSinceAsk(cur), his = (owed.length ? owed : owedSinceAsk(cur, true)).at(-1);
-  const words = withoutCredentials(his?.text ?? '').replace(/\s+/g, ' '), whole = words.length <= QUOTED_MAX;
-  return { his, owed: owed.length > 0, words: whole ? words : clipTo(words, QUOTED_MAX), whole };
-}
-/** That line, when the refusal holds it whole. */
-export const quotedWhole = (cur: OrgThread): OrgThread['messages'] => { const { his, whole } = quotedLine(cur); return his && whole ? [his] : []; };
-
-/**
- * threads_answer_before_ask: why a decision on `cur` waits for the agent's answer to him, and what the next one is, for the op's refusal and a
- * card line's (reply-card-stop.ts). His words may have ended the one before, or stand beside it while it asks on (asked-answer.ts).
- */
-export function answerFirstWords(cur: OrgThread): string {
-  const { his, owed, words, whole } = quotedLine(cur);
-  const quoted = his ? ` "${words}"` : '', rest = his && !whole ? ` (cut: thread_get {"id": "${cur.id}", "message": "${his.id}"} reads it whole)` : '';
-  const byNumber = his && !his.reqNode && his.req !== undefined ? `Its number is #${his.req}: words over a card line with continues="#${his.req}" answer it. ` : '';
-  const said = `he ${owed ? `wrote${quoted}${rest}, which has no answer yet` : `answered${quoted}${rest}, and you have not said what came of it`}. `, stands = asksThere(cur) || asksDecision(cur);
-  return `${said}${stands ? 'The decision there still asks him. ' : ''}${byNumber}A question put first reads to him as his words being ignored. `
-    + (stands ? 'Answer him; that decision stays on his card, so it is asked again, in the same reply, only when it changed. '
-      : 'Answer him, and when the matter still waits on him after that, end the same reply with the decision asked again, fitted to what he said: else nobody raises it again. ')
-    + 'Only what he said yes to is a yes: the rest stays stopped.';
-}
+/** His words on a card that asked him before, with no answer yet, which a question put now passes over: it answers none of them (thread-requests-replies.ts). A first question after his request is its answer. Pure but for the switch. */
+export const passedOver = (t: OrgThread): OrgThread['messages'] => (answerBeforeAskNow() && askedBefore(t) ? owedSinceAsk(t) : []);
 
 /** Why a node's write that puts the thread before him again is refused, or null (returnLack, in the op's words). */
-export function returnRefusal(cur: OrgThread, patch: ThreadPatch, by: ThreadWriter, handsToUser: boolean, answered = false): string | null {
-  const lack = returnLack(cur, patch, by, handsToUser, answered);
-  if (lack === 'answer') return `Not handed to the user: ${answerFirstWords(cur)} In your chat reply, answer him in words, then the card line of ${cur.id} with needs="you" and its options when a decision is still needed (by thread_update: state "done" with the answer in reply, then the decision).`;
+export function returnRefusal(cur: OrgThread, patch: ThreadPatch, by: ThreadWriter, handsToUser: boolean): string | null {
+  const lack = returnLack(cur, patch, by, handsToUser);
   if (lack === 'decision' && patch.decision === 'same') {
     return `Not written: decision "same" keeps this card's ${liveHeld(cur, 'letter') ? `letter (${cur.letter!.id})` : 'Board choice'} and its choices, and yours are others. Leave the choices out, or say decision "new" for another question (the one before is over then).`;
   }

@@ -1,7 +1,7 @@
 /**
  * Which question a decision line asks (src/lib/card-question.ts), one rule for the two readers that hold its words:
- * the turn's end (readCardTags) and the web's chat card (chatCardPieces). 2026-12-26: a card's newest line, "Pick the
- * paint", was stored and drawn as the question. Invented garden words.
+ * the turn's end (readCardTags) and the web's chat card (chatCardPieces). It is what the line's ask= says; no words above
+ * it are read for one: "**Why oak?** It lasts." asks nothing. Invented garden words.
  */
 import { describe, expect, it } from 'vitest'
 import { readCardTags } from '../../src/lib/card-tag.js'
@@ -11,13 +11,8 @@ const ID = 'th-0a1b2c3d4e'
 const line = (more = '') => `<walnut-card thread="${ID}" needs="you" options="Green; Blue" kind="user_own" why="Only he knows the colour." latest="Pick the paint"${more}/>`
 const CASES: Array<[string, string, string, string]> = [
   ['its own ask=', 'Both dry by Friday. **Which tin is open?**', ' ask="Which paint goes on the door?"', 'Which paint goes on the door?'],
-  ['the bold question its words open with', '**Which paint goes on the door?** Both dry by Friday.', '', 'Which paint goes on the door?'],
-  ['the bold question at the end', 'The door is sanded.\n\n**Which paint goes on the door?**\n\n- Green: dry by Friday\n- Blue: eight euros', '', 'Which paint goes on the door?'],
-  ['the last of two', '**Is the door sanded?** Yes.\n\n**Which paint goes on the door?**', '', 'Which paint goes on the door?'],
-  ['never his own question said again', '**You asked: does the green one smell?**\n\nNo.', '', 'Pick the paint'],
-  ['nor in Chinese', '**\u4f60\u95ee\uff1a\u7eff\u8272\u6709\u5473\u9053\u5417\uff1f**\n\n\u6ca1\u6709\u3002', '', 'Pick the paint'],
-  ['no bold question: what is newest', 'The green one has no smell.', '', 'Pick the paint'],
-  ['bold words that ask nothing', '**The green one** has no smell.', '', 'Pick the paint'],
+  ['none given: its latest, whatever its words ask in bold', '**Which paint goes on the door?** Both dry by Friday.', '', 'Pick the paint'],
+  ['none given: its latest, whatever its words ask in plain', 'The door is sanded. Which paint goes on it?', '', 'Pick the paint'],
 ]
 
 describe('the question of a decision line', () => {

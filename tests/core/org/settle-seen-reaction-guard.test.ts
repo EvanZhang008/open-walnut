@@ -130,9 +130,8 @@ describe('review r31 r1 proofs', () => {
       expect(r.thread.state, word).toBe('working')
       expect(standsAfterAct(r.thread), word).toBe(false)
     }
-    // A thanks to an answer that asks him (thread-settle.ts cardAsksHim) answers it too.
-    expect(his(answeredBy('The change is ready. Want me to deploy it?'), 'thanks').thread.state).toBe('working')
-    // A thanks for an answer that asks nothing is his act.
+    // A thanks for an answer is his act, whatever its words end on: only a decision the card holds asks him (2026-12-27).
+    expect(his(answeredBy('The change is ready. Want me to deploy it?'), 'thanks').thread.state).toBe('answered')
     expect(his(answeredBy('The change is deployed.'), 'thanks').thread.state).toBe('answered')
   })
 

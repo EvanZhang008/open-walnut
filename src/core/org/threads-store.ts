@@ -695,10 +695,6 @@ async function branchOutFiled(taskId: string, threadId: string, messageId: strin
  */
 export interface ThreadDoor {
   author?: boolean; told?: (skipped: AckSkipped) => void; placesOut?: string[]; noteOut?: (note: string) => void;
-  /** A card line at a turn's end whose reply part answers him in the same turn (threads-model.ts UpdateOpts.answered). */
-  withAnswer?: boolean;
-  /** The cards the same reply answers him on (reply-card-decision.ts answeredHere): what he asked there holds this decision no more. */
-  answers?: readonly string[];
   /** The end of the turn a closing line is of: that turn's answers are said with the close (threads-model.ts closeAskOf). */
   turnAt?: UpdateOpts['turnAt'];
   /** The write of his Unsnooze itself: what follows it is its caller's (unsnoozed). */
@@ -791,8 +787,7 @@ export async function openNodeThreadChecks(taskId: string, input: OpenThreadInpu
   // Words it cites as his are in his record (cited-words.ts).
   if (dry) await refuseCitedWords(taskId, input);
   // The task's other asks it names as replaced (thread-supersede.ts).
-  const { ownSuperseded, namedElsewhere, tookNothingOff, refuseOverHisReply } = await import('./thread-supersede.js');
-  if (dry) await refuseOverHisReply(taskId, by, dry, opts.answers);
+  const { ownSuperseded, namedElsewhere, tookNothingOff } = await import('./thread-supersede.js');
   const replaced = needs ? await ownSuperseded(taskId, by, input) : [];
   // An ask it names beyond its own (its lead's card, a card below it): stepped aside there, or refused by name.
   const elsewhere = needs ? await namedElsewhere(taskId, by, input.supersedes, replaced) : [];
@@ -964,9 +959,8 @@ export async function patchThread(taskId: string, id: string, patch: ThreadPatch
     if (cur && hands) {
       // Its own refusals first (a missing kind, a return with no
       // word on his message): a dry run.
-      const dry = updateThread(await readThreads(taskId), id, rest, by, new Date().toISOString(), source, { ...(door.author ? { author: true } : {}), ...(door.withAnswer ? { answered: true } : {}) }).thread;
+      const dry = updateThread(await readThreads(taskId), id, rest, by, new Date().toISOString(), source, { ...(door.author ? { author: true } : {}) }).thread;
       await refuseCitedWords(taskId, rest);
-      await (await import('./thread-supersede.js')).refuseOverHisReply(taskId, by, dry, door.answers);
       replaced = await (await import('./thread-supersede.js')).ownSuperseded(taskId, by, rest, id);
     }
     // The asks it names beyond its own, while this thread waits on him after the write (handed to him
@@ -1008,7 +1002,7 @@ export async function patchThread(taskId: string, id: string, patch: ThreadPatch
       // With no reply, the one that stands on the thread is the one that holds them.
       const holds = summary?.text ?? (rest.reply?.trim() ? rest.reply : before?.reply);
       if (!holds?.trim()) throw new ThreadError('bad_input', 400, 'covers says a reply holds what the unread ones say, and this thread has none: send it with reply.');
-      // Words filed after a decision that waits are held by it all the same: the decision is what he reads last (ask-beside-reply.ts).
+      // Words filed after a decision that waits are held by it all the same: the decision is what he reads last.
       if (before && before.state !== 'needs' && !summary && !rest.reply?.trim() && !(Date.parse(rest.covers!) < Date.parse(before.replyAt ?? ''))) throw new ThreadError('bad_input', 400, `Without reply, covers names a reply from before the newest one (${before.replyAt}).`);
       const no = before ? coverMod.coversRefusal(before, Date.now(), rest.covers!, holds, coversAlone || rest.decision === 'same') : null;
       if (no) throw new ThreadError(no.stale ? 'thread_changed' : 'bad_input', no.stale ? 409 : 400, no.message);
@@ -1026,7 +1020,7 @@ export async function patchThread(taskId: string, id: string, patch: ThreadPatch
     if (door.hisWords && rest.user_words) cur = withHisWordsFrom(cur, id, rest.user_words, door.hisWords);
     if (carryLang) cur = carryHisWords(cur, id, rest.user_words, by, at, carryLang, (t) => !!closeAskOf(t, rest.user_words, door.turnAt));
     const r = held.reading ? ack!.ackKnown(cur, id, at)
-      : Object.keys(acking.patch).length || !before ? updateThread(cur, id, acking.patch, by, at, source, { ...(door.author ? { author: true } : {}), ...(door.withAnswer ? { answered: true } : {}), ...(door.turnAt ? { turnAt: door.turnAt } : {}), ...(door.snoozeSaidAt ? { snoozeSaidAt: door.snoozeSaidAt } : {}), ...(readTo ? { readTo } : {}) }) : { file: cur, thread: before };
+      : Object.keys(acking.patch).length || !before ? updateThread(cur, id, acking.patch, by, at, source, { ...(door.author ? { author: true } : {}), ...(door.turnAt ? { turnAt: door.turnAt } : {}), ...(door.snoozeSaidAt ? { snoozeSaidAt: door.snoozeSaidAt } : {}), ...(readTo ? { readTo } : {}) }) : { file: cur, thread: before };
     let next = r.thread;
     if (ackMod) next = ackMod.nodePlaced(before, next, placing, at, by !== 'human' && rest.state === 'pending');
     if (owner) next = { ...next, askOwner: owner };

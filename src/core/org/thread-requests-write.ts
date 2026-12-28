@@ -43,7 +43,6 @@ import { sameQuestion } from './thread-said-twice.js';
 import { repeatsDecision } from './thread-card-boxes.js';
 import { reworded, isOpenerCopy, type ItemStamps } from './thread-message-fields.js';
 import { readsAsPlainReaction } from './plain-reaction.js';
-import { decidesInWords } from './thread-decision-words.js';
 import { pickedAlone } from './thread-repick.js';
 import { waitingDecisions } from './thread-decision-waits.js';
 import { FIRST_ROUND, answeredByHim, isTold, answerMark, answerReply, actSettlesDecision, decisionSettled, askStands, carriesWords, isPointerThread, normalizeRequestFields, openerReply, postReplies, requestKey, requestOn, requestsOf, roundLetter, standingAsk, validTno, actedOn, type ReplyAct, type RequestFields, type RequestThread, type ThreadReply } from './thread-requests.js';
@@ -315,7 +314,7 @@ function summariesSaid(live: readonly Edit[], curThreads: ReadonlyMap<string, Or
 
 /**
  * A decision's standing across a write that moves its thread out of needs (askStands): his words on
- * another request (a write of his) keep each decision he has not answered (decideInWords) open on its reply
+ * another request (a write of his) keep each decision he has not answered open on its reply
  * (`keptOpen`); the node's own word on where the thread stands (its write to a state other than needs,
  * or one that takes the question off, or a result it filed in this write while the thread waits on
  * nothing: its answer pipeline alone, with no state write after it, round 3, N8) takes each such mark
@@ -327,8 +326,6 @@ function keepDecisions(e: Edit, before: OrgThread | undefined, at: string): void
   if (!before || isPointerThread(before) || e.t.closed) return;
   const his = e.t.by === 'human';
   keepUndecided(e, before, at, his, { words: (since) => (answerBeforeAskNow() ? answerOf(e, before, since) : undefined), settle: settledBy });
-  // With threads_answer_before_ask on his reply ends it whatever it says: no words of his are read for a yes.
-  if (his && !answerBeforeAskNow()) decideInWords(e, before);
   // The task's own question shows on the card by its place, not by the card's state: his words after it answer it all the
   // same (ask-threads.ts repliedSinceAsk), on the message that keeps it.
   const place = his && answerBeforeAskNow() && before.state !== 'needs' ? before.reportAsk : undefined, said = place && answerOf(e, before, place.at, place.id);
@@ -398,26 +395,6 @@ function waited(r: ThreadReply, e: Edit, before: ReadonlyMap<string, OrgThread>,
     const t = id === undefined ? undefined : before.get(id), open = t && { ...t, closed: undefined };
     return !!open && requestsOf(open as unknown as RequestThread).some((v) => { const a = standingAsk(v.replies, open); return !!a && a.name === r.name && a.at === r.at && a.id === r.id; });
   });
-}
-
-/**
- * His own words on the card that decide its one open decision ("go with the barrel") settle it as a
- * click on a choice does; they stay a message of his that waits for the node. Kept open instead, the
- * thread read "Need you to decide" after he had decided (2026-12-23). Read by form
- * (thread-decision-words.ts); with two decisions open his words do not say which, so none is.
- */
-function decideInWords(e: Edit, before: OrgThread): void {
-  const had = new Set(before.messages.map((m) => m.id));
-  const said = e.msgs.filter((m) => !had.has(m.id) && mayAnswer(m) && !m.inBox && !m.re && !m.answer && !m.reactsTo && !!m.text?.trim());
-  if (!said.length) return;
-  const open = e.keys().flatMap((key) => {
-    const r = standingAsk(e.head(key)?.replies() ?? [], before);
-    return r ? [{ key, r }] : [];
-  });
-  if (open.length !== 1) return;
-  const { key, r } = open[0]!;
-  const m = said.find((x) => x.at >= r.at && decidesInWords(x.text, (r.options ?? []).map((label) => ({ label }))));
-  if (m) actOnAskReply(e, key, r.name, m);
 }
 
 /**

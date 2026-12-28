@@ -70,7 +70,7 @@ describe('his words that close a thread go with it', () => {
     const fern = await store.fileThreadMessage(NODE, { text: Q_FERN, via: 'chat', at: at(30) })
     const joined = await store.fileThreadMessage(NODE, { text: CLOSE, via: 'chat', threadId: fern.thread.id, at: at(60) })
     expect(joined.thread.id).toBe(fern.thread.id)
-    const closed = await store.patchThread(NODE, tree, { close: 'acked', user_words: 'tree one is done, close it', latest: TLDR }, BY)
+    const closed = await store.patchThread(NODE, tree, { close: 'acked', user_words: CLOSE, latest: TLDR }, BY)
     expect(closed.messages.map((m) => m.text)).toEqual([Q_TREE, CLOSE])
     const left = await open()
     expect(left.map((t) => t.id)).toEqual([fern.thread.id])
@@ -82,13 +82,13 @@ describe('his words that close a thread go with it', () => {
     const fern = await store.fileThreadMessage(NODE, { text: Q_FERN, via: 'chat', at: at(30) })
     await store.setThreadAnswers(NODE, new Map([[fern.message.id, { text: 'Once a week, less in winter.', at: at(40) }]]))
     await store.fileThreadMessage(NODE, { text: CLOSE, via: 'chat', threadId: fern.thread.id, at: at(60) })
-    await store.patchThread(NODE, tree, { close: 'acked', user_words: 'tree one is done, close it', latest: TLDR }, BY)
+    await store.patchThread(NODE, tree, { close: 'acked', user_words: CLOSE, latest: TLDR }, BY)
     const left = await open()
     expect(left.map((t) => t.id)).toEqual([fern.thread.id])
     expect(left[0].messages.map((m) => m.text)).toEqual([Q_FERN])
   })
 
-  it('a message that also asks something keeps its thread: its question is answered there', async () => {
+  it('a message that says more than the words quoted keeps its thread, where the rest is answered', async () => {
     const tree = await answeredTree()
     const both = `${CLOSE}. and how often do I water the fern?`
     const own = await store.fileThreadMessage(NODE, { text: both, via: 'chat', at: at(60) })

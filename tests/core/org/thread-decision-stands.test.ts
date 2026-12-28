@@ -264,9 +264,8 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
   const PICKS = [
     ['the button on the card (its label)', { text: 'Barrel' }],
     ['the button of a task\'s card, which names the decision', { text: 'Barrel', answers: { ask_id: 'ak-0000000071' } }],
-    ['his own words on the card', { text: 'Go with the barrel, the chain rattles' }],
   ] as const
-  it.each(PICKS.flatMap(([way, sent]) => [true, false].flatMap((id) => (sent.text === 'Barrel' && 'answers' in sent && !id ? [] : [false, true].map((other) => ({ way, sent, id, other }))))))(
+  it.each(PICKS.flatMap(([way, sent]) => [true, false].flatMap((id) => ('answers' in sent && !id ? [] : [false, true].map((other) => ({ way, sent, id, other }))))))(
     'once he picks, the thread is the node\'s work: $way (the decision has an id: $id; after his words on another request: $other)', async ({ sent, id, other }) => {
       const { t } = await twoRequests(undefined, id)
       if (other) {
@@ -275,15 +274,14 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
       }
       await store.fileThreadMessage(NODE, { via: 'follow-up', at: ago(1), threadId: t.id, ...sent })
       const after = await read(t.id)
-      expect(askOn(after).acted?.how).toBe(sent.text === 'Barrel' ? 'choice' : 'reply')
+      expect(askOn(after).acted?.how).toBe('choice')
       expect(stands5(after)).not.toBe('decide')
-      // Whatever he wrote with it still waits for the node.
-      expect(boxWords(status5Of(after, Date.now()))[after.messages[after.messages.length - 1]!.id]).toBe(sent.text === 'Barrel' ? 'acknowledged' : 'unanswered')
+      expect(boxWords(status5Of(after, Date.now()))[after.messages[after.messages.length - 1]!.id]).toBe('acknowledged')
     })
 
-  it('words that decide nothing settle none', async () => {
+  it.each(['I have not decided on the barrel yet', 'Go with the barrel, the chain rattles'])('with threads_answer_before_ask off words of his own settle none until the agent says so: %s', async (text) => {
     const { t } = await twoRequests()
-    await store.fileThreadMessage(NODE, { text: 'I have not decided on the barrel yet', via: 'follow-up', at: ago(3), threadId: t.id })
+    await store.fileThreadMessage(NODE, { text, via: 'follow-up', at: ago(3), threadId: t.id })
     expect(askOn(await read(t.id)).acted).toBeUndefined()
     expect(stands5(await read(t.id))).toBe('decide')
   })

@@ -252,7 +252,7 @@ describe('where the card is listed after his choice, with a box it left unread',
   })
 })
 
-describe.each([['any reply of his ends a decision', true], ['only a choice, clicked or in words, ends it', false]] as const)('his answer reads the decision itself on a numbered thread with its Request, and nothing beside it (%s)', (_how, endsAny) => {
+describe.each([['any reply of his ends a decision', true], ['only a choice he clicks ends it', false]] as const)('his answer reads the decision itself on a numbered thread with its Request, and nothing beside it (%s)', (_how, endsAny) => {
   const Q = 'One big pot or three small ones for the basil?'
   const WHY = 'The big one holds nine litres and costs forty. I recommend the big pot.'
   const NEWS = 'The basil seeds came in on Tuesday, two bags of the large leaf kind.'
@@ -282,7 +282,7 @@ describe.each([['any reply of his ends a decision', true], ['only a choice, clic
 
   // An option is a choice, and reads the decision alone; words of his own reply to the whole Request it is in (request-replied.ts).
   const PICK = 'One big pot'
-  const WORDS = [['an option', PICK], ['his own words that decide it', 'Go with the big pot, it dries slowly']] as const
+  const WORDS = [['an option', PICK], ...(endsAny ? [['his own words that decide it', 'Go with the big pot, it dries slowly'] as const] : [])] as const
   const SAYS_IT: Array<[string, object]> = [
     ['the question', pots(Q, Q)],
     ['the question, with no other words', pots(Q)],

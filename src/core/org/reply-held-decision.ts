@@ -19,18 +19,16 @@ import { turnBound } from './reply-card-op.js';
 import type { CardStop } from './reply-card-stop.js';
 import { refusal, type LineRefusal } from './reply-card-told.js';
 import { replyPartText } from './reply-part.js';
-import { asksAboutDecision } from './thread-decision-words.js';
 import type { OrgThread, ThreadMessage } from './threads-model.js';
 import { writtenByTurn } from './turn-wrote.js';
 
 /**
- * Whether he settled what `t` asked since `at`, in words `unread` says the reply never saw. A question of his about
- * it settles nothing: the store refuses the line until it has its answer (thread-return.ts), and the session is told. Pure.
+ * Whether he settled what `t` asked since `at`, in words `unread` says the reply never saw. Any words he typed on the card did,
+ * a question back too (thread-return.ts): they wait for their answer, "No reply yet", and nothing is asked over them. Pure.
  */
 function settledSince(t: OrgThread, at: string | undefined, unread: (m: ThreadMessage) => boolean = () => true): boolean {
   if (!at || t.state === 'needs') return false;
-  const his = t.messages.filter((m) => m.at > at && unread(m));
-  return his.length > 0 && !his.some((m) => asksAboutDecision(m.text));
+  return t.messages.some((m) => m.at > at && unread(m));
 }
 
 /**

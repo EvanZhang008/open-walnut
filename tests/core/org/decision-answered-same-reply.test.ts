@@ -1,8 +1,7 @@
 /**
- * One reply answers him on one card and asks the same decision on another (2026-12-26): the decision was refused, because
- * his words on the first card had no answer yet, though the same reply gives it: a reply's decisions are written before
- * its answers (src/core/org/reply-card-decision.ts answeredHere, thread-supersede.ts refuseOverHisReply). With no answer
- * in the reply, or only word that the work goes on, it stays refused. The whole turn's end is run, on both stores.
+ * One reply answers him on one card and asks the same decision on another (2026-12-26). The decision goes up whatever the
+ * first card owes him (2026-12-27: it was refused where the two questions read alike), and his words there stay "No reply
+ * yet" until a reply answers them. The whole turn's end is run, on both stores.
  * Made-up garden data.
  */
 import fsp from 'node:fs/promises'
@@ -73,10 +72,10 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     expect([await owed(), JSON.stringify(await card(first)).includes(PIPE)]).toEqual([0, true])
   })
 
-  it('with no answer in the reply, or only word that the work goes on, the decision stays refused', async () => {
-    expect(await turn(decision())).toContain('has no answer yet')
-    expect([(await card(second)).options, await owed()]).toEqual([undefined, 1])
-    expect(await turn(onFirst('Looking into what the pipe means.', 'state="wip" needs="nothing"'), decision())).toContain('has no answer yet')
-    expect([(await card(second)).options, await owed()]).toEqual([undefined, 1])
+  it('with no answer in the reply, or only word that the work goes on, the decision goes up and his words still wait', async () => {
+    expect(await turn(decision())).toBe('[]')
+    expect([(await card(second)).state, await owed()]).toEqual(['needs', 1])
+    expect(await turn(onFirst('Looking into what the pipe means.', 'state="wip" needs="nothing"'))).toBe('[]')
+    expect([(await card(second)).state, await owed()]).toEqual(['needs', 1])
   })
 })

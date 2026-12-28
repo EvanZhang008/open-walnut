@@ -36,7 +36,6 @@ const LISTED: Readonly<Record<string, readonly [number, string]>> = {
   'src/core/org/asked-answer.ts': [2, 'every decision that waits on one card, named to the agent by its id'],
   'src/core/org/card-decision.ts': [2, 'each question a card asks, and those his reply ended'],
   'src/core/org/thread-popup-rules.ts': [1, 'the question before a write, against the one after'],
-  'src/core/org/thread-return.ts': [1, 'the question a card asked last, against a write\'s'],
   'src/core/org/thread-task-ask.ts': [2, 'a card in needs, against what a task it names asks'],
   // A card in needs, or the item it holds.
   'src/core/org/held-over.ts': [1, 'whether a write called new changed what the card asks'],

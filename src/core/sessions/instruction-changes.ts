@@ -102,4 +102,6 @@ export const INSTRUCTION_CHANGES: readonly InstructionChange[] = [
   // CARD_REST (org/thread-rules.ts): a decision and what he has not read of its question are one message (org/ask-beside-reply.ts).
   { on: '2026-12-29', meaning: '6492b49f337a', why: 'he had to read an update, and an hour later the decision that said it all again' },
   { on: '2026-12-29', wording: ['9bdda04fa4b6', '276cd2bf7f6b'] },
+  // thread-rules.ts CARD_REST: a line's question is its ask= alone (lib/card-question.ts).
+  { on: '2026-12-28', meaning: '2992754dc38c', why: 'no question is read out of your words now: without ask= the card shows none' },
 ];

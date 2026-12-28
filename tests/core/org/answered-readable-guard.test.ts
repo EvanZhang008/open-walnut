@@ -295,7 +295,7 @@ const LISTED: Record<string, [number, string]> = {
   'src/core/org/thread-closed-by.ts': [2, 'a reopen\'s state from the state it had (its words kept), and a patch with its state left out'],
   'src/core/org/thread-merged-record.ts': [2, 'a merged thread\'s record, with no messages, never shown as a card'],
   'src/core/org/thread-unmerge.ts': [3, 'settledSince: a thread back from a merge whose question was answered on the kept thread, its answer on it, or whose decision he answered there, its own words still on it; and a merge split back from a record that kept no summary: the state the merged thread had, and working instead when it would read answered with nothing to read (answeredEmpty); a record that kept the thread gives it back whole, words and state as they were'],
-  'src/core/org/thread-question.ts': [2, 'a merge\'s state: only with an answer the merging reply gives his message'],
+  'src/core/org/thread-question.ts': [1, 'a merge\'s state: only with an answer the merging reply gives his message'],
   'src/core/org/thread-snooze-wake.ts': [1, 'patchThread with Walnut\'s fixed words when a snooze ended with no session to wake: updateThread checks it'],
   'src/core/org/thread-reply-rows.ts': [1, 'a reply row\'s view, never stored'],
   'src/core/org/thread-supersede.ts': [1, 'a replaced card, still open with something of his on it (askElsewhere): its question ended, its words and answers as they were'],
