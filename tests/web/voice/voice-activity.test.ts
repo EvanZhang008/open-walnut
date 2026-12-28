@@ -666,7 +666,7 @@ describe('the voice mode hook tells the rules what they cannot hear', () => {
     expect(hook).toMatch(/case 'hold-speaking': \{\n(\s*\/\/[^\n]*\n)*\s*const began = activityRef\.current\.loudSince;\n\s*speakerRef\.current\?\.hold\(began === null \? 0 : performance\.now\(\) - began\);/)
     expect(hook.match(/\.hold\(/g)?.length).toBe(1)
     // The one place a cut is reported for the voice stopping: a held answer is not idle, so it is reported there too.
-    expect(hook).toContain('if (speaker && !speaker.idle) reportCut();')
+    expect(hook).toContain('if (speaker && !speaker.idle) reportCut(effect.goesOn);')
     expect(hook).toContain('const cut = cutReportRef.current;')
   })
 })
