@@ -711,7 +711,7 @@ show inline after the open ones, other completed hits that show the query fold i
   not set it), questions from before the field are numbered by transcript order, skipping every
   stored seq (`utils/question-tag.ts` `questionNumbers`: two questions with one number send one
   banner, and the model's tag then files the answer under the other). Status words: Waiting /
-  Answering… / New / Answered / To check / Archived / No answer / Draft (`ThreadStatusWord`); a
+  Answering… / New / Answered / Archived / No answer / Draft (`ThreadStatusWord`); a
   streaming answer already counts as present, and a reply of the `[Qn]` tag and tool calls is NO
   answer (`deriveThreadStats` ends that turn `silent`, the card writes `No answer` under it). The
   resolved state is called Archived everywhere a person reads it (`Archive`, `Unarchive`, `N

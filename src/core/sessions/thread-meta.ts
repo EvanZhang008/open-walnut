@@ -4,8 +4,8 @@
  * Threads are a VIEW over one linear transcript (threadAnchors); this list adds
  * a status, a title and a takeaway per question, keyed by the question's head
  * user row msgId. Two writers touch the same entry concurrently: the client
- * (Done, Rename, Not yet) and the server's background AI (title, takeaway,
- * "looks answered"). So every write is an UPSERT by headId, never a whole-list
+ * (Archive, Rename) and the server itself (the AI title, the takeaway of an answer
+ * that ended after its question was archived). So every write is an UPSERT by headId, never a whole-list
  * replace (a stale client list would erase a fresh AI title), and every write
  * runs through one in-process promise chain per session that re-reads the
  * record, so the merge always starts from the latest stored list.
@@ -34,6 +34,8 @@ export const MAX_THREAD_SEQ = 100_000;
 export const THREAD_META_ORPHAN_TTL_MS = 10 * 60_000;
 
 const ENUMS = {
+  // `suggested` (and suggestDismissed, takeawayState below) are retired: a model's verdict and its
+  // takeaway call. Stored rows and older clients still carry them; nothing here writes them.
   status: ['open', 'suggested', 'resolved', 'older'],
   titleSource: ['ai', 'user'],
   titleState: ['pending', 'done', 'failed', 'unavailable'],
@@ -125,23 +127,17 @@ export interface ThreadMetaMergeResult {
 }
 
 /**
- * Drop the fields an AI write may not change on this entry. The rules are the
- * whole reason for per-entry upsert: a user rename or a user takeaway is final;
- * an AI verdict is only ever a SUGGESTION (never `resolved`, never on a thread
- * the user said Not yet to, never on one that is no longer open); an AI failure
- * never downgrades a title another writer already finished.
+ * Drop the fields the server's own write may not change on this entry. The rules are
+ * the whole reason for per-entry upsert: a user rename or a user takeaway is final;
+ * the status is the user's alone; an AI failure never downgrades a title another
+ * writer already finished.
  */
 function aiGuard(base: SessionThreadMeta, patch: SessionThreadMetaPatch): SessionThreadMetaPatch {
   const p: Record<string, unknown> = { ...patch };
   if (base.titleSource === 'user') { delete p.title; delete p.titleSource; delete p.titleState; }
   if (p.titleState === 'failed' && base.titleState !== 'pending') delete p.titleState;
-  if (base.takeawaySource === 'user') { delete p.takeaway; delete p.takeawaySource; delete p.takeawayState; }
-  if (p.takeawayState === 'failed' && base.takeawayState !== 'pending') delete p.takeawayState;
-  if (p.status !== undefined) {
-    const may = p.status === 'suggested' && base.status === 'open' && !base.suggestDismissed;
-    if (!may) delete p.status;
-  }
-  delete p.hidden; delete p.suggestDismissed; delete p.question; delete p.seq; delete p.thread;
+  if (base.takeawaySource === 'user') { delete p.takeaway; delete p.takeawaySource; }
+  delete p.status; delete p.takeawayState; delete p.hidden; delete p.suggestDismissed; delete p.question; delete p.seq; delete p.thread;
   return p as SessionThreadMetaPatch;
 }
 
@@ -177,8 +173,8 @@ function sameEntry(a: SessionThreadMeta, b: SessionThreadMeta): boolean {
  * entries and fields stay. New entries default to `status: 'open'`; an AI write
  * never creates an entry (its thread may have been removed meanwhile). With the
  * background AI unavailable for this session, `titleState: 'pending'` is stored
- * as `unavailable` (the UI never shows Naming…) and `takeawayState: 'pending'`
- * is dropped (the fallback is the takeaway).
+ * as `unavailable` (the UI never shows Naming…). `takeawayState: 'pending'` (a page
+ * from before) is dropped: no model writes a takeaway.
  */
 export function mergeThreadMeta(
   current: readonly SessionThreadMeta[] | undefined,
@@ -203,10 +199,8 @@ export function mergeThreadMeta(
       if (v === null) delete next[field];
       else next[field] = v;
     }
-    if (!opts.aiAvailable) {
-      if (next.titleState === 'pending') next.titleState = 'unavailable';
-      if (next.takeawayState === 'pending') delete next.takeawayState;
-    }
+    if (!opts.aiAvailable && next.titleState === 'pending') next.titleState = 'unavailable';
+    if (next.takeawayState === 'pending') delete next.takeawayState;
     const entry = next as unknown as SessionThreadMeta;
     if (at !== undefined && sameEntry(before, entry)) continue;
     entry.updatedAt = nowIso;
@@ -275,9 +269,8 @@ export function threadHeadForMsg(
 
 /**
  * A new user row asked about the same passage as a question's head is a
- * follow-up in that question: it takes a `suggested` question back to `open`
- * (the user is still asking, so the suggestion no longer holds) and an `older`
- * one to `open` (the user picked it up again). `resolved` stays: reopening a
+ * follow-up in that question: it takes an `older` question (and one stored
+ * `suggested` by an older version) to `open`: the user picked it up again. `resolved` stays: reopening a
  * Done question is the user's own action.
  */
 export function followUpReopen(
@@ -417,7 +410,7 @@ export async function writeThreadFieldsAsClient(
 }
 
 /**
- * The background AI write (title, refine verdict, takeaway): re-read inside the
+ * The server's own write (the AI title, a late takeaway): re-read inside the
  * chain, merge with the AI guards, store, and emit the same status-changed event
  * patchSession emits so every client refetches. `null` when the session is gone;
  * the unchanged record when every field was guarded away (a user renamed first).

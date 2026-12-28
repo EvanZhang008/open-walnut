@@ -237,7 +237,7 @@ test.describe('The comment card in Conversation Mode', () => {
     // to the bottom, so the card (and the passage) are still on screen.
     await expect(c).toBeInViewport()
     expect(Math.abs((await history(panel).evaluate((el) => el.scrollTop)) - before)).toBeLessThan(3)
-    await expect(c.locator('.thread-card-status')).toHaveText(/Answered|New|To check/)
+    await expect(c.locator('.thread-card-status')).toHaveText(/Answered|New/)
     await expect(input).toHaveValue('')
     await expect(input).toHaveAttribute('placeholder', /Reply in/)
     // The timeline has the same turn with the same number, folded to its one line

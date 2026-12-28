@@ -1,7 +1,7 @@
 /**
  * The 8px status dot of a question (spec 6.4). Pure CSS shapes, never a glyph:
  *   open = hue solid · answering = hue ring breathing (static under reduced
- *   motion) · resolved = faint success solid · suggested = amber solid ·
+ *   motion) · resolved = faint success solid ·
  *   queued = hue dashed ring · failed = hue ring + small error dot ·
  *   older = neutral hollow · pending / draft = faint hue ring / neutral dashed.
  * `unread` renders the separate 6px accent dot instead.

@@ -16,7 +16,7 @@ import { alsoDoneTitle } from '@/components/sessions/ThreadStackHeader';
 export interface MapArchiveApi {
   /** Archive the question; `withFollowUps` takes its open follow-ups too. */
   archive: (key: string, withFollowUps: boolean) => void;
-  /** Open (or suggested) follow-ups below it, visible ones only. */
+  /** Open follow-ups below it, visible ones only. */
   openBelowCount: (key: string) => number;
 }
 

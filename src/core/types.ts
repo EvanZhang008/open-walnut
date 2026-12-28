@@ -3745,7 +3745,8 @@ export interface SessionThreadAnchor {
 }
 
 /** Persisted question status. `older` = a question created before meta existed
- *  (or lazily titled later): shown, never counted as open. */
+ *  (or lazily titled later): shown, never counted as open. `suggested` (a model's
+ *  "looks answered") is no longer written; a stored one reads as `open`. */
 export type SessionThreadStatus = 'open' | 'suggested' | 'resolved' | 'older';
 
 /**
@@ -3766,11 +3767,13 @@ export interface SessionThreadMeta {
   question?: string;
   /** <= 280 chars. */
   takeaway?: string;
+  /** `fallback` = the answer's own sentence; `ai` = a model's, no longer written. */
   takeawaySource?: 'fallback' | 'user' | 'ai';
+  /** Retired with the model's takeaway; stored rows may hold it. */
   takeawayState?: 'pending' | 'done' | 'failed';
   /** Hides this question AND its subtree from the stack and the tree. */
   hidden?: boolean;
-  /** The user clicked Not yet: never suggest this one as answered again. */
+  /** Retired with `suggested`; stored rows may hold it. */
   suggestDismissed?: boolean;
   /** ISO; the one refine call on the first answer already ran. */
   refinedAt?: string;

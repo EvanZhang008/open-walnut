@@ -67,7 +67,7 @@ const STILL_HAND_MADE: string[] = [
   'kanban-card-project', 'kanban-lane-strip-more',
   'pw-ext-addr',
   'qb-to', 'session-taskbar-more', 'thread-card-quote', 'thread-half-swap',
-  'thread-stack-done', 'thread-stack-done-caret', 'thread-stack-not-yet', 'thread-stack-reopen',
+  'thread-stack-done', 'thread-stack-done-caret', 'thread-stack-reopen',
   'topic-thread-open',
 ]
 

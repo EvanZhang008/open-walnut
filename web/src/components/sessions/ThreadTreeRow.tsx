@@ -11,14 +11,14 @@
 import { memo, type CSSProperties, type MouseEvent, type ReactNode } from 'react';
 import { ThreadStatusDot } from '@/components/sessions/ThreadStatusDot';
 import {
-  ThreadArchiveIcon, ThreadNotYetIcon, ThreadPinIcon, ThreadReopenIcon, ThreadTrashIcon,
+  ThreadArchiveIcon, ThreadPinIcon, ThreadReopenIcon, ThreadTrashIcon,
 } from '@/components/sessions/ThreadIcons';
 import { DisclosureChevron } from '@/components/controls';
 import { ThreadInlineRename } from '@/components/sessions/ThreadInlineRename';
 import { openBelowTitle, segmentsOf, type MatchRange, type TreeRow } from '@/utils/thread-tree-rows';
 import { TITLE_MAX } from '@/utils/thread-meta';
 
-export type TreeRowAction = 'done' | 'reopen' | 'remove' | 'restore' | 'not-yet' | 'undo-removed';
+export type TreeRowAction = 'done' | 'reopen' | 'remove' | 'restore' | 'undo-removed';
 
 export interface ThreadTreeRowProps {
   row: TreeRow;
@@ -84,19 +84,12 @@ function trailing(p: ThreadTreeRowProps): ReactNode {
     </span>
   ) : null;
   const resolved = row.status === 'resolved';
-  // A suggested row's `Archive` / `Not yet` live HERE, as whole icon buttons
-  // (N11): a 300px drawer has no room for two text buttons beside `Looks
-  // answered` on a nested row, and a clipped `Arch…` is not a control.
-  const suggested = row.kind === 'thread' && row.status === 'suggested';
   return (
     <>
       {pill}
       <span className="thread-tree-actions">
         {row.kind === 'thread' && !resolved && (
           <ActionButton label="Archive" onPress={act('done')}><ThreadArchiveIcon size={13} /></ActionButton>
-        )}
-        {suggested && (
-          <ActionButton label="Not yet" onPress={act('not-yet')}><ThreadNotYetIcon size={12} /></ActionButton>
         )}
         {row.kind === 'thread' && resolved && (
           <ActionButton label="Unarchive" onPress={act('reopen')}><ThreadReopenIcon size={13} /></ActionButton>
@@ -115,14 +108,6 @@ function trailing(p: ThreadTreeRowProps): ReactNode {
 
 function secondLine(p: ThreadTreeRowProps): ReactNode {
   const { row } = p;
-  if (row.status === 'suggested' && row.kind === 'thread' && !row.hitSnippet) {
-    // The verdict only; its two actions are the row's hover / cursor buttons.
-    return (
-      <span className="thread-tree-secondary thread-tree-secondary--suggested">
-        <span className="thread-tree-verdict">Looks answered</span>
-      </span>
-    );
-  }
   if (!row.secondary) return <span className="thread-tree-secondary" />;
   // ONE text box around the pieces, so the line clips once at its end and never
   // cuts each piece on its own (N23: `Poin…  lantern  pass reads the can…`).

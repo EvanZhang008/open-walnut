@@ -498,7 +498,7 @@ const MASKERS: Record<string, string> = {
   'src/core/team-reader.ts': 'kept with its source: a team inbox gist beside the message',
   'src/core/org/request-titles.ts': "kept with its source: a Request's title and line on the very message of his they name, which stays as written",
   'src/core/org/thread-unfinished.ts': "kept with its source: one line on what an unfinished thread left, in the same record as the thread's whole copy",
-  'src/core/sessions/thread-takeaway.ts': "kept with its source: a side thread's takeaway beside its answer",
+  'src/core/sessions/takeaway-line.ts': "kept with its source: a side thread's takeaway beside its answer",
   // On a host (the daemon's bundle), where no original is kept: each says why a better rule still reaches what it masks
   // (HOST_MASKERS below checks the daemon's own list).
   'src/providers/daemon-agent-subs.ts': 'host, kept with its source: a team inbox gist beside the message it is cut from',

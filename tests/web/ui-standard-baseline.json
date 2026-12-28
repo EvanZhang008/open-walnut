@@ -674,7 +674,7 @@
     "components/sessions/ThreadReviewSidebar.tsx": 2,
     "components/sessions/ThreadStackCrumbs.tsx": 1,
     "components/sessions/ThreadStackFrame.tsx": 1,
-    "components/sessions/ThreadStackHeader.tsx": 6,
+    "components/sessions/ThreadStackHeader.tsx": 5,
     "components/sessions/ThreadStackMenu.tsx": 1,
     "components/sessions/ThreadTreeRow.tsx": 1,
     "components/sessions/ThreadTurnLabel.tsx": 1,

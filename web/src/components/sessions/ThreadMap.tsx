@@ -35,7 +35,7 @@ import { useSliverRoomStyle } from '@/contexts/SliverRoomContext';
 import { answeredAgo } from '@/components/sessions/ThreadTreeRows';
 import { MapArchiveButton, useMapArchive, type MapArchiveApi } from '@/components/sessions/ThreadMapArchive';
 import { mapOverlayWidth, mapStep, onPathIds, railMarks, type ThreadMapShape } from '@/utils/thread-map';
-import { openChipCount, pluralQuestions, toggleLabel, type ThreadCounts } from '@/utils/thread-meta-counts';
+import { pluralQuestions, toggleLabel, type ThreadCounts } from '@/utils/thread-meta-counts';
 import type { TreeRow } from '@/utils/thread-tree-rows';
 import '@/styles/header-fit.css';
 import '@/styles/thread-map.css';
@@ -424,17 +424,13 @@ function MapList(p: ListProps) {
       : undefined
   );
   const unread = useSameStrings(rows.map(unreadTitle));
-  // The header pill's narrow form (the map is always narrow); the full text,
-  // counts the narrow form drops included, is the tooltip.
-  const count = toggleLabel(p.counts, { narrow: true });
-  const fullCount = toggleLabel(p.counts);
 
   return (
     <div className="thread-map-list" onKeyDown={onKeyDown}>
       <div className="thread-map-head" data-fit-header="">
         <span className="thread-map-title" data-fit-title="">Questions</span>
-        <span className="thread-map-count" data-fit-sub="" title={fullCount !== count ? fullCount : undefined}
-          data-all-done={openChipCount(p.counts) === 0 ? 'true' : undefined}>{count}</span>
+        <span className="thread-map-count" data-fit-sub=""
+          data-all-done={p.counts.open === 0 ? 'true' : undefined}>{toggleLabel(p.counts)}</span>
         <span className="thread-map-head-actions" data-fit-actions="">
           <button type="button" className="btn btn-icon btn-sm thread-map-icon" title="Open the question list" aria-label="Open the question list"
             data-map-stop={STOP_LIST} {...entryOf(STOP_LIST)} tabIndex={tabIndexOf(STOP_LIST)} onFocus={() => setCursor(STOP_LIST)}

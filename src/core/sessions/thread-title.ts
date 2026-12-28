@@ -1,5 +1,6 @@
 /**
- * Name each conversation question (spec 7.4) and judge "looks answered" (7.6).
+ * Name each conversation question (spec 7.4). It only names: whether a question is
+ * answered is read from the record (an answer came, the user archived it).
  *
  * Two triggers, at most two model calls per question:
  *   1. NAME AT SEND: a meta write carrying `titleState: 'pending'` queues a call
@@ -7,8 +8,7 @@
  *      seconds instead of a whole answer plus a naming budget.
  *   2. REFINE ONCE at the question's first `session:result`, and only when the
  *      turn provably answered this question (the turn's user uuid is the head
- *      id; the queue sends one uuid row per turn). It may improve the title and
- *      returns the answered verdict, stored as `suggested`, never `resolved`.
+ *      id; the queue sends one uuid row per turn). It may improve the title.
  * Plus a sweep on every result: a `pending` entry older than 30s (trigger 1 lost
  * to a restart or a race) is queued again, at most two per record.
  *
@@ -35,9 +35,6 @@ import { screenTitle } from '../title-answer.js';
 import { stripInternalLines } from '../../lib/internal-lines.js';
 
 export const THREAD_TITLE_REQUIREMENT = 'Name this follow-up question for a navigation tree. 2 to 6 words, a noun phrase naming what the question is about, not the whole conversation. Same language as the question.';
-/** The refine call returns the title AND the verdict. One line, because the
- *  backend channel keeps only the first line of an answer (cleanTitleAnswer). */
-export const THREAD_REFINE_REQUIREMENT = `${THREAD_TITLE_REQUIREMENT} Then judge from the answer excerpt whether the answer resolves the question. Reply on ONE line in exactly this form: Title: <2 to 6 words> | Answered: yes (or no)`;
 
 const MAX_CONCURRENT = 2;
 export const THREAD_TITLE_SWEEP_AGE_MS = 30_000;
@@ -75,19 +72,6 @@ export function cleanThreadTitle(raw: string | null | undefined, words?: string)
   const cut = text.slice(0, MAX_THREAD_TITLE_CHARS);
   const space = cut.lastIndexOf(' ');
   return (space > 40 ? cut.slice(0, space) : cut).trim();
-}
-
-/**
- * Read `Title: X | Answered: yes` (or the two-line form, or a cleaned
- * `X Answered: yes`). No verdict found = a parse failure: keep the title,
- * answered is `false`.
- */
-export function parseRefineAnswer(raw: string | null | undefined, words?: string): { title: string | null; answered: boolean } {
-  if (!raw) return { title: null, answered: false };
-  const text = raw.replace(/\s+/g, ' ').trim();
-  const m = /\banswered\s*:\s*(yes|no)\b/i.exec(text);
-  const head = (m ? text.slice(0, m.index) : text).replace(/[\s|;,]+$/, '');
-  return { title: cleanThreadTitle(head, words), answered: m?.[1].toLowerCase() === 'yes' };
 }
 
 /** What the model sees as the current label: the client's fallback rule. */
@@ -156,13 +140,10 @@ function patchFor(job: TitleJob, entry: SessionThreadMeta, raw: string | null, w
       ? { headId: job.headId, title, titleSource: 'ai', titleState: 'done' }
       : { headId: job.headId, titleState: 'failed' };
   }
-  const { title, answered } = parseRefineAnswer(raw, words);
+  const title = cleanThreadTitle(raw, words);
   const patch: SessionThreadMetaPatch = { headId: job.headId, refinedAt: new Date().toISOString() };
   if (title) Object.assign(patch, { title, titleSource: 'ai', titleState: 'done' });
   else if (entry.titleState === 'pending') patch.titleState = 'failed';
-  // Only ever a suggestion; the merge's AI guard also refuses it on a question
-  // that is no longer open or that the user said Not yet to.
-  if (answered) patch.status = 'suggested';
   return patch;
 }
 
@@ -180,16 +161,16 @@ async function runJob(job: TitleJob): Promise<void> {
     const question = entry.question ?? '';
     log.session.info('thread title: start', { sessionId, headId, kind, withAnswer: !!job.answer });
     const raw = await callThreadAi({
-      kind, sessionId, headId, question, answer: job.answer,
+      kind, sessionId, headId, question,
       message: buildMessage(passage, question, job.answer),
       placeholder: placeholderTitle(passage, question),
-      requirement: kind === 'refine' ? THREAD_REFINE_REQUIREMENT : THREAD_TITLE_REQUIREMENT,
+      requirement: THREAD_TITLE_REQUIREMENT,
     });
     const patch = patchFor(job, entry, raw, `${passage}\n${question}`);
     await writeThreadMetaAsAi(sessionId, [patch]);
     const fields = {
       sessionId, headId, kind, durationMs: Date.now() - started,
-      titled: typeof patch.title === 'string', suggested: patch.status === 'suggested',
+      titled: typeof patch.title === 'string',
     };
     if (raw === null) log.session.warn('thread title: failure', fields);
     else log.session.info('thread title: success', fields);

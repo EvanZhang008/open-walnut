@@ -18,7 +18,6 @@
   --thread-alpha: 0.8;
   --thread-root-bar: color-mix(in srgb, var(--fg-muted) 35%, transparent);
   --thread-guide: rgba(60, 60, 67, 0.12);
-  --thread-amber: var(--warning);
 }
 :root[data-theme="dark"] {
   --thread-l-1: 75%;
@@ -87,10 +86,6 @@
   /* Archived reads grey, never green (2026-10-08). */
   background: color-mix(in srgb, var(--fg-muted) 55%, transparent);
   border-color: transparent;
-}
-.thread-status-dot[data-status="suggested"] {
-  background: var(--thread-amber);
-  border-color: var(--thread-amber);
 }
 .thread-status-dot[data-status="queued"] {
   background: transparent;

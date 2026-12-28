@@ -41,11 +41,6 @@ export function ThreadReopenIcon(p: ThreadIconProps) {
   return <Svg {...p} name="reopen"><path d="M3.5 6.5A5 5 0 1 1 3 9.5" /><path d="M3.2 2.8v3.9h3.9" /></Svg>;
 }
 
-/** "Not yet": keep the question open (an open ring, like an open question's dot). */
-export function ThreadNotYetIcon(p: ThreadIconProps) {
-  return <Svg {...p} name="not-yet"><circle cx="8" cy="8" r="5" /></Svg>;
-}
-
 export function ThreadTrashIcon(p: ThreadIconProps) {
   return (
     <Svg {...p} name="trash">

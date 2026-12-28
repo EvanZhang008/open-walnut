@@ -118,8 +118,7 @@ export function ThreadStackHeader(p: ThreadStackHeaderProps) {
     setMenu({ kind: 'path' });
   };
 
-  // `iconOnly`: the narrow verdict row, where `Archive` (longer than the old
-  // `Done`) pushed More out of a 480px row; the word stays the name and tooltip.
+  // `iconOnly`: the half row, where the words would push More out; they stay the name and tooltip.
   const doneButton = (label: string, iconOnly = false) => (
     <span className="thread-stack-done-split" data-split={depth >= 2 ? 'true' : undefined}>
       <button ref={doneRef} type="button" className="thread-stack-done" title="Archive and go back"
@@ -145,25 +144,10 @@ export function ThreadStackHeader(p: ThreadStackHeaderProps) {
         <span>Unarchive</span>
       </button>
     );
-  } else if (key && status === 'suggested') {
-    action = (
-      <span className="thread-stack-suggested">
-        {/* The same words for the same state everywhere (N42): drawer, Asked-from, here. */}
-        <span className="thread-stack-suggested-label">Looks answered</span>
-        {/* The verdict keeps its words (N42); narrow, the button is its icon
-            so the row still fits 480px. */}
-        {doneButton('Archive', narrow)}
-        <button type="button" className="thread-stack-not-yet" onClick={() => { void actions.notYet(key); }}>Not yet</button>
-      </span>
-    );
   } else if (key) {
     action = doneButton('Archive');
   }
 
-  // Narrow with the three verdict controls: the back label would be cut to one
-  // letter (N42), so the chevron stands alone; its aria-label and tooltip name
-  // the parent, and a long press or right click still opens the path.
-  const backIconOnly = narrow && !!key && status === 'suggested';
   const subtitle = panelWidth >= SUBTITLE_MIN_WIDTH && question ? withoutCredentials(question).split('\n').find((l) => l.trim()) : undefined;
   const overlays = (
     <>
@@ -204,7 +188,7 @@ export function ThreadStackHeader(p: ThreadStackHeaderProps) {
         onSave={(t) => { setRenaming(false); void actions.rename(key, t); }} onCancel={() => setRenaming(false)} />
     ) : null;
     // An Archive that only shows its icon: the row stays one line in half a sheet.
-    if (key && status !== 'resolved' && status !== 'suggested') action = doneButton('Archive', true);
+    if (key && status !== 'resolved') action = doneButton('Archive', true);
     return (
       <div ref={headerRef} className="thread-stack-header" data-depth={depth} data-half={inHalf.side}>
         <HalfRow half={inHalf} label={node ? undefined : PENDING_ROW_LABEL} title={shown.title} question={question}
@@ -223,7 +207,6 @@ export function ThreadStackHeader(p: ThreadStackHeaderProps) {
           ref={backRef}
           type="button"
           className="thread-stack-back"
-          data-icon-only={backIconOnly ? 'true' : undefined}
           data-narrow={narrow ? 'true' : undefined}
           aria-label={`Back to ${parentTitle}`}
           title={`Back to ${parentTitle} (Esc)`}
@@ -234,7 +217,7 @@ export function ThreadStackHeader(p: ThreadStackHeaderProps) {
           onClick={onBackClick}
         >
           {ICON_CHEVRON_LEFT}
-          {!backIconOnly && <span className="thread-stack-back-text">{backText}</span>}
+          <span className="thread-stack-back-text">{backText}</span>
         </button>
         <div ref={titleRef} className="thread-stack-title-block" title={question}>
           {renaming && key ? (

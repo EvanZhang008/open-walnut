@@ -181,7 +181,7 @@ export function useThreadActions(args: UseThreadActionsArgs): ThreadActions {
   const markOlderDone = useCallback<ThreadActions['markOlderDone']>(async (keys) => {
     if (keys.length === 0 || guard('markOlderDone', keys.join('\u0000'))) return false;
     const { tree, meta, toast } = ref.current;
-    const p = planDone(tree, meta.index, keys, { ...doneInput(), aiTakeaway: false });
+    const p = planDone(tree, meta.index, keys, doneInput());
     if (p.keys.length === 0) return false;
     const write = send(p.patches, 'older done');
     toast.show({
@@ -206,12 +206,6 @@ export function useThreadActions(args: UseThreadActionsArgs): ThreadActions {
     if (guard('reopen', key)) return false;
     const { tree, meta } = ref.current;
     return simple(planReopen(tree, meta.index, key), 'reopen', THREAD_ACTION_TEXT.reopenFailed);
-  }, [guard, simple]);
-
-  const notYet = useCallback<ThreadActions['notYet']>(async (key) => {
-    if (guard('notYet', key)) return false;
-    const { tree, meta } = ref.current;
-    return simple(planReopen(tree, meta.index, key, { notYet: true }), 'not yet', THREAD_ACTION_TEXT.reopenFailed);
   }, [guard, simple]);
 
   const restore = useCallback<ThreadActions['restore']>(async (key) => {
@@ -280,8 +274,8 @@ export function useThreadActions(args: UseThreadActionsArgs): ThreadActions {
   }, []);
 
   return useMemo<ThreadActions>(() => ({
-    done, doneChain, doneWithFollowUps, reopen, notYet, remove, restore, rename, editTakeaway,
+    done, doneChain, doneWithFollowUps, reopen, remove, restore, rename, editTakeaway,
     markOlderDone, openBelowCount, visibleDescendantCount, olderKeys,
-  }), [done, doneChain, doneWithFollowUps, reopen, notYet, remove, restore, rename, editTakeaway,
+  }), [done, doneChain, doneWithFollowUps, reopen, remove, restore, rename, editTakeaway,
     markOlderDone, openBelowCount, visibleDescendantCount, olderKeys]);
 }

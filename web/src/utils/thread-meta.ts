@@ -12,17 +12,22 @@
  * counted as open.
  */
 import { withoutCredentials } from '../../../src/core/credential-text';
+import { clipAtWord, fallbackTakeaway } from '../../../src/core/sessions/takeaway-line';
 import type { SessionThreadMeta, SessionThreadMetaPatch, SessionThreadStatus, SessionThreadAnchor } from '@/types/session';
 import { ROOT_THREAD_KEY, type ThreadNode, type ThreadTree } from '@/utils/thread-tree';
 
 export type ThreadMetaIndex = Map<string, SessionThreadMeta>;
+
+/** Where a question stands: the user's own Archive, or not yet. Whether it is answered is the
+ *  record's word (an answer is there), never a model's: a stored `suggested` reads as `open`. */
+export type ThreadStatus = Exclude<SessionThreadStatus, 'suggested'>;
 
 /** Client-only derived states of an OPEN question (never persisted). */
 export type ThreadLiveState = 'queued' | 'answering' | 'failed';
 
 /** What a row, a dot or a header renders. `pending` = a page pushed from a
  *  selection before its first send; `draft` = a left pending page with text. */
-export type ThreadViewStatus = SessionThreadStatus | ThreadLiveState | 'pending' | 'draft';
+export type ThreadViewStatus = ThreadStatus | ThreadLiveState | 'pending' | 'draft';
 
 export const TITLE_MAX = 120;
 export const TAKEAWAY_MAX = 280;
@@ -42,8 +47,9 @@ export function metaOf(node: Pick<ThreadNode, 'headId'> | undefined, index: Thre
 }
 
 /** Persisted status; `older` when the question has no meta entry. */
-export function statusOf(node: Pick<ThreadNode, 'headId'> | undefined, index: ThreadMetaIndex): SessionThreadStatus {
-  return metaOf(node, index)?.status ?? 'older';
+export function statusOf(node: Pick<ThreadNode, 'headId'> | undefined, index: ThreadMetaIndex): ThreadStatus {
+  const s = metaOf(node, index)?.status ?? 'older';
+  return s === 'suggested' ? 'open' : s;
 }
 
 /** The status to draw: a live state overlays any not-yet-resolved question. */
@@ -56,11 +62,6 @@ export function viewStatusOf(
   const l = live?.get(node.key);
   if (l && s !== 'resolved') return l;
   return s;
-}
-
-/** Open-ish statuses: what the `Open` filter lists and what Done applies to. */
-export function isOpenish(s: SessionThreadStatus): boolean {
-  return s === 'open' || s === 'suggested';
 }
 
 export interface DeriveLiveInput {
@@ -182,8 +183,8 @@ export function descendantsOf(
   return out;
 }
 
-/** Visible descendants of `key` that count as open (open, suggested, or open
- *  with a live state), the number a row pill and `<n> open below` show. */
+/** Visible descendants of `key` that count as open (with a live state or not),
+ *  the number a row pill and `<n> open below` show. */
 export function openBelow(
   tree: ThreadTree,
   key: string,
@@ -193,7 +194,7 @@ export function openBelow(
   void live;
   let n = 0;
   for (const k of descendantsOf(tree, key, { visibleOnly: true, index })) {
-    if (isOpenish(statusOf(tree.byKey.get(k), index))) n += 1;
+    if (statusOf(tree.byKey.get(k), index) === 'open') n += 1;
   }
   return n;
 }
@@ -214,8 +215,8 @@ export function ancestorsOf(tree: ThreadTree, key: string): ThreadNode[] {
 }
 
 export {
-  counts, pinThreadKey, pluralFollowUps, pluralQuestions, openChipCount, toggleLabel, toggleTitle,
-  drawerShortcutText, summaryText, chipCounts, openChipTitle, ZERO_COUNTS, type ThreadCounts,
+  counts, pinThreadKey, pluralFollowUps, pluralQuestions, toggleLabel,
+  summaryText, chipCounts, ZERO_COUNTS, type ThreadCounts,
 } from '@/utils/thread-meta-counts';
 
 // ── Titles ──
@@ -227,16 +228,6 @@ function firstLine(text: string | undefined): string {
   // A code or a password never names a thread (src/core/credential-text.ts).
   const line = withoutCredentials(text ?? '').split('\n').map((l) => l.trim()).find(Boolean) ?? '';
   return line.replace(/^>\s?/, '').replace(/^#{1,6}\s+/, '').replace(/^[-*+]\s+/, '').replace(/[*_`]/g, '').trim();
-}
-
-/** Cut at a word boundary to `max` chars plus `…`; hard cut when the line has
- *  no usable space (CJK text). */
-export function clipAtWord(line: string, max: number): string {
-  if (line.length <= max) return line;
-  const cut = line.slice(0, max);
-  const space = cut.lastIndexOf(' ');
-  const body = space >= Math.floor(max / 3) ? cut.slice(0, space) : cut;
-  return `${body.replace(/[\s,;:.]+$/, '')}…`;
 }
 
 /** Title before (or without) an AI name: the passage's first line, else the
@@ -286,62 +277,6 @@ export function displayTitleOf(
     if (now - since > NAMING_TIMEOUT_MS) naming = false;
   }
   return { title, naming };
-}
-
-// ── Takeaway fallback (spec 7.5) ──
-
-/** Sentences that open with these are skipped (P2 keeps a parity copy server-side). */
-export const TAKEAWAY_PREAMBLE_PATTERNS: readonly RegExp[] = [
-  /^(good|great) question/i,
-  /^short answer/i,
-  /^sure[,.]/i,
-  /^I'll /i,
-  /^Let me /i,
-  /^OK[,.]/i,
-];
-const FALLBACK_TAKEAWAY_MAX = 160;
-const CJK = /[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]/g;
-
-function stripMarkdown(text: string): string {
-  return text
-    .replace(/!\[[^\]]*\]\([^)]*\)/g, '')
-    .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
-    .replace(/^\s{0,3}(#{1,6}|>|[-*+]|\d+[.)])\s+/gm, '')
-    .replace(/[*_`~]/g, '')
-    .replace(/\s+/g, ' ')
-    .trim();
-}
-
-function wordCount(sentence: string): number {
-  const words = sentence.split(/\s+/).filter(Boolean).length;
-  const cjk = (sentence.match(CJK) ?? []).length;
-  return Math.max(words, Math.floor(cjk / 2));
-}
-
-function sentencesOf(paragraph: string): string[] {
-  return (paragraph.match(/[^.!?\u3002\uff01\uff1f]+[.!?\u3002\uff01\uff1f]*/g) ?? [])
-    .map((s) => s.trim())
-    .filter(Boolean);
-}
-
-/** The last prose paragraph of an answer (code fences and tables skipped). */
-function lastParagraph(markdown: string): string {
-  const noFences = markdown.replace(/```[\s\S]*?(```|$)/g, '\n\n');
-  const paras = noFences.split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean)
-    .filter((p) => !p.split('\n').every((l) => /^\s*\|/.test(l)));
-  return paras.length ? stripMarkdown(paras[paras.length - 1]) : '';
-}
-
-/** First sentence of the last paragraph of the last answer, skipping short and
- *  preamble sentences; the paragraph's first sentence as-is when all are skipped. */
-export function fallbackTakeaway(lastAnswerMarkdown: string | undefined): string {
-  const para = lastParagraph(lastAnswerMarkdown ?? '');
-  if (!para) return '';
-  const sentences = sentencesOf(para);
-  if (sentences.length === 0) return '';
-  const pick = sentences.find((s) => wordCount(s) >= 6 && !TAKEAWAY_PREAMBLE_PATTERNS.some((re) => re.test(s)))
-    ?? sentences[0];
-  return pick.length > FALLBACK_TAKEAWAY_MAX ? clipAtWord(pick, FALLBACK_TAKEAWAY_MAX - 1) : pick;
 }
 
 /** Case and full/half width insensitive form for the drawer's search. */
@@ -470,29 +405,26 @@ export interface DonePlanInput {
   lastAnswerOf: (key: string) => string | undefined;
   /** Keys whose answer is still streaming: no takeaway is written for them yet. */
   answering?: ReadonlySet<string>;
-  /** false = fallback takeaway only, no AI call (the batch older-questions Done). */
-  aiTakeaway?: boolean;
 }
 
-/** Resolve each key. Takeaway = the existing one, else the fallback; the AI
- *  refinement is asked for (`takeawayState: 'pending'`) unless a user or AI
- *  takeaway already exists. While the answer streams no takeaway is sent. */
+/** Resolve each key. Takeaway = the user's (or one stored by a model before), else
+ *  the last answer's own sentence. While the answer streams none is sent, and an
+ *  older answer's is taken off: the server fills in the new one when it ends. */
 export function planDone(tree: ThreadTree, index: ThreadMetaIndex, keys: string[], input: DonePlanInput): MetaPlan {
   return plan(tree, index, keys, (node, prev) => {
     const p: SessionThreadMetaPatch = { headId: node.headId, status: 'resolved' };
     const settled = prev?.takeaway && (prev.takeawaySource === 'user' || prev.takeawaySource === 'ai');
     if (settled) return p;
-    if (input.answering?.has(node.key)) return { ...p, takeawayState: 'pending' };
-    const takeaway = prev?.takeaway || fallbackTakeaway(input.lastAnswerOf(node.key));
-    if (takeaway) { p.takeaway = takeaway; p.takeawaySource = prev?.takeawaySource ?? 'fallback'; }
-    if (input.aiTakeaway !== false) p.takeawayState = 'pending';
+    if (input.answering?.has(node.key)) return prev?.takeaway ? { ...p, takeaway: null, takeawaySource: null } : p;
+    const takeaway = fallbackTakeaway(input.lastAnswerOf(node.key)) || prev?.takeaway;
+    if (takeaway) { p.takeaway = takeaway; p.takeawaySource = 'fallback'; }
     return p;
   });
 }
 
 /** `Done, back to start`: this question plus every open ancestor through depth 1. */
 export function planDoneChain(tree: ThreadTree, index: ThreadMetaIndex, key: string, input: DonePlanInput): MetaPlan & { above: number } {
-  const up = ancestorsOf(tree, key).filter((n) => isOpenish(statusOf(n, index))).map((n) => n.key);
+  const up = ancestorsOf(tree, key).filter((n) => statusOf(n, index) === 'open').map((n) => n.key);
   const p = planDone(tree, index, [key, ...up], input);
   return { ...p, above: Math.max(0, p.keys.length - 1) };
 }
@@ -500,16 +432,14 @@ export function planDoneChain(tree: ThreadTree, index: ThreadMetaIndex, key: str
 /** `Archive all`: this question plus its visible open descendants. */
 export function planDoneWithFollowUps(tree: ThreadTree, index: ThreadMetaIndex, key: string, input: DonePlanInput): MetaPlan & { below: number } {
   const down = descendantsOf(tree, key, { visibleOnly: true, index })
-    .filter((k) => isOpenish(statusOf(tree.byKey.get(k), index)));
+    .filter((k) => statusOf(tree.byKey.get(k), index) === 'open');
   const p = planDone(tree, index, [key, ...down], input);
   return { ...p, below: Math.max(0, p.keys.length - 1) };
 }
 
-/** Back to open. `notYet` also records that the suggestion was dismissed. */
-export function planReopen(tree: ThreadTree, index: ThreadMetaIndex, key: string, opts: { notYet?: boolean } = {}): MetaPlan {
-  return plan(tree, index, [key], (node) => (opts.notYet
-    ? { headId: node.headId, status: 'open', suggestDismissed: true }
-    : { headId: node.headId, status: 'open' }));
+/** Back to open. */
+export function planReopen(tree: ThreadTree, index: ThreadMetaIndex, key: string): MetaPlan {
+  return plan(tree, index, [key], (node) => ({ headId: node.headId, status: 'open' }));
 }
 
 /** Hide the head only; the subtree hides by derivation. `descendants` = how many
@@ -533,10 +463,10 @@ export function planRename(tree: ThreadTree, index: ThreadMetaIndex, key: string
     : { headId: node.headId, title: null, titleSource: null }));
 }
 
-/** Edit the takeaway by hand: the AI never overwrites it after this. */
+/** Edit the takeaway by hand: Walnut never overwrites it after this. */
 export function planEditTakeaway(tree: ThreadTree, index: ThreadMetaIndex, key: string, text: string): MetaPlan {
   const t = text.trim().slice(0, TAKEAWAY_MAX);
   return plan(tree, index, [key], (node) => (t
-    ? { headId: node.headId, takeaway: t, takeawaySource: 'user', takeawayState: 'done' }
-    : { headId: node.headId, takeaway: null, takeawaySource: null, takeawayState: null }));
+    ? { headId: node.headId, takeaway: t, takeawaySource: 'user' }
+    : { headId: node.headId, takeaway: null, takeawaySource: null }));
 }

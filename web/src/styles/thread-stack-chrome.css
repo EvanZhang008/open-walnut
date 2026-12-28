@@ -2,7 +2,7 @@
 /*
  * Tree drawer + stack chrome (P4): the left-edge band, the
  * drawer overlay, tree rows, the stack row (back, title, Done, More),
- * the thread menus and the resolved / suggested strip. Imported by
+ * the thread menus and the resolved strip. Imported by
  * thread-stack.css; tokens from globals.css and the --thread-* foundation.
  * Contrast: titles use --fg (resolved: --fg-secondary) over the OPAQUE
  * --bg-elevated body, >= 4.5:1 in light and dark (C37).
@@ -159,10 +159,6 @@
 @media (max-width: 768px), (pointer: coarse) and (max-height: 500px) {
   :is(.app-shell-navigation, .is-phone-layer) :is(.thread-drawer-older, .thread-drawer-hidden) .thread-tree-text-btn { min-height: 44px; }
 }
-.thread-tree-secondary--suggested { color: var(--fg-secondary); overflow: visible; }
-/* The verdict label stays whole (N11); its Mark done / Not yet are the row's
-   hover / cursor icon buttons, never text that could be clipped. */
-.thread-tree-secondary--suggested > .thread-tree-verdict { flex: none; overflow: visible; white-space: nowrap; }
 .thread-tree-row--removed {
   gap: 4px; height: 44px; cursor: default; color: var(--fg-muted); font-size: var(--font-size-sm);
   border: 1px dashed var(--border);
@@ -198,7 +194,6 @@
   height: 26px; padding: 0 7px 0 5px; border: 0; border-radius: var(--radius-full); background: transparent;
   color: var(--accent-text); font: inherit; font-size: var(--font-size-md); cursor: pointer;
 }
-.thread-stack-back[data-icon-only="true"] { flex: none; justify-content: center; width: 26px; padding: 0; }
 /* Narrow: a short iOS style back label (N7), never wider than 28% or 110px. */
 .thread-stack-back[data-narrow="true"] { max-width: min(28%, 110px); padding: 0 5px 0 3px; }
 .thread-stack-back-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -213,17 +208,15 @@
   height: 20px; padding-left: 38px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   color: var(--fg-muted); font-size: var(--font-size-sm); line-height: 18px;
 }
-.thread-stack-done-split, .thread-stack-suggested { display: inline-flex; flex: none; align-items: center; gap: 0; }
-.thread-stack-suggested { gap: 6px; }
-.thread-stack-suggested-label { color: var(--thread-amber); font-size: var(--font-size-sm); white-space: nowrap; }
-.thread-stack-done, .thread-stack-reopen, .thread-stack-not-yet, .thread-stack-done-caret {
+.thread-stack-done-split { display: inline-flex; flex: none; align-items: center; gap: 0; }
+.thread-stack-done, .thread-stack-reopen, .thread-stack-done-caret {
   display: inline-flex; align-items: center; gap: 4px; flex: none; height: 26px; padding: 0 9px;
   border: 1px solid var(--border); border-radius: var(--radius-full); background: transparent; color: var(--fg);
   font: inherit; font-size: var(--font-size-md); white-space: nowrap; cursor: pointer;
 }
 .thread-stack-done-split[data-split="true"] .thread-stack-done { border-radius: var(--radius-full) 0 0 var(--radius-full); }
 .thread-stack-done-caret { width: 20px; padding: 0; justify-content: center; border-left: 0; border-radius: 0 var(--radius-full) var(--radius-full) 0; color: var(--fg-secondary); }
-.thread-stack-done:hover, .thread-stack-reopen:hover, .thread-stack-not-yet:hover, .thread-stack-done-caret:hover,
+.thread-stack-done:hover, .thread-stack-reopen:hover, .thread-stack-done-caret:hover,
 .thread-stack-back:hover { background: var(--bg-hover); }
 /* A question's More key is the family's icon key (`btn btn-icon btn-sm`): only its place here. */
 .thread-stack-more { flex: none; }
@@ -232,9 +225,9 @@
    Negative block margins keep it centred, 16px tall to layout. */
 .session-panel-title-meta > .thread-stack-more { margin-block: -4px; }
 .thread-stack-title-input { height: 24px; font-weight: 600; }
-:is(.thread-stack-back, .thread-stack-done, .thread-stack-reopen, .thread-stack-not-yet,
+:is(.thread-stack-back, .thread-stack-done, .thread-stack-reopen,
   .thread-stack-done-caret):focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-:is(.thread-stack-back, .thread-stack-done, .thread-stack-reopen, .thread-stack-not-yet,
+:is(.thread-stack-back, .thread-stack-done, .thread-stack-reopen,
   .thread-stack-done-caret, .thread-stack-more):focus:not(:focus-visible) { outline: none; }
 
 /* ── Thread menus (More, path, Done options, the path bar's levels): portalled, fixed,
@@ -255,17 +248,15 @@
 .thread-menu-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .thread-path-menu .thread-menu-icon { display: none; }
 
-/* ── Resolved / suggested strip (spec 4 item 5, 5.7, 7.6) ── */
+/* ── Resolved strip (spec 4 item 5, 5.7) ── */
 .thread-strip {
   display: flex; align-items: center; gap: 8px; margin: 10px 0 4px; padding: 8px 12px; border-radius: 10px;
   background: var(--bg-secondary); color: var(--fg); font-size: var(--font-size-md);
 }
-.thread-strip--suggested { background: color-mix(in srgb, var(--thread-amber) 12%, var(--bg-secondary)); }
 .thread-strip-label {
   flex: none; color: var(--fg-secondary); font-size: var(--font-size-sm); font-weight: 600; letter-spacing: 0.03em;
   text-transform: uppercase;
 }
-.thread-strip--suggested .thread-strip-label { text-transform: none; letter-spacing: 0; font-size: var(--font-size-md); }
 .thread-strip--failed { background: color-mix(in srgb, var(--error) 9%, var(--bg-secondary)); }
 .thread-strip--failed .thread-strip-label { color: var(--error); text-transform: none; letter-spacing: 0; font-size: var(--font-size-md); }
 .thread-strip--failed .thread-strip-waiting { flex: 1; min-width: 0; }

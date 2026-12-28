@@ -4757,6 +4757,9 @@ an id outside `[A-Za-z0-9_-]`.
     per-question entries `{ "headId", "status"?, "title"?, "titleSource"?,
     "titleState"?, "question"?, "takeaway"?, "takeawaySource"?,
     "takeawayState"?, "hidden"?, "suggestDismissed"?, "refinedAt"? }`.
+    Since 2026-12-28 no model judges or sums up a question, so the server writes
+    neither `status: "suggested"` nor `takeawayState`; it still takes both, drops
+    `takeawayState: "pending"`, and a stored `suggested` reads as open.
     `thread_meta` is an UPSERT by `headId`, not a replace: listed fields
     overwrite, `null` clears a field, entries and fields you leave out stay as
     they are, and the server stamps `updatedAt` on every entry it changes.

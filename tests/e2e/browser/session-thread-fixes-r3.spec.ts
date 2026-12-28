@@ -249,20 +249,11 @@ test.describe('Slice 1 fixes, round 3', () => {
         const lines = await seg.evaluate((el) => el.getClientRects().length)
         expect(lines, `segment ${await seg.textContent()} on one line`).toBe(1)
       }
-      // N11: every suggested row keeps its verdict whole, and hovering it shows
-      // exactly one Archive and one Not yet, both whole buttons.
-      const suggested = drawer.locator('.thread-tree-row[data-status="suggested"]')
-      expect(await suggested.count()).toBeGreaterThan(0)
-      for (const row of await suggested.all()) {
-        await row.hover()
-        const cut = await row.evaluate((el) => Array.from(el.querySelectorAll<HTMLElement>('.thread-tree-verdict, button'))
-          .filter((b) => b.offsetParent !== null && b.scrollWidth > b.clientWidth + 0.5).map((b) => b.textContent))
-        expect(cut, 'clipped in a suggested row').toEqual([])
-        await expect(row.getByRole('button', { name: 'Archive' })).toHaveCount(1)
-        await expect(row.getByRole('button', { name: 'Not yet' })).toHaveCount(1)
-        await expect(row.getByRole('button', { name: 'Archive' })).toBeVisible()
-        await expect(row.getByRole('button', { name: 'Not yet' })).toBeVisible()
-      }
+      // N11: hovering an open row shows exactly one Archive, a whole button.
+      const row = drawer.locator('.thread-tree-row[data-kind="thread"][data-status="open"]').first()
+      await row.hover()
+      await expect(row.getByRole('button', { name: 'Archive' })).toHaveCount(1)
+      await expect(row.getByRole('button', { name: 'Archive' })).toBeVisible()
       // N26: disclosure triangles as painted (opacity included) keep 3:1.
       const ratio = await drawer.evaluate(withCssColor((toRgba) => (root: Element) => {
         const tri = (root.querySelector('.thread-tree-disclosure[data-disabled="true"]:has(svg)')

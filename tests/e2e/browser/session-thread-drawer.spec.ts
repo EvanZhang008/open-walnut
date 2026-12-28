@@ -269,16 +269,14 @@ test.describe('tree drawer', () => {
     const drawer = await openDrawer(panel)
     const c = DENSE_EXPECTED_COUNTS
     await expect(await chip(drawer, 'All')).toHaveText(`All ${c.all}`)
-    // N43: `Open` counts what the summary calls open; the filter also lists the
-    // ones that to check, and the chip's tooltip says so.
+    // N43: `Open` counts what the summary calls open.
     await expect(await chip(drawer, 'Open')).toHaveText(`Open ${c.open}`)
-    await expect(await chip(drawer, 'Open')).toHaveAttribute('title', `${c.open} open, ${c.suggested} to check`)
     await expect(await chip(drawer, 'Pinned')).toHaveText(`Pinned ${c.pinned}`)
     await (await chip(drawer, 'Open')).click()
     const matched = drawer.locator('.thread-tree-row[data-kind="thread"]:not([data-ancestor-only])')
-    await expect(matched).toHaveCount(c.open + c.suggested)
+    await expect(matched).toHaveCount(c.open)
     for (const s of await matched.evaluateAll((els) => els.map((e) => e.getAttribute('data-status')))) {
-      expect(['open', 'suggested', 'queued', 'answering', 'failed']).toContain(s)
+      expect(['open', 'queued', 'answering', 'failed']).toContain(s)
     }
     await expect(drawer.locator('.thread-tree-row[data-kind="pin"]')).toHaveCount(0)
     await (await chip(drawer, 'Pinned')).click()
@@ -287,7 +285,7 @@ test.describe('tree drawer', () => {
     await drawer.locator('.thread-drawer-search-input').fill('point')
     await expect(await chip(drawer, 'Pinned')).toHaveText(`Pinned ${c.pinned}`)
     await expect(await chip(drawer, 'All')).toHaveText(`All ${c.all}`)
-    await expect(drawer.locator('.thread-drawer-summary')).toHaveText(`${c.open} open · ${c.suggested} to check · ${c.done} archived · ${c.pinned} pinned`)
+    await expect(drawer.locator('.thread-drawer-summary')).toHaveText(`${c.open} open · ${c.done} archived · ${c.pinned} pinned`)
   })
 
   test('first open lands on Open, the choice is remembered, done rows fold per parent (C67)', async ({ page }) => {

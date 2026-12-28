@@ -135,8 +135,6 @@
 }
 .thread-asked-state--failed { color: var(--error); }
 .thread-asked-done { color: var(--fg-muted); font-weight: 500; }
-/* Its keys (Retry; Archive, Not yet) are the family's link keys: two of them stand a gap apart. */
-.thread-asked-state--suggested { gap: 12px; }
 .thread-asked-chevron { flex: none; display: inline-flex; color: var(--fg-muted); }
 
 /* The page's quote head already shows the passage: the head row hides the quote

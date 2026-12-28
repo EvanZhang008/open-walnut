@@ -1,23 +1,22 @@
 /**
- * The one door every thread AI call goes through (title, refine, takeaway), plus
- * a deterministic stand-in model for browser tests.
+ * The one door every thread AI call goes through (a question's name at
+ * send, and once more at its first answer), plus a deterministic stand-in model for
+ * browser tests.
  *
  * Real installs call Walnut's fast model via `titleViaBackendModel`, gated by
  * `backendTitleAvailable()` (test servers never make unprompted model calls).
- * The browser suite still needs to SEE an AI title land, a "looks answered"
- * verdict and an AI takeaway, so a fixture sets WALNUT_THREAD_AI_STUB to a
- * session-id prefix: only those sessions get the stub, every other test session
+ * The browser suite still needs to SEE an AI title land, so a fixture sets
+ * WALNUT_THREAD_AI_STUB to a session-id prefix: only those sessions get the stub, every other test session
  * keeps the gate closed, so the `unavailable` path keeps running too.
  *
  * Every call is counted per `<sessionId>:<headId>`, because the design bounds the
- * cost: at most two calls per question (name at send, refine at first answer),
- * plus one takeaway at Done.
+ * cost: at most two calls per question (name at send, refine at first answer).
  */
 
 import { backendTitleAvailable, titleViaBackendModel } from '../session-title-backend.js';
 import { log } from '../../logging/index.js';
 
-export type ThreadAiKind = 'title' | 'refine' | 'takeaway';
+export type ThreadAiKind = 'title' | 'refine';
 
 export interface ThreadAiRequest {
   kind: ThreadAiKind;
@@ -28,9 +27,8 @@ export interface ThreadAiRequest {
   /** What the UI shows meanwhile; the model sees it as the placeholder. */
   placeholder: string;
   requirement: string;
-  /** Raw parts, for the stub (it answers from these, not from `message`). */
+  /** For the stub: it names from this, not from `message`. */
   question: string;
-  answer?: string;
 }
 
 export type ThreadAiModel = (req: ThreadAiRequest) => Promise<string | null>;
@@ -64,15 +62,9 @@ function titleCase(list: string[]): string {
   return list.map((w) => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase()).join(' ');
 }
 
-/** Deterministic answers the browser specs can assert word for word. */
-export function stubThreadAnswer(req: ThreadAiRequest): string | null {
-  const title = titleCase(words(req.question, 3)) || 'Stub Question';
-  if (req.kind === 'title') return title;
-  if (req.kind === 'refine') {
-    return `Title: ${title}\nAnswered: ${req.question.includes('stub-answered') ? 'yes' : 'no'}`;
-  }
-  const lead = words(req.answer, 8).join(' ');
-  return lead ? `Stub takeaway: ${lead}.` : null;
+/** A deterministic name the browser specs can assert word for word. */
+export function stubThreadAnswer(req: ThreadAiRequest): string {
+  return titleCase(words(req.question, 3)) || 'Stub Question';
 }
 
 async function stubModel(req: ThreadAiRequest): Promise<string | null> {

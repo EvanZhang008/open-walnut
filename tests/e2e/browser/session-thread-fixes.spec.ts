@@ -233,10 +233,6 @@ test.describe('Slice 1 layout fixes', () => {
       const summary = drawer.locator('.thread-drawer-summary')
       await expect(summary).toContainText('pinned')
       expect(await summary.evaluate((el) => el.scrollHeight <= el.clientHeight + 1 && el.scrollWidth <= el.clientWidth + 1), 'summary is not cut').toBe(true)
-      const verdicts = drawer.locator('.thread-tree-verdict')
-      await expect(verdicts.first()).toBeVisible()
-      const cut = await verdicts.evaluateAll((els) => els.filter((el) => el.scrollWidth > el.clientWidth + 0.5).map((el) => el.textContent))
-      expect(cut, 'Looks answered labels cut').toEqual([])
       const ratio = await drawer.evaluate(withCssColor((toRgba) => (root: Element) => {
         const tri = root.querySelector('.thread-tree-disclosure') as HTMLElement | null
         const body = root.querySelector('.thread-drawer-body') as HTMLElement | null

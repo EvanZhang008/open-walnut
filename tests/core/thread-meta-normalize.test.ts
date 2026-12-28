@@ -149,18 +149,12 @@ describe('mergeThreadMeta: two writers on one entry (C16, C47)', () => {
     expect(meta[0].question).toBe('q');
   });
 
-  it('an AI answered verdict is stored as suggested, never resolved', () => {
-    const suggested = mergeThreadMeta([entry()], [{ headId: 'head-a', status: 'suggested' }], T1, ai).meta;
-    expect(suggested[0].status).toBe('suggested');
-    const resolved = mergeThreadMeta([entry()], [{ headId: 'head-a', status: 'resolved' }], T1, ai).meta;
-    expect(resolved[0].status).toBe('open');
-  });
-
-  it('no suggestion after Not yet, and none on a question that is no longer open', () => {
-    const dismissed = mergeThreadMeta([entry({ suggestDismissed: true })], [{ headId: 'head-a', status: 'suggested' }], T1, ai).meta;
-    expect(dismissed[0].status).toBe('open');
-    const done = mergeThreadMeta([entry({ status: 'resolved' })], [{ headId: 'head-a', status: 'suggested' }], T1, ai).meta;
-    expect(done[0].status).toBe('resolved');
+  it('the server never writes a status: whether a question is answered is not a model\'s to say', () => {
+    for (const status of ['suggested', 'resolved'] as const) {
+      const { meta, touched } = mergeThreadMeta([entry()], [{ headId: 'head-a', status }], T1, ai);
+      expect(meta[0].status).toBe('open');
+      expect(touched).toEqual([]);
+    }
   });
 
   it('an AI failure never downgrades a finished title, and an AI write never creates an entry', () => {

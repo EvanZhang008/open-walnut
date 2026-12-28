@@ -26,7 +26,7 @@ import { ICON_CLOSE } from '@/components/common/Icons';
 import { ThreadTreeRows, type ThreadTreeRowsHandle } from '@/components/sessions/ThreadTreeRows';
 import { useDrawerPeekClose } from '@/hooks/useDrawerPeekClose';
 import {
-  chipCounts, counts as countQuestions, hiddenKeysOf, isOpenish, metaOf, openChipTitle, pluralQuestions, statusOf, summaryText,
+  chipCounts, counts as countQuestions, hiddenKeysOf, metaOf, pluralQuestions, statusOf, summaryText,
 } from '@/utils/thread-meta';
 import { ROOT_THREAD_KEY, type ThreadTree } from '@/utils/thread-tree';
 import { ancestorKeysOf, defaultDrawerFilter, isTreeRowKey, isTypeToSearchKey } from '@/utils/thread-tree-rows';
@@ -247,7 +247,7 @@ export function ThreadTreeDrawer(p: ThreadTreeDrawerProps) {
     expandTo(p.currentKey);
     if (query) setQuery('');
     const cur = tree.byKey.get(p.currentKey);
-    const passes = filter === 'all' || (filter === 'open' && !!cur && isOpenish(statusOf(cur, index)));
+    const passes = filter === 'all' || (filter === 'open' && !!cur && statusOf(cur, index) === 'open');
     if (!passes && p.currentKey !== ROOT_THREAD_KEY) setFilter('all');
   }, [p.revealNonce]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -390,8 +390,7 @@ export function ThreadTreeDrawer(p: ThreadTreeDrawerProps) {
         />
         <ChipGroup className="thread-drawer-chips" role="group" aria-label="Filter">
           {(['all', 'open', 'pinned'] as const).map((f) => (
-            <Chip key={f} className="thread-drawer-chip" pressed={filter === f} onClick={() => setFilter(f)}
-              title={f === 'open' ? openChipTitle(c) : undefined} count={chips[f]}>
+            <Chip key={f} className="thread-drawer-chip" pressed={filter === f} onClick={() => setFilter(f)} count={chips[f]}>
               {/* The space keeps the chip's text "All 3", as it reads aloud. */}
               {f === 'all' ? 'All' : f === 'open' ? 'Open' : 'Pinned'}{' '}
             </Chip>

@@ -149,8 +149,9 @@ const AI_TITLES: Record<string, string> = {
 export const DENSE_PREAMBLE_QUESTION = 'Q22';
 export const DENSE_PREAMBLE_TAKEAWAY = 'The reader compares the page version with the index before it trusts any cached copy of the entry.';
 
-/** Expected counts on the dense fixture (spec 7.3), pinned by unit + browser tests. */
-export const DENSE_EXPECTED_COUNTS = { open: 9, suggested: 4, done: 6, older: 5, all: 24, pinned: 8 } as const;
+/** Expected counts on the dense fixture (spec 7.3), pinned by unit + browser tests. Four of the
+ *  open ones are stored `suggested`, as an older version's model left them: they read as open. */
+export const DENSE_EXPECTED_COUNTS = { open: 13, done: 6, older: 5, all: 24, pinned: 8 } as const;
 
 export function densePassage(q: string): string {
   const i = Number(q.slice(1)) - 1;

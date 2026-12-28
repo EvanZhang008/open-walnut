@@ -12,7 +12,7 @@ import { memo } from 'react';
 import type { ThreadViewStatus } from '@/utils/thread-meta';
 import '@/styles/thread-stack.css';
 
-export type StatusWordKind = 'waiting' | 'answering' | 'new' | 'answered' | 'check' | 'done' | 'failed' | 'draft' | 'none';
+export type StatusWordKind = 'waiting' | 'answering' | 'new' | 'answered' | 'done' | 'failed' | 'draft' | 'none';
 
 /** Which word a view status shows. `unread`: the newest answer is unseen. */
 export function statusWordKind(status: ThreadViewStatus | undefined, unread: boolean): StatusWordKind {
@@ -20,7 +20,6 @@ export function statusWordKind(status: ThreadViewStatus | undefined, unread: boo
     case 'queued': return 'waiting';
     case 'answering': return 'answering';
     case 'failed': return 'failed';
-    case 'suggested': return 'check';
     case 'resolved': return 'done';
     case 'pending': return 'waiting';
     case 'draft': return 'draft';
@@ -35,7 +34,6 @@ export const STATUS_WORDS: Record<StatusWordKind, string> = {
   answering: 'Answering…',
   new: 'New',
   answered: 'Answered',
-  check: 'To check',
   done: 'Archived',
   failed: 'No answer', // empty-state-ok: status word map
   draft: 'Draft',
@@ -52,8 +50,6 @@ function Glyph({ kind }: { kind: StatusWordKind }) {
     case 'new':
     case 'answered':
       return <svg viewBox="0 0 12 12" aria-hidden="true"><circle cx="6" cy="6" r="4.4" fill="currentColor" /></svg>;
-    case 'check':
-      return <svg viewBox="0 0 12 12" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.6"><circle cx="6" cy="6" r="4.8" /><path d="M3.8 6.2l1.5 1.5 3-3.2" /></svg>;
     case 'done':
       // A box with a lid: archived, not "done" (2026-10-08).
       return <svg viewBox="0 0 12 12" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round"><path d="M1.6 2.4h8.8v2.1H1.6zM2.4 4.5v4.8c0 .4.3.7.7.7h5.8c.4 0 .7-.3.7-.7V4.5M4.9 6.5h2.2" /></svg>;

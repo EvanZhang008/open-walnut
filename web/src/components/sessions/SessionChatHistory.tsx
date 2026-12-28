@@ -5352,8 +5352,6 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
     }
   }, [handleTocJump, stack, convMode, openCard, closeCard, cardLeave]);
   const openMapList = useCallback(() => threadsApi.openDrawer(), [threadsApi]);
-  const markDoneFromRow = useCallback((key: string) => { void threadsApi.actions?.done(key); }, [threadsApi.actions]);
-  const notYetFromRow = useCallback((key: string) => { void threadsApi.actions?.notYet(key); }, [threadsApi.actions]);
   // The map row's ×: archive, with its open follow-ups when the confirm says so.
   const mapArchive = useMemo<MapArchiveApi | undefined>(() => {
     const actions = threadsApi.actions;
@@ -6041,8 +6039,6 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
           rows={asked}
           onOpen={openFromRow}
           onRetry={threadsApi.retry}
-          onMarkDone={markDoneFromRow}
-          onNotYet={notYetFromRow}
         />,
       );
     }

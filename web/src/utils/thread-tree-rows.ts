@@ -6,7 +6,7 @@
  * is one linear pass (500 questions + pins well under a frame). Rules:
  *  - a filter or search shows the matches plus their ancestors (faded), all
  *    expanded, disclosure disabled;
- *  - `Open` lists open / suggested questions (queued, answering, failed count
+ *  - `Open` lists open questions (queued, answering, failed count
  *    as open); `Pinned` lists pins with their question chain;
  *  - `All` without a search folds each parent's resolved children into one
  *    `<n> done` row (the group holding the current page opens by itself);
@@ -18,7 +18,7 @@ import type { SessionPinnedMessage } from '@/types/session';
 import type { ThreadDraftRow, ThreadDrawerFilter, ThreadPendingPage } from '@/components/sessions/thread-ui-contract';
 import { pathToRoot, ROOT_THREAD_KEY, type ThreadNode, type ThreadTree } from '@/utils/thread-tree';
 import {
-  displayTitleOf, hiddenKeysOf, isOpenish, metaOf, normalizeForSearch, openChipCount, statusOf, viewStatusOf,
+  displayTitleOf, hiddenKeysOf, metaOf, normalizeForSearch, statusOf, viewStatusOf,
   type ThreadCounts, type ThreadLiveState, type ThreadMetaIndex, type ThreadViewStatus,
 } from '@/utils/thread-meta';
 import { pinThreadKey } from '@/utils/thread-meta-counts';
@@ -112,10 +112,10 @@ export const noResultsText = (q: string): string => `No questions match “${q}�
 export const doneGroupText = (n: number): string => `${n} archived`;
 export const openBelowTitle = (n: number): string => `${n} open below`;
 
-/** The first filter the drawer opens on: `Open` when anything is open or
- *  looks answered, else `All` (spec 6.6). */
+/** The first filter the drawer opens on: `Open` when anything is open,
+ *  else `All` (spec 6.6). */
 export function defaultDrawerFilter(c: ThreadCounts): ThreadDrawerFilter {
-  return openChipCount(c) > 0 ? 'open' : 'all';
+  return c.open > 0 ? 'open' : 'all';
 }
 
 /** A pin's own text: the passage for a quote pin, else its label. */
@@ -143,7 +143,6 @@ export function secondaryOf(node: ThreadNode, index: ThreadMetaIndex, status: Th
     case 'queued': return 'Waiting…';
     case 'failed': return 'No answer · Retry';
     case 'answering': return 'Answering…';
-    case 'suggested': return 'To check';
     default: return questionLine(node, index);
   }
 }
@@ -190,7 +189,7 @@ function openBelowAll(tree: ThreadTree, index: ThreadMetaIndex, hidden: Readonly
     let n = 0;
     for (const c of node.childKeys) {
       if (hidden.has(c)) continue;
-      n += walk(c) + (isOpenish(statusOf(tree.byKey.get(c), index)) ? 1 : 0);
+      n += walk(c) + (statusOf(tree.byKey.get(c), index) === 'open' ? 1 : 0);
     }
     out.set(key, n);
     return n;
@@ -202,7 +201,7 @@ function openBelowAll(tree: ThreadTree, index: ThreadMetaIndex, hidden: Readonly
 function threadPasses(c: Ctx, node: ThreadNode, title: string): boolean {
   const { filter } = c.opts;
   if (filter === 'pinned') return false;
-  if (filter === 'open' && !isOpenish(statusOf(node, c.index)) && !c.opts.sticky?.has(node.key)) return false;
+  if (filter === 'open' && statusOf(node, c.index) !== 'open' && !c.opts.sticky?.has(node.key)) return false;
   return !c.q || haystackOf(node, c.index, title).includes(c.q);
 }
 

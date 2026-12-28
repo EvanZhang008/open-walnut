@@ -844,7 +844,7 @@ test.describe('Question map', () => {
     await expect(map).toHaveAttribute('data-shape', 'panel')
   })
 
-  test('the count is the pill\'s narrow form, the full text its tooltip; reduced motion has no animation (C28, C30)', async ({ page }) => {
+  test('the count says how many are open; reduced motion has no animation (C28, C30)', async ({ page }) => {
     await page.emulateMedia({ reducedMotion: 'reduce' })
     const panel = await openAt(page, NARROW)
     const map = mapOf(panel)
@@ -853,13 +853,11 @@ test.describe('Question map', () => {
     await expect(overlay).toBeVisible()
     expect(await overlay.evaluate((el) => getComputedStyle(el).animationName)).toBe('none')
     const count = overlay.locator('.thread-map-count')
-    // The fixture has 5 open and 1 to check: the narrow form drops the second.
-    await expect(count).toHaveText('5 open')
-    await expect(count).toHaveAttribute('title', '5 open \u00b7 1 to check')
+    await expect(count).toHaveText('6 open')
     // The header carries no count any more: the pill alone, naming the other
     // view (icon only at this width, the label is its tooltip).
     await expect(modePill(panel)).toHaveAttribute('title', 'Switch to Conversation Mode')
-    await expect(panel.locator('.session-panel-header')).not.toContainText('5 open')
+    await expect(panel.locator('.session-panel-header')).not.toContainText('6 open')
   })
 
   test('dark theme: the map reads on the dark background (C13, C29)', async ({ page }) => {

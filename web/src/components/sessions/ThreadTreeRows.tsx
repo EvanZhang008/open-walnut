@@ -252,7 +252,6 @@ export const ThreadTreeRows = forwardRef<ThreadTreeRowsHandle, ThreadTreeRowsPro
     lastClick.current.set(id, now);
     if (action === 'done') markDone(row, el?.closest<HTMLElement>('.thread-tree-row') ?? el);
     else if (action === 'reopen') void p.actions.reopen(row.key);
-    else if (action === 'not-yet') void p.actions.notYet(row.key);
     else if (action === 'restore') void p.actions.restore(row.key);
     else if (action === 'remove') askRemove(row, el?.closest<HTMLElement>('.thread-tree-row') ?? el);
     else if (action === 'undo-removed') {

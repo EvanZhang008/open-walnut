@@ -32,15 +32,15 @@ function dense() {
 }
 
 describe('planDone', () => {
-  it('resolves with the fallback takeaway and asks for the AI one', () => {
+  it('resolves with a sentence of the answer as the takeaway', () => {
     const { tree, index, keyOf, answerOf } = dense();
     const k = keyOf(DENSE_PREAMBLE_QUESTION);
     const p = planDone(tree, index, [k], { lastAnswerOf: answerOf });
     expect(p.patches).toEqual([{
       headId: tree.byKey.get(k)!.headId, status: 'resolved', takeaway: DENSE_PREAMBLE_TAKEAWAY,
-      takeawaySource: 'fallback', takeawayState: 'pending',
+      takeawaySource: 'fallback',
     }]);
-    expect(p.undo[0]).toEqual({ headId: tree.byKey.get(k)!.headId, status: 'open', takeaway: null, takeawaySource: null, takeawayState: null });
+    expect(p.undo[0]).toEqual({ headId: tree.byKey.get(k)!.headId, status: 'open', takeaway: null, takeawaySource: null });
   });
   it('keeps a user or AI takeaway and sends no takeaway while the answer streams', () => {
     const { tree, index, keyOf, answerOf } = dense();
@@ -48,13 +48,24 @@ describe('planDone', () => {
     expect(done.patches[0]).toEqual({ headId: tree.byKey.get(keyOf('Q2'))!.headId, status: 'resolved' });
     const k = keyOf('Q1');
     const streaming = planDone(tree, index, [k], { lastAnswerOf: answerOf, answering: new Set([k]) });
-    expect(streaming.patches[0]).toEqual({ headId: tree.byKey.get(k)!.headId, status: 'resolved', takeawayState: 'pending' });
+    expect(streaming.patches[0]).toEqual({ headId: tree.byKey.get(k)!.headId, status: 'resolved' });
   });
-  it('an older question (no meta) goes back to older on Undo; the batch skips the AI call', () => {
+  it('a sentence of an older answer gives way to the last answer\'s, or is taken off while one streams', () => {
+    const { tree, list, keyOf, answerOf } = dense();
+    const k = keyOf(DENSE_PREAMBLE_QUESTION);
+    const headId = tree.byKey.get(k)!.headId!;
+    const index = indexMeta(list.map((m) => (m.headId === headId ? { ...m, takeaway: 'From the first answer.', takeawaySource: 'fallback' as const } : m)));
+    const resolved = { headId, status: 'resolved' };
+    expect(planDone(tree, index, [k], { lastAnswerOf: answerOf }).patches[0]).toEqual({ ...resolved, takeaway: DENSE_PREAMBLE_TAKEAWAY, takeawaySource: 'fallback' });
+    expect(planDone(tree, index, [k], { lastAnswerOf: answerOf, answering: new Set([k]) }).patches[0]).toEqual({ ...resolved, takeaway: null, takeawaySource: null });
+    // The answer is not loaded: the one it has stays.
+    expect(planDone(tree, index, [k], { lastAnswerOf: () => undefined }).patches[0]).toMatchObject({ takeaway: 'From the first answer.' });
+  });
+  it('an older question (no meta) goes back to older on Undo', () => {
     const { tree, index, keyOf, answerOf } = dense();
-    const p = planDone(tree, index, [keyOf('Q4'), keyOf('Q7')], { lastAnswerOf: answerOf, aiTakeaway: false });
+    const p = planDone(tree, index, [keyOf('Q4'), keyOf('Q7')], { lastAnswerOf: answerOf });
     expect(p.keys).toHaveLength(2);
-    expect(p.patches.every((x) => x.takeawayState === undefined && x.status === 'resolved')).toBe(true);
+    expect(p.patches.every((x) => x.status === 'resolved')).toBe(true);
     expect(p.undo.every((x) => x.status === 'older')).toBe(true);
   });
   it('root is never planned', () => {
@@ -120,12 +131,11 @@ describe('remove / restore / rename / takeaway / reopen plans', () => {
   it('Takeaway edit caps at 280 and marks it the user\'s', () => {
     const { tree, index, keyOf } = dense();
     const p = planEditTakeaway(tree, index, keyOf('Q2'), 't'.repeat(300));
-    expect(p.patches[0]).toMatchObject({ takeaway: 't'.repeat(280), takeawaySource: 'user', takeawayState: 'done' });
+    expect(p.patches[0]).toMatchObject({ takeaway: 't'.repeat(280), takeawaySource: 'user' });
   });
-  it('Unarchive keeps the takeaway; Not yet also dismisses the suggestion', () => {
+  it('Unarchive keeps the takeaway', () => {
     const { tree, index, keyOf } = dense();
     expect(planReopen(tree, index, keyOf('Q2')).patches[0]).toEqual({ headId: tree.byKey.get(keyOf('Q2'))!.headId, status: 'open' });
-    expect(planReopen(tree, index, keyOf('Q6'), { notYet: true }).patches[0]).toMatchObject({ status: 'open', suggestDismissed: true });
   });
 });
 

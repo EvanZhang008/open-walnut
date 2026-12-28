@@ -2,10 +2,8 @@
  * The strip after a question's turns (spec 4 item 5, 5.7, 7.6):
  *  - resolved: `Takeaway` + the text; clicking the text edits it inline on one
  *    line (<= 280 chars, Enter saves, Esc cancels, `title="Edit takeaway"`),
- *    saved as the user's (the AI never overwrites it after that, C46). While
- *    Done waits for a streaming answer: `Summarizing when the answer finishes`.
- *  - suggested: nothing here. The page header already carries `Looks answered`
- *    + `Mark done` / `Not yet`: one set of verdict buttons per page (N30).
+ *    saved as the user's (Walnut never overwrites it after that, C46). While
+ *    it waits for a streaming answer: `Shown when the answer finishes`.
  *  - failed: `No answer` + the failed-turn hint + `Retry` (spec 5.10, the in-page
  *    twin of the Asked-from row's Retry); when the last message is a parked
  *    follow-up, `Not sent yet` and no button (its row has Retry, N41).
@@ -17,7 +15,7 @@ import { ThreadInlineRename } from '@/components/sessions/ThreadInlineRename';
 import { TAKEAWAY_MAX } from '@/utils/thread-meta';
 import '@/styles/thread-stack.css';
 
-export const TAKEAWAY_WAITING = 'Summarizing when the answer finishes';
+export const TAKEAWAY_WAITING = 'Shown when the answer finishes';
 export const FAILED_TURN_HINT = 'The last turn ended before an answer arrived.';
 export const PARKED_LABEL = 'Not sent yet';
 export const PARKED_HINT = 'Retry or discard the follow-up below.';
@@ -50,13 +48,12 @@ export function ThreadResolvedStrip({ threadKey, meta, viewStatus, takeawayWaiti
 
   if (viewStatus !== 'resolved') return null;
   const text = meta?.takeaway?.trim() ?? '';
-  const waiting = takeawayWaiting || (meta?.takeawayState === 'pending' && !text);
-  if (!waiting && !text) return null;
+  if (!takeawayWaiting && !text) return null;
 
   return (
     <div className="thread-strip thread-strip--resolved" data-thread-strip="resolved">
       <span className="thread-strip-label">Takeaway</span>
-      {waiting ? (
+      {takeawayWaiting ? (
         <span className="thread-strip-waiting">{TAKEAWAY_WAITING}</span>
       ) : editing ? (
         <ThreadInlineRename

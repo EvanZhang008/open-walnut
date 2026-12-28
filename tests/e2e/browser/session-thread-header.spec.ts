@@ -319,19 +319,11 @@ test.describe('stack chrome', () => {
       expect(block.w).toBeGreaterThanOrEqual(Math.min(row.w * 0.34, 200) - 1)
       const bar = panel.locator('nav[aria-label="Question path"]')
       expect(await bar.evaluate((el) => el.scrollWidth <= el.clientWidth + 1), 'path bar overflows').toBe(true)
-      // A suggested page keeps its verdict label at every width (N12).
+      // Another page at every width: Archive and More inside the row, the back label whole (N42).
       header = await goTo(panel, 'late flush', 'Late flush risk')
-      // N42: the same words as the drawer and Asked-from at every width, whole;
-      // the back button is whole too (the chevron alone when narrow).
-      const label = header.locator('.thread-stack-suggested-label')
-      await expect(label).toHaveText('Looks answered')
-      expect(await label.evaluate((el) => el.scrollWidth <= el.clientWidth + 1), 'verdict label not cut').toBe(true)
-      const backText = header.locator('.thread-stack-back-text')
-      if (await backText.count()) {
-        expect(await backText.evaluate((el) => el.scrollWidth <= el.clientWidth + 1), 'back label not cut').toBe(true)
-      }
+      expect(await header.locator('.thread-stack-back-text').evaluate((el) => el.scrollWidth <= el.clientWidth + 1), 'back label not cut').toBe(true)
       await expect(header.locator('.thread-stack-back')).toHaveAttribute('aria-label', /^Back to /)
-      await expect(header.locator('.thread-stack-not-yet')).toBeVisible()
+      await expect(header.locator('.thread-stack-done')).toBeVisible()
       const r = await rect(header.locator('.thread-stack-row'))
       const more = await rect(header.locator('.thread-stack-more'))
       expect(more.right).toBeLessThanOrEqual(r.right + 1)

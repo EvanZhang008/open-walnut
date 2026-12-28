@@ -153,7 +153,7 @@ function draw(d: Drawn): void {
     mode: d.mode, setMode: d.setMode ?? (() => {}), revealNonce: d.revealNonce ?? 0,
     showHidden: false, setShowHidden: () => {}, hiddenCount: 0,
     actions: {
-      done: act1, doneChain: act1, doneWithFollowUps: act1, reopen: act1, notYet: act1, remove: act1, restore: act1, rename: act1,
+      done: act1, doneChain: act1, doneWithFollowUps: act1, reopen: act1, remove: act1, restore: act1, rename: act1,
       editTakeaway: act1, markOlderDone: act1, openBelowCount: () => 0, visibleDescendantCount: () => 0, olderKeys: () => [],
     },
     onNavigate: (key) => d.onOpen?.(key), onJumpPin: (_pin, key) => d.onOpen?.(key),

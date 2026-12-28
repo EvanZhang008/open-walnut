@@ -105,7 +105,7 @@ test.describe('Question map: archive from a row', () => {
     await expect(itemOf(map, MAP_TITLES.Q3)).toHaveCount(0)
     await expect(map.locator('.thread-map-item:has(.thread-map-row[data-kind="pin"])')).toHaveCount(0)
     await expect(map.locator('.thread-map-item:has(.thread-map-row[data-kind="root"])')).toHaveCount(0)
-    // Every open question has one (Q1, Q1a, Q1b, Q2 suggested, Q4, Q4a).
+    // Every open question has one (Q1, Q1a, Q1b, Q2, Q4, Q4a).
     await expect(map.locator('.thread-map-archive')).toHaveCount(6)
   })
 

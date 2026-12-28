@@ -51,7 +51,8 @@ export interface SessionThreadAnchor {
   at: string;
 }
 
-/** Persisted question status. Mirrors SessionThreadStatus in src/core/types.ts. */
+/** Persisted question status. Mirrors SessionThreadStatus in src/core/types.ts
+ *  (`suggested` is retired: a stored one reads as `open`, utils/thread-meta.ts statusOf). */
 export type SessionThreadStatus = 'open' | 'suggested' | 'resolved' | 'older';
 
 /** Per-question metadata keyed by the head user row msgId. Mirrors
@@ -65,9 +66,7 @@ export interface SessionThreadMeta {
   question?: string;
   takeaway?: string;
   takeawaySource?: 'fallback' | 'user' | 'ai';
-  takeawayState?: 'pending' | 'done' | 'failed';
   hidden?: boolean;
-  suggestDismissed?: boolean;
   refinedAt?: string;
   /** The question's number (1..), fixed when it is asked; the reply tag `[Q<seq>]` names it. */
   seq?: number;

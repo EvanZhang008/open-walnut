@@ -6,8 +6,7 @@
  * so every new question read `Naming…` forever. The deterministic stub model
  * (WALNUT_THREAD_AI_STUB, see src/core/sessions/thread-ai-stub.ts) serves
  * pw-threads-ai-session: title = the first three words of the question in title
- * case; refine says `Answered: yes` when the question holds `stub-answered`;
- * takeaway = `Stub takeaway: <first 8 words of the answer>.`
+ * case, at send and once more at its first answer. It only names.
  *
  * Every AI write reaches the open page through session:status-changed (the
  * record is refetched only on result, error and reconnect), so these tests also
@@ -153,33 +152,33 @@ test.describe('Question AI on the fixture server', () => {
     await expect(history).toContainText('processed your message: why merge once a minute', { timeout: 90_000 })
   })
 
-  test('refine says looks answered on the open page; Archive writes the AI takeaway without a reload (C53, C11, C57)', async ({ page, request }) => {
+  test('an answered question is named twice and judged by nobody; Archive keeps a sentence of the answer (C53, C57)', async ({ page, request }) => {
     await boot(page)
     const panel = await openThreadsSession(page, AI_SESSION, AI_TASK, READY)
     const history = panel.locator('.session-history')
-    await askAbout(page, panel, 'stub-answered what does compaction cost')
+    await askAbout(page, panel, 'what does compaction cost')
     await expect(history).toContainText('processed your message', { timeout: 60_000 })
-    // The refine write after the answer reaches this open page (status-changed).
     const header = panel.locator('.thread-stack-header')
-    await expect(header.locator('.thread-stack-suggested-label')).toBeVisible({ timeout: 30_000 })
-    await expect(header.locator('.thread-stack-title')).toHaveText('Stub-answered What Does')
+    await expect(header.locator('.thread-stack-title')).toHaveText('What Does Compaction')
     const head = await headOf(request)
     // Title at send + refine at the first answer: two calls, never more (C53).
     await expect.poll(async () => (await aiCalls(request))[head]).toBe(2)
-    await shot(page, 'c53-looks-answered')
+    expect(((await readRecord(request, AI_SESSION)).threadMeta ?? []).find((m) => m.headId === head)?.status).toBe('open')
+    await expect(header.getByText('Looks answered')).toHaveCount(0)
+    await shot(page, 'c53-answered')
     await header.locator('.thread-stack-done').click()
     await expectStackDepth(panel, 0)
     const row = panel.locator('.thread-asked-row.is-resolved')
     await expect(row).toHaveCount(1)
-    // The AI takeaway replaces the fallback on the open page (C11, C57).
-    await expect(row.locator('.thread-asked-takeaway')).toHaveText(/^Stub takeaway: /, { timeout: 30_000 })
+    // The takeaway is the answer's own sentence (C57); no third call is made for it.
+    await expect(row.locator('.thread-asked-takeaway')).toHaveText(/\S/)
     const meta = ((await readRecord(request, AI_SESSION)).threadMeta ?? []).find((m) => m.headId === head)
     expect(meta?.status).toBe('resolved')
-    expect(meta?.takeawaySource).toBe('ai')
-    expect((await aiCalls(request))[head]).toBe(3)
+    expect(meta?.takeawaySource).toBe('fallback')
+    expect((await aiCalls(request))[head]).toBe(2)
     await row.click()
     await expectStackDepth(panel, 1)
-    await expect(panel.locator('[data-thread-strip="resolved"] .thread-strip-text')).toHaveText(/^Stub takeaway: /)
+    await expect(panel.locator('[data-thread-strip="resolved"] .thread-strip-text')).toHaveText(meta!.takeaway!)
     await shot(page, 'c57-ai-takeaway')
   })
 

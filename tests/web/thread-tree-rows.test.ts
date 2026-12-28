@@ -95,17 +95,17 @@ describe('flattenTree: All', () => {
 });
 
 describe('flattenTree: filters and search', () => {
-  it('Open lists open and suggested questions with faded ancestors, all expanded', () => {
+  it('Open lists open questions with faded ancestors, all expanded', () => {
     const { tree, index, pins, keyOf } = dense();
     const res = flattenTree(tree, index, pins, undefined, base({ filter: 'open', collapsed: new Set([keyOf('Q1')]) }));
     expect(res.filtering).toBe(true);
     const threads = res.rows.filter((r) => r.kind === 'thread');
     for (const r of threads) {
-      if (r.matched) expect(['open', 'suggested']).toContain(r.status);
+      if (r.matched) expect(r.status).toBe('open');
       else expect(r.ancestorOnly).toBe(true);
       expect(r.disclosureDisabled).toBe(true);
     }
-    expect(threads.filter((r) => r.matched)).toHaveLength(DENSE_EXPECTED_COUNTS.open + DENSE_EXPECTED_COUNTS.suggested);
+    expect(threads.filter((r) => r.matched)).toHaveLength(DENSE_EXPECTED_COUNTS.open);
     expect(res.rows.some((r) => r.kind === 'pin' || r.kind === 'done-group')).toBe(false);
     // A collapsed parent is expanded while filtering.
     expect(rowOf(res.rows, keyOf('Q11'))).toBeDefined();
@@ -161,7 +161,7 @@ describe('flattenTree: filters and search', () => {
     const c = counts(tree, index, pins);
     expect(c).toMatchObject(DENSE_EXPECTED_COUNTS);
     expect(defaultDrawerFilter(c)).toBe('open');
-    expect(defaultDrawerFilter({ ...c, open: 0, suggested: 0 })).toBe('all');
+    expect(defaultDrawerFilter({ ...c, open: 0 })).toBe('all');
   });
 
   it('matchRanges finds every occurrence and skips length-changing normalization', () => {

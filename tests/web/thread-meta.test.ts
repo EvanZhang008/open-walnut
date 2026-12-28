@@ -10,11 +10,12 @@
 import { describe, it, expect } from 'vitest';
 import { buildThreadTree, ROOT_THREAD_KEY, threadKeyOf, withPendingUserRows, type ThreadTreeMessage } from '@/utils/thread-tree';
 import {
-  counts, deriveThreadLiveStates, descendantsOf, displayTitleOf, fallbackTakeaway, fallbackTitle, hiddenKeysOf,
+  counts, deriveThreadLiveStates, descendantsOf, displayTitleOf, fallbackTitle, hiddenKeysOf,
   indexMeta, latestUnsentRows, mergeMetaPatch, normalizeForSearch, openBelow, shouldAdoptServerMeta, statusOf, summaryText,
-  toggleLabel, viewStatusOf, TAKEAWAY_PREAMBLE_PATTERNS, META_PRUNE_AGE_MS, NAMING_TIMEOUT_MS, pluralFollowUps,
+  toggleLabel, viewStatusOf, META_PRUNE_AGE_MS, NAMING_TIMEOUT_MS, pluralFollowUps,
 } from '@/utils/thread-meta';
-import { chipCounts, openChipTitle, toggleTitle } from '@/utils/thread-meta-counts';
+import { chipCounts } from '@/utils/thread-meta-counts';
+import { fallbackTakeaway } from '../../src/core/sessions/takeaway-line';
 import type { SessionThreadMeta } from '@/types/session';
 import {
   buildDenseSession, DENSE_EXPECTED_COUNTS, DENSE_PREAMBLE_QUESTION, DENSE_PREAMBLE_TAKEAWAY, densePassage,
@@ -52,18 +53,18 @@ describe('counts (the one count function, spec 7.3)', () => {
   it('header, summary and chips read the same numbers', () => {
     const { s, tree, index } = dense();
     const c = counts(tree, index, s.pinnedMessages);
-    expect(toggleLabel(c)).toBe(`${c.open} open · ${c.suggested} to check`);
-    expect(toggleLabel(c, { narrow: true })).toBe(`${c.open} open`);
-    expect(toggleLabel({ ...c, open: 0 }, { narrow: true })).toBe(`${c.suggested} to check`);
-    // N29: the tooltip is the spec text; only a narrow label that dropped a count leads with the full text.
-    expect(toggleTitle(c, { mac: true })).toBe('All questions (Cmd+Shift+E)');
-    expect(toggleTitle(c, { mac: true, narrow: true })).toBe(`${c.open} open · ${c.suggested} to check. All questions (Cmd+Shift+E)`);
-    expect(summaryText(c)).toBe(`${c.open} open · ${c.suggested} to check · ${c.done} archived · ${c.pinned} pinned`);
-    // N43: the Open chip counts the same `open` as the toggle and the summary;
-    // its tooltip names both numbers.
+    expect(toggleLabel(c)).toBe(`${c.open} open`);
+    expect(summaryText(c)).toBe(`${c.open} open · ${c.done} archived · ${c.pinned} pinned`);
+    // N43: the Open chip counts the same `open` as the toggle and the summary.
     expect(chipCounts(c)).toEqual({ all: c.all, open: c.open, pinned: c.pinned });
-    expect(openChipTitle(c)).toBe(`${c.open} open, ${c.suggested} to check`);
-    expect(openChipTitle({ ...c, suggested: 0 })).toBeUndefined();
+  });
+
+  it('a question an older version stored as `suggested` reads as open: no model says it is answered', () => {
+    const { tree } = dense();
+    const node = tree.threads.find((t) => t.headId)!;
+    const index = indexMeta([{ headId: node.headId!, status: 'suggested', updatedAt: '2026-09-26T10:00:00.000Z' }]);
+    expect(statusOf(node, index)).toBe('open');
+    expect(viewStatusOf(node, index)).toBe('open');
   });
 
   it('pins inside hidden questions are not counted; pending rows never exist in the tree', () => {
@@ -82,12 +83,10 @@ describe('counts (the one count function, spec 7.3)', () => {
   });
 
   it('labels: None open, zero segments omitted, shortcut spelled out', () => {
-    const zero = { open: 0, suggested: 0, done: 3, older: 1, all: 4, pinned: 0 };
+    const zero = { open: 0, done: 3, older: 1, all: 4, pinned: 0 };
     expect(toggleLabel(zero)).toBe('None open');
     expect(summaryText(zero)).toBe('3 archived');
     expect(toggleLabel({ ...zero, open: 2 })).toBe('2 open');
-    expect(toggleTitle(zero, { mac: true })).toBe('All questions (Cmd+Shift+E)');
-    expect(toggleTitle(zero, { mac: false })).toBe('All questions (Ctrl+Shift+E)');
     expect(pluralFollowUps(1)).toBe('1 follow-up');
     expect(pluralFollowUps(3)).toBe('3 follow-ups');
   });
@@ -104,7 +103,7 @@ describe('hidden subtree (derived, one field)', () => {
     expect(hidden.has(ROOT_THREAD_KEY)).toBe(false);
   });
 
-  it('descendants: visibleOnly drops hidden subtrees; openBelow counts open + suggested', () => {
+  it('descendants: visibleOnly drops hidden subtrees; openBelow counts what is open', () => {
     const { tree, index, keyOf } = dense();
     expect(descendantsOf(tree, keyOf('Q5')).length).toBe(5);
     expect(descendantsOf(tree, keyOf('Q5'), { visibleOnly: true, index }).length).toBe(2);
@@ -203,9 +202,10 @@ describe('fallbackTakeaway (spec 7.5)', () => {
     expect(fallbackTakeaway('Tiny. Also tiny.')).toBe('Tiny.');
     expect(fallbackTakeaway('')).toBe('');
   });
-  it('the preamble table covers every listed opener', () => {
+  it('a sentence that opens with a preamble is skipped, however long', () => {
+    const real = 'The flush order is what keeps the index right.';
     for (const s of ['Good question, really', 'great question here', 'Short answer: yes', 'Sure, fine', "I'll check", 'Let me see', 'OK, then']) {
-      expect(TAKEAWAY_PREAMBLE_PATTERNS.some((re) => re.test(s)), s).toBe(true);
+      expect(fallbackTakeaway(`${s} and a few more words here. ${real}`), s).toBe(real);
     }
   });
 });

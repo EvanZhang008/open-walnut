@@ -1,7 +1,7 @@
 /**
  * "Asked from this answer" (spec 5.10): after an answer on the page, one row per
  * visible question asked about it, in transcript order. A row says where that
- * question stands (Waiting, Answering, No answer, Looks answered, open below,
+ * question stands (Waiting, Answering, No answer, open below,
  * Done + takeaway) and opens its page on click, Enter or Space. A pending page
  * left with text shows as `New question (draft)`.
  */
@@ -18,11 +18,9 @@ interface Props {
   rows: AskedFromRow[];
   onOpen: (key: string) => void;
   onRetry: (key: string) => void;
-  onMarkDone: (key: string) => void;
-  onNotYet: (key: string) => void;
 }
 
-function StatusLabel({ row, onRetry, onMarkDone, onNotYet }: { row: AskedFromRow } & Omit<Props, 'rows' | 'onOpen'>) {
+function StatusLabel({ row, onRetry }: { row: AskedFromRow } & Omit<Props, 'rows' | 'onOpen'>) {
   const stop = (fn: () => void) => (e: { stopPropagation: () => void }) => { e.stopPropagation(); fn(); };
   switch (row.status) {
     case 'queued': return <span className="thread-asked-state">Waiting…</span>;
@@ -33,21 +31,13 @@ function StatusLabel({ row, onRetry, onMarkDone, onNotYet }: { row: AskedFromRow
           No answer · <button type="button" className="btn btn-link btn-sm" onClick={stop(() => onRetry(row.key))}>Retry</button>
         </span>
       );
-    case 'suggested':
-      return (
-        <span className="thread-asked-state thread-asked-state--suggested">
-          Looks answered
-          <button type="button" className="btn btn-link btn-sm" onClick={stop(() => onMarkDone(row.key))}>Archive</button>
-          <button type="button" className="btn btn-link btn-sm" onClick={stop(() => onNotYet(row.key))}>Not yet</button>
-        </span>
-      );
     case 'resolved': return <span className="thread-asked-done">Archived</span>;
     default:
       return row.openBelow > 0 ? <span className="thread-asked-state">{row.openBelow} open below</span> : null;
   }
 }
 
-export const ThreadAskedFromList = memo(function ThreadAskedFromList({ rows, onOpen, onRetry, onMarkDone, onNotYet }: Props) {
+export const ThreadAskedFromList = memo(function ThreadAskedFromList({ rows, onOpen, onRetry }: Props) {
   if (rows.length === 0) return null;
   const onKey = (key: string) => (e: KeyboardEvent<HTMLDivElement>) => {
     if (e.target !== e.currentTarget) return;
@@ -90,7 +80,7 @@ export const ThreadAskedFromList = memo(function ThreadAskedFromList({ rows, onO
                 <span className="thread-asked-takeaway">{row.takeaway}</span>
               )}
             </span>
-            {!row.draft && <StatusLabel row={row} onRetry={onRetry} onMarkDone={onMarkDone} onNotYet={onNotYet} />}
+            {!row.draft && <StatusLabel row={row} onRetry={onRetry} />}
             <span className="thread-asked-chevron" aria-hidden="true">{ICON_CHEVRON_RIGHT}</span>
           </div>
         );

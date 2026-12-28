@@ -305,7 +305,6 @@ test.describe('Question stack views', () => {
     const first = groups.nth(3).locator('.thread-asked-row')
     await expect(first).toHaveCount(2)
     await expect(first.nth(0)).toContainText('Late flush risk')
-    await expect(first.nth(0).locator('.thread-asked-state--suggested')).toContainText('Looks answered')
     const second = groups.nth(4).locator('.thread-asked-row')
     await expect(second.nth(0)).toContainText('Version skip rule')
     await expect(second.nth(1)).toContainText('Batching writes')

@@ -5000,8 +5000,9 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
     }
   }
 
-  // Conversation questions: name each one at send, refine once at its first
-  // answer, write the Done takeaway (thread-title.ts / thread-takeaway.ts).
+  // Conversation questions: name each one at send and once more at its first
+  // answer (thread-title.ts), and fill in the takeaway of one archived before its
+  // answer ended (thread-takeaway.ts, no model).
   // Both subscribe to session:result and to the thread meta write listener;
   // fire-and-forget, gated like every background title call. Runs on ephemeral
   // servers too (they own an isolated data copy, and the browser suite proves

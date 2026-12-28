@@ -53,7 +53,7 @@ const CHOKE_POINTS: Array<[file: string, fn: string]> = [
   ['src/core/title-answer.ts', 'titleRefusal'],
   ['src/core/sessions/thread-title.ts', 'cleanThreadTitle'],
   ['src/core/sessions/thread-title.ts', 'placeholderTitle'],
-  ['src/core/sessions/thread-takeaway.ts', 'fallbackTakeaway'],
+  ['src/core/sessions/takeaway-line.ts', 'fallbackTakeaway'],
   ['src/core/session-requests.ts', 'createSessionRequest'],
   // Titles cut from a message before a store keeps them (a store applies only the rule for written titles).
   ['src/core/sessions/quick-start.ts', 'titleFromWords'],
@@ -248,7 +248,7 @@ describe('a synthetic credential message through every pure writer', () => {
     const { derivePreview, truncatePreview, cleanLegacyPreview } = await import('../../src/core/human-inbox/preview.js')
     const { extractSnippet } = await import('../../src/core/search.js')
     const { lastWordsText } = await import('../../src/core/sessions/last-words.js')
-    const { fallbackTakeaway } = await import('../../src/core/sessions/thread-takeaway.js')
+    const { fallbackTakeaway } = await import('../../src/core/sessions/takeaway-line.js')
     const { apnsPayload, expoMessages } = await import('../../src/core/push/send.js')
     expect(leaks(derivePreview({ text: MESSAGE }))).toEqual([])
     expect(leaks(derivePreview({ markdown: MESSAGE }))).toEqual([])

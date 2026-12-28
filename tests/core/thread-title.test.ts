@@ -2,8 +2,8 @@
  * Server AI naming for conversation questions (src/core/sessions/thread-title.ts).
  *
  * Covers C23 (gate closed -> unavailable), C42 (dedupe, cap 2, error skips),
- * C54 (name at send, 30s sweep, refine once), C53 server half (verdict stored
- * as suggested, at most two calls per question) and C16 (a rename that lands
+ * C54 (name at send, 30s sweep, refine once), C53 server half (at most two calls
+ * per question; the calls only name, the status stays the user's) and C16 (a rename that lands
  * while the model runs wins). Real session store, fake model.
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
@@ -23,8 +23,8 @@ import {
   __resetThreadAiCallsForTesting, __setThreadAiModelForTesting, threadAiCallCounts, type ThreadAiRequest,
 } from '../../src/core/sessions/thread-ai-stub.js';
 import {
-  __resetThreadTitlerForTesting, __threadTitlesIdleForTesting, handleThreadTitleResult, parseRefineAnswer, startThreadTitler,
-  THREAD_REFINE_REQUIREMENT, THREAD_TITLE_REQUIREMENT,
+  __resetThreadTitlerForTesting, __threadTitlesIdleForTesting, handleThreadTitleResult, startThreadTitler,
+  THREAD_TITLE_REQUIREMENT,
 } from '../../src/core/sessions/thread-title.js';
 import { noteTurnUserUuid } from '../../src/providers/batch-uuid.js';
 import { WALNUT_HOME } from '../../src/constants.js';
@@ -57,7 +57,7 @@ async function seedNamed(headId: string, over: Partial<SessionThreadMeta> = {}):
     threadAnchors: [...(rec?.threadAnchors ?? []), anchor(headId)] as never,
     threadMeta: [...(rec?.threadMeta ?? []), {
       headId, status: 'open', title: 'Cache warmup', titleSource: 'ai', titleState: 'done',
-      question: 'why is it warm stub-answered', updatedAt: new Date().toISOString(), ...over,
+      question: 'why is it warm', updatedAt: new Date().toISOString(), ...over,
     }],
   });
 }
@@ -75,7 +75,7 @@ beforeEach(async () => {
   await createSessionRecord(SID, 'task-title', 'proj', '/tmp');
   await createSessionRecord(OFF_SID, 'task-title-2', 'proj', '/tmp');
   calls = [];
-  answer = async (req) => (req.kind === 'refine' ? 'Title: Cache warmup on boot\nAnswered: yes' : 'Cache warmup');
+  answer = async (req) => (req.kind === 'refine' ? 'Cache warmup on boot' : 'Cache warmup');
   __setThreadAiModelForTesting(async (req) => { calls.push(req); return answer(req); });
   titler = startThreadTitler();
 });
@@ -154,10 +154,10 @@ describe('trigger 2: refine once at the first answer', () => {
     emitResult({}); emitResult({}); emitResult({});
     await settle();
     expect(calls).toHaveLength(1);
-    expect(calls[0]).toMatchObject({ kind: 'refine', requirement: THREAD_REFINE_REQUIREMENT });
+    expect(calls[0]).toMatchObject({ kind: 'refine', requirement: THREAD_TITLE_REQUIREMENT });
     expect(calls[0].message).toContain('Answer excerpt: The cache warms on boot because the loader primes it.');
     const e = await metaOf(SID, 'head-b');
-    expect(e).toMatchObject({ title: 'Cache warmup on boot', status: 'suggested' });
+    expect(e).toMatchObject({ title: 'Cache warmup on boot', status: 'open' });
     expect(e?.refinedAt).toBeTruthy();
     // A later answer for the same question never refines again.
     emitResult({});
@@ -173,7 +173,6 @@ describe('trigger 2: refine once at the first answer', () => {
     expect(calls).toHaveLength(1);
     expect(calls[0].message).toContain('Answer excerpt: The cache warms on boot because the loader primes it.');
     expect(calls[0].message).not.toContain('walnut-card');
-    expect(calls[0].answer).toBe('The cache warms on boot because the loader primes it.');
   });
 
   it('isError and interrupted results never refine (C42)', async () => {
@@ -194,19 +193,10 @@ describe('trigger 2: refine once at the first answer', () => {
     expect(calls).toHaveLength(0);
   });
 
-  it('answered yes is only ever suggested; Not yet (suggestDismissed) blocks it (C47)', async () => {
-    await seedNamed('head-d', { suggestDismissed: true });
-    noteTurnUserUuid(SID, 'head-d');
-    emitResult({});
-    await settle();
-    expect(calls).toHaveLength(1);
-    expect((await metaOf(SID, 'head-d'))?.status).toBe('open');
-  });
-
   it('name at send + refine = 2 calls per question, never more (C53)', async () => {
     await patchSession(SID, {
       thread_anchors: [anchor('head-n')],
-      thread_meta: [{ headId: 'head-n', status: 'open', titleState: 'pending', question: 'is it stub-answered' }],
+      thread_meta: [{ headId: 'head-n', status: 'open', titleState: 'pending', question: 'is it warm' }],
     });
     await settle();
     noteTurnUserUuid(SID, 'head-n');
@@ -216,12 +206,12 @@ describe('trigger 2: refine once at the first answer', () => {
     await settle();
     expect(calls.map((c) => c.kind)).toEqual(['title', 'refine']);
     expect(threadAiCallCounts(SID)).toEqual({ 'head-n': 2 });
-    expect((await metaOf(SID, 'head-n'))?.status).toBe('suggested');
+    expect((await metaOf(SID, 'head-n'))?.status).toBe('open');
   });
 
   it('a refine requested while the name call runs waits for it instead of being lost', async () => {
     let release!: (v: string) => void;
-    answer = (req) => (req.kind === 'title' ? new Promise((r) => { release = r; }) : Promise.resolve('Cache warmup on boot | Answered: no'));
+    answer = (req) => (req.kind === 'title' ? new Promise((r) => { release = r; }) : Promise.resolve('Cache warmup on boot'));
     await patchSession(SID, { thread_anchors: [anchor('head-w')], thread_meta: [{ headId: 'head-w', status: 'open', titleState: 'pending' }] });
     await vi.waitFor(() => expect(calls).toHaveLength(1));
     noteTurnUserUuid(SID, 'head-w');
@@ -252,18 +242,6 @@ describe('30s sweep on every result (C54)', () => {
     emitResult({});
     await settle();
     expect(calls.map((c) => c.headId).sort()).toEqual(['s2', 's3']);
-  });
-});
-
-describe('parseRefineAnswer', () => {
-  it.each([
-    ['Title: Cache warmup | Answered: yes', 'Cache warmup', true],
-    ['Title: Cache warmup\nAnswered: no', 'Cache warmup', false],
-    ['Cache warmup Answered: YES', 'Cache warmup', true],
-    ['Just a title', 'Just a title', false],
-    ['', null, false],
-  ])('%j', (raw, title, answered) => {
-    expect(parseRefineAnswer(raw)).toEqual({ title, answered });
   });
 });
 
