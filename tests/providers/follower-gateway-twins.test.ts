@@ -29,7 +29,8 @@ describe('follower gateway daemon wiring', () => {
   it('the daemon keeps the hello flag, hands a call over before its own away answer, and end it with the socket', () => {
     expect(src).toMatch(/answersLocal = cmd\.answersLocal === true/)
     // A session's call: the follower first, its hand-back runs the same function again, marked.
-    expect(src).toMatch(/\(!external \|\| readable\) && !plan\.ownServerAsked\n/)
+    // ...but for a test run's write, which no host takes (daemon-test-run-away-twins-e2e.test.ts).
+    expect(src).toMatch(/\(!external \|\| readable\) && !plan\.ownServerAsked && !testWrite\n/)
     expect(src).toContain('if (home && followers && followerGateway.answers(home)) {')
     expect(src).toContain('ownServerAsked: true')
     // A plugin job's call: handed over with its job named, no fallback. One builder of that name

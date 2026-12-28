@@ -203,7 +203,11 @@ export function createAloneApi(deps: AloneApiDeps) {
       }
       // A test run only reads here too (web/middleware/test-run.ts, which does not run on this page).
       const label = req.method === 'GET' ? undefined : parseTestRunLabel(req.headers[TEST_RUN_HEADER])
-      if (label && !meansProduction(label) && await testRunsHeldOff()) throw new AloneError(409, TEST_RUN_CODE, heldOffMessage(label))
+      if (label && await testRunsHeldOff()) {
+        if (!meansProduction(label)) throw new AloneError(409, TEST_RUN_CODE, heldOffMessage(label))
+        // This page is up only while the leader is away, and what it takes is journaled with no label.
+        throw new AloneError(503, 'needs_leader', 'A test run writes nothing on this host while your Mac is away.')
+      }
       if (rest.length === 3 && rest[0] === 'sessions') {
         const sid = rest[1]!
         if (!SID_RE.test(sid)) throw new AloneError(400, 'bad_request', 'Invalid session id.')

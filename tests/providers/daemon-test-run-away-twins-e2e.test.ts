@@ -47,6 +47,7 @@ beforeAll(async () => {
   const mac = await connectWs(d.port)
   const beat = setInterval(() => { try { mac.send(JSON.stringify({ id: 0, cmd: 'ping' })) } catch { /* closed */ } }, BEAT / 2)
   try {
+    expect((await cmd(mac, { cmd: 'hello', run: 'run-tra-1', readOps: ['folder_list'] })).ok).toBe(true)
     expect((await startMockSession({ base, name: 'tra-a', d, mac, sid: A, home: WALNUT_HOME, task: TASK_A })).ok).toBe(true)
     expect((await cmd(mac, { cmd: 'host.slice', slice: {
       v: 1, home: WALNUT_HOME, hash: 'h-tra', asOf: Date.now(), host: 'tra',
@@ -79,6 +80,8 @@ describe.skipIf(!BUN)('a test run on a host whose leader is away', () => {
   it('an ordinary write and a test run\'s read go to the own server; a test run\'s write goes to nobody and is not kept', async () => {
     expect(await call('task_create', { title: 'An ordinary one', record_only: true })).toMatchObject({ ok: true, result: { by: 'own server' } })
     expect(await call('task_get', { id: TASK_A }, RUN)).toMatchObject({ ok: true })
+    // A read only the leader's hello named, answered by the own server.
+    expect(await call('folder_list', {}, RUN)).toMatchObject({ ok: true, result: { by: 'own server' } })
     const before = [...asked]
     expect(before).toContain('task_create')
     for (const [name, args] of [

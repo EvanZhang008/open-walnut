@@ -557,6 +557,8 @@ export interface OfflineHostDeps {
    * such a call takes the plain "needs the server" path, as before this rule.
    */
   hostActs?: { of: typeof hostActsOf; words: typeof hostActsWords }
+  /** The label of a test run's call (lib/test-run-label.ts), given as hostActs is. Absent: any value is one. */
+  testRunLabel?: typeof parseTestRunLabel
   /** The request id a message names (src/lib/op-call-id.ts), given as hostActs is. Absent: a fresh id, as before. */
   requestIdOf?: typeof requestIdOfMessage
   /** The requests this host's sessions opened at a leader (opened-requests-core.ts), given as hostActs is. Absent: only a list names them, as before. */
@@ -3031,7 +3033,7 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
   function localCall(home: string, rawCallerSid: string, capability: string, payload: Record<string, unknown>): { callerSid: string; args: Record<string, unknown>; text: string; mid: string } | null {
     if (!deps.pendingPrompt || capability !== 'tools.call') return null
     // Whether a test run may write is the server's to say (core/test-run.ts).
-    if (parseTestRunLabel(payload.testRun)) return null
+    if (ofTestRun(payload)) return null
     const callerSid = callerSidOf(home, rawCallerSid)
     const name = typeof payload.name === 'string' ? payload.name : ''
     if (LOCAL_SEND_OPS.indexOf(name) === -1 || typeof payload.argsFile === 'string') return null
@@ -4044,7 +4046,7 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
     try {
       const name = typeof payload.name === 'string' ? payload.name : ''
       // A test run's write is refused, never held (core/test-run.ts): the replay has no label, so it would be an ordinary write.
-      if (parseTestRunLabel(payload.testRun)) return null
+      if (ofTestRun(payload)) return null
       // A close: held only as a session's close of its own task, however the hold is asked; a bulk
       // call's own row only by the gateway, which sends the rest on (holdOwnClose).
       if ((CLOSE_OPS as readonly string[]).indexOf(name) !== -1) {
@@ -4353,7 +4355,7 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
     { held: GatewayResult; taskId: string; rest?: Record<string, unknown>; dropped?: number } | null {
     try {
       const name = typeof payload.name === 'string' ? payload.name : ''
-      if (capability !== 'tools.call' || (CLOSE_OPS as readonly string[]).indexOf(name) === -1 || typeof payload.argsFile === 'string' || parseTestRunLabel(payload.testRun)) return null
+      if (capability !== 'tools.call' || (CLOSE_OPS as readonly string[]).indexOf(name) === -1 || typeof payload.argsFile === 'string' || ofTestRun(payload)) return null
       if (!holdsOwnCloses(home)) return null
       const callerSid = callerSidOf(home, rawCallerSid)
       if (!callerSid || !sessionOf(home, callerSid)) return null
@@ -5347,13 +5349,18 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
     return !!deps.replica && deps.replica.keeps(home, name)
   }
 
+  /** Whether the call says it is a test run's. */
+  function ofTestRun(payload: Record<string, unknown>): boolean {
+    return deps.testRunLabel ? deps.testRunLabel(payload.testRun) !== undefined : payload.testRun !== undefined
+  }
+
   /**
    * A test run's write (core/test-run.ts): nothing on this host takes it, neither this daemon's journal nor
    * this host's own Walnut server's, for a record has no label and the Mac would replay an ordinary write.
    * It goes to a leader (the Mac, or the companion while it leads), or is refused.
    */
   function testRunWrite(payload: Record<string, unknown>, home: string): boolean {
-    return !!parseTestRunLabel(payload.testRun) && !answersRead(payload.name, home)
+    return ofTestRun(payload) && !answersRead(payload.name, home)
   }
 
   /**
@@ -5670,6 +5677,7 @@ export function createOfflineHost(deps: OfflineHostDeps) {
     watches: deps.watches ?? createTriggerWatches(),
     triggerTarget: deps.triggerTarget ?? pickHostTriggerTarget,
     hostActs: deps.hostActs ?? { of: hostActsOf, words: hostActsWords },
+    testRunLabel: deps.testRunLabel ?? parseTestRunLabel,
     requestIdOf: deps.requestIdOf ?? requestIdOfMessage,
     openedRequests: deps.openedRequests ?? createOpenedRequests,
     journal: deps.journal ?? createOfflineJournal({

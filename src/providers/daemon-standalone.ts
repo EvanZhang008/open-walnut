@@ -2378,6 +2378,7 @@ function dispatchCommand(ws: ServerWebSocket<WsData>, id: number, cmd: Record<st
       if (typeof cmd.run === 'string' && cmd.run && ws.data) {
         ws.data.serverRun = cmd.run.slice(0, 80)
         ws.data.readOps = helloReadOps(cmd.readOps)
+        if (ws.data.readOps && isServerClient(ws)) namedReadOps = ws.data.readOps
         ws.data.resendsRunIds = cmd.resendIds === true
         // A server that says it binds (gateway-binds-v1) is nobody's target until it does, for a moment.
         ws.data.helloAt = cmd.binds === true ? Date.now() : undefined
@@ -4969,6 +4970,9 @@ const FOLLOWER_WAIT_SPARE_MS = 12_000
 /** After a wait that ran out, new calls do not wait for this long (followerWaitMissed). */
 const FOLLOWER_MISS_HOLD_MS = 60_000
 
+/** The ops the last server to say hello here named read-only (helloReadOps), known after it went away; empty: none said yet. */
+let namedReadOps: ReadonlySet<string> = new Set()
+
 function sendGatewayRequest(
   capability: string,
   callerSid: string,
@@ -5036,7 +5040,8 @@ function sendGatewayRequest(
   // Walnut server's (follower-gateway-core.ts), a session's and an outside caller's read alike. It
   // comes back to the rules below when it hands it back.
   // A test run's write is no host's to take (offline-host-core.ts testRunWrite): to the companion below, or refused.
-  const testWrite = !!home && capability === 'tools.call' && offlineHost.testRunWrite(payload, home)
+  // A read the leader named in its hello stays the own server's.
+  const testWrite = !!home && capability === 'tools.call' && offlineHost.testRunWrite(payload, home) && !namedReadOps.has(String(payload.name))
   const followers = !!home && (!target || offlineHost.pendingHandover(home)) && (!external || readable) && !plan.ownServerAsked && !testWrite
   if (home && followers && followerGateway.answers(home)) {
     const fallback = () => sendGatewayRequest(capability, callerSid, payload, respond, { ...plan, ownServerAsked: true })
@@ -5068,7 +5073,7 @@ function sendGatewayRequest(
   // again when it says hello or a step later. The daemon's own away answer below is for a host with no
   // follower, or a call whose wait is over (FOLLOWER_WAIT_MS, or what the server needs of its time left).
   const waitForFollower = (): boolean => {
-    if (!home || plan.never || plan.ownServerAsked || testWrite || !followerHere(home).kept) return false
+    if (!home || plan.never || plan.ownServerAsked || !followerHere(home).kept) return false
     const now = Date.now()
     if (plan.followerBy === undefined && now - (followerWaitMissed.get(home) ?? -Infinity) < FOLLOWER_MISS_HOLD_MS) return false
     const by = plan.followerBy ?? now + FOLLOWER_WAIT_MS
@@ -5104,6 +5109,7 @@ function sendGatewayRequest(
       logMsg('info', 'gateway: this host\'s Walnut service is not seated yet', { capability, callerSid, op: payload.name })
       return respond(serviceStartingAnswer())
     }
+    if (testWrite && !target && forwardToBackup(home, capability, callerSid, payload, respond)) return
     if (!plan.never && !plan.ownServerAsked && waitForPrimary(deadline, again(plan), respond, FOLLOWER_WAIT_STEP_MS)) return
     return respond(gatewayNoServerError(home))
   }
