@@ -27,6 +27,7 @@ import { writePlannedRestart } from '../planned-restart.js'
 import { dirs, errText, exists, knobMs, readJson, readLine, rmFile, sha256File, sizeOf, writeAtomic, type Dirs } from './box-files.js'
 import { smokeBoot } from './box-smoke.js'
 import { clause } from '../../utils/format.js'
+import type { VoiceState } from '../stt/voice-state.js'
 import {
   BUILD_SCHEMA, MAX_CHUNK_BYTES, MAX_PACKAGE_BYTES, MIN_FREE_BYTES, SHA256_RE, buildIdOf, installRequestProblem, validBuildId,
   type BoxBuildStatus, type InstallRequest, type StepReply, type UploadReply,
@@ -190,9 +191,9 @@ async function activateStatus(d: Dirs): Promise<BoxBuildStatus['activate']> {
 
 export async function boxBuildStatus(): Promise<BoxBuildStatus> {
   const d = dirs()
-  const [current, trialId, attempts, failed, upload, install, activate, freeBytes] = await Promise.all([
+  const [current, trialId, attempts, failed, upload, install, activate, freeBytes, voice] = await Promise.all([
     readLine(d.current), readLine(d.trial), readLine(d.attempts), failedList(d), uploadStatus(d), installStatus(d), activateStatus(d),
-    hooks.freeBytes(d.R).catch(() => null),
+    hooks.freeBytes(d.R).catch(() => null), voiceHere(),
   ])
   const acceptance = boxAcceptance()
   const tries = Number(attempts)
@@ -211,6 +212,27 @@ export async function boxBuildStatus(): Promise<BoxBuildStatus> {
     arch: process.arch,
     node: process.version,
     freeBytes,
+    ...(voice ? { voice } : {}),
+  }
+}
+
+const VOICE_MS = 2_000
+
+/** The box's voice engine, for the Mac to show. Never holds or fails the build status. */
+async function voiceHere(): Promise<VoiceState | null> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const late = new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), VOICE_MS) })
+  const read = async () => {
+    const [{ getConfig }, { voiceState }] = await Promise.all([import('../config-manager.js'), import('../stt/voice-state.js')])
+    return voiceState(await getConfig())
+  }
+  try {
+    return await Promise.race([read(), late])
+  } catch (err) {
+    log.warn('companion build: could not read the voice engine', { error: err instanceof Error ? err.message : String(err) })
+    return null
+  } finally {
+    clearTimeout(timer)
   }
 }
 

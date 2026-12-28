@@ -18,7 +18,8 @@
  *                   how it answers such a session:
  *                   tests/core/session-channel/host-run-reads-ratchet.test.ts
  *   operate         only while the Mac is away (macAway: quiet, or this companion still leads a
- *                   host): a send, an interrupt and a prompt's answer
+ *                   host) or does not answer a ping now (leader/mac-heard.ts: it just fell asleep,
+ *                   and reads as gone only 45 s later): a send, an interrupt and a prompt's answer
  *                   go to the host's own routes as call frames on the listener link (listener-wire.ts
  *                   LISTENER_CALLS), answered by the same route table and checks the leader's calls
  *                   go through. While the Mac answers, each route relays to it as before: one path
@@ -42,6 +43,7 @@ import { listenerLinked, callListenedHost, ListenerNotLinked, standingRow, stand
 import { hostJudgedAlias, hostUnreachableSentence } from './host-judged-direct.js'
 import { LEADER_HEARTBEAT_MS } from '../leader/protocol.js'
 import { primarySuspect } from '../leader/primary-answers.js'
+import { macAnswersNow } from '../leader/mac-heard.js'
 import { callArgsOut } from './host-calls.js'
 import { NOT_OWN_SESSION, hostSessionsOff, type LiveState } from './host-api.js'
 import type { SessionRecord } from '../types.js'
@@ -140,13 +142,30 @@ export type HostRoute =
   | { kind: 'refuse'; status: number; code: string; message: string }
 
 /**
+ * The host-judged session `sid` whose host takes its operations now, whatever the Mac's state, or
+ * null (not a host's own, no linked host stands for it, sessions off here). For a caller that knows
+ * the Mac did not take the operation: the host's queue takes a message id once, so a copy the Mac
+ * still hands it later is not a second one.
+ */
+export async function hostTakesNow(sid: string): Promise<OperatedSession | null> {
+  return await hostJudgedAlias(sid) ? (await hostReadable(sid))?.t ?? null : null
+}
+
+/**
  * Where an operation of `sid` goes: `none` (not a host's own, or the Mac answers: today's path),
  * `operated` (through the host's link), or `refuse` (a host's own, the Mac away, and its link down
  * or sessions off here). A host-judged session never takes the daemon's direct path (review M2).
+ * A Mac not away yet by its heartbeat that leaves a ping unanswered is passed by too, while the
+ * host takes the operation; with no host for it, today's path keeps it for the Mac.
  */
 export async function hostRoute(sid: string): Promise<HostRoute> {
   const alias = await hostJudgedAlias(sid)
-  if (!alias || !(await macAway())) return { kind: 'none' }
+  if (!alias) return { kind: 'none' }
+  if (!(await macAway())) {
+    if (await macAnswersNow()) return { kind: 'none' }
+    const t = await hostTakesNow(sid)
+    return t ? { kind: 'operated', t } : { kind: 'none' }
+  }
   if (await sessionsOff()) {
     const { SESSIONS_NOT_KEPT } = await import('../../replica/away-kind-reads.js')
     return { kind: 'refuse', status: 503, code: 'not_kept_here', message: SESSIONS_NOT_KEPT }

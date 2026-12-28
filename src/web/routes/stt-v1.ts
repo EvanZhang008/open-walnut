@@ -244,8 +244,15 @@ export function sttEngines(config: Config, follower: boolean): Array<FeatureEngi
   if (follower) {
     engines.push({
       id: 'bridge',
-      // Bigger audio skips the relay: one bridge frame could not carry it.
-      unavailable: (input) => (input.audio.length > BRIDGE_MAX_AUDIO_B64 ? 'too-big' : null),
+      // Bigger audio skips the relay: one bridge frame could not carry it. So does a take this box
+      // can hear itself while the Mac does not answer (it just fell asleep: leader/mac-heard.ts),
+      // which would wait out the whole relay before its own engine is asked.
+      async unavailable(input) {
+        if (input.audio.length > BRIDGE_MAX_AUDIO_B64) return 'too-big'
+        if (!stt?.engine) return null
+        const { macAnswersNow } = await import('../../core/leader/mac-heard.js')
+        return await macAnswersNow() ? null : MAC_SILENT
+      },
       run: (input) => relayToMac(input, BRIDGE_STT_TIMEOUT_MS),
     })
   }
@@ -278,6 +285,8 @@ export function sttEngines(config: Config, follower: boolean): Array<FeatureEngi
 }
 
 const NOT_CHOSEN = 'not-chosen'
+/** The Mac left a ping unanswered: not asked. */
+const MAC_SILENT = 'mac-silent'
 
 /**
  * A key is saved and the hosted API is not the engine: it used to be asked here on its own, so the
@@ -306,7 +315,7 @@ function whatFailed(attempts: FeatureAttempt[]): string {
     return installingNotice()
   }
   const relay = attempts.find((a) => a.id === 'bridge')
-  const outcome = relay?.error instanceof SttRelayError ? relay.error.outcome : 'not-attempted'
+  const outcome = relay?.error instanceof SttRelayError ? relay.error.outcome : relay?.reason === MAC_SILENT ? 'unreachable' : 'not-attempted'
   return noKeyNotice(outcome)
 }
 

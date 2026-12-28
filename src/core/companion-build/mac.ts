@@ -35,6 +35,7 @@ import {
 } from './wire.js'
 import { call, createGaveUpRecord, doorRefusal, look, requestError, sha256InSlices, type Endpoint, type Reply } from './mac-door.js'
 import { createLastSeenRecord, type LastSeen } from './last-seen.js'
+import { parseVoiceState } from '../stt/voice-state.js'
 
 export type CompanionBuildState =
   | 'off' | 'no_companion' | 'checking' | 'current' | 'updating' | 'failed'
@@ -49,6 +50,7 @@ export interface CompanionBuildView {
   /**
    * The build it was last seen running and when (ms), kept across restarts of this
    * server: what the row shows while a look is still to come or could not reach it.
+   * `voice` is what heard speech on the box then (its engine, model, install and last take).
    */
   lastSeen?: Omit<LastSeen, 'origin'>
   /** `cloud_bridge.auto_update` (default on). */
@@ -130,16 +132,18 @@ void seedLastSeen()
 function showLastSeenFor(ep: Endpoint): void {
   const origin = originOf(ep)
   if (lastSeen?.origin === origin) {
-    if (view.lastSeen?.theirs !== lastSeen.theirs || view.lastSeen.at !== lastSeen.at) view = { ...view, lastSeen: { theirs: lastSeen.theirs, at: lastSeen.at } }
+    if (view.lastSeen?.theirs !== lastSeen.theirs || view.lastSeen.at !== lastSeen.at) view = { ...view, lastSeen: shown(lastSeen) }
   } else if (view.lastSeen) {
     const { lastSeen: _gone, ...rest } = view
     view = rest
   }
 }
-/** The box said which build it runs: kept in the view and on disk. */
-function sawTheirs(ep: Endpoint, id: string): void {
-  lastSeen = { theirs: id, at: Date.now(), origin: originOf(ep) }
-  view = { ...view, lastSeen: { theirs: id, at: lastSeen.at } }
+const shown = ({ origin: _origin, ...seen }: LastSeen): Omit<LastSeen, 'origin'> => seen
+/** The box said which build it runs, and what hears speech there: kept in the view and on disk. */
+function sawTheirs(ep: Endpoint, status: BoxBuildStatus): void {
+  const voice = parseVoiceState(status.voice)
+  lastSeen = { theirs: status.running.id, at: Date.now(), origin: originOf(ep), ...(voice ? { voice } : {}) }
+  view = { ...view, lastSeen: shown(lastSeen) }
   void lastSeenRecord.write(lastSeen)
 }
 let shaCache: { id: string; size: number; sha: string } | null = null
@@ -462,7 +466,7 @@ async function runFlow(reason: string, gen: number): Promise<void> {
   }
   const status = first.status
   ctx.theirs = status.running.id
-  sawTheirs(ctx.ep, ctx.theirs)
+  sawTheirs(ctx.ep, status)
   log.session.info('companion build: status', {
     reason, mine: ctx.mine, theirs: ctx.theirs, accepts: status.accepts, current: status.current,
     trial: status.trial?.id ?? null, upload: status.upload?.id ?? null, install: status.install?.state ?? null,
@@ -670,7 +674,7 @@ async function poll(ctx: Ctx, step: 'installing' | 'starting', deadlineMs: numbe
     if (l.kind === 'refused') return refused(ctx, l.kind, l.httpStatus)
     if (l.kind !== 'ok') continue
     ctx.theirs = l.status.running.id
-    sawTheirs(ctx.ep, ctx.theirs)
+    sawTheirs(ctx.ep, l.status)
     const answer = done(l.status)
     if (answer !== 'wait') return answer
   }

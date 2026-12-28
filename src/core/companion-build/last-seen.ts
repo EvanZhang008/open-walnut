@@ -9,10 +9,14 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { log } from '../../logging/index.js'
+import { parseVoiceState, type VoiceState } from '../stt/voice-state.js'
 import { validBuildId } from './wire.js'
 
-/** `origin`: the companion it was read from (its endpoint's origin): another box never shows it. */
-export interface LastSeen { theirs: string; at: number; origin: string }
+/**
+ * `origin`: the companion it was read from (its endpoint's origin): another box never shows it.
+ * `voice`: what heard speech there then; absent when that build does not say.
+ */
+export interface LastSeen { theirs: string; at: number; origin: string; voice?: VoiceState }
 
 /** A sighting of the same build is written again at most this often (its age stays honest enough). */
 const REWRITE_MS = 60_000
@@ -26,7 +30,8 @@ export function createLastSeenRecord(file: () => string) {
         const raw = JSON.parse(await fs.promises.readFile(file(), 'utf8')) as Partial<LastSeen>
         if (typeof raw.theirs !== 'string' || !validBuildId(raw.theirs) || typeof raw.at !== 'number' || !(raw.at > 0)) return null
         if (typeof raw.origin !== 'string' || !raw.origin) return null
-        written = { theirs: raw.theirs, at: raw.at, origin: raw.origin }
+        const voice = parseVoiceState(raw.voice)
+        written = { theirs: raw.theirs, at: raw.at, origin: raw.origin, ...(voice ? { voice } : {}) }
         return written
       } catch {
         return null

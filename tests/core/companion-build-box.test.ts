@@ -328,6 +328,12 @@ describe('the status', () => {
     expect(st).toMatchObject({ platform: process.platform, arch: process.arch, node: process.version, freeBytes: 100 * 1024 ** 3 })
   })
 
+  it('says what hears speech here', async () => {
+    const { voice } = await boxBuildStatus()
+    // A test server sets up no voice of its own: it says so, instead of leaving the Mac to guess.
+    expect(voice).toMatchObject({ engine: null, available: false, why: expect.any(String), setup: 'idle' })
+  })
+
   it('names the running build, base or launched, trial or not; free disk from the filesystem', async () => {
     _setBoxHooksForTesting({ restartSelf: () => { restarts++ } })
     let st = await boxBuildStatus()

@@ -17,8 +17,12 @@ vi.mock('../../../src/core/stt/voice-archive-replication.js', () => ({
   deferVoiceReplication: vi.fn(), startVoiceArchiveReplication: vi.fn().mockResolvedValue(undefined),
 }));
 const bridgeRequest = vi.fn();
+/** When the Mac's bridge last brought anything (null: this box cannot tell, so the Mac is asked). */
+const mac = vi.hoisted(() => ({ heardAt: null as number | null }));
 vi.mock('../../../src/web/ws/bridge-registry.js', () => ({
   bridgeRequest: (...args: unknown[]) => bridgeRequest(...args),
+  bridgeForHost: () => { if (mac.heardAt === null) throw new Error('not told'); return { connected: true }; },
+  bridgeLastInbound: () => mac.heardAt,
 }));
 
 // An engine set up on the companion itself, and the hosted API: both stand-ins.
@@ -41,6 +45,7 @@ import express from 'express';
 import request from 'supertest';
 import { sttV1Router } from '../../../src/web/routes/stt-v1.js';
 import { updateConfig } from '../../../src/core/config-manager.js';
+import { _resetMacHeardForTesting } from '../../../src/core/leader/mac-heard.js';
 
 function makeApp() {
   const app = express();
@@ -66,6 +71,33 @@ describe('POST /api/v1/stt/transcribe (cloud companion)', () => {
     vi.stubEnv('OPENAI_API_KEY', '');
     setupStatus.mockReset();
     setupStatus.mockReturnValue({ state: 'idle' });
+    mac.heardAt = null;
+    _resetMacHeardForTesting(30);
+  });
+
+  // A Mac that just fell asleep still looks connected, and its relay waits 100 s.
+  it('hears a take itself, at once, while the Mac leaves a ping unanswered', async () => {
+    await updateConfig({ stt: { engine: 'qwen' } });
+    mac.heardAt = Date.now() - 10_000;
+    bridgeRequest.mockImplementation(async (_h: string, cmd: string) => { if (cmd === 'ping') throw new Error('timed out'); return new Promise(() => {}); });
+    transcribeAudio.mockResolvedValue({ text: 'heard here', durationMs: 80 });
+    const res = await post({ audio: 'aGVsbG8=', format: 'm4a' });
+    expect(res.status, JSON.stringify(res.body)).toBe(200);
+    expect(res.body).toMatchObject({ text: 'heard here', via: 'local' });
+    // The next one asks no ping of its own.
+    await post({ audio: 'aGVsbG8=', format: 'm4a' });
+    expect(bridgeRequest.mock.calls.map((c) => c[1])).toEqual(['ping']);
+    // Heard again: the Mac's engine is asked first, as before.
+    mac.heardAt = Date.now();
+    bridgeRequest.mockResolvedValue({ ok: true, text: 'the Mac heard', durationMs: 60 });
+    expect((await post({ audio: 'aGVsbG8=', format: 'm4a' })).body).toMatchObject({ via: 'bridge' });
+  });
+
+  it('with no engine of its own, a silent Mac is still asked: nothing else could hear it', async () => {
+    mac.heardAt = Date.now() - 10_000;
+    bridgeRequest.mockResolvedValue({ ok: true, text: 'late words', durationMs: 60 });
+    expect((await post({ audio: 'aGVsbG8=', format: 'm4a' })).body).toMatchObject({ via: 'bridge' });
+    expect(bridgeRequest.mock.calls.map((c) => c[1])).toEqual(['stt']);
   });
 
   // Voice stays on the user's own machines: a key in the process env (the old

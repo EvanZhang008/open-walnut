@@ -79,6 +79,15 @@ describe('a send by its id once (onceById)', () => {
     expect((await getQueue(SID)).map((m) => m.id)).toEqual([other])
   })
 
+  it('a phone\'s words a person gave up before they ran are not brought back by the Mac\'s later copy of them', async () => {
+    const phone = 'qm-mobile-0a1b2c3d4e5f'
+    await sendMessageToSession(SID, 'buy the seeds', { source: 'mobile', messageId: phone, onceById: true })
+    expect(await deleteMessage(SID, phone)).toBe(true)
+    resetCache()
+    await sendMessageToSession(SID, 'buy the seeds', { source: 'mobile', messageId: phone, onceById: true })
+    expect(await getQueue(SID)).toEqual([])
+  })
+
   it('without onceById nothing changes: a row that ran is queued again by the same id', async () => {
     await sendMessageToSession(SID, 'the fire', { source: 'routine-trigger', messageId: ID })
     await takeLinesForHost(SID)

@@ -100,6 +100,7 @@ interface Box {
   upload: { id: string; size: number; sha: string; data: Buffer[]; received: number; complete: boolean } | null
   /** GET leaves the upload out (a box that lost track of it in its status). */
   hideUpload: boolean
+  voice?: unknown
   install: BoxBuildStatus['install']
   activate: BoxBuildStatus['activate']
   installPolls: number
@@ -172,7 +173,7 @@ function status(): BoxBuildStatus {
     running: box.running, current: box.current, trial: null, failed: box.failed,
     upload: u && !box.hideUpload ? { id: u.id, received: u.received, size: u.size, complete: u.complete } : null,
     install: box.install, activate: box.activate,
-    platform: 'linux', arch: 'arm64', node: box.node, freeBytes: 10 * 1024 ** 3,
+    platform: 'linux', arch: 'arm64', node: box.node, freeBytes: 10 * 1024 ** 3, ...(box.voice ? { voice: box.voice as BoxBuildStatus['voice'] } : {}),
   }
 }
 
@@ -591,6 +592,25 @@ describe('tickCompanionBuild', () => {
     expect(view.lastSeen).not.toHaveProperty('origin')
     await tickCompanionBuild('retry') // joins that look
     expect(companionBuildView()).toMatchObject({ state: 'box_off', theirs: OLD, lastSeen: { theirs: OLD } })
+    fs.rmSync(seenFile, { force: true })
+  })
+
+  it('shows what hears speech on the companion, across a restart too; an older box says nothing', async () => {
+    const seenFile = path.join(WALNUT_HOME, 'cache', 'companion-build-seen.json')
+    fs.rmSync(seenFile, { force: true })
+    await _resetCompanionBuildForTesting()
+    box.accepts = false
+    await tickCompanionBuild('probe')
+    expect(companionBuildView().lastSeen).toEqual({ theirs: OLD, at: expect.any(Number) })
+    const voice = { engine: 'qwen', model: 'Qwen3-ASR-0.6B', available: true, setup: 'ready', runtime: 'llama 0.6B', lastTake: { at: 5, ms: 2400, audioMs: 4000 } }
+    box.voice = { ...voice, text: 'words the Mac never asked for' }
+    fs.rmSync(seenFile, { force: true })
+    await _resetCompanionBuildForTesting()
+    await tickCompanionBuild('retry')
+    expect(companionBuildView().lastSeen!.voice).toEqual(voice)
+    await _resetCompanionBuildForTesting()
+    expect((await refreshCompanionBuildView()).lastSeen!.voice).toEqual(voice)
+    await tickCompanionBuild('retry')
     fs.rmSync(seenFile, { force: true })
   })
 

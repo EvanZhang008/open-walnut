@@ -13,6 +13,7 @@
  */
 
 import crypto from 'node:crypto'
+import type { VoiceState } from '../stt/voice-state.js'
 
 export const BRIDGE_BUILD_PATH = '/bridge/build'
 export const BUILD_SCHEMA = 1
@@ -82,6 +83,8 @@ export interface BoxBuildStatus {
   node: string
   /** Free bytes where builds live, or null when the box cannot tell. */
   freeBytes: number | null
+  /** What hears speech on the box (stt/voice-state.ts). Absent on an older box, or when it could not tell in time. */
+  voice?: VoiceState
 }
 
 export interface UploadReply {

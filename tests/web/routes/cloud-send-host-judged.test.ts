@@ -129,23 +129,22 @@ describe('never the daemon\'s direct send (M2)', () => {
     expect(directCalls()).toEqual([])
   })
 
-  it('a later send never overtakes a picture send still moving its pictures (review round 1 of land 8, S1)', async () => {
+  it('a later send never overtakes a picture send still moving its pictures: held behind it, then sent (review round 1 of land 8, S1)', async () => {
     const png = { data: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', mediaType: 'image/png' }
     let release!: () => void
     k.gate = new Promise((r) => { release = r })
     const a = send({ text: 'what is wrong in these?', messageId: 'qm-mobile-o1', images: [png, png, png] }).then((r) => r)
     await vi.waitFor(() => expect(k.entered).toEqual(['qm-mobile-o1']))
-    // B waits for A to its own deadline, then is refused retryable: never queued on the host first.
+    // B waits for A to its own deadline, then is held behind it: never queued on the host first.
     const b = await send({ text: 'also check the log', messageId: 'qm-mobile-o2' })
-    expect(b.status, JSON.stringify(b.body)).toBe(503)
-    expect(b.body.error.code).toBe('bridge_offline')
+    expect(b.status, JSON.stringify(b.body)).toBe(202)
+    expect(b.body).toMatchObject({ messageId: 'qm-mobile-o2', queued: true })
     expect(k.sends).toEqual([])
-    expect(await readSendOutcome(SID, 'qm-mobile-o2')).toBeNull()
     release()
     expect((await a).status).toBe(202)
-    // The phone's retry of B, once A is in: queued after it.
-    expect((await send({ text: 'also check the log', messageId: 'qm-mobile-o2' })).status).toBe(202)
-    expect(k.sends.map((x) => x.messageId)).toEqual(['qm-mobile-o1', 'qm-mobile-o2'])
+    // Once A is in, B follows by itself.
+    await vi.waitFor(() => expect(k.sends.map((x) => x.messageId)).toEqual(['qm-mobile-o1', 'qm-mobile-o2']), { timeout: 10_000 })
+    await vi.waitFor(async () => expect((await readSendOutcome(SID, 'qm-mobile-o2'))?.state).toBe('relayed'))
   }, 30_000)
 
   it('the host\'s link down: a 503 bridge_offline, no relay and no direct send', async () => {

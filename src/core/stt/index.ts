@@ -22,6 +22,7 @@ import { createQwenEngine } from './engine-qwen.js';
 import { writeRecordingSecondary } from './recordings.js';
 import { vocabWords } from './vocab.js';
 import { voiceOffHere } from './voice-here.js';
+import { noteTakeHeard } from './voice-state.js';
 
 export type { SttEngine, SttRequest, SttResult } from './types.js';
 export { STT_ENGINE_SENDS } from './sends-by-engine.js';
@@ -459,6 +460,7 @@ export async function transcribeAudio(config: Config, req: SttRequest, opts: Tra
   // The engine's words are the text: no list rewrites them afterwards
   // (2026-11-09, the user: "just what ever we said it should send it, without
   // modify"). Only its read-back of its own context, words never said, goes.
+  noteTakeHeard(result.durationMs, result.audioMs);
   return { ...result, engine: engine.name, ...(engine.model ? { model: engine.model } : {}) };
 }
 

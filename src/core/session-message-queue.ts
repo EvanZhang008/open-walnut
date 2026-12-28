@@ -223,8 +223,10 @@ export async function enqueueMessage(
     if (opts?.onceById && opts.id && fateOf(s, opts.id) === 'taken' && !s.queues[sessionId].some((m) => m.id === opts.id)) {
       return { queueDepth: s.queues[sessionId].length, existing: null, ranAlready: true };
     }
-    // A trigger fire's row a person removed, or Walnut set aside unrun, before it ran: a replay of it is not queued again.
-    if (opts?.onceById && opts.id && isTriggerFireMessageId(opts.id) && fateOf(s, opts.id) === 'removed' && !s.queues[sessionId].some((m) => m.id === opts.id)) {
+    // A row a person removed before it ran, or a trigger fire's Walnut set aside unrun: a replay of it is not
+    // queued again. A phone's words reach a host's queue by two roads (the companion, and the Mac once it
+    // wakes): the later copy must not bring back what he gave up.
+    if (opts?.onceById && opts.id && (isTriggerFireMessageId(opts.id) || isPhoneMessageId(opts.id)) && fateOf(s, opts.id) === 'removed' && !s.queues[sessionId].some((m) => m.id === opts.id)) {
       return { queueDepth: s.queues[sessionId].length, existing: null, ranAlready: true };
     }
     // A phone message the companion relayed, a row taken once: its fate is written with its row.

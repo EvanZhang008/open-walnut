@@ -6,7 +6,9 @@
  * "queued" message that silently went away: it is delivered (by the primary's
  * queue, or by the host's direct path when no primary is behind the host), it
  * waits (its host or session is held this pass), or it is settled as one that
- * will not go, with the sentence the phone is told (send-outcomes.ts).
+ * will not go, with the sentence the phone is told (send-outcomes.ts). A session
+ * its host runs itself takes its rows into that host's queue while the Mac does
+ * not answer, whatever a relay did with them before: the queue takes an id once.
  *
  * Nothing here starts a delivery the session-order rule forbids, and a direct
  * delivery whose outcome a crash lost is resolved by asking the host, never by
@@ -34,6 +36,8 @@ import { directDeliveryGate, resolveDirectIntent, type GatePass } from './send-d
 const FLUSH_ATTEMPTS_MAX = 50;
 /** Same budget the live route gives the relay (the daemon's own is 45s). */
 const RELAY_RPC_TIMEOUT_MS = 50_000;
+/** A held row's words into the queue of the host that runs its session: a small write there. */
+const HOST_QUEUE_TIMEOUT_MS = 15_000;
 
 /** What the phone is told for a message a person removed on the Mac before it ran. */
 export const REMOVED_ON_MAC = 'Not sent: it was removed on your Mac before it ran.';
@@ -161,7 +165,7 @@ export async function flushOnce(onlyHost?: string): Promise<{ sent: number; wait
       await settleUnsendable(op, file, 'send_expired', `Not sent: it waited more than a day for ${host}.`, 'it waited more than a day');
       continue;
     }
-    if (heldHosts.has(op.host) || heldSessions.has(op.sessionId)) continue;
+    if (heldSessions.has(op.sessionId)) continue;
     // A send of the session accepted before this row is still being handed
     // over: the row waits behind it; its answer drains the session again.
     // So does a row whose direct delivery is running here right now.
@@ -170,8 +174,15 @@ export async function flushOnce(onlyHost?: string): Promise<{ sent: number; wait
       heldSessions.add(op.sessionId);
       continue;
     }
-    // The route's own relay of it is still out: never a second one beside it.
-    if (relayStillOut(op.messageId)) {
+    // The session's own host takes it now (it runs the session, and the Mac does not answer).
+    const { hostRoute } = await import('./session-channel/companion-host-ops.js');
+    const route = await hostRoute(op.sessionId);
+    const viaHost = route.kind === 'operated' ? route.t : null;
+    // What holds the host's other rows (a relay the Mac never answers) is not in this one's way.
+    if (!viaHost && heldHosts.has(op.host)) continue;
+    // The route's own relay of it is still out: never a second one beside it. The host's queue is
+    // none: it takes the id once, and the relay went to a Mac asleep.
+    if (!viaHost && relayStillOut(op.messageId)) {
       heldSessions.add(op.sessionId);
       waitingSoon = true;
       continue;
@@ -240,6 +251,13 @@ export async function flushOnce(onlyHost?: string): Promise<{ sent: number; wait
         continue;
       }
       op = saved.row;
+    }
+    // A session its host runs, the Mac away or silent: into the host's queue, never a relay that waits on the Mac.
+    if (viaHost) {
+      const outcome = await deliverBankedThroughHost(op, file, viaHost);
+      if (outcome === 'delivered') sent++;
+      else { heldSessions.add(op.sessionId); waitingSoon = true; }
+      continue;
     }
     // The Mac gave it back and fenced it: only the direct path may deliver it,
     // and a relay of it would be refused there (mobile-relay-ledger.ts).
@@ -371,11 +389,11 @@ export async function flushOnce(onlyHost?: string): Promise<{ sent: number; wait
   return { sent, waitingSoon };
 }
 
-/** A row the host's direct path delivered: the leader never saw it, so it is saved for its Threads. */
-async function noteDirectDelivery(op: QueuedSessionSend): Promise<void> {
+/** A row delivered without the leader, which never saw it: saved for its Threads. */
+async function noteDirectDelivery(op: QueuedSessionSend, how: 'direct' | 'host' = 'direct'): Promise<void> {
   const { noteSentWithoutLeader } = await import('./sessions/sent-without-leader.js');
   await noteSentWithoutLeader({
-    sessionId: op.sessionId, messageId: op.messageId, text: op.message, madeAt: rowAcceptedAt(op), how: 'direct',
+    sessionId: op.sessionId, messageId: op.messageId, text: op.message, madeAt: rowAcceptedAt(op), how,
     person: op.person === true,
     ...(typeof op.threadId === 'string' ? { threadId: op.threadId, ...followUpWire(op) } : {}),
   });
@@ -407,6 +425,32 @@ async function settleUnreadable(file: string, err: unknown): Promise<void> {
 }
 
 /**
+ * A held row of a session its host runs itself, into that host's queue. Safe for a row a relay may
+ * have carried: the Mac hands the same id to the same queue, which takes it once (and never again
+ * after a person removed it there: session-message-queue.ts enqueueMessage `onceById`).
+ */
+async function deliverBankedThroughHost(
+  op: QueuedSessionSend, file: string, t: import('./session-channel/companion-host-ops.js').OperatedSession,
+): Promise<'delivered' | 'hold-session'> {
+  const { sendViaHost } = await import('./session-channel/companion-host-ops.js');
+  const a = await sendViaHost(t, { text: op.message, messageId: op.messageId, timeoutMs: HOST_QUEUE_TIMEOUT_MS });
+  if (a.status !== 202) {
+    if (a.maybeTaken) await markRowMaybeRelayed(op);
+    log.session.info('send-queue: the host did not take a held send into its queue; it stays held', {
+      opId: op.opId, sessionId: op.sessionId, host: op.host, messageId: op.messageId, status: a.status, maybeTaken: a.maybeTaken === true,
+    });
+    return 'hold-session';
+  }
+  await markSendOutcome(op.sessionId, op.messageId, 'relayed');
+  await noteDirectDelivery(op, 'host');
+  await removeRow(op, file);
+  log.session.info('send-queue: held send queued on the host that runs its session', {
+    opId: op.opId, sessionId: op.sessionId, host: op.host, messageId: op.messageId, heldMs: Date.now() - rowAcceptedAt(op),
+  });
+  return 'delivered';
+}
+
+/**
  * The host's daemon has no primary behind it: deliver a banked row by the host's
  * direct path, when that can be neither a second delivery nor an overtaking one
  * (send-direct-gate.ts). `freed`: the Mac already gave it back. Returns what the
@@ -421,10 +465,14 @@ async function deliverBankedDirect(
     return 'dropped';
   }
   // A session its host judges is never written into its CLI behind that host (session-channel/
-  // host-judged-direct.ts): the row stays banked, for the Mac's relay or the host's own link, and
-  // the Mac is not asked to give it back.
+  // host-judged-direct.ts): its host queues the row, or it stays banked while that host is not
+  // linked. The Mac is not asked to give it back.
   const { directToDaemonAllowed } = await import('./session-channel/host-judged-direct.js');
-  if (!(await directToDaemonAllowed(op.sessionId, 'send-queue-sweep'))) return 'hold-session';
+  if (!(await directToDaemonAllowed(op.sessionId, 'send-queue-sweep'))) {
+    const { hostTakesNow } = await import('./session-channel/companion-host-ops.js');
+    const t = await hostTakesNow(op.sessionId);
+    return t ? deliverBankedThroughHost(op, file, t) : 'hold-session';
+  }
   if (!opts.freed) {
     // A relay of it went out once: the Mac's queue may hold it, and only that
     // queue may deliver it, unless the Mac says it does not hold it. And never

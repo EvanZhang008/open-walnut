@@ -7,7 +7,8 @@
  * What cannot go now is held here (core/send-queue.ts) and answered 202 with
  * the same messageId; the drain delivers it when the hop it waits on returns.
  * A host with no Mac behind it takes the send by its direct path instead
- * (cloud-send-direct.ts). Every answer reaches the phone within
+ * (cloud-send-direct.ts), or, for a session it runs itself, into its own queue
+ * (sendThroughHost). Every answer reaches the phone within
  * SEND_ANSWER_DEADLINE_MS, on every path, and every refusal names the hop that
  * failed (cloud-send-words.ts).
  */
@@ -19,6 +20,7 @@ import {
 } from '../../core/sessions/cloud-session-host.js'
 import { inHostTerms } from '../../core/hosts/host-display-name.js'
 import { CloudImageError, type SessionImage } from '../../core/sessions/cloud-images.js'
+import type { HostAnswer, OperatedSession } from '../../core/session-channel/companion-host-ops.js'
 import { log } from '../../logging/index.js'
 import { boxHopRefusal, boxWire, pressWire, THREAD_BOX_CAP, type BoxRef, type PressRef } from '../../core/org/box-ref.js'
 import {
@@ -54,6 +56,12 @@ const RELAY_WINDOW_FLOOR_MS = 1_500
  */
 const HOST_PROBE_AFTER_MS = 3_000
 const HOST_PROBE_TIMEOUT_MS = 3_000
+/**
+ * A relay still unanswered after this long asks whether the Mac answers at all: one that fell asleep
+ * a moment before was handed the message and keeps it until it wakes. A session its host runs goes
+ * into that host's queue then, which takes the id once whoever hands it over.
+ */
+const MAC_PROBE_AFTER_MS = 1_500
 
 /**
  * Resolve a session's host for a cloud branch, or ANSWER the client and return
@@ -240,8 +248,9 @@ async function cloudSendOnce(
     sendError(res, 409, prior.code ?? 'not_sent', prior.message ?? 'Not sent.')
     return
   }
-  // A session its host judges, the Mac away: past the stop gate and the ledger above, it goes
-  // through the host's listener link only (session-channel/companion-host-ops.ts hostRoute).
+  // A session its host judges, the Mac away or silent: past the stop gate and the ledger above, it goes
+  // through the host's listener link only (session-channel/companion-host-ops.ts hostRoute), or is held
+  // below behind an earlier send of the session (the sweep takes held ones through the host too).
   if (await sendThroughHost(res, sessionId, text, images, messageId, prior?.state, order, { acceptedAt, ...heard })) return
   // A relay of an earlier try may sit in the Mac's queue: only the relay may
   // deliver this message from now on, so a bank of it is relay-only too.
@@ -366,11 +375,27 @@ async function cloudSendOnce(
     const probeTimer = host === MAC_BRIDGE_ALIAS || relayWindowMs <= HOST_PROBE_AFTER_MS ? null
       : setTimeout(() => { probe.answers = hostBridgeAnswers(host) }, HOST_PROBE_AFTER_MS)
     probeTimer?.unref?.()
+    let settled = false
     const raced = await Promise.race([
       relayPromise,
       new Promise<'deadline'>((r) => setTimeout(() => r('deadline'), relayWindowMs).unref?.()),
+      hostWhileMacSleeps(sessionId, () => settled),
     ])
+    settled = true
     if (probeTimer) clearTimeout(probeTimer)
+    if (raced !== 'deadline' && 'takenBy' in raced) {
+      // Out to a Mac asleep: whatever it does with it later, the host's queue holds the id already.
+      void relayPromise.catch(() => {})
+      const a = await queueOnHost(raced.takenBy as OperatedSession, { sessionId, text, images: [], messageId, answerBy: order.answerBy, acceptedAt, ...heard })
+      if (a.status !== 202 && await holdIt('the Mac is silent and its host did not take it yet')) {
+        await queue.markSendOutcome(sessionId, messageId, 'maybe-relayed')
+        res.status(202).json(await held())
+        void drainBankedSends()
+        return
+      }
+      res.status(a.status).json(a.body)
+      return
+    }
     if (raced === 'deadline') {
       // The relay is out and unanswered: relay-only from here (never direct).
       const hostSilent = probe.answers ? !(await probe.answers) : false
@@ -474,6 +499,19 @@ async function cloudSendOnce(
     // This relay forwarded nothing: the message is back where it was (still
     // relay-only when an earlier relay of it may have gone out).
     await queue.clearRelayIntent(sessionId, messageId)
+    // A session its host runs itself: its host queues it, once by its id, though the Mac still reads as up.
+    const ops = await import('../../core/session-channel/companion-host-ops.js')
+    const t = await ops.hostTakesNow(sessionId)
+    if (t) {
+      const a = await queueOnHost(t, { sessionId, text, images: [], messageId, answerBy: order.answerBy, acceptedAt, ...heard })
+      if (a.status >= 500 && await holdIt('its host did not take it yet', { provablyUnsent: !relayedBefore && !a.maybeTaken, macLinkDown: true })) {
+        res.status(202).json(await held())
+        void drainBankedSends()
+        return
+      }
+      res.status(a.status).json(a.body)
+      return
+    }
     const { sendDirectOrHold } = await import('./cloud-send-direct.js')
     await sendDirectOrHold({
       res, sessionId, host, hostName, hostLabel: projected.hostLabel, text, messageId, stopFence, acceptedAt,
@@ -513,9 +551,9 @@ async function cloudSendOnce(
  * id later, is queued once there), its outcome recorded in the ledger like a relay's. Its pictures are
  * saved on the host first, as a legacy send's are (companion-host-ops.ts sendViaHost). Never the
  * daemon's direct send behind its judge's back: with its link down, a refusal the phone shows.
- * ORDER: an earlier send of the session still out (a picture send moving its pictures) keeps this
- * one off the host, or the newer words would reach the CLI first: a retryable refusal, as nothing
- * here can hold it behind the earlier one; the phone's retry of the same id goes once that is in.
+ * ORDER: an earlier send of the session still out (a picture send moving its pictures), or held here
+ * since before the Mac went, keeps this one off the host, or the newer words would reach the CLI first:
+ * it is held behind the earlier one, and the sweep hands both to the host in order.
  * False: not this path.
  */
 async function sendThroughHost(
@@ -527,20 +565,44 @@ async function sendThroughHost(
   const route = await ops.hostRoute(sessionId)
   if (route.kind === 'none') return false
   if (route.kind === 'refuse') { sendError(res, route.status, route.code, route.message); return true }
-  if (order.behind) { sendError(res, 503, 'bridge_offline', 'An earlier message to this session is still on its way; retrying automatically'); return true }
   const queue = await import('../../core/send-queue.js')
+  if (order.behind || await queue.sessionHasBankedSend(sessionId)) return false
   // A direct delivery of it may have run (send-direct-gate.ts): sending it again could run it twice.
   if (prior === 'direct-intent') { sendError(res, 409, 'delivery_unknown', queue.unknownFateMessage('the session\'s host')); return true }
-  const a = await ops.sendViaHost(route.t, { text, messageId, images, timeoutMs: Math.max(1_000, order.answerBy - Date.now()) })
+  const a = await queueOnHost(route.t, { sessionId, text, images, messageId, answerBy: order.answerBy, ...sent })
+  res.status(a.status).json(a.body)
+  return true
+}
+
+/** Once a relay has waited MAC_PROBE_AFTER_MS and the Mac is silent: the host that takes the session itself. Else never settles. */
+async function hostWhileMacSleeps(sessionId: string, over: () => boolean): Promise<{ takenBy: OperatedSession }> {
+  await new Promise((r) => { setTimeout(r, MAC_PROBE_AFTER_MS).unref?.() })
+  const never = new Promise<never>(() => {})
+  if (over()) return never
+  try {
+    const { hostRoute } = await import('../../core/session-channel/companion-host-ops.js')
+    const route = await hostRoute(sessionId)
+    return route.kind === 'operated' && !over() ? { takenBy: route.t } : never
+  } catch { return never }
+}
+
+/** Queue a send on the host that runs its session, and record what became of it in the ledger. */
+async function queueOnHost(
+  t: OperatedSession,
+  o: SendHeard & { sessionId: string; text: string; images: SessionImage[]; messageId: string; answerBy: number; acceptedAt: number },
+): Promise<HostAnswer> {
+  const { sessionId, messageId, text, images } = o
+  const { sendViaHost } = await import('../../core/session-channel/companion-host-ops.js')
+  const queue = await import('../../core/send-queue.js')
+  const a = await sendViaHost(t, { text, messageId, images, timeoutMs: Math.max(1_000, o.answerBy - Date.now()) })
   if (a.status === 202) {
     await queue.markSendOutcome(sessionId, messageId, 'relayed')
     // Queued on the host, which files nothing (a follower): a person's words are saved for the leader's Threads.
     const { noteSentWithoutLeader } = await import('../../core/sessions/sent-without-leader.js')
     // Its pictures went beside the words (the host saved them), so the record says so (org/follow-up-answer.ts).
-    await noteSentWithoutLeader({ sessionId, messageId, text, madeAt: sent.acceptedAt, how: 'host', person: sent.person === true, ...(sent.threadId ? { threadId: sent.threadId, ...boxWire(sent.threadBox), ...pressWire(sent.threadPress) } : {}), ...(images.length ? { pictures: images.length } : {}) })
+    await noteSentWithoutLeader({ sessionId, messageId, text, madeAt: o.acceptedAt, how: 'host', person: o.person === true, ...(o.threadId ? { threadId: o.threadId, ...boxWire(o.threadBox), ...pressWire(o.threadPress) } : {}), ...(images.length ? { pictures: images.length } : {}) })
   } else if (a.maybeTaken) await queue.markSendOutcome(sessionId, messageId, 'maybe-relayed')
-  res.status(a.status).json(a.body)
-  return true
+  return a
 }
 
 /**

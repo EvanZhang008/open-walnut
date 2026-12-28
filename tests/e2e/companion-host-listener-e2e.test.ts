@@ -7,6 +7,8 @@
  *
  *   P1 linked   a host-judged session runs on the host; the host's service dials the companion's
  *               listener door with its bridge token, and the companion's phone API lists the session
+ *   P1b asleep  words sent the moment the Mac falls asleep, before anything counts it as away, run on
+ *               the host while it sleeps, in order; the Mac woken, each ran once and it knows both
  *   P2 away     the Mac stopped (SIGSTOP of its server and daemon): past the takeover window the
  *               companion answers from the host's word (detail `viaHost`), and the list still shows it
  *   P3 stream   a send from the phone is queued on the host under the phone's id and answered; its
@@ -116,6 +118,36 @@ describe.skipIf(!RUN)('the phone operates a host-judged session through the comp
     expect(d.status, JSON.stringify(d.json)).toBe(200)
     expect(d.json.viaHost).toBeUndefined()
   }, 600_000)
+
+  it('P1b: words sent the moment the Mac falls asleep run on the host while it sleeps, once, in order', async () => {
+    const words = ['ROUND asleep first', 'ROUND asleep second']
+    const ids = words.map(() => mid())
+    h.c.sleepMac()
+    const at = Date.now()
+    const took: number[] = []
+    try {
+      for (const [i, text] of words.entries()) {
+        const sent = await h.phone('POST', `/api/v1/sessions/${sid}/messages`, { text, messageId: ids[i] })
+        expect(sent.status, JSON.stringify(sent.json)).toBe(202)
+        took.push(Date.now() - at)
+      }
+      // The Mac is still stopped: only the host can have run them.
+      for (const text of words) await waitFor(async () => resultsOf((await hostFacts()).recs, sid, `echo: ${text}`).length === 1, 45_000, `${text} to run on the host while the Mac sleeps`).catch(fail)
+      expect(h.c.asleep()).toBe(true)
+    } finally {
+      process.stdout.write(`companion-host-listener-e2e: P1b answered at ${took.join(', ')} ms, both ran by ${Date.now() - at} ms after the Mac fell asleep\n`)
+      h.c.wakeMac()
+    }
+    // What the sleeping Mac was handed reaches it now: the host's queue has each id already.
+    await untilFactsStill(h, { timeoutMs: 120_000 }).catch(fail)
+    for (const text of words) {
+      expect(resultsOf((await hostFacts()).recs, sid, `echo: ${text}`), text).toHaveLength(1)
+      await waitFor(async () => (await channelEvents(sid)).filter((e) => e.name === 'session:result' && String(e.data?.result ?? '').includes(text)).length === 1, 60_000, `${text} on the Mac once`).catch(fail)
+    }
+    const order = (await hostFacts()).recs.filter((r) => r.sid === sid && r.name === 'session:result').map((r) => String(r.data?.result ?? '')).filter((t) => t.includes('ROUND asleep'))
+    expect(order.map((t) => words.findIndex((w) => t.includes(w)))).toEqual([0, 1])
+    expect((await h.phone('GET', `/api/v1/sessions/${sid}/messages/${ids[0]}`)).json).toMatchObject({ state: 'delivered' })
+  }, 400_000)
 
   it('P2: the Mac stopped, the companion answers from the host\'s word, and the list still shows the session', async () => {
     await waitFor(() => (replicaKnowsDefaultHost(h.c, 'Acme', HOST_KEY) ? true : null), 60_000, 'the host\'s copy to hold the project\'s default host').catch(fail)
