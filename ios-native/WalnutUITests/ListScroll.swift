@@ -151,14 +151,22 @@ func dragOffField(start: CGFloat, dy: CGFloat, band: ClosedRange<CGFloat>, field
     return (pick.0, up ? -pick.1 : pick.1)
 }
 
+/// The element's frame, nil when the list has it no more. `exists` then `frame` is two questions,
+/// and a lazy list may drop the row between them, which fails the test on the spot.
+func frameIfThere(_ element: XCUIElement) -> CGRect? {
+    guard let frame = readOnce(element)?.frame, !frame.isEmpty else { return nil }
+    return frame
+}
+
 /// Scrolls the list until `need(frame)` reads 0 for `target`, in at most `tries` drags that aim
 /// at it; true when it got there. `need` says how far (points, down positive) the element must
 /// still move. An element the list has not built yet is looked for upward with `up`, else
 /// downward, a band's height a drag for up to `searches` drags (at the largest text sizes a list
 /// is a dozen screens long); one a drag carried out of the list (a lazy list drops it) is looked
-/// for back the way it came. `band` is where the drags start and how far they go, when the list
-/// shows less than `listBand` (a sticky header over its top). No drag starts on `field`, the view
-/// being typed in (`dragList`).
+/// for back the way it came, then to both sides in turn, twice as far each time: a list back at its
+/// end stands still, and would be dragged against it for good. `band` is where the drags start and
+/// how far they go, when the list shows less than `listBand` (a sticky header over its top). No drag
+/// starts on `field`, the view being typed in (`dragList`).
 @discardableResult
 func scrollList(_ app: XCUIApplication, _ target: XCUIElement, up: Bool = false, tries: Int = 16,
                 searches: Int = 30, band shown: (() -> ClosedRange<CGFloat>)? = nil,
@@ -171,19 +179,22 @@ func scrollList(_ app: XCUIApplication, _ target: XCUIElement, up: Bool = false,
     // after a drag that moved nothing.
     var least: CGFloat = 24
     var aimed = 0, searched = 0
+    // Drags still to make this way before a search turns round; unlimited until a drag lost the row.
+    var sweep = Int.max, left = Int.max
     while aimed < tries, searched < searches {
         let band = shown?() ?? listBand(app)
         let room = max(60, band.upperBound - band.lowerBound - 60)
-        guard target.exists, !target.frame.isEmpty else {
+        guard frameIfThere(target) != nil else {
             // Not built yet: about a band's height a drag, so the row comes into the band.
             dragList(app, by: toward * room / max(1, gain), in: band, avoiding: field)
             searched += 1
+            left -= 1
+            if left == 0 { (toward, sweep) = (-toward, sweep * 2); left = sweep }
             continue
         }
         aimed += 1
         waitStill(target, timeout: 3)
-        guard target.exists else { continue }
-        let start = target.frame
+        guard let start = frameIfThere(target) else { continue }
         let wanted = need(start)
         if wanted == 0 { return true }
         toward = wanted > 0 ? 1 : -1
@@ -191,13 +202,14 @@ func scrollList(_ app: XCUIApplication, _ target: XCUIElement, up: Bool = false,
         // The gain is learned from the drag made, which is shorter when it started off the field.
         let dragged = dragList(app, by: command, in: band, avoiding: field)
         waitStill(target, timeout: 3)
-        guard target.exists, !target.frame.isEmpty else {
+        guard let end = frameIfThere(target) else {
             // Carried past the band and out of the list: back the other way, in shorter drags.
             toward = -toward
+            (sweep, left) = (3, 3)
             gain = min(4, gain * 2)
             continue
         }
-        let moved = target.frame.midY - start.midY
+        let moved = end.midY - start.midY
         if moved * dragged > 0, abs(moved) >= 4 {
             gain = min(4, max(0.25, moved / dragged))
         } else {
@@ -205,9 +217,9 @@ func scrollList(_ app: XCUIApplication, _ target: XCUIElement, up: Bool = false,
         }
     }
     waitStill(target, timeout: 3)
-    let there = target.exists && !target.frame.isEmpty && need(target.frame) == 0
+    let there = frameIfThere(target).map { need($0) == 0 } ?? false
     // What the failure message cannot say: where it stopped, in which band.
-    if !there { print("scrollList gave up on \(target.identifier): frame \(target.frame), band \(shown?() ?? listBand(app))") }
+    if !there { print("scrollList gave up on \(target.identifier): frame \(String(describing: frameIfThere(target))), band \(shown?() ?? listBand(app))") }
     return there
 }
 
