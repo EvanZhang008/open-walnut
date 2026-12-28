@@ -11,8 +11,9 @@
  *   all     the whole list: the card reads only the thread it follows (its title), its parent line
  *           (ThreadParentLine linesOf) and the approvals of its work (ThreadApprovals); while any
  *           approval is in the store, the card draws with every draw of the list, as before
- *   now     the list's clock (Date.now() at each update): the card's time words read minutes, so the
- *           same minute is the same clock (the list's own minute clock redraws them at the minute)
+ *   now     the list's clock (Date.now() at each update, and at each minute): by what it does to the
+ *           times this card's own thread and its tasks hold, so a minute draws a card that says "5m ago"
+ *           and keeps one that still says "3h ago" (2026-12-28: each minute drew every card of the list)
  *   shared  the answers shared by several threads: by its members
  *   t       the thread's row by identity, less the list's own mark on it (`left`, thread-left.ts: he acted on it): which list
  *           it stands in reads the mark, no card draws it, and it comes and goes around every press of his
@@ -32,6 +33,7 @@ import type { OrgThread } from '@/api/org-threads';
 import { approvalsSnapshot } from '@/components/approvals/approvals-store';
 import { experimentalOn } from '@/hooks/useExperimental';
 import { sameJson } from '@/utils/same-json';
+import { timeAgo } from '@/utils/time';
 import { threadTaskIds } from '@open-walnut/thread-groups';
 import { taskNamed, threadTaskWords } from './thread-tasks';
 import { linesOf } from './ThreadParentLine';
@@ -44,6 +46,42 @@ const same = <T,>(a: T, b: T): boolean => Object.is(a, b);
 
 /** The same minute of the clock. */
 export const sameMinute = (a: number, b: number): boolean => Math.floor(a / 60_000) === Math.floor(b / 60_000);
+
+const TIME = /^\d{4}-\d\d-\d\d/;
+const timesHeld = new WeakMap<object, readonly string[]>();
+/** Every time a record holds, at any depth. */
+function timesOf(record: object): readonly string[] {
+  let times = timesHeld.get(record);
+  if (!times) {
+    const found = new Set<string>();
+    const walk = (x: unknown): void => {
+      if (typeof x === 'string') { if (x.length <= 35 && TIME.test(x) && Number.isFinite(Date.parse(x))) found.add(x); }
+      else if (x && typeof x === 'object') for (const v of Object.values(x)) walk(v);
+    };
+    walk(record);
+    timesHeld.set(record, (times = [...found]));
+  }
+  return times;
+}
+/** A time still to come is read by the minute from this long before it: a deadline is told a day ahead (thread-view.ts NEEDS_QUIET_MS). */
+const NEAR_MS = 25 * 3600_000;
+/** The step and the reach of the limits a card's rules count from a time: 30 minutes to a late reply, a day to the archive, a day and 30 minutes to an ask gone quiet. */
+const LIMIT_STEP_MS = 30 * 60_000, LIMIT_REACH_MS = 48 * 3600_000;
+/** What the clock makes of one time: its age in words, and the limits it has passed. */
+function clockReads(at: string, now: number): string | number {
+  const age = now - Date.parse(at);
+  if (age < 0) return age < -NEAR_MS ? 'ahead' : Math.floor(now / 60_000);
+  return age < LIMIT_REACH_MS ? `${timeAgo(at, { now })} ${Math.floor(age / LIMIT_STEP_MS)}` : timeAgo(at, { now });
+}
+const dayOf = (now: number): string => new Date(now).toDateString();
+/** The clock moved nothing this card draws: no age, no limit, and not the day ("today", "yesterday"). */
+function sameClock(a: number, b: number, _prev: ItemProps, next: ItemProps): boolean {
+  if (sameMinute(a, b)) return true;
+  // The node's own ask is drawn from the task's record, whose times the thread does not hold.
+  if (next.t.heldAsk || dayOf(a) !== dayOf(b)) return false;
+  const ids = statusTasks(next.t);
+  return [next.t, ...next.tasks.filter((x) => ids.has(x.id))].every((x) => timesOf(x).every((at) => clockReads(at, a) === clockReads(at, b)));
+}
 
 function sameSet(a: ReadonlySet<string>, b: ReadonlySet<string>): boolean {
   if (a === b) return true;
@@ -101,11 +139,15 @@ function namesTask(t: OrgThread, task: Task | undefined): boolean {
   if (!words) wordSets.set(t, (words = threadTaskWords([t])));
   return taskNamed(task, words);
 }
+/** The tasks whose status a card says: those its thread is with, those it waits on, and those an answer handed his question to. */
+function statusTasks(t: OrgThread): ReadonlySet<string> {
+  return new Set([...threadTaskIds(t), ...(t.awaits?.tasks ?? []).map((x) => x.id), ...(t.messages ?? []).flatMap((m) => m.answer?.handedTo ?? [])]);
+}
 function sameTasks(a: readonly Task[], b: readonly Task[], prev: ItemProps, next: ItemProps): boolean {
   if (a === b) return true;
   return movedTasks(a, b).every(([was, is]) => {
-    // The node itself is named by every thread (who wrote it); one it is with reads its status as any other task's.
-    const own = was && is && next.owner?.id === is.id && !threadTaskIds(next.t).includes(is.id);
+    // The node itself is named by every thread (who wrote it); where the card says its status, it is as any other task.
+    const own = was && is && next.owner?.id === is.id && !statusTasks(next.t).has(is.id);
     return own ? sameOwner(was, is, prev, next) : !namesTask(next.t, was) && !namesTask(next.t, is);
   });
 }
@@ -122,7 +164,7 @@ function sameRow(a: OrgThread, b: OrgThread): boolean {
 
 /** Each prop's rule: a prop added to ThreadItem without one fails to compile here. */
 export const ITEM_PROPS: { [K in keyof Required<ItemProps>]: Same<K> } = {
-  t: sameRow, all: sameReads, shared: sameSet, tasks: sameTasks, working: (a, b) => a === b || (!!a && !!b && sameSet(a, b)), state: same, onFollowUp: same, name: same, now: sameMinute,
+  t: sameRow, all: sameReads, shared: sameSet, tasks: sameTasks, working: (a, b) => a === b || (!!a && !!b && sameSet(a, b)), state: same, onFollowUp: same, name: same, now: sameClock,
   snoozed: same, owner: sameOwner, focused: same, listed: same, onReadWhole: same, copy: same, foldable: same,
   askSlot: same, compact: same, foldPlace: sameFold, inList: same,
 };

@@ -103,11 +103,13 @@ let state: ReturnType<typeof useOrgThreads> | null = null
 const followUp = async () => true
 /** The search's layer over the list (threads-found.tsx), when a case shows it: its slot and its hits. */
 let found: { slot: HTMLElement; rows: Array<{ node: string; threadId: string; title: string; closed: boolean }>; query: string } | null = null
+/** The list's clock, when a case turns it (else the list's own). */
+let clock: number | null = null
 /** The page's task store, for the cases where a task is written and no thread is. */
 let store: ReturnType<typeof makeTaskRowsForTests> | null = null
 function Pane() {
   state = useOrgThreads(NODE, true)
-  const pane = createElement(ChatBeside.Provider, { value: CHAT_IN_VIEW }, createElement(OrgThreads, { name: 'Garden', owner: owner as never, state, onFollowUp: followUp, place: 'chat-pane' }))
+  const pane = createElement(ChatBeside.Provider, { value: CHAT_IN_VIEW }, createElement(OrgThreads, { name: 'Garden', owner: owner as never, state, onFollowUp: followUp, place: 'chat-pane', ...(clock ? { now: clock } : {}) }))
   const page = createElement(MemoryRouter, null, found ? createElement(ThreadsFoundContext.Provider, { value: found }, pane) : pane)
   return store ? createElement(TaskRowsProviderForTests, { value: store }, page) : page
 }
@@ -159,6 +161,7 @@ afterEach(async () => {
   state = null
   found = null
   store = null
+  clock = null
   document.body.innerHTML = ''
   for (const k of Object.keys(flags)) delete flags[k]
 })
@@ -413,9 +416,68 @@ for (const [label, set] of SWITCHES) {
           expect(first.length).toBeGreaterThan(20)
           await go()
           const own = of(first)
-          expect(cardsDrawn().filter((id) => !own.includes(id)), 'other cards drawn').toEqual([])
+          const drawn = cardsDrawn()
+          expect(drawn.filter((id) => !own.includes(id)), 'other cards drawn').toEqual([])
+          // Not green by drawing nothing: its own card says the new status.
+          expect(drawn, 'its own card drew').toEqual(own)
         })
       }
+
+      it('the node an answer handed his question to starts and stops: the card says so with no other update', async () => {
+        for (const f of EXPERIMENTAL_FEATURES) flags[f.id] = true // the layout that draws the row on this card
+        // A lead, whose own work backs none of its threads: no other rule draws the card.
+        owner = { ...OWNER, org_role: 'lead' }
+        store!.latest = store!.latest.map((t) => (t.id === NODE ? { ...t, org_role: 'lead' } as never : t))
+        api.list = (api.list as OrgThread[]).map((t) => (t.id === 'th-garden0006' ? { ...t, state: 'working', messages: t.messages.map((m) => ({ ...m, answer: { ...m.answer!, interim: true, handedTo: [NODE] } })) } as OrgThread : t))
+        await mountPane()
+        const handed = () => cardOf('th-garden0006').querySelector('[data-testid="org-thread-entry-handed"]')!.textContent
+        expect(handed()).toContain('not running now')
+        await write(NODE, { user_status: { state: 'working', now: 'Digging', at: at(0) } })
+        expect(handed()).not.toContain('not running now')
+        await write(NODE, { user_status: { state: 'waiting', at: at(0) } })
+        expect(handed()).toContain('not running now')
+      })
+    })
+
+    // The same day: each whole minute drew every card of the list, though most of them said "3h ago" before and after.
+    describe('the clock moves and nothing else', () => {
+      const MIN = 60_000
+      const agesFor = (n: number): number => (n <= 3 ? n * 5 : n === 4 ? 23 * 60 + 58 : n === 5 ? 28 : n === 6 ? 179 : 195 + n * 60)
+      /** Noon, so no minute of a case turns the day. */
+      const noon = (() => { const d = new Date(NOW); d.setHours(12, 0, 1, 0); return d.getTime() })()
+      beforeEach(() => {
+        vi.setSystemTime(noon)
+        clock = noon
+        const ago = (min: number) => new Date(noon - min * MIN).toISOString()
+        api.list = (api.list as OrgThread[]).map((t) => {
+          const age = agesFor(Number(t.id.slice(-4)))
+          return { ...t, createdAt: ago(age + 3 * 1440), updatedAt: ago(age), replyAt: ago(age), messages: t.messages.map((m) => ({ ...m, at: ago(age + 2 * 1440), answer: { ...m.answer!, at: ago(age) } })) } as OrgThread
+        })
+      })
+      const turn = async (ms: number) => { clock = noon + ms; vi.setSystemTime(clock); await act(async () => { root!.render(createElement(Pane)) }); await settle() }
+
+      it('a minute draws only the cards whose age it moves', async () => {
+        const first = await mountPane()
+        expect(first.length).toBeGreaterThan(20)
+        await turn(MIN)
+        const drawn = cardsDrawn()
+        expect(drawn.filter((id) => !['0001', '0002', '0003', '0005', '0006'].includes(id.slice(-4))), 'cards whose words the minute did not move').toEqual([])
+        expect(drawn.length, 'a card of the last hour says its new age').toBeGreaterThan(0)
+      })
+
+      it('every card says what a list drawn new at that time says', async () => {
+        // The limits too: a late reply (30 minutes, an hour), an ask gone quiet (a day and a half hour), the day's turn.
+        api.list = api.list.slice(0, 12)
+        await mountPane()
+        for (const min of [1, 2, 3, 31, 62, 24 * 60, 24 * 60 + 40, 9 * 1440]) {
+          await turn(min * MIN)
+          const kept = host.textContent
+          await act(async () => { root!.unmount() })
+          root = createRoot(host)
+          await mountPane()
+          expect(kept, `${min} minutes on`).toBe(host.textContent)
+        }
+      })
     })
   })
 }
