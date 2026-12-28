@@ -16,9 +16,6 @@
  *
  * Made-up garden threads only (thread-look-helpers.ts). Stills go to LOOK_SHOTS.
  */
-import fs from 'node:fs'
-import path from 'node:path'
-import { fileURLToPath } from 'node:url'
 import { expect, test, type Page } from '@playwright/test'
 import { discoverBrowserFixture } from './codex-test-audit'
 import { holdServerFlags, type RestoreServerFlags } from './server-flags'
@@ -28,15 +25,12 @@ import { SHOTS, T, cleanLook, note, seedLook, type Look } from './thread-look-he
 import { call, nodeThread, sel, type Node } from './threads-hold-changes'
 import { settled } from './threads-hold-page'
 import { TOP_DOT } from './thread-feed-stable-changes'
+import { THREAD_FLAGS, THREAD_OFF as OFF } from './threads-switches'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
 const TOLERANCE = 2
 const BOX = `${RAIL} .org-rail-body:has(.org-threads)`
-/** The flags he runs: every experiment whose id names threads, less the three he keeps off. */
-const OFF = ['inbox_needs_threads', 'threads_auto_merge', 'threads_request_view']
-const source = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '../../../src/core/experimental.ts'), 'utf8')
-const THREAD_FLAGS = [...source.matchAll(/^\s+id: '([a-z_]*thread[a-z_]*)'/gm)].map((m) => m[1]!).filter((id) => !OFF.includes(id))
 const FLAGS = [...new Set([...PROD, ...THREAD_FLAGS])]
 const SERVER_FLAGS = ['threads_layers', 'task_threads', 'letters_as_threads', 'reply_thread_line', 'threads_modes', 'threads_feed_stable']
 

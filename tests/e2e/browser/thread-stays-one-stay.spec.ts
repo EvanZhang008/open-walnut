@@ -11,7 +11,7 @@ import { removeTask, send } from './thread-reply-card-helpers'
 import { cardSel, endTimer, openCard, preparePage, resting } from './thread-leave-stay-helpers'
 import { loadHome } from './draft-helpers'
 import { holdServerFlags, type RestoreServerFlags } from './server-flags'
-import { EXPERIMENTAL_FEATURES } from '../../../src/core/experimental'
+import { THREAD_FLAGS as FLAGS, THREAD_OFF as OFF } from './threads-switches'
 import { headOf, type ThreadGroup } from '../../../src/core/org/thread-groups'
 import { gates, sayDirective } from './card-stream-helpers'
 
@@ -21,9 +21,6 @@ const ANSWER = ['It fits: the sill is 24 cm deep and the pot 22 cm. With wet soi
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
 const OUT = process.env.STAYS_OUT ?? 'test-results/thread-stays'
-/** The switches he runs with: every Threads one but the three he keeps off. */
-const OFF = ['inbox_needs_threads', 'threads_auto_merge', 'threads_request_view']
-const FLAGS = EXPERIMENTAL_FEATURES.map((f) => f.id as string).filter((id) => id.includes('thread') && !OFF.includes(id))
 const WALKS = (process.env.STAYS_WALKS ?? 'foot,box,unread,clear,part').split(',')
 const WIDTHS = (process.env.STAYS_WIDTHS ?? '1560').split(',').map(Number)
 const made: string[] = []

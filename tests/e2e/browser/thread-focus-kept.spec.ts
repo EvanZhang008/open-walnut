@@ -21,16 +21,13 @@ import { removeTask, send } from './thread-reply-card-helpers'
 import { cardSel, preparePage, resting } from './thread-leave-stay-helpers'
 import { loadHome } from './draft-helpers'
 import { holdServerFlags, type RestoreServerFlags } from './server-flags'
-import { EXPERIMENTAL_FEATURES } from '../../../src/core/experimental'
+import { THREAD_FLAGS as FLAGS, THREAD_OFF as OFF } from './threads-switches'
 import { movesSeen, noteMove, watchMoves } from './thread-place-helpers'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
 const OUT = process.env.FOCUS_KEPT_OUT ?? 'test-results/focus-kept'
 const LABEL = process.env.FOCUS_KEPT_LABEL ?? 'run'
-/** The switches he runs with: every Threads one but the three he keeps off. */
-const OFF = ['inbox_needs_threads', 'threads_auto_merge', 'threads_request_view']
-const FLAGS = EXPERIMENTAL_FEATURES.map((f) => f.id as string).filter((id) => id.includes('thread') && !OFF.includes(id))
 const VIEWS = (process.env.FOCUS_KEPT_VIEWS ?? 'list,tree,time').split(',').filter(Boolean)
 const WIDTHS = (process.env.FOCUS_KEPT_WIDTHS ?? '1440,390').split(',').filter(Boolean).map(Number)
 /** FOCUS_KEPT_MOVES=1: every scroll, move of the focus and change of height from the first Enter on, with the code that made it, goes to <label>-<walk>-moves.txt. */
