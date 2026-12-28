@@ -345,6 +345,9 @@ final class VoiceLostLinkUITests: VoiceModeUITestBase {
         XCUIDevice.shared.perform(NSSelectorFromString("pressLockButton"))
         // Not `app.state`: on iOS 26 it stays in front for a locked phone while Walnut goes on by voice.
         XCTAssertTrue(card.waitForExistence(timeout: 20), "the phone did not lock")
+        // Lit: a dimmed lock screen keeps an old picture of the card in the recording.
+        XCUIDevice.shared.press(.home)
+        XCTAssertTrue(card.waitForExistence(timeout: 10), "lighting the screen unlocked it")
         isLocked = true
     }
 

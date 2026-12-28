@@ -128,7 +128,7 @@ struct VoiceModeBar: View {
         case .transcribing:
             return "Sending what you said…"
         case .speaking:
-            return "Reading the answer. Tap the mic to talk."
+            return "Reading the answer. " + (voice.duplex?.isOn == true ? "Talk to stop it." : "Tap the mic to talk.")
         case .waiting:
             if let activity, !activity.isEmpty { return "Working: \(activity)" }
             return working ? "Working on it…" : "Sent. Waiting for the answer…"
