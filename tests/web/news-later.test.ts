@@ -49,6 +49,11 @@ describe('an answer that comes', () => {
     expect(drawn(had)).toBe(third)
     expect(showWaits(had)).toBe(false)
   })
+  it('is asked about with the time it was stored: one from before he came to the page is drawn (useNewsLater.ts)', () => {
+    const had = knownOf(FIRST), CAME = at(2)
+    readOn(had, SECOND, (_on, filedAt) => filedAt > CAME, NOW)
+    expect(drawn(had)).toBe(SECOND)
+  })
   it('of a card that was closed waits for nothing', () => {
     const had = knownOf(FIRST)
     readOn(had, { ...SECOND, closed: { how: 'acked', at: at(3), by: 'agent' } } as unknown as OrgThread, IN_SIGHT, NOW)

@@ -99,7 +99,6 @@
 .thread-light:not(.has-close, .is-popped) .light-news { inset-inline-end: 46px; }
 .thread-time-item.thread-light .light-news { inset-block-start: -7px; inset-inline-end: 28px; background: var(--item-ground, var(--card-bg)); }
 .light-news-key { white-space: nowrap; }
-.light-news-key > .task-unread-dot { margin-inline-end: 6px; }
 @container thread-cards (max-width: 640px) {
   .light-news[data-shown] { inset-block-start: -8px; min-height: 40px; }
   .thread-time-item.thread-light .light-news[data-shown] { inset-block-start: -11px; }

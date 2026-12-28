@@ -62,8 +62,8 @@ export const THIS_DECISION = "This thread's decision";
 /** What a decision he answered is to all that looks for one to answer. */
 const PAST: Record<`data-${string}`, string> = { 'data-kind': 'decided', 'data-entry': 'decided' };
 /** `decided`: one he answered, and what with (thread-decided.ts); the thread `past` it, no decision to answer, to him or to what looks for one. */
-export function DecisionBox({ root, askedAgain = false, parts, description: given, lead, label, stay, status: given5, reply, menu: own, when, decided }: { root?: Ref<HTMLLIElement>; /** Another decision took its place, and waits behind "1 new" (news-later.ts): it stands as it stood, and nothing in it answers. */ askedAgain?: boolean; decided?: DecidedWith & { typed?: StaySent }; parts: DecisionParts; description?: ReactNode; lead?: ReactNode; label?: string | null; stay?: DecisionStay; status?: ReactNode; when?: ReactNode; reply?: { key: ReactNode; field: ReactNode }; menu?: ReactNode }) {
-  const { controls } = parts, status = askedAgain ? <span className="thread-light-word">Asked again</span> : given5;
+export function DecisionBox({ root, askedAgain = null, parts, description: given, lead, label, stay, status: given5, reply, menu: own, when, decided }: { root?: Ref<HTMLLIElement>; /** It asks him no more, for something that waits behind "1 new" (news-later.ts): what it says then. It stands as it stood, and nothing in it answers. */ askedAgain?: string | null; decided?: DecidedWith & { typed?: StaySent }; parts: DecisionParts; description?: ReactNode; lead?: ReactNode; label?: string | null; stay?: DecisionStay; status?: ReactNode; when?: ReactNode; reply?: { key: ReactNode; field: ReactNode }; menu?: ReactNode }) {
+  const { controls } = parts, status = askedAgain ? <span className="thread-light-word">{askedAgain}</span> : given5;
   const past = !!decided?.past, pick = decided?.pick, change = decided?.change;
   const has = !!decided;
   const answered = useMemo(() => (has ? { past, ...(pick ? { pick } : {}), ...(change ? { change } : {}) } : undefined), [has, past, pick, change]);
@@ -95,7 +95,7 @@ export function DecisionBox({ root, askedAgain = false, parts, description: give
           {light && words}
           {question && <div className="org-thread-decision-question" data-testid="org-thread-decision-question">{question}</div>}
           {!light && words}
-          {controls && <div className={`ask-card-answer org-thread-box-choices${light ? ` ${LIGHT_CHOICES}` : ''}`} data-testid="org-thread-decision-answer" inert={askedAgain}>{!inRow && !parts.stayInField && (lost ? <LostChoice lost={lost} /> : stay?.label)}<StayInRow.Provider value={inRow}><DecidedPick.Provider value={answered}><DecidedTyped.Provider value={decided?.typed}>{controls}</DecidedTyped.Provider></DecidedPick.Provider></StayInRow.Provider></div>}
+          {controls && <div className={`ask-card-answer org-thread-box-choices${light ? ` ${LIGHT_CHOICES}` : ''}`} data-testid="org-thread-decision-answer" inert={!!askedAgain}>{!inRow && !parts.stayInField && (lost ? <LostChoice lost={lost} /> : stay?.label)}<StayInRow.Provider value={inRow}><DecidedPick.Provider value={answered}><DecidedTyped.Provider value={decided?.typed}>{controls}</DecidedTyped.Provider></DecidedPick.Provider></StayInRow.Provider></div>}
           {parts.status}
         </LightOptionsPlace></AnswerPlaceholder.Provider>
       {/* threads_keys_below: its status and time in its last row, beside its Reply, as every message's. */}

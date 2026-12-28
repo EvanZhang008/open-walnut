@@ -769,10 +769,12 @@ drawn as before. The older drawing leaves in one commit once this one is everybo
   summary, latest line and question it had before them, and with his own words, his presses and every status as they are now.
   `useNewsLater.ts` says when: the card is in his view and the page is too. It is given the thread where `replaced-words-later.ts`
   is, in `ThreadItem` and `ConversationList` (there for the one item the answer came to). The key, the card out of his view, the
-  page hidden, the card folded or drawn anew: each lets go, and all of it is drawn. Only the drawing waits: the bar and the tab count
+  page hidden, the card folded or drawn anew: each lets go, and all of it is drawn. A page at rest
+  reads its threads as he comes back, so an answer stored before he came to the page waits for nothing. Only the drawing waits: the bar and the tab count
   the thread itself, and the next press of a bar key shows what waits, then goes to it. No press on the card reads it, for the card
   has no box of it, so the foot says "Acknowledge 2" without "all", and its title says what stays unread. A decision waits the same
-  way ("1 new, to decide"); where it took the place of the one drawn, that one says "Asked again" and its options are off. Words
+  way ("1 new, to decide"); where it took the place of the one drawn, that one says "Asked again" and its options are off ("No longer asked" where
+  the question was taken back). Words
   being written on a card he already had in view wait too, till they are stored. A card in the chat is one reply and never grows, so
   it has no such key. `tests/web/news-later.test.ts`, `tests/e2e/browser/thread-light-new.spec.ts`
 - **By conversation** (`thread-light-conversation.tsx`): one quiet line over the Request's title (its thread, that

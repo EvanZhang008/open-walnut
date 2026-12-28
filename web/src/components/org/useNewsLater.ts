@@ -9,8 +9,11 @@
  */
 import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useSyncExternalStore, type RefObject } from 'react';
 import type { OrgThread } from '@/api/org-threads';
+import { RouteShownSignalContext } from '@/contexts/RouteShownContext';
+import { serverNow } from '@/hooks/useHostStatus';
 import { viewOf } from '@/utils/clip-ancestors';
 import type { LiveFor } from './card-stream';
+import { NO_LONGER_ASKED } from './decision-ended';
 import { ANY, POST, drawnOf, knownOf, readOn, showWaits, type Known, type Waits } from './news-later';
 import { bringUnderBar, listBarOf, shownUnderBar } from './thread-focus';
 import { boxesIn, type Conversation } from './thread-time-model';
@@ -38,6 +41,9 @@ export class NewsLater {
   private readonly told = new Set<() => void>();
   /** The cards that show the words of an answer as it is written: he has it already when it is stored. */
   readonly writing = new Set<string>();
+  /** When he came to this page, last (ms, the server's clock). A page at rest reads its threads as it is shown again: what was stored before that is none that came while he looked. */
+  private since = serverNow();
+  readonly cameBack = (): void => { this.since = serverNow(); };
   /** Draws the list again. */
   again: () => void = () => {};
   readonly on = (fn: () => void): (() => void) => { this.told.add(fn); return () => { this.told.delete(fn); }; };
@@ -47,7 +53,7 @@ export class NewsLater {
   read(t: OrgThread): OrgThread {
     const had = this.had.get(t.id);
     if (!had) { this.had.set(t.id, knownOf(t)); return t; }
-    readOn(had, t, (on) => !this.writing.has(t.id) && this.sees(t.id, on));
+    readOn(had, t, (on, filedAt) => !(Date.parse(filedAt) <= this.since) && !this.writing.has(t.id) && this.sees(t.id, on));
     return drawnOf(had);
   }
   /** He has the card of `thread` in sight, where it draws message `on`; left out: any of it. */
@@ -91,6 +97,15 @@ export function useNewsLaterIn(threads: readonly OrgThread[], on: boolean): { th
     const all = threads.map((t) => news.read(t));
     return all.every((t, i) => t === threads[i]) ? threads : all;
   }, [threads, news, turn]); // eslint-disable-line react-hooks/exhaustive-deps -- `turn`: what waits changed
+  // He comes to the page: its tab in front again, or its route.
+  const route = useContext(RouteShownSignalContext);
+  useEffect(() => {
+    if (!news) return undefined;
+    const shown = () => { if (document.visibilityState === 'visible') news.cameBack(); };
+    document.addEventListener('visibilitychange', shown);
+    const off = route?.watch((on) => { if (on) news.cameBack(); });
+    return () => { document.removeEventListener('visibilitychange', shown); off?.(); };
+  }, [news, route]);
   // Out of his sight it waits no more.
   useEffect(() => {
     const cards = news?.watched() ?? [];
@@ -120,10 +135,10 @@ export function useWaiting(thread: string, ids: ReadonlySet<string> | null = nul
   const [n = 0, decide = 0, over = 0] = says.split(' ').map(Number);
   return { n, decide, over };
 }
-/** A decision drawn here, put to him at `at`, asks him no more: another one waits in its place. */
-export function useAskedAgain(thread: string, at: string | null | undefined): boolean {
+/** What a decision drawn here, put to him at `at`, says once it asks him no more, for what came took its place or took it back; null: it asks him. */
+export function useAskedAgain(thread: string, at: string | null | undefined): string | null {
   const news = useContext(NewsLaterOf);
-  return useSyncExternalStore(news?.on ?? none, () => { const over = news?.over(thread); return !!over && (over.has(ANY) || (!!at && over.has(at))); });
+  return useSyncExternalStore(news?.on ?? none, () => { const over = news?.over(thread); return over && (over.has(ANY) || (!!at && over.has(at))) ? (news!.waits(thread, null).some((w) => w.decides) ? 'Asked again' : NO_LONGER_ASKED) : null; });
 }
 /** The words of an answer being written, on a card he looked at before they began: none of them, for they are an answer that comes. Once drawn they are drawn to their end. */
 export function useLiveLater(thread: string, live: LiveFor | null): LiveFor | null {

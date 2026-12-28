@@ -96,7 +96,10 @@ for (const w of WIDTHS) {
     await news(card).click()
     await expect(answer(card, NEW)).toBeVisible()
     await framesDrawn(page, 10)
-    expect((await places()).map((r, i) => [r!.x - was[i]!.x, r!.y - was[i]!.y])).toEqual(was.map(() => [0, 0]))
+    // On the short list of a phone it stood out of his sight, so the list went to it; nothing over it moved by itself.
+    const went = (await places()).map((r, i) => [r!.x - was[i]!.x, r!.y - was[i]!.y])
+    expect(went).toEqual(was.map(() => [0, w < 500 ? went[0]![1] : 0]))
+    await expect(answer(card, NEW)).toBeInViewport()
     await expect(answer(card, NEW)).toContainText('Needs you')
     await expect(news(card)).toHaveCount(0)
     expect(await acted(page, 'answer', w)).toEqual([...SAID])
@@ -106,6 +109,8 @@ for (const w of WIDTHS) {
   test(`${w}: "Reply to thread..." stays as he acknowledges one of two`, async ({ page }) => {
     const card = await open(page, w, 'two'), reply = key(card, 'Reply to thread\u2026'), still = [card, reply, ...SAID.map((words) => answer(card, words))]
     await expect(reply).toBeVisible()
+    await key(answer(card, SAID[0]), 'Acknowledge').scrollIntoViewIfNeeded()
+    await framesDrawn(page, 8)
     expect(await moved(page, still, async () => { await key(answer(card, SAID[0]), 'Acknowledge').click(); await expect(answer(card, SAID[0])).toContainText('Acknowledged') })).toEqual(still.map(() => 0))
     await expect(reply).toBeVisible()
     await shot(page, w, '5-reply-stays')
@@ -134,14 +139,25 @@ for (const w of WIDTHS) {
     await setScroll(page, 100_000)
     await expect(answer(card, NEW)).toHaveCount(1)
     await expect(news(card)).toHaveCount(0)
-    await card.scrollIntoViewIfNeeded()
+    await card.getByTestId('org-thread-menu-btn').scrollIntoViewIfNeeded()
     await framesDrawn(page, 8)
-    const more = 'And the gate is oiled.'
+    // The page behind another one: it rests, and reads its threads as he is back. What came meanwhile is drawn, and waits for no press.
+    const shows = (is: 'hidden' | 'visible') => page.evaluate((v) => { Object.defineProperty(document, 'visibilityState', { value: v, configurable: true }); document.dispatchEvent(new Event('visibilitychange')) }, is)
+    const [away, more] = ['The pond is full again.', 'And the gate is oiled.'] as const
+    await shows('hidden')
+    await says(page, 'away', w, { state: 'answered', reply: away })
+    await shows('visible')
+    await expect(answer(card, away)).toHaveCount(1)
+    await expect(news(card)).toHaveCount(0)
+    // Its head a little under the bar, so it is the next the bar goes to.
+    const list = await card.evaluate((el) => { const bar = document.querySelector('[data-testid="org-rail"] [data-thread-list-bar]')!.getBoundingClientRect().bottom; return el.closest('.org-rail-body')!.scrollTop + el.getBoundingClientRect().top - bar - 60 })
+    await setScroll(page, list)
+    await framesDrawn(page, 8)
     await says(page, 'away', w, { state: 'answered', reply: more })
     await expect(news(card)).toHaveText('1 new')
-    // Round the bar's answers till it comes to this card's key.
-    for (let i = 0; i < 80 && !(await answer(card, more).count()); i++) { await at(page, 'thread-sweep-ack').click(); await framesDrawn(page, 3) }
+    await at(page, 'thread-sweep-ack').click()
     await expect(answer(card, more)).toBeInViewport()
+    await expect(answer(card, more), 'it is the one the bar went to').toHaveAttribute('data-light-here', '')
     await expect(news(card)).toHaveCount(0)
     expect(await acted(page, 'away', w)).toEqual([])
     await framesDrawn(page, 8)

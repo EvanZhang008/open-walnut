@@ -63,8 +63,8 @@ const standingIn = (t: OrgThread, now: number): Map<string, ThreadReply> => { co
 /** Nothing waits: he knows `t` as it is. */
 const letAll = (had: Known, t: OrgThread): void => { const { as, answers, asked, over } = knownOf(t); Object.assign(had, { as, answers, asked, over }); };
 
-/** The next reading of a thread: what came is his at once where he does not see it (`sees`: the place under message `on`), else it waits. Changes `had`. */
-export function readOn(had: Known, t: OrgThread, sees: (on: string) => boolean, now: number = Date.now()): void {
+/** The next reading of a thread: what came is his at once where he does not see it (`sees`: the place under message `on`, as an answer stored at `filedAt` came), else it waits. Changes `had`. */
+export function readOn(had: Known, t: OrgThread, sees: (on: string, filedAt: string) => boolean, now: number = Date.now()): void {
   if (t === had.row) return;
   const here = new Map(holdersOf(t).flatMap(([on, h]) => (h.replies ?? []).map((r) => [keyOf(r), { on, r }] as const)));
   for (const k of [...had.waits.keys()]) if (!here.has(k)) had.waits.delete(k);
@@ -76,7 +76,7 @@ export function readOn(had: Known, t: OrgThread, sees: (on: string) => boolean, 
     if (was) { had.waits.set(k, { ...was, on, reply: r }); continue; }
     if (had.seen.has(k)) continue;
     // A closed card is over: it goes from where it stood, and has all of its words there.
-    if (!t.closed && sees(on)) { had.waits.set(k, { on, reply: r, decides: !!asking && (asking.has(k) || (r.kind === 'ask' && asking.has(`ask ${r.askId ?? r.ask ?? ''}`))) }); came = true; } else had.seen.add(k);
+    if (!t.closed && sees(on, r.filedAt ?? r.at)) { had.waits.set(k, { on, reply: r, decides: !!asking && (asking.has(k) || (r.kind === 'ask' && asking.has(`ask ${r.askId ?? r.ask ?? ''}`))) }); came = true; } else had.seen.add(k);
   }
   if (!had.waits.size) letAll(had, t); else {
     had.asked = before;

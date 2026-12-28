@@ -240,7 +240,7 @@ function DecisionRow({ b, words: drawWords, t: live, at, parts: partsNow, onShow
   // Words under one the thread is past are a reply here, never the answer to a question asked since.
   const under = useMemo(() => decisionUnder(live, t), [live, t]);
   // None while it waits on him: his own answer is the last of its options.
-  const answered = !!useChoiceHeld(t.id) || !!at?.decided, askedAgain = useAskedAgain(t.id, b.at) && !answered;
+  const answered = !!useChoiceHeld(t.id) || !!at?.decided, again = useAskedAgain(t.id, b.at), askedAgain = answered ? null : again;
   // Its words are the question's, whatever the thread asks next. Those of an earlier version, kept by the box, are drawn in it as it waits and are its own from his press on.
   const asks = useRef('');
   if (!answered || !asks.current) asks.current = replyKeyOf(live);
