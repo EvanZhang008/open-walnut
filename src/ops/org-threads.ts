@@ -305,7 +305,8 @@ const UPDATE_INPUT = {
   state: stateArg([...THREAD_STATES, 'waiting', 'done']).describe('wip, snoozed (on others or a time: snooze, or 4 h) or done (his to read)'),
   ...ASK_INPUT,
   ask_owner: z.string().max(128).optional().describe('A team task already asking him this decision: pending (askedIn) until that task stops asking; "" takes it off'),
-  reply: z.string().max(2000).optional().describe('Words for his card, never what your chat reply says; with needs, all he decides on in one call, no update first: he would read it twice. Markdown ("" clears it)'),
+  // As much as a message holds, stored whole (threads-model.ts setReply): cut at 2,000, a text he has to approve was given as a file path (2026-12-28).
+  reply: z.string().max(THREAD_ANSWER_MAX).optional().describe('Words for his card, never what your chat reply says; with needs, all he decides on in one call, no update first: he would read it twice. Markdown ("" clears)'),
   covers: z.string().max(40).optional().describe('Time (at) of the newest unread one, when reply says all they say: they leave what he reads, so he misses what it omits. Alone: the one that stands says it'),
   // threads_explicit_open: the thread's own one line and description (core/org/thread-explicit-open.ts); tldr is stored as `latest`.
   tldr: z.string().max(LATEST_MAX * 4).optional().describe(`The thread in one short line (${LATEST_MAX} characters): what it is, where it stands`),
@@ -434,7 +435,7 @@ defineOp({
 const CREATE_INPUT = {
   title: THREAD_TITLE.describe('A few words naming the matter, in the user\'s language, never a question (that is ask): it stays once he decided'),
   text: z.string().min(1).max(16000).optional().describe('Its first message, an update like any other (not with chat): what is new for him, Markdown; leave it out when you give reply'),
-  reply: z.string().max(2000).optional().describe('The card\'s summary, with evidence paths. Give it with answered too; a needs card without it shows only text\'s first line'),
+  reply: z.string().max(THREAD_ANSWER_MAX).optional().describe('The card\'s summary, with evidence paths. Give it with answered too; a needs card without it shows text\'s first line'),
   from: z.enum(['mail', 'task', 'letter', 'trigger', 'node', 'chat']).describe('Where it came from: mail, task (a team\'s work), letter (your letter to him), trigger, node (your own finding), chat (his chat, where your rules say so)'),
   tldr: z.string().max(LATEST_MAX * 4).optional().describe(`The thread in one short line (${LATEST_MAX} characters): what it is, where it stands, no cause the replies did not give`),
   description: z.string().max(THREAD_DESCRIPTION_MAX).optional().describe(DESCRIPTION_FIELD),

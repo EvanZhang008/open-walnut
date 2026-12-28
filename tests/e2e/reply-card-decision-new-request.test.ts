@@ -202,6 +202,22 @@ describe.each([['the JSON files', false], ['the database', true]] as const)('the
     expect(await waits(id)).toEqual([])
   }, 90_000)
 
+  it('a text he approves longer than a card\'s head, given to thread_update: whole in the decision, on the card and where it is read', async () => {
+    const x = about('barn', onDb), first = `Write to the roofer about the ${x}.`, ask = `Send this to the roofer about the ${x}?`
+    const LONG = `This goes out in your name:\n\n> ${Array.from({ length: 180 }, (_v, i) => `Tile ${i} of the ${x} is loose.`).join(' ')}\n\n> The last line of the letter.`
+    const update = (reply: string) => executeOp('thread_update', { id, state: 'needs', ask, reply, options: LABELS.map((label) => ({ label })), user_kind: 'spending', user_kind_why: 'it is his money' }, { apiBase: `${flow.base}/api/v1`, callerSid: SID, origin: LOCAL_ORIGIN })
+    expect(LONG.length).toBeGreaterThan(4000)
+    const rows = await starts(first)
+    const id = await opensHisChat(first.slice(0, 30))
+    expect((await update('x'.repeat(16_001))).ok).toBe(false)
+    const r = await update(LONG)
+    expect(r.ok, JSON.stringify(r).slice(0, 400)).toBe(true)
+    await ends(rows, `${opens(id)}\n${needs(id)}`)
+    const t = await card(id), body = await (await fetch(`${flow.base}/api/v1/tasks/${flow.taskId}/threads`)).json() as { threads: Array<{ id: string; replyWhole?: string }> }
+    expect([t.replyWhole, t.reply!.length <= 2000, (await requests(id)).at(-1)!.said]).toEqual([LONG, true, [['ask', LONG, null]]])
+    expect(body.threads.find((v) => v.id === id)?.replyWhole).toBe(LONG)
+  }, 90_000)
+
   it('a needs line with no words of its own: the decision is his new message\'s answer', async () => {
     const x = about('shed', onDb), first = `How is the ${x}?`, next = `What should the new ${x} be made of?`
     const id = await standing(first)
