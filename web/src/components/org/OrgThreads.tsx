@@ -739,8 +739,8 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
             {onFollowUp && !letter && !boxInput ? (
               <FollowUp threadId={t.id} title={t.title} owner={owner} cardOwner={t.owner} failure={leave.failure} onSend={(text, images) => leave.words('follow-up', text, () => onFollowUp(t.id, text, images))} stayLive />
             ) : !onFollowUp && !letter ? <NoSessionReply owner={owner} /> : null}
-            {/* Boxed: the box's own Acknowledge, after the box and before Snooze (CardBoxFootAck). */}
-            {boxed && footAck && cardAck && showsAcknowledge(t) && ackPatch && <CardBoxFootAck room={!!live} onAck={() => void leave.patch(ackPatch)} />}
+            {/* Boxed: the box's own Acknowledge, after the box and before Snooze (CardBoxFootAck). On the lighter card only while the card asks him to read: under one he just answered it came as a key with nothing to read. */}
+            {boxed && footAck && (!light || !headStatus || needsHim5(headStatus.status)) && cardAck && showsAcknowledge(t) && ackPatch && <CardBoxFootAck room={!!live} onAck={() => void leave.patch(ackPatch)} />}
             {!light && <span className="ask-card-tools"><ThreadTools t={t} snoozed={snoozed} state={state} watched={watched} /></span>}
           </>)}
         </div>

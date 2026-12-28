@@ -37,7 +37,7 @@ import { answeredAtWords } from './request-answered-words';
 import { justCleared } from './ack-stay-release';
 import { answeredInFront, keepsRead, wasInLine } from './drawn-open';
 import { besideOwn, ownWords } from './request-more-answers';
-import { waitsIn, waitsOn } from './waits-on';
+import { waitsOn } from './waits-on';
 import { acksOf } from './request-one-answer';
 import { AtPressRoot, BoxAloneContext, useBoxStay } from './stay-label';
 import { Bubble } from './thread-bubble';
@@ -172,13 +172,16 @@ export function RequestRow({ rests, done, ...card }: RequestRowProps) {
   });
   if (whole) return <RequestCard {...card} fold={done && !(light && stood.current) ? turn : null} opened={done && rests} />;
   const last = run[run.length - 1]!.b;
+  // With no title it is called by its first words, but one that says "No reply yet" by the words that wait: the first ones may be answered long since.
+  const asked = run.flatMap(({ b }) => saidWith(b)).filter(waitsOn(t));
   // Folded, it says what it says whole: a question nobody answered, never "Acknowledged" over it. One he put aside says until when.
   const parts = run.map(({ b }) => piecesOf(t, b)), at = answeredAtWords(last, t, heads, h.id, now);
-  const says = run.map(({ b }) => b).some(waitsIn(t)) && !parts.some((ps) => ps.some((x) => x.each.status === 'wait')) ? NO_REPLY : parts.every((ps) => ps.every((x) => !x.p.text?.trim())) && at?.n ? at.words : status;
+  const says = asked.length && !parts.some((ps) => ps.some((x) => x.each.status === 'wait')) ? NO_REPLY : parts.every((ps) => ps.every((x) => !x.p.text?.trim())) && at?.n ? at.words : status;
+  const waiting = says === NO_REPLY ? asked[0] : undefined;
   return (
     <li className="org-thread-box is-request is-line" data-testid="org-thread-entry" data-kind={last.kind} data-request={h.id} data-n={h.n || undefined} data-entry={last.key} data-ack-id={last.ackId} data-merged-from={fromThreads(run.map((x) => x.b))} data-folded="">
       <div ref={titleRef} className="org-request-title" data-titled={h.title ? '' : undefined}>
-        <FoldName open={false} turn={turn} h={h} his={standingIn(run[0]!.b).length > 0} says={!light ? says : says === NO_REPLY ? 'WIP \u00b7 no reply yet' : says && <>{says}<span className="light-line-time"> {'\u00b7'} <LightTime at={last.at} now={now} /></span></>} more={h.title ? null : ` ${nameOf(h, t, run[0]!.b, light)}`} />
+        <FoldName open={false} turn={turn} h={h} his={standingIn(run[0]!.b).length > 0} says={!light ? says : says === NO_REPLY ? 'WIP \u00b7 no reply yet' : says && <>{says}<span className="light-line-time"> {'\u00b7'} <LightTime at={last.at} now={now} /></span></>} more={h.title ? null : ` ${waiting ? opening(hisWords(waiting, t)) : nameOf(h, t, run[0]!.b, light)}`} />
       </div>
     </li>
   );
