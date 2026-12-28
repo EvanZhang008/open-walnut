@@ -78,6 +78,7 @@ const WRITES: Record<string, { role: Role; why: string; n?: number; within?: num
   'web/src/components/tasks/useTableWindow.ts: if (shift) el.scrollTop += shift;': { role: 'own box', why: 'the Tasks page table\'s window, which no keeper holds' },
   'web/src/components/common/ContextMenu.tsx: if (top < box.scrollTop) box.scrollTop = top;': { role: 'own box', why: 'a context menu\'s own list brings its focused item into view' },
   'web/src/components/common/ContextMenu.tsx: else if (bottom > box.scrollTop + box.clientHeight) box.scrollTop = bottom - box.clientHeight;': { role: 'own box', why: 'a context menu\'s own list brings its focused item into view' },
+  'web/src/components/notes/useBesideCaret.ts: if (scrolled) panel.scrollTop = scrolled;': { role: 'own box', why: 'the list beside the caret in a note (slash menu, [[ list, # tags), drawn on the body: the scroll it had before it was measured' },
   'web/src/hooks/usePhoneRestore.ts: if (box) { markProgrammaticScroll(box); box.scrollTop = homeScrollTop; }': { role: 'marked', why: 'the phone\'s home list put back where it was after a reload' },
   'web/src/pages/MainPage.tsx: target.scrollTop = saved;': { role: 'marked', why: 'the home list\'s scroll put back once after its first load' },
   'web/src/pages/MainPage.tsx: if (!isPhoneLayout() && target) jumpTo(target, { block: \'nearest\' });': { role: 'told', why: 'his close of a chat: the row that opened it brought into view' },
