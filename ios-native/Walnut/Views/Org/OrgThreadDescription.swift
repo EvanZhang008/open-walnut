@@ -82,13 +82,15 @@ struct OrgThreadDescriptionRow: View {
                         .foregroundStyle(Theme.secondaryOnCard)
                         .lineLimit(1)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .walnutTouchTarget()
+                        .walnutTouchTarget(.open)
                 }
                 .buttonStyle(.plain)
                 .accessibilityHint(open ? "Hides the description" : "Shows the description")
                 .accessibilityValue(open ? "Open" : "Folded")
                 .accessibilityIdentifier("org.thread.description")
                 .modifier(OrgLightUnderHeading(card: row))
+                // The words under it can be selected, and take the touches around them too.
+                .zIndex(1)
             }
             if said == nil || open {
                 if let words {

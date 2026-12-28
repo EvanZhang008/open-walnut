@@ -25,12 +25,14 @@ extension OrgThreadCard {
             // A place of its own in the list: a line that comes or goes here while he reads further down moves nothing.
             OrgLightPlace(thread: t.id, box: "\nhead", shows: true) {
                 VStack(alignment: .leading, spacing: 2) {
-                    OrgLightHeading(title: t.title, done: !c.waits, menu: lightMenu(c), focus: $titleFocus).modifier(OrgLightUnderHeading(card: t.id))
+                    OrgLightHeading(title: t.title, done: !c.waits, menu: lightMenu(c), focus: $titleFocus).modifier(OrgLightUnderHeading(card: t.id)).walnutTouchRoom(.open).zIndex(1)
                     OrgThreadDescriptionRow(text: t.description, canEdit: !closed, draftKey: OrgThreadDescriptionRow.draftKey(card: followUpKey),
                                             light: .some(latestLine), onSave: onDescribe)
                     lightLines
                     lightTasks
                 }
+                // A key never takes a tap from the line over it, nor the grey line one from the three dots.
+                .walnutTouchRoom(WalnutTouchRoom(top: 1))
             }
             .padding(.horizontal, 3.5)
             ForEach(c.approvals) { a in
@@ -385,7 +387,7 @@ private struct OrgLightPast: View {
     var body: some View {
         let one = past.count == 1, open = one ? his.isOpen(past[0].keys) : his.isOpen([Self.key])
         VStack(alignment: .leading, spacing: 0) {
-            Button { toggle(one ? past[0].keys : [Self.key], open) } label: { OrgLightFold(words: OrgLight.handledLine(past.count), open: open) }
+            Button { toggle(one ? past[0].keys : [Self.key], open) } label: { OrgLightFold(words: OrgLight.handledLine(past.count), open: open).walnutTouchRoom(WalnutTouchRoom(bottom: 0)) }
                 .buttonStyle(.plain)
                 .accessibilityValue(open ? "Shown" : "Hidden")
                 .accessibilityIdentifier("org.thread.boxes.earlier")
@@ -445,7 +447,7 @@ private struct OrgLightThreadReply: View {
     var body: some View {
         let holds = OrgLight.hasWords(draft)
         Button(action: action) {
-            Text(holds ? "\(OrgLight.draftWord(notSent: page?.look.unsent.contains(draft) == true)) to thread\u{2026}" : "Reply to thread\u{2026}").font(.subheadline).foregroundStyle(Theme.tint).frame(minHeight: 36).walnutTouchTarget()
+            Text(holds ? "\(OrgLight.draftWord(notSent: page?.look.unsent.contains(draft) == true)) to thread\u{2026}" : "Reply to thread\u{2026}").font(.subheadline).foregroundStyle(Theme.tint).frame(minHeight: 36).walnutTouchTarget(WalnutTouchRoom(top: 0))
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("org.thread.reply")

@@ -90,6 +90,44 @@ final class OrgDecisionStagesTests: XCTestCase {
         }
     }
 
+    /// Two questions on one card, answered one after the other: each press shows at once and stands, though the card is held as
+    /// it was at the first, and though the server files his second answer under a name the phone does not know, or never does.
+    func testASecondPickShowsAtOnceAndStands() throws {
+        let look = OrgLightCard.Visit(), pressed = Date(), t = try row("3", "asks", "asked")
+        var stays = OrgAckStay.Stays()
+        func card(_ live: OrgThread, _ sent: [OrgThreadSent]) throws -> OrgLightCard {
+            stays.settle([live])
+            let t = try XCTUnwrap(stays.drawn([live]).first), sent = OrgThreadSent.standing(sent, on: t, live: live)
+            let boxes = OrgThreadBoxes.of(t, shared: [], decision: true, now: pressed, byReply: true, sent: sent, aside: true)
+            var x = OrgLightCard.Input(thread: t, boxes: boxes, now: pressed, sent: sent, visit: look)
+            x.stay.chose = stays.choseWord(t.id, box: true)
+            x.place = .init(lines: [], shown: Set((boxes.open + [boxes.decision].compactMap { $0 }).map(\.key)))
+            return OrgLightCard.of(x)
+        }
+        func waiting(_ c: OrgLightCard) -> [OrgLightCard.Row] { c.rows.filter { $0.state == .decides } }
+        func pick(_ r: OrgLightCard.Row, _ option: Int, key: String) throws -> OrgThreadSent {
+            let o = try XCTUnwrap(r.decision?.options[option])
+            var s = OrgThreadSent(o.label, on: t, ref: nil, says: OrgLightCard.on(r.box, of: t, option: o, visit: look.id), now: pressed)
+            s.key = key
+            return s
+        }
+        XCTAssertEqual(waiting(try card(t, [])).count, 2)
+        let first = try XCTUnwrap(waiting(try card(t, [])).first { $0.decision?.cards == true })
+        stays.choose(t, word: OrgAckStay.choseWord("Yes"), owed: true, at: pressed)
+        let one = try pick(first, 0, key: "k-1"), live = try row("3", "asks", "after-the-first-pick"), left = waiting(try card(live, [one]))
+        XCTAssertEqual(left.map { $0.decision?.question }, ["Move the path to the south side?"])
+        var two = try pick(try XCTUnwrap(left.first), 1, key: "k-2")
+        XCTAssertTrue(waiting(try card(live, [one, two])).isEmpty, "his second press does not show")
+        two.takenAt = pressed
+        for (stage, says) in [("after-the-first-pick", "the server is silent"), ("after-the-second-pick", "the server has it under another name")] {
+            let live = try row("3", "asks", stage), read = [one, two].compactMap { $0.read(asked: pressed + 5, live: live, drawn: live) }
+            let c = try card(live, read), answered = c.rows.first { $0.box.key == left[0].box.key }
+            XCTAssertTrue(waiting(c).isEmpty, "\(says): his second press springs back")
+            XCTAssertEqual(answered?.state.ended?.word, "Chose No", says)
+            XCTAssertEqual(answered?.state.ended?.chosen, "o2", says)
+        }
+    }
+
     /// He answered it on another card: this one says so, what he chose and where, asks nothing and has no key to press.
     func testAQuestionAnsweredOnAnotherCardSaysSoHere() throws {
         for (name, card, before, after, pick, question, line) in [

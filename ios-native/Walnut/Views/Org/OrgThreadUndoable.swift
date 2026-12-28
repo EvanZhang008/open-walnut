@@ -109,6 +109,7 @@ struct OrgThreadChangeSaid: View {
     var underParent = false
     let onUndo: (OrgThread.Undoable) -> Void
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.walnutTouchRoom) private var room
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -131,7 +132,7 @@ struct OrgThreadChangeSaid: View {
         .foregroundStyle(.secondary)
         .fixedSize(horizontal: false, vertical: true)
         .multilineTextAlignment(.leading)
-        .walnutTouchRoom(underParent ? WalnutTouchRoom(top: 7) : .open)
+        .walnutTouchRoom(underParent ? WalnutTouchRoom(top: 7) : room)
         .padding(.top, underParent ? 12 : 0)
     }
 

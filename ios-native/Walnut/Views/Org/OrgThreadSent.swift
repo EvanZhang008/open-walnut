@@ -89,7 +89,11 @@ struct OrgThreadSent: Equatable {
         if s.filed == nil, let live { s.filed = s.filedAs(live) }
         // On the card as the thread's own: only which row that is drawn in is still needed.
         if let id = s.filed, drawn?.messages.contains(where: { $0.id == id }) == true { s.message = nil }
-        return s.filed != nil || s.waits(read: asked) ? s : nil
+        if s.filed != nil || s.waits(read: asked) { return s }
+        // The reply that says what he did says it on, whatever the server calls his message: never a press that springs back.
+        guard s.on != nil else { return nil }
+        s.message = nil
+        return s
     }
 
     /// What became of one the server held (`HeldSessionSends.settled`): there, the next read has it; not, its

@@ -93,7 +93,8 @@ struct OrgLightBox: View {
                 Spacer(minLength: 0)
                 if live == nil { menu }
             }
-            // Words he can select take the touches around them too: over the lower half of the three dots.
+            // Its three dots leave his words over them alone. The reply under them can be selected, and takes the touches around it too.
+            .walnutTouchRoom(WalnutTouchRoom(top: 8))
             .zIndex(1)
             if let live {
                 OrgCardLiveWords(slot: live.slot, sid: live.sid)
