@@ -128,7 +128,7 @@ describe('his writing lasts until the input that left the field has ended, and n
     const rule = read('shows-new-at-top.ts')
     // The repo's one mechanism for "never at a press's start" (let-go-input.ts), no second one; told of
     // his inputs anywhere on the page, and of none of the cards they were in.
-    expect(rule).toContain('useLetGoOnInput(on, ended, true);')
+    expect(rule).toContain('useInputEnded(on, ended);')
     expect(rule).toContain('return onDictationChange(ended);')
     expect(rule).not.toMatch(/cardsHolding|inside|focusin/)
     // Read from what is true now: the focus, the dictation, the press, the scroll. Nothing remembered can stick.

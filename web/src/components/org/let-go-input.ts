@@ -102,6 +102,105 @@ function cardsWhereWheelBegan(e: Event, list: Element, seen: Seen): ReadonlySet<
   return out;
 }
 
+/** One who waits for his next input: `cards`, told of an input in a Threads list with the cards it was in; else of any input on the page, and of no card. */
+interface Waiter { cards: boolean; go: (inside: ReadonlySet<string>) => void }
+/** An input told to those who waited when it came (`to`): one who began to wait since never hears of it. `inside`: null, in no Threads list. */
+interface Told { inside: ReadonlySet<string> | null; to: readonly Waiter[] }
+
+/**
+ * Everyone on the page who waits, on ONE set of listeners: an input looks at the page once at most,
+ * however many wait, and only while one of them keeps a card (`cards`). 2026-12-28: each had listeners of
+ * its own, and at every wheel each read the offset of every box over the list, which lays the page out,
+ * and the place of every card, the rule of the very top too, which waits all the time and reads no card
+ * (tests/web/let-go-one-look.test.ts).
+ */
+const waiters = new Set<Waiter>();
+let stop: (() => void) | null = null;
+/** Each box over a Threads list as last seen, so a wheel is judged where it began (cardsWhereWheelBegan); kept only while a waiter keeps a card. */
+let seen: Seen = new WeakMap();
+let keepers = 0;
+const scrolled = (e: Event) => { const el = scrolledBy(e.target); if (el) seen.set(el, offsets(el)); };
+function keepSeen(): () => void {
+  for (const list of document.querySelectorAll(THREADS_LIST)) {
+    for (let el: Element | null = list; el; el = el.parentElement) seen.set(el, offsets(el));
+  }
+  if (!keepers++) document.addEventListener('scroll', scrolled, { capture: true, passive: true });
+  return () => {
+    if (--keepers) return;
+    document.removeEventListener('scroll', scrolled, true);
+    seen = new WeakMap();
+  };
+}
+
+/** Where the input `e` was, read once for all who wait. By shape, not instanceof: a target from another window (a popped-out list) counts too. */
+function toldOf(e: Event): Told {
+  const to = [...waiters], el = e.target as Partial<Element> | null;
+  const list = to.some((w) => w.cards) ? el?.closest?.(THREADS_LIST) : null;
+  return { to, inside: !list ? null : e.type === 'wheel' ? cardsWhereWheelBegan(e, list, seen) : cardsHolding(el) };
+}
+/** Someone hears of it. */
+const heard = ({ inside, to }: Told): boolean => !!inside || to.some((w) => !w.cards);
+/** Tells them; one that stopped waiting since is not told. */
+function tell({ inside, to }: Told, who: (w: Waiter) => boolean = () => true): void {
+  for (const w of to) if (waiters.has(w) && who(w) && (!w.cards || inside)) w.go(w.cards ? inside! : NOWHERE);
+}
+
+/** The page's one set of listeners, on while anyone waits. */
+function listen(): () => void {
+  const unwatch = watchPresses();
+  let frame = 0;
+  // What waits for the frame after a press's end: the inputs told while it was down, then its own end.
+  let waits: Told[] = [];
+  let end: Told | null = null;
+  const now = (e: Event) => {
+    const told = toldOf(e);
+    if (!heard(told)) return;
+    if (pressPending()) waits.push(told); else tell(told);
+  };
+  const after = (e: Event) => {
+    // A click the page made itself (el.click()) is no input of his.
+    if (e.type === 'click' && e.isTrusted === false) return;
+    const told = toldOf(e);
+    // Told of his inputs anywhere, a click is told at once: its target is set, so nothing drawn
+    // now moves it from under his pointer, and what his own click draws (his Send moving the
+    // card he wrote in) is drawn by a list that already knows this input has ended.
+    if (e.type === 'click' && !pressPending()) tell(told, (w) => !w.cards);
+    if (heard(told)) {
+      // An end in no list never takes the place of one in a list for those who keep a card (let go in a list, its click elsewhere).
+      if (end?.inside && !told.inside) waits.push(end);
+      end = told;
+    }
+    if (!end && !waits.length) return;
+    if (frame) cancelAnimationFrame(frame);
+    frame = requestAnimationFrame(() => {
+      frame = 0;
+      const all = end ? [...waits, end] : waits;
+      waits = []; end = null;
+      for (const x of all) tell(x);
+    });
+  };
+  for (const x of AT_END) document.addEventListener(x, after, { capture: true, passive: true });
+  for (const x of AT_ONCE) document.addEventListener(x, now, { capture: true, passive: true });
+  // Only a frame asked for is cancelled: a list whose hold ends before any press asks none (a DOM with no frames too).
+  return () => {
+    unwatch();
+    if (frame) cancelAnimationFrame(frame);
+    for (const x of AT_END) document.removeEventListener(x, after, true);
+    for (const x of AT_ONCE) document.removeEventListener(x, now, true);
+  };
+}
+
+function waitWith(w: Waiter): () => void {
+  const unkeep = w.cards ? keepSeen() : null;
+  waiters.add(w);
+  stop ??= listen();
+  return () => {
+    waiters.delete(w);
+    unkeep?.();
+    if (!waiters.size) { stop?.(); stop = null; }
+  };
+}
+
 /**
  * Calls `letGo` at his next input in a Threads list (AT_END, AT_ONCE) while `on`, with the threads
  * whose cards the input was in (`inside`): what the list keeps past a turn so nothing moves at its end
@@ -110,65 +209,18 @@ function cardsWhereWheelBegan(e: Event, list: Element, seen: Seen): ReadonlySet<
  * nothing of the card he acts in goes (his Acknowledge, Reply or Show on the held card). While a
  * press is down nothing lets go: a key released or a wheel turned then (the last key he typed, let
  * up after he pressed a button) goes with that press, the frame after it ends.
- * `anywhere`: his inputs outside every Threads list count too (the chat, the sidebar, another pane),
- * told with no card (an empty `inside`), and a click is told as it is delivered, before its own
- * handlers draw, as well as the frame after: for what ends at ANY input of his (shows-new-at-top.ts).
  */
-export function useLetGoOnInput(on: boolean, letGo: (inside: ReadonlySet<string>) => void, anywhere = false): void {
+export function useLetGoOnInput(on: boolean, letGo: (inside: ReadonlySet<string>) => void): void {
   const go = useLeanCallback(letGo, []);
-  useEffect(() => {
-    if (!on) return;
-    const unwatch = watchPresses();
-    let frame = 0;
-    // What waits for the frame after a press's end: the inputs told while it was down, then its own end.
-    let waits: ReadonlySet<string>[] = [];
-    let end: ReadonlySet<string> | null = null;
-    // Each box over a Threads list as last seen, so a wheel is judged where it began (cardsWhereWheelBegan).
-    const seen: Seen = new WeakMap();
-    for (const list of document.querySelectorAll(THREADS_LIST)) {
-      for (let el: Element | null = list; el; el = el.parentElement) seen.set(el, offsets(el));
-    }
-    const scrolled = (e: Event) => { const el = scrolledBy(e.target); if (el) seen.set(el, offsets(el)); };
-    // Read by shape, not instanceof: a target from another window (a popped-out list) counts too.
-    const listed = (e: Event) => {
-      const el = e.target as Partial<Element> | null;
-      const list = el?.closest?.(THREADS_LIST);
-      if (!list) return anywhere ? NOWHERE : null;
-      return (e.type === 'wheel' ? cardsWhereWheelBegan(e, list, seen) : cardsHolding(el)) ?? (anywhere ? NOWHERE : null);
-    };
-    const now = (e: Event) => {
-      const inside = listed(e);
-      if (!inside) return;
-      if (pressPending()) waits.push(inside); else go(inside);
-    };
-    const after = (e: Event) => {
-      // A click the page made itself (el.click()) is no input of his.
-      if (e.type === 'click' && e.isTrusted === false) return;
-      const inside = listed(e);
-      // Told of his inputs anywhere, a click is told at once: its target is set, so nothing drawn
-      // now moves it from under his pointer, and what his own click draws (his Send moving the
-      // card he wrote in) is drawn by a list that already knows this input has ended.
-      if (anywhere && e.type === 'click' && inside && !pressPending()) go(inside);
-      if (inside) end = inside;
-      if (!end && !waits.length) return;
-      if (frame) cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(() => {
-        frame = 0;
-        const all = end ? [...waits, end] : waits;
-        waits = []; end = null;
-        for (const x of all) go(x);
-      });
-    };
-    document.addEventListener('scroll', scrolled, { capture: true, passive: true });
-    for (const x of AT_END) document.addEventListener(x, after, { capture: true, passive: true });
-    for (const x of AT_ONCE) document.addEventListener(x, now, { capture: true, passive: true });
-    // Only a frame asked for is cancelled: a list whose hold ends before any press asks none (a DOM with no frames too).
-    return () => {
-      unwatch();
-      if (frame) cancelAnimationFrame(frame);
-      document.removeEventListener('scroll', scrolled, true);
-      for (const x of AT_END) document.removeEventListener(x, after, true);
-      for (const x of AT_ONCE) document.removeEventListener(x, now, true);
-    };
-  }, [on, go, anywhere]);
+  useEffect(() => (on ? waitWith({ cards: true, go }) : undefined), [on, go]);
+}
+
+/**
+ * Calls `ended` when ANY input of his ends while `on`, wherever on the page (a Threads list, the chat,
+ * the sidebar, another pane), of no card: a click as it is delivered, before its own handlers draw, and
+ * the frame after (shows-new-at-top.ts).
+ */
+export function useInputEnded(on: boolean, ended: () => void): void {
+  const go = useLeanCallback(ended, []);
+  useEffect(() => (on ? waitWith({ cards: false, go }) : undefined), [on, go]);
 }

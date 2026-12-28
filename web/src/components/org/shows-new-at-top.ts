@@ -29,7 +29,7 @@ import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { isTypingField } from '@/utils/focus-unless-typing';
 import { scrollBoxOf } from '@/utils/open-at-newest';
 import { dictationPlacesIn, onDictationChange } from '@/utils/dictation-live';
-import { pressPending, useLetGoOnInput } from './let-go-input';
+import { pressPending, useInputEnded } from './let-go-input';
 
 /** How far from 0 the box's scroll still counts as its very top. */
 export const AT_TOP_PX = 1;
@@ -125,7 +125,7 @@ export function useShowsNewAtTop(on: boolean, rootRef: RefObject<HTMLElement | n
     if (!on) { owed.current = false; return; }
     return onDictationChange(ended);
   }, [on, ended]);
-  useLetGoOnInput(on, ended, true);
+  useInputEnded(on, ended);
   const free = useLeanCallback(() => {
     if (!on) return false;
     const at = { ...listTopOf(rootRef.current), pressed: pressPending() };
