@@ -183,12 +183,7 @@ final class ThreadsListPerfUITests: XCTestCase {
         let app = UITestLaunch.launch(["-walnut.serverUrl", server, "-walnut.deviceToken", token,
                                        "-walnut.debugThreadsPerf", "YES",
                                        "-walnut.debugThreadPush", "\(Self.taskID) \(opened)"] + extra)
-        let tokenField = app.secureTextFields["setup.token"]
-        if tokenField.waitForExistence(timeout: 5) {
-            tokenField.tap()
-            tokenField.typeWhole(token)
-            app.buttons["setup.connect"].tap()
-        }
+        app.pairIfAsked(token)
         XCTAssertTrue(element(app, "org.thread.\(opened)").waitForExistence(timeout: 60), "the heavy list did not show")
         XCTAssertTrue(element(app, "debug.threadsPerf").waitForExistence(timeout: 10), "no perf probe (a DEBUG build?)")
         // The reveal's checks end, the reads land.

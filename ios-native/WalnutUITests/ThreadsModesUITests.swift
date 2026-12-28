@@ -308,12 +308,7 @@ final class ThreadsModesUITests: XCTestCase {
         let server = try XCTUnwrap(fixture).url
         let token = "chat-place-fixture"
         let app = UITestLaunch.launch(["-walnut.serverUrl", server, "-walnut.deviceToken", token] + extra)
-        let tokenField = app.secureTextFields["setup.token"]
-        if tokenField.waitForExistence(timeout: 5) {
-            tokenField.tap()
-            tokenField.typeWhole(token)
-            app.buttons["setup.connect"].tap()
-        }
+        app.pairIfAsked(token)
         return app
     }
 

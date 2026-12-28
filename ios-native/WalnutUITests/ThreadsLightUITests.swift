@@ -346,12 +346,7 @@ final class ThreadsLightUITests: ThreadStagesUITestCase {
         let token = "chat-place-fixture"
         app = UITestLaunch.launch(["-walnut.serverUrl", try XCTUnwrap(fixture).url, "-walnut.deviceToken", token,
                                    "-walnut.debugThreadPush", "\(D.taskID) \(push)"])
-        let field = app.secureTextFields["setup.token"]
-        if field.waitForExistence(timeout: 5) {
-            field.tap()
-            field.typeWhole(token)
-            app.buttons["setup.connect"].tap()
-        }
+        app.pairIfAsked(token)
         XCTAssertTrue(el("session.menu").waitForExistence(timeout: 45), "the task's chat did not open")
     }
 

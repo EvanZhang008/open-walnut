@@ -42,12 +42,7 @@ final class RoutinesUITests: XCTestCase {
         let token = "routines-fixture"
         arguments = ["-walnut.serverUrl", server, "-walnut.deviceToken", token] + extra
         let app = UITestLaunch.launch(arguments)
-        let tokenField = app.secureTextFields["setup.token"]
-        if tokenField.waitForExistence(timeout: 5) {
-            tokenField.tap()
-            tokenField.typeWhole(token)
-            app.buttons["setup.connect"].tap()
-        }
+        app.pairIfAsked(token)
         XCTAssertTrue(app.tabBars.firstMatch.waitForExistence(timeout: 60), "the app never opened")
         return app
     }
@@ -284,12 +279,7 @@ final class RoutinesUITests: XCTestCase {
         arguments = ["-walnut.serverUrl", server, "-walnut.deviceToken", token,
                      "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryXXL"]
         let app = UITestLaunch.launch(arguments)
-        let tokenField = app.secureTextFields["setup.token"]
-        if tokenField.waitForExistence(timeout: 5) {
-            tokenField.tap()
-            tokenField.typeWhole(token)
-            app.buttons["setup.connect"].tap()
-        }
+        app.pairIfAsked(token)
         XCTAssertTrue(app.tabBars.firstMatch.waitForExistence(timeout: 60), "the app never opened")
         openRoutines(app)
         shot("08-dark-xxl-first-screen")
@@ -841,12 +831,7 @@ final class RoutinesUITests: XCTestCase {
         arguments = ["-walnut.serverUrl", server, "-walnut.deviceToken", token,
                      "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
         let app = UITestLaunch.launch(arguments)
-        let tokenField = app.secureTextFields["setup.token"]
-        if tokenField.waitForExistence(timeout: 5) {
-            tokenField.tap()
-            tokenField.typeWhole(token)
-            app.buttons["setup.connect"].tap()
-        }
+        app.pairIfAsked(token)
         XCTAssertTrue(app.tabBars.firstMatch.waitForExistence(timeout: 60), "the app never opened")
         openRoutines(app)
         // The page's count at this size: each half whole, on its own line if need be.

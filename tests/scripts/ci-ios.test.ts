@@ -782,6 +782,17 @@ describe('WalnutUITests settle waits', () => {
   })
 })
 
+describe('WalnutUITests pairing', () => {
+  // SavedLogins fills in the whole form and WalnutConnectLive reads the pasted link: the page is what they test.
+  const TESTS_THE_PAGE = ['SavedLoginsUITests.swift', 'WalnutConnectLiveUITests.swift']
+  it('a launch pairs through pairIfAsked, which never waits out the setup page on an app that opened paired', () => {
+    const dir = path.join(ROOT, 'ios-native/WalnutUITests')
+    const onTheirOwn = fs.readdirSync(dir).filter((f) => f.endsWith('.swift') && fs.readFileSync(path.join(dir, f), 'utf8').includes('"setup.token"'))
+    expect(onTheirOwn.sort()).toEqual([...TESTS_THE_PAGE, 'UITestLaunch.swift'].sort())
+    expect(fs.readFileSync(path.join(dir, 'UITestLaunch.swift'), 'utf8')).toMatch(/pollUntil\(timeout: 5\) \{ tabs\.exists \|\| field\.exists \}/)
+  })
+})
+
 describe('WalnutUITests menu taps', () => {
   // A menu entry tapped on the line after the tap that opens its menu is looked up
   // before the menu is drawn, and on a CI runner it was not there yet (2026-10-31:

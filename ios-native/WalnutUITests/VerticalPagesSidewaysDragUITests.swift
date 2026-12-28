@@ -51,12 +51,7 @@ final class VerticalPagesSidewaysDragUITests: XCTestCase {
                                        "-walnut.deviceName", "someone's phone " + WideText.cjkThreadVideo + " " + WideText.unbrokenPath,
                                        // The proof video shows the finger and the path of each drag.
                                        "-walnut.debug.showTouches", "YES"])
-        let tokenField = app.secureTextFields["setup.token"]
-        if tokenField.waitForExistence(timeout: 5) {
-            tokenField.tap()
-            tokenField.typeWhole(token)
-            app.buttons["setup.connect"].tap()
-        }
+        app.pairIfAsked(token)
         return app
     }
 

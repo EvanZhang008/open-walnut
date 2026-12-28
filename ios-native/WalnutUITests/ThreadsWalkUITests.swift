@@ -247,12 +247,7 @@ final class ThreadsWalkUITests: XCTestCase {
         let token = "chat-place-fixture"
         app = UITestLaunch.launch(["-walnut.serverUrl", try XCTUnwrap(fixture).url, "-walnut.deviceToken", token,
                                    "-walnut.debugThreadPush", "\(D.taskID) \(D.long)"])
-        let field = app.secureTextFields["setup.token"]
-        if field.waitForExistence(timeout: 5) {
-            field.tap()
-            field.typeWhole(token)
-            app.buttons["setup.connect"].tap()
-        }
+        app.pairIfAsked(token)
         let opened = card(D.long).waitForExistence(timeout: 45)
         if !opened { shot("threads-never-opened") }
         _ = try XCTUnwrap(opened ? true : nil, "the Threads page did not open")

@@ -58,8 +58,7 @@ final class ThreadIdLinkUITests: XCTestCase {
     func testATappedThreadIdOpensItsCardAndAnUnknownOneSaysSo() throws {
         let token = "chat-place-fixture"
         let app = UITestLaunch.launch(["-walnut.serverUrl", fixture!.url, "-walnut.deviceToken", token])
-        let field = app.secureTextFields["setup.token"]
-        if field.waitForExistence(timeout: 3) { field.tap(); field.typeWhole(token); app.buttons["setup.connect"].tap() }
+        app.pairIfAsked(token)
         let menu = app.buttons["chat.menu"]
         XCTAssertTrue(menu.waitForExistence(timeout: 30))
         menu.tap()

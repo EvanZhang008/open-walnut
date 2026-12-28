@@ -70,12 +70,7 @@ class ThreadStagesUITestCase: XCTestCase {
         let token = "chat-place-fixture"
         app = UITestLaunch.launch(["-walnut.serverUrl", try XCTUnwrap(fixture).url, "-walnut.deviceToken", token,
                                    "-walnut.debugThreadPush", "\(data.task) \(card)"])
-        let field = app.secureTextFields["setup.token"]
-        if field.waitForExistence(timeout: 5) {
-            field.tap()
-            field.typeWhole(token)
-            app.buttons["setup.connect"].tap()
-        }
+        app.pairIfAsked(token)
         let there = element(card).waitForExistence(timeout: 45)
         if !there { shot("the-card-never-came") }
         _ = try XCTUnwrap(there ? true : nil, "the card is not on the page")

@@ -132,12 +132,7 @@ final class ThreadsFeedStableUITests: XCTestCase {
         let token = "chat-place-fixture"
         let app = UITestLaunch.launch(["-walnut.serverUrl", server, "-walnut.deviceToken", token,
                                        "-walnut.debugThreadPush", "\(Self.taskID) \(Self.first)"] + extra)
-        let tokenField = app.secureTextFields["setup.token"]
-        if tokenField.waitForExistence(timeout: 5) {
-            tokenField.tap()
-            tokenField.typeWhole(token)
-            app.buttons["setup.connect"].tap()
-        }
+        app.pairIfAsked(token)
         return app
     }
 

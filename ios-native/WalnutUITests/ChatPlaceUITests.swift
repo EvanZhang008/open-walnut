@@ -46,14 +46,7 @@ final class ChatPlaceUITests: XCTestCase {
         let app = UITestLaunch.launch(arguments)
         // A Release build takes no token from the command line: pair it the way a
         // person does, on the setup page.
-        let tokenField = app.secureTextFields["setup.token"]
-        if tokenField.waitForExistence(timeout: 5) {
-            tokenField.tap()
-            tokenField.typeText(token)
-            let name = app.textFields["setup.deviceName"]
-            if name.exists { name.tap(); name.typeWhole("lane-b") }
-            app.buttons["setup.connect"].tap()
-        }
+        app.pairIfAsked(token, deviceName: "lane-b")
         // The chat, or the session the last run left open over it (put back on launch).
         let deadline = Date().addingTimeInterval(60)
         while !app.buttons["chat.menu"].exists, !sessionTitle(app).exists, Date() < deadline {

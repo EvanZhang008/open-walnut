@@ -171,12 +171,7 @@ final class AskThreadRowUITests: XCTestCase {
     /// Paired to the fixture, on the Tasks board with every task shown.
     private func launchOnBoard() -> XCUIApplication {
         let app = UITestLaunch.launch(["-walnut.serverUrl", fixture?.url ?? "", "-walnut.deviceToken", "chat-place-fixture"])
-        let tokenField = app.secureTextFields["setup.token"]
-        if tokenField.waitForExistence(timeout: 5) {
-            tokenField.tap()
-            tokenField.typeWhole("chat-place-fixture")
-            app.buttons["setup.connect"].tap()
-        }
+        app.pairIfAsked("chat-place-fixture")
         let tasks = app.tab(.tasks)
         XCTAssertTrue(tasks.waitForExistence(timeout: 60), "the tab bar never appeared")
         tasks.tap()

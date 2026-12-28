@@ -145,12 +145,7 @@ final class ThreadsPressMacAwayUITests: XCTestCase {
         let token = "chat-place-fixture"
         app = UITestLaunch.launch(["-walnut.serverUrl", try XCTUnwrap(fixture).url, "-walnut.deviceToken", token,
                                    "-walnut.debugThreadPush", "\(D.taskID) \(D.long)"])
-        let field = app.secureTextFields["setup.token"]
-        if field.waitForExistence(timeout: 5) {
-            field.tap()
-            field.typeWhole(token)
-            app.buttons["setup.connect"].tap()
-        }
+        app.pairIfAsked(token)
         XCTAssertTrue(card(D.long).waitForExistence(timeout: 45), "the Threads page did not open")
         // The push that opened the page marks its card for a moment.
         RunLoop.current.run(until: Date().addingTimeInterval(4))

@@ -135,14 +135,7 @@ final class TaskAnchorTapUITests: XCTestCase {
         let token = "task-anchor-fixture"
         arguments = ["-walnut.serverUrl", server, "-walnut.deviceToken", token]
         let app = UITestLaunch.launch(arguments)
-        let tokenField = app.secureTextFields["setup.token"]
-        if tokenField.waitForExistence(timeout: 5) {
-            tokenField.tap()
-            tokenField.typeText(token)
-            let name = app.textFields["setup.deviceName"]
-            if name.exists { name.tap(); name.typeWhole("lane-b") }
-            app.buttons["setup.connect"].tap()
-        }
+        app.pairIfAsked(token, deviceName: "lane-b")
         waitForChatOrSession(app)
         return app
     }
@@ -601,14 +594,7 @@ final class TaskAnchorTapUITests: XCTestCase {
     private func launchReal(_ real: RealCopy) throws -> XCUIApplication {
         arguments = ["-walnut.serverUrl", real.server, "-walnut.deviceToken", real.token]
         let app = UITestLaunch.launch(arguments)
-        let tokenField = app.secureTextFields["setup.token"]
-        if tokenField.waitForExistence(timeout: 5) {
-            tokenField.tap()
-            tokenField.typeText(real.token)
-            let name = app.textFields["setup.deviceName"]
-            if name.exists { name.tap(); name.typeWhole("lane-b") }
-            app.buttons["setup.connect"].tap()
-        }
+        app.pairIfAsked(real.token, deviceName: "lane-b")
         let deadline = Date().addingTimeInterval(60)
         while !app.buttons["chat.menu"].exists, !sessionTitle(app).exists, Date() < deadline {
             _ = app.buttons["chat.menu"].waitForExistence(timeout: 2)

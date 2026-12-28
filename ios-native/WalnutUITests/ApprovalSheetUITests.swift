@@ -141,12 +141,7 @@ final class ApprovalSheetUITests: XCTestCase {
         try server.start()
         let token = "approval-sheet-fixture"
         let app = UITestLaunch.launch(["-walnut.serverUrl", server.url, "-walnut.deviceToken", token])
-        let tokenField = app.secureTextFields["setup.token"]
-        if tokenField.waitForExistence(timeout: 5) {
-            tokenField.tap()
-            tokenField.typeWhole(token)
-            app.buttons["setup.connect"].tap()
-        }
+        app.pairIfAsked(token)
         let sheet = app.descendants(matching: .any)["approval.sheet"].firstMatch
         XCTAssertTrue(sheet.waitForExistence(timeout: 60), "the approval sheet never opened")
         return app

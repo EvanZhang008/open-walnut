@@ -39,12 +39,7 @@ final class QuickQuestionRenameUITests: XCTestCase {
         }
         let app = UITestLaunch.launch(["-walnut.serverUrl", server, "-walnut.deviceToken", token])
         // A Release build takes no token from the command line: pair it on the setup page.
-        let tokenField = app.secureTextFields["setup.token"]
-        if tokenField.waitForExistence(timeout: 5) {
-            tokenField.tap()
-            tokenField.typeWhole(token)
-            app.buttons["setup.connect"].tap()
-        }
+        app.pairIfAsked(token)
         // Off any session a previous run left pushed over the chat.
         if app.buttons["session.title"].waitForExistence(timeout: 3) { app.leaveChatPeerForTheChat() }
         XCTAssertTrue(app.buttons["chat.menu"].waitForExistence(timeout: 60), "the chat never appeared")

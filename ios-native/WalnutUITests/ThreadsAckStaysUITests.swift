@@ -137,12 +137,7 @@ final class ThreadsAckStaysUITests: XCTestCase {
         let app = UITestLaunch.launch(["-walnut.serverUrl", server, "-walnut.deviceToken", token,
                                        "-walnut.debugAckStaySeconds", "\(Int(Self.hold))",
                                        "-walnut.debugThreadPush", "\(Self.taskID) \(Self.cards[0].id)"])
-        let tokenField = app.secureTextFields["setup.token"]
-        if tokenField.waitForExistence(timeout: 5) {
-            tokenField.tap()
-            tokenField.typeWhole(token)
-            app.buttons["setup.connect"].tap()
-        }
+        app.pairIfAsked(token)
         return app
     }
 

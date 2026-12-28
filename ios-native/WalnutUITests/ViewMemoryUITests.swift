@@ -30,12 +30,7 @@ final class ViewMemoryUITests: XCTestCase {
 
     private func launch(fresh: Bool = true) -> XCUIApplication {
         let app = UITestLaunch.launch(arguments(fresh: fresh))
-        let tokenField = app.secureTextFields["setup.token"]
-        if tokenField.waitForExistence(timeout: 5) {
-            tokenField.tap()
-            tokenField.typeWhole("chat-place-fixture")
-            app.buttons["setup.connect"].tap()
-        }
+        app.pairIfAsked("chat-place-fixture")
         XCTAssertTrue(app.tabBars.firstMatch.waitForExistence(timeout: 60), "the app never came up")
         settle(app)
         return app

@@ -53,12 +53,7 @@ final class ThreadPushSolReviewUITests: XCTestCase {
             "-walnut.serverUrl", server, "-walnut.deviceToken", token,
             "-walnut.debugThreadPush", "\(vp) \(ids[0])",
         ])
-        let tokenField = app.secureTextFields["setup.token"]
-        if tokenField.waitForExistence(timeout: 5) {
-            tokenField.tap()
-            tokenField.typeWhole(token)
-            app.buttons["setup.connect"].tap()
-        }
+        app.pairIfAsked(token)
         XCTAssertTrue(el("org.node.page").waitForExistence(timeout: 60))
         XCTAssertTrue(el("org.thread.\(ids[0])").waitForExistence(timeout: 20))
     }

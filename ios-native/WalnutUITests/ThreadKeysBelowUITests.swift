@@ -207,12 +207,7 @@ final class ThreadKeysBelowUITests: XCTestCase {
         let token = "chat-place-fixture"
         let app = UITestLaunch.launch(["-walnut.serverUrl", try XCTUnwrap(fixture).url, "-walnut.deviceToken", token,
                                        "-walnut.debugThreadPush", "\(Self.taskID) \(thread)"] + more)
-        let tokenField = app.secureTextFields["setup.token"]
-        if tokenField.waitForExistence(timeout: 5) {
-            tokenField.tap()
-            tokenField.typeWhole(token)
-            app.buttons["setup.connect"].tap()
-        }
+        app.pairIfAsked(token)
         XCTAssertTrue(element(app, "org.thread.\(thread)").waitForExistence(timeout: 45), "no card \(thread)")
         return app
     }

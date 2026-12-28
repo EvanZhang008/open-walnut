@@ -55,12 +55,7 @@ class SegmentedSwitchBandUITests: XCTestCase {
     private func launchPaired(_ server: ChatPlaceFixtureServer) -> XCUIApplication {
         let token = "segmented-band-fixture"
         let app = UITestLaunch.launch(["-walnut.serverUrl", server.url, "-walnut.deviceToken", token] + typeArguments)
-        let tokenField = app.secureTextFields["setup.token"]
-        if tokenField.waitForExistence(timeout: 5) {
-            tokenField.tap()
-            tokenField.typeWhole(token)
-            app.buttons["setup.connect"].tap()
-        }
+        app.pairIfAsked(token)
         XCTAssertTrue(app.tabBars.firstMatch.waitForExistence(timeout: 60), "the paired app never opened")
         return app
     }

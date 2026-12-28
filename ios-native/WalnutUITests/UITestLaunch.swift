@@ -128,6 +128,23 @@ enum UITestLaunch {
     }
 }
 
+extension XCUIApplication {
+    /// Pairs on the setup page when the app opened on it (a Release build takes no token from the command line, so a
+    /// test pairs it the way a person does). The app opens on that page or on its tabs, never one after the other
+    /// (`WalnutApp`), so the tabs answer too: a wait for the page alone sat out its whole 5 s on every paired launch,
+    /// 18 minutes over nine shards' logs (2026-12-28). `tests/scripts/ci-ios.test.ts` keeps every test on it.
+    func pairIfAsked(_ token: String, deviceName: String? = nil) {
+        let field = secureTextFields["setup.token"], tabs = tabBars.firstMatch
+        _ = pollUntil(timeout: 5) { tabs.exists || field.exists }
+        guard field.exists else { return }
+        field.tap()
+        field.typeWhole(token)
+        let name = textFields["setup.deviceName"]
+        if let deviceName, name.exists { name.tap(); name.typeWhole(deviceName) }
+        buttons["setup.connect"].tap()
+    }
+}
+
 /// One id per test case, for `UITestLaunch.cacheGenerationArgument`: every launch of one test
 /// passes the same id, and the app drops its disk copies when the id is new to it. Installed by
 /// the first launch; that test's start came before the install, so a missing id is made then.

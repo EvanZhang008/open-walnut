@@ -136,12 +136,7 @@ final class ThreadsAckUndoUITests: XCTestCase {
         let app = UITestLaunch.launch(["-walnut.serverUrl", server, "-walnut.deviceToken", token,
                                        "-walnut.debugAckStaySeconds", "120",
                                        "-walnut.debugThreadPush", "\(Self.taskID) \(Self.card)"] + extra)
-        let tokenField = app.secureTextFields["setup.token"]
-        if tokenField.waitForExistence(timeout: 5) {
-            tokenField.tap()
-            tokenField.typeWhole(token)
-            app.buttons["setup.connect"].tap()
-        }
+        app.pairIfAsked(token)
         return app
     }
 

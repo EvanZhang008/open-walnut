@@ -56,12 +56,7 @@ final class OrgThreadsOffUITests: XCTestCase {
     private func launchPaired() throws -> XCUIApplication {
         let token = "chat-place-fixture"
         let app = UITestLaunch.launch(["-walnut.serverUrl", try XCTUnwrap(fixture).url, "-walnut.deviceToken", token])
-        let tokenField = app.secureTextFields["setup.token"]
-        if tokenField.waitForExistence(timeout: 5) {
-            tokenField.tap()
-            tokenField.typeWhole(token)
-            app.buttons["setup.connect"].tap()
-        }
+        app.pairIfAsked(token)
         return app
     }
 
