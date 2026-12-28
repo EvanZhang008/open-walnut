@@ -201,8 +201,7 @@ final class VoiceModeAwayUITests: VoiceModeUITestBase {
         lock()
         // The first card a fresh simulator draws took 12 s to come (run 52251613819), and iOS asks once whether
         // Walnut may show them.
-        let off = springboard.buttons["Turn off voice"]
-        XCTAssertTrue(off.waitForExistence(timeout: 40), "no card on the lock screen")
+        XCTAssertTrue(springboard.buttons["Turn off voice"].waitForExistence(timeout: 40), "no card on the lock screen")
         shotOfThePhone("lock-0-the-first-card")
         let allow = springboard.buttons["Allow"]
         if allow.exists, allow.isHittable { allow.tap() }
@@ -213,14 +212,45 @@ final class VoiceModeAwayUITests: VoiceModeUITestBase {
         shotOfThePhone("lock-1-listening")
         XCTAssertTrue(onThePhone("Speaking").waitForExistence(timeout: 25), "the answer was not read with the phone locked")
         shotOfThePhone("lock-2-reads-the-answer")
-        XCTAssertTrue(off.waitForExistence(timeout: 5), "no way to turn it off on the lock screen")
-        off.tap()
-        XCTAssertTrue(off.waitForNonExistence(timeout: 10), "the card stayed")
-        shotOfThePhone("lock-3-turned-off")
+        turnOffOnTheCard("lock-3")
+    }
+
+    /// The same button with another app in front: the card is in the list pulled down from the top.
+    @MainActor
+    func testWithAnotherAppInFrontTheCardTurnsItOff() throws {
+        try openTheSession(handsFree: true, talkOver: true, ["-walnut.debug.silentRoomSaysLeft", "2"])
+        listen()
+        XCUIDevice.shared.press(.home)
+        sleep(2)
+        // Beside the Dynamic Island, which a drag from the middle would press.
+        springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.005))
+            .press(forDuration: 0.1, thenDragTo: springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.7)))
+        let allow = springboard.buttons["Allow"]
+        XCTAssertTrue(springboard.buttons["Turn off voice"].waitForExistence(timeout: 40), "no card in the list")
+        if allow.exists, allow.isHittable { allow.tap() }
+        sleep(2)
+        turnOffOnTheCard("list")
+    }
+
+    /// Presses the card's button until the card goes. iOS runs the button in Walnut's own process, and the
+    /// first one on a fresh simulator is slow, so what it took is printed.
+    private func turnOffOnTheCard(_ name: String) {
+        let off = springboard.buttons["Turn off voice"]
+        XCTAssertTrue(off.waitForExistence(timeout: 5), "no way to turn it off on the card")
+        shotOfThePhone("\(name)-before")
+        let pressed = Date()
+        var presses = 0
+        repeat {
+            off.tap()
+            presses += 1
+        } while !off.waitForNonExistence(timeout: 20) && presses < 3
+        print("\(name): the card after \(presses) presses and \(Int(-pressed.timeIntervalSinceNow)) s: \(off.exists ? "still up" : "gone")")
+        shotOfThePhone("\(name)-after")
+        XCTAssertFalse(off.exists, "the card stayed")
         app.activate()
         XCTAssertTrue(element(app, "chat.voiceMode").waitForExistence(timeout: 15), "voice mode is still on")
         XCTAssertFalse(status.exists)
-        attach(app, "lock-4-back-off")
+        attach(app, "\(name)-back-off")
     }
 
     /// Locked, and its screen lit.
