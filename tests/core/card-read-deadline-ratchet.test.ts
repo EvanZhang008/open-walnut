@@ -69,7 +69,7 @@ const EXEMPT: Record<string, string> = {
 /** The helpers every read goes through: they pass a cap on, they make no read of their own. */
 const READ_HELPERS = ['src/core/fast-model-call.ts']
 /** Files whose reads a write or an answer waits on: each carries a cap, so its caller's deadline cuts it. */
-const WAITED_ON = [
+const WAITED_ON: string[] = [
 ]
 /** Files whose reads nothing waits on past their own bound, and what that bound is. */
 const BACKGROUND: Record<string, string> = {
@@ -139,7 +139,7 @@ describe('a route that waits on a card read runs under its caller\'s deadline', 
 
   it('every read is one something waits on (capped) or background work (no cap), never a mix', () => {
     const makers = routeFiles('src').filter((f) => !READ_HELPERS.includes(f) && calls(f).length > 0).sort()
-    expect(calls('src/core/same-ask-meaning.ts')[0], 'the whole of a call is read, to its closing bracket').toMatch(/^callFastModel\(\{[\s\S]*\}\)$/)
+    expect(calls('src/core/sessions/step-translate.ts')[0], 'the whole of a call is read, to its closing bracket').toMatch(/^callFastModel\(\{[\s\S]*\}\)$/)
     expect(makers, 'a new model read: give it a capMs and list its file in WAITED_ON when a write or an answer waits on it, else list it in BACKGROUND with what bounds it')
       .toEqual([...WAITED_ON, ...Object.keys(BACKGROUND)].sort())
     for (const f of WAITED_ON) for (const c of calls(f)) expect(c, `${f}: a read something waits on carries a cap`).toMatch(/\bcapMs\b/)
