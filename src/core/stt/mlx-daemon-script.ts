@@ -313,6 +313,13 @@ class Handler(BaseHTTPRequestHandler):
             }
             if reply["loopGuard"] is None:
                 reply["loopGuardOff"] = loop_guard_off or "turned off by the request"
+            # The language the model read in, when its result names one (Qwen3-ASR: one name per chunk,
+            # the first chunk's goes on to the rest). A result without it adds nothing to the reply.
+            lang = getattr(out, "language", None)
+            if isinstance(lang, (list, tuple)):
+                lang = lang[0] if lang else None
+            if isinstance(lang, str) and lang:
+                reply["language"] = lang
             self._reply(200, reply)
         except ClientGone:
             last_activity = time.time()

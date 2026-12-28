@@ -24,6 +24,11 @@ export interface SttResult {
   durationMs: number;
   /** How long the clip is once decoded, its long silences included (audio-convert.ts). Left out when it could not be decoded here. */
   audioMs?: number;
+  /**
+   * The language the engine says it read the clip in, in the engine's own name for it ("English",
+   * "Cantonese"); the one asked for when the request named one. Left out by an engine that does not say.
+   */
+  language?: string;
   /** The engine and model that made the text (recorded with each take). */
   engine?: string;
   model?: string;

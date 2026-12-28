@@ -16,7 +16,7 @@ import { answerUnderWay, beginsAnswer, openVoice, reduceVoice, type VoiceEvent }
 import { SUBTRACT_RATE } from '../../../web/src/voice/echo-subtract.js';
 import { answerNearText, answerSaid, clipToWav, Downsampler, isStopPhrase, SOUND_VIEWS, soundOnly } from '../../../web/src/voice/stop-word.js';
 import { StopWordOff } from '../../../web/src/voice/stop-word-off.js';
-import { StopWordReader } from '../../../web/src/voice/stop-word-reader.js';
+import { StopWordReader, type ClipWords } from '../../../web/src/voice/stop-word-reader.js';
 
 const RATE = SUBTRACT_RATE;
 
@@ -136,7 +136,8 @@ describe('what becomes of a clip', () => {
     const reads: { clip: Float32Array; say: (text: string) => void; refuse: (err: unknown) => void }[] = [];
     const reader = new StopWordReader({
       armed: () => state.armed,
-      read: (c) => new Promise<string>((say, refuse) => { reads.push({ clip: c, say, refuse }); }),
+      // An engine that names no language (the second read by language is in stop-word-reread.test.ts).
+      read: (c) => new Promise<ClipWords>((say, refuse) => { reads.push({ clip: c, say: (text) => say({ text }), refuse }); }),
       answer: () => state.answer,
       answerNear: () => state.near,
       onStop: () => { state.stops++; },
@@ -162,7 +163,7 @@ describe('what becomes of a clip', () => {
     reads[0]!.say('Stop.');
     await settle();
     expect(state.stops).toBe(1);
-    expect(reader.counts).toEqual({ clips: 1, read: 1, asked: 1, stops: 1, failed: 0, own: 0, letGo: 0, wentOff: 0, cameBack: 0, retries: 0 });
+    expect(reader.counts).toEqual({ clips: 1, read: 1, asked: 1, stops: 1, failed: 0, own: 0, letGo: 0, wentOff: 0, cameBack: 0, retries: 0, reread: 0, rereadStops: 0, heldSkipped: 0 });
   });
 
   it('other words stop nothing', async () => {
@@ -188,7 +189,7 @@ describe('what becomes of a clip', () => {
     reads[1]!.say('Stop.');
     await settle();
     expect(state.stops).toBe(1);
-    expect(reader.counts).toEqual({ clips: 1, read: 1, asked: 2, stops: 1, failed: 0, own: 0, letGo: 0, wentOff: 0, cameBack: 0, retries: 0 });
+    expect(reader.counts).toEqual({ clips: 1, read: 1, asked: 2, stops: 1, failed: 0, own: 0, letGo: 0, wentOff: 0, cameBack: 0, retries: 0, reread: 0, rereadStops: 0, heldSkipped: 0 });
   });
 
   it('the answer ended while the first cut was with the engine: the second is not read', async () => {
@@ -972,7 +973,7 @@ describe('words that come back late', () => {
     const reader = new StopWordReader({
       armed: () => answerUnderWay(at.state),
       answer: () => at.answer,
-      read: () => new Promise<string>((say) => { reads.push({ say }); }),
+      read: () => new Promise<ClipWords>((say) => { reads.push({ say: (text) => say({ text }) }); }),
       onStop: () => { at.stops++; send({ type: 'stop-word' }); },
     });
     for (const event of [{ type: 'speech-start' }, { type: 'end-of-speech' }, { type: 'transcribed', take: 1, text: 'What is on today?' }, { type: 'reply', spoken: 'Two meetings and a review.' }] as VoiceEvent[]) send(event);
@@ -1004,7 +1005,7 @@ describe('words that come back late', () => {
     const at = { state: openVoice().state, answer: 0, stops: 0 };
     const send = (event: VoiceEvent) => { const step = reduceVoice(at.state, event); if (beginsAnswer(at.state, event, step.state)) at.answer++; at.state = step.state; };
     const reads: { say: (text: string) => void }[] = [];
-    const reader = new StopWordReader({ armed: () => answerUnderWay(at.state), answer: () => at.answer, read: () => new Promise<string>((say) => { reads.push({ say }); }), onStop: () => { at.stops++; send({ type: 'stop-word' }); } });
+    const reader = new StopWordReader({ armed: () => answerUnderWay(at.state), answer: () => at.answer, read: () => new Promise<ClipWords>((say) => { reads.push({ say: (text) => say({ text }) }); }), onStop: () => { at.stops++; send({ type: 'stop-word' }); } });
     for (const event of [{ type: 'speech-start' }, { type: 'end-of-speech' }, { type: 'transcribed', take: 1, text: 'What is on today?' }, { type: 'piece', spoken: 'Two meetings.' }] as VoiceEvent[]) send(event);
     expect(at.state.phase).toBe('speaking');
     reader.onClip(new Float32Array(8000));
@@ -1023,7 +1024,7 @@ describe('words that come back late', () => {
     // As the hook counts: where the machine says another answer begins, and on a message sent.
     const send = (event: VoiceEvent) => { const step = reduceVoice(at.state, event); if (beginsAnswer(at.state, event, step.state) || step.effects.some((e) => e.type === 'send')) at.answer++; at.state = step.state; };
     const reads: { say: (text: string) => void }[] = [];
-    const reader = new StopWordReader({ armed: () => answerUnderWay(at.state), answer: () => at.answer, read: () => new Promise<string>((say) => { reads.push({ say }); }), onStop: () => { at.stops++; send({ type: 'stop-word' }); } });
+    const reader = new StopWordReader({ armed: () => answerUnderWay(at.state), answer: () => at.answer, read: () => new Promise<ClipWords>((say) => { reads.push({ say: (text) => say({ text }) }); }), onStop: () => { at.stops++; send({ type: 'stop-word' }); } });
     for (const event of [{ type: 'speech-start' }, { type: 'end-of-speech' }, { type: 'transcribed', take: 1, text: 'First question?' }, { type: 'piece', spoken: 'A one.' }, { type: 'speech-done' }, { type: 'tap' }, { type: 'speech-start' }, { type: 'end-of-speech' }] as VoiceEvent[]) send(event);
     send({ type: 'transcribed', take: at.state.take, text: 'Second question?' });
     // The first answer goes on, and a "Stop." is said over it; its turn ends, and the second answer's first piece joins the reading.
@@ -1041,7 +1042,7 @@ describe('words that come back late', () => {
     const at = { state: openVoice().state, answer: 0, stops: 0 };
     const send = (event: VoiceEvent) => { const step = reduceVoice(at.state, event); if (beginsAnswer(at.state, event, step.state)) at.answer++; at.state = step.state; };
     const reads: { say: (text: string) => void }[] = [];
-    const reader = new StopWordReader({ armed: () => answerUnderWay(at.state), answer: () => at.answer, read: () => new Promise<string>((say) => { reads.push({ say }); }), onStop: () => { at.stops++; send({ type: 'stop-word' }); } });
+    const reader = new StopWordReader({ armed: () => answerUnderWay(at.state), answer: () => at.answer, read: () => new Promise<ClipWords>((say) => { reads.push({ say: (text) => say({ text }) }); }), onStop: () => { at.stops++; send({ type: 'stop-word' }); } });
     for (const event of [{ type: 'speech-start' }, { type: 'end-of-speech' }, { type: 'transcribed', take: 1, text: 'What is on today?' }, { type: 'piece', spoken: 'Two meetings.' }] as VoiceEvent[]) send(event);
     reader.onClip(new Float32Array(8000));
     send({ type: 'speech-done' });
@@ -1081,7 +1082,8 @@ describe('the clips go to the user\'s own engine only', () => {
     expect(body).toContain("sttFetch('/api/v1/stt/draft', {");
     expect(body.match(/\/api\//g)).toHaveLength(1);
     // Without the vocabulary as context: with it the engine writes nothing for one short word (tests/core/stt-no-context.test.ts).
-    expect(body).toContain('body: JSON.stringify({ audio: audioBase64, format, configuredLanguage: true, noContext: true }),');
+    // And in the language set for dictation, or the one the reader names for a second read (stop-word-reread.test.ts).
+    expect(body).toContain('body: JSON.stringify({ audio: audioBase64, format, configuredLanguage: true, noContext: true, ...(language ? { language } : {}) }),');
   });
 });
 

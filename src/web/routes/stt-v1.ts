@@ -201,7 +201,7 @@ interface SttInput { audio: string; format: string; language?: string }
 
 /** The take (or a draft of it) heard on the Mac's engine, relayed by its daemon over the bridge. */
 async function relayToMac(input: SttInput & { preview?: true; noContext?: true }, timeoutMs: number): Promise<SttOutput> {
-  let relayed: { ok?: unknown; text?: unknown; durationMs?: unknown; error?: unknown }
+  let relayed: { ok?: unknown; text?: unknown; durationMs?: unknown; language?: unknown; error?: unknown }
   try {
     const { bridgeRequest } = await import('../ws/bridge-registry.js')
     relayed = await bridgeRequest('__local__', 'stt', { ...input }, timeoutMs)
@@ -210,13 +210,19 @@ async function relayToMac(input: SttInput & { preview?: true; noContext?: true }
     throw new SttRelayError('unreachable', err instanceof Error ? err.message : String(err))
   }
   if (relayed.ok === true && typeof relayed.text === 'string') {
-    return { text: relayed.text, durationMs: typeof relayed.durationMs === 'number' ? relayed.durationMs : 0 }
+    // `language`: only a Mac whose Walnut says which one its engine read in sends it.
+    return { text: relayed.text, durationMs: typeof relayed.durationMs === 'number' ? relayed.durationMs : 0, ...heardLanguage(relayed.language) }
   }
   // The Mac answered and said no. Its words travel as they are, so a verdict
   // about the audio stays one: the relay is transport, not a relabel.
   throw new SttRelayError('declined', typeof relayed.error === 'string' ? relayed.error : 'The Mac could not transcribe it')
 }
-interface SttOutput { text: string; durationMs?: number }
+interface SttOutput { text: string; durationMs?: number; language?: string }
+
+/** The language an engine says it read in, as a field of an answer: nothing when it did not say. */
+function heardLanguage(language: unknown): { language?: string } {
+  return typeof language === 'string' && language !== '' ? { language } : {}
+}
 
 /** The leader was asked: it could not be reached, or it answered and could not transcribe. */
 class SttRelayError extends Error {
@@ -382,7 +388,7 @@ sttV1Router.post('/stt/transcribe', async (req: Request, res: Response, next: Ne
 const DRAFT_MAX_AUDIO_B64 = 3 * 1024 * 1024
 
 /**
- * POST /api/v1/stt/draft { audio, format, language?, configuredLanguage?, noContext?, final? } → { text, durationMs, final? }
+ * POST /api/v1/stt/draft { audio, format, language?, configuredLanguage?, noContext?, final? } → { text, durationMs, language?, final? }
  * The words of a take still being recorded, for the phone's voice mode to show
  * in its box while the person talks (the web's /api/stt/draft). A preview only:
  * nothing is kept, and the take's own /stt/transcribe is what gets sent. The
@@ -397,6 +403,10 @@ const DRAFT_MAX_AUDIO_B64 = 3 * 1024 * 1024
  * `noContext` (the web's stop word: a clip of one short word) is honoured by this
  * server's own engine, and rides the relay to the Mac's (a Mac whose Walnut is older
  * hears the clip with the vocabulary, as before).
+ * `language` in the answer: the language the engine says it read in, in the engine's own name
+ * for it ("English", "Cantonese"), when it says (Qwen3-ASR does). The web's stop word reads a
+ * clip again as English when a first read was in another language: the engine's guess on half
+ * a second of sound is often wrong. An engine or an older server that does not say leaves it out.
  * `final` (the phone's voice mode hears a take while its closing pause is waited out, as the
  * web's /api/stt/draft): the text may be the message itself, so every check of a finished take
  * runs, none a preview skips. The answer says `final: true`; one without it is from a server
@@ -458,7 +468,7 @@ sttV1Router.post('/stt/draft', async (req: Request, res: Response, next: NextFun
     const result = await routeFeature(engines, { audio, format, language: lang })
     if (gone.signal.aborted) return endForGoneClient(res)
     if (result.ok) {
-      res.json({ text: result.output.text, durationMs: result.output.durationMs ?? 0, ...(asFinished ? { final: true } : {}) })
+      res.json({ text: result.output.text, durationMs: result.output.durationMs ?? 0, ...heardLanguage(result.output.language), ...(asFinished ? { final: true } : {}) })
       return
     }
     sendError(res, 503, 'stt_unavailable', unavailableNotice(result.attempts))

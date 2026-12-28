@@ -33,6 +33,7 @@ import { toHeardWav, cleanupTempFile } from './audio-convert.js';
 import { isDaemonConnectionLost } from './daemon-health.js';
 import { createPythonDaemon } from './python-daemon.js';
 import { voiceOffHere } from './voice-here.js';
+import { qwenHeardLanguage, qwenLanguageName } from './qwen-language.js';
 import type { SttEngine, SttRequest, SttResult } from './types.js';
 
 const execFileAsync = promisify(execFile);
@@ -54,22 +55,6 @@ const STARTUP_TIMEOUT_MS = 120_000;
 // test children) find and adopt one already-warm daemon instead of each paying
 // the model load. 7893 sits next to walnut's other fixed ports (7891 sessions).
 export const DEFAULT_MLX_PORT = 7893;
-
-/**
- * Map an ISO 639-1 hint to the language names mlx-audio's Qwen3-ASR expects.
- * Unknown/empty hints are omitted → the model auto-detects.
- */
-export function mlxLanguageName(iso?: string): string | undefined {
-  if (!iso) return undefined;
-  const map: Record<string, string> = {
-    zh: 'Chinese', en: 'English', ja: 'Japanese', ko: 'Korean',
-    es: 'Spanish', fr: 'French', de: 'German', it: 'Italian',
-    pt: 'Portuguese', ru: 'Russian', ar: 'Arabic', hi: 'Hindi',
-    id: 'Indonesian', vi: 'Vietnamese', th: 'Thai', tr: 'Turkish',
-    nl: 'Dutch', pl: 'Polish', uk: 'Ukrainian',
-  };
-  return map[iso.toLowerCase()];
-}
 
 async function fileExists(p: string): Promise<boolean> {
   try {
@@ -206,7 +191,7 @@ export function createMlxEngine(cfg: MlxEngineConfig): SttEngine {
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
               wav: wavPath,
-              language: mlxLanguageName(req.language),
+              language: qwenLanguageName(req.language),
               system_prompt: req.prompt || undefined,
             }),
             signal: req.signal ? AbortSignal.any([timeout, req.signal]) : timeout,
@@ -216,9 +201,11 @@ export function createMlxEngine(cfg: MlxEngineConfig): SttEngine {
             try { detail = ((await res.json()) as { error?: string }).error ?? ''; } catch {}
             throw new Error(`mlx daemon returned ${res.status}${detail ? `: ${detail}` : ''}`);
           }
-          const json = await res.json() as { text?: string; loopGuard?: number | null; loopGuardOff?: string };
+          const json = await res.json() as { text?: string; language?: unknown; loopGuard?: number | null; loopGuardOff?: string };
           noteLoopGuard(json);
-          return { text: (json.text ?? '').trim(), durationMs: Date.now() - t0, audioMs };
+          // The language the model read in, when its daemon says (one for a model that names none says nothing).
+          const language = qwenHeardLanguage(json.language);
+          return { text: (json.text ?? '').trim(), durationMs: Date.now() - t0, audioMs, ...(language ? { language } : {}) };
         };
         try {
           return await post(port);

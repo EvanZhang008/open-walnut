@@ -25,7 +25,8 @@ import {
   downloadPinned, installLlama, isLlamaInstalled, LLAMA_RUNTIME, LLAMA_MODELS, LLAMA_TAG, llamaServerPath, llamaModelPaths,
   type PinnedFile,
 } from '../../src/core/stt/llama-runtime.js';
-import { createLlamaEngine, stripAsrHeader, maxTokensFor } from '../../src/core/stt/engine-llama.js';
+import { createLlamaEngine, maxTokensFor } from '../../src/core/stt/engine-llama.js';
+import { qwenHeardLanguage, readAsrReply } from '../../src/core/stt/qwen-language.js';
 import { extractTarGz } from '../../src/core/stt/untar.js';
 import { gzipSync } from 'node:zlib';
 
@@ -63,11 +64,17 @@ describe('planQwen', () => {
 });
 
 describe('Qwen3-ASR output', () => {
-  it('strips the language header', () => {
-    expect(stripAsrHeader('language Chinese<asr_text>hello there')).toBe('hello there');
-    expect(stripAsrHeader('language None<asr_text>')).toBe('');
-    expect(stripAsrHeader('no header at all')).toBe('no header at all');
-    expect(stripAsrHeader('language English hello')).toBe('hello');
+  it('strips the language header and keeps the language it names', () => {
+    expect(readAsrReply('language Chinese<asr_text>hello there')).toEqual({ text: 'hello there', language: 'Chinese' });
+    expect(readAsrReply('language English hello')).toEqual({ text: 'hello', language: 'English' });
+    expect(readAsrReply(' language  Cantonese <asr_text> \u662f\u554a </asr_text>')).toEqual({ text: '\u662f\u554a', language: 'Cantonese' });
+    // No header, or one that is not the model's: the words are all text and no language is known.
+    expect(readAsrReply('no header at all')).toEqual({ text: 'no header at all' });
+    expect(readAsrReply('<asr_text>only the tag')).toEqual({ text: 'only the tag' });
+    // `None` is the model's word for a sound with no speech in it: that is no language.
+    expect(readAsrReply('language None<asr_text>')).toEqual({ text: '' });
+    expect([qwenHeardLanguage('None'), qwenHeardLanguage(' '), qwenHeardLanguage(undefined), qwenHeardLanguage(['English']), qwenHeardLanguage(' English ')])
+      .toEqual([undefined, undefined, undefined, undefined, 'English']);
   });
 
   it('bounds the output budget by the audio length', () => {
@@ -265,10 +272,18 @@ setTimeout(() => http.createServer((req, res) => {
   req.on('data', (d) => { body += d; });
   req.on('end', () => {
     const msg = JSON.parse(body);
-    const audio = msg.messages.at(-1).content[0].input_audio.data;
+    const audio = msg.messages.find((m) => m.role === 'user').content[0].input_audio.data;
     const sys = msg.messages[0].role === 'system' ? 'sys' : 'nosys';
     n++;
-    res.end(JSON.stringify({ choices: [{ message: { content: 'language English<asr_text>seg' + n + ' ' + sys + ' ' + Buffer.from(audio, 'base64').length } }] }));
+    const words = 'seg' + n + ' ' + sys + ' ' + Buffer.from(audio, 'base64').length;
+    // As the model: left alone it names the language and writes the text; an answer begun for it
+    // (a last message of the assistant's) it goes on with, so its reply is the text alone.
+    const begun = msg.messages.at(-1).role === 'assistant' ? msg.messages.at(-1).content : null;
+    const content = begun === null
+      ? 'language ' + (process.env.FAKE_LLAMA_LANGUAGE || 'English') + '<asr_text>' + words
+      : process.env.FAKE_LLAMA_ANSWERS_ANEW ? 'language Russian<asr_text>' + words
+      : 'begun[' + begun.replace('<asr_text>', '|') + '] ' + words;
+    res.end(JSON.stringify({ choices: [{ message: { content } }] }));
   });
 }).listen(port, '127.0.0.1'), 300);
 `;
@@ -411,6 +426,45 @@ describe('llama-server engine', () => {
     expect(results.map((r) => r.text.split(' ')[0]).sort()).toEqual(['seg1', 'seg2', 'seg3']);
     expect(fs.readFileSync(spawns, 'utf8').trim().split('\n').length).toBe(before + 1);
   }, 30_000);
+
+  it('returns the language the model read in, and has it write in the one asked for by beginning its answer', async () => {
+    const audio = pcmToWav(speech(2)).toString('base64');
+    const started = (env: Record<string, string>) => {
+      Object.assign(process.env, env);
+      return freePort().then((port) => createLlamaEngine({ size: '0.6B', target: 'linux-arm64', threads: 2, port, home }));
+    };
+    try {
+      const engine = await started({ FAKE_LLAMA_LANGUAGE: 'Cantonese' });
+      // The model's own pick: named, and the header is gone from the text.
+      expect(await engine.transcribe({ audio, format: 'wav' })).toMatchObject({ text: expect.stringMatching(/^seg1 nosys \d+$/), language: 'Cantonese' });
+      // Asked for: the model's name of it begins the answer, and the reply (the text alone) is kept whole.
+      expect(await engine.transcribe({ audio, format: 'wav', language: 'en' })).toMatchObject({ text: expect.stringMatching(/^begun\[language English\|\] seg2 nosys \d+$/), language: 'English' });
+      expect(await engine.transcribe({ audio, format: 'wav', language: 'zh', prompt: 'Walnut' })).toMatchObject({ text: expect.stringMatching(/^begun\[language Chinese\|\] seg3 sys \d+$/), language: 'Chinese' });
+      // A hint the model has no name for is left to the model, as before.
+      expect(await engine.transcribe({ audio, format: 'wav', language: 'auto' })).toMatchObject({ text: expect.stringMatching(/^seg4 nosys \d+$/), language: 'Cantonese' });
+      // Every piece of a long take is asked the same way; the language is the first piece's.
+      const long = await engine.transcribe({ audio: pcmToWav(speech(120, [60])).toString('base64'), format: 'wav', language: 'en' });
+      expect(long).toMatchObject({ text: expect.stringMatching(/^begun\[language English\|\] seg5 nosys \d+ begun\[language English\|\] seg6 nosys \d+$/), language: 'English' });
+      engine.shutdown?.();
+
+      // A sound the model found no speech in names no language.
+      delete process.env.FAKE_LLAMA_LANGUAGE;
+      const silent = await started({ FAKE_LLAMA_LANGUAGE: 'None' });
+      const none = await silent.transcribe({ audio, format: 'wav' });
+      expect(none.text).toMatch(/^seg1 nosys \d+$/);
+      expect(none).not.toHaveProperty('language');
+      silent.shutdown?.();
+
+      // A server that answers anew instead of going on with the begun answer: its header is stripped
+      // all the same, and the language is the one it wrote in, not the one asked for.
+      const anew = await started({ FAKE_LLAMA_ANSWERS_ANEW: '1' });
+      expect(await anew.transcribe({ audio, format: 'wav', language: 'en' })).toMatchObject({ text: expect.stringMatching(/^seg1 nosys \d+$/), language: 'Russian' });
+      anew.shutdown?.();
+    } finally {
+      delete process.env.FAKE_LLAMA_LANGUAGE;
+      delete process.env.FAKE_LLAMA_ANSWERS_ANEW;
+    }
+  }, 40_000);
 
   it('says the model is not installed when files are missing', async () => {
     const engine = createLlamaEngine({ size: '1.7B', target: 'linux-arm64', threads: 2, port: await freePort(), home });

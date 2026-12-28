@@ -466,6 +466,8 @@ export function useVoiceConversation(
           return answerUnderWay(s);
         },
         answer: () => answerSeqRef.current,
+        // Held by a sound that stopped the voice: the take that holds it names the hold (one take, one hold).
+        hold: () => { const s = stateRef.current; return s?.hold ? s.take : null; },
         // What the answer itself says around where the voice is: a stop phrase in it is the speaker's, not the person's.
         // All that was said so far (the pieces before this one too: between two pieces nothing is being read, and
         // the mic may still hear the last one), and what comes next in the piece being read.

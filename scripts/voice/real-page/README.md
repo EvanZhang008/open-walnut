@@ -174,7 +174,10 @@ bun scripts/voice/real-page/read-deferred.mjs --clips <work>/out/<name>/clips --
 It reads the clips one at a time through that Walnut's draft route, as the page would have sent them,
 and writes `read.jsonl` beside them: each clip's words, and whether the app's own rule takes them for
 a stop phrase. A take's own clips are `stopClips[].n` in its result. The page sends a clip cut two
-ways while the first got no words, so both are there. The clip `run.sh` sends before the first take
+ways while the first got no words, so both are there. A clip the engine read in another language
+than English, as words that are no stop phrase, is read once more as English, as the page's reader
+does (`again` in its line; in a run with an engine the page asks for that read itself, and it is
+kept as a clip of its own whose `asked` names the language). The clip `run.sh` sends before the first take
 is of no take: it is marked `preflight`, read and named, and not counted. An answer with no text in
 it is no reading: the clip is asked for three times, then it is an error and the reader ends with 1.
 What this cannot show is the page stopping.

@@ -11,9 +11,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const engine = {
   calls: 0,
-  /** What went to the engine beyond the clip, its format and the deadline, per call: nothing. */
+  /** What went to the engine beyond the clip, its format, the deadline and a language, per call: nothing. */
   extra: [] as unknown[][],
-  answer: (async () => '') as (signal: AbortSignal) => Promise<string>,
+  /** The language each call named (undefined: the one set for dictation). */
+  languages: [] as unknown[],
+  /** The engine's words, or its words with the language it says it read them in. */
+  answer: (async () => '') as (signal: AbortSignal, language?: unknown) => Promise<string | { text: string; language?: string }>,
 }
 /** The server's own answer that it will not read the clip (the page's class, as the listener tells a refusal by it). */
 class SttDraftError extends Error {
@@ -21,7 +24,10 @@ class SttDraftError extends Error {
 }
 vi.mock('@/api/stt', () => ({
   SttDraftError,
-  ownEngineTranscribe: (_audio: string, _format: string, signal: AbortSignal, ...extra: unknown[]) => { engine.calls++; engine.extra.push(extra); return engine.answer(signal) },
+  ownEngineTranscribe: (_audio: string, _format: string, signal: AbortSignal, language: unknown, ...extra: unknown[]) => {
+    engine.calls++; engine.extra.push(extra); engine.languages.push(language)
+    return engine.answer(signal, language).then((words) => (typeof words === 'string' ? { text: words } : words))
+  },
 }))
 vi.mock('@/utils/blob-base64', () => ({ blobToBase64: async () => 'AAAA' }))
 /** The info lines the listener wrote: [what, its numbers]; and its warnings. */
@@ -70,8 +76,8 @@ const playedNode = () => {
   return node
 }
 const listening = () => {
-  const seen = { stops: 0, offs: 0, unread: 0, answer: 1, reads: [] as boolean[], text: { said: '', coming: '' } }
-  return { seen, hooks: { armed: () => true, answer: () => seen.answer, answerText: () => seen.text, onStop: () => { seen.stops++ }, onOff: () => { seen.offs++ }, onReads: (reads: boolean) => { seen.reads.push(reads) }, onUnread: () => { seen.unread++ }, sessionId: () => 'session-1' } }
+  const seen = { stops: 0, offs: 0, unread: 0, answer: 1, hold: null as number | null, reads: [] as boolean[], text: { said: '', coming: '' } }
+  return { seen, hooks: { armed: () => true, answer: () => seen.answer, hold: () => seen.hold, answerText: () => seen.text, onStop: () => { seen.stops++ }, onOff: () => { seen.offs++ }, onReads: (reads: boolean) => { seen.reads.push(reads) }, onUnread: () => { seen.unread++ }, sessionId: () => 'session-1' } }
 }
 const stream = {} as MediaStream
 const clip = (behindMs = 0) => ({ data: { clip: new Float32Array(8000), lagMs: 40, behindMs } })
@@ -83,6 +89,7 @@ beforeEach(() => {
   FakeTapNode.fails = false
   engine.calls = 0
   engine.extra = []
+  engine.languages = []
   logged.length = 0
   warned.length = 0
   engine.answer = async () => ''
@@ -159,8 +166,60 @@ describe('the stop word\'s listener', () => {
     worker!.onmessage!(clip(300))
     await settle()
     expect(engine.extra).toEqual([[], []])
+    expect(engine.languages).toEqual([undefined, undefined])
     expect(seen.stops).toBe(2)
     listener!.close()
+  })
+
+  it('a clip the engine read in another language is asked once more as English, and a stop phrase in that read stops the answer; the closing line counts both', async () => {
+    const { ctx } = context()
+    const { seen, hooks } = listening()
+    const listener = await StopWordListener.open(ctx, stream, playedNode() as unknown as AudioNode, hooks)
+    const [worker] = FakeWorker.made
+    // A lone "Stop." the engine took for German; told it is English, it reads the word.
+    engine.answer = async (_signal, language) => (language === 'en' ? { text: 'Stop.', language: 'English' } : { text: 'Stadt', language: 'German' })
+    worker!.onmessage!(clip())
+    await settle()
+    expect([engine.calls, seen.stops, seen.unread]).toEqual([2, 1, 0])
+    expect(engine.languages).toEqual([undefined, 'en'])
+    expect(engine.extra).toEqual([[], []])
+    // Read in English, as other words: the same words again would be no use, so it is not asked (the two reads are the clip's two cuts).
+    engine.answer = async () => ({ text: 'The session.', language: 'English' })
+    worker!.onmessage!(clip())
+    await settle()
+    await settle()
+    expect([engine.calls, seen.stops]).toEqual([4, 1])
+    expect(engine.languages).toEqual([undefined, 'en', undefined, undefined])
+    listener!.close()
+    expect(logged.at(-1)).toEqual(['stop word listening ended', expect.objectContaining({ clips: 2, asked: 4, stops: 1, reread: 1, rereadStops: 1 })])
+    expect(logged.find(([what]) => what === 'a stop word was heard over the answer')).toBeDefined()
+  })
+
+  it('while the answer is held only the first clip of the hold goes to the engine; the answer sounding again, or held again, is heard afresh, and the closing line counts the clips left out', async () => {
+    const { ctx } = context()
+    const { seen, hooks } = listening()
+    const listener = await StopWordListener.open(ctx, stream, playedNode() as unknown as AudioNode, hooks)
+    const [worker] = FakeWorker.made
+    const cut = async () => { worker!.onmessage!(clip()); await settle(); await settle() }
+    // The person talks over the answer: the first short sound of it is read (both ways it is cut down), the others are not sent.
+    engine.answer = async () => ({ text: 'Actually', language: 'English' })
+    seen.hold = 4
+    await cut()
+    expect(engine.calls).toBe(2)
+    for (let n = 0; n < 5; n++) await cut()
+    expect(engine.calls).toBe(2)
+    // The answer goes on: a clip under it is read.
+    seen.hold = null
+    await cut()
+    expect(engine.calls).toBe(4)
+    // Held again: the first clip is read, and "Stop." in it stops the answer.
+    seen.hold = 5
+    engine.answer = async () => ({ text: 'Stop.', language: 'English' })
+    await cut()
+    await cut()
+    expect([engine.calls, seen.stops]).toEqual([5, 1])
+    listener!.close()
+    expect(logged.at(-1)).toEqual(['stop word listening ended', expect.objectContaining({ clips: 9, read: 3, asked: 5, stops: 1, heldSkipped: 6 })])
   })
 
   it('a fall the worker tells with no clip reads nothing and stops nothing; the clip after it is read as any other', async () => {

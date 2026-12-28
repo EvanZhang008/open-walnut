@@ -34,6 +34,8 @@ export interface StopWordListening {
   armed: () => boolean;
   /** Which answer that is (any value that differs between two answers). */
   answer: () => unknown;
+  /** While that answer is held by a sound that stopped the voice: which hold that is (a value that differs between two holds); null otherwise. Only the first clip of a hold is read. */
+  hold: () => unknown;
   /** The answer's own words now: all that was said of it so far, and what comes next in the piece being read. */
   answerText: () => { said: string; coming: string };
   /** The person said a stop phrase over the answer. */
@@ -129,18 +131,19 @@ export class StopWordListener {
     const reader: StopWordReader = new StopWordReader({
       armed: listening.armed,
       answer: listening.answer,
+      hold: listening.hold,
       answerNear: () => {
         const { said, coming } = listening.answerText();
         return answerNearText(said, coming);
       },
-      read: async (clip) => {
+      read: async (clip, language) => {
         const signal = deadlineSignal(READ_DEADLINE_MS);
         try {
           // The clip goes with no words for the engine to expect. Given "stop, wait" as its context the
           // engine wrote "Stop." for sounds that held no word (2026-12-24, an idle machine whose audio kept
           // up: 9 of 99 takes with nobody saying it, against 1 without, and that one was the answer's own
           // "Stop.", which the reader leaves alone), so a lone word is read as it sounds.
-          return await ownEngineTranscribe(await blobToBase64(clipToWav(clip), 'stop word audio'), 'wav', signal);
+          return await ownEngineTranscribe(await blobToBase64(clipToWav(clip), 'stop word audio'), 'wav', signal, language);
         } catch (err) {
           // Only the server's own answer is a refusal (no engine of the user's own). Out of time, or a
           // request that never arrived, is not: a model still loading or a network back a moment later answers the next clip.

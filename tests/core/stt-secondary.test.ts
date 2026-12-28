@@ -44,7 +44,8 @@ import {
   recordingsDir,
 } from '../../src/core/stt/recordings.js';
 import { createEngineByName, runShadowTranscription, getOrCreateSecondaryEngine, stripVocabEcho } from '../../src/core/stt/index.js';
-import { mlxLanguageName, DEFAULT_MLX_MODEL } from '../../src/core/stt/engine-mlx.js';
+import { DEFAULT_MLX_MODEL } from '../../src/core/stt/engine-mlx.js';
+import { qwenLanguageName } from '../../src/core/stt/qwen-language.js';
 import type { Config } from '../../src/core/types.js';
 
 describe('recordings secondary result', () => {
@@ -146,12 +147,13 @@ describe('engine factory', () => {
     expect(getOrCreateSecondaryEngine(config)).toBeNull();
   });
 
-  it('maps ISO language hints to mlx model language names', () => {
-    expect(mlxLanguageName('zh')).toBe('Chinese');
-    expect(mlxLanguageName('en')).toBe('English');
-    expect(mlxLanguageName('')).toBeUndefined();
-    expect(mlxLanguageName(undefined)).toBeUndefined();
-    expect(mlxLanguageName('xx')).toBeUndefined(); // unknown → auto-detect
+  it('maps ISO language hints to the model\'s language names', () => {
+    expect(qwenLanguageName('zh')).toBe('Chinese');
+    expect(qwenLanguageName('en')).toBe('English');
+    expect(qwenLanguageName('EN')).toBe('English');
+    expect(qwenLanguageName('')).toBeUndefined();
+    expect(qwenLanguageName(undefined)).toBeUndefined();
+    expect(qwenLanguageName('xx')).toBeUndefined(); // unknown → auto-detect
   });
 
   it('has a sensible default model', () => {

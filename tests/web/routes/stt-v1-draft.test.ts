@@ -91,6 +91,24 @@ describe('POST /api/v1/stt/draft', () => {
     expect(await heardIn({ configuredLanguage: true })).toBeUndefined();
   });
 
+  it('answers the language the engine read in when the engine says it, and leaves it out otherwise', async () => {
+    const answer = async (heard: Record<string, unknown>, body: Record<string, unknown> = {}) => {
+      transcribeAudio.mockResolvedValue(heard);
+      const res = await request(makeApp()).post('/api/v1/stt/draft').send({ audio: 'aGVsbG8=', format: 'wav', configuredLanguage: true, noContext: true, ...body });
+      expect(res.status).toBe(200);
+      return res.body;
+    };
+    // A lone "Stop." the engine took for German (the web's stop word then asks for it again as English).
+    expect(await answer({ text: 'Stadt', durationMs: 12, language: 'German' })).toEqual({ text: 'Stadt', durationMs: 12, language: 'German' });
+    expect(await answer({ text: 'Stop.', durationMs: 12, language: 'English' }, { language: 'en' })).toEqual({ text: 'Stop.', durationMs: 12, language: 'English' });
+    expect((transcribeAudio.mock.calls.at(-1) as [unknown, Record<string, unknown>])[1]).toMatchObject({ language: 'en' });
+    // An engine that names no language: the answer is as it was before the field.
+    expect(await answer({ text: 'Stop.', durationMs: 12 })).toEqual({ text: 'Stop.', durationMs: 12 });
+    expect(await answer({ text: 'Stop.', durationMs: 12, language: '' })).toEqual({ text: 'Stop.', durationMs: 12 });
+    // A finished take says both.
+    expect(await answer({ text: 'Stop.', durationMs: 12, language: 'English' }, { final: true })).toEqual({ text: 'Stop.', durationMs: 12, language: 'English', final: true });
+  });
+
   it('hears a clip without the vocabulary only when asked to (the web\'s stop word: one short word comes back empty with it)', async () => {
     transcribeAudio.mockResolvedValue({ text: 'Stop.', durationMs: 12 });
     const options = async (body: Record<string, unknown>) => {
@@ -180,6 +198,22 @@ describe('POST /api/v1/stt/draft', () => {
     const res = await request(makeApp()).post('/api/v1/stt/draft').send({ audio: 'aGVsbG8=', format: 'wav', noContext: true });
     expect(res.body).toEqual({ text: 'Stop.', durationMs: 12 });
     expect((bridgeRequest.mock.calls[0] as [string, string, Record<string, unknown>])[2]).toMatchObject({ preview: true, noContext: true });
+  });
+
+  it('on the companion the language the Mac\'s engine read in comes back with its words; a Mac that does not say leaves it out', async () => {
+    follower = true;
+    macCaps = ['stt-preview-v1'];
+    bridgeRequest.mockResolvedValue({ ok: true, text: 'slaap', durationMs: 12, language: 'Dutch' });
+    const res = await request(makeApp()).post('/api/v1/stt/draft').send({ audio: 'aGVsbG8=', format: 'wav', noContext: true });
+    expect(res.body).toEqual({ text: 'slaap', durationMs: 12, language: 'Dutch' });
+    // Asked again as English: the language rides the relay as any language the body names.
+    bridgeRequest.mockResolvedValue({ ok: true, text: 'Stop.', durationMs: 12, language: 'English' });
+    const again = await request(makeApp()).post('/api/v1/stt/draft').send({ audio: 'aGVsbG8=', format: 'wav', noContext: true, language: 'en' });
+    expect(again.body).toEqual({ text: 'Stop.', durationMs: 12, language: 'English' });
+    expect((bridgeRequest.mock.calls.at(-1) as [string, string, Record<string, unknown>])[2]).toMatchObject({ language: 'en', noContext: true });
+    // A Mac whose Walnut is older: no language, so the page asks for no second read.
+    bridgeRequest.mockResolvedValue({ ok: true, text: 'slaap', durationMs: 12, language: 5 });
+    expect((await request(makeApp()).post('/api/v1/stt/draft').send({ audio: 'aGVsbG8=', format: 'wav', noContext: true })).body).toEqual({ text: 'slaap', durationMs: 12 });
   });
 
   it('on the companion a draft never rides the relay to a Mac daemon without the draft flag', async () => {

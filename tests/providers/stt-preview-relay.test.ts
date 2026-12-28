@@ -27,6 +27,7 @@ type Ws = { name: string }
 
 function relays() {
   const events: Array<{ ws: Ws; ev: string; data: Record<string, unknown> }> = []
+  const replies: Array<{ ws: Ws; id: number; data: Record<string, unknown> }> = []
   const server: Ws = { name: 'server' }
   const deps = {
     walnutScope: {} as never,
@@ -40,12 +41,12 @@ function relays() {
     setTimeout: ((fn: () => void) => ({ fn })) as unknown as typeof globalThis.setTimeout,
     clearTimeout: (() => {}) as typeof globalThis.clearTimeout,
     logMsg: () => {},
-    sendOk: () => {},
+    sendOk: (ws: Ws, id: number, data: Record<string, unknown>) => { replies.push({ ws, id, data }) },
     sendError: () => {},
     sendEvent: (ws: Ws, ev: string, data: Record<string, unknown>) => { events.push({ ws, ev, data }) },
     sendFrame: () => {},
   }
-  return { r: createDaemonBridgeRelays<Ws>(deps as never), events }
+  return { r: createDaemonBridgeRelays<Ws>(deps as never), events, replies }
 }
 
 describe('the daemon relays a draft flag to the Mac', () => {
@@ -69,6 +70,20 @@ describe('the daemon relays a draft flag to the Mac', () => {
     r.cmdSttRelay(bridge, 3, { audio: 'AAAA', format: 'wav', preview: true, noContext: 'yes' })
     expect(events.map((e) => e.data.noContext)).toEqual([true, undefined, undefined])
     expect('noContext' in events[1]!.data).toBe(false)
+  })
+
+  it('carries back the language the Mac\'s engine read in when the Mac says it, and nothing in its place otherwise', () => {
+    const { r, events, replies } = relays()
+    const bridge: Ws = { name: 'bridge' }
+    const answer = (id: number, result: Record<string, unknown>) => {
+      r.cmdSttRelay(bridge, id, { audio: 'AAAA', format: 'wav', preview: true, noContext: true })
+      r.cmdSttResult({ name: 'server' }, 100 + id, { relayId: events.at(-1)!.data.relayId, ...result })
+      return replies.find((reply) => reply.ws === bridge && reply.id === id)!.data
+    }
+    expect(answer(1, { text: 'Stadt', durationMs: 9, language: 'German' })).toEqual({ text: 'Stadt', durationMs: 9, language: 'German' })
+    // A Mac whose Walnut is older, or an engine that names no language.
+    expect(answer(2, { text: 'Stop.', durationMs: 9 })).toEqual({ text: 'Stop.', durationMs: 9 })
+    expect(answer(3, { text: 'Stop.', durationMs: 9, language: 7 })).toEqual({ text: 'Stop.', durationMs: 9 })
   })
 })
 
@@ -98,6 +113,19 @@ describe("the Mac's answer to a relayed request", () => {
     await handle({ ev: 'stt-request', relayId: 13, audio: 'AAAA', format: 'wav', preview: true })
     expect(transcribeAudio.mock.calls[0]![2]).toEqual({ noContext: true })
     expect(transcribeAudio.mock.calls[1]![2]).toEqual({})
+  })
+
+  it('answers the language its engine read in when the engine says, and hears the clip in the language the relay names', async () => {
+    transcribeAudio.mockClear()
+    transcribeAudio.mockResolvedValueOnce({ text: '\u662f\u554a', durationMs: 9, language: 'Cantonese' } as never)
+    const { sent, handle } = conn()
+    await handle({ ev: 'stt-request', relayId: 14, audio: 'AAAA', format: 'wav', preview: true, noContext: true })
+    await handle({ ev: 'stt-request', relayId: 15, audio: 'AAAA', format: 'wav', preview: true, noContext: true, language: 'en' })
+    expect(sent.map((s) => s.params)).toEqual([
+      { relayId: 14, text: '\u662f\u554a', durationMs: 9, language: 'Cantonese' },
+      { relayId: 15, text: 'turn on the lights', durationMs: 9 },
+    ])
+    expect(transcribeAudio.mock.calls.map((call) => (call[1] as { language?: string }).language)).toEqual([undefined, 'en'])
   })
 
   it("runs the take's own transcription as before when the flag is absent", async () => {

@@ -5,8 +5,10 @@
  * llama-server loads the GGUF model plus its audio projector and answers
  * OpenAI-style chat completions whose user turn carries the WAV as `input_audio`.
  * The vocabulary prompt goes in as the system message, which is where Qwen3-ASR
- * reads context. The model writes `language <Name><asr_text><text>`; only the
- * text after the tag is returned.
+ * reads context. The model writes `language <Name><asr_text><text>`: the text
+ * after the tag is returned, with the language it named. A language the request
+ * asks for goes in as the start of the model's answer, which it then continues
+ * in that language (qwen-language.ts).
  *
  * Lifecycle, shaped by how the companion runs: its systemd unit uses
  * KillMode=process, so a child outlives every redeploy. The daemon therefore sits
@@ -34,6 +36,7 @@ import { isDaemonConnectionLost } from './daemon-health.js';
 import { segmentBoundaries, wavPcm, pcmToWav, joinSegmentTexts, SAMPLE_RATE } from './wav-segment.js';
 import { llamaHome, llamaServerPath, llamaModelPaths, isLlamaInstalled } from './llama-runtime.js';
 import { assertVoiceHere, voiceOffHere } from './voice-here.js';
+import { qwenLanguageName, qwenLanguagePrefill, readAsrReply } from './qwen-language.js';
 import type { LlamaTarget, QwenSize } from './qwen-plan.js';
 import type { SttEngine, SttRequest, SttResult } from './types.js';
 
@@ -55,13 +58,6 @@ const CONTEXT_TOKENS = 8192;
 // A cold load is ~8 s (0.6B) to ~22 s (1.7B) on two Graviton cores; leave room
 // for a busy machine.
 const STARTUP_TIMEOUT_MS = 180_000;
-
-/** Strip the `language X<asr_text>` header Qwen3-ASR writes before the text. */
-export function stripAsrHeader(raw: string): string {
-  const i = raw.indexOf('<asr_text>');
-  const text = i >= 0 ? raw.slice(i + '<asr_text>'.length) : raw.replace(/^language\s+\S+\s*/i, '');
-  return text.replace(/<\/?asr_text>/g, '').trim();
-}
 
 /** Output budget for a segment: generous for dense speech, tight enough to end a repetition loop. */
 export function maxTokensFor(seconds: number): number {
@@ -210,10 +206,13 @@ export function createLlamaEngine(cfg: LlamaEngineConfig): SttEngine {
     return starting;
   }
 
-  async function askSegment(wav: Buffer, seconds: number, prompt: string | undefined, signal?: AbortSignal): Promise<string> {
+  /** One piece's text and the language it was read in (`asked`: the model's name of the one the request asks for). */
+  async function askSegment(wav: Buffer, seconds: number, prompt: string | undefined, asked: string | undefined, signal?: AbortSignal): Promise<{ text: string; language?: string }> {
     const messages: unknown[] = [];
     if (prompt) messages.push({ role: 'system', content: prompt });
     messages.push({ role: 'user', content: [{ type: 'input_audio', input_audio: { data: wav.toString('base64'), format: 'wav' } }] });
+    // The start of the model's own answer: llama-server continues a last message that is the assistant's.
+    if (asked) messages.push({ role: 'assistant', content: qwenLanguagePrefill(asked) });
     // 0.6B runs at ~0.6x realtime on two cores; allow 4x plus a cold reload.
     const timeout = AbortSignal.timeout(Math.round(60_000 + seconds * 4_000));
     const res = await fetch(`http://127.0.0.1:${port}/v1/chat/completions`, {
@@ -227,7 +226,11 @@ export function createLlamaEngine(cfg: LlamaEngineConfig): SttEngine {
       throw new Error(`llama-server returned ${res.status}${detail ? `: ${detail.slice(0, 200)}` : ''}`);
     }
     const json = await res.json() as { choices?: { message?: { content?: string } }[] };
-    return stripAsrHeader(json.choices?.[0]?.message?.content ?? '');
+    const raw = json.choices?.[0]?.message?.content ?? '';
+    // After a header given to it the model writes the text alone: those words are all text, a leading "language" too.
+    if (asked && !raw.includes('<asr_text>')) return { text: raw.trim(), language: asked };
+    const reply = readAsrReply(raw);
+    return asked && !reply.language ? { ...reply, language: asked } : reply;
   }
 
   async function transcribeSerial(req: SttRequest, t0: number): Promise<SttResult> {
@@ -239,6 +242,9 @@ export function createLlamaEngine(cfg: LlamaEngineConfig): SttEngine {
       const pcm = wavPcm(await readFile(wavPath));
       const cuts = segmentBoundaries(pcm);
       const texts: string[] = [];
+      const asked = qwenLanguageName(req.language);
+      // The first piece's that names one: a take is said in one language far more often than not.
+      let language: string | undefined;
       let from = 0;
       for (const to of cuts) {
         const piece = pcm.subarray(from, to);
@@ -246,19 +252,23 @@ export function createLlamaEngine(cfg: LlamaEngineConfig): SttEngine {
         from = to;
         if (seconds < 0.2) continue;
         const wav = pcmToWav(piece);
+        const ask = () => askSegment(wav, seconds, req.prompt, asked, req.signal);
         await ensureRunning();
+        let heard: Awaited<ReturnType<typeof ask>>;
         try {
-          texts.push(await askSegment(wav, seconds, req.prompt, req.signal));
+          heard = await ask();
         } catch (err) {
           // The daemon went away under the request: bring it back and ask once more.
           if (req.signal?.aborted || !isDaemonConnectionLost(err)) throw err;
           log.stt.warn(`llama-server connection lost mid-request, retrying once`);
           ready = false;
           await ensureRunning();
-          texts.push(await askSegment(wav, seconds, req.prompt, req.signal));
+          heard = await ask();
         }
+        texts.push(heard.text);
+        language ??= heard.language;
       }
-      return { text: joinSegmentTexts(texts), durationMs: Date.now() - t0, audioMs };
+      return { text: joinSegmentTexts(texts), durationMs: Date.now() - t0, audioMs, ...(language ? { language } : {}) };
     } finally {
       await cleanupTempFile(wavPath);
     }

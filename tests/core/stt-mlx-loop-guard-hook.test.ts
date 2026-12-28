@@ -9,7 +9,8 @@
  * does (the history grows by one token per step), with mx-like arrays. Left
  * alone it says three words and then one filler token until the token cap.
  * Env switches make the fake break the hook the two ways a newer mlx-audio
- * could: no factory at all, or a generate() that never calls it.
+ * could: no factory at all, or a generate() that never calls it. Another
+ * (FAKE_LANGUAGE) gives its result the language mlx-audio's results name.
  */
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest';
 import { spawn, type ChildProcess } from 'node:child_process';
@@ -34,7 +35,7 @@ if os.environ.get("FAKE_NO_FACTORY") != "1":
 `;
 
 const STT_UTILS = `
-import os, time
+import json, os, time
 
 class Arr:
     """The slice of mx.array the guard uses: ndim, shape, slicing, tolist, setitem."""
@@ -61,8 +62,13 @@ WORDS, FILLER, OTHER, EOS, VOCAB = [1, 2, 3], 7, 8, 99, 100
 LETTERS = {1: "a", 2: "b", 3: "c", 7: "m", 8: "x"}
 
 class Out:
-    def __init__(self, text, n):
+    def __init__(self, text, n, asked):
         self.text, self.generation_tokens = text, n
+        # FAKE_LANGUAGE: what the result's language is when none was asked for, as JSON (qwen3_asr
+        # gives a list, one name per chunk, and the asked one when one was). Unset: no such attribute.
+        named = os.environ.get("FAKE_LANGUAGE")
+        if named is not None:
+            self.language = [asked] if asked else json.loads(named)
 
 class StubModel:
     def _eos_token_ids(self):
@@ -92,7 +98,7 @@ class StubModel:
                 break
             out.append(token)
             history.append(token)
-        return Out("".join(LETTERS[t] for t in out), len(out))
+        return Out("".join(LETTERS[t] for t in out), len(out), language)
 
 def load_model(model_id):
     return StubModel()
@@ -153,7 +159,7 @@ async function health(port: number): Promise<{ loopGuard?: boolean; rev?: string
   return (await fetch(`http://127.0.0.1:${port}/`)).json() as Promise<{ loopGuard?: boolean; rev?: string }>;
 }
 
-interface Reply { text: string; tokens: number; loopGuard: number | null; loopGuardOff?: string }
+interface Reply { text: string; tokens: number; loopGuard: number | null; loopGuardOff?: string; language?: unknown }
 async function hear(port: number, extra: Record<string, unknown> = {}): Promise<Reply> {
   const wav = join(privateTmp, `take-${Date.now()}-${Math.random()}.wav`);
   await writeFile(wav, wavBytes());
@@ -258,6 +264,52 @@ describe('a hearing its client dropped', () => {
     expect(await steps('running')).toBeLessThan(GUARDED_TEXT.length / 2);
     expect(await steps('waiting')).toBe(0);
   }, 40_000);
+});
+
+describe('the language the model read in', () => {
+  it('goes with the daemon\'s reply when mlx-audio\'s result names one, and nothing is added when it does not', async (ctx) => {
+    if (!python) ctx.skip();
+    const said = async (named: string | null, extra: Record<string, unknown> = {}) => {
+      const { port } = await startDaemon(named === null ? {} : { FAKE_LANGUAGE: named });
+      const reply = await hear(port, extra);
+      expect(reply.text).toBe(GUARDED_TEXT);
+      return 'language' in reply ? reply.language : 'no field';
+    };
+    // Qwen3-ASR: one name per chunk (the first is the one the rest were read in), or the one asked for.
+    expect(await said('["Cantonese"]')).toBe('Cantonese');
+    expect(await said('["Cantonese", "Cantonese"]')).toBe('Cantonese');
+    expect(await said('["Cantonese"]', { language: 'English' })).toBe('English');
+    // A model that names it as one string.
+    expect(await said('"en"')).toBe('en');
+    // A result with no language, or one that is no name: the reply is as it was before the field.
+    for (const none of [null, 'null', '[]', '""', '[7]', '{"a": 1}']) expect(await said(none), String(none)).toBe('no field');
+  }, 60_000);
+
+  describe('through the engine', () => {
+    optInToVoice();
+    let engine: SttEngine | null = null;
+    afterEach(() => { engine?.shutdown?.(); engine = null; });
+    const heard = async (named: string | null, language?: string) => {
+      if (named !== null) process.env.FAKE_LANGUAGE = named;
+      try {
+        engine = createMlxEngine({ pythonPath: python!, port: await freePort(), model: 'fake/model' });
+        return await engine.transcribe({ audio: wavBytes().toString('base64'), format: 'wav', ...(language ? { language } : {}) });
+      } finally {
+        delete process.env.FAKE_LANGUAGE;
+        engine?.shutdown?.();
+        engine = null;
+      }
+    };
+
+    it('the result says it, in the model\'s own name; a sound with no speech, or a model that names none, says nothing', async (ctx) => {
+      if (!python) ctx.skip();
+      expect(await heard('["Cantonese"]')).toMatchObject({ text: GUARDED_TEXT, language: 'Cantonese' });
+      // Asked for by its code: the daemon gets the model's name, and the result is in it.
+      expect(await heard('["Cantonese"]', 'en')).toMatchObject({ text: GUARDED_TEXT, language: 'English' });
+      expect(await heard('["None"]')).not.toHaveProperty('language');
+      expect(await heard(null)).not.toHaveProperty('language');
+    }, 60_000);
+  });
 });
 
 describe('mlx engine logs what the loop guard did', () => {

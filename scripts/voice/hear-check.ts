@@ -23,6 +23,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { SUBTRACT_RATE as RATE } from '../../web/src/voice/echo-subtract.js';
 import { ClipCutter, clipToWav, isStopPhrase, SOUND_VIEWS, soundOnly } from '../../web/src/voice/stop-word.js';
+import { AGAIN_LANGUAGE, readAgainAsEnglish, type ClipWords } from '../../web/src/voice/stop-word-reader.js';
 import type { HeardRun } from './hearing-rules.js';
 
 const arg = (name: string): string | undefined => {
@@ -129,23 +130,32 @@ function creeping(x: Float32Array, before: number): Float32Array {
 /** A small speaker bends what it plays a little: the subtraction has to live with that. */
 const speaker = (x: Float32Array): Float32Array => x.map((v) => Math.tanh(0.8 * v) / 0.8 + 0.01 * v * v);
 
-async function words(clip: Float32Array): Promise<string> {
+async function words(clip: Float32Array, language?: string): Promise<ClipWords> {
   const audio = Buffer.from(await clipToWav(clip).arrayBuffer()).toString('base64');
   const res = await fetch(`${WALNUT}/api/v1/stt/draft`, {
     method: 'POST',
     // The header keeps what a Walnut server writes for this off the person's board.
     headers: { 'Content-Type': 'application/json', 'x-walnut-test-run': 'voice-hear-check' },
-    // As the page asks: in the language set for dictation, without the vocabulary as context.
-    body: JSON.stringify({ audio, format: 'wav', configuredLanguage: true, noContext: true }),
+    // As the page asks: in the language set for dictation (or the one named), without the vocabulary as context.
+    body: JSON.stringify({ audio, format: 'wav', configuredLanguage: true, noContext: true, ...(language ? { language } : {}) }),
     signal: AbortSignal.timeout(240_000),
   });
   if (!res.ok) throw new Error(`the clip was not read: ${res.status} ${(await res.text()).slice(0, 200)}`);
-  return ((await res.json()) as { text?: string }).text ?? '';
+  const got = (await res.json()) as { text?: string; language?: unknown };
+  return { text: got.text ?? '', ...(typeof got.language === 'string' && got.language ? { language: got.language } : {}) };
 }
 
-/** As the page's reader does: the clip cut down to its sound, one way after the other, until one reads as a stop phrase. */
+/**
+ * As the page's reader does: the clip cut down to its sound, one way after the other, until one reads as a
+ * stop phrase; each read the engine made in another language than English is asked once more as English.
+ */
 async function readsAsStop(clip: Float32Array): Promise<boolean> {
-  for (const view of SOUND_VIEWS) if (isStopPhrase(await words(soundOnly(clip, view)))) return true;
+  for (const view of SOUND_VIEWS) {
+    const sound = soundOnly(clip, view);
+    const first = await words(sound);
+    if (isStopPhrase(first.text)) return true;
+    if (readAgainAsEnglish(first) && isStopPhrase((await words(sound, AGAIN_LANGUAGE)).text)) return true;
+  }
   return false;
 }
 

@@ -83,8 +83,8 @@ export function createDaemonBridgeRelays<W extends object>(deps: DaemonBridgeRel
   }
 
   function cmdSttResult(ws: W, id: number, cmd: Record<string, unknown>) {
-    const { relayId, text, durationMs, error } = cmd as {
-      relayId?: number; text?: string; durationMs?: number; error?: string
+    const { relayId, text, durationMs, language, error } = cmd as {
+      relayId?: number; text?: string; durationMs?: number; language?: unknown; error?: string
     }
     const pending = typeof relayId === 'number' ? sttRelayPending.get(relayId) : undefined
     if (pending && answersForOtherWalnut(ws, pending.home)) return sendError(ws, id, 'stt-result: not this Walnut\'s relay')
@@ -96,7 +96,8 @@ export function createDaemonBridgeRelays<W extends object>(deps: DaemonBridgeRel
     clearTimeout(pending.timer)
     if (typeof text === 'string' && !error) {
       logMsg('info', 'stt: relay complete', { relayId, chars: text.length, durationMs })
-      sendOk(pending.ws, pending.id, { text, durationMs: durationMs ?? 0 })
+      // `language`: the one the engine says it read in, when the answering server says.
+      sendOk(pending.ws, pending.id, { text, durationMs: durationMs ?? 0, ...(typeof language === 'string' && language ? { language } : {}) })
     } else {
       sendError(pending.ws, pending.id, 'stt: ' + (error ?? 'transcription failed'))
     }

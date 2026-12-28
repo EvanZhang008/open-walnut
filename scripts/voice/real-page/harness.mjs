@@ -399,7 +399,8 @@ async function setup(mic, noWords, duck, stt = null) {
         const got = await fetch(`http://127.0.0.1:${STT_PORT}/draft`, { method: 'POST', headers: { 'content-type': 'application/json' }, body, signal: AbortSignal.timeout(20_000) })
           .then(async (res) => { if (!res.ok) throw new Error(`the clip was not read (${res.status})`); return await res.json() })
           .catch((e) => { run.unreadClips++; throw e })
-        run.stopClips.push({ at: t, ms: Date.now() - t, text: DEFER ? null : got.text, n: got.n ?? null })
+        // `language`: the one the engine says it read in; `asked`: the one the page named (a clip read again as English).
+        run.stopClips.push({ at: t, ms: Date.now() - t, text: DEFER ? null : got.text, n: got.n ?? null, language: got.language ?? null, asked: /"language"\s*:\s*"([^"]+)"/.exec(body ?? '')?.[1] ?? null })
         return await json(got)
       }
       // (Before a slow take nothing is heard ahead of its end: the take waits for the slow engine, as it would.)
@@ -556,7 +557,7 @@ async function takeOne(mic, set, sc, rep) {
     result.voiceError = voices.map((v) => v.error).filter(Boolean)
     result.guard = await ev('window.__loopGuard')
     result.transcribed = run.transcribed
-    result.stopClips = run.stopClips.map((c) => ({ at: c.at - t0, ms: c.ms, text: c.text, n: c.n }))
+    result.stopClips = run.stopClips.map((c) => ({ at: c.at - t0, ms: c.ms, text: c.text, n: c.n, language: c.language, asked: c.asked }))
     // For the one who reads the kept clips afterwards: the take's own start, and that the page got no words for them.
     result.t0 = t0
     if (DEFER) result.sttDeferred = true

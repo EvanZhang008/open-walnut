@@ -4642,7 +4642,7 @@ export class DaemonConnection {
       log.session.info('DaemonConnection: stt relay transcribed', {
         host: this.hostKey, relayId, chars: result.text.length, durationMs: result.durationMs, preview,
       })
-      reply = { relayId, text: result.text, durationMs: result.durationMs }
+      reply = { relayId, text: result.text, durationMs: result.durationMs, ...(result.language ? { language: result.language } : {}) }
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err)
       log.session.warn('DaemonConnection: stt relay failed', { host: this.hostKey, relayId, message })
