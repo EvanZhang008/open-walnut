@@ -427,7 +427,7 @@ describe('llama-server engine', () => {
     expect(fs.readFileSync(spawns, 'utf8').trim().split('\n').length).toBe(before + 1);
   }, 30_000);
 
-  it('returns the language the model read in, and has it write in the one asked for by beginning its answer', async () => {
+  it('returns the language the model read in, and begins its answer in a language only for a request that forces it (the stop word, read once more)', async () => {
     const audio = pcmToWav(speech(2)).toString('base64');
     const started = (env: Record<string, string>) => {
       Object.assign(process.env, env);
@@ -437,14 +437,24 @@ describe('llama-server engine', () => {
       const engine = await started({ FAKE_LLAMA_LANGUAGE: 'Cantonese' });
       // The model's own pick: named, and the header is gone from the text.
       expect(await engine.transcribe({ audio, format: 'wav' })).toMatchObject({ text: expect.stringMatching(/^seg1 nosys \d+$/), language: 'Cantonese' });
-      // Asked for: the model's name of it begins the answer, and the reply (the text alone) is kept whole.
-      expect(await engine.transcribe({ audio, format: 'wav', language: 'en' })).toMatchObject({ text: expect.stringMatching(/^begun\[language English\|\] seg2 nosys \d+$/), language: 'English' });
-      expect(await engine.transcribe({ audio, format: 'wav', language: 'zh', prompt: 'Walnut' })).toMatchObject({ text: expect.stringMatching(/^begun\[language Chinese\|\] seg3 sys \d+$/), language: 'Chinese' });
-      // A hint the model has no name for is left to the model, as before.
-      expect(await engine.transcribe({ audio, format: 'wav', language: 'auto' })).toMatchObject({ text: expect.stringMatching(/^seg4 nosys \d+$/), language: 'Cantonese' });
+      // A language named and not forced stays the model's pick, and nothing begins its answer: a dictation
+      // with a language set, and the language recheck's second hearing as Chinese (its request has the
+      // vocabulary). Begun in a language, the model translates speech it heard in another (types.ts).
+      expect(await engine.transcribe({ audio, format: 'wav', language: 'en' })).toMatchObject({ text: expect.stringMatching(/^seg2 nosys \d+$/), language: 'Cantonese' });
+      expect(await engine.transcribe({ audio, format: 'wav', language: 'zh', prompt: 'Walnut' })).toMatchObject({ text: expect.stringMatching(/^seg3 sys \d+$/), language: 'Cantonese' });
+      expect(await engine.transcribe({ audio, format: 'wav', language: 'zh', prompt: 'Walnut', forceLanguage: false })).toMatchObject({ text: expect.stringMatching(/^seg4 sys \d+$/), language: 'Cantonese' });
+      // Forced (the stop word's clip, read once more as English): the model's name of it begins the
+      // answer, and the reply (the text alone) is kept whole.
+      expect(await engine.transcribe({ audio, format: 'wav', language: 'en', forceLanguage: true })).toMatchObject({ text: expect.stringMatching(/^begun\[language English\|\] seg5 nosys \d+$/), language: 'English' });
+      expect(await engine.transcribe({ audio, format: 'wav', language: 'zh', prompt: 'Walnut', forceLanguage: true })).toMatchObject({ text: expect.stringMatching(/^begun\[language Chinese\|\] seg6 sys \d+$/), language: 'Chinese' });
+      // Forced with a hint the model has no name for, or with none: left to the model.
+      expect(await engine.transcribe({ audio, format: 'wav', language: 'auto', forceLanguage: true })).toMatchObject({ text: expect.stringMatching(/^seg7 nosys \d+$/), language: 'Cantonese' });
+      expect(await engine.transcribe({ audio, format: 'wav', forceLanguage: true })).toMatchObject({ text: expect.stringMatching(/^seg8 nosys \d+$/), language: 'Cantonese' });
       // Every piece of a long take is asked the same way; the language is the first piece's.
-      const long = await engine.transcribe({ audio: pcmToWav(speech(120, [60])).toString('base64'), format: 'wav', language: 'en' });
-      expect(long).toMatchObject({ text: expect.stringMatching(/^begun\[language English\|\] seg5 nosys \d+ begun\[language English\|\] seg6 nosys \d+$/), language: 'English' });
+      const long = await engine.transcribe({ audio: pcmToWav(speech(120, [60])).toString('base64'), format: 'wav', language: 'en', forceLanguage: true });
+      expect(long).toMatchObject({ text: expect.stringMatching(/^begun\[language English\|\] seg9 nosys \d+ begun\[language English\|\] seg10 nosys \d+$/), language: 'English' });
+      const longHint = await engine.transcribe({ audio: pcmToWav(speech(120, [60])).toString('base64'), format: 'wav', language: 'en' });
+      expect(longHint).toMatchObject({ text: expect.stringMatching(/^seg11 nosys \d+ seg12 nosys \d+$/), language: 'Cantonese' });
       engine.shutdown?.();
 
       // A sound the model found no speech in names no language.
@@ -458,7 +468,7 @@ describe('llama-server engine', () => {
       // A server that answers anew instead of going on with the begun answer: its header is stripped
       // all the same, and the language is the one it wrote in, not the one asked for.
       const anew = await started({ FAKE_LLAMA_ANSWERS_ANEW: '1' });
-      expect(await anew.transcribe({ audio, format: 'wav', language: 'en' })).toMatchObject({ text: expect.stringMatching(/^seg1 nosys \d+$/), language: 'Russian' });
+      expect(await anew.transcribe({ audio, format: 'wav', language: 'en', forceLanguage: true })).toMatchObject({ text: expect.stringMatching(/^seg1 nosys \d+$/), language: 'Russian' });
       anew.shutdown?.();
     } finally {
       delete process.env.FAKE_LLAMA_LANGUAGE;

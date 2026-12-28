@@ -4634,9 +4634,11 @@ export class DaemonConnection {
       if (preview && config.stt?.engine === 'openai') throw new Error('Live words need a voice engine on your own machine')
       if (preview) drafted = (await import('../core/stt/take-ahead.js')).noteLiveDraft()
       // `noContext`: a clip of one short word (the web's stop word) is heard without the vocabulary, which left it empty.
+      const language = typeof event.language === 'string' && event.language !== '' ? event.language : undefined
+      // `forceLanguage`: the text is to be written in the language named (the web's stop word, read once more as English).
       const result = await transcribeAudio(config, {
-        audio, format,
-        language: typeof event.language === 'string' && event.language !== '' ? event.language : undefined,
+        audio, format, language,
+        ...(event.forceLanguage === true && language ? { forceLanguage: true } : {}),
         ...(preview ? { preview: true } : {}),
       }, event.noContext === true ? { noContext: true } : {})
       log.session.info('DaemonConnection: stt relay transcribed', {

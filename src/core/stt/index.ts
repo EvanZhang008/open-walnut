@@ -439,7 +439,8 @@ export async function transcribeAudio(config: Config, req: SttRequest, opts: Tra
       // first answer is kept, as it is when this second hearing fails.
       try {
         req.signal?.throwIfAborted();
-        const zh = await engine.transcribe({ ...req, language: 'zh' });
+        // A hint, never a forced language: forced, the Linux engine translates English speech (types.ts).
+        const zh = await engine.transcribe({ ...req, language: 'zh', forceLanguage: false });
         const chinese = chineseHearingWins(result.text, zh.text);
         // A comparison hearing is not the speaker talking now: it leaves the live memory alone.
         if (!opts.comparison) englishPreviewsUntil = chinese ? 0 : req.preview ? Date.now() + ENGLISH_PREVIEW_PAUSE_MS : englishPreviewsUntil;

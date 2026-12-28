@@ -91,6 +91,27 @@ describe('POST /api/v1/stt/draft', () => {
     expect(await heardIn({ configuredLanguage: true })).toBeUndefined();
   });
 
+  it('forces a language only when the body asks so and names the language itself (the web\'s stop word, read once more as English)', async () => {
+    await updateConfig({ stt: { engine: 'mlx', language: 'zh' } });
+    transcribeAudio.mockResolvedValue({ text: 'Stop.', durationMs: 12, language: 'English' });
+    const heard = async (body: Record<string, unknown>) => {
+      transcribeAudio.mockClear();
+      const res = await request(makeApp()).post('/api/v1/stt/draft').send({ audio: 'aGVsbG8=', format: 'wav', noContext: true, ...body });
+      expect(res.status).toBe(200);
+      const { language, forceLanguage } = (transcribeAudio.mock.calls[0] as [unknown, Record<string, unknown>])[1];
+      return 'forceLanguage' in (transcribeAudio.mock.calls[0] as [unknown, Record<string, unknown>])[1] ? { language, forceLanguage } : { language };
+    };
+    expect(await heard({ configuredLanguage: true, language: 'en', forceLanguage: true })).toEqual({ language: 'en', forceLanguage: true });
+    // A page from before the flag, and the phone: a language named is a hint, as it was.
+    expect(await heard({ configuredLanguage: true, language: 'en' })).toEqual({ language: 'en' });
+    expect(await heard({ language: 'en', forceLanguage: 'yes' })).toEqual({ language: 'en' });
+    expect(await heard({ language: 'en', forceLanguage: false })).toEqual({ language: 'en' });
+    // The language set for dictation is never forced: it is the person's hint for their own takes.
+    expect(await heard({ configuredLanguage: true, forceLanguage: true })).toEqual({ language: 'zh' });
+    expect(await heard({ forceLanguage: true })).toEqual({ language: undefined });
+    expect(await heard({ language: '', forceLanguage: true })).toEqual({ language: undefined });
+  });
+
   it('answers the language the engine read in when the engine says it, and leaves it out otherwise', async () => {
     const answer = async (heard: Record<string, unknown>, body: Record<string, unknown> = {}) => {
       transcribeAudio.mockResolvedValue(heard);
@@ -211,6 +232,12 @@ describe('POST /api/v1/stt/draft', () => {
     const again = await request(makeApp()).post('/api/v1/stt/draft').send({ audio: 'aGVsbG8=', format: 'wav', noContext: true, language: 'en' });
     expect(again.body).toEqual({ text: 'Stop.', durationMs: 12, language: 'English' });
     expect((bridgeRequest.mock.calls.at(-1) as [string, string, Record<string, unknown>])[2]).toMatchObject({ language: 'en', noContext: true });
+    expect((bridgeRequest.mock.calls.at(-1) as [string, string, Record<string, unknown>])[2]).not.toHaveProperty('forceLanguage');
+    // Forced, as the page asks for that second read: the flag rides the relay too, and only then.
+    await request(makeApp()).post('/api/v1/stt/draft').send({ audio: 'aGVsbG8=', format: 'wav', noContext: true, language: 'en', forceLanguage: true });
+    expect((bridgeRequest.mock.calls.at(-1) as [string, string, Record<string, unknown>])[2]).toMatchObject({ language: 'en', forceLanguage: true, noContext: true });
+    await request(makeApp()).post('/api/v1/stt/draft').send({ audio: 'aGVsbG8=', format: 'wav', noContext: true, configuredLanguage: true, forceLanguage: true });
+    expect((bridgeRequest.mock.calls.at(-1) as [string, string, Record<string, unknown>])[2]).not.toHaveProperty('forceLanguage');
     // A Mac whose Walnut is older: no language, so the page asks for no second read.
     bridgeRequest.mockResolvedValue({ ok: true, text: 'slaap', durationMs: 12, language: 5 });
     expect((await request(makeApp()).post('/api/v1/stt/draft').send({ audio: 'aGVsbG8=', format: 'wav', noContext: true })).body).toEqual({ text: 'slaap', durationMs: 12 });

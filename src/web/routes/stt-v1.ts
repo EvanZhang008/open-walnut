@@ -197,7 +197,8 @@ export function installingNotice(): string {
   return 'The voice model is still being installed on the cloud server. Your recording is kept, try again in a few minutes'
 }
 
-interface SttInput { audio: string; format: string; language?: string }
+/** `forceLanguage`: the text is to be written in `language` (the web's stop word, read once more as English: SttRequest). */
+interface SttInput { audio: string; format: string; language?: string; forceLanguage?: true }
 
 /** The take (or a draft of it) heard on the Mac's engine, relayed by its daemon over the bridge. */
 async function relayToMac(input: SttInput & { preview?: true; noContext?: true }, timeoutMs: number): Promise<SttOutput> {
@@ -388,7 +389,7 @@ sttV1Router.post('/stt/transcribe', async (req: Request, res: Response, next: Ne
 const DRAFT_MAX_AUDIO_B64 = 3 * 1024 * 1024
 
 /**
- * POST /api/v1/stt/draft { audio, format, language?, configuredLanguage?, noContext?, final? } → { text, durationMs, language?, final? }
+ * POST /api/v1/stt/draft { audio, format, language?, forceLanguage?, configuredLanguage?, noContext?, final? } → { text, durationMs, language?, final? }
  * The words of a take still being recorded, for the phone's voice mode to show
  * in its box while the person talks (the web's /api/stt/draft). A preview only:
  * nothing is kept, and the take's own /stt/transcribe is what gets sent. The
@@ -407,6 +408,12 @@ const DRAFT_MAX_AUDIO_B64 = 3 * 1024 * 1024
  * for it ("English", "Cantonese"), when it says (Qwen3-ASR does). The web's stop word reads a
  * clip again as English when a first read was in another language: the engine's guess on half
  * a second of sound is often wrong. An engine or an older server that does not say leaves it out.
+ * `forceLanguage` (with a `language` the request names itself, never the one from the settings):
+ * the text is to be written in that language. That second read of the stop word is its only
+ * caller: a language named without it is a hint, which this server's Linux engine leaves to the
+ * model as a dictation's is (the Mac's engine writes in any language named). It goes to this
+ * server's own engine and rides the relay to the Mac's; a Mac whose Walnut is older drops it,
+ * and its engine, the Mac's, writes in the language named all the same.
  * `final` (the phone's voice mode hears a take while its closing pause is waited out, as the
  * web's /api/stt/draft): the text may be the message itself, so every check of a finished take
  * runs, none a preview skips. The answer says `final: true`; one without it is from a server
@@ -417,7 +424,7 @@ sttV1Router.post('/stt/draft', async (req: Request, res: Response, next: NextFun
   res.on('close', () => { if (!res.writableFinished) gone.abort() })
   let drafted: (() => void) | undefined
   try {
-    const { audio, format, language, configuredLanguage, noContext, final } = (req.body ?? {}) as { audio?: unknown; format?: unknown; language?: unknown; configuredLanguage?: unknown; noContext?: unknown; final?: unknown }
+    const { audio, format, language, forceLanguage, configuredLanguage, noContext, final } = (req.body ?? {}) as { audio?: unknown; format?: unknown; language?: unknown; forceLanguage?: unknown; configuredLanguage?: unknown; noContext?: unknown; final?: unknown }
     const asFinished = final === true
     if (typeof audio !== 'string' || audio === '') {
       sendError(res, 400, 'bad_request', 'audio (base64 string) is required')
@@ -440,6 +447,8 @@ sttV1Router.post('/stt/draft', async (req: Request, res: Response, next: NextFun
     // (`configuredLanguage`), as its own takes are heard; a language it names still wins.
     const named = typeof language === 'string' && language !== '' ? language : undefined
     const lang = named ?? (configuredLanguage === true && config.stt?.language ? config.stt.language : undefined)
+    // Only a language the request names itself is forced, and only when it asks so (the stop word's second read).
+    const forced = forceLanguage === true && named !== undefined
     if (!follower && config.stt?.engine === 'openai') {
       sendError(res, 503, 'stt_unavailable', 'Live words need a voice engine on your own machine')
       return
@@ -465,7 +474,7 @@ sttV1Router.post('/stt/draft', async (req: Request, res: Response, next: NextFun
       const { noteLiveDraft } = await import('../../core/stt/take-ahead.js')
       drafted = noteLiveDraft()
     }
-    const result = await routeFeature(engines, { audio, format, language: lang })
+    const result = await routeFeature(engines, { audio, format, language: lang, ...(forced ? { forceLanguage: true as const } : {}) })
     if (gone.signal.aborted) return endForGoneClient(res)
     if (result.ok) {
       res.json({ text: result.output.text, durationMs: result.output.durationMs ?? 0, ...heardLanguage(result.output.language), ...(asFinished ? { final: true } : {}) })

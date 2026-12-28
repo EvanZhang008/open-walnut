@@ -32,7 +32,7 @@ const kept = lines(path.join(CLIPS, 'log.jsonl')).filter((c) => (!only || only.h
 async function words(c, language) {
   const wav = path.join(CLIPS, `clip-${String(c.n).padStart(4, '0')}.wav`)
   const res = await fetch(`${WALNUT}/api/v1/stt/draft`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-walnut-test-run': 'voice-real-page' }, signal: AbortSignal.timeout(240_000),
-    body: JSON.stringify({ format: 'wav', ...(c.asked ?? {}), ...(language ? { language } : {}), audio: fs.readFileSync(wav).toString('base64') }) })
+    body: JSON.stringify({ format: 'wav', ...(c.asked ?? {}), ...(language ? { language, forceLanguage: true } : {}), audio: fs.readFileSync(wav).toString('base64') }) })
   if (!res.ok) throw new Error(`the clip was not read (${res.status}: ${(await res.text()).slice(0, 200)})`)
   const got = await res.json()
   if (typeof got?.text !== 'string') throw new Error(`the answer has no text (${JSON.stringify(got).slice(0, 200)})`)

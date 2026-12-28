@@ -323,7 +323,9 @@ async function refusalWords(res: Response): Promise<string> {
  * by the user's own engine only: this route refuses a hosted engine, which would bill for a
  * clip per noise in the room, and keeps nothing. With them, the language the engine says it read
  * the clip in (its own name for it, such as "English"), when the engine and the server say.
- * `language`: read as this one (an ISO code) instead of the one set for dictation. Rejects with SttDraftError.
+ * `language`: read as this one (an ISO code) instead of the one set for dictation, and written in it whatever
+ * the engine would pick (`forceLanguage`: a language named without it is a hint, which an engine may leave to
+ * its model as it does a dictation's). Rejects with SttDraftError.
  */
 export async function ownEngineTranscribe(audioBase64: string, format: string, signal: AbortSignal, language?: string): Promise<{ text: string; language?: string }> {
   const res = await sttFetch('/api/v1/stt/draft', {
@@ -331,7 +333,7 @@ export async function ownEngineTranscribe(audioBase64: string, format: string, s
     headers: { 'Content-Type': 'application/json' },
     // Heard in the language set for dictation, as every take of the web is (the route itself takes no language from the settings),
     // and without the vocabulary as context: with it the engine writes nothing for a clip of one short word.
-    body: JSON.stringify({ audio: audioBase64, format, configuredLanguage: true, noContext: true, ...(language ? { language } : {}) }),
+    body: JSON.stringify({ audio: audioBase64, format, configuredLanguage: true, noContext: true, ...(language ? { language, forceLanguage: true } : {}) }),
     signal,
   });
   if (!res.ok) throw new SttDraftError(res.status, `the clip was not read: ${res.status}${await refusalWords(res)}`);

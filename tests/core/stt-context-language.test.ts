@@ -20,6 +20,7 @@ const PART = PART_EN + '\u751a\u81f3\u4e4b\u540e\u662f\u4e0d\u662f\u5c31\u6ca1\u
 const EN_REAL = 'So the interview is about payments, and the system design round comes after lunch.'
 
 const calls: string[] = []
+const forced: unknown[] = [] // `forceLanguage` of each engine call
 let withContext = EN
 let asChinese = ZH // the answer heard as Chinese
 let slowMs = 0
@@ -29,9 +30,10 @@ vi.mock('../../src/core/stt/engine-mlx.js', async (importOriginal) => ({
   createMlxEngine: () => ({
     name: 'mlx',
     isAvailable: async () => ({ available: true }),
-    transcribe: async (req: { language?: string }) => {
+    transcribe: async (req: { language?: string; forceLanguage?: boolean }) => {
       const asZh = req.language === 'zh'
       calls.push(req.language ?? 'auto')
+      forced.push(req.forceLanguage)
       if (asZh && plainFails) throw new Error('engine timed out')
       return { text: asZh ? asChinese : withContext, durationMs: asZh ? 30 : slowMs || 40 }
     },
@@ -96,6 +98,7 @@ describe('a take translated only in part', () => {
 describe('transcribeAudio for a speaker who writes Chinese', () => {
   beforeEach(() => {
     calls.length = 0
+    forced.length = 0
     withContext = EN
     asChinese = ZH
     slowMs = 0
@@ -199,6 +202,17 @@ describe('transcribeAudio for a speaker who writes Chinese', () => {
     const r = await transcribeAudio(config, { audio: 'AAAA', format: 'wav', prompt: CONTEXT })
     expect(calls).toEqual(['auto'])
     expect(r.text).toBe(ZH)
+  })
+
+  it('the second hearing as Chinese is a hint, never a forced language (forced, the Linux engine translates English speech)', async () => {
+    await transcribeAudio(config, { audio: 'AAAA', format: 'wav', prompt: CONTEXT })
+    expect(calls).toEqual(['auto', 'zh'])
+    expect(forced.map(Boolean)).toEqual([false, false])
+    // Even for a request that forced "auto", which names no language to write in.
+    calls.length = 0; forced.length = 0
+    await transcribeAudio(config, { audio: 'AAAA', format: 'wav', prompt: CONTEXT, language: 'auto', forceLanguage: true })
+    expect(calls).toEqual(['auto', 'zh'])
+    expect(forced).toEqual([true, false])
   })
 
   it('a language the caller chose is left alone', async () => {

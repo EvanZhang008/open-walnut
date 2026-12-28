@@ -1082,8 +1082,9 @@ describe('the clips go to the user\'s own engine only', () => {
     expect(body).toContain("sttFetch('/api/v1/stt/draft', {");
     expect(body.match(/\/api\//g)).toHaveLength(1);
     // Without the vocabulary as context: with it the engine writes nothing for one short word (tests/core/stt-no-context.test.ts).
-    // And in the language set for dictation, or the one the reader names for a second read (stop-word-reread.test.ts).
-    expect(body).toContain('body: JSON.stringify({ audio: audioBase64, format, configuredLanguage: true, noContext: true, ...(language ? { language } : {}) }),');
+    // And in the language set for dictation, or the one the reader names for a second read (stop-word-reread.test.ts):
+    // that one is forced, since a language named alone is a hint the Linux engine leaves to the model.
+    expect(body).toContain('body: JSON.stringify({ audio: audioBase64, format, configuredLanguage: true, noContext: true, ...(language ? { language, forceLanguage: true } : {}) }),');
   });
 });
 

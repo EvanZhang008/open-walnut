@@ -7,8 +7,11 @@
  * The vocabulary prompt goes in as the system message, which is where Qwen3-ASR
  * reads context. The model writes `language <Name><asr_text><text>`: the text
  * after the tag is returned, with the language it named. A language the request
- * asks for goes in as the start of the model's answer, which it then continues
- * in that language (qwen-language.ts).
+ * forces (`forceLanguage`: voice mode's stop word, read once more as English) goes
+ * in as the start of the model's answer, which it then continues in that language
+ * (qwen-language.ts). Any other language named is left to the model, as it was
+ * before this engine could force one: begun in a language, the model translates
+ * speech it heard in another (types.ts, `forceLanguage`).
  *
  * Lifecycle, shaped by how the companion runs: its systemd unit uses
  * KillMode=process, so a child outlives every redeploy. The daemon therefore sits
@@ -206,7 +209,7 @@ export function createLlamaEngine(cfg: LlamaEngineConfig): SttEngine {
     return starting;
   }
 
-  /** One piece's text and the language it was read in (`asked`: the model's name of the one the request asks for). */
+  /** One piece's text and the language it was read in (`asked`: the model's name of the one the request forces). */
   async function askSegment(wav: Buffer, seconds: number, prompt: string | undefined, asked: string | undefined, signal?: AbortSignal): Promise<{ text: string; language?: string }> {
     const messages: unknown[] = [];
     if (prompt) messages.push({ role: 'system', content: prompt });
@@ -242,7 +245,8 @@ export function createLlamaEngine(cfg: LlamaEngineConfig): SttEngine {
       const pcm = wavPcm(await readFile(wavPath));
       const cuts = segmentBoundaries(pcm);
       const texts: string[] = [];
-      const asked = qwenLanguageName(req.language);
+      // Only a language the request forces: a dictation's own, set or the recheck's, stays the model's pick.
+      const asked = req.forceLanguage ? qwenLanguageName(req.language) : undefined;
       // The first piece's that names one: a take is said in one language far more often than not.
       let language: string | undefined;
       let from = 0;

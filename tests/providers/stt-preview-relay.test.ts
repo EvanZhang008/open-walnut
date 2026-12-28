@@ -72,6 +72,16 @@ describe('the daemon relays a draft flag to the Mac', () => {
     expect('noContext' in events[1]!.data).toBe(false)
   })
 
+  it('carries forceLanguage (the stop word\'s clip, read once more as English) only when it is true', () => {
+    const { r, events } = relays()
+    const bridge: Ws = { name: 'bridge' }
+    r.cmdSttRelay(bridge, 1, { audio: 'AAAA', format: 'wav', language: 'en', forceLanguage: true, preview: true, noContext: true })
+    r.cmdSttRelay(bridge, 2, { audio: 'AAAA', format: 'wav', language: 'en', preview: true, noContext: true })
+    r.cmdSttRelay(bridge, 3, { audio: 'AAAA', format: 'wav', language: 'en', forceLanguage: 'yes', preview: true })
+    expect(events.map((e) => [e.data.language, e.data.forceLanguage])).toEqual([['en', true], ['en', undefined], ['en', undefined]])
+    expect('forceLanguage' in events[1]!.data).toBe(false)
+  })
+
   it('carries back the language the Mac\'s engine read in when the Mac says it, and nothing in its place otherwise', () => {
     const { r, events, replies } = relays()
     const bridge: Ws = { name: 'bridge' }
@@ -126,6 +136,20 @@ describe("the Mac's answer to a relayed request", () => {
       { relayId: 15, text: 'turn on the lights', durationMs: 9 },
     ])
     expect(transcribeAudio.mock.calls.map((call) => (call[1] as { language?: string }).language)).toEqual([undefined, 'en'])
+    expect(transcribeAudio.mock.calls.some((call) => 'forceLanguage' in (call[1] as object))).toBe(false)
+  })
+
+  it('forces the language the relay names only when the relay says so, and never without a language', async () => {
+    transcribeAudio.mockClear()
+    const { handle } = conn()
+    await handle({ ev: 'stt-request', relayId: 16, audio: 'AAAA', format: 'wav', preview: true, noContext: true, language: 'en', forceLanguage: true })
+    // A relay from a process manager older than the flag, and one that names no language.
+    await handle({ ev: 'stt-request', relayId: 17, audio: 'AAAA', format: 'wav', preview: true, noContext: true, language: 'en' })
+    await handle({ ev: 'stt-request', relayId: 18, audio: 'AAAA', format: 'wav', preview: true, noContext: true, forceLanguage: true })
+    await handle({ ev: 'stt-request', relayId: 19, audio: 'AAAA', format: 'wav', preview: true, noContext: true, language: 'en', forceLanguage: 'yes' })
+    const asked = transcribeAudio.mock.calls.map((call) => call[1] as { language?: string; forceLanguage?: boolean })
+    expect(asked.map((a) => [a.language, a.forceLanguage])).toEqual([['en', true], ['en', undefined], [undefined, undefined], ['en', undefined]])
+    expect(asked.map((a) => 'forceLanguage' in a)).toEqual([true, false, false, false])
   })
 
   it("runs the take's own transcription as before when the flag is absent", async () => {

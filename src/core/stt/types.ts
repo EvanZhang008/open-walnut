@@ -7,6 +7,18 @@ export interface SttRequest {
   format: string;
   /** ISO 639-1 language hint. Empty/undefined = auto-detect. */
   language?: string;
+  /**
+   * `language` is no hint: the text is to be written in it, whatever the engine would pick. Only voice
+   * mode's stop word asks so, for a clip it reads once more as English (the draft route's
+   * `forceLanguage`). Qwen3-ASR on Linux (engine-llama.ts) begins the model's answer in that language
+   * for such a request alone, and leaves every other language, a dictation's set one and the language
+   * recheck's, to the model. Begun in a language, the model translates what it heard in another:
+   * 2026-12-28, 36 public clips, with every named language forced: the recheck turned 1 English
+   * sentence of 12 (1.7B) and 2 clips (0.6B) into half-translated Chinese, and with `en` set the small
+   * model wrote 8 of 12 Chinese clips and the Chinese of 7 of 12 mixed ones in English. The Mac's
+   * engine (engine-mlx.ts) writes in any language named, as it always has.
+   */
+  forceLanguage?: boolean;
   /** Domain vocabulary to bias decoder (e.g. "Kubernetes, TypeScript, Walnut"). */
   prompt?: string;
   /**
