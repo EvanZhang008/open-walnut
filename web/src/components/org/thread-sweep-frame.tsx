@@ -13,6 +13,7 @@
  * either acts; and the one line of a card folded away, whose own Show the jump presses.
  */
 import { viewOf } from '@/utils/clip-ancestors';
+import { LIGHT_CARD, useLightCard } from './light-card';
 import { isUnopened } from './long-answer';
 import { CARD_HEAD } from './thread-focus';
 import { listRowOf } from './thread-list-bar-model';
@@ -75,12 +76,14 @@ const PICK_TO = 'data-sweep-pick-to';
  * The lines in a card, above its answer row, while its frame has the sweep's focus: what Enter does
  * when something on it is his to acknowledge, else which numbers choose when it draws options (one
  * of the two at most, shown by the frame's mark: styles/thread-sweep.css); and the mark of the
- * card's end (its bottom edge, out of the layout), for the sweep's "read to the end" rule.
+ * card's end (its bottom edge, out of the layout), for the sweep's "read to the end" rule. The lighter card says nothing of
+ * Enter (the page the user picked): the black mark says which answer it reads.
  */
 export function ThreadSweepFoot({ on }: { on: boolean }) {
+  const light = useLightCard();
   if (!on) return null;
   return (<>
-    <p className="thread-sweep-keys" data-keys="ack" data-testid="thread-sweep-keys"><kbd className="wn-key">Enter</kbd> Acknowledge</p>
+    {!light && <p className="thread-sweep-keys" data-keys="ack" data-testid="thread-sweep-keys"><kbd className="wn-key">Enter</kbd> Acknowledge</p>}
     <p className="thread-sweep-keys" data-keys="pick" data-testid="thread-sweep-pick"><kbd className="wn-key">1</kbd>{' '}<span {...{ [PICK_TO]: '' }}>to <kbd className="wn-key" {...{ [PICK_LAST]: '' }} /></span> Choose</p>
     <i className="thread-sweep-end" aria-hidden="true" data-testid="thread-sweep-end" />
   </>);
@@ -163,6 +166,13 @@ const shownKey = (b: HTMLButtonElement): boolean => {
   return !view?.getComputedStyle || view.getComputedStyle(b).visibility !== 'hidden';
 };
 
+/** On the answer of a lighter card a key of its bar brought him to, till he goes on (useLightBar.ts; drawn as the black mark, thread-light-bar.css). */
+export const LIGHT_HERE = 'data-light-here';
+/** An answer that asks him to decide: its decision's box, or a question in a Request. */
+export const LIGHT_DECIDES = ':is(.org-thread-box[data-kind="decision"], [data-each="decide"])';
+/** That answer in `frame`: while the mark is there the card's keys act on it alone, never on one he may not see (2026-12-28: Enter on a marked decision read an answer over the view). Null on any other card. */
+export const markedIn = (frame: Element): HTMLElement | null => (frame.classList.contains(LIGHT_CARD) ? frame.querySelector<HTMLElement>(`[${LIGHT_HERE}]`) : null);
+
 /**
  * The Acknowledge keys Enter presses on a card, among the controls the card drew: its "Acknowledge n
  * replies", else its own Acknowledge (or the one threads_ack_every_card draws on a card without
@@ -172,17 +182,23 @@ const shownKey = (b: HTMLButtonElement): boolean => {
  * whose first box is pages up: nothing he saw changed and nothing was said (2026-12-19 walk at 390 px).
  * Never one that is off, hidden under a greyed box, or the room of one whose answer is still being
  * written. On the lighter card the one answer left has its key in its own row, and Enter presses that one, but never
- * for a long answer he has not opened (long-answer.ts; `unopenedLeft` says there is one). Null when the card offers none.
+ * for a long answer he has not opened (long-answer.ts; `unopenedLeft` says there is one). With an answer marked there, its own key and no
+ * other: none on a decision. Null when the card offers none.
  */
 export function sweepAckOf(frame: Element): { keys: HTMLButtonElement[] } | null {
+  const marked = markedIn(frame);
+  if (marked) {
+    const key = marked.matches(LIGHT_DECIDES) ? undefined : [...marked.querySelectorAll<HTMLButtonElement>(MARKED_KEY)].find((b) => pressable(b) && shownKey(b) && !isUnopened(b));
+    return key ? { keys: [key] } : null;
+  }
   const whole = SWEEP_CARD_KEYS.flatMap((id) => keysOf(frame, id)).find(shownKey);
   if (whole) return { keys: [whole] };
   const boxes = [...frame.querySelectorAll<HTMLButtonElement>(SWEEP_BOX_KEYS.map((id) => `button[data-testid="${id}"]`).join(', '))].filter((b) => pressable(b) && shownKey(b));
   const own = [...frame.querySelectorAll<HTMLButtonElement>(LIGHT_ANSWER_KEY)].filter((b) => pressable(b) && shownKey(b) && !isUnopened(b));
   return boxes.length + own.length ? { keys: [...boxes, ...own] } : null;
 }
-/** An answer of the card is left to acknowledge, and he has not opened it. */
-export const unopenedLeft = (frame: Element): boolean => [...frame.querySelectorAll<HTMLButtonElement>(LIGHT_ANSWER_KEY)].some((b) => pressable(b) && shownKey(b) && isUnopened(b));
+/** An answer of the card (the marked one, where one is) is left to acknowledge, and he has not opened it. */
+export const unopenedLeft = (frame: Element): boolean => [...(markedIn(frame) ?? frame).querySelectorAll<HTMLButtonElement>(LIGHT_ANSWER_KEY)].some((b) => pressable(b) && shownKey(b) && isUnopened(b));
 
 /**
  * Every Acknowledge a thread card of a list draws, by its test id, and what Enter does with it: a key
@@ -197,6 +213,8 @@ export const SWEEP_BOX_KEYS = ['org-thread-entry-ack', 'org-thread-compact-ack']
 /** An answer's own key (thread-light-answer.tsx, EachResponse.tsx). Enter's on the lighter card, whose Requests have no key at their end (today's has one there), and never one he put aside. */
 export const SWEEP_ANSWER_KEYS = ['org-response-ack'] as const;
 const LIGHT_ANSWER_KEY = SWEEP_ANSWER_KEYS.map((id) => `.thread-light [data-needs-him] button[data-testid="${id}"]`).join(', ');
+/** The key of a marked answer: its own, or the one of its box where it has none (an older server's). */
+const MARKED_KEY = [...SWEEP_ANSWER_KEYS, ...SWEEP_BOX_KEYS].map((id) => `button[data-testid="${id}"]`).join(', ');
 export const SWEEP_NOT_KEYS: Readonly<Record<string, string>> = {
   'org-thread-ack-all-off': 'drawn off in its place once every box is greyed: nothing to press',
   'chat-thread-card-ack': 'on a card in the chat, which is in no list',
@@ -210,9 +228,11 @@ export const SWEEP_NOT_KEYS: Readonly<Record<string, string>> = {
  */
 export const SWEEP_OPTION = '.org-answer-options > :is(.btn, .light-option)';
 
-/** The options a card draws for its decision, in the order drawn: the number keys press them (1 is the first). */
+/** The options a card draws for its decision, in the order drawn: the number keys press them (1 is the first). With an answer marked, that one's own: none where it asks nothing. */
 export function sweepOptionsOf(frame: Element): HTMLButtonElement[] {
-  return [...frame.querySelectorAll<HTMLButtonElement>(SWEEP_OPTION)].filter((b) => !b.closest('[inert]'));
+  const marked = markedIn(frame);
+  if (marked && !marked.matches(LIGHT_DECIDES)) return [];
+  return  [...(marked ?? frame).querySelectorAll<HTMLButtonElement>(SWEEP_OPTION)].filter((b) => !b.closest('[inert]'));
 }
 
 /**

@@ -18,7 +18,7 @@ import type { OrgThread } from '@/api/org-threads';
 import type { SweepAsks } from '../../../../src/core/org/thread-sweep';
 import type { AckStays } from './ack-stay';
 import { pinnedOf } from './keys-below';
-import { sweepFramesOf } from './thread-sweep-frame';
+import { LIGHT_DECIDES, sweepFramesOf } from './thread-sweep-frame';
 import { HOLDS } from './thread-light-news';
 import { bringUnderBar, headRoomOf, listBarOf, whileSettling } from './thread-focus';
 import { barLinePx, barStuck } from './thread-list-bar-model';
@@ -28,8 +28,8 @@ import type { TimeNeeds } from './time-needs';
 /** What waits for him: a question he decides, or an answer he acknowledges. */
 export type AskKind = keyof SweepAsks;
 
-/** A jump to one answer of the card `id`: the answer once it is drawn (the card itself when it draws none), and what ends its mark. */
-export interface Landing { id: string; find: () => HTMLElement | null; landed: (el: HTMLElement) => void; end: () => void }
+/** A jump to one answer of the card `id`: the answer once it is drawn (the card itself when it draws none), and what ends its mark. `next`: on to the next that waits for him, once he acted on this one by a key; false with none. */
+export interface Landing { id: string; next?: () => boolean; find: () => HTMLElement | null; landed: (el: HTMLElement) => void; end: () => void }
 
 /** What the sweep hands the two keys (useThreadSweep.ts). */
 export interface LightSweep {
@@ -46,7 +46,7 @@ const LIVE = ':not([data-ack-stay], [data-ack-stay] *, [data-asked-again], [data
 const news = (kind: AskKind): string => `[${HOLDS}~="${kind}"]`;
 export const isNews = (el: Element | null): boolean => !!el?.hasAttribute(HOLDS);
 const ASKS: Record<AskKind, string> = {
-  decide: `:is(.org-thread-box[data-kind="decision"]:not([data-grey]), [data-each="decide"])${LIVE}`,
+  decide: `${LIGHT_DECIDES}:not(.org-thread-box[data-grey])${LIVE}`,
   // A message with a status, and the box of one that has none (an older server's), known by its key.
   read: `:is([data-needs-him]:not([data-each="decide"]), .org-thread-box:not(.is-request, [data-kind="decision"]):has([data-testid="org-thread-entry-ack"]))${LIVE}`,
 };

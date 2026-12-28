@@ -17,7 +17,7 @@ import { GONE_ON, asksIn, isNews, nextStop, offOf, stopsOf, type AskKind, type H
 import { asksLeft } from './thread-pressed';
 import { NEWS_SHOWN } from './useNewsLater';
 import { heldBy } from './thread-sweep-page-model';
-import { stopIdOf, sweepFrameOf, sweepFramesOf } from './thread-sweep-frame';
+import { LIGHT_HERE as HERE, stopIdOf, sweepFrameOf, sweepFramesOf } from './thread-sweep-frame';
 
 /** What the bar counts: over the whole list, its cards that need him as drawn, and which of them have some of each. */
 export interface LightCount extends SweepAsks { cards: readonly string[]; have: Record<AskKind, ReadonlySet<string>> }
@@ -51,8 +51,8 @@ const NO_CARDS: ReadonlySet<string> = new Set();
 const NOTHING: LightCount = { decide: 0, read: 0, cards: [], have: { decide: NO_CARDS, read: NO_CARDS } };
 /** The card, or the item of By conversation, an answer stands in. */
 const frameOf = (el: Element): HTMLElement | null => el.closest<HTMLElement>('.org-thread:not(.thread-decision-only), .thread-time-item');
-/** On the answer a press brought him to, and on its card (thread-light-bar.css). */
-const HERE = 'data-light-here', HERE_CARD = 'data-light-landed';
+/** On the card of the answer a press brought him to, which has HERE (thread-light-bar.css). */
+const HERE_CARD = 'data-light-landed';
 
 export interface LightBar { count: LightCount; /** The next one of each kind is over what he sees. */ up: Record<AskKind, boolean>; next: (kind: AskKind) => void;
   /** To the answer `el` of `card`, as a press of its kind's key goes. */
@@ -130,6 +130,17 @@ export function useLightBar(light: LightSweep | null): LightBar {
         later.current?.();
       },
       end: drop,
+      // The next of its kind, then of the other; never the one he just acted on, which the page may still draw as his to do.
+      next: () => {
+        const { light: now, count: c } = at.current;
+        for (const k of [kind, kind === 'read' ? 'decide' : 'read'] as const) {
+          const to = nextStop(root, stopsOf(root, c.cards, c.have[k], k), k, here.current)?.stop;
+          if (!now || !to || to.el === here.current?.el || (to.card === card && !to.drawn)) continue;
+          land(now, to, k);
+          return true;
+        }
+        return false;
+      },
     });
   }, [drop]);
   const next = useLeanCallback((kind: AskKind) => {

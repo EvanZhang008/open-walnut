@@ -824,6 +824,15 @@ through `thread-focus.ts` `barEndOf`, never the bar's own bottom). It is read by
 keys take. A press opens a menu: "Top of this card", then each Request of it that waits for him with its counts, gone to as
 the keys go (`tests/e2e/browser/thread-light-where.spec.ts`).
 
+**The keys act on the marked answer** (`thread-sweep-frame.tsx` `markedIn`): while the black mark a key of the bar put on an
+answer stands there, Enter acknowledges that one alone, once its own key is in the view, and the numbers choose among that
+question's own options alone. On a marked question Enter reads nothing and the bar says "Nothing here to acknowledge"; on a
+long answer he has not opened, "Open the long answer first". After such a press the page goes on to the next that waits,
+marked as well, and its keys come on a moment later as on any landing, on the same card too. With no mark they act on the
+card as before. The card's foot no longer says "Enter Acknowledge". Before (2026-12-28) Enter on a marked question
+read the other answers of its card, those out of the view among them (`tests/web/light-marked-keys.test.ts`,
+`tests/e2e/browser/thread-light-bar-keys.spec.ts`).
+
 **A card in the chat** (`web/src/components/sessions/chat-card-lighter.tsx`, `chat-card-request.ts`,
 `thread-light-chat.css`): `chat-thread-card.tsx` goes on saying what the card is and what a press does; the lighter
 one only places it. One head line has the thread's name, which opens it, then the Request its stored reply stands
