@@ -12,7 +12,8 @@
  *
  * The transcription is the user's own engine only (api/stt.ts ownEngineTranscribe: the route
  * refuses a hosted engine, which would bill for every noise, and keeps nothing). Where no such
- * engine answers, the listener ends itself after three refusals and says so through `onOff`.
+ * engine answers, the word is off after three refusals (`onReads`), a clip is tried again now and
+ * then, and when none of those is answered either the listener ends itself and says so through `onOff`.
  *
  * This file is the wiring only (the audio graph, the worker, the route); the rules are in
  * stop-word.ts and echo-subtract.ts, where tests run them without a browser.
@@ -35,8 +36,13 @@ export interface StopWordListening {
   answerText: () => { said: string; coming: string };
   /** The person said a stop phrase over the answer. */
   onStop: () => void;
-  /** The listener ended itself: the speech engine cannot read its clips. */
+  /** The listener ended itself: the speech engine read none of the clips it was tried with, or the worker failed. */
   onOff: () => void;
+  /**
+   * `false`: the speech engine refuses the clips, so saying the word stops nothing now (the listener goes on and
+   * tries a clip again after a pause); `true`: it read one, and the word is heard again.
+   */
+  onReads?: (reads: boolean) => void;
   /** A sound under the answer was not read in time, and that answer is still being read: the person is told they were not heard. */
   onUnread?: () => void;
   sessionId: () => string;
@@ -142,8 +148,17 @@ export class StopWordListener {
         log.info('voice', 'a stop word was heard over the answer', { sessionId: listening.sessionId(), ...heard, lagMs, behindMs });
         listening.onStop();
       },
-      // The engine refused three clips in a row: nothing more is asked of it, so nothing more is listened for.
-      onOff: () => off('the stop word is not listened for any more: the speech engine does not read its clips', { ...reader.counts }),
+      // The engine refused three clips in a row: the word stops nothing until a clip tried after a pause is answered.
+      onOff: () => {
+        log.warn('voice', 'the stop word is off: the speech engine refused three clips in a row, and a clip is tried again after a pause', { sessionId: listening.sessionId(), ...reader.counts });
+        listening.onReads?.(false);
+      },
+      onBack: () => {
+        log.info('voice', 'the stop word is back on: the speech engine read a clip', { sessionId: listening.sessionId(), ...reader.counts });
+        listening.onReads?.(true);
+      },
+      // It answered none of the tries either: nothing more is asked of it, so nothing more is listened for.
+      onGaveUp: () => off('the stop word is not listened for any more: the speech engine does not read its clips', { ...reader.counts }),
       onUnread: () => {
         log.info('voice', 'a sound under the answer was not read in time', { sessionId: listening.sessionId(), lagMs, behindMs });
         listening.onUnread?.();

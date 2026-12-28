@@ -440,8 +440,19 @@ export const READ_DEADLINE_MS = 10_000;
  * (2026-12-27, the real reader on a clock, a sound every 5 s: 90 of 400 words lost at 4 s a reading).
  */
 const WAITING_MOST = 3;
-/** Readings the engine refuses one after another before no more are asked for (for the rest of the conversation). */
+/** Readings the engine refuses one after another before it is off: the clips are no longer read, and the person is told. */
 const FAILS_BEFORE_OFF = 3;
+/**
+ * While it is off, one clip is still tried now and then, and one that the engine answers puts it back on.
+ * The first try comes this long after the third refusal and each pause is twice the one before (10 s, 20 s,
+ * 40 s ... 320 s): an engine that restarts or still loads its model answers again within a minute, and one
+ * that is not there (a hosted engine, which the route refuses) is not asked every few seconds for it. The
+ * first clip under another answer is tried without waiting: the person may have set the engine right between
+ * two answers. RETRIES_MOST tries in all, then none: with the three refusals that is nine short requests to
+ * an engine that never answers, where an answer leaves a sound every few seconds.
+ */
+const RETRY_FIRST_MS = 10_000;
+const RETRIES_MOST = 6;
 
 export interface StopWordHooks {
   /** An answer is being read through the page's own audio now: only then is a clip read. */
@@ -462,8 +473,12 @@ export interface StopWordHooks {
   answer?: () => unknown;
   /** The person said a stop phrase over the answer. */
   onStop: (heard: { clipMs: number; readMs: number; view: number }) => void;
-  /** The engine refused its third clip in a row: no more is asked of it (told once). */
+  /** The engine refused its third clip in a row: it is off, and saying the word does nothing (told once each time it goes off). */
   onOff?: () => void;
+  /** The engine answered a clip that was tried while it was off: it is on again. */
+  onBack?: () => void;
+  /** Every try made while it was off failed too (RETRIES_MOST): no more is asked of the engine (told once). */
+  onGaveUp?: () => void;
   /**
    * A sound under the answer was not read (the engine ran out of time or was not reached, or was so
    * far behind that the sound was let go) and that answer is still being read: if it was the word,
@@ -479,24 +494,29 @@ export interface StopWordHooks {
  * meanwhile wait for it (WAITING_MOST), the newest read first (a "stop" said right after a cough,
  * or said again because nothing happened, is the one that matters), for as long as the answer
  * they came under is being read. A stop phrase stops the answer if that same answer is still being read when the words
- * come back and was not saying them itself when the clip came. An engine that refuses three times in a row is not asked
- * again; running out of time or not being reached does not count (a model still loading, or a
- * network that dropped for a moment, answers the next one).
+ * come back and was not saying them itself when the clip came. An engine that refuses three times in a row is off;
+ * running out of time or not being reached does not count (a model still loading, or a network that dropped for
+ * a moment, answers the next one). While it is off one clip is tried after a pause, and under each new answer
+ * (RETRY_FIRST_MS): the engine's answer to it puts the reader back on, and after RETRIES_MOST tries with none
+ * no more is asked. No timer: a try is a clip that came when one was due.
  */
 export class StopWordReader {
   /** `read`: clips handed to the engine; `asked`: the engine's reads of them (up to one per view). */
-  readonly counts = { clips: 0, read: 0, asked: 0, stops: 0, failed: 0, own: 0, letGo: 0 };
+  /** `wentOff`, `cameBack`: how often the engine's refusals put it off and an answer put it back on; `retries`: clips tried while it was off. */
+  readonly counts = { clips: 0, read: 0, asked: 0, stops: 0, failed: 0, own: 0, letGo: 0, wentOff: 0, cameBack: 0, retries: 0 };
   private inFlight = false;
   /** Oldest first. */
   private waiting: { clip: Float32Array; answer: unknown; near: string }[] = [];
   private failedInARow = 0;
+  /** While it is off: the tries made since it went off, when the next is due, and the answer the last refusal came under. */
+  private offNow: { tries: number; retryAt: number; answer: unknown } | null = null;
   private closed = false;
 
   constructor(private readonly hooks: StopWordHooks) {}
 
-  /** No more is asked of the engine: it refused too often. */
+  /** The engine refused too often: clips are not read (but for a try now and then), and the word stops nothing. */
   get off(): boolean {
-    return this.failedInARow >= FAILS_BEFORE_OFF;
+    return this.offNow !== null;
   }
 
   private now(): number {
@@ -504,10 +524,16 @@ export class StopWordReader {
   }
 
   onClip(clip: Float32Array): void {
-    if (this.closed || this.off) return;
+    if (this.closed) return;
     this.counts.clips++;
     if (!this.hooks.armed()) return;
     const answer = this.hooks.answer?.();
+    const off = this.offNow;
+    if (off) {
+      // Off: this clip is a try if none is with the engine, some are left, and the pause is over or another answer began.
+      if (this.inFlight || off.tries >= RETRIES_MOST || (this.now() < off.retryAt && answer === off.answer)) return;
+      this.counts.retries++;
+    }
     const near = this.hooks.answerNear?.() ?? '';
     if (!this.inFlight) { this.read(clip, answer, near); return; }
     this.waiting.push({ clip, answer, near });
@@ -531,6 +557,11 @@ export class StopWordReader {
         const text = await this.hooks.read(soundOnly(clip, SOUND_VIEWS[view]!));
         // The engine answered: whatever a later read does, it did not refuse this clip.
         this.failedInARow = 0;
+        if (this.offNow) {
+          this.offNow = null;
+          this.counts.cameBack++;
+          if (!this.closed) this.hooks.onBack?.();
+        }
         if (isStopPhrase(text) || view + 1 >= SOUND_VIEWS.length || this.waiting.length || this.closed || !this.hooks.armed() || this.hooks.answer?.() !== answer) return text;
         view++;
       }
@@ -543,12 +574,22 @@ export class StopWordReader {
       this.hooks.onStop({ clipMs: Math.round(clip.length / SUBTRACT_RATE * 1000), readMs: Math.round(this.now() - began), view });
     }, (err: unknown) => {
       this.counts.failed++;
-      if ((err as { late?: boolean } | null)?.late) {
-        // Told only when no reading of it came back at all: one that did was read, as other words.
-        if (view === 0 && !this.closed && this.hooks.armed() && this.hooks.answer?.() === answer) this.hooks.onUnread?.();
+      const late = !!(err as { late?: boolean } | null)?.late;
+      // Told only when no reading of it came back at all: one that did was read, as other words.
+      if (late && view === 0 && !this.closed && this.hooks.armed() && this.hooks.answer?.() === answer) this.hooks.onUnread?.();
+      const off = this.offNow;
+      if (off) {
+        // A try with no answer, refused or not: the next waits twice as long, and the last one was the last.
+        off.tries++;
+        off.retryAt = this.now() + RETRY_FIRST_MS * 2 ** off.tries;
+        off.answer = answer;
+        if (off.tries === RETRIES_MOST && !this.closed) this.hooks.onGaveUp?.();
         return;
       }
-      if (++this.failedInARow === FAILS_BEFORE_OFF && !this.closed) this.hooks.onOff?.();
+      if (late || ++this.failedInARow < FAILS_BEFORE_OFF) return;
+      this.offNow = { tries: 0, retryAt: this.now() + RETRY_FIRST_MS, answer };
+      this.counts.wentOff++;
+      if (!this.closed) this.hooks.onOff?.();
     }).finally(() => {
       this.inFlight = false;
       if (this.closed || this.off || !this.hooks.armed()) { this.waiting = []; return; }

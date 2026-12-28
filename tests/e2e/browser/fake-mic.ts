@@ -99,7 +99,8 @@ export interface SyntheticMicOptions {
  * AudioContext only with the voice-test agent, webkit-recorder.ts). Patched on the prototype as
  * well as the instance: WebKit kept answering with the native method after an instance-only patch.
  * The page gets `__micGain(g)` (set the level now), `__syntheticMicGain` (the newest stream's
- * gain node), `__micStreams` (every stream handed out), `__micAsked` (when each call came, on the
+ * gain node), `__micGains` (every stream's gain node, in the order they were opened: a page that
+ * holds two streams sets each one's level by it), `__micStreams` (every stream handed out), `__micAsked` (when each call came, on the
  * page's clock) and `__syntheticMic`; a spec changes how the next call opens by setting
  * `__micOpen` (the options above, replacing the ones given here); it logs `[synthetic-mic]`
  * lines a spec can print when a recording never starts.
@@ -163,8 +164,9 @@ export async function useSyntheticMic(page: Page, opts: SyntheticMicOptions = {}
           track.getSettings = () => ({ ...own(), ...said })
         }
       }
-      const w = window as unknown as { __micStreams?: MediaStream[]; __micGain?: (g: number) => void; __syntheticMicGain?: GainNode }
+      const w = window as unknown as { __micStreams?: MediaStream[]; __micGain?: (g: number) => void; __syntheticMicGain?: GainNode; __micGains?: GainNode[] }
       w.__micStreams = [...(w.__micStreams ?? []), dst.stream]
+      w.__micGains = [...(w.__micGains ?? []), gain]
       w.__micGain = (g: number) => { gain.gain.cancelScheduledValues(ctx.currentTime); gain.gain.setValueAtTime(g, ctx.currentTime) }
       w.__syntheticMicGain = gain
       console.log('[synthetic-mic] stream ready')

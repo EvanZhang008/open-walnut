@@ -130,7 +130,7 @@ describe('what becomes of a clip', () => {
   const clip = new Float32Array(RATE / 2);
   /** An engine whose answer to each clip is given by hand, in the order the clips were read. */
   const setup = () => {
-    const state = { armed: true, now: 0, stops: 0, offs: 0, unread: 0, answer: 1, near: '' };
+    const state = { armed: true, now: 0, stops: 0, offs: 0, backs: 0, gaveUp: 0, unread: 0, answer: 1, near: '' };
     const reads: { clip: Float32Array; say: (text: string) => void; refuse: (err: unknown) => void }[] = [];
     const reader = new StopWordReader({
       armed: () => state.armed,
@@ -139,6 +139,8 @@ describe('what becomes of a clip', () => {
       answerNear: () => state.near,
       onStop: () => { state.stops++; },
       onOff: () => { state.offs++; },
+      onBack: () => { state.backs++; },
+      onGaveUp: () => { state.gaveUp++; },
       onUnread: () => { state.unread++; },
       now: () => state.now,
     });
@@ -159,7 +161,7 @@ describe('what becomes of a clip', () => {
     reads[0]!.say('Stop.');
     await settle();
     expect(state.stops).toBe(1);
-    expect(reader.counts).toEqual({ clips: 1, read: 1, asked: 1, stops: 1, failed: 0, own: 0, letGo: 0 });
+    expect(reader.counts).toEqual({ clips: 1, read: 1, asked: 1, stops: 1, failed: 0, own: 0, letGo: 0, wentOff: 0, cameBack: 0, retries: 0 });
   });
 
   it('other words stop nothing', async () => {
@@ -185,7 +187,7 @@ describe('what becomes of a clip', () => {
     reads[1]!.say('Stop.');
     await settle();
     expect(state.stops).toBe(1);
-    expect(reader.counts).toEqual({ clips: 1, read: 1, asked: 2, stops: 1, failed: 0, own: 0, letGo: 0 });
+    expect(reader.counts).toEqual({ clips: 1, read: 1, asked: 2, stops: 1, failed: 0, own: 0, letGo: 0, wentOff: 0, cameBack: 0, retries: 0 });
   });
 
   it('the answer ended while the first cut was with the engine: the second is not read', async () => {
@@ -389,7 +391,7 @@ describe('what becomes of a clip', () => {
     expect(reads).toHaveLength(1);
   });
 
-  it('an engine that refuses three times in a row is not asked again, and says so once; one success in between starts the count afresh', async () => {
+  it('an engine that refuses three times in a row is off, and says so once; one success in between starts the count afresh', async () => {
     const { state, reader, reads } = setup();
     const next = async (how: 'refuse' | 'ok') => {
       state.now += 1000;
@@ -409,12 +411,142 @@ describe('what becomes of a clip', () => {
     await next('refuse');
     expect(reader.off).toBe(true);
     expect(state.offs).toBe(1);
+    // Off: the clips that come before the pause is over are not read.
     reader.onClip(clip);
     reader.onClip(clip);
     // Five refusals and the one clip that was read, both ways.
     expect(reads).toHaveLength(7);
     expect(state.offs).toBe(1);
     expect(state.stops).toBe(0);
+    expect([reader.counts.wentOff, reader.counts.cameBack, reader.counts.retries]).toEqual([1, 0, 0]);
+  });
+
+  /** A reader the engine just refused three clips in a row: off, at `state.now`. */
+  const refusedThrice = async () => {
+    const made = setup();
+    for (let i = 0; i < 3; i++) {
+      made.state.now += 1000;
+      made.reader.onClip(clip);
+      made.reads.at(-1)!.refuse(new Error('no engine of your own'));
+      await settle();
+    }
+    expect([made.reader.off, made.state.offs, made.reads.length]).toEqual([true, 1, 3]);
+    return made;
+  };
+
+  it('off: one clip is tried once the pause is over, each pause twice the one before, and after six tries with no answer no more is asked', async () => {
+    const { state, reader, reads } = await refusedThrice();
+    let asked = 3;
+    for (const pause of [10_000, 20_000, 40_000, 80_000, 160_000, 320_000]) {
+      state.now += pause - 1;
+      reader.onClip(clip);
+      expect(reads, `no try ${pause - 1} ms after the last refusal`).toHaveLength(asked);
+      state.now += 1;
+      reader.onClip(clip);
+      expect(reads, `a try ${pause} ms after it`).toHaveLength(++asked);
+      // While the try is with the engine the other clips are let go, not kept to be read after it.
+      reader.onClip(clip);
+      reads.at(-1)!.refuse(new Error('no engine of your own'));
+      await settle();
+      expect(reads).toHaveLength(asked);
+    }
+    expect([reader.off, state.offs, state.backs, state.gaveUp]).toEqual([true, 1, 0, 1]);
+    // Bounded: however long it goes on and whichever answer is read, the engine is not asked again.
+    state.now += 3_600_000;
+    reader.onClip(clip);
+    state.answer = 2;
+    reader.onClip(clip);
+    expect(reads).toHaveLength(9);
+    expect(state.gaveUp).toBe(1);
+    expect([reader.counts.wentOff, reader.counts.cameBack, reader.counts.retries, reader.counts.failed]).toEqual([1, 0, 6, 9]);
+  });
+
+  it('off: a try the engine answers puts it back on, told once, and the clips after it are read as before', async () => {
+    const { state, reader, reads } = await refusedThrice();
+    state.now += 10_000;
+    reader.onClip(clip);
+    await noStop(reads, 3);
+    expect([reader.off, state.offs, state.backs, state.gaveUp]).toEqual([false, 1, 1, 0]);
+    // On again: the very next clip is read, with no pause, and a stop phrase in it stops the answer.
+    reader.onClip(clip);
+    reads[5]!.say('Stop.');
+    await settle();
+    expect([state.stops, state.backs]).toEqual([1, 1]);
+    // Three more refusals in a row put it off again, told again, with the first pause.
+    for (let i = 0; i < 3; i++) {
+      reader.onClip(clip);
+      reads.at(-1)!.refuse(new Error('no engine of your own'));
+      await settle();
+    }
+    expect([reader.off, state.offs, reads.length]).toEqual([true, 2, 9]);
+    state.now += 9_999;
+    reader.onClip(clip);
+    expect(reads).toHaveLength(9);
+    state.now += 1;
+    reader.onClip(clip);
+    expect(reads).toHaveLength(10);
+    expect([reader.counts.wentOff, reader.counts.cameBack, reader.counts.retries]).toEqual([2, 1, 2]);
+  });
+
+  it('off: the word said in the clip that is tried stops the answer when the engine reads it', async () => {
+    const { state, reader, reads } = await refusedThrice();
+    state.now += 10_000;
+    reader.onClip(clip);
+    reads[3]!.say('Stop.');
+    await settle();
+    expect([reader.off, state.backs, state.stops]).toEqual([false, 1, 1]);
+  });
+
+  it('off: the first clip under another answer is tried without waiting; the next under that answer waits for the pause', async () => {
+    const { state, reader, reads } = await refusedThrice();
+    reader.onClip(clip);
+    expect(reads).toHaveLength(3);
+    state.answer = 2;
+    reader.onClip(clip);
+    expect(reads).toHaveLength(4);
+    reads[3]!.refuse(new Error('no engine of your own'));
+    await settle();
+    // It was a try like any other: the pause after it is the second one, 20 s.
+    state.now += 19_999;
+    reader.onClip(clip);
+    expect(reads).toHaveLength(4);
+    state.answer = 3;
+    reader.onClip(clip);
+    expect(reads).toHaveLength(5);
+    await noStop(reads, 4);
+    expect([reader.off, state.offs, state.backs]).toEqual([false, 1, 1]);
+  });
+
+  it('off: a try the engine did not answer in time is a try with no answer: it stays off and the next waits longer', async () => {
+    const { state, reader, reads } = await refusedThrice();
+    state.now += 10_000;
+    reader.onClip(clip);
+    reads[3]!.refuse(Object.assign(new Error('the clip was not read in time'), { late: true }));
+    await settle();
+    expect([reader.off, state.backs, reader.counts.retries]).toEqual([true, 0, 1]);
+    state.now += 19_999;
+    reader.onClip(clip);
+    expect(reads).toHaveLength(4);
+    state.now += 1;
+    reader.onClip(clip);
+    expect(reads).toHaveLength(5);
+  });
+
+  it('off: with no answer being read nothing is tried, and a reader that was closed tells nothing more', async () => {
+    const { state, reader, reads } = await refusedThrice();
+    state.now += 60_000;
+    state.armed = false;
+    reader.onClip(clip);
+    expect(reads).toHaveLength(3);
+    state.armed = true;
+    reader.onClip(clip);
+    expect(reads).toHaveLength(4);
+    reader.close();
+    reads[3]!.say('');
+    await settle();
+    expect([state.backs, state.gaveUp]).toEqual([0, 0]);
+    reader.onClip(clip);
+    expect(reads).toHaveLength(4);
   });
 
   it('an engine that only ran out of time is asked again: a model still loading answers the next clip', async () => {
@@ -643,8 +775,9 @@ describe('the hook (useVoiceConversation.ts)', () => {
     expect(body).toContain("onStop: () => dispatch({ type: 'stop-word' }),");
     expect(body).toContain("if (s.phase === 'speaking') return speakerRef.current?.outputLevel() !== null;");
     expect(body).toContain('return answerUnderWay(s);');
-    // An engine that cannot read the clips: the second stream goes off again; the listener ends with the mic.
-    expect(body).toContain('onOff: () => mic.closeUnprocessed(),');
+    // A listener that ended itself (no engine read a clip, its worker failed): the second stream goes off again; else it ends with the mic.
+    const ended = body.slice(body.indexOf('onOff: () => {'), body.indexOf('onReads:'));
+    expect(ended).toContain('mic.closeUnprocessed();');
     expect(body).toContain('if (listener) mic.closesWith(listener);');
     // No listener came of it (a browser that cannot run one, a module that did not load): the second stream is not left open.
     expect(body).toContain('else mic.closeUnprocessed();');
@@ -673,6 +806,25 @@ describe('the hook (useVoiceConversation.ts)', () => {
     const bar = readFileSync('web/src/components/sessions/VoiceConversationBar.tsx', 'utf8');
     expect(bar).toContain("const unheard = voice.unheard && phase === 'speaking' && !gettingReady;");
     expect(bar).toContain("const UNHEARD = { title: 'Did not catch that', hint: 'Tap to interrupt' };");
+  });
+
+  it('an engine that refuses the clips is told for as long as it does, across answers, and no longer once it reads one or the microphone closes', () => {
+    // Off when the engine refuses, on when it reads again; a listener that ended itself leaves it off.
+    expect(body).toContain('onReads: (reads) => { if (current()) setStopWordOff(!reads); },');
+    const ended = body.slice(body.indexOf('onOff: () => {'), body.indexOf('onReads:'));
+    expect(ended).toContain('if (current()) setStopWordOff(true);');
+    // No timer takes it away, and another answer does not: the reader tries again by itself and tells.
+    const fresh = hook.slice(hook.indexOf('const newAnswer = () => {'), hook.indexOf('const duckRef'));
+    expect(fresh).not.toContain('setStopWordOff');
+    expect(hook.match(/setStopWordOff\(/g)).toHaveLength(4);
+    // The next microphone has a listener of its own, which asks the engine afresh.
+    const closing = hook.slice(hook.indexOf('const closeMic = () => {'));
+    expect(closing.slice(0, closing.indexOf('};'))).toContain('setStopWordOff(false);');
+    // The bar says it only over an answer that sounds, in its status word, before the word for one sound not read.
+    const bar = readFileSync('web/src/components/sessions/VoiceConversationBar.tsx', 'utf8');
+    expect(bar).toContain("const stopWordOff = voice.stopWordOff && phase === 'speaking' && !gettingReady;");
+    expect(bar).toContain("const STOP_WORD_OFF = { title: 'Saying \"stop\" is off', hint: 'Tap to interrupt' };");
+    expect(bar.indexOf('stopWordOff ? {')).toBeLessThan(bar.indexOf('unheard ? {'));
   });
 });
 

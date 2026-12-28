@@ -142,6 +142,8 @@ export interface VoiceConversation {
   hearingMore: boolean;
   /** A short sound under the answer was not read in time just now (the stop word's listener): if it was "stop", nothing came of it. */
   unheard: boolean;
+  /** The stop word's listener is on but cannot hear the word now (the speech engine refuses its clips, or the listener ended itself): saying "stop" does nothing. */
+  stopWordOff: boolean;
   /** The voice answers are read with. */
   engine: TtsEngineId | null;
   /** One line when the voice changed on its own (the server voice failed). */
@@ -229,6 +231,7 @@ export function useVoiceConversation(
   const [hearingMore, setHearingMore] = useSetOnChange(false);
   const [unheard, setUnheard] = useSetOnChange(false);
   const unheardTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [stopWordOff, setStopWordOff] = useSetOnChange(false);
   const [engine, setEngine] = useState<TtsEngineId | null>(null);
   const [engineNote, setEngineNote] = useState<string | null>(null);
   const [micError, setMicError] = useState<string | null>(null);
@@ -486,8 +489,15 @@ export function useVoiceConversation(
           return { said: now?.heard() ?? '', coming: at ? at.text.slice(at.at) : '' };
         },
         onStop: () => dispatch({ type: 'stop-word' }),
-        // The engine cannot read the clips (none of the user's own): the second stream goes off again.
-        onOff: () => mic.closeUnprocessed(),
+        // The listener ended itself (no engine of the user's own read a clip, or its worker failed): the second
+        // stream goes off again, and the bar goes on saying that the word is off.
+        onOff: () => {
+          mic.closeUnprocessed();
+          if (current()) setStopWordOff(true);
+        },
+        // The engine refuses the clips, or reads them again: the bar says that saying "stop" does nothing for as
+        // long as that is so. Kept across answers: the listener tries again by itself and tells when it hears.
+        onReads: (reads) => { if (current()) setStopWordOff(!reads); },
         // The engine did not read a sound under the answer in time: the bar says so for a few seconds, so someone who
         // said "stop" and sees the answer go on knows to tap instead.
         onUnread: () => {
@@ -515,6 +525,8 @@ export function useVoiceConversation(
     setUnheard(false);
     if (unheardTimerRef.current) clearTimeout(unheardTimerRef.current);
     unheardTimerRef.current = null;
+    // The listener ended with the mic: the next mic's listener asks the engine afresh.
+    setStopWordOff(false);
   };
 
   /** The mic of the conversation `gen`, opened again after a pause; null when that conversation ended. */
@@ -984,6 +996,7 @@ export function useVoiceConversation(
     setUnheard(false);
     if (unheardTimerRef.current) clearTimeout(unheardTimerRef.current);
     unheardTimerRef.current = null;
+    setStopWordOff(false);
     setMicWarning(null);
     setReading(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1310,5 +1323,5 @@ export function useVoiceConversation(
     return () => close(false);
   }, [sessionId, close]);
 
-  return { open: state !== null || opening, state, level, hearingMore, unheard, engine, engineNote, micError, micWarning, liveText, reading, stoppedReading, start, stop, tap, replay, hearAgain: state && canHearAgain(state) ? hearAgain : null, stoppedRun, asides, asideKeep, asideRetry, asideDismiss };
+  return { open: state !== null || opening, state, level, hearingMore, unheard, stopWordOff, engine, engineNote, micError, micWarning, liveText, reading, stoppedReading, start, stop, tap, replay, hearAgain: state && canHearAgain(state) ? hearAgain : null, stoppedRun, asides, asideKeep, asideRetry, asideDismiss };
 }

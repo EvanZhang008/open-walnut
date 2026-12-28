@@ -4,7 +4,8 @@
  *
  * The class this guards: nothing of a listener stays behind (a worker, a processor on the audio
  * thread, a connection to what the page plays) however it ends: closed, half built, or ended by
- * itself because the engine does not read its clips.
+ * itself because the engine does not read its clips. And the person is told while the engine
+ * refuses the clips, and no longer once it reads one.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -68,8 +69,8 @@ const playedNode = () => {
   return node
 }
 const listening = () => {
-  const seen = { stops: 0, offs: 0, unread: 0, text: { said: '', coming: '' } }
-  return { seen, hooks: { armed: () => true, answer: () => 1, answerText: () => seen.text, onStop: () => { seen.stops++ }, onOff: () => { seen.offs++ }, onUnread: () => { seen.unread++ }, sessionId: () => 'session-1' } }
+  const seen = { stops: 0, offs: 0, unread: 0, answer: 1, reads: [] as boolean[], text: { said: '', coming: '' } }
+  return { seen, hooks: { armed: () => true, answer: () => seen.answer, answerText: () => seen.text, onStop: () => { seen.stops++ }, onOff: () => { seen.offs++ }, onReads: (reads: boolean) => { seen.reads.push(reads) }, onUnread: () => { seen.unread++ }, sessionId: () => 'session-1' } }
 }
 const stream = {} as MediaStream
 const clip = (behindMs = 0) => ({ data: { clip: new Float32Array(8000), lagMs: 40, behindMs } })
@@ -260,7 +261,7 @@ describe('the stop word\'s listener', () => {
     expect(played.connected).toEqual([])
   })
 
-  it('an engine that refuses three clips in a row (none of the user\'s own): the listener ends itself at the third and says so once', async () => {
+  it('an engine that refuses three clips in a row (none of the user\'s own): the word is off and the person is told once, the listener goes on, and it ends itself once six more clips tried were refused too', async () => {
     const { ctx } = context()
     const { seen, hooks } = listening()
     await StopWordListener.open(ctx, stream, playedNode() as unknown as AudioNode, hooks)
@@ -269,14 +270,46 @@ describe('the stop word\'s listener', () => {
     engine.answer = async () => { throw new SttDraftError(503, 'the clip was not read: 503') }
     const arrives = worker!.onmessage!
     for (let i = 0; i < 2; i++) { arrives(clip()); await settle() }
-    expect([worker!.terminated, seen.offs]).toEqual([false, 0])
+    expect([worker!.terminated, seen.reads]).toEqual([false, []])
     arrives(clip())
     await settle()
-    expect([worker!.terminated, seen.offs, seen.stops]).toEqual([true, 1, 0])
+    // Off, not ended: the worker goes on cutting clips, for the one that is tried again.
+    expect([worker!.terminated, seen.reads, seen.offs, seen.stops]).toEqual([false, [false], 0, 0])
+    arrives(clip())
+    await settle()
+    expect(engine.calls, 'the pause is not over: the clip is not read').toBe(3)
+    // Each new answer's first clip is a try; the sixth one refused is the last.
+    for (let i = 0; i < 5; i++) { seen.answer++; arrives(clip()); await settle() }
+    expect([engine.calls, worker!.terminated, seen.offs]).toEqual([8, false, 0])
+    seen.answer++
+    arrives(clip())
+    await settle()
+    expect([engine.calls, worker!.terminated, seen.reads, seen.offs]).toEqual([9, true, [false], 1])
     expect(tap!.port.posted.at(-1)).toEqual({ stop: true })
+    // The closing line says it: off once, never back, six tries.
+    expect(logged.at(-1)).toEqual(['stop word listening ended', expect.objectContaining({ clips: 10, failed: 9, wentOff: 1, cameBack: 0, retries: 6, off: true })])
+    seen.answer++
     arrives(clip())
     await settle()
-    expect([engine.calls, seen.offs]).toEqual([3, 1])
+    expect([engine.calls, seen.offs]).toEqual([9, 1])
+  })
+
+  it('off, and the engine reads the clip that is tried: the person is told it is back on, the word stops the answer again, and the closing line says how often it went off and came back', async () => {
+    const { ctx } = context()
+    const { seen, hooks } = listening()
+    const listener = await StopWordListener.open(ctx, stream, playedNode() as unknown as AudioNode, hooks)
+    const [worker] = FakeWorker.made
+    engine.answer = async () => { throw new SttDraftError(503, 'the clip was not read: 503') }
+    for (let i = 0; i < 3; i++) { worker!.onmessage!(clip()); await settle() }
+    expect(seen.reads).toEqual([false])
+    engine.answer = async () => 'Stop.'
+    seen.answer++
+    worker!.onmessage!(clip())
+    await settle()
+    expect([seen.reads, seen.stops, seen.offs, worker!.terminated]).toEqual([[false, true], 1, 0, false])
+    expect(logged.map(([what]) => what)).toEqual(['the stop word is back on: the speech engine read a clip', 'a stop word was heard over the answer'])
+    listener!.close()
+    expect(logged.at(-1)).toEqual(['stop word listening ended', expect.objectContaining({ clips: 4, failed: 3, wentOff: 1, cameBack: 1, retries: 1, off: false })])
   })
 
   it('an engine that does not answer in ten seconds is let go and asked again, and the person is told each time: running out of time never ends the listener', async () => {

@@ -26,6 +26,9 @@ const HEARING_MORE_HINT = 'Hearing you';
 // A short sound under the answer that the speech engine did not read in time (a slow engine): if it was "stop",
 // the answer goes on, so for a few seconds the bar says it was not caught and what works instead.
 const UNHEARD = { title: 'Did not catch that', hint: 'Tap to interrupt' };
+// The stop word's listener cannot hear the word (the speech engine refuses its clips): the microphone is open and
+// saying "stop" does nothing, so for as long as that is so the bar says it over every answer, and what works instead.
+const STOP_WORD_OFF = { title: 'Saying "stop" is off', hint: 'Tap to interrupt' };
 
 function OrbIcon({ phase, busy }: { phase: VoicePhase; busy: boolean }) {
   if (busy || phase === 'transcribing' || phase === 'waiting') {
@@ -67,17 +70,35 @@ export function VoiceTalkButton({ onClick, disabled, keysRef }: { onClick: () =>
   );
 }
 
+/** What of a conversation its status is read from. */
+export type VoiceStatusOf = Pick<VoiceConversation, 'state' | 'reading' | 'hearingMore' | 'unheard' | 'stopWordOff'>;
+
+/** Where the conversation is, as the keys say it: the one reading of it, for the keys and for the card on the other pages. */
+function voiceStatus(voice: VoiceStatusOf) {
+  const phase: VoicePhase = voice.state?.phase ?? 'paused';
+  // An answer is on its way to the voice and nothing of it sounds yet (the local voice loads): not "Speaking".
+  const gettingReady = phase === 'speaking' && !voice.reading;
+  // They talk on while the take before is sent or worked on (2026-12-27: the bar said "Sending" over their words):
+  // those words are recorded and wait their turn, so the bar says it listens, as it does. The key keeps its own job.
+  const hearingMore = voice.hearingMore && (phase === 'transcribing' || phase === 'waiting');
+  const unheard = voice.unheard && phase === 'speaking' && !gettingReady;
+  // Over an answer that sounds, as the line above: that is when the word would be said. It stands before
+  // "Did not catch that": that is about one sound, this about every one.
+  const stopWordOff = voice.stopWordOff && phase === 'speaking' && !gettingReady;
+  const status = gettingReady ? GETTING_READY
+    : hearingMore ? { ...STATUS[phase], title: STATUS.listening.title, hint: HEARING_MORE_HINT }
+      : stopWordOff ? { ...STATUS[phase], ...STOP_WORD_OFF }
+        : unheard ? { ...STATUS[phase], ...UNHEARD } : STATUS[phase];
+  return { phase, gettingReady, hearingMore, status, title: voice.state ? status.title : 'Opening the microphone' };
+}
+
 /**
  * The word the keys show for where the conversation is (VoiceKeys' `title`), for the card that says it
- * on the other pages (VoiceElsewhereCard.tsx): one word in both places. tests/web/voice/voice-elsewhere.test.ts
- * draws the keys in every state and fails when the two differ.
+ * on the other pages (VoiceElsewhereCard.tsx): one word in both places, from the one reading above.
+ * tests/web/voice/voice-elsewhere.test.ts draws the keys in every state and fails when the two differ.
  */
-export function voiceStatusWord(voice: Pick<VoiceConversation, 'state' | 'reading' | 'hearingMore'>): string {
-  const phase = voice.state?.phase;
-  if (!phase) return 'Opening the microphone';
-  if (phase === 'speaking' && !voice.reading) return GETTING_READY.title;
-  if (voice.hearingMore && (phase === 'transcribing' || phase === 'waiting')) return STATUS.listening.title;
-  return STATUS[phase].title;
+export function voiceStatusWord(voice: VoiceStatusOf): string {
+  return voiceStatus(voice).title;
 }
 
 /**
@@ -90,19 +111,9 @@ export function voiceStatusWord(voice: Pick<VoiceConversation, 'state' | 'readin
  */
 export function VoiceKeys({ voice, keysRef }: { voice: VoiceConversation; keysRef?: (el: HTMLElement | null) => void }) {
   const state = voice.state;
-  const phase: VoicePhase = state?.phase ?? 'paused';
-  // An answer is on its way to the voice and nothing of it sounds yet (the local voice loads): not "Speaking".
-  const gettingReady = phase === 'speaking' && !voice.reading;
-  // They talk on while the take before is sent or worked on (2026-12-27: the bar said "Sending" over their words):
-  // those words are recorded and wait their turn, so the bar says it listens, as it does. The key keeps its own job.
-  const hearingMore = voice.hearingMore && (phase === 'transcribing' || phase === 'waiting');
-  const unheard = voice.unheard && phase === 'speaking' && !gettingReady;
-  const status = gettingReady ? GETTING_READY
-    : hearingMore ? { ...STATUS[phase], title: STATUS.listening.title, hint: HEARING_MORE_HINT }
-      : unheard ? { ...STATUS[phase], ...UNHEARD } : STATUS[phase];
+  const { phase, gettingReady, hearingMore, status, title } = voiceStatus(voice);
   const ring = phase === 'listening' || phase === 'speaking' || hearingMore ? Math.min(1, voice.level) : 0;
   const engineLabel = voice.engine === 'elevenlabs' ? 'Voice: ElevenLabs' : voice.engine === 'device' ? 'Voice: built-in' : '';
-  const title = state ? status.title : 'Opening the microphone';
   const hint = state ? (phase === 'listening' && state.heard ? HEARING_HINT : status.hint) : '';
   const canReplay = !!state?.lastSpoken && phase !== 'speaking' && phase !== 'transcribing' && !(phase === 'listening' && state.heard);
   return (

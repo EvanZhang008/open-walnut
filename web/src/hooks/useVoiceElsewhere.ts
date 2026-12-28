@@ -10,7 +10,7 @@
  */
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import type { RouteShownSignal } from '@/contexts/RouteShownContext';
-import { voiceStatusWord } from '@/components/sessions/VoiceConversationBar';
+import { voiceStatusWord, type VoiceStatusOf } from '@/components/sessions/VoiceConversationBar';
 import { yieldFullscreen } from '@/hooks/useFullscreen';
 import { voiceElsewhere } from '@/voice/voice-elsewhere';
 import { watchVoiceKeys } from '@/voice/voice-keys-seen';
@@ -30,7 +30,7 @@ export interface VoiceElsewhereAbout {
 }
 
 export function useVoiceElsewhere(
-  voice: Pick<VoiceConversation, 'open' | 'state' | 'reading' | 'hearingMore' | 'stop'>,
+  voice: Pick<VoiceConversation, 'open' | 'stop'> & VoiceStatusOf,
   /** The panel's page: Home's signal, or null for a panel that is not in Home. */
   pageShown: RouteShownSignal | null,
   about: VoiceElsewhereAbout,

@@ -34,11 +34,28 @@ export const ALL_OF_IT = 60_000
 /** A short silent WAV: decodable by Web Audio, so the server-voice path plays it (into the muted sink). */
 function silentWav(ms: number): Buffer {
   const rate = 8000
-  const n = Math.round(rate * ms / 1000)
+  return silentWavOf(rate, Math.round(rate * ms / 1000))
+}
+
+/** A 16-bit mono WAV of `n` samples at `rate`, all of them zero. */
+function silentWavOf(rate: number, n: number): Buffer {
   const b = Buffer.alloc(44 + n * 2)
   b.write('RIFF', 0); b.writeUInt32LE(36 + n * 2, 4); b.write('WAVE', 8); b.write('fmt ', 12)
   b.writeUInt32LE(16, 16); b.writeUInt16LE(1, 20); b.writeUInt16LE(1, 22); b.writeUInt32LE(rate, 24)
   b.writeUInt32LE(rate * 2, 28); b.writeUInt16LE(2, 32); b.writeUInt16LE(16, 34); b.write('data', 36); b.writeUInt32LE(n * 2, 40)
+  return b
+}
+
+/** A WAV of steady noise: a voice that sounds, for what listens to what the page plays (the same noise every time). */
+function noiseWav(ms: number): Buffer {
+  const rate = 16_000
+  const n = Math.round(rate * ms / 1000)
+  const b = silentWavOf(rate, n)
+  let seed = 12345
+  for (let i = 0; i < n; i++) {
+    seed = (seed * 1103515245 + 12345) & 0x7fffffff
+    b.writeInt16LE(Math.round((seed / 0x7fffffff - 0.5) * 0.4 * 32767), 44 + i * 2)
+  }
   return b
 }
 
@@ -588,6 +605,73 @@ export function registerVoiceConversationScenarios(): void {
     expect(sent).toHaveLength(2)
     expect(JSON.stringify(sent[1])).toContain('What is on tomorrow?')
     expect(captured.cuts).toHaveLength(1)
+  })
+
+  // 2026-12-27: where the speech engine refused the clips, the listener beside the mic went off after the third
+  // and nothing on screen said so: the microphone was open, "Stop." did nothing, and the bar went on saying "Speaking".
+  test('with the stop word on and the speech engine refusing its clips, the bar says that saying "stop" is off over the answer, and says "Speaking" again once the engine reads a clip', async ({ page }, testInfo) => {
+    test.skip(testInfo.project.name === 'webkit', 'the stop word is listened for only beside a mic the browser cancels the output from; WebKit is not asked to')
+    test.setTimeout(150_000)
+    await setup(page, { serverVoice: true, stopWord: true })
+    // A voice that sounds (the listener cuts clips only once it knows whether the mic hears what is played, and
+    // silence tells it nothing), and long: the engine is tried again ten seconds after its third refusal.
+    await page.route('**/api/v1/voice/speak', (route) => route.fulfill({ status: 200, contentType: 'audio/mpeg', body: noiseWav(20_000) }))
+    // The route the listener's clips go to, and nothing else of the page: it refuses, as a server with no engine of the person's own.
+    const clips = { refuse: true, refused: 0, read: 0 }
+    await page.route('**/api/v1/stt/draft', (route) => {
+      if (clips.refuse) { clips.refused++; return route.fulfill({ status: 503, json: { error: { code: 'stt_unavailable', message: 'Live words need a voice engine on your own machine' } } }) }
+      clips.read++
+      return route.fulfill({ json: { text: '', durationMs: 5 } })
+    })
+    await openVoice(page)
+    // Two streams of the made-up microphone: the conversation's, and beside it the listener's own unprocessed one.
+    type Mics = { __micGains?: GainNode[] }
+    await expect.poll(() => page.evaluate(() => (window as unknown as Mics).__micGains?.length ?? 0), { timeout: 20_000 }).toBe(2)
+    /** A sound of `seconds` in one of the two streams, timed by the audio clock of that stream. */
+    const sound = (stream: number, seconds: number) => page.evaluate(([at, s, loud, quiet]) => {
+      const gain = (window as unknown as Mics).__micGains![at]!
+      const now = gain.context.currentTime
+      gain.gain.cancelScheduledValues(now)
+      gain.gain.setValueAtTime(loud, now)
+      gain.gain.setValueAtTime(quiet, now + s)
+    }, [stream, seconds, LOUD, QUIET] as const)
+    /** A sound as short as a lone word, in the listener's stream only: the conversation's own mic stays quiet, so nothing talks over the answer. */
+    const shortSound = () => sound(1, 0.2)
+    /** Sounds until the route has had `n` clips of them (`of`): one before the listener is ready, or before a pause is over, makes no clip. A clip is with the route well inside the wait, so each sound makes one at most. */
+    const soundsUntil = (of: 'refused' | 'read', n: number, timeout: number) => expect(async () => {
+      await shortSound()
+      await expect.poll(() => clips[of], { timeout: 4_000 }).toBeGreaterThanOrEqual(n)
+    }).toPass({ timeout })
+
+    // They ask something in the conversation's mic, and the answer is read.
+    await sound(0, 0.9)
+    await expect(page.getByTestId('voice-bar')).toHaveAttribute('data-phase', 'waiting', { timeout: 20_000 })
+    await answer(page, LONG_ANSWER)
+    const status = page.getByTestId('voice-status')
+    await expect(status).toHaveText('Speaking', { timeout: 20_000 })
+
+    // Two clips refused: the bar still says where the conversation is.
+    await soundsUntil('refused', 1, 40_000)
+    await soundsUntil('refused', 2, 40_000)
+    expect(clips.refused).toBe(2)
+    await expect(status).toHaveText('Speaking')
+    // The third: saying "stop" does nothing now, and the bar says so, with what works instead.
+    await soundsUntil('refused', 3, 40_000)
+    await expect(status).toHaveText('Saying "stop" is off', { timeout: 10_000 })
+    await expect(status).toHaveAttribute('title', 'Tap to interrupt')
+    await expect(page.getByTestId('voice-bar')).toHaveAttribute('data-phase', 'speaking')
+    const bar = (await page.getByTestId('voice-bar').boundingBox())!
+    const shot = testInfo.outputPath('saying-stop-is-off.png')
+    await page.screenshot({ path: shot, clip: { x: Math.max(0, bar.x - 520), y: Math.max(0, bar.y - 100), width: bar.width + 540, height: bar.height + 130 } })
+    await testInfo.attach('the voice keys while saying stop is off', { path: shot, contentType: 'image/png' })
+
+    // The engine answers again. The sounds that come before the pause is over are not sent to it; the first one
+    // after it is, the engine reads it (as no word), and the bar says "Speaking" again.
+    clips.refuse = false
+    const refused = clips.refused
+    await soundsUntil('read', 1, 60_000)
+    await expect(status).toHaveText('Speaking', { timeout: 10_000 })
+    expect(clips.refused).toBe(refused)
   })
 
   test('a tap on soft words the voice activity did not call speech keeps them in the box, unsent; a tap on silence pauses', async ({ page }) => {
