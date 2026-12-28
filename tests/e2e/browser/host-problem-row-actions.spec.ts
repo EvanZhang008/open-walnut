@@ -19,6 +19,7 @@ import {
   connected, connecting, failed, now, resetServerHostFixture, setup, signedOut, type HS, type Hosts,
 } from './host-problems-helpers'
 import { HEALTHY, fixtureCounters, fixtureFile, hostFixture, isolatePrefs, loadApp, loadFixture } from './host-problems-fixture-helpers'
+import { framesDrawn } from './thread-close-motion-helpers'
 import { openProblems, problemHosts, problemRow, problemRowHosts, seedFeed } from './host-attention-helpers'
 
 /** A connected host with no Claude Code at all: the server can install it. */
@@ -48,27 +49,27 @@ test.describe('host problem rows never move under the hand', () => {
     const target = problemRow(page, 'netbox')
     await expect(target).toBeVisible()
     const y0 = (await target.boundingBox())!.y
-    const samples: Array<{ y: number | null; text: string }> = []
-    let sampling = true
-    const sampler = (async () => {
-      while (sampling) {
-        const box = await target.boundingBox().catch(() => null)
-        samples.push({ y: box?.y ?? null, text: box ? await target.innerText().catch(() => '') : '' })
-        await page.waitForTimeout(100)
+    // Read in the page at every frame it draws: a reader that asks from here gets as few looks as the machine is slow.
+    const read = await page.evaluateHandle((row) => {
+      const kept = { samples: [] as Array<{ y: number | null; text: string }>, on: true }
+      const look = () => {
+        if (!kept.on) return
+        const el = document.querySelector<HTMLElement>(row)
+        kept.samples.push({ y: el?.getBoundingClientRect().y ?? null, text: el?.innerText ?? '' })
+        requestAnimationFrame(look)
       }
-    })()
-    await page.waitForTimeout(300)
+      requestAnimationFrame(look)
+      return kept
+    }, 'li.hpb-row[data-host="netbox"]')
+    await framesDrawn(page, 12)
     await h.push(connecting('netbox', 'Net box'))
     await expect(target).toContainText('Trying again...')
-    await page.waitForTimeout(800)
+    await framesDrawn(page, 30)
     await h.push(failed('netbox', 'Net box', 'cert_expired'))
     await expect(target.locator('.hft-headline')).toHaveText('Could not connect to Net box: SSH certificate expired')
-    // Keep sampling the settled row a little longer (enough samples on a slow machine too).
-    const settledFrom = samples.length
-    await expect.poll(() => samples.length - settledFrom).toBeGreaterThanOrEqual(3)
-    sampling = false
-    await sampler
-    expect(samples.length).toBeGreaterThan(8)
+    await framesDrawn(page, 12)
+    const samples = await read.evaluate((kept) => { kept.on = false; return kept.samples })
+    expect(samples.length).toBeGreaterThan(50)
     for (const s of samples) expect(s.y).toBe(y0)
     expect(samples.some((s) => s.text.includes('Trying again...'))).toBe(true)
   })

@@ -160,7 +160,7 @@
   "tests/e2e/browser/host-chip-hit-area.spec.ts": 1,
   "tests/e2e/browser/host-exec-grants.spec.ts": 1,
   "tests/e2e/browser/host-fix-with-agent.spec.ts": 1,
-  "tests/e2e/browser/host-problem-row-actions.spec.ts": 5,
+  "tests/e2e/browser/host-problem-row-actions.spec.ts": 3,
   "tests/e2e/browser/host-problem-rows.spec.ts": 5,
   "tests/e2e/browser/host-problems-picker.spec.ts": 1,
   "tests/e2e/browser/host-problems-settings.spec.ts": 3,
