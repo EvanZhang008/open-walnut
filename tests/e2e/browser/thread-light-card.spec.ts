@@ -116,7 +116,7 @@ for (const width of WIDTHS) {
     await shot(page, card, `light-card-${width}-pressed`)
     expect(await moved(page, watched, async () => { await key(two, 'Acknowledge').click(); await expect(key(two, 'Undo')).toBeVisible() })).toEqual(still)
     // What it says when it is drawn anew. On a phone the name has the whole line: its grey says it.
-    await expect(card.getByTestId('org-thread-state-word').filter({ visible: true })).toHaveText(width === 390 ? [] : ['Done'])
+    await expect(card.getByTestId('org-thread-state-word').filter({ visible: true })).toHaveText(['Done'])
     await expect(key(one, 'Undo'), 'each keeps its own Undo').toBeVisible()
     await shot(page, card, `light-card-${width}-handled`)
     expect(await moved(page, watched, async () => { await key(one, 'Undo').click(); await expect(key(one, 'Acknowledge')).toBeVisible() })).toEqual(still)

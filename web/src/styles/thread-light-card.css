@@ -175,9 +175,11 @@
   .thread-light-word { min-width: 0; }
   /* Out of the row while it says nothing, as when it says it after his press: neither gives nor takes a gap there. */
   .thread-light-word:empty { display: none; }
-  .thread-light-word.is-just { position: absolute; inset-block-end: 0; inset-inline-end: 16px; line-height: 20px; }
-  .thread-light-name:has(> .thread-light-just) ~ .thread-light-keys > .is-just { display: none; }
-  .thread-light-name:not(:has(> .thread-light-just)):has(~ .thread-light-keys > .is-just:not([hidden])) > .thread-light-latest, .thread-light-latest[aria-expanded='true'] { max-width: calc(100% - 78px); }
+  .thread-light-head:has(> .thread-light-keys > .is-just:not([hidden])) { --just-room: 78px; }
+  .thread-light-head.thread-light-head:has(> .thread-light-name > .thread-light-just) { --just-room: 0px; --just-seat: none; }
+  .thread-light-word.is-just { display: var(--just-seat, inline); position: absolute; inset-block-end: 0; inset-inline-end: 16px; line-height: 20px; }
+  .thread-light-latest { max-width: calc(100% - var(--just-room, 0px)); }
+  .thread-light-latest[aria-expanded='true'] { max-width: calc(100% - 78px); }
   .thread-light-ago { display: none; }
   .thread-light-menu { margin-block: -6px; }
   .thread-light .org-request-title { position: relative; top: 0; display: block; }

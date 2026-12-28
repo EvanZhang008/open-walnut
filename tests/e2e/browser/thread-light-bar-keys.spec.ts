@@ -1,6 +1,7 @@
 /**
  * The keys on the answer the bar of lighter cards brought him to (threads_light_card; thread-sweep-frame.tsx markedIn), at 1510 and
  * 390 px, invented garden data, one card with answers he has not read over a question:
+ *  0. With the mark gone (he scrolled on) no key of the card acts.
  *  1. "1 to decide" goes to the question, the answers out of the window over it. Enter reads nothing, says so, and the page stays;
  *     a number then picks among that question's options.
  *  2. "6 to acknowledge" goes to one answer: Enter reads that one alone and goes on to the next.
@@ -84,6 +85,23 @@ async function open(page: Page, w: Width): Promise<void> {
 }
 
 for (const w of WIDTHS) {
+  // 2026-12-28: he scrolled on from the marked one, the mark went, the card kept the focus, and one Enter read all five.
+  test(`${w}: scrolled on from the marked one, Enter and the numbers act on nothing and say so`, async ({ page }) => {
+    await open(page, w)
+    for (const n of [1, 2, 3]) { await ack(page).click(); await expect(marked(page)).toContainText(said(n)); await framesDrawn(page, 20) }
+    await armed(page, 'hedge', w)
+    await scroller(page).hover()
+    await page.mouse.wheel(0, 260)
+    await expect(marked(page)).toHaveCount(0)
+    await expect(the(page, 'hedge', w)).toBeFocused()
+    for (const press of ['Enter', '1']) {
+      await page.keyboard.press(press)
+      await expect(page.locator('[data-testid="org-rail"] .thread-sweep-note')).toContainText('Go to one with the keys above first')
+      await framesDrawn(page, 20)
+      expect(await read(page, 'hedge', w)).toEqual([])
+    }
+  })
+
   test(`${w}: on a question Enter reads nothing and the page stays; a number picks among its own options`, async ({ page }) => {
     await open(page, w)
     await decide(page).click()

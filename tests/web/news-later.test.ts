@@ -54,6 +54,16 @@ describe('an answer that comes', () => {
     readOn(had, SECOND, (_on, filedAt) => filedAt > CAME, NOW)
     expect(drawn(had)).toBe(SECOND)
   })
+  it('that he has read elsewhere waits as it came, and is none of his to read', () => {
+    const had = knownOf(FIRST), readIt = thread([his(1, [reply(1, 'The hinge is on.'), reply(2, 'It holds in the wind.', { acted: { how: 'ack', at: at(3) } })])])
+    readOn(had, readIt, IN_SIGHT, NOW)
+    expect([...had.waits.values()].map((w) => w.his)).toEqual([false])
+    const both = knownOf(FIRST)
+    readOn(both, SECOND, IN_SIGHT, NOW)
+    expect([...both.waits.values()].map((w) => w.his)).toEqual([true])
+    readOn(both, readIt, IN_SIGHT, NOW)
+    expect([...both.waits.values()].map((w) => w.his)).toEqual([false])
+  })
   it('of a card that was closed waits for nothing', () => {
     const had = knownOf(FIRST)
     readOn(had, { ...SECOND, closed: { how: 'acked', at: at(3), by: 'agent' } } as unknown as OrgThread, IN_SIGHT, NOW)

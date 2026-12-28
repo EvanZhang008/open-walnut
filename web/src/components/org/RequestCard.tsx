@@ -282,6 +282,9 @@ export function RequestCard({ id, fromFoot, run, heads, h, t, now, state, leave,
   // A decision asked in it stands among them by its time, never put away: his words over it stay with it.
   const placed = placeInside<Item, Seg>(segs, inside, itemAt);
   const line = placed.flatMap((g): SaidAt[] => ('node' in g ? [{ id: g.key, his: false }] : empty(g) ? [] : g.items.flatMap((x): SaidAt[] => ('m' in x ? (inTimeHere(g.b, x.m) ? [{ id: x.m.id, his: true, waits: waits(x.m) || !!sentAs(x.m) }] : []) : x.pieces.map((y) => ({ id: y.key, his: false, away: light && folded(y) && isThrough(y) }))))));
+  // What he chose stays in sight till something is said after it: put away, the card said nothing of his choice (2026-12-28).
+  const end = line[line.length - 1];
+  if (end?.away && all.some((x) => x.key === end.id && !!x.p.answered?.length)) end.away = false;
   // One he began a reply under stays in sight, whatever he does with the key.
   const draftOf = (x: Piece) => answerDraftKey(t.id, x.p, x.each.reply), begun = useBegunHere(new Map(light ? all.map((x) => [x.key, draftOf(x)]) : []));
   useState(() => { if (light) for (const x of all) takeAnswerDraft(t.id, x.p, x.each.reply); return null; });

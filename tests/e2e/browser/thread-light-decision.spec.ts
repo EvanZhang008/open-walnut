@@ -146,4 +146,15 @@ for (const [s, [w, h]] of SIZES.entries()) for (const [v, view] of VIEWS.entries
     await expect(card('news').getByRole('button', { name: 'Acknowledge', exact: true }).first()).toBeVisible()
     await expect(card('news').getByText(NEWS).filter({ visible: true })).toHaveCount(1)
   })
+
+  // 2026-12-28: after a reload the choice stood behind "2 handled", and the card said nothing of it.
+  if (view !== 'conversation') await test.step('after a reload the card says what he chose', async () => {
+    await page.reload()
+    await expect(card('pick')).toBeVisible({ timeout: 60_000 })
+    const show = card('pick').getByTestId('org-thread-show')
+    if (await show.count()) await show.click()
+    await expect(card('pick').getByText(`Chose ${OPTIONS[1]!.label}`).filter({ visible: true }).first()).toBeVisible()
+    await card('pick').scrollIntoViewIfNeeded()
+    await shot(page, `${w}-${view}-reloaded`)
+  })
 })

@@ -156,6 +156,8 @@ test('a handled Request with a new answer leaves the grey ground', async ({ page
   await the('again').locator('.is-line .org-request-line-key').click()
   const ground = () => the('again').locator('.light-handled > .org-thread-box:not(.is-line)').evaluate((e) => getComputedStyle(e).backgroundColor), grey = await ground()
   await nodeSays(page.request, lead, id('th', N.again), { state: 'answered', reply: 'More salt went down at noon.' })
+  // He looks at the card: it waits behind "1 new".
+  await the('again').getByTestId('thread-light-news').click()
   await expect(the('again').getByText('More salt went down at noon.')).toBeVisible()
   await framesDrawn(page, 10)
   await shot(page, '7-1510')

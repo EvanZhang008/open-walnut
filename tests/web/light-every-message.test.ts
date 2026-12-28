@@ -76,7 +76,7 @@ const { ChatThreadCard } = await import('../../web/src/components/sessions/chat-
 const { ChatCardReplyRow } = await import('../../web/src/components/sessions/chat-card-reply-row')
 const { ReplyThreadContext } = await import('../../web/src/components/sessions/reply-thread-line')
 const { useAckStay } = await import('../../web/src/components/org/useAckStay')
-const { sweepAckOf } = await import('../../web/src/components/org/thread-sweep-frame')
+const { LIGHT_HERE, sweepAckOf, unmarkedMany } = await import('../../web/src/components/org/thread-sweep-frame')
 const { RouteShownSignalContext } = await import('../../web/src/contexts/RouteShownContext')
 const { KEPT_ATTACHMENTS_PREFIX } = await import('../../web/src/utils/kept-attachments-key')
 const { answerDraftKey, cardDraftKey } = await import('../../web/src/components/org/thread-box-draft')
@@ -283,15 +283,18 @@ describe.each(['the List', 'By thread', 'popped out', 'By conversation'] as cons
 })
 
 describe.each(['the List', 'By thread', 'popped out', 'By conversation'] as const)('%s, Enter on the card', (v) => {
-  it.each(Object.keys(SHAPES))('%s: reads what is drawn to read', async (name) => {
+  it.each(Object.keys(SHAPES))('%s: reads the one it is on of what is drawn to read, and none where it is on none of several', async (name) => {
     await show(v, name)
-    for (const card of host.querySelectorAll('.org-thread, .thread-time-item')) {
-      const left = card.querySelectorAll('[data-testid="org-request-response"][data-each="read"]').length
-      if (!left) continue
-      const keys = sweepAckOf(card)?.keys ?? []
-      expect(keys.length, words(card)).toBeGreaterThan(0)
-      const whole = keys.length === 1 && keys[0]!.getAttribute('data-testid')!.startsWith('org-thread-ack')
-      if (!whole) expect(keys, words(card)).toHaveLength(left)
+    for (const card of host.querySelectorAll(':is(.org-thread, .thread-time-item).thread-light')) {
+      const left = [...card.querySelectorAll('[data-testid="org-request-response"][data-each="read"]')]
+      if (unmarkedMany(card)) expect(sweepAckOf(card), words(card)).toBeNull()
+      else if (left.length) expect(sweepAckOf(card)?.keys, words(card)).toHaveLength(1)
+      for (const one of left) {
+        one.setAttribute(LIGHT_HERE, '')
+        const keys = sweepAckOf(card)?.keys ?? []
+        expect([keys.length, one.contains(keys[0]!)], words(card)).toEqual([1, true])
+        one.removeAttribute(LIGHT_HERE)
+      }
     }
   })
 })

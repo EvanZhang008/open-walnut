@@ -99,7 +99,7 @@
 
 /* A card he put aside, or one another's write took: its word and its Undo stand in the head's right end (thread-light-head.tsx),
    where no answer's row says it. They lie over the head's own room, so his press moves no line of it. */
-.thread-light-stay { position: absolute; z-index: 1; inset-block-start: -4px; inset-inline-end: 76px; display: flex; align-items: center; min-height: 32px; padding-inline-start: 12px; background: var(--card-bg); }
+.thread-light-stay { position: absolute; z-index: 1; inset-block-start: -4px; inset-inline-end: 76px; display: flex; align-items: center; min-height: 32px; padding-inline-start: 24px; --under: var(--card-bg); background: linear-gradient(to right, transparent, var(--under) 20px); }
 .thread-light:not(.has-close, .is-popped) .thread-light-stay { inset-inline-end: 46px; }
 .thread-light-head { position: relative; }
 .thread-light-stay .is-clear { display: none; }
@@ -107,12 +107,12 @@
   .thread-light-stay, .thread-light:not(.has-close, .is-popped) .thread-light-stay { inset-block-start: auto; inset-block-end: -8px; inset-inline-end: 16px; min-height: 36px; }
 }
 
-/* "1 new" in the head (thread-light-news.tsx): over the end of its line, as the stay's word is, so it takes no room from it. */
+/* "1 new" in the head (thread-light-news.tsx): over the end of its line, as the stay's word is, so it takes no room from it; a long name fades out under it. */
 .thread-light-head, .thread-time-item.thread-light .light-from { position: relative; }
 .light-news { display: none; }
-.light-news[data-shown] { position: absolute; z-index: 1; inset-block-start: -4px; inset-inline-end: 76px; display: flex; align-items: center; min-height: 32px; padding-inline-start: 12px; background: var(--card-bg); }
+.light-news[data-shown] { position: absolute; z-index: 1; inset-block-start: -4px; inset-inline-end: 76px; display: flex; align-items: center; min-height: 32px; padding-inline-start: 24px; --under: var(--card-bg); background: linear-gradient(to right, transparent, var(--under) 20px); }
 .thread-light:not(.has-close, .is-popped) .light-news { inset-inline-end: 46px; }
-.thread-time-item.thread-light .light-news { inset-block-start: -7px; inset-inline-end: 28px; background: var(--item-ground, var(--card-bg)); }
+.thread-time-item.thread-light .light-news { inset-block-start: -7px; inset-inline-end: 28px; --under: var(--item-ground, var(--card-bg)); }
 .light-news-key { white-space: nowrap; }
 @container thread-cards (max-width: 640px) {
   .light-news[data-shown] { inset-block-start: -8px; min-height: 40px; }
