@@ -3102,11 +3102,12 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
     };
   }, [sid8, jumpForensics, selectionActive]);
 
-  // What he reads moved by itself: said with its cause (utils/still-watch.ts). Moves nothing.
+  // Every scroll written on this box keeps the line he reads, or is undone; what moved it by itself is said with its cause (utils/still-watch.ts).
+  const readFar = useRef<() => number | null>(() => null);
   useEffect(() => {
     const el = containerRef.current;
     if (!el) return undefined;
-    return watchStill(el, { name: 'chat', of: sessionId, follows: () => isAtBottom.current || !!pendingJump.current || !isShown(shownSignal) });
+    return watchStill(el, { name: 'chat', of: sessionId, far: () => readFar.current(), follows: () => isAtBottom.current || !!pendingJump.current || !isShown(shownSignal) });
   }, [sessionId, shownSignal]);
 
   // A row opened while following the end shows what it opened (opened-row-reveal.ts).
@@ -3383,8 +3384,8 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
         noteSuppressedScroll();
         return;
       }
+      isAtBottom.current = true; // before the write: he follows the end from here, no line of his is kept (still-watch.ts)
       el.scrollTop = el.scrollHeight;
-      isAtBottom.current = true;
       scrollLog('debounced', `SCROLL(${reason}${force ? ',forced' : ''})`, el);
     }, 250);
   }, [scrollLog, selectionActive, noteSuppressedScroll]);
@@ -3529,8 +3530,8 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
     // Selection wins over follow-bottom even on forced initial-load scrolls —
     // the user selecting means they're reading, not waiting for the bottom.
     if (selectionActive()) { noteSuppressedScroll(); return; }
-    containerRef.current.scrollTop = containerRef.current.scrollHeight;
     isAtBottom.current = true;
+    containerRef.current.scrollTop = containerRef.current.scrollHeight;
     firstScrollDone.current = true;
     scrollLog('content', `SCROLL(msgs=${messages.length}${forceScroll ? ',forced' : ''})`, containerRef.current);
   }, [loading, messages, phase2Pending, scrollLog, selectionActive, noteSuppressedScroll]);
@@ -3677,8 +3678,8 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
     const el = containerRef.current;
     if (!el) return;
     releasePlace();
-    el.scrollTop = el.scrollHeight;
     isAtBottom.current = true;
+    el.scrollTop = el.scrollHeight;
     setShowScrollArrow(false);
     toLiveEnd();
   }, [releasePlace, toLiveEnd]);
@@ -6629,6 +6630,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
     onClamped: (top) => lineAnchor.clampedTo(top),
   }, readerAnchorOn);
   useLayoutEffect(() => { readerAnchor.settle(); });
+  readFar.current = readerAnchor.far;
 
   // ── The comment card: the target question beside its passage (Conversation Mode).
   const cardLayerRef = useRef<HTMLDivElement | null>(null);

@@ -351,7 +351,7 @@ export function useThreadsHold<G extends string>(rootRef: RefObject<HTMLElement 
     if (boxRef.current === still.box) return;
     still.stop();
     still.box = boxRef.current;
-    still.stop = still.box ? watchStill(still.box, { name: 'threads', of: feedOf?.order ?? '', rows: () => rootRef.current, follows: () => insideAwayHome(rootRef.current) }) : () => {};
+    still.stop = still.box ? watchStill(still.box, { name: 'threads', of: feedOf?.order ?? '', rows: () => rootRef.current?.querySelectorAll(THREAD_CARD_ROWS) ?? [], follows: () => insideAwayHome(rootRef.current) }) : () => {};
   });
   useEffect(() => () => { still.stop(); still.box = null; still.stop = () => {}; }, [still]);
   const over = useRef<Element | null>(null);

@@ -115,9 +115,13 @@ export interface ReaderAnchor {
    *  `again`: what the target is drawn as now, once `el` left the page (a row drawn again as
    *  another element); left out, the row that wears `el`'s `data-message-id`. */
   at(el: Element | null, again?: () => Element | null): void;
+  /** How far the place stands now from where it stood, in px down; null when none is held, the reader is not
+   *  reading, the box was moved or got another size since it was read, or none of it is drawn any more.
+   *  Reads only. The one rule for every writer of the box asks it around each write (utils/still-watch.ts). */
+  far(): number | null;
 }
 
-const NO_ANCHOR: ReaderAnchor = { settle() {}, moved() {}, held() {}, put: () => false, landed() {}, at() {} };
+const NO_ANCHOR: ReaderAnchor = { settle() {}, moved() {}, held() {}, put: () => false, landed() {}, at() {}, far: () => null };
 /** The hook's one answer for the component's life: it keeps the door, never a render. */
 const through = (door: RefObject<ReaderAnchor>): ReaderAnchor => ({
   settle: () => door.current.settle(),
@@ -126,6 +130,7 @@ const through = (door: RefObject<ReaderAnchor>): ReaderAnchor => ({
   put: (step) => door.current.put(step),
   landed: () => door.current.landed(),
   at: (el, again) => door.current.at(el, again),
+  far: () => door.current.far(),
 });
 const now = (): number => performance.now();
 
@@ -378,7 +383,11 @@ export function useReaderAnchor({ boxRef, chat, reading, shown, onPut, onClamped
       if (el.classList.contains(LIVE_ROW_CLASS)) {
         rows?.observe(el, { childList: true });
         for (const child of el.children) watch(child);
-      } else sizes.observe(el);
+      } else {
+        // Its border box: a row whose own padding changes moves what is under it, with no content box
+        // changed (2026-12-28: 240 px, tests/e2e/browser/chat-still-while-reading.spec.ts).
+        sizes.observe(el, { box: 'border-box' });
+      }
     };
     /** A row that left the chat is let go of, with what a wrapper was watched by: an observer keeps its targets. */
     const unwatch = (el: Element) => {
@@ -422,6 +431,11 @@ export function useReaderAnchor({ boxRef, chat, reading, shown, onPut, onClamped
         } else if (!had) return;
         adopt();
         seekTarget();
+      },
+      far: () => {
+        if (!place || !live.current.reading() || box.clientWidth !== w || box.clientHeight !== h) return null;
+        // Where the box stood when the tops were read is taken out: a write not yet told of is what is asked about.
+        return placeShift(box, place)?.by ?? null;
       },
     };
     adopt();

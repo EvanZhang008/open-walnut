@@ -1,13 +1,20 @@
 /**
  * Says when what he looks at in a scroll box moved with no input of his (2026-12-28, the user: the page he
- * reads must not move by itself, said five times over). It moves nothing: one log line for a move that was
- * PAINTED, with what a fix needs to find its cause: how far the line at the middle of the box went and for how
+ * reads must not move by itself, said five times over). One log line for a move that was PAINTED, with what a fix needs to find its cause: how far the line at the middle of the box went and for how
  * many frames, where the box stood, which rows changed height, came or went, and which code wrote the box's
  * scroll position. No words of his ever: ids, tags, classes and numbers alone.
+ *
+ * And with `far`, one rule for every code that sets the box's `scrollTop`, in the one place all of it passes (the
+ * property on this one element; `scrollTo` and `scrollIntoView`, which jumps he asked for use, do not pass here):
+ * while he reads and has touched nothing, a write stands only when the line he looks at ends no farther from where it stood. What puts that line back passes (older rows drawn above, a card
+ * that grew); a write that takes him somewhere else is undone at once, before a frame is painted. It needs
+ * no list of the writers, so a new one is held to it too. What it cannot judge passes: his line drawn no more,
+ * the box of another size.
  *
  * Costs next to nothing while nothing changes: it reads the page only for a few frames after a row changed size,
  * the box scrolled or its scroll position was written, and once after it went quiet (the line it measures from).
  */
+import { READER_SCROLL_EVENT } from '@/components/sessions/phone-session-layer';
 import { log } from './log';
 import { whenPressServed } from './press-served';
 
@@ -15,28 +22,53 @@ import { whenPressServed } from './press-served';
 const FRAMES = 20;
 /** A move this soon after input of his is taken as his. */
 const HIS_MS = 700;
+/** A write this soon after a press or a key is not judged: what a press opens, or a word typed in the find bar, may bring its own scroll late. */
+const ACT_MS = 3500;
 /** The box is quiet, and the line is read again, once nothing changed for this long. */
 const QUIET_MS = 180;
 /** A move under this (px) is rounding. */
 const MOVED_PX = 2;
+/** A press that moved a line by less than this (px) is not said. */
+const PRESS_PX = 40;
 /** At most one line a box in this long; the moves between are counted. */
 const EVERY_MS = 1000;
+/** The parts of the row he reads that are looked at. */
+const PARTS = 120;
+/** What a press of his moved is read this long after it. */
+const PRESS_MS = 1500;
 const SCROLL_KEYS = new Set(['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', 'Enter', ' ', 'Escape', 'Tab']);
 
+/** A finger's scroll coasts on with no event of its own: scrolling that goes on this soon after a touch, or after its own last step, is his. */
+const COAST_MS = 1500;
+
 let inputAt = -Infinity;
+let actAt = -Infinity;
+let touchAt = -Infinity;
+/** A pointer is held down: a scrollbar drag tells of nothing but the scrolling, and often not of its end. */
+let down = false;
 let listening = false;
+/** A letter typed in a field of several lines (the composer) scrolls nothing and asks for nothing: he reads on as he types. */
+const types = (e: KeyboardEvent): boolean => !SCROLL_KEYS.has(e.key) && !e.metaKey && !e.ctrlKey;
+const inProse = (t: EventTarget | null): boolean => t instanceof Element && !!t.closest('textarea, [contenteditable]:not([contenteditable="false"])');
 /** His input, page wide. A letter typed scrolls nothing, so a page that moves as he types moved by itself. */
 function listen(): void {
   if (listening) return;
   listening = true;
   const his = (e: Event) => {
-    if (e.type === 'keydown' && !SCROLL_KEYS.has((e as KeyboardEvent).key) && !(e as KeyboardEvent).metaKey && !(e as KeyboardEvent).ctrlKey) return;
-    inputAt = performance.now();
+    const now = performance.now();
+    const letter = e.type === 'keydown' && types(e as KeyboardEvent);
+    if (!letter || !inProse(e.target)) actAt = now;
+    if (e.type.startsWith('touch')) touchAt = now;
+    if (e.type === 'pointerdown') down = true;
+    if (e.type === 'pointerup') down = false;
+    if (!letter) inputAt = now;
   };
+  const up = (e: Event) => { if (e.type === 'pointercancel' || !(e as PointerEvent).buttons) down = false; };
+  for (const t of ['pointermove', 'pointercancel']) window.addEventListener(t, up, { capture: true, passive: true });
   for (const t of ['wheel', 'touchstart', 'touchmove', 'pointerdown', 'pointerup', 'click', 'keydown']) window.addEventListener(t, his, { capture: true, passive: true });
 }
 
-interface Line { el: Element; top: number; tag: string; words: string; row: Element | null; id: string; box: number; scrollTop: number; scrollHeight: number }
+interface Line { el: Element; top: number; tag: string; words: string; row: Element | null; id: string; box: number; w: number; h: number; scrollTop: number; scrollHeight: number }
 export interface Moved { max: number; end: number | null; frames: number; gone: number; redrawn: boolean }
 
 const ROW = '[data-message-id], [data-thread-id], [data-turn-fold-index]';
@@ -57,6 +89,9 @@ export function movedIn(from: number, tops: readonly (number | null)[], redrawn:
   return { max: Math.round(max), end: last === null || last === undefined ? null : Math.round(last - from), frames, gone, redrawn };
 }
 
+/** Whether a write moves him: what he reads stood `before` px off its place, and stands `after` px off it, farther. Pure. */
+export const takesHim = (before: number, after: number): boolean => Math.abs(after) > Math.abs(before) + MOVED_PX;
+
 /** The frames of a stack that say which code wrote: asset file, line and column, never the host. Pure. */
 export function writersOf(stack: string | undefined): string {
   return (stack ?? '').split('\n').slice(2, 8).map((l) => l.trim().replace(/^at /, '').replace(/https?:\/\/[^/]+\/(?:[^\s?()]*\/)?([^/\s?()]+)(\?[^:\s)]*)?/g, '$1')).join(' < ');
@@ -66,30 +101,47 @@ export interface StillWatchArgs {
   /** Whose box: `chat` or `threads`, and the session or list it draws. */
   name: string;
   of: string;
-  /** The element whose children are the rows (default: the box itself). */
-  rows?: () => Element | null;
+  /** The rows, as they are drawn now (default: the box's children). */
+  rows?: () => Iterable<Element>;
   /** He follows the end, or something he asked for lands the box: what moves then is no fault. */
   follows?: () => boolean;
+  /** How far what he reads stands from its place (px), null when he does not read or it cannot be said: the box's own hold answers
+   *  (reader-anchor.ts `far`), so the rule and the hold keep one and the same line. Left out: nothing is undone. */
+  far?: () => number | null;
 }
 
 /** Watches `box` until the returned stop. */
-export function watchStill(box: HTMLElement, { name, of, rows, follows }: StillWatchArgs): () => void {
+export function watchStill(box: HTMLElement, { name, of, rows, follows, far }: StillWatchArgs): () => void {
   if (typeof ResizeObserver === 'undefined' || typeof requestAnimationFrame !== 'function') return () => {};
   listen();
   let line: Line | null = null, tops: (number | null)[] = [], writes: string[] = [], changed: string[] = [];
-  let raf = 0, left = 0, quiet: ReturnType<typeof setTimeout> | undefined, saidAt = -Infinity, unsaid = 0, stopped = false, redrawn = false, idle = 0;
+  let raf = 0, left = 0, quiet: ReturnType<typeof setTimeout> | undefined, saidAt = -Infinity, undidAt = -Infinity, unsaid = 0, wrote = NaN, seenTop = NaN, size = '', stopped = false, redrawn = false, idle = 0;
   const heights = new Map<Element, number>();
   const his = () => performance.now() - inputAt < HIS_MS;
+  /** The named parts of the row he reads with their heights, as last read: what came, went or grew inside it. */
+  let parts = new Map<Element, { name: string; height: number }>();
+  const partsOf = (row: Element | null) => new Map([...(row?.querySelectorAll('[data-testid]') ?? [])].slice(0, PARTS).map((el) => [el, { name: el.getAttribute('data-testid')!, height: Math.round((el as HTMLElement).offsetHeight ?? 0) }]));
+  const inside = (): string[] => {
+    const now = partsOf(line!.row), out: string[] = [];
+    for (const [el, p] of parts) { const n = now.get(el); if (!n) out.push(`-${p.name} ${p.height}`); else if (n.height !== p.height) out.push(`${p.name} ${p.height}>${n.height}`); }
+    for (const [el, n] of now) if (!parts.has(el)) out.push(`+${n.name} ${n.height}`);
+    return out.slice(0, 12);
+  };
 
+  const sizeOf = () => `${box.clientWidth}x${box.clientHeight}`;
   const read = () => {
     quiet = undefined;
     line = null;
+    size = sizeOf();
+    seenTop = box.scrollTop;
     if (stopped || !box.isConnected || box.clientHeight === 0 || follows?.()) return;
     const r = box.getBoundingClientRect();
     const el = document.elementFromPoint(r.left + r.width * 0.4, r.top + r.height * 0.45);
     if (!el || el === box || !box.contains(el) || getComputedStyle(el).position === 'sticky') return;
     const row = el.closest(ROW);
-    line = { el, top: el.getBoundingClientRect().top, tag: el.tagName, words: (el.textContent ?? '').slice(0, 200), row, id: idOf(row), box: r.top, scrollTop: box.scrollTop, scrollHeight: box.scrollHeight };
+    line = { el, top: el.getBoundingClientRect().top, tag: el.tagName, words: (el.textContent ?? '').slice(0, 200), row, id: idOf(row), box: r.top, w: box.clientWidth, h: box.clientHeight, scrollTop: box.scrollTop, scrollHeight: box.scrollHeight };
+    parts = partsOf(row);
+    sync();
   };
   const readSoon = () => { clearTimeout(quiet); quiet = setTimeout(() => whenPressServed('still watch', box, read), QUIET_MS); };
 
@@ -99,17 +151,18 @@ export function watchStill(box: HTMLElement, { name, of, rows, follows }: StillW
     if (l.el.isConnected && box.contains(l.el)) return l.el.getBoundingClientRect().top;
     if (!l.words) return null;
     let best: Element | null = null, off = Infinity;
-    for (const el of box.getElementsByTagName(l.tag)) {
+    for (const el of (l.row?.isConnected ? l.row : box).getElementsByTagName(l.tag)) {
       if ((el.textContent ?? '').slice(0, 200) !== l.words) continue;
       const by = Math.abs(el.getBoundingClientRect().top - l.top);
       if (by < off) { best = el; off = by; }
     }
-    if (!best) return null;
+    if (!best) { l.words = ''; return null; } // looked for once
     redrawn = true;
     l.el = best;
     return best.getBoundingClientRect().top;
   };
   const end = () => {
+    if (line) sync();
     const l = line, m = l && movedIn(l.top, tops, redrawn);
     if (l && m && !his() && !follows?.()) {
       if (performance.now() - saidAt < EVERY_MS) unsaid++;
@@ -118,7 +171,7 @@ export function watchStill(box: HTMLElement, { name, of, rows, follows }: StillW
         log.warn('still', `${name} moved by itself`, {
           of, by: m.max, end: m.end, frames: m.frames, gone: m.gone, redrawn: m.redrawn, idleMs: Math.round(idle), at: l.id, line: nameOf(l.el),
           top: Math.round(l.top - l.box), boxBy: Math.round(box.getBoundingClientRect().top - l.box), scroll: [Math.round(l.scrollTop), Math.round(box.scrollTop)], height: [l.scrollHeight, box.scrollHeight],
-          rows: changed.slice(0, 8), writes: writes.slice(0, 6), unsaid,
+          rows: changed.slice(0, 8), inside: inside(), writes: writes.slice(0, 6), unsaid,
         });
         unsaid = 0;
       }
@@ -148,17 +201,52 @@ export function watchStill(box: HTMLElement, { name, of, rows, follows }: StillW
     if (raf && line && tops.length) tops[tops.length - 1] = topNow();
     stir();
   });
-  const mo = new MutationObserver((records) => {
-    for (const r of records) {
-      for (const n of r.removedNodes) if (n instanceof Element && !n.isConnected) { ro.unobserve(n); if (changed.length < 8) changed.push(`-${nameOf(n)}#${idOf(n)} ${heights.get(n) ?? '?'}`); heights.delete(n); }
-      for (const n of r.addedNodes) if (n instanceof Element && n.isConnected) { if (!heights.has(n) && changed.length < 8) changed.push(`+${nameOf(n)}#${idOf(n)}`); ro.observe(n); }
-    }
+  let seen = new Set<Element>();
+  /** The rows drawn now are the ones watched: read as the box goes quiet and as something in it came or went. */
+  const sync = () => {
+    const now = new Set<Element>(rows?.() ?? box.children);
+    for (const n of seen) if (!now.has(n)) { ro.unobserve(n); if (changed.length < 8) changed.push(`-${nameOf(n)}#${idOf(n)} ${heights.get(n) ?? '?'}`); heights.delete(n); }
+    for (const n of now) if (!seen.has(n)) { if (seen.size && changed.length < 8) changed.push(`+${nameOf(n)}#${idOf(n)}`); ro.observe(n); }
+    seen = now;
+  };
+  // The rows' own box: the chat's rows come and go there. A list whose rows stand deeper tells of them by that box's size.
+  const mo = new MutationObserver(() => { sync(); stir(); });
+  mo.observe(box, { childList: true });
+  ro.observe(box);
+  for (const el of box.children) ro.observe(el);
+  sync();
+  const onScroll = () => {
+    // No writer's: a scrollbar he drags, a finger's scroll that coasts on.
+    const now = performance.now();
+    if (box.scrollTop !== wrote && (down || now - touchAt < COAST_MS)) { inputAt = actAt = now; if (!down) touchAt = now; }
+    seenTop = box.scrollTop;
     stir();
-  });
-  const list = rows?.() ?? box;
-  for (const el of list.children) ro.observe(el);
-  mo.observe(list, { childList: true });
-  box.addEventListener('scroll', stir, { passive: true });
+  };
+  // A part of the page takes him somewhere on purpose, however late (a find, a jump whose rows came slowly): his doing.
+  const onTaken = () => { actAt = performance.now(); };
+  box.addEventListener('scroll', onScroll, { passive: true });
+  box.addEventListener(READER_SCROLL_EVENT, onTaken);
+
+  // What his press moved besides what he pressed: said too (2026-12-28, the user: "I was clicking one thread, all of a sudden it
+  // jumped to this"). A fold he opens moves what is under it, so this only says; a scroll or a key of his ends it.
+  let pressed: ReturnType<typeof setTimeout> | undefined, pressWrites: string[] = [];
+  const onPress = (e: PointerEvent) => {
+    clearTimeout(pressed);
+    pressed = undefined;
+    pressWrites = [];
+    if (!(e.target instanceof Element)) return;
+    const r = box.getBoundingClientRect(), at = performance.now(), from = box.scrollTop, tall = box.scrollHeight;
+    const key = e.target.closest('[data-testid]')?.getAttribute('data-testid') ?? nameOf(e.target);
+    const lines = [e.clientY, r.top + r.height * 0.2, r.top + r.height * 0.5, r.top + r.height * 0.8].map((y) => document.elementFromPoint(r.left + r.width * 0.4, y)).filter((el): el is Element => !!el && el !== box && box.contains(el))
+      .map((el) => ({ el, row: el.closest(ROW), top: el.getBoundingClientRect().top }));
+    pressed = setTimeout(() => whenPressServed('still watch', onPress, () => {
+      pressed = undefined;
+      if (stopped || inputAt > at + PRESS_MS / 3 || follows?.()) return;
+      const by = lines.map(({ el, row, top }) => ({ row: idOf(row), y: Math.round(top - r.top), by: el.isConnected ? Math.round(el.getBoundingClientRect().top - top) : null }));
+      if (by.some((l) => l.by === null || Math.abs(l.by) > PRESS_PX)) log.info('still', `${name}: what his press moved`, { of, key, by, scroll: [Math.round(from), Math.round(box.scrollTop)], height: [tall, box.scrollHeight], writes: pressWrites });
+    }), PRESS_MS);
+  };
+  box.addEventListener('pointerdown', onPress, { capture: true, passive: true });
 
   // Which code writes the box's scroll position: the property on this one element, the browser's own behind it.
   const native = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollTop');
@@ -167,11 +255,30 @@ export function watchStill(box: HTMLElement, { name, of, rows, follows }: StillW
     Object.defineProperty(box, 'scrollTop', {
       configurable: true, enumerable: true, get() { return get.call(box) as number; },
       set(v: number) {
-        if (!line || his()) { set.call(box, v); return; }
-        const was = get.call(box) as number;
-        set.call(box, v);
-        const now = get.call(box) as number;
-        if (Math.abs(now - was) > MOVED_PX && writes.length < 6) writes.push(`${Math.round(was)}>${Math.round(now)} of ${box.scrollHeight} by ${writersOf(new Error().stack)}`);
+        const was = get.call(box) as number, known = was === seenTop;
+        const put = (top: number): number => { set.call(box, top); wrote = get.call(box) as number; if (known) seenTop = wrote; return wrote; };
+        if (his()) {
+          const now = put(v);
+          if (pressed && pressWrites.length < 6 && Math.abs(now - was) > MOVED_PX) pressWrites.push(`${Math.round(was)}>${Math.round(now)} by ${writersOf(new Error().stack)}`);
+          return;
+        }
+        // Judged only from where the last thing seen left the box (his scroll may not have been told yet), and at the size it had
+        // when it was last quiet: another size lays his line out elsewhere, and which line stays then is useLineAnchor's.
+        const judged = !!far && known && performance.now() - actAt > ACT_MS && size === sizeOf();
+        const before = judged ? far!() : null;
+        const now = put(v);
+        if (Math.abs(now - was) <= MOVED_PX) return;
+        const after = before === null ? null : far!();
+        const undone = before !== null && after !== null && takesHim(before, after);
+        // Back to where the box was, never to a place worked out: at worst a write is lost, he is thrown nowhere.
+        if (undone) put(was);
+        const who = writersOf(new Error().stack);
+        if (pressed && pressWrites.length < 6) pressWrites.push(`${Math.round(was)}>${Math.round(now)} by ${who}`);
+        if (line && writes.length < 6) writes.push(`${Math.round(was)}>${Math.round(now)}${undone ? ' undone' : ''} of ${box.scrollHeight} by ${who}`);
+        if (undone && performance.now() - undidAt > EVERY_MS) {
+          undidAt = performance.now();
+          log.warn('still', `${name}: a scroll that would have moved him was undone`, { of, was: Math.round(before), by: Math.round(after), at: line?.id, scroll: [Math.round(was), Math.round(now)], height: box.scrollHeight, who });
+        }
       },
     });
   }
@@ -179,10 +286,13 @@ export function watchStill(box: HTMLElement, { name, of, rows, follows }: StillW
   return () => {
     stopped = true;
     clearTimeout(quiet);
+    clearTimeout(pressed);
     cancelAnimationFrame(raf);
+    box.removeEventListener('pointerdown', onPress, { capture: true });
     ro.disconnect();
     mo.disconnect();
-    box.removeEventListener('scroll', stir);
+    box.removeEventListener('scroll', onScroll);
+    box.removeEventListener(READER_SCROLL_EVENT, onTaken);
     delete (box as { scrollTop?: number }).scrollTop;
   };
 }
