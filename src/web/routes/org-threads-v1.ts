@@ -315,6 +315,8 @@ async function threadNowOf(req: Request, taskId: string): Promise<string> {
 
 /** What user_words speak for when they go with one of these: a close, or what he read. Alone, or with the node's own words, they are his answer. */
 const WORDS_FOR_OTHER = ['close', 'known', 'ack_answer', 'ack_answers', 'ack_replies', 'covers'] as const
+/** What puts words on the card that he has not seen yet: none of it goes in the call that snoozes the card by his own words. */
+const WORDS_NEW_TO_HIM = ['reply', 'ask', 'options'] as const
 
 /** `merge_into` as it names a thread on this node now (one on another task of the tree stays as given). */
 async function mergeIntoNow(taskId: string, id: string | undefined): Promise<string | undefined> {
@@ -1140,7 +1142,7 @@ orgThreadsV1Router.patch('/tasks/:id/threads/:thread', leaderOnly, route(async (
     const { user_words: when, decision: which } = patch
     if (which !== undefined && which !== 'same' && which !== 'new') throw new ThreadError('bad_input', 400, 'user_words with snooze say until when he waits, and answer no decision: leave decision out, or send his answer in a call of its own.')
     // What this call would put on the card he has never seen: it stays with him, in a call of its own.
-    if (patch.reply !== undefined || patch.ask !== undefined || patch.options !== undefined || patch.state === 'needs') throw new ThreadError('bad_input', 400, 'Nothing written: user_words with snooze put aside only what he had seen when he wrote them, so no reply, question or options go in the same call. Send the snooze with user_words alone; new words for him stay in his sight.')
+    if (WORDS_NEW_TO_HIM.some((k) => patch[k] !== undefined) || patch.state === 'needs') throw new ThreadError('bad_input', 400, 'Nothing written: user_words with snooze put aside only what he had seen when he wrote them, so no reply, question or options go in the same call. Send the snooze with user_words alone; new words for him stay in his sight.')
     delete patch.user_words
     snoozeSaidAt = await snoozeSaid(when, [there?.node ?? task.id, task.id])
   }

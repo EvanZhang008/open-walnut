@@ -369,12 +369,12 @@ for (const w of WIDTHS) for (const way of WAYS) {
     // Nor does the Request the older one stands in (2026-12-27: it said "Needs you" over his pick).
     await expect(c.getByTestId('org-conversation-status').filter({ hasText: 'Needs you', visible: true })).toHaveCount(0)
     await shot('2-both')
-    const now = await older()
-    expect(now.words, 'its question stands').toBe(was.words)
+    const after = await older()
+    expect(after.words, 'its question stands').toBe(was.words)
     await expect(option(c, 'In the shed')).toHaveAttribute('data-chosen', 'true')
     await expect(option(c, 'Clay')).toHaveAttribute('data-chosen', 'true')
-    expect(now.options, 'its choices stand').toHaveLength(2)
-    for (const [i, y] of now.options.entries()) expect(Math.abs(y - before.options[i]!), `no choice moved: ${before.options} to ${now.options}`).toBeLessThanOrEqual(1)
-    expect(Math.abs(now.height - before.height), `the card keeps its height: ${before.height} to ${now.height}`).toBeLessThanOrEqual(1)
+    expect(after.options, 'its choices stand').toHaveLength(2)
+    for (const [i, y] of after.options.entries()) expect(Math.abs(y - before.options[i]!), `no choice moved: ${before.options} to ${after.options}`).toBeLessThanOrEqual(1)
+    expect(Math.abs(after.height - before.height), `the card keeps its height: ${before.height} to ${after.height}`).toBeLessThanOrEqual(1)
   })
 }
