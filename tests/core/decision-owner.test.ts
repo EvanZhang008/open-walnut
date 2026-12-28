@@ -71,7 +71,7 @@ describe('a pointer to a task that shows what it left for him at its close', () 
   const asking = (id: string) => () => ({ decisions: [{ thread: 'th-0a0b0c0d', ask: 'Which pot holds the basil?', id, open: true }], threads: [] });
   it('finds its question on a card of that task, and nowhere when the card asks another one', () => {
     const a = task('a');
-    const now = (id: string) => resolveDecisionOwner(a, 'b', [root, a, b], ref, asking(id), undefined, undefined, undefined, true);
+    const now = (id: string) => resolveDecisionOwner(a, 'b', [root, a, b], ref, asking(id));
     expect(now('ask-bbbb')).toMatchObject({ id: 'b', card: 'th-0a0b0c0d' });
     expect(now('ask-cccc')).toBeUndefined();
   });

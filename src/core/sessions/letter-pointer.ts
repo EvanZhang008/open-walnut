@@ -228,8 +228,7 @@ export interface NamedLetter { letter: LetterRecord; signIn: boolean; words: str
 const NAMED_MAX = 3;
 
 /**
- * The letters a list of the places that ask him names for `task` (its status question, and the write
- * check: same-ask-tree.ts signInAsksOf), so its answer can: the open sign-in letters for the machine of
+ * The letters a list of the places that ask him names for `task` (its status question), so its answer can: the open sign-in letters for the machine of
  * its session, and the one it points at already, whose wait no round ends. None open: nothing more is read.
  */
 export async function lettersToName(task: Task, all: readonly Task[]): Promise<NamedLetter[]> {

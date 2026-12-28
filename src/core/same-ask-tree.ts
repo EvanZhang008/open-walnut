@@ -100,52 +100,6 @@ export function treeAsksOf(
   return out.sort((a, b) => rank[a.relation] - rank[b.relation]);
 }
 
-/**
- * The open sign-in letters that ask for the sign-in of `self`'s machine now, whoever sent them, as places
- * he answers already (askedElsewhere): he signs in once, whatever asks it. A letter stands under the task that
- * sent it; one of no other task (Walnut's own, a script's) under the main agent, whose card shows it.
- */
-export async function signInAsksOf(self: Task, everything: readonly Task[]): Promise<TreeAsk[]> {
-  const { lettersToName } = await import('./sessions/letter-pointer.js');
-  const named = (await lettersToName(self, everything)).filter((n) => n.signIn);
-  if (!named.length) return [];
-  const byId = tasksByIdOf(everything);
-  const main = everything.find((t) => t.org_role === 'main' && open(t));
-  const relationOf = new Map(treeAround(self.id, everything).map((r) => [r.task.id, r.relation] as const));
-  return named.flatMap(({ letter, words, card }): TreeAsk[] => {
-    const from = letter.sender.taskId;
-    const holder = (from && from !== self.id ? byId.get(from) : undefined) ?? main;
-    // Its own list is not read against it, as with its own cards (treeThreadAsksOf).
-    if (holder?.id === self.id) return [];
-    return [{
-      taskId: holder?.id ?? letter.id, title: holder?.title ?? 'Walnut', ask: words, where: 'letter', letterId: letter.id, signIn: true,
-      relation: (holder && relationOf.get(holder.id)) ?? 'elsewhere', at: card?.updatedAt ?? new Date(letter.createdAt).toISOString(), since: new Date(letter.createdAt).toISOString(),
-      // The machine by the name he sees.
-      ...(card && card.title !== words ? { detail: card.title } : {}),
-    }];
-  });
-}
-
-/**
- * Where the user already answers what an ask of `taskId` may ask again: the open letters of its tree and its machine's
- * sign-in, and, for an ask on its status line, the cards waiting on him on the Threads of the tasks above it. Never
- * the status line of another task: two tasks each told that the other one asks would both take their ask back, and he
- * would be asked by none. Only what the task may be told the words of (toldIn).
- */
-export async function askedElsewhere(taskId: string, onStatus: boolean): Promise<TreeAsk[]> {
-  const { taskStoreSnapshot } = await import('./task-manager.js');
-  const everything = await taskStoreSnapshot();
-  const self = everything.find((t) => t.id === taskId);
-  if (!self) return [];
-  const open = await readOpenLetters();
-  // Its own letter is its own ask: Walnut files a sign-in letter of it under the main agent.
-  const own = new Set(open.flatMap((l) => (l.taskId === taskId ? [l.id] : [])));
-  const signIns = (await signInAsksOf(self, everything)).filter((a) => !own.has(a.letterId!));
-  const letters = treeAsksOf(taskId, everything, open).filter((a) => a.where === 'letter' && !own.has(a.letterId!) && !signIns.some((s) => s.letterId === a.letterId));
-  const cards = onStatus ? (await (await import('./tree-cards.js')).treeThreadAsksOf(taskId, everything)).filter((a) => a.relation === 'ancestor') : [];
-  return [...signIns, ...letters, ...cards].filter(await toldIn(self, everything));
-}
-
 /** The open letters that ask him for a decision. */
 export async function readOpenLetters(): Promise<OpenLetter[]> {
   const { openLettersShared } = await import('./human-inbox/store.js');
@@ -284,21 +238,20 @@ async function readTree(taskId: string, withTree: boolean, matterText?: string):
 
 /**
  * Whether `reader` may be told the words of a place around it (an ask, a card, another team's report), by the
- * one rule (sessions/card-end.ts mayBeToldIn). A sign-in letter was judged where it was named (letter-pointer.ts
- * mayPointAt), in words the reader may have. A listed task that was deleted since counts for nothing between two
+ * one rule (sessions/card-end.ts mayBeToldIn). A listed task that was deleted since counts for nothing between two
  * tasks of one project: the rule of a note refuses it, and the team would no longer read its own card.
  * A task BELOW `reader` (relation `descendant`) is told to it whatever the mark, as a lead is told of the note of
  * a task under it: the rule alone refused a lead in the Inbox, which is no project, the ask of its own subtask.
  * Read from the reader's own tree, never from the ask's `relation`, which may be to another task (a Board choice's).
  * An area stays a wall for what such a card lists.
  */
-export async function toldIn(reader: Task, everything: readonly Task[]): Promise<(a: Pick<TreeAsk, 'taskId' | 'lists' | 'signIn'>) => boolean> {
+export async function toldIn(reader: Task, everything: readonly Task[]): Promise<(a: Pick<TreeAsk, 'taskId' | 'lists'>) => boolean> {
   const [{ mayBeToldIn }, { isInboxProject, sameProject }, { getStoreProjects }] = await Promise.all([import('./sessions/card-end.js'), import('./inbox-project.js'), import('./task-manager.js')]);
   const now = { byId: tasksByIdOf(everything), projects: await getStoreProjects() };
   const below = new Set(treeAround(reader.id, everything).flatMap((r) => (r.relation === 'descendant' ? [r.task.id] : [])));
   const walled = (id: string): boolean => { const t = now.byId.get(id); return !!t && !sameTaskArea(reader, t); };
   return (a) => {
-    if (a.signIn || a.taskId === reader.id || (below.has(a.taskId) && !a.lists?.some(walled))) return true;
+    if (a.taskId === reader.id || (below.has(a.taskId) && !a.lists?.some(walled))) return true;
     const team = !isInboxProject(reader.project) && sameProject(reader.project, now.byId.get(a.taskId)?.project);
     return mayBeToldIn(reader, a.taskId, team ? a.lists?.filter((id) => now.byId.has(id)) : a.lists, now);
   };
@@ -311,7 +264,7 @@ export async function toldIn(reader: Task, everything: readonly Task[]): Promise
  */
 export const toldTo = (readerId: string | undefined, everything: readonly Task[]) => {
   const reader = everything.find((t) => t.id === readerId);
-  return async (a: Pick<TreeAsk, 'taskId' | 'lists' | 'signIn'>): Promise<boolean> => a.taskId === readerId || !!reader && await toldIn(reader, everything).then((may) => may(a), () => false);
+  return async (a: Pick<TreeAsk, 'taskId' | 'lists'>): Promise<boolean> => a.taskId === readerId || !!reader && await toldIn(reader, everything).then((may) => may(a), () => false);
 };
 
 /**

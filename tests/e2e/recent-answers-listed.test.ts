@@ -187,12 +187,16 @@ describe('what he answered elsewhere, in the question at a turn\'s end', () => {
   it('its report asks him: listed; once he wrote in the task since, that question is over and none is', async () => {
     const report = { state: 'needs', ask: 'Tie the peas to canes, or to string?', at: ago(20) }
     const over = await worker('Pea rows', 'Orchard', { status_report: report }, false)
-    await updateSessionRecord(over.sid, { humanInputAt: ago(5) } as never)
+    await updateSessionRecord(over.sid, { humanInputAt: ago(5), chatInputAt: ago(5) } as never)
     expect(await over.turnEnd()).not.toContain(HEAD)
     expect((await getTask(over.id)).answers_listed_at).toBeUndefined()
     const asks = await worker('Pea canes', 'Orchard', { status_report: report }, false)
-    await updateSessionRecord(asks.sid, { humanInputAt: ago(25) } as never)
+    await updateSessionRecord(asks.sid, { humanInputAt: ago(25), chatInputAt: ago(25) } as never)
     expect(await asks.turnEnd()).toContain('th-feed0202')
+    // What he sent it outside its chat, on another question, is no word on this one (sessions/person-inputs.ts).
+    const elsewhere = await worker('Pea stakes', 'Orchard', { status_report: report }, false)
+    await updateSessionRecord(elsewhere.sid, { humanInputAt: ago(5) } as never)
+    expect(await elsewhere.turnEnd()).toContain('th-feed0202')
     // A question it left to another place is that place's.
     const left = await worker('Pea netting', 'Orchard', { status_report: { ...report, decision_owner: 'user' } }, false)
     expect(await left.turnEnd()).not.toContain(HEAD)

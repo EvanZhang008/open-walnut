@@ -779,8 +779,6 @@ export interface TreeAsk {
    *  or a card waiting on him on the Threads of a task around it (tree-cards.ts). */
   where: 'status' | 'letter' | 'thread';
   letterId?: string;
-  /** where 'letter': an open sign-in letter, which any task may point its status at (sessions/letter-pointer.ts). */
-  signIn?: true;
   /** where 'thread': the card's id and title. */
   threadId?: string;
   threadTitle?: string;

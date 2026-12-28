@@ -21,9 +21,8 @@ import { openCardsOf } from '../../src/core/org/card-pointer.js'
 import { ensureMainTask } from '../../src/core/org/org-store.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
 import { readThreads, writeThreadsFor } from '../../src/core/org/threads-store.js'
-import { sameAskQuestionFor, signInAsksOf } from '../../src/core/same-ask-tree.js'
+import { sameAskQuestionFor } from '../../src/core/same-ask-tree.js'
 import { addTask, getTask, taskStoreSnapshot } from '../../src/core/task-manager.js'
-import { treeThreadAsksOf } from '../../src/core/tree-cards.js'
 import type { Task } from '../../src/core/types.js'
 import type { StatusReport } from '../../src/core/user-status.js'
 import { loadSources } from '../helpers/source-files.js'
@@ -42,9 +41,7 @@ type Ids = Array<string | undefined>
 
 /** Every list of the places that ask him, as the ids of the cards and letters it holds. */
 const LISTS: Record<string, (s: Store) => Promise<Ids> | Ids> = {
-  // Its two halves are one list: a card it leaves out is one whose letters the other half names.
-  'the cards above a task and the sign-in letters (tree-cards.ts treeThreadAsksOf, same-ask-tree.ts signInAsksOf)': async (s) =>
-    [...await treeThreadAsksOf(s.worker.id, s.all), ...await signInAsksOf(s.worker, s.all)].map((a) => a.threadId ?? a.letterId),
+  // The cards above the task (tree-cards.ts treeThreadAsksOf) and the sign-in letters are one list there: a card it leaves out is one whose letters it names.
   'the status question (same-ask-tree.ts sameAskQuestionFor)': async (s) => idsIn(await sameAskQuestionFor(s.worker.id)),
   'the cards a pointer may name (org/card-pointer.ts openCardsOf)': (s) => openCardsOf(s.main, s.threads).map((c) => c.id),
   'the cards a refused same_as names (decision-owner.ts unboundReason)': async (s) => idsIn(await unboundReason(s.worker, s.main.id, s.all)),

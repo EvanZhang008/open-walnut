@@ -224,7 +224,6 @@ describe('the one answer for every place around a task (toldIn)', () => {
     expect(may({ taskId: open, lists: [apart] })).toBe(false)
     expect(may({ taskId: open, lists: ['gone-1'] })).toBe(false)
     expect(may({ taskId: apart })).toBe(false)
-    expect(may({ taskId: apart, signIn: true })).toBe(true)
     // A task below it is told whatever the mark, also of what its card lists; never past an area's wall.
     const below = await task('Shed key', { project: 'Sheds', parent_task_id: reader, ...PRIVATE })
     const later = await taskStoreSnapshot()

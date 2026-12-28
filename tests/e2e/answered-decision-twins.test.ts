@@ -982,7 +982,7 @@ describe('a report that says it asks what a card of the task above asks', () => 
       expect(await notesOn(hoe, above)).toHaveLength(1)
     }
     await quiet()
-    await runStandingAsks()
+    await runStandingEnded()
     await runCardAnswers()
     await passed()
     await quiet()
@@ -1030,7 +1030,7 @@ describe('a report that says it asks what a card of the task above asks', () => 
     }
     await leftForHim()
     if (!answeredFirst) await answers()
-    await runStandingAsks()
+    await runStandingEnded()
     await runCardAnswers()
     await passed()
     await leftForHim()
@@ -1119,7 +1119,7 @@ describe('a report that says it asks what a card of the task above asks', () => 
     await vi.waitFor(async () => expect(await statusOf(tray)).toMatchObject({ state: 'needs', heldAsk: true }), SOON)
     const asksHere = async (): Promise<void> => {
       await syncUserStatuses(new Set([tray.id, sill.id]))
-      await runStandingAsks()
+      await runStandingEnded()
       await passed()
       expect(await statusOf(sill)).toMatchObject({ state: 'needs', ask: D.ask })
       expect((await getTask(sill.id)).status_report?.decision_owner?.told_at).toBeUndefined()
@@ -1144,7 +1144,7 @@ describe('a report that says it asks what a card of the task above asks', () => 
     const allPasses = async (...ws: Node[]): Promise<void> => {
       await syncUserStatuses(new Set(ws.map((w) => w.id)))
       await runCardAnswers()
-      await runStandingAsks()
+      await runStandingEnded()
       await passed()
       await syncUserStatuses(new Set(ws.map((w) => w.id)))
     }
