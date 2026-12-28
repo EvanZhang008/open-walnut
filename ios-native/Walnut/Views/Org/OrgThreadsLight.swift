@@ -10,8 +10,8 @@ extension OrgThreadsView {
     func lightCard(_ t: OrgThread, shared: Set<String>, now: Date) -> OrgLightCard {
         let s = ackStays.stays[t.id]
         let stay = OrgLightCard.Stay(whole: s?.whole == true, snoozed: s?.snoozed?.word,
-                                     undoCard: ackStays.undoOf(t.id) != nil || (s?.snoozed != nil && s?.pending == false),
-                                     boxes: ackStays.greyedBoxes(t.id), followed: ackStays.followedBoxes(t.id), undo: ackStays.undoBoxes(t.id),
+                                     undoCard: ackStays.undoOf(t.id) != nil || (s?.snoozed != nil && s?.pending == false) || ackStays.cardOut(t.id),
+                                     boxes: ackStays.greyedBoxes(t.id), followed: ackStays.followedBoxes(t.id), undo: ackStays.undoBoxes(t.id).union(ackStays.boxesOut(t.id)),
                                      chose: ackStays.choseWord(t.id, box: true) ?? ackStays.choseWord(t.id))
         let sent = store.sent(on: t), t = OrgThreadSent.drawn(t, sent)
         let asks = t.closed == nil ? (drawn.approvals[t.id] ?? []).map { OrgLightCard.Approval(id: $0.id, name: $0.lead.text) } : []
@@ -104,6 +104,8 @@ extension OrgThreadsView {
                              light: stands ?? lightCard(t, shared: shared, now: now))
                             // The page follows the card itself, never its copy.
                             .environment(\.orgLightPage, copies ? nil : lightPage)
+                            .onAppear { if !copies { lightPage.opens(t.id, true) } }
+                            .onDisappear { if !copies { lightPage.opens(t.id, false) } }
                             .id(copies ? "\(id)-card-\(t.id)" : t.id)
                             .padding(.bottom, 8)
                     }
@@ -121,6 +123,7 @@ extension OrgThreadsView {
     func lightFrame(_ list: some View, shown: Bool, all: [OrgThread], now: Date) -> some View {
         if lightOn {
             list
+                .background(OrgLightLook.page)
                 .overlay {
                     OrgLightOver(page: lightPage, first: lightPage.order.first, onUndo: lightUndo) { id in
                         if let t = all.first(where: { $0.id == id }), let c = lightPage.card(id) {
@@ -134,6 +137,7 @@ extension OrgThreadsView {
                     }
                     .opacity(shown ? 1 : 0)
                     .allowsHitTesting(shown)
+                    .accessibilityHidden(!shown)
                 }
                 .safeAreaInset(edge: .top, spacing: 0) { OrgLightBar(page: lightPage, onClose: onClose) }
                 .modifier(OrgLightWriteSheet(page: lightPage, scope: .init(selfTaskId: store.taskId, commands: sessionId != nil, commandsCwd: drawn.place.cwd, commandsHost: drawn.place.host),

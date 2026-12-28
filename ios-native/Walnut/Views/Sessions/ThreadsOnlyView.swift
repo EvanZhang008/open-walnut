@@ -57,7 +57,7 @@ struct ThreadsOnlyView: View {
                        revealedAt: $revealedAt, cover: $cover, flightPlaces: places,
                        pending: sends, foldMemoryKey: "threadsOnly.folds.\(store.taskId)", lit: lit, topAt: topAt, visit: visit)
             // No card reads through the page's bar.
-            .barPage(Color(uiColor: .systemBackground))
+            .barPage(OrgLight.inForce(ServerClientSettings.shared.isOn) ? OrgLightLook.page : Color(uiColor: .systemBackground))
             .overlay { ThreadsOnlyFlightsLayer(flights: flights, places: places) }
             .onChange(of: sends.map(\.id), initial: true) { _, _ in launch() }
             .onChange(of: store.threads) { old, new in

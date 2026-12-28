@@ -703,9 +703,12 @@ struct OrgThreadsView: View {
         // The server gets it at once; the card greys where it stands when his press takes it from
         // its group, else the boxes it read grey in it (`OrgAckStay`).
         let press = snoozed ?? (ackStaysOn && OrgAckStay.isAcknowledge(edit) ? pressStay(t, edit, card: card) : nil)
+        if lightOn, let press, let key = press.key { ackStays.sends(t.id, boxes: press.whole ? [] : press.ids, whole: press.whole, key: key) }
         Task {
-            var answer: OrgThreadWriteAnswer?
-            let ok = await store.edit(t.id, edit, tells: snoozed == nil) { answer = $0 }
+            var answer: OrgThreadWriteAnswer?, ok = false
+            // An Undo he pressed meanwhile goes now that it can name the press; one of a press that was refused has nothing to undo.
+            defer { if let key = press?.key, let undo = ackStays.answered(key), ok { undoPress(t, box: undo.box) } }
+            ok = await store.edit(t.id, edit, tells: snoozed == nil) { answer = $0 }
             guard let press, let key = press.key else { return }
             // That very press: refused, its grey goes (the rest stays); taken, the server's
             // word on where the card stands settles whole or boxes.
@@ -729,6 +732,7 @@ struct OrgThreadsView: View {
     /// server returned it and that press's grey ends (the card's, then the boxes it named); refused as
     /// too late, the grey stays with no Undo for that press and the card says so.
     func undoPress(_ t: OrgThread, box: String?) {
+        if ackStays.undoesLater(t.id, box: box) { return }
         if box == nil, let s = ackStays.stays[t.id], let snoozed = s.snoozed {
             guard !s.pending, !s.undoing else { return }
             ackStays.beginUndo(t.id)

@@ -185,13 +185,24 @@ final class OrgCardWindow {
             }
         }
         lookSoon()
+        moved()
     }
 
+    /// A card or a conversation was laid out somewhere else.
+    var moved: () -> Void = {}
+
     /// The part of the list the bars leave him.
-    private var seen: ClosedRange<CGFloat>? {
+    var seen: ClosedRange<CGFloat>? {
         guard let s = scroll else { return nil }
         let top = s.contentOffset.y + s.adjustedContentInset.top
         return top...max(top, s.contentOffset.y + s.bounds.height - s.adjustedContentInset.bottom)
+    }
+
+    /// Where the card or the conversation `key` stands now, built or its empty space. Nil: it is not in the list, or its card
+    /// is an empty space, in which its conversations have no place of their own.
+    func frame(of key: String) -> CGRect? {
+        guard let s = slots[key], s.view != nil, let f = s.frame, f.height > 0, s.card.flatMap({ slots[$0]?.blank }) == nil else { return nil }
+        return f
     }
 
     /// What it shows changed while it was away: built once more for its new height.

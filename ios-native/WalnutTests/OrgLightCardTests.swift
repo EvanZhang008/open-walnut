@@ -159,6 +159,27 @@ final class OrgLightCardTests: XCTestCase {
         XCTAssertEqual(c.rows[1].state.ended?.chosen, "o2")
     }
 
+    /// An older question that waits is offered as it was asked, so it stands as it is once it is the one the card waits on.
+    func testAnOlderQuestionReadsAsItDoesOnceTheCardWaitsOnIt() throws {
+        let choices = #"[{"label":"Morning","id":"o1"},{"label":"Evening","id":"o2","detail":"The soil keeps more","recommended":true}]"#
+        func asked(_ choices: String, card: String) throws -> OrgLightCard.Decision {
+            let t = try thread("needs", "decide", ["rp-1": "decide", "rp-2": "decide"], more: card, [
+                his("1", "09:00", "How often in the heat?", req: 1, reply("1", "A1", "09:05", "Morning or evening?", kind: "ask", more: #","ask":"Morning or evening?","options":["Morning","Evening"]\#(choices)"#)),
+                his("2", "09:10", "And the posts?", req: 2, reply("2", "A1", "09:15", "Oak lasts, chestnut is cheap.", kind: "ask", more: #","ask":"Which posts?","options":["Oak","Chestnut"]"#)),
+            ])
+            return try XCTUnwrap(OrgLightCard.of(input(t)).rows.first { $0.decision?.question == "Morning or evening?" }?.decision)
+        }
+        let posts = #","ask":"Which posts?","options":[{"id":"o1","label":"Oak"},{"id":"o2","label":"Chestnut"}]"#
+        let older = try asked(#","choices":\#(choices)"#, card: posts)
+        XCTAssertFalse(older.cards)
+        XCTAssertEqual(older.options.map(\.label), ["Evening", "Morning"], "the one it recommends first")
+        XCTAssertEqual(older.options.map(\.recommended), [true, nil])
+        XCTAssertEqual(older.options.map(\.detail), ["The soil keeps more", nil])
+        XCTAssertEqual(older.answer("Evening"), "Answer to \"Morning or evening?\": Evening")
+        // An older server names them alone, and what cannot be read is none.
+        for none in ["", #","choices":"both""#] { XCTAssertEqual(try asked(none, card: posts).options.map(\.label), ["Morning", "Evening"]) }
+    }
+
     // MARK: A question no message of the thread holds (an older server's)
 
     private func loose(_ ask: String, at: String) throws -> OrgLightCard.Input {

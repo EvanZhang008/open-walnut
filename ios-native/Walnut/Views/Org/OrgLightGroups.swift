@@ -12,8 +12,8 @@ struct OrgLightGroupHead: View {
         Button(action: onTap) {
             HStack(spacing: 8) {
                 Text(label).font(.headline)
-                Text("\(count)").font(.body).monospacedDigit().foregroundStyle(OrgLightLook.quiet)
                 Spacer(minLength: 0)
+                Text("\(count)").font(.body).monospacedDigit().foregroundStyle(OrgLightLook.quiet)
                 Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(OrgLightLook.quiet).rotationEffect(.degrees(open ? 90 : 0))
             }
             .padding(.horizontal, 14)

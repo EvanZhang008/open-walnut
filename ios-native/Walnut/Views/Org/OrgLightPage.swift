@@ -56,7 +56,9 @@ final class OrgLightPage {
     }
     let look = Look()
 
-    weak var window: OrgCardWindow?
+    weak var window: OrgCardWindow? {
+        didSet { if window !== oldValue { window?.moved = { [weak self] in self?.settleSoon() } } }
+    }
     weak var feed: OrgThreadFeedHold?
     var visit = OrgListVisit()
 
@@ -162,21 +164,30 @@ final class OrgLightPage {
     // MARK: - Frames
 
     enum Part: Hashable { case box, keys, choice(String) }
-    private var parts: [String: [Part: CGRect]] = [:]
-    private var heads: [String: CGRect] = [:]
+    private struct Laid { let frame: CGRect; let by: ObjectIdentifier? }
+    /// Where the keys of a reply stand in it. Where the cards and the replies themselves stand is the list's own word
+    /// (`OrgCardWindow.frame`): it knows of those it draws as an empty space too, and of none whose view is gone.
+    private var parts: [String: [Part: Laid]] = [:]
+    /// The cards he opened among the rows of the groups.
+    private var opened: Set<String> = []
     private var end: CGFloat = 0
-    private var view: OrgLight.View?
-    private var bottom: CGFloat = 0
+    private var seen: ClosedRange<CGFloat>?
     private var held: OrgLight.Held?
     private var going: String?
     private var due = false
 
-    func laid(_ id: String, _ part: Part, _ frame: CGRect?) {
-        parts[id, default: [:]][part] = frame
+    /// `by`: the view it is of. A card that goes to another group is drawn by a new one while the old one leaves.
+    func laid(_ id: String, _ part: Part, _ frame: CGRect?, by view: AnyObject? = nil) {
+        let view = view.map(ObjectIdentifier.init)
+        if frame == nil, parts[id]?[part]?.by != view { return }
+        parts[id, default: [:]][part] = frame.map { Laid(frame: $0, by: view) }
         if parts[id]?.isEmpty == true { parts[id] = nil }
         settleSoon()
     }
-    func laid(card id: String, _ frame: CGRect?) { heads[id] = frame; settleSoon() }
+    func opens(_ id: String, _ on: Bool) {
+        if on { opened.insert(id) } else { opened.remove(id) }
+        settleSoon()
+    }
     /// The list's rows end at `y`.
     func laid(end y: CGFloat) { end = y; settleSoon() }
 
@@ -186,24 +197,32 @@ final class OrgLightPage {
     func measured(head: CGFloat? = nil, strip: CGFloat? = nil) {
         if let head { headHeight = head }
         if let strip { stripHeight = strip }
-        if let v = view { scrolled(v.top ... max(v.top, bottom)) }
+        settleSoon()
     }
     private var headHeight = OrgLight.View().head
     private var stripHeight: CGFloat = 52
 
-    func scrolled(_ seen: ClosedRange<CGFloat>) {
-        bottom = seen.upperBound
-        let v = OrgLight.View(top: seen.lowerBound, free: max(seen.lowerBound, seen.upperBound - stripHeight), head: headHeight)
-        guard v != view else { return }
-        view = v
-        settleSoon()
+    /// The list scrolled: `seen` is what of it he sees between its bars.
+    func scrolled(_ seen: ClosedRange<CGFloat>) { self.seen = seen; settleSoon() }
+    /// Asked of the list itself where there is one.
+    private var sees: ClosedRange<CGFloat>? { window?.seen ?? seen }
+    private var view: OrgLight.View? {
+        sees.map { OrgLight.View(top: $0.lowerBound, free: max($0.lowerBound, $0.upperBound - stripHeight), head: headHeight) }
     }
 
-    private func frame(_ id: String) -> OrgLight.Frame? {
-        guard let p = parts[id], let box = p[.box], box.height > 0 else { return nil }
-        let rows = p.filter { $0.key != .box && $0.value.height > 0 }.values.map { $0.minY ... $0.maxY }
-        return OrgLight.Frame(id: id, top: box.minY, bottom: box.maxY, keys: rows.map(\.lowerBound).min() ?? box.maxY,
-                              end: rows.map(\.upperBound).max() ?? box.maxY, rows: rows)
+    private func frame(_ id: String?) -> OrgLight.Frame? { replies.first { $0.id == id }.flatMap(frame) }
+    private func frame(_ r: OrgLight.Reply) -> OrgLight.Frame? {
+        // A folded one he opened is no row of the list's own.
+        let p = parts[r.id] ?? [:]
+        guard let box = (r.folded ? nil : window?.frame(of: r.id)) ?? p[.box]?.frame, box.height > 0 else { return nil }
+        var rows: [ClosedRange<CGFloat>] = []
+        for (part, laid) in p where part != .box {
+            let f: CGRect = laid.frame
+            if f.height > 0, f.minY >= box.minY - 1, f.maxY <= box.maxY + 1 { rows.append(f.minY ... f.maxY) }
+        }
+        let first: CGFloat = rows.map { $0.lowerBound }.min() ?? box.maxY
+        let last: CGFloat = rows.map { $0.upperBound }.max() ?? box.maxY
+        return OrgLight.Frame(id: r.id, top: box.minY, bottom: box.maxY, keys: first, end: last, rows: rows)
     }
 
     /// Once after a layout or a frame of his scroll, never inside it.
@@ -214,13 +233,14 @@ final class OrgLightPage {
     }
 
     private func settle() {
-        guard let v = view else { return }
-        let frames = replies.compactMap { frame($0.id) }
+        guard let v = view, let bottom = sees?.upperBound else { return }
+        let frames = replies.compactMap(frame)
         if let h = held, going == nil, !h.holds(v.top) { held = nil }
         let present = OrgLight.present(frames, in: v, held: held, going: going)
-        let cards = order.compactMap { id in heads[id].map { (id: id, top: $0.minY, bottom: $0.maxY) } }
+        let ids: [String] = order + opened.subtracting(order)
+        let cards: [(id: String, top: CGFloat, bottom: CGFloat)] = ids.compactMap { id in window?.frame(of: id).map { (id: id, top: $0.minY, bottom: $0.maxY) } }
         let pinned = OrgLight.pinned(cards, in: v)
-        let last = replies.last { $0.waits }.flatMap { frame($0.id) }
+        let last = replies.last { $0.waits }.flatMap(frame)
         left = present.flatMap { id in
             guard v.top > 1 || replies.contains(where: { $0.id == id && $0.waits }) else { return nil }
             return frame(id).map { .init(id: id, y: $0.top - v.top) }
@@ -346,9 +366,10 @@ struct OrgLightMark: ViewModifier {
     let id: String
     let part: OrgLightPage.Part
     @Environment(\.orgLightPage) private var page
+    @State private var own = OrgCardWindow.Visit()
     func body(content: Content) -> some View {
         content
-            .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(OrgThreadFeedHold.space)) } action: { page?.laid(id, part, $0) }
-            .onDisappear { page?.laid(id, part, nil) }
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(OrgThreadFeedHold.space)) } action: { page?.laid(id, part, $0, by: own) }
+            .onDisappear { page?.laid(id, part, nil, by: own) }
     }
 }

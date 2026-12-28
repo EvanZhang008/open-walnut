@@ -310,6 +310,7 @@ struct ReplyBox: View {
             // Under the words, so a tap on the room a taller field keeps goes to it too.
             MessageBox.shape.fill(MessageBox.ground).onTapGesture { focused = true }.allowsHitTesting(under != nil)
         }
+        .overlay { if under != nil, focused { MessageBox.shape.strokeBorder(Color(uiColor: .systemGray2), lineWidth: 1).allowsHitTesting(false) } }
     }
 
     private func pick(_ suggestion: ComposerSuggestion) {

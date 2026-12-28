@@ -150,6 +150,9 @@ struct OrgThreadReply: Codable, Equatable {
     /// A decision's question, where it has one beside its words, and its choices by their labels.
     var ask: String? = nil
     var options: [String]? = nil
+    /// The same choices as they were offered (server thread-ask-choices.ts AskChoice): what each comes with, and the one the
+    /// agent recommends. Absent from an older server, and from a decision that was asked with none.
+    var choices: Choices? = nil
     /// Why its question asks him no more though nothing on this card says so: he answered it on another card, or the
     /// agent took it back.
     var voidWhy: String? = nil
@@ -159,7 +162,19 @@ struct OrgThreadReply: Codable, Equatable {
     var told: Bool? = nil
     var onlyTells: Bool { told == true || kind == "working" }
 
-    private enum CodingKeys: String, CodingKey { case id, name, at, text, kind, from, sid, host, answers = "for", handedTo, acted, ask, options, voidWhy, snoozed, told }
+    private enum CodingKeys: String, CodingKey { case id, name, at, text, kind, from, sid, host, answers = "for", handedTo, acted, ask, options, choices, voidWhy, snoozed, told }
+
+    /// Read leniently: choices of another shape are none, never a reply that cannot be read.
+    struct Choices: Codable, Equatable {
+        struct Choice: Codable, Equatable { let label: String; var id: String? = nil; var detail: String? = nil; var recommended: Bool? = nil }
+        var list: [Choice]
+        init(_ list: [Choice]) { self.list = list }
+        init(from decoder: Decoder) throws { list = (try? decoder.singleValueContainer().decode([Choice].self)) ?? [] }
+        func encode(to encoder: Encoder) throws {
+            var c = encoder.singleValueContainer()
+            try c.encode(list)
+        }
+    }
 }
 
 /// One question of his on a thread: his messages (`tm-`) that ask it, in order, what the agent calls it,

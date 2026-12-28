@@ -53,6 +53,8 @@ final class WalkData: @unchecked Sendable {
         var re: String?
         /// The one message he wrote it on, by its id.
         var replyTo: String?
+        /// The send's own id, which the server keeps on what it files.
+        var key: String?
         var replies: [Said] = []
     }
 
@@ -80,9 +82,12 @@ final class WalkData: @unchecked Sendable {
 
     /// The lighter page (`ThreadsLightUITests`): its switch is on, and beside the walk's cards stand a reply of about 900
     /// words and a twelfth request on the long card. `only`: Threads take the chat's place; else they are a sheet over it,
-    /// off till the session's menu turns them on.
+    /// off till the session's menu turns them on, which a task that leads another offers.
     private let light: Bool, only: Bool
     private var threadsOn: Bool
+    /// The threads he pressed Watch on.
+    private var watches: [String] = []
+    var watched: [String] { locked { watches } }
 
     init(light: Bool = false, only: Bool = true) {
         self.light = light
@@ -302,6 +307,7 @@ final class WalkData: @unchecked Sendable {
         if let req = m.req { out["req"] = req } else { out["reactsTo"] = ["req": 1] }
         if m.req == 8 || m.req == 9 { out["mergedFrom"] = Self.felt }
         if let re = m.re { out["re"] = re; out["inBox"] = true }
+        if let key = m.key { out["key"] = key }
         if let to = m.replyTo { out["replyTo"] = ["thread": "th", "id": to] }
         if let last = m.replies.last {
             out["answer"] = ["text": last.text, "at": last.at]
@@ -348,6 +354,7 @@ final class WalkData: @unchecked Sendable {
             for one in (json["snooze_replies"] as? [[String: Any]]) ?? [] {
                 each(c, { _, r in r.id == one["id"] as? String }) { $0.snoozed = one["for"] as? String }
             }
+            if json["watch"] as? Bool == true { watches.append(id) }
             // The card's own key reads all it draws; any other write (the card's snooze, a watch) changes nothing here.
             let whole = json["close"] as? String == "acked", now = Self.iso(0)
             guard whole || !names.isEmpty else { return true }
@@ -365,6 +372,7 @@ final class WalkData: @unchecked Sendable {
             guard let c = cards.firstIndex(where: { $0.id == json["threadId"] as? String }), let text = json["text"] as? String else { return }
             let now = Self.iso(0), re = json["threadRe"] as? String
             var his = Asked(id: newID("tm"), at: now, text: text)
+            his.key = json["messageId"] as? String
             if re == nil, cards[c].asked.contains(where: { $0.replies.contains(where: \.decides) }) {
                 each(c, { _, r in r.decides }) { $0.acted = (at: now, how: "choice") }
             } else {
@@ -422,6 +430,12 @@ final class WalkData: @unchecked Sendable {
         return row
     }
 
+    private func workerRow() -> [String: Any] {
+        var row = ChatPlaceFixtureServer.taskRow(id: "task-fixture-walk-worker", title: "Measure the shed", phase: "IN_PROGRESS")
+        row["parent_task_id"] = Self.taskID
+        return row
+    }
+
     /// A started server that answers the page from these threads.
     func serve() throws -> ChatPlaceFixtureServer {
         var options = ChatPlaceFixtureServer.Options()
@@ -445,7 +459,7 @@ final class WalkData: @unchecked Sendable {
                     "threads_conversation_status": true, "threads_ack_clear": true, "threads_phone_light": data.light,
                 ]], "sendCapabilities": ["thread-box-v1"]] as [String: Any])
             case ("GET", "/api/v1/tasks"):
-                return (200, ["tasks": [data.taskRow()], "syncedAt": Self.iso(0)] as [String: Any])
+                return (200, ["tasks": [data.taskRow()] + (data.only ? [] : [data.workerRow()]), "syncedAt": Self.iso(0)] as [String: Any])
             case ("GET", task):
                 return (200, ["task": data.taskRow()])
             case ("PATCH", task):

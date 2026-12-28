@@ -66,7 +66,7 @@ struct OrgLightOver<Head: View>: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        let look = page.look
+        let look = page.look, covered = look.listOpen || look.writing != nil
         ZStack(alignment: .top) {
             VStack(spacing: 0) {
                 if let id = look.pinned ?? first {
@@ -79,23 +79,25 @@ struct OrgLightOver<Head: View>: View {
                         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { page.measured(head: $0) }
                         .opacity(look.pinned == nil ? 0 : 1)
                         .allowsHitTesting(look.pinned != nil)
-                        .accessibilityHidden(look.pinned == nil)
+                        // Each said for itself: on what holds them both, `false` would bring the unseen heading back.
+                        .accessibilityHidden(look.pinned == nil || covered)
                 }
                 Spacer(minLength: 0)
-                OrgLightFloatingKey(page: page, onUndo: onUndo)
+                OrgLightFloatingKey(page: page, onUndo: onUndo).accessibilityHidden(covered).opacity(look.listOpen ? 0 : 1)
             }
-            .accessibilityHidden(look.listOpen || look.writing != nil)
             if look.writing != nil { Color.black.opacity(0.17).ignoresSafeArea(edges: .bottom).allowsHitTesting(false) }
             if look.listOpen {
                 Button { look.listOpen = false } label: { Color.black.opacity(0.17).contentShape(Rectangle()) }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Close the list")
                     .accessibilityIdentifier("org.threads.list.close")
-                OrgLightList(page: page, height: max(160, look.height - 72)) { id in
+                // As tall as the page lets it be, a little off its bar and its end.
+                OrgLightList(page: page, height: max(160, look.height - 16)) { id in
                     look.listOpen = false
                     page.go(to: id)
                 }
                 .padding(.horizontal, 15.5)
+                .padding(.top, 4)
                 .transition(.opacity)
             }
         }
@@ -108,7 +110,7 @@ private struct OrgLightList: View {
     let page: OrgLightPage
     let height: CGFloat
     let onGo: (String) -> Void
-    @State private var bottoms: [String: CGFloat] = [:]
+    @State private var places: [String: CGRect] = [:]
     @State private var whole: CGFloat = 0
     @State private var at: CGFloat = 0
     private static let space = "org.threads.list"
@@ -116,7 +118,7 @@ private struct OrgLightList: View {
     var body: some View {
         let groups = OrgLight.listed(page.look.replies), rows = groups.flatMap(\.replies)
         let seen = at + min(height, whole) - (whole > height ? 44 : 0)
-        let below = rows.filter { (bottoms[$0.id] ?? 0) > seen + 1 }
+        let below = rows.filter { (places[$0.id]?.maxY ?? 0) > seen + 1 }
         ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
@@ -138,15 +140,14 @@ private struct OrgLightList: View {
             .overlay(alignment: .bottom) {
                 if !below.isEmpty {
                     Button { withAnimation { proxy.scrollTo(below[0].id, anchor: .top) } } label: {
-                        HStack(spacing: 6) {
-                            Text("Show \(below.count) more")
-                            Image(systemName: "chevron.down").font(.caption.weight(.semibold))
-                        }
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(Theme.tint)
-                        .frame(maxWidth: .infinity, minHeight: 44)
-                        .background(OrgLightLook.floating)
-                        .overlay(alignment: .top) { Rectangle().fill(Color(uiColor: .separator)).frame(height: 0.5) }
+                        Text("Show \(below.count) more")
+                            .font(.callout)
+                            .foregroundStyle(Theme.tint)
+                            .padding(.horizontal, 14)
+                            // Up to the end of the last row that shows whole: none is cut by it.
+                            .frame(maxWidth: .infinity, minHeight: max(44, at + height - (places[below[0].id]?.minY ?? .infinity)), alignment: .leading)
+                            .background(OrgLightLook.floating)
+                            .overlay(alignment: .top) { Rectangle().fill(Color(uiColor: .separator)).frame(height: 0.5) }
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("org.threads.list.more")
@@ -180,7 +181,7 @@ private struct OrgLightList: View {
         .handlingFilePathLinks()
         .accessibilityAddTraits(here ? .isSelected : [])
         .accessibilityIdentifier("org.threads.list.row")
-        .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named(Self.space)).maxY } action: { bottoms[r.id] = $0 }
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(Self.space)) } action: { places[r.id] = $0 }
     }
 }
 

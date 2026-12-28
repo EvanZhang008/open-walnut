@@ -33,6 +33,33 @@ final class OrgAckStayUndoTests: XCTestCase {
                        "the card's own Acknowledge (no boxes) found no record")
     }
 
+    /// The lighter page: Undo stands from the press on. One he presses before the server has answered goes once it has.
+    func testAnUndoPressedBeforeTheAnswerWaitsForIt() throws {
+        let row = try twoAnswers()
+        var s = S()
+        let k1 = try XCTUnwrap(s.pressBoxes(row, ids: ["tm-1"], at: t0)), k2 = try XCTUnwrap(s.pressBoxes(row, ids: ["tm-2"], at: t0))
+        XCTAssertTrue(s.boxesOut(row.id).isEmpty, "a list that says nothing of its sends offered one")
+        s.sends(row.id, boxes: ["tm-1"], whole: false, key: k1)
+        s.sends(row.id, boxes: ["tm-2"], whole: false, key: k2)
+        XCTAssertEqual(s.boxesOut(row.id), ["tm-1", "tm-2"])
+        XCTAssertFalse(s.cardOut(row.id))
+        XCTAssertEqual(s.unanswered, [row.id], "a page he comes back to lets go of a press on its way")
+        XCTAssertTrue(s.undoesLater(row.id, box: "tm-2"))
+        XCTAssertFalse(s.undoesLater(row.id, box: "tm-3"))
+        XCTAssertNil(s.answered(k1), "the Undo was of the other press")
+        s.pressFiled(row.id, rec("2026-12-09T09:10:00.000Z", ["tm-2"]), key: k2)
+        XCTAssertEqual(s.answered(k2)?.box, "tm-2")
+        XCTAssertEqual(s.undoOf(row.id, box: "tm-2")?.at, "2026-12-09T09:10:00.000Z", "it goes now")
+        XCTAssertFalse(s.undoesLater(row.id, box: "tm-2"))
+        XCTAssertTrue(s.unanswered.isEmpty)
+        // The card itself, by its own Acknowledge or his Snooze of it.
+        let k3 = s.snooze(row, word: "Snoozed until 6 PM", was: "", at: t0)
+        s.sends(row.id, boxes: [], whole: true, key: k3)
+        XCTAssertTrue(s.cardOut(row.id))
+        XCTAssertTrue(s.undoesLater(row.id, box: nil))
+        XCTAssertEqual(s.answered(k3), .init(card: row.id, boxes: [], whole: true, undo: true))
+    }
+
     func testABoxUndoEndsThatPressOnlyAndTakesItsTimeBack() throws {
         let row = try twoAnswers()
         var s = S()

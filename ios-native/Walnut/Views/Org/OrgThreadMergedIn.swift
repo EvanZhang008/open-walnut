@@ -66,6 +66,8 @@ struct OrgThreadMergedInLine: View {
     let now: Date
     /// Shows what came from it on this card; nil when nothing here did, and its title is words.
     let onShow: (() -> Void)?
+    /// Its Undo at the row's end, after the time: never between the words of a title that goes on in the next line.
+    var undoLast = false
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.orgFeedHold) private var hold
 
@@ -81,9 +83,10 @@ struct OrgThreadMergedInLine: View {
                 // title is what tells him which thread it was.
                 HStack(alignment: .firstTextBaseline, spacing: 0) {
                     words.multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
-                    undo.layoutPriority(1)
+                    if !undoLast { undo.layoutPriority(1) }
                     Spacer(minLength: 8)
                     time
+                    if undoLast { undo.padding(.leading, 8).layoutPriority(1) }
                 }
             }
         }
@@ -118,7 +121,7 @@ struct OrgThreadMergedInLine: View {
     @ViewBuilder
     private var undo: some View {
         if let change {
-            OrgThreadChangeUndo(change: change, busy: drawn.busy, dot: !typeSize.isAccessibilitySize) { c in
+            OrgThreadChangeUndo(change: change, busy: drawn.busy, dot: !undoLast && !typeSize.isAccessibilitySize) { c in
                 // What came with it leaves the card over this line: the line stays under his finger, the card's top gives way.
                 hold?.hold(card: rowKey)
                 drawn.onUndo(c)

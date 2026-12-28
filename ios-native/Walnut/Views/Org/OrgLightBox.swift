@@ -200,7 +200,7 @@ struct OrgLightBox: View {
             Button { his.set([saidKey], open: !his.isOpen([saidKey])) } label: {
                 OrgLightStatus(words: e.said.map { "\(e.word) \u{00B7} \($0.split(whereSeparator: \.isNewline).joined(separator: " "))" } ?? e.word, asks: false)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.orgLightWords)
             .disabled(e.said == nil)
             .accessibilityHint(e.said == nil ? "" : "Shows all you wrote")
             .accessibilityIdentifier("org.thread.acked")
@@ -252,9 +252,10 @@ struct OrgLightBox: View {
         let taken = ended?.chosen == o.id, shown = WalnutOptionLabel.shown(o.label)
         return Button { acts.pick(row, o) } label: {
             VStack(alignment: .leading, spacing: 2) {
-                // Both ways it can read are laid out, so his pick changes no height.
+                // All the ways it can read are laid out, so his pick changes no height.
                 ZStack(alignment: .topLeading) {
-                    Text(shown.label).font(.headline).opacity(taken ? 0 : 1).accessibilityHidden(taken)
+                    Text(shown.label).font(.headline).opacity(ended == nil ? 1 : 0).accessibilityHidden(ended != nil)
+                    Text(shown.label).font(.body).opacity(ended != nil && !taken ? 1 : 0).accessibilityHidden(ended == nil || taken)
                     (Text("\(OrgStatusWords.chose) ").font(.subheadline) + Text(shown.label).font(.headline)).opacity(taken ? 1 : 0).accessibilityHidden(!taken)
                 }
                 if let detail = o.detail, !detail.isEmpty { Text(detail).font(.subheadline).foregroundStyle(OrgLightLook.quiet) }
@@ -263,7 +264,7 @@ struct OrgLightBox: View {
             .multilineTextAlignment(.leading)
             .modifier(OrgLightChoice())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.orgLightWords)
         .disabled(ended != nil)
         .allowsHitTesting(!busy)
         .accessibilityIdentifier(ended == nil ? "org.thread.option.\(o.id)" : taken ? "org.thread.acked" : "org.thread.option.left")
@@ -278,14 +279,15 @@ struct OrgLightBox: View {
                 if let replied {
                     (Text("\(OrgStatusWords.replied) ").font(.subheadline) + Text(replied.said ?? "").font(.headline)).lineLimit(1)
                 } else if ended != nil {
-                    Text(OrgLight.ownAnswer).font(.headline).lineLimit(1)
+                    // As tall as the words he could press: a pick changes no height.
+                    ZStack(alignment: .leading) { Text(OrgLight.ownAnswer).font(.headline).hidden(); Text(OrgLight.ownAnswer).font(.body) }.lineLimit(1)
                 } else {
                     OrgLightDraftWords(draft: acts.draft(row), empty: OrgLight.ownAnswer).font(.headline)
                 }
             }
             .modifier(OrgLightChoice())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.orgLightWords)
         .disabled(ended != nil)
         .accessibilityIdentifier(ended == nil ? "org.thread.option.own" : replied != nil ? "org.thread.acked" : "org.thread.option.left")
         .modifier(OrgLightMark(id: id, part: .choice("\nown")))

@@ -66,7 +66,6 @@ extension OrgThreadCard {
         .overlay(alignment: .topTrailing) { if testMarked { DebugRevealMarker(threadId: t.id) } }
         .overlay(alignment: .topLeading) { if highlighted { DebugRevealMarker(threadId: t.id, visible: true, outlineOf: highlightFocus) } }
         #endif
-        .modifier(OrgLightCardMark(id: t.id))
         .modifier(OrgLightRehome(card: t.id, open: decisionLock, go: rehomeAnswer))
         .modifier(OrgWholeWords(thread: t, wants: c.boxes.map { $0.clippedBesideUpdate || c.rows.contains { $0.box.cut } || (c.boxes?.anyCut == true && his.isOpen(c.past.flatMap(\.keys))) } ?? false,
                                 onWhole: onWhole))
@@ -265,7 +264,7 @@ struct OrgLightRows: View {
         ForEach(OrgThreadMergedIn.placed(merges?.lines ?? [], in: rows.map { .one($0.row.box, read: false) })) { r in
             switch r {
             case .merged(let m):
-                if let merges { OrgThreadMergedInLine(line: m, thread: thread, drawn: merges, now: now, onShow: nil) }
+                if let merges { OrgThreadMergedInLine(line: m, thread: thread, drawn: merges, now: now, onShow: nil, undoLast: true) }
             case .one(let b, _):
                 if let r = by[b.key] {
                     OrgWindowed(window: window, key: "\(windowKey)\n\(b.key)", thread: thread.id, shows: r.row, held: r.live != nil,
@@ -416,9 +415,10 @@ private struct OrgLightPast: View {
         return Button { toggle(p.keys, open) } label: {
             HStack(spacing: 8) {
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(MarkdownParser.inline(p.name)).font(.callout).foregroundStyle(.primary)
-                    if let how = p.outcome { Text(how).font(.footnote).foregroundStyle(OrgLightLook.quiet) }
+                    Text(MarkdownParser.inline(p.name)).font(.callout)
+                    if let how = p.outcome { Text(how).font(.footnote) }
                 }
+                .foregroundStyle(OrgLightLook.quiet)
                 .multilineTextAlignment(.leading)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(OrgLightLook.quiet).rotationEffect(.degrees(open ? 90 : 0))
@@ -474,17 +474,6 @@ private struct OrgLightRehome: ViewModifier {
     func body(content: Content) -> some View {
         let writes = page?.look.writing?.card == card
         content.onChange(of: [open ?? "", writes ? "writes" : ""], initial: true) { if !writes { go() } }
-    }
-}
-
-/// Where a card is laid out, for its heading.
-private struct OrgLightCardMark: ViewModifier {
-    let id: String
-    @Environment(\.orgLightPage) private var page
-    func body(content: Content) -> some View {
-        content
-            .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(OrgThreadFeedHold.space)) } action: { page?.laid(card: id, $0) }
-            .onDisappear { page?.laid(card: id, nil) }
     }
 }
 

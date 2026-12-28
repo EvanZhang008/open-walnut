@@ -28,12 +28,12 @@ private struct OrgLightWrite: View {
                 .scrollBounceBehavior(.basedOnSize)
                 .accessibilityIdentifier("org.thread.write.question")
             }
-            ReplyBox(placeholder: writing.what == .answer ? "Your answer" : "Your words", draftKey: writing.draftKey, idPrefix: "org.thread.write", scope: scope,
+            ReplyBox(placeholder: writing.heading, draftKey: writing.draftKey, idPrefix: "org.thread.write", scope: scope,
                      fieldLabel: "\(writing.heading): \(writing.title)", voiceBox: "thread-write",
                      draftFamily: (OrgThreadFollowUpDraft.prefix, OrgThreadFollowUpDraft.kept),
                      failureNote: "Not sent. Your words and pictures are still here.", requiresWords: false, listOpensBelow: true,
                      failureWords: refused, focusRequest: focus,
-                     under: AnyView(Button("Close", action: onClose).buttonStyle(.walnut(.secondary)).accessibilityIdentifier("org.thread.write.close"))) { text, images in
+                     under: AnyView(Button(action: onClose) { Text("Close").foregroundStyle(.primary) }.buttonStyle(.orgLight(.quiet)).padding(.leading, 6).accessibilityIdentifier("org.thread.write.close"))) { text, images in
                 refused = nil
                 let outcome = await onSend(text, images)
                 if case .notSent(let words) = outcome { refused = words } else { onClose() }

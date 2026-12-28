@@ -192,6 +192,8 @@ enum OrgAckStay {
         /// Each press that counted, by its own key (`"<thread id>\n#<n>"`, one per press): kept after
         /// news takes its card back (it still counted), dropped when that press's write is refused.
         private(set) var presses: [String: Date] = [:]
+        /// His presses the server has not answered, by their keys (OrgAckStayUndo.swift). Kept by the lighter page alone.
+        var out: [String: Out] = [:]
         private var count = 0
 
         var isEmpty: Bool { stays.isEmpty }
@@ -420,6 +422,7 @@ enum OrgAckStay {
         mutating func release(_ ids: Set<String>) {
             for id in ids { stays[id] = nil }
             if stays.isEmpty { presses = [:] } else { presses = presses.filter { k, _ in !ids.contains(String(k.split(separator: "\n").first ?? "")) } }
+            out = out.filter { !ids.contains($0.value.card) }
         }
 
         mutating func clear() { self = Stays() }
@@ -466,7 +469,7 @@ enum OrgAckStay {
         var greyedIDs: Set<String> { Set(stays.filter { $0.value.whole }.keys) }
 
         /// The cards whose press or Undo the server has not answered. Pure.
-        var unanswered: Set<String> { Set(stays.filter { $0.value.pending || $0.value.undoing }.keys) }
+        var unanswered: Set<String> { Set(stays.filter { $0.value.pending || $0.value.undoing }.keys).union(out.values.map(\.card)) }
 
         /// The cards among them greyed whole by a press of his other than Acknowledge (his choice or
         /// reply: `word`): their group's head says "handled" (web ThreadGroupHead.tsx groupStayed). Pure.

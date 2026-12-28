@@ -253,7 +253,11 @@ struct OrgLightCard: Equatable {
     private static func question(_ b: OrgThreadBoxes.Box, _ x: Input) -> Decision? {
         guard x.canReply, x.thread.closed == nil else { return nil }
         let r = reply(b, x.thread)
-        return Decision(options: (r?.options ?? []).map { OrgThread.Option(id: $0, label: $0) }, cards: false,
+        // As they were offered, so it reads the same when it becomes the one the card waits on: his pick of that one moves nothing.
+        let offered = r?.choices?.list ?? []
+        let options = offered.isEmpty ? (r?.options ?? []).map { OrgThread.Option(id: $0, label: $0) }
+            : offered.map { OrgThread.Option(id: $0.id ?? $0.label, label: $0.label, detail: $0.detail, recommended: $0.recommended) }
+        return Decision(options: recommendedFirst(options), cards: false,
                         question: r?.ask ?? b.question ?? b.text.map { OrgKeysBelow.firstWords($0, 12) })
     }
 
@@ -267,17 +271,21 @@ struct OrgLightCard: Equatable {
         return OrgThreadItems.isCards(r, x.thread) ? cards(x.thread) : question(b, x)
     }
 
-    /// The question the card waits on, the choice it recommends first.
-    private static func cards(_ t: OrgThread) -> Decision {
-        let all = t.options ?? []
-        return Decision(options: all.filter { $0.recommended == true } + all.filter { $0.recommended != true }, question: t.ask)
+    /// The question the card waits on.
+    private static func cards(_ t: OrgThread) -> Decision { Decision(options: recommendedFirst(t.options ?? []), question: t.ask) }
+
+    private static func recommendedFirst(_ all: [OrgThread.Option]) -> [OrgThread.Option] {
+        all.filter { $0.recommended == true } + all.filter { $0.recommended != true }
     }
 
     private static func state(_ b: OrgThreadBoxes.Box, _ x: Input) -> State {
         if b.kind == .waiting { return .words }
         let status = status(b, x), key = OrgAckStay.stayKey(b), did = did(b, x), said = did?.said
         /// The choice he took, by itself where he took it here (two can read alike), else by its words.
-        func chosen(_ is: (OrgThread.Option) -> Bool) -> String? { did?.option?.id ?? decision(b, x)?.options.first(where: `is`)?.id }
+        func chosen(_ is: (OrgThread.Option) -> Bool) -> String? {
+            let all = decision(b, x)?.options ?? [], took = did?.option
+            return (all.first { $0.id == took?.id } ?? all.first(where: `is`))?.id ?? took?.id
+        }
         if b.kind == .decision, let word = x.stay.chose {
             return .ended(Ended(word: word, said: said, chosen: word == OrgStatusWords.replied ? nil : chosen { OrgAckStay.choseWord($0.label) == word }))
         }

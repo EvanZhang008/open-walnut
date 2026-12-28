@@ -89,6 +89,16 @@ extension ButtonStyle where Self == OrgLightKeyStyle {
     static func orgLight(_ look: OrgLightKeyStyle.Look) -> OrgLightKeyStyle { OrgLightKeyStyle(look: look) }
 }
 
+/// Words that are pressed as they stand: what he did, and the rows of a question. Once they take no press they keep their ink,
+/// where the plain style would draw them paler than the handled words beside them.
+struct OrgLightWordsStyle: ButtonStyle { // ui-standard-ok: words with no key around them
+    func makeBody(configuration: Configuration) -> some View { configuration.label.opacity(configuration.isPressed ? 0.6 : 1) }
+}
+
+extension ButtonStyle where Self == OrgLightWordsStyle {
+    static var orgLightWords: OrgLightWordsStyle { OrgLightWordsStyle() }
+}
+
 /// The red dot and what it asks, or the word for what he did in the dot's place: the words begin at one line either way.
 struct OrgLightStatus: View {
     let words: String

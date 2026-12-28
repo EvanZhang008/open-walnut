@@ -16,6 +16,17 @@ extension OrgAckStay {
         let key: String
     }
 
+    /// A press on card `card` that is on its way: the boxes it reads (`whole`: the card itself), and his Undo of it (`undo`),
+    /// which waits for the record it names.
+    struct Out: Equatable {
+        let card: String
+        let boxes: [String]
+        let whole: Bool
+        var undo = false
+        /// The box he pressed Undo on.
+        var box: String? = nil
+    }
+
     /// The key beside the word of a card or box his Acknowledge greyed (web stay-words.ts UNDO_WORD).
     static let undoWord = "Undo"
     /// What the card says when that press can no longer be taken back (`409 undo_gone`; web
@@ -57,6 +68,31 @@ extension OrgAckStay.Stays {
         guard let s = stays[id], !s.whole else { return [] }
         return s.boxes.filter { undoOf(id, box: $0) != nil }
     }
+
+    /// His press `key` on `id` is on its way: its Undo stands with its word from the press on, not only once it can be sent.
+    mutating func sends(_ id: String, boxes: [String], whole: Bool, key: String) { out[key] = .init(card: id, boxes: boxes, whole: whole) }
+
+    /// The press on its way that greyed the card (`box` nil) or its box `box`. Pure.
+    private func onItsWay(_ id: String, box: String?) -> String? {
+        guard let s = stays[id] else { return nil }
+        guard let box else { return s.whole && s.word == nil ? out.first { $0.value.card == id && $0.value.whole }?.key : nil }
+        return !s.whole && s.boxes.contains(box) && !s.followed.contains(box) ? out.first { $0.value.card == id && $0.value.boxes.contains(box) }?.key : nil
+    }
+
+    /// The greyed boxes of `id` whose press is on its way, and the card itself. Pure.
+    func boxesOut(_ id: String) -> Set<String> { Set(out.values.filter { $0.card == id }.flatMap(\.boxes)).filter { onItsWay(id, box: $0) != nil } }
+    func cardOut(_ id: String) -> Bool { onItsWay(id, box: nil) != nil }
+
+    /// His Undo on a press the server has not answered: it goes once it has (`answered`). False: there is none.
+    mutating func undoesLater(_ id: String, box: String?) -> Bool {
+        guard let key = onItsWay(id, box: box) else { return false }
+        out[key]?.undo = true
+        out[key]?.box = box
+        return true
+    }
+
+    /// The server answered the press `key`, or refused it. His Undo of it that waited, if he pressed one.
+    mutating func answered(_ key: String) -> OrgAckStay.Out? { out.removeValue(forKey: key).flatMap { $0.undo ? $0 : nil } }
 
     /// His Undo on `id` is out: one at a time, and the list's reads leave the stay as it is meanwhile.
     func isUndoing(_ id: String) -> Bool { stays[id]?.undoing == true }

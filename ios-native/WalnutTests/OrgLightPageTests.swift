@@ -75,6 +75,92 @@ final class OrgLightPageTests: XCTestCase {
         XCTAssertEqual(OrgLight.after(at("a"), in: page.look.replies), at("c"))
     }
 
+    // MARK: What of the list he sees, and whose heading stands over it
+
+    /// A list on a phone of 874 points, 511 of them between the page's bar and the message box, scrolled to `y`.
+    private func list(at y: CGFloat) -> (OrgCardWindow, UIScrollView) {
+        let scroll = UIScrollView(frame: CGRect(x: 0, y: 0, width: 402, height: 874)), window = OrgCardWindow()
+        scroll.contentSize = CGSize(width: 402, height: 9000)
+        scroll.contentInset = UIEdgeInsets(top: 173, left: 0, bottom: 190, right: 0)
+        scroll.contentOffset = CGPoint(x: 0, y: y - 173)
+        window.scroll = scroll
+        return (window, scroll)
+    }
+    private func stands(_ window: OrgCardWindow, _ id: String, card: String? = nil, view: OrgCardWindow.Visit, _ y: ClosedRange<CGFloat>) {
+        let thread = card ?? id, slot = window.slot(id, thread: thread, shows: 0, card: card, view: view, guess: false)
+        window.laidOut(slot, by: view, frame: CGRect(x: 16, y: y.lowerBound, width: 370, height: y.upperBound - y.lowerBound), shows: 0)
+    }
+
+    /// Keys that are all in sight need no way to them, whatever the list was said to show.
+    func testThePageIsAsTallAsWhatTheBarsLeaveIt() async throws {
+        let page = OrgLightPage(), (window, scroll) = list(at: 0), card = OrgCardWindow.Visit(), reply = OrgCardWindow.Visit()
+        page.window = window
+        page.measured(head: 43, strip: 52)
+        page.draws([try self.card("a")], rows: [], keeps: true)
+        stands(window, "a", view: card, 0...440)
+        stands(window, at("a"), card: "a", view: reply, 60...420)
+        page.laid(at("a"), .keys, CGRect(x: 0, y: 370, width: 300, height: 50))
+        // The bars taken off twice, as a wrong read of the list has it.
+        page.scrolled(0...148)
+        await told { page.look.present == self.at("a") }
+        XCTAssertEqual(page.look.height, 511)
+        XCTAssertEqual(page.look.key, .none)
+        XCTAssertEqual(page.look.strip, 0)
+        // Its keys below the floating key's edge (511 less 52): the way to them.
+        scroll.contentSize.height = 9001
+        stands(window, at("a"), card: "a", view: reply, 60...520)
+        page.laid(at("a"), .keys, CGRect(x: 0, y: 470, width: 300, height: 50))
+        await told { page.look.key == .go(.acknowledge) }
+    }
+
+    /// The heading is the card's under the bar as the list has them now: after a jump past the long card above it, and once
+    /// that card is gone.
+    func testTheHeadingIsTheCardUnderTheBar() async throws {
+        let page = OrgLightPage(), (window, scroll) = list(at: 2000), b = OrgCardWindow.Visit()
+        var a: OrgCardWindow.Visit? = OrgCardWindow.Visit()
+        page.window = window
+        page.measured(head: 43, strip: 52)
+        page.draws([try card("a"), try card("b")], rows: [], keeps: true)
+        stands(window, "a", view: a!, 0...4000)
+        stands(window, "b", view: b, 4012...4400)
+        await told { page.look.pinned == "a" }
+        // A push brings the next card to the bar: its own title stands there, and none over it.
+        scroll.contentOffset.y = 4012 - 173
+        page.scrolled(0...1)
+        await told { page.look.pinned == nil }
+        scroll.contentOffset.y = 4062 - 173
+        page.scrolled(0...1)
+        await told { page.look.pinned == "b" }
+        // The long card goes to another group: its place is no card's.
+        page.draws([try card("b")], rows: [], keeps: true)
+        a = nil
+        stands(window, "b", view: b, 0...388)
+        scroll.contentOffset.y = 50 - 173
+        page.scrolled(0...1)
+        await told { page.look.pinned == "b" && page.look.replies.count == 1 }
+        // One he opened among the rows of a group has its heading too.
+        let c = OrgCardWindow.Visit()
+        stands(window, "c", view: c, 500...1500)
+        page.opens("c", true)
+        scroll.contentOffset.y = 700 - 173
+        await told { page.look.pinned == "c" }
+        page.opens("c", false)
+        await told { page.look.pinned == nil }
+    }
+
+    /// The view that leaves with a card's old group takes nothing from the one that draws it now.
+    func testAViewThatLeavesTakesOnlyItsOwnPlace() async throws {
+        let page = OrgLightPage(), old = OrgCardWindow.Visit(), new = OrgCardWindow.Visit()
+        page.draws([try card("a")], rows: [], keeps: true)
+        page.laid(at("a"), .box, CGRect(x: 0, y: 0, width: 300, height: 900), by: old)
+        page.laid(at("a"), .box, CGRect(x: 0, y: 0, width: 300, height: 900), by: new)
+        page.laid(at("a"), .box, nil, by: old)
+        page.scrolled(0...600)
+        await told { page.look.key == .go(.acknowledge) }
+        page.laid(at("a"), .box, nil, by: new)
+        await told { page.look.key == .none }
+    }
+
     // MARK: The writing sheet
 
     func testAFinishedSendClosesItsOwnSheetAlone() {
