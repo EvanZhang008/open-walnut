@@ -21,6 +21,7 @@ import { framesDrawn } from './thread-close-motion-helpers'
 import { PROD, cardSel, openLead, preparePage } from './thread-leave-stay-helpers'
 import { ago as at, asked, card, cardBase, cardBefore, greyed, holdSweepMoment, key, rail, swept, threadsOf } from './thread-sweep-helpers'
 import { SWEEP_ID } from '../../../src/core/org/thread-sweep'
+import { storedThreads } from '../../helpers/numbered-threads.js'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
@@ -58,7 +59,7 @@ test.beforeAll(async ({ request }) => {
     made.push((await send<{ task: { id: string } }>(request, 'post', '/api/tasks', { title: `Bed work ${l.v.width} ${STAMP}`, project: l.project, source: 'local' })).task.id)
     l.task = (await send<{ task: { id: string } }>(request, 'post', '/api/v1/org/contact', { to: l.project })).task.id
     made.push(l.task)
-    fs.writeFileSync(`${walnutHome}/org/threads/${l.task}.json`, JSON.stringify({ version: 1, taskId: l.task, threads: [
+    fs.writeFileSync(`${walnutHome}/org/threads/${l.task}.json`, storedThreads({ version: 1, taskId: l.task, threads: [
       { ...cardBase(STAMP, l.need, 'Fruit cage', 'needs', 2), reply: 'Which stakes for the fruit cage?', replyAt: at(1), options: OPTIONS, messages: [asked(`tm-${l.need.slice(3)}`, 6, 'Plan the fruit cage.')] },
       ...l.beds.map((id, k) => ({ ...cardBase(STAMP, id, BEDS[k]!, 'answered', 10 + k), messages: [asked(`tm-${id.slice(3)}`, 13 + k, 'Is the tray sown?', { text: `Yes: ${BEDS[k]!.toLowerCase()} is sown and under glass.`, minAgo: 10 + k })] })),
       ...l.old.map((id, k) => cardBefore(STAMP, id, k ? 'The old cold frame' : 'The old water trough')),

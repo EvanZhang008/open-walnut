@@ -15,7 +15,7 @@ import { readsPaint, type PaintReader } from './painted-frames'
 import { isolateUiPrefs } from './todo-panel-helpers'
 import { holdServerFlags, type RestoreServerFlags } from './server-flags'
 import { framesDrawn } from './thread-close-motion-helpers'
-import { removeTask, send, startNode, writeLeadThreads } from './thread-reply-card-helpers'
+import { numberThreads, removeTask, send, startNode, writeLeadThreads } from './thread-reply-card-helpers'
 
 const PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
@@ -55,11 +55,13 @@ let lead = '', sid = '', release: RestoreServerFlags | undefined
 
 const card = (w: number, walk: Walk) => {
   const id = idOf(w, walk), rp = id.replace('th-', 'rp-').slice(0, -1), own = walk === 'own', askId = id.replace('th-', 'ask-'), Q = askOf(w, walk)
+  // The message that asks holds the card's summary, as every write of the server stores it.
+  const reply = walk === 'longer' || walk === 'typed' || walk === 'reloaded' ? `${NEWS}\n\n${WHY}` : WHY
   const news = { id: `${rp}1`, name: 'A1', at: ago(200), filedAt: ago(200), kind: 'update', text: NEWS, from: 'opener', n: 1 }
-  const ask = { id: `${rp}2`, name: own ? 'A1' : 'A2', at: ago(20), filedAt: ago(20), kind: 'ask', text: WHY, from: 'line', ask: Q, askId, options: BEDS, n: own ? 1 : 2 }
+  const ask = { id: `${rp}2`, name: own ? 'A1' : 'A2', at: ago(20), filedAt: ago(20), kind: 'ask', text: reply, from: 'ask', ask: Q, askId, options: BEDS, n: own ? 1 : 2 }
   return {
     id, title: `Bulbs, ${walk} ${w} ${STAMP}`, titled: true, state: 'needs', ask: Q, askId, needsAt: ago(20), options: BEDS.map((label, i) => ({ id: `bed-${i + 1}`, label })), latest: 'Waiting for the bed',
-    reply: walk === 'longer' || walk === 'typed' || walk === 'reloaded' ? `${NEWS}\n\n${WHY}` : WHY, replyAt: ago(20), createdAt: ago(200), updatedAt: ago(20), description: 'Choose the bed for the bulbs, so that they are planted before the frost.', messages: [],
+    reply, replyAt: ago(20), createdAt: ago(200), updatedAt: ago(20), description: 'Choose the bed for the bulbs, so that they are planted before the frost.', messages: [],
     opener: { text: own ? WHY : NEWS, at: ago(own ? 20 : 200), from: 'node', by: `task:${lead}`, req: 1, round: 'A', replies: own ? [ask] : [news, ask] },
   }
 }
@@ -75,6 +77,7 @@ test.beforeAll(async ({ request }) => {
   lead = (await send<{ task: { id: string } }>(request, 'post', '/api/v1/org/contact', { to: project })).task.id
   made.push(lead)
   writeLeadThreads(walnutHome, lead, WIDTHS.flatMap((w) => WALKS.map((walk) => card(w, walk))))
+  await numberThreads(request, lead, idOf(WIDTHS[0], WALKS[0]))
   sid = await startNode(request, lead)
   await send(request, 'patch', `/api/tasks/${lead}`, { threads_only: true })
 })
