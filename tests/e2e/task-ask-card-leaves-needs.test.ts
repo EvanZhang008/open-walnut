@@ -2,14 +2,14 @@
  * A decision whose card leaves needs without his answer is asked again (2026-12-15, review of the
  * change that lets a needs card of the task's own session take the task's question,
  * thread-report-ask.ts keepAskOnThread). Once the card took it, the task's report asks nothing; if
- * the card then stops asking while the session is idle (an agent sets it pending or working, closes
- * or snoozes it, Walnut moves it with its work), nothing asked the decision any more: it was on no
+ * the card then stops asking while the session is idle (an agent sets it pending or working, or closes
+ * it, Walnut moves it with its work), nothing asked the decision any more: it was on no
  * card, in no box. The rule held here, through the real routes (only the Claude CLI faked): while a
  * decision the task asked has no answer of his, it is asked in exactly one place he sees; when the
  * card that took it stops asking without his answer, the task's report asks it again at the next
  * status derive (ask-taken.ts askAgainIfCardLeft), and its place goes back on his request
  * card. His own answer, his own close or snooze, and a merge or move that carries the decision never
- * bring it back; and a card still waiting keeps it alone.
+ * bring it back; and a card still waiting keeps it alone, one an agent snoozed too (only his own Snooze puts it aside).
  *
  * Invented garden data.
  */
@@ -31,6 +31,7 @@ import { createSessionRecord, updateSessionRecord } from '../../src/core/session
 import { syncUserStatuses, settleUserStatusSync, _dropNodeThreadsForTesting } from '../../src/core/user-status-sync.js'
 import { askThreadsNow } from '../../src/core/org/keeps-threads.js'
 import { readThreads, writeThreadsFor } from '../../src/core/org/threads-store.js'
+import { snoozedNow } from '../../src/core/org/thread-view.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
 import type { Task } from '../../src/core/types.js'
 import { takenAsksOf } from '../../src/core/org/ask-taken-report.js'
@@ -182,7 +183,6 @@ const AGENT_EXITS: Record<string, (id: string, card: string, sid: string) => Pro
   "an agent's thread_update to working": (id, card, sid) => call(`/tasks/${id}/threads/${card}`, 'PATCH', { state: 'working', reply: 'Checking the soil in both beds again.' }, sid),
   "an agent's close as finished (acked)": (id, card, sid) => call(`/tasks/${id}/threads/${card}`, 'PATCH', { close: 'acked', close_why: 'The beds were sorted in another card.' }, sid),
   "an agent's close as no longer valid (dropped)": (id, card, sid) => call(`/tasks/${id}/threads/${card}`, 'PATCH', { close: 'dropped', close_why: 'The seedlings need another week inside.' }, sid),
-  "an agent's snooze": (id, card, sid) => call(`/tasks/${id}/threads/${card}`, 'PATCH', { snooze: '4h' }, sid),
 }
 
 describe('the card that took the question leaves needs without his answer', () => {
@@ -519,15 +519,17 @@ describe('his own word, and a card still waiting, never bring it back', () => {
     await expectNotAskedAgain(id, 'his close')
   })
 
-  it('his snooze of the card', async () => {
-    const sid = 'askback-his-snooze'
-    const id = await taskWithSession('Leek beds 9', sid)
-    const { askId, ask } = await questionOnHisRequest('9', id, sid, 'radishes')
-    const card = await cardTakesIt(id, sid, '9', 'radishes', ask, askId)
-    const r = await call(`/tasks/${id}/threads/${card}`, 'PATCH', { snooze: '4h' })
+  it.each(['human', 'agent'] as const)('a snooze of the card by %s: his puts it aside, an agent\'s leaves it asking him', async (who) => {
+    const sid = `askback-snooze-${who}`, his = who === 'human', k = his ? '9' : 'e'
+    const id = await taskWithSession(`Leek beds ${k}`, sid)
+    const { askId, ask } = await questionOnHisRequest(k, id, sid, 'radishes')
+    const card = await cardTakesIt(id, sid, k, 'radishes', ask, askId)
+    const r = await call(`/tasks/${id}/threads/${card}`, 'PATCH', { snooze: '4h' }, ...(his ? [] : [sid]))
     expect(r.status, message(r)).toBe(200)
-    expect((await stored(id, card))?.snoozed?.by).toBe('human')
-    await expectNotAskedAgain(id, 'his snooze')
+    expect((await stored(id, card))?.snoozed?.by).toBe(his ? 'human' : `task:${id}`)
+    await expectNotAskedAgain(id, `a snooze by ${who}`)
+    const now = (await stored(id, card))!
+    expect([now.state, snoozedNow(now)]).toEqual(['needs', his])
   })
 
   it('his answer on the card, then an agent sets it working', async () => {
