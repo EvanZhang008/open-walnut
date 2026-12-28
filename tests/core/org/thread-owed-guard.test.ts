@@ -113,6 +113,7 @@ describe('a count of his questions with no answer is the rule\'s', () => {
     'src/core/org/thread-answer-ack.ts': 'owesHim: whether his own press closes the card',
     'src/core/sessions/dir-listing.ts': 'another thing by the same name: folders whose listing got no answer',
     'src/core/org/unnamed-answer.ts': 'unnamedAnswer: which of his Requests wait, for an answer that names none',
+    'src/core/org/held-thread-model.ts': 'settleHeldThread: the end of a letter or a Board choice closes no card that owes him an answer',
     'src/core/org/thread-return.ts': 'owedSinceAsk: his words since a decision have their answer before the node asks again',
     'src/core/org/thread-reminded.ts': 'waitsOnNode: the threads\' reminder names no message the status calls answered (2026-12-26: it did, and the node answered it a second time)',
   }

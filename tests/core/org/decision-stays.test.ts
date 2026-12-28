@@ -565,6 +565,37 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
       expect((await waits()).head).not.toMatch(/decide|read/)
     })
 
+    it.each<[string, Raw, 'letter' | 'choice', Raw]>([
+      ['a letter, he pressed', LETTER, 'letter', PRESSED], ['a letter, withdrawn', LETTER, 'letter', GONE],
+      ['a Board choice, he pressed', BOARD, 'choice', PRESSED], ['a Board choice, settled there', BOARD, 'choice', GONE],
+    ])('a question of his with no answer yet outlives the end of the decision beside it: %s', async (_kind, mark, kind, end) => {
+      const Q2 = tm(7)
+      await opens({ ...mark, messages: [{ id: Q2, at: ago(10), text: 'Is the soil deep enough?', asks: 'Is the soil deep enough?', via: 'follow-up', req: 7, round: 'G' }] })
+      expect(unansweredOf(await thread() as never)).toEqual([Q2])
+      await endsItem(kind, end)
+      const t = await thread()
+      expect([t.closed, unansweredOf(t as never), await waits()]).toEqual([undefined, [Q2], { head: 'wip', decide: 0, requests: 0 }])
+      // Answered, and read: the card is done.
+      await node({ state: 'answered', reply: 'It is deep enough.' })
+      expect((await waits()).head).toBe('read')
+      await reads()
+      expect((await waits()).head).toBe('done')
+    })
+
+    it.each<[string, 'letter' | 'choice', Raw]>([['a letter', 'letter', LETTER], ['a Board choice', 'choice', BOARD]])('%s nobody needs any more never brings a card he put aside back early; his own press does', async (_kind, kind, mark) => {
+      const snoozed = async (end: Raw) => {
+        await opens(mark, false); await patchThread(N, ID, { snooze: '2d' } as never, 'human')
+        const until = (await thread()).snoozed.until
+        expect((await waits()).head).toBe('wait')
+        await endsItem(kind, end)
+        return until
+      }
+      const until = await snoozed(GONE)
+      expect([(await waits()).head, (await thread()).snoozed?.until, (await thread()).closed]).toEqual(['wait', until, undefined])
+      await snoozed(PRESSED)
+      expect([(await waits()).head, (await thread()).snoozed]).toEqual(['read', undefined])
+    })
+
     it('a letter that is only gone was decided by nobody: its question is the card\'s own then, and his chat words the agent quotes end it', async () => {
       await opens(LETTER); await node({ state: 'working', reply: 'I am filling the bed.' })
       await writeThreadsFor(N, (cur) => ({ file: settleLetterThread(cur, ID, { kind: 'moot', words: 'It was withdrawn.' } as never, new Date().toISOString())!.file, out: null }))

@@ -17,7 +17,7 @@ import { holdsHeld, liveHeld, markOf, type HeldKind, type Marks } from './held-m
 import type { Picked } from './thread-ask-choices.js';
 import { wasAsked } from './thread-requests-replies.js';
 import { itemOver, itemPicked, itemPickMoved, itemTold, type ItemEnd } from './thread-picked.js';
-import { holdsForHim, type Status5Thread } from './thread-status5.js';
+import { holdsForHim, unansweredOf, type Status5Thread } from './thread-status5.js';
 
 // The reads of whether a thread still holds its item are pure, for the web too (held-marks.ts).
 export { holdsHeld, liveHeld, type HeldKind };
@@ -56,7 +56,7 @@ type BoardAsks = Pick<ItemEnd, 'asks' | 'offers'>;
 
 /** How the item ended, as its thread says it. */
 export type HeldOutcome =
-  /** He answered it himself: nothing new for him, so the thread closes as known, once no other message on it is his to read. `pick`: the choice he pressed; none when he wrote back. `asks`, `offers`: what its Board asks there now (choice-thread-model.ts choiceAsks). */
+  /** He answered it himself: nothing new for him, so the thread closes as known, once no other message on it is his to read and no question of his waits. `pick`: the choice he pressed; none when he wrote back. `asks`, `offers`: what its Board asks there now (choice-thread-model.ts choiceAsks). */
   | { kind: 'his'; words: string; pick?: Picked } & BoardAsks
   /** Someone answered it for him (a lead, a VP, Main, another task): news for him, so it stays as answered. */
   | { kind: 'for_him'; words: string } & BoardAsks
@@ -119,7 +119,11 @@ export function settleHeldThread(file: ThreadsFile, threadId: string, kind: Held
   // The end of its item settles that item alone. Closed over a message he has not read, the card said Done and nobody showed him the answer again (2026-12-28).
   const told = outcome.kind === 'moot' ? itemTold(cur, kind, at, outcome.why?.trim()) : null;
   const left = told ? { ...ended, ...(told.opener ? { opener: told.opener } : {}), messages: told.messages, entriesRead: told.entriesRead } : ended;
-  if (holdsForHim(left as unknown as Status5Thread, Date.parse(at))) return swap(left);
+  // So does a question of his with no answer: he is owed it, and a closed card owes nobody. The end of the item answers none of them, so the card is asked as it stood.
+  if (holdsForHim(left as unknown as Status5Thread, Date.parse(at)) || unansweredOf(cur as unknown as Status5Thread).length) {
+    // An end that is not his takes no Snooze of his off: he put off the rest of the card too.
+    return swap(by !== 'human' && cur.snoozed ? { ...left, snoozed: cur.snoozed } : left);
+  }
   // The closed card says how it ended, in the one field every close says it in (thread-node-close.ts).
   const why = closeWhyOf(outcome.words) || 'It needs no answer any more.';
   return swap({ ...ended, ...(outcome.kind === 'his' ? { closed: { how: 'acked', at, by, why, reacted: true, told: true } } : { closed: { how: 'dropped', at, by, why, told: true } }) } as OrgThread);

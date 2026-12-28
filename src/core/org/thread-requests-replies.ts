@@ -271,8 +271,8 @@ export function fileReplies(e: Edit, before: OrgThread | undefined, madeHere: bo
       const guess: ReplySays = t.reply_by !== 'human' && endedMoot(base, t) ? TOLD : t.state === 'needs' ? { kind: 'ask' } : t.state === 'answered' ? { kind: 'answer' } : madeHere && TELLS.has(t.state) ? TOLD : { kind: 'update' };
       const told = kindSaid(said, guess, at);
       const kind = told.kind;
-      // His own words (how he answered a letter or a Board choice: held-thread-model.ts) are never his to read; a node's note under them is filed apart, with its own read mark (withoutNote, fileOlder).
-      const his = t.reply_by === 'human' ? { acted: { at: t.replyAt ?? at, how: 'reply' as const } } : {};
+      // His own words (how he answered a letter or a Board choice: held-thread-model.ts) are never his to read and answer no question of his; a node's note under them is filed apart, with its own read mark (withoutNote, fileOlder).
+      const his = t.reply_by === 'human' ? { acted: { at: t.replyAt ?? at, how: 'reply' as const }, noAnswer: true as const } : {};
       // Named only now, they are said now: no words answer a question he asked after them.
       const ev: Filing = { at: named ? at : t.replyAt ?? at, text: words, ...told, ...his, from: 'summary', ...wrote, ...(turn?.at ? { saidAt: turn.at } : {}), ...(t.reply_sid ? { sid: t.reply_sid } : {}), ...(t.reply_host ? { host: t.reply_host } : {}), ...askOf(t, kind) };
       const restated = put && !place && said?.answeredNone && kind === 'answer' ? restatedAnswer(e, prev && splitEarlier(prev).head, splitEarlier(words).head) : null;
