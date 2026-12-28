@@ -32,7 +32,7 @@
 .thread-light-where-request { margin-inline-start: 4px; font-weight: 600; color: var(--fg); }
 .thread-light-where-request[data-none] { display: none; }
 .thread-light-where-row { display: flex; align-items: baseline; justify-content: space-between; gap: 24px; }
-.thread-light-where-row > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.thread-light-where-row > .thread-light-where-card { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .thread-light-where-row > small { flex: none; font-size: var(--font-size-sm); color: var(--fg-muted); }
 
 /* Cards scrolled under it fade out at its foot. */

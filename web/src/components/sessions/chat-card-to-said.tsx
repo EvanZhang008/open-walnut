@@ -7,6 +7,7 @@ import { ICON_ARROW_DOWN } from '@/components/common/Icons';
 import { chatIndexOf, type FiledWords } from '@/components/org/thread-chat-jump';
 import { firstWords } from '@/components/org/card-field-target';
 import { REPLIED_WORD } from '@/components/org/stay-words';
+import { jumpBlock } from '@/utils/chat-room';
 import { findChatRow, markChatRow, rowMissingText, showChatRow } from '@/utils/chat-row-jump';
 import { STAY_LIVE } from '@/utils/stay-live';
 import { useThreadToast } from './ThreadPanelToast';
@@ -37,7 +38,7 @@ export function ToSaid({ m, sending }: { m: FiledWords; /** On its way: the chat
       // One the chat's record holds the chat goes to itself: a chat that follows its end takes any other scroll back.
       const index = row?.closest('.chat-thread-card') ? undefined : row?.closest<HTMLElement>('[data-msg-index]')?.dataset.msgIndex;
       if (history && index !== undefined) showChatRow(history, Number(index));
-      else if (row) { jumpTo(row, { block: 'center' }); markChatRow(row); }
+      else if (row) { jumpTo(row, { block: jumpBlock(row) }); markChatRow(row); }
       return !!row;
     };
     if (!history || (sending && show(drawnRow(history, m.text)))) return;

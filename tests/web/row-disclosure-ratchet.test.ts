@@ -47,6 +47,8 @@ const NOT_ROW_STATE: Record<string, string> = {
   'components/sessions/PassageCommentMarks.tsx:open': 'a passage comment popover',
   'components/sessions/QuotePinPopover.tsx:open': 'a quote-pin popover',
   'components/org/ThreadTaskChips.tsx:open': "the task picker over a thread's card (+ Task)",
+  'components/org/OrgThreadSnooze.tsx:open': "the Snooze menu over a thread's card, a portalled layer hung from its key",
+  'components/common/DatePicker.tsx:open': "a date's month popover, a portalled layer; the Snooze menu draws the month inline, where nothing opens",
   'components/sessions/QuotePinSelectionBar.tsx:commentOpen': 'the selection bar comment box',
   'components/sessions/SessionPinnedToc.tsx:open': 'the pinned-messages menu',
   'components/sessions/ThreadCommentCard.tsx:expanded': 'a comment card in the side thread, not a chat row',

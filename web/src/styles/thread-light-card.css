@@ -109,10 +109,10 @@
 .org-request-mine:is([data-cut], [data-pictures]) > .org-request-more { display: flex; }
 /* Open, the key is there for the keyboard alone, over the end of his words while it has the focus. */
 .org-request-mine[data-whole] > .org-request-more { display: flex; background: none !important; }
-.org-request-mine[data-whole] > .org-request-more > :not(:focus-visible) { opacity: 0; pointer-events: none; }
+.org-request-mine[data-whole] > .org-request-more > .org-request-more-key:not(:focus-visible) { opacity: 0; pointer-events: none; }
 /* Only words that go on are a key. */
 .thread-light .org-request-mine:not([data-cut], [data-whole], [data-pictures], [data-to-chat]) .session-msg-user { cursor: auto; }
-.org-request-to-chat { margin-inline-start: 8px; line-height: 20px; }
+.btn.org-request-to-chat { margin-inline-start: 8px; line-height: 20px; }
 /* Shut, his pictures are counted, not drawn; the key and the count have room of their own beside words that end before them. */
 .org-request-mine[data-pictures]:not([data-whole]) :is(.inline-image-block, .picture-strip, [src]) { display: none; }
 /* Room for the count after his last word, or his words lay under it. Kept while they are cut too, so what is cut never turns on it. */

@@ -82,6 +82,16 @@ const ITEM = '[data-testid="thread-time-item"]';
 const NONE: readonly Stood[] = [];
 
 const itemId = (c: Conversation): string => c.id;
+/** `ids` but those `gone` names; the very same set when it names none of them, so holding it again draws nothing. */
+const without = (ids: ReadonlySet<string>, gone: (id: string) => boolean): ReadonlySet<string> => {
+  const left = [...ids].filter((id) => !gone(id));
+  return left.length === ids.size ? ids : new Set(left);
+};
+/** The List's own group of a thread, by its one reader; asked once a thread. Made here, so what it keeps is these values and no draw of the list. */
+const groupReader = (now: number, atWork: ReturnType<typeof useAtWork>, node: ReturnType<typeof backingNode>, shared: ReadonlySet<string>): (t: OrgThread) => ThreadGroup => {
+  const by = new Map<OrgThread, ThreadGroup>();
+  return (t) => by.get(t) ?? by.set(t, threadGroupOf(t, true, now, atWork, node, shared)).get(t)!;
+};
 const asksHere = (t: OrgThread): boolean => decidesHere(asAsked(t));
 /** He wrote words for a question the thread asks no more, and has not sent them: its first item shows them, so it is no line and under none. */
 const leftWords = (t: OrgThread): boolean => leftReplies(t.id).length > 0 || (wroteAnswer(t.id) && goneWords(t.id, askedNow(t, asksHere(t)).map(askedOf)).length > 0);
@@ -222,9 +232,9 @@ export function ConversationList({ threads: given, root, handle, from, name, wai
   // What comes to an item he has in sight waits behind its "1 new" (useNewsLater.ts).
   const { threads, news: later } = useNewsLaterIn(useReplacedLaterIn(given), joined);
   // The read ones he opened, this visit only.
-  const [opened, setOpened] = useState<ReadonlySet<string>>(new Set());
+  const [opened, openedNow, setOpened] = useHeldState<ReadonlySet<string>>(() => new Set());
   // The conversations of each line of handled ones he opened, this visit only.
-  const [spread, setSpread] = useState<ReadonlySet<string>>(new Set());
+  const [spread, spreadNow, setSpread] = useHeldState<ReadonlySet<string>>(() => new Set());
   // Rises as the order is made by the time again.
   const [turn, setTurn] = useState(0);
   // Each thread's conversations, made again only for a thread that changed (new facts start them afresh).
@@ -268,8 +278,7 @@ export function ConversationList({ threads: given, root, handle, from, name, wai
   const firsts = useMemo(() => firstsOf(list, greyed), [list, greyed]);
   // Of a thread he put aside: none of it is for him till it is back, and it is under a line of its own (the lighter list alone has them, inTime).
   const aside = (c: Conversation) => snoozedNow(c.t, now);
-  // The List's own group of a thread, by its one reader; asked once a thread.
-  const atWork = useAtWork(), groupOf = useMemo(() => { const by = new Map<OrgThread, ThreadGroup>(); return (t: OrgThread) => by.get(t) ?? by.set(t, threadGroupOf(t, true, now, atWork, backingNode(owner), shared)).get(t)!; }, [now, atWork, owner, shared]);
+  const atWork = useAtWork(), groupOf = useMemo(() => groupReader(now, atWork, backingNode(owner), shared), [now, atWork, owner, shared]);
   const { top, rests, setOpen: openRest } = useForHim(name, turn, list, itemId, (c) => (!aside(c) && needsHimIn(c, greyed.has(c.id))) || (firsts.get(c.t.id) === c && leftWords(c.t)) || (joined && wroteIn(c, firsts.get(c.t.id) === c)) || sentHere.some((x) => x.thread === c.t.id && boxesIn(c).some((b) => b.messages.some((m) => filedAs(x.s, m)))), joined ? LIGHT_RESTS : undefined, joined ? (c) => (aside(c) ? 'wait' : restOf(c, groupOf(c.t))) : undefined);
   const place = placed(was.current, top);
   const whole = useRef(new Set<string>());
@@ -318,15 +327,15 @@ export function ConversationList({ threads: given, root, handle, from, name, wai
   const [turnedAway, turnAway] = useState(0), owes = useRef<ReadonlySet<string>>(new Set());
   const foldOut = useLeanCallback((ids?: readonly string[]) => {
     const itemsNow = [...(root.current?.querySelectorAll<HTMLElement>(ITEM) ?? [])], keeps = new Set([...owes.current, ...itemsNow.filter((x) => x.querySelector(MIC_AT_WORK)).map((x) => x.dataset.group ?? '')]);
-    const gone = (id: string) => (!ids || ids.includes(id)) && !keeps.has(id), without = (s: ReadonlySet<string>) => (s.size ? new Set([...s].filter((id) => !gone(id))) : s);
+    const gone = (id: string) => (!ids || ids.includes(id)) && !keeps.has(id);
     for (const id of [...whole.current]) if (gone(id)) whole.current.delete(id);
     if (ids) {
       const box = scrollBoxOf(root.current), view = box?.getBoundingClientRect();
       const el = view && itemsNow.find((x) => { const r = x.getBoundingClientRect(); return r.bottom > view.top && r.top < view.bottom && !gone(x.dataset.group ?? ''); });
       if (el?.dataset.group) pressed.current = { id: el.dataset.group, at: placeInList(el) };
     }
-    setOpened(without);
-    setSpread((s) => (ids ? s : without(s)));
+    setOpened(without(openedNow.current, gone));
+    if (!ids) setSpread(without(spreadNow.current, gone));
     turnAway((n) => n + 1);
   }, []);
   useEffect(() => onClearAll(() => foldOut()), [foldOut]);
@@ -381,7 +390,8 @@ export function ConversationList({ threads: given, root, handle, from, name, wai
     pressed.current = null;
     if (el) keepAt(el, p!.at);
   }, [opened, turnedAway]);
-  const onOpen = useLeanCallback((id: string, open: boolean) => { if (!open) whole.current.delete(id); const el = itemOf(id); pressed.current = el ? { id, at: placeInList(el, placeInView(el)) } : null; setOpened((s) => { const next = new Set(s); if (open) next.add(id); else next.delete(id); return next; }); }, []);
+  // Always a set of its own: one kept whole is in none, and it is its line again only by the draw this starts.
+  const onOpen = useLeanCallback((id: string, open: boolean) => { if (!open) whole.current.delete(id); const el = itemOf(id); pressed.current = el ? { id, at: placeInList(el, placeInView(el)) } : null; const next = new Set(openedNow.current); if (open) next.add(id); else next.delete(id); setOpened(next); }, []);
 
   // A jump to a thread from outside (the count's next, a chat's thread line): its newest conversation for him, marked a moment.
   const [goal, setGoal] = useState<string | null>(null);
@@ -424,7 +434,7 @@ export function ConversationList({ threads: given, root, handle, from, name, wai
     if (!isHandled(r)) return drawOne(r);
     // One of them he opened, or a jump did, is in sight with the line it is behind.
     const open = r.list.some((c) => spread.has(c.id) || opened.has(c.id)), ids = r.list.map((c) => c.id);
-    const turn = () => { const without = (s: ReadonlySet<string>) => new Set([...s].filter((id) => !ids.includes(id))); setSpread((s) => (open ? without(s) : new Set([...s, ...ids]))); if (open) setOpened(without); };
+    const turn = () => { const mine = (id: string) => ids.includes(id); setSpread(open ? without(spreadNow.current, mine) : new Set([...spreadNow.current, ...ids])); if (open) setOpened(without(openedNow.current, mine)); };
     return <HandledLine key={r.key} h={r} open={open} onTurn={turn} now={now} thread={!open && r.list.includes(firsts.get(r.list[0]!.t.id)!) ? { [THREAD_ITEM]: '' } : {}}>{r.list.map((c) => drawOne(c, true))}</HandledLine>;
   };
   if (!list.length) return <EmptyState size="section" title="No conversations yet" />;

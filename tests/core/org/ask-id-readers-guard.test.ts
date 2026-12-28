@@ -46,6 +46,7 @@ const READS: Readonly<Record<string, number>> = {
   'src/core/org/pressed-question.ts#questionsOf': 3,
   'src/core/org/thread-repick.ts#changedPicks': 2,
   'web/src/components/org/kept-question.ts#askedAs': 2,
+  'web/src/components/org/news-later.ts#readOn': 2,
   'src/core/approvals/led-mirrors.ts#readLedAskState': 3,
   'src/core/org/thread-one-shape-once.ts#saidOnce': 2,
   'src/core/org/thread-one-shape-steps.ts#askedTime': 2,

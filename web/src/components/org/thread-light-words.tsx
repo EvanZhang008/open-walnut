@@ -60,7 +60,7 @@ export function LightSaid({ m, t, onShow, waits, sent, lead, children }: { /** N
       {/* Open, it is the keyboard's way back alone: a press on the words is the pointer's. */}
       <span className="org-request-more">
         {!whole && says && <>{dots}<span className="org-request-pictures">{says}</span></>}
-        <button type="button" className="btn btn-link btn-sm btn-link-strong" data-testid="org-request-more" aria-expanded={whole} aria-label={whole ? 'Show less of what you wrote' : 'Show all of what you wrote'} {...STAY_LIVE} onClick={turn}>{whole ? 'Less' : <>{!says && dots}More</>}</button>
+        <button type="button" className="btn btn-link btn-sm btn-link-strong org-request-more-key" data-testid="org-request-more" aria-expanded={whole} aria-label={whole ? 'Show less of what you wrote' : 'Show all of what you wrote'} {...STAY_LIVE} onClick={turn}>{whole ? 'Less' : <>{!says && dots}More</>}</button>
       </span>
     </div>
   );
