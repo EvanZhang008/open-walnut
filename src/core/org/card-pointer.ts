@@ -1,6 +1,6 @@
 /**
- * A decision pointer that names a card: `same_as: th-...`, or a task id whose card asks the writer's
- * words or names the writer. The card may be on any node's Threads (an Org node's too, which
+ * A decision pointer that names a card: `same_as: th-...`, or the id of a task with one card that can be
+ * meant (cardsFor). The card may be on any node's Threads (an Org node's too, which
  * thread-held-decision.ts never reads). The pointer keeps the card's id, so whether it still asks,
  * whether he answered, and what the writer is told are all read from that one card. Pure.
  *
@@ -12,7 +12,7 @@
  *  - closed and written anew, or asked again on the card under another id in other words: nothing links the
  *    two, so the pointer holds nothing and the writer's own ask is on him.
  */
-import { isDecisionId, oneDecision } from '../ask-decision.js';
+import { isDecisionId } from '../ask-decision.js';
 import { askKey, type RelativeAsk } from '../same-ask.js';
 import type { StatusReport } from '../user-status.js';
 import type { Task } from '../types.js';
@@ -51,12 +51,14 @@ export function openCardsOf(owner: Task, rows: readonly OrgThread[]): OrgThread[
   return askThreadsServed(owner, rows).filter(cardStillAsks);
 }
 
-/** The card whose question is `hint` in other words, as it asks that one, and the open cards that name `asker`. */
-export function cardsFor(cards: readonly OrgThread[], asker: string, hint: string | undefined): { words?: OrgThread; naming: OrgThread[] } {
-  return {
-    words: hint ? cards.flatMap(decisionsAsked).find((c) => oneDecision({ ask: cardWords(c) }, { ask: hint })) : undefined,
-    naming: cards.filter((c) => c.tasks?.includes(asker)),
-  };
+/**
+ * The open card (openCardsOf) a pointer means that names their task alone: the only one, or of several the only
+ * one whose `tasks` list `asker`. No words are compared; with several and no such one, `one` is absent and the
+ * session names the card by its id. `naming`: the cards that list the asker.
+ */
+export function cardsFor(cards: readonly OrgThread[], asker: string): { one?: OrgThread; naming: OrgThread[] } {
+  const naming = cards.filter((c) => c.tasks?.includes(asker));
+  return { one: cards.length === 1 ? cards[0] : naming.length === 1 ? naming[0] : undefined, naming };
 }
 
 /** The card `threadId` names on this list now: itself, or the one a merge put it under (threads-model.ts threadIdNow). */

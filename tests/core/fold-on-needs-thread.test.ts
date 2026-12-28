@@ -258,18 +258,17 @@ describe('a fold under a decision its holder carries on a needs thread', () => {
     expect(of(there, 'mate').user_status).toMatchObject({ state: 'waiting', sameAsk: { id: 'holder', answered: true } })
   })
 
-  it('B1 through same_as: a pointer to a holder whose decision is only on its thread binds to it, also while its report asks another', async () => {
+  it('B1 through same_as: a pointer to a holder binds to the decision on its only thread, and to its report\'s own while that asks another, whatever the words', async () => {
     const D1 = 'ask-fe4ce0c1'
     const mate = base('mate', { created_at: '2026-11-02T00:00:00.000Z' })
     const report = { state: 'needs' as const, ask: EN.ask, at: ASKED, rule: 2 as const, same_as: 'holder' }
     holderThreads(thread(TH, { state: 'needs', ask: EN.ask, askId: D1 }))
     let tasks = await settle([lead, holder(), mate], NOW)
     expect((await bindDecisionOwnerNow(mate, report, tasks))?.decision_owner).toEqual({ taskId: 'holder', decisionId: D1, askKey: askKey(EN.ask), thread: TH, at: expect.any(String) })
-    // Its report asks another decision of the subject now: the words name the thread's.
+    // Its report asks another decision of the subject now: its task id means that one, whatever the words.
     tasks = swap(tasks, (t) => ({ ...t, status_report: { state: 'needs', ask: EN.other, ask_id: D_OTHER, ask_own: own, at: ASKED, rule: 2 } }))
     tasks = await settle(tasks, NOW)
-    expect((await bindDecisionOwnerNow(mate, report, tasks))?.decision_owner?.decisionId).toBe(D1)
-    expect((await bindDecisionOwnerNow(mate, { ...report, ask: EN.other }, tasks))?.decision_owner?.decisionId).toBe(D_OTHER)
+    for (const ask of [EN.ask, EN.other]) expect((await bindDecisionOwnerNow(mate, { ...report, ask }, tasks))?.decision_owner?.decisionId).toBe(D_OTHER)
   })
 
   it('with Threads off nothing is read and no fold keeps a decision', async () => {

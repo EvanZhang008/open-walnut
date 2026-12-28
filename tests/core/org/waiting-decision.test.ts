@@ -110,11 +110,27 @@ describe('a card that keeps a decision under a later answer', () => {
   })
 })
 
+describe('the card a task id means', () => {
+  const [pump, beds, hose] = ['th-0a0b0c01', 'th-0a0b0c02', 'th-0a0b0c03'].map((id) => ({ ...two(), id, tasks: undefined }) as unknown as OrgThread)
+  const forPump = { ...pump!, tasks: ['pump-worker'] } as OrgThread
+  it('is the only open one', () => {
+    expect(cardsFor([pump!], 'pump-worker').one?.id).toBe(pump!.id)
+  })
+  it('is, of several, the only one that lists the asking task', () => {
+    expect(cardsFor([beds!, forPump, hose!], 'pump-worker').one?.id).toBe(pump!.id)
+  })
+  it('is none when several could be meant, whatever they ask', () => {
+    expect(cardsFor([beds!, hose!], 'pump-worker')).toEqual({ one: undefined, naming: [] })
+    const both = cardsFor([forPump, { ...beds!, tasks: ['pump-worker'] } as OrgThread], 'pump-worker')
+    expect(both.one).toBeUndefined()
+    expect(both.naming).toHaveLength(2)
+  })
+})
+
 describe('a pointer to one of two decisions', () => {
   const beds = pointer({ decisionId: 'ask-beds01', askKey: askKey(OLDER) })
   it('says the one it was set on, while that one waits', () => {
     expect(pointedAt(two(), beds)?.ask).toBe(OLDER)
-    expect(cardsFor([two()], 'pump-worker', OLDER).words?.ask).toBe(OLDER)
   })
   it('one whose decision is over is not held by the other', () => {
     const t = card([asked(5, 'A2', 'ask-beds01', OLDER, ['Larch', 'Oak'], { ask: OLDER, keptOpen: undefined, undecided: undefined, acted: { at: at(6), how: 'done' } }), asked(10, 'A3', 'ask-pump01', WORDS, PICKS)])

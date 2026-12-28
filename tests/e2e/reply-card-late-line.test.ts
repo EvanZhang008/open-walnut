@@ -149,18 +149,20 @@ describe('a decision line later than the status answer\'s read', () => {
     expect(th.askId).toMatch(/^ask-[a-z0-9]+$/)
     expect((await getTask(flow.taskId))!.status_report?.ask).toBeUndefined()
 
-    // A teammate (the same parent) reports the same decision, naming the holder. The holder has two
-    // decisions up (the tomato bed's too): the teammate's words name which (the same content words).
+    // A teammate (the same parent) reports the same decision. The holder has two decisions up (the tomato
+    // bed's too), so its task id is refused, in the card's own words too, and the card's id names which.
     const parent = (await addTask({ title: 'Garden plan', project: 'Garden' })).task.id
     const mate = (await addTask({ title: 'Compost helper', project: 'Garden' })).task.id
     for (const id of [flow.taskId, mate]) await updateTaskRaw(id, { parent_task_id: parent }, { source: 'test' })
     await updateTaskRaw(mate, { phase: 'IN_PROGRESS' }, { source: 'test' })
-    await setTaskReport(mate, {
-      state: 'needs', ask: ASK_BIN, same_as: flow.taskId,
+    const report = (sameAs: string) => setTaskReport(mate, {
+      state: 'needs', ask: ASK_BIN, same_as: sameAs,
       ask_kind: 'single', ask_options: [{ label: 'Wood', recommended: true, detail: 'lasts ten years, costs twice the budget' }, { label: 'Plastic', detail: 'cheaper and lighter, cracks in frost' }],
       ask_more: 'The garden plan needs one compost bin before the autumn leaves. I recommend wood: it lasts longer, but it costs twice the budget he set. Nobody else is touched.',
       user_kind: 'spending', user_kind_why: 'the wooden bin costs twice the budget he set',
     }, { taskId: mate, title: 'Compost helper' })
+    await expect(report(flow.taskId)).rejects.toThrow(bin)
+    await report(bin)
     // The pointer names the card too, with when it bound (decision-owner.ts): the card's answer is what the teammate is told.
     expect((await getTask(mate))!.status_report?.decision_owner).toMatchObject({ taskId: flow.taskId, decisionId: th.askId, askKey: askKey(ASK_BIN), thread: th.id })
     // One card: the holder's thread; the teammate waits on it.

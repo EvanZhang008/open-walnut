@@ -1480,7 +1480,7 @@ export function withAskThreads(s: UserStatus, places: ReadonlyMap<string, string
 function explicitDecisionOwner(task: Task, report: Task['status_report'] | null, facts: StatusFacts): RelativeAsk | undefined {
   const ref = report?.decision_owner;
   if (!ref || !facts.tasksById) return undefined;
-  return resolveDecisionOwner(task, ref.taskId, boardOf(facts), ref, (id) => facts.holderThreads?.get(id), undefined, facts.tasksById, facts.pointedLetters, facts.toldPlaces);
+  return resolveDecisionOwner(task, ref.taskId, boardOf(facts), ref, (id) => facts.holderThreads?.get(id), facts.tasksById, facts.pointedLetters, facts.toldPlaces);
 }
 
 /** The task `report` left the decision to asks him something now; read where explicitDecisionOwner found it is not the pointed ask. Never what that task left for him at its close (heldAsk): words of no decision. */
