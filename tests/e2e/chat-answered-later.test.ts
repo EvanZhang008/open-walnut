@@ -65,6 +65,9 @@ describe('an answer in a later turn, by the number of his chat line', () => {
     const now = await under(shed)
     expect(now['Does the shed roof leak?']).toEqual(['answer: The roof leaks at one nail.'])
     expect(now['Is the shed dry?']).toEqual(['answer: It is dry.'])
+    // The line says which message it is for: what he asked in this turn about something else stays chat.
+    await vi.waitFor(async () => expect((await threads()).filter((t) => t.forNow)).toEqual([]), { timeout: 20_000, interval: 100 })
+    expect(await on('And how warm is it?')).toEqual([])
     const after = await asks('Thanks')
     expect(after.rows[0]!.message).not.toContain('was not applied')
     await ends(after.rows, said)
@@ -75,6 +78,7 @@ describe('an answer in a later turn, by the number of his chat line', () => {
     const next = await asks('Is the kettle on?')
     await ends(next.rows, `It is.\n\n<walnut-card open="${shed}"/>\nTwo lamps fit. The round one is brighter.\n<walnut-card thread="${shed}" state="needs" ask="Which lamp?" options="Round; Square" kind="spending" why="It is his money." latest="A lamp to pick" continues="#${n}"/>`)
     await vi.waitFor(async () => expect(await on('Which lamp fits the shed?')).toEqual([shed]), { timeout: 20_000, interval: 100 })
+    await vi.waitFor(async () => expect(await on('Is the kettle on?')).toEqual([]), { timeout: 20_000, interval: 100 })
     expect((await under(shed))['Which lamp fits the shed?']).toEqual(['ask: Two lamps fit. The round one is brighter.'])
     expect(waitingOnCard((await threads()).find((t) => t.id === shed) as never).map((w) => w.ask)).toEqual(['Which lamp?'])
   }, 120_000)
@@ -102,6 +106,19 @@ describe('an answer in a later turn, by the number of his chat line', () => {
     await ends(q.rows, `Yes.\n\n<walnut-card open="${shed}"/>\nThe ladder is safe.\n${line(shed, 'Ladder safe', ` continues="#${n}"`)}`)
     await vi.waitFor(async () => expect(JSON.stringify(await under(shed))).toContain('The ladder is safe.'), { timeout: 20_000, interval: 100 })
     expect((await threads()).flatMap((t) => t.messages).filter((m) => m.text === 'Is the ladder safe?')).toHaveLength(1)
+  }, 120_000)
+
+  it.each<[string, boolean, boolean]>([['the new one named by no number', false, false], ['both by number', true, false], ['the new one first', false, true]])('(f) two answers on one card, %s: each stands under its own question', async (how, both, first) => {
+    const older = `Is the shed door square, ${how}?`, newer = `And is the floor flat, ${how}?`, n = await looks(older), q = await asks(newer)
+    const block = (words: string, latest: string, more: string) => `<walnut-card open="${shed}"/>\n${words}\n${line(shed, latest, more)}`
+    const blocks = [block('The door is square.', 'Door square', ` continues="#${n}"`), block('The floor is flat.', 'Floor flat', both ? ` continues="#${q.n}"` : '')]
+    await ends(q.rows, (first ? blocks.reverse() : blocks).join('\n\n'))
+    await vi.waitFor(async () => expect(await on(newer)).toEqual([shed]), { timeout: 20_000, interval: 100 })
+    const now = await under(shed)
+    expect([now[older], now[newer]]).toEqual([['answer: The door is square.'], ['answer: The floor is flat.']])
+    const after = await asks('Thanks')
+    expect(after.rows[0]!.message).not.toContain('was not applied')
+    await ends(after.rows, said)
   }, 120_000)
 
   it('(d) a number no message of his has is told as before, and nothing comes back', async () => {

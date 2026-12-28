@@ -225,7 +225,14 @@ export async function applyReplyCards(input: { task: Task; sessionId: string; re
     cards = [...cardsNow(nowFile, mine.cards).filter((c) => !spoken.has(lineSlot(c))), ...earlier, ...said]; // across messages a merge keeps its own slot (lineSlot; carrier rule F2): slotsAmong holds within one message only
     // Each line has the turn's words for its thread, every message's and those of a merge done already (reply-card-merged.ts turnWordsNow); a merge= he did not ask for files its words on its own thread.
     if (!input.wordless && input.replies?.length) ({ cards, reads } = (await import('./reply-card-earlier.js')).withMergeWords(cards, reads, input.replies, nowFile));
-    cards = (await import('./reply-card-merged.js')).turnWordsNow(nowFile, cards, reads, refuse, input.endedAt);
+    // His chat messages they answer count as on their card already, so each answer goes to its own question: one of an earlier turn is put there now (thread-chat-back.ts), this turn's join below.
+    let asFiled = nowFile;
+    if (input.forNow && !input.wordless && !input.outrun) {
+      const named = [{ cards: mine.cards }, ...reads];
+      nowFile = await (await import('./thread-chat-back.js')).chatLinesBack(task.id, sessionId, nowFile, named);
+      asFiled = (await import('./thread-chat-first.js')).withChatPlaced(nowFile, sessionId, named);
+    }
+    cards = (await import('./reply-card-merged.js')).turnWordsNow(asFiled, cards, reads, refuse, input.endedAt);
     // A card with no words of its own takes the words the turn gave its thread, from the turn's messages its end hook carries (reply-card-earlier.ts).
     if (!input.wordless && input.replies?.length) cards = (await import('./reply-card-earlier.js')).withEarlierParts(cards, input.replies, nowFile); cards = await (await import('./card-line-below.js')).linesForBelow(task, sessionId, cards, refuse, { ...(input.endedAt ? { at: input.endedAt } : {}), ...(input.outrun ? { outrun: true } : {}), ...(input.trace !== undefined ? { trace: input.trace } : {}), op: turnBound(sessionId, input.turnSince ?? input.prevEndedAt) }); // threads_explicit_open: a line for a thread below is written there
     // A decision line that could not be read is named by every status question too, until a line for it is written (status-thread-asked.ts).
@@ -246,8 +253,6 @@ export async function applyReplyCards(input: { task: Task; sessionId: string; re
         return (await (await import('./thread-chat-first.js')).joinBeforeLines(forNow, file.threads, [{ cards: mine.cards }, ...placed], decided)) ? store.readThreads(task.id) : file;
       } : undefined;
     if (joinHis) {
-      // One of an earlier turn that a line answers by number stands here again first (thread-chat-back.ts).
-      nowFile = await (await import('./thread-chat-back.js')).chatLinesBack(task.id, sessionId, nowFile, [{ cards: mine.cards }, ...placed]);
       // A line that names a chat-only message of his by number, as it reads once that message is on its thread (reply-card-named-chat.ts).
       const named = (await import('./reply-card-named-chat.js')).linesNamingChat(nowFile, sessionId, [{ cards: mine.cards }, ...placed]), told: SaidRefusal[] = [];
       nowFile = await joinHis(nowFile);

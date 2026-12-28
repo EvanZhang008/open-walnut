@@ -31,7 +31,7 @@
  */
 import { log } from '../../logging/index.js';
 import type { CardRead, CardTag } from '../../lib/card-tag.js';
-import { turnReplyTexts } from '../../lib/card-turn.js';
+import { onlyTells, turnReplyTexts } from '../../lib/card-turn.js';
 import { closesNow } from './reply-card-decision.js';
 import { threadIdNow, type OrgThread, type ThreadMessage, type ThreadsFile } from './threads-model.js';
 import { waitsOnHisDecisionFor } from './thread-one-matter.js';
@@ -46,6 +46,8 @@ export type TurnPlace = { how: 'opened' } | { how: 'join'; into: string } | { ho
 const writtenBy = (c: Pick<CardTag, 'thread' | 'merge'>): string => c.merge ?? c.thread;
 /** A line that names `id` in any form: its own line, a merge into it, a sub-card under it. */
 const namesIt = (c: Pick<CardTag, 'thread' | 'merge' | 'under' | 'named'>, id: string): boolean => c.thread === id || c.named === id || c.merge === id || c.under === id;
+/** A line whose `continues` says which of his messages it is for. */
+const namesHis = (c: Pick<CardTag, 'continues' | 'byId' | 'also'>): boolean => [c, ...(c.also ?? [])].some((x) => !!x.continues?.length || !!x.byId?.continues?.length);
 /** A line whose `continues` names one of his messages in `p`, by its number on this node or its id: its answer is for that message. Pure. */
 export const namesHisLine = (c: Pick<CardTag, 'continues' | 'byId' | 'also'>, p: Pick<OrgThread, 'messages'> | undefined): boolean =>
   !!p && [c, ...(c.also ?? [])].some((x) => p.messages.some((m) => (m.req !== undefined && !m.reqNode && !!x.continues?.includes(m.req)) || !!x.byId?.continues?.includes(m.id)));
@@ -79,7 +81,7 @@ export function placementLines(file: Pick<ThreadsFile, 'threads'>, reads: readon
  *  1. A line names it in any form: the node's word already, `opened` (its marks go, it is a card).
  *  2. Else a line's continues names it: it `join`s that line's thread, however many the lines write (2026-12-28: a reply on two
  *     threads left his question on neither, and its answer went under his older one). Named by two lines, the first whose thread can take it has it.
- *  3. Else the turn's lines write exactly one thread (a merge line writes its target; a thread merged
+ *  3. Else, where a line there has words and names no message of his (or none there names one), the turn's lines write exactly one thread (a merge line writes its target; a thread merged
  *     away by a line writes none), open here and not waiting on a decision his words could answer (one
  *     asked after them, as by this turn's own line, they cannot; with every message read on its own, none can by joining,
  *     asked-answer.ts): it `join`s that one.
@@ -91,7 +93,10 @@ export function placeTurn(threads: readonly OrgThread[], lines: readonly CardTag
   const byId = new Map(threads.map((t) => [t.id, t] as const));
   const away = new Set(lines.filter((c) => c.merge && c.merge !== c.thread).map((c) => c.thread));
   const takers = [...new Set(lines.map(writtenBy))].filter((id) => !away.has(id));
-  const one = takers.length === 1 ? byId.get(takers[0]!) : undefined;
+  // A line that says which of his lines it is for takes those alone (2026-12-28: his question about another matter came with them, and
+  // stood there with no answer). Words beside it on a line that names none are for what he asks now: that comes, with its answer.
+  const its = lines.filter((c) => writtenBy(c) === takers[0]), takesTurn = !its.some(namesHis) || its.some((c) => !namesHis(c) && !onlyTells(c) && !!c.part?.trim());
+  const one = takers.length === 1 && takesTurn ? byId.get(takers[0]!) : undefined;
   const out = new Map<string, TurnPlace>();
   for (const p of marked) {
     const said = lines.find((c) => !away.has(writtenBy(c)) && namesHisLine(c, byId.get(p.id)) && joinable(byId.get(writtenBy(c)), byId.get(p.id))), to = said ? byId.get(writtenBy(said)) : one;
@@ -101,6 +106,20 @@ export function placeTurn(threads: readonly OrgThread[], lines: readonly CardTag
     else out.set(p.id, { how: 'chat' });
   }
   return out;
+}
+
+/**
+ * `file` as it reads once the turn's lines (`reads`) are written: each chat-only message of his on the thread it joins before them.
+ * For the reader that gives each line's words to one of his questions (turn-words.ts byRequest), which runs before the joins: with
+ * neither on the card yet, a number named nothing there, and the answers to two of his chat questions were one reply under one of
+ * them (2026-12-28). Nothing is written. Pure but for placeTurn's switches.
+ */
+export function withChatPlaced(file: ThreadsFile, sid: string, reads: readonly Pick<CardRead, 'cards'>[]): ThreadsFile {
+  const marked = chatOnlyOf(file.threads, sid);
+  if (!marked.length) return file;
+  const lines = placementLines(file, reads), places = placeTurn(file.threads, lines, marked);
+  const on = (id: string): ThreadMessage[] => marked.flatMap((t) => { const p = places.get(t.id); return p?.how === 'join' && p.into === id && !joinsAfter(lines, id) ? t.messages : []; });
+  return { ...file, threads: file.threads.map((t) => { const more = on(t.id); return more.length ? { ...t, messages: [...t.messages, ...more].sort((a, b) => a.at.localeCompare(b.at)) } : t; }) };
 }
 
 /** The most messages the reminder names in each of its parts, and the characters of each it quotes. */

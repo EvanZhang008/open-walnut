@@ -52,6 +52,7 @@ const LISTED: Record<string, Why> = {
   'src/core/org/reply-card-stop.ts:check': { why: 'the Stop check of one message: which lines it holds, read with no words (their part is dropped)' },
   'src/core/org/reply-held-decision.ts:askHeldDecisions': { why: 'the decision one held reply asks, stored before the turn\'s end, whose write joins the turn\'s words' },
   'src/core/org/thread-chat-first.ts:placementLines': { why: 'names each message\'s lines as the threads are now for where his chat-only messages go (threads_chat_first): thread ids and placing attributes, never words' },
+  'src/core/org/thread-chat-first.ts:withChatPlaced': { why: 'the threads as they read once his chat-only messages are on them, for the reader that joins the words (turn-words.ts byRequest): thread ids and placing attributes, never a card\'s words' },
   'src/core/org/thread-chat-first.ts:joinBeforeLines': { why: 'joins his chat-only messages to the one thread the turn\'s lines write, before those lines are written (placeTurn): thread ids and a line\'s state only, never a card\'s words' },
   'src/core/org/thread-chat-back.ts:chatLinesBack': { why: 'which chat lines of his an earlier turn left on no thread the turn\'s lines name by continues: no words of the reply read' },
   'src/core/org/reply-card-named-chat.ts:namedChat': { why: 'which chat-only messages of his the turn\'s lines name by continues: no words read' },

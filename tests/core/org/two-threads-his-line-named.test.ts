@@ -22,6 +22,17 @@ const joined = (f: ThreadsFile, into?: string) => ({ ...f, threads: f.threads.fi
 const read = (cards: CardTag[], into: string | undefined = POND, f = file()) => { const told: SaidRefusal[] = [], as = linesNamingChat(f, SID, [{ cards }])(joined(f, into)); return { cards: cards.map((c) => as(c, told)), told } }
 
 describe('his chat line, named by a line of a reply on two threads', () => {
+  it.each<[string, Partial<CardTag>[], boolean]>([
+    ['an answer to an older question alone', [{ continues: [2], part: 'The pump runs.' }], false],
+    ['an answer to an older question, and words that name none', [{ continues: [2], part: 'The pump runs.' }, { part: 'Eight degrees.' }], true],
+    ['the same, the other way round', [{ part: 'Eight degrees.' }, { continues: [2], part: 'The pump runs.' }], true],
+    ['an answer to an older question, and words that only tell', [{ state: 'working', part: 'I am looking.' }, { continues: [2], part: 'The pump runs.' }], false],
+    ['an answer to an older question, and a line with no words', [{ continues: [2], part: 'The pump runs.' }, {}], false],
+    ['words that name none', [{ part: 'Eight degrees.' }], true],
+  ])('one card written, his new question named by no line: %s', (_how, lines, comes) => {
+    expect(place(lines.map((x) => line(POND, x)))).toEqual(comes ? { how: 'join', into: POND } : { how: 'chat' })
+  })
+
   it.each<[string, Partial<CardTag>]>([['its number', { continues: [3] }], ['its number beside another', { continues: [2, 3] }], ['its id', { byId: { continues: ['tm-a3'] } }], ['a block of the line beside', { also: [line(POND, { continues: [3] })] }]])('goes to the line that names %s', (_how, more) => {
     expect(place([line(BEDS), line(POND, more)])).toEqual({ how: 'join', into: POND })
   })
