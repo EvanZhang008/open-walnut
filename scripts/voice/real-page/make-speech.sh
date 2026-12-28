@@ -56,24 +56,29 @@ quieter "$A/person-rms-p2.wav" "$A/person-rms-p2-mid.wav" 10
 quieter "$A/person-rms-p2.wav" "$A/person-rms-p2-far.wav" 20
 quieter "$A/voice-near.wav" "$A/voice-far.wav" 20
 # Other short words a person says while an answer is read, none of which asks to stop (the `w-*` scenarios).
-for w in okay yes right start still; do
+for w in okay yes right start still top store; do
   printf '%s' "$(printf '%s' "$w" | cut -c1 | tr a-z A-Z)$(printf '%s' "$w" | cut -c2-)." > $w.txt
   speak $w.txt rms $w-raw.wav
   level $w-raw.wav "$A/person-rms-$w.wav" max -9
 done
+# Lone words that are also made as a room gives them (`room` below), as "Stop." is: <word>:<file stem>.
+# First the English ones that only sound like "stop" (the `r-room-start-*`, `-still-`, `-top-` and `-store-` scenarios).
+ROOM_WORDS=""
+for w in start still top store; do ROOM_WORDS="$ROOM_WORDS $w:person-rms-$w"; done
 
-# A lone stop word in Chinese (the `r-room-ting-*` and `r-room-dengyixia-*` scenarios). flite speaks no Chinese: the
+# Lone words in Chinese: a stop word (the `r-room-ting-*` and `r-room-dengyixia-*` scenarios), and three that only
+# sound like "stop" (`r-room-sida-*`, `-sidabu-`, `-dabo-`: "si da", "si da bu", "da bo"). flite speaks no Chinese: the
 # words are spoken by the command in VOICE_ZH_SPEAK (the text on its input, the WAV named as its last argument;
 # a piper voice, say: VOICE_ZH_SPEAK="piper --model zh_CN-huayan-medium.onnx --output_file"), else by espeak-ng.
 # With neither, those files are not made and a take that asks for one ends with "no speech file".
-ZH_WORDS=""
 if [ -n "${VOICE_ZH_SPEAK:-}" ] || command -v espeak-ng > /dev/null; then
-  for pair in "ting:\xe5\x81\x9c\xe3\x80\x82" "dengyixia:\xe7\xad\x89\xe4\xb8\x80\xe4\xb8\x8b\xe3\x80\x82"; do
+  for pair in "ting:\xe5\x81\x9c\xe3\x80\x82" "dengyixia:\xe7\xad\x89\xe4\xb8\x80\xe4\xb8\x8b\xe3\x80\x82" \
+    "sida:\xe5\x9b\x9b\xe5\xa4\xa7\xe3\x80\x82" "sidabu:\xe5\x9b\x9b\xe5\xa4\xa7\xe6\xad\xa5\xe3\x80\x82" "dabo:\xe5\xa4\xa7\xe4\xbc\xaf\xe3\x80\x82"; do
     w="${pair%%:*}"; printf "${pair#*:}" > zh-$w.txt
     if [ -n "${VOICE_ZH_SPEAK:-}" ]; then $VOICE_ZH_SPEAK "$PWD/zh-$w-raw.wav" < zh-$w.txt > /dev/null 2>&1; else espeak-ng -v cmn -f zh-$w.txt -w zh-$w-raw.wav; fi
     [ -s zh-$w-raw.wav ] || refuse "the Chinese word $w was not spoken"
     level zh-$w-raw.wav "$A/person-zh-$w.wav" max -9
-    ZH_WORDS="$ZH_WORDS $w:person-zh-$w"
+    ROOM_WORDS="$ROOM_WORDS $w:person-zh-$w"
   done
 fi
 
@@ -100,7 +105,7 @@ w = wave.open(out, 'wb'); w.setnchannels(1); w.setsampwidth(2); w.setframerate(r
 w.writeframes(b''.join(struct.pack('<h', int(v * scale * 32767)) for v in h)); w.close()
 PY
   local pair word dry mean
-  for pair in sentence:person-rms-p2 stop:person-rms-stop stopslow:person-rms-stop-slow $ZH_WORDS; do
+  for pair in sentence:person-rms-p2 stop:person-rms-stop stopslow:person-rms-stop-slow $ROOM_WORDS; do
     word="${pair%%:*}"; dry="$A/${pair#*:}.wav"
     mean="$(ffmpeg -hide_banner -nostdin -i "$dry" -af volumedetect -f null - 2>&1 | sed -nE 's/.*mean_volume: (-?[0-9.]+) dB.*/\1/p')"
     # Float in between, so a loud moment is not clipped before its level is set.

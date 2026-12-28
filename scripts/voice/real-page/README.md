@@ -291,7 +291,7 @@ take is transcribed to (the true words of the file played), and the answer's voi
 | `n-keys` | keys typed near the microphone (control) |
 | `n-cough` | a cough near the microphone (control): the answer may pause, and must read on |
 | `n-cough10`, `n-cough16`, `n-keys10`, `n-keys16` | the same noises 10 and 16 s into the answer, over other words of it |
-| `w-okay6`, `w-yes6`, `w-right6`, `w-start6`, `w-still6` | another short word, which does not ask to stop, 6 s into the answer; needs `--stt`, not in the record |
+| `w-okay6`, `w-yes6`, `w-right6`, `w-start6`, `w-still6`, `w-top6`, `w-store6` | another short word, which does not ask to stop, 6 s into the answer; needs `--stt`, not in the record |
 | `b-stop6`, `b-stopslow6` | a lone "Stop.", quick or slow, 6 s into the answer; needs `--stt` |
 | `d-stop`, `d-stopslow` | the same with headphones, 3 s into the answer; needs `--muted`, `--bed` and `--stt` (without the bed the loop device gives exact zeros, and the listener waits for a microphone that has begun) |
 | `d-near`, `d-mid`, `d-far` | a sentence with headphones at three levels; needs `--muted`, not in the record |
@@ -300,6 +300,8 @@ take is transcribed to (the true words of the file played), and the answer's voi
 | `r-room-...1`, `...2`, `...6`, `...12` (any of the room scenarios with that number after it) | the same 1, 2, 6 or 12 s into the answer instead of 3: how soon after an answer's first sound the stop word's listener hears a word |
 | `r-room-...-2nd` | the same 3 s into a second answer of the round |
 | `r-room-ting-*`, `r-room-dengyixia-*` | a lone Chinese stop word the same way (made by `make-speech.sh` when a Chinese voice is there: `VOICE_ZH_SPEAK`, else `espeak-ng -v cmn`); check first that the engine reads the clean file as that word |
+| `r-room-start-*`, `-still-*`, `-top-*`, `-store-*` | a lone word that only sounds like "stop", the same way: the answer must read on (a stop is a false one); needs `--stt`, not in the record |
+| `r-room-sida-*`, `r-room-sidabu-*`, `r-room-dabo-*` | the same in Chinese ("si da", "si da bu", "da bo": the sounds of "stop" as Mandarin has them), made with the Chinese stop words |
 
 The rest of the list is `SCENARIOS` in `harness.mjs`. Ids with a number of takes: `a:5,b:3`.
 

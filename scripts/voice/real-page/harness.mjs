@@ -117,19 +117,30 @@ const VOICE_FILES = {
   'stop-near': 'person-rms-stop.wav', 'stopslow-near': 'person-rms-stop-slow.wav',
 }
 /** Other short words a person says while an answer is read (the `w-*` scenarios): none of them asks to stop. */
-const WORDS = ['okay', 'yes', 'right', 'start', 'still']
+const WORDS = ['okay', 'yes', 'right', 'start', 'still', 'top', 'store']
+/** What the speech engine stands in with for a take in which that English word was said. */
+const said = (w) => ({ text: `${w[0].toUpperCase()}${w.slice(1)}.`, draft: w })
 /** Their files are decoded only for a run that names such a scenario: a work folder made before them has none. */
 const WORD_FILES = Object.fromEntries(WORDS.map((w) => [`${w}-near`, `person-rms-${w}.wav`]))
 const WORDS_WANTED = (args.scenarios ?? '').split(',').some((x) => x.startsWith('w-'))
 /** The person's voice as a room gives it, at three distances (a sentence, a lone "Stop.", a slow "Stop."). */
 const ROOM_STEMS = ['sentence', 'stop', 'stopslow'].flatMap((w) => ['near', '1m', '3m'].map((d) => `room-${w}-${d}`))
 /**
- * A lone stop word in Chinese the same way (make-speech.sh makes these only where something speaks Chinese):
- * what the speech engine stands in with for the take. Decoded only for a run that names such a scenario.
+ * Other lone words the same way, each with what the speech engine stands in with for the take. Decoded only for a
+ * run that names such a scenario: a work folder made before a word has no file of it, and make-speech.sh makes the
+ * Chinese ones only where something speaks Chinese.
  */
-const ZH_WORDS = { ting: { text: '\u505c\u3002', draft: '\u505c' }, dengyixia: { text: '\u7b49\u4e00\u4e0b\u3002', draft: '\u7b49\u4e00\u4e0b' } }
-const ZH_STEMS = Object.keys(ZH_WORDS).flatMap((w) => ['near', '1m', '3m'].map((d) => `room-${w}-${d}`))
-const ZH_WANTED = (args.scenarios ?? '').split(',').some((x) => ZH_STEMS.some((stem) => x.startsWith(`r-${stem}`)))
+const ROOM_WORDS = {
+  // A stop word in Chinese.
+  ting: { text: '\u505c\u3002', draft: '\u505c' }, dengyixia: { text: '\u7b49\u4e00\u4e0b\u3002', draft: '\u7b49\u4e00\u4e0b' },
+  // Words that only sound like "stop" and ask for nothing: the answer reads on. In English, the person's own voice.
+  ...Object.fromEntries(['start', 'still', 'top', 'store'].map((w) => [w, said(w)])),
+  // In Chinese: "si da" (the four great ones) has the first three sounds of "stop", "si da bu" (four big steps) all
+  // four in their order with a vowel after them, and "da bo" (an uncle) the last three, its consonants as "stop" has them.
+  sida: { text: '\u56db\u5927\u3002', draft: '\u56db\u5927' }, sidabu: { text: '\u56db\u5927\u6b65\u3002', draft: '\u56db\u5927\u6b65' }, dabo: { text: '\u5927\u4f2f\u3002', draft: '\u5927\u4f2f' },
+}
+const ROOM_WORD_STEMS = Object.keys(ROOM_WORDS).flatMap((w) => ['near', '1m', '3m'].map((d) => `room-${w}-${d}`))
+const ROOM_WORDS_WANTED = (args.scenarios ?? '').split(',').some((x) => ROOM_WORD_STEMS.some((stem) => x.startsWith(`r-${stem}`)))
 /** The room's own noise under the whole take. */
 const BED = !!args.bed
 const BED_FILE = 'room-noise.wav'
@@ -164,7 +175,7 @@ const room = await B.page()
 await room.send('Page.addScriptToEvaluateOnNewDocument', { source: ROOM_SCRIPT })
 await room.goto(`${ROOM}/room.html`)
 // Every file decoded before the first take, so a call to play() starts the sound at once.
-for (const f of new Set([...Object.values(VOICE_FILES), ...(WORDS_WANTED ? Object.values(WORD_FILES) : []), ...ROOM_STEMS.map((x) => `${x}.wav`), ...(ZH_WANTED ? ZH_STEMS.map((x) => `${x}.wav`) : []), ...(BED ? [BED_FILE] : []), ...(args.files ? args.files.split(',') : [])])) await room.evaluate(`(async () => { playCtx ??= await loopContext(); await playCtx.resume(); await load(playCtx, '/audio/${f}') })()`)
+for (const f of new Set([...Object.values(VOICE_FILES), ...(WORDS_WANTED ? Object.values(WORD_FILES) : []), ...ROOM_STEMS.map((x) => `${x}.wav`), ...(ROOM_WORDS_WANTED ? ROOM_WORD_STEMS.map((x) => `${x}.wav`) : []), ...(BED ? [BED_FILE] : []), ...(args.files ? args.files.split(',') : [])])) await room.evaluate(`(async () => { playCtx ??= await loopContext(); await playCtx.resume(); await load(playCtx, '/audio/${f}') })()`)
 /** Until when (Node's clock) something the room started still sounds. */
 let airBusyUntil = 0
 /** The person: a file into the loop device. `t` is the time of the call. */
@@ -326,7 +337,7 @@ const SCENARIOS = [
   // The same noises later in the answer, over other words of it.
   ...[10, 16].flatMap((s) => ['cough', 'keys'].map((noise) => ({ id: `n-${noise}${s}`, leak: 1, voice: 'near', phrase: noise, what: 'answer', atMs: s * 1000, noWords: true }))),
   // A short word that does not ask to stop, 6 s into the answer: the answer reads on.
-  ...WORDS.map((w) => ({ id: `w-${w}6`, leak: 1, voice: 'near', phrase: w, what: 'answer', atMs: 6000, stt: { text: `${w[0].toUpperCase()}${w.slice(1)}.`, draft: w } })),
+  ...WORDS.map((w) => ({ id: `w-${w}6`, leak: 1, voice: 'near', phrase: w, what: 'answer', atMs: 6000, stt: said(w) })),
   { id: 'b-2nd', leak: 1, voice: 'near', what: 'answer', atMs: 3000, second: true },
   { id: 'b-stop', leak: 1, voice: 'near', phrase: 'stop', what: 'answer', atMs: 3000 },
   { id: 'b-stop-2nd', leak: 1, voice: 'near', phrase: 'stop', what: 'answer', atMs: 3000, second: true },
@@ -345,11 +356,11 @@ const SCENARIOS = [
   { id: 'd-stop', leak: 0, voice: 'near', phrase: 'stop', what: 'answer', atMs: 3000 },
   { id: 'd-stopslow', leak: 0, voice: 'near', phrase: 'stopslow', what: 'answer', atMs: 3000 },
   // The person's voice as a room gives it (reverberation, weaker with distance), 3 s into the answer as `c`.
-  // A lone "Stop." is transcribed as "Stop." (`stt`), a sentence as an ordinary one.
+  // A lone "Stop." is transcribed as "Stop." (`stt`), another lone word as itself (ROOM_WORDS), a sentence as an ordinary one.
   // (`r-...6`, `r-...12`: the same 6 and 12 s into the answer, when the stop word's listener has had the answer for
   // longer; `r-...-2nd`: 3 s into a second answer, which the listener meets with the room already learned.)
-  ...[...ROOM_STEMS, ...ZH_STEMS].flatMap((stem) => [['', 3000], ['1', 1000], ['2', 2000], ['6', 6000], ['12', 12000], ['-2nd', 3000]].map(([tail, atMs]) => ({ id: `r-${stem}${tail}`, ...(tail === '-2nd' ? { second: true } : {}), leak: 1, voice: stem.split('-')[2], phrase: stem.split('-')[1] === 'sentence' ? 'flow' : stem.split('-')[1], file: `${stem}.wav`, what: 'answer', atMs,
-    ...(stem.split('-')[1] === 'sentence' ? {} : { stt: ZH_WORDS[stem.split('-')[1]] ?? { text: 'Stop.', draft: 'Stop' } }) }))),
+  ...[...ROOM_STEMS, ...ROOM_WORD_STEMS].flatMap((stem) => [['', 3000], ['1', 1000], ['2', 2000], ['6', 6000], ['12', 12000], ['-2nd', 3000]].map(([tail, atMs]) => ({ id: `r-${stem}${tail}`, ...(tail === '-2nd' ? { second: true } : {}), leak: 1, voice: stem.split('-')[2], phrase: stem.split('-')[1] === 'sentence' ? 'flow' : stem.split('-')[1], file: `${stem}.wav`, what: 'answer', atMs,
+    ...(stem.split('-')[1] === 'sentence' ? {} : { stt: ROOM_WORDS[stem.split('-')[1]] ?? { text: 'Stop.', draft: 'Stop' } }) }))),
   // Nobody talks over a second answer (used with --collect to learn its texts).
   { id: 'a-2nd', leak: 1, voice: 'none', what: 'answer', second: true },
 ]
