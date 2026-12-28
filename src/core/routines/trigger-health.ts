@@ -423,6 +423,11 @@ export function unreadableToldRecently(key: string, now = Date.now()): boolean {
   return false;
 }
 
+/** The notice that marked `key` was dropped unread (trigger-notice-now.ts): the next one is told. */
+export function forgetUnreadableTold(key: string): void {
+  unreadableToldAt.delete(key);
+}
+
 /** Test seam. */
 export function _resetTriggerNoticesForTest(): void {
   toldAt.clear();

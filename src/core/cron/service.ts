@@ -18,6 +18,7 @@ import * as ops from './ops.js';
 import { flushCronAudit } from './store.js';
 import {
   applyTriggerChecked,
+  forgetTriggerTold,
   flushRoutineChecks,
   applyTriggerFired,
   type ApplyFiredOptions,
@@ -150,6 +151,11 @@ export class CronService {
    */
   async applyTriggerChecked(event: TriggerCheckedEvent): Promise<TriggerCheckedApplied> {
     return await applyTriggerChecked(this.state, event);
+  }
+
+  /** Notices of these triggers' state were dropped unread: the next one is told (trigger-apply.ts). */
+  async forgetTriggerTold(ids: readonly string[], what: 'unreadable' | 'machineFault'): Promise<void> {
+    await forgetTriggerTold(this.state, ids, what);
   }
 
   /**

@@ -255,7 +255,8 @@ describe('the writers of the routines store are enumerated', () => {
     // persistRoutineCheck's flush, persistRecord on a stopped engine, and the fire paths; a quiet
     // check, live or replayed, and a replay's history row or re-armed next run wait (persistRoutineCheck). With the
     // automatic takeover on, a try whose fires begin no op (settleUnbegun) clears its running mark.
-    'src/core/cron/trigger-apply.ts': 8,
+    // forgetTriggerTold: a notice dropped unread, once per outage that ended before its reader's next message.
+    'src/core/cron/trigger-apply.ts': 9,
     // A batch of trigger checks with one that writes at once (an error, a notice, a disable): one
     // write for the batch, the quiet ones in it carried too.
     'src/core/cron/trigger-check-batch.ts': 1,

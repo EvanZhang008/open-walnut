@@ -353,6 +353,31 @@ export function applyTriggerChecked(
   return recordCheckBatched(state, event, { record: recordTriggerCheck, routineWrite: persistRecord, routineWaits: routineWriteWaits, armRoutineWrite: persistRoutineCheck });
 }
 
+/**
+ * The notices that told of these triggers' state were dropped unread, because it was over
+ * (routines/trigger-notice-now.ts): nobody heard, so the limits on telling again start over.
+ */
+export async function forgetTriggerTold(state: CronServiceState, ids: readonly string[], what: 'unreadable' | 'machineFault'): Promise<void> {
+  await locked(state, async () => {
+    await ensureLoaded(state, { forceReload: true, skipRecompute: true });
+    let changed = false;
+    for (const job of state.store?.jobs ?? []) {
+      const s = job.state;
+      if (!s || !ids.includes(job.id)) continue;
+      if (what === 'unreadable') {
+        changed ||= s.unreadableToldAtMs !== undefined;
+        s.unreadableToldSinceMs = undefined;
+        s.unreadableToldAtMs = undefined;
+      } else {
+        changed ||= s.machineFaultToldSinceMs !== undefined;
+        s.machineFaultToldSinceMs = undefined;
+      }
+    }
+    // At once, as the telling itself was: a restart that read the old marks back would keep the next run quiet.
+    if (changed) await persist(state);
+  });
+}
+
 /** One check on the loaded store, in memory: the batch holds its section, writes and sends the events. */
 function recordTriggerCheck(state: CronServiceState, event: TriggerCheckedEvent): CheckRecord {
   const job = state.store?.jobs.find((j) => j.id === event.id);

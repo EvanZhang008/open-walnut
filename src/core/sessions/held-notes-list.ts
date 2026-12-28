@@ -16,7 +16,7 @@ import { parseWalnutMessage } from '../peers/walnut-message-tag.js';
 import { senderTitleOf } from '../peers/sender-name.js';
 import { cutEnd } from '../text-cut.js';
 import { withoutCredentials, writtenTitleWithoutCredentials } from '../credential-text.js';
-import { RIDES_WHY, WALNUT_RIDES_WHY, heldPartGoesAt, heldPartWhy, heldStillRides, requestRowsOnce } from './held-notices.js';
+import { RIDES_WHY, WALNUT_RIDES_WHY, heldPartGoesAt, heldAsItRides, heldPartWhy, requestRowsOnce } from './held-notices.js';
 import { DROP_TELL_KEY, QUIET_NOTE_KEY, held, metaOf, partTimes, storeLoading, storeOpened, storeUnread, type Held } from './held-notices-store.js';
 
 /** Most characters of a note's title the list sends; the chat wraps it in full, so a longer one is cut here. */
@@ -164,8 +164,9 @@ export async function listHeldNotes(sessionId: string, now = Date.now()): Promis
   // The requests file is read once for the whole list, however many notices name requests.
   const rows = requestRowsOnce();
   const out: Array<HeldNoteView & { ms: number }> = [];
-  for (const [key, v] of [...slot]) {
-    if (!(await heldStillRides(v, now, rows))) continue;
+  for (const [key, kept] of [...slot]) {
+    const v = await heldAsItRides(sessionId, key, kept, now, rows);
+    if (!v) continue;
     let kind = heldKindOf(key);
     if (!kind) {
       if (!unknownLogged.has(key)) {

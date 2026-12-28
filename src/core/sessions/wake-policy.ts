@@ -21,6 +21,9 @@
  * wake-policy-guard.test.ts fails when a producer in src/ writes an outcome this file does not
  * list, so a new notice cannot start turns by being forgotten. An outcome missing here at runtime
  * wakes (a notice is never lost or held by mistake) and is logged.
+ *
+ * A notice that rides may be read days later: one that says how something stands is written again
+ * from how it stands then, or dropped (riding-relook.ts).
  */
 import { log } from '../../logging/index.js';
 import { hintBlocksIn } from '../hints/hint-format.js';
@@ -182,11 +185,16 @@ export const RIDING_NOTICES_KEY = 'riding-notices';
 export function holdRidingNotice(sessionId: string, text: string, now = Date.now()): Promise<boolean> {
   // Each part stays its text alone, the shape every release reads; its time is kept beside it
   // (held-notices-store.ts Held.partsAt), which an older release leaves unread.
-  return holdFoldedNotice<string>(sessionId, RIDING_NOTICES_KEY, text, (parts, dropped) => [
+  return holdFoldedNotice<string>(sessionId, RIDING_NOTICES_KEY, text, renderRidingNotices, { now });
+}
+
+/** How the riding notices of one session read in front of its next message. */
+export function renderRidingNotices(parts: readonly string[], dropped: number): string {
+  return [
     ...parts,
     // Inside an envelope: a bare line here would read as the user's own words (2026-11-23 review).
     ...(dropped > 0 ? [buildWalnutNote(`${dropped} older notice${dropped === 1 ? '' : 's'} that asked nothing dropped: the newest say where things stand.`)] : []),
-  ].join('\n\n'), { now });
+  ].join('\n\n');
 }
 
 /**

@@ -486,6 +486,46 @@ describe('output the daemon repaired', () => {
   })
 })
 
+describe('a check that could not read its source, told on the task\'s next message (2026-12-28)', () => {
+  const REASON = 'could not read: HTTP 401 Unauthenticated'
+  const blind = (id: string, atMs: number) => checked(id, atMs, 'error', { error: REASON, unreadable: true })
+  /** The next message into the session, as its CLI reads it. */
+  async function nextMessage(sid: string, words: string): Promise<string> {
+    const { sendMessageToSession } = await import('../../src/core/session-message-queue.js')
+    await sendMessageToSession(sid, words, { source: 'ui' })
+    const seen = await waitFor(() => textsToSessions().filter((c) => c.sid === sid && c.text.includes(words)), (v) => v.length > 0)
+    expect(seen.length).toBeGreaterThan(0)
+    await untilSessionSettled(sid).catch(() => {})
+    return seen[0].text
+  }
+
+  it('is not told once the check reads again; the next time it is, though a telling was limited to once in hours', async () => {
+    const taskId = await newTask('sign-in watch target')
+    await newSession(taskId, 'th-session-blind', 'stopped')
+    const id = await newTrigger('sign-in watch', taskId)
+    const t0 = Date.now() - 10 * 60 * MIN
+    await blind(id, t0)
+    await blind(id, t0 + 40 * MIN)
+    const { heldNoticeKeys } = await import('../../src/core/sessions/held-notices.js')
+    await waitFor(() => heldNoticeKeys('th-session-blind'), (k) => k.length > 0)
+    expect(heldNoticeKeys('th-session-blind')).toEqual(['riding-notices'])
+    expect(textsToSessions().filter((c) => c.text.includes(`(${id})`))).toEqual([])
+
+    await checked(id, t0 + 60 * MIN, 'quiet')
+    expect(await nextMessage('th-session-blind', 'BLIND WALK ONE')).not.toContain('Trigger cannot read')
+    await waitFor(async () => (await jobState(id)).state.unreadableToldAtMs, (v) => v === undefined)
+
+    await blind(id, t0 + 80 * MIN)
+    await blind(id, t0 + 120 * MIN)
+    await waitFor(() => heldNoticeKeys('th-session-blind'), (k) => k.length > 0)
+    const text = await nextMessage('th-session-blind', 'BLIND WALK TWO')
+    expect(text.split('title="Trigger cannot read"')).toHaveLength(2)
+    expect(text).toContain(`(${id})`)
+    expect(text).toContain(`since ${new Date(t0 + 80 * MIN).toISOString()}`)
+    await userHeardNothing(id, 'sign-in watch')
+  })
+})
+
 // Last in the file: it makes a Main, which every task with no lead of its own then follows.
 describe('who above the task hears it (2026-11-02 review)', () => {
   it('a stopped lead is not woken, and Main is never told as a task\'s lead', async () => {

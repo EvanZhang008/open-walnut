@@ -429,11 +429,12 @@ async function stillOpen(v: Held, rows?: RequestRows): Promise<boolean> {
 }
 
 /**
- * Does this held notice still ride the next message: the next take (pendingHeldNotices) would not
- * drop it. `rows`: the requests read once for a pass over many notices.
+ * What this held notice would say on the next message, or null when the next take
+ * (pendingHeldNotices) would drop it. `rows`: the requests read once for a pass over many notices.
  */
-export async function heldStillRides(v: Held, now = Date.now(), rows?: RequestRows): Promise<boolean> {
-  return !expiredByAge(v, now) && stillOpen(v, rows);
+export async function heldAsItRides(sessionId: string, key: string, v: Held, now = Date.now(), rows?: RequestRows): Promise<Held | null> {
+  if (expiredByAge(v, now) || !(await stillOpen(v, rows))) return null;
+  return (await (await import('./riding-relook.js')).relookRiding(sessionId, key, v)).held;
 }
 
 let nextToken = 1;
@@ -466,7 +467,11 @@ export async function pendingHeldNotices(sessionId: string, now = Date.now()): P
     if (expiredByAge(v, now)) { dropParts(sessionId, v.parts ?? [], DROP_WHY.age, now); dropped = true; continue; }
     // A notice its own news overtook (the request got its reply) is dropped, never sent stale.
     if (!(await stillOpen(v))) { dropped = true; continue; }
-    keep.push([k, v]);
+    // One that says how something stands is written from how it stands now (riding-relook.ts).
+    const looked = await (await import('./riding-relook.js')).relookRiding(sessionId, k, v);
+    void looked.onTaken?.().catch((err) => log.session.warn('riding notices: what was dropped unread may not be told again', { sessionId, error: err instanceof Error ? err.message : String(err) }));
+    if (!looked.held) { dropped = true; continue; }
+    keep.push([k, looked.held]);
   }
   t.entries = keep;
   if (!keep.length) {
