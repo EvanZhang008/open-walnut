@@ -17,14 +17,11 @@ import { holdServerFlags, type RestoreServerFlags } from './server-flags'
 import { framesDrawn } from './thread-close-motion-helpers'
 import { RAIL, openLead, preparePage } from './thread-leave-stay-helpers'
 import { T, cleanLook, seedLook, type Look } from './thread-look-helpers'
-import { EXPERIMENTAL_FEATURES } from '../../../src/core/experimental'
+import { THREAD_FLAGS as FLAGS, THREAD_OFF as OFF } from './threads-switches'
 import { gates, sayDirective } from './card-stream-helpers'
 
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
 const OUT = process.env.REPLY_ONE_OUT ?? 'test-results/thread-reply-greys-one'
-/** The switches he runs with: every Threads one but those he keeps off (thread-stays-one-stay.spec.ts), the Request cards among them (a card per question, off by default). */
-const OFF = ['inbox_needs_threads', 'threads_auto_merge', 'threads_request_view']
-const FLAGS = EXPERIMENTAL_FEATURES.map((f) => f.id as string).filter((id) => id.includes('thread') && !OFF.includes(id))
 const VIEWS = (process.env.REPLY_ONE_VIEWS ?? 'list,time').split(',')
 const WIDTHS = (process.env.REPLY_ONE_WIDTHS ?? '1440,390').split(',').map(Number)
 const WALKS = VIEWS.flatMap((view) => WIDTHS.map((width) => ({ view, width })))

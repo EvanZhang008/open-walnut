@@ -21,15 +21,12 @@ import { removeTask, send } from './thread-reply-card-helpers'
 import { preparePage, resting } from './thread-leave-stay-helpers'
 import { loadHome } from './draft-helpers'
 import { holdServerFlags, type RestoreServerFlags } from './server-flags'
-import { EXPERIMENTAL_FEATURES } from '../../../src/core/experimental'
+import { THREAD_FLAGS as FLAGS, THREAD_OFF as OFF } from './threads-switches'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
 const OUT = process.env.SEND_FOCUS_OUT ?? 'test-results/send-focus'
 const LABEL = process.env.SEND_FOCUS_LABEL ?? 'run'
-/** The switches he runs with: every Threads one but the three he keeps off. */
-const OFF = ['inbox_needs_threads', 'threads_auto_merge', 'threads_request_view']
-const FLAGS = EXPERIMENTAL_FEATURES.map((f) => f.id as string).filter((id) => id.includes('thread') && !OFF.includes(id))
 const KINDS = ['done', 'unread'] as const
 const WALKS = KINDS.flatMap((kind) => [1, 2].flatMap((above) => [1440, 390].map((width) => ({ kind, above, width, name: `${kind} card, ${above} above, ${width} wide` }))))
 
