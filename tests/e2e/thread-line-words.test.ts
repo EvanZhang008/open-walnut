@@ -8,8 +8,8 @@
  *   - the next turn's waiting line with a new summary: his view shows the card answered, the new
  *     words above the earlier result;
  *   - a second line replaces only the words, the same result under them;
- *   - he acknowledges the card; a working line's new words there only tell how the work goes: they are on the
- *     card, counted as handled;
+ *   - he acknowledges the card; a working line whose needs="nothing" says its words are only a step of the work: they are on
+ *     the card, counted as handled;
  *   - a card Walnut closed by itself (settled) opens again for an answered line with new words: his
  *     view shows it again, with those words.
  *
@@ -45,7 +45,7 @@ async function inHisView(): Promise<OrgThread[]> {
   return ((await res.json()) as { threads: OrgThread[] }).threads.filter((t) => shownToHim(t))
 }
 /** A thread's words and its line: the reply above the line is the card. */
-const line = (thread: string, state: string, words: string, title = '') => `${words}\n\n<walnut-card thread="${thread}" state="${state}"${title ? ` title="${title}"` : ''}/>`
+const line = (thread: string, state: string, words: string, title = '', more = '') => `${words}\n\n<walnut-card thread="${thread}" state="${state}"${title ? ` title="${title}"` : ''}${more}/>`
 
 beforeAll(async () => {
   await startFlow({ sid: SID, title: 'Balcony garden helper', project: 'Garden' })
@@ -84,8 +84,8 @@ describe('a status line\'s newer words on a card he has not read', () => {
     expect(ack.status, await ack.clone().text()).toBe(200)
     expect(of(await threads(), basil)).toMatchObject({ state: 'pending', ackedAt: expect.any(String) })
 
-    // A working line's new words there tell how the work goes: on the card, handled by the agent's own word; what he read stays read.
-    await questionAfter(await noticeTurnEnds(NOTICE, line(basil, 'working', WORK3)))
+    // A working line's words that its own needs="nothing" calls a step of the work: on the card, handled by the agent's own word; what he read stays read.
+    await questionAfter(await noticeTurnEnds(NOTICE, line(basil, 'working', WORK3, '', ' needs="nothing"')))
     const after = of(await threads(), basil)!
     expect(after.reply).toBe(WORK3)
     const said = after.messages.flatMap((m) => m.replies ?? [])
