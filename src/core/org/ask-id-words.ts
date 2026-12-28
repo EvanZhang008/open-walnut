@@ -162,6 +162,8 @@ export const ASK_ID_READERS: Readonly<Record<string, { how: 'own' | 'carries' | 
   'src/core/org/ask-unfiled.ts#asksIt': { how: 'own', why: 'whether a reply of the same card asks the question its card shows' },
   'src/core/org/thread-requests-replies.ts#holdsAsk': { how: 'own', why: 'the card\'s own ask is among its replies' },
   'src/core/org/thread-requests-replies.ts#askOf': { how: 'own', why: 'the reply event names the ask its card shows' },
+  'src/core/org/thread-answer-replaced.ts#draftReplaced': { how: 'other', why: 'the askings of one card: an earlier one and the later one of the same id' },
+  'src/core/org/thread-requests-replies.ts#putAnew': { how: 'other', why: 'a reply record against an event of the same card: the same id and question, so its new words take the place of the old' },
   'src/core/org/thread-requests-replies.ts#fileOne': { how: 'other', why: 'a reply record against an event of the same card' },
   'src/core/org/one-decision-answered.ts#withQuestionsAnswered': { how: 'own', why: 'which message asks the card\'s own question; another card\'s is compared by its key, never one given by words' },
   'src/core/org/reply-card-asks.ts#saysSame': { how: 'own', why: 'whether the line names the very decision its own card asks now' },

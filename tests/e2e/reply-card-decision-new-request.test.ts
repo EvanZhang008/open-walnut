@@ -18,6 +18,7 @@ import { LOCAL_ORIGIN } from '../../src/lib/caller-origin.js'
 import { executeOp } from '../../src/ops/executor.js'
 import { readThreads } from '../../src/core/org/threads-store.js'
 import { _resetThreadsBackendForTesting, threadsDbOnNow } from '../../src/core/org/threads-backend.js'
+import { exchangesOf } from '../../src/core/org/thread-view.js'
 import { requestsOf } from '../../src/core/org/thread-requests.js'
 import { status5Of } from '../../src/core/org/thread-status5.js'
 import type { QueuedMessage } from '../../src/core/session-message-queue.js'
@@ -222,6 +223,8 @@ describe.each([['the JSON files', false], ['the database', true]] as const)('the
     const now = await card(id), said = now.messages.flatMap((m) => (m as { replies?: Array<{ kind: string; text: string; askId?: string; acted?: { how: string } }> }).replies ?? []).filter((r) => r.kind === 'ask')
     expect([now.reply, now.ask, now.askId]).toEqual([NEW, ask, was.askId])
     expect(said.map((r) => [r.text, r.acted?.how ?? null, r.askId])).toEqual([[OLD, 'legacy', was.askId], [NEW, null, was.askId]])
+    // Where the first draft was his message's answer too, the card reads that answer as history: he has the new draft alone before him.
+    expect(exchangesOf(now as never).filter((e) => e.answer?.text === OLD && !e.known)).toEqual([])
   }, 120_000)
 
   it('a text he approves longer than a card\'s head, given to thread_update: whole in the decision, on the card and where it is read', async () => {

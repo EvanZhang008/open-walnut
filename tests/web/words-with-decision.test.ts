@@ -3,7 +3,7 @@
  * whichever came first, and drawn once, whole, under his question, while it waits and after he chose. Two turns are two
  * messages. The store's own write rule makes every thread here. Invented garden data.
  */
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it, onTestFinished } from 'vitest'
 import { setAnswerBeforeAsk } from '../../src/core/org/answer-before-ask-switch.js'
 import { decisionBoxSeen } from '../../src/core/org/choice-reads.js'
 import { boxesOfCard } from '../../src/core/org/thread-card-boxes.js'
@@ -11,7 +11,7 @@ import { replyKeyOf } from '../../src/core/org/thread-reply-view.js'
 import type { ThreadReply } from '../../src/core/org/thread-requests.js'
 import { withRequests } from '../../src/core/org/thread-requests-write.js'
 import { messageStatus, statusItemsOf } from '../../src/core/org/thread-status5.js'
-import { cardView } from '../../src/core/org/thread-view.js'
+import { cardView, setAnswerReplacedRead, setReadsNothingRead } from '../../src/core/org/thread-view.js'
 import type { OrgThread as Stored, ThreadsFile } from '../../src/core/org/threads-model.js'
 import type { OrgThread } from '../../web/src/api/org-threads'
 import { requestBoxes } from '../../web/src/components/org/request-one-answer'
@@ -86,6 +86,16 @@ describe.each(ORDERS)('%s', (_name, made) => {
     const third = write(t, ask(12, { ...anew, ask: 'Bark or hay?', reply: 'The leaves are wet.' }), 12, 'r-3')
     expect(said(third).map((x) => x[1])).toEqual([BOTH, 'The straw is sold out.', 'The leaves are wet.'])
     expect(statuses(third)).toEqual(['read', 'acknowledged', 'decide'])
+  })
+  it('the same decision put again with another draft of its words: the page draws the new one to decide on, the first only behind Earlier', () => {
+    // The rules of a live page, which this file's other cases do without.
+    setReadsNothingRead(() => true); setAnswerReplacedRead(() => true)
+    onTestFinished(() => { setReadsNothingRead(() => false); setAnswerReplacedRead(() => false) })
+    const t = made(), DRAFT = 'Bark is in the shed, straw is sold out.'
+    const again = write(t, { ...ask(9, { reply: DRAFT, askId: t.askId }), needsAt: t.needsAt }, 9, 'r-2')
+    expect(said(again)).toEqual([['ask', BOTH, 2, 'legacy'], ['ask', DRAFT, 2, undefined]])
+    expect(statuses(again)).toEqual(['acknowledged', 'decide'])
+    expect(page(again)).toMatchObject({ decision: DRAFT, open: [], earlier: [BOTH] })
   })
   it('he writes of something else, then the node goes on: its words are still his to read', () => {
     const t = made(), wrote = write(t, { messages: [...t.messages, { id: 'tm-000000000003', at: at(8), text: 'Is the ladder back?', via: 'chat' }] }, 8)

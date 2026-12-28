@@ -238,7 +238,7 @@ describe('member 4: a decision line yields to the op\'s decision card of the sam
     expect(decision.match(/await store\.patchThread\(/g)).toHaveLength(3)
     expect(decision.match(/noteLineWrote\(\[await store\.patchThread\(/g)).toHaveLength(2)
     expect(decision).toMatch(/\n  await store\.patchThread\(taskId, card\.thread, \{ close: 'acked'/)
-    expect(decision).toMatch(/noteLineWrote\(\[opened\]\)/)
+    expect(decision).toMatch(/noteLineWrote\(\[opened\], op\)/)
   })
 
   it('the turn\'s end passes the turn\'s bound, and tells a yielded decision', () => {

@@ -193,12 +193,13 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
       expect((await card()).said).toMatchObject([{ kind: 'ask', text: `${W1}\n\n${MORE}`, over: null }])
     })
   })
-  it.each([['in a later turn', 3], ...TURNS] as const)('a question with no choices, %s: a line that gives some and says it is that question gives it buttons; it keeps its id, words and place', async (_when, prev) => {
+  it.each([['in a later turn', 3], ...TURNS] as const)('a question with no choices, %s: a line that gives some and says it is that question gives it buttons; it keeps its id and place, and its words unless a later turn gives it others', async (when, prev) => {
+    const later = when === 'in a later turn'
     for (const [more, words, text] of [[` ask="${Q1}"`, MORE, `${W1}\n\n${MORE}`], [` ask="${Q1}"`, `**${Q1}**`, W1], [' decision="same"', '', W1]] as const) {
       id = (await store.fileThreadMessage(NODE, { text: `How is the raised bed? ${n += 1}`, via: 'chat', at: ago(60) })).thread.id
       await op(Q1, W1, [], 5)
       const was = await idOf(), out = await ends(`${words}\n\n${line(id, P1, more)}`, prev)
-      expect(await card(), more + words).toEqual({ state: 'needs', ask: Q1, options: P1, waits: 'decide', said: [{ kind: 'ask', text, options: P1, over: null }] })
+      expect(await card(), more + words).toEqual({ state: 'needs', ask: Q1, options: P1, waits: 'decide', said: later && words === MORE ? [{ kind: 'ask', text: W1, options: undefined, over: 'legacy' }, { kind: 'ask', text: MORE, options: P1, over: null }] : [{ kind: 'ask', text, options: P1, over: null }] })
       expect([await idOf(), out.refused, TOLD()], more + words).toEqual([was, [], undefined])
     }
     expect((await others()).every((t) => !t.ask || t.ask === Q1)).toBe(true)
