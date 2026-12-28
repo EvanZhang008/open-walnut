@@ -6,9 +6,10 @@
  * request whose headers never finished arriving, and an open stream.
  */
 import { describe, it, expect, afterEach } from 'vitest'
+import fs from 'node:fs'
 import http from 'node:http'
 import net from 'node:net'
-import { closeHttpServer, HTTP_DRAIN_GRACE_MS } from '../../src/web/http-close.js'
+import { closeHttpServer, HTTP_DRAIN_GRACE_MS, HTTP_KEEP_ALIVE_MS, keepIdleConnections } from '../../src/web/http-close.js'
 import { timersRanOut, withTimersStopped } from '../helpers/wall-clock-cures.js'
 
 const servers: http.Server[] = []
@@ -116,5 +117,23 @@ describe('closeHttpServer', () => {
     await held
     // With setTimeout stopped, a close that waited for the grace would never settle: it waits on no timer.
     await withTimersStopped(() => closeHttpServer(server, { dropConnections: true }))
+  })
+})
+
+describe('keepIdleConnections', () => {
+  it('tells the client the connection stays open past what a tunnel or a proxy keeps', async () => {
+    const { server, port } = await serve()
+    keepIdleConnections(server)
+    const s = await raw(port, 'GET / HTTP/1.1\r\nHost: x\r\nConnection: keep-alive\r\n\r\n')
+    const head = await new Promise<string>((r) => s.once('data', (d) => r(String(d))))
+    expect(HTTP_KEEP_ALIVE_MS).toBeGreaterThan(90_000)
+    expect(head).toMatch(new RegExp(`^Keep-Alive: timeout=${HTTP_KEEP_ALIVE_MS / 1000}\\b`, 'im'))
+  })
+
+  it('every server that serves the app keeps its idle connections', () => {
+    for (const [file, made] of [['web/server.ts', 'httpServer)'], ['web/connect-door.ts', 'http.createServer((req, res) => opts.app(req, res))'],
+      ['web/expose-runtime.ts', 'http.createServer((req, res) => { if (!answerTunnelProbe('], ['replica/console-door.ts', 'http.createServer(handler)']]) {
+      expect(fs.readFileSync(new URL(`../../src/${file}`, import.meta.url), 'utf8'), file).toContain(`keepIdleConnections(${made}`)
+    }
   })
 })

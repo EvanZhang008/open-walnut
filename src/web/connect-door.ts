@@ -21,6 +21,7 @@ import crypto from 'node:crypto'
 import { WALNUT_HOME } from '../constants.js'
 import { log } from '../logging/index.js'
 import { bus, EventNames } from '../core/event-bus.js'
+import { keepIdleConnections } from './http-close.js'
 import { connectWanted, enableNetIfSwitchedOn, scheduleConnectSync, setConnectDoor } from '../core/connect/connect-net.js'
 
 /** macOS keeps a unix socket path to 104 bytes. */
@@ -78,7 +79,7 @@ export function startConnectDoor(opts: { app: RequestListener; mainServer: HttpS
       }
       fs.rmSync(sock, { force: true })
     }
-    const s = http.createServer((req, res) => opts.app(req, res))
+    const s = keepIdleConnections(http.createServer((req, res) => opts.app(req, res)))
     s.on('upgrade', (req, socket, head) => { opts.mainServer.emit('upgrade', req, socket, head) })
     s.on('error', (err) => log.web.error('walnut connect: door error', { error: err instanceof Error ? err.message : String(err) }))
     await new Promise<void>((resolve, reject) => {

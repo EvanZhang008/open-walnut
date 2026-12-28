@@ -38,6 +38,7 @@
 import http from 'node:http'
 import type { Duplex } from 'node:stream'
 import { clearHolder, consoleRefusal, readConsoleFileAsync, writeHolder, type HandedOverConsole } from '../core/handed-over-console.js'
+import { keepIdleConnections } from '../web/http-close.js'
 import { classifyLoopbackClient } from '../web/middleware/local-trust.js'
 
 export interface ConsoleDoorOptions {
@@ -196,7 +197,7 @@ export function startConsoleDoor(o: ConsoleDoorOptions): ConsoleDoor {
   async function open(c: HandedOverConsole): Promise<void> {
     if (state !== 'waiting') holder('waiting', c)
     state = 'waiting'
-    const s = http.createServer(handler)
+    const s = keepIdleConnections(http.createServer(handler))
     s.on('upgrade', (req: http.IncomingMessage, socket: Duplex, head: Buffer) => {
       sockets.add(socket)
       socket.once('close', () => sockets.delete(socket))

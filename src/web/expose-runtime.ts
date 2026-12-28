@@ -58,6 +58,7 @@ import { setExposeStatusSource } from '../core/expose/status.js'
 import type { ExposeProviderDefinition, ExposeRunsOn, ExposeStatus } from '../core/expose/types.js'
 import { getHostServerManager, peekHostServerViews } from '../core/host-server/index.js'
 import { mcpServerEnv } from '../core/mcp-servers/env.js'
+import { keepIdleConnections } from './http-close.js'
 import { markTunnelPort, unmarkTunnelPort } from './middleware/local-trust.js'
 import { RELEASE_GRACE_MS, RELEASE_RECHECK_MS, handoverStore, stillServed, type ExposeHandover } from './expose-handover.js'
 
@@ -244,7 +245,7 @@ export function startExposeRuntime(opts: ExposeRuntimeOptions): ExposeRuntime {
     if (listener && (port === 0 || port === listenerPort)) return listenerPort!
     await closeListener()
     // The probe path is this listener's own answer (core/expose/probe.ts), never the app's.
-    const server = http.createServer((req, res) => { if (!answerTunnelProbe(req, res, supervisor.probeToken)) opts.app(req, res) })
+    const server = keepIdleConnections(http.createServer((req, res) => { if (!answerTunnelProbe(req, res, supervisor.probeToken)) opts.app(req, res) }))
     // One WebSocket handler for both ports: the main server's checks run, and they
     // see this socket's local port, which local-trust.ts never trusts.
     server.on('upgrade', (req, socket, head) => { opts.mainServer.emit('upgrade', req, socket, head) })

@@ -7,7 +7,7 @@
 
 import { markServerStopping, noteServerStopReason, resetServerStopping, serverStopWords } from '../core/server-stopping.js'
 import { SWITCH_STOP_REASON } from '../core/leader/stop-notice.js'
-import { closeHttpServer, HTTP_DRAIN_GRACE_MS } from './http-close.js'
+import { closeHttpServer, HTTP_DRAIN_GRACE_MS, keepIdleConnections } from './http-close.js'
 import { beginShutdownSteps, beginShutdownWork, extendShutdownBail, HTTP_CLOSE_AFTER_CUT_MS, shutdownGraceMs, shutdownStep, shutdownWork } from './shutdown-steps.js'
 // The bail's line names the step it caught (commands/web.ts).
 export { shutdownStepSuffix } from './shutdown-steps.js'
@@ -4280,6 +4280,7 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
 
   // -- HTTP + WebSocket --
   httpServer = createServer(app)
+  keepIdleConnections(httpServer)
   attachWss(httpServer)
   // A request Node's parser refuses (a raw non-ASCII URL) gets a JSON reason, not an empty 400.
   attachClientErrorAnswer(httpServer)

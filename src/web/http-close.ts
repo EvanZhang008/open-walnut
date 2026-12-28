@@ -42,3 +42,16 @@ export function closeHttpServer(
     cut.unref?.()
   })
 }
+
+/** How long an idle keep-alive connection stays open (ms): longer than the 90 s a tunnel or a proxy keeps its own end. */
+export const HTTP_KEEP_ALIVE_MS = 120_000
+
+/**
+ * The client ends an idle connection, not Walnut. node:http closes one after 5 s, and a request a client puts on it at that
+ * very moment is reset; a browser asks again by itself, a POST from a phone, a tunnel or a script fails (2026-12-28: browser
+ * tests failed on `read ECONNRESET` of a POST). For each server that serves the app.
+ */
+export function keepIdleConnections<S extends HttpServer>(server: S): S {
+  server.keepAliveTimeout = HTTP_KEEP_ALIVE_MS
+  return server
+}
