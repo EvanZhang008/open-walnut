@@ -1,5 +1,6 @@
 import { useState, useEffect, useLayoutEffect, useRef, useCallback } from 'react';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
+import { useHeldState } from '@/hooks/held-state';
 import { dropHeld, hasHeldText, heldDraft, holdDepartedText, keepBeside, trackSave, useNoteGone } from '@/hooks/useNoteGone';
 import { fetchNoteContent, saveNoteContent } from '@/api/notes-v2';
 import { useEvent } from '@/hooks/useWebSocket';
@@ -123,7 +124,7 @@ export function useNoteContent(notePath: string | null, options: NoteContentOpti
    * later). Now that render shows the new note from the cache when it has it,
    * and the spinner otherwise, never the wrong note.
    */
-  const [doc, setDoc] = useState<{ path: string | null; body: string | null; protection?: NoteProtection }>({ path: null, body: null });
+  const [doc, docRef, setDoc] = useHeldState<{ path: string | null; body: string | null; protection?: NoteProtection }>({ path: null, body: null });
   const [updatedAt, setUpdatedAt] = useState<string | null>(null);
   const [saveStatus, setSaveStatus] = useState<'saved' | 'saving' | 'error' | 'idle'>('idle');
   /**
@@ -791,7 +792,7 @@ export function useNoteContent(notePath: string | null, options: NoteContentOpti
     // until the bytes land read as loading (spinner), not as an empty or failed note.
     if (takeAtHandRef.current()) {
       if (leftRef.current) return () => { takeAtHandRef.current = null; };
-    } else setDoc((d) => (d.path === notePath ? { path: null, body: null } : d)); // its text of an earlier visit, older than the note
+    } else if (docRef.current.path === notePath) setDoc({ path: null, body: null }); // its text of an earlier visit, older than the note
     const landed = landedRef.current;
     loadNoteIntoCache(notePath)
       .then((r) => {
@@ -1172,7 +1173,7 @@ export function useNoteContent(notePath: string | null, options: NoteContentOpti
         propPathRef.current = to;
         followedPathRef.current = takeAtHandRef.current ? null : to; // never read yet: read at its new path
         keptRemountKeyRef.current = { to, key: remountKeyRef.current.key };
-        setDoc((d) => (d.path === from ? { ...d, path: to } : d));
+        if (docRef.current.path === from) setDoc({ ...docRef.current, path: to });
         // A change from elsewhere that came in during the move belongs to the note, now at `to`.
         // (Read afresh: the busy check above saw none, but the move awaited since.)
         const pend = pendingExternalRef.current as PendingExternalChange | null;

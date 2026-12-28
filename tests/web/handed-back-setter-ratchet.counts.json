@@ -137,7 +137,6 @@
   "web/src/hooks/useChat.ts": 3,
   "web/src/hooks/useEngineSettings.ts": 3,
   "web/src/hooks/useMenuPlacement.ts": 1,
-  "web/src/hooks/useNoteContent.ts": 1,
   "web/src/hooks/useNoteGone.ts": 1,
   "web/src/hooks/useSavedMessages.ts": 2,
   "web/src/hooks/useScrollEdges.ts": 1,
