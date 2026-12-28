@@ -48,6 +48,8 @@ import type { ThreadListFolds } from './useThreadListFolds';
 import { isTypingField } from '@/utils/focus-unless-typing';
 import { scrollBoxOf } from '@/utils/open-at-newest';
 import { LIST_BAR } from './thread-focus';
+import { insideAwayHome } from '@/utils/home-away';
+import { watchStill } from '@/utils/still-watch';
 import { useShowsNewAtTop } from './shows-new-at-top';
 
 /** The plain list's sections that fold, each with its fold line (OrgThreadsFlat.tsx). */
@@ -343,6 +345,15 @@ export function useThreadsHold<G extends string>(rootRef: RefObject<HTMLElement 
     rootSeen.current = rootRef.current;
     boxRef.current = scrollBoxOf(rootRef.current);
   });
+  // What he reads moved by itself: said with its cause (utils/still-watch.ts). Moves nothing.
+  const still = useRef<{ box: HTMLElement | null; stop: () => void }>({ box: null, stop: () => {} }).current;
+  useEffect(() => {
+    if (boxRef.current === still.box) return;
+    still.stop();
+    still.box = boxRef.current;
+    still.stop = still.box ? watchStill(still.box, { name: 'threads', of: feedOf?.order ?? '', rows: () => rootRef.current, follows: () => insideAwayHome(rootRef.current) }) : () => {};
+  });
+  useEffect(() => () => { still.stop(); still.box = null; still.stop = () => {}; }, [still]);
   const over = useRef<Element | null>(null);
   // He moved the pointer since the focus came or his last key (readCard): picked again at each change.
   const moved = useRef(false);

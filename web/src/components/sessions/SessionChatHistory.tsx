@@ -115,6 +115,7 @@ import { placeKeyOf, readerPlaceKey } from './reading-place';
 import { useReadingPlace } from './useReadingPlace';
 import { useJumpBack } from './useJumpBack';
 import { toldAsHeld, useLineAnchor } from './useLineAnchor';
+import { watchStill } from '@/utils/still-watch';
 import { useRowLinesAsk, useTurnWroteRefresh } from './useTurnWroteRefresh';
 import { ThreadTurnLabel } from './ThreadTurnLabel';
 import { foldGroupOf, foldOpenKeys, foldParts, isFolded } from '@/utils/thread-fold';
@@ -3100,6 +3101,13 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
       clearInterval(pollTimer);
     };
   }, [sid8, jumpForensics, selectionActive]);
+
+  // What he reads moved by itself: said with its cause (utils/still-watch.ts). Moves nothing.
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el) return undefined;
+    return watchStill(el, { name: 'chat', of: sessionId, follows: () => isAtBottom.current || !!pendingJump.current || !isShown(shownSignal) });
+  }, [sessionId, shownSignal]);
 
   // A row opened while following the end shows what it opened (opened-row-reveal.ts).
   // The follower below leaves a reader's own click alone, so without this the

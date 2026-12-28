@@ -32,6 +32,10 @@ import { switchCommittedAt, switchMovedAt, switchMoving } from './page-switch-la
 /** The background passes that read layout, each waiting for a press to be served: the files that
  *  wait for it, and what reads. */
 export const BACKGROUND_PASSES = {
+  'still watch': {
+    files: ['web/src/utils/still-watch.ts'],
+    reads: 'the line at the middle of a scroll box, once the box went quiet',
+  },
   'layer census': {
     files: ['web/src/utils/page-vitals.ts', 'web/src/utils/page-layer-candidates.ts'],
     reads: 'the page vitals sample, and each chunk of its pass over every element',
