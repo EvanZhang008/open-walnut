@@ -32,6 +32,9 @@ type EndedTurn = Promise<ReplyTurn | undefined>;
 
 /** A turn end this quiet is the end (the CLI's own follow-up turn starts within ~3 s). */
 export const STATUS_SETTLE_MS = 5_000;
+let settleMs = STATUS_SETTLE_MS;
+/** For tests whose CLI is a stand-in: no turn of its own follows, so each turn end need not be waited out whole. No value: as in use. */
+export function _setStatusSettleForTesting(ms = STATUS_SETTLE_MS): void { settleMs = ms; }
 /** The side question's own deadline: the CLI answers it between turns. */
 const STATUS_TIMEOUT_MS = 3 * 60_000;
 
@@ -499,7 +502,7 @@ export async function armStatusQuestion(taskId: string, sessionId: string, turnE
       await askStatus(taskId, sessionId, turnEndedMs, 'turn-end', turn);
     })().catch(() => {});
   };
-  const timer = setTimeout(fire, STATUS_SETTLE_MS);
+  const timer = setTimeout(fire, settleMs);
   timer.unref?.();
   timers.set(sessionId, timer);
   setReportPending(sessionId, true);

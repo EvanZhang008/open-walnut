@@ -36,7 +36,7 @@ import { addTask, getTask, updateTaskRaw } from '../../src/core/task-manager.js'
 import type { Task } from '../../src/core/types.js'
 import { LOCAL_ORIGIN } from '../../src/lib/caller-origin.js'
 import { executeOp } from '../../src/ops/executor.js'
-import { cliTakesAndAnswers, flow, questionAfter, say, setTag, startFlow, stopFlow, turnEnds } from '../helpers/reply-card-flow.js'
+import { cliTakesAndAnswers, flow, questionAfter, say, setTag, SHORT_SETTLE_MS, startFlow, stopFlow, turnEnds } from '../helpers/reply-card-flow.js'
 
 const SID = '5e55104a-0000-4000-8000-00000000c4a7'
 const OTHER_SID = '5e55104a-0000-4000-8000-00000000c4a8'
@@ -53,7 +53,7 @@ const waitingOnHim = async (): Promise<string> => {
 }
 
 beforeAll(async () => {
-  await startFlow({ sid: SID, title: 'Hang the garden gate', project: 'Garden' })
+  await startFlow({ sid: SID, title: 'Hang the garden gate', project: 'Garden', settleMs: SHORT_SETTLE_MS })
   await setTag(true, LIVE_THREADS_FLAGS)
   setAuditReadOverride('join', async () => '')
   flow.statusAnswer = 'FOR_USER_STATE: working\nFOR_USER_NOW: Hanging the gate.'

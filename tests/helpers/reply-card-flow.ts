@@ -27,7 +27,7 @@ import { awaitAnswer, awaitLine, takeAnswering, takeLine } from '../../src/provi
 import { parseHinted } from '../../src/core/hints/hint-format.js'
 import { readThreads } from '../../src/core/org/threads-store.js'
 import { readMsFor } from '../../src/core/org/thread-view.js'
-import { settleStatusQuestion, STATUS_SETTLE_MS } from '../../src/core/sessions/status-question.js'
+import { settleStatusQuestion, STATUS_SETTLE_MS, _setStatusSettleForTesting } from '../../src/core/sessions/status-question.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
 import { requestsOf } from '../../src/core/org/thread-requests.js'
 import type { StatusReport } from '../../src/core/user-status.js'
@@ -48,13 +48,25 @@ export const flow = {
   statusAnswer: 'FOR_USER_STATE: working\nFOR_USER_NOW: Planning the garden.' as string | ((prompt: string) => string),
 }
 
+/**
+ * For startFlow's `settleMs`: a turn's end waited out one second before its status question. In use it is STATUS_SETTLE_MS, for a
+ * turn the CLI starts by itself, and that is the default here: some files tell two turns apart by it. A file of many turns that
+ * does not may take this (thread-answered-in-chat.test.ts took ten minutes, 2026-12-27, and its CI leg was cancelled).
+ */
+export const SHORT_SETTLE_MS = 1_000
+let flowSettleMs = STATUS_SETTLE_MS
+
+/** The questions questionAfter gave to a test already. */
+const handedOut = new WeakSet<Asked>()
 let turnGen = 0
 let seq = 0
 
 /** A server, a task he turned Threads on for, and its session, which records each status question. */
 /** `task`: the chat's task made on the started server (its base URL), as the walk needs it (a project's lead, a task below it); a plain task of the project by default. */
-export async function startFlow(opts: { sid: string; title: string; project: string; task?: (base: string) => Promise<string> }): Promise<void> {
+export async function startFlow(opts: { sid: string; title: string; project: string; task?: (base: string) => Promise<string>; settleMs?: number }): Promise<void> {
   process.env.WALNUT_THREAD_JOIN_SECS = '0'
+  flowSettleMs = opts.settleMs ?? STATUS_SETTLE_MS
+  _setStatusSettleForTesting(flowSettleMs)
   await fs.rm(WALNUT_HOME, { recursive: true, force: true })
   vi.spyOn(sessionRunner as unknown as { processNext(sessionId: string, mode?: string): Promise<void> }, 'processNext').mockResolvedValue(undefined)
   const server = await startServer({ port: 0, dev: true })
@@ -105,6 +117,7 @@ export function hostSaysLate(reply: string, end: { gen: number; at: number }): v
 export async function stopFlow(): Promise<void> {
   delete process.env.WALNUT_THREAD_JOIN_SECS
   await settleStatusQuestion(flow.sid, 10_000)
+  _setStatusSettleForTesting()
   ;(sessionRunner as unknown as { sessions: Map<string, unknown> }).sessions.delete(flow.sid)
   await stopServer()
   vi.restoreAllMocks()
@@ -498,11 +511,15 @@ export async function errorTurnEnds(rows: QueuedMessage[], error: string, opts: 
 
 /** The status question the turn-complete hook armed for the turn that just ended, once it is asked and its answer stored. */
 export async function questionAfter(endedAt: number, maxMs = 15_000): Promise<Asked> {
-  const before = flow.asked.length
-  await vi.waitFor(() => { expect(flow.asked.length).toBeGreaterThan(before) }, { timeout: maxMs, interval: 100 })
-  const q = flow.asked[before]
+  // By when it was asked, not by how many there were at this call: what a test does after the turn's end may outlast the settle time.
+  const q = await vi.waitFor(() => {
+    const next = flow.asked.find((a) => a.at >= endedAt && !handedOut.has(a))
+    expect(next, 'the status question of the turn that ended').toBeDefined()
+    return next!
+  }, { timeout: maxMs, interval: 100 })
+  handedOut.add(q)
   // The armed one: it waits out the settle time, which no call made by hand does.
-  expect(q.at - endedAt).toBeGreaterThanOrEqual(STATUS_SETTLE_MS - 250)
+  expect(q.at - endedAt).toBeGreaterThanOrEqual(flowSettleMs - 250)
   await settleStatusQuestion(flow.sid, 10_000)
   return q
 }
