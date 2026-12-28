@@ -277,7 +277,7 @@ humanInboxV1Router.post('/human-inbox', async (req: Request, res: Response, next
     // The store is the validator (one implementation for every surface), so the
     // body rides through as-is rather than being re-checked field by field here.
     // addedToThread: the user is away from the sender's chat, and the update joined that absence's letter.
-    // openAsk: the sender's open decision letter asking the same thing (duplicate-letter.ts).
+    // openAsk: the sender's newest decision letter still unanswered (duplicate-letter.ts).
     // outcome 'notice': a script's info letter nobody asked for went to the notification center.
     res.status(201).json(sentAnswer(await sendLetterAsCallerOnce(b as unknown as Omit<NewLetter, 'sender'>, callerSid(req))))
   })

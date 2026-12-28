@@ -90,9 +90,9 @@ describe('a letter that only informs, from a task that keeps Threads', () => {
     expect(thread.description).toBe('Two flats of **72 cells**, arriving Friday.')
   })
 
-  it('a later update with a subject like the thread\'s updates that thread; one naming it does too', async () => {
+  it('a later update titled as the thread updates that thread; one naming it does too', async () => {
     const [first] = await threadsOf(trays)
-    const like = await send({ subject: 'Seed trays ordered: shipped', type: 'completion', markdown: 'Tracking says Thursday.' }, TRAYS_SID)
+    const like = await send({ subject: 'Seed trays ordered.', type: 'completion', markdown: 'Tracking says Thursday.' }, TRAYS_SID)
     expect(like.threadId).toBe(first.id)
     expect(like.instruction).not.toMatch(/opened for it/)
     const named = await send({ subject: 'Courier booked', type: 'info', markdown: 'Morning slot.', thread: first.id, task_refs: [lead] }, TRAYS_SID)

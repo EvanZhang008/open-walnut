@@ -8,9 +8,10 @@
  *  - a second letter with the same subject inside DUPLICATE_WINDOW_MS is refused (409
  *    `duplicate_letter`) with the first one named, unless `resend_reason` says why it goes again.
  *    The store checks again under its write lock, so two sends at once cannot both pass;
- *  - a letter asking what one of the sender's open decision letters asks (same subject past the
- *    window, or a similar one) goes out with a hint naming that letter: reply to it or settle it;
- *  - a thread reply the same as the sender's latest one there, inside the window, is refused (409
+ *  - a decision letter sent while another of the sender's is unanswered goes out with a hint naming
+ *    that one. Whether both ask one thing is the sender's to say: until 2026-12-28 a likeness of the
+ *    two subjects said it (as it said when two replies were one), and it misread both ways;
+ *  - a thread reply word for word the sender's latest one there, inside the window, is refused (409
  *    `duplicate_reply`). Only the route and the relay ask for that check: Walnut's own folds into a
  *    thread (away-thread.ts) are not a session repeating itself.
  * Pure functions; the callers read the store.
@@ -20,15 +21,6 @@ import { awaitsUserDecision } from './open-decision.js';
 
 /** A repeat inside this window is a duplicate, not a new question. */
 export const DUPLICATE_WINDOW_MS = 10 * 60_000;
-/**
- * Character-bigram similarity (Dice) at which two subjects ask the same thing. A reworded copy of
- * one question scores 0.6 to 0.9 (CJK or Latin); the review's two different questions score under
- * 0.1, and short subjects sharing a word about 0.47 (tests/core/duplicate-letter.test.ts). A heavy
- * rewrite can fall under it; a false match only costs a hint, never a letter.
- */
-export const SIMILAR_SUBJECT_MIN = 0.6;
-/** Two replies this similar are one reply posted twice. */
-export const SIMILAR_REPLY_MIN = 0.9;
 /** A deliberate resend says why in at least this many characters. */
 export const RESEND_REASON_MIN = 10;
 
@@ -43,32 +35,6 @@ export function senderKey(sender: Pick<LetterSender, 'sessionId' | 'taskId' | 'p
 /** Trimmed, case-folded, one space between words, no trailing punctuation (full-width too). */
 export function normalizeText(value: unknown): string {
   return String(value ?? '').normalize('NFKC').toLowerCase().replace(/\s+/g, ' ').trim().replace(/[\s\p{P}\p{S}]+$/u, '');
-}
-
-function bigrams(value: string): Map<string, number> {
-  const chars = [...value.replace(/[\s\p{P}\p{S}]+/gu, '')];
-  const out = new Map<string, number>();
-  if (chars.length === 1) out.set(chars[0]!, 1);
-  for (let i = 0; i + 1 < chars.length; i++) {
-    const g = chars[i]! + chars[i + 1]!;
-    out.set(g, (out.get(g) ?? 0) + 1);
-  }
-  return out;
-}
-
-/** Dice coefficient over character bigrams of the normalized texts, 0..1. Works for CJK and Latin alike. */
-export function textSimilarity(a: string, b: string): number {
-  const na = normalizeText(a);
-  const nb = normalizeText(b);
-  if (na === nb) return 1;
-  const ga = bigrams(na);
-  const gb = bigrams(nb);
-  let sizeA = 0;
-  let sizeB = 0;
-  let shared = 0;
-  for (const n of ga.values()) sizeA += n;
-  for (const [g, n] of gb) { sizeB += n; shared += Math.min(n, ga.get(g) ?? 0); }
-  return sizeA + sizeB === 0 ? 0 : (2 * shared) / (sizeA + sizeB);
 }
 
 /** The sender's letter with the same subject sent inside the window, newest first, or null. */
@@ -92,23 +58,12 @@ export function findDuplicateLetter(
   return hit;
 }
 
-/** The sender's open decision letter that asks what this subject asks (most similar, then newest), or null. */
-export function findOpenSameAsk(
-  input: { subject: string; sender: LetterSender },
-  letters: readonly LetterRecord[],
-): { letter: LetterRecord; similarity: number } | null {
-  const key = senderKey(input.sender);
-  if (!key || !normalizeText(input.subject)) return null;
-  let best: { letter: LetterRecord; similarity: number } | null = null;
-  for (const l of letters) {
-    if (senderKey(l.sender) !== key || !awaitsUserDecision(l)) continue;
-    const similarity = textSimilarity(input.subject, l.subject);
-    if (similarity < SIMILAR_SUBJECT_MIN) continue;
-    if (!best || similarity > best.similarity || (similarity === best.similarity && l.createdAt > best.letter.createdAt)) {
-      best = { letter: l, similarity };
-    }
-  }
-  return best;
+/** The sender's newest decision letter still waiting for his answer, or null. */
+export function findOpenAsk(sender: LetterSender, letters: readonly LetterRecord[]): LetterRecord | null {
+  const key = senderKey(sender);
+  if (!key) return null;
+  return letters.filter((l) => senderKey(l.sender) === key && awaitsUserDecision(l))
+    .reduce<LetterRecord | null>((best, l) => (!best || l.createdAt > best.createdAt ? l : best), null);
 }
 
 /** The letter's latest agent turn when `text` repeats it inside the window, or null. */
@@ -119,7 +74,7 @@ export function findDuplicateReply(
 ): { at: number; text: string } | null {
   const last = [...letter.thread].reverse().find((t) => t.from === 'agent');
   if (!last || nowMs - last.at > DUPLICATE_WINDOW_MS || !normalizeText(text)) return null;
-  return textSimilarity(text, last.text) >= SIMILAR_REPLY_MIN ? { at: last.at, text: last.text } : null;
+  return normalizeText(text) === normalizeText(last.text) ? { at: last.at, text: last.text } : null;
 }
 
 /** The resend reason as given (one line), or '' when absent or too short to count. */
@@ -147,7 +102,7 @@ export function duplicateReplyMessage(letterId: string, at: number, nowMs: numbe
     + 'The user has it; wait for their answer, or reply with something new.';
 }
 
-/** What the send answers when the sender already has an open decision letter asking the same thing. */
+/** What the send of a decision letter answers when another one of the sender still waits for him. */
 export interface OpenAskHint {
   letterId: string;
   subject: string;
@@ -161,7 +116,7 @@ export function openAskHint(open: Pick<LetterRecord, 'id' | 'subject' | 'created
     letterId: open.id,
     subject: open.subject,
     sentAt,
-    hint: `This task already has an unanswered decision letter asking the same thing: "${open.subject}" (${open.id}), sent ${sentAt}. `
-      + `Next time reply in its thread (human_inbox_reply with letter "${open.id}") or settle it (human_inbox_mark settled) instead of opening a new letter.`,
+    hint: `This task's decision letter "${open.subject}" (${open.id}), sent ${sentAt}, is still unanswered. `
+      + `When the new one asks the same thing or replaces it, settle the older (human_inbox_mark settled), else he answers it twice.`,
   };
 }

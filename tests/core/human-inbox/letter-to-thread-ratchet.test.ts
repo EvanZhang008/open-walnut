@@ -13,7 +13,6 @@ import {
 } from '../../../src/core/human-inbox/letter-to-thread.js'
 import { createLetterCheck } from '../../../src/core/human-inbox/letter-check.js'
 import { letterThreadSkip } from '../../../src/core/human-inbox/letter-threads.js'
-import { SIMILAR_SUBJECT_MIN, textSimilarity } from '../../../src/core/human-inbox/duplicate-letter.js'
 import { keepsThreads } from '../../../src/core/org/keeps-threads.js'
 import type { OrgThread } from '../../../src/core/org/threads-model.js'
 
@@ -92,18 +91,19 @@ describe('which thread an update belongs to', () => {
   const t = (id: string, title: string, extra: Partial<OrgThread> = {}): OrgThread =>
     ({ id, title, state: 'working', messages: [], createdAt: at(0), updatedAt: at(1), ...extra })
   const pick = (threads: OrgThread[], subject: string, named?: string) =>
-    threadForUpdate(threads, subject, named, textSimilarity, SIMILAR_SUBJECT_MIN)?.id ?? null
+    threadForUpdate(threads, subject, named)?.id ?? null
 
-  it('the thread it names when open, else the open one its subject reads like, else none', () => {
+  it('the thread it names when open, else the open one titled with that very subject, else none', () => {
     const threads = [t('th-aaaaaa', 'Order the seed trays'), t('th-bbbbbb', 'Fix the greenhouse vent')]
     expect(pick(threads, 'Something else entirely', 'th-bbbbbb')).toBe('th-bbbbbb')
-    expect(pick(threads, 'Order the seed trays: shipped')).toBe('th-aaaaaa')
-    // A reworded subject about the same thing reads like it.
-    expect(pick(threads, 'Greenhouse vent fixed')).toBe('th-bbbbbb')
+    expect(pick(threads, 'order the  seed trays.')).toBe('th-aaaaaa')
+    // Whether a reworded subject is that matter is its sender's to say: it names the thread.
+    expect(pick(threads, 'Order the seed trays: shipped')).toBeNull()
+    expect(pick(threads, 'Greenhouse vent fixed')).toBeNull()
     expect(pick(threads, 'Compost delivery booked')).toBeNull()
   })
 
-  it('never a closed or moved thread, and the newest of two that read the same', () => {
+  it('never a closed or moved thread, and the newest of two with one title', () => {
     const closed = t('th-cccccc', 'Order the seed trays', { closed: { how: 'acked', by: 'human', at: at(2) } as never })
     const moved = t('th-dddddd', 'Order the seed trays', { movedTo: { task: 'x', title: 'X' } as never })
     expect(pick([closed, moved], 'Order the seed trays', 'th-cccccc')).toBeNull()

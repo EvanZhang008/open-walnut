@@ -98,12 +98,12 @@ defineOp({
     + 'which tells the user, never also as a letter. '
     + 'One place per update: any task that keeps Threads (Main, a VP, a task with Threads on) puts a result, answer or update about one of the user\'s '
     + 'Threads in that thread only (its card line, or thread_update), whether he is in the chat or away, never also a letter; a decision on it is its needs line; the inbox is for what has no thread. '
-    + 'From a task that keeps Threads, Walnut files an info or completion letter as an update of its thread (the one `thread` names, else the open one its subject matches, else a new one), with no letter and no buzz, unless user_asked or pin. '
+    + 'From a task that keeps Threads, Walnut files an info or completion letter as an update of its thread (the one `thread` names, else the open one titled with that very subject, else a new one), with no letter and no buzz, unless user_asked or pin. '
     + 'A letter from or about a snoozed task (start date still to come) is refused (409 task_snoozed) unless '
     + 'snooze_reason says why it cannot wait for that date. '
     + 'One letter per question: the same subject again within 10 minutes is refused (409 duplicate_letter, '
-    + 'the first letter named; reply in its thread instead, or pass resend_reason), and a letter asking what '
-    + 'your open decision letter already asks comes back with openAsk naming it: reply to or settle that one. '
+    + 'the first letter named; reply in its thread instead, or pass resend_reason), and a decision letter '
+    + 'sent while another of yours is unanswered comes back with openAsk naming that one: settle it when the new one asks the same. '
     + 'The user sees one decision once: an action_required letter asking what a task above or below yours (or in your team) '
     + 'already asks the user, in its status or its open decision letter, is refused (409 same_ask, that task named): leave the ask to it. '
     + 'An action_required letter is for a decision that is the user\'s own, and says which kind with user_kind and '
@@ -189,6 +189,7 @@ defineOp({
           + 'routine progress goes to threads, a letter only for what needs him right away (a decision, a review, or a letter he asked for: user_asked). '
           + (filed.ignoredThread ? `${filed.ignoredThread} is not one of your open threads, so it went by its subject. ` : '')
           + (filed.clipped ? 'It was longer than a thread summary holds and was cut: keep updates short, link the rest by path. ' : '')
+          + (filed.created ? 'When it is about a thread you had open already, name that one (`thread`) next time: Walnut does not guess it. ' : '')
           + 'Keep that thread current with thread_update.',
       }
     }

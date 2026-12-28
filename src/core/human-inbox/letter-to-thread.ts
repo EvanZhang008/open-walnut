@@ -5,8 +5,8 @@
  *
  * A session of a task that keeps Threads (org/keeps-threads.ts) that sends a letter which only
  * informs (LETTER_TYPE_ROUTES) has it filed as an update of that task's thread instead: the open
- * thread it names (`thread`), else the open thread whose title reads like its subject (the same
- * similarity duplicate-letter.ts uses for subjects), else a new thread the task opens. The thread
+ * thread it names (`thread`), else the open thread titled with its very subject, else a new thread
+ * the task opens. Until 2026-12-28 a title that only read like the subject took it, right or wrong. The thread
  * shows as answered (news for him; one still waiting on his decision stays in needs). No letter is
  * written and nothing buzzes: thread pushes keep their own rules (push/thread-push.ts).
  *
@@ -19,6 +19,7 @@
 import { log } from '../../logging/index.js';
 import type { Task } from '../types.js';
 import type { OrgThread, ThreadState } from '../org/threads-model.js';
+import { normalizeText } from './duplicate-letter.js';
 import type { LetterSender, LetterType, NewLetter } from './types.js';
 
 type SendInput = Omit<NewLetter, 'sender'>;
@@ -89,27 +90,21 @@ export function filesUpdatesAsThreads(
 }
 
 /**
- * The open thread an update belongs to: the one it names, else the open thread whose title (or
- * ask) reads most like its subject, at the similarity two letter subjects ask the same thing.
+ * The open thread an update belongs to: the one it names, else the newest open thread titled with
+ * its very subject (case, spaces and end marks aside: duplicate-letter.ts normalizeText).
  */
 export function threadForUpdate(
   threads: readonly OrgThread[],
   subject: string,
   named: string | undefined,
-  similarity: (a: string, b: string) => number,
-  min: number,
 ): OrgThread | null {
   const open = threads.filter((t) => !t.closed && !t.movedTo);
   const hit = named ? open.find((t) => t.id === named) : undefined;
   if (hit) return hit;
-  let best: OrgThread | null = null;
-  let score = 0;
-  for (const t of open) {
-    const s = Math.max(similarity(subject, t.title), t.ask ? similarity(subject, t.ask) : 0);
-    if (s < min) continue;
-    if (s > score || (s === score && best && t.updatedAt > best.updatedAt)) { best = t; score = s; }
-  }
-  return best;
+  const title = normalizeText(subject);
+  if (!title) return null;
+  return open.filter((t) => normalizeText(t.title) === title)
+    .reduce<OrgThread | null>((best, t) => (!best || t.updatedAt > best.updatedAt ? t : best), null);
 }
 
 const str = (v: unknown): string => (typeof v === 'string' ? v.trim() : '');
@@ -145,12 +140,11 @@ export async function fileLetterAsThreadUpdate(input: SendInput, callerSid: stri
   const { oneSendPerNode } = await import('./away-thread.js');
   const threads = await import('../org/threads-store.js');
   const { ThreadError, THREAD_ANSWER_MAX } = await import('../org/threads-model.js');
-  const { textSimilarity, SIMILAR_SUBJECT_MIN } = await import('./duplicate-letter.js');
   const { resolveThreadCaller } = await import('../org/thread-caller.js');
   // One update at a time per task: two at once with one subject must not open two threads.
   return oneSendPerNode(taskId, async () => {
     const { by, source } = await resolveThreadCaller(sender.sessionId);
-    const hit = threadForUpdate((await threads.readThreads(taskId)).threads, subject, named, textSimilarity, SIMILAR_SUBJECT_MIN);
+    const hit = threadForUpdate((await threads.readThreads(taskId)).threads, subject, named);
     const ignored = named && hit?.id !== named ? { ignoredThread: named } : {};
     const done = (thread: OrgThread, reply: string): FiledUpdate => {
       log.notif.info('human-inbox: a routine update filed to its thread, not a letter', { taskId, threadId: thread.id, created: !hit, type: input.type, senderSessionId: sender.sessionId });

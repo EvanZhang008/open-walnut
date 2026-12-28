@@ -24,7 +24,7 @@ import { pressedOnLetter } from '../org/thread-pressed.js';
 import { pressedButtonLine } from '../pressed-button.js';
 import { admitSnoozedLetter } from './snooze-letter.js';
 import {
-  duplicateLetterMessage, findDuplicateLetter, findOpenSameAsk, openAskHint, resendReasonOf, senderKey, type OpenAskHint,
+  duplicateLetterMessage, findDuplicateLetter, findOpenAsk, openAskHint, resendReasonOf, senderKey, type OpenAskHint,
 } from './duplicate-letter.js';
 import { truncatePreview } from './preview.js';
 import { joinedInstruction } from './joined-letter.js';
@@ -222,8 +222,8 @@ export async function sendLetterAsCallerOnce(
   if (!opts.opKey && input.userAsked !== true && input.user_asked !== true) input = await admitSnoozedLetter(input, sender);
   else { const { snoozeReason: _a, snooze_reason: _b, ...rest } = input; input = rest; }
   // One sender, one letter per question (duplicate-letter.ts): the same subject again inside the
-  // window is refused, here and again under the store's lock; an open decision letter asking the
-  // same thing is named in the answer. A host's journal op is never refused on the way in.
+  // window is refused, here and again under the store's lock; a decision letter of the sender still
+  // unanswered is named in the answer to the next one. A host's journal op is never refused on the way in.
   const guarded = !opts.opKey && !resendReason && senderKey(sender) !== null;
   const subject = truncatePreview(String(input.subject ?? '').trim(), 200);
   const refuseIfDuplicate = async (): Promise<void> => {
@@ -259,8 +259,8 @@ export async function sendLetterAsCallerOnce(
     // The duplicate itself is refused where the letter would be written: in the away thread a
     // same-subject update folds into the thread instead (away-thread.ts), and the store checks
     // again under its lock (refuseDuplicate) so concurrent sends make one letter.
-    const open = findOpenSameAsk({ subject, sender }, await lettersOfSender(sender));
-    if (open) openAsk = openAskHint(open.letter);
+    const open = input.type === 'action_required' ? findOpenAsk(sender, await lettersOfSender(sender)) : null;
+    if (open) openAsk = openAskHint(open);
   } else if (resendReason && !opts.opKey) {
     log.notif.info('human-inbox: letter resent on purpose', { taskId: sender.taskId, senderSessionId: sender.sessionId, reason: resendReason });
   }

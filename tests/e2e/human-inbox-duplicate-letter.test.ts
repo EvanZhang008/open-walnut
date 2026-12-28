@@ -25,7 +25,6 @@ import { DUPLICATE_WINDOW_MS } from '../../src/core/human-inbox/duplicate-letter
 // "Alex cannot open Sam's promotion doc, grant access?" and a rewording of the second.
 const DELETE = 'Scanner CVE\uff1a\u5220\u6389 6 \u7ec4\u95f2\u7f6e\u8d44\u6e90\u5417\uff1f';
 const ACCESS = 'Alex \u6253\u4e0d\u5f00 Sam \u7684\u664b\u5347\u6587\u6863\uff0c\u8981\u7ed9\u4ed6\u5f00\u6743\u9650\u5417\uff1f';
-const ACCESS_REWORDED = '要给 Alex 开 Sam 晋升文档的权限吗？';
 
 let server: Server;
 let root: string;
@@ -107,7 +106,7 @@ describe('duplicate letters from one sender', () => {
     expect((await listLetters()).letters.filter((l) => l.subject === 'Send this email?').length).toBe(2);
   });
 
-  it('past the window it goes, naming the open decision letter that asks the same', async () => {
+  it('a decision letter sent while another waits goes, naming that one; an info or review letter names none', async () => {
     const { taskId, sid } = await sessionTask('Old ask');
     const sender = { sessionId: sid, taskId, host: 'local' };
     const old = await sendLetter({ ...decision(DELETE), sender } as never, { createdAt: Date.now() - DUPLICATE_WINDOW_MS - 60_000 });
@@ -115,16 +114,13 @@ describe('duplicate letters from one sender', () => {
     expect(again.letterId).not.toBe(old.id);
     expect(again.openAsk).toMatchObject({ letterId: old.id, subject: DELETE });
     expect(again.instruction).toContain(old.id);
-    expect(again.instruction).toMatch(/human_inbox_reply[\s\S]*settle/);
-    // A rewording of an open ask is named too, through the route and the relay alike.
-    const access = await sendLetter({ ...decision(ACCESS), sender } as never, { createdAt: Date.now() - 2 * 60 * 60_000 });
-    const reworded = await post('/human-inbox', decision(ACCESS_REWORDED), sid);
-    expect(reworded.status).toBe(201);
-    const rewordedBody = await reworded.json() as { id: string; openAsk?: { letterId?: string } };
-    expect(rewordedBody.openAsk?.letterId).toBe(access.id);
-    // The closest open ask is named: now the reworded letter itself.
-    const relayed = await handleHumanInboxRelayAction('send', { subject: `${ACCESS_REWORDED} (2)`, type: 'review', markdown: 'x', callerSid: sid });
-    expect((relayed as { openAsk?: { letterId?: string } }).openAsk?.letterId).toBe(rewordedBody.id);
+    expect(again.instruction).toMatch(/still unanswered[\s\S]*settle/);
+    // The newest one waiting, through the route as well: which of them asks the same is the sender's to say.
+    const other = await post('/human-inbox', decision(ACCESS), sid);
+    expect(other.status).toBe(201);
+    expect((await other.json() as { openAsk?: { letterId?: string } }).openAsk?.letterId).toBe(again.letterId);
+    const relayed = await handleHumanInboxRelayAction('send', { subject: `${ACCESS} (2)`, type: 'review', markdown: 'x', callerSid: sid });
+    expect((relayed as { openAsk?: unknown }).openAsk).toBeUndefined();
     // Once the user answered it, nothing is named.
     const done = await sessionTask('Answered ask');
     const answered = await sendLetter({ ...decision('Ship the beta tonight?'), sender: { sessionId: done.sid, taskId: done.taskId, host: 'local' } } as never, { createdAt: Date.now() - DUPLICATE_WINDOW_MS - 60_000 });
