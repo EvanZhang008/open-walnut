@@ -181,6 +181,40 @@ async function wordAndGap(page: Page) {
   }), [QUIET, LOUD] as const)
 }
 
+/**
+ * Voice mode's time, moved by the test alone from here on (`page.clock.install()` comes before the page loads).
+ * The page reads the mic every 50 ms and takes a pause for still only while no two readings are more than 110 ms
+ * apart (voice-activity.ts, STILL_MAX_STEP_MS): time nobody listened in may hold a word. On a busy machine they
+ * often are, and then the whole take is heard at its end, rightly. So a scenario that needs words heard ahead gives
+ * the page every one of its readings.
+ */
+async function holdTime(page: Page) {
+  await page.clock.pauseAt(await page.evaluate(() => Date.now()) + 10_000)
+}
+/** The mic at `level`, and the page has read it (its level ring says so): no more than a few readings of it are over by then. */
+async function micReads(page: Page, level: number) {
+  await micGain(page, level)
+  const ring = () => page.getByTestId('voice-orb').evaluate((orb) => Number(orb.style.getPropertyValue('--voice-level')))
+  await expect.poll(async () => { await page.clock.runFor(50); return (await ring()) > 0.4 }, { intervals: [20], timeout: 20_000 }).toBe(level === LOUD)
+}
+/**
+ * `talkAndPause` in held time: words, then a pause long enough to be heard ahead (0.4 s) and too short to end the
+ * take (1.2 s). The words heard ahead are with the page when it returns, and the take still goes on.
+ */
+async function talkUntilHeardAhead(page: Page) {
+  await micReads(page, LOUD)
+  // The recorder runs on the real clock: this is what it records.
+  await page.waitForTimeout(900)
+  await page.clock.runFor(900)
+  await micReads(page, QUIET)
+  const heard = page.waitForResponse((res) => res.url().includes('/api/stt/draft') && res.request().postDataJSON().final === true)
+  await page.clock.runFor(500)
+  await (await heard).finished()
+  expect(await phase(page)).toBe('listening')
+}
+/** The rest of the pause that ends the take. */
+const pauseOver = (page: Page) => page.clock.runFor(900)
+
 /** A few soft words: how long the person talks, below what voice activity calls speech. */
 export async function talkSoftly(page: Page, level = SOFT) {
   await micGain(page, level)
@@ -1132,8 +1166,11 @@ export function registerVoiceConversationScenarios(): void {
       ? route.fulfill({ json: { text: 'Is the build green?', durationMs: 640, audioMs: ALL_OF_IT } })
       : route.fulfill({ json: { text: '', durationMs: 5 } })))
     await page.route('**/api/stt/save', (route) => { kept.push(route.request().postDataJSON()); return route.fulfill({ json: { recordingId: 'rec-ahead', debugAudioPath: '' } }) })
+    await page.clock.install()
     await openVoice(page)
-    await talkAndPause(page)
+    await holdTime(page)
+    await talkUntilHeardAhead(page)
+    await pauseOver(page)
     await expect(page.getByTestId('voice-bar')).toHaveAttribute('data-phase', 'waiting', { timeout: 20_000 })
     expect(JSON.stringify(await sends(page))).toContain('Is the build green?')
     expect(await sends(page)).toHaveLength(1)
@@ -1255,8 +1292,11 @@ export function registerVoiceConversationScenarios(): void {
     await takesTranscribeTo(page, said)
     const finals: unknown[] = []
     await page.route('**/api/stt/draft', (route) => { const { final } = route.request().postDataJSON(); if (final) finals.push(1); return route.fulfill({ json: { text: final ? 'Heard' : '', durationMs: 5, audioMs: 200 } }) })
+    await page.clock.install()
     await openVoice(page)
-    await talkAndPause(page)
+    await holdTime(page)
+    await talkUntilHeardAhead(page)
+    await pauseOver(page)
     await expect(page.getByTestId('voice-bar')).toHaveAttribute('data-phase', 'waiting', { timeout: 20_000 })
     expect(JSON.stringify(await sends(page))).toContain('Heard whole at the end')
     expect(finals).toHaveLength(1)
@@ -1273,11 +1313,14 @@ export function registerVoiceConversationScenarios(): void {
       return route.fulfill({ json: { text: finals.length === 1 ? 'Is the build' : 'Is the build green now?', durationMs: 300, audioMs: ALL_OF_IT } })
     })
     await page.route('**/api/stt/save', (route) => route.fulfill({ json: { recordingId: 'rec-ahead', debugAudioPath: '' } }))
+    await page.clock.install()
     await openVoice(page)
-    await talkAndPause(page)
+    await holdTime(page)
     // They stop until the pause was heard ahead, not long enough for it to end the take, and go on.
-    await expect.poll(() => finals.length, { intervals: [20] }).toBe(1)
-    await talkAndPause(page)
+    await talkUntilHeardAhead(page)
+    expect(finals).toHaveLength(1)
+    await talkUntilHeardAhead(page)
+    await pauseOver(page)
     await expect(page.getByTestId('voice-bar')).toHaveAttribute('data-phase', 'waiting', { timeout: 20_000 })
     expect(finals).toHaveLength(2)
     expect(finals[1]!).toBeGreaterThan(finals[0]!)
