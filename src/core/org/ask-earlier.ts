@@ -5,11 +5,16 @@
  * needs, so the decision's box always has a line that opens the earlier ones, whichever way it was put again: a later turn's line,
  * a thread_update, or the asking that follows his own words. THE one reader, for the web's box and for the phone (`askEarlier`).
  *
+ * Only where he may miss them: his own words came between the two askings (then the new words may only answer those), or the
+ * earlier ones answered him and he never read them. A draft its agent wrote anew by itself is replaced whole: a line that opens
+ * nearly the same letter on a third of his open decisions is one more thing to read for nothing.
+ *
  * An earlier version is an asking of the same decision on the card: by its id, or, where his words between gave it a new one, by
  * the very same question. One he decided by a choice ends it: the same question after that is asked for the next time. Words that all
  * stand in the ones he reads now are no version behind them. Browser-safe and pure.
  */
 import { decisionSettled } from './decision-mark.js';
+import { hisOwnMessage } from './thread-answer-facts.js';
 import { validReplies, wasQuestion, type ThreadReply } from './thread-requests.js';
 import { norm, sameQuestionText, standsIn } from './thread-text-stands.js';
 
@@ -32,9 +37,13 @@ export function earlierAsksOf(t: object, says?: string): EarlierAsk[] {
   const now = asks.filter((r) => r.kind === 'ask' && !decisionSettled(r) && (says !== undefined ? norm(r.text) === norm(says) : !askId || r.askId === askId)).at(-1);
   if (!now) return [];
   const before = asks.slice(0, asks.indexOf(now)).filter((r) => (!!r.askId && r.askId === now.askId) || sameQuestionText(r, now));
+  const his = messages.filter((m) => m && hisOwnMessage(m) && m.text?.trim()).map((m) => String(m.at));
   const out: EarlierAsk[] = [];
   for (const r of before.slice(before.map((x) => x.acted?.how).lastIndexOf('choice') + 1).reverse()) {
     const saidIn = (text: string): boolean => standsIn(r.text, text);
+    const next = [...before, now].find((x) => x !== r && x.at > r.at);
+    const spokeBetween = !!next && his.some((at) => at > r.at && at < next.at);
+    if (!spokeBetween && !neverRead(r)) continue;
     if (!r.text.trim() || saidIn(now.text) || saidIn(now.ask ?? '') || out.some((v) => saidIn(v.text))) continue;
     out.push({ ...(r.id ? { id: r.id } : {}), at: r.at, text: r.text, ...(r.sid ? { sid: r.sid } : {}), ...(r.host ? { host: r.host } : {}), ...(neverRead(r) ? { unread: true as const } : {}) });
   }

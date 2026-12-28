@@ -1469,9 +1469,10 @@ its words, when a reply opens it more than once), at most 6, each a line of its 
   its last chat message (`sessions/turn-ends.ts` `noteEndRead`, `openEnds`), so the same end read again is that one turn. Which turn the standing words are of is read from the turn's bound and its write, never from the texts
   (`reply-card-op.ts` `saidThisTurn`); a line with no words changes none. An asking that came with words answering him goes
   behind too when the very same question is put anew (`thread-requests-replies.ts` `putAnew`), whatever its id, for his words
-  between give it a new one; under another question its words stay his to read. No code can tell which draft he needs, so under
-  the words of a decision that was put again, by any door or after his words, its box always has one quiet line, "Earlier
-  version", that opens what it said before, whole (`src/core/org/ask-earlier.ts`, `web/src/components/org/EarlierVersions.tsx`;
+  between give it a new one; under another question its words stay his to read. Where his own words came between two askings, the
+  new words may only answer those, and no code can tell: the box then has one quiet line, "Earlier version", that opens what the
+  decision said before, whole; so it has where the earlier words answered him and he never read them. A draft its agent wrote
+  anew by itself is replaced with no line (`src/core/org/ask-earlier.ts`, `web/src/components/org/EarlierVersions.tsx`;
   the phone is served the same as `askEarlier`). Where those words answered him and he never read them, the line has the unread
   dot, and they are stored as replaced, never as acknowledged. One he decided by a choice is no earlier version of the same
   question asked again later. A thread_update's `reply` replaces the same way, and holds 16,000 characters, stored whole.

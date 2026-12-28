@@ -102,10 +102,10 @@ describe.each(ORDERS)('%s', (_name, made) => {
     expect(replies(again)[0]!.acted).toEqual({ at: at(9), how: 'legacy' })
     expect(statusItemsOf(again as never).find((x) => x.reply?.r.text === BOTH)?.ended).toBe('history')
   })
-  it('he read them first: the line under the new words says nothing of unread', () => {
+  it('he read them first and wrote nothing since: no line for them', () => {
     const t = made(), read = { ...t, messages: t.messages.map((m: Loose) => ({ ...m, ...(m.replies ? { replies: m.replies.map((r: Loose) => ({ ...r, acted: { at: at(7), how: 'ack', by: 'human' } })) } : {}) })) }
     const again = write(read, { ...ask(9, { reply: 'Bark is in the shed.', askId: t.askId }), needsAt: t.needsAt }, 9, 'r-2')
-    expect(earlierAsksOf(again as never).map((v) => [v.text, v.unread])).toEqual([[BOTH, undefined]])
+    expect(earlierAsksOf(again as never)).toEqual([])
   })
   it.each([
     ['his words read them: nothing says unread', false], ['the question was kept open past his words and he read nothing of it: unread', true],

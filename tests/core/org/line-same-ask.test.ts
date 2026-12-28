@@ -188,16 +188,13 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     })
     /** The versions before it that the decision's box opens, newest first. */
     const earlier = async () => earlierAsksOf(await read(id)).map((v) => [v.text, !!v.unread])
-    it('every way to put it again leaves its earlier version one press from the new words', async () => {
+    it('a draft its agent wrote anew by itself is replaced whole, by a line and by a thread_update: no line for it', async () => {
       await put({ reply: OLD }, 9)
       expect(await earlier()).toEqual([])
       await ends(`${NEW}\n\n${same()}`, { prev: 8, min: 6 })
-      expect(await earlier()).toEqual([[OLD, false]])
+      expect(await earlier()).toEqual([])
       await ends('Nothing new here.', { prev: 6, min: 5 })
       await put({ reply: LONG }, 3)
-      expect(await earlier()).toEqual([[NEW, false], [OLD, false]])
-      vi.setSystemTime(NOW)
-      await store.fileThreadMessage(NODE, { text: 'By hand', via: 'chat', at: ago(0), threadId: id })
       expect(await earlier()).toEqual([])
     })
     it.each([[' ask="' + ASK + '"'], [' decision="same"']])('he asks "Is the ladder back?" under it and the line (%s) says only that: the letter is one press away', async (more) => {
