@@ -12,7 +12,7 @@ defineOp({
   name: 'voice_settings',
   title: 'Set how fast answers are read aloud',
   description:
-    'How fast voice mode reads answers aloud on the web and the Mac (the iPhone app reads at its own speed so far: say so to a user who talks from it): set it when the user asks for faster, slower or back to how it was; '
+    'How fast voice mode reads answers aloud on the web, the Mac and the iPhone (an iPhone app older than build 393 keeps its own speed: say so to a user who talks from it and hears no change): set it when the user asks for faster, slower or back to how it was; '
     + 'with no argument it only reads. The next sentence is read at the new speed, so your answer itself lets them hear it: '
     + 'keep that to one short sentence and ask nothing. The answer\'s `was` is the speed before, for when they want it back.',
   input: {
