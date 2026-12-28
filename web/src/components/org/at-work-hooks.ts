@@ -5,7 +5,7 @@
  * switch off there is no lookup, and every thread reads as before.
  */
 import { createContext, useContext, useMemo, type Provider } from 'react';
-import { threadTaskIds, workingTaskIds, type WorkingTasks } from '@open-walnut/thread-groups';
+import { threadTaskIds, withTasks, workingTaskIds, type WorkingTasks } from '@open-walnut/thread-groups';
 import type { Task } from '@open-walnut/core';
 import { useExperimental } from '@/hooks/useExperimental';
 import { useTaskListSelect } from '@/contexts/TasksContext';
@@ -28,10 +28,17 @@ export function useWorkingTasks(skip = false, among?: ReadonlySet<string>): Work
   return useLookup(key, on && !skip);
 }
 
-/** The tasks whose work moves `threads`: those each is with (threadTaskIds), and the node that may back them (`node`: backingNode). Pure. */
+/**
+ * The tasks whose work moves `threads`: those each is with (threadTaskIds), and the node that may back them (`node`:
+ * backingNode), which it does only for a thread of its own that is with tasks (thread-groups.ts, nodeWorks after
+ * withTasks): any other thread stands where it does whether the node is in a turn or not. Pure.
+ */
 export function tasksOfThreads(threads: Iterable<Parameters<typeof threadTaskIds>[0]>, node: string | undefined): ReadonlySet<string> {
-  const out = new Set<string>(node ? [node] : []);
-  for (const t of threads) for (const id of threadTaskIds(t)) out.add(id);
+  const out = new Set<string>();
+  for (const t of threads) {
+    for (const id of threadTaskIds(t)) out.add(id);
+    if (node && !t.owner && withTasks(t)) out.add(node);
+  }
   return out;
 }
 

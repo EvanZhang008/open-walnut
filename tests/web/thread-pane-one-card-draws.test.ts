@@ -423,6 +423,14 @@ for (const [label, set] of SWITCHES) {
         })
       }
 
+      it('the node itself starts to work: only a card whose thread is with tasks draws', async () => {
+        api.list = (api.list as OrgThread[]).map((t) => (t.id === 'th-garden0006' ? t : { ...t, tasks: [] } as OrgThread))
+        expect((await mountPane()).length).toBeGreaterThan(20)
+        await write(NODE, { user_status: { state: 'working', now: 'Digging', at: at(0) } })
+        // Not green by drawing nothing: with the lookup on, the card that is with tasks says the node works.
+        expect(cardsDrawn(), 'only the card with tasks drew').toEqual(flags.threads_working_by_task ? ['th-garden0006'] : [])
+      })
+
       it('the node an answer handed his question to starts and stops: the card says so with no other update', async () => {
         for (const f of EXPERIMENTAL_FEATURES) flags[f.id] = true // the layout that draws the row on this card
         // A lead, whose own work backs none of its threads: no other rule draws the card.
