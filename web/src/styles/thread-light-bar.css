@@ -22,8 +22,9 @@
    is there from the start, so what stands beside it never moves for it. */
 .thread-light-where { display: flex; align-items: center; flex: 1 1 0; min-width: 0; visibility: hidden; }
 .thread-light-where[data-on] { visibility: visible; }
-/* Beside it the note takes room only while it says something. */
-.thread-light-keys-line > .thread-sweep-note:empty { flex: none; }
+/* What Enter could not do ("Nothing here to acknowledge") is read whole at every width: under the bar, over the list, which does not move for it. */
+.thread-light-keys-line > .thread-sweep-note { flex: none; }
+.thread-light-keys-line > .thread-sweep-note:not(:empty) { position: absolute; top: calc(100% + 4px); left: 0; max-width: 100%; box-sizing: border-box; padding: 6px 10px; line-height: 20px; background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius-sm); box-shadow: var(--shadow-md); }
 .thread-light-where-key { display: flex; }
 .thread-light-where-key, .thread-light-where-key > .btn { flex: 0 1 auto; min-width: 0; }
 .thread-light-where-name, .thread-light-where-request { flex: 0 1 auto; min-width: 0; font-size: var(--font-size-md); line-height: 20px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
