@@ -2823,7 +2823,12 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
   // Voice conversation (experimental): a pause sends what was said, with the voice-reply hint,
   // so the answer opens with a short spoken part that is read aloud.
   const voiceOn = useExperimental('voice_conversation');
-  const sendVoice = useLeanCallback((text: string) => send(sessionId, text, undefined, { hints: { 'voice-reply': {} } }), [send, sessionId]);
+  // Talking here is reading what stands above, as the first key of a typed message is (markRead below).
+  const spokeHereRef = useRef<() => void>(() => {});
+  const sendVoice = useLeanCallback((text: string) => {
+    spokeHereRef.current();
+    return send(sessionId, text, undefined, { hints: { 'voice-reply': {} } });
+  }, [send, sessionId]);
   // Words of a take voice mode did not send on its own go after what is typed, for the person to send or drop.
   const keepVoiceWords = useLeanCallback((text: string) => {
     setPrefillText(text);
@@ -3586,6 +3591,7 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
     readSoonRef.current = true;
     writeAfterPaint(() => { readSoonRef.current = false; markRead(); });
   };
+  spokeHereRef.current = markReadSoon;
 
   return (
     <ReplyThreadContext.Provider value={replyHost}>
