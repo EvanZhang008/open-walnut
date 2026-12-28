@@ -9,6 +9,7 @@
  */
 import { expect, type Locator, type Page } from '@playwright/test'
 import { pendingApproval } from './corner-stack-room'
+import { withCssColor } from './css-color'
 import { seedColumnsOnce } from './draft-helpers'
 import { injectEvent, MOCK_SESSION_ID, waitForStream, waitForWs } from './mock-session-harness'
 import { setup } from './voice-conversation-helpers'
@@ -245,17 +246,17 @@ export async function expectPressable(page: Page) {
  */
 export async function expectOverCovers(page: Page) {
   await boxOf(card(page))
-  expect(await card(page).evaluate((el) => {
+  expect(await card(page).evaluate(withCssColor((toRgba) => (el: Element) => {
     const under: string[] = []
     const ground = getComputedStyle(el)
-    if (ground.backdropFilter !== 'none' || /transparent|\/\s*0(?:\.\d+)?\s*\)|rgba\([^)]*,\s*0(?:\.\d+)?\s*\)/.test(ground.backgroundColor)) under.push(`the card's ground shows what is under it: ${ground.backgroundColor}, ${ground.backdropFilter}`)
+    if (ground.backdropFilter !== 'none' || toRgba(ground.backgroundColor)[3] < 1) under.push(`the card's ground shows what is under it: ${ground.backgroundColor}, ${ground.backdropFilter}`)
     for (const part of [el, ...el.querySelectorAll('button')]) {
       const r = part.getBoundingClientRect()
       const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)
       if (!hit || !el.contains(hit)) under.push(`${part === el ? 'the card' : part.textContent} is under ${hit ? `${hit.tagName.toLowerCase()}.${String(hit.className)}` : 'nothing'}`)
     }
     return under
-  })).toEqual([])
+  }))).toEqual([])
 }
 
 /**

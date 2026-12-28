@@ -180,7 +180,7 @@ describe('one notification system', () => {
     expect(card).toContain("p.opaque && 'is-opaque', p.row && 'is-row'");
     // The row: no avatar, the status as a dot before the title and its word after it.
     expect(card).toContain('{p.avatar && !p.row && <NoticeAvatar spec={p.avatar} />}');
-    expect(card).toMatch(/\{p\.row \? \([\s\S]{0,160}<span className="wn-notice-top">\s*<NoticeStatus tone=\{p\.status\?\.tone \?\? 'muted'\}[^\n]*\/>\s*\{who\}\s*\{p\.status\?\.text !== undefined && <span className="wn-notice-row-word">\{p\.status\.text\}<\/span>\}/);
+    expect(card).toMatch(/\{p\.row \? \(\s*(?:\/\/[^\n]*\n\s*)?<span className="wn-notice-top">\s*<NoticeStatus tone=\{p\.status\?\.tone \?\? 'muted'\}[^\n]*\/>\s*\{who\}\s*\{p\.status\?\.text !== undefined && <span className="wn-notice-row-word">\{p\.status\.text\}<\/span>\}/);
     const css = read('web/src/styles/notice-card.css');
     const row = /\nhtml \.wn-notice\.wn-notice\.is-row \{([^}]*)\}/.exec(css)?.[1] ?? '';
     expect(row).toMatch(/display: flex;/);
