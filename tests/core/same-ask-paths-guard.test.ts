@@ -134,7 +134,7 @@ describe('two questions are one decision only by an id or the agent\'s own word'
   })
 
   /** The modules that hold his questions, his answers and what two of them share. */
-  const QUESTIONS = /\/(?:same-ask|same-ask-tree|ask-repeat|ask-decision|decision-owner|tree-cards|his-answers|ask-alike|decision-twins|answered-twins|own-card-asks|standing-asks|owner-answered)\.js$/
+  const QUESTIONS = /\/(?:same-ask|same-ask-tree|ask-repeat|ask-decision|decision-owner|tree-cards|his-answers|ask-alike|decision-twins|answered-twins|thread-report-ask|standing-asks|owner-answered)\.js$/
   /** The files that ask a fast model and read one of them, with what the model is asked. */
   const ONE_QUESTION: Record<string, string> = {
     'src/core/sessions/unclear-ask.ts': 'whether one question can be read on its own; no other question is in the input',

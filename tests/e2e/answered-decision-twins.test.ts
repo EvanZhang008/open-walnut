@@ -40,7 +40,7 @@ import { repickOn, type RepickThread } from '../../src/core/org/thread-repick.js
 import type { OrgThread } from '../../src/core/org/threads-model.js'
 import { asksOnceOn } from '../../src/core/ask-repeat.js'
 import { runCardAnswers } from '../../src/core/sessions/card-answered.js'
-import { runStandingAsks } from '../../src/core/sessions/standing-asks.js'
+import { runStandingEnded } from '../../src/core/sessions/standing-asks.js'
 import { syncUserStatuses } from '../../src/core/user-status-sync.js'
 import { ridingLine } from '../../src/core/sessions/status-riding.js'
 import { boxWire } from '../../src/core/org/box-ref.js'
@@ -886,7 +886,7 @@ describe('a report that says it asks what a card of the task above asks', () => 
     const D: Decision = { ask: 'Which gate is oiled before the frost?', picks: ['The yard gate', 'The field gate'] }
     const shed = await node('Shed'), gate = await node('Gate', shed.id)
     const above = await asking(shed, 'The gates', D), card = await ownCardBack(gate, shed, above, D)
-    await runStandingAsks()
+    await runStandingEnded()
     expect(await waits(gate, card)).toBe(true)
     expect((await cardsOf(gate)).filter(asksHim)).toHaveLength(1)
     // He answers it there, as on any card: the one above does not ask it again once he sees it.
@@ -924,7 +924,7 @@ describe('a report that says it asks what a card of the task above asks', () => 
     await gone(shed, above)
     const quiet = async (): Promise<void> => {
       await syncUserStatuses(new Set([spade.id]))
-      await runStandingAsks()
+      await runStandingEnded()
       await passed()
       expect((await cardsOf(spade)).filter((t) => !t.closed && asksHim(t))).toEqual([])
       expect((await statusOf(spade))?.sameAsk).toMatchObject({ id: shed.id, answered: true })
@@ -1193,7 +1193,7 @@ describe('a report that says it asks what a card of the task above asks', () => 
     await vi.waitFor(async () => expect(await notesOn(fork, above)).toHaveLength(1), SOON)
     await outOfSight(shed)
     await syncUserStatuses(new Set([fork.id]))
-    await runStandingAsks()
+    await runStandingEnded()
     await passed()
     expect((await cardsOf(fork)).filter((t) => !t.closed && asksHim(t))).toEqual([])
     expect((await statusOf(fork))?.sameAsk).toMatchObject({ id: shed.id, answered: true })
