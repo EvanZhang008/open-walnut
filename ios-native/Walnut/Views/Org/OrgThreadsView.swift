@@ -1443,7 +1443,8 @@ struct OrgThreadsView: View {
             Text(OrgThreadApprovalsModel.emptyTitle(quiet: quiet, waiting: waiting))
                 .font(.headline)
             Text(quiet
-                 ? "\(name) is on the ones below. Each comes back here when there is news."
+                 // Snoozed and Done are on nobody's hands; the words are web OrgThreadsFlat.tsx's.
+                 ? s.working.isEmpty ? "Each one below comes back here when there is news." : "\(name) is on the ones below. Each comes back here when there is news."
                  : "Each request you send \(name) becomes a thread here. Asks about the same thing stay in one thread.")
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
