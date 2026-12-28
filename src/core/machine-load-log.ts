@@ -170,3 +170,51 @@ export function startMachineLoadLog(everyMs = MACHINE_LOAD_EVERY_MS, deps: Machi
   timer.unref?.()
   return () => { stopped = true; clearInterval(timer) }
 }
+
+/** How long the CPU is read for at a start whose load is high. */
+export const START_CPU_READ_MS = 5_000
+/** On macOS a start is overloaded only with this much of the CPU in use (idle under the deploy queue's DQ_BUSY_IDLE). */
+export const START_BUSY_CPU_PCT = 80
+
+export interface StartLoadDeps {
+  load1: () => number
+  cores: () => number
+  cpu: () => CpuTotals
+  platform: NodeJS.Platform
+  wait: (ms: number) => Promise<void>
+  warn: (line: Record<string, unknown>) => void
+  info: (line: Record<string, unknown>) => void
+}
+const realStartDeps: StartLoadDeps = {
+  load1: () => os.loadavg()[0]!,
+  cores: () => os.cpus().length,
+  cpu: cpuTotals,
+  platform: process.platform,
+  wait: (ms) => new Promise((resolve) => { setTimeout(resolve, ms).unref?.() }),
+  warn: (line) => log.web.warn('machine heavily overloaded at server start', line),
+  info: (line) => log.web.info('high load at server start, with CPU to spare', line),
+}
+
+/**
+ * One line for a start with a load over 2 per core. On macOS it is a warning only when the CPU is busy
+ * too, read over the start's first seconds (a warning as well when it cannot be read); elsewhere at once.
+ *
+ * macOS counts every runnable thread as load, and its lowest-priority threads may use only the
+ * efficiency cores: once those are full they queue there while performance cores, which run the
+ * server, stand idle. 2026-12-28, 14 cores, at a load of 70: 53 of about 80 runnable threads had the
+ * lowest priority, the 4 efficiency cores were 100% busy, the 10 performance cores 60%. Of the 63
+ * starts over the load line in the logs of 12-27 and 12-28, 47 had under 80% of the CPU in use in the minute after.
+ */
+export async function logStartLoad(deps: StartLoadDeps = realStartDeps): Promise<void> {
+  const load = deps.load1()
+  const cores = deps.cores()
+  if (!(load > cores * 2)) return
+  const line = { load1: Math.round(load), cores }
+  if (deps.platform !== 'darwin') { deps.warn(line); return }
+  const from = deps.cpu()
+  await deps.wait(START_CPU_READ_MS)
+  const to = deps.cpu()
+  const span = to.total - from.total
+  const pct = span > 0 ? (1 - (to.idle - from.idle) / span) * 100 : null
+  ;(pct === null || pct >= START_BUSY_CPU_PCT ? deps.warn : deps.info)({ ...line, cpuPct: pct === null ? null : Math.round(pct) })
+}

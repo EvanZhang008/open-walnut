@@ -2275,11 +2275,8 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
     if (priority > 0) {
       log.web.error(`server running at nice ${priority} — HTTP latency will suffer under load; restart Walnut from a normal terminal (not from a background job, which runs at lower priority)`, { nice: priority })
     }
-    const cores = os.cpus().length
-    const load1 = os.loadavg()[0]
-    if (load1 > cores * 2) {
-      log.web.warn('machine heavily overloaded at server start', { load1: Math.round(load1), cores })
-    }
+    const { logStartLoad } = await import('../core/machine-load-log.js')
+    void logStartLoad().catch(() => { /* diagnostics only */ })
   } catch { /* diagnostics only */ }
 
   // A host replica's task store: its init and its load start here, at the first step that reads the

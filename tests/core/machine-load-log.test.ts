@@ -5,7 +5,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
-import { busiestBetween, parseCpuTime, parsePsCpu, seenCpuSec, startMachineLoadLog, type CpuTotals, type ProcCpu } from '../../src/core/machine-load-log.js'
+import { START_CPU_READ_MS, busiestBetween, logStartLoad, parseCpuTime, parsePsCpu, seenCpuSec, startMachineLoadLog, type CpuTotals, type ProcCpu } from '../../src/core/machine-load-log.js'
 
 afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks() })
 
@@ -118,6 +118,36 @@ describe('the minute line', () => {
 
   it('counts the CPU of the processes it saw, a new one from 0', () => {
     expect(seenCpuSec(new Map([[1, 10]]), [{ pid: 1, cpuSec: 12, name: 'a' }, { pid: 2, cpuSec: 3, name: 'b' }])).toBe(5)
+  })
+})
+
+describe('a start on an overloaded machine', () => {
+  // `busy` is the share of the CPU in use during the start's reading; null: the counters did not move.
+  const start = async (o: { load: number; busy: number | null; platform?: NodeJS.Platform }) => {
+    const said: Array<[string, Record<string, unknown>]> = []
+    const waits: number[] = []
+    let cpu: CpuTotals = { idle: 500, total: 1000 }
+    await logStartLoad({
+      load1: () => o.load, cores: () => 14, cpu: () => cpu, platform: o.platform ?? 'darwin',
+      wait: async (ms) => { waits.push(ms); if (o.busy !== null) cpu = { idle: 500 + (100 - o.busy), total: 1100 } },
+      warn: (line) => said.push(['warn', line]), info: (line) => said.push(['info', line]),
+    })
+    return { said, waits }
+  }
+
+  it('on macOS a high load with CPU to spare is a plain line, with a busy CPU a warning', async () => {
+    expect(await start({ load: 70, busy: 72 })).toEqual({ said: [['info', { load1: 70, cores: 14, cpuPct: 72 }]], waits: [START_CPU_READ_MS] })
+    expect((await start({ load: 70, busy: 79.6 })).said[0]![0]).toBe('info')
+    expect((await start({ load: 70, busy: 80 })).said).toEqual([['warn', { load1: 70, cores: 14, cpuPct: 80 }]])
+    expect((await start({ load: 70, busy: null })).said).toEqual([['warn', { load1: 70, cores: 14, cpuPct: null }]])
+  })
+
+  it('elsewhere the load alone warns, at once', async () => {
+    expect(await start({ load: 70, busy: 10, platform: 'linux' })).toEqual({ said: [['warn', { load1: 70, cores: 14 }]], waits: [] })
+  })
+
+  it('says nothing and reads nothing at 2 per core or less', async () => {
+    expect(await start({ load: 28, busy: 99 })).toEqual({ said: [], waits: [] })
   })
 })
 
