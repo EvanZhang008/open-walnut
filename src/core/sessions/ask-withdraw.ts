@@ -24,7 +24,7 @@ import { ambiguousIdMessage, matchIdRef, missingIdMessage } from '../../lib/id-r
 import type { SessionRecord, Task } from '../types.js';
 import { isLiveSessionStatus, pickDeliverySession } from '../routines/session-target.js';
 import {
-  ASKS_WITHDRAWN_MAX, answerFor, answerHolds, answersOf, askKey, type AskAnswer, type AskAnswerWithdrawal,
+  ASKS_WITHDRAWN_MAX, answerFor, answerHolds, answersOf, askKey, sameAnswered, type AskAnswer, type AskAnswerWithdrawal,
 } from '../same-ask.js';
 import { answerContextOf } from '../ask-decision.js';
 import { liveDelivery, liveSendGuard, notDeliveredLive, standsAbove, unansweredHold } from './ask-answer.js';
@@ -223,7 +223,7 @@ async function tellNow(task: Task, w: AskAnswerWithdrawal, live: SessionRecord |
 
 /**
  * The withdrawals a session's task has not heard yet, for the message going into it now
- * (session-message-queue.ts), or null. One answered again since is dropped (marked not told). Never throws.
+ * (session-message-queue.ts), or null. One answered again since (that same decision, later than it was taken back) is dropped (marked not told). Never throws.
  */
 export async function pendingWithdrawnNote(sessionId: string): Promise<{ text: string; markTold: () => Promise<void> } | null> {
   try {
@@ -237,7 +237,7 @@ export async function pendingWithdrawnNote(sessionId: string): Promise<{ text: s
     const holderOf = async (w: AskAnswerWithdrawal) => (w.via ? await getTask(w.via.id).catch(() => null) : task);
     const live: AskAnswerWithdrawal[] = [];
     const stale: AskAnswerWithdrawal[] = [];
-    for (const w of owed) ((answersOf(await holderOf(w)).some((a) => a.key === w.key)) ? stale : live).push(w);
+    for (const w of owed) ((answersOf(await holderOf(w)).some((a) => a.at > w.at && sameAnswered(a, w))) ? stale : live).push(w);
     const mark = async (told: AskAnswerWithdrawal['told'], which: AskAnswerWithdrawal[]) => {
       if (!which.length) return;
       const { updateTaskRaw } = await import('../task-manager.js');

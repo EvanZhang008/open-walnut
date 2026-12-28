@@ -626,6 +626,10 @@ export function askedInWords(a: string | null | undefined, b: string | null | un
   return !!plain(a) && plain(a) === plain(b);
 }
 
+/** Two of ONE task's records (an answer, one taken back) are of one decision: by their ids when both have one, else word for word. Pure. */
+export const sameAnswered = (a: Pick<AskAnswer, 'ask' | 'askId'>, b: Pick<AskAnswer, 'ask' | 'askId'>): boolean =>
+  (a.askId && b.askId ? !idsDiffer(a.askId, b.askId) : askedInWords(a.ask, b.ask));
+
 /**
  * Whether `answer` still answers `ask` now, inside the hold (past it, for an ask the user withdrew):
  * the decision the session itself named, unchanged (`said` with the id and decision key it had when it
@@ -696,12 +700,13 @@ export function answerFor(
 
 /**
  * The answers a task keeps once `answer` is recorded (Task.asks_answered, oldest first): it replaces an
- * earlier answer to the same ask (never one to a decision with another id, which would come back to him unanswered), the newest ASKS_ANSWERED_MAX of them kept, except that an ask the
+ * earlier answer to the same decision (sameAnswered: in other words too, or the earlier one would hold it again once this
+ * one is taken back; never one with another id, which would come back to him unanswered), the newest ASKS_ANSWERED_MAX of them kept, except that an ask the
  * user withdrew for good stays withdrawn: a later plain answer to it never replaces that record, and
  * nothing pushes it out (one per ask: a withdrawal of the same ask replaces it). Pure.
  */
 export function keptAnswers(prev: readonly AskAnswer[], answer: AskAnswer): AskAnswer[] {
-  const others = prev.filter((a) => !askedInWords(a.ask, answer.ask) || idsDiffer(a.askId, answer.askId) || (a.withdrawn && !answer.withdrawn));
+  const others = prev.filter((a) => !sameAnswered(a, answer) || (a.withdrawn && !answer.withdrawn));
   const all = [...others, answer];
   const plain = all.filter((a) => !a.withdrawn).slice(-ASKS_ANSWERED_MAX);
   return all.filter((a) => a.withdrawn || plain.includes(a));

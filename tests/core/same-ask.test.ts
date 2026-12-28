@@ -204,6 +204,18 @@ describe('an answer to one decision in the words of another', () => {
     const close = { ...answer(), ask: 'Merge the finished gate change into this main line now?' }
     expect(keptAnswers([close], answer())).toHaveLength(2)
   })
+  it('a second answer to one decision replaces the first in other words too, so taking it back asks him again', () => {
+    const asked = 'Please merge the finished gate change into this main line now?'
+    const first = { ...answer('ask-1111'), decisionKey: 'ask-1111|r0|d|' }
+    const second = { ...first, key: askKey(asked), ask: asked, text: 'No', askId: 'ASK-1111' }
+    const kept = keptAnswers([first], second)
+    expect(kept.map((a) => a.text)).toEqual(['No'])
+    const status = { state: 'needs', source: 'session', ask: asked, decision: { id: 'ask-1111', key: 'ask-1111|r0|d|', said: true } } as const
+    expect(answeredAbove(status as never, kept).state).toBe('waiting')
+    expect(answeredAbove(status as never, kept.filter((a) => a.text !== 'No'))).toBe(status)
+    // One he withdrew for good stays beside a plain answer to it.
+    expect(keptAnswers([{ ...first, withdrawn: true as const }], second).map((a) => a.text)).toEqual(['Yes', 'No'])
+  })
   it('it settles what a close left for him in the same words alone; one an older Walnut settled by close words opens again with it', () => {
     const owedOf = (ask: string, settled?: object) => ({ owed: { at: '2026-12-28T09:00:00.000Z', ask, items: [ask], ...(settled ? { settled } : {}) } }) as never
     expect(answeredHold(owedOf(W), answer())).toMatchObject({ result_report: { owed: { settled: { by: 'task:lead', how: 'taken' } } } })
@@ -358,6 +370,7 @@ describe('foldSameAsk beside it in its team', () => {
     // One told to a teammate is not that task's own.
     expect(withdrawnAtOf([w('2026-11-02T00:00:00.000Z', ASK, { id: 'x', title: 'X' })], ASK)).toBeNull()
   })
+
 })
 
 describe('the teams a task is in', () => {

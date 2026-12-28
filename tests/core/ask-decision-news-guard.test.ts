@@ -470,11 +470,11 @@ describe('an ask a lead answered for the user stays answered in other words', ()
     const gone = { ...answerTo(taskOf(was)), withdrawn: true as const }
     let list = keptAnswers([], gone)
     list = keptAnswers(list, { ...answerTo(taskOf(was)), text: 'fine, go' })
-    for (let i = 0; i < 12; i++) list = keptAnswers(list, { ...gone, withdrawn: undefined, key: `other ${i}`, ask: `Other ask number ${i}?` })
+    for (let i = 0; i < 12; i++) list = keptAnswers(list, { ...gone, withdrawn: undefined, key: `other ${i}`, ask: `Other ask number ${i}?`, askId: `ask-other${i}` })
     expect(list.filter((a) => a.withdrawn)).toEqual([gone])
     expect(list.filter((a) => !a.withdrawn)).toHaveLength(8)
     // Nor by other withdrawals: each one is kept.
-    for (let i = 0; i < 12; i++) list = keptAnswers(list, { ...gone, key: `gone ${i}`, ask: `Withdrawn ask number ${i}?` })
+    for (let i = 0; i < 12; i++) list = keptAnswers(list, { ...gone, key: `gone ${i}`, ask: `Withdrawn ask number ${i}?`, askId: `ask-gone${i}` })
     expect(list.filter((a) => a.withdrawn)).toHaveLength(13)
     expect(list.filter((a) => a.withdrawn)[0]).toEqual(gone)
     const later = { ...gone, at: iso(NOW - 40 * 24 * 3_600_000) }

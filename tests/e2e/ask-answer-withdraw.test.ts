@@ -35,6 +35,8 @@ import { WALNUT_HOME } from '../../src/constants.js'
 import { startServer, stopServer } from '../../src/web/server.js'
 import { addTask, getTask, updateTask, updateTaskRaw } from '../../src/core/task-manager.js'
 import { createSessionRecord, updateSessionRecord } from '../../src/core/session-tracker.js'
+import { askKey } from '../../src/core/same-ask.js'
+import { pendingWithdrawnNote } from '../../src/core/sessions/ask-withdraw.js'
 import { syncUserStatuses } from '../../src/core/user-status-sync.js'
 import { ensureProjectLead } from '../../src/core/org/org-store.js'
 import { readUserAsks } from '../../src/core/sessions/user-asks.js'
@@ -147,10 +149,10 @@ async function idleTask(title: string): Promise<{ id: string; sid: string }> {
   return { id, sid }
 }
 /** The answer's turn ends and its report still asks the same (the real case: it kept its ask). */
-async function asksAgain(id: string, sid: string, ask: string, same?: string): Promise<void> {
+async function asksAgain(id: string, sid: string, ask: string, same?: string, askId?: string): Promise<void> {
   await drain(sid)
   await tick()
-  const report: StatusReport = { state: 'needs', ask, ask_own: { kind: 'user_own', why: 'It is his own decision' }, at: new Date().toISOString(), ...(same ? { same_as: same } : {}) }
+  const report: StatusReport = { state: 'needs', ask, ask_own: { kind: 'user_own', why: 'It is his own decision' }, at: new Date().toISOString(), ...(same ? { same_as: same } : {}), ...(askId ? { ask_id: askId } : {}) }
   expect(await applyStatusAnswer(id, sid, report, Date.now())).toBe(true)
   if ((await getTask(id)).phase !== 'NEED_ACTION') await updateTask(id, { phase: 'NEED_ACTION' })
   await settle()
@@ -197,6 +199,49 @@ describe('taking back an answer given in the user\'s place', () => {
     const again = await withdraw(t.id, { reason: 'Second try at the same withdrawal.' })
     expect(again.status).toBe(409)
     expect(JSON.stringify(again.json)).toContain('no_answer')
+  })
+
+  it('the second answer to one decision, asked in other words, is taken back: the first holds it no more, and the task is told', async () => {
+    // The task above it answers: a session has a send limit, and this file uses most of the lead's.
+    const { id: above, sid: SID } = await idleTask('Garden repairs')
+    const t = await asking('Garden gate', 'Mend the garden gate before the rain?')
+    await updateTaskRaw(t.id, { parent_task_id: above } as never, { source: 'test' })
+    expect((await answer({ to: t.id, text: 'Yes, mend it.' }, SID)).status).toBe(202)
+    const id = (await getTask(t.id)).status_report!.ask_id!
+    const again = 'Please mend the garden gate before the rain?'
+    await asksAgain(t.id, t.sid, again)
+    expect((await getTask(t.id)).user_status).toMatchObject({ state: 'needs', ask: again, decision: { id } })
+    expect((await answer({ to: t.id, text: 'No, leave it.' }, SID)).status).toBe(202)
+    // The task names the decision itself: an answer holds by the id alone now.
+    await asksAgain(t.id, t.sid, again, undefined, id)
+    expect((await getTask(t.id)).user_status).toMatchObject({ state: 'waiting', answeredFor: { ask: again } })
+
+    const w = await withdraw(t.id, { reason: 'He wants to decide this one himself.' }, SID)
+    expect(w.json, JSON.stringify(w.json)).toMatchObject({ needsAgain: true, withdrawn: { text: 'No, leave it.', told: 'next_message' } })
+    await settle()
+    expect((await getTask(t.id)).user_status).toMatchObject({ state: 'needs', ask: again })
+    await userWrites(t.id, 'I will look at the gate tonight')
+    expect(await queued(t.sid)).toContain('No, leave it.')
+  })
+
+  it('only an answer to that same question given after it was taken back keeps the note from the task', async () => {
+    const ask = 'Paint the shed door green?', other = 'Fit a lock on the shed door?'
+    const t = await asking('Shed door', ask)
+    const at = (ms: number) => new Date(Date.now() + ms).toISOString(), later = at(1000)
+    const taken = { key: askKey(ask), ask, text: 'Green.', by: lead, byTitle: 'Pear lead', at: at(-5000), askId: (await getTask(t.id)).status_report!.ask_id! }
+    await updateTaskRaw(t.id, { asks_answered: [taken], ask_answered: taken } as never, { source: 'test' })
+    expect((await withdraw(t.id, {}, null)).status).toBe(200)
+    const holds = (over: Record<string, unknown>) => updateTaskRaw(t.id, { asks_answered: [{ ...taken, ...over }] } as never, { source: 'test' })
+    // Kept from before it (an older version kept two answers to one decision).
+    await holds({ text: 'Any colour.' })
+    expect((await pendingWithdrawnNote(t.sid))?.text).toContain(NOTE)
+    // To another question, later.
+    await holds({ ask: other, key: askKey(other), askId: 'ask-lock01', at: later })
+    expect((await pendingWithdrawnNote(t.sid))?.text).toContain(NOTE)
+    // To this one, later, in other words.
+    await holds({ ask: 'Is green right for the shed?', key: askKey('Is green right for the shed?'), at: later })
+    expect(await pendingWithdrawnNote(t.sid)).toBeNull()
+    expect((await getTask(t.id)).asks_withdrawn).toMatchObject([{ told: 'not' }])
   })
 
   it('a running turn hears it now; a task that moved on hears it now when idle', async () => {
