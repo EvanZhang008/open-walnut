@@ -142,7 +142,7 @@ const reportAsking = (r: StatusReport): Asking => ({ at: r.at, ask: r.ask, optio
 export type Projects = Record<string, Pick<ProjectRecord, 'source'>>;
 
 /** The project of `t` syncs to an outside service (or the task itself came from one). */
-function syncsOut(t: Pick<Task, 'source' | 'project'>, projects: Projects): boolean {
+export function syncsOut(t: Pick<Task, 'source' | 'project'>, projects: Projects): boolean {
   if (t.source && t.source !== 'local') return true;
   if (isInboxProject(t.project)) return false;
   const name = (t.project ?? '').trim().toLowerCase();
@@ -250,13 +250,16 @@ export async function answeredAlready(
   return answer ? { answer, nodeTitle: read!.byId.get(answer.node)?.title ?? answer.node } : null;
 }
 
+/** Those answers, with the rows and the projects they were judged by. */
+interface AnswersTold { answers: HisAnswer[]; byId: ReadonlyMap<string, Task>; projects: Projects }
+
 /**
  * The answers of his that `writerId` may be told of (answersFor), of every age, or null: the experiment off, a task
  * gone, or the deadline missed. Also what its status question lists (recent-answers.ts). Never throws.
  */
 export async function answersToldTo(
   writerId: string, opts: { everything?: readonly Task[]; deadlineMs?: number; reader?: string } = {},
-): Promise<{ answers: HisAnswer[]; byId: ReadonlyMap<string, Task> } | null> {
+): Promise<AnswersTold | null> {
   try {
     if (!(await asksOnceOn())) return null;
     const started = Date.now();
@@ -287,13 +290,14 @@ export async function hisAnswersNow(everything: readonly Task[]): Promise<HisAns
 }
 
 /** The answers `writerId` may be told of, as the store and the thread records hold them now. */
-async function lookup(writerId: string, opts: { everything?: readonly Task[]; reader?: string }): Promise<{ answers: HisAnswer[]; byId: ReadonlyMap<string, Task> } | null> {
+async function lookup(writerId: string, opts: { everything?: readonly Task[]; reader?: string }): Promise<AnswersTold | null> {
   const { taskStoreSnapshot, getStoreProjects } = await import('./task-manager.js');
   const everything = opts.everything ?? await taskStoreSnapshot();
   const byId = tasksByIdOf(everything);
   const writer = byId.get(writerId);
   if (!writer) return null;
-  return { answers: answersFor(writer, await hisAnswersNow(everything), byId, await getStoreProjects(), opts.reader), byId };
+  const answers = await hisAnswersNow(everything), projects = await getStoreProjects();
+  return { answers: answersFor(writer, answers, byId, projects, opts.reader), byId, projects };
 }
 
 /**
@@ -373,15 +377,19 @@ export const unsaidAsk = (read: Pick<StatusReport, 'state' | 'ask' | 'kindless_a
 async function tellAnswered(taskId: string, sessionId: string, ask: string, line: string, key: string): Promise<'sent' | 'riding' | 'none'> {
   const body = `At the end of your last turn you asked the user: "${clip(ask, 200)}". It is not on him: asked your status again, you left it out. ${line}`;
   try {
-    const [{ getTask }, { noteToLiveSession }] = await Promise.all([import('./task-manager.js'), import('./sessions/ask-answer.js')]);
-    const self = await getTask(taskId).catch(() => null);
-    if (self && await noteToLiveSession(self, 'the user already answered what your turn asked', body)) return 'sent';
-    const { rideLine } = await import('./sessions/status-riding.js');
-    return rideLine(sessionId, `ask-repeat:${key}`, `- ${body}`) ? 'riding' : 'none';
+    return await tellInConversation({ taskId, sessionId, note: 'the user already answered what your turn asked', body, key: `ask-repeat:${key}`, wakes: true });
   } catch (err) {
     log.session.warn('ask-repeat: the session was not told where he answered', { taskId, sessionId, error: err instanceof Error ? err.message : String(err) });
     return 'none';
   }
+}
+
+/** `body` in the session's conversation: `wakes`, as a Walnut note that starts a turn while its CLI is alive; else, or with none alive, as a line on its next message (one per `key`). */
+export async function tellInConversation(o: { taskId: string; sessionId: string; note: string; body: string; key: string; wakes: boolean }): Promise<'sent' | 'riding' | 'none'> {
+  const [{ getTask }, { noteToLiveSession }, { rideLine }] = await Promise.all([import('./task-manager.js'), import('./sessions/ask-answer.js'), import('./sessions/status-riding.js')]);
+  const self = o.wakes ? await getTask(o.taskId).catch(() => null) : null;
+  if (self && await noteToLiveSession(self, o.note, o.body)) return 'sent';
+  return rideLine(o.sessionId, o.key, `- ${o.body}`) ? 'riding' : 'none';
 }
 
 /** Whether `card` is one of the task's own cards, by the id it has now; undefined: its Threads could not be read. */

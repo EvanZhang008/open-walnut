@@ -24,7 +24,7 @@ const HEAD = 'The user answered these on cards of other tasks in the last 7 days
 const ago = (min: number) => new Date(Date.now() - min * 60_000).toISOString()
 
 beforeAll(async () => {
-  await startFlow({ sid: SID, title: 'Compost helper', project: 'Garden' })
+  await startFlow({ sid: SID, title: 'Compost helper', project: 'Orchard' })
   await setTag(true, { ask_threads: true, threads_pop_up: true, asks_once_across_org: true })
   await vi.waitFor(async () => expect(await asksOnceOn()).toBe(true), { timeout: 5000 })
   // He answered a card of another team's task, from its lead's Threads.

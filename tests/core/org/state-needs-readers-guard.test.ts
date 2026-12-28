@@ -126,6 +126,7 @@ const LISTED: Readonly<Record<string, readonly [number, Asks]>> = {
   'src/core/org/turn-words.ts': [2, 'line'],
   'src/core/org/undecided-write.ts': [3, 'judge'],
   'src/core/org/undecided.ts': [3, 'judge'],
+  'src/core/recent-answers.ts': [1, 'task'],
   'src/core/same-ask.ts': [2, 'task'],
   'src/core/sessions/ask-answer.ts': [1, 'task'],
   'src/core/sessions/owed-waits.ts': [1, 'judge'],

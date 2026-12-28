@@ -447,6 +447,8 @@ export async function askStatus(taskId: string, sessionId: string, turnEndedMs: 
     stored = await applyStatusAnswer(taskId, sessionId, report, turnEndedMs, { midTurn: why === 'watch' && sessionRunner.isTurnRunning(sessionId), askedAtMs: askedAt, bound, ...(turn ? { turn } : {}) });
     if (cuts.length) await (await import('../org/reply-card-told.js')).tellLineCuts({ taskId, sessionId, cuts });
     if (stored) await afterStore?.();
+    // What it was listed of his answers, once more in its conversation when its question ended on them (recent-answers.ts); not beside the line above, which names the one it was.
+    if (stored && sideOnly && !afterStore) await recent.toldAfter(sessionId, report);
     log.session.info('status question answered', { sessionId, taskId, why, state: report.state, elapsedMs: Date.now() - askedAt });
     return stored;
   } catch (err) {
