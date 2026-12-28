@@ -86,6 +86,33 @@ export function throughRoom(r: () => number, played: Float32Array, delayMs: numb
   return mic;
 }
 
+/**
+ * What the mic hears of `played` in a room that rings on: the direct sound after `delayMs`, then a tail
+ * that falls 60 dB in `rt60` seconds, `drr` dB under it (far longer than the subtraction's filter), from
+ * a small speaker that bends what it plays a little, with the mic's own hiss. As scripts/voice/hear-check.ts makes its rooms.
+ */
+export function throughRingingRoom(r: () => number, played: Float32Array, delayMs: number, rt60: number, drr: number): Float32Array {
+  const len = Math.round(RATE * rt60 * 0.9);
+  const delay = Math.round(delayMs / 1000 * RATE);
+  const h = new Float32Array(len);
+  let energy = 0;
+  for (let i = 1; i < len; i++) {
+    h[i] = gauss(r) * Math.exp(-6.9 * i / (RATE * rt60)) * (i < 40 ? i / 40 : 1);
+    energy += h[i]! * h[i]!;
+  }
+  const gain = Math.sqrt(10 ** (-drr / 10) / energy);
+  for (let i = 1; i < len; i++) h[i]! *= gain;
+  h[0] = 1;
+  const mic = new Float32Array(played.length);
+  for (let n = 0; n < played.length; n++) {
+    if (played[n] === 0) continue;
+    const x = Math.tanh(0.8 * played[n]!) / 0.8 + 0.01 * played[n]! * played[n]!;
+    for (let k = 0; k < len && n + delay + k < mic.length; k++) mic[n + delay + k] += x * h[k]!;
+  }
+  for (let i = 0; i < mic.length; i++) mic[i] += gauss(r) * 0.002;
+  return mic;
+}
+
 /** `mic` heard later and later: `msPerS` ms more each second (a speaker and a microphone on two clocks), read between its samples. */
 export function creeping(mic: Float32Array, msPerS: number): Float32Array {
   const HALF = 16;

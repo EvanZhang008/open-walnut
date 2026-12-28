@@ -141,25 +141,36 @@ const STEADY_SECONDS = 2;
 const SETTLE_SAMPLES = SUBTRACT_RATE * 1.5;
 /**
  * When a delay is found, the window it was looked for in still holds the sound of the last second
- * and a half, played and heard. The filter goes over it this many times at once, and while the room
- * is new (SETTLE_SAMPLES) over the window again after every quarter second of sound: each sound of
- * the answer teaches it several times instead of once. A filter that started from nothing and heard
+ * and a half, played and heard. The filter goes over it this many times at once, and over the
+ * window again after each of the next two quarter seconds of sound: each sound of the answer
+ * teaches it several times instead of once. A filter that started from nothing and heard
  * each sound once still left 0.14 to 0.25 of the mic two seconds into the first answer of a
  * conversation, so a "Stop." said then was never heard (0 of 9 takes on the real page, 2026-12-27).
  * Measured 2026-12-28, what was left of the mic 1 to 1.5 s, 1.5 to 2 s and 2 to 3 s after the answer's
- * first sound (medians): 12 dumped takes of the real page 0.144, 0.246, 0.145 before and 0.016, 0.025,
- * 0.017 with this (0.059 at 5 to 6 s before); 12 simulated rooms with reverberation 0.39, 0.16, 0.13
- * before and 0.055, 0.059, 0.068 with this (0.087 at 5 to 6 s before), and with their delay creeping
- * 0.1 ms a second, which the passes over the kept sound do not follow, 0.066, 0.075 and 0.085.
+ * first sound (medians): 12 dumped takes of the real page 0.144, 0.246, 0.145 before and 0.013, 0.028,
+ * 0.022 with this (0.059 at 5 to 6 s before); 12 simulated rooms with reverberation 0.39, 0.16, 0.13
+ * before and 0.050, 0.060, 0.070 with this (0.087 at 5 to 6 s before), and with their delay creeping
+ * 0.1 ms a second 0.059, 0.065 and 0.072.
  * The passes were chosen on the same takes by a "Stop." from a metre (0.17 of the answer's level at
  * the mic) mixed in 1.0 s after the answer's first sound: with 2, 4 and 8 passes at the start it got
- * a clip in 6, 8 and 11 of the real page's 12; with 0, 1, 2 and 3 passes again in 7, 8, 11 and 12,
- * what was left 1.5 to 2 s in was 0.071, 0.035, 0.025 and 0.020 of the mic. (The clips cut with
- * nobody talking in those takes, most of them after 14 s of answer, say nothing either way: 14, 7,
- * 13 and 17, and 6 and 7 with 2 and 4 passes at the start, against 20 before.)
+ * a clip in 7, 8 and 12 of the real page's 12; with 0, 1, 2, 3 and 4 passes again in 7, 8, 11, 12
+ * and 12, what was left 1.5 to 2 s in was 0.071, 0.050, 0.039, 0.033 and 0.028 of the mic, and a
+ * word from a metre 3 s into the simulated rooms got a clip in 5, 5, 8, 9 and 9 of 12.
+ *
+ * The passes again end when the delay follower starts (FOLLOW_AFTER): they fit the filter to the
+ * whole window at one delay, and with the follower moving the delay meanwhile the two pull apart,
+ * for long after. Going on for a second and a half (as this first did, two passes each time), a
+ * delay creeping 0.3 ms a second left 0.216 of the mic 3 to 5 s in and 0.040 from 8 s on in the
+ * made-up room of the tests, against 0.171 and 0.024 before any of this; ending there, 0.094 and
+ * 0.021 (at 0.1 ms a second 0.072 and 0.028, then 0.036 and 0.020, against 0.155 and 0.023).
+ * Reading the kept sound between its samples, where the follower has the delay, changed nothing
+ * (0.209 in five such rooms, as without): it is the delay moving inside the window that the passes
+ * cannot follow. And in the kept simulation (hear-check.ts, a "Stop." a
+ * third as loud as the answer in its second answer, 16 takes) the reader's first cut of the word's
+ * clip was as long as before the passes in 14 takes with them going on, in all 16 with them ended.
  */
 const KEPT_PASSES = 8;
-const KEPT_AGAIN_PASSES = 2;
+const KEPT_AGAIN_PASSES = 4;
 const KEPT_AGAIN_EVERY = SUBTRACT_RATE / 4;
 /**
  * What is left is worth listening to as soon as it has fallen: its power under a tenth of the
@@ -323,7 +334,7 @@ export class EchoSubtractor {
   private candidate: number | null = null;
   /** Samples run on this delay with something played. */
   private settled = 0;
-  /** Samples of sound since the filter last went over the kept sound, while the room is new. */
+  /** Samples of sound since the filter last went over the kept sound, until the delay follower starts. */
   private sinceKept = 0;
   /** The power of the mic and of what is left of it: running means over READY_OVER samples of sound on this delay. */
   private heardNow = 0;
@@ -424,7 +435,7 @@ export class EchoSubtractor {
           this.usual += (xin * xin - this.usual) / this.usualOf;
           const mu = (this.settled < SETTLE_SAMPLES ? MU_START : MU) * e / (this.power + taps * Math.min(STEADY_POWER, STEADY_SHARE * this.usual));
           for (let k = 0, i = top; k < taps; k++, i--) w[k] = w[k]! + mu * fed[i]!;
-          if (++this.settled < SETTLE_SAMPLES) this.sinceKept++;
+          if (++this.settled <= FOLLOW_AFTER) this.sinceKept++;
           this.heardNow += (heard * heard - this.heardNow) / READY_OVER;
           this.leftNow += (out * out - this.leftNow) / READY_OVER;
           if (!this.fell && this.settled >= READY_OVER && this.leftNow < READY_LEFT * this.heardNow) this.fell = true;
@@ -454,7 +465,7 @@ export class EchoSubtractor {
         this.e1 = e;
       }
       this.pos = (this.pos + 1) % size;
-      // While the room is new the filter goes over the kept sound again (KEPT_AGAIN_PASSES).
+      // Until the delay follower starts the filter goes over the kept sound again (KEPT_AGAIN_PASSES).
       if (this.sinceKept >= KEPT_AGAIN_EVERY) {
         this.sinceKept = 0;
         this.learnKept(this.layOut(), KEPT_AGAIN_PASSES);
@@ -606,9 +617,8 @@ export class EchoSubtractor {
   /**
    * The filter goes `passes` times over the kept sound (the two windows as laid out, `N` samples of
    * each; they are pre-emphasised in place), at the whole sample nearest the delay in use, with
-   * the step it has on a new delay. The same rule as sample by sample, without the follower: a
-   * delay that creeps moves a sample or two in the window's second and a half, which the filter's
-   * taps hold.
+   * the step it has on a new delay. The same rule as sample by sample, at one delay for the whole
+   * window: so only until the follower starts to move the delay (KEPT_PASSES).
    */
   private learnKept(N: number, passes: number): void {
     const { taps, w } = this;
