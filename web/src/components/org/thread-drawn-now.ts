@@ -127,7 +127,7 @@ export function optimistic(t: OrgThread, patch: OrgThreadPatch, rows: readonly O
   return t;
 }
 
-/** His Snooze of one message in ms (api/org-threads.ts REPLY_SNOOZE): the time drawn until the server's answer gives its own. */
+/** His short Snooze of one message in ms (api/org-threads.ts REPLY_SNOOZE): the time drawn until the server's answer gives its own. One until a time he picked says that time. */
 const REPLY_SNOOZE_MS = 10 * 60_000;
 
 /** What holds a message or its replies: his message, the first post, a reply (src/core/org/thread-message-fields.ts). */
@@ -136,12 +136,13 @@ type ItemRecord = { id?: string; snoozed?: ReplySnooze; replies?: ItemRecord[] }
 /** The node's messages `items` name put aside from `at`, or taken back, on whichever record holds each (a reply, the first post). */
 function repliesSnoozed(t: OrgThread, items: NonNullable<OrgThreadPatch['snooze_replies']>, at: string): OrgThread {
   const named = new Map(items.map((x) => [x.id, x.for]));
-  const until = new Date(Date.parse(at) + REPLY_SNOOZE_MS).toISOString();
+  const untilOf = (to: string): string => (/^\d+[a-z]$/.test(to) ? new Date(Date.parse(at) + REPLY_SNOOZE_MS).toISOString() : to);
   const put = (r: ItemRecord): ItemRecord => {
     const x = r.replies ? { ...r, replies: r.replies.map(put) } : r;
     if (!x.id || !named.has(x.id)) return x;
     const { snoozed: _was, ...rest } = x;
-    return named.get(x.id) ? { ...rest, snoozed: { until, at, by: 'human' } } : rest;
+    const to = named.get(x.id);
+    return to ? { ...rest, snoozed: { until: untilOf(to), at, by: 'human' } } : rest;
   };
   const { messages, opener } = t as unknown as { messages: ItemRecord[]; opener?: ItemRecord };
   return { ...t, messages: messages.map(put), ...(opener ? { opener: put(opener) } : {}) } as unknown as OrgThread;

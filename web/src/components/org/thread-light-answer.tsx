@@ -6,7 +6,7 @@
  * what a press on it names, are the same as on today's card (EachResponse.tsx useEach).
  */
 import { createContext, useContext, useEffect, useMemo, useRef, type ReactNode } from 'react';
-import { REPLY_SNOOZE, type OrgThread, type OrgThreadMessage } from '@/api/org-threads';
+import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
 import { STAY_LIVE } from '@/utils/stay-live';
 import { fullTime } from '@/utils/time';
 import { useAckStaysOf } from './ack-stay-store';
@@ -18,6 +18,7 @@ import { eachWord, type Each } from './request-each';
 import { ackAnswersPatch } from './thread-card-ack';
 import { CardBoxMenu, type BoxSnooze } from './thread-card-box-menu';
 import type { CardBox } from './thread-card-boxes-model';
+import { answerSnooze } from './thread-light-snooze';
 import { LightTime } from './thread-light-words';
 import { answerDraftKey } from './thread-box-draft';
 import { useBoxReply, type BoxReplyTo } from './thread-box-reply';
@@ -34,24 +35,6 @@ export interface LoneAck { acks: Each['acks']; id: string; stay: ReturnType<type
  * is there, so none of them has a second one for the same press.
  */
 export const ReadTogether = createContext<{ current: ReadonlySet<string> } | null>(null);
-
-/** The words of the reply `id` of `t` as the thread keeps them: what the server holds a Snooze to. */
-function storedWords(t: OrgThread, id: string): string | undefined {
-  const opener = t.opener as { id?: string; text?: string; replies?: Array<{ id?: string; text: string }> } | undefined;
-  if (opener?.id === id) return opener.text;
-  for (const from of [...t.messages, opener]) {
-    const r = (from as typeof opener)?.replies?.find((x) => x.id === id);
-    if (r) return r.text;
-  }
-  return undefined;
-}
-
-/** Puts this one answer aside for a while, or brings it back. */
-function snoozeOf(t: OrgThread, each: Each, leave: CardLeave): BoxSnooze | null {
-  const id = each.reply?.id, waits = each.status === 'wait', words = id && storedWords(t, id);
-  if (!id || !words || (!waits && each.status !== 'read')) return null;
-  return { waits, onSelect: () => void leave.patch({ snooze_replies: [waits ? { id, for: null } : { id, for: REPLY_SNOOZE, words }] }, each.own?.id) };
-}
 
 interface Props {
   t: OrgThread; each: Each; leave: CardLeave; now: number;
@@ -106,7 +89,7 @@ export function LightAnswer({ t, each, leave, now, b, p, request, to, read, lone
             <span title={p.at ? fullTime(p.at) : undefined}><LiveWhen t={t} live={live}>{p.at ? <LightTime at={p.at} now={now} /> : ''}</LiveWhen></span>
             {says && !each.untouched && <span className="org-request-says" aria-live="polite" data-needs={needs && !done ? '' : undefined}>{eachWord(says, each.ended, stay.followed || each.replied, each.later)}</span>}
           </span>
-          {!live && <CardBoxMenu live label="More for this answer" onShow={onShow} snooze={each.reply ? snoozeOf(t, each, leave) : snooze} copy={p.text?.trim() ? p.text : null} />}
+          {!live && <CardBoxMenu live label="More for this answer" onShow={onShow} snooze={each.reply ? answerSnooze(t, leave, each.reply.id, each.status, each.own?.id) : snooze} copy={p.text?.trim() ? p.text : null} />}
           {own && <CardWriteFailure failure={leave.failure} box={lone?.id ?? own.id} />}
           <span className="org-request-foot-end">
             {reply.key}

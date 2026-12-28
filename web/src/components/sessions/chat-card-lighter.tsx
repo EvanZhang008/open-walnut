@@ -14,7 +14,7 @@
  * thread's line, Description, tasks and parent are on its own page, which the name opens; Rename is in the menu.
  */
 import { useMemo, useState, type ReactNode } from 'react';
-import { REPLY_SNOOZE, type OrgThread } from '@/api/org-threads';
+import type { OrgThread } from '@/api/org-threads';
 import type { ContextMenuItem } from '@/components/common/ContextMenu';
 import { ICON_COPY, ICON_PENCIL } from '@/components/common/Icons';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
@@ -23,16 +23,17 @@ import { copyTextRobust } from '@/utils/clipboard';
 import { STAY_LIVE } from '@/utils/stay-live';
 import { THREAD_GONE_HINT } from '@/utils/thread-link-facts';
 import { fullTime } from '@/utils/time';
-import { CardBoxMenu, CardMenuRows, type BoxSnooze } from '@/components/org/thread-card-box-menu';
+import { CardBoxMenu, CardMenuRows } from '@/components/org/thread-card-box-menu';
 import { clock } from '@/components/org/thread-card-text';
 import { boxWord } from '@/components/org/ConversationStatus';
 import { STATUS_LOOK, type ServedStatus5, type boxStatusOf } from '@/components/org/conversation-status';
 import type { ReplyRef } from '@/components/org/drawn-keys';
 import { REPLY_ROOM } from '@/components/org/card-live-words';
 import { ACK_WORD } from '@/components/org/stay-words';
+import { answerSnooze } from '@/components/org/thread-light-snooze';
 import { LightSeat } from '@/components/org/thread-light-seat';
 import { CardWriteFailure } from '@/components/org/thread-write-failure';
-import { useLeaveCard, type CardLeave } from '@/components/org/useLeaveCard';
+import { useLeaveCard } from '@/components/org/useLeaveCard';
 import { useWordsEdit, WordsField } from '@/components/org/thread-words-edit';
 import type { OrgThreadsState } from '@/components/org/useOrgThreads';
 import { requestOfCard, requestTitle, type CardWords } from './chat-card-request';
@@ -155,14 +156,5 @@ const MORE = 'More for this answer';
 /** The menu of an answer the thread keeps by its own id: it can be put aside for a while, and brought back, as from its place in the list. */
 function SnoozeMenu({ t, state, id }: { t: OrgThread; state: OrgThreadsState; id: string }) {
   const leave = useLeaveCard(state, t.id);
-  return <><CardBoxMenu live label={MORE} onShow={null} snooze={snoozeOf(t, leave, id)} /><CardWriteFailure failure={leave.failure?.how === 'snooze' ? leave.failure : null} box={id} /></>;
-}
-
-/** None: it is not his to read now. */
-function snoozeOf(t: OrgThread, leave: CardLeave, id: string): BoxSnooze | null {
-  const status = (t as OrgThread & ServedStatus5).status5?.messages?.[id], waits = status === 'wait';
-  type Holds = { replies?: Array<{ id?: string; text: string }> };
-  const words = [t.opener, ...t.messages].flatMap((m) => (m as Holds | undefined)?.replies ?? []).find((r) => r.id === id)?.text;
-  if (!words || (!waits && status !== 'read')) return null;
-  return { waits, onSelect: () => void leave.patch({ snooze_replies: [waits ? { id, for: null } : { id, for: REPLY_SNOOZE, words }] }, id) };
+  return <><CardBoxMenu live label={MORE} onShow={null} snooze={answerSnooze(t, leave, id, (t as OrgThread & ServedStatus5).status5?.messages?.[id])} /><CardWriteFailure failure={leave.failure?.how === 'snooze' ? leave.failure : null} box={id} /></>;
 }

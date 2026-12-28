@@ -553,7 +553,8 @@ function BoxesGround({ t, boxes: given, description: described, now, state, leav
     const at: Line[] = conv && below ? run : [];
     const s = conv && boxSnoozeOf(conv, boxes, at);
     if (!s) return conv && boxSnoozeSoon(conv, boxes, at) ? NOT_YET : null;
-    return { waits: s.waits, onSelect: () => void leave.patch({ snooze_replies: s.items.map(({ id, words: drawn }) => (s.waits ? { id, for: null } : { id, for: REPLY_SNOOZE, words: drawn })) }, s.box) };
+    const put = (until: string | null) => void leave.patch({ snooze_replies: s.items.map(({ id, words: drawn }) => (until ? { id, for: until, words: drawn } : { id, for: null })) }, s.box);
+    return { waits: s.waits, onSelect: () => put(s.waits ? null : REPLY_SNOOZE), ...(lighter ? { later: put } : {}) };
   };
   const folds = below && !compact && !unfolded;
   useDrawnOpen(folds ? t.id : '');
