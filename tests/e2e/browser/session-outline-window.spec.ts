@@ -400,6 +400,49 @@ test.describe('Outline over a lazy tail', () => {
     await expect(line).toBeVisible()
   })
 
+  // A step of the window drawn between a jump's write and the scroll event of it puts the box back where the step was
+  // taken. Here the jump is kept on its way (the box is never still) and no scroll event says so: no step begins.
+  test('no older row is drawn while a jump is on its way, and they are drawn once it is there', async ({ page, request }) => {
+    const rows: Message[] = Array.from({ length: 480 }, (_, n) => (
+      { role: n % 40 === 0 ? 'user' : 'assistant', text: `way line ${n}. ${'the queue writes page after index and '.repeat(1 + (n * 5) % 20)}`, msgId: `way-${n}`, timestamp: at(n) }))
+    await serve(page, () => rows)
+    await pin(request, 'way-470')
+    await holdOlderRows(page)
+    await page.goto('/')
+    const panel = await openSession(page, 'way line 479')
+    const history = panel.locator('.session-history')
+    await openOutline(panel.locator('.session-toc'))
+    const drawn = () => history.locator('[data-message-id]').count()
+    const sway = await history.evaluateHandle((box) => {
+      const quiet = (e: Event) => { if (e.target === box) e.stopImmediatePropagation() }
+      const told = { on: true, by: 1 }
+      const next = () => { if (!told.on) return; box.scrollTop += told.by = -told.by; requestAnimationFrame(next) }
+      // From his press on: the same press lets the older rows go.
+      document.addEventListener('pointerdown', () => { window.addEventListener('scroll', quiet, true); next() }, { capture: true, once: true })
+      return { stop: () => { told.on = false; window.removeEventListener('scroll', quiet, true) } }
+    })
+    await panel.locator('.session-toc-item').first().click()
+    /** Rows drawn once none came for 40 frames, or null when they went on coming. */
+    const during = await history.evaluate((box) => new Promise<number | null>((done) => {
+      let was = -1, still = 0, left = 400
+      const look = () => {
+        const now = box.querySelectorAll('[data-message-id]').length
+        still = now === was ? still + 1 : 0
+        was = now
+        if (still === 40) done(now)
+        else if (--left === 0) done(null)
+        else requestAnimationFrame(look)
+      }
+      look()
+    }))
+    expect(during, 'none begins on the way').not.toBeNull()
+
+    await sway.evaluate((s) => s.stop())
+    await expect.poll(drawn, { message: 'there were more to draw, and they come once it is over', timeout: 40_000 }).toBeGreaterThan(during!)
+    await atRest(history)
+    await expect(history.locator('[data-message-id="way-470"]')).toBeInViewport({ ratio: 0.9 })
+  })
+
   /** Where the call's line is in the box, px from its top. */
   const topOf = (call: Locator) => call.evaluate((el) => el.getBoundingClientRect().top - el.closest('.session-history')!.getBoundingClientRect().top)
   /** Up into the middle of the calls: only calls on screen, no row with a message id. Then the outline opens. */

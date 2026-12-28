@@ -4124,8 +4124,11 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   // every answer of that turn at once (they fold under the rows above until it is there), 730 to
   // 930 ms on a 4x slower Chromium as one task, 240 to 380 ms in its longest slice. Rows only ever
   // open in it, so a step React sets aside and draws again loses nothing.
-  // Not while the box scrolls (a person, a jump's smooth scroll: a scroll written under it would
-  // land it wrong) or a jump waits for its rows.
+  // Not while the box scrolls (a person: a scroll written under it would land it wrong), nor while a
+  // jump waits for its rows or is on its way, told by the jump itself: a scroll in the 100 ms after a
+  // step's own write is not heard as one, so steps went on under it, and each was drawn before the
+  // scroll event of the jump's write came and put the box back where it was taken, all the times the
+  // jump tries (2026-12-28, 4 presses of 163 stayed some 1,900 px from the message).
   // One chat's step a frame for the whole page (growth-turns.ts): the turn is this chat's for this
   // step until its rows are drawn (windowGrowth moves); the effect running again for anything else
   // keeps it. While the box scrolls the turn goes, and comes back first once it is still.
@@ -4140,7 +4143,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
       if (growthAsk.current.key !== key) growthAsk.current = { key, at: performance.now() };
       const step = (): boolean => {
         const since = Date.now() - lastScrollAt.current;
-        if (pendingJump.current || since < STEP_SCROLL_QUIET_MS) {
+        if (pendingJump.current || jumping.current?.wanted() || since < STEP_SCROLL_QUIET_MS) {
           timer = setTimeout(() => { release = takeGrowthTurn(growthOwner, key, step, { first: true }); }, STEP_SCROLL_QUIET_MS);
           return false;
         }
