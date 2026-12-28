@@ -115,7 +115,7 @@ export { fileAnswer, letterAnswerMissing, setAnswers, THREAD_ANSWER_MAX, verifie
 // A reply he wrote himself, and one still on its way: one rule each, kept with the answer facts (thread-answer-facts.ts personsReply, deliveryOpen).
 export { deliveryOpen, personsReply } from './thread-answer-facts.js';
 import { keptDecisions } from './undecided.js';
-import { reopenSettled, settledByWalnut } from './thread-settle.js';
+import { endsOnQuestion, reopenSettled, settledByWalnut } from './thread-settle.js';
 import { endedInHisWords } from './his-ended-words.js';
 import { closedByHim, closedUpdate, closeGivesWay, reopened, reopenedState } from './thread-closed-by.js';
 import { withoutOpeningTagsIn } from './thread-open-tags.js';
@@ -1288,7 +1288,8 @@ function boxActOn(t: OrgThread, acted: ThreadMessage, seen: Parameters<typeof bo
  * message a thanks or a receipt (plain-reaction.ts readsAsThanks: never a bare consent such as "yes" or
  * "ok", which may say yes to something) with no picture, not a letter's, not opening it again nor typed in
  * a box of it that reads nothing (`otherDoor`; a kept box that reads its entries is his act on that box,
- * QA r33), and no decision waits on the card. The lead's rule: a thanks is an act, not a request.
+ * QA r33), no decision waits on the card and nothing on it ends
+ * on a question (thread-settle.ts endsOnQuestion). The lead's rule: a thanks is an act, not a request.
  * Decided only when the message is filed (fileMessage), kept as its `act` mark. Pure.
  */
 export function actOnAnswered(t: Pick<OrgThread, 'state' | 'closed' | 'messages' | 'reply'>, m: Pick<ThreadMessage, 'text' | 'via' | 'images' | 'delivery'>, otherDoor = false): boolean {
@@ -1296,7 +1297,7 @@ export function actOnAnswered(t: Pick<OrgThread, 'state' | 'closed' | 'messages'
   // Only his own words are his act: an agent's, an automation's or a test run's reply is not (personsReply).
   if (!personsReply(m)) return false;
   if (m.via === 'letter' || m.images?.length || !readsAsThanks(m.text)) return false;
-  return !keptDecisions(t).length;
+  return !keptDecisions(t).length && !endsOnQuestion(t);
 }
 
 // The one reading of his act's mark (actMarked) lives with the readers the web shares (thread-answer-facts.ts).

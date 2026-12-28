@@ -25,7 +25,7 @@ import { requestOn, validReplies, type RequestThread } from './thread-requests.j
 
 type His = { id: string; at: string; arrivedAt?: string; req?: number; reqNode?: string; reactsTo?: { req: number; reqNode?: string }; ownAnswer?: true; passedAt?: string };
 /** A Request that waits: its newest waiting message's number and id, with the node that gave the number when another. */
-export interface WaitingRequest { req?: number; id?: string; node?: string }
+export interface WaitingRequest { req?: number; id?: string; node?: string; /** Its words, where the agent asked over them. */ words?: string }
 
 export interface UnnamedAnswer {
   /** The messages of his it answers, oldest first; none: it answers nothing. */
@@ -109,8 +109,8 @@ export function stillWaiting(t: RequestThread, told = ''): WaitingRequest[] {
   return own.filter((ms) => reachedAt(ms[ms.length - 1]!) > told).map(asWaiting);
 }
 
-/** What a write says of the Requests that wait: its words answer none of them (`none`), went under those (`on`), or stood there before and were not filed again (`again`). */
-export interface WaitingSaid { which: WaitingRequest[]; how: 'none' | 'again' | { on: number[] } }
+/** What a write says of the Requests that wait: its words answer none of them (`none`), ask him again over them (`asked`), went under those (`on`), or stood there before and were not filed again (`again`). */
+export interface WaitingSaid { which: WaitingRequest[]; how: 'none' | 'asked' | 'again' | { on: number[] } }
 
 /** The most Requests a line names; the rest are counted. */
 const NAMED_MAX = 3;
@@ -124,9 +124,14 @@ const all = (nos: readonly WaitingRequest[]): string => nos.slice(0, NAMED_MAX).
 export function whichText(thread: string, { which, how }: WaitingSaid): string {
   const wait = `${all(which)} ${which.length > 1 ? 'wait' : 'waits'}`;
   const name = 'say them on a card line with continues="<each one\'s id>".';
+  // The line quotes the waiting message, so the agent sees what it passed over.
+  if (how === 'asked') return `${thread}: your question is up, and he still waits for an answer to ${which.slice(0, NAMED_MAX).map((w) => `"${w.words}" (${w.id})`).join(', ')}${which.length > NAMED_MAX ? ` and ${which.length - NAMED_MAX} more` : ''}: he reads it as his words being ignored. Answer first, on a card line there with continues="<its id>", then ask again what is still open.`;
   if (how === 'none') return `${thread}: ${wait} for an answer; these words name none, so they answer none. If they answer any, ${name}`;
   return `${thread}: these words ${how === 'again' ? 'were there already and are not filed again' : `went to ${all(how.on.map((req) => ({ req })))}`}; ${wait} for an answer. If they answer ${how === 'again' ? 'it' : 'it too, or instead'}, ${name}`;
 }
+
+/** The same as the turn's end tells it (thread-requests-said.ts SaidRefusal). */
+export const waitsSaid = (thread: string, w: WaitingSaid) => ({ thread, what: 'answers' as const, text: whichText(thread, w), ...(w.how === 'asked' ? { code: 'asked' as const, his: w.which.flatMap((x) => x.id ?? []) } : { code: 'which' as const }) });
 
 type Told = { thread: string; what: string };
 /**

@@ -15,7 +15,7 @@ import { withNumbers } from './request-by-id.js';
 import { cutEnd } from '../text-cut.js';
 import type { CardRead, CardTag } from '../../lib/card-tag.js';
 import { noteLineAsks } from '../sessions/status-thread-asked.js';
-import { lastHisMessage, returnLack, wroteSinceNeeds } from './thread-return.js';
+import { lastHisMessage, passedInSilence, returnLack, wroteSinceNeeds } from './thread-return.js';
 import { linesNow, patchHandsToUser, THREAD_ASK_MAX, THREAD_TITLE_MAX, threadIdNow, ThreadError, type OrgThread, type ThreadPatch, type ThreadsFile } from './threads-model.js';
 import { closedByHim, opensForNews } from './thread-closed-by.js';
 import { noteLineWrote, opAskedThisTurn, opWroteThisTurn, saidThisTurn, type TurnBound } from './reply-card-op.js';
@@ -30,7 +30,7 @@ import { askedAlready, asksAnother, asksNothingNew, asksUnheard, asALineReads, g
 import { wordsThenAsk } from './thread-requests-replies.js';
 import { answeredByHim, validReplies, type ThreadReply } from './thread-requests.js';
 import { choicesOf } from './thread-ask-choices.js';
-import { standsIn, withoutAsk } from './thread-text-stands.js';
+import { saysOnlyAsk, standsIn, withoutAsk } from './thread-text-stands.js';
 import { THREAD_ANSWER_MAX } from './thread-answer-max.js';
 import { threadTitleOf } from './request-titles.js';
 import { type SaidRefusal } from './thread-requests-said.js';
@@ -238,6 +238,20 @@ export function asksStanding(t: DecisionThread, line: CardTag, op?: TurnBound): 
 }
 
 /**
+ * A decision line only asks again over words of his that wait (thread-return.ts passedInSilence): in the whole turn it says nothing
+ * on that card beside the question, or only what the card said before he wrote. Its words answer none of his, and he goes on
+ * reading "No reply yet" (2026-12-28). A number alone is no answer: a line that names his message says what it answers only by
+ * words, or by another question ("Which lamp fits?", answered by "Which lamp is it for?"). Never where this turn put the
+ * card's words itself (saidThisTurn): he wrote to them while it ran, and they answer what he asked before. An answer that is
+ * the card's own words once more reads as none too: he goes on waiting and the agent is told, which costs one line. Pure.
+ */
+export function asksOverHim(t: OrgThread, c: CardTag, turn: readonly CardTag[], op?: TurnBound): boolean {
+  const shown = descriptionOf(t), bare = (x: CardTag): boolean => [x.part, x.summary].every((w) => [t.ask, c.ask].some((ask) => saysOnlyAsk(replyPartText(w), ask, shown)));
+  const another = !!c.ask?.trim() && !namesNoQuestion(c) && !namesDecision(t, c);
+  return !c.merge && !(c.continues?.length && another) && passedInSilence(t) && !saidThisTurn(t, op) && [c, ...turn.filter((x) => x.thread === c.thread)].every(bare);
+}
+
+/**
  * What this line adds to the decision that stands on `t`: its words, its choices when it had none, and its pick when it is
  * another choice. Nothing: the card says it all. Words of the same turn as those that stand go after them. In a later turn the
  * line's words are the decision's, whole, as the agents are told ("It replaces the last one"), and the ones before stay on the
@@ -288,7 +302,8 @@ function askedAgainWhole(t: DecisionThread, c: CardTag): Pick<ThreadPatch, 'ask'
  * A line that yields to the op still says what the card asks: a card the op put before him with no
  * question of its own takes the line's, under the same choices. Without it the task's own ask worded
  * as the line is no decision of that card, and is shown beside it. Nothing the op wrote is replaced.
- * Its ask= is its word for it: nothing is read from the two texts. Answers the
+ * Only a line that says it is that decision (saysSame): the same choices are no sign, for "Approve; Not now" fits any
+ * order, and a question about the path would stand over words about the bed. Another ask= is told instead (asksUnheard). Answers the
  * question it wrote, so the session is told what the card asks now.
  */
 async function giveLineQuestion(taskId: string, card: CardTag): Promise<string | undefined> {
@@ -297,7 +312,7 @@ async function giveLineQuestion(taskId: string, card: CardTag): Promise<string |
   const [{ writeThreadsFor }, { askNowOnThread }] = await Promise.all([import('./threads-store.js'), import('./thread-report-ask.js')]);
   const wrote = await writeThreadsFor(taskId, (cur) => {
     const t = cur.threads.find((x) => x.id === card.thread);
-    if (!t || !asksHim(t) || t.ask?.trim() || !sameChoices(t, card)) return { file: cur, out: false };
+    if (!t || !asksHim(t) || t.ask?.trim() || !sameChoices(t, card) || !saysSame(t, card)) return { file: cur, out: false };
     return { file: { ...cur, threads: cur.threads.map((x) => (x === t ? { ...t, ask } : x)) }, out: true, changed: { kind: 'updated', threadId: t.id } };
   }).catch(() => false);
   // The task's own ask, when its report asks it in these words already, is the card's from now on.

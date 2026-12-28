@@ -224,6 +224,9 @@ function sayingStanding(file: ThreadsFile, cards: readonly CardTag[], standing: 
   });
 }
 
+/** `c` with no words of the reply. */
+const withoutPart = ({ part: _said, ...c }: CardTag): CardTag => c;
+
 /** The cards whose decision line asked the decision that stands there already: that decision holds the line's words (CardReply.standing), wherever it was filed. */
 function onStanding(replies: Map<string, CardReply>, cards: readonly CardTag[], standing: ReadonlySet<string> | undefined): void {
   for (const id of standing ?? []) {
@@ -420,10 +423,12 @@ export async function filePartAnswers(x: {
    * asksStanding put them in it), so it holds them (thread-covered.ts).
    */
   saidByAsk?: ReadonlySet<string>;
+  /** Threads a line only asks on again, over words of his (reply-card-decision.ts asksOverHim): it holds no answer to them. */
+  overHim?: ReadonlySet<string>;
   /** Given: takes the write of the words whose thread lives on another node, for after the caller's one write of this node (thread-filings.ts writtenAsOne). */
   elsewhere?: (write: () => Promise<void>) => void;
 }): Promise<void> {
-  const { taskId, sessionId, turn, again, own } = x, cards = sayingStanding(x.file, x.cards, x.saidByAsk);
+  const { taskId, sessionId, turn, again, own } = x, cards = sayingStanding(x.file, x.cards, x.saidByAsk).map((c) => (c.state === 'needs' && x.overHim?.has(c.thread) ? withoutPart(c) : c));
   const skips: PartSkip[] = [];
   const replies = new Map<string, CardReply>();
   const parts = partAnswers(x.file, cards, x.saw, turn, turn.upTo, x.lines, again, own, skips, replies);

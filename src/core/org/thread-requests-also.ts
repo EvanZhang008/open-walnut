@@ -22,7 +22,7 @@ import { says, standsIn } from './thread-text-stands.js';
 import { threadIdNow, type OrgThread } from './threads-model.js';
 import type { TurnWrite } from './turn-write-mark.js';
 import { turnWritingNow } from './turn-wrote.js';
-import { keepAsWaited, unnamedAnswer, whichText } from './unnamed-answer.js';
+import { keepAsWaited, unnamedAnswer, waitsSaid } from './unnamed-answer.js';
 
 /** `at`: the turn's end. `filedAt`: the write's time. `newsOnly`: a done line's words are a result he has not read (card-line-below.ts saidThere). `readTo`: what the turn before this one had read (SaidLine.readTo). */
 interface AlsoWrite { at: string; filedAt: string; homes: () => RequestHomes; turn: TurnWrite | null; newsOnly?: boolean; readTo?: string; unread?: Unread; unsure?: Unsure }
@@ -116,7 +116,7 @@ export function withAlso(t: OrgThread, also: readonly CardTag[], own: CardTag | 
   // His other questions there wait on, as after any words filed (unnamed-answer.ts).
   keepAsWaited(e, was as unknown as RequestThread, w.filedAt, w.readTo);
   const waits = read.late ? tellWaiting(e, was as unknown as RequestThread, filed, { none, again: false }, w.filedAt, undefined) : null;
-  if (waits) refused.push({ thread: t.id, what: 'answers', code: 'which', text: whichText(t.id, waits) });
+  if (waits) refused.push(waitsSaid(t.id, waits));
   // What he wrote after goes back where it was.
   const now = new Map(e.t.messages.map((m) => [m.id, m]));
   return { t: was === t ? e.t : { ...e.t, messages: t.messages.map((m) => now.get(m.id) ?? m) }, refused };

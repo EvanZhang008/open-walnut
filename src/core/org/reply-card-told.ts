@@ -20,7 +20,9 @@
  * wait idle on his answer, so no next message would come (2026-12-01 and 2026-12-23: his question was
  * lost until he happened to write again). Only to the task's delivery session, never to a finished task
  * or a session he stopped himself, and NOTES_IN_A_ROW per thread while the same decision keeps failing;
- * otherwise, or when the send fails, it is told as above.
+ * otherwise, or when the send fails, it is told as above. So is a decision that went up over words of his with
+ * no answer yet (unnamed-answer.ts `asked`, `up`): the session waits on him while he waits on it (2026-12-28), NOTES_PER_MESSAGE
+ * for each message of his that waits, whatever the time between them: a session that never answers is not run on and on.
  *
  * Said once per turn end: one refusal is told once for the turn end that refused it, and the same
  * mistake in a later turn's lines is told again. A line the Stop check sent back as unread and that is
@@ -70,8 +72,10 @@ export interface LineRefusal {
   rideApart?: string;
   /** The line was taken as given: this only tells what came of it. It is answered in `notes`, never as refused, and never marks the thread's row "not written". */
   notice?: true;
-  /** Its line put a decision to him, which he does not see now, or which he reads beside a message it should hold (`leftUnread`): told at once, as a note of its own. */
+  /** Its line put a decision to him, which he does not see now, or which he reads beside a message it should hold (`leftUnread`), or over his own unanswered words (`over`): told at once, as a note of its own. */
   decision?: true;
+  /** Of such a one that went up: the messages of his that wait under it. */
+  over?: readonly string[];
   /** Its reason stands whatever the turn (a thread he closed himself): told once by its key, not once per turn end (saidKey). */
   standing?: true;
 }
@@ -154,7 +158,9 @@ export const refusal = {
   /** A state line whose new words wrote nothing (threads_line_words_current; reply-card.ts writeCards). Told once while it stands. */
   unwritten: (thread: string, why: LineUnwrittenReason, store?: { code: string; text: string }): LineRefusal => ({ kind: 'unwritten', thread, key: `${UNWRITTEN}${thread}:${why}`, reason: `${thread}: its line's words were not written (${why}${store ? `: ${store.code}` : ''})`, why, ...(store ? { store } : {}) }),
   /** A place a line named for its reply (continues, replaces) the server refused (thread-requests-said.ts): the line was written, its reply filed by the rule. Or its same (request-words-write.ts): nothing grouped. */
-  said: (r: SaidRefusal): LineRefusal => ({ kind: 'said', thread: r.thread, key: `said:${r.thread}:${r.what}:${r.code}`, reason: r.text, rideApart: r.what, ...(r.what === 'answers' || r.code === 'meant' ? { notice: true as const } : {}) }),
+  said: (r: SaidRefusal): LineRefusal => ({ kind: 'said', thread: r.thread, key: `said:${r.thread}:${r.what}:${r.code}`, reason: r.text, rideApart: r.what, ...(r.what === 'answers' || r.code === 'meant' ? { notice: true as const } : {}), ...(r.code === 'asked' ? { decision: true as const, over: r.his ?? [] } : {}) }),
+  /** A decision line with no ask=: its latest line heads the card, for no question is read out of its words (lib/card-question.ts). Said once per session. */
+  noAsk: (c: CardTag): LineRefusal => ({ kind: 'said', thread: c.thread, key: 'no-ask', reason: `${c.thread}: your line gave no ask=, so he reads its latest line as the question. Give a decision line ask="<the question>".`, rideApart: 'ask', standing: true, notice: true }),
   /** The line's words="..." ended no decision (answer-said.ts, whose one line says why and what to do): the line itself is written. */
   words: (c: CardTag, why: string): LineRefusal => ({ kind: 'said', thread: c.thread, key: `words:${c.thread}:${c.words}`, reason: `words="..." on ${c.thread} ended no decision: ${clause(why)}.`, notice: true }),
   /** state="done" with words that answer the thread's decision: they are kept as his answer, and no card closes by surprise (answer-said.ts). */
@@ -217,7 +223,7 @@ export const yieldedUnboundedText = (thread: string): string =>
   `${thread}: the summary your thread_update wrote on it stands, so this card line (its state and summary) was not written. To change it, write it with thread_update {"id":"${thread}","reply":"...","state":"..."}.`;
 
 /** After either, when the line's own ask= is on no card: he sees the question that waits, which it may only have asked in other words. */
-export const UNHEARD_ASK = ' The question already waits there as your thread_update asked it; to ask another, give its line again with decision="new" and its options.';
+export const UNHEARD_ASK = ' It already waits there as your thread_update asked it. Give its line again: decision="same" for that one, decision="new" and its options for another.';
 
 /** The same, when the op gave the card no question and the line's was written: his answer is to that question. */
 export const yieldedQuestionText = (thread: string, question: string): string =>
@@ -354,7 +360,7 @@ export async function tellRefusals(input: { taskId: string; sessionId: string; r
       r.told = true;
       // A thread the question lists says it on its row instead (a closed or moved one is never listed; the row says "not written", so never a notice).
       const row = r.thread && !r.notice && r.kind !== 'gone' && r.kind !== 'unnamed' ? r.thread : undefined;
-      if (r.decision && r.thread) decisions.push({ thread: r.thread, text, ride, ...(row ? { row } : {}), ...(r.kind === 'leftUnread' ? { leftUnread: true as const } : {}) });
+      if (r.decision && r.thread) decisions.push({ thread: r.thread, text, ride, ...(r.over ? { up: r.over } : {}), ...(row ? { row } : {}), ...(r.kind === 'leftUnread' ? { leftUnread: true as const } : {}) });
       else if (row) noteRefusedRow(taskId, row, sessionId, { ride, text }, now);
     }
     noteSaid(sessionId, out.filter((r) => r.told).map((r) => saidKey(r, turnEnd)), now);
@@ -371,35 +377,40 @@ export async function tellLineCuts(input: { taskId: string; sessionId: string; c
   await tellRefusals({ taskId: input.taskId, sessionId: input.sessionId, refusals: input.cuts.map((c) => refusal.cut(c.name, c.length, THREAD_REPLY_MAX)), turnEnd: new Date().toISOString() });
 }
 
-/** A decision that was not written: its thread, the words told for it, its riding item, and the thread's row that may say it instead. */
-interface DecisionItem { thread: string; text: string; ride: string; row?: string; /** It was written: he has a message to read beside it. */ leftUnread?: true }
+/** A decision that was not written, or (`up`: those messages) was, over words of his with no answer: its thread, the words told for it, its riding item, and the thread's row that may say it instead. */
+interface DecisionItem { thread: string; text: string; ride: string; row?: string; /** It was written: he has a message to read beside it. */ leftUnread?: true; up?: readonly string[] }
 
 /** The riding line of a refusal. */
 const rideText = (text: string, via?: 'status answer'): string => `- On the ${via === 'status answer' ? 'thread lines of your last status answer' : 'card lines of your last reply'}: ${text}`;
 
 /**
- * Per session and thread, the notes sent in a row for its refused decisions. A note starts a turn, whose own
+ * Per session and thread (or message of his), the notes sent in a row for its refused decisions. A note starts a turn, whose own
  * line may be refused again: NOTES_IN_A_ROW, each within NOTE_ROW_MS of the one before, then it is told as
  * any refusal, so a session that repeats a bad line never runs on by itself.
  */
 const notesSent = new Map<string, { n: number; at: number }>();
 export const NOTES_IN_A_ROW = 3;
 export const NOTE_ROW_MS = 10 * 60_000;
+/** The notes one message of his that waits starts, asked over again and again: then it is told as any refusal. */
+export const NOTES_PER_MESSAGE = 2;
 const NOTES_KEPT = 500;
 
-/** The note for decisions that were not written, and for those (`leftUnread`) he has another message to read with: Walnut's notification, each one's own words once. Pure. */
-export function decisionNote(texts: readonly string[], leftUnread: readonly string[] = []): string {
-  if (!texts.length) return buildWalnutMessage({ kind: 'notification', attrs: { from: 'Walnut: threads', outcome: 'card-line-late', note: 'messages he has to read beside your decision' }, body: leftUnread.join('\n') });
-  const one = texts.length === 1, more = leftUnread.length ? ['', 'Written, with messages he has to read beside it:', ...leftUnread.map((t) => `- ${t}`)] : [];
-  return buildWalnutMessage({
-    kind: 'notification',
-    attrs: { from: 'Walnut: threads', outcome: 'card-line-late', note: `${one ? 'a decision line' : 'decision lines'} of your last reply not written` },
-    body: [
+/**
+ * The note for decisions that were not written (`texts`), for those he has another message to read with (`leftUnread`), and for
+ * those asked over his unanswered words (`over`): Walnut's notification, each one's own words once. Pure.
+ */
+export function decisionNote(texts: readonly string[], leftUnread: readonly string[] = [], over: readonly string[] = []): string {
+  const one = texts.length === 1;
+  const parts = [
+    ...(texts.length ? [[
       `${one ? 'A decision line' : `${texts.length} decision lines`} of your last reply ${one ? 'was' : 'were'} not written, so he does not see ${one ? 'the decision' : 'these decisions'} and cannot answer until a line for ${one ? 'it' : 'each'} is written:`,
       ...texts.map((t) => `- ${t}`),
-      ...more,
-    ].join('\n'),
-  });
+    ]] : []),
+    ...(over.length ? [over.map((t) => `- ${t}`)] : []),
+    ...(leftUnread.length ? [texts.length || over.length ? ['Written, with messages he has to read beside it:', ...leftUnread.map((t) => `- ${t}`)] : [...leftUnread]] : []),
+  ];
+  const note = texts.length ? `${one ? 'a decision line' : 'decision lines'} of your last reply not written` : over.length ? 'you asked him again before answering him' : 'messages he has to read beside your decision';
+  return buildWalnutMessage({ kind: 'notification', attrs: { from: 'Walnut: threads', outcome: 'card-line-late', note }, body: parts.map((x) => x.join('\n')).join('\n\n') });
 }
 
 /**
@@ -407,9 +418,9 @@ export function decisionNote(texts: readonly string[], leftUnread: readonly stri
  * each is said once. Answers the ones no note was sent for: they ride. Never throws.
  */
 async function tellNow(taskId: string, sessionId: string, items: readonly DecisionItem[], now: number): Promise<DecisionItem[]> {
-  const key = (i: DecisionItem) => `${sessionId}:${i.thread}`;
-  const row = (i: DecisionItem) => { const at = notesSent.get(key(i)); return at && now - at.at <= NOTE_ROW_MS ? at.n : 0; };
-  const due = items.filter((i) => row(i) < NOTES_IN_A_ROW);
+  const keys = (i: DecisionItem) => (i.up ?? [i.thread]).map((id) => `${sessionId}:${id}`);
+  const row = (i: DecisionItem, key: string) => { const at = notesSent.get(key); return at && (i.up || now - at.at <= NOTE_ROW_MS) ? at.n : 0; };
+  const due = items.filter((i) => keys(i).some((k) => row(i, k) < (i.up ? NOTES_PER_MESSAGE : NOTES_IN_A_ROW)));
   if (!due.length) return [...items];
   const { rideLine, unrideLine } = await import('../sessions/status-riding.js');
   let told: DecisionItem[] = [];
@@ -424,8 +435,8 @@ async function tellNow(taskId: string, sessionId: string, items: readonly Decisi
     told = due.filter((i) => unrideLine(sessionId, i.ride));
     if (told.length) {
       // `afterTurn`: a turn that runs is never interrupted; an idle session starts one now.
-      await sendThreadNote(sessionId, decisionNote(told.filter((i) => !i.leftUnread).map((i) => i.text), told.filter((i) => i.leftUnread).map((i) => i.text)), taskId, { afterTurn: true });
-      for (const i of told) { const n = row(i) + 1; notesSent.delete(key(i)); notesSent.set(key(i), { n, at: now }); }
+      await sendThreadNote(sessionId, decisionNote(told.filter((i) => !i.up && !i.leftUnread).map((i) => i.text), told.filter((i) => i.leftUnread).map((i) => i.text), told.filter((i) => i.up).map((i) => i.text)), taskId, { afterTurn: true });
+      for (const i of told) for (const k of keys(i)) { const n = row(i, k) + 1; notesSent.delete(k); notesSent.set(k, { n, at: now }); }
       while (notesSent.size > NOTES_KEPT) notesSent.delete(notesSent.keys().next().value!);
       log.task.info('reply card lines: the session is told of its decision line now', { taskId, sessionId, threads: told.map((i) => i.thread) });
     }

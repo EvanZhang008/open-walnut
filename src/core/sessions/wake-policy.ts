@@ -98,7 +98,7 @@ export const NOTICE_WAKES: Readonly<Record<string, string>> = {
   'thread-work-ended': 'older queued rows only: the retired notice that a listed task of a thread ended (threads_work_ended_tell); nothing sends it now',
   'threads-audit': 'older queued rows only: the retired thread check found two cards on one subject, or a decision for him outside his Needs you: what he sees is wrong until the node fixes it',
   'threads-stale': 'the user pressed Organize or Compact: the agent that keeps the cards combines, closes, merges or updates them, and nobody else does',
-  'card-line-late': 'a decision line of the node\'s last reply was not written: he does not see the decision until the node gives the line again',
+  'card-line-late': 'a decision line of the node\'s last reply was not written: he does not see the decision until the node gives the line again; or it asks over words of his with no answer yet',
   vp: 'the session was made a VP: it takes up the role',
   handover: 'a project was handed to this lead: it takes up the work',
   'direction-elsewhere': 'another leader gave a worker of this session direction directly while this session runs a turn: that turn must know before it directs that worker again (between turns it is held as a batched quiet notice, org/direction-notice.ts)',

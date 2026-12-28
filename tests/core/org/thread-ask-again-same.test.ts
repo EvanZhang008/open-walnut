@@ -74,7 +74,7 @@ describe('a decision asked again on its own card', () => {
     await later(); const his = await says(t.id, 'What does watering through the pipe mean?')
     const waits = async () => unansweredOf((await card(t.id)) as unknown as Status5Thread)
     const again = async (door: object, ask = AGAIN) => { const toFix: string[] = []; await later(); await patchThread(NODE, t.id, ask, BY, undefined, { author: true, placesOut: toFix, ...door }); return toFix.join(' ') }
-    expect(await again({})).toMatch(new RegExp(`${t.id}: #\\d+ \\(${his.message.id}\\) waits for an answer; these words name none, so they answer none`))
+    expect(await again({})).toContain(`${t.id}: your question is up, and he still waits for an answer to "What does watering through the pipe mean?" (${his.message.id})`)
     expect(await card(t.id)).toMatchObject({ state: 'needs', options: OPTIONS.map((o) => ({ label: o.label })) })
     expect(await waits()).toEqual([his.message.id])
     await later(); await patchThread(NODE, t.id, { state: 'answered', reply: 'It is the pipe of the simulator.' }, BY)

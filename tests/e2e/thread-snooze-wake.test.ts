@@ -12,7 +12,7 @@ import { createMockConstants } from '../helpers/mock-constants.js'
 vi.mock('../../src/constants.js', () => createMockConstants('thread-snooze-wake-e2e', { IS_EPHEMERAL: true }))
 import { WALNUT_HOME } from '../../src/constants.js'
 import { startServer, stopServer } from '../../src/web/server.js'
-import { addTask, getTask, updateTaskRaw } from '../../src/core/task-manager.js'
+import { addTask, getTask, listTasks, updateTaskRaw } from '../../src/core/task-manager.js'
 import { createSessionRecord, updateSessionRecord } from '../../src/core/session-tracker.js'
 import { executeOp } from '../../src/ops/index.js'
 import { fileThreadMessage, patchThread, readThreads } from '../../src/core/org/threads-store.js'
@@ -396,6 +396,10 @@ it('when his snooze ends the card is his to read again, once: its newest reply i
   onTestFinished(() => experiments({ threads_card_boxes: false, threads_holding_ack: false, threads_conversation_status: false }))
   const { task, sid, id, thread } = await newTask(54)
   const inSight = async () => shownToHim(await thread(), undefined, Date.now() + 4 * 86_400_000)
+  // The cards the tests above left asleep: due again a minute after their last wake, on a slow host they filled the step before this one (WAKES_PER_STEP).
+  for (const other of (await listTasks()).filter((x) => x.id !== task)) {
+    for (const t of (await readThreads(other.id)).threads) if (t.snoozed && !t.closed) await patchThread(other.id, t.id, { snooze: '' }, 'human')
+  }
   await turnEnds(task, sid, `The first coat is on, in the green you chose.\n\n<walnut-card thread="${id}" state="snoozed" needs="you" latest="The first coat is on"/>`)
   await patchThread(task, id, { known: 'all' }, 'human')
   expect(await inSight()).toBe(false)

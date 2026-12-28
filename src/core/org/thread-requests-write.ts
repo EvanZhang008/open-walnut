@@ -60,7 +60,7 @@ import { wasAnsweredThere, type TwinsEnd } from './answered-there.js';
 import { wroteSinceNeeds } from './thread-return.js';
 import type { TurnWrite } from './turn-write-mark.js';
 import { saidFor, type SaidLine } from './reply-said.js';
-import { whichText } from './unnamed-answer.js';
+import { waitsSaid } from './unnamed-answer.js';
 import { newestOfChain, requestHomes, validateSaid, type RequestHomes, type SaidRefusal } from './thread-requests-said.js';
 import { numberItems } from './thread-message-numbers.js';
 
@@ -243,7 +243,7 @@ export function withRequests(cur: ThreadsFile, next: ThreadsFile, o: WithRequest
       if (checked) refused.push(...checked.refused);
       const waits = fileReplies(e, before && !isPointerThread(before) ? before : undefined, madeHere, o.at, reshaped.get(e) ?? null, line, o.said != null, checked?.place ?? null, o.turn ?? null, curThreads, o.asked ?? null, !!o.spoke?.has(e.t.id), line?.readTo ?? o.readTo);
       if (waits !== undefined) answered.push(e.t.id);
-      if (waits) refused.push({ thread: e.t.id, what: 'answers', code: 'which', text: whichText(e.t.id, waits) });
+      if (waits) refused.push(waitsSaid(e.t.id, waits));
     }
     for (const e of live) if (acting(e)) boxReplies(e, curThreads.get(e.t.id), curMsgs, shared, chosen);
     if (o.acts) {

@@ -141,6 +141,7 @@ const NOT_OWED: Record<string, string> = {
   'src/core/org/threads-model.ts > nodeWordOf': 'the node\'s newest word before a message, for his reaction to it',
   'src/core/org/threads-model.ts > normalizeMessage': 'the stored shape of an answer',
   'src/core/org/thread-open-tags.ts > cleanMessage': 'the stored words of an answer, a raw opening tag taken off on read',
+  'src/core/org/thread-settle.ts > endsOnQuestion': 'whether the node\'s newest words end on a question mark, for his thanks to go to it (holding words that ask are asked too)',
   'src/core/org/thread-settle.ts > actAwaitsReply': 'whether his act has any reply yet, holding words too: its turn ran',
   'src/core/org/thread-settle-run.ts > actsWaitedOut': 'his act with no reply of any kind, holding words too: a card with one settles at its turn end or by its reply (QA r33)',
   'src/core/org/thread-settle-run.ts > touchedSince': 'whether his act has any reply yet, holding words too: its turn ran, so its card settles at that turn end',

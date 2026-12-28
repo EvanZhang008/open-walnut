@@ -107,17 +107,18 @@ describe('a turn that asks by its reply\'s line', () => {
     expect((await said(id)).filter((x) => x.ask)).toMatchObject([{ text: `${DECISION}\n\nHow do you want it broken up?`, acted: null }])
   }, 90_000)
 
-  it('he asks about it, and the answer ends with that line: it is asked again whole, under its own question, each choice with what it leads to', async () => {
+  it('he asks about it, and the answer ends with a line of that question: it is asked again, under its own question, each choice with what it leads to', async () => {
     const { rows, id } = await asked('How deep is the pear bed?')
     await asks(id)
     await questionAfter(await turnEnds(rows, 'It is on the card.'))
     await say('Does the digger fit through the gate?', id)
     const next = await cliTakes()
     cliStarts(next)
-    await questionAfter(await turnEnds(next, `Yes, with ten centimetres to spare.\n\n${taught(id)}`))
+    await questionAfter(await turnEnds(next, `Yes, with ten centimetres to spare.\n\n${askLine(id)}`))
     await settled()
     const t = await card(id)
-    expect([t.state, t.ask, t.reply, ...(t.options ?? []).map((o) => o.detail)]).toEqual(['needs', ASK, `Yes, with ten centimetres to spare.\n\n${DECISION}`, 'Two evenings, no cost.', 'One day, all at once.'])
+    // The older words stay in the message that asked before.
+    expect([t.state, t.ask, t.reply, ...(t.options ?? []).map((o) => o.detail)]).toEqual(['needs', ASK, 'Yes, with ten centimetres to spare.', 'Two evenings, no cost.', 'One day, all at once.'])
     expect(await unread(id)).toEqual([`decides: ${t.reply}`])
   }, 90_000)
 

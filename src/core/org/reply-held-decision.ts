@@ -16,6 +16,7 @@ import { cardReadNow } from './card-read-now.js';
 import { applyNeedsCard, cardsNow, needsKey, sameAskAs, upAlready } from './reply-card-decision.js';
 import { holdsCards, noteAskedEarly } from './reply-card-held.js';
 import { turnBound } from './reply-card-op.js';
+import { pressOf } from './thread-pressed.js';
 import type { CardStop } from './reply-card-stop.js';
 import { refusal, type LineRefusal } from './reply-card-told.js';
 import { replyPartText } from './reply-part.js';
@@ -23,19 +24,19 @@ import type { OrgThread, ThreadMessage } from './threads-model.js';
 import { writtenByTurn } from './turn-wrote.js';
 
 /**
- * Whether he settled what `t` asked since `at`, in words `unread` says the reply never saw. Any words he typed on the card did,
- * a question back too (thread-return.ts): they wait for their answer, "No reply yet", and nothing is asked over them. Pure.
+ * What he wrote or pressed since `at` on a decision that is off the card now, which `unread` says the reply never saw. Any words
+ * he typed took it off, a question back too (thread-return.ts): they wait for their answer, "No reply yet", and nothing is asked over them. Pure.
  */
-function settledSince(t: OrgThread, at: string | undefined, unread: (m: ThreadMessage) => boolean = () => true): boolean {
-  if (!at || t.state === 'needs') return false;
-  return t.messages.some((m) => m.at > at && unread(m));
+function settledSince(t: OrgThread, at: string | undefined, unread: (m: ThreadMessage) => boolean = () => true): ThreadMessage[] {
+  return !at || t.state === 'needs' ? [] : t.messages.filter((m) => m.at > at && unread(m));
 }
 
 /**
  * The decision lines a turn's end writes, of `needs`, over `threads` as they are. One his thread asked before this end
  * (this turn stored it early, `mine.early`, or its question is the thread's own) that he settled in words the reply never
- * saw is not asked again: its thread goes to `answered`, and a line that asks in other words, which may be another
- * decision, is told to the session. One stored early that still waits, asked in other words, is that same one: the session
+ * saw is not asked again: its thread goes to `answered`. A line that asks in other words, which may be another decision, is
+ * told to the session, and so is the same one where he typed: only his press is known to decide it, and words that did not
+ * (a question back) would leave him with no question and the session sure that it asks. One stored early that still waits, asked in other words, is that same one: the session
  * was never told it is up. A new decision has a thread of its own. Pure but for `answered` and `refuse`.
  */
 export function turnDecisions(mine: { asked: ReadonlySet<string>; early?: ReadonlyMap<string, string> }, needs: readonly CardTag[], threads: readonly OrgThread[], saw: (t: OrgThread, m: ThreadMessage) => boolean, answered: string[], refuse: (r: LineRefusal) => void): CardTag[] {
@@ -44,8 +45,10 @@ export function turnDecisions(mine: { asked: ReadonlySet<string>; early?: Readon
     if (!t) return [c];
     const early = mine.early?.get(t.id), same = sameAskAs(t, c);
     if (early && t.state === 'needs' && !c.decision && !mine.asked.has(needsKey(c))) return [{ ...c, decision: 'same' as const }];
-    if (!settledSince(t, early ?? (same ? t.needsAt : undefined), (m) => !saw(t, m))) return [c];
+    const his = settledSince(t, early ?? (same ? t.needsAt : undefined), (m) => !saw(t, m));
+    if (!his.length) return [c];
     answered.push(t.id);
+    if (same && !his.every((m) => pressOf(t, m))) refuse(refusal.needs(c, new Error(`he wrote on ${t.id} while this turn ran, so this question was not put to him again: read his words first, and ask it again if they leave it open`)));
     if (!same) refuse(refusal.needs(c, new Error(`he answered the decision on ${t.id} while this turn ran, so this one was not put to him: read his answer first, and ask again only when it is another decision`)));
     return [];
   });

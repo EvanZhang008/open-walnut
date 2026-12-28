@@ -69,7 +69,7 @@ const LISTED: Readonly<Record<string, readonly [number, Asks]>> = {
   'src/core/org/reply-card-told.ts': [1, 'line'],
   'src/core/org/reply-card.ts': [2, 'line'],
   'src/core/org/reply-held-decision.ts': [2, 'own'],
-  'src/core/org/reply-part-answers.ts': [6, 'line'],
+  'src/core/org/reply-part-answers.ts': [7, 'line'],
   'src/core/org/reply-said.ts': [1, 'line'],
   'src/core/org/still-waits.ts': [1, 'own'],
   'src/core/org/team-note.ts': [1, 'task'],

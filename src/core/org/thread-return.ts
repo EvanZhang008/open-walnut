@@ -33,6 +33,7 @@ import { notItsChoices } from './held-over.js';
 import { answerBeforeAskNow } from './answer-before-ask-switch.js';
 import { pickedOf, unansweredOf, type Status5Thread } from './thread-status5.js';
 import { reachedAt } from './thread-reply-standing.js';
+import { cardSays } from './thread-said.js';
 import { optionWithin } from './thread-repick.js';
 
 const ms = (iso: string | undefined): number => { const n = Date.parse(iso ?? ''); return Number.isFinite(n) ? n : 0; };
@@ -138,6 +139,9 @@ export function returnLack(cur: OrgThread, patch: ThreadPatch, by: ThreadWriter,
 
 /** His words on a card that asked him before, with no answer yet, which a question put now passes over: it answers none of them (thread-requests-replies.ts). A first question after his request is its answer. Pure but for the switch. */
 export const passedOver = (t: OrgThread): OrgThread['messages'] => (answerBeforeAskNow() && askedBefore(t) ? owedSinceAsk(t) : []);
+
+/** Such words, and nothing the card says was written since: a line that adds nothing to the card says nothing to them. Pure but for the switch. */
+export const passedInSilence = (t: OrgThread): boolean => { const his = passedOver(t); return his.length > 0 && his.every((m) => reachedAt(m) > (cardSays(t)?.at ?? '')); };
 
 /** Why a node's write that puts the thread before him again is refused, or null (returnLack, in the op's words). */
 export function returnRefusal(cur: OrgThread, patch: ThreadPatch, by: ThreadWriter, handsToUser: boolean): string | null {

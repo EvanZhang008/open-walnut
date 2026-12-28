@@ -28,6 +28,7 @@ vi.mock('../../../src/core/org/thread-recheck.js', async (importOriginal) => {
 import { WALNUT_HOME } from '../../../src/constants.js'
 import { addTask, updateTaskRaw } from '../../../src/core/task-manager.js'
 import { createSessionRecord, updateSessionRecord } from '../../../src/core/session-tracker.js'
+import { whichText } from '../../../src/core/org/unnamed-answer.js'
 import { NOTE_ROW_MS, NOTES_IN_A_ROW, decisionNote, refusal, refusalText, resetToldRefusals, tellRefusals, UNHEARD_ASK, yieldedText } from '../../../src/core/org/reply-card-told.js'
 import { clearRiding, ridingLine } from '../../../src/core/sessions/status-riding.js'
 import { refusedRowsFor, resetLineAsks } from '../../../src/core/sessions/status-thread-asked.js'
@@ -76,6 +77,26 @@ describe('a decision that was not written', () => {
     expect(note.message.split(text)).toHaveLength(2)
     expect(ridingLine(sid, `card-line:${BED}:needs`)).toBeUndefined()
     expect(refusedRowsFor(taskId, sid).size).toBe(0)
+  })
+
+  it('one that went up over his unanswered words is told now too, in words that never say it was not written', async () => {
+    const { taskId, sid } = await node()
+    const text = whichText(BED, { which: [{ req: 4, id: 'tm-his', words: 'Does it like shade?' }], how: 'asked' })
+    const told = await tellRefusals({ taskId, sessionId: sid, refusals: [refusal.said({ thread: BED, what: 'answers', code: 'asked', text, his: ['tm-his'] })], turnEnd: at(0), now: NOW })
+    expect(told[0]).toMatchObject({ told: true, notice: true })
+    expect(sent.notes.map((x) => x.message)).toEqual([decisionNote([], [], [text])])
+    expect(sent.notes[0].message).toContain('"Does it like shade?" (tm-his)')
+    expect(sent.notes[0].message).not.toContain('not written')
+    expect(refusedRowsFor(taskId, sid).size).toBe(0)
+  })
+
+  it('one message of his that waits starts two notes, however long the turns are, then it rides; another message starts its own', async () => {
+    const { taskId, sid } = await node()
+    const over = (id: string) => refusal.said({ thread: BED, what: 'answers', code: 'asked', text: `asked over ${id}`, his: [id] })
+    const asks = async (id: string, min: number) => { await tellRefusals({ taskId, sessionId: sid, refusals: [over(id)], turnEnd: at(min * 60_000), now: NOW + min * 60_000 }); return sent.notes.length }
+    expect([await asks('tm-1', 0), await asks('tm-1', 30), await asks('tm-1', 60), await asks('tm-1', 300)]).toEqual([1, 2, 2, 2])
+    expect(ridingLine(sid, `card-line:${BED}:said:answers`)).toContain('asked over tm-1')
+    expect(await asks('tm-2', 330)).toBe(3)
   })
 
   it('a refused decision is one too, and one for a closed thread; a state line\'s refusal (gone) only rides', async () => {

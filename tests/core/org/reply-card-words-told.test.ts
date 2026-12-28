@@ -40,6 +40,7 @@ const TOLD_SAMPLES: { [K in keyof typeof refusal]: () => LineRefusal[] } = {
   until: () => [refusal.until({ ...card, state: 'waiting', until: '2026-01-01' }, new Error('snooze "2026-01-01" is not in the future.'))],
   asksOn: () => [refusal.asksOn(card.thread, 'ask-abc123', 'Oak or ash for the gate?')],
   leftUnread: () => [refusal.leftUnread(card.thread, 'ask-abc123', `Beside this decision on ${T} he still has a message of the same Request to read.`)],
+  noAsk: () => [refusal.noAsk(card)],
   stands: () => [refusal.stands(card.thread)],
   seen: () => (['not_his', 'filed_after', 'decides', 'his_to_read'] as const).map((why) => refusal.seen(card.thread, why)),
   noUntil: () => [refusal.noUntil({ ...card, state: 'waiting' }, 'at most 4 h')],

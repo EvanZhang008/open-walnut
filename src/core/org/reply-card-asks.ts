@@ -7,6 +7,7 @@ import type { CardTag } from '../../lib/card-tag.js';
 import { choicesRead, namesNoQuestion } from '../../lib/card-question.js';
 import { replyPartText } from './reply-part.js';
 import { THREAD_ASK_MAX, type OrgThread } from './threads-model.js';
+import { asksDecision } from './undecided.js';
 
 /** What a decision line reads of its thread. */
 export type DecisionThread = Pick<OrgThread, 'id' | 'title' | 'titled' | 'state' | 'closed'> & Partial<Pick<OrgThread, 'ask' | 'reply' | 'lineReplyAt' | 'reply_sid' | 'reportAsk' | 'reportAskedAt' | 'opener' | 'options' | 'needsAt' | 'replyAt' | 'messages' | 'letter' | 'askId' | 'turnWrites'>>;
@@ -81,3 +82,6 @@ export function asksUnheard(t: DecisionThread, line: CardTag): boolean {
   const c = onItsThread(t, line);
   return !saysSame(t, c) && (asksNothingNew(c) ? !!c.options?.length && !t.options?.length : !sameAskAs(t, c));
 }
+
+/** What a thread_update that gave choices is told where its card has no question over them: none is read out of its words (lib/card-question.ts). Pure. */
+export const noAskNote = (t: OrgThread): string[] => (asksDecision(t) && !t.ask?.trim() ? [`${t.id}: no ask= was given, so the card shows him no question over its choices. Add it: thread_update {"id":"${t.id}","ask":"<the question>"}.`] : []);

@@ -85,6 +85,19 @@ function presentAt(his: readonly ThreadMessage[], at: string, awayMs: number): b
   return his.some((h) => h.at <= at && t - Date.parse(h.at) < awayMs);
 }
 
+/** A question mark ends the text, whatever closes it: emphasis, quotes, brackets. */
+const ENDS_ON_QUESTION = /[?\uff1f][\s*_`'"\u201d\u2019)\]\uff09\u300d]*$/;
+
+/**
+ * The card's summary or its newest answer ends on a question mark: "ok, thanks" there may be his yes ("Shall I order
+ * it?"), so the node gets its turn and says itself whether it goes on (threads-model.ts actOnAnswered). The mark alone is
+ * read, never what the sentence means: a card that needed no turn gets one, and no yes of his is lost. Pure.
+ */
+export function endsOnQuestion(t: Pick<OrgThread, 'reply' | 'messages'>): boolean {
+  const last = [...t.messages].reverse().find((m) => !!m.answer);
+  return ENDS_ON_QUESTION.test(cardSays(t)?.text ?? '') || ENDS_ON_QUESTION.test((last && answerTo(last)?.text) ?? '');
+}
+
 /**
  * What on `t` still waits on him, or null: the ONE check every close Walnut makes by itself asks
  * (the settled rule, a done thread's day; tests/core/org/thread-settle-ratchet.test.ts). He watches

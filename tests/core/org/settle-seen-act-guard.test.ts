@@ -112,9 +112,9 @@ describe('his act is read by its mark, decided once when filed', () => {
     }
     // And by the filing, for his thanks on a question that waits: recorded there once too (ThreadMessage.onQuestion).
     expect(calls).toEqual(['src/core/org/threads-model.ts fileMessage', 'src/core/org/threads-model.ts actOnAnswered'])
-    // Over a decision that waits it is no act.
+    // Over a decision that waits, or words that end on a question mark, it is no act: it may be his yes.
     const decide = functions(code(read('src/core/org/threads-model.ts'))).find((f) => f.name === 'actOnAnswered')!.body
-    expect(decide).toMatch(/return !keptDecisions\(t\)\.length;/)
+    expect(decide).toMatch(/return !keptDecisions\(t\)\.length && !endsOnQuestion\(t\);/)
   })
 
   it('every door that files his message as a reaction is listed, found by what it writes', () => {

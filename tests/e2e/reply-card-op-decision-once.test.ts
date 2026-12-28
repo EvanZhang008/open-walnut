@@ -102,8 +102,8 @@ const putsUp = (card: string, summary: string, labels: [string, string]) => op('
   user_kind: 'spending', user_kind_why: 'it is a choice about the garden',
 })
 
-const line = (card: string, ask: string, labels: [string, string]) =>
-  `<walnut-card thread="${card}" state="needs" ask="${ask}" options="${labels[0]} (recommended); ${labels[1]}" kind="spending" why="it is a choice about the garden"/>`
+const line = (card: string, ask: string, labels: [string, string], more = '') =>
+  `<walnut-card thread="${card}" state="needs" ask="${ask}" options="${labels[0]} (recommended); ${labels[1]}" kind="spending" why="it is a choice about the garden"${more}/>`
 
 /**
  * What he sees after the status answer: of this turn's cards one waits on him, this one, and the
@@ -148,7 +148,7 @@ describe('a decision a card of the turn puts to him is shown once', () => {
     await putsUp(card, summary, labels)
     flow.statusAnswer = asking('Which hose for the roses? I recommend the short one at $20.', 'Short hose (recommended) | Long hose', 'hose')
     const before = (await listed()).map((t) => t.id)
-    const endedAt = await turnEnds(rows, `${summary}\n\n${line(card, 'Short hose ($20) or long hose ($45)?', labels)}`)
+    const endedAt = await turnEnds(rows, `${summary}\n\n${line(card, 'Short hose ($20) or long hose ($45)?', labels, ' decision="same"')}`)
     await questionAfter(endedAt)
 
     await oneCard(card, before, alreadyUp)
@@ -157,7 +157,7 @@ describe('a decision a card of the turn puts to him is shown once', () => {
     expect(isDecisionId(upId), `the card's decision id ${upId}`).toBe(true)
     expect(isDecisionId(t.askId), `the card's decision id ${t.askId}`).toBe(true)
     expect(t.askId).not.toBe(upId)
-    // The line yields to the op; the question the op did not give is the line's, and the session reads that beside his answer, once.
+    // The line yields to the op, and says it is that decision: the question the op did not give is the line's, and the session reads that beside his answer, once.
     const asks = 'Short hose ($20) or long hose ($45)?'
     expect(t.ask).toBe(asks)
     const read = await presses(card, 'Short hose')
@@ -212,7 +212,7 @@ describe('a decision a card of the turn puts to him is shown once', () => {
     // No id named: the card's own words are what joins the two.
     flow.statusAnswer = asking(ask, 'Bark mulch (recommended) | Straw mulch', 'never listed')
     const before = (await listed()).map((t) => t.id)
-    const endedAt = await turnEnds(rows, `I compared two mulches for the bed.\n\n${line(card, ask, labels)}`)
+    const endedAt = await turnEnds(rows, `I compared two mulches for the bed.\n\n${line(card, ask, labels, ' decision="same"')}`)
     await questionAfter(endedAt)
 
     await oneCard(card, before, alreadyUp)

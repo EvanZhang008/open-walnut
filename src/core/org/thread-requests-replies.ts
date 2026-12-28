@@ -40,6 +40,7 @@
  *   (2026-12-26: it stayed under his newest one, whatever it named). A place refused there, or none, is the rule as before.
  * Pure.
  */
+import { withoutCredentials } from '../credential-text.js';
 import { ofItem } from './undecided.js';
 import { choicesIn, choicesOf, type AskChoice } from './thread-ask-choices.js';
 import { sameDecisionExactly } from './ask-alike.js';
@@ -53,7 +54,7 @@ import { answerMayAttach } from './thread-answer-off.js';
 import { sameDoor, sameEnd, type FromWrite } from './one-reply.js';
 import { actedOn, answerMark, answerSays, oldAnswerSays, decisionSettled, carriesWords, FIRST_ROUND, higherSays, hisOwnAct, isTold, sayingNow, TOLD, wasQuestion, requestKey, requestOn, splitRequestKey, standingAsk, validReplies, type ReplyKind, type ReplySays, type RequestThread, type ThreadReply } from './thread-requests.js';
 import { keepAsWaited, stillWaiting, toldAt, unnamedAnswer, type WaitingSaid } from './unnamed-answer.js';
-import { passedOver } from './thread-return.js';
+import { passedInSilence, passedOver } from './thread-return.js';
 import { recordsInto } from './thread-merged-record.js';
 import { UNDO_SHOWN_MS } from './thread-undoable.js';
 import { Edit, type HeadRef, type Msg } from './thread-requests-edit.js';
@@ -63,7 +64,7 @@ import { exchangesOf, summaryUnread, type ViewThread } from './thread-view.js';
 import type { TurnWrite } from './turn-write-mark.js';
 import { oneMessage } from './thread-one-body.js';
 import { plainLabels, unmarked } from '../../lib/card-question.js';
-import { CUT_MIN, norm, sameQuestionText, says, standsIn, withoutAsk } from './thread-text-stands.js';
+import { CUT_MIN, norm, sameQuestionText, says, saysOnlyAsk, standsIn, withoutAsk } from './thread-text-stands.js';
 import { lastMessageOf, markedAnswer } from './thread-said.js';
 import { hisTimes, sameQuestion } from './thread-said-twice.js';
 import { isOpenerCopy } from './thread-message-fields.js';
@@ -181,7 +182,10 @@ export function fileReplies(e: Edit, before: OrgThread | undefined, madeHere: bo
   };
   // The thread as he left it: which of his Requests waited before this write.
   const was = before && !said?.left ? (before as unknown as RequestThread) : undefined;
-  let none = false, again = false;
+  let none = false, again = false, unheard = false;
+  const words = descriptionOf(t), prev = before && descriptionOf(before);
+  // The question that stood, put again with nothing beside it: the number of his message on its line is no answer to it (reply-card-decision.ts asksOverHim).
+  if (place && !place.replaces && was && said?.kind === 'ask' && !said.alone && sameQuestionText(was as { ask?: string }, t) && saysOnlyAsk(words, t.ask, prev) && passedInSilence(was as unknown as OrgThread)) place = null;
   // Answer slots not filed yet, grouped by the answer: one answer on several requests is one reply.
   const byAnswer = new Map<string, { keys: string[]; at: number[]; ev: Filing; placed?: true }>();
   e.uniqueNames();
@@ -262,13 +266,14 @@ export function fileReplies(e: Edit, before: OrgThread | undefined, madeHere: bo
       const its = answerOf(e, events, ev);
       if (its) return [its, ev];
       const unsaid = was && (!said || said.op || said.answeredNone) ? was : undefined, stands = unsaid ? unnamedAnswer(unsaid) : null;
-      // Asked again over words of his it says nothing to: it answers none of them, so they stay "No reply yet" and the write says so (2026-12-27).
-      const over = !!unsaid && passedOver(unsaid as unknown as OrgThread).length > 0;
+      const over = passes();
+      if (over) unheard = true;
       if (over || stands?.which.length) none = true;
       return stands || over ? unnamedPlace(e, ev, over ? [] : stands!.to, undefined, latest) : [latest, ev];
     };
-    const words = descriptionOf(t);
-    const prev = descriptionOf(base);
+    // Asked again over words of his it says nothing to: it answers none of them, so they stay "No reply yet" and the write says so (2026-12-27).
+    // So does a line whose words are only its question, though his words began its turn.
+    const passes = (): boolean => !!was && (!said || said.op || said.answeredNone ? passedOver(was as unknown as OrgThread).length > 0 : !said.alone && saysOnlyAsk(words, t.ask, prev) && passedInSilence(was as unknown as OrgThread));
     // His own words the card stood on, off it now (other words, or none) or under a question asked now: his message first, never that question's text.
     const own = before && !carried && hisOwnWords(before, t.messages), asksNow = t.state === 'needs' && before?.state !== 'needs';
     if (own && (asksNow || t.reply_by !== 'human' || summaryParts(t).head !== own) && !e.keys().some((k) => e.head(k)!.replies().some((r) => r.text === own))) {
@@ -317,6 +322,8 @@ export function fileReplies(e: Edit, before: OrgThread | undefined, madeHere: bo
     }
     // The very words it holds already, sent as an answer or a decision again with no name: nothing is filed, and it is told so.
     again = spoke && !put && !place && !said?.stored && !!words && !events.size && (t.state === 'answered' || t.state === 'needs') && !t.closed && !(said && isTold(said));
+    // The decision that stands there, asked again with nothing new in it, files nothing, and passes his words over all the same.
+    if (asks && (again || said?.kind === 'ask') && passes()) unheard = true;
   }
   const filed: Array<{ key: string; name: string }> = [];
   // The replaced words stand on the newest request whatever request the new ones are placed on.
@@ -334,7 +341,7 @@ export function fileReplies(e: Edit, before: OrgThread | undefined, madeHere: bo
   }
   if (place && !place.replaces && said?.kind === 'ask') askToItsPlace(e, place, at, filed);
   if (before && filed.length) keepAsWaited(e, before as unknown as RequestThread, at, readTo);
-  return tellWaiting(e, was, filed, { none, again, named: !!place && !none && !said?.kept }, at, asked?.began);
+  return tellWaiting(e, was, filed, { none, again, unheard, named: !!place && !none && !said?.kept }, at, asked?.began);
 }
 
 /** The words this write puts on the card are that message's (ThreadReply.onCard). */
@@ -356,9 +363,18 @@ function askToItsPlace(e: Edit, place: SaidPlace, at: string, filed: Array<{ key
   if (now && !filed.some((f) => f.key === place.key && f.name === now.name)) filed.splice(0, filed.length, ...filed.filter((f) => !(f.key === key && f.name === r.name)), { key: place.key, name: now.name });
 }
 
+/** His words as the agent is reminded of them: one short line. */
+const quoteOf = (text = ''): string => { const s = withoutCredentials(text).replace(/\s+/g, ' ').trim(), c = Array.from(s); return c.length > 80 ? `${c.slice(0, 79).join('')}\u2026` : s; };
+
+/** What the agent is told of the Requests that wait on `t` when it asked him over them, each in his own words; null: none waits. */
+export function askedOver(t: RequestThread): WaitingSaid | null {
+  const which = stillWaiting(t).map((w) => ({ ...w, words: quoteOf(t.messages.find((m) => m.id === w.id)?.text) }));
+  return which.length ? { which, how: 'asked' } : null;
+}
+
 /** What the agent is told once its words are filed (WaitingSaid), noted on the replies that say them: a Request that waits is told of once, but words that answer none each time. */
-export function tellWaiting(e: Edit, was: RequestThread | undefined, filed: ReadonlyArray<{ key: string; name: string; named?: boolean }>, is: { none: boolean; again: boolean; named?: boolean }, at: string, began: string | undefined): WaitingSaid | null | undefined {
-  if (!was || (!filed.length && !is.again) || e.t.closed) return undefined;
+export function tellWaiting(e: Edit, was: RequestThread | undefined, filed: ReadonlyArray<{ key: string; name: string; named?: boolean }>, is: { none: boolean; again: boolean; unheard?: boolean; named?: boolean }, at: string, began: string | undefined): WaitingSaid | null | undefined {
+  if (!was || (!filed.length && !is.again && !is.unheard) || e.t.closed) return undefined;
   const now = e.t as unknown as RequestThread, which = stillWaiting(now);
   if (!which.length) return null;
   const told = toldAt(was, began), fresh = stillWaiting(now, told), mark = is.none || fresh.length ? at : told;
@@ -368,6 +384,7 @@ export function tellWaiting(e: Edit, was: RequestThread | undefined, filed: Read
     head.set({ replies: head.replies().map((r) => (names.has(r.name) ? { ...r, othersWaited: mark, ...(byName.has(r.name) ? { byName: true as const } : {}) } : r)) });
     for (const r of head.replies()) if (names.has(r.name) && !r.noAnswer) for (const n of [...(r.for ?? []), splitRequestKey(key).req]) on.add(String(n));
   }
+  if (is.unheard) return askedOver(now);
   if (is.none) return { which, how: 'none' };
   if (is.again) return { which, how: 'again' };
   return fresh.length ? { which: fresh, how: { on: [...on].map(Number) } } : undefined;

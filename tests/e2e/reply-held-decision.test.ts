@@ -234,14 +234,16 @@ describe('turnDecisions', () => {
     const out = turnDecisions(mine, [c], [thread], () => saw, answered, (r) => { told.push(r.reason) })
     return { out: out.map((x) => x.decision ?? 'as it is'), answered: answered.length, told: told.length }
   }
-  it('his answer the reply never saw: the same question is dropped in silence, another one is told', () => {
-    expect(run(t({}), card(ASK))).toEqual({ out: [], answered: 1, told: 0 })
+  it('his press the reply never saw: the same question is dropped in silence; words he typed, or another question, are told', () => {
+    const typed = (text: string, more: object = {}) => t({ messages: [{ id: 'tm-00000000ab02', at: '2026-12-23T10:05:00.000Z', text, ...more }] as OrgThread['messages'] })
+    expect(run(typed('The first dry day', { took: { ask: ASK, options: [{ id: 'a', label: 'The first dry day' }, { id: 'b', label: 'The second dry day' }] } }), card(ASK))).toEqual({ out: [], answered: 1, told: 0 })
+    // A question back leaves it open: the session must know it is off the card, or nobody asks him again.
+    expect(run(typed('Why not in October?'), card(ASK))).toEqual({ out: [], answered: 1, told: 1 })
     expect(run(t({}), card('Who waters them?'))).toEqual({ out: [], answered: 1, told: 1 })
     expect(run(t({}), card('Who waters them?'), false, { asked: new Set(), early: new Map() }), 'nothing stored early: the line is the store\'s').toEqual({ out: ['as it is'], answered: 0, told: 0 })
   })
-  it('what the reply saw, a question of his, or a new decision goes to the store', () => {
+  it('what the reply saw, or a new decision goes to the store', () => {
     expect(run(t({}), card(ASK), true).out).toEqual(['as it is'])
-    expect(run(t({ messages: [{ id: 'tm-00000000ab02', at: '2026-12-23T10:05:00.000Z', text: 'Why not in October?' }] as OrgThread['messages'] }), card(ASK)).out).toEqual(['as it is'])
     expect(run(t({}), card('Who waters them?', { decision: 'new' })).out).toEqual(['new'])
   })
   it('still waiting, asked in other words: the same decision', () => {

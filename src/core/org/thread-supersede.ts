@@ -25,7 +25,6 @@ import { movedAway, ThreadError } from './threads-model.js';
 import { heldWhy, replacedLine, type HeldWhy } from './thread-ended.js';
 import { holdsForHim, type Status5Thread } from './thread-status5.js';
 import { asksDecision } from './undecided.js';
-import { threadWords } from './ask-alike.js';
 import { askStands, validReplies, type RequestThread } from './thread-requests.js';
 import { wasAsked } from './thread-requests-replies.js';
 import { ASK_OVER, askedOnCard } from '../ask-decision.js';
@@ -37,7 +36,6 @@ import { namedHeldWhy, namedVerdict, writerTask, type NamedRefusedWhy } from './
 export { namedVerdict, writerTask, type NamedRefusedWhy, type NamedVerdict } from './thread-named-verdict.js';
 import { clause } from '../../utils/format.js';
 import { log } from '../../logging/index.js';
-import { cardSays } from './thread-said.js';
 
 export const SEPARATE_REASON_MIN = 10;
 
