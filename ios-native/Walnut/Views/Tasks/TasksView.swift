@@ -195,7 +195,7 @@ struct TasksView: View {
                 // very lists this screen renders, each fetch bought the next one: five
                 // requests every ~160ms, for as long as the app was open (2026-09-01).
                 //
-                // The drawer keeps this view mounted while it is shut, so this runs once
+                // The drawer keeps this view once built (LeadingDrawerModel.built), so this runs once
                 // per tab visit rather than once per drawer open; a drawer open that wants
                 // fresh rows has pull to refresh.
                 //

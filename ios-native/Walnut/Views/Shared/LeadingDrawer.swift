@@ -22,7 +22,20 @@ final class LeadingDrawerModel {
     /// lists), and it cannot linger in the accessibility tree. `accessibilityHidden` alone
     /// left the shut drawer's rows findable by XCUITest, the same lesson
     /// `ChatView.scrimLayer` records for its closer.
-    private(set) var mounted = false
+    private(set) var mounted = false {
+        didSet { if mounted { built = true } }
+    }
+    /// A drawer kept while shut (`LeadingDrawerHost.keepsDrawerMounted`) has its view from here
+    /// on: it was opened, or the page beside it had its first moments to itself (`buildShut`).
+    private(set) var built = false
+    /// How long a shut drawer that is kept waits to be built.
+    /// 2026-12-28, build 381 on the phone: the first visit to the Tasks tab built the whole
+    /// board, off screen, beside the session page. The page's rows, laid out ahead, came
+    /// 146 ms after the page appeared, and 68 to 95 ms after it when no board was built.
+    static let buildShutAfter: Duration = .seconds(1)
+
+    /// The page has been up for `buildShutAfter`: build the drawer that is kept, still shut.
+    func buildShut() { built = true }
 
     /// The bottom room to hand back to the content while the tab bar is away, so a
     /// composer riding the content's bottom edge stays put through the slide. Read
@@ -145,7 +158,7 @@ struct LeadingDrawerHost<Drawer: View>: ViewModifier {
     let edgeZone: CGFloat
     /// Prefix for the scrim's accessibility id (`<prefix>.scrim`).
     let identifier: String
-    /// Keep the drawer's view alive while it is shut, hidden. For a drawer whose content
+    /// Keep the drawer's view alive while it is shut, hidden, once it was built. For a drawer whose content
     /// is a whole screen (the Tasks board: its scroll position, search text and derived
     /// bands), rebuilding it on every open would cost a hitch and lose the user's place.
     /// Shut, it is transparent, untouchable and folded out of the accessibility tree.
@@ -200,6 +213,15 @@ struct LeadingDrawerHost<Drawer: View>: ViewModifier {
         // apart. Off entirely when it may not open and is not open, so a pushed page's
         // own back swipe from the same edge is never shared with this.
         .simultaneousGesture(edgeDrag, including: (canOpen || isOpen) ? .all : .subviews)
+        // Never in the page's own first frame: see `LeadingDrawerModel.buildShutAfter`.
+        .task {
+            guard keepsDrawerMounted, !model.built else { return }
+            guard (try? await Task.sleep(for: LeadingDrawerModel.buildShutAfter)) != nil else { return }
+            // Not under a finger: a scroll that runs now keeps the main thread until it ends.
+            RunLoop.main.perform(inModes: [.default]) {
+                MainActor.assumeIsolated { model.buildShut() }
+            }
+        }
         .onChange(of: dragLive) { _, live in
             // A runloop later, so a drag that ended normally has already settled in
             // `onEnded` (with its velocity) and this finds nothing left to do.
@@ -217,9 +239,11 @@ struct LeadingDrawerHost<Drawer: View>: ViewModifier {
     }
 
     private func drawerLayer(progress: Double, isOpen: Bool) -> some View {
-        Group {
-            if keepsDrawerMounted {
-                // Always built; shut means hidden, never torn down. One chain with
+        // A stack, so what slides is one view whatever it holds: a drawer first built as it
+        // opens rides the slide instead of appearing in its place.
+        ZStack(alignment: .top) {
+            if keepsDrawerMounted, model.built {
+                // Once built, always there; shut means hidden, never torn down. One chain with
                 // different VALUES, never an `if`: a branch would be a new identity and
                 // rebuild the whole screen on every open. Hiding it from accessibility
                 // takes the fold as well as the flag: a subtree whose containers say
@@ -231,6 +255,7 @@ struct LeadingDrawerHost<Drawer: View>: ViewModifier {
                     .opacity(model.mounted ? 1 : 0)
                     .accessibilityElement(children: model.mounted ? .contain : .ignore)
                     .accessibilityHidden(!model.mounted)
+                    .transition(.identity)
             } else if model.mounted {
                 // Rides the shell's slide; a fade on top of it would read as lag.
                 drawer()
