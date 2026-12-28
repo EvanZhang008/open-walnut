@@ -312,7 +312,7 @@ export interface SameAskFold {
 
 /** What a fold reads of the tasks around it. */
 export interface FoldContext {
-  /** The report whose ask is shown (its stamp, and its own word on sameness); its time alone when what is shown is no report's. */
+  /** The report whose ask is shown (its stamp, and its own word on sameness). */
   report?: Pick<StatusReport, 'at' | 'same_as' | 'ask_distinct' | 'decision_owner'> | null;
   /** The status it holds now (a fold it made before). */
   prev?: UserStatus | null;
@@ -351,9 +351,11 @@ export interface FoldContext {
   /** That task's own status reads the ask answered (a fold of its own that was answered, or an answer
    *  above it): the answer travels along a chain of folds. */
   answeredThere?: (taskId: string) => boolean;
-  /** When an answer to `ask` given there for the user was taken back (withdrawnAtOf): what it
+  /** When an answer to one of `asks` given there for the user was taken back (withdrawnAtOf): what it
    *  answered before then is no evidence any more. */
-  withdrawnAt?: (taskId: string, ask: string) => string | null | undefined;
+  withdrawnAt?: (taskId: string, asks: readonly string[], decision?: string) => string | null | undefined;
+  /** Those words are what that task left for him at its close (UserStatus.heldAsk), so no question another one can share. */
+  isHold?: (taskId: string, ask: string) => boolean;
 }
 
 /** A teammate's open ask, as a fold reads it. */
@@ -433,9 +435,11 @@ export function foldWords(f: Pick<SameAskFold, 'title' | 'ask' | 'answered' | 't
  * the deeper task asks such a question, the pointed one is answered only by a record of an answer to it:
  * his words in that chat may as well have asked back (2026-12-24, a review: he asked "which office?", the
  * task asked again in other words, and the one waiting on it was told "answered, do not ask again").
+ *
+ * What a task left for him at its close (heldAsk) neither folds nor is folded under: user-status-sync.ts shownStatusOf.
  */
 export function foldSameAsk(selfId: string, derived: UserStatus, asks: readonly RolledAsk[], ctx: FoldContext = {}): UserStatus {
-  if (derived.state !== 'needs' || !derived.ask || !derived.source || !FOLDABLE_SOURCES.has(derived.source)) return derived;
+  if (derived.state !== 'needs' || !derived.ask || derived.heldAsk || !derived.source || !FOLDABLE_SOURCES.has(derived.source)) return derived;
   const own = ctx.report ?? null;
   const key = askKey(derived.ask);
   const stamp = stampOf(derived, own);
@@ -446,7 +450,7 @@ export function foldSameAsk(selfId: string, derived: UserStatus, asks: readonly 
   const draftContext = { more: derived.askForm?.more, kind: derived.askForm?.kind, options: derived.askForm?.options };
   const draftStillLocal = (ask: string): boolean => !isLocalDraftAsk(ask) || localDraftContext(derived.ask!, draftContext);
   const same = (a: RolledAsk): boolean => {
-    if (!draftStillLocal(a.ask)) return false;
+    if (!draftStillLocal(a.ask) || ctx.isHold?.(a.id, a.ask)) return false;
     const theirs = ctx.declared?.(a.id);
     if (theirs?.decision_owner?.taskId === selfId) return false;
     // Hard identity cannot be waived by a model's generic "different" label.
@@ -499,7 +503,9 @@ export function foldSameAsk(selfId: string, derived: UserStatus, asks: readonly 
     // An answer given there for the user that was taken back since the fold (sessions/ask-withdraw.ts):
     // only what reached that task after it counts (2026-11-09 review: a teammate read the withdrawn
     // answer as answered for good).
-    const takenAt = prev?.at ? Date.parse(ctx.withdrawnAt?.(prev.id, prev.ask) ?? '') : NaN;
+    // The words that task asks it in may be known by its pointer alone (decision-owner.ts toldAnswered).
+    const left = pointer?.taskId === prev?.id ? pointer : undefined;
+    const takenAt = prev?.at ? Date.parse(ctx.withdrawnAt?.(prev.id, [prev.ask, ...(left ? [left.askKey] : [])], left?.decisionId ?? prev.decision) ?? '') : NaN;
     const takenBack = Number.isFinite(takenAt) && takenAt >= Date.parse(prev!.at);
     const kept = !!prev?.at && prev.key === key && madeFor(ctx.prev, derived, own);
     if (prev && kept && (!prev.answered || takenBack) && ctx.stillAsks?.(prev.id, prev.ask, prev.decision)) {
@@ -598,13 +604,18 @@ export interface AskAnswerWithdrawal {
 /** The withdrawals a task keeps (Task.asks_withdrawn), oldest first. */
 export const ASKS_WITHDRAWN_MAX = 8;
 
-/** When an answer to `ask` was last taken back on that task (Task.asks_withdrawn), or null. Pure. */
-export function withdrawnAtOf(list: readonly AskAnswerWithdrawal[] | null | undefined, ask: string | null | undefined): string | null {
-  if (!ask) return null;
+/**
+ * When an answer to `ask` was last taken back on that task (Task.asks_withdrawn), or null: by the decision id when the
+ * record and the asker (`decision`) both have one, else by the words of the ask (or its askKey, all a pointer keeps):
+ * the same, reworded, or a part of them. Several: any of the words the one decision is known by. Pure.
+ */
+export function withdrawnAtOf(list: readonly AskAnswerWithdrawal[] | null | undefined, ask: string | readonly string[] | null | undefined, decision?: string): string | null {
+  const asks = (typeof ask === 'string' ? [ask] : ask ?? []).filter(Boolean);
   let best: string | null = null;
   for (const w of list ?? []) {
     if (w.via) continue;
-    const same = w.key === askKey(ask) || sameAskReworded(w.ask, ask) || askIsPartOf(ask, w.ask);
+    const same = decision && w.askId ? w.askId.toLowerCase() === decision.toLowerCase()
+      : asks.some((a) => w.key === askKey(a) || sameAskReworded(w.ask, a) || askIsPartOf(a, w.ask));
     if (same && (!best || w.at > best)) best = w.at;
   }
   return best;
@@ -736,7 +747,8 @@ export function answeredWords(a: Pick<AskAnswer, 'byTitle' | 'text'>): string {
 /**
  * The status shown for a task whose own question a lead, VP or Main already answered for the user
  * (`answer`, Task.ask_answered): Waiting on itself to act on the answer, never Needs you, while it
- * asks the same in the same words. Any other status as derived. Only the session's own question
+ * asks the same in the same words. Any other status as derived; one that shows what it left for him at its close
+ * (heldAsk) only by an answer to those very words, never by one to a question it shares words with. Only the session's own question
  * (in its report, or an org node's in its chat): a Board choice, a letter and a prompt are settled
  * where they live (ask-answer.ts settles them there), so they leave by themselves. Pure.
  */
@@ -747,7 +759,8 @@ export function answeredAbove(
   const chat = derived.state === 'waiting' && derived.kind === 'you' && !!derived.chatAsk && !derived.chatAskFrom;
   if (!answers || !(chat || (derived.state === 'needs' && derived.source === 'session' && derived.ask))) return derived;
   const asked = chat ? derived.chatAsk! : derived.ask!;
-  const answer = answerFor(Array.isArray(answers) ? answers : [answers as AskAnswer], asked, nowMs, { ...derived.decision,
+  const given = Array.isArray(answers) ? answers as readonly AskAnswer[] : [answers as AskAnswer];
+  const answer = answerFor(derived.heldAsk ? given.filter((a) => a.key === askKey(asked)) : given, asked, nowMs, { ...derived.decision,
     more: derived.askForm?.more, kind: derived.askForm?.kind, options: derived.askForm?.options,
     ...(personAt ? { personAt } : {}),
   });

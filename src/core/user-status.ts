@@ -435,6 +435,9 @@ export interface UserStatusInput {
   /** A session's close left these for the user (result_report.owed, sessions/owed-to-user.ts):
    *  Needs you until they are settled, whatever its later turns report. */
   owedHold?: { ask: string; at: string } | null;
+  /** The question of its current report waits at another place, or was answered there or above: it does
+   *  not speak before the hold (user-status-sync.ts shownStatusOf). */
+  reportAskElsewhere?: boolean;
   /** A person's start its isolated workspace holds for them (workspaces/decisions.ts workspaceHoldAsk): what to do. */
   workspaceHold?: string | null;
   /** When the phase last moved (a turn's end, a park). A report older than this was written
@@ -520,7 +523,7 @@ export interface UserStatus {
    *  items the user still has of a task its session tried to close. A later close never counts it
    *  as a new item of his, however stale this status is against the hold (2026-11-20: the status
    *  still read the first hold's words when a second hold had added an item, and the close nested
-   *  them: "Left for you: 1) ... 2) Left for you: 1) ..."). */
+   *  them: "Left for you: 1) ... 2) Left for you: 1) ..."). Also on a wait whose `snoozed.ask` is one. */
   heldAsk?: true;
   /** Main or a lead: what its Threads hold for the user (shown, waiting on him, the newest's title).
    *  The Org page shows them as threads; the node itself is never Needs you (orgNodeNeverNeeds). */
@@ -1323,7 +1326,8 @@ function lineOf(input: UserStatusInput, s: UserStatus): StatusLine | undefined {
   const work = input.workWords;
   if (s.state === 'working' && work && s.at === work.at) return { text: clean(work.next ?? work.now).slice(0, 300), by: 'self', at: work.at, sessionId: work.session_id };
   const r = reportIsCurrent(input) ? input.report : null;
-  if (!r || s.state === 'done') return undefined;
+  // Under a close's hold the report's own question waits somewhere else: no word of it here.
+  if (!r || s.state === 'done' || s.heldAsk) return undefined;
   const text = s.state === 'needs'
     ? (r.state === 'needs' ? r.ask : waitIsUsers(r) ? r.waiting_on : undefined)
     : s.state === 'waiting' ? (r.state === 'waiting' && !waitIsUsers(r) ? r.waiting_on : undefined)
@@ -1368,6 +1372,7 @@ function snoozeOf(input: UserStatusInput, s: UserStatus, nowMs: number): UserSta
     now: s.now, next: s.next, at: s.at, stale: s.stale, ...(s.now || s.next ? reportSourceOf(s) : {}),
     ...(s.state === 'needs' && ask && s.askBy ? { askBy: s.askBy, ...(s.askSessionId ? { askSessionId: s.askSessionId } : {}) } : {}),
     snoozed: { until, ...(ask && ask !== HANDED_BACK_ASK ? { ask } : {}) },
+    heldAsk: s.heldAsk,
     // Its Threads still count on the Org page while it sleeps.
     ...(s.threads ? { threads: s.threads } : {}),
   });
@@ -1633,9 +1638,10 @@ function derive(input: UserStatusInput, nowMs: number): UserStatus {
   // Its session waits for the person's choice about its workspace (a failed setup, a file to allow).
   if (!none(input.workspaceHold)) return strip({ state: 'needs', source: 'error', ask: clean(input.workspaceHold!), ...w });
   // A close its session tried left something for the user (2026-11-02: a task closed with the user's
-  // own resubmit step still in its Progress read Done). Its own later ask, when it has one, speaks.
+  // own resubmit step still in its Progress read Done). Its own later ask, when it has one, speaks,
+  // but only while it is before him on this very task (reportAskElsewhere).
   if (input.owedHold && !input.isMain && !input.isLead && !none(input.owedHold.ask)) {
-    const fromReport = report?.state === 'needs' && !none(report.ask);
+    const fromReport = report?.state === 'needs' && !none(report.ask) && !input.reportAskElsewhere;
     const heldAsk = fromReport ? clean(report!.ask) : clean(input.owedHold.ask);
     // A held ask from an earlier close has no recorded writer: unknown, never the current report's.
     // The hold's own words are marked as such (heldAsk): a later close reads them as the hold, never

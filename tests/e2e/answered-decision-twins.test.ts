@@ -993,20 +993,24 @@ describe('a report that says it asks what a card of the task above asks', () => 
     await quiet()
   })
   // The question it left to the card above is one thing, what it leaves for him as it tries to close another: the pointer is the first one's alone.
-  it.each([['after', true], ['before', false]])('what it leaves for him when it tries to close reads Needs you, %s he answers the card above', async (when, answeredFirst) => {
-    const D: Decision = { ask: `Which rake clears the lawn, ${when} the close?`, picks: ['The wide rake', 'The leaf rake'] }
+  it.each([
+    ['after', 'a turn with no report'], ['before', 'a turn with no report'], ['before', 'the turn that left the question'],
+  ])('what it leaves for him when it tries to close reads Needs you, %s he answers the card above, closed in %s', async (when, closedIn) => {
+    const answeredFirst = when === 'after'
+    const D: Decision = { ask: `Which rake clears the lawn, ${when} the close in ${closedIn}?`, picks: ['The wide rake', 'The leaf rake'] }
     const shed = await node('Shed'), rake = await node('Rake', shed.id)
     const above = await asking(shed, 'The rakes', D)
     went(await reportAsks(rake, D))
     await behind(rake, shed, above)
-    await setAWhileAgo(rake)
+    const older = closedIn === 'a turn with no report'
+    if (older) await setAWhileAgo(rake)
     const answers = async (): Promise<void> => {
       await says(shed, above, D.picks[0]!)
       // Under what it left for him its status says nothing of that card: the timed pass tells it.
       await vi.waitFor(async () => { await runCardAnswers(); expect(await notesOn(rake, above)).toHaveLength(1) }, SOON)
     }
     if (answeredFirst) await answers()
-    await turnWithNoReport(rake)
+    if (older) await turnWithNoReport(rake)
     await updateTaskRaw(rake.id, { note: '## Progress\n- [DONE] Raked\n- [WAIT] You: order the twine by Friday\n' } as never, { source: 'test' })
     const closed = await call('POST', `/api/v1/tasks/${rake.id}/complete`, {}, rake.sid)
     expect(closed.status, closed.text).toBe(409)
@@ -1017,6 +1021,8 @@ describe('a report that says it asks what a card of the task above asks', () => 
       expect(s).toMatchObject({ state: 'needs', heldAsk: true })
       expect(s?.ask).toContain('order the twine by Friday')
       expect(s?.sameAsk).toBeUndefined()
+      expect(JSON.stringify(s), 'no word of the question that waits above').not.toContain(D.ask)
+      expect((await cardsOf(rake)).filter((t) => !t.closed && asksHim(t) && t.ask === D.ask), 'nor a card of it here').toEqual([])
     }
     await leftForHim()
     if (!answeredFirst) await answers()
@@ -1090,6 +1096,35 @@ describe('a report that says it asks what a card of the task above asks', () => 
     // Asked there again, it waits on that task as before.
     went(await reportAsks(tray, D, { same_ask_reason: 'The tray he chose has cracked, so he is asked once more.' }))
     await vi.waitFor(async () => { const s = await statusOf(sill); expect(s?.sameAsk?.id).toBe(tray.id); expect(s?.sameAsk?.answered).toBeUndefined() }, SOON)
+  })
+  // What that task leaves for him at its own close is not the question left to it.
+  it.each([['no card of its own', false], ['a card that asks it', true]])('the task it left its question to leaves him something at its close, with %s: what he says of that answers nothing here', async (how, threadsOn) => {
+    const D: Decision = { ask: `Which hose waters the beds, with ${how}?`, picks: ['The long hose', 'The soaker hose'] }
+    const shed = await node('Shed'), tray = await node('Tray', shed.id), sill = await node('Sill', shed.id)
+    await updateTaskRaw(tray.id, { threads_on: threadsOn } as never, { source: 'test' })
+    went(await reportAsks(tray, D))
+    await vi.waitFor(async () => expect(await statusOf(tray)).toMatchObject({ state: 'needs', ask: D.ask }), SOON)
+    if (threadsOn) await reportCard(tray, D)
+    went(await reportAsks(sill, D, { same_as: tray.id }))
+    await vi.waitFor(async () => expect((await statusOf(sill))?.sameAsk?.id).toBe(tray.id), SOON)
+    await setAWhileAgo(tray)
+    await turnWithNoReport(tray)
+    await updateTaskRaw(tray.id, { note: '## Progress\n- [WAIT] You: order the twine by Friday\n' } as never, { source: 'test' })
+    const closed = await call('POST', `/api/v1/tasks/${tray.id}/complete`, {}, tray.sid)
+    expect(closed.status, closed.text).toBe(409)
+    await vi.waitFor(async () => expect(await statusOf(tray)).toMatchObject({ state: 'needs', heldAsk: true }), SOON)
+    const asksHere = async (): Promise<void> => {
+      await syncUserStatuses(new Set([tray.id, sill.id]))
+      await runStandingAsks()
+      await passed()
+      expect(await statusOf(sill)).toMatchObject({ state: 'needs', ask: D.ask })
+      expect((await getTask(sill.id)).status_report?.decision_owner?.told_at).toBeUndefined()
+    }
+    await asksHere()
+    await send(tray, 'The twine is ordered.')
+    await asksHere()
+    went(await call('PUT', `/api/v1/tasks/${tray.id}/report`, WORKS, tray.sid))
+    await asksHere()
   })
   // One rule for a card he sees and one he does not: his words there were told to the task, which reads them itself.
   it.each(['the wide fork please', 'Neither, buy a new one', 'Wait, let me look at both first'])('he types "%s" on the card above, then that card goes out of his sight: the task was told his words once and Walnut asks nothing in its place', async (words) => {

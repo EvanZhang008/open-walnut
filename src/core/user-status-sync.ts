@@ -39,6 +39,7 @@ import { groupByParent, relativeAsksOver, tasksByIdOf, tasksByParentOf, treeArou
 import { boardFactsOf, boardIdsOf, childrenInPass, layeredTasksById, seenInPass, waitsBehind, type ChildrenOf, type PassOverlay } from './board-status-facts.js';
 import { sameTaskArea } from './router/same-area.js';
 import { askMatter, matterNamedIn, sharedMatter, type MatterIndex } from './ask-matter.js';
+import { owedToHim } from './peers/structured-reply.js';
 import { ownerChain, pointedLettersOf, resolveDecisionOwner, toldAnswered } from './decision-owner.js';
 import { readPointedLetters, type LettersOf } from './sessions/letter-pointer.js';
 import { readToldPlaces } from './sessions/standing-pointer.js';
@@ -962,13 +963,6 @@ const UNDELIVERED_SLACK_MS = 60_000;
 const openLeader = (t: Task): boolean => t.phase !== 'COMPLETE' && t.status !== 'done';
 
 /** The input deriveUserStatus takes for one task, from the facts. Exported for tests. */
-/** What a session's close left for the user, still open (sessions/owed-to-user.ts). */
-function openOwedHold(task: Task): { ask: string; at: string } | null {
-  const o = task.result_report?.owed;
-  // A hold a lead's close made is that lead's to settle, never the user's Needs you.
-  return o?.items?.length && !o.settled && !o.toCloser ? { ask: o.ask, at: o.at } : null;
-}
-
 /** What the task's workspace asks the person about its waiting start, unless a session of it started since. */
 function heldStart(task: Task, sessionStarts: ReadonlyArray<string | undefined>): string | null {
   const ask = workspaceHoldAsk(task.workspace)
@@ -1048,7 +1042,8 @@ export function statusInputOf(task: Task, facts: StatusFacts, nowMs = Date.now()
     workersAtWork: facts.workersAtWork?.get(task.id) ?? [],
     isMain: task.org_role === 'main',
     phaseChangedAt: task.phase_changed_at ?? null,
-    owedHold: openOwedHold(task),
+    // What a session's close left for the user, still open (sessions/owed-to-user.ts).
+    owedHold: owedToHim(task.result_report) ?? null,
     workspaceHold: heldStart(task, own.map(([, s]) => s.startedAt)),
     report: task.status_report ?? null,
     workWords: task.work_words ?? null,
@@ -1326,11 +1321,36 @@ function withWorkers(task: Task, own: UserStatus, input: UserStatusInput, facts:
 const followsWorkers = (task: Task, facts: StatusFacts, children: readonly Task[]): boolean => !!facts.followWorkers && !task.org_role && children.length > 0;
 const sameAreaChildren = (task: Task, childrenOf: ChildrenOf) => (childrenOf.get(task.id) ?? []).filter((child) => child.router_area_id === task.router_area_id);
 
-/** The status its report as stored gives (statusOf). */
+/**
+ * The status its report as stored gives (statusOf).
+ *
+ * The one rule of what a task left for him when its close was refused (the hold, UserStatus.heldAsk): it is his to see as
+ * long as it is open. No pointer, fold or answer given elsewhere of any report's question hides it, on this task or on one
+ * that points at it, and it is never the decision another task pointed at: what he says of it answers it alone. So once the
+ * report's own question is taken off this task the hold speaks (here), it neither folds nor is folded under (same-ask.ts
+ * foldSameAsk), only an answer to itself answers it (answeredAbove), and no pointer finds its decision in it
+ * (decision-owner.ts holds, ownerAsksNow).
+ */
 function shownStatusOf(
   task: Task, facts: StatusFacts, childrenOf: ChildrenOf, nowMs: number,
 ): { input: UserStatusInput; status: UserStatus; own?: UserStatus } {
   const input = statusInputOf(task, facts, nowMs);
+  const out = shownOf(input, task, facts, childrenOf, nowMs);
+  const { sameAsk, answeredFor } = out.own ?? out.status;
+  return input.owedHold && !task.org_role && (sameAsk || answeredFor) ? shownOf({ ...input, reportAskElsewhere: true }, task, facts, childrenOf, nowMs) : out;
+}
+
+/** The fold the task's status holds, but one the Walnut before 2026-12-28 made under what the other task left for him at its close. */
+function foldedBefore(task: Task, facts: StatusFacts): UserStatus | null {
+  // A pointer found apart (sessions/owner-reask.ts): the fold it made is no evidence of anything.
+  if (!task.user_status || task.status_report?.decision_owner?.apart) return null;
+  const fold = task.user_status.sameAsk, owed = fold && facts.tasksById?.get(fold.id)?.result_report?.owed;
+  return owed && askKey(fold.ask) === askKey(owed.ask) ? null : task.user_status;
+}
+
+function shownOf(
+  input: UserStatusInput, task: Task, facts: StatusFacts, childrenOf: ChildrenOf, nowMs: number,
+): { input: UserStatusInput; status: UserStatus; own?: UserStatus } {
   const derived = deriveUserStatus(input, nowMs);
   const children = sameAreaChildren(task, childrenOf);
   const asks = task.org_role ? [] : rollUpAsks(children, task.id);
@@ -1342,16 +1362,13 @@ function shownStatusOf(
   const nodeAsks = task.org_role && facts.tasksById
     ? treeAround(task.id, boardOf(facts)).map(({ task: t }) => facts.tasksById!.get(t.id) ?? t).flatMap((t) => t.user_status?.state === 'needs' && t.user_status.ask && (t.user_status.source === 'session' || t.user_status.source === 'choice')
       ? [{ id: t.id, title: t.title, ask: t.user_status.ask, ...(t.user_status.decision ? { decision: t.user_status.decision } : {}) }] : []) : asks;
-  const asking = askingReportOf(input);
-  // What it left for him at its close (heldAsk) is no report's question: the place a report left its own to says nothing of it.
-  const report = derived.heldAsk ? null : asking;
+  const report = askingReportOf(input);
   const card = report?.decision_owner?.thread ? report.decision_owner : undefined;
   const owned = explicitDecisionOwner(task, report, facts, true);
   const foldedChat = foldSameAsk(task.id, forFold, nodeAsks, {
     cardPointer: !!card && !!facts.holderThreads?.has(card.taskId),
-    report: report ?? (asking && { at: asking.at }),
-    // A pointer found apart (sessions/owner-reask.ts): the fold it made is no evidence of anything.
-    prev: task.status_report?.decision_owner?.apart ? null : task.user_status ?? null,
+    report,
+    prev: foldedBefore(task, facts),
     decisionOwner: explicitDecisionOwner(task, report, facts),
     ownerNow: owned,
     toldAnswered: toldAnswered(report, facts.tasksById),
@@ -1365,7 +1382,8 @@ function shownStatusOf(
     selfCreatedAt: task.created_at,
     answeredAt: (id, ask) => answeredAtOf(facts.tasksById?.get(id), ask, nowMs),
     answeredThere: (id) => answeredThereOf(facts.tasksById?.get(id), true),
-    withdrawnAt: (id, ask) => withdrawnAtOf(facts.tasksById?.get(id)?.asks_withdrawn, ask),
+    withdrawnAt: (id, asks, decision) => withdrawnAtOf(facts.tasksById?.get(id)?.asks_withdrawn, asks, decision),
+    isHold: (id, ask) => { const s = facts.tasksById?.get(id)?.user_status; return !!s?.heldAsk && s.ask === ask; },
   });
   const folded = task.org_role && foldedChat.sameAsk
     ? (() => { const { chatAsk: _ask, chatAskFrom: _from, ...rest } = derived; return { ...rest, sameAsk: foldedChat.sameAsk, kind: 'task' as const, waitingOn: foldedChat.waitingOn }; })()

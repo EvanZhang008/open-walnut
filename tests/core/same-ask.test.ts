@@ -164,6 +164,9 @@ describe('the tree a write is checked against', () => {
     expect(sameAskMessage(hit!, 'letter')).toMatch(/^Not sent: a subtask of this one, "CHILD" \(child\), already asks the user this/)
     // The status question lists every open ask around it, ancestors' too.
     expect(treeAsksOf('child', tasks, [], false).map((a) => a.taskId)).toEqual(['grand', 'lead', 'top'])
+    // Not what one left for him at its own close: no other task's question is that.
+    const left = tasks.map((t) => (t.id === 'lead' ? { ...t, user_status: { ...t.user_status, heldAsk: true } } as Task : t))
+    expect(treeAsksOf('child', left, [], false).map((a) => a.taskId)).toEqual(['grand', 'top'])
   })
 
   it('takes a reason of ten characters or more, and none shorter', () => {

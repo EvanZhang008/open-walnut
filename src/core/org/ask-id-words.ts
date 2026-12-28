@@ -283,7 +283,7 @@ export const ASK_ID_READERS: Readonly<Record<string, { how: 'own' | 'carries' | 
   'src/core/org/thread-repick.ts#changedPicks': { how: 'other', why: 'his own messages on one question of the thread: which one took the place of which' },
   'src/core/org/thread-repick.ts#repickBy': { how: 'own', why: 'his changed pick keeps the id of the question it is on' },
   'src/core/sessions/ask-withdraw.ts#withdrawAskAnswer': { how: 'other', why: 'the id of the answer taken back, kept on the record of that' },
-  'src/core/decision-owner.ts#toldAnswered': { how: 'other', why: 'an answer taken back on a task against the decision a stored pointer names there, both ids Walnut minted' },
+  'src/core/same-ask.ts#withdrawnAtOf': { how: 'other', why: 'an answer taken back on a task against the decision a stored pointer or a fold names there, both ids Walnut minted' },
   'src/core/same-ask.ts#answerHolds': { how: 'other', why: 'an answer to a task\'s ask against the decision a fold kept (card-decision.ts threadDecisionsOf gives only certain ids)' },
   'src/core/approvals/led-mirrors.ts#readLedAskState': { how: 'other', why: 'an approval\'s journal row' },
 };

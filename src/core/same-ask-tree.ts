@@ -89,7 +89,8 @@ export function treeAsksOf(
   const out: TreeAsk[] = [];
   for (const { task, relation } of around) {
     const s = task.user_status;
-    if (!open(task) || !s || s.state !== 'needs' || !s.ask || !s.source || !FOLDABLE_SOURCES.has(s.source)) continue;
+    // What it left for him at its close is no question another task can name as its own (user-status-sync.ts shownStatusOf).
+    if (!open(task) || !s || s.state !== 'needs' || !s.ask || s.heldAsk || !s.source || !FOLDABLE_SOURCES.has(s.source)) continue;
     if (forWrite && relation === 'ancestor') continue;
     out.push({ taskId: task.id, title: task.title, ask: s.ask, where: 'status', relation, ...(s.at ? { at: s.at } : {}) });
   }

@@ -65,6 +65,18 @@ describe('explicit decision roots', () => {
   });
 });
 
+describe('a pointer to a task that shows what it left for him at its close', () => {
+  const ref = { taskId: 'b', decisionId: 'ask-bbbb', askKey: 'k' };
+  const b = task('b', { status_report: { ...report(''), same_as: undefined, ask_id: 'ask-bbbb' }, user_status: { state: 'needs', source: 'session', ask: 'Left for you when this task was closed: order the twine', heldAsk: true } });
+  const asking = (id: string) => () => ({ decisions: [{ thread: 'th-0a0b0c0d', ask: 'Which pot holds the basil?', id, open: true }], threads: [] });
+  it('finds its question on a card of that task, and nowhere when the card asks another one', () => {
+    const a = task('a');
+    const now = (id: string) => resolveDecisionOwner(a, 'b', [root, a, b], ref, asking(id), undefined, undefined, undefined, true);
+    expect(now('ask-bbbb')).toMatchObject({ id: 'b', card: 'th-0a0b0c0d' });
+    expect(now('ask-cccc')).toBeUndefined();
+  });
+});
+
 describe('the place of a pointer to a task that was told he answered there', () => {
   const TOLD = '2026-11-15T02:00:00.000Z';
   const pointed = (over: object = {}): StatusReport => ({ ...report('b'), decision_owner: { taskId: 'b', decisionId: 'ask-bbbb', askKey: 'k', at: report('b').at, told_at: TOLD, ...over } });

@@ -173,7 +173,7 @@ describe('an ask answered above it', () => {
     // A teammate that read it answered there is told too, and the fold reads the withdrawal (same-ask.ts).
     expect(w).toMatch(/fold\?\.id !== target\.id \|\| !fold\.answered[\s\S]*?via: \{ id: target\.id/)
     expect(code('src/core/same-ask.ts')).toMatch(/export function foldSameAsk[\s\S]*?ctx\.withdrawnAt\?\.\(/)
-    expect(code('src/core/user-status-sync.ts')).toMatch(/withdrawnAt: \(id, ask\) => withdrawnAtOf\(/)
+    expect(code('src/core/user-status-sync.ts')).toMatch(/withdrawnAt: \(id, asks, decision\) => withdrawnAtOf\(/)
     // Told now only into a live session, else with its next message, from the stored record (it survives a restart).
     expect(w).toMatch(/async function tellNow[\s\S]*?liveSendGuard\(/)
     expect(code('src/core/session-message-queue.ts')).toMatch(/pendingWithdrawnNote\(sessionId\)[\s\S]*?withdrawn\?\.text[\s\S]*?withdrawn\.markTold\(\)/)

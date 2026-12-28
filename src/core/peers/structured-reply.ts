@@ -153,6 +153,12 @@ export function openOwed(r: { owed?: TaskOwed } | null | undefined): TaskOwed | 
   return r?.owed?.items?.length && !r.owed.settled ? r.owed : undefined;
 }
 
+/** The open hold his Needs you shows: one a lead's close made is that lead's to settle, never his. */
+export function owedToHim(r: { owed?: TaskOwed } | null | undefined): TaskOwed | undefined {
+  const owed = openOwed(r);
+  return owed?.toCloser ? undefined : owed;
+}
+
 export const REPLY_RESULT_MAX = 600;
 export const REPLY_ITEM_MAX = 400;
 export const REPLY_ITEMS_MAX = 20;
