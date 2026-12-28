@@ -32,13 +32,13 @@ describe('claude-stream-event-map classification', () => {
     expect(classifyStreamEvent('message_start')).toBe('parse');
   });
 
-  it('stream_event message_stop / content_block_stop / content_block_start → drop', () => {
+  it('stream_event message_stop / content_block_stop → drop', () => {
     expect(classifyStreamEvent('message_stop')).toBe('drop');
     expect(classifyStreamEvent('content_block_stop')).toBe('drop');
-    // content_block_start is dropped: final `assistant` message carries the
-    // authoritative tool_use within tens of ms and early-emitting with empty
-    // input creates stale UI cards when the full input never replaces them.
-    expect(classifyStreamEvent('content_block_start')).toBe('drop');
+  });
+
+  it('content_block_start → parse: a tool call begins (session:tool-starting), its card waits for the whole call', () => {
+    expect(classifyStreamEvent('content_block_start')).toBe('parse');
   });
 
   it('stream_event truly-unknown → unknown', () => {

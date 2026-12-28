@@ -274,6 +274,12 @@ function releaseHeld(key: string, sessionId: string): void {
   if (words) emitSse(key, 'text-delta', { delta: words })
 }
 
+/** A tool starts: what is still held was a progress line, dropped when it reads in another language. */
+function releaseStep(key: string, sessionId: string): void {
+  const words = held.get(sessionId)?.hold.toolStarts(liveHoldScript()) ?? ''
+  if (words) emitSse(key, 'text-delta', { delta: words })
+}
+
 /** Map a raw daemon jsonl line to phone SSE events (main lane only). */
 export function forwardJsonlLine(sessionId: string, line: string): void {
   let parsed: Record<string, unknown>
@@ -284,12 +290,14 @@ export function forwardJsonlLine(sessionId: string, line: string): void {
   if (type === 'stream_event') {
     // Live deltas. Subagent deltas arrive via full assistant lines instead,
     // so no parent_tool_use_id filtering is needed on this branch.
-    const se = parsed as { event?: { type?: string; message?: { id?: unknown }; delta?: { type?: string; text?: string; thinking?: string } } }
+    const se = parsed as { event?: { type?: string; message?: { id?: unknown }; content_block?: { type?: string }; delta?: { type?: string; text?: string; thinking?: string } } }
     if (se.event?.type === 'message_start') {
       const id = se.event.message?.id
       heldOf(sessionId).msgId = typeof id === 'string' && id ? id : undefined
       return
     }
+    // A tool call begins: the words before it are a progress line, known 1 to 3 s before its whole line comes.
+    if (se.event?.type === 'content_block_start' && se.event.content_block?.type === 'tool_use') releaseStep(key, sessionId)
     const delta = se.event?.type === 'content_block_delta' ? se.event.delta : undefined
     if (delta?.type === 'text_delta' && delta.text) {
       const h = heldOf(sessionId)
@@ -318,10 +326,7 @@ export function forwardJsonlLine(sessionId: string, line: string): void {
     const content = (parsed.message as { content?: unknown[] } | undefined)?.content
     if (!Array.isArray(content)) return
     // A tool starts: the words held before it were a progress line, shown unless they read in another language.
-    if (content.some((block) => (block as { type?: string }).type === 'tool_use')) {
-      const words = held.get(sessionId)?.hold.toolStarts(liveHoldScript()) ?? ''
-      if (words) emitSse(key, 'text-delta', { delta: words })
-    }
+    if (content.some((block) => (block as { type?: string }).type === 'tool_use')) releaseStep(key, sessionId)
     for (const block of content) {
       const b = block as { type?: string; id?: string; name?: string; input?: Record<string, unknown> }
       if (b.type === 'tool_use') {

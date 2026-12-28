@@ -9,8 +9,9 @@
  * So these views hold the words of a reply until they surely read in his language (liveReplyVerdict:
  * a Chinese reply waits for its first sentence), and let them go:
  *   - as soon as the reply reads in his language;
- *   - when the reply turned out to be no final reply (a tool call follows it: the check judges
- *     only the words a turn ends on), or another message follows a reply that was not judged
+ *   - when the reply turned out to be no final reply (a tool call follows it, said as soon as the
+ *     model begins to write the call, `session:tool-starting`: the check judges only the words a
+ *     turn ends on), or another message follows a reply that was not judged
  *     missing;
  *   - when the turn ends without a send-back (a short reply, a held turn past its cap).
  * A reply the check sent back (`session:reply-sent-back`, or a missing reply another message

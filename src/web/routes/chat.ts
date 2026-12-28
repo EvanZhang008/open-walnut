@@ -831,6 +831,8 @@ export function registerChatRpc(): void {
               thinkingBuf += d.delta
               thinkingTimer ??= setTimeout(flushThinking, 1500)
             }
+          } else if (event.name === EventNames.SESSION_TOOL_STARTING) {
+            sayText(hold.toolStarts(liveHoldScript()))
           } else if (event.name === EventNames.SESSION_TOOL_USE) {
             // Words held before a tool: a progress line, dropped when it reads in another language.
             sayText(hold.toolStarts(liveHoldScript()))
@@ -848,7 +850,7 @@ export function registerChatRpc(): void {
           }
         }, { global: true, interest: [
           EventNames.SESSION_TEXT_DELTA, EventNames.SESSION_THINKING_DELTA,
-          EventNames.SESSION_TOOL_USE, EventNames.SESSION_TOOL_RESULT, EventNames.SESSION_REPLY_SENT_BACK,
+          EventNames.SESSION_TOOL_STARTING, EventNames.SESSION_TOOL_USE, EventNames.SESSION_TOOL_RESULT, EventNames.SESSION_REPLY_SENT_BACK,
         ] })
 
         try {

@@ -11593,6 +11593,18 @@ export class ClaudeCodeSession {
           break
         }
 
+        // ── content_block_start: a tool call begins ──
+        // Its card waits for the whole call; the words before it do not (session:tool-starting).
+        if (innerType === 'content_block_start') {
+          if (!historic && ownsContext && inner?.content_block?.type === 'tool_use' && this.claudeSessionId) {
+            bus.emit(EventNames.SESSION_TOOL_STARTING, {
+              sessionId: this.claudeSessionId, taskId: this.taskId,
+              ...(this._currentStreamMsgId ? { msgId: this._currentStreamMsgId } : {}),
+            }, ['main-ai'], { source: 'session-runner', urgency: 'urgent' })
+          }
+          break
+        }
+
         // ── message_delta: final usage and stop_reason ──
         // Capture stop_reason for the forensic per-turn wide event + the
         // truncated-success invariant (success + stopReason=null = truncation).

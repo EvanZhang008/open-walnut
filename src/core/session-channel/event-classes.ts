@@ -32,6 +32,8 @@ export const SESSION_EVENT_CLASS: Readonly<Record<string, ChannelClass>> = {
   'session:will-reap': 'fact',
   'session:text-delta': 'flow',
   'session:thinking-delta': 'flow',
+  // Lets held words go sooner; the tool-use fact that follows does it too.
+  'session:tool-starting': 'flow',
   'session:tool-use': 'fact',
   'session:tool-result': 'fact',
   'session:unknown-event': 'fact',

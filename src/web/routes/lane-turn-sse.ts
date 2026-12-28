@@ -132,6 +132,10 @@ export function subscribeLaneTurnFrames(subName: string, emit: LaneFrameEmitter)
         }
         return
       }
+      case EventNames.SESSION_TOOL_STARTING: {
+        releaseText(true)
+        return
+      }
       case EventNames.SESSION_TOOL_USE: {
         if (!d.toolName) return
         // A tool starting ENDS the reasoning burst it followed: flush first so the
@@ -178,7 +182,7 @@ export function subscribeLaneTurnFrames(subName: string, emit: LaneFrameEmitter)
     global: true,
     interest: [
       EventNames.SESSION_TEXT_DELTA, EventNames.SESSION_THINKING_DELTA,
-      EventNames.SESSION_TOOL_USE, EventNames.SESSION_TOOL_RESULT, EventNames.SESSION_REPLY_SENT_BACK,
+      EventNames.SESSION_TOOL_STARTING, EventNames.SESSION_TOOL_USE, EventNames.SESSION_TOOL_RESULT, EventNames.SESSION_REPLY_SENT_BACK,
     ],
   })
 

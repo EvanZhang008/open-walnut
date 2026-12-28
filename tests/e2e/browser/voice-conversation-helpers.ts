@@ -886,6 +886,26 @@ export function registerVoiceConversationScenarios(): void {
     expect(captured.speaks.slice(4)).toEqual(captured.speaks.slice(0, 4))
   })
 
+  // 2026-12-28, real use: a first sentence this short was held for its language until the whole tool call was written, 1.2 to 3.0 s.
+  test('a short first sentence is said when the session begins a tool call, not once the call is whole', async ({ page }) => {
+    await page.route('**/api/v1/me/reply-language', (route) => route.fulfill({ json: { rule: 'Talk to the user in Chinese.', script: 'han', holdLive: 'han', on: true, outward: null } }))
+    const captured = await setup(page, { serverVoice: true })
+    await openVoice(page)
+    await talkAndPause(page)
+    await expect(page.getByTestId('voice-bar')).toHaveAttribute('data-phase', 'waiting', { timeout: 20_000 })
+    // "Let me look at the log first."
+    const first = '\u6211\u5148\u53bb\u770b\u4e00\u773c\u65e5\u5fd7\u3002'
+    await injectEvent(page, 'session:text-delta', { sessionId: MOCK_SESSION_ID, delta: first, msgId: 'msg-voice-first', taskId: '' })
+    await injectEvent(page, 'session:tool-starting', { sessionId: MOCK_SESSION_ID, msgId: 'msg-voice-first', taskId: '' })
+    await expect.poll(() => captured.speaks, { timeout: 20_000 }).toEqual([first])
+    // The whole call says nothing again.
+    await injectEvent(page, 'session:tool-use', { sessionId: MOCK_SESSION_ID, toolName: 'Bash', toolUseId: 'tu-voice-first', input: { command: 'ls' }, msgId: 'msg-voice-first', taskId: '' })
+    const last = 'Done.'
+    await injectEvent(page, 'session:text-delta', { sessionId: MOCK_SESSION_ID, delta: last, msgId: 'msg-voice-last', taskId: '' })
+    await answer(page, last)
+    await expect.poll(() => captured.speaks, { timeout: 20_000 }).toEqual([first, last])
+  })
+
   // 2026-12-22, the user, by voice: it should answer as soon as it can, "OK, working on it", with the work already running behind it.
   test('a short acknowledgement is said once the session has the message, then it waits, and the answer follows it', async ({ page }, testInfo) => {
     const ACK = 'Let me look at your day.'

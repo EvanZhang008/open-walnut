@@ -12,13 +12,15 @@
  * reads these tables, nothing more.
  *
  * **Why some things are dropped, not parsed** (load-bearing rationale):
- *   - content_block_start: has tool id+name but input={}; the final `assistant`
- *     JSONL line lands tens of ms later with the COMPLETE input. Early-emitting
+ *   - content_block_start: read for one thing only, that a tool call begins
+ *     (`session:tool-starting`: held words go out), never drawn. It has tool
+ *     id+name but input={}; the final `assistant` JSONL line lands with the
+ *     COMPLETE input once that is written (1 to 3 s, 2026-12-28). A card emitted
  *     from here used to leave ghost empty "Write •" cards on screen because the
  *     GenericToolCall renderer reads the full `input` dict — and the later
  *     input_json_delta fragments never made it to a renderable shape. Real bug
  *     from session a9f24f9a. We wait for the final assistant line instead.
- *   - input_json_delta: paired with the dropped content_block_start; there is
+ *   - input_json_delta: the input of the call content_block_start began; there is
  *     no useful partial UI we can render without reassembling JSON ourselves.
  *   - signature_delta: Anthropic-internal crypto signature for message
  *     integrity; contains no user content.
@@ -45,11 +47,11 @@ export const TOP_LEVEL_HANDLING = {
 export const STREAM_EVENT_HANDLING = {
   parse: new Set([
     'message_start',       // capture msgId for dedup tracking
+    'content_block_start', // a tool_use only: the words before it are a progress line (session:tool-starting), never a card
     'content_block_delta', // real content
     'message_delta',       // stop_reason + usage (already handled upstream)
   ]),
   drop: {
-    'content_block_start': 'final `assistant` line carries the authoritative tool_use (id+name+input) within tens of ms; early-emitting with empty input creates stale UI cards when the full input never replaces them',
     'content_block_stop': 'terminator — we accumulate by content_block_delta',
     'message_stop': 'pure terminator, no payload',
   } as Record<string, string>,

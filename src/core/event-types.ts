@@ -451,6 +451,17 @@ export interface SessionTextDeltaEvent {
   replayed?: boolean;
 }
 
+/**
+ * The model began to write a tool call in main-lane message `msgId`. The whole call (`session:tool-use`)
+ * follows 1 to 3 s later, once its input is written: the words before it are known here to be a progress
+ * line, so a view that holds them (lib/reply-language-live.ts) lets them go now. Live only, never replayed.
+ */
+export interface SessionToolStartingEvent {
+  sessionId: string;
+  taskId?: string;
+  msgId?: string;
+}
+
 export interface SessionToolUseEvent {
   sessionId: string;
   taskId?: string;
@@ -1679,6 +1690,7 @@ export interface EventPayloadMap {
   'session:text-delta': SessionTextDeltaEvent;
   'session:thinking-delta': SessionThinkingDeltaEvent;
   'session:tool-use': SessionToolUseEvent;
+  'session:tool-starting': SessionToolStartingEvent;
   'session:tool-result': SessionToolResultEvent;
   'session:unknown-event': SessionUnknownEventPayload;
   'host:subscription-limits': HostSubscriptionLimitsEvent;

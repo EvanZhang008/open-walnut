@@ -73,6 +73,8 @@ export const EventNames = {
   SESSION_TEXT_DELTA: 'session:text-delta',
   SESSION_THINKING_DELTA: 'session:thinking-delta',
   SESSION_TOOL_USE: 'session:tool-use',
+  // The model began to write a tool call; `session:tool-use` comes once the call is whole.
+  SESSION_TOOL_STARTING: 'session:tool-starting',
   SESSION_TOOL_RESULT: 'session:tool-result',
   SESSION_UNKNOWN_EVENT: 'session:unknown-event',
   // A host's Claude subscription limit reading moved (one frame per host,

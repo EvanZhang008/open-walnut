@@ -131,6 +131,10 @@ export async function emitSessionEventSse(sid: string, name: string, d: Record<s
       emitSse(key, 'thinking', { delta: d.delta ?? '' })
       return
     }
+    case 'session:tool-starting': {
+      releaseStep(key, sid)
+      return
+    }
     case 'session:tool-use': {
       if (d.parentToolUseId) return
       releaseStep(key, sid)

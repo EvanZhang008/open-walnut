@@ -135,6 +135,10 @@ export function followMainReply(
         hold.sentBack(Array.isArray(d.msgIds) ? d.msgIds : [])
         return
       }
+      case EventNames.SESSION_TOOL_STARTING: {
+        if (delivered) say(hold.toolStarts(liveHoldScript()))
+        return
+      }
       case EventNames.SESSION_TOOL_USE: {
         if (!delivered || d.parentToolUseId) return
         // Words held before a tool were no final reply: a progress line, dropped when it reads in another language.
@@ -187,7 +191,7 @@ export function followMainReply(
   }, {
     global: true,
     interest: [
-      EventNames.SESSION_MESSAGES_DELIVERED, EventNames.SESSION_TEXT_DELTA, EventNames.SESSION_TOOL_USE,
+      EventNames.SESSION_MESSAGES_DELIVERED, EventNames.SESSION_TEXT_DELTA, EventNames.SESSION_TOOL_STARTING, EventNames.SESSION_TOOL_USE,
       EventNames.SESSION_RESULT, EventNames.SESSION_ERROR, EventNames.SESSION_STATUS_CHANGED,
       EventNames.SESSION_REPLY_SENT_BACK,
     ],

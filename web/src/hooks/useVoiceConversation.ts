@@ -1323,6 +1323,8 @@ export function useVoiceConversation(
   });
   useEvent('session:messages-delivered', (data) => ackRef.current?.onDelivered(data));
   useEvent('session:tool-use', (data) => answer().onToolUse(data));
+  // The call only begins: the sentence before it is said now, not once the whole call is written (1 to 3 s later).
+  useEvent('session:tool-starting', (data) => answer().onToolUse(data));
   useEvent('session:result', (data) => {
     if ((data as { sessionId?: string }).sessionId === sessionRef.current) ackRef.current?.textBegan();
     answer().onResult(data);

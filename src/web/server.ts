@@ -6655,6 +6655,9 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
         sendStreamEvent(sessionId, event.name, event.data)
         enforceStreamingPhase(sessionId, taskId, replayed)
       }
+    } else if (event.name === 'session:tool-starting') {
+      const { sessionId } = eventData<'session:tool-starting'>(event)
+      if (sessionId) sendStreamEvent(sessionId, event.name, event.data)
     } else if (event.name === 'session:tool-use') {
       const { sessionId, toolName, toolUseId, input, planContent, parentToolUseId, subagentType, taskDescription, msgId } = eventData<'session:tool-use'>(event)
       if (sessionId) {
