@@ -44,6 +44,10 @@ describe('the caret stays beside the same words', () => {
     ['its own item, the first of a list, went', 'text\n\n- gone words|\n- one\n- two', 'text\n\n- one\n- two', 'text\n\n- |one\n- two'],
     ['its own item went', '- one\n- gone words|\n- two', '- one\n- two', '- one|\n- two'],
     ['an item of a list in the list changed, and one above came in', '- a\n  - my| words\n  - b\n- c', '- new\n- a\n  - my words here\n  - b\n- c', '- new\n- a\n  - my| words here\n  - b\n- c'],
+    ['its line became a heading', 'one\n\nmy line|', 'one\n\n# my line', 'one\n\n# my line|'],
+    ['its line became an item', 'one\n\nmy line|', 'one\n\n- my line', 'one\n\n- my line|'],
+    ['its item became a box', 'one\n\n- my line|', 'one\n\n- [ ] my line', 'one\n\n- [ ] my line|'],
+    ['its line and the one above changed', 'alpha beta|\n\nmy line\n\nz', 'new words here\n\nalpha beta now\n\nz', 'new words here\n\nalpha beta| now\n\nz'],
     ['blocks changed above and below it', 'one\n\ntwo\n\nmine|\n\nthree\n\nfour', 'one changed\n\ntwo\n\nmine\n\nthree\n\nfour changed', 'one changed\n\ntwo\n\nmine|\n\nthree\n\nfour changed'],
   ] as const) {
     it(what, () => { expect(shown(before, after).trim()).toBe(want); });

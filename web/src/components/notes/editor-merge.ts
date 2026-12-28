@@ -5,14 +5,15 @@
  * takeIn made (hooks/useNoteContent.ts, useGlobalNotes.ts).
  */
 import type { Editor } from '@tiptap/core';
+import type { Node as Doc } from '@tiptap/pm/model';
+import { TextSelection, type EditorState, type Transaction } from '@tiptap/pm/state';
 import type { MergeResult } from '@open-walnut/three-way-merge';
 import { splitFrontmatter } from './frontmatter';
 import { placeIn } from './caret-place';
 import { fromOutside } from './extensions/outside-write';
-import { loadsAs } from './editor-keep-source';
+import { loadDocument, loadsAs } from './editor-keep-source';
+import { outsideSteps } from './outside-steps';
 import { mergeOver } from './unsaved-words';
-import { normalizeForEditor } from './notes-content-preprocess';
-import { entityRefsToMarkdownLinks } from '@/utils/markdown';
 
 /** Put `body` (Markdown, no frontmatter) in `editor` with the selection beside the same words; nothing when it already shows that document. */
 export function showInEditor(editor: Editor, body: string): void {
@@ -22,15 +23,23 @@ export function showInEditor(editor: Editor, body: string): void {
   replaceDocument(editor, body);
 }
 
-/** Put `body` in place of the document, with the selection beside the same words. It is no edit: nothing is saved for it. */
+/**
+ * Make the document say `body`, with the selection beside the same words. It is no edit: nothing is saved
+ * for it, and Ctrl+Z takes back what the person typed, never this. Only what differs is written
+ * (outside-steps.ts), so a space just typed stays; the whole document when no such changes were found.
+ */
 export function replaceDocument(editor: Editor, body: string): void {
   fromOutside(editor.view, () => {
-    const { selection: { from, to }, doc: before } = editor.state;
-    // Normalized on the way in (an orphan checkbox), or `- [ ]` alone would not parse as one.
-    editor.commands.setContent(normalizeForEditor(entityRefsToMarkdownLinks(body)), { emitUpdate: false });
-    const place = placeIn(before, editor.state.doc);
-    editor.commands.setTextSelection({ from: place(from), to: place(to) });
+    const now = loadDocument(editor, body);
+    editor.view.dispatch((outsideSteps(editor.state, now) ?? replacedWhole(editor.state, now))
+      .setMeta('addToHistory', false).setMeta('preventUpdate', true));
   });
+}
+
+function replacedWhole({ tr, doc, selection: { anchor, head } }: EditorState, now: Doc): Transaction {
+  tr.replaceWith(0, doc.content.size, now.content);
+  const place = placeIn(doc, tr.doc);
+  return tr.setSelection(TextSelection.between(tr.doc.resolve(place(anchor)), tr.doc.resolve(place(head))));
 }
 
 export type EditorMerge =

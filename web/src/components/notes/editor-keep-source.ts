@@ -11,16 +11,23 @@
  * for the guard that keeps every saving surface on this path.
  */
 import { createDocument, type Editor } from '@tiptap/core';
+import type { Node as Doc } from '@tiptap/pm/model';
 import { normalizeForEditor } from './notes-content-preprocess';
 import { entityRefsToMarkdownLinks } from '@/utils/markdown';
 import { keepUntouchedSource } from '@/utils/markdown-keep-source';
 import { settleRawText } from './unsaved-words';
 
+/** The document `body` loads as: the parse setContent runs. */
+export function loadDocument(ed: Editor, body: string): Doc {
+  // Normalized on the way in (an orphan checkbox), or `- [ ]` alone would not parse as one.
+  const html = ed.storage.markdown.parser.parse(normalizeForEditor(entityRefsToMarkdownLinks(body))) as string;
+  return createDocument(html, ed.schema, ed.options.parseOptions);
+}
+
 /** The Markdown the editor would make of `body` with nobody touching it: the same
  *  parse setContent runs, then the serializer. */
 export function serializeUntouched(ed: Editor, body: string): string {
-  const html = ed.storage.markdown.parser.parse(normalizeForEditor(entityRefsToMarkdownLinks(body))) as string;
-  return ed.storage.markdown.serializer.serialize(createDocument(html, ed.schema, ed.options.parseOptions)) as string;
+  return ed.storage.markdown.serializer.serialize(loadDocument(ed, body)) as string;
 }
 
 interface KeepCache {

@@ -16,6 +16,9 @@ import { openWalnutAliases } from './tests/setup/open-walnut-aliases';
 export default defineConfig({
   root: path.resolve(import.meta.dirname, 'web'),
   resolve: {
+    // One copy of the editor, as in the app: a test's own import would find the repo root's, and a step or a
+    // selection made with one copy is not one for the other.
+    dedupe: ['@tiptap/core', '@tiptap/pm', 'prosemirror-model', 'prosemirror-state', 'prosemirror-transform', 'prosemirror-view', 'prosemirror-history'],
     alias: {
       '@': path.resolve(import.meta.dirname, 'web/src'),
       ...openWalnutAliases(),

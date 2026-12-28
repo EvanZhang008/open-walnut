@@ -118,8 +118,10 @@ vi.mock('@/utils/markdown', () => ({ entityRefsToMarkdownLinks: (s: string) => s
 vi.mock('@/components/notes/notes-content-preprocess', () => ({ normalizeForEditor: (s: string) => s }));
 vi.mock('@/components/notes/editor-keep-source', async () => {
   const { settleRawText } = await import('../../web/src/components/notes/unsaved-words');
-  return { markdownKeepingSource: (ed: { md: string }) => { settleRawText(ed as never); return ed.md; }, loadsAs: () => false };
+  return { markdownKeepingSource: (ed: { md: string }) => { settleRawText(ed as never); return ed.md; }, loadsAs: () => false, loadDocument: (_ed: unknown, body: string) => body };
 });
+// A stand-in editor's document is its text.
+vi.mock('@/components/notes/outside-steps', () => ({ outsideSteps: (_s: unknown, body: string) => { const tr = { body, setMeta: () => tr }; return tr; } }));
 vi.mock('@/hooks/usePhoneLayout', () => ({ isPhoneLayout: () => false, usePhoneLayout: () => false }));
 vi.mock('@/stores/notes-corpus-store', () => ({ notesListCorpus: { recheck: () => {} }, renewListAfterScan: () => {}, useNotesListCorpus: () => [], useNoteTagsCorpus: () => [] }));
 vi.mock('../../web/src/components/notes/NotesFormatToolbar', () => ({ NotesFormatToolbar: () => null }));
@@ -133,10 +135,9 @@ vi.mock('../../web/src/components/notes/NotesEditor', async () => {
       md, own: false, isDestroyed: false, props: null as unknown as Props,
       on: (_e: string, fn: () => void) => { gone.push(fn); },
       storage: { markdown: { getMarkdown: () => { if (ed.isDestroyed) throw new Error('destroyed'); return ed.md; } } },
-      view: {}, state: { selection: { from: 0, to: 0 }, doc: { content: { size: 0 } } },
+      state: {}, view: { dispatch: (tr: { body: string }) => { ed.md = tr.body; } },
       commands: {
         setContent: (text: string, o: { emitUpdate: boolean }) => { ed.md = text; if (o.emitUpdate) { ed.own = true; ed.props.onDirty(ed); } },
-        setTextSelection: () => {},
       },
       type: (text: string) => ed.commands.setContent(text, { emitUpdate: true }),
       destroy: () => { gone.forEach((fn) => fn()); ed.isDestroyed = true; },
@@ -234,8 +235,8 @@ const liveEditor = (md: string) => {
   const ed = {
     md, isDestroyed: false, on: () => {},
     storage: { markdown: { getMarkdown: () => ed.md } },
-    view: {}, state: { selection: { from: 0, to: 0 }, doc: { content: { size: 0 } } },
-    commands: { setContent: (text: string) => { ed.md = text; }, setTextSelection: () => {} },
+    state: {},
+    view: { dispatch: (tr: { body: string }) => { ed.md = tr.body; } },
   };
   return ed;
 };
@@ -1791,9 +1792,9 @@ describe('text from elsewhere reaches the open field\'s editor', () => {
     const pad = mount(useGlobalNotes);
     await pad.show();
     const ed = {
-      md: 'old\n', isDestroyed: false, on: () => {}, view: {}, storage: { markdown: { getMarkdown: () => ed.md } },
-      state: { selection: { from: 0, to: 0 }, doc: { content: { size: 0 } } },
-      commands: { setContent: (text: string) => { ed.md = text; }, setTextSelection: () => {} },
+      md: 'old\n', isDestroyed: false, on: () => {}, storage: { markdown: { getMarkdown: () => ed.md } },
+      state: {},
+      view: { dispatch: (tr: { body: string }) => { ed.md = tr.body; } },
     };
     await act(async () => { pad.out.current.onEditorUpdate(ed as never); }); // a key typed and undone
     await wait(2_000);
@@ -1881,7 +1882,7 @@ describe('nothing from elsewhere is written under a word being composed by an in
     const field = mount((text: string) => useFieldContent('ime3', text, save, { contentHash: computeContentHashClient(text) }));
     await field.show(disk.text);
     const ed = liveEditor(disk.text);
-    const written = vi.spyOn(ed.commands, 'setContent');
+    const written = vi.spyOn(ed.view, 'dispatch');
     const type = async (text: string) => { ed.md = text; await act(async () => { field.out.current.onEditorUpdate(ed as never); }); };
     say('compositionstart');
     await type('one\n\nwo');

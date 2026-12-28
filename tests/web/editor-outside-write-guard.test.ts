@@ -109,4 +109,12 @@ describe('a write into the notes editor from outside reads the caret first', () 
     }
     expect(wrong, 'A write that no key or press made (another writer, an answer, a timer) goes through fromOutside() of components/notes/extensions/outside-write.ts, or the caret jumps back and the next word lands there. One the person\'s own input made is counted in OWN_INPUT, with why.').toEqual([])
   })
+
+  it('another version of the document goes in by replaceDocument alone, for setContent is one more thing Ctrl+Z takes back', () => {
+    // The raw view's own text, as the person goes back to the rendered one, is an edit of theirs.
+    const own = new Set(['components/notes/MarkdownEditorPanel.tsx'])
+    const found = Object.entries(readSources(WEB_SRC)).filter(([, text]) => /\.setContent\(/.test(text))
+      .map(([file]) => path.relative(WEB_SRC, file).split(path.sep).join('/')).filter((rel) => !own.has(rel))
+    expect(found, 'Use replaceDocument or showInEditor of components/notes/editor-merge.ts: it writes only what differs, keeps a space just typed, and stays out of the undo history.').toEqual([])
+  })
 })

@@ -249,7 +249,7 @@ async function linkNew(name: string, meanwhile?: () => Promise<void>): Promise<{
   const { SlashCommandPortal } = await import('../../web/src/components/notes/slash-commands/SlashCommandPortal')
   const written: string[] = []
   const chain: any = new Proxy({}, { get: (_, k) => (k === 'insertContent' ? (text: string) => { written.push(text); return chain } : () => chain) })
-  const EDITOR = { view: { coordsAtPos: () => ({ left: 0, top: 300, bottom: 310 }), dom: { addEventListener: () => {}, removeEventListener: () => {} } }, state: { doc: { content: { size: 100 } } }, chain: () => chain, commands: { focus: () => {} } }
+  const EDITOR = { view: { coordsAtPos: () => ({ left: 0, top: 300, bottom: 310 }), dom: { addEventListener: () => {}, removeEventListener: () => {} } }, state: { selection: { empty: true, $from: { pos: 6, parentOffset: 5, start: () => 1, parent: { textBetween: () => '/link' } } } }, chain: () => chain, commands: { focus: () => {} } }
   const STATE = { phase: 'commands', range: { from: 1, to: 2 }, query: 'note' }
   const page = await openPage(({ list, ask }) => createElement(SlashCommandPortal as never, { editor: EDITOR, state: STATE, wikiLinkNotes: list, onWikiLinkUnknown: ask, onClose: () => {} } as never))
   await meanwhile?.()
