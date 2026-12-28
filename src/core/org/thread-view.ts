@@ -901,10 +901,10 @@ export function newsSince(t: ViewThread, s: { at: string; by?: string }): boolea
   const his = !s.by || s.by === 'human';
   return t.messages.some((m) => m.at > s.at || (!!m.answer && !isInterim(m) && !m.answer.forAct && m.answer.at > s.at && !(his && noNewReply(m, s.at))));
 }
-/** The replies under his message `m` hold none filed since `at` that is more than told him: only told words, or a reply that grew in place. False with no replies kept there. */
+/** The replies under his message `m` hold none filed since `at` that is more than told him: only told words, words the agent says are done and nothing for him, or a reply that grew in place. False with no replies kept there. */
 function noNewReply(m: unknown, at: string): boolean {
-  const all = (m as { replies?: ReadonlyArray<{ filedAt: string; told?: boolean }> }).replies ?? [];
-  return all.length > 0 && !all.some((r) => r.filedAt > at && r.told !== true);
+  const all = (m as { replies?: ReadonlyArray<{ filedAt: string; told?: boolean; acted?: { how?: string } }> }).replies ?? [];
+  return all.length > 0 && !all.some((r) => r.filedAt > at && r.told !== true && r.acted?.how !== 'done');
 }
 
 let hisByActs: (t: ViewThread & { state: string }, now: number) => boolean | undefined = () => undefined;

@@ -12,7 +12,9 @@ import type { OrgThread } from './threads-model.js';
 export async function backToHim(node: string, t: OrgThread, since?: string): Promise<OrgThread> {
   if (stillHis(t)) return t;
   const heads = [t.opener, ...t.messages] as Array<{ replies?: unknown } | undefined>;
-  const newest = heads.flatMap((h) => validReplies(h?.replies)).filter((r) => r.id && (r.kind === 'answer' || r.kind === 'update')).sort((a, b) => a.at.localeCompare(b.at)).at(-1);
+  const said = heads.flatMap((h) => validReplies(h?.replies)).filter((r) => r.id && (r.kind === 'answer' || r.kind === 'update')).sort((a, b) => a.at.localeCompare(b.at));
+  // Words the agent wrote as none he need read, under his snooze or before it, are not what he put aside; alone on the card they are all there is.
+  const newest = said.filter((r) => r.acted?.how !== 'done').at(-1) ?? said.at(-1);
   if (!newest || (since && [newest.unread?.at, newest.acted?.at].some((at) => !!at && at >= since))) return t;
   const { patchThread, readThreads } = await import('./threads-store.js');
   try { await patchThread(node, t.id, { unack: { boxes: [newest.id!] } }, 'agent'); } catch (err) {

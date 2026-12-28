@@ -124,7 +124,7 @@ export const refusal = {
   /** A line's seen="yes" that marks nothing (thread-goes-on.ts): said once per thread, the rest of the line is written. */
   seen: (thread: string, why: GoesOnRefusal): LineRefusal => ({ kind: 'seen', thread, key: `seen:${thread}`, reason: `${thread}: seen="yes" marked nothing: ${GOES_ON_WHY[why]}.${why === 'decides' ? '' : ' That answer stays unread until he acts on it.'}`, standing: true, notice: true }),
   /** A snoozed line with a time on a thread he put aside himself (hisSnoozeNote): his time stands. */
-  hisSnooze: (c: CardTag, words: string): LineRefusal => ({ kind: 'until', thread: c.thread, key: `until:his:${c.thread}`, reason: `${c.thread}: ${words}`, standing: true }),
+  hisSnooze: (c: CardTag, words: string, until?: string): LineRefusal => ({ kind: 'until', thread: c.thread, key: `until:his:${c.thread}${until ? `:${until}` : ''}`, reason: `${c.thread}: ${words}`, standing: true }),
   /** A snoozed line with no time: said once per session (`standing`), its thread is only the first it happened on. */
   /** A snoozed line whose time is shorter than a session's snooze may be: the store made it longer (snoozeRaisedNote). */
   shortUntil: (c: CardTag, words: string): LineRefusal => ({ kind: 'until', thread: c.thread, key: 'until:short', reason: `${c.thread}: ${words}`, standing: true, notice: true }),

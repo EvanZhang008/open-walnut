@@ -3,11 +3,12 @@
  * writes, so the session is woken at that time (thread-snooze-wake.ts) and need not call a tool for it. One that
  * also has something for him to read (`aside`) stays in his sight until he read it (thread-view.ts snoozedNow). A
  * line with no time keeps the one that runs, else it gets a default (thread-wait-time.ts) and the session
- * is told so once. One he set himself and that runs stands, whatever the line says.
+ * is told so once. One he set himself and that runs stands, whatever the line says: a done closes no such card (status-thread-line.ts
+ * linePatch), and the session is told until when it is aside.
  */
 import type { CardTag } from '../../lib/card-tag.js';
 import { refusal, type LineRefusal } from './reply-card-told.js';
-import { parseSnoozeUntil, type ThreadsFile } from './threads-model.js';
+import { hisSnoozeRuns, parseSnoozeUntil, type ThreadsFile } from './threads-model.js';
 import { hisSnoozeNote, snoozeRaisedNote } from './thread-snooze-times.js';
 import { DEFAULT_WAIT_WORDS, waitRuns, withWaitTime } from './thread-wait-time.js';
 
@@ -29,6 +30,11 @@ export async function writeUntil(taskId: string, cards: readonly CardTag[], spok
   const by = `task:${taskId}` as const;
   const told: LineRefusal[] = [];
   for (const c of cards) {
+    if (c.state === 'done' && !c.words && spoke.has(c.thread)) {
+      const t = (await readThreads(taskId)).threads.find((x) => x.id === c.thread);
+      if (t && !t.closed && hisSnoozeRuns(t, now)) told.push(refusal.hisSnooze(c, `He put this card aside himself until ${t.snoozed!.until}, so your done did not close it: it comes back to him then. Nothing more to do.`, t.snoozed!.until));
+      continue;
+    }
     if (!(c.state === 'waiting' || c.aside) || !spoke.has(c.thread)) continue;
     const wrong = c.until ? untilError(c.until, from) : null;
     try {

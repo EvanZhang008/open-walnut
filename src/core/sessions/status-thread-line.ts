@@ -17,7 +17,7 @@
  * The outcomes are counted and logged whatever the switch says (`unwritten` on the log rows).
  * Pure but for the switch.
  */
-import { askQuestionStands, lastUserAt, type OrgThread, type ThreadPatch, type ThreadsFile } from '../org/threads-model.js';
+import { askQuestionStands, hisSnoozeRuns, lastUserAt, type OrgThread, type ThreadPatch, type ThreadsFile } from '../org/threads-model.js';
 import type { OwnThreadOpen, OwnThreadWrite, OwnWriteRefused } from '../org/threads-store.js';
 import { hasThreadNews, staysToRead } from '../org/thread-view.js';
 import { reactedOnItsCard, standsAfterAct } from '../org/thread-settle.js';
@@ -190,10 +190,12 @@ function linePatch(t: OrgThread, line: StatusThreadLine, settled = false): LineP
   // words on the closed card; any other line writes nothing (real news is the node's thread_update), but the words of
   // the chat reply itself, when the card does not say them yet: they are the node's own as that call's are (lineMay).
   const tells = line.state !== 'done' && !!line.part && newWords(t, reply);
-  if (ackHoldsResult(t) && !tells) return line.state === 'done' ? closes('acked', reply) : none('acked');
+  // One he put aside himself is closed by no done of a line: it comes back to him at his time, done as it is (2026-12-28; reply-card-until.ts tells the session).
+  const aside = line.state === 'done' && hisSnoozeRuns(t, new Date().toISOString());
+  if (ackHoldsResult(t) && !tells && !aside) return line.state === 'done' ? closes('acked', reply) : none('acked');
   if (line.state === 'done') {
     // A subject the task opened itself ends closed; his own request is answered, and he closes it.
-    if (nodeOpened(t)) return closes('dropped', reply);
+    if (nodeOpened(t) && !aside) return closes('dropped', reply);
     const own = line.part ? { patch: { reply } as Pick<ThreadPatch, 'reply' | 'words_over'> } : lineSummary(t, reply, settled);
     const card = 'same' in own ? cardSays(t)?.text : own.patch.reply;
     // It is the finished kind, nothing for him to review (org/thread-done-kind.ts),

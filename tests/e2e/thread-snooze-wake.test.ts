@@ -422,6 +422,20 @@ it('when his snooze ends the card is his to read again, once: its newest reply i
   expect(await wakesOf(bare.sid)).toHaveLength(1)
 })
 
+it('a done line with nothing for him closes no card he put aside: the agent is told until when, and the card is back at his time', async () => {
+  await experiments({ threads_requests: true, threads_card_boxes: true, threads_holding_ack: true, threads_conversation_status: true })
+  onTestFinished(() => experiments({ threads_card_boxes: false, threads_holding_ack: false, threads_conversation_status: false }))
+  const { task, sid, id, thread } = await newTask(61)
+  await turnEnds(task, sid, `The first coat is on, in the green you chose.\n\n<walnut-card thread="${id}" state="done" latest="The first coat is on"/>`)
+  await patchThread(task, id, { known: 'all' }, 'human')
+  await patchThread(task, id, { snooze: '3d' }, 'human')
+  const until = Date.parse((await thread()).snoozed!.until)
+  await turnEnds(task, sid, `<walnut-card thread="${id}" state="done" needs="nothing" latest="The brush is clean"/>`)
+  expect([!!(await thread()).closed, snoozedNow(await thread())]).toEqual([false, true])
+  await vi.waitFor(async () => expect(await runThreadRecheck(until)).toContain(task), { timeout: 5_000, interval: 100 })
+  expect(shownToHim(await thread(), undefined, until + 60_000)).toBe(true)
+})
+
 it('his Undo of his Snooze puts back what stood before it, a reply he had read stays read; an Unsnooze brings it back unread', async () => {
   await experiments({ threads_requests: true, threads_card_boxes: true, threads_holding_ack: true, threads_conversation_status: true })
   onTestFinished(() => experiments({ threads_card_boxes: false, threads_holding_ack: false, threads_conversation_status: false }))
