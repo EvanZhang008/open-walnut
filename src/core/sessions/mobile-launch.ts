@@ -80,7 +80,6 @@ export interface MobileLaunchInput {
   /** The first message was spoken (the phone's voice mode): the CLI also gets the
    *  voice-reply line after it (voice-reply.ts). */
   voice?: true;
-  /** Walnut says the first sentence itself (`POST /voice/ack`): the line tells the session not to. */
   /** A task-less launch into a project that syncs to an outside service: 'project' sends its new
    *  task there (once Walnut checked it is not private); absent or 'local' keeps it local, the
    *  web draft's Sync chip (private-tasks, 2026-11-01). */

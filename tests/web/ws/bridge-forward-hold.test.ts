@@ -36,7 +36,8 @@ describe('the companion bridge holds a host session\'s words for the phone', () 
     expect(frames.map((f) => f.event)).toEqual(['tool'])
     start(sid, 'm2'); say(sid, ZH); tool(sid)
     expect(frames.map((f) => f.event)).toEqual(['tool', 'text-delta', 'tool'])
-    expect(text()).toBe(ZH)
+    // Closed with a blank line: the phone's voice mode takes a last sentence for whole only then.
+    expect(text()).toBe(`${ZH}\n\n`)
   })
 
   it('a reply that stays goes out before the turn\'s end frame; with no script every word goes as it comes', () => {
@@ -47,7 +48,8 @@ describe('the companion bridge holds a host session\'s words for the phone', () 
     frames.length = 0
     script = null
     start(sid, 'm4'); say(sid, EN); tool(sid)
-    expect(frames.map((f) => f.event)).toEqual(['text-delta', 'tool'])
+    expect(frames.map((f) => f.event)).toEqual(['text-delta', 'text-delta', 'tool'])
+    expect(text()).toBe(`${EN}\n\n`)
   })
 
   it('a reply in another language the Stop check sent back (another message follows, no tool) never goes out', () => {

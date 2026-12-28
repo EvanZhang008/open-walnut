@@ -246,9 +246,9 @@ within its filter's reach of the real one. It plays nothing.
 ## One whole round, as a video
 
 `--walk` runs no scenarios. It walks one round, step by step (`walk.mjs`): the person says a sentence
-(transcribed, sent), a short acknowledgement is said, the answer is read, the person talks over it
-(it stops, by the talk-over rules or by the stop word in their sentence, and their words are sent), a
-second acknowledgement, a later answer, then a lone "Stop." (it stops, nothing is sent; needs
+(transcribed, sent), the session's first sentence is said, the answer is read, the person talks over it
+(it stops, by the talk-over rules or by the stop word in their sentence, and their words are sent), its
+first sentence again, a later answer, then a lone "Stop." (it stops, nothing is sent; needs
 `--stt`); last, the engine is slow over a sentence (the rig holds its answer seven seconds) and the
 person adds a few words meanwhile: the sentence is sent, and the words added wait in a line over the
 box, not sent ("Add to draft" puts them in the box). Each step, with its time and the page's own log lines, is in `<work>/out/<name>/walk.json`;
@@ -259,7 +259,7 @@ speech file, audio that fell behind the clock before the lone "Stop." or a clock
 whether every step did what it should, spoiled or not. With `--muted --bed` the person wears
 headphones in it.
 
-The two acknowledgements are spoken from files like the answer. A work folder made before they were
+The two first sentences are spoken from files like the answer. A work folder made before they were
 added has none: run `make-speech.sh --work <folder>` once more, or the walk ends with "no speech file".
 
 `--video <file.mp4>` records the page of a take, or of the walk: it is photographed eight times a
@@ -274,8 +274,7 @@ bash scripts/voice/real-page/run.sh --walnut http://localhost:<port> --stt <url>
 ```
 
 Stand-ins in the walk, as in every take: the session (its replies are put in by hand), the words a
-take is transcribed to (the true words of the file played), the answer's voice (files), and the
-acknowledgement's sentence (the server writes it with a model, which a test machine has not).
+take is transcribed to (the true words of the file played), and the answer's voice (files).
 
 ## Scenarios
 

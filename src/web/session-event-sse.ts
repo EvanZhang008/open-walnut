@@ -96,7 +96,7 @@ function takeBack(key: string, sid: string, ids: readonly unknown[]): void {
 /** A tool starts: the words held before it were a progress line, shown unless they read in another language (stepMissesScript). */
 function releaseStep(key: string, sid: string): void {
   const h = holds.get(sid)
-  const words = h?.toolStarts(liveHoldScript()) ?? ''
+  const words = h?.stepEnds(liveHoldScript()) ?? ''
   // A dropped line goes out translated when its translation is kept; else one is started, for the
   // reads of the transcript that follow (core/sessions/step-translate.ts).
   const gone = h?.takeDropped()

@@ -288,6 +288,19 @@ export class LiveReplyHold {
     return out
   }
 
+  /**
+   * `toolStarts` for a view that draws the turn as one run of text and reads it aloud (the phone): the words
+   * before the tool are closed with a blank line. A reader takes a last sentence for whole only once something
+   * follows it, so without this a first sentence stayed unsaid until the tool was over, a minute later at times.
+   */
+  stepEnds(script: Script | null | undefined): string {
+    const out = this.toolStarts(script)
+    const c = this.cur
+    if (!c || !c.text.trim() || c.text.endsWith('\n')) return out
+    c.text += '\n\n'
+    return `${out}\n\n`
+  }
+
   private droppedStep: string | undefined
 
   /** The progress line the last toolStarts dropped, once (a view may show it translated). */

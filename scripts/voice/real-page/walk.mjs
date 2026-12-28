@@ -1,14 +1,14 @@
 // One whole round of voice mode on the real page, step by step (harness.mjs --walk), for a person to
 // watch (with --video) and for a file that says what each step did (<out>/walk.json):
-//   the person says a sentence (transcribed, sent) -> a short acknowledgement is said -> the answer is
-//   read -> the person talks over it (it stops, their words are sent) -> a second acknowledgement ->
+//   the person says a sentence (transcribed, sent) -> the session's first sentence is said -> the answer is
+//   read -> the person talks over it (it stops, their words are sent) -> its first sentence again ->
 //   a later answer -> a lone "Stop." (it stops, nothing is sent; needs the stop word, --stt) -> the
 //   engine is slow over a sentence and the person adds a few words meanwhile: the sentence is sent,
 //   the words added wait in a line over the box, not sent, and its button puts them in the box.
 // Real: the page, its microphone, the browser's echo cancelling, the talk-over rules, the stop word.
 // Stand-ins, as in every take of the harness: the session (its replies are put in by hand), the words
 // a take is transcribed to (the true words of the file played), the answer's voice (files), and the
-// acknowledgement's sentence (ACKS: the server writes it with a model, which a test machine has not).
+// session's first sentences (FIRST_WORDS: put in by hand as every reply of it is).
 import { guardBroken, pageTools } from './page-tools.mjs'
 import { clockSpoiled } from './audio-clock.mjs'
 import fs from 'node:fs'
@@ -19,8 +19,8 @@ const OVER = { file: 'voice-near.wav', text: 'Wait, stop for a second. I have a 
 const STOP = { file: 'person-rms-stop.wav', text: 'Stop.', draft: 'Stop' }
 /** What the person adds while the engine is slow over a sentence (the file of OVER; heard aside, so by the pass that drafts). */
 const ADDED = OVER
-/** The acknowledgement of the first and of the second message; make-speech.sh makes their files (speech-texts.json). */
-export const ACKS = ['Okay, let me look at which file came first.', 'Let me look at that question.']
+/** The session's first sentence after the first and after the second message; make-speech.sh makes their files (speech-texts.json). */
+export const FIRST_WORDS = ['Okay, let me look at which file came first.', 'Let me look at that question.']
 /** How far into an answer the person talks over it, and says the lone "Stop.". */
 const OVER_AT_MS = 8000
 const STOP_AT_MS = 6000
@@ -44,8 +44,6 @@ export async function walk(h) {
   const page = run.page
   const p = pageTools(page)
   const clock = h.clock(page)
-  let round = 0
-  run.ack = () => ({ kind: 'work', say: { text: ACKS[round], language: 'en', truncated: false, chunks: [ACKS[round]] } })
   const film = await h.film(page)
   const t0 = Date.now()
   const steps = []
@@ -67,7 +65,7 @@ export async function walk(h) {
   const left = (l) => l.text.startsWith('[voice] speaking ->')
   /** When the room's file began to sound: only what the page does from then on is an answer to it. */
   const began = (v) => v.startEpoch ?? Number.MAX_SAFE_INTEGER
-  /** The session has the message that was just sent: what the acknowledgement waits for. */
+  /** The session has the message that was just sent: for the round's clock. */
   const delivered = async () => p.event('session:messages-delivered', { sessionId: h.session, messageIds: [(await p.ev('window.__voiceSendIds?.at(-1)')) ?? 'none'] })
   /** A reply of the session: in its history (the chat shows it), then as the event voice mode reads aloud. Null: its speech was never asked for. */
   const reply = async (asked, text) => {
@@ -78,10 +76,14 @@ export async function walk(h) {
     for (const end = Date.now() + 10_000; Date.now() < end && run.speaks.length <= from; await h.sleep(50));
     return run.speaks[from]?.t ?? null
   }
-  const acknowledged = async (name, text, since) => {
+  const firstWords = async (name, text, since) => {
     await delivered()
+    // Written before a tool call, as the voice hint asks: the call that begins lets a sentence this short go.
+    const ev = { sessionId: h.session, msgId: `walk-first-${since}`, taskId: '' }
+    await p.event('session:text-delta', { ...ev, delta: text })
+    await p.event('session:tool-starting', ev)
     const said = await spoke(text, 10_000)
-    if (!step(name, !!said, said ? { text, afterSentMs: said.t - since } : { why: (await logs()).filter((l) => l.t >= since && /acknowledgement/.test(l.text)).map((l) => `${l.text} ${JSON.stringify(l.data ?? {})}`).join(' | ') || 'not said within 10 s' })) return false
+    if (!step(name, !!said, said ? { text, afterSentMs: said.t - since } : { why: (await logs()).filter((l) => l.t >= since && /^\[voice\]/.test(l.text)).map((l) => `${l.text} ${JSON.stringify(l.data ?? {})}`).join(' | ') || 'not said within 10 s' })) return false
     // Fetched is not said: the voice bar has to show `speaking` for it, and then leave it.
     const speaking = await p.until(`(window.__phases ?? []).some((x) => x.phase === 'speaking' && x.t >= ${since - 500})`, 5000)
     return step(`${name}: said to its end`, speaking && (await p.leave('speaking', 15_000)), { speaking, then: await p.phase() })
@@ -152,8 +154,8 @@ export async function walk(h) {
     if (!step('the person says a sentence: it is transcribed and sent', sent1, { said: FIRST.text, sent: await p.sends(), afterVoiceEndMs: Date.now() - (v.startEpoch + v.ms) })) return
     const sentAt1 = Date.now()
 
-    // 2. A short acknowledgement first, then the answer.
-    await acknowledged('a short acknowledgement is said first', ACKS[0], sentAt1)
+    // 2. The session's first sentence, then the answer.
+    await firstWords('the session\'s first sentence is said', FIRST_WORDS[0], sentAt1)
     await h.sleep(1200)
     const answerAt = await reply(FIRST.text, h.answer)
     if (!step('the answer is read aloud', answerAt !== null, { phase: await p.phase() })) return
@@ -161,7 +163,6 @@ export async function walk(h) {
     // 3. The person talks over it: the answer stops, their words are sent.
     await h.sleep(Math.max(0, answerAt + OVER_AT_MS - Date.now()))
     run.say = OVER
-    round = 1
     v = h.voice('near', 'halt', OVER.file)
     await v.done
     spans.over = [answerAt, v.startEpoch]
@@ -173,7 +174,7 @@ export async function walk(h) {
     const sentAt2 = Date.now()
 
     // 4. A later answer, and a lone "Stop." over it: it stops, nothing is sent.
-    await acknowledged('the second message is acknowledged', ACKS[1], sentAt2)
+    await firstWords('its first sentence to the second message is said', FIRST_WORDS[1], sentAt2)
     await h.sleep(1200)
     const laterAt = await reply(OVER.text, `And one more thing. ${h.answer}`)
     if (!step('a later answer is read aloud', laterAt !== null, { phase: await p.phase() })) return

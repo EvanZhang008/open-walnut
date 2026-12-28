@@ -276,7 +276,7 @@ function releaseHeld(key: string, sessionId: string): void {
 
 /** A tool starts: what is still held was a progress line, dropped when it reads in another language. */
 function releaseStep(key: string, sessionId: string): void {
-  const words = held.get(sessionId)?.hold.toolStarts(liveHoldScript()) ?? ''
+  const words = held.get(sessionId)?.hold.stepEnds(liveHoldScript()) ?? ''
   if (words) emitSse(key, 'text-delta', { delta: words })
 }
 

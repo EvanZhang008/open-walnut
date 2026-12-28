@@ -85,7 +85,6 @@ const LET: Record<string, { sends: number; why: string; asks?: RegExp }> = {
   'src/core/stt/compare/model-call.ts': { sends: 2, why: 'Voice Accuracy: how the two above ask a model' },
   'src/core/stt/setup.ts': { sends: 2, why: 'downloads a model: sends nothing of the user' },
   'src/core/stt/setup-mlx.ts': { sends: 1, why: 'lists the files of a model to download: sends nothing of the user' },
-  'src/core/sessions/voice-ack.ts': { sends: 1, why: 'the short spoken acknowledgement: words of a message on its way to the user\'s own AI, asked of that same AI' },
 }
 
 describe('one list of what may leave', () => {

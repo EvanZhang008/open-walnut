@@ -204,8 +204,9 @@ describe('what a host\'s listener link tells', () => {
     l.frame({ ch: 'sf', op: 'flow', sid: 's1', name: 'session:result', data: { sessionId: 's1' } })
     await settle()
     // The first word of a turn opens it on the stream (one reset), then its frames.
-    expect(sse.map((e) => [e.key, e.event])).toEqual([['session:s1', 'turn-start'], ['session:s1', 'text-delta'], ['session:s1', 'tool'], ['session:s1', 'turn-end']])
-    expect(sse[1]!.data).toEqual({ delta: 'echo: hi' })
+    expect(sse.map((e) => [e.key, e.event])).toEqual([['session:s1', 'turn-start'], ['session:s1', 'text-delta'], ['session:s1', 'text-delta'], ['session:s1', 'tool'], ['session:s1', 'turn-end']])
+    // The words before a tool are closed with a blank line, for a phone that reads them aloud.
+    expect(sse.slice(1, 3).map((e) => e.data)).toEqual([{ delta: 'echo: hi' }, { delta: '\n\n' }])
   })
 
   it('joins the rows into the phone\'s list: a row the copy lacks is added', async () => {

@@ -86,7 +86,7 @@ describe('every reader of a live reply is placed for a sent-back reply (guard)',
     expect(files, 'a new sender of phone text-delta frames: hold them (LiveReplyHold), then list it').toEqual(Object.keys(SENDERS).sort())
     for (const [f, how] of Object.entries(SENDERS)) if (how.startsWith('holds')) {
       expect(read(f), f).toMatch(/new LiveReplyHold\(\)/)
-      expect(read(f), f).toMatch(/\.toolStarts\(liveHoldScript\(\)\)/)
+      expect(read(f), f).toMatch(/\.(?:toolStarts|stepEnds)\(liveHoldScript\(\)\)/)
     }
   })
 
@@ -116,7 +116,7 @@ describe('every reader of a live reply is placed for a sent-back reply (guard)',
     // 2026-12-02: a progress line in another language (words a tool call follows) never goes out either:
     // each of these views lets held words go before a tool through toolStarts, never a bare flush.
     for (const f of ['src/web/session-event-sse.ts', 'src/web/routes/lane-turn-sse.ts', 'src/web/routes/chat.ts', 'src/web/routes/quick-main-follow.ts', 'web/src/voice/voice-answer.ts']) {
-      expect(read(f), f).toMatch(/\.toolStarts\((?:liveHoldScript|replyHoldScript)\(\)\)/)
+      expect(read(f), f).toMatch(/\.(?:toolStarts|stepEnds)\((?:liveHoldScript|replyHoldScript)\(\)\)/)
     }
     // The phone's attach snapshot, transcript and chat rows leave such lines out too.
     expect(read('src/web/session-event-sse.ts')).toContain('offLanguageStepIndices(snapshot.blocks, script)')

@@ -36,9 +36,24 @@ describe('words before a tool call go out when the call begins', () => {
     await send('session:text-delta', { msgId: 'a', delta: ZH })
     expect(drawn()).toBe('')
     await send('session:tool-starting', { msgId: 'a' })
-    expect(drawn()).toBe(ZH)
+    // Closed with a blank line: the phone's voice takes a last sentence for whole only once something follows it.
+    expect(drawn()).toBe(`${ZH}\n\n`)
     await send('session:tool-use', { msgId: 'a', toolName: 'Read', toolUseId: 't1', input: {} })
-    expect(drawn()).toBe(ZH)
+    await send('session:tool-starting', { msgId: 'b' })
+    expect(drawn()).toBe(`${ZH}\n\n`)
+  })
+
+  it('the phone stream: words long enough to show at once are closed too when the tool begins, and words that end a line are not', async () => {
+    const send = (name: string, d: Record<string, unknown>) => emitSessionEventSse('s4', name, { sessionId: 's4', ...d }, 'session-runner')
+    const long = ZH.repeat(4)
+    await send('session:text-delta', { msgId: 'a', delta: long })
+    expect(drawn()).toBe(long)
+    await send('session:tool-starting', { msgId: 'a' })
+    expect(drawn()).toBe(`${long}\n\n`)
+    frames.length = 0
+    await send('session:text-delta', { msgId: 'b', delta: `${long}\n` })
+    await send('session:tool-starting', { msgId: 'b' })
+    expect(drawn()).toBe(`${long}\n`)
   })
 
   it('a progress line in another language still never shows', async () => {
@@ -57,7 +72,7 @@ describe('words before a tool call go out when the call begins', () => {
     line({ type: 'content_block_start', index: 1, content_block: { type: 'text', text: '' } })
     expect(drawn()).toBe('')
     line({ type: 'content_block_start', index: 2, content_block: { type: 'tool_use', id: 't', name: 'Bash', input: {} } })
-    expect(drawn()).toBe(ZH)
+    expect(drawn()).toBe(`${ZH}\n\n`)
   })
 })
 
@@ -68,7 +83,7 @@ describe('every view that holds words hears that a tool call begins', () => {
   const files = (dir: string): string[] => fs.readdirSync(path.join(root, dir), { withFileTypes: true }).flatMap((e) =>
     e.isDirectory() ? files(`${dir}/${e.name}`) : /\.tsx?$/.test(e.name) ? [`${dir}/${e.name}`] : [])
   const holders = [...files('src/web'), ...files('src/core'), ...files('web/src')]
-    .filter((f) => /\.toolStarts\(/.test(fs.readFileSync(path.join(root, f), 'utf8')))
+    .filter((f) => /\.(toolStarts|stepEnds)\(/.test(fs.readFileSync(path.join(root, f), 'utf8')))
 
   it('finds them', () => { expect(holders.length).toBeGreaterThanOrEqual(6) })
   it.each(holders)('%s', (file) => {

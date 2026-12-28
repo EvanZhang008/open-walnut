@@ -206,8 +206,8 @@ line that holds only `---` (`src/core/sessions/voice-reply.ts`). Since 2026-12-2
 voice: with voice mode on, the question must be answered in what is read aloud; a reply had said
 the answer was in a page) it also says the person hears only that part. When nothing above the
 line can be said (only a table, a picture, a widget or code), the reader reads from below it
-instead of staying silent (`spokenPart` in `src/core/tts/spoken-text.ts`). Measured 2026-12-21:
-911 bytes, 970 as a block, on voice sends only. Guard: `tests/core/sessions/voice-reply-hint.test.ts`.
+instead of staying silent (`spokenPart` in `src/core/tts/spoken-text.ts`). Measured 2026-12-28:
+964 bytes, 1023 as a block (its cap is 1024), on voice sends only. Guard: `tests/core/sessions/voice-reply-hint.test.ts`.
 It also asks for the first words at once, before any tool call: they are what the person hears while the
 session works. From 2026-12-22 to 2026-12-28 a small model wrote that first sentence and the session was told
 not to (`arg: 'acked'`); it was fast and often wrong, since only the session knows what it will do (the user,

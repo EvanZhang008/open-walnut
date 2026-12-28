@@ -343,7 +343,7 @@ const SCENARIOS = [
   { id: 'a-2nd', leak: 1, voice: 'none', what: 'answer', second: true },
 ]
 
-const FETCH_PATTERNS = ['*/api/config*', '*/api/stt/transcribe*', '*/api/stt/draft*', '*/api/v1/stt/draft*', '*/api/v1/voice/status*', '*/api/v1/voice/warmup*', '*/api/v1/voice/ack*', '*/api/v1/voice/speak*', '*/api/v1/sessions/*/voice/cut*', `*/api/sessions/${MOCK_SESSION_ID}*`]
+const FETCH_PATTERNS = ['*/api/config*', '*/api/stt/transcribe*', '*/api/stt/draft*', '*/api/v1/stt/draft*', '*/api/v1/voice/status*', '*/api/v1/voice/warmup*', '*/api/v1/voice/speak*', '*/api/v1/sessions/*/voice/cut*', `*/api/sessions/${MOCK_SESSION_ID}*`]
 
 /** A page of the app with the guard, the mock session and the answered routes. */
 async function setup(mic, noWords, duck, stt = null) {
@@ -407,9 +407,7 @@ async function setup(mic, noWords, duck, stt = null) {
         return await s('Fetch.fulfillRequest', { requestId, responseCode: 503, responseHeaders: [{ name: 'content-type', value: 'application/json' }], body: Buffer.from(JSON.stringify({ error: 'busy' })).toString('base64') })
       }
       if (at.startsWith('/api/stt/draft')) return await json({ text: run.say?.draft ?? (noWords && run.firstSent ? '' : stt && run.firstSent ? stt.draft : 'What is on'), durationMs: 300 })
-      // `run.ack` (the walk): the quick acknowledgement is on, and its sentence is the one given.
-      if (at === '/api/v1/voice/status' || at === '/api/v1/voice/warmup') return await json({ engine: 'elevenlabs', engines: [], ...(run.ack ? { ack: true } : {}) })
-      if (at === '/api/v1/voice/ack' && run.ack) return await json(run.ack())
+      if (at === '/api/v1/voice/status' || at === '/api/v1/voice/warmup') return await json({ engine: 'elevenlabs', engines: [] })
       if (at === '/api/v1/voice/speak') {
         const body = request.postData ?? (await s('Fetch.getRequestPostData', { requestId })).postData
         const asked = JSON.parse(body ?? '{}')
