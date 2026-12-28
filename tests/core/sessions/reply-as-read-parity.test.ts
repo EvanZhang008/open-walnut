@@ -438,6 +438,7 @@ const NOT_A_REPLY_ROW: Record<string, string> = {
   'src/web/background-compaction.ts': 'the Main chat\'s compaction summary entry',
   'src/core/ai/ai-run.ts': 'messages sent to a model, not rows for a person',
   'src/core/drawings/diagram.ts': 'messages sent to a model, not rows for a person',
+  'src/core/stt/engine-llama.ts': 'a message sent to the speech model (the start of its own answer, which names the language to write in), not a row for a person',
   'src/model/micro-agent.ts': 'messages sent to a model, not rows for a person',
   'src/model/providers/adapter-ollama.ts': 'messages sent to a model, not rows for a person',
   'src/model/providers/adapter-openai.ts': 'messages sent to a model, not rows for a person',
