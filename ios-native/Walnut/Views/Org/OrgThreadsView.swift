@@ -1186,10 +1186,10 @@ struct OrgThreadsView: View {
     /// whole; when his words take the card away (its last unread box: the node's turn, the store's
     /// own prediction of them) the card keeps its place till the timer. The focus stays in a field
     /// (onward is his Acknowledge's only).
-    func pressFollowed(_ t: OrgThread, _ seen: OrgThreadAckSeen) -> (whole: Bool, ids: [String], key: String?) {
+    func pressFollowed(_ t: OrgThread, _ seen: OrgThreadAckSeen, request: Date?) -> (whole: Bool, ids: [String], key: String?) {
         let threads = store.threads ?? []
         let now = Date()
-        let last = takesAway(t, .boxFollowUp(seen), threads: threads, now: now)
+        let last = takesAway(t, .boxFollowUp(seen, request: request), threads: threads, now: now)
         return (false, [seen.id], ackStays.pressFollowed(t, id: seen.id, place: placeOf(threads)(t.id), last: last, at: now))
     }
 

@@ -100,6 +100,22 @@ final class OrgLightCardTests: XCTestCase {
         XCTAssertEqual(c.replies(of: t).map(\.folded), [false, true])
     }
 
+    /// Three handled replies, the second of another Request: two lines, never one Request twice (the user, 2026-12-28).
+    func testAHandledRequestIsOneLineHoweverItsRepliesFall() throws {
+        let ack = #","acted":{"at":"2026-12-23T09:40:00.000Z","how":"ack"}"#
+        var t = try thread("answered", "read", ["rp-1": "acknowledged", "rp-2": "acknowledged", "rp-3": "acknowledged", "rp-4": "read"], [
+            his("1", "09:00", "How often in the heat?", req: 1, reply("1", "A1", "09:05", "Twice a day.", more: ack)),
+            his("2", "09:10", "And the posts?", req: 2, reply("2", "A1", "09:15", "Chestnut ones.", more: ack)),
+            his("4", "09:20", "And when it rains?", req: 4, reply("3", "A1", "09:25", "Not at all.", more: ack)),
+            his("3", "09:30", "And the plums?", req: 3, reply("4", "A1", "09:35", "Net them in May.")),
+        ])
+        t.requests?.list[0] = .init(ids: ["tm-1", "tm-4"], title: "Watering the beds")
+        let c = OrgLightCard.of(input(t, first: true))
+        XCTAssertEqual(c.rows.map(\.name), ["Netting the plums"])
+        XCTAssertEqual(c.past.map(\.name), ["Watering the beds", "Which posts to buy"])
+        XCTAssertEqual(c.past.map(\.rows.count), [2, 1])
+    }
+
     func testAPressGreysItInPlaceWithItsUndo() throws {
         let t = try two()
         let c = OrgLightCard.of(input(t) { $0.stay.boxes = ["#1 A1"]; $0.stay.undo = ["#1 A1"] })

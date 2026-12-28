@@ -45,9 +45,10 @@ extension OrgThreadsView {
         // question live in it (web stayFollowed). It keeps its place while it sends, and a
         // send not sent greys nothing.
         var press: (whole: Bool, ids: [String], key: String?)?
+        let request = OrgThreadItems.answers(text, option: on?.option != nil) ? Date() : nil
         let outcome = await store.followUpBox(t.id, sessionId: sessionId, box: ref, draftKey: draftKey, text: text, images: images,
-                                              staysInPlace: stays, on: on) {
-            if stays, let seen = ref.seen { press = pressFollowed(t, seen) }
+                                              staysInPlace: stays, on: on, request: request) {
+            if stays, let seen = ref.seen { press = pressFollowed(t, seen, request: request) }
         }
         if outcome == .taken, let key = press?.key {
             let threads = store.threads ?? []

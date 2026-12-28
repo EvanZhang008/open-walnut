@@ -288,6 +288,28 @@ final class OrgThreadItemsTests: XCTestCase {
         XCTAssertEqual(OrgAckStay.ackIDs(.ackAnswers([b.open[0].ack!])), ["#2 A1", "#1 A1"], "the server's record of the press names both, and his Undo finds it")
     }
 
+    /// His own words in a Request read all of it he had not read by then; a question that waits for his choice too. A later reply
+    /// and another Request stay. A plain thanks, or an option he picked, reads the one reply (the user, 2026-12-28).
+    func testHisWordsReadTheWholeRequest() throws {
+        var t = try thread("answered", "decide", served: ["rp-000000000051": "read", "rp-000000000052": "read", "rp-000000000053": "decide", "rp-000000000054": "read", "rp-000000000055": "read"],
+                           his("eeee01", "09:00", "Is the gate dry?", req: 1, reply("51", "A1", "09:10", "It is dry."), reply("52", "A2", "09:11", "The hinge is not."),
+                               reply("53", "A3", "09:12", "Oil it?", kind: "ask", from: "ask")),
+                           his("eeee02", "09:20", "And the latch?", req: 2, reply("54", "A1", "09:21", "It holds.")),
+                           his("eeee03", "09:30", "And the fence?", req: 3, reply("55", "A1", "09:31", "It leans.")))
+        t.requests = .init([.init(ids: ["tm-eeee01", "tm-eeee02"], title: "The gate")])
+        let read = { (sent: String?) -> [String] in
+            let now = t, at = sent.flatMap { WalnutTask.parseISO("2026-12-23T\($0):00.000Z") }
+            let after = OrgThreadModel.optimistic(now, .boxFollowUp(.init(id: "#1 A1", at: "2026-12-23T09:10:00.000Z"), request: at), now: Self.now)
+            return (after.status5?.messages ?? [:]).filter { $0.value == "acknowledged" }.map(\.key).sorted()
+        }
+        XCTAssertEqual(read("09:15"), ["rp-000000000051", "rp-000000000052", "rp-000000000053"], "the latch's reply came after")
+        XCTAssertEqual(read("09:40"), ["rp-000000000051", "rp-000000000052", "rp-000000000053", "rp-000000000054"])
+        XCTAssertEqual(read(nil), ["rp-000000000051"])
+        XCTAssertTrue(OrgThreadItems.answers("Oil the hinge too", option: false))
+        XCTAssertFalse(OrgThreadItems.answers("ok, thanks", option: false))
+        XCTAssertFalse(OrgThreadItems.answers("Oil the hinge", option: true))
+    }
+
     /// His words on the one box read it wherever the reply is filed.
     func testAReplyOnAReplyFiledTwiceReadsBoth() throws {
         let t = try thread("answered", "read", served: ["rp-000000000051": "read", "rp-000000000052": "read"],

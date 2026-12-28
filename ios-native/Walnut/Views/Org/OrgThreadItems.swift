@@ -405,6 +405,20 @@ enum OrgThreadItems {
         return t
     }
 
+    /// `words` say something of his own: no plain "ok, thanks", and no option he picked (`option`).
+    static func answers(_ words: String, option: Bool) -> Bool { !option && !OrgPlainReaction.reads(words) }
+
+    /// `ids`, and with them what he had still to read of the same Request by `upTo`: his words in a Request are for all of it
+    /// (the user, 2026-12-28), a question that waits for his choice too: the agent asks again what it still needs. A reply he put aside stays.
+    static func ofRequest(_ t: OrgThread, of ids: [String], upTo: String) -> [String] {
+        func names(_ i: Item) -> [String] { ([i] + i.copies).compactMap(\.name) }
+        let all = of(t) ?? []
+        guard let head = all.first(where: { names($0).contains(where: ids.contains) })?.head,
+              let request = t.requests?.list.first(where: { $0.ids.contains(head) }) else { return ids }
+        let rest = all.filter { i in (i.status == "read" || i.status == "decide") && i.at <= upTo && i.head.map(request.ids.contains) == true }
+        return ids + rest.flatMap(names).filter { !ids.contains($0) }
+    }
+
     /// The thread once the server took his words on the reply `ids` names, its copies with it (server
     /// boxFollowUpOn): that one read, and with nothing left to read it is the node's turn.
     static func afterWords(_ t: OrgThread, on ids: [String], now: String) -> OrgThread {

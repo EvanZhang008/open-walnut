@@ -7,7 +7,8 @@ enum OrgThreadChange: Equatable {
     case followUp
     /// His Follow up from one box's own field (threads_box_input): that box reads as its
     /// Acknowledge reads it (`seen`; nil: it drew none, nothing is read), nothing else on the card.
-    case boxFollowUp(OrgThreadAckSeen?)
+    /// `request`: when he sent words of his own (`OrgThreadItems.answers`), which read every reply of that Request up to then.
+    case boxFollowUp(OrgThreadAckSeen?, request: Date? = nil)
 
     /// What it stands in place of (`OrgThreadEdit.kind`); nil: it stands beside every other.
     var kind: String? { if case .edit(let e) = self { e.kind } else { nil } }
@@ -48,13 +49,13 @@ extension OrgThreadModel {
         switch change {
         case .followUp:
             return afterHisFollowUp(t)
-        case .boxFollowUp(let seen):
+        case .boxFollowUp(let seen, let sent):
             // Server boxFollowUpOn: the box reads as its Acknowledge would; with nothing left to read
             // the card is the node's turn (his question now waits), never closed by his words.
             let seen = seen.map { [$0] } ?? []
             if let one = seen.first, OrgThreadItems.isReply(one.id) || OrgThreadItems.lists(one.id, thread) {
                 t.status5 = thread.status5
-                return OrgThreadItems.afterWords(t, on: one.ids, now: at)
+                return OrgThreadItems.afterWords(t, on: sent.map { OrgThreadItems.ofRequest(t, of: one.ids, upTo: stamp($0)) } ?? one.ids, now: at)
             }
             var next = OrgThreadEntries.readingAcks(thread, seen: seen, now: at).thread
             for s in seen { next.status5?.boxes?[s.id] = OrgKeysBelow.Status.acknowledged.rawValue }

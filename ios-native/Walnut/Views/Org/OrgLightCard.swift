@@ -201,9 +201,11 @@ struct OrgLightCard: Equatable {
         var out = OrgLightCard(approvals: x.approvals, boxes: boxes)
         out.rows = whole.map { row($0, place: places[$0.key]) }
         for r in folded.map({ row($0, place: nil) }) {
-            // His line that waits for nothing ("ok, thanks") goes with what it was said under.
-            if let last = out.past.indices.last, r.request == nil ? r.box.kind == .waiting : out.past[last].rows[0].request == r.request {
-                out.past[last].rows.append(r)
+            // One line for each Request, also where another was asked between two of its replies. His line that waits for
+            // nothing ("ok, thanks") goes with what it was said under.
+            let line = r.request == nil ? (r.box.kind == .waiting ? out.past.indices.last : nil) : out.past.firstIndex { $0.rows.contains { $0.request == r.request } }
+            if let line {
+                out.past[line].rows.append(r)
             } else { out.past.append(Past(rows: [r])) }
         }
         out.ack = ack(x)
