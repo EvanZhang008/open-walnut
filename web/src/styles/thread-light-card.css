@@ -1,0 +1,184 @@
+/* The lighter card's head, a Request's head, his words and the row under each answer
+   (experiment threads_light_card, components/org/light-card.ts). Every rule here is under .thread-light.
+
+     Fix the garden gate   New hinges are on; check it when it rains >                    ... x
+     ------------------------------------------------------------------------------------------
+     Request 1  Find where it sticks   The cat gets out through the gap.   1 earlier >
+     [ You . yesterday 6:31 PM  his own words, on pale blue, as wide as they are ]
+     what was answered
+     7:19 PM  * Needs you  ...                                      Reply  ( Acknowledge )
+
+   One white card; its Requests are parted by a line. Nothing in it is pinned: only the list's bar is. */
+.thread-light {
+  --light-edge: 24px;
+  --light-seat: 104px;
+  /* The blue itself: a chat's own --accent is a grey (chat-palette.css). */
+  --light-said: color-mix(in srgb, var(--chat-hue-accent, var(--accent)) 8%, var(--card-bg));
+  --light-said-grey: color-mix(in srgb, var(--chat-hue-accent, var(--accent)) 9%, color-mix(in srgb, var(--fg) 7%, var(--card-bg)));
+  --light-read: color-mix(in srgb, var(--fg) 5%, var(--card-bg));
+  --ack-stay-mix: 6%;
+}
+/* The whole card grey, an answer in it needs no ground of its own. */
+.thread-light[data-ack-stay] { --light-read: transparent; }
+.org-thread.thread-light.is-keys-below:not([data-ack-stay]) { --thread-ground: var(--card-bg); }
+.org-thread.thread-light.is-keys-below {
+  --request-edge: var(--light-edge);
+  padding: 0; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--thread-ground); box-shadow: none;
+}
+
+/* --- the head */
+.org-thread.thread-light.is-keys-below > .org-thread-head,
+.org-thread.thread-light.is-keys-below.is-popped > .ask-card > .ask-card-question {
+  display: block; position: static; clip-path: none; margin: 0; width: auto; padding: 12px 0; background: none; font-weight: 400; cursor: auto;
+}
+.org-thread.thread-light.is-keys-below :is(.org-thread-head, .ask-card-question)[data-kept-tall] { min-height: 0; }
+.org-thread.thread-light.is-keys-below.is-popped > .ask-card { padding: 0; border: 0; border-radius: inherit; background: var(--thread-ground); }
+.thread-light-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 12px; align-items: start; padding-inline: var(--light-edge) 42px; }
+.thread-light:not(.has-close, .is-popped) .thread-light-head { padding-inline-end: 12px; }
+.thread-light-name { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 16px; min-width: 0; }
+.thread-light.is-keys-below .thread-light-name > .org-thread-title { flex: 0 1 auto; min-width: 0; max-width: 100%; padding: 0; font-size: var(--font-size-xl); line-height: 24px; font-weight: 650; overflow-wrap: anywhere; }
+.thread-light-name > .is-renamed-here { flex: 1 0 100%; }
+.btn.thread-light-wait { flex: none; line-height: 20px; }
+.org-thread.thread-light .wn-disclosure.thread-light-latest { flex: 0 1 auto; min-width: 0; max-width: 100%; min-height: 20px; margin: 0 -4px; padding: 0 4px; flex-direction: row-reverse; gap: 4px; justify-content: flex-end; font-size: var(--font-size-md); line-height: 20px; font-weight: 400; color: var(--fg-secondary); text-align: start; }
+.thread-light-latest > .wn-disclosure-label { flex: 0 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.thread-light-latest[aria-expanded='true'] > .wn-disclosure-label { white-space: normal; overflow-wrap: anywhere; }
+.thread-light-keys { display: flex; align-items: center; gap: 4px; min-height: 24px; }
+.thread-light-ago, .thread-light-word { font-size: var(--font-size-sm); color: var(--fg-muted); white-space: nowrap; }
+.thread-light-ago { margin-inline-end: 8px; }
+/* "All handled" comes under his press: its room is there before it. */
+.thread-light-word { min-width: 70px; text-align: end; }
+.thread-light-menu { display: inline-flex; margin-block: -2px; }
+.org-thread.thread-light.is-keys-below > .org-thread-close,
+.org-thread.thread-light.is-keys-below.is-popped > .ask-card > .ask-card-close { position: relative; top: 0; margin: 12px 10px 0 0; }
+
+/* What its latest line opens: in the head's own edge, under it. */
+.thread-light-details { display: flex; flex-direction: column; gap: 6px; padding: 0 var(--light-edge) 12px; color: var(--fg-secondary); font-weight: 400; }
+.ask-card-question > .thread-light-details { padding-block: 8px 0; }
+.thread-light-line { margin: 0; font-size: var(--font-size-sm); line-height: 18px; color: var(--fg-muted); }
+.org-thread.thread-light.is-keys-below .thread-light-details > :is(.org-thread-parent-line, .org-thread-tasks, .org-thread-id) { margin-inline: 0; padding-inline: 0; }
+.org-thread.thread-light.is-keys-below .org-thread-description-row { flex-direction: row; align-items: flex-start; gap: 4px; padding: 0; }
+.org-thread.thread-light.is-keys-below .org-thread-description-line { margin-block: 2px -4px; }
+.org-thread.thread-light.is-keys-below .org-thread-description-row > .org-thread-description { flex: 0 1 auto; order: -1; min-width: 0; margin: 0; padding: 0; line-height: 20px; }
+.org-thread.thread-light .org-thread-description-line:empty + .org-thread-description { flex: 1 1 auto; }
+/* Every line of the card's own between its head and its Requests stands on the title's edge, and so does the question in the head of a card of a task below. */
+.org-thread.thread-light.is-keys-below > :is(.org-thread-overdue, .org-thread-follows, .org-thread-snoozed, .topic-thread-badge, .org-thread-parent-line, .org-thread-known, .org-thread-held-ask, .org-thread-summary, .thread-approvals),
+.org-thread.thread-light.is-keys-below.is-popped > .ask-card > :is(.org-thread-parent-line, .org-thread-follows, .org-thread-snoozed, .org-thread-stand-in-note, .org-thread-error, .thread-approvals) { margin: 0 var(--light-edge) 8px; }
+.org-thread.thread-light.is-popped > .ask-card > .ask-card-question > [data-testid="org-thread-popped-ask"] { display: block; margin: 4px var(--light-edge) 0; font-size: var(--font-size-md); line-height: 20px; }
+/* Its last row with nothing in it is no row, and what it lays over the page at the card's sides stays off the card's own edge. */
+.org-thread.thread-light.is-keys-below.is-popped > .ask-card > .ask-card-answer { box-shadow: none; }
+.org-thread.thread-light.is-keys-below.is-popped > .ask-card > .ask-card-answer:empty { display: none; }
+.org-thread.thread-light.is-keys-below.is-popped > .ask-card > .org-thread-stand-in-note { padding: 0; }
+/* What a wide card alone says, and what a narrow one does (the container rules at the end). */
+.light-narrow, .light-merged { display: none; }
+
+/* --- its Requests, a line between two */
+.org-thread.thread-light.is-keys-below .org-thread-boxes-ground.is-requests { margin: 0 0 calc(var(--land-room, 0px) - var(--pin-room, 0px)); padding: 0 0 8px; border-top: 1px solid var(--border); }
+.org-thread.thread-light.is-keys-below .org-thread-boxes-ground.is-requests > .org-thread-boxes { gap: 0; }
+.org-thread.thread-light.is-keys-below .org-thread-box.is-request { --foot-under: 0px; padding: 0 0 4px; border: 0; border-radius: 0; background: none; box-shadow: none; }
+.org-thread.thread-light.is-keys-below .org-thread-boxes > .org-thread-box:not(.is-line, :first-child) { border-top: 1px solid var(--border); }
+.org-thread.thread-light.is-keys-below .org-thread-merged-in { margin: 0; padding: 8px var(--request-edge, 0px) 0; }
+.org-thread.thread-light.is-keys-below .org-thread-merged-in:has(+ :not(.org-thread-merged-in)) { padding-bottom: 8px; }
+.thread-light .org-request-title {
+  position: static; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 12px; min-height: 0; margin: 0; padding: var(--title-over) var(--request-edge, 0px) 0; background: none; clip-path: none;
+}
+.thread-light { --title-over: 12px; }
+.thread-light .org-thread-box > .org-request-title:not(:last-child) { margin-bottom: 0; }
+.thread-light .org-thread-box > .org-request-title + .org-request-asked { margin-top: 0; }
+.thread-light .is-line > .org-request-title { --title-over: 0px; display: block; padding: 0; }
+.thread-light .org-request-head { flex: 0 1 auto; max-width: 100%; line-height: 22px; }
+.thread-light .org-request-name { margin-inline-end: 6px; }
+.thread-light .org-request-about { display: inline; margin-inline-start: 8px; padding: 0; font-size: var(--font-size-md); font-weight: 400; color: var(--fg-muted); white-space: normal; overflow: visible; }
+.wn-disclosure.org-request-earlier { flex: none; min-height: 22px; margin: 0 -4px; padding: 0 4px; flex-direction: row-reverse; gap: 4px; font-size: var(--font-size-sm); line-height: 20px; font-weight: 400; color: var(--fg-muted); }
+
+/* --- his words. The smaller "You" in front takes no height of its own: two lines are 40px. */
+.thread-light .org-request-asked { gap: 0; padding: 0 var(--request-edge, 0px); }
+.thread-light .org-request-asked:has(+ :is(.org-thread-box-last, .org-request-sent)) { padding-bottom: 0; }
+.org-request-mine { position: relative; width: fit-content; max-width: 100%; margin: 8px 0 6px; }
+.thread-light .org-request-mine .org-thread-q { margin: 0; }
+.thread-light:is(.org-thread, .thread-time-item) .org-thread-boxes-ground.is-stacked .org-thread-box .org-request-mine .session-msg-user,
+.thread-light .org-request-mine .session-msg-user { width: auto; max-width: 100%; margin: 0; padding: 6px 12px; border-radius: var(--radius-md); background: var(--light-said); } /* shape: his words as one block, not a key */
+.org-request-mine-words { font-size: var(--font-size-md); line-height: 20px; }
+.org-request-mine:not([data-whole]) .org-request-mine-words { max-height: 40px; overflow: clip; }
+.org-request-mine-words :is(.org-thread-words-fold, .org-thread-words) { display: contents; }
+.org-request-mine-words .org-thread-words > p:first-child { display: inline; }
+.org-request-lead { margin-inline-end: 6px; font-size: var(--font-size-sm); line-height: 1; color: var(--fg-muted); white-space: nowrap; }
+.thread-light .org-request-mine .org-thread-words { font-size: var(--font-size-md); line-height: 20px; }
+.org-request-more { display: none; position: absolute; right: 12px; bottom: 6px; height: 20px; align-items: center; padding-inline-start: 28px; background: linear-gradient(90deg, transparent, var(--light-said) 22px); pointer-events: none; }
+.org-request-more > .btn { pointer-events: auto; }
+.org-request-mine:is([data-cut], [data-pictures]) > .org-request-more { display: flex; }
+/* Shut, his pictures are counted, not drawn; the key and the count have room of their own beside words that end before them. */
+.org-request-mine[data-pictures]:not([data-whole]) :is(.inline-image-block, .picture-strip, [src]) { display: none; }
+/* Room for the count after his last word, or his words lay under it. Kept while they are cut too, so what is cut never turns on it. */
+.org-request-mine[data-pictures]:not([data-whole]) .org-thread-words > p:first-child::after { content: ''; display: inline-block; width: 136px; }
+.org-request-mine[data-pictures]:not([data-whole]) .org-thread-words > p:not(:first-child) { padding-inline-end: 136px; }
+.org-request-mine[data-pictures]:not([data-whole]) .org-thread-words > p:has(> .inline-image-block) { margin: 0; }
+.org-request-mine[data-pictures]:not([data-cut]) .org-request-more-dots { display: none; }
+.org-request-more > .org-request-more-dots { margin-inline-end: 6px; font-weight: 600; }
+.org-request-pictures { margin-inline-end: 8px; font-size: var(--font-size-sm); color: var(--fg-secondary); white-space: nowrap; }
+.org-thread.thread-light[data-ack-stay] .org-request-more { background: linear-gradient(90deg, transparent, var(--light-said-grey) 22px) !important; }
+
+/* --- an answer, and the one row under it */
+.thread-light .org-request-response { position: relative; gap: 0; padding: 8px 0 0; border: 0; isolation: isolate; }
+.thread-light .org-request-response[data-follows] { padding-top: 10px; border-top: 1px solid var(--border); }
+.thread-light .org-request-words { line-height: 20px; }
+/* It wraps where the card has no room for it: what it says and its menu, then its keys at the right. */
+.thread-light .org-request-foot { flex-wrap: wrap; gap: 0 6px; min-height: 44px; }
+.thread-light .org-request-when { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.thread-light .org-request-says[data-needs]::before { margin-inline: 0 4px; vertical-align: 1px; }
+.thread-light .org-request-foot-end { gap: 4px; }
+.thread-light .btn.btn-sm.org-request-seat { flex: none; min-width: var(--light-seat); }
+.org-request-seat[aria-hidden] { pointer-events: none; }
+.org-request-shared { padding-inline: var(--request-edge, 0px); font-size: var(--font-size-sm); color: var(--fg-muted); }
+/* His press: the answer greys where it stands, on a ground a little wider than its words. */
+.thread-light .org-request-response[data-ack-stay-box] { background: transparent !important; border-color: transparent !important; }
+.thread-light .org-request-response[data-read]::after { content: ''; position: absolute; inset: 3px -12px 2px; z-index: -1; border-radius: var(--radius-md); background: var(--light-read); }
+.thread-light .org-request-response[data-read] { border-top-color: transparent; }
+.thread-light [data-ack-stay-box] .org-thread-box-menu { visibility: visible; }
+.org-thread.thread-light[data-ack-stay] .btn-ghost,
+.thread-light [data-ack-stay-box] .btn-ghost { border-color: transparent !important; }
+.org-thread.thread-light[data-ack-stay] .org-request-mine .org-thread-bubble.org-thread-bubble { background-color: var(--light-said-grey) !important; }
+/* What he sent from an answer's Reply: his words like the others, in the room their field had. */
+:is(.org-thread.is-keys-below, .thread-time-item).thread-light :is(.org-thread-box-reply, .org-thread-box-sent) { margin: 0 0 12px; }
+:is(.org-thread.is-keys-below, .thread-time-item).thread-light .org-thread-box-sent { padding: 0; background: none; }
+.thread-light .org-thread-box-sent-words { width: fit-content; max-width: 100%; box-sizing: border-box; padding: 6px 12px; border-radius: var(--radius-md); background: var(--light-said); font-size: var(--font-size-md); line-height: 20px; }
+.thread-light .org-request-response[data-read] .org-thread-box-sent-words { background-color: var(--light-said-grey) !important; }
+
+@container thread-cards (max-width: 640px) {
+  .thread-light { --light-edge: 16px; --light-seat: 84px; }
+  /* The name beside the keys; how many to decide and the latest line under both, as wide as the card. */
+  .thread-light-head { padding-inline-end: 16px; column-gap: 4px; }
+  .thread-light-name { display: contents; }
+  .thread-light-name > :is(.org-thread-title, .is-renamed-here) { grid-area: 1 / 1; }
+  .thread-light-keys { grid-area: 1 / 2; margin-inline-end: 28px; }
+  .thread-light:not(.has-close, .is-popped) .thread-light-keys { margin-inline-end: 0; }
+  .thread-light.is-keys-below .thread-light-name > .org-thread-title { font-size: var(--font-size-lg); line-height: 22px; }
+  .thread-light-wait { grid-column: 1 / -1; justify-self: start; }
+  /* One line of small words; a finger has the room round it too. */
+  .thread-light-latest { grid-column: 1 / -1; justify-self: start; position: relative; }
+  .thread-light-latest::before { content: ''; position: absolute; inset: 0 0 -12px; }
+  /* No room to keep for it here, and the name beside it must not wrap anew under his press: the grey says it. */
+  .thread-light-word { min-width: 0; }
+  .thread-light-word.is-just { display: none; }
+  .thread-light-ago { display: none; }
+  .thread-light-menu { margin-block: -6px; }
+  .thread-light .org-request-title { position: relative; top: 0; display: block; }
+  .thread-light .org-request-head { line-height: 22px; }
+  .thread-light .org-request-about { display: block; margin: 0; line-height: 20px; }
+  .wn-disclosure.org-request-earlier { position: absolute; top: var(--title-over); right: calc(var(--request-edge, 0px) - 4px); margin: 0; }
+  .thread-light .org-request-title:has(> .org-request-earlier) > .org-request-head { padding-inline-end: 72px; }
+  .org-request-clock, .light-wide, .org-thread-merged-in[data-behind] { display: none; }
+  .light-narrow { display: inline; }
+  p.light-narrow { display: block; }
+  .light-merged { display: list-item; list-style: none; padding: 8px var(--request-edge, 0px) 0; }
+  .wn-disclosure.light-merged-key { min-height: 20px; margin: 0 -4px; padding: 0 4px; font-size: var(--font-size-sm); line-height: 18px; font-weight: 400; color: var(--fg-muted); }
+  .org-thread.thread-light.is-keys-below .light-merged ~ .org-thread-merged-in { padding-top: 4px; }
+  .thread-light .org-request-foot { gap: 0 4px; }
+  .thread-light .org-request-response[data-read]::after { inset-inline: -8px; }
+}
+/* Two rows from the start, whatever it says, here and in a chat: its keys always have the second, so no press and no late word makes one. */
+@container thread-cards (max-width: 320px) {
+  .thread-light .org-request-foot.org-request-foot { min-height: 72px; align-content: center; }
+  .thread-light .org-request-foot > .org-request-when { min-height: 32px; }
+  .thread-light .org-request-foot.org-request-foot > .org-request-foot-end { flex: 1 0 100%; justify-content: flex-end; min-height: 36px; }
+  .thread-light .org-request-foot .btn.btn-sm.org-request-seat { margin-inline-start: 0; }
+}

@@ -49,6 +49,7 @@ import { usePageViewOf } from '@/utils/view-memory';
 import { SegmentedControl } from '@/components/controls';
 import { REQUEST_VIEW_PAGE } from './request-view-model';
 import { isTimeWay, type TimeWay } from './thread-time-model';
+import { TimeWayMenu } from './TimeWayMenu';
 import { PLACED_ATTR } from './leave-scroll';
 import { afterScrollOf } from './scrolled-at-rest';
 import { enteringNow, firstShown, inFamilies, parentsHere, restoredTop, rowCard, rowReadIn, type Entering, type Families, type PlacedView, type RowCard, type ViewPlace } from './thread-cards-tree-model';
@@ -276,6 +277,8 @@ export interface CardsTree {
   readAt: string | undefined;
   /** Its By thread / By conversation switch, a line of the bar row under the keys; null outside Time. */
   wayKey: ReactNode;
+  /** The same choice as one key with a menu, for a narrow bar over lighter cards. */
+  wayMenu: ReactNode;
   /** The Tree's own element (TreeFrame), by which a saved row is found again. */
   treeRef: RefObject<HTMLDivElement | null>;
   /** What a row does and which one he came from (TreeFrame `nav`). */
@@ -517,5 +520,6 @@ export function useCardsTree(node: string, owner: string | undefined, all: reado
     <SegmentedControl<CardsView> key="cards-view" size="sm" aria-label="Show threads as" value={time ? 'time' : tree ? 'tree' : 'list'} onChange={(v) => go(v)} options={OPTIONS.filter((o) => (o.value === 'tree' ? on : o.value === 'time' ? timeOn : true))} />
   ) : null), [on, timeOn, time, tree, go]);
   const wayKey = useMemo(() => (time ? <SegmentedControl<TimeWay> size="sm" aria-label="Order by time" value={way} onChange={goWay} options={WAYS} /> : null), [time, way, goWay]);
-  return { key, timeOn, tree, time: time ? way : null, readAt: placesOf(list)[`time-${way}`]?.row?.id, wayKey, treeRef, nav, families, toList };
+  const wayMenu = useMemo(() => (time ? <TimeWayMenu key="time-way" way={way} ways={WAYS} onPick={goWay} /> : null), [time, way, goWay]);
+  return { key, timeOn, tree, time: time ? way : null, readAt: placesOf(list)[`time-${way}`]?.row?.id, wayKey, wayMenu, treeRef, nav, families, toList };
 }

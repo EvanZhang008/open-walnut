@@ -10,6 +10,7 @@ import { exchangesOf, summaryAt, waitsForAnswer } from '@open-walnut/thread-view
 import { decisionBoxSeen } from '../../../../src/core/org/choice-reads';
 import { repeatsSeen } from '../../../../src/core/org/choice-reads-seen';
 import { DECISION_KEY, messageStatus, status5Of, statusItemsOf, type Served5, type Status5Thread, type ThreadStatus5 } from '../../../../src/core/org/thread-status5';
+import { sweepAsks, type SweepAsks } from '../../../../src/core/org/thread-sweep';
 import { asksHim, drawnBeside, keptQuestionOf, withGaveOver } from './kept-question';
 import { heardOn } from './thread-drawn-now';
 import { answersReadOn, type AckSeen } from './thread-left';
@@ -144,11 +145,20 @@ function unreadBeforeNumbers(t: OrgThread, but: ReadonlySet<string>): boolean {
  * is said then too). Pure but for the clock.
  */
 export function leftOnPress(held: OrgThread, pressed: Pressed, now: number = Date.now()): PressLeft {
+  const { t, after, s, ids, items } = itemsLeft(held, pressed, now);
+  const left = items.map((x) => messageStatus(x.item, now));
+  const his = left.some((m) => m === 'read' || m === 'decide') || (typeof pressed !== 'string' && !s.closed && unreadBeforeNumbers(after ?? t, ids));
+  return { status: after ? status5Of(s, now).thread : left.includes('decide') ? 'decide' : null, his };
+}
+
+/** The messages of `held` once his presses are written, the ones the list can name; those of a pressed box out where it cannot. */
+function itemsLeft(held: OrgThread, pressed: Pressed, now: number): { t: OrgThread; after: OrgThread | null; s: Status5Thread; ids: ReadonlySet<string>; items: Served5[] } {
   const t = withGaveOver(held);
   const after = pressedOn(t, pressed, new Date(now).toISOString());
   const s = (after ?? t) as unknown as Status5Thread;
   const ids = new Set(typeof pressed === 'string' ? [] : standing(t, pressed).map((p) => p.id));
-  const left = s.closed || (!after && typeof pressed === 'string') ? [] : statusItemsOf(s).filter((x) => after || !x.boxes?.some((b) => ids.has(b))).map((x) => messageStatus(x.item, now));
-  const his = left.some((m) => m === 'read' || m === 'decide') || (typeof pressed !== 'string' && !s.closed && unreadBeforeNumbers(after ?? t, ids));
-  return { status: after ? status5Of(s, now).thread : left.includes('decide') ? 'decide' : null, his };
+  return { t, after, s, ids, items: s.closed || (!after && typeof pressed === 'string') ? [] : statusItemsOf(s).filter((x) => after || !x.boxes?.some((b) => ids.has(b))) };
 }
+
+/** What of `held` is still his, by the message, with his presses on it counted: what the lighter bar's two keys say (core thread-sweep.ts sweepAsks). Pure but for the clock. */
+export const asksLeft = (held: OrgThread, pressed: readonly Press[], now: number): SweepAsks => sweepAsks(itemsLeft(held, pressed, now).items, now);

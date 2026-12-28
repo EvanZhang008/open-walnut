@@ -168,6 +168,24 @@
 }
 .btn-round:hover:not(:disabled):not([aria-disabled='true']) { color: var(--fg); }
 
+/* ── Outlined: the one key a row of quiet ones ends with, where the same key stands many times in a view (each answer of a
+   lighter thread card: Acknowledge, then Undo in its seat; threads_light_card, the page the user picked 2026-12-27).
+   Filled, a column of them outweighed the words they stand under. ── */
+.btn-outline { border: 1px solid var(--border-strong); background: transparent; }
+
+/* ── Under a message, in its one row (a lighter thread card's Reply and Acknowledge): as tall as a small key, its words the size
+   of the message's; small again where the card is narrow. ── */
+.btn-sm.btn-message { padding: 4px 12px; font-size: var(--font-size-md); line-height: 18px; }
+@container thread-cards (max-width: 640px) {
+  .btn-sm.btn-message { padding-inline: 8px; font-size: var(--font-size-sm); }
+}
+/* At the foot of the whole card ("Reply to thread...", "Acknowledge all 3"): a step taller than those under one message. */
+.btn-sm.btn-foot { min-height: 34px; padding: 4px 12px; font-size: var(--font-size-md); }
+.btn-ghost.btn-foot { color: var(--fg-secondary); }
+@container thread-cards (max-width: 640px) {
+  .btn-sm.btn-foot { min-height: 36px; padding-inline: 8px; font-size: var(--font-size-sm); }
+}
+
 /* ── Main action: at most one per view or card ── */
 .btn-primary {
   background: var(--btn-primary-fill);
@@ -279,6 +297,11 @@
    from the words, and hover still underlines. Off, it takes the off key's words as every key does. */
 .btn-link.btn-link-quiet,
 .btn-link.btn-link-quiet:hover:not(:disabled):not([aria-disabled='true']) { color: var(--fg-secondary); }
+
+/* A link that is the one thing to press on its line (.btn-link.btn-link-strong: "1 to decide" in a thread's head, "... More" at
+   the end of his cut words): the line's own ink, bold, so it reads as a key with no box. */
+.btn-link.btn-link-strong,
+.btn-link.btn-link-strong:hover:not(:disabled):not([aria-disabled='true']) { color: var(--fg); font-weight: 600; }
 
 /* ── Full width: a key that takes the whole line (Unlock, Continue), its label centred. A quiet
    full-width key is a row in a menu or list: its label starts at the left. ── */

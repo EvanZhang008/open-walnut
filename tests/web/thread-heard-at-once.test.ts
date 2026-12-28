@@ -67,9 +67,11 @@ describe('every card path that sends his words draws it at once', () => {
       const draws = (src.match(/\bstate\.heard\(/g)?.length ?? 0) + (src.match(/\bleave\.(?:words|boxWords)\(|\breplyFromBox\(leave\b/g)?.length ?? 0)
         // A box's Reply handed that path: replyFromBox (thread-box-reply.tsx) sends through the leave.boxWords or leave.words of the card given.
         + (src.match(/\b(?:replyFromBox|sendsFrom)\(leave,/g)?.length ?? 0)
+      // "Reply to thread..." handed the card's leave: every send of it is inside one (thread-leave-guard.test.ts).
+      const byReply = src.match(/<LightReply\b[^\n]*\bleave=\{leave\}/g)?.length ?? 0
       // A pass-through (onSend={(text) => onFollowUp(t.id, text)}) on a card that is not waiting on him moves nothing.
       const passThrough = src.match(/onSend=\{\(text, images\) => onFollowUp\(t\.id, text, images\)\}/g)?.length ?? 0
-      expect(draws, `${f}: ${sends} send(s), ${draws} state.heard call(s)`).toBeGreaterThanOrEqual(sends - passThrough)
+      expect(draws + byReply, `${f}: ${sends} send(s), ${draws} state.heard call(s)`).toBeGreaterThanOrEqual(sends - passThrough)
     })
   }
 })

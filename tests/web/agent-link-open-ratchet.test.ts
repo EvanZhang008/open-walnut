@@ -75,6 +75,7 @@ const SURFACES: Record<string, 'hook' | 'fallback' | 'renderer'> = {
   'components/org/thread-card-text.tsx': 'hook',
   // The reply-is-card description (threads_reply_is_card): AgentText opens its paths from its writer.
   'components/org/thread-reply-card.tsx': 'renderer',
+  'components/org/thread-previous-summary.tsx': 'renderer',
   // A thread's Description row (threads_conversation_status): AgentText opens its paths from the summary's writer.
   'components/org/thread-description-row.tsx': 'renderer',
   // A task's thread listed above it (threads_pop_up): AgentText opens the summary's paths from its writer.

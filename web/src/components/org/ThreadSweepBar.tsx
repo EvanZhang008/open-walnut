@@ -5,7 +5,7 @@
  * that goes to the next of them, or, with none left, the words that say so; under it, while cards from before the switch are still
  * unread, one quiet line that reads them all in one act, with one Undo. Every word of the count comes
  * from the shared rule (src/core/org/thread-sweep.ts sweepWords, olderWords, ackBeforeLabel); the
- * sweep itself is useThreadSweep.ts. Off, nothing is drawn.
+ * sweep itself is useThreadSweep.ts. Off, nothing is drawn. Over lighter cards the count is two keys (ThreadLightBar.tsx).
  *
  * "Acknowledge all before <day>" first asks which cards: this view's, or every view's (the numbers
  * are the server's, read when the choice opens). Nothing is drawn as done before the server said so;
@@ -28,6 +28,7 @@
  */
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { createPortal } from 'react-dom';
+import { ApiError } from '@/api/api-error';
 import { ackSweepOlder, fetchSweepOlder, undoSweepOlder } from '@/api/org-threads-sweep';
 import { ICON_ARROW_DOWN, ICON_CHECK } from '@/components/common/Icons';
 import { NoticeClose } from '@/components/common/NoticeClose';
@@ -38,8 +39,11 @@ import { log } from '@/utils/log';
 import { ackBeforeLabel, olderWords } from '../../../../src/core/org/thread-sweep';
 import { ACK_WORD } from './stay-words';
 import { SWEEP_OLDER_KEY, SWEEP_RUN_KEY } from './thread-sweep-frame';
-import { NOTHING_TO_ACK, OLDER_SCOPE_NOTE, OLDER_UNDO_MS, REFUSED_BACK, ackOlderKey, countKeyName, olderCards, olderScopes, refusedWords, undoneWords } from './thread-sweep-page-model';
+import { NOTHING_TO_ACK, OPEN_FIRST, OLDER_KEEPS_NOTE, OLDER_SCOPE_NOTE, OLDER_UNDO_MS, REFUSED_BACK, NEEDS_UPDATE_WORDS, NOT_COUNTED_WORDS, ackOlderKey, countKeyName, olderCards, olderScopes, refusedWords, undoneWords } from './thread-sweep-page-model';
 import { failureWords, undoGone } from './thread-write-failure';
+import { useLightCard } from './light-card';
+import { shownWhole } from './long-answer';
+import { LightSweepTop } from './ThreadLightBar';
 import { useThreadSweepLineLeft } from './useThreadSweepLineLeft';
 import type { ThreadSweep } from './useThreadSweep';
 import '@/styles/org-rail.css';
@@ -65,7 +69,8 @@ function useOnceDrawn(on: boolean): boolean {
 }
 
 function SweepBar({ sweep, node }: { sweep: ThreadSweep; node: string }) {
-  const { words } = sweep;
+  const { words } = sweep, light = useLightCard();
+  const note = <span className="thread-sweep-note" role="status" data-testid="thread-sweep-note">{sweep.note && <>{sweep.note}{sweep.note !== NOTHING_TO_ACK && sweep.note !== OPEN_FIRST && <>{' \u00b7 '}<kbd className="wn-key">Space</kbd> scrolls</>}</>}</span>;
   const olderLine = useOnceDrawn(sweep.older > 0);
   // What an Undo brought back, said until the list has it: the line never reads 0 in between.
   const [brought, setBrought] = useState(0);
@@ -116,12 +121,12 @@ function SweepBar({ sweep, node }: { sweep: ThreadSweep; node: string }) {
   const doneLine = batch && !(batch.gone && sweep.older > 0 && !failure) ? batch : null;
   return (
     <div ref={barRef} className="thread-sweep" data-testid="thread-sweep">
-      <div className="thread-sweep-top">
+      {light ? <LightSweepTop sweep={sweep} note={note} /> : <div className="thread-sweep-top">
         {words.key
           ? <button type="button" className="btn btn-sm" data-testid="thread-sweep-key" {...{ [SWEEP_RUN_KEY]: '' }} aria-label={countKeyName(words.key, sweep.talks)} title={countKeyName(words.key, sweep.talks)} onClick={sweep.next}>{words.key}<span className="thread-sweep-go">{ICON_ARROW_DOWN}</span></button>
           : <span className="thread-sweep-said" data-testid="thread-sweep-said">{ICON_CHECK}{words.said}</span>}
-        <span className="thread-sweep-note" role="status" data-testid="thread-sweep-note">{sweep.note && <>{sweep.note}{sweep.note !== NOTHING_TO_ACK && <>{' · '}<kbd className="wn-key">Space</kbd> scrolls</>}</>}</span>
-      </div>
+        {note}
+      </div>}
       {doneLine ? (
         <p ref={doneRef} className="thread-sweep-older thread-sweep-older-ask" data-testid="thread-sweep-older-done" tabIndex={-1}>
           <span className="thread-sweep-said thread-sweep-words" data-testid="thread-sweep-older-done-words">{ICON_CHECK}{ACK_WORD} {olderCards(doneLine.cards)}</span>
@@ -173,6 +178,8 @@ function rowKeys(e: KeyboardEvent<HTMLDivElement>): void {
 /** "18 older cards not marked" and its key "Acknowledge all before Dec 14" (two wholes, a gap between them: thread-sweep.css), and the choice of which cards its press reads. */
 function OlderLine({ node, older, day, onPress, onDone }: { node: string; older: number; day: string; onPress: () => void; onDone: (b: Batch) => void }) {
   const [open, setOpen] = useState(false);
+  // What he has not opened is not read (long-answer.ts): the server counts and reads by what stands whole here.
+  const light = useLightCard(), whole = () => (light ? shownWhole() : undefined);
   // On a phone the choice's keys take the finger's size (is-phone-layer, as every portalled layer with family keys).
   const phone = usePhoneLayout();
   const [busy, setBusy] = useState(false);
@@ -180,6 +187,8 @@ function OlderLine({ node, older, day, onPress, onDone }: { node: string; older:
   const [failure, setFailure] = useState<string | null>(null);
   // The server's own numbers, read when the choice opens: this view's, and every view's.
   const [counts, setCounts] = useState<{ node: number; all: number } | null>(null);
+  // Over lighter cards no press goes before that answer: a server that cannot give it knows nothing of what he has not opened, and would read it.
+  const [uncounted, setUncounted] = useState<string | null>(null);
   const btnRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   // The choice starts at the line's own left edge and stays over this list (never flipped out over the chat beside it).
@@ -190,17 +199,22 @@ function OlderLine({ node, older, day, onPress, onDone }: { node: string; older:
     if (!open) return undefined;
     let live = true;
     setCounts(null);
+    setUncounted(null);
     setFailure(null);
-    fetchSweepOlder(node)
+    fetchSweepOlder(node, whole())
       .then((r) => { if (live) setCounts({ node: r.node, all: r.all }); })
-      .catch((err: unknown) => log.warn('threads', 'the count of older cards could not be read', { taskId: node, error: err instanceof Error ? err.message : String(err) }));
+      .catch((err: unknown) => {
+        log.warn('threads', 'the count of older cards could not be read', { taskId: node, error: err instanceof Error ? err.message : String(err) });
+        if (live) setUncounted(err instanceof ApiError && (err.status === 404 || err.status === 405) ? NEEDS_UPDATE_WORDS : NOT_COUNTED_WORDS);
+      });
     return () => { live = false; };
-  }, [open, node]);
+  }, [open, node]); // eslint-disable-line react-hooks/exhaustive-deps -- what stands whole is asked as it opens
   const label = ackBeforeLabel(day);
   // One scope alone is no choice: the popover is a confirm, what the press reads in a line and the
   // act as the primary key beside Cancel (2026-12-23: drawn as a single row it read as a description,
   // and Cancel was the only thing that looked like a key). Two scopes stay the rows of a menu.
-  const scopes = olderScopes(counts?.node ?? older, counts?.all ?? null);
+  const here = counts?.node ?? (light ? null : older);
+  const scopes = olderScopes(here, counts?.all ?? null, light);
   const only = scopes.length === 1 ? scopes[0]! : null;
   const confirm = !!only;
   // The first choice takes the focus (the confirm's primary key): the keyboard is in the choice, Escape
@@ -209,12 +223,13 @@ function OlderLine({ node, older, day, onPress, onDone }: { node: string; older:
   useEffect(() => {
     if (open) menuRef.current?.querySelector<HTMLButtonElement>('button[data-scope]')?.focus({ preventScroll: true });
   }, [open, confirm]);
+  const off = (scope: 'node' | 'all') => light && !counts?.[scope], why = (light && uncounted) || undefined;
   const press = async (scope: 'node' | 'all') => {
-    if (busy) return;
+    if (busy || off(scope)) return;
     setBusy(true);
     setFailure(null);
     try {
-      const made = await ackSweepOlder(scope, node);
+      const made = await ackSweepOlder(scope, node, whole());
       setOpen(false);
       onDone({ id: made.batch, cards: made.cards });
     } catch (err) {
@@ -241,19 +256,19 @@ function OlderLine({ node, older, day, onPress, onDone }: { node: string; older:
             // A row whose press is on its way stays a row (never `disabled`: that would drop the keyboard's focus out of the choice); a second press does nothing.
             <div className="thread-sweep-scope-rows" role="menu" aria-label={label} onKeyDown={rowKeys}>
               {scopes.map((s) => (
-                <button key={s.scope} type="button" role="menuitem" className="btn btn-block btn-ghost thread-sweep-scope-row" data-testid="thread-sweep-scope-row" data-scope={s.scope} aria-disabled={busy || undefined} aria-busy={busy || undefined} onClick={() => void press(s.scope)}>
+                <button key={s.scope} type="button" role="menuitem" className="btn btn-block btn-ghost thread-sweep-scope-row" data-testid="thread-sweep-scope-row" data-scope={s.scope} title={why} aria-disabled={busy || off(s.scope) || undefined} aria-busy={busy || undefined} onClick={() => void press(s.scope)}>
                   <span className="thread-sweep-scope-what">{s.what}</span>
                   <span className="thread-sweep-scope-why">{s.note}</span>
                 </button>
               ))}
             </div>
           )}
-          {failure && <SweepFailure why={failure} testId="thread-sweep-scope-failure" className="thread-sweep-scope-failure" />}
-          <p className="thread-sweep-scope-said">{OLDER_SCOPE_NOTE}</p>
+          {(failure || why) && <SweepFailure why={(failure || why)!} testId="thread-sweep-scope-failure" className="thread-sweep-scope-failure" />}
+          <p className="thread-sweep-scope-said">{light && <>{OLDER_KEEPS_NOTE} </>}{OLDER_SCOPE_NOTE}</p>
           <div className="thread-sweep-scope-acts">
             <button type="button" className={`btn btn-sm${only ? ' btn-ghost' : ''}`} data-testid="thread-sweep-scope-cancel" onClick={shut}>Cancel</button>
             {/* The confirm's key is the family's primary; while its press is on its way it stays a key (never `disabled`, as the rows). */}
-            {only && <button type="button" className="btn btn-sm btn-primary" data-testid="thread-sweep-scope-confirm" data-scope={only.scope} aria-disabled={busy || undefined} aria-busy={busy || undefined} onClick={() => void press(only.scope)}>{ackOlderKey(counts?.node ?? older)}</button>}
+            {only && <button type="button" className="btn btn-sm btn-primary" data-testid="thread-sweep-scope-confirm" data-scope={only.scope} title={why} aria-disabled={busy || off(only.scope) || undefined} aria-busy={busy || undefined} onClick={() => void press(only.scope)}>{ackOlderKey(here)}</button>}
           </div>
         </div>,
         document.body,

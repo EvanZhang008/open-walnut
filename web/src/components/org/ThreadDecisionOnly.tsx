@@ -8,7 +8,7 @@
 import { useContext, useLayoutEffect, useMemo } from 'react';
 import type { Task } from '@open-walnut/core';
 import { cardView } from '@open-walnut/thread-view';
-import type { OrgThread } from '@/api/org-threads';
+import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
 import type { DecisionOnly } from '@/components/sessions/thread-refs-context';
 import { questionAt } from '../../../../src/core/org/choice-reads';
 import { useExperimental } from '@/hooks/useExperimental';
@@ -21,12 +21,14 @@ import type { OnFollowUp } from './thread-follow-up-send';
 import { CardDecisionBoxes, decisionKindOf, type DecisionKind } from './thread-card-decision';
 import { asAsked, keptQuestionOf } from './kept-question';
 import { useCardBoxes } from './thread-card-boxes';
-import { storedOfHeld } from './thread-card-boxes-model';
+import { storedOfHeld, type CardBox } from './thread-card-boxes-model';
+import { asksAlone } from './light-request';
 import { heldDecisionOf } from './thread-decision-words';
 import { useAckStaysFor, useAckStaysList } from './ack-stay-store';
 import { decidedStands } from './thread-decided';
 import { WordsAtEnd, sendsFrom, type BoxReplyTo } from './thread-box-reply';
 import { ThreadCardId, useLeaveCard } from './useLeaveCard';
+import type { LightFootParts } from './thread-light-foot';
 import type { OrgThreadsState } from './useOrgThreads';
 import { asStored } from './request-stored-words';
 import { ChangePickContext } from './decided-parts';
@@ -52,7 +54,11 @@ export function decisionOf(t: OrgThread, a: { owner: Task | undefined; shared: R
 /** How boxesOfCard takes a decision of this kind. */
 export const decidesAs = (kind: DecisionKind | null): boolean | 'after' => (kind ? (kind === 'needs' ? true : 'after') : false);
 
-export function ThreadDecisionOnly({ t: live, owner, shared, state, onFollowUp, now, tasks, said, asked, onSays, answered, reply }: {
+export function ThreadDecisionOnly({ t: live, owner, shared, state, onFollowUp, now, tasks, said, asked, onSays, answered, reply, beside, foot }: {
+  /** The lighter card's foot, where the item it is drawn in has one (thread-light-conversation.tsx). */
+  foot?: LightFootParts | undefined;
+  /** The other boxes of the Request it was asked in, which draws it (light-request.ts). None: the decision by itself. */
+  beside?: ReadonlyArray<CardBox<OrgThreadMessage>> | undefined;
   /** How his words go once he answered it: its Reply (the Time view, by conversation). None: the place has one of its own (a chat card). */
   reply?: BoxReplyTo | null;
   t: OrgThread; owner: Task | undefined; shared: ReadonlySet<string>; state: OrgThreadsState; onFollowUp: OnFollowUp;
@@ -78,10 +84,11 @@ export function ThreadDecisionOnly({ t: live, owner, shared, state, onFollowUp, 
   const all = useMemo(() => (requests ? asStored(card, t).boxes : card), [requests, card, t]);
   // The decision's box alone: his messages it answers are in the chat, and so are words the card says.
   const boxes = useMemo(() => {
-    if (!all.decision) return { ...all, open: [], earlier: [] };
-    const { text, ...rest } = all.decision;
-    return { decision: { ...rest, messages: [], ...(text && flat(text) !== flat(said) ? { text } : {}) }, open: [], earlier: [] };
-  }, [all, said]);
+    const open = beside ? [...beside] : [];
+    if (!all.decision) return { ...all, open, earlier: [] };
+    const { text, ...rest } = beside ? asksAlone(all.decision) : all.decision;
+    return { decision: { ...rest, messages: [], ...(text && flat(text) !== flat(said) ? { text } : {}) }, open, earlier: [] };
+  }, [all, said, beside]);
   // Greyed where it stands after his choice, as a card is (useAckStay.tsx).
   const greyed = !!stay?.whole;
   const chose = stay?.said ? stay.word : undefined;
@@ -102,7 +109,7 @@ export function ThreadDecisionOnly({ t: live, owner, shared, state, onFollowUp, 
         saidAbove={says ? drawn : said}
         // In a list each item is a part of its thread, and the list says which draws these.
         field={own && <WordsAtEnd t={t} asks={!!kind} boxes={null} to={own} />}
-        box={{ t, now, state, leave, tasks, description: null, describedAbove: true, decides: true, ...(reply ? { reply } : {}), ...(owner ? { node: owner.id } : {}) }} />
+        box={{ t, now, state, leave, tasks, description: null, describedAbove: true, decides: true, unfolded: !!beside, decisionAlone: !beside, ...(foot ? { foot } : {}), ...(reply ? { reply } : {}), ...(owner ? { node: owner.id } : {}) }} />
     </div></ChangePickContext.Provider>
   );
 }

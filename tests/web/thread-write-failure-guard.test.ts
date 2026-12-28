@@ -73,6 +73,8 @@ const WRITERS: Record<string, string> = {
   'web/src/components/org/thread-card-boxes.tsx': 'web/src/components/org/thread-card-boxes.tsx',
   'web/src/components/org/RequestCard.tsx': 'web/src/components/org/RequestCard.tsx',
   'web/src/components/org/EachResponse.tsx': 'web/src/components/org/EachResponse.tsx',
+  'web/src/components/org/thread-light-conversation.tsx': 'web/src/components/org/thread-light-conversation.tsx',
+  'web/src/components/org/thread-light-answer.tsx': 'web/src/components/org/thread-light-answer.tsx',
   // His Undo of what an agent did to the thread: on that Undo's own line.
   'web/src/components/org/ThreadUndoLine.tsx': 'web/src/components/org/ThreadUndoLine.tsx',
   // Holding words seen on his screen, written quietly (writeSeen): no press of his, so a refused one says nothing.
@@ -86,6 +88,7 @@ const WRITERS: Record<string, string> = {
   // The greyed list's own write (threads_ack_stays): passes his control on to the store unchanged.
   'web/src/components/org/useAckStay.tsx': 'web/src/components/org/OrgThreads.tsx',
   // A thread's card in a task's chat (threads_chat_cards): its Acknowledge and Undo; a refused or skipped one is said beside the key.
+  'web/src/components/sessions/chat-card-lighter.tsx': 'web/src/components/sessions/chat-card-lighter.tsx',
   'web/src/components/sessions/chat-thread-card.tsx': 'web/src/components/sessions/chat-thread-card.tsx',
 }
 /** Where card writes are sent from: the Org surfaces, and the chat's thread cards. */

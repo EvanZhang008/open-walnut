@@ -18,9 +18,9 @@ import type { MouseEvent, ReactNode } from 'react';
 import { log } from '@/utils/log';
 import { jumpTo } from '@/hooks/scroll-jump';
 import { jumpBlock } from '@/utils/chat-room';
-import { LATEST_WORDS, OPEN_WORDS, type FootLook } from './chat-thread-card-model';
+import { LATEST_WORDS, NEWER_WORDS, OPEN_WORDS, type FootLook } from './chat-thread-card-model';
 import { STAY_LIVE } from '@/utils/stay-live';
-import { ICON_CHECK } from '@/components/common/Icons';
+import { ICON_ARROW_DOWN, ICON_CHECK } from '@/components/common/Icons';
 import { ACK_WORD, UNDO_WORD } from '@/components/org/stay-words';
 import { MESSAGE_KEYS } from '@/components/org/message-keys';
 import { REPLY_WORDS } from './chat-card-reply-model';
@@ -50,9 +50,10 @@ export function FootStanding({ over = null, children }: { over?: ReactNode; chil
  * The "Latest reply" link (a quiet foot line's, a light card's: chat-thread-card-light.tsx): scrolls the
  * chat to the newest card of thread `threadId` drawn after its own card, its title focused; none such in
  * this chat: the thread opens where the title opens it (`onOpen`). `quiet`: the family's quiet link, as
- * the light card's title beside it (buttons.css .btn-link-quiet).
+ * the light card's title beside it (buttons.css .btn-link-quiet). `newer`: "Newer reply" with an arrow, at the end of the
+ * lighter card's head (chat-card-lighter.tsx), a key by itself and no link in a sentence.
  */
-export function LatestLink({ threadId, onOpen, quiet }: { threadId: string; onOpen: () => void; quiet?: boolean }) {
+export function LatestLink({ threadId, onOpen, quiet, newer }: { threadId: string; onOpen: () => void; quiet?: boolean; newer?: boolean }) {
   const onLatest = (e: MouseEvent<HTMLButtonElement>) => {
     e.stopPropagation();
     const own = e.currentTarget.closest(CHAT_CARD_ROWS);
@@ -63,7 +64,7 @@ export function LatestLink({ threadId, onOpen, quiet }: { threadId: string; onOp
     jumpTo(to, { block: jumpBlock(to) });
     to.querySelector<HTMLElement>('[data-testid="chat-thread-card-title"]')?.focus({ preventScroll: true });
   };
-  return <button type="button" className={`btn btn-link btn-link-inline${quiet ? ' btn-link-quiet' : ''}`} data-testid="chat-thread-card-line-link" onClick={onLatest} {...STAY_LIVE}>{LATEST_WORDS}</button>;
+  return <button type="button" className={newer ? 'btn btn-link btn-link-title btn-link-quiet' : `btn btn-link btn-link-inline${quiet ? ' btn-link-quiet' : ''}`} data-testid="chat-thread-card-line-link" onClick={onLatest} {...STAY_LIVE}>{newer ? <span>{NEWER_WORDS} <span className="wn-text-icon" aria-hidden="true">{ICON_ARROW_DOWN}</span></span> : LATEST_WORDS}</button>;
 }
 
 export function FootLine({ look, status, standing, state, threadId, onOpen, stay, ack, seat = false, failure, children }: {

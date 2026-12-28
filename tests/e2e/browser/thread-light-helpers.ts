@@ -1,0 +1,81 @@
+/** What the browser specs of the lighter thread card (threads_light_card) share: its answers, its keys, and what moved while he pressed. */
+import type { Locator, Page } from '@playwright/test'
+import { framesDrawn } from './thread-close-motion-helpers'
+
+export const answer = (card: Locator, words: string) => card.getByTestId('org-request-response').filter({ hasText: words })
+export const key = (el: Locator, name: string) => el.getByRole('button', { name, exact: true }).filter({ visible: true })
+
+/** Where each of `els` stands on every frame while `during` runs: the most any edge of it was off. */
+export async function moved(page: Page, els: Locator[], during: () => Promise<void>): Promise<number[]> {
+  const hs = await Promise.all(els.map((x) => x.elementHandle()))
+  await page.evaluate((list) => {
+    const w = window as Window & { offs?: number[] | null }, edges = (x: Element) => { const r = x.getBoundingClientRect(); return [r.top, r.left, r.width, r.height] }
+    const was = list.map((x) => edges(x!))
+    w.offs = list.map(() => 0)
+    const read = () => { if (!w.offs) return; list.forEach((x, i) => { w.offs![i] = Math.max(w.offs![i]!, x!.isConnected ? Math.max(...edges(x!).map((v, j) => Math.abs(v - was[i]![j]!))) : 1e4) }); requestAnimationFrame(read) }
+    read()
+  }, hs)
+  await during()
+  await framesDrawn(page, 20)
+  return page.evaluate(() => { const w = window as Window & { offs?: number[] | null }, o = w.offs!; w.offs = null; return o.map((x) => Math.round(x * 10) / 10) })
+}
+
+/**
+ * What is wrong in the drawing of `card` at the width it has now: two texts or keys on each other, words cut at an edge or
+ * broken in their middle, a hint in an empty field that does not fit, anything past the card's own edge. None: it is sound.
+ */
+export const crowded = (card: Locator): Promise<string[]> => card.evaluate((root) => {
+  const edge = root.getBoundingClientRect(), out: string[] = [], parts: Array<{ el: Element; name: string; r: DOMRect }> = []
+  /** Up to the card: the boxes that cut what is in them; null: it is not drawn, or only read out. */
+  const cuts = (el: Element | null): DOMRect[] | null => {
+    const all: DOMRect[] = []
+    // A hidden part may hold one that is not.
+    if (el && getComputedStyle(el).visibility === 'hidden') return null
+    for (let e = el; e && e !== root.parentElement; e = e.parentElement) {
+      const s = getComputedStyle(e), r = e.getBoundingClientRect()
+      if (s.opacity === '0' || s.display === 'none' || s.color === 'rgba(0, 0, 0, 0)' || (s.position === 'absolute' && r.width <= 1)) return null
+      if (s.overflowX === 'auto' || s.overflowX === 'scroll') return null
+      if (s.overflowX !== 'visible' && s.display !== 'inline') all.push(r)
+    }
+    return all
+  }
+  /** Folded away under the end of its box (his long words show two lines). */
+  const under = (r: DOMRect, by: DOMRect[]) => by.some((c) => r.top >= c.bottom - 2 || r.bottom <= c.top + 2)
+  const KEY = 'button, textarea, input, a[href]', cut = (r: DOMRect, by: DOMRect[]) => by.some((c) => r.right > c.right + 1.5 || r.left < c.left - 1.5)
+  for (const el of Array.from(root.querySelectorAll(KEY))) {
+    const r = el.getBoundingClientRect(), by = cuts(el), name = (el.textContent || el.getAttribute('aria-label') || el.getAttribute('placeholder') || '').trim().slice(0, 24)
+    if (!by || !r.width || el.closest('[inert]') || el.closest('.org-request-more')) continue
+    parts.push({ el, name, r })
+    if (cut(r, by)) out.push(`cut: ${name}`)
+  }
+  const texts = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
+  for (let n = texts.nextNode(); n; n = texts.nextNode()) {
+    const by = n.textContent!.trim() ? cuts(n.parentElement) : null
+    if (!by || n.parentElement!.closest('textarea, [inert]')) continue
+    const range = document.createRange()
+    for (const word of n.textContent!.matchAll(/[A-Za-z0-9:']+|[^\sA-Za-z0-9:']/g)) {
+      range.setStart(n, word.index); range.setEnd(n, word.index + word[0].length)
+      const lines = Array.from(range.getClientRects()).filter((r) => r.width > 0 && !under(r, by))
+      if (new Set(lines.map((r) => Math.round(r.top))).size > 1) out.push(`broken: ${word[0]}`)
+      // One line of a key that opens the rest (the card's latest) is cut on purpose.
+      if (!n.parentElement!.closest('[aria-expanded]') && lines.some((r) => cut(r, by))) out.push(`cut: ${word[0]} (${n.textContent!.trim().slice(0, 24)})`)
+    }
+    range.selectNodeContents(n)
+    // "... More" lies over the end of his words, on a ground of its own.
+    if (!n.parentElement!.closest('button, .org-request-more')) for (const r of Array.from(range.getClientRects())) if (r.width && !cut(r, by) && !under(r, by)) parts.push({ el: n.parentElement!, name: n.textContent!.trim().slice(0, 24), r })
+  }
+  for (const f of Array.from(root.querySelectorAll('textarea'))) {
+    if (f.value || !f.placeholder || !f.clientWidth || cuts(f) === null) continue
+    const s = getComputedStyle(f), ink = document.createElement('canvas').getContext('2d')!
+    ink.font = getComputedStyle(f, '::placeholder').font || s.font
+    const need = ink.measureText(f.placeholder).width, has = f.clientWidth - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight)
+    if (need > has + 1) out.push(`hint cut: ${f.placeholder} ${Math.round(need)} in ${Math.round(has)}`)
+  }
+  for (const { name, r } of parts) if (r.right > edge.right + 0.5 || r.left < edge.left - 0.5 || r.bottom > edge.bottom + 0.5) out.push(`past the edge: ${name}`)
+  for (const [i, a] of parts.entries()) for (const b of parts.slice(i + 1)) {
+    if (a.el === b.el || a.el.contains(b.el) || b.el.contains(a.el)) continue
+    const x = Math.min(a.r.right, b.r.right) - Math.max(a.r.left, b.r.left), y = Math.min(a.r.bottom, b.r.bottom) - Math.max(a.r.top, b.r.top)
+    if (x > 1 && y > 3) out.push(`on each other: ${a.name} | ${b.name} ${Math.round(x)}`)
+  }
+  return [...new Set(out)]
+})

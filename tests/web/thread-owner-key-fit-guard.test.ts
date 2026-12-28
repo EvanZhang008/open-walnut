@@ -47,7 +47,7 @@ describe('the task-below key on a card head gives way inside itself, never whole
 
   it('the key is the line\'s direct child in the card, so the rule reaches it', () => {
     const src = readFileSync(join(WEB, 'components/org/PoppedThreadCard.tsx'), 'utf8')
-    const line = /<span className="org-thread-from"[^>]*>([\s\S]*?)<\/span>\s*\n\s*<ThreadIdMark/.exec(src)?.[1] ?? ''
+    const line = /<span className="org-thread-from"[^>]*>([\s\S]*?)<\/span>\s*\n\s*(?:<ThreadIdMark|\);)/.exec(src)?.[1] ?? ''
     // Every owner key of the line (the live one and the name of a task gone) is a plain .org-thread-link of the line.
     const keys = [...line.matchAll(/<(button|span)[^>]*data-testid="org-thread-owner"[^>]*>/g)].map((m) => m[0])
     expect(keys.length).toBe(2)

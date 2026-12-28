@@ -146,7 +146,7 @@ export function useHeadBadge<B extends ThreadBadge | null>(badge: B, c: { status
 }
 
 type BoxStatus = NonNullable<ReturnType<typeof boxStatusOf>>;
-const boxWord = ({ status, until, ended }: BoxStatus, now: number): string => (ended && status === 'acknowledged' ? endedWord(ended) : until ? `${STATUS_LOOK[status].word} until ${pointInTime(until, { now })}` : STATUS_LOOK[status].word);
+export const boxWord = ({ status, until, ended }: BoxStatus, now: number): string => (ended && status === 'acknowledged' ? endedWord(ended) : until ? `${STATUS_LOOK[status].word} until ${pointInTime(until, { now })}` : STATUS_LOOK[status].word);
 
 /** A box's own status: its dot and word, a snoozed one with the time it comes back. The one element every card's box draws it with. `room`: the word whose room it takes. */
 export function ConversationWord({ now, room, ...s }: BoxStatus & { now: number; room?: string }) {
@@ -169,8 +169,8 @@ export function withoutPick(word: ReactNode): ReactNode {
 }
 
 /** The room of a word in its row: of one that waits on him, that of the longest word his press leaves in its place, so nothing beside it moves then. */
-const wordRoom = (s: BoxStatus, now: number): string => {
-  const word = boxWord(s, now), after = STATUS_LOOK.acknowledged.word;
+const wordRoom = (s: BoxStatus, now: number, after: string): string => {
+  const word = boxWord(s, now);
   return STATUS_LOOK[s.status].tone === 'error' && word.length < after.length ? after : word;
 };
 
@@ -180,9 +180,9 @@ const wordRoom = (s: BoxStatus, now: number): string => {
  * since put there (2026-12-26: he put a decision aside, then answered it, and the time went 81 px left as the server took the
  * Snooze's end away).
  */
-export function ConversationWordKept({ id, s, now }: { id: string; s: BoxStatus | null; now: number }) {
+export function ConversationWordKept({ id, s, now, after = STATUS_LOOK.acknowledged.word }: { id: string; s: BoxStatus | null; now: number; /** The longest word his press leaves in its place. */ after?: string }) {
   const first = useStayHeld(id, s), stays = useAckStaysOf((m) => !!id && m.stays.has(id));
-  const said = s && { s, word: wordRoom(s, now) }, [most, setMost] = useState(said);
+  const said = s && { s, word: wordRoom(s, now, after) }, [most, setMost] = useState(said);
   const room = stays && most && most.word.length >= (said?.word.length ?? 0) ? most : said;
   if (most?.word !== room?.word) setMost(() => room);
   // While the stay holds that room the option he picked is said beside it, by his answer's own label: the word here never grows.

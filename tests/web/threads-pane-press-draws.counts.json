@@ -2,7 +2,6 @@
   "steps": {
     "acknowledge a card's last box": {
       "card": {
-        "AckStayLabel": 2,
         "AgentText": 4,
         "Asked": 2,
         "AtPressDrawn": 4,
@@ -10,62 +9,49 @@
         "BoxesGround": 2,
         "BoxStayLabel": 3,
         "Bubble": 2,
-        "CardAckAll": 2,
-        "CardBoxMenu": 2,
+        "CardBoxMenu": 4,
         "CardDecisionBoxes": 2,
-        "CardField": 2,
-        "CardHeadName": 2,
-        "CardStayLabel": 2,
-        "CardStayTools": 2,
         "CardWords": 2,
         "CardWriteFailure": 4,
-        "ChatInput": 2,
-        "ChatInputBody": 2,
-        "ClassicDrawingPad": 2,
         "ClearKey": 2,
-        "ComposerAttachmentStrip": 2,
-        "ComposerCamera": 2,
-        "CopyableId": 2,
-        "CrashProbe": 2,
-        "DrawingPad": 2,
-        "EachResponse": 2,
-        "Field": 2,
-        "FieldNote": 2,
+        "DisclosureButton": 2,
+        "DisclosureChevron": 2,
         "Fold": 2,
         "FoldStayHead": 2,
-        "FollowUp": 2,
         "HisOwnWords": 2,
         "KeepReading": 2,
+        "LeftReplies": 2,
+        "LightAckAll": 2,
+        "LightAnswer": 2,
+        "LightFoot": 2,
+        "LightHead": 2,
+        "LightMenu": 2,
+        "LightOpening": 2,
+        "LightReply": 2,
+        "LightSaid": 2,
+        "LightTime": 4,
+        "LightTitle": 2,
         "LiveWhen": 2,
-        "MenuCaret": 2,
-        "MicButton": 2,
         "Name": 2,
         "NoticeClose": 2,
-        "OrgThreadSnooze": 2,
-        "RegionErrorBoundary": 2,
-        "ReplyComposer": 2,
         "RequestAsked": 2,
         "RequestCard": 2,
         "Responses": 2,
         "RowWords": 2,
-        "StayLabel": 4,
+        "Seat": 2,
+        "StayLabel": 3,
         "StayWord": 2,
         "ThreadApprovals": 2,
         "ThreadCard": 2,
         "ThreadCardBoxes": 2,
-        "ThreadDescriptionRow": 2,
-        "ThreadIdMark": 2,
         "ThreadOutdated": 2,
-        "ThreadParentLine": 2,
         "ThreadReplyDescription": 2,
-        "ThreadState": 2,
         "ThreadSweepFoot": 2,
         "ThreadTitle": 2,
-        "ThreadTools": 2,
+        "ThreadUndoLine": 2,
+        "ToDecide": 2,
         "TopicThreadBadge": 2,
         "Words": 2,
-        "ThreadCardMenu": 2,
-        "ThreadUndoLine": 2,
         "WordsAtEnd": 2
       },
       "others": {},
@@ -73,10 +59,12 @@
       "page": {
         "AckStayRing": 1,
         "CardsSoon": 2,
-        "DisclosureButton": 6,
-        "DisclosureChevron": 6,
+        "DisclosureButton": 3,
+        "DisclosureChevron": 3,
         "FeedLayer": 3,
         "GroupCount": 6,
+        "LightClear": 3,
+        "LightSweepTop": 3,
         "MenuCaret": 3,
         "OrganizeOn": 3,
         "OrgThreads": 2,
@@ -85,7 +73,7 @@
         "OrgThreadsWatching": 3,
         "Pane": 2,
         "SweepBar": 3,
-        "ThreadGroupHead": 6,
+        "ThreadGroupHead": 3,
         "ThreadListBar": 3,
         "ThreadOrganize": 3,
         "ThreadOrganizeKey": 3,
@@ -97,7 +85,6 @@
     },
     "acknowledge a card's last box, five cards greyed": {
       "card": {
-        "AckStayLabel": 2,
         "AgentText": 4,
         "Asked": 2,
         "AtPressDrawn": 4,
@@ -105,100 +92,90 @@
         "BoxesGround": 2,
         "BoxStayLabel": 3,
         "Bubble": 2,
-        "CardAckAll": 2,
-        "CardBoxMenu": 2,
+        "CardBoxMenu": 4,
         "CardDecisionBoxes": 2,
-        "CardField": 2,
-        "CardHeadName": 2,
-        "CardStayLabel": 2,
-        "CardStayTools": 2,
         "CardWords": 2,
         "CardWriteFailure": 4,
-        "ChatInput": 2,
-        "ChatInputBody": 2,
-        "ClassicDrawingPad": 2,
         "ClearKey": 3,
-        "ComposerAttachmentStrip": 2,
-        "ComposerCamera": 2,
-        "CopyableId": 2,
-        "CrashProbe": 2,
-        "DrawingPad": 2,
-        "EachResponse": 2,
-        "Field": 2,
-        "FieldNote": 2,
+        "DisclosureButton": 2,
+        "DisclosureChevron": 2,
         "Fold": 2,
         "FoldStayHead": 2,
-        "FollowUp": 2,
         "HisOwnWords": 2,
         "KeepReading": 2,
+        "LeftReplies": 2,
+        "LightAckAll": 2,
+        "LightAnswer": 2,
+        "LightFoot": 2,
+        "LightHead": 2,
+        "LightMenu": 2,
+        "LightOpening": 2,
+        "LightReply": 2,
+        "LightSaid": 2,
+        "LightTime": 4,
+        "LightTitle": 2,
         "LiveWhen": 2,
-        "MenuCaret": 2,
-        "MicButton": 2,
         "Name": 2,
         "NoticeClose": 2,
-        "OrgThreadSnooze": 2,
-        "RegionErrorBoundary": 2,
-        "ReplyComposer": 2,
         "RequestAsked": 2,
         "RequestCard": 2,
         "Responses": 2,
         "RowWords": 2,
-        "StayLabel": 4,
+        "Seat": 2,
+        "StayLabel": 3,
         "StayWord": 3,
         "ThreadApprovals": 2,
         "ThreadCard": 2,
         "ThreadCardBoxes": 2,
-        "ThreadDescriptionRow": 2,
-        "ThreadIdMark": 2,
         "ThreadOutdated": 2,
-        "ThreadParentLine": 2,
         "ThreadReplyDescription": 2,
-        "ThreadState": 2,
         "ThreadSweepFoot": 2,
         "ThreadTitle": 2,
-        "ThreadTools": 2,
+        "ThreadUndoLine": 2,
+        "ToDecide": 2,
         "TopicThreadBadge": 2,
         "Words": 2,
-        "ThreadCardMenu": 2,
-        "ThreadUndoLine": 2,
         "WordsAtEnd": 2
       },
       "others": {
-        "AckStayLabel": 5,
         "AgentText": 10,
         "Asked": 5,
         "AtPressDrawn": 5,
         "AtPressRoot": 5,
         "Bubble": 5,
-        "CardAckAll": 5,
-        "CardBoxMenu": 5,
-        "CardStayLabel": 5,
-        "CardStayTools": 5,
+        "CardBoxMenu": 10,
         "CardWords": 5,
-        "EachResponse": 5,
         "Fold": 5,
         "FoldStayHead": 5,
         "HisOwnWords": 5,
+        "LeftReplies": 5,
+        "LightAckAll": 5,
+        "LightAnswer": 5,
+        "LightOpening": 5,
+        "LightSaid": 5,
+        "LightTime": 10,
+        "LightTitle": 5,
         "LiveWhen": 5,
         "Name": 5,
         "RequestAsked": 5,
         "RequestCard": 5,
         "Responses": 5,
         "RowWords": 5,
-        "StayLabel": 5,
+        "Seat": 10,
         "ThreadApprovals": 5,
         "ThreadReplyDescription": 5,
-        "ThreadState": 5,
         "Words": 5
       },
       "otherCards": 5,
       "page": {
         "AckStayRing": 1,
         "CardsSoon": 2,
-        "DisclosureButton": 6,
-        "DisclosureChevron": 6,
+        "DisclosureButton": 3,
+        "DisclosureChevron": 3,
         "FeedLayer": 3,
         "GroupCount": 6,
+        "LightClear": 3,
+        "LightSweepTop": 3,
         "MenuCaret": 3,
         "OrganizeOn": 3,
         "OrgThreads": 2,
@@ -207,7 +184,7 @@
         "OrgThreadsWatching": 3,
         "Pane": 2,
         "SweepBar": 3,
-        "ThreadGroupHead": 6,
+        "ThreadGroupHead": 3,
         "ThreadListBar": 3,
         "ThreadOrganize": 3,
         "ThreadOrganizeKey": 3,
@@ -219,53 +196,31 @@
     },
     "acknowledge all of a card": {
       "card": {
-        "AckStayLabel": 2,
         "AtPressDrawn": 1,
         "AtPressRoot": 1,
         "BoxesGround": 1,
-        "CardAckAll": 1,
         "CardDecisionBoxes": 1,
-        "CardField": 1,
-        "CardHeadName": 1,
-        "CardStayLabel": 1,
-        "CardStayTools": 1,
         "CardWriteFailure": 1,
-        "ChatInput": 1,
-        "ChatInputBody": 1,
-        "ClassicDrawingPad": 1,
-        "ClearKey": 1,
-        "ComposerAttachmentStrip": 1,
-        "ComposerCamera": 1,
-        "CopyableId": 1,
-        "CrashProbe": 1,
-        "DrawingPad": 1,
-        "Field": 1,
-        "FieldNote": 1,
+        "DisclosureButton": 1,
+        "DisclosureChevron": 1,
         "FoldStayHead": 1,
-        "FollowUp": 1,
         "KeepReading": 1,
-        "MenuCaret": 1,
-        "MicButton": 1,
+        "LightAckAll": 1,
+        "LightFoot": 1,
+        "LightHead": 1,
+        "LightMenu": 1,
+        "LightReply": 1,
         "NoticeClose": 1,
-        "OrgThreadSnooze": 1,
-        "RegionErrorBoundary": 1,
-        "ReplyComposer": 1,
-        "StayLabel": 2,
-        "StayWord": 1,
+        "Seat": 1,
         "ThreadApprovals": 1,
         "ThreadCard": 1,
         "ThreadCardBoxes": 1,
-        "ThreadDescriptionRow": 1,
-        "ThreadIdMark": 1,
         "ThreadOutdated": 1,
-        "ThreadParentLine": 1,
-        "ThreadState": 1,
         "ThreadSweepFoot": 1,
         "ThreadTitle": 1,
-        "ThreadTools": 1,
-        "TopicThreadBadge": 1,
-        "ThreadCardMenu": 1,
         "ThreadUndoLine": 1,
+        "ToDecide": 1,
+        "TopicThreadBadge": 1,
         "WordsAtEnd": 1
       },
       "others": {},
@@ -273,10 +228,12 @@
       "page": {
         "AckStayRing": 1,
         "CardsSoon": 2,
-        "DisclosureButton": 6,
-        "DisclosureChevron": 6,
+        "DisclosureButton": 3,
+        "DisclosureChevron": 3,
         "FeedLayer": 3,
         "GroupCount": 6,
+        "LightClear": 3,
+        "LightSweepTop": 3,
         "MenuCaret": 3,
         "OrganizeOn": 3,
         "OrgThreads": 2,
@@ -285,7 +242,7 @@
         "OrgThreadsWatching": 3,
         "Pane": 2,
         "SweepBar": 3,
-        "ThreadGroupHead": 6,
+        "ThreadGroupHead": 3,
         "ThreadListBar": 3,
         "ThreadOrganize": 3,
         "ThreadOrganizeKey": 3,
@@ -298,10 +255,12 @@
     "the node's task is replaced, its thread counts alone changed": {
       "page": {
         "CardsSoon": 1,
-        "DisclosureButton": 2,
-        "DisclosureChevron": 2,
+        "DisclosureButton": 1,
+        "DisclosureChevron": 1,
         "FeedLayer": 1,
         "GroupCount": 2,
+        "LightClear": 1,
+        "LightSweepTop": 1,
         "MenuCaret": 1,
         "OrganizeOn": 1,
         "OrgThreads": 1,
@@ -310,7 +269,7 @@
         "OrgThreadsWatching": 1,
         "Pane": 1,
         "SweepBar": 1,
-        "ThreadGroupHead": 2,
+        "ThreadGroupHead": 1,
         "ThreadListBar": 1,
         "ThreadOrganize": 1,
         "ThreadOrganizeKey": 1,
@@ -322,70 +281,55 @@
     "the rows arrive again, equal": {},
     "a thread the chat names is renamed": {
       "card": {
-        "AckStayLabel": 1,
         "AgentText": 2,
         "Asked": 1,
         "AtPressDrawn": 2,
         "AtPressRoot": 2,
         "BoxesGround": 1,
         "Bubble": 1,
-        "CardAckAll": 1,
-        "CardBoxMenu": 1,
+        "CardBoxMenu": 2,
         "CardDecisionBoxes": 1,
-        "CardField": 1,
-        "CardHeadName": 1,
         "CardIdWordsOf": 1,
-        "CardStayLabel": 1,
-        "CardStayTools": 1,
         "CardWords": 1,
         "CardWriteFailure": 2,
-        "ChatInput": 1,
-        "ChatInputBody": 1,
-        "ClassicDrawingPad": 1,
-        "ComposerAttachmentStrip": 1,
-        "ComposerCamera": 1,
-        "CopyableId": 1,
-        "CrashProbe": 1,
-        "DrawingPad": 1,
-        "EachResponse": 1,
-        "Field": 1,
-        "FieldNote": 1,
+        "DisclosureButton": 1,
+        "DisclosureChevron": 1,
         "Fold": 1,
         "FoldStayHead": 1,
-        "FollowUp": 1,
         "HisOwnWords": 1,
         "KeepReading": 1,
+        "LeftReplies": 1,
+        "LightAckAll": 1,
+        "LightAnswer": 1,
+        "LightFoot": 1,
+        "LightHead": 1,
+        "LightMenu": 1,
+        "LightOpening": 1,
+        "LightReply": 1,
+        "LightSaid": 1,
+        "LightTime": 2,
+        "LightTitle": 1,
         "LiveWhen": 1,
-        "MenuCaret": 1,
-        "MicButton": 1,
         "Name": 1,
         "NoticeClose": 1,
-        "OrgThreadSnooze": 1,
-        "RegionErrorBoundary": 1,
-        "ReplyComposer": 1,
         "RequestAsked": 1,
         "RequestCard": 1,
         "RequestRow": 1,
         "Responses": 1,
         "RowWords": 1,
-        "StayLabel": 1,
+        "Seat": 1,
         "ThreadApprovals": 1,
         "ThreadCard": 1,
         "ThreadCardBoxes": 1,
-        "ThreadDescriptionRow": 1,
-        "ThreadIdMark": 1,
         "ThreadItem": 1,
         "ThreadOutdated": 1,
-        "ThreadParentLine": 1,
         "ThreadReplyDescription": 1,
-        "ThreadState": 1,
         "ThreadSweepFoot": 1,
         "ThreadTitle": 1,
-        "ThreadTools": 1,
+        "ThreadUndoLine": 1,
+        "ToDecide": 1,
         "TopicThreadBadge": 1,
         "Words": 1,
-        "ThreadCardMenu": 1,
-        "ThreadUndoLine": 1,
         "WordsAtEnd": 1
       },
       "others": {},
@@ -393,11 +337,13 @@
       "page": {
         "CardsSoon": 1,
         "CopyableId": 1,
-        "DisclosureButton": 2,
-        "DisclosureChevron": 2,
+        "DisclosureButton": 1,
+        "DisclosureChevron": 1,
         "FeedLayer": 1,
         "FiledThreadLine": 1,
         "GroupCount": 2,
+        "LightClear": 1,
+        "LightSweepTop": 1,
         "MenuCaret": 1,
         "OrganizeOn": 1,
         "OrgThreads": 1,
@@ -408,7 +354,7 @@
         "ReplyArc": 2,
         "ReplyThreadLine": 1,
         "SweepBar": 1,
-        "ThreadGroupHead": 2,
+        "ThreadGroupHead": 1,
         "ThreadIdMark": 1,
         "ThreadListBar": 1,
         "ThreadOpenLink": 2,
@@ -436,10 +382,12 @@
       "otherCards": 0,
       "page": {
         "CardsSoon": 1,
-        "DisclosureButton": 2,
-        "DisclosureChevron": 2,
+        "DisclosureButton": 1,
+        "DisclosureChevron": 1,
         "FeedLayer": 1,
         "GroupCount": 2,
+        "LightClear": 1,
+        "LightSweepTop": 1,
         "MenuCaret": 1,
         "OrganizeOn": 1,
         "OrgThreads": 1,
@@ -447,7 +395,7 @@
         "OrgThreadsCards": 1,
         "Pane": 1,
         "SweepBar": 1,
-        "ThreadGroupHead": 2,
+        "ThreadGroupHead": 1,
         "ThreadListBar": 1,
         "ThreadOrganize": 1,
         "ThreadOrganizeKey": 1,
@@ -563,18 +511,6 @@
       "why": "the card he acknowledged is drawn again at the press as its folded one-line item, with the stay label on that line: parts of that one card, drawn for the card the press is about"
     },
     {
-      "at": "acknowledge a card's last box > card > DisclosureButton",
-      "from": 0,
-      "to": 3,
-      "why": "a message with nothing left for him is drawn as one grey line with its own fold key (the one-line message): these parts draw with their card in place of the open box, whose own counts fell"
-    },
-    {
-      "at": "acknowledge a card's last box > card > DisclosureChevron",
-      "from": 0,
-      "to": 3,
-      "why": "a message with nothing left for him is drawn as one grey line with its own fold key (the one-line message): these parts draw with their card in place of the open box, whose own counts fell"
-    },
-    {
       "at": "acknowledge a card's last box > card > FoldedStayLabel",
       "from": 0,
       "to": 1,
@@ -591,18 +527,6 @@
       "from": 0,
       "to": 1,
       "why": "the card he acknowledged is drawn again at the press as its folded one-line item, with the stay label on that line: parts of that one card, drawn for the card the press is about"
-    },
-    {
-      "at": "acknowledge a card's last box, five cards greyed > card > DisclosureButton",
-      "from": 0,
-      "to": 3,
-      "why": "a message with nothing left for him is drawn as one grey line with its own fold key (the one-line message): these parts draw with their card in place of the open box, whose own counts fell"
-    },
-    {
-      "at": "acknowledge a card's last box, five cards greyed > card > DisclosureChevron",
-      "from": 0,
-      "to": 3,
-      "why": "a message with nothing left for him is drawn as one grey line with its own fold key (the one-line message): these parts draw with their card in place of the open box, whose own counts fell"
     },
     {
       "at": "acknowledge a card's last box, five cards greyed > card > FoldedStayLabel",
@@ -715,12 +639,6 @@
     {
       "at": "acknowledge a card's last box > card > CardAckAll",
       "from": 3,
-      "to": 4,
-      "why": "his Acknowledge no longer folds the message or the card to a line (2026-12-23, \"this page must be static\"): it stays drawn whole, greyed where it stands"
-    },
-    {
-      "at": "acknowledge a card's last box > card > CardBoxMenu",
-      "from": 0,
       "to": 4,
       "why": "his Acknowledge no longer folds the message or the card to a line (2026-12-23, \"this page must be static\"): it stays drawn whole, greyed where it stands"
     },
@@ -1025,12 +943,6 @@
       "why": "his Acknowledge no longer folds the message or the card to a line (2026-12-23, \"this page must be static\"): it stays drawn whole, greyed where it stands"
     },
     {
-      "at": "acknowledge a card's last box, five cards greyed > card > CardBoxMenu",
-      "from": 0,
-      "to": 4,
-      "why": "his Acknowledge no longer folds the message or the card to a line (2026-12-23, \"this page must be static\"): it stays drawn whole, greyed where it stands"
-    },
-    {
       "at": "acknowledge a card's last box, five cards greyed > card > CardBoxRow",
       "from": 0,
       "to": 4,
@@ -1290,12 +1202,6 @@
     },
     {
       "at": "acknowledge a card's last box, five cards greyed > others > Bubble",
-      "from": 0,
-      "to": 5,
-      "why": "his Acknowledge no longer folds the message or the card to a line (2026-12-23, \"this page must be static\"): it stays drawn whole, greyed where it stands"
-    },
-    {
-      "at": "acknowledge a card's last box, five cards greyed > others > CardBoxMenu",
       "from": 0,
       "to": 5,
       "why": "his Acknowledge no longer folds the message or the card to a line (2026-12-23, \"this page must be static\"): it stays drawn whole, greyed where it stands"
@@ -2055,6 +1961,474 @@
       "from": 0,
       "to": 1,
       "why": "the one place that draws words he left for a question the thread asks no more, now also over a card with no field (it was drawn inside the field's own component): drawn once with CardField, and empty while he left none"
+    },
+    {
+      "at": "acknowledge a card's last box > page > LightClear",
+      "from": 0,
+      "to": 3,
+      "why": "over lighter cards (threads_light_card) the count's line of the bar is a component of its own, and its Clear all another: each draws with the bar's own row and never without it"
+    },
+    {
+      "at": "acknowledge a card's last box > page > LightSweepTop",
+      "from": 0,
+      "to": 3,
+      "why": "over lighter cards (threads_light_card) the count's line of the bar is a component of its own, and its Clear all another: each draws with the bar's own row and never without it"
+    },
+    {
+      "at": "acknowledge a card's last box, five cards greyed > page > LightClear",
+      "from": 0,
+      "to": 3,
+      "why": "over lighter cards (threads_light_card) the count's line of the bar is a component of its own, and its Clear all another: each draws with the bar's own row and never without it"
+    },
+    {
+      "at": "acknowledge a card's last box, five cards greyed > page > LightSweepTop",
+      "from": 0,
+      "to": 3,
+      "why": "over lighter cards (threads_light_card) the count's line of the bar is a component of its own, and its Clear all another: each draws with the bar's own row and never without it"
+    },
+    {
+      "at": "acknowledge all of a card > page > LightClear",
+      "from": 0,
+      "to": 3,
+      "why": "over lighter cards (threads_light_card) the count's line of the bar is a component of its own, and its Clear all another: each draws with the bar's own row and never without it"
+    },
+    {
+      "at": "acknowledge all of a card > page > LightSweepTop",
+      "from": 0,
+      "to": 3,
+      "why": "over lighter cards (threads_light_card) the count's line of the bar is a component of its own, and its Clear all another: each draws with the bar's own row and never without it"
+    },
+    {
+      "at": "the node's task is replaced, its thread counts alone changed > page > LightClear",
+      "from": 0,
+      "to": 1,
+      "why": "over lighter cards (threads_light_card) the count's line of the bar is a component of its own, and its Clear all another: each draws with the bar's own row and never without it"
+    },
+    {
+      "at": "the node's task is replaced, its thread counts alone changed > page > LightSweepTop",
+      "from": 0,
+      "to": 1,
+      "why": "over lighter cards (threads_light_card) the count's line of the bar is a component of its own, and its Clear all another: each draws with the bar's own row and never without it"
+    },
+    {
+      "at": "a thread the chat names is renamed > page > LightClear",
+      "from": 0,
+      "to": 1,
+      "why": "over lighter cards (threads_light_card) the count's line of the bar is a component of its own, and its Clear all another: each draws with the bar's own row and never without it"
+    },
+    {
+      "at": "a thread the chat names is renamed > page > LightSweepTop",
+      "from": 0,
+      "to": 1,
+      "why": "over lighter cards (threads_light_card) the count's line of the bar is a component of its own, and its Clear all another: each draws with the bar's own row and never without it"
+    },
+    {
+      "at": "one thread changes while the Tree shows > page > LightClear",
+      "from": 0,
+      "to": 1,
+      "why": "over lighter cards (threads_light_card) the count's line of the bar is a component of its own, and its Clear all another: each draws with the bar's own row and never without it"
+    },
+    {
+      "at": "one thread changes while the Tree shows > page > LightSweepTop",
+      "from": 0,
+      "to": 1,
+      "why": "over lighter cards (threads_light_card) the count's line of the bar is a component of its own, and its Clear all another: each draws with the bar's own row and never without it"
+    },
+    {
+      "at": "acknowledge a card's last box > card > CardBoxMenu",
+      "from": 2,
+      "to": 4,
+      "why": "the lighter card (threads_light_card) draws this part of its own in the place of a part of today's card: the pressed card alone, no other"
+    },
+    {
+      "at": "acknowledge a card's last box > card > DisclosureButton",
+      "from": 0,
+      "to": 2,
+      "why": "the lighter card (threads_light_card) draws this part of its own in the place of a part of today's card: the pressed card alone, no other"
+    },
+    {
+      "at": "acknowledge a card's last box > card > DisclosureChevron",
+      "from": 0,
+      "to": 2,
+      "why": "the lighter card (threads_light_card) draws this part of its own in the place of a part of today's card: the pressed card alone, no other"
+    },
+    {
+      "at": "acknowledge a card's last box > card > LeftReplies",
+      "from": 0,
+      "to": 2,
+      "why": "the lighter card (threads_light_card) draws this part of its own in the place of a part of today's card: the pressed card alone, no other"
+    },
+    {
+      "at": "acknowledge a card's last box > card > LightAckAll",
+      "from": 0,
+      "to": 2,
+      "why": "the lighter card (threads_light_card) draws this part of its own in the place of a part of today's card: the pressed card alone, no other"
+    },
+    {
+      "at": "acknowledge a card's last box > card > LightAnswer",
+      "from": 0,
+      "to": 2,
+      "why": "the lighter card (threads_light_card) draws this part of its own in the place of a part of today's card: the pressed card alone, no other"
+    },
+    {
+      "at": "acknowledge a card's last box > card > LightOpening",
+      "from": 0,
+      "to": 2,
+      "why": "the lighter card (threads_light_card) draws this part of its own in the place of a part of today's card: the pressed card alone, no other"
+    },
+    {
+      "at": "acknowledge a card's last box > card > LightFoot",
+      "from": 0,
+      "to": 2,
+      "why": "the lighter card (threads_light_card) draws this part of its own in the place of a part of today's card: the pressed card alone, no other"
+    },
+    {
+      "at": "acknowledge a card's last box > card > LightHead",
+      "from": 0,
+      "to": 2,
+      "why": "the lighter card (threads_light_card) draws this part of its own in the place of a part of today's card: the pressed card alone, no other"
+    },
+    {
+      "at": "acknowledge a card's last box > card > LightMenu",
+      "from": 0,
+      "to": 2,
+      "why": "the lighter card (threads_light_card) draws this part of its own in the place of a part of today's card: the pressed card alone, no other"
+    },
+    {
+      "at": "acknowledge a card's last box > card > LightReply",
+      "from": 0,
+      "to": 2,
+      "why": "the lighter card (threads_light_card) draws this part of its own in the place of a part of today's card: the pressed card alone, no other"
+    },
+    {
+      "at": "acknowledge a card's last box > card > LightSaid",
+      "from": 0,
+      "to": 2,
+      "why": "the lighter card (threads_light_card) draws this part of its own in the place of a part of today's card: the pressed card alone, no other"
+    },
+    {
+      "at": "acknowledge a card's last box > card > LightTime",
+      "from": 0,
+      "to": 4,
+      "why": "the lighter card (threads_light_card) draws this part of its own in the place of a part of today's card: the pressed card alone, no other"
+    },
+    {
+      "at": "acknowledge a card's last box > card > LightTitle",
+      "from": 0,
+      "to": 2,
+      "why": "the lighter card (threads_light_card) draws this part of its own in the place of a part of today's card: the pressed card alone, no other"
+    },
+    {
+      "at": "acknowledge a card's last box > card > Seat",
+      "from": 0,
+      "to": 2,
+      "why": "the lighter card (threads_light_card) draws this part of its own in the place of a part of today's card: the pressed card alone, no other"
+    },
+    {
+      "at": "acknowledge a card's last box > card > ToDecide",
+      "from": 0,
+      "to": 2,
+      "why": "the lighter card (threads_light_card) draws this part of its own in the place of a part of today's card: the pressed card alone, no other"
+    },
+    {
+      "at": "acknowledge all of a card > card > DisclosureButton",
+      "from": 0,
+      "to": 1,
+      "why": "the lighter card (threads_light_card) draws this part of its own in the place of a part of today's card: the pressed card alone, no other"
+    },
+    {
+      "at": "acknowledge all of a card > card > DisclosureChevron",
+      "from": 0,
+      "to": 1,
+      "why": "the lighter card (threads_light_card) draws this part of its own in the place of a part of today's card: the pressed card alone, no other"
+    },
+    {
+      "at": "acknowledge all of a card > card > LightAckAll",
+      "from": 0,
+      "to": 1,
+      "why": "the lighter card (threads_light_card) draws this part of its own in the place of a part of today's card: the pressed card alone, no other"
+    },
+    {
+      "at": "acknowledge all of a card > card > LightFoot",
+      "from": 0,
+      "to": 1,
+      "why": "the lighter card (threads_light_card) draws this part of its own in the place of a part of today's card: the pressed card alone, no other"
+    },
+    {
+      "at": "acknowledge all of a card > card > LightHead",
+      "from": 0,
+      "to": 1,
+      "why": "the lighter card (threads_light_card) draws this part of its own in the place of a part of today's card: the pressed card alone, no other"
+    },
+    {
+      "at": "acknowledge all of a card > card > LightMenu",
+      "from": 0,
+      "to": 1,
+      "why": "the lighter card (threads_light_card) draws this part of its own in the place of a part of today's card: the pressed card alone, no other"
+    },
+    {
+      "at": "acknowledge all of a card > card > LightReply",
+      "from": 0,
+      "to": 1,
+      "why": "the lighter card (threads_light_card) draws this part of its own in the place of a part of today's card: the pressed card alone, no other"
+    },
+    {
+      "at": "acknowledge all of a card > card > Seat",
+      "from": 0,
+      "to": 1,
+      "why": "the lighter card (threads_light_card) draws this part of its own in the place of a part of today's card: the pressed card alone, no other"
+    },
+    {
+      "at": "acknowledge all of a card > card > ToDecide",
+      "from": 0,
+      "to": 1,
+      "why": "the lighter card (threads_light_card) draws this part of its own in the place of a part of today's card: the pressed card alone, no other"
+    },
+    {
+      "at": "a thread the chat names is renamed > card > CardBoxMenu",
+      "from": 1,
+      "to": 2,
+      "why": "the lighter card (threads_light_card) draws this part of its own in the place of a part of today's card: the pressed card alone, no other"
+    },
+    {
+      "at": "a thread the chat names is renamed > card > DisclosureButton",
+      "from": 0,
+      "to": 1,
+      "why": "the lighter card (threads_light_card) draws this part of its own in the place of a part of today's card: the pressed card alone, no other"
+    },
+    {
+      "at": "a thread the chat names is renamed > card > DisclosureChevron",
+      "from": 0,
+      "to": 1,
+      "why": "the lighter card (threads_light_card) draws this part of its own in the place of a part of today's card: the pressed card alone, no other"
+    },
+    {
+      "at": "a thread the chat names is renamed > card > LeftReplies",
+      "from": 0,
+      "to": 1,
+      "why": "the lighter card (threads_light_card) draws this part of its own in the place of a part of today's card: the pressed card alone, no other"
+    },
+    {
+      "at": "a thread the chat names is renamed > card > LightAckAll",
+      "from": 0,
+      "to": 1,
+      "why": "the lighter card (threads_light_card) draws this part of its own in the place of a part of today's card: the pressed card alone, no other"
+    },
+    {
+      "at": "a thread the chat names is renamed > card > LightAnswer",
+      "from": 0,
+      "to": 1,
+      "why": "the lighter card (threads_light_card) draws this part of its own in the place of a part of today's card: the pressed card alone, no other"
+    },
+    {
+      "at": "a thread the chat names is renamed > card > LightOpening",
+      "from": 0,
+      "to": 1,
+      "why": "the lighter card (threads_light_card) draws this part of its own in the place of a part of today's card: the pressed card alone, no other"
+    },
+    {
+      "at": "a thread the chat names is renamed > card > LightFoot",
+      "from": 0,
+      "to": 1,
+      "why": "the lighter card (threads_light_card) draws this part of its own in the place of a part of today's card: the pressed card alone, no other"
+    },
+    {
+      "at": "a thread the chat names is renamed > card > LightHead",
+      "from": 0,
+      "to": 1,
+      "why": "the lighter card (threads_light_card) draws this part of its own in the place of a part of today's card: the pressed card alone, no other"
+    },
+    {
+      "at": "a thread the chat names is renamed > card > LightMenu",
+      "from": 0,
+      "to": 1,
+      "why": "the lighter card (threads_light_card) draws this part of its own in the place of a part of today's card: the pressed card alone, no other"
+    },
+    {
+      "at": "a thread the chat names is renamed > card > LightReply",
+      "from": 0,
+      "to": 1,
+      "why": "the lighter card (threads_light_card) draws this part of its own in the place of a part of today's card: the pressed card alone, no other"
+    },
+    {
+      "at": "a thread the chat names is renamed > card > LightSaid",
+      "from": 0,
+      "to": 1,
+      "why": "the lighter card (threads_light_card) draws this part of its own in the place of a part of today's card: the pressed card alone, no other"
+    },
+    {
+      "at": "a thread the chat names is renamed > card > LightTime",
+      "from": 0,
+      "to": 2,
+      "why": "the lighter card (threads_light_card) draws this part of its own in the place of a part of today's card: the pressed card alone, no other"
+    },
+    {
+      "at": "a thread the chat names is renamed > card > LightTitle",
+      "from": 0,
+      "to": 1,
+      "why": "the lighter card (threads_light_card) draws this part of its own in the place of a part of today's card: the pressed card alone, no other"
+    },
+    {
+      "at": "a thread the chat names is renamed > card > Seat",
+      "from": 0,
+      "to": 1,
+      "why": "the lighter card (threads_light_card) draws this part of its own in the place of a part of today's card: the pressed card alone, no other"
+    },
+    {
+      "at": "a thread the chat names is renamed > card > ToDecide",
+      "from": 0,
+      "to": 1,
+      "why": "the lighter card (threads_light_card) draws this part of its own in the place of a part of today's card: the pressed card alone, no other"
+    },
+    {
+      "at": "acknowledge a card's last box, five cards greyed > card > CardBoxMenu",
+      "from": 2,
+      "to": 4,
+      "why": "the lighter card (threads_light_card) draws this part of its own in the place of a part of today's card: the pressed card alone, no other"
+    },
+    {
+      "at": "acknowledge a card's last box, five cards greyed > card > DisclosureButton",
+      "from": 0,
+      "to": 2,
+      "why": "the lighter card (threads_light_card) draws this part of its own in the place of a part of today's card: the pressed card alone, no other"
+    },
+    {
+      "at": "acknowledge a card's last box, five cards greyed > card > DisclosureChevron",
+      "from": 0,
+      "to": 2,
+      "why": "the lighter card (threads_light_card) draws this part of its own in the place of a part of today's card: the pressed card alone, no other"
+    },
+    {
+      "at": "acknowledge a card's last box, five cards greyed > card > LeftReplies",
+      "from": 0,
+      "to": 2,
+      "why": "the lighter card (threads_light_card) draws this part of its own in the place of a part of today's card: the pressed card alone, no other"
+    },
+    {
+      "at": "acknowledge a card's last box, five cards greyed > card > LightAckAll",
+      "from": 0,
+      "to": 2,
+      "why": "the lighter card (threads_light_card) draws this part of its own in the place of a part of today's card: the pressed card alone, no other"
+    },
+    {
+      "at": "acknowledge a card's last box, five cards greyed > card > LightAnswer",
+      "from": 0,
+      "to": 2,
+      "why": "the lighter card (threads_light_card) draws this part of its own in the place of a part of today's card: the pressed card alone, no other"
+    },
+    {
+      "at": "acknowledge a card's last box, five cards greyed > card > LightOpening",
+      "from": 0,
+      "to": 2,
+      "why": "the lighter card (threads_light_card) draws this part of its own in the place of a part of today's card: the pressed card alone, no other"
+    },
+    {
+      "at": "acknowledge a card's last box, five cards greyed > card > LightFoot",
+      "from": 0,
+      "to": 2,
+      "why": "the lighter card (threads_light_card) draws this part of its own in the place of a part of today's card: the pressed card alone, no other"
+    },
+    {
+      "at": "acknowledge a card's last box, five cards greyed > card > LightHead",
+      "from": 0,
+      "to": 2,
+      "why": "the lighter card (threads_light_card) draws this part of its own in the place of a part of today's card: the pressed card alone, no other"
+    },
+    {
+      "at": "acknowledge a card's last box, five cards greyed > card > LightMenu",
+      "from": 0,
+      "to": 2,
+      "why": "the lighter card (threads_light_card) draws this part of its own in the place of a part of today's card: the pressed card alone, no other"
+    },
+    {
+      "at": "acknowledge a card's last box, five cards greyed > card > LightReply",
+      "from": 0,
+      "to": 2,
+      "why": "the lighter card (threads_light_card) draws this part of its own in the place of a part of today's card: the pressed card alone, no other"
+    },
+    {
+      "at": "acknowledge a card's last box, five cards greyed > card > LightSaid",
+      "from": 0,
+      "to": 2,
+      "why": "the lighter card (threads_light_card) draws this part of its own in the place of a part of today's card: the pressed card alone, no other"
+    },
+    {
+      "at": "acknowledge a card's last box, five cards greyed > card > LightTime",
+      "from": 0,
+      "to": 4,
+      "why": "the lighter card (threads_light_card) draws this part of its own in the place of a part of today's card: the pressed card alone, no other"
+    },
+    {
+      "at": "acknowledge a card's last box, five cards greyed > card > LightTitle",
+      "from": 0,
+      "to": 2,
+      "why": "the lighter card (threads_light_card) draws this part of its own in the place of a part of today's card: the pressed card alone, no other"
+    },
+    {
+      "at": "acknowledge a card's last box, five cards greyed > card > Seat",
+      "from": 0,
+      "to": 2,
+      "why": "the lighter card (threads_light_card) draws this part of its own in the place of a part of today's card: the pressed card alone, no other"
+    },
+    {
+      "at": "acknowledge a card's last box, five cards greyed > card > ToDecide",
+      "from": 0,
+      "to": 2,
+      "why": "the lighter card (threads_light_card) draws this part of its own in the place of a part of today's card: the pressed card alone, no other"
+    },
+    {
+      "at": "acknowledge a card's last box, five cards greyed > others > CardBoxMenu",
+      "from": 5,
+      "to": 10,
+      "why": "a card that holds a greyed answer takes the Undo off it at his press on another card, as on the main line; the lighter card (threads_light_card) does that with parts of its own"
+    },
+    {
+      "at": "acknowledge a card's last box, five cards greyed > others > LeftReplies",
+      "from": 0,
+      "to": 5,
+      "why": "a card that holds a greyed answer takes the Undo off it at his press on another card, as on the main line; the lighter card (threads_light_card) does that with parts of its own"
+    },
+    {
+      "at": "acknowledge a card's last box, five cards greyed > others > LightAckAll",
+      "from": 0,
+      "to": 5,
+      "why": "a card that holds a greyed answer takes the Undo off it at his press on another card, as on the main line; the lighter card (threads_light_card) does that with parts of its own"
+    },
+    {
+      "at": "acknowledge a card's last box, five cards greyed > others > LightAnswer",
+      "from": 0,
+      "to": 5,
+      "why": "a card that holds a greyed answer takes the Undo off it at his press on another card, as on the main line; the lighter card (threads_light_card) does that with parts of its own"
+    },
+    {
+      "at": "acknowledge a card's last box, five cards greyed > others > LightOpening",
+      "from": 0,
+      "to": 5,
+      "why": "a card that holds a greyed answer takes the Undo off it at his press on another card, as on the main line; the lighter card (threads_light_card) does that with parts of its own"
+    },
+    {
+      "at": "acknowledge a card's last box, five cards greyed > others > LightSaid",
+      "from": 0,
+      "to": 5,
+      "why": "a card that holds a greyed answer takes the Undo off it at his press on another card, as on the main line; the lighter card (threads_light_card) does that with parts of its own"
+    },
+    {
+      "at": "acknowledge a card's last box, five cards greyed > others > LightTime",
+      "from": 0,
+      "to": 10,
+      "why": "a card that holds a greyed answer takes the Undo off it at his press on another card, as on the main line; the lighter card (threads_light_card) does that with parts of its own"
+    },
+    {
+      "at": "acknowledge a card's last box, five cards greyed > others > LightTitle",
+      "from": 0,
+      "to": 5,
+      "why": "a card that holds a greyed answer takes the Undo off it at his press on another card, as on the main line; the lighter card (threads_light_card) does that with parts of its own"
+    },
+    {
+      "at": "acknowledge a card's last box, five cards greyed > others > Seat",
+      "from": 0,
+      "to": 10,
+      "why": "a card that holds a greyed answer takes the Undo off it at his press on another card, as on the main line; the lighter card (threads_light_card) does that with parts of its own"
     }
   ]
 }

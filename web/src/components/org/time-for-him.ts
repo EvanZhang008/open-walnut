@@ -1,15 +1,19 @@
 /**
  * The Time view shows what is for him, both ways (2026-12-25, the user: "based on time, by default just hide the
  * Done and the WIP ... I have to scroll here and there"). The rest is one line at the list's end, "12 WIP and Done",
- * folded each time he comes; its items open under it, so nothing he has in front of him moves.
+ * folded each time he comes; its items open under it, so nothing he has in front of him moves. The lighter list
+ * (threads_light_card) has two such lines, "WIP · 3" and "Done · 14", each with its own items under it.
  *
  * What is done with while he looks stays where it is (`top`): it goes under the line at his next visit, or as he
  * presses the red dot. One he has under the open line stays there too when there is news on it (`rest`): the dot says so.
  */
 import { useLayoutEffect, useRef, useState } from 'react';
+import { STATUS5_WORDS } from '../../../../src/core/org/status-words';
 
 /** What this visit drew so far: above the line, and under it while it is open. */
-export interface Drawn { top: ReadonlySet<string>; rest: ReadonlySet<string> }
+export interface Drawn { top: Pick<ReadonlySet<string>, 'has'>; rest: Pick<ReadonlySet<string>, 'has'> }
+/** One line at the end, with what it holds. */
+export interface Rest<T> { key: string; items: T[]; open: boolean }
 
 const NONE: ReadonlySet<string> = new Set();
 
@@ -22,24 +26,29 @@ export function splitForHim<T>(list: readonly T[], idOf: (x: T) => string, forHi
 
 /** The line's words. */
 export const restWords = (n: number): string => `${n} WIP and Done`;
+const ONE = ['rest'];
+/** The lighter list's: what is in the works, what he put aside, then what is done, in the order and by the words List heads its groups with. */
+export const LIGHT_RESTS = ['wip', 'wait', 'done'], LIGHT_REST_WORDS: Readonly<Record<string, string>> = { wip: STATUS5_WORDS.wip, wait: STATUS5_WORDS.wait, done: STATUS5_WORDS.done };
 
 /**
  * `view`: which list this is; `turn`: rises as its order is made by time again (his press on the dot, a leave from its
- * top).
+ * top); `kinds`: the lines at its end, in order, and `kindOf` which of them one goes under.
  */
-export function useForHim<T>(view: string, turn: number, list: readonly T[], idOf: (x: T) => string, forHim: (x: T) => boolean): { top: T[]; rest: T[]; open: boolean; setOpen: (open: boolean) => void } {
-  const drawn = useRef<{ view: string; turn: number; top: Set<string>; rest: Set<string> } | null>(null);
+export function useForHim<T>(view: string, turn: number, list: readonly T[], idOf: (x: T) => string, forHim: (x: T) => boolean, kinds: readonly string[] = ONE, kindOf: (x: T) => string = () => ONE[0]!): { top: T[]; /** The one line at its end, where it has one kind. */ rest: T[]; open: boolean; rests: Rest<T>[]; setOpen: (open: boolean, kind?: string) => void } {
+  const drawn = useRef<{ view: string; turn: number; top: Set<string>; rest: Map<string, string> } | null>(null);
   const was = drawn.current;
-  if (was?.view !== view || was.turn !== turn) drawn.current = { view, turn, top: new Set(), rest: new Set() };
+  if (was?.view !== view || was.turn !== turn) drawn.current = { view, turn, top: new Set(), rest: new Map() };
   const visit = `${view}\n${turn}`;
-  const [opened, setOpened] = useState<string | null>(null);
-  const open = opened === visit;
-  // Shut, the line holds nothing that is for him.
-  const { top, rest } = splitForHim(list, idOf, forHim, open ? drawn.current! : { top: drawn.current!.top, rest: NONE });
+  const [opened, setOpened] = useState<{ visit: string; kinds: ReadonlySet<string> }>({ visit, kinds: NONE });
+  const open = opened.visit === visit ? opened.kinds : NONE;
+  // Shut, a line holds nothing that is for him; open, what it holds stays under it.
+  const held = (id: string) => { const kind = drawn.current!.rest.get(id); return kind !== undefined && open.has(kind) ? kind : undefined; };
+  const { top, rest } = splitForHim(list, idOf, forHim, { top: drawn.current!.top, rest: { has: (id) => !!held(id) } });
+  const rests = kinds.map((key): Rest<T> => ({ key, open: open.has(key), items: rest.filter((x) => (held(idOf(x)) ?? kindOf(x)) === key) }));
   useLayoutEffect(() => {
     const d = drawn.current!;
     for (const x of top) d.top.add(idOf(x));
-    if (open) for (const x of rest) d.rest.add(idOf(x)); else d.rest.clear();
+    d.rest = new Map(rests.filter((r) => r.open).flatMap((r) => r.items.map((x) => [idOf(x), r.key])));
   });
-  return { top, rest, open, setOpen: (o) => setOpened(o ? visit : null) };
+  return { top, rest, open: rests[0]!.open, rests, setOpen: (on, kind = kinds[0]!) => setOpened((o) => { const next = new Set(o.visit === visit ? o.kinds : NONE); if (on) next.add(kind); else next.delete(kind); return { visit, kinds: next }; }) };
 }

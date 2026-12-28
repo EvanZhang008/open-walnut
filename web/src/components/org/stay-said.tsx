@@ -30,9 +30,12 @@ import { DECISION_BOX, boxGreyed, cardGreyed } from './ack-stay';
 import { useAckStaysFor } from './ack-stay-store';
 import { DecisionStayLabel, UndoneWord, undoneLive } from './stay-label';
 import { ownWords, typedOf, type StaySent } from './stay-sent';
-import { SENT_WORD, SENDING_WORD, picturesWord } from './stay-words-sent';
+import { NOT_SENT_WORD, SENT_WORD, SENDING_WORD, picturesWord } from './stay-words-sent';
 import { LostChoice, LostChoiceContext } from './undelivered-answers';
 import { useSentWhole, type Room } from './sent-whole';
+import { useLightOptions } from './light-options';
+import { useLightCard } from './light-card';
+import { useUnsentWords } from './unsent-words';
 import '@/styles/thread-stay-field.css';
 
 /**
@@ -88,7 +91,7 @@ function heldPlace(box: HTMLElement | null, at: FieldAtPress | null): { said: CS
 /** The decision's field, or, while the card is held by his choice, what he sent drawn in its box as he left it.
  * Only a decision's own field, in its box: a card's field at its end is never held.
  * Inside the decision's box, a box that says it in its last row (StayInRow) leaves this one's place empty: said once. */
-export function HeldField({ t, field, kept }: { /** The thread as the decision is drawn from. */ t: Pick<OrgThread, 'id' | 'messages'>; field: ReactNode; /** Of a question kept open beside another (KeptAnswer.tsx): held by his answer to it alone, never by one to the thread's own decision. */ kept?: { held: boolean; words?: StaySent | undefined } }) {
+export function HeldField({ t, field, kept, draft = '' }: { /** Where his words for this question wait until sent. */ draft?: string; /** The thread as the decision is drawn from. */ t: Pick<OrgThread, 'id' | 'messages'>; field: ReactNode; /** Of a question kept open beside another (KeptAnswer.tsx): held by his answer to it alone, never by one to the thread's own decision. */ kept?: { held: boolean; words?: StaySent | undefined } }) {
   const threadId = t.id;
   const inRow = useContext(StayInRow);
   const lost = useContext(LostChoiceContext);
@@ -98,11 +101,14 @@ export function HeldField({ t, field, kept }: { /** The thread as the decision i
   // part of the card still unread by him).
   const typed = cardGreyed(m, threadId) || boxGreyed(m, threadId, DECISION_BOX) ? typedOf(m, threadId) : undefined;
   // They stay where he wrote them once the thread is past the question too, and the field stays greyed.
-  const alone = useContext(DecisionAloneContext), decided = useContext(DecidedTyped);
+  // In the group of the lighter card his answer is its last row, as a pick is one (light-options.tsx).
+  const row = useLightOptions(), alone = useContext(DecisionAloneContext) && !row, decided = useContext(DecidedTyped);
   const pick = useContext(DecidedPick), past = !!pick?.past;
   // An earlier question says what he answered it, never his answer to the one after it (2026-12-26: he answered two on one card, and the older one showed the newer answer).
   const words = (kept ? kept.words : past ? decided ?? (pick?.pick ? undefined : typed) : typed ?? decided) ?? null;
   const held = kept ? kept.held : choiceHeld || past;
+  // He began words of his own and picked an option: they wait in their row, and it says they did not go (2026-12-28).
+  const unsent = useUnsentWords(draft, useLightCard() && held && !words);
   // The card is told his words stand here, so no other box of it says them again (sent-in-place.ts).
   const slot = useContext(CardFieldSlotContext), told = held && words ? ownWords(words) : '', had = words?.pictures ?? 0;
   const asked = JSON.stringify([decisionOf(t as OrgThread), (t as OrgThread).needsAt ?? null]);
@@ -131,6 +137,7 @@ export function HeldField({ t, field, kept }: { /** The thread as the decision i
   return (
     <div ref={box} className="thread-stay-field" data-testid="thread-stay-field" data-held="" data-empty={!words && inRow ? '' : undefined} {...(more ? { style: { paddingBottom: more } } : {})}>
       <div className="thread-stay-under" aria-hidden="true" inert>{field}</div>
+      {unsent && <span className="light-not-sent" data-testid="thread-stay-not-sent">{NOT_SENT_WORD}</span>}
       <div className={`thread-stay-over ${alone && words && ownWords(words) ? 'is-bubble' : 'wn-input is-line'}`} data-testid="thread-stay-box">
         <div ref={said} className="thread-stay-said" data-testid={words ? 'thread-stay-said' : undefined} {...whole.attrs} {...(place ? { style: more && typeof place.said.height === 'number' ? { ...place.said, height: place.said.height + more } : place.said, 'data-placed': '' } : {})}>
           {words && ownWords(words) && <span data-testid="thread-stay-said-words">{ownWords(words)}</span>}

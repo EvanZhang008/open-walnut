@@ -4,7 +4,8 @@
  *
  *   POST /api/v1/org/threads-sweep/start                              -> { since: <ISO> | null }
  *   GET  /api/v1/org/threads-sweep/older?node=<task id>               -> { since, node, all, partial? }
- *   POST /api/v1/org/threads-sweep/ack-older  { scope: 'node' | 'all', node? } -> { batch, cards, answers, by, threads, partial? }
+ *   POST /api/v1/org/threads-sweep/older      { node, whole }         -> the same, less the cards kept for him (below)
+ *   POST /api/v1/org/threads-sweep/ack-older  { scope: 'node' | 'all', node?, whole? } -> { batch, cards, answers, by, threads, partial? }
  *   POST /api/v1/org/threads-sweep/keep-one   { node, threads: [{ thread, keep?, covers? }], user_words } -> { batch, kept, skipped, by, threads }
  *   POST /api/v1/org/threads-sweep/undo       { batch }               -> { cards, answers, gone, reopened, by, threads }
  *
@@ -19,7 +20,9 @@
  * A card is older when the server shows it to him and every word on it he has not seen was written
  * before that moment (thread-sweep.ts olderAcks, the rule the page counts by). `node`: the cards of
  * that node's Threads view, exactly the ones its list route answers as shown (viewOlder); `all`:
- * every node's. `ack-older` marks exactly those words read (core/org/thread-sweep-batch.ts): it
+ * every node's. `whole` (a page of lighter cards, threads_light_card): by thread, the unread answers the page
+ * had whole in front of him; a card with a longer one that is not among them stays unread, all of it, for he
+ * has not opened that one (core/org/long-answer.ts holdsUnopened). `ack-older` marks exactly those words read (core/org/thread-sweep-batch.ts): it
  * closes nothing itself, changes no state, and leaves every decision his; the replies those words
  * are get his Acknowledge's mark too. A card whose every answer is then
  * seen may close at its node's next turn end, as when he acknowledges cards one by one
@@ -51,6 +54,7 @@ import { sharedAnswers, shownToHim } from '../../core/org/thread-view.js'
 import { withKnownAwaits } from '../../core/org/thread-ack.js'
 import { keepOneIn, parseKeepOne, HIS_WORD_MS, KEEP_ONE_MAX, type HisWord } from '../../core/org/thread-keep-one.js'
 import { olderAcks } from '../../core/org/thread-sweep.js'
+import { holdsUnopened, type ShownWhole } from '../../core/org/long-answer.js'
 import { status5Adder } from '../../core/org/thread-status5-served.js'
 import { numbersDueIn, readOlderIn, undoOlderIn, type SweepRead, type SweepTarget } from '../../core/org/thread-sweep-batch.js'
 import { findSweepBatch, keepSweepBatch, leaveSweepBatch, oneSweepUndo } from '../../core/org/thread-sweep-batch-store.js'
@@ -89,6 +93,14 @@ function primaryOnly(): void {
   if (isFollower()) throw new RouteError(503, 'primary_only', 'Threads are kept on the primary Walnut, which this server could not reach just now.')
 }
 
+/** `whole` as a page sends it: thread ids, each with the ids of its answers. None sent: every answer is taken as seen, as before the lighter card. */
+function wholeOf(raw: unknown): ShownWhole | undefined {
+  if (raw === undefined || raw === null) return undefined
+  const ok = typeof raw === 'object' && !Array.isArray(raw) && Object.values(raw).every((ids) => Array.isArray(ids) && ids.every((id) => typeof id === 'string'))
+  if (!ok) throw new RouteError(400, 'bad_request', 'whole must be an object: a thread id to the list of ids of its answers shown whole')
+  return raw as ShownWhole
+}
+
 const keyOf = (t: Pick<SweepTarget, 'task' | 'thread'>): string => `${t.task}/${t.thread}`
 
 /**
@@ -101,7 +113,7 @@ const keyOf = (t: Pick<SweepTarget, 'task' | 'thread'>): string => `${t.task}/${
  * from before `since` (olderAcks), and its status asks him to read it: one that waits on his decision is a decision open,
  * and one that asks nothing of him is in no count (sweepCount), so the press reads as many cards as the page counted. Lets the server answer something else every THREADS_PER_YIELD threads.
  */
-async function viewOlder(node: string, popped: readonly PoppedThread[], popUp: boolean, since: string, now: number): Promise<SweepTarget[]> {
+async function viewOlder(node: string, popped: readonly PoppedThread[], popUp: boolean, since: string, now: number, whole?: ShownWhole): Promise<SweepTarget[]> {
   // The one shared view every reader of a node's Threads reads (core/org/node-view.ts).
   const view = await nodeThreadsView(node, { reader: 'sweep' })
   const threads = await withKnownAwaits(view.threads)
@@ -110,7 +122,7 @@ async function viewOlder(node: string, popped: readonly PoppedThread[], popUp: b
   const out: SweepTarget[] = []
   const five = status5Adder(now)
   // No status (threads_conversation_status off): the marks alone say, as on the page.
-  const toRead = (t: object) => { const s = five?.(t).status5?.thread; return s === undefined || s === 'read' }
+  const toRead = (t: Parameters<typeof holdsUnopened>[0]) => { const s = five?.(t).status5?.thread; return (s === undefined || s === 'read') && !(whole && holdsUnopened(t, whole, now)) }
   let judged = 0
   for (const t of threads) {
     if (++judged % THREADS_PER_YIELD === 0) await tick()
@@ -134,14 +146,14 @@ function once(targets: readonly SweepTarget[]): SweepTarget[] {
  * The older cards of one node's Threads view; the threads below it are read only with threads_pop_up on.
  * Exported for the guard that holds it to the list route's shown cards (tests/e2e/thread-sweep-list-guard.test.ts).
  */
-export async function nodeOlder(node: string, since: string, now: number): Promise<SweepTarget[]> {
+export async function nodeOlder(node: string, since: string, now: number, whole?: ShownWhole): Promise<SweepTarget[]> {
   const popUp = await threadsPopUpOn()
   const popped = popUp ? (await poppedIndex({ onlyViewer: node, now, reader: 'above-sweep' })).byViewer.get(node) ?? [] : []
-  return once(await viewOlder(node, popped, popUp, since, now))
+  return once(await viewOlder(node, popped, popUp, since, now, whole))
 }
 
 /** The older cards of every node's view, READ_AT_ONCE nodes at a time with a yield between; `partial` when `until` passed first. */
-async function allOlder(since: string, now: number, until: number): Promise<{ targets: SweepTarget[]; partial: boolean }> {
+async function allOlder(since: string, now: number, until: number, whole?: ShownWhole): Promise<{ targets: SweepTarget[]; partial: boolean }> {
   const popUp = await threadsPopUpOn()
   const index = popUp ? await poppedIndex({ now, reader: 'above-sweep' }) : null
   // Every node that keeps threads, and every node that lists threads of tasks below it.
@@ -150,7 +162,7 @@ async function allOlder(since: string, now: number, until: number): Promise<{ ta
   for (let i = 0; i < ids.length; i += READ_AT_ONCE) {
     if (Date.now() >= until) return { targets: once(found), partial: true }
     if (i > 0) await tick()
-    found.push(...(await Promise.all(ids.slice(i, i + READ_AT_ONCE).map((id) => viewOlder(id, index?.byViewer.get(id) ?? [], popUp, since, now)))).flat())
+    found.push(...(await Promise.all(ids.slice(i, i + READ_AT_ONCE).map((id) => viewOlder(id, index?.byViewer.get(id) ?? [], popUp, since, now, whole)))).flat())
   }
   return { targets: once(found), partial: false }
 }
@@ -160,31 +172,42 @@ orgThreadsSweepV1Router.post('/org/threads-sweep/start', route(async (req, res) 
   res.json({ since: await sweepSince(true, by) })
 }))
 
-orgThreadsSweepV1Router.get('/org/threads-sweep/older', route(async (req, res) => {
-  const node = await nodeOf(req.query.node)
+/** How many cards `ack-older` would read now, in `node`'s view and in every one. */
+async function olderCounts(node: string, whole?: ShownWhole): Promise<{ since: string | null; node: number; all: number; partial?: true }> {
   primaryOnly()
   const since = await sweepSince(false)
-  if (!since) { res.json({ since: null, node: 0, all: 0 }); return }
+  if (!since) return { since: null, node: 0, all: 0 }
   const now = Date.now()
   const until = answerBy()
-  const here = await nodeOlder(node, since, now)
-  const all = await allOlder(since, now, until)
+  const here = await nodeOlder(node, since, now, whole)
+  const all = await allOlder(since, now, until, whole)
   // What was read of every node never counts fewer than this view's own.
   const total = once([...here, ...all.targets]).length
-  res.json({ since, node: here.length, all: total, ...(all.partial ? { partial: true } : {}) })
+  return { since, node: here.length, all: total, ...(all.partial ? { partial: true } : {}) }
+}
+
+orgThreadsSweepV1Router.get('/org/threads-sweep/older', route(async (req, res) => {
+  res.json(await olderCounts(await nodeOf(req.query.node)))
+}))
+
+// The same count for a page that says which answers it shows whole: a body, for the list may be long.
+orgThreadsSweepV1Router.post('/org/threads-sweep/older', route(async (req, res) => {
+  const b = body(req)
+  res.json(await olderCounts(await nodeOf(b.node), wholeOf(b.whole)))
 }))
 
 orgThreadsSweepV1Router.post('/org/threads-sweep/ack-older', route(async (req, res) => {
   const b = body(req)
   if (b.scope !== 'node' && b.scope !== 'all') throw new RouteError(400, 'bad_request', 'scope must be "node" (the cards of one Threads view, with node) or "all" (every node)')
   const node = b.scope === 'node' ? await nodeOf(b.node) : undefined
+  const whole = wholeOf(b.whole)
   primaryOnly()
   const { by } = await callerOf(req)
   const since = await sweepSince(false)
   if (!since) throw new RouteError(409, 'sweep_off', 'The Threads sweep is off, or the moment it came on is not recorded yet (POST /api/v1/org/threads-sweep/start records it): there are no older cards to acknowledge.')
   const now = Date.now()
   const until = answerBy()
-  const found = node ? { targets: await nodeOlder(node, since, now), partial: false } : await allOlder(since, now, until)
+  const found = node ? { targets: await nodeOlder(node, since, now, whole), partial: false } : await allOlder(since, now, until, whole)
   const byTask = new Map<string, Map<string, boolean>>()
   for (const t of found.targets) (byTask.get(t.task) ?? byTask.set(t.task, new Map()).get(t.task)!).set(t.thread, t.own)
   const at = new Date().toISOString()
@@ -200,7 +223,7 @@ orgThreadsSweepV1Router.post('/org/threads-sweep/ack-older', route(async (req, r
     for (const first of [true, false]) {
       const made = await writeThreadsFor(task, (cur) => {
         if (first && numbersDueIn(cur, wanted, since, Date.now())) return { file: cur, out: { read: [] as SweepRead[], answers: 0, again: true } }
-        const r = readOlderIn(cur, wanted, since, at, Date.now(), by)
+        const r = readOlderIn(cur, wanted, since, at, Date.now(), by, whole)
         return { file: r.file, out: { read: r.read, answers: r.answers, again: false }, ...(r.read.length ? { changed: { kind: 'swept' as const } } : {}) }
       })
       read.push(...made.read)

@@ -1,3 +1,4 @@
+import type { ShownWhole } from '../../../src/core/org/long-answer';
 import { apiGet, apiPost } from './client';
 
 /**
@@ -15,15 +16,17 @@ export async function startThreadSweep(): Promise<string | null> {
 /** How many cards are older than the switch: in one node's Threads view, and in every node's. */
 export interface SweepOlder { since: string | null; node: number; all: number; partial?: boolean }
 
-export function fetchSweepOlder(node: string): Promise<SweepOlder> {
+/** `whole`: on lighter cards, which of the unread answers stand whole in front of him (long-answer.ts): a card with a longer one is left out. */
+export function fetchSweepOlder(node: string, whole?: ShownWhole): Promise<SweepOlder> {
+  if (whole) return apiPost<SweepOlder>('/api/v1/org/threads-sweep/older', { node, whole });
   return apiGet<SweepOlder>('/api/v1/org/threads-sweep/older', { node });
 }
 
 /** One batch of older cards marked seen: its id (for the Undo), how many cards it read, and which (`threads`: his own moves, own-thread-writes.ts). */
 export interface SweepBatch { batch: string; cards: number; answers: number; partial?: boolean; threads?: string[] }
 
-export function ackSweepOlder(scope: 'node' | 'all', node: string): Promise<SweepBatch> {
-  return apiPost<SweepBatch>('/api/v1/org/threads-sweep/ack-older', scope === 'node' ? { scope, node } : { scope });
+export function ackSweepOlder(scope: 'node' | 'all', node: string, whole?: ShownWhole): Promise<SweepBatch> {
+  return apiPost<SweepBatch>('/api/v1/org/threads-sweep/ack-older', { scope, ...(scope === 'node' ? { node } : {}), ...(whole ? { whole } : {}) });
 }
 
 /**

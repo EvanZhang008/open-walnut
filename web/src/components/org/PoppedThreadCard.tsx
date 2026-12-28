@@ -30,7 +30,7 @@
  * menu with "Compact replies" and "Undo compact" (ThreadCardMenu.tsx); a call that did not go is said on the card's write-failure line
  * (tests/web/thread-compact-menu-guard.test.ts).
  */
-import { useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useContext, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { pressKeepingFocus } from './ack-stay-focus';
 import { AskCardFrame } from '@/components/actions/AskCard';
 import { ReplyComposer } from '@/components/chat/ReplyComposer';
@@ -80,6 +80,15 @@ import { cardAckKept, replyBoxOf, storedOfHeld } from './thread-card-boxes-model
 import { boxKeysOf } from './thread-box-draft';
 import { ackEachBox, CardAckAll } from './CardAckAll';
 import { KEYS_BELOW_CARD, useKeysBelow } from './keys-below';
+import { LIGHT_CARD, useLightCard } from './light-card';
+import { bringBack } from './RequestCard';
+import { LightDetails } from './thread-light-details';
+import { useOneAnswer } from './thread-light-count';
+import { LightAckAll } from './thread-light-foot';
+import { LightHead } from './thread-light-head';
+import { LightReply } from './thread-light-reply';
+import { useRowDisclosure } from '@/components/sessions/row-disclosure';
+import { timeAgo } from '@/utils/time';
 import { requestBoxes } from './request-one-answer';
 import { withUnreadDrawn } from './drawn-keys';
 import { poppedCardAck } from './thread-card-ack';
@@ -180,6 +189,10 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
   const boxed = useExperimental('threads_card_boxes') && !!boxCard;
   // Its messages' keys at their bottom, and its field at the card's end, a decision's too (keys-below.ts).
   const keysBelow = useKeysBelow() && boxed;
+  const lightCard = useLightCard() && boxed;
+  // A task its words name has no chip beside them (ThreadTaskChips.tsx), whichever part of the card draws the chips.
+  const cardWords = t.reply;
+  const [details, setDetails] = useRowDisclosure(`thread-details\n${t.id}`, false), detailsId = useId();
   // Its id is drawn (ThreadIdMark): it takes the line under where it is from (thread-keys-below.css).
   const ids = useShowHiddenLines();
   // The sweep of a Threads list (threads_sweep, thread-sweep-frame.tsx): its frame takes the sweep's focus, its foot says what Enter does.
@@ -281,7 +294,7 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
   const boxReply: BoxReplyTo | null = useExperimental('threads_box_input') && boxed ? {
     owner: undefined,
     said: beside.said,
-    ...(inTime || asRequests ? { stays: true as const } : {}), standing: standingOf(inPlace, inTime || asRequests),
+    ...(inTime || asRequests ? { stays: true as const } : {}), standing: standingOf(inPlace, inTime || asRequests, beside.said),
     ...sendsFrom(leave, t, async (text, images, box) => { await post(text, images, box ? { box } : {}); return true; }),
   } : null;
   /** The box his words there follow up. None takes them, or the thread is closed: a plain Follow up, which opens it again. */
@@ -327,6 +340,12 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
   const goneLine = target && target.to !== 'decision' && (target.gone || decides) ? targetLineOf(true, words.begun, null, target) : null;
   const fieldNote = goneLine ? { text: goneLine } : saidLine;
   const underField = keysBelow ? <FieldLine to={{ task_id: owner.task_id, title: below.title }} note={fieldNote} /> : goesTo;
+  // The lighter card's foot (thread-light-foot.tsx), as on the node's own cards.
+  const [replies, setReplies] = useState(false), oneAnswer = useOneAnswer(t, boxes), toThread = lightCard && !!boxReply;
+  const lightFoot = lightCard ? {
+    reply: toThread ? <LightReply t={asks} owner={undefined} leave={leave} boxes={boxes} asks={decidesHere(asks)} slot={fieldSlot} now={now} reply={boxReply} open={replies} onOpen={setReplies} one={oneAnswer} post={async (text, images, box, press) => { await post(text, images, { ...(box ? { box } : {}), ...(press ? { press } : {}) }); return true; }} /> : null,
+    ack: t.closed || carriedAck ? null : <LightAckAll t={t} boxes={boxes} onAck={(p, some) => (decides || some ? ackEachBox(leave, p) : void leave.patch(p))} />,
+  } : undefined;
   // The card's own field, at its end while it asks him nothing (card-foot-field.ts).
   const field = (
     <ReplyComposer
@@ -379,36 +398,45 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
   // Started folded by its word (threads_fold_by_state): its line says the news as the node's own cards' does.
   useCardOpen(t.id, fold.seen);
   if (fold.folded) return <ThreadFoldedItem t={t} badge={badge} onShow={() => pressKeepingFocus(fold.show)} desc={desc} description={description?.text} {...(boxed ? { boxWords: headBoxWords } : {})} {...(fold.byState ? { latest: replyCard ? latestLine(t, desc)?.text : null, unread: replyUnreadOn(t, now), byDefault: fold.byDefault } : {})} />;
+  const fromBelow = (
+    <span className="org-thread-from" data-testid="org-thread-from" data-origin={origin.from} title={origin.hover}>
+      {FROM_BELOW}{' '}{origin.from === 'below' && !origin.found
+        ? <span className="org-thread-link is-gone" data-testid="org-thread-owner">{below.title}</span>
+        : <button type="button" className="org-thread-link" data-testid="org-thread-owner" {...STAY_LIVE} onClick={() => openTask(owner.task_id)}>{owner.title}</button>}
+    </span>
+  );
   // Its head's line, handed to every reply and answer drawn in it (CardHeadLine), around the card so its rows stay its own children.
   return (
     <AnswerFieldsContext.Provider value={answers}>
     <CardFieldSlotContext.Provider value={slot}>
     <CardHeadLine.Provider value={headLine}>
     <CardEarlierOpen.Provider value={earlier}>
-    <li ref={fold.cardRef} className={`org-thread is-popped${focused ? ' is-focused' : ''}${keysBelow ? ` ${KEYS_BELOW_CARD}${ids ? ' has-id' : ''}` : ''}`} data-testid="org-thread" data-thread-id={t.id} data-focused={focused ? 'true' : undefined} data-state={t.state} data-asks={asksHim(t) ? '' : undefined} data-group={group} data-owner={owner.task_id} data-snoozed={until ? 'true' : undefined} {...ackStayAttrs(stays, t.id)} {...sweepFrameAttrs(sweepOn)}>
+    <li ref={fold.cardRef} className={`org-thread is-popped${focused ? ' is-focused' : ''}${keysBelow ? ` ${KEYS_BELOW_CARD}${ids ? ' has-id' : ''}` : ''}${lightCard ? ` ${LIGHT_CARD}` : ''}`} data-testid="org-thread" data-thread-id={t.id} data-focused={focused ? 'true' : undefined} data-state={t.state} data-asks={asksHim(t) ? '' : undefined} data-group={group} data-owner={owner.task_id} data-snoozed={until ? 'true' : undefined} {...ackStayAttrs(stays, t.id)} {...sweepFrameAttrs(sweepOn)}>
       {/* Its slot for a stay label drawn at his press: a plain child of the card, so it leaves with it (stay-label.tsx). */}
       <AtPressRoot scope={CARD_ROWS}>
       <AskCardFrame
         testId="org-thread-popped"
         data={{ 'data-can-answer': t.can_answer_now === false ? 'false' : 'true' }}
         {...(foldable ? { onClose: fold.fold, closeLabel: THREAD_CLOSE_LABEL, closeTestId: 'org-thread-close', closeStay: <FoldStayHead threadId={t.id} /> } : {})}
-        title={(<>
+        title={lightCard ? null : (<>
           <ThreadState badge={badge} threadId={t.id} />
           {/* The task below it came from, by name, which opens it (thread-origin.ts): at the right of
               the state line, where a node's own card says it is this task's (org-threads.css). */}
-          <span className="org-thread-from" data-testid="org-thread-from" data-origin={origin.from} title={origin.hover}>
-            {FROM_BELOW}{' '}{origin.from === 'below' && !origin.found
-              ? <span className="org-thread-link is-gone" data-testid="org-thread-owner">{below.title}</span>
-              : <button type="button" className="org-thread-link" data-testid="org-thread-owner" {...STAY_LIVE} onClick={() => openTask(owner.task_id)}>{owner.title}</button>}
-          </span>
+          {fromBelow}
           <ThreadIdMark id={t.id} node={node} />
         </>)}
         // With threads_conversation_status its head names its thread always (amendment 1): its title and TLDR, whatever it holds,
         // above its question row kept whole (its links; none with a decision box, which says its question); a TLDR the row says is not drawn twice.
         // Else its decision says its question in its own box (boxed), or the card's question line.
         {...(names ? { question: <><CardHeadName t={t} title={readWhole ? true : state} {...(t.heldAsk?.ask ? { ask: t.heldAsk.ask } : {})} drawn={headDrawn} desc={desc} line={headLine} />{(keysBelow ? askHeld && askRow : askShown) ? <AgentText compact inline {...threadSummarySource(t)} text={askRow} shortLinks testId="org-thread-popped-ask" /> : null}</> } : decision ? {} : { question: <AgentText compact inline {...threadSummarySource(t)} text={askRow || t.title} shortLinks testId="org-thread-popped-ask" /> })}
+        {...(lightCard ? { question: <>
+          <LightHead t={t} state={readWhole ? undefined : state} line={headLine} needs={badge.group === 'needs' || badge.group === 'read'} word={badge.label} ago={inTime ? <>updated {timeAgo(t.updatedAt, { now })}</> : null} open={details} onOpen={setDetails} controls={detailsId}
+            tools={{ snooze: { current: until, to: (at) => void leave.patch({ snooze: at }) }, ...(toThread && oneAnswer && !replies ? { reply: () => setReplies(true) } : {}), unread: () => (boxed ? bringBack(leave, t, boxes) : null) }} />
+          {details && <LightDetails id={detailsId} t={t} state={state} node={node} description={description} words={cardWords} from={fromBelow} at={t.updatedAt} now={now} />}
+          {(keysBelow ? askHeld && askRow : askShown) ? <AgentText compact inline {...threadSummarySource(t)} text={askRow} shortLinks testId="org-thread-popped-ask" /> : null}
+        </> } : {})}
         detail={boxed
-          ? <ThreadCardBoxes t={justSaid ? boxThread : t} sent={inPlace} boxes={beside.boxes} description={description} decides={decides && !keysBelow} now={now} state={state} leave={leave} node={node} reply={boxReply} {...(tasks ? { tasks } : {})} {...(decision ? { decision } : {})} />
+          ? <ThreadCardBoxes t={justSaid ? boxThread : t} sent={inPlace} boxes={beside.boxes} description={description} {...(lightCard ? { describedAbove: true as const, foot: lightFoot } : {})} decides={decides && !keysBelow} now={now} state={state} leave={leave} node={node} reply={boxReply} {...(tasks ? { tasks } : {})} {...(decision ? { decision } : {})} />
           : replyCard && replyBody && card
           ? <ThreadReplyBody t={t} entries={card.entries ?? []} holding={card.waiting.filter(isInterim)} desc={card.summary.whole ? card.summary : null} name={below.title} now={now} leave={leave} ackEach={unreadReplyAbove(t, now)} cardAck={carriedAck} decision={decidesHere(t)} tasks={tasks} />
           : detailShown?.trim() ? <AgentText compact pictures {...threadSummarySource(t)} text={detailDrawn ?? ''} shortLinks testId="org-thread-popped-summary" /> : undefined}
@@ -419,10 +447,10 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
           {/* Its agent flagged its words as no longer holding (threads_organize): one line of why. */}
           <ThreadOutdated t={t} />
           {t.can_answer_now === false && <p className="org-thread-stand-in-note" data-testid="org-thread-not-now">{below.found ? below.title : 'The task below'} is not running now: your reply is kept and goes to it when it is back.</p>}
-          <TaskChips t={t} state={state} words={t.reply} />
+          {!lightCard && <TaskChips t={t} state={state} words={cardWords} />}
           {approvals}
           <ThreadSentWords t={t} owner={below.title} justSent={justSent} said={(m) => saidThere(m) || (asRequests && inRequests.has(m.id))} />
-          <WordsAtEnd t={t} asks={decidesHere(asks)} boxes={boxed ? boxes : null} to={boxReply} />
+          {!toThread && <WordsAtEnd t={t} asks={decidesHere(asks)} boxes={boxed ? boxes : null} to={boxReply} />}
           {shownFailure && <p className="org-thread-error" role="alert" data-testid="org-thread-popped-failed">{shownFailure}</p>}
           {/* Inside the card, above its answer row, where the node's own card has it. */}
           <ThreadSweepFoot on={sweepOn} />
@@ -441,17 +469,17 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
               and it is the box's Acknowledge after the box (CardBoxFootAck). */}
           {!boxed && carriedAck && <button type="button" className="btn btn-sm btn-primary" data-primary="" data-testid="org-thread-ack" onClick={() => void leave.patch({ close: 'acked' })}>Acknowledge</button>}
           {/* Boxed, two or more boxes with their own Acknowledge: the card's own button reads them all (CardAckAll). */}
-          {boxed && <CardAckAll t={t} boxes={boxes} decides={decides} onAck={(p) => void leave.patch(p)} />}
+          {boxed && !(lightCard && !carriedAck) && <CardAckAll t={t} boxes={boxes} decides={decides} onAck={(p) => void leave.patch(p)} />}
           </>)}
-          {fieldAtEnd && field}
+          {fieldAtEnd && !toThread && field}
           {/* His words go to that task's session, not this node's: said before he sends (his words after, in that line or ThreadSentWords). */}
-          {fieldAtEnd && underField}
-          {keysBelow && decision && !isLetter && <CardAckAll t={t} boxes={boxes} onAck={(p) => ackEachBox(leave, p)} />}
+          {fieldAtEnd && !toThread && underField}
+          {keysBelow && !lightCard && decision && !isLetter && <CardAckAll t={t} boxes={boxes} onAck={(p) => ackEachBox(leave, p)} />}
           {!onItem && !decision && (<>
           {boxed && footKey && <CardBoxFootAck onAck={() => void leave.patch({ close: 'acked' })} />}
           </>)}
         </>}
-        tools={<><CardStayTools threadId={t.id} /><OrgThreadSnooze title={t.title} current={until} onSnooze={(until) => void leave.patch({ snooze: until })} /><ThreadCardMenu t={t} /></>}
+        tools={lightCard ? <CardStayTools threadId={t.id} /> : <><CardStayTools threadId={t.id} /><OrgThreadSnooze title={t.title} current={until} onSnooze={(until) => void leave.patch({ snooze: until })} /><ThreadCardMenu t={t} /></>}
       />
       </AtPressRoot>
     </li>

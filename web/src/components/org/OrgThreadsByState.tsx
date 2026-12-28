@@ -32,6 +32,7 @@ import type { OrgThread } from '@/api/org-threads';
 import { FOLDED_GROUPS, FOR_HIM_GROUPS, THREAD_GROUPS, groupLabel, type ThreadGroup } from '@open-walnut/thread-groups';
 import { CARD_HEAD } from './thread-focus';
 import { useExperimental } from '@/hooks/useExperimental';
+import { useLightCard } from './light-card';
 import { cardsOf, MOVE_NOTE_MS, useThreadMoves, type ThreadMove } from './thread-moves';
 import { AckStayContext } from './useAckStay';
 import { stayHold } from './ack-stay-draw';
@@ -197,6 +198,7 @@ export function OrgThreadsByState({ groups, relatives, needs, shown, foldsOn = f
   const moves = noMoveLines ? NO_MOVES : found;
   // Where he clears greyed things himself, a move's line goes by no clock either (MoveNote `kept`).
   const keepLines = useExperimental('threads_ack_clear');
+  const light = useLightCard();
   const rootRef = useRef<HTMLDivElement>(null);
   // The focus was in these Threads (a card's button, its menu portalled out but still its child):
   // when the card it was on leaves, the focus would drop to the page (keepFocusHome).
@@ -226,7 +228,9 @@ export function OrgThreadsByState({ groups, relatives, needs, shown, foldsOn = f
   };
   const section = (g: ThreadGroup): ReactNode => {
     const list = groups[g];
-    const folds = foldsOn || FOLDED_GROUPS.includes(g);
+    // Over lighter cards those for him have no heading to the eye: it is there to be read out, and always open (useThreadListFolds.ts).
+    const unseen = light && FOR_HIM_GROUPS.includes(g);
+    const folds = !unseen && (foldsOn || FOLDED_GROUPS.includes(g));
     const open = shown.has(g);
     // A folded line goes only when every card it stands for stays in its place.
     const notes = open ? moves.filter((m) => m.from === g && !(movesStay && cardsOf(m).every((id) => movesStay({ ...m, id, ids: undefined })))) : [];
@@ -255,14 +259,14 @@ export function OrgThreadsByState({ groups, relatives, needs, shown, foldsOn = f
               {label}
             </ThreadGroupHead>
           )
-          : <h3 className="org-thread-group-head" data-testid="org-thread-group-head" tabIndex={-1}>{label}<GroupCount count={own.length} cards={own} {...counted} related={related} /></h3>}
+          : <h3 className={`org-thread-group-head${unseen ? ' thread-light-unseen' : ''}`} data-testid="org-thread-group-head" tabIndex={-1}>{label}<GroupCount count={own.length} cards={own} {...counted} related={related} /></h3>}
         {open && <ul className="org-thread-list" {...COVER_LIST_PROPS} data-testid="org-thread-list" data-show={g}>{items}</ul>}
       </section>
     );
   };
   return (
     <div
-      ref={rootRef} className="org-thread-groups" data-testid="org-thread-groups"
+      ref={rootRef} className={`org-thread-groups${light ? ' thread-light-groups' : ''}`} data-testid="org-thread-groups"
       onFocus={(e) => { hadFocus.current = true; wasTyping.current = isTypingField(e.target); focusAt.current = placeOf(e.target, groups) ?? focusAt.current; }}
       onBlur={(e) => { if (!e.relatedTarget || !(e.currentTarget.contains(e.relatedTarget as Node))) hadFocus.current = false; }}
     >

@@ -74,3 +74,14 @@ export function withUnreadDrawn(rows: CardBoxes<OrgThreadMessage>, t: OrgThread,
 
 /** Some reply on the thread is his to read: with no key on a card that draws one message, it stands in none of its words, so the card has none that would read it unseen. */
 export const threadHoldsUnread = (held: ThreadConversations | null): boolean => !!held?.of && held.requests.some((v) => v.replies.some((r) => replyStatusOf(held.of!, r, standingAsk(v.replies, held.of!) === r) === 'read'));
+
+/**
+ * Whether a message of box `b` is his to read, by the status of each as the server serves it, never by the key the box carries: an old
+ * read mark gives a key to words he acknowledged long ago (2026-12-28: a Request whose two answers were both handled said "Needs you" in
+ * By conversation, and the bar counted it). Null where nothing says so: an older server, words with no record, words being written. Pure.
+ */
+export function readsWait(t: OrgThread, b: Box): boolean | null {
+  if (!(t as { status5?: Status5 }).status5?.messages || b.live) return null;
+  const { before, after } = besideOwn(b), all = [...before, ownWords(b), ...after].filter((p) => !!p.text?.trim()).map((p) => eachOf(t, b, p));
+  return all.some((e) => e.acks.length > 0) || (all.every((e) => !!e.status) ? false : null);
+}

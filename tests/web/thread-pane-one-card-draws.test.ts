@@ -226,6 +226,9 @@ const WAYS: Record<string, (target: string) => Promise<void>> = {
     await act(async () => { state!.heard(t, undefined, 'Use the rain barrel first.') })
   },
   'the first character typed in a card\'s field': async (t) => {
+    // The lighter card's field opens from its key (threads_light_card).
+    const opens = byTestId(cardOf(t), 'org-thread-reply-key')
+    if (opens) await act(async () => { opens.click() })
     const field = byTestId(cardOf(t), 'org-thread-follow-input') ?? byTestId(cardOf(t), 'org-thread-box-follow-input')
     expect(field, 'the card has a Follow up field').toBeTruthy()
     const input = (field!.matches('textarea, input, [contenteditable]') ? field : field!.querySelector('textarea, input, [contenteditable]')) as HTMLElement
@@ -261,7 +264,9 @@ describe('a card keeps what it drew only by rules that cover it', () => {
     const code = body.split('\n').map((l) => l.replace(/\{\/\*.*?\*\/\}/g, '').replace(/\/\/.*$/, '').replace(/(['`"]).*?\1/g, ''))
     const reads = code.filter((l) => /(?<![\w.])all(?![\w:])/.test(l)).map((l) => l.trim().slice(0, 70))
     // Its signature, then exactly the readers below, the parent line's rule asked twice (whether the card has one, and the line): a new one needs its rule in thread-item-same.ts.
-    expect(reads.length, reads.join(' | ')).toBe(5)
+    expect(reads.length, reads.join(' | ')).toBe(6)
+    // The lighter card's details, which hold that same parent line.
+    expect(body).toMatch(/<LightDetails [^>]*all=\{all\}/)
     expect(body).toMatch(/all\.find\(\(x\) => x\.id === t\.follows\)/)
     expect(body).toMatch(/useParentLine\(t, all\)/)
     expect(body).toMatch(/<ThreadParentLine t=\{t\} all=\{all\}/)
@@ -333,6 +338,8 @@ for (const [label, set] of SWITCHES) {
       api.list = (api.list as OrgThread[]).map((t) => (t.id === parent ? { ...t, title: 'Net the strawberry rows', updatedAt: new Date().toISOString() } as OrgThread : t))
       await emit('org-threads:changed', { taskId: NODE })
       await settle()
+      // On a lighter card both are behind its latest line.
+      for (const id of [asker, child]) { const more = byTestId(cardOf(id), 'org-thread-details-key'); if (more) await act(async () => { more.click() }) }
       expect(cardOf(asker).textContent).toContain('Follow-up to \u201cNet the strawberry rows\u201d')
       if (flags.threads_layers) expect(byTestId(cardOf(child), 'org-thread-parent-line')?.textContent).toContain('Net the strawberry rows')
     })

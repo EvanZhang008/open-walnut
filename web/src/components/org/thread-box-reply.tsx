@@ -76,6 +76,12 @@ export interface BoxReplyTo {
   standing?: readonly SentInPlace[];
   /** Told as what he sent stands in the box, and as it no longer does: a list that draws his words as an item of their own (the Time view). */
   stood?: (s: SentInPlace, on: boolean) => void;
+  /** The Request what he sends is a message of, where its Reply is one answer's own (thread-light-answer.tsx): his words stand under that answer. */
+  request?: string;
+  /** A class of its key beside the family's (buttons.css). */
+  keyClass?: string;
+  /** What opens the words he sent, in front of them: who said them, and when. */
+  lead?: (s: SentInPlace) => ReactNode;
 }
 
 /** His words from box `b`, through the card's one leave path; `send` gets what they name. */
@@ -104,7 +110,7 @@ const goTo = (field: HTMLTextAreaElement | null) => { if (!field) return; field.
 /** In the place of words he sent, once a message of the card says them. */
 const SENT_BELOW = 'Sent, see below';
 /** The same at a card's end (WordsAtEnd): the message stands over the field. */
-const SENT_ABOVE = 'Sent, see above';
+export const SENT_ABOVE = 'Sent, see above';
 
 /** The decision he answered left the card while his words waited in its Reply: into the card's own field, when that is empty. */
 export function useDecisionWordsBack(threadId: string, decision: { key: string } | null): void {
@@ -123,13 +129,13 @@ export function useDecisionWordsBack(threadId: string, decision: { key: string }
 }
 
 /** What he sent, in its field's place; `there`: that a message of the card says it. */
-function SentStands({ s, there, height, taller }: { s: SentInPlace; there: string | null; height: number | undefined; taller: () => void }) {
+export function SentStands({ s, there, height, taller, lead }: { lead?: ReactNode; s: SentInPlace; there: string | null; height: number | undefined; taller: () => void }) {
   const whole = useSentWhole(there ? null : s, '.org-thread-box-sent-words', taller);
-  return <div ref={whole.ref} className="org-thread-box-sent" data-testid="org-thread-box-reply-sent" data-said={there ? 'below' : undefined} {...whole.attrs} style={height === undefined ? undefined : { height }}><div className="org-thread-box-sent-words">{there ?? s.words}</div>{whole.key}{!there && s.images && <Pictures images={s.images} />}</div>;
+  return <div ref={whole.ref} className="org-thread-box-sent" data-testid="org-thread-box-reply-sent" data-said={there ? 'below' : undefined} {...whole.attrs} style={height === undefined ? undefined : { height }}><div className="org-thread-box-sent-words">{!there && lead}{there ?? s.words}</div>{whole.key}{!there && s.images && <Pictures images={s.images} />}</div>;
 }
 
 /** One more field under a box: words he began elsewhere, while the box's own field has some. `gone`: for a question no longer asked, which is said under it, and keeps its room once they went. */
-function MoreReply({ t, b, to, run, draft, gone }: { t: OrgThread; b: Box; to: BoxReplyTo; run: readonly Box[]; draft: string; gone?: boolean }) {
+export function MoreReply({ t, b, to, run, draft, gone }: { t: OrgThread; b: Box; to: BoxReplyTo; run: readonly Box[]; draft: string; gone?: boolean }) {
   return <>{useBoxReply(t, b, to, run, undefined, draft).field}{gone && <FieldNote note={{ text: GONE_LINE, ...(draftHolds(draft) ? {} : { hidden: true }) }} failure={null} />}</>;
 }
 
@@ -143,12 +149,12 @@ function MoreReply({ t, b, to, run, draft, gone }: { t: OrgThread; b: Box; to: B
 export function WordsAtEnd({ t, asks, boxes, to }: { t: OrgThread; /** The thread asks him something here now. */ asks: boolean; boxes: CardBoxes<OrgThreadMessage> | null; to: BoxReplyTo | null }) {
   const all = boxes && [...(boxes.decision ? [boxes.decision] : []), ...boxes.open, ...boxes.earlier];
   const asked = useMemo(() => askedNow(t, asks).map(decisionOf), [t, asks]);
-  const now = () => ({ brought: all ? endsIn(t, all) : [], gone: goneWords(t.id, asked), left: leftReplies(t.id) });
+  const now = () => ({ brought: all ? endsIn(t, all) : [], gone: goneWords(t.id, asked).filter((k) => !isStanding(k)), left: leftReplies(t.id) });
   useSyncExternalStore(onLeftWords, () => { const { brought, gone, left } = now(); return [...brought, ...gone, ...left].join('\n'); });
   // One he sent or emptied keeps its place, till the question it is for is asked again.
   const { brought, gone, left } = now(), drawn = useRef<{ key: string; gone: boolean; left?: true }[]>([]), open = askedDrafts(t.id, asked);
   drawn.current = [
-    ...drawn.current.filter((d) => (d.left ? !isStanding(d.key) : d.gone ? !open.has(d.key) : !!all && broughtTo(t, d.key) && !draftIn(t, all, d.key))),
+    ...drawn.current.filter((d) => (d.left ? !isStanding(d.key) : d.gone ? !open.has(d.key) && !isStanding(d.key) : !!all && broughtTo(t, d.key) && !draftIn(t, all, d.key))),
     ...[...brought.map((key) => ({ key, gone: false })), ...gone.map((key) => ({ key, gone: true })), ...left.map((key) => ({ key, gone: false, left: true as const }))].filter((d) => !drawn.current.some((x) => x.key === d.key)),
   ];
   const near = boxes && replyBoxOf(boxes), last = t.messages.filter((m) => !isLocalWords(m)).at(-1);
@@ -177,7 +183,7 @@ export function useBoxReply(t: OrgThread, b: Box, to: BoxReplyTo | null | undefi
   // Words of another card, or of another message than this box is named by: they go to that one.
   const wrote = draft === own ? null : draftIn(t, run, draft);
   // That box as it is where its send names that message; else the message alone, which reads nothing.
-  const at = !wrote ? b : boxRefOf(wrote.box, t.messages).re === wrote.m ? wrote.box : { ...wrote.box, ackId: wrote.m, ack: null };
+  const at = !wrote || (only && to?.request !== undefined) ? b : boxRefOf(wrote.box, t.messages).re === wrote.m ? wrote.box : { ...wrote.box, ackId: wrote.m, ack: null };
   // Each press that opens it puts the focus in it, once it is drawn; a card drawn with words kept takes no focus.
   const [presses, setPresses] = useState(0);
   const root = useRef<HTMLDivElement>(null), [, taller] = useReducer((n: number) => n + 1, 0);
@@ -264,7 +270,7 @@ export function useBoxReply(t: OrgThread, b: Box, to: BoxReplyTo | null | undefi
   };
   const send = async (text: string, images?: ImageAttachment[]): Promise<boolean> => {
     // Its exact height: a rounded one moved what is under it by a pixel (390 px wide).
-    const mine = (below || to.stays) && root.current ? sentNow(t, text, { from: 'reply', height: asMessage ? roomOf(root.current) : root.current.getBoundingClientRect().height, images, re: boxReplyRef(t, asBegun(draft, at, !!wrote))?.re, run: request ?? `reply ${b.key} ${b.at}` }) : null;
+    const mine = (below || to.stays) && root.current ? sentNow(t, text, { from: 'reply', height: asMessage ? roomOf(root.current) : root.current.getBoundingClientRect().height, images, re: boxReplyRef(t, asBegun(draft, at, !!wrote))?.re, run: request ?? to.request ?? `reply ${b.key} ${b.at}` }) : null;
     if (mine) { makeRoom(); setSent(mine); }
     const inside = () => !!root.current?.contains(document.activeElement);
     went.current = true;
@@ -282,12 +288,12 @@ export function useBoxReply(t: OrgThread, b: Box, to: BoxReplyTo | null | undefi
   // The field takes his next words unseen: under what he sent, or ready for them.
   const unseen = open ? !!sent : ready;
   // Over the field from his Send on, while the server is asked (it keeps the field, for his words if they do not go), then in its place.
-  const stand = (s: SentInPlace, height?: number) => <SentStands key={s.at} s={s} there={saidBelow(s) ? (b.key ? SENT_BELOW : SENT_ABOVE) : null} height={height} taller={taller} />;
+  const stand = (s: SentInPlace, height?: number) => <SentStands key={s.at} s={s} there={saidBelow(s) ? (b.key ? SENT_BELOW : SENT_ABOVE) : null} height={height} taller={taller} lead={to.lead?.(s)} />;
   const tall = sent ? sent.height + (sent.more ?? 0) : 0, said = sent && stand(sent, open ? undefined : tall);
   return {
     // His messages this box has now, whose words stand under it where he wrote them, or in another place of the card: drawn once.
     stands: b.messages.filter((m) => saidInPlace(to.standing, m) || (!!to.stays && (sent ? [...before, sent] : before).some((s) => filedAs(s, m)))),
-    key: <button ref={keyRef} type="button" className={`${MESSAGE_KEYS.reply} org-thread-box-reply-key`} data-testid="org-thread-box-reply" aria-expanded={open && (!sent || stays)} data-on={open && !sent ? 'true' : undefined} {...STAY_LIVE} onClick={press}>Reply</button>,
+    key: <button ref={keyRef} type="button" className={`${MESSAGE_KEYS.reply} org-thread-box-reply-key${to.keyClass ? ` ${to.keyClass}` : ''}`} data-testid="org-thread-box-reply" aria-expanded={open && (!sent || stays)} data-on={open && !sent ? 'true' : undefined} {...STAY_LIVE} onClick={press}>Reply</button>,
     // One whose message stands in another box of the card, never in this Request, is said there.
     sent: asMessage ? [...before.filter((s) => s !== sent), ...(sent ? [sent] : [])].filter((s) => !saidBelow(s) || run.some((x) => x.messages.some((m) => filedAs(s, m)))) : [],
     room: asMessage ? sent : null,

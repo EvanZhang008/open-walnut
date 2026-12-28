@@ -64,6 +64,7 @@ function openersOf(sources: string[]): Openers {
  */
 const NOT_MARKED: Record<string, string> = {
   'web/src/components/org/stay-label.tsx#thread-stay-gone-key': 'the key of a card another task took (Show, Reopen, Unsnooze): it sits in the stay label, whose own keys work',
+  'web/src/components/sessions/chat-thread-card.tsx#<LighterChatCard>': 'hands its opener to the lighter card, whose two keys that use it (its title and "Newer reply") are marked there',
   'web/src/components/org/AgentMemoryPanel.tsx#<WalnutMemory>': 'a node\'s memory panel: a page of its own, no thread card',
   'web/src/components/org/OrgChartProject.tsx#org-chart-task': 'a task on the org chart, no thread card',
   'web/src/components/org/OrgNodeDetail.tsx#<TeamBoard>': 'the team board of a node\'s page, no thread card',

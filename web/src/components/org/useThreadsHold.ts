@@ -33,7 +33,9 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, type FocusEvent, type PointerEvent, type RefObject } from 'react';
 import type { OrgThread } from '@/api/org-threads';
 import { useHeldInWindow } from '@/hooks/useHeldInWindow';
+import { justBack } from './ack-stay-release';
 import { useKeysBelow } from './keys-below';
+import { useLightCard } from './light-card';
 import { useScrollAnchor } from '@/hooks/useScrollAnchor';
 import { SCROLL_REPICK_EVENT } from '@/hooks/scroll-anchor';
 import { usePointerHold } from './hold-order';
@@ -318,7 +320,7 @@ export function useThreadsHold<G extends string>(rootRef: RefObject<HTMLElement 
   }).current;
   // The one rule of this list, read by its order, its feed and its keeper alike.
   const top = useShowsNewAtTop(stable, rootRef);
-  const kept = useKeptOrder(stable, lists, inside, feedOf?.order);
+  const kept = useKeptOrder(stable, lists, inside, feedOf?.order, useLightCard() ? justBack : undefined);
   useLayoutEffect(() => { entered.current = stable ? enteredIn(kept, entered.current, stays) : new Map(); }, [stable, kept, stays]);
   const keptOpen = groups ? open : kept.open!;
   const flat = useMemo(() => (given && !groups ? { ...given, hidden: kept.hidden!, snoozed: kept.snoozed!, closed: kept.closed! } : given), [given, groups, kept]);

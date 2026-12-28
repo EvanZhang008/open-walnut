@@ -438,7 +438,7 @@ describe('a press in the Threads pane beside a chat, 80 threads', () => {
     await open()
     // One answer of each of five cards of three is acknowledged first: it stays, greyed, with its Undo.
     for (const id of MADE.three.slice(0, 5)) await step(() => click(keyOf(id, BOX_KEY)))
-    expect(host.querySelectorAll('[data-ack-stay-box]').length, 'five answers stay greyed').toBeGreaterThanOrEqual(5)
+    expect(host.querySelectorAll('[data-ack-stay-box], .org-request-response[data-read]').length, 'five answers stay greyed').toBeGreaterThanOrEqual(5)
     const sent = api.patches.length
     const drawn = await step(() => click(keyOf(PRESSED, BOX_KEY)))
     expect(api.patches.length, 'his Acknowledge was sent').toBeGreaterThan(sent)

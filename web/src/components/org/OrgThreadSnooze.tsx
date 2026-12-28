@@ -13,7 +13,7 @@
  * from here. After a pick the focus goes back to the button; when the card leaves the group on
  * screen, the line left in its place takes it (thread-moves.ts).
  */
-import { useRef, useState } from 'react';
+import { useRef, useState, type ReactNode, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { DatePicker } from '@/components/common/DatePicker';
 import { useMenuPlacement, menuPlacementStyle } from '@/hooks/useMenuPlacement';
@@ -45,18 +45,20 @@ function untilOf(pick: string): number {
   return /^\d{4}-\d{2}-\d{2}$/.test(pick) ? new Date(`${pick}T00:00:00`).getTime() : Date.parse(pick);
 }
 
-export function OrgThreadSnooze({ title, current, onSnooze }: {
+interface SnoozeOf {
   title: string;
   /** When its snooze ends, while it is snoozed now: the button reads Snoozed, the menu offers Unsnooze. */
   current: string | undefined;
   /** The ISO time it comes back, or '' to take the snooze off. */
   onSnooze: (until: string) => void;
-}) {
+}
+
+/** The picker by itself, opened from any key (`btnRef`): a card's Snooze button, or the Snooze row of its menu (thread-light-head.tsx). `node`: what is drawn beside that key. */
+export function useSnoozePicker({ title, current, onSnooze, btnRef }: SnoozeOf & { btnRef: RefObject<HTMLButtonElement | null> }): { open: boolean; setOpen: (open: boolean) => void; pick: (value: string | null) => void; node: ReactNode } {
   // On a phone its keys take the finger's size (is-phone-layer, as every portalled layer with family keys).
   const phone = usePhoneLayout();
   const [open, setOpen] = useState(false);
   const [note, setNote] = useState('');
-  const btnRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const placement = useMenuPlacement(open, btnRef, menuRef, { align: 'right', minHeight: 140, onAnchorLost: () => setOpen(false) });
   useOverlayLayer({
@@ -75,20 +77,7 @@ export function OrgThreadSnooze({ title, current, onSnooze }: {
     onSnooze(new Date(at).toISOString());
   };
   const snoozed = !!current;
-  return (
-    <>
-      <button
-        ref={btnRef}
-        type="button"
-        className="btn btn-sm"
-        data-testid="org-thread-snooze"
-        data-snoozed={snoozed ? 'true' : undefined}
-        aria-haspopup="dialog"
-        aria-expanded={open}
-        aria-label={snoozed ? `Change when "${title}" comes back` : `Snooze "${title}" until a time`}
-        onClick={() => setOpen(!open)}
-      >{snoozed ? 'Snoozed' : 'Snooze'} <MenuCaret /></button>
-      {snoozed && <button type="button" className="btn btn-sm" data-testid="org-thread-unsnooze" onClick={() => pick(null)}>Unsnooze</button>}
+  return { open, setOpen, pick, node: <>
       {note && <span className="org-thread-error" role="alert" data-testid="org-thread-snooze-note">{note}</span>}
       {open && createPortal(
         <div
@@ -112,6 +101,28 @@ export function OrgThreadSnooze({ title, current, onSnooze }: {
         </div>,
         document.body,
       )}
+  </> };
+}
+
+export function OrgThreadSnooze(of: SnoozeOf) {
+  const btnRef = useRef<HTMLButtonElement>(null);
+  const { open, setOpen, pick, node } = useSnoozePicker({ ...of, btnRef });
+  const { title } = of, snoozed = !!of.current;
+  return (
+    <>
+      <button
+        ref={btnRef}
+        type="button"
+        className="btn btn-sm"
+        data-testid="org-thread-snooze"
+        data-snoozed={snoozed ? 'true' : undefined}
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        aria-label={snoozed ? `Change when "${title}" comes back` : `Snooze "${title}" until a time`}
+        onClick={() => setOpen(!open)}
+      >{snoozed ? 'Snoozed' : 'Snooze'} <MenuCaret /></button>
+      {snoozed && <button type="button" className="btn btn-sm" data-testid="org-thread-unsnooze" onClick={() => pick(null)}>Unsnooze</button>}
+      {node}
     </>
   );
 }

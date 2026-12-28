@@ -1,0 +1,395 @@
+/**
+ * The lighter card loses nothing the record holds (threads_light_card; web/src/components/org/light-card.ts), in every view that
+ * draws one: the List, By thread, a card popped out, By conversation and the card in the chat. For many shapes of a thread:
+ *
+ *  1. What he has not read, and what he is asked, is drawn, with nothing opened by him.
+ *  2. Every message of the record is drawn, or counted in a line he can open that draws it.
+ *  3. A line that says a number ("2 earlier") opens so many.
+ *  4. The foot's number, the answers drawn as his to read and the record's own statuses are one.
+ *  5. Enter of the bar's walk, on a card with something to read, presses a key that reads all of it.
+ *  6. "No reply yet" is said where the record says an answer is owed, on this card and on today's.
+ *
+ * Real React on a DOM, no store: the thread as stored and as served. Invented garden data. A new shape goes into SHAPES.
+ */
+import { afterEach, beforeAll, afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { parseHTML } from 'linkedom'
+import { createElement, act } from '../../web/node_modules/react/index.js'
+
+vi.hoisted(() => {
+  class StorageShim {
+    #m = new Map<string, string>()
+    getItem(k: string) { return this.#m.has(k) ? this.#m.get(k)! : null }
+    setItem(k: string, v: string) { this.#m.set(k, String(v)) }
+    removeItem(k: string) { this.#m.delete(k) }
+    clear() { this.#m.clear() }
+    key(i: number) { return [...this.#m.keys()][i] ?? null }
+    get length() { return this.#m.size }
+  }
+  const g = globalThis as unknown as Record<string, unknown>
+  Object.defineProperty(g, 'Storage', { value: StorageShim, configurable: true, writable: true })
+  Object.defineProperty(g, 'localStorage', { value: new StorageShim(), configurable: true, writable: true })
+})
+const flags: Record<string, boolean> = {}
+vi.mock('../../web/src/api/ws', () => ({ wsClient: new Proxy({}, { get: (_o, k) => (k === 'sendRpc' ? () => new Promise(() => {}) : () => () => {}) }) }))
+vi.mock('../../web/src/cache/session-cache', () => ({ getStreamState: () => undefined, trackSession: () => {} }))
+vi.mock('../../web/src/stores/session-status-store', () => ({ sessionStatusStore: { getStatus: () => null, subscribe: () => () => {} } }))
+vi.mock('../../web/src/hooks/useExperimental', async (orig) => ({
+  ...(await orig<Record<string, unknown>>()),
+  useExperimentalFlags: () => flags, useExperimental: (k: string) => !!flags[k], experimentalOn: (k: string) => !!flags[k],
+  experimentOnAt: (k: string) => (flags[k] ? '2026-12-01T00:00:00.000Z' : undefined),
+}))
+/** The letter a card holds, still waiting in the inbox. */
+const inbox = vi.hoisted(() => ({ snap: { letters: [] as object[] } }))
+vi.mock('../../web/src/components/inbox/letter-store', async (orig) => ({ ...(await orig<Record<string, unknown>>()), getLetterSnapshot: () => inbox.snap, subscribeLetters: () => () => {} }))
+const plain = (text: string) => `<p>${String(text ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;')}</p>`
+vi.mock('@/utils/markdown', async (orig) => ({ ...(await orig<Record<string, unknown>>()), renderMarkdownWithRefs: plain, renderMarkdown: plain }))
+/** What the card in the chat reads: the list's own state. */
+const chat: { state: unknown } = { state: null }
+vi.mock('../../web/src/components/org/useOrgThreads', async (orig) => ({ ...(await orig<Record<string, unknown>>()), useOrgThreads: () => chat.state }))
+vi.mock('@/utils/log', () => ({ log: { debug: () => {}, info: () => {}, warn: () => {}, error: () => {} } }))
+vi.mock('../../web/src/components/approvals/approval-notify', () => ({ showApprovalNotice: () => {}, clearApprovalNotice: () => {}, keepApprovalNotices: () => {}, setApprovalOpener: () => {} }))
+vi.mock('../../web/src/api/test-run', async (orig) => ({ ...(await orig<Record<string, unknown>>()), testRunLabel: () => null }))
+
+{
+  const dom = parseHTML('<!DOCTYPE html><html><head></head><body></body></html>')
+  const g = globalThis as unknown as Record<string, unknown>
+  g.window = dom.window
+  g.document = dom.document
+  g.Element = (dom.window as unknown as { Element: unknown }).Element
+  g.HTMLElement = dom.window.HTMLElement
+  g.CSS = { escape: (x: string) => x.replace(/[^\w-]/g, '\\$&') }
+  g.IS_REACT_ACT_ENVIRONMENT = true
+  g.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} }
+  g.IntersectionObserver = class { observe() {} unobserve() {} disconnect() {} }
+  g.requestAnimationFrame = (cb: (t: number) => void) => setTimeout(() => cb(0), 0)
+  g.cancelAnimationFrame = (id: ReturnType<typeof setTimeout>) => clearTimeout(id)
+  g.getComputedStyle = () => new Proxy({}, { get: (_o, k) => (k === 'getPropertyValue' ? () => '' : '') })
+  g.fetch = async () => new Response(JSON.stringify({ sendCapabilities: ['thread-box-v1', 'thread-box-below-v1'] }), { status: 200, headers: { 'content-type': 'application/json' } })
+  ;(dom.document as unknown as Record<string, unknown>).oninput = null
+}
+const { createRoot } = await import('../../web/node_modules/react-dom/client.js')
+const { MemoryRouter } = await import('../../web/node_modules/react-router-dom')
+const { ThreadItem } = await import('../../web/src/components/org/OrgThreads')
+const { ConversationList } = await import('../../web/src/components/org/ThreadTimeList')
+const { ByTimeContext, InTimeContext, newVisit } = await import('../../web/src/components/org/thread-by-time')
+const { ChatThreadCard } = await import('../../web/src/components/sessions/chat-thread-card')
+const { ChatCardReplyRow } = await import('../../web/src/components/sessions/chat-card-reply-row')
+const { ReplyThreadContext } = await import('../../web/src/components/sessions/reply-thread-line')
+const { useAckStay } = await import('../../web/src/components/org/useAckStay')
+const { sweepAckOf } = await import('../../web/src/components/org/thread-sweep-frame')
+const { RouteShownSignalContext } = await import('../../web/src/contexts/RouteShownContext')
+const { KEPT_ATTACHMENTS_PREFIX } = await import('../../web/src/utils/kept-attachments-key')
+const { answerDraftKey, cardDraftKey } = await import('../../web/src/components/org/thread-box-draft')
+const { stopsOf } = await import('../../web/src/components/org/light-bar-land')
+const { asksOn } = await import('../../web/src/components/org/thread-light-count')
+const { status5Of, statusItemsOf, messageStatus } = await import('../../src/core/org/thread-status5')
+const { requestSwitches } = await import('../helpers/request-page')
+type Raw = Record<string, any>
+
+const NOW = Date.now()
+const at = (minAgo: number) => new Date(NOW - minAgo * 60_000).toISOString()
+let serial = 0, NODE = '', ID = '', BY = ''
+const LEAD = { get id() { return NODE }, title: 'Garden', phase: 'AGENT_COMPLETE', session_id: 'sess-garden-1', threads_on: true, org_role: 'lead', user_status: { state: 'working', actions: [] } } as never
+const VIEWS = ['the List', 'By thread', 'popped out', 'By conversation', 'in the chat'] as const
+type View = (typeof VIEWS)[number]
+
+// ── The shapes of a thread ──
+const READ = { acted: { how: 'ack', at: at(3) } }
+/** One of the agent's. `text`: words found nowhere else, by which the page is searched. */
+const reply = (n: number, min: number, text: string, more: Raw = {}): Raw => ({ id: `rp-00000000000${n}`, name: `A${n}`, kind: 'answer', from: 'answer', placed: true, text, at: at(min), filedAt: at(min), ...more })
+const his = (n: number, min: number, text: string, replies: Raw[], more: Raw = {}): Raw => {
+  const last = replies.filter((r) => r.kind !== 'told').at(-1)
+  return { id: `tm-00000000000${n}`, at: at(min), text, via: 'chat', readsNothing: true, req: n, round: 'A', asks: `Title ${n}`, replies, ...(last ? { answer: { text: last.text, at: last.at, part: true } } : {}), ...more }
+}
+const again = (n: number, req: number, min: number, text: string, replies: Raw[], more: Raw = {}): Raw => his(n, min, text, replies, { req, asks: `Title ${req}`, ...more })
+const card = (over: Raw): Raw => ({ id: ID, title: 'Raised bed', titled: true, state: 'answered', by: BY, tno: 1, createdAt: at(300), updatedAt: at(5), messages: [], watched: { by: 'human', at: at(290) }, ...over })
+const OPTS = [{ id: 'a', label: 'Larch' }, { id: 'b', label: 'Oak' }], ASK = 'Larch or oak for the raised bed?', WHY = 'Larch is cheaper; oak lasts longer.'
+const asks = (n: number, min: number, more: Raw = {}) => reply(n, min, WHY, { kind: 'ask', from: 'ask', ask: ASK, askId: 'wood', options: OPTS.map((o) => o.label), choices: OPTS, ...more })
+const DECIDES = { state: 'needs', ask: ASK, askId: 'wood', needsAt: at(20), options: OPTS, reply: WHY, replyAt: at(20) }
+const post = (more: Raw = {}): Raw => ({ id: 'rp-0000000000f1', text: 'The beds are dug.', at: at(300), from: 'node', by: BY, req: 9, round: 'A', replies: [{ name: 'A1', at: at(300), filedAt: at(300), kind: 'update', text: 'The beds are dug.', from: 'opener' }], ...more })
+
+const EARLIER = '**Earlier on this card:**' // as the store writes it (core/org/thread-reply-view.ts EARLIER_LABEL)
+/** `n` paragraphs of about a hundred characters, found by `name`. */
+const PARA = (name: string, n: number) => Array.from({ length: n }, (_, i) => `The ${name} part, ${i + 1}: the boards were sawn and stacked under the roof so that the rain of the week did not reach them.`).join('\n\n')
+
+const LETTER = 'lt-00000000-0000-4000-8000-000000000001'
+/** A thread as stored; `old`: served by a server of before the statuses. */
+const SHAPES: Record<string, { t: () => Raw; old?: true }> = {
+  'no answer yet': { t: () => card({ state: 'working', messages: [his(1, 100, 'Which day do the boards come?', [])] }) },
+  'an answer he read, one he did not': { t: () => card({ messages: [his(1, 100, 'Which day?', [reply(1, 90, 'On Monday, at noon.', READ), reply(2, 60, 'The boards came early.')])] }) },
+  'a question, its answer, and a decision in its own Request': { t: () => card({ ...DECIDES, messages: [his(1, 100, 'Which wood?', [reply(1, 90, 'Two kinds would do.', READ), asks(2, 20)])] }) },
+  'a decision under his first words, his follow-up answered and not read': { t: () => card({ ...DECIDES, messages: [
+    his(1, 100, 'Which wood?', [reply(1, 90, 'Two kinds would do.', READ), asks(2, 20)]), again(2, 1, 80, 'And how thick?', [reply(3, 70, 'Four centimetres.')])] }) },
+  'a decision under his follow-up, that has an answer he did not read': { t: () => card({ ...DECIDES, messages: [
+    his(1, 100, 'Which wood?', [reply(1, 90, 'Two kinds would do.', READ)]), again(2, 1, 80, 'And how thick?', [reply(3, 70, 'Four centimetres.'), asks(4, 20)])] }) },
+  'a decision between two of his follow-ups': { t: () => card({ ...DECIDES, messages: [
+    his(1, 100, 'Which wood?', [reply(1, 90, 'Two kinds would do.')]), again(2, 1, 80, 'And how thick?', [reply(3, 70, 'Four centimetres.'), asks(4, 40)]), again(3, 1, 30, 'With a lid?', [reply(5, 25, 'A lid fits on both.')])] }) },
+  'a decision and nothing else': { t: () => card({ ...DECIDES, messages: [his(1, 100, 'Which wood?', [asks(1, 20)])] }) },
+  'two decisions': { t: () => card({ ...DECIDES, messages: [
+    his(1, 100, 'How wide is it?', [reply(1, 90, 'One of two widths fits.'), reply(2, 85, 'Narrow leaves a path.', { kind: 'ask', from: 'ask', ask: 'Narrow or wide?', askId: 'width', options: ['Narrow', 'Wide'], undecided: true, keptOpen: at(30) })]),
+    his(2, 80, 'Which wood?', [reply(3, 70, 'Two kinds would do.'), asks(4, 20)])] }) },
+  'two decisions in one Request': { t: () => card({ ...DECIDES, messages: [
+    his(1, 100, 'How wide is it?', [reply(1, 90, 'One of two widths fits.'), reply(2, 85, 'Narrow leaves a path.', { kind: 'ask', from: 'ask', ask: 'Narrow or wide?', askId: 'width', options: ['Narrow', 'Wide'], undecided: true, keptOpen: at(30) })]),
+    again(2, 1, 80, 'And which wood?', [reply(3, 70, 'Two kinds would do.'), asks(4, 20)])] }) },
+  'a question kept open while it works': { t: () => card({ state: 'working', messages: [
+    his(1, 100, 'Which wood?', [reply(1, 90, 'Two kinds would do.'), asks(2, 60, { keptOpen: at(50), undecided: true })]), again(2, 1, 50, 'And how thick?', [reply(3, 40, 'Four centimetres.')])] }) },
+  'a decision he made, news after it': { t: () => card({ state: 'answered', messages: [
+    his(1, 100, 'Which wood?', [reply(1, 90, 'Two kinds would do.', READ), asks(2, 60, { acted: { how: 'choice', at: at(50), pick: { id: 'a', label: 'Larch' } } }), reply(3, 40, 'The larch is ordered.')])] }) },
+  'a merged card': { t: () => card({ was: ['th-other-garden'], mergedIn: [{ id: 'th-other-garden', title: 'The other bed', at: at(55) }], messages: [
+    his(1, 100, 'Which day?', [reply(1, 90, 'On Monday, at noon.')]), his(2, 80, 'Who cuts the lid?', [reply(2, 70, 'The neighbour does.')], { mergedFrom: 'th-other-garden' })] }) },
+  'an answer he put aside, one he did not read': { t: () => card({ messages: [his(1, 100, 'Which day?', [reply(1, 90, 'On Monday, at noon.', { snoozed: { until: new Date(NOW + 3_600_000).toISOString(), at: at(2) } }), reply(2, 60, 'The boards came early.')])] }) },
+  'an answer the agent corrected': { t: () => card({ messages: [his(1, 100, 'Which day?', [reply(1, 90, 'On Monday, at noon.'), reply(2, 60, 'No, it is Tuesday.', { corrects: true, replaces: 'A1' })])] }) },
+  'an Update of the agent, no question of his': { t: () => card({ opener: post() }) },
+  'an Update beside a Request': { t: () => card({ opener: post(), messages: [his(1, 100, 'Which day?', [reply(1, 90, 'On Monday, at noon.')])] }) },
+  'an Update beside a Request with a decision': { t: () => card({ ...DECIDES, opener: post(), messages: [his(1, 100, 'Which wood?', [asks(1, 20)]), again(2, 1, 80, 'And how thick?', [reply(3, 70, 'Four centimetres.')])] }) },
+  'a long opening of the agent, and two long answers under it': { t: () => card({ opener: post({ text: PARA('opening', 26), at: at(200), replies: [reply(1, 90, PARA('first', 8)), reply(2, 60, PARA('second', 23))] }), reply: PARA('second', 23), replyAt: at(60) }) },
+  'the same, the opening one of its replies': { t: () => card({ opener: post({ text: PARA('opening', 26), at: at(200), replies: [{ name: 'A1', at: at(200), filedAt: at(200), kind: 'update', from: 'opener', text: PARA('opening', 26), ...READ }, reply(2, 90, PARA('first', 8)), reply(3, 60, PARA('second', 23))] }), reply: PARA('second', 23), replyAt: at(60) }) },
+  'the same, the first answer with older words at its end': { t: () => card({ opener: post({ text: PARA('opening', 26), at: at(200), replies: [reply(1, 90, `${PARA('first', 5)}\n\n${EARLIER} ${PARA('older', 3)}`), reply(2, 60, PARA('second', 23))] }), reply: PARA('second', 23), replyAt: at(60) }) },
+  'the same, the last answer with the first at its end': { t: () => card({ opener: post({ text: PARA('opening', 26), at: at(200), replies: [reply(1, 90, PARA('first', 8)), reply(2, 60, `${PARA('second', 15)}\n\n${EARLIER} ${PARA('first', 8)}`)] }), reply: `${PARA('second', 15)}\n\n${EARLIER} ${PARA('first', 8)}`, replyAt: at(60) }) },
+  'the same, the last answer with a part of the first at its end': { t: () => card({ opener: post({ text: PARA('opening', 26), at: at(200), replies: [reply(1, 90, PARA('first', 8)), reply(2, 60, `${PARA('second', 19)}\n\n${EARLIER} ${PARA('first', 3)}`)] }), reply: `${PARA('second', 19)}\n\n${EARLIER} ${PARA('first', 3)}`, replyAt: at(60) }) },
+  'the same, the first answer the last words of the opening': { t: () => card({ opener: post({ text: `${PARA('opening', 18)}\n\n${PARA('first', 8)}`, at: at(200), replies: [reply(1, 90, PARA('first', 8)), reply(2, 60, PARA('second', 23))] }), reply: PARA('second', 23), replyAt: at(60) }) },
+  'the same, its last word the last answer with the first at its end': { t: () => card({ opener: post({ text: PARA('opening', 26), at: at(200), replies: [reply(1, 90, PARA('first', 8)), reply(2, 60, PARA('second', 23))] }), reply: `${PARA('second', 23)}\n\n${EARLIER} ${PARA('first', 8)}`, replyAt: at(30) }) },
+  'the same, its last word the opening again': { t: () => card({ opener: post({ text: PARA('opening', 26), at: at(200), replies: [reply(1, 90, PARA('first', 8)), reply(2, 60, PARA('second', 23))] }), reply: PARA('opening', 26), replyAt: at(30) }) },
+  'two of his in a row, one later word for both': { t: () => card({ messages: [his(1, 100, 'Which day?', []), his(2, 95, 'And who brings them?', [reply(1, 60, 'Monday, and the neighbour does.', { kind: 'update' })])] }) },
+  'two of his in one Request, one later word for both': { t: () => card({ messages: [his(1, 100, 'Which day?', []), again(2, 1, 95, 'And who brings them?', [reply(1, 60, 'Monday, and the neighbour does.', { kind: 'update' })])] }) },
+  'two of his in a row, one later word for both that names none': { t: () => card({ messages: [his(1, 100, 'Which day?', []), again(2, 1, 95, 'And who brings them?', [reply(1, 60, 'Monday, and the neighbour does.', { kind: 'update', from: 'answer', noAnswer: true })])] }) },
+  'an answer with no id of its own': { t: () => card({ messages: [his(1, 100, 'Which day?', [reply(1, 90, 'On Monday, at noon.', { id: undefined })])] }) },
+  'words that name none of his': { t: () => card({ messages: [his(1, 100, 'Which day?', [reply(1, 90, 'On Monday, at noon.', READ), reply(2, 60, 'The shed has a new door.', { noAnswer: true })])] }) },
+  'a letter': { t: () => card({ ...DECIDES, letter: { id: LETTER, task: NODE, options: OPTS }, opener: { id: 'rp-0000000000f2', from: 'letter', by: BY, at: at(20), text: WHY, req: 1, round: 'A', replies: [asks(1, 20)] } }) },
+  'a letter, and a question of his': { t: () => card({ ...DECIDES, letter: { id: LETTER, task: NODE, options: OPTS }, opener: { id: 'rp-0000000000f2', from: 'letter', by: BY, at: at(120), text: WHY, req: 9, round: 'A', replies: [asks(1, 120)] },
+    messages: [his(1, 100, 'Which day?', [reply(3, 90, 'On Monday, at noon.')])] }) },
+  'words that name none of his, kept in the place of his answer': { t: () => { const m = his(1, 100, 'Which day?', [reply(1, 90, 'On Monday, at noon.'), reply(2, 60, 'The shed has a new door.', { noAnswer: true })]); return card({ messages: [{ ...m, answer: { text: 'The shed has a new door.', at: at(60), part: true } }] }) } },
+  'the same words twice, one of them naming none of his and read': { t: () => { const said = 'The ladder is in the shed.'; const m = his(1, 100, 'Where is the ladder?', [reply(1, 90, said), reply(2, 60, said, { noAnswer: true, ...READ })]); return card({ messages: [{ ...m, answer: { text: said, at: at(60), part: true } }] }) } },
+  'the same words under two of his, one naming none': { t: () => card({ messages: [his(1, 100, 'Which day?', [reply(1, 90, 'On Monday, at noon.')]), his(2, 80, 'And the lid?', [reply(2, 70, 'The lid is cut.'), reply(3, 60, 'On Monday, at noon.', { noAnswer: true })])] }) },
+  'three answers of one moment, one the beginning of another': { t: () => card({ messages: [his(1, 100, 'What is left?', [reply(1, 90, 'The hose leaks near the tap.'), reply(2, 90, 'The hose leaks near the tap.\n\nThe ladder is in the shed.'), reply(3, 90, 'The gate sticks at the hinge.')])] }) },
+  'an answer said again in a longer one': { t: () => card({ messages: [his(1, 100, 'What is left?', [reply(1, 90, 'The hose leaks near the tap.'), reply(2, 60, 'The hose leaks near the tap.\n\nThe ladder is in the shed.')])] }) },
+  'four answers, two of them corrected': { t: () => card({ messages: [his(1, 100, 'What is left?', [reply(1, 90, 'The hose leaks near the tap.', READ), reply(2, 80, 'The hose is mended.', { corrects: true, replaces: 'A1' })]), again(2, 1, 70, 'And the gate?', [reply(3, 60, 'The gate sticks.'), reply(4, 50, 'The gate swings free now.', { corrects: true, replaces: 'A3' })])] }) },
+  'a last word the store has under none of his': { t: () => card({ reply: 'The compost is turned.', replyAt: at(30), messages: [his(1, 100, 'Which day?', [reply(1, 90, 'On Monday, at noon.')])] }) },
+  'as an older server serves it: an answer': { old: true, t: () => card({ messages: [his(1, 100, 'Which day?', [reply(1, 90, 'On Monday, at noon.')])] }) },
+  'as an older server serves it: a follow-up beside a decision': { old: true, t: () => card({ ...DECIDES, messages: [
+    his(1, 100, 'Which wood?', [reply(1, 90, 'Two kinds would do.', READ), asks(2, 20)]), again(2, 1, 80, 'And how thick?', [reply(3, 70, 'Four centimetres.')])] }) },
+  'as an older store kept it: no numbers': { t: () => card({ ...DECIDES, messages: [
+    { id: 'tm-000000000001', at: at(100), text: 'Which wood?', via: 'chat', answer: { text: 'Two kinds would do.', at: at(90) } }, { id: 'tm-000000000002', at: at(80), text: 'And how thick?', via: 'chat', answer: { text: 'Four centimetres.', at: at(70) } }] }) },
+}
+
+// ── The page ──
+/** Whether the page he is on is this one: he goes away and comes back by `leaveAndBack`. */
+const watchers = new Set<(on: boolean) => void>(), page = { watch: (cb: (on: boolean) => void) => { watchers.add(cb); return () => { watchers.delete(cb) } } }
+const leaveAndBack = async () => { for (const on of [false, true]) await act(async () => { for (const cb of [...watchers]) cb(on) }); await settle() }
+let root: { render: (n: unknown) => void; unmount: () => void } | null = null
+let host: HTMLElement, view: View = 'the List', visit = newVisit()
+const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 0)) })
+const clear = async () => { if (root) { await act(async () => { root!.unmount() }); root = null } document.body.innerHTML = ''; await new Promise((r) => setTimeout(r, 0)); visit = newVisit() }
+beforeAll(() => requestSwitches(true))
+afterAll(() => requestSwitches(false))
+beforeEach(() => {
+  for (const k of ['threads', 'threads_card_boxes', 'threads_box_input', 'threads_one_card', 'threads_conversation_status', 'threads_requests', 'threads_fold_by_state', 'threads_ack_stays', 'threads_ack_clear', 'threads_keys_below', 'threads_request_response', 'threads_ack_every_card', 'threads_answer_before_ask', 'letters_as_threads', 'threads_time_view', 'threads_chat_cards', 'threads_sweep', 'threads_light_card']) flags[k] = true
+})
+afterEach(async () => { await clear(); for (const k of Object.keys(flags)) delete flags[k] })
+
+/** The agent's words on `t`: each with the id its status is served by. */
+const repliesOf = (t: Raw): Raw[] => [...(t.opener?.replies ?? []), ...t.messages.flatMap((m: Raw) => m.replies ?? (m.answer ? [{ ...m.answer, kind: 'answer' }] : []))]
+function Drawn({ t }: { t: Raw }) {
+  const list = useAckStay({ threads: [t], error: null, update: async () => true, split: async () => true, heard: () => {}, subscribeLeft: () => () => {}, failureOf: () => null } as never, NODE, { every: true, placeTillInput: true })
+  const rows = list.state.threads!.map((x) => (view === 'popped out' ? { ...x, owner: { task_id: 'task-beds-1', title: 'Beds' } } as never : x))
+  const common = { shared: new Set<string>(), tasks: [LEAD], state: list.state, onFollowUp: async () => true, now: NOW, owner: LEAD }
+  if (view === 'in the chat') {
+    chat.state = list.state
+    return createElement(ReplyThreadContext.Provider, { value: { chat: NODE, showOwn: () => {}, replyField: ChatCardReplyRow } as never }, repliesOf(t).map(({ text, at: rowAt }, i) => createElement(ChatThreadCard, { key: i, piece: { kind: 'card', thread: ID, text, closed: true }, rowAt, rowId: `msg-bed-${i}`, nth: 0, rowStreaming: false, scope: `card-${i}`, streaming: false, md: {} } as never))) as never
+  }
+  if (view === 'By conversation') return list.provide(createElement(RouteShownSignalContext.Provider, { value: page } as never, createElement(ConversationList, { ...common, threads: rows, root: { current: host }, handle: null, name: 'garden', toCard: () => {}, whole: () => null, onNeeds: () => {} } as never))) as never
+  const items = createElement('ul', { className: 'org-threads is-keys-below-list' }, rows.map((x) => createElement(ThreadItem, { ...common, key: x.id, t: x, all: rows, name: 'Garden', snoozed: false, foldable: true, inList: true } as never)))
+  return list.provide(view === 'By thread' ? createElement(InTimeContext.Provider, { value: visit }, createElement(ByTimeContext.Provider, { value: NOW }, items)) : items) as never
+}
+async function draw(t: Raw): Promise<void> {
+  if (!root) { host = document.createElement('div'); document.body.appendChild(host); root = createRoot(host) as never }
+  await act(async () => { root!.render(createElement(MemoryRouter, null, createElement(Drawn, { t }))) })
+  await settle()
+}
+const served = (t: Raw, old?: boolean): Raw => (old ? t : { ...t, status5: status5Of(t as never, NOW) })
+/** The shape `name` in view `v`, drawn for the first time. */
+async function show(v: View, name: string, over: (t: Raw) => Raw = (t) => t, /** What this browser kept of his, once the thread has its id. */ kept?: () => void): Promise<Raw> {
+  await clear(); localStorage.clear(); view = v
+  serial += 1; NODE = `task-garden-${serial}`; ID = `th-${String(serial).padStart(12, '0')}`; BY = `task:${NODE}`
+  inbox.snap = { letters: [{ id: LETTER, type: 'action_required', sender: { taskId: NODE }, actions: OPTS, createdAt: NOW - 3_600_000, read: true, thread: [] }] }
+  const { t: make, old } = SHAPES[name]!, t = served(over(make()), old)
+  kept?.()
+  await draw(t)
+  return t
+}
+const words = (el: Element | null | undefined) => (el?.textContent ?? '').replace(/\s+/g, ' ').trim()
+/** Of a long answer, how it begins: the lighter card shows that much till he opens it, and says what is left. */
+const says = (text: string) => words(host).split(text.split('\n')[0]!.replace(/\s+/g, ' ')).length - 1
+const press = async (el: Element) => { await act(async () => { (el as HTMLElement).click() }); await settle() }
+
+/** What stands folded and says so: each a key he can press. */
+const LINES = ['org-request-earlier', 'org-thread-handled', 'org-thread-box-line', 'thread-time-rest', 'thread-time-rest-wip', 'thread-time-rest-done', 'thread-time-line', 'org-thread-show'].map((id) => `[data-testid="${id}"]:not([aria-expanded="true"])`).join(', ')
+async function openAll(): Promise<void> {
+  for (let i = 0; i < 30; i++) { const el = host.querySelector(LINES); if (!el) return; await press(el) }
+  throw new Error(`a line that never opens: ${host.querySelector(LINES)?.outerHTML.slice(0, 300)}`)
+}
+
+/** The messages of `t` by id: his and the agent's, less an answer he gave by a press alone. */
+const messagesOf = (t: Raw): Array<{ id: string; text: string }> => [...t.messages.map((m: Raw) => ({ id: m.id, text: m.text })), ...repliesOf(t).map((r) => ({ id: r.id ?? `${r.name} ${r.at}`, text: r.text }))]
+/** Those that wait for him, by the one judge (core/org/thread-status5.ts). */
+const forHim = (t: Raw): Raw[] => statusItemsOf(t as never).filter((x) => ['read', 'decide'].includes(messageStatus(x.item, NOW)) && x.reply).map((x) => ({ ...x.reply!.r, status: messageStatus(x.item, NOW) }))
+
+/** The answers and notes drawn as his to read. */
+const toRead = () => [...host.querySelectorAll('[data-testid="org-request-response"][data-each="read"]')].map(words)
+/** What the record holds for him to read, each once: words an answer says again whole are read with that one (core/org/thread-sweep.ts sweepAsks). */
+const unreadOf = (t: Raw): string[] => { const all = statusItemsOf(t as never).filter((x) => messageStatus(x.item, NOW) === 'read').map((x) => (x.reply?.r ?? { text: `on ${x.boxes}`, at: '' }) as Raw); return all.filter((r) => !all.some((x) => x !== r && !!x.noAnswer === !!r.noAnswer && x.at >= r.at && x.text !== r.text && x.text.startsWith(r.text))).map((r) => r.text) }
+
+describe.each(VIEWS)('%s', (v) => {
+  it.each(Object.keys(SHAPES))('%s: every message is drawn or in a line that opens it, and one not read is drawn', async (name) => {
+    const t = await show(v, name)
+    // A card in the chat is under one message of the agent: words the store kept beside its messages have none.
+    const under = (r: Raw) => v !== 'in the chat' || repliesOf(t).some((x) => x.text === r.text)
+    const hidden = forHim(t).filter((r) => under(r) && !says(r.text)).map((r) => `${r.status}: ${r.text}`)
+    expect(hidden, `not drawn, and nobody told him\n${words(host)}`).toEqual([])
+    if (v === 'in the chat') return
+    await openAll()
+    const lost = messagesOf(t).filter((m) => !says(m.text)).map((m) => `${m.id}: ${m.text}`)
+    expect(lost, `in no line either\n${words(host)}`).toEqual([])
+  })
+})
+
+describe.each(['the List', 'By thread', 'popped out', 'By conversation'] as const)('%s, the switch turned while the page is open', (v) => {
+  afterEach(() => { flags.threads_light_card = true })
+  it.each(Object.keys(SHAPES))('%s: off and on again, one not read is drawn each time', async (name) => {
+    const t = await show(v, name)
+    for (const light of [false, true]) {
+      flags.threads_light_card = light
+      await draw({ ...t })
+      const hidden = forHim(t).filter((r) => !says(r.text)).map((r) => `${r.status}: ${r.text}`)
+      expect(hidden, `${light ? 'on again' : 'off'}: not drawn\n${words(host)}`).toEqual([])
+    }
+  })
+})
+
+describe.each(['the List', 'By thread', 'popped out', 'By conversation'] as const)('%s, "No reply yet"', (v) => {
+  it.each(Object.keys(SHAPES).filter((x) => !SHAPES[x]!.old))('%s: said in both looks where the record says an answer is owed, and nowhere else', async (name) => {
+    for (const light of [true, false]) {
+      flags.threads_light_card = light
+      const t = await show(v, name)
+      await openAll()
+      expect(/no reply yet/i.test(words(host)), `${light ? 'the lighter card' : "today's card"}\n${words(host)}`).toBe((t.status5.unanswered ?? []).length > 0)
+    }
+  })
+})
+
+describe.each(['the List', 'By thread', 'popped out', 'By conversation'] as const)('%s, Enter on the card', (v) => {
+  it.each(Object.keys(SHAPES))('%s: reads what is drawn to read', async (name) => {
+    await show(v, name)
+    for (const card of host.querySelectorAll('.org-thread, .thread-time-item')) {
+      const left = card.querySelectorAll('[data-testid="org-request-response"][data-each="read"]').length
+      if (!left) continue
+      const keys = sweepAckOf(card)?.keys ?? []
+      expect(keys.length, words(card)).toBeGreaterThan(0)
+      const whole = keys.length === 1 && keys[0]!.getAttribute('data-testid')!.startsWith('org-thread-ack')
+      if (!whole) expect(keys, words(card)).toHaveLength(left)
+    }
+  })
+})
+
+describe.each(['the List', 'By thread', 'popped out'] as const)('%s, its numbers', (v) => {
+  it.each(Object.keys(SHAPES))('%s: as many are drawn to read as the foot, the bar and the record count', async (name) => {
+    const t = await show(v, name)
+    if (!SHAPES[name]!.old) {
+      const n = asksOn(t as never).read, foot = words(host.querySelector('[data-testid="org-thread-ack-all"]'))
+      expect(toRead(), `the count says ${n}\n${words(host)}`).toHaveLength(n)
+      expect(n, 'the record').toBe(unreadOf(t).length)
+      if (/\d/.test(foot)) expect(foot).toBe(`Acknowledge all ${n}`)
+    }
+    for (const key of host.querySelectorAll('[data-testid="org-request-earlier"]')) {
+      const many = () => host.querySelectorAll('[data-testid="org-request-response"], .org-request-asked').length
+      const before = many(); await press(key)
+      expect(many() - before, words(key)).toBe(Number.parseInt(words(key), 10))
+    }
+  })
+})
+
+const WROTE = 'About the boards', POST_1 = { key: 'tm-000000000001', at: at(90) }
+const answer = (id: string) => host.querySelector(`[data-testid="org-request-response"][data-reply$="${id}"]`)
+const fields = () => [...host.querySelectorAll('[data-testid="org-thread-box-reply-field"]:not([hidden])')]
+const keep = (key: string) => localStorage.setItem(key, WROTE)
+/** A picture beside no words, as the composer keeps one (composer-attachments.ts parseSavedAttachments). */
+const PICTURE = JSON.stringify([{ id: 'pic-1', kind: 'image', name: 'bed.png', size: 9, mediaType: 'image/png', status: 'done', image: { url: '/api/images/bed.png', data: '', mediaType: 'image/png' } }])
+
+describe.each(['the List', 'By thread', 'popped out', 'By conversation'] as const)('%s, words he began under an answer', (v) => {
+  const READ_ONE = 'an answer he read, one he did not', TWINS = 'three answers of one moment, one the beginning of another'
+  it('stand with that answer, which is not put away behind "1 earlier"', async () => {
+    await show(v, READ_ONE)
+    expect(says('On Monday, at noon.'), 'read, so behind the key').toBe(0)
+    await show(v, READ_ONE, undefined, () => keep(answerDraftKey(ID, POST_1, { id: 'rp-000000000001' })))
+    expect(says('On Monday, at noon.')).toBe(1)
+    expect(fields()).toHaveLength(1)
+    expect(answer('A1')?.contains(fields()[0]!)).toBe(true)
+  })
+  it('stand there still after he opened the key, wrote, and closed it', async () => {
+    await show(v, READ_ONE)
+    const key = () => host.querySelector('[data-testid="org-request-earlier"]')
+    await press(key()!)
+    await act(async () => { keep(answerDraftKey(ID, POST_1, { id: 'rp-000000000001' })) })
+    expect(words(key()), 'its number does not change under his hand').toBe('1 earlier')
+    await press(key()!)
+    expect(says('On Monday, at noon.')).toBe(1)
+  })
+  it('are of that answer alone, though another was said at the same moment', async () => {
+    await show(v, TWINS, undefined, () => keep(answerDraftKey(ID, POST_1, { id: 'rp-000000000003' })))
+    expect(fields()).toHaveLength(1)
+    expect(answer('A3')?.contains(fields()[0]!)).toBe(true)
+  })
+  it('kept by the time of the answer, as an older version did, stand once and are kept by its id from then on', async () => {
+    const old = () => answerDraftKey(ID, POST_1, undefined)
+    await show(v, TWINS, undefined, () => keep(old()))
+    expect(fields()).toHaveLength(1)
+    expect(localStorage.getItem(old())).toBeNull()
+    expect([1, 2, 3].map((n) => localStorage.getItem(answerDraftKey(ID, POST_1, { id: `rp-00000000000${n}` }))).filter(Boolean)).toEqual([WROTE])
+  })
+  it('an answer he put aside keeps its Acknowledge, and Enter leaves it', async () => {
+    const t = await show(v, 'an answer he put aside, one he did not read')
+    expect(Object.values(t.status5.messages)).toContain('wait')
+    expect(answer('A1')?.querySelector('[data-testid="org-response-ack"]')).toBeTruthy()
+    expect(sweepAckOf(host.querySelector('.thread-light')!)!.keys.map((k) => answer('A2')!.contains(k))).toEqual([true])
+  })
+})
+
+describe('By conversation, words he began for the thread', () => {
+  const foot = () => [...host.querySelectorAll('.light-foot-field')], itemOf = (el: Element) => el.closest('.thread-time-item')!.getAttribute('data-group')
+  it.each(['words', 'a picture alone'])('%s: stand in one item, go to another as that one becomes a line, and keep the last one whole', async (kind) => {
+    const two = (one: Raw, other: Raw) => card({ messages: [his(1, 100, 'Which day?', [reply(1, 90, 'On Monday, at noon.', one)]), his(2, 80, 'Who cuts the lid?', [reply(2, 70, 'The neighbour does.', other)])] })
+    SHAPES.two = { t: () => two({}, {}) }
+    try { await show('By conversation', 'two', undefined, () => (kind === 'words' ? keep(cardDraftKey(ID)) : localStorage.setItem(`${KEPT_ATTACHMENTS_PREFIX}${cardDraftKey(ID)}`, PICTURE))) } finally { delete SHAPES.two }
+    expect(foot()).toHaveLength(1)
+    const was = itemOf(foot()[0]!), first = foot()[0]!.closest('.thread-time-item')!.textContent!.includes('Which day?')
+    await draw(served(two(first ? READ : {}, first ? {} : READ)))
+    await leaveAndBack()
+    expect(foot(), words(host)).toHaveLength(1)
+    expect(itemOf(foot()[0]!)).not.toBe(was)
+    await draw(served(two(READ, READ)))
+    await leaveAndBack()
+    expect(foot(), words(host)).toHaveLength(1)
+    expect(foot()[0]!.closest('.thread-time-item')!.classList.contains('is-line')).toBe(false)
+  })
+})
+
+describe.each(VIEWS)('%s, the words of a decision', (v) => {
+  const REED = 'Hello Mrs. Reed, the boards came. Both kinds are dry.'
+  it.each(['Hello Mrs. Reed, the boards came.', 'Hello Mrs.', REED, 'Both kinds are in the shed'])('stand whole in its box where the head says "%s"', async (latest) => {
+    SHAPES.reed = { t: () => card({ ...DECIDES, latest, latest_at: at(20), reply: REED, messages: [his(1, 100, 'Which wood?', [asks(1, 20, { text: REED })])] }) }
+    try { await show(v, 'reed') } finally { delete SHAPES.reed }
+    expect(words(host.querySelector(v === 'in the chat' ? '.chat-thread-card-words' : '.org-thread-decision-words'))).toBe(REED)
+  })
+})
+
+describe('where the keys of the bar go', () => {
+  it('the page is asked for its cards once a read, however many there are', () => {
+    const list = document.createElement('div'), ids = Array.from({ length: 60 }, (_, i) => `th-bed-${i}`)
+    list.innerHTML = ids.map((id, i) => (i % 2 ? `<div data-sweep-frame="" data-thread-id="${id}"><div data-needs-him="" data-each="read"></div></div>` : `<div data-thread-id="${id}"></div>`)).join('')
+    const asked = vi.spyOn(list, 'querySelectorAll'), one = vi.spyOn(list, 'querySelector')
+    const stops = stopsOf(list, ids, new Set(ids), 'read')
+    expect(stops.map((x) => x.card)).toEqual(ids)
+    expect(stops.every((x) => !!x.el)).toBe(true)
+    expect(asked.mock.calls.length + one.mock.calls.length).toBeLessThanOrEqual(2)
+  })
+})

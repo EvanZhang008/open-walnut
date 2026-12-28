@@ -44,6 +44,16 @@ export function cardKeyBoxes<B extends Pick<CardBoxes, 'decision' | 'open'>>(con
   return { ...card, open: card.open.filter((b) => (b.ack && greyed(b.ack)) || !conv || !(doneBox(conv, card, b))) };
 }
 
+/** What a key for the whole card goes by: his presses on it (`m`), its boxes as such a key reads them, and what is not for it to read (`greyed`: what he greyed, and what he put aside, `away`, which it counts and reads no more than one he greyed). */
+export function useCardKey(t: OrgThread, card: Pick<CardBoxes<OrgThreadMessage>, 'decision' | 'open' | 'earlier'>, below: boolean) {
+  const m = useAckStaysFor(t.id), conv = useConversations(t);
+  const pressed = (a: { id: string; at: string }) => boxGreyed(m, t.id, a.id, a.at);
+  const boxes = below ? cardKeyBoxes(conv, card, pressed) : card;
+  const away = below && conv ? boxes.open.filter((b) => b.ack && cardBoxStatus(conv, boxes, b, { earlier: false, below })?.status === 'wait').map((b) => b.ack!) : [];
+  const greyed = (a: { id: string; at: string }) => pressed(a) || away.some((x) => x.id === a.id && x.at === a.at);
+  return { m, boxes, pressed, away, greyed };
+}
+
 export function CardAckAll({ t, boxes: card, compact, decides, onAck }: {
   t: OrgThread;
   boxes: Pick<CardBoxes<OrgThread['messages'][number]>, 'decision' | 'open' | 'earlier'>;
@@ -53,15 +63,9 @@ export function CardAckAll({ t, boxes: card, compact, decides, onAck }: {
   decides?: boolean;
   onAck: (patch: OrgThreadPatch) => void;
 }) {
-  const m = useAckStaysFor(t.id);
   const opts = { compact, decides };
   const below = useKeysBelow();
-  const pressed = (a: { id: string; at: string }) => boxGreyed(m, t.id, a.id, a.at);
-  const conv = useConversations(t);
-  const boxes = below ? cardKeyBoxes(conv, card, pressed) : card;
-  // Put aside, it is counted and read no more than one he greyed.
-  const away = below && conv ? boxes.open.filter((b) => b.ack && cardBoxStatus(conv, boxes, b, { earlier: false, below })?.status === 'wait').map((b) => b.ack!) : [];
-  const greyed = (a: { id: string; at: string }) => pressed(a) || away.some((x) => x.id === a.id && x.at === a.at);
+  const { m, boxes, pressed, away, greyed } = useCardKey(t, card, below);
   // threads_request_response: a Request is one card with one Acknowledge, however many Responses it reads, so it counts once.
   const asRequests = useExperimental('threads_request_response') && below && !compact;
   const heads = asRequests ? requestHeads(t) : null;

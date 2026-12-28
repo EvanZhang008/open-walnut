@@ -983,6 +983,15 @@ export const EXPERIMENTAL_FEATURES = [
     ownSwitchOnly: true,
   },
   {
+    id: 'threads_light_card',
+    name: 'Lighter thread cards',
+    description: 'A thread\'s card drawn lighter, with the same words and the same keys: a white card whose title and latest line share a row, each question of yours with a pale blue line of your own words, and under every answer one row with its time, its status, Reply and Acknowledge. The description, the tasks and who wrote last open from the latest line; Snooze, Watching, Rename and Copy link are in the card\'s menu. Nothing else changes: a press greys in place and nothing moves while you look. Needs "Requests and responses in a thread" (threads_request_response). "Every experiment on" does not turn this on: it changes how a card looks, so it keeps its own switch. Off: the cards look as before.',
+    summary: 'The cards of a thread take less room: one line for its name and news, one row of keys under each answer.',
+    default: false,
+    inThreadsSet: false,
+    ownSwitchOnly: true,
+  },
+  {
     id: 'threads_node_closes_finished',
     name: 'Finished threads close without your click',
     description: 'A node (Main, a lead, a task) may close a thread of its own that is finished or no longer valid without waiting for your Acknowledge, saying in one line why it is over. It goes to your Done group with that line, still readable with its result; what you had not read on it counts as handled, and is yours to read again if the thread is reopened. It is refused while the thread waits on your decision or holds a question of yours without its answer, and a node never closes another node\'s thread this way. An answer you asked for and should read stays in Needs you. Off: nodes are not told to close them.',

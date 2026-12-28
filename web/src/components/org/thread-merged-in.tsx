@@ -11,7 +11,9 @@
  * The page stays still: a merge made while he looks at the card is on it the next time the card is drawn
  * anew (drawn-open.ts), and a line whose Undo he pressed stays and says so.
  */
+import { useState } from 'react';
 import type { OrgThread } from '@/api/org-threads';
+import { DisclosureButton } from '@/components/controls/Disclosure';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { holdInBox, scrollerOf } from '@/hooks/scroll-jump';
 import { useTaskLabel } from '@/hooks/useEntityLabels';
@@ -25,7 +27,21 @@ import { UndoKey, useTakeBack } from './ThreadUndoLine';
 import type { MergedIn } from './thread-merged-in-model';
 import { showMergedHere } from './thread-merged-show';
 
-export function MergedInLine({ t, m, state, now }: { t: OrgThread; m: MergedIn; state: OrgThreadsState | undefined; now: number }) {
+interface LineProps { t: OrgThread; state: OrgThreadsState | undefined; now: number }
+
+/**
+ * Merges that stand side by side. On a narrow lighter card two or more are one line, "3 merged in", which opens them under it: three
+ * old titles took ten rows of a phone (2026-12-28). A wider card has them all, and no such line: the card's own width says which (thread-light-card.css).
+ */
+export function MergedInLines({ list, light, ...p }: LineProps & { list: readonly MergedIn[]; light: boolean }) {
+  const [open, setOpen] = useState(false), many = light && list.length > 1;
+  return <>
+    {many && <li className="light-merged"><DisclosureButton expanded={open} className="light-merged-key" data-testid="org-thread-merged-in-many" {...STAY_LIVE} onClick={() => setOpen(!open)}>{list.length} merged in</DisclosureButton></li>}
+    {list.map((m) => <MergedInLine key={m.id} m={m} behind={many && !open} {...p} />)}
+  </>;
+}
+
+function MergedInLine({ t, m, state, now, behind }: LineProps & { m: MergedIn; /** The one line is shut: a narrow card does not draw it. */ behind: boolean }) {
   const { held, press, tried, line } = useTakeBack(t, state);
   const id = m.by.startsWith('task:') ? m.by.slice('task:'.length) : undefined;
   const label = useTaskLabel(id);
@@ -37,7 +53,7 @@ export function MergedInLine({ t, m, state, now }: { t: OrgThread; m: MergedIn; 
   // Nothing on this card came from it (it held no message of his, or came inside another merged thread): its title is words, no link to nowhere.
   const here = t.messages.some((x) => x.mergedFrom === m.id);
   return (
-    <li className="org-thread-merged-in" data-testid="org-thread-merged-in" data-from={m.id} {...(held?.done ? { 'data-undone': '' } : {})}>
+    <li className="org-thread-merged-in" data-testid="org-thread-merged-in" data-from={m.id} {...(behind ? { 'data-behind': '' } : {})} {...(held?.done ? { 'data-undone': '' } : {})}>
       <p {...line} className="org-thread-parent-line">
         {held?.done
           ? <>{`\u201c${m.title}\u201d is its own thread again`}</>

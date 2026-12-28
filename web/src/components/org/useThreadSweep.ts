@@ -44,10 +44,12 @@ import { typingGoesOn } from '@/utils/typing-goes-on';
 import { countDrawn, goesOnFrom, type TimeNeeds } from './time-needs';
 import { SWEEP_ID, sweepWords, type SweepWords } from '../../../../src/core/org/thread-sweep';
 import type { AckStays } from './ack-stay';
+import { landOn, type Landing, type LightSweep } from './light-bar-land';
 import { listBarOf, scrollCardEndIntoView, scrollCardToTop } from './thread-focus';
 import { serverShows } from './thread-group-folds';
-import { SWEEP_LIST, dropSweepRooms, inViewNow, markSweepFrame, pressable, saySweepKeys, sweepAckOf, sweepEndOf, sweepFoldedShowOf, sweepFrameOf, sweepOptionsOf, sweepRunKeyOf, unmarkSweepFrame } from './thread-sweep-frame';
-import { NOTHING_TO_ACK, NO_SWEEP, OPTIONS_FIRST, READ_FIRST, REFUSED_WATCH_MS, SWEEP_SETTLE_MS, failedPress, heldBy, nextSweepCard, pageSweep, sweepDay, sweepKeyOf, sweepKeysArmed, sweepShownIn, type SweepPress } from './thread-sweep-page-model';
+import { LIGHT_CARD } from './light-card';
+import { SWEEP_LIST, allInView, dropSweepRooms, inViewNow, markSweepFrame, pressable, saySweepKeys, sweepAckOf, sweepEndOf, sweepFoldedShowOf, sweepFrameOf, sweepOptionsOf, sweepRunKeyOf, unmarkSweepFrame, unopenedLeft } from './thread-sweep-frame';
+import { NOTHING_TO_ACK, NO_SWEEP, OPEN_FIRST, OPTIONS_FIRST, READ_FIRST, REFUSED_WATCH_MS, SWEEP_SETTLE_MS, failedPress, heldBy, nextSweepCard, pageSweep, sweepDay, sweepKeyOf, sweepKeysArmed, sweepShownIn, type SweepPress } from './thread-sweep-page-model';
 import { boxSeen, sweepBoxOf, sweepPullsBack, type BoxSeen } from './thread-sweep-pull-back';
 import type { WriteFailure } from './thread-write-failure';
 import { dropFocus } from '@/utils/composer-caret-keep';
@@ -100,6 +102,8 @@ export interface ThreadSweep {
   dismissRefused: () => void;
   /** The count key's press: to the next card that needs him. */
   next: () => void;
+  /** What the lighter bar's two keys count and go by (useLightBar.ts): the count as drawn, the rows and his presses it is of, and the jump to one answer of a card. */
+  light: LightSweep | null;
   /** Spread on the list's root: its mark and the keys. Empty with the sweep off. */
   rootProps: { [SWEEP_LIST]?: ''; onKeyDown?: (e: KeyboardEvent<HTMLElement>) => void };
 }
@@ -112,7 +116,7 @@ const JUMP_HOLD_MS = 1_500;
 const HIS_MOVES = ['wheel', 'touchmove', 'keydown', 'pointerdown'] as const;
 
 const NO_WORDS: SweepWords = { key: null, said: null };
-const OFF: ThreadSweep = { on: false, node: undefined, words: NO_WORDS, older: 0, day: '', note: null, refused: null, back: () => {}, dismissRefused: () => {}, next: () => {}, rootProps: {} };
+const OFF: ThreadSweep = { on: false, node: undefined, words: NO_WORDS, older: 0, day: '', note: null, refused: null, back: () => {}, dismissRefused: () => {}, next: () => {}, light: null, rootProps: {} };
 
 /** One call for the whole page: every list waits on the same answer. A call that brought no moment (it failed, or the server has the switch off) is made again by the next list that mounts. */
 let starting: Promise<string | null> | null = null;
@@ -346,9 +350,12 @@ export function useThreadSweep(list: ThreadSweepList): ThreadSweep {
   }, [release, root]);
 
   // The card's top to the top of the view below the bar, held there while the list settles (scrollCardToTop), in place of the last jump's hold.
+  // The lighter bar jumps to one answer of it: then that, never the card's top (light-bar-land.ts).
+  const landing = useRef<Landing | null>(null);
   const align = useLeanCallback((id: string) => {
     scroll.current?.();
-    scroll.current = root.current ? scrollCardToTop(root.current, id, true) : null;
+    const on = landing.current?.id === id ? landing.current : null;
+    scroll.current = !root.current ? null : on ? landOn(root.current, on) : scrollCardToTop(root.current, id, true);
   }, [root]);
 
   // A card wholly out of the view, back where he reads it: one he scrolled past (above the view, its
@@ -363,10 +370,12 @@ export function useThreadSweep(list: ThreadSweepList): ThreadSweep {
     scrollCardEndIntoView(el, at.id, floor);
   }, [root, align]);
 
-  const go = useLeanCallback((id: string) => {
+  const go = useLeanCallback((id: string, on?: Landing) => {
     const thread = latest.current.sweep.of?.[id] ?? id, t = latest.current.rows?.find((x) => x.id === thread);
     if (!node || !t) return;
     const turn = ++jump.current;
+    landing.current?.end();
+    landing.current = on ?? null;
     last.current = { id, thread };
     if (root.current) dropSweepRooms(root.current, id);
     reveal(t, id);
@@ -455,7 +464,7 @@ export function useThreadSweep(list: ThreadSweepList): ThreadSweep {
     const target = key.kind === 'ack' ? sweepAckOf(at.frame) : null;
     const option = key.kind === 'option' ? sweepOptionsOf(at.frame)[key.n - 1] ?? null : null;
     // Nothing on the card for this key: said, never a press that does nothing he can see.
-    if (!target && (!option || !pressable(option))) { if (key.kind === 'ack') setNote(NOTHING_TO_ACK); return; }
+    if (!target && (!option || !pressable(option))) { if (key.kind === 'ack') setNote(unopenedLeft(at.frame) ? OPEN_FIRST : NOTHING_TO_ACK); return; }
     e.preventDefault();
     // Out of the view (he scrolled it away): the press brings it back (bringBack) and acts on nothing,
     // read now, not by the observer's last word, which comes a frame late.
@@ -476,7 +485,10 @@ export function useThreadSweep(list: ThreadSweepList): ThreadSweep {
     // an early press only does nothing; a jump to its top would undo a card brought back by its end.
     if (!sweepKeysArmed(at.shown, inputPressedAt(e.nativeEvent))) { if (!at.returned) align(at.id); return; }
     const end = sweepEndOf(at.frame);
-    if (!at.endSeen && end && !inViewNow(end, floor)) { setNote(READ_FIRST); return; }
+    // The end he has not seen may hold what he would act on unread. On the lighter card a question's options stand whole under what explains
+    // it, and what comes after them is another message: with all of them in the view a number picks (2026-12-28: it said to read on with every option there).
+    const chooses = !!option && at.frame.classList.contains(LIGHT_CARD) && allInView(sweepOptionsOf(at.frame), floor);
+    if (!chooses && !at.endSeen && end && !inViewNow(end, floor)) { setNote(READ_FIRST); return; }
     if (option && !inViewNow(option, floor)) { setNote(OPTIONS_FIRST); return; }
     const pressedKeys = target?.keys ?? (option ? [option] : []);
     if (!pressedKeys.length) return;
@@ -488,5 +500,5 @@ export function useThreadSweep(list: ThreadSweepList): ThreadSweep {
   }, [press, root, align, bringBack]);
 
   if (!on) return OFF;
-  return { on: rows !== null, node, words, ...(sweep.of ? { talks: sweep.count.needs.length } : {}), older: sweep.count.older.length, day: sweepDay(since, now), note, refused, back, dismissRefused, next, rootProps: { [SWEEP_LIST]: '', onKeyDown } };
+  return { on: rows !== null, node, words, ...(sweep.of ? { talks: sweep.count.needs.length } : {}), older: sweep.count.older.length, day: sweepDay(since, now), note, refused, back, dismissRefused, next, light: rows ? { sweep, rows, stays, now, root, go } : null, rootProps: { [SWEEP_LIST]: '', onKeyDown } };
 }

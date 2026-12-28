@@ -12,6 +12,7 @@ import path from 'node:path'
 
 const ROOT = path.resolve(__dirname, '../../web/src/components')
 const FILES: Record<string, { focuses: number; why: string }> = {
+  'org/thread-light-reply.tsx': { focuses: 2, why: 'into the field as his press opens it, and as his press on Reply beside what he sent brings it again' },
   'org/thread-box-reply.tsx': { focuses: 3, why: 'into the field as it opens; onto the key as he closes an empty one; into the field after a refused send' },
   'sessions/chat-card-reply-row.tsx': { focuses: 1, why: 'into the field as it opens or after a refused send' },
   'sessions/chat-card-reply.tsx': { focuses: 1, why: 'onto the key as he closes the row (Escape, Cancel)' },

@@ -100,6 +100,7 @@ describe('every kind of thread card shows its id with the switch on', () => {
       'web/src/components/org/MergedThreadRow.tsx',
       'web/src/components/org/OrgThreads.tsx',
       'web/src/components/org/PoppedThreadCard.tsx',
+      'web/src/components/org/thread-light-details.tsx',
       'web/src/components/sessions/hidden-card-lines.tsx',
     ])
     for (const u of uses) expect(u.tag, `${u.file} mounts a mark that only copies`).toMatch(/\b(node|open)=/)

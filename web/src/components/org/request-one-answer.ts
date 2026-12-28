@@ -16,11 +16,11 @@ import type { ThreadConversations } from './conversation-status';
 import { withUnreadInView } from './request-unread-in-view';
 import { lastAsked, withHisWords } from './request-reactions';
 import { withUnnamed } from './request-unnamed';
-import { moreBox, withMoreAnswers } from './request-more-answers';
+import { withMoreAnswers, without } from './request-more-answers';
 import { ownPart, requestHeads, storedAlone, storedOwn, withOwnAnswers, withStoredReplies, withUpdatesUnder } from './request-runs';
 import { asStored, ofTwoTurns } from './request-stored-words';
 import { withAnsweredAt } from './request-answered-at';
-import { withOlderWords } from './request-older-words';
+import { withLastWordOnce, withOlderWords } from './request-older-words';
 import { flat, type CardBox, type CardBoxes } from './thread-card-boxes-model';
 
 type Box = CardBox<OrgThreadMessage>;
@@ -74,15 +74,6 @@ function shownIn(all: readonly Box[], open: readonly Box[], t?: OrgThread): Map<
   return out;
 }
 
-/** `b` without the words another box has: the last thing it was answered besides, else his words alone, waiting for nothing. */
-export function without(b: Box): Box {
-  const own = [...(b.more ?? [])].reverse().find((r) => !r.note);
-  const more = b.more?.filter((r) => r !== own);
-  const kept = { key: b.key, ackId: b.ackId, messages: b.messages, ...(b.asked ? { asked: b.asked } : {}), ...(b.handedTo ? { handedTo: b.handedTo } : {}), waits: false as const, ...(more?.length ? { more } : {}) };
-  // Its files and pictures open from the session that wrote it (moreBox).
-  return own ? { ...moreBox(b, own), ...kept, filed: 'reply' } : { ...kept, kind: 'waiting', at: b.asked ?? b.at, ack: null };
-}
-
 /** A card's boxes with each answer in one of them alone. `t`: its thread, whose replies say which are two turns' (`Done.` twice). */
 export function oneAnswerOnce<B extends CardBoxes<OrgThreadMessage>>(boxes: B, t?: OrgThread): B {
   const at = shownIn([...boxes.earlier, ...boxes.open], boxes.open, t);
@@ -113,7 +104,7 @@ export function requestBoxes(drawn: CardBoxes<OrgThreadMessage>, t: OrgThread, c
   const said = new Set(boxes.open.map((b) => flat(b.text ?? '')));
   const filled: typeof stored = (m) => { const r = stored(m) ?? alone(m); return r?.atWork && said.has(flat(r.text)) ? undefined : r; };
   const heads = requestHeads(t);
-  const out = withAnswersInPlace(withAnsweredAt(withOlderWords(waitingAsServed(withHisWords(withUnreadInView(withUnnamed(withoutPicks(withQuestionAtHome(withDecidedQuestions(oneAnswerOnce(withMoreAnswers(withStoredReplies(withUpdatesUnder(withOwnAnswers(boxes, kept, stored, heads), kept, { stored, requests: true, news: true }), kept, filled), kept, stored), t), t), t), t), whole), t, conv)), t), t), t), heads, t);
+  const out = withAnswersInPlace(withAnsweredAt(withOlderWords(withLastWordOnce(waitingAsServed(withHisWords(withUnreadInView(withUnnamed(withoutPicks(withQuestionAtHome(withDecidedQuestions(oneAnswerOnce(withMoreAnswers(withStoredReplies(withUpdatesUnder(withOwnAnswers(boxes, kept, stored, heads), kept, { stored, requests: true, news: true }), kept, filled), kept, stored), t), t), t), t), whole), t, conv)), t), t), t), t), heads, t);
   return out.decision ? { ...out, asRequests: true } : out;
 }
 

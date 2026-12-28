@@ -1,0 +1,13 @@
+/* A long answer's opening on the lighter card (experiment threads_light_card; components/org/thread-light-opening.tsx): whole
+   blocks go out of sight, and one quiet key says how much, on its own line under them. */
+.thread-light .light-opening [hidden] { display: none !important; }
+.thread-light .light-opening [data-opening-end] { margin-bottom: 0; }
+/* 28 px at every width: on a narrow card a finger's room stands round it (below), and the row keeps its height. */
+.thread-light .light-opening > .wn-disclosure.light-opening-key { min-height: 28px; margin: 6px 0 2px; padding: 4px 6px 4px 0; flex-direction: row-reverse; gap: 4px; font-size: var(--font-size-sm); line-height: 20px; font-weight: 500; color: var(--fg-secondary); }
+.light-opening[data-key-room]::after { content: ''; display: block; height: 28px; margin: 6px 0 2px; }
+.light-opening-key > .wn-disclosure-chevron { transform: rotate(90deg); }
+.light-opening-key[aria-expanded='true'] > .wn-disclosure-chevron { transform: rotate(-90deg); }
+@container thread-cards (max-width: 640px) {
+  .thread-light .light-opening > .wn-disclosure.light-opening-key { position: relative; }
+  .light-opening-key::before { content: ''; position: absolute; inset: 50% -4px auto; height: 44px; transform: translateY(-50%); }
+}

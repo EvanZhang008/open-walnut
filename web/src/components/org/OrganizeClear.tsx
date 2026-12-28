@@ -2,11 +2,15 @@
  * "Clear all", the first row of the Organize menu: the list's own Clear all (stay-clear-all.ts), the same
  * act as the key on a greyed card, for the whole list in one press. It runs on the page at once, so the row is
  * drawn before the menu's own read is in, and a press leaves the menu open with what it did and its Undo
- * where the pointer is. Not in the menu where the list has no such act (its switch off).
+ * where the pointer is. Not in the menu where the list has no such act (its switch off), nor where the bar beside the
+ * menu's key has it (ThreadLightBar.tsx).
  */
 import { useState, type RefObject } from 'react';
 import { Act } from './OrganizeAct';
 import { useListClear } from './stay-clear-all';
+import { useExperimental } from '@/hooks/useExperimental';
+import { SWEEP_ID } from '../../../../src/core/org/thread-sweep';
+import { useLightCard } from './light-card';
 import { UNDO_WORD } from './stay-words';
 
 export const CLEAR_ROW_NAME = 'Clear all';
@@ -19,7 +23,8 @@ export function OrganizeClear({ keyRef, labelledBy }: { keyRef: RefObject<HTMLBu
   const clear = useListClear();
   // Read as it is drawn: a card he types in is left out of the count as it is of the act.
   const [, look] = useState(0);
-  if (!clear) return null;
+  const inBar = useLightCard(), swept = useExperimental(SWEEP_ID);
+  if (!clear || (inBar && swept)) return null;
   const n = clear.ready(), { back } = clear;
   return (
     <div className="org-organize-rows is-clear" role="menu" aria-labelledby={labelledBy} data-testid="thread-organize-clear">

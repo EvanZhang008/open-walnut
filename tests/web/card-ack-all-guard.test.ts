@@ -82,8 +82,9 @@ describe('the card button of a card drawn as boxes', () => {
       expect(tags, f).toHaveLength(2)
       const beside = lines.find((l) => /ackEachBox\(leave, p\)/.test(l))
       expect(beside, `${f}: beside an open decision it reads each message alone, never the decision`).toBeTruthy()
+      // The lighter card has its own key for every answer in its foot (thread-light-foot.tsx).
       const line = lines.find((l) => l !== beside)!
-      expect(line, f).toMatch(/\{boxed && <CardAckAll\b/)
+      expect(line, f).toMatch(/\{boxed && (?:![^{}<\n]+ && )?<CardAckAll\b/)
       expect(line, 'a card press: no box option').not.toMatch(/\bbox:/)
       expect(line, 'its press is one write of the patch it was given').toMatch(/onAck=\{\(p\) => void leave\.patch\(p\)\}/)
     })

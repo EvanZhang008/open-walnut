@@ -20,8 +20,10 @@ import { decisionPick, entrySeen, type DecisionShape } from './choice-reads.js';
 import { choiceReadsRead } from './reads-nothing.js';
 import { decisionRepeats } from './thread-card-boxes.js';
 import { cardMessages, cardView, exchangesOf, holdingAckRead, inOneRead, isInterim, seenFrom, unreadReplyOf, type CardView, type ViewThread } from './thread-view.js';
-import { flat, type Described } from './thread-reply-view.js';
-import { needsHim5, type ThreadStatus5 } from './thread-status5.js';
+import { flat, splitEarlier, type Described } from './thread-reply-view.js';
+import { DECISION_KEY, messageStatus, needsHim5, type Served5, type ThreadStatus5 } from './thread-status5.js';
+import { sameEnd, twoTurns } from './one-reply.js';
+import { standsIn } from './thread-text-stands.js';
 import type { ThreadGroup } from './thread-groups.js';
 
 /** The experiment's id (experimental.ts), and the key of its moment in config.yaml `experimental_on`. */
@@ -193,6 +195,29 @@ export function sweepCount(cards: readonly SweepCard[], since: string | undefine
   });
 }
 
+/** What of one thread is his, by the message: the questions he decides, and the answers he has not acted on. */
+export interface SweepAsks { decide: number; read: number }
+
+/**
+ * What the two keys of the lighter bar count on one thread (threads_light_card; 2026-12-27, the page the user picked): its
+ * messages whose status is to decide and to read, by the one status rule (`items`: thread-status5.ts statusItemsOf), however
+ * long each is. One message is one, as its card draws it: a question kept as the thread's own and as its first post too is that
+ * one question; an answer filed under two of his questions, or an older one whose words a newer one there says whole, is one answer. Pure.
+ */
+export function sweepAsks(items: readonly Served5[], now: number): SweepAsks {
+  const asks = items.filter((x) => messageStatus(x.item, now) === 'decide');
+  const reads = items.filter((x) => messageStatus(x.item, now) === 'read');
+  const own = asks.filter((x) => x.key !== DECISION_KEY && x.reply?.r.kind === 'ask').length;
+  const again = (x: Served5, i: number): boolean => reads.some((y, k) => {
+    const a = x.reply?.r, b = y.reply?.r;
+    // One that answers none of his stands by itself, whatever another says.
+    if (!a || !b || a === b || !!a.noAnswer !== !!b.noAnswer) return false;
+    if (a.text.trim() === b.text.trim() && sameEnd(a.at, b.at) && !twoTurns(a, b)) return k < i;
+    return (a.at < b.at || (a.at === b.at && a.text.length < b.text.length && b.text.startsWith(a.text))) && !!x.boxes?.some((id) => y.boxes?.includes(id)) && standsIn(splitEarlier(a.text).head || a.text, b.text);
+  });
+  return { decide: own || (asks.length ? 1 : 0), read: reads.filter((x, i) => !again(x, i)).length };
+}
+
 const plural = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`;
 
 /** The head's words: the count key's (`key`), or with none left what stands in its place (`said`). */
@@ -206,6 +231,11 @@ export interface SweepWords { key: string | null; said: string | null }
 export function sweepWords(needs: number): SweepWords {
   return needs > 0 ? { key: `${needs} ${needs === 1 ? 'needs' : 'need'} you`, said: null } : { key: null, said: 'All seen' };
 }
+
+/** The words of the lighter bar's two keys, and what stands in their place once neither has any left. */
+export const sweepDecideWords = (n: number): string => `${n} to decide`;
+export const sweepReadWords = (n: number): string => `${n} to acknowledge`;
+export const SWEEP_NOTHING = 'Nothing needs you';
 
 /** "18 older cards not marked" / "1 older card not marked". */
 export function olderWords(n: number): string {

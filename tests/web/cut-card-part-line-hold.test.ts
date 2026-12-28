@@ -11,7 +11,7 @@
  */
 import { beforeAll, describe, expect, it } from 'vitest'
 import { parseHTML } from 'linkedom'
-import { lookedPart, partSeen, readAnchor } from '../../web/src/hooks/scroll-anchor-rows'
+import { OPENS_ABOVE, lookedPart, partSeen, readAnchor } from '../../web/src/hooks/scroll-anchor-rows'
 import { caretHold, fieldMoved } from '../../web/src/hooks/scroll-anchor-field'
 import { cutReadTop } from '../../web/src/hooks/scroll-anchor'
 
@@ -192,6 +192,12 @@ describe('the part he looks at, itself cut by the list\'s top edge, holds by its
     // The label goes: the line held is still drawn, and it did not move.
     entry.removeChild(label)
     expect(partSeen(held)?.moved).toBe(0)
+  })
+
+  it('passes over a key whose words open above it: the part holds, and they come where the key was', () => {
+    const { card, entry, p } = page()
+    p.setAttribute(OPENS_ABOVE, '')
+    expect(lookedPart(card, { parts: PARTS, pressed: [entry] }, 0, 400).holds[0]?.node).toBe(entry)
   })
 
   it('the line drawn anew, the part still there: the part holds, as before', () => {

@@ -1,0 +1,65 @@
+/* The lighter card in the chat (experiment threads_light_card, components/sessions/chat-card-lighter.tsx). Every rule here is
+   under .thread-light, and none is for the one-row cards (work going on, folded), which keep theirs.
+
+     Fix the garden gate   Request 2 Find where it sticks                        Newer reply (down)
+     what was said, whole, in the chat's own size
+     3:31 PM  * Needs you  ...                                          Reply  ( Acknowledge )
+
+   The card is the container its narrow rules ask, by the list's name, so the keys of the list are narrow here by the same rule. */
+.chat-thread-card.thread-light:not([data-light='true'], [data-folded]) { display: block; margin: 10px 0; padding: 0; container: thread-cards / inline-size; }
+.thread-light[data-ack-stay-box] { --ack-stay-mix: 6%; }
+.chat-lighter { --light-edge: 20px; --light-seat: 104px; --request-edge: 0px; padding: 10px var(--light-edge) 4px; }
+
+/* --- the head: one line, the same with its thread read or not */
+.chat-lighter-head { display: flex; align-items: baseline; flex-wrap: wrap; gap: 0 10px; margin-bottom: 8px; font-size: var(--font-size-md); line-height: 20px; }
+.chat-lighter-name { min-width: 0; max-width: 100%; font-weight: 650; overflow-wrap: anywhere; }
+.chat-lighter-name > .btn { display: inline; line-height: 20px; vertical-align: baseline; }
+.chat-lighter-request { flex: 0 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.chat-lighter-n { color: var(--fg-muted); }
+.chat-lighter-newer { flex: none; margin-inline: auto 12px; }
+.chat-lighter-note { margin: -4px 0 8px; font-size: var(--font-size-sm); line-height: 18px; color: var(--fg-muted); }
+
+/* --- its words, whole, and a decision straight under them */
+.chat-lighter > .chat-thread-card-words { line-height: 1.5; }
+.chat-lighter > .chat-thread-card-words:empty { display: none; }
+.chat-lighter > :is(.chat-thread-card-decided, .chat-thread-card-sent) { margin-top: 8px; }
+.chat-lighter .thread-decision-only.thread-decision-only { margin: 0; padding: 0; border: 0; background: none; box-shadow: none; }
+.thread-light .chat-lighter.chat-lighter .org-thread-boxes-ground { padding: 0; }
+.thread-light .chat-lighter.chat-lighter .org-thread-box.is-decision { gap: 0; margin: 0; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; }
+.thread-light .chat-lighter.chat-lighter .org-thread-box.is-decision > .org-thread-box-last { margin: 0; }
+.thread-light .chat-lighter.chat-lighter .org-thread-box.is-decision > .org-thread-decision-question { margin: 10px 0 6px; }
+.thread-light .chat-lighter.chat-lighter .org-thread-box.is-decision > .org-thread-entry-meta { margin: 2px calc(10px - var(--light-edge)) 0 0; padding-inline: 0; background: none; }
+
+/* --- the one row at its foot; the same row stands under a decision (thread-light-decision.css). What stands
+   in it is as wide before his press as after it, so no press makes it wrap. */
+.chat-lighter-foot.org-request-foot { margin-inline-end: calc(10px - var(--light-edge)); }
+.chat-lighter-foot > .org-request-when { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
+.chat-lighter-when { flex: none; white-space: nowrap; }
+.chat-lighter-foot .org-request-foot-end { flex: none; gap: 4px; }
+.chat-lighter-foot .btn.btn-sm.org-request-seat { flex: none; min-width: var(--light-seat); }
+.chat-lighter-foot .org-request-seat[aria-hidden] { pointer-events: none; }
+.chat-lighter-says { min-width: 0; white-space: normal; }
+.chat-lighter-says[data-needs]::before { margin-inline: 0 4px; vertical-align: 1px; }
+/* "Needs you" with its dot and "Acknowledged" each keep the room of the other. */
+.chat-lighter-room { display: inline-grid; white-space: nowrap; }
+.chat-lighter-room::after { content: attr(data-room); height: 0; overflow: hidden; visibility: hidden; padding-inline-start: 10px; font-weight: 600; }
+.chat-lighter-says[data-needs] > .chat-lighter-room::after { padding: 0; margin-inline-start: -10px; font-weight: 400; }
+.chat-lighter-standing { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chat-thread-card.thread-light[data-ack-stay-box] .org-thread-box-menu { visibility: visible; }
+.chat-thread-card.thread-light[data-ack-stay-box] .btn-ghost { border-color: transparent !important; }
+.chat-lighter > .chat-thread-card-reply-row { padding-bottom: 8px; }
+
+@container thread-cards (max-width: 640px) {
+  .chat-lighter { --light-edge: 16px; --light-seat: 84px; }
+  /* Its Request is a line of its own under the name, and that line's room is there before the thread is read. */
+  .chat-lighter-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; }
+  .chat-lighter-head[data-late] { min-height: 40px; }
+  .chat-lighter-request { grid-column: 1 / -1; grid-row: 2; }
+  .thread-light .chat-lighter-foot.org-request-foot { gap: 0 2px; }
+  .thread-light .chat-lighter-foot > .org-request-foot-end { gap: 2px; }
+  .chat-lighter-standing { display: none; }
+  /* One row at 390 px with the longest time too ("10:54 AM"). */
+  .thread-light .chat-lighter-foot > .org-request-when { gap: 4px; }
+  .thread-light .chat-lighter-foot > .org-thread-box-menu { margin-inline: -2px; }
+  .chat-lighter-foot .org-request-clock { display: none; }
+}

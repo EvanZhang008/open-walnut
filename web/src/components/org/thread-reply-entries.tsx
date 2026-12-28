@@ -54,7 +54,7 @@ import { DisclosureButton } from '@/components/controls';
 import { fullTime } from '@/utils/time';
 import { HandedTo } from './thread-handed-to';
 import type { CardLeave } from './useLeaveCard';
-import { PreviousSummary } from './thread-reply-card';
+import { PreviousSummary } from './thread-previous-summary';
 import { Words, bubblesOf, clock } from './thread-card-text';
 import { threadAnswerSource, threadOpenerSource, threadSummarySource } from './thread-text-source';
 import { isLive, type LiveMark } from './card-live-thread';

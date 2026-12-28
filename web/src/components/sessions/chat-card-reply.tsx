@@ -26,6 +26,7 @@ import type { ReplyRef } from '@/components/org/drawn-keys';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { sentFromIn } from '@/utils/composer-caret-keep';
 import { jumpTo } from '@/hooks/scroll-jump';
+import { useLightCard } from '@/components/org/light-card';
 import { MESSAGE_KEYS } from '@/components/org/message-keys';
 import { Bubble } from '@/components/org/thread-bubble';
 import { deliveryNote } from '@/components/org/ThreadSentWords';
@@ -71,7 +72,7 @@ export function useCardReply({ card, t, threads, chat, field, target, rowAt, row
   chose?: boolean;
 }) {
   const times = useContext(ChatCardTimesContext);
-  const holdAtCard = useContext(ChatCardHoldContext);
+  const holdAtCard = useContext(ChatCardHoldContext), lighter = useLightCard();
   const nextAt = useMemo(() => nextCardAtOf(times, t ? [t.id, partThread] : [partThread], rowAt), [times, t?.id, partThread, rowAt]);
   // The row shows (`replying`; the key says expanded while the focus is in the row unseen too), and the presses that opened it (`presses`).
   const [replying, setReplying] = useState(false);
@@ -136,7 +137,7 @@ export function useCardReply({ card, t, threads, chat, field, target, rowAt, row
   // After his answer his words name a message, the thread's summary where it has no other: with none named the server could take them for the answer to a question asked since.
   const files = chose && !target.box && !t.closed ? { ...target, box: boxUnread('description') } : target;
   const key = (
-    <button ref={keyRef} type="button" className={`${MESSAGE_KEYS.reply} chat-thread-card-reply-key`} data-testid="chat-thread-card-reply" data-stay-live=""
+    <button ref={keyRef} type="button" className={`${MESSAGE_KEYS.reply}${lighter ? ' btn-message' : ''} chat-thread-card-reply-key`} data-testid="chat-thread-card-reply" data-stay-live=""
       aria-expanded={replying || stays} onClick={(e) => { e.stopPropagation(); if (replying) setReplying(false); else onOpen(); }}>{REPLY_WORDS}</button>
   );
   const row = replying || held > 0 || stays

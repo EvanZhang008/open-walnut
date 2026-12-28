@@ -9,6 +9,8 @@
 import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
 import { earlierHeadFor, notesIn } from '../../../../src/core/org/thread-reply-view';
 import type { ThreadReply } from '../../../../src/core/org/thread-requests';
+import { sameEnd } from '../../../../src/core/org/one-reply';
+import { without } from './request-more-answers';
 import { ownPart } from './request-runs';
 import { flat, saysNote, type CardBox, type CardBoxes } from './thread-card-boxes-model';
 
@@ -29,16 +31,35 @@ function answersOnly(t: OrgThread): OrgThread {
   return { ...t, messages: (t.messages as readonly Msg[]).map((m) => (m.replies?.some((r) => r.noAnswer) ? { ...m, replies: m.replies.filter((r) => !r.noAnswer) } : m)) };
 }
 
+/** `boxes` without such words in the one place a message of his had for an answer before replies (`answer`): they are drawn by themselves, and stood there a second time, "Needs you" and all (2026-12-28). */
+function notAnswered<B extends CardBoxes<OrgThreadMessage>>(boxes: B, t: OrgThread): B {
+  const kept = new Map((t.messages as readonly Msg[]).map((m) => [m.id, m.replies ?? []]));
+  const off = (b: Box): Box => {
+    if (b.kind === 'decision' || b.live || !b.text?.trim() || !b.messages.length) return b;
+    const words = flat(ownPart(b.text)), said = b.messages.flatMap((m) => kept.get(m.id) ?? []).filter((r) => flat(ownPart(r.text)) === words);
+    const its = said.filter((r) => sameEnd(r.at, b.at));
+    if (!its.length || !its.every((r) => r.noAnswer)) return b;
+    // An answer of the same words, from another moment, is what this box says then.
+    const own = said.filter((r) => !r.noAnswer).at(-1);
+    return own ? { ...b, at: own.at, ack: b.ack ? { ...b.ack, at: own.at } : b.ack } : without(b);
+  };
+  const [open, earlier] = [boxes.open.map(off), boxes.earlier.map(off)];
+  return [...open, ...earlier].every((b, i) => b === [...boxes.open, ...boxes.earlier][i]) ? boxes : { ...boxes, open, earlier };
+}
+
 /** `boxes`, made of `withoutUnnamed(t)`, with each of those words as a box: the card's own update where it says them, else one more. What he has not read gets its key, and comes into view, as any other (request-unread-in-view.ts). */
-export function withUnnamed<B extends CardBoxes<OrgThreadMessage>>(boxes: B, t: OrgThread): B {
+export function withUnnamed<B extends CardBoxes<OrgThreadMessage>>(given: B, t: OrgThread): B {
   const unnamed = unnamedIn(t).sort((a, b) => a.at.localeCompare(b.at));
-  if (!unnamed.length) return boxes;
+  if (!unnamed.length) return given;
+  const boxes = notAnswered(given, t);
   const nodes = (b: Box): boolean => b.kind === 'update' && !b.messages.length && !b.live && !!b.text?.trim();
   const now = new Map<Box, Box>(), more: Box[] = [];
   const all = [...(boxes.decision ? [boxes.decision] : []), ...boxes.open, ...boxes.earlier];
   for (const r of unnamed) {
     const words = flat(ownPart(r.text)), key = `unnamed:${r.name}:${r.at}`;
-    const its = all.filter((b) => nodes(b) && !now.has(b) && flat(ownPart(b.text!)) === words);
+    // An answer of the same words, said at another moment, is a message of its own: its box is not this one's (2026-12-28: one he had not read went off the page).
+    const answers = (b: Box): boolean => b.at !== r.at && (t.messages as readonly Msg[]).some((m) => m.replies?.some((x) => !x.noAnswer && x.at === b.at && flat(ownPart(x.text)) === words));
+    const its = all.filter((b) => nodes(b) && !now.has(b) && flat(ownPart(b.text!)) === words && !answers(b));
     const u = its.find((b) => b.at === r.at) ?? its[its.length - 1];
     // The older words it carries stand in boxes of their own; what stands nowhere stays with it.
     const said = (n: string): boolean => all.some((b) => b !== u && [b.text, ...(b.more ?? []).map((x) => x.text)].some((x) => !!x && saysNote(x, n))) || unnamed.some((x) => x !== r && saysNote(ownPart(x.text), n));

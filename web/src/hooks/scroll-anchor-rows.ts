@@ -217,6 +217,12 @@ export function pressedParts(target: Element | null, parts: string): Element[] {
   return out;
 }
 
+/**
+ * On a key that opens words over itself ("46 more lines" at the end of an opening): its own line is none that holds, its part does.
+ * Held, the key stayed at the top edge and the words he asked for opened out of sight above it (2026-12-28, 390 px: 272 px).
+ */
+export const OPENS_ABOVE = 'data-opens-above';
+
 /** One thing of the part he looks at that holds (partSeen): a part, or a line in it (a character of a text node, or a picture), and its top in the row as read. */
 export interface PartHold { node: Node; offset: number; top: number; /** His field, his words in it as it was read. */ typed?: boolean }
 
@@ -241,7 +247,7 @@ export function lookedPart(row: Element, look: PartLook, edge: number, view: num
   const looked = () => heldPartIndex(at, r.top - edge, r.bottom - edge, view);
   const add = (k: number): void => {
     const p = list[k]!, line = at[k]!.top < -ANCHOR_SLOP_PX ? topLineIn(p, edge, edge + view) : null;
-    if (line) holds.push({ node: line.node, offset: line.offset, top: line.top - r.top });
+    if (line && !line.node.parentElement?.closest(`[${OPENS_ABOVE}]`)) holds.push({ node: line.node, offset: line.offset, top: line.top - r.top });
     for (const o of pressedParts(p, look.parts)) if (o !== row && row.contains(o)) holds.push({ node: o, offset: 0, top: o.getBoundingClientRect().top - r.top, typed: !!fieldOf(o, look.parts)?.value });
   };
   const holds: PartHold[] = [];

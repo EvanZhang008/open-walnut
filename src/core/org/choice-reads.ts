@@ -118,6 +118,14 @@ export function saidUnderAt(t: DecisionShape & Described & { messages?: readonly
   const [asked, said] = t.heldAsk ? [place?.at, place?.explainedAt] : [questionAt(t), reportSaidOn(t)?.at];
   return said && said > (asked ?? '') ? said : undefined;
 }
+/**
+ * When the message `one` put its decision, where the clock of `t` is another question's: a thread two were merged into keeps the
+ * later one's (2026-12-28: the older question, asked at 12:59, said 1:49). None: its clock is its own. Only drawn, as saidUnderAt is. Pure.
+ */
+export function askedAtOwn(t: DecisionShape & { messages?: readonly unknown[]; opener?: unknown }, one: DecisionSaid | null): string | undefined {
+  const r = one?.reply;
+  return r && t.needsAt && r.at < t.needsAt && decisionsSaid(t).some(({ reply: x }) => x !== r && x.at === t.needsAt && !!x.ask?.trim() && !sameAsked(x, r.ask)) ? r.at : undefined;
+}
 /** Words drawn under these messages of his (none: the card's summary) are a decision's own: they stand in its message, and no other message of its Request says them. Pure. */
 export const inDecision = (text: string | undefined, under: ReadonlyArray<{ id: string }>, a: DecisionSaid): boolean =>
   !!text?.trim() && (!under.length || under.some((m) => a.under.includes(m.id))) && standsIn(text, a.text) && !a.beside.includes(flat(text));

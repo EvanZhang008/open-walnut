@@ -174,3 +174,12 @@ export function besideOwn<M extends ViewMessage>(b: CardBox<M>): { before: CardB
 export const moreBox = <M extends ViewMessage>(b: Pick<CardBox<M>, 'key' | 'ackId' | 'messages'>, r: NonNullable<CardBox<M>['more']>[number]): CardBox<M> => ({
   key: b.key, ackId: b.ackId, kind: 'answer', messages: b.messages, text: r.text, at: r.at, ack: null, ...(r.decided ? { decided: r.decided } : {}), ...(r.chose ? { chose: r.chose } : {}), ...(r.answered ? { answered: r.answered } : {}), ...(r.over ? { over: r.over } : {}), ...(r.note ? { note: true as const } : {}), ...(r.none ? { none: true as const } : {}), ...(r.asks ? { asks: true as const } : {}), exchange: { n: 0, messages: b.messages, answer: { text: r.text, at: r.at, ...(r.sid ? { sid: r.sid } : {}), ...(r.host ? { host: r.host } : {}) }, known: true },
 });
+
+/** `b` without the words another box has: the last thing it was answered besides, else his words alone, waiting for nothing. */
+export function without(b: Box): Box {
+  const own = [...(b.more ?? [])].reverse().find((r) => !r.note);
+  const more = b.more?.filter((r) => r !== own);
+  const kept = { key: b.key, ackId: b.ackId, messages: b.messages, ...(b.asked ? { asked: b.asked } : {}), ...(b.handedTo ? { handedTo: b.handedTo } : {}), waits: false as const, ...(more?.length ? { more } : {}) };
+  // Its files and pictures open from the session that wrote it (moreBox).
+  return own ? { ...moreBox(b, own), ...kept, filed: 'reply' } : { ...kept, kind: 'waiting', at: b.asked ?? b.at, ack: null };
+}

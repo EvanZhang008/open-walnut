@@ -58,7 +58,7 @@ export function footSent(t: OrgThread, words: string, images: readonly ImageAtta
 export const useFootSent = (t: OrgThread, sent: readonly SentInPlace[]): OrgThread => useMemo(() => withFootSent(t, sent), [t, sent]);
 
 /** A message he has not read, in a card or a Request: it has its Acknowledge, or asks his decision. */
-const UNREAD = '[data-testid="org-response-ack"], [data-testid="org-thread-entry-ack"], [data-testid="org-answer-option"]:not([disabled])';
+const UNREAD = '[data-needs-him] [data-testid="org-response-ack"], [data-testid="org-thread-entry-ack"], [data-testid="org-answer-option"]:not([disabled])';
 const MESSAGE = '.org-request-response, [data-testid="org-thread-entry"]';
 /** How tall `el` is while it stays pinned over what scrolls under it, else 0. */
 const pinnedHeight = (el: HTMLElement | null | undefined): number => (el && getComputedStyle(el).position === 'sticky' ? el.offsetHeight : 0);

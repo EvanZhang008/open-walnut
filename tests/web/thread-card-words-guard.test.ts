@@ -263,11 +263,12 @@ describe('thread card words', () => {
 
   it('what the card said before an answer (the earlier note, an older description) folds under the answer\'s footer, at every mount, never cut (U3)', () => {
     const box = read(path.join(ORG, 'thread-reply-card.tsx'))
+    const fold = read(path.join(ORG, 'thread-previous-summary.tsx'))
     const fnOf = (name: string) => { const at = box.indexOf(`export function ${name}`); return box.slice(at, box.indexOf('\n}\n', at)) }
     // The reply box draws no note: never between an answer and its footer.
     expect(fnOf('ThreadReplyDescription')).not.toMatch(/org-thread-earlier/)
     // One fold draws both, closed by default, under its own named line.
-    const fold = fnOf('PreviousSummary')
+    expect(fold).toMatch(/export function PreviousSummary\(/)
     expect(fold).toMatch(/useState\(false\)/)
     expect(fold).toMatch(/>Previous summary<\/DisclosureButton>/)
     expect(fold).toMatch(/open && note &&[\s\S]*className="org-thread-earlier"/)

@@ -14,13 +14,16 @@ import { useContext, useMemo, type ReactNode, type Ref } from 'react';
 import { AnswerPlaceholder } from './OrgInlineAnswer';
 import { DecidedPick, DecidedTyped, type DecidedWith } from './card-field-slot';
 import type { StaySent } from './stay-sent';
-import { DECISION_FIELD } from './thread-decision-words';
+import { useLightCard } from './light-card';
+import { LIGHT_CHOICES, LightOptionsPlace, useOwnAnswerField } from './light-options';
 import { DECISION_BOX } from './ack-stay';
 import { AtPressRoot, DECISION_ROWS } from './stay-label';
 import { useCardIds } from './card-ids';
 import { useKeysBelow } from './keys-below';
+import { CardBoxMenu, CardMenuRows } from './thread-card-box-menu';
 import { CardHeadStatus, CardReplyKey, StayInRow } from './message-keys';
 import { BoxLast } from './box-last';
+import { CardHeadLine } from './thread-card-text';
 import { LostChoice, LostChoiceContext } from './undelivered-answers';
 
 /**
@@ -59,38 +62,45 @@ export const THIS_DECISION = "This thread's decision";
 /** What a decision he answered is to all that looks for one to answer. */
 const PAST: Record<`data-${string}`, string> = { 'data-kind': 'decided', 'data-entry': 'decided' };
 /** `decided`: one he answered, and what with (thread-decided.ts); the thread `past` it, no decision to answer, to him or to what looks for one. */
-export function DecisionBox({ root, parts, description, lead, label, stay, status, reply, menu, when, decided }: { root?: Ref<HTMLLIElement>; decided?: DecidedWith & { typed?: StaySent }; parts: DecisionParts; description?: ReactNode; lead?: ReactNode; label?: string | null; stay?: DecisionStay; status?: ReactNode; when?: string; reply?: { key: ReactNode; field: ReactNode }; menu?: ReactNode }) {
+export function DecisionBox({ root, parts, description: given, lead, label, stay, status, reply, menu: own, when, decided }: { root?: Ref<HTMLLIElement>; decided?: DecidedWith & { typed?: StaySent }; parts: DecisionParts; description?: ReactNode; lead?: ReactNode; label?: string | null; stay?: DecisionStay; status?: ReactNode; when?: ReactNode; reply?: { key: ReactNode; field: ReactNode }; menu?: ReactNode }) {
   const { controls } = parts;
   const past = !!decided?.past, pick = decided?.pick, change = decided?.change;
   const has = !!decided;
   const answered = useMemo(() => (has ? { past, ...(pick ? { pick } : {}), ...(change ? { change } : {}) } : undefined), [has, past, pick, change]);
-  const below = useKeysBelow();
+  const below = useKeysBelow(), light = useLightCard(), ownField = useOwnAnswerField();
   // The box has a last row, and with the keys below what he chose is said there; with no such row, where it was before.
   const cardKey = useContext(CardReplyKey);
+  // A chat card's own rows have a menu to stand in, whatever the decision puts in it.
+  const rows = useContext(CardMenuRows), menu = own || (rows && <CardBoxMenu label="More for this decision" onShow={null} />);
   // On a chat card whose head says the status, its time still stands there: the row his choice is said in is the card's from the start.
   const headSays = useContext(CardHeadStatus) !== undefined;
   const lastRow = !!reply?.key || !!menu || !!cardKey || (below && (!!status || past || (headSays && !!when)));
   const inRow = below && lastRow;
   const lost = useContext(LostChoiceContext);
+  // On the lighter card they stand whole, whatever line the head has: he reads here what he is asked (2026-12-28).
+  const description = light && given ? <CardHeadLine.Provider value={null}>{given}</CardHeadLine.Provider> : given;
   // Its ids out before it is asked whether it says anything: a question that was only an id still has its line (review r2, L6).
   const ids = useCardIds();
   const question = typeof parts.question === 'string' ? (ids(parts.question).trim() ? ids(parts.question) : parts.question.trim() && THIS_DECISION) : parts.question;
+  const words = description && <div className="org-thread-decision-words">{description}</div>;
   return (
     // Its own marks after what it keeps (a held ask's card names its item's kind too): it is the decision box whatever it holds.
     <li ref={root} {...parts.data} className="org-thread-box is-decision" data-testid="org-thread-entry" data-kind="decision" data-entry={DECISION_BOX} data-decision-box="" {...(past ? PAST : {})} {...stay?.attrs}>
       {/* Its slot for his choice's label drawn at his press (stay-label.tsx StayLabel `roots`; review ov6 r2 m4). */}
-      <AtPressRoot scope={DECISION_ROWS}><AnswerPlaceholder.Provider value={DECISION_FIELD}>
+      <AtPressRoot scope={DECISION_ROWS}><AnswerPlaceholder.Provider value={ownField}><LightOptionsPlace>
           {/* `status`: its own status word (threads_conversation_status), in the same head row. */}
           {(label || (status && !below)) && <div className="org-thread-box-label" data-testid="org-thread-entry-head">{!below && status}{label}</div>}
           {lead}
+          {/* The lighter card: its words first, then the question right over the options. */}
+          {light && words}
           {question && <div className="org-thread-decision-question" data-testid="org-thread-decision-question">{question}</div>}
-          {description && <div className="org-thread-decision-words">{description}</div>}
-          {controls && <div className="ask-card-answer org-thread-box-choices" data-testid="org-thread-decision-answer">{!inRow && !parts.stayInField && (lost ? <LostChoice lost={lost} /> : stay?.label)}<StayInRow.Provider value={inRow}><DecidedPick.Provider value={answered}><DecidedTyped.Provider value={decided?.typed}>{controls}</DecidedTyped.Provider></DecidedPick.Provider></StayInRow.Provider></div>}
+          {!light && words}
+          {controls && <div className={`ask-card-answer org-thread-box-choices${light ? ` ${LIGHT_CHOICES}` : ''}`} data-testid="org-thread-decision-answer">{!inRow && !parts.stayInField && (lost ? <LostChoice lost={lost} /> : stay?.label)}<StayInRow.Provider value={inRow}><DecidedPick.Provider value={answered}><DecidedTyped.Provider value={decided?.typed}>{controls}</DecidedTyped.Provider></DecidedPick.Provider></StayInRow.Provider></div>}
           {parts.status}
-        </AnswerPlaceholder.Provider>
+        </LightOptionsPlace></AnswerPlaceholder.Provider>
       {/* threads_keys_below: its status and time in its last row, beside its Reply, as every message's. */}
       {below && <BoxLast />}
-      {lastRow && <div className="org-thread-entry-meta" data-replies={reply?.key ? '' : undefined}>{below && status}{below && when && <span className="org-thread-entry-by">{when}</span>}{cardKey && <span className="org-thread-box-card-key">{cardKey}</span>}<span className="org-thread-box-end">{reply?.key}{inRow && (lost ? <LostChoice lost={lost} /> : stay?.label)}{menu}</span></div>}
+      {lastRow && <div className="org-thread-entry-meta" data-replies={reply?.key ? '' : undefined}>{below && !light && status}{below && when && <span className="org-thread-entry-by">{when}</span>}{light && <>{status}{menu}</>}{cardKey && <span className="org-thread-box-card-key">{cardKey}</span>}<span className="org-thread-box-end">{reply?.key}{inRow && (lost ? <LostChoice lost={lost} /> : stay?.label)}{!light && menu}</span></div>}
       {reply?.field}
       </AtPressRoot>
     </li>

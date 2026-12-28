@@ -122,11 +122,12 @@ export interface OlderScope { scope: 'node' | 'all'; what: string; note: string 
 
 /**
  * The scope rows of "Acknowledge all before <day>": this view's, then every view's, its number once
- * the server said it (`all` null until then); never a second row for the same cards.
+ * the server said it (`all` null until then); never a second row for the same cards. `light`: over lighter
+ * cards this view's number is the server's too (`node` null until then), and it may be none, for the long answers he has not opened.
  */
-export function olderScopes(node: number, all: number | null): OlderScope[] {
-  const here: OlderScope = { scope: 'node', what: `The ${plural(node, 'older card', 'older cards')} in this view`, note: 'Marks them seen. Decisions stay yours to decide.' };
-  if (all !== null && all <= node) return [here];
+export function olderScopes(node: number | null, all: number | null, light = false): OlderScope[] {
+  const here: OlderScope = { scope: 'node', what: node === null ? 'The older cards in this view' : light && !node ? 'No older card in this view to mark seen' : `The ${plural(node, 'older card', 'older cards')} in this view`, note: 'Marks them seen. Decisions stay yours to decide.' };
+  if (all !== null && all <= (node ?? 0)) return [here];
   return [here, { scope: 'all', what: `Every older card, every Threads view${all === null ? '' : ` (${all})`}`, note: 'The same, across all your Threads views.' }];
 }
 
@@ -134,7 +135,7 @@ export function olderScopes(node: number, all: number | null): OlderScope[] {
  * The key of the choice when there is one scope alone: the act and how many cards it reads
  * ("Acknowledge 15"). With one scope the choice is a confirm, and this is its primary key.
  */
-export const ackOlderKey = (cards: number): string => `Acknowledge ${cards}`;
+export const ackOlderKey = (cards: number | null): string => (cards === null ? 'Acknowledge' : `Acknowledge ${cards}`);
 
 /**
  * What the bar says after an Undo that did more or less than put the marks back, or null when it
@@ -159,12 +160,20 @@ export function undoneWords(cards: number, gone: number | undefined, reopened?: 
  * again. At most two lines in the popover at 390 px.
  */
 export const OLDER_SCOPE_NOTE = 'This closes nothing. Seen cards may close later, as after your Acknowledge. Undo (15 min) brings all back.';
+/** Over lighter cards (long-answer.ts): the cards that act leaves alone. */
+export const OLDER_KEEPS_NOTE = 'A card with a long answer you have not opened stays unread.';
+/** Over lighter cards, a server that cannot be told what stands whole on the page would read those too: no press goes to it. English UI text. */
+export const NEEDS_UPDATE_WORDS = 'Not ready: the Walnut server needs its update first.';
+/** Over lighter cards, the server did not say how many. English UI text. */
+export const NOT_COUNTED_WORDS = 'Not counted. Close this and try again.';
 
 /** What the bar says when Enter is pressed on a card whose end he has not reached. */
 export const READ_FIRST = 'Read to the end first';
 
 /** What the bar says when Enter is pressed on a card with nothing left to acknowledge (a decision with every reply read: its options answer it). */
 export const NOTHING_TO_ACK = 'Nothing here to acknowledge';
+/** Enter on a card where only a long answer he has not opened is left (long-answer.ts). */
+export const OPEN_FIRST = 'Open the long answer first';
 
 /**
  * The count key's name for a screen reader and its hover words: the count it shows, then what a

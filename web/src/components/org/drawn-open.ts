@@ -99,19 +99,25 @@ export function foldBoxes(id: string, keys: readonly string[], seen: ReadonlySet
   return () => { for (const k of added) first!.lines.delete(k); Object.assign(d, { folds, foldsOf }); };
 }
 
+/** The one line of the lighter card's foot (thread-light-foot.tsx). */
+export const HANDLED = 'handled';
+
 /**
  * Which line each Request of card `id` stands behind, by its key; none: it stands by itself. `runs` in their order, `rests`
  * one he is done with, `isOpen` whether a line is open now, `reads` whether he opened that Request by itself. Two or more side by side are one line.
  * They are put together as the card is drawn anew and stay so while he looks (2026-12-25: worked out on every draw, a Reply
  * he typed in and a Request he read folded away under him): an open line keeps every one of them, whatever comes in it; a
  * shut one lets go of what is for him again, and what stands on each side of it is a line of its own.
+ * `one`: they are all behind the one line at the card's foot (HANDLED, the lighter card), however few and wherever they stood; one he
+ * opened there stays there.
  */
-export function foldsOf(id: string, runs: readonly { key: string; rests: boolean }[], isOpen: (line: string) => boolean, reads: (key: string) => boolean): ReadonlyMap<string, string> {
+export function foldsOf(id: string, runs: readonly { key: string; rests: boolean }[], isOpen: (line: string) => boolean, reads: (key: string) => boolean, one = false): ReadonlyMap<string, string> {
   const d = of(id), anew = d.foldsOf !== d.first, was = d.folds, next = new Map<string, string>(), used = new Set<string>();
   const keep = (key: string): string | undefined => { const line = was.get(key); return line !== undefined && isOpen(line) ? line : undefined; };
   for (const { key } of runs) { const line = keep(key); if (line !== undefined) { next.set(key, line); used.add(line); } }
-  const joins = ({ key, rests }: { key: string; rests: boolean }): boolean => rests && !next.has(key) && (anew ? !reads(key) && (!d.apart?.has(key) || was.has(key)) : was.has(key));
-  for (let i = 0; i < runs.length;) {
+  const joins = ({ key, rests }: { key: string; rests: boolean }): boolean => rests && !next.has(key) && (anew ? (one || !reads(key)) && (!d.apart?.has(key) || was.has(key)) : was.has(key));
+  if (one) for (const run of runs) { if (joins(run)) next.set(run.key, HANDLED); }
+  for (let i = one ? runs.length : 0; i < runs.length;) {
     let end = i;
     while (end < runs.length && joins(runs[end]!) && (anew || was.get(runs[end]!.key) === was.get(runs[i]!.key))) end++;
     if (end - i > 1) {

@@ -131,6 +131,8 @@ export interface PartStanding { answer: PartAnswer | null; foot: PartFoot | null
 /** The words of the quiet foot lines (PART_FOOTS), written once. */
 export const UPDATED_WORDS = 'Updated';
 export const LATEST_WORDS = 'Latest reply';
+/** The same way on, at the end of the lighter card's head. */
+export const NEWER_WORDS = 'Newer reply';
 export const MISSING_WORDS = 'Not on the card';
 export const OPEN_WORDS = 'Open thread';
 

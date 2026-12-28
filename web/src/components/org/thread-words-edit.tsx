@@ -6,7 +6,7 @@
  * keeps his words in the field and says why. While he types, the lists hold the card where it is
  * (thread-words-held.ts).
  */
-import { useLayoutEffect, useRef, useState, type HTMLAttributes, type MouseEvent, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type HTMLAttributes, type MouseEvent, type ReactNode } from 'react';
 import type { OrgThread } from '@/api/org-threads';
 import { MicInput } from '@/components/common/BoxMic';
 import { ICON_PENCIL } from '@/components/common/Icons';
@@ -126,12 +126,13 @@ export function pressProps(onPress: () => void): Pick<HTMLAttributes<HTMLElement
 }
 
 /** A card's title: a press edits it on an open card (`state`, the list it writes to); with none it is plain words (a folded copy, a card read whole elsewhere). */
-export function ThreadTitle({ t, state, className }: { t: OrgThread; state?: OrgThreadsState; className?: string }) {
+export function ThreadTitle({ t, state, className, rename = 0, onEnd }: { t: OrgThread; state?: OrgThreadsState; className?: string; /** The field shut again. */ onEnd?: () => void; /** Counts up at each Rename of the card's menu, which opens the field as a press on the name does (thread-light-head.tsx). */ rename?: number }) {
   const words = useCardIds()(t.title);
   const { editing, opener, start, done } = useWordsEdit<HTMLSpanElement>();
+  useEffect(() => { if (rename) start(); }, [rename]); // eslint-disable-line react-hooks/exhaustive-deps -- once per press
   const look = { className: `org-thread-title${className ? ` ${className}` : ''}`, 'data-testid': 'org-thread-title' };
   if (!state) return <span {...look}>{words}</span>;
-  if (editing) return <span {...look} className={`${look.className} is-renamed-here`}><WordsField t={t} state={state} what="title" onDone={done}>{words}</WordsField></span>;
+  if (editing) return <span {...look} className={`${look.className} is-renamed-here`}><WordsField t={t} state={state} what="title" onDone={onEnd ? (...all) => { done(...all); onEnd(); } : done}>{words}</WordsField></span>;
   return <span {...look} ref={opener} {...pressProps(start)} onClick={(e) => { e.stopPropagation(); start(); }} title="Click to rename">{words}</span>;
 }
 

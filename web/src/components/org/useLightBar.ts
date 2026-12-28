@@ -1,0 +1,120 @@
+/**
+ * What the two keys of the lighter bar say and do (threads_light_card; 2026-12-27, the page the user picked: "2 to decide",
+ * "8 to acknowledge"). The one number of cards that need him (the tab, the rail) stays what it is; these say how many messages
+ * those very cards hold for him, by the one status rule (core thread-sweep.ts sweepAsks), so together they are every answer he
+ * has not acted on. His press counts at once, as it greys (thread-pressed.ts asksLeft). In By conversation a thread stands as
+ * several items: it is counted once.
+ */
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { useLeanCallback } from '@/hooks/useLeanCallback';
+import { scrollBoxOf } from '@/utils/open-at-newest';
+import { frameLater } from '@/utils/frame-later';
+import type { SweepAsks } from '../../../../src/core/org/thread-sweep';
+import { needsHim5 } from '../../../../src/core/org/thread-status5';
+import type { ServedStatus5 } from './conversation-status';
+import { GONE_ON, asksIn, nextStop, offOf, stopsOf, type AskKind, type Here, type LightSweep } from './light-bar-land';
+import { asksLeft } from './thread-pressed';
+import { heldBy } from './thread-sweep-page-model';
+import { sweepFrameOf, sweepFramesOf } from './thread-sweep-frame';
+
+/** What the bar counts: over the whole list, its cards that need him as drawn, and which of them have some of each. */
+export interface LightCount extends SweepAsks { cards: readonly string[]; have: Record<AskKind, ReadonlySet<string>> }
+
+/** `s` counted by the message. A card that asks by its own status, or by an older server's none, with no message that says so is one thing for him, of the kind the count says; one the server says nothing is his on is none, so the bar never says more than the page has keys for (2026-12-28: "18 to acknowledge" over two). Pure. */
+export function lightCount({ sweep, rows, stays, now }: Pick<LightSweep, 'sweep' | 'rows' | 'stays' | 'now'>): LightCount {
+  const held = heldBy(stays), decisions = new Set(sweep.count.decisions), choices = sweep.decides && new Set(sweep.decides);
+  const have = { decide: new Set<string>(), read: new Set<string>() };
+  const out: LightCount = { decide: 0, read: 0, cards: sweep.count.needs, have };
+  const met = new Map<string, SweepAsks>();
+  for (const id of sweep.count.needs) {
+    const thread = sweep.of?.[id] ?? id;
+    let asks = met.get(thread);
+    if (!asks) {
+      const t = rows.find((x) => x.id === thread && !x.closed) ?? rows.find((x) => x.id === thread), by = held(thread);
+      asks = t ? asksLeft(t, by && by !== 'whole' ? by : [], now) : { decide: 0, read: 0 };
+      const says = (t as ServedStatus5 | undefined)?.status5?.thread;
+      if (!asks.decide && !asks.read && (!says || needsHim5(says))) asks = decisions.has(thread) ? { decide: 1, read: 0 } : { decide: 0, read: 1 };
+      met.set(thread, asks);
+      out.decide += asks.decide;
+      out.read += asks.read;
+    }
+    // Which of a thread's conversations has the question is the list's to say; one not drawn yet that has it is not gone to for an answer.
+    if (asks.decide && (!choices || choices.has(id))) have.decide.add(id);
+    if (asks.read && !(choices?.has(id) && sweep.count.needs.some((x) => x !== id && (sweep.of?.[x] ?? x) === thread))) have.read.add(id);
+  }
+  return out;
+}
+
+const NO_CARDS: ReadonlySet<string> = new Set();
+const NOTHING: LightCount = { decide: 0, read: 0, cards: [], have: { decide: NO_CARDS, read: NO_CARDS } };
+/** On the answer a press brought him to, and on its card (thread-light-bar.css). */
+const HERE = 'data-light-here', HERE_CARD = 'data-light-landed';
+
+export interface LightBar { count: LightCount; /** The next one of each kind is over what he sees. */ up: Record<AskKind, boolean>; next: (kind: AskKind) => void }
+
+export function useLightBar(light: LightSweep | null): LightBar {
+  const { sweep, rows, stays, now } = light ?? {};
+  const count = useMemo(() => (sweep && rows && stays ? lightCount({ sweep, rows, stays, now: now! }) : NOTHING), [sweep, rows, stays, now]);
+  const at = useRef({ light, count });
+  at.current = { light, count };
+  const here = useRef<Here | null>(null);
+  const [up, setUp] = useState<Record<AskKind, boolean>>({ decide: false, read: false });
+  const said = useRef(up);
+  const drop = useLeanCallback(() => {
+    const el = here.current?.el;
+    here.current = null;
+    el?.removeAttribute(HERE);
+    el?.closest(`[${HERE_CARD}]`)?.removeAttribute(HERE_CARD);
+  }, []);
+  // Where each key would go now: its arrow says up when that is over what he sees. Read a frame after something moved, never in a commit.
+  const read = useLeanCallback(() => {
+    const { light: l, count: c } = at.current, root = l?.root.current;
+    if (!root) return;
+    const h = here.current;
+    if (h && (!h.el.isConnected || Math.abs(offOf(root, h.el) - h.off) > GONE_ON)) drop();
+    else if (h?.el.hasAttribute(HERE) && h.el.closest('.org-thread, .thread-time-item') !== h.el && !asksIn(h.el.parentElement!, h.kind).includes(h.el)) h.el.removeAttribute(HERE);
+    const frames = sweepFramesOf(root), of = (kind: AskKind) => !!nextStop(root, stopsOf(root, c.cards, c.have[kind], kind, frames), kind, here.current)?.up;
+    const is = { decide: of('decide'), read: of('read') };
+    if (is.decide === said.current.decide && is.read === said.current.read) return;
+    said.current = is;
+    setUp(is);
+  }, [drop]);
+  const later = useRef<ReturnType<typeof frameLater> | null>(null);
+  useEffect(() => {
+    const root = light?.root.current, box = root ? scrollBoxOf(root) : null;
+    if (!root || !box) return undefined;
+    const go = frameLater(read);
+    later.current = go;
+    box.addEventListener('scroll', go, { passive: true });
+    // Cards drawn since, or his answer opened: what is under the bar moved with no scroll.
+    const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => go());
+    ro?.observe(root, { box: 'border-box' }); // the keeper's room is a padding of it
+    return () => { box.removeEventListener('scroll', go); ro?.disconnect(); go.cancel(); drop(); };
+  }, [light?.root, !light, read, drop]); // eslint-disable-line react-hooks/exhaustive-deps -- once the list has a sweep
+  useEffect(() => { later.current?.(); }, [count]);
+
+  const next = useLeanCallback((kind: AskKind) => {
+    const { light: l, count: c } = at.current, root = l?.root.current;
+    const to = root ? nextStop(root, stopsOf(root, c.cards, c.have[kind], kind), kind, here.current) : null;
+    if (!l || !root || !to) return;
+    const { card, el, drawn } = to.stop;
+    l.go(card, {
+      id: card,
+      find: () => {
+        if (drawn && el?.isConnected) return el;
+        const frame = sweepFrameOf(root, card);
+        return frame ? asksIn(frame, kind)[0] ?? frame : null;
+      },
+      landed: (a) => {
+        const was = here.current;
+        if (was?.el !== a) drop();
+        here.current = { kind, el: a, off: offOf(root, a) };
+        const frame = a.closest('.org-thread:not(.thread-decision-only), .thread-time-item');
+        if (was?.el !== a && frame !== a) { a.setAttribute(HERE, ''); frame?.setAttribute(HERE_CARD, ''); }
+        later.current?.();
+      },
+      end: drop,
+    });
+  }, [drop]);
+  return { count, up, next };
+}

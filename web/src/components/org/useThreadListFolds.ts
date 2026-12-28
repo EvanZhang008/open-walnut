@@ -14,11 +14,12 @@
  * Pending triage and Watching kept page-wide.
  */
 import { useMemo, useState } from 'react';
-import { FOLDED_GROUPS, THREAD_GROUPS, type ThreadGroup } from '@open-walnut/thread-groups';
+import { FOLDED_GROUPS, FOR_HIM_GROUPS, THREAD_GROUPS, type ThreadGroup } from '@open-walnut/thread-groups';
 import { isBoolean, usePageView } from '@/utils/view-memory';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { useExperimental } from '@/hooks/useExperimental';
 import { shownGroups } from './thread-moves';
+import { useLightCard } from './light-card';
 import { foldShown, useFoldMemory, type FoldMemory } from './thread-group-folds';
 
 /** No fold opened: how every node's Threads come up. */
@@ -95,13 +96,15 @@ export function useThreadListFolds(foldNode: string, foldMemory: FoldMemory | un
   const memo = foldMemory?.opened;
   const choices = groupMemory?.opened;
   const shut = groupMemory?.shut;
+  // Over lighter cards the groups for him have no heading to press, so they are never folded.
+  const light = useLightCard();
   const shown = useMemo<ReadonlySet<ThreadGroup>>(() => {
-    if (foldsOn && groupMemory) return new Set(THREAD_GROUPS.filter((g) => visitFolds.has(g) || foldShown(groupMemory, g)));
+    if (foldsOn && groupMemory) return new Set(THREAD_GROUPS.filter((g) => (light && FOR_HIM_GROUPS.includes(g)) || visitFolds.has(g) || foldShown(groupMemory, g)));
     const opened = memo?.size ? new Set([...visitFolds, ...FOLDED_GROUPS.filter((g) => memo.has(g))]) : new Set(visitFolds);
     if (doneOpen) opened.add('finished');
     return shownGroups(opened);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- groupMemory is read through its two sets
-  }, [foldsOn, visitFolds, memo, doneOpen, choices, shut]);
+  }, [foldsOn, visitFolds, memo, doneOpen, choices, shut, light]);
 
   const openFold = useLeanCallback((g: ThreadGroup, open: boolean, keep = true) => {
     if (g === 'finished' && !foldsOn) {

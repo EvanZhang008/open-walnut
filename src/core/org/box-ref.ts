@@ -81,6 +81,12 @@ export const BRANCH_OUT = 'Z0';
  * card's he pressed Reply on, where he did it on one (ThreadMessage.fromCard).
  */
 export const NO_REPLY = 'A0';
+/**
+ * The box of words he writes to the thread as a whole ("Reply to thread...", threads_light_card): the id of a message no thread
+ * holds, so his words are about no box, read nothing on the card and are a message of their own. A Follow up that names no box at
+ * all is his receipt for every answer the card shows (reads-nothing.ts typedOnItsCard). A server from before reads it the same way.
+ */
+export const WHOLE_THREAD = 'tm-000000000000';
 /** At most this many reply names one box send names (a fold holds a few). */
 const BOX_REPLIES_MAX = 50;
 

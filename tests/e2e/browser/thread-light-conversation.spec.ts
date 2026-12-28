@@ -1,0 +1,134 @@
+/**
+ * By conversation in the lighter cards (threads_light_card; thread-light-conversation.tsx), at 1510 and 390 px, made-up threads:
+ *  1. Over a Request's title one quiet line: its thread and that thread's latest, the thread's menu, and "1 to decide" where it
+ *     holds the question. No red dot, no time of its own.
+ *  2. A foot only where the Request holds more than one answer; its "Acknowledge all 2" reads those two and none of the thread's
+ *     other Requests, moves nothing, and Undo stands in its seat.
+ *  3. What he writes there reads nothing, and stands in the item once.
+ *  4. What is not for him is two lines at the end, "WIP" and "Done", each with its own under it; both are shut when he comes.
+ */
+import { expect, test, type Locator, type Page } from '@playwright/test'
+import { discoverBrowserFixture } from './codex-test-audit'
+import { holdServerFlags, type RestoreServerFlags } from './server-flags'
+import { framesDrawn } from './thread-close-motion-helpers'
+import { answer, key, moved } from './thread-light-helpers'
+import { openLead, preparePage } from './thread-leave-stay-helpers'
+import { startNode } from './thread-reply-card-helpers'
+import { T, cleanLook, scroller, seedLook, setScroll, shot, type Look } from './thread-look-helpers'
+import { threadsOf } from './thread-sweep-helpers'
+import { TIME_FLAGS, TIME_SERVER_ON, at } from './thread-time-helpers'
+
+const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
+const FLAGS = [...TIME_FLAGS, 'threads_request_response', 'threads_conversation_status', 'threads_time_view', 'threads_light_card']
+const WIDTHS = [1510, 390] as const
+type Width = (typeof WIDTHS)[number]
+const c = (w: Width) => (w === 390 ? 2 : 1)
+const ID = (what: 'fence' | 'shed', w: Width) => `th-0f9${what === 'fence' ? 1 : 2}${c(w)}0000000`
+const TWO = ['The posts are in.', 'The rails come on Friday.'] as const, ONE = 'Two litres of stain are left.', LATEST = 'Posts are in, the rails come on Friday'
+const OPTIONS = [{ id: 'o1', label: 'Green', detail: 'as the gate is', recommended: true }, { id: 'o2', label: 'Black' }]
+let look: Look | undefined
+let release: RestoreServerFlags | undefined
+test.setTimeout(120_000)
+test.beforeAll(async ({ request }) => {
+  test.setTimeout(240_000)
+  const now = Date.now(), ago = (min: number) => new Date(now - min * 60_000).toISOString()
+  look = await seedLook(request, 'Light conversation', STAMP, ({ thread }) => WIDTHS.flatMap((w) => {
+    let n = 0
+    const say = (text: string, min: number, more: object = {}) => ({ id: `rp-0f9${c(w)}00000${(++n).toString(16)}`, name: `A${n}`, at: ago(min), filedAt: ago(min), kind: 'answer', text, from: 'answer', placed: true, ...more })
+    const asked = (id: string, req: number, title: string, min: number, replies: object[], more: object = {}) => ({ id: `tm-0f9${c(w)}${id}`, at: ago(min), text: `Please ${title.toLowerCase()}.`, asks: title, via: 'chat', readsNothing: true, req, round: 'A', replies, ...more })
+    return [
+      { ...thread(ID('fence', w), `Back fence ${w}`, [
+        asked('0000a1', 1, 'Buy the timber', 90, [say('The timber is here.', 80, { acted: { how: 'ack', at: ago(79) } })], { readAt: ago(79) }),
+        asked('0000a2', 2, 'Put up the fence', 9, [say(TWO[0], 8), say(TWO[1], 7)]),
+        asked('0000a3', 3, 'Count the stain', 6, [say(ONE, 5)]),
+        asked('0000a4', 4, 'Ask about the gate post', 4, []),
+      ], 4), latest: LATEST },
+      { ...thread(ID('shed', w), `Shed door ${w}`, [asked('0000b1', 1, 'Paint the door', 3, [say('Both paints are on the shelf.', 2, { kind: 'ask', from: 'ask', ask: 'Which colour for the door?', askId: `ak-0f9${c(w)}`, options: ['Green', 'Black'] })])], 2),
+        state: 'needs', ask: 'Which colour for the door?', askId: `ak-0f9${c(w)}`, needsAt: ago(2), options: OPTIONS },
+    ]
+  }) as never)
+  release = await holdServerFlags(request, (await discoverBrowserFixture(Number(process.env.PW_TEST_PORT ?? 3457))).walnutHome, { ...TIME_SERVER_ON, threads_request_response: true })
+  await startNode(request, look.lead)
+})
+test.afterAll(async ({ request }) => { await release?.(request); await cleanLook(request, look) })
+
+const items = (page: Page, w: Width, what: 'fence' | 'shed' = 'fence') => at(page, 'thread-time-item').and(page.locator(`[data-thread-id="${ID(what, w)}"]`))
+async function open(page: Page, width: Width): Promise<void> {
+  const narrow = width < 500
+  await preparePage(page, narrow ? { width: 1256, height: 775, theme: 'light' } : { width, height: 1000, theme: 'light' }, FLAGS)
+  await openLead(page, look!.project, T.beds[38]!)
+  if (narrow) await page.setViewportSize({ width, height: 844 })
+  else await page.getByTestId('org-rail-fullscreen').click()
+  await at(page, 'org-threads-view-time').click()
+  if (narrow) { await at(page, 'thread-time-way').click(); await page.getByTestId('thread-time-way-menu').getByText('By conversation').click() } else await at(page, 'org-threads-time-conversation').click()
+  await expect(items(page, width).first()).toBeVisible()
+  await framesDrawn(page, 10)
+}
+const edge = (l: Locator) => l.evaluate((e) => { const r = e.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom } })
+
+for (const width of WIDTHS) {
+  test(`${width}: a quiet line over the Request, a foot where it holds two answers`, async ({ page }) => {
+    await open(page, width)
+    const two = items(page, width).filter({ hasText: TWO[0] }), one = items(page, width).filter({ hasText: ONE }), door = items(page, width, 'shed')
+    for (const item of [two, one, door]) { await expect(item).toHaveCount(1); await expect(item.getByTestId('thread-time-unread')).toHaveCount(0) }
+    const from = two.getByTestId('thread-light-from')
+    await expect(from).toHaveText(`Back fence ${width} \u00b7 ${LATEST}`)
+    const [line, title, menu, name] = await Promise.all([edge(from), edge(two.locator('.org-request-title')), edge(from.getByTestId('org-thread-menu-btn')), edge(from.getByTestId('thread-time-card'))])
+    expect([line.bottom <= title.top + 2, Math.abs(name.left - title.left) < 1.5, menu.left > name.right]).toEqual([true, true, true])
+    await expect(door.getByTestId('org-thread-to-decide')).toHaveText(/^1 to decide/)
+    await expect(two.getByTestId('org-thread-to-decide')).toHaveCount(0)
+    await expect(one.getByTestId('org-thread-light-foot')).toBeHidden()
+    await expect(door.getByTestId('org-thread-light-foot')).toBeHidden()
+    const foot = two.getByTestId('org-thread-light-foot')
+    await expect(foot.getByTestId('org-thread-handled'), 'its thread\'s other Requests are items of their own').toHaveCount(0)
+    await two.scrollIntoViewIfNeeded()
+    await shot(page, two, `light-conversation-${width}`)
+    await door.scrollIntoViewIfNeeded()
+    await shot(page, door, `light-conversation-${width}-door`)
+
+    await two.scrollIntoViewIfNeeded()
+    await foot.scrollIntoViewIfNeeded()
+    await framesDrawn(page, 8)
+    const still = [from, answer(two, TWO[0]), answer(two, TWO[1]), foot, two.locator('xpath=following-sibling::*[1]')], none = still.map(() => 0)
+    const seat = await key(foot, 'Acknowledge all 2').boundingBox()
+    expect(await moved(page, still, async () => { await key(foot, 'Acknowledge all 2').click(); await expect(key(foot, 'Undo 2')).toBeVisible() })).toEqual(none)
+    expect(await key(foot, 'Undo 2').boundingBox()).toEqual(seat)
+    await expect(answer(one, ONE), 'another Request of the thread').toContainText('Needs you')
+    await shot(page, two, `light-conversation-${width}-acknowledged`)
+    expect(await moved(page, still, async () => { await key(foot, 'Undo 2').click(); await expect(key(foot, 'Acknowledge all 2')).toBeVisible() })).toEqual(none)
+
+    // Room under the foot for the field: it opens in sight, and no key he types scrolls to it.
+    await scroller(page).evaluate((el) => { el.scrollTop += 120 })
+    await framesDrawn(page, 8)
+    const words = 'Leave a gap for the cat.', over = still.slice(0, 3)
+    expect(await moved(page, over, async () => { await key(foot, 'Reply to thread\u2026').click(); await expect(foot.locator('textarea')).toBeFocused(); await page.keyboard.type(words) })).toEqual([0, 0, 0])
+    await expect(page.locator('.light-foot-field').filter({ visible: true }), 'the thread has one field').toHaveCount(1)
+    // sweep-keys: the field's own Enter
+    expect(await moved(page, over, async () => { await page.keyboard.press('Enter'); await expect.poll(async () => (await two.innerText()).split(words).length - 1).toBe(1) })).toEqual([0, 0, 0])
+    await expect.poll(async () => JSON.stringify((await threadsOf(page.request, look!.lead)).find((t) => t.id === ID('fence', width))), { timeout: 15_000 }).toContain(words)
+    await framesDrawn(page, 20)
+    expect((await at(page, 'thread-time-list').innerText()).split(words).length - 1, 'once on the page').toBe(1)
+    for (const x of TWO) await expect(answer(two, x)).toContainText('Needs you')
+    await shot(page, two, `light-conversation-${width}-sent`)
+  })
+
+  test(`${width}: WIP and Done are two lines at the end`, async ({ page }) => {
+    await open(page, width)
+    await setScroll(page, 1e6)
+    const wip = at(page, 'thread-time-rest-wip'), done = at(page, 'thread-time-rest-done')
+    await expect(wip).toHaveText(/^WIP\u00b7\d+$/)
+    await expect(done).toHaveText(/^Done\u00b7\d+$/)
+    for (const line of [wip, done]) await expect(line).toHaveAttribute('aria-expanded', 'false')
+    expect((await edge(wip)).bottom).toBeLessThanOrEqual((await edge(done)).top)
+    await shot(page, done, `light-conversation-${width}-end`, 60)
+    await wip.click()
+    await expect(items(page, width).filter({ hasText: 'Ask about the gate post' })).toHaveCount(1)
+    await expect(items(page, width).filter({ hasText: 'Buy the timber' })).toHaveCount(0)
+    await done.click()
+    const line = items(page, width).filter({ hasText: 'Buy the timber' }).getByTestId('thread-time-line')
+    await expect(line).toContainText(`Request 1 Buy the timber`)
+    await expect(line).toContainText(`Back fence ${width}`)
+    await line.click()
+    await expect(items(page, width).filter({ hasText: 'The timber is here.' })).toHaveCount(1)
+  })
+}

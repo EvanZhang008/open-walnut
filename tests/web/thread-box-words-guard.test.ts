@@ -91,6 +91,7 @@ function membersIn(code: string) {
 /** The callers of a box's own send, by file: how many, and which way it is. */
 const BOX_WORDS: Record<string, { n: number; why: string }> = {
   'web/src/components/org/thread-box-reply.tsx': { n: 2, why: 'his Reply on any one message of a card, and the card\'s one field, naming the box it files under (replyFromBox): one send of that field; and his answer to an older question the thread keeps open, by its own name (sendsFrom)' },
+  'web/src/components/org/thread-light-reply.tsx': { n: 1, why: 'the lighter card\'s "Reply to thread" (threads_light_card): it names the whole thread and no answer (box-ref.ts WHOLE_THREAD), so it reads none of them' },
 }
 /** The calls of `heard` that carry his box, by file. */
 const HEARD_WITH_BOX: Record<string, { n: number; why: string }> = {

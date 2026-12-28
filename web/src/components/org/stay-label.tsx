@@ -62,7 +62,7 @@ export function useLastHere(threadId: string, ackId?: string): number {
  * greyed thing is one box still has the key. It fits the foot at every width because the label is in
  * the foot's flow there and its word gives way to its check mark (thread-ack-stay.css, "A box's foot").
  */
-export function useBoxStay(threadId: string, ackId: string | undefined, at?: string, rows: string = ENTRY_ROWS): { attrs: Partial<typeof STAY_GREYED> & { 'data-ack-until'?: string }; label: ReactNode; on: boolean; followed: boolean; /** useLastHere of it: 0, its label is its word alone. */ last: number; /** The last message its press named (endsAt). */ end?: string; /** The card is greyed whole, and its label stands at this box. */ whole?: true } {
+export function useBoxStay(threadId: string, ackId: string | undefined, at?: string, rows: string = ENTRY_ROWS): { attrs: Partial<typeof STAY_GREYED> & { 'data-ack-until'?: string }; label: ReactNode; /** Takes the press that greyed it back, and what that press named: for a place that draws an Undo of its own (thread-light-answer.tsx). */ undo?: { run: () => void; boxes: readonly string[] }; on: boolean; followed: boolean; /** useLastHere of it: 0, its label is its word alone. */ last: number; /** The last message its press named (endsAt). */ end?: string; /** The card is greyed whole, and its label stands at this box. */ whole?: true } {
   // Only a box the stay greys, or whose label is the card's, reads the stay: the others draw nothing as each press moves its end.
   const alone = useContext(BoxAloneContext) && !!ackId;
   const mine = useAckStaysOf((all) => (alone && cardGreyed(all, threadId)) || readBefore(all, threadId, ackId) || boxGreyed(all, threadId, ackId, at) || (!!ackId && cardLabelBox(all, threadId) === ackId));
@@ -73,20 +73,22 @@ export function useBoxStay(threadId: string, ackId: string | undefined, at?: str
   const word = choseWordOf(m, threadId, ackId) ?? (followed ? REPLIED_WORD : ACK_WORD);
   const last = useLastHere(threadId, ackId);
   const undo = useContext(AckUndoContext);
-  const can = on && !!undo && !!undoOf(m, threadId, ackId);
+  const took = on && undo ? undoOf(m, threadId, ackId) : undefined, can = !!took;
   if ((alone && cardGreyed(m, threadId)) || readBefore(m, threadId, ackId)) {
     // Each box its own Undo: the press that greyed it, whichever came last on the thread.
-    const card = !!undo && !!undoOf(m, threadId, ackId, true);
+    const press = undo ? undoOf(m, threadId, ackId, true) : undefined, card = !!press;
     return {
+      ...(press ? { undo: { run: () => undo!(threadId, ackId), boxes: press.boxes } } : {}),
       attrs: alone ? { ...STAY_GREYED, 'data-ack-until': String(m.deadline) } : {}, on: true, followed, last, whole: true,
       label: <BoxStayLabel scope={alone ? ENTRY_ROWS : rows} last={last} word={stayWordOf(m, threadId)} {...(card ? { undo: () => undo!(threadId, ackId) } : {})} />,
     };
   }
   if (!!ackId && cardLabelBox(m, threadId) === ackId) {
-    const card = !!undo && !!undoOf(m, threadId);
-    return { attrs: {}, label: <BoxStayLabel scope={CARD_ROWS} last={last} {...(card ? { undo: () => undo!(threadId) } : {})} />, on: false, followed, last, whole: true };
+    const press = undo ? undoOf(m, threadId) : undefined, card = !!press;
+    return { ...(press ? { undo: { run: () => undo!(threadId), boxes: press.boxes } } : {}), attrs: {}, label: <BoxStayLabel scope={CARD_ROWS} last={last} {...(card ? { undo: () => undo!(threadId) } : {})} />, on: false, followed, last, whole: true };
   }
   return {
+    ...(took ? { undo: { run: () => undo!(threadId, ackId), boxes: took.boxes } } : {}),
     attrs: on ? { ...STAY_GREYED, 'data-ack-until': String(m.deadline) } : {},
     label: on ? <BoxStayLabel scope={rows} last={last} word={word} final={!can && ackId !== undefined && pressFinal(m, threadId, ackId)} {...(can ? { undo: () => undo!(threadId, ackId) } : {})} /> : null,
     on,
@@ -425,7 +427,7 @@ export function StayLabel({ on, scope, within, roots, place, word = ACK_WORD, sh
       ? <button ref={presses ? takeLabelFocus : undefined} type="button" className="btn btn-sm thread-ack-stay-key" data-testid="thread-stay-gone-key" onClick={(e) => act.press(e.currentTarget)}>{act.word}</button>
       : undo ? <button ref={presses ? takeLabelFocus : undefined} type="button" className="btn btn-sm thread-ack-stay-key" data-testid="thread-ack-stay-undo" onClick={undo}>{UNDO_WORD}</button> : note;
     const all = clear ? <ClearKey clear={clear} /> : null;
-    return <span ref={r} {...marks} className={`thread-ack-stay-label is-slot is-${place}${went ? ' is-went' : ''}`} data-testid="thread-ack-stay-slot">{place === 'end' ? <>{all}{key}{label}</> : place === 'head' ? <>{all}{label}{key}</> : <>{label}{key}{all}</>}</span>;
+    return <span ref={r} {...marks} className={`thread-ack-stay-label is-slot is-${place}${went ? ' is-went' : ''}${act || undo ? ' is-keyed' : ''}`} data-testid="thread-ack-stay-slot">{place === 'end' ? <>{all}{key}{label}</> : place === 'head' ? <>{all}{label}{key}</> : <>{label}{key}{all}</>}</span>;
   };
   // Drawn at his press: put in its root's slot after every draw (its words, its Undo), taken out when it goes.
   const held = on && moved ? draw(setAt, true) : null;

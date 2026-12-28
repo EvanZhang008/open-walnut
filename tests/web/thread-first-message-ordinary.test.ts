@@ -99,6 +99,7 @@ describe('the first message of a thread is an ordinary one', () => {
 
   it('the drawing has one list of messages behind Load earlier and one in sight, no place of its own for the first', () => {
     const src = readFileSync(join(__dirname, '../../web/src/components/org/thread-card-boxes.tsx'), 'utf8')
-    expect([...src.matchAll(/<ol [^>]*className="(org-thread-boxes[^"]*)"/g)].map((m) => m[1]).sort()).toEqual(['org-thread-boxes', 'org-thread-boxes is-earlier', 'org-thread-boxes is-earlier'])
+    // `light-handled`: the Requests he is through with, under the lighter card's one line for them (threads_light_card).
+    expect([...src.matchAll(/<ol [^>]*className="(org-thread-boxes[^"]*)"/g)].map((m) => m[1]).sort()).toEqual(['org-thread-boxes', 'org-thread-boxes is-earlier', 'org-thread-boxes is-earlier', 'org-thread-boxes light-handled'])
   })
 })

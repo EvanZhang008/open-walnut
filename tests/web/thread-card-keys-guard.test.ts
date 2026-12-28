@@ -99,8 +99,12 @@ describe('every Acknowledge button in the web goes through the rule', () => {
         if (file.endsWith('thread-card-boxes.tsx') && /\{ack && (?:!live && )?<button[^>]*onClick=\{\(\) => void leave\.patch\(ackAnswersPatch\(acksOf\(\{ ack, also: b\.also \}\)\), ack\.id\)\}/.test(line)) return
         // One Request's key (threads_request_response): every Response on that card he has not read, each box's own `ack`, named by the newest.
         if (file.endsWith('RequestCard.tsx') && /\{!stay\.on && <button[^>]*onClick=\{\(\) => void leave\.patch\(ackAnswersPatch\(acks\), key\.ack!\.id\)\}/.test(line)) return
+        // The seat under a message of the lighter card: `ask` is there only while that message has something to read (threads_light_card).
+        if (file.endsWith('thread-light-seat.tsx') && /<button[^>]*data-testid=\{testId\}[^>]*onClick=\{ask\}>/.test(line)) return
         // One message of a Request: the replies it is that he has not read, drawn only while there are some (request-each.ts eachOf).
         if (file.endsWith('EachResponse.tsx') && /<button[^>]*data-testid="org-response-ack" onClick=\{\(\) => void leave\.patch\(ackAnswersPatch\(each\.acks\), own!\.id\)\}/.test(line)) return
+        // The same on the lighter card: `ask` is there only while the answer has something to read (threads_light_card).
+        if (file.endsWith('thread-light-answer.tsx') && /<button[^>]*data-testid="org-response-ack" onClick=\{ask\}>/.test(line)) return
         // A card inside a chat reply (threads_chat_cards): the key of the one box the store filed at that reply
         // row's time (chat-thread-card-model.ts partAnswerOf: none while the row is written, on a part still open
         // or on an answer he did not see whole), sending exactly that box's `ack` (onAck returns without one).

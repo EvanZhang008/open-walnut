@@ -44,7 +44,7 @@ function args(src: string, open: number): string[] {
 
 /** Every call of the clock, and how it gets the handed work: `passes` (its own lookup) or `registered`. */
 const READERS: Record<string, 'passes' | 'registered'> = {
-  'src/core/org/thread-view.ts overdueLine': 'passes',
+  'src/core/org/thread-view.ts overdueParts': 'passes',
   'src/core/org/thread-view.ts overdueShown': 'registered',
   'src/core/sessions/status-thread-pick.ts needName': 'registered',
 }

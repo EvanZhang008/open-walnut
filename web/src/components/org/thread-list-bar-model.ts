@@ -100,7 +100,7 @@ export const listRowOf = (root: Element): HTMLElement | null => Array.from(root.
 /** How far the list must scroll up for the row's own place to be in view, when `to` is in a line of it that scrolled away; else 0. */
 function tuckedShort(bar: HTMLElement, list: HTMLElement, to: Element): number {
   const tucks = Number(bar.getAttribute(BAR_TUCKS)) || 0;
-  const line = tucks ? to.closest('.thread-sweep > p, .thread-list-bar-line') : null;
+  const line = tucks ? to.closest('.thread-sweep > p, .thread-list-bar-line, .thread-list-bar-keys') : null;
   if (!line || getComputedStyle(line).position === 'sticky') return 0;
   const own = list.getBoundingClientRect().top + list.clientTop + (parseFloat(getComputedStyle(list).paddingTop) || 0);
   return bar.getBoundingClientRect().top + tucks - own;

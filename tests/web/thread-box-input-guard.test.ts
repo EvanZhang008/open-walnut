@@ -158,7 +158,8 @@ describe('every writer of a card\'s Follow up passes the box through', () => {
     // The card's one field, and his Reply from any box (thread-box-reply.tsx, sent by the card, or by the one box the Time view draws).
     // A choice and his own answer beside it are sent in one place (thread-card-answer.tsx useThreadChoice) and name a box only for a question kept open while the agent is at work again (kept-question.ts): the server knows it by nothing else.
     expect(read('web/src/components/org/thread-card-answer.tsx').match(/onAnswer\(t\.id, text, images, kept\?\.box, /g)).toHaveLength(1)
-    expect(boxed).toEqual(['web/src/components/org/OrgThreads.tsx', 'web/src/components/org/ThreadDecisionOnly.tsx', 'web/src/components/org/ThreadTimeList.tsx', 'web/src/components/org/thread-card-field.tsx'])
+    // The lighter card's "Reply to thread" (threads_light_card) names the whole thread: on a card (OrgThreads) and at the end of a conversation.
+    expect(boxed).toEqual(['web/src/components/org/OrgThreads.tsx', 'web/src/components/org/OrgThreads.tsx', 'web/src/components/org/ThreadDecisionOnly.tsx', 'web/src/components/org/ThreadTimeList.tsx', 'web/src/components/org/thread-card-field.tsx', 'web/src/components/org/thread-light-conversation.tsx'])
   })
 
   it('a sender typed with no box, wrapping the helper, still takes it on', () => {
@@ -194,7 +195,9 @@ describe('one rule draws box fields and keeps a box: the thread\'s own state', (
     const fields = /const boxInput = ([^;]+);/.exec(web)![1]!
     expect(fields).toMatch(/\btakesBoxInput\(t\)/)
     // On, the card draws its one field at its end (and its slot for the decision's send); its own in the actions row only off.
-    expect(web).toMatch(/\.\.\.\(boxInput \? \{ slot: fieldSlot\.slot, field: <CardField /)
+    // The lighter card has the slot alone: its field is the foot's own (thread-light-reply.tsx), drawn on the same boxInput.
+    expect(web).toMatch(/\.\.\.\(boxInput && light \? \{ slot: fieldSlot\.slot \} : boxInput \? \{ slot: fieldSlot\.slot, field: <CardField /)
+    expect(web).toMatch(/reply: boxInput \? <LightReply /)
     expect(web).toMatch(/onFollowUp && !letter && !boxInput \?/)
     expect(fields, 'the card\'s own `needs` is how it draws a decision, not whether the thread waits on one').not.toMatch(/\bneeds\b|state\s*[!=]==/)
     const server = codeAlone(read('src/core/org/threads-model.ts'))

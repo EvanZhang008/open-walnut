@@ -15,7 +15,9 @@ import { createElement, act, type ReactNode } from '../../web/node_modules/react
 import { createRoot } from '../../web/node_modules/react-dom/client.js'
 
 vi.mock('../../web/src/api/ws', () => ({ wsClient: new Proxy({}, { get: () => () => () => {} }) }))
-vi.mock('../../web/src/hooks/useExperimental', () => ({ useExperimentalFlags: () => ({}), useExperimental: () => true, experimentalOn: () => true, experimentOnAt: () => undefined }))
+/** Every switch is on but the lighter card's, on in the tests of its own bar. */
+const light = vi.hoisted(() => ({ on: false }))
+vi.mock('../../web/src/hooks/useExperimental', () => ({ useExperimentalFlags: () => ({}), useExperimental: (id: string) => id !== 'threads_light_card' || light.on, experimentalOn: () => true, experimentOnAt: () => undefined }))
 vi.mock('../../web/src/api/org-threads-sweep', () => ({ startThreadSweep: async () => null, fetchSweepOlder: async () => ({ since: null, node: 0, all: 0 }), ackSweepOlder: async () => ({ batch: 'sb-1', cards: 0, answers: 0 }), undoSweepOlder: async () => ({ cards: 0, answers: 0 }) }))
 vi.mock('@/utils/log', () => ({ log: { debug: () => {}, info: () => {}, warn: () => {}, error: () => {} } }))
 vi.mock('../../web/src/hooks/useMenuPlacement', () => ({ useMenuPlacement: () => null, menuPlacementStyle: () => ({}) }))
@@ -87,6 +89,25 @@ describe('the row is drawn when anything is in it', () => {
     expect(Array.from(row.children).map((c) => c.getAttribute('data-testid'))).toEqual(['thread-sweep', 'thread-list-bar-keys'])
     expect(q(list, 'thread-sweep-key')!.textContent).toBe('3 need you')
     expect(Array.from(q(list, 'thread-list-bar-keys')!.children).map((c) => c.getAttribute('data-testid'))).toEqual(['first-key', 'second-key'])
+  })
+
+  it('over lighter cards the count is two keys, with the key of the narrow row in its place among the keys', async () => {
+    light.on = true
+    try {
+      const t = (id: string, state: string, more: Record<string, unknown>) => ({ id, title: id, state, createdAt: '2026-12-14T09:00:00.000Z', updatedAt: '2026-12-14T09:05:00.000Z', messages: [], ...more })
+      const answer = (id: string) => ({ id, at: '2026-12-14T09:00:00.000Z', text: `Is ${id} sown?`, via: 'chat', readsNothing: true, answer: { text: `Yes, ${id} is sown.`, at: '2026-12-14T09:05:00.000Z', part: true } })
+      const rows = [t('th-beds', 'answered', { messages: [answer('one'), answer('two')] }), t('th-heater', 'needs', { messages: [{ id: 'plan', at: '2026-12-14T09:00:00.000Z', text: 'Plan the heater.', via: 'chat', readsNothing: true }], ask: 'Gas or electric?', askId: 'ask-heater', reply: 'Gas or electric?', replyAt: '2026-12-14T09:05:00.000Z', replyIs: 'reply', needsAt: '2026-12-14T09:05:00.000Z' })]
+      const count = { needs: ['th-beds', 'th-heater'], decisions: ['th-heater'], recent: ['th-beds'], older: [] }
+      const sweep = sweepOf({ light: { sweep: { count }, rows, stays: new Map(), now: Date.parse('2026-12-14T12:00:00.000Z'), root: { current: null }, go: () => {} } })
+      const list = await draw({ sweep, line: 'the way', lineKey: key('way-key') }, [], [key('first-key'), key('second-key')])
+      expect(q(list, 'thread-sweep-key')).toBeNull()
+      expect([q(list, 'thread-sweep-decide')!, q(list, 'thread-sweep-ack')!].map((k) => k.getAttribute('aria-label')!.split(':')[0])).toEqual(['1 to decide', '2 to acknowledge'])
+      expect(Array.from(q(list, 'thread-list-bar-keys')!.children).map((c) => c.getAttribute('data-testid'))).toEqual(['first-key', 'way-key', 'second-key'])
+      // Its room is there from the start, with nothing to clear nothing is drawn in it.
+      const none = await draw({ sweep: sweepOf({ light: { sweep: { count: { needs: [], decisions: [], recent: [], older: [] } }, rows, stays: new Map(), now: 0, root: { current: null }, go: () => {} } }) }, [], [])
+      expect(q(none, 'thread-sweep-said')!.textContent).toBe('Nothing needs you')
+      expect(q(none, 'thread-sweep-ack')!.hasAttribute('data-seat'), 'a key that had some keeps its seat while he looks').toBe(true)
+    } finally { light.on = false }
   })
 
   it('only keys that are not there (null, false): no row', async () => {

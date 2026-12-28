@@ -31,7 +31,8 @@ interface EachProps {
   children: ReactNode;
 }
 
-export function EachResponse({ t, each, leave, read, menu, only, apart, when, children }: EachProps) {
+/** What a Response says of itself now, his presses of this visit counted: the one judge of it, for each way to draw one (thread-light-answer.tsx). `read`: a press on the whole Request read it. */
+export function useEach(t: OrgThread, each: Each, read: boolean) {
   // The name his press was made by: once the server says it is read, nothing is left to name.
   const pressed = useRef(each.acks);
   if (each.acks.length) pressed.current = each.acks;
@@ -44,10 +45,14 @@ export function EachResponse({ t, each, leave, read, menu, only, apart, when, ch
   const stay = useBoxStay(t.id, mine ? own!.id : undefined, own?.at, EACH_ROWS);
   const done = stay.on || read;
   const status = done && each.status === 'read' ? 'acknowledged' : each.status;
-  const needs = status === 'read' || status === 'decide';
+  return { own, names: pressed.current, stay, done, status, needs: status === 'read' || status === 'decide' };
+}
+
+export function EachResponse({ t, each, leave, read, menu, only, apart, when, children }: EachProps) {
+  const { own, names, stay, done, status, needs } = useEach(t, each, read);
   // Its own press, his last one: Undo and Clear all stand here. Read by an earlier one, or with others by one key, it says its word in its row.
-  const ends = apart && !!stay.end && (stay.end === own?.id || pressed.current.some((a) => a.id === stay.end));
-  const label = stay.on && stay.last > 0 && (ends || stay.last <= Math.max(1, pressed.current.length)) ? stay.label : null;
+  const ends = apart && !!stay.end && (stay.end === own?.id || names.some((a) => a.id === stay.end));
+  const label = stay.on && stay.last > 0 && (ends || stay.last <= Math.max(1, names.length)) ? stay.label : null;
   const end = only ?? (stay.on ? label : each.acks.length > 0 && !done ? (
     <button type="button" className={MESSAGE_KEYS.ack} data-testid="org-response-ack" onClick={() => void leave.patch(ackAnswersPatch(each.acks), own!.id)}>Acknowledge</button>
   ) : null);

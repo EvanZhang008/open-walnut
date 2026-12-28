@@ -83,12 +83,12 @@ const HELD_READERS: Record<string, string> = {
 
 /** The readers of the verdict, each with the call that takes it from the rule. */
 const READERS: Record<string, { fn: string; via: RegExp }> = {
-  'src/core/org/thread-view.ts': { fn: 'threadOverdue (its unanswered and hisAt; overdueShown, overdueLine, shownToHim read them)', via: /\breplyStanding\(t\)/ },
+  'src/core/org/thread-view.ts': { fn: 'threadOverdue (its unanswered and hisAt; overdueShown, overdueParts, shownToHim read them)', via: /\breplyStanding\(t\)/ },
   'src/core/org/thread-recheck.ts': { fn: 'threadsDueRecheck, threadRecheckBody (which message of his the reminder names, and its age: the status rule\'s, thread-reminded.ts)', via: /\btoRemind\(t\b/ },
   'src/core/org/reads-nothing.ts': { fn: 'boxAskWaits (his newest question from a box still has no reply: the overdue clock and the Stop summary of a card that stays answered)', via: /\breplyStanding\(\{ \.\.\.t, messages: t\.messages\.map\(\(m\) => \(asksAnswer\(m\)/ },
   'src/core/sessions/status-thread-pick.ts': { fn: 'needName (behind, overdue)', via: /\bsummaryBehindHim\(t\)/ },
   'src/core/org/thread-capture.ts': { fn: 'the tidy check (summary)', via: /\bsummaryBehindHim\(t\)/ },
-  'web/src/components/org/OrgThreads.tsx': { fn: 'the card\'s "No reply" line', via: /\boverdueLine\(/ },
+  'web/src/components/org/OrgThreads.tsx': { fn: 'the card\'s "No reply" line', via: /\boverdueParts\(/ },
 }
 
 describe('one rule for "his last message has no reply"', () => {

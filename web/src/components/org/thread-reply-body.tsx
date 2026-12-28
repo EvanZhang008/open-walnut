@@ -10,7 +10,7 @@ import type { Task } from '@open-walnut/core';
 import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
 import type { CardLeave } from './useLeaveCard';
 import { ThreadReplyEntries } from './thread-reply-entries';
-import { PreviousSummary } from './thread-reply-card';
+import { PreviousSummary } from './thread-previous-summary';
 import { RowWords } from './card-live-words';
 import type { LiveMark } from './card-live-thread';
 import { splitEarlier } from '../../../../src/core/org/thread-reply-view';

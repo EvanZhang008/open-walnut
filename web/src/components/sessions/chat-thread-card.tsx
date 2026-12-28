@@ -70,7 +70,7 @@ import { threadBadge } from '@/components/org/thread-badge';
 import { questionsDrawn } from '@/components/org/kept-question';
 import { useAtWork } from '@/components/org/at-work-hooks';
 import { ThreadState, wordInRoom } from '@/components/org/ThreadState';
-import { choseWord, stateWordOf } from '@/components/org/stay-words';
+import { ACK_WORD, choseWord, stateWordOf } from '@/components/org/stay-words';
 import type { BoxSays } from './thread-refs-context';
 import { TaskChips } from '@/components/org/ThreadTaskChips';
 import { useWordsEdit, WordsField, WordsPencil } from '@/components/org/thread-words-edit';
@@ -106,6 +106,8 @@ import { HUMAN_BY, SEEN_UNDO_MS, seenMarkOf, type CardRef } from '../../../../sr
 import { STAY_GREYED } from '@/utils/stay-live';
 import { DrawnCardsContext, TurnRunningContext, cardAsksOf, cardFolds, drawnAtOf, foldsUnder, liveStandingOf, pressHolds, usePutDrawnCard, useReplyStay, useThreadCardsHeard } from './chat-card-fold';
 import { useRowDisclosure } from './row-disclosure';
+import { LIGHT_CARD, useLightCard } from '@/components/org/light-card';
+import { LighterChatCard, lighterSaysOf } from './chat-card-lighter';
 import '@/styles/thread-reply-entries.css';
 import '@/styles/thread-card-boxes.css';
 import '@/styles/org-threads.css';
@@ -181,6 +183,7 @@ export function ChatThreadCard({ piece, rowAt, rowId, nth, headElsewhere, rowThr
   const running = useContext(TurnRunningContext);
   const inTurn = rowStreaming || (!turnAt && !!rowId && !!running?.has(rowId));
   const byReply = useExperimental('threads_request_response');
+  const lighter = useLightCard();
   // The thread's other cards in this chat (chat-card-fold.ts). Of those below, a standing reads when they were written alone, so what a card puts there never comes back to it.
   const drawn = useContext(DrawnCardsContext);
   const drawnAt = drawnAtOf(rowAt, rowStreaming);
@@ -500,11 +503,37 @@ export function ChatThreadCard({ piece, rowAt, rowId, nth, headElsewhere, rowThr
   const markKey = markAck && asks.ack ? <button type="button" className={MESSAGE_KEYS.ack} data-testid="chat-thread-card-ack" data-seen-mark="" onClick={() => void onMark()}>Acknowledge</button> : null;
   const rowLook = light || folded;
   const rename = useWordsEdit<HTMLButtonElement>();
+  const asksHere = decided && asksIt && t && Decision && host?.chat;
+  // The decision the card asks, with the room of its own last row for the card's Reply. The lighter card says the status there alone.
+  const decision = asksHere && <CardHeadStatus.Provider value={lighter ? undefined : wordWas ?? headBadge?.label}><CardReplyKey.Provider value={(keyInBox && cardReply) || (lighter && wordsStand) ? <>{wordsStand && <FootStanding>{wordsStand}</FootStanding>}{keyInBox && cardReply}</> : null}><LostChoiceContext.Provider value={lost}><Decision key={takenBack} viewer={host.chat} node={t.owner?.task_id ?? holder!} id={t.id} below={!!t.owner || below} decisionOnly={{ said: saidThen, keep: askKey, ...(past ? { past } : {}), ...(asked ? { asked } : {}), onSays: setBox }} /></LostChoiceContext.Provider></CardReplyKey.Provider></CardHeadStatus.Provider>;
+  const wordsOf = (text: string, testId: string, at = scope) => <div className="chat-thread-card-words" data-testid={testId}>{text && <RichMarkdown text={text} cwd={md.cwd} host={md.host} inlineImages={md.inlineImages} scope={at} />}</div>;
+  const drawLighter = lighter && !rowLook;
+  const failure = failed ?? markFailed ? <CardWriteFailure failure={failed ?? markFailed} box={(failed ?? markFailed)?.box} /> : null;
   // data-sends-into (reader-place.ts SENDS_INTO_ATTR): Enter in its Reply field holds the card's top, his words drawn under it.
   // One head row on every card, kept through the end line's arrival: a light card's row is this head with its words and keys after the title.
   return (
-    <section ref={cardRef} className="chat-thread-card" style={askedAnew.tall === undefined ? undefined : { minHeight: askedAnew.tall }} data-testid="chat-thread-card" data-thread-id={piece.thread} data-now-id={at.id} data-closed={piece.closed ? 'true' : 'false'} data-foot={away ?? standing?.foot ?? ''}
+    <section ref={cardRef} className={`chat-thread-card${lighter ? ` ${LIGHT_CARD}` : ''}`} style={askedAnew.tall === undefined ? undefined : { minHeight: askedAnew.tall }} data-testid="chat-thread-card" data-thread-id={piece.thread} data-now-id={at.id} data-closed={piece.closed ? 'true' : 'false'} data-foot={away ?? standing?.foot ?? ''}
       data-sends-into="" {...(light && !folded ? { 'data-light': 'true' } : {})} {...(folded ? { 'data-folded': opened ? 'open' : 'shut' } : {})} {...(headAsks ? { 'data-head-asks': '' } : {})} {...(greyed || folded ? STAY_GREYED : {})}>
+      {drawLighter ? (
+        // Its thread's line is on its own page here, so its words are whole: none of them left to a head.
+        <LighterChatCard t={t} state={here && host ? state : null} title={title} threadId={at.id} onOpen={host && !at.gone ? () => open(at) : null} merged={merged} writing={rowStreaming || !piece.closed}
+          newer={cardsDrawn.newer.some((c) => !c.light) || (line?.link === 'latest')}
+          of={{ words: saidThen, at: rowAt, turnAt, replies, box: answer?.box, ask: piece.tag?.ask, asks: decides }}
+          body={<>
+            {wordsOf(boxSays ? '' : shown, 'chat-thread-card-words')}
+            {answered && t && <DecidedOnCard t={t} decided={answered} said={[shown]} />}
+            {reply.sent}
+          </>}
+          decision={decision ? <>{decision}{saidSince && wordsOf(saidSince, 'chat-thread-card-words-since', `${scope}:since`)}{failure}</> : null}
+          foot={{
+            ...lighterSaysOf({ greyed: greyed && (keptLost ? <LostChoice lost={keptLost} /> : greyWord ?? ACK_WORD), said, line: line?.kind === 'line' ? line.words ?? badge?.label : null, asks: !!boxAck || !!markKey, now }),
+            standing: wordsHere, failure, replyKey, alone: line === GOING_LINE, mark: !boxAck,
+            ask: greyed ? undefined : boxAck ? () => void onAck() : markKey ? () => void onMark() : undefined,
+            undo: undo ? () => void undo() : undefined,
+            waiting: greyed && !undo && !grey?.replied && (press ? !press.undoAt && !failed : !!grey?.byMark && !!mark && !mark.at),
+          }}
+          field={reply.row} />
+      ) : <>
       {/* A folded card's row opens and closes its old words at a click anywhere on it; its title and Latest reply only go somewhere. */}
       <div className={`chat-thread-card-head${folded ? ' chat-thread-card-fold-row' : ''}`} data-testid={folded ? 'chat-thread-card-fold-row' : light ? 'chat-thread-card-light-row' : 'chat-thread-card-head'} onClick={folded ? toggle : undefined}>
         {asks.head && (overChoice ? <ThreadState badge={overChoice} threadId={at.id} was={wordWas ?? overChoice.label} /> : headChose !== undefined ? <span className="org-thread-state" data-testid="chat-thread-card-chose" data-lost={headLost && ''} title={headLost ? `${lostWord(headLost)}: ${headChose}` : headChose}>{!elsewhere && <i style={{ background: 'currentColor' }} />}{wordInRoom(headLost ? lostWord(headLost) : stateWordOf(headChose), { was: wordWas })}</span> : headBadge ? <ThreadState badge={headBadge} threadId={at.id} was={(greyed ? wordWas : undefined) ?? headBadge.label} /> : elsewhere && <span className="org-thread-state" data-testid="chat-thread-card-elsewhere">{elsewhere}</span>)}
@@ -538,7 +567,7 @@ export function ChatThreadCard({ piece, rowAt, rowId, nth, headElsewhere, rowThr
         {here && host && <TaskChips t={here} state={state} node={holder} words={saidSince ? `${drawnWords}\n\n${saidSince}` : drawnWords} />}
         {answered && t && <DecidedOnCard t={t} decided={answered} said={[drawnWords, lineOver ? null : headLine]} />}
         {reply.sent}
-        {decided && asksIt && t && Decision && host?.chat && <CardHeadStatus.Provider value={wordWas ?? headBadge?.label}><CardReplyKey.Provider value={keyInBox && cardReply ? <>{wordsStand && <FootStanding>{wordsStand}</FootStanding>}{cardReply}</> : null}><LostChoiceContext.Provider value={lost}><Decision key={takenBack} viewer={host.chat} node={t.owner?.task_id ?? holder!} id={t.id} below={!!t.owner || below} decisionOnly={{ said: saidThen, keep: askKey, ...(past ? { past } : {}), ...(asked ? { asked } : {}), onSays: setBox }} /></LostChoiceContext.Provider></CardReplyKey.Provider></CardHeadStatus.Provider>}
+        {decision}
         {saidSince && <div className="chat-thread-card-words" data-testid="chat-thread-card-words-since"><RichMarkdown text={saidSince} cwd={md.cwd} host={md.host} inlineImages={md.inlineImages} scope={`${scope}:since`} /></div>}
         {/* The Reply key has a seat on every card that takes one: this foot, the quiet line below, else this foot for it alone. */}
         {!inLine && (footAck || ((failed || markFailed) && !line) || (!line && (replyKey || ownStatus || wordsHere))) && (
@@ -561,6 +590,7 @@ export function ChatThreadCard({ piece, rowAt, rowId, nth, headElsewhere, rowThr
           ack={markKey ?? (inLine ? footAck : null)}>{replyKey}</FootLine>}
         {reply.row}
         </>}
+      </>}
     </section>
   );
 }

@@ -4,6 +4,8 @@ import { keepAt, placeInList, type Place } from '@/hooks/scroll-jump';
 import type { Chose } from '../../../../src/core/org/thread-repick';
 import { AskOptions } from './ask-options';
 import { useCardIds } from './card-ids';
+import { useLightCard } from './light-card';
+import { LIGHT_CHOICES, LightOptionsPlace } from './light-options';
 import type { BoxReplyTo } from './thread-box-reply';
 
 /** Sends another option of a decision he made, by the card's own way for his words (BoxReplyTo `pick`). None: this card sends nothing. */
@@ -17,7 +19,7 @@ const NO_PICK = async () => false;
  * core/org/thread-repick.ts) another one is a key, and is his pick from that press on; after that they are greyed, and he writes instead.
  */
 export function DecidedOptions({ chose: { options, pick, change } }: { chose: Chose }) {
-  const send = useContext(ChangePickContext);
+  const send = useContext(ChangePickContext), light = useLightCard();
   const recommended = options.find((c) => c.recommended)?.label;
   // Marked from his press; the thread says it itself once the server filed it. His last press counts (last-pick.ts), so it alone says how it went.
   const [next, setNext] = useState<string | null>(null);
@@ -49,8 +51,8 @@ export function DecidedOptions({ chose: { options, pick, change } }: { chose: Ch
     if (!ok || filed.current === label) setNext(null);
   };
   return (
-    <div ref={rows} className="org-decided-options">
-      <AskOptions testId="org-thread-decided-options" options={options.map(({ label, detail }) => ({ value: label, label, ...(detail ? { title: detail } : {}) }))} {...(recommended ? { recommended } : {})} chosen={next ?? pick ?? ''} disabled onPick={NO_PICK} {...(send && change ? { onChange: (label: string) => void press(label), failed } : {})} />
+    <div ref={rows} className={`org-decided-options${light ? ` ${LIGHT_CHOICES}` : ''}`}>
+      <LightOptionsPlace><AskOptions testId="org-thread-decided-options" options={options.map(({ label, detail }) => ({ value: label, label, ...(detail ? { title: detail } : {}) }))} {...(recommended ? { recommended } : {})} chosen={next ?? pick ?? ''} disabled onPick={NO_PICK} {...(send && change ? { onChange: (label: string) => void press(label), failed } : {})} /></LightOptionsPlace>
     </div>
   );
 }

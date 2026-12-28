@@ -1,0 +1,75 @@
+/* The bar over a list of lighter cards, and the quiet heads of its groups
+   (experiment threads_light_card; components/org/ThreadLightBar.tsx, ThreadGroupHead.tsx). Every rule
+   hangs on a class only they have: thread-light-bar on the row, thread-light-groups on the groups. */
+
+/* The counts: "2 to decide" is the stronger of the two, and each arrow turns up when the next one is
+   over what he sees. A key with none left keeps its seat, drawn as nothing, until he comes back. */
+.thread-light-key { font-variant-numeric: tabular-nums; }
+.thread-light-key.is-decide > .btn-reserve { font-weight: 700; }
+.thread-light-key > .btn-reserve > .thread-light-key-words, .thread-light-key > .btn-reserve::before { text-align: start; }
+.thread-light-key > .thread-sweep-go { transition: transform 120ms ease-out; }
+.thread-light-key[data-up] > .thread-sweep-go { transform: rotate(180deg); }
+.thread-light-key[data-seat], .thread-light-clear[data-seat] { visibility: hidden; }
+.thread-light-keys-line { position: relative; }
+.thread-light-none { flex: 0 1 auto; }
+/* Over the empty seats, so nothing beside them moves as the last one goes. */
+.thread-light-none.is-over { position: absolute; inset-block: 0; left: 0; margin: auto 0; height: fit-content; }
+/* "Clear all", what it takes beside it; under it in a narrow row (below). */
+.thread-light-clear { margin-left: auto; }
+.thread-light-clear > small { font-size: var(--font-size-sm); font-weight: 400; color: var(--fg-muted); font-variant-numeric: tabular-nums; }
+
+/* Cards scrolled under it fade out at its foot. */
+.thread-light-bar[data-stuck] { box-shadow: 0 -12px 0 var(--bg); }
+.thread-light-bar[data-stuck]::after {
+  content: ''; position: absolute; left: 0; right: 0; top: 100%; height: 14px;
+  background: linear-gradient(var(--bg), transparent); pointer-events: none;
+}
+
+/* The switch of a wide row stands at the end of the count's own column (thread-time.css): Clear all stops before it. */
+.thread-light-way { display: none; }
+@container thread-list-bar (min-width: 960px) {
+  .has-line.thread-light-bar > .thread-sweep > .thread-light-keys-line { padding-right: 200px; }
+}
+
+/* A NARROW ROW: the keys of the views first (By thread / By conversation is one key with a menu there),
+   Organize as its icon at the end; the counts last, the only line that stays as the cards scroll
+   (ThreadListBar.tsx overCounts). */
+@container thread-list-bar (max-width: 640px) {
+  .thread-light-bar > .thread-sweep + .thread-list-bar-keys { grid-column: 1 / -1; grid-row: auto; order: 0; justify-self: stretch; margin-left: 0; min-height: 36px; }
+  .thread-light-bar > .thread-sweep > p { order: 1; }
+  .thread-light-bar > .thread-sweep > .thread-light-keys-line { grid-column: 1 / -1; grid-row: auto; order: 2; min-height: 44px; column-gap: 6px; }
+  .thread-light-bar > .thread-list-bar-line { display: none; }
+  .thread-light-bar .thread-light-way { display: inline-flex; min-width: 0; }
+  .thread-light-bar .org-organize-key { margin-left: auto; }
+  .thread-light-bar .org-organize-key:not([aria-busy]) > .org-organize-mark { display: none; }
+  .thread-light-bar > .thread-sweep + .thread-list-bar-keys .org-organize-key > .btn-reserve { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: clip; clip: rect(0, 0, 0, 0); white-space: nowrap; }
+  .thread-light-bar > .thread-sweep + .thread-list-bar-keys .org-organize-key > .org-organize-icon { display: inline-flex; }
+  .thread-list-bar.thread-light-bar > .thread-sweep > .thread-light-keys-line > .thread-light-key > .thread-sweep-go { display: inline-flex; }
+  /* Its words end where the cards do. */
+  .thread-light-bar .thread-light-clear { flex-direction: column; align-items: flex-end; gap: 0; margin-right: -10px; }
+  .thread-light-clear > .thread-light-clear-words { line-height: 15px; }
+  .thread-light-clear > small { font-size: var(--font-size-xs); line-height: 13px; }
+}
+.thread-light-way > .btn { max-width: 100%; }
+.thread-light-way-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.thread-list-bar.thread-light-bar[data-tucks]::before { content: none; }
+.thread-list-bar.thread-light-bar[data-tucks] > .thread-sweep > .thread-sweep-top, .thread-list-bar.thread-light-bar[data-tucks] > .thread-list-bar-keys { position: relative; }
+
+/* The answer a press of a key brought him to: a line at its left, until he acts or goes on. */
+[data-light-here] { position: relative; }
+[data-light-here]::after { content: ''; position: absolute; left: -14px; top: 8px; bottom: 8px; width: 3px; border-radius: var(--radius-full); background: var(--fg); pointer-events: none; }
+[data-light-landed][data-sweep-at]:focus { box-shadow: none; }
+
+/* No heading over the cards that need him: it is read out, not drawn. */
+.org-thread-group-head.thread-light-unseen { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: clip; clip: rect(0, 0, 0, 0); white-space: nowrap; }
+/* The other groups are one quiet line each: its word, its count, then the mark that opens it. */
+.wn-disclosure.thread-light-group { align-self: flex-start; gap: 0; margin: 0; padding: 4px 6px; font-size: var(--font-size-sm); font-weight: 400; color: var(--fg-muted); }
+.thread-light-group > .wn-disclosure-label { flex: none; }
+.thread-light-group > .wn-disclosure-chevron { order: 1; margin-inline-start: 6px; }
+.thread-light-group > :is(.org-thread-group-unread, .org-thread-group-related, .thread-ack-stay-head) { margin-inline-start: 6px; }
+.thread-light-group-dot { margin-inline: 4px; }
+/* What the number keys do on the card a jump brought him to stands in line with its words; on a phone, which has no keyboard, it says nothing. */
+.org-thread.thread-light[data-sweep-frame] .thread-sweep-keys { padding: 0 var(--light-edge) 12px; }
+@media (max-width: 768px), (pointer: coarse) and (max-height: 500px) {
+  .thread-light[data-sweep-frame] .thread-sweep-keys[data-keys][data-keys] { display: none; }
+}

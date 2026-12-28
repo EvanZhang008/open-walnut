@@ -57,7 +57,7 @@ function saidOn(t: OrgThread, held: ThreadConversations): Said[] {
 
 /** `held`: the thread's conversations as its card holds them (ConversationStatus.tsx useConversations): through his stay, so his press takes no box away under his eyes. */
 export function withUnreadInView(boxes: CardBoxes<OrgThreadMessage>, t: OrgThread, held: ThreadConversations | null): CardBoxes<OrgThreadMessage> {
-  const served = t.closed ? undefined : held?.of?.status5;
+  const served = held?.of?.status5;
   const all = held && served ? saidOn(t, held) : [];
   const post = openerBoxOf(boxes);
   // The first post itself is held by its own box alone; what was said under it stands in the box that shows it.

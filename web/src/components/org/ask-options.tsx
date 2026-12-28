@@ -6,6 +6,7 @@ import { useExperimental } from '@/hooks/useExperimental';
 import { STAY_LIVE } from '@/utils/stay-live';
 import { AnswerFieldsContext, pressOption } from './answer-fields';
 import { DecidedPick } from './card-field-slot';
+import { LightOption, useLightOptions } from './light-options';
 import '@/styles/inline-answer.css';
 import '@/components/common/option-label.css';
 
@@ -52,6 +53,9 @@ export function AskOptions({ options, recommended, onPick, testId, disabled, cho
   const sweep = useExperimental('threads_sweep');
   // His pick says "Your pick" in its row. Where that takes the row a line more, on its outline instead: nothing moves at his press (ask-card.css).
   const mine = useRef<HTMLButtonElement>(null);
+  // On the lighter card they are the rows of light-options.tsx: the same keys, drawn otherwise. His own answer is one of
+  // those rows, so an option goes alone: words he began there wait in their row, not sent (stay-said.tsx).
+  const light = useLightOptions();
   useLayoutEffect(() => {
     const el = mine.current;
     if (!el) return;
@@ -61,23 +65,23 @@ export function AskOptions({ options, recommended, onPick, testId, disabled, cho
     if (el.offsetHeight === tall) delete el.dataset.markOver;
   }, [chosen]);
   return (
-    <div className="org-answer-options" data-testid={testId}>
+    <div className={`org-answer-options${light ? ' light-options' : ''}`} data-testid={testId}>
       {ordered.map((o, i) => (
         <button
           key={o.value}
-          ref={o.value === chosen ? mine : undefined}
+          ref={o.value === chosen && !light ? mine : undefined}
           type="button"
-          className={`btn btn-sm${o.value === best ? ' btn-primary' : ''}`}
+          className={light ? `light-option${o.value === chosen ? ' is-picked' : ''}` : `btn btn-sm${o.value === best ? ' btn-primary' : ''}`}
           data-testid="org-answer-option"
           data-value={o.value}
           {...(oneCard && o.value === best ? { 'data-recommended': 'true' } : {})}
           {...(o.title || o.value === best ? { 'aria-description': o.title ?? RECOMMENDED_WORD } : {})}
-          {...(oneCard && o.title ? { title: o.title, 'data-detail': o.title } : {})}
+          {...(oneCard && o.title && !light ? { title: o.title, 'data-detail': o.title } : {})}
           {...(change ? STAY_LIVE : disabled || chosen !== undefined ? { disabled: true } : {})}
           {...(chosen !== undefined ? { 'aria-pressed': o.value === chosen, ...(o.value === chosen ? { 'data-chosen': 'true' } : {}) } : {})}
           {...(o.value === failed ? { 'data-not-sent': 'true' } : {})}
-          onClick={() => (change ? o.value !== chosen && change(o.value) : pressOption(alone ? null : fields, (words, images) => onPick(o.value, words, images)))}
-        >{sweep && <span className="org-answer-option-n" data-n={i + 1} aria-hidden="true" />}{oneCard ? o.text : o.label}{o.value === chosen && <span className="org-answer-option-mine" aria-hidden="true" />}{o.value === failed && <span className="org-answer-option-failed" role="alert" data-testid="org-thread-ask-failed">Not sent. Try again.</span>}</button>
+          onClick={() => (change ? o.value !== chosen && change(o.value) : pressOption(alone || light ? null : fields, (words, images) => onPick(o.value, words, images)))}
+        >{light ? <LightOption n={i + 1} label={oneCard ? o.text : o.label} detail={o.title} recommended={oneCard && o.value === best} chosen={o.value === chosen} failed={o.value === failed} /> : <>{sweep && <span className="org-answer-option-n" data-n={i + 1} aria-hidden="true" />}{oneCard ? o.text : o.label}{o.value === chosen && <span className="org-answer-option-mine" aria-hidden="true" />}{o.value === failed && <span className="org-answer-option-failed" role="alert" data-testid="org-thread-ask-failed">Not sent. Try again.</span>}</>}</button>
       ))}
     </div>
   );

@@ -27,7 +27,8 @@ import { decisionDraftKey } from './thread-box-draft';
 import type { BoxReplyTo } from './thread-box-reply';
 import { pickPlaceOn, usePickChange } from './pick-change';
 import { flat, type CardBox } from './thread-card-boxes-model';
-import { DECISION_FIELD } from './thread-decision-words';
+import { LIGHT_CHOICES, LightOptionsPlace, useOwnAnswerField } from './light-options';
+import { useLightCard } from './light-card';
 
 const ALWAYS = () => true;
 
@@ -52,13 +53,13 @@ export function AskedHere({ t, b, p, to, gave, onGave }: { t: OrgThread; b: Box;
 
 /** `t`: the thread as it asks this one question (askedAs); `live`: as the card draws it now. `onGave`: his answer went from here, or did not go after all. */
 function KeptAnswer({ t, live, to, onGave }: { t: OrgThread; live: OrgThread; to: BoxReplyTo; onGave: (on: boolean) => void }) {
-  const fields = useAnswerFields(true);
+  const fields = useAnswerFields(true), light = useLightCard(), ownField = useOwnAnswerField();
   const [here, hereNow, setGave] = useHeldState<(DecidedWith & { typed?: StaySent | undefined }) | undefined>(undefined), there = gaveHere(t), picked = there?.acted?.pick?.label;
   // Answered on another card while he looks: greyed the same way, with that pick (answered-there-stay.ts).
   const gave = useMemo(() => here ?? (there ? { past: false, ...(picked ? { pick: picked } : {}) } : undefined), [here, there, picked]);
   const root = useRef<HTMLDivElement>(null), standReady = useContext(StandReadyContext);
   useLayoutEffect(() => { const from = here && sentFromIn(root.current); if (from) standReady?.(from); }, [here, standReady]);
-  const { box } = keptQuestionOf(t)!, options = t.options ?? [], recommended = options.find((o) => o.recommended)?.id;
+  const draft = decisionDraftKey(t.id, decisionOf(t)), { box } = keptQuestionOf(t)!, options = t.options ?? [], recommended = options.find((o) => o.recommended)?.id;
   const send = async (text: string, images?: ImageAttachment[], pick?: string, words = text): Promise<boolean> => {
     const typed = typedIn({ text: words, pictures: images?.length ?? 0 });
     const now = { past: false, typed, ...(pick ? { pick } : {}) };
@@ -79,12 +80,12 @@ function KeptAnswer({ t, live, to, onGave }: { t: OrgThread; live: OrgThread; to
   } : undefined);
   return (
     <AnswerFieldsContext.Provider value={fields}>
-      <div ref={root} className="ask-card-answer org-thread-box-choices" data-testid="org-thread-kept-answer" data-answered={gave ? '' : undefined}>
-        {options.length > 0 && <DecidedPick.Provider value={gave}><AskOptions testId="org-thread-options" disabled={!!gave} {...change} {...(recommended ? { recommended } : {})}
+      <div ref={root} className={`ask-card-answer org-thread-box-choices${light ? ` ${LIGHT_CHOICES}` : ''}`} data-testid="org-thread-kept-answer" data-answered={gave ? '' : undefined}>
+        {options.length > 0 && <LightOptionsPlace><DecidedPick.Provider value={gave}><AskOptions testId="org-thread-options" disabled={!!gave} {...change} {...(recommended ? { recommended } : {})}
           options={options.map((o) => ({ value: o.id, label: o.label, ...(o.detail ? { title: o.detail } : {}) }))}
-          onPick={(id, words, images) => { const { label } = options.find((o) => o.id === id)!; return send(optionWithWords(label, words), images, label, words).catch(() => false); }} /></DecidedPick.Provider>}
-        <StayInRow.Provider value><div className="org-thread-box-field"><HeldField t={t} kept={{ held: !!gave, words: gave?.typed }} field={
-          <FollowUp threadId={t.id} title={t.title} owner={to.owner} cardOwner={t.owner} placeholder={DECISION_FIELD} draft={decisionDraftKey(t.id, decisionOf(t))} held={!!gave} answers={ALWAYS} onSend={typed} />
+          onPick={(id, words, images) => { const { label } = options.find((o) => o.id === id)!; return send(optionWithWords(label, words), images, label, words).catch(() => false); }} /></DecidedPick.Provider></LightOptionsPlace>}
+        <StayInRow.Provider value><div className="org-thread-box-field"><HeldField t={t} draft={draft} kept={{ held: !!gave, words: gave?.typed }} field={
+          <FollowUp threadId={t.id} title={t.title} owner={to.owner} cardOwner={t.owner} placeholder={ownField} draft={draft} held={!!gave} answers={ALWAYS} onSend={typed} />
         } /></div></StayInRow.Provider>
       </div>
     </AnswerFieldsContext.Provider>

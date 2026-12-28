@@ -1,0 +1,55 @@
+/**
+ * What the lighter chat card says of itself (web/src/components/sessions/chat-card-lighter.tsx, chat-card-request.ts;
+ * threads_light_card): the Request its words answer, and the one word at its foot.
+ */
+import { describe, expect, it } from 'vitest'
+import type { OrgThread } from '../../web/src/api/org-threads'
+import { lighterSaysOf } from '../../web/src/components/sessions/chat-card-lighter'
+import { requestOfCard, requestTitle } from '../../web/src/components/sessions/chat-card-request'
+
+const at = (min: number) => new Date(Date.UTC(2026, 0, 5, 8) + min * 60_000).toISOString()
+const ASK = 'Tuesday or later?'
+const reply = (id: string, min: number, extra: object) => ({ id: `rp-${id}`, name: 'A1', at: at(min), filedAt: at(min), placed: true, ...extra })
+const his = (id: string, req: number, min: number, asks: string | undefined, replies: object[]) => ({ id, at: at(min), text: `words ${id}`, via: 'chat', req, round: 'A', ...(asks ? { asks } : {}), readsNothing: true, replies })
+const thread = (asking = true) => ({
+  id: 'th-1', title: 'Kitchen', createdAt: at(0), updatedAt: at(40), state: 'needs', ...(asking ? { ask: ASK, askId: 'ak-1' } : {}),
+  messages: [
+    his('m1', 1, 1, 'The pipes', [reply('1', 5, { kind: 'answer', from: 'answer', text: 'The pipes are 18 years old.' })]),
+    his('m2', 2, 10, 'The stone', [reply('2', 12, { kind: 'ask', from: 'ask', text: 'Quartz takes a week.', ask: ASK, askId: 'ak-1', ...(asking ? {} : { acted: { how: 'choice', at: at(13) } }) })]),
+    his('m3', 3, 20, undefined, [reply('3', 22, { kind: 'answer', from: 'answer', text: 'It is dry.' })]),
+  ],
+}) as unknown as OrgThread
+
+describe('the Request of a chat card', () => {
+  it('is the one its stored reply stands under: by the reply it is, else by its words at its time', () => {
+    expect(requestOfCard(thread(), { words: 'x', at: at(5), replies: [{ id: 'rp-1', at: at(5) }], asks: false })).toMatchObject({ n: 1, title: 'The pipes' })
+    expect(requestOfCard(thread(), { words: 'The pipes are 18 years old.', at: at(5), asks: false })?.n).toBe(1)
+    expect(requestOfCard(thread(), { words: 'The pipes are 18 years old.', at: at(300), asks: false }), 'the same words at another time are another reply').toBeUndefined()
+  })
+  it('of a decision is the one it is asked under, once he answered it too', () => {
+    expect(requestOfCard(thread(), { words: '', at: at(12), ask: ASK, asks: true })?.n).toBe(2)
+    expect(requestOfCard(thread(false), { words: '', at: at(12), ask: ASK, asks: false })?.n).toBe(2)
+  })
+  it('none for a message with no title yet, and no title where it is the thread\'s own name', () => {
+    expect(requestOfCard(thread(), { words: 'It is dry.', at: at(22), asks: false })).toBeUndefined()
+    const h = { id: 'm1', n: 1, times: 1, title: 'Which film?' }
+    expect(requestTitle(h, 'Which film')).toBe('')
+    expect(requestTitle(h, 'Saturday')).toBe('Which film?')
+  })
+})
+
+describe('what the row at its foot says', () => {
+  const now = Date.parse(at(60)), none = { greyed: false, said: null, line: null, asks: false, now }
+  it('needs him while its answer is his to read, by the served status or by its key', () => {
+    expect(lighterSaysOf({ ...none, asks: true })).toEqual({ needs: true, says: 'Needs you', did: false })
+    expect(lighterSaysOf({ ...none, asks: true, said: { status: 'read' } })).toMatchObject({ needs: true })
+    expect(lighterSaysOf({ ...none, asks: true, said: { status: 'wait', until: at(70) } }), 'put aside').toMatchObject({ needs: false, says: expect.stringMatching(/until/) })
+  })
+  it('what he did stands in the room of what it said, a long pick in its own', () => {
+    expect(lighterSaysOf({ ...none, asks: true, greyed: 'Acknowledged' })).toEqual({ needs: false, says: 'Acknowledged', did: true })
+    expect(lighterSaysOf({ ...none, greyed: 'Chose the later one of the two' })).toMatchObject({ did: false })
+  })
+  it('its quiet line where there is nothing to act on', () => {
+    expect(lighterSaysOf({ ...none, line: 'Updated' })).toEqual({ needs: false, says: 'Updated', did: false })
+  })
+})

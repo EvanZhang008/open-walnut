@@ -16,7 +16,7 @@ afterEach(() => { doc.body.innerHTML = '' })
 
 /** A list from 100 to 500 px, its rows pinned over its first 20, with messages at `tops`, each unread or read. */
 function list(...rows: Array<[top: number, unread: boolean]>): Element {
-  doc.body.innerHTML = `<ul>${rows.map(([top, unread]) => `<li class="org-request-response" data-top="${top}">${unread ? '<button data-testid="org-response-ack"></button>' : ''}</li>`).join('')}</ul>`
+  doc.body.innerHTML = `<ul>${rows.map(([top, unread]) => `<li class="org-request-response"${unread ? ' data-needs-him=""' : ''} data-top="${top}">${unread ? '<button data-testid="org-response-ack"></button>' : ''}</li>`).join('')}</ul>`
   const at = (el: Element, top: number, bottom: number) => { el.getBoundingClientRect = () => ({ top, bottom }) as DOMRect }
   at(doc.querySelector('ul')!, 100, 500)
   for (const li of Array.from(doc.querySelectorAll('li'))) at(li, Number(li.getAttribute('data-top')), 999)

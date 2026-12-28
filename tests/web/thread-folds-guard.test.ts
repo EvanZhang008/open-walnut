@@ -48,7 +48,7 @@ describe('every Threads group has its place: open or folded', () => {
     // Each fold head is the shared Disclosure (ThreadGroupHead.tsx), in the list after Done: it scrolls
     // with the list and is never pinned to the pane (2026-11-23, the user: "只有我当 scroll 到下面的时候，它才会显示").
     expect(view).toContain('<ThreadGroupHead open={open}')
-    expect(read('web/src/components/org/ThreadGroupHead.tsx')).toContain('<DisclosureButton block expanded={open}')
+    expect(read('web/src/components/org/ThreadGroupHead.tsx')).toContain('<DisclosureButton block={!light} expanded={open}')
     expect(view).not.toContain('--org-thread-fold-from-end')
     expect(read('web/src/styles/org-threads.css')).not.toMatch(/\.org-thread-group[^{]*\{[^}]*position:\s*(sticky|fixed)/)
     expect(fs.existsSync(path.join(root, 'web/src/components/org/ThreadsFilterBar.tsx'))).toBe(false)
@@ -67,7 +67,7 @@ describe('every Threads group has its place: open or folded', () => {
     // that only the switch reads (groupMemory), every other group fold plain state of the visit.
     const folds = read('web/src/components/org/useThreadListFolds.ts')
     expect(folds).toContain("const groupMemory = foldMemory ?? (foldsOn ? ownMemory : undefined);")
-    expect(folds).toContain("if (foldsOn && groupMemory) return new Set(THREAD_GROUPS.filter((g) => visitFolds.has(g) || foldShown(groupMemory, g)));")
+    expect(folds).toContain("if (foldsOn && groupMemory) return new Set(THREAD_GROUPS.filter((g) => (light && FOR_HIM_GROUPS.includes(g)) || visitFolds.has(g) || foldShown(groupMemory, g)));")
     // Every kept choice of the list is one of these: a new one (a second memory for a group's fold,
     // a kept filter) fails here until it is named. The groups' memory is the one key with "Folds".
     const kept = quotedStrings(blankComments(folds), /^threads\./).sort()

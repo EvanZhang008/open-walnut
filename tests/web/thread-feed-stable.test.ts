@@ -24,7 +24,7 @@ import { landingOf } from '../../web/src/components/org/useFeedHold'
 import { feedSections } from '../../web/src/components/org/useThreadsHold'
 import { feedItems } from '../../web/src/components/org/FeedDots'
 import fs from 'node:fs'
-import { inDrawnSection, keptOrder } from '../../web/src/components/org/kept-order'
+import { inDrawnSection, keptOrder, withBack } from '../../web/src/components/org/kept-order'
 import { showsNewAtTop } from '../../web/src/components/org/shows-new-at-top'
 import type { FeedHold } from '../../web/src/components/org/useFeedHold'
 
@@ -95,6 +95,13 @@ describe('a card that stays in its section keeps its drawn place within a visit 
   it('a read that serves the kept cards in another order moves none of them', () => {
     expect(ids(keptOrder([card('c'), card('a'), card('b')], ['a', 'b', 'c']))).toEqual(['a', 'b', 'c'])
   })
+  it('cards his Undo of a Clear all puts back stand where they stood, wherever the true order has them now', () => {
+    const left = new Map([['b', ['a']], ['c', ['a', 'b']]]), now = [card('a'), card('d'), card('e'), card('c'), card('b')]
+    const drawn = withBack(['a', 'd', 'e'], ids(now), left, () => true)
+    expect(ids(keptOrder(now, drawn))).toEqual(['a', 'b', 'c', 'd', 'e'])
+    expect(withBack(['a', 'd', 'e'], ids(now), left, () => false), 'one that comes back by itself enters by the true order').toEqual(['a', 'd', 'e'])
+    expect(withBack(['d'], ['d', 'b'], left, () => true), 'what stood over it is gone: first').toEqual(['b', 'd'])
+  })
   it('a card entering goes after the nearest kept card the key puts before it, first when none is', () => {
     expect(ids(keptOrder([card('a'), card('b'), card('n'), card('c')], ['a', 'b', 'c']))).toEqual(['a', 'b', 'n', 'c'])
     expect(ids(keptOrder([card('n'), card('a'), card('b')], ['a', 'b']))).toEqual(['n', 'a', 'b'])
@@ -160,10 +167,10 @@ describe('one rule for a new card and a card with new content, wherever he is: a
   it('the list keeps the order of the visit whoever asks, and keeps no content key of its own', () => {
     const order = fs.readFileSync(`${process.cwd()}/web/src/components/org/kept-order.ts`, 'utf8')
     const hold = fs.readFileSync(`${process.cwd()}/web/src/components/org/useThreadsHold.ts`, 'utf8')
-    expect(order).toContain('out[key] = keptOrder(list, drawn.get(key));')
+    expect(order).toContain('out[key] = keptOrder(list, were && from ? withBack(')
     // The hook itself never draws the true order within a visit: no ask of his, no return, no rule.
     expect(order.slice(order.indexOf('export function useKeptOrder'))).not.toMatch(/orderNow|top\.free|back\.current|addEventListener/)
-    expect(hold).toContain('const kept = useKeptOrder(stable, lists, inside, feedOf?.order);')
+    expect(hold).toContain('const kept = useKeptOrder(stable, lists, inside, feedOf?.order, ')
     // Another order is another view, or his own press on the Time view's dot (thread-news.tsx useTimeTurn): never a write of the page's.
     expect(order).toContain('last.current.view === view ? last.current.drawn : NONE_DRAWN')
     expect(hold).not.toContain('changedForHimAt')

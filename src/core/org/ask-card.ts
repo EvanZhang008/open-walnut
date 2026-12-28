@@ -4,6 +4,7 @@
  * here, and no other door, reads its words. Pure.
  */
 import { recommendedFirst } from '../ask-options.js';
+import { firstSentenceIn } from '../../lib/sentence-ends.js';
 
 /** One choice as the user sees it: its label, the line under it, and whether it is the asker's pick. */
 export interface ChoiceShape { label: string; detail?: string; recommended?: boolean }
@@ -28,6 +29,5 @@ export function choiceShapes(raw: unknown, kind?: unknown): ChoiceShape[] {
 /** The first sentence of a text, its list or heading mark off. */
 export function firstSentence(text: string): string {
   const t = text.trim().split('\n').find((l) => l.trim()) ?? '';
-  const m = /^.*?[?\uff1f.!\u3002\uff01](?=\s|$|[^?\uff1f.!\u3002\uff01])/u.exec(t.trim());
-  return (m ? m[0] : t).trim().replace(/^[#>*\-\s]+/, '');
+  return firstSentenceIn(t.trim()).trim().replace(/^[#>*\-\s]+/, '');
 }

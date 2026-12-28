@@ -18,6 +18,7 @@
 import { matchWordsOf } from '@/components/tasks/thread-search-hits';
 import { applyHighlights, buildDomTextIndex, findMatchOffsets, rangeOfOffsets } from '@/utils/dom-text-search';
 import { CARD_ROWS } from './leave-motion-names';
+import { openFor } from './long-answer';
 
 /**
  * A card's labels and keys, never read as its words: where it came from and when ("You asked this
@@ -70,6 +71,14 @@ function canPaint(): boolean {
   return !!w.CSS?.highlights && !!w.Highlight;
 }
 
+/** The long answers a search opened in its slot for the words it has now: each once, so one he shuts stays shut. */
+const opened = new WeakMap<HTMLElement, { query: string; done: Set<string> }>();
+function openedOf(slot: HTMLElement, query: string): Set<string> {
+  let at = opened.get(slot);
+  if (at?.query !== query) opened.set(slot, at = { query, done: new Set() });
+  return at!.done;
+}
+
 /** The ranges each layer on the page paints now, by the layer's own token. */
 const layers = new Map<object, Range[]>();
 
@@ -77,7 +86,7 @@ const paint = (): void => { if (typeof window !== 'undefined') applyHighlights(w
 
 /**
  * One pass over the hits in `slot` for the words of `query`: paints the layer `owner`'s marks and
- * returns each hit's mark by its key. Writes nothing to the page.
+ * returns each hit's mark by its key. Writes nothing to the page but the opening of a long answer whose hidden words match.
  */
 export function markFoundCards(owner: object, slot: HTMLElement, query: string): Map<string, FoundHitMark> {
   const paints = canPaint();
@@ -94,6 +103,8 @@ export function markFoundCards(owner: object, slot: HTMLElement, query: string):
     if (drawn && (!card || hit.hidden)) continue;
     // Its own words on show only: none in a part the card keeps folded, none of its labels and keys.
     const visible = new Map<Element, boolean>();
+    // A long answer that holds the words past its opening is opened first (long-answer.ts): the pass its words start marks them, and till then the card has no line.
+    if (card && openFor(card, (hidden) => holdsNeedle(hidden.textContent ?? '', needles), openedOf(slot, query))) continue;
     const index = card ? buildDomTextIndex(card, CARD_CHROME, (t) => {
       const el = t.parentElement;
       if (!el) return true;

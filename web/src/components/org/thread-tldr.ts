@@ -16,6 +16,7 @@
  */
 import { nothingLeft, withoutCredentials } from '../../../../src/core/credential-text';
 import { firstSentence } from '../../../../src/core/org/ask-card';
+import { sentenceEnds } from '../../../../src/lib/sentence-ends';
 import { descriptionOf, summaryIsMessage, type Described } from '../../../../src/core/org/thread-reply-view';
 import { ELLIPSIS, FILLER, HELD_WORDS, fillerAround, same, tldrSaid, weight, wordsIn } from '../../../../src/core/org/title-said';
 import { freshLatest } from './thread-reply-card-model';
@@ -156,12 +157,18 @@ export function bodyWithoutTitle(text: string, title: string | null | undefined)
 }
 
 /**
- * Where a reply's opening may end: a full stop, a question or an exclamation mark (and the emphasis it
- * closes) before a space or the end, their CJK marks, or a line end (a heading or a bold line of its
- * own, drawn as a break). Never a colon or a semicolon: what follows one is the same sentence ("Yes:
+ * Where a reply's opening may end: at a sentence's end (src/lib/sentence-ends.ts) or a line's (a heading or a bold line of
+ * its own, drawn as a break). Never a colon or a semicolon: what follows one is the same sentence ("Yes:
  * two beds." under "Yes" keeps its words; review r1 of 2026-12-19).
  */
-const SENTENCE_END = /[.!?]+(?:\*\*|__|[*_`])*(?=\s|$)|[\u3002\uff01\uff1f]+(?:\*\*|__|[*_`])*|\n/gu;
+function* openingEnds(text: string): Generator<number> {
+  for (let from = 0; from < text.length;) {
+    const at = text.indexOf('\n', from), end = at < 0 ? text.length : at, line = text.slice(from, end), ends = sentenceEnds(line);
+    for (const x of ends) yield from + x;
+    if (at >= 0) yield at + 1;
+    from = end + 1;
+  }
+}
 
 /** Emphasis the cut part opened and did not close: the rest opens it again, so its words keep their look. */
 const reopened = (cut: string): string => ['**', '__'].filter((m) => cut.split(m).length % 2 === 0).join('');
@@ -180,8 +187,7 @@ export function bodyWithoutHead(text: string, head: string | null | undefined): 
   if (!text || !line.length) return text;
   const first = text.replace(/^\s+/, '');
   if (FENCE.test(first) || NOT_PROSE.test(first)) return text;
-  for (const m of first.matchAll(SENTENCE_END)) {
-    const end = m.index! + m[0].length;
+  for (const end of openingEnds(first)) {
     const cut = first.slice(0, end);
     const said = wordsIn(cut);
     if (said.length > line.length) break;
@@ -200,13 +206,12 @@ export function bodyWithoutHead(text: string, head: string | null | undefined): 
 function lineSentences(s: string | null | undefined): string[] {
   const out: string[] = [];
   for (const line of withoutCredentials(s ?? '').split('\n')) {
-    let rest = line.replace(/^[#>*\-\s]+/, '').trim();
-    while (rest) {
-      const m = /^.*?(?:[.!?]+(?=\s|$)|[\u3002\uff01\uff1f]+)/u.exec(rest);
-      const piece = m ? m[0] : rest;
-      const words = said(piece.replace(/\*\*|__|`/g, '').replace(/\s+/g, ' ').trim());
+    const rest = line.replace(/^[#>*\-\s]+/, '').trim();
+    let from = 0;
+    for (const end of [...sentenceEnds(rest), rest.length]) {
+      const words = said(rest.slice(from, end).replace(/\*\*|__|`/g, '').replace(/\s+/g, ' ').trim());
       if (words) out.push(words);
-      rest = rest.slice(piece.length).trim();
+      from = end;
     }
   }
   return out;

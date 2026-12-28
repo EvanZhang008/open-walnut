@@ -158,7 +158,18 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
       const own = decisionMessage(await read(id) as never)?.reply.ask
       if (own) expect(own, 'the words of the card\'s own question').toBe((await read(id)).ask)
     })
-    it.each([['the older first', ['bed', 'pump']], ['the newer first', ['pump', 'bed']]] as const)('his answers, %s: each ends that one alone, and is told to who waits on it alone', async (_order, order) => {
+it('the one in the decision\'s box is said at the time of its own message', async () => {
+      const { id } = await merged(), { boxes } = await page(id), raw = await read(id)
+      const its = raw.messages.concat(raw.opener as never ?? []).flatMap((m) => ((m as Raw).replies ?? []) as Raw[]).find((r) => r.kind === 'ask' && r.ask === raw.ask)
+      if (its) expect(boxes.decision!.saidAt ?? boxes.decision!.at).toBe(its.at)
+    })
+    it('by conversation on the lighter card, each says its words once', async () => {
+      const { id } = await merged(), { t, items } = { t: (await page(id)).t, items: [] as Raw[] }
+      items.push(...itemsOfThread(t as never, NONE, Date.now(), { everyAck: true, status: true, once: true, joined: true, decision: (x: never) => ({ stored: x, decides: true }) } as never))
+      const said = items.flatMap((c) => (boxesIn(c as never) as Raw[]).flatMap((b) => [b, ...(b.more ?? [])])).map((b) => String(b.text ?? ''))
+      for (const w of ['bed', 'pump'] as const) expect(said.filter((x) => x.includes(ASKS[w].more)), JSON.stringify(items.map((c) => [c.id, boxesIn(c as never)]), null, 1)).toHaveLength(1)
+    })
+        it.each([['the older first', ['bed', 'pump']], ['the newer first', ['pump', 'bed']]] as const)('his answers, %s: each ends that one alone, and is told to who waits on it alone', async (_order, order) => {
       const m = await merged(), said = { bed: 'Oak', pump: 'Yes' }, [first, then] = order
       await answers(m.id, first, said[first])
       expect(asked(await drawn(m.id))).toEqual(each(then))

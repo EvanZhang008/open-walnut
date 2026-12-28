@@ -49,10 +49,11 @@ describe('the numbers beside the options', () => {
   const row = readFileSync(join(ORG, 'ask-options.tsx'), 'utf8')
 
   it('are the places of the options the number keys press', () => {
-    expect(SWEEP_OPTION).toBe('.org-answer-options > .btn')
+    // `.light-option`: the same keys on the lighter card (light-options.tsx).
+    expect(SWEEP_OPTION).toBe('.org-answer-options > :is(.btn, .light-option)')
     expect(css).toContain(':is(.org-thread, .thread-time-item)[data-sweep-room] .org-answer-options .org-answer-option-n::before { content: attr(data-n); }')
     // The options AskOptions draws are exactly that selector's, each with one room for its number, only with the switch on.
-    expect(row).toMatch(/<div className="org-answer-options"[^>]*>\s*\{ordered\.map\(\(o, i\) => \(\s*<button[\s\S]*?className=\{`btn btn-sm/)
+    expect(row).toMatch(/<div className=\{`org-answer-options[^>]*>\s*\{ordered\.map\(\(o, i\) => \(\s*<button[\s\S]*?className=\{light \? `light-option[^\n]*? : `btn btn-sm/)
     expect(row.match(/org-answer-option-n/g)).toHaveLength(1)
     expect(row).toMatch(/\{sweep && <span className="org-answer-option-n" data-n=\{i \+ 1\} aria-hidden="true" \/>\}/)
   })

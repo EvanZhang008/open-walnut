@@ -15,7 +15,7 @@
  *   the previous summary  what the card said before this reply: the result the reply replaced
  *                     while he had not seen it (the earlier note) and a stored description older than
  *                     the answer (thread-card-entries.ts `previous`), under ONE folded line of its own,
- *                     "Previous summary", closed by default, after the answer's footer: never between
+ *                     "Previous summary" (thread-previous-summary.tsx), closed by default, after the answer's footer: never between
  *                     an answer and its footer, never read as a second current reply (U3)
  *
  * Above a chat, whether the description is open is read for one look, never kept (as every fold:
@@ -29,7 +29,6 @@ import { hidePeek } from '@/utils/truncation-peek';
 import { clockTime, dayDate, fullTime, lineStart, pointInTime } from '@/utils/time';
 import type { AgentTextSource } from '@/utils/agent-text-source';
 import { CardHeadLine, CardTextFolds, CardWords, hisWords } from './thread-card-text';
-import { earlierNote } from './thread-reply-card-model';
 import { bodyWithoutHead, bodyWithoutTitle } from './thread-tldr';
 import '@/styles/thread-reply-card.css';
 
@@ -100,37 +99,6 @@ function FoldedDescription({ text, source }: { text: string; source: AgentTextSo
         </DisclosureButton>
       )}
     </>
-  );
-}
-
-/**
- * What the card said before the answer above it, folded under one line of its own, closed by
- * default (U3): a stored description older than the answer (`previous`) and the earlier note
- * (`earlier`, with the server's own head in the card's language). Every mount of an answer that
- * has either draws it through here, after the answer's footer. Opened for one look, never kept.
- */
-export function PreviousSummary({ main, previous, earlier, source, now }: {
-  /** The answer above it, for the note's language. */
-  main: string; previous?: { text: string; at: string }; earlier?: string; source: AgentTextSource; now: number;
-}) {
-  const [open, setOpen] = useState(false);
-  const note = earlierNote({ text: main, earlier });
-  if (!previous && !note) return null;
-  return (
-    <div className="org-thread-previous" data-testid="org-thread-previous">
-      <DisclosureButton expanded={open} className="org-thread-toggle" data-testid="org-thread-previous-toggle" onClick={() => setOpen(!open)}>Previous summary</DisclosureButton>
-      {open && previous && (
-        <div className="org-thread-earlier" data-testid="org-thread-previous-text">
-          <AgentText text={previous.text} compact shortLinks {...source} />
-          {previous.at && <span className="org-thread-previous-at" title={fullTime(previous.at)}>{lineStart(pointInTime(previous.at, { now }))}</span>}
-        </div>
-      )}
-      {open && note && (
-        <div className="org-thread-earlier" data-testid="org-thread-earlier">
-          <AgentText text={`${note.head} ${note.text}`} compact shortLinks {...source} />
-        </div>
-      )}
-    </div>
   );
 }
 

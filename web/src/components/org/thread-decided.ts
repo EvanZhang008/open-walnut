@@ -25,7 +25,7 @@ import { besideDecided } from './beside-decided';
 import { besidePick } from './decision-answer';
 import { asAsked, asksHim } from './kept-question';
 import { eachOf } from './request-each';
-import { without } from './request-one-answer';
+import { without } from './request-more-answers';
 import { ownPart } from './request-runs';
 import { ownWords, typedIn, type StaySent } from './stay-sent';
 import { flat, type CardBox } from './thread-card-boxes-model';

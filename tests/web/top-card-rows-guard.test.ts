@@ -71,7 +71,9 @@ const CARD: Record<string, Kind> = {
   NeedsAnswer: as('plain'),
   ThreadSweepFoot: never('the sweep\'s key line (threads_sweep, thread-sweep-frame.tsx): drawn only in a Threads list (inList), shown only on the card that has the sweep\'s focus; the top draws none'),
   CardWriteFailure: never('a refused write\'s line, drawn only after one failed (thread-write-failure.tsx): nothing is measured for a card with no failure'),
-  'div.ask-card-answer': as('plain'),
+  // The actions row: its class is by the look (ask-card-answer, or the lighter card's light-actions, which the compact card never has).
+  div: as('plain'),
+  LightDetails: never('what the title of a lighter card opens (threads_light_card): the compact card is never drawn light (OrgThreads.tsx `light`)'),
 }
 
 /** Every row inside the boxes' block (ThreadCardBoxes' ground, drawn by BoxesGround). */
@@ -89,7 +91,7 @@ const PLAIN_CLASS: Record<string, string> = {
   'org-thread-head': '.org-thread-head',
   ThreadCardBoxes: '.org-thread-boxes-ground',
   CardDecisionBoxes: '.org-thread-boxes-ground',
-  'div.ask-card-answer': '.org-thread-actions',
+  div: '.org-thread-actions',
   NeedsAnswer: '.org-thread-ask',
   'org-thread-letter-card': '.org-thread-ask',
   'org-thread-choice-card': '.org-thread-ask',

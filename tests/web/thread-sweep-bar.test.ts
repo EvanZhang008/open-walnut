@@ -25,7 +25,7 @@ vi.mock('../../web/src/hooks/useExperimental', () => ({
   useExperimentalFlags: () => flags, useExperimental: (k: string) => !!flags[k], experimentalOn: (k: string) => !!flags[k],
   experimentOnAt: (k: string) => moments[k],
 }))
-vi.mock('../../web/src/api/org-threads-sweep', () => ({ startThreadSweep: () => started(), fetchSweepOlder: () => olderCount(), ackSweepOlder: () => ackOlder(), undoSweepOlder: () => undoOlder() }))
+vi.mock('../../web/src/api/org-threads-sweep', () => ({ startThreadSweep: () => started(), fetchSweepOlder: (...a: unknown[]) => olderCount(...a as []), ackSweepOlder: (...a: unknown[]) => ackOlder(...a as []), undoSweepOlder: () => undoOlder() }))
 vi.mock('@/utils/log', () => ({ log: { debug: () => {}, info: () => {}, warn: () => {}, error: () => {} } }))
 // Where the choice is placed and how it closes are the browser's (tests/e2e/browser/thread-sweep.spec.ts): this DOM has no layout.
 vi.mock('../../web/src/hooks/useMenuPlacement', () => ({ useMenuPlacement: () => null, menuPlacementStyle: () => ({}) }))
@@ -36,7 +36,8 @@ const { ThreadListBar } = await import('../../web/src/components/org/ThreadListB
 const { useThreadSweep } = await import('../../web/src/components/org/useThreadSweep')
 const { LIST_BAR, listBarOf } = await import('../../web/src/components/org/thread-focus')
 const { SWEEP_KEYS, SWEEP_RUN_KEY, lineLeftTarget, markSweepFrame, saySweepKeys, sweepRunKeyOf, unmarkSweepFrame } = await import('../../web/src/components/org/thread-sweep-frame')
-const { OLDER_SCOPE_NOTE } = await import('../../web/src/components/org/thread-sweep-page-model')
+const { ApiError } = await import('../../web/src/api/api-error')
+const { NEEDS_UPDATE_WORDS, NOT_COUNTED_WORDS, OLDER_SCOPE_NOTE } = await import('../../web/src/components/org/thread-sweep-page-model')
 
 const NOW = Date.parse('2026-12-14T12:00:00.000Z')
 const SINCE = '2026-12-14T08:00:00.000Z'
@@ -350,6 +351,71 @@ describe('the line of the older cards: its choice, and its Undo', () => {
       await click(list.querySelector('[data-testid="thread-sweep-undo"]'))
       expect(text(list, 'thread-sweep-undone-words')).toBe(want)
     }
+  })
+})
+
+// 2026-12-28: a page newer than its server read long answers he had never opened, for that server takes no list of what stood whole.
+describe('the older cards over lighter cards: no press before the server counted what stands whole here', () => {
+  const click = async (el: Element | null | undefined) => { await act(async () => { el!.dispatchEvent(new dom.window.Event('click', { bubbles: true })) }) }
+  const inPage = (id: string) => dom.document.querySelector(`[data-testid="${id}"]`)
+  const LIGHT = ['threads_light_card', 'threads_request_response', 'threads_keys_below'] as const
+  // The keys of the lighter bar look for the box that scrolls: none here.
+  beforeEach(() => { vi.stubGlobal('getComputedStyle', () => ({ overflowY: 'visible' })) })
+  afterEach(() => { vi.unstubAllGlobals() })
+  const openIt = async (light: boolean) => {
+    if (light) for (const f of LIGHT) flags[f] = true
+    const list = await draw({ working: [old('w1'), old('w2'), old('w3')] })
+    await click(list.querySelector('[data-testid="thread-sweep-older-ack"]'))
+    return inPage('thread-sweep-scope')!
+  }
+  const acts = (scope: Element) => [...scope.querySelectorAll('[data-scope]')]
+  const pressAll = async (scope: Element) => { for (const k of acts(scope)) await click(k) }
+
+  it('until it answers no number is said and no press goes; then its own number, and the press', async () => {
+    let answer: (v: unknown) => void = () => {}
+    olderCount.mockReturnValueOnce(new Promise((r) => { answer = r }))
+    ackOlder.mockResolvedValue({ batch: 'sb-1', cards: 2, answers: 2 })
+    const scope = await openIt(true)
+    expect(olderCount.mock.calls[0]).toEqual(['task-garden', {}])
+    expect(acts(scope).map((k) => k.textContent).join(' ')).not.toMatch(/\d/)
+    expect(acts(scope).every((k) => k.getAttribute('aria-disabled') === 'true')).toBe(true)
+    await pressAll(scope)
+    expect(ackOlder).not.toHaveBeenCalled()
+    await act(async () => { answer({ since: SINCE, node: 2, all: 2 }) })
+    const go = inPage('thread-sweep-scope-confirm')!
+    expect([go.textContent, go.getAttribute('aria-disabled')]).toEqual(['Acknowledge 2', null])
+    await click(go)
+    expect(ackOlder.mock.calls).toEqual([['node', 'task-garden', {}]])
+  })
+  it('a server that has no such count: it says it needs the update, and reads nothing; one that did not answer, that it was not counted', async () => {
+    for (const [err, words] of [[new ApiError(404, 'Not found'), NEEDS_UPDATE_WORDS], [new ApiError(503, 'away'), NOT_COUNTED_WORDS]] as const) {
+      olderCount.mockRejectedValueOnce(err)
+      const scope = await openIt(true)
+      expect(inPage('thread-sweep-scope-failure')!.textContent).toBe(words)
+      for (const k of acts(scope)) expect([k.getAttribute('aria-disabled'), k.getAttribute('title')]).toEqual(['true', words])
+      await pressAll(scope)
+      expect(ackOlder).not.toHaveBeenCalled()
+      await click(inPage('thread-sweep-scope-cancel'))
+    }
+  })
+  it('with the switch off the choice is as before: its number at once, a press that waits for no count, and none left said the same way', async () => {
+    olderCount.mockRejectedValueOnce(new ApiError(404, 'Not found'))
+    ackOlder.mockResolvedValue({ batch: 'sb-1', cards: 3, answers: 3 })
+    let scope = await openIt(false)
+    expect(olderCount.mock.calls[0]).toEqual(['task-garden', undefined])
+    expect(scope.textContent).toContain('The 3 older cards in this view')
+    expect(inPage('thread-sweep-scope-failure')).toBeNull()
+    await click(scope.querySelector('[data-scope="node"]'))
+    expect(ackOlder.mock.calls).toEqual([['node', 'task-garden', undefined]])
+    await act(async () => { root.unmount() })
+    root = createRoot(host)
+    olderCount.mockResolvedValueOnce({ since: SINCE, node: 0, all: 0 })
+    scope = await openIt(false)
+    expect(scope.textContent).toContain('The 0 older cards in this view')
+    const go = inPage('thread-sweep-scope-confirm')!
+    expect([go.textContent, go.getAttribute('aria-disabled'), go.getAttribute('title')]).toEqual(['Acknowledge 0', null, null])
+    await click(go)
+    expect(ackOlder).toHaveBeenCalledTimes(2)
   })
 })
 

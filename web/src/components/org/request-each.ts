@@ -116,14 +116,16 @@ export function eachOf(t: OrgThread, b: Pick<Box, 'messages'>, p: Pick<Box, 'tex
   // that of a reply of its moment (2026-12-27: one written with the first post said "Acknowledged" with no key, over a card that said "Needs you").
   const boxes = (t as { status5?: Status5 }).status5?.boxes;
   const summed = !said.length && boxes?.[SUMMARY] === 'read' && saysSummary(t as unknown as Status5Thread, p.text);
-  const timed = said.length || summed ? [] : under.filter(({ r }) => r.at === p.at);
+  // Words the thread's own list has with no reply that says them (thread-unrecorded.ts) are a message by themselves, never the one of their moment: it counts both (2026-12-28).
+  const bare = said.length || summed ? undefined : unrecordedOf(t as unknown as RequestThread).find((u) => (mine.size ? mine.has(u.under) : u.under === POST) && flat(ownPart(u.text)) === flat(words));
+  const timed = said.length || summed || bare ? [] : under.filter(({ r }) => r.at === p.at);
   const cut = timed.filter(({ r }) => within(r.text, words) || within(p.text!, ownPart(r.text)));
   const here = said.length ? said : cut.length ? cut : timed;
-  const same = here.length ? here : of.filter(({ r }) => says(r) && (sameEnd(r.at, p.at) || (!mine.size && r === replyOfSummary(t))));
+  const same = here.length || bare ? here : of.filter(({ r }) => says(r) && (sameEnd(r.at, p.at) || (!mine.size && r === replyOfSummary(t))));
   // Words kept as text alone (thread-unrecorded.ts) that a later reply there says whole are that reply's: its status, and one press for both.
-  const base = same.length ? same : under.filter(({ r }) => r.at >= p.at && saidWhole(p.text!, r.text)).slice(0, 1);
-  // Its copies under other questions, and an older one its words hold whole: drawn nowhere else, so read with it.
-  const all = of.filter((x) => base.includes(x) || (base.some((y) => sameEnd(y.r.at, x.r.at) && !twoTurns(y.r, x.r)) && says(x.r)) || (mine.size > 0 && on(x) && x.r.at < p.at && within(p.text!, ownPart(x.r.text))));
+  const base = same.length || bare ? same : under.filter(({ r }) => r.at >= p.at && saidWhole(p.text!, r.text)).slice(0, 1);
+  // Its copies under other questions, and one said before it, or with it, that its words hold whole: drawn nowhere else, so read with it (one that is has its own key: RequestCard.tsx askedOnce).
+  const all = of.filter((x) => base.includes(x) || (base.some((y) => sameEnd(y.r.at, x.r.at) && !twoTurns(y.r, x.r)) && says(x.r)) || (mine.size > 0 && on(x) && x.r.at <= p.at && within(p.text!, ownPart(x.r.text))));
   const statusOf = (r: ThreadReply) => replyStatusOf(t as Parameters<typeof replyStatusOf>[0], readAs.get(r) ?? r, false);
   const unread = all.filter(({ r }) => statusOf(r) === 'read');
   // One no reply records (written before replies had ids) goes by what the server says of the message it is under, once that
@@ -138,8 +140,7 @@ export function eachOf(t: OrgThread, b: Pick<Box, 'messages'>, p: Pick<Box, 'tex
     return { status: 'read', acks: [summary], own: summary };
   }
   // Words kept with no reply of their own: read or not as the thread knows it, and his press names the message they are kept on (thread-unrecorded.ts).
-  const bare = unrecorded || old.length ? unrecordedOf(t as unknown as RequestThread).find((u) => (mine.size ? mine.has(u.under) : u.under === POST) && flat(ownPart(u.text)) === flat(words)) : undefined;
-  if (bare && !base.length) {
+  if (bare && !base.length && (unrecorded || old.length)) {
     // A card he has just finished is held with its old marks (ack-stay-draw.ts): the served word of the box says his press.
     const own = { id: bare.under, at: bare.at }, read = bare.read || boxes?.[bare.under] === 'acknowledged';
     return { status: read ? 'acknowledged' : 'read', acks: read ? [] : [own], own, ...(bare.read ? { passed: true as const } : {}), ...(bare.newer ? { later: true as const } : {}) };

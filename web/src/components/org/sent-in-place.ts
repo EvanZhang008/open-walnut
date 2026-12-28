@@ -24,8 +24,8 @@ import { optionAndWords } from './option-words';
 import type { CardBox, CardBoxes } from './thread-card-boxes-model';
 import { isLocalWords, localId } from './thread-drawn-now';
 
-/** Where he sent it: from a message's Reply, from the card's own field as a message of the card (foot-sent.ts), from that field said in the line under it, or as his answer, in the decision's own field (stay-said.tsx). */
-export type SentFrom = 'reply' | 'foot' | 'line' | 'answer';
+/** Where he sent it: from a message's Reply, from the card's own field as a message of the card (foot-sent.ts), from the lighter card's, where it stands in that field's place (`thread`, thread-light-reply.tsx), from that field said in the line under it, or as his answer, in the decision's own field (stay-said.tsx). */
+export type SentFrom = 'reply' | 'foot' | 'thread' | 'line' | 'answer';
 
 /** One send of his. The object is the send: it is changed in place as it settles, never copied. */
 export interface SentInPlace {
@@ -62,6 +62,7 @@ export interface SentInPlace {
   news?: string;
 }
 
+export const NONE_SAID: ReadonlySet<SentInPlace> = new Set();
 type Said = Pick<OrgThreadMessage, 'id' | 'text'> & Partial<Pick<OrgThreadMessage, 're' | 'delivery'>>;
 interface Sends { cards: number; all: SentInPlace[] }
 /** Every send of each thread on the page, in the order he made them. */
@@ -128,8 +129,9 @@ export const pairSends = (thread: string, messages: readonly Said[]): void => { 
 /** `m` is what `s` was filed as. */
 export const filedAs = (s: SentInPlace, m: Said): boolean => s.ids.has(m.id) || sendOf(s.thread, m) === s;
 
-/** What stands sent on a card that its place goes on saying: all of it where his words stay (`stays`: the Time view, a card drawn as Requests), elsewhere his answers to its decisions. Pure. */
-export const standingOf = (sent: readonly SentInPlace[], stays: boolean): readonly SentInPlace[] => (stays || !sent.length ? sent : sent.filter((s) => s.from === 'answer'));
+/** What stands sent on a card that its place goes on saying: all of it where his words stay (`stays`: the Time view, a card drawn as Requests), elsewhere his answers to its decisions. One to the whole thread is its box's to say once that has more (`said`). Pure. */
+export const standingOf = (sent: readonly SentInPlace[], stays: boolean, said: ReadonlySet<SentInPlace> = NONE_SAID): readonly SentInPlace[] =>
+  (!sent.length ? sent : stays ? (said.size ? sent.filter((s) => s.from !== 'thread' || !said.has(s)) : sent) : sent.filter((s) => s.from === 'answer'));
 /** A place of `standing` says `m` in full, for as long as it stands: the box `m` is in leaves its words out. */
 export const saidInPlace = (standing: readonly SentInPlace[] | undefined, m: Said): boolean =>
   !!standing?.some((s) => s.from !== 'foot' && !s.pictures && filedAs(s, m));
@@ -162,7 +164,6 @@ export function boxesBesideSent(boxes: CardBoxes<OrgThreadMessage>, all: readonl
   const rest = (b: CardBox<OrgThreadMessage>) => less.get(b) ?? [b];
   return { said, boxes: less.size ? { ...boxes, open: boxes.open.flatMap(rest), earlier: boxes.earlier.flatMap(rest) } : boxes };
 }
-export const NONE_SAID: ReadonlySet<SentInPlace> = new Set();
 /** `t` as the card draws it: without the messages of his that a place says (`sent`, but for those a box says: `said`). `t` itself with none. */
 export function withoutPlaced<T extends Pick<OrgThread, 'messages'>>(t: T, sent: readonly SentInPlace[], said: ReadonlySet<SentInPlace>): T {
   const placed = (m: OrgThreadMessage) => sent.some((s) => s.from !== 'foot' && !said.has(s) && filedAs(s, m));

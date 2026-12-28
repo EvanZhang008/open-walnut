@@ -252,7 +252,7 @@ describe('every surface draws the formal thread', () => {
   it('the Description: folded by default, above the conversations, on the node\'s cards, a thread of a task below and the chat card', () => {
     const row = read('web/src/components/org/thread-description-row.tsx')
     expect(row).toMatch(/const \[open, setOpen\] = useRowDisclosure\(`thread-description\\n\$\{t\.id\}[^\n]*, false\);/)
-    expect(row).toMatch(/\{\(open \|\| edit\.editing\) && \(\s*<div id=\{id\} className="org-thread-description"/)
+    expect(row).toMatch(/\{\(open \|\| whole \|\| edit\.editing\) && \(\s*<div id=\{id\} className="org-thread-description"/)
     const boxes = read('web/src/components/org/thread-card-boxes.tsx')
     expect(boxes).toContain('const formal = useCardNames() && !compact;')
     expect(boxes).toContain('formal ? withDescription(given, described)')
@@ -300,7 +300,8 @@ describe('every surface draws the formal thread', () => {
     // The earlier ones, less what the picture of a decision he answered says already.
     expect(boxes).toMatch(/before = \(placed \? besidePictures.*besideDecided/)
     expect(ground).toContain('{rows(above.map((b) => ({ b, earlier: true })))}')
-    expect(ground).toContain('{rows(inLine, merges)}')
+    expect(ground).toContain('{main}')
+    expect(boxes).toContain('const main = rows(inLine, merges)')
     // The control stays, so his focus stays on it: nothing moves it to a box loaded (P2 held by the control itself).
     const press = boxes.slice(boxes.indexOf('const keep = useRef'), boxes.indexOf('}, [earlierOpen]);'))
     expect(press).toContain('const foldEarlier = ')

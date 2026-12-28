@@ -27,11 +27,12 @@ import { ThreadOptions } from './OrgInlineAnswer';
 import { useLeaveCard, type WordsSent } from './useLeaveCard';
 import { ownerName } from './thread-origin';
 import { useCardGreyed, useChoiceHeld, useHoldsPresses } from './useAckStay';
+import { ToolsInHead } from './light-card';
 import { CardStayTools, DecisionStayLabel } from './stay-label';
 import { HeldField } from './stay-said';
 import { useSeenAtPress } from './stay-seen';
 import type { AckSeen } from './thread-left';
-import { DECISION_FIELD } from './thread-decision-words';
+import { useOwnAnswerField } from './light-options';
 import { ThreadCardMenu } from './ThreadCardMenu';
 
 import { FollowUpRefused, type OnFollowUp } from './thread-follow-up-send';
@@ -220,6 +221,7 @@ export function ThreadTools({ t, snoozed, state, watched, snooze = true, onSnooz
 }) {
   // A snooze takes the card away (an unsnooze brings it back): through the one path (useLeaveCard.ts).
   const leave = useLeaveCard(state, t.id);
+  if (useContext(ToolsInHead)) return <CardStayTools threadId={t.id} />;
   return (<>
     {/* A greyed card's part of the stay in its tools row, at its start (stay-label.tsx CardStayTools). */}
     <CardStayTools threadId={t.id} />
@@ -346,7 +348,7 @@ function OwnWords({ asking, ...p }: { asking: boolean; draft: string } & Paramet
  * about it (Walnut judges which). The one component on every surface: a list's card, by conversation, a chat's card.
  */
 export function DecisionChoices({ t, onFollowUp, state, field }: { t: OrgThread; onFollowUp: OnAnswer; state: OrgThreadsState; field?: { owner: Task | undefined } }) {
-  const choice = useThreadChoice(t, onFollowUp, state);
+  const choice = useThreadChoice(t, onFollowUp, state), ownField = useOwnAnswerField();
   // His choice on the decision greys its box in place (useAckStay.tsx hold): its field keeps its height.
   const choiceHeld = useChoiceHeld(t.id);
   const { leave } = choice;
@@ -365,8 +367,8 @@ export function DecisionChoices({ t, onFollowUp, state, field }: { t: OrgThread;
     <>
       <ThreadOptions thread={t} onAnswer={choice.answer} />
       {field && (<>
-        <HeldField t={t} field={
-          <OwnWords key={draft} asking={!choiceHeld} threadId={t.id} title={t.title} owner={field.owner} failure={leave.failure} placeholder={DECISION_FIELD} draft={draft} held={choiceHeld} answers={ALWAYS} onWords={(v) => noteBegun(draft, v, null, choice.seenNow())} onSend={typed} />
+        <HeldField t={t} draft={draft} field={
+          <OwnWords key={draft} asking={!choiceHeld} threadId={t.id} title={t.title} owner={field.owner} failure={leave.failure} placeholder={ownField} draft={draft} held={choiceHeld} answers={ALWAYS} onWords={(v) => noteBegun(draft, v, null, choice.seenNow())} onSend={typed} />
         } />
         {goesTo && <GoesTo to={goesTo} />}
       </>)}

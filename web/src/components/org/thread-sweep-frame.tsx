@@ -13,6 +13,7 @@
  * either acts; and the one line of a card folded away, whose own Show the jump presses.
  */
 import { viewOf } from '@/utils/clip-ancestors';
+import { isUnopened } from './long-answer';
 import { CARD_HEAD } from './thread-focus';
 import { listRowOf } from './thread-list-bar-model';
 import { inTreeFrame } from './thread-tree-row';
@@ -130,6 +131,13 @@ export function sweepFrameOf(root: Element, id: string): HTMLElement | null {
   return [...root.querySelectorAll<HTMLElement>(`[${SWEEP_FRAME}]:not([data-copy])`)].find((el) => stopIdOf(el) === id) ?? null;
 }
 
+/** Every such frame in `root` by its id: one look at the page for all the cards a read asks about (a scroll frame asked it once for each, 2026-12-28). */
+export function sweepFramesOf(root: Element): ReadonlyMap<string, HTMLElement> {
+  const by = new Map<string, HTMLElement>();
+  for (const el of root.querySelectorAll<HTMLElement>(`[${SWEEP_FRAME}]:not([data-copy])`)) { const id = stopIdOf(el); if (id && !by.has(id)) by.set(id, el); }
+  return by;
+}
+
 /** The mark of a frame's end (ThreadSweepFoot): the card's bottom edge. */
 export const sweepEndOf = (frame: Element): HTMLElement | null => frame.querySelector<HTMLElement>('.thread-sweep-end');
 
@@ -163,14 +171,18 @@ const shownKey = (b: HTMLButtonElement): boolean => {
  * one press, as "Acknowledge n replies" does elsewhere. Pressing only the first left the sweep on a card
  * whose first box is pages up: nothing he saw changed and nothing was said (2026-12-19 walk at 390 px).
  * Never one that is off, hidden under a greyed box, or the room of one whose answer is still being
- * written. Null when the card offers none.
+ * written. On the lighter card the one answer left has its key in its own row, and Enter presses that one, but never
+ * for a long answer he has not opened (long-answer.ts; `unopenedLeft` says there is one). Null when the card offers none.
  */
 export function sweepAckOf(frame: Element): { keys: HTMLButtonElement[] } | null {
   const whole = SWEEP_CARD_KEYS.flatMap((id) => keysOf(frame, id)).find(shownKey);
   if (whole) return { keys: [whole] };
   const boxes = [...frame.querySelectorAll<HTMLButtonElement>(SWEEP_BOX_KEYS.map((id) => `button[data-testid="${id}"]`).join(', '))].filter((b) => pressable(b) && shownKey(b));
-  return boxes.length ? { keys: boxes } : null;
+  const own = [...frame.querySelectorAll<HTMLButtonElement>(LIGHT_ANSWER_KEY)].filter((b) => pressable(b) && shownKey(b) && !isUnopened(b));
+  return boxes.length + own.length ? { keys: [...boxes, ...own] } : null;
 }
+/** An answer of the card is left to acknowledge, and he has not opened it. */
+export const unopenedLeft = (frame: Element): boolean => [...frame.querySelectorAll<HTMLButtonElement>(LIGHT_ANSWER_KEY)].some((b) => pressable(b) && shownKey(b) && isUnopened(b));
 
 /**
  * Every Acknowledge a thread card of a list draws, by its test id, and what Enter does with it: a key
@@ -182,14 +194,21 @@ export function sweepAckOf(frame: Element): { keys: HTMLButtonElement[] } | null
  */
 export const SWEEP_CARD_KEYS = ['org-thread-ack-all', 'org-thread-ack', 'org-thread-ack-every'] as const;
 export const SWEEP_BOX_KEYS = ['org-thread-entry-ack', 'org-thread-compact-ack'] as const;
-export const SWEEP_NOT_KEYS: Readonly<Record<string, string>> = { 'org-thread-ack-all-off': 'drawn off in its place once every box is greyed: nothing to press' };
+/** An answer's own key (thread-light-answer.tsx, EachResponse.tsx). Enter's on the lighter card, whose Requests have no key at their end (today's has one there), and never one he put aside. */
+export const SWEEP_ANSWER_KEYS = ['org-response-ack'] as const;
+const LIGHT_ANSWER_KEY = SWEEP_ANSWER_KEYS.map((id) => `.thread-light [data-needs-him] button[data-testid="${id}"]`).join(', ');
+export const SWEEP_NOT_KEYS: Readonly<Record<string, string>> = {
+  'org-thread-ack-all-off': 'drawn off in its place once every box is greyed: nothing to press',
+  'chat-thread-card-ack': 'on a card in the chat, which is in no list',
+  'thread-sweep-older-ack': 'on the bar over the list, not on a card',
+};
 
 /**
  * The options of a decision as AskOptions draws them (ask-options.tsx): the keys of its row. Each
  * holds the room of its number, and the numbers are counted over those rooms inside this same selector
  * (styles/thread-sweep.css), so the number a key shows is the number that presses it.
  */
-export const SWEEP_OPTION = '.org-answer-options > .btn';
+export const SWEEP_OPTION = '.org-answer-options > :is(.btn, .light-option)';
 
 /** The options a card draws for its decision, in the order drawn: the number keys press them (1 is the first). */
 export function sweepOptionsOf(frame: Element): HTMLButtonElement[] {
@@ -210,3 +229,8 @@ export function inViewNow(el: Element, floor = 0): boolean {
   // A part of it really shows: the overlap has room on both axes (a view the bar covers whole shows nothing).
   return Math.min(r.bottom, view.bottom) > Math.max(r.top, view.top, floor) && Math.min(r.right, view.right) > Math.max(r.left, view.left);
 }
+/** Every one of `els` is in the view from its top to its end, each read as inViewNow reads it. None: no. */
+export const allInView = (els: readonly Element[], floor = 0): boolean => els.length > 0 && els.every((el) => {
+  const view = viewOf(el), r = el.getBoundingClientRect();
+  return r.height > 0 && r.top >= Math.max(view.top, floor) - 1 && r.bottom <= view.bottom + 1;
+});

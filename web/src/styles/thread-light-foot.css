@@ -1,0 +1,93 @@
+/* The foot of the lighter card (experiment threads_light_card; components/org/thread-light-foot.tsx):
+
+     ------------------------------------------------------------------------------------------
+     Reply to thread...    9 handled Requests >                              ( Acknowledge all 3 )
+     ------------------------------------------------------------------------------------------
+     Request 1  Pick the wood                                       Acknowledged . yesterday 9:10 AM
+
+   One row, nothing in it pinned. The field takes the key's place in it; on a narrow card all of the row, its end where the
+   key ended, and the other keys go under it: opened at the very bottom of a phone it is in sight, and nothing scrolls for it.
+   What the line opens stands under the row. */
+/* No row of it is pinned at the list's bottom, so none needs room over it (keys-below.ts). */
+.org-thread.thread-light.is-keys-below { --keys-foot: 0px !important; --pin-room: 0px !important; }
+.light-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 0; padding: 8px var(--request-edge, 0px) 0; border-top: 1px solid var(--border); --light-key: 34px; }
+.light-foot:has(> .light-foot-end:only-child:empty) { display: none; }
+/* A list with nothing in it is no row: the ground's gap beside it was an empty band between the name and the foot. */
+.org-thread.thread-light.is-keys-below .org-thread-boxes:empty { display: none; }
+.org-thread-boxes:empty + .light-foot { margin-top: 0; border-top-color: transparent; }
+.light-foot-reply { order: 0; margin-inline-start: -12px; }
+.wn-disclosure.light-handled-key { order: 1; flex: none; min-height: var(--light-key); margin: 0; padding: 4px 6px; flex-direction: row-reverse; gap: 4px; font-size: var(--font-size-md); line-height: 20px; font-weight: 400; color: var(--fg-muted); }
+.light-foot > .light-handled-key:first-child { margin-inline-start: -6px; }
+/* Its right end: Acknowledge at the edge, Expand all before it. The two wrap by themselves, so Expand all, which comes as he opens the
+   line, takes its room beside Acknowledge or under it, and Acknowledge never moves for it. */
+.light-foot-end { order: 3; flex: 1 1 auto; display: flex; flex-direction: row-reverse; align-items: center; justify-content: space-between; gap: 8px; }
+.light-foot-end:empty { display: none; }
+.light-foot-end > .light-foot-ack { order: -1; }
+.light-foot-ack { display: inline-flex; gap: 8px; }
+.light-foot-ack > .org-request-seat { min-width: 0; }
+/* An earlier press's Undo beside the key: as wide as its own words. */
+.thread-light .light-foot-ack > .btn.btn-sm.org-request-seat:not(:last-child) { min-width: 0; }
+
+/* The field, in the foot's own row. */
+.light-foot-field { order: 0; flex: 9999 1 0; min-width: 0; }
+.org-thread.thread-light.is-keys-below .light-foot-field > .org-thread-follow { width: auto; margin: 0; padding: 0; }
+/* What he sent stands in the field's place, as wide as his words were in it: the key where its keys were. The field is under it, unseen
+   and with his caret in it, till he goes on. */
+.light-foot-field[data-sent] { position: relative; }
+.light-foot-sent { display: flex; align-items: center; gap: 8px; }
+.light-foot-sent > .org-thread-box-sent { flex: 1 1 0; min-width: 0; margin: 0 !important; justify-content: safe center; }
+.light-foot-sent .org-thread-box-sent-words { color: var(--fg); }
+.light-foot-sent > .light-foot-again { flex: none; margin: 0; }
+.light-foot-again[data-unseen] { visibility: hidden; }
+.light-foot-next[data-stays] { position: absolute; inset: auto 0 0; height: 1px; overflow: clip; visibility: hidden; opacity: 0; pointer-events: none; }
+.light-foot-next[data-stays] textarea { visibility: visible; }
+.light-foot .org-thread-words-left { order: -1; flex: 1 0 100%; min-width: 0; }
+
+/* What the line opens: a Request a row, its name and what he did, and opened there on a grey of its own. */
+.org-thread.thread-light.is-keys-below .org-thread-boxes-ground.is-requests > .light-handled { margin-top: 8px; padding: 4px 0 0; border-top: 1px solid var(--border); }
+.org-thread.thread-light.is-keys-below .light-handled > .org-thread-box:first-child { border-top: 0; }
+.org-thread.thread-light.is-keys-below .light-handled > .org-thread-box:not(.is-line) { --request-edge: calc(var(--light-edge) - 8px); margin: 4px 8px; border: 0; border-radius: var(--radius-md); background: color-mix(in srgb, var(--fg) 4%, var(--card-bg)); }
+/* One that got an answer he has not read, or waits on him again, stands on the card's own ground, in the same place. */
+.org-thread.thread-light.is-keys-below .light-handled > .org-thread-box:not(.is-line):has(> .org-request-asked > .org-request-response[data-needs-him]) { background: var(--card-bg); }
+.light-handled > .org-thread-box > .org-request-title { background: none; box-shadow: none; clip-path: none; }
+.light-handled .org-request-title[data-open] .wn-disclosure-chevron { order: 1; }
+.light-handled > .is-line + :is(.is-line, [data-opened]) { margin-top: 0 !important; }
+.org-thread.thread-light.is-keys-below .org-thread-box.is-line { padding: 0; }
+.thread-light .is-line .wn-disclosure.org-request-line-key { min-height: 32px; font-weight: 400; margin: 0; padding: 6px var(--request-edge, 0px); gap: 12px; border-radius: 0; font-size: var(--font-size-md); line-height: 20px; color: var(--fg-secondary); }
+.thread-light .is-line .org-request-line-key > .wn-disclosure-chevron { display: none; }
+.thread-light .is-line .org-request-state { font-size: var(--font-size-sm); line-height: 18px; font-weight: 400; color: var(--fg-muted); }
+.thread-light .is-line .org-request-state .wn-dot { display: none; }
+
+/* The card's old last row: only what the foot has no place for (a closed card's words and Reopen, a write that did not go). */
+.light-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; padding: 0 var(--light-edge) 12px; }
+.light-actions:empty { display: none; }
+
+@container thread-cards (max-width: 640px) {
+  .light-foot { --light-key: 36px; align-items: flex-start; gap: 8px 6px; }
+  .light-foot-reply { margin-inline-start: -8px; }
+  .light-handled-what, .light-line-time { display: none; }
+  .light-foot-field { flex: 1 0 100%; margin-top: calc(var(--light-key) - var(--light-field)); --light-field: var(--input-line); }
+  .light-foot-field .chat-input-container { padding: 0; }
+  .light-foot:has(> .light-foot-field) { border-top-color: transparent; }
+  /* One row while it fits; else the second starts at the right edge, under the first, and the first stays where it is. */
+  .light-foot-end > .org-request-all { min-height: var(--light-key); }
+  .light-foot-end { flex: 1 1 0; min-width: min-content; flex-wrap: wrap; justify-content: flex-start; gap: 8px 6px; }
+  /* Two keys and Reply fill the row: the line of what is handled goes under them. */
+  .light-foot-ack { gap: 6px; }
+  .light-foot[data-two-keys] > .light-handled-key { order: 5; margin-inline-start: -6px; }
+}
+
+/* A phone's field is a finger tall (phone-fixes.css). */
+@media (max-width: 768px), (pointer: coarse) and (max-height: 500px) {
+  .app-shell-navigation .light-foot-field.light-foot-field { --light-field: 46px; }
+}
+
+/* A card he put aside, or one another's write took: its word and its Undo stand in the head's right end (thread-light-head.tsx),
+   where no answer's row says it. They lie over the head's own room, so his press moves no line of it. */
+.thread-light-stay { position: absolute; z-index: 1; inset-block-start: -4px; inset-inline-end: 76px; display: flex; align-items: center; min-height: 32px; padding-inline-start: 12px; background: var(--card-bg); }
+.thread-light:not(.has-close, .is-popped) .thread-light-stay { inset-inline-end: 46px; }
+.thread-light-head { position: relative; }
+.thread-light-stay .is-clear { display: none; }
+@container thread-cards (max-width: 640px) {
+  .thread-light-stay, .thread-light:not(.has-close, .is-popped) .thread-light-stay { inset-block-start: auto; inset-block-end: -8px; inset-inline-end: 16px; min-height: 36px; }
+}

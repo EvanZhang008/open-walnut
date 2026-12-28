@@ -7,6 +7,7 @@
  *
  * Pure and shared with the web client: no node import, no server state.
  */
+import { firstSentenceIn } from './sentence-ends.js';
 
 /** The most width units a latest line holds (its prefix such as "Result:" included). */
 export const LATEST_MAX = 60;
@@ -72,8 +73,7 @@ export function firstSentenceLatest(description: string | undefined, max: number
     if (inFence || !l || /^\|/u.test(l) || /^[-*_]{3,}$/u.test(l)) continue;
     const plain = l.replace(/^#{1,6}\s+|^>\s*|^[-*+]\s+|^\d+[.)]\s+/u, '').replace(/\*\*|__|`/gu, '').replace(/\[([^\]]*)\]\([^)]*\)/gu, '$1').trim();
     if (!plain) continue;
-    const end = /[.!?](?=\s|$)|[\u3002\uff01\uff1f]/u.exec(plain);
-    return cutToWidth(end ? plain.slice(0, end.index + 1) : plain, max);
+    return cutToWidth(firstSentenceIn(plain), max);
   }
   return '';
 }

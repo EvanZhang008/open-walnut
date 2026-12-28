@@ -20,7 +20,7 @@ import { threadSummarySource } from './thread-text-source';
 import { pressEdits, useWordsEdit, WordsField, WordsPencil, type WordsOf } from './thread-words-edit';
 import '@/styles/thread-card-boxes.css';
 
-export function ThreadDescriptionRow({ t, state, row, description, source, closedToo }: WordsOf & { row?: string; /** Offer to add one on a closed thread too: the row stays where it is when a press closes the thread. */ closedToo?: true; description: ThreadDescription | null; source: AgentTextSource }) {
+export function ThreadDescriptionRow({ t, state, row, description, source, closedToo, whole }: WordsOf & { /** Its words stand open, with no row of their own to open: what holds it was opened for them (thread-light-head.tsx). */ whole?: true; row?: string; /** Offer to add one on a closed thread too: the row stays where it is when a press closes the thread. */ closedToo?: true; description: ThreadDescription | null; source: AgentTextSource }) {
   const [open, setOpen] = useRowDisclosure(`thread-description\n${t.id}${row ? `\n${row}` : ''}`, false);
   const id = `${t.id}-description`;
   const edit = useWordsEdit<HTMLButtonElement>();
@@ -39,10 +39,10 @@ export function ThreadDescriptionRow({ t, state, row, description, source, close
   return (
     <div className="org-thread-description-row" data-testid="org-thread-description-row" data-from={description?.from}>
       <div className="org-thread-description-line">
-      <DisclosureButton expanded={open} className="org-thread-toggle" data-testid="org-thread-description-toggle" aria-controls={id} onClick={() => setOpen(!open)}>Description</DisclosureButton>
+      {!whole && <DisclosureButton expanded={open} className="org-thread-toggle" data-testid="org-thread-description-toggle" aria-controls={id} onClick={() => setOpen(!open)}>Description</DisclosureButton>}
       {!edit.editing && <WordsPencil what="description" edit={{ ...edit, start }} />}
       </div>
-      {(open || edit.editing) && (
+      {(open || whole || edit.editing) && (
         <div id={id} className="org-thread-description" data-testid="org-thread-description" onClick={(e) => { if (!edit.editing && pressEdits(e)) start(); }}>
           {edit.editing ? <WordsField t={t} state={state} what="description" onDone={edit.done}>{words}</WordsField> : words}
         </div>

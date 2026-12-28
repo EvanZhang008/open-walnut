@@ -28,8 +28,17 @@ export const boxReplyDraftKey = (threadId: string, key: string): string => draft
 /** Whether his words, not sent yet, wait in the card: in its reply field (or its decision's own), or in the Reply of one of its boxes (`boxKeys`, and what he wrote on a message of it elsewhere: messageOf). */
 export const typedInCard = (t: DraftCard, boxKeys: readonly string[] = []): boolean =>
   !!shownDraft(cardDraftKey(t.id)) || decisionDrafts(t.id).some((d) => draftHolds(d.draft)) || boxKeys.some((k) => draftHolds(boxReplyDraftKey(t.id, k)))
-  || wroteAll().some((d) => d.thread === t.id && d.to === DECISION && draftHolds(d.key))
+  || wroteAll().some((d) => d.thread === t.id && (d.to === DECISION || boxKeys.some((k) => messageIn(k) === d.to)) && draftHolds(d.key))
   || wroteAll().some((d) => d.thread !== t.id && (messageOf(t, d) || broughtTo(t, d.key)) && draftHolds(d.key));
+
+/**
+ * The Reply of one answer in the box `key`: by the message it answers and the answer's own id, which the box's Reply finds as words on
+ * that message (draftIn). One with no id goes by its time, as every answer did till 2026-12-28: two of one moment had one Reply between them.
+ */
+export const answerDraftKey = (threadId: string, { key, at }: AnswerPiece, reply: AnswerId): string => boxReplyDraftKey(threadId, `${messageIn(key)}:${reply?.id ?? at}`);
+type AnswerPiece = { key: string; at: string }; type AnswerId = { id: string } | undefined;
+/** Words he began on that answer under its time, into its own key; the first of two of one moment has them. */
+export const takeAnswerDraft = (threadId: string, piece: AnswerPiece, reply: AnswerId): void => { if (reply) moveReply(answerDraftKey(threadId, piece, undefined), answerDraftKey(threadId, piece, reply)); };
 
 /** A box's own field of an earlier version: the thread and the box's stable key (read only to gather it). */
 export const boxDraftKey = (threadId: string, key: string): string => draftKey('thread-follow', threadId, 'box', key);
@@ -165,8 +174,10 @@ type DraftBox = { key: string; messages: ReadonlyArray<{ id: string }> };
 /** The message of `t` the words under `key` go to, and its box among `run`; none when they are not there. */
 export function draftIn<B extends DraftBox>(t: DraftCard, run: readonly B[], key: string): { m: string; box: B } | null {
   const d = wroteAll().find((x) => x.key === key), m = d ? messageOf(t, d) : null;
-  const box = m ? run.find((b) => b.messages.some((x) => x.id === m)) : undefined;
-  return m && box ? { m, box } : null;
+  if (m) { const box = run.find((b) => b.messages.some((x) => x.id === m)); return box ? { m, box } : null; }
+  // One he began on an answer of the agent's own post (answerDraftKey): that box is no message of his.
+  const post = d?.to && d.thread === t.id && d.to !== DECISION && !d.to.startsWith('tm-') && key !== boxReplyDraftKey(t.id, d.to) ? run.find((b) => messageIn(b.key) === d.to) : undefined;
+  return post ? { m: post.key, box: post } : null;
 }
 
 /** The drafts the Reply under `run` (a box, or the boxes of one Request) draws, his own key's first: each holds words or a picture. */

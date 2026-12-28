@@ -148,7 +148,7 @@ export const askInWords = (r: Pick<ThreadReply, 'kind' | 'options' | 'askId'>, t
 export const decidesNow = (r: Pick<ThreadReply, 'options' | 'askId' | 'acted'>, t: ChoicesThread, stands: boolean): boolean => stands && !(r.acted && !askHasChoices(r, t));
 
 /** One message of a thread: the key it is served under (none for a reply written before ids) the boxes of the card its words are drawn in, whether he waits for an answer there (`owed`), and whether that message has yet to reach the node (`onItsWay`). */
-export interface Served5 { key?: string; item: StatusItem; boxes?: readonly string[]; /** Of `boxes`, those that only have their answer in it: it is read in the others. */ elsewhere?: readonly string[]; owed?: boolean; /** A choice he pressed that the agent has done nothing about yet: never `owed`, for it asks for no words. */ picked?: true; onItsWay?: boolean; /** Of an `owed` one: the result of a task it was handed to has not come yet (handOffOf). */ withOthers?: boolean; /** How this question ended (askEnd). */ ended?: AskEnd; /** The first post's own id, when its message is kept under another. */ post?: string; /** The stored reply it is, with its request. */ reply?: { req?: number; node?: string; r: ThreadReply } }
+export interface Served5 { key?: string; item: StatusItem; boxes?: readonly string[]; /** Of `boxes`, those that only have their answer in it: it is read in the others. */ elsewhere?: readonly string[]; owed?: boolean; /** A choice he pressed that the agent has done nothing about yet: never `owed`, for it asks for no words. */ picked?: true; onItsWay?: boolean; /** Of an `owed` one: the result of a task it was handed to has not come yet (handOffOf). */ withOthers?: boolean; /** How this question ended (askEnd). */ ended?: AskEnd; /** The first post's own id, when its message is kept under another. */ post?: string; /** The stored reply it is, with its request. */ reply?: { req?: number; node?: string; r: ThreadReply }; /** What it says, where no stored reply does. */ words?: string }
 
 /**
  * Which messages of request `v` its reply `r` answers (`answers`) and the boxes it is drawn in
@@ -389,9 +389,9 @@ export function statusItemsOf(t: Status5Thread, { boxes: withBoxes = true }: { b
   }
   // A summary no reply records has no act to go by: the old marks say whether he read it, as its box on the card does.
   const summary = unreadUnrecorded(t, requests);
-  if (summary) out.push({ item: { author: 'node', kind: 'update' }, boxes: [SUMMARY_KEY] });
+  if (summary) out.push({ item: { author: 'node', kind: 'update' }, boxes: [SUMMARY_KEY], words: summaryText(t) });
   // So has a first post or an answer kept as words alone; one the summary says is that message.
-  for (const u of unrecordedOf(t)) if (!u.read && !(summary && saysSummary(t, u.text))) out.push({ item: { author: 'node', kind: 'update' }, boxes: [u.under] });
+  for (const u of unrecordedOf(t)) if (!u.read && !(summary && saysSummary(t, u.text))) out.push({ item: { author: 'node', kind: 'update' }, boxes: [u.under], words: u.text });
   return out;
 }
 

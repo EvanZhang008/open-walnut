@@ -20,6 +20,9 @@
  * (thread-list-bar.css, container queries). Where the count's line has no room for all it says, the
  * count key's arrow gives way first, then the word of Organize to its icon (thread-organize.css):
  * that changes a key, never a line.
+ *
+ * Over lighter cards (threads_light_card, thread-light-bar.css) the counts are what stays: a narrow row has the keys first and
+ * the counts last, so all but the counts scrolls away with the cards.
  */
 import { Children, useEffect, useLayoutEffect, useRef, type CSSProperties, type ReactNode } from 'react';
 import { LIST_BAR } from './thread-focus';
@@ -29,10 +32,12 @@ import { scrollBoxOf } from '@/utils/open-at-newest';
 import { BAR_KEPT_SHARE, BAR_KEPT_SHARE_NARROW, BAR_NARROW_PX, BAR_ROW, BAR_TUCKS, barPinnedPx, barRow, barStays, keepTabFocusBelowBar, type BarStay } from './thread-list-bar-model';
 import { useBarStuck } from './thread-sweep-stuck';
 import { useKeysBelow } from './keys-below';
+import { useLightCard } from './light-card';
 import { frameLater } from '@/utils/frame-later';
 import { ThreadSweepBar, sweepDrawn } from './ThreadSweepBar';
 import type { ThreadSweep } from './useThreadSweep';
 import '@/styles/thread-list-bar.css';
+import '@/styles/thread-light-bar.css';
 
 export interface ThreadListBarProps {
   /** The list's sweep, when it has one: its count and lines are the row's left side while it draws them. */
@@ -43,6 +48,8 @@ export interface ThreadListBarProps {
   three?: boolean;
   /** A line of its own under the keys, whatever the row's width: the Time view's By thread / By conversation. */
   line?: ReactNode;
+  /** What stands for that line among the keys of a narrow row over lighter cards. */
+  lineKey?: ReactNode;
 }
 
 /** A row with nothing in it: watched by nothing (thread-sweep-stuck.ts reads the ref it is given once per ref). */
@@ -68,7 +75,13 @@ function linesOf(bar: HTMLElement): { older: number; way: number } & Pick<Stands
   return { older, way, pad, gap, head, keys: count && keys && head > Math.max(count, keys) + gap ? pad + count + gap : pad };
 }
 
-export function ThreadListBar({ sweep, children, three, line }: ThreadListBarProps) {
+/** A narrow row over lighter cards has the counts last (thread-light-bar.css): how tall what stands over them is, which scrolls away with the cards. 0 elsewhere. */
+function overCounts(bar: HTMLElement): number {
+  const counts = bar.querySelector<HTMLElement>(':scope > .thread-sweep > .thread-light-keys-line'), keys = bar.querySelector<HTMLElement>(':scope > .thread-list-bar-keys');
+  return counts && keys && counts.offsetTop >= keys.offsetTop + keys.offsetHeight ? counts.offsetTop : 0;
+}
+
+export function ThreadListBar({ sweep, children, three, line, lineKey }: ThreadListBarProps) {
   const swept = !!sweep && sweepDrawn(sweep);
   const more = Children.toArray(children);
   const row = barRow(swept, more.length);
@@ -79,7 +92,7 @@ export function ThreadListBar({ sweep, children, three, line }: ThreadListBarPro
   // narrow list as if kept, for there the row is one line until the threads load, and it stood by how the list came to its size.
   const [stands, , setStands] = useHeldState<Stands>(WHOLE, keepEqual);
   const keysBelow = useKeysBelow();
-  const hasLine = !!line;
+  const hasLine = !!line, light = useLightCard();
   useLayoutEffect(() => {
     const el = rowRef.current;
     // A document with no styles to read (a unit test's) has no box: the row stays at the top, as before.
@@ -92,6 +105,8 @@ export function ThreadListBar({ sweep, children, three, line }: ThreadListBarPro
     const read = () => {
       const h = view.clientHeight;
       const w = el.offsetWidth;
+      const over = light ? overCounts(el) : 0;
+      if (over) { seen = { view: h, width: w, level: 1 }; setStands({ ...WHOLE, level: 1, tucks: over }); return; }
       const narrow = keysBelow && w <= BAR_NARROW_PX;
       const { older, way, ...at } = linesOf(el);
       const stay = barStays(el.offsetHeight, older, way, h, h === seen.view && w === seen.width ? seen.level : undefined, narrow, narrow ? BAR_KEPT_SHARE_NARROW : BAR_KEPT_SHARE);
@@ -106,7 +121,7 @@ export function ThreadListBar({ sweep, children, three, line }: ThreadListBarPro
     ro.observe(view, { box: 'border-box' });
     return () => ro.disconnect();
   // Another view's row (with its line of ways, or without) is another row: decided afresh, before it is painted.
-  }, [row, keysBelow, setStands, hasLine]);
+  }, [row, keysBelow, setStands, hasLine, light]);
   const keptAtTop = row === 'bar' && stands.level < 3;
   const { tucks } = stands;
   // threads_keys_below: a card's name stays at the top of the list under this row, however many lines of the row stay there (--list-bar, thread-keys-below.css).
@@ -132,10 +147,10 @@ export function ThreadListBar({ sweep, children, three, line }: ThreadListBarPro
   }, [keptAtTop]);
   if (row === 'none') return null;
   return (
-    <div ref={rowRef} className={`${BAR_ROW}${three ? ' has-three' : ''}${line ? ' has-line' : ''}`} data-testid="thread-list-bar" {...(keptAtTop ? { [LIST_BAR]: '' } : { 'data-scrolls-away': '' })}
+    <div ref={rowRef} className={`${BAR_ROW}${three ? ' has-three' : ''}${line ? ' has-line' : ''}${light ? ' thread-light-bar' : ''}`} data-testid="thread-list-bar" {...(keptAtTop ? { [LIST_BAR]: '' } : { 'data-scrolls-away': '' })}
       {...(keptAtTop && tucks ? { [BAR_TUCKS]: tucks, ...(stands.level === 2 ? { 'data-tucks-line': '' } : {}), style: { '--bar-tucks': `${tucks}px`, '--bar-pad': `${stands.pad}px`, '--bar-gap': `${stands.gap}px`, '--bar-head': `${stands.head}px`, '--bar-keys': `${stands.keys}px` } as CSSProperties } : {})}>
       {swept && sweep && <ThreadSweepBar sweep={sweep} />}
-      {more.length > 0 && <div className="thread-list-bar-keys" data-testid="thread-list-bar-keys">{more}</div>}
+      {more.length > 0 && <div className="thread-list-bar-keys" data-testid="thread-list-bar-keys">{light && lineKey ? [more[0], lineKey, ...more.slice(1)] : more}</div>}
       {line && <div className="thread-list-bar-line">{line}</div>}
     </div>
   );

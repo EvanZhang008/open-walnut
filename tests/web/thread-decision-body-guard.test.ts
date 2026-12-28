@@ -215,7 +215,7 @@ describe('every decision is one box: its question, description, choices and own 
     expect(fnBody(boxesSrc, 'BoxesGround')).toMatch(/b\.kind === 'decision'\s*\?\s*<DecisionRow /)
     expect(fnBody(boxesSrc, 'DecisionRow')).toMatch(/\{over\}<DecisionBox /)
     // Its foot's time is when it was put to him; `asked` is his own message's time (2026-12-24: a decision asked 30 minutes ago showed when he wrote).
-    expect(fnBody(boxesSrc, 'DecisionRow')).toMatch(/when=\{b\.saidAt \?\? b\.at \? clock\(b\.saidAt \?\? b\.at, now\)/)
+    expect(fnBody(boxesSrc, 'DecisionRow')).toMatch(/when=\{!\(b\.saidAt \?\? b\.at\) \? undefined : light \? <LightTime at=\{b\.saidAt \?\? b\.at\} now=\{now\} \/> : clock\(b\.saidAt \?\? b\.at, now\)\}/)
     expect(fnBody(boxesSrc, 'DecisionRow')).not.toMatch(/\bb\.asked\b/)
     // The words the box says, or the summary when its parts say nothing (C4): the model decides (boxesWithDecision).
     expect(body).toMatch(/boxes=\{parts \? boxesWithDecision\(boxes, parts, said\) : boxes\}/)
@@ -277,7 +277,7 @@ describe('every decision is one box: its question, description, choices and own 
       OrgInlineAnswer: [read(`${ORG_DIR}/OrgInlineAnswer.tsx`).match(/<div className="([\w-]+)" data-testid="org-answer-inline"/)?.[1] ?? '(none)'],
       // Its options (ThreadOptions draws AskOptions) and its field (FollowUp).
       DecisionChoices: [
-        read(`${ORG_DIR}/ask-options.tsx`).match(/<div className="([\w-]+)" data-testid=\{testId\}>/)?.[1] ?? '(none)',
+        read(`${ORG_DIR}/ask-options.tsx`).match(/<div className=\{`([\w-]+)\$\{[^\n]*data-testid=\{testId\}>/)?.[1] ?? '(none)',
         fnBody(answer, 'FollowUp').match(/<div className=\{`([\w-]+)\$\{/)?.[1] ?? '(none)',
       ],
       ThreadLetterAnswer: [read(`${ORG_DIR}/ThreadLetterAnswer.tsx`).match(/<div className="([\w-]+)" data-testid="org-thread-letter"/)?.[1] ?? '(none)'],
@@ -321,21 +321,28 @@ describe('every decision is one box: its question, description, choices and own 
     // Nothing but the decision box draws a box of the decision kind.
     const boxers = webFiles().filter((f) => /is-decision/.test(blankComments(read(f))))
     expect(boxers).toEqual([`${ORG_DIR}/thread-decision-box.tsx`])
-    // The box's order: question, description, answer (the choices and own field), then status.
+    // The box's order: question, description, answer (the choices and own field), then status; on the lighter card (light-card.ts) the
+    // description first, so the question stands right over its options.
     const box = read(`${ORG_DIR}/thread-decision-box.tsx`)
     const at = (s: string) => box.indexOf(s)
     expect(at('{question &&')).toBeGreaterThan(0)
-    expect(at('{question &&')).toBeLessThan(at('{description}'))
-    expect(at('{description}')).toBeLessThan(at('{controls &&'))
+    expect(box).toMatch(/const words = description && <div className="org-thread-decision-words">\{description\}<\/div>;/)
+    expect(at('{question &&')).toBeLessThan(at('{!light && words}'))
+    expect(at('{!light && words}')).toBeLessThan(at('{controls &&'))
+    expect(at('{light && words}')).toBeGreaterThan(0)
+    expect(at('{light && words}')).toBeLessThan(at('{question &&'))
     // Its own kind wins over what it keeps (a held ask's card names its item's kind: the spec found X's box unmarked).
     expect(at('{...parts.data}')).toBeGreaterThan(0)
     expect(at('{...parts.data}')).toBeLessThan(at('data-kind="decision"'))
-    expect(box).toMatch(/<AnswerPlaceholder\.Provider value=\{DECISION_FIELD\}>/)
+    expect(box).toMatch(/<AnswerPlaceholder\.Provider value=\{ownField\}>/)
   })
   it('the decision box\'s own field keeps its own words and says it is the decision\'s (S1, C3)', () => {
     const answer = read(`${ORG_DIR}/thread-card-answer.tsx`)
     const choices = fnBody(answer, 'DecisionChoices')
-    expect(choices).toMatch(/placeholder=\{DECISION_FIELD\}/)
+    // One place says those words, for the lighter card (light-card.ts) and for today's.
+    expect(choices).toMatch(/placeholder=\{ownField\}/)
+    for (const src of [choices, read(`${ORG_DIR}/thread-decision-box.tsx`)]) expect(src).toMatch(/ownField = useOwnAnswerField\(\)/)
+    expect(read(`${ORG_DIR}/light-options.tsx`)).toMatch(/useOwnAnswerField = [^\n]*DECISION_FIELD/)
     expect(choices).toMatch(/askReplyDraftKey\(session, t\.heldAsk\.id\) : decisionDraftKey\(t\.id, decisionOf\(t\)\)/)
     expect(choices).toMatch(/draft=\{draft\}/)
     // Its pictures counted for the stay's picture of what he sent (stay-said.tsx), and what his card showed

@@ -53,7 +53,7 @@ const STORE_NAMES = ['waitsForAnswer', 'heldOpen', 'holdReplaced', 'mayFillHeld'
 
 /** What he or the node is told: the one fact. */
 const TELLS: Record<string, string> = {
-  'src/core/org/thread-view.ts': 'the card\'s top line (overdueLine through toldOverdue, by the mark) and the summary of a card never answered (NO_ANSWER_YET)',
+  'src/core/org/thread-view.ts': 'the card\'s top line (overdueParts, which overdueLine joins, through toldOverdue, by the mark) and the summary of a card never answered (NO_ANSWER_YET)',
   'src/web/routes/org-threads-v1.ts': 'sends `result_since`, judged on the whole thread (withResultSince), in the list, cut and single reads',
   'src/core/org/thread-card-boxes.ts': 'a box\'s time line (the page\'s boxFootOf through CardBox.waits, which boxesOfCard sets)',
   'web/src/components/org/thread-reply-entries.tsx': 'the holding row of a card without boxes says "Still waiting for its answer" only while it does',
@@ -143,8 +143,8 @@ describe('the record\'s reading stays where its question is another one', () => 
   it('the card\'s top line reads the told schedule; what lists a card, the node\'s reminder and the status line\'s picks read the record\'s', () => {
     const view = code.get('src/core/org/thread-view.ts')!
     const body = (name: string) => new RegExp(`function ${name}\\b[\\s\\S]*?\\n\\}`).exec(view)?.[0] ?? ''
-    expect(body('overdueLine')).toMatch(/\btoldOverdue\(/)
-    expect(body('overdueLine')).not.toMatch(/\bthreadOverdue\(/)
+    expect(body('overdueParts')).toMatch(/\btoldOverdue\(/)
+    expect(body('overdueParts')).not.toMatch(/\bthreadOverdue\(/)
     expect(body('overdueShown')).toMatch(/\bthreadOverdue\(/)
     expect(body('overdueShown')).not.toMatch(/\btoldOverdue\(/)
     for (const f of [...SOURCES.filter((x) => x.startsWith('src/core/sessions/')), 'src/core/org/thread-recheck.ts']) expect(code.get(f)!, f).not.toMatch(/\btoldOverdue\(/)

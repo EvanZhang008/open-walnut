@@ -811,6 +811,8 @@ function placeReactions(reactions: readonly Reaction[], curMsgs: ReadonlySet<str
       }
       // Typed in the decision's own field it answers the decision and reads nothing else, as any words there do (fileMessage `chose`).
       else if (m.chose) return;
+      // Said to the thread as a whole (box-ref.ts WHOLE_THREAD), or in a box the thread does not hold: it reads nothing, whatever its words.
+      else if (m.inBox && !m.re) return;
       // His "ok, thanks" typed in that box reads what a reply there reads (actOn): what the box said when he began it, never
       // words that came since. One anywhere else never acts on holding words with real words, which only his own act on
       // their box reads (heldReply; the read mark: recordReaction).

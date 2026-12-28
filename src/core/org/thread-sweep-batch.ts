@@ -34,6 +34,7 @@
 import { ACK_ANSWERS_MAX, NODE_ENTRY_IDS, ackAnswersOn } from './thread-answer-ack.js';
 import { ACK_UNDO_MS, asPressLeft, recordPress, undoPress, type AckUndo } from './thread-ack-undo.js';
 import { nodeShared, sharedAnswers } from './thread-view.js';
+import { holdsUnopened, type ShownWhole } from './long-answer.js';
 import { olderAcks } from './thread-sweep.js';
 import { numbersDue, pressActsOn } from './thread-requests-write.js';
 import { reopenSettled, settledByWalnut } from './thread-settle.js';
@@ -115,16 +116,17 @@ function marksMoved(before: OrgThread, after: OrgThread, acks: ReadonlyArray<{ i
  * `file` with the older unseen words of each thread in `wanted` (id to `own`) read at `at`, decided
  * again from the file as it is now: what olderAcks names with `since` as the moment, but for a
  * session's batch the holding words that are his own to read (heldNamedOf). `read`: one row per
- * thread it changed, for the batch. `file` itself when it changed nothing. Pure.
+ * thread it changed, for the batch. `file` itself when it changed nothing. `whole`: what he had whole in front of him, where the page
+ * says it: a card with a longer answer that is none of those stays as it is (long-answer.ts). Pure.
  */
-export function readOlderIn(file: ThreadsFile, wanted: ReadonlyMap<string, boolean>, since: string, at: string, now: number, by: ThreadWriter = 'human'): { file: ThreadsFile; read: SweepRead[]; answers: number } {
+export function readOlderIn(file: ThreadsFile, wanted: ReadonlyMap<string, boolean>, since: string, at: string, now: number, by: ThreadWriter = 'human', whole?: ShownWhole): { file: ThreadsFile; read: SweepRead[]; answers: number } {
   const read: SweepRead[] = [];
   let answers = 0;
   const ownShared = nodeShared(file.threads);
   const shared = sharedAnswers(file.threads);
   const threads = file.threads.map((t) => {
     const own = wanted.get(t.id);
-    if (own === undefined || gone(t)) return t;
+    if (own === undefined || gone(t) || (whole && holdsUnopened(t, whole, now))) return t;
     const named = olderAcks(t, since, now, own ? ownShared : NONE);
     const his = new Set(heldNamedOf(t, { ack_answers: named }, by).map((h) => h.id));
     const acks = his.size ? named.filter((a) => !his.has(a.id)) : named;

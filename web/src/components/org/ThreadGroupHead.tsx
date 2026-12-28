@@ -19,6 +19,7 @@
  */
 import { memo, useContext, useLayoutEffect, useRef, type MouseEvent, type ReactNode } from 'react';
 import { DisclosureButton } from '@/components/controls';
+import { useLightCard } from './light-card';
 import { ACK_STAY_MS, type AckStays } from './ack-stay';
 import { stayedIn } from './ack-stay-draw';
 import { closedHere } from './gone-stay';
@@ -49,9 +50,11 @@ export function ThreadGroupHead({ open, count, cards, needs, related, news = fal
     <GroupCount count={count} cards={cards} needs={needs} related={related} />
     {news && !open && <i className="task-unread-dot org-thread-group-unread" role="img" aria-label={GROUP_NEWS_LABEL} title={GROUP_NEWS_LABEL} data-testid="org-thread-group-unread" />}
   </>);
+  // Over lighter cards (threads_light_card) a quiet line: its word, its count beside it, then the chevron (thread-light-bar.css).
+  const light = useLightCard();
   return (
-    <DisclosureButton block expanded={open} trailing={trailing} className="org-thread-group-fold" data-testid="org-thread-group-head" onClick={onClick}>
-      {children}
+    <DisclosureButton block={!light} expanded={open} trailing={trailing} className={`org-thread-group-fold${light ? ' thread-light-group' : ''}`} data-testid="org-thread-group-head" onClick={onClick}>
+      {children}{light && <span className="thread-light-group-dot" aria-hidden="true">{'\u00b7'}</span>}
     </DisclosureButton>
   );
 }

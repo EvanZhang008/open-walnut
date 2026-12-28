@@ -10,6 +10,10 @@
  *     node's own and a task's below, read and unread, greyed whole or in part): the chips' All is the
  *     number, the other chips add up to it, the two heads for him and the cards outside them add up
  *     to it, the bar's three lists add up to it, and a card greyed whole is out of all of them.
+ *     The two keys of the bar over lighter cards ("2 to decide", "8 to acknowledge": useLightBar.ts, 2026-12-27)
+ *     count something else on purpose and say so in their words: the messages those very cards hold for him.
+ *     Together they are every answer he has not acted on, by the one status rule, and never fewer than the
+ *     cards; the tab, the rail and the chips go on saying the number of cards.
  *  2. The class: every file of the Threads page that reads the number is listed here with what it
  *     shows, and each place named above reads it through thread-needs-him.ts. A new reader, or a
  *     place that goes back to counting its own cards, fails until it is listed.
@@ -28,6 +32,8 @@ vi.mock('@/utils/log', () => ({ log: { debug: () => {}, info: () => {}, warn: ()
 
 const { needsAmong, needsHim, needsHimOfRows } = await import('../../web/src/components/org/thread-needs-him')
 const { heldBy, pageSweep } = await import('../../web/src/components/org/thread-sweep-page-model')
+const { lightCount } = await import('../../web/src/components/org/useLightBar')
+const { messageStatus, statusItemsOf } = await import('../../src/core/org/thread-status5')
 const { ORIGIN_ALL, originChoices } = await import('../../web/src/components/org/thread-origin')
 const { serverShows } = await import('../../web/src/components/org/thread-group-folds')
 const { threadLists } = await import('../../web/src/components/org/useThreadLists')
@@ -130,6 +136,39 @@ describe('one number of the cards that still need him', () => {
   })
 })
 
+describe('the two keys of the bar over lighter cards: the answers of the same cards', () => {
+  const keysOf = (rows: readonly OrgThread[], stays: Parameters<typeof heldBy>[0] = new Map()) => lightCount({ sweep: pageSweep(drawnOf(rows, stays), undefined, NOW), rows, stays, now: NOW })
+  /** Every message of a card that is his to act on, by the one status rule. */
+  const his = (t: OrgThread) => statusItemsOf(t as never).map((x) => messageStatus(x.item, NOW)).filter((s) => s === 'decide' || s === 'read')
+
+  it('their sum is every answer he has not acted on, a long one as one; to decide and to acknowledge are told apart', () => {
+    const rows = everyCard().map((t) => ({ ...t, status5: undefined })) as OrgThread[]
+    const cards = new Set(needsHim(drawnOf(rows), NOW)), keys = keysOf(rows)
+    const all = rows.filter((t) => cards.has(t.id)).map((t) => his(t))
+    expect(keys.decide).toBe(all.reduce((n, a) => n + a.filter((s) => s === 'decide').length, 0))
+    // A card kept in the number by its state alone has no message with a status: it is one to acknowledge, so its card is never counted by neither key.
+    expect(keys.decide + keys.read).toBe(all.reduce((n, a) => n + Math.max(1, a.length), 0))
+    expect(keys.decide).toBeGreaterThan(0)
+    expect(keys.decide + keys.read, 'a card with a question and an unread answer holds two').toBeGreaterThan(cards.size)
+    const long = { ...rows[0]!, id: 'th-00000000f00d', state: 'answered', messages: [ask('tm-long', 'What is the plan for the season?', Array.from({ length: 80 }, (_, i) => `Row ${i + 1}: sown in the second week.`).join('\n\n'))] } as unknown as OrgThread
+    expect(keysOf([long])).toMatchObject({ decide: 0, read: 1 })
+  })
+
+  it('they go through the very cards of the number, each with something for one of the keys', () => {
+    const rows = everyCard(), keys = keysOf(rows)
+    expect(keys.cards).toEqual(needsHim(drawnOf(rows), NOW))
+    for (const id of keys.cards) expect(keys.have.decide.has(id) || keys.have.read.has(id), id).toBe(true)
+    for (const id of [...keys.have.decide, ...keys.have.read]) expect(keys.cards).toContain(id)
+  })
+
+  it('his Acknowledge takes one answer off at once; a card greyed whole takes all of its own', () => {
+    const two = { id: 'th-00000000cafe', title: 'Pea nets', state: 'answered', createdAt: Q, updatedAt: A, messages: [ask('tm-one', 'Are the nets up?', 'Up on both rows.'), ask('tm-two', 'Is the gate mended?', 'It shuts again.')] } as unknown as OrgThread
+    expect(keysOf([two])).toMatchObject({ decide: 0, read: 2 })
+    expect(keysOf([two], new Map([[two.id, { whole: false, boxes: new Set(['tm-one']) }]]) as never)).toMatchObject({ decide: 0, read: 1 })
+    expect(keysOf([two], new Map([[two.id, { whole: true, boxes: new Set() }]]) as never)).toMatchObject({ decide: 0, read: 0, cards: [] })
+  })
+})
+
 describe('source guard: every place that shows the number reads the one count', () => {
   const src = (file: string) => readFileSync(join(ORG, file), 'utf8')
   /** Each file of the Threads page that reads the number, and what it shows of it. */
@@ -137,6 +176,7 @@ describe('source guard: every place that shows the number reads the one count', 
     'thread-needs-him.ts': 'reads the sweep\'s count for every place below (needsHim), says the drawn list\'s number for the tab',
     'thread-sweep-page-model.ts': 'the count of one drawn list (pageSweep): leaves a greyed card out, and the next card of it',
     'useThreadSweep.ts': 'the bar at the top: "16 need you", and the card its press goes to',
+    'useLightBar.ts': 'the lighter bar\'s two keys, "2 to decide" and "8 to acknowledge": what those cards hold for him, by the message (sweepAsks), never a number of cards',
     'OrgThreads.tsx': 'the list: hands the cards of the number to the filter\'s chips and the group heads',
     'OrgThreadsByState.tsx': 'the heads of Needs you and For your information: their cards of the number',
     'ThreadGroupHead.tsx': 'draws a head\'s number',
@@ -157,7 +197,11 @@ describe('source guard: every place that shows the number reads the one count', 
     // By conversation the page draws conversations, and the number over it is theirs (time-needs.ts, asked by each one's red dot too).
     expect(makers).toEqual(['thread-sweep-page-model.ts', 'time-needs.ts'])
     // The readers of the count's field are the sweep itself (the bar) and thread-needs-him.ts: every other file asks the latter.
-    expect(readdirSync(ORG).filter((f) => /\.tsx?$/.test(f) && /\bcount\.needs\b/.test(src(f))).sort()).toEqual(['thread-needs-him.ts', 'thread-sweep-page-model.ts', 'useThreadSweep.ts'])
+    expect(readdirSync(ORG).filter((f) => /\.tsx?$/.test(f) && /\bcount\.needs\b/.test(src(f))).sort()).toEqual(['thread-needs-him.ts', 'thread-sweep-page-model.ts', 'useLightBar.ts', 'useThreadSweep.ts'])
+    // The two keys have no rule of their own: what is his is the one status rule's to say, with his presses as the cards take them.
+    expect(core).toMatch(/export function sweepAsks\([^)]*\): SweepAsks \{\s*const asks = items\.filter\(\(x\) => messageStatus\(x\.item, now\) === 'decide'\);\s*const reads = items\.filter\(\(x\) => messageStatus\(x\.item, now\) === 'read'\);/)
+    expect(src('useLightBar.ts')).toMatch(/asks = t \? asksLeft\(t, /)
+    expect(src('thread-pressed.ts')).toMatch(/export const asksLeft = .*=> sweepAsks\(itemsLeft\(held, pressed, now\)\.items, now\);/)
   })
 
   it('the tab, the header pill, the chips and the two heads read it; the bar\'s words are made of the same count', () => {

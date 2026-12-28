@@ -336,9 +336,9 @@ export function useTitledItem(title: RefObject<HTMLElement | null>, titled: bool
   }, [title, titled]);
 }
 /** A Request's title, pinned in every view the same way: its first line stays while its words are read, the lines under it go. */
-export function usePinnedTitle(title: RefObject<HTMLElement | null>): void {
+export function usePinnedTitle(title: RefObject<HTMLElement | null>, on = true): void {
   useLayoutEffect(() => {
-    const head = title.current, box = head?.parentElement;
+    const head = on ? title.current : null, box = head?.parentElement;
     return head && box && typeof ResizeObserver !== 'undefined' ? watchName(head, box, false) : undefined;
-  }, [title]);
+  }, [title, on]);
 }

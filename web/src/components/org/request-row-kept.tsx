@@ -48,6 +48,8 @@ const RULES: { [K in keyof Required<KeptProps>]: Same<K> } = {
   status: sameStatus,
   snooze: (a, b) => a?.waits === b?.waits && a?.soon === b?.soon,
   words: byMade, onShow: byMade,
+  // A Request with a decision in it is drawn with the card: his answer to that is held by the card's own.
+  inside: same,
   made: sameList,
 };
 

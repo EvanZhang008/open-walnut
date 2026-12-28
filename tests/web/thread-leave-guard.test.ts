@@ -23,9 +23,11 @@ import path from 'node:path'
 
 /** Where a card's controls use the shared path: how many `leave.<kind>(` calls, and which controls. */
 const LEAVE_SITES: Record<string, { n: number; why: string }> = {
-  'web/src/components/org/OrgThreads.tsx': { n: 6, why: 'the card\'s Acknowledge (today\'s, or a boxed card\'s CardBoxFootAck after the box, or its "Acknowledge n replies", CardAckAll; with threads_ack_every_card the key that reads the unread words it draws, everyCardAckSeen), its Follow up box, and the held ask\'s answer' },
+  'web/src/components/org/OrgThreads.tsx': { n: 8, why: 'the lighter card\'s "Acknowledge all n" (LightAckAll) and Snooze in its head\'s menu (threads_light_card), the card\'s Acknowledge (today\'s, or a boxed card\'s CardBoxFootAck after the box, or its "Acknowledge n replies", CardAckAll; with threads_ack_every_card the key that reads the unread words it draws, everyCardAckSeen), its Follow up box, and the held ask\'s answer' },
+  'web/src/components/org/thread-light-reply.tsx': { n: 3, why: '"Reply to thread..." at the lighter card\'s foot: his answer to the decision that stood as he began, words on a closed card, else words that name no answer' },
+  'web/src/components/org/thread-light-conversation.tsx': { n: 1, why: 'Snooze in the menu of a conversation by time' },
   'web/src/components/org/thread-card-answer.tsx': { n: 2, why: 'Snooze (ThreadTools), and on a card waiting on him its answer: its choice buttons and its own field, one send (useThreadChoice)' },
-  'web/src/components/org/PoppedThreadCard.tsx': { n: 5, why: 'a task-below card\'s Follow up (its answer to a decision goes by useThreadChoice), its Acknowledge (today\'s, a boxed card\'s CardBoxFootAck after the box, or its "Acknowledge n replies", CardAckAll) and its Snooze' },
+  'web/src/components/org/PoppedThreadCard.tsx': { n: 7, why: 'the lighter card\'s "Acknowledge all n" (LightAckAll) and Snooze in its head\'s menu (threads_light_card), a task-below card\'s Follow up (its answer to a decision goes by useThreadChoice), its Acknowledge (today\'s, a boxed card\'s CardBoxFootAck after the box, or its "Acknowledge n replies", CardAckAll) and its Snooze' },
   'web/src/components/org/thread-box-reply.tsx': { n: 3, why: 'his Reply on any one message of a card (replyFromBox): words naming that message (leave.boxWords); on a closed card, its Follow up (leave.words); his answer to an older question kept open, naming it (sendsFrom)' },
   'web/src/components/org/CardAckAll.tsx': { n: 1, why: 'the card\'s "Acknowledge n replies" beside an open decision (ackEachBox, threads_keys_below): each message read alone, the decision stays open' },
   'web/src/components/org/ThreadLetterAnswer.tsx': { n: 1, why: 'the answer to the decision letter a card holds' },
@@ -35,6 +37,8 @@ const LEAVE_SITES: Record<string, { n: number; why: string }> = {
   'web/src/components/org/thread-card-boxes.tsx': { n: 3, why: 'another option as his pick on the decision he answered in this visit (ask-options.tsx); one box\'s own Acknowledge (threads_card_boxes): that answer or update read, the card stays; and the Snooze of one message in its menu (threads_keys_below): put aside or brought back, the card stays' },
   'web/src/components/org/thread-card-field.tsx': { n: 1, why: 'the card\'s one field (threads_box_input) with no box that takes its words: the card\'s own follow-up (leave.words); else it goes by replyFromBox (thread-box-reply.tsx)' },
   'web/src/components/org/RequestCard.tsx': { n: 1, why: 'one Request\'s own Acknowledge (threads_request_response): every Response on that card he had not read, in one write, the card stays' },
+  'web/src/components/org/thread-light-answer.tsx': { n: 2, why: 'one answer\'s own Acknowledge and its Snooze on the lighter card (threads_light_card): that answer alone, by its name, the card stays' },
+  'web/src/components/sessions/chat-card-lighter.tsx': { n: 1, why: 'the Snooze of the one answer a lighter chat card is (threads_light_card): that answer alone, by its name, the card stays' },
   'web/src/components/org/EachResponse.tsx': { n: 1, why: 'one message\'s own Acknowledge in a Request (threads_request_response): that message read alone, by its name, the card stays' },
   'web/src/components/org/ThreadCompactBox.tsx': { n: 1, why: 'the combined box\'s own "Acknowledge n replies" (threads_compact, leave.patch): the replies drawn in it read in one write, the card stays' },
   'web/src/components/org/thread-reply-entries.tsx': { n: 2, why: 'one entry\'s own Acknowledge (threads_reply_is_card, phase 2): that answer read, the card stays; and a held row\'s, whose words for him he has not read (unreadReplyOf): read only, the question still waits' },
@@ -134,6 +138,8 @@ function Card({ state, t }: { state: OrgThreadsState; t: OrgThread }) {
       // His answer to a decision of a task below is handed to the one send of an answer (thread-card-answer.tsx useThreadChoice, checked here as onAnswer).
       const handed = /const answerBelow: OnAnswer = [^\n]*\n/.exec(code)
       if (handed) inside.push({ from: handed.index, to: handed.index + handed[0].length } as (typeof inside)[number])
+      // The write "Reply to thread..." is handed with the card's leave: LightReply calls it inside one (checked under it).
+      for (const m of code.matchAll(/<LightReply\b[^\n]*\bleave=\{leave\}[^\n]*/g)) inside.push({ from: m.index, to: m.index + m[0].length } as (typeof inside)[number])
       for (const c of calls(code, /\b(onFollowUp|onAnswer|replyOnOrgThread|replyBelow)\s*\(/g)) {
         if ((c.name === 'onFollowUp' || c.name === 'onAnswer') && !/^\s*t\.id\b/.test(c.args)) continue
         // The one write of a task-below card's words (`post`), itself called only inside the path (its decision's words, a message's Reply).
@@ -147,6 +153,8 @@ function Card({ state, t }: { state: OrgThreadsState; t: OrgThread }) {
         if (!inside.some((w) => c.from > w.from && c.from < w.to)) bad.push(`${f}:${lineAt(code, c.from)} ${c.name}(`)
       }
     }
+    const reply = codeOf('web/src/components/org/thread-light-reply.tsx'), within = calls(reply, /\bleave\.(?:words|boxWords)\s*\(/g)
+    for (const c of calls(reply, /\b(post)\s*\(/g)) if (!within.some((w) => c.from > w.from && c.from < w.to)) bad.push(`thread-light-reply.tsx:${lineAt(reply, c.from)} post(`)
     expect(bad, 'wrap the send in leave.words(how, words, () => send)').toEqual([])
   })
 

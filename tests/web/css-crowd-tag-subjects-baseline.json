@@ -12,7 +12,7 @@
     ".mail-twist[aria-expanded='true'] svg"
   ],
   "components/actions/ask-card.css": [
-    ".app-shell-navigation .ask-card button:is(*, ._)"
+    ".app-shell-navigation .ask-card:where(:not(.thread-light > .ask-card)) button:is(*, ._)"
   ],
   "components/approvals/approvals.css": [
     ".approval-aside > span",

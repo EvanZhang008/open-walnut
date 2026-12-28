@@ -1269,13 +1269,17 @@ export function hasUnseenAnswer<M extends ViewMessage>(t: ViewThread<M>, shared:
 }
 
 /** The plain line his card carries for an overdue thread once it is his to see; null otherwise. */
-export function overdueLine(t: ViewThread & { state: string }, name: string, now: number = Date.now(), fmt: (iso: string) => string = (iso) => iso, deadline?: string, work?: HandedWorkOf): string | null {
+export const overdueLine = (...a: Parameters<typeof overdueParts>): string | null => overdueParts(...a)?.join('') ?? null;
+
+/** That line in its parts: what is late, whose it is with the words before its time, its time, and that its agent was reminded. A narrow card draws the first and the third. */
+export function overdueParts(t: ViewThread & { state: string }, name: string, now: number = Date.now(), fmt: (iso: string) => string = (iso) => iso, deadline?: string, work?: HandedWorkOf): [what: string, whose: string, since: string, woke: string] | null {
   // What he is told: a message counts only while it still waits by the server's mark (toldOverdue).
   const o = toldOverdue(t, now, deadline, work);
   if (!o || now < Date.parse(o.showAt)) return null;
   const woke = t.recheck && t.recheck.since === o.since && !t.recheck.pending ? ` \u00b7 Walnut reminded ${name} ${fmt(t.recheck.at)}` : '';
-  const head = o.deadline ? `A linked task is due ${fmt(o.deadline)}` : o.why === 'needs' ? `Nothing new from ${name} on this` : o.holding ? `Your question still waits for ${name}'s answer` : `${o.unanswered ? 'No reply' : 'Nothing new'} from ${name}`;
-  return `${head} \u00b7 last activity ${fmt(o.since)}${woke}`;
+  const [what, whose] = o.deadline ? [`A linked task is due ${fmt(o.deadline)}`, ''] : o.why === 'needs' ? ['Nothing new', ` from ${name} on this`]
+    : o.holding ? ['Your question still waits', ` for ${name}'s answer`] : [o.unanswered ? 'No reply' : 'Nothing new', ` from ${name}`];
+  return [what!, `${whose} \u00b7 last activity `, fmt(o.since), woke];
 }
 
 /**

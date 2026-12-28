@@ -22,7 +22,12 @@ export function asOneMessage<M extends ViewMessage>(boxes: CardBoxes<M>, one: De
   const from = all.find((b) => its(b) && (b.messages.length || !one.under.length));
   const text = splitEarlier(one.text).head || one.text.trim();
   // The card has them nowhere else (its summary was written anew since, or never held them), or only a part: he chooses by them.
-  if (!from && stands && boxes.decision && eachMessageRead() && (!boxes.decision.text?.trim() || standsIn(boxes.decision.text, text))) return { ...boxes, decision: { ...boxes.decision, text } };
+  if (!from && stands && boxes.decision && eachMessageRead() && (!boxes.decision.text?.trim() || standsIn(boxes.decision.text, text))) {
+    // A box of the node's words alone that says them is the decision said twice (2026-12-28: on a card two were merged into, whose
+    // clock is the later question's, the older one's words stood as an update with a key of their own over the same words).
+    const once = (bs: CardBox<M>[]): CardBox<M>[] => (bs.some((b) => its(b) && !b.entry?.earlier) ? bs.filter((b) => !its(b) || !!b.entry?.earlier) : bs);
+    return { decision: { ...boxes.decision, text }, open: once(boxes.open), earlier: once(boxes.earlier) };
+  }
   if (!from || (!stands && all.filter(its).length < 2 && flat(from.text ?? '') === flat(one.text))) return boxes;
   const rest = (bs: CardBox<M>[]): CardBox<M>[] => bs.filter((b) => !its(b));
   if (stands && boxes.decision) return { decision: { ...(from.messages.length && !boxes.decision.messages.length ? from : boxes.decision), kind: 'decision', text, ack: null }, open: rest(boxes.open), earlier: rest(boxes.earlier) };

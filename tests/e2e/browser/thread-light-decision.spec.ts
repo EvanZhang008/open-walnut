@@ -1,0 +1,149 @@
+/**
+ * A decision on the lighter card (threads_light_card; 2026-12-27, the page the user picked): under his own words in the
+ * Request that asks it, what the agent says, then the question right over one group of numbered options, his own answer
+ * the last of them. He picks, he changes his pick, he writes, and nothing on the page moves by a pixel, in the list and
+ * By conversation, at 1510 and 390. Real server, real keys, invented bicycle words.
+ */
+import { expect, test, type Locator, type Page } from '@playwright/test'
+import { discoverBrowserFixture } from './codex-test-audit'
+import { loadHome, seedColumns } from './draft-helpers'
+import { isolateUiPrefs } from './todo-panel-helpers'
+import { pinPageFlags } from './page-flags'
+import { holdServerFlags, type RestoreServerFlags } from './server-flags'
+import { removeTask, send, startNode, writeLeadThreads } from './thread-reply-card-helpers'
+import { PROD } from './thread-leave-stay-helpers'
+import { TIME_FLAGS, TIME_SERVER_ON } from './thread-time-helpers'
+
+const PORT = Number(process.env.PW_TEST_PORT ?? 3457)
+const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
+const PAGE_ON = [...PROD, ...TIME_FLAGS, 'threads_conversation_status', 'threads_time_view', 'threads_choice_reads_box', 'threads_request_response', 'threads_light_card']
+const SERVER_ON = { ...TIME_SERVER_ON, threads_reply_is_card: true, threads_reply_tag: true, threads_card_boxes: true, threads_request_response: true, threads_choice_reads_box: true }
+const SIZES = [[1568, 995], [390, 844]] as const, VIEWS = ['list', 'conversation'] as const
+/** `news`: an answer he has not read stands before the question, in the same Request. */
+const CARDS = ['pick', 'write', 'news'] as const
+type Card = typeof CARDS[number]
+const OPTIONS = [{ id: 'o1', label: 'A new wheel', detail: '220, forty minutes', recommended: true }, { id: 'o2', label: 'Mend the old one', detail: '80, ready on Friday afternoon' }]
+const HIS = 'the back wheel clicks when I ride', SAYS = 'The axle is worn, so it will not hold for long.', NEWS = 'Both shops near the bridge can take it today.', OWN = 'Ask the shop by the bridge first'
+/** Its own in each view: the same question is one decision, and an answer in one view ends it in the other. */
+const askIn = (v: number) => (c: Card) => `Mend the ${['back', 'front'][v]} wheel of the ${{ pick: 'red', write: 'green', news: 'blue' }[c]} bicycle, or a new one?`
+const at = (min: number) => new Date(Date.now() - min * 60_000).toISOString()
+const idOf = (s: number, v: number, c: Card) => `th-0000b9${s}${v}${CARDS.indexOf(c)}0`
+const threadOf = (id: string, v: number, c: Card) => {
+  const ask = askIn(v)(c), askId = `ask-${id}`, reply = (n: number, min: number) => ({ name: `A${n}`, id: `rp-${id.slice(3)}${n}`, at: at(min), filedAt: at(min), placed: true })
+  const asks = { ...reply(2, 10), kind: 'ask', from: 'ask', text: SAYS, ask, askId, options: OPTIONS.map((o) => o.label) }
+  return { id, title: `Bicycle ${c} ${STAMP}`, titled: true, createdAt: at(30), updatedAt: at(10), latest: 'The axle is worn', state: 'needs', ask, askId, needsAt: at(10), reply: SAYS, replyAt: at(10), options: OPTIONS, user_kind: 'user_own', user_kind_why: 'Only he knows what he will pay',
+    messages: [{ id: `tm-${id.slice(3)}1`, at: at(20), text: HIS, via: 'chat', req: 1, round: 'A', readsNothing: true, asks: 'Find what clicks', asksAbout: 'He rides it to work.', replies: c === 'news' ? [{ ...reply(1, 15), kind: 'answer', from: 'answer', text: NEWS }, asks] : [asks] }] }
+}
+
+const leads: string[] = [], made: string[] = []
+let release: RestoreServerFlags | undefined
+test.beforeAll(async ({ request }) => {
+  if (PORT === 3456) throw new Error('never production')
+  const { walnutHome } = await discoverBrowserFixture(PORT)
+  release = await holdServerFlags(request, walnutHome, SERVER_ON)
+  for (const [s] of SIZES.entries()) {
+    const project = `Bicycles ${s} ${STAMP}`
+    made.push((await send<{ task: { id: string } }>(request, 'post', '/api/tasks', { title: 'Mend the bicycles', project, source: 'local' })).task.id)
+    const task = (await send<{ task: { id: string } }>(request, 'post', '/api/v1/org/contact', { to: project })).task.id
+    made.push(task)
+    writeLeadThreads(walnutHome, task, VIEWS.flatMap((_, v) => CARDS.map((c) => threadOf(idOf(s, v, c), v, c))))
+    leads.push(await startNode(request, task))
+    await send(request, 'patch', `/api/tasks/${task}`, { threads_only: true })
+  }
+})
+test.afterAll(async ({ request }) => { await release?.(request); for (const id of [...made].reverse()) await removeTask(request, id) })
+
+/** Where each card, and all that stands in its decision, is and how large, against the first card. */
+const places = (pane: Locator) => pane.evaluate((root) => {
+  const shown = [...root.querySelectorAll('[data-testid="org-thread"], [data-testid="thread-time-item"], [data-decision-box], [data-decision-box] .org-thread-decision-words, [data-decision-box] .org-thread-decision-question, [data-decision-box] .light-choices, [data-decision-box] .light-option, [data-decision-box] .org-thread-entry-meta, [data-decision-box] .org-thread-entry-by')].filter((e) => e.getClientRects().length)
+  const top = shown[0]!.getBoundingClientRect().top
+  return shown.map((e) => { const r = e.getBoundingClientRect(); return `${(e as HTMLElement).dataset.testid ?? e.className.split(' ')[0]} ${[r.left, r.top - top, r.width, r.height].map((n) => Math.round(n * 10) / 10).join(' ')}` })
+})
+/** What an element's text begins and ends at, on the page. */
+const boxOf = async (l: Locator) => (await l.boundingBox())!
+const shot = async (pane: Page | Locator, name: string) => { if (process.env.MY_OUT) await pane.screenshot({ path: `${process.env.MY_OUT}/${name}.png` }) }
+
+for (const [s, [w, h]] of SIZES.entries()) for (const [v, view] of VIEWS.entries()) test(`a decision stands in its Request, its options in one group: ${view}, ${w}`, async ({ page }) => {
+  test.setTimeout(240_000)
+  const askOf = askIn(v)
+  await page.setViewportSize({ width: w, height: h })
+  await isolateUiPrefs(page)
+  await pinPageFlags(page, PAGE_ON, [])
+  await seedColumns(page, [leads[s]!])
+  await loadHome(page)
+  const pane = page.locator(`.main-page-session-column .session-panel[data-session-id="${leads[s]}"]`).getByTestId('threads-only-view')
+  await expect(pane.getByTestId('org-thread').or(pane.getByTestId('thread-time-item')).first()).toBeVisible({ timeout: 60_000 })
+  if (view === 'conversation') {
+    await pane.getByTestId('org-threads-view-time').first().click()
+    // On a phone the two ways are one menu.
+    if (w < 500) { await pane.getByTestId('thread-time-way').first().click(); await page.getByTestId('thread-time-way-menu').getByText('By conversation').click() }
+    else await pane.getByTestId('org-threads-time-conversation').first().click()
+  }
+  const card = (c: Card) => pane.locator(view === 'conversation' ? `[data-testid="thread-time-item"][data-thread-id="${idOf(s, v, c)}"]` : `[data-testid="org-thread"][data-thread-id="${idOf(s, v, c)}"]:not([data-copy])`)
+  const box = (c: Card) => card(c).locator('[data-decision-box]'), option = (c: Card, name: string) => box(c).getByTestId('org-answer-option').filter({ hasText: name })
+
+  await test.step('his words, what the agent says, the question, its options, then when and its status', async () => {
+    for (const c of CARDS) {
+      await expect(card(c), `${c}: one card, the question and its Request in it`).toHaveCount(1)
+      await expect(card(c).locator('[data-request] [data-decision-box]'), `${c}: under his words, in his Request`).toHaveCount(1)
+      const order = [card(c).getByText(HIS), ...(c === 'news' ? [card(c).getByText(NEWS)] : []), box(c).getByText(SAYS), box(c).getByText(askOf(c)), option(c, OPTIONS[0]!.label), option(c, OPTIONS[1]!.label), box(c).locator('textarea'), box(c).locator('.org-thread-entry-by')]
+      const tops: number[] = []
+      for (const part of order) { await expect(part.filter({ visible: true }), `${c}: said once`).toHaveCount(1); tops.push((await boxOf(part.filter({ visible: true }))).y) }
+      expect(tops, c).toEqual([...tops].sort((a, b) => a - b))
+      const group = await boxOf(box(c).locator('.light-choices')), q = await boxOf(box(c).getByTestId('org-thread-decision-question'))
+      expect(Math.round(group.y - q.y - q.height), `${c}: the question is right over its options`).toBe(6)
+      await expect(box(c).locator('.org-thread-entry-meta .wn-notice-status'), 'black and bold, its dot alone is red').toHaveCSS('font-weight', '600')
+      for (const o of await box(c).locator('.light-option').all()) { const r = await boxOf(o); expect([r.x - group.x, r.width - group.width]).toEqual([1, -2]) }
+      await expect(card(c).locator('.org-request-decision'), 'a line parts it from the answer before it, none from his words').toHaveCSS('border-top-width', c === 'news' ? '1px' : '0px')
+      await expect(box(c).locator('.light-option-best')).toHaveCount(1)
+      await expect(option(c, OPTIONS[0]!.label)).toContainText('Recommended')
+      await expect(box(c).locator('textarea')).toHaveAttribute('placeholder', 'Write my own answer')
+      await expect(box(c).getByRole('button', { name: /^(Acknowledge|Reply)$/ }), 'one way to answer it').toHaveCount(0)
+      await expect(box(c).locator('.org-thread-entry-meta')).toContainText('Needs you')
+    }
+    await shot(page, `${w}-${view}-0`)
+  })
+
+  const still = async (press: () => Promise<void>, name: string) => {
+    await page.mouse.move(5, 5)
+    const was = await places(pane)
+    await press()
+    await page.mouse.move(5, 5)
+    const seen: string[][] = []
+    for (let i = 0; i < 10; i++) { seen.push(await places(pane)); await page.waitForTimeout(150) } // eslint-disable-line playwright/no-wait-for-timeout -- a sample of each moment after his press
+    await shot(page, `${w}-${view}-${name}`)
+    for (const now of seen) expect(now, name).toEqual(was)
+  }
+
+  await test.step('he picks, then changes his pick: it is marked, the other grey, nothing moves', async () => {
+    const [first, second] = [option('pick', OPTIONS[0]!.label), option('pick', OPTIONS[1]!.label)]
+    await first.scrollIntoViewIfNeeded()
+    await still(() => first.click(), 'picked')
+    await expect(first).toHaveAttribute('data-chosen', 'true')
+    await expect(second).toHaveAttribute('aria-pressed', 'false')
+    await expect(second, 'he can still change it').toBeEnabled()
+    await still(() => second.click(), 'changed')
+    await expect(second).toHaveAttribute('data-chosen', 'true')
+    await expect(first).toHaveAttribute('aria-pressed', 'false')
+    await expect(first, 'its word gives way, not its room').toContainText(OPTIONS[0]!.detail!)
+  })
+
+  await test.step('he writes his own: his words stand where he wrote them, the options grey over them', async () => {
+    const field = box('write').locator('textarea')
+    await field.scrollIntoViewIfNeeded()
+    await field.fill(OWN)
+    await still(() => field.press('Enter'), 'wrote')
+    await expect(box('write').getByText(OWN).filter({ visible: true })).toHaveCount(1)
+    const group = await boxOf(box('write').locator('.light-choices')), said = await boxOf(box('write').getByText(OWN).filter({ visible: true }))
+    expect(said.x - group.x, 'in the row, where the other answers begin').toBeLessThan(80)
+    for (const o of OPTIONS) await expect(option('write', o.label)).toBeVisible()
+  })
+
+  await test.step('his answer leaves what he has not read before it his to read', async () => {
+    const pick = option('news', OPTIONS[0]!.label)
+    await pick.scrollIntoViewIfNeeded()
+    await still(() => pick.click(), 'news')
+    await expect(card('news').getByRole('button', { name: 'Acknowledge', exact: true }).first()).toBeVisible()
+    await expect(card('news').getByText(NEWS).filter({ visible: true })).toHaveCount(1)
+  })
+})

@@ -224,10 +224,13 @@ describe.each(KINDS)('%s', (kind) => {
     await draw(withEnded(after, 'replied'), true)
     await openAll()
     const now = decision()
-    expect(now, 'drawn anew, the server says he answered').toMatchObject({ options: LABELS, details, off, picked, word: words ? '' : 'Replied' })
+    // Whether an answer is owed is the record's to say (thread-status5.ts unanswered): a letter's own answer is told by the letter, and nobody owes him one (2026-12-28).
+    const owed = !!words && kind !== 'a letter'
+    expect(after.status5?.unanswered?.length ?? 0, 'as served').toBe(owed ? 1 : 0)
+    expect(now, 'drawn anew, the server says he answered').toMatchObject({ options: LABELS, details, off, picked, word: owed ? '' : 'Replied' })
     // The open one marks the option below; the line it folds to names it (withoutPick).
     // His own words stand in it, still waiting for the reply: that is said beside them, once, and the question says he replied.
-    if (words) for (const said of [words, 'No reply yet', 'Replied']) expect(now.box.split(said).length - 1, `${said} in ${now.box}`).toBe(1)
+    if (words) for (const [said, n] of [[words, 1], ['No reply yet', owed ? 1 : 0], ...(owed ? [['Replied', 1] as const] : [])] as const) expect(now.box.split(said).length - 1, `${said} in ${now.box}`).toBe(n)
     if (kind !== 'a Board choice') expect(now.box, 'the choices stand with the words they were asked in').toContain(WHY)
     expect(now.box.match(/\d:\d\d [AP]M/g)!.length, 'a time for the question and one for his answer, none over no words').toBeLessThanOrEqual(2)
     expect(now.whys, 'said once').toBe(kind === 'a Board choice' ? 0 : 1)
