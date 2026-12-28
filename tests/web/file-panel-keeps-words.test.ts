@@ -12,7 +12,7 @@ import { computeContentHashClient as h } from '../../web/src/utils/content-hash'
 
 const s = vi.hoisted(() => ({
   text: '', saves: 0, reads: 0, before: null as null | (() => void), readFails: null as null | (() => unknown),
-  loseAnswer: false, log: [] as string[], ed: null as any, readMs: 0,
+  loseAnswer: false, log: [] as string[], ed: null as any, wys: null as any, readMs: 0,
 }));
 const nul = (...names: string[]) => Object.fromEntries(names.map((n) => [n, () => null]));
 vi.mock('@/api/files', async (orig) => {
@@ -41,7 +41,18 @@ vi.mock('@/hooks/useEmbeddedImageFreshness', () => ({ useEmbeddedImageFreshness:
 vi.mock('@/components/common/DocCommentsLayer', () => nul('DocCommentsLayer'));
 vi.mock('@/components/common/FileHistoryPanel', () => nul('FileHistoryPanel'));
 vi.mock('@/components/common/PdfPreview', () => nul('PdfPreview'));
-vi.mock('@/components/notes/NotesEditor', () => nul('NotesEditor'));
+vi.mock('@/components/notes/NotesEditor', async () => {
+  const { useEffect, useState } = await import('../../web/node_modules/react/index.js');
+  // As the real one: it says it is ready once mounted, and `content` goes in by an effect, not after an edit of its own.
+  return { NotesEditor: (p: any) => {
+    const [ed] = useState(() => { const e: any = { md: p.content, own: false, isDestroyed: false, storage: { markdown: { getMarkdown: () => e.md } } }; return e; });
+    ed.type = (t: string) => { ed.md = t; ed.own = true; p.onDirty(ed); };
+    useEffect(() => { p.onEditorReady?.(ed); }, []);
+    useEffect(() => { if (ed.own) ed.own = false; else ed.md = p.content; }, [p.content]);
+    s.wys = ed; return null;
+  } };
+});
+vi.mock('@/components/notes/editor-merge', () => ({ replaceDocument: (e: any, body: string) => { e.md = body; } }));
 vi.mock('@/components/notes/editor-keep-source', () => ({ markdownKeepingSource: (e: any) => e.md, untouchedMarkdown: () => null }));
 vi.mock('@/components/notes/notes-content-preprocess', () => ({ normalizeForEditor: (t: string) => t }));
 vi.mock('@/components/common/CollapsibleUrlEditor', () => nul('CollapsibleUrlEditor'));
@@ -160,5 +171,18 @@ describe('words typed in the file panel are kept', () => {
     expect(live.liveSuspensionReason(undefined, '/w/a.txt')).toBe('conflict');
     expect([s.text, s.ed.text()]).toEqual(['one\n\ntwo\n\nTHEIRS\n', MINE]);
     await f.close();
+  });
+
+  it('Preview not typed in yet: another writer\'s text is in the editor at once, so a key right after goes on from it', async () => {
+    const { FileMarkdownEditor } = await import('../../web/src/components/common/FileMarkdownEditor');
+    const ref: any = { current: null }; const sent: any[] = [];
+    const root = createRoot(document.createElement('div'));
+    await act(async () => { root.render(createElement(FileMarkdownEditor as any, { ref, path: '/w/a.md', initialValue: 'one\n\ntwo', onDirtyChange() {}, onSave() {},
+      onDocChange: () => sent.push({ text: ref.current.getValue(), base: ref.current.getBase() }) })); });
+    await act(async () => { ref.current.setValue('ONE\n\ntwo', 'ONE\n\ntwo'); s.wys.type(`${s.wys.md}!`); });
+    await act(async () => {});
+    expect(sent.at(-1)).toEqual({ text: 'ONE\n\ntwo!', base: 'ONE\n\ntwo' });
+    expect(s.wys.md).toBe('ONE\n\ntwo!');
+    await act(async () => { root.unmount(); });
   });
 });

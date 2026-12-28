@@ -97,7 +97,7 @@ export const FileMarkdownEditor = forwardRef<FileSourceEditorHandle, FileMarkdow
     const editorRef = useRef<Editor | null>(null);
     const appliedRef = useRef<{ text: string; body: string } | null>(null);
     const dirtyRef = useRef(false);
-    // Re-render channel for setValue when no editor has been captured yet — see
+    // Re-render channel for setValue when no editor is mounted yet — see
     // the handle below. Only the setter is needed; the count itself is never read.
     const [, bumpSeed] = useState(0);
     // Latest-callback refs — the TipTap instance outlives any one render.
@@ -108,7 +108,7 @@ export const FileMarkdownEditor = forwardRef<FileSourceEditorHandle, FileMarkdow
     const onSaveRef = useRef(onSave);
     onSaveRef.current = onSave;
 
-    /** The editor once mounted, for focusEnd only: getValue reads editorRef, which an edit sets. */
+    /** The editor once mounted: getValue reads editorRef, which an edit sets. */
     const readyRef = useRef<Editor | null>(null);
     useImperativeHandle(ref, () => ({
       getValue: () => {
@@ -134,12 +134,10 @@ export const FileMarkdownEditor = forwardRef<FileSourceEditorHandle, FileMarkdow
        * seedRef's frontmatter VERBATIM, so leaving it behind would write the old
        * metadata block on top of merged content.
        *
-       * TWO paths because `editorRef` is only populated by `handleDirty` — i.e.
-       * on the first real edit. Before that (a clean buffer, which is exactly
-       * the agent-pull case) there is no editor to command, so the new seed goes
-       * through NotesEditor's OWN external-content sync instead, which a
-       * re-render triggers. Neither path reports the change as a user edit, and
-       * both keep the caret beside the words it was at.
+       * At once in the editor. One not mounted yet takes the new seed through
+       * NotesEditor's OWN external-content sync, which a re-render triggers.
+       * Neither path reports the change as a user edit, and both keep the caret
+       * beside the words it was at.
        */
       setValue: (text: string, base?: string) => {
         // See FileSourceEditor.setValue: a merge's text is not the disk bytes, an
@@ -148,7 +146,8 @@ export const FileMarkdownEditor = forwardRef<FileSourceEditorHandle, FileMarkdow
         seededUnsavedRef.current = false;
         seedRef.current = splitFrontmatter(text);
         appliedRef.current = null;
-        const ed = editorRef.current;
+        // Edited or not: put off to the next draw, a key pressed before it was saved over the new text.
+        const ed = editorRef.current ?? readyRef.current;
         if (ed && !ed.isDestroyed) {
           replaceDocument(ed, seedRef.current.body);
           appliedRef.current = { text, body: ed.storage.markdown.getMarkdown() as string };
