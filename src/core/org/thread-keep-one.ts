@@ -188,7 +188,7 @@ export function coversRefusal(t: OrgThread, now: number, covers: string, reply: 
   const news = unreadHere(t, now).read.filter((x) => Date.parse(x.at) > upTo && !standsIn(splitEarlier(x.text).head, reply));
   if (!news.length) return null;
   const at = news.reduce((a, x) => (x.at > a ? x.at : a), '');
-  return { stale: true, message: `Not written: a reply he has not read came after ${covers}, at ${at}. Read it (thread_get {"id":"${t.id}","unread":true}), put what it says into your reply, and send it again with "covers": "${at}"; what your reply leaves out he would never see.` };
+  return { stale: true, message: `Not written: a reply he has not read came after ${covers}, at ${at}. Read it (thread_get {"id":"${t.id}","unread":true}), put what he must still know of it into your reply, and send it again with "covers": "${at}": it folds, and he reads yours alone.` };
 }
 
 /** `ask.threads` of a call, or null when it is not one: 1 to KEEP_ONE_MAX items, each `{ thread, keep?, covers? }`. Pure. */
