@@ -15,7 +15,7 @@ import { createDesktopUpdateCache, EMPTY_DESKTOP_UPDATE, type DesktopUpdateAnswe
 import { getBuildInfo } from '../../lib/build-info.js'
 import { buildWithWebCommit, servedBundleNow } from '../web-swap-marker.js'
 import { getWebAssetsReport } from './config.js'
-import { webWindowBundles } from '../ws/handler.js'
+import { webWindowList, type WebWindow } from '../ws/handler.js'
 import { memoryReport, writeHeapSnapshot } from '../../core/observability/memory-ledger.js'
 import { needCapability } from '../../providers/daemon-capability-need.js'
 import { isPersonCaller } from './person-caller.js'
@@ -37,11 +37,16 @@ async function maySeeHealthDetail(authHeader: string | undefined): Promise<boole
   return !!cred && cred.kind !== 'machine'
 }
 
-/** The person's open web windows (those that report their bundle): on `served`, and on any other. */
-export function webWindowsOn(served: string, byBundle: Map<string, number> = webWindowBundles()): { bundle: string; current: number; older: number } {
-  let current = 0, older = 0
-  for (const [b, n] of byBundle) { if (b === served) current += n; else older += n }
-  return { bundle: served, current, older }
+/**
+ * The person's open web windows (those that report their bundle): how many run `served` and how many
+ * another build, and each window by itself. `bundle` at the top is the build SERVED; a window's own
+ * is in `windows`, where `older` says it is not the one served (2026-12-28: the count alone was read as the window's build, and
+ * nobody could say how long it had been behind or whether it was hidden).
+ */
+export function webWindowsOn(served: string, windows: readonly WebWindow[] = webWindowList()): { bundle: string; current: number; older: number; windows: Array<WebWindow & { older: boolean }> } {
+  const each = windows.map((w) => ({ ...w, older: w.bundle !== served }))
+  const older = each.filter((w) => w.older).length
+  return { bundle: served, current: each.length - older, older, windows: each }
 }
 
 // GET /api/system/health — liveness always; daemon + credential detail only for
@@ -69,7 +74,8 @@ async function systemHealth(req: Request, res: Response): Promise<void> {
   // changed only the web app swaps it under this server and leaves build.commit as it was
   // (2026-12-06: a lead read build.commit here, judged a web change not live, and told the user so).
   // webWindows: the person's open web windows on the bundle served now (read off index.html: the
-  // server's own copy lags a swap by up to 60 s), and on an older one.
+  // server's own copy lags a swap by up to 60 s) and on an older one, and each of them: which build, how
+  // long it has known of a newer one, whether it is hidden, and the browser or the Mac app.
   const web = getWebAssetsReport()
   const served = (await servedBundleNow(web?.staticDir)) ?? web?.bundle ?? null
   const response: Record<string, unknown> = {

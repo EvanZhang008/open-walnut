@@ -17,7 +17,7 @@ vi.mock('../../src/constants.js', () => createMockConstants('walnut-health-web-w
 
 import { WALNUT_HOME } from '../../src/constants.js'
 import { startServer, stopServer } from '../../src/web/server.js'
-import { webWindowBundles } from '../../src/web/ws/handler.js'
+import { webWindowBundles, webWindowList } from '../../src/web/ws/handler.js'
 
 let server: HttpServer
 let port: number
@@ -61,6 +61,22 @@ describe('the web windows by bundle', () => {
     expect(Object.fromEntries(webWindowBundles())).toEqual({ '-BsTX2oP': 2, Old1abcd: 1 })
     open.splice(0, 1)[0]!.close()
     await until(() => webWindowBundles().get('-BsTX2oP') === 1)
+  })
+
+  it('each window says whether it is hidden and how long it has been behind; which app it is comes with its socket', async () => {
+    const mine = () => webWindowList().find((w) => w.bundle === 'Behind12')
+    const s = await connect('?bundle=Behind12&client=mac')
+    await until(() => !!mine())
+    // A page older than the report: nothing is made up for it.
+    expect(mine()).toEqual({ bundle: 'Behind12', client: 'mac-app', hidden: null, behindMs: null })
+    s.send(JSON.stringify({ type: 'req', id: 'w1', method: 'window-state', payload: { hidden: true, behindMs: 60_000 } }))
+    await until(() => mine()?.hidden === true)
+    expect(mine()!.behindMs).toBeGreaterThanOrEqual(60_000)
+    expect(mine()!.behindMs).toBeLessThan(120_000)
+    // Back on screen and on the build served; an age that is no age is none.
+    s.send(JSON.stringify({ type: 'req', id: 'w2', method: 'window-state', payload: { hidden: false, behindMs: -5 } }))
+    await until(() => mine()?.hidden === false)
+    expect(mine()).toEqual({ bundle: 'Behind12', client: 'mac-app', hidden: false, behindMs: null })
   })
 
   it('/api/health names the web app served (build.webCommit) beside the server build', async () => {

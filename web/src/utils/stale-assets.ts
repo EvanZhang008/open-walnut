@@ -311,6 +311,20 @@ export function subscribeStaleBuild(cb: () => void): () => void {
   return () => { staleBuildListeners.delete(cb); };
 }
 
+/** When this page first found a newer build than its own (Date.now()); null while it finds none. Told to the server (window-report.ts). */
+let behindSince: number | null = null;
+const behindListeners = new Set<() => void>();
+export function getBehindSince(): number | null { return behindSince; }
+export function subscribeBehind(cb: () => void): () => void {
+  behindListeners.add(cb);
+  return () => { behindListeners.delete(cb); };
+}
+function setBehindSince(next: number | null): void {
+  if (next === behindSince) return;
+  behindSince = next;
+  for (const cb of [...behindListeners]) { try { cb(); } catch { /* one listener must not break the others */ } }
+}
+
 function setStaleBuild(next: StaleBuildState | null): void {
   if (next?.running === staleBuild?.running && next?.served === staleBuild?.served) return;
   staleBuild = next;
@@ -357,6 +371,8 @@ export interface StaleBuildUpgradeDeps {
   reloadWhenHidden: boolean;
   /** Publish (or retract, with null) the drift. Defaults to the module store. */
   onPrompt: (state: StaleBuildState | null) => void;
+  /** When the drift was first found (null: gone), at once and not after the prompt's wait. */
+  onBehind: (since: number | null) => void;
 }
 
 function resolveUpgradeDeps(deps?: Partial<StaleBuildUpgradeDeps>): StaleBuildUpgradeDeps {
@@ -364,6 +380,7 @@ function resolveUpgradeDeps(deps?: Partial<StaleBuildUpgradeDeps>): StaleBuildUp
     promptDelayMs: deps?.promptDelayMs ?? STALE_VISIBLE_PROMPT_MS,
     reloadWhenHidden: deps?.reloadWhenHidden ?? RELOAD_HIDDEN_TAB,
     onPrompt: deps?.onPrompt ?? setStaleBuild,
+    onBehind: deps?.onBehind ?? setBehindSince,
     running: deps?.running ?? (() => runningBundleId()),
     served: deps?.served ?? fetchServedBundle,
     hidden: deps?.hidden ?? (() => document.visibilityState === 'hidden'),
@@ -453,6 +470,7 @@ export function initStaleBuildUpgrade(deps?: Partial<StaleBuildUpgradeDeps>): ()
   /** The drift is gone (or we are shutting down): forget it and retract the pill. */
   const clearPrompt = () => {
     if (promptTimer != null) { d.clearTimeout(promptTimer); promptTimer = null; }
+    if (drift) d.onBehind(null);
     drift = null;
     if (published) publish(null);
   };
@@ -464,6 +482,7 @@ export function initStaleBuildUpgrade(deps?: Partial<StaleBuildUpgradeDeps>): ()
     if (published) { publish(state); return; }
     // A later build during a deploy storm keeps the original clock running.
     if (!first) return;
+    d.onBehind(d.now());
     promptTimer = d.setTimeout(() => {
       promptTimer = null;
       if (drift) publish(drift);

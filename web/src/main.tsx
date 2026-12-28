@@ -23,6 +23,7 @@ import { initFrameTiming } from './utils/frame-timing';
 import { initTypingIntegrity } from './utils/typing-integrity';
 import { initComposerCaretKeep } from './utils/composer-caret-keep';
 import { log } from './utils/log';
+import { initWindowReport } from './utils/window-report';
 import { watchMotionInView } from './utils/hidden-motion';
 import { initPageVitals } from './utils/page-vitals';
 import { installPressServed } from './utils/press-served';
@@ -311,6 +312,8 @@ function bootApp(start: BootStart): void {
   // reloads if a chunk is genuinely gone, never on top of unsaved text.
   // (The backstop, initStaleAssetRecovery, starts with the module, next to the sign-in gate.)
   initStaleBuildUpgrade();
+  // The server is told whether this window is hidden and how long it has been behind (/api/version).
+  initWindowReport();
   // The Mac app shell asks this before it swaps the page process for a fresh one
   // (its memory watchdog), so it applies the same unsaved-text rule.
   installDesktopBridge();

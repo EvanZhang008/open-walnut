@@ -11,4 +11,5 @@ export const RPC_METHODS: ReadonlySet<string> = new Set([
   'set-interest',
   'terminal:attach', 'terminal:close', 'terminal:cwd', 'terminal:input', 'terminal:kill', 'terminal:list', 'terminal:open',
   'terminal:prewarm', 'terminal:reserve', 'terminal:resize',
+  'window-state',
 ]);

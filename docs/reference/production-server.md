@@ -49,6 +49,12 @@ wait loop that guesses one still sees the server come up (2026-11-19: a deploy's
 loop polled the then missing `/api/v1/health` 30 times, and every 404 counted toward a log-spike
 alarm). After a land, `walnut-cloud live <commit>` says whether production serves it.
 
+**Does the person's window run it?** The same answer's `webWindows` counts the open windows on the
+bundle served (`current`) and on another one (`older`); `webWindows.bundle` is the bundle SERVED.
+`windows` lists each one: `bundle` (its own), `older` (not the one served), `client` (`browser` or
+`mac-app`), `hidden`, and `behindMs`, how long ago it found a newer build (null for a page older than
+the report). Read it before telling the person a web fix is there: a window keeps the build it loaded.
+
 **Which commit is live: `build.webCommit`, not `build.commit` alone.** `build.commit` is the
 running server's own build. A deploy that changes only the web app swaps the bundle under that
 server with no restart, so `build.commit` stays at the last restart while `build.webCommit` names

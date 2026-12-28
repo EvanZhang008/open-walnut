@@ -70,6 +70,8 @@ interface Client {
   bundle?: string
   /** The app that opened the socket (`/ws?client=web|mac`, core/sessions/sent-from.ts): a person's send says it. */
   sendClient?: SendClient
+  /** What a web window said of itself (`window-state`, web/src/utils/window-report.ts); unset for a page older than the report. */
+  windowState?: { hidden: boolean; behindSince: number | null }
 }
 
 /** Close code of a socket whose device was signed out (revoked) while it was open. */
@@ -458,6 +460,24 @@ function registerSetInterest(): void {
 }
 
 /**
+ * Register `window-state`: a web window says whether it is hidden and how long ago it found a newer
+ * build than its own (null: none), so /api/version can tell which open window still runs old code.
+ * An age, not a time: a phone's clock is not the server's.
+ *
+ * Payload: { hidden: boolean, behindMs: number | null }. Returns { ok: true }.
+ */
+function registerWindowState(): void {
+  registerMethod('window-state', (payload: unknown, ws: WebSocket) => {
+    const client = findClient(ws)
+    if (!client) throw new Error('window-state: client not found')
+    const p = (payload ?? {}) as { hidden?: unknown; behindMs?: unknown }
+    const behind = typeof p.behindMs === 'number' && Number.isFinite(p.behindMs) && p.behindMs >= 0 ? p.behindMs : null
+    client.windowState = { hidden: p.hidden === true, behindSince: behind === null ? null : Date.now() - behind }
+    return { ok: true }
+  })
+}
+
+/**
  * Cloud-mode WS upgrade gate: accept a device token (or legacy API key) from
  * the SPA's `walnut.bearer.` subprotocol entry, an Authorization: Bearer
  * header, or the legacy `?token=` (upgrade-credential.ts). Failures count
@@ -606,6 +626,7 @@ export function attachWss(server: HttpServer): WebSocketServer {
   // echoed back in a response header. So the answer is `walnut.v1` or nothing.
   wss = new WebSocketServer({ noServer: true, maxPayload: 32 * 1024 * 1024, handleProtocols: (protocols) => selectWsProtocol(protocols) })
   registerSetInterest()
+  registerWindowState()
   void closeRevokedDevices().catch(() => { /* a revoke still ends every request; the socket closes at its next reconnect */ })
 
   server.on('upgrade', (request: IncomingMessage, socket, head) => {
@@ -924,5 +945,31 @@ export function windowBundleOf(url: URL): string | undefined {
 export function webWindowBundles(): Map<string, number> {
   const out = new Map<string, number>()
   for (const c of clients) if (c.bundle && !c.automated) out.set(c.bundle, (out.get(c.bundle) ?? 0) + 1)
+  return out
+}
+
+/** One open web window of a person's, as it told the server. Nothing in it says what the window shows. */
+export interface WebWindow {
+  bundle: string
+  client: 'browser' | 'mac-app'
+  /** Null: a page older than the report (web/src/utils/window-report.ts), or one that has not said yet. */
+  hidden: boolean | null
+  /** How long ago it found a newer build than its own; null: none found, or not said. */
+  behindMs: number | null
+}
+
+/** The windows webWindowBundles counts, one by one. */
+export function webWindowList(now = Date.now()): WebWindow[] {
+  const out: WebWindow[] = []
+  for (const c of clients) {
+    if (!c.bundle || c.automated) continue
+    const since = c.windowState?.behindSince ?? null
+    out.push({
+      bundle: c.bundle,
+      client: c.sendClient === 'mac' ? 'mac-app' : 'browser',
+      hidden: c.windowState?.hidden ?? null,
+      behindMs: since === null ? null : Math.max(0, now - since),
+    })
+  }
   return out
 }
