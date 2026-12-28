@@ -204,6 +204,20 @@ export function resolveDecisionOwner(task: Task, ownerId: string, all: readonly 
   return undefined;
 }
 
+/**
+ * The place of a pointer that names a task, once this task was told that he answered there (sessions/owner-reask.ts
+ * tellOwnerAnswered; an end that is no answer is marked `apart`). A card and a letter keep his answer themselves; what a
+ * task asked goes with its next report, and the fold that remembered the answer goes with the first turn that runs here.
+ * Not once an answer given there was taken back after that. No word of that task: only what this one asked. Pure.
+ */
+export function toldAnswered(report: StatusReport | null | undefined, byId: ReadonlyMap<string, Task> | undefined): PointedAsk | undefined {
+  const ref = report?.decision_owner, told = ref?.told_at;
+  if (!isTaskPointer(ref) || !told || ref.apart || !report?.ask) return undefined;
+  const owner = byId?.get(ref.taskId);
+  if (owner?.asks_withdrawn?.some((w) => !w.via && w.at > told)) return undefined;
+  return { id: ref.taskId, title: owner?.title ?? `the task ${ref.taskId}`, ask: report.ask, ...(ref.decisionId ? { decision: { id: ref.decisionId, key: ref.decisionId } } : {}), answered: true };
+}
+
 /** The decision a needs thread of `owner` carries: the one `ref` names, else the one asking the words `hint`. */
 function decisionFor(owner: Task, held: HolderThreads | undefined, ref: Ref | undefined, hint: string | undefined): ThreadDecision | null {
   const want = ref ? { ...(ref.decisionId ? { id: ref.decisionId } : {}), key: ref.askKey } : hint ? { ask: hint } : null;

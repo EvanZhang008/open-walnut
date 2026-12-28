@@ -323,6 +323,8 @@ export interface FoldContext {
   decisionOwner?: RelativeAsk;
   /** The task its report left the decision to asks him in other words, or at another place, than it named (decision-owner.ts `follow`): it stays behind that ask, unless the pointed one was answered. */
   ownerNow?: RelativeAsk;
+  /** The task its report left the decision to, once this one was told that he answered there (decision-owner.ts toldAnswered): holds with no fold left to say so, while that task does not ask it again. */
+  toldAnswered?: RelativeAsk;
   /** The report points at a card and that card was read: it alone says whether the fold holds. */
   cardPointer?: boolean;
   /** When a person last wrote to that task's sessions (ISO): the evidence an answer went there. */
@@ -507,6 +509,7 @@ export function foldSameAsk(selfId: string, derived: UserStatus, asks: readonly 
       else if (words) pointed = prev.ask;
     }
   }
+  if (!fold && !prev && ctx.toldAnswered && (!ctx.ownerNow || ctx.ownerNow.unread)) fold = under({ hit: ctx.toldAnswered, team: true });
   // Answered before it was read, or read by nobody: no place to wait on, and no answer.
   if (!fold && ctx.ownerNow && !(ctx.ownerNow.unread && (ctx.ownerNow.answered || ctx.ownerNow.noReader))) fold = under({ hit: ctx.ownerNow, team: true });
   if (!fold) return derived;

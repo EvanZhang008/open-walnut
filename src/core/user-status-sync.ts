@@ -33,13 +33,13 @@ import { routineRunToClose } from './routines/run-close.js';
 import { createLateGather } from './session-channel/late-gather.js';
 import { workReportOf } from './turn-said.js';
 import { phaseForReport } from './sessions/report-phase.js';
-import { claimsWorkNothingWakes, deriveUserStatus, dueStatus, fallbackUserState, needsCategoryOf, reportIsCurrent, rollUpAsks, taskThreadNeeds, TURN_TO_READ, wakesByItself, type UserStatus, type UserStatusInput, type WorkStatus } from './user-status.js';
+import { askingReportOf, claimsWorkNothingWakes, deriveUserStatus, dueStatus, fallbackUserState, needsCategoryOf, reportIsCurrent, rollUpAsks, taskThreadNeeds, TURN_TO_READ, wakesByItself, type UserStatus, type UserStatusInput, type WorkStatus } from './user-status.js';
 import { answeredAbove, answerContextOf, answerFor, answersOf, askKey, foldSameAsk, withdrawnAtOf, type RelativeAsk } from './same-ask.js';
 import { groupByParent, relativeAsksOver, tasksByIdOf, tasksByParentOf, treeAround } from './same-ask-tree.js';
 import { boardFactsOf, boardIdsOf, childrenInPass, layeredTasksById, seenInPass, waitsBehind, type ChildrenOf, type PassOverlay } from './board-status-facts.js';
 import { sameTaskArea } from './router/same-area.js';
 import { askMatter, matterNamedIn, sharedMatter, type MatterIndex } from './ask-matter.js';
-import { ownerChain, pointedLettersOf, resolveDecisionOwner } from './decision-owner.js';
+import { ownerChain, pointedLettersOf, resolveDecisionOwner, toldAnswered } from './decision-owner.js';
 import { readPointedLetters, type LettersOf } from './sessions/letter-pointer.js';
 import { readToldPlaces } from './sessions/standing-pointer.js';
 import { isReportPending, onReportPendingChange } from './sessions/report-pending.js';
@@ -1341,14 +1341,17 @@ function shownStatusOf(
   const nodeAsks = task.org_role && facts.tasksById
     ? treeAround(task.id, boardOf(facts)).map(({ task: t }) => facts.tasksById!.get(t.id) ?? t).flatMap((t) => t.user_status?.state === 'needs' && t.user_status.ask && (t.user_status.source === 'session' || t.user_status.source === 'choice')
       ? [{ id: t.id, title: t.title, ask: t.user_status.ask, ...(t.user_status.decision ? { decision: t.user_status.decision } : {}) }] : []) : asks;
-  const card = reportIsCurrent(input) && task.status_report?.decision_owner?.thread ? task.status_report.decision_owner : undefined;
+  const report = askingReportOf(input);
+  const card = report?.decision_owner?.thread ? report.decision_owner : undefined;
+  const owned = explicitDecisionOwner(task, report, facts, true);
   const foldedChat = foldSameAsk(task.id, forFold, nodeAsks, {
     cardPointer: !!card && !!facts.holderThreads?.has(card.taskId),
-    report: reportIsCurrent(input) ? task.status_report ?? null : null,
+    report,
     // A pointer found apart (sessions/owner-reask.ts): the fold it made is no evidence of anything.
     prev: task.status_report?.decision_owner?.apart ? null : task.user_status ?? null,
-    decisionOwner: explicitDecisionOwner(task, facts),
-    ownerNow: explicitDecisionOwner(task, facts, true),
+    decisionOwner: explicitDecisionOwner(task, report, facts),
+    ownerNow: owned,
+    toldAnswered: toldAnswered(report, facts.tasksById),
     declared: (id) => declaredOf(facts.tasksById?.get(id)),
     personInputAt: (id) => facts.personInputAt?.get(id),
     stillAsks: (id, ask, decision) => stillAsksOf(facts.tasksById?.get(id), ask, nowMs, facts.holderThreads?.get(id), decision),
@@ -1364,7 +1367,6 @@ function shownStatusOf(
   const folded = task.org_role && foldedChat.sameAsk
     ? (() => { const { chatAsk: _ask, chatAskFrom: _from, ...rest } = derived; return { ...rest, sameAsk: foldedChat.sameAsk, kind: 'task' as const, waitingOn: foldedChat.waitingOn }; })()
     : task.org_role ? withAsks : foldedChat;
-  const owned = explicitDecisionOwner(task, facts, true);
   const canonical = owned && folded.sameAsk?.id === owned.id
     ? { ...folded, asks: (folded.asks ?? []).filter((a) => a.id !== task.id && (!derived.decision?.id || a.decision?.id !== derived.decision.id)) } : folded;
   const own = ownThreadStillNeeds(answeredAbove(canonical, answersOf(task), nowMs, facts.personInputAt?.get(task.id)), derived, input, nowMs);
@@ -1419,12 +1421,11 @@ export function withAskThreads(s: UserStatus, places: ReadonlyMap<string, string
   return { ...s, actions: s.actions.map((i) => { const threadId = threadOf(i); return threadId ? { ...i, threadId } : i; }) };
 }
 
-/** `follow`: also the task's ask as it is now, when it is no longer the one named (decision-owner.ts). */
-function explicitDecisionOwner(task: Task, facts: StatusFacts, follow = false): RelativeAsk | undefined {
-  const ref = task.status_report?.decision_owner;
-  if (!reportIsCurrent({ report: task.status_report, phaseChangedAt: task.phase_changed_at })) return undefined;
+/** `report`: the one whose ask he sees (askingReportOf). `follow`: also the task's ask as it is now, when it is no longer the one named (decision-owner.ts). */
+function explicitDecisionOwner(task: Task, report: Task['status_report'] | null, facts: StatusFacts, follow = false): RelativeAsk | undefined {
+  const ref = report?.decision_owner;
   if (!ref || !facts.tasksById) return undefined;
-  return resolveDecisionOwner(task, ref.taskId, boardOf(facts), ref, (id) => facts.holderThreads?.get(id), follow ? task.status_report?.ask : undefined, facts.tasksById, facts.pointedLetters, follow, facts.toldPlaces);
+  return resolveDecisionOwner(task, ref.taskId, boardOf(facts), ref, (id) => facts.holderThreads?.get(id), follow ? report?.ask : undefined, facts.tasksById, facts.pointedLetters, follow, facts.toldPlaces);
 }
 
 /** The asks beside its own a task's may fold under: its teammates', and another team's about the same matter. */

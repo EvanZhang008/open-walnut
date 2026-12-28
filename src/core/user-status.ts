@@ -1566,8 +1566,8 @@ function asOrgNode(s: UserStatus): UserStatus {
  * an old turn's while the task showed "A watch". Only a newer report, the person's own message since,
  * or an answer for them (user-status-sync.ts) replaces it.
  */
-function openAskOf(input: UserStatusInput, current: StatusReport | null, anyReport: StatusReport | null, w: ReturnType<typeof words>): UserStatus | null {
-  const report = current ?? (askStands(input, anyReport) ? anyReport : null);
+function openAskOf(input: UserStatusInput, anyReport: StatusReport | null, w: ReturnType<typeof words>): UserStatus | null {
+  const report = askingReportOf(input);
   const src = report ? askSourceFields(report) : {};
   if (reportAsksUser(report)) return strip<UserStatus>({ state: 'needs', source: 'session', ask: clean(report.ask), ...w, ...src });
   // On NEED_ACTION the phase already says it is the user's turn, so any wait its report names is
@@ -1591,6 +1591,18 @@ function askStands(input: UserStatusInput, r: StatusReport | null): r is StatusR
   if (!r || !(reportAsksUser(r) || reportWaitsOnUser(r))) return false;
   const spoke = Date.parse(input.personSpokeAt ?? '');
   return !(Number.isFinite(spoke) && spoke >= Date.parse(r.at));
+}
+
+/**
+ * The report whose ask the status raises: the latest turn's, else an older one whose ask still stands.
+ * What that report says of its ask (the place it left it to, that it is the same decision or another)
+ * holds exactly as long as the ask does, so whoever reads those reads them here, never by reportIsCurrent
+ * (2026-12-27: told his answer on the card it had left its question to, a task had a turn that wrote no
+ * report; the ask stood, its pointer did not, and he was asked again what he had answered).
+ */
+export function askingReportOf(input: UserStatusInput): StatusReport | null {
+  const r = input.report ?? null;
+  return reportIsCurrent(input) || askStands(input, r) ? r : null;
 }
 
 function derive(input: UserStatusInput, nowMs: number): UserStatus {
@@ -1631,7 +1643,7 @@ function derive(input: UserStatusInput, nowMs: number): UserStatus {
   }
   // An open ask of the user is Needs you in EVERY phase, before anything that says what else it waits
   // on: a watch, a trigger, a clock, its own work, a park, a start waiting for a host (openAskOf).
-  const asked = openAskOf(input, report, anyReport, w);
+  const asked = openAskOf(input, anyReport, w);
   if (asked) return asked;
   // Its own current report says it needs the user but asks nothing (FOR_USER_STATE needs-you with no
   // FOR_USER_ASK): its words are theirs to read, in every phase, never a wait on a watch (2026-11-19:

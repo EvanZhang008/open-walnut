@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bindDecisionOwner, resolveDecisionOwner } from '../../src/core/decision-owner.js';
+import { bindDecisionOwner, resolveDecisionOwner, toldAnswered } from '../../src/core/decision-owner.js';
 import type { Task } from '../../src/core/types.js';
 import type { StatusReport } from '../../src/core/user-status.js';
 
@@ -62,5 +62,25 @@ describe('explicit decision roots', () => {
     b.user_status.sameAsk!.answered = undefined;
     c.phase = 'NEED_ACTION'; c.status = 'todo'; c.status_report = report('b');
     expect(bindDecisionOwner(a, report('b'), [root, a, b, c])).toBeNull();
+  });
+});
+
+describe('the place of a pointer to a task that was told he answered there', () => {
+  const TOLD = '2026-11-15T02:00:00.000Z';
+  const pointed = (over: object = {}): StatusReport => ({ ...report('b'), decision_owner: { taskId: 'b', decisionId: 'ask-bbbb', askKey: 'k', at: report('b').at, told_at: TOLD, ...over } });
+  const tasks = (over: Partial<Task> = {}) => new Map([['b', task('b', over)]]);
+  const withdrawn = (at: string, over: object = {}): Partial<Task> => ({ asks_withdrawn: [{ key: 'k', ask: 'Which one?', at, ...over }] } as unknown as Partial<Task>);
+
+  it('is answered, by its decision id, in the words of the asking task alone; one that is gone by its id', () => {
+    expect(toldAnswered(pointed(), tasks())).toEqual({ id: 'b', title: 'b', ask: report('b').ask, decision: { id: 'ask-bbbb', key: 'ask-bbbb' }, answered: true });
+    expect(toldAnswered(pointed(), new Map())).toMatchObject({ title: 'the task b', answered: true });
+  });
+  it('is none when it was not told, told of an end that is no answer, or names a card, a letter or another team', () => {
+    for (const over of [{ told_at: undefined }, { apart: 'ended' }, { thread: 'th-0a0b0c0d' }, { letter: 'lt-1' }, { standing: 'b:status' }]) expect(toldAnswered(pointed(over), tasks()), JSON.stringify(over)).toBeUndefined();
+  });
+  it('is none once an answer given there was taken back after the note, not before it, nor one only told through that task', () => {
+    expect(toldAnswered(pointed(), tasks(withdrawn('2026-11-15T03:00:00.000Z')))).toBeUndefined();
+    expect(toldAnswered(pointed(), tasks(withdrawn('2026-11-15T01:00:00.000Z')))).toBeDefined();
+    expect(toldAnswered(pointed(), tasks(withdrawn('2026-11-15T03:00:00.000Z', { via: { id: 'c', title: 'c' } })))).toBeDefined();
   });
 });

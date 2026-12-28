@@ -25,6 +25,7 @@ import { startServer, stopServer } from '../../src/web/server.js'
 import { getTask, updateTaskRaw } from '../../src/core/task-manager.js'
 import { sessionRunner } from '../../src/providers/claude-code-session.js'
 import { createSessionRecord, updateSessionRecord } from '../../src/core/session-tracker.js'
+import { bus, EventNames } from '../../src/core/event-bus.js'
 import { recordTold } from '../helpers/session-told.js'
 import { decisionOf as decisionAt, shareDecision } from '../helpers/share-decision.js'
 import { applyStatusAnswer } from '../../src/core/sessions/status-question.js'
@@ -941,6 +942,120 @@ describe('a report that says it asks what a card of the task above asks', () => 
     const [, ...later] = await notesOn(spade, above)
     expect(later.filter((x) => !x.includes('the card you pointed at has ended'))).toEqual([])
     expect(later.length).toBeLessThanOrEqual(how === 'is closed' ? 1 : 0)
+  })
+  /** The report of `w` was set three hours ago, and its phase moved with it: what a turn of now moves is later, and its end is no longer that of the turn that wrote it (own-ask-write.ts OWN_WRITE_STANDS_MS). */
+  const setAWhileAgo = async (w: Node): Promise<void> => {
+    const at = new Date(Date.now() - 3 * 3_600_000).toISOString()
+    await updateTaskRaw(w.id, (cur) => ({ status_report: { ...cur.status_report!, at, turn_ended_at: at, ...(cur.status_report!.own_write_at ? { own_write_at: at } : {}) }, phase_changed_at: at }) as never, { source: 'test' })
+    await syncUserStatuses(new Set([w.id]))
+  }
+  /** A turn of `w` runs and ends the way a real one does, and its session says nothing new of its status. */
+  async function turnWithNoReport(w: Node): Promise<void> {
+    const said = (await getTask(w.id)).status_report
+    await updateTaskRaw(w.id, { phase: 'IN_PROGRESS' } as never, { source: 'test' })
+    await updateSessionRecord(w.sid, { process_status: 'running', provider: 'sdk' } as never)
+    await syncUserStatuses(new Set([w.id]))
+    expect((await statusOf(w))?.state).toBe('working')
+    await updateSessionRecord(w.sid, { process_status: 'stopped' } as never)
+    bus.emit(EventNames.SESSION_RESULT, { sessionId: w.sid, taskId: w.id, result: 'Read it.', isError: false }, ['*'], { source: 'session-runner' })
+    await vi.waitFor(async () => expect((await getTask(w.id)).phase).toBe('NEED_ACTION'), SOON)
+    await syncUserStatuses(new Set([w.id]))
+    const { status_report: r, phase_changed_at: moved } = await getTask(w.id)
+    expect([r?.at, r?.ask_id, r?.ask], 'no new report').toEqual([said?.at, said?.ask_id, said?.ask])
+    expect(Date.parse(moved!)).toBeGreaterThan(Date.parse(r!.at))
+  }
+  // 2026-12-27, a walk: told his answer, the task had a turn that wrote no report, and read Needs you with the question he had answered.
+  it('he answers on the card above, and the turn that note starts writes no report: the task never reads Needs you for it', async () => {
+    const D: Decision = { ask: 'Which hoe is sharpened for the beds?', picks: ['The draw hoe', 'The push hoe'] }
+    const shed = await node('Shed'), hoe = await node('Hoe', shed.id)
+    const above = await asking(shed, 'The hoes', D)
+    went(await reportAsks(hoe, D))
+    await behind(hoe, shed, above)
+    await setAWhileAgo(hoe)
+    await says(shed, above, D.picks[0]!)
+    await vi.waitFor(async () => expect(await notesOn(hoe, above)).toHaveLength(1), SOON)
+    await turnWithNoReport(hoe)
+    const quiet = async (): Promise<void> => {
+      const s = await statusOf(hoe)
+      expect({ state: s?.state, ask: s?.ask, fold: s?.sameAsk?.answered }).toEqual({ state: 'waiting', ask: undefined, fold: true })
+      expect((await cardsOf(hoe)).filter((t) => !t.closed && asksHim(t))).toEqual([])
+      expect(await notesOn(hoe, above)).toHaveLength(1)
+    }
+    await quiet()
+    await runStandingAsks()
+    await runCardAnswers()
+    await passed()
+    await quiet()
+    // Nor once the card above is out of his sight, and after one more such turn.
+    await outOfSight(shed)
+    await turnWithNoReport(hoe)
+    await passed()
+    await quiet()
+  })
+  it('a turn with no report before he answers leaves the question on the card above, and one after it brings it back only when he takes his pick back', async () => {
+    const D: Decision = { ask: 'Which shears trim the hedge?', picks: ['The long shears', 'The hand shears'] }
+    const shed = await node('Shed'), hedge = await node('Hedge', shed.id)
+    const above = await asking(shed, 'The shears', D)
+    went(await reportAsks(hedge, D))
+    await behind(hedge, shed, above)
+    await setAWhileAgo(hedge)
+    await turnWithNoReport(hedge)
+    await behind(hedge, shed, above)
+    await says(shed, above, D.picks[0]!)
+    await vi.waitFor(async () => expect(await notesOn(hedge, above)).toHaveLength(1), SOON)
+    await turnWithNoReport(hedge)
+    expect((await statusOf(hedge))?.sameAsk).toMatchObject({ id: shed.id, answered: true })
+    await takesBack(shed, above)
+    await vi.waitFor(async () => { const s = await statusOf(hedge); expect(s?.sameAsk?.id).toBe(shed.id); expect(s?.sameAsk?.answered).toBeUndefined() }, SOON)
+    await behind(hedge, shed, above)
+  })
+  it.each<[string, (w: Node, d: Decision) => Promise<void>]>([
+    ['set by the task', async (w, d) => went(await reportAsks(w, d))],
+    // The status question tells it so: a different decision is named "new" (ask-decision.ts askDecisionQuestion).
+    ['said at a turn\'s end', (w, d) => turnEnds(w, { state: 'needs', ask: d.ask, ask_id: 'new', ask_kind: 'single', ask_options: d.picks.map((label) => ({ label })) })],
+  ])('after such a turn the task asks another decision (%s): that one reaches him, on a card of its own', async (how, asks) => {
+    const D: Decision = { ask: `Which twine binds the canes, ${how}?`, picks: ['The green twine', 'The jute twine'] }
+    const NEXT: Decision = { ask: `When are the raspberries moved, ${how}?`, picks: ['Before the frost', 'In the spring'] }
+    const shed = await node('Shed'), canes = await node('Canes', shed.id)
+    const above = await asking(shed, 'The canes', D)
+    went(await reportAsks(canes, D))
+    await behind(canes, shed, above)
+    await setAWhileAgo(canes)
+    await says(shed, above, D.picks[0]!)
+    await vi.waitFor(async () => expect(await notesOn(canes, above)).toHaveLength(1), SOON)
+    await turnWithNoReport(canes)
+    await asks(canes, NEXT)
+    await vi.waitFor(async () => expect(await statusOf(canes)).toMatchObject({ state: 'needs', ask: NEXT.ask }), SOON)
+    expect(await waits(canes, (await reportCard(canes, NEXT)).id)).toBe(true)
+    // It stands through a turn that says nothing too.
+    await setAWhileAgo(canes)
+    await turnWithNoReport(canes)
+    expect(await statusOf(canes)).toMatchObject({ state: 'needs', ask: NEXT.ask })
+  })
+  // What that task asked goes with its next report, and the fold here goes with the turn: only the pointer still says he answered.
+  it('it left its question to a task, not to a card: told his answer there, a turn that writes no report does not ask him again', async () => {
+    const D: Decision = { ask: 'Which seed tray goes on the sill?', picks: ['The deep tray', 'The flat tray'] }
+    const shed = await node('Shed'), tray = await node('Tray', shed.id), sill = await node('Sill', shed.id)
+    went(await reportAsks(tray, D))
+    const card = (await reportCard(tray, D)).id
+    went(await reportAsks(sill, D, { same_as: tray.id }))
+    await vi.waitFor(async () => expect((await statusOf(sill))?.sameAsk?.id).toBe(tray.id), SOON)
+    expect((await getTask(sill.id)).status_report?.decision_owner?.thread, 'the pointer names no card').toBeUndefined()
+    await setAWhileAgo(sill)
+    await says(tray, card, D.picks[0]!)
+    await ended(tray, card)
+    went(await call('PUT', `/api/v1/tasks/${tray.id}/report`, WORKS, tray.sid))
+    const toldAt = async (): Promise<string | undefined> => (await getTask(sill.id)).status_report?.decision_owner?.told_at
+    await vi.waitFor(async () => expect(await toldAt()).toBeDefined(), SOON)
+    const once = await toldAt()
+    await turnWithNoReport(sill)
+    await passed()
+    expect(await statusOf(sill)).toMatchObject({ state: 'waiting', sameAsk: { id: tray.id, answered: true } })
+    expect((await cardsOf(sill)).filter((t) => !t.closed && asksHim(t))).toEqual([])
+    expect(await toldAt(), 'told once').toBe(once)
+    // Asked there again, it waits on that task as before.
+    went(await reportAsks(tray, D, { same_ask_reason: 'The tray he chose has cracked, so he is asked once more.' }))
+    await vi.waitFor(async () => { const s = await statusOf(sill); expect(s?.sameAsk?.id).toBe(tray.id); expect(s?.sameAsk?.answered).toBeUndefined() }, SOON)
   })
   // One rule for a card he sees and one he does not: his words there were told to the task, which reads them itself.
   it.each(['the wide fork please', 'Neither, buy a new one', 'Wait, let me look at both first'])('he types "%s" on the card above, then that card goes out of his sight: the task was told his words once and Walnut asks nothing in its place', async (words) => {

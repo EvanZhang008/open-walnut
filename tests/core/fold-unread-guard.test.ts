@@ -34,7 +34,7 @@ const yes = (over: Partial<FoldContext>): FoldContext => new Proxy(over as FoldC
   get: (o, k: string) => {
     if (k in o) return o[k as keyof FoldContext]
     if (['stillAsks', 'withdrawnAt', 'declared'].includes(k)) return () => null
-    if (['decisionOwner', 'ownerNow', 'cardPointer', 'foldsDecision', 'relatives', 'selfCreatedAt', 'nowIso'].includes(k)) return undefined
+    if (['decisionOwner', 'ownerNow', 'toldAnswered', 'cardPointer', 'foldsDecision', 'relatives', 'selfCreatedAt', 'nowIso'].includes(k)) return undefined
     return () => LATER
   },
 })
@@ -94,6 +94,12 @@ describe('a question nobody read yet never answers the task behind it', () => {
       const s = foldSameAsk('follower', derived, [], { ...wordsOnly, ...next, [k]: () => LATER, report: report(FIRST), prev: fold({ ask: FIRST }) })
       expect(s.sameAsk, k).toMatchObject({ ask: FIRST, answered: true })
     }
+  })
+
+  it('once the task was told his answer there, that stands with no fold left, whatever the owner asks since, but for the pointed decision asked again', () => {
+    const told = { report: report(FIRST), prev: null, toldAnswered: owner({ ask: MINE, answered: true }) }
+    for (const ownerNow of [undefined, owner({ unread: 'follower' })]) expect(foldSameAsk('follower', derived, [], { ...told, ownerNow }).sameAsk).toMatchObject({ id: 'keeper', answered: true })
+    expect(foldSameAsk('follower', derived, [], { ...told, ownerNow: owner({ ask: FIRST }) }).sameAsk?.answered).toBeUndefined()
   })
 
   it('where no pass reads the question, the task is not kept behind it', () => {
