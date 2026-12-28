@@ -12,6 +12,7 @@ import { useExperimental } from '@/hooks/useExperimental';
 import { SecretInput } from '../inputs/SecretInput';
 import { SegmentedControl } from '../inputs/SegmentedControl';
 import { DictationShortcutGroup } from './DictationShortcutGroup';
+import { speedPicks, voiceSpeed } from '../../../../../src/core/tts/reading-speed';
 
 interface Props {
   config: Config;
@@ -45,6 +46,18 @@ function AnswerVoiceRow({ config, onSave }: { config: Config; onSave: OnSave }) 
       : 'Made on your own machine: the text is not sent to a voice service. With ElevenLabs, the text read aloud is.'}
     control={<SegmentedControl aria-label="Voice for answers" data-testid="tts-engine" value={setting.value} onChange={setting.set} disabled={setting.busy}
       options={[{ value: 'device', label: 'Local', testId: 'tts-engine-device' }, { value: 'elevenlabs', label: 'ElevenLabs', testId: 'tts-engine-elevenlabs' }]} />} />;
+}
+
+/** tts.speed: also set by asking the session for it (voice_settings), so any speed in use shows as picked. */
+function ReadingSpeedRow({ config, onSave }: { config: Config; onSave: OnSave }) {
+  const save = useSerialSave(config, onSave);
+  const setting = useOptimisticSetting(String(voiceSpeed(config)),
+    (speed) => save((c) => ({ tts: { ...c.tts, speed: Number(speed) } as Config['tts'] }), { rowKey: 'tts.speed' }),
+    { rowKey: 'tts.speed' });
+  return <SettingsRow label="Reading speed" error={setting.error}
+    help="How fast voice mode reads answers, from the next sentence on. ElevenLabs and the iPhone app keep their own speed for now."
+    control={<SegmentedControl aria-label="Reading speed" data-testid="tts-speed" value={setting.value} onChange={setting.set} disabled={setting.busy}
+      options={speedPicks(Number(setting.value)).map((s) => ({ value: String(s), label: `${s}\u00d7`, testId: `tts-speed-${s}` }))} />} />;
 }
 
 /** stt.pause_media: on unless turned off (src/core/stt/media-hold.ts). Saves at once. */
@@ -145,6 +158,7 @@ export function SttSection({ config, onSave, onReload }: Props) {
       {voiceConversation && (
         <SettingsGroup heading="Spoken answers" data-testid="voice-spoken-answers">
           <AnswerVoiceRow config={config} onSave={onSave} />
+          <ReadingSpeedRow config={config} onSave={onSave} />
           <SettingsRow label="ElevenLabs API key" htmlFor="tts-elevenlabs-key" help={KEY_HELP} control={
             <SecretInput id="tts-elevenlabs-key" data-testid="tts-elevenlabs-key" value={draft.elevenlabsKey} onChange={(v) => onDraft({ elevenlabsKey: v })} placeholder="sk_..." />
           } />

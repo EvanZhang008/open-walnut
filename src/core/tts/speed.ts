@@ -12,19 +12,10 @@
  * one before. Silence stays exact zeros, which the client counts pauses by (web/src/voice/pcm-feed.ts).
  */
 
-import type { Config } from '../types.js';
 import { l16ToFloat, l16ToWav, parseL16, wavPcm, type L16Format } from './pcm.js';
 import type { TtsAudio } from './types.js';
 
-export const SPEED_MIN = 0.5;
-/** The local voice is made at 0.3 to 0.7 of real time (engine-qwen.ts): any faster and it would run dry inside a sentence. */
-export const SPEED_MAX = 1.5;
-
-/** The speed the settings name, held to what stays clear; 1 for none, or for a value that is no number. */
-export function voiceSpeed(config: Config): number {
-  const speed = config.tts?.speed;
-  return typeof speed === 'number' && Number.isFinite(speed) ? Math.min(SPEED_MAX, Math.max(SPEED_MIN, speed)) : 1;
-}
+export { SPEED_MAX, SPEED_MIN, voiceSpeed } from './reading-speed.js';
 
 const HOP_S = 0.02;
 const SEARCH_S = 0.01;

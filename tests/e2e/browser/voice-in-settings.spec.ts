@@ -101,11 +101,15 @@ test('the sidebar has no Voice entry; Settings > Voice shows the recordings', as
 test('Spoken answers: the ElevenLabs key is set in Settings > Voice once voice conversation is on', async ({ page }) => {
   // 2026-11-22: the voice that reads answers aloud had no field anywhere, only the config file.
   let flagOn = false
+  // Told "read faster", the session saved a speed that is none of the picks.
+  let speed = 1.4
   const puts: Record<string, unknown>[] = []
   await page.route((url) => url.pathname === '/api/config', async (route) => {
     const method = route.request().method()
     if (method === 'PUT') {
-      puts.push(JSON.parse(route.request().postData() ?? '{}'))
+      const put = JSON.parse(route.request().postData() ?? '{}')
+      puts.push(put)
+      speed = put.tts?.speed ?? speed
       // Nothing reaches the shared fixture server's config: answer with what it holds.
       const res = await route.fetch({ method: 'GET', postData: undefined })
       return route.fulfill({ response: res })
@@ -114,6 +118,7 @@ test('Spoken answers: the ElevenLabs key is set in Settings > Voice once voice c
     const res = await route.fetch()
     const json = await res.json()
     json.config.experimental = { ...(json.config.experimental ?? {}), voice_conversation: flagOn }
+    json.config.tts = { ...(json.config.tts ?? {}), speed }
     return route.fulfill({ response: res, json })
   })
   await routeRecordings(page)
@@ -142,6 +147,13 @@ test('Spoken answers: the ElevenLabs key is set in Settings > Voice once voice c
   await expect(pick.getByRole('radio', { name: 'Local' })).toBeChecked()
   await expect(group).toContainText('is not sent to a voice service')
   await group.screenshot({ path: 'test-results/voice-spoken-answers-local.png' })
+  const speeds = group.getByTestId('tts-speed')
+  await expect(speeds.getByRole('radio')).toHaveText(['0.8\u00d7', '1\u00d7', '1.25\u00d7', '1.4\u00d7', '1.5\u00d7'])
+  await expect(group.getByTestId('tts-speed-1.4')).toBeChecked()
+  await group.getByTestId('tts-speed-1.25').click()
+  await expect.poll(() => puts.some((b) => (b.tts as { speed?: number } | undefined)?.speed === 1.25), { timeout: 15_000 }).toBe(true)
+  await expect(group.getByTestId('tts-speed-1.25')).toBeChecked()
+  await expect(speeds.getByRole('radio')).toHaveCount(4)
   await pick.getByText('ElevenLabs').click()
   await expect.poll(() => puts.some((b) => (b.tts as { engine?: string } | undefined)?.engine === 'elevenlabs'), { timeout: 15_000 }).toBe(true)
   await group.getByTestId('tts-elevenlabs-key').fill('sk_test_key_for_the_spec')
