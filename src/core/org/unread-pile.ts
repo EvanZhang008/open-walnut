@@ -66,14 +66,18 @@ const minute = (at: string): string => at.slice(5, 16).replace('T', ' ');
 const where = (p: UnreadPile): string => p.parts.map((x) => `${x.req === undefined ? 'its first post' : `#${x.req}`}: ${x.at.length} (${x.at.map(minute).join(', ')})`).join('; ');
 
 /**
- * The hint's words for `piles`. Its list of what to keep names the kinds a summary lost in trials (2026-12-27: of 1,223 points
- * in 22 long cards, 61 were lost without it and 15 to 18 with it). Pure.
+ * The hint's words for `piles`. What they name to keep is what summaries lost. In trials (2026-12-27: of 1,223 points in 22
+ * long cards, 61 were lost without that list and 15 to 18 with it), then on ten real cards (2026-12-28: seven lost 21, most of
+ * them not done, not checked, a risk or a question to him, and once a whole earlier summary; so "Still open" and the last look
+ * through). Two cards at once, 30 cards, 1,640 points: the words
+ * before lost 23 and 24, of the 716 still open 8 and 7; these 19 and 5. Pure.
  */
 export function pileText(piles: readonly UnreadPile[]): string {
   const each = piles.map((p) => `- ${p.id} ${JSON.stringify(p.title)}, ${p.n} replies: ${where(p)}. thread_update {"id":"${p.id}","reply":"...","covers":"${p.newest}"}`).join('\n');
   return `replies pile up unread, and he has to read them one by one. On ${piles.length === 1 ? 'the card below' : 'each card below'} write one that takes their place, so he reads once. `
-    + 'Read the card first (thread_get), then write it reply by reply, for what you leave out he never sees: each question of his headed "You asked: ..." with its answer; every number, date, failure, loss, risk, limit and deadline that still holds; '
-    + 'what was checked and how, what was not, what is not done yet. Say what came twice once, leave out only what is no longer true, and before you send it look through each reply once more for a point yours has not. '
-    + 'A title names in a few words what he asked for, never what was found: where he asked for more there than that of the card or of a Request says, give a more general one in the same call: "title":"...", "request":{"in":"#<its number>","title":"..."}. A decision that waits there stays as it is, and your reply stands beside it.\n'
+    + 'Read the card first (thread_get), then write it reply by reply, for what you leave out he never sees: each question of his headed "You asked: ..." with its answer; every number, date, failure, loss, risk, limit and deadline that still holds, never surer than its source; '
+    + 'what was checked and how. Say what came twice once, else rather longer than cut. End with "Still open": what is not done, not checked or not known, and what he has to decide, or "none". '
+    + 'Then go through every old reply once more: every point of an earlier summary, each thing not done, not checked, gone wrong or lost, and each question to him that no waiting decision there asks is in yours, unless you can name the later message that settled it. '
+    + 'A title names in a few words what he asked for, never what was found: where he asked for more there than that of the card or of a Request says, give a more general one in the same call: "title":"...", "request":{"in":"#<its number>","title":"..."}. A decision that waits there stays as it is, beside yours.\n'
     + each;
 }
