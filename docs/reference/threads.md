@@ -1460,7 +1460,16 @@ its words, when a reply opens it more than once), at most 6, each a line of its 
   id, never by its words. A Request it leaves with no other answer is named by it; a line with no words of its own answers
   him with the decision; a decision a held reply stored early and the thread_update asked anew is one message
   (`tests/e2e/reply-card-decision-new-request.test.ts`). In a later turn the same choices are no sign, and the line is a
-  new asking. A line that asks another decision takes the first one's place in any turn, the one whose thread_update
+  new asking.
+  Words join only within one turn. A line of a later turn that asks the same decision (its question, or decision="same")
+  with words of its own gives that decision's words whole, as the agents are told ("It replaces the last one"): they are the
+  message he decides on, under the same decision id, and what it said before stays on the thread as the asking it replaced,
+  read, behind the new one (2026-12-28: two drafts of one letter stood in one message, so he read the old and approved the
+  new). Which turn the standing words are of is read from the turn's bound and its write, never from the texts
+  (`reply-card-op.ts` `saidThisTurn`); a line with no words changes none. An asking that came with words answering him goes
+  behind too when the same question is put anew under its id (`thread-requests-replies.ts` `putAnew`); under another
+  question its words stay his to read. A thread_update's `reply` replaces the same way, and holds 16,000 characters, stored whole.
+  A line that asks another decision takes the first one's place in any turn, the one whose thread_update
   asked the first too (2026-12-27: that line yielded, its words were filed as a plain answer and he was never asked).
   It asks another only where it says decision="new", or gives choices of its own that are not the ones that wait, as a
   set of labels; no words, links or numbers are compared (`src/core/org/reply-card-asks.ts` `asksAnother`). A stored
@@ -1473,7 +1482,8 @@ its words, when a reply opens it more than once), at most 6, each a line of its 
   its turn's thread_update asked keeps its words and buttons; the line's words are filed as an answer, and where it gave
   an `ask=` of its own the session's next message says how to ask another (`asksUnheard`, `reply-card-told.ts` `UNHEARD_ASK`). A decision he wrote on and did not make is asked again whole by the first line after his
   words: under its own question, the line's words and then its own, what each choice leads to on the buttons
-  (`askedAgainWhole`). A line whose words ask him something may ask another decision with these choices: the
+  (`askedAgainWhole`); where the line names the decision itself (`namesDecision`: its question, or decision="same"), its words
+  alone, for they are the decision's new words and two drafts never stand together. A line whose words ask him something may ask another decision with these choices: the
   older question, words and what its choices lead to then stand below as text, and no button says them.
   A line's question is its `ask=`, else the bold question its words put to him (never "You asked: ..."), else its
   `latest`, which is the card's newest line and names no question (`src/lib/card-question.ts`, one rule for the turn's
