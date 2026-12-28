@@ -47,6 +47,11 @@
  * quiet), the machine only says the conversation leaves it (`leave-take`); what holds nothing
  * over the room is dropped, anything else is kept and heard aside by useVoiceConversation.
  *
+ * A dictation on the same page has the one microphone (`dictating`): what is said then is said to a
+ * box (2026-12-28: it went to the session as well, a pause after it was said). The machine hears
+ * nothing meanwhile, reads nothing over it (an answer being read stops as for a tap, one that comes
+ * waits), and when the dictation ends it reads what waited and listens in a take of its own.
+ *
  * The reducer returns the next state and the effects to run (open a take, send,
  * speak, stop speaking); useVoiceConversation runs them. Keeping the decisions
  * here, with no timers or browser calls, is what lets tests walk every path.
@@ -89,6 +94,9 @@ export interface VoiceState {
   /** The running turn's answer was cut and they have said nothing since: their next words mute the rest of it.
    *  Over once they do, once a take stays quiet, and with the turn. */
   cut?: boolean;
+  /** A dictation's microphone is open on this page: what is said is a box's. Nothing is heard as a take or
+   *  as a talk-over, and nothing is read over it; an answer that comes waits (`pending`) until it ends. */
+  dictating?: boolean;
 }
 
 export type VoiceEffect =
@@ -163,6 +171,8 @@ export type VoiceEvent =
   | { type: 'stop-word' }
   /** The mic did not open again (after a pause). */
   | { type: 'mic-failed'; error: string }
+  /** A dictation's microphone opened (`on`: from the press on its key) or closed on this page (utils/dictation-live.ts). */
+  | { type: 'dictation'; on: boolean }
   /** The big button. `sound`: the take running now picked up something louder than the room. */
   | { type: 'tap'; sound?: boolean };
 
@@ -277,8 +287,27 @@ function resume(state: VoiceState): Step {
   };
 }
 
-/** Listening with nothing heard, and not because the person asked to talk: an answer may start. */
-const quietListening = (state: VoiceState) => state.phase === 'listening' && !state.heard && !state.listenFirst;
+/** Listening with nothing heard, and not because the person asked to talk or talks to a box: an answer may start. */
+const quietListening = (state: VoiceState) => state.phase === 'listening' && !state.heard && !state.listenFirst && !state.dictating;
+
+/**
+ * Nobody spoke into the open take. An answer the talk-over held goes on; one that waited is read; a turn still
+ * working is waited for again, so the rest of its answer is read; otherwise it keeps listening, and an answer may
+ * start. `anew`: what the take recorded was said to a box (a dictation), so it listens in a take of its own.
+ */
+function nobodySpoke(state: VoiceState, anew = false): Step {
+  state = state.cut ? { ...state, cut: false } : state;
+  if (state.hold) return resume(state);
+  if (state.pending) return speakHeld(state);
+  if (state.turn) return { state: { ...state, phase: 'waiting', listenFirst: false }, effects: [{ type: 'leave-take' }] };
+  return anew ? listen(state, [{ type: 'leave-take' }]) : same({ ...state, listenFirst: false });
+}
+
+/** What the microphone tells the machine: none of it counts while a dictation has the microphone. */
+const HEARD: ReadonlySet<VoiceEvent['type']> = new Set(['speech-start', 'end-of-speech', 'barge-in', 'stop-word', 'take-quiet']);
+
+/** While a dictation records the person has the floor: a wait for the session is a take, which nothing is read into (`quietListening`). */
+const aside = (step: Step): Step => (step.state.dictating && step.state.phase === 'waiting' ? listen(step.state, step.effects) : step);
 
 /** The turn ended with its answer already said as it streamed; `line` is added after it. */
 function streamedReply(state: VoiceState, line: string | null, continues: boolean): Step {
@@ -306,7 +335,8 @@ function streamedReply(state: VoiceState, line: string | null, continues: boolea
  * never keeps an answer nobody will resume, and a held answer is never read twice.
  */
 export function reduceVoice(state: VoiceState, event: VoiceEvent): Step {
-  const step = reduce(state, event);
+  if (state.dictating && HEARD.has(event.type)) return same(state);
+  const step = aside(reduce(state, event));
   if (!state.hold) return step;
   const inTake = (step.state.phase === 'listening' || step.state.phase === 'transcribing') && step.state.take === state.take;
   if (step.state.hold && inTake) return step;
@@ -349,7 +379,8 @@ function reduce(state: VoiceState, event: VoiceEvent): Step {
         return text ? { state: paused, effects: [{ type: 'keep-words', text }] } : same(paused);
       }
       // Noise, a cough: nothing to send; an answer the talk-over held goes on, one that came meanwhile is read, else keep listening.
-      if (!text) return state.hold ? resume(state) : state.pending ? speakHeld(state) : listen(state);
+      // (While a dictation records nothing is read: the answer waits on, and one the take held is cut.)
+      if (!text) return state.dictating ? listen(state) : state.hold ? resume(state) : state.pending ? speakHeld(state) : listen(state);
       // They said something new: an answer that came while they talked is stale now, and so is the rest of a turn
       // they cut to say it (what the session writes after it got these words is read: the send opens the turn again).
       const stale: VoiceEffect[] = state.turn && state.cut ? [{ type: 'mute-turn' }] : [];
@@ -441,13 +472,23 @@ function reduce(state: VoiceState, event: VoiceEvent): Step {
 
     case 'take-quiet':
       if (state.phase !== 'listening' || state.heard || !state.listenFirst) return same(state);
-      state = state.cut ? { ...state, cut: false } : state;
-      // Nobody spoke after all. An answer the talk-over held goes on; one that waited is read; a turn still working
-      // is waited for again, so the rest of its answer is read; otherwise it keeps listening, and an answer may start.
-      if (state.hold) return resume(state);
-      if (state.pending) return speakHeld(state);
-      if (state.turn) return { state: { ...state, phase: 'waiting', listenFirst: false }, effects: [{ type: 'leave-take' }] };
-      return same({ ...state, listenFirst: false });
+      return nobodySpoke(state);
+
+    case 'dictation': {
+      if (event.on === !!state.dictating) return same(state);
+      if (event.on) {
+        const box: VoiceState = { ...state, dictating: true };
+        // What they were saying to the voice ends here, unsent (it is kept aside), and the take that opens is the box's.
+        if (state.phase === 'listening') return listen(box, [{ type: 'leave-take' }]);
+        // An answer being read stops, as for a tap: its sound would be in what they dictate.
+        if (state.phase === 'speaking') return interrupt(box);
+        // (A wait becomes a take: `aside`. A take being heard was said before: it goes out. Paused stays paused.)
+        return same(box);
+      }
+      const back: VoiceState = { ...state, dictating: false };
+      // Nobody spoke to the voice meanwhile: an answer that waited is read, a turn still working is waited for, else it listens.
+      return back.phase === 'listening' ? nobodySpoke(back, true) : same(back);
+    }
 
     case 'speech-done':
       if (state.phase !== 'speaking') return same(state);
@@ -470,7 +511,8 @@ function reduce(state: VoiceState, event: VoiceEvent): Step {
         // its words are kept in the composer (never dropped by a tap, never sent unasked).
         case 'listening':
           if (state.heard) return { state: { ...state, phase: 'transcribing' }, effects: [{ type: 'finish-take', take: state.take }] };
-          if (event.sound) return { state: { ...state, phase: 'transcribing', pauseIfEmpty: true }, effects: [{ type: 'finish-take', take: state.take }] };
+          // (A sound in a take that is a dictation's is the box's, not this take's.)
+          if (event.sound && !state.dictating) return { state: { ...state, phase: 'transcribing', pauseIfEmpty: true }, effects: [{ type: 'finish-take', take: state.take }] };
           return { state: { ...state, phase: 'paused' }, effects: [{ type: 'leave-take' }] };
         case 'transcribing':
           return same(state);

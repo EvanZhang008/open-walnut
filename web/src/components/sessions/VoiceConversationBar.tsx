@@ -33,6 +33,9 @@ const UNHEARD = { title: 'Did not catch that', hint: 'Tap to interrupt' };
 // (voice-conversation.css), and 'Can\'t hear "stop"' was cut in every window under 470 px where this one is
 // whole from 420 px on (measured in Chromium on Linux). The hint has the long form.
 const STOP_WORD_OFF = { title: 'Tap to stop', hint: 'Can\'t hear "stop": tap, or say a whole sentence, to interrupt' };
+// A dictation has the microphone (the machine's `dictating`): what is said goes to its box, so the keys do not say
+// "Listening", and say when they will again. A tap still pauses.
+const DICTATING = { title: 'Dictating', hint: 'Voice mode waits until the dictation ends', button: 'Pause' };
 
 function OrbIcon({ phase, busy }: { phase: VoicePhase; busy: boolean }) {
   if (busy || phase === 'transcribing' || phase === 'waiting') {
@@ -89,7 +92,8 @@ function voiceStatus(voice: VoiceStatusOf) {
   // Over an answer that sounds, as the line above: that is when the word would be said. It stands before
   // "Did not catch that": that is about one sound, this about every one.
   const stopWordOff = voice.stopWordOff && phase === 'speaking' && !gettingReady;
-  const status = gettingReady ? GETTING_READY
+  const dictating = !!voice.state?.dictating && phase === 'listening';
+  const status = gettingReady ? GETTING_READY : dictating ? DICTATING
     : hearingMore ? { ...STATUS[phase], title: STATUS.listening.title, hint: HEARING_MORE_HINT }
       : stopWordOff ? { ...STATUS[phase], ...STOP_WORD_OFF }
         : unheard ? { ...STATUS[phase], ...UNHEARD } : STATUS[phase];

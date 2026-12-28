@@ -50,7 +50,29 @@ export function dictationPlacesIn(root: Pick<Element, 'contains'>): Element[] {
 /** A dictation is running whose mic key is inside `root` (a list: the field it writes into is one of its fields). */
 export const dictatingIn = (root: Pick<Element, 'contains'>): boolean => dictationPlacesIn(root).length > 0;
 
-/** Told when a dictation starts or ends anywhere on the page. */
+/**
+ * The dictations whose microphone is open on this page, or opening since the press on their key:
+ * every mic key and the quick bar (useSpeechToText.ts says so), and a camera recording with sound,
+ * whose words go in the message the same way (useClipRecorder.ts). The page has one microphone: a
+ * voice conversation open on it hears the same sound, so it stands aside while one of these runs
+ * (useVoiceConversation.ts). 2026-12-28: a sentence dictated into the box with voice mode on went
+ * to the session as a message of its own, a pause after it was said. Whatever else opens the
+ * microphone for words holds this too (tests/web/voice/dictation-mic-guard.test.ts).
+ */
+const mics = new Set<symbol>();
+
+/** A dictation's microphone opens; call the returned function once it is closed (or the press was taken back). */
+export function holdDictationMic(): () => void {
+  const id = Symbol('dictation mic');
+  mics.add(id);
+  tell();
+  return () => { if (mics.delete(id)) tell(); };
+}
+
+/** A dictation has the microphone now, somewhere on this page. */
+export const dictationMicOpen = (): boolean => mics.size > 0;
+
+/** Told when a dictation starts or ends anywhere on the page, and when one opens or closes its microphone. */
 export function onDictationChange(fn: () => void): () => void {
   listeners.add(fn);
   return () => { listeners.delete(fn); };

@@ -6,7 +6,7 @@
  */
 
 import { DraftLanes, LANE_MAX_MS, openRecorderLane, testLaneMaxMs } from '@/utils/recorder-draft-lanes';
-import { holdLiveTake } from '@/utils/dictation-live';
+import { holdDictationMic, holdLiveTake } from '@/utils/dictation-live';
 import { blobToBase64 } from '@/utils/blob-base64';
 import { useState, useRef, useCallback, useEffect } from 'react';
 import {
@@ -288,6 +288,10 @@ export function useSpeechToText({ onTranscribe, onDraft, onRefine, onTake, langu
   const [finishTick, setFinishTick] = useState(0);
   const busyRenderedRef = useRef(false);
   busyRenderedRef.current = isRecording || isTranscribing;
+  // From the press on the key (the mic still opening) until the recording stops, the page knows this
+  // dictation has the microphone (dictation-live.ts): a voice conversation open on it stands aside.
+  const micInUse = micOpening || isRecording;
+  useEffect(() => (micInUse ? holdDictationMic() : undefined), [micInUse]);
   const isMountedRef = useRef(true);
   // Reset on every mount, not just set-false on unmount: this component can be
   // unmounted+remounted while a recording's async onstop is still pending (parent

@@ -9,6 +9,7 @@ import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { log } from '@/utils/log';
 import { DICTATION_AUDIO_CONSTRAINTS } from '@/utils/mic-constraints';
 import { openCapture } from '@/utils/capture-open';
+import { holdDictationMic } from '@/utils/dictation-live';
 import { acquireMediaHold, type MediaHoldHandle } from '@/api/media-hold';
 import {
   MAX_CLIP_MS, STILL_EVERY_MS, extensionFor, pickRecorderType, pickStills, signatureDiff, stillName,
@@ -50,6 +51,8 @@ interface Running {
   mic: MediaStream | null;
   /** The music stays off while the recording's microphone is open, as with voice input. */
   hold: MediaHoldHandle | null;
+  /** Its sound is turned into words for the message, as a dictation's: the page is told so until it ends (dictation-live.ts). */
+  said: (() => void) | null;
   startedAt: number;
   samples: Sample[];
   lastSig: Uint8Array | null;
@@ -97,6 +100,8 @@ export function useClipRecorder(onLimit: () => void): ClipRecorder {
     setStarting(true);
     setSoundNote('');
     let mic: MediaStream | null = null;
+    // What is said from here on is the recording's: a voice conversation open on the page stands aside (dictation-live.ts).
+    const said = opts.sound ? holdDictationMic() : null;
     try {
       if (opts.sound) {
         try {
@@ -114,8 +119,11 @@ export function useClipRecorder(onLimit: () => void): ClipRecorder {
     // Closed (or cancelled) while the browser asked: the microphone it gave goes off at once.
     if (attempt.cancelled || !alive.current || stream.getVideoTracks().every((t) => t.readyState === 'ended')) {
       stopStream(mic);
+      said?.();
       return false;
     }
+    // No microphone after all: the recording has no sound, and nothing said is its.
+    if (!mic) said?.();
     const tracks = [...stream.getVideoTracks(), ...(mic?.getAudioTracks() ?? [])];
     const type = pickRecorderType('video', (t) => MediaRecorder.isTypeSupported(t));
     let recorder: MediaRecorder;
@@ -123,6 +131,7 @@ export function useClipRecorder(onLimit: () => void): ClipRecorder {
       recorder = new MediaRecorder(new MediaStream(tracks), { ...(type ? { mimeType: type } : {}), videoBitsPerSecond: 2_500_000 });
     } catch (err) {
       stopStream(mic);
+      said?.();
       log.warn('camera', 'video recorder did not start', { error: String(err) });
       return false;
     }
@@ -134,7 +143,7 @@ export function useClipRecorder(onLimit: () => void): ClipRecorder {
     const r: Running = {
       recorder, chunks: [], type: recorder.mimeType || type || 'video/webm',
       soundRecorder, soundChunks: [], soundType: soundRecorder?.mimeType || soundType || 'audio/webm',
-      mic, hold: mic ? acquireMediaHold('camera') : null, startedAt: performance.now(), samples: [], lastSig: null, base: opts.base, video,
+      mic, hold: mic ? acquireMediaHold('camera') : null, said: mic ? said : null, startedAt: performance.now(), samples: [], lastSig: null, base: opts.base, video,
       timer: setInterval(() => {
         const cur = run.current;
         if (!cur) return;
@@ -159,6 +168,7 @@ export function useClipRecorder(onLimit: () => void): ClipRecorder {
     clearInterval(r.timer);
     stopStream(r.mic);
     r.hold?.release();
+    r.said?.();
     run.current = null;
     setRecording(false);
   }, []);

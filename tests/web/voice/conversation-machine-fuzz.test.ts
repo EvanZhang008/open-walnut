@@ -14,6 +14,8 @@
  *  - an answer the speaker holds (a sound over it) is resumed once or cut once, never
  *    both and never neither: the state says it is held exactly while the speaker holds it,
  *    and only inside the take that decides;
+ *  - while a dictation has the microphone nothing it hears is a take, a talk-over or a stop
+ *    word, no take ends as a message, and the voice starts only when asked (Replay);
  *  - no state is a dead end: a tap, or the events the machine waits for, always
  *    lead back to listening.
  */
@@ -57,6 +59,7 @@ function randomEvent(r: () => number, state: VoiceState): VoiceEvent {
     { type: 'mic-failed', error: 'no mic' },
     { type: 'tap', sound: r() < 0.5 }, { type: 'tap', sound: r() < 0.5 },
     { type: 'take-quiet' },
+    { type: 'dictation', on: r() < 0.5 },
   ])
 }
 
@@ -67,7 +70,8 @@ function step(state: VoiceState, event: VoiceEvent, world: World): VoiceState {
   world.trail.push(`${event.type}${'take' in event ? `#${event.take}` : ''}@${state.phase}`)
   const has = (type: VoiceEffect['type']) => effects.some((e) => e.type === type)
 
-  if (event.type === 'speech-start' && state.phase === 'listening') world.heard = true
+  // (Not while a dictation records: the hook hears nothing then, and the machine takes no speech for its own.)
+  if (event.type === 'speech-start' && state.phase === 'listening' && !state.dictating) world.heard = true
   // The mic is gone: whatever take was open went with it.
   if (event.type === 'mic-failed') world.openTake = null
 
@@ -84,7 +88,8 @@ function step(state: VoiceState, event: VoiceEvent, world: World): VoiceState {
         break
       case 'leave-take':
         expect(world.openTake, `discarded with no take open, ${where()}`).not.toBeNull()
-        expect(world.heard, `a take with speech in it was thrown away, ${where()}`).toBe(false)
+        // (A dictation that begins leaves it unsent: the hook hears it aside, and its words wait over the box.)
+        expect(world.heard && event.type !== 'dictation', `a take with speech in it was thrown away, ${where()}`).toBe(false)
         world.openTake = null
         break
       case 'send':
@@ -111,12 +116,23 @@ function step(state: VoiceState, event: VoiceEvent, world: World): VoiceState {
         expect(world.held, `a voice started over an answer still held, ${where()}`).toBe(false)
         // Replay is the person's own ask, so it may start in a take they asked for, and so may an answer once
         // that take stayed quiet (take-quiet: nobody spoke into it); never over words already heard.
-        expect(state.phase === 'listening' && !!(state.heard || (state.listenFirst && event.type !== 'replay' && event.type !== 'take-quiet')), `the voice started over the person, ${where()}`).toBe(false)
+        // The same once a dictation ended: what was said went to a box, and nobody spoke to the voice.
+        expect(state.phase === 'listening' && !!(state.heard || (state.listenFirst && event.type !== 'replay' && event.type !== 'take-quiet' && event.type !== 'dictation')), `the voice started over the person, ${where()}`).toBe(false)
+        if (state.dictating && state.phase !== 'speaking') expect(event.type === 'replay' || event.type === 'dictation', `the voice started over a dictation on ${event.type}, ${where()}`).toBe(true)
         expect(next.phase, `a voice with no speaking phase, ${where()}`).toBe('speaking')
         break
     }
   }
 
+  // A dictation has the microphone: what it hears moves nothing, no take ends as a message, and a wait is a take.
+  if (state.dictating) {
+    if (['speech-start', 'end-of-speech', 'barge-in', 'stop-word', 'take-quiet'].includes(event.type)) expect(next, `${event.type} was heard over a dictation, ${where()}`).toBe(state)
+    expect(has('finish-take'), `a take ended as a message while a dictation recorded, ${where()}`).toBe(false)
+  }
+  if (next.dictating) {
+    expect(next.phase, `waiting with a dictation recording, ${where()}`).not.toBe('waiting')
+    if (next.phase === 'listening') expect(next.heard, `speech heard in a dictation's take, ${where()}`).toBe(false)
+  }
   // A stop word that cut an answer leaves nothing of it waiting to be read later.
   if (event.type === 'stop-word' && (has('stop-speaking') || has('mute-turn')) && state.phase !== 'speaking') {
     expect(next.pending ?? null, `a stopped answer still waits to be read, ${where()}`).toBeNull()

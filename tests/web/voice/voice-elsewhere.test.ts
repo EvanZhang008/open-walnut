@@ -507,6 +507,16 @@ describe('the word for where the conversation is', () => {
     expect(voiceStatusWord(unheard)).toBe('Speaking')
   })
 
+  // 2026-12-28: with a dictation recording, the keys said "Listening" over words that were going to the box.
+  it('while a dictation has the microphone the keys say "Dictating", not "Listening", and the card says it with them', () => {
+    const dictating = (phase: VoicePhase) => { const voice = conversation(phase); return { ...voice, state: { ...voice.state!, dictating: true } } as VoiceConversation }
+    expect(shown(dictating('listening'))).toBe('Dictating')
+    expect(hint(dictating('listening'))).toBe('Voice mode waits until the dictation ends')
+    expect(voiceStatusWord(dictating('listening'))).toBe('Dictating')
+    // The other phases say what they are: a take said before it is still sent, and paused is paused.
+    for (const phase of PHASES.filter((p) => p !== 'listening')) expect(shown(dictating(phase)), phase).toBe(shown(conversation(phase)))
+  })
+
   it('names each phase as the design does', () => {
     expect(voiceStatusWord(conversation('listening'))).toBe('Listening')
     expect(voiceStatusWord(conversation('transcribing'))).toBe('Sending')

@@ -27,6 +27,9 @@
  * it was over the room. Otherwise it is heard aside (`hearAside`): its words wait over the
  * composer, never sent on their own, and one that cannot be heard keeps its recording and says so.
  * A take still being said is kept in the browser as far as it got, for a page that goes away.
+ *
+ * A dictation on this page has the same microphone: while one records, the conversation stands aside
+ * (the machine's `dictating`), so what is said to a box is never a take, and it listens again when it ends.
  */
 
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
@@ -51,7 +54,7 @@ import { takeUpUnheard, unheardTakes, VOICE_SURFACE, type Unheard } from '../voi
 import { unsentLines, type UnsentLine, type UnsentLineText } from '../voice/unsent-lines';
 import { blobToBase64 } from '../utils/blob-base64';
 import { deadlineSignal } from '../utils/deadline-signal';
-import { holdLiveTake } from '../utils/dictation-live';
+import { dictationMicOpen, holdLiveTake, onDictationChange } from '../utils/dictation-live';
 import { log } from '../utils/log';
 import { newUserUuid } from '../utils/thread-tree';
 import { useEvent } from './useWebSocket';
@@ -420,7 +423,7 @@ export function useVoiceConversation(
     if (event.type === 'transcribed' && event.stop && step.state.take !== current.take && overAnswerRef.current.take === current.take && overAnswerRef.current.between) reportCut();
     // A tap can end a take in the middle of a word: that take is heard whole.
     if (event.type === 'tap') ahead().drop();
-    for (const effect of step.effects) runEffect(effect, mayHold);
+    for (const effect of step.effects) runEffect(effect, mayHold, current.phase === 'listening' && current.heard);
     // The turn ended with nothing more of it read, or left to read: it was cut there.
     if (event.type === 'reply' && !step.state.turn && !step.state.pending) tellHeldCut();
     // After the effects: a take the pause leaves is taken from the mic before it goes off.
@@ -465,7 +468,8 @@ export function useVoiceConversation(
         // held by a sound that stopped the voice, or waiting for its next piece.
         armed: () => {
           const s = stateRef.current;
-          if (!current() || !s) return false;
+          // (Never while a dictation records: a "stop" said to a box is the box's.)
+          if (!current() || !s || s.dictating) return false;
           if (s.phase === 'speaking') return speakerRef.current?.outputLevel() !== null;
           return answerUnderWay(s);
         },
@@ -689,7 +693,7 @@ export function useVoiceConversation(
     });
   };
 
-  const runEffect = (effect: VoiceEffect, mayHold = false) => {
+  const runEffect = (effect: VoiceEffect, mayHold = false, spoke = false) => {
     const mic = micRef.current;
     const gen = genRef.current;
     switch (effect.type) {
@@ -704,6 +708,8 @@ export function useVoiceConversation(
         takeSoundRef.current.begin();
         // A recording that stood by while the take before was read is this take: what was over the room in it counts for it.
         if (mic?.standingBy && standbySoundRef.current.sound) bySoundRef.current = effect.take;
+        // A dictation records: this take is the box's, and nothing of it is recorded here (a take of its own opens when it ends).
+        if (stateRef.current?.dictating) { mic?.discardTake(); return; }
         if (mic) mic.startTake();
         else void reopenMic(gen).then((m) => {
           // Still this take: a tap or a pause in between started another one or none.
@@ -714,7 +720,8 @@ export function useVoiceConversation(
         });
         return;
       case 'leave-take':
-        leaveTake(mic, mayHold);
+        // (`spoke`: speech was heard in it, which only a dictation that begins leaves unsent.)
+        leaveTake(mic, mayHold, 'line', spoke);
         return;
       case 'finish-take': {
         const take = effect.take;
@@ -1092,6 +1099,8 @@ export function useVoiceConversation(
       setOpening(false);
       log.info('voice', 'voice conversation opened', { sessionId: sessionRef.current, engine: tts, mic: mic.processing });
       for (const effect of step.effects) runEffect(effect);
+      // Opened while a dictation records: it stands aside from its first sample.
+      if (dictationMicOpen()) dispatch({ type: 'dictation', on: true });
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [stop]);
@@ -1150,6 +1159,15 @@ export function useVoiceConversation(
 
   const asideDismiss = useLeanCallback((id: number) => unsentLines.remove(id), []);
 
+  // A dictation's microphone opened or closed on this page (utils/dictation-live.ts): the machine stands aside, or listens again.
+  const dictationTold = useLeanCallback(() => {
+    const on = dictationMicOpen();
+    // A recording that stood by is of before the dictation: it ends here, heard aside if anything was said in it.
+    if (on && stateRef.current && !stateRef.current.dictating) leaveStandby(micRef.current);
+    dispatch({ type: 'dictation', on });
+  }, [dispatch]);
+  useEffect(() => onDictationChange(dictationTold), [dictationTold]);
+
   // A take that picked up sound is never dropped by a tap (conversation-machine.ts).
   const tap = useLeanCallback(() => dispatch({ type: 'tap', sound: takeHoldsSound() }), [dispatch]);
 
@@ -1189,6 +1207,8 @@ export function useVoiceConversation(
       if (at && stoppedShownRef.current) { stoppedShownRef.current = false; setStoppedReading(null); }
       if (at && at.at > 0) lastReadRef.current = at.text;
       if (!mic || !s) return;
+      // A dictation records: what the microphone hears is the box's, so none of it is measured, heard or kept here.
+      if (s.dictating) { setLevel(0); setHearingMore(false); return; }
       const { rms, warning } = mic.sample();
       setMicWarning(warning);
       setLevel((prev) => prev * 0.6 + Math.min(1, rms * 4) * 0.4);
