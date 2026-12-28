@@ -1693,6 +1693,12 @@ changes one goes through `src/core/sessions/session-binding.ts`:
 - A host names `SESSION_BIND_CAP` (`session-bind-v1`) when it answers the member. Without it a
   side question on its sessions is answered by a fresh fork (no prewarmed copy is made), and a
   promote is refused with nothing written.
+- A task deleted or merged away changes its sessions' task on the leader (`retaskSessionRows`), and
+  each session a host runs is told to that host (`src/core/sessions/host-task-told.ts`). A host that
+  was away, or whose record names another task than the leader's row, is told again; the leader's
+  row is kept meanwhile. Only a host that took the task twice and still names another, or that
+  answers five asks with a refusal, counts in Walnut Health (`host-session-ownership:<host>`). 2026-12-28: the host was never told, sent its row
+  three days after the delete, and the health alarm rang.
 
 Two callers today: a side question that takes the prewarmed copy renames its lane
 (`side-thread-manager.ts`), and a side thread made a task takes the task and loses the lane
@@ -1704,7 +1710,8 @@ promoted and the next promote finishes it with the same task. A copy a thread ho
 standby again, whatever its lane reads (`heldByThread`). Guard:
 `tests/core/sessions/session-binding-guard.test.ts` (no record update names `lane`; the files that
 name `taskId` or `project` in one are listed). Tests: `tests/core/sessions/session-binding.test.ts`,
-`tests/core/side-thread-promote-host.test.ts`, `tests/core/side-thread-manager.test.ts`.
+`tests/core/sessions/host-task-told.test.ts`, `tests/core/side-thread-promote-host.test.ts`,
+`tests/core/side-thread-manager.test.ts`.
 
 ## One daemon source, and auto-deploy
 

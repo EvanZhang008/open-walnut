@@ -280,6 +280,14 @@ describe('a session its host judges, on that host', () => {
     expect(mocks.onJudgingHost).not.toHaveBeenCalled()
   })
 
+  it('that names a task alone (one deleted or merged away) is no activity in the session', async () => {
+    const before = (await getSessionByClaudeId(OWN))!.lastActiveAt
+    await new Promise((resolve) => { setTimeout(resolve, 5) })
+    await bindOwnSession(OWN, { taskId: 'task-9' })
+    const row = await getSessionByClaudeId(OWN)
+    expect(row).toMatchObject({ taskId: 'task-9', lastActiveAt: before })
+  })
+
   it('refuses a row that is another host\'s', async () => {
     mocks.asHost.on = true
     process.env.WALNUT_HOST_KEY = 'otherbox'

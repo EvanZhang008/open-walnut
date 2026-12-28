@@ -1,8 +1,8 @@
 /**
  * A host named a session that is not its own (handed-sessions.ts): a born row of an id nobody
  * handed it, an id handed to another host, a rename into another session's row, a start's answer
- * naming another host's session, a record of a session another host runs, a row or fact naming
- * another task than the one its session is for. Nothing of it is applied;
+ * naming another host's session, a record of a session another host runs, a row naming another task
+ * than the one its session is for after its host took that one (sessions/host-task-told.ts). Nothing of it is applied;
  * this says so once per host and session (a host repeats its records at every link), and counts it
  * in one Walnut Health item per host (audience.ts: no needsYou, so never a popup), since a host that
  * does this is broken or not to be trusted, which is Walnut's to look into.
@@ -15,7 +15,7 @@ const conditions = healthConditions('host-session-ownership')
 /** `host\nsid` already said; bounded, cleared when full. */
 const said = saidOnce(5_000)
 
-/** `task`: a row the leader holds whose patch named another task (the leader's task was kept). */
+/** `task`: a row the leader holds whose host took its task and names another one later (the leader's was kept). */
 export type RefusedWhat = 'row' | 'answer' | 'record' | 'task'
 
 export function refusedSessionsKey(hostKey: string): string {

@@ -54,6 +54,7 @@ import { classifyStatusReasonKind, isRescuableStoppedRecord } from './session-er
 import { SELF_COMPLETE_STOP_MAX_MS, stopWhenTurnEnds } from './sessions/self-complete-stop.js';
 import { completionAskPending, hostCompleteStopState, stopHostRunForCompletion, type HostCompletionStop } from './sessions/host-judged-complete.js';
 import { liveAcpSessionIds, noteStopUndelivered, recheckUndeliveredHosts, undeliveredHolds, unreachableOwnerHosts } from './sessions/task-complete-stop.js';
+import { hostNamedOtherTask, hostTasksChanged } from './sessions/host-task-told.js';
 import { assertTaskSessionFree, otherTaskSessionId } from './sessions/one-session-per-task.js';
 import { engineCaps, isAcpEngine, resolveEngine } from './agents/engine-registry.js';
 import { CLOUD_BOX_DEFAULT_IDLE_LIMIT, CLOUD_BOX_DEFAULT_LIMIT, CLOUD_BOX_HOST_ALIAS } from './hosts/cloud-box-host.js';
@@ -4082,6 +4083,8 @@ async function retaskSessionRows(
         });
       });
       announceRetaskedSessions(sessions);
+      // A host keeps its own row of a session it runs, and goes on naming the old task until it is told.
+      hostTasksChanged(sessions.filter((s) => judgedByHost(s)).map((s) => ({ sid: s.claudeSessionId, host: s.host! })));
       for (const session of sessions) {
         if (target && session.taskId === target) pointed++;
         else cleared++;
@@ -4768,7 +4771,7 @@ export async function applyHostChannelBatch(batch: HostChannelBatch): Promise<Ho
   const refused: string[] = [];
   /** Born rows refused as nobody's while this host's start for their task awaits its answer (startInFlightFor). */
   const refusedAwaitingAnswer: string[] = [];
-  const taskKept: string[] = [];
+  const taskKept: Array<{ sid: string; host: string; taskId: string }> = [];
   const renamed: Array<{ from: string; to: string }> = [];
   let stale = false;
   let after = 0;
@@ -4859,7 +4862,7 @@ export async function applyHostChannelBatch(batch: HostChannelBatch): Promise<Ho
         if (before) leaderToldAtBoundary(before, next);
         if (!hostOwns(next.host, hostId) || !judgedByHost(next)) { skipped.push(change.sid); continue; }
         // The task a session is for is set at its birth here and never moved by its host.
-        if (before && (next.taskId ?? '') !== (before.taskId ?? '')) { next.taskId = before.taskId; taskKept.push(change.sid); }
+        if (before && (next.taskId ?? '') !== (before.taskId ?? '')) { next.taskId = before.taskId; taskKept.push({ sid: change.sid, host: before.host!, taskId: before.taskId ?? '' }); }
         // A session the leader has no row of: only one it handed this host, for that task (handed-sessions.ts).
         const hand = before ? null : handForNewSession(handle, hostId, change.sid, { echo: change.hand, taskId: next.taskId ?? '' });
         if (hand && 'refused' in hand) {
@@ -4972,7 +4975,8 @@ export async function applyHostChannelBatch(batch: HostChannelBatch): Promise<Ho
   const counted = refused.filter((sid) => !refusedAwaitingAnswer.includes(sid));
   if (counted.length > 0) noteRefusedSessions(hostId, counted, 'row');
   if (refusedAwaitingAnswer.length > 0) holdRefusedSessions(hostId, refusedAwaitingAnswer);
-  if (taskKept.length > 0) noteRefusedSessions(hostId, taskKept, 'task');
+  // Most likely a change it missed (a task deleted or merged away while it was gone): it is told again, and counted only if it took it before.
+  if (taskKept.length > 0) hostNamedOtherTask(hostId, taskKept);
   // After the commit: one announcement that throws never stops the others, nor the channel.
   for (const a of announce) {
     try {
@@ -4987,7 +4991,7 @@ export async function applyHostChannelBatch(batch: HostChannelBatch): Promise<Ho
     log.session.warn('host channel: rows the host no longer has were removed', { hostId, sessionIds: removed.slice(0, 20), count: removed.length });
     try { bus.emit(EventNames.SESSION_DELETED, { sessionIds: removed }, ['*'], { source: 'host-channel', urgency: 'normal' }); } catch { /* announced best-effort */ }
   }
-  return { written, skipped, gone: [...gone], after, resync: [...resync], removed, orphaned, ...(handOversEnded.length ? { handOversEnded } : {}), ...(stale ? { stale } : {}), ...(refused.length ? { refused } : {}), ...(taskKept.length ? { taskKept } : {}), renamed, ...(batch.part ? { taken: stale ? 0 : taken } : {}), ...(more ? { more, rest } : {}), ...(batch.snapshot && !stale ? { settled: settledRows } : {}) };
+  return { written, skipped, gone: [...gone], after, resync: [...resync], removed, orphaned, ...(handOversEnded.length ? { handOversEnded } : {}), ...(stale ? { stale } : {}), ...(refused.length ? { refused } : {}), ...(taskKept.length ? { taskKept: taskKept.map((r) => r.sid) } : {}), renamed, ...(batch.part ? { taken: stale ? 0 : taken } : {}), ...(more ? { more, rest } : {}), ...(batch.snapshot && !stale ? { settled: settledRows } : {}) };
 }
 
 export { loadChannelCursor } from './session-db.js';

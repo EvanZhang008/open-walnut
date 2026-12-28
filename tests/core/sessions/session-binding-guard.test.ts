@@ -11,7 +11,7 @@
  *                     row a host judges was not checked then; a new writer binds through
  *                     bindSession, or is added here with what was checked.
  * Not seen here: a patch built in a variable (the binding's own tests cover its one writer), a
- * batch update, raw SQL, and a helper that writes the row for its caller (a session linked to a
+ * batch update, and a helper that writes the row for its caller (a session linked to a
  * task). Whether each of those can meet a row a host judges was not checked on 2026-12-25. A value
  * named like a field in a ternary (`x ? lane : y`) reads as a key: stricter, never looser.
  */
@@ -91,6 +91,17 @@ describe('what a session is bound to changes through bindSession', () => {
 
   it('only the files known on 2026-12-25 name a task or a project in a record update', () => {
     expect(filesNaming(['taskId', 'project'])).toEqual([...KNOWN_TASK_WRITERS].sort())
+  })
+
+  it('raw SQL that writes a session\'s task tells the host that runs it (a deleted or merged task)', () => {
+    const raw = sourceFiles(SRC)
+      .filter((file) => /UPDATE sessions SET[^;'"`]*\btask_id\b/i.test(fs.readFileSync(file, 'utf8')))
+      .map((file) => path.relative(ROOT, file).split(path.sep).join('/'))
+    // A new raw writer of the task tells the hosts too (host-task-told.ts hostTasksChanged), then joins this list.
+    expect(raw).toEqual(['src/core/session-tracker.ts'])
+    const tracker = fs.readFileSync(path.join(ROOT, raw[0]!), 'utf8')
+    expect(tracker.match(/UPDATE sessions SET[^;'"`]*\btask_id\b/gi)).toHaveLength(1)
+    expect(tracker.slice(tracker.indexOf('async function retaskSessionRows'))).toMatch(/announceRetaskedSessions\(sessions\);[\s\S]{0,300}hostTasksChanged\(/)
   })
 
   it('both callers bind through bindSession, and only the binding asks a host to', () => {

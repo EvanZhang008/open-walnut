@@ -32,13 +32,13 @@
  * sessions cannot be bound anew (hostBindsSessions), and each caller keeps to what needs no change
  * of binding (a side question forks a copy of its own; a promote is refused with nothing written).
  *
- * Not held here: a whole row its host sent in the moment between the leader's write and its own
- * (a resync) still names the task it had. The leader's copy keeps the new one, and says once in
- * Walnut Health that the host named another (session-tracker.ts taskKept); the host's record of
- * the change follows it.
+ * A whole row its host sent in the moment between the leader's write and its own (a resync) still
+ * names the task it had. The leader's copy keeps the new one and the host is told again
+ * (host-task-told.ts), as after a task that was deleted or merged away.
  */
 import { log } from '../../logging/index.js'
 import type { SessionRecord } from '../types.js'
+import { forgetHostTask, tellWaiting } from './host-task-told.js'
 import { judgeOfRecord, judgeOfStart } from './judge-of.js'
 
 /** What a session is bound to. A key left out stays as it is. */
@@ -134,7 +134,10 @@ export function startOnItsWay(
 async function bindHere(sid: string, row: SessionRecord, binding: SessionBinding): Promise<SessionRecord | null> {
   const { updateSessionRecordConditionally } = await import('../session-tracker.js')
   const patch = patchOf(binding)
-  const bound = await updateSessionRecordConditionally(sid, patch, (now) => now.judge === row.judge && now.host === row.host)
+  // A task alone (deleted or merged away, tellHostItsTask) is no activity in the session: it stays where it was in the recent lists.
+  const taskOnly = Object.keys(binding).every((k) => k === 'taskId')
+  const bound = await updateSessionRecordConditionally(sid, patch, (now) => now.judge === row.judge && now.host === row.host,
+    { preserveLastActiveAt: taskOnly })
   if (!bound) return null
   // The live session too: its events carry its in-memory lane and task, and nothing reads the row
   // again while it runs (a cold resume does).
@@ -171,7 +174,10 @@ const hostSays = new Map<string, boolean>()
 
 /** A host's report, made while its service runs, said whether it names SESSION_BIND_CAP (session-channel/leader-boot.ts). */
 export function noteHostBindsSessions(host: string, on: boolean): void {
-  if (host) hostSays.set(host, on)
+  if (!host) return
+  hostSays.set(host, on)
+  // What this host was not told while it was away, or before its service could take it.
+  if (on) void tellWaiting(host)
 }
 
 /** Does the service on `host` change what a session of its own is bound to when asked? */
@@ -203,6 +209,15 @@ async function hostRefusal(code: 'host_needs_update' | 'host_unreachable' | 'hos
     host_unconfirmed: [503, `The host ${host}, which runs this session, did not confirm the change.`],
   } as const
   return new SessionControlError(say[code][1], say[code][0], { code })
+}
+
+/**
+ * Did the host itself refuse the binding, in words of its own? Not one of hostRefusal's codes: those
+ * say it could not be asked, does not hold the session now, or that its answer was lost.
+ */
+export function hostRefusedBinding(err: unknown): boolean {
+  const e = err as { statusCode?: unknown; extra?: { code?: unknown } } | null
+  return typeof e?.statusCode === 'number' && !String(e.extra?.code ?? '').startsWith('host_')
 }
 
 /** A task that already has its active session (one-session-per-task.ts), as a refusal whoever asked can read; anything else as it came. */
@@ -254,6 +269,33 @@ export async function hostBindingOf(sid: string): Promise<WholeBinding | null> {
 }
 
 /**
+ * Tell the host that runs `sid` the task this server's row names ('' for none): the leader's row
+ * already holds it (a task deleted or merged away), so nothing is written here. Answers the task
+ * the host took, or null for a row no host judges. Throws the refusal (hostRefusal).
+ */
+export async function tellHostItsTask(sid: string): Promise<string | null> {
+  const { getSessionByClaudeId } = await import('../session-tracker.js')
+  const pending = await handOverLookup()
+  const read = async (): Promise<SessionRecord | null> => {
+    const row = await getSessionByClaudeId(sid)
+    return row && judgeOfRecord(row) === 'host' ? row : null
+  }
+  let row = await read()
+  for (let pass = 0; row; pass++) {
+    if (startOnItsWay(row, pending)) throw await hostRefusal('host_not_ready', row.host ?? '')
+    const refused = await cannotAsk(row)
+    if (refused) throw refused
+    const taskId = row.taskId ?? ''
+    await askHost(sid, row.host ?? '', { taskId })
+    // Given another task while the host was asked (a promote): the host ends on that one.
+    row = await read()
+    if (row && (row.taskId ?? '') === taskId) return taskId
+    if (pass >= 2) throw await hostRefusal('host_unconfirmed', row?.host ?? '')
+  }
+  return null
+}
+
+/**
  * The binding by the host that runs `sid`; this server's row after, or null when the row is no
  * longer its host's. This server's copy takes the binding first, as the host's writer
  * (session-row-owner.ts writingAsHost), then the host is asked. A host that cannot be asked leaves
@@ -275,6 +317,7 @@ async function bindOnHost(sid: string, row: SessionRecord, binding: SessionBindi
   const back = patchOf(was)
   const mine = await onCopy(next)
   if (!mine) return null
+  if (binding.taskId !== undefined) forgetHostTask(sid)
   try {
     await askHost(sid, row.host ?? '', binding)
   } catch (err) {
