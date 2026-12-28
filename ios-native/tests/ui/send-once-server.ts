@@ -42,6 +42,9 @@
  *                by itself once a turn holding `text` ended on the phone's stream
  *   POST hears   {words}: what the voice engine hears in every recording from now on
  *   POST experiments  {id: true|false}: this server's experiments
+ *   POST step    {session, first, words, last}: the session says `first` and runs a step that lasts
+ *                until POST step {over: true}, then says `last`; asked beside that step
+ *                (voice/aside), it says `words` (voice mode's `voice_answer_beside`)
  *   GET  applog  {lines: [...]} the app's own log lines about voice, as it sent them
  *   GET  rows    ?kind=session|chat&id=<id>&text=<words>: how many user and
  *                assistant rows of the server's own record hold those words
@@ -84,6 +87,7 @@ const projects = path.join(tmpBase, '.claude', 'projects')
 fs.mkdirSync(projects, { recursive: true })
 process.env.MOCK_CLAUDE_TRANSCRIPT_DIR = projects
 process.env.MOCK_CLAUDE_TURN_TRANSCRIPT_DIR = projects
+process.env.MOCK_CLAUDE_PERSIST_DIR = projects
 process.env.MOCK_SNAPSHOT_TURN_DELAY_MS = '400'
 // SendOnceUITests' long chat turn (snapshot-write-turn) runs this long, filed in
 // the transcript like a real one, so the app can come back while it still runs.
@@ -212,6 +216,29 @@ async function deliverBanked(): Promise<Array<{ n: number; status: number }>> {
   return out
 }
 
+/** The step a session runs until the test ends it, and what the session says beside it. */
+let longStep: { sessionId: string; over: string; words: string } | null = null
+const ASIDE = /^\/api\/v1\/sessions\/([^/?]+)\/voice\/aside$/
+
+async function beginStep(name: string, first: string, words: string, last: string): Promise<number> {
+  const sessionId = sessions[name]?.sessionId
+  if (!sessionId) return 404
+  const hold = path.join(tmpBase, `step-${Date.now()}`)
+  fs.writeFileSync(hold, 'ok')
+  longStep = { sessionId, over: `${hold}.over`, words }
+  const spec = Buffer.from(JSON.stringify({ op: 'task_get', hold, interim: first, hold2: longStep.over, text: last })).toString('base64url')
+  return (await apiCall('POST', `/api/v1/sessions/${sessionId}/messages`, { text: `MOCK_PERSIST_TURNS op-hold-turn:${spec}` })).status
+}
+
+/** Told to the session as the server tells it (src/core/sessions/voice-aside.ts), so its row reaches the page
+ *  the real way; only the words are made up, as the mock CLI has none to say. */
+async function sayBeside(asked: string): Promise<string> {
+  const { saidAloudNote } = await import('../../../src/core/sessions/voice-aside.js')
+  const { sendMessageToSession } = await import('../../../src/core/session-message-queue.js')
+  await sendMessageToSession(longStep!.sessionId, saidAloudNote(longStep!.words, asked), { source: 'voice-aside', bare: true })
+  return longStep!.words
+}
+
 const MESSAGE_POST = /^\/api\/v1\/(sessions|conversations)\/([^/?]+)\/messages(?:\?|$)/
 
 function readBody(req: http.IncomingMessage): Promise<Buffer> {
@@ -239,6 +266,8 @@ async function control(req: http.IncomingMessage, res: http.ServerResponse, url:
       posts = []
       rules = []
       banked = []
+      if (longStep) fs.writeFileSync(longStep.over, 'ok')
+      longStep = null
       gate.reset()
       note({ reset: true })
       return json(res, 200, { ok: true })
@@ -264,6 +293,16 @@ async function control(req: http.IncomingMessage, res: http.ServerResponse, url:
     case '/__uitest/experiments': {
       const put = await apiCall('PUT', '/api/config', { experimental: JSON.parse(body.toString('utf8') || '{}') })
       return json(res, put.status, put.body)
+    }
+    case '/__uitest/step': {
+      const p = JSON.parse(body.toString('utf8') || '{}') as { over?: boolean; session?: string; first?: string; words?: string; last?: string }
+      if (p.over) {
+        if (!longStep) return json(res, 409, { error: 'no step runs' })
+        fs.writeFileSync(longStep.over, 'ok')
+        return json(res, 200, { ok: true })
+      }
+      const status = await beginStep(p.session ?? '', p.first ?? '', p.words ?? '', p.last ?? '')
+      return json(res, status < 300 ? 200 : status, { ok: status < 300, status })
     }
     case '/__uitest/applog':
       return json(res, 200, { lines: gate.appLog })
@@ -321,6 +360,11 @@ const proxy = http.createServer((req, res) => {
     if (!await gate.admit(req, res, url.pathname)) return
     if (gate.engine(req, url.pathname, body, (answer) => json(res, 200, answer))) return
     if (url.pathname === '/api/v1/client-logs') gate.noteAppLog(body)
+    if (req.method === 'POST' && ASIDE.exec(url.pathname)?.[1] === longStep?.sessionId && longStep) {
+      const asked = JSON.parse(body.toString('utf8') || '{}') as { text?: string; messageId?: string }
+      note({ aside: asked })
+      return json(res, 200, asked.text && asked.messageId ? { words: await sayBeside(asked.text) } : { words: null, why: 'read' })
+    }
     const match = req.method === 'POST' ? MESSAGE_POST.exec(url.pathname) : null
     if (!match) {
       // Everything else, streams included, is passed through as it flows.

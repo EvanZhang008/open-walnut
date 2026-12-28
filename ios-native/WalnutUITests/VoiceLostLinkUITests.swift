@@ -30,7 +30,7 @@ final class VoiceLostLinkUITests: VoiceModeUITestBase {
     struct Rows: Decodable { let user: Int; let assistant: Int }
     struct AppLog: Decodable { let lines: [[String: String]] }
 
-    private static let experiments = ["voice_conversation", "voice_talk_over", "voice_stop_word"]
+    private static let experiments = ["voice_conversation", "voice_talk_over", "voice_stop_word", "voice_answer_beside"]
 
     private var app: XCUIApplication!
     private var server = ""
@@ -156,6 +156,52 @@ final class VoiceLostLinkUITests: VoiceModeUITestBase {
         XCTAssertFalse(element(app, "voiceMode.reading").exists, "the answer is read on")
         try assertItStoppedAtOnce()
     }
+
+    // MARK: - The session runs a step
+
+    /// A long step runs and the phone is locked. It listens meanwhile; what he says is answered beside the step,
+    /// aloud and at once, and stands on the page as the session's words; the answer at the step's end follows.
+    @MainActor
+    func testLockedDuringAStepHeIsAnsweredBesideIt() throws {
+        let entry = try XCTUnwrap(config.sessions["b"], "the harness seeded no session b")
+        let words = "How far is the build \(tag)"
+        let beside = "About two minutes more, and nothing has failed so far."
+        let last = "The build \(tag) is done and every test passed."
+        control("hears", ["words": words])
+        try openVoiceMode(entry, ["-walnut.debug.silentRoomSaysLeft", "6"])
+        control("step", ["session": "b", "first": "I am building it now.", "words": beside, "last": last])
+        XCTAssertNotNil(waitForLabel(status, containing: ["Still working. You can talk."], timeout: 60),
+                        "it does not listen while the session works: \(status.label)")
+        attach(app, "beside-1-listens-while-it-works")
+
+        lock()
+        let sound = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+            .descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Speaking'")).firstMatch
+        XCTAssertTrue(sound.waitForExistence(timeout: 40), "nothing was said beside the step with the phone locked")
+        shotOfThePhone("beside-2-said-locked")
+        XCTAssertEqual(sent(words).count, 1, "his words went out other than once: \(sent(words))")
+        XCTAssertEqual(asides, 1, "the session was asked beside its step other than once: \(state.requests.suffix(8))")
+
+        app.activate()
+        let row = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", beside)).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 15), "the words it said are not in the chat")
+        attach(app, "beside-3-in-the-chat")
+        XCTAssertNotNil(waitForLabel(status, containing: ["Still working. You can talk."], timeout: 30), "it does not listen on: \(status.label)")
+        XCTAssertFalse(state.requests.contains { $0.path.hasSuffix("/voice/cut") }, "the session was told of a cut nobody made")
+
+        control("step", ["over": true])
+        let end = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", last)).firstMatch
+        XCTAssertTrue(end.waitForExistence(timeout: 30), "the answer at the step's end never came")
+        XCTAssertNotNil(waitForLabel(status, containing: ["Reading the answer"], timeout: 20), "it was not read: \(status.label)")
+        listens("it does not listen after the answer")
+        // The transcript has its own row now, and draws it as the session's words.
+        sleep(3)
+        attach(app, "beside-4-the-answer-after-it")
+        XCTAssertTrue(row.exists, "the words it said left the chat")
+        XCTAssertEqual(rows(entry, words)?.user, 1, "the session got his words other than once")
+    }
+
+    private var asides: Int { state.requests.filter { $0.path.hasSuffix("/voice/aside") }.count }
 
     /// An answer is read, the Mac goes away under it, he talks over it, and his recording has failed and waits.
     @MainActor
