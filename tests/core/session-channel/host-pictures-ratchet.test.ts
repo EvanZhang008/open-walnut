@@ -43,6 +43,7 @@ function callArgs(text: string, name: string): string[] {
 }
 
 const HOST_OPS = 'src/core/session-channel/companion-host-ops.ts'
+const SWEEP = 'src/core/send-queue-sweep.ts'
 const routed = walk('src').filter((f) => f !== HOST_OPS && /\bhostRoute\(/.test(code(f))).sort()
 
 describe('pictures for a host-judged session are carried, never refused for wanting the Mac', () => {
@@ -59,7 +60,15 @@ describe('pictures for a host-judged session are carried, never refused for want
   it('each send through the host hands it the pictures, and each answer the body that holds them', () => {
     const calls = routed.flatMap((f) => callArgs(code(f), 'sendViaHost').map((a) => [f, a] as const))
     expect(calls.length).toBeGreaterThan(0)
-    for (const [f, args] of calls) expect(args, `${f}: sendViaHost(${args})`).toMatch(/\bimages\b/)
+    for (const [f, args] of calls) if (f !== SWEEP) expect(args, `${f}: sendViaHost(${args})`).toMatch(/\bimages\b/)
+    // A held row's pictures are saved on the host first and named in its words (saveRowImages), so its call has only words.
+    const sweep = code(SWEEP)
+    const saved = sweep.indexOf('await saveRowImages(op, file)')
+    expect(saved).toBeGreaterThan(-1)
+    for (const m of sweep.matchAll(/(?<!function )\bdeliverBanked(ThroughHost|Direct)\(op, file/g)) {
+      // The one inside deliverBankedDirect is reached only through the calls after the save.
+      if (m.index! < sweep.indexOf('async function deliverBankedDirect(')) expect(m.index!, m[0]).toBeGreaterThan(saved)
+    }
     // The scan reads a whole argument list, nested calls included (review round 1, N4).
     expect(callArgs('f(a, g(b), { c: h(d, e) })', 'f')).toEqual(['a, g(b), { c: h(d, e) }'])
     const answers = routed.flatMap((f) => callArgs(code(f), 'permissionViaHost').map((a) => [f, a] as const))
