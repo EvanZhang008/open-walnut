@@ -4,48 +4,47 @@
  * to the session too, and read by its time alone it counted as his word on the report's question, which then went out of his
  * sight with no answer (2026-12-28: that card turned Snoozed, its question and choices gone).
  *
- * So the session keeps, beside the time, the queue row of each of his last inputs (`personInputs`, person-input-stamp.ts), and the message filed
- * for that row says which decision it answers (its id, never its words). An input that names a decision speaks to that one
- * alone, and to none once he took it back; one that names none (a chat line) speaks to every question, as it always did, and
- * so does one Walnut cannot tell (no row kept: an older host's stamp; no message found).
+ * So the session keeps, beside the time, the queue row of each of his last inputs (`personInputs`, person-input-stamp.ts), and the
+ * message filed for that row says which question it speaks to, by id, never by its words (org/same-question.ts spokeOf): the one it
+ * names, else that of the card he typed it on. A line in the chat that names none speaks to every question, and so does one Walnut
+ * cannot tell (no row kept: an older host's stamp; no message found). One made neither there nor on a card (a letter's answer) speaks to none.
  *
- * Every reader of "he wrote since" that ends or hides a question asks here. Pure but for the two that read the stores.
+ * Every reader of "he wrote since" that ends or hides a question asks here. Pure but for the one that reads the stores.
  */
 import type { Task } from '../types.js';
 import type { StatusReport } from '../user-status.js';
 import { wordsItemId } from '../action-needed.js';
-import { decisionNamedIn, wentAs } from '../org/thread-answer-facts.js';
-import { answeredAsk } from '../org/same-question.js';
+import { hisOwnMessage, wentAs } from '../org/thread-answer-facts.js';
+import { spokeOf } from '../org/same-question.js';
 import type { OrgThread } from '../org/threads-model.js';
 import type { InputRecord } from './person-input-stamp.js';
 
-type Said = Pick<OrgThread, 'messages'>;
+type Ids = readonly (string | undefined)[];
 
 /** The ids his answer to the question of report `r` may name it by: the decision's own, and the one its card goes by while it stands from an older report (action-needed.ts wordsItemId). Pure. */
 export const reportQuestionIds = (r: Pick<StatusReport, 'ask_id' | 'ask'>): Array<string | undefined> => [r.ask_id, ...(r.ask ? [wordsItemId(r.ask)] : [])];
 
-/** The decision a message of his is about, by its id: the one it answers or whose pick it changes, else the one his thanks were typed on. */
-const decisionOf = (m: OrgThread['messages'][number]): string | undefined => decisionNamedIn(m) ?? answeredAsk(m) ?? (m.onQuestion ? answeredAsk({ took: m.took }) : undefined);
+const among = (to: readonly string[], ids: Ids): boolean => to.some((x) => ids.some((id) => id?.toLowerCase() === x.toLowerCase()));
 
-/** His message `m` speaks to the decision that goes by one of `ids`: it names that one and he has not taken it back, or it names none. Pure. */
-export function speaksTo(m: OrgThread['messages'][number], ids: readonly (string | undefined)[]): boolean {
-  const named = decisionOf(m)?.toLowerCase();
-  return !named || (!m.delivery?.withdrawn && ids.some((id) => id?.toLowerCase() === named));
+/** His message `m` on card `t` speaks to the decision that goes by one of `ids`, or to every question. Pure. */
+export function speaksTo(t: OrgThread, m: OrgThread['messages'][number], ids: Ids): boolean {
+  const to = spokeOf(t, m);
+  return !to || among(to, ids);
 }
 
 /**
- * When he wrote to these sessions in words that speak to the decision that goes by one of `ids` (none known: every input that
- * names another speaks to that other alone). `threads`: the task's own, where his messages are filed. `chat`: only what he
- * typed into the chat. Pure.
+ * When he wrote to these sessions in words that speak to the decision that goes by one of `ids` (none known: only what speaks to
+ * every question). `threads`: the task's own, where his messages are filed. Pure.
  */
-export function spokeTimes(recs: readonly InputRecord[], threads: readonly Said[], ids: readonly (string | undefined)[], opts: { chat?: boolean } = {}): string[] {
-  const out: string[] = [];
+export function spokeTimes(recs: readonly InputRecord[], threads: readonly OrgThread[], ids: Ids): string[] {
+  // His words on that very question, where they are filed: they count however many inputs came since.
+  const out = threads.flatMap((t) => t.messages.filter((m) => hisOwnMessage(m) && among(spokeOf(t, m) ?? [], ids)).map((m) => m.at));
   for (const rec of recs) {
-    const last = opts.chat ? rec.chatInputAt : rec.humanInputAt, kept = (rec.personInputs ?? []).filter((i) => !opts.chat || i.chat);
-    if (last && !kept.some((i) => i.at === last)) out.push(last);
-    for (const { at, row } of kept) {
-      const said = row ? threads.flatMap((t) => t.messages.filter((m) => wentAs(m, row))) : [];
-      if (!said.length || said.some((m) => speaksTo(m, ids))) out.push(at);
+    const kept = rec.personInputs ?? [], last = rec.chatInputAt;
+    if (last && last > (kept.at(-1)?.at ?? '')) out.push(last);
+    for (const { at, row, chat } of kept) {
+      const said = row ? threads.flatMap((t) => [...t.messages.filter((m) => wentAs(m, row)).map((m) => spokeOf(t, m)), ...(t.movedTo?.said ?? []).filter((s) => s.rows.includes(row)).map((s) => s.to)]) : [];
+      if (said.length ? said.some((to) => (to ? among(to, ids) : chat)) : chat) out.push(at);
     }
   }
   return out;

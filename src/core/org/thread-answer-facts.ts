@@ -415,8 +415,9 @@ export const mayAnswer = (m: { beside?: true }): boolean => !m.beside;
 /** The decision such a message names: the one he answered, or whose pick he changed. Pure. */
 export const decisionNamedIn = (m: { answers?: { ask_id: string }; repick?: { askId?: string } }): string | undefined => m.answers?.ask_id ?? m.repick?.askId;
 
-/** His message went as queue row `row`: its key in his own chat, or the row (now or before) that carried his reply from a card above. Pure. */
-export const wentAs = (m: { key?: string; delivery?: { queued?: string; earlierRows?: readonly string[] } }, row: string): boolean => m.key === row || m.delivery?.queued === row || !!m.delivery?.earlierRows?.includes(row);
+/** The queue rows his message went as: its key in his own chat, and the rows (now or before) that carried his reply from a card above. Pure. */
+export const rowsOf = (m: { key?: string; delivery?: { queued?: string; earlierRows?: readonly string[] } }): string[] => [m.key, m.delivery?.queued, ...(m.delivery?.earlierRows ?? [])].filter((r): r is string => !!r);
+export const wentAs = (m: Parameters<typeof rowsOf>[0], row: string): boolean => rowsOf(m).includes(row);
 
 /**
  * An exchange (thread-view.ts exchangesOf: his messages and the answer that covers them) holds a

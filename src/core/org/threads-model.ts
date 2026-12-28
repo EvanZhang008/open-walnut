@@ -105,7 +105,8 @@ import { fileAnswer, THREAD_ANSWER_MAX, verifiedSource, withSource, type ThreadA
 import { isTold, normalizeRequestFields, numberedHolds, stillHis, validTno, type RequestThread } from './thread-requests.js';
 import { unnamedAnswer } from './unnamed-answer.js';
 import { HANDED_TO_MAX } from './thread-handed-on.js';
-import { actMarked, deliveryOpen, heldForHisAct, heldOpen, mayFillHeld, personsReply, resultOfHandOff, waitsForAnswer } from './thread-answer-facts.js';
+import { actMarked, deliveryOpen, heldForHisAct, heldOpen, mayFillHeld, personsReply, resultOfHandOff, rowsOf, waitsForAnswer } from './thread-answer-facts.js';
+import { spokeOf } from './same-question.js';
 import { fullAnswer } from './thread-answer-earlier.js';
 import { itsRequestOnly, owedBefore } from './reply-part.js';
 import { lastReactionAt, reactedSince } from './thread-reacted.js';
@@ -2246,9 +2247,10 @@ export function moveThreadOut(file: ThreadsFile, id: string, to: MoveEnd, by: Th
   const { watched: _w, snoozed: _s, recheck: _r, ackUndo: _u, compact: _k, ...rest } = cur;
   const movedTo: ThreadMove = { task: to.task, title: to.title, at, by, kind, ...(why ? { why: clip(why, THREAD_ASK_MAX) } : {}) };
   const closed: ThreadClosed = { how: 'dropped', at, by, told: true };
-  // threads_pop_up: what stays is a pointer, never a copy: no message, no summary (relocateThreadOut).
+  // threads_pop_up: what stays is a pointer, never a copy: no message, no summary (relocateThreadOut). Which question of this task his words spoke to stays, by id.
+  const said = cur.messages.map((m) => ({ rows: rowsOf(m), to: spokeOf(cur, m) })).filter((s) => s.rows.length).slice(-20);
   const gone: OrgThread = pointerOnly
-    ? { id: cur.id, title: cur.title, state: cur.state, messages: [], createdAt: cur.createdAt, updatedAt: at, by, closed, movedTo, ...(cur.letter ? { letter: cur.letter } : {}), ...(cur.choice ? { choice: cur.choice } : {}), ...(cur.branchOf ? { branchOf: cur.branchOf } : {}), ...(cur.tno !== undefined ? { tno: cur.tno } : {}) }
+    ? { id: cur.id, title: cur.title, state: cur.state, messages: [], createdAt: cur.createdAt, updatedAt: at, by, closed, movedTo: { ...movedTo, ...(said.length ? { said } : {}) }, ...(cur.letter ? { letter: cur.letter } : {}), ...(cur.choice ? { choice: cur.choice } : {}), ...(cur.branchOf ? { branchOf: cur.branchOf } : {}), ...(cur.tno !== undefined ? { tno: cur.tno } : {}) }
     : { ...rest, messages: rest.messages.map(leftBehind), updatedAt: at, by, closed, movedTo };
   return { file: replace(file, gone, at), thread: cur };
 }

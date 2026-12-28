@@ -42,6 +42,7 @@ const READS: Readonly<Record<string, number>> = {
   'src/core/org/kept-served.ts#asQuestion': 3,
   'src/core/org/kept-served.ts#servedAsking': 2,
   'src/core/org/same-question.ts#placeOf': 2,
+  'src/core/org/same-question.ts#spokeOf': 2,
   'src/core/org/pressed-question.ts#questionsOf': 3,
   'src/core/org/thread-repick.ts#changedPicks': 2,
   'web/src/components/org/kept-question.ts#askedAs': 2,

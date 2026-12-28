@@ -250,8 +250,9 @@ export interface SessionSendEvent {
   attaches?: true;
   /** When it was sent (ms, this server's clock), for one that waited for this server (phase.ts sentAt). */
   sentAt?: number;
-  /** The queue row it went as: what a person's message there answers (sessions/person-inputs.ts). */
-  row?: string;
+  /** The queue rows it stands for: what a person's message there answers (sessions/person-inputs.ts). On a host, the person's lines
+   *  the leader sent with it (none: it carries no words of theirs), each `typed` into the session or, false, a letter's answer. */
+  rows?: Array<{ id: string; typed?: boolean }>;
 }
 
 /** Bare turn-stop (composer stop button): interrupt the running turn WITHOUT

@@ -189,6 +189,7 @@ export const ASK_ID_READERS: Readonly<Record<string, { how: 'own' | 'carries' | 
   'src/core/org/thread-status5.ts#askHasChoices': { how: 'own', why: 'a reply of the card takes the card\'s own choices only for the decision the card asks' },
   'src/core/org/thread-requests.ts#derivedOf': { how: 'own', why: 'the card\'s request view names the ask it shows' },
   'src/core/org/thread-reply.ts#replyOnThread': { how: 'own', why: 'his reply names the ask his card showed (its needs or the task ask it holds); stale when the card asks another now' },
+  'src/core/org/same-question.ts#spokeOf': { how: 'own', why: 'the question of the same card his message speaks to' },
   'src/core/org/same-question.ts#askingUnder': { how: 'own', why: 'the message of the same card the question it asks now was asked under' },
   'src/core/org/same-question.ts#answeredAsk': { how: 'own', why: 'the question of the same card his message was filed on' },
   'src/core/org/same-question.ts#placeOf': { how: 'own', why: 'the message of the same card that question was asked under' },

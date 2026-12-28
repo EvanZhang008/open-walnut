@@ -398,7 +398,7 @@ export async function sendViaHost(t: OperatedSession, o: { text: string; message
   }
   const body = {
     sessionId: sid, message: text, ...(t.row.taskId ? { taskId: t.row.taskId } : {}),
-    queued: [{ id: o.messageId, message: text, sentBy: 'person' as const }], row: o.messageId, busSource: 'mobile',
+    queued: [{ id: o.messageId, message: text, sentBy: 'person' as const }], busSource: 'mobile',
   }
   const r = await call(t, '/host-api/sessions/send', body, timeoutMs)
   return r.ok ? { status: 202, body: { messageId: o.messageId, viaHost: true } } : r.answer

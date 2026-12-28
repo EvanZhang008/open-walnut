@@ -108,7 +108,7 @@ export function takenAskHeld(task: TakenTask, threads: readonly OrgThread[], tak
   if (threads.some((t) => wasAnsweredThere(t, taken.ask.ask_id, since))) return 'his_word';
   // The only decision its report asked since: any word of his on a card of the task, but for his answer to another card's question.
   const alone = all.length === 1 && !taken.next_at, mine = alone ? cardsOf(taken, threads, card) : undefined;
-  if (mine ? threads.some((t) => t.messages.some((m) => hisOwnMessage(m) && Date.parse(m.at) >= since && (mine.has(t.id) || speaksTo(m, reportQuestionIds(taken.ask))))) : hisWordOn(taken, all, threads, card, since)) return 'his_word';
+  if (mine ? threads.some((t) => t.messages.some((m) => hisOwnMessage(m) && Date.parse(m.at) >= since && (mine.has(t.id) || speaksTo(t, m, reportQuestionIds(taken.ask))))) : hisWordOn(taken, all, threads, card, since)) return 'his_word';
   return card?.movedTo ? 'moved' : null;
 }
 

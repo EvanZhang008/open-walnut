@@ -107,7 +107,7 @@ export async function sendQueuedNow(input: {
   if (cold) {
     bus.emit(EventNames.SESSION_SEND, {
       sessionId: row.sessionId, taskId: input.taskId, message: input.message || row.message,
-      ...(input.interrupt ? { interrupt: true } : {}), ...(cold.endsWait ? { endsWait: true } : {}), row: row.id,
+      ...(input.interrupt ? { interrupt: true } : {}), ...(cold.endsWait ? { endsWait: true } : {}), rows: [{ id: row.id }],
     }, ['session-runner'], { source: input.source });
     return { sent: true, sessionId: row.sessionId };
   }
@@ -121,7 +121,7 @@ export async function sendQueuedNow(input: {
   bus.emit(EventNames.SESSION_SEND, {
     sessionId: row.sessionId, taskId: input.taskId, message: input.message || row.message,
     ...(input.interrupt ? { interrupt: true } : {}), ...(input.endsWait ? { endsWait: true } : {}),
-    ...(input.atTurnEnd ? { atTurnEnd: true } : {}), row: row.id,
+    ...(input.atTurnEnd ? { atTurnEnd: true } : {}), rows: [{ id: row.id }],
   }, ['session-runner'], { source: input.source });
   return { sent: true, sessionId: row.sessionId };
 }

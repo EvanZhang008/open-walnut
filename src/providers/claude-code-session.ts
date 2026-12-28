@@ -38,7 +38,7 @@ import { heldByHomeMarker, heldBySwitch } from '../core/sessions/switch-hold.js'
 import { registerSessionServerProbe } from '../core/sessions/session-server-state.js'
 import { WALNUT_MOUNT_NOT_HAD, WALNUT_MOUNT_STARTED } from '../core/sessions/walnut-mount-verdict.js'
 import { frameStartData } from '../core/sessions/send-frame.js'
-import { personInputStamp } from '../core/sessions/person-input-stamp.js'
+import { inputsTakenBack, personInputStamp } from '../core/sessions/person-input-stamp.js'
 import { turnEvidenceAt } from '../core/sessions/turn-evidence.js'
 import { endedByPerson, endedSince, isEndedStatus, type RowAtDecision } from '../core/sessions/ended-since.js'
 import { controlsReportedWithin } from './remote-judged-session.js'
@@ -231,7 +231,7 @@ import {
 } from '../core/types.js'
 import { classifyStreamEvent, classifyDelta } from './claude-stream-event-map.js'
 import { accumulateWorkflowProgress, sortedPhases, sortedAgents } from '../core/workflow-progress.js'
-import type { WorkflowPhaseInfo, WorkflowAgentInfo, SessionBackgroundTasksPayload, SessionPermissionResolvedEvent, BackgroundTaskInfo, SessionTextDeltaEvent } from '../core/event-types.js'
+import type { WorkflowPhaseInfo, WorkflowAgentInfo, SessionBackgroundTasksPayload, SessionPermissionResolvedEvent, BackgroundTaskInfo, SessionSendEvent, SessionTextDeltaEvent } from '../core/event-types.js'
 import { lightSubagentRows } from '../core/subagents/registry.js'
 import { recordTurn } from '../core/observability/recorder.js'
 import { TurnSpeedMeter, tokensPerSecond, type TurnSpeedFinal } from '../core/sessions/turn-speed.js'
@@ -7833,6 +7833,7 @@ export class ClaudeCodeSession {
         log.session.info('queued messages cancelled by stop, returning them to the composer', {
           sessionId: this.claudeSessionId, taskId: this.taskId, messageIds: lines.map((l) => l.messageId),
         })
+        void keepStoreWork(inputsTakenBack(this.claudeSessionId, lines.map((l) => l.messageId)))
         bus.emit(EventNames.SESSION_QUEUED_CANCELLED, {
           sessionId: this.claudeSessionId,
           messageIds: lines.map((l) => l.messageId),
@@ -15137,7 +15138,7 @@ export class SessionRunner {
           // Null (the switch off for its host, or no ACP row): as before.
           const acpResumeHost = acpResumeHostOf(sendData.sessionId)
           if (acpResumeHost && await this.acpResumesOnHost(sendData.sessionId, acpResumeHost, sendSource)) {
-            void keepStoreWork(this.syncPhaseAfterSend(sendData.sessionId, sendSource, endsWait, sendData.sentAt, sendData.row))
+            void keepStoreWork(this.syncPhaseAfterSend(sendData.sessionId, sendSource, endsWait, sendData.sentAt, sendData.rows))
             break
           }
           let acpSession = this.findAcpSession(sendData.sessionId)
@@ -15164,10 +15165,10 @@ export class SessionRunner {
             }
             const providerSessionId = acpSession.sessionId ?? sendData.sessionId
             await this.drainAcpQueue(acpSession, providerSessionId, { asked: true })
-            void keepStoreWork(this.syncPhaseAfterSend(providerSessionId, sendSource, endsWait, sendData.sentAt, sendData.row))
+            void keepStoreWork(this.syncPhaseAfterSend(providerSessionId, sendSource, endsWait, sendData.sentAt, sendData.rows))
           } else if (this.sdkSessionMap.has(sendData.sessionId)) {
             // Route to SDK if this session is tracked as an SDK session
-            await this.handleSendSdk(sendData.sessionId, sendData.message, sendData.mode as SessionMode | undefined, sendData.interrupt, sendSource, endsWait, sendData.sentAt, sendData.row)
+            await this.handleSendSdk(sendData.sessionId, sendData.message, sendData.mode as SessionMode | undefined, sendData.interrupt, sendSource, endsWait, sendData.sentAt, sendData.rows)
           } else {
             await this.handleSend({ ...sendData, source: sendSource, takenIn })
           }
@@ -18032,7 +18033,7 @@ export class SessionRunner {
   /**
    * Send a follow-up message to an SDK session.
    */
-  private async handleSendSdk(sessionId: string, message: string, mode?: SessionMode, interrupt?: boolean, source?: string, endsWait?: boolean, sentAt?: number, row?: string): Promise<void> {
+  private async handleSendSdk(sessionId: string, message: string, mode?: SessionMode, interrupt?: boolean, source?: string, endsWait?: boolean, sentAt?: number, rows?: SessionSendEvent['rows']): Promise<void> {
     if (!this.sdkClient) throw new Error('SDK client not configured')
 
     // Unconditional phase transition: session input → IN_PROGRESS
@@ -18047,18 +18048,12 @@ export class SessionRunner {
           if (cancelled > 0) log.session.info('handleSendSdk: cancelled stale triage', { taskId: record.taskId, cancelled })
         } catch { /* non-fatal */ }
 
-        const { applySessionPhase, sendSourceReopensTerminal, isPersonSendSource, isChatSendSource } = await sessionPort().tasks.loadPhase()
+        const { applySessionPhase, sendSourceReopensTerminal } = await sessionPort().tasks.loadPhase()
         await applySessionPhase(record.taskId, 'session:input', 'session.ts:handleSendSdk', {
           sessionId, reopenTerminal: sendSourceReopensTerminal(source),
           sendSource: source, sendEndsWait: endsWait, ...(sentAt !== undefined ? { sentAt } : {}),
         })
-        if (isPersonSendSource(source)) {
-          const { updateSessionRecordConditionally: stampHuman } = await sessionPort().records.loadTracker()
-          const at = new Date().toISOString()
-          // Typed into the chat: the user is in it (org/user-away.ts); a letter's answer is not.
-          void keepStoreWork(stampHuman(sessionId, cur => personInputStamp(cur, at, row, isChatSendSource(source)), () => true, { judgeStub: true })).catch(err =>
-            log.session.warn('humanInputAt stamp failed', { sessionId, error: String(err) }))
-        }
+        await this.stampPersonInput(sessionId, source, rows)
         // Touch last_session_update on resume for "Recent" sidebar sort. Kept, not awaited: it outlives
         // the send's own kept work, and a test's end must wait it out before the store goes (2026-12-18:
         // a Retry's touch opened tasks.sqlite as cold-resume-cut-hold.test.ts's teardown removed it).
@@ -18152,8 +18147,8 @@ export class SessionRunner {
     endsWait?: boolean
     /** SessionSendEvent.sentAt. */
     sentAt?: number
-    /** SessionSendEvent.row. */
-    row?: string
+    /** SessionSendEvent.rows. */
+    rows?: SessionSendEvent['rows']
     /** The runner's lifecycle epoch when the send reached it (stoppedSince). */
     takenIn?: number
   }): Promise<void> {
@@ -18219,7 +18214,21 @@ export class SessionRunner {
     // Walnut's own try again of a row already sent (core/sessions/delivery-retry.ts) is no new
     // input: the task's phase and its error line were set by the send itself, and a try every
     // hour must not flip them back and forth.
-    if (source !== 'delivery-retry') void keepStoreWork(this.syncPhaseAfterSend(sessionId, source, data.endsWait === true, data.sentAt, data.row))
+    if (source !== 'delivery-retry') void keepStoreWork(this.syncPhaseAfterSend(sessionId, source, data.endsWait === true, data.sentAt, data.rows))
+  }
+
+  /** A send of the person's stamps the session with when they wrote to it, and the row of each message (person-input-stamp.ts). */
+  private async stampPersonInput(sessionId: string, source: string | undefined, rows?: SessionSendEvent['rows']): Promise<void> {
+    const { isPersonSendSource, isChatSendSource } = await sessionPort().tasks.loadPhase()
+    // A leader's resend of their lines may have a source of its own (host-judged-send.ts): the lines say whose they are.
+    const theirs = isPersonSendSource(source), chat = !theirs || isChatSendSource(source)
+    const sent = (rows ?? [{ id: undefined, typed: undefined }]).filter(r => theirs || r.typed !== undefined).map(r => ({ row: r.id, chat: chat && r.typed !== false }))
+    if (!sent.length) return
+    const { updateSessionRecordConditionally } = await sessionPort().records.loadTracker()
+    const at = new Date().toISOString()
+    // Typed into the chat: the user is in it (org/user-away.ts); a letter's answer is not.
+    void keepStoreWork(updateSessionRecordConditionally(sessionId, cur => personInputStamp(cur, at, sent), () => true, { judgeStub: true })).catch(err =>
+      log.session.warn('humanInputAt stamp failed', { sessionId, error: String(err) }))
   }
 
   /** Fire-and-forget phase/status bookkeeping after a send. Never blocks delivery.
@@ -18230,7 +18239,7 @@ export class SessionRunner {
    *  transition this runs at SEND time, before delivery is confirmed — a send that
    *  is later parked or fails leaves the task IN_PROGRESS, and the error path or
    *  the reconciler hands it back (red row) the same way it does for any task. */
-  private async syncPhaseAfterSend(sessionId: string, source?: string, endsWait?: boolean, sentAt?: number, row?: string): Promise<void> {
+  private async syncPhaseAfterSend(sessionId: string, source?: string, endsWait?: boolean, sentAt?: number, rows?: SessionSendEvent['rows']): Promise<void> {
     // A quiet turn (sessions/quiet-turn.ts: Walnut's upkeep, or held notes to a task held for the
     // user, which may resume a stopped session) is no one resuming the task: its phase, its place in
     // Recent, its triage and its error stay as they are (applySessionPhase skips the quiet edge by
@@ -18254,18 +18263,12 @@ export class SessionRunner {
           if (cancelled > 0) log.session.info('handleSend: cancelled stale triage', { taskId: record.taskId, cancelled })
         } catch { /* non-fatal */ }
 
-        const { applySessionPhase, sendSourceReopensTerminal, isPersonSendSource, isChatSendSource } = await sessionPort().tasks.loadPhase()
+        const { applySessionPhase, sendSourceReopensTerminal } = await sessionPort().tasks.loadPhase()
         await applySessionPhase(record.taskId, 'session:input', 'session.ts:handleSend', {
           sessionId, reopenTerminal: sendSourceReopensTerminal(source),
           sendSource: source, sendEndsWait: endsWait, ...(sentAt !== undefined ? { sentAt } : {}),
         })
-        if (isPersonSendSource(source)) {
-          const { updateSessionRecordConditionally: stampHuman } = await sessionPort().records.loadTracker()
-          const at = new Date().toISOString()
-          // Typed into the chat: the user is in it (org/user-away.ts); a letter's answer is not.
-          void keepStoreWork(stampHuman(sessionId, cur => personInputStamp(cur, at, row, isChatSendSource(source)), () => true, { judgeStub: true })).catch(err =>
-            log.session.warn('humanInputAt stamp failed', { sessionId, error: String(err) }))
-        }
+        await this.stampPersonInput(sessionId, source, rows)
         // Touch last_session_update on resume for "Recent" sidebar sort. Kept, not awaited: it outlives
         // the send's own kept work, and a test's end must wait it out before the store goes (2026-12-18:
         // a Retry's touch opened tasks.sqlite as cold-resume-cut-hold.test.ts's teardown removed it).

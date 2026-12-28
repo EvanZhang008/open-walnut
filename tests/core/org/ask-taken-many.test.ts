@@ -67,8 +67,10 @@ describe('the stored shape', () => {
     const { asked_at: _gone, ...first } = askTakenOf(oneTaken)!
     const old = { ...withoutOwnAsk(askA), at: T(7), ask_taken: first } as StatusReport
     expect(takenAsksOf(old)).toEqual([{ ...first, asked_at: T(7) }])
-    // Alone, any word of his on any card of the task since it was asked holds it, as before.
-    expect(takenAskHeld(taskOf(old), [leekCard({ state: 'pending' }), request({ messages: [his('tm-a1', T(8), 'Plant them out.')] })])).toBe('his_word')
+    // Alone, any line of his in the chat since it was asked holds it, whatever card it is filed on; one he typed on another card is that card's.
+    const said = his('tm-a1', T(8), 'Plant them out.') as unknown as object
+    expect(takenAskHeld(taskOf(old), [leekCard({ state: 'pending' }), request({ messages: [{ ...said, via: 'chat' } as never] })])).toBe('his_word')
+    expect(takenAskHeld(taskOf(old), [leekCard({ state: 'pending' }), request({ messages: [said as never] })])).toBeNull()
     expect(takenAskHeld(taskOf(old), [leekCard({ state: 'pending' })])).toBeNull()
   })
 

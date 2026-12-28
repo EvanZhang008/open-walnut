@@ -59,7 +59,6 @@ const READS: Record<string, string> = {
   'src/core/org/thread-take-back.ts': 'puts the decision back when he takes his words back',
   'src/core/org/threads-model.ts': 'files his message with the mark',
   'src/core/pressed-button.ts': 'the matcher of a label and the shared line itself',
-  'src/core/sessions/person-inputs.ts': 'which question of the task an input of his spoke to, by the decision his message names; the session heard the press as that input',
   'src/core/sessions/letter-pointer.ts': 'whether a letter was withdrawn',
   'src/core/user-status.ts': 'the web\'s and the phone\'s text of his answer: his message, so Walnut\'s line rides beside it (hint-send.ts)',
   'src/web/routes/human-inbox-replica.ts': 'whether a turn is the same answer',

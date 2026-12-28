@@ -30,6 +30,9 @@ import { bus, EventNames } from '../../src/core/event-bus.js'
 import { AFTER_TURN_REASON } from '../../src/core/relay-fates.js'
 import { HostRequestNotSent } from '../../src/core/session-channel/leader-links.js'
 import { log } from '../../src/logging/index.js'
+import { createHostSessionRoutes } from '../../src/core/session-channel/host-routes.js'
+import { StartBundles } from '../../src/core/session-channel/host-port.js'
+import { sendMessageToSession } from '../../src/core/session-message-queue.js'
 
 const HOST_SID = '50000000-0000-4000-8000-0000000000e1'
 
@@ -245,4 +248,34 @@ describe('the host takes a leader row once', () => {
     ], 'mobile')
     expect((await getQueue(sid)).map((m) => `${m.id}:${m.status}`)).toEqual(['qm-line-1:parked', 'qm-line-2:pending'])
   })
+})
+
+it('his presses made while the link is down reach the runner of the host each by its own row, as one made while it is up; no other line does', async () => {
+  const kicks: Array<{ data: Record<string, unknown>; source: string }> = [], link = { down: false, refused: 0 }
+  // The host's own routes take what the leader sends; the runner there stamps what they emit.
+  const routes = createHostSessionRoutes({
+    enabled: async () => true, runner: async () => { throw new Error('no runner is asked') }, bundles: new StartBundles(), channel: () => null, spillDir: '',
+    enqueue: async () => {}, emit: (_name, data, source) => { kicks.push({ data: data as Record<string, unknown>, source }) },
+  })
+  _setActiveLeaderSideForTesting({ sendToHost: async (_host: string, body: unknown) => {
+    if (link.down) { link.refused++; throw new Error('the host devbox is not connected') }
+    return (await routes.call('POST', '/host-api/sessions/send', JSON.parse(JSON.stringify(body)))).body
+  } } as unknown as LeaderSide)
+  const h = harness(); h.runner.init(); await h.runner.initialized
+  await hostRow()
+  const send = (words: string, source: string, messageId: string) => sendMessageToSession(HOST_SID, words, { source, messageId })
+  /** What the next kick of the host's runner says of the person's lines. */
+  const said = async () => { await vi.waitFor(() => expect(kicks).toHaveLength(1), 5_000); return kicks.pop()!.data.rows }
+  await send('Linseed oil', 'ui', 'qm-up')
+  expect(await said()).toEqual([{ id: 'qm-up', typed: true }])
+  link.down = true
+  await send('Green paint', 'ui', 'qm-down-1')
+  await send('Order the gravel', 'human-inbox', 'qm-letter')
+  await send('The pots are dry', 'peer', 'qm-peer')
+  await vi.waitFor(() => expect(link.refused).toBe(3), 5_000)
+  link.down = false
+  await redeliverWaitingFor('devbox')
+  expect(await said()).toEqual([{ id: 'qm-down-1', typed: true }, { id: 'qm-letter', typed: false }])
+  await send('The pots are wet', 'peer', 'qm-peer-2')
+  expect(await said()).toEqual([])
 })

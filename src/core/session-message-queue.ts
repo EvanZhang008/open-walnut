@@ -745,7 +745,7 @@ export async function sendMessageToSession(
     interrupt: opts?.interrupt || undefined,
     ...(opts?.endsWait || released?.endsWait ? { endsWait: true } : {}),
     ...(opts?.sentAt !== undefined ? { sentAt: opts.sentAt } : {}),
-    row: msg.id,
+    rows: [{ id: msg.id }],
   }, ['session-runner'], { source });
     // A session its host runs and judges keeps its holds there: the held row goes to the host now,
     // whose own queue-after-turn and cold hold release it (sessions/handed-holds.ts). After the emit:
@@ -1271,6 +1271,7 @@ export async function deleteMessage(sessionId: string, messageId: string, opts?:
   // Discarded by the person, never sent: Voice Accuracy forgets the text it paired with its
   // dictations. Other removals (its words carried into a new start, a notice dropped) leave it.
   if (deleted && discarded && opts?.discarded) forgetPairing(discarded);
+  if (deleted && opts?.discarded) await (await import('./sessions/person-input-stamp.js')).inputsTakenBack(sessionId, [messageId]);
   // The brief that rode the removed row never reached the model: the next message carries it again.
   if (deleted && droppedBrief) forgetBriefsTold(sessionId);
   // Nor did a trigger's prompt a fire's row carried: its next fire says it whole again.

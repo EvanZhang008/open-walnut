@@ -33,7 +33,7 @@ import { callArgsIn, callNamesNoOwnSession, hostCallAllowed, hostCallArgs } from
 import { sendJson } from './host-json-answer.js'
 import { checkPermissionAnswer } from './host-permission.js'
 import { isChannelFrame, type HostChannel } from './channel.js'
-import { HAND_ID, HOST_CHANNEL_PATH, HOST_SESSIONS_OFF, HOST_SESSIONS_PATH, NOT_OWN_SESSION, type CallBody, type QueuedLine, type StartBody } from './host-api.js'
+import { HAND_ID, HOST_CHANNEL_PATH, HOST_SESSIONS_OFF, HOST_SESSIONS_PATH, NOT_OWN_SESSION, type CallBody, type QueuedLine, type SendBody, type StartBody } from './host-api.js'
 import type { StartBundles } from './host-port.js'
 import { taskRowsOf } from './start-task-rows.js'
 import type { SessionRecord } from '../types.js'
@@ -63,6 +63,9 @@ export async function sweepSpilledPrompts(dir: string, now = Date.now()): Promis
 }
 
 type AnyFn = (...args: unknown[]) => unknown
+/** The person's lines among those a leader sent, each by its own row: a resend, whose own source says nothing of them, is stamped as his too (sessions/person-inputs.ts). */
+const personRows = (lines: readonly QueuedLine[]): NonNullable<SendBody['rows']> =>
+  lines.flatMap((l) => (l.id && l.sentBy === 'person' && !l.held ? [{ id: l.id, typed: !!l.closesPrompt }] : []))
 /** The runner as the routes use it (SessionRunner). */
 export interface HostRunnerLike {
   startSession(data: Record<string, unknown> & { taskId: string; message: string }, framedBy?: string, handed?: { sourceScope?: 'shared' }): Promise<{ claudeSessionId: string; title: string }>
@@ -333,7 +336,7 @@ export function createHostSessionRoutes(o: HostRoutesOptions): HostSessionRoutes
       return { status: 200, body: { ok: false, error: `the resume's lines were not queued: ${errText(err)}`, why: 'resume_failed' } }
     }
     try { await o.taken?.(sid) } catch (err) { o.log?.('warn', 'host sessions: a resume could not ready its session here', { sessionId: sid, error: errText(err) }) }
-    o.emit('session:send', { sessionId: sid, message: '', attaches: true }, source)
+    o.emit('session:send', { sessionId: sid, message: '', attaches: true, rows: personRows(lines) }, source)
     o.log?.('info', 'host sessions: a session its leader ran is resumed here', { sessionId: sid, lines: lines.length })
     return { status: 200, body: { ok: true, sessionId: sid, title: '' } }
   }
@@ -454,6 +457,8 @@ export function createHostSessionRoutes(o: HostRoutesOptions): HostSessionRoutes
         const lines = Array.isArray(queued)
           ? (queued as QueuedLine[]).filter((l) => l && typeof l.message === 'string')
           : typeof payload.message === 'string' && payload.message ? [{ message: frameForSource(payload.message, source) }] : []
+        // Lines an earlier send already brought leave this one its own rows.
+        if (Array.isArray(queued)) payload.rows = lines.length > 0 ? personRows(lines) : payload.rows ?? []
         const q = lines.length > 0 ? await o.enqueue(b.sessionId, lines, source) : undefined
         // Held rows handed over with their hold (sessions/handed-holds.ts): queued, nothing delivered.
         if (holdOnly === true) return { status: 200, body: { ok: true } }

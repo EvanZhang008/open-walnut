@@ -20,7 +20,8 @@ import { WALNUT_HOME } from '../../src/constants.js'
 import { startServer, stopServer } from '../../src/web/server.js'
 import { getTask, updateTaskRaw } from '../../src/core/task-manager.js'
 import { sessionRunner } from '../../src/providers/claude-code-session.js'
-import { createSessionRecord, updateSessionRecord } from '../../src/core/session-tracker.js'
+import { createSessionRecord, getSessionByClaudeId, updateSessionRecord } from '../../src/core/session-tracker.js'
+import { getQueue, sendMessageToSession } from '../../src/core/session-message-queue.js'
 import { bus, EventNames } from '../../src/core/event-bus.js'
 import { applyStatusAnswer } from '../../src/core/sessions/status-question.js'
 import { askThreadsNow } from '../../src/core/org/keeps-threads.js'
@@ -122,10 +123,7 @@ async function send(w: Node, message: string, extra: object = {}): Promise<void>
   // The send's own bookkeeping runs behind it: the session says when he last wrote.
   await vi.waitFor(async () => expect((await sessionRow(w))?.humanInputAt).not.toBe(before), SOON)
 }
-async function sessionRow(w: Node): Promise<{ humanInputAt?: string } | undefined> {
-  const { getSessionByClaudeId } = await import('../../src/core/session-tracker.js')
-  return await getSessionByClaudeId(w.sid) as { humanInputAt?: string } | undefined
-}
+const sessionRow = (w: Node) => getSessionByClaudeId(w.sid)
 /** His words on the decision of that card: a press on a choice, or what he typed there. The page says which question it drew (`press`); one from before it did says only the card. */
 async function says(w: Node, id: string, words: string, press?: 'named'): Promise<void> {
   const drawn = await cardOf(w, id), shown = asAsked(drawn as never)
@@ -285,6 +283,86 @@ describe('a task with a question on a card and another in its report', () => {
     await says(w, second, B.picks[0]!, 'named')
     await turnSays(w, { state: 'working', next: 'Call the gardener' })
     await over(w, second)
+    expect((await getTask(w.id)).status_report?.ask).toBeUndefined()
+  })
+
+  // What he did that says nothing of the report's question: it stays, whether the turn after it writes no report or one that asks nothing.
+  const elsewhere: Array<[string, (w: Node, first: string, second: string) => Promise<void>]> = [
+    ['writes on a third card that asks nothing', async (w) => {
+      const third = await openCard(w, 'The compost')
+      await send(w, 'How warm is the compost now?', { threadId: third })
+      await vi.waitFor(async () => expect((await stored(w, third)).messages.at(-1)?.text).toBe('How warm is the compost now?'), SOON)
+    }],
+    ['answers a letter', async (w) => {
+      await sendMessageToSession(w.sid, 'Order the gravel', { source: 'human-inbox', taskId: w.id, messageId: `qm-letter-${w.id}` })
+      await vi.waitFor(async () => expect((await sessionRow(w))?.humanInputAt).toBeDefined(), SOON)
+    }],
+    ['writes a line in the chat and takes it back', async (w) => {
+      await send(w, 'The hedgehog is back under the shed')
+      went(await call('DELETE', `/api/v1/sessions/${w.sid}/queue/${(await getQueue(w.sid)).at(-1)!.id}`))
+      await vi.waitFor(async () => expect((await readThreads(w.id)).threads.some((t) => t.messages.some((m) => m.delivery?.withdrawn))).toBe(true), SOON)
+    }],
+    ['answers the card, which then goes to another task', async (w, first) => {
+      await says(w, first, 'Yes', 'named')
+      went(await call('POST', `/api/v1/tasks/${w.id}/threads/${first}/move`, { to: (await node('Neighbour')).id }))
+      await vi.waitFor(async () => expect((await stored(w, first)).messages).toEqual([]), SOON)
+    }],
+  ]
+  it.each(elsewhere.flatMap(([how, act]) => [[how, 'no report', act], [how, 'a report that asks nothing', act]] as const))('he %s, and the next turn writes %s: the report\'s question still waits on him', async (how, turn, act) => {
+    const A: Decision = { ask: `Is the frame oiled, he ${how}, ${turn}?`, picks: ['Yes', 'No'] }
+    const B: Decision = { ask: `Who washes the pots, he ${how}, ${turn}?`, picks: ['The helper', 'I do it'] }
+    const { w, first, second } = await twoQuestions('Frame', A, B)
+    await act(w, first, second)
+    if (turn === 'no report') await turnWithNoReport(w); else await turnSays(w, { state: 'working', next: 'Sweep the path' })
+    await waits(w, second, B, 'session')
+  })
+
+  it.each(['ui', 'queue-redeliver'])('he presses a choice on the card while the link to its host is down, and it goes again from %s: the report\'s question still waits on him', async (source) => {
+    const A: Decision = { ask: `Which lid fits the bin, ${source}?`, picks: ['The round lid', 'The flat lid'] }
+    const B: Decision = { ask: `Who rakes the leaves, ${source}?`, picks: ['The neighbour', 'I do'] }
+    const { w, first, second } = await twoQuestions('Bin', A, B)
+    await says(w, first, A.picks[0]!, 'named')
+    // What the host's runner gets of it (session-channel/host-routes.ts, tests/providers/host-judged-send.test.ts): no words, the row of his line.
+    const row = (await stored(w, first)).messages.at(-1)!.key!
+    await updateSessionRecord(w.sid, { humanInputAt: undefined, chatInputAt: undefined, personInputs: undefined } as never)
+    bus.emit(EventNames.SESSION_SEND, { sessionId: w.sid, message: '', rows: [{ id: row, typed: true }] }, ['session-runner'], { source })
+    await vi.waitFor(async () => expect((await sessionRow(w))?.personInputs).toMatchObject([{ row, chat: true }]), SOON)
+    await turnWithNoReport(w)
+    await waits(w, second, B, 'session')
+  })
+
+  it('he writes in the box of the report\'s own card: its question gives way, as for a line in the chat', async () => {
+    const A: Decision = { ask: 'Which string ties the vines?', picks: ['Jute', 'Wire'] }
+    const B: Decision = { ask: 'Who paints the bench?', picks: ['The painter', 'I do'] }
+    const { w, first, second } = await twoQuestions('Vines', A, B)
+    await send(w, 'Is the old bench still worth it?', { threadId: second })
+    await turnWithNoReport(w)
+    await over(w, second)
+    await waits(w, first, A, 'thread')
+  })
+
+  it('he answered the report\'s question long ago, and more than a session keeps of his answers to the card came since: it stays answered', async () => {
+    const A: Decision = { ask: 'Which seeds go in first?', picks: ['Peas', 'Beans'] }
+    const B: Decision = { ask: 'Who digs the pond?', picks: ['The digger', 'I do'] }
+    const { w, first, second } = await twoQuestions('Pond', A, B)
+    await says(w, second, B.picks[0]!, 'named')
+    await says(w, first, A.picks[0]!, 'named')
+    const at = new Date().toISOString(), last = (await sessionRow(w))!.personInputs!.at(-1)!
+    await updateSessionRecord(w.sid, { humanInputAt: at, chatInputAt: at, personInputs: Array.from({ length: 20 }, () => ({ ...last, at })) } as never)
+    await turnWithNoReport(w)
+    await over(w, second)
+    expect((await statusOf(w))?.state).not.toBe('needs')
+  })
+
+  // Only an id or the task's own word makes two questions one: words alone never end one he was not seen to answer.
+  it.each([['no reason', {}, true], ['why it is over', { close_why: 'He picked the oil on the fence card.' }, false]] as const)('the report asks the card\'s question in other words; he answers the card, and the next report asks nothing and gives %s', async (_how, more, still) => {
+    const A: Decision = { ask: `Which paint for the pergola, ${still}?`, picks: ['Linseed oil', 'Green paint'] }
+    const B: Decision = { ask: `Should I use oil or green paint on the pergola, ${still}?`, picks: ['Linseed oil', 'Green paint'] }
+    const { w, first, second } = await twoQuestions('Pergola', A, B)
+    await says(w, first, A.picks[0]!, 'named')
+    went(await call('PUT', `/api/v1/tasks/${w.id}/report`, { state: 'working', next: 'Oil the pergola', ...more }, w.sid))
+    if (still) return waits(w, second, B, 'session')
+    await over(w, second, 'pending')
     expect((await getTask(w.id)).status_report?.ask).toBeUndefined()
   })
 })

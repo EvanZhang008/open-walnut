@@ -87,6 +87,17 @@ export function answeredAsk(m: Pick<WithAsks, 'answers' | 'onQuestion' | 'took'>
 }
 /** His words `m` stand as an answer to the question `id`: not one the card had replaced by then, nor one he took back. THE one test of it. Pure. */
 export const isAnswerToAsk = (m: Pick<WithAsks, 'answers' | 'onQuestion' | 'took'> & { delivery?: { withdrawn?: true } }, id: string): boolean => answeredAsk(m) === id && !m.answers?.stale && !m.delivery?.withdrawn;
+/**
+ * The questions his message `m` on card `t` speaks to, by their ids: the one it answers, whose pick it changes or his thanks were
+ * typed on; none once he took it back; else, typed on that card, the card's own (none when it asks nothing). Undefined: it says
+ * nothing of which (a line in the chat). Pure.
+ */
+export function spokeOf(t: { askId?: string; reportAsk?: { id: string }; askThread?: { id: string } }, m: Pick<WithAsks, 'answers' | 'onQuestion' | 'took'> & { repick?: { askId?: string }; via?: string; delivery?: { withdrawn?: boolean } }): string[] | undefined {
+  if (m.delivery?.withdrawn) return [];
+  const named = m.answers?.ask_id ?? m.repick?.askId ?? answeredAsk(m) ?? (m.onQuestion ? m.took?.askId : undefined);
+  if (named) return [named];
+  return m.via === 'follow-up' ? [t.reportAsk?.id, t.askThread?.id, t.askId].filter((id): id is string => !!id) : undefined;
+}
 /** The send of `m` named the question it answers, and that is another than `id`. Pure. */
 export const namesAnother = (m: Pick<WithAsks, 'onQuestion'>, id: string): boolean => !!m.onQuestion?.named && m.onQuestion.askId !== id;
 /**

@@ -452,8 +452,8 @@ describe('start, send, interrupt', () => {
       { name: 'session:send', data: { sessionId: 'sid-1', message: 'go' }, source: 'chat' },
       { name: 'session:interrupt', data: { sessionId: 'sid-1' }, source: 'host-api' },
       { name: 'enqueue', data: { sid: 'sid-1', lines }, source: 'chat' },
-      { name: 'session:send', data: { sessionId: 'sid-1', message: 'go' }, source: 'chat' },
-      { name: 'session:send', data: { sessionId: 'sid-1', message: '' }, source: 'host-api' },
+      { name: 'session:send', data: { sessionId: 'sid-1', message: 'go', rows: [{ id: 'qm-1', typed: false }] }, source: 'chat' },
+      { name: 'session:send', data: { sessionId: 'sid-1', message: '', rows: [] }, source: 'host-api' },
     ])
   })
 })
@@ -503,7 +503,7 @@ describe('a start that resumes a session the leader ran', () => {
     expect(emitted).toEqual([
       { name: 'enqueue', data: { sid, lines }, source: 'ui' },
       { name: 'taken', data: { sid }, source: '' },
-      { name: 'session:send', data: { sessionId: sid, message: '', attaches: true }, source: 'ui' },
+      { name: 'session:send', data: { sessionId: sid, message: '', attaches: true, rows: lines.map((l) => ({ id: l.id, typed: false })) }, source: 'ui' },
     ])
     expect(seenAtStart).toBeNull()
   })

@@ -884,7 +884,7 @@ export async function readStatusFacts(tasks: readonly Task[], allIds: readonly s
         pendingTool: rec.pendingPermission ? (rec.pendingPermission.toolName ?? 'permission') : undefined,
         ...(rec.pendingPermission?.requestId ? { prompt: promptItem(rec.claudeSessionId, rec.pendingPermission) } : {}),
         taskId: rec.taskId, archived: rec.archived, startedAt: rec.startedAt,
-        ...(rec.humanInputAt ? { humanInputAt: rec.humanInputAt, inputs: { humanInputAt: rec.humanInputAt, personInputs: rec.personInputs } } : {}),
+        ...(rec.humanInputAt ? { humanInputAt: rec.humanInputAt, inputs: rec } : {}),
         ...(sessionWorkEndedAtMs(rec) !== undefined ? { workEndedAt: sessionWorkEndedAtMs(rec) } : {}),
       });
     }

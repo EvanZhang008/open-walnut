@@ -148,6 +148,8 @@ export interface ThreadMove {
   kind?: ThreadMoveKind;
   /** Written by an older version on a `hand` move (its tasks' nodes then, for a follow rule that is gone): unread. */
   owners?: string;
+  /** The queue rows of the last messages of his that went with it, and the questions each spoke to (same-question.ts spokeOf): this task's own question reads it (sessions/person-inputs.ts). */
+  said?: Array<{ rows: string[]; to?: string[] }>;
   /** Merged there into this thread (thread-tree-merge.ts): a follow-up from an old card goes to it. */
   merged?: string;
 }
