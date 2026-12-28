@@ -14,6 +14,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
+import { quotedStrings } from '../../helpers/source-literals'
 
 const { fullscreen, phoneLayers, served } = vi.hoisted(() => {
   const store = () => {
@@ -387,7 +388,7 @@ describe('the source', () => {
 
   it('knows no cover by its class: the corner stack alone is named, to pass over the card', () => {
     const src = code('web/src/voice/voice-keys-seen.ts')
-    const named = [...src.matchAll(/'([.#\[][^']*)'/g)].map((m) => m[1])
+    const named = quotedStrings(read('web/src/voice/voice-keys-seen.ts'), /^[.#[]/)
     expect(named).toEqual(['.corner-stack', '[data-testid="voice-close"]'])
     expect(src).not.toMatch(/ResizeObserver|classList|querySelectorAll/)
     expect(read('web/src/components/common/corner-stack.tsx')).toContain("const STACK_CLASS = 'corner-stack';")

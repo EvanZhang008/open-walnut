@@ -12,6 +12,7 @@ import { leadForPage, openSessionBoard, openSubtaskRow } from './board-view-help
 import { seedColumnsOnce } from './draft-helpers'
 import { MOCK_SESSION_ID, waitForStream, waitForWs } from './mock-session-harness'
 import { dropFakes } from './route-teardown'
+import { framesDrawn } from './thread-close-motion-helpers'
 import { isolateUiPrefs } from './todo-panel-helpers'
 import { answer, sends, setup, talkAndPause } from './voice-conversation-helpers'
 
@@ -25,6 +26,8 @@ const SAID = 'Does it work in the phone app too?'
 const BESIDE = 'pw-changes-session'
 const SHOTS = 'test-results/voice-elsewhere-shots'
 
+// Where a step shows that nothing changed, it lets the page draw a number of frames (framesDrawn: about 60 a
+// second on an idle machine), never a fixed time: the card's own looks ride the page's frames and its second clock.
 const beat = (page: Page, ms = 1_000) => (process.env.PW_VIDEO ? page.waitForTimeout(ms) : Promise.resolve())
 const columnOf = (page: Page) => page.locator(`.main-page-session-column .session-panel[data-session-id="${MOCK_SESSION_ID}"]`)
 const besideOf = (page: Page) => page.locator(`.main-page-session-column .session-panel[data-session-id="${BESIDE}"]`)
@@ -237,7 +240,7 @@ test('voice left on shows its card on the other pages: back, off, off while a ta
   await expectGreyed(page)
   held.release()
   await expect.poll(() => held.seen.answered).toBeGreaterThan(0)
-  await page.waitForTimeout(2_000)
+  await framesDrawn(page, 120)
   expect(await sends(page)).toEqual([])
   await expectGreyed(page)
 
@@ -299,7 +302,7 @@ test('turned off while the session works on what was sent: that message stands, 
   await page.getByTestId('voice-elsewhere-off').click()
   await expectGreyed(page)
   await answer(page, 'Two meetings and one review.')
-  await page.waitForTimeout(2_000)
+  await framesDrawn(page, 120)
   expect(captured.speaks).toEqual([])
   expect(await sends(page)).toHaveLength(1)
   await expectGreyed(page)
@@ -509,7 +512,7 @@ test('pressed around: the card is there exactly while the keys are not, with no 
   const watch = await watchCardAndKeys(page)
   /** The card and the keys, a moment after a move: exactly one of them. */
   const settled = async (at: string) => {
-    await page.waitForTimeout(1_200)
+    await framesDrawn(page, 72)
     expect({ at, card: await card(page).count(), keys: await keysInFront(page) }).toEqual(await keysInFront(page) ? { at, card: 0, keys: true } : { at, card: 1, keys: false })
   }
   let hidden = 0
@@ -613,7 +616,7 @@ test('another session full screen over it, a page and the browser\'s Back: the c
   await page.goBack()
   await expect(besideOf(page).getByRole('button', { name: 'Collapse session' })).toBeVisible()
   // Not only on the way in: it stays for as long as the sheet covers the keys.
-  await page.waitForTimeout(2_500)
+  await framesDrawn(page, 150)
   expect(await keysInFront(page)).toBe(false)
   await expectOn(page, 'Listening')
   await page.screenshot({ path: `${SHOTS}/browser-back.png` })
@@ -655,7 +658,7 @@ test('voice in a session opened inside a full-screen Board: a page and Back to s
   await go(page, 'settings')
   await expect(card(page)).toHaveAttribute('data-state', 'on')
   await page.getByTestId('voice-elsewhere-back').click()
-  await page.waitForTimeout(1_500)
+  await framesDrawn(page, 90)
   await page.screenshot({ path: `${SHOTS}/board-session-back.png` })
   await expect(inside).toBeVisible()
   await expectInFront(page)
@@ -676,10 +679,10 @@ test('a dialog and the Scratchpad full screen bring the card and take it with th
   for (const key of [composer.locator('.chat-plus-btn'), composer.getByRole('button', { name: /Bypass/ }), composer.getByRole('button', { name: /Auto/ })]) {
     await key.first().click()
     await expect(page.locator('[role="menu"], [role="listbox"], .wn-menu').first()).toBeVisible()
-    await page.waitForTimeout(1_500)
+    await framesDrawn(page, 90)
     expect(await keysInFront(page)).toBe(true)
     await page.keyboard.press('Escape')
-    await page.waitForTimeout(400)
+    await framesDrawn(page, 24)
   }
   const menus = await watch.ended()
   expect(menus.filter((m) => m.card), JSON.stringify(menus)).toEqual([])
@@ -691,7 +694,7 @@ test('a dialog and the Scratchpad full screen bring the card and take it with th
   await expect(help).toBeVisible()
   await expect(card(page)).toHaveAttribute('data-state', 'on')
   await page.screenshot({ path: `${SHOTS}/dialog.png` })
-  await page.waitForTimeout(1_500)
+  await framesDrawn(page, 90)
   await expect(card(page)).toHaveCount(1)
   await page.keyboard.press('Escape')
   await expect(help).toHaveCount(0)
