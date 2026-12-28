@@ -78,7 +78,9 @@ const bothQ = (w: number, way: Way) => ({ newest: `Which tray for the ${way === 
 const bothNodes = new Map<number, { lead: string; sid: string }>()
 const bothCards = (lead: string, w: number): object[] => {
   const as = (k: Change, id: string, way: Way, i: number): object => {
-    const from = changeId(w, 'list', k), q = bothQ(w, way), swap: Array<[string, string]> = [[from.slice(3), id.slice(3)], [changeQ(w, 'list', k), q.newest], [`Where does the rake hang${w === 390 ? ' now' : ''}?`, q.older]]
+    const from = changeId(w, 'list', k), q = bothQ(w, way), swap: Array<[string, string]> = [[from.slice(3), id.slice(3)], [changeQ(w, 'list', k), q.newest], [`Where does the rake hang${w === 390 ? ' now' : ''}?`, q.older],
+      // The other card asks the very decision of the one beside it: one decision by its id, never by its words.
+      ...(id === bothId(w, 'other') ? [[`ak-${id.slice(3)}2`, `ak-${bothId(w, 'there').slice(3)}2`] as [string, string]] : [])]
     return JSON.parse(swap.reduce((s, [a, b]) => s.split(a).join(b), JSON.stringify(changeCard(lead, w, 'list', k, i)))) as object
   }
   return [as('two', bothId(w, 'here'), 'here', 6), as('two', bothId(w, 'there'), 'there', 7), as('alone', bothId(w, 'other'), 'there', 8)]
