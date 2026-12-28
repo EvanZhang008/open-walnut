@@ -13,7 +13,7 @@ import { setReply, ThreadError, type OrgThread, type ThreadPatch, type ThreadTex
 import type { ThreadWriter } from './thread-message-types.js';
 import { clipTo, THREAD_ANSWER_MAX } from './thread-answer-max.js';
 import { NO_LINE_REPLY } from './thread-known.js';
-import { fileCarried, fileSummary } from './thread-requests-replies.js';
+import { fileCarried, fileSummary, hisOwnWords } from './thread-requests-replies.js';
 import { summaryUnsaid, type Status5Thread } from './thread-status5.js';
 import { keptDecisions } from './undecided.js';
 import { unnamedAnswer } from './unnamed-answer.js';
@@ -22,7 +22,7 @@ import { FIRST_ROUND, isTold, numberedHolds, requestKey, standingAsk, validRepli
 import { carriedNote, descriptionOf, notesIn, reportSaidOn, splitEarlier, withoutCarriedNote } from './thread-reply-view.js';
 import { readOlder } from './thread-sweep-batch.js';
 import { sweepUnseen } from './thread-sweep.js';
-import { says, standsIn } from './thread-text-stands.js';
+import { says } from './thread-text-stands.js';
 import { nodeShared } from './thread-view.js';
 
 /** The one reply a call with `covers` puts in the place of the unread ones. */
@@ -61,10 +61,10 @@ function fileUnsaid(e: Edit, at: string): void {
   const t = e.t, on = e.latestRead();
   if (t.state === 'needs' || !on) return;
   // Words older than all he wrote there have no request of their own to stand under: they are kept as a note is.
-  const older = t.reply_by !== 'human' && summaryUnsaid(t as unknown as Status5Thread) && !fileSummary(e) ? [headOf(t).trim()] : [];
+  const older = headUnsaid(t) && !fileSummary(e) ? [headOf(t).trim()] : [], done = { acted: { at, how: 'done' as const, in: at } };
   for (const text of [...older, ...notesOf(t)]) if (text && !numberedHolds(e.t as unknown as RequestThread, text)) {
     const since = t.replyAt ?? t.updatedAt;
-    fileCarried(e.head(on)!, e.round(on, FIRST_ROUND), { at: since, filedAt: since, kind: 'update', text, from: 'summary', noAnswer: true, placed: true, acted: { at, how: 'done', in: at } });
+    fileCarried(e.head(on)!, e.round(on, FIRST_ROUND), { at: since, filedAt: since, kind: 'update', text, from: 'summary', noAnswer: true, placed: true, ...(t.reply_by === 'human' && text === older[0] ? { by: 'human' as const, acted: { at: since, how: 'reply' as const } } : done) });
   }
 }
 
@@ -72,9 +72,10 @@ function fileUnsaid(e: Edit, at: string): void {
 const headOf = (t: OrgThread): string => splitEarlier(descriptionOf(t) ?? '').head;
 /** The earlier notes the card keeps under or beside its own words. */
 const notesOf = (t: OrgThread): string[] => [...new Set([...notesIn(descriptionOf(t) ?? ''), ...(t.replyEarlier?.trim() ? [t.replyEarlier.trim()] : [])])];
-/** Every word of the card's own stands in a message: his own in one he wrote, the agent's and each note in a reply. */
-const allSaid = (t: OrgThread): boolean => notesOf(t).every((n) => numberedHolds(t as unknown as RequestThread, n))
-  && (t.reply_by === 'human' ? t.messages.some((m) => standsIn(headOf(t), m.text)) : !summaryUnsaid(t as unknown as Status5Thread));
+/** No message says the card's own words: his own (thread-requests-replies.ts hisOwnWords) or the agent's. */
+const headUnsaid = (t: OrgThread): boolean => summaryUnsaid(t as unknown as Status5Thread) && (t.reply_by !== 'human' || !!hisOwnWords(t));
+/** Every word of the card's own stands in a message, each note too. */
+const allSaid = (t: OrgThread): boolean => notesOf(t).every((n) => numberedHolds(t as unknown as RequestThread, n)) && !headUnsaid(t);
 
 /** What the call's answer says of a plain reply beside a waiting decision: an agent that meant new wording learns how to send it. */
 export const BESIDE_DECISION = 'Filed as a message under the question, which stays as it was; to reword the question send it with state="needs".';

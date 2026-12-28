@@ -59,6 +59,17 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
     expect(said(await stored()).filter((r) => r.text === HIS)).toHaveLength(1)
   })
 
+  it('a summary of what he has not read leaves his as a message of his, and is the text of the card', async () => {
+    const t = card(), late = 'The trays came, one is cracked.'
+    t.messages[0].replies.push({ name: 'A2', id: 'rp-000000000002', n: 3, from: 'summary', at: at(40), filedAt: at(40), kind: 'update', text: late })
+    await put(t)
+    await patchThread(N, ID, { reply: NEXT, covers: at(40) }, BY)
+    const is = await stored()
+    expect(said(is).filter((r) => r.text === HIS)).toEqual([expect.objectContaining(mine)])
+    expect([is.reply, is.reply_by === 'human']).toEqual([NEXT, false])
+    expect(said(is).filter((r) => !r.acted).map((r) => r.text)).toEqual([NEXT])
+  })
+
   const ASK = { state: 'needs' as const, ask: 'Shall I order the seed?', options: ['Order it', 'Wait a week'], user_kind: 'user_own', user_kind_why: 'It is his own garden' }
   it.each<[string, Raw, Raw]>([
     ['a write that clears them', {}, { reply: '' }], ['a question with the text cleared', {}, { ...ASK, reply: '' }], ['a question that sends no text', {}, ASK], ['a question with words of its own', {}, { ...ASK, reply: NEXT }],
