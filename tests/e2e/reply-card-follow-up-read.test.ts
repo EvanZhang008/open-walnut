@@ -1,18 +1,16 @@
 /**
- * A Follow up he types on a card is his receipt for the answers that card showed, on a real server
- * with only the CLI faked (experiment threads_reply_is_card; src/core/org/reads-nothing.ts
- * readsNothingOnItsThread). 2026-12-04: he replied on a card right under an answer, the card left,
- * and when his reply was answered it came back with BOTH answers still to acknowledge, because his
- * reply had been filed as reading nothing.
+ * What he types in an answer's own field reads that answer and no other, on a real server with only the CLI faked and the
+ * switches production runs (src/core/org/thread-box-follow-up.ts, unread-here.ts). 2026-12-04: he replied on a card right
+ * under an answer, the card left, and when his reply was answered it came back with BOTH answers still to acknowledge.
  *
- *   1. he asks in the chat; the answer comes on its card, his to read (`unread` names his message);
- *   2. a Follow up typed on that card after he could read it: the answer is read, the card leaves;
+ *   1. he asks in the chat; the answer comes on its card, his to read (`unread` names the answer);
+ *   2. a Follow up typed in that answer's field: the answer is read, the card leaves;
  *   3. the reply to the Follow up, under a working line: the card is back with ONE answer to
  *      acknowledge, and the read says why (`why`, `unread`);
  *   4. a message typed in the chat, answered on its own card, then merged into this thread: it
  *      reads nothing there, so the reply to the Follow up still waits;
  *   5. questions typed on the card before he could read an answer (one before any answer came, one
- *      the moment the first came), each answered in its own turn: none of them reads an answer.
+ *      the moment the first came), in no answer's field, each answered in its own turn: none reads an answer.
  * No CLI runs (tests/helpers/reply-card-flow.ts). Invented bakery data.
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
@@ -22,8 +20,10 @@ import { mockLocalDaemonReader } from '../helpers/mock-local-daemon-reader.js'
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-reply-card-follow-up-read'))
 vi.mock('../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader())
 
-import { readAfter } from '../../src/core/org/thread-view.js'
+import { boxWire } from '../../src/core/org/box-ref.js'
+import { validReplies } from '../../src/core/org/thread-requests.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
+import { LIVE_THREADS_FLAGS } from '../helpers/live-threads-flags.js'
 import { cardOf, cliTakes, flow, questionAfter, readTime, say, setTag, startFlow, stopFlow, turnEnds } from '../helpers/reply-card-flow.js'
 
 const SID = '5e55104a-0000-4000-8000-0000000f0204'
@@ -39,6 +39,9 @@ async function listed(id: string): Promise<Listed> {
   return ((await res.json()) as { threads: Listed[] }).threads.find((t) => t.id === id)!
 }
 
+/** The replies filed under his message `m`. */
+const repliesOf = (m: OrgThread['messages'][number]) => validReplies((m as { replies?: unknown }).replies)
+
 /** His message, filed: the CLI takes it, the turn answers it with `reply` and a card line, and the status question after it settles. */
 async function asked(text: string, threadId: string | undefined, reply: (thread: string) => string): Promise<string> {
   await say(text, threadId)
@@ -50,46 +53,48 @@ async function asked(text: string, threadId: string | undefined, reply: (thread:
 
 beforeAll(async () => {
   await startFlow({ sid: SID, title: 'Bakery helper', project: 'Bakery' })
-  await setTag(true, { threads_kept_by_walnut: true, threads_one_matter: true, threads_reply_is_card: true, threads_working_by_task: true })
-  await vi.waitFor(() => { }, { timeout: 5000 })
+  await setTag(true, LIVE_THREADS_FLAGS)
 }, 40_000)
 
 afterAll(stopFlow)
 
 describe('a Follow up typed on the card reads what the card showed', () => {
   let rye = ''
-  let q1 = ''
-  let q2 = ''
+  let first = ''
+  let second = ''
 
   it('his question is answered on its card: his to read', async () => {
     rye = await asked('Where does the rye flour come from?', undefined, (t) => `${FLOUR}\n\n<walnut-card thread="${t}" state="answered" summary="Rye flour from the valley mill."/>`)
     await vi.waitFor(async () => { expect((await listed(rye)).messages[0]?.answer?.text).toBe(FLOUR) }, { timeout: 15_000, interval: 200 })
     const t = await listed(rye)
-    q1 = t.messages[0]!.id
-    expect(t).toMatchObject({ shown: true, counted: true, group: 'read', unread: [q1], why: 'a result waits for him' })
-    expect(t.messages[0]!.readAt).toBeUndefined()
+    first = repliesOf(t.messages[0]!)[0]!.id!
+    expect(t).toMatchObject({ shown: true, counted: true, group: 'read', unread: [first], why: 'a result waits for him' })
+    expect(repliesOf(t.messages[0]!)[0]!.acted).toBeUndefined()
   }, 60_000)
 
-  it('a Follow up typed on that card after he could read it: the answer is read and the card leaves', async () => {
+  it('a Follow up typed in that answer\'s field after he could read it: the answer is read and the card leaves', async () => {
     await readTime(FLOUR)
-    await say('And when does it come?', rye)
+    const asked1 = (await listed(rye)).messages[0]!, answer = repliesOf(asked1)[0]!
+    await say('And when does it come?', rye, boxWire({ re: asked1.id, at: answer.at, reply: answer.id! }))
     const rows = await cliTakes()
     expect(await cardOf(rows[0])).toBe(rye)
     const t = await listed(rye)
-    q2 = t.messages[1]!.id
-    expect(t.messages[1]).toMatchObject({ via: 'follow-up', readsNothing: true })
-    expect(t.messages[0]!.readAt).toBeTruthy()
+    expect(t.messages[1]).toMatchObject({ via: 'follow-up', re: asked1.id, readsNothing: true })
+    expect(repliesOf(t.messages[0]!)[0]!.acted).toBeTruthy()
     expect(t).toMatchObject({ state: 'working', shown: false, counted: false, group: 'working' })
     expect(t.unread).toBeUndefined()
     // The reply to it, under a working line: back with the one answer he has not read.
     await questionAfter(await turnEnds(rows, `${WHEN}\n\n<walnut-card thread="${rye}" state="working" summary="Delivery on Tuesdays; checking the price."/>`))
     await vi.waitFor(async () => { expect((await listed(rye)).messages[1]?.answer?.text).toBe(WHEN) }, { timeout: 15_000, interval: 200 })
     const back = await listed(rye)
-    expect(back).toMatchObject({ shown: true, counted: true, group: 'read', stands: 'working' })
+    // The card says one thing, that an answer waits for him: no second word for the work under way.
+    expect(back).toMatchObject({ state: 'working', shown: true, counted: true, group: 'read' })
+    expect(back.stands).toBeUndefined()
     // One answer to acknowledge: the one under his Follow up; the one he replied under stays read.
-    expect(back.messages.map((m) => !!m.readAt)).toEqual([true, false])
+    second = repliesOf(back.messages[1]!)[0]!.id!
+    expect(back.messages.map((m) => repliesOf(m).map((r) => !!r.acted))).toEqual([[true], [false]])
     // The read says why the card is with the ones for him, and which answer waits (thread-group-why.ts).
-    expect(back).toMatchObject({ unread: [q2], why: '1 answer not acknowledged' })
+    expect(back).toMatchObject({ unread: [second], why: '1 answer not acknowledged' })
   }, 60_000)
 
   it('a message typed in the chat and merged into the thread reads nothing there: the reply to the Follow up still waits', async () => {
@@ -102,9 +107,8 @@ describe('a Follow up typed on the card reads what the card showed', () => {
     const t = await listed(rye)
     const s1 = t.messages.find((m) => m.answer?.text === SPELT)!
     expect(s1).toMatchObject({ via: 'chat', readsNothing: true })
-    expect(t.messages.find((m) => m.id === q2)!.readAt).toBeUndefined()
     expect(t).toMatchObject({ shown: true, group: 'read' })
-    expect(t.unread).toEqual(expect.arrayContaining([q2]))
+    expect(t.unread).toEqual([second, repliesOf(s1)[0]!.id])
   }, 60_000)
 })
 
@@ -137,10 +141,10 @@ describe('questions typed on the card before he could read an answer: none reads
     expect(t.messages.map((m) => m.answer?.text.split('. ')[0])).toEqual(answers.map((a) => a.split('. ')[0]))
     // None of his messages came after he could read an answer: no receipt on any of them, the third
     // one typed when the first answer was on his card included (he could not have read it yet).
-    expect(t.messages.some((m) => m.readAt)).toBe(false)
-    expect(t.messages.some((m) => !!m.answer && readAfter(m.answer, t.reactedAt))).toBe(false)
+    expect(t.messages.flatMap(repliesOf).filter((r) => r.acted)).toEqual([])
     expect(t).toMatchObject({ shown: true, group: 'read' })
-    // Every message of his that holds an answer waits on his Acknowledge.
-    expect(t.unread).toEqual(t.messages.filter((m) => m.answer).map((m) => m.id))
+    // Every answer waits on his Acknowledge.
+    expect(t.unread).toEqual(t.messages.flatMap((m) => repliesOf(m).map((r) => r.id)))
+    expect(t.unread).toHaveLength(3)
   }, 90_000)
 })

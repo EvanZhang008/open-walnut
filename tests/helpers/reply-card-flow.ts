@@ -9,6 +9,7 @@
  * One flow per test file (a file's modules are its own). The file mocks constants.js and the daemon
  * file reader itself, before it imports this.
  */
+import type { BoxWire } from '../../src/core/org/box-ref.js'
 import { expect, vi } from 'vitest'
 import fs from 'node:fs/promises'
 import path from 'node:path'
@@ -137,8 +138,8 @@ export async function setTag(on: boolean, more: Record<string, boolean> = {}): P
 }
 
 /** He types in the task's chat (the phone's send route). The message waits in the session's queue. */
-export async function say(text: string, threadId?: string): Promise<void> {
-  const res = await fetch(`${flow.base}/api/v1/sessions/${flow.sid}/messages`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text, ...(threadId ? { threadId } : {}) }) })
+export async function say(text: string, threadId?: string, box: BoxWire = {}): Promise<void> {
+  const res = await fetch(`${flow.base}/api/v1/sessions/${flow.sid}/messages`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text, ...(threadId ? { threadId } : {}), ...box }) })
   expect(res.status, await res.clone().text()).toBe(202)
 }
 
