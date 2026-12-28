@@ -270,6 +270,8 @@ for (const s of SIZES) test(`a line at the foot and a Reply in the first box: wo
   await both('named none', true)
   await shot(page, card(), `8-named-none-${s.w}`)
   pane = await openPane(page, s, lead)
+  // Loaded anew, what he is done with is one line, his own words beside it in it.
+  await box(LONG).locator('[data-testid="org-request-read"][aria-expanded="false"]').click()
   await both('loaded again', true)
   await shot(page, card(), `8-named-none-loaded-${s.w}`)
 
