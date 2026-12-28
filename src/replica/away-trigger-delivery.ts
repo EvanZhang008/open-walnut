@@ -21,7 +21,7 @@
  * no state: it answers each event once and logs what the daemon said.
  */
 
-import { pickHostTriggerTarget, type HostTriggerTarget } from '../core/routines/host-trigger-target.js'
+import { HELD_FOR_PERSON, pickHostTriggerTarget, type HostTriggerTarget } from '../core/routines/host-trigger-target.js'
 import { attachJudgeFirst } from '../core/session-channel/host-judged-lines.js'
 
 /** A follower.trigger.deliver may wait for a resume (a CLI start) before it is answered. */
@@ -82,7 +82,7 @@ export function createAwayTriggerDelivery(deps: AwayTriggerDeliveryDeps) {
       const live = Array.isArray(event.live) ? event.live.filter((x): x is string => typeof x === 'string') : []
       const t = await pick(taskId, live)
       // A person stopped it (person-stop.ts): the fire stays the leader's, whose queue holds it for them.
-      params = t.ok && t.personStopped ? { deliveryId, declined: 'the user stopped that session' } : t.ok ? { deliveryId, sid: t.sid, resume: t.resume } : { deliveryId, declined: t.reason }
+      params = t.ok && t.personStopped ? { deliveryId, declined: HELD_FOR_PERSON } : t.ok ? { deliveryId, sid: t.sid, resume: t.resume } : { deliveryId, declined: t.reason }
     } catch (err) {
       params = { deliveryId, error: err instanceof Error ? err.message : String(err) }
     }

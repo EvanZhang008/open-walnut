@@ -17,6 +17,13 @@
  * A self-contained function: its body references NOTHING at module scope (types are erased).
  */
 
+/**
+ * Why a fire is left to the leader when a person stopped its session (core/sessions/person-stop.ts).
+ * The host's Walnut server says it, or its process manager when it answers first (offline-host-core.ts
+ * heldForPerson, which writes the words out): one wording for both.
+ */
+export const HELD_FOR_PERSON = 'the user stopped this session'
+
 export interface HostTriggerTask { phase?: string; session_id?: string }
 
 /** One session of the task on this host, newest first. */

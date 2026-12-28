@@ -10,7 +10,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { createHash, randomBytes } from 'node:crypto'
 import { createAwayTriggerDelivery, type AwayTriggerSession } from '../../src/replica/away-trigger-delivery.js'
-import { pickHostTriggerTarget } from '../../src/core/routines/host-trigger-target.js'
+import { HELD_FOR_PERSON, pickHostTriggerTarget } from '../../src/core/routines/host-trigger-target.js'
 import { createOfflineHost, type HostSlice } from '../../src/providers/offline-host-core.js'
 import { createEnvelopeKit } from '../../src/core/peers/envelope-kit.js'
 import { createSendRules } from '../../src/core/sessions/send-rules.js'
@@ -187,6 +187,20 @@ describe('the pick and the daemon\'s own path write the same thing', () => {
     expect(host.drain(HOME).records).toEqual([])
     // The ACP session is never a live candidate either.
     expect(host.liveSessionsOf(HOME)).toEqual([])
+  })
+
+  // 2026-12-28: "that session" here and "this session" there. Which answers first is a race.
+  it('a session its person stopped: both leave the fire to the leader with the same reason', async () => {
+    const { host, writes } = daemon({
+      sessions: [{ sid: SLOT, taskId: TASK, title: 'Slot', personStop: 'stop-1' }],
+      tasks: [{ id: TASK, title: 'Monitor chat', phase: 'IN_PROGRESS', project: 'Ops', session_id: SLOT }],
+    }, [])
+    const own = await host.deliverTrigger(HOME, TASK, 'ENVELOPE', 'qm-trigger-8')
+    const { d, asked } = follower({ task: { phase: 'IN_PROGRESS', session_id: SLOT }, sessions: [{ sid: SLOT, host: HOST, personStopped: true }] })
+    await d.handle({ deliveryId: 'td-8', taskId: TASK, messageId: 'qm-trigger-8', live: [] })
+    expect(own).toEqual({ ok: false, reason: HELD_FOR_PERSON })
+    expect(asked[0]!.params).toEqual({ deliveryId: 'td-8', declined: HELD_FOR_PERSON })
+    expect(writes).toEqual([])
   })
 
   it('one rule: the daemon without a resume says what it said before', () => {

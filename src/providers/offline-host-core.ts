@@ -1747,6 +1747,7 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
       return null
     }
     deps.log('info', 'offline host: a person stopped this session; the message is left to the leader', { home, sid })
+    // As HELD_FOR_PERSON (host-trigger-target.ts), written out: this factory also runs from its text, with no imports.
     return { ok: false, reason: 'the user stopped this session', personStopped: true }
   }
 
