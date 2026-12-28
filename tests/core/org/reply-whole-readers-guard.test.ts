@@ -26,6 +26,7 @@ function walk(dir: string, out: string[] = []): string[] {
 
 /** Each code line that names the field, by file, with what it does. */
 const NAMED: Record<string, string> = {
+  'src/core/org/thread-copies-joined.ts': 'the check of a repair step: each line the card keeps there stays, there or in a message; only compared, never handed on',
   'src/core/org/thread-merge-keeps.ts': 'the check of a merge: every text a card holds, stored whole, so a copied one is found',
   'src/core/org/thread-one-body.ts': 'writes it, with its digest, for a question opened with one text longer than a reply holds; reads it only through descriptionOf',
   'src/core/org/thread-reply-view.ts': 'descriptionOf, the one reader, which reads it only beside its reply (replyKey); asideStale, which says the next write drops it',
@@ -161,6 +162,7 @@ describe('the readers of the description are listed, and no answer carries the w
  * result he has not read; dropped by setReply on any other write, drawn by the card view only. A new writer or reader fails here until it is listed.
  */
 const EARLIER: Record<string, string> = {
+  'src/core/org/thread-copies-joined.ts': 'the check of a repair step: each line the card keeps there stays, there or in a message; only compared, never handed on',
   'src/core/org/thread-merge-keeps.ts': 'the check of a merge: every text a card holds, as stored, so a copied note is found',
   'src/core/org/thread-reply-fields.ts': 'the stored thread\'s type (OrgThread extends it), no reader',
   'src/core/org/held-thread-model.ts': 'the end of a letter or a Board choice: it drops the old one, as setReply does',

@@ -18,7 +18,8 @@ import { updateConfig } from '../../src/core/config-manager.js'
 import { LIVE_THREADS_FLAGS } from '../helpers/live-threads-flags.js'
 import { refreshPromptInputs } from '../../src/core/sessions/prompt-inputs.js'
 import { BEFORE_DIR } from '../../src/core/org/thread-one-shape-run.js'
-import { fileThreadMessage, patchThread, setThreadAnswers } from '../../src/core/org/threads-store.js'
+import { answerMark } from '../../src/core/org/answer-mark.js'
+import { fileThreadMessage, patchThread, readThreads, rewriteThreads, setThreadAnswers, storedThreads } from '../../src/core/org/threads-store.js'
 
 let server: Server
 let root = ''
@@ -51,6 +52,10 @@ it('counts, writes only what was counted, and takes it back', async () => {
   const before = await words()
 
   expect((await call('POST', SHAPE, { dry: true })).status).toBe(400)
+  // What a run leaves out is named by whole ids, or by enough of one, and only to a run.
+  for (const o of [{ skip: [] }, { skip: ['short'] }, { skip: 'task-garden-1' }, { skip: ['task-garden-1'], restore: 'all' }]) expect((await call('POST', SHAPE, { dry_run: true, ...o })).body.error.code, JSON.stringify(o)).toBe('bad_input')
+  const unknown = await call('POST', SHAPE, { dry_run: true, step: 'copies_joined', skip: ['no-such-task'] })
+  expect([unknown.status, unknown.body.error.code]).toEqual([404, 'unknown_skip'])
   const refused = await call('POST', SHAPE, {})
   expect([refused.status, refused.body.error.code]).toEqual([409, 'dry_run_first'])
   const dry = await call('POST', SHAPE, { dry_run: true })
@@ -172,4 +177,49 @@ it('counts, writes only what was counted, and takes it back', async () => {
   const gone = await call('POST', SHAPE, { dry_run: true, step: 'questions', history: WALNUT_HOME })
   expect([gone.status, gone.body.questions_lost.picks.no_source.count, gone.body.questions]).toMatchObject([200, 0, { asked: 0, choices: 0 }])
   for (const r of [dry, wrote, back, where, placed, pairOf, oneNow]) expect(r.text).not.toMatch(/pear|plum|ladder|fig|hedge/i)
+})
+
+it('the two repairs of old cards, beside a card that was moved, one that was merged away and one decision asked on two cards', async () => {
+  type Raw = Record<string, any>
+  const T = Date.now() - 5 * 3600_000, at = (min: number) => new Date(T + min * 60_000).toISOString(), BY = `task:${task}`, th = (n: number) => `th-0000000009${n}0`
+  const OPTIONS = [{ id: 'a', label: 'Larch' }, { id: 'b', label: 'Oak' }], ASK = 'Larch or oak for the frame?'
+  const reply = (n: number, name: string, min: number, text: string, more: Raw = {}): Raw => ({ name, id: `rp-0000000009${n}`, n, from: 'answer', at: at(min), filedAt: at(min), text, kind: 'answer', placed: true, ...more })
+  const his = (n: number, min: number, more: Raw): Raw => ({ id: `tm-0000000009${n}`, at: at(min), text: 'How far is it?', via: 'chat', req: n, round: 'A', n: n + 100, ...more })
+  const card = (n: number, more: Raw): Raw => ({ id: th(n), title: 'The frame', titled: true, state: 'answered', by: BY, tno: 900 + n, createdAt: at(0), updatedAt: at(200), messages: [], ...more })
+  const slot = { text: 'The posts stand since Monday.', at: at(20) }, twice = { ...slot, text: 'The rails are cut.' }
+  const asks = (n: number): Raw => card(n, { state: 'needs', needsAt: at(60), askId: `wood-${n}`, ask: ASK, options: OPTIONS, reply: ASK, replyAt: at(60), reply_by: BY, messages: [his(50 + n, 10, { answer: slot, replies: [reply(50 + n, 'A1', 30, 'The rails are cut.', { acted: { at: at(40), how: 'ack' } })] })] })
+  const cards = [
+    card(1, { messages: [his(41, 10, { answer: slot, replies: [reply(41, 'A1', 30, 'The rails are cut.')] })] }),
+    card(2, { messages: [his(42, 10, { answer: twice, answerFiled: answerMark(twice as never), replies: [reply(42, 'A1', 20, 'The rails are cut and planed.')] })] }),
+    card(3, { state: 'answered', closed: { how: 'dropped', at: at(100), by: BY }, movedTo: { task: 'task-shed-1', title: 'Mend the shed', at: at(100) } }),
+    card(4, { closed: { how: 'dropped', at: at(100), by: BY }, mergedInto: { id: th(1), title: 'The frame', at: at(100) }, messages: [his(44, 10, { answer: slot })] }),
+    asks(5), asks(6),
+  ]
+  await rewriteThreads(task, (stored) => ({ file: { ...(stored as object), threads: [...(stored as { threads: Raw[] }).threads, ...cards] } as never, ids: new Set(cards.map((c) => c.id)) }))
+  await readThreads(task)
+  const kept = async () => Object.fromEntries(((await storedThreads(task)).stored as { threads: Raw[] }).threads.filter((t) => cards.some((c) => c.id === t.id)).map((t) => { const { nextN: _n, ...x } = t; return [t.id, x] }))
+  const drawn = async () => Object.fromEntries(((await call('GET', `/api/v1/tasks/${task}/threads`)).body.threads as Raw[]).filter((t) => cards.some((c) => c.id === t.id)).map((t) => [t.id, [t.state, t.closed?.at, t.ask, t.options, t.status5?.thread, t.status5?.unanswered, t.movedTo, t.mergedInto]]))
+  const was = await kept(), seen = await drawn()
+  expect(Object.keys(was)).toHaveLength(cards.length)
+  const writes: string[] = [], said: string[] = []
+  for (const [step, part] of [['old_texts', 'texts'], ['copies_joined', 'copies']] as const) {
+    const dry = await call('POST', SHAPE, { dry_run: true, step, nodes: [task] })
+    expect([dry.status, dry.body.not_adding_up.count], dry.text).toEqual([200, 0])
+    const wrote = await call('POST', SHAPE, { dry_run_at: dry.body.at, step, nodes: [task] })
+    expect([wrote.status, wrote.body.nodes.written, wrote.body[part]], wrote.text).toEqual([200, 1, dry.body[part]])
+    writes.push(wrote.body.at); said.push(dry.text, wrote.text)
+    expect(await drawn(), step).toEqual(seen)
+  }
+  const now = await kept()
+  expect(now[th(1)]!.messages[0].replies.map((r: Raw) => r.text)).toEqual(['The rails are cut.', slot.text])
+  expect([now[th(2)]!.messages[0].answer.text, now[th(2)]!.messages[0].replies[0].text]).toEqual(Array(2).fill(now[th(2)]!.messages[0].replies[0].text))
+  // A card that was moved away or merged away is a sign to where it went: it stays as it is.
+  expect([now[th(3)], now[th(4)]]).toEqual([was[th(3)], was[th(4)]])
+  for (const n of [5, 6]) expect(now[th(n)]!.messages[0].replies.map((r: Raw) => r.text)).toContain(slot.text)
+  for (const [step, written] of [['copies_joined', writes[1]], ['old_texts', writes[0]]] as const) {
+    const o = { restore: 'all', step, written }, dry = await call('POST', SHAPE, { ...o, dry_run: true })
+    expect((await call('POST', SHAPE, { ...o, dry_run_at: dry.body.at })).status, dry.text).toBe(200)
+  }
+  expect(await kept()).toEqual(was)
+  for (const text of said) expect(text).not.toMatch(/posts stand|rails|larch|frame/i)
 })

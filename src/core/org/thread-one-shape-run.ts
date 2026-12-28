@@ -34,6 +34,9 @@
  *   (thread-one-request.ts), and keeps them there, with what each was called; the write makes the two one, under the first's title.
  * - `old_texts` is named alone too: a first post or an answer that no message says gets a message of its own (thread-text-said.ts). Its
  *   report names, too, the messages two copies of which say other words.
+ * - `copies_joined` is named alone too: a message kept in two copies that differ is stored as the one text its readers are given (thread-copies-joined.ts).
+ * - A run can be given what it leaves out (`skip`): a task's threads are not read at all, a thread is passed by as it is and in no number. The dry
+ *   run keeps the list, and the write that follows it is held to that one.
  * - `asked_time` is named alone too, with nothing to look for: a question put otherwise while he was waited on gets its own time.
  * - What each step left of each thread it changed is written down beside the copy (thread-one-shape-back.ts), before the write.
  * - Taken back from there, step by step from the last, after a dry run of its own: each message that still is as this change left it is what it was before; what
@@ -60,7 +63,8 @@ import type { Rewording, RewordItem } from './thread-reworded-list.js';
 import type { OnePair, PairItem } from './thread-one-of-two.js';
 import { chatAnswerFor, type ChatAnswerFound, type ChatAnswerItem } from './thread-chat-answers.js';
 import type { OnePlaced, PlaceItem } from './thread-placed-list.js';
-import type { CopyApart, TextLeft, TextPut } from './thread-text-said.js';
+import type { CopiesLeft, CopyApart } from './thread-copies-joined.js';
+import type { TextLeft, TextPut } from './thread-text-said.js';
 import { newStayKept, withTitles, type JoinItem, type OneJoined } from './thread-one-request.js';
 import { mergedLost, type LostInput, type LostOf, type LostReport } from './thread-merged-lost.js';
 import { itemAnswer } from './thread-item-answers.js';
@@ -97,7 +101,7 @@ const stepsFrom = (step: ShapeStep): readonly string[] => STEPS.slice(STEPS.inde
 const stands = (d: NodeDone, step: ShapeStep): boolean => !d.undone && d.copies.some((c) => madeOn(d, c).steps.some((s) => stepsFrom(step).includes(s)));
 /** When each write of `step` that still stands on a node was made: the `at` it answered. */
 const writesOf = (d: NodeDone, step: ShapeStep): string[] => (d.undone ? [] : d.copies.map((c) => madeOn(d, c)).filter((m) => m.steps.includes(step)).map((m) => m.at));
-interface Kept { version: 1; dry?: { at: string; steps?: readonly string[]; /** The file beside the copies with what it found or was given (Given). */ given?: string; nodes: Record<string, { hash: string; before: ShapeCounts }> }; /** The last step was taken back, and nothing was made since: the next one back is named, never guessed. */ taken?: ShapeStep; /** The last dry run of the way back, and its nodes. */ backDry?: { at: string; step: ShapeStep; /** That write alone. */ written?: string; nodes: string[] }; nodes: Record<string, NodeDone> }
+interface Kept { version: 1; dry?: { at: string; steps?: readonly string[]; /** What it left out. */ skip?: readonly string[]; /** The file beside the copies with what it found or was given (Given). */ given?: string; nodes: Record<string, { hash: string; before: ShapeCounts }> }; /** The last step was taken back, and nothing was made since: the next one back is named, never guessed. */ taken?: ShapeStep; /** The last dry run of the way back, and its nodes. */ backDry?: { at: string; step: ShapeStep; /** That write alone. */ written?: string; nodes: string[] }; nodes: Record<string, NodeDone> }
 const readKept = async (): Promise<Kept> => { const k = await readJsonFile<Partial<Kept> | null>(runFile(), null, { readErrors: 'throw' }); return { version: 1, ...(k?.dry ? { dry: k.dry } : {}), ...(k?.backDry ? { backDry: k.backDry } : {}), ...(k?.taken ? { taken: k.taken } : {}), nodes: k?.nodes ?? {} }; };
 const keep = (k: Kept): Promise<void> => writeJsonFile(runFile(), k, { durable: true });
 
@@ -151,7 +155,15 @@ export interface ShapeReport {
    * he has not read, on open and on closed threads, and how many are read by no mark of his own (`by`: TextPut); the texts left without one, with why and how long; and `copies_apart`, the messages whose two copies are not alike: by kind
    * (thread-text-said.ts ApartKind), on all and on open threads, how long each is stored and how long a reader is given it.
    */
-  texts?: { put: Listed<MessageRef & Pick<TextPut, 'under' | 'characters' | 'by'>>; first_posts: number; answers: number; unread: number; unread_closed: number; open: number; closed: number; by: Record<string, number>; left: Listed<ThreadRef & TextLeft> & { why: Record<string, number> }; copies_apart: Listed<ThreadRef & CopyApart> & { places: number; kinds: Record<string, number>; kinds_open: Record<string, number> } };
+  texts?: { put: Listed<MessageRef & Pick<TextPut, 'under' | 'characters' | 'by'>>; first_posts: number; answers: number; unread: number; unread_closed: number; open: number; closed: number; by: Record<string, number>; /** Every message made of a text with no mark of his: for a reader to say which of them he should have seen. */ no_mark: { open: Array<MessageRef & Pick<TextPut, 'by'>>; closed: Array<MessageRef & Pick<TextPut, 'by'>> }; left: Listed<ThreadRef & TextLeft> & { why: Record<string, number> }; copies_apart: Listed<ThreadRef & CopyApart> & { places: number; kinds: Record<string, number>; kinds_open: Record<string, number> } };
+  /**
+   * Messages `copies_joined` stored as the one text their readers are given: each with its kind and lengths, and in how many of its places the
+   * words were put. `lines`: those of every text replaced; `lost`: how many of them stand nowhere now, always 0. `left`: cards that stay as they
+   * are, with why, and how many messages of each are still in two copies.
+   */
+  copies?: { count: number; threads: number; open: number; places: number; kinds: Record<string, number>; lines: number; lost: number; characters: number; joined: Array<ThreadRef & CopyApart>; left: { count: number; why: Record<string, number>; threads: Array<ThreadRef & { why: CopiesLeft; lost?: number; messages: number }> } };
+  /** What this run was given to leave out: how many it named, and how many tasks and threads were passed by. */
+  left_out?: { named: number; tasks: number; threads: number };
   /** What is gone of the decisions he settled, as this run looked for it (the dry run of `questions` alone), and what of it is put on its thread. */
   questions_lost?: QuestionsReport; questions?: QuestionsPut;
   /** Threads no reader takes: they stay as stored. */
@@ -185,7 +197,7 @@ export interface BackReport {
   unlike: Listed<MessageRef & { what: Unlike }> & { nodes: string[]; what: Record<string, number> };
 }
 
-interface Worked { stored: unknown; hash: string; next: Rewritten; before: ShapeCounts; after: ShapeCounts; made: Array<{ at: ThreadRef; is: InShape }>; faults: NotAdding[]; wrote?: true }
+interface Worked { stored: unknown; hash: string; next: Rewritten; before: ShapeCounts; after: ShapeCounts; made: Array<{ at: ThreadRef; is: InShape }>; faults: NotAdding[]; wrote?: true; /** Threads left out. */ passed: number }
 /** Before each node: a server that stops, or hands its home over, writes no more of it; the next run goes on from there. */
 function notStopping(): void { if (homeWritesStopped()) throw new ShapeRefused(503, 'stopping', 'This server is stopping: run it again when it is back. What was written stays, and is not made twice.'); }
 const threadsIn = (stored: unknown): Raw[] => { const t = (stored as { threads?: unknown } | null)?.threads; return Array.isArray(t) ? t as Raw[] : []; };
@@ -206,18 +218,42 @@ async function sliced<T>(xs: readonly T[], f: (x: T) => void): Promise<void> {
 /** One stored thread as a reader takes it; none when it takes it not at all. */
 const readBy = (read: StoredThreads['read'], t: unknown): OrgThread | undefined => { try { return read(t); } catch { return undefined; } };
 
+/** What a run leaves out: tasks and threads by id, or by the beginning of one (8 characters at least), in any case. */
+const inList = (skip: readonly string[] | undefined, id: string): boolean => !!skip?.some((s) => id.toLowerCase() === s || (s.length >= SKIP_MIN && id.toLowerCase().startsWith(s)));
+export const SKIP_MIN = 8;
+/**
+ * The list a run is held to, each name as an id is written. One that is of no task, and of no card on a task the run reads, stops it before
+ * anything is read by a step (2026-12-28): taken in silence, the card it was meant for was changed and named in the report.
+ */
+async function leaveOut(names: readonly string[] | undefined, every: readonly string[]): Promise<readonly string[] | undefined> {
+  if (!names?.length) return undefined;
+  const list = [...new Set(names.map((x) => x.trim().toLowerCase()))];
+  let open = list.filter((s) => !s || !every.some((n) => inList([s], n)));
+  for (const n of every) {
+    if (!open.length) break;
+    if (inList(list, n)) continue;
+    notStopping();
+    const ids = await storedThreads(n).then((x) => threadsIn(x.stored).map(idOf), () => []);
+    open = open.filter((s) => !s || !ids.some((id) => inList([s], id)));
+    await yieldLoopTurn();
+  }
+  if (open.length) throw new ShapeRefused(404, 'unknown_skip', `Nothing was written. Named to be left out, and found on no task and on no card of a task that is read: ${open.slice(0, LISTED).map((x) => x || '(empty)').join(', ')}. A card of a task that is left out whole needs no name of its own.`);
+  return list;
+}
+
 /** One node brought to today's shape, in memory: the stored threads, those that change put anew. null: its file or rows cannot be read. */
-async function work(node: string, now: number, steps: readonly string[], given?: Given): Promise<Worked | null> {
+async function work(node: string, now: number, steps: readonly string[], given?: Given, skip?: readonly string[]): Promise<Worked | null> {
   let is: StoredThreads;
   // Why is never told: a parser's own words can hold a piece of the text.
   try { is = await storedThreads(node); } catch { return null; }
   const threads: unknown[] = [], ids = new Set<string>();
-  const out: Worked = { stored: is.stored, hash: hashOf(is.stored), next: { file: { ...(is.stored as object | null), threads }, ids }, before: NO_COUNTS, after: NO_COUNTS, made: [], faults: [] };
-  const threadsNow = threadsIn(is.stored), its = { lost: given?.lost?.[node], settle: given?.settle?.[node], questions: given?.questions?.[node], answered: given?.answered?.[node], reword: given?.reword?.[node], pairs: given?.pairs?.[node], chat: given?.chat?.[node], place: given?.place?.[node], join: given?.join?.[node] };
+  const out: Worked = { stored: is.stored, hash: hashOf(is.stored), next: { file: { ...(is.stored as object | null), threads }, ids }, before: NO_COUNTS, after: NO_COUNTS, made: [], faults: [], passed: 0 };
+  const threadsNow = threadsIn(is.stored).filter((t) => !inList(skip, idOf(t))), its = { lost: given?.lost?.[node], settle: given?.settle?.[node], questions: given?.questions?.[node], answered: given?.answered?.[node], reword: given?.reword?.[node], pairs: given?.pairs?.[node], chat: given?.chat?.[node], place: given?.place?.[node], join: given?.join?.[node] };
   const on: OnNode = { named: namedOn(threadsNow), ...its, ...(its.lost || its.questions ? { there: new Set(threadsNow.filter(isRaw).flatMap((t) => storedReplies(t).map((r) => r.id)).filter((id) => id !== undefined)) } : {}) };
   await sliced(threadsIn(is.stored), (kept) => {
     // An empty place in the list is nobody's: it stays.
     if (!isRaw(kept)) { threads.push(kept); return; }
+    if (inList(skip, idOf(kept))) { threads.push(kept); out.passed++; return; }
     const at = { node, thread: idOf(kept) }, x = inShape(kept, (t) => readBy(is.read, t), now, steps, on);
     out.made.push({ at, is: x });
     if (x.changes) ids.add(at.thread);
@@ -231,7 +267,7 @@ async function work(node: string, now: number, steps: readonly string[], given?:
 
 /** What each of `steps` left of the threads it changed. */
 const stagesOf = (w: Pick<Worked, 'stored' | 'made'>, steps: readonly string[]): Stage[] => {
-  const keys = keyed(threadsIn(w.stored)).filter(([, t]) => isRaw(t)).map(([key]) => key);
+  const at = new Map(w.made.map(({ at: { thread } }) => [thread, true])), keys = keyed(threadsIn(w.stored)).filter(([, t]) => isRaw(t) && at.has(idOf(t))).map(([key]) => key);
   return steps.map((step) => ({ step, threads: Object.fromEntries(w.made.flatMap(({ is }, i) => is.stages.filter((s) => s.step === step).map(({ made, joined }) => [keys[i]!, { made, joined }]))) }));
 };
 
@@ -256,9 +292,9 @@ let atWrite: ((side: 'before' | 'after', node: string) => Promise<void>) | null 
 export const _atNodeWriteForTesting = (fn: typeof atWrite): void => { atWrite = fn; };
 
 /** One node copied, written and read back; what it was and is, or why it was left as it is. */
-async function writeOne(node: string, now: number, todo: readonly string[], given: Given | undefined, noted: (copy: string) => Promise<void>): Promise<Worked | string> {
+async function writeOne(node: string, now: number, todo: readonly string[], given: Given | undefined, skip: readonly string[] | undefined, noted: (copy: string) => Promise<void>): Promise<Worked | string> {
   for (let i = 0; i < TRIES; i++) {
-    const w = await work(node, now, todo, given);
+    const w = await work(node, now, todo, given, skip);
     if (!w) return UNREADABLE;
     if (threadsIn(w.stored).length) {
       const name = await copied(node, w.stored, w.hash);
@@ -276,7 +312,7 @@ async function writeOne(node: string, now: number, todo: readonly string[], give
     const kept = new Map(keyed(threadsIn(stored)));
     w.after = NO_COUNTS;
     await sliced(keyed(threadsIn(w.next.file)), ([key, t]) => {
-      if (!isRaw(t)) return;
+      if (!isRaw(t) || inList(skip, idOf(t))) return;
       const is = kept.get(key), asLeft = !!is && is.updatedAt === t.updatedAt;
       if (asLeft && !same(is, t)) w.faults.push({ node, thread: idOf(t), what: 'stored otherwise than written' });
       const left = asLeft ? is : t;
@@ -300,11 +336,12 @@ function alone<T extends ShapeReport | BackReport>(run: () => Promise<T>): Promi
 }
 export const oneShapeState = (): { running: boolean; report: typeof last } => ({ running: !!running, report: last });
 
-export const runOneShape = (o: { dryRun?: boolean; dryRunAt?: string; nodes?: readonly string[]; by?: string; /** The steps up to this one alone; one made by name: that one alone. */ step?: ShapeStep; /** For the dry run of `settled`. */ settle?: readonly SettleItem[]; /** For the dry run of `answered_by`. */ answered?: readonly AnsweredItem[]; /** For the dry run of `reword`. */ reword?: readonly RewordItem[]; /** For the dry run of `one_of_two`. */ pairs?: readonly PairItem[]; /** For the dry run of `chat_answers`. */ chat?: readonly ChatAnswerItem[]; /** For the dry run of `placed`. */ place?: readonly PlaceItem[]; /** For the dry run of `one_request`. */ join?: readonly JoinItem[]; /** A repository of the data folder's paths, for the dry run of `merged_replies` or `questions` to read in place of the folder's own history. */ history?: string; /** Only these, as a build before the others had them (a test). */ steps?: readonly ShapeStep[] } = {}): Promise<ShapeReport> => alone(async () => {
+export const runOneShape = (o: { dryRun?: boolean; dryRunAt?: string; nodes?: readonly string[]; by?: string; /** The steps up to this one alone; one made by name: that one alone. */ step?: ShapeStep; /** For the dry run of `settled`. */ settle?: readonly SettleItem[]; /** For the dry run of `answered_by`. */ answered?: readonly AnsweredItem[]; /** For the dry run of `reword`. */ reword?: readonly RewordItem[]; /** For the dry run of `one_of_two`. */ pairs?: readonly PairItem[]; /** For the dry run of `chat_answers`. */ chat?: readonly ChatAnswerItem[]; /** For the dry run of `placed`. */ place?: readonly PlaceItem[]; /** For the dry run of `one_request`. */ join?: readonly JoinItem[]; /** A repository of the data folder's paths, for the dry run of `merged_replies` or `questions` to read in place of the folder's own history. */ history?: string; /** Only these, as a build before the others had them (a test). */ steps?: readonly ShapeStep[]; /** Tasks and threads to leave out (inList); the write takes its dry run's. */ skip?: readonly string[] } = {}): Promise<ShapeReport> => alone(async () => {
   if (o.step && !stillMade(o.step)) throw new ShapeRefused(409, 'step_is_over', `The step ${o.step} is made no more: it can only be taken back.`);
   const asked = o.steps ?? (isByName(o.step) ? [o.step!] : STEPS.slice(0, o.step ? STEPS.indexOf(o.step) + 1 : undefined).filter((s) => stillMade(s) && !isByName(s)));
   const t0 = Date.now(), at = new Date(t0).toISOString(), kept = await readKept();
-  const all = (await threadTaskIds()).sort();
+  const every = (await threadTaskIds()).sort(), skip = await leaveOut(o.dryRun ? o.skip : kept.dry?.skip, every), all = every.filter((n) => !inList(skip, n));
+  if (!o.dryRun && o.skip && !same(await leaveOut(o.skip, every), skip)) throw dryRunFirst();
   let nodes = o.nodes?.length ? all.filter((n) => o.nodes!.includes(n)) : all;
   let skipped: string[] = [];
   const unknown = o.nodes?.filter((n) => !all.includes(n)) ?? [];
@@ -313,13 +350,13 @@ export const runOneShape = (o: { dryRun?: boolean; dryRunAt?: string; nodes?: re
   const byName = asked.find(fromList);
   let given: Given | undefined, found: Pick<ShapeReport, 'lost' | 'questions_lost'> = {}, givenFile: string | undefined, nowhere: SettleItem[] = [], noThread: AnsweredItem[] = [], unworded: RewordItem[] = [], unpaired: PairItem[] = [], unsaid: ChatAnswerItem[] = [], unplaced: PlaceItem[] = [], unjoined: JoinItem[] = [];
   if (o.dryRun && byName) {
-    if (byName === 'settled') { const on = await onTheirNodes(o.settle ?? [], nodes, wordsAt); given = { settle: on.by }; nowhere = on.nowhere; }
-    else if (byName === 'answered_by') { const on = await onTheirNodes(o.answered ?? [], nodes, (_t, x) => x); given = { answered: on.by }; noThread = on.nowhere; }
-    else if (byName === 'reword') { const on = await onTheirNodes(o.reword ?? [], nodes, (_t, x) => x); given = { reword: on.by }; unworded = on.nowhere; }
-    else if (byName === 'one_of_two') { const on = await onTheirNodes(o.pairs ?? [], nodes, (_t, x) => x); given = { pairs: on.by }; unpaired = on.nowhere; }
-    else if (byName === 'chat_answers') { const on = await onTheirNodes(o.chat ?? [], nodes, (_t, x) => x); given = { chat: await fromChats(on.by) }; unsaid = on.nowhere; }
-    else if (byName === 'placed') { const on = await onTheirNodes(o.place ?? [], nodes, (_t, x) => x); given = { place: on.by }; unplaced = on.nowhere; }
-    else if (byName === 'one_request') { const on = await onTheirNodes(o.join ?? [], nodes, withTitles); given = { join: on.by }; unjoined = on.nowhere; }
+    if (byName === 'settled') { const on = await onTheirNodes(o.settle ?? [], nodes, wordsAt, skip); given = { settle: on.by }; nowhere = on.nowhere; }
+    else if (byName === 'answered_by') { const on = await onTheirNodes(o.answered ?? [], nodes, (_t, x) => x, skip); given = { answered: on.by }; noThread = on.nowhere; }
+    else if (byName === 'reword') { const on = await onTheirNodes(o.reword ?? [], nodes, (_t, x) => x, skip); given = { reword: on.by }; unworded = on.nowhere; }
+    else if (byName === 'one_of_two') { const on = await onTheirNodes(o.pairs ?? [], nodes, (_t, x) => x, skip); given = { pairs: on.by }; unpaired = on.nowhere; }
+    else if (byName === 'chat_answers') { const on = await onTheirNodes(o.chat ?? [], nodes, (_t, x) => x, skip); given = { chat: await fromChats(on.by) }; unsaid = on.nowhere; }
+    else if (byName === 'placed') { const on = await onTheirNodes(o.place ?? [], nodes, (_t, x) => x, skip); given = { place: on.by }; unplaced = on.nowhere; }
+    else if (byName === 'one_request') { const on = await onTheirNodes(o.join ?? [], nodes, withTitles, skip); given = { join: on.by }; unjoined = on.nowhere; }
     else {
       const look = lookOn(kept, all, nodes, o.history);
       if (byName === 'questions') { const q = await lookForQuestions(look); found = { questions_lost: q.report }; given = { questions: q.questions }; }
@@ -345,12 +382,13 @@ export const runOneShape = (o: { dryRun?: boolean; dryRunAt?: string; nodes?: re
     // The same text must count the same, or what the numbers said is not what would be written.
     for (const n of nodes) {
       const was = dry.nodes[n]!;
-      const w = await work(n, Date.parse(dry.at), []);
+      const w = await work(n, Date.parse(dry.at), [], undefined, skip);
       if (w && w.hash === was.hash && COUNTED.some((k) => w.before[k] !== was.before[k])) throw new ShapeRefused(409, 'counts_moved', `The numbers of ${n} moved with nothing written on it: nothing was written. Make a new dry run.`);
     }
   }
   const out: ShapeReport = { dry_run: !!o.dryRun, at, ms: 0, backup: BEFORE_DIR, steps: [...asked], nodes: { all: nodes.length, to_write: 0, written: 0, done_before: 0, refused: 0, skipped: skipped.length }, before: NO_COUNTS, after: NO_COUNTS, not_adding_up: listed([]), no_reader: listed([]), skipped: listed(skipped),
     joined: listed([]), joined_unread: listed([]), stay_two: { ...listed([]), why: {} }, his_between: listed([]), short_after_long: listed([]), twice: { words: noTwice(), questions: noTwice() }, said_twice: 0, by_step: {} };
+  let passed = 0;
   const noReader: ThreadRef[] = [], threads: Worked['made'] = [], faults: NotAdding[] = [];
   const counted: NonNullable<Kept['dry']>['nodes'] = {};
   for (const n of nodes) {
@@ -361,7 +399,7 @@ export const runOneShape = (o: { dryRun?: boolean; dryRunAt?: string; nodes?: re
     const made = Object.fromEntries(copies.map((c) => [c, madeOn(again!, c)]));
     const had = again?.steps ?? [], todo = asked.filter((s) => isByName(s) || !had.includes(s));
     const over = !todo.length;
-    const w = over || o.dryRun ? await work(n, t0, todo, given) : await writeOne(n, t0, todo, given, async (c) => {
+    const w = over || o.dryRun ? await work(n, t0, todo, given, skip) : await writeOne(n, t0, todo, given, skip, async (c) => {
       if (copies.includes(c) && made[c]?.at === at) return;
       if (!copies.includes(c)) copies.push(c);
       // A copy an earlier step changed nothing on is this one's too: both are made on it again.
@@ -371,6 +409,7 @@ export const runOneShape = (o: { dryRun?: boolean; dryRunAt?: string; nodes?: re
       await keep(kept);
     });
     if (!w || typeof w === 'string') { out.nodes.refused++; faults.push({ node: n, what: w || UNREADABLE }); continue; }
+    passed += w.passed;
     noReader.push(...w.made.filter((x) => !x.is.read).map((x) => x.at));
     counted[n] = { hash: w.hash, before: w.before };
     out.before = added(out.before, w.before);
@@ -387,7 +426,7 @@ export const runOneShape = (o: { dryRun?: boolean; dryRunAt?: string; nodes?: re
     delete kept.taken;
     await keep(kept);
   }
-  if (o.dryRun) { await fs.mkdir(dir(), { recursive: true }); await keep({ ...kept, dry: { at, steps: asked, nodes: counted, ...(givenFile ? { given: givenFile } : {}) } }); }
+  if (o.dryRun) { await fs.mkdir(dir(), { recursive: true }); await keep({ ...kept, dry: { at, steps: asked, ...(skip ? { skip } : {}), nodes: counted, ...(givenFile ? { given: givenFile } : {}) } }); }
   tell(out, threads);
   Object.assign(out, found);
   if (byName === 'merged_replies') out.back = putIn(threads);
@@ -441,6 +480,8 @@ export const runOneShape = (o: { dryRun?: boolean; dryRunAt?: string; nodes?: re
     };
   }
   if (asked.includes('old_texts')) out.texts = textsOf(threads);
+  if (asked.includes('copies_joined')) out.copies = copiesOf(threads);
+  if (skip) out.left_out = { named: skip.length, tasks: every.length - all.length, threads: passed };
   if (asked.includes('asked_time')) out.timed = threads.flatMap(({ at: on, is }) => (is.timed ? [{ reply: is.timed, ...on }] : []));
   out.not_adding_up = listed(faults); out.no_reader = listed(noReader); out.ms = Date.now() - t0;
   log.task.info('org threads: brought to one shape', { by: o.by, dryRun: out.dry_run, ...out.nodes, joined: out.joined.count, notAdding: faults.length, ms: out.ms });
@@ -448,7 +489,7 @@ export const runOneShape = (o: { dryRun?: boolean; dryRunAt?: string; nodes?: re
 });
 
 /** The list by the node and thread each is on now, each item as `f` keeps it; `nowhere`: those of a thread no node has. */
-async function onTheirNodes<T extends { thread: string }>(list: readonly T[], nodes: readonly string[], f: (t: Raw, x: T) => T): Promise<{ by: Record<string, Record<string, T[]>>; nowhere: T[] }> {
+async function onTheirNodes<T extends { thread: string }>(list: readonly T[], nodes: readonly string[], f: (t: Raw, x: T) => T, skip?: readonly string[]): Promise<{ by: Record<string, Record<string, T[]>>; nowhere: T[] }> {
   const left = new Map<string, T[]>(), by: Record<string, Record<string, T[]>> = {};
   for (const x of list) left.set(x.thread, [...(left.get(x.thread) ?? []), x]);
   for (const n of nodes) {
@@ -457,7 +498,7 @@ async function onTheirNodes<T extends { thread: string }>(list: readonly T[], no
     let threads: Raw[];
     try { threads = threadsIn((await storedThreads(n)).stored); } catch { continue; }
     for (const t of threads) {
-      const its = isRaw(t) && !isRaw(t.mergedInto) && !isRaw(t.movedTo) ? left.get(idOf(t)) : undefined;
+      const its = isRaw(t) && !isRaw(t.mergedInto) && !isRaw(t.movedTo) && !inList(skip, idOf(t)) ? left.get(idOf(t)) : undefined;
       if (its) { (by[n] ??= {})[idOf(t)] = its.map((x) => f(t, x)); left.delete(idOf(t)); }
     }
     await yieldLoopTurn();
@@ -495,12 +536,23 @@ function answeredOf(threads: Worked['made'], nowhere: readonly AnsweredItem[]): 
 /** The texts of these threads that got a message, and those that have none still. */
 export function textsOf(threads: ReadonlyArray<{ at: ThreadRef; is: Pick<InShape, 'texts' | 'apart' | 'made'> }>): NonNullable<ShapeReport['texts']> {
   const put = threads.flatMap(({ at, is }) => (is.texts?.put ?? []).map((x) => ({ ...at, ...x }))), left = threads.flatMap(({ at, is }) => (is.texts?.left ?? []).map((x) => ({ ...at, ...x }))), count = (f: (x: (typeof put)[number]) => boolean): number => put.filter(f).length;
+  const noMark = (open: boolean) => put.flatMap(({ node, thread, reply, by, ...x }) => (by && x.open === open ? [{ node, thread, reply, by }] : []));
   const apart = threads.flatMap(({ at, is }) => (is.apart ?? []).map((x) => ({ ...x, ...at, open: !isRaw(is.made.closed) })));
   return {
     put: listed(put.map(({ node, thread, reply, under, characters, by }) => ({ node, thread, reply, under, characters, ...(by ? { by } : {}) }))), first_posts: count((x) => x.under === 'opener'), answers: count((x) => x.under !== 'opener'),
-    unread: count((x) => x.unread && x.open), unread_closed: count((x) => x.unread && !x.open), open: count((x) => x.open), closed: count((x) => !x.open), by: countOf(put.flatMap((x) => x.by ?? [])),
+    unread: count((x) => x.unread && x.open), unread_closed: count((x) => x.unread && !x.open), open: count((x) => x.open), closed: count((x) => !x.open), by: countOf(put.flatMap((x) => x.by ?? [])), no_mark: { open: noMark(true), closed: noMark(false) },
     left: { ...listed(left), why: whyOf(left) },
     copies_apart: { ...listed(apart.map(({ open: _open, ...x }) => x)), places: apart.reduce((n, x) => n + x.places, 0), kinds: countOf(apart.map((x) => x.kind)), kinds_open: countOf(apart.filter((x) => x.open).map((x) => x.kind)) },
+  };
+}
+
+/** What `copies_joined` made one text of on these threads. */
+function copiesOf(threads: Worked['made']): NonNullable<ShapeReport['copies']> {
+  const its = threads.flatMap(({ at, is }) => (is.copies ? [{ at, c: is.copies, open: !isRaw(is.made.closed) }] : [])), done = its.filter((x) => x.c.joined.length), left = its.filter((x) => x.c.left), sum = (f: (c: (typeof its)[number]['c']) => number): number => done.reduce((n, x) => n + f(x.c), 0);
+  const joined = done.flatMap(({ at, c }) => c.joined.map((x) => ({ ...x, ...at })));
+  return {
+    count: joined.length, threads: done.length, open: done.filter((x) => x.open).reduce((n, x) => n + x.c.joined.length, 0), places: joined.reduce((n, x) => n + x.places, 0), kinds: countOf(joined.map((x) => x.kind)), lines: sum((c) => c.lines), lost: sum((c) => c.lost), characters: sum((c) => c.characters), joined,
+    left: { count: left.length, why: countOf(left.map((x) => x.c.left!)), threads: left.map(({ at, c }) => ({ ...at, why: c.left!, ...(c.lost ? { lost: c.lost } : {}), messages: c.apart ?? 0 })) },
   };
 }
 

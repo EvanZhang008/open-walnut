@@ -146,6 +146,8 @@ const WRITERS: Record<string, string[]> = {
   'src/core/org/thread-acked-since.ts': [],
   // It asks how the summary of a card would read at work, and stores no thread: no exit.
   'src/core/org/thread-merge-carry.ts': [],
+  // It runs the next ordinary write on a card in memory, beside a made-up one, and stores no thread: no exit.
+  'src/core/org/thread-step-check.ts': [],
   // A new thread that only groups others, made closed: no card that waited on him, no exit.
   'src/core/org/thread-layers.ts': [],
   // It asks, on a copy at work, whether an unread reply alone keeps the card in his sight (leftReplyStands), and stores no thread: no exit.

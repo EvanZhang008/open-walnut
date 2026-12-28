@@ -14,18 +14,15 @@
  * What is not sure is left as it is, and named with why. A question that waits over such a text is the chief of them: often it only waits
  * because no write has filed the answer yet, and the next write of the node does (thread-requests-replies.ts fileReplies); a message
  * that says it answers nothing would leave him waiting for good.
- *
- * `copiesApart` lists what is left of two copies of one message that say other words: what thread-one-wording.ts puts right at
- * every read. Ids and lengths, never a word. Pure.
+ * Nor is one whose card the next ordinary write would change otherwise than without it (thread-step-check.ts). Pure.
  */
 import { answerMark } from './answer-mark.js';
-import { isRaw, repliesIn, storedReplies, withHeads, type Raw } from './thread-one-shape.js';
+import { storedReplies, withHeads, type Raw } from './thread-one-shape.js';
 import type { ReadBy } from './thread-one-shape-once.js';
-import { holdsLines, newestWords } from './thread-one-wording.js';
 import { answerReply, FIRST_ROUND, isPointerThread, isTold, oldAnswerSays, openerReply, requestKey, requestOn, type RequestFields, type RequestThread } from './thread-requests.js';
 import { Edit } from './thread-requests-edit.js';
-import { messageStatus, status5Of, statusItemsOf, type Status5Thread } from './thread-status5.js';
-import { CUT_MIN, norm, says, standsIn } from './thread-text-stands.js';
+import { opened, outlastsNextWrite, seenAlike, sees } from './thread-step-check.js';
+import { says, standsIn } from './thread-text-stands.js';
 import { unrecordedOf, type Unrecorded } from './thread-unrecorded.js';
 import { exchangesOf, hisOpener } from './thread-view.js';
 import { newReplyId, type OrgThread } from './threads-model.js';
@@ -34,9 +31,9 @@ import { newReplyId, type OrgThread } from './threads-model.js';
 export interface TextPut { reply: string; under: string; unread: boolean; open: boolean; characters: number; /** Counted unread this many times before, once for each message of his it stood under. */ was: number; /** Read with no mark of his own on it: by what came after it (`rule`), by a newer message that took its place (`newer`), or drawn with no status and counted nowhere, under a press of his (`no_status`). */ by?: 'rule' | 'newer' | 'no_status' }
 /**
  * `question_waits`: his question there reads as waiting. `no_number`: his message has none yet, the next write of the node gives it one and
- * files the text. `no_request`: words under a press of his whose Request is not on this thread. `letter`: under his answer to a letter.
+ * files the text. `next_write`: with it filed, the next ordinary write of the node would open the card or change what he sees (thread-step-check.ts). `no_request`: words under a press of his whose Request is not on this thread. `letter`: under his answer to a letter.
  */
-export interface TextLeft { under: string; why: 'question_waits' | 'would_change_more' | 'no_number' | 'no_request' | 'letter'; length: number }
+export interface TextLeft { under: string; why: 'question_waits' | 'would_change_more' | 'next_write' | 'no_number' | 'no_request' | 'letter'; length: number }
 export interface TextsSaid { made: Raw; put: TextPut[]; left: TextLeft[] }
 
 /** A text no message says; `silent`: the page draws it with no status, so nothing asks him to read it. */
@@ -47,7 +44,6 @@ type His = OrgThread['messages'][number] & RequestFields & { answer?: Slot };
 const slotOf = (m: His | undefined): Slot | undefined => m?.answer;
 const OPENER = 'opener', NONE: ReadonlySet<string> = new Set();
 const closedByHim = (t: OrgThread): boolean => t.closed?.by === 'human';
-const opened = ({ closed: _closed, ...t }: Raw): Raw => t;
 
 export function textsSaid(kept: Raw, read: ReadBy, now: number): TextsSaid {
   const t = read(kept), out: TextsSaid = { made: kept, put: [], left: [] };
@@ -58,13 +54,13 @@ export function textsSaid(kept: Raw, read: ReadBy, now: number): TextsSaid {
   // One text at one time is one message.
   const groups = new Map<string, Text[]>();
   for (const u of bare(kept, t)) { const key = `${u.at} ${u.text}`; groups.set(key, [...(groups.get(key) ?? []), u]); }
-  const waits = new Set(groups.size ? seen(kept, read, now).waits : []), sure: Text[][] = [];
+  const waits = new Set(groups.size ? sees(kept, read, now).waits : []), sure: Text[][] = [];
   for (const g of groups.values()) {
     if (g.some((u) => waits.has(u.under))) leave([g], 'question_waits');
     else sure.push(g);
   }
-  /** Files `gs` when nothing he sees changes with it. */
-  const files = (gs: readonly Text[][]): boolean => {
+  /** Files `gs` when nothing he sees changes with it, now or at the next write; else why not. */
+  const files = (gs: readonly Text[][]): TextLeft['why'] | null => {
     let made = out.made;
     const put = gs.flatMap((g): TextPut[] => {
       const to = place(made, read(made)!, g, shut);
@@ -72,16 +68,17 @@ export function textsSaid(kept: Raw, read: ReadBy, now: number): TextsSaid {
       made = to.made;
       return [{ reply: to.ref, under: g.at(-1)!.under, unread: !g[0]!.read, open: !t.closed, characters: to.characters, was: g.filter((u) => !u.read).length, ...(g.every((u) => u.silent) ? { by: 'no_status' as const } : g[0]!.newer ? { by: 'newer' as const } : g[0]!.read && !g.some((u) => markedRead(t, u)) ? { by: 'rule' as const } : {}) }];
     });
-    if (put.length < gs.length || !unmoved(seen(out.made, read, now), seen(made, read, now), gs)) return false;
+    if (put.length < gs.length || !unmoved(out.made, made, read, now, gs)) return 'would_change_more';
+    if (!outlastsNextWrite(read(out.made)!, read(made)!, now)) return 'next_write';
     out.made = made; out.put.push(...put);
-    return true;
+    return null;
   };
   // Together first: of two that say the same at two times, one filed alone would speak for the other. Then each by itself, till none is left that can be.
   let todo = sure;
-  while (todo.length && !files(todo)) {
-    const left = todo.filter((g) => !files([g]));
-    if (left.length === todo.length) { leave(left, 'would_change_more'); break; }
-    todo = left;
+  while (todo.length && files(todo)) {
+    const left = todo.flatMap((g) => { const why = files([g]); return why ? [{ g, why }] : []; });
+    if (left.length === todo.length) { for (const { g, why } of left) leave([g], why); break; }
+    todo = left.map((x) => x.g);
   }
   // One that another's message says now is not without one.
   const is = out.put.length ? read(out.made)! : t, still = out.left.length ? new Set(bare(out.made, is).map((u) => u.under)) : NONE;
@@ -150,17 +147,12 @@ function noNumber(kept: Raw, t: OrgThread): Array<{ under: string; at: string; t
   });
 }
 
-/** What he sees of a thread: the word of each message and of the thread, how many he has not read, which questions of his wait, also when a closed one is opened again, and its texts with no message. */
-interface Seen { words: Record<string, string>; thread: string; unread: number; waits: readonly string[]; texts: Set<string> }
-function seen(kept: Raw, read: ReadBy, now: number): Seen {
-  const t = read(kept) as unknown as Status5Thread, s = status5Of(t, now), open = kept.closed ? status5Of(read(opened(kept)) as unknown as Status5Thread, now) : s;
-  return { words: { ...s.messages, ...s.ended }, thread: s.thread, unread: statusItemsOf(t).filter((x) => x.item.author === 'node' && messageStatus(x.item, now) === 'read').length, waits: open.unanswered ?? [], texts: new Set(unrecordedOf(t).map((u) => u.under)) };
-}
-/** `is` says all that `was` said, and only the texts of `gs` have a message now. */
-function unmoved(was: Seen, is: Seen, gs: ReadonlyArray<readonly Text[]>): boolean {
-  const mine = new Set(gs.flat().map((u) => u.under)), twice = gs.reduce((n, g) => n + Math.max(0, g.filter((u) => !u.read).length - 1), 0);
+/** What he sees of `made` is what he sees of `kept`, and only the texts of `gs` have a message now. */
+function unmoved(kept: Raw, made: Raw, read: ReadBy, now: number, gs: ReadonlyArray<readonly Text[]>): boolean {
+  const mine = new Set(gs.flat().map((u) => u.under)), bareOf = (x: Raw): Set<string> => new Set(unrecordedOf(read(x) as unknown as RequestThread).map((u) => u.under)), were = bareOf(kept), are = bareOf(made);
   // One text under two messages of his was counted for each. A summary he has not read that says it again is not read by it (`summary_reply` first).
-  return is.unread === was.unread - twice && is.thread === was.thread && is.waits.join() === was.waits.join() && Object.entries(was.words).every(([id, w]) => is.words[id] === w) && [...was.texts].every((u) => is.texts.has(u) !== mine.has(u));
+  const twice = gs.reduce((n, g) => n + Math.max(0, g.filter((u) => !u.read).length - 1), 0);
+  return seenAlike(sees(kept, read, now), sees(made, read, now), twice) && [...were].every((u) => are.has(u) !== mine.has(u));
 }
 
 /** It has words, and no message of `kept` says them. */
@@ -175,39 +167,4 @@ function outside(kept: Raw, t: OrgThread): TextLeft[] {
     ...(post && post.req === undefined && !hisOpener(post) && alone(post.text) ? [{ under: OPENER, why: 'no_number' as const, length: post.text.length }] : []),
     ...noNumber(kept, t).flatMap(({ under, text, why }) => (why ? [{ under, why, length: text.length }] : [])),
   ];
-}
-
-/**
- * What is unlike in the two copies of one message, `copy` the older one (the first post's text, the answer kept on his message, the card's summary) and
- * `reply` the stored message: only the mark or the time (`mark`), only spaces (`spaces`), one is the other cut short, one holds every line of the other
- * and more, or each has words the other has not (`reworded`: a reader is given the message's own, with the copy's as its earlier note).
- */
-export type ApartKind = 'mark' | 'spaces' | 'copy_cut' | 'reply_cut' | 'reply_has_more' | 'copy_has_more' | 'reworded';
-/** One message stored in two copies that differ, with their lengths and that of the one text a reader of either is given (`drawn`); `places`: how many stored texts that text is not. */
-export interface CopyApart { at: string; copy: 'first_post' | 'answer' | 'summary'; kind: ApartKind; copy_length: number; reply_length: number; drawn: number; places: number }
-/** `text` is the beginning of `whole`, with the mark of a cut at its end, wherever it was cut. */
-const cutOf = (text: string, whole: string): boolean => { const head = /\u2026$/.test(norm(text)) ? norm(text).slice(0, -1).trimEnd() : ''; return head.length >= CUT_MIN && norm(whole).startsWith(head); };
-const kindOf = (copy: string, reply: string): ApartKind => (copy === reply ? 'mark' : norm(copy) === norm(reply) ? 'spaces' : cutOf(copy, reply) ? 'copy_cut' : cutOf(reply, copy) ? 'reply_cut'
-  : holdsLines(reply, copy) ? 'reply_has_more' : holdsLines(copy, reply) ? 'copy_has_more' : 'reworded');
-export function copiesApart(t: OrgThread): CopyApart[] {
-  const now = newestWords(t) as unknown as Raw, was = t as unknown as Raw;
-  if (now === was) return [];
-  const heads = (x: Raw): Raw[] => [...(isRaw(x.opener) ? [x.opener] : []), ...x.messages as Raw[]], str = (x: unknown): string => String(x ?? '');
-  // Every text a reader is given another for, by that other: one message's copies are given one text.
-  interface One { at?: string; reply?: string; copy?: string; what?: CopyApart['copy']; places: number }
-  const by = new Map<string, One>(), one = (drawn: string): One => by.get(drawn) ?? by.set(drawn, { places: 0 }).get(drawn)!;
-  const pairs = heads(now).map((h, i) => ({ h, o: heads(was)[i]! }));
-  const answerOf = (h: Raw): unknown => (h.answer as Raw | undefined)?.text;
-  for (const { h, o } of pairs) {
-    if (o === was.opener && h.text !== o.text) Object.assign(one(str(h.text)), { copy: str(o.text), what: 'first_post' }).places++;
-    if (answerOf(h) !== answerOf(o)) Object.assign(one(str(answerOf(h))), { copy: str(answerOf(o)), what: 'answer' }).places++;
-    repliesIn(h).forEach((r, k) => { const x = repliesIn(o)[k]!; if (r.text !== x.text || r.from !== x.from) Object.assign(one(str(r.text)), { at: str(r.id ?? `${o === was.opener ? OPENER : str(h.id)} ${str(r.name)}`), reply: str(x.text) }).places++; });
-  }
-  if (now.reply !== was.reply || now.replyAt !== was.replyAt) { const x = one(str(now.reply)); x.places++; if (x.copy === undefined && x.reply === undefined) { x.copy = str(was.reply); x.what = 'summary'; } }
-  // The copy that is given as it stands is not in the list above: the text itself.
-  return [...by].map(([drawn, x]): CopyApart => {
-    const its = pairs.find(({ h }) => answerOf(h) === drawn), reply = x.reply ?? drawn, copy = x.copy ?? drawn;
-    const at = x.at ?? pairs.flatMap(({ h }) => repliesIn(h)).find((r) => r.text === drawn)?.id;
-    return { at: str(at ?? (x.what === 'summary' ? 'description' : OPENER)), copy: x.what ?? (its ? 'answer' : 'first_post'), kind: kindOf(copy, reply), copy_length: copy.length, reply_length: reply.length, drawn: drawn.length, places: x.places };
-  });
 }

@@ -43,6 +43,13 @@
  *                                                dry_run_at each gets it, to the letter, as old as it is, where nothing he
  *                                                sees changes. `texts.left` names those left as they are, with why, and
  *                                                `texts.copies_apart` the messages whose two copies are not alike, by id, kind and length
+ *     { step: "copies_joined", dry_run: true }   messages kept in two copies that differ; then with dry_run_at each copy says the
+ *                                                one text its readers are given today: the served card is the same to the
+ *                                                letter, and `copies.lost`, the lines that stand nowhere after it, is 0
+ *     { dry_run: true, step?, skip: [ids] }      what the run leaves out, by id or its first 8 characters or more: a task's threads
+ *                                                are not read, a thread is passed by. The write keeps to the list of its dry
+ *                                                run; `left_out` says how many of each it was. 404 unknown_skip: a
+ *                                                name of no task and of no card that is read; nothing was written
  *     { step: "reword", dry_run: true, reword: [{ thread, reply, from, to }] }   at most 50 messages of the node, by id,
  *                                                each with words that stand in it once and what they become; then with
  *                                                dry_run_at put so there and wherever the thread keeps that same message,
@@ -74,7 +81,7 @@ import { WALNUT_HOME } from '../../constants.js'
 import { isFollower } from '../../core/server-role.js'
 import { taskDirRoot } from '../../lib/task-dir.js'
 import { SHAPE_STEPS, type ShapeStep } from '../../core/org/thread-one-shape-steps.js'
-import { oneShapeState, runOneShape, ShapeRefused, takeOneShapeBack, type BackReport, type ShapeReport } from '../../core/org/thread-one-shape-run.js'
+import { oneShapeState, runOneShape, ShapeRefused, SKIP_MIN, takeOneShapeBack, type BackReport, type ShapeReport } from '../../core/org/thread-one-shape-run.js'
 import type { AnsweredItem } from '../../core/org/thread-answered-list.js'
 import { REWORD_MAX, type RewordItem } from '../../core/org/thread-reworded-list.js'
 import type { PairItem } from '../../core/org/thread-one-of-two.js'
@@ -129,9 +136,9 @@ threadOneShapeV1Router.post('/org/threads-one-shape', async (req: Request, res: 
   try {
     if (isFollower()) { primaryOnly(res); return }
     const b = (req.body ?? {}) as Record<string, unknown>
-    const bad = Object.keys(b).find((k) => !['dry_run', 'dry_run_at', 'nodes', 'restore', 'written', 'step', 'history', 'settle', 'answers', 'no_answer', 'reword', 'pairs', 'chat', 'place', 'join'].includes(k))
+    const bad = Object.keys(b).find((k) => !['dry_run', 'dry_run_at', 'nodes', 'restore', 'written', 'step', 'history', 'settle', 'answers', 'no_answer', 'reword', 'pairs', 'chat', 'place', 'join', 'skip'].includes(k))
       ?? (b.dry_run !== undefined && typeof b.dry_run !== 'boolean' ? 'dry_run' : b.dry_run_at !== undefined && typeof b.dry_run_at !== 'string' ? 'dry_run_at'
-        : b.nodes !== undefined && !ids(b.nodes) ? 'nodes' : b.restore !== undefined && b.restore !== 'all' && !ids(b.restore) ? 'restore'
+        : b.nodes !== undefined && !ids(b.nodes) ? 'nodes' : b.skip !== undefined && (!ids(b.skip) || b.skip.some((x) => x.trim().length < SKIP_MIN) || b.restore !== undefined) ? 'skip' : b.restore !== undefined && b.restore !== 'all' && !ids(b.restore) ? 'restore'
           : b.written !== undefined && (typeof b.written !== 'string' || !b.written || b.restore === undefined || b.step === undefined) ? 'written'
           : b.step !== undefined && !(SHAPE_STEPS as readonly unknown[]).includes(b.step) ? 'step'
             : b.history !== undefined && (typeof b.history !== 'string' || !['merged_replies', 'questions'].includes(String(b.step)) || b.dry_run !== true || b.restore !== undefined) ? 'history'
@@ -140,7 +147,7 @@ threadOneShapeV1Router.post('/org/threads-one-shape', async (req: Request, res: 
     const o = { dryRun: b.dry_run === true, dryRunAt: b.dry_run_at as string | undefined, by: String((await callerOf(req)).by) }
     const history = b.history === undefined ? undefined : await keptHistory(b.history as string)
     if (history === null) { sendV1Error(res, 400, 'bad_input', 'history: name a folder inside the data folder or a Walnut task directory.'); return }
-    const run: Promise<ShapeReport | BackReport> = b.restore !== undefined ? takeOneShapeBack(b.restore as 'all' | string[], { ...o, step: b.step as ShapeStep | undefined, written: b.written as string | undefined }) : runOneShape({ ...o, nodes: b.nodes as string[] | undefined, step: b.step as ShapeStep | undefined, ...(history ? { history } : {}), ...(b.settle ? { settle: b.settle as SettleItem[] } : {}), ...(b.pairs ? { pairs: b.pairs as PairItem[] } : {}), ...(b.reword ? { reword: b.reword as RewordItem[] } : {}), ...(b.chat ? { chat: b.chat as ChatAnswerItem[] } : {}), ...(b.place ? { place: b.place as PlaceItem[] } : {}), ...(b.join ? { join: b.join as JoinItem[] } : {}), ...(b.answers || b.no_answer ? { answered: [...(b.answers ?? []) as AnsweredItem[], ...(b.no_answer ?? []) as AnsweredItem[]] } : {}) })
+    const run: Promise<ShapeReport | BackReport> = b.restore !== undefined ? takeOneShapeBack(b.restore as 'all' | string[], { ...o, step: b.step as ShapeStep | undefined, written: b.written as string | undefined }) : runOneShape({ ...o, skip: b.skip as string[] | undefined, nodes: b.nodes as string[] | undefined, step: b.step as ShapeStep | undefined, ...(history ? { history } : {}), ...(b.settle ? { settle: b.settle as SettleItem[] } : {}), ...(b.pairs ? { pairs: b.pairs as PairItem[] } : {}), ...(b.reword ? { reword: b.reword as RewordItem[] } : {}), ...(b.chat ? { chat: b.chat as ChatAnswerItem[] } : {}), ...(b.place ? { place: b.place as PlaceItem[] } : {}), ...(b.join ? { join: b.join as JoinItem[] } : {}), ...(b.answers || b.no_answer ? { answered: [...(b.answers ?? []) as AnsweredItem[], ...(b.no_answer ?? []) as AnsweredItem[]] } : {}) })
     const report = await within(run, runHoldMs(req))
     if (report === TIMED_OUT) { run.catch(() => undefined); res.status(202).json({ running: true }); return }
     res.json(report)
