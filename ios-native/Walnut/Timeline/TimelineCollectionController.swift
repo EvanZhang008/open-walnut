@@ -522,7 +522,7 @@ final class TimelineCollectionController: UIViewController {
         cv.layoutIfNeeded()
         if let cell = cv.cellForItem(at: IndexPath(item: i, section: 0)) {
             let mark = UIView(frame: cell.bounds)
-            mark.backgroundColor = UIColor(Theme.tint).withAlphaComponent(0.16)
+            mark.backgroundColor = Theme.Chat.accentColor.withAlphaComponent(0.16)
             mark.layer.cornerRadius = Theme.Radius.md
             mark.isUserInteractionEnabled = false
             cell.addSubview(mark)

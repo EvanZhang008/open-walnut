@@ -28,7 +28,7 @@ final class OrgLightPageTests: XCTestCase {
     }
     /// What the page tells its views comes after the layout it was told of.
     private func told(_ done: () -> Bool) async {
-        for _ in 0..<1000 where !done() { await Task.yield() }
+        for _ in 0..<500 where !done() { try? await Task.sleep(for: .milliseconds(10)) }
         XCTAssertTrue(done())
     }
 

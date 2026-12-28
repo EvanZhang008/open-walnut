@@ -284,7 +284,7 @@ describe('every writer of the frame is read by parseCardAnswer (guard)', () => {
   // Code that builds the frame: a template or an interpolated string that starts `Answer to "<ask>": `.
   const WRITES = /Answer to \\?"(?:\$\{[^}]+\}|\\\([^)]+\))\\?": (?:\$\{|\\\()/
   /** The writers known today; each builds exactly `Answer to "<ask>": <words>`. */
-  const WRITERS = ['ios-native/Walnut/Views/Tasks/ActionNeededView.swift', 'src/core/user-status.ts']
+  const WRITERS = ['ios-native/Walnut/Views/Org/OrgLightCard.swift', 'ios-native/Walnut/Views/Tasks/ActionNeededView.swift', 'src/core/user-status.ts']
 
   function sources(dir: string, out: string[] = []): string[] {
     for (const e of fs.readdirSync(path.join(ROOT, dir), { withFileTypes: true })) {
@@ -305,8 +305,9 @@ describe('every writer of the frame is read by parseCardAnswer (guard)', () => {
   })
 
   it('the phone builds the frame the reader reads', () => {
-    const swift = fs.readFileSync(path.join(ROOT, WRITERS[0]), 'utf8')
-    expect(swift).toContain('"Answer to \\"\\(summary)\\": \\(words)"')
+    const swift = (writer: number) => fs.readFileSync(path.join(ROOT, WRITERS[writer]!), 'utf8')
+    expect(swift(0)).toContain('"Answer to \\"\\(q)\\": \\(label)"')
+    expect(swift(1)).toContain('"Answer to \\"\\(summary)\\": \\(words)"')
     const built = `Answer to "${ASK}": ${FITTED}`
     expect(parseCardAnswer(built)).toEqual({ ask: ASK, words: FITTED })
     expect(built).toBe(TAPPED)

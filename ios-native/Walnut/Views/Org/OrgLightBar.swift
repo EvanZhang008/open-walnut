@@ -211,7 +211,7 @@ private struct OrgLightFloatingKey: View {
                     .buttonStyle(.orgLight(.filled))
                     .accessibilityIdentifier("org.threads.go")
                 case .next, .ended(_, _, next: true):
-                    Button { page.next() } label: { Text("Next").frame(minWidth: 40) }
+                    Button { page.next() } label: { Text("Next").padding(.horizontal, 3) }
                         .buttonStyle(.orgLight(.outlined))
                         .accessibilityHint("Goes to the next one that waits for you")
                         .accessibilityIdentifier("org.threads.next")
