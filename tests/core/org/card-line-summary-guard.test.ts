@@ -150,6 +150,7 @@ const passesBound = (args: string[]): boolean => args[3] === "'reply card lines'
 
 /** (c) Each call of a line planner outside status-thread-line.ts, `file fn planner`, with what holds it to the rule. */
 const PLANNER_CALLS: Record<string, string> = {
+  'core/org/card-opened-for-line.ts openedByLines planThreadWrites': 'which closed cards the lines cardLines gave will open: cardLines held them to the op rule already, and nothing is written by this plan',
   'core/sessions/status-threads.ts applyThreadLines planThreadWrites': 'hands on `op`, the status answer\'s bound, for every line that is not a reply\'s card line',
 }
 

@@ -253,8 +253,12 @@ describe('an answer that says its cards again', () => {
       const text = fs.readFileSync(f, 'utf8')
       return [...text.matchAll(new RegExp(`(?<!function )\\b${name}\\(([^\\n]*)`, 'g'))].map((m) => ({ file: path.relative(root, f), args: m[1] }))
     })
-    // The plan is made in one place, and it passes on which kind the lines are.
-    expect(calls('planThreadWrites')).toEqual([{ file: 'src/core/sessions/status-threads.ts', args: expect.stringMatching(/^cur, a\.lines, \[\], a\.marks, !from, from \? undefined : op(?:, undefined, vouched)?\)/) }])
+    // The plan is made in one place, and it passes on which kind the lines are. One more asks it which closed cards the
+    // lines open, and writes nothing of it (org/card-opened-for-line.ts).
+    const READS = 'src/core/org/card-opened-for-line.ts'
+    const plans = calls('planThreadWrites')
+    expect(plans.filter((c) => c.file === READS)).toEqual([{ file: READS, args: expect.stringMatching(/^file, lines, \[\]\)\.writes\.filter\(\(w\) => w\.patch\.reopen/) }])
+    expect(plans.filter((c) => c.file !== READS)).toEqual([{ file: 'src/core/sessions/status-threads.ts', args: expect.stringMatching(/^cur, a\.lines, \[\], a\.marks, !from, from \? undefined : op(?:, undefined, vouched)?\)/) }])
     // And the write itself has that one way in.
     expect(calls('writeOwnThreads').map((c) => c.file)).toEqual(['src/core/sessions/status-threads.ts'])
     const appliers = calls('applyThreadLines')

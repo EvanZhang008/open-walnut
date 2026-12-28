@@ -51,7 +51,10 @@ describe('every refusal of a turn\'s end goes through the one function that logs
     expect(outside.map(at), 'a line dropped outside refuse(').toEqual([])
     // What cardLines refused goes to refuse( where it is called.
     for (const i of lines(/\bcardLines\(/).filter((n) => n !== cards0)) {
-      expect(code.slice(i, i + 3).join('\n'), at(i)).toMatch(/refuse\(\.\.\.lines\.refused\)/)
+      if (!/const readLines = \(\) => cardLines\(/.test(code[i])) { expect(code.slice(i, i + 3).join('\n'), at(i)).toMatch(/refuse\(\.\.\.lines\.refused\)/); continue }
+      // Read under a name: once for its plan alone, which cards the lines open; the read that writes hands on what was refused.
+      const reads = lines(/\breadLines\(\)/)
+      expect(reads.filter((n) => !/openedByLines\(nowFile, readLines\(\)\.fields\.threads/.test(code[n])).map((n) => /refuse\(\.\.\.lines\.refused\)/.test(code.slice(n, n + 3).join('\n'))), at(i)).toEqual([true])
     }
     // Told once, at the end, with what was collected; and the answer is what it told.
     const tells = lines(/\btellRefusals\(/).filter((i) => !/^import /.test(code[i]))

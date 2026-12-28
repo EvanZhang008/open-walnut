@@ -276,7 +276,7 @@ const writesOf = (f: string) => [...[...code(f).matchAll(WRITES)].map((m) => (m[
 const LISTED: Record<string, [number, string]> = {
   'src/core/cloud-chat-outbox.ts': [1, 'a cloud chat entry\'s state, not a thread'],
   'src/core/human-inbox/letter-to-thread.ts': [2, 'opened with its summary in the same write; and the receipt\'s copy of the thread\'s state'],
-  'src/core/org/news-opens-card.ts': [1, 'a card closed on its question, opened only when this write filed a message he has to read (filedForHim, needsHim5): there is one to read'],
+  'src/core/org/news-opens-card.ts': [1, 'a card closed on its question, opened when this write filed a message he has to read (filedForHim, needsHim5), or for the line of the turn that answers his chat message there (openedFor): there is one to read, or its words follow'],
   'src/core/org/turn-words.ts': [2, 'a card line of a turn that gave him news first: read as answered, written through the line plan (readablePlan); and the kind of the turn\'s answer to another Request, which writes no state'],
   'src/core/org/answer-said.ts': [1, 'a card line said done with his answer, read as answered and written through the line plan (readablePlan)'],
   'src/core/org/card-line-below.ts': [1, 'a line for a thread another node holds: its state (or none, an unread answer kept) handed to patchThread, so updateThread\'s rule'],

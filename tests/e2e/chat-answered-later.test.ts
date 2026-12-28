@@ -13,7 +13,7 @@ import { mockLocalDaemonReader } from '../helpers/mock-local-daemon-reader.js'
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-chat-answered-later', { IS_EPHEMERAL: true }))
 vi.mock('../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader())
 
-import { readThreads } from '../../src/core/org/threads-store.js'
+import { readThreads, writeThreadsFor } from '../../src/core/org/threads-store.js'
 import { validReplies } from '../../src/core/org/thread-requests.js'
 import { waitingOnCard } from '../../src/core/org/asked-answer.js'
 import { LOCAL_ORIGIN } from '../../src/lib/caller-origin.js'
@@ -128,5 +128,86 @@ describe('an answer in a later turn, by the number of his chat line', () => {
     expect(after.rows[0]!.message).toContain('continues="#977" was not applied')
     await ends(after.rows, said)
     await vi.waitFor(async () => expect((await threads()).filter((t) => !t.mergedInto).length).toBeLessThanOrEqual(before), { timeout: 20_000, interval: 100 })
+  }, 120_000)
+})
+
+describe('the card its line writes is closed', () => {
+  /** The shed's card is closed, by the agent unless said. */
+  const closed = async (by = `task:${flow.taskId}`) => {
+    await writeThreadsFor(flow.taskId, (cur) => ({ file: { ...cur, threads: cur.threads.map((t) => (t.id === shed ? { ...t, state: 'answered' as const, closed: { how: 'acked' as const, at: new Date().toISOString(), by } } : t)) }, out: undefined, changed: { kind: 'swept' as const } }))
+    expect((await threads()).find((t) => t.id === shed)!.closed).toBeTruthy()
+  }
+  const open = async () => !(await threads()).find((t) => t.id === shed)!.closed
+  const notRefused = async (n: number) => {
+    const after = await asks('Thank you')
+    expect(after.rows[0]!.message).not.toContain(`continues="#${n}" was not applied`)
+    expect(after.rows[0]!.message).not.toContain('was not applied')
+    await ends(after.rows, said)
+  }
+
+  it.each([
+    ['(h) his line of this turn, by its number, on the card alone', 'Is the hinge oiled?', '', 'Yes, since Monday.'],
+    ['(i) and beside words for the chat', 'Is the latch new?', 'I looked at it.\n\n', 'It is from last year.'],
+  ])('%s', async (_what, text, before, words) => {
+    await closed()
+    const q = await asks(text)
+    await ends(q.rows, `${before}<walnut-card open="${shed}"/>\n${words}\n${line(shed, words, ` continues="#${q.n}"`)}`)
+    await vi.waitFor(async () => expect(await on(text)).toEqual([shed]), { timeout: 20_000, interval: 100 })
+    await vi.waitFor(async () => expect((await under(shed))[text]).toEqual([`answer: ${words}`]), { timeout: 20_000, interval: 100 })
+    expect(await open()).toBe(true)
+    await notRefused(q.n)
+  }, 120_000)
+
+  it('(j) his line of an earlier turn, by its number: it stands under that line, on the opened card', async () => {
+    const n = await looks('Does the gutter drip?')
+    await closed()
+    const q = await asks('Is it Tuesday?')
+    await ends(q.rows, `It is.\n\n<walnut-card open="${shed}"/>\nThe gutter drips at the corner.\n${line(shed, 'Drips at the corner', ` continues="#${n}"`)}`)
+    await vi.waitFor(async () => expect(await on('Does the gutter drip?')).toEqual([shed]), { timeout: 20_000, interval: 100 })
+    await vi.waitFor(async () => expect((await under(shed))['Does the gutter drip?']).toEqual(['answer: The gutter drips at the corner.']), { timeout: 20_000, interval: 100 })
+    expect(await open()).toBe(true)
+    await notRefused(n)
+  }, 120_000)
+
+  it('(k) and by a line that asks him', async () => {
+    const n = await looks('Which hose fits the tap?')
+    await closed()
+    const q = await asks('Is it raining?')
+    await ends(q.rows, `No.\n\n<walnut-card open="${shed}"/>\nTwo hoses fit. The green one is longer.\n<walnut-card thread="${shed}" state="needs" ask="Which hose?" options="Green; Grey" kind="spending" why="It is his money." latest="A hose to pick" continues="#${n}"/>`)
+    await vi.waitFor(async () => expect(await on('Which hose fits the tap?')).toEqual([shed]), { timeout: 20_000, interval: 100 })
+    await vi.waitFor(async () => expect((await under(shed))['Which hose fits the tap?']).toEqual(['ask: Two hoses fit. The green one is longer.']), { timeout: 20_000, interval: 100 })
+    expect(await open()).toBe(true)
+    await notRefused(n)
+  }, 120_000)
+
+  it('(l) one he closed himself takes nothing, and stays closed', async () => {
+    const n = await looks('Is the bench dry?')
+    await closed('human')
+    const q = await asks('Is it cold?')
+    await ends(q.rows, `No.\n\n<walnut-card open="${shed}"/>\nThe bench is dry.\n${line(shed, 'Bench dry', ` continues="#${n}"`)}`)
+    const after = await asks('Good night')
+    await ends(after.rows, said)
+    expect(await open()).toBe(false)
+    expect(await on('Is the bench dry?')).toEqual([])
+  }, 120_000)
+
+  it.each<[string, boolean]>([['the new one named by no number', false], ['both by number', true]])('(m) two answers on it, %s: each stands under its own question', async (how, both) => {
+    const older = `Is the shed key brass, ${how}?`, newer = `And is the lock oiled, ${how}?`, n = await looks(older)
+    await closed()
+    const q = await asks(newer), block = (words: string, more: string) => `<walnut-card open="${shed}"/>\n${words}\n${line(shed, words, more)}`
+    await ends(q.rows, [block(`The key is brass, ${how}.`, ` continues="#${n}"`), block(`The lock is oiled, ${how}.`, both ? ` continues="#${q.n}"` : '')].join('\n\n'))
+    await vi.waitFor(async () => { const now = await under(shed); expect([now[older], now[newer]]).toEqual([[`answer: The key is brass, ${how}.`], [`answer: The lock is oiled, ${how}.`]]) }, { timeout: 20_000, interval: 100 })
+    expect(await open()).toBe(true)
+    await notRefused(n)
+  }, 120_000)
+
+  it('(n) new words for his older question first, and a last line with only old words: the new words stand under it', async () => {
+    const older = 'Is the shed lamp new?', newer = 'And is the bulb warm?', n = await looks(older), old = 'It is dry.'
+    await closed()
+    const q = await asks(newer)
+    await ends(q.rows, `<walnut-card open="${shed}"/>\nThe lamp is from May.\n${line(shed, 'Lamp from May', ` continues="#${n}"`)}\n\n<walnut-card open="${shed}"/>\n${old}\n${line(shed, old)}`)
+    await vi.waitFor(async () => expect((await under(shed))[older]).toEqual(['answer: The lamp is from May.']), { timeout: 20_000, interval: 100 })
+    expect(await open()).toBe(true)
+    await notRefused(n)
   }, 120_000)
 })

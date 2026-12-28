@@ -34,6 +34,7 @@ import type { CardRead, CardTag } from '../../lib/card-tag.js';
 import { onlyTells, turnReplyTexts } from '../../lib/card-turn.js';
 import { closesNow } from './reply-card-decision.js';
 import { threadIdNow, type OrgThread, type ThreadMessage, type ThreadsFile } from './threads-model.js';
+import { opensForNews } from './thread-closed-by.js';
 import { waitsOnHisDecisionFor } from './thread-one-matter.js';
 import { cutEnd } from '../text-cut.js';
 import type { ForNowTurn } from './thread-for-now.js';
@@ -117,7 +118,8 @@ export function placeTurn(threads: readonly OrgThread[], lines: readonly CardTag
 export function withChatPlaced(file: ThreadsFile, sid: string, reads: readonly Pick<CardRead, 'cards'>[]): ThreadsFile {
   const marked = chatOnlyOf(file.threads, sid);
   if (!marked.length) return file;
-  const lines = placementLines(file, reads), places = placeTurn(file.threads, lines, marked);
+  // A closed card a line may open takes them when it does (card-opened-for-line.ts), so it is read as open.
+  const lines = placementLines(file, reads), places = placeTurn(file.threads.map((t) => (opensForNews(t) ? { ...t, closed: undefined } : t)), lines, marked);
   const on = (id: string): ThreadMessage[] => marked.flatMap((t) => { const p = places.get(t.id); return p?.how === 'join' && p.into === id && !joinsAfter(lines, id) ? t.messages : []; });
   return { ...file, threads: file.threads.map((t) => { const more = on(t.id); return more.length ? { ...t, messages: [...t.messages, ...more].sort((a, b) => a.at.localeCompare(b.at)) } : t; }) };
 }
@@ -177,11 +179,13 @@ const hadWords = (input: ForNowTurn): boolean => input.judge && turnReplyTexts(i
  * same write as at the settle (placeTurn, joinTurn), so the lines written next find his message there. A line that
  * asks him (state needs) or closes the thread on his words is written first: his words, on the thread before the ask,
  * would read as written since it last asked, and the store would refuse it. The caller asks again once those stand
- * (`decided`), before the words above them are filed. What joins is kept on `input.put`, for the settle's
+ * (`decided`), before the words above them are filed. `opens`: the closed cards those lines open
+ * (card-opened-for-line.ts), each opened here only as his words join it. What joins is kept on `input.put`, for the settle's
  * reminder, which rides from here on. Answers whether any did. Never throws.
  */
-export async function joinBeforeLines(input: ForNowTurn, threads: readonly OrgThread[], reads: readonly Pick<CardRead, 'cards'>[], decided = false): Promise<boolean> {
+export async function joinBeforeLines(input: ForNowTurn, stored: readonly OrgThread[], reads: readonly Pick<CardRead, 'cards'>[], decided = false, opens?: ReadonlySet<string>): Promise<boolean> {
   try {
+    const threads = opens?.size ? stored.map((t) => (opens.has(t.id) ? { ...t, closed: undefined } : t)) : stored;
     const marked = chatOnlyOf(threads, input.turn.sid);
     if (!marked.length || !hadWords(input)) return false;
     const { unreadByTurn } = await import('./thread-for-now.js');
@@ -192,7 +196,7 @@ export async function joinBeforeLines(input: ForNowTurn, threads: readonly OrgTh
     for (const t of marked) {
       const place = places.get(t.id);
       if (place?.how !== 'join' || unreadByTurn(t, input.turn) || (!decided && joinsAfter(lines, place.into))) continue;
-      if (!(await joinTurn(input, t, place.into, !decided))) continue;
+      if (!(await joinTurn(input, t, place.into, !decided, !!opens?.has(place.into)))) continue;
       any = true;
       put.set(place.into, [...(put.get(place.into) ?? []), ...saidIn(t)]);
       log.task.info('one matter: placed', { taskId: input.taskId, provisional: t.id, stopRan: input.stopRan, chatFirst: true, by: 'session', how: 'turn', first: true, kept: place.into });
@@ -261,12 +265,17 @@ export async function settleChatFirst(input: ForNowTurn, threads: readonly OrgTh
  * `lineToCome`: the turn's line for `into` is written after this join
  * (joinBeforeLines) and alone says answered (2026-12-25: his new message stood on a card
  * called answered with only "handed to another task" under it).
+ * `opens`: a line of the turn opens `into`, which is closed: opened first, as news opens it (news-opens-card.ts openedFor).
  * Answers whether it joined.
  */
-async function joinTurn(input: ForNowTurn, t: OrgThread, into: string, lineToCome = false): Promise<boolean> {
+async function joinTurn(input: ForNowTurn, t: OrgThread, into: string, lineToCome = false, opens = false): Promise<boolean> {
   const ids = t.messages.map((m) => m.id);
   try {
     const store = await import('./threads-store.js');
+    if (opens) {
+      const { openedFor } = await import('./news-opens-card.js');
+      await store.writeThreadsFor(input.taskId, (cur) => ({ file: { ...cur, threads: cur.threads.map((x) => (x.id === into && opensForNews(x) ? openedFor(x, new Date().toISOString()) : x)) }, out: undefined, changed: { kind: 'updated', threadId: into } }));
+    }
     await store.mergeThread(input.taskId, t.id, into, `task:${input.taskId}`, {
       replyTurn: input.turn,
       ...(lineToCome ? { lineToCome } : {}),

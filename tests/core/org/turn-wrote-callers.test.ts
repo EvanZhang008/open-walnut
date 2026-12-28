@@ -116,7 +116,7 @@ const UNWRAPPED: Record<string, [number, string]> = {
   'src/core/org/thread-answers.ts sweepClosedThreads': [1, SETTLE],
   'src/core/org/thread-for-now.ts writeThreadsFor': [2, PLACE],
   'src/core/org/thread-chat-first.ts mergeThread': [1, MERGE],
-  'src/core/org/thread-chat-first.ts writeThreadsFor': [1, SETTLE],
+  'src/core/org/thread-chat-first.ts writeThreadsFor': [2, `${SETTLE}; and joinTurn opens a closed card a line of the turn opens, reached so only from writeCards, inside writtenByTurn: the line itself links the reply`],
   'src/core/org/thread-followup-joins.ts mergeThread': [1, MERGE],
   'src/core/topics/topic-host.ts openNodeThread': [1, 'quiet: a topic host\'s own thread, opened by Walnut'],
   'src/core/topics/topic-host.ts moveThread': [1, MOVE],

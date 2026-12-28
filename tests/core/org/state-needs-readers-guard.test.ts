@@ -75,6 +75,7 @@ const LISTED: Readonly<Record<string, readonly [number, Asks]>> = {
   'src/core/org/thread-benchmark-rules.ts': [1, 'old'],
   'src/core/org/thread-capture.ts': [2, 'judge'],
   'src/core/org/thread-change-undo.ts': [1, 'move'],
+  'src/core/org/thread-chat-back.ts': [1, 'line'],
   'src/core/org/thread-chat-first.ts': [1, 'own'],
   'src/core/org/thread-closed-by.ts': [3, 'judge'],
   'src/core/org/thread-compact.ts': [1, 'words'],

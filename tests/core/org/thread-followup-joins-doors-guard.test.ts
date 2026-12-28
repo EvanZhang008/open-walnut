@@ -134,7 +134,7 @@ describe('only the session\'s own word joins his message\'s thread', () => {
     'src/core/org/thread-change-undo.ts': { calls: 1, word: 'an Undo of a split, his press or a session\'s call: the thread the split made goes back into the one it left' },
     // Organize (threads_organize): his press on the key; the run merges the pairs its read is sure of, each with an Undo, and a session may merge one it was not sure of.
     // His chat-only messages: the one thread the node's own lines write takes those of that turn (placeTurn, checked below).
-    'src/core/org/thread-chat-first.ts': { calls: 1, word: 'the turn end, on the node\'s one thread line of that turn (placeTurn)', before: /async function joinTurn\(input: ForNowTurn, t: OrgThread, into: string, lineToCome = false\)/ },
+    'src/core/org/thread-chat-first.ts': { calls: 1, word: 'the turn end, on the node\'s one thread line of that turn (placeTurn)', before: /async function joinTurn\(input: ForNowTurn, t: OrgThread, into: string, lineToCome = false, opens = false\)/ },
     // His chat-only messages of this turn: the session's own thread_create naming `into` (an open thread after the list it was answered) takes them there.
     // Each takes only his held messages of this turn the call named or left unnamed (chatTakes over takenByOpen): a dry run of
     // every into's join before any is written, that join, and the open's own join of all it takes onto the one thread.
@@ -333,7 +333,11 @@ describe('his chat message is chat until the node tracks it', () => {
     // Its merge is made only on placeTurn's join, the turn's own lines.
     expect(chat.match(/\bjoinTurn\(/g), 'its declaration, the join before the lines are written, the join at the settle').toHaveLength(3)
     expect(chat).toMatch(/const places = placeTurn\(threads, lines, marked\);/)
-    expect(chat).toMatch(/if \(place\?\.how !== 'join' \|\| unreadByTurn\(t, input\.turn\) \|\| [^\n]*\) continue;\n\s*if \(!\(await joinTurn\(input, t, place\.into, !decided\)\)\) continue;/)
+    expect(chat).toMatch(/if \(place\?\.how !== 'join' \|\| unreadByTurn\(t, input\.turn\) \|\| [^\n]*\) continue;\n\s*if \(!\(await joinTurn\(input, t, place\.into, !decided, !!opens\?\.has\(place\.into\)\)\)\) continue;/)
+    // A closed card is opened by it only when a line of the turn opens that card (card-opened-for-line.ts), right before his words join it.
+    expect(chat.match(/\bopenedFor\(/g)).toHaveLength(1)
+    expect(chat).not.toMatch(/\breopen: true\b/)
+    expect(chat).toMatch(/if \(opens\) \{\n[^\n]*\n[^\n]*x\.id === into && opensForNews\(x\) \? openedFor\(x, [^\n]*\n\s*\}\n\s*await store\.mergeThread\(/)
     expect(chat).toMatch(/const places = placeTurn\(threads, placementLines\(\{ threads: \[\.\.\.threads\] \}, reads\), marked\);/)
     // A turn end with no reply words places and removes nothing (thread-chat-first.ts hadWords).
     expect(chat).toMatch(/if \(!hadWords\(input\)\) \{ for \(const t of marked\) row\(t\.id, \{ by: 'none', how: 'next_end', kept: t\.id \}\); return; \}/)
