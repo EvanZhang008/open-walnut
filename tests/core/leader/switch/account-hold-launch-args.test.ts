@@ -81,7 +81,7 @@ describe('every place that reads accountDoorsClosedWhy() (source)', () => {
       const text = code(path.join(SRC, file))
       const pushes = [...text.matchAll(/(?:else\s+)?if\s*\((.+?)\)\s*[\w.]+\.push\([^)]*'--strict-mcp-config'/g)].map((m) => m[1])
       expect(pushes.length, `${file} no longer pushes --strict-mcp-config under an if: update this guard`).toBeGreaterThan(0)
-      for (const cond of pushes) expect(['accountDoorsClosedWhy()', 'slim'], `${file}: --strict-mcp-config under (${cond})`).toContain(cond)
+      for (const cond of pushes) expect(['accountDoorsClosedWhy()', 'slim', 'opts.selfContained'], `${file}: --strict-mcp-config under (${cond})`).toContain(cond)
       expect(pushes, `${file} has no accountDoorsClosedWhy() push`).toContain('accountDoorsClosedWhy()')
       expect(text, `${file} must not choose arguments by the hold or the leader-counted sender`).not.toMatch(/accountDoorsGuarded|replicaSendPathInstalled|holdAccountDoorsUntilLeader|installReplicaOutwardSender/)
     }

@@ -328,6 +328,7 @@ export class ClaudeCliAdapter implements ProtocolAdapter {
     overridePrompt?: string,
   ): Promise<ModelResult> {
     const env = buildSpawnEnv();
+    if (opts.selfContained) Object.assign(env, SELF_CONTAINED_ENV);
 
     const key = conversationKey(systemKeyOf(opts), opts.messages);
     const now = Date.now();
@@ -592,6 +593,8 @@ export function buildArgs(opts: AdapterCallOptions): string[] {
   ];
   // On a copy of the person's data (closeAccountDoors) no MCP server of his own loads: they reach his real accounts.
   if (accountDoorsClosedWhy()) args.push('--strict-mcp-config');
+  // A self-contained call has no use for one: its tools are off, and the servers' tool lists alone were 11K tokens a call.
+  else if (opts.selfContained) args.push('--strict-mcp-config');
   // The Personal AI persona replaces the CLI's default coding-agent system prompt so
   // it answers as the Personal AI, not as a code assistant. --system-prompt (replace)
   // is verified to exist in the fork.
@@ -671,6 +674,9 @@ function systemToText(system: string | TextBlockParam[]): string {
     ? system
     : system.map((b) => (b.type === 'text' ? b.text : '')).join('\n');
 }
+
+/** A self-contained call: no CLAUDE.md or memory file joins it, and its prompt is not written to the prompt cache. */
+export const SELF_CONTAINED_ENV = { CLAUDE_CODE_DISABLE_CLAUDE_MDS: '1', DISABLE_PROMPT_CACHING: '1' } as const;
 
 /** Build the spawn env: inherit as-is (the CLI's auth lives in the env and in
  *  its settings file), drop only the nested-session marker. Never injects a credential. */
