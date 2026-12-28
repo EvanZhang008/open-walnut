@@ -14,9 +14,7 @@ struct SessionConversationView: View {
     /// session has nothing older on the page, so its first answer is read.
     enum VoiceModeOnOpen {
         case off
-        /// `ackFor`: the words that launched it, when Walnut says the first sentence itself.
-        /// `saidAt`: when the person stopped saying them.
-        case awaitingAnswer(ackFor: String?, saidAt: Date?)
+        case awaitingAnswer
     }
 
     let session: WalnutSession
@@ -523,9 +521,9 @@ struct SessionConversationView: View {
             lifecycle.statusSink = store
             lifecycle.start()
             queue.start { [store] in store.streaming }
-            if case .awaitingAnswer(let ackFor, let saidAt) = voiceModeOnOpen, !voiceModeOnOpenDone {
+            if voiceModeOnOpen == .awaitingAnswer, !voiceModeOnOpenDone {
                 voiceModeOnOpenDone = true
-                startVoiceMode(awaitingAnswer: true, ackFor: ackFor, saidAt: saidAt)
+                startVoiceMode(awaitingAnswer: true)
             }
             await pageOperations.refresh()
         }
@@ -785,8 +783,8 @@ struct SessionConversationView: View {
     }
 
     /// Voice mode on: what is on the page now is never read, only what comes next.
-    private func startVoiceMode(awaitingAnswer: Bool, ackFor: String? = nil, saidAt: Date? = nil) {
-        let voice = VoiceModeController.sessionPage(store, sessionID: session.id, awaitingAnswer: awaitingAnswer, ackForLaunch: ackFor, saidAt: saidAt)
+    private func startVoiceMode(awaitingAnswer: Bool) {
+        let voice = VoiceModeController.sessionPage(store, sessionID: session.id, awaitingAnswer: awaitingAnswer)
         voice.closesInto = "session:\(session.id)"
         voiceMode = voice
         voiceLink = VoicePageLink(voice: voice, store: store, lifecycle: lifecycle)

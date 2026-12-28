@@ -76,6 +76,21 @@ final class VoiceModeAwayTests: XCTestCase {
         XCTAssertEqual(speaker.said, [answer.id], "the answer that came while Walnut was away is not read on its return")
     }
 
+    /// Walnut is left in the moment between an answer coming due and its first word.
+    func testAnAnswerDueAsWalnutIsLeftIsReadOnReturn() async {
+        let speaker = RecordingSpeaker()
+        let app = App()
+        let voice = controller(speaker, app)
+        defer { voice.shutDown() }
+        voice.observe(rows: before + [asked, answer], streaming: false)
+        app.active = false
+        await settle()
+        XCTAssertEqual(speaker.said, [], "it began to speak with Walnut left")
+        app.comeBack()
+        await settle()
+        XCTAssertEqual(speaker.said, [answer.id], "the answer was lost")
+    }
+
     /// The gate's case: the turn ends with a provisional row while Walnut is on screen,
     /// the person leaves inside the grace, and the grace runs out while away. Not read
     /// then; read on return, with nothing on the page changed (no canonical row yet).

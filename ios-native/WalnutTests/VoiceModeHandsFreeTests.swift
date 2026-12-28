@@ -480,6 +480,17 @@ final class VoiceModeHandsFreeTests: XCTestCase {
         XCTAssertEqual(r.mics.count, 1)
         XCTAssertEqual(r.sent, [])
     }
+
+    /// Turned off while his words were turned into text: they go out, and nothing listens after.
+    func testTurnedOffWhileSendingStillSends() async {
+        let r = rig()
+        r.voice.shutDown()
+        await r.voice.deliverRecovered("look at the deploy")
+        try? await Task.sleep(for: .milliseconds(500))
+        XCTAssertEqual(r.sent, ["look at the deploy"])
+        XCTAssertEqual(r.speaker.said, [])
+        XCTAssertEqual(r.mics.count, 0, "the mic opened after voice mode was turned off")
+    }
 }
 
 /// The take so far as a WAV, and when its words are asked for.

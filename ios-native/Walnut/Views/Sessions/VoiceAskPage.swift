@@ -16,21 +16,14 @@ struct VoiceAskPage: View {
     /// The draft of the chat this opened over: words not sent when it closes go there.
     let draftKey: String
 
-    /// The words it launched with, when Walnut says their acknowledgement.
-    @State private var launchedAcked: String?
-    @State private var launchedSaidAt: Date?
-
     @Environment(\.dismiss) private var dismiss
     @Environment(TasksStore.self) private var tasks: TasksStore?
     @State private var voice: VoiceModeController?
     @State private var launched: WalnutSession?
-    /// The server says the first sentence itself, once the new session has the words
-    /// (`VoiceQuickAck`). Asked when the page opens.
-    @State private var acks = false
 
     var body: some View {
         if let launched {
-            SessionConversationView(session: launched, voiceModeOnOpen: .awaitingAnswer(ackFor: launchedAcked, saidAt: launchedSaidAt))
+            SessionConversationView(session: launched, voiceModeOnOpen: .awaitingAnswer)
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
                         Button("Close") { dismiss() }
@@ -88,7 +81,6 @@ struct VoiceAskPage: View {
             voice = controller
             // Hands-free: the page opens listening, no tap.
             controller.begin()
-            if controller.handsFree { acks = await WalnutAPI().voiceAckIsHeld() }
         }
         .onDisappear { voice?.shutDown() }
     }
@@ -97,20 +89,17 @@ struct VoiceAskPage: View {
     /// controller keeps the words for Send again, so nothing said is lost.
     private func launch(_ text: String) async -> Bool {
         do {
-            let acked = acks
-            let created = try await WalnutAPI().launchVoiceAsk(agentID: agentID, message: text, acked: acked)
+            let created = try await WalnutAPI().launchVoiceAsk(agentID: agentID, message: text)
             // Before the swap: the session page paints this as its first bubble.
             SessionLaunchContext.stash(sessionId: created.sessionId, message: text)
             AppLog.info("voice-mode", "launched a voice ask", [
                 "sessionId": created.sessionId, "taskId": created.taskId, "agentId": agentID,
             ])
             let now = ISO8601DateFormatter().string(from: Date())
-            launchedSaidAt = voice?.saidAt
             // They go on in the session, not in the chat's box.
             voice?.closesInto = nil
             voice?.shutDown()
             await voice?.handOver(to: created.sessionId)
-            launchedAcked = acked ? text : nil
             launched = WalnutSession(
                 id: created.sessionId, title: created.title, taskId: created.taskId,
                 taskTitle: created.title,

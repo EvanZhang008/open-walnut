@@ -28,8 +28,8 @@ extension VoiceModeController {
     func status(working: Bool, needsAnswer: Bool) -> VoicePanelStatus {
         if wasTaken { return .stopped }
         return VoicePanelStatus(
-            phase: phase, handsFree: handsFree, sayingAck: isSayingAck,
-            pausedByPerson: pausedByPerson, working: working, needsAnswer: needsAnswer)
+            phase: phase, handsFree: handsFree, pausedByPerson: pausedByPerson,
+            working: working, needsAnswer: needsAnswer)
     }
 
     func putUpCard() {
@@ -54,7 +54,7 @@ extension VoiceModeController {
     /// They paused it, and Walnut is left with nothing to read or wait for: the microphone closes too.
     func closeIfPaused(leaving: Bool = false) {
         guard leaving || !isAppActive(), pausedByPerson, !wasTaken, let duplex, duplex.isOn, recorder.state == .idle,
-              !speaker.isSpeaking, !speakingSoon, ackSpeaking == nil, !awaitingAnswer, !streamTurnBeingRead else { return }
+              !speaker.isSpeaking, !speakingSoon, !awaitingAnswer, !streamTurnBeingRead else { return }
         duplex.stop()
         awayChanged()
     }

@@ -4,8 +4,8 @@ import XCTest
 
 /// The path Evan really uses (`voice_talk_over` on), walked with no audio hardware: the real
 /// engine, speaker, talk-over detector, take and controller, in a room made of numbers
-/// (`SilentRoom`). The quick acknowledgement is heard, his voice stops it, his words are kept
-/// from the first one, and the acknowledgement's own echo is never taken for him.
+/// (`SilentRoom`). The answer's first words are heard while the rest is written, his voice stops
+/// them, his words are kept from the first one, and the voice's own echo is never taken for him.
 ///
 /// Not shown here: how well a phone's own echo canceller works, and a real microphone.
 @MainActor
@@ -34,11 +34,12 @@ final class VoiceTalkOverWalkTests: XCTestCase {
         var words = ["look at the deploy", "no, the staging one", "and the logs"]
         /// Every take's sound, as it went to be transcribed.
         private(set) var takes: [Data] = []
-        private(set) var acked: [(words: String, id: String)] = []
+        private(set) var sent: [String] = []
         private(set) var cuts: [String] = []
-        /// How long the server takes with the words, and with the sentence.
+        /// How long the server takes with the words, and the session with its first sentence.
         var transcribes: Duration = .milliseconds(50)
         var writes: Duration = .milliseconds(50)
+        /// The first of the answer to his first words; the turn goes on being written.
         var sentence = "The deploy, let me have a look at that for you right now."
         /// What the server hears in a take while its closing pause is waited out, given how many
         /// seconds of it came; nil answers a preview only, as an older server.
@@ -46,32 +47,20 @@ final class VoiceTalkOverWalkTests: XCTestCase {
         /// The seconds of each take heard so.
         private(set) var heardAhead: [Double] = []
 
-        init(store: VoiceRecordingStore) async {
+        init(store: VoiceRecordingStore) {
             duplex = VoiceDuplex(standIn: room)
             recorder = VoiceRecorder(store: store)
-            let ack = VoiceQuickAck(
-                isHeld: { true },
-                // Weak: a walk that ended may have a sentence still on its way.
-                ask: { [weak self] _ in
-                    guard let self else { throw CancellationError() }
-                    try await Task.sleep(for: self.writes)
-                    return .init(kind: "work", say: .init(text: self.sentence, language: "en-US"), reachedMsAgo: 0)
-                },
-                send: { [weak self] words, id in
-                    guard let self else { return false }
-                    self.acked.append((words, id))
-                    return true
-                }
-            )
             voice = VoiceModeController(
                 sessionID: "walk", rows: [], recorder: recorder, handsFree: true,
                 liveWords: VoiceLiveWords(draft: { _ in "" }),
                 hearAhead: VoiceHearAhead { [weak self] wav in try await self?.hear(wav) },
                 isAppActive: { true },
-                notifications: NotificationCenter(), duplex: duplex, quickAck: ack,
+                notifications: NotificationCenter(), duplex: duplex,
                 reportCut: { [weak self] in self?.cuts.append($0) }
-            ) { _ in
-                XCTFail("sent without the acknowledgement")
+            ) { [weak self] words in
+                guard let self else { return false }
+                self.sent.append(words)
+                if self.sent.count == 1 { self.answer(words) }
                 return true
             }
             recorder.uploadOverride = { [weak self] data in
@@ -80,7 +69,17 @@ final class VoiceTalkOverWalkTests: XCTestCase {
                 self.takes.append(data)
                 return self.words.isEmpty ? "" : self.words.removeFirst()
             }
-            await ack.learn()
+        }
+
+        private func answer(_ words: String) {
+            // Weak: a walk that ended may have an answer still on its way.
+            Task { [weak self] in
+                guard let writes = self?.writes else { return }
+                try? await Task.sleep(for: writes)
+                guard let self, !self.voice.isClosed else { return }
+                let asked = ChatMessage(id: "u1", role: "user", text: words, createdAt: "2026-12-28T10:00:00Z", kind: nil)
+                self.voice.observe(rows: [asked], streaming: true, liveText: self.sentence + " It")
+            }
         }
 
         private func hear(_ wav: Data) async throws -> String? {
@@ -96,7 +95,7 @@ final class VoiceTalkOverWalkTests: XCTestCase {
         }
     }
 
-    private func walk() async -> Walk { await Walk(store: VoiceRecordingStore(baseDir: tempDir)) }
+    private func walk() -> Walk { Walk(store: VoiceRecordingStore(baseDir: tempDir)) }
 
     private func waitUntil(_ what: String, seconds: Double = 15, _ condition: () -> Bool) async {
         let deadline = Date().addingTimeInterval(seconds)
@@ -131,45 +130,47 @@ final class VoiceTalkOverWalkTests: XCTestCase {
         return Double(found) * 0.02
     }
 
-    /// Turn it on, say the first words, and wait for the acknowledgement to sound.
-    private func toTheAcknowledgement(_ w: Walk) async {
+    /// Turn it on, say the first words, and wait for the answer to sound.
+    private func toTheAnswer(_ w: Walk) async {
         w.room.turns = [SilentRoom.words(seconds: 1.5)]
         w.voice.begin()
-        await waitUntil("the first words sent") { w.acked.count == 1 }
-        await waitUntil("the acknowledgement heard in the room") { w.room.voices == 1 }
-        XCTAssertTrue(w.voice.isSayingAck)
+        await waitUntil("the first words sent") { w.sent.count == 1 }
+        await waitUntil("the answer heard in the room") { w.room.voices == 1 }
+        XCTAssertEqual(w.room.said, [w.sentence])
     }
 
     func testItIsHeardHisVoiceStopsItAndHisWordsAreKeptFromTheFirst() async throws {
-        let w = await walk()
+        let w = walk()
         defer { w.end() }
         w.room.talksOver = (0.9, SilentRoom.words(seconds: 1.5))
-        await toTheAcknowledgement(w)
+        await toTheAnswer(w)
         await waitUntil("him talking over it") { w.room.personFrom! > w.room.voiceFrom! }
         let began = try XCTUnwrap(w.room.personFrom)
         await waitUntil("the voice stopped") { !w.voice.speaker.isSpeaking }
-        await waitUntil("his words sent") { w.acked.count == 2 }
+        await waitUntil("his words sent") { w.sent.count == 2 }
         let stopped = try XCTUnwrap(w.room.voiceUntil)
         print("voice-wait stopped after \(stopped.timeIntervalSince(began)) s of his voice")
         XCTAssertLessThan(stopped.timeIntervalSince(began), 1.5, "it talked on over him")
-        XCTAssertEqual(w.acked.map(\.words), ["look at the deploy", "no, the staging one"])
+        XCTAssertEqual(w.sent, ["look at the deploy", "no, the staging one"])
         // 0.15 s of his first word, and all of the rest (its dips aside).
         let take = try XCTUnwrap(w.takes.last)
         XCTAssertGreaterThanOrEqual(try seconds(of: 500, in: take), 0.1, "his first word is cut")
         XCTAssertGreaterThanOrEqual(try seconds(of: 300, in: take), 1.0, "his words are cut")
         XCTAssertLessThan(try seconds(of: SilentRoom.voiceHz, in: take), 0.1, "Walnut's own sentence is in his take")
-        XCTAssertTrue(w.cuts.isEmpty, "a cut acknowledgement was told to the session as a cut answer")
+        XCTAssertEqual(w.cuts.count, 1, "the session was not told where he stopped it")
+        let heard = w.cuts.first ?? ""
+        XCTAssertTrue(!heard.isEmpty && heard != w.sentence && w.sentence.hasPrefix(heard), "not what he heard: \(heard)")
         XCTAssertEqual(w.duplex.selfStops, 0, "he passed for the voice's own sound")
     }
 
     /// The take that stopped it held no words, or only its own: what comes back is learned afresh.
     func testAStopWithNoWordsOfHisIsItsOwn() async {
         for heard in ["", "the staging one"] {
-            let w = await walk()
+            let w = walk()
             w.sentence = "Okay, the staging one, let me look at that."
             w.words = ["look at the deploy", heard]
             w.room.talksOver = (0.6, SilentRoom.words(seconds: 1))
-            await toTheAcknowledgement(w)
+            await toTheAnswer(w)
             await waitUntil("the stop told as its own, heard \"\(heard)\"") { w.duplex.selfStops == 1 }
             w.end()
         }
@@ -177,9 +178,9 @@ final class VoiceTalkOverWalkTests: XCTestCase {
 
     func testItsOwnEchoIsNeverTakenForHim() async {
         for echo: Float in [-60, -45, -34, -25] {
-            let w = await walk()
+            let w = walk()
             w.room.echoDB = echo
-            await toTheAcknowledgement(w)
+            await toTheAnswer(w)
             let from = w.room.voiceFrom!
             await waitUntil("said to its end") { !w.voice.speaker.isSpeaking }
             let said = w.room.voiceUntil!.timeIntervalSince(from)
@@ -194,17 +195,17 @@ final class VoiceTalkOverWalkTests: XCTestCase {
     /// lowest level a person counts from, late. They do not stop it, and he still does.
     func testMuchOfItsOwnSpeechComesBackAndOnlyHeStopsIt() async {
         for talks in [false, true] {
-            let w = await walk()
+            let w = walk()
             w.room.syllables = true
             w.room.echoDB = -31
             w.room.echoLate = 0.12
             if talks { w.room.talksOver = (0.9, SilentRoom.words(seconds: 1.5, db: -18)) }
-            await toTheAcknowledgement(w)
+            await toTheAnswer(w)
             let from = w.room.voiceFrom!
             await waitUntil("the voice ended") { !w.voice.speaker.isSpeaking }
             let said = w.room.voiceUntil!.timeIntervalSince(from)
             if talks {
-                await waitUntil("his words sent") { w.acked.count == 2 }
+                await waitUntil("his words sent") { w.sent.count == 2 }
                 XCTAssertLessThan(w.room.voiceUntil!.timeIntervalSince(w.room.personFrom!), 1, "it talked on over him")
             } else {
                 XCTAssertGreaterThan(said, AudioSilence.speechSeconds(w.sentence) - 0.6, "cut short by its own echo")
@@ -219,39 +220,39 @@ final class VoiceTalkOverWalkTests: XCTestCase {
     /// detector that he was the usual level, so nothing stopped it and nothing was recorded.
     func testHeGoesOnJustAsItBegins() async throws {
         for after in [0.0, 0.15, 0.35] {
-            let w = await walk()
+            let w = walk()
             w.room.talksOver = (after, SilentRoom.words(seconds: 1.6, db: -18))
-            await toTheAcknowledgement(w)
-            await waitUntil("his words sent, \(after) s in") { w.acked.count == 2 }
+            await toTheAnswer(w)
+            await waitUntil("his words sent, \(after) s in") { w.sent.count == 2 }
             let take = try XCTUnwrap(w.takes.last)
             XCTAssertGreaterThanOrEqual(try seconds(of: 300, in: take), 1.0, "his words are cut, \(after) s in")
             w.end()
         }
     }
 
-    func testHeIsTalkingAlreadyWhenItIsReady() async throws {
-        let w = await walk()
+    func testHeIsTalkingAlreadyWhenItBegins() async throws {
+        let w = walk()
         defer { w.end() }
         w.writes = .milliseconds(1_200)
         w.room.turns = [SilentRoom.words(seconds: 1.5)]
         w.voice.begin()
-        await waitUntil("the first words sent") { w.acked.count == 1 }
-        // He goes on before the sentence is written.
+        await waitUntil("the first words sent") { w.sent.count == 1 }
+        // He goes on before the answer comes: nothing records him until it sounds.
         try? await Task.sleep(for: .milliseconds(500))
         w.room.talk(SilentRoom.words(seconds: 2))
-        await waitUntil("his words sent") { w.acked.count == 2 }
+        await waitUntil("his words sent") { w.sent.count == 2 }
         let take = try XCTUnwrap(w.takes.last)
         XCTAssertGreaterThanOrEqual(try seconds(of: 500, in: take), 0.1, "his first word is cut")
         XCTAssertGreaterThanOrEqual(try seconds(of: 300, in: take), 1.4, "his words are cut")
     }
 
     func testAShortStopIsSentToo() async {
-        let w = await walk()
+        let w = walk()
         defer { w.end() }
         w.room.talksOver = (0.9, SilentRoom.words(seconds: 0.6))
-        await toTheAcknowledgement(w)
-        await waitUntil("his one word sent") { w.acked.count == 2 }
-        XCTAssertEqual(w.acked.last?.words, "no, the staging one")
+        await toTheAnswer(w)
+        await waitUntil("his one word sent") { w.sent.count == 2 }
+        XCTAssertEqual(w.sent.last, "no, the staging one")
     }
 
     // MARK: - Heard while the closing pause is waited out (`VoiceHearAhead`)
@@ -263,21 +264,21 @@ final class VoiceTalkOverWalkTests: XCTestCase {
     private func say(_ sound: [Float], _ w: Walk) async -> TimeInterval {
         w.room.turns = [sound]
         w.voice.begin()
-        await waitUntil("his words sent") { w.acked.count == 1 }
+        await waitUntil("his words sent") { w.sent.count == 1 }
         return Date().timeIntervalSince(w.room.personUntil ?? .distantPast)
     }
 
     func testHisWordsAreHeardDuringThePauseAndSentAsItEnds() async {
         var waits: [Double] = []
         for _ in 0..<6 {
-            let w = await walk()
+            let w = walk()
             w.hears = { _ in
                 try await Task.sleep(for: .milliseconds(600))
                 return "look at the deploy"
             }
             w.transcribes = .seconds(3)
             waits.append(await say(SilentRoom.words(seconds: 1.5), w))
-            XCTAssertEqual(w.acked.map(\.words), ["look at the deploy"])
+            XCTAssertEqual(w.sent, ["look at the deploy"])
             XCTAssertTrue(w.takes.isEmpty, "the whole take was heard again")
             w.end()
         }
@@ -288,37 +289,37 @@ final class VoiceTalkOverWalkTests: XCTestCase {
     }
 
     func testHePausesAndGoesOnNothingIsCutAndNothingIsLost() async {
-        let w = await walk()
+        let w = walk()
         defer { w.end() }
         // The words are how many seconds of the take they came from.
         w.hears = { String(format: "%.2f", $0) }
         await say(SilentRoom.words(seconds: 1.5) + Self.silence(0.75) + SilentRoom.words(seconds: 1), w)
-        XCTAssertEqual(w.acked.count, 1, "his pause split what he said")
+        XCTAssertEqual(w.sent.count, 1, "his pause split what he said")
         XCTAssertGreaterThanOrEqual(w.heardAhead.count, 2, "the short pause was not heard ahead: this proves nothing")
-        XCTAssertGreaterThan(Double(w.acked[0].words) ?? 0, 3.25, "what he said after the pause is not in the words sent")
+        XCTAssertGreaterThan(Double(w.sent[0]) ?? 0, 3.25, "what he said after the pause is not in the words sent")
     }
 
     func testASoftWordInThePauseHasTheWholeTakeHeard() async {
-        let w = await walk()
+        let w = walk()
         defer { w.end() }
         w.hears = { _ in "without the soft word" }
         // Too soft to count as speech (-50 and up), so the pause runs on; 10 dB over the room.
         await say(SilentRoom.words(seconds: 1.5) + Self.silence(0.75) + SilentRoom.words(seconds: 0.2, db: -52), w)
         XCTAssertFalse(w.heardAhead.isEmpty, "nothing was heard ahead: this proves nothing")
-        XCTAssertEqual(w.acked.map(\.words), ["look at the deploy"], "sent without the soft word")
+        XCTAssertEqual(w.sent, ["look at the deploy"], "sent without the soft word")
         XCTAssertEqual(w.takes.count, 1)
     }
 
     /// 40 ms between two readings of the level: only the finished file shows it.
     func testAShortSoundTheReadingsMissHasTheWholeTakeHeard() async {
         for _ in 0..<4 {
-            let w = await walk()
+            let w = walk()
             // The words are how many seconds of the take they came from: a reading that falls on the
             // sound has the pause heard again with it, which is right too.
             w.hears = { String(format: "%.2f", $0) }
             await say(SilentRoom.words(seconds: 1.5) + Self.silence(0.85) + SilentRoom.words(seconds: 0.04, db: -50.5), w)
             XCTAssertFalse(w.heardAhead.isEmpty, "nothing was heard ahead: this proves nothing")
-            let words = w.acked.first?.words ?? ""
+            let words = w.sent.first ?? ""
             // 0.8 s of breath, 1.5 of words, 0.85 still, then the sound.
             XCTAssertTrue(words == "look at the deploy" || (Double(words) ?? 0) >= 3.19, "sent without the short sound: \(words)")
             w.end()
@@ -326,42 +327,42 @@ final class VoiceTalkOverWalkTests: XCTestCase {
     }
 
     func testTwoCoughsDoNotTurnItOff() async {
-        let w = await walk()
+        let w = walk()
         defer { w.end() }
         var answers = ["", "", "heard in the pause"]
         w.hears = { _ in answers.isEmpty ? "" : answers.removeFirst() }
         w.words = ["", "", "heard whole"]
         w.room.turns = (0..<3).map { _ in SilentRoom.words(seconds: 1) }
         w.voice.begin()
-        await waitUntil("his words sent", seconds: 25) { w.acked.count == 1 }
-        XCTAssertEqual(w.acked.map(\.words), ["heard in the pause"])
+        await waitUntil("his words sent", seconds: 25) { w.sent.count == 1 }
+        XCTAssertEqual(w.sent, ["heard in the pause"])
     }
 
     func testInALoudRoomTheWholeTakeIsHeard() async {
-        let w = await walk()
+        let w = walk()
         defer { w.end() }
         w.room.noiseDB = -44
         w.hears = { _ in "heard ahead" }
         await say(SilentRoom.words(seconds: 1.5), w)
         XCTAssertTrue(w.heardAhead.isEmpty)
-        XCTAssertEqual(w.acked.map(\.words), ["look at the deploy"])
+        XCTAssertEqual(w.sent, ["look at the deploy"])
     }
 
     func testAServerThatGivesPreviewsOnlyIsAskedOnce() async {
-        let w = await walk()
+        let w = walk()
         defer { w.end() }
         w.hears = { _ in nil }
-        // Said over the acknowledgement once it is under way: words as loud as this in its first
+        // Said over the answer once it is under way: words as loud as this in its first
         // 0.3 s pass for its echo (`BargeIn.calibrateSeconds`).
         w.room.talksOver = (0.9, SilentRoom.words(seconds: 1.5))
-        await toTheAcknowledgement(w)
-        await waitUntil("his next words sent") { w.acked.count == 2 }
+        await toTheAnswer(w)
+        await waitUntil("his next words sent") { w.sent.count == 2 }
         XCTAssertEqual(w.heardAhead.count, 1)
         XCTAssertEqual(w.takes.count, 2, "every take is heard whole")
     }
 
     func testAVoiceEngineThatNeverAnswersLeavesTheWholeTake() async {
-        let w = await walk()
+        let w = walk()
         defer { w.end() }
         w.voice.hearAhead.claimWait = 0.3
         w.hears = { _ in
@@ -369,18 +370,7 @@ final class VoiceTalkOverWalkTests: XCTestCase {
             return "never"
         }
         await say(SilentRoom.words(seconds: 1.5), w)
-        XCTAssertEqual(w.acked.map(\.words), ["look at the deploy"])
-    }
-
-    /// 34 s after he stopped, "let me have a look" is odd: his words go out, nothing is said first.
-    func testAfterASlowTranscriptionNothingIsSaidFirst() async {
-        let w = await walk()
-        defer { w.end() }
-        w.voice.ackLongestSilence = 2
-        w.transcribes = .milliseconds(1_200)
-        await say(SilentRoom.words(seconds: 1.5), w)
-        try? await Task.sleep(for: .seconds(1))
-        XCTAssertEqual(w.room.voices, 0, "said long after he stopped")
+        XCTAssertEqual(w.sent, ["look at the deploy"])
     }
 
     func testAnySoundAfterThePartHeardIsFound() {
@@ -410,11 +400,11 @@ final class VoiceTalkOverWalkTests: XCTestCase {
     func testThePhonesOwnShareOfTheWait() async {
         var waits: [Double] = []
         for _ in 0..<12 {
-            let w = await walk()
+            let w = walk()
             w.transcribes = .zero
             w.writes = .zero
             w.room.synthesisDelay = .zero
-            await toTheAcknowledgement(w)
+            await toTheAnswer(w)
             waits.append(w.room.voiceFrom!.timeIntervalSince(w.room.personUntil!))
             w.end()
         }

@@ -97,12 +97,6 @@ final class VoiceModeController {
     /// Walnut is in front of the person (the app is active).
     let isAppActive: () -> Bool
 
-    /// The short sentence said while the session starts on the words (hands-free only).
-    let quickAck: VoiceQuickAck?
-    /// The words that launched this session, whose acknowledgement is still to come.
-    @ObservationIgnored var ackForLaunch: String?
-    /// When the person stopped saying the last words sent; nil for words sent again later.
-    @ObservationIgnored private(set) var saidAt: Date?
     /// Hears a take while its closing pause is waited out (hands-free only).
     let hearAhead: VoiceHearAhead
 
@@ -213,20 +207,6 @@ final class VoiceModeController {
     /// what the person heard of it never counts the line.
     @ObservationIgnored var restSaid: (id: String, line: String)?
 
-    // The quick acknowledgement (VoiceModeController+QuickAck.swift).
-    /// Asked for, and not said yet.
-    @ObservationIgnored var ackRound: Task<Void, Never>?
-    /// What the shared speaker had read when voice mode came on (maybe another session's).
-    @ObservationIgnored private(set) var readingAtStart: String?
-    /// Being said, and the task that ends with it.
-    @ObservationIgnored var ackSpeaking: AckSpeaking?
-    @ObservationIgnored var ackTask: Task<Void, Never>?
-    /// The one the person cut in on: an answer that waited behind it is not read.
-    @ObservationIgnored var ackCutID: String?
-    /// The unit tests shorten it.
-    @ObservationIgnored var ackAnswerGrace = VoiceQuickAck.answerGrace
-    @ObservationIgnored var ackLongestSilence = VoiceQuickAck.longestSilence
-
     /// Answer rows present when voice mode was turned on: never read.
     @ObservationIgnored private var baseline: Set<String> = []
     /// Rows already read (or deliberately skipped), by id.
@@ -274,9 +254,6 @@ final class VoiceModeController {
         notifications: NotificationCenter = .default,
         streamingNow: Bool = false,
         duplex: VoiceDuplex? = nil,
-        quickAck: VoiceQuickAck? = nil,
-        ackForLaunch: String? = nil,
-        saidAt: Date? = nil,
         reportCut: @escaping (String) async -> Void = { _ in },
         send: @escaping (String) async -> Bool
     ) {
@@ -288,9 +265,6 @@ final class VoiceModeController {
         self.hearAhead = hearAhead ?? VoiceHearAhead()
         self.send = send
         self.reportCut = reportCut
-        self.quickAck = quickAck
-        self.ackForLaunch = ackForLaunch
-        self.saidAt = saidAt
         self.midTurnAtStart = streamingNow
         self.ownerShowsUnsent = ownerShowsUnsent
         self.isAppActive = isAppActive ?? { UIApplication.shared.applicationState == .active }
@@ -307,7 +281,6 @@ final class VoiceModeController {
             // Somebody spoke: the session is told where before the words go out.
             self?.cutHeldAnswer()
         }
-        self.readingAtStart = self.speaker.reading?.id
         baseline = Set(rows.filter(Self.isAnswer).map(\.id))
         lastAnswer = rows.last(where: Self.isAnswer)
         latestRows = rows
@@ -406,8 +379,6 @@ final class VoiceModeController {
         // phone or switch apps right after tapping send. The recorder's own
         // assertion ends with the transcription, before the words go out.
         await withBackgroundTime("voice-take") {
-            // A take the detector heard nothing in says nothing of when they stopped.
-            saidAt = Date().addingTimeInterval(detector.hasSpeech ? -detector.quietFor : 0)
             let stillLevel = detector.stillLevelDB
             let heldASound = takeRoseOverRoom || takePreRoll >= Self.bargeInPreRoll
             let takeID = recorder.liveTakeID
@@ -466,7 +437,6 @@ final class VoiceModeController {
 
     /// A saved take the person retried from the notice rows.
     func deliverRecovered(_ text: String) async {
-        saidAt = nil
         await deliver(text)
     }
 
@@ -487,16 +457,12 @@ final class VoiceModeController {
         saveUnsent()
         awaitingAnswer = true
         sawTurnSinceSend = false
-        // Beside the send, never before it: nothing here delays the work.
-        let ackedID = beginAck(trimmed)
         let sent = await withBackgroundTime("voice-send") {
             await awaitPendingCut()
             streamTurnSentDuring()
-            if let ackedID, let quickAck { return await quickAck.send(trimmed, ackedID) }
             return await send(trimmed)
         }
         if !sent {
-            dropAck()
             awaitingAnswer = false
             // Not sent: listening on would talk past words that are not there.
             waitForTheirTap(said: trimmed)
@@ -518,7 +484,6 @@ final class VoiceModeController {
     /// Send the kept words again (the person tapped Send again).
     func retryUnsent() async {
         guard let text = unsentText else { return }
-        saidAt = nil
         sending = text
         unsentText = nil
         await deliver(text)
@@ -580,13 +545,6 @@ final class VoiceModeController {
         if !handsFree { announcedRequests.formUnion(waitingCards) }
         // Not while Walnut is away and nothing is read there. The card and
         // the status line are on the page when the person is back.
-        guard !fresh.isEmpty else { return }
-        // After the acknowledgement being said, never instead of the card.
-        if ackSpeaking != nil, let ackTask {
-            await ackTask.value
-            // The answer goes first when it waited too; closed meanwhile, nothing is said.
-            guard !speakingSoon, activeObserver != nil else { return }
-        }
         guard let first = fresh.first, isPresent, !speaker.isSpeaking, !startingTake else { return }
         // A hands-free take nobody spoke into yet gives way; one with words does not.
         if handsFree, recorder.state == .recording, !takeMayHoldWords { yieldTake(reason: "gave way to a card") }
@@ -656,7 +614,6 @@ final class VoiceModeController {
             notifications.removeObserver(resignObserver)
             self.resignObserver = nil
         }
-        dropAck()
         cutHeldAnswer()
         noteCut()
         enqueueChain?.cancel()
@@ -766,8 +723,7 @@ final class VoiceModeController {
 
     func speak(_ row: ChatMessage) async {
         speakingSoon = true
-        guard await waitForAck() else { return }
-        // Left Walnut while the acknowledgement was said: read on return, as any new answer.
+        // Left Walnut as it was about to be read: read on return, as any new answer.
         if !isPresent, row.id == lastAnswer?.id, takeAsUnread(row) {
             // Also closes an open mic (`followSpeaking`).
             followSpeaking()

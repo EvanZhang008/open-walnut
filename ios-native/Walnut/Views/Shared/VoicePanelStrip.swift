@@ -67,7 +67,7 @@ final class VoiceOnAir {
 /// What the strip says voice mode is doing: the voice bar's phases (the words are in VoiceActivityAttributes.swift).
 extension VoicePanelStatus {
     init(
-        phase: VoiceModeController.Phase, handsFree: Bool, sayingAck: Bool, pausedByPerson: Bool, working: Bool, needsAnswer: Bool = false
+        phase: VoiceModeController.Phase, handsFree: Bool, pausedByPerson: Bool, working: Bool, needsAnswer: Bool = false
     ) {
         // As the bar: a card that waits for the person comes before any progress.
         if needsAnswer, phase == .waiting || phase == .ready { self = .needsAnswer; return }
@@ -75,8 +75,7 @@ extension VoicePanelStatus {
         case .listening: self = .listening
         case .transcribing: self = .sending
         case .waiting: self = .working
-        // Its short first sentence is no answer: the work goes on under it.
-        case .speaking: self = sayingAck ? .working : .speaking
+        case .speaking: self = .speaking
         case .ready:
             if handsFree { self = pausedByPerson ? .paused : .listening } else { self = working ? .working : .paused }
         }

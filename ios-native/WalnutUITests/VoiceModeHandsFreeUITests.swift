@@ -181,13 +181,7 @@ final class VoiceModeHandsFreeUITests: VoiceModeUITestBase {
 
         // 1. Read from the first words: the reading shows while the answer's last
         // sentence is not written yet.
-        // First the short sentence about what he said, while the session works
-        // (`VoiceQuickAck`); its words show where the answer's do.
         let reading = element(app, "voiceMode.reading")
-        XCTAssertTrue(reading.waitForExistence(timeout: 60), "nothing was said while the session worked")
-        XCTAssertEqual(reading.label, "Saying it heard you", "something else was said first")
-        XCTAssertFalse(status.label.contains("Reading the answer"), "the acknowledgement passed for the answer")
-        attach(app, "acknowledged-while-it-works")
         XCTAssertNotNil(waitForLabel(status, containing: ["Reading the answer"], timeout: 120), "the answer was never read")
         let lastSentence = text(app, containing: "earlier in this session")
         XCTAssertFalse(lastSentence.exists, "the reading waited for the whole answer to be written")
@@ -195,7 +189,7 @@ final class VoiceModeHandsFreeUITests: VoiceModeUITestBase {
 
         // 2. The screen shows where the voice is: the word being said now, a word of the
         // answer, and it moves on.
-        let answerText = "I read through the project to get oriented. This is the Walnut demo, so no real files change here."
+        let answerText = Self.answerOpening
         let saying = (reading.value as? String) ?? ""
         XCTAssertTrue(!saying.isEmpty && answerText.contains(saying), "the word being said is not shown: \(saying)")
         sleep(2)
@@ -234,10 +228,11 @@ final class VoiceModeHandsFreeUITests: VoiceModeUITestBase {
 
     /// Talking over the voice, the switch Evan has on (`voice_talk_over`), with no sound
     /// anywhere: the engine renders by hand and the person is a recorded sentence
-    /// (`SilentRoom`). He talks over the acknowledgement: it stops, it listens to him with no
-    /// tap, and his words are sent.
+    /// (`SilentRoom`). He talks over the answer's first words, while the rest is written: it
+    /// stops, it listens to him with no tap, his words are sent, and the session hears where
+    /// he cut in.
     @MainActor
-    func testTalkingOverTheAcknowledgementStopsItAndSendsHisWords() throws {
+    func testTalkingOverTheAnswerStopsItAndSendsHisWords() throws {
         let audio = try XCTUnwrap(Bundle(for: Self.self).path(forResource: "talk-en", ofType: "caf"))
         let app = UITestLaunch.launch([
             UITestLaunch.serverURLArgument, Self.demoURL,
@@ -246,7 +241,7 @@ final class VoiceModeHandsFreeUITests: VoiceModeUITestBase {
             "-walnut.debug.talkReplayFile", audio,
             "-walnut.debug.silentRoom", audio,
             "-walnut.debug.silentRoomTalksOver", "2",
-            "-walnut.demoTurnScale", "20",
+            "-walnut.demoTurnScale", "10",
         ])
         let chatTab = app.tab(.chat)
         XCTAssertTrue(chatTab.waitForExistence(timeout: 60), "the demo never opened")
@@ -258,15 +253,18 @@ final class VoiceModeHandsFreeUITests: VoiceModeUITestBase {
         XCTAssertTrue(element(app, "voiceAsk.page").waitForNonExistence(timeout: 60), "the pause did not send the take")
         let status = element(app, "voiceMode.status")
         let reading = element(app, "voiceMode.reading")
-        XCTAssertTrue(reading.waitForExistence(timeout: 60), "nothing was said while the session worked")
-        XCTAssertEqual(reading.label, "Saying it heard you", "something else was said first")
-        attach(app, "talk-over-acknowledged")
+        XCTAssertTrue(reading.waitForExistence(timeout: 120), "the answer was never read")
+        XCTAssertEqual(reading.label, "Reading the answer", "something else was said first")
+        attach(app, "talk-over-reading")
         // A bubble is a text view; the page's title is a static text with the same words.
         let bubbles = app.textViews.matching(NSPredicate(format: "label CONTAINS[c] %@", "counter quotes"))
         let before = bubbles.count
         XCTAssertNotNil(waitForLabel(status, containing: ["Listening"], timeout: 15),
-                        "his voice did not stop the acknowledgement: \(status.label)")
+                        "his voice did not stop the answer: \(status.label)")
         XCTAssertFalse(reading.exists, "it was said on over him")
+        // The line stays where he stopped it, while he talks.
+        let stoppedAt = (element(app, "voiceMode.stoppedReading").value as? String) ?? ""
+        XCTAssertTrue(!stoppedAt.isEmpty && Self.answerOpening.contains(stoppedAt), "the word it was stopped at is not shown: \(stoppedAt)")
         attach(app, "talk-over-listening")
         XCTAssertNotNil(waitForLabel(status, containing: ["Sending", "Working"], timeout: 40),
                         "the pause did not end what he said over it: \(status.label)")
@@ -275,11 +273,18 @@ final class VoiceModeHandsFreeUITests: VoiceModeUITestBase {
         while bubbles.count <= before, Date() < sent { usleep(300_000) }
         XCTAssertGreaterThan(bubbles.count, before, "the words he said over it never reached the page: \(status.label)")
         XCTAssertFalse(element(app, "voiceMode.sendAgain").exists, "his take was kept unsent")
-        XCTAssertFalse(text(app, containing: "You stopped me after").exists, "a cut acknowledgement was told as a cut answer")
         attach(app, "talk-over-sent")
+        XCTAssertTrue(text(app, containing: "You stopped me after").waitForExistence(timeout: 120),
+                      "the session never heard where he cut in")
+        XCTAssertFalse(text(app, containing: "before you heard any").exists, "the session was told he heard none of the answer")
+        attach(app, "talk-over-cut-told")
         element(app, "voiceMode.exit").tap()
         element(app, "voiceAsk.close").tap()
     }
+
+    /// How the demo's session answers the recorded sentence (`DemoReplies.session`).
+    private static let answerOpening =
+        "I read through the project to get oriented. This is the Walnut demo, so no real files change here."
 
     private func text(_ app: XCUIApplication, containing fragment: String) -> XCUIElement {
         app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", fragment)).firstMatch

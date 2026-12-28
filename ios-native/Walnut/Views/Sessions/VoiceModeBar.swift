@@ -126,10 +126,9 @@ struct VoiceModeBar: View {
                 : "Listening. Just talk."
         case .transcribing:
             return "Sending what you said…"
-        case .speaking where !voice.isSayingAck:
+        case .speaking:
             return "Reading the answer. Tap the mic to talk."
-        // Its short first sentence is no answer: the work goes on under it.
-        case .waiting, .speaking:
+        case .waiting:
             if let activity, !activity.isEmpty { return "Working: \(activity)" }
             return working ? "Working on it…" : "Sent. Waiting for the answer…"
         case .ready:
@@ -165,7 +164,7 @@ struct VoiceModeBar: View {
     /// The answer being read, while it is read (never Walnut's own line about a card).
     private var shownReading: VoiceReading? {
         guard voice.handsFree, voice.phase == .speaking, let reading = voice.speaker.reading,
-              !reading.id.hasPrefix("needs-answer-"), !reading.text.isEmpty else { return nil }
+              !VoiceModeController.isOwnLine(reading.id), !reading.text.isEmpty else { return nil }
         return reading
     }
 
@@ -191,7 +190,7 @@ struct VoiceModeBar: View {
             // One steady label: the words change with every word said, and VoiceOver
             // would read them over the voice.
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel(stoppedReading != nil ? "Stopped reading here" : voice.isSayingAck ? "Saying it heard you" : "Reading the answer")
+            .accessibilityLabel(stoppedReading != nil ? "Stopped reading here" : "Reading the answer")
             // Where the voice is: the words being said now (read only when focused).
             .accessibilityValue(window.saying.trimmingCharacters(in: .whitespacesAndNewlines))
             .accessibilityIdentifier(stoppedReading != nil ? "voiceMode.stoppedReading" : "voiceMode.reading")

@@ -6,9 +6,9 @@ import XCTest
 @MainActor
 final class VoicePanelStripTests: XCTestCase {
     private func status(
-        _ phase: VoiceModeController.Phase, handsFree: Bool = true, sayingAck: Bool = false, paused: Bool = false, working: Bool = false
+        _ phase: VoiceModeController.Phase, handsFree: Bool = true, paused: Bool = false, working: Bool = false
     ) -> VoicePanelStatus {
-        VoicePanelStatus(phase: phase, handsFree: handsFree, sayingAck: sayingAck, pausedByPerson: paused, working: working)
+        VoicePanelStatus(phase: phase, handsFree: handsFree, pausedByPerson: paused, working: working)
     }
 
     func testEachPhaseHasItsWords() {
@@ -16,13 +16,12 @@ final class VoicePanelStripTests: XCTestCase {
         XCTAssertEqual(status(.transcribing), .sending)
         XCTAssertEqual(status(.waiting), .working)
         XCTAssertEqual(status(.speaking), .speaking)
-        XCTAssertEqual(status(.speaking, sayingAck: true), .working, "the quick first sentence is no answer")
         XCTAssertEqual(status(.ready), .listening, "between two takes")
         XCTAssertEqual(status(.ready, paused: true, working: true), .paused)
         XCTAssertEqual(status(.ready, handsFree: false), .paused, "a tap opens the next take")
         XCTAssertEqual(status(.ready, handsFree: false, working: true), .working)
-        XCTAssertEqual(VoicePanelStatus(phase: .waiting, handsFree: true, sayingAck: false, pausedByPerson: false, working: true, needsAnswer: true), .needsAnswer)
-        XCTAssertEqual(VoicePanelStatus(phase: .listening, handsFree: true, sayingAck: false, pausedByPerson: false, working: true, needsAnswer: true), .listening)
+        XCTAssertEqual(VoicePanelStatus(phase: .waiting, handsFree: true, pausedByPerson: false, working: true, needsAnswer: true), .needsAnswer)
+        XCTAssertEqual(VoicePanelStatus(phase: .listening, handsFree: true, pausedByPerson: false, working: true, needsAnswer: true), .listening)
     }
 
     func testOnlyAPanelOverTheBarSaysIt() {

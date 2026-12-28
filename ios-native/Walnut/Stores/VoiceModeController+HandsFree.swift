@@ -30,11 +30,6 @@ extension VoiceModeController {
         // Before the microphone: iOS keeps one open with Walnut left only under a card that shows.
         putUpCard()
         VoiceSpeed.learn()
-        if let quickAck { Task { await quickAck.learn() } }
-        if let words = ackForLaunch {
-            ackForLaunch = nil
-            askForAck(words, messageID: nil, busy: false)
-        }
         if let duplex {
             duplex.onBargeIn = { [weak self] in self?.bargeIn() }
             followTheHardware(duplex)
@@ -60,7 +55,7 @@ extension VoiceModeController {
     func resumeIfQuiet() {
         closeIfPaused()
         // A card that came while an answer was read, or while they talked.
-        if handsFree, hasCardToSay, isPresent, !pausedForAway, !speaker.isSpeaking, !speakingSoon, ackSpeaking == nil,
+        if handsFree, hasCardToSay, isPresent, !pausedForAway, !speaker.isSpeaking, !speakingSoon,
            recorder.state == .idle, !startingTake, !isClosed {
             Task {
                 await sayWaitingCard()
@@ -78,7 +73,7 @@ extension VoiceModeController {
     /// the person cut it, it listens.
     private var mayListenOnItsOwn: Bool {
         handsFree && listensOnItsOwn && !retrying && !pausedForAway && isPresent
-            && !speaker.isSpeaking && !speakingSoon && ackSpeaking == nil && !awaitingAnswer && !streamTurnBeingRead
+            && !speaker.isSpeaking && !speakingSoon && !awaitingAnswer && !streamTurnBeingRead
     }
 
     /// Listen now, as a tap of the mic does (after Stop).
@@ -123,10 +118,9 @@ extension VoiceModeController {
         }
     }
 
-    /// `fromTap`: the person asked to talk, so an answer on its way or being read
-    /// gives way; on its own it listens only when nothing else is going on.
     /// The person talked over the voice (`VoiceDuplex`): stop it, say where, and record
-    /// them from a moment before they were heard.
+    /// them from their first word, which may be longer ago than `bargeInPreRoll` when they
+    /// talked before the voice began.
     func bargeIn() {
         guard handsFree, recorder.state == .idle, !startingTake, speaker.isSpeaking,
               isPresent, !pausedForAway else { return }
@@ -136,7 +130,10 @@ extension VoiceModeController {
         speakingSoon = false
         let said = speaker.reading.map { BargeIn.said(of: $0.text, at: $0.spoken) } ?? ""
         speaker.stop(handoff: true)
-        recordTalkOver(over: said)
+        saidOver = said
+        speechBeforeTake = true
+        let talked = duplex?.unrecordedTalk ?? 0
+        Task { await startTake(fromTap: true, preRoll: max(Self.bargeInPreRoll, talked)) }
     }
 
     /// What a take that began over the voice turned out to hold. Nothing, or only the voice's own
@@ -148,27 +145,11 @@ extension VoiceModeController {
         if itself { duplex?.stoppedItself() }
     }
 
-    /// The person talks while nothing records them (`VoiceDuplex.unrecordedTalk`): record
-    /// them from their first word, which may be longer ago than `bargeInPreRoll` when they
-    /// talked before the voice began. `overVoice` false: no voice was cut by it, so what is
-    /// heard may as well be the room; an answer that comes is read unless they say more, and
-    /// only talk longer than a noise counts as words before the take began.
-    func recordTalkOver(overVoice: Bool = true, over said: String? = nil) {
-        listensOnItsOwn = true
-        saidOver = said
-        let talked = duplex?.unrecordedTalk ?? 0
-        speechBeforeTake = overVoice || talked >= Self.surelyTalkSeconds
-        Task {
-            await startTake(fromTap: true, byPerson: overVoice, preRoll: max(Self.bargeInPreRoll, talked))
-        }
-    }
-
-    /// Longer than a cough or a door, the 0.4 s before the first loud reading included.
-    static let surelyTalkSeconds: TimeInterval = 1.2
-
     /// How much of what the mic heard before a talk-over was noticed starts the take.
     static let bargeInPreRoll: TimeInterval = 0.8
 
+    /// `fromTap`: the person asked to talk, so an answer on its way or being read
+    /// gives way; on its own it listens only when nothing else is going on.
     /// `byPerson`: the person opened this take to talk (a tap of the mic, talking over the
     /// voice), so nothing arriving makes it give way (`takeMayHoldWords`).
     private func startTake(fromTap: Bool, byPerson: Bool = true, preRoll: TimeInterval = 0.2) async {
