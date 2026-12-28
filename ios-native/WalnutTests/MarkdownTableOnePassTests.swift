@@ -102,6 +102,101 @@ final class MarkdownTableOnePassTests: XCTestCase {
                           "the columns sit at their floors, not on one unwrapped line each")
     }
 
+    // MARK: - A table that scrolls ends where its last row does (2026-12-28)
+
+    /// The timetable that left a third of a screen empty under its last row, on a card.
+    private var ferries: String {
+        let boats = ["Heron", "Otter", "Kestrel", "Marten"]
+        let rows = (0..<12).map { i -> String in
+            let leaves = String(format: "%02d:%02d", 7 + i, i % 2 * 30), lands = String(format: "%02d:%02d", 8 + i, i % 2 * 30 + 15)
+            let days = i % 3 == 0 ? "Every day" : "Saturday and Sunday", bikes = i % 2 == 0 ? "Yes" : "On the lower deck only"
+            return "| \(boats[i % 4]) | \(leaves) | \(lands) | \(days) | \(bikes) | \(8 + i % 4 * 2).50 |"
+        }
+        return (["| Boat | Leaves | Lands | Days | Bikes | Fare |", "|---|---|---|---|---|---:|"] + rows).joined(separator: "\n")
+    }
+
+    /// A page of cards with the table on one, and a red line right under it.
+    private struct Page: View {
+        let markdown: String
+        let size: DynamicTypeSize
+        var body: some View {
+            ScrollView {
+                VStack(spacing: 0) {
+                    LetterMarkdownBody(markdown: markdown, cache: .skip)
+                    Rectangle().fill(Color(red: 1, green: 0, blue: 0)).frame(height: 8)
+                }
+                .padding(.horizontal, 37.5)
+            }
+            .background(Color.white)
+            .dynamicTypeSize(size)
+        }
+    }
+
+    /// How far under the last words of the table the red line stands, on a page drawn at each of `widths` in turn.
+    private func roomUnderTheLastRow(_ size: DynamicTypeSize, widths: [CGFloat]) async throws -> CGFloat {
+        let host = UIHostingController(rootView: Page(markdown: ferries, size: size))
+        host.safeAreaRegions = []
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: widths[0], height: 850))
+        window.overrideUserInterfaceStyle = .light
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true }
+        for width in widths {
+            window.frame.size.width = width
+            for _ in 0..<4 {
+                host.view.setNeedsLayout()
+                host.view.layoutIfNeeded()
+                try await Task.sleep(nanoseconds: 80_000_000)
+            }
+        }
+        XCTAssertEqual(host.view.bounds.width, widths.last)
+        XCTAssertNotNil(scroller(in: host.view), "it scrolls sideways")
+        let page = try XCTUnwrap(tallest(in: host.view), "no page")
+        page.contentOffset.y = max(0, page.contentSize.height - page.bounds.height)
+        host.view.layoutIfNeeded()
+        try await Task.sleep(nanoseconds: 200_000_000)
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let image = UIGraphicsImageRenderer(bounds: host.view.bounds, format: format).image { _ in
+            host.view.drawHierarchy(in: host.view.bounds, afterScreenUpdates: true)
+        }
+        return try roomOverTheRedLine(try XCTUnwrap(image.cgImage))
+    }
+
+    /// The rows of pixels between the lowest dark one (a letter) and the red line.
+    private func roomOverTheRedLine(_ image: CGImage) throws -> CGFloat {
+        let w = image.width, h = image.height
+        var px = [UInt8](repeating: 0, count: w * h * 4)
+        let context = try XCTUnwrap(CGContext(data: &px, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
+                                              space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        context.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
+        func has(_ y: Int, _ test: (Int, Int, Int) -> Bool) -> Bool {
+            (0..<w).contains { x in let i = (y * w + x) * 4; return test(Int(px[i]), Int(px[i + 1]), Int(px[i + 2])) }
+        }
+        let line = try XCTUnwrap((0..<h).first { has($0) { r, g, b in r > 200 && g < 90 && b < 90 } }, "the line under the table is not on the page")
+        let words = try XCTUnwrap((0..<line).last { has($0) { r, g, b in r < 120 && g < 120 && b < 120 } }, "no words over it")
+        return CGFloat(line - words)
+    }
+
+    func testATableThatScrollsEndsUnderItsLastRow() async throws {
+        for (size, category) in [(DynamicTypeSize.large, UIContentSizeCategory.large), (.accessibility2, .accessibilityLarge)] {
+            let line = UIFont.preferredFont(forTextStyle: .subheadline, compatibleWith: UITraitCollection(preferredContentSizeCategory: category)).lineHeight
+            for widths: [CGFloat] in [[402], [440, 402], [393, 402]] {
+                let room = try await roomUnderTheLastRow(size, widths: widths)
+                // Its own padding, and what a line has under its letters: never as much as a line more.
+                XCTAssertGreaterThan(room, 8, "\(size) \(widths): the last row is cut")
+                XCTAssertLessThan(room, MarkdownTableView.padding + line, "\(size) \(widths): \(room) points stand empty under the last row")
+            }
+        }
+    }
+
+    /// The page of cards: the scroll that goes up and down.
+    private func tallest(in view: UIView) -> UIScrollView? {
+        if let scroll = view as? UIScrollView, scroll.contentSize.width <= scroll.bounds.width + 1 { return scroll }
+        for sub in view.subviews { if let found = tallest(in: sub) { return found } }
+        return nil
+    }
+
     /// A parent that asks for its ideal size (a fixed-size wrapper) gets a finite answer,
     /// the same every time: nothing in the table depends on a size it reported before.
     func testAnIdealSizeParentGetsTheSameFiniteAnswer() {

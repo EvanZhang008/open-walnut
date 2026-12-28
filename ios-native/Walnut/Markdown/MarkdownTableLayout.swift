@@ -65,9 +65,11 @@ enum MarkdownTableLayout {
         let tight = at(tightSpacing)
         if contentWidth(tight, spacing: tightSpacing) <= available + 0.5 { return (tight, tightSpacing) }
         let floors = words.count == natural.count ? zip(widths, words).map { min($0, $1) } : widths
-        for (widths, spacing) in [(widths, spacing), (tight, tightSpacing)] {
-            if let shows = showingTheNext(widths, floors: floors, edge: available + margin, spacing: spacing) { return (shows, spacing) }
+        let ways = [(widths, spacing), (tight, tightSpacing)].compactMap { widths, spacing in
+            showingTheNext(widths, floors: floors, edge: available + margin, spacing: spacing).map { (widths: $0, spacing: spacing, asItWas: $0 == widths) }
         }
+        // Closer columns before narrower ones: a narrower cell takes more lines, and the whole table grows.
+        if let way = ways.first(where: \.asItWas) ?? ways.first { return (way.widths, way.spacing) }
         return (hidingTheNext(widths, edge: available + margin, spacing: spacing), spacing)
     }
 

@@ -12,7 +12,10 @@
  * Now `MarkdownTableView` draws through `MarkdownTableGrid`, a `Layout` whose size is a pure function of the width offered and
  * its cells. This fails when:
  *  - any view in ios-native/Walnut/Markdown feeds its own geometry back into itself
- *    (`onGeometryChange`, `GeometryReader`, `onPreferenceChange`);
+ *    (`onGeometryChange`, `GeometryReader`, `onPreferenceChange`), but the one reader laid OVER the
+ *    never-drawn table that takes the height: what is inside an overlay changes no size;
+ *  - the table asks the scroll it is in for its width (`containerRelativeFrame`): a scroll knows it only
+ *    once placed, so the height was measured for one width and the rows drawn for another (2026-12-28);
  *  - `MarkdownTableView` keeps state again;
  *  - a TextKit measurement of table cells (`MarkdownTableLayout.measure`, `naturalWidth`,
  *    `longestWordWidth`) is called from anywhere but the timeline's layout, which runs on the
@@ -54,8 +57,10 @@ describe('markdown tables lay out in one pass, off the main thread', () => {
   it('no markdown view feeds its own geometry back into itself', () => {
     const files = swiftFiles(join(root, 'Walnut/Markdown'))
     expect(files.length).toBeGreaterThan(3)
+    const over = /\.hidden\(\)\.overlay \{\s*GeometryReader \{/
+    expect(code(join(root, 'Walnut/Markdown/MarkdownTableView.swift'))).toMatch(over)
     const offenders = files.flatMap((f) =>
-      /\b(onGeometryChange|GeometryReader|onPreferenceChange)\b/.test(code(f)) ? [rel(f)] : [],
+      /\b(onGeometryChange|GeometryReader|onPreferenceChange|containerRelativeFrame)\b/.test(code(f).replace(over, '')) ? [rel(f)] : [],
     )
     expect(offenders, 'a size read back into state makes a second layout').toEqual([])
   })

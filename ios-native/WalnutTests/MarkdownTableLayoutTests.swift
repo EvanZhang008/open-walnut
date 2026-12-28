@@ -117,6 +117,13 @@ final class MarkdownTableLayoutTests: XCTestCase {
         }
     }
 
+    /// Closer columns show enough of the next one: none is made narrower, which would add a line to eight of its rows.
+    func testColumnsComeCloserBeforeOneIsNarrowed() {
+        let t = fitted([49, 50, 44, 146, 157, 38], [51, 50, 44, 65, 39, 41], 303)
+        XCTAssertEqual(t.widths, [49, 50, 44, 96, 96, 38])
+        XCTAssertEqual(t.spacing, 8)
+    }
+
     func testTheColumnsBeforeTheCutGiveOnlyWhatTheyHave() {
         XCTAssertEqual(MarkdownTableLayout.showingTheNext([100, 100, 90], floors: [70, 90, 90], edge: 226, spacing: 8), [85, 95, 90])
         XCTAssertEqual(MarkdownTableLayout.showingTheNext([100, 100, 90], floors: [70, 90, 90], edge: 250, spacing: 8), [100, 100, 90], "enough of it shows")
