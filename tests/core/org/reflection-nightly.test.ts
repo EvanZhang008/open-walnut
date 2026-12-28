@@ -64,12 +64,134 @@ describe('the nightly record', () => {
     expect(text).not.toContain('not listed here')
   })
 
-  it('lists each finding from the day\'s JSON with its kind, rule and task', async () => {
-    const date = localDate(at(20, 0))
-    const finding = { kind: 'regression', session_quote: 's', user_quote: 'u', rule_quote: '', what_went_wrong: 'The card lost its reply.', correct_action: 'c', already_fixed: false, correction: 'x', guidance: 'g', same_as: 0, skill: null } as const
-    await appendDayEntry(vp.id, 'Marina VP', date, {
-      at: '2026-11-19T14:02:00.000Z', signal: 'regression', task: { id: 'vp-marina', title: 'Marina VP' }, finding, corrected: 'sent',
-      rule: { kind: 'guidance', text: 'Keep a reply under its card.', line: 3 }, handedTo: { taskId: 'vp-marina', title: 'Marina VP' },
+  it('a machine that sleeps every evening gets the note when it runs again, once', async () => {
+    const on = { [worker.id]: [said(at(19, 9), 'the buoy is upside down')] }
+    expect(await nightlyNote(vp, 'Marina VP', at(19, 10), deps(on))).toBe('done')
+    expect(await nightlyNote(vp, 'Marina VP', at(20, 8), deps(on))).toBe('sent')
+    expect(await nightlyNote(vp, 'Marina VP', at(20, 9), deps(on))).toBe('done')
+    expect(sent[0]).toContain(wordsFileOf(vp.id, localDate(at(19, 20))))
+  })
+
+  it('an answer filed in its thread without a key and delivered to the task later is one message', async () => {
+    const threads = { [worker.id]: [{ title: 'The pier', messages: [said(at(19, 19, 40), 'only on weekdays')] }] }
+    const on: Record<string, HisMessage[]> = {}
+    expect(await nightlyNote(vp, 'Marina VP', at(19, 19, 46), deps(on, { threads }))).toBe('sent')
+    on[worker.id] = [said(at(19, 19, 50), 'only on weekdays', 'k9')]
+    expect(await nightlyNote(vp, 'Marina VP', at(20, 20), deps(on, { threads }))).toBe('none')
+  })
+
+  it('a task whose record cannot be read is named, and holds back no other', async () => {
+    const other = { ...worker, id: 'w-2', title: 'Paint the buoy' } as Task
+    const d = deps({ [worker.id]: [said(at(19, 9), 'look at the pier')] }, { tasks: [vp, worker, other] })
+    expect(await nightlyNote(vp, 'Marina VP', at(19, 20), { ...d, readMessages: async (id) => { if (id === 'w-2') throw new Error('bad json'); return d.readMessages(id) } })).toBe('sent')
+    expect(sent[0]).toContain('could not be read: Paint the buoy (w-2)')
+  })
+
+  it('a picture sent alone is listed; two different ones at one moment are two', async () => {
+    const pic = (id: string, file: string) => messageOf({ id, at: iso(at(19, 9)), text: '', images: [file] })[0]!
+    await nightlyNote(vp, 'Marina VP', at(19, 20), deps({ [worker.id]: [pic('a', '/shots/pier.png'), pic('b', '/shots/buoy.png')] }))
+    const text = await fs.readFile(wordsFileOf(vp.id, localDate(at(19, 20))), 'utf-8')
+    expect(text).toContain('/shots/pier.png')
+    expect(text).toContain('/shots/buoy.png')
+    expect(messageOf({ id: 'c', at: iso(at(19, 9)), text: '' })).toEqual([])
+  })
+
+  it('a team another reflecting node leads is left to that node', async () => {
+    const main = { id: 'main-1', title: 'Main', org_role: 'main', phase: 'IN_PROGRESS' } as Task
+    const on = { [worker.id]: [said(at(19, 9), 'not the red buoy')] }
+    const tasks = [main, vp, worker]
+    expect(await nightlyNote(main, 'CEO', at(19, 20), deps(on, { tasks }))).toBe('none')
+    expect(await nightlyNote(vp, 'Marina VP', at(19, 20), deps(on, { tasks }))).toBe('sent')
+  })
+
+  it('a credential he pasted is not copied into the file', async () => {
+    const madeUp = 'example'.repeat(2)
+    await nightlyNote(vp, 'Marina VP', at(19, 20), deps({ [worker.id]: [said(at(19, 9), `the pier login is password=${madeUp} for now`)] }))
+    expect(await fs.readFile(wordsFileOf(vp.id, localDate(at(19, 20))), 'utf-8')).not.toContain(madeUp)
+  })
+})
+
+describe('what the note says of the guidance', () => {
+  const on = (day: number) => ({ [worker.id]: [said(at(day, 9), 'look at the pier')] })
+
+  it('names the lines past the room, the lessons still waiting, and keeps what a rewrite took out', async () => {
+    await writeGuidance('Tie every boat twice.', 'Paint the pier in spring.')
+    await nightlyNote(vp, 'Marina VP', at(19, 20), deps(on(19)))
+    expect(sent[0]).toMatch(/2 lines\.\n- Room: 1800 characters in all, \d+ still free/)
+    await writeGuidance('Tie every boat twice.', ...Array.from({ length: 14 }, (_, i) => `${i} ${'a long rule about the pier '.repeat(6)}`))
+    await fs.writeFile(waitingFileOf(vp.id), '## New lessons, waiting for a place in guidance.md\n- Count the ropes.\n')
+    await nightlyNote(vp, 'Marina VP', at(20, 20), deps(on(20)))
+    expect(sent[1]).toMatch(/\d+ too many now, so the last lines reach no session/)
+    expect(sent[1]).toContain('1 older lesson waits')
+    expect(sent[1]).toContain('1 line left the guidance since you were last told')
+    expect(await fs.readFile(leftOutFileOf(vp.id), 'utf-8')).toContain('- Paint the pier in spring.')
+  })
+
+  it('a line he deleted himself is named as his, and is no line a rewrite lost', async () => {
+    await writeGuidance('Tie every boat twice.', 'Paint the pier in spring.')
+    await nightlyNote(vp, 'Marina VP', at(19, 20), deps(on(19)))
+    const before = await fs.readFile(guidanceFileOf(vp.id), 'utf-8')
+    await writeGuidance('Tie every boat twice.')
+    expect(await notePersonGuidanceEdit(guidanceFileOf(vp.id), before, await fs.readFile(guidanceFileOf(vp.id), 'utf-8'), at(20, 8))).toBe(1)
+    await nightlyNote(vp, 'Marina VP', at(20, 20), deps(on(20)))
+    expect(sent[1]).toContain('never write them again:\n  - Paint the pier in spring.')
+    await expect(fs.stat(leftOutFileOf(vp.id))).rejects.toThrow()
+  })
+})
+
+describe('his own edits of the guidance', () => {
+  const save = async (from: string[], to: string[], ms: number) => {
+    await writeGuidance(...from)
+    const before = await fs.readFile(guidanceFileOf(vp.id), 'utf-8')
+    await writeGuidance(...to)
+    return notePersonGuidanceEdit(guidanceFileOf(vp.id), before, await fs.readFile(guidanceFileOf(vp.id), 'utf-8'), ms)
+  }
+  const [boat, pier] = ['Tie every boat twice.', 'Paint the pier in spring.']
+
+  it('a line he put back is not called deleted, and is kept when a rewrite drops it later', async () => {
+    await save([boat, pier], [boat], at(19, 9))
+    await save([boat], [boat, pier], at(19, 9, 1))
+    const on = (day: number) => ({ [worker.id]: [said(at(day, 9), `look at the pier ${day}`)] })
+    await nightlyNote(vp, 'Marina VP', at(19, 20), deps(on(19)))
+    expect(sent[0]).not.toContain('deleted these himself')
+    expect((await readReflectionState(vp.id)).userRemoved).toEqual([])
+    await writeGuidance(boat)
+    await nightlyNote(vp, 'Marina VP', at(20, 20), deps(on(20)))
+    expect(sent[1]).toContain('1 line left the guidance')
+    expect(await fs.readFile(leftOutFileOf(vp.id), 'utf-8')).toContain(`- ${pier}`)
+  })
+
+  it('a rewording saved while he types names the old line alone, never a half-typed one', async () => {
+    expect(await save([boat], ['Tie every boat tw'], at(19, 9))).toBe(1)
+    expect(await save(['Tie every boat tw'], ['Tie every boat three'], at(19, 9, 1))).toBe(0)
+    expect(await save(['Tie every boat three'], ['Tie every boat three times.'], at(19, 9, 2))).toBe(0)
+    expect((await readReflectionState(vp.id)).hisDeleted?.map((x) => x.text)).toEqual([boat])
+  })
+})
+
+describe('what a note that did not go out would have said', () => {
+  it('his delete and the lines a rewrite took out are told by the next one, then never again', async () => {
+    const on = (day: number) => ({ [worker.id]: [said(at(day, 9), `look at the pier ${day}`)] })
+    await writeGuidance('Tie every boat twice.', 'Paint the pier in spring.', 'Count the ropes at dusk.')
+    await nightlyNote(vp, 'Marina VP', at(19, 20), deps(on(19)))
+    const before = await fs.readFile(guidanceFileOf(vp.id), 'utf-8')
+    await writeGuidance('Tie every boat twice.', 'Count the ropes at dusk.')
+    await notePersonGuidanceEdit(guidanceFileOf(vp.id), before, await fs.readFile(guidanceFileOf(vp.id), 'utf-8'), at(20, 8))
+    await writeGuidance('Tie every boat twice.')
+    expect(await nightlyNote(vp, 'Marina VP', at(20, 20), deps(on(20), { send: async () => false }))).toBe('failed')
+    await nightlyNote(vp, 'Marina VP', at(21, 20), deps(on(21)))
+    expect(sent[1]).toContain('- Paint the pier in spring.')
+    expect(sent[1]).toContain('1 line left the guidance since you were last told')
+    await nightlyNote(vp, 'Marina VP', at(22, 20), deps(on(22)))
+    expect(sent[2]).not.toMatch(/Paint the pier|left the guidance/)
+  })
+})
+
+describe('the state an older release wrote', () => {
+  it('its lines he deleted are named once and still kept as it reads them; its copy of the guidance is compared', async () => {
+    await updateReflectionState(vp.id, (s) => {
+      s.userRemoved = ['paint the pier in spring.']
+      s.guidanceSeen = { lines: ['Tie every boat twice.', 'Paint the pier in spring.', 'Count the ropes at dusk.'] }
     })
     const sent: string[] = []
     expect(await nightlyNote(vp, 'Marina VP', at(20, 0), async (_n, t) => { sent.push(t); return true })).toBe('sent')
