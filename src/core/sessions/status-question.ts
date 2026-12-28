@@ -420,6 +420,10 @@ export async function askStatus(taskId: string, sessionId: string, turnEndedMs: 
       read = await askAgainIfUnclear({ sessionId, taskId, report: read, answer, prompt, prevAsk: task.status_report?.ask,
         ask: (p) => sessionRunner.requestTurnCompleteSelfReport(sessionId, p, STATUS_TIMEOUT_MS), read: readStatusReport,
         turnRunning: () => sessionRunner.isTurnRunning(sessionId), onRewrite: (a) => { said = a; } });
+      // Nor is one put beside a card of its own threads that waits on him: it says which it is (org/own-card-asks.ts).
+      const own = await (await import('../org/own-card-asks.js')).askAgainBesideOwnCard({ sessionId, taskId, report: read, answer: said, prompt,
+        ask: (p) => sessionRunner.requestTurnCompleteSelfReport(sessionId, p, STATUS_TIMEOUT_MS), read: readStatusReport, turnRunning: () => sessionRunner.isTurnRunning(sessionId) });
+      read = own.report; said = own.lines ?? said;
       // An ask that repeats a decision he answered on a card elsewhere is asked once more too, with
       // where he answered and what he chose (ask-repeat.ts, experiment asks_once_across_org).
       const again = await (await import('../ask-repeat.js')).askAgainIfRepeat({ sessionId, taskId, report: read, answer: said, prompt, prev: task.status_report,

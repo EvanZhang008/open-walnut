@@ -292,6 +292,8 @@ describe('no text Walnut gives a session tells it to write the report in a reply
     'src/core/sessions/status-thread-asked.ts',
     // The status side question asked again about an ask the user could not read (2026-11-21).
     'src/core/sessions/unclear-ask.ts',
+    // The status side question asked again about an ask beside a card of the task's own that waits on him (2026-12-25): it reads the line back.
+    'src/core/org/own-card-asks.ts',
     // The status side question asked again about an ask he answered on a card elsewhere (2026-12-17).
     'src/core/ask-repeat.ts',
     'src/core/ask-decision.ts',

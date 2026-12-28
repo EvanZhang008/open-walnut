@@ -22,7 +22,7 @@ describe('every outlet of a new ask meets the task\'s own Needs you ask', () => 
     const HANDLED: Record<string, string> = {
       letter: 'a decision letter from a task whose own status asks the user is refused, whatever its words (ownAskNow)',
       choice: 'a Board choice about a task that asks the same words on its own Needs you is refused (ownAskNow + sameAskText)',
-      report: 'the report IS the task\'s own ask: a new one replaces it in the same place; one beside a card of its own that waits on him is written as it is, and both show unless the task names that card (same_as)',
+      report: 'the report IS the task\'s own ask: a new one replaces it in the same place; one beside a card of its own that waits on him is asked back (org/own-card-asks.ts refuseBesideOwnCard)',
     }
     expect(outlets, 'a new AskOutlet: say here how it meets the writer\'s own Needs you ask').toEqual(Object.keys(HANDLED).sort())
     const body = src('core/same-ask-tree.ts')

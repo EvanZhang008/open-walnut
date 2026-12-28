@@ -134,7 +134,7 @@ async function saysTheAsk(answer: string | undefined, own: string): Promise<bool
  * The card of another task that `answer` names for `own`, the ask the session wrote itself as a turn end
  * stores it. Only when the answer asks that very ask, by its decision's id or in its words (sameAskText: a
  * few words are no evidence): one that names the card for something else it asks says nothing of this one,
- * which would leave him unread. Never a card of its own (org/thread-report-ask.ts askOnNeedsThread) nor over a card it waits on
+ * which would leave him unread. Never a card of its own (org/own-card-asks.ts) nor over a card it waits on
  * already. `unused`: the card is not taken, and the line that tells the session so. Whether the card asks
  * him now is the binding's to say (decision-owner.ts bindDecisionOwnerNow).
  */
