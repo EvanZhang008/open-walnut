@@ -174,7 +174,7 @@ export function useThreadFold(t: OrgThread, badge: ThreadBadge, on: boolean, { f
   const byRule = folded && !held && !wrote;
   // With threads_keys_below a card drawn open stays open whatever its word becomes: only he folds it (drawn-open.ts).
   const still = below && !!id && !treeRow && !place?.approval;
-  useDrawnOpen(still ? id : '');
+  useDrawnOpen(still ? id : '', true);
   useDrawnAnew(still ? id : '', useLeanCallback(() => { visit?.opened.delete(t.id); drawShown((n) => n + 1); }, [visit, t.id]));
   const since = visit?.drawn ?? came;
   if (since && still && !since.has(id)) { since.add(id); startAnew(id); }

@@ -242,7 +242,7 @@ export function RequestCard({ id, fromFoot, run, heads, h, t, now, state, leave,
   const wrote = [...run.flatMap(({ b }) => b.messages), ...all.flatMap((x) => x.p.answered ?? [])];
   const stands = (x: Piece): boolean => { const said = x.p.answered ?? []; return said.some(waits) || (!!last.live && isLastSaid(said, wrote)); };
   // An item with nothing left for him is whole; with a decision in it that waits it is not such a one.
-  const puts = !fold && (!alone || unread.length > 0 || open || (light && asking));
+  const puts = !fold && (!alone || unread.length > 0 || open || asking);
   const folded = useReadAsDrawn(t.id, all, puts, (x) => pressed.includes(x.key), stands);
   const doneIn = puts && all.some((x) => isThrough(x) && !stands(x) && !folded(x) && !!x.p.text?.trim());
   useStandsDone(!!doneHere || doneIn);
@@ -257,7 +257,7 @@ export function RequestCard({ id, fromFoot, run, heads, h, t, now, state, leave,
   // The card greyed whole by his press here has its label here with nothing of the box greyed: read too, so no key beside it.
   const cardRead = !!stay.whole, done = stay.on || cardRead;
   const key = lead && !live && (done || !served || unread.length > 0 || all.some((x) => x.each.status === 'wait')) ? lead : null;
-  const needs = left.length > 0 || all.some((x) => x.each.status === 'decide') || (!!key && !served && !done);
+  const needs = left.length > 0 || asking || all.some((x) => x.each.status === 'decide') || (!!key && !served && !done);
   // All he can read is read and a question of his has no answer: that says so beside its time, so nothing is said here, never "Acknowledged". One he put aside
   // says until when. Only a sentence drawn in none of its own places here (it stands in the decision's field, which has no time) is said to wait here.
   const says = open && !needs && !all.some((x) => x.each.status === 'wait') ? (owed.every(drawnHere) ? null : NO_REPLY) : status;

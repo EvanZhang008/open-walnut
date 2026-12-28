@@ -111,7 +111,7 @@ describe('unread words under a Request', () => {
       // News written after the question is the card's summary then: it stood as the decision's words, with no key of its own.
       [asked({ reply: WARM, replyAt: at(120) }, [said('update', 120, WARM)]), [first.text, WARM]],
     ] as const) {
-      const list = drawn(t).decision!, time = inTime(t)
+      const list = drawn(t).decision!, time = inTime(t).flatMap((c) => boxesIn(c).map((b) => ({ b })))
       expect([list.text, time.filter((c) => c.b!.kind === 'decision').map((c) => [c.b!.text, c.b!.more])]).toEqual([words, [[words, undefined]]])
       const beside = time.filter((c) => c.b!.kind !== 'decision').flatMap((c) => [c.b!.text, ...(c.b!.more ?? []).map((r) => r.text)])
       expect(beside.sort()).toEqual([...others].sort())
@@ -126,7 +126,7 @@ describe('unread words under a Request', () => {
     for (const [news, summary] of [[[said('update', 120, WARM)], { reply: WARM, replyAt: at(120) }], [[], { reply: undefined, replyAt: undefined }]] as const) {
       const t = thread([his('beds', 1, 1, [first, ask, ...news])], { state: 'needs', needsAt: at(100), ask: 'Which bed first?', askId: 'ak-1', options: [{ id: 'o1', label: 'North' }, { id: 'o2', label: 'South' }], ...summary })
       expect(drawn(t).decision).toMatchObject({ text: 'The north bed is dry already.', at: at(100) })
-      expect(inTime(t).find((c) => c.b!.kind === 'decision')!.at).toBe(at(100))
+      expect(inTime(t).find((c) => c.b!.kind === 'decision')!.b!.at).toBe(at(100))
     }
   })
 
@@ -354,9 +354,9 @@ describe('any thread', () => {
       if (d.head !== d.group) wrong.set(`${d.head} in ${d.group}`, t)
       const list = d.boxes.map((x) => ({ b: x.b as typeof x.b | null, says: x.says as string | undefined, open: x.open, dot: x.says === 'read' }))
       const items = inTime(t).map((x) => boxesIn(x).map((b) => ({ x, b, says: cardBoxStatus(conversationsOf(x.t)!, { decision: null, open: [b] }, b, { earlier: false, below: true })?.status as string | undefined })))
-      // A Request of several boxes has one dot, its item's: there exactly while one of them has a key.
-      for (const bs of items) if (bs.length > 1 && !bs.some((y) => y.says === 'wait') && (!bs[0]!.x.read && !bs[0]!.x.his) !== bs.some((y) => !!y.b.ack)) wrong.set('Time: the dot of a Request says otherwise than its boxes', t)
-      const time = items.flatMap((bs) => bs.map(({ x, b, says }) => ({ b: b as typeof b | null, says, open: true, dot: bs.length > 1 ? !!b.ack : !x.read && !x.his })))
+      // A Request of several boxes has one dot, its item's: there exactly while one of them has a key, or its decision waits.
+      for (const bs of items) if (bs.length > 1 && !bs.some((y) => y.says === 'wait') && (!bs[0]!.x.read && !bs[0]!.x.his) !== bs.some((y) => !!y.b.ack || (y.b.kind === 'decision' && t.state === 'needs'))) wrong.set('Time: the dot of a Request says otherwise than its boxes', t)
+      const time = items.flatMap((bs) => bs.map(({ x, b, says }) => ({ b: b as typeof b | null, says, open: true, dot: bs.length > 1 ? !!b.ack || (b.kind === 'decision' && !x.read && !x.his) : !x.read && !x.his })))
       for (const [where, boxes] of [['List', list], ['Time', time]] as const) {
         if (t.state === 'needs') {
           const [box, ...more] = where === 'List' ? [d.decision] : boxes.filter((x) => x.b?.kind === 'decision').map((x) => x.b)

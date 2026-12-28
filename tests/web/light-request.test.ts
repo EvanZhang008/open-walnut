@@ -75,14 +75,14 @@ describe('its place among what was said', () => {
 
 describe('By conversation', () => {
   const NOW = Date.parse(at(60)), NONE = new Set<string>()
-  const items = (t: OrgThread, joined: boolean) => itemsOfThread({ ...t, status5: status5Of(t as never, NOW) } as never, NONE, NOW, { decision: (x) => ({ stored: x, decides: x.state === 'needs' }), everyAck: true, once: true, status: true, joined })
+  const items = (t: OrgThread, aside: boolean) => itemsOfThread({ ...t, status5: status5Of(t as never, NOW) } as never, NONE, NOW, { decision: (x) => ({ stored: x, decides: x.state === 'needs' }), everyAck: true, once: true, status: true, aside })
   const of = (list: ReturnType<typeof items>, title: string) => list.filter((c) => c.title === title || c.b?.kind === 'decision')
-  it('the decision is what the item of its Request asks; with the switch off it is an item of its own', () => {
+  it('the decision is what the item of its Request asks, in either look', () => {
     const [on, ...rest] = of(items(thread(), true), 'The pipes')
     expect(rest).toEqual([])
     expect(on).toMatchObject({ title: 'The pipes', read: false, b: { kind: 'decision' } })
     expect(boxesIn(on!).filter((b) => b.kind !== 'decision').flatMap((b) => b.messages.map((m) => m.id))).toEqual(['m1'])
-    expect(of(items(thread(), false), 'The pipes')).toHaveLength(2)
+    expect(of(items(thread(), false), 'The pipes')).toHaveLength(1)
   })
   it('answered, it stays in that item, by the same name, while the list holds his press', () => {
     const before = items(thread(), true), was = new Map(), t = thread({ answered: true })

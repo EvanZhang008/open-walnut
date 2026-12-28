@@ -6,6 +6,7 @@
  *  2. Handled in front of him, one only greys; once its card is out of his sight it is a line, and what he reads then stands still.
  *  3. Words he did not send keep the box they are in open, and that alone.
  *  4. Another view of the list and back, and a reload, draw none open.
+ *  6. A decision that waits is a message of its Request, with his choices in it: a Request that says "Needs you" holds what it needs.
  *  5. What he handled side by side in one Request is one line, his own words among it, and what he has not read stands with the words it answers.
  */
 import fs from 'node:fs'
@@ -40,8 +41,17 @@ const side = (run: number) => ({ ...cardBase(STAMP, ID(run, 6), 'Side by side', 
   const said = (k: number) => ({ id: `rp-0fb${run}60000${i}${k}`, name: `A${i + 1}${k || ''}`, at: ago(min - 2 - k), filedAt: ago(min - 2 - k), kind: 'answer', from: 'answer', placed: true, text: `Reply ${i + 1}${k ? ` part ${k}` : ''}: ${'the tools are back in the shed. '.repeat(3)}`, ...(done ? { acted: { how: 'ack', at: ago(min - 6) } } : {}) })
   return { id: id(i + 1), at: ago(min), text: `Follow-up ${i + 1}: please look at the shed again.`, via: 'chat', by: 'human', ownAnswer: true, req: i + 1, round: 'A', ...(i ? { sameAs: id(1) } : { asks: 'The shed' }), replies: i < 2 ? [] : i === 3 ? [said(0), said(1), said(2)] : [said(0)] }
 }) })
+const ASK = 'Which day do we empty the barrel?', CHOICES = [{ id: 'o1', label: 'Saturday', detail: 'It is dry then.', recommended: true }, { id: 'o2', label: 'Sunday', detail: 'It may rain.' }]
+/** One Request, all of it handled, and then a decision asked in it. */
+const waits = (run: number) => {
+  const id = `tm-0fb${run}70000010`, said = (k: number, min: number, more: object) => ({ id: `rp-0fb${run}700000${k}`, name: `A${k}`, at: ago(min), filedAt: ago(min), placed: true, ...more })
+  return { ...cardBase(STAMP, ID(run, 7), 'The barrel', 'needs', 5), ask: ASK, askId: `ask-0fb${run}`, needsAt: ago(6), reply: 'The barrel is full.', replyAt: ago(6), options: CHOICES, user_kind: 'user_own', user_kind_why: 'Only you know when you are at home', messages: [
+    { id, at: ago(50), text: 'Please look at the barrel.', asks: 'The barrel', via: 'chat', by: 'human', ownAnswer: true, req: 1, round: 'A', readAt: ago(20), replies: [
+      ...[1, 2, 3].map((k) => said(k, 48 - k, { kind: 'answer', from: 'answer', text: `Look ${k}: the barrel stands on its bricks.`, acted: { how: 'ack', at: ago(30) } })),
+      said(4, 6, { kind: 'ask', from: 'ask', text: 'The barrel is full.', ask: ASK, askId: `ask-0fb${run}`, options: CHOICES.map((o) => o.label) })] }] }
+}
 /** Card 0: three handled Requests, two to read. The rest are what he scrolls to. */
-const cards = (run: number) => [side(run), ...garden(run)]
+const cards = (run: number) => [waits(run), side(run), ...garden(run)]
 const garden = (run: number) => Array.from({ length: 6 }, (_, c) => ({ ...cardBase(STAMP, ID(run, c), c ? `Path ${c}` : 'Garden jobs', 'answered', 20 + c * 10), messages: Array.from({ length: c ? 3 : 5 }, (_x, i) => asked(run, c, i + 1, 60 + c * 10 - i * 3, !c && i < 3)) }))
 
 test.beforeAll(async ({ request }) => {
@@ -171,5 +181,37 @@ for (const [run, [w, light]] of RUNS.entries()) {
     expect(await stands()).toEqual(['Follow-up 1', 'Follow-up 2', 'Follow-up 3', 'Reply 3', 'Follow-up 4', 'Reply 4', 'Reply 4 part 1', 'Reply 4 part 2', 'Follow-up 5', 'Reply 5', 'Follow-up 6', 'Reply 6'])
     await key.click()
     expect(await stands()).toEqual(['Follow-up 6', 'Reply 6'])
+  })
+}
+
+for (const [run, [w, light]] of RUNS.entries()) {
+  const narrow = w < 500, look = `${w}${light ? ' lighter' : ''}`
+  test(`${look}: a decision that waits stands in its Request, with his choices, and once he chose the Request asks nothing`, async ({ page }) => {
+    await preparePage(page, narrow ? { width: 1256, height: 775, theme: 'light' } : { width: w, height: 900, theme: 'light' }, [...FLAGS, ...(light ? ['threads_light_card'] : [])])
+    await openLead(page, project(run), ID(run, 7))
+    if (narrow) await page.setViewportSize({ width: w, height: 844 }); else await page.getByTestId('org-rail-fullscreen').click()
+    const holds = async (one: ReturnType<typeof card>, when: string) => {
+      await one.scrollIntoViewIfNeeded()
+      await framesDrawn(page, 10)
+      await shot(page, one, `done-asks-${look.replace(' ', '-')}-${when}`)
+      const request = one.locator('[data-request]').first()
+      await expect(one.getByTestId('org-answer-option').filter({ visible: true }), when).toHaveCount(2)
+      await expect(request.getByTestId('org-answer-option').filter({ visible: true }), `${when}: in its Request`).toHaveCount(2)
+      await expect(request.getByText(ASK).filter({ visible: true }), when).toHaveCount(1)
+      if (!light) await expect(request.getByTestId('org-request-state').first(), when).toContainText('Needs you')
+      // A message among the others: no box in the box.
+      expect(await request.locator('.org-thread-box.is-decision').evaluate((el) => [getComputedStyle(el).borderTopWidth, getComputedStyle(el).boxShadow]), when).toEqual(['0px', 'none'])
+    }
+    await holds(card(page, run, 7), 'list')
+    await at(page, 'org-threads-view-time').click()
+    if (narrow) { await at(page, 'thread-time-way').click(); await page.getByTestId('thread-time-way-menu').getByText('By conversation').click() } else await at(page, 'org-threads-time-conversation').click()
+    await holds(page.locator(`[data-testid="thread-time-item"][data-thread-id="${ID(run, 7)}"]`).first(), 'conversation')
+    await at(page, 'org-threads-view-list').click()
+    const one = card(page, run, 7)
+    await one.getByTestId('org-answer-option').filter({ hasText: 'Sunday' }).click()
+    await expect(one.locator('[data-chosen]').filter({ visible: true })).toHaveText(['Sunday'])
+    await framesDrawn(page, 10)
+    await shot(page, one, `done-asks-${look.replace(' ', '-')}-chose`)
+    await expect(one.getByText('Needs you').filter({ visible: true })).toHaveCount(0)
   })
 }

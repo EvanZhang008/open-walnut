@@ -223,7 +223,7 @@ function firstsOf(list: readonly Conversation[], done: ReadonlySet<string>): Rea
 export interface TimeListHandle { /** Brings a thread's conversation `stop`, else its newest for him, into view; false: it has none here. */ show: (threadId: string, stop?: string) => boolean }
 
 /** What the model asks of a card here. */
-const factsOf = (a: Parameters<typeof decisionOf>[1], everyAck: boolean, once: boolean, status: boolean, joined: boolean): CardFacts => ({ everyAck, once, status, joined, decision: (t) => { const d = decisionOf(t, a); return { stored: d.stored, decides: decidesAs(d.kind) }; } });
+const factsOf = (a: Parameters<typeof decisionOf>[1], everyAck: boolean, once: boolean, status: boolean, aside: boolean): CardFacts => ({ everyAck, once, status, aside, decision: (t) => { const d = decisionOf(t, a); return { stored: d.stored, decides: decidesAs(d.kind) }; } });
 
 export function ConversationList({ threads: given, root, handle, from, name, waiting, onNeeds, ...item }: Omit<ItemProps, 'c' | 'open' | 'kept' | 'onOpen' | 'onStood'> & {
   threads: readonly OrgThread[]; root: RefObject<HTMLElement | null>; handle: Ref<TimeListHandle>; /** The conversation he read as the list left the page: drawn to at once when it is back. */ from?: string; /** Which list this is: its node, and what of it he picked to see. */ name: string; /** Approvals waiting on its threads. */ waiting: number; /** Told which of them need him: the number over the list. */ onNeeds: (n: TimeNeeds | null) => void; whole: (t: OrgThread) => ReactNode;

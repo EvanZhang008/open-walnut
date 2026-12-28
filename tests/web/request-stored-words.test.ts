@@ -13,7 +13,7 @@ import { headOfBox, requestHeads } from '../../web/src/components/org/request-ru
 import { answeredWith } from '../../web/src/components/org/request-stored-words'
 import { answeredAtWords } from '../../web/src/components/org/request-answered-words'
 import { waitsOn } from '../../web/src/components/org/waits-on'
-import { itemsOfThread } from '../../web/src/components/org/thread-time-model'
+import { boxesIn, itemsOfThread } from '../../web/src/components/org/thread-time-model'
 import type { CardBox } from '../../web/src/components/org/thread-card-boxes-model'
 import type { OrgThread } from '../../src/core/org/threads-model'
 import { seeded } from '../helpers/made-up-threads'
@@ -42,7 +42,7 @@ interface Piece { req: number[]; text: string; status?: string; acks: Array<{ id
 /** What each view draws of `raw`, piece by piece, as the page does. */
 const VIEWS: Record<string, (raw: OrgThread) => { boxes: Box[]; pieces: Piece[] }> = {
   'the card': (raw) => { const { t, boxes: b } = requestPageBoxes(raw); return drawn(t, [...(b.decision ? [[b.decision, true]] : []), ...b.open.map((x) => [x, true]), ...b.earlier.map((x) => [x, false])] as never) },
-  'By conversation': (raw) => { const { t } = requestPageBoxes(raw); return drawn(t, itemsOfThread(t as never, new Set(), NOW, { decision: (x) => ({ stored: x, decides: raw.state === 'needs' }), everyAck: true, once: true, status: true }).map((c) => [c.b, !c.read]) as never) },
+  'By conversation': (raw) => { const { t } = requestPageBoxes(raw); return drawn(t, itemsOfThread(t as never, new Set(), NOW, { decision: (x) => ({ stored: x, decides: raw.state === 'needs' }), everyAck: true, once: true, status: true }).flatMap((c) => boxesIn(c).sort((x, y) => Number(y.kind === 'decision') - Number(x.kind === 'decision')).map((b) => [b, !c.read])) as never) },
 }
 function drawn(t: unknown, line: Array<[Box, boolean]>): { boxes: Box[]; pieces: Piece[] } {
   const pieces = line.flatMap(([b, open]) => { const { before, after } = besideOwn(b); return [...before, ownWords(b), ...after].filter((p) => p.text?.trim()).map((p): Piece => {

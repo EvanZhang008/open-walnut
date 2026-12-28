@@ -116,7 +116,6 @@
 .thread-light .org-thread-box.is-decision > .org-thread-entry-meta .thread-ack-stay-label:not(.is-went, .is-went *, .is-keyed) { position: absolute !important; width: 1px !important; min-width: 0 !important; height: 1px !important; min-height: 0 !important; margin: -1px !important; padding: 0 !important; overflow: clip !important; clip-path: inset(50%) !important; }
 
 /* --- under his words in its Request: a part of that one card, no box in it */
-.org-request-decision { margin: 0 var(--request-edge, 0px); padding: 0; list-style: none; }
 .thread-light .org-request-decision:not([data-follows]) > .org-thread-box.is-decision > .org-thread-decision-words:first-child { margin-top: 8px; }
 .thread-light .org-request-decision[data-follows] { padding-top: 10px; border-top: 1px solid var(--border); }
 .thread-light.thread-light .org-request-decision > .org-thread-box.is-decision { gap: 0; margin: 0; padding: 0; border: 0; background: none; box-shadow: none; }

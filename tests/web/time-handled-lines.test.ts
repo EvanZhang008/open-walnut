@@ -73,7 +73,7 @@ const click = (el: Element) => act(async () => { el.dispatchEvent(new (window as
 const text = (el: Element) => el.textContent!.replace(/\s+/g, ' ').trim()
 const all = (id: string) => [...host.querySelectorAll(`[data-testid="${id}"]`)]
 const lines = () => all('thread-time-handled-key').map((el) => text(el.querySelector('.thread-time-line-name')!))
-const itemsOf = (threads: readonly any[]): Conversation[] => byConversation(threads, NOBODY, NOW, { everyAck: true, once: true, status: true, joined: true, decision: (x) => { const d = decisionOf(x, { owner: undefined, shared: NOBODY, oneCard: true, askThreads: true }); return { stored: d.stored, decides: decidesAs(d.kind) } } } as never)
+const itemsOf = (threads: readonly any[]): Conversation[] => byConversation(threads, NOBODY, NOW, { everyAck: true, once: true, status: true, aside: true, decision: (x) => { const d = decisionOf(x, { owner: undefined, shared: NOBODY, oneCard: true, askThreads: true }); return { stored: d.stored, decides: decidesAs(d.kind) } } } as never)
 
 it('neighbours of one thread share a line; every conversation stands once, in its order', () => {
   const random = seeded(5), pick = (n: number) => Math.floor(random() * n)

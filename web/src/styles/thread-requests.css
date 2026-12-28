@@ -104,6 +104,10 @@
 /* Under the field, the room his words take more as a message with their time: sending them moves nothing below, on a card and in an item of its own (Time by conversation: 2026-12-25, 26 px). */
 :is(.org-thread.is-keys-below, .thread-time-item) .org-thread-box.is-request > .org-thread-box-reply { margin: 2px var(--request-edge, 0px) 26px; }
 
+/* --- a decision is a message of its Request, by its time, with choices under its words: no box in the box. */
+.org-request-decision { margin: 0 var(--request-edge, 0px); padding: 0; list-style: none; }
+:is(.org-thread, .thread-time-item) .org-request-decision > .org-thread-box.org-thread-box.is-decision { margin: 0; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; }
+
 /* --- done with: one line where it stands. A Request: its name, its status, a chevron. Messages: three dots and how many. */
 .org-thread.is-keys-below .org-thread-box.is-request.is-line { padding: 0; border-color: transparent; background: transparent; }
 .is-line > .org-request-title { position: static; padding: 0; background: transparent; }

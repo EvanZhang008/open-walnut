@@ -473,8 +473,8 @@ function BoxesGround({ t, boxes: given, description: described, now, state, leav
   const stacked = useExperimental('threads_request_response');
   const asRequests = stacked && below && !compact;
   const heads = useMemo(() => (asRequests ? requestHeads(t) : null), [asRequests, t]);
-  // The lighter card draws a decision in the Request it was asked in (light-request.ts), by the thread as it asked it.
-  const lighter = useLightCard(), joins = lighter && !decisionAlone;
+  // A decision is a message of the Request it was asked in (light-request.ts), by the thread as it asked it. 2026-12-28, the user, over a Request that said "Needs you" with the decision in a box under it: "why show but no message", "decision is just a message with choices".
+  const lighter = useLightCard(), joins = !decisionAlone;
   const askedAs = (b: Box): OrgThread => placeOf(b)?.decided?.row ?? t;
   const homeOn = (b: Box): string | undefined => (joins ? homeOf(heads, askedAs(b), b) : undefined);
   const { description, boxes } = useMemo(() => (formal ? withDescription(given, described) : { description: null, boxes: given }), [formal, given, described]);
@@ -597,7 +597,6 @@ function BoxesGround({ t, boxes: given, description: described, now, state, leav
     <BoxLine key={b.key} b={b} t={t} now={now} quiet={quietOf(b, earlier)} status={wordOf(b, earlier)}>{(fold) => <CardBoxRow choseOf={choseOf} b={b} t={t} now={now} state={state} leave={leave} tasks={tasks} earlier={earlier} chatSid={chatSid} status={wordOf(b, earlier)} grey={greyOf(b, earlier)} cardTask={t.owner?.task_id ?? node} reply={reply} snooze={snoozeOf([{ b, earlier }])} readsWith={b.readBy ? undefined : readsWith(b)} fold={fold} />}</BoxLine>
   ));
   // Its Requests: the boxes of one question are one card, in the place of the first of them, by what the card says of each now (drawn-open.ts keeps it while he looks).
-  // A decision stands in its Request on the lighter card alone: with the switch turned off, the run it was drawn in is no more its place.
   const runKey = (b: Box): string => (heads && (joins || b.kind !== 'decision') ? drawnRun(t.id, b.key) : undefined) ?? runOfBox(heads, b, homeOn(b));
   let runs = new Map<string, Line[]>();
   let before = boxes.earlier;

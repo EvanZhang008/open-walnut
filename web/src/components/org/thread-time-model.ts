@@ -120,7 +120,7 @@ export const threadsByTime = (threads: readonly OrgThread[], now: number): OrgTh
 };
 
 /** What the page knows of a card that this model does not: its decision (ThreadDecisionOnly.tsx decisionOf, decidesAs), and whether every unread box has its Acknowledge. */
-export interface CardFacts { decision: (t: OrgThread) => { stored: OrgThread; decides: boolean | 'after' }; everyAck: boolean; /** threads_conversation_status: each says its status at its foot. */ status?: boolean; /** threads_request_response: one answer to several of his messages is one conversation. */ once?: boolean; /** threads_light_card: a decision is a part of the item of the Request it was asked in (light-request.ts). */ joined?: boolean }
+export interface CardFacts { decision: (t: OrgThread) => { stored: OrgThread; decides: boolean | 'after' }; everyAck: boolean; /** threads_conversation_status: each says its status at its foot. */ status?: boolean; /** threads_request_response: one answer to several of his messages is one conversation. */ once?: boolean; /** threads_light_card: what is put aside has a line of its own here. */ aside?: boolean }
 
 /** Boxes of the node's own words: one with no Acknowledge, where every unread one has its own, has nothing for him (a question he answered in his own words). */
 const NODE_WORDS: ReadonlySet<string> = new Set(['update', 'opener']);
@@ -141,7 +141,7 @@ export function itemsOfThread(t: OrgThread, shared: ReadonlySet<string>, now: nu
   // His short word on an answer stands in the item of what it is about, as in the List (request-reactions.ts), never as an item of its own.
   // The decision's item says its own words alone: what was said on the way to it is an item of its own while he has it to read.
   const alone = <B extends CardBoxes<OrgThreadMessage>>(b: B): B => (b.decision?.more ? { ...b, decision: { ...b.decision, more: undefined } } : b);
-  const boxes = facts.once ? withAnswersInPlace(withAnsweredAt(withOlderWords(withLastWordOnce(waitingAsServed(withHisWords(withUnreadInView(withUnnamed(alone(withQuestionAtHome(withDecidedQuestions(decisionApart(oneAnswerOnce(withMoreAnswers(each, kept), t), facts.joined ? homed : undefined), t), t)), whole), t, conversationsOf(t))), t), t), t), t), heads) : each;
+  const boxes = facts.once ? withAnswersInPlace(withAnsweredAt(withOlderWords(withLastWordOnce(waitingAsServed(withHisWords(withUnreadInView(withUnnamed(alone(withQuestionAtHome(withDecidedQuestions(decisionApart(oneAnswerOnce(withMoreAnswers(each, kept), t), homed), t), t)), whole), t, conversationsOf(t))), t), t), t), t), heads) : each;
   const conv = facts.status ? conversationsOf(t) : null, unanswered = waitsIn(t);
   // A decision's item asks him, whatever stands beside it.
   const owed = (b: CardBox<OrgThreadMessage>): boolean => !!facts.once && b.kind !== 'decision' && unanswered(b);
@@ -162,10 +162,10 @@ export function itemsOfThread(t: OrgThread, shared: ReadonlySet<string>, now: nu
       // One the store moved the answer of to another message of his may still hold a message he has to read.
       his: by !== 'asks' && (b.kind === 'waiting' || owed(b) || (by === 'works' && !read)),
       ...(!read && (t.closed || (b.kind === 'decision' && says === 'through' && !readsWait(t, b))) ? { rests: true as const } : {}),
-      ...(facts.joined && conv?.of && cardBoxStatus(conv, { decision: null, open: [box] }, box, { earlier: false, below: true })?.status === 'wait' ? { aside: true as const } : {}),
+      ...(facts.aside && conv?.of && cardBoxStatus(conv, { decision: null, open: [box] }, box, { earlier: false, below: true })?.status === 'wait' ? { aside: true as const } : {}),
     };
   };
-  return byRequest([...(boxes.decision ? [of(boxes.decision, false)] : []), ...boxes.open.map((b) => of(b, false)), ...boxes.earlier.map((b) => of(b, true))], (b) => (b.kind === 'decision' ? (facts.joined ? homed(b) : undefined) : runOfBox(heads, b)));
+  return byRequest([...(boxes.decision ? [of(boxes.decision, false)] : []), ...boxes.open.map((b) => of(b, false)), ...boxes.earlier.map((b) => of(b, true))], (b) => (b.kind === 'decision' ? homed(b) : runOfBox(heads, b)));
 }
 
 const askedAt = (c: Conversation): string => c.b!.asked ?? c.b!.messages[0]?.at ?? c.at;
@@ -174,7 +174,7 @@ const askedAt = (c: Conversation): string => c.b!.asked ?? c.b!.messages[0]?.at 
  * The items of one Request as one, by the name of the first of them, so his Reply in it, and each answer after, joins the
  * item he has in front of him (2026-12-26: his sentence stood in the card he wrote it in and again as a new one, "No reply
  * yet", and he could not tell which to go on with). It is his to read while any of it is; it waits while its last words are
- * his. A decision stays an item of its own, but for one with a Request to stand in (`joined`), which is then what the item asks. Pure.
+ * his. A decision stays an item of its own, but for one with a Request to stand in, which is then what the item asks. Pure.
  */
 function byRequest(items: readonly Conversation[], request: (b: CardBox<OrgThreadMessage>) => string | undefined): Conversation[] {
   const runs = new Map<string, Conversation[]>();
@@ -246,7 +246,7 @@ export function withPicks(list: readonly Conversation[], drawn: (id: string) => 
 
 /** Every conversation, newest first. `made`: each thread's, kept while the thread is the same object. */
 export function byConversation(threads: readonly OrgThread[], shared: ReadonlySet<string>, now: number, facts: CardFacts, made?: WeakMap<OrgThread, Conversation[]>): Conversation[] {
-  return inTime(threads, now, facts.joined).flatMap((t) => {
+  return inTime(threads, now, facts.aside).flatMap((t) => {
     const had = made?.get(t);
     if (had) return had;
     const list = itemsOfThread(t, shared, now, facts);
