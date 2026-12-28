@@ -153,7 +153,8 @@ describe('a turn of two messages for one thread, a Stop hook between them', () =
       expect(text.startsWith('Bed 0 gets 30 cm')).toBe(true)
       expect(text.length).toBeLessThanOrEqual(REPLY_PART_MAX)
     }, { timeout: 15_000, interval: 200 })
-    expect(ridingKeys(SID)).toContain(`card-line:${id}:cut`)
+    // The session is told a step after the words are stored.
+    await vi.waitFor(() => { expect(ridingKeys(SID)).toContain(`card-line:${id}:cut`) }, { timeout: 15_000, interval: 100 })
     await say('Thanks.')
     const next = await cliTakes()
     expect(next[0]!.message).toContain(`${id}: its words in this turn's messages are ${total.toLocaleString('en-US')} characters together and his card keeps ${REPLY_PART_MAX.toLocaleString('en-US')}: the newest are whole`)
