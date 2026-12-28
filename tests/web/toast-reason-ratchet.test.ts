@@ -42,7 +42,6 @@ const NOTICES_OUT_OF_SIGHT = [
   'pages/MainPage.tsx :: `Panels auto-increased from ${before} to ${newCount}` :: out-of-sight',
   // Background news: a cron run, a new skill, and every record the server pushes (asks, reminders).
   "contexts/notifications/NotificationProvider.tsx :: jobName :: out-of-sight",
-  'contexts/notifications/NotificationProvider.tsx :: title ?? `New skill: ${name}` :: out-of-sight',
   "contexts/notifications/NotificationProvider.tsx :: r.title :: kind === 'operation-error' ? 'failure' : 'out-of-sight'",
   // A host the person must sign in to, or that answers their Retry.
   'components/common/HostProblemNotices.tsx :: (spread) :: out-of-sight',

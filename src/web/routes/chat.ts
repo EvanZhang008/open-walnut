@@ -92,8 +92,12 @@ export async function createCompactionCallbacks(options?: { trackUsage?: boolean
     if (options?.trackUsage && result.usage) {
       trackCompactionUsage({ ...result.usage, model: result.usage.model ?? usageModel })
     }
-    // A refusal or a summary cut short would replace the turns it does not tell of: they stay instead.
-    if (result.stopReason === 'refusal' || result.stopReason === 'max_tokens') throw new Error(`the summary did not finish (${result.stopReason})`)
+    // A refusal or a summary cut short would replace the turns it does not tell of: it answers
+    // no summary instead, and compact() then keeps the turns.
+    if (result.stopReason === 'refusal' || result.stopReason === 'max_tokens') {
+      log.agent.warn('compaction: the summary did not finish', { stopReason: result.stopReason })
+      return ''
+    }
     return answerText(result.content as Array<{ type: string; text?: string }>)
   }
 

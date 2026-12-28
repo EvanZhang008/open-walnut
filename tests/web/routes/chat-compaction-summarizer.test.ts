@@ -112,7 +112,7 @@ describe('createCompactionCallbacks', () => {
   it.each(['refusal', 'max_tokens'])('an answer that ended on %s is no summary, whatever words it holds', async (stopReason) => {
     sendMessage.mockResolvedValue({ content: [{ type: 'text', text: 'We talked about the' }], stopReason })
     const { summarizer } = await createCompactionCallbacks()
-    await expect(summarizer('go', HISTORY)).rejects.toThrow(stopReason)
+    expect(await summarizer('go', HISTORY)).toBe('')
   })
 
   it('a stored picture goes as a word, since its record holds a path and no data', async () => {
