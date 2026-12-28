@@ -121,6 +121,7 @@ import { foldGroupOf, foldOpenKeys, foldParts, isFolded } from '@/utils/thread-f
 import { WORKING_LEAD, envelopeSteps, foldStepsPhrase, secondsBetween, walnutCompactLine, workedForLead, type FoldStep } from './fold-steps';
 import { FoldedWordsRow, LiftedStep, drawnWordsBody, needsPerson } from './StepRows';
 import { countFoldFailures, isNarration, joinsQuiet, liveStepAfterRow, MSG_KIND_ROLE, placeRead, SYSTEM_VARIANT_ROLE, toolRole, TOOL_ROLE_FOLDS, type FoldFailures, type MsgKind, type RowRole } from './fold-rows';
+import { saidByVoice, useReadAloud } from '../../voice/read-aloud-rows';
 import { chunkByKind, EMPTY_STEP_GROUP, foldsAsOne, leadingStepGroup, settleWords, stepGroups, type StepGroup, type StepKind } from './stream-step-groups';
 import { GROUPABLE_TOOLS, isOutboundSendCall } from '@/stream/tool-merge';
 import { isEnvelopeOnly, parseSessionEnvelopes, type EnvelopeSegment } from '@open-walnut/history-session-envelope';
@@ -1096,6 +1097,8 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   }, [loadedForkBoundary, loadedMessages, messages]);
   // Stretches of the window left out after a far jump (render-skips.ts).
   const [renderSkips, setRenderSkips] = useState<readonly RenderSkip[]>([]);
+  /** The replies this page read aloud in voice mode: their short words stay on screen. */
+  const readAloud = useReadAloud(sessionId);
   const resolvedSkips = useMemo(() => resolveSkips(messages, renderSkips, isHistoryUserTurn), [messages, renderSkips]);
   // Where each gap inside the loaded rows sits: the index of the row after it.
   // A stretch left out on purpose is a break of the same kind: rows on either
@@ -4628,6 +4631,16 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
     ? [[item.index, { words: streamReplyText(item.block.content), lines: item.block.content, turn: liveTurnEnds.filter((end) => end <= item.index).length }] as const] : []));
   const liveCards = liveCardKeys(liveReplies);
   for (const [i] of liveReplies) { const id = (blocks[i] as { msgId?: string }).msgId; if (id) { if (liveCards.has(i)) cardsStay.current.add(id); else cardsStay.current.delete(id); } }
+  // Words read aloud stay on screen (voice/read-aloud-rows.ts): a live item's answer the newest message
+  // of the person before it, in the stream or else in history.
+  const spokenLastInHistory = (() => {
+    for (let i = messages.length - 1; i >= 0; i--) if (isHistoryUserTurn(messages[i])) return saidByVoice(messages[i]);
+    return false;
+  })();
+  const answersVoice = (at: number): boolean => {
+    for (let i = at - 1; i >= 0; i--) { const x = timeline[i]; if (x.kind === 'user' && !isAgentCard(x.msg)) return saidByVoice(x.msg); }
+    return spokenLastInHistory;
+  };
   const stepKinds: StepKind[] = settleWords(timeline.map((item, i): StepKind => {
     if (isSilentStreamItem(item)) return 'silent';
     // Tree Mode: an item of another page draws nothing on this one.
@@ -4649,7 +4662,8 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
         const text = streamReplyText(item.block.content);
         if (!text.trim()) return 'silent';
         // A reply the turn had ended on is an answer he has read, however short (`stays`).
-        return isNarration(text) && !item.block.stays && !liveCards.has(item.index) ? 'words' : 'other';
+        return isNarration(text) && !item.block.stays && !liveCards.has(item.index)
+          && !(item.block.msgId && readAloud.has(item.block.msgId)) && !answersVoice(i) ? 'words' : 'other';
       }
     }
     return 'other';
@@ -6362,13 +6376,19 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   for (const t of turnShapes) for (const g of turnRows(t)) turnOfIndex.set(g, t);
   // Where a person's own message first comes in each turn: the session's words from there on answer them.
   const personAt = new Map<TurnShape, number>();
+  // The rows from a message the person said by voice to their next one, or the turn's end: read aloud.
+  const answersSpoken = new Set<number>();
+  let spokenTurn: TurnShape | undefined;
   for (const part of visibleHistoryParts) {
+    const g = headOf(part).globalIndex;
+    const t = turnOfIndex.get(g);
+    if (t !== spokenTurn) spokenTurn = undefined;
     for (const m of rowsOf(part)) {
       if (m.role !== 'user' || !isHistoryUserTurn(m)) continue;
-      const g = headOf(part).globalIndex;
-      const t = turnOfIndex.get(g);
       if (t && !personAt.has(t)) personAt.set(t, g);
+      spokenTurn = saidByVoice(m) ? t : undefined;
     }
+    if (spokenTurn) answersSpoken.add(g);
   }
   // The turn running now holds the newest row (questions' turns interleave, so it may
   // not be the last one listed).
@@ -6429,6 +6449,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
       labelled: isLabelledRow(item.part),
       card: holdsCard(item.part),
       narration: isWordsPart(item.part) && !isKept(rowsOf(item.part)[0]) && isNarration((item.part as Extract<HistoryPart, { kind: 'msg' }>).m.text ?? ''),
+      readAloud: isWordsPart(item.part) && (answersSpoken.has(g) || readAloud.has(rowsOf(item.part)[0]?.msgId?.split('~')[0] ?? '')),
       forcedOpen: !!t && (askedTurns.has(t) || answerGoesOn(t)),
       personAt: t ? personAt.get(t) : undefined,
       // Only the turn running now has words on the way; a finished turn's last words show.

@@ -42,6 +42,7 @@ import { LiveWords } from '../voice/live-words';
 import { HearAhead, type Heard } from '../voice/hear-ahead';
 import type { Take } from '../voice/take-recorder';
 import { TakeSound } from '../voice/take-sound';
+import { noteReadAloud } from '../voice/read-aloud-rows';
 import { VoiceAnswer } from '../voice/voice-answer';
 import { runningTexts, sentWords, type SentWords } from '../voice/running-texts';
 import { AnswerDuck, DUCK_OPTIONS } from '../voice/answer-duck';
@@ -207,7 +208,7 @@ function notHeard(err: unknown, take: Unheard | null): string {
 }
 
 function makeAnswer(session: Box<string>, state: Box<VoiceState | null>, gen: Box<number>, dispatch: (event: VoiceEvent) => void, began: () => void, lost: () => void): VoiceAnswer {
-  return new VoiceAnswer({ sessionId: () => session.current, state: () => state.current, gen: () => gen.current, dispatch, began, lost });
+  return new VoiceAnswer({ sessionId: () => session.current, state: () => state.current, gen: () => gen.current, dispatch, began, lost, readAloud: (msgId) => noteReadAloud(session.current, msgId) });
 }
 
 export function useVoiceConversation(
@@ -874,6 +875,9 @@ export function useVoiceConversation(
       }
       case 'mute-turn':
         answer().mute();
+        return;
+      case 'mute-begun':
+        answer().mute(true);
         return;
       case 'keep-words':
         log.info('voice', 'words of a take with no speech reported are kept in the composer', { sessionId: sessionRef.current, chars: effect.text.length });

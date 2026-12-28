@@ -250,8 +250,13 @@ export class StreamReader {
   }
 
   mute(): void {
-    this.muteCount++;
+    this.muteBegun();
     this.muteNew = true;
+  }
+
+  /** What has begun is not read on; a message that begins later is. */
+  muteBegun(): void {
+    this.muteCount++;
     for (const m of this.messages) m.muted = true;
   }
 

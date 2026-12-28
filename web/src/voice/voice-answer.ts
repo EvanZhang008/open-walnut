@@ -36,6 +36,8 @@ export interface VoiceAnswerHost {
   dispatch(event: VoiceEvent): void;
   /** An answer nobody sent a voice message for begins (a typed message's, the session's own): what was said before is another answer's. */
   began?(): void;
+  /** Words of this message are read aloud: the chat keeps them on screen (read-aloud-rows.ts). */
+  readAloud?(msgId: string): void;
   /** The server stayed away: the rest of an answer is not read. */
   lost?(): void;
   /** How long the server is waited for (broken-piece.ts); a test makes it short. */
@@ -52,6 +54,10 @@ interface Turn {
   language: string | null;
   /** Its first words while they are too few to tell their language: said with the next ones. */
   lead: string | null;
+  /** The messages the words not yet handed on are of (`lead`'s too). */
+  from: Set<string>;
+  /** The message fed last: what a tool call or the turn's end closes is its. */
+  fed?: string;
 }
 
 interface StreamEvent {
@@ -76,7 +82,7 @@ const ECHO_MS = 5_000;
 // One count for every answer reader of the page: an id never names two turns to a speaker.
 let turnIds = 0;
 const nextTurnId = (): number => ++turnIds;
-const newTurn = (): Turn => ({ id: nextTurnId(), reader: new StreamReader(), said: [], language: null, lead: null });
+const newTurn = (): Turn => ({ id: nextTurnId(), reader: new StreamReader(), said: [], language: null, lead: null, from: new Set() });
 
 /** The pieces as one reply, of the turn its first piece is of. */
 function joined(said: SpokenReply[]): SpokenReply | null {
@@ -146,12 +152,12 @@ export class VoiceAnswer {
     }
   }
 
-  /** Nothing more of the running turn is read, nor of one still finishing. */
-  mute(): void {
+  /** Nothing more of the running turn is read, nor of one still finishing. `begun`: of the running turn, only what it has begun to say. */
+  mute(begun = false): void {
     // Held first words go with the answer they began: never said in front of the next one.
     if (this.turn) this.turn.lead = null;
     if (this.ending) this.ending.lead = null;
-    this.turn?.reader.mute();
+    if (begun) this.turn?.reader.muteBegun(); else this.turn?.reader.mute();
     this.ending?.reader.mute();
   }
 
@@ -213,9 +219,9 @@ export class VoiceAnswer {
     // turn's held last words (LiveReplyHold.switchTo).
     const prevId = this.hold.currentId;
     const prev = this.hold.switchTo(ev.msgId);
-    if (prev) this.release(this.turn, this.turn.reader.feed(prevId, prev));
+    if (prev) this.feed(this.turn, prevId, prev);
     const words = this.hold.text(ev.msgId, ev.delta, replyHoldScript());
-    if (words) this.release(this.turn, this.turn.reader.feed(ev.msgId, words));
+    if (words) this.feed(this.turn, ev.msgId, words);
   }
 
   /**
@@ -288,7 +294,7 @@ export class VoiceAnswer {
   private releaseHeld(turn: Turn, step = false): void {
     const id = this.hold.currentId;
     const words = step ? this.hold.toolStarts(replyHoldScript()) : this.hold.flush();
-    if (words) this.release(turn, turn.reader.feed(id, words));
+    if (words) this.feed(turn, id, words);
   }
 
   onResult(data: unknown): void {
@@ -375,23 +381,31 @@ export class VoiceAnswer {
     return this.host.state() !== null && ev.sessionId === this.host.sessionId();
   }
 
+  /** Words of message `id` arrived: what of it can be said now is. */
+  private feed(turn: Turn, id: string | undefined, words: string): void {
+    turn.fed = id;
+    this.release(turn, turn.reader.feed(id, words));
+  }
+
   /** Cleans `segments` on the server and hands them on as one piece, after everything before. */
   private release(turn: Turn, segments: string[], last = false): void {
     if (!segments.length && !last) return;
     const gen = this.host.gen();
     const muteCount = turn.reader.muteCount;
+    const id = turn.fed;
     const current = () => gen === this.host.gen() && turn.reader.muteCount === muteCount;
     this.then(async () => {
       const text = [...(turn.lead ? [turn.lead] : []), ...segments].join('\n');
       turn.lead = null;
-      if (!text || !current()) return;
+      if (id && segments.length) turn.from.add(id);
+      if (!text || !current()) { turn.from.clear(); return; }
       let piece: SpokenReply | null = null;
       try { piece = await this.clean(text, { piece: true }, current); } catch (err) {
         this.warn('spoken piece failed', err);
         // The server stayed away: the reading ends here. What comes after would be read with this part missing.
         if (mayPass(err) && current()) { turn.reader.mute(); this.host.lost?.(); }
       }
-      if (!piece || !current()) return;
+      if (!piece || !current()) { turn.from.clear(); return; }
       // The turn's voice is decided by the first words that show a language clearly. Words too
       // few to tell ("OK.") wait for the next ones and are said with them, so the first piece a
       // turn asks a voice for is already in the turn's language: asked alone, "OK." got the
@@ -406,6 +420,8 @@ export class VoiceAnswer {
       turn.said.push(piece);
       this.keep(piece);
       this.host.dispatch({ type: 'piece', spoken: piece.text });
+      for (const of of turn.from) this.host.readAloud?.(of);
+      turn.from.clear();
     });
   }
 

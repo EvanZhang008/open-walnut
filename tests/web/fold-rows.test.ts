@@ -165,6 +165,16 @@ describe('the rule', () => {
     expect(joinsQuiet({ ...base, role: 'reads', turn: 'open', afterPerson: true, narration: true, beforeEnd: false })).toBe(false)
     expect(joinsQuiet({ ...base, role: 'reads', turn: 'answered', afterPerson: true, narration: true, beforeEnd: true })).toBe(false)
   })
+  it('words read aloud in voice mode stay on screen, in any turn kind; steps there still fold', () => {
+    // 2026-12-28, the user: he heard the first sentence and could not find it in the chat.
+    for (const turn of ['open', 'answered', 'hidden', null] as const) {
+      for (const afterPerson of [false, true]) {
+        const row = { ...base, turn, afterPerson, beforeAnswer: true, beforeEnd: true, narration: true, readAloud: true }
+        expect(joinsQuiet({ ...row, role: 'reads' }), `${turn} ${afterPerson}`).toBe(false)
+        expect(joinsQuiet({ ...row, role: 'step' }), `${turn} ${afterPerson}`).toBe(true)
+      }
+    }
+  })
   it('narration is short words with no table, heading, code or list', () => {
     expect(isNarration('Screenshot: /tmp/shots/a.png')).toBe(false)
     expect(isNarration('Here it is ![shot](/api/images/a.png)')).toBe(false)

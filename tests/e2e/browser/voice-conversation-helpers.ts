@@ -901,6 +901,68 @@ export function registerVoiceConversationScenarios(): void {
     await expect.poll(() => captured.speaks, { timeout: 20_000 }).toEqual([first, last])
   })
 
+  // 2026-12-28, the user: he heard the first sentence and could not find it in the chat. The chat folded it with the steps.
+  test('every sentence read aloud stays in the chat, outside the fold of the steps', async ({ page }, testInfo) => {
+    const captured = await setup(page, { serverVoice: true })
+    const column = await openVoice(page)
+    await talkAndPause(page)
+    await expect(page.getByTestId('voice-bar')).toHaveAttribute('data-phase', 'waiting', { timeout: 20_000 })
+    const said = ['I will look at the build log first.', 'The log is clean, now the tests.', 'One test fails, on the lock.']
+    for (const [i, words] of said.entries()) {
+      const ids = { sessionId: MOCK_SESSION_ID, msgId: `msg-voice-kept-${i}`, taskId: '' }
+      await injectEvent(page, 'session:text-delta', { ...ids, delta: words })
+      if (i < said.length - 1) {
+        const call = { ...ids, toolUseId: `tu-voice-kept-${i}` }
+        await injectEvent(page, 'session:tool-starting', ids)
+        await injectEvent(page, 'session:tool-use', { ...call, toolName: 'Bash', input: { command: 'ls' } })
+        await injectEvent(page, 'session:tool-result', { ...call, result: 'ok' })
+      }
+    }
+    await expect.poll(() => captured.speaks.join(' '), { timeout: 20_000 }).toContain(said[1]!)
+    const history = column.locator('.session-history')
+    for (const words of said) await expect(history.getByText(words, { exact: true })).toBeVisible()
+    await answer(page, said[2]!)
+    await expect.poll(() => captured.speaks.join(' '), { timeout: 20_000 }).toContain(said[2]!)
+    for (const words of said) await expect(history.getByText(words, { exact: true })).toBeVisible()
+    await column.screenshot({ path: testInfo.outputPath('read-aloud-rows.png') })
+  })
+
+  test('a tap on the first sentence with nothing said after it: the answer that comes later is still read', async ({ page }) => {
+    const captured = await setup(page, { serverVoice: true })
+    const column = await openVoice(page)
+    await talkAndPause(page)
+    await expect(page.getByTestId('voice-bar')).toHaveAttribute('data-phase', 'waiting', { timeout: 20_000 })
+    const ids = { sessionId: MOCK_SESSION_ID, msgId: 'msg-voice-tapped', taskId: '' }
+    await injectEvent(page, 'session:text-delta', { ...ids, delta: 'I will look at the build log first. It is long, so this takes a moment. ' })
+    await injectEvent(page, 'session:tool-starting', ids)
+    await expect(page.getByTestId('voice-bar')).toHaveAttribute('data-phase', 'speaking', { timeout: 20_000 })
+    await column.getByTestId('voice-orb').click()
+    await expect(page.getByTestId('voice-bar')).toHaveAttribute('data-phase', 'listening', { timeout: 5_000 })
+    // Nobody speaks: it waits for the answer again, and reads it.
+    await expect(page.getByTestId('voice-bar')).toHaveAttribute('data-phase', 'waiting', { timeout: 20_000 })
+    const heardBefore = captured.speaks.length
+    await injectEvent(page, 'session:text-delta', { ...ids, msgId: 'msg-voice-after-tap', delta: 'One test fails, on the lock. ' })
+    await answer(page, 'One test fails, on the lock. ')
+    await expect.poll(() => captured.speaks.slice(heardBefore), { timeout: 20_000 }).toEqual(['One test fails, on the lock.'])
+  })
+
+  test('new words over the first sentence, the turn still running: the session\'s answer to them is read', async ({ page }) => {
+    const captured = await setup(page, { serverVoice: true })
+    await openVoice(page)
+    await talkAndPause(page)
+    await expect(page.getByTestId('voice-bar')).toHaveAttribute('data-phase', 'waiting', { timeout: 20_000 })
+    const ids = { sessionId: MOCK_SESSION_ID, msgId: 'msg-voice-over', taskId: '' }
+    await injectEvent(page, 'session:text-delta', { ...ids, delta: 'I will look at the build log first. It is long, so this takes a moment. ' })
+    await injectEvent(page, 'session:tool-starting', ids)
+    await expect(page.getByTestId('voice-bar')).toHaveAttribute('data-phase', 'speaking', { timeout: 20_000 })
+    await talkAndPause(page)
+    await expect(page.getByTestId('voice-bar')).toHaveAttribute('data-phase', 'waiting', { timeout: 20_000 })
+    expect(await sends(page)).toHaveLength(2)
+    const heardBefore = captured.speaks.length
+    await injectEvent(page, 'session:text-delta', { ...ids, msgId: 'msg-voice-to-them', delta: 'Right, the other log then. ' })
+    await expect.poll(() => captured.speaks.slice(heardBefore), { timeout: 20_000 }).toEqual(['Right, the other log then.'])
+  })
+
   // 2026-12-28, the user: a small model's quick "working on it" was fast and wrong, only the session knows what it will do.
   test('the first words said are the session\'s own: until they come the waiting cue plays, and no small model is asked', async ({ page }, testInfo) => {
     await page.clock.install()

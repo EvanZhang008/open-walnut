@@ -34,16 +34,16 @@ vi.mock('../../../web/src/api/voice', () => ({
 let holdScript: 'han' | null = null
 vi.mock('../../../web/src/api/reply-language', () => ({ replyHoldScript: () => holdScript }))
 
-import { clearLanguage, VoiceAnswer } from '../../../web/src/voice/voice-answer'
+import { clearLanguage, VoiceAnswer, type VoiceAnswerHost } from '../../../web/src/voice/voice-answer'
 import type { VoiceEvent, VoiceState } from '../../../web/src/voice/conversation-machine'
 
 const SID = 'session-1'
 const settle = async () => { for (let i = 0; i < 6; i++) await new Promise((r) => setTimeout(r, 0)) }
 
-function setup(state: Partial<VoiceState> = {}) {
+function setup(state: Partial<VoiceState> = {}, host: Partial<VoiceAnswerHost> = {}) {
   const events: VoiceEvent[] = []
   let current: VoiceState = { phase: 'waiting', heard: false, lastHeard: null, lastSpoken: null, error: null, take: 1, turn: true, ...state }
-  const answer = new VoiceAnswer({ sessionId: () => SID, state: () => current, gen: () => 1, dispatch: (e) => { events.push(e) }, lost: () => { lost++ }, waits: { awayMs: 60, everyMs: 5 } })
+  const answer = new VoiceAnswer({ sessionId: () => SID, state: () => current, gen: () => 1, dispatch: (e) => { events.push(e) }, lost: () => { lost++ }, waits: { awayMs: 60, everyMs: 5 }, ...host })
   const delta = (text: string, msgId = 'm1') => answer.onDelta({ sessionId: SID, delta: text, msgId })
   const result = (text: string, extra: Record<string, unknown> = {}) => answer.onResult({ sessionId: SID, result: text, ...extra })
   return { answer, events, delta, result, set: (s: Partial<VoiceState>) => { current = { ...current, ...s } } }
@@ -476,6 +476,35 @@ describe('voice answer', () => {
     delta('The next answer. ', 'm2')
     await settle()
     expect(events.at(-1)).toEqual({ type: 'piece', spoken: 'The next answer.' })
+  })
+
+  it('cut by a tap: the message being read ends there, and the one that begins after it is read', async () => {
+    const { answer, events, delta } = setup()
+    answer.sent()
+    delta('I will look at the log first. ', 'm1')
+    await settle()
+    answer.mute(true)
+    delta('Then the build. ', 'm1')
+    delta('It is the lock. ', 'm2')
+    await settle()
+    expect(events).toEqual([{ type: 'piece', spoken: 'I will look at the log first.' }, { type: 'piece', spoken: 'It is the lock.' }])
+  })
+
+  it('names each message it reads aloud, once its words are handed on; never one that is muted', async () => {
+    const read: string[] = []
+    const { answer, delta } = setup({}, { readAloud: (id) => { read.push(id) } })
+    answer.sent()
+    // Too few to tell a language: they wait for the next words, and are said with them.
+    delta('OK. ', 'm1')
+    await settle()
+    expect(read).toEqual([])
+    delta('I will look at the log first. ', 'm2')
+    await settle()
+    expect(read).toEqual(['m1', 'm2'])
+    answer.mute()
+    delta('Nothing of this is heard. ', 'm3')
+    await settle()
+    expect(read).toEqual(['m1', 'm2'])
   })
 
   it('a barge-in while the turn is finishing drops its last pieces and its rest line', async () => {

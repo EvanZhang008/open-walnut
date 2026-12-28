@@ -108,6 +108,8 @@ export interface PlaceRead {
   afterPerson: boolean;
   /** Short words on the way (narration: a line or two, no table, heading, code or list). */
   narration?: boolean;
+  /** Words read aloud in voice mode (voice/read-aloud-rows.ts): heard, so they stay to be read. */
+  readAloud?: boolean;
   /** A turn with no answer yet (running, or cut off) has more of its rows after this one:
    *  the words here are on the way, not where the turn ended. */
   beforeEnd?: boolean;
@@ -120,6 +122,8 @@ export interface RowFacts {
   labelled: boolean;
   card?: boolean;
   narration: boolean;
+  /** Its words were read aloud in voice mode. */
+  readAloud?: boolean;
   /** Its turn renders open whatever its shape: an Asked-from list hangs off one of its rows, or
    *  its answer goes on in the live stream. */
   forcedOpen: boolean;
@@ -149,6 +153,7 @@ export function placeRead(t: TurnShape | undefined, g: number, f: RowFacts): Pla
     beforeAnswer: turn === 'answered' && !!read?.beforeAnswer,
     afterPerson: f.personAt !== undefined && g >= f.personAt,
     narration: f.narration,
+    ...(f.readAloud ? { readAloud: true } : {}),
     beforeEnd: !!t && f.liveBeforeEnd,
   };
 }
@@ -212,7 +217,7 @@ const narrationOf = memoByText((text): boolean => {
  *  folded under "Sent 1 · Ran 2 tools" because one short line came after it: "why
  *  this get auto collpes this si nto right"). */
 export function joinsQuiet(r: PlaceRead): boolean {
-  if (r.personStart || r.opening || r.labelled || r.card) return false;
+  if (r.personStart || r.opening || r.labelled || r.card || (r.readAloud && r.role === 'reads')) return false;
   // Narration with more of its turn after it folds with the steps around it, in a turn
   // that has its answer and in one that has none yet (2026-11-11, the user, of a running
   // turn whose short line between steps split its fold in two: "If they are togter they
