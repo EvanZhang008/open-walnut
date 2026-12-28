@@ -110,7 +110,7 @@ describe('what the card shows after his Reply', () => {
 
   it('words that name the reply he wrote them on: under that card after a reload, never under the newest one, which he left alone', () => {
     const NEWER = 'The pump is primed again.'
-    const reply = (id: string, name: string, text: string, when: string) => ({ id, name, at: when, filedAt: when, kind: 'answer', text, from: 'line', placed: true })
+    const reply = (id: string, name: string, text: string, when: string) => ({ id, name, at: when, filedAt: when, kind: 'answer', text, from: 'answer', placed: true })
     const t = thread(T_ID, [
       { ...ASKED, req: 1, round: 'A', replies: [reply('rp-drip', 'A1', ANSWER, ROW_AT), reply('rp-pump', 'A2', NEWER, at(15))] } as Msg,
       { ...MINE, req: 1, replyTo: { thread: T_ID, id: 'rp-drip' } } as Msg,

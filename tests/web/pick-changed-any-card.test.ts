@@ -82,7 +82,7 @@ const STATES: Record<string, () => Loose> = {
   'nothing else': () => card(TUB, POTS, []),
   'an answer he read': () => card(TUB, POTS, [beds({ acted: { how: 'ack', at: at(100) } })]),
   'an answer he has not read': () => card(TUB, POTS, [beds()]),
-  'an update he has not read': () => card(TUB, POTS, [beds({ kind: 'update', from: 'update' })]),
+  'an update he has not read': () => card(TUB, POTS, [beds({ kind: 'update', from: 'summary' })]),
   'an older decision still open': () => card(TUB, POTS, [beds(question(RAKE, HOOKS, 'ask-old', LEFT))]),
   // The agent is at work again and both questions are kept open: the newest is the decision's box, the older one stands in its Request (KeptAnswer.tsx).
   'an older decision, both kept open': () => keptOpen(card(TUB, POTS, [beds(question(RAKE, HOOKS, 'ask-old', LEFT))])),

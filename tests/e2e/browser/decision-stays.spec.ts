@@ -65,7 +65,7 @@ const changeCard = (lead: string, w: number, v: View, k: Change, i: number) => {
     messages: [
       ...(k === 'alone' ? [] : [his(1, 190, 'How do the beds look?', [two
         ? said(1, 'A1', 120 + i, `About it: ${first.ask}`, { ...first, askId: `ak-${key}1`, undecided: true, keptOpen: ago(30 + i) })
-        : said(1, 'A1', 120 + i, 'The beds are dug over and the paths are swept.', k === 'update' ? { kind: 'update', from: 'update' } : {})])]),
+        : said(1, 'A1', 120 + i, 'The beds are dug over and the paths are swept.', k === 'update' ? { kind: 'update', from: 'summary' } : {})])]),
       his(2, 180, 'What do we plant the herbs in?', [said(2, 'A1', 30 + i, `About it: ${last.ask}`, { ...last, askId: `ak-${key}2`, ...(k === 'older' ? { undecided: true, keptOpen: ago(30 + i) } : {}) })]),
     ] }
 }
