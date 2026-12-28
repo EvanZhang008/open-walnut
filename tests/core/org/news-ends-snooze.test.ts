@@ -173,7 +173,10 @@ it('every write of a thread file goes through the step that decides it, and no d
   const files = ((await fsp.readdir(src, { recursive: true })) as string[]).filter((f) => f.endsWith('.ts'))
   const callers: string[] = []
   for (const f of files) if (/\bwithNewsEndingSnooze\(/.test(await fsp.readFile(path.join(src, f), 'utf-8'))) callers.push(f)
-  expect(callers.sort()).toEqual(['core/org/news-ends-snooze.ts', 'core/org/threads-store.ts'])
+  // thread-step-check.ts runs that same step on one card in memory, to tell a repair step what the next write would make of it: it is given a thread and answers one, and has no way to the store.
+  expect(callers.sort()).toEqual(['core/org/news-ends-snooze.ts', 'core/org/thread-step-check.ts', 'core/org/threads-store.ts'])
+  const check = await fsp.readFile(path.join(src, 'core/org/thread-step-check.ts'), 'utf-8')
+  expect([...check.matchAll(/^import (?!type ).* from '(.+)'/gm)].map((m) => m[1]).filter((from) => /threads-(?:store|sync|db)|utils\/fs|node:fs/.test(from!))).toEqual([])
   const text = await fsp.readFile(path.join(src, 'core/org/threads-store.ts'), 'utf-8')
   expect(text.match(/withNewsEndingSnooze\(/g)).toHaveLength(1)
   expect(text.slice(text.indexOf('const stepAll = '), text.indexOf('const stepRequests = '))).toContain('withNewsEndingSnooze(read, filed, reqAt)')
