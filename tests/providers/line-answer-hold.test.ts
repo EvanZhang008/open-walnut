@@ -35,6 +35,7 @@ import { closeDb } from '../../src/core/session-db.js'
 import { ClaudeCodeSession, SessionRunner, LINE_ENDED_UNANSWERED_REASON, LINE_NOT_ANSWERED_REASON } from '../../src/providers/claude-code-session.js'
 import { deleteMessage, enqueueMessage, getQueue, resetCache, unparkMessage } from '../../src/core/session-message-queue.js'
 import { awaitLine, noteLineState, resetLineConsumption } from '../../src/providers/line-consumption.js'
+import { noteEndHeard, takenSinceEnd } from '../../src/providers/lines-taken-since.js'
 import { parkMeansNeverRan, parkByStop } from '../../src/core/sessions/undelivered-requests.js'
 import { bus, EventNames } from '../../src/core/event-bus.js'
 import { runnerQuiet, trackSession, endStallTimers } from '../helpers/runner-quiet.js'
@@ -110,6 +111,7 @@ afterEach(async () => {
   await endKeptWork()
   endStallTimers()
   bus.unsubscribe('line-answer-hold-test')
+  bus.unsubscribe('end-heard-test')
   bus.clear()
   resetLineConsumption()
   resetCache()
@@ -294,6 +296,42 @@ describe('a line the CLI took waits for its answer', () => {
     expect(await rows()).toHaveLength(2)
     h.answer()
     await vi.waitFor(async () => expect(await rows()).toEqual([]))
+  })
+
+  // 2026-12-28: the turn's words are filed a moment after its end; what the CLI took meanwhile was not read by it (lines-taken-since.ts).
+  it('two lines, a turn each: the one started right after the first one\'s result is taken since that end, the first is not', async () => {
+    const h = harness()
+    const ends: string[] = []
+    bus.subscribe('end-heard-test', (e) => { if (e.name === EventNames.SESSION_RESULT) { noteEndHeard(e.traceId, SID); ends.push(e.traceId) } }, { global: true })
+    await enqueueMessage(SID, 'one')
+    await h.internals.injectMidTurn(SID)
+    await enqueueMessage(SID, 'two')
+    await h.internals.injectMidTurn(SID)
+    const [one, two] = (await getQueue(SID)).map((r) => r.id)
+    h.lifecycle(h.writes[0].uuid!, 'started')
+    h.answer()
+    // One chunk of the CLI's output: nothing is awaited between these.
+    h.line({ type: 'result', subtype: 'success', is_error: false, result: 'ok' })
+    h.lifecycle(h.writes[0].uuid!, 'completed')
+    h.lifecycle(h.writes[1].uuid!, 'started')
+    expect(ends).toHaveLength(1)
+    expect(takenSinceEnd(SID, ends[0]).map((r) => r.id)).toEqual([two])
+    expect(one).not.toBe(two)
+    await runnerQuiet(h.internals, h.session)
+  })
+
+  it('a line whose answer is known when its word comes late is no new take', async () => {
+    const h = harness()
+    await enqueueMessage(SID, 'told late')
+    await h.internals.injectMidTurn(SID)
+    const held = await getQueue(SID)
+    noteEndHeard('end-1', SID)
+    const settle = (answered: boolean) => (h.session as unknown as { settleTakenLine(u: string, r: typeof held, s: string, a: boolean): void }).settleTakenLine(h.writes[0].uuid!, held, 'completed', answered)
+    settle(true)
+    expect(takenSinceEnd(SID, 'end-1')).toEqual([])
+    settle(false)
+    expect(takenSinceEnd(SID, 'end-1').map((r) => r.id)).toEqual(held.map((r) => r.id))
+    await runnerQuiet(h.internals, h.session)
   })
 
   it('a started word another process said is no word on a write into this one (line-answer-v1)', () => {

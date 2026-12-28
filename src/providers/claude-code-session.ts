@@ -6540,7 +6540,8 @@ export class ClaudeCodeSession {
   private settleTakenLine(uuid: string, rows: QueuedMessage[], state: string, answered: boolean, after: number | null = null): void {
     const sid = this.claudeSessionId
     if (!sid || rows.length === 0) return
-    noteLinesTaken(sid, rows)
+    // A line known to be answered already is no new take: a turn that is over read it.
+    if (!answered && !this.answeredSince(uuid)) noteLinesTaken(sid, rows)
     if (answered || !uuid || !this.judgesAnswers || this.answeredSince(uuid)) {
       this.releaseLineRows(rows, state)
       return
