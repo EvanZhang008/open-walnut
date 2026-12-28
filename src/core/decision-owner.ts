@@ -20,7 +20,6 @@ import { LETTER_REFUSALS, letterFor, letterIdOf, letterPointed, lettersOnCard, r
 import { mayBeTold } from './sessions/card-end.js';
 import { namesFollowed, standingHeld, standingPlaceFor } from './sessions/standing-pointer.js';
 import { log } from '../logging/index.js';
-import { cardSays } from './org/thread-said.js';
 
 type Ref = DecisionPointer;
 /** The kinds of place a stored pointer names, by the field that says so (`task`: none of them). */

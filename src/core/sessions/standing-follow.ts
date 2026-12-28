@@ -9,7 +9,6 @@ import { threadAskText } from '../org/thread-view.js';
 import { movedAway, threadIdNow, type OrgThread } from '../org/threads-model.js';
 import { askingCard } from '../org/kept-served.js';
 import type { StandingAsk } from './task-record-types.js';
-import { cardSays } from '../org/thread-said.js';
 
 /** What a place asks him now, with the id of that decision. */
 export interface AskedNow { now: string; id?: string }
@@ -17,7 +16,7 @@ export interface AskedNow { now: string; id?: string }
 /** What `of` asks him. */
 export function askedNowOf(of: OrgThread): AskedNow {
   const card = askingCard(of) ?? of;
-  const id = shownAskId(card), says = cardSays(card)?.text;
+  const id = shownAskId(card);
   return { now: threadAskText(card)?.trim() || card.title, ...(id ? { id } : {}) };
 }
 
