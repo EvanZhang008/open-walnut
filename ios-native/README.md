@@ -239,7 +239,8 @@ A panel or a drawer over the page covers the voice bar while voice mode goes on.
 what voice mode is doing (Listening, Sending, Working on it, Waiting for you, Speaking, Voice is paused) with **Turn
 off voice**, one tap (`Walnut/Views/Shared/VoicePanelStrip.swift`). Raise a sheet with `.panel(` and a
 full-screen page with `.coverPanel(`, never SwiftUI's own `.sheet(` or `.fullScreenCover(`: those two
-carry the strip (guard: `tests/ios/voice-panel-strip-guard.test.ts`).
+carry the strip (guard: `tests/ios/voice-panel-strip-guard.test.ts`). It stays one row at every text
+size (a long press shows its words large), so it never takes a panel's own room.
 
 ## Flight recorder (field diagnostics)
 

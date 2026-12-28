@@ -33,7 +33,6 @@ final class VoiceModeAwayUITests: VoiceModeUITestBase {
     @MainActor
     func testAPanelTurnsItOffInOneTap() throws { try turnItOffInAPanel("off") }
 
-    /// The size where one state's words fit beside the button and another's do not.
     @MainActor
     func testAPanelTurnsItOffInOneTapInLargeType() throws {
         try turnItOffInAPanel("off-large", ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityM"])
@@ -113,7 +112,10 @@ final class VoiceModeAwayUITests: VoiceModeUITestBase {
         let project = element(app, "task.prop.project")
         let strip = element(app, "voicePanel.strip")
         let band = { [app = app!] in app.navigationBars.allElementsBoundByIndex.last!.frame.maxY...(strip.frame.minY - 8) }
-        XCTAssertTrue(scrollList(app, project, band: band) { distanceIntoBand($0, band()) }, "the task's last rows do not come up over the strip")
+        let last = element(app, "task.delete")
+        XCTAssertTrue(scrollList(app, last, band: band) { distanceIntoBand($0, band()) }, "the panel's last row does not come up over the strip")
+        attach(app, "\(look)-task-last-row")
+        XCTAssertTrue(scrollList(app, project, up: true, band: band) { distanceIntoBand($0, band()) }, "no way back up to the project")
         project.tap()
         let search = element(app, "task.project.search")
         XCTAssertTrue(search.waitForExistence(timeout: 10), "no project picker")
@@ -123,6 +125,10 @@ final class VoiceModeAwayUITests: VoiceModeUITestBase {
         sleep(1)
         assertStrip("\(look)-task-second-panel-keyboard")
         XCTAssertLessThanOrEqual(turnOffInFront.frame.maxY, keyboardTop(app) ?? 0, "the keyboard covers it")
+        let lastProject = element(app, "task.project.picker").staticTexts["Travel"].firstMatch
+        let listed = { [self] in search.frame.maxY...(turnOffInFront.frame.minY - 14) }
+        XCTAssertTrue(scrollList(app, lastProject, band: listed) { distanceIntoBand($0, listed()) }, "the last project does not come up over the strip")
+        attach(app, "\(look)-task-second-panel-last-row")
         app.navigationBars.buttons["Cancel"].firstMatch.tap()
         sleep(1)
         closePanel()
@@ -225,6 +231,9 @@ final class VoiceModeAwayUITests: VoiceModeUITestBase {
         let off = turnOffInFront
         XCTAssertTrue(off.isHittable, "\(shot): Turn off voice is out of reach")
         XCTAssertGreaterThanOrEqual(drawnPoints(off.frame.height), 44, "\(shot): the button is small")
+        // A covered panel's strip is in the tree too.
+        let rows = app.descendants(matching: .any).matching(identifier: "voicePanel.status").allElementsBoundByIndex.map(\.frame.midY)
+        XCTAssertTrue(rows.contains { abs($0 - off.frame.midY) < 8 }, "\(shot): the strip takes two rows")
         XCTAssertTrue(app.frame.contains(off.frame), "\(shot): the button is cut")
         let words = ["Listening", "Sending", "Working on it", "Waiting for you", "Speaking", "Voice is paused"]
         XCTAssertTrue(words.contains(stripStatus.label), "\(shot): it says \(stripStatus.label)")

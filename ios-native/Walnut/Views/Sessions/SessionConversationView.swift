@@ -863,14 +863,6 @@ struct SessionConversationView: View {
         ] + (threadsChoiceOffered ? [threadsModeAction] : [])
     }
 
-    /// THE toolbar entry: one ellipsis menu, grouped like the web session menu
-    /// (2026-10-27, the user's pick, "group by object"). First level: the linked
-    /// task, the controls, the queue, the plan and the files; then two groups that
-    /// open as submenus, "Session" (Restart, Retry, Rename, Archive) and "Copy &
-    /// Open" (the facts and what copies the session elsewhere); Terminate last.
-    /// The web menu's Debug group has no phone item. Side questions, the note and
-    /// fork are in the composer's `+`. Retry only shows for error/stopped sessions
-    /// (the server 400s otherwise).
     /// The folder the copy rows use: the page's session's, else the record's (an ask
     /// opened from Chat or voice arrives without one; a list row may carry "").
     private var copyCwd: String? {
@@ -878,156 +870,44 @@ struct SessionConversationView: View {
         return own.isEmpty ? lifecycle.recordCwd : own
     }
 
+    /// The toolbar's ⋯ (`SessionPageMenu`), with what this page puts in it.
     private var sessionMenu: some View {
-        Menu {
-            if session.taskId != nil {
-                Button {
-                    showTask = true
-                } label: {
-                    Label("Task Details", systemImage: "checklist")
-                }
-                .accessibilityIdentifier("session.taskDetails")
-                if let role = linkedTask?.orgRole, role == "main" || role == "lead" {
-                    Button {
-                        showMemory = true
-                    } label: {
-                        // One line at the default text size: the longer name wrapped and pushed Terminate off the menu.
-                        Label("Core Instructions", systemImage: "brain")
-                    }
-                    .accessibilityIdentifier("session.memoryInstructions")
-                }
-                if threadsOnlyActive {
-                    // Threads only: the chat is the session's raw record, shown in the threads' place.
-                    Button {
-                        onlyChatShown.toggle()
-                    } label: {
-                        Label(onlyChatShown ? "Show Threads" : "Show Chat",
-                              systemImage: onlyChatShown ? "bubble.left.and.text.bubble.right" : "text.bubble")
-                    }
-                    .accessibilityIdentifier("session.onlyChat")
-                    Button {
-                        Task { await pickThreadsMode(.off) }
-                    } label: {
-                        Label("Turn Off Threads", systemImage: "bubble.left.and.bubble.right")
-                    }
-                    .accessibilityIdentifier("session.threadsOff")
-                } else if threadsTask != nil {
-                    Button {
-                        if threadsKept { showThreads = true } else { Task { await turnThreads(on: true) } }
-                    } label: {
-                        Label(threadsKept ? "Threads" : "Turn On Threads", systemImage: "bubble.left.and.text.bubble.right")
-                    }
-                    .accessibilityIdentifier("session.threads")
-                    if threadsKept {
-                        Button {
-                            Task { await turnThreads(on: false) }
-                        } label: {
-                            Label("Turn Off Threads", systemImage: "bubble.left.and.bubble.right")
-                        }
-                        .accessibilityIdentifier("session.threadsOff")
-                    }
-                }
-            }
-            Button {
-                showControls = true
-            } label: {
-                Label("Session Controls", systemImage: "slider.horizontal.3")
-            }
-            .accessibilityIdentifier("session.controls")
-            Divider()
-            // Wave-2 extras: read/withdraw the send queue, view the plan, browse
-            // the working directory.
-            Button {
-                showQueue = true
-            } label: {
-                Label("Queued Messages", systemImage: "tray.full")
-            }
-            .accessibilityIdentifier("session.queue")
-            Button {
-                showPlan = true
-            } label: {
-                Label("View Plan", systemImage: "list.bullet.clipboard")
-            }
-            .accessibilityIdentifier("session.plan")
-            Button {
-                filesPage = .changes
-                showFiles = true
-            } label: {
-                Label("Changed Files", systemImage: "plus.forwardslash.minus")
-            }
-            .accessibilityIdentifier("session.changes")
-            Button {
-                filesPage = .browse
-                showFiles = true
-            } label: {
-                Label("Browse Files", systemImage: "folder")
-            }
-            .accessibilityIdentifier("session.files")
-            Divider()
-            Menu {
-                Button {
-                    pageOperations.start { await lifecycle.restart() }
-                } label: {
-                    Label("Restart", systemImage: "arrow.clockwise")
-                }
-                .accessibilityIdentifier("session.restart")
-                if SessionStatus(store.processStatus) == .error || SessionStatus(store.processStatus) == .stopped {
-                    Button {
-                        pageOperations.start { await lifecycle.retry() }
-                    } label: {
-                        Label("Retry", systemImage: "arrow.uturn.forward")
-                    }
-                    .accessibilityIdentifier("session.retry")
-                }
-                Button {
-                    if renameDraft.isEmpty { renameDraft = session.title ?? session.rowTitle }
-                    showRename = true
-                } label: {
-                    Label("Rename", systemImage: "pencil")
-                }
-                .accessibilityIdentifier("session.rename")
-                Button {
-                    Task { await lifecycle.setArchived(true) }
-                } label: {
-                    Label("Archive", systemImage: "archivebox")
-                }
-                .accessibilityIdentifier("session.archive")
-            } label: {
-                Label("Session", systemImage: "rectangle.stack")
-            }
-            .accessibilityIdentifier("session.lifecycleMenu")
-            Menu {
-                Button {
-                    showInfo = true
-                } label: {
-                    Label("Session Info", systemImage: "info.circle")
-                }
-                .accessibilityIdentifier("session.info")
-                ForEach(SessionCopyItem.items(sessionId: session.id, cwd: copyCwd)) { item in
-                    Button {
-                        UIPasteboard.general.string = item.value
-                        UINotificationFeedbackGenerator().notificationOccurred(.success)
-                    } label: {
-                        Label(item.title, systemImage: item.systemImage)
-                    }
-                    .accessibilityIdentifier(item.id)
-                }
-            } label: {
-                Label("Copy & Open", systemImage: "doc.on.doc")
-            }
-            .accessibilityIdentifier("session.copyOpenMenu")
-            Divider()
-            Button(role: .destructive) {
-                confirmTerminate = true
-            } label: {
-                Label("Terminate", systemImage: "stop.circle")
-            }
-            .accessibilityIdentifier("session.terminate")
-        } label: {
-            Image(systemName: "ellipsis.circle")
-        }
+        let role = linkedTask?.orgRole
+        return SessionPageMenu(
+            taskId: session.taskId,
+            hasInstructions: role == "main" || role == "lead",
+            threads: threadsOnlyActive ? .only(chatShown: onlyChatShown) : threadsTask != nil ? .beside(kept: threadsKept) : nil,
+            canRetry: SessionStatus(store.processStatus) == .error || SessionStatus(store.processStatus) == .stopped,
+            copies: SessionCopyItem.items(sessionId: session.id, cwd: copyCwd),
+            title: session.title ?? session.rowTitle,
+            pick: pickFromMenu
+        )
+        .equatable()
         .disabled(lifecycle.acting)
-        .accessibilityIdentifier("session.menu")
+    }
+
+    private func pickFromMenu(_ choice: SessionPageMenu.Choice) {
+        switch choice {
+        case .task: showTask = true
+        case .instructions: showMemory = true
+        case .onlyChat: onlyChatShown.toggle()
+        case .leaveThreadsOnly: Task { await pickThreadsMode(.off) }
+        case .threads: if threadsKept { showThreads = true } else { Task { await turnThreads(on: true) } }
+        case .threadsOff: Task { await turnThreads(on: false) }
+        case .controls: showControls = true
+        case .queue: showQueue = true
+        case .plan: showPlan = true
+        case .changes: filesPage = .changes; showFiles = true
+        case .files: filesPage = .browse; showFiles = true
+        case .restart: pageOperations.start { await lifecycle.restart() }
+        case .retry: pageOperations.start { await lifecycle.retry() }
+        case .rename(let title):
+            if renameDraft.isEmpty { renameDraft = title }
+            showRename = true
+        case .archive: Task { await lifecycle.setArchived(true) }
+        case .info: showInfo = true
+        case .terminate: confirmTerminate = true
+        }
     }
 
     /// The linked task's LIVE row from the store (events feed keeps it fresh);

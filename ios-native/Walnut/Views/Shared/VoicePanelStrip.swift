@@ -79,7 +79,7 @@ enum VoicePanelStatus: Equatable {
         }
     }
 
-    /// The strip's layout is made for these, so it never changes height from one phase to the next.
+    /// The strip's layout is made for these, so the words never move from one phase to the next.
     static let longest = [VoicePanelStatus.paused, .needsAnswer].map(\.words)
 
     var icon: String {
@@ -187,22 +187,28 @@ private struct FillsPanel: ViewModifier {
     }
 }
 
-/// "Listening    Turn off voice".
+/// "Listening    Turn off voice", one row at every text size: past `typeCap` it stays as large as it is and
+/// a long press shows it large, as the system's own bars do. Growing on, it took two rows and left a
+/// half-height panel two models and a panel with the keyboard up one row (2026-12-28).
 struct VoicePanelStrip: View {
     /// nil: it was turned off here.
     let status: VoicePanelStatus?
     let turnOff: () -> Void
 
+    private static let offWords = "Voice is off"
+    private static let offIcon = "mic.slash"
     private static let ground = Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? .secondarySystemBackground : .systemBackground })
     private static let key = Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? .systemGray3 : .systemGray5 })
 
+    private static let typeCap: DynamicTypeSize = .xxLarge
+
     var body: some View {
+        // The drawer of a small phone has no room for the whole key beside the longest words.
         ViewThatFits(in: .horizontal) {
-            HStack(spacing: 10) { words.fixedSize(); Spacer(minLength: 8); offKey }
-            // The largest text sizes: one under the other.
-            VStack(alignment: .leading, spacing: 8) { words; offKey }
-                .frame(maxWidth: .infinity, alignment: .leading)
+            row(key: "Turn off voice")
+            row(key: "Turn off")
         }
+        .dynamicTypeSize(...Self.typeCap)
         .padding(.leading, 18)
         .padding(.trailing, 10)
         .padding(.vertical, 6)
@@ -212,37 +218,53 @@ struct VoicePanelStrip: View {
         .accessibilityIdentifier("voicePanel.strip")
     }
 
+    private func row(key: String) -> some View {
+        HStack(spacing: 10) {
+            words.accessibilityShowsLargeContentViewer {
+                Label(status?.words ?? Self.offWords, systemImage: status?.icon ?? Self.offIcon)
+            }
+            Spacer(minLength: 0)
+            offKey(key)
+        }
+    }
+
     private var words: some View {
         HStack(spacing: 10) {
-            Image(systemName: status?.icon ?? "mic.slash")
+            Image(systemName: status?.icon ?? Self.offIcon)
                 .foregroundStyle(status == .listening ? Theme.danger : Color.secondary)
                 .frame(minWidth: 22)
                 .accessibilityHidden(true)
             ZStack(alignment: .leading) {
                 ForEach(VoicePanelStatus.longest, id: \.self) { Text($0).hidden().accessibilityHidden(true) }
-                Text(status?.words ?? "Voice is off")
+                Text(status?.words ?? Self.offWords)
                     .foregroundStyle(status == nil ? Color.secondary : Color.primary)
                     .accessibilityIdentifier("voicePanel.status")
             }
             .fontWeight(.semibold)
+            .lineLimit(1)
+            // The narrowest phones at the cap.
+            .minimumScaleFactor(0.7)
         }
         .font(.callout)
     }
 
     /// Once voice mode is off only its room is left: no key to see, to tap or for VoiceOver to read.
     @ViewBuilder
-    private var offKey: some View {
+    private func offKey(_ label: String) -> some View {
         if status == nil {
-            offKeyFace.hidden()
+            offKeyFace(label).hidden()
         } else {
-            Button(action: turnOff) { offKeyFace.contentShape(Capsule()) }
+            Button(action: turnOff) { offKeyFace(label).contentShape(Capsule()) }
                 .buttonStyle(.plain)
+                .accessibilityLabel("Turn off voice")
+                .accessibilityShowsLargeContentViewer()
                 .accessibilityIdentifier("voicePanel.turnOff")
         }
     }
 
-    private var offKeyFace: some View {
-        Text("Turn off voice")
+    private func offKeyFace(_ label: String) -> some View {
+        Text(label)
+            .lineLimit(1)
             .font(.subheadline.weight(.semibold))
             .foregroundStyle(Color.primary)
             .padding(.horizontal, 16)
