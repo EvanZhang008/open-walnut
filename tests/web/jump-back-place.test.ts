@@ -14,6 +14,10 @@ import { act, createElement, useRef, useState } from '../../web/node_modules/rea
 import { createRoot } from '../../web/node_modules/react-dom/client.js'
 import type { SessionHistoryMessage } from '../../web/src/types/session'
 
+/** Which press of his the page was told of last; the clicks of one double click are one press. */
+let press = 0
+vi.mock('../../web/src/components/sessions/jump-landing', async (real) => ({ ...(await real() as object), pressNumber: () => press }))
+
 const { useJumpBack } = await import('../../web/src/components/sessions/useJumpBack')
 const { JUMP_QUIET_MS, startJump } = await import('../../web/src/components/sessions/jump-landing')
 
@@ -97,6 +101,7 @@ beforeAll(() => {
 })
 beforeEach(async () => {
   liveEnd = 0
+  press++
   followedAtMove = []
   frames = []
   vi.stubGlobal('requestAnimationFrame', (fn: () => void) => frames.push(fn))
@@ -234,6 +239,60 @@ describe('Back to where I was', () => {
     await act(async () => { back.arm() })
     await act(async () => { root!.render(createElement(Chat, { page: 'a question' })) })
     expect(back.canGoBack).toBe(false)
+  })
+
+  describe('the place is the one he pressed at', () => {
+    /** He read at row `n`, and presses for a jump. */
+    const pressesAt = async (n: number) => { box.scrollTop = (n - 60) * ROW; press++; await act(async () => { back.note() }) }
+    /** The history came: older rows are drawn above, and the chat stands elsewhere when the jump leaves. */
+    const loadsAndLeaves = async () => { await show(0); box.scrollTop = 5_500; await act(async () => { back.arm() }) }
+
+    it('his message had to be loaded first, by one click, two or three', async () => {
+      for (const clicks of [1, 2, 3]) {
+        await show(60)
+        await pressesAt(70)
+        for (let k = 1; k < clicks; k++) await act(async () => { back.note() })
+        await loadsAndLeaves()
+        await go()
+        expect(onScreen(), `${clicks} clicks`).toEqual(['m70', 0])
+      }
+    })
+
+    it('with a Back from an earlier jump still there, it is the new place', async () => {
+      await pressesAt(65)
+      await act(async () => { back.arm() })
+      await pressesAt(80)
+      await act(async () => { back.note() })
+      await loadsAndLeaves()
+      await go()
+      expect(onScreen()).toEqual(['m80', 0])
+    })
+
+    it('a list that stays open asks again on the second click, with the chat on its way or there', async () => {
+      await pressesAt(70)
+      await act(async () => { back.arm() })
+      box.scrollTop = 200
+      await act(async () => { back.arm() })
+      await go()
+      expect(onScreen()).toEqual(['m70', 0])
+    })
+
+    it('a jump that never left, for he acted or his message is gone, leaves the earlier Back', async () => {
+      await pressesAt(65)
+      await act(async () => { back.arm() })
+      await pressesAt(80)
+      await go()
+      expect(onScreen()).toEqual(['m65', 0])
+    })
+
+    it('stopped on its way, and asked for again from there: that is the place', async () => {
+      await pressesAt(80)
+      await act(async () => { back.arm() })
+      await pressesAt(70)
+      await act(async () => { back.arm() })
+      await go()
+      expect(onScreen()).toEqual(['m70', 0])
+    })
   })
 })
 

@@ -48,8 +48,11 @@ const FINISH_WRITES = 4;
 let toldAt: number | null = null;
 /** What it was on, by a weak reference: a last press outlives its chat, and an element held here keeps a closed column's whole DOM. */
 let toldOn: WeakRef<EventTarget> | null = null;
-/** The press a jump was asked with, until his next one begins; `again` once a later click of the same double click came. */
-let asked: { at: number; on: WeakRef<EventTarget> | null; again: boolean } | null = null;
+/** The press a jump was asked with, until his next one begins. */
+let asked: { at: number; on: WeakRef<EventTarget> | null } | null = null;
+/** His presses, counted: the clicks of one double click are one press. */
+let presses = 0;
+const pressedAnew = () => { asked = null; presses += 1; };
 if (typeof window !== 'undefined') {
   // His own only: a click the page makes itself is stamped when it is made, late.
   const told = (e: Event) => {
@@ -57,7 +60,8 @@ if (typeof window !== 'undefined') {
     toldAt = inputPressedAt(e);
     toldOn = e.target ? new WeakRef(e.target) : null;
     // A key and a finger begin a press of their own; of the mouse, the mousedown says (below).
-    if (e.type === 'keydown' || (e.type === 'pointerdown' && (e as PointerEvent).pointerType !== 'mouse')) asked = null;
+    // A key held down goes on with its own.
+    if (e.type === 'keydown' ? !(e as KeyboardEvent).repeat : e.type === 'pointerdown' && (e as PointerEvent).pointerType !== 'mouse') pressedAnew();
   };
   for (const t of ['pointerdown', 'click', 'keydown']) window.addEventListener(t, told, { capture: true, passive: true });
   // A list that asks for a jump shuts on the press, so the second click of a double click lands on the chat: on its way, or
@@ -65,16 +69,16 @@ if (typeof window !== 'undefined') {
   // pressed (2026-12-27: a full stop selected; on a fold's line it would have opened). The browser counts the clicks
   // (`detail`), by the system's own setting of how soon and how near makes a double click.
   window.addEventListener('mousedown', (e) => {
-    if (!e.isTrusted || !asked || inputPressedAt(e) <= asked.at) return;
-    if (e.detail < 2) { asked = null; return; }
-    asked.again = true;
+    if (!e.isTrusted) return;
+    if (e.detail < 2) { pressedAnew(); return; }
+    if (!asked || inputPressedAt(e) <= asked.at) return;
     if (e.target && e.target === asked.on?.deref()) return;
     e.preventDefault();
     document.addEventListener('click', (click) => { if (click.detail >= 2) { click.preventDefault(); click.stopPropagation(); } }, { capture: true, once: true });
   }, { capture: true });
 }
-/** Whether his last press only goes on from the one that asked for the last jump: a list that stays open asks again on it. */
-export const sameAsk = (): boolean => !!asked?.again;
+/** Which press of his the page was told of last. A list that stays open asks for its jump on both clicks of a double click: one press. */
+export const pressNumber = (): number => presses;
 /** When he made the press a jump begun now answers: the last one told, for whoever asks for the jump is called from it. */
 const pressToldAt = (): number => toldAt ?? performance.now();
 
@@ -133,7 +137,7 @@ export interface JumpLanding {
  */
 export function startJump(box: HTMLElement, gone: () => boolean, missing: (why: RowMissing) => void): JumpLanding {
   const pressedAt = pressToldAt();
-  asked = { at: pressedAt, on: toldOn, again: sameAsk() };
+  asked = { at: pressedAt, on: toldOn };
   let over = false;
   /** On its way, until the box is still. */
   let moving = false;

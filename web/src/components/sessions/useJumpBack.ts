@@ -8,10 +8,14 @@
  * row the window no longer draws is drawn first, as for any other jump; one inside a shut fold by now
  * is that fold; and with every row it names gone from the chat, the old scrollTop is still nearer than
  * nothing. So a press always moves the box, and Back is not offered when there is nothing to name.
+ *
+ * It is where he was when he pressed (`note`), and Back's only once the jump leaves (`arm`): the message may have to be
+ * loaded first, the chat takes the older rows meanwhile, and a list that stays open asks again on the second click of a
+ * double click, when the chat is on its way or there. A jump that never leaves leaves Back as it was.
  */
 import { useLayoutEffect, useRef, type MutableRefObject, type RefObject } from 'react';
 import type { SessionHistoryMessage } from '@/types/session';
-import { sameAsk, type JumpLanding } from './jump-landing';
+import { pressNumber, type JumpLanding } from './jump-landing';
 import { useSetOnChange } from '@/hooks/useSetOnChange';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { isHistoryUserTurn } from '../../../../src/lib/history-turn-window';
@@ -47,28 +51,36 @@ interface Left { place: ReadingPlace; row: TopRow | null; scrollTop: number }
 export function useJumpBack(a: JumpBackArgs) {
   const { containerRef, pageKey } = a;
   const from = useRef<Left | null>(null);
+  /** Where he was at his last press that asked for a jump here. */
+  const noted = useRef<{ press: number; left: Left } | null>(null);
   const [canGoBack, setCanGoBack] = useSetOnChange<boolean>(false);
   // Before paint, so a new page never shows the old page's Back for a frame.
   useLayoutEffect(() => {
     from.current = null;
+    noted.current = null;
     setCanGoBack(false);
   }, [pageKey, setCanGoBack]);
 
-  /** A jump is about to leave: this is the place it leaves from. */
-  const arm = useLeanCallback(() => {
-    // The second click of a double click, in a list that stays open, asks for the same jump again: the chat is on its way
-    // by then, or there, and the place he read at is the one kept on the first.
-    if (from.current && sameAsk()) return;
+  /** He pressed for a jump: this is the place it will leave from. Once a press; a chat with nothing drawn has none yet. */
+  const note = useLeanCallback(() => {
+    const press = pressNumber();
+    if (noted.current?.press === press) return;
+    noted.current = null;
     const el = containerRef.current;
     const read = el && readPlace(el);
+    if (!el || !read) return;
     // The end of the rows drawn is the chat's end only when none is held below it.
-    if (el && read) {
-      const place = { ...read, atBottom: read.atBottom && a.rowsBelow.current === 0 };
-      const row = topRowOf(el, a.drawnRows.current);
-      from.current = place.atBottom || place.rows.length > 0 || row ? { place, row, scrollTop: el.scrollTop } : null;
-    } else from.current = null;
+    const place = { ...read, atBottom: read.atBottom && a.rowsBelow.current === 0 };
+    const row = topRowOf(el, a.drawnRows.current);
+    if (place.atBottom || place.rows.length > 0 || row) noted.current = { press, left: { place, row, scrollTop: el.scrollTop } };
+  }, [a.drawnRows, a.rowsBelow, containerRef]);
+
+  /** The jump leaves: Back goes to where he pressed for it. */
+  const arm = useLeanCallback(() => {
+    note();
+    from.current = noted.current?.left ?? null;
     setCanGoBack(from.current !== null);
-  }, [a.drawnRows, a.rowsBelow, containerRef, setCanGoBack]);
+  }, [note, setCanGoBack]);
 
   const jumpBack = useLeanCallback(() => {
     const el = containerRef.current;
@@ -104,5 +116,5 @@ export function useJumpBack(a: JumpBackArgs) {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the callbacks read refs: any render's do
   }, [a.messages, a.showRows, a.drawnRows, a.rowsBelow, containerRef, setCanGoBack]);
 
-  return { canGoBack, arm, jumpBack };
+  return { canGoBack, note, arm, jumpBack };
 }

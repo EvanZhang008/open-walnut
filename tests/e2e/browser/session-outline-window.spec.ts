@@ -120,12 +120,14 @@ test.describe('Outline over a lazy tail', () => {
     await shot(page, '17-outline-unloaded-pin-jump-landed')
   })
 
-  test('Back after a jump that loaded older rows: the rows he was on, at their height', async ({ page, request }) => {
+  // The place was kept once the older rows had come. By then the second click of a double click was in, and with a Back from
+  // an earlier jump still there it was taken for one that had kept its place: Back went to the earlier one, 3,034 px off.
+  for (const clicks of [1, 2]) test(`Back after a jump that loaded older rows, asked for by ${clicks} click(s) with an earlier Back still there: the rows he was on, at their height`, async ({ page, request }) => {
     const res = await request.patch(`/api/sessions/${SESSION_ID}`, {
       data: { pinned_messages: [{
         msgId: replyUuid(EARLY), role: 'assistant', label: `outline filler reply ${EARLY}`,
         timestamp: new Date(Date.now() - 2 * 24 * 60 * 60 * 1_000).toISOString(), pinnedAt: new Date().toISOString(),
-      }] },
+      }, { msgId: replyUuid(200), role: 'assistant', label: 'outline filler reply 200', pinnedAt: new Date().toISOString() }] },
     })
     expect(res.ok(), await res.text()).toBe(true)
     await page.goto('/')
@@ -137,6 +139,15 @@ test.describe('Outline over a lazy tail', () => {
     // He reads some way up from the end: a wheel, so the chat stops following it.
     await history.hover()
     await page.mouse.wheel(0, -1_500)
+    await atRest(history)
+    await openOutline(toc)
+    await toc.locator('.session-toc-row', { hasText: 'outline filler reply 200' }).locator('.session-toc-item').click()
+    await atRest(history)
+    await openOutline(toc)
+    await expect(toc.locator('.session-toc-back')).toBeVisible()
+    await history.hover()
+    await page.mouse.wheel(0, -2_000)
+    await atRest(history)
     /** The first message on screen and its height in the box, once two reads a frame apart agree. */
     const place = () => history.evaluate(async (el) => {
       const read = () => {
@@ -150,10 +161,18 @@ test.describe('Outline over a lazy tail', () => {
       return JSON.stringify(b) === a ? b : null
     })
     await openOutline(toc)
+    let clicked!: () => void
+    const twoClicks = new Promise<void>((on) => { clicked = on })
     let was: Awaited<ReturnType<typeof place>> = null
     await expect.poll(async () => { was = await place(); return was !== null }).toBe(true)
 
-    await toc.locator('.session-toc-row').first().click()
+    // The older rows are a while coming: both clicks are in before them.
+    await expect(panel.locator(`[data-message-id="${replyUuid(EARLY)}"]`)).toHaveCount(0)
+    await page.route(`**/api/sessions/${SESSION_ID}/history**`, async (route) => { await twoClicks; await route.continue() })
+    const row = (await toc.locator('.session-toc-row').first().locator('.session-toc-item').boundingBox())!
+    await page.mouse.move(row.x + row.width / 2, row.y + row.height / 2)
+    for (let k = 1; k <= clicks; k++) { await page.mouse.down({ clickCount: k }); await page.mouse.up({ clickCount: k }) }
+    clicked()
     await expect(panel.locator(`[data-message-id="${replyUuid(EARLY)}"]`)).toBeInViewport({ timeout: 30_000 })
     await openOutline(toc)
     await toc.locator('.session-toc-back').click()

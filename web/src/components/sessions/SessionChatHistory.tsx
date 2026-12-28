@@ -2442,7 +2442,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   useEffect(goOnPending, [goOnPending, messages, loading, phase2Pending, olderHidden, olderWindowed, olderPageSeq]);
 
   // "Back to where I was", armed by a jump for one press.
-  const { canGoBack, arm: armJumpBack, jumpBack } = useJumpBack({
+  const { canGoBack, note: noteJumpFrom, arm: armJumpBack, jumpBack } = useJumpBack({
     containerRef, messages, pageKey: currentKey, showRows,
     drawnRows: windowEnd.domRows, rowsBelow: windowEnd.below, toLiveEnd: () => goLiveEnd.current(),
     beginJump, takeBox: takeBoxForJump, onceRowsDrawn,
@@ -2493,6 +2493,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
       // the row lands. A row that is not there even then (a /compact rewrote it) is
       // logged, not silently ignored.
       // The jump is his press's from now on: any act of his while the rows load ends it, as on its way.
+      if (armBack && !opts?.quiet) noteJumpFrom();
       const jump = opts?.quiet ? null : opts?.jump ?? beginJump(el);
       // The find bar asks again for the row it waits for: the same request.
       if (opts?.quiet && pendingJump.current?.msgId !== msgId) dropPending();
@@ -2595,7 +2596,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
       }, landed);
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the anchor is one object for the component's life
-  }, [messages, sessionId, quotePaint, revealFolded, showRows, adoptPlace, armJumpBack]);
+  }, [messages, sessionId, quotePaint, revealFolded, showRows, adoptPlace, noteJumpFrom, armJumpBack]);
 
   // A row asked for by its place in the history (utils/chat-row-jump.ts: "my messages", a thread card's Show in chat)
   // is the same jump as every other. Drawn already, it was scrolled to with nothing told: a chat following its end
@@ -2623,6 +2624,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
     if (!el) return false;
     const why = ask.find(messages) === null ? whyNotHeld() : null;
     if (why === 'gone' || why === 'unread') { ask.missing(why); return false; }
+    noteJumpFrom();
     const jump = beginJump(el, ask.missing);
     // Looked for once the chat is drawn: it may take rows while it comes.
     jump.whenDrawn(() => {
