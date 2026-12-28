@@ -16990,7 +16990,12 @@ export class SessionRunner {
    * stays queued and re-drains when the turn's SESSION_RESULT lands
    * (processNext routes back here) — the pre-steering behavior.
    */
-  private async drainAcpQueue(session: AcpSession, sessionId: string, o: { asked?: boolean } = {}): Promise<void> {
+  private drainAcpQueue(session: AcpSession, sessionId: string, o: { asked?: boolean } = {}): Promise<void> {
+    // Kept (kept-work.ts), whoever starts it: a turn's end starts one nobody waits for.
+    return keepRunning(runnerWork, this.drainAcpQueueNow(session, sessionId, o))
+  }
+
+  private async drainAcpQueueNow(session: AcpSession, sessionId: string, o: { asked?: boolean }): Promise<void> {
     // Its host runs it now, or a hand-over of it waits for the host's word (host-resume.ts): an
     // object of it left here (a timer of a dropped one) delivers nothing; its lines are the host's.
     if (this.hostHasSession(session.sessionId ?? sessionId)) return

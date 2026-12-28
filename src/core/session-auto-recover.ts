@@ -1022,6 +1022,8 @@ export class SessionAutoRecover {
     while (!this.stopped && this.deps.now() < deadline) {
       polls++
       await new Promise<void>((resolve) => { this.deps.setTimer(resolve, SETTLE_POLL_MS) })
+      // Stopped meanwhile: no more is read (the store may be gone by now).
+      if (this.stopped) return
       const rec = await this.deps.getSession(item.sid)
       if (!rec) return
       // A record that already read live before the send is back once its status
