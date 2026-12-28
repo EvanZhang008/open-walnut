@@ -14,7 +14,7 @@
  * markdown source differs a little from the rendered text): the client trusts
  * them only for rows it has not rendered.
  */
-import { isHistorySentRow } from '../../lib/history-turn-window.js'
+import { isHistorySentRow, isSaidAloudRow } from '../../lib/history-turn-window.js'
 import { typedUserText } from '../../lib/history-injected-banner.js'
 import { envelopeCardText, parseSessionEnvelopes } from '../../lib/history-session-envelope.js'
 import { stripTurnMarker } from '../../lib/turn-end-marker.js'
@@ -62,7 +62,7 @@ export const SESSION_FIND_MAX_QUERY = 200
  */
 export function findableText(row: Pick<SessionHistoryMessage, 'role' | 'text' | 'injected' | 'tools'> & { toolText?: string }): string {
   if (row.role === 'user') {
-    if (!isHistorySentRow(row)) return ''
+    if (!isHistorySentRow(row) && !isSaidAloudRow(row)) return ''
     // Walnut's notes on both sides: in front of an agent's message, after a person's words.
     const split = splitRiders(row.text)
     const riders = [...(split?.riders ?? []), ...(split?.trailing ?? [])].map(envelopeCardText)

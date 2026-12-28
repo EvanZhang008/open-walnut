@@ -507,9 +507,15 @@ export function SessionEnvelopeSegments({ segments, plainSource, opening = false
     <div className="provenance-segments">
       {segments.map((segment, i) => (segment.kind === 'text'
         ? <PlainSegment key={`t-${i}`} text={segment.text} source={plainSource ?? NO_WRITER} />
+        : segment.envelope.saidAloud ? <SaidAloud key={`e-${i}`} words={segment.envelope.saidAloud} />
         : <ProvenanceCard key={`e-${i}`} envelope={segment.envelope} opening={i === shown} />))}
     </div>
   );
+}
+
+/** What the session said aloud while a step of it ran: its own words, drawn as any of its words are. */
+function SaidAloud({ words }: { words: string }) {
+  return <div className="said-aloud" data-testid="said-aloud" title="Said aloud while a step was running"><AgentText text={words} {...NO_WRITER} /></div>;
 }
 
 /** Text batched beside an envelope, with the writer the row names, else none. */

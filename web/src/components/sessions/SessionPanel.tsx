@@ -2824,9 +2824,9 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
   const voiceOn = useExperimental('voice_conversation');
   // Talking here is reading what stands above, as the first key of a typed message is (markRead below).
   const spokeHereRef = useRef<() => void>(() => {});
-  const sendVoice = useLeanCallback((text: string) => {
+  const sendVoice = useLeanCallback((text: string, userUuid?: string) => {
     spokeHereRef.current();
-    return send(sessionId, text, undefined, { hints: { 'voice-reply': {} } });
+    return send(sessionId, text, undefined, { hints: { 'voice-reply': {} }, ...(userUuid ? { userUuid } : {}) });
   }, [send, sessionId]);
   // Words of a take voice mode did not send on its own go after what is typed, for the person to send or drop.
   const keepVoiceWords = useLeanCallback((text: string) => {

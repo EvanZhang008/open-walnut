@@ -71,6 +71,8 @@ const DYNAMIC_OUTCOMES: Record<string, string[]> = {
   QUIET_NOTES_OUTCOME: ['quiet-notes'],
   // org/organize/ask.ts: the Organize key's request to the agent of the cards.
   ORGANIZE_OUTCOME: ['threads-stale'],
+  // sessions/voice-aside.ts: the words said aloud beside a running step.
+  SAID_ALOUD_OUTCOME: ['said-aloud'],
   // held-notices.ts renderTell: a sender's tell, by its kind (checked against TELL_OUTCOME below).
   'TELL_OUTCOME[kind]': ['note-dropped', 'note-held'],
   // topics/topic-text.ts: a topic's lines that did not wake the member.

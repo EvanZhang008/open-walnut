@@ -76,7 +76,7 @@ import { useLateDrawHold } from './late-draw-hold';
 import { LIVE_ROW_CLASS, useReaderAnchor } from './reader-anchor';
 import { ROWS_HELD_EVENT } from './line-anchor';
 import { pinBottomWhileLoading } from './load-bottom-pin';
-import { historyTurnWindowLimit, INITIAL_HISTORY_TURNS, EARLIER_HISTORY_TURNS, isHistorySentRow, isHistoryUserTurn, isQuestionTurnRow, questionTurnIds, type HistoryRowIds } from '@open-walnut/history-turn-window';
+import { historyTurnWindowLimit, INITIAL_HISTORY_TURNS, EARLIER_HISTORY_TURNS, isHistorySentRow, isHistoryUserTurn, isQuestionTurnRow, isSaidAloudRow, questionTurnIds, type HistoryRowIds } from '@open-walnut/history-turn-window';
 import { HistoryNotReadable } from './HistoryNotReadable';
 import { storedHistoryFailure } from '../../../../src/core/history-remote/stored-history-words';
 import { parseHistoryUnavailable, visibleHistoryUnavailable } from './history-unavailable';
@@ -124,7 +124,7 @@ import { countFoldFailures, isNarration, joinsQuiet, liveStepAfterRow, MSG_KIND_
 import { saidByVoice, useReadAloud } from '../../voice/read-aloud-rows';
 import { chunkByKind, EMPTY_STEP_GROUP, foldsAsOne, leadingStepGroup, settleWords, stepGroups, type StepGroup, type StepKind } from './stream-step-groups';
 import { GROUPABLE_TOOLS, isOutboundSendCall } from '@/stream/tool-merge';
-import { isEnvelopeOnly, parseSessionEnvelopes, type EnvelopeSegment } from '@open-walnut/history-session-envelope';
+import { isEnvelopeOnly, parseSessionEnvelopes, saidAloudOnly, type EnvelopeSegment } from '@open-walnut/history-session-envelope';
 import { NoActionMark, ProcessFoldRow, ReaderOpenedFolds, carryTurnFold, drawnFoldBody, foldIsOpen, openTurnFold, openTurnFoldAsDrawn, turnFoldKey, wordsFoldKey } from './TurnFolds';
 import { RowDisclosureScope, disclosureIds, rowIsOpen, rowsOpened } from './row-disclosure';
 import { noteLiveRow, takesOpenedRow, type LiveRows } from './opened-live-rows';
@@ -4603,9 +4603,11 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   const openingQueueId = openingOnItsWay
     ? (launchHead[0] ?? timeline.find((x): x is Extract<TimelineItem, { kind: 'user' }> => x.kind === 'user')?.msg)?.queueId
     : undefined;
+  // What the session said aloud beside a running step reads as its words: never a card to fold, and what follows it still answers the person.
+  const isSaidBeside = (m: OptimisticMessage) => m.sentBy === 'agent' && saidAloudOnly(parseSessionEnvelopes(m.text ?? '')) !== null;
   const isAgentCard = (m: OptimisticMessage) => m.sentBy === 'agent' && m.status !== 'failed' && editingId !== m.queueId
     && m.queueId !== openingQueueId
-    && isEnvelopeOnly(parseSessionEnvelopes(m.text ?? ''));
+    && isEnvelopeOnly(parseSessionEnvelopes(m.text ?? '')) && !isSaidBeside(m);
   // What each timeline item is to the step groups (stream-step-groups.ts): steps
   // and agent cards with nothing a person reads between them are one row.
   // The question a live item is filed under (stack and Conversation Mode): steps
@@ -4642,7 +4644,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   })();
   const answersVoice = (at: number, index: number): boolean => {
     const turnOver = (from: number) => liveTurnEnds.some((end) => end > from && end <= index);
-    for (let i = at - 1; i >= 0; i--) { const x = timeline[i]; if (x.kind === 'user') return !isAgentCard(x.msg) && saidByVoice(x.msg) && !turnOver(x.at); }
+    for (let i = at - 1; i >= 0; i--) { const x = timeline[i]; if (x.kind === 'user' && !isSaidBeside(x.msg)) return !isAgentCard(x.msg) && saidByVoice(x.msg) && !turnOver(x.at); }
     return spokenLastInHistory && !turnOver(0);
   };
   const stepKinds: StepKind[] = settleWords(timeline.map((item, i): StepKind => {
@@ -5876,6 +5878,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
       case 'msg':
         if (part.m.role === 'system') return 'system';
         if (part.globalIndex === openingIndex) return 'opening';
+        if (isSaidAloudRow(part.m)) return 'other';
         if (isInboundPart(part)) return 'received';
         if (isContextPart(part)) return 'context';
         if (isThinkingPart(part)) return 'thinking';
@@ -6933,6 +6936,11 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
     const compactionWait = compactingNow && !queueSync?.error && !m.queueId.startsWith('temp-')
       && !heldIds.has(m.queueId) && !m.heldReason && !m.changing && !queuedBehind
       && (m.status === 'pending' || m.status === 'received' || m.status === 'delivered');
+
+    // The session's own words: where they are on their way to is nothing to show under them.
+    if (isSaidBeside(m)) return <div key={`u-${m.queueId}`} {...threadWrapperProps(optimisticRowId, wrapperClass)} data-queue-id={m.queueId}>
+        <SessionMessage message={m} opening={m.queueId === openingQueueId} sessionId={sessionId} sessionCwd={sessionCwd} sessionHost={sessionHost} onSessionClick={onSessionClick} onFileOpen={onFileOpen} />
+      </div>;
 
     return (
       <div key={`u-${m.queueId}`} {...threadWrapperProps(optimisticRowId, wrapperClass)} data-queue-id={m.queueId}>

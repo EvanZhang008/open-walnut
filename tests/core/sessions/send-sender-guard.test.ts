@@ -129,6 +129,7 @@ const CALL_SITES: Record<string, number> = {
   'src/core/sessions/session-request-notify.ts': 4, // and the 10-minute silent-target notice (remindSilent)
   'src/core/sessions/session-send-core.ts': 5,
   'src/core/sessions/status-push.ts': 1,
+  'src/core/sessions/voice-aside.ts': 1,           // the words the session said aloud beside its step
   'src/core/sessions/subtask-notices.ts': 1,
   'src/core/sessions/task-session-claim.ts': 1,
   'src/core/sessions/task-start.ts': 3,            // frameStartText; a continued conversation (and a move off a lost host) passes the start's source
@@ -197,7 +198,7 @@ const SOURCE_SENDER: Record<string, 'person' | 'agent'> = {
   ...Object.fromEntries(PERSON_SOURCES_PINNED.map((s) => [s, 'person' as const])),
   peer: 'agent', 'walnut-notify': 'agent', transfer: 'agent', 'engine-switch': 'agent', 'start-queue': 'agent',
   'routine-trigger': 'agent', 'routine-watcher': 'agent', 'router-runtime': 'agent', 'brief-refresh': 'agent', 'side-thread-digest': 'agent',
-  'app-state': 'agent', subagent: 'agent', 'notification-fix': 'agent', 'session-start': 'agent', 'task-description': 'agent',
+  'voice-aside': 'agent', 'app-state': 'agent', subagent: 'agent', 'notification-fix': 'agent', 'session-start': 'agent', 'task-description': 'agent',
   'api-agent': 'agent', 'board-reminder': 'agent', 'auto-continue': 'agent', 'hook:abc': 'agent',
   'brand-new-source': 'agent', 'background-work-ended': 'agent', 'idle-compact': 'agent', 'context-compact': 'agent', 'context-recovery': 'agent', 'safeguard-switch': 'agent', 'pr-watch': 'agent', 'change-watch': 'agent',
   // Bus tags of emits that are attributed on their own (START_EMITTERS), not send sources a person types into.

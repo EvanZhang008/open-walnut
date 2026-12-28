@@ -3171,6 +3171,8 @@ export class ClaudeCodeSession {
    *  Transport: writeRaw(json) → daemon sendRaw → CLI FIFO stdin — the SAME pipe the
    *  permission control_response already uses (no new daemon plumbing, no new flag). */
   private _pendingSideQuestions = new Map<string, {
+    /** The CLI's own words in place of an answer are an error to this asker (askSideQuestion `ownWords`). */
+    ownWords?: boolean
     resolve: (answer: string) => void
     reject: (err: Error) => void
     timer: ReturnType<typeof setTimeout>
@@ -11431,6 +11433,8 @@ export class ClaudeCodeSession {
         clearTimeout(pending.timer)
         if (cr.response?.subtype === 'error') {
           pending.reject(new Error(cr.response.error || 'side question failed'))
+        } else if (pending.ownWords && cr.response?.response?.synthetic === true) {
+          pending.reject(new Error('the CLI had no answer of the model to give'))
         } else {
           const answer = cr.response?.response?.response ?? ''
           log.session.info('side_question control_response resolved', {
@@ -12191,10 +12195,13 @@ export class ClaudeCodeSession {
    * dispatch) → src/utils/sideQuestion.ts (runSideQuestion). Full protocol catalog:
    * memory note claude_code_stream_json_control_protocol.md.
    *
+   * `ownWords`: only the model's own answer will do. The CLI marks a sentence of its own that
+   * stands in for one ("No answer available...") `synthetic`; that then rejects.
+   *
    * Live-verified against shipped binary 2.1.170 in Walnut's exact multi-turn
    * stream-json mode (Bedrock, Opus 4.8): round-trips and recalls cross-turn context.
    */
-  async askSideQuestion(question: string, timeoutMs = 60_000): Promise<string> {
+  async askSideQuestion(question: string, timeoutMs = 60_000, ownWords = false): Promise<string> {
     if (!this._transport) throw new Error('session not started')
     const requestId = `sq-${Date.now()}-${crypto.randomBytes(4).toString('hex')}`
     const envelope = JSON.stringify({
@@ -12211,7 +12218,7 @@ export class ClaudeCodeSession {
         this._pendingSideQuestions.delete(requestId)
         reject(new Error('side question timed out'))
       }, timeoutMs)
-      this._pendingSideQuestions.set(requestId, { resolve, reject, timer })
+      this._pendingSideQuestions.set(requestId, { ownWords, resolve, reject, timer })
       Promise.resolve(this._transport!.writeRaw(envelope)).then((ok) => {
         if (!ok) {
           const pending = this._pendingSideQuestions.get(requestId)

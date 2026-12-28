@@ -1,6 +1,6 @@
 import { memoByText } from './bounded-cache.js';
 import { typedUserText } from './history-injected-banner.js';
-import { isEnvelopeOnly, parseSessionEnvelopes } from './history-session-envelope.js';
+import { isEnvelopeOnly, parseSessionEnvelopes, saidAloudOnly } from './history-session-envelope.js';
 
 export const INITIAL_HISTORY_TURNS = 10;
 export const EARLIER_HISTORY_TURNS = 20;
@@ -21,7 +21,8 @@ export interface HistoryTurnRow {
  */
 export function isHistorySentRow(message: HistoryTurnRow): boolean {
   if (message.role !== 'user' || message.injected || message.text.startsWith('Base directory for this skill:')) return false;
-  return sentKind(message.text) !== NOT_SENT;
+  const kind = sentKind(message.text);
+  return kind !== NOT_SENT && kind !== SAID_ALOUD;
 }
 
 export function isHistoryUserTurn(message: HistoryTurnRow): boolean {
@@ -35,11 +36,19 @@ export function isHistoryUserTurn(message: HistoryTurnRow): boolean {
 const NOT_SENT = 0;
 const ENVELOPES_ONLY = 1;
 const TURN = 2;
+const SAID_ALOUD = 3;
 const sentKind = memoByText((text): number => {
   const typed = typedUserText(text).trim();
   if (!typed || /^\[Request interrupted by user( for tool use)?\]$/.test(typed)) return NOT_SENT;
-  return isEnvelopeOnly(parseSessionEnvelopes(typed)) ? ENVELOPES_ONLY : TURN;
+  const segments = parseSessionEnvelopes(typed);
+  return !isEnvelopeOnly(segments) ? TURN : saidAloudOnly(segments) !== null ? SAID_ALOUD : ENVELOPES_ONLY;
 });
+
+/** Words the session said aloud beside its running step (core/sessions/voice-aside.ts): sent in as a user
+ *  line, and yet the session's own. They start no turn and end none, and the chat shows them as it shows words. */
+export function isSaidAloudRow(message: Pick<HistoryTurnRow, 'role' | 'text'>): boolean {
+  return message.role === 'user' && sentKind(message.text) === SAID_ALOUD;
+}
 
 export function historyTurnWindowLimit(
   messages: ReadonlyArray<HistoryTurnRow>,

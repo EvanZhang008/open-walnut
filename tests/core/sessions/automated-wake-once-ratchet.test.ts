@@ -30,6 +30,7 @@ type Kind =
 const WAKE_ROW = /\bwakeRowId\(|\bonceById: true|\bqueuedEventRow\(/
 
 const SENDERS: Record<string, Kind> = {
+  'src/core/sessions/voice-aside.ts': { kind: 'once', why: 'one note for one voice message of the person, asked one at a time a session; never repeated by a clock' },
   // Automated wakes, each with the id it collapses on.
   'src/core/task-wait-until.ts': { kind: 'wake-row', uses: /waitWakeMessageId\(/ },
   'src/core/sessions/usage-limit-wait.ts': { kind: 'wake-row', uses: WAKE_ROW },

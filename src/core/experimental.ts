@@ -237,6 +237,15 @@ export const EXPERIMENTAL_FEATURES = [
     ownSwitchOnly: true,
   },
   {
+    id: 'voice_answer_beside',
+    category: 'voice',
+    name: 'Answer by voice while a step runs',
+    description: 'When you talk to a session in voice mode while it runs a long step (a build, a test), it answers you in a sentence or two without waiting for that step to end. The step goes on, the words stay in the chat, and the session knows what it said. Each such answer is one more model call over the session\'s whole context. Needs Voice conversation on. "Every experiment on" does not turn this on: it costs more, so it keeps its own switch. Off: it answers once the step ends, as before.',
+    summary: 'In voice mode, a session answers you right away even while a long step runs. Each answer costs one more model call.',
+    default: false,
+    ownSwitchOnly: true,
+  },
+  {
     id: 'voice_wait_repeats',
     category: 'voice',
     name: 'Repeat the waiting sound in voice mode',

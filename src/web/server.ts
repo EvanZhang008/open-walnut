@@ -5620,6 +5620,9 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
     })
   }
 
+  // Which voice messages still wait to be read, for an answer beside the running step (src/core/sessions/voice-aside.ts).
+  void import('../core/sessions/voice-aside.js').then((m) => m.startVoiceAsideWatch()).catch((err) => log.session.warn('voice aside watch not started', { error: err instanceof Error ? err.message : String(err) }))
+
   // -- expect_reply deadline sweeper (primary only) --
   // The phase-edge hook above is a HINT; this sweep is the guarantee: a pending
   // session-request whose target never produced an edge (killed daemon, stale

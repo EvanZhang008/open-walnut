@@ -52,6 +52,7 @@ const LEADER_DATA_ONLY: Record<string, string> = {
   'src/core/sessions/tool-running.ts': "which tools a turn is inside: noted in the leader's memory for its held notes, a host's session too; a note it lets go is sent through sendMessageToSession, which reaches the host",
   'src/core/sessions/missing-walnut-tool.ts': 'a one-time hint: sent through session:send, which goes to the host',
   'src/core/sessions/turn-run.ts': "the turn record's readers: reads, never resends",
+  'src/core/sessions/voice-aside.ts': "which voice messages still wait to be read: kept in the leader's memory for the page that asks, a host's session too; it sends and repairs nothing from a fact",
   'src/core/sessions/request-reached.ts': "the request ledger: the leader's",
   'src/core/routines/trigger-answers.ts': "the noisy-trigger count: the leader notes each fire's row where it delivers it and judges the turn from the forwarded facts into its own routines store; it sends nothing to a session",
   'src/core/sessions/ack-on-person.ts': "the agent-ack brake: the leader notes his rows where they are sent and judges the turn from the forwarded facts; its one message to a session goes through sendMessageToSession, which reaches the host",
@@ -189,6 +190,8 @@ const LATE_RULES: Record<string, LateRule> = {
   // A late start is skipped; a late result still ends its tool.
   'src/core/sessions/tool-running.ts': 'skips',
   'src/core/sessions/turn-run.ts': 'merges',
+  // A message told late carries its own time, and one told read late ends its wait then.
+  'src/core/sessions/voice-aside.ts': 'merges',
   'src/core/sessions/request-reached.ts': 'merges',
   'src/core/sessions/ack-on-person.ts': 'skips',
   'src/core/routines/trigger-answers.ts': 'skips',

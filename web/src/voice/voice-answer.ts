@@ -122,6 +122,8 @@ export class VoiceAnswer {
   private turn: Turn | null = null;
   /** A turn whose result is still being finished (its last pieces, its rest line): a barge-in mutes it too. */
   private ending: Turn | null = null;
+  /** What the session said last beside a running step (`sayBeside`): a voice of its own, muted with the turn. */
+  private beside: Turn | null = null;
   private chain: Promise<void> = Promise.resolve();
   /** What came while the server is asked what was missed (`reconnected`), in order. */
   private late: Late[] | null = null;
@@ -155,9 +157,10 @@ export class VoiceAnswer {
   /** Nothing more of the running turn is read, nor of one still finishing. `begun`: of the running turn, only what it has begun to say. */
   mute(begun = false): void {
     // Held first words go with the answer they began: never said in front of the next one.
-    for (const t of [this.turn, this.ending]) if (t) { t.lead = null; t.from.clear(); }
+    for (const t of [this.turn, this.ending, this.beside]) if (t) { t.lead = null; t.from.clear(); }
     if (begun) this.turn?.reader.muteBegun(); else this.turn?.reader.mute();
     this.ending?.reader.mute();
+    this.beside?.reader.mute();
   }
 
   /** The person stopped the turn from the bar. */
@@ -170,6 +173,7 @@ export class VoiceAnswer {
   reset(): void {
     this.turn = null;
     this.ending = null;
+    this.beside = null;
     this.hold = new LiveReplyHold();
     this.late = null;
     this.heldId = undefined;
@@ -280,6 +284,19 @@ export class VoiceAnswer {
     // A progress line in another language is never said (stepMissesScript).
     this.releaseHeld(this.turn, true);
     this.release(this.turn, this.turn.reader.closeOpen(), true);
+  }
+
+  /**
+   * What the session said beside its running step to what the person just said (api/voice.ts voiceAside).
+   * The turn itself goes on: its words are read after these, and its result is matched against its own words
+   * only. False: they are not read (the turn is over or stopped, or the person is talking again).
+   */
+  sayBeside(words: string): boolean {
+    const phase = this.host.state()?.phase;
+    if (!this.turn || this.stopped || (phase !== 'waiting' && phase !== 'speaking')) return false;
+    this.beside = newTurn();
+    this.release(this.beside, [words], true);
+    return true;
   }
 
   /** `session:reply-sent-back`: the held reply is never said. */

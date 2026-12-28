@@ -39,6 +39,9 @@ const SEND_WITH_UUID = /\b(?:dispatch|send|interruptSend)\(\s*sessionId\s*,[^;]*
  *  (its uuid only places the optimistic row on the main page at once). */
 const ROOT_SEND = /dispatch\(sessionId, text, images, \{ (?:\.\.\.local, )?userUuid \}/;
 
+/** Voice mode's send goes to the main conversation too: its uuid only names the message its spoken side answer is asked for. */
+const VOICE_SEND = /send\(sessionId, text, undefined, \{ hints: \{ 'voice-reply': \{\} \}, \.\.\.\(userUuid \? \{ userUuid \}/;
+
 const QUESTION_HINT = /\bhints: questionHint\((thread|threadIdOfKey\(r, key, issuedRef\.current\))\)/;
 
 describe('guard: every send filed under a question names the question', () => {
@@ -46,11 +49,12 @@ describe('guard: every send filed under a question names the question', () => {
 
   it('finds the question sends (the new question, a follow-up from its page or card, Retry)', () => {
     expect(sends.length).toBeGreaterThanOrEqual(3);
-    expect(new Set(sends.map((s) => s.rel))).toEqual(new Set(['web/src/hooks/useSessionThreads.ts']));
+    expect(new Set(sends.map((s) => s.rel))).toEqual(new Set(['web/src/hooks/useSessionThreads.ts', 'web/src/components/sessions/SessionPanel.tsx']));
   });
 
   it('each one carries the question hint with a thread id, unconditionally', () => {
     for (const s of sends) {
+      if (VOICE_SEND.test(s.call)) continue;
       if (ROOT_SEND.test(s.call)) {
         // Only inside the main conversation's branch.
         const before = s.src.slice(Math.max(0, s.at - 900), s.at);

@@ -17,7 +17,7 @@
  * daemon's own corrective lines carry the automated marker below. Rows written before 2026-11-02
  * predate the framing: an agent's unframed text from then still reads `person`.
  */
-import { isHistorySentRow, isHistoryUserTurn } from '../../lib/history-turn-window.js'
+import { isHistorySentRow, isHistoryUserTurn, isSaidAloudRow } from '../../lib/history-turn-window.js'
 import { typedUserText } from '../../lib/history-injected-banner.js'
 import { parseSessionEnvelopes } from '../../lib/history-session-envelope.js'
 import { settingChangeNotice, walnutCommandNotice } from './walnut-commands.js'
@@ -45,7 +45,7 @@ export function transcriptSentBy(row: { role: string; text: string; injected?: b
   // the text looks like, so a tag nobody listed yet, or a /loop's prompt fired again, is still not a person.
   if (row.agentOrigin && isHistorySentRow(row)) return 'agent'
   if (isHistoryUserTurn(row)) return AUTOMATED_LINE.test(row.text.trimStart()) ? 'agent' : 'person'
-  return isHistorySentRow(row) ? 'agent' : 'cli'
+  return isHistorySentRow(row) || isSaidAloudRow(row) ? 'agent' : 'cli'
 }
 
 /**

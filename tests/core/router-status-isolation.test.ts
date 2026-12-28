@@ -205,6 +205,7 @@ describe('source guard: every automatic side question into a session', () => {
       summarizeInner: 'a person asks for a file caption in the Changed view',
       triageInner: 'a person opens the Changed view',
     },
+    'src/core/sessions/voice-aside.ts': { askBeside: 'the answer to what the person just said by voice, for them alone; it writes no note or status' },
     'src/core/sessions/session-extras.ts': { askSessionSideQuestion: 'the person\'s own side question' },
   }
 

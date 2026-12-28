@@ -119,11 +119,17 @@ export interface SessionEnvelope {
    *  outcome sentence (an org digest's projects, a status push's tasks), before
    *  `Next:`. Walnut's words, not another session's. */
   detail?: string;
+  /** Notification of outcome `said-aloud` only: the words the session said aloud beside its running step
+   *  (core/sessions/voice-aside.ts). The session's own words, drawn as such and never folded. */
+  saidAloud?: string;
   /** A topic's wake (wire kind `topic`, shown as a peer-note from the topic): which topic. */
   topic?: { id: string };
   /** The exact slice this envelope occupied — the "raw envelope" disclosure. */
   raw: string;
 }
+
+/** The outcome of the notice that holds words the session said aloud (`saidAloud`). */
+export const SAID_ALOUD_OUTCOME = 'said-aloud';
 
 /** How a subtask notice names the child (envelope-kit buildSubtaskNotification),
  *  and how a followed task's notice names it (org-follow.ts orgNoticeText). */
@@ -626,6 +632,7 @@ function parseWalnutTag(text: string, at: number): ParseAt | 'broken' {
       ...(followUp ? { followUp } : {}),
       ...(quote.length ? { quote } : {}),
       ...(detail ? { detail } : {}),
+      ...(notify && attrs.from === 'Walnut' && attrs.outcome === SAID_ALOUD_OUTCOME ? { saidAloud: body } : {}),
       ...(topicId ? { topic: { id: topicId } } : {}),
       raw: text.slice(at, end),
     },
@@ -807,6 +814,13 @@ export function parseSessionEnvelopes(text: string): EnvelopeSegment[] | null {
  */
 export function isEnvelopeOnly(segments: EnvelopeSegment[] | null): segments is EnvelopeSegment[] {
   return !!segments && segments.length > 0 && segments.every((s) => s.kind === 'envelope');
+}
+
+/** The words the session said aloud, when that is all a row holds; else null. */
+export function saidAloudOnly(segments: EnvelopeSegment[] | null): string | null {
+  if (!isEnvelopeOnly(segments)) return null;
+  const words = segments.map((s) => (s.kind === 'envelope' ? s.envelope.saidAloud : undefined));
+  return words.every((w) => !!w) ? words.join('\n\n') : null;
 }
 
 /** Human label for a kind — shared by the card and its aria labels. */

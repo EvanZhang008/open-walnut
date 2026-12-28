@@ -33,7 +33,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useLeanCallback } from './useLeanCallback';
 import { useSetOnChange } from './useSetOnChange';
 import { draftTranscribe, finalPassTimeoutMs, saveRecording, sttFailureMessage, transcribeAudio, warmupStt } from '../api/stt';
-import { voiceCut, voiceStatus, warmUpVoice, type SpokenReply, type TtsEngineId, type VoiceStatus } from '../api/voice';
+import { voiceAside, voiceCut, voiceStatus, warmUpVoice, type SpokenReply, type TtsEngineId, type VoiceStatus } from '../api/voice';
 import { answerUnderWay, beginsAnswer, canHearAgain, openVoice, reduceVoice, type VoiceEffect, type VoiceEvent, type VoiceState } from '../voice/conversation-machine';
 import { CANCELLED_ROOM_LEAK, HELD_TAKE_OPTIONS, LISTEN_OPTIONS, talkOverOptions, VoiceActivity } from '../voice/voice-activity';
 import { VoiceMic } from '../voice/voice-mic';
@@ -53,6 +53,7 @@ import { blobToBase64 } from '../utils/blob-base64';
 import { deadlineSignal } from '../utils/deadline-signal';
 import { holdLiveTake } from '../utils/dictation-live';
 import { log } from '../utils/log';
+import { newUserUuid } from '../utils/thread-tree';
 import { useEvent } from './useWebSocket';
 import { experimentalOn } from './useExperimental';
 
@@ -213,7 +214,8 @@ function makeAnswer(session: Box<string>, state: Box<VoiceState | null>, gen: Bo
 
 export function useVoiceConversation(
   sessionId: string,
-  send: (text: string) => Promise<boolean>,
+  /** `userUuid`: the uuid the message goes out under. */
+  send: (text: string, userUuid?: string) => Promise<boolean>,
   /** Words of a take that was not sent on its own (a tap meant to pause on it): they go in the composer. */
   keep?: (text: string) => void,
 ): VoiceConversation {
@@ -303,6 +305,8 @@ export function useVoiceConversation(
   const heldCutRef = useRef<{ sessionId: string; heard: string } | null>(null);
   /** A cut report on its way to the server; null once it is there (or failed). */
   const cutReportRef = useRef<Promise<void> | null>(null);
+  /** The answer beside a running step that is waited for (`answeredBeside`). */
+  const besideRef = useRef<AbortController | null>(null);
   const answerRef = useRef<VoiceAnswer | null>(null);
   /** The take the line "not transcribed" is about, heard again on request. */
   const unheardRef = useRef<Unheard | null>(null);
@@ -828,7 +832,8 @@ export function useVoiceConversation(
         answer().sent((turn) => speakerRef.current?.reopen(turn) ?? false);
         // What is read from here on answers these words: a stop word still with the speech engine was said over another answer.
         newAnswer();
-        const sendNow = () => sendRef.current(effect.text);
+        const userUuid = newUserUuid();
+        const sendNow = () => sendRef.current(effect.text, userUuid);
         // The take these words came from, when they were heard ahead of its recording being kept.
         const aheadOf = sentAheadRef.current;
         // Words over a held answer cut it in this same step: the cut is with the server before the message is.
@@ -838,6 +843,7 @@ export function useVoiceConversation(
           : sendNow();
         void sending.then((ok) => {
           if (ok) mark('sentMs');
+          if (ok && userUuid && genRef.current === gen && experimentalOn('voice_answer_beside')) void answeredBeside(effect.text, userUuid, gen);
           if (ok && aheadOf) unheardTakes.sent(aheadOf);
           if (!ok && genRef.current === gen) dispatch({ type: 'send-failed', error: 'The message did not go out. Tap and say it again.' });
         }, (err) => { if (genRef.current === gen) dispatch({ type: 'send-failed', error: err instanceof Error ? err.message : String(err) }); });
@@ -921,6 +927,25 @@ export function useVoiceConversation(
     void report.then(() => { if (cutReportRef.current === report) cutReportRef.current = null; });
   };
 
+  /**
+   * The message waits for a step the session runs: the session answers beside that step meanwhile, and its words are
+   * read now (an experiment, src/core/sessions/voice-aside.ts). A newer message, or the end of the conversation, ends the wait.
+   */
+  const answeredBeside = async (text: string, userUuid: string, gen: number) => {
+    besideRef.current?.abort();
+    const wait = new AbortController();
+    besideRef.current = wait;
+    const sessionId = sessionRef.current;
+    try {
+      const words = await voiceAside(sessionId, text, userUuid, wait.signal);
+      if (!words || wait.signal.aborted || genRef.current !== gen) return;
+      // The session was told its words are being read: when they are not, it is told that too.
+      if (!answer().sayBeside(words)) void voiceCut(sessionId, '').catch(() => {});
+    } catch (err) {
+      if (!wait.signal.aborted) log.warn('voice', 'no answer beside the step', { sessionId, error: err instanceof Error ? err.message : String(err) });
+    }
+  };
+
   /** The speaker's queue ran out: report it once (a piece added while it played joins the same queue). */
   const watchDrain = (drain: Promise<SpeakOutcome>, speaker: VoiceSpeaker, gen: number) => {
     if (drain === drainRef.current) return;
@@ -940,6 +965,7 @@ export function useVoiceConversation(
    * is going away, and it is only kept with the recordings.
    */
   const close = useLeanCallback((toKeyboard: boolean) => {
+    besideRef.current?.abort();
     const s = stateRef.current;
     const speaker = speakerRef.current;
     // In the middle of the answer: the session learns what was heard of it, as after any other cut.
@@ -1128,6 +1154,7 @@ export function useVoiceConversation(
   const tap = useLeanCallback(() => dispatch({ type: 'tap', sound: takeHoldsSound() }), [dispatch]);
 
   const stoppedRun = useLeanCallback(() => {
+    besideRef.current?.abort();
     answer().runStopped();
     dispatch({ type: 'run-stopped' });
     // eslint-disable-next-line react-hooks/exhaustive-deps

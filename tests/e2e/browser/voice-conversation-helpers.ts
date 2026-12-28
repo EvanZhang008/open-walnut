@@ -19,8 +19,10 @@ import path from 'node:path'
 import { expect, test, type Page } from '@playwright/test'
 import { useSyntheticMic } from './fake-mic'
 import { dropFakes } from './route-teardown'
-import { injectEvent, MOCK_SESSION_ID, mockSession, open, waitForStream, waitForWs } from './mock-session-harness'
+import { injectEvent, MOCK_SESSION_ID, mockSession, open, takeLine, waitForStream, waitForWs } from './mock-session-harness'
 import { CANCELLED_CUE_PEAK, CUE_PEAK, SWELL } from '../../../web/src/voice/waiting-cue'
+import { buildWalnutMessage } from '../../../src/core/peers/walnut-message-tag'
+import { SAID_ALOUD_OUTCOME } from '../../../src/lib/history-session-envelope'
 import { holdsWholeTake } from '../../../web/src/voice/hear-ahead'
 
 export const LOUD = 0.3
@@ -65,7 +67,7 @@ function silentL16(ms: number): Buffer {
 
 interface Captured { sends: { message: string; hints?: unknown }[]; speaks: string[]; streamAsked: boolean[]; acks: number; cuts: { path: string; heard: unknown; sendsBefore: number }[] }
 
-export async function setup(page: Page, opts: { serverVoice: boolean; refuseMic?: boolean; pcm?: boolean; hearsSpeaker?: boolean; stopWord?: boolean }): Promise<Captured> {
+export async function setup(page: Page, opts: { serverVoice: boolean; refuseMic?: boolean; pcm?: boolean; hearsSpeaker?: boolean; stopWord?: boolean; beside?: boolean }): Promise<Captured> {
   const captured: Captured = { sends: [], speaks: [], streamAsked: [], acks: 0, cuts: [] }
   // The track says what was asked of it, as a real one does: in Chromium voice mode asks for echo
   // cancelling, so a talk-over holds the answer; in WebKit it does not, so a talk-over cuts it at once.
@@ -103,7 +105,7 @@ export async function setup(page: Page, opts: { serverVoice: boolean; refuseMic?
     const res = await route.fetch()
     const json = await res.json()
     // The flag on for this page only (the shared fixture server's config is left alone).
-    json.config.experimental = { ...(json.config.experimental ?? {}), voice_conversation: true, ...(opts.stopWord ? { voice_stop_word: true } : {}) }
+    json.config.experimental = { ...(json.config.experimental ?? {}), voice_conversation: true, ...(opts.stopWord ? { voice_stop_word: true } : {}), ...(opts.beside ? { voice_answer_beside: true } : {}) }
     await route.fulfill({ response: res, json })
   })
   await page.route('**/api/stt/transcribe**', (route) => route.fulfill({ json: { text: 'What is on today?', durationMs: 900, recordingId: 'rec-voice-1' } }))
@@ -990,6 +992,43 @@ export function registerVoiceConversationScenarios(): void {
     await column.getByTestId('voice-replay').click()
     await expect.poll(() => captured.speaks.join(' '), { timeout: 20_000 }).toBe(`${first} ${final}`)
     expect(captured.acks).toBe(0)
+  })
+
+  // The voice_answer_beside experiment (src/core/sessions/voice-aside.ts): what the session says beside its running step.
+  test('words said beside a running step are read at once and stand in the chat as the session\'s words; the turn\'s own answer follows', async ({ page }) => {
+    const captured = await setup(page, { serverVoice: true, beside: true })
+    const words = 'Still on the second part, nothing failed so far.'
+    const asked: Array<{ text: string; userUuid: string }> = []
+    let answerNow = () => {}
+    const ready = new Promise<void>((r) => { answerNow = r })
+    await page.route('**/voice/aside', async (route) => { asked.push(route.request().postDataJSON()); await ready; await route.fulfill({ json: { words } }) })
+    const column = await openVoice(page)
+    await talkAndPause(page)
+    await expect(page.getByTestId('voice-bar')).toHaveAttribute('data-phase', 'waiting', { timeout: 20_000 })
+    await expect.poll(() => asked.length, { timeout: 10_000 }).toBe(1)
+    // Asked for the very message that went out.
+    expect(JSON.stringify((await sends(page))[0])).toContain(asked[0]!.userUuid)
+    const note = buildWalnutMessage({ kind: 'notification', attrs: { from: 'Walnut', outcome: SAID_ALOUD_OUTCOME, note: 'said aloud' }, body: words })
+    await injectEvent(page, 'session:message-queued', { sessionId: MOCK_SESSION_ID, messageId: 'qm-voice-aside', message: note, source: 'voice-aside', sentBy: 'agent', enqueuedAt: new Date().toISOString() })
+    answerNow()
+    await expect.poll(() => captured.speaks, { timeout: 10_000 }).toEqual([words])
+    await expect(column.getByTestId('said-aloud')).toHaveText(words)
+    await expect(column.getByTestId('said-aloud')).toBeVisible()
+    await expect(column.locator('.provenance-card')).toHaveCount(0)
+    // Nor a mark of where it went, as a message of theirs has.
+    await injectEvent(page, 'session:messages-delivered', { sessionId: MOCK_SESSION_ID, count: 1, messageIds: ['qm-voice-aside'] })
+    await expect(column.locator('.session-msg-delivered[data-queue-id="qm-voice-aside"]')).toContainText(words)
+    await expect(column.locator('[data-queue-id="qm-voice-aside"]')).not.toContainText('Delivered')
+    // The step still runs: back to waiting, then its answer is read as any other.
+    await expect(page.getByTestId('voice-bar')).toHaveAttribute('data-phase', 'waiting', { timeout: 15_000 })
+    // The step ended: the session takes the line, and goes on from its own words.
+    await takeLine(page, 'qm-voice-aside')
+    await expect(column.getByTestId('said-aloud')).toHaveText(words)
+    const final = 'All three parts passed.'
+    await injectEvent(page, 'session:text-delta', { sessionId: MOCK_SESSION_ID, delta: final, msgId: 'msg-voice-after', taskId: '' })
+    await answer(page, final)
+    await expect.poll(() => captured.speaks, { timeout: 20_000 }).toEqual([words, final])
+    await expect(page.getByTestId('voice-bar')).toHaveAttribute('data-phase', 'listening', { timeout: 20_000 })
   })
 
   // 2026-12-21, the user: "any time I start talking, it should start taking my message", while it works too.

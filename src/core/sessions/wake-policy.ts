@@ -107,6 +107,7 @@ export const NOTICE_WAKES: Readonly<Record<string, string>> = {
   sign_in_done: 'the user signed in and handed the tab back while no call of the session waited on it: it carries on in that tab',
   sign_in_stopped: 'the user ended a sign-in ask without signing in while no call of the session waited on it: it must take another way',
   'host-exec-granted': 'the user allowed the command on another host the session waits on: it runs it now',
+  'said-aloud': 'the words the session just said aloud beside its running step (voice-aside.ts): it reads them with the message they answer, or it says them again',
   'task-dir-size': 'the host\'s disk is low and this task\'s directory is large: only its owner knows what to delete',
 };
 
