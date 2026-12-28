@@ -18,10 +18,10 @@ import type { OrgThread } from '@/api/org-threads';
 import type { SweepAsks } from '../../../../src/core/org/thread-sweep';
 import type { AckStays } from './ack-stay';
 import { pinnedOf } from './keys-below';
-import { LIGHT_DECIDES, sweepFramesOf } from './thread-sweep-frame';
+import { LIGHT_DECIDES, SWEEP_FRAME, sweepFramesOf } from './thread-sweep-frame';
 import { HOLDS } from './thread-light-news';
 import { bringUnderBar, headRoomOf, listBarOf, whileSettling } from './thread-focus';
-import { barLinePx, barStuck } from './thread-list-bar-model';
+import { barLinePx, barStuck, listRowOf } from './thread-list-bar-model';
 import type { PageSweep } from './thread-sweep-page-model';
 import type { TimeNeeds } from './time-needs';
 
@@ -50,9 +50,12 @@ const ASKS: Record<AskKind, string> = {
   // A message with a status, and the box of one that has none (an older server's), known by its key.
   read: `:is([data-needs-him]:not([data-each="decide"]), .org-thread-box:not(.is-request, [data-kind="decision"]):has([data-testid="org-thread-entry-ack"]))${LIVE}`,
 };
+const asks = (kind: AskKind): string => `${ASKS[kind]}, ${news(kind)}`;
+/** `el` itself still waits for him as one of `kind`. */
+export const waits = (el: Element, kind: AskKind): boolean => el.matches(asks(kind));
 /** The answers of `kind` a card draws that wait for him, each once. */
 export function asksIn(card: Element, kind: AskKind): HTMLElement[] {
-  const all = [...card.querySelectorAll<HTMLElement>(`${ASKS[kind]}, ${news(kind)}`)];
+  const all = [...card.querySelectorAll<HTMLElement>(asks(kind))];
   return all.filter((el) => !all.some((x) => x !== el && x.contains(el)));
 }
 
@@ -87,6 +90,56 @@ export function turnOf(stops: readonly Stop[], el: Element, many: ReadonlyMap<st
   return 0;
 }
 
+/** The places a key goes through, kept from one look to the next (keepWalks). */
+export interface Walk {
+  stops: readonly Stop[];
+  /** Each stands on the page after the one before it, so those over the bar come first. False: each is looked at. */
+  down: boolean;
+  /** How many come before the first that is not drawn at all, which stands nowhere yet. */
+  end: number;
+  /** Where the last look found the first one under the bar: the next look starts there, for most scrolls move it by one or none. */
+  near: number;
+  /** The answer he was brought to, and the last of `stops` that is it or stands before it. */
+  past?: { el: Element; i: number };
+}
+function walkOf(stops: Stop[]): Walk {
+  const drawn = stops.flatMap((s) => (s.el ? [s.el] : [])), end = stops.findIndex((s) => !s.el);
+  return { stops, end: end < 0 ? stops.length : end, down: drawn.every((el, i) => !i || !!(drawn[i - 1]!.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING)), near: 0 };
+}
+
+/** What the places are found by: the attributes of the selectors above (their own words, so none is forgotten), and those a card is known by. */
+const FOUND_BY = [...new Set([...[...Object.values(ASKS), LIVE].join().matchAll(/\[([\w-]+)/g)].map((m) => m[1]!)), HOLDS, SWEEP_FRAME, 'data-copy', 'data-thread-id', 'data-group', 'class'];
+
+/** The places of both kinds in one list, as it draws them now. */
+export interface KeptWalks { root: HTMLElement; of: (count: { cards: readonly string[]; have: Record<AskKind, Pick<ReadonlySet<string>, 'has'>> }) => Record<AskKind, Walk>; stop: () => void }
+/**
+ * Keeps them: found again only once the list drew something else or the count is another. A scroll changes neither, and looks at
+ * places alone (2026-12-28: a frame after each scroll looked through every card four times, and measured every answer over the bar).
+ */
+export function keepWalks(root: HTMLElement): KeptWalks {
+  let kept: { count: object; walks: Record<AskKind, Walk> } | null = null;
+  const heard = (all: MutationRecord[]) => {
+    if (!kept || !all.length) return;
+    // The bar stands in the list and says where he is as he scrolls: no card of it. A class counts on a box alone.
+    const bar = listRowOf(root);
+    if (all.some((m) => !bar?.contains(m.target) && (m.attributeName !== 'class' || (m.target as Element).matches('.org-thread-box')))) kept = null;
+  };
+  const drawn = new MutationObserver(heard);
+  drawn.observe(root, { childList: true, subtree: true, attributes: true, attributeFilter: FOUND_BY });
+  return {
+    root,
+    of: (count) => {
+      heard(drawn.takeRecords());
+      if (kept?.count !== count) {
+        const frames = sweepFramesOf(root), walk = (kind: AskKind) => walkOf(stopsOf(root, count.cards, count.have[kind], kind, frames));
+        kept = { count, walks: { decide: walk('decide'), read: walk('read') } };
+      }
+      return kept.walks;
+    },
+    stop: () => { drawn.disconnect(); kept = null; },
+  };
+}
+
 /** The room the options of a question keep over them for the question itself (px). */
 const QUESTION = 80;
 /** Where the options of the question `el` stand, or null. Read from the options themselves: their list draws no box of its own. */
@@ -94,9 +147,11 @@ function optionsOf(el: HTMLElement): { top: number; bottom: number } | null {
   const all = [...(el.querySelector('.org-answer-options')?.children ?? [])].map((x) => x.getBoundingClientRect()).filter((x) => x.height > 0);
   return all.length ? { top: Math.min(...all.map((x) => x.top)), bottom: Math.max(...all.map((x) => x.bottom)) } : null;
 }
+/** The card, or the item of By conversation, an answer stands in. */
+export const cardOf = (el: Element): HTMLElement | null => el.closest<HTMLElement>('.org-thread:not(.thread-decision-only), .thread-time-item');
 /** What comes to the top for the answer `el`, and how much stays over it. */
 function placeOf(root: HTMLElement, el: HTMLElement): { to: HTMLElement; over: number } {
-  const bar = headRoomOf(root), card = el.closest<HTMLElement>('.org-thread:not(.thread-decision-only), .thread-time-item');
+  const bar = headRoomOf(root), card = cardOf(el);
   if (!card || card === el) return { to: el, over: bar };
   const list = scrollerOf(card), view = viewOf(card), pad = list ? parseFloat(getComputedStyle(list).scrollPaddingTop) || 0 : 0;
   const at = el.getBoundingClientRect(), options = optionsOf(el);
@@ -138,21 +193,54 @@ export const GONE_ON = 200;
 const lineOf = (root: HTMLElement): number => { const bar = listBarOf(root); return bar ? bar.getBoundingClientRect().bottom + (barLinePx(bar) && barStuck(bar) ? barLinePx(bar) : 0) : viewOf(root).top; };
 /** How far `el` stands under the bar. */
 export const offOf = (root: HTMLElement, el: HTMLElement): number => el.getBoundingClientRect().top - lineOf(root);
-const topOf = (root: HTMLElement, s: Stop): number => (!s.el ? Infinity : (s.drawn ? placeOf(root, s.el).to : s.el).getBoundingClientRect().top);
+const topOf = (el: Element): number => el.getBoundingClientRect().top;
+
+/** What comes to the top for `s` is `over` (true of every height over one it is true of). It is never under the answer nor over its card, so only between the two is it worked out. */
+function placeIs(over: (top: number) => boolean, root: HTMLElement, s: Stop): boolean {
+  if (!s.el) return false;
+  const at = s.el.getBoundingClientRect(), card = s.drawn ? cardOf(s.el) : null;
+  if (!card || card === s.el) return over(at.top);
+  // One with no box (in a part of the card he folded) says nothing of where its place is.
+  if (at.height > 0) { if (over(at.top)) return true; if (!over(topOf(card))) return false; }
+  return over(topOf(placeOf(root, s.el).to));
+}
+
+/** The first of 0 to `n` that `is`, where all after one that is are too; `n` with none. Looked for outward from `near`, in ever longer steps, then between the two it lies in: as many looks for a long list as for a short one while it is near. */
+function firstNear(n: number, near: number, is: (i: number) => boolean): number {
+  let not = -1, yes = n;
+  for (let i = Math.min(near, n - 1), step = 1; yes - not > 1; step *= 2) {
+    if (is(i)) yes = i; else not = i;
+    i = Math.min(yes - 1, Math.max(not + 1, not < 0 ? yes - step : yes === n ? not + step : (not + yes) >> 1));
+  }
+  return yes;
+}
+
+/** The first of `walk` whose place is under `line`, or the first that is not drawn at all. Their count with none. */
+function firstUnder(root: HTMLElement, walk: Walk, line: number): number {
+  const { stops } = walk;
+  // One with no box stands nowhere: the search goes by those before it, and the look at each from there passes it.
+  const maybe = (k: number) => { const at = stops[k]!.el!.getBoundingClientRect(); return !at.height || at.top > line; };
+  let i = walk.down ? firstNear(walk.end, walk.near, maybe) : 0;
+  // An answer under the line whose card or Request starts over it is passed too.
+  for (; i < stops.length; i += 1) { const s = stops[i]!; if (!s.el || (topOf(s.el) > line && !placeIs((top) => top <= line, root, s))) break; }
+  walk.near = i;
+  return i;
+}
 
 /** Where a press of the key goes now, and whether that is over what he sees. Null with nowhere to go. */
-export function nextStop(root: HTMLElement, stops: readonly Stop[], kind: AskKind, here: Here | null): { stop: Stop; up: boolean } | null {
+export function nextStop(root: HTMLElement, walk: Walk, kind: AskKind, here: Here | null): { stop: Stop; up: boolean } | null {
+  const { stops } = walk;
   if (!stops.length) return null;
   const line = lineOf(root);
   let i = -1;
   if (here?.kind === kind && here.el.isConnected && Math.abs(offOf(root, here.el) - here.off) <= GONE_ON) {
     // The last one he was brought to, or, acted on since, what stands before its place.
-    stops.forEach((s, k) => { if (s.el && (s.el === here.el || s.el.compareDocumentPosition(here.el) & Node.DOCUMENT_POSITION_FOLLOWING)) i = k; });
-  } else if ((scrollerOf(root)?.scrollTop ?? 0) >= 8) {
-    // Its place is never under the answer itself, so one that is over the line needs no look at where its Request starts.
-    const below = stops.findIndex((s) => !s.el || (s.el.getBoundingClientRect().top > line + 24 && topOf(root, s) > line + 24));
-    i = (below < 0 ? stops.length : below) - 1;
-  }
+    if (walk.past?.el !== here.el) {
+      stops.forEach((s, k) => { if (s.el && (s.el === here.el || s.el.compareDocumentPosition(here.el) & Node.DOCUMENT_POSITION_FOLLOWING)) i = k; });
+      walk.past = { el: here.el, i };
+    }
+    i = walk.past.i;
+  } else if ((scrollerOf(root)?.scrollTop ?? 0) >= 8) i = firstUnder(root, walk, line + 24) - 1;
   const stop = stops[(i + 1) % stops.length]!;
-  return { stop, up: topOf(root, stop) < line - 4 };
+  return { stop, up: placeIs((top) => top < line - 4, root, stop) };
 }

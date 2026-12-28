@@ -13,13 +13,13 @@ import { frameLater } from '@/utils/frame-later';
 import type { SweepAsks } from '../../../../src/core/org/thread-sweep';
 import { needsHim5 } from '../../../../src/core/org/thread-status5';
 import type { ServedStatus5 } from './conversation-status';
-import { GONE_ON, asksIn, isNews, nextStop, offOf, stopsOf, turnOf, type AskKind, type Here, type LightSweep, type Stop } from './light-bar-land';
+import { GONE_ON, asksIn, cardOf, isNews, keepWalks, nextStop, offOf, turnOf, waits, type AskKind, type Here, type KeptWalks, type LightSweep, type Stop } from './light-bar-land';
 import { goToLost, lostIsUp, nextLost, rowOfLost } from './light-bar-lost';
 import { useNotSentIn } from './not-sent';
 import { asksLeft } from './thread-pressed';
 import { NEWS_SHOWN } from './useNewsLater';
 import { heldBy } from './thread-sweep-page-model';
-import { LIGHT_HERE as HERE, stopIdOf, sweepFrameOf, sweepFramesOf } from './thread-sweep-frame';
+import { LIGHT_HERE as HERE, stopIdOf, sweepFrameOf } from './thread-sweep-frame';
 
 /** What the bar counts: over the whole list, its cards that need him as drawn, and how many of each those that have some hold. */
 export interface LightCount extends SweepAsks { cards: readonly string[]; have: Record<AskKind, ReadonlyMap<string, number>> }
@@ -51,8 +51,6 @@ export function lightCount({ sweep, rows, stays, now }: Pick<LightSweep, 'sweep'
 
 const NO_CARDS: ReadonlyMap<string, number> = new Map();
 const NOTHING: LightCount = { decide: 0, read: 0, cards: [], have: { decide: NO_CARDS, read: NO_CARDS } };
-/** The card, or the item of By conversation, an answer stands in. */
-const frameOf = (el: Element): HTMLElement | null => el.closest<HTMLElement>('.org-thread:not(.thread-decision-only), .thread-time-item');
 /** On the card of the answer a press brought him to, which has HERE (thread-light-bar.css). */
 const HERE_CARD = 'data-light-landed';
 
@@ -86,22 +84,28 @@ export function useLightBar(light: LightSweep | null): LightBar {
     el?.removeAttribute(HERE);
     el?.closest(`[${HERE_CARD}]`)?.removeAttribute(HERE_CARD);
   }, []);
-  // Where each key would go now: its arrow says up when that is over what he sees; and which of its kind the marked one is. Read a frame after something moved, never in a commit.
+  const kept = useRef<KeptWalks | null>(null);
+  /** The places the keys go through in `root`, as it is drawn now. */
+  const walks = useLeanCallback((root: HTMLElement) => {
+    if (kept.current?.root !== root) { kept.current?.stop(); kept.current = keepWalks(root); }
+    return kept.current.of(at.current.count);
+  }, []);
+  // Where each key would go now: its arrow says up when that is over what he sees; and which of its kind the marked one is. Read a frame after something moved, never in a commit; after a scroll it reads places alone, and as few in a long list.
   const read = useLeanCallback(() => {
     const { light: l, count: c } = at.current, root = l?.root.current;
     if (!root) return;
     const h = here.current;
-    look.current?.(root, h?.el.isConnected && Math.abs(offOf(root, h.el) - h.off) < 4 ? frameOf(h.el) : null);
+    look.current?.(root, h?.el.isConnected && Math.abs(offOf(root, h.el) - h.off) < 4 ? cardOf(h.el) : null);
     if (h && (!h.el.isConnected || Math.abs(offOf(root, h.el) - h.off) > GONE_ON)) drop();
-    else if (h?.el.hasAttribute(HERE) && h.el.closest('.org-thread, .thread-time-item') !== h.el && !asksIn(h.el.parentElement!, h.kind).includes(h.el)) h.el.removeAttribute(HERE);
-    const frames = sweepFramesOf(root), stops = (kind: AskKind) => stopsOf(root, c.cards, c.have[kind], kind, frames), all = { decide: stops('decide'), read: stops('read') };
-    const on = here.current?.el.hasAttribute(HERE) ? here.current : null, n = on ? turnOf(all[on.kind], on.el, c.have[on.kind]) : 0, now = on && n ? { kind: on.kind, n } : null;
+    else if (h?.el.hasAttribute(HERE) && h.el.closest('.org-thread, .thread-time-item') !== h.el && !waits(h.el, h.kind)) h.el.removeAttribute(HERE);
+    const all = walks(root);
+    const on = here.current?.el.hasAttribute(HERE) ? here.current : null, n = on ? turnOf(all[on.kind].stops, on.el, c.have[on.kind]) : 0, now = on && n ? { kind: on.kind, n } : null;
     if (now?.kind !== turned.current?.kind || now?.n !== turned.current?.n) { turned.current = now; setTurn(now); }
     const of = (kind: AskKind) => !!nextStop(root, all[kind], kind, here.current)?.up, is = { decide: of('decide'), read: of('read'), lost: lostIsUp(root, at.current.lost, lostAt.current) };
     if (is.decide === said.current.decide && is.read === said.current.read && is.lost === said.current.lost) return;
     said.current = is;
     setUp(is);
-  }, [drop]);
+  }, [drop, walks]);
   const later = useRef<ReturnType<typeof frameLater> | null>(null);
   useEffect(() => {
     const root = light?.root.current, box = root ? scrollBoxOf(root) : null;
@@ -112,7 +116,7 @@ export function useLightBar(light: LightSweep | null): LightBar {
     // Cards drawn since, or his answer opened: what is under the bar moved with no scroll.
     const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => go());
     ro?.observe(root, { box: 'border-box' }); // the keeper's room is a padding of it
-    return () => { box.removeEventListener('scroll', go); ro?.disconnect(); go.cancel(); drop(); look.current?.(null, null); };
+    return () => { box.removeEventListener('scroll', go); ro?.disconnect(); go.cancel(); drop(); kept.current?.stop(); kept.current = null; look.current?.(null, null); };
   }, [light?.root, !light, read, drop]); // eslint-disable-line react-hooks/exhaustive-deps -- once the list has a sweep
   useEffect(() => { later.current?.(); }, [count, lost.length]);
 
@@ -138,16 +142,16 @@ export function useLightBar(light: LightSweep | null): LightBar {
         const was = here.current;
         if (was?.el !== a) drop();
         here.current = { kind, el: a, off: offOf(root, a) };
-        const frame = frameOf(a);
+        const frame = cardOf(a);
         if (was?.el !== a && frame !== a) { a.setAttribute(HERE, ''); frame?.setAttribute(HERE_CARD, ''); }
         later.current?.();
       },
       end: drop,
       // The next of its kind, then of the other; never the one he just acted on, which the page may still draw as his to do.
       next: () => {
-        const { light: now, count: c } = at.current;
+        const now = at.current.light;
         for (const k of [kind, kind === 'read' ? 'decide' : 'read'] as const) {
-          const to = nextStop(root, stopsOf(root, c.cards, c.have[k], k), k, here.current)?.stop;
+          const to = nextStop(root, walks(root)[k], k, here.current)?.stop;
           if (!now || !to || to.el === here.current?.el || (to.card === card && !to.drawn)) continue;
           land(now, to, k);
           return true;
@@ -155,13 +159,13 @@ export function useLightBar(light: LightSweep | null): LightBar {
         return false;
       },
     });
-  }, [drop]);
+  }, [drop, walks]);
   const next = useLeanCallback((kind: AskKind) => {
-    const { light: l, count: c } = at.current, root = l?.root.current;
-    const to = root ? nextStop(root, stopsOf(root, c.cards, c.have[kind], kind), kind, here.current) : null;
+    const { light: l } = at.current, root = l?.root.current;
+    const to = root ? nextStop(root, walks(root)[kind], kind, here.current) : null;
     if (!l || !root || !to) return;
     land(l, to.stop, kind);
-  }, [land]);
+  }, [land, walks]);
   const landAt = useLeanCallback((card: HTMLElement, el: HTMLElement, kind: AskKind) => {
     const l = at.current.light, id = stopIdOf(card);
     if (l && id) land(l, { card: id, el, drawn: true }, kind);
