@@ -268,9 +268,9 @@ export function fileReplies(e: Edit, before: OrgThread | undefined, madeHere: bo
     const own = before && !carried && hisOwnWords(before, t.messages), asksNow = t.state === 'needs' && before?.state !== 'needs';
     if (own && (asksNow || t.reply_by !== 'human' || summaryParts(t).head !== own) && !e.keys().some((k) => e.head(k)!.replies().some((r) => r.text === own))) {
       fileCarried(e.head(latest)!, e.round(latest, FIRST_ROUND), { ...summaryAsReply(before, own, 'update'), filedAt: at, placed: true });
-      // A note he has not read under them would be counted nowhere under the question.
-      if (asksNow && words === prev) notes.set(latest, [...(notes.get(latest) ?? []), ...replacedWords(before, own)]);
     }
+    // What this write takes off the card, whatever it puts there: other words, none, or a question asked now over his own words, which never shows what stood under them.
+    if (before && !carried && (words !== prev || (own && asksNow))) notes.set(latest, [...(notes.get(latest) ?? []), ...replacedWords(before, (words === prev && own ? own : words) ?? '')]);
     const put = !!words?.trim() && (t.reply !== base.reply || words !== prev) && !(carried && onlyCarried(words, carried));
     // The words it wrote before: the line names now which they answer, or says them again for one of his that waits.
     const named = !!words && !put && !!place && namesNow(e, { at, text: words, kind: 'answer', from: 'summary', named: true, ...(t.reply_sid ? { sid: t.reply_sid } : {}) }, place, spoke && !!was && said?.kind === 'answer' && stillWaiting(was).some((w) => w.req !== undefined && requestKey(w.req, w.node) === place.key));
@@ -295,7 +295,6 @@ export function fileReplies(e: Edit, before: OrgThread | undefined, madeHere: bo
         else if (its || !stands) push(its ?? grownIn(e, latest, ev) ?? latest, ev);
         else push(...unnamedPlace(e, ev, stands.to, once ? undefined : grownIn(e, latest, ev), once?.key ?? latest));
       }
-      if (put && !carried) for (const old of replacedWords(before, words)) notes.set(latest, [...(notes.get(latest) ?? []), old]);
     }
     const asks = t.state === 'needs' && !t.closed && (!!t.ask || !!t.options?.length);
     // Asked now, or asked while nothing kept it (a thread numbered now, a decision put while the switch was off).
@@ -718,9 +717,11 @@ function withoutNote(whole: Filing): { ev: Filing; older: string[] } {
  * when none says them (fileOlder), as on a thread written before its replies were kept. A card never
  * holds a copy of them under the new ones (2026-12-25: 95 replies stood on their cards twice). The words of
  * a decision that waits are its question, put otherwise now: that reply says it, so only a note under them is told.
+ * A note under them stands nowhere else, so it is kept read too, with the read mark it had (2026-12-28).
  */
-function replacedWords(before: OrgThread | undefined, now: string): string[] {
-  return before && summaryUnread(before as unknown as ViewThread) ? summaryWordsOf(before).filter((w) => !standsIn(w, now)) : [];
+function replacedWords(before: OrgThread, now: string): string[] {
+  const unread = summaryUnread(before as unknown as ViewThread), { head } = summaryParts(before);
+  return summaryWordsOf(before).filter((w) => (unread || w !== head) && !standsIn(w, now));
 }
 
 /**
@@ -839,8 +840,9 @@ function fileOlder(e: Edit, key: string, note: string, newAt: string, at: string
     const held = [t.opener, ...t.messages].flatMap((m) => validReplies((m as Partial<Msg> | undefined)?.replies)).find((r) => saysNote(r.text, note));
     if (held) { found = { at: held.at, kind: held.kind === 'ask' ? 'update' : held.kind, ...(isTold(held) ? { told: true as const } : {}), text: held.text, from: held.from === 'opener' ? 'summary' : held.from, ...withoutUndef({ sid: held.sid, host: held.host, msgId: held.msgId, write: held.write, acted: held.acted }) }; continue; }
     const said = summaryParts(t);
-    const text = saysNote(said.head, note) ? said.head : said.note && saysNote(said.note, note) ? note : null;
-    if (text) found = summaryAsReply(t, text, t.state === 'answered' ? 'answer' : 'update');
+    const text = saysNote(said.head, note) ? said.head : (said.note && saysNote(said.note, note)) || earlierNoteOf(t) === note ? note : null;
+    // A note is older than the words it stood under, and not by who wrote those.
+    if (text) { const its = summaryAsReply(t, text, t.state === 'answered' ? 'answer' : 'update'); found = text === note && text !== said.head ? { ...its, at: new Date((Date.parse(its.at) || Date.parse(at)) - 1).toISOString() } : its; }
   }
   const head = e.head(key)!;
   // Older words never settle the question that waits on him there (thread-requests.ts standingAsk).

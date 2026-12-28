@@ -11,7 +11,9 @@
  */
 import { eachMessageRead } from './reads-nothing.js';
 import { waitingOnCard } from './asked-answer.js';
-import { descriptionOf } from './thread-reply-view.js';
+import { clipTo, THREAD_ANSWER_MAX } from './thread-answer-max.js';
+import { descriptionOf, splitEarlier } from './thread-reply-view.js';
+import { standsIn } from './thread-text-stands.js';
 import { saysSummary } from './thread-status5.js';
 import { decisionSettled, FIRST_ROUND, isPointerThread, validReplies, type ThreadReply } from './thread-requests.js';
 import { Edit } from './thread-requests-edit.js';
@@ -22,6 +24,11 @@ import type { OrgThread } from './threads-model.js';
 const flat = (s: string): string => s.replace(/\s+/g, ' ').trim();
 /** `r` asks the decision the card shows now (`ask`, its words): by its id, or, with none, by those words or its time. An older question there is another one. */
 const asksIt = (r: ThreadReply, t: OrgThread, ask: string): boolean => r.kind === 'ask' && (t.askId ? r.askId === t.askId : !r.askId && (flat(r.ask ?? r.text) === flat(ask) || r.at === t.needsAt));
+
+/** The words that stand over the decision on the card. */
+const over = (t: OrgThread): string => descriptionOf(t)?.trim() ?? '';
+/** The agent's write took the card out of needs, still open: from here only its message asks the decision. */
+const leftNeeds = (t: OrgThread): boolean => t.state !== 'needs' && !t.closed && t.by !== 'human';
 
 /** The decision's message, on the request it goes under: a new one, or (`name`) the one there that a later result stands over. */
 type Unfiled = { key: string; reply: Omit<ThreadReply, 'name'> & { name?: string } };
@@ -40,7 +47,7 @@ function unfiledAsk(t: OrgThread): Unfiled | null {
   // One he answered under this id is no decision to ask again.
   if (!key || (bare.id && holdsAsk(e))) return null;
   // The words over a decision are its own, unless a message says them already: said once.
-  const words = descriptionOf(t)?.trim(), said = !!words && [t.opener, ...t.messages].some((m) => validReplies(m?.replies).some((r) => saysSummary(t, r.text)));
+  const words = over(t), said = !!words && [t.opener, ...t.messages].some((m) => validReplies(m?.replies).some((r) => saysSummary(t, r.text)));
   return { key, reply: {
     at, filedAt: at, kind: 'ask', from: 'ask', placed: true, text: (!said && words) || bare.ask, ...askOf(t, 'ask'),
     ...(t.reply_by && t.reply_by !== 'human' ? { by: t.reply_by } : {}), ...(t.reply_sid ? { sid: t.reply_sid } : {}), ...(t.reply_host ? { host: t.reply_host } : {}),
@@ -64,6 +71,19 @@ export function withAskFiled(t: OrgThread): OrgThread {
   return e.t;
 }
 
+/**
+ * The message that asks the decision `t` waits on, holding every word he reads over it: on an older card the explanation stands on
+ * the card alone, or in a message counted as handled, and the message asks the bare question. A write that takes the card out of
+ * needs then left him the question without what he decides by (2026-12-28: 8 of 90 real cards). Null where it says them, or an unread message does.
+ */
+function explainedAsk(t: OrgThread): { key: string; name: string; text: string } | null {
+  if (!eachMessageRead() || isPointerThread(t) || t.state !== 'needs' || t.reply_by === 'human') return null;
+  const words = splitEarlier(over(t)).head.trim(), asks = waitingOnCard(t).find((w) => w.kind === 'own' && w.r && asksIt(w.r, t, w.ask))?.r;
+  if (!words || !asks || [t.opener, ...t.messages].some((m) => validReplies(m?.replies).some((r) => (r.name === asks.name && r.at === asks.at || !r.acted) && standsIn(words, r.text)))) return null;
+  const e = new Edit(t), key = e.keys().find((k) => e.head(k)!.replies().some((r) => r.name === asks.name && r.at === asks.at));
+  return key ? { key, name: asks.name, text: clipTo(standsIn(asks.text, words) || flat(asks.text) === flat(asks.ask ?? '') ? words : `${asks.text}\n\n${words}`, THREAD_ANSWER_MAX) } : null;
+}
+
 /** `was` with the numbers this write gives the messages of a card that had none (`now`). */
 function numberedAs(was: OrgThread, now: OrgThread): OrgThread {
   if (new Edit(was).keys().length) return was;
@@ -78,10 +98,17 @@ export function fileAsks(changed: readonly Edit[], before: Map<string, OrgThread
   for (const e of changed) {
     const stored = before.get(e.t.id), was = stored && numberedAs(stored, e.t), ask = was && unfiledAsk(was);
     // One hidden by a later result is asked by the card's own state while it is in needs: only a write of the agent that takes it out needs the mark.
-    if (!ask || (ask.reply.name && (e.t.state === 'needs' || e.t.closed || e.t.by === 'human'))) continue;
+    if (!ask || (ask.reply.name && !leftNeeds(e.t))) continue;
     // By the name it has now: numbering a card files its old answers too, and a message with no id yet is known by its name.
     const filed = put(e, ask), had = new Edit(was), head = had.head(ask.key)!;
     if (filed) head.set({ replies: [...head.replies(), filed] }); else if (ask.reply.name) put(had, ask);
+    before.set(was.id, had.t);
+  }
+  for (const e of changed) {
+    const was = before.get(e.t.id), told = was && leftNeeds(e.t) ? explainedAsk(was) : null;
+    if (!was || !told) continue;
+    const had = new Edit(was);
+    for (const on of [had, e]) { const head = on.head(told.key); head?.set({ replies: head.replies().map((r) => (r.name === told.name && !r.acted ? { ...r, text: told.text } : r)) }); }
     before.set(was.id, had.t);
   }
 }

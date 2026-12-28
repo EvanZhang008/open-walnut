@@ -85,6 +85,30 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
     if (patch.ask) expect(said(is).filter((r) => r.kind === 'ask')).toEqual([expect.objectContaining({ ask: ASK.ask, text: patch.reply || ASK.ask })])
   })
 
+  const UNDER = 'The old trays are in the shed.', noted = { replyEarlier: UNDER, replyKey: replyKeyOf(HIS) }
+  it.each<[string, Raw[]]>([
+    ['a write that clears the card', [{ reply: '' }]], ['a question with the text cleared', [{ ...ASK, reply: '' }]], ['other words', [{ reply: NEXT, state: 'answered' }]],
+    ['a state alone, then other words', [{ state: 'working' }, { reply: NEXT }]],
+  ])('%s: a note of the agent under his words is a message of its own, once, also when he has read it', async (_what, patches) => {
+    // Read: by his Acknowledge of that text alone, or of the card by an older version, which left only its `known` mark: every answer up to that message of his, read by him at that time.
+    const reads: Array<[Raw, boolean]> = [[{}, true], [{ entriesRead: { description: at(50) } }, false], [{ known: { through: 'tm-000000000001', by: 'human', at: at(55) } }, false]]
+    for (const [mark, unread] of reads) {
+      await put(card({ ...noted, ...mark }))
+      for (const p of patches) await patchThread(N, ID, p as never, BY)
+      const notes = said(await stored()).filter((r) => r.text.includes(UNDER))
+      expect(notes.map((r) => [r.text, r.by === 'human', JSON.stringify(mark), !r.acted])).toEqual([[UNDER, false, JSON.stringify(mark), unread]])
+      expect(said(await stored()).filter((r) => r.text === HIS)).toEqual([expect.objectContaining(mine)])
+      await fsp.rm(path.join(dir, `${N}.json`), { force: true }); closeThreadsDb(); _resetThreadsBackendForTesting(false)
+      await fsp.rm(WALNUT_HOME, { recursive: true, force: true }); await fsp.mkdir(dir, { recursive: true }); await updateConfig({ experimental: LIVE_THREADS_FLAGS } as never)
+    }
+  })
+
+  it('a card whose words have a time that is none is written all the same', async () => {
+    await put(card({ ...noted, replyAt: 'soon' }))
+    await patchThread(N, ID, { reply: NEXT, state: 'answered' }, BY)
+    expect((await stored()).reply).toContain(NEXT)
+  })
+
   it('a note of the agent under his words stays his to read when a question comes with no text', async () => {
     await put(card({ replyEarlier: 'The trays are in the shed.', replyKey: replyKeyOf(HIS) }))
     await patchThread(N, ID, ASK as never, BY)

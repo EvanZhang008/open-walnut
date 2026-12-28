@@ -14,10 +14,11 @@ import { WALNUT_HOME } from '../../../src/constants.js'
 import { updateConfig } from '../../../src/core/config-manager.js'
 import { waitingOnCard } from '../../../src/core/org/asked-answer.js'
 import { validReplies } from '../../../src/core/org/thread-requests.js'
+import { replyKeyOf } from '../../../src/core/org/thread-reply-view.js'
 import { status5Of } from '../../../src/core/org/thread-status5.js'
 import { closeThreadsDb } from '../../../src/core/org/threads-db.js'
 import { _resetThreadsBackendForTesting } from '../../../src/core/org/threads-backend.js'
-import { fileThreadMessage, patchThread, readThreads } from '../../../src/core/org/threads-store.js'
+import { fileThreadMessage, patchThread, readThreads, rewriteThreads } from '../../../src/core/org/threads-store.js'
 import { refreshPromptInputs } from '../../../src/core/sessions/prompt-inputs.js'
 import { LIVE_THREADS_FLAGS } from '../../helpers/live-threads-flags.js'
 
@@ -50,6 +51,32 @@ describe.each([['files', false], ['the database', true]] as const)('a decision w
     // Done says no more of the decision than before.
     const done = await node({ state: 'answered', reply: 'The gate is painted.' })
     expect([waits(done), said(done)[0]]).toEqual([[['Oak or pine?', 'Oak,Pine']], ['ask', WORDS, 'unread']])
+  })
+
+  /** Older cards: the decision's message asks the bare question, and what he decides by stands over it on the card, or in a message counted as handled. */
+  const older = async (handled: boolean) => {
+    const file = structuredClone(await readThreads(N)) as Raw, t = file.threads.find((x: Raw) => x.id === id), m = t.messages.find((x: Raw) => x.replies?.some((r: Raw) => r.kind === 'ask')), ask = m.replies.find((r: Raw) => r.kind === 'ask')
+    ask.text = ask.ask
+    if (handled) m.replies.unshift({ id: 'rp-00000000beda', name: 'A9', kind: 'update', from: 'summary', text: WORDS, at: ask.at, filedAt: ask.filedAt, by: BY, acted: { at: ask.at, how: 'done' } })
+    closeThreadsDb(); _resetThreadsBackendForTesting(false); await rewriteThreads(N, () => ({ file, ids: new Set([id]) })); _resetThreadsBackendForTesting(onDb)
+  }
+  it.each([['wip', 'working', false], ['snoozed', 'pending', false], ['done', 'answered', false], ['wip, the words in a handled message', 'working', true]])('a write that says %s leaves an older card\'s question the words over it', async (_how, state, handled) => {
+    await older(handled)
+    const after = await node({ state, reply: MORE })
+    expect(said(after).filter(([kind]) => kind === 'ask')).toEqual([['ask', WORDS, 'unread']])
+    expect([waits(after), status5Of(after as never, Date.now()).thread]).toEqual([[['Oak or pine?', 'Oak,Pine']], 'decide'])
+    // Said once: a second write changes it no more.
+    expect(said(await node({ state, reply: 'The gate is painted.' })).filter(([kind]) => kind === 'ask')).toEqual([['ask', WORDS, 'unread']])
+  })
+
+  it('a note under the words of an older card\'s question is kept as a message of its own', async () => {
+    const NOTE = 'The old posts are behind the shed.', file = structuredClone(await readThreads(N)) as Raw, t = file.threads.find((x: Raw) => x.id === id)
+    t.messages.flatMap((x: Raw) => x.replies ?? []).find((r: Raw) => r.kind === 'ask').text = 'Oak or pine?'
+    Object.assign(t, { replyEarlier: NOTE, replyKey: replyKeyOf(t.reply) })
+    closeThreadsDb(); _resetThreadsBackendForTesting(false); await rewriteThreads(N, () => ({ file, ids: new Set([id]) })); _resetThreadsBackendForTesting(onDb)
+    const after = said(await node({ state: 'working', reply: MORE }))
+    expect(after.filter(([kind]) => kind === 'ask')).toEqual([['ask', WORDS, 'unread']])
+    expect(after.filter(([, text]) => text.includes(NOTE)).map(([kind, text]) => [kind, text])).toEqual([['words', NOTE]])
   })
 
   it('with since_you_wrote and no state it is one more message too', async () => {
