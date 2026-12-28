@@ -4,7 +4,7 @@
  * model with the project's defaults, the task's own workspace, a quick chat's own folder. The draft
  * shows this answer, so it cannot say one mode and start in another.
  */
-import { resolveEngine } from '../agents/engine-registry.js'
+import { engineCaps, resolveEngine } from '../agents/engine-registry.js'
 import { getConfig } from '../config-manager.js'
 import { resolveModelSwitchValue, type SessionEngine, type SessionMode } from '../types.js'
 import { mobileWorkspacePlace } from '../workspaces/launch.js'
@@ -65,10 +65,12 @@ export async function mobileLaunchMode(ask: LaunchModeAsk): Promise<LaunchModeAn
   // A workspace that is not ready refuses the start; its folder's settings are then the ones asked about.
   const place = ask.taskId && ask.cwd ? await mobileWorkspacePlace(ask.taskId, ask.cwd, ask.host).catch(() => null) : null
   const runs = pick.model ?? model
+  // The engines whose mode is read from Claude Code's settings (resolveEngineLaunchMode asks the same).
+  const claudeModes = engineCaps(engine).modeControl === 'claude-modes'
   const own = await answer(engine, place ? place.host : ask.host, place?.cwd ?? ask.cwd,
-    engine === 'claude' && (!runs || runs === 'default') ? walnutDefaultModel(config) : runs)
+    claudeModes && (!runs || runs === 'default') ? walnutDefaultModel(config) : runs)
   // The source's local settings are not in the copy the session runs in: a mode they name is not this start's.
-  if (source && engine === 'claude' && own.source === 'settings' && await namesLocalMode(source.host, source.cwd)) return { ...own, degraded: true }
+  if (source && claudeModes && own.source === 'settings' && await namesLocalMode(source.host, source.cwd)) return { ...own, degraded: true }
   return own
 }
 
