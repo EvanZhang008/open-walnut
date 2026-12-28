@@ -32,6 +32,7 @@ import { parseHTML } from 'linkedom'
 import { createElement, act } from '../../web/node_modules/react/index.js'
 import { createRoot } from '../../web/node_modules/react-dom/client.js'
 import { pressSites, productFrames, siteAskedFrom } from './capture-open-scan'
+import { dictationMicOpen } from '../../web/src/utils/dictation-live'
 
 // The page reads a frame as drawn in a posted task (client-budgets.ts): run by the test, apart from its timers.
 let tasks: Array<() => void> = []
@@ -195,6 +196,9 @@ beforeEach(() => {
 
 afterEach(async () => {
   if (root) { const r = root; root = null; await act(async () => { r.unmount() }) }
+  // A place that is gone no longer says a dictation has the microphone, also when the browser never
+  // answered it: a voice conversation on the page would stand aside for ever (dictation-live.ts).
+  expect(dictationMicOpen(), 'a place that was closed still says its dictation has the microphone').toBe(false)
   // The page's one task queue hands out a callback for each message: none is dropped between tests.
   for (const task of tasks.splice(0)) task()
   vi.unstubAllGlobals()

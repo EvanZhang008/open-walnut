@@ -75,7 +75,8 @@ export function useClipRecorder(onLimit: () => void): ClipRecorder {
   const [starting, setStarting] = useState(false);
   // A start in progress, and whether the panel is still there when its microphone
   // answers: a panel closed during the browser's prompt never records after it.
-  const startingRef = useRef<{ cancelled: boolean } | null>(null);
+  // `said`: the page was told a dictation has the microphone (dictation-live.ts); taken back with the start.
+  const startingRef = useRef<{ cancelled: boolean; said: (() => void) | null } | null>(null);
   const alive = useRef(true);
   const [elapsedMs, setElapsed] = useState(0);
   const [soundNote, setSoundNote] = useState('');
@@ -95,13 +96,13 @@ export function useClipRecorder(onLimit: () => void): ClipRecorder {
 
   const start = useLeanCallback(async (video: HTMLVideoElement, stream: MediaStream, opts: { sound: boolean; base: string }) => {
     if (run.current || startingRef.current || typeof MediaRecorder === 'undefined') return false;
-    const attempt = { cancelled: false };
+    // What is said from here on is the recording's: a voice conversation open on the page stands aside (dictation-live.ts).
+    const said = opts.sound ? holdDictationMic() : null;
+    const attempt = { cancelled: false, said };
     startingRef.current = attempt;
     setStarting(true);
     setSoundNote('');
     let mic: MediaStream | null = null;
-    // What is said from here on is the recording's: a voice conversation open on the page stands aside (dictation-live.ts).
-    const said = opts.sound ? holdDictationMic() : null;
     try {
       if (opts.sound) {
         try {
@@ -194,7 +195,8 @@ export function useClipRecorder(onLimit: () => void): ClipRecorder {
   }, [finish]);
 
   const cancel = useLeanCallback(() => {
-    if (startingRef.current) startingRef.current.cancelled = true;
+    // A start taken back lets the page's microphone go at once: the browser may never answer its prompt.
+    if (startingRef.current) { startingRef.current.cancelled = true; startingRef.current.said?.(); }
     const r = run.current;
     if (!r) return;
     try { if (r.recorder.state !== 'inactive') r.recorder.stop(); } catch { /* ended */ }
