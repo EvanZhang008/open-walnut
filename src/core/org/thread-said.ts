@@ -23,6 +23,11 @@ export function answerTo(m: His): Said | undefined {
 
 /** The same answer with the marks it carries (holding words, a hand-off, when it was filed), for a reader that hands it on or needs one of those. */
 export const markedAnswer = <A>(m: { answer?: A }): A | undefined => m.answer;
+/** His message with that answer in place of the one it has (undefined: none), for a card drawn as it stood before a newer one came. */
+export function withAnswer<A, M extends { answer?: A }>(m: M, answer: A | undefined): M {
+  const { answer: _now, ...rest } = m;
+  return { ...rest, ...(answer ? { answer } : {}) } as M;
+}
 
 /**
  * The words the card stands on: the node's newest summary of it, or the one the user wrote himself (`reply_by`, which a reader that wants the

@@ -10,6 +10,7 @@
  */
 import type { OrgThread } from '@/api/org-threads';
 import { hisOwnAct, type ThreadReply } from '../../../../src/core/org/thread-requests';
+import { markedAnswer, withAnswer } from '../../../../src/core/org/thread-said';
 import { messageStatus, needsHim5, status5Of, statusItemsOf, type Status5, type Status5Thread } from '../../../../src/core/org/thread-status5';
 
 type Answer = OrgThread['messages'][number]['answer'];
@@ -52,7 +53,7 @@ const same = (a: unknown, b: unknown): boolean => a === b || JSON.stringify(a) =
 /** `t` as he has it now: all of it. */
 export function knownOf(t: OrgThread): Known {
   const all = holdersOf(t);
-  return { row: t, seen: new Set(all.flatMap(([, h]) => (h.replies ?? []).map(keyOf))), waits: new Map(), as: pick(t, [...SAID, ...ASKS]), answers: new Map(all.map(([on, h]) => [on, h.answer])), asked: new Map(), over: NONE };
+  return { row: t, seen: new Set(all.flatMap(([, h]) => (h.replies ?? []).map(keyOf))), waits: new Map(), as: pick(t, [...SAID, ...ASKS]), answers: new Map(all.map(([on, h]) => [on, markedAnswer(h)])), asked: new Map(), over: NONE };
 }
 
 /** The questions of `t` that wait on him: by the reply's key, or by the ask of a thread that keeps no reply for it. */
@@ -90,7 +91,7 @@ export function readOn(had: Known, t: OrgThread, sees: (on: string, filedAt: str
     const own = had.as.state === 'needs' && [...here.values()].find(({ r }) => (had.as.askId ? r.askId === had.as.askId : had.asked.has(keyOf(r))));
     if (own && hisOwnAct(own.r.acted?.how)) had.as = { ...had.as, ...Object.fromEntries(ASKS.map((k) => [k, undefined])), state: 'working' };
     const later = [...had.waits.values()].map((x) => x.reply);
-    for (const [on, { answer: a }] of holdersOf(t)) if (!had.answers.has(on) || !a || !later.some((r) => r.at === a.at || r.text === a.text)) had.answers.set(on, a);
+    for (const [on, a] of holdersOf(t).map(([k, h]) => [k, markedAnswer(h)] as const)) if (!had.answers.has(on) || !a || !later.some((r) => r.at === a.at || r.text === a.text)) had.answers.set(on, a);
   }
   had.row = t;
   delete had.made;
@@ -115,9 +116,8 @@ export function drawnOf(had: Known, now: number = Date.now()): OrgThread {
   const stood = (r: ThreadReply): ThreadReply => (hisOwnAct(r.acted?.how) ? r : had.asked.get(keyOf(r)) ?? r);
   const less = <H extends Holder>(on: string, h: H): H => {
     const answer = had.answers.get(on), mine = h.replies?.some((r) => waits.has(keyOf(r)) || stood(r) !== r);
-    if (!mine && same(answer, h.answer)) return h;
-    const { answer: _now, ...rest } = h;
-    return { ...rest, ...(answer ? { answer } : {}), ...(h.replies ? { replies: h.replies.filter((r) => !waits.has(keyOf(r))).map(stood) } : {}) } as H;
+    if (!mine && same(answer, markedAnswer(h))) return h;
+    return { ...withAnswer(h, answer), ...(h.replies ? { replies: h.replies.filter((r) => !waits.has(keyOf(r))).map(stood) } : {}) } as H;
   };
   const drawn = { ...row, ...had.as, ...(row.opener ? { opener: less(POST, row.opener as Holder) } : {}), messages: (row.messages as readonly Holder[]).map((m) => less(m.id ?? '', m)) } as Served;
   for (const k of [...SAID, ...ASKS]) if (drawn[k] === undefined) delete drawn[k];
