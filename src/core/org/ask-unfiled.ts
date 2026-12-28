@@ -12,13 +12,12 @@
 import { eachMessageRead } from './reads-nothing.js';
 import { waitingOnCard } from './asked-answer.js';
 import { asideNow } from './thread-message-fields.js';
-import { clipTo, THREAD_ANSWER_MAX } from './thread-answer-max.js';
 import { descriptionOf, splitEarlier } from './thread-reply-view.js';
 import { standsIn } from './thread-text-stands.js';
 import { saysSummary } from './thread-status5.js';
 import { decisionSettled, FIRST_ROUND, hisOwnAct, isPointerThread, isTold, validReplies, type ThreadReply } from './thread-requests.js';
 import { Edit } from './thread-requests-edit.js';
-import { askOf, fileCarried, holdsAsk } from './thread-requests-replies.js';
+import { askOf, fileCarried, holdsAsk, wordsThenAsk } from './thread-requests-replies.js';
 import { leftOpen } from './undecided.js';
 import type { OrgThread } from './threads-model.js';
 
@@ -96,7 +95,7 @@ function explainedAsk(t: OrgThread, now: number): { key: string; name: string; a
   const said = standsIn(words, asks.text);
   if (said && ![t.opener, ...t.messages].some((m) => validReplies(m?.replies).some(holds))) return null;
   const e = new Edit(t), key = e.keys().find((k) => e.head(k)!.replies().some((r) => r.name === asks.name && r.at === asks.at));
-  return key ? { key, name: asks.name, at: asks.at, holds, text: said ? asks.text : clipTo(standsIn(asks.text, words) || flat(asks.text) === flat(asks.ask ?? '') ? words : `${asks.text}\n\n${words}`, THREAD_ANSWER_MAX) } : null;
+  return key ? { key, name: asks.name, at: asks.at, holds, text: said ? asks.text : flat(asks.text) === flat(asks.ask ?? '') ? words : wordsThenAsk(asks.text, words) } : null;
 }
 
 /** `was` with the numbers this write gives the messages of a card that had none (`now`). */

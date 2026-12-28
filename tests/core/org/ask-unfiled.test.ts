@@ -15,7 +15,9 @@ import { WALNUT_HOME } from '../../../src/constants.js'
 import { updateConfig } from '../../../src/core/config-manager.js'
 import { setAnswerBeforeAsk } from '../../../src/core/org/answer-before-ask-switch.js'
 import { waitingOnCard } from '../../../src/core/org/asked-answer.js'
+import { applyReplyCards } from '../../../src/core/org/reply-card.js'
 import { withAskFiled } from '../../../src/core/org/ask-unfiled.js'
+import { unansweredOf } from '../../../src/core/org/thread-status5.js'
 import { validReplies } from '../../../src/core/org/thread-requests.js'
 import { closeThreadsDb } from '../../../src/core/org/threads-db.js'
 import { _resetThreadsBackendForTesting } from '../../../src/core/org/threads-backend.js'
@@ -29,6 +31,7 @@ const ago = (min: number) => new Date(Date.now() - min * 60_000).toISOString()
 const dir = path.join(WALNUT_HOME, 'org', 'threads')
 const tm = (n: number) => `tm-${String(n).padStart(12, '0')}`, rp = (n: number) => `rp-${String(n).padStart(12, '0')}`
 const ASK = 'Oak or pine?', WORDS = 'Two posts of the fence are rotten. Oak lasts longer, and pine is half the price.', PICKS = ['Oak', 'Pine']
+const FIRST = 'Two posts of the fence are rotten.', LAST = 'Oak lasts longer, and pine is half the price.'
 
 const told = (n: number, req: number, text: string, at: number): Raw => ({ name: `A${n}`, id: rp(req * 10 + n), at: ago(at), filedAt: ago(at), kind: 'answer', text, from: 'answer', placed: true, by: BY, sid: SID, acted: { at: ago(at - 1), how: 'ack' } })
 const asked = (req: number, text: string, at: number, more: Raw = {}): Raw => ({ id: tm(req), at: ago(at), text, via: 'chat', req, round: 'A', sid: SID, replies: [told(1, req, `Answer ${req}.`, at - 1)], ...more })
@@ -134,5 +137,60 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
   it('is filed once: a card converted is left as it is', async () => {
     await put([base()]); const once = withAskFiled(await thread() as never)
     expect(once).not.toBe(await thread()); expect(withAskFiled(once)).toBe(once)
+  })
+
+  describe.each<[string, () => Raw]>([
+    ['waits', () => { const t = base({ askId: 'ask-aaaaa1' }); t.messages[1].replies.push({ ...told(2, 2, FIRST, 30), ...QUESTION }); return t }],
+    ['was left open', () => { const t = base({ askId: 'ask-aaaaa1', state: 'answered', ask: ASK, options: undefined }); t.messages[1].replies.push({ ...told(2, 2, FIRST, 30), ...QUESTION, undecided: true, keptOpen: ago(29) }); return t }],
+    ['he wrote on', () => { const t = base({ askId: 'ask-aaaaa1', state: 'working', ask: ASK, options: undefined }); t.messages[1].replies.push({ ...told(2, 2, FIRST, 30), ...QUESTION, acted: { at: ago(20), how: 'reply' } }); return t }],
+  ])('a card whose question %s, with words over it that its message does not say', (_state, made) => {
+    const line = (more: string) => `<walnut-card thread="${ID}" needs="you" options="${PICKS.join('; ')}" kind="spending" why="It is a choice about the garden." latest="Fence: oak or pine"${more}/>`
+    const ends = (reply: string) => applyReplyCards({ task: { id: N, title: 'Fence', threads_on: true } as never, sessionId: SID, reply, replies: [reply], endedAt: ago(5), prevEndedAt: ago(15), turn: { after: ago(15), upTo: ago(5) } as never })
+    it.each<[string, () => Promise<unknown>]>([
+      ['a card line that answers him and asks again', () => ends(`Oak lasts forty years.\n\n${line(` ask="${ASK}"`)}`)],
+      ['a card line that asks another question', () => ends(line(' ask="Nails or screws?"'))],
+      ['a thread_update that answers him and asks again', () => node({ state: 'needs', ask: ASK, options: PICKS.map((label) => ({ label })), user_kind: 'spending', user_kind_why: 'It is a choice about the garden.', reply: 'Oak lasts forty years.' })],
+      ['a result', () => node({ state: 'answered', reply: 'The gate is painted.' })],
+    ])('%s loses none of them, and brings none back unread', async (_how, act) => {
+      const t = made(); t.messages.push({ id: tm(3), at: ago(20), text: 'How long does oak last?', via: 'chat', req: 3, round: 'A', sid: SID, replies: [] })
+      await put([t]); await act()
+      const all = await replies(), its = all.filter((r) => r.text.includes(LAST))
+      expect(its).toHaveLength(1)
+      expect(all.some((r) => r.text.includes(FIRST))).toBe(true)
+      expect(its.every((r) => !!r.acted || r.kind === 'ask')).toBe(true)
+    })
+  })
+
+  it('an older card with no time it was asked at: another question with no words does not take the words of the one before', async () => {
+    const t = base({ askId: 'ask-aaaaa1', state: 'working', options: undefined, needsAt: undefined, replyAt: ago(30) }), at = ago(30)
+    t.replyAt = at
+    t.messages[1].replies.push({ ...told(2, 2, WORDS, 30), at, ...QUESTION, acted: { at: ago(20), how: 'reply' } })
+    t.messages.push({ id: tm(3), at: ago(20), text: 'How long does oak last?', via: 'chat', req: 3, round: 'A', sid: SID, replies: [] })
+    await put([t]); await node({ state: 'needs', ask: 'Nails or screws?', options: [{ label: 'Nails' }, { label: 'Screws' }], user_kind: 'spending', user_kind_why: 'It is a choice about the garden.' })
+    expect((await thread()).reply ?? '').toBe('')
+    expect((await replies()).filter((r) => r.kind === 'ask' && !r.acted).map((r) => r.text)).toEqual(['Nails or screws?'])
+    expect((await replies()).filter((r) => r.text === WORDS)).toHaveLength(1)
+  })
+
+  describe.each<[string, Raw]>([
+    ['as it is stored now', {}],
+    ['with no time it was asked at', { needsAt: undefined }],
+    ['with neither that time nor an id', { needsAt: undefined, askId: undefined }],
+  ])('a card at rest, its question open and a later answer unread, %s', (_shape, more) => {
+    it.each([['decision="same"', ' decision="same"'], ['its question', ` ask="${ASK}"`], ['both', ` ask="${ASK}" decision="same"`]])('he writes, and the agent only asks again by %s: his words wait, it is told so, and the question keeps its words', async (_n, how) => {
+      // One write gives the card and its message one time.
+      const at = ago(20), t = base({ askId: 'ask-aaaaa1', state: 'answered', options: undefined, reply: 'The gate is painted.', replyAt: at, ...more })
+      t.messages[1].replies.push({ ...told(2, 2, WORDS, 30), ...QUESTION, undecided: true, keptOpen: ago(20) }, { ...told(3, 2, 'The gate is painted.', 20), at, acted: undefined })
+      await put([t])
+      const his = (await write('How long does oak last?') as { message: { id: string } }).message.id
+      const reply = `<walnut-card thread="${ID}" needs="you" options="${PICKS.join('; ')}" kind="spending" why="It is a choice about the garden." latest="Fence: oak or pine"${how}/>`
+      const end = new Date(Date.now() + 1000).toISOString()
+      const heard = await applyReplyCards({ task: { id: N, title: 'Fence', threads_on: true } as never, sessionId: SID, reply, replies: [reply], endedAt: end, prevEndedAt: ago(15), turn: { after: ago(15), upTo: end } as never })
+      expect(await thread()).toMatchObject({ state: 'needs', reply: WORDS })
+      expect(unansweredOf(await thread() as never)).toEqual([his])
+      expect(heard.notes.map((x) => x.reason).join('\n')).toContain(`(${his})`)
+      expect((await replies()).filter((r) => r.kind === 'ask' && !r.acted).map((r) => r.text)).toEqual([WORDS])
+      expect((await replies()).filter((r) => r.text === 'The gate is painted.').map((r) => !!r.acted)).toEqual([false])
+    })
   })
 })

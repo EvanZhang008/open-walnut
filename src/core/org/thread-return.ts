@@ -35,6 +35,7 @@ import { pickedOf, unansweredOf, type Status5Thread } from './thread-status5.js'
 import { reachedAt } from './thread-reply-standing.js';
 import { cardSays } from './thread-said.js';
 import { optionWithin } from './thread-repick.js';
+import { validReplies, type ThreadReply } from './thread-requests.js';
 
 const ms = (iso: string | undefined): number => { const n = Date.parse(iso ?? ''); return Number.isFinite(n) ? n : 0; };
 
@@ -48,6 +49,14 @@ export function lastHisMessage(t: Pick<OrgThread, 'messages'> & Partial<Pick<Org
   const m = words.reduce<typeof words[number] | undefined>((a, b) => (!a || ms(b.at) >= ms(a.at) ? b : a), undefined);
   return m ? { at: m.at, text: m.text } : null;
 }
+
+/** The replies on the thread, his opening post's too. */
+export const repliesOn = (t: { opener?: unknown; messages?: readonly unknown[] }): ThreadReply[] => [t.opener, ...(t.messages ?? [])].flatMap((m) => validReplies((m as { replies?: unknown } | undefined)?.replies));
+/** The messages of the thread that ask him a decision. */
+export const asksOn = (t: { opener?: unknown; messages?: readonly unknown[] }): ThreadReply[] => repliesOn(t).filter((r) => r.kind === 'ask');
+
+/** When the thread last asked him: the time it keeps, or, on an older card with none, that of the message that asks. */
+export const askedAt = (t: { opener?: unknown; messages?: readonly unknown[]; needsAt?: string }): string => t.needsAt ?? asksOn(t).reduce((a, r) => (r.at > a ? r.at : a), '');
 
 /** The thread already asked him a decision: it waited on him before, or it holds a letter's choice. */
 function askedBefore(t: Pick<OrgThread, 'needsAt' | 'letter' | 'options'>): boolean {
@@ -67,12 +76,12 @@ export function wroteSinceNeeds(t: Pick<OrgThread, 'messages' | 'needsAt' | 'let
 const liveButtons = (t: Pick<OrgThread, 'letter' | 'choice'>): boolean => liveHeld(t, 'letter') || liveHeld(t, 'choice');
 
 /**
- * His words on `t` since it last asked him (needsAt) that nothing answers yet, by the status rule
+ * His words on `t` since it last asked him (askedAt) that nothing answers yet, by the status rule
  * (thread-status5.ts unansweredOf). An agent's message is not his. A choice he pressed is none of
  * them: another decision may follow it at once. `picksToo` adds those the agent did nothing about yet (pickedOf), for the SAME question asked again. Pure.
  */
 export function owedSinceAsk(t: OrgThread, picksToo = false): OrgThread['messages'] {
-  const since = t.needsAt ?? '';
+  const since = askedAt(t);
   const s = t as unknown as Status5Thread, owed = picksToo ? [...unansweredOf(s), ...pickedOf(s)] : unansweredOf(s);
   return t.messages.filter((m) => owed.includes(m.id) && reachedAt(m) > since && (!m.delivery?.by || m.delivery.by === 'human'));
 }
@@ -138,7 +147,7 @@ export function returnLack(cur: OrgThread, patch: ThreadPatch, by: ThreadWriter,
 }
 
 /** His words on a card that asked him before, with no answer yet, which a question put now passes over: it answers none of them (thread-requests-replies.ts). A first question after his request is its answer. Pure but for the switch. */
-export const passedOver = (t: OrgThread): OrgThread['messages'] => (answerBeforeAskNow() && askedBefore(t) ? owedSinceAsk(t) : []);
+export const passedOver = (t: OrgThread): OrgThread['messages'] => (answerBeforeAskNow() && (askedBefore(t) || !!askedAt(t)) ? owedSinceAsk(t) : []);
 
 /** Such words, and nothing the card says was written since: a line that adds nothing to the card says nothing to them. Pure but for the switch. */
 export const passedInSilence = (t: OrgThread): boolean => { const his = passedOver(t); return his.length > 0 && his.every((m) => reachedAt(m) > (cardSays(t)?.at ?? '')); };

@@ -55,6 +55,7 @@ import { sameDoor, sameEnd, type FromWrite } from './one-reply.js';
 import { actedOn, answerMark, answerSays, oldAnswerSays, decisionSettled, carriesWords, FIRST_ROUND, higherSays, hisOwnAct, isTold, sayingNow, TOLD, wasQuestion, requestKey, requestOn, splitRequestKey, standingAsk, validReplies, type ReplyKind, type ReplySays, type RequestThread, type ThreadReply } from './thread-requests.js';
 import { keepAsWaited, stillWaiting, toldAt, unnamedAnswer, type WaitingSaid } from './unnamed-answer.js';
 import { passedInSilence, passedOver } from './thread-return.js';
+import { saysNothingNew } from './ask-words.js';
 import { recordsInto } from './thread-merged-record.js';
 import { UNDO_SHOWN_MS } from './thread-undoable.js';
 import { Edit, type HeadRef, type Msg } from './thread-requests-edit.js';
@@ -64,7 +65,7 @@ import { exchangesOf, summaryUnread, type ViewThread } from './thread-view.js';
 import type { TurnWrite } from './turn-write-mark.js';
 import { oneMessage } from './thread-one-body.js';
 import { plainLabels, unmarked } from '../../lib/card-question.js';
-import { CUT_MIN, norm, sameQuestionText, says, saysOnlyAsk, standsIn, withoutAsk } from './thread-text-stands.js';
+import { CUT_MIN, norm, sameQuestionText, says, standsIn, withoutAsk } from './thread-text-stands.js';
 import { lastMessageOf, markedAnswer } from './thread-said.js';
 import { hisTimes, sameQuestion } from './thread-said-twice.js';
 import { isOpenerCopy } from './thread-message-fields.js';
@@ -185,7 +186,7 @@ export function fileReplies(e: Edit, before: OrgThread | undefined, madeHere: bo
   let none = false, again = false, unheard = false;
   const words = descriptionOf(t), prev = before && descriptionOf(before);
   // The question that stood, put again with nothing beside it: the number of his message on its line is no answer to it (reply-card-decision.ts asksOverHim).
-  if (place && !place.replaces && was && said?.kind === 'ask' && !said.alone && sameQuestionText(was as { ask?: string }, t) && saysOnlyAsk(words, t.ask, prev) && passedInSilence(was as unknown as OrgThread)) place = null;
+  if (place && !place.replaces && was && said?.kind === 'ask' && !said.alone && sameQuestionText(was as { ask?: string }, t) && saysNothingNew(was as unknown as OrgThread, words, [t.ask]) && passedInSilence(was as unknown as OrgThread)) place = null;
   // Answer slots not filed yet, grouped by the answer: one answer on several requests is one reply.
   const byAnswer = new Map<string, { keys: string[]; at: number[]; ev: Filing; placed?: true }>();
   e.uniqueNames();
@@ -273,7 +274,7 @@ export function fileReplies(e: Edit, before: OrgThread | undefined, madeHere: bo
     };
     // Asked again over words of his it says nothing to: it answers none of them, so they stay "No reply yet" and the write says so (2026-12-27).
     // So does a line whose words are only its question, though his words began its turn.
-    const passes = (): boolean => !!was && (!said || said.op || said.answeredNone ? passedOver(was as unknown as OrgThread).length > 0 : !said.alone && saysOnlyAsk(words, t.ask, prev) && passedInSilence(was as unknown as OrgThread));
+    const passes = (): boolean => !!was && (!said || said.op || said.answeredNone ? passedOver(was as unknown as OrgThread).length > 0 : !said.alone && saysNothingNew(was as unknown as OrgThread, words, [t.ask]) && passedInSilence(was as unknown as OrgThread));
     // His own words the card stood on, off it now (other words, or none) or under a question asked now: his message first, never that question's text.
     const own = before && !carried && hisOwnWords(before, t.messages), asksNow = t.state === 'needs' && before?.state !== 'needs';
     if (own && (asksNow || t.reply_by !== 'human' || summaryParts(t).head !== own) && !e.keys().some((k) => e.head(k)!.replies().some((r) => r.text === own))) {
@@ -789,15 +790,15 @@ function withoutNote(whole: Filing): { ev: Filing; older: string[] } {
 }
 
 /**
- * The words this write took off the card before he read them, oldest first: a reply of their own each
- * when none says them (fileOlder), as on a thread written before its replies were kept. A card never
+ * The words this write took off the card, oldest first: a reply of their own each when none says them (fileOlder), read or
+ * not as they stood, as on a thread written before its replies were kept (2026-12-28: read ones were nowhere from then on). His own words there are filed as his (hisOwnWords). A card never
  * holds a copy of them under the new ones (2026-12-25: 95 replies stood on their cards twice). The words of
- * a decision that waits are its question, put otherwise now: that reply says it, so only a note under them is told.
+ * a decision that waits are its question, put otherwise now: that reply says it (ask-unfiled.ts), so only a note under them is told.
  * A note under them stands nowhere else, so it is kept read too, with the read mark it had (2026-12-28).
  */
 function replacedWords(before: OrgThread, now: string, stored = false): string[] {
-  const unread = summaryUnread(before as unknown as ViewThread), { head } = summaryParts(before);
-  return summaryWordsOf(before).filter((w) => ((unread && !stored) || w !== head) && !standsIn(w, now));
+  const { head } = summaryParts(before), his = before.reply_by === 'human' ? head : undefined;
+  return summaryWordsOf(before).filter((w) => w !== his && !(stored && w === head) && !standsIn(w, now));
 }
 
 /**
@@ -958,7 +959,7 @@ function summaryAsReply(t: OrgThread, text: string, kind: 'answer' | 'update'): 
   const since = t.replyAt ?? t.updatedAt;
   // His own words are never his to read, and answer no question of his (fileReplies `his`); a note under them is the node's.
   if (t.reply_by === 'human' && text === summaryParts(t).head) return { at: since, kind: 'update', text, from: 'summary', by: 'human', noAnswer: true, acted: { at: since, how: 'reply' } };
-  return { at: since, kind, text, from: 'summary', ...withoutUndef({ sid: t.reply_sid, host: t.reply_host }), ...(summaryUnread(t as unknown as ViewThread) ? {} : { acted: { at: since, how: 'legacy' as const } }) };
+  return { at: since, kind, text, from: 'summary', ...withoutUndef({ sid: t.reply_sid, host: t.reply_host }), ...(summaryUnread(t as unknown as ViewThread) ? {} : { acted: { at: since, how: 'legacy' as const }, noAnswer: true as const }) };
 }
 
 /**

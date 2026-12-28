@@ -58,6 +58,7 @@ import { plainLabels } from '../../lib/card-question.js';
 import { endDecided, askSameOnce, keepMoved, keepUndecided, type PointsThere } from './undecided-write.js';
 import { wasAnsweredThere, type TwinsEnd } from './answered-there.js';
 import { wroteSinceNeeds } from './thread-return.js';
+import { bareAskNote } from './ask-words.js';
 import type { TurnWrite } from './turn-write-mark.js';
 import { saidFor, type SaidLine } from './reply-said.js';
 import { waitsSaid } from './unnamed-answer.js';
@@ -244,6 +245,8 @@ export function withRequests(cur: ThreadsFile, next: ThreadsFile, o: WithRequest
       const waits = fileReplies(e, before && !isPointerThread(before) ? before : undefined, madeHere, o.at, reshaped.get(e) ?? null, line, o.said != null, checked?.place ?? null, o.turn ?? null, curThreads, o.asked ?? null, !!o.spoke?.has(e.t.id), line?.readTo ?? o.readTo);
       if (waits !== undefined) answered.push(e.t.id);
       if (waits) refused.push(waitsSaid(e.t.id, waits));
+      const bare = before && e.t.by !== 'human' ? bareAskNote(before, e.t) : null;
+      if (bare) refused.push({ thread: e.t.id, what: 'words', code: 'bare', text: bare });
     }
     for (const e of live) if (acting(e)) boxReplies(e, curThreads.get(e.t.id), curMsgs, shared, chosen);
     if (o.acts) {

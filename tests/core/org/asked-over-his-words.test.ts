@@ -74,17 +74,18 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     const told = await ends(reply(), 45, 30)
     expect((await read(id)).state).toBe('needs')
     expect(await waiting(id)).toEqual([his])
-    expect(told.notes.map((x) => x.reason)).toEqual([expect.stringContaining(`he still waits for an answer to "${HIS}" (${his})`)])
+    const over = told.notes.map((x) => x.reason).filter((x) => !x.includes('with no words under it'))
+    expect(over).toEqual([expect.stringContaining(`he still waits for an answer to "${HIS}" (${his})`)])
     // Answered then, on the same card: nothing waits, and nothing is told.
     const next = await ends(`${ANSWER}\n\n${line(id, ` ask="${ASK}" continues="${his}"`)}`, 30, 20)
     expect(await waiting(id)).toEqual([])
     expect(next.notes).toEqual([])
   })
 
-  it('another question on a line that names his message answers it: nothing waits, nothing is told', async () => {
+  it('another question on a line that names his message answers it: nothing waits, and it is told only that the question has no words', async () => {
     const told = await ends(line(id, ` ask="Shade from which wall?" continues="${his}"`), 45, 30)
     expect(await waiting(id)).toEqual([])
-    expect(told.notes).toEqual([])
+    expect(told.notes.map((x) => x.reason)).toEqual([expect.stringContaining('with no words under it')])
   })
 
   it('two messages of his: both wait, and both are named', async () => {
@@ -123,5 +124,66 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     await store.patchThread(NODE, id, { state: 'needs', ask: ASK, reply: WHOLE, options: [{ label: 'Order it' }, { label: 'Not yet' }], user_kind: 'spending', user_kind_why: 'It is a choice about the garden.' } as ThreadPatch, `task:${NODE}`, { sid: SID } as never, { author: true, placesOut: places })
     expect(await waiting(id)).toEqual([his])
     expect(places).toEqual([expect.stringContaining(`"${HIS}" (${his})`)])
+  })
+
+  describe('what stands under a question asked again', () => {
+    const SECOND = 'Shall I order the bulbs?', RESULT = 'The bed is dug.'
+    const texts = async (): Promise<string[]> => { const t = await read(id) as never as { opener?: unknown; messages: unknown[] }; return [t.opener, ...t.messages].flatMap((m) => ((m as { replies?: Array<{ text: string }> } | undefined)?.replies ?? []).map((r) => r.text)) }
+    const asking = async () => { const t = await read(id) as never as { messages: Array<{ replies?: Array<{ kind: string; text: string; ask?: string; acted?: unknown }> }> }; return t.messages.flatMap((m) => m.replies ?? []).filter((r) => r.kind === 'ask' && !r.acted) }
+    const op = (patch: Record<string, unknown>, min = 30) => { vi.setSystemTime(NOW - min * 60_000); const places: string[] = []; return store.patchThread(NODE, id, { state: 'needs', user_kind: 'spending', user_kind_why: 'It is a choice about the garden.', ...patch } as ThreadPatch, `task:${NODE}`, { sid: SID } as never, { author: true, placesOut: places }).then(() => places) }
+
+    it.each<[string, () => Promise<string[]>]>([
+      ['a card line', async () => (await ends(line(id, ` ask="${SECOND}"`), 45, 30)).notes.map((x) => x.reason)],
+      ['a thread_update', () => op({ ask: SECOND })],
+    ])('%s with another question and no words: it stands with its own words alone, the old ones stay with the old question, and the agent is told', async (_how, puts) => {
+      const told = await puts()
+      expect(await read(id)).toMatchObject({ state: 'needs', ask: SECOND })
+      expect((await read(id)).reply ?? '').toBe('')
+      expect((await asking()).map((r) => [r.ask, r.text])).toEqual([[SECOND, SECOND]])
+      expect((await texts()).filter((x) => x.includes(WHOLE))).toHaveLength(1)
+      expect(told.join('\n')).toContain('decision="same"')
+      // As it was told to: the same question in other words, so the words come back, and are asked once.
+      const again = await ends(line(id, ` ask="${SECOND}" decision="same"`), 29, 20)
+      expect(await read(id)).toMatchObject({ state: 'needs', ask: SECOND, reply: WHOLE })
+      expect((await asking()).map((r) => [r.ask, r.text])).toEqual([[SECOND, WHOLE]])
+      expect(again.notes.map((x) => x.reason).join('\n')).not.toContain('with no words under it')
+    })
+
+    it.each([['reworded', 'Which bed should go first?'], ['in its own text', 'Which bed first?']])('decision="same" on a question with other choices than an older one takes none of its words, %s', async (_n, text) => {
+      const bed = (ask: string, more = '') => `<walnut-card thread="${id}" needs="you" options="Left bed; Right bed" kind="spending" why="It is a choice about the garden." latest="Which bed" ask="${ask}"${more}/>`
+      await ends(bed('Which bed first?'), 45, 30)
+      expect((await asking()).map((r) => [r.ask, r.text])).toEqual([['Which bed first?', 'Which bed first?']])
+      await ends(bed(text, ' decision="same"'), 30, 20)
+      expect((await read(id)).reply ?? '').toBe('')
+      expect((await asking()).map((r) => r.text).join('\n')).not.toContain(WHOLE)
+    })
+
+    it.each<[string, () => Promise<unknown>]>([
+      ['a card line', () => ends(line(id, ` ask="${SECOND}" decision="same"`), 45, 30)],
+      ['a thread_update', () => op({ ask: SECOND, decision: 'same' })],
+    ])('%s that says it is the same question in other words keeps its explanation', async (_how, puts) => {
+      await puts()
+      expect((await read(id)).reply).toBe(WHOLE)
+      expect((await asking()).map((r) => r.text)).toEqual([WHOLE])
+    })
+
+    describe.each<[string, boolean, 'op' | 'line']>([['it was left open', true, 'op'], ['his words ended it', false, 'op'], ['a line said the result', true, 'line']])('on a card at rest whose question waits, %s', (_open, left, by) => {
+      beforeEach(async () => {
+        id = (await writes('How deep is the bed?', 29)).thread.id
+        await ends(`${WHOLE}\n\n${line(id)}`, 29, 28)
+        if (by === 'op') await op({ state: 'answered', reply: RESULT, user_kind: undefined, user_kind_why: undefined }, 27)
+        else await ends(`${RESULT}\n\n<walnut-card thread="${id}" state="done" latest="Bed dug"/>`, 28, 27)
+        if (!left) await writes('Which shop is it?', 26, id)
+        his = (await writes(HIS, 25, id)).message.id
+      })
+      it.each([['decision="same"', ' decision="same"'], ['its question', ` ask="${ASK}"`]])('the question put again by %s: with all its words, his stay "No reply yet", and the agent is told', async (_n, more) => {
+        const told = await ends(line(id, more), 26, 20)
+        expect(await read(id)).toMatchObject({ state: 'needs', ask: ASK, reply: WHOLE })
+        expect((await asking()).map((r) => r.text)).toEqual([WHOLE])
+        expect(await waiting(id)).toContain(his)
+        expect(told.notes.map((x) => x.reason).join('\n')).toContain(`"${HIS}" (${his})`)
+        expect((await texts()).filter((x) => x === RESULT)).toHaveLength(1)
+      })
+    })
   })
 })

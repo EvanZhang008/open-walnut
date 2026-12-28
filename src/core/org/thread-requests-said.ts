@@ -30,7 +30,7 @@ import { Edit } from './thread-requests-edit.js';
 import type { SaidLine } from './reply-said.js';
 
 /** Why a line's place was not applied. */
-export type SaidRefusalCode = 'closed' | 'moved' | 'unknown' | 'elsewhere' | 'branched' | 'noreply' | 'decision' | 'opener' | 'nothing' | 'own' | 'apart' | 'which' | 'asked' | 'meant';
+export type SaidRefusalCode = 'closed' | 'moved' | 'unknown' | 'elsewhere' | 'branched' | 'noreply' | 'decision' | 'opener' | 'nothing' | 'own' | 'apart' | 'which' | 'asked' | 'meant' | 'bare';
 
 /**
  * One attribute of a line that was not applied, and the words the session is told at the turn's end
@@ -38,7 +38,7 @@ export type SaidRefusalCode = 'closed' | 'moved' | 'unknown' | 'elsewhere' | 'br
  * the request is now). `same`, `follows`, `request`: request-words-write.ts. `answers`: the words named none of his
  * Requests while several waited (unnamed-answer.ts), on a line and on a thread_update alike.
  */
-export interface SaidRefusal { thread: string; what: 'continues' | 'replaces' | 'same' | 'follows' | 'request' | 'answers'; code: SaidRefusalCode; text: string; /** `asked`: the messages of his that wait. */ his?: string[] }
+export interface SaidRefusal { thread: string; what: 'continues' | 'replaces' | 'same' | 'follows' | 'request' | 'answers' | 'words'; code: SaidRefusalCode; text: string; /** `asked`: the messages of his that wait. */ his?: string[] }
 
 /** Where the words a line's write put on its thread are filed: under `key`, naming `for`, correcting `replaces`. */
 export interface SaidPlace { key: string; for?: number[]; replaces?: string }

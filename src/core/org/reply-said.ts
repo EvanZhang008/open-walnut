@@ -91,10 +91,11 @@ export { TELLS };
  * What a thread_update says of the words it writes, in the line's own terms, so both doors read one way:
  * done is finished with nothing new for him; working, or pending (someone else has it), is news when the op says
  * so (`news`) and else only tells: Walnut's own writes and a status question's line move a state, and ask him
- * nothing. Any other state says nothing here, and the kind is the rule's. Pure.
+ * nothing. A question says it is one, so that his words it passes over are told of. Any other state says nothing here, and the kind is the rule's. Pure.
  */
-export function saidOfPatch(thread: string, p: { state?: string; done?: true; news?: true }): SaidLine[] | undefined {
+export function saidOfPatch(thread: string, p: { state?: string; ask?: string; done?: true; news?: true }): SaidLine[] | undefined {
   if (p.done) return [{ thread, kind: 'answer', done: true, op: true }];
+  if (p.state === 'needs' || p.ask?.trim()) return [{ thread, kind: 'ask', op: true }];
   if (p.state === undefined || !TELLS.has(p.state)) return undefined;
   return [{ thread, ...(p.news ? { ...NEWS, op: true } : TOLD) }];
 }

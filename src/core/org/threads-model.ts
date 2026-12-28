@@ -56,6 +56,8 @@ import { LEFT_OPEN_ARG } from './thread-agent-files-switch.js';
 import type { ThreadVia } from './thread-row-words.js';
 import { mergedTurnWrites, normalizeTurnWrites } from './turn-write-mark.js';
 import { kindNamed, userKindVerdict, type UserKindInput } from './user-kind.js';
+import { askWords } from './ask-words.js';
+import { SUMMARY_FIELDS } from './thread-kept-fields.js';
 import { asksThere, endedReportAsk, picksChoice, quotedWhole, returnRefusal, returnedReply, sameOptions, wroteSinceNeeds } from './thread-return.js';
 import { answerBeforeAskNow } from './answer-before-ask-switch.js';
 import { judged } from './asked-answer.js';
@@ -1722,9 +1724,10 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
   const handing = patchHandsToUser(cur, patch);
   const back = returnRefusal(cur, patch, by, handing);
   if (back) throw new ThreadError('returned_ask', 409, back);
-  if (handing && by !== 'human' && !answerBeforeAskNow() && wroteSinceNeeds(cur) && isStr(patch.since_you_wrote) && patch.since_you_wrote.trim()) {
-    patch = { ...patch, reply: returnedReply(cur, patch.since_you_wrote, isStr(patch.reply) ? patch.reply : cur.reply ?? '') };
-  }
+  // A question put with no words stands with its own (ask-words.ts).
+  const its = askWords(cur, patch, by);
+  const since = handing && by !== 'human' && !answerBeforeAskNow() && wroteSinceNeeds(cur) && isStr(patch.since_you_wrote) && patch.since_you_wrote.trim() ? returnedReply(cur, patch.since_you_wrote, isStr(patch.reply) ? patch.reply : its ?? cur.reply ?? '') : its;
+  if (since !== undefined) patch = { ...patch, reply: since, ...(its ? { reply_is: 'reply' as const } : {}) };
   const part = patch.reply_is === 'reply';
   // Handed to the user: needs, from a state it was not in, or a closed thread reopened into it.
   if (handing) {
@@ -1926,7 +1929,8 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
   // Only its ask in other words: the thread is the decision, so nothing moved (no news, no new
   // change time, no overdue clock reset; 2026-11-09, ask-decision.ts).
   // Nor its latest line alone, its description alone, or its title in his words (thread-latest-write.ts): his list does not re-sort for it.
-  if (onlyAskReworded(cur, next) || onlyLatestMoved(cur, next) || onlyWordsMoved(cur, next, by)) {
+  // Its old words leave it with that (askWords): they are no news either, and stand in their own message.
+  if (onlyAskReworded(cur, next, its === '') || onlyLatestMoved(cur, next) || onlyWordsMoved(cur, next, by)) {
     next.updatedAt = cur.updatedAt;
     // A task's latest line over a task's last write: the card's head names who wrote it (2026-12-23, two raters: another
     // task's new line on a decision named nobody). Over his own last write `by` stays his: it says whose write that time was.
@@ -1941,12 +1945,12 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
   return { file: replace(file, next, at), thread: next };
 }
 
-/** Whether `next` differs from `cur` only in its ask, said in other words (and who wrote last). Pure. */
-export function onlyAskReworded(cur: OrgThread, next: OrgThread): boolean {
+/** Whether `next` differs from `cur` only in its ask, said in other words (and who wrote last); `bare`: the card's words left it with the old question. Pure. */
+export function onlyAskReworded(cur: OrgThread, next: OrgThread, bare = false): boolean {
   // Its words only: another target, number, "not" or direction is news (ask-decision.ts).
   if (cur.ask === next.ask || !cur.ask || !next.ask || !sameDecisionWords(cur.ask, next.ask)) return false;
   const skip = new Set(['ask', 'userKind', 'updatedAt', 'by']);
-  const keys = new Set([...Object.keys(cur), ...Object.keys(next)].filter((k) => !skip.has(k)));
+  const keys = new Set([...Object.keys(cur), ...Object.keys(next)].filter((k) => !skip.has(k) && !(bare && k !== 'latest' && SUMMARY_FIELDS.has(k))));
   const a = cur as unknown as Record<string, unknown>;
   const b = next as unknown as Record<string, unknown>;
   return [...keys].every((k) => a[k] === b[k] || JSON.stringify(a[k]) === JSON.stringify(b[k]));

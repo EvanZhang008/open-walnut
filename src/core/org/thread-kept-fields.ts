@@ -33,7 +33,7 @@ type Kept = Record<string, KeptField>;
 const OWN_RULE: ReadonlySet<string> = new Set(['id', 'messages', 'updatedAt', 'by', 'was', 'wasBy', 'splitFrom', 'tookIn']);
 
 /** The fields that are one summary: its words, their time and writer, its parts, its note, its latest line. They go back together or not at all. */
-const SUMMARY_FIELDS: ReadonlySet<string> = new Set([
+export const SUMMARY_FIELDS: ReadonlySet<string> = new Set([
   'reply', 'replyAt', 'reply_by', 'reply_sid', 'reply_host', 'last', 'replyIs', 'replyWhole', 'replyEarlier', 'replyKey', 'seenNote', 'replyJoined', 'reportSaid',
   'latest', 'latest_at', 'latestSaid', 'latestCut', 'wordsOver', 'lineReplyAt', 'compact',
 ]);

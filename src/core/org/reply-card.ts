@@ -33,7 +33,7 @@ import { readCardTags, type CardTag } from '../../lib/card-tag.js';
 import { readTurnBlocks } from '../../lib/card-turn-blocks.js'; import { turnJoinsRow, turnPairsRow, turnReplyTexts } from '../../lib/card-turn.js';
 import { unpairedOf } from './turn-unpaired.js';
 import { cutEnd } from '../text-cut.js';
-import type { Task } from '../types.js'; import { applyCloseCard, applyNeedsCard, asksOverHim, asksStanding, cardsNow, cardsNowRead, closesNow, droppedWhy, lineSlot, needsKey, notOpenReason, unclosed, upAlready, turnLinesNow } from './reply-card-decision.js';
+import type { Task } from '../types.js'; import { applyCloseCard, applyNeedsCard, asksStanding, cardsNow, cardsNowRead, closesNow, droppedWhy, lineSlot, needsKey, notOpenReason, passedOverBy, unclosed, upAlready, turnLinesNow } from './reply-card-decision.js';
 import type { StatusReport } from '../user-status.js';
 import {
   applyThreadLines, wroteSinceAnswer,
@@ -45,7 +45,7 @@ import { unwrittenOf, type LineOutcome, type LineUnwritten } from '../sessions/s
 import { noteCarded, queueCardWrite } from '../sessions/status-thread-carded.js';
 import { cardStreamNow } from './card-stream-switch.js';
 import { newsAtWork, saidOfLines, withAnswered, withStored } from './reply-said.js';
-import type { SaidRefusal } from './thread-requests-said.js'; import { askedOver } from './thread-requests-replies.js'; import { namesNoQuestion } from '../../lib/card-question.js'; import { dropAnswered, waitsSaid } from './unnamed-answer.js'; import { idsLeft } from './request-by-id.js';
+import type { SaidRefusal } from './thread-requests-said.js'; import { oneQuestions } from './ask-words.js'; import { namesNoQuestion } from '../../lib/card-question.js'; import { dropAnswered } from './unnamed-answer.js'; import { idsLeft } from './request-by-id.js';
 import { cardReadNow } from './card-read-now.js';
 import { saysOfHis } from './request-words-write.js';
 import { earlierLines } from './reply-card-earlier.js';
@@ -336,12 +336,12 @@ async function writeCards(x: { joinHis?: (file: ThreadsFile, decided?: boolean, 
       }
     }
     const needs = cards.filter((y) => y.state === 'needs');
-    const current = needs.length ? (await store.readThreads(task.id)).threads : [];
+    const current = needs.length ? oneQuestions(await store.readThreads(task.id)).threads : [];
     // The turn's bound: a line yields to the session's own op of this turn (reply-card-op.ts), after a restart too.
     const { bound } = x;
     const yielded: string[] = [];
     const saidByAsk = new Set(needs.filter((c) => current.some((t) => t.id === c.thread && asksStanding(t, c, bound))).map((c) => c.thread)); // that decision again: these words went into it
-    const overHim = new Set(needs.filter((c) => current.some((t) => t.id === c.thread && asksOverHim(t, c, x.lines.map((l) => l.c), bound))).map((c) => c.thread)); // it only asks again: he still waits for an answer
+    const overHim = passedOverBy(current, needs, x.lines.map((l) => l.c), bound); // it only asks again: he still waits for an answer
     for (const c of turnDecisions(mine, needs, current, (t, m) => sawMessage(t, m, x.saw), applied, refuse)) {
       // One stored early (reply-held-decision.ts) is up, but for one the session's own thread_update wrote anew since: the line's words join that.
       const early = mine.asked.has(needsKey(c)) && !(saidByAsk.has(c.thread) && current.some((t) => t.id === c.thread && opWroteThisTurn(t, bound)));
@@ -349,10 +349,7 @@ async function writeCards(x: { joinHis?: (file: ThreadsFile, decided?: boolean, 
         // Up already: no mark of a refusal stays; naming the task's decision id (ask-alike.ts declaresTaskDecision) one card.
         noteLineAsks(task.id, [], [c.thread]); if (c.decisionId) await (await import('./thread-report-ask.js')).declareTaskDecision(task.id, c);
         const left = await (await import('./ask-beside-reply.js')).besideLine(task.id, c.thread, { covers: !!c.covers, sid: sessionId, ...(bound.since ? { since: bound.since } : {}) }); if (left) refuse(refusal.leftUnread(...left));
-        applied.push(c.thread);
-        // Nothing is written, so what the write would tell is told here.
-        const waits = !early && overHim.has(c.thread) ? askedOver(current.find((t) => t.id === c.thread) as never) : null;
-        if (waits) saidOut.push(waitsSaid(c.thread, waits));
+        applied.push(c.thread); if (!early) saidOut.push(...overHim.get(c.thread) ?? []); // nothing is written, so what the write would tell is told here
         continue;
       }
       try {
@@ -406,7 +403,7 @@ async function writeCards(x: { joinHis?: (file: ThreadsFile, decided?: boolean, 
       applied.push(...changed, ...await writeStaysUp(task.id, lines.stays)); await also.opened();
       // Every line whose new words wrote nothing is counted now, before the part answers, so a throw there lists only written lines (told with threads_line_words_current).
       refuse(...unwrittenRefusals(said.outcomes ?? [])); x.unwritten.push(...unwrittenOf(said.outcomes ?? []));
-      await (await import('./reply-part-answers.js')).filePartAnswers({ taskId: task.id, sessionId, file: nowFile, cards: now.answering(all), saw: (t, m) => sawMessage(t, m, x.saw) && now.answers(t, m), read: (t, m) => sawMessage(t, m, x.saw), queued: x.saw.queued, turn: x.turn, lines: now.lines, asked: { sid: sessionId, began, since: [began, ...(mine.early?.values() ?? [])].sort()[0]! }, own: x.own, ...(x.again ? { again: x.again } : {}), ...(x.prevEndedAt ? { since: x.prevEndedAt } : {}), ...(saidLines ? { said: saidLines, saidOut } : {}), saidByAsk, overHim, elsewhere: (write) => { elsewhere.push(write); } });
+      await (await import('./reply-part-answers.js')).filePartAnswers({ taskId: task.id, sessionId, file: nowFile, cards: now.answering(all), saw: (t, m) => sawMessage(t, m, x.saw) && now.answers(t, m), read: (t, m) => sawMessage(t, m, x.saw), queued: x.saw.queued, turn: x.turn, lines: now.lines, asked: { sid: sessionId, began, since: [began, ...(mine.early?.values() ?? [])].sort()[0]! }, own: x.own, ...(x.again ? { again: x.again } : {}), ...(x.prevEndedAt ? { since: x.prevEndedAt } : {}), ...(saidLines ? { said: saidLines, saidOut } : {}), saidByAsk, overHim: new Set(overHim.keys()), elsewhere: (write) => { elsewhere.push(write); } });
       if (cards.some(saysOfHis)) saidOut.push(...await (await import('./request-words-write.js')).writeRequestWords(task.id, cards, (t, m) => sawMessage(t, m, x.saw), closing)); // threads_request_response: what a line says of his newest message there
       if (cards.some((c) => c.state === 'waiting' || c.state === 'done' || c.aside)) refuse(...await (await import('./reply-card-until.js')).writeUntil(task.id, cards, new Set(lines.spoke.map((s) => s.id)), nowFile, x.saw.endedAt)); // a snoozed line has a time: its until, the one that runs, or the default; a done one closes no card he put aside
     }); for (const write of elsewhere) await write(); await also.kept(new Set(lines.stays.map((s) => s.thread))); // words on another node's thread: after, never inside (thread-filings.ts)

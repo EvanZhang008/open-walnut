@@ -10,6 +10,7 @@
  * live on it, in a folder of its own (replication/kinds/threads-follower.ts), read here only inside
  * threads-copy-scope.ts; the companion holds those of the tasks that run on its own machine, the same way. Writes are refused on both, the way Board writes are.
  */
+import { oneQuestions, untouchedAsStored } from './ask-words.js';
 import { markThreadsReadOnly, setKeptFreeze } from './thread-kept.js';
 import type { AnswerSkip, TurnOwn } from './thread-answer-write.js';
 import { readBefore } from './reply-turn-read.js';
@@ -434,8 +435,12 @@ async function mutateThreads<R>(taskId: string, mutate: (cur: ThreadsFile) => { 
   // What an agent writes files nothing under a line of his it surely has not seen: one that still waits in a session's queue.
   // A status report's question is no turn's write, and says its session itself (`reader`).
   const waitingOn = await (await import('./reply-queued.js')).waitingForWrite(writerNow() ?? opts.reader, { own: turnQueuedNow() });
-  const stepAll = (read: ThreadsFile): ThreadsFile => { const waiting = waitingOn(read.threads); return waiting.size ? withLinesWaiting(waiting, () => stepWhole(read)) : stepWhole(read); };
-  const stepWhole = (read: ThreadsFile): ThreadsFile => {
+  const stepAll = (raw: ThreadsFile): ThreadsFile => {
+    // A card's question and the message that asks it say one thing before any rule reads them (ask-words.ts); a write that only moves things leaves them.
+    const read = opts.move ? raw : oneQuestions(raw), waiting = waitingOn(read.threads);
+    return untouchedAsStored(raw, read, waiting.size ? withLinesWaiting(waiting, () => stepOne(read)) : stepOne(read));
+  };
+  const stepOne = (read: ThreadsFile): ThreadsFile => {
     // A record of his press out of reach is dropped from what is stored, whichever thread the write changed (thread-ack-undo.ts).
     const filed = withoutStaleRecords(stepRequests(read));
     // News for him ends his Snooze, whichever door filed it (news-ends-snooze.ts); a write that only moves what is there brings none.
