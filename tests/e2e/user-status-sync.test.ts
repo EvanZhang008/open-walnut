@@ -67,6 +67,8 @@ describe('user status sync', () => {
     await updateTaskRaw(owner.id, { phase: 'NEED_ACTION', status_report: { state: 'needs', ask,
       ask_own: { kind: 'user_own', why: 'The person reviews the design.' }, at: new Date().toISOString() } }, { emitEvent: true, source: 'test' });
     await statusOf(owner.id, (t) => t.user_status?.state === 'needs');
+    // The lead says the task asks it: the same words alone hide nothing.
+    await patchThread(lead.id, th.id, { ask_owner: owner.id }, `task:${lead.id}`);
     await statusOf(lead.id, (t) => !t.user_status?.threads?.needs);
     await createSessionRecord('cedar-lead-session', lead.id, 'Cedar');
     await updateSessionRecord('cedar-lead-session', { process_status: 'idle' });
