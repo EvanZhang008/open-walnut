@@ -97,3 +97,25 @@ describe('By conversation', () => {
     expect([grey(true), grey(false)]).toEqual([true, false])
   })
 })
+
+// 2026-12-28, the user, of a decision an agent raised on a card of its own: "there must be a request right".
+describe('a decision no message of his holds', () => {
+  const post = (o: { his?: boolean; none?: boolean } = {}) => ({
+    id: 'th-2', title: 'Rose bed', createdAt: at(0), updatedAt: at(40), state: 'needs', ask: ASK, askId: 'ak-9', needsAt: at(20), options: [{ id: 'o1', label: 'Tuesday', recommended: true }, { id: 'o2', label: 'Later' }],
+    ...(o.none ? {} : { opener: { id: 'op-1', text: 'I looked at the rose bed.', at: at(0), from: 'node', by: 'task:a', req: 1, round: 'A', replies: [reply('q9', 20, { text: 'The bed is dry.', kind: 'ask', ask: ASK, askId: 'ak-9', from: 'ask' })] } }),
+    messages: o.his ? [his('tm-9', 2, 10, 'The gate', [reply('g9', 12, { text: 'It is shut.', kind: 'answer', from: 'answer' })])] : [],
+  }) as unknown as OrgThread
+  const items = (t: OrgThread) => itemsOfThread({ ...t, status5: status5Of(t as never, Date.parse(at(41))) } as never, new Set(), Date.parse(at(41)), { decision: () => ({ stored: t, decides: true }), everyAck: true, status: true, once: true, joined: true } as never)
+
+  it.each([[false], [true]])('is in the Request of the first post, with that post (beside words of his: %s)', (withHis) => {
+    const t = post({ his: withHis }), one = items(t).find((c) => boxesIn(c).some((b) => b.kind === 'decision'))!
+    expect(boxesIn(one).map((b) => b.kind)).toEqual(['opener', 'decision'])
+    const h = requestHeads(t).get('opener')!
+    expect([h.n, h.first, h.title]).toEqual([1, true, undefined])
+  })
+
+  it('keeps a box of its own on a thread with no first post', () => {
+    const t = post({ none: true }), b = items(t).flatMap((c) => boxesIn(c)).find((x) => x.kind === 'decision')!
+    expect(homeOf(requestHeads(t), t, b)).toBeUndefined()
+  })
+})

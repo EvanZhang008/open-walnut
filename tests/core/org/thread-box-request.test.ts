@@ -118,7 +118,9 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     await store.writeThreadsFor(NODE, (cur) => ({ out: null, file: { ...cur, threads: cur.threads.map((t) => (t.id === id ? { ...t, reply: 'Two snails in the lettuce.', opener: { text: 'Two snails sit in the lettuce.', at: ago(70) } } : t)) } }))
     await write(id, words, re)
     const [, second, mine] = await drawn(id)
-    expect(mine).toMatchObject({ text: words, under: words })
+    // On the first post they are in its Request (2026-12-28); the card's own words here are kept under none, so there they are a message of their own.
+    const at = requestHeads(await read(id) as never).get((await read(id)).messages[2]!.id)!
+    expect([mine!.text, at.id, at.first]).toEqual([words, re === 'opener' ? 'opener' : (await read(id)).messages[2]!.id, re === 'opener' ? true : undefined])
     expect(second).toMatchObject({ under: TWO })
     expect(mine!.req).not.toBe(second!.req)
     expect((await read(id)).messages[1]!.id).toBe(two)

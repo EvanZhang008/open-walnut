@@ -238,7 +238,10 @@ describe.each(KINDS)('%s', (kind) => {
     // Withdrawn, or another took its place: history, with nothing he pressed.
     await draw(withEnded(after, 'history'), true)
     await openAll()
-    expect(decision(), 'history').toMatchObject({ options: [], picked: [], word: kind === 'a Board choice' ? '' : 'No longer asked' })
+    // Said beside the question itself, or on the line it folds to over words of his that wait; a bare Board choice under his own words has nothing left to say.
+    const over = decision()
+    expect(over, 'history').toMatchObject({ options: [], picked: [] })
+    expect(host.textContent!.match(/[AP]M \u00b7 No longer asked|No longer asked \u00b7 1/g)?.length ?? 0, `history: ${host.textContent}`).toBe(kind === 'a Board choice' && words ? 0 : 1)
 
     // The agent said it is void, and why: said under the question itself, and with his words yet to read too (then it is an answer of the agent's).
     const why = 'The bed was sold.', isAsk = (r: Record<string, unknown>) => r.kind === 'ask'
@@ -249,6 +252,9 @@ describe.each(KINDS)('%s', (kind) => {
       for (const [as, says] of [[{ voidWhy: why }, `Reason: ${why}`], [{ voidWhy: why, kind: 'answer' }, `No longer asked: ${why}`]] as const) {
         await draw(taken(as), true)
         await openAll()
+        // Over words of his that wait it is a line of its own in their Request, and opens there.
+        const line = [...host.querySelectorAll('[data-testid="org-request-fold"]:not([data-open]) > [data-testid="org-request-read"]')].find((el) => el.textContent!.startsWith('No longer asked'))
+        if (line) await act(async () => { line.dispatchEvent(new (window as unknown as { Event: typeof Event }).Event('click', { bubbles: true })) })
         expect([...document.querySelectorAll('[data-testid="org-thread-taken-back"]')].map((x) => x.textContent), says).toEqual([says])
       }
     }

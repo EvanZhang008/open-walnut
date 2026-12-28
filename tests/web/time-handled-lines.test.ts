@@ -167,7 +167,7 @@ it('on the card of before each keeps a line of its own', async () => {
   expect([all('thread-time-handled').length, all('thread-time-line').length]).toEqual([0, 3])
 })
 
-it('a line of handled ones says "Requests" where each behind it is one, however it was answered, and "handled" alone beside words that are none', async () => {
+it('a line of handled ones says "Requests" where each behind it is one, however it was answered, the first post among them, and "handled" alone beside words that are none', async () => {
   const ask = 'Larch or oak?', chosen = (n: number) => asked(n, 'Choose the wood', 'Larch is cheaper.', { kind: 'ask', from: 'ask', ask, askId: 'wood', options: ['Larch', 'Oak'], acted: { how: 'choice', at: at(3), pick: { id: 'a', label: 'Larch' } } })
   const words = (n: number, text: string, more: Row) => { const { asks: _asks, ...m } = asked(n, 'x', 'Good to hear.', { acted: ACK, ...more }); return { ...m, text } }
   const plain = (n: number) => asked(n, `Job ${n}`, `Job ${n} is done.`, { acted: ACK })
@@ -177,7 +177,8 @@ it('a line of handled ones says "Requests" where each behind it is one, however 
     ['two answers', thread({}, plain(1), plain(2)), '2 handled Requests'],
     ['a choice he made', thread({}, plain(1), chosen(2)), '2 handled Requests'],
     ['a Request that begins with words that ask nothing', thread({}, plain(1), { ...words(2, 'Thanks for that.', {}), req: 2, asksNothing: true }, { ...asked(3, 'Mix the mortar', 'It is mixed.', { acted: ACK }), req: 2 }), '2 handled Requests'],
-    ['an update of the agent beside a Request', thread(post, plain(1)), '2 handled'],
+    ['the first post beside a Request', thread(post, plain(1)), '2 handled Requests'],
+    ['words of his no agent titled beside a Request', thread({}, plain(1), words(2, 'It rained at last.', {})), '2 handled'],
   ]
   for (const [name, t, says] of SHAPES) {
     await draw([t])

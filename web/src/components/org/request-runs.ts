@@ -11,8 +11,9 @@
  * Pure.
  */
 import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
-import { namedAs, requestGroups } from '../../../../src/core/org/request-groups';
+import { drawnRequests, FIRST_POST } from '../../../../src/core/org/request-groups';
 import { asksAnswer } from '../../../../src/core/org/thread-answer-facts';
+import { cardSays } from '../../../../src/core/org/thread-said';
 import { isTold, sayingNow, type RequestThread, type ThreadReply } from '../../../../src/core/org/thread-requests';
 import { asFiled } from './request-view-model';
 import { splitEarlier } from '../../../../src/core/org/thread-reply-view';
@@ -33,6 +34,8 @@ export interface RequestHead {
   about?: string;
   /** How many times he asked it. */
   times: number;
+  /** The thread's first post's: called what the card is called, so it has no `title` here and no line says that name twice. */
+  first?: true;
   /** The Request it builds on. */
   follows?: { id: string; n: number };
 }
@@ -40,13 +43,11 @@ export interface RequestHead {
 /** The Request of each message of his that asks, by message id (`n` 0: its words have no title, so they are none yet). Pure. */
 export function requestHeads(t: OrgThread): ReadonlyMap<string, RequestHead> {
   const msgs = t.messages as readonly Msg[];
-  const byId = new Map(msgs.map((m) => [m.id, m]));
   const out = new Map<string, RequestHead>();
-  let n = 0;
-  for (const g of requestGroups(t as unknown as RequestThread, asFiled(t) as unknown as RequestThread)) {
-    const { ids, times } = g, named = namedAs(g, byId);
-    const h: RequestHead = { id: ids[0]!, n: named.title ? ++n : 0, times, ...named };
+  for (const { ids, ...rest } of drawnRequests(t as unknown as RequestThread, asFiled(t) as unknown as RequestThread)) {
+    const h: RequestHead = { id: ids[0]!, ...rest };
     for (const id of ids) out.set(id, h);
+    if (h.first && saidOnPost(t)) out.set(SUMMARY, h);
   }
   for (const h of new Set(out.values())) {
     const on = msgs.filter((m) => m.followsTo && out.get(m.id) === h).map((m) => out.get(m.followsTo!)).find((x) => !!x && x !== h);
@@ -55,8 +56,25 @@ export function requestHeads(t: OrgThread): ReadonlyMap<string, RequestHead> {
   return out;
 }
 
-/** The Request a box belongs to: its first message's; none for a box of the node's words, a decision's, or words that ask nothing. */
-export const headOfBox = (heads: ReadonlyMap<string, RequestHead> | null, b: { messages: ReadonlyArray<{ id: string }> }): RequestHead | undefined => heads?.get(b.messages[0]?.id ?? '');
+/** The card's own words, as their box is keyed. */
+const SUMMARY = 'description';
+/** The card's own words are kept under its first post, or no message of his is there to hold them. */
+function saidOnPost(t: OrgThread): boolean {
+  const own = cardSays(t)?.text.trim();
+  if (!own) return false;
+  // The first letter first: the whole of every long answer is read for each card a list draws.
+  const says = (m: { replies?: ThreadReply[] } | undefined): boolean => !!m?.replies?.some((r) => { const text = r.text.trim(); return text === own || (text[0] === own[0] && flat(text) === flat(own)); });
+  return (!t.messages.length || (says(t.opener as { replies?: ThreadReply[] } | undefined) && !(t.messages as readonly Msg[]).some(says)));
+}
+
+/** The Request a box belongs to: its first message's; the first post's for that post and what is kept under it; none for other words of the node's, a decision (light-request.ts homeOf), or words that ask nothing. */
+export function headOfBox(heads: ReadonlyMap<string, RequestHead> | null, b: { key?: string; kind?: string; messages: ReadonlyArray<{ id: string }> }): RequestHead | undefined {
+  if (!heads) return undefined;
+  const his = b.messages[0];
+  if (his || b.kind === 'decision') return his && heads.get(his.id);
+  const h = heads.get(b.key ?? '');
+  return h?.first && h;
+}
 
 /**
  * The head of a box that is in no Request, drawn as one all the same (2026-12-25, the user: "even if it does not belong to

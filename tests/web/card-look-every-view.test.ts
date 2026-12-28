@@ -304,14 +304,16 @@ describe.each(VIEWS)('%s', (v) => {
   }, 60_000)
 
   // The two short looks draw one message, under the thread's name.
-  it.skipIf(ONE(v))('a Request says its title beside its number and its description under it; words with no title have no number', async () => {
+  it.skipIf(ONE(v))('a Request says its title beside its number and its description under it; words with no title have no number, and the first post\'s says its number alone', async () => {
     const wrong: string[] = []
     let named = 0
     for (const [kind] of kinds) {
       await show(v, kind)
       for (const el of host.querySelectorAll('[data-request]')) {
         const name = words(el.querySelector('.org-request-name')), title = words(el.querySelector('[data-testid="org-request-asks"]'))
-        if (/\d/.test(name) !== !!title) wrong.push(`${kind}: "${name}" with the title "${title}"`)
+        // Called what the card is called: that name is over it already.
+        const first = el.getAttribute('data-request') === 'opener'
+        if (first ? name !== 'Request 1' || !!title : /\d/.test(name) !== !!title) wrong.push(`${kind}: "${name}" with the title "${title}"`)
         if (!title) continue
         named += 1
         const about = ABOUT[Object.values(TITLES).indexOf(title) + 2]

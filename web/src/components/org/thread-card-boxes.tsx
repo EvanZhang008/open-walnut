@@ -608,7 +608,7 @@ function BoxesGround({ t, boxes: given, description: described, now, state, leav
     const inside = asks.length ? asks.map(({ b }) => ({ key: placeOf(b)?.place ?? b.key, at: b.at, waits: !did(b), aside: !!conv && cardBoxStatus(conv, boxes, b, { earlier: false, below })?.status === 'wait', node: row(b, false, true) })) : undefined;
     const back = [...run].reverse();
     // The one that asks something of him says the Request's word, the newest with a key first.
-    const { b, earlier } = back.find((x) => !x.earlier && !!x.b.ack) ?? back.find((x) => { const s = conv && cardBoxStatus(conv, boxes, x.b, { earlier: x.earlier, below }); return !!s && needsHimBy(s.status); }) ?? back.find((x) => ownWords(x.b).answered ?? x.b.more?.some((r) => r.answered)) ?? back[0]!;
+    const { b, earlier } = back.find((x) => !x.earlier && !!x.b.ack) ?? back.find((x) => { const s = conv && cardBoxStatus(conv, boxes, x.b, { earlier: x.earlier, below }); return !!s && needsHimBy(s.status); }) ?? back.find((x) => ownWords(x.b).answered ?? x.b.more?.some((r) => r.answered)) ?? back.find((x) => !!x.b.decided) ?? back[0]!;
     // Nothing was said to him in it and it waits for nothing: no word, never "Acknowledged" over nothing (2026-12-26).
     const none = run.every((x) => x.b.waits === false && !x.b.text?.trim() && !x.b.live && !x.b.more?.length && !x.b.handedTo) && !!conv && cardBoxStatus(conv, boxes, b, { earlier, below })?.status === 'acknowledged';
     const status = none ? null : wordOf(b, earlier);

@@ -1345,8 +1345,11 @@ reconcile, `NOTES_UPDATED` events) with the web UI's `/api/notes-v2`.
   answer carries to a client with no caller session (the web, the phone) also carries `requests: [{ ids,
   title, about? }]`, by when each was first asked: `ids` the user's messages (`tm-...`) that are one
   Request, in order, `title` what an agent calls it, `about` one line more, left out where it only says the
-  title again. A title may change with no new message and no new time. Absent with the switch off, and on
-  a thread with no titled Request: a message in none of them is drawn as it was.
+  title again. A title may change with no new message and no new time. The thread's first post is a Request too
+  (additive, 2026-12-28): it comes first, `first: true`, its `ids` begin with `opener` and hold the user's messages typed
+  on it that no agent titled, and its `title` is the thread's own, so a card that shows that name does not say it again. It holds a
+  decision that no message of his holds. Absent with the switch off, and on
+  a thread with no first post and no titled Request: a message in none of them is drawn as it was.
 - Walnut's own placements (additive, 2026-12-02; Walnut makes none since 2026-12-28, the ones made stay, and `threads_layers_auto` is served on as `threads` is): `branchOf.via`
   may also be `walnut` (`by: "agent"`), a placement an older Walnut made by reading the threads; a client
   that knows only the first three values keeps the record and shows it as a parent like any other.

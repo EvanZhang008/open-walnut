@@ -2,11 +2,12 @@
  * A decision inside the Request it was asked in (light-card.ts; 2026-12-27, the page the user picked): under his words and
  * what he was answered, by its time, in the list and By conversation. Only the drawing is joined. The decision stays a box
  * of its own to all that greys, counts, reads or keeps it, and what its Request is to him (done with, grey, a line) asks
- * every box of the run, that one among them: no second rule. One no message of his holds (a letter, a Board, the agent's
- * own post) has no Request and keeps a box of its own. Pure.
+ * every box of the run, that one among them: no second rule. One no message of his holds (a letter, a Board, a matter the
+ * agent raised) is in the Request of the thread's first post, and keeps a box of its own on a thread with none. Pure.
  */
 import type { ReactNode } from 'react';
 import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
+import { FIRST_POST } from '../../../../src/core/org/request-groups';
 import { askingUnder } from '../../../../src/core/org/same-question';
 import type { ThreadReply } from '../../../../src/core/org/thread-requests';
 import { answersIn, saidWith } from './decision-answer';
@@ -40,8 +41,9 @@ function drawnAt(t: OrgThread, id: string): string {
 }
 /** The Request decision box `b` stands in, by its id; none: it keeps a box of its own. */
 export function homeOf(heads: Heads, t: OrgThread, b: Box): string | undefined {
-  const asked = b.kind === 'decision' ? askedUnder(t, b) : undefined, under = asked === undefined ? undefined : drawnAt(t, asked);
-  return under === undefined ? undefined : heads?.get(under)?.id;
+  if (b.kind !== 'decision') return undefined;
+  const asked = askedUnder(t, b);
+  return heads?.get(asked === undefined ? FIRST_POST : drawnAt(t, asked))?.id;
 }
 
 const ASKS = new WeakMap<Box, Asks>(), SAID = new WeakMap<Box, Box | null>();

@@ -140,7 +140,7 @@ it('one he just acknowledged stays open with its Undo when the next answer comes
   expect([says(1), says(2), says(3)], host.textContent!).toEqual([1, 1, 1])
 })
 
-// 2026-12-26: three threads merged into one, all he had read in none: the first post's box held two messages, and the key named one of them.
+// 2026-12-26: three threads merged into one, all he had read in none: the first post's box held two messages, and the key named one of them. They are one Request now, with one key for all (2026-12-28).
 it('names every message he has not read, the ones that share a box too', async () => {
   Object.assign(flags, Object.fromEntries(ON.map((k) => [k, true])))
   const said = (n: number, ago: number, text: string, more: object = {}) => ({ name: `A${n}`, n, id: `rp-0a1b2c3d4e2${n}`, at: at(ago), filedAt: at(ago), kind: 'update', from: 'summary', text, ...more })
@@ -151,7 +151,7 @@ it('names every message he has not read, the ones that share a box too', async (
   server = t
   await draw(t)
   sent.length = 0
-  await act(async () => { host.querySelector('[data-testid="org-thread-ack-all"]')!.dispatchEvent(new (window as unknown as { Event: typeof Event }).Event('click', { bubbles: true })) })
+  await act(async () => { host.querySelector('[data-testid="org-thread-entry-ack"]')!.dispatchEvent(new (window as unknown as { Event: typeof Event }).Event('click', { bubbles: true })) })
   const named = JSON.stringify(sent)
   for (const at_ of [at(18), at(19), at(17)]) expect(named, host.textContent!).toContain(at_)
 })

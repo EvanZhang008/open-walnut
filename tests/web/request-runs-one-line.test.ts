@@ -73,7 +73,7 @@ afterEach(async () => {
 
 const reply = (n: string, minAgo: number, text: string, acted?: object) => ({ name: `A${n}`, id: `rp-0a1b2c3d4e${n.padStart(2, '0')}`, at: at(minAgo), filedAt: at(minAgo), kind: 'update', text, from: 'summary', placed: true, ...(acted ? { acted } : {}) })
 const ACK = (min: number) => ({ how: 'ack', at: at(min) })
-/** Requests `read` all acknowledged, then one with an unread answer; `loose`: an update of the agent's own, in none, read too; `untitled`: the first so many have no title. */
+/** Requests `read` all acknowledged, then one with an unread answer; `loose`: the first post, the agent's own, read too; `untitled`: the first so many have no title. */
 const row = (n: number, { loose = false, untitled = 0, last = undefined as object | undefined } = {}) => {
   const messages = Array.from({ length: n }, (_, i) => ({ id: `tm-0a1b2c3d4f${String(i).padStart(2, '0')}`, at: at(100 - i * 5), text: `Plant bed ${i + 1}.`, title: `Bed ${i + 1}`, ...(i < untitled ? {} : { asks: `Bed ${i + 1} planted` }), via: 'chat', by: 'human', req: i + 1, round: 'A', replies: [reply(`${i + 1}`, 99 - i * 5, `Bed ${i + 1} is planted.`, i < n - 1 ? ACK(50) : last)] }))
   const opener = loose ? { id: 'rp-0a1b2c3d4eff', from: 'node', by: 'agent', at: at(101), text: 'Seeds came today.', req: 90, round: 'A', replies: [{ name: 'A1', at: at(101), filedAt: at(101), kind: 'answer', text: 'Seeds came today.', from: 'opener', acted: ACK(50) }] } : undefined
@@ -148,9 +148,9 @@ it('his "ok, thanks" after the answer to what he asked again asks nothing: the R
   expect(lines()).toEqual(['4 requestsAcknowledged'])
 })
 
-it('a message in no Request is in that line too, and drawn as the others are', async () => {
+it('the first post is a Request in that line too, and drawn as the others are', async () => {
   await draw(row(4, { loose: true }))
-  expect(lines()).toEqual(['Requests 1 to 3 and 1 updateAcknowledged'])
+  expect(lines()).toEqual(['Requests 1 to 4Acknowledged'])
   await click(host.querySelector('[data-testid="org-request-read"]')!)
   expect(entries().every((x) => x.classList.contains('is-request')), host.innerHTML.slice(0, 3000)).toBe(true)
 })

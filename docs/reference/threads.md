@@ -591,7 +591,10 @@ install with Threads on has it (`threads_requests` ended on, 2026-12-25).
   for the card's drawing alone: every status, count and Acknowledge goes by each stored request.
   Two stored as two Requests though they are one question are made one by hand with that same pointer, from a list of ids, and
   taken back (`thread-one-request.ts`, step `one_request` of the repair run in [api-v1](api-v1.md)).
-  A Request exists only once an agent gave it a title (2026-12-25, the user: "why request has no title etc?"): it is
+  The thread's first post is a Request, number 1, from the start (2026-12-28, the user, of a decision an agent raised: "there must be a request right"): it is called what
+  the card is called, and holds what is kept under it, a decision no message of his holds, and his words typed on it that no agent titled
+  (`request-groups.ts` `drawnRequests`, the one list and its numbers, for the card and for what the phone is served; read, never stored).
+  A Request of his exists only once an agent gave it a title (2026-12-25, the user: "why request has no title etc?"): it is
   opened on purpose, never by Walnut. The title (`asks`) and its description (`asksAbout`) are stored on the message
   the Request stands on (`request-groups.ts`, the one grouping, asked by the card and by every write), by one write whatever the door (`request-titles.ts` titleRequest, writeTitles): a card line;
   `thread_update` `request: {"in":"#18","title","about"}` (`request-call.ts`; the route takes a list, all of it written or

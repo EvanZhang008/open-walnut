@@ -151,6 +151,7 @@ export const replyAsksDecision = (r: { askId?: string; askIdAlike?: true }, id: 
  *  - other: the `askId` of something that is no card (a reply record, an answer, an approval).
  */
 export const ASK_ID_READERS: Readonly<Record<string, { how: 'own' | 'carries' | 'sentence' | 'other'; why: string }>> = {
+  'src/core/org/request-groups.ts#onPost': { how: 'own', why: 'whether his words answer a question kept under the first post of the same card: a place to draw them, by the id his answer names' },
   'src/core/org/answered-twins.ts#endedThere': { how: 'own', why: 'the message that ends is the one the card itself asks by; asksWhatHeSaid said it is the decision he answered, by the id both hold for certain' },
   'src/core/org/answered-twins.ts#endPlace': { how: 'own', why: 'the message on the card that asks the very question the card shows for its report' },
   'src/core/sessions/decision-twins.ts#reportAsksAgain': { how: 'own', why: 'whether a card of the same task keeps the report\'s question: that card asks it again itself' },

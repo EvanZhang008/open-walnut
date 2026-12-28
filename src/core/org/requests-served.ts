@@ -5,29 +5,29 @@
  * itself; the phone keeps no copy of the grouping (request-groups.ts), it draws this.
  *
  * Read off the thread as it is sent, so a title that changed is another answer (threads-known-digest.ts,
- * threads-delta-answer.ts). Additive: absent with the switch off, and on a thread where no agent has titled any.
+ * threads-delta-answer.ts). Additive: absent with the switch off, and on a thread with no first post where no agent has titled any.
  */
 import { log } from '../../logging/index.js';
 import { requestResponseNow } from './request-response-switch.js';
-import { namedAs, requestGroups } from './request-groups.js';
+import { drawnRequests } from './request-groups.js';
 import type { RequestThread } from './thread-requests.js';
 
-export interface ServedRequest { ids: string[]; title: string; about?: string }
+/** `first`: the thread's first post's (its id here is `opener`), whose title is the thread's own: a card that says that already does not say it again. */
+export interface ServedRequest { ids: string[]; title: string; about?: string; first?: true }
 
-/** The titled Requests of `t`, by when each was first asked. Pure. */
+/** The first post's Request and the titled ones of `t`, by when each was first asked. Pure. */
 export function servedRequests(t: RequestThread): ServedRequest[] {
-  const byId = new Map(t.messages.map((m) => [m.id, m]));
-  return requestGroups(t).flatMap((g) => {
-    const { title, about } = namedAs(g, byId);
-    return title ? [{ ids: g.ids, title, ...(about ? { about } : {}) }] : [];
+  return drawnRequests(t, t, true).flatMap(({ ids, title: named, about, first }) => {
+    const title = first ? (t as { title?: string }).title?.trim() : named;
+    return title ? [{ ids, title, ...(about ? { about } : {}), ...(first ? { first } : {}) }] : [];
   });
 }
 
 /** `{ requests }` of one thread, or nothing: the switch is off, it has none, or it cannot be read (logged: a read never fails on it). */
 export function requestsField(t: object): { requests?: ServedRequest[] } {
   const x = t as RequestThread;
-  // Most threads have no title, and cost no grouping.
-  if (!requestResponseNow() || !Array.isArray(x.messages) || !x.messages.some((m) => m.asks)) return {};
+  // A thread with neither costs no grouping.
+  if (!requestResponseNow() || !Array.isArray(x.messages) || !(x.opener || x.messages.some((m) => m.asks))) return {};
   try {
     const requests = servedRequests(x);
     return requests.length ? { requests } : {};

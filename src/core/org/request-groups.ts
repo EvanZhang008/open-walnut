@@ -17,10 +17,10 @@
  * `head` is the message the group stands on: its title is stored there, so no line that only leans on it leaves the group
  * because a title came. Pure, browser-safe.
  */
-import { headsOf, placeOf, saidAgain, typedAt, wroteOnAsk } from './same-question.js';
+import { answeredAsk, headsOf, placeOf, saidAgain, typedAt, wroteOnAsk } from './same-question.js';
 import { tldrSaid } from './title-said.js';
 import { eachMessageRead } from './reads-nothing.js';
-import { requestKey, requestsOf, type RequestFields, type RequestThread, type ThreadReply } from './thread-requests.js';
+import { requestKey, requestsOf, validReplies, type RequestFields, type RequestThread, type ThreadReply } from './thread-requests.js';
 
 type Msg = { id: string; answer?: { text?: string }; re?: string } & Omit<Parameters<typeof placeOf>[1], 'replies'> & RequestFields & { replies?: ThreadReply[] };
 
@@ -115,4 +115,42 @@ export function titledIn<M extends { id: string; asks?: string }>(g: RequestGrou
 export function namedAs(g: RequestGroup, byId: ReadonlyMap<string, { id: string; asks?: string; asksAbout?: string }>): { title?: string; about?: string } {
   const named = titledIn(g, byId), title = named?.asks!.trim(), about = named?.asksAbout?.trim();
   return title ? { title, ...(about && !tldrSaid(about, title) ? { about } : {}) } : {};
+}
+
+/** What names a thread's first post wherever a card, a status or a client keys it (thread-status5.ts OPENER_KEY). */
+export const FIRST_POST = 'opener';
+/** A Request as a card draws it. `n`: its number, 0 where no agent has titled it. `first`: the thread's first post's, called what the thread is called. */
+export interface DrawnRequest { ids: string[]; times: number; n: number; title?: string; about?: string; first?: true }
+
+/**
+ * The Requests of `t` as a card draws them, by when each was first asked: THE list and its numbers, of the web's card (request-runs.ts
+ * requestHeads) and of what the phone is served (requests-served.ts). The thread's first post is one too (2026-12-28, the user, of a
+ * decision an agent raised on a card of its own: "there must be a request right"): it holds what is kept under it, a decision no
+ * message of his holds, and the words he typed on it that no agent titled. It is number 1 from the start, whatever he has read. `filed`: as requestGroups. `titledOnly`: without his
+ * words no agent titled; most threads have no title, and then cost no grouping. Pure.
+ */
+export function drawnRequests(t: RequestThread, filed: RequestThread = t, titledOnly = false): DrawnRequest[] {
+  const post = t.opener as { id?: string; text?: string; replies?: unknown } | undefined, its = validReplies(post?.replies);
+  const byId = new Map(t.messages.map((m) => [m.id, m]));
+  const first = post && (its.length || post.text?.trim()) ? [FIRST_POST, ...(post.id ? [post.id] : [])] : undefined;
+  const on = first && onPost(t.messages as unknown as readonly Msg[], first, its), typed = on ? t.messages.filter((m) => on(m as unknown as Msg)).map((m) => m.id) : [];
+  const groups = (titledOnly ? t.messages.some((m) => m.asks) : t.messages.length) ? requestGroups(t, filed).map((g) => ({ g, named: namedAs(g, byId) })) : [];
+  const held = new Set(groups.flatMap(({ g, named }) => (named.title ? g.ids : [])));
+  const own = first ? [...first, ...typed.filter((id) => !held.has(id))] : [], taken = new Set(own);
+  let n = first ? 1 : 0;
+  return [
+    ...(first ? [{ ids: own, times: 1, n: 1, first: true as const }] : []),
+    ...groups.flatMap(({ g: { ids, times }, named }) => { const left = typed.length ? ids.filter((id) => !taken.has(id)) : ids; return left.length ? [{ ids: left, times, n: named.title ? ++n : 0, ...named }] : []; }),
+  ];
+}
+
+/** Whether his words were typed on the first post (its ids `post`): in its box, as a Reply to one of `its` replies, or on a question kept there that no message of his holds. */
+function onPost(msgs: readonly Msg[], post: readonly string[], its: readonly ThreadReply[]): (m: Msg) => boolean {
+  const ids = new Set([...post, ...its.flatMap((r) => (r.id ? [r.id] : []))]), asks = new Set(its.flatMap((r) => (r.askId ? [r.askId] : [])));
+  return (m) => {
+    if (m.re && !ids.has(m.re)) return false;
+    const asked = answeredAsk(m), typed = ids.has(m.re ?? '') || ids.has(m.replyTo?.id ?? '') || (!!asked && asks.has(asked));
+    // Last, for it looks through every message: most of his are typed nowhere near the post.
+    return typed && !placeOf(msgs, m);
+  };
 }
