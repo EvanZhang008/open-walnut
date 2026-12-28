@@ -19,6 +19,8 @@ struct OrgThreadSent: Equatable {
     var filed: String? = nil
     /// The reply it answers, on a card that says there what he did (`OrgLightCard`); nil: a message of its own.
     var on: On? = nil
+    /// It reached the server, which says in a read begun since that the question is still his to decide: it answered it not.
+    var asks = false
 
     /// What he did on one reply: his words, or the choice he took.
     struct On: Equatable {
@@ -30,6 +32,14 @@ struct OrgThreadSent: Equatable {
         var option: OrgThread.Option? = nil
         /// The look at the page he did it in (`OrgLightCard.Visit.id`): the next one goes by what the server says.
         var visit: UUID? = nil
+        /// That reply's own id; nil: a question no reply holds.
+        var id: String? = nil
+
+        /// `t` still lists it as his to decide.
+        func asks(on t: OrgThread) -> Bool {
+            guard let id else { return t.state == "needs" && t.status5?.boxes?["decision"] == "decide" && reply == "\(t.ask ?? "")\n\(t.replyAt ?? "")" }
+            return t.status5?.messages?[id] == "decide"
+        }
     }
 
     /// How far it got.
@@ -87,6 +97,8 @@ struct OrgThreadSent: Equatable {
     func read(asked: Date, live: OrgThread?, drawn: OrgThread?) -> OrgThreadSent? {
         var s = self
         if s.filed == nil, let live { s.filed = s.filedAs(live) }
+        // His message can be there and the question be his still: only what the server says of the question tells.
+        if let on, let live, !waits(read: asked) { s.asks = on.asks(on: live) }
         // On the card as the thread's own: only which row that is drawn in is still needed.
         if let id = s.filed, drawn?.messages.contains(where: { $0.id == id }) == true { s.message = nil }
         if s.filed != nil || s.waits(read: asked) { return s }

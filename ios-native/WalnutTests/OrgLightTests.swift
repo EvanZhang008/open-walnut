@@ -130,6 +130,43 @@ final class OrgLightTests: XCTestCase {
         XCTAssertEqual(OrgLight.key([reply("1", nil, ended: "Acknowledged", folded: true)], f, in: view(0), present: id("1")), .none)
     }
 
+    /// The strip never says again what the reply's own line says in sight, however far its choices run on below.
+    func testNoWordsInTheStripWhileTheReplysOwnLineIsInSight() {
+        for word in ["Snoozed until 6 PM", "Chose Oak", "Replied", "Acknowledged"] {
+            let all = [reply("1", nil, ended: word, undo: true), reply("2", .acknowledge)]
+            var f = [frame("1", 50, 2000), frame("2", 2010, 2300)]
+            f[0].said = 400
+            XCTAssertEqual(OrgLight.key(all, f, in: view(0), present: id("1")), .next, word)
+            f[0].said = 700
+            XCTAssertEqual(OrgLight.key(all, f, in: view(0), present: id("1")), .ended(word, undo: true, next: true), word)
+        }
+    }
+
+    // MARK: His Snoozes on their way
+
+    func testALateAnswerToAnEarlierSnoozeUndoesNoLaterOne() {
+        var p = OrgLightPuts()
+        let one = p.press("a", was: nil), two = p.press("a", was: "6 PM")
+        XCTAssertNil(p.answered("a", two, ok: true, put: "9 PM"))
+        XCTAssertNil(p.answered("a", one, ok: false, put: "6 PM"), "the first one's failure took back the second")
+        // The newest did not go: back to what the server has, whichever answer comes first.
+        for late in [false, true] {
+            var p = OrgLightPuts(), shown: OrgLightPuts.Shown?
+            let one = p.press("a", was: nil), two = p.press("a", was: "6 PM")
+            if late {
+                XCTAssertEqual(p.answered("a", two, ok: false, put: "9 PM"), .back(nil))
+                shown = p.answered("a", one, ok: true, put: "6 PM")
+            } else {
+                XCTAssertNil(p.answered("a", one, ok: true, put: "6 PM"))
+                shown = p.answered("a", two, ok: false, put: "9 PM")
+            }
+            XCTAssertEqual(shown, .back("6 PM"), "\(late)")
+        }
+        // Each reply by itself, and one that waited alone goes back to what it was.
+        let b = p.press("b", was: "noon")
+        XCTAssertEqual(p.answered("b", b, ok: false, put: nil), .back("noon"))
+    }
+
     func testKeyWithNothingDrawnYetOffersNextOnly() {
         XCTAssertEqual(OrgLight.key([reply("1", .acknowledge)], [], in: view(0), present: nil), .next)
         XCTAssertEqual(OrgLight.key([], [], in: view(0), present: nil), .none)

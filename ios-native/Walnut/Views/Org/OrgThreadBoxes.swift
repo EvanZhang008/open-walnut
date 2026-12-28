@@ -415,10 +415,10 @@ enum OrgThreadBoxes {
     /// `byReply`: the server reads one reply by its name, so the boxes are the thread's list. `sent`: what he
     /// sent here; what the thread as read does not hold yet is its newest. Pure.
     static func of(_ t: OrgThread, shared: Set<String>, decision: Bool, now: Date, bodyless: Bool = false, byReply: Bool = false,
-                   sent: [OrgThreadSent] = [], aside: Bool = false) -> Boxes {
+                   sent: [OrgThreadSent] = [], aside: Bool = false, unlisted: Bool = false) -> Boxes {
         OrgThreadsPerf.count(.boxes)
         let sending = sent.filter { $0.filed == nil }
-        if byReply, let list = OrgThreadItems.boxes(t, decides: decision, bodyless: bodyless, question: OrgThreadEntries.descriptionOf(t), sending: sending, aside: aside) {
+        if byReply, let list = OrgThreadItems.boxes(t, decides: decision, bodyless: bodyless, question: OrgThreadEntries.descriptionOf(t), sending: sending, aside: aside, unlisted: unlisted) {
             return decision && !bodyless ? withoutRepeats(list, title: t.title, question: t.ask) : list
         }
         var shown = t

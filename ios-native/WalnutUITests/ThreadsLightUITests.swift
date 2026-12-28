@@ -273,7 +273,7 @@ final class ThreadsLightUITests: ThreadStagesUITestCase {
         watch.tap()
         XCTAssertTrue(pollUntil(timeout: 10) { data.watched == [D.bike] }, "the heading's three dots watch \(data.watched)")
         rest(1)
-        goes(to: "Find a new top for the kitchen counter.", "Kitchen counter")
+        goes(to: "Which top should I order for the kitchen counter?")
         let had = count, before = reads()
         try tap(XCTUnwrap(topmost(["org.thread.box.more"]), "no three dots on the question"))
         let hour = app.buttons["In 1 hour"].firstMatch
@@ -283,6 +283,7 @@ final class ThreadsLightUITests: ThreadStagesUITestCase {
         XCTAssertTrue(pollUntil(timeout: 10) { self.count != had }, "the count did not take his snooze")
         rest(1)
         shot("73-a-question-put-aside")
+        XCTAssertFalse(el("org.threads.ended").exists, "the strip says again what the question says in sight")
         same(before, reads(), "put aside")
         XCTAssertTrue(element(D.counter).descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Snoozed until'")).firstMatch.exists, "it does not say until when")
         XCTAssertNil(topmost(["org.thread.option."]), "a second copy of the question still asks")

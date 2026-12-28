@@ -36,21 +36,24 @@ enum OrgThreadRepick {
     }
 
     /// His messages that are a pick and nothing more, on a question he picked on again: the question says which one stands, so none
-    /// of them is drawn. The one a change took the place of names the same question, or none.
+    /// of them is drawn. The one a change took the place of is tied to it by the question's id, or by the reply both went to; the same
+    /// words with no such tie are words of their own (server changedPicks).
     static func over(_ t: OrgThread) -> Set<String> {
         var out: Set<String> = []
         for m in t.messages {
             guard let change = m.repick else { continue }
             if bare(m, change.options.contains(m.text)) { out.insert(m.id) }
-            let before = t.messages.filter { x in
-                let asked = x.repick?.askId ?? x.onQuestion?.askId
-                return x.at < m.at && bare(x, x.text == change.was) && (asked == nil || asked == change.askId)
+            let was = t.messages.last { x in
+                x.at < m.at && bare(x, x.text == change.was) && (x.asked.map { $0 == change.askId } ?? sameReply(x, m))
             }
-            if let was = before.last(where: { ($0.repick?.askId ?? $0.onQuestion?.askId) != nil }) ?? before.last { out.insert(was.id) }
+            if let was { out.insert(was.id) }
         }
         return out
     }
 
+    private static func sameReply(_ a: OrgThreadMessage, _ b: OrgThreadMessage) -> Bool {
+        a.re != nil && a.re == b.re && a.reReplies?.contains { b.reReplies?.contains($0) == true } == true
+    }
     private static func bare(_ m: OrgThreadMessage, _ says: Bool) -> Bool { says && m.images?.isEmpty != false && isHis(m) }
     private static func isHis(_ m: OrgThreadMessage) -> Bool { m.delivery?.by == nil || m.delivery?.by == "human" }
     private static func holders(_ t: OrgThread) -> [(re: String, replies: [OrgThreadReply])] {

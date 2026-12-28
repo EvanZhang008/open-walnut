@@ -117,8 +117,7 @@ final class OrgLightCardTests: XCTestCase {
         XCTAssertEqual(c.rows.map(\.state), [.decides, .decides])
         XCTAssertEqual(c.rows.map { $0.decision?.options.map(\.label) }, [["Morning", "Evening"], ["Chestnut", "Oak"]], "the recommended one first")
         XCTAssertEqual(c.rows.map { $0.decision?.cards }, [false, true])
-        XCTAssertEqual(c.rows[0].decision?.answer("Evening"), "Answer to \"Morning or evening?\": Evening")
-        XCTAssertEqual(c.rows[1].decision?.answer("Oak"), "Oak")
+        XCTAssertEqual(c.rows.map { $0.decision?.asked.to }, [.init(re: "tm-1", at: nil, reply: "A1"), nil], "the older one is answered where it was asked")
         XCTAssertEqual(c.replies(of: t).map(\.asks), [.decide(choices: 2), .decide(choices: 2)])
     }
 
@@ -177,7 +176,7 @@ final class OrgLightCardTests: XCTestCase {
         XCTAssertEqual(older.options.map(\.label), ["Evening", "Morning"], "the one it recommends first")
         XCTAssertEqual(older.options.map(\.recommended), [true, nil])
         XCTAssertEqual(older.options.map(\.detail), ["The soil keeps more", nil])
-        XCTAssertEqual(older.answer("Evening"), "Answer to \"Morning or evening?\": Evening")
+        XCTAssertEqual(older.asked.to, .init(re: "tm-1", at: nil, reply: "A1"))
         // An older server names them alone, and what cannot be read is none.
         for none in ["", #","choices":"both""#] { XCTAssertEqual(try asked(none, card: posts).options.map(\.label), ["Morning", "Evening"]) }
     }
@@ -266,10 +265,18 @@ final class OrgLightCardTests: XCTestCase {
             XCTAssertEqual(now.rows.map(\.box.key), was.rows.map(\.box.key))
             XCTAssertEqual(now.rows.map(\.decision), was.rows.map(\.decision))
             XCTAssertEqual(now.rows.map { $0.decision?.options.map(\.label) }, [["Morning", "Evening"], ["Chestnut", "Oak"]])
-            XCTAssertEqual(now.rows[0].decision?.answer("Evening"), "Answer to \"Morning or evening?\": Evening", "his press names its own question")
+            XCTAssertEqual(now.rows[0].decision?.asked, .init(id: ids ? "ask-water" : nil, to: .init(re: "tm-1", at: nil, reply: "A1")), "his press names its own question")
             XCTAssertEqual(now.rows[1].state.ended?.undo, .snooze)
             XCTAssertEqual(now.replies(of: aside).map(\.waits), [true, false])
         }
+    }
+
+    /// The list of the count names a decision by what it asks where no one titled its Request, else by that title.
+    func testAnUntitledDecisionIsNamedByItsQuestion() throws {
+        var t = try questions()
+        XCTAssertEqual(OrgLightCard.of(input(t)).rows.map(\.name), ["Watering the beds", "Which posts to buy"])
+        t.requests = nil
+        XCTAssertEqual(OrgLightCard.of(input(t)).rows.map(\.name), ["Morning or evening?", "Which posts?"])
     }
 
     /// The card can wait on the older of its questions (the newer one left open beside it): the server names it, and its

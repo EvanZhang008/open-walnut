@@ -23,6 +23,28 @@ extension OrgThreadItems {
         return may.last { $0.reply?.ask == t.ask } ?? may.last
     }
 
+    /// The choices reply `r` offered, as they were offered.
+    static func offered(_ r: OrgThreadReply) -> [OrgThread.Option] {
+        let all = r.choices?.list ?? []
+        return all.isEmpty ? (r.options ?? []).map { OrgThread.Option(id: $0, label: $0) }
+            : all.map { OrgThread.Option(id: $0.id ?? $0.label, label: $0.label, detail: $0.detail, recommended: $0.recommended) }
+    }
+
+    /// `t` as a card that asks one question draws it, and what his answer to that one names: the question that waits beside the
+    /// card's own while that one is put aside, with its own words and choices; else as it is. Pure.
+    static func asking(_ t: OrgThread) -> (OrgThread, OrgThreadAsked) {
+        let own = OrgThreadAsked(id: t.askId)
+        guard t.one_card == true, t.state == "needs", t.status5?.messages?.values.contains("wait") == true,
+              let items = of(t), let card = cards(items, t), card.status == "wait",
+              let other = items.last(where: { besides($0, card) }), let r = other.reply, let re = other.head, let name = r.name else { return (t, own) }
+        var t = t
+        t.ask = r.ask ?? r.text
+        t.askId = r.askId
+        t.options = offered(r)
+        t.replyAt = r.at
+        return (t, .init(id: r.askId, to: .init(re: re, at: nil, reply: name)))
+    }
+
     /// `x` waits for an answer of its own beside `card`, the question the card waits on: another decision, not an earlier
     /// wording of that one. Pure.
     static func besides(_ x: Item, _ card: Item?) -> Bool {

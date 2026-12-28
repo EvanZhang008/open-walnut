@@ -17,6 +17,7 @@ enum OrgLight {
     /// In force on cards drawn with their keys at the bottom.
     static func inForce(_ isOn: (String) -> Bool) -> Bool { isOn(experimentID) && OrgKeysBelow.inForce(isOn) }
 
+    static let ownChoice = "\nown"
     static let ownAnswer = "Write my own answer"
     /// Over the choices, once another one he took did not go: the one before it stands again.
     static let changeRefused = "Decided \u{00B7} Change not sent"
@@ -55,6 +56,8 @@ enum OrgLight {
         /// How a handled one that still stands where he handled it says it ended, and whether an Undo is there.
         var ended: String?
         var undo = false
+        /// The choice whose row says it, by its id (`ownChoice`: his own answer's); nil: the line its keys stand in.
+        var line: String?
         /// It stands folded at the card's foot.
         var folded = false
 
@@ -112,6 +115,8 @@ enum OrgLight {
         var end: CGFloat = 0
         /// Its choices or keys, each whole or not at all beside the strip (`strip`).
         var rows: [ClosedRange<CGFloat>] = []
+        /// How far down its own line that says how it ended reaches; nil: it is not laid out.
+        var said: CGFloat? = nil
     }
 
     /// The part of the content he sees: under the bar, and above the edge the floating key begins at. `head`: how much of
@@ -158,7 +163,7 @@ enum OrgLight {
         case none
         /// Down to the keys of the reply he is at.
         case go(Asks)
-        /// He handled it, and its own end is below the edge: how it ended, its Undo, and Next when something waits.
+        /// He handled it, and its own line that says so is below the edge: how it ended, its Undo, and Next when something waits.
         case ended(String, undo: Bool, next: Bool)
         case next
 
@@ -185,7 +190,7 @@ enum OrgLight {
             guard f.end > v.free, !seen, going == nil || going == r.id, let asks = r.asks else { return .none }
             return .go(asks)
         }
-        if f.end > v.free, !r.folded, let ended = r.ended { return .ended(ended, undo: r.undo, next: waiting) }
+        if (f.said ?? f.end) > v.free, !r.folded, let ended = r.ended { return .ended(ended, undo: r.undo, next: waiting) }
         return waiting ? .next : .none
     }
 

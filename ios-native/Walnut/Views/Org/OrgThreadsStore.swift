@@ -702,6 +702,9 @@ final class OrgThreadsStore {
         }
     }
 
+    /// The card says why something he did on it did not go; nil: the plain line.
+    func refuses(_ threadId: String, _ why: String?) { refusedThreadId = threadId; refusedWhy = why }
+
     /// How his Undo went: done (the thread drawn as the server returned it), gone (`undo_gone`: that
     /// press can no longer be taken back), or not sent.
     enum UndoOutcome: Equatable { case done, gone, failed }
@@ -804,11 +807,14 @@ final class OrgThreadsStore {
     /// `staysInPlace`: the list holds the card as at his choice (threads_ack_stays), so no line says it moved.
     /// `draftKey`: the field they were typed in, when it is not the card's own (they come back there).
     /// `asMessage`: drawn on the card at once (`OrgThreadSent`); an option he pressed is marked on its decision instead.
+    /// `press`: the question they answer.
     /// `on`: the reply that says it, on the lighter page.
     func followUp(_ threadId: String, sessionId: String, text: String, images: [SelectedImage] = [], marksCard: Bool = false,
-                  staysInPlace: Bool = false, draftKey: String? = nil, asMessage: Bool = true, on: OrgThreadSent.On? = nil) async -> Bool {
+                  staysInPlace: Bool = false, draftKey: String? = nil, asMessage: Bool = true, press: OrgThreadPress? = nil,
+                  on: OrgThreadSent.On? = nil) async -> FollowUpOutcome {
         let row = asMessage || on != nil ? says(threadId, text, ref: nil, on: on) : nil
-        return await followUpSent(threadId, sessionId: sessionId, text: text, images: images, marksCard: marksCard, tells: !staysInPlace, typedIn: draftKey, row: row).went
+        return await followUpSent(threadId, sessionId: sessionId, text: text, images: images, marksCard: marksCard, press: press, question: press?.ask,
+                                  tells: !staysInPlace, typedIn: draftKey, row: row)
     }
 
     /// What a box's "Not sent" line says when the server cannot take a box yet (no `thread-box-v1`).
@@ -828,24 +834,26 @@ final class OrgThreadsStore {
     /// when it is not sent. `heard` runs the moment the server took it, before the box reads
     /// (the web's boxWords then heard): the box greys where it stands, never gone and back.
     /// `staysInPlace`: the list keeps the card where it stands (threads_ack_stays), so no line says
-    /// it moved.
-    func followUpBox(_ threadId: String, sessionId: String, box: OrgThreadBoxes.Ref, draftKey: String, text: String,
-                     images: [SelectedImage] = [], staysInPlace: Bool = false, on: OrgThreadSent.On? = nil, heard: (@MainActor () -> Void)? = nil) async -> FollowUpOutcome {
-        let row = says(threadId, text, ref: box, on: on)
+    /// it moved. `question`: the one they answer, where that reply asks it.
+    func followUpBox(_ threadId: String, sessionId: String, box: OrgThreadBoxes.Ref, draftKey: String?, text: String,
+                     images: [SelectedImage] = [], marksCard: Bool = false, staysInPlace: Bool = false, asMessage: Bool = true, question: String? = nil,
+                     on: OrgThreadSent.On? = nil, heard: (@MainActor () -> Void)? = nil) async -> FollowUpOutcome {
+        let row = asMessage || on != nil ? says(threadId, text, ref: box, on: on) : nil
         let settings = ServerClientSettings.shared
         await settings.refresh()
         guard settings.takesBox else {
             unsays(threadId, row: row)
+            if marksCard { refuses(threadId, Self.boxUpdatingWords) }
             AppLog.info("org", "box follow-up held: the server does not take a box", ["taskId": taskId, "threadId": threadId])
             return .notSent(Self.boxUpdatingWords)
         }
-        return await followUpSent(threadId, sessionId: sessionId, text: text, images: images, box: box,
+        return await followUpSent(threadId, sessionId: sessionId, text: text, images: images, marksCard: marksCard, box: box, question: question,
                                   tells: !staysInPlace, typedIn: draftKey, heard: heard, row: row)
     }
 
     /// The send itself; a refusal carries its own "Not sent: ..." words when it has them.
     private func followUpSent(_ threadId: String, sessionId: String, text: String, images: [SelectedImage],
-                              marksCard: Bool = false, box: OrgThreadBoxes.Ref? = nil,
+                              marksCard: Bool = false, box: OrgThreadBoxes.Ref? = nil, press: OrgThreadPress? = nil, question: String? = nil,
                               tells: Bool = true, typedIn: String? = nil, heard: (@MainActor () -> Void)? = nil,
                               row said: String? = nil) async -> FollowUpOutcome {
         let words = text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -863,7 +871,8 @@ final class OrgThreadsStore {
         let payloads = await SelectedImage.buildPayloads(images.map(\.jpegData))
         // The same words and pictures sent again (Send after an answer that never came back) are the
         // same send, under the id the first try had: never a second message (`SendAttemptIds`).
-        let messageId = SendAttemptIds.id(draftKey, fingerprint: SendAttemptIds.fingerprint(words, images: payloads))
+        let attempt = OrgThreadAsked.attempt(draft: draftKey, question: question, to: typedIn == nil ? box : nil)
+        let messageId = SendAttemptIds.id(attempt, fingerprint: SendAttemptIds.fingerprint(words, images: payloads))
         let (row, rows) = OrgThreadSent.named(sent[threadId] ?? [], row: said, key: messageId)
         if row != nil { sent[threadId] = rows }
         let receipt: SessionSendReceipt
@@ -880,19 +889,19 @@ final class OrgThreadsStore {
             HeldSessionSends.expect(messageId: messageId, origin: .thread(draftKey: draftKey, row: rows.first { $0.row == row }?.message))
             receipt = try await WalnutAPI().sendThreadFollowUp(
                 sessionId: sessionId, threadId: threadId, text: words, images: payloads,
-                messageId: messageId, box: box)
+                messageId: messageId, box: box, press: press)
             // The words leave their field's draft on disk, then their send id goes, both before the list is read:
             // Walnut ended in between, the same words are the same send, never a second message.
             ComposerDrafts.shared.taken(draftKey)
-            SendAttemptIds.taken(draftKey, id: messageId)
+            SendAttemptIds.taken(attempt, id: messageId)
         } catch {
             // A refusal for good spends the id; no answer keeps it for the retry (`settle`).
-            SendAttemptIds.settle(draftKey, id: messageId, after: error)
+            SendAttemptIds.settle(attempt, id: messageId, after: error)
             unsays(threadId, row: row)
             if let change { settle(change, saved: false) }
             refused(unpredict, threadId: threadId)
             AppLog.warn("org", "thread follow-up failed", ["taskId": taskId, "threadId": threadId, "error": error.localizedDescription])
-            if marksCard { refusedThreadId = threadId; refusedWhy = nil }
+            if marksCard { refuses(threadId, Self.notSentWords(error)) }
             return .notSent(Self.notSentWords(error))
         }
         let sentAt = Date()

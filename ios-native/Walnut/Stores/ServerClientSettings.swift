@@ -67,6 +67,10 @@ final class ServerClientSettings {
     /// His Acknowledge can name one reply on this server (`OrgThreadItems`), as its status last said.
     /// Kept across launches, so a card opens as it was drawn last.
     private(set) var acksByReply = false
+    /// It does, and is older than the list of the words no reply records (`status5.unrecorded`), which came with the next word of
+    /// its status: such a server names those only while he has not read them.
+    private(set) var listsNoWords = false
+    nonisolated static let ackByReplyID = "thread-ack-by-reply"
 
     @ObservationIgnored private let storedDefaults: UserDefaults
     /// The app's own follow the demo scope (`AppPrefs`).
@@ -91,6 +95,7 @@ final class ServerClientSettings {
         var showHiddenLines: Bool? = nil
         var offersHiddenLines: Bool? = nil
         var acksByReply: Bool? = nil
+        var listsNoWords: Bool? = nil
     }
 
     /// Whether the experiment `id` is on (an id from src/core/experimental.ts).
@@ -195,8 +200,10 @@ final class ServerClientSettings {
     func heard(_ status: ServerStatus) {
         if server != currentServer() { adoptStored() }
         let on = status.features?.contains(OrgThreadItems.capability) == true
-        guard acksByReply != on else { return }
+        let older = on && status.features?.contains(Self.ackByReplyID) != true
+        guard acksByReply != on || listsNoWords != older else { return }
         acksByReply = on
+        listsNoWords = older
         store()
     }
 
@@ -227,7 +234,7 @@ final class ServerClientSettings {
         if let data = try? JSONEncoder().encode(Stored(server: server, showAll: showAll,
                                                        experimental: experimental, experimentalOn: experimentalOn,
                                                        showHiddenLines: showHiddenLines,
-                                                       offersHiddenLines: offersHiddenLines, acksByReply: acksByReply)) {
+                                                       offersHiddenLines: offersHiddenLines, acksByReply: acksByReply, listsNoWords: listsNoWords)) {
             defaults.set(data, forKey: Self.defaultsKey)
         }
     }
@@ -246,6 +253,7 @@ final class ServerClientSettings {
             showHiddenLines = stored.showHiddenLines ?? false
             offersHiddenLines = stored.offersHiddenLines ?? (stored.showHiddenLines != nil)
             acksByReply = stored.acksByReply ?? false
+            listsNoWords = stored.listsNoWords ?? false
         } else {
             showAll = false
             experimental = [:]
@@ -253,6 +261,7 @@ final class ServerClientSettings {
             showHiddenLines = false
             offersHiddenLines = false
             acksByReply = false
+            listsNoWords = false
         }
         followSwitches()
     }

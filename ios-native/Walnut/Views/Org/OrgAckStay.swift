@@ -175,6 +175,8 @@ enum OrgAckStay {
         var taken: [FiledPress] = []
         /// His Undo of one of them is on its way: the list's reads leave the stay as it is until it answers.
         var undoing = false
+        /// The Undos he pressed, that one first: they go one after another.
+        var undos: [WantsUndo] = []
     }
 
     /// What a snoozed card says, the time it was snoozed to before ("" for none) and the stay it had (one or
@@ -306,6 +308,7 @@ enum OrgAckStay {
             // His presses filed before it keep their Undo, and an Undo on its way its guard (web stayChose keeps `was`).
             s.taken = was?.taken ?? []
             s.undoing = was?.undoing ?? false
+            s.undos = was?.undos ?? []
             if owed { s.boxes.insert(OrgAckStay.decisionBox); s.kept = true }
             s.word = word
             let key = counted(row.id, at: at)
@@ -329,6 +332,7 @@ enum OrgAckStay {
                     w.followed = s.followed
                     w.taken = s.taken
                     w.undoing = s.undoing
+                    w.undos = s.undos
                     stays[id] = w.whole || !w.boxes.isEmpty ? w : nil
                 } else if now.isEmpty {
                     stays[id] = nil
@@ -337,6 +341,7 @@ enum OrgAckStay {
                                     boxes: now, followed: s.followed.intersection(now))
                     back.taken = s.taken
                     back.undoing = s.undoing
+                    back.undos = s.undos
                     stays[id] = back
                 }
             }

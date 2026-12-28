@@ -243,9 +243,13 @@ extension OrgThreadsView {
     /// His Snooze of the reply in `box` (`until` nil: taken back), on a card he pressed on before too.
     private func lightSnooze(_ t: OrgThread, _ box: String, until: Date?) {
         guard let id = lightReplyId(t, box) else { return }
-        let was = lightPage.row(box, on: t.id)?.box.snoozedUntil, put = until.map { ISO8601DateFormatter().string(from: $0) }, at = OrgThreadModel.stamp(AppClock.now())
+        let was = lightPage.row(box, on: t.id)?.box.snoozedUntil, put = until.map { ISO8601DateFormatter().string(from: $0) }, key = OrgLight.id(t.id, id), at = OrgThreadModel.stamp(AppClock.now())
         ackStays.puts(t.id, reply: id, until: put, now: at)
-        Task { if await !store.edit(t.id, .snoozeReply(id, put), tells: false) { ackStays.puts(t.id, reply: id, until: was, now: at) } }
+        let press = lightPage.puts.press(key, was: was)
+        Task {
+            let ok = await store.edit(t.id, .snoozeReply(id, put), tells: false)
+            if case .back(let until)? = lightPage.puts.answered(key, press, ok: ok, put: put) { ackStays.puts(t.id, reply: id, until: until, now: at) }
+        }
     }
 
     private func lightPick(_ t: OrgThread, _ row: OrgLightCard.Row, _ option: OrgThread.Option) {
@@ -256,7 +260,7 @@ extension OrgThreadsView {
         let on = OrgLightCard.on(row.box, of: t, option: option, visit: lightPage.visit(t.id).id)
         Task {
             defer { OrgThreadFollowUpSends.shared.end(lock) }
-            _ = await pick(t, .init(label: option.label, words: "", images: [], owed: true, draftKey: nil), stayed: false, names: d.cards ? nil : d, on: on)
+            _ = await pick(t, .init(label: option.label, words: "", images: [], owed: true, draftKey: nil), asked: d.asked, stayed: false, holds: d.cards, on: on)
         }
     }
 
@@ -268,7 +272,7 @@ extension OrgThreadsView {
         lightPage.changes(t.id, on.reply, refused: false)
         Task {
             defer { OrgThreadFollowUpSends.shared.end(lock) }
-            guard case .notSent = await boxFollowUp(t, to, draftKey: lock, text: option.label, images: [], stayed: false, on: on) else { return }
+            guard case .notSent = await boxFollowUp(t, to, draftKey: nil, text: option.label, images: [], stayed: false, on: on) else { return }
             lightPage.changes(t.id, on.reply, refused: true)
             AccessibilityNotification.Announcement(OrgLight.changeRefused).post()
         }
@@ -288,7 +292,7 @@ extension OrgThreadsView {
         OrgThreadFollowUpDraft.setLock(answers ? OrgKeysBelow.decisionLock(asked) : row.box.key, card: draft)
         let words = MessageAboutTag.strip(CardTagLines.strip(row.titled.text ?? row.box.text ?? ""))
         lightPage.look.writing = .init(what: answers ? .answer : .reply, card: t.id, box: row.box.key, reply: OrgLightCard.drawn(row.box, t),
-                                       title: answers ? row.name : OrgLight.firstSentence(words) ?? row.name, asked: asked,
+                                       title: answers ? row.name : OrgLight.firstSentence(words) ?? row.name, asked: asked, names: answers ? row.decision?.asked : nil,
                                        question: answers ? asked.flatMap { OrgThreadRequestTitle.same($0, row.name) ? nil : $0 } ?? OrgLight.question(in: words) : nil,
                                        draftKey: draft)
     }
@@ -307,13 +311,15 @@ extension OrgThreadsView {
 
     private func lightSends(_ t: OrgThread, _ w: OrgLightWriting, _ text: String, _ images: [SelectedImage]) async -> OrgThreadsStore.FollowUpOutcome {
         guard let row = lightPage.card(t.id)?.takes(w, on: t) else {
+            // The question is on the card no more: his answer is its own still, by its id.
+            if let asked = w.names, asked.id != nil || asked.to != nil { return await answers(t, text, images: images, asked: asked, draftKey: w.draftKey) }
             // To the thread: it reads nothing and answers nothing.
             return await boxFollowUp(t, .init(re: "description", at: nil), draftKey: w.draftKey, text: text, images: images, stayed: false)
         }
         lightPage.pressed(OrgLight.id(t.id, row.box.key))
         let on = OrgLightCard.on(row.box, of: t, said: text.isEmpty ? "A picture" : ComposerRefs.inline(text).body, visit: lightPage.visit(t.id).id)
         if w.what == .answer, row.state == .decides, let d = row.decision {
-            return await followUp(t, d.answer(text), images: images, decision: d.cards ? .init(owed: true) : nil, draftKey: w.draftKey, stayed: false, on: on) ? .taken : .notSent(nil)
+            return await answers(t, text, images: images, asked: w.names ?? d.asked, word: d.cards ? OrgStatusWords.replied : nil, owed: true, draftKey: w.draftKey, on: on)
         }
         // On a reply that waits they stand where its keys were; on one he handled they are a message of their own.
         var reads = false

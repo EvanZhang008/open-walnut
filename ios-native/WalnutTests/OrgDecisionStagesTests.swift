@@ -85,13 +85,14 @@ final class OrgDecisionStagesTests: XCTestCase {
             let put = OrgThreadItems.snoozing(t, id: try XCTUnwrap(own.id), until: "2099-01-01T00:00:00.000Z", now: "2026-12-27T15:00:00.000Z")
             XCTAssertTrue(OrgThreadItems.isCards(try XCTUnwrap(questions(put).first { $0.id == own.id }), put), stage)
             let b = boxes(put)
-            XCTAssertNotEqual(b.decision?.named?.reply, other.name, "\(stage): it is drawn with the choices of the one he put aside")
+            XCTAssertNil(b.decision, "\(stage): the one he put aside asks him still, or another has its choices")
             if stage == "asked" { XCTAssertEqual(b.open.first { $0.named?.reply == other.name }?.status, "decide") }
         }
     }
 
     /// Two questions on one card, answered one after the other: each press shows at once and stands, though the card is held as
-    /// it was at the first, and though the server files his second answer under a name the phone does not know, or never does.
+    /// it was at the first, and though the server files his second answer under a name the phone does not know. A read taken
+    /// after the server took it that still lists the question makes it his to decide again, where it stands.
     func testASecondPickShowsAtOnceAndStands() throws {
         let look = OrgLightCard.Visit(), pressed = Date(), t = try row("3", "asks", "asked")
         var stays = OrgAckStay.Stays()
@@ -106,13 +107,71 @@ final class OrgDecisionStagesTests: XCTestCase {
         var two = try pick(try XCTUnwrap(left.first), 1, key: "k-2")
         XCTAssertTrue(waiting(try card(live, [one, two])).isEmpty, "his second press does not show")
         two.takenAt = pressed
-        for (stage, says) in [("after-the-first-pick", "the server is silent"), ("after-the-second-pick", "the server has it under another name")] {
-            let live = try row("3", "asks", stage), read = [one, two].compactMap { $0.read(asked: pressed + 5, live: live, drawn: live) }
+        for (stage, asked, says) in [("after-the-first-pick", -5.0, "the read is older than his press"), ("after-the-second-pick", 5, "the server has it under another name")] {
+            let live = try row("3", "asks", stage), read = [one, two].compactMap { $0.read(asked: pressed + asked, live: live, drawn: live) }
             let c = try card(live, read), answered = c.rows.first { $0.box.key == left[0].box.key }
             XCTAssertTrue(waiting(c).isEmpty, "\(says): his second press springs back")
             XCTAssertEqual(answered?.state.ended?.word, "Chose No", says)
             XCTAssertEqual(answered?.state.ended?.chosen, "o2", says)
         }
+        let read = [one, two].compactMap { $0.read(asked: pressed + 5, live: live, drawn: live) }, c = try card(live, read)
+        XCTAssertEqual(waiting(c).map(\.box.key), [left[0].box.key], "the server lists it still, and nothing on the card asks it")
+        XCTAssertEqual(waiting(c).map(\.decision), [left[0].decision])
+        XCTAssertEqual(OrgLight.count(c.replies(of: live)), "1 to decide")
+        XCTAssertEqual(c.rows.map(\.box.key), try card(live, [one, two]).rows.map(\.box.key), "it left its place")
+    }
+
+    /// Both his questions have a "Yes": his answer names the one he pressed it on, to the server too, and an older one goes to the
+    /// reply that asks it. One in its place since, in the same words, is another question.
+    func testHisAnswerNamesTheQuestionHePressedItOn() throws {
+        var stays = OrgAckStay.Stays()
+        let t = try row("3", "asks", "asked"), c = try light(t, &stays, [], .init()), rows = c.rows.filter { $0.state == .decides }
+        let own = try XCTUnwrap(rows.first { $0.decision?.cards == true }), other = try XCTUnwrap(rows.first { $0.decision?.cards == false })
+        XCTAssertEqual(own.decision?.asked, .init(id: "ask-73w5m5"))
+        XCTAssertEqual(own.decision?.asked.press("Yes"), .init(ask: "ask-73w5m5", pick: "Yes"))
+        XCTAssertEqual(other.decision?.asked, .init(id: "ask-mugfip", to: .init(re: "opener", at: nil, reply: "A4")))
+        XCTAssertNil(other.decision?.asked.press("Yes"), "the reply it goes to says which question it is")
+
+        let press = own.decision?.asked.press("Yes")
+        let body = WalnutAPI.ThreadFollowUpBody(text: "Yes", images: nil, messageId: "m-1", threadId: t.id, threadRe: nil, threadReAt: nil, threadReplies: nil,
+                                                threadAsk: press?.ask, threadPick: press?.pick)
+        let sent = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(body)) as? [String: String])
+        XCTAssertEqual(sent, ["text": "Yes", "messageId": "m-1", "threadId": t.id, "threadAsk": "ask-73w5m5", "threadPick": "Yes"])
+
+        func words(_ asked: OrgThreadAsked) -> OrgLightWriting {
+            .init(what: .answer, card: t.id, box: own.box.key, reply: OrgLightCard.drawn(own.box, t), title: own.name, asked: own.decision?.question, names: asked, draftKey: "d")
+        }
+        XCTAssertEqual(c.takes(words(.init(id: "ask-73w5m5")), on: t)?.box.key, own.box.key)
+        XCTAssertNil(c.takes(words(.init(id: "ask-gone01")), on: t))
+    }
+
+    /// The same words for another question, or to another reply, are another send; the same ones again are the same.
+    func testEachQuestionsAnswerIsASendOfItsOwn() {
+        let one = OrgThreadAsked.attempt(draft: "card", question: "ask-1"), print = "No"
+        let id = SendAttemptIds.id(one, fingerprint: print)
+        XCTAssertEqual(SendAttemptIds.id(OrgThreadAsked.attempt(draft: "card", question: "ask-1"), fingerprint: print), id, "a second try of the same send")
+        for other in [OrgThreadAsked.attempt(draft: "card", question: "ask-2"),
+                      OrgThreadAsked.attempt(draft: "card", question: nil, to: .init(re: "opener", at: nil, reply: "A2")),
+                      OrgThreadAsked.attempt(draft: "card", question: nil, to: .init(re: "opener", at: nil, reply: "A4"))] {
+            XCTAssertNotEqual(SendAttemptIds.id(other, fingerprint: print), id, "\(other): the server drops it as the one before")
+        }
+        XCTAssertNotEqual(OrgThreadAsked.attempt(draft: "card", question: nil, to: .init(re: "opener", at: nil, reply: "A2")),
+                          OrgThreadAsked.attempt(draft: "card", question: nil, to: .init(re: "opener", at: nil, reply: "A4")))
+        SendAttemptIds.taken(one, id: id)
+    }
+
+    /// Today's page draws one question with choices: with the card's own put aside, the one that waits, with its own.
+    func testWithTheCardsOwnPutAsideTheOneThatWaitsAsks() throws {
+        let t = try row("3", "asks", "asked"), own = try XCTUnwrap(t.opener?.replies?.list.first { $0.askId == t.askId })
+        XCTAssertEqual(OrgThreadItems.asking(t).0, t)
+        XCTAssertEqual(OrgThreadItems.asking(t).1, .init(id: t.askId))
+        let put = OrgThreadItems.snoozing(t, id: try XCTUnwrap(own.id), until: "2099-01-01T00:00:00.000Z", now: "2026-12-27T15:00:00.000Z")
+        let (asks, asked) = OrgThreadItems.asking(put), b = drawn(asks)
+        XCTAssertEqual(asked, .init(id: "ask-mugfip", to: .init(re: "opener", at: nil, reply: "A4")))
+        XCTAssertEqual(b.decision?.named?.reply, "A4", "the one that waits has no choices")
+        XCTAssertEqual(asks.ask, "Move the path to the south side?")
+        XCTAssertEqual(asks.options?.map(\.label), ["Yes", "No"])
+        XCTAssertEqual(b.open.filter { $0.named?.reply == "A2" }.map(\.status), ["wait"], "the one he put aside is gone, or asks him still")
     }
 
     /// Another option is his while the agent wrote nothing after his pick, by the server's own rule (src/core/org/thread-repick.ts).
@@ -183,6 +242,24 @@ final class OrgDecisionStagesTests: XCTestCase {
         // With words or a picture of his it is more than a pick.
         t.messages[t.messages.count - 1].images = ["a.png"]
         XCTAssertEqual(OrgThreadRepick.over(t), [first])
+    }
+
+    /// The same words of his that name no question are words of their own: the pick he changed is tied to it by the question's id,
+    /// or by the reply both went to.
+    func testWordsThatReadLikeTheChangedPickStay() throws {
+        func over(_ more: String, _ names: String = "") throws -> Set<String> {
+            var t = try row("3", "asks", "asked")
+            for json in [#"{"id":"tm-aaaa01","at":"2026-12-27T14:37:59.000Z","text":"Yes","inBox":true\#(more)}"#,
+                         #"{"id":"tm-aaaa02","at":"2026-12-27T14:38:00.000Z","text":"No","re":"opener","inBox":true\#(names),"repick":{"was":"Yes","options":["Yes","No"],"askId":"ask-73w5m5"}}"#] {
+                t.messages.append(try JSONDecoder().decode(OrgThreadMessage.self, from: Data(json.utf8)))
+            }
+            return OrgThreadRepick.over(t)
+        }
+        XCTAssertEqual(try over(""), ["tm-aaaa02"], "it is hidden though nothing ties it to the question")
+        XCTAssertEqual(try over(#","re":"opener","reReplies":["A3"]"#, #","reReplies":["A2"]"#), ["tm-aaaa02"], "a reply to another message")
+        XCTAssertEqual(try over(#","onQuestion":{"askId":"ask-mugfip"}"#), ["tm-aaaa02"], "an answer to another question")
+        XCTAssertEqual(try over(#","onQuestion":{"askId":"ask-73w5m5"}"#), ["tm-aaaa01", "tm-aaaa02"])
+        XCTAssertEqual(try over(#","re":"opener","reReplies":["A2"]"#, #","reReplies":["A2"]"#), ["tm-aaaa01", "tm-aaaa02"])
     }
 
     /// He answered it on another card: this one says so, what he chose and where, asks nothing and has no key to press.
@@ -300,6 +377,11 @@ final class OrgDecisionStagesTests: XCTestCase {
         var t = try row("6-one-answer-twice", "reads", "the-later-unread")
         t.status5?.unrecorded = ["description": "acknowledged"]
         XCTAssertFalse(try XCTUnwrap(OrgThreadItems.of(t)).contains { $0.head == "tm-0000000000a6" }, "an answer the server does not name")
+        // An older server never lists any, and names them only till he has read them: he can still read them after.
+        var old = try row("6-old-summary", "reads", "all-acknowledged")
+        old.status5?.unrecorded = nil
+        XCTAssertFalse(try XCTUnwrap(OrgThreadItems.of(old)).contains { $0.head == "description" })
+        XCTAssertEqual(try XCTUnwrap(OrgThreadItems.of(old, unlisted: true)).filter { $0.head == "description" }.map(\.status), ["acknowledged"])
         // A press that reads another message changes no word of the list.
         let after = OrgThreadItems.reading(t, ids: ["tm-0000000000a6"], now: "2099-01-01T00:00:00.000Z")
         XCTAssertEqual(after.status5?.unrecorded, ["description": "acknowledged"])

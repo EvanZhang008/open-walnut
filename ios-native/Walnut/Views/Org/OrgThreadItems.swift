@@ -64,7 +64,8 @@ enum OrgThreadItems {
     }
 
     /// The list; nil when the server judged no message of it, or a reply of it has no name to press by.
-    static func of(_ t: OrgThread) -> [Item]? {
+    /// `unlisted`: from a server that never lists the words no reply records.
+    static func of(_ t: OrgThread, unlisted: Bool = false) -> [Item]? {
         guard let served = t.status5?.messages else { return nil }
         var out: [Item] = []
         // Words of the node no reply records (an older writer's, a card this server never numbered) have no
@@ -118,6 +119,9 @@ enum OrgThreadItems {
         if let status = listed == nil && t.state != "needs" ? t.status5?.boxes?["description"] : listed?["description"] {
             out.append(unnamed(summary, at: OrgThreadEntries.describedAt(t) ?? t.createdAt, kind: "update", from: "summary", head: "description",
                                unread: listed == nil ? OrgThreadEntries.descriptionUnread(t) : status == "read"))
+        } else if unlisted, listed == nil, t.state != "needs", !recorded(summary, cut: OrgThreadEntries.descriptionCut(t)) {
+            // Such a server names them no more once he has read them: they are kept as words he read.
+            out.append(unnamed(summary, at: OrgThreadEntries.describedAt(t) ?? t.createdAt, kind: "update", from: "summary", head: "description", unread: false))
         }
         if let held = served[OrgAckStay.decisionBox] {
             out.append(Item(id: OrgAckStay.decisionBox, at: t.replyAt ?? out.last?.at ?? t.createdAt, status: held))
@@ -175,9 +179,9 @@ enum OrgThreadItems {
     /// `decides`: the card asks him its decision. `bodyless`: its body is its acknowledgement or the
     /// task that asks it, so only what he has not read is open. `question`: the words of a decision
     /// held by reference. `sending`: his words this list does not hold yet, where they will stand once it does.
-    /// `aside`: a question he put aside alone stands as itself (the lighter page), with no second one for the card's own.
-    static func boxes(_ t: OrgThread, decides: Bool, bodyless: Bool = false, question: String? = nil, sending: [OrgThreadSent] = [], aside: Bool = false) -> OrgThreadBoxes.Boxes? {
-        guard let items = of(t) else { return nil }
+    /// `aside`: each question that waits stands as itself (the lighter page).
+    static func boxes(_ t: OrgThread, decides: Bool, bodyless: Bool = false, question: String? = nil, sending: [OrgThreadSent] = [], aside: Bool = false, unlisted: Bool = false) -> OrgThreadBoxes.Boxes? {
+        guard let items = of(t, unlisted: unlisted) else { return nil }
         let picks = Self.picks(items)
         let closed = t.closed != nil
         let node = items.filter { $0.message == nil }
@@ -185,7 +189,8 @@ enum OrgThreadItems {
         var out = OrgThreadBoxes.Boxes(byReply: true)
         var his: [OrgThreadMessage] = []
         let card = cards(items, t)
-        let put = aside && card?.status == "wait" ? card?.id : nil
+        // Put aside, it is no open question of the card, whatever words and choices the card keeps of it.
+        let put = card?.status == "wait" ? card?.id : nil
         for x in items {
             if let m = x.message { his.append(m); continue }
             let working = x.reply?.onlyTells == true
@@ -204,7 +209,7 @@ enum OrgThreadItems {
             if b.status == "acknowledged" { b.did = did(x.reply, in: t) }
             if b.status == "wait" { b.snoozedUntil = (x.reply?.snoozed ?? (x.reply?.from == "opener" ? t.opener?.snoozed : nil))?.until }
             b.named = .init(re: x.head ?? "description", reply: x.reply?.name, copies: x.copies.map(ack))
-            b.named?.asksToo = aside && (x.id == put || besides(x, card))
+            b.named?.asksToo = x.id == put || (x.reply?.kind == "ask" && x.status == "wait") || (aside && besides(x, card))
             b.answer = x.reply.map { .init(text: $0.text, at: $0.at, sid: $0.sid, host: $0.host, interim: working ? true : nil, handedTo: $0.handedTo) }
             b.handedTo = x.reply?.handedTo.flatMap { $0.isEmpty ? nil : $0 }
             b.waits = !working || (x.id == newest && !closed)

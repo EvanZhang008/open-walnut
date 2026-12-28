@@ -27,6 +27,12 @@ extension OrgAckStay {
         var box: String? = nil
     }
 
+    /// An Undo he pressed: the press it takes back, and the box he pressed it on (nil: the card's).
+    struct WantsUndo: Equatable {
+        let press: FiledPress
+        let box: String?
+    }
+
     /// The key beside the word of a card or box his Acknowledge greyed (web stay-words.ts UNDO_WORD).
     static let undoWord = "Undo"
     /// What the card says when that press can no longer be taken back (`409 undo_gone`; web
@@ -98,6 +104,25 @@ extension OrgAckStay.Stays {
     func isUndoing(_ id: String) -> Bool { stays[id]?.undoing == true }
 
     mutating func beginUndo(_ id: String) { stays[id]?.undoing = true }
+
+    /// He pressed Undo on `id`. True: it goes now. False: another is on its way, and it goes after that one (`nextUndo`).
+    mutating func undoes(_ id: String, _ undo: OrgAckStay.WantsUndo) -> Bool {
+        guard let s = stays[id], !s.undos.contains(where: { $0.press.at == undo.press.at }) else { return false }
+        stays[id]?.undos.append(undo)
+        guard !s.undoing else { return false }
+        beginUndo(id)
+        return true
+    }
+
+    /// The one that was on its way is answered: the next he pressed meanwhile, on its way now. One whose press went with it is done.
+    mutating func nextUndo(_ id: String) -> OrgAckStay.WantsUndo? {
+        guard let s = stays[id], !s.undos.isEmpty else { return nil }
+        let left = s.undos.dropFirst().filter { u in s.taken.contains { $0.at == u.press.at } }
+        stays[id]?.undos = left
+        guard let next = left.first else { return nil }
+        beginUndo(id)
+        return next
+    }
 
     /// His Undo did not go (no answer, a refusal other than `undo_gone`): the grey stays as it was.
     mutating func undoFailed(_ id: String) { stays[id]?.undoing = false }

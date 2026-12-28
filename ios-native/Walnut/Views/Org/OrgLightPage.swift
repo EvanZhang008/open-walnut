@@ -12,8 +12,9 @@ struct OrgLightWriting: Identifiable, Equatable {
     var reply: String? = nil
     /// The words he answers, or the thread's title.
     let title: String
-    /// The question he answers, as the thread has it.
+    /// The question he answers, as the thread has it, and what his answer names.
     var asked: String? = nil
+    var names: OrgThreadAsked? = nil
     /// The agent's question, over his own answer to it.
     var question: String? = nil
     let draftKey: String
@@ -81,7 +82,7 @@ final class OrgLightPage {
               live: OrgThread? = nil, drafts: String, byReply: Bool, drawn: OrgDrawnOpen) -> OrgLightCard {
         let m = made[t.id] ?? Made()
         made[t.id] = m
-        let boxes = m.boxes.boxes(.init(thread: t, shared: reads.shared, now: reads.now, decision: reads.waitsOnHim, bodyless: reads.bodyless, byReply: byReply, sent: sent, aside: true)) {
+        let boxes = m.boxes.boxes(.init(thread: t, shared: reads.shared, now: reads.now, decision: reads.waitsOnHim, bodyless: reads.bodyless, byReply: byReply, sent: sent, aside: true, unlisted: reads.unlisted)) {
             reads.boxes(byReply: byReply, sent: sent, aside: true)
         }
         if !drawn.has(t.id), let boxes {
@@ -161,6 +162,9 @@ final class OrgLightPage {
         made[id].flatMap { m in (m.card.rows + m.card.past.flatMap(\.rows)).first { $0.box.key == box } }
     }
 
+    /// His presses that put a reply aside or take that back, by its id.
+    var puts = OrgLightPuts()
+
     // MARK: - The writing sheet
 
     /// The sheet of `w` goes. One he opened since stays.
@@ -172,7 +176,8 @@ final class OrgLightPage {
 
     // MARK: - Frames
 
-    enum Part: Hashable { case box, keys, choice(String) }
+    /// `status`: the line over its choices, which is none of its keys.
+    enum Part: Hashable { case box, keys, status, choice(String) }
     private struct Laid { let frame: CGRect; let by: ObjectIdentifier? }
     /// Where the keys of a reply stand in it. Where the cards and the replies themselves stand is the list's own word
     /// (`OrgCardWindow.frame`): it knows of those it draws as an empty space too, and of none whose view is gone.
@@ -225,13 +230,14 @@ final class OrgLightPage {
         let p = parts[r.id] ?? [:]
         guard let box = (r.folded ? nil : window?.frame(of: r.id)) ?? p[.box]?.frame, box.height > 0 else { return nil }
         var rows: [ClosedRange<CGFloat>] = []
-        for (part, laid) in p where part != .box {
+        for (part, laid) in p where part != .box && part != .status {
             let f: CGRect = laid.frame
             if f.height > 0, f.minY >= box.minY - 1, f.maxY <= box.maxY + 1 { rows.append(f.minY ... f.maxY) }
         }
         let first: CGFloat = rows.map { $0.lowerBound }.min() ?? box.maxY
         let last: CGFloat = rows.map { $0.upperBound }.max() ?? box.maxY
-        return OrgLight.Frame(id: r.id, top: box.minY, bottom: box.maxY, keys: first, end: last, rows: rows)
+        let line: Laid? = r.line.flatMap { p[.choice($0)] } ?? p[.status] ?? p[.keys]
+        return OrgLight.Frame(id: r.id, top: box.minY, bottom: box.maxY, keys: first, end: last, rows: rows, said: line?.frame.maxY)
     }
 
     /// Once after a layout or a frame of his scroll, never inside it.

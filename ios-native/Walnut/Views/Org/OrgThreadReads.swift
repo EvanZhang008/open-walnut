@@ -12,6 +12,9 @@ struct OrgThreadReads {
     /// "The reply is the card" is in force (experiment threads_reply_is_card): the card draws each answer whole.
     var replyIsCard = OrgThreadEntries.inForce(ServerClientSettings.shared.isOn)
 
+    /// The server lists no words that no reply records (`OrgThreadItems.of`).
+    var unlisted = ServerClientSettings.shared.listsNoWords
+
     var closed: Bool { thread.closed != nil }
     /// His view lists it (the server's `shown`): an answered one reads Done, else Waiting / Snoozed.
     var inView: Bool { OrgThreadModel.inView(thread, shared: shared, now: now, doneKinds: doneKinds) }
@@ -50,7 +53,7 @@ struct OrgThreadReads {
 
     /// `aside`: a question he put aside alone stands as itself (`OrgThreadItems.boxes`).
     func boxes(byReply: Bool, sent: [OrgThreadSent], aside: Bool = false) -> OrgThreadBoxes.Boxes? {
-        let b = OrgThreadBoxes.of(thread, shared: shared, decision: waitsOnHim, now: now, bodyless: bodyless, byReply: byReply, sent: sent, aside: aside)
+        let b = OrgThreadBoxes.of(thread, shared: shared, decision: waitsOnHim, now: now, bodyless: bodyless, byReply: byReply, sent: sent, aside: aside, unlisted: unlisted)
         return b.isEmpty ? nil : b
     }
 

@@ -60,6 +60,32 @@ final class OrgAckStayUndoTests: XCTestCase {
         XCTAssertEqual(s.answered(k3), .init(card: row.id, boxes: [], whole: true, undo: true))
     }
 
+    /// Two Undos, one right after the other: the second goes once the first is answered, taken or not.
+    func testAnUndoPressedWhileAnotherIsOnItsWayGoesAfterIt() throws {
+        let row = try twoAnswers()
+        for first in ["taken", "gone", "failed"] {
+            var s = S()
+            for (box, at) in [("tm-1", "2026-12-09T09:10:00.000Z"), ("tm-2", "2026-12-09T09:11:00.000Z")] {
+                let k = try XCTUnwrap(s.pressBoxes(row, ids: [box], at: t0))
+                s.pressFiled(row.id, rec(at, [box]), key: k)
+            }
+            let one = try XCTUnwrap(s.undoOf(row.id, box: "tm-1")), two = try XCTUnwrap(s.undoOf(row.id, box: "tm-2"))
+            XCTAssertTrue(s.undoes(row.id, .init(press: one, box: "tm-1")))
+            XCTAssertFalse(s.undoes(row.id, .init(press: two, box: "tm-2")), "both at once")
+            XCTAssertFalse(s.undoes(row.id, .init(press: two, box: "tm-2")), "pressed again, it goes once")
+            switch first {
+            case "taken": s.undone(row.id, one)
+            case "gone": s.pressGone(row.id, one)
+            default: s.undoFailed(row.id)
+            }
+            XCTAssertEqual(s.nextUndo(row.id), .init(press: two, box: "tm-2"), "\(first): his second Undo is dropped")
+            XCTAssertTrue(s.isUndoing(row.id))
+            s.undone(row.id, two)
+            XCTAssertNil(s.nextUndo(row.id), first)
+            XCTAssertFalse(s.greyedBoxes(row.id).contains("tm-2"), first)
+        }
+    }
+
     func testABoxUndoEndsThatPressOnlyAndTakesItsTimeBack() throws {
         let row = try twoAnswers()
         var s = S()

@@ -237,6 +237,7 @@ struct OrgLightBox: View {
                 if let undo = ended?.undo { undoKey(undo) }
             }
             .modifier(OrgLightKeyRoom())
+            .modifier(OrgLightMark(id: id, part: .status))
             VStack(spacing: 0) {
                 ForEach(d.options) { o in
                     choice(o)
@@ -296,7 +297,7 @@ struct OrgLightBox: View {
         .buttonStyle(.orgLightWords)
         .disabled(ended != nil)
         .accessibilityIdentifier(ended == nil ? "org.thread.option.own" : replied != nil ? "org.thread.acked" : "org.thread.option.left")
-        .modifier(OrgLightMark(id: id, part: .choice("\nown")))
+        .modifier(OrgLightMark(id: id, part: .choice(OrgLight.ownChoice)))
     }
 }
 

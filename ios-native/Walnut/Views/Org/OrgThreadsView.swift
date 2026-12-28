@@ -591,8 +591,10 @@ struct OrgThreadsView: View {
             return p.count == 2 && p[0] == t.id ? p[1] : nil
         }) }
         let sent = OrgKeysBelow.inForce(ServerClientSettings.shared.isOn) ? store.sent(on: t) : []
+        // The card asks one question: with its own put aside, the one that waits beside it. The lighter page draws each by itself.
+        let (asks, asked) = light == nil ? OrgThreadItems.asking(t) : (t, OrgThreadAsked(id: t.askId))
         let drawnCard = OrgThreadCard(
-            thread: OrgThreadSent.drawn(t, sent), all: store.threads ?? [], shared: shared, name: name, now: now, snoozed: snoozed,
+            thread: OrgThreadSent.drawn(asks, sent), all: store.threads ?? [], shared: shared, name: name, now: now, snoozed: snoozed,
             busy: store.busyThreadId == t.id, canFollowUp: sessionId != nil,
             opensAt: t.id == focusThreadId && activeFocus?.at != store.spentFocus ? activeFocus?.at : nil, compact: compact,
             followUpSentAt: sent.contains { $0.filed == nil } ? nil : store.followUpSent(t, drawsHis: OrgThreadBoxes.inForce(ServerClientSettings.shared.isOn)), sent: sent,
@@ -624,9 +626,9 @@ struct OrgThreadsView: View {
             onEdit: { sendEdit(t, $0, card: false, stayed: stayed) },
             onCardAck: { sendEdit(t, $0, card: true, stayed: stayed) },
             onOpenTask: { cover.wrappedValue = .task($0) },
-            onFollowUp: { await followUp(t, $0, images: $1, decision: $2, draftKey: $3, stayed: stayed) },
+            onFollowUp: { await followUp(t, $0, images: $1, decision: $2, asked: asked, draftKey: $3, stayed: stayed) },
             onBoxFollowUp: { await boxFollowUp(t, $0, draftKey: $1, text: $2, images: $3, stayed: stayed) },
-            onPick: { await pick(t, $0, stayed: stayed) },
+            onPick: { await pick(t, $0, asked: asked, stayed: stayed) },
             onWhole: { await store.loadWhole(t.id) },
             light: light, onLight: { lightAct(t, $0) }
         )
@@ -747,23 +749,30 @@ struct OrgThreadsView: View {
             }
             return
         }
-        guard let press = ackStays.undoOf(t.id, box: box), !ackStays.isUndoing(t.id) else { return }
-        ackStays.beginUndo(t.id)
+        // One at a time: another waits for the one on its way (`nextUndo`).
+        guard let press = ackStays.undoOf(t.id, box: box), ackStays.undoes(t.id, .init(press: press, box: box)) else { return }
         Task {
-            let outcome = await store.undo(t.id, at: press.at, boxes: press.boxes)
-            switch outcome {
-            case .done:
-                ackStays.undone(t.id, press)
-                // The reader's focus goes to what is live again: the box's Acknowledge, else the card's head.
-                ackFocusCount += 1
-                if let box { ackRestoreFocus = "\(t.id)\n\(box)#\(ackFocusCount)" } else { ackFocusCard = "\(t.id)#\(ackFocusCount)" }
-            case .gone: ackStays.pressGone(t.id, press)
-            case .failed: ackStays.undoFailed(t.id)
+            var next: OrgAckStay.WantsUndo? = .init(press: press, box: box), why: String?
+            while let undo = next {
+                let outcome = await store.undo(t.id, at: undo.press.at, boxes: undo.press.boxes)
+                switch outcome {
+                case .done:
+                    ackStays.undone(t.id, undo.press)
+                    // The reader's focus goes to what is live again: the box's Acknowledge, else the card's head.
+                    ackFocusCount += 1
+                    if let box = undo.box { ackRestoreFocus = "\(t.id)\n\(box)#\(ackFocusCount)" } else { ackFocusCard = "\(t.id)#\(ackFocusCount)" }
+                case .gone: ackStays.pressGone(t.id, undo.press)
+                case .failed: ackStays.undoFailed(t.id)
+                }
+                // Refused: the card's line says why, and a screen reader hears it where the focus is.
+                if outcome != .done {
+                    why = store.refusedWhy ?? OrgThreadsStore.refusedWords
+                    AccessibilityNotification.Announcement(why!).post()
+                }
+                next = ackStays.nextUndo(t.id)
             }
-            // Refused: the card's line says why, and a screen reader hears it where the focus is.
-            if outcome != .done {
-                AccessibilityNotification.Announcement(store.refusedWhy ?? OrgThreadsStore.refusedWords).post()
-            }
+            // The line stays though a later one went.
+            if let why { store.refuses(t.id, why) }
         }
     }
 
@@ -1631,7 +1640,7 @@ struct OrgThreadCard: View {
         guard boxed else { return nil }
         if let light { return light.boxes }
         let byReply = ServerClientSettings.shared.acksByReply
-        return memo.boxes(.init(thread: t, shared: shared, now: now, decision: waitsOnHim, bodyless: reads.bodyless, byReply: byReply, sent: sent)) {
+        return memo.boxes(.init(thread: t, shared: shared, now: now, decision: waitsOnHim, bodyless: reads.bodyless, byReply: byReply, sent: sent, unlisted: reads.unlisted)) {
             reads.boxes(byReply: byReply, sent: sent)
         }
     }

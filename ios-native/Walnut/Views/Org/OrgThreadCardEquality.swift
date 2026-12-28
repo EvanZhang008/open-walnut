@@ -61,6 +61,8 @@ final class OrgThreadCardMemo {
         var sent: [OrgThreadSent] = []
         /// A question put aside stands as itself (the lighter page).
         var aside = false
+        /// The server lists no words that no reply records (`OrgThreadReads.unlisted`).
+        var unlisted = false
         /// The holding rule's moments, which the pass reads (`OrgHoldingAck`).
         var holding = OrgHoldingAck.since
         var heldFrom = OrgHoldingAck.readFrom

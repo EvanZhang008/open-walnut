@@ -33,8 +33,7 @@ const THREAD_SENDS: Record<string, { n: number; why: string }> = {
   'web/src/components/org/thread-follow-up-send.ts': { n: 3, why: 'replyBelow, the one sender of a card of a task below (its call of the route, and leaderFollowUp\'s of it for a reference card), and threadFollowUp: the one sender every thread card Follow up box goes through (the card\'s field and each box\'s), on the thread of that card' },
   'web/src/hooks/useSessionSend.ts': { n: 1, why: 'Retry of a failed send names the thread its first try named' },
   'ios-native/Walnut/Views/Org/OrgThreadsView.swift': { n: 1, why: 'a thread card\'s Follow up box' },
-  'ios-native/Walnut/Views/Org/OrgThreadsSends.swift': { n: 2, why: 'what that box and a card\'s option buttons send' },
-  'ios-native/Walnut/Views/Org/OrgThreadsLight.swift': { n: 1, why: 'the lighter page: his own answer to a question of a card, from its writing sheet' },
+  'ios-native/Walnut/Views/Org/OrgThreadsSends.swift': { n: 1, why: 'what that box and a card\'s option buttons send, on the lighter page too' },
   'ios-native/Walnut/Views/Org/OrgThreadsStore.swift': { n: 2, why: 'the store behind those two: it announces the Follow up, then sends it' },
 }
 
@@ -43,7 +42,6 @@ const ANSWER_TEXT: Record<string, { n: number; why: string }> = {
   'src/core/user-status.ts': { n: 2, why: 'the one writer (askAnswerText) and its reader\'s head' },
   'web/src/components/org/org-ask-form.ts': { n: 1, why: 'answerMessage: an ask\'s answer, its form\'s wording' },
   'web/src/components/org/OrgInlineAnswer.tsx': { n: 3, why: 'an ask\'s own controls: its box, an option, a multi-choice Send' },
-  'ios-native/Walnut/Views/Org/OrgLightCard.swift': { n: 1, why: 'his pick on an older question of a card names the question, or it would answer the newest one' },
   'ios-native/Walnut/Views/Tasks/ActionNeededView.swift': { n: 5, why: 'the phone\'s ask row: the writer, its wrapper, its box, its option buttons' },
 }
 

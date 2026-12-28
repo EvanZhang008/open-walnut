@@ -5,22 +5,36 @@ import SwiftUI
 extension OrgThreadsView {
     private var stays: Bool { lightOn || OrgAckStay.inForce(ServerClientSettings.shared.isOn) }
 
-    /// `decision`: his words answer the question the card waits on. `on`: the reply that says so, on the lighter page.
-    func followUp(_ t: OrgThread, _ text: String, images: [SelectedImage], decision: OrgThreadCard.DecisionAnswer?, draftKey: String?, stayed: Bool,
-                  on: OrgThreadSent.On? = nil) async -> Bool {
+    /// `decision`: his words answer the question the card asks (`asked`).
+    func followUp(_ t: OrgThread, _ text: String, images: [SelectedImage], decision: OrgThreadCard.DecisionAnswer?, asked: OrgThreadAsked, draftKey: String?, stayed: Bool) async -> Bool {
         // A card greyed whole (his Acknowledge or his choice held) sends nothing: its field is
         // inert (`OrgAckStayInert`), and this refuses a send that reached it anyway.
-        guard !stayed, let sessionId else { return false }
-        feed.acted(t.id)
-        // His words in the field of a card waiting on his decision answer it: the card is held
-        // greyed as at his send, saying "Replied" (`holdChoice`); not sent, it is live again.
-        let undo: (() -> Void)? = stays ? decision.map { holdChoice(t, word: OrgStatusWords.replied, owed: $0.owed) } : nil
-        let ok = await store.followUp(t.id, sessionId: sessionId, text: text, images: images, staysInPlace: undo != nil || on != nil, draftKey: draftKey, on: on)
-        if !ok { undo?() }
-        return ok
+        guard !stayed else { return false }
+        return await answers(t, text, images: images, asked: decision == nil ? nil : asked, word: decision == nil ? nil : OrgStatusWords.replied, owed: decision?.owed,
+                             draftKey: draftKey).went
     }
 
-    func boxFollowUp(_ t: OrgThread, _ ref: OrgThreadBoxes.Ref, draftKey: String, text: String, images: [SelectedImage], stayed: Bool,
+    /// His words to the thread, or his answer to its question `asked` (`pick`: the option he pressed). `word`: the card is held
+    /// greyed as at his press, saying it, till it did not go (`holdChoice`). `on`: the reply that says so, on the lighter page.
+    func answers(_ t: OrgThread, _ text: String, images: [SelectedImage], asked: OrgThreadAsked?, pick: String? = nil, word: String? = nil, owed: Bool? = nil,
+                 draftKey: String?, marksCard: Bool = false, asMessage: Bool = true, on: OrgThreadSent.On? = nil) async -> OrgThreadsStore.FollowUpOutcome {
+        guard let sessionId else { return .notSent(nil) }
+        feed.acted(t.id)
+        let undo: (() -> Void)? = stays ? word.map { holdChoice(t, word: $0, owed: owed) } : nil
+        let still = undo != nil || on != nil
+        let outcome: OrgThreadsStore.FollowUpOutcome
+        if let to = asked?.to {
+            outcome = await store.followUpBox(t.id, sessionId: sessionId, box: to, draftKey: draftKey, text: text, images: images, marksCard: marksCard,
+                                              staysInPlace: still, asMessage: asMessage, question: asked?.id, on: on)
+        } else {
+            outcome = await store.followUp(t.id, sessionId: sessionId, text: text, images: images, marksCard: marksCard, staysInPlace: still,
+                                           draftKey: draftKey, asMessage: asMessage, press: asked?.press(pick), on: on)
+        }
+        if !outcome.went { undo?() }
+        return outcome
+    }
+
+    func boxFollowUp(_ t: OrgThread, _ ref: OrgThreadBoxes.Ref, draftKey: String?, text: String, images: [SelectedImage], stayed: Bool,
                      on: OrgThreadSent.On? = nil) async -> OrgThreadsStore.FollowUpOutcome {
         // A card greyed whole sends nothing from any of its boxes (each field is inert too), but a
         // Reply that reads nothing goes: he can reply to every conversation (threads_keys_below).
@@ -46,15 +60,11 @@ extension OrgThreadsView {
     /// filed under the thread like a Follow up. The card is held greyed where it stands,
     /// saying what he chose (`holdChoice`); a refused write takes the grey back, and the card
     /// says why, or the box his words are still in.
-    /// `names`: a question before the one the card waits on; his answer names it, and only it greys.
-    func pick(_ t: OrgThread, _ pick: OrgThreadCard.Pick, stayed: Bool, names: OrgLightCard.Decision? = nil, on: OrgThreadSent.On? = nil) async -> Bool {
-        guard !stayed, let sid = sessionId else { return false }
-        feed.acted(t.id)
-        let undo: (() -> Void)? = stays && names == nil ? holdChoice(t, word: OrgAckStay.choseWord(pick.label), owed: pick.owed) : nil
-        let words = AnswerFields.optionWithWords(pick.label, pick.words)
-        let ok = await store.followUp(t.id, sessionId: sid, text: names?.answer(words) ?? words, images: pick.images,
-                                      marksCard: pick.draftKey == nil || !stays, staysInPlace: undo != nil || on != nil, draftKey: pick.draftKey, asMessage: false, on: on)
-        if !ok { undo?() }
-        return ok
+    /// `holds` false: a question before the one the card waits on; only it greys.
+    func pick(_ t: OrgThread, _ pick: OrgThreadCard.Pick, asked: OrgThreadAsked, stayed: Bool, holds: Bool = true, on: OrgThreadSent.On? = nil) async -> Bool {
+        guard !stayed else { return false }
+        return await answers(t, AnswerFields.optionWithWords(pick.label, pick.words), images: pick.images, asked: asked, pick: pick.label,
+                             word: holds ? OrgAckStay.choseWord(pick.label) : nil, owed: pick.owed, draftKey: pick.draftKey,
+                             marksCard: pick.draftKey == nil || !stays, asMessage: false, on: on).went
     }
 }
