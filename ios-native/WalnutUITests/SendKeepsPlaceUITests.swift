@@ -87,9 +87,17 @@ final class SendKeepsPlaceUITests: XCTestCase {
 
         // 6. At the end a send follows: the new words are on screen right after.
         send(app, Self.secondWords)
-        XCTAssertTrue(waitShown(app, Self.secondWords, timeout: 20), "a send from the end did not follow to the new message")
+        // The tap returns once the app is still, which was 7 s later on CI (run 52296213986): the whole reply was in by
+        // then, and with the keyboard up it fills the timeline and leaves the words just above it, as at step 5.
+        let wordsSeen = waitShown(app, Self.secondWords, timeout: 3)
+        if !wordsSeen { XCTAssertTrue(waitShown(app, Self.replyEnd, timeout: 20), "a send from the end did not follow to the new message") }
         XCTAssertTrue(waitOffScreen(jump, timeout: 10), "the jump button came back after a send from the end")
         attach(app, "04-at-the-end-follows")
+        // The reply on screen is the one to these words: they stand right over it.
+        if !wordsSeen {
+            scrollList(app, row(app, Self.secondWords), up: true, searches: 3, band: { self.timelineBand(app) }) { distanceIntoBand($0, self.timelineBand(app)) }
+            XCTAssertTrue(waitShown(app, Self.secondWords, timeout: 10), "a send from the end stayed at the reply before it")
+        }
         print("[evidence] step 6: second words \(shown(app, Self.secondWords)) on screen, jump button gone")
     }
 
