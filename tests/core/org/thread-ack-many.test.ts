@@ -18,6 +18,7 @@ import { cardsWorkedOut, exchangesWorkedOut, type ViewMessage, type ViewThread }
 import { ACK_REPLIES_MAX, parseAckReplies, requestsOf } from '../../../src/core/org/thread-requests.js'
 import { unrecordedOf } from '../../../src/core/org/thread-unrecorded.js'
 import { updateConfig } from '../../../src/core/config-manager.js'
+import { _setRacyMsForTest } from '../../../src/utils/json-kept.js'
 
 const NODE = 'node-ack-many', MANY = 66
 const ago = (min: number) => new Date(Date.now() - min * 60_000).toISOString()
@@ -29,8 +30,11 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     await fsp.mkdir(WALNUT_HOME, { recursive: true })
     await updateConfig({ experimental: { threads_ack_stays: true } })
     _resetThreadsBackendForTesting(db)
+    // A file written under 100 ms ago is read, never kept, so the work counted below hung on how long the host took to get to the press.
+    _setRacyMsForTest(0)
   })
   afterAll(async () => {
+    _setRacyMsForTest(null)
     _resetThreadsBackendForTesting(undefined)
     closeThreadsDb()
     await fsp.rm(WALNUT_HOME, { recursive: true, force: true }).catch(() => {})
