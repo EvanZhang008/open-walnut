@@ -124,8 +124,12 @@ describe('the task it left its question to shows what that one left for him at i
 describe('an answered fold the Walnut before this one stored', () => {
   // It read an older report as none, so it tied the fold to the words; `at` of a status is its report's.
   const stored = (over: object = {}) => ({ user_status: { state: 'waiting', kind: 'task', waitingOn: 'the same decision', at: at('09:00'), sameAsk: { id: 'tray', title: 'tray', ask: ASK, key: askKey(ASK), stamp: `session:${askKey(ASK)}`, at: at('09:30'), team: true, answered: true }, ...over } })
-  it.each<[string, object]>([['no pointer', {}], ['a pointer to the task', { same_as: 'tray', decision_owner: pointer() }]])('holds for the same report after the upgrade: %s', (_how, over) => {
-    expect(shown([root, tray(), sill(asks(over), stored())])).toMatchObject({ state: 'waiting', sameAsk: { id: 'tray', answered: true } })
+  it('holds for the same report after the upgrade, by its pointer to the task', () => {
+    expect(shown([root, tray(), sill(asks({ same_as: 'tray', decision_owner: pointer() }), stored())])).toMatchObject({ state: 'waiting', sameAsk: { id: 'tray', answered: true } })
+  })
+  // Made by equal words alone: nothing says it is the same decision, so the question is his again.
+  it('does not hold with no pointer', () => {
+    expect(shown([root, tray(), sill(asks(), stored())])).toMatchObject({ state: 'needs', ask: ASK })
   })
   it('says nothing of a report written since, though it asks in the same words', () => {
     expect(shown([root, tray(), sill(asks({ at: at('10:40') }), stored())])).toMatchObject({ state: 'needs', ask: ASK })
