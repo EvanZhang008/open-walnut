@@ -12,7 +12,8 @@ vi.mock('../../../src/constants.js', () => createMockConstants('walnut-unread-he
 
 import { WALNUT_HOME } from '../../../src/constants.js'
 import { updateConfig } from '../../../src/core/config-manager.js'
-import { coversNow } from '../../../src/core/org/thread-keep-one.js'
+import { besideAskNote } from '../../../src/core/org/ask-beside-reply.js'
+import { coversNow, keepOneIn } from '../../../src/core/org/thread-keep-one.js'
 import { validReplies } from '../../../src/core/org/thread-requests.js'
 import { status5Of } from '../../../src/core/org/thread-status5.js'
 import { closeThreadsDb } from '../../../src/core/org/threads-db.js'
@@ -42,6 +43,9 @@ const SHAPES: Record<string, () => [Raw, string[]]> = {
   'a new reply under an older request of his, with no answer slot': () => [card({ messages: [msg(1, 80, 'How is the bed?', [reply('A1', 21, 70, 'The bed is dug.', { acted: { at: ago(65), how: 'ack' } }), reply('A2', 23, 30, LONG)], { answer: { text: 'The bed is dug.', at: ago(70) } }), msg(2, 60, 'And the fence?', [reply('A1', 22, 50, 'The fence holds.')])] }), [rp(22), rp(23)]],
   'words that only tell, one marked and one not': () => [card({ messages: [msg(1, 80, 'How is the bed?', [reply('A1', 21, 70, 'Digging now.', { kind: 'update', told: true, acted: { at: ago(70), how: 'told' } }), reply('A2', 22, 60, 'The bed is dug.')])] }), [rp(22)]],
   'one he put aside until later': () => [card({ messages: [msg(1, 80, 'How is the bed?', [reply('A1', 21, 70, 'The bed is dug.', { snoozed: { until: ago(-300), at: ago(60), by: 'human' } }), reply('A2', 22, 50, 'The peas are in.')])] }), [rp(22)]],
+  'a first post he put aside until later, that is a reply too': () => [card({ opener: post({ snoozed: { until: ago(-300), at: ago(60), by: 'human' }, replies: [reply('A1', 20, 190, 'The well is dry since Monday.', { from: 'opener', kind: 'update' })] }), messages: [msg(1, 80, 'How is the bed?', [reply('A1', 21, 70, 'The bed is dug.')])] }), [rp(21)]],
+  'one he put aside until later, with older words of that very time kept on his message': () => [card({ messages: [msg(1, 80, 'How is the bed?', [reply('A1', 21, 70, 'The bed is dug.', { snoozed: { until: ago(-300), at: ago(60), by: 'human' } })], { answer: { text: 'Row 21 is raked.', at: ago(70), by: BY } }), msg(2, 60, 'And the peas?', [reply('A1', 22, 50, 'The peas are in.')])] }), [rp(22)]],
+  'an update he put aside until later, with older words of that very time kept on his message': () => [card({ messages: [msg(1, 80, 'How is the bed?', [reply('A1', 21, 70, 'The bed is dug.', { kind: 'update', snoozed: { until: ago(-300), at: ago(60), by: 'human' } })], { answer: { text: 'Row 21 is raked.', at: ago(70), by: BY } }), msg(2, 60, 'And the peas?', [reply('A1', 22, 50, 'The peas are in.')])] }), [rp(22)]],
   'more than ten messages': () => [card({ messages: Array.from({ length: 14 }, (_v, i) => msg(i + 1, 150 - i * 10, `Question ${i + 1}?`, [reply('A1', i + 21, 145 - i * 10, `Answer ${i + 1}. ${LONG}`)])) }), Array.from({ length: 14 }, (_v, i) => rp(i + 21))],
 }
 
@@ -62,16 +66,29 @@ describe.each([['files', false], ['the database', true]] as const)('what he has 
   it.each(Object.keys(SHAPES))('is what his status says, what the pile counts and what covers settles: %s', async (name) => {
     const [made, ids] = SHAPES[name]!(), t = await put(made), { read } = unreadHere(t as never, Date.now())
     expect(read.map((x) => x.id)).toEqual(ids)
-    const s5 = status5Of(t as never, Date.now())
+    const s5 = status5Of(t as never, Date.now()), aside = Object.entries(s5.messages).filter(([, s]) => s === 'wait').map(([id]) => id)
     expect(Object.entries(s5.messages).filter(([id, s]) => id.startsWith('rp-') && s === 'read').map(([id]) => id).filter((id) => id !== 'rp-00000000f001').sort()).toEqual(ids.filter((id) => id.startsWith('rp-')).sort())
     expect(pileOf(t as never, Date.now())?.n ?? 0).toBe(ids.length >= 3 ? ids.length : 0)
     await patchThread(N, ID, { reply: 'All of it, once.', covers: coversNow(t as never, Date.now()) } as never, BY as never, { sid: SID, host: '__local__' }, { author: true })
     const after = await now(), left = unreadHere(after as never, Date.now()).read
     expect(left.map((x) => x.text)).toEqual(['All of it, once.'])
+    // What he put aside is still aside, and comes back at its time.
+    const s5After = status5Of(after as never, Date.now()).messages as Raw
+    expect(aside.map((id) => [id, s5After[id]])).toEqual(aside.map((id) => [id, 'wait']))
     // Settled by this very summary: the ones that were unread, and no other.
     const settled = [after.opener, ...after.messages].flatMap((m: Raw) => validReplies(m?.replies) as Raw[]).filter((r) => r.acted?.how === 'done' && r.acted.in === left[0]!.at)
     expect(settled.map((r) => r.id).sort()).toEqual(expect.arrayContaining(ids.filter((id) => id.startsWith('rp-')).sort()))
     expect(settled.filter((r) => !ids.includes(r.id)).map((r) => r.text)).toEqual([])
+  })
+
+  it('a first post he put aside is so for every writer that marks replies: the sweep leaves the card, and a question beside it names other replies alone', async () => {
+    const t = await put({ ...SHAPES['a first post he put aside until later, that is a reply too']!()[0], reply: 'The hedge is cut on both sides.', reply_by: BY, replyAt: ago(40) }), at = new Date().toISOString()
+    const file = (x: Raw) => ({ version: 1, taskId: N, threads: [x] }) as never
+    expect(keepOneIn(file(t), [{ thread: ID }], at, Date.now(), { at, text: 'one message each' }).skipped).toEqual([{ thread: ID, why: 'snoozed' }])
+    const asks = { ...t, state: 'needs', messages: [] }
+    expect(besideAskNote(asks as never, undefined, Date.now())).toBeUndefined()
+    // Its time came: it is his to read again, and named.
+    expect(besideAskNote({ ...asks, opener: { ...t.opener, snoozed: { ...t.opener.snoozed, until: ago(1) } } } as never, undefined, Date.now())).toContain('The well is dry since Monday.')
   })
 
   it('thread_get gives each whole with his words, and names the rest with the call that goes on', async () => {

@@ -26,7 +26,7 @@
 import { holdsItem, holdsItsAsk, liveHeld, type HeldKind, type HeldMark } from './held-marks.js';
 import { answeredAsk } from './same-question.js';
 import { decisionSettled, carriesWords, hisOwnAct, isPointerThread, isTold, postAsk, requestKey, requestsOf, standingAsk, validReplies, wasQuestion, type ReplyKind, type RequestThread, type ThreadReply } from './thread-requests.js';
-import { isOpenerCopy, type ReplySnooze } from './thread-message-fields.js';
+import { isOpenerCopy, snoozeOf, type ReplySnooze } from './thread-message-fields.js';
 import { atWork, nodeWorks, withTasks, workingByTaskOn, type WorkingTasks } from './thread-at-work.js';
 import { isKnown, placedSinceAck, resultOver } from './thread-known.js';
 import { eachMessageRead, statusReads } from './reads-nothing.js';
@@ -341,7 +341,7 @@ export function statusItemsOf(t: Status5Thread, { boxes: withBoxes = true }: { b
     // The first post's copy among its replies is the first post: its id and its snooze are on the post.
     const copy = isOpenerCopy(r) || (r === its && r.name === `${v.round}1`);
     const key = r.id ?? (copy ? opener?.id : undefined);
-    const snoozed = r.snoozed ?? (copy ? opener?.snoozed : undefined);
+    const snoozed = snoozeOf(r, opener, copy);
     if (r.kind === 'ask') {
       const stands = r === stood || standsAlone(r, t);
       if (stands) standing = true;

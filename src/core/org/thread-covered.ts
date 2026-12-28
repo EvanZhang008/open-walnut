@@ -11,6 +11,7 @@
  */
 import { setReply, ThreadError, type OrgThread, type ThreadPatch, type ThreadTextSource, type ThreadsFile } from './threads-model.js';
 import type { ThreadWriter } from './thread-message-types.js';
+import { asideNow } from './thread-message-fields.js';
 import { clipTo, THREAD_ANSWER_MAX } from './thread-answer-max.js';
 import { NO_LINE_REPLY } from './thread-known.js';
 import { fileCarried, fileSummary, hisOwnWords } from './thread-requests-replies.js';
@@ -111,15 +112,13 @@ function headed(t: OrgThread, s: Summary): OrgThread {
   return next;
 }
 
-type Snoozable = { snoozed?: { until: string } };
-
 function coveredOn(t: OrgThread, upTo: string, at: string, shared: ReadonlySet<string>, only = false, by?: Summary): OrgThread {
   if (t.closed || t.movedTo || t.mergedInto) return t;
   const e = new Edit(t);
   const until = Date.parse(upTo), now = Date.parse(at);
   // `only`: the reply said at that very time, and none before it.
   const meant = (x: { at: string }): boolean => (only ? Date.parse(x.at) === until : Date.parse(x.at) <= until);
-  const aside = (x: Snoozable | undefined): boolean => !!x?.snoozed && Date.parse(x.snoozed.until) > now;
+  const aside = (x: object | undefined): boolean => !!x && asideNow(x, t.opener, now);
   const all = e.keys().flatMap((k) => e.head(k)?.replies() ?? []);
   const newest = (of: readonly ThreadReply[]): ThreadReply | undefined => of.reduce<ThreadReply | undefined>((a, r) => (!a || r.at >= a.at ? r : a), undefined);
   // The reply that holds them is known by its words: filed into an older reply it adds to, it keeps that one's time.
@@ -127,7 +126,7 @@ function coveredOn(t: OrgThread, upTo: string, at: string, shared: ReadonlySet<s
   const holder = by ? saidAlready(t, by).filter((r) => !r.acted).at(-1) : only ? newest(all.filter((r) => r.kind === 'ask' && !r.acted)) : newest(all.filter((r) => says(r.text, summary))) ?? newest(all.filter((r) => !r.acted && !isTold(r) && Date.parse(r.at) > until));
   // A thread not numbered yet has no replies: its read marks alone say what he has to read.
   if (!holder && all.length) return t;
-  const goes = (r: ThreadReply): boolean => r !== holder && !r.acted && r.kind !== 'ask' && meant(r) && !aside(r as Snoozable);
+  const goes = (r: ThreadReply): boolean => r !== holder && !r.acted && r.kind !== 'ask' && meant(r) && !aside(r);
   if (holder) {
     const acted = { at, how: 'done' as const, in: holder.at };
     for (const key of e.keys()) {
@@ -136,7 +135,7 @@ function coveredOn(t: OrgThread, upTo: string, at: string, shared: ReadonlySet<s
       if (replies.some(goes)) head.set({ replies: replies.map((r) => (goes(r) ? { ...r, acted } : r)) });
     }
   }
-  const held = new Set([...(aside(t.opener as Snoozable | undefined) ? ['opener'] : []), ...t.messages.filter((m) => ((m as { replies?: Snoozable[] }).replies ?? []).some(aside)).map((m) => m.id)]);
+  const held = new Set([...(aside(t.opener) ? ['opener'] : []), ...t.messages.filter((m) => ((m as { replies?: object[] }).replies ?? []).some(aside)).map((m) => m.id)]);
   // The card's own words are the reply that holds them, whatever their time; beside a summary they are one more it holds, save a decision's or its very words.
   // A box is meant by its time, or by its words: an old copy of a reply that goes can carry a later time than that reply.
   const went = all.filter(goes);

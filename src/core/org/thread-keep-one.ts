@@ -31,6 +31,7 @@ import { statusItemsOf } from './thread-status5.js';
 import { waitingDecisions } from './thread-decision-waits.js';
 import { descriptionOf, splitEarlier } from './thread-reply-view.js';
 import { says, standsIn } from './thread-text-stands.js';
+import { asideNow } from './thread-message-fields.js';
 import { Edit } from './thread-requests-edit.js';
 import { actedOn, isTold, type ThreadReply } from './thread-requests.js';
 import type { OrgThread, ThreadsFile } from './threads-model.js';
@@ -106,7 +107,7 @@ export function keepOne(t: OrgThread, shared: ReadonlySet<string>, at: string, n
   const unseen = sweepUnseen(t, now, shared);
   if (!unseen.length) return { ok: false, why: 'none' };
   const all = repliesOf(t);
-  if (all.some((r) => readable(r) && r.snoozed && Date.parse(r.snoozed.until) > now)) return { ok: false, why: 'snoozed' };
+  if (all.some((r) => readable(r) && asideNow(r, t.opener, now))) return { ok: false, why: 'snoozed' };
   const boxes = unseen.map((u) => { const words = wordsOf(t, u); return { u, words, reply: replyOfBox(all, u, words) }; });
   // The newest result; an "on it" line only when the card has nothing else.
   const results = boxes.filter((x) => !isTold(x.reply));

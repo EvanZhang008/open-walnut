@@ -6,6 +6,7 @@
  * is taken off here. An unread reply of an earlier turn alone is no such pair, and is not told. Pure.
  */
 import { isCallId } from '../../lib/op-call-id.js';
+import { asideNow } from './thread-message-fields.js';
 import type { OrgThread } from './threads-model.js';
 import { Edit } from './thread-requests-edit.js';
 import { actedOn, isTold, type ThreadReply } from './thread-requests.js';
@@ -18,8 +19,7 @@ export const byOp = (r: ThreadReply): boolean => (r.write ? isCallId(r.write) : 
 /** The replies of the node on `t` he has not read, his decision left out, oldest first. */
 function unreadBeside(t: OrgThread, now: number): ThreadReply[] {
   const e = new Edit(t);
-  const aside = (r: ThreadReply): boolean => { const s = (r as { snoozed?: { until: string } }).snoozed; return !!s && Date.parse(s.until) > now; };
-  return e.keys().flatMap((k) => e.head(k)?.replies() ?? []).filter((r) => r.kind !== 'ask' && !actedOn(r) && !isTold(r) && !aside(r)).sort((a, b) => a.at.localeCompare(b.at));
+  return e.keys().flatMap((k) => e.head(k)?.replies() ?? []).filter((r) => r.kind !== 'ask' && !actedOn(r) && !isTold(r) && !asideNow(r, t.opener, now)).sort((a, b) => a.at.localeCompare(b.at));
 }
 
 /** The note for the session that just asked on `t`, its turn begun after `since` (not known: every unread reply counts); none when nothing it wrote this turn is unread there. */

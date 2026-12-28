@@ -93,6 +93,15 @@ export function cleanedItem<T extends ItemRec>(x: T, node: boolean): T {
 /** The request view's copy of the first post among its replies (thread-requests.ts openerReply): the same message as the first post, never numbered again. */
 export const isOpenerCopy = (r: { from?: string }): boolean => r.from === 'opener';
 
+type Snoozes = { snoozed?: ReplySnooze };
+/** The snooze of `r`, a reply of the thread whose first post is `post`: the first post's copy has it on the post, where every door writes it. */
+export const snoozeOf = (r: object & { from?: string }, post: object | undefined, copy = isOpenerCopy(r)): ReplySnooze | undefined => (r as Snoozes).snoozed ?? (copy ? (post as Snoozes | undefined)?.snoozed : undefined);
+/**
+ * `r` is put aside until later. The one question for every writer that marks replies as handled (2026-12-28: three of them looked
+ * at the reply alone, so a summary took off his list for good the first post he had put aside until the next day).
+ */
+export const asideNow = (r: object & { from?: string }, post: object | undefined, now: number): boolean => Date.parse(snoozeOf(r, post)?.until ?? '') > now;
+
 /** The node's messages of a thread by id (its first post, its replies but the first post's copy) and his. */
 function idsOf(t: OrgThread): { node: Map<string, ItemRec>; his: Set<string> } {
   const node = new Map<string, ItemRec>();

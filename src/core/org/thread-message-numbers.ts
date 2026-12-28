@@ -360,8 +360,8 @@ function renewedReplies(w: Work, was: OrgThread | undefined): Set<Item> {
   if (!was) return out;
   // The file as read: a record a hand edit or a bad sync broke is skipped, never thrown on.
   const says = new Map<string, string>();
-  const words = new Map<string, unknown>();
-  const each = (rs: unknown) => { if (Array.isArray(rs)) for (const r of rs as Array<Partial<ThreadReply> | null>) if (r && typeof r.id === 'string') { says.set(r.id, saysKey(r)); words.set(r.id, r.text); } };
+  const words = new Map<string, unknown>(), ats = new Map<string, unknown>();
+  const each = (rs: unknown) => { if (Array.isArray(rs)) for (const r of rs as Array<Partial<ThreadReply> | null>) if (r && typeof r.id === 'string') { says.set(r.id, saysKey(r)); words.set(r.id, r.text); ats.set(r.id, r.at); } };
   each((was.opener as Opener | undefined)?.replies);
   for (const m of was.messages) if (m) each(m.replies);
   if (!says.size) return out;
@@ -371,7 +371,9 @@ function renewedReplies(w: Work, was: OrgThread | undefined): Set<Item> {
     const before = x.id ? says.get(x.id) : undefined;
     if (before === undefined || (before === saysKey(x) && words.get(x.id!) === (x as { text?: unknown }).text)) continue;
     out.add(it);
-    if (x.snoozed || x.tldr || x.by) set(it, { snoozed: undefined, tldr: undefined, by: undefined });
+    // Older words of that very moment, filed into it only now, are no news (holding words that became the result are): what he put aside stays aside (2026-12-28: it came back unread, and the next summary took it for good).
+    const { at, kind } = x as { at?: unknown; kind?: unknown }, aside = !!x.snoozed && kind !== 'ask' && at === ats.get(x.id!) && !(before.endsWith(' told') && !saysKey(x).endsWith(' told'));
+    if (x.snoozed || x.tldr || x.by) set(it, { ...(aside ? {} : { snoozed: undefined }), tldr: undefined, by: undefined });
   }
   return out;
 }
