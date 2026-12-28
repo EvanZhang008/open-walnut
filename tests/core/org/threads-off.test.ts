@@ -88,7 +88,6 @@ describe('the experiment threads', () => {
     reply_language_gate: 'the language of what an agent sends; a thread is one of the places',
     mcp_tools_by_role: 'which tools a session lists; the thread ops are one group (off with Threads: ToolListing.threads)',
 
-    asks_once_across_org: 'a decision he answered is not asked again; a card on a thread is one of the ways to ask',
     sessions_attach_read_on: 'reads on what a session wrote while Walnut was down; card lines are part of it',
     hidden_page_rests: 'what a hidden page stops reading; a node\'s threads are one of its reads',
     task_list_cards_hidden: 'what a task list draws under a row; a thread\'s card is one of the cards it hides, the others are no thread\'s',

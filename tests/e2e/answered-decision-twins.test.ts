@@ -501,7 +501,8 @@ describe('the task above and the task below', () => {
     // Told of the change once, by the one rule for an answer a task was told of.
     await vi.waitFor(async () => expect((await notesOn(shed, below)).filter((m) => noteOf(m).includes(told))).toHaveLength(1), SOON)
     expect(await notesOn(shed, above)).toHaveLength(1)
-    expect((await question(shed, above, D)).voidWhy).toContain(second)
+    // The note is kept before the card is written (decision-twins.ts endTwins), so it may go out a moment earlier.
+    await vi.waitFor(async () => expect((await question(shed, above, D)).voidWhy).toContain(second), SOON)
     expect(await waits(shed, above)).toBe(false)
   })
 
