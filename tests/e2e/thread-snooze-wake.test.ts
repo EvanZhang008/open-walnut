@@ -5,7 +5,7 @@
  * card line that ends the same turn leaves the snooze standing. A test
  * server is ephemeral, so its timer never starts: the pass the timer calls is run by hand.
  */
-import { afterAll, beforeAll, describe, expect, it, vi, onTestFinished } from 'vitest'
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi, onTestFinished } from 'vitest'
 import fs from 'node:fs/promises'
 import type { Server } from 'node:http'
 import { createMockConstants } from '../helpers/mock-constants.js'
@@ -18,7 +18,7 @@ import { executeOp } from '../../src/ops/index.js'
 import { fileThreadMessage, patchThread, readThreads } from '../../src/core/org/threads-store.js'
 import { runThreadRecheck, THREAD_RECHECK_SOURCE } from '../../src/core/org/thread-recheck.js'
 import { applyReplyCards } from '../../src/core/org/reply-card.js'
-import { SNOOZE_RETRY_MS, unsettle } from '../../src/core/org/thread-snooze-times.js'
+import { holdSnoozes, noteSnoozes, SNOOZE_RETRY_MS, snoozesDueAt, unsettle, untimedNodes } from '../../src/core/org/thread-snooze-times.js'
 import { sweepWaitUntil } from '../../src/core/task-wait-until.js'
 import { IN_TURN_MS } from '../../src/core/org/thread-snooze-wake.js'
 import { shownToHim, snoozedNow } from '../../src/core/org/thread-view.js'
@@ -37,6 +37,12 @@ beforeAll(async () => {
   // Card lines are read (the switches as Settings sets them).
   const res = await fetch(`${root}/api/config`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ experimental: { threads_reply_tag: true, threads_one_matter: true, threads_reply_is_card: true, threads_settle_seen_own: true } }) })
   expect(res.status).toBe(200)
+})
+/** The waits earlier cases left go with them: a step set days ahead wakes at most five sessions and then holds the rest for a minute, so five left over
+ *  took a later case's place in the step (2026-12-28, red in two of three runs). */
+beforeEach(() => {
+  for (const node of [...snoozesDueAt(Infinity), ...untimedNodes()]) noteSnoozes(node, { threads: [] })
+  holdSnoozes(0, 0)
 })
 afterAll(async () => { told.stop(); _resetOrgEnabledForTesting(); await stopServer(); await fs.rm(WALNUT_HOME, { recursive: true, force: true }) })
 
