@@ -42,7 +42,7 @@ export function TagAutocomplete({ editor, state, tags, onClose, onSelect }: TagA
 
   useEffect(() => { setSelectedIdx(0); }, [filtered.length, showCreate]);
 
-  const place = useBesideCaret(editor, state.range, panelRef, rowCount > 0);
+  const place = useBesideCaret(editor, state.range, panelRef, rowCount ? `${rowCount} rows` : null);
 
   const choose = useCallback((idx: number) => {
     if (idx < filtered.length) onSelect(filtered[idx].tag);

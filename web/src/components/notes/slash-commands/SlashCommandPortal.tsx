@@ -54,7 +54,7 @@ export function SlashCommandPortal({ editor, state, tasks, focusedTaskId, wikiLi
     }
   }, [state.phase]);
 
-  const place = useBesideCaret(editor, state.phase === 'closed' ? null : 'range' in state ? state.range : rangeRef.current, panelRef);
+  const place = useBesideCaret(editor, state.phase === 'closed' ? null : 'range' in state ? state.range : rangeRef.current, panelRef, subPanel ?? 'commands');
 
   const handleCommandSelect = useCallback((cmd: NoteSlashCommand) => {
     // Block-insert commands run immediately as one transaction, then close.

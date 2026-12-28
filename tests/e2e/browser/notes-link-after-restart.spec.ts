@@ -19,6 +19,7 @@ import path from 'node:path'
 import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test'
 import { reservePort } from './fixture-port'
 import { servedBuildDir } from './test-spa'
+import { onShownPage } from './shown-page-helpers'
 
 let home = ''
 let apiPort = 0
@@ -308,7 +309,27 @@ test('a list opened in a note stands beside the line; six pages with one open re
         inTheWindow: l.top >= 0 && l.left >= 0 && l.bottom <= window.innerHeight && l.right <= window.innerWidth,
         near: Math.min(Math.abs(w.top - l.bottom), Math.abs(l.top - w.bottom)) < 12,
       }
-    }, list)
+    }, onShownPage(list))
+    /** As every frame starts, until `stopFrames`: whether the list of `rows` is over the words typed in the line.
+     *  Read before the observers of that frame, whose answer is drawn a frame too late. */
+    const watchFrames = (typed: string, rows: string) => line(typed).evaluate((p, sel) => {
+      const w = window as unknown as { __over: boolean[]; __watching: boolean }
+      w.__over = []
+      w.__watching = true
+      const read = () => {
+        const row = document.querySelector(sel)
+        const list = row?.closest('.wn-overlay')
+        if (list) {
+          const words = document.createRange()
+          words.selectNodeContents(p)
+          const [a, b] = [words.getBoundingClientRect(), list.getBoundingClientRect()]
+          w.__over.push(b.top < a.bottom && b.bottom > a.top)
+        }
+        if (w.__watching) requestAnimationFrame(read)
+      }
+      requestAnimationFrame(read)
+    }, onShownPage(rows))
+    const stopFrames = () => page.evaluate(() => { const w = window as unknown as { __over: boolean[]; __watching: boolean }; w.__watching = false; return w.__over })
     const WELL = { overTheLine: false, inTheWindow: true, near: true }
     const LISTS = [
       { what: 'the slash menu', typed: '/', list: '.notes-slash-portal', rows: '.notes-slash-item', least: 5 },
@@ -326,10 +347,33 @@ test('a list opened in a note stands beside the line; six pages with one open re
       await page.keyboard.press('Enter')
       for (const { what, typed, list, rows, least, open } of LISTS) {
         await page.keyboard.type(typed)
+        if (open) await watchFrames(typed, '.notes-task-search')
         await open?.()
         if (at === 'last') expect(await line(typed).evaluate((p) => p.getBoundingClientRect().top / window.innerHeight), 'the line is low in the window').toBeGreaterThan(0.6)
         await expect.poll(() => page.locator(rows).count(), `${what}: its rows`).toBeGreaterThanOrEqual(least)
         await expect.configure({ soft: true }).poll(() => stands(typed, list), `${what}, ${where}`).toEqual(WELL)
+        if (open) {
+          const over = await stopFrames()
+          expect(over.length, 'frames were seen').toBeGreaterThan(0)
+          expect.soft(over.filter(Boolean).length, `${what}, ${where}: over the line, of ${over.length} frames`).toBe(0)
+        }
+        if (typed === '/' && height < size.height) {
+          // The keys go to the last row, and then the note scrolls a little beside the list.
+          const inSight = () => page.locator(`${list} [data-active="true"]`).evaluate((row) => {
+            const [r, l] = [row.getBoundingClientRect(), row.closest('.wn-overlay')!.getBoundingClientRect()]
+            return r.top >= l.top && r.bottom <= l.bottom
+          })
+          for (let i = await page.locator(rows).count(); i > 1; i--) await page.keyboard.press('ArrowDown')
+          await expect(page.locator(rows).last()).toHaveAttribute('data-active', 'true')
+          await expect.poll(inSight, 'the last row is in sight').toBe(true)
+          await line(typed).evaluate((p) => new Promise<void>((resolve) => {
+            let box = p.parentElement!
+            while (box.scrollHeight <= box.clientHeight + 1 || getComputedStyle(box).overflowY === 'visible') box = box.parentElement!
+            box.scrollTop += 6
+            requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(resolve)))
+          }))
+          expect.soft(await inSight(), 'and stays in sight').toBe(true)
+        }
         await page.keyboard.press('Escape')
         if (open) await page.keyboard.press('Escape')
         await expect(page.locator(list)).toHaveCount(0)

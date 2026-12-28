@@ -53,7 +53,7 @@ export function WikiLinkAutocomplete({
   // Reset selection when results change
   useEffect(() => { setSelectedIdx(0); }, [filtered]);
 
-  const place = useBesideCaret(editor, state.range, panelRef);
+  const place = useBesideCaret(editor, state.range, panelRef, `${filtered.length} rows${showCreateOption ? ', create' : ''}`);
 
   // Select handler — declared before keyboard effect that depends on it
   const handleSelect = useCallback((idx: number) => {
