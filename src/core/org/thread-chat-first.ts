@@ -37,6 +37,7 @@ import { threadIdNow, type OrgThread, type ThreadMessage, type ThreadsFile } fro
 import { waitsOnHisDecisionFor } from './thread-one-matter.js';
 import { cutEnd } from '../text-cut.js';
 import type { ForNowTurn } from './thread-for-now.js';
+import { cardSays } from './thread-said.js';
 
 /** Where a turn end puts one chat-only thread of his. */
 export type TurnPlace = { how: 'opened' } | { how: 'join'; into: string } | { how: 'chat' };
@@ -137,7 +138,7 @@ export function stillChat(threads: readonly OrgThread[], t: OrgThread, ids: read
   if (!t.forNow || !t.chatOnly || t.closed || t.mergedInto || t.movedTo || t.apart || t.branchOf) return false;
   if (t.messages.length !== ids.length || t.messages.some((m, i) => m.id !== ids[i] || m.via !== 'chat')) return false;
   // The chat reply stored on his message (thread-answers.ts) is the chat's own: it stays in the chat, so it keeps nothing here.
-  if (t.replyAt || t.reply || t.lineReplyAt || t.opener) return false;
+  if (t.replyAt || cardSays(t) || t.lineReplyAt || t.opener) return false;
   return !threads.some((x) => x.mergedInto?.id === t.id || x.branchOf?.id === t.id);
 }
 

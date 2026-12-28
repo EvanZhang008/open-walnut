@@ -16,6 +16,7 @@
 import type { OrgThread, ThreadsFile } from './threads-model.js';
 import { summaryReadText, threadReactionAt } from './thread-view.js';
 import { reactedSince } from './thread-reacted.js';
+import { answerTo } from './thread-said.js';
 
 /**
  * A thread holding a message of his, or one his message opened. Any message counts: a thread's
@@ -40,7 +41,7 @@ function newestNodeWord(t: OrgThread, at: number, within: number): { ms: number;
   const words: Array<[string | undefined, () => string]> = [
     [t.opener?.at, () => t.opener?.text ?? ''],
     [t.replyAt, () => summaryReadText(t)],
-    ...t.messages.map((m): [string | undefined, () => string] => [m.answer?.at, () => m.answer?.text ?? '']),
+    ...t.messages.map((m): [string | undefined, () => string] => [answerTo(m)?.at, () => answerTo(m)?.text ?? '']),
   ];
   for (const [when, text] of words) {
     const ms = when ? Date.parse(when) : NaN;

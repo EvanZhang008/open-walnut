@@ -11,6 +11,9 @@ import type { ThreadExchange, ViewMessage, ViewThread } from './thread-view.js';
 import { experimentalEnabled, type ExperimentalFlags } from '../experimental.js';
 import { summaryAt } from './thread-reply-standing.js';
 import type { ReportSaid } from './thread-reply-fields.js';
+import { besideReply, descriptionOf, replyKeyOf, type Described } from './thread-said.js';
+
+export { descriptionOf, replyKeyOf, type Described } from './thread-said.js';
 
 /** The reply is the card wherever Threads are on: what the web asks of its own flags. Pure. */
 export function replyIsCardWith(on: (id: 'threads') => boolean): boolean {
@@ -90,19 +93,6 @@ export function splitEarlier(summary: string): { head: string; note?: string } {
 }
 
 /**
- * A short digest of `reply` (FNV-1a over its UTF-16 units, 8 hex digits). The whole and the earlier
- * note are kept with the digest of the `reply` they were written beside (`replyKey`): a `reply`
- * written since by any other way (an older version's writer, a rollback, a writer that went round
- * the store's) no longer matches, and they read as absent (review round 1, M3). Pure.
- */
-export function replyKeyOf(reply: string | undefined): string {
-  let h = 0x811c9dc5;
-  const s = reply ?? '';
-  for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 0x01000193);
-  return (h >>> 0).toString(16).padStart(8, '0');
-}
-
-/**
  * Some words of the node there (an answer, or its first post) were written with the summary (within
  * HOST_MS of its time): only then can it have a host (summaryHost), so a reader asks this before it
  * builds the exchanges (review round 1 of 2026-12-06, M6: the list read). Pure.
@@ -120,22 +110,8 @@ interface HostTimes { replyAt?: string; updatedAt?: string; by?: string }
 /** How far apart a summary and the answer it is may be written (one reply filed twice: 0 s on his data). */
 export const HOST_MS = 60_000;
 
-/** What a thread keeps beside its `reply` (threads-model.ts OrgThread): read only here. */
-export interface Described { reply?: string; replyWhole?: string; replyEarlier?: string; replyKey?: string; seenNote?: string; replyJoined?: { key: string; at: string }; reportSaid?: ReportSaid }
-/** The whole and the note were written beside the `reply` it holds now. Pure. */
-const besideReply = (t: Described): boolean => !!t.replyKey && t.replyKey === replyKeyOf(t.reply);
 /** It holds a whole or a note written beside another `reply`: the next write drops them. Pure. */
 export const asideStale = (t: Described): boolean => (t.replyWhole !== undefined || t.replyEarlier !== undefined || t.replyKey !== undefined) && !besideReply(t);
-
-/**
- * A card's description whole: the reply's part kept whole (`replyWhole`) when
- * it is longer than `reply` holds and was written beside this `reply`, else `reply`. `reply` stays
- * what every other reader knows (at most THREAD_REPLY_MAX); only the readers that need the reply
- * itself ask here (tests/core/org/reply-whole-readers-guard.test.ts). Pure.
- */
-export function descriptionOf(t: Described): string | undefined {
-  return t.replyWhole !== undefined && besideReply(t) ? t.replyWhole : t.reply;
-}
 
 /** What the task's report put on `t` (report-said.ts), while its description is still the one made with it: an older version's write, or a merge, leaves another. Pure. */
 export const reportSaidOn = (t: Described): ReportSaid | undefined => (t.reportSaid && t.reportSaid.key === replyKeyOf(descriptionOf(t)) ? t.reportSaid : undefined);

@@ -20,8 +20,10 @@ export interface PlacesScan { places: Pins; /** The lines, by `<file> <place>`. 
 export const PINS = 'tests/core/org/old-text-places.json'
 
 const NAMES: ReadonlySet<string> = new Set(['answer', 'text', 'reply', 'replyWhole'])
+/** The one module that knows where the words are kept: what it reads is counted nowhere, nor is asking it. */
+const MODULE = 'src/core/org/thread-said.ts'
 /** Readers of either place under another name: a call of one is a read. */
-const READERS = new Map<string, Place>([['exchangesOf', 'answer_read'], ['descriptionOf', 'summary_read']])
+const READERS = new Map<string, Place>([['exchangesOf', 'answer_read']])
 /**
  * Where a field or function of one of these names is declared that is not a card's: a Board's choice, a question's answer, the copies a reflection
  * works on, a tool's own arguments. Each by name: a type written by hand anywhere else for a card (`{ reply?: string }`) still counts, or its reader
@@ -56,11 +58,18 @@ function scanProject(repoRoot: string, project: string, under: string, out: Plac
   const ofThread = (n: ts.Node): boolean => !!checker.getSymbolAtLocation(n)?.declarations?.some((d) => ts.isPropertySignature(d) && !ts.isTypeLiteralNode(d.parent) && isThread(checker.getTypeAtLocation(d.parent)))
   /** What a write is asked to put (ThreadPatch) is no stored card: a door that looks at it reads none. */
   const isAsked = (t: ts.Type | undefined): boolean => has(t, 'user_words')
+  /** Picked from one of a write's fields (`Pick<ThreadPatch, 'reply'>`). */
+  const pickedAsked = (n: ts.Node): boolean => !!checker.getSymbolAtLocation(n)?.declarations?.every((d) => ts.isPropertySignature(d) && isAsked(checker.getTypeAtLocation(d.parent)))
+  /** The function `n` is handed to takes a `text`, or takes anything. */
+  const readsText = (n: ts.Expression): boolean => {
+    const takes = checker.getContextualType(n)
+    return !takes || !!(checker.getNonNullableType(takes).flags & (ts.TypeFlags.Any | ts.TypeFlags.Unknown | ts.TypeFlags.TypeParameter)) || has(takes, 'text')
+  }
   const isSummary = (name: string): boolean => name === 'reply' || name === 'replyWhole'
   const isText = (n: ts.Node): boolean => !!(checker.getNonNullableType(checker.getTypeAtLocation(n)).flags & ts.TypeFlags.StringLike)
   for (const sf of program.getSourceFiles()) {
     const file = path.relative(repoRoot, sf.fileName).split(path.sep).join('/')
-    if (sf.isDeclarationFile || !file.startsWith(under)) continue
+    if (sf.isDeclarationFile || !file.startsWith(under) || file === MODULE) continue
     out.files++
     const add = (place: Place, n: ts.Node): void => {
       const of = (out.places[file] ??= {}); of[place] = (of[place] ?? 0) + 1
@@ -73,10 +82,10 @@ function scanProject(repoRoot: string, project: string, under: string, out: Plac
         const name = n.name.text, written = ts.isBinaryExpression(n.parent) && n.parent.left === n && n.parent.operatorToken.kind === ts.SyntaxKind.EqualsToken
         const on = (): ts.Type => checker.getTypeAtLocation(n.expression)
         if (name === 'answer' && written && isAnswer(checker.getTypeAtLocation(n))) add('answer_written', n)
-        // Handed on whole, or spread: whoever gets it reads its text.
-        else if (name === 'answer' && ((ts.isCallExpression(n.parent) && n.parent.expression !== n) || ts.isSpreadAssignment(n.parent)) && isAnswer(checker.getTypeAtLocation(n))) add('answer_read', n)
+        // Handed on whole, or spread: whoever gets it reads its text, unless what it takes has none (a time, a mark).
+        else if (name === 'answer' && ((ts.isCallExpression(n.parent) && n.parent.expression !== n && readsText(n)) || ts.isSpreadAssignment(n.parent)) && isAnswer(checker.getTypeAtLocation(n))) add('answer_read', n)
         if (name === 'text' && !written && (isAnswer(on()) || (/\banswer[?!]*$/.test(n.expression.getText(sf)) && has(on(), 'at')))) add('answer_read', n)
-        if (isSummary(name) && (isThread(on()) || ofThread(n.name)) && (written || !isAsked(on())) && isText(n)) add(written ? 'summary_written' : 'summary_read', n)
+        if (isSummary(name) && (isThread(on()) || ofThread(n.name)) && (written || !(isAsked(on()) || pickedAsked(n.name))) && isText(n)) add(written ? 'summary_written' : 'summary_read', n)
       } else if (ts.isBindingElement(n) && ts.isObjectBindingPattern(n.parent) && NAMES.has((n.propertyName ?? n.name).getText(sf))) {
         const name = (n.propertyName ?? n.name).getText(sf), on = checker.getTypeAtLocation(n.parent)
         if (name === 'text' && isAnswer(on)) add('answer_read', n)

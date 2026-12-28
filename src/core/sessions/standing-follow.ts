@@ -9,6 +9,7 @@ import { threadAskText } from '../org/thread-view.js';
 import { movedAway, threadIdNow, type OrgThread } from '../org/threads-model.js';
 import { askingCard } from '../org/kept-served.js';
 import type { StandingAsk } from './task-record-types.js';
+import { cardSays } from '../org/thread-said.js';
 
 /** What a place asks him under another id in other words; `more`: what he reads under them; `card`: a card filed instead of the marked one (org/card-pointer.ts filedInstead). */
 export interface AskedNow { now: string; id?: string; more?: string; card?: string }
@@ -16,8 +17,8 @@ export interface AskedNow { now: string; id?: string; more?: string; card?: stri
 /** What `card` asks him, for a mark on `marked`. */
 export function askedNowOf(of: OrgThread, marked: OrgThread): AskedNow {
   const card = askingCard(of) ?? of;
-  const id = shownAskId(card);
-  return { now: threadAskText(card)?.trim() || card.title, ...(id ? { id } : {}), ...(card.reply?.trim() ? { more: card.reply } : {}), ...(card.id === marked.id ? {} : { card: card.id }) };
+  const id = shownAskId(card), says = cardSays(card)?.text;
+  return { now: threadAskText(card)?.trim() || card.title, ...(id ? { id } : {}), ...(says?.trim() ? { more: says } : {}), ...(card.id === marked.id ? {} : { card: card.id }) };
 }
 
 /** More moves and merges than a card makes; a circle ends here too. */

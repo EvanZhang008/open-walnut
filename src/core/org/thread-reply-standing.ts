@@ -23,6 +23,7 @@
  * fenced, sessions/status-thread-question.ts listForQuestion; a card line, org/reply-card.ts
  * seenUpTo). Pure, shared by the web view through thread-view.ts.
  */
+import { cardSays } from './thread-said.js';
 
 /** What the rule reads of a thread (threads-model.ts OrgThread, or the web's copy of it). */
 export interface StandingThread {
@@ -41,8 +42,9 @@ export interface StandingThread {
  * write), so supersededBySummary trusts it only against the thread's first post.
  */
 export function summaryAt(t: Pick<StandingThread, 'reply' | 'replyAt' | 'updatedAt' | 'by'>): string | undefined {
-  if (!t.reply?.trim()) return undefined;
-  if (t.replyAt) return t.replyAt;
+  const says = cardSays(t);
+  if (!says?.text.trim()) return undefined;
+  if (says.at) return says.at;
   return t.by && t.by !== 'human' ? t.updatedAt : undefined;
 }
 
@@ -71,7 +73,8 @@ export interface ReplyStanding {
 
 /** The node's summary as a reply: its own time, written by the node (not him), stamped since `replyAt` existed. */
 export function summaryReplyAt(t: Pick<StandingThread, 'reply' | 'replyAt' | 'reply_by'>): string | undefined {
-  return t.reply?.trim() && t.replyAt && t.reply_by !== 'human' ? t.replyAt : undefined;
+  const says = cardSays(t);
+  return says?.text.trim() && says.at && t.reply_by !== 'human' ? says.at : undefined;
 }
 
 /** What reached the thread at `reached` outdates the summary written at `s` (none, or older): the card's stale mark. */

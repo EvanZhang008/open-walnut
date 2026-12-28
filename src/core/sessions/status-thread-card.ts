@@ -22,6 +22,7 @@
 import { cardView, sharedAnswers, summaryOwed, uncheckedJoin } from '../org/thread-view.js';
 import type { OrgThread, ThreadPatch } from '../org/threads-model.js';
 import { cutEnd } from '../text-cut.js';
+import { cardSays } from '../org/thread-said.js';
 
 /** How much of a card the question quotes: enough to tell whether it still holds. */
 export const CARD_SHOWN_MAX = 80;
@@ -33,7 +34,7 @@ const NONE: ReadonlySet<string> = new Set();
 
 /** His card holds the node's summary, answering his newest word there (no word of his waits, none owed). Pure. */
 export function cardHolds(t: OrgThread): boolean {
-  return !!t.reply?.trim() && !t.messages.some(uncheckedJoin) && !summaryOwed(t);
+  return !!cardSays(t)?.text.trim() && !t.messages.some(uncheckedJoin) && !summaryOwed(t);
 }
 
 /**

@@ -40,6 +40,7 @@ import type { QueuedLines } from './reply-queued.js';
 import type { OrgThread, ThreadsFile } from './threads-model.js';
 import { TURN_WRITES_MAX, type TurnWrite } from './turn-write-mark.js';
 import { THREADS_MARKED } from '../../lib/threads-change.js';
+import { cardSays } from './thread-said.js';
 
 const flag = experimentCache('reply_turn_threads');
 /** The experiment, read from the config now. */
@@ -154,7 +155,8 @@ const SHOWS: ReadonlySet<string> = new Set(['answered', 'needs']);
 export function linkingWrite(before: Pick<OrgThread, 'reply' | 'state' | 'closed'> | undefined, after: Pick<OrgThread, 'reply' | 'state' | 'closed' | 'movedTo'>): boolean {
   if (after.closed || after.movedTo) return false;
   if (!before) return true;
-  if ((after.reply ?? '') !== (before.reply ?? '') && !!after.reply?.trim()) return true;
+  const says = cardSays(after)?.text;
+  if (says?.trim() && says !== cardSays(before)?.text) return true;
   return after.state !== before.state && SHOWS.has(after.state);
 }
 

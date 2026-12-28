@@ -9,6 +9,7 @@
 import { log } from '../../logging/index.js';
 import type { OrgThread } from './threads-model.js';
 import { clipTo } from './thread-answer-max.js';
+import { cardSays } from './thread-said.js';
 
 /** Each of the notice's words on one line, cut as the store cuts a question it quotes. */
 const WORDS_MAX = 120;
@@ -26,7 +27,8 @@ export function holderToldWords(writer: { id: string; title?: string }, before: 
   if (merged) what.push(`merged it into ${merged}`);
   else if (after?.closed && !before.closed) what.push(`closed it${after.closed.why ? `: ${cut(after.closed.why)}` : after.closed.quoted ? ' on his own words' : ''}`);
   else if (after && after.state !== before.state) what.push(`set it ${after.state === 'pending' ? 'waiting' : after.state}`);
-  if (after && !merged && after.reply !== before.reply && after.reply?.trim()) what.push(`its summary now: "${cut(after.reply)}"`);
+  const says = after && cardSays(after)?.text;
+  if (!merged && says?.trim() && says !== cardSays(before)?.text) what.push(`its summary now: "${cut(says)}"`);
   if (after && !merged && after.latest !== before.latest && after.latest?.trim()) what.push(`its TL;DR now: "${cut(after.latest)}"`);
   if (!what.length) return null;
   const who = writer.title ? `Task "${cut(writer.title)}" (${writer.id})` : `Task ${writer.id}`;

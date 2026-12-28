@@ -16,6 +16,7 @@ import { hasOwnAnswer, waitsForAnswer, type HoldAnswer, type HoldThread } from '
 import { reachedAt, summaryReplyAt } from './thread-reply-standing.js';
 import { flat, splitEarlier } from './thread-reply-view.js';
 import { ownResult } from './thread-words-over.js';
+import { answerTo, cardSays } from './thread-said.js';
 
 interface Message { at?: string; arrivedAt?: string; answer?: HoldAnswer }
 type Marked = Omit<HoldThread, 'messages'> & { messages: ReadonlyArray<Message & { id: string; readAt?: string }> };
@@ -79,8 +80,8 @@ export function nodeWroteSince(t: HoldThread, m: Message): boolean {
   if (messages.some((o) => hasOwnAnswer(o) && !!o.answer?.at && o.answer.at > since)) return true;
   const wrote = summaryReplyAt(t);
   if (!wrote || wrote <= since) return false;
-  const words = flat(splitEarlier(t.reply ?? '').head);
-  return !messages.some((o) => o.answer?.interim === true && flat(o.answer.text ?? '') === words);
+  const words = flat(splitEarlier(cardSays(t)?.text ?? '').head);
+  return !messages.some((o) => o.answer?.interim === true && flat(answerTo(o)?.text ?? '') === words);
 }
 
 /**

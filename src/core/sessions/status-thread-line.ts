@@ -40,6 +40,7 @@ import { pickRefusal } from '../org/thread-owed.js';
 import type { Described } from '../org/thread-reply-view.js';
 import type { ThreadLineState, StatusThreadLine, StatusThreadNew, ThreadMark } from './status-thread-types.js';
 import { asksDecision } from '../org/undecided.js';
+import { cardSays } from '../org/thread-said.js';
 export { THREAD_LINE_STATES, type ThreadLineState, type StatusThreadLine, type StatusThreadNew, type ThreadMark } from './status-thread-types.js';
 
 // The experiment's switch lives with its mark (the model reads it there); its names stay importable from here.
@@ -96,7 +97,7 @@ const flat = (s: string): string => s.replace(/\s+/g, ' ').trim();
 export function newWords(t: Described | undefined, words: string | undefined): boolean {
   const w = flat(words ?? '');
   if (!w) return false;
-  // A long reply's part compares whole (thread-reply-view.ts descriptionOf).
+  // A long reply's part compares whole (thread-said.ts descriptionOf).
   const stands = (t ? descriptionOf(t) : undefined) ?? '';
   return w !== flat(stands) && w !== flat(withoutEarlier(stands));
 }
@@ -194,7 +195,7 @@ function linePatch(t: OrgThread, line: StatusThreadLine, settled = false): LineP
     // A subject the task opened itself ends closed; his own request is answered, and he closes it.
     if (nodeOpened(t)) return closes('dropped', reply);
     const own = line.part ? { patch: { reply } as Pick<ThreadPatch, 'reply' | 'words_over'> } : lineSummary(t, reply, settled);
-    const card = 'same' in own ? t.reply : own.patch.reply;
+    const card = 'same' in own ? cardSays(t)?.text : own.patch.reply;
     // It is the finished kind, nothing for him to review (org/thread-done-kind.ts),
     // by the node's word. A done that still asks him something is answered, and ends an earlier done mark.
     // A result of the node's these words go over is one he has not read.
@@ -244,9 +245,9 @@ export function lineSummary(t: OrgThread, words: string | undefined, settled = f
   if (!words) return { patch: {} };
   const keepsPicture = t.state === 'answered' ? hasThreadNews(t) : t.state !== 'needs';
   if (settled || !lineWordsCurrentNow() || !keepsPicture || !cardHolds(t) || !ownResult(t)) return { patch: { reply: words } };
-  const has = flat(t.reply ?? ''), says = flat(withoutEarlier(words));
+  const now = cardSays(t)?.text, has = flat(now ?? ''), says = flat(withoutEarlier(words));
   // The very words again go with the write, for they may be the result now (threads-store.ts WriteOpts.spoke); they change nothing of the summary.
-  if (has.includes(says)) return { patch: has === says ? { reply: t.reply } : {}, same: true };
+  if (has.includes(says)) return { patch: has === says ? { reply: now } : {}, same: true };
   return { patch: { reply: words, words_over: true } };
 }
 

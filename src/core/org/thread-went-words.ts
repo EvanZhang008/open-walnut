@@ -11,6 +11,7 @@
 import { nothingLeft, withoutCredentials } from '../credential-text.js';
 import type { OrgThread } from './thread-types.js';
 import { summaryIsMessage, type Described } from './thread-reply-view.js';
+import { cardSays } from './thread-said.js';
 
 /** What the head line reads of the thread a record went into (each cut to WENT_MAX characters). */
 export interface WentWords {
@@ -44,7 +45,7 @@ const cut = (s: string | undefined): string | undefined => {
 
 /** A closed record with no words of its own: a merge's record or a move's pointer, no message, opener, summary or latest. Pure. */
 export function wordlessRecord(t: Pick<OrgThread, 'closed' | 'mergedInto' | 'movedTo' | 'messages' | 'opener' | 'reply' | 'latest'>): boolean {
-  return !!t.closed && (!!t.mergedInto || !!t.movedTo) && !t.messages.length && !t.opener && !t.reply?.trim() && !t.latest?.trim();
+  return !!t.closed && (!!t.mergedInto || !!t.movedTo) && !t.messages.length && !t.opener && !cardSays(t)?.text.trim() && !t.latest?.trim();
 }
 
 /**
@@ -53,11 +54,11 @@ export function wordlessRecord(t: Pick<OrgThread, 'closed' | 'mergedInto' | 'mov
  * opener, no answer, and no summary that is one of them filed again. Pure.
  */
 export function wentWordsOf(t: Pick<OrgThread, 'latest' | 'latest_at' | 'reply' | 'replyAt' | 'replyIs' | 'description' | 'opener' | 'messages'> & Described): WentWords | null {
-  const reply = summaryIsMessage(t) ? undefined : cut(t.reply);
+  const says = cardSays(t), reply = summaryIsMessage(t) ? undefined : cut(says?.text);
   const out: WentWords = {
     ...(cut(t.latest) ? { latest: cut(t.latest)!, ...(t.latest_at ? { latest_at: t.latest_at } : {}) } : {}),
     ...(reply ? { reply } : {}),
-    ...(t.reply?.trim() && t.replyAt ? { reply_at: t.replyAt } : {}),
+    ...(says?.text.trim() && says.at ? { reply_at: says.at } : {}),
     ...(cut(t.description) ? { description: cut(t.description)! } : {}),
   };
   return out.latest || out.reply || out.description ? out : null;

@@ -8,7 +8,7 @@
  *
  * Read from the source: every place under src/ and web/src/ that names `replyWhole` is listed here
  * with why; a new one fails until it is, so a new reader gets the bounded `reply` unless it asks for
- * the whole on purpose, through thread-reply-view.ts descriptionOf.
+ * the whole on purpose, through thread-said.ts descriptionOf.
  */
 import { describe, it, expect } from 'vitest'
 import fs from 'node:fs'
@@ -29,7 +29,8 @@ const NAMED: Record<string, string> = {
   'src/core/org/thread-copies-joined.ts': 'the check of a repair step: each line the card keeps there stays, there or in a message; only compared, never handed on',
   'src/core/org/thread-merge-keeps.ts': 'the check of a merge: every text a card holds, stored whole, so a copied one is found',
   'src/core/org/thread-one-body.ts': 'writes it, with its digest, for a question opened with one text longer than a reply holds; reads it only through descriptionOf',
-  'src/core/org/thread-reply-view.ts': 'descriptionOf, the one reader, which reads it only beside its reply (replyKey); asideStale, which says the next write drops it',
+  'src/core/org/thread-reply-view.ts': 'asideStale, which says the next write drops it; the split of a note kept in its end',
+  'src/core/org/thread-said.ts': 'descriptionOf, the one reader, which reads it only beside its reply (replyKey)',
   'src/core/org/thread-view.ts': 'the view thread type (ViewThread), read only through descriptionOf',
   'src/core/org/thread-reply-fields.ts': 'the stored thread\'s type (OrgThread extends it), no reader',
   'src/core/org/held-thread-model.ts': 'the end of a letter or a Board choice: it drops the old one, as setReply does',
@@ -48,14 +49,17 @@ const code = (f: string) => fs.readFileSync(path.join(ROOT, f), 'utf8').replace(
 describe('a reply whole is read only through descriptionOf', () => {
   it('every file that names replyWhole is listed, and none listed is gone', () => {
     const found = [...walk('src'), ...walk('web/src')].filter((f) => /\breplyWhole\b/.test(code(f))).sort()
-    expect(found, 'a new reader of replyWhole: read the bounded reply, or the whole through descriptionOf (thread-reply-view.ts)').toEqual(Object.keys(NAMED).sort())
+    expect(found, 'a new reader of replyWhole: read the bounded reply, or the whole through descriptionOf (thread-said.ts)').toEqual(Object.keys(NAMED).sort())
   })
 
   it('the readers that need the reply itself ask descriptionOf; the store writes it in one place and drops it in setReply', () => {
     const view = code('src/core/org/thread-reply-view.ts')
-    // descriptionOf and its type, drawnSummary's whole kept beside the reply a client is sent (2), split from the note written into its end (3), and a description put otherwise in place (redescribed, 2: the old one off, the new one on).
-    expect(view.match(/\breplyWhole\b/g)?.length).toBe(11)
-    expect(view).toMatch(/return t\.replyWhole !== undefined && besideReply\(t\) \? t\.replyWhole : t\.reply;/)
+    // drawnSummary's whole kept beside the reply a client is sent (2), split from the note written into its end (3), and a description put otherwise in place (redescribed, 2: the old one off, the new one on).
+    expect(view.match(/\breplyWhole\b/g)?.length).toBe(8)
+    const said = code('src/core/org/thread-said.ts')
+    // Its type, and descriptionOf.
+    expect(said.match(/\breplyWhole\b/g)?.length).toBe(3)
+    expect(said).toMatch(/return t\.replyWhole !== undefined && besideReply\(t\) \? t\.replyWhole : t\.reply;/)
     expect(code('src/core/org/thread-view.ts').match(/\breplyWhole\b/g)?.length).toBe(1)
     const model = code('src/core/org/threads-model.ts')
     expect(model.match(/\breplyWhole\b/g)?.length).toBe(5)
@@ -95,7 +99,7 @@ const CALLERS: Record<string, [number, string]> = {
   'src/core/org/thread-requests.ts descriptionOf': [1, 'a decision from before numbers read as its ask reply, the words the card shows for it'],
   'src/core/org/thread-requests-write.ts descriptionOf': [2, 'the summaries of the threads a merge or split moved messages between, so a carried note is no new reply; and whether the summary he read says the answer he replied to (saidIn)'],
   'src/core/org/thread-requests-replies.ts descriptionOf': [6, 'the summary\'s own words and its note (summaryParts), for an older one filed and his own words kept as his; the summary filed as a reply (its words, and whether a write changed them; one no message says, fileSummary), the unread words a write took off the card (replacedWords), the words of the cards a merge made one (fileMergedWords), the card a carried note\'s words are found on, for its time and its session, and a decision\'s words as its ask reply, capped like an answer'],
-  'src/core/org/thread-reply-view.ts descriptionOf': [6, 'reportSaidOn: whether the description is still the one made with the report\'s part, by its digest; ownWordsOf: the card\'s own words of it; replyDescription: the card view\'s description (cardView with the reply option); summaryHost: which answer the description is, compared whole; summaryIsMessage: whether it is a message filed again, compared whole, for the head line only; withoutCarriedNote: whether a whole is kept beside the summary, then its note stays'],
+  'src/core/org/thread-said.ts descriptionOf': [6, 'reportSaidOn: whether the description is still the one made with the report\'s part, by its digest; ownWordsOf: the card\'s own words of it; replyDescription: the card view\'s description (cardView with the reply option); summaryHost: which answer the description is, compared whole; summaryIsMessage: whether it is a message filed again, compared whole, for the head line only; withoutCarriedNote: whether a whole is kept beside the summary, then its note stays'],
   'src/core/org/thread-card-boxes.ts descriptionOf': [2, 'a boxed card\'s read update and its decision\'s question, and whether the summary already says the earlier note (historyOf): the description\'s head (splitEarlier), as the card view reads it'],
   'src/core/org/threads-model.ts descriptionOf': [2, 'a part compares with the whole it would replace, and any write with the summary\'s own words less its note; and a summary that answers his message fills it whole (updateThread)'],
   'src/core/sessions/status-thread-line.ts descriptionOf': [3, 'newWords, the settled onCard compare and same: the line pipeline\'s compares'],

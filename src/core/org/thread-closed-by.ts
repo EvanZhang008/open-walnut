@@ -37,6 +37,7 @@ import { eachMessageRead } from './reads-nothing.js';
 import { heldOnClose, type AskingThread } from './undecided.js';
 import type { OrgThread } from './thread-types.js';
 import type { ThreadPatch } from './thread-patch-types.js';
+import { cardSays } from './thread-said.js';
 
 export type ClosedBy = 'walnut' | 'him' | 'session' | 'gone';
 export const CLOSED_BY: readonly ClosedBy[] = ['walnut', 'him', 'session', 'gone'];
@@ -135,7 +136,7 @@ const flat = (s: string): string => s.replace(/\s+/g, ' ').trim();
 export function closedUpdate(t: Closable & AskingThread & Pick<OrgThread, 'reply' | 'state'>, patch: ThreadPatch): ThreadPatch | null {
   if (!opensForNews(t) || patch.close) return null;
   const reply = typeof patch.reply === 'string' ? patch.reply : undefined;
-  const words = reply !== undefined && flat(reply) !== '' && flat(reply) !== flat(t.reply ?? '');
+  const words = reply !== undefined && flat(reply) !== '' && flat(reply) !== flat(cardSays(t)?.text ?? '');
   if (!(patch.reopen || patch.state !== undefined || words || typeof patch.latest === 'string' || patch.ask !== undefined || patch.options !== undefined)) return null;
   // Closed on a question, a reopen that brings him no answer to read asks it again, whatever state it names: a new hand-over
   // that names its kind, never a question gone in silence (undecided.ts).

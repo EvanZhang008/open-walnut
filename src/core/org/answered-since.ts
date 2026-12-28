@@ -27,6 +27,7 @@ import { asksAnswer, heldOpen, recordedAsks, waitsForAnswer, type HoldThread } f
 import { outdatesSummary, reachedAt, type StandingThread } from './thread-reply-standing.js';
 import { wordsOverOrigin } from './thread-words-over.js';
 import { HOST_MS, type Described } from './thread-reply-view.js';
+import { cardSays } from './thread-said.js';
 
 /** The states that are the node's own word that the result is in (working, pending, needs and new are not). */
 export const ANSWERED_SINCE_STATES: ReadonlySet<string> = new Set(['answered']);
@@ -65,8 +66,9 @@ const writtenNear = (a: SinceAnswer, at: string): boolean =>
  * Which of his messages it answers is summaryScope's.
  */
 function nodeSummaryAt(t: AnsweredSinceThread): string {
-  if (!t.reply?.trim() || !t.replyAt || t.reply_by === 'human') return '';
-  const s = t.replyAt;
+  const says = cardSays(t);
+  if (!says?.text.trim() || !says.at || t.reply_by === 'human') return '';
+  const s = says.at;
   if (t.lineReplyAt !== undefined && t.lineReplyAt === s && t.replyIs !== 'reply') return '';
   return s;
 }

@@ -224,7 +224,7 @@ export interface OrgThread extends ReplyCardThreadFields, RequestThreadFields, C
    * What the thread is about, as its node wrote it when it opened it and keeps it (thread_create and
    * thread_update `description`, experiment threads_explicit_open: thread-explicit-open.ts); folded on
    * his card under the subject and `latest`. Not the card's "description" a reply makes (`reply`,
-   * thread-reply-view.ts descriptionOf). Additive: an older version keeps it unread.
+   * thread-said.ts descriptionOf). Additive: an older version keeps it unread.
    */
   description?: string;
   /** He wrote the description himself: no node's write replaces it. Absent: a node's. */

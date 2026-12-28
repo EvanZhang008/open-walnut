@@ -38,6 +38,7 @@ import { reachedAt } from './thread-reply-standing.js';
 import { threadAskText } from './thread-view.js';
 import { optionWithin } from './thread-repick.js';
 import { asksDecision } from './undecided.js';
+import { cardSays } from './thread-said.js';
 
 const ms = (iso: string | undefined): number => { const n = Date.parse(iso ?? ''); return Number.isFinite(n) ? n : 0; };
 
@@ -110,7 +111,7 @@ export function endedUnanswered(t: OrgThread, picksToo = false): boolean {
 
 /** The write asks in the words the thread asked last (his "Not yet" pressed, then that decision again, is a push too). Pure. */
 const asksSameQuestion = (t: OrgThread, patch: ThreadPatch): boolean =>
-  oneDecision({ ask: threadAskText(t) }, { ask: threadAskText({ ask: patch.ask ?? t.ask, reply: typeof patch.reply === 'string' ? patch.reply : t.reply }) });
+  oneDecision({ ask: threadAskText(t) }, { ask: threadAskText({ ask: patch.ask ?? t.ask, reply: typeof patch.reply === 'string' ? patch.reply : cardSays(t)?.text }) });
 
 /** The write brings choices that are not those of the letter or Board choice whose buttons are on the card. Pure. */
 const otherChoicesOverItem = (cur: OrgThread, patch: ThreadPatch): boolean => (['letter', 'choice'] as const).some((kind) => liveHeld(cur, kind) && notItsChoices(patch.options, cur, kind));

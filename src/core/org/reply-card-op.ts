@@ -28,6 +28,7 @@ import { cardSays } from './thread-said.js';
 import { firstSentenceLatest } from '../../lib/thread-latest.js';
 import type { SessionRecord } from '../types.js';
 import { latestEnd, turnBegan } from '../sessions/turn-ends.js';
+import { cardSays } from './thread-said.js';
 
 /** The session whose lines are read, and when its turn before this one ended, with background work still open or not (sessions/turn-ends.ts noteEndRead; none known: undefined). */
 export interface TurnBound { sid: string; since?: string }
@@ -59,7 +60,7 @@ export function answerBound(sid: string, rec: Pick<SessionRecord, 'turnEnds'> | 
 
 /** A line that says what the op left standing: its state, and its words if it gives any (`waiting` is pending). Pure. */
 export function saysWhatStands(t: Pick<OrgThread, 'state'> & Described, state: string, words: string | undefined): boolean {
-  // A long reply's part reads as the same words as the whole it stands as (thread-reply-view.ts descriptionOf).
+  // A long reply's part reads as the same words as the whole it stands as (thread-said.ts descriptionOf).
   return (state === 'waiting' ? 'pending' : state) === t.state && (!words || words === descriptionOf(t));
 }
 
@@ -77,10 +78,11 @@ export function saysWhatStands(t: Pick<OrgThread, 'state'> & Described, state: s
  * is written (movedSince, reply-queued.ts). No `op` at all (a caller that reads no turn): false. Pure.
  */
 export function opWroteThisTurn(t: Pick<OrgThread, 'id' | 'reply' | 'replyAt' | 'lineReplyAt' | 'reply_sid'> & Partial<Pick<OrgThread, 'messages'>>, op?: TurnBound): boolean {
-  if (!op || !t.reply || !t.replyAt || t.reply_sid !== op.sid || t.lineReplyAt === t.replyAt || lineWrote.has(`${t.id}@${t.replyAt}`)) return false;
-  if (op.since && t.replyAt <= op.since) return false;
+  const says = op && cardSays(t);
+  if (!op || !says?.at || says.sid !== op.sid || t.lineReplyAt === says.at || lineWrote.has(`${t.id}@${says.at}`)) return false;
+  if (op.since && says.at <= op.since) return false;
   // His own words on it since (never an agent's): the line answers those, so the op's older words do not stand over it.
-  return !t.messages?.some((m) => (!m.delivery?.by || m.delivery.by === 'human') && m.at > t.replyAt!);
+  return !t.messages?.some((m) => (!m.delivery?.by || m.delivery.by === 'human') && m.at > says.at);
 }
 
 /**
@@ -133,7 +135,7 @@ export async function writeStaysUp(taskId: string, stays: readonly StaysUp[]): P
  * width (lib/thread-latest.ts). Pure.
  */
 export function opSummaryAsLatest(t: Pick<OrgThread, 'reply'>): string | undefined {
-  return firstSentenceLatest(t.reply) || undefined;
+  return firstSentenceLatest(cardSays(t)?.text) || undefined;
 }
 
 /**

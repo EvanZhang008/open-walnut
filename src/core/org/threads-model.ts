@@ -1774,7 +1774,7 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
       setReply(next, text, by, source);
       if (text && whole) {
         next.replyIs = 'reply';
-        // Tied to the `reply` it was written beside (thread-reply-view.ts replyKeyOf).
+        // Tied to the `reply` it was written beside (thread-said.ts replyKeyOf).
         if (full !== text) { next.replyWhole = full; next.replyKey = replyKeyOf(text); }
       }
       if (text) next.replyAt = at; else delete next.replyAt;

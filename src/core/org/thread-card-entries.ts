@@ -59,7 +59,7 @@ export interface EntriesInput<M extends ViewMessage> {
   exchanges: readonly ThreadExchange<M>[];
   /** His messages whose answer is one reply shared with another thread (thread-view.ts sharedAnswers). */
   shared: ReadonlySet<string>;
-  /** The stored description (thread-reply-view.ts descriptionOf), trimmed; '' with none. */
+  /** The stored description (thread-said.ts descriptionOf), trimmed; '' with none. */
   description: string;
   /** When it was written (thread-reply-standing.ts summaryAt). */
   describedAt?: string;
