@@ -31,7 +31,7 @@
  * (declareTaskDecision), and no place is kept for it (placeAsk).
  */
 import type { ViewClock } from './view-clock.js';
-import { askFormFrom, type AskOption, type StatusReport, type UserStatus } from '../user-status.js';
+import type { AskOption, StatusReport, UserStatus } from '../user-status.js';
 import type { Task } from '../types.js';
 import { openNotWaiting, snoozedNow, type ThreadHeldAsk } from './thread-view.js';
 import { threadIdNow, type OrgThread, type ThreadReportAsk, type ThreadsFile } from './threads-model.js';
@@ -404,7 +404,7 @@ export function askThreadOfAnother(t: Pick<OrgThread, 'askThread' | 'reportAsk' 
 
 /**
  * The task's ask as the threads compare it: its decision id, and the decision whole as its report asks
- * it when known (`asked`), else its shown words and choices (2026-12-16: a standing ask's item has no
+ * it when known (`asked`), else its shown words and choices (2026-12-16: a standing ask's item had no
  * choices, so a card asking it word for word read as another decision). Pure.
  */
 export function taskAskWords(a: TaskAsk): DecisionWords {
@@ -446,19 +446,17 @@ export function withHeldAsk<T extends OrgThread>(task: AskingTask | null | undef
       return kept ? heldOn(t, kept, at) : t;
     });
   }
-  // A standing ask is placed under its report's decision (standingAskId); its card keeps the item's id.
+  // A standing ask is placed under its report's decision (standingAskId): its card asks that decision, as the message that put it does
+  // (2026-12-28: read as two questions, it was drawn twice), and `heldAsk` names the item, which the page draws the choices from.
   const reported = askHereOf(task), placedId = placedAskId(task!, ask, reported) ?? ask.id, asked = reported?.asked ? { asked: reported.asked } : {};
   // A card keeps that very decision open (a place from before the report's was taken off): it is asked there alone, by its own message.
   const kept = threads.some((t) => t.reportAsk?.id === placedId) ? decisionOn(threads, taskAskWords({ ...ask, id: placedId, ...asked })) : null;
   if (kept && kept.as !== kept.card) return [...threads];
-  // The item of a question that stands from an older report has its words alone (ask-threads.ts standingAskId): its choices stand with it on its card.
-  const r = task!.status_report, options = placedId !== ask.id && r?.ask ? ask.options ?? askFormFrom(r.ask, r.ask_kind, r.ask_options).options : ask.options;
-  const shown = options ? { ...ask, options } : ask;
   return threads.map((t) => {
     // Put aside by him (its Snoozed section), it reads as stored: the task's own ask still shows where it lives.
     if (!openNotWaiting(t) || t.reportAsk?.id !== placedId || snoozed(t)) return t;
     const at = task?.user_status?.at ?? t.reportAsk?.at;
-    return repliedSinceAsk(t, at) ? t : heldOn(t, shown, at);
+    return repliedSinceAsk(t, at) ? t : heldOn(t, ask, at, placedId);
   });
 }
 
@@ -498,7 +496,7 @@ export async function keepAskOnThread(task: AskingTask, threads?: readonly OrgTh
     // decision, whatever door wrote the card (2026-12-15 replay: its thread_create into needs left the
     // ask standing beside the card), and whatever the status reads now: judged by the report's own
     // question and choices, before any check of the status's shape (2026-12-16, QA, 5 of 27: a
-    // standing ask's item has no choices, so even a card asking it word for word stayed a decision of
+    // standing ask's item had no choices, so even a card asking it word for word stayed a decision of
     // its own beside it). Only a card the task's own session put up (putUpByTask): a lead's leaves the
     // report asking (review 2026-12-15). True: the report changed, its places went with it.
     // Not an ask answered in his place or folded under another task's (askNotHisNow; askNowOnThread

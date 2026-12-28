@@ -263,14 +263,16 @@ describe('a thread Walnut opened for the task\'s ask (shape W)', () => {
   // all beside a reply): never an opener box under the field too.
   const MORE = 'Felt again - one day - cheapest - tin - two days - lasts twenty years.'
   const REPLY = 'The shed roof leaks at the ridge again; tin lasts twenty years and is my pick.'
-  const w = (opener: string, askThread = 'as-4'): T => ({
+  const w = (opener: string, askThread = 'as-4', heldId = 'as-4'): T => ({
     state: 'needs', ask: 'Which roof for the shed?', reply: REPLY, replyAt: at(5), updatedAt: at(5), opener: { text: opener, at: at(10), from: 'task' },
-    askThread: { id: askThread, at: at(10) }, heldAsk: { id: 'as-4', ask: 'Which roof for the shed?', more: MORE, reply: REPLY, was: 'pending' }, messages: [],
+    askThread: { id: askThread, at: at(10) }, reportAsk: { id: 'as-4', at: at(10) }, heldAsk: { id: heldId, ask: 'Which roof for the shed?', more: MORE, reply: REPLY, was: 'pending' }, messages: [],
   } as unknown as T)
   const texts = (t: T) => { const b = boxesOf(storedOfHeld(t, null), false); return [b.decision, ...b.open, ...b.earlier].map((y) => y?.text ?? '') }
   it('its opener, the ask\'s detail, is no box of the held card', () => {
     expect(texts(w(MORE))).not.toContain(MORE)
     expect(texts(w('Which roof for the shed?'))).not.toContain('Which roof for the shed?')
+    // One that stands from an older report: the task's item has an id of its words.
+    expect(texts(w(MORE, 'as-4', 'ask:0a1b2c'))).not.toContain(MORE)
   })
   it('an opener in other words, or a thread opened for another ask, keeps its box', () => {
     expect(texts(w('The shed was built in 1990.'))).toContain('The shed was built in 1990.')

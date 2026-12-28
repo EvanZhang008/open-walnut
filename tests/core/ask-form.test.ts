@@ -66,8 +66,14 @@ describe('askForm comes from the current needs report', () => {
     expect(f.summary).not.toMatch(/ …$/)
   })
 
-  it('no askForm without a current needs report: a stale one, a handed-back task, a live prompt, a snooze', () => {
-    expect(deriveUserStatus({ ...base, phase: 'NEED_ACTION', report: rep({ state: 'needs', ask: 'Old ask', ask_kind: 'yes_no', at: ago(30 * 60_000) }) }, NOW).askForm).toBeUndefined()
+  it('a question that stands from an older report keeps its form, with no decision of its own; one he answered since has none', () => {
+    const old = { ...base, phase: 'NEED_ACTION' as const, report: rep({ state: 'needs', ask: 'Old ask', ask_kind: 'single', ask_options: [{ id: 'o1', label: 'Oak' }, { id: 'o2', label: 'Larch' }], ask_id: 'ask-garden01', at: ago(30 * 60_000) }) }
+    const stands = deriveUserStatus(old, NOW)
+    expect([stands.state, stands.ask, stands.askForm?.options?.map((o) => o.label), stands.decision]).toEqual(['needs', 'Old ask', ['Oak', 'Larch'], undefined])
+    expect(deriveUserStatus({ ...old, personSpokeAt: ago(20 * 60_000) }, NOW).askForm).toBeUndefined()
+  })
+
+  it('no askForm without a needs report that asks: a handed-back task, a live prompt, a snooze', () => {
     expect(deriveUserStatus({ ...base, hasLeader: false, phase: 'NEED_ACTION' }, NOW).askForm).toBeUndefined()
     expect(deriveUserStatus({ ...base, phase: 'NEED_ACTION', pendingPermissionTool: 'AskUserQuestion', report: rep({ state: 'needs', ask: 'Pick', ask_kind: 'yes_no' }) }, NOW).askForm).toBeUndefined()
     const snoozed = deriveUserStatus({ ...base, phase: 'NEED_ACTION', snoozedUntil: '2026-11-13', report: rep({ state: 'needs', ask: 'Pick', ask_kind: 'yes_no' }) }, NOW)

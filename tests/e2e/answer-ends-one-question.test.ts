@@ -31,6 +31,9 @@ import type { OrgThread } from '../../src/core/org/threads-model.js'
 import { syncUserStatuses } from '../../src/core/user-status-sync.js'
 import { boxWire, pressWire } from '../../src/core/org/box-ref.js'
 import { asAsked, keptQuestionOf } from '../../web/src/components/org/kept-question.js'
+import { storedOfHeld } from '../../web/src/components/org/thread-card-boxes-model.js'
+import { formOptions, inlineShape } from '../../web/src/components/org/org-ask-form.js'
+import type { UserStatus } from '../../src/core/user-status.js'
 
 const KIND = { user_kind: 'user_own', user_kind_why: 'He works in the garden himself' }
 const REPLY = 'The rain comes on Friday. I take the first one unless you say otherwise.'
@@ -77,6 +80,20 @@ const statusOf = async (w: Node) => (await getTask(w.id)).user_status
 const seen = async (w: Node, id: string): Promise<{ state: string; ask?: string; picks?: string[]; closed: boolean }> => {
   const t = await cardOf(w, id)
   return { state: asAsked(t as never).state as string, ask: t.ask, picks: t.options?.map((o) => o.label), closed: !!t.closed }
+}
+/**
+ * The choices the page draws for him to press on that card. A card that holds its task's own question (`heldAsk`) is drawn from the
+ * task's item for it, never from the card's `options` (OrgThreads.tsx heldItem, ActionNeeded.tsx alertOfItem): with no form there, a field alone.
+ */
+async function pressable(w: Node, id: string): Promise<string[]> {
+  const t = asAsked(await cardOf(w, id) as never) as unknown as OrgThread & { heldAsk?: { id: string } }
+  const r = await call('GET', `/api/tasks/${w.id}`)
+  went(r)
+  const { user_status: s } = (JSON.parse(r.text) as { task: { user_status?: UserStatus } }).task
+  const item = t.heldAsk && s?.actions?.find((i) => i.id === t.heldAsk!.id && !i.snoozedUntil)
+  if (!item) return t.state === 'needs' ? t.options?.map((o) => o.label) ?? [] : []
+  const shape = inlineShape({ taskId: w.id, title: '', kind: 'needs', source: 'session', ...(item.form ? { form: item.form } : {}) } as never)
+  return shape === 'text' ? [] : formOptions(item.form).map((o) => o.label)
 }
 const asks = (d: Decision) => ({ state: 'needs', ask: d.ask, picks: d.picks, closed: false })
 
@@ -185,6 +202,11 @@ const over = (w: Node, id: string, state = 'working'): Promise<void> => vi.waitF
 async function waits(w: Node, id: string, d: Decision, by: 'session' | 'thread'): Promise<void> {
   await vi.waitFor(async () => expect(await seen(w, id)).toMatchObject(asks(d)), SOON)
   expect(await statusOf(w)).toMatchObject({ state: 'needs', source: by, ask: d.ask })
+  expect(await pressable(w, id), 'the choices the page draws').toEqual(d.picks)
+  // Its first post is that question's explanation, which the box with the choices says: no box of its own beside it.
+  const t = await cardOf(w, id)
+  if (t.reportAsk) expect(t.askId, 'the card asks the decision its message put').toBe(t.reportAsk.id)
+  if (t.reportAsk) expect(storedOfHeld(t as never as Parameters<typeof storedOfHeld>[0]).opener, 'its first post is drawn once').toBeUndefined()
 }
 
 /** A turn of `w` ends, and its session says at that end where the work stands. */

@@ -313,14 +313,15 @@ export { askedAfterSummary };
  * when the summary is the decision's own words drawn above its choices, so the boxes leave it out;
  * left out, the summary the task asked with. A thread Walnut opened for this ask (ask-threads.ts)
  * opened with the ask's own words (its detail, else its question): the decision's words, drawn once
- * above its choices (heldDecisionOf), never an opener box too. Pure.
+ * above its choices (heldDecisionOf), never an opener box too: by the decision whose place it holds, for the item of one that
+ * stands from an older report has another id (ask-threads.ts standingAskId; 2026-12-28: it was drawn twice). Pure.
  */
-export function storedOfHeld<T extends { state: string; reply?: string; opener?: { text: string }; askThread?: { id: string }; heldAsk?: { id?: string; ask?: string; more?: string; reply?: string; was: string } }>(t: T, reply?: string | null): T {
+export function storedOfHeld<T extends { state: string; reply?: string; opener?: { text: string }; askThread?: { id: string }; reportAsk?: { id: string }; heldAsk?: { ask?: string; more?: string; reply?: string; was: string } }>(t: T, reply?: string | null): T {
   const h = t.heldAsk;
   if (!h) return t;
   const { reply: _asked, ...rest } = t;
   const kept = reply === undefined ? h.reply : reply;
-  const askWords = t.opener && t.askThread && t.askThread.id === h.id && [h.more, h.ask].some((w) => !!w?.trim() && flat(w) === flat(t.opener!.text));
+  const askWords = t.opener && t.askThread && t.askThread.id === t.reportAsk?.id && [h.more, h.ask].some((w) => !!w?.trim() && flat(w) === flat(t.opener!.text));
   if (askWords) delete (rest as { opener?: unknown }).opener;
   return { ...rest, state: h.was || t.state, ...(kept?.trim() ? { reply: kept } : {}) } as T;
 }

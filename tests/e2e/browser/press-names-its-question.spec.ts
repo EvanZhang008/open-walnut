@@ -4,7 +4,8 @@
  * An option with a line of his, and words alone in the decision's own field, stand after a reload as they stood at his send:
  * the question with its explanation, its options off, his words. The explanation he decided on is on the card once, with that
  * question, in every view. And on the card a report made, the question asked again
- * leaves the one he answered folded as it was. The page's own presses, a real server, invented garden words.
+ * leaves the one he answered folded as it was. A question of the task's report that he did not answer keeps its options
+ * after he answers another card of the task and a turn that reports nothing (2026-12-28: a field alone was left). The page's own presses, a real server, invented garden words.
  */
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test'
 import { LIVE_THREADS_FLAGS } from '../../helpers/live-threads-flags.js'
@@ -14,7 +15,7 @@ import { pinPageFlags } from './page-flags'
 import { SAID_VIEWS, saidThere } from './said-once-helpers'
 import { holdServerFlags, type RestoreServerFlags } from './server-flags'
 import { PROD } from './thread-leave-stay-helpers'
-import { chatForThread, nodeSays, removeTask, send, startNode } from './thread-reply-card-helpers'
+import { chatForThread, nodeOpens, nodeSays, removeTask, send, startNode } from './thread-reply-card-helpers'
 import { isolateUiPrefs } from './todo-panel-helpers'
 
 const PORT = Number(process.env.PW_TEST_PORT ?? 3457)
@@ -26,7 +27,7 @@ const FIRST = 'Larch is the cheaper one. Oak lasts twice as long at the gate.', 
 const NEXT: Record<string, readonly string[]> = { stale: ['Shall the old boat be burned as firewood?', 'Is the kettle in the shed worth mending?'], words: ['When does the mason come?', 'How deep is the new well?'] }
 const EXPLAINED = 'Oak lasts twice as long at the gate.', ROTTEN = 'It has rotted through.', OWN = 'Neither, ask the porter first'
 /** One question a task, each a matter of its own: the same one asked by two tasks is refused at the report's door. */
-const ASKS: Record<string, string> = { '0stale': 'Who carries the boards in?', '1stale': 'Where do the old posts go?', '0words': 'Who paints the back door?', '1words': 'Who paints the side door?', '0both': 'Which rope holds the swing?', '1both': 'Which rope holds the net?', '0typed': 'What covers the wet bench?', '1typed': 'What covers the dry bench?', '0made': 'Who oils the long gate?', '1made': 'Who oils the small gate?' }
+const ASKS: Record<string, string> = { '0stale': 'Who carries the boards in?', '1stale': 'Where do the old posts go?', '0words': 'Who paints the back door?', '1words': 'Who paints the side door?', '0both': 'Which rope holds the swing?', '1both': 'Which rope holds the net?', '0typed': 'What covers the wet bench?', '1typed': 'What covers the dry bench?', '0made': 'Who oils the long gate?', '1made': 'Who oils the small gate?', '0aside': 'Who mows the long lawn?', '1aside': 'Who mows the small lawn?' }
 type Reply = { kind: string; text: string; ask?: string; acted?: { how?: string; pick?: { label: string } } }
 type Row = { id: string; closed?: unknown; heldAsk?: { ask: string }; reportAsk?: { ask?: string; explained?: string }; opener?: { replies?: Reply[] }; messages: Array<{ replies?: Reply[] }> }
 
@@ -39,7 +40,7 @@ test.beforeAll(async ({ request }) => {
 })
 test.afterAll(async ({ request }) => { await release?.(request); for (const id of made.reverse()) await removeTask(request, id) })
 
-/** A task whose report asks him `ASKS[how]`: on a thread of his own words, or (`made`) on the card the report makes. */
+/** A task whose report asks him `ASKS[how]`: on a thread of his own words, or (`made`, `aside`) on the card the report makes. */
 async function start(page: Page, request: APIRequestContext, s: number, how: string) {
   const [w, h] = SIZES[s]!, ask = ASKS[`${s}${how}`]!
   const task = (await send<{ task: { id: string } }>(request, 'post', '/api/tasks', { title: `Mend the fence ${s}${how}`, project: `Fence ${STAMP}`, source: 'local' })).task.id
@@ -55,7 +56,7 @@ async function start(page: Page, request: APIRequestContext, s: number, how: str
     expect(res.ok(), await res.text()).toBe(true)
   }).toPass({ timeout: 90_000 })
   let id = ''
-  if (how !== 'made') {
+  if (how !== 'made' && how !== 'aside') {
     const { fixtureRoot } = await discoverBrowserFixture(PORT), his = chatForThread(fixtureRoot, `Is the ${how} gate open today?`), composer = panel.locator('.chat-input-textarea').last()
     await composer.fill(his.message); await composer.press('Enter')
     id = await his.take(request, task, `Gate ${how} ${STAMP}`)
@@ -151,5 +152,32 @@ for (const [s, [w]] of SIZES.entries()) {
     await expect.poll(c.answered, { timeout: 60_000 }).toEqual([[c.ask, 'choice', 'Oak'], [c.ask, 'choice', 'Larch']])
     await c.shot('2-second-pick')
     expect(Math.abs((await top()) - was), 'the box he pressed stays where it was').toBeLessThanOrEqual(1)
+  })
+
+  test(`he answers another card of the task, and the turn after it reports nothing: the report's question keeps its options and its explanation once, and takes his press: ${w}`, async ({ page, request }) => {
+    test.setTimeout(300_000)
+    const c = await start(page, request, s, 'aside')
+    const other = await nodeOpens(request, c.task, { title: `Paint ${STAMP}`, text: 'The shed door is dry.', reply: 'Looking at it.', state: 'answered' })
+    await nodeSays(request, c.task, other, { state: 'needs', ask: `Which paint for the shed door ${s}?`, reply: 'Both are in the shed.', options: [{ label: 'Red' }, { label: 'Green' }], ...KIND })
+    const task = async () => ((await (await request.get(`/api/tasks/${c.task}`)).json()) as { task: { phase: string; phase_changed_at?: string; status_report?: { at: string }; user_status?: { state: string; ask?: string } } }).task
+    const asked = (await task()).status_report!.at
+    // A phase that moves within a few seconds of a report is that report's own turn (user-status.ts reportIsCurrent).
+    await expect.poll(() => Date.now() - Date.parse(asked), { timeout: 30_000 }).toBeGreaterThan(8_000)
+    // A card that comes while he looks waits behind the count above: the page drawn anew has both.
+    await c.again()
+    const paint = c.pane.locator(`[data-testid="org-thread"][data-thread-id="${other}"]:not([data-copy])`).first()
+    await paint.getByTestId('org-answer-option').filter({ hasText: 'Red' }).click()
+    await expect.poll(async () => { const t = await task(); return [t.phase, Date.parse(t.phase_changed_at ?? '') - Date.parse(asked) > 5_000, t.status_report?.at === asked, t.user_status?.state, t.user_status?.ask] }, { timeout: 90_000, message: 'his press had its turn, with no new report' })
+      .toEqual(['NEED_ACTION', true, true, 'needs', c.ask])
+    for (const when of ['live', 'anew']) {
+      if (when === 'anew') await c.again()
+      for (const view of SAID_VIEWS) {
+        await expect.poll(() => saidThere(page, c.pane, c.id, view, FIRST.split(/(?<=\.) /), process.env.MY_OUT && `${process.env.MY_OUT}/${w}-aside-${when}-${view}.png`), { timeout: 30_000, message: `${view}, ${when}` })
+          .toEqual({ words: [1, 1], picked: [], open: [expect.stringContaining('Larch'), expect.stringContaining('Oak')] })
+      }
+      await c.pane.getByTestId('org-threads-view-list').click()
+    }
+    await c.option('Oak').click()
+    await expect.poll(c.answered, { timeout: 60_000 }).toEqual([[c.ask, 'choice', 'Oak']])
   })
 }

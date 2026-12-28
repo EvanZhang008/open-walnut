@@ -1141,8 +1141,8 @@ export function deriveUserStatus(raw: UserStatusInput, nowMs: number = Date.now(
   const form = askFormOf(input, derived);
   if (form) {
     derived.askForm = form;
-    // The same report gives the ask its decision (ask-decision.ts).
-    const decision = reportDecision(input.report, input.dueDate);
+    // The latest turn's report gives the ask its decision (ask-decision.ts). One that stands from an older report has none: its item keeps the id of its words, which his snooze of it goes by (org/ask-threads.ts standingAskId).
+    const decision = reportIsCurrent(input) ? reportDecision(input.report, input.dueDate) : undefined;
     if (decision) derived.decision = decision;
   }
   const out = snoozeOf(input, derived, nowMs) ?? derived;
@@ -1215,9 +1215,9 @@ export function needsLineText(s: Parameters<typeof needsLineOf>[0]): string {
   return line ? [NEEDS_CATEGORY_LABELS[line.category], line.text].filter(Boolean).join(': ') : '';
 }
 
-/** The ask of a current needs report in its one-click shape (AskForm), when the status is that ask. */
+/** The ask of a needs report in its one-click shape (AskForm), when the status is that ask, for as long as it stands (askingReportOf; 2026-12-28: one that stood from an older report was drawn as a field with no choices). */
 function askFormOf(input: UserStatusInput, s: UserStatus): AskForm | undefined {
-  const r = reportIsCurrent(input) ? input.report : null;
+  const r = askingReportOf(input);
   if (!r || s.state !== 'needs' || s.source !== 'session' || r.state !== 'needs' || none(r.ask)) return undefined;
   if (clean(r.ask) !== clean(s.ask)) return undefined;
   return askFormFrom(r.ask!, r.ask_kind, r.ask_options, r.ask_more);
