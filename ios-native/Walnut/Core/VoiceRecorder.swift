@@ -536,7 +536,7 @@ final class VoiceRecorder: NSObject {
     private(set) var asks = 0
     /// The take being asked for waits for its Mac: no answer is not counted against it.
     private var asksForWaiting = false
-    private static let macAwayCodes: Set<String> = ["stt_pending", "bridge_offline", "bridge_unavailable", "primary_unreachable"]
+    private static let hearingWaitCodes: Set<String> = ["stt_pending", "bridge_unavailable"]
 
     /// `ahead`: the take's words when they were heard already (`VoiceHearAhead`), asked once its
     /// file is complete; nil from it and the take is transcribed whole.
@@ -1101,7 +1101,7 @@ final class VoiceRecorder: NSObject {
             switch error {
             case .network: lastTakeGotNoAnswer = true
             case .server(let status, let code, _, _, _):
-                lastTakeGotNoAnswer = status == 502 || status == 504 || Self.macAwayCodes.contains(code)
+                lastTakeGotNoAnswer = status == 502 || status == 504 || error.isLeaderUnreachableForNow || Self.hearingWaitCodes.contains(code)
             default: break
             }
             return note(

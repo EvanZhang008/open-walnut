@@ -299,9 +299,10 @@ final class VoiceModeAwayUITests: VoiceModeUITestBase {
         shotOfThePhone("\(name)-after")
         XCTAssertFalse(off.exists, "the card stayed")
         app.activate()
-        XCTAssertTrue(element(app, "chat.voiceMode").waitForExistence(timeout: 15), "voice mode is still on")
-        XCTAssertFalse(status.exists)
+        XCTAssertTrue(status.waitForNonExistence(timeout: 15), "voice mode is still on: \(status.label)")
         attach(app, "\(name)-back-off")
+        // While the session still answers, Stop has the key's place.
+        XCTAssertTrue(element(app, "chat.voiceMode").waitForExistence(timeout: 60), "voice mode is off, and nothing turns it on again")
     }
 
     /// When Walnut told the card each thing, beside when the lock screen shows it: from its log, which stays on
