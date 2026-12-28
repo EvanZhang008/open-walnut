@@ -70,5 +70,11 @@ describe.each([['the JSON files', false], ['the database', true]] as const)('a c
     expect(waitingOnCard(t).map((w) => w.labels), 'its choices are kept').toEqual([['Oak', 'Pine']])
     expect(t.title).toBe(`Beds, fence and seeds${N}`)
     expect(await hint(), 'no pile any more').toBe('')
+    // A plain reply beside the decision is one more message, and its answer says how to reword the question instead.
+    const plain = await op('thread_update', { id, reply: `The shop closes at six today${N}.` })
+    expect(JSON.stringify(plain)).toContain('Filed as a message under the question, which stays as it was')
+    expect((await unread(id)).map((r) => r.kind).sort()).toEqual(['ask', 'update', 'update'])
+    const again = await op('thread_update', { id, state: 'needs', ask: `Oak or pine for the posts${N}?`, reply: `Oak or pine for the two posts${N}? Oak is in stock.`, options: [{ label: 'Oak' }, { label: 'Pine' }], user_kind: 'user_own', user_kind_why: 'He asked to choose the wood.' })
+    expect(JSON.stringify(again)).not.toContain('Filed as a message under the question')
   }, 240_000)
 })

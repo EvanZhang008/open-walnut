@@ -119,9 +119,8 @@ import { withoutOpeningTagsIn } from './thread-open-tags.js';
 import { branchesAfterMerge, normalizeBranchOf, normalizeBranchRefused } from './thread-layers.js';
 import { parentIds } from './thread-layers-view.js';
 import { isEngineErrorText } from '../sessions/engine-error-row.js';
-import { applyDescription, applyLatest, closedLabelOnly, onlyLatestMoved, onlyWordsMoved, writeClosedLabel } from './thread-latest-write.js';
+import { applyDescription, applyLatest, closedLabelOnly, onlyLatestMoved, onlyWordsMoved, replyHead, writeClosedLabel } from './thread-latest-write.js';
 import { asideStale, carriedNote, descriptionOf, replyKeyOf, withoutCarriedNote } from './thread-reply-view.js';
-import { replyWithEarlier } from './reply-earlier.js';
 import { THREAD_REPLY_MAX, clipTo as clip } from './thread-answer-max.js';
 import { closeWhyOf, finishedCloseRefusal } from './thread-node-close.js';
 import { mayVoid, pickRefusal } from './thread-owed.js';
@@ -1609,9 +1608,9 @@ export function patchRewordsAsk(cur: Pick<OrgThread, 'state' | 'closed' | 'ask' 
     || (patch.options !== undefined && JSON.stringify(choiceShapes(optionsAsStored(patch.options))) !== JSON.stringify(choiceShapes(optionsAsStored(cur.options))));
 }
 
-/** updateThread's options. `answered`: the write comes with the answer to his words, a card line whose reply part is filed under them at the turn's end (reply-card-decision.ts). `noteMade`: words that do not fit in this summary, to be a message of their own (thread-merge-left.ts leftWrite); no other note is made. */
+/** updateThread's options. `answered`: the write comes with the answer to his words, a card line whose reply part is filed under them at the turn's end (reply-card-decision.ts). */
 /** `turnAt`: the end of the turn whose line this is (closeAskOf). */
-export interface UpdateOpts { noteMade?: string; turnAt?: string; line?: boolean; author?: boolean; readTo?: string; answered?: boolean; snoozeSaidAt?: string }
+export interface UpdateOpts { turnAt?: string; line?: boolean; author?: boolean; readTo?: string; answered?: boolean; snoozeSaidAt?: string }
 
 /** New choices under new words and no `ask`: the question of the choices before goes with them, or he would answer it by the new buttons. Pure. */
 function withoutOldQuestion(t: OrgThread, patch: ThreadPatch, by: ThreadWriter): ThreadPatch {
@@ -1758,8 +1757,7 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
     // A reply's part: kept whole, `reply` its bounded head (replyWhole beside it when longer).
     const full = patch.reply.trim() ? clip(patch.reply, THREAD_ANSWER_MAX) : undefined;
     // What it replaces is a reply of its own on the thread (thread-requests-replies.ts replacedWords), never copied under it.
-    const earlier = (full && opts.noteMade) || undefined;
-    const text = full && (whole || earlier) ? replyWithEarlier(full, earlier, THREAD_REPLY_MAX) : full;
+    const text = full && whole ? replyHead(full, THREAD_REPLY_MAX) : full;
     // A part compares with the whole it would replace; any other write with `reply`, as before the
     // experiment. Either way the summary's own words without the earlier note a write carried in are
     // the same words: sent again they keep the note and the summary's time, so a summary he read stays
@@ -1768,15 +1766,13 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
     // The whole kept beside a part carries no note; else the summary less the note at its end (carriedNote).
     const own = cur.reply ? (desc !== cur.reply ? desc?.trim() : carriedNote(cur).head) : undefined;
     const same = !!full && full.trim() === own;
-    if (opts.noteMade || (!same && (whole ? full !== desc : text !== cur.reply))) {
+    if (!same && (whole ? full !== desc : text !== cur.reply)) {
       if (cur.reply && !cur.replyAt) next.replyAt = legacySummaryAt(cur);
       setReply(next, text, by, source);
-      if (text && (whole || earlier)) {
-        if (whole) next.replyIs = 'reply';
-        if (full !== text) next.replyWhole = full;
-        if (earlier) next.replyEarlier = earlier;
-        // Tied to the `reply` they were written beside (thread-reply-view.ts replyKeyOf).
-        if (next.replyWhole !== undefined || next.replyEarlier) next.replyKey = replyKeyOf(text);
+      if (text && whole) {
+        next.replyIs = 'reply';
+        // Tied to the `reply` it was written beside (thread-reply-view.ts replyKeyOf).
+        if (full !== text) { next.replyWhole = full; next.replyKey = replyKeyOf(text); }
       }
       if (text) next.replyAt = at; else delete next.replyAt;
       // Whose words the summary is now: a line's, or anyone else's (thread-known.ts ackHoldsResult).

@@ -21,6 +21,7 @@ import { ackHoldsResult, saidMoreSinceAck } from '../../../src/core/org/thread-k
 import { settleVerdict } from '../../../src/core/org/thread-settle'
 import { losesNothing } from '../../../src/core/org/thread-audit-merge'
 import { owedQuestions } from '../../../src/core/org/thread-owed'
+import { putSummary, takeSummary } from '../../../src/core/org/thread-covered'
 import { leftWrite } from '../../../src/core/org/thread-merge-left'
 import { FIRST_MARKS, withRequests } from '../../../src/core/org/thread-requests-write'
 import { mergeStored, messagesOn, numbered } from '../../helpers/numbered-threads'
@@ -49,9 +50,11 @@ const stored = (file: ThreadsFile, by: 'human' | typeof BY = BY, from = FROM) =>
 const LATER = '2026-12-26T09:00:01.000Z'
 /** What the merge left open, written on the kept card as the store writes it (thread-merge-left.ts noteLeft). */
 function leave(file: ThreadsFile, left: string): OrgThread {
-  const w = leftWrite(file.threads.find((t) => t.id === INTO)!, { id: FROM }, left)!
-  const after = updateThread(file, INTO, w.patch, BY, LATER, undefined, w.note ? { noteMade: w.note } : {}).file
-  return withRequests(file, after, { node: 'garden', marks: FIRST_MARKS, at: LATER, said: w.said ?? [], spoke: new Set([INTO]) }).file.threads.find((t) => t.id === INTO)!
+  const kept = file.threads.find((t) => t.id === INTO)!, w = leftWrite(kept, { id: FROM }, left)!
+  // A reply with no state beside a decision that waits is filed, and nothing else of the card is written (threads-store.ts patchThread).
+  const summed = takeSummary(kept, w.patch, BY, LATER)
+  const after = summed ? file : updateThread(file, INTO, w.patch, BY, LATER).file
+  return withRequests(file, after, { node: 'garden', marks: FIRST_MARKS, at: LATER, said: w.said ?? [], spoke: new Set([INTO]), ...(summed ? { file: { thread: INTO, put: (e) => { putSummary(e, summed.summary, '') } } } : {}) }).file.threads.find((t) => t.id === INTO)!
 }
 /** Each of these texts is a message of the card, once, with this status. */
 function says(t: OrgThread, ...words: Array<[string, 'read' | 'acknowledged' | 'decide']>): void {
@@ -260,15 +263,14 @@ describe('what the merge does not touch (review of 2026-12-24)', () => {
   })
 
   for (const left of ['', 'The gate is open.']) {
-    it(`a decision that waits on him stays on top, whole, and the result that joins it is a message of its own, unread (${left ? 'something' : 'nothing'} left open)`, () => {
+    it(`a decision that waits on him keeps its words, and the result that joins it is a message of its own, unread (${left ? 'something, one more message,' : 'nothing'} left open)`, () => {
       for (const read of [true, false]) {
         const into = opened(INTO, words('DECIDE', 1900), 10, read, { state: 'needs', needsAt: at(11), ask: 'Which wire?', options: [{ id: 'o1', label: 'Steel' }] })
         const from = opened(FROM, words('MOVED', 1900), 20)
         const m = stored(kept0f([], from, into)), t = left ? leave(m.file, left) : m.thread
         expect([t.state, t.options?.length]).toEqual(['needs', 1])
-        expect(descriptionOf(t)!.startsWith(into.reply!)).toBe(true)
-        expect(descriptionOf(t)).toContain(left)
-        says(t, [from.reply!, 'read'])
+        expect(descriptionOf(t)).toBe(into.reply)
+        says(t, [from.reply!, 'read'], ...(left ? [[`${left}\n\nMerged in: [${FROM}](thread:${FROM})`, 'read'] as [string, 'read']] : []))
         expect(messagesOn(t, LATER).filter(([, status]) => status === 'decide').map(([w]) => w.startsWith(into.reply!))).toEqual([true])
       }
     })
@@ -370,15 +372,13 @@ describe('what the merge does not touch (review of 2026-12-24)', () => {
     expect(messagesOn(t, LATER).map(([w]) => w).join('\n')).toContain(words('OLDER', 900))
   })
 
-  it('a decision that fills a whole summary keeps what is left open under it, to its last word', () => {
+  it('a decision that fills a whole summary stays as it is, and what is left open is one more message, to its last word', () => {
     const text = words('DECIDE', 15_950)
     const reply = `${text.slice(0, 1990)}\u2026`
     const into = opened(INTO, reply, 10, false, { state: 'needs', ask: 'Which wire?', replyWhole: text, replyKey: replyKeyOf(reply) } as Partial<OrgThread>)
-    const m = mergeThreads(fileOf(opened(FROM, 'The wire has rust.', 20, true), into), FROM, INTO, BY, JOINED, {})
-    const w = leftWrite(m.thread, { id: FROM }, `The gate is open. ${'Ask the smith about the hinge. '.repeat(4)}Before Friday.`)!
-    const t = updateThread(m.file, INTO, w.patch, BY, '2026-12-26T09:00:01.000Z', undefined, { noteMade: w.note }).thread
+    const t = leave(stored(kept0f([], opened(FROM, 'The wire has rust.', 20, true), into)).file, `The gate is open. ${'Ask the smith about the hinge. '.repeat(4)}Before Friday.`)
     expect(descriptionOf(t)).toBe(text)
-    expect(drawn(t)).toContain('Before Friday.')
+    expect(messagesOn(t, LATER).filter(([w, status]) => status === 'read' && w.includes('Before Friday.'))).toHaveLength(1)
     expect(summaryUnread(t)).toBe(true)
   })
 
@@ -409,7 +409,7 @@ describe('what the merge does not touch (review of 2026-12-24)', () => {
     const one = mergeThreads(file, FROM, INTO, BY, JOINED, {}).file
     const two = mergeThreads(one, 'th-0000000c9e07', INTO, BY, JOINED, {})
     const w = leftWrite(two.thread, { id: 'th-0000000c9e07' }, 'The smith waits for a word.')!
-    const t = updateThread(two.file, INTO, w.patch, BY, '2026-12-26T09:00:01.000Z', undefined, { noteMade: w.note }).thread
+    const t = updateThread(two.file, INTO, w.patch, BY, '2026-12-26T09:00:01.000Z').thread
     for (const x of [two.thread, t]) {
       const card = cardView(x, new Set(), { reply: true })
       const b = boxesOfCard(x as Parameters<typeof boxesOfCard>[0], card, new Set(), false, Date.parse(JOINED))

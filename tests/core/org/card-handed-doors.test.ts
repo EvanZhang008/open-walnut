@@ -65,7 +65,7 @@ describe('every door that hands him a card', () => {
       'core/org/thread-back-to-him.ts': { author: 0, own: 2, why: 'a reply marked unread again, or his own message the node\'s to answer, when his snooze is over: no ask, no agent words' },
       'core/org/reply-card-until.ts': { author: 0, own: 1, why: 'the time a snoozed line waits until, set alone on its thread: it hands him nothing' },
       'core/org/card-line-below.ts': { author: 1, own: 1, why: 'a card line for a thread another node holds, written as its thread_update would be; its close on his words hands him nothing' },
-      'core/org/thread-merge-left.ts': { author: 0, own: 1, why: 'what a merge leaves open, on the kept card (left_open): never a needs state; on a card in needs its own question stays first with these words under it' },
+      'core/org/thread-merge-left.ts': { author: 0, own: 1, why: 'what a merge leaves open, on the kept card (left_open): never a needs state; on a card in needs one more message under its question' },
     }
     const calls: Record<string, { author: number; own: number }> = {}
     for (const { f, s } of all.filter((a) => a.f !== 'core/org/threads-store.ts')) {

@@ -137,7 +137,7 @@ describe('later writes', () => {
   it('a question asked again in other words: one box, the old words behind Earlier', async () => {
     const t = await open({ ...kind, options, reply: PICK })
     const next = 'The south bed flooded. Shall the tomatoes go in the north bed, or wait a week for the south one? Once you pick, I plant them there.'
-    await store.patchThread(NODE, t.id, { reply: next, ...kind }, BY)
+    await store.patchThread(NODE, t.id, { state: 'needs', reply: next, ...kind }, BY)
     const u = await now(t.id)
     expect([u.opener!.text, u.reply]).toEqual([PICK, next])
     expect((u.opener as { replies?: unknown }).replies).toMatchObject([{ name: 'A1', kind: 'ask', text: PICK, acted: {} }, { name: 'A2', kind: 'ask', text: next, options: ['North bed', 'South bed'] }])

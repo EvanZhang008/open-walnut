@@ -387,7 +387,7 @@ async function mutateThreads<R>(taskId: string, mutate: (cur: ThreadsFile) => { 
     // A record of his press out of reach is dropped from what is stored, whichever thread the write changed (thread-ack-undo.ts).
     const filed = withoutStaleRecords(stepRequests(read));
     // News for him ends his Snooze, whichever door filed it (news-ends-snooze.ts); a write that only moves what is there brings none.
-    const made = opts.move ? filed : withNewsEndingSnooze(read, filed, reqAt, opts.file?.thread);
+    const made = opts.move ? filed : withNewsEndingSnooze(read, filed, reqAt, opts.covers && opts.file?.thread);
     if (made !== filed) out = freshOut(out, made);
     if (hear) heard = hisNewWords(read, made, opts.heard === 'posted');
     // The answer may hold a dropped record: no reader is sent one out of reach (shownOut).
@@ -735,16 +735,14 @@ async function branchOutFiled(taskId: string, threadId: string, messageId: strin
  * thread, a topic's thread, a thread moved with its work, an owed wait, a step aside).
  * tests/core/org/card-handed-doors.test.ts lists every caller of the store's doors by which it is.
  * `told`: hears what an Acknowledge named that was not read (patchThread). `placesOut`: takes a line for each
- * place of these words the store could not make (unnamed-answer.ts), for the write's own answer.
+ * place of these words the store could not make (unnamed-answer.ts), for the write's own answer. `noteOut`: takes what that answer says of a reply filed beside a waiting decision.
  */
 export interface ThreadDoor {
-  author?: boolean; told?: (skipped: AckSkipped) => void; placesOut?: string[];
+  author?: boolean; told?: (skipped: AckSkipped) => void; placesOut?: string[]; noteOut?: (note: string) => void;
   /** A card line at a turn's end whose reply part answers him in the same turn (threads-model.ts UpdateOpts.answered). */
   withAnswer?: boolean;
   /** The cards the same reply answers him on (reply-card-decision.ts answeredHere): what he asked there holds this decision no more. */
   answers?: readonly string[];
-  /** The note under these words (threads-model.ts UpdateOpts.noteMade). */
-  noteMade?: UpdateOpts['noteMade'];
   /** The end of the turn a closing line is of: that turn's answers are said with the close (threads-model.ts closeAskOf). */
   turnAt?: UpdateOpts['turnAt'];
   /** The write of his Unsnooze itself: what follows it is its caller's (unsnoozed). */
@@ -936,8 +934,8 @@ export async function patchThread(taskId: string, id: string, patch: ThreadPatch
   const recording = pressBoxes && await ackStaysOn() ? pressBoxes : null;
   const { ask_owner: ownerId, place, place_why: placeWhy, branch_of: branchTo, branch_name: branchName, branch_was: branchWas, ack_replies: namedReplies, ...given } = patch;
   const at = new Date().toISOString();
-  // A summary (a reply with `covers`) is one new message and no write of the card's own words: out of the patch before any reader of it.
-  const coveredMod = given.covers !== undefined ? await import('./thread-covered.js') : null, coveredCard = coveredMod && (await readThreads(taskId)).threads.find((t) => t.id === id);
+  // A summary (a reply with `covers`), or a plain reply beside a decision that waits, is one new message and no write of the card's own words: out of the patch before any reader of it.
+  const coveredMod = given.covers !== undefined || (by !== 'human' && given.reply?.trim() && given.state === undefined) ? await import('./thread-covered.js') : null, coveredCard = coveredMod && (await readThreads(taskId)).threads.find((t) => t.id === id);
   const summed = coveredCard ? coveredMod!.takeSummary(coveredCard, given, by, at, source) : null, summary = summed?.summary, rest = summed?.rest ?? given;
   // A Request's Acknowledge names each reply it draws and its boxes too: what a box reads by its replies joins those.
   const byBox = await repliesOfPress(taskId, id, rest, by, { replies: !!namedReplies?.length, more: !!door.items || patchCarriesMore({ ...patch, ack_replies: undefined }) });
@@ -946,6 +944,7 @@ export async function patchThread(taskId: string, id: string, patch: ThreadPatch
   if ((branchTo !== undefined || branchWas !== undefined) && !await threadsLayersOn()) throw new ThreadError('bad_input', 409, THREADS_LAYERS_OFF);
   // What the write could not place, told on its answer: a line's by its turn's end, a thread_update's that several of his Requests wait (unnamed-answer.ts).
   const places: SaidRefusal[] = door.saidOut ?? [];
+  let besideFiled = false;
   // The card line's word on its reply, else what this op's state says of its words (reply-said.ts saidOfPatch).
   const said = door.said ?? (by === 'human' || summary ? undefined : saidOfPatch(id, rest));
   // The node's decision on a thread he acknowledged (thread-ack.ts nodePlaced): checked before any write.
@@ -1004,7 +1003,7 @@ export async function patchThread(taskId: string, id: string, patch: ThreadPatch
     if (cur && hands) {
       // Its own refusals first (a missing kind, a return with no
       // word on his message): a dry run.
-      const dry = updateThread(await readThreads(taskId), id, rest, by, new Date().toISOString(), source, { ...(door.author ? { author: true } : {}), ...(door.withAnswer ? { answered: true } : {}), ...(door.noteMade ? { noteMade: door.noteMade } : {}) }).thread;
+      const dry = updateThread(await readThreads(taskId), id, rest, by, new Date().toISOString(), source, { ...(door.author ? { author: true } : {}), ...(door.withAnswer ? { answered: true } : {}) }).thread;
       await refuseCitedWords(taskId, rest);
       await (await import('./thread-supersede.js')).refuseOverHisReply(taskId, by, dry, door.answers);
       await (await import('../ask-repeat.js')).refuseAnsweredOnCard(taskId, dry, by);
@@ -1072,7 +1071,7 @@ export async function patchThread(taskId: string, id: string, patch: ThreadPatch
     if (door.hisWords && rest.user_words) cur = withHisWordsFrom(cur, id, rest.user_words, door.hisWords);
     if (carryLang) cur = carryHisWords(cur, id, rest.user_words, by, at, carryLang, (t) => !!closeAskOf(t, rest.user_words, door.turnAt));
     const r = held.reading ? ack!.ackKnown(cur, id, at)
-      : Object.keys(acking.patch).length || !before ? updateThread(cur, id, acking.patch, by, at, source, { ...(door.author ? { author: true } : {}), ...(door.withAnswer ? { answered: true } : {}), ...(door.noteMade ? { noteMade: door.noteMade } : {}), ...(door.turnAt ? { turnAt: door.turnAt } : {}), ...(door.snoozeSaidAt ? { snoozeSaidAt: door.snoozeSaidAt } : {}), ...(readTo ? { readTo } : {}) }) : { file: cur, thread: before };
+      : Object.keys(acking.patch).length || !before ? updateThread(cur, id, acking.patch, by, at, source, { ...(door.author ? { author: true } : {}), ...(door.withAnswer ? { answered: true } : {}), ...(door.turnAt ? { turnAt: door.turnAt } : {}), ...(door.snoozeSaidAt ? { snoozeSaidAt: door.snoozeSaidAt } : {}), ...(readTo ? { readTo } : {}) }) : { file: cur, thread: before };
     let next = r.thread;
     if (ackMod) next = ackMod.nodePlaced(before, next, placing, at, by !== 'human' && rest.state === 'pending');
     if (owner) next = { ...next, askOwner: owner };
@@ -1113,7 +1112,7 @@ export async function patchThread(taskId: string, id: string, patch: ThreadPatch
   }, {
     ...(rest.decision ? { decides: new Map([[id, rest.decision]]) } : {}),
     ...(coverMod ? { covers: (file: ThreadsFile, now: string) => coveredMod!.withCovered(file, { thread: id, upTo: rest.covers!, ...(summary ? { summary } : {}) }, now) } : {}),
-    ...(summary ? { file: { thread: id, put: (e: Edit) => coveredMod!.putSummary(e, summary, rest.covers!) } } : {}),
+    ...(summary ? { file: { thread: id, put: (e: Edit) => { besideFiled = coveredMod!.putSummary(e, summary, rest.covers ?? '') && !rest.covers; } } } : {}),
     ...pressActs(id, rest, by, at, named?.replies, namedSeen), ...(recording ? { last: recordOn(id, at, recording) } : door.last ? { last: door.last } : {}), ...(said ? { said } : {}), saidOut: places, ...(by !== 'human' && rest.reply?.trim() ? { spoke: new Set([id]) } : {}), ...(readTo && !door.said ? { readTo } : {}), ...(door.items ? { items: door.items } : {}),
     // Walnut's own write never makes his held chat a card: only the agent's or his (review 2026-12-20 C14).
     ...(by === 'agent' ? { keepsChatOnly: true as const } : {}),
@@ -1123,6 +1122,7 @@ export async function patchThread(taskId: string, id: string, patch: ThreadPatch
   emit({ taskId, kind: 'updated', threadId: id });
   if (branchOpened.parent) branchOpenedParent(taskId, id, branchOpened.parent, by);
   if (!door.saidOut) door.placesOut?.push(...places.map((p) => p.text));
+  if (besideFiled) door.noteOut?.(coveredMod!.BESIDE_DECISION);
   if (replaced.length) await (await import('./thread-supersede.js')).applySupersedes(taskId, replaced, thread, by);
   if (elsewhere.length) await (await import('./thread-supersede.js')).applyElsewhere(elsewhere, thread, by);
   if (ack && held.reading) await ack.rideToNode(taskId, id, ack.ackLine(thread, held.reading));

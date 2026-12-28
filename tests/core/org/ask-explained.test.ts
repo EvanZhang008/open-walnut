@@ -723,7 +723,7 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
   it('an older version writes the card: its words are the card\'s own, and the parts it kept unread are not used', async () => {
     await card(); await later(); await report(NEW)
     const { reportSaid } = await last()
-    await patchThread(id, T, { reply: 'The oak is sold out.' } as Any, `task:${id}` as Any)
+    await patchThread(id, T, { state: 'needs', reply: 'The oak is sold out.' } as Any, `task:${id}` as Any)
     const old = { ...(await last()), reportSaid }
     expect(reportSaidOn(old)).toBeUndefined()
     expect(withReport('The oak is sold out.', NEW)).toBe(`The oak is sold out.\n\n${NEW}`)

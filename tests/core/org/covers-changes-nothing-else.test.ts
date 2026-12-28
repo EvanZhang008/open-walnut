@@ -14,7 +14,6 @@ vi.mock('../../../src/constants.js', () => createMockConstants('walnut-covers-on
 import { WALNUT_HOME } from '../../../src/constants.js'
 import { updateConfig } from '../../../src/core/config-manager.js'
 import { waitingOnCard } from '../../../src/core/org/asked-answer.js'
-import { setRequestResponse } from '../../../src/core/org/request-response-switch.js'
 import { coversNow } from '../../../src/core/org/thread-keep-one.js'
 import { replyKeyOf } from '../../../src/core/org/thread-reply-view.js'
 import { validReplies } from '../../../src/core/org/thread-requests.js'
@@ -84,7 +83,7 @@ describe.each([['files', false], ['the database', true]] as const)('a summary, o
     const dir = path.join(WALNUT_HOME, 'org', 'threads')
     closeThreadsDb(); _resetThreadsBackendForTesting(false)
     await fsp.rm(WALNUT_HOME, { recursive: true, force: true }); await fsp.mkdir(dir, { recursive: true })
-    await updateConfig(LIVE_THREADS_FLAGS as never); await refreshPromptInputs(); setRequestResponse(true)
+    await updateConfig({ experimental: { ...LIVE_THREADS_FLAGS } } as never); await refreshPromptInputs()
     await fsp.writeFile(path.join(dir, `${N}.json`), JSON.stringify({ version: 1, taskId: N, threads: [t] }))
     if (onDb) _resetThreadsBackendForTesting(true)
     return card()

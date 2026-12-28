@@ -1,7 +1,7 @@
 /**
- * What `reply` holds beside a text kept whole (`replyWhole`): its head, and under it the one note a
- * merge still writes (thread-merge-carry.ts: the other card's words) or the caller made
- * (threads-model.ts UpdateOpts.noteMade).
+ * What `reply` holds beside a text kept whole (`replyWhole`) on a card stored before 2026-12-28: its head, and
+ * under it one note. Only a merge still writes a note (thread-merge-carry.ts); no other write does. Kept for
+ * the made-up cards of that shape in the tests.
  *
  * A write over a result he has not read keeps no copy of it under the new words (2026-12-25, the user:
  * each message is its own card, so no text twice; 95 replies stood on their cards a second time as

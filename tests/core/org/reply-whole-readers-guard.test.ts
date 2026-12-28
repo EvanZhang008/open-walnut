@@ -58,13 +58,12 @@ describe('a reply whole is read only through descriptionOf', () => {
     expect(view).toMatch(/return t\.replyWhole !== undefined && besideReply\(t\) \? t\.replyWhole : t\.reply;/)
     expect(code('src/core/org/thread-view.ts').match(/\breplyWhole\b/g)?.length).toBe(1)
     const model = code('src/core/org/threads-model.ts')
-    expect(model.match(/\breplyWhole\b/g)?.length).toBe(6)
+    expect(model.match(/\breplyWhole\b/g)?.length).toBe(5)
     // A merge keeps the part whole the card on top held, beside the reply it writes (thread-merge-carry.ts).
     expect(model).toMatch(/next\.replyWhole = s\.whole;\s*next\.replyKey = replyKeyOf\(s\.reply\);/)
     expect(code('src/core/org/thread-reply-fields.ts').match(/\breplyWhole\b/g)?.length).toBe(1)
     expect(model).toMatch(/delete next\.replyIs;\s*delete next\.replyWhole;/)
-    expect(model).toMatch(/if \(full !== text\) next\.replyWhole = full;/)
-    expect(model).toMatch(/if \(next\.replyWhole !== undefined \|\| next\.replyEarlier\) next\.replyKey = replyKeyOf\(text\);/)
+    expect(model).toMatch(/if \(full !== text\) \{ next\.replyWhole = full; next\.replyKey = replyKeyOf\(text\); \}/)
     expect(model).toMatch(/if \(asideStale\(next\)\) \{ delete next\.replyWhole; delete next\.replyEarlier; delete next\.replyKey; \}/)
     // One helper leaves it out, and every row a read with answer_max lists goes through it (review round 1, S6).
     const route = code('src/web/routes/org-threads-v1.ts')
@@ -77,7 +76,7 @@ describe('a reply whole is read only through descriptionOf', () => {
       ['src/core/org/reply-card-op.ts', /words === descriptionOf\(t\)/],
       ['src/core/sessions/status-thread-line.ts', /const stands = \(t \? descriptionOf\(t\) : undefined\) \?\? ''/],
       ['src/core/sessions/status-thread-line.ts', /\(descriptionOf\(t\) \?\? ''\)\.trim\(\) === reply\.trim\(\)/],
-      ['src/core/org/threads-model.ts', /const desc = descriptionOf\(cur\);[\s\S]{0,400}if \(opts\.noteMade \|\| \(!same && \(whole \? full !== desc : text !== cur\.reply\)\)\) \{/],
+      ['src/core/org/threads-model.ts', /const desc = descriptionOf\(cur\);[\s\S]{0,400}if \(!same && \(whole \? full !== desc : text !== cur\.reply\)\) \{/],
     ] as const) expect(code(f), f).toMatch(re)
   })
 })
@@ -107,7 +106,6 @@ const CALLERS: Record<string, [number, string]> = {
   'src/core/org/thread-done-marks.ts descriptionOf': [1, 'whether the description is the words the node said are not for him (done), so its read mark goes with them'],
   'src/core/org/thread-merged-lost.ts descriptionOf': [1, 'whether the words of a reply a merge took still stand in the kept card\'s summary (a compare, counted, never handed on)'],
   'src/core/org/thread-questions-lost.ts descriptionOf': [1, 'the words a decision was asked with, whole, from an older version of its thread, for the message it gets back'],
-  'src/core/org/thread-merge-left.ts descriptionOf': [1, 'the words of the decision a kept card waits on, whole, over what a merge leaves open (decisionWords)'],
   'src/core/org/thread-merge-keeps.ts descriptionOf': [3, 'what a merge must keep: the summary\'s own words as a message, and every text a card holds, whole (a compare, never handed on)'],
   'src/core/org/thread-merge-carry.ts descriptionOf': [1, 'a merge keeps the part whole of the card whose words are on top'],
   'web/src/components/org/thread-tldr.ts descriptionOf': [2, 'threads_conversation_status: a card head\'s line (tldrOf, headTldrOf\'s fallback), a sentence of the summary on one line (credential-free), drawn on the card only, never handed on'],
@@ -116,7 +114,7 @@ const CALLERS: Record<string, [number, string]> = {
   'src/core/org/organize/guards.ts descriptionOf': [1, 'keptAmong: the words a card split back out of a merge holds as its own, compared paragraph for paragraph with a box he has not seen (a compare, never handed on)'],
   'web/src/components/org/request-unread-in-view.ts descriptionOf': [1, 'which box says the summary no reply records, where the server says he has not read it (a compare, never handed on)'],
   'web/src/components/org/thread-merged-in-model.ts descriptionOf': [1, 'which merged threads the words on the card name (every other has a line of its own): that line is the last of them, past what `reply` holds of a long text (a compare, never handed on)'],
-  'src/core/org/thread-covered.ts descriptionOf': [2, 'whether the summary is one of the replies an answer covers: its head only (splitEarlier), a compare; and the notes under it, each filed as a message where none says it: never handed on'],
+  'src/core/org/thread-covered.ts descriptionOf': [3, 'whether a plain reply says the waiting decision\'s own words again, whether the summary is one of the replies an answer covers: its head only (splitEarlier), a compare; and the notes under it, each filed as a message where none says it: never handed on'],
   'src/core/org/thread-status5.ts descriptionOf': [1, 'whether the summary says words none of the replies says (summaryUnsaid) and he has not read them (unreadUnrecorded): a compare, never handed on'],
   'src/core/org/thread-view.ts descriptionOf': [1, 'cardView\'s entries (thread-card-entries.ts, the reply option): the description inside the entry it is, or an entry of its own'],
 }
@@ -166,7 +164,7 @@ const EARLIER: Record<string, string> = {
   'src/core/org/thread-merge-keeps.ts': 'the check of a merge: every text a card holds, as stored, so a copied note is found',
   'src/core/org/thread-reply-fields.ts': 'the stored thread\'s type (OrgThread extends it), no reader',
   'src/core/org/held-thread-model.ts': 'the end of a letter or a Board choice: it drops the old one, as setReply does',
-  'src/core/org/threads-model.ts': 'the note a merge\'s own write brings (noteMade), setReply, which drops it, the drop of one written beside another reply',
+  'src/core/org/threads-model.ts': 'setReply, which drops it, the drop of one written beside another reply',
   'src/core/org/thread-kept-fields.ts': 'a field name in the list of a summary\'s fields (SUMMARY_FIELDS): an Undo gives the kept thread\'s summary back whole, the note with it, or none; no reader',
   'src/core/org/thread-open-tags.ts': 'takes a raw opening tag off the stored note on read, its words otherwise as written',
   'src/core/org/thread-view.ts': 'the view thread type (cardView reads it through earlierNoteOf)',
@@ -184,14 +182,10 @@ describe('the earlier note beside a part has one writer and one reader', () => {
 
   it('the store writes it only for a merge, and drops it in setReply', () => {
     const model = code('src/core/org/threads-model.ts')
-    expect(model.match(/\breplyEarlier\b/g)?.length).toBe(4)
+    expect(model.match(/\breplyEarlier\b/g)?.length).toBe(2)
     expect(code('src/core/org/thread-reply-fields.ts').match(/\breplyEarlier\b/g)?.length).toBe(1)
-    expect(model).toMatch(/const earlier = \(full && opts\.noteMade\) \|\| undefined;/)
     expect(model, 'a write never copies the result it replaces').not.toMatch(/withEarlier|replyEarlierOf/)
-    expect(model).toMatch(/if \(earlier\) next\.replyEarlier = earlier;/)
     expect(model).toMatch(/delete next\.replyWhole;\s*delete next\.replyEarlier;/)
-    // A merge's own write of what it leaves open brings the note it made, whole (thread-merge-left.ts leftWrite).
-    expect(model.match(/opts\.noteMade/g)?.length).toBe(2)
     expect(code('src/core/org/thread-view.ts')).toMatch(/const note = earlierNoteOf\(t\);\s*const earlier = note && summaryUnread\(t\) \? note : undefined;/)
     expect(code('src/core/org/thread-reply-view.ts')).toMatch(/return t\.replyEarlier\?\.trim\(\) && besideReply\(t\) \? t\.replyEarlier\.trim\(\) : undefined;/)
   })

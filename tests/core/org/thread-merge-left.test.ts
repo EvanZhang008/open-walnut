@@ -60,11 +60,11 @@ describe('where what is left is written on the kept card', () => {
     expect(leftWrite(card('th-b00001', { state: 'pending' }), from, 'A reply to the supplier is owed.')?.patch.state).toBe('pending');
   });
 
-  it('a card that waits on his decision: its words stay on top, its state is not touched', () => {
+  it('a card that waits on his decision: one more message, its own words not written again and its state not touched', () => {
     const w = leftWrite(card('th-b00001', { state: 'needs', ask: 'Which bed first?', reply: 'Start with the north bed.' }), from, 'Which supplier is not decided.');
     expect(w?.patch.state).toBeUndefined();
     expect(w?.said).toBeUndefined();
-    expect(w?.patch.reply).toBe('Start with the north bed.\n\n**Also open here:** Which supplier is not decided.\n\nMerged in: [Order the seeds](thread:th-a00001)');
+    expect(w?.patch.reply).toBe('Which supplier is not decided.\n\nMerged in: [Order the seeds](thread:th-a00001)');
   });
 
   it('is filed under his message that came with the merge, not as the answer to another question on the card', () => {
@@ -78,7 +78,6 @@ describe('where what is left is written on the kept card', () => {
     const t = card('th-b00001', { state: 'answered', opener: { text: 'The beds.', at: AT, from: 'node' }, messages: [], reply: 'The beds are dug.', replyAt: '2026-12-01T11:00:00.000Z' } as Partial<OrgThread>);
     const w = leftWrite(t, from, 'Which supplier is not decided.');
     expect(w?.patch.reply).toBe('Which supplier is not decided.\n\nMerged in: [Order the seeds](thread:th-a00001)');
-    expect(w?.note).toBeUndefined();
     expect(w?.patch.state).toBe('answered');
   });
 

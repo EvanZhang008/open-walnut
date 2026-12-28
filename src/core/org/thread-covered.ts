@@ -37,11 +37,16 @@ export interface Covers { thread: string; upTo: string; summary?: Summary }
  * decision's, made its earlier note a message anew, and gave a pending card a snooze). So the card's question, choices,
  * description, notes, state and snooze are no part of it, on a card of any age; what else the call names (a title, a state)
  * is written as ever. Null: a call that asks him something, closes or opens the card, or brings no words, is no summary.
+ *
+ * A reply with neither `covers` nor a state on a card whose decision waits is one more message in the same way (2026-12-28: it became the
+ * decision's words, and what he should decide by was stored as read): new words for the decision come with needs, or decision="same".
  */
 export function takeSummary(t: OrgThread, patch: ThreadPatch, by: ThreadWriter, at: string, source?: ThreadTextSource): { summary: Summary; rest: ThreadPatch } | null {
-  const { reply, reply_is: _is, news: _news, state, ...others } = patch;
-  if (by === 'human' || patch.covers === undefined || typeof reply !== 'string' || !reply.trim() || t.closed || t.movedTo || t.mergedInto) return null;
-  if (patch.ask !== undefined || patch.options !== undefined || patch.close || patch.reopen || patch.outdated !== undefined || patch.since_you_wrote !== undefined || (state === 'needs' && t.state !== 'needs')) return null;
+  const { reply, reply_is: _is, news: _news, since_you_wrote: _since, state, ...others } = patch;
+  if (by === 'human' || typeof reply !== 'string' || !reply.trim() || t.closed || t.movedTo || t.mergedInto) return null;
+  const beside = t.state === 'needs' && state === undefined && patch.decision === undefined && !!(t.opener || t.messages.length) && reply.trim() !== descriptionOf(t)?.trim();
+  if (patch.covers === undefined && !beside) return null;
+  if (patch.ask !== undefined || patch.options !== undefined || patch.close || patch.reopen || patch.outdated !== undefined || (patch.since_you_wrote !== undefined && state !== undefined) || (state === 'needs' && t.state !== 'needs')) return null;
   return { summary: { at, text: clipTo(reply.trim(), THREAD_ANSWER_MAX), by, ...(source ? { source } : {}) }, rest: { ...others, ...(state !== undefined && state !== t.state ? { state } : {}) } };
 }
 
@@ -71,10 +76,13 @@ const notesOf = (t: OrgThread): string[] => [...new Set([...notesIn(descriptionO
 const allSaid = (t: OrgThread): boolean => notesOf(t).every((n) => numberedHolds(t as unknown as RequestThread, n))
   && (t.reply_by === 'human' ? t.messages.some((m) => standsIn(headOf(t), m.text)) : !summaryUnsaid(t as unknown as Status5Thread));
 
-/** `s` filed on `e` as one more message: under the Request of his that waits for an answer, else under the last he wrote that the agent read. */
-export function putSummary(e: Edit, s: Summary, upTo: string): void {
+/** What the call's answer says of a plain reply beside a waiting decision: an agent that meant new wording learns how to send it. */
+export const BESIDE_DECISION = 'Filed as a message under the question, which stays as it was; to reword the question send it with state="needs".';
+
+/** Files `s` on `e` as one more message; false where one says it already: under the Request of his that waits for an answer, else under the last he wrote that the agent read. */
+export function putSummary(e: Edit, s: Summary, upTo: string): boolean {
   fileUnsaid(e, s.at);
-  if (saidAlready(e.t, s).length) return;
+  if (saidAlready(e.t, s).length) return false;
   const waits = unnamedAnswer(e.t as unknown as RequestThread), many = !!waits?.which.length;
   const on = waits && !many ? e.msgs.flatMap((m) => (waits.to.includes(m.id) && m.req !== undefined ? [requestKey(m.req, m.reqNode)] : [])).at(-1) : undefined, key = on ?? e.latestRead();
   if (!key) throw new ThreadError('bad_input', 409, `Not written: thread ${e.t.id} has no message for a summary to stand under. Send the reply without covers.`);
@@ -82,6 +90,7 @@ export function putSummary(e: Edit, s: Summary, upTo: string): void {
   // It says what those say: an answer where one of them is, or where he waits for one. Under a decision that waits it is no answer to it.
   const answers = !standingAsk(e.head(key)!.replies(), e.t as never) && (!!on || holds.some((r) => r.kind === 'answer'));
   fileCarried(e.head(key)!, e.round(key, FIRST_ROUND), { at: s.at, filedAt: s.at, kind: answers ? 'answer' : 'update', text: s.text, from: 'summary', placed: true, ...(many ? { noAnswer: true as const } : {}), by: s.by, ...(s.source ? { sid: s.source.sid, host: s.source.host } : {}) });
+  return true;
 }
 
 /**

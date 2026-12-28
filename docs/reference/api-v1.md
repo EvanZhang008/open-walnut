@@ -1517,6 +1517,9 @@ reconcile, `NOTES_UPDATED` events) with the web UI's `/api/notes-v2`.
   the newest unread reply the new one holds. The new one is then one more message on the card, and nothing
   else there changes for it (2026-12-28): a decision that waits keeps its words and choices, and the notes,
   the state and the snooze stay. `reply` on the card becomes its words only where a message says all it said.
+  A `reply` with neither `covers` nor `state` on a thread whose decision waits is one more message in the same way
+  (2026-12-28), with `since_you_wrote` or without; what a merge into it leaves open (`left_open`) is one too. New words for that
+  decision come with `state: "needs"` or `decision: "same"`.
   `400` for a time later than the newest reply there. `409 thread_changed` when an unread result came after that time: nothing is written, and the message
   names the time to send. The same call sent again files nothing. The replies up to that time are no longer his to read: each reads
   `acted: { how: "done", in: <time of the reply that holds it> }`. Alone (no `reply`, additive) it says the
