@@ -16,6 +16,7 @@
  */
 import type { ViewMessage } from '@open-walnut/thread-view';
 import { withoutCredentials } from '../../../../src/core/credential-text';
+import { stripMarkdown } from '../../../../src/core/boards/board-summary-text';
 import { replyBoxOf, type CardBox, type CardBoxes } from './thread-card-boxes-model';
 
 /**
@@ -86,9 +87,9 @@ export function filesUnderOf<M extends ViewMessage>(s: SendTarget<M>): string {
   return s.to === 'box' ? s.box.key : s.to;
 }
 
-/** The first few words of a question, one line; a password or key in it is masked. */
+/** The first few words of a message, one line, as plain words: a link reads as its title, a picture as its name. A password or key in it is masked. */
 export function firstWords(text: string, n = 6): string {
-  const words = withoutCredentials(text).replace(/[*_`#>]+/g, ' ').split(/\s+/).filter(Boolean);
+  const words = stripMarkdown(withoutCredentials(text)).split(' ').filter(Boolean);
   return words.length > n ? `${words.slice(0, n).join(' ')}…` : words.join(' ');
 }
 

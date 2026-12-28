@@ -38,6 +38,7 @@ import { NO_ANSWER_YET, STILL_WAITING, STILL_WORKING } from '../../../../src/cor
 import { replyOfBox } from '../../../../src/core/org/thread-requests';
 import { NO_REPLY } from '../../../../src/core/org/box-ref';
 import { askingUnder } from '../../../../src/core/org/same-question';
+import { stripMarkdown } from '../../../../src/core/boards/board-summary-text';
 import { isLocalWords } from './thread-drawn-now';
 import { flat, type BoxKind, type CardBox, type CardBoxes } from '../../../../src/core/org/thread-card-boxes';
 
@@ -70,9 +71,9 @@ export function boxFootOf<M extends ViewMessage>(b: Pick<CardBox<M>, 'kind' | 'a
   return b.at ? clock(b.at) : b.before ? `before ${clock(b.before)}` : '';
 }
 
-/** The first words of a message of his, as a menu row names it. Pure. */
+/** The first words of a message as a line or a menu row names it, plain: no marks of their look, a link as its title (2026-12-28: "**" and brackets stood in the line). Pure. */
 export function opening(text: string): string {
-  const words = flat(text);
+  const words = stripMarkdown(text);
   return words.length > 32 ? `${words.slice(0, 32).replace(/\s+\S*$/, '')}…` : words;
 }
 

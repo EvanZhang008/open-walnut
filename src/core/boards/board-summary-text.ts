@@ -1,12 +1,13 @@
 /**
- * A summary's markdown as one line of plain text, for a kanban card (shared by
- * the server and the web, through board-lanes.ts). Unit-pinned in
+ * A summary's markdown as one line of plain text, for a kanban card and a
+ * thread card's folded message (shared by the server and the web). Unit-pinned in
  * tests/core/board-lanes.test.ts.
  */
 function stripInline(line: string): string {
   return line
     .replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1')
-    .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
+    // A bracket in a link's own words is written escaped: `[Bed \[north\]](th-1)`.
+    .replace(/\[((?:\\.|[^\]\\])*)\]\([^)]*\)/g, (_, words: string) => words.replace(/\\([[\]\\])/g, '$1'))
     .replace(/<\/?[a-zA-Z][^>]*>/g, '')
     .replace(/(\*\*|__)(.+?)\1/g, '$2')
     .replace(/(^|[^\w*])\*(?!\s)([^*\n]+?)\*(?!\w)/g, '$1$2')

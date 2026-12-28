@@ -348,7 +348,7 @@ it.each([
   ['a pick', { text: DAYS[0], pick: DAYS[0] }, 'Chose On Monday'],
   ['a pick with words', { text: `${DAYS[0]}\n\n${WITH}`, pick: DAYS[0] }, `Chose On Monday: ${WITH}`],
   ['words of his own', { text: OWN }, `Replied: ${OWN}`],
-  ['words over many lines', { text: 'neither\n\n- ask **the driver**' }, 'Replied: neither - ask the driver'],
+  ['words over many lines', { text: 'neither\n\n- ask **the driver**' }, 'Replied: neither. ask the driver'],
   ['pictures alone', { text: '', images: ['a', 'b'] }, 'Replied: 2 pictures'],
   ['a pick with a picture', { text: DAYS[0], pick: DAYS[0], images: ['a'] }, 'Chose On Monday: 1 picture'],
   ['a pick kept with no message of his', { pick: DAYS[0] }, 'Chose On Monday'],

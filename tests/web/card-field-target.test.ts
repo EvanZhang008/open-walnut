@@ -81,6 +81,9 @@ describe('the card field locks where his words go at his first keystroke', () =>
     expect(parsedLock({ to: 'reply' })).toEqual({ to: 'reply' })
     for (const bad of [null, 'reply', { to: 'decision' }, { to: 'decision', id: 3, ask: '', question: 'x' }, { to: 'decision', id: 'own', question: 'x' }, { to: 'box' }]) expect(parsedLock(bad)).toBeNull()
     expect(firstWords('Water   the *beans*  today')).toBe('Water the beans today')
+    // Whatever markdown a message holds, its line reads as plain words.
+    expect(firstWords('Merged in: [Fence paint \\[north\\]](th-0e5a1)')).toBe('Merged in: Fence paint [north]')
+    expect(firstWords('## Beds\n- [x] **north** `bed_2`\n> see ![the plan](plan.png)', 20)).toBe('Beds: [x] north bed_2. see the plan')
     // A password he wrote never shows in the line that quotes his question.
     expect(firstWords('my password is Tr0ub4dor&3 for the shed')).not.toContain('Tr0ub4dor')
   })

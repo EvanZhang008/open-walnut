@@ -11,7 +11,7 @@
 import { Fragment, useContext, useLayoutEffect, useReducer, useRef, useState, type ReactElement, type ReactNode } from 'react';
 import { keepAt, placeInList, type Place } from '@/hooks/scroll-jump';
 import type { Task } from '@open-walnut/core';
-import { hisOpener, plainLine } from '@open-walnut/thread-view';
+import { hisOpener } from '@open-walnut/thread-view';
 import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
 import { EmptyState } from '@/components/common/EmptyState';
 import { DisclosureButton } from '@/components/controls/Disclosure';
@@ -78,8 +78,8 @@ type Show = (m: OrgThreadMessage, b?: Box) => void;
 /** A Request's first line: its number and its title. One that is no Request says what it is (`his`: words of his). */
 const Name = ({ h, his }: { h: RequestHead; his?: boolean }) => <><span className="org-request-name">{h.n ? `Request ${h.n}` : his ? 'Message' : 'Update'}</span>{h.title && <> <span className="org-request-asks" data-testid="org-request-asks">{h.title}</span></>}</>;
 
-/** What a Request with no title is called where its words are not in sight: the first of them. `plain`: without the marks of their look, where they are the agent's (the lighter card: 2026-12-28, "**" stood in the line). */
-const nameOf = (h: RequestHead, t: OrgThread, b: Box, plain: boolean): string => { const m = t.messages.find((x) => x.id === h.id) ?? b.messages[0]; return h.title ?? opening(m ? hisWords(m, t) : plain ? plainLine(b.text ?? '') : b.text ?? ''); };
+/** What a Request with no title is called where its words are not in sight: the first of them. */
+const nameOf = (h: RequestHead, t: OrgThread, b: Box): string => { const m = t.messages.find((x) => x.id === h.id) ?? b.messages[0]; return h.title ?? opening(m ? hisWords(m, t) : b.text ?? ''); };
 
 /** What stands beside the time of a sentence of his that waits (waitsOn), and on the line its Request folds to. */
 const NO_REPLY = 'No reply yet';
@@ -184,7 +184,7 @@ export function RequestRow({ rests, done, ...card }: RequestRowProps) {
   return (
     <li className="org-thread-box is-request is-line" data-testid="org-thread-entry" data-kind={last.kind} data-request={h.id} data-n={h.n || undefined} data-entry={last.key} data-ack-id={last.ackId} data-merged-from={fromThreads(run.map((x) => x.b))} data-folded="">
       <div ref={titleRef} className="org-request-title" data-titled={h.title ? '' : undefined}>
-        <FoldName open={false} turn={turn} h={h} his={standingIn(run[0]!.b).length > 0} says={!light ? says : says === NO_REPLY ? 'WIP \u00b7 no reply yet' : says && <>{says}<span className="light-line-time"> {'\u00b7'} <LightTime at={last.at} now={now} /></span></>} more={h.title ? null : ` ${waiting ? opening(hisWords(waiting, t)) : nameOf(h, t, run[0]!.b, light)}`} />
+        <FoldName open={false} turn={turn} h={h} his={standingIn(run[0]!.b).length > 0} says={!light ? says : says === NO_REPLY ? 'WIP \u00b7 no reply yet' : says && <>{says}<span className="light-line-time"> {'\u00b7'} <LightTime at={last.at} now={now} /></span></>} more={h.title ? null : ` ${waiting ? opening(hisWords(waiting, t)) : nameOf(h, t, run[0]!.b)}`} />
       </div>
     </li>
   );

@@ -158,6 +158,15 @@ for (const w of WIDTHS) test(`${w.width} px wide: Undo on what the lead's sessio
   const into = await openCard(page, tid(w.key, '1'))
   // A merge is one message, handled from the start: it asks nothing, and no line under the title names it. Its Undo is on the merged thread's own row (thread-merged-row.spec.ts).
   for (const x of await into.getByText(/^(Update )?Merged in:/).all()) await expect(x.locator('xpath=ancestor-or-self::*[@data-testid="org-thread-entry" or @data-testid="org-thread-box-line"][1]')).toContainText('Acknowledged')
+  // Folded, it reads as plain words: the link as its title.
+  const folded = into.getByTestId('org-thread-box-line').filter({ hasText: 'Merged in:' })
+  const run = into.getByRole('button', { name: /^2 updates/ })
+  await expect(folded.or(run).first()).toBeVisible()
+  if (await run.count()) await run.click()
+  await expect(folded.first()).toBeVisible()
+  for (const x of await folded.all()) expect(await x.innerText()).not.toMatch(/[[\]()]/)
+  await folded.first().scrollIntoViewIfNeeded()
+  await page.screenshot({ path: `${SHOTS}/merged-folded-${w.width}.png` })
   await expect(into.getByTestId('org-thread-undo-line')).toHaveCount(0)
   for (const k of ['2', '6']) await undoMerge(request, `/api/v1/tasks/${lead}/threads`, tid(w.key, k), tid(w.key, '1'))
   for (const k of ['2', '6']) expect((await row(request, tid(w.key, k)))?.closed).toBeUndefined()
