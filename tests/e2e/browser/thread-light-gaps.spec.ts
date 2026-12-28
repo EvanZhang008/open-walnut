@@ -119,6 +119,7 @@ for (const w of WIDTHS) {
     await expect(mine).not.toHaveAttribute('data-whole', '')
     expect(await box(bubble)).toEqual(shut)
     // The keyboard has the same, by the one key.
+    // sweep-keys: the focused key's own Enter, no swept card takes it.
     await mine.getByTestId('org-request-more').focus()
     await page.keyboard.press('Enter')
     await expect(mine).toHaveAttribute('data-whole', '')
@@ -313,6 +314,7 @@ for (const w of WIDTHS) {
     const way = (answered: string) => c.card(answered).getByTestId('chat-thread-card-to-said')
     for (const [answered, words] of said) {
       const it = c.card(answered)
+      // sweep-keys: his field's own Enter, in the chat
       await key(it, 'Reply').click()
       await it.locator('textarea:visible').first().fill(words)
       await page.keyboard.press('Enter')

@@ -120,7 +120,8 @@ describe('the live words are drawn by the stored row, in its place', () => {
     const card = sources.get(`${ORG}/OrgThreads.tsx`)!
     expect(card).not.toMatch(/<StreamWords\b|<RowWords\b|\buseLiveWords\b/)
     // A card held by his reply is drawn as at his press, without that reply: the words, filed as the store files them, took the decision's own place (2026-12-24).
-    expect(card, 'no live words on a card his reply holds as at his press').toMatch(/\blive = useStayLive\(t\.id, useLiveShown\(/)
+    // Around it, useLiveLater hands on the same words or none: an answer that comes to a lighter card in his sight waits behind "1 new" (useNewsLater.ts).
+    expect(card, 'no live words on a card his reply holds as at his press').toMatch(/\blive = useLiveLater\(t\.id, useStayLive\(t\.id, useLiveShown\(/)
     expect(card, 'its rows thread (card-live-thread.ts)').toMatch(/const rows = useLiveRowsThread\(t, live, liveSid\)/)
   })
 

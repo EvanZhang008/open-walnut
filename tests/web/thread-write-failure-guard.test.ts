@@ -75,6 +75,8 @@ const WRITERS: Record<string, string> = {
   'web/src/components/org/EachResponse.tsx': 'web/src/components/org/EachResponse.tsx',
   'web/src/components/org/thread-light-conversation.tsx': 'web/src/components/org/thread-light-conversation.tsx',
   'web/src/components/org/thread-light-answer.tsx': 'web/src/components/org/thread-light-answer.tsx',
+  // One answer's Snooze (answerSnooze): on that answer's row; in the chat beside its menu (sessions/chat-card-lighter.tsx).
+  'web/src/components/org/thread-light-snooze.tsx': 'web/src/components/org/thread-light-answer.tsx',
   // His Undo of what an agent did to the thread: on that Undo's own line.
   'web/src/components/org/ThreadUndoLine.tsx': 'web/src/components/org/ThreadUndoLine.tsx',
   // Holding words seen on his screen, written quietly (writeSeen): no press of his, so a refused one says nothing.
@@ -88,7 +90,6 @@ const WRITERS: Record<string, string> = {
   // The greyed list's own write (threads_ack_stays): passes his control on to the store unchanged.
   'web/src/components/org/useAckStay.tsx': 'web/src/components/org/OrgThreads.tsx',
   // A thread's card in a task's chat (threads_chat_cards): its Acknowledge and Undo; a refused or skipped one is said beside the key.
-  'web/src/components/sessions/chat-card-lighter.tsx': 'web/src/components/sessions/chat-card-lighter.tsx',
   'web/src/components/sessions/chat-thread-card.tsx': 'web/src/components/sessions/chat-thread-card.tsx',
 }
 /** Where card writes are sent from: the Org surfaces, and the chat's thread cards. */
@@ -137,6 +138,8 @@ describe('every thread card write says its failure on the card', () => {
       const src = code(home)
       expect(/<CardWriteFailure\b/.test(src) || /leave\.failure/.test(src), `${home} draws no failure line`).toBe(true)
     }
+    // Every card that offers that Snooze draws its line.
+    for (const f of CARD_DIRS.flatMap(files).filter((x) => /(?<!function )\banswerSnooze\(/.test(code(x)))) expect(/<CardWriteFailure\b[^>]*\bbox=/.test(code(f)), `${f}: a Snooze with no line of its own`).toBe(true)
     // A Compact call that did not go is said on the card's own line, beside the store's failure.
     expect(code('web/src/components/org/OrgThreads.tsx')).toMatch(/<CardWriteFailure failure=\{leave\.failure \?\? compactFailed\} \/>/)
     // A box's own Acknowledge is said in that box: every file with one draws the box's line.

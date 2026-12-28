@@ -33,6 +33,7 @@
         "LightTitle": 2,
         "LiveWhen": 2,
         "Name": 2,
+        "NewsKey": 2,
         "NoticeClose": 2,
         "RequestAsked": 2,
         "RequestCard": 2,
@@ -116,6 +117,7 @@
         "LightTitle": 2,
         "LiveWhen": 2,
         "Name": 2,
+        "NewsKey": 2,
         "NoticeClose": 2,
         "RequestAsked": 2,
         "RequestCard": 2,
@@ -210,6 +212,7 @@
         "LightHead": 1,
         "LightMenu": 1,
         "LightReply": 1,
+        "NewsKey": 1,
         "NoticeClose": 1,
         "Seat": 1,
         "ThreadApprovals": 1,
@@ -311,6 +314,7 @@
         "LightTitle": 1,
         "LiveWhen": 1,
         "Name": 1,
+        "NewsKey": 1,
         "NoticeClose": 1,
         "RequestAsked": 1,
         "RequestCard": 1,
@@ -2429,6 +2433,30 @@
       "from": 0,
       "to": 10,
       "why": "a card that holds a greyed answer takes the Undo off it at his press on another card, as on the main line; the lighter card (threads_light_card) does that with parts of its own"
+    },
+    {
+      "at": "acknowledge a card's last box > card > NewsKey",
+      "from": 0,
+      "to": 2,
+      "why": "the place of \"1 new\" in the lighter card's head (threads_light_card): drawn with that head, as often as LightHead and no more, on the pressed card alone"
+    },
+    {
+      "at": "acknowledge a card's last box, five cards greyed > card > NewsKey",
+      "from": 0,
+      "to": 2,
+      "why": "the place of \"1 new\" in the lighter card's head (threads_light_card): drawn with that head, as often as LightHead and no more, on the pressed card alone"
+    },
+    {
+      "at": "acknowledge all of a card > card > NewsKey",
+      "from": 0,
+      "to": 1,
+      "why": "the place of \"1 new\" in the lighter card's head (threads_light_card): drawn with that head, as often as LightHead and no more, on the pressed card alone"
+    },
+    {
+      "at": "a thread the chat names is renamed > card > NewsKey",
+      "from": 0,
+      "to": 1,
+      "why": "the place of \"1 new\" in the lighter card's head (threads_light_card): drawn with that head, as often as LightHead and no more, on the pressed card alone"
     }
   ]
 }

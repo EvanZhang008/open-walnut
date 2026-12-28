@@ -183,7 +183,6 @@ const NO_PAINTED_WORDS: Record<string, string> = {
   // The seat of a chat card's quiet-line Acknowledge: a hidden copy of the stay's label and Undo, kept only for its width (chat-thread-card-foot.tsx SeatRoom).
   'web/src/styles/chat-thread-card.css :: .chat-thread-card-seat-room': CONTROL,
   // The room of "Needs you" under "Acknowledged" on the lighter card.
-  'web/src/styles/thread-light-card.css :: .thread-light-word.is-just': CONTROL,
   'web/src/styles/thread-light-chat.css :: .chat-lighter-room::after': CONTROL,
   // The dot of "Needs you" once he answered that decision: no words, its room kept behind "Replied".
   'web/src/styles/thread-light-decision.css :: .thread-light.thread-light.thread-light .org-thread-box.is-decision > .org-thread-entry-meta > .org-conversation-status > .wn-notice-status[data-tone=\'muted\'] > .wn-dot': CONTROL,

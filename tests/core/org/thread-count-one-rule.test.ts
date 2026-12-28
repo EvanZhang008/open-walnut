@@ -185,6 +185,7 @@ const CALLERS: Record<string, { role: 'rule' | 'count' | 'list'; why: string }> 
   'web/src/hooks/status-prediction.ts': { role: 'count', why: 'the row\'s predicted user_status.threads after a write' },
   'web/src/components/org/top-thread-model.ts': { role: 'count', why: 'the top of the chat steps through the counted threads, its N the header\'s' },
   'web/src/components/org/OrgThreads.tsx': { role: 'list', why: 'draws the list (classic) or the groups (brief_off); counts nothing' },
+  'web/src/components/org/ThreadTimeList.tsx': { role: 'list', why: 'By conversation, which line at the end holds a conversation that is not for him now: its thread\'s group in the List (threadGroupOf); counts nothing' },
   'web/src/components/org/useAckStay.tsx': { role: 'list', why: 'a card greyed after his Acknowledge (threads_ack_stays) is news again once his view lists it again after the Acknowledge was filed (listedForHim); counts nothing' },
   'web/src/components/org/thread-needs-him.ts': { role: 'list', why: 'the groups a node\'s rows are drawn in where no list is drawn, handed to the sweep\'s count (groupThreads): the number of cards that still need him on the Threads page is sweepCount\'s `needs`, never a group\'s length (tests/web/threads-one-number-guard.test.ts)' },
   'web/src/components/org/useThreadLists.ts': { role: 'list', why: 'the lists OrgThreads draws (his open cards, in progress, Pending triage) and the ids they count by, as the header lists them (listedForHim); counts nothing' },

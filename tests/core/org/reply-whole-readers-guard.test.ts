@@ -41,6 +41,7 @@ const NAMED: Record<string, string> = {
   'src/web/routes/org-threads-v1.ts': 'a read that cuts answers (the phone\'s) leaves it out of every row it lists (withoutWhole): the phone draws the head',
   'web/src/api/org-threads.ts': 'the web\'s copy of the thread type, read only through the shared view (cardView, descriptionOf)',
   'web/src/components/org/thread-row-merge.ts': 'a field the server\'s record owns when it is laid over a listed row (withRecord): one it deleted goes with it',
+  'web/src/components/org/news-later.ts': 'a field name in the list of what an agent says of the whole thread (SAID), kept with its reply as he had them while a later answer waits behind "1 new": the row is drawn from the earlier fields, read as before through the shared view; no reader',
   'web/src/components/org/card-live-thread.ts': 'the live thread drops it as setReply does when the answer being written is its new description (liveThreadOf): no reader',
 }
 
@@ -176,6 +177,7 @@ const EARLIER: Record<string, string> = {
   'src/core/org/thread-reply-view.ts': 'earlierNoteOf, the one reader, only beside its reply (replyKey); asideStale',
   'web/src/api/org-threads.ts': 'the web\'s copy of the thread type, read only through the shared view (cardView, earlierNoteOf)',
   'web/src/components/org/thread-row-merge.ts': 'a field the server\'s record owns when it is laid over a listed row (withRecord): one it deleted goes with it',
+  'web/src/components/org/news-later.ts': 'a field name in the list of what an agent says of the whole thread (SAID), kept with its reply as he had them while a later answer waits behind "1 new": the row is drawn from the earlier fields, read as before through the shared view; no reader',
   'web/src/components/org/card-live-thread.ts': 'the live thread drops it as setReply does when the answer being written is its new description (liveThreadOf): no reader',
 }
 
