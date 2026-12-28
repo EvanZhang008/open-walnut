@@ -131,9 +131,9 @@ it('one he asked again in and got no answer stands on its own line, which says s
   t.messages = t.messages.map((m, i) => ({ ...m, readAt: at(3), replies: [reply(String(i + 1), 100 - i * 5 - 1, `Bed ${i + 1} is planted.`, ACK(3))] }))
   t.messages.push({ id: 'tm-0a1b2c3d4fff', at: at(4), text: 'And who waters bed 3?', asks: 'Bed 3 planted', sameAs: 'tm-0a1b2c3d4f02', req: 3, round: 'A', via: 'chat', by: 'human' })
   await draw({ ...t, state: 'working', status5: status5Of({ ...t, state: 'working' } as never, NOW) })
-  expect(lines()).toEqual(['3 requestsAcknowledged'])
-  // It was asked last, so it stands after them, by itself.
-  expect(entries().map((x) => x.textContent!.replace(/\s+/g, ' '))).toEqual([expect.stringMatching(/^Request 3 Bed 3 planted.*No reply yet/)])
+  expect(lines()).toEqual(['3 requestsAcknowledged', expect.stringMatching(/^Acknowledged \u00b7 1, 1 of yours/)])
+  // It was asked last, so it stands after them, by itself, and what he asked is in sight: over it, what he is through with is a line.
+  expect(entries().map((x) => x.textContent!.replace(/\s+/g, ' '))).toEqual([expect.stringMatching(/^Request 3 Bed 3 planted.*And who waters bed 3\?.*No reply yet/)])
 })
 
 it('his "ok, thanks" after the answer to what he asked again asks nothing: the Request is in the line of the handled ones', async () => {
@@ -532,9 +532,9 @@ it('words that only tell how the work goes are no answer: beside them, live or l
   expect(said.find((x) => x.includes('The spade is back.'))).toContain('Needs you')
   const asked = said.find((x) => !x.includes('The spade is back.'))!
   expect(asked.match(/No reply yet/g)).toHaveLength(1)
-  expect(asked).not.toContain('Acknowledged')
-  // Folded to that line, its words are a press away.
-  await click(entries().find((x) => !x.textContent!.includes('The spade is back.'))!.querySelector('[data-testid="org-thread-box-line"]')!)
+  // What he asked is in sight and says so; what he is through with over it is a line, and the words that only tell are a press away.
+  expect(asked).toMatch(/Acknowledged \u00b7 1, 1 of yours.*and how deep is it.*No reply yet.*1 update/)
+  await click([...entries().find((x) => !x.textContent!.includes('The spade is back.'))!.querySelectorAll('[data-testid="org-request-read"]')].pop()!)
   expect(entries().map((x) => x.textContent!).join('\n')).toContain(words)
 })
 

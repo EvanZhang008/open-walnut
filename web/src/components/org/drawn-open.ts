@@ -14,7 +14,7 @@
  * Kept by thread, as long as one card of it is on the page: a card that moves to another group is drawn anew
  * there in the same commit, and keeps this.
  */
-import { useEffect, useRef, type RefObject } from 'react';
+import { useEffect } from 'react';
 import { clearedAt, releasedAt, releasedBoxAt } from './ack-stay-release';
 import { sendOf } from './sent-in-place';
 
@@ -30,24 +30,21 @@ interface Drawn { /** Its rule folds it now, and it stands open since it was dra
 const drawn = new Map<string, Drawn>();
 const of = (id: string): Drawn => drawn.get(id) ?? drawn.set(id, { cards: 0, whole: 0, open: false, first: null, folds: new Map(), foldsOf: null }).get(id)!;
 
-/** Holds what is kept of `id` while a card of it is on the page (none for ''). `whole`: this is the card, not the boxes in it. Returns whether it is counted yet: on its first draw it is not. */
-export function useDrawnOpen(id: string, whole = false): RefObject<boolean> {
-  const counted = useRef(false);
+/** Holds what is kept of `id` while a card of it is on the page (none for ''). `whole`: this is the card, not the boxes in it. */
+export function useDrawnOpen(id: string, whole = false): void {
   useEffect(() => {
     if (!id) return;
     const d = of(id);
     d.cards++;
     if (whole) d.whole++;
-    counted.current = true;
-    return () => { counted.current = false; d.cards--; if (whole) d.whole--; setTimeout(() => { if (!d.cards && drawn.get(id) === d) drawn.delete(id); }, 0); };
+    return () => { d.cards--; if (whole) d.whole--; setTimeout(() => { if (!d.cards && drawn.get(id) === d) drawn.delete(id); }, 0); };
   }, [id, whole]);
-  return counted;
 }
 
-/** Card `id` starts afresh, though one of it is on the page (the Time view, each time he comes to it). Not while another list draws it too: it would fold there under his eyes (`counted`: this one is among those that are, useDrawnOpen). */
-export function startAnew(id: string, counted: boolean): void {
+/** Card `id` starts afresh, though one of it is on the page (the Time view, each time he comes to it). Not while another list draws it too: it would fold there under his eyes. One there may be the view he just left, still to be taken off the page. */
+export function startAnew(id: string): void {
   const d = drawn.get(id);
-  if (d && d.whole <= (counted ? 1 : 0)) { d.open = false; d.shown = false; d.first = null; }
+  if (d && d.whole < 2) { d.open = false; d.shown = false; d.first = null; }
 }
 
 /** Whether card `id` is drawn folded: `folds` as the rule says now, `own` when by his own fold. Drawn open once, its word no longer folds it (see the header). */

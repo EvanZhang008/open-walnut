@@ -107,7 +107,7 @@ import { didIn, boxHoldsUnread, MessagesOver, RequestAsked, type Heads } from '.
 import { KeptRequestRow } from './request-row-kept';
 import { standingIn } from './decision-answer';
 import { besideOwn, ownWords } from './request-more-answers';
-import { answersOver, waitsIn } from './waits-on';
+import { answersOver, lastWaits, waitsIn } from './waits-on';
 import { acksOf, requestBoxes } from './request-one-answer';
 import { withOlderOf } from './request-older-words';
 import { isWord } from './request-reactions';
@@ -612,8 +612,9 @@ function BoxesGround({ t, boxes: given, description: described, now, state, leav
     // Nothing was said to him in it and it waits for nothing: no word, never "Acknowledged" over nothing (2026-12-26).
     const none = run.every((x) => x.b.waits === false && !x.b.text?.trim() && !x.b.live && !x.b.more?.length && !x.b.handedTo) && !!conv && cardBoxStatus(conv, boxes, b, { earlier, below })?.status === 'acknowledged';
     const status = none ? null : wordOf(b, earlier);
-    // A decision he answered stands whole while nobody replied to that.
-    const done = inPlace && !(run.some((x) => x.b.inDecision) && run.map((x) => x.b).some(waitsIn(t))) && run.every((x) => quiet(x.b, x.earlier)) && asks.every(({ b }) => did(b)), rests = done && !asks.length && run.every((x) => drawnQuiet(x.b));
+    // A decision he answered stands whole while nobody replied to that, and so does a Request while the last he said in it waits: his Reply
+    // reads all that stood there, and the page loaded anew hid what he had just sent behind its name (2026-12-28).
+    const done = inPlace && !(run.some((x) => x.b.inDecision) && run.map((x) => x.b).some(waitsIn(t))) && !lastWaits(t, run.map((x) => x.b)) && run.every((x) => quiet(x.b, x.earlier)) && asks.every(({ b }) => did(b)), rests = done && !asks.length && run.every((x) => drawnQuiet(x.b));
     // One card, so grey only when he has done his part on every message in it (greyBox).
     const grey = run.every((x) => greyOf(x.b, x.earlier)) && asks.every(({ b }) => did(b));
     // Its answer stands in another card and is read there: this one greys with that card's press.

@@ -44,6 +44,12 @@ export function waitsOn(t: OrgThread): (m: OrgThreadMessage) => boolean {
  */
 export const waitsIn = (t: OrgThread) => (b: Parameters<typeof saidWith>[0]): boolean => saidWith(b).some(waitsOn(t));
 
+/** Whether the last he said in these boxes waits: he has not gone on from it, so it is not behind a line as what he is through with is. */
+export function lastWaits(t: OrgThread, boxes: readonly Parameters<typeof saidWith>[0][]): boolean {
+  const last = boxes.flatMap(saidWith).reduce<OrgThreadMessage | undefined>((x, m) => (x && x.at > m.at ? x : m), undefined);
+  return !!last && waitsOn(t)(last);
+}
+
 /** His answers to the decisions of `t` that wait for nothing: none that nobody replied to, nor the last of them while a reply is being written (`live`). Pure. */
 export function answersOver(t: OrgThread, live: boolean): ReadonlySet<string> {
   const all = [...answersIn(t).values()].flat().sort((a, b) => a.at.localeCompare(b.at)), waits = waitsOn(t);

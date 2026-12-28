@@ -137,23 +137,23 @@ describe('a thread of Requests', () => {
     const all = Array.from(host.querySelectorAll<HTMLElement>('[data-request]')).map((el) => `${el.getAttribute('data-n')}${el.hasAttribute('data-folded') ? '' : ' whole'}`)
     // The two he is done with, side by side, are one line; a press shows each as its own.
     // His last words have no title yet: no Request, so no number.
-    expect(all).toEqual(['3 whole', '4', 'null'])
+    // The last he said in the other two waits, so each stands whole.
+    expect(all).toEqual(['3 whole', '4 whole', 'null whole'])
     const run = host.querySelector('[data-testid="org-request-fold"] button')!
     expect(words(run)).toBe('Requests 1 to 2Acknowledged')
     await press(run)
     expect(words(request(1))).toBe('Request 1 Why does the heater stop at night?Acknowledged')
-    expect(words(request(4))).toBe('Request 4 Should we fit a bigger switch?No reply yet')
-    // No title: the first of his words stand for one.
-    expect(words([...host.querySelectorAll('[data-request]')].pop()!)).toBe('Message ok and what about the hoseNo reply yet')
+    expect(words(request(4))).toMatch(/^Request 4 Should we fit a bigger switch\?.*No reply yet/)
+    expect(words([...host.querySelectorAll('[data-request]')].pop()!)).toMatch(/ok and what about the hose.*No reply yet/)
   })
 
-  it('a Request he read, with a question in it nobody answered, says so on its line too, never Acknowledged', async () => {
+  it('a Request he read, with a question in it nobody answered, stands whole and says so, never Acknowledged', async () => {
     await draw({ ...CARD, id: 'th-0b1c2d3e5d09', messages: [
       { ...answered(1, 60, 'can I turn the old alarm off now', 'Not yet, wait for one more night.', { asks: 'Can the old alarm go off?', readAt: at(3) }), replies: [reply(55, 'Not yet, wait for one more night.', { ...read, placed: true })] },
       { ...asked(2, 5, 'ok and who hears the bell', { asks: 'Can the old alarm go off?' }), req: 1 },
     ] })
-    expect(request(1).hasAttribute('data-folded')).toBe(true)
-    expect(words(request(1))).toBe('Request 1 Can the old alarm go off?No reply yet')
+    expect(request(1).hasAttribute('data-folded')).toBe(false)
+    expect(words(request(1))).toMatch(/^Request 1 Can the old alarm go off\?.*ok and who hears the bell.*No reply yet/)
   })
 
   it('one write stored under the first post and under what he asked is drawn once, in the Request it answers, with its key there', async () => {
@@ -211,8 +211,8 @@ describe('a thread of Requests', () => {
     expect(host.textContent).toContain('Both open and close.')
     expect(words(key())).toBe('Collapse all')
     await press(key())
-    expect(host.querySelectorAll('[data-folded]')).toHaveLength(2)
     expect(host.querySelectorAll('[data-testid="org-request-fold"][data-open]')).toHaveLength(0)
+    expect(host.textContent).not.toContain('Both open and close.')
   })
 
   it('a decision is never in a line', async () => {
