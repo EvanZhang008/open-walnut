@@ -274,6 +274,24 @@ describe('cardForOwnAsk: a card the turn\'s end names is taken for the own ask o
     expect(got.unused).toContain(`The card ${CARD} you named was not used for your question "Order forty new seed trays for the spring sowing?" (ask-1a2b), which stays before him`)
     expect(got.unused).toContain(`same_as "${CARD}"`)
   })
+
+  const PLACES = [['letter', 'lt-abcd1234-5678'], ['place', 'abcd1234-5678']] as const
+  it.each(PLACES)('a %s it may leave the ask to: by the same rule', async (kind, named) => {
+    const at = (over: Partial<StatusReport>) => cardForOwnAsk('no-such-task', own('Approve 400 for the paint?'), names('Restart the boiler tonight?', { same_as: named, ...over }), kind)
+    expect(await at({ ask_id: 'ask-1a2b' })).toEqual({ card: named })
+    for (const over of [{}, { ask_id: 'new' }, { ask_id: 'ask-3c4d' }]) {
+      const got = await at(over)
+      expect(got.card).toBeUndefined()
+      expect(got.unused).toContain(`The ${kind} ${named} you named was not used for your question "Approve 400 for the paint?" (ask-1a2b), which stays before him`)
+      expect(got.unused).toContain(`If that ${kind} asks this same decision, send it again with same_as "${named}"`)
+    }
+  })
+
+  it.each(PLACES)('a %s beside a place the ask waits at already moves nothing, and an ask the session did not write itself is none of this', async (kind, named) => {
+    const waits = own('Approve 400 for the paint?', { same_as: 'lt-eeee1234-5678', decision_owner: { taskId: 'lt-eeee1234-5678', letter: 'lt-eeee1234-5678', askKey: 'k' } })
+    expect(await cardForOwnAsk('no-such-task', waits, names('Restart the boiler tonight?', { same_as: named, ask_id: 'ask-1a2b' }), kind)).toEqual({})
+    expect(await cardForOwnAsk('no-such-task', own('Approve 400 for the paint?', { ask_by_self: undefined }), names('Restart the boiler tonight?', { same_as: named }), kind)).toEqual({})
+  })
 })
 
 describe('every stored status_report goes through the turn-end gate or is the explicit write', () => {

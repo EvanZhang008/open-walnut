@@ -33,10 +33,10 @@
  * a day, and its answer kept the write's words with a new time (2026-12-25). No bound known
  * (a session's first turn): the write stands, as a thread op does.
  *
- * Naming a card of another task as the place that already asks him that decision (FOR_USER_ASK_SAME) is
+ * Naming a card of another task, an open letter or a place it follows as the one that already asks him that decision (FOR_USER_ASK_SAME) is
  * the one word of the answer that moves its own ask too, and only when the answer says by its id that this is the
- * ask it means: it then waits on that card, as it wrote it (cardForOwnAsk; before 2026-12-26 it had no effect, and
- * he had both; 2026-12-28, a review: with no id the card was named for the question of that turn, and the one he had
+ * ask it means: it then waits there, as it wrote it (cardForOwnAsk; before 2026-12-26 it had no effect, and
+ * he had both; 2026-12-28, two reviews: with no id the place was named for the question of that turn, and the one he had
  * not answered went off his list for it). A card named by mistake is taken back
  * the same way: an answer that still asks the ask and says it is another decision than every one it was
  * told of (FOR_USER_ASK_SAME: different) puts it before him again (keepOwnAskWrite).
@@ -131,21 +131,23 @@ export function keepOwnAskWrite(report: StatusReport, prev: StatusReport | null 
 
 /**
  * The card of another task that `answer` names for `own`, the ask the session wrote itself as a turn end
- * stores it. Only an answer that names that ask by its id (FOR_USER_ASK_ID) says the card is for it: with none, or
- * another, the card may be for a question of this turn, and his answer there would end one he never saw answered. The
- * wordings are never compared, the card's or its own. Never a card of its own (org/own-card-asks.ts) nor over a card it waits on
- * already. `unused`: the card is not taken, and the line that tells the session which question stays where it is. Whether the card asks
+ * stores it; or, where the caller says so (`other`), the letter (letter-pointer.ts) or the followed place (standing-pointer.ts)
+ * it names. Only an answer that names that ask by its id (FOR_USER_ASK_ID) says the place is for it: with none, or
+ * another, it may be for a question of this turn, and his answer there would end one he never saw answered. The
+ * wordings are never compared, the place's or its own. Never a card of its own (org/own-card-asks.ts) nor over a place it waits at
+ * already. `unused`: the place is not taken, and the line that tells the session which question stays where it is. Whether the place asks
  * him now is the binding's to say (decision-owner.ts bindDecisionOwnerNow).
  */
-export async function cardForOwnAsk(taskId: string, own: StatusReport, answer: StatusReport): Promise<{ card?: string; unused?: string }> {
+export async function cardForOwnAsk(taskId: string, own: StatusReport, answer: StatusReport, other?: 'letter' | 'place'): Promise<{ card?: string; unused?: string }> {
   const card = answer.same_as?.toLowerCase();
-  if (!card || !THREAD_ID_RE.test(card) || !own.ask_by_self || own.state !== 'needs' || !own.ask) return {};
-  if (await (await import('../ask-repeat.js')).isOwnCard(taskId, card) !== false) return {};
+  const kind = card && THREAD_ID_RE.test(card) ? 'card' : other;
+  if (!card || !kind || !own.ask_by_self || own.state !== 'needs' || !own.ask) return {};
+  if (kind === 'card' && await (await import('../ask-repeat.js')).isOwnCard(taskId, card) !== false) return {};
   const mine = `your question "${own.ask.replace(/\s+/g, ' ').trim().slice(0, 160)}"${own.ask_id ? ` (${own.ask_id})` : ''}`;
-  const unused = (stays: string): { unused: string } => ({ unused: `- The card ${card} you named was not used for ${mine}, which ${stays} If that card asks this same decision, send it again with same_as "${card}" (task_report_set).` });
+  const unused = (stays: string): { unused: string } => ({ unused: `- The ${kind} ${card} you named was not used for ${mine}, which ${stays} If that ${kind} asks this same decision, send it again with same_as "${card}" (task_report_set).` });
   if (own.same_as) {
     const at = own.decision_owner;
-    if (!at?.thread || at.apart || at.told_at) return {};
+    if (kind !== 'card' || !at?.thread || at.apart || at.told_at) return {};
     const [{ readThreads }, { pointsAtCard }] = await Promise.all([import('../org/threads-store.js'), import('../org/card-pointer.js')]);
     const rows = (await readThreads(at.taskId).catch(() => null))?.threads;
     return !rows || pointsAtCard(at, at.taskId, card, rows) ? {} : unused(`waits on the card ${at.thread} you named before.`);

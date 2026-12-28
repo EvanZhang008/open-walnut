@@ -144,9 +144,11 @@ async function turnEndReport(
   const facts = leavesQuestion(report, prev) ? await askFactsOf(current, prev) : {};
   const open = withOpenQuestion(report, prev, facts, `task:${taskId}`, report.at);
   report = open.report;
-  const { card, unused } = await cardForOwnAsk(taskId, report, settled);
-  // Naming the place the standing pass told it to leave the decision to, a letter, or a card of another task for that very ask, gives way that earlier ask too.
-  if (settled.same_as && !report.same_as && (card || (await import('./letter-pointer.js')).letterIdOf(settled.same_as) || (await import('./standing-pointer.js')).namesFollowed(current, settled.same_as))) report = { ...report, same_as: settled.same_as };
+  // Naming a card of another task, a letter, or a place it was told to leave the decision to, for that very ask by its id, gives way that earlier ask too.
+  const other = (await import('./letter-pointer.js')).letterIdOf(settled.same_as) ? 'letter' as const
+    : settled.same_as && (await import('./standing-pointer.js')).namesFollowed(current, settled.same_as) ? 'place' as const : undefined;
+  const { card, unused } = await cardForOwnAsk(taskId, report, settled, other);
+  if (card) report = { ...report, same_as: settled.same_as };
   // Named anew at this turn's end, a task is bound by its ask of now (decision-owner.ts), never by the pointer carried over.
   if (settled.same_as && settled.same_as.toLowerCase() === report.same_as?.toLowerCase() && (report.decision_owner?.apart || (await import('../decision-owner.js')).isTaskPointer(report.decision_owner))) report = { ...report, decision_owner: undefined };
   // An ask it said it handed a node above it (FOR_USER_ASK_SAME: rq-…) is a wait on that node, which
@@ -178,14 +180,14 @@ async function turnEndReport(
   if (!admitted) return null;
   // Kept as it was, with the place it was left to: this answer named none, so there is none to bind or to tell it of.
   if (open.kept && leftElsewhere(admitted) && !settled.same_as) { o.stays = true; return admitted; }
-  // Left to the place it named another way (a place it follows): used all the same.
+  // At the place it named already: used all the same.
   return boundReport(current, sessionId, unused && admitted.same_as !== settled.same_as ? notUsed(admitted, prev, settled.same_as!, unused, o) : admitted, prev, o, admitted === report ? saidId : undefined);
 }
 
 /** The place a report named that is not where its ask waits, with that ask: kept on it, so the same two are told once. */
 const unboundMark = (named: string, report: StatusReport): string => `${named} ${report.ask_id ?? ''}`;
 
-/** `report` kept without the card its session named for it, which is told so (`line`, own-ask-write.ts cardForOwnAsk). */
+/** `report` kept without the place its session named for it, which is told so (`line`, own-ask-write.ts cardForOwnAsk). */
 function notUsed(report: StatusReport, prev: StatusReport | undefined, named: string, line: string, o: { unbound?: string }): StatusReport {
   const same_as_unbound = unboundMark(named, report);
   if (prev?.same_as_unbound !== same_as_unbound) o.unbound = line;

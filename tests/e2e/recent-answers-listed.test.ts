@@ -54,7 +54,7 @@ import { createSessionRecord, updateSessionRecord } from '../../src/core/session
 import type { Task } from '../../src/core/types.js'
 
 const HEAD = 'The user answered these on cards of other tasks in the last 7 days'
-const RULE = 'An answer counts only for the very thing it was asked about, which that card\'s task carries out: do not ask that again or do it a second time, but never take it as his yes to another matter, or to the same step on another day, however close: ask him that one.'
+const RULE = 'An answer counts only for the very thing it was asked about, which that card\'s task carries out: do not ask that again or do it a second time, but never take it as his yes to another matter, or to the same step for another person, thing, amount or day, however close: ask him that one.'
 const ASK = 'Restart the greenhouse pump now, or wait for the timer to restart it tonight?'
 const PICKS = ['Restart it now', 'Wait for the timer']
 const WORKING = 'FOR_USER_STATE: working\nFOR_USER_NOW: Raking the lower beds.'

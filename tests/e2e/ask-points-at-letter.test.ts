@@ -99,9 +99,9 @@ const decisionLetter = (from: Worker, subject: string): Promise<LetterRecord> =>
 
 const pointAt = (s: Worker, sameAs: string, ask = `${s.title} cannot start until you have said how.`) =>
   call('PUT', `/api/v1/tasks/${s.id}/report`, { state: 'needs', ask, same_as: sameAs, ...KIND, ask_more: MORE }, s.sid)
-/** The answer of the status question at a turn's end, naming `same`. */
-const turnEnds = (s: Worker, same: string, ask = `${s.title} cannot start until you have said how.`) =>
-  applyStatusAnswer(s.id, s.sid, readStatusReport(`FOR_USER_STATE: needs-you\nFOR_USER_ASK: ${ask}\nFOR_USER_ASK_OWN: irreversible: ${KIND.user_kind_why}\nFOR_USER_ASK_SAME: ${same}\nFOR_USER_NOW: ready to start`)!, Date.now(), { bound: { sid: s.sid, since: new Date().toISOString() } })
+/** The answer of the status question at a turn's end, naming `same`; `askId`: the id it gives for the question it means. */
+const turnEnds = (s: Worker, same: string, ask = `${s.title} cannot start until you have said how.`, askId = '') =>
+  applyStatusAnswer(s.id, s.sid, readStatusReport(`FOR_USER_STATE: needs-you\nFOR_USER_ASK: ${ask}\nFOR_USER_ASK_OWN: irreversible: ${KIND.user_kind_why}\n${askId ? `FOR_USER_ASK_ID: ${askId}\n` : ''}FOR_USER_ASK_SAME: ${same}\nFOR_USER_NOW: ready to start`)!, Date.now(), { bound: { sid: s.sid, since: new Date().toISOString() } })
 
 async function settle(): Promise<void> {
   for (let i = 0; i < 4; i++) await syncUserStatuses(null, Date.now() + 60_000)
@@ -186,14 +186,43 @@ describe('a task leaves its decision to an open letter', () => {
     expect(notes(s)).toHaveLength(1)
   })
 
-  it('an ask it had put up itself gives way when its next turn names the letter', async () => {
+  /** `s` puts `ask` before him itself (task_report_set); the id of that question. */
+  const asksHimself = async (s: Worker, ask: string): Promise<string> => {
+    const r = await call('PUT', `/api/v1/tasks/${s.id}/report`, { state: 'needs', ask, ...KIND, ask_more: MORE }, s.sid)
+    expect(r.status, r.text).toBe(200)
+    return (await getTask(s.id)).status_report!.ask_id!
+  }
+
+  it('an ask it had put up itself gives way when its next turn names the letter for it, by the id of that ask', async () => {
     const l = await codeLetter('A door code for the cold frames')
     const s = await worker('Cold frame upload')
-    const r = await call('PUT', `/api/v1/tasks/${s.id}/report`, { state: 'needs', ask: `${s.title} cannot start until you have said how.`, ...KIND, ask_more: MORE }, s.sid)
-    expect(r.status, r.text).toBe(200)
-    expect(await turnEnds(s, l.id)).toBeTruthy()
+    const mine = await asksHimself(s, `${s.title} cannot start until you have said how.`)
+    // Whatever words the answer has for it.
+    expect(await turnEnds(s, l.id, 'The cold frames wait for your code.', mine)).toBeTruthy()
     await waitsOn(s, l)
+    expect(ridingLine(s.sid, `same-as:${s.id}`)).toBeUndefined()
     await setArchived(l.id, true)
+  })
+
+  it('a letter named with no id for it is for another question: the one it put up itself stays before him, also once he answered the letter', async () => {
+    const PAINT = 'Approve 400 for the bench paint and the varnish?'
+    const l = await decisionLetter(await worker('Boiler keeper'), 'Restart the boiler tonight?')
+    const s = await worker('Bench painting')
+    const mine = await asksHimself(s, PAINT)
+    expect(await turnEnds(s, l.id, 'Restart the boiler tonight?')).toBeTruthy()
+    await settle()
+    expect((await getTask(s.id)).user_status).toMatchObject({ state: 'needs', ask: PAINT })
+    // The session is told which question was not moved.
+    expect(ridingLine(s.sid, `same-as:${s.id}`)).toContain(`The letter ${l.id} you named was not used for your question "${PAINT}" (${mine}), which stays before him`)
+    await answerLetterAndDeliver(l.id, { actionId: 'bark' })
+    await settle()
+    await clock()
+    const now = Date.now() + 1000
+    expect(await applyStatusAnswer(s.id, s.sid, readStatusReport('FOR_USER_STATE: working\nFOR_USER_NOW: restarting the boiler')!, now, { bound: { sid: s.sid, since: new Date(now - 500).toISOString() } })).toBe(true)
+    await settle()
+    expect((await getTask(s.id)).user_status).toMatchObject({ state: 'needs', ask: PAINT })
+    expect((await getTask(s.id)).status_report).toMatchObject({ state: 'needs', ask: PAINT, ask_id: mine })
+    expect(notes(s)).toEqual([])
   })
 
   it('he answers another task\'s decision letter: told once, with the option and his words', async () => {

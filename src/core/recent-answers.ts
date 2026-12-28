@@ -43,7 +43,7 @@ const LINES_TRIED = 12;
 
 const head = (hidden: number): string =>
   `\n\nThe user answered these on cards of other tasks in the last 7 days (each is told to you once${hidden ? `; ${hidden} older ${hidden === 1 ? 'one is' : 'ones are'} not shown` : ''}):\n`;
-export const RECENT_ANSWERS_RULE = 'An answer counts only for the very thing it was asked about, which that card\'s task carries out: do not ask that again or do it a second time, but never take it as his yes to another matter, or to the same step on another day, however close: ask him that one.';
+export const RECENT_ANSWERS_RULE = 'An answer counts only for the very thing it was asked about, which that card\'s task carries out: do not ask that again or do it a second time, but never take it as his yes to another matter, or to the same step for another person, thing, amount or day, however close: ask him that one.';
 
 const bytes = (s: string): number => Buffer.byteLength(s);
 const cut = (s: string, max: number): string => (bytes(s) <= max ? s : `${truncateUtf8(s, max - 3).text}\u2026`);

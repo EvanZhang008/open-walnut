@@ -49,6 +49,7 @@ import { applyStatusAnswer } from '../../src/core/sessions/status-question.js'
 import { runStandingEnded } from '../../src/core/sessions/standing-asks.js'
 import { runCardAnswers } from '../../src/core/sessions/card-answered.js'
 import { followPlaceOf } from '../helpers/standing-mark.js'
+import { ridingLine } from '../../src/core/sessions/status-riding.js'
 import { recheckDue } from '../../src/core/sessions/needs-recheck.js'
 import { settleUserStatusSync, syncUserStatuses } from '../../src/core/user-status-sync.js'
 
@@ -95,10 +96,10 @@ const reply = async (thread: string, text: string, askId: string) => {
 }
 
 /** The turn-end status answer of `t`, stored the way a real one is. */
-async function turnEnd(t: Worker, ask: string, same?: string): Promise<void> {
+async function turnEnd(t: Worker, ask: string, same?: string, askId?: string): Promise<void> {
   const answer = readStatusReport([
     'FOR_USER_STATE: needs-you', `FOR_USER_ASK: ${ask}`, `FOR_USER_ASK_OWN: irreversible: ${KIND.user_kind_why}`,
-    'FOR_USER_ASK_NEW:', ...(same ? [`FOR_USER_ASK_SAME: ${same}`] : []), 'FOR_USER_NOW: the beds are ready',
+    'FOR_USER_ASK_NEW:', ...(askId ? [`FOR_USER_ASK_ID: ${askId}`] : []), ...(same ? [`FOR_USER_ASK_SAME: ${same}`] : []), 'FOR_USER_NOW: the beds are ready',
   ].join('\n'))!
   await new Promise((r) => setTimeout(r, 5))
   expect(await applyStatusAnswer(t.id, t.sid, answer, Date.now())).toBe(true)
@@ -257,9 +258,9 @@ describe('the doors that name the place', () => {
     await gaveWay(follower, keeper)
   })
 
-  it('an ask it wrote itself in an earlier turn gives way at a turn end that names the place', async () => {
-    const ASK = 'Mend the pond pump before the weekend, or order a new one from the nursery?'
-    const follower = await worker('Pond pump follower', 'Allotment', allotmentLead)
+  /** A task that wrote `ASK` itself in an earlier turn, and follows the card `th` of another team. */
+  async function wroteItself(title: string, ASK: string, th: string): Promise<{ keeper: Worker; follower: Worker; mine: string }> {
+    const follower = await worker(`${title} follower`, 'Allotment', allotmentLead)
     const own = await report(follower, ASK)
     expect(own.status, own.text).toBe(200)
     await settle()
@@ -268,11 +269,28 @@ describe('the doors that name the place', () => {
     await updateTaskRaw(follower.id, { status_report: { ...wrote, at: ago(10), turn_ended_at: ago(10), own_write_at: ago(10) } } as never, { source: 'test' })
     await settle()
     await updateSessionRecord(follower.sid, { turnEnds: { prev: ago(9), last: new Date().toISOString() } } as never)
-    const keeper = await worker('Pond pump keeper', 'Orchard', orchardLead)
-    await putCard(keeper.id, card(keeper.id, 'th-90ad0001', ASK))
-    await followPlaceOf(follower.id, keeper.id, 'th-90ad0001', `${follower.id}:status`)
-    await turnEnd(follower, ASK, keeper.id)
+    const keeper = await worker(`${title} keeper`, 'Orchard', orchardLead)
+    await putCard(keeper.id, card(keeper.id, th, ASK))
+    await followPlaceOf(follower.id, keeper.id, th, `${follower.id}:status`)
+    return { keeper, follower, mine: wrote.ask_id! }
+  }
+
+  it.each(['task', 'card'])('an ask it wrote itself in an earlier turn gives way at a turn end that names the place for it by its id (the place named by its %s)', async (by) => {
+    const th = by === 'task' ? 'th-90ad0001' : 'th-90ad0002'
+    const { keeper, follower, mine } = await wroteItself(`Pond pump ${by}`, `Mend the ${by} pond pump before the weekend, or order a new one from the nursery?`, th)
+    await turnEnd(follower, 'The pump waits for your word.', by === 'task' ? keeper.id : th, mine)
     await gaveWay(follower, keeper)
+    expect(ridingLine(follower.sid, `same-as:${follower.id}`)).toBeUndefined()
+  })
+
+  it.each(['task', 'card'])('a place named with no id for it: the ask it wrote itself stays before him, and its session is told which (the place named by its %s)', async (by) => {
+    const th = by === 'task' ? 'th-90ad0003' : 'th-90ad0004'
+    const ASK = `Approve 400 for the ${by} bench paint and the varnish?`
+    const { keeper, follower, mine } = await wroteItself(`Bench paint ${by}`, ASK, th)
+    const named = by === 'task' ? keeper.id : th
+    await turnEnd(follower, 'Restart the boiler tonight, or wait for Monday?', named)
+    await stillAsks(follower, ASK)
+    expect(ridingLine(follower.sid, `same-as:${follower.id}`)).toContain(`The ${by === 'task' ? 'place' : 'card'} ${named} you named was not used for your question "${ASK}" (${mine}), which stays before him`)
   })
 
   it('a teammate already waiting on it keeps waiting on it', async () => {
