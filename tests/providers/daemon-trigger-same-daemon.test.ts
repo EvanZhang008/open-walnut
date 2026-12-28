@@ -451,6 +451,31 @@ describe('two aliases of one daemon push one trigger set', () => {
     }
   })
 
+  // 2026-12-28 (CI): a trigger push looked at the pair in the same moment and forgot it; this look had
+  // read the record before that, found no clock any more, and kept the pair as new.
+  it('two looks at once at a mismatch that lasted both split the pair', async () => {
+    _resetSameDaemonMismatchForTesting()
+    const ssh = await connect('studio')
+    const net = await connect('studio-net')
+    expect(await recorded('studio')).toEqual(['studio-net'])
+    other = new MockDaemon()
+    other.enableTriggers()
+    await other.start()
+    net.disconnect()
+    await net.connectDirect(`ws://127.0.0.1:${other.port}`)
+    await waitFor(() => net.liveInstanceId === other.instanceId && ssh.liveInstanceId === daemon.instanceId)
+    const t0 = Date.now()
+    const clock = vi.spyOn(Date, 'now').mockImplementation(() => t0)
+    try {
+      expect(await sameDaemonHosts('studio-net')).toEqual(['studio', 'studio-net'])
+      clock.mockImplementation(() => t0 + MISMATCH_GRACE_MS)
+      expect(await Promise.all([sameDaemonHosts('studio-net'), sameDaemonHosts('studio-net'), sameDaemonHosts('studio')]))
+        .toEqual([['studio-net'], ['studio-net'], ['studio']])
+    } finally {
+      clock.mockRestore()
+    }
+  })
+
   it('an alias with no instance id and no record is its alias alone, as before', async () => {
     expect(await sameDaemonHosts('nowhere')).toEqual(['nowhere'])
   })

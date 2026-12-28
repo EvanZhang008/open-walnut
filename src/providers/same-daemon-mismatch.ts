@@ -30,15 +30,16 @@ const pairKey = (a: string, b: string): string => (a < b ? `${a}\n${b}` : `${b}\
 /**
  * The links of `host` and `other`, recorded as one daemon, name different instances now: true when
  * that has lasted MISMATCH_GRACE_MS (forget the pair), false while it is new (keep it as one daemon).
+ * The clock stays once it lasted: another look that read the pair's record before the first one forgot
+ * it says the same, and does not start a new clock and keep the pair (2026-12-28).
  */
 export function mismatchLasted(host: string, other: string, now: number = Date.now(), graceMs: number = MISMATCH_GRACE_MS): boolean {
   const key = pairKey(host, other)
   const prev = seen.get(key)
   const w = prev && now - prev.last <= MISMATCH_STALE_MS ? prev : { since: now, last: now }
   w.last = now
-  if (now - w.since < graceMs) { seen.set(key, w); return false }
-  seen.delete(key)
-  return true
+  seen.set(key, w)
+  return now - w.since >= graceMs
 }
 
 /** Their links name one instance again, or one of them is down: a later mismatch starts its own clock. */
