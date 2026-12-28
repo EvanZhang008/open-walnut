@@ -417,7 +417,11 @@ test('an answer written on the thread is in the question it answers; what he loo
     await expect(lock.filter({ hasText: reply })).toHaveCount(1, { timeout: 30_000 })
     await framesDrawn(page, 10)
   }
-  await say('It sticks, a locksmith is asked.', 'working')
+  // Nor is a word on the way: its card calls it handled too, so it is under that line (9de0ce8883).
+  await nodeSays(request, look!.lead, thread.id, { reply: 'It sticks.', state: 'working' })
+  await framesDrawn(page, 60)
+  await expect(lock).toHaveCount(0)
+  await say('It sticks, a locksmith is asked.', 'answered')
   await expect(lock, 'the question and its answer are one item').toHaveCount(1)
   // He reads further down: longer words there move nothing he looks at, and the dot at the top says so.
   // One no test before this has acknowledged: a read one is under the line at the end, and never comes in as he scrolls.
