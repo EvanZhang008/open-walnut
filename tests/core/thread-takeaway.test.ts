@@ -89,6 +89,8 @@ describe('fallbackTakeaway', () => {
   it('reads the last prose paragraph: no heading, code fence, table or markdown mark', () => {
     expect(fallbackTakeaway('The loader fills **every** `shard` before the first request.\n\n```\ncode block\n```\n\n| a | b |\n|---|---|')).toBe('The loader fills every shard before the first request.');
     expect(fallbackTakeaway('One. Two. Three.')).toBe('One.');
+    // The tag an answer stands in, as a turn's raw text carries it.
+    expect(fallbackTakeaway('<walnut-ask-answer thread="3" name="flash">\nA long flash lasts about two seconds.\n</walnut-ask-answer>')).toBe('A long flash lasts about two seconds.');
     expect(fallbackTakeaway(`${'word '.repeat(60)}end.`)).toMatch(/^(word )+word\u2026$/);
     // CJK sample ("the cache warms at startup because the loader fills it first"), as escapes.
     const cjk = '\u7f13\u5b58\u5728\u542f\u52a8\u65f6\u9884\u70ed\u56e0\u4e3a\u52a0\u8f7d\u5668\u4f1a\u5148\u586b\u5145\u3002';

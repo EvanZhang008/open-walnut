@@ -14,6 +14,8 @@ const TAKEAWAY_PREAMBLE_PATTERNS: readonly RegExp[] = [
   /^Let me /i,
   /^OK[,.]/i,
 ];
+/** What an answer to a side question stands in (ask-thread.ts): never words of it. */
+const ANSWER_TAG = /<\/?walnut-ask-answer\b[^<>]*>/gi;
 const FALLBACK_TAKEAWAY_MAX = 160;
 const CJK = /[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]/g;
 
@@ -50,7 +52,7 @@ function sentencesOf(paragraph: string): string[] {
 }
 
 function lastParagraph(markdown: string): string {
-  const noFences = markdown.replace(/```[\s\S]*?(```|$)/g, '\n\n');
+  const noFences = markdown.replace(/```[\s\S]*?(```|$)/g, '\n\n').replace(ANSWER_TAG, '');
   const paras = noFences.split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean)
     .filter((p) => !p.split('\n').every((l) => /^\s*\|/.test(l)));
   return paras.length ? stripMarkdown(paras[paras.length - 1]) : '';
