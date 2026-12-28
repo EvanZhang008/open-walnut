@@ -50,7 +50,7 @@ import { ASK_OVER, type AskOver } from '../ask-decision.js';
 import type { ThreadWriter } from './thread-message-types.js';
 import { fileCarried, fileReplies, fileSummary, wasAsked, type AskedBy } from './thread-requests-replies.js';
 import { fileUnrecorded } from './thread-unrecorded-write.js';
-import { fileAsks } from './ask-unfiled.js';
+import { fileAsks, releaseHeld } from './ask-unfiled.js';
 import { placeWords, settlePlace, settleReport, standAgain } from './report-said.js';
 import { plainLabels } from '../../lib/card-question.js';
 import { endDecided, askSameOnce, keepMoved, keepUndecided, type PointsThere } from './undecided-write.js';
@@ -213,7 +213,7 @@ export function withRequests(cur: ThreadsFile, next: ThreadsFile, o: WithRequest
   if (!o.move) for (const e of live) if (acting(e)) keepChoices(e, curThreads.get(e.t.id));
   const reactions = numberRequests(live, marks, curThreads, heldBefore);
   // A decision only its card shows gets its message here, so all below treats it as any other; an Undo gives back what was.
-  if (!o.move?.back) { fileAsks(touched, curThreads); cur = { ...cur, threads: cur.threads.map((t) => curThreads.get(t.id) ?? t) }; }
+  if (!o.move?.back) { fileAsks(touched, curThreads, o.at); cur = { ...cur, threads: cur.threads.map((t) => curThreads.get(t.id) ?? t) }; }
   const holds = o.file && live.find((e) => e.t.id === o.file!.thread && acting(e));
   if (holds) o.file!.put(holds);
   const again: AskedAgain = (e, askId, since) => askedAgain(curThreads.get(e.t.id), askId, since);
@@ -257,6 +257,7 @@ export function withRequests(cur: ThreadsFile, next: ThreadsFile, o: WithRequest
   if (o.move?.sameDecision) for (const e of live) if (e.t.was?.some((id) => !curThreads.get(e.t.id)?.was?.includes(id))) askSameOnce(e, o.at, curThreads.get(e.t.id));
   // Last, on every write: a question he has decided, wherever it was asked, waits nowhere.
   endDecided(live, curThreads, o.at, { points: o.points, standIn: o.standIn, twins: o.twins });
+  if (!o.move) for (const e of live) if (e.changed) releaseHeld(e, curThreads.get(e.t.id));
   for (const e of live) keepWords(e, curThreads, curThreadOf);
 
   // Each message's number in its thread and each reply's id, on everything the write left (a move too; a merge's closed record says where its first post went).

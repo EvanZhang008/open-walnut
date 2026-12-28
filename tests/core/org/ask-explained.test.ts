@@ -305,6 +305,14 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
     expect(said.filter((r) => r.acted).map((r) => r.text).sort()).toEqual([N(0), N(1), N(2)].sort())
   })
 
+  it.each(Object.keys(WAYS).filter((way) => REPORTS_OWN.test(way)))('%s: the agent says it works on, and the question has all its words still', async (way) => {
+    await WAYS[way]![0](); const [was] = await asking(), says = drawn(was).says
+    expect(says).toContain(FIRST)
+    await later(); await patchThread(id, was.id, { state: 'working', reply: 'I ask the yard for its price first.' } as Any, `task:${id}` as Any); await derive()
+    const [now] = await asking()
+    expect([now?.id, drawn(now).says.includes(FIRST)]).toEqual([was.id, true])
+  })
+
   it.each(['working', 'pending', 'answered'])('a write that says %s and asks nothing takes nothing from the question that waits: the report\'s part stays in it, and nothing is put behind Earlier', async (state) => {
     await card(); await later(); await turnEnds(answer(ASK, N(0)))
     const asked = () => last().then((t) => replies(t).filter((r) => r.kind === 'ask' && !r.acted).map((r) => r.text)), before = await asked()

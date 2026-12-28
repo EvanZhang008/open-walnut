@@ -54,10 +54,11 @@ describe.each([['files', false], ['the database', true]] as const)('a decision w
   })
 
   /** Older cards: the decision's message asks the bare question, and what he decides by stands over it on the card, or in a message counted as handled. */
-  const older = async (handled: boolean) => {
+  const older = async (handled: boolean, more?: Raw) => {
     const file = structuredClone(await readThreads(N)) as Raw, t = file.threads.find((x: Raw) => x.id === id), m = t.messages.find((x: Raw) => x.replies?.some((r: Raw) => r.kind === 'ask')), ask = m.replies.find((r: Raw) => r.kind === 'ask')
     ask.text = ask.ask
     if (handled) m.replies.unshift({ id: 'rp-00000000beda', name: 'A9', kind: 'update', from: 'summary', text: WORDS, at: ask.at, filedAt: ask.filedAt, by: BY, acted: { at: ask.at, how: 'done' } })
+    if (more) m.replies.unshift({ id: 'rp-00000000beda', name: 'A9', kind: 'update', from: 'summary', text: WORDS, at: ask.at, filedAt: ask.filedAt, by: BY, ...more })
     closeThreadsDb(); _resetThreadsBackendForTesting(false); await rewriteThreads(N, () => ({ file, ids: new Set([id]) })); _resetThreadsBackendForTesting(onDb)
   }
   it.each([['wip', 'working', false], ['snoozed', 'pending', false], ['done', 'answered', false], ['wip, the words in a handled message', 'working', true]])('a write that says %s leaves an older card\'s question the words over it', async (_how, state, handled) => {
@@ -67,6 +68,55 @@ describe.each([['files', false], ['the database', true]] as const)('a decision w
     expect([waits(after), status5Of(after as never, Date.now()).thread]).toEqual([[['Oak or pine?', 'Oak,Pine']], 'decide'])
     // Said once: a second write changes it no more.
     expect(said(await node({ state, reply: 'The gate is painted.' })).filter(([kind]) => kind === 'ask')).toEqual([['ask', WORDS, 'unread']])
+  })
+
+  const twin = (t: Raw) => said(t).filter(([kind, text]) => kind === 'words' && text === WORDS).map(([, , how]) => how)
+  it.each([['wip', 'working'], ['snoozed', 'pending'], ['done', 'answered']])('a write that says %s: an unread message with the question\'s very words is held by the question, which has them', async (_how, state) => {
+    await older(false, {})
+    const after = await node({ state, reply: MORE })
+    expect([said(after).filter(([kind]) => kind === 'ask'), twin(after)]).toEqual([[['ask', WORDS, 'unread']], ['done']])
+    expect([waits(after), status5Of(after as never, Date.now()).thread]).toEqual([[['Oak or pine?', 'Oak,Pine']], 'decide'])
+    // It goes on so while the question waits.
+    const later = await node({ state, reply: 'The gate is painted.' })
+    expect([said(later).filter(([kind]) => kind === 'ask'), twin(later)]).toEqual([[['ask', WORDS, 'unread']], ['done']])
+  })
+
+  it.each([['on the card', false], ['in an unread message', true]])('a card an older version took out of needs, its question left bare and the words %s: the agent\'s next write gives the question its words', async (_where, message) => {
+    await older(false, message ? {} : undefined)
+    const file = structuredClone(await readThreads(N)) as Raw, t = file.threads.find((x: Raw) => x.id === id), ask = t.messages.flatMap((m: Raw) => m.replies ?? []).find((r: Raw) => r.kind === 'ask')
+    Object.assign(ask, { undecided: true, keptOpen: ask.at }); Object.assign(t, { state: 'working', replyAt: ask.at, ...(message ? { reply: 'Working on it.', replyAt: new Date().toISOString() } : {}) }); delete t.options
+    closeThreadsDb(); _resetThreadsBackendForTesting(false); await rewriteThreads(N, () => ({ file, ids: new Set([id]) })); _resetThreadsBackendForTesting(onDb)
+    expect(waits(await card())).toEqual([['Oak or pine?', 'Oak,Pine']])
+    const after = await node({ state: 'working', reply: MORE })
+    expect([said(after).filter(([kind]) => kind === 'ask'), twin(after)]).toEqual([[['ask', WORDS, 'unread']], message ? ['done'] : []])
+    expect(waits(after)).toEqual([['Oak or pine?', 'Oak,Pine']])
+  })
+
+  it.each<[string, string, () => Promise<unknown>]>([
+    ['he chose: he decided on those words', 'done', () => fileThreadMessage(N, { text: 'Oak', via: 'follow-up', threadId: id, at: new Date().toISOString() } as never)],
+    ['he answered in words of his own, in its field', 'done', async () => {
+      const m = (await card()).messages.find((x: Raw) => x.replies?.some((r: Raw) => r.kind === 'ask')), ask = m.replies.find((r: Raw) => r.kind === 'ask')
+      await fileThreadMessage(N, { text: 'The one that lasts, please', via: 'follow-up', threadId: id, re: m.id, reReplies: [ask.name], at: new Date().toISOString() } as never)
+    }],
+    ['the agent says it is void: he never read them', 'unread', () => node({ outdated: 'The fence was sold.' })],
+    ['asked again in more words that hold them, then void', 'unread', async () => { await node({ state: 'needs', ask: 'Oak or pine?', reply: `${WORDS} Oak rose to 40.`, options: ['Oak', 'Pine'], user_kind: 'user_own', user_kind_why: 'It is his fence.' }); expect(twin(await card())).toEqual(['done']); await node({ outdated: 'The fence was sold.' }) }],
+    ['the agent asks another question in its place', 'unread', () => node({ state: 'needs', ask: 'Paint it green?', reply: 'Paint it green? The old paint is off.', options: ['Green', 'White'], user_kind: 'user_own', user_kind_why: 'It is his fence.' })],
+  ])('the question ends, %s', async (_how, how, end) => {
+    await older(false, {}); await node({ state: 'working', reply: MORE })
+    expect(twin(await card())).toEqual(['done'])
+    await end()
+    const over = await card()
+    expect(waits(over).map(([ask]) => ask)).not.toContain('Oak or pine?')
+    expect(twin(over)).toEqual([how])
+    // Once: the next write changes it no more.
+    expect(twin(await node({ state: 'working', reply: 'The gate is painted.' }))).toEqual([how])
+  })
+
+  it.each<[string, Raw]>([['more than the question', { text: `${WORDS} The old posts are behind the shed.` }], ['put aside by him', { snoozed: { until: new Date(Date.now() + 3_600_000).toISOString(), at: new Date().toISOString(), by: 'human' } }]])('a message that is %s stays as he has it, and the question has its words all the same', async (_how, more) => {
+    await older(false, more)
+    const was = said(await card()).filter(([kind]) => kind === 'words'), after = said(await node({ state: 'answered', reply: MORE }))
+    expect(after.filter(([kind]) => kind === 'ask')).toEqual([['ask', WORDS, 'unread']])
+    expect(after.filter(([kind]) => kind === 'words')).toEqual([...was, ['words', MORE, 'unread']])
   })
 
   it('a note under the words of an older card\'s question is kept as a message of its own', async () => {
