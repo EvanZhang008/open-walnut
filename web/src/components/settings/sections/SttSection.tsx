@@ -55,7 +55,7 @@ function ReadingSpeedRow({ config, onSave }: { config: Config; onSave: OnSave })
     (speed) => save((c) => ({ tts: { ...c.tts, speed: Number(speed) } as Config['tts'] }), { rowKey: 'tts.speed' }),
     { rowKey: 'tts.speed' });
   return <SettingsRow label="Reading speed" error={setting.error}
-    help="How fast voice mode reads answers, from the next sentence on. ElevenLabs and the iPhone app keep their own speed for now."
+    help="How fast voice mode reads answers, from the next sentence. ElevenLabs and the iPhone app keep their own speed."
     control={<SegmentedControl aria-label="Reading speed" data-testid="tts-speed" value={setting.value} onChange={setting.set} disabled={setting.busy}
       options={speedPicks(Number(setting.value)).map((s) => ({ value: String(s), label: `${s}\u00d7`, testId: `tts-speed-${s}` }))} />} />;
 }
