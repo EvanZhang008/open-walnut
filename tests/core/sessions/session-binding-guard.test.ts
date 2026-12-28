@@ -18,6 +18,8 @@
 import { describe, it, expect } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
+import ts from 'typescript'
+import { callsOf } from '../../helpers/source-calls'
 
 const ROOT = path.resolve(__dirname, '../../..')
 const SRC = path.join(ROOT, 'src')
@@ -101,7 +103,11 @@ describe('what a session is bound to changes through bindSession', () => {
     expect(raw).toEqual(['src/core/session-tracker.ts'])
     const tracker = fs.readFileSync(path.join(ROOT, raw[0]!), 'utf8')
     expect(tracker.match(/UPDATE sessions SET[^;'"`]*\btask_id\b/gi)).toHaveLength(1)
-    expect(tracker.slice(tracker.indexOf('async function retaskSessionRows'))).toMatch(/announceRetaskedSessions\(sessions\);[\s\S]{0,300}hostTasksChanged\(/)
+    // The function that writes it, read whole: it holds the raw write and tells the hosts.
+    const writer = ts.createSourceFile(raw[0]!, tracker, ts.ScriptTarget.Latest, true).statements
+      .find((s): s is ts.FunctionDeclaration => ts.isFunctionDeclaration(s) && s.name?.text === 'retaskSessionRows')
+    expect(writer?.getText()).toMatch(/UPDATE sessions SET task_id/)
+    expect(callsOf(writer!.getText(), 'hostTasksChanged')).toHaveLength(1)
   })
 
   it('both callers bind through bindSession, and only the binding asks a host to', () => {

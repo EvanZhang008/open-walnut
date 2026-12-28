@@ -40,7 +40,7 @@ vi.mock('../../../src/core/server-role.js', async (orig) => ({
 
 import { WALNUT_HOME } from '../../../src/constants.js'
 import {
-  createSessionRecord, getSessionByClaudeId, updateSessionRecord, _resetSessionTrackerForTesting,
+  createSessionRecord, getSessionByClaudeId, updateSessionRecord, updateSessionRecordConditionally, _resetSessionTrackerForTesting,
 } from '../../../src/core/session-tracker.js'
 import {
   _resetHostBindsForTesting, bindOwnSession, bindSession, hostBindingOf, hostBindsSessions,
@@ -281,8 +281,8 @@ describe('a session its host judges, on that host', () => {
   })
 
   it('that names a task alone (one deleted or merged away) is no activity in the session', async () => {
-    const before = (await getSessionByClaudeId(OWN))!.lastActiveAt
-    await new Promise((resolve) => { setTimeout(resolve, 5) })
+    const before = '2026-01-02T03:04:05.000Z'
+    await updateSessionRecordConditionally(OWN, { title: 'Quiet for months' }, () => true, { setLastActiveAt: before })
     await bindOwnSession(OWN, { taskId: 'task-9' })
     const row = await getSessionByClaudeId(OWN)
     expect(row).toMatchObject({ taskId: 'task-9', lastActiveAt: before })
