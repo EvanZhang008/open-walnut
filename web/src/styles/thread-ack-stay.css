@@ -9,7 +9,8 @@
    card whose boxes are all greyed (its dot, below) read the same ones. */
 .org-thread,
 .thread-time-item,
-[data-ack-stay-box] {
+[data-ack-stay-box],
+.wn-notice.is-stay {
   --ack-stay-mix: 9%;
   --ack-stay-ground: color-mix(in srgb, var(--fg) var(--ack-stay-mix), var(--bg));
   --ack-stay-words: color-mix(in srgb, var(--fg) 68%, var(--ack-stay-ground));
@@ -24,10 +25,17 @@
 /* A card drawn as boxes paints its ground from --thread-ground (thread-card-boxes.css): greyed, that
    ground is the stay's, whichever sheet loads first (same specificity: the order once kept it light). */
 .org-thread:is(.is-boxed, .is-keys-below)[data-ack-stay] { --thread-ground: var(--ack-stay-ground); }
-:root[data-theme="dark"] :is(.org-thread, .thread-time-item, [data-ack-stay-box]) { --ack-stay-mix: 15%; }
+:root[data-theme="dark"] :is(.org-thread, .thread-time-item, [data-ack-stay-box], .wn-notice.is-stay) { --ack-stay-mix: 15%; }
 @media (prefers-color-scheme: dark) {
-  :root:not([data-theme]) :is(.org-thread, .thread-time-item, [data-ack-stay-box]) { --ack-stay-mix: 15%; }
+  :root:not([data-theme]) :is(.org-thread, .thread-time-item, [data-ack-stay-box], .wn-notice.is-stay) { --ack-stay-mix: 15%; }
 }
+/* A notice greyed where it stands by his own press on it (the voice card once he turned voice off from
+   it, components/sessions/VoiceElsewhereCard.tsx): the same greys, on a solid ground (no glass under
+   greyed words), with the card's frame, its size and the keys it keeps as they were. It stays until he
+   clears it. */
+html .wn-notice.wn-notice.is-stay.is-stay { background: var(--ack-stay-ground); -webkit-backdrop-filter: none; backdrop-filter: none; }
+.wn-notice.is-stay :is(.wn-notice-who, .wn-notice-line) { color: var(--ack-stay-words); }
+.wn-notice.is-stay :is(.qb-avatar, .wn-notice-avatar) { filter: grayscale(1); opacity: 0.6; }
 /* A greyed box keeps its own outline's room: its ground is the grey, its line the faint one. */
 [data-ack-stay-box] {
   background-color: var(--ack-stay-ground) !important;

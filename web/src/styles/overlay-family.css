@@ -26,6 +26,13 @@
   /* Layers, lowest first. Everything that floats takes one of these. */
   --z-page-overlay: 45;    /* Home's side bar column laid over the task panel */
   --z-sheet: 9000;         /* a full-height sheet (Org chart, notes popup) */
+  /* The notice stack while the card that says voice is on is up (corner-stack.css): over a file's
+     own full screen (9290) and a drawing's (9295), under what opens from them (9300 and up). */
+  --z-notice-over-sheets: 9298;
+  /* A sheet a person works in for long that is drawn as a dialog (the Scratchpad, the composer's
+     Draw opened over a page): over the page's sheets (a file's 9290, a drawing's 9295), under the
+     notice stack while the voice card is up and under what opens from it (9300, dialogs, menus). */
+  --z-sheet-dialog: 9296;
   /* Dialogs and menus share ONE layer, so the one opened last (portalled later into <body>) is on
      top: a menu opened in a dialog sits over it, and a dialog opened over a menu left open (Usage &
      Budget from the model picker, an approval that arrives) sits over that menu. */

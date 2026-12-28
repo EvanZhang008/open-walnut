@@ -103,3 +103,29 @@
 .voice-reading-said {
   color: var(--fg);
 }
+
+/* The card that says voice is on, on every page but its session's (VoiceElsewhereCard.tsx): a notice
+   of the corner stack, drawn by NoticeCard. Its line names the task whole, never cut to two lines. */
+.voice-elsewhere .voice-elsewhere-line {
+  display: block;
+  -webkit-line-clamp: unset;
+  overflow: visible;
+}
+
+/* Its keys, under the words. */
+.voice-elsewhere-keys {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 4px;
+}
+
+/* The room of the close key, which the card has only once voice is off: its words wrap the same
+   before and after, so nothing in it moves when it greys. */
+.voice-elsewhere-no-close {
+  width: 24px;
+}
+/* The phone layout's close key is a finger wide (notice-close.css: 44px less its margins). */
+@media (max-width: 768px), (pointer: coarse) and (max-height: 500px) {
+  .voice-elsewhere-no-close { width: 30px; }
+}

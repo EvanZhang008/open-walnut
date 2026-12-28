@@ -29,6 +29,7 @@ import { PluginDialogHost } from '@/plugins/PluginDialogHost';
 import { PasswordsUnlockHost } from '@/plugins/PasswordsUnlockHost';
 import { DialogResizeEdges } from '@/components/common/DialogResizeEdges';
 import { ThreadLinksSwitch } from '@/components/org/ThreadLinksSwitch';
+import { VoiceElsewhereCards } from '@/components/sessions/VoiceElsewhereCard';
 import { isPopoutPath } from './openPopout';
 import { PopoutRoot } from './PopoutRoot';
 
@@ -67,5 +68,5 @@ function PopoutApp() {
   useHidesHighlights(true);
   // The hosts App mounts for a pop-out, all of them: a plugin's dialog opened here (a
   // walnut.ui.openDialog from its events) had nowhere to draw (tests/web/popout-light-entry-guard.test.ts).
-  return <><StaleBuildPill /><LinkCaptureHost /><PluginDialogHost /><PasswordsUnlockHost /><SessionRawViewHost /><SessionContextLayersHost /><AnywhereFileViewer /><ThreadLinksSwitch /><PopoutRoot /><DialogResizeEdges /></>;
+  return <><StaleBuildPill /><LinkCaptureHost /><PluginDialogHost /><PasswordsUnlockHost /><SessionRawViewHost /><SessionContextLayersHost /><AnywhereFileViewer /><ThreadLinksSwitch /><VoiceElsewhereCards /><PopoutRoot /><DialogResizeEdges /></>;
 }

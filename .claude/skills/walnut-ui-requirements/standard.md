@@ -515,7 +515,9 @@ round controls: "什么鬼东西都要是圆形的呀？所有东西都应该统
   the end of its first line. Closing never answers: a state banner hides until its words change
   (`useNoticeDismiss`, `web/src/utils/notice-dismiss.ts`), a toast or receipt goes now, a card that waits on an
   answer hides or folds to one line and stays the task's (the notification center and Needs you keep it). Only a
-  full-screen gate (sign-in) has none. A new card or notice is drawn by one of those parts, or its root class ends
+  full-screen gate (sign-in) has none, and one card while what it shows is still on: the card that says voice is
+  on while a press on its composer's voice keys would not land on them (`VoiceElsewhereCard`, over the full-screen sheets of a session, a file, a drawing and the Scratchpad and over the Draw dialog opened on a page, under every other dialog and the image and mail viewers; closing it would hide that the microphone is open,
+  so its own "Turn off voice" ends it and the greyed card left has its ×; `OPEN_WHILE_ON` in the guard). A new card or notice is drawn by one of those parts, or its root class ends
   in `-banner`, `-notice`, `-toast`, `-alert`, `-callout` or `-receipt`, so the guard finds it:
   `tests/web/notice-close-guard.test.ts`.
 - A card's text never hides what it asks: a question or why cut to its lines gets Show more /

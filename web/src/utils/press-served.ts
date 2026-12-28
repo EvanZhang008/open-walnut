@@ -50,6 +50,10 @@ export const BACKGROUND_PASSES = {
     files: ['web/src/components/common/update-notice-float.ts'],
     reads: 'the floating update notice\'s place above the composers on screen, read again after the page changed (the phone layout)',
   },
+  'voice keys': {
+    files: ['web/src/voice/voice-keys-seen.ts'],
+    reads: 'whether a press would land on the composer\'s voice keys, about once a second and after each press, only while a voice conversation is open',
+  },
 } as const;
 export type BackgroundPass = keyof typeof BACKGROUND_PASSES;
 

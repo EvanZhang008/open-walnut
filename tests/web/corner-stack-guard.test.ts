@@ -185,6 +185,8 @@ describe('one corner for every notice', () => {
       'web/src/components/common/FileAskNotice.tsx',
       // A host's first connect running in the background.
       'web/src/components/hosts/HostConnectCard.tsx',
+      // Voice conversation open while its composer's keys are out of sight.
+      'web/src/components/sessions/VoiceElsewhereCard.tsx',
     ]) expect(read(f), f).toMatch(/<CornerSlot order=\{CORNER_ORDER\.\w+\}[ >]/);
     expect(read('web/src/popout/openPopout.ts')).toMatch(/appendToCornerStack\(el, CORNER_ORDER\.flash\)/);
   });
@@ -214,6 +216,99 @@ describe('one corner for every notice', () => {
     const css = read('web/src/styles/corner-stack.css');
     expect(css).not.toMatch(/\.is-compact[^{]*notification-toast-body\s*\{\s*display:\s*none/);
     expect(css).toMatch(/:is\(\.is-compact, \.has-approval\)[^{]*notification-toast-body\s*\{[^}]*white-space:\s*nowrap;[^}]*text-overflow:\s*ellipsis/);
+  });
+
+  it('the card that says voice is on counts as a kind, and it alone is never hidden with the stack', () => {
+    const src = read('web/src/components/common/corner-stack.tsx');
+    // Counted with the other kinds: with it and two more (or one more in a short window) the stack takes its short forms.
+    expect(/const kinds = \[([^\]]*)\]/.exec(src)?.[1]).toContain("'.corner-slot-voice'");
+    // A microphone is open and no list elsewhere says so (2026-12-27): where the stack waits (no
+    // room beside the open notification center, the phone's drawer) this card stays, the other kinds
+    // taking no room, and with no room beside the center it stands at the rail.
+    expect(src).toMatch(/const voiceUp = !!stack\.querySelector\('\.corner-slot-voice > \*'\);/);
+    expect(src).toMatch(/stack\.classList\.toggle\('keeps-voice', voiceUp\);/);
+    expect(src).toMatch(/const from = centerOpen && noRoom && voiceUp \? railRight : beside;/);
+    const css = read('web/src/styles/corner-stack.css');
+    expect(css).toMatch(/\n\.corner-stack\.keeps-voice:is\(\.is-tucked, \.under-drawer, \.approval-dialog-open\) \{ visibility: visible; \}/);
+    expect(css).toMatch(/\n\.corner-stack\.keeps-voice:is\(\.is-tucked, \.under-drawer, \.approval-dialog-open\) > \.corner-slot:not\(\.corner-slot-voice\) \{ display: none; \}/);
+    // The approval dialog hides the whole stack from another sheet (2026-12-27: the card went with
+    // it). That rule has two classes, the one that keeps the card three: it holds whichever loads first.
+    const hides = cssRules('web/src/components/approvals/approvals.css').find((r) => /visibility:\s*hidden/.test(r.body) && /approval-dialog-open/.test(r.selector))!;
+    expect(hides.selector).toBe('.corner-stack.approval-dialog-open');
+    expect(read('web/src/components/common/corner-stack.tsx')).toMatch(/stack\.classList\.toggle\('approval-dialog-open', dialogOpen\);/);
+    // After the rule that hides the stack, which it undoes at the same weight.
+    expect(css.indexOf('.corner-stack.keeps-voice:is(')).toBeGreaterThan(css.indexOf('.corner-stack.under-drawer { visibility: hidden; }'));
+    // The room it covers is still published while it stays.
+    expect(src).toContain("stack.classList.contains('under-drawer')) && !stack.classList.contains('keeps-voice');");
+    // The card's slot is the one counted and kept.
+    expect(read('web/src/components/sessions/VoiceElsewhereCard.tsx')).toMatch(/<CornerSlot order=\{CORNER_ORDER\.voice\} className="corner-slot-voice">/);
+  });
+
+  it('while the voice card is up the stack stands over the full-screen sheets, and under what opens from one', () => {
+    // 2026-12-27: the card shows because something covers the voice keys. A file's own full screen
+    // (9290) painted over the stack (9200), so the card was under the very cover it tells of.
+    const token = Number(/--z-notice-over-sheets:\s*(\d+);/.exec(read('web/src/styles/overlay-family.css'))?.[1]);
+    expect(read('web/src/styles/corner-stack.css')).toMatch(/\n\.corner-stack\.keeps-voice \{ z-index: var\(--z-notice-over-sheets\); \}/);
+    const fileSheet = Number(/html \.file-content-view\.fv-fullscreen \{[^}]*z-index:\s*(\d+);/.exec(read('web/src/styles/fullscreen-tab.css'))?.[1]);
+    const drawing = Number(/export const FULLSCREEN_Z = (\d+);/.exec(read('web/src/components/drawing/drawing-overlay.ts'))?.[1]);
+    const sheet = Number(/--z-sheet:\s*(\d+);/.exec(read('web/src/styles/overlay-family.css'))?.[1]);
+    for (const under of [sheet, fileSheet, drawing]) {
+      expect(under).toBeGreaterThan(0);
+      expect(token).toBeGreaterThan(under);
+    }
+    // The open notification center shares the stack's own layer (9200): with no room beside it the
+    // card stands at the rail, over it, and was painted under it (2026-12-27, seen at 1060, 800 and
+    // 390 wide: tests/e2e/browser/voice-elsewhere.spec.ts presses the card there).
+    const stackLayer = Number(/z-index:\s*(\d+)/.exec(cssRules('web/src/styles/corner-stack.css').find((r) => r.selector === '.corner-stack')!.body)![1]);
+    const centers = [
+      cssRules('web/src/styles/globals.css').find((r) => r.selector === '.notification-panel' && /z-index/.test(r.body)),
+      cssRules('web/src/styles/phone-pages.css').find((r) => /^html body \.notification-panel\.nfc-panel-wide,/.test(r.selector)),
+    ].map((r) => Number(/z-index:\s*(\d+)/.exec(r!.body)![1]));
+    expect(centers.every((center) => center >= stackLayer), 'the center is at least at the stack\'s resting layer').toBe(true);
+    for (const center of centers) expect(token).toBeGreaterThan(center);
+    // The Scratchpad and the composer's Draw are drawn as dialogs (wn-scrim: --z-modal) and a person
+    // works in them for long: the card lay blurred under their scrim and took no press (2026-12-27).
+    // They take a layer of their own, over the page's sheets and under the card. Draw only when it
+    // opened over a page: from a composer inside a dialog it must stay over that dialog.
+    const sheetDialog = Number(/--z-sheet-dialog:\s*(\d+);/.exec(read('web/src/styles/overlay-family.css'))?.[1]);
+    expect(sheetDialog).toBeGreaterThan(Math.max(fileSheet, drawing));
+    expect(sheetDialog).toBeLessThan(token);
+    expect(read('web/src/styles/fullscreen-tab.css')).toMatch(/\nhtml \.notes-popup-sheet-overlay\.wn-scrim \{\s*z-index: var\(--z-sheet-dialog\);\s*\}/);
+    expect(read('web/src/components/chat/drawing-pad.css')).toMatch(/\nhtml \.drawing-app-overlay\.wn-scrim\.is-over-page \{\s*z-index: var\(--z-sheet-dialog\);\s*\}/);
+    expect(read('web/src/components/notes/GlobalNotesPopup.tsx')).toContain('className={`notes-popup-overlay notes-popup-sheet-overlay wn-scrim$');
+    const pad = read('web/src/components/chat/DrawingPad.tsx');
+    expect(pad).toContain("const [overPage] = useState(() => !document.querySelector('.wn-scrim'));");
+    expect(pad).toContain("className={`drawing-app-overlay wn-scrim${overPage ? ' is-over-page' : ''}$");
+    // The family's own scrim rule is the weaker one (one class), so these win wherever they load.
+    expect(read('web/src/styles/overlay-family.css')).toMatch(/\nhtml \.wn-scrim \{[^}]*z-index: var\(--z-modal\);/);
+    // A pop-out window draws a whole session panel and has no AppShell: the cards are mounted there too.
+    expect(read('web/src/App.tsx')).toMatch(/if \(isPopoutPath\(location\.pathname\)\) return <>[^\n]*<VoiceElsewhereCards \/>[^\n]*<PopoutRoot \/>/);
+    // A pop-out window is drawn by PopoutShell (main.tsx mounts it instead of App), so the card is mounted there too.
+    expect(read('web/src/popout/PopoutShell.tsx')).toMatch(/return <><StaleBuildPill \/>[^\n]*<VoiceElsewhereCards \/>[^\n]*<PopoutRoot \/>/);
+    // The confirm dialog a sheet opens and the update notice (9300), dialogs and menus (--z-modal) stay above it.
+    expect(token).toBeLessThan(9300);
+    expect(token).toBeLessThan(Number(/--z-modal:\s*(\d+);/.exec(read('web/src/styles/overlay-family.css'))?.[1]));
+  });
+
+  it('on a phone the voice card never lies over the top bar: the stack hangs under the bar while it is up', () => {
+    // 2026-12-27, a 390px window: the phone's stack lies over the top bar, as a passing notice may;
+    // this card has no close key while voice is on, and a press on Menu landed on it.
+    const phone = cssRules('web/src/styles/phone-layout.css');
+    const at = (selector: string) => phone.findIndex((r) => r.selector === selector);
+    const base = at('html body .corner-stack');
+    const under = at('html body .corner-stack.keeps-voice');
+    const drawer = at('html body .corner-stack.keeps-voice.under-drawer');
+    expect(base).toBeGreaterThan(-1);
+    expect(phone[base]!.body).toMatch(/top:\s*calc\(var\(--wn-safe-top\) \+ 8px\);/);
+    // Later than the rule it changes, and under the whole bar (its status row too).
+    expect(under).toBeGreaterThan(base);
+    expect(phone[under]!.body).toMatch(/top:\s*calc\(var\(--phone-topbar-h\) \+ \d+px\);/);
+    // The open drawer starts under the bar with its first links: there the card stands at the bottom.
+    expect(drawer).toBeGreaterThan(under);
+    expect(phone[drawer]!.body).toMatch(/top:\s*auto;\s*bottom:\s*calc\(var\(--wn-safe-bottom\) \+ \d+px\);/);
+    // The class is on the stack whenever the card is up, tucked or not.
+    expect(read('web/src/components/common/corner-stack.tsx')).toMatch(/stack\.classList\.toggle\('keeps-voice', voiceUp\);/);
+    expect(read('web/src/styles/phone-layout.css')).toMatch(/--phone-topbar-h: calc\(44px \+ var\(--wn-safe-top\) \+ var\(--phone-status-h, 0px\)\);/);
   });
 
   it('the stack reads no panel, composer, column or sheet geometry, and publishes the room it covers from its own box', () => {

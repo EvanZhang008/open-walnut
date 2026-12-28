@@ -24,6 +24,7 @@ import { useHidesHighlights } from './hooks/useHidesHighlights';
 import { UnpairedNotice } from './components/common/UnpairedNotice';
 import { ApprovalPrompts } from './components/approvals/ApprovalPrompts';
 import { HostConnectCard } from './components/hosts/HostConnectCard';
+import { VoiceElsewhereCards } from './components/sessions/VoiceElsewhereCard';
 import { PluginBoundary } from './components/common/PluginBoundary';
 import { PluginBounds } from './plugins/PluginBounds';
 import { LoadingState } from './components/common/EmptyState';
@@ -202,7 +203,7 @@ export function App() {
 
   // The Mac app's floating quick bar panel (desktop/QuickBarPanel.swift): the bar alone, no app around it.
   if (location.pathname === '/quickbar') return <QuickBarPanelPage />;
-  if (isPopoutPath(location.pathname)) return <><StaleBuildPill /><LinkCaptureHost /><PluginDialogHost /><PasswordsUnlockHost /><SessionRawViewHost /><SessionContextLayersHost /><AnywhereFileViewer /><ThreadLinksSwitch /><PopoutRoot /><DialogResizeEdges /></>;
+  if (isPopoutPath(location.pathname)) return <><StaleBuildPill /><LinkCaptureHost /><PluginDialogHost /><PasswordsUnlockHost /><SessionRawViewHost /><SessionContextLayersHost /><AnywhereFileViewer /><ThreadLinksSwitch /><VoiceElsewhereCards /><PopoutRoot /><DialogResizeEdges /></>;
 
   const isHome = isHomePath(location.pathname);
 
@@ -223,6 +224,7 @@ export function App() {
       <ApprovalPrompts />
       <QuickBarHost />
       <HostConnectCard />
+      <VoiceElsewhereCards />
       <FirstRunHost />
       <TopicDialogsHost />
       <DialogResizeEdges />

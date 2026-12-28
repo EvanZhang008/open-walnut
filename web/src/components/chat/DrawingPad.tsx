@@ -66,6 +66,9 @@ function DrawingAppDialog({ draftId, taskId, sessionId, onClose, onAttach, canAt
   const paneApp = useSessionPaneApps().find((app) => app.key === DRAWING_PANE_APP) ?? null;
   // A phone has no room beside the chat: the dialog stays its way there.
   const phone = usePhoneLayout();
+  // Opened over a page, with no dialog or sheet under it: it takes the sheets' layer, under the card
+  // that says voice is on (drawing-pad.css). Read once, before its own scrim is drawn.
+  const [overPage] = useState(() => !document.querySelector('.wn-scrim'));
   // The editor saves what it holds first (a new sketch becomes its file), so the pane opens that
   // same drawing with every stroke, never the one shown before New drawing or an older one.
   const besideChat = async (saveNow: () => Promise<string | null>) => {
@@ -100,7 +103,7 @@ function DrawingAppDialog({ draftId, taskId, sessionId, onClose, onAttach, canAt
     else if (e.key !== 'Tab') e.stopPropagation();
   };
   return createPortal(
-    <div className={`drawing-app-overlay wn-scrim${phone ? ' is-phone-layer' : ''}`} onKeyDown={onKeyDown}
+    <div className={`drawing-app-overlay wn-scrim${overPage ? ' is-over-page' : ''}${phone ? ' is-phone-layer' : ''}`} onKeyDown={onKeyDown}
       // The overlay itself is the outside: a press inside a portal of the editor (its menus and
       // modals) reaches here through React with another target, so it counts as inside.
       onPointerDown={(e) => { e.stopPropagation(); press.down(e.target === e.currentTarget); if (e.target === e.currentTarget) e.preventDefault(); }}

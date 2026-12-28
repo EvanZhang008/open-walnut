@@ -30,12 +30,21 @@ export const FULLSCREEN_YIELD_EVENT = 'fullscreen:yield';
  * task row, dock, chat session link, chat task link, the header's "Go to task",
  * fork chip, slash command) and the columns they open are few. `reason` lands in
  * the perf log as `interaction {name: fullscreen-yield, reason}`.
+ *
+ * `keep`: an element that must stay where it is (the panel a voice conversation runs in, for the
+ * voice card's "Back to session"). The sheet that holds it stays full screen: dropping it closes
+ * what the element stands in (a full-screen Board's card) and unmounts it. A sheet of this hook
+ * does not know its own element, so with `keep` inside one of them none of them leaves, also one
+ * that does not hold it (a sheet with a flag of its own can be full screen beside the one that
+ * holds a place): that one is left to its own close. The other listeners of the event (the
+ * Scratchpad) still give way.
  */
-export function yieldFullscreen(reason: string): void {
-  window.dispatchEvent(new CustomEvent(FULLSCREEN_YIELD_EVENT, { detail: { reason } }));
+export function yieldFullscreen(reason: string, keep?: Element | null): void {
+  const held = !!keep?.closest('.open-walnut-fullscreen');
+  window.dispatchEvent(new CustomEvent(FULLSCREEN_YIELD_EVENT, { detail: { reason, held } }));
   // A place full screen with no sheet on screen (a page not open now) would come
   // back over the column this opens: the yield ends it too.
-  clearFullscreen();
+  if (!held) clearFullscreen();
 }
 
 /**
@@ -283,7 +292,10 @@ export function useFullscreen(options: UseFullscreenOptions = {}) {
   useEffect(() => {
     if (!isFullscreen) return;
     const handleYield = (e: Event) => {
-      const reason = (e as CustomEvent<{ reason?: string }>).detail?.reason ?? 'unknown';
+      const detail = (e as CustomEvent<{ reason?: string; held?: boolean }>).detail;
+      // The sheet holds what the caller must keep on screen (yieldFullscreen `keep`): it stays.
+      if (detail?.held) return;
+      const reason = detail?.reason ?? 'unknown';
       traceInteraction('fullscreen-yield', { reason });
       leave();
     };

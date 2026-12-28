@@ -46,10 +46,12 @@ function OrbIcon({ phase, busy }: { phase: VoicePhase; busy: boolean }) {
   );
 }
 
-export function VoiceTalkButton({ onClick, disabled }: { onClick: () => void; disabled?: boolean }) {
+/** `keysRef` (here and on VoiceKeys): the composer's voice control, for the card that shows while it is out of sight (voice/voice-keys-seen.ts). */
+export function VoiceTalkButton({ onClick, disabled, keysRef }: { onClick: () => void; disabled?: boolean; keysRef?: (el: HTMLElement | null) => void }) {
   // The mic's twin beside it in the composer: an input-box tool, drawn by .mic-btn, not the button family.
   return (
     <button
+      ref={keysRef}
       type="button"
       className="mic-btn voice-talk-entry"
       onClick={onClick}
@@ -66,6 +68,19 @@ export function VoiceTalkButton({ onClick, disabled }: { onClick: () => void; di
 }
 
 /**
+ * The word the keys show for where the conversation is (VoiceKeys' `title`), for the card that says it
+ * on the other pages (VoiceElsewhereCard.tsx): one word in both places. tests/web/voice/voice-elsewhere.test.ts
+ * draws the keys in every state and fails when the two differ.
+ */
+export function voiceStatusWord(voice: Pick<VoiceConversation, 'state' | 'reading' | 'hearingMore'>): string {
+  const phase = voice.state?.phase;
+  if (!phase) return 'Opening the microphone';
+  if (phase === 'speaking' && !voice.reading) return GETTING_READY.title;
+  if (voice.hearingMore && (phase === 'transcribing' || phase === 'waiting')) return STATUS.listening.title;
+  return STATUS[phase].title;
+}
+
+/**
  * Voice conversation in the composer (2026-11-23, the user: the words he says show in the input
  * box, and the composer shows only a mic mark while it waits for his pause): the box keeps its
  * place, the live words go in it (ChatInput `voiceText`), and these keys stand where Talk was.
@@ -73,7 +88,7 @@ export function VoiceTalkButton({ onClick, disabled }: { onClick: () => void; di
  * cuts the answer short); Replay reads the last answer again; the x key goes back to the keyboard.
  * Stopping the turn is the composer's own stop key. The full answer streams into the transcript.
  */
-export function VoiceKeys({ voice }: { voice: VoiceConversation }) {
+export function VoiceKeys({ voice, keysRef }: { voice: VoiceConversation; keysRef?: (el: HTMLElement | null) => void }) {
   const state = voice.state;
   const phase: VoicePhase = state?.phase ?? 'paused';
   // An answer is on its way to the voice and nothing of it sounds yet (the local voice loads): not "Speaking".
@@ -91,7 +106,7 @@ export function VoiceKeys({ voice }: { voice: VoiceConversation }) {
   const hint = state ? (phase === 'listening' && state.heard ? HEARING_HINT : status.hint) : '';
   const canReplay = !!state?.lastSpoken && phase !== 'speaking' && phase !== 'transcribing' && !(phase === 'listening' && state.heard);
   return (
-    <span className={`voice-keys is-${phase}`} data-testid="voice-bar" data-phase={phase} data-engine={voice.engine ?? ''} role="group" aria-label="Voice conversation">
+    <span ref={keysRef} className={`voice-keys is-${phase}`} data-testid="voice-bar" data-phase={phase} data-engine={voice.engine ?? ''} role="group" aria-label="Voice conversation">
       <span className="voice-keys-status" data-testid="voice-status" aria-live="polite" title={hint}>{title}</span>
       {canReplay && (
         <button type="button" className="btn btn-icon" onClick={voice.replay} data-testid="voice-replay" title="Read the last answer again" aria-label="Read the last answer again">

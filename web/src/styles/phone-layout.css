@@ -551,6 +551,22 @@
     margin: 0;
   }
 
+  /* While the card that says voice is on is up (corner-stack.tsx keeps-voice) the stack hangs under
+     the top bar instead of over it: that card stays for as long as voice is on and has no close
+     key, so over the bar it kept Menu, the page's title and the notifications out of reach
+     (2026-12-27, a 390px window: a press on Menu landed on the card). The passing notices hang
+     under the bar with it for that while. */
+  html body .corner-stack.keeps-voice {
+    top: calc(var(--phone-topbar-h) + 6px);
+  }
+
+  /* Over the open drawer, which starts under the bar with its first links, the card stands at the
+     bottom of the screen instead (it alone is drawn there: corner-stack.css keeps-voice). */
+  html body .corner-stack.keeps-voice.under-drawer {
+    top: auto;
+    bottom: calc(var(--wn-safe-bottom) + 8px);
+  }
+
   /* It drops from the top edge it sits at (a swipe up sends it back, NotificationToaster). */
   html body .notification-toaster .notification-toast {
     max-width: none;

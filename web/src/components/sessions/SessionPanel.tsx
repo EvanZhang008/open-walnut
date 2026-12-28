@@ -254,6 +254,7 @@ import { useReaderSplit } from './useReaderSplit';
 import { experimentalOn, useExperimental, useThreadsKnown, useThreadsOn } from '@/hooks/useExperimental';
 import { writeAfterPaint } from '@/utils/write-after-paint';
 import { useVoiceConversation, type VoiceSendOptions } from '@/hooks/useVoiceConversation';
+import { useVoiceElsewhere, useVoiceEndsWithExperiment } from '@/hooks/useVoiceElsewhere';
 import { VoiceKeys, VoiceReadingLine, VoiceNotice, VoiceTalkButton } from './VoiceConversationBar';
 import { placeKeyOf } from './reading-place';
 import { TreeHalfContext, type TreeHalf } from './tree-half-context';
@@ -2833,6 +2834,7 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
     setPrefillNonce((n) => n + 1);
   }, []);
   const voice = useVoiceConversation(sessionId, sendVoice, keepVoiceWords, isStreaming || session?.process_status === 'running');
+  useVoiceEndsWithExperiment(voiceOn, voice);
   // Save for later (experimental): words put aside above the composer, sent only when the person
   // sends them, each exactly as a typed send (useSavedMessages, SavedStrip).
   const saveForLaterOn = useExperimental('chat_save_for_later');
@@ -3089,6 +3091,15 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
   // Header content — prefer the linked task title; fall back to session metadata.
   const sessionFallbackTitle = session?.title || session?.description || session?.slug || null;
   const headerTitle = (session?.taskId ? taskTitle : null) || sessionFallbackTitle;
+  // Voice open while its keys in this composer are not what the person sees: a card says so (voice/voice-elsewhere.ts).
+  // "Back to session" on that card: a chat hidden beside a file view, the changes or the board shows again, as the bar's own Show chat does.
+  const showChatForVoice = useLeanCallback(() => {
+    if (!chatCollapsedRef.current) return;
+    boardChatRevealed.current = true;
+    changedChatRevealed.current = true;
+    collapseChat(false);
+  }, [collapseChat]);
+  const voiceKeysRef = useVoiceElsewhere(voice, shownSignal, { sessionId, taskId: session?.taskId, title: headerTitle, inColumn: viewPlace === 'home-column', panel: panelRef, showChat: showChatForVoice });
   const activityAge = shownFullscreen && session?.lastActiveAt ? timeAgo(session.lastActiveAt).replace(/ ago$/, '') : '';
   const activityTimeTitle = activityAge ? `Last active: ${fullTime(session!.lastActiveAt!)}` : '';
 
@@ -4761,7 +4772,7 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
           <ChatInput
             sendBlocked={macSessionAway}
             sendSlot={voiceOn && !plainChat && !ownComposerLight && !macSessionAway
-              ? (voice.open ? <VoiceKeys voice={voice} /> : <VoiceTalkButton onClick={voice.start} />)
+              ? (voice.open ? <VoiceKeys voice={voice} keysRef={voiceKeysRef} /> : <VoiceTalkButton onClick={voice.start} keysRef={voiceKeysRef} />)
               : undefined}
             // Voice conversation: what is being said stands in the box while it is heard, and the
             // passage being read aloud stands right over the box (it belongs to the voice keys in it).

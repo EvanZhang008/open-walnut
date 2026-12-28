@@ -49,6 +49,10 @@ export const CORNER_ORDER = {
   /** A host's first connect running in the background (hosts/HostConnectCard.tsx): it stays
    *  for minutes, so it sits nearer the corner than the passing toasts, just above the approval card. */
   hostConnect: 28,
+  /** Voice conversation open while its composer's voice keys are out of sight (sessions/VoiceElsewhereCard.tsx):
+   *  it stays for as long as voice is on, so the passing notices stack above it and it keeps its place.
+   *  It says a microphone is open, so it alone is never hidden with the stack (sync: keeps-voice). */
+  voice: 29,
   /** Approval cards: a script waits on them, so they sit nearest the corner. */
   approvals: 30,
 } as const;
@@ -132,15 +136,22 @@ function sync(): void {
   // Only then: anywhere else a notice that cannot be seen is a notice lost.
   const sidebar = inFlowSidebar();
   const railRight = sidebar ? Math.max(0, Math.round(sidebar.getBoundingClientRect().right)) : 0;
-  const from = centerOpen ? Math.max(railRight, Math.round(center!.getBoundingClientRect().right)) : railRight;
+  const beside = centerOpen ? Math.max(railRight, Math.round(center!.getBoundingClientRect().right)) : railRight;
+  const noRoom = window.innerWidth - beside < STACK_WIDTH_PX + 32;
+  // The voice card says a microphone is open, and the center does not list it: it is never hidden.
+  // Where the stack waits (no room beside the center, the phone's drawer) it alone stays
+  // (corner-stack.css keeps-voice), at the rail when there is no room beside the center.
+  const voiceUp = !!stack.querySelector('.corner-slot-voice > *');
+  stack.classList.toggle('keeps-voice', voiceUp);
+  const from = centerOpen && noRoom && voiceUp ? railRight : beside;
   if (from > 0) stack.style.setProperty('--corner-stack-rail', `${from}px`);
   else stack.style.removeProperty('--corner-stack-rail');
-  stack.classList.toggle('is-tucked', centerOpen && window.innerWidth - from < STACK_WIDTH_PX + 32);
+  stack.classList.toggle('is-tucked', centerOpen && noRoom);
   // A crowded stack takes the short forms: every kind at once, or two in a short window, would
   // stand over a third of the page. Counted by the kinds shown, never by the stack's own height,
   // so the short forms do not undo the very reason for them. The phone has its own rules.
   const phone = window.matchMedia(PHONE_LAYOUT_QUERY).matches;
-  const kinds = ['.corner-slot-toasts', '.corner-slot-board', '.corner-slot-receipts', '.corner-slot-host-connect', '.corner-slot-approvals']
+  const kinds = ['.corner-slot-toasts', '.corner-slot-board', '.corner-slot-receipts', '.corner-slot-host-connect', '.corner-slot-voice', '.corner-slot-approvals']
     .filter((sel) => { const el = stack!.querySelector(sel); return !!el && el.childElementCount > 0 && shown(el); }).length;
   const crowded = kinds >= 3 || (kinds >= 2 && window.innerHeight < SHORT_WINDOW_PX);
   const compact = !phone && crowded;
@@ -199,7 +210,7 @@ function publishRoom(): void {
     && stack.scrollHeight > window.innerHeight - 2 * EDGE_PX - liftPx;
   stack.classList.toggle('is-overfull', overfull);
   const box = stack.getBoundingClientRect();
-  const hidden = stack.classList.contains('is-tucked') || stack.classList.contains('under-drawer');
+  const hidden = (stack.classList.contains('is-tucked') || stack.classList.contains('under-drawer')) && !stack.classList.contains('keeps-voice');
   const covers = box.height > 0 && !hidden && !window.matchMedia(PHONE_LAYOUT_QUERY).matches;
   const room = covers ? Math.max(0, Math.ceil(window.innerHeight - box.top)) + ROOM_AIR_PX : 0;
   // While it covers something every look gives it again: a box a route mounted since gets it too

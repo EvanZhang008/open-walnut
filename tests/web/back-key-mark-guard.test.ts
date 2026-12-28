@@ -57,6 +57,7 @@ const ALLOWED: Record<string, string> = {
   'web/src/components/passwords/LockScreens.tsx: back to': "not moved yet: the lock screen's link under its form (Back to unlock)",
   'web/src/apps/mail/AddAccountDialog.tsx: named back': "not moved yet: the add-account form's key back to the provider choice, whose words name the action (change provider)",
   'examples/plugins/walnut-demo/src/web.tsx: back to': "an example page's one link back to its app, drawn as the plain key",
+  'web/src/components/sessions/VoiceElsewhereCard.tsx: back to': "the voice card's way back beside Turn off voice: the two plain keys of the design the user chose (2026-12-27), a notice's actions, not a page's back key",
 }
 
 /** Files whose back key of words keeps the look of the row it stands in, and why. */

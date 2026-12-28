@@ -13,6 +13,9 @@
  *  - the × stops being the one NoticeClose, or the parts stop drawing it.
  * A member that is not a card or notice, or is closed by the card around it, is listed in NOT_A_CARD
  * with why; that list only shrinks.
+ *
+ * One card has no × on purpose, and only while what it shows is still on (OPEN_WHILE_ON): the card
+ * that says voice is on while the voice keys of its composer are out of sight.
  */
 import { describe, expect, it } from 'vitest';
 import fs from 'node:fs';
@@ -46,6 +49,17 @@ const NOT_A_CARD: Record<string, string> = {
   'web/src/components/settings/sections/RemoteHostReadiness.tsx:rh-receipt': 'the receipt\'s words; its × (rh-receipt-close) sits beside them',
   'web/src/components/common/PictureStrip.tsx:picture-strip-notice': 'the notice\'s words; its × sits beside them',
   'web/src/components/chat/SuggestCard.tsx:sug-receipt': 'the "Suggestion dismissed" line a closed suggestion leaves in the chat: history, the card was already closed',
+};
+
+/**
+ * `file:name` of a card that has no × while what it shows is still on, and why. The rule's one
+ * exception (2026-12-27, the user's decision on the voice card's design): closing the card would hide
+ * that the microphone is open, so the way to be rid of it is its own "Turn off voice", and the card it
+ * leaves has its ×. Not a list to add to: a notice that can be closed without hiding something
+ * that is still running gets its × like every other.
+ */
+const OPEN_WHILE_ON: Record<string, string> = {
+  'web/src/components/sessions/VoiceElsewhereCard.tsx:NoticeCard': 'voice is on while the voice keys of its composer are out of sight: no × until voice is off (its own key turns it off), then the greyed card has one',
 };
 
 /**
@@ -130,15 +144,34 @@ describe('every card and notice can be closed', () => {
   it('each one has its × (or is listed as no card, with why)', () => {
     const bad = members
       .filter((m) => !m.name.startsWith('role='))
-      .filter((m) => !m.closes && !(`${m.file}:${m.name}` in NOT_A_CARD))
+      .filter((m) => !m.closes && !(`${m.file}:${m.name}` in NOT_A_CARD) && !(`${m.file}:${m.name}` in OPEN_WHILE_ON))
       .map((m) => `${m.file}:${m.line} ${m.name}: ${m.text.slice(0, 100).replace(/\s+/g, ' ')}`);
     expect(bad, 'Give it its ×: a part\'s onClose, or <NoticeClose> at the end of its first line (standard.md "Cards")').toEqual([]);
   });
 
   it('the no-card list holds only members that are still there', () => {
     const names = new Set(members.map((m) => `${m.file}:${m.name}`));
-    const stale = Object.keys(NOT_A_CARD).filter((k) => !names.has(k));
+    const stale = [...Object.keys(NOT_A_CARD), ...Object.keys(OPEN_WHILE_ON)].filter((k) => !names.has(k));
     expect(stale, 'listed members that are gone: remove them').toEqual([]);
+  });
+
+  it('the voice card alone has no × while voice is on, and has one as soon as it is off', () => {
+    expect(Object.keys(OPEN_WHILE_ON)).toEqual(['web/src/components/sessions/VoiceElsewhereCard.tsx:NoticeCard']);
+    const cards = members.filter((m) => `${m.file}:${m.name}` in OPEN_WHILE_ON);
+    // As written: the card drawn once voice is off (greyed, `is-stay`) with its ×, and the one drawn
+    // while it is on with none. One element whose × came and went would read as closable here.
+    expect(cards.map((m) => ({ greyed: /\bis-stay\b/.test(m.text), closes: m.closes }))).toEqual([
+      { greyed: true, closes: true },
+      { greyed: false, closes: false },
+    ]);
+    // The card with no × holds the key that ends what it shows: the composer's own close, through the store.
+    const live = cards.find((m) => !m.closes)!;
+    expect(live.text).toMatch(/voiceElsewhere\.turnOff\(card\.id\)/);
+    expect(live.text).toContain('Turn off voice');
+    const store = read('web/src/voice/voice-elsewhere.ts');
+    expect(store).toMatch(/turnOff\(id: number\): void \{[\s\S]*?entry\.stop\(\);/);
+    // Greyed, it is cleared by its × alone; a card whose voice is on is never cleared.
+    expect(store).toMatch(/dismiss\(id: number\): void \{\s*if \(entries\.get\(id\)\?\.card\.state !== 'off'\) return;/);
   });
 
   it('each notice the scan cannot name still draws its own ×', () => {
