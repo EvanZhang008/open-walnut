@@ -89,7 +89,8 @@ class LoopGuard:
 `;
 
 export const MLX_SERVER_PY = `
-import json, os, select, socket, sys, tempfile, threading, time
+import json, os, sys, tempfile, threading, time
+import select, socket
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 MODEL_ID = sys.argv[1]
