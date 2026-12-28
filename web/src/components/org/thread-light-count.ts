@@ -3,11 +3,12 @@
  * at its foot are the counts the bar over the list says, of this one thread, his presses on it counted (thread-pressed.ts asksLeft,
  * core thread-sweep.ts sweepAsks). A thread an older server serves with no statuses says by its own state whether it asks.
  */
-import { useMemo, useRef } from 'react';
+import { useMemo } from 'react';
 import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
 import { decidesHere } from '@open-walnut/thread-view';
 import type { SweepAsks } from '../../../../src/core/org/thread-sweep';
 import type { Stay } from './ack-stay';
+import { useKeptByPress } from './kept-by-press';
 import { useAckStaysOf } from './ack-stay-store';
 import { requestHeads, runOfBox } from './request-runs';
 import { homeOf } from './light-request';
@@ -40,7 +41,7 @@ export function useOneAnswer(t: OrgThread, boxes: Pick<CardBoxes<OrgThreadMessag
     const heads = requestHeads(t), left = asksOn(t);
     return { requests: new Set([...(boxes.decision ? [boxes.decision] : []), ...boxes.open, ...boxes.earlier].map((b) => runOfBox(heads, b, homeOf(heads, t, b)))).size, asks: left.decide + left.read };
   }, [t, boxes]);
-  const one = useRef<boolean | null>(null);
+  const one = useKeptByPress<boolean | null>(t.id, 'one answer', null);
   if (one.current === null) one.current = requests === 1 && asks === 1; else if (asks > 1 || requests > 1) one.current = false;
   return one.current;
 }

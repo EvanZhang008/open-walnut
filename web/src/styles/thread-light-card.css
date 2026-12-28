@@ -173,9 +173,11 @@
   /* What the card is now comes under his press and the name must not wrap anew for it: it stands where "1 to decide" was, else at the
      end of the latest line, which is one line whatever it says, and which keeps that end free while it is open. */
   .thread-light-word { min-width: 0; }
+  /* Out of the row while it says nothing, as when it says it after his press: neither gives nor takes a gap there. */
+  .thread-light-word:empty { display: none; }
   .thread-light-word.is-just { position: absolute; inset-block-end: 0; inset-inline-end: 16px; line-height: 20px; }
   .thread-light-name:has(> .thread-light-just) ~ .thread-light-keys > .is-just { display: none; }
-  .thread-light-name:has(~ .thread-light-keys > .is-just:not([hidden])) > .thread-light-latest, .thread-light-latest[aria-expanded='true'] { max-width: calc(100% - 78px); }
+  .thread-light-name:not(:has(> .thread-light-just)):has(~ .thread-light-keys > .is-just:not([hidden])) > .thread-light-latest, .thread-light-latest[aria-expanded='true'] { max-width: calc(100% - 78px); }
   .thread-light-ago { display: none; }
   .thread-light-menu { margin-block: -6px; }
   .thread-light .org-request-title { position: relative; top: 0; display: block; }

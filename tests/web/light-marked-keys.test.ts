@@ -4,7 +4,7 @@
  */
 import { describe, expect, it } from 'vitest'
 import { parseHTML } from 'linkedom'
-import { LIGHT_HERE, markSweepFrame, markedIn, sweepAckOf, sweepOptionsOf, unopenedLeft } from '../../web/src/components/org/thread-sweep-frame'
+import { LIGHT_HERE, markSweepFrame, markedIn, sweepAckOf, sweepOptionsOf, unmarkedMany, unopenedLeft } from '../../web/src/components/org/thread-sweep-frame'
 import { UNOPENED } from '../../web/src/components/org/long-answer'
 
 const HERE = `${LIGHT_HERE}=""`
@@ -49,11 +49,17 @@ describe('the numbers, with an answer marked', () => {
   })
 })
 
-it('with no mark the keys act on the card as they did', () => {
-  const c = card(answer('a') + question('q') + FOOT)
-  expect(markedIn(c)).toBeNull()
-  expect(enter(c)).toEqual(['all'])
-  expect(numbers(c)).toEqual(['q1', 'q2'])
-  expect(enter(card(answer('a') + answer('b', { shut: true })))).toEqual(['a'])
+it('with no mark and one that waits, the keys act on that one', () => {
+  expect(enter(card(answer('a')))).toEqual(['a'])
+  expect(numbers(card(question('q')))).toEqual(['q1', 'q2'])
+})
+// 2026-12-28: he scrolled on from the marked one, the mark went, and one Enter read all five.
+it('with no mark and several that wait, no key acts', () => {
+  for (const c of [card(answer('a') + question('q') + FOOT), card(answer('a') + answer('b') + FOOT), card(question('p') + question('q'))]) {
+    expect(markedIn(c)).toBeNull()
+    expect(unmarkedMany(c)).toBe(true)
+    expect(sweepAckOf(c)).toBeNull()
+    expect(numbers(c)).toEqual([])
+  }
 })
 it('a card that is not drawn lighter has no mark', () => expect(markedIn(card(answer('a', { mark: HERE }), false))).toBeNull())

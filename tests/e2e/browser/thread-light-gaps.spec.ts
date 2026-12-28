@@ -214,7 +214,7 @@ for (const w of WIDTHS) {
     await framesDrawn(page, 20)
     expect(await moved(page, [it, close, it.getByTestId('org-thread-title'), it.getByTestId('org-thread-menu-btn'), it.locator('.org-request-head').first()], async () => {
       await key(it, 'Acknowledge').first().click()
-      await expect(it.getByTestId('org-thread-state-word')).toHaveText('All handled')
+      await expect(it.getByTestId('org-thread-state-word')).toHaveText('Done')
     }), 'his press moves nothing').toEqual([0, 0, 0, 0, 0])
     await expect(it.getByTestId('org-thread-state-word')).toBeVisible()
     await expect(close).toBeVisible()

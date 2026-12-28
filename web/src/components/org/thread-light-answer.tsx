@@ -10,6 +10,7 @@ import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
 import { STAY_LIVE } from '@/utils/stay-live';
 import { fullTime, pointInTimeBrief } from '@/utils/time';
 import { useAckStaysOf } from './ack-stay-store';
+import { useKeptByPress } from './kept-by-press';
 import { StandReadyContext } from './card-field-slot';
 import { LiveWhen } from './card-live-words';
 import { useEach } from './EachResponse';
@@ -64,7 +65,7 @@ export function LightAnswer({ t, each, leave, now, b, p, request, to, read, lone
   const { own, names, stay: mine, done: pressed, status, needs } = useEach(t, each, read);
   const foot = useContext(ReadTogether);
   // The press on a lone answer names the box too, so its Undo is the Request's.
-  const was = useRef<readonly string[]>([]);
+  const was = useKeptByPress<readonly string[]>(t.id, own && `answer ${own.id}`, []);
   if ((each.acks.length || lone?.acks.length) && !pressed && !lone?.stay.on) was.current = [...names, ...(lone?.acks ?? [])].map((a) => a.id);
   const stay = lone && !mine.undo ? lone.stay : mine;
   const done = pressed || (!!lone && (lone.stay.on || !!lone.stay.whole));

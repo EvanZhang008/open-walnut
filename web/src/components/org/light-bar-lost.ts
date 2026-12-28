@@ -20,7 +20,7 @@ export function nextLost(root: Element, lost: readonly NotSent[], last: string |
 }
 
 /** It is over what he sees. */
-export const lostIsUp = (root: HTMLElement, lost: readonly NotSent[], last: string | null): boolean => { const el = nextLost(root, lost, last)?.el; return !!el && offOf(root, el) < -4; };
+export const lostIsUp = (root: HTMLElement, lost: readonly NotSent[], last: string | null): boolean => { if (!lost.length) return false; const el = nextLost(root, lost, last)?.el; return !!el && offOf(root, el) < -4; };
 
 /** To it. One drawn takes no focus from the bar: the card's keys would act on what the card has to read. */
 export function goToLost(l: LightSweep, root: HTMLElement, { lost, el }: { lost: NotSent; el: HTMLElement | null }): void {

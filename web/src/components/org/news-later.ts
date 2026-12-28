@@ -10,7 +10,7 @@
  */
 import type { OrgThread } from '@/api/org-threads';
 import { hisOwnAct, type ThreadReply } from '../../../../src/core/org/thread-requests';
-import { messageStatus, status5Of, statusItemsOf, type Status5, type Status5Thread } from '../../../../src/core/org/thread-status5';
+import { messageStatus, needsHim5, status5Of, statusItemsOf, type Status5, type Status5Thread } from '../../../../src/core/org/thread-status5';
 
 type Answer = OrgThread['messages'][number]['answer'];
 type Holder = { id?: string; replies?: readonly ThreadReply[]; answer?: Answer; readAt?: string };
@@ -25,7 +25,7 @@ const ASKS = ['state', 'ask', 'needsAt', 'options', 'askId', 'letter', 'choice']
 type Fields = Partial<Record<(typeof SAID)[number] | (typeof ASKS)[number], unknown>>;
 
 /** One answer that waits. `on`: the message of his it is under (POST: none). */
-export interface Waits { on: string; reply: ThreadReply; /** It asks him to decide. */ decides: boolean }
+export interface Waits { on: string; reply: ThreadReply; /** It asks him to decide. */ decides: boolean; /** It is his to read or decide; what another place read for him, or what only tells, waits without a dot. */ his: boolean }
 /** In `over`: every decision drawn is. */
 export const ANY = '*';
 /** What he has of one thread. */
@@ -58,6 +58,9 @@ export function knownOf(t: OrgThread): Known {
 /** The questions of `t` that wait on him: by the reply's key, or by the ask of a thread that keeps no reply for it. */
 const askingOf = (t: OrgThread, now: number): Map<string, string> => new Map(statusItemsOf(t as unknown as Status5Thread).flatMap((x) => (messageStatus(x.item, now) !== 'decide' ? [] : [x.reply ? [keyOf(x.reply.r), x.reply.r.at] as const : [`ask ${t.askId ?? t.ask ?? ''}`, t.needsAt ?? ''] as const])));
 
+/** The replies of `t` that wait on him, by key. */
+const hisOf = (t: OrgThread, now: number): Set<string> => new Set(statusItemsOf(t as unknown as Status5Thread).flatMap((x) => (x.reply && needsHim5(messageStatus(x.item, now)) ? [keyOf(x.reply.r)] : [])));
+
 /** Those questions themselves. */
 const standingIn = (t: OrgThread, now: number): Map<string, ThreadReply> => { const asks = askingOf(t, now); return new Map(asks.size ? holdersOf(t).flatMap(([, h]) => (h.replies ?? []).filter((r) => asks.has(keyOf(r))).map((r) => [keyOf(r), r] as const)) : []); };
 /** Nothing waits: he knows `t` as it is. */
@@ -76,9 +79,11 @@ export function readOn(had: Known, t: OrgThread, sees: (on: string, filedAt: str
     if (was) { had.waits.set(k, { ...was, on, reply: r }); continue; }
     if (had.seen.has(k)) continue;
     // A closed card is over: it goes from where it stood, and has all of its words there.
-    if (!t.closed && sees(on, r.filedAt ?? r.at)) { had.waits.set(k, { on, reply: r, decides: !!asking && (asking.has(k) || (r.kind === 'ask' && asking.has(`ask ${r.askId ?? r.ask ?? ''}`))) }); came = true; } else had.seen.add(k);
+    if (!t.closed && sees(on, r.filedAt ?? r.at)) { had.waits.set(k, { on, reply: r, his: true, decides: !!asking && (asking.has(k) || (r.kind === 'ask' && asking.has(`ask ${r.askId ?? r.ask ?? ''}`))) }); came = true; } else had.seen.add(k);
   }
   if (!had.waits.size) letAll(had, t); else {
+    const his = hisOf(t, now);
+    for (const [k, w] of had.waits) had.waits.set(k, { ...w, his: w.decides || his.has(k) });
     had.asked = before;
     if (!came) for (const k of ASKS) if (!same(t[k], had.row[k])) had.as[k] = t[k];
     // He answered the one it draws, whatever the thread asks now: it asks him nothing more.

@@ -11,10 +11,10 @@ import { useCardNews } from './useNewsLater';
 export const HOLDS = 'data-news-holds';
 
 export function NewsKey({ thread, ids = null }: { thread: string; ids?: ReadonlySet<string> | null }) {
-  const at = useRef<HTMLSpanElement>(null), { n, decide, show } = useCardNews(thread, ids, at), words = newsWords(n, decide);
+  const at = useRef<HTMLSpanElement>(null), { n, decide, his, show } = useCardNews(thread, ids, at), words = newsWords(n, decide);
   return (
     <span ref={at} className="light-news" aria-live="polite" data-shown={n ? '' : undefined}>
-      {n > 0 && <button type="button" className="btn btn-link btn-sm btn-link-strong light-news-key" data-testid="thread-light-news" {...{ [HOLDS]: decide === n ? 'decide' : decide ? 'decide read' : 'read' }} title="Show it" {...STAY_LIVE} onClick={(e) => { e.stopPropagation(); show(); }}><i className="task-unread-dot" aria-hidden="true" />{words}</button>}
+      {n > 0 && <button type="button" className="btn btn-link btn-sm btn-link-strong light-news-key" data-testid="thread-light-news" {...(his ? { [HOLDS]: decide === his ? 'decide' : decide ? 'decide read' : 'read' } : {})} title="Show it" {...STAY_LIVE} onClick={(e) => { e.stopPropagation(); show(); }}>{his > 0 && <i className="task-unread-dot" aria-hidden="true" />}{words}</button>}
     </span>
   );
 }

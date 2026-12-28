@@ -9,6 +9,7 @@ import type { OrgThread, OrgThreadMessage, OrgThreadPatch } from '@/api/org-thre
 import { DisclosureButton } from '@/components/controls/Disclosure';
 import { STAY_LIVE } from '@/utils/stay-live';
 import { boxGreyed, cardGreyed, undoOf } from './ack-stay';
+import { useKeptByPress } from './kept-by-press';
 import { useCardKey } from './CardAckAll';
 import { holdsOf, leftIn } from './RequestCard';
 import { staysUnread, useUnopened } from './long-answer';
@@ -51,8 +52,9 @@ export function LightAckAll({ t, boxes: card, unread, onAck }: { /** How many of
   const unopened = useUnopened(), whole0 = useAsksOn(t).read, all0 = unread ?? whole0;
   const kept = unopened.size ? [...(boxes.decision ? [boxes.decision] : []), ...boxes.open].reduce((sum, b) => sum + leftIn(t, b, greyed, unopened), 0) : 0, n = Math.max(0, all0 - kept);
   // Those that wait behind "1 new" (news-later.ts): no box of the card holds them, so it neither counts nor reads them, and says so.
-  const late = useWaiting(t.id, useMemo(() => (unread === undefined ? null : new Set([...(boxes.decision ? [boxes.decision] : []), ...boxes.open, ...boxes.earlier].flatMap((b) => b.messages.map((x) => x.id)))), [unread, boxes])).n;
-  const most = useRef(0), presses = useRef<readonly FootPress[]>([]), twice = useRef(false);
+  const late = useWaiting(t.id, useMemo(() => (unread === undefined ? null : new Set([...(boxes.decision ? [boxes.decision] : []), ...boxes.open, ...boxes.earlier].flatMap((b) => b.messages.map((x) => x.id)))), [unread, boxes])).his;
+  const at0 = unread === undefined ? 'foot' : `foot ${boxes.open[0]?.key ?? boxes.decision?.key ?? ''}`;
+  const most = useKeptByPress(t.id, `${at0} most`, 0), presses = useKeptByPress<readonly FootPress[]>(t.id, `${at0} presses`, []), twice = useRef(false);
   if (all0 > 1) most.current = Math.max(most.current, all0);
   const whole = cardGreyed(m, t.id), pending = !!m.stays.get(t.id)?.pending;
   // The press as the server filed it, and a name its Undo is asked by. A name may be in a later press too: then that is not this one.

@@ -733,7 +733,7 @@ drawn as before. The older drawing leaves in one commit once this one is everybo
 - **Grey is an answer's own.** An answer is grey by its own status (acknowledged, or put aside), never by its box's mark; its
   Request's name and his words are not greyed with it. A handled Request he has open stands on grey only while nothing in it
   is unread, its chevron at the right end of its name.
-- **All handled**, a card keeps its close key and says "All handled" in its head, on a narrow card at the end of the latest
+- **All handled**, a card keeps its close key and says in its head what it is now ("Done", "WIP"), on a narrow card at the end of the latest
   line. Folded, a card is one line (`thread-fold.tsx`): its name and its latest first, then what it asks and when
   ("Needs you · 5h ago"); the whole line opens it. The Tree keeps its own rows. `thread-light-gaps.spec.ts` presses all of these.
 - **Its foot** (`thread-light-foot.tsx`, drawn by `thread-card-boxes.tsx` under its Requests): "Reply to thread...",

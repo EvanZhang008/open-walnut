@@ -173,6 +173,11 @@ export const LIGHT_DECIDES = ':is(.org-thread-box[data-kind="decision"], [data-e
 /** That answer in `frame`: while the mark is there the card's keys act on it alone, never on one he may not see (2026-12-28: Enter on a marked decision read an answer over the view). Null on any other card. */
 export const markedIn = (frame: Element): HTMLElement | null => (frame.classList.contains(LIGHT_CARD) ? frame.querySelector<HTMLElement>(`[${LIGHT_HERE}]`) : null);
 
+/** What waits for him on a lighter card: each answer and each decision, one inside another once. */
+const waitsOn = (frame: Element): Element[] => { const all = [...frame.querySelectorAll(`[data-needs-him], ${LIGHT_DECIDES}`)]; return all.filter((el) => !all.some((x) => x !== el && x.contains(el))); };
+/** Several wait on a lighter card and none is marked: he scrolled on from the one he was brought to, and no key says which it would act on, so none acts (2026-12-28: one Enter read all five, two of them out of his sight). */
+export const unmarkedMany = (frame: Element): boolean => frame.classList.contains(LIGHT_CARD) && !markedIn(frame) && waitsOn(frame).length > 1;
+
 /**
  * The Acknowledge keys Enter presses on a card, among the controls the card drew: its "Acknowledge n
  * replies", else its own Acknowledge (or the one threads_ack_every_card draws on a card without
@@ -191,6 +196,7 @@ export function sweepAckOf(frame: Element): { keys: HTMLButtonElement[] } | null
     const key = marked.matches(LIGHT_DECIDES) ? undefined : [...marked.querySelectorAll<HTMLButtonElement>(MARKED_KEY)].find((b) => pressable(b) && shownKey(b) && !isUnopened(b));
     return key ? { keys: [key] } : null;
   }
+  if (unmarkedMany(frame)) return null;
   const whole = SWEEP_CARD_KEYS.flatMap((id) => keysOf(frame, id)).find(shownKey);
   if (whole) return { keys: [whole] };
   const boxes = [...frame.querySelectorAll<HTMLButtonElement>(SWEEP_BOX_KEYS.map((id) => `button[data-testid="${id}"]`).join(', '))].filter((b) => pressable(b) && shownKey(b));
@@ -228,10 +234,10 @@ export const SWEEP_NOT_KEYS: Readonly<Record<string, string>> = {
  */
 export const SWEEP_OPTION = '.org-answer-options > :is(.btn, .light-option)';
 
-/** The options a card draws for its decision, in the order drawn: the number keys press them (1 is the first). With an answer marked, that one's own: none where it asks nothing. */
+/** The options a card draws for its decision, in the order drawn: the number keys press them (1 is the first). With an answer marked, that one's own: none where it asks nothing, nor with several and none marked. */
 export function sweepOptionsOf(frame: Element): HTMLButtonElement[] {
   const marked = markedIn(frame);
-  if (marked && !marked.matches(LIGHT_DECIDES)) return [];
+  if ((marked && !marked.matches(LIGHT_DECIDES)) || unmarkedMany(frame)) return [];
   return  [...(marked ?? frame).querySelectorAll<HTMLButtonElement>(SWEEP_OPTION)].filter((b) => !b.closest('[inert]'));
 }
 

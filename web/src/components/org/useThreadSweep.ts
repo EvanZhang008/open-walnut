@@ -49,8 +49,8 @@ import { landOn, type Landing, type LightSweep } from './light-bar-land';
 import { barEndOf, listBarOf, scrollCardEndIntoView, scrollCardToTop } from './thread-focus';
 import { serverShows } from './thread-group-folds';
 import { LIGHT_CARD } from './light-card';
-import { LIGHT_HERE, SWEEP_LIST, allInView, dropSweepRooms, inViewNow, markSweepFrame, markedIn, pressable, saySweepKeys, sweepAckOf, sweepEndOf, sweepFoldedShowOf, sweepFrameOf, sweepOptionsOf, sweepRunKeyOf, unmarkSweepFrame, unopenedLeft } from './thread-sweep-frame';
-import { NOTHING_TO_ACK, NO_SWEEP, OPEN_FIRST, OPTIONS_FIRST, READ_FIRST, REFUSED_WATCH_MS, SWEEP_SETTLE_MS, failedPress, heldBy, nextSweepCard, pageSweep, sweepDay, sweepKeyOf, sweepKeysArmed, sweepShownIn, type SweepPress } from './thread-sweep-page-model';
+import { LIGHT_HERE, SWEEP_LIST, allInView, dropSweepRooms, inViewNow, markSweepFrame, markedIn, pressable, saySweepKeys, sweepAckOf, sweepEndOf, sweepFoldedShowOf, sweepFrameOf, sweepOptionsOf, unmarkedMany, sweepRunKeyOf, unmarkSweepFrame, unopenedLeft } from './thread-sweep-frame';
+import { MARK_FIRST, NOTHING_TO_ACK, NO_SWEEP, OPEN_FIRST, OPTIONS_FIRST, READ_FIRST, REFUSED_WATCH_MS, SWEEP_SETTLE_MS, failedPress, heldBy, nextSweepCard, pageSweep, sweepDay, sweepKeyOf, sweepKeysArmed, sweepShownIn, type SweepPress } from './thread-sweep-page-model';
 import { boxSeen, sweepBoxOf, sweepPullsBack, type BoxSeen } from './thread-sweep-pull-back';
 import type { WriteFailure } from './thread-write-failure';
 import { dropFocus } from '@/utils/composer-caret-keep';
@@ -434,7 +434,7 @@ export function useThreadSweep(list: ThreadSweepList): ThreadSweep {
     const target = key.kind === 'ack' ? sweepAckOf(at.frame) : null;
     const option = key.kind === 'option' ? sweepOptionsOf(at.frame)[key.n - 1] ?? null : null;
     // Nothing on the card for this key: said, never a press that does nothing he can see.
-    if (!target && (!option || !pressable(option))) { if (key.kind === 'ack') setNote(unopenedLeft(at.frame) ? OPEN_FIRST : NOTHING_TO_ACK); return; }
+    if (!target && (!option || !pressable(option))) { if (unmarkedMany(at.frame)) setNote(MARK_FIRST); else if (key.kind === 'ack') setNote(unopenedLeft(at.frame) ? OPEN_FIRST : NOTHING_TO_ACK); return; }
     e.preventDefault();
     // Out of the view (he scrolled it away): the press brings it back (bringBack) and acts on nothing,
     // read now, not by the observer's last word, which comes a frame late.
@@ -455,8 +455,8 @@ export function useThreadSweep(list: ThreadSweepList): ThreadSweep {
     // an early press only does nothing; a jump to its top would undo a card brought back by its end.
     if (!sweepKeysArmed(at.shown, inputPressedAt(e.nativeEvent))) { if (!at.returned) align(at.id); return; }
     const end = sweepEndOf(at.frame);
-    // A marked answer is read to its own end, where its key stands, in the view now.
-    const own = target && markedIn(at.frame) ? target.keys[0]! : null;
+    // On a lighter card one answer is read to its own end, where its key stands, in the view now.
+    const own = target && at.frame.classList.contains(LIGHT_CARD) ? target.keys[0]! : null;
     if (own && !inViewNow(own, floor)) { setNote(READ_FIRST); return; }
     // The end he has not seen may hold what he would act on unread. On the lighter card a question's options stand whole under what explains
     // it, and what comes after them is another message: with all of them in the view a number picks (2026-12-28: it said to read on with every option there).

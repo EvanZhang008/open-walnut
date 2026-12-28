@@ -126,14 +126,14 @@ export function useNewsLater(t: OrgThread, on: boolean): { t: OrgThread; news: N
   return { t: threads[0]!, news };
 }
 
-export interface CardNews { n: number; decide: number; show: () => void }
-const QUIET = '0 0 0', none = (): (() => void) => () => {};
+export interface CardNews { n: number; decide: number; his: number; show: () => void }
+const QUIET = '0 0 0 0', none = (): (() => void) => () => {};
 /** How many answers wait for the card `thread` here, how many of them ask him to decide, and how many decisions it draws those took the place of. `ids`: only those under these messages. */
-export function useWaiting(thread: string, ids: ReadonlySet<string> | null = null): { n: number; decide: number; over: number } {
+export function useWaiting(thread: string, ids: ReadonlySet<string> | null = null): { n: number; decide: number; over: number; /** Those his to read or decide: what an Acknowledge leaves unread, and what a dot says. */ his: number } {
   const news = useContext(NewsLaterOf);
-  const says = useSyncExternalStore(news?.on ?? none, () => { if (!news) return QUIET; const w = news.waits(thread, { ids }); return `${w.length} ${w.filter((x) => x.decides).length} ${[...(news.over(thread) ?? [])].filter((x) => x !== ANY).length}`; });
-  const [n = 0, decide = 0, over = 0] = says.split(' ').map(Number);
-  return { n, decide, over };
+  const says = useSyncExternalStore(news?.on ?? none, () => { if (!news) return QUIET; const w = news.waits(thread, { ids }); return [w.length, w.filter((x) => x.decides).length, [...(news.over(thread) ?? [])].filter((x) => x !== ANY).length, w.filter((x) => x.his).length].join(' '); });
+  const [n = 0, decide = 0, over = 0, his = 0] = says.split(' ').map(Number);
+  return { n, decide, over, his };
 }
 /** What a decision drawn here, put to him at `at`, says once it asks him no more, for what came took its place or took it back; null: it asks him. */
 export function useAskedAgain(thread: string, at: string | null | undefined): string | null {

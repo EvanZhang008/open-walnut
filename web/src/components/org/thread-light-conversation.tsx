@@ -10,6 +10,7 @@ import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
 import { DisclosureButton } from '@/components/controls';
 import { fullTime, timeAgo } from '@/utils/time';
 import { boxGreyed } from './ack-stay';
+import { useKeptByPress } from './kept-by-press';
 import { useAckStaysOf } from './ack-stay-store';
 import { ackEachBox } from './CardAckAll';
 import { useCardFieldSlot, type CardFieldSlot } from './card-field-slot';
@@ -86,10 +87,10 @@ export function useLightConversation({ c, boxes, owner, leave, now, onFollowUp, 
   useEffect(() => () => { for (const s of sent.current) stands.current?.(s, false); }, []);
   const n = useAckStaysOf((m) => boxes.open.reduce((sum, b) => sum + leftIn(t, b, (a) => boxGreyed(m, t.id, a.id, a.at)), 0));
   // As he came to it: his press on one of two takes no row away.
-  const many = useRef(false);
+  const many = useKeptByPress(t.id, `many ${c.id}`, false);
   if (n + (decides ? 1 : 0) > 1) many.current = true;
   // Read by his own press while he looks, it keeps its foot, where its Undo is.
-  const live = useRef(false);
+  const live = useKeptByPress(t.id, `live ${c.id}`, false);
   // Words he began have their field here, read or not, or they would stand nowhere.
   if (!c.read || (field.begins && field.wrote)) live.current = true;
   if (!live.current) return { foot: undefined, openReply: undefined };

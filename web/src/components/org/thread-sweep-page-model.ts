@@ -172,6 +172,8 @@ export const READ_FIRST = 'Read to the end first';
 
 /** What the bar says when Enter is pressed on a card with nothing left to acknowledge (a decision with every reply read: its options answer it). */
 export const NOTHING_TO_ACK = 'Nothing here to acknowledge';
+/** Enter or a number on a lighter card where several wait and the mark is on none of them (thread-sweep-frame.tsx unmarkedMany). */
+export const MARK_FIRST = 'Go to one with the keys above first';
 /** Enter on a card where only a long answer he has not opened is left (long-answer.ts). */
 export const OPEN_FIRST = 'Open the long answer first';
 
