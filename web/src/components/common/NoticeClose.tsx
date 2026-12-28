@@ -7,11 +7,12 @@
  * an icon, so the ×'s glyph never joins the notice's text). tests/web/notice-close-guard.test.ts holds every card
  * and notice to it.
  */
+import { STAY_LIVE } from '@/utils/stay-live';
 import type { MouseEvent } from 'react';
 import { ICON_CLOSE } from './Icons';
 import '@/styles/notice-close.css';
 
-export function NoticeClose({ onClose, label = 'Dismiss', title, testId, className, disabled = false }: {
+export function NoticeClose({ onClose, label = 'Dismiss', title, testId, className, disabled = false, live = false }: {
   onClose: () => void;
   /** What it says to a screen reader (no hover title: a row's words keep the only tooltip): what closing does when that is not plain
    *  ("Hide this banner", "Hide: the request stays in the notification center"). */
@@ -23,6 +24,8 @@ export function NoticeClose({ onClose, label = 'Dismiss', title, testId, classNa
   /** While the notice's own work runs (a switch, an install): it stays in the Tab order and says it
    *  is off (aria-disabled, the family's off look: the off grey at full strength), and a click does nothing. */
   disabled?: boolean;
+  /** It works on a thread card greyed in place too (utils/stay-live.ts STAY_LIVE). */
+  live?: boolean;
 }) {
   return (
     <button
@@ -34,6 +37,7 @@ export function NoticeClose({ onClose, label = 'Dismiss', title, testId, classNa
       title={title}
       data-testid={testId}
       aria-disabled={disabled || undefined}
+      {...(live ? STAY_LIVE : {})}
       onClick={(e: MouseEvent) => { e.stopPropagation(); if (!disabled) onClose(); }}
     >
       {ICON_CLOSE}

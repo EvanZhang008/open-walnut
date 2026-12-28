@@ -568,7 +568,7 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
       <AtPressRoot scope={CARD_ROWS}>
       {below && inList && <KeepReading t={t} head={headRef} says={[t, headLine, writer, badge.label]} stay={stayNow} />}
       {copy && <WatchGrip title={t.title} copy={copy} />}
-      {close && <NoticeClose onClose={() => pressKeepingFocus(close)} label={THREAD_CLOSE_LABEL} testId="org-thread-close" className="org-thread-close" />}
+      {close && <NoticeClose onClose={() => pressKeepingFocus(close)} label={THREAD_CLOSE_LABEL} testId="org-thread-close" className="org-thread-close" live={light} />}
       {close && !copy && <FoldStayHead threadId={t.id} />}
       {!lightHead && (
       <div ref={headRef} {...pressProps(onHead)} onClick={onHeadPress} className="org-thread-head" data-peek-row="" aria-expanded={copy ? copyOpen : open} aria-controls={copy ? undefined : `${domId}-conversation`} data-testid="org-thread-head">

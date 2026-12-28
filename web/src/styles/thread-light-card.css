@@ -51,6 +51,8 @@
 .thread-light-menu { display: inline-flex; margin-block: -2px; }
 .org-thread.thread-light.is-keys-below > .org-thread-close,
 .org-thread.thread-light.is-keys-below.is-popped > .ask-card > .ask-card-close { position: relative; top: 0; margin: 12px 10px 0 0; }
+/* All handled, it stays while he looks, and so does the key that folds it. Not one another's write took: that one's own key takes it back. */
+.org-thread.thread-light[data-ack-stay]:not([data-ack-gone]) :is(.org-thread-close, .ask-card-close) { visibility: visible; }
 
 /* What its latest line opens: in the head's own edge, under it. */
 .thread-light-details { display: flex; flex-direction: column; gap: 6px; padding: 0 var(--light-edge) 12px; color: var(--fg-secondary); font-weight: 400; }
@@ -168,9 +170,12 @@
   /* One line of small words; a finger has the room round it too. */
   .thread-light-latest { grid-column: 1 / -1; justify-self: start; position: relative; }
   .thread-light-latest::before { content: ''; position: absolute; inset: 0 0 -12px; }
-  /* No room to keep for it here, and the name beside it must not wrap anew under his press: it stands where "1 to decide" was, or the grey alone says it, till he is back. */
+  /* What the card is now comes under his press and the name must not wrap anew for it: it stands where "1 to decide" was, else at the
+     end of the latest line, which is one line whatever it says, and which keeps that end free while it is open. */
   .thread-light-word { min-width: 0; }
-  .thread-light-word.is-just { max-width: 0; overflow: hidden; visibility: hidden; }
+  .thread-light-word.is-just { position: absolute; inset-block-end: 0; inset-inline-end: 16px; line-height: 20px; }
+  .thread-light-name:has(> .thread-light-just) ~ .thread-light-keys > .is-just { display: none; }
+  .thread-light-name:has(~ .thread-light-keys > .is-just:not([hidden])) > .thread-light-latest, .thread-light-latest[aria-expanded='true'] { max-width: calc(100% - 78px); }
   .thread-light-ago { display: none; }
   .thread-light-menu { margin-block: -6px; }
   .thread-light .org-request-title { position: relative; top: 0; display: block; }
