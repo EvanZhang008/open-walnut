@@ -34,7 +34,7 @@ import { createLateGather } from './session-channel/late-gather.js';
 import { workReportOf } from './turn-said.js';
 import { phaseForReport } from './sessions/report-phase.js';
 import { askingReportOf, claimsWorkNothingWakes, deriveUserStatus, dueStatus, fallbackUserState, needsCategoryOf, reportIsCurrent, rollUpAsks, taskThreadNeeds, TURN_TO_READ, wakesByItself, type UserStatus, type UserStatusInput, type WorkStatus } from './user-status.js';
-import { answeredAbove, answerContextOf, answerFor, answersOf, askKey, foldSameAsk, withdrawnAtOf, type RelativeAsk } from './same-ask.js';
+import { answeredAbove, answerContextOf, answerFor, answersOf, askKey, foldSameAsk, holdIsReportAsk, withdrawnAtOf, type RelativeAsk } from './same-ask.js';
 import { groupByParent, relativeAsksOver, tasksByIdOf, tasksByParentOf, treeAround } from './same-ask-tree.js';
 import { boardFactsOf, boardIdsOf, childrenInPass, layeredTasksById, seenInPass, waitsBehind, type ChildrenOf, type PassOverlay } from './board-status-facts.js';
 import { sameTaskArea } from './router/same-area.js';
@@ -1044,6 +1044,7 @@ export function statusInputOf(task: Task, facts: StatusFacts, nowMs = Date.now()
     phaseChangedAt: task.phase_changed_at ?? null,
     // What a session's close left for the user, still open (sessions/owed-to-user.ts).
     owedHold: owedToHim(task.result_report) ?? null,
+    holdIsAsk: holdIsReportAsk(owedToHim(task.result_report), task.status_report),
     workspaceHold: heldStart(task, own.map(([, s]) => s.startedAt)),
     report: task.status_report ?? null,
     workWords: task.work_words ?? null,
@@ -1337,7 +1338,7 @@ function shownStatusOf(
   const input = statusInputOf(task, facts, nowMs);
   const out = shownOf(input, task, facts, childrenOf, nowMs);
   const { sameAsk, answeredFor } = out.own ?? out.status;
-  return input.owedHold && !task.org_role && (sameAsk || answeredFor) ? shownOf({ ...input, reportAskElsewhere: true }, task, facts, childrenOf, nowMs) : out;
+  return input.owedHold && !input.holdIsAsk && !task.org_role && (sameAsk || answeredFor) ? shownOf({ ...input, reportAskElsewhere: true }, task, facts, childrenOf, nowMs) : out;
 }
 
 /** The fold the task's status holds, but one the Walnut before 2026-12-28 made under what the other task left for him at its close. */

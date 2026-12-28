@@ -438,6 +438,8 @@ export interface UserStatusInput {
   /** The question of its current report waits at another place, or was answered there or above: it does
    *  not speak before the hold (user-status-sync.ts shownStatusOf). */
   reportAskElsewhere?: boolean;
+  /** That hold is the very question its report asks (same-ask.ts holdIsReportAsk). */
+  holdIsAsk?: boolean;
   /** A person's start its isolated workspace holds for them (workspaces/decisions.ts workspaceHoldAsk): what to do. */
   workspaceHold?: string | null;
   /** When the phase last moved (a turn's end, a park). A report older than this was written
@@ -1641,12 +1643,13 @@ function derive(input: UserStatusInput, nowMs: number): UserStatus {
   // own resubmit step still in its Progress read Done). Its own later ask, when it has one, speaks,
   // but only while it is before him on this very task (reportAskElsewhere).
   if (input.owedHold && !input.isMain && !input.isLead && !none(input.owedHold.ask)) {
-    const fromReport = report?.state === 'needs' && !none(report.ask) && !input.reportAskElsewhere;
-    const heldAsk = fromReport ? clean(report!.ask) : clean(input.owedHold.ask);
+    const r = input.holdIsAsk ? anyReport : report;
+    const fromReport = r?.state === 'needs' && !none(r.ask) && !input.reportAskElsewhere;
+    const heldAsk = fromReport ? clean(r!.ask) : clean(input.owedHold.ask);
     // A held ask from an earlier close has no recorded writer: unknown, never the current report's.
     // The hold's own words are marked as such (heldAsk): a later close reads them as the hold, never
     // as a new item of the user.
-    return strip({ state: 'needs', source: 'session', ask: heldAsk, ...(fromReport ? {} : { heldAsk: true as const }), ...w, ...(fromReport ? src : {}) });
+    return strip({ state: 'needs', source: 'session', ask: heldAsk, ...(fromReport ? {} : { heldAsk: true as const }), ...w, ...(fromReport ? askSourceFields(r!) : {}) });
   }
   // An open ask of the user is Needs you in EVERY phase, before anything that says what else it waits
   // on: a watch, a trigger, a clock, its own work, a park, a start waiting for a host (openAskOf).

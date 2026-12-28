@@ -1126,6 +1126,61 @@ describe('a report that says it asks what a card of the task above asks', () => 
     went(await call('PUT', `/api/v1/tasks/${tray.id}/report`, WORKS, tray.sid))
     await asksHere()
   })
+  // What a refused close leaves for him can be the very question its report asks: that is one question, asked at one place.
+  describe('its close is refused over its own open question', () => {
+    const asksItself = async (w: Node, d: Decision): Promise<void> => {
+      went(await reportAsks(w, d))
+      await vi.waitFor(async () => expect(await statusOf(w)).toMatchObject({ state: 'needs', ask: d.ask }), SOON)
+    }
+    const refusedOver = async (w: Node, d: Decision): Promise<void> => {
+      const closed = await call('POST', `/api/v1/tasks/${w.id}/complete`, {}, w.sid)
+      expect(closed.status, closed.text).toBe(409)
+      expect((await getTask(w.id)).result_report?.owed?.items, 'its question is all it left').toEqual([d.ask])
+    }
+    const allPasses = async (...ws: Node[]): Promise<void> => {
+      await syncUserStatuses(new Set(ws.map((w) => w.id)))
+      await runCardAnswers()
+      await runStandingAsks()
+      await passed()
+      await syncUserStatuses(new Set(ws.map((w) => w.id)))
+    }
+    const asksNothing = async (w: Node): Promise<void> => {
+      expect((await statusOf(w))?.state, 'it reads Needs you').not.toBe('needs')
+      expect((await cardsOf(w)).filter((t) => !t.closed && asksHim(t)).map((t) => t.ask), 'an open card of it asks him').toEqual([])
+    }
+    it('then it leaves that question to a card above: the card alone asks him, and his answer there ends it', async () => {
+      const D: Decision = { ask: 'Which rake clears the lawn on Sunday?', picks: ['The wide rake', 'The leaf rake'] }
+      const shed = await node('Shed'), rake = await node('Rake', shed.id)
+      await asksItself(rake, D)
+      await refusedOver(rake, D)
+      const above = await asking(shed, 'The rakes', D)
+      went(await reportAsks(rake, D, { same_as: above }))
+      await allPasses(rake, shed)
+      await asksNothing(rake)
+      expect((await statusOf(rake))?.sameAsk?.id).toBe(shed.id)
+      expect(await waits(shed, above)).toBe(true)
+      await says(shed, above, D.picks[0]!)
+      await allPasses(rake, shed)
+      await asksNothing(rake)
+      expect((await statusOf(rake))?.sameAsk).toMatchObject({ id: shed.id, answered: true })
+      expect(await notesOn(rake, above), 'told his answer once').toHaveLength(1)
+    })
+    it.each(['the task above it', 'a task beside it'])('%s left that question to it: it alone goes on asking him', async (who) => {
+      const D: Decision = { ask: `Which gate gets the new hinge, asked by ${who}?`, picks: ['The north gate', 'The south gate'] }
+      const shed = await node('Shed'), gate = await node('Gate', shed.id)
+      const other = who === 'the task above it' ? shed : await node('Sill', shed.id)
+      await asksItself(gate, D)
+      went(await reportAsks(other, D, { same_as: gate.id }))
+      await vi.waitFor(async () => expect((await statusOf(other))?.sameAsk?.id).toBe(gate.id), SOON)
+      await setAWhileAgo(gate)
+      await turnWithNoReport(gate)
+      await refusedOver(gate, D)
+      await allPasses(gate, other)
+      expect(await statusOf(gate)).toMatchObject({ state: 'needs', ask: D.ask })
+      await asksNothing(other)
+      expect((await statusOf(other))?.sameAsk?.id).toBe(gate.id)
+    })
+  })
   // One rule for a card he sees and one he does not: his words there were told to the task, which reads them itself.
   it.each(['the wide fork please', 'Neither, buy a new one', 'Wait, let me look at both first'])('he types "%s" on the card above, then that card goes out of his sight: the task was told his words once and Walnut asks nothing in its place', async (words) => {
     const D: Decision = { ask: `Which fork turns the heap, after "${words}"?`, picks: ['The wide fork', 'The narrow fork'] }

@@ -10,7 +10,7 @@ import { threadsOnNow } from './org/keeps-threads.js';
 import type { Task } from './types.js';
 import { reportIsCurrent, type StatusReport, type UserStatus } from './user-status.js';
 import { owedToHim } from './peers/structured-reply.js';
-import { askKey, FOLDABLE_SOURCES, withdrawnAtOf } from './same-ask.js';
+import { askKey, FOLDABLE_SOURCES, holdIsReportAsk, withdrawnAtOf } from './same-ask.js';
 import { leadsOver, tasksByIdOf, treeAround } from './same-ask-tree.js';
 import { sameTaskArea } from './router/same-area.js';
 import { reportDecision, type StatusDecision } from './ask-decision.js';
@@ -45,7 +45,7 @@ export const isTaskPointer = (ref: Ref | undefined): ref is Ref => !!ref && !ref
 
 /** What it left for him at its close stands before the question of its report: it shows so (heldAsk), or will once its turn or its prompt is over. */
 const holdStandsFirst = (t: Task): boolean => !!t.user_status?.heldAsk
-  || (!!owedToHim(t.result_report) && !reportIsCurrent({ report: t.status_report, phaseChangedAt: t.phase_changed_at }));
+  || (!!owedToHim(t.result_report) && !holdIsReportAsk(owedToHim(t.result_report), t.status_report) && !reportIsCurrent({ report: t.status_report, phaseChangedAt: t.phase_changed_at }));
 
 /**
  * Every decision `owner` asks him now, wherever: its status first, then its open cards. In a turn, or under a prompt, its report's.
