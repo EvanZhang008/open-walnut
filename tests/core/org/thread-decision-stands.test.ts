@@ -305,20 +305,19 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
   it.each([
     ['the request holding the decision (#2)', 2],
     ['an earlier request (#1)', 1],
-  ])('his Follow up on %s, sent to its box naming no reply (the new screen\'s FOLLOW_ONLY "A0"), is a new request that follows it up and reads or answers nothing (round 4)', async (_way, target) => {
+  ])('his words on %s, sent to its box naming no reply (the new screen\'s FOLLOW_ONLY "A0"), reply to that request alone: what it says is read, a decision there answered', async (_way, target) => {
     const { t } = await twoRequests(['Yes', 'No'])
     const box = (await read(t.id)).messages.find((m) => m.req === target)!.id
-    const unreadBefore = requestsOf(await read(t.id)).find((r) => r.no === 1)!.replies.filter((x) => !x.acted).map((x) => x.name)
-    await store.fileThreadMessage(NODE, { text: 'Does the barrel need a lid?', via: 'follow-up', at: ago(5), threadId: t.id, re: box, reReplies: ['A0'] })
-    const after = await read(t.id)
-    const reqs = requestsOf(after)
-    const mine = after.messages[after.messages.length - 1]!
+    const left = (reqs: ReturnType<typeof requestsOf>, no: number) => reqs.find((r) => r.no === no)!.replies.filter((x) => !x.acted).map((x) => x.name), before = left(requestsOf(await read(t.id)), 1)
+    expect(before.length).toBeGreaterThan(0)
+    await store.fileThreadMessage(NODE, { text: 'Does the barrel need a lid?', via: 'follow-up', at: ago(0), threadId: t.id, re: box, reReplies: ['A0'] })
+    const after = await read(t.id), reqs = requestsOf(after), mine = after.messages[after.messages.length - 1]!, ask = reqs.find((r) => r.no === 2)!.replies.find((x) => x.kind === 'ask')!
     expect(mine.re, 'the box was kept').toBe(box)
-    expect(mine.req, 'a new request').toBe(3)
-    expect(reqs.find((r) => r.no === 2)!.replies.find((x) => x.kind === 'ask')!.acted, 'no decision answered').toBeUndefined()
-    expect(reqs.find((r) => r.no === 1)!.replies.filter((x) => !x.acted).map((x) => x.name), 'nothing of #1 read').toEqual(unreadBefore)
-    expect(after.state, 'old layer').toBe('needs')
-    expect(after.options?.map((o) => o.label), 'old layer').toEqual(['Yes', 'No'])
+    if (target === 1) expect(mine.req, 'a new request').toBe(3)
+    expect(ask.acted?.how, 'the decision').toBe(target === 2 ? 'reply' : undefined)
+    expect(left(reqs, 1), 'of #1').toEqual(target === 1 ? [] : before)
+    expect(after.state, 'old layer').toBe(target === 2 ? 'working' : 'needs')
+    expect(after.options?.map((o) => o.label), 'old layer').toEqual(target === 2 ? undefined : ['Yes', 'No'])
   })
 
   it('"Yes" on a decision the node took back is no choice on it', async () => {

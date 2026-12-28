@@ -92,7 +92,7 @@ describe('his words to the whole thread', () => {
     expect(boxes(await read())).toEqual([])
   })
 
-  it('on a waiting decision, sent as his answer to it, they end the decision and read no answer', async () => {
+  it('on a waiting decision, sent as his answer to it, they end the decision and read its Request alone', async () => {
     seed(true)
     const before = unread(await read())
     expect(before).toHaveLength(2)
@@ -100,7 +100,7 @@ describe('his words to the whole thread', () => {
     const t = await read()
     expect(t.state).toBe('working')
     expect(t.options).toBeUndefined()
-    expect(unread(t)).toEqual(before)
+    expect(unread(t)).toEqual(before.slice(0, 1))
   })
 
   it('begun before the decision came, they leave it waiting', async () => {

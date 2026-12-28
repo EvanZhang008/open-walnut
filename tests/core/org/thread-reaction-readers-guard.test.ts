@@ -211,6 +211,7 @@ describe('each reader of his messages on a thread says which "he reacted" it mea
    * thread, its join) keeps `via: 'chat'`, and a new writer fails until it is placed.
    */
   const FOLLOW_UP_WRITERS: Record<string, string> = {
+    'src/core/org/follow-up-answer.ts > answersItsRequest': 'only asks which Request his words would reply to (repliedTo): the send named the thread and a box of it, and nothing is filed',
     'src/core/org/thread-capture.ts > askThreadCapture': 'an ask thread\'s reply: follow-up only when the send named the thread (input.threadId)',
     'src/core/org/thread-capture.ts > prepareThreadCapture': 'a node\'s send: follow-up only when the send named the thread (input.threadId); a card below it named the same way',
     'src/core/org/thread-follow.ts > deliverMovedFollowUp': 'his Follow up on a moved thread, filed where it lives now (reached only from a named send)',

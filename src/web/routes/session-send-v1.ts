@@ -236,7 +236,7 @@ export async function postSessionMessage(req: Request, res: Response, next: Next
     // The 202 is an ordinary accepted send to an older app: its thread Follow up keeps no chat bubble.
     const answer = record.taskId
       ? await (await import('../../core/org/follow-up-answer.js')).answerFollowUp({
-        taskId: record.taskId, text, person: routeIsPerson(req), ...(namedThread ? { threadId: namedThread } : {}), ...(namedBox ? { inBox: true } : {}),
+        taskId: record.taskId, text, person: routeIsPerson(req), ...(namedThread ? { threadId: namedThread } : {}), ...(namedBox ? { box: namedBox } : {}),
         ...(savedPaths.length ? { images: savedPaths } : {}), ...(clientMessageId ? { clientId: clientMessageId } : {}),
       })
       : null

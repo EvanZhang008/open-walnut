@@ -100,9 +100,11 @@ describe.each(Object.keys(ACTS))('he %s', (name) => {
       expect(statusOf(after, mine.id), `card ${i + 1}: his act is stored`).toBe(act.server)
       all.forEach((r, j) => {
         const why = `his act on card ${i + 1} of ${count}, card ${j + 1}`, s = cardOf(after, r)
-        expect(statusOf(after, r.id), `${why}: no other reply is touched`).toBe(j === i ? act.server : statusOf(before, r.id))
+        // His words read every message of the Request he typed in (request-replied.ts); every other act, the one it is on.
+        const his = j === i || (act.how === 'replied' && r.req === mine.req && statusOf(before, r.id) === 'read')
+        expect(statusOf(after, r.id), `${why}: no other reply is touched`).toBe(his ? act.server : statusOf(before, r.id))
         if (statusOf(after, r.id) === 'acknowledged') {
-          expect(s, why).toMatchObject({ foot: 'read', how: j === i ? act.how : 'acknowledged' })
+          expect(s, why).toMatchObject({ foot: 'read', how: his ? act.how : 'acknowledged' })
           expect(s.answer?.ack, `${why}: its key is not back`).toBeNull()
           expect(greyOf(s), `${why}: grey`).toMatchObject({ seat: 'foot', word: s.how === 'replied' ? REPLIED_WORD : undefined })
         } else {

@@ -94,7 +94,7 @@ describe.each([['files', false], ['the database', true]] as const)('a decision w
 
   it.each<[string, string, () => Promise<unknown>]>([
     ['he chose: he decided on those words', 'done', () => fileThreadMessage(N, { text: 'Oak', via: 'follow-up', threadId: id, at: new Date().toISOString() } as never)],
-    ['he answered in words of his own, in its field', 'done', async () => {
+    ['he answered in words of his own, in its field', 'reply', async () => {
       const m = (await card()).messages.find((x: Raw) => x.replies?.some((r: Raw) => r.kind === 'ask')), ask = m.replies.find((r: Raw) => r.kind === 'ask')
       await fileThreadMessage(N, { text: 'The one that lasts, please', via: 'follow-up', threadId: id, re: m.id, reReplies: [ask.name], at: new Date().toISOString() } as never)
     }],

@@ -35,7 +35,7 @@ import { startServer, stopServer } from '../../src/web/server.js'
 import { addTask, getTask } from '../../src/core/task-manager.js'
 import { createSessionRecord, updateSessionRecord } from '../../src/core/session-tracker.js'
 import { executeOp } from '../../src/ops/index.js'
-import { fileThreadMessage, readThreads, setThreadAnswers } from '../../src/core/org/threads-store.js'
+import { fileThreadMessage, readThreads, rewriteThreads, setThreadAnswers } from '../../src/core/org/threads-store.js'
 import { applyReplyCards } from '../../src/core/org/reply-card.js'
 import { installPanelDom, click, reactProps } from '../web/helpers/panel-dom'
 
@@ -145,6 +145,40 @@ describe.each([['the card', false], ['the lighter card', true]] as const)('%s: a
     expect(fold.map((x) => [line(x).startsWith(QUESTION), x.getAttribute('aria-expanded')])).toEqual([[true, 'false']])
     expect(asks[0]!.split(QUESTION)).toHaveLength(2)
     expect(cardOf(id)!.querySelector('[data-testid="org-thread-decided-options"]')).toBeNull()
+    await unmount()
+  }, 90_000)
+})
+
+/**
+ * Words he types under one message of a Request reply to all of it (src/core/org/request-replied.ts; 2026-12-28, the user: he had
+ * replied, and the message beside it still said Needs you, with its key).
+ */
+describe.each([['the card', false], ['the lighter card', true]] as const)('%s: words typed under one message of a Request', (_card, light) => {
+  beforeAll(async () => { page.flags = { ...page.flags, threads_light_card: light }; await switches() })
+  it('take every key of that Request away and leave the other Request its own, the page read anew too', async () => {
+    const l = await lead(), id = await l.his('Is the first bed planted?'), at = (min: number) => new Date(Date.now() - (90 - min) * 60_000).toISOString()
+    const SAYS = ['The first bed holds six quinces.', 'The second bed holds a medlar.', 'The gate is painted green.']
+    const mine = (i: number, req: number, asks: string) => ({
+      id: `tm-0000000e0${n}${i}`, at: at(i * 10), text: `Garden question ${i}?`, via: 'chat', ownAnswer: true, req, round: req === 1 ? 'A' : 'B', ...(asks ? { asks } : {}),
+      answer: { text: SAYS[i - 1]!, at: at(i * 10 + 1) },
+      replies: [{ id: `rp-0000000e0${n}${i}`, name: req === 1 ? `A${i}` : 'B1', kind: 'answer', from: 'answer', at: at(i * 10 + 1), filedAt: at(i * 10 + 1), text: SAYS[i - 1]! }],
+    })
+    await rewriteThreads(l.id, (file) => ({ file: { ...(file as object), threads: (file as { threads: object[] }).threads.map((t) => ({ ...t, title: 'The garden', titled: true, state: 'answered', messages: [mine(1, 1, 'The beds'), mine(2, 1, ''), mine(3, 2, 'The gate')] })) }, ids: new Set([id]) }) as never)
+    // As his send from a box is filed: with the box, and the one reply he pressed Reply on.
+    followUp = async (threadId, text, _i, box) => { const b = box as { re?: string; at?: string; replies?: string[]; reply?: string } | undefined; await fileThreadMessage(l.id, { text, via: 'follow-up', threadId, at: new Date().toISOString(), re: b?.re, reAt: b?.at, reReplies: b?.replies, ...(b?.reply ? { reReply: { id: b.reply } } : {}) } as never); return true }
+    await l.open()
+    const keyOf = (says: string) => [...cardOf(id)!.querySelectorAll('[data-testid="org-response-ack"], [data-testid="org-thread-entry-ack"]')].find((k) => line(k.closest('[data-testid="org-request-response"], [data-testid="org-thread-entry"]')).startsWith(says))
+    const waits = () => SAYS.filter(keyOf)
+    expect(waits()).toEqual(SAYS)
+    let under: Element = keyOf(SAYS[0]!)!
+    while (!under.querySelector('[data-testid="org-thread-box-reply"]')) under = under.parentElement!
+    await press(under.querySelector('[data-testid="org-thread-box-reply"]'), 'its Reply')
+    const field = cardOf(id)!.querySelector('textarea')!.closest('.reply-composer')!
+    await type(field, 'And the third bed?'); await press(field.querySelector('[data-testid*="send"], button[aria-label*="Send"]') ?? field.querySelector('button:last-of-type'), 'send')
+    await act(async () => { await rest(800) }); await changed()
+    expect(waits(), 'the page he wrote on').toEqual([SAYS[2]])
+    await again(l, id)
+    expect(waits(), 'read anew').toEqual([SAYS[2]])
     await unmount()
   }, 90_000)
 })

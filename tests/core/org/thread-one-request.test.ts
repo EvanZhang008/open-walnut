@@ -238,7 +238,10 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
     await undo(wrote.at)
     const t = await stored()
     expect(requestGroups(t as never).map((g) => g.ids)).toEqual([[tm(1), line.message.id], [tm(2)], [tm(3)], [tm(4)]])
-    expect(t.messages.slice(0, 4)).toEqual(before.messages)
+    // As they were, but for his line: it read what was not read of the three that were one Request with it then (request-replied.ts).
+    const acts = (m: Raw) => (m.replies ?? []).map((r: Raw) => r.acted?.how), bare = (m: Raw) => ({ ...m, readAt: undefined, replies: (m.replies ?? []).map(({ acted: _a, ...r }: Raw) => r) })
+    expect(t.messages.slice(0, 4).map(bare)).toEqual(before.messages.map(bare))
+    expect(t.messages.slice(0, 4).map(acts)).toEqual([acts(before.messages[0]), acts(before.messages[1]), ['reply'], ['reply']])
   })
 
   it('a pair the agent took apart since is left as it is by the way back', async () => {

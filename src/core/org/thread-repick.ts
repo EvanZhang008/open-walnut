@@ -56,7 +56,7 @@ type Pressed = Pick<Said, 'text' | 'onQuestion' | 'beside' | 'quoted'>;
  * "Pear", a line under it, and it was kept as words, so the same question asked on elsewhere). Pure.
  */
 export function optionOf(m: Pressed | undefined, labels: readonly string[], ask: string | undefined): string | undefined {
-  if (!m || m.beside) return undefined;
+  if (!m || m.beside || m.onQuestion?.several) return undefined;
   if (m.onQuestion?.named && (m.onQuestion.pick !== undefined || m.quoted)) return m.onQuestion.pick === undefined ? undefined : optionWithin(m.onQuestion.pick, labels);
   return waysRead(m.text ?? '', ask ?? null).map((w) => optionWithin(w, labels)).find((l) => l !== undefined);
 }

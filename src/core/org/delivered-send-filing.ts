@@ -76,7 +76,7 @@ export async function fileDeliveredSend(input: DeliveredSend): Promise<'filed' |
   let onCard = false;
   const { answerFollowUp } = await import('./follow-up-answer.js');
   const answer = await answerFollowUp({
-    taskId: task.id, text: words, person: true, clientId: input.messageId, ...(input.threadId ? { threadId: input.threadId, ...(input.box ? { inBox: true } : {}) } : {}),
+    taskId: task.id, text: words, person: true, clientId: input.messageId, ...(input.threadId ? { threadId: input.threadId, ...(input.box ? { box: input.box } : {}) } : {}),
     ...(input.pictures ? { pictures: input.pictures } : {}),
     inSession: { sessionId: input.sessionId, messageId: input.messageId, sentAt: input.at, file: async (decides) => { await (await capture(decides))?.commit({ told: false }); onCard = true; } },
   });

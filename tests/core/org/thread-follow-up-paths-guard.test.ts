@@ -231,7 +231,7 @@ const ARRIVALS: Record<string, { n: number; must: RegExp }> = {
   'src/web/routes/session-chat.ts': { n: 1, must: /answerFollowUp\(\{[^}]*\bperson,/ },
   // The companion's relay: judged before anything is queued, only with the frame's person mark; the
   // answer is delivered as the relay's own row (its id, its fate and stop fence: sessions/relayed-row.ts).
-  'src/providers/daemon-connection.ts': { n: 1, must: /framed\.person === true && record\.taskId && !inBox\s*\?\s*await this\.answerRelayedFollowUp\([^\n]*\{ messageId, sessionId, stopFence, [^\n]*sentAt[\s\S]*answerFollowUp\(\{[^\n]*\n[^\n]*\brelayed,/ },
+  'src/providers/daemon-connection.ts': { n: 1, must: /framed\.person === true && record\.taskId\s*\?\s*await this\.answerRelayedFollowUp\([^\n]*\{ messageId, sessionId, stopFence, [^\n]*sentAt[\s\S]*answerFollowUp\(\{[^\n]*\n[^\n]*\brelayed,/ },
   // Both drains (the companion's and a host's journal): after the fact, then not filed; the session is told in a quiet note.
   'src/core/org/delivered-send-filing.ts': { n: 1, must: /answerFollowUp\(\{[\s\S]{0,260}inSession: \{ sessionId: input\.sessionId, messageId: input\.messageId, sentAt: input\.at, file: async \(decides\) => \{ await \(await capture\(decides\)\)\?\.commit\(\{ told: false \}\); onCard = true; \} \}[\s\S]{0,40}\}\);\n\s*if \(answer\) \{[\s\S]{0,200}tellSettledInSession\(input\.sessionId, input\.messageId, words, answer\);\n\s*if \(onCard\) readAnswer\(\);\n\s*return 'answered';/ },
 }
@@ -439,7 +439,7 @@ describe('a thread Follow up keeps its thread on every way to the session', () =
     expect(code(read('src/core/sessions/cloud-images.ts'))).toMatch(/export function withImagePaths\([\s\S]{0,400}export function sentWords\(/)
     expect(code(read('src/web/routes/cloud-session-send.ts'))).toMatch(/noteSentWithoutLeader\(\{[^\n]*how: 'host'[^\n]*pictures: images\.length/)
     expect(code(read('src/core/offline-merge/apply-session-send-direct.ts'))).toMatch(/fileDeliveredSend\(\{[\s\S]{0,200}\{ pictures \}/)
-    expect(code(read('src/core/org/delivered-send-filing.ts'))).toMatch(/answerFollowUp\(\{[\s\S]{0,200}pictures: input\.pictures/)
+    expect(code(read('src/core/org/delivered-send-filing.ts'))).toMatch(/answerFollowUp\(\{[\s\S]{0,220}pictures: input\.pictures/)
     // The answers themselves are called from that function only (no route keeps a copy of the judgment).
     for (const name of ['answerLetterOnThread', 'answerChoiceOnThread', 'cardAnswerLetter']) {
       expect(callCounts(new RegExp(`(?<!function )\\b${name}\\(`)), `${name} is called only by answerFollowUp`).toEqual({ 'src/core/org/follow-up-answer.ts': 1 })

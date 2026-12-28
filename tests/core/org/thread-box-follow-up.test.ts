@@ -309,18 +309,17 @@ describe('a box send on a card waiting on his decision', () => {
     expect(plain.state).toBe('working')
     expect(plain.options).toBeUndefined()
   })
-  it('never answers the decision a letter or a Board holds (follow-up-answer.ts), on every arrival', async () => {
+  it('says its box to the one that answers a letter or a Board choice with his words (follow-up-answer.ts), on every arrival', async () => {
     const { answerFollowUp } = await import('../../../src/core/org/follow-up-answer.js')
     const fs = await import('node:fs')
     const path = await import('node:path')
     const ROOT = path.resolve(__dirname, '../../..')
-    expect(await answerFollowUp({ taskId: 'mtask-garden-0001', threadId: 'th-0a1b2c3d4e5f', text: 'How deep?', person: true, inBox: true })).toBeNull()
-    expect(fs.readFileSync(path.join(ROOT, 'src/core/org/follow-up-answer.ts'), 'utf8')).toContain('if (!input.person || input.inBox) return null;')
+    expect(await answerFollowUp({ taskId: 'mtask-garden-0001', threadId: 'th-0a1b2c3d4e5f', text: 'How deep?', person: true, box: { re: 'tm-0a1b2c3d4e5f' } })).toBeNull()
     for (const [f, re] of [
-      ['src/web/routes/session-chat.ts', /answerFollowUp\(\{[\s\S]{0,300}\.\.\.\(namedBox \? \{ inBox: true \} : \{\}\)/],
-      ['src/web/routes/session-send-v1.ts', /answerFollowUp\(\{[\s\S]{0,300}\.\.\.\(namedBox \? \{ inBox: true \} : \{\}\)/],
-      ['src/core/org/delivered-send-filing.ts', /answerFollowUp\(\{[\s\S]{0,200}input\.box \? \{ inBox: true \}/],
-      ['src/providers/daemon-connection.ts', /record\.taskId && !inBox\s*\? await this\.answerRelayedFollowUp/],
+      ['src/web/routes/session-chat.ts', /answerFollowUp\(\{[\s\S]{0,300}\.\.\.\(namedBox \? \{ box: namedBox \} : \{\}\)/],
+      ['src/web/routes/session-send-v1.ts', /answerFollowUp\(\{[\s\S]{0,300}\.\.\.\(namedBox \? \{ box: namedBox \} : \{\}\)/],
+      ['src/core/org/delivered-send-filing.ts', /answerFollowUp\(\{[\s\S]{0,200}input\.box \? \{ box: input\.box \}/],
+      ['src/providers/daemon-connection.ts', /await this\.answerRelayedFollowUp\([^\n]*threadId, box\)/],
     ] as const) expect(fs.readFileSync(path.join(ROOT, f), 'utf8'), f).toMatch(re)
     // Every caller of answerFollowUp is one of these four (a new one fails until it passes the box on).
     const callers: string[] = []

@@ -15,13 +15,14 @@
  * decision with choices is still read only by his choice. Pure.
  */
 import type { OrgThread } from './threads-model.js';
-import { carriesWords, replyBox, requestsOf, type RequestThread, type ThreadReply } from './thread-requests.js';
+import { carriesWords, replyBox, requestsOf, type RequestThread, type ThreadReply, type ThreadRequestView } from './thread-requests.js';
 import { ackAnswerOn, pressReader, type AckRefusal, type AckSeen } from './thread-answer-ack.js';
 import { BRANCH_OUT } from './box-ref.js';
 import { isOpenerCopy, reworded } from './thread-message-fields.js';
 import { heldForHisAct } from './thread-view.js';
 import { askInWords } from './thread-status5.js';
 import { sameEnd } from './one-reply.js';
+import { stoodAt } from './request-replied.js';
 import { splitEarlier } from './thread-reply-view.js';
 import { norm } from './thread-text-stands.js';
 import type { NamedReply } from './thread-requests-write.js';
@@ -119,20 +120,26 @@ export function namesReplyOn(t: OrgThread, re: string, said: { reReply?: { id: s
 }
 
 /**
- * The old entry to read with the reply `n` his words reply to: the one of its time (namedRepliesRead), else the answer in
+ * The old entry to read with each reply `ns` his words reply to: the one of its time (namedRepliesRead), else the answer in
  * its request that says the same words within a minute. One turn's words can be filed by two writers, each with its own
  * time (2026-12-25: the summary at :01.753, the answer at :01.722), and the old card would keep the reply unread. Pure.
  */
-export function repliedSeen(t: OrgThread, n: NamedReply, shared?: ReadonlySet<string>): Array<Required<AckSeen>> {
-  const [x] = namedRepliesRead(t, [n], shared);
-  if (x?.seen) return [x.seen];
-  // A decision has no entry but its own.
-  if (!x?.reply || x.reply.kind === 'ask') return [];
-  const said = (text: string): string => norm(splitEarlier(text).head || text);
-  const own = new Set(requestsOf(t as unknown as RequestThread).find((q) => q.no === n.req && (q.node ?? undefined) === (n.node ?? undefined))?.messageIds);
-  return t.messages.flatMap((m) => (own.has(m.id) && m.answer && sameEnd(m.answer.at, x.reply!.at) && said(answerTo(m)!.text) === said(x.reply!.text)
-    && ackAnswerOn(t, m.id, m.answer.at, shared, m.answer.at).ok ? [{ id: m.id, at: m.answer.at }] : []));
+export function repliedSeen(t: OrgThread, ns: readonly NamedReply[], shared?: ReadonlySet<string>): Array<Required<AckSeen>> {
+  const said = (text: string): string => norm(splitEarlier(text).head || text), requests = requestsOf(t as unknown as RequestThread);
+  const seen = namedRepliesRead(t, ns, shared).flatMap(({ n, reply, seen: its }) => {
+    if (its) return [its];
+    // A decision has no entry but its own.
+    if (!reply || reply.kind === 'ask') return [];
+    const own = new Set(requests.find((q) => q.no === n.req && (q.node ?? undefined) === (n.node ?? undefined))?.messageIds);
+    return t.messages.flatMap((m) => (own.has(m.id) && m.answer && sameEnd(m.answer.at, reply.at) && said(answerTo(m)!.text) === said(reply.text)
+      && ackAnswerOn(t, m.id, m.answer.at, shared, m.answer.at).ok ? [{ id: m.id, at: m.answer.at }] : []));
+  });
+  return seen.filter((s, i) => seen.findIndex((x) => x.id === s.id && x.at === s.at) === i);
 }
+
+/** The old entries to read with every reply of the requests `its` said by `at`: his words there reply to them all (request-replied.ts). Pure. */
+export const requestSeen = (t: OrgThread, its: readonly ThreadRequestView[], at: string, shared?: ReadonlySet<string>): Array<Required<AckSeen>> =>
+  repliedSeen(t, its.flatMap((q) => q.replies.flatMap((r) => (stoodAt(r, at) ? [{ req: q.no!, ...(q.node ? { node: q.node } : {}), name: r.name }] : []))), shared);
 
 /**
  * The one reply the box `box` drew on his card when its Acknowledge read `at`: his words from there reply to it, and read it

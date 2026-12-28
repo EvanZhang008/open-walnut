@@ -111,14 +111,12 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
     expect((await asks())[0].acted.how).toBe('choice')
   })
 
-  it('his words end it: typed on the card, with a question back, or in the question\'s own field; never in another message\'s box', async () => {
-    for (const more of [{}, 'field'] as const) {
+  it('his words end it: typed on the card, with a question back, or in the question\'s own field, or in another box of its Request', async () => {
+    for (const more of [{}, 'field', 'beside'] as const) {
       await put([card(ID, 1, 'Raised bed'), card(TWO, 2, 'Compost bin')])
       await ask(); await node({ state: 'answered', done: true, reply: 'The soil came today.' })
-      await write('and the soil bags?', { re: tm(1), reReplies: ['A1'] })
-      expect((await waits()).decide).toBe(1)
       const [q] = await asks(), box = heads(await thread()).find((m) => validReplies(m.replies).some((r) => r.name === q.name))!
-      await write('What does larch cost?', more === 'field' ? { re: box.id, reReplies: [q.name] } : {})
+      await write('What does larch cost?', more === 'field' ? { re: box.id, reReplies: [q.name] } : more === 'beside' ? { re: tm(1), reReplies: ['A1'] } : {})
       expect(await waits()).toMatchObject({ decide: 0, requests: 0 })
       expect((await asks())[0].acted).toMatchObject({ how: 'reply', ended: true })
     }

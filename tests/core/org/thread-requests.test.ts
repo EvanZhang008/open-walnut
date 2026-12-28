@@ -219,8 +219,8 @@ describe('acts: the one way a reply is read', () => {
     expect(reqs[0]!.replies[0]!.acted?.how).toBe('reply')
   })
 
-  // 2026-12-24, the user's card: he replied to one answer, and the update beside it said Acknowledged with no press of his.
-  describe('a reply to one box leaves every other box he has not read unread', () => {
+  // 2026-12-24, the user's card: an update beside the answer he was on said Acknowledged with no press of his on it.
+  describe('an Acknowledge of one box leaves every other box he has not read unread', () => {
     const T = 'th-ffffff000009', Q = 'tm-g00091'
     const ANSWER = 'By the wall, where the frost comes last.', UPDATE = 'The bed by the wall is dug, and holds twelve bulbs.'
     const acts = (f: ThreadsFile) => Object.fromEntries(requestsOf(get(f, T)).flatMap((q) => q.replies.map((r) => [r.text, actedOn(r)?.how ?? null])))
@@ -230,17 +230,17 @@ describe('acts: the one way a reply is read', () => {
       f = write(f, (x) => put(x, answeredOn(withAnswer(get(x, T), [Q], ANSWER, 5))), M, 5).file
       return write(f, (x) => put(x, { ...get(x, T), reply: UPDATE, replyAt: at(6) }), M, 6).file
     }
-    /** His Reply from box `re`, that box read as its own Acknowledge reads it (thread-box-follow-up.ts). */
-    const reply = (f: ThreadsFile, re: string, seenAt: number) => write(f, (x) => {
-      const t = get(x, T), next = { ...t, messages: [...t.messages, msg('tm-g00092', 30, 'Which wall?', { re, inBox: true, notLive: true, readsNothing: true } as Partial<ThreadMessage>)] }
-      return put(x, boxFollowUpOn(next, { id: re, at: at(seenAt) }, at(30), new Set()))
-    }, M, 30).file
+    /** His Acknowledge of box `re`, as his card drew it at `seenAt`. Words he types there read their whole Request (request-replied.test.ts). */
+    const press = (f: ThreadsFile, re: string, seenAt: number) => {
+      const seen = [{ id: re, at: at(seenAt) }]
+      return write(f, (x) => { const t = get(x, T), read = ackAnswersOn(t, seen, at(30), new Set()); return read.ok ? put(x, { ...t, messages: read.messages, ...(read.entriesRead ? { entriesRead: read.entriesRead } : {}) }) : x }, M, 30, { thread: T, seen }).file
+    }
 
     it('from the answer: the update beside it is his to read', () => {
-      expect(acts(reply(card(), Q, 5))).toEqual({ [ANSWER]: 'reply', [UPDATE]: null })
+      expect(acts(press(card(), Q, 5))).toEqual({ [ANSWER]: 'ack', [UPDATE]: null })
     })
     it('from the update: the answer beside it is his to read', () => {
-      expect(acts(reply(card(), 'description', 6))).toEqual({ [ANSWER]: null, [UPDATE]: 'reply' })
+      expect(acts(press(card(), 'description', 6))).toEqual({ [ANSWER]: null, [UPDATE]: 'ack' })
     })
     it('his Acknowledge of one is the same: the update from before the answer is his to read', () => {
       let f = write(file([]), (x) => put(x, thread(T, 1, [msg(Q, 1, 'Where do the tulips go?')]))).file
@@ -250,55 +250,55 @@ describe('acts: the one way a reply is read', () => {
       const r = write(f, (x) => { const read = ackAnswersOn(get(x, T), seen, at(20), new Set()); if (!read.ok) throw new Error('refused'); return put(x, { ...get(x, T), messages: read.messages }) }, M, 20, { thread: T, seen })
       expect(acts(r.file)).toEqual({ [ANSWER]: 'ack', [UPDATE]: null })
     })
-    it('the update repeats the answer in its first words: the one he replied to is read, the other is not', () => {
+    it('the update repeats the answer in its first words: the one he pressed is read, the other is not', () => {
       const longer = `${ANSWER} ${UPDATE}`
       const f = write(card(), (x) => put(x, { ...get(x, T), reply: longer, replyAt: at(8) }), M, 8).file
-      expect(acts(reply(f, Q, 5))).toMatchObject({ [ANSWER]: 'reply', [longer]: null })
+      expect(acts(press(f, Q, 5))).toMatchObject({ [ANSWER]: 'ack', [longer]: null })
     })
     it('the answer changed after he saw it: the new words are his to read', () => {
       const f = write(card(), (x) => put(x, withAnswer(get(x, T), [Q], 'By the pond, not the wall.', 9)), M, 9).file
-      expect(acts(reply(f, Q, 5))).toMatchObject({ 'By the pond, not the wall.': null })
+      expect(acts(press(f, Q, 5))).toMatchObject({ 'By the pond, not the wall.': null })
     })
     it('an answer another thread shares stands there: no card of this one could read it, so it is read here', () => {
       const S = 'tm-g00093'
       let f = write(file([]), (x) => put(x, thread(T, 1, [msg(S, 1, 'And the crocus?'), msg(Q, 2, 'Where do the tulips go?')]))).file
       f = write(f, (x) => put(put(x, withAnswer(withAnswer(answeredOn(get(x, T)), [S], 'Both in the bed.', 5), [Q], ANSWER, 6)), withAnswer(answeredOn(thread('th-ffffff000010', 3, [msg('tm-g00094', 3, 'The crocus bed?')])), ['tm-g00094'], 'Both in the bed.', 5)), M, 6).file
-      expect(acts(reply(f, Q, 6))).toEqual({ 'Both in the bed.': 'reply', [ANSWER]: 'reply' })
+      expect(acts(press(f, Q, 6))).toEqual({ 'Both in the bed.': 'ack', [ANSWER]: 'ack' })
     })
     it('two questions of one request answered in one turn, at one time: each reads its own answer, and one said first as the update too', () => {
       const P = 'tm-g00095', POND = 'The pond net goes on in October.'
       const two = () => write(file([]), (x) => put(x, thread(T, 1, [msg(Q, 1, 'Where do the tulips go?'), msg(P, 2, 'And the pond net?')]))).file
       const f = write(two(), (x) => put(x, withAnswer(withAnswer(answeredOn(get(x, T)), [Q], ANSWER, 5), [P], POND, 5)), M, 5).file
-      expect(acts(reply(f, Q, 5))).toEqual({ [ANSWER]: 'reply', [POND]: null })
-      expect(acts(reply(f, P, 5))).toEqual({ [ANSWER]: null, [POND]: 'reply' })
+      expect(acts(press(f, Q, 5))).toEqual({ [ANSWER]: 'ack', [POND]: null })
+      expect(acts(press(f, P, 5))).toEqual({ [ANSWER]: null, [POND]: 'ack' })
       let g = write(two(), (x) => put(x, withAnswer(answeredOn(get(x, T)), [Q], ANSWER, 5)), M, 5).file
       g = write(g, (x) => put(x, { ...get(x, T), reply: POND, replyAt: at(6) }), M, 6).file
       g = write(g, (x) => put(x, withAnswer(get(x, T), [P], POND, 6)), M, 7).file
-      expect(acts(reply(g, Q, 5))).toEqual({ [ANSWER]: 'reply', [POND]: null })
+      expect(acts(press(g, Q, 5))).toEqual({ [ANSWER]: 'ack', [POND]: null })
     })
-    it('two answers in the same short words, at two times: the one he replied to is read, the other is not', () => {
+    it('two answers in the same short words, at two times: the one he pressed is read, the other is not', () => {
       const P = 'tm-g00096'
       let f = write(file([]), (x) => put(x, thread(T, 1, [msg(Q, 1, 'Is the bed dug?'), msg(P, 2, 'Is the net up?')]))).file
       f = write(f, (x) => put(x, withAnswer(answeredOn(get(x, T)), [Q], 'Done.', 4)), M, 4).file
       f = write(f, (x) => put(x, withAnswer(get(x, T), [P], 'Done.', 9)), M, 9).file
       const read = (g: ThreadsFile) => requestsOf(get(g, T)).flatMap((q) => q.replies.map((r) => [r.at, r.acted?.how ?? null]))
-      expect(read(reply(f, Q, 4))).toEqual(read(f).map(([when]) => [when, when === at(4) ? 'reply' : null]))
+      expect(read(press(f, Q, 4))).toEqual(read(f).map(([when]) => [when, when === at(4) ? 'ack' : null]))
       expect(read(f).length).toBeGreaterThan(0)
     })
     it('the answer that is the summary now reads the note it carries: no key of its own is left to read it by', () => {
       const f = write(card(), (x) => put(x, { ...withAnswer(get(x, T), [Q], 'By the pond, not the wall.', 9), reply: 'By the pond, not the wall.', replyAt: at(9), replyEarlier: UPDATE } as OrgThread), M, 9).file
-      expect(acts(reply(f, Q, 9))).toMatchObject({ [UPDATE]: 'reply', 'By the pond, not the wall.': 'reply' })
+      expect(acts(press(f, Q, 9))).toMatchObject({ [UPDATE]: 'ack', 'By the pond, not the wall.': 'ack' })
     })
     it('an update a newer one took the place of is no part of the answer, and the update\'s own Acknowledge reads both', () => {
       let f = write(card(), (x) => put(x, { ...get(x, T), reply: 'The soil is good.', replyAt: at(8) }), M, 8).file
-      expect(acts(reply(f, Q, 5))).toEqual({ [ANSWER]: 'reply', [UPDATE]: null, 'The soil is good.': null })
-      f = reply(f, 'description', 8)
-      expect(acts(f)).toEqual({ [ANSWER]: null, [UPDATE]: 'reply', 'The soil is good.': 'reply' })
+      expect(acts(press(f, Q, 5))).toEqual({ [ANSWER]: 'ack', [UPDATE]: null, 'The soil is good.': null })
+      f = press(f, 'description', 8)
+      expect(acts(f)).toEqual({ [ANSWER]: null, [UPDATE]: 'ack', 'The soil is good.': 'ack' })
     })
     // 2026-12-24, the user: what he read is read, what he did not is not. Words that came while he typed are not.
-    it('the update changed while he typed a reply to it: the new words are his to read', () => {
+    it('the update changed before he pressed: the new words are his to read', () => {
       const f = write(card(), (x) => put(x, { ...get(x, T), reply: 'The soil is good.', replyAt: at(8) }), M, 8).file
-      expect(acts(reply(f, 'description', 6))).toEqual({ [ANSWER]: null, [UPDATE]: null, 'The soil is good.': null })
+      expect(acts(press(f, 'description', 6))).toEqual({ [ANSWER]: null, [UPDATE]: null, 'The soil is good.': null })
     })
     it('a reply that names the update with no time it was seen at (a decision drawn apart) reads nothing', () => {
       const f = write(card(), (x) => {
@@ -318,7 +318,7 @@ describe('acts: the one way a reply is read', () => {
     })
     it('an update the newest words carry as their earlier note is his to read too', () => {
       const f = write(card(), (x) => put(x, { ...get(x, T), reply: 'Looking at the soil now.', replyAt: at(8), replyEarlier: UPDATE } as OrgThread), M, 8).file
-      expect(acts(reply(f, Q, 5))).toMatchObject({ [ANSWER]: 'reply', [UPDATE]: null })
+      expect(acts(press(f, Q, 5))).toMatchObject({ [ANSWER]: 'ack', [UPDATE]: null })
     })
   })
 

@@ -280,7 +280,9 @@ describe.each([['any reply of his ends a decision', true], ['only a choice, clic
   beforeEach(async () => { await updateConfig({ experimental: { threads_requests: true, threads_answer_before_ask: endsAny } } as never); setAnswerBeforeAsk(endsAny) })
   afterEach(() => { setAnswerBeforeAsk(false) })
 
-  const WORDS = [['an option', 'One big pot'], ['his own words that decide it', 'Go with the big pot, it dries slowly']] as const
+  // An option is a choice, and reads the decision alone; words of his own reply to the whole Request it is in (request-replied.ts).
+  const PICK = 'One big pot'
+  const WORDS = [['an option', PICK], ['his own words that decide it', 'Go with the big pot, it dries slowly']] as const
   const SAYS_IT: Array<[string, object]> = [
     ['the question', pots(Q, Q)],
     ['the question, with no other words', pots(Q)],
@@ -310,19 +312,19 @@ describe.each([['any reply of his ends a decision', true], ['only a choice, clic
       ['the question, the background and other news', `${Q}\n\n${WHY}\n\n${NEWS}`, pots(`${Q}\n\n${WHY}\n\n${NEWS}`, WHY)],
       ['other news', NEWS, pots(NEWS, Q)],
       ['a background no part of the decision draws', `${Q}\n\n${WHY}`, pots(`${Q}\n\n${WHY}`)],
-    ])(`${how}: a first post that says %s stays his to read`, async (_says, post, card) => {
+    ])(`${how}: a first post that says %s ${words === PICK ? 'stays his to read' : 'is read with its Request'}`, async (_says, post, card) => {
       await numbered(card)
       const { thread } = await choose(words)
-      expect(unread(thread)).toEqual([post])
-      expect(statusOf(thread).thread).toBe('read')
-      expect(boxes(thread)).toEqual(['opener'])
+      expect(unread(thread)).toEqual(words === PICK ? [post] : [])
+      expect(statusOf(thread).thread).toBe(words === PICK ? 'read' : 'wip')
+      expect(boxes(thread)).toEqual(words === PICK ? ['opener'] : [])
     })
 
-    it(`${how}: an answer beside the decision stays unread; the one the decision is drawn from is read`, async () => {
+    it(`${how}: an answer beside the decision ${words === PICK ? 'stays unread' : 'is read'}; the one the decision is drawn from is read`, async () => {
       await numbered(pots(Q, Q, asked(NEWS, 3)))
       const beside = (await choose(words)).thread
-      expect(unread(beside)).toEqual([NEWS])
-      expect(boxes(beside)).toEqual([M1])
+      expect(unread(beside)).toEqual(words === PICK ? [NEWS] : [])
+      expect(boxes(beside)).toEqual(words === PICK ? [M1] : [])
       closeThreadsDb()
       await numbered(pots(Q, WHY, asked(WHY, 6)))
       const own = (await choose(words)).thread
@@ -331,15 +333,15 @@ describe.each([['any reply of his ends a decision', true], ['only a choice, clic
     })
   }
 
-  it('words that do not choose: read with the decision when they end it, else both stay as they were until he answers', async () => {
+  it('words that do not choose read what its Request says; the decision ends with them, or waits until he answers', async () => {
     await numbered(pots(Q, WHY, asked(NEWS, 3)))
     const { thread } = await choose('Which one dries out first in July?')
-    expect(statusOf(thread).thread).toBe(endsAny ? 'read' : 'decide')
-    expect(unread(thread)).toEqual(endsAny ? [NEWS] : [Q, NEWS])
+    expect(statusOf(thread).thread).toBe(endsAny ? 'wip' : 'decide')
+    expect(unread(thread)).toEqual(endsAny ? [] : [Q])
     if (endsAny) return
     const after = (await choose('One big pot', 30)).thread
-    expect(unread(after)).toEqual([NEWS])
-    expect(statusOf(after).thread).toBe('read')
+    expect(unread(after)).toEqual([])
+    expect(statusOf(after).thread).toBe('wip')
   })
 })
 
@@ -383,17 +385,18 @@ describe('a decision with an answer before it and news after it, each a message 
 
   // 2026-12-26: "ok, thanks" in the decision's own field read the unread answer beside it, where any other words left it.
   for (const words of ['ok, thanks', 'great, noted', 'Canes, and tie them loosely']) {
-    it(`"${words}" typed in the decision's field answers it and reads nothing else`, async () => {
+    const all = words.startsWith('Canes')
+    it(`"${words}" typed in the decision's field answers it and reads ${all ? 'the rest of its Request' : 'nothing else'}`, async () => {
       await seed([card('Canes are cheaper; spirals last longer.', true), other])
       const r = await choose(words)
       expect(r.message.chose).toBe(true)
       expect(r.thread.state).toBe('working')
       closeThreadsDb()
       const back = await read(), says = status5Of(back as never, Date.now()).messages
-      expect(['rp-0000000c4010', 'rp-0000000c4030'].map((id) => says[id])).toEqual(['read', 'read'])
+      expect(['rp-0000000c4010', 'rp-0000000c4030'].map((id) => says[id])).toEqual(all ? ['acknowledged', 'acknowledged'] : ['read', 'read'])
       const m = back.messages.find((x) => x.id === M1)! as unknown as { readAt?: string; replies: ThreadReply[] }
-      expect(m.readAt).toBeUndefined()
-      expect(m.replies.filter((x) => x.acted && x.kind !== 'ask').map((x) => x.name)).toEqual([])
+      expect(!!m.readAt).toBe(all)
+      expect(m.replies.filter((x) => x.kind !== 'ask').map((x) => x.acted?.how)).toEqual(m.replies.filter((x) => x.kind !== 'ask').map(() => (all ? 'reply' : undefined)))
     })
   }
 
@@ -408,7 +411,7 @@ describe('a decision with an answer before it and news after it, each a message 
       const says = (x: OrgThread) => status5Of(x as never, Date.now()).messages
       expect(says(await read())['rp-0000000c4020']).toBe('decide')
       const r = await choose(words)
-      expect([says(r.thread)['rp-0000000c4020'], says(r.thread)['rp-0000000c4030']], 'the news beside it is his to read still').toEqual(['acknowledged', 'read'])
+      expect([says(r.thread)['rp-0000000c4020'], says(r.thread)['rp-0000000c4030']], 'the news beside it is read by words of his own alone').toEqual(['acknowledged', how === 'his pick' ? 'read' : 'acknowledged'])
       closeThreadsDb()
       expect(says(await read())['rp-0000000c4020']).toBe('acknowledged')
       // The next question takes nothing of it back: with the switch off it stayed open, and its words came back unread here.

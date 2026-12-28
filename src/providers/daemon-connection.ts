@@ -4897,14 +4897,14 @@ export class DaemonConnection {
           // His words on a thread holding a live decision answer it, as on the leader's route: judged before
           // anything is queued, delivered through the letter or the Board as this relay's own row, and his
           // plain words are then neither queued nor filed (org/follow-up-answer.ts; only with the person's mark).
-          // Typed in one box of the card (threadRe): about that box's question, never a decision's answer.
-          const inBox = !!threadId && (await import('../core/org/box-ref.js')).boxOfWire(framed) !== undefined
-          const answered = framed.person === true && record.taskId && !inBox
-            ? await this.answerRelayedFollowUp(relayId, sessionId, record.taskId, message, { messageId, sessionId, stopFence, ...(sentAt !== undefined ? { sentAt } : {}) }, threadId) : null
+          // Typed in one box of the card (threadRe): the answer to a decision of that box's Request alone.
+          const box = threadId ? (await import('../core/org/box-ref.js')).boxOfWire(framed) : undefined
+          const answered = framed.person === true && record.taskId
+            ? await this.answerRelayedFollowUp(relayId, sessionId, record.taskId, message, { messageId, sessionId, stopFence, ...(sentAt !== undefined ? { sentAt } : {}) }, threadId, box) : null
           clock.mark('answer')
           if (answered) return answered
           // His words with pictures stay a follow-up there: the node is told why, in one block Walnut composes.
-          const left = framed.person === true && record.taskId && threadId && !inBox
+          const left = framed.person === true && record.taskId && threadId && !box
             ? await (await import('../core/org/follow-up-answer.js')).picturesLeftDecision(record.taskId, threadId, message) : null
           const pictures = left ? await import('../core/hints/decision-pictures-note.js') : null
           const leftBlock = left && pictures ? pictures.decisionPicturesBlock(left) : null
@@ -4951,14 +4951,14 @@ export class DaemonConnection {
    * letter's turn for that id is delivered then (letter-ops.ts humanReplyAndDeliver).
    */
   private async answerRelayedFollowUp(
-    relayId: number, sessionId: string, taskId: string, message: string, relayed: import('../core/sessions/relayed-row.js').RelayedAs, threadId: string | undefined,
+    relayId: number, sessionId: string, taskId: string, message: string, relayed: import('../core/sessions/relayed-row.js').RelayedAs, threadId: string | undefined, box: import('../core/org/box-ref.js').BoxRef | undefined,
   ): Promise<Record<string, unknown> | null> {
     const { messageId, stopFence } = relayed
     const { sessionStops, SessionStopSupersededError } = await import('../core/sessions/session-stop.js')
     const stopped = async () => stopFence !== await sessionStops.fence(sessionId)
     if (await stopped()) throw new SessionStopSupersededError('Message predates the latest stop; send a new message to continue')
     const answer = await (await import('../core/org/follow-up-answer.js')).answerFollowUp({
-      taskId, text: message, person: true, clientId: messageId, ...(threadId ? { threadId } : {}), relayed,
+      taskId, text: message, person: true, clientId: messageId, ...(threadId ? { threadId, ...(box ? { box } : {}) } : {}), relayed,
     })
     if (!answer) return null
     log.session.info('DaemonConnection: message relay answered the decision its thread holds', {

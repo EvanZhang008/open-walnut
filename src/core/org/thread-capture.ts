@@ -34,6 +34,8 @@ import { asksBranchOut, branchFromOf, branchOutRequest } from './thread-branch-o
 import { userWordsOf } from './thread-row-words.js';
 import { boxQuestionOf, type BoxRef } from './thread-box-follow-up.js';
 import { NO_REPLY, type PressRef } from './box-ref.js';
+import { handledBy } from './request-replied.js';
+import { answeredAll, pickedIn } from './thread-picked.js';
 import { boxInputOn } from './box-input-switch.js';
 import { requestResponseNow } from './request-response-switch.js';
 import { saidNoteOf, type SaidNote } from './thread-capture-said.js';
@@ -357,6 +359,8 @@ export async function prepareThreadCapture(input: {
   const pressed = planned.message.via !== 'letter' ? pressOf(boxThread, planned.message) : undefined;
   // His answer to a question the card asks no more leaves the one it asks now with him.
   const answersAnother = !planned.message.re && pressedQuestion(boxThread, words.text, input.press)?.waits === false;
+  // The questions his words ended in the Request he typed them in (request-replied.ts), on the thread already or by this filing; one whose option he picked is told as his press, when it is one.
+  const m = planned.message, itsAsks = answerBeforeAskNow() && (m.re || m.chose) ? (planned.duplicate ? answeredAll(boxThread, m) : handledBy(boxThread as never, m).ends.map((w) => w.r)).filter((r) => !pressed || !pickedIn(r, m)) : [];
   const hint: ThreadHintState = {
     threadId: planned.thread.id, title: planned.thread.title, created: planned.created, duplicate: planned.duplicate,
     followUp: !!input.threadId && !planned.created,
@@ -368,7 +372,7 @@ export async function prepareThreadCapture(input: {
     ...(planned.created && planned.thread.chatOnly ? { chatNote: true } : {}),
     ...(waits ? { waits: waits.id } : {}),
     ...(about ? { box: about } : {}),
-    ...(answerBeforeAskNow() && planned.thread.state !== 'needs' && (planned.message.chose || asksThere(boxThread) || endsUndecided(boxThread, planned.message) || endsAskThread(boxThread, words.text, !!input.box, input.press)) && !answersAnother && !planned.message.picked ? { endedAsk: true as const, ...endedQuestionOf(boxThread, planned.message) } : {}),
+    ...(itsAsks.length ? { endedAsk: true as const, ...endedQuestions(itsAsks.map((r) => r.ask ?? r.text)) } : answerBeforeAskNow() && planned.thread.state !== 'needs' && (planned.message.chose || asksThere(boxThread) || endsUndecided(boxThread, planned.message) || endsAskThread(boxThread, words.text, !!input.box, input.press)) && !answersAnother && !planned.message.picked ? { endedAsk: true as const, ...endedQuestionOf(boxThread, planned.message) } : {}),
     ...(pressed ? { pressed } : {}),
     ...(branched ? { branchedOut: { id: branched.id, title: branched.title } } : {}),
   };
@@ -456,8 +460,13 @@ export const ENDED_QUESTION_WORDS = endedQuestionWords();
 export const ENDED_QUESTION_MAX = 80;
 /** The question his message ended on `t`, for the note: a code or password in it is masked as in the title beside it, and one of nothing else, or a card with only a title, names none. Pure. */
 function endedQuestionOf(t: OrgThread, m: Pick<ThreadMessage, 're' | 'reReplies'> = {}): Pick<ThreadHintState, 'endedQuestion'> {
-  const w = endedWait(t, m), ask = w && (w.r || w.kind === 'report' || t.ask?.trim()) ? withoutCredentials(w.ask) : '';
-  return nothingLeft(ask) ? {} : { endedQuestion: cutToWidth(ask.replace(/"/g, "'"), ENDED_QUESTION_MAX) };
+  const w = endedWait(t, m);
+  return w && (w.r || w.kind === 'report' || t.ask?.trim()) ? endedQuestions([w.ask]) : {};
+}
+/** The same for each of `asks`, one after the other. */
+function endedQuestions(asks: readonly string[]): Pick<ThreadHintState, 'endedQuestion'> {
+  const each = asks.map((x) => withoutCredentials(x)).filter((x) => !nothingLeft(x)).map((x) => cutToWidth(x.replace(/"/g, "'"), ENDED_QUESTION_MAX));
+  return each.length ? { endedQuestion: each.join('" and "') } : {};
 }
 
 /**

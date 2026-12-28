@@ -105,43 +105,41 @@ describe.each([['the JSON files', false], ['the Threads database', true]] as con
   const acts = async (id: string, asked: string) => (await repliesOf(id, asked)).map((r) => [r.text, r.acted?.how])
   const said = async (id: string, r: { id?: string }) => status5Of((await read(id)) as never, Date.now()).messages[r.id!]
 
-  it.each([['his message with the time of the update', (x: { asked: string }) => x.asked], ['the summary', () => 'description']] as const)('the update, named by %s: read, and the answer beside it stays his to read', async (_box, re) => {
+  it.each([['his message with the time of the update', (x: { asked: string }) => x.asked], ['the summary', () => 'description']] as const)('the update, named by %s: read, and the answer beside it in that Request too', async (_box, re) => {
     const x = await answerThenUpdate()
     const his = await hisWords(x.id, 'Which colour did it get?', re(x), x.update.at)
     expect(his.replyTo).toEqual({ thread: x.id, id: x.update.id })
-    expect(await acts(x.id, x.asked)).toEqual([[ANSWER, undefined], [UPDATE, 'reply']])
-    expect([await said(x.id, x.answer), await said(x.id, x.update), (await read(x.id)).state]).toEqual(['read', 'acknowledged', 'answered'])
-    // Nor does the next one read what neither named.
-    await hisWords(x.id, 'And the hinges?', re(x), x.update.at)
-    expect(await acts(x.id, x.asked)).toEqual([[ANSWER, undefined], [UPDATE, 'reply']])
+    expect(await acts(x.id, x.asked)).toEqual([[ANSWER, 'reply'], [UPDATE, 'reply']])
+    expect([await said(x.id, x.answer), await said(x.id, x.update), (await read(x.id)).state]).toEqual(['acknowledged', 'acknowledged', 'working'])
   })
 
-  it('named by the id of the reply he pressed Reply on: that one, whatever the box, its time or its names say', async () => {
+  it('named by the id of the reply he pressed Reply on: his words are on that one, whatever the box, its time or its names say', async () => {
     const x = await answerThenUpdate()
     const his = await hisWords(x.id, 'Which colour did it get?', x.asked, undefined, { reply: x.update.id! })
-    expect([his.replyTo, await acts(x.id, x.asked)]).toEqual([{ thread: x.id, id: x.update.id }, [[ANSWER, undefined], [UPDATE, 'reply']]])
+    expect([his.replyTo, await acts(x.id, x.asked)]).toEqual([{ thread: x.id, id: x.update.id }, [[ANSWER, 'reply'], [UPDATE, 'reply']]])
     const y = await answerThenUpdate()
-    await hisWords(y.id, 'Which colour did it get?', 'description', y.update.at, { reply: y.answer.id!, replies: [y.update.name] })
-    expect(await acts(y.id, y.asked), 'not what its box, its time and its names say').toEqual([[ANSWER, 'reply'], [UPDATE, undefined]])
+    const named = await hisWords(y.id, 'Which colour did it get?', 'description', y.update.at, { reply: y.answer.id!, replies: [y.update.name] })
+    expect(named.replyTo, 'not what its box, its time and its names say').toEqual({ thread: y.id, id: y.answer.id })
+    expect(await acts(y.id, y.asked)).toEqual([[ANSWER, 'reply'], [UPDATE, 'reply']])
   })
 
   it('an id the thread does not hold is left out, and his words are filed as before', async () => {
     const x = await answerThenUpdate()
     const his = await hisWords(x.id, 'Which colour did it get?', x.asked, x.update.at, { reply: 'rp-ffffffffffff' })
-    expect([his.text, his.replyTo, await acts(x.id, x.asked)]).toEqual(['Which colour did it get?', { thread: x.id, id: x.update.id }, [[ANSWER, undefined], [UPDATE, 'reply']]])
+    expect([his.text, his.replyTo, await acts(x.id, x.asked)]).toEqual(['Which colour did it get?', { thread: x.id, id: x.update.id }, [[ANSWER, 'reply'], [UPDATE, 'reply']]])
   })
 
-  it('an id whose reply says more since the time his card drew is not read', async () => {
+  it('an id whose reply says more since the time his card drew: said before he sent, it is read with the rest', async () => {
     const x = await answerThenUpdate()
     await hisWords(x.id, 'Which colour did it get?', x.asked, ago(59), { reply: x.update.id! })
-    expect(await acts(x.id, x.asked)).toEqual([[ANSWER, undefined], [UPDATE, undefined]])
+    expect(await acts(x.id, x.asked)).toEqual([[ANSWER, 'reply'], [UPDATE, 'reply']])
   })
 
-  it('the answer: read, and the newer update stays his to read', async () => {
+  it('the answer: read, and the newer update there before he sent', async () => {
     const x = await answerThenUpdate()
     const his = await hisWords(x.id, 'Both sides, really?', x.asked, x.answer.at)
     expect(his.replyTo).toEqual({ thread: x.id, id: x.answer.id })
-    expect(await acts(x.id, x.asked)).toEqual([[ANSWER, 'reply'], [UPDATE, undefined]])
+    expect(await acts(x.id, x.asked)).toEqual([[ANSWER, 'reply'], [UPDATE, 'reply']])
   })
 
   it('his thanks typed there reads the one he thanks for', async () => {
@@ -150,16 +148,10 @@ describe.each([['the JSON files', false], ['the Threads database', true]] as con
     expect(await acts(x.id, x.asked)).toEqual([[ANSWER, undefined], [UPDATE, 'reaction']])
   })
 
-  it('words that say only their box name no reply: they read nothing he has not read', async () => {
+  it('words that say only their box read what that Request said by then', async () => {
     const x = await answerThenUpdate()
     await hisWords(x.id, 'Which colour did it get?', x.asked)
-    expect(await acts(x.id, x.asked)).toEqual([[ANSWER, undefined], [UPDATE, undefined]])
-  })
-
-  it('a reply that says more now than his card drew is not read by them', async () => {
-    const x = await answerThenUpdate()
-    await hisWords(x.id, 'Which colour did it get?', x.asked, ago(61))
-    expect(await acts(x.id, x.asked)).toEqual([[ANSWER, undefined], [UPDATE, undefined]])
+    expect(await acts(x.id, x.asked)).toEqual([[ANSWER, 'reply'], [UPDATE, 'reply']])
   })
 
   /** The same card with a decision asked beside the answer, over the update; nothing there is read. */
@@ -171,27 +163,26 @@ describe.each([['the JSON files', false], ['the Threads database', true]] as con
   const decision = async (id: string) => (await read(id)).messages.flatMap((m) => m.replies ?? []).find((r) => r.kind === 'ask')!
   const others = async (id: string) => (await read(id)).messages.flatMap((m) => m.replies ?? []).filter((r) => r.kind !== 'ask').map((r) => r.acted?.how)
 
-  it('a decision he answered, named by its id: his words are about it, his answer stands, and nothing beside it is read', async () => {
+  it('a decision he answered, named by its id: his words are about it, his answer stands, and what stood beside it is read', async () => {
     for (const box of [{}, { at: 'answer' }] as const) {
       const x = await andADecision()
       await store.fileThreadMessage(NODE, { text: 'Yes', via: 'follow-up', at: new Date().toISOString(), threadId: x.id } as never)
       const answered = (await decision(x.id)).acted
       expect(answered?.how).toBe('choice')
-      const before = await others(x.id)
+      expect(await others(x.id)).toContain(undefined)
       const his = await hisWords(x.id, 'Which paint did you take?', x.asked, 'at' in box ? x.answer.at : undefined, { reply: x.ask.id! })
       expect([his.replyTo, his.reactsTo]).toEqual([{ thread: x.id, id: x.ask.id }, undefined])
-      expect([(await decision(x.id)).acted, await others(x.id)]).toEqual([answered, before])
-      expect(before).toContain(undefined)
+      expect([(await decision(x.id)).acted, await others(x.id)]).toEqual([answered, ['reply']])
     }
   })
 
-  it('a decision that waits, named by its id: a question about it leaves it waiting, his choice answers it, and nothing beside it is read', async () => {
+  it('a decision that waits, named by its id: his words end it, a question about it too; his choice in its own field reads nothing beside it', async () => {
     const x = await andADecision()
     const his = await hisWords(x.id, 'What would it cost?', x.asked, x.answer.at, { reply: x.ask.id! })
     const now = await read(x.id)
-    expect([his.replyTo, now.state, now.options?.map((o) => o.label), (await decision(x.id)).acted]).toEqual([{ thread: x.id, id: x.ask.id }, 'needs', ['Yes', 'No'], undefined])
-    expect(await others(x.id)).toEqual([undefined])
-    expect(await said(x.id, x.ask)).toBe('decide')
+    expect([his.replyTo, now.state, now.options?.map((o) => o.label), (await decision(x.id)).acted]).toEqual([{ thread: x.id, id: x.ask.id }, 'working', undefined, { at: his.at, how: 'reply', ended: true }])
+    expect(await others(x.id)).toEqual(['reply'])
+    expect(await said(x.id, x.ask)).not.toBe('decide')
     // His answer in the decision's own field, with the id and without it.
     for (const more of [{ replies: [x.ask.name] }, { replies: [x.ask.name], reply: x.ask.id! }]) {
       const y = await andADecision()
@@ -200,13 +191,13 @@ describe.each([['the JSON files', false], ['the Threads database', true]] as con
     }
   })
 
-  it('a decision on a closed card, named by its id: the card opens, the decision is not answered by it, and nothing beside it is read', async () => {
+  it('a decision on a closed card, named by its id: the card opens, the decision is not answered by it, and what stood beside it is read', async () => {
     const x = await andADecision()
     await store.patchThread(NODE, x.id, { close: 'dropped' } as never, 'human')
     const his = await hisWords(x.id, 'What would it cost?', x.asked, undefined, { reply: x.ask.id!, replies: [x.ask.name] })
     const now = await read(x.id), its = now.messages.flatMap((m) => m.replies ?? []).find((r) => r.id === x.ask.id)!
     expect([his.replyTo, his.reactsTo, now.closed, now.state, its.acted?.how, its.acted?.ended]).toEqual([{ thread: x.id, id: x.ask.id }, undefined, undefined, 'working', 'reply', undefined])
-    expect((await repliesOf(x.id, x.asked)).find((r) => r.text === ANSWER)!.acted).toBeUndefined()
+    expect((await repliesOf(x.id, x.asked)).find((r) => r.text === ANSWER)!.acted?.how).toBe('reply')
   })
 
   /** Everyone who can close a card while he has unread messages there. */
@@ -227,15 +218,15 @@ describe.each([['the JSON files', false], ['the Threads database', true]] as con
     it.each([
       ['by its id', (r: { id?: string; at: string }) => ({ at: r.at, more: { reply: r.id! } })],
       ['by its name, as an older page sends it', (r: { name: string }) => ({ at: undefined, more: { replies: [r.name] } })],
-    ] as const)('his reply to one message, named %s, opens the card and reads that one alone', async (_how, named) => {
+    ] as const)('his reply to one message, named %s, opens the card and reads that Request', async (_how, named) => {
       for (const which of ['answer', 'update'] as const) {
         const x = await closedCard()
         const { at, more } = named(x[which] as never)
         const his = await hisWords(x.id, 'Which colour did it get?', x.asked, at, more)
         expect([his.text, his.re, await open(x.id)]).toEqual(['Which colour did it get?', x.asked, [undefined, 'working']])
-        expect(await acts(x.id, x.asked)).toEqual([[ANSWER, which === 'answer' ? 'reply' : undefined], [UPDATE, which === 'update' ? 'reply' : undefined]])
+        expect(await acts(x.id, x.asked)).toEqual([[ANSWER, 'reply'], [UPDATE, 'reply']])
         // His own close and Walnut's put the older mark on every answer already.
-        if (who === 'an agent') expect(!!(await read(x.id)).messages[0]!.readAt, 'the older mark of the answer').toBe(which === 'answer')
+        if (who === 'an agent') expect(!!(await read(x.id)).messages[0]!.readAt, 'the older mark of the answer').toBe(true)
       }
     })
 
@@ -253,6 +244,6 @@ describe.each([['the JSON files', false], ['the Threads database', true]] as con
     const x = await answerThenUpdate()
     await store.writeThreadsFor(NODE, (cur) => ({ out: null, file: { ...cur, threads: cur.threads.map((t) => (t.id !== x.id ? t : { ...t, messages: t.messages.map((m) => ({ ...m, replies: m.replies?.map((r) => ({ ...r, acted: { at: ago(1), how: 'done' as const } })) })) })) as OrgThread[] } }))
     await hisWords(x.id, 'Which colour did it get?', x.asked, x.update.at, { reply: x.update.id! })
-    expect(await acts(x.id, x.asked)).toEqual([[ANSWER, 'done'], [UPDATE, 'reply']])
+    expect(await acts(x.id, x.asked)).toEqual([[ANSWER, 'reply'], [UPDATE, 'reply']])
   })
 })

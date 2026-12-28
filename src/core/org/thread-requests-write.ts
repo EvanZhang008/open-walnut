@@ -34,6 +34,7 @@ import { decisionPick } from './choice-reads.js';
 import { heldAskSeen } from './held-marks.js';
 import { choicesAsked, withChoices } from './thread-ask-choices.js';
 import { pickedIn, settledBy } from './thread-picked.js';
+import { handledBy, stoodAt } from './request-replied.js';
 import { mayAnswer, personsReply } from './thread-answer-facts.js';
 import { judged } from './asked-answer.js';
 import { sameQuestion } from './thread-said-twice.js';
@@ -223,6 +224,8 @@ export function withRequests(cur: ThreadsFile, next: ThreadsFile, o: WithRequest
   let sharedNow: ReadonlySet<string> | undefined;
   const shared = () => (sharedNow ??= sharedAnswers(next.threads));
   placeReactions(reactions, curMsgs, acting, shared, again);
+  /** His answers to a decision: no request of their own, words of his all the same. */
+  const chosen = new Set(reactions.flatMap((r) => (r.how === 'choice' ? [r.id] : [])));
   const refused: SaidRefusal[] = [], answered: string[] = [];
   if (!o.move) {
     // Where the node's own numbers are now, read once, only when a line names one that is not on its thread.
@@ -241,7 +244,7 @@ export function withRequests(cur: ThreadsFile, next: ThreadsFile, o: WithRequest
       if (waits !== undefined) answered.push(e.t.id);
       if (waits) refused.push({ thread: e.t.id, what: 'answers', code: 'which', text: whichText(e.t.id, waits) });
     }
-    for (const e of live) if (acting(e)) boxReplies(e, curMsgs, shared);
+    for (const e of live) if (acting(e)) boxReplies(e, curThreads.get(e.t.id), curMsgs, shared, chosen);
     if (o.acts) {
       const e = live.find((x) => x.t.id === o.acts!.thread);
       const before = curThreads.get(o.acts.thread), pressAt = o.acts.at ?? o.at;
@@ -559,16 +562,19 @@ function askNamedBy(m: Msg, asks: readonly OpenAsk[]): OpenAsk | null {
 /**
  * His words sent to a decision's own box (`re` with `reReplies` naming that request's decision reply:
  * the decision card's field, its Change answer): his answer to it, an option's label or his own
- * words, the first or a change of an earlier one (round 3, N2, N3). Pure.
+ * words, the first or a change of an earlier one (round 3, N2, N3). So do words typed in any box of the Request it waits in (request-replied.ts). Pure.
  */
-function boxAsk(e: Edit, m: Msg): { key: string; name: string } | null {
-  if (!m.re || !m.reReplies?.length || m.answer || (!m.text?.trim() && !m.images?.length)) return null;
+function boxAsk(e: Edit, m: Msg, before: OrgThread | undefined): { key: string; name: string } | null {
+  if (!m.re || m.answer || (!m.text?.trim() && !m.images?.length)) return null;
   const key = boxKey(e, m.re);
   const replies = key ? e.head(key)?.replies() ?? [] : [];
   // A card drawn before the decision was asked again names the old asking: the one that stands is answered.
-  const named = replies.find((x) => x.kind === 'ask' && m.reReplies!.includes(x.name));
+  const named = replies.find((x) => x.kind === 'ask' && m.reReplies?.includes(x.name));
   const r = named && newestOfChain(replies, named);
-  return key && r ? { key, name: r.name } : null;
+  if (key && r) return { key, name: r.name };
+  // The one whose option he names, else the card's own; any other there ends beside it (boxReplies).
+  const asks = before ? handledBy(before, m).ends : [], waits = asks.find((w) => pickedIn(w.r, m)) ?? asks[0];
+  return waits ? { key: requestKey(waits.q.no!, waits.q.node), name: waits.r.name } : null;
 }
 
 /** The question his words `m` were typed in the box of, or wrote on the question of (same-question.ts typedAt): his message there they are read under (`sameAs`, headsOf); none for a box of the node's own words, or once the agent said what they are. Pure. */
@@ -602,7 +608,7 @@ function numberRequests(live: Edit[], marks: NumberMarks, curThreads: ReadonlyMa
       if (m.req !== undefined || m.reactsTo) { pending = null; return; }
       // His words that name a choice of an open decision are his choice, whichever door filed them,
       // before any reading as a plain reaction: a click on "Yes", "OK" or "Done" is a choice.
-      const own = m.answers?.ask_id || !mayAnswer(m) ? null : boxAsk(e, m);
+      const own = m.answers?.ask_id || !mayAnswer(m) ? null : boxAsk(e, m, curThreads.get(e.t.id));
       if (own) { reactions.push({ e, id: m.id, how: 'choice', ask: own, again: true }); pending = null; return; }
       const named = m.answers?.ask_id || !mayAnswer(m) ? null : askNamedBy(m, asks ??= openAsks(e, curThreads.get(e.t.id)));
       if (named) { reactions.push({ e, id: m.id, how: 'choice', ask: named.reply ? { ...named.reply, ...(named.askId ? { askId: named.askId } : {}) } : { ...(named.askId ? { askId: named.askId } : {}) } }); pending = null; return; }
@@ -837,34 +843,42 @@ function boxKey(e: Edit, box: string): string | null {
 const ownWords = (r: ThreadReply): string => flat(splitEarlier(r.text).head || r.text);
 
 /**
- * His new words typed in a box: they read the reply they name and nothing beside it (readsNamed). Words that name none
- * (a send that says only its box, a chat card's, or a box that has changed since) read the words the box says (actOn).
+ * His new words typed in a box: every reply of that Request said by then is read (request-replied.ts handledBy). Where they
+ * reply to no Request (his thanks, a Branch out, the summary's box), the one they name (readsNamed), else the words the box says (actOn).
  */
-function boxReplies(e: Edit, curMsgs: ReadonlySet<string>, shared: () => ReadonlySet<string>): void {
+function boxReplies(e: Edit, before: OrgThread | undefined, curMsgs: ReadonlySet<string>, shared: () => ReadonlySet<string>, chosen: ReadonlySet<string>): void {
   for (const m of e.msgs) {
-    if (curMsgs.has(m.id) || m.reactsTo || !m.re) continue;
-    if (!readsNamed(e, m, 'reply')) actOn(e, [{ id: m.re, at: m.at }], m.at, 'reply', shared);
+    if (curMsgs.has(m.id) || (m.reactsTo && !chosen.has(m.id))) continue;
+    const { reads, ends } = before ? handledBy(before, m) : { reads: [], ends: [] };
+    for (const q of reads) { const key = requestKey(q.no!, q.node); readsReplies(e, key, new Set((e.head(key)?.replies() ?? []).flatMap((r) => (stoodAt(r, m.at) && !askStands(r, before!) ? [r.name] : []))), m.at, 'reply'); }
+    // Typed in the card's own field with threads_answer_before_ask off, only a choice ends one.
+    if (m.re || answerBeforeAskNow()) for (const { q, r } of ends) actOnAskReply(e, requestKey(q.no!, q.node), r.name, m);
+    // The one he names he has seen, whatever its clock says, and under an option he typed there too.
+    if (m.re && (!m.reactsTo || ends.length) && !readsNamed(e, m, 'reply') && !reads.length && !ends.length) actOn(e, [{ id: m.re, at: m.at }], m.at, 'reply', shared);
   }
 }
 
 /**
  * His words name what they reply to: the one reply he pressed Reply on or his box drew (`replyTo`, threads-model.ts
- * fileMessage), else the replies of the box's request (`reReplies`). Those are read and nothing else, whatever else is in that request, and where the
- * same reply is filed too: the same words within a minute, which a card draws once, so it would come back as news. A decision that waits is left as it is: only his answer ends it. False: they name none.
+ * fileMessage), else the replies of the box's request (`reReplies`). Those are read and nothing else. A decision that waits is left as it is: only his answer ends it. False: they name none.
  */
 function readsNamed(e: Edit, m: Msg, how: 'reply' | 'reaction'): boolean {
   const to = m.replyTo?.id;
   const one = to ? e.keys().find((k) => e.head(k)?.replies().some((r) => r.id === to)) : undefined;
   const key = one ?? (m.reReplies?.length && m.re ? boxKey(e, m.re) : null);
   if (!key) return !!m.reReplies?.length;
-  const names = new Set(one ? e.head(one)!.replies().flatMap((r) => (r.id === to && !askStands(r, e.t) ? [r.name] : [])) : m.reReplies);
+  readsReplies(e, key, new Set(one ? e.head(one)!.replies().flatMap((r) => (r.id === to && !askStands(r, e.t) ? [r.name] : [])) : m.reReplies), m.at, how);
+  return true;
+}
+
+/** The replies `names` of request `key` read, and where the same reply is filed too: the same words within a minute, which a card draws once, so it would come back as news. */
+function readsReplies(e: Edit, key: string, names: ReadonlySet<string>, at: string, how: 'reply' | 'reaction'): void {
   const read = (e.head(key)?.replies() ?? []).filter((r) => names.has(r.name) && r.kind !== 'ask');
-  actOnNamedKey(e, key, names, m.at, how);
+  actOnNamedKey(e, key, names, at, how);
   for (const k of e.keys()) {
     const same = (e.head(k)?.replies() ?? []).filter((r) => r.kind !== 'ask' && read.some((x) => sameEnd(x.at, r.at) && !twoTurns(x, r) && ownWords(x) === ownWords(r)));
-    if (same.length) actOnNamedKey(e, k, new Set(same.map((r) => r.name)), m.at, how);
+    if (same.length) actOnNamedKey(e, k, new Set(same.map((r) => r.name)), at, how);
   }
-  return true;
 }
 
 /**

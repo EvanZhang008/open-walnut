@@ -1,8 +1,8 @@
 /**
  * A message he replied to is read for good: his Reply from any box of a card drawn as Requests, sent as the page names it
  * (box-reply-ref.ts boxReplyRef) and filed by the store, leaves that message no longer asking him once the page is opened
- * anew, and every other message he has not read still his to read (2026-12-25: a message he had replied to said "Needs you"
- * again after a reload). A question of his or a short "ok, thanks" alike. Made-up garden threads, on a temp home.
+ * anew (2026-12-25: a message he had replied to said "Needs you" again after a reload). Words of his read the whole Request
+ * he typed in (2026-12-28), a short "ok, thanks" that message alone; every other message stays his to read. Made-up garden threads, on a temp home.
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import fsp from 'node:fs/promises'
@@ -67,8 +67,10 @@ afterAll(async () => {
   await fsp.rm(WALNUT_HOME, { recursive: true, force: true }).catch(() => {})
 })
 
-describe.each(['And how deep is it?', 'ok, thanks'])('his Reply "%s"', (words) => {
-  it.each(SHAPES.flatMap((s) => (['answered', 'working'] as const).map((state) => [s.map((x) => x || '-').join(' '), state, s] as const)))('%s, %s: each message he replies to is read after a reload, and no other', async (_name, state, shape) => {
+const THANKS = 'ok, thanks'
+const repliesOf = (m: OrgThread['messages'][number]) => (m as { replies?: Array<{ id: string; text: string }> }).replies ?? []
+describe.each(['And how deep is it?', THANKS])('his Reply "%s"', (words) => {
+  it.each(SHAPES.flatMap((s) => (['answered', 'working'] as const).map((state) => [s.map((x) => x || '-').join(' '), state, s] as const)))('%s, %s: each message he replies to is read after a reload, with its Request by words of his, and no other', async (_name, state, shape) => {
     const count = requestPageBoxes(thread('th-0123456789ab', shape, state) as never).boxes.open.length
     let tried = 0
     for (let i = 0; i < count; i++) {
@@ -87,7 +89,8 @@ describe.each(['And how deep is it?', 'ok, thanks'])('his Reply "%s"', (words) =
       closeThreadsDb()
       const after = await read(id)
       expect(after.messages.filter((m) => m.text === words)).toHaveLength(1)
-      expect(asking(after), `replied to ${his}`).toEqual(asking(before).filter((x) => x !== his))
+      const its = words === THANKS ? [his] : shape.flatMap((_s, k) => { const all = repliesOf(before.messages[k]!).map((r) => r.text); return all.includes(his) ? all : [] })
+      expect(asking(after), `replied to ${his}`).toEqual(asking(before).filter((x) => !its.includes(x)))
     }
     expect(tried).toBeGreaterThan(0)
   })

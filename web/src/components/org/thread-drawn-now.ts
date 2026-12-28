@@ -14,6 +14,8 @@ import { boxFollowUpOn } from '../../../../src/core/org/thread-box-follow-up';
 import { withRecord } from './thread-row-merge';
 import { ackAnswerOn } from '../../../../src/core/org/thread-answer-ack';
 import { requestToBe, typedAt } from '../../../../src/core/org/same-question';
+import { handledBy, stoodAt } from '../../../../src/core/org/request-replied';
+import { withReplies } from '../../../../src/core/org/thread-picked';
 import { choiceReadsRead } from '../../../../src/core/org/reads-nothing';
 
 /**
@@ -89,8 +91,15 @@ export function heardOn(t: OrgThread, saved?: OrgThread, words?: string, at: str
   // The record the server answered with is the owner's own: what the list adds (its owner, can_answer_now) stays (thread-row-merge.ts).
   const merged = saved ? withRecord(rest, saved)
     : !box?.answers && (words?.trim() || box?.pictures) && !filed(rest.messages, words ?? '', at) ? { ...rest, messages: [...rest.messages, local] } : rest;
-  if (box) return saved ? merged : boxFollowUpOn(merged, box.seen, at, shared);
+  if (box) { const read = boxFollowUpOn(merged, box.seen, at, shared); return saved ? merged : box.answers ? read : requestRead(read, t, local, at); }
   return merged.state === 'needs' || merged.state === 'answered' || merged.state === 'pending' || merged.state === 'new' ? { ...merged, state: 'working' } : merged;
+}
+
+/** Every reply of the Request his words `said` reply to, read at `at`, as the server files them (request-replied.ts). A decision there is the server's to end. */
+function requestRead(t: OrgThread, was: OrgThread, said: object, at: string): OrgThread {
+  const its = handledBy(was as unknown as Parameters<typeof handledBy>[0], said as Parameters<typeof handledBy>[1]).reads;
+  const ids = new Set(its.flatMap((q) => q.replies.flatMap((r) => (r.id && r.kind !== 'ask' && !r.acted && stoodAt(r, at) ? [r.id] : []))));
+  return ids.size ? judgedAt(withReplies(t as never, (r) => (r.id && ids.has(r.id) ? { ...r, acted: { at, how: 'reply' } } : r)) as unknown as OrgThread, Date.parse(at)) : t;
 }
 
 /** What a close, reopen, snooze, watch or a drag in Watching looks like before the server answers. `rows`: the node's threads (answers shared between them read as the server reads them). */

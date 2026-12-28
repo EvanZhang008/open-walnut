@@ -39,7 +39,8 @@ export function pressedOnThread(t: OrgThread, text: string, took?: ThreadMessage
 /** His press as his filed message `m` keeps it: a pick, or one that changes his earlier pick on that decision (thread-repick.ts). */
 export function pressOf(t: OrgThread, m: Pick<ThreadMessage, 'text' | 'took' | 'repick' | 'onQuestion'>): PressedButton | undefined {
   // A question the card asks no more, which his page still drew: said with its words, for the card shows another by now.
-  const { named, askId, pick } = m.onQuestion ?? {};
+  const { named, askId, pick, several } = m.onQuestion ?? {};
+  if (several) return undefined;
   const on = named && askId && pick !== undefined && !m.repick ? pressedQuestion(t, m.text, { ask: askId, pick }) : undefined;
   if (on && !on.waits) return { on: 'decision card', options: on.options.map((label) => ({ label })), picked: [pick!], ...(on.ask ? { ask: on.ask } : {}) };
   if (!m.repick) return m.took && pressedOnThread(t, m.text, m.took);

@@ -76,10 +76,10 @@ describe('a long answer he has not opened', () => {
     expect(unread(await read()), 'its own reads it').toEqual([])
   })
 
-  it('his Reply to the answer after it in the same Request reads that one alone', async () => {
+  it('his Reply to the answer after it in the same Request reads that Request, and no other', async () => {
     seed()
     await store.fileThreadMessage(NODE, { text: 'Cut two more.', via: 'follow-up', threadId: ID, at: at(20), re: 'tm-c80001', reAt: at(4), reply: short } as never)
-    expect(unread(await read())).toEqual([long, other])
+    expect(unread(await read())).toEqual([other])
   })
 
   it('his answer to the decision beside it reads none of them', async () => {

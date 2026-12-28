@@ -197,7 +197,7 @@ describe('a Follow up from one box of a card', () => {
   let bread = { id: '', q1: '', q2: '' }
   let followed = ''
 
-  it('two unread boxes; a Follow up from the first reads it alone, the second keeps its Acknowledge, the card stays listed for him', async () => {
+  it('two unread boxes of one Request; a Follow up from the first reads both (request-replied.ts), and its note names the question it follows', async () => {
     await switches(true)
     bread = await twoBoxes('How long should the sourdough prove?', 'And how hot should the oven be?')
     const before = await listed(bread.id)
@@ -207,9 +207,8 @@ describe('a Follow up from one box of a card', () => {
     followed = mine.id
     expect(mine).toMatchObject({ text: 'Can it prove in a basket?', via: 'follow-up', re: bread.q1, readsNothing: true })
     expect(t.messages[0]!.readAt).toBeTruthy()
-    expect(t.messages[1]!.readAt).toBeUndefined()
-    expect(entries(t)).toEqual([bread.q2])
-    expect(t).toMatchObject({ state: 'answered', shown: true, counted: true })
+    expect(t.messages[1]!.readAt).toBeTruthy()
+    expect(entries(t)).toEqual([])
     // The note names the question it follows, in its first words; the rest of it is the plain Follow up's.
     const hint = hintOf(asRead)
     expect(hint).toContain(' It follows his question "How long should the sourdough prove?".')
@@ -219,14 +218,14 @@ describe('a Follow up from one box of a card', () => {
     expect(Buffer.byteLength(hint) - Buffer.byteLength(hint.replace(clause, ''))).toBe(Buffer.byteLength(clause))
   }, 120_000)
 
-  it('a Reply on one reply names it by its id (threadReply), on both sends: that reply is read, not what its box says; an id the thread does not hold files as before', async () => {
+  it('a Reply on one reply names it by its id (threadReply), on both sends: that reply is named, not what its box says, and all of its Request is read; an id the thread does not hold files as before', async () => {
     const pie = await twoBoxes('Which apples for the pie?', 'And how thick a crust?')
     const before = await listed(pie.id)
     const crust = before.messages[1]!.replies!.find((r) => r.kind !== 'ask')!
     await send('Is butter better than lard?', { threadId: pie.id, threadRe: pie.q1, threadReAt: crust.at, threadReply: crust.id })
     const t = await listed(pie.id)
     expect(t.messages.at(-1)).toMatchObject({ text: 'Is butter better than lard?', re: pie.q1, replyTo: { thread: pie.id, id: crust.id } })
-    expect(t.messages.slice(0, 2).map((m) => !!m.readAt)).toEqual([false, true])
+    expect(t.messages.slice(0, 2).map((m) => !!m.readAt)).toEqual([true, true])
     const v1 = async (text: string, extra: Record<string, unknown>) => {
       const res = await fetch(`${base}/api/v1/sessions/${LEAD_SID}/messages`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text, threadId: pie.id, ...extra }) })
       expect(res.status, await res.clone().text()).toBe(202)
@@ -235,7 +234,6 @@ describe('a Follow up from one box of a card', () => {
     }
     const unknown = await v1('Can the peel stay on?', { threadRe: pie.q2, threadReply: 'rp-ffffffffffff' })
     expect([unknown.text, unknown.re, unknown.replyTo], 'as a send with the box alone: the reply its box shows').toEqual(['Can the peel stay on?', pie.q2, { thread: pie.id, id: crust.id }])
-    expect((await listed(pie.id)).messages[0]!.readAt).toBeUndefined()
     const apples = before.messages[0]!.replies!.find((r) => r.kind !== 'ask')!
     const named = await v1('Do they need sugar?', { threadRe: pie.q2, threadReAt: apples.at, threadReply: apples.id })
     expect(named.replyTo).toEqual({ thread: pie.id, id: apples.id })

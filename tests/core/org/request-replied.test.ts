@@ -1,0 +1,202 @@
+/**
+ * Words he types in a box of a Request reply to all of it (src/core/org/request-replied.ts; 2026-12-28, the user: "everything
+ * should auto acknowledge, because I replied already"): each message there said by then is read by them and a decision there is
+ * answered, in the requests and in the old read marks alike; another Request, and what came after, stay as they are. Through
+ * the store, on both backends. Invented garden data in a temp home.
+ */
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import fsp from 'node:fs/promises'
+import { createMockConstants } from '../../helpers/mock-constants.js'
+
+vi.mock('../../../src/constants.js', () => createMockConstants('walnut-request-replied'))
+
+import { WALNUT_HOME } from '../../../src/constants.js'
+import { updateConfig } from '../../../src/core/config-manager.js'
+import { setAnswerBeforeAsk } from '../../../src/core/org/answer-before-ask-switch.js'
+import { hisRepliesSince, repliesToPointed } from '../../../src/core/org/card-pointer.js'
+import { answeredAsksOn } from '../../../src/core/org/his-answers.js'
+import { prepareThreadCapture } from '../../../src/core/org/thread-capture.js'
+import { cardView } from '../../../src/core/org/thread-view.js'
+import { validReplies } from '../../../src/core/org/thread-requests.js'
+import { status5Of } from '../../../src/core/org/thread-status5.js'
+import { closeThreadsDb } from '../../../src/core/org/threads-db.js'
+import { _resetThreadsBackendForTesting } from '../../../src/core/org/threads-backend.js'
+import { fileThreadMessage, patchThread, readThreads, rewriteThreads } from '../../../src/core/org/threads-store.js'
+import { endedHow } from '../../../src/core/sessions/standing-asks.js'
+import { refreshPromptInputs } from '../../../src/core/sessions/prompt-inputs.js'
+import { LIVE_THREADS_FLAGS } from '../../helpers/live-threads-flags.js'
+import { heardOn } from '../../../web/src/components/org/thread-drawn-now.js'
+
+type Raw = Record<string, any>
+const N = 'bed-a', BY = `task:${N}` as const, SID = '5e55104a-0000-4000-8000-0000000b0a02', T = 'th-0000000be001'
+const T0 = Date.now() - 3 * 3600_000, at = (min: number) => new Date(T0 + min * 60_000).toISOString()
+const tm = (n: number) => `tm-${String(n).padStart(12, '0')}`, rp = (n: number) => `rp-${String(n).padStart(12, '0')}`
+/** An answer of the agent's under his message, as the card keeps it: a reply of the Request, and the older field the old read marks go by. */
+const reply = (n: number, name: string, min: number, over: Raw = {}): Raw => ({ id: rp(n), name, kind: 'answer', from: 'answer', at: at(min), filedAt: at(min), text: `Bed ${n} holds six quinces.`, ...over })
+const his = (n: number, req: number, replies: Raw[] = [], over: Raw = {}): Raw => {
+  const a = replies.filter((r) => r.kind === 'answer').at(-1)
+  return { id: tm(n), at: at(n), text: `Is bed ${n} planted?`, via: 'follow-up', req, round: String.fromCharCode(64 + req), ownAnswer: true, ...(replies.length ? { replies } : {}), ...(a ? { answer: { text: a.text, at: a.at }, answerFiled: 'made-up', ...(a.acted ? { readAt: a.acted.at } : {}) } : {}), ...over }
+}
+const READ = { acted: { at: at(12), how: 'ack' } }
+const ASK = { state: 'needs', ask: 'Medlar or quince?', askId: 'ask-trees1', options: [{ label: 'Medlar' }, { label: 'Quince' }], needsAt: at(33) }
+const asked = (n: number, name: string, min: number): Raw => reply(n, name, min, { kind: 'ask', askId: ASK.askId, ask: ASK.ask, text: ASK.ask, options: ['Medlar', 'Quince'] })
+
+afterAll(async () => { closeThreadsDb(); _resetThreadsBackendForTesting(undefined); await fsp.rm(WALNUT_HOME, { recursive: true, force: true }).catch(() => {}) })
+
+describe.each([['files', false], ['the database', true]] as const)('his words in a box of a Request, on %s', (_store, onDb) => {
+  const card = async (): Promise<Raw> => (await readThreads(N)).threads.find((t) => t.id === T) as Raw
+  const put = async (messages: Raw[], over: Raw = {}) => {
+    const t = { id: T, title: 'Quince beds', titled: true, tno: 1, createdAt: at(0), updatedAt: at(40), state: 'answered', messages, ...over }
+    closeThreadsDb(); _resetThreadsBackendForTesting(false)
+    await rewriteThreads(N, () => ({ file: { version: 1, taskId: N, threads: [t] }, ids: new Set([T]) }) as never)
+    _resetThreadsBackendForTesting(onDb)
+  }
+  const type = async (over: Raw) => { await fileThreadMessage(N, { text: 'And the gate?', via: 'follow-up', threadId: T, at: at(60), ...over } as never); return card() }
+  /** Each reply of the thread: how he handled it. */
+  const acts = (t: Raw) => Object.fromEntries(t.messages.flatMap((m: Raw) => validReplies(m.replies) as Raw[]).map((r: Raw) => [r.id.slice(-2), r.acted?.how ?? 'unread']))
+  /** And what the card says of each, by the one rule of the page. */
+  const says = (t: Raw) => { const s = status5Of(t as never, Date.now()).messages as Raw; return Object.fromEntries(Object.entries(s).filter(([id]) => id.startsWith('rp-')).map(([id, x]) => [id.slice(-2), x])) }
+  /** The answers the older count still has him read (thread-view.ts). */
+  const unreadOld = (t: Raw) => (cardView(t as never, new Set(), { reply: true }).entries ?? []).map((x: Raw) => x.ackId?.slice(-2))
+  beforeEach(async () => {
+    closeThreadsDb(); _resetThreadsBackendForTesting(false)
+    await fsp.rm(WALNUT_HOME, { recursive: true, force: true }); await fsp.mkdir(WALNUT_HOME, { recursive: true })
+    await updateConfig({ experimental: { ...LIVE_THREADS_FLAGS } } as never); await refreshPromptInputs(); setAnswerBeforeAsk(true)
+  })
+
+  // Request 1 holds messages 10, 20 and 30 of his; Request 2, message 40.
+  const two = (first: Raw = {}): Raw[] => [his(10, 1, [reply(11, 'A1', 11, first)]), his(20, 1), his(30, 1, [reply(31, 'A2', 31)]), his(40, 2, [reply(41, 'B1', 41)])]
+
+  it.each<[string, Raw, Raw]>([
+    ['the one he read long ago', READ, { re: tm(10), reReply: { id: rp(11) }, reReplies: ['A1'] }],
+    ['one of two he had not read', {}, { re: tm(10), reReply: { id: rp(11) }, reReplies: ['A1'] }],
+    ['the box alone', {}, { re: tm(30), reAt: at(31) }],
+    ['no reply of the box', {}, { re: tm(20), reReplies: ['A0'] }],
+  ])('naming %s, read every message of that Request, and none of another', async (_what, first, box) => {
+    await put(two(first))
+    const t = await type(box)
+    expect(acts(t)).toEqual({ 11: first.acted ? 'ack' : 'reply', 31: 'reply', 41: 'unread' })
+    expect(says(t)).toMatchObject({ 41: 'read' })
+    expect(Object.entries(says(t)).filter(([, s]) => s === 'read').map(([id]) => id)).toEqual(['41'])
+    expect(unreadOld(t)).toEqual(['40'])
+    // His words are there to be answered, and the answer to them is his to read.
+    await patchThread(N, T, { state: 'answered', reply: 'The gate is next.' } as never, BY as never, { sid: SID, host: '__local__' }, { author: true })
+    const after = await card()
+    expect(Object.values(says(after)).filter((s) => s === 'read').length).toBe(2)
+  })
+
+  it('leave what came while they were on their way', async () => {
+    await put([his(10, 1, [reply(11, 'A1', 11)]), his(30, 1, [reply(31, 'A2', 61)])])
+    const t = await type({ re: tm(10), reReply: { id: rp(11) }, reReplies: ['A1'] })
+    expect(acts(t)).toEqual({ 11: 'reply', 31: 'unread' })
+    expect(unreadOld(t)).toEqual(['30'])
+  })
+
+  it('leave what reached the card after them, though it was said before: a turn whose end was written late', async () => {
+    const late = (r: Raw) => ({ ...r, filedAt: at(61) })
+    await put([his(10, 1, [reply(11, 'A1', 11)]), his(30, 1, [late(reply(31, 'A2', 58))])])
+    expect(acts(await type({ re: tm(10), reReply: { id: rp(11) }, reReplies: ['A1'] }))).toEqual({ 11: 'reply', 31: 'unread' })
+    await put([his(10, 1, [reply(11, 'A1', 11)]), his(30, 1, [late(asked(31, 'A2', 58))])], { ...ASK, needsAt: at(58) })
+    const t = await type({ re: tm(10), reReply: { id: rp(11) }, reReplies: ['A1'] })
+    expect([t.state, acts(t)]).toEqual(['needs', { 11: 'reply', 31: 'unread' }])
+  })
+
+  it('read the one they name, though its time is after theirs: two clocks', async () => {
+    await put([his(10, 1, [reply(11, 'A1', 61)]), his(30, 1, [reply(31, 'A2', 31)])])
+    expect(acts(await type({ re: tm(10), reReply: { id: rp(11) }, reReplies: ['A1'] }))).toEqual({ 11: 'reply', 31: 'reply' })
+  })
+
+  const beside = (): Raw[] => [his(10, 1, [reply(11, 'A1', 11)]), his(30, 1, [asked(31, 'A2', 33)]), his(40, 2, [reply(41, 'B1', 41)])]
+  it.each<[string, Raw]>([
+    ['the box of the answer beside it', { re: tm(10), reReply: { id: rp(11) }, reReplies: ['A1'] }],
+    ['its own field in the box', { re: tm(30), reReplies: ['A2'] }],
+    ['its own field on the card', {}],
+  ])('answer a decision that waits there, typed in %s', async (_where, box) => {
+    await put(beside(), ASK)
+    const t = await type({ ...box, text: 'Neither, plant a pear.' })
+    const ask = t.messages.flatMap((m: Raw) => m.replies ?? []).find((r: Raw) => r.kind === 'ask')
+    expect([t.state, t.options, ask.acted.at, ask.acted.pick]).toEqual(['working', undefined, at(60), undefined])
+    expect(['11', '41'].map((id) => acts(t)[id])).toEqual(['reply', 'unread'])
+    expect(says(t)[31]).not.toBe('decide')
+    expect(unreadOld(t)).toEqual(['40'])
+  })
+
+  /** Request 1 with an answer, the card's own decision, and an older one the card keeps open; Request 2 with one kept open too. */
+  const kept = (n: number, name: string, min: number, askId: string, ask: string, over: Raw = {}): Raw => reply(n, name, min, { kind: 'ask', askId, ask, text: ask, options: ['Blue', 'White'], undecided: true, keptOpen: at(min + 1), ...over })
+  const twoAsks = (): Raw[] => [his(10, 1, [reply(11, 'A1', 11)]), his(20, 1, [kept(21, 'A2', 21, 'ask-trees2', 'Paint the fence?')]), his(30, 1, [asked(31, 'A3', 33)]), his(40, 2, [kept(41, 'B1', 41, 'ask-trees3', 'Lock the gate?')])]
+  const ends = (t: Raw) => Object.fromEntries(t.messages.flatMap((m: Raw) => m.replies ?? []).filter((r: Raw) => r.kind === 'ask').map((r: Raw) => [r.id.slice(-2), r.acted ? r.acted.pick?.label ?? 'his words' : 'waits']))
+  it.each<[string, Raw, string, Raw]>([
+    ['the box of the answer beside them', { re: tm(10), reReply: { id: rp(11) }, reReplies: ['A1'] }, 'Neither, plant a pear.', { 21: 'his words', 31: 'his words', 41: 'waits' }],
+    ['the box of the answer beside them, an option of one alone: its press', { re: tm(10), reReply: { id: rp(11) }, reReplies: ['A1'] }, 'Blue', { 21: 'Blue', 31: 'waits', 41: 'waits' }],
+    ['the box of the answer beside them, an option of the card\'s own alone', { re: tm(10), reReply: { id: rp(11) }, reReplies: ['A1'] }, 'Quince', { 21: 'waits', 31: 'Quince', 41: 'waits' }],
+    ['the field of one of them', { re: tm(20), reReplies: ['A2'] }, 'Not this year.', { 21: 'his words', 31: 'his words', 41: 'waits' }],
+    ['the card\'s own field', {}, 'Neither, plant a pear.', { 21: 'his words', 31: 'his words', 41: 'waits' }],
+    ['the field of one of them, an option of the other', { re: tm(20), reReplies: ['A2'] }, 'Quince', { 21: 'his words', 31: 'Quince', 41: 'waits' }],
+    ['the field of one of them, an option alone: a choice', { re: tm(20), reReplies: ['A2'] }, 'Blue', { 21: 'Blue', 31: 'waits', 41: 'waits' }],
+  ])('answer the decisions that wait there, typed in %s', async (_where, box, text, ended) => {
+    await put(twoAsks(), ASK)
+    // What the agent is told with his words names each question they ended.
+    const drawn = box.re ? { re: box.re, ...(box.reReplies ? { replies: box.reReplies } : {}), ...(box.reReply ? { reply: box.reReply.id } : {}) } : undefined
+    const told = (await prepareThreadCapture({ task: { id: N, threads_on: true }, message: text, inChat: true, threadId: T, ...(drawn ? { box: drawn } : {}) } as never))!.hint as Raw
+    const words = Object.entries(ended).flatMap(([id, how]) => (how === 'his words' || (how === 'Blue' && box.reReply) ? [id === '21' ? 'Paint the fence?' : ASK.ask] : []))
+    expect(words.filter((w) => !String(told.endedQuestion ?? '').includes(w))).toEqual([])
+    const t = await type({ ...box, text })
+    expect(ends(t)).toEqual(ended)
+    expect(t.state).toBe(ended[31] === 'waits' ? 'needs' : 'working')
+    // Who asked each hears it answered.
+    const said = t.messages.at(-1), asks = t.messages.flatMap((m: Raw) => m.replies ?? []).filter((r: Raw) => r.kind === 'ask')
+    const hears = asks.map((r: Raw) => [r.id.slice(-2), ended[r.id.slice(-2)] !== 'waits'])
+    expect(asks.map((r: Raw) => [r.id.slice(-2), hisRepliesSince(t as never, { thread: T, decisionId: r.askId, at: at(50) } as never).length > 0])).toEqual(hears)
+    // As his press only for the question whose option it is.
+    const told2 = (id: string) => endedHow({ ask: '', with: '', at: at(50), node: N, threadId: T, decision: id }, { threads: [t as never] }) as Raw | null
+    for (const r of asks.filter((x: Raw) => ended[x.id.slice(-2)] === 'his words')) expect([told2(r.askId)?.how, told2(r.askId)?.chose, told2(r.askId)?.pressed]).toEqual(box.re ? ['answered', text, undefined] : [undefined, undefined, undefined])
+    expect(asks.map((r: Raw) => [r.id.slice(-2), repliesToPointed(t as never, { thread: T, decisionId: r.askId } as never, said)])).toEqual(hears)
+    // The message he named is read, and a press reads nothing else.
+    if (box.reReply) expect(acts(t)[11]).toBe('reply')
+  })
+
+  describe('an option two decisions there offer', () => {
+    const GO = { ...ASK, options: [{ label: 'Go' }, { label: 'Stop' }] }, both = (): Raw[] => [his(10, 1, [reply(11, 'A1', 11)]), his(20, 1, [kept(21, 'A2', 21, 'ask-trees2', 'Paint the fence?', { options: ['Go', 'Stop'] })]), his(30, 1, [{ ...asked(31, 'A3', 33), options: ['Go', 'Stop'] }])]
+    it.each(['Go', 'Go\nafter lunch'])('typed in the box beside them, is the pick of none: "%s"', async (text) => {
+      await put(both(), GO)
+      const told = (await prepareThreadCapture({ task: { id: N, threads_on: true }, message: text, inChat: true, threadId: T, box: { re: tm(10), reply: rp(11), replies: ['A1'] } } as never))!.hint as Raw
+      expect([told.endedQuestion.includes('Paint the fence?'), told.endedQuestion.includes(ASK.ask), told.pressed]).toEqual([true, true, undefined])
+      const t = await type({ re: tm(10), reReply: { id: rp(11) }, reReplies: ['A1'], text })
+      expect([ends(t), t.state, acts(t)[11]]).toEqual([{ 21: 'his words', 31: 'his words' }, 'working', 'reply'])
+      expect(t.messages.at(-1).onQuestion.several).toBe(true)
+      // Read anew from what is stored: still no pick of either.
+      expect(answeredAsksOn(t as never).map((x) => x.pick)).toEqual([undefined, undefined])
+    })
+    it.each(['Go', 'Go\nafter lunch'])('typed in the field of one, is the pick of that one, and the other waits: "%s"', async (text) => {
+      await put(both(), GO)
+      expect(ends(await type({ re: tm(20), reReplies: ['A2'], text }))).toEqual({ 21: 'Go', 31: 'waits' })
+      await put(both(), GO)
+      expect(ends(await type({ text }))).toEqual({ 21: 'waits', 31: 'Go' })
+    })
+  })
+
+  it('leave a decision of another Request waiting', async () => {
+    await put(beside(), ASK)
+    const t = await type({ re: tm(40), reReply: { id: rp(41) }, reReplies: ['B1'] })
+    expect([t.state, t.ask, acts(t)]).toEqual(['needs', ASK.ask, { 11: 'unread', 31: 'unread', 41: 'reply' }])
+    expect(says(t)[31]).toBe('decide')
+  })
+
+  it.each<[string, Raw]>([['its box', { re: tm(30), reReplies: ['A2'] }], ['the card', {}]])('an option of the decision, pressed in the field of %s, is a choice and reads nothing beside it', async (_where, box) => {
+    await put(beside(), ASK)
+    const t = await type({ ...box, text: 'Quince' })
+    expect([t.state, acts(t)]).toEqual(['working', { 11: 'unread', 31: 'choice', 41: 'unread' }])
+  })
+
+  it.each([['his "ok, thanks"', { text: 'ok, thanks' }], ['a Branch out', { reReplies: ['A1', 'Z0'] }]])('%s reads the one it is on alone', async (_what, over) => {
+    await put(two())
+    expect(acts(await type({ re: tm(10), reReply: { id: rp(11) }, reReplies: ['A1'], ...over }))).toEqual({ 11: _what.startsWith('his') ? 'reaction' : 'reply', 31: 'unread', 41: 'unread' })
+  })
+
+  it('are drawn so on the page before the server answers', async () => {
+    await put(two(READ))
+    const t = await card(), drawn = heardOn({ ...t, status5: status5Of(t as never, Date.now()) } as never, undefined, 'And the gate?', at(60), { re: tm(10), reply: rp(11), replies: ['A1'], seen: null }) as Raw
+    expect(acts(drawn)).toEqual({ 11: 'ack', 31: 'reply', 41: 'unread' })
+    expect(Object.entries(drawn.status5.messages).filter(([id, s]) => id.startsWith('rp-') && s === 'read').map(([id]) => id)).toEqual([rp(41)])
+  })
+})

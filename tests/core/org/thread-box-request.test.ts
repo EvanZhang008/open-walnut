@@ -4,7 +4,7 @@
  * and not answered yet, after a reload). They get a number of their own, so the state of both questions stays right, and
  * are read under the question of the box. Only a line typed in no box goes by time. Both backends, a temp home, invented garden data.
  */
-import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import fsp from 'node:fs/promises'
 import { createMockConstants } from '../../helpers/mock-constants.js'
 
@@ -176,8 +176,11 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
 
   // 2026-12-26: his answer to a decision in his own words, and what he typed on under it, were each a "Message" of no Request after a reload.
   describe('what he sends from the Reply of a decision', () => {
+    afterEach(() => setAnswerBeforeAsk(false))
     const ask = (id: string, askId: string) => store.writeThreadsFor(NODE, (cur) => ({ out: null, file: { ...cur, threads: cur.threads.map((t) => (t.id === id ? { ...t, state: 'needs', ask: 'Net the pears this week?', askId, needsAt: ago(20), reply: 'The net is in the shed.', replyAt: ago(20), options: [{ id: 'o1', label: 'Net them' }, { id: 'o2', label: 'Leave them' }] } as unknown as typeof t : t)) } }))
     it.each([['the last thing asked', false], ['asked before Request 2, which waits', true]] as const)('is in the Request the decision stands in, %s: the answer, and the lines after it', async (_what, later) => {
+      // His words end it, as on a Walnut in daily use: kept open, the next line in its box would answer it.
+      setAnswerBeforeAsk(true)
       const first = await store.fileThreadMessage(NODE, { text: ONE, via: 'chat', at: ago(60) }), id = first.thread.id, one = first.message.id
       await store.setThreadAnswers(NODE, new Map([[one, { text: 'The pears are pruned.', at: ago(50) }]]))
       await ask(id, 'ask-pears-1')
@@ -214,12 +217,13 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     /** What the page's Reply on that decision names, once he answered it. */
     const fromReply = async (id: string, one: string) => boxReplyRef(await read(id) as never, { key: 'd', ackId: 'description', ack: null, kind: 'answer', at: '', text: '', messages: [], under: one } as never)!
 
-    it('a line he sends from its Reply after his answer joins the answer and reads nothing beside it', async () => {
+    it('his answer reads the Request it is in, and a line he sends from its Reply after it joins the answer', async () => {
+      setAnswerBeforeAsk(true)
       const { id, one } = await pears()
       await write(id, 'Start at the low branches, and mind the nest')
       const answer = await last(id), box = await fromReply(id, one)
       await write(id, 'Use the green net', box.re, box.replies)
-      expect(await acts(id)).toEqual({ A1: undefined, A2: undefined, A3: undefined })
+      expect(await acts(id)).toEqual({ A1: 'reply', A2: 'reply', A3: 'reply' })
       await write(id, 'And the long ladder', box.re, box.replies)
       expect((await drawn(id)).slice(1).map((m) => [m.req, m.under])).toEqual(Array(3).fill([answer.req, ONE]))
     })

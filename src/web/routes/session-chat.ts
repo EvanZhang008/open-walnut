@@ -290,7 +290,7 @@ export function registerSessionChatRpc(): void {
     const namedPress = namedThread ? pressOfWire(data) : undefined
     const answer = record?.taskId
       ? await (await import('../../core/org/follow-up-answer.js')).answerFollowUp({
-        taskId: record.taskId, text: data.message as string, person, ...(namedThread ? { threadId: namedThread } : {}), ...(namedBox ? { inBox: true } : {}),
+        taskId: record.taskId, text: data.message as string, person, ...(namedThread ? { threadId: namedThread } : {}), ...(namedBox ? { box: namedBox } : {}),
         ...(savedPaths.length ? { images: savedPaths } : {}), ...(userUuid ? { clientId: userUuid } : {}),
         ...(data.confirmLetterAnswer === true ? { confirmOnly: true } : {}),
       })

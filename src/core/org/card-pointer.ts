@@ -22,7 +22,7 @@ import { asksHim, decisionsAsked, inNeeds } from './ask-alike.js';
 import { shownAskId } from './ask-id-words.js';
 import { askThreadsServed } from './ask-threads.js';
 import { answeredAsk, headsOf } from './same-question.js';
-import { answeredInBox, decisionNamedOn, repliesToDecision } from './thread-picked.js';
+import { answeredInBox, answersDecision, decisionNamedOn, repliesToDecision } from './thread-picked.js';
 import { answeredByHim, askStands, decisionSettled, requestOn, validReplies, wasQuestion, type ThreadReply } from './thread-requests.js';
 import { threadAskText } from './thread-view.js';
 import { askingCard, asQuestion } from './kept-served.js';
@@ -279,6 +279,8 @@ function answersPointed(card: OrgThread, ref: DecisionPointer): (m: ThreadMessag
     const field = answeredInBox(card, m);
     if (field && !field.askId) return its.some(({ r }) => r.name === field.name && r.at === field.at);
     const id = namedBy(card, m), by = id ? named(m, id) : undefined;
+    // It ended this one, beside another of its Request that it names.
+    if (by === false && (m.re || m.chose) && !m.repick && its.some((q) => endedWith(q.r, m))) return true;
     // What he only had before him as he wrote tells which question his words are not to; the rest is read below.
     if (by === false || (by && decisionNamedOn(card, m))) return by;
     if (its.some((q) => endedWith(q.r, m))) return true;
@@ -315,7 +317,7 @@ function inOtherRequest(card: OrgThread, q: StoredQuestion, m: ThreadMessage, su
  * id of what it asked while it goes on to another matter, and a merge brings words of another card.
  */
 export const repliesToPointed = (card: OrgThread, ref: DecisionPointer, m: ThreadMessage): boolean =>
-  !!ref.decisionId && decisionNamedOn(card, m)?.toLowerCase() === ref.decisionId.toLowerCase();
+  !!ref.decisionId && answersDecision(card, m, ref.decisionId);
 
 /** hisRepliesSince as the words alone. */
 export const hisAnswersSince = (card: OrgThread, ref: DecisionPointer): string[] =>

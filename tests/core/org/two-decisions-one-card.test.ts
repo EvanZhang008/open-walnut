@@ -193,11 +193,15 @@ it('the one in the decision\'s box is said at the time of its own message', asyn
     await answers(id, 'bed', 'Oak')
     expect(await stands(ref)).toMatchObject({ ask: ASKS.bed.q, answered: true })
   })
-  it('words he types in another box of the card are no answer to it', async () => {
+  it('words he types in another box of its Request are his answer to it, and in one of another Request none', async () => {
     const id = await card('bed', 'his, kept'), ref = await pointer(id), m = (await read(id)).messages[0]!
     await replyOnThread({ viewer: N, node: N, threadId: id, text: 'Oak', by: 'human', at: new Date().toISOString(), ...await boxFields({ threadId: id, box: { re: m.id } }) } as never)
-    expect(await stands(ref)).toMatchObject({ ask: ASKS.bed.q })
-    expect((await stands(ref))?.answered).toBeUndefined()
+    expect(await stands(ref)).toMatchObject({ ask: ASKS.bed.q, answered: true })
+    const other = await card('pump', 'his, kept'), its = await pointer(other)
+    const more = (await fileThreadMessage(N, { text: 'Is the net up?', at: new Date().toISOString(), via: 'chat', threadId: other } as never)).message
+    await replyOnThread({ viewer: N, node: N, threadId: other, text: 'Yes', by: 'human', at: new Date().toISOString(), ...await boxFields({ threadId: other, box: { re: more.id } }) } as never)
+    expect(await stands(its)).toMatchObject({ ask: ASKS.pump.q })
+    expect((await stands(its))?.answered).toBeUndefined()
   })
   it.each([['his', true], ['his, kept', false], ['node', true], ['node, kept', false]] as const)('three decisions (%s): each is drawn, and each answer is told to its own', async (how, sameDecision) => {
     const ids = [await card('bed', how), await card('pump', how), await card('net', how)] as const

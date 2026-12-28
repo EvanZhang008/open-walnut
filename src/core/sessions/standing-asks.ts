@@ -33,7 +33,7 @@ import { asksHim } from '../org/ask-alike.js';
 import { isOrgNode } from '../org/org-enabled.js';
 import { pointsAtCard } from '../org/card-pointer.js';
 import { personsReply } from '../org/thread-answer-facts.js';
-import { decisionNamedOn, repliesToDecision } from '../org/thread-picked.js';
+import { answeredBy, answersDecision, decisionNamedOn, repliesToDecision } from '../org/thread-picked.js';
 import { holdsDecisionId, holdsDecisionIdCertainly, replyDecisionId } from '../org/ask-id-words.js';
 import { askTakenOf } from '../org/ask-taken-report.js';
 import { keptDecisions } from '../org/undecided.js';
@@ -130,8 +130,9 @@ export function endedHow(m: StandingAsk, place: PlaceNow): Ended | null {
       // His choice of that decision: only a message he wrote himself.
       const id = decisionNamedOn(card, msg);
       if (!id || msg.answers?.stale || !repliesToDecision(card, msg) || QUESTION_BACK.test(msg.text)) continue;
-      if (!m.decision || id.toLowerCase() === m.decision.toLowerCase()) {
-        const press = pressOf(card, msg);
+      if (!m.decision || answersDecision(card, msg, m.decision)) {
+        // Answered by his words, beside another question of its Request they may be a press of: no press of this one.
+        const press = m.decision && answeredBy(card, msg, m.decision)?.acted?.ended ? undefined : pressOf(card, msg);
         return { how: 'answered', at: msg.at, ...(press?.picked?.length === 1 && !press.more ? { chose: press.picked[0]!, pressed: true } : { chose: msg.text }) };
       }
     }

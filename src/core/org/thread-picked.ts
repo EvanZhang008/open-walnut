@@ -144,10 +144,18 @@ type HisWords = Pick<ThreadMessage, 'at' | 'text' | 're' | 'repick' | 'answers' 
  * told). Undefined: `m` names no box, or it ended none. Pure.
  */
 export function answeredInBox(t: Pick<OrgThread, 'opener' | 'messages'>, m: HisWords): ThreadReply | undefined {
-  if (!m.re || m.repick || !hisOwnMessage(m) || !mayAnswer(m)) return undefined;
-  return [t.opener, ...t.messages].flatMap((h) => (h ? validReplies((h as { replies?: unknown }).replies) : [])).find((r) => r.kind === 'ask' && answeredByHim(r) && r.acted!.at === m.at && !r.acted!.there);
+  return m.re && !m.repick ? answeredAll(t, m)[0] : undefined;
+}
+/** Every question of `t` his message `m` answered: words in a box end each that waits in its Request (request-replied.ts). Pure. */
+export function answeredAll(t: Pick<OrgThread, 'opener' | 'messages'>, m: HisWords): ThreadReply[] {
+  if (!hisOwnMessage(m) || !mayAnswer(m)) return [];
+  return [t.opener, ...t.messages].flatMap((h) => (h ? validReplies((h as { replies?: unknown }).replies) : [])).filter((r) => r.kind === 'ask' && answeredByHim(r) && r.acted!.at === m.at && !r.acted!.there);
 }
 /** `m` may be his answer to a decision of the card `t`, from whichever field of it: THE reading for one who has the card. Pure. */
 export const repliesToDecision = (t: Pick<OrgThread, 'opener' | 'messages'>, m: HisWords): boolean => decisionReply(m) || (!!m.text?.trim() && !!answeredInBox(t, m));
 /** The decision his message `m` on the card `t` names: by itself, or by the question that keeps it as its answer. Pure. */
 export const decisionNamedOn = (t: Pick<OrgThread, 'opener' | 'messages'>, m: HisWords): string | undefined => decisionNamedIn(m) ?? answeredInBox(t, m)?.askId;
+/** The question `id` of the card `t`, once his message `m` answered it. Pure. */
+export const answeredBy = (t: Pick<OrgThread, 'opener' | 'messages'>, m: HisWords, id: string): ThreadReply | undefined => answeredAll(t, m).find((r) => r.askId?.toLowerCase() === id.toLowerCase());
+/** Whether his message `m` answered the decision `id` of the card `t`, alone or with others of its Request. Pure. */
+export const answersDecision = (t: Pick<OrgThread, 'opener' | 'messages'>, m: HisWords, id: string): boolean => decisionNamedOn(t, m)?.toLowerCase() === id.toLowerCase() || !!answeredBy(t, m, id);

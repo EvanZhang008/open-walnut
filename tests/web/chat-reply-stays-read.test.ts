@@ -25,6 +25,7 @@ import { status5Of } from '../../src/core/org/thread-status5.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
 import { replyTargetOf, sentRepliesOf } from '../../web/src/components/sessions/chat-card-reply-model'
 import { partStandingOf } from '../../web/src/components/sessions/chat-thread-card-model'
+import { requestGroups } from '../../src/core/org/request-groups.js'
 import { requestSwitches } from '../helpers/request-page.js'
 import { SHAPES, ago, asking, shapedThread, type Shaped } from '../helpers/request-shapes.js'
 
@@ -55,7 +56,7 @@ const newId = () => { made += 1; return `th-c${String(made).padStart(11, '0')}` 
 const STATES = ['answered', 'working', 'closed'] as const
 
 describe.each(['And how deep is it?', 'ok, thanks'])('his Reply "%s" on a card in the chat', (words) => {
-  it.each(SHAPES.flatMap((s) => STATES.map((state) => [s.map((x) => x || '-').join(' '), state, s] as const)))('%s, %s: the answer he replies to is read after a reload, and no other', async (_name, state, shape) => {
+  it.each(SHAPES.flatMap((s) => STATES.map((state) => [s.map((x) => x || '-').join(' '), state, s] as const)))('%s, %s: the answer he replies to is read after a reload, with the rest of its Request unless he only thanked, and no other', async (_name, state, shape) => {
     const count = shapedThread('th-0123456789ab', shape, 'answered').messages.flatMap((m) => m.replies).length
     expect(count).toBeGreaterThan(0)
     for (let i = 0; i < count; i++) {
@@ -74,7 +75,9 @@ describe.each(['And how deep is it?', 'ok, thanks'])('his Reply "%s" on a card i
       const why = `replied to ${r.text} (${drawn.foot}, ${JSON.stringify(drawn.answer)}, ${JSON.stringify(target)})`
       expect(said, why).toHaveLength(1)
       expect(said[0], why).toMatchObject({ replyTo: { thread: id, id: r.id } })
-      expect(asking(after), why).toEqual(asking(before).filter((x) => x !== r.text))
+      const its = requestGroups(before as never).find((g) => made.messages.some((m) => g.ids.includes(m.id) && m.replies.includes(r)))!
+      const handled = words === 'ok, thanks' ? [r.text] : made.messages.flatMap((m) => (its.ids.includes(m.id) ? m.replies.map((x) => x.text) : []))
+      expect(asking(after), why).toEqual(asking(before).filter((x) => !handled.includes(x)))
       // Under that card after a reload, and under no other.
       const under = made.messages.flatMap((m) => m.replies).filter((x) => {
         const s = partStandingOf(served(after), NONE, Date.now(), rowOf(x), { words: x.text, closed: true }, true)
@@ -119,30 +122,30 @@ describe('his Reply on a card whose answer is in no box of its thread any more',
   }
   const NEWER = 'Two of them fail again.'
 
+  // His words read the Request of his message whole (request-replied.ts); the first post is another.
   it('the same words said under the first post long before are another answer', async () => {
     const r = await reply((k) => [{ id: `rp-old${k}`, name: 'A1', text: 'Done, all green.', min: 85 }], (k) => [{ id: `rp-mine${k}`, name: 'A1', text: 'Done, all green.', min: 45 }, { id: `rp-new${k}`, name: 'A2', text: NEWER, min: 30 }], 'Done, all green.', 45)
     expect(r.his.replyTo?.id).toBe(`rp-mine${r.key}`)
-    expect(r.after).toEqual(r.before.filter((x) => x !== `rp-mine${r.key}`))
-    expect(r.after).toContain(`rp-old${r.key}`)
+    expect(r.after).toEqual([POST, `rp-old${r.key}`])
   })
 
-  it('other words of that very moment under the first post are another answer; words the thread does not hold read nothing', async () => {
+  it('other words of that very moment under the first post are another answer; words the thread does not hold name none', async () => {
     const r = await reply((k) => [{ id: `rp-side${k}`, name: 'A1', text: 'The log is in the folder.', min: 45 }], (k) => [{ id: `rp-new${k}`, name: 'A1', text: NEWER, min: 30 }], 'Done, all green.', 45)
     expect(r.his.replyTo).toBeUndefined()
     expect(r.before).toEqual([POST, `rp-new${r.key}`, `rp-side${r.key}`])
-    expect(r.after).toEqual(r.before)
+    expect(r.after).toEqual([POST, `rp-side${r.key}`])
   })
 
   it('an answer that only ends in those words inside its own last sentences is another answer', async () => {
     const r = await reply(() => [], (k) => [{ id: `rp-mine${k}`, name: 'A1', text: 'The log is long.\n\nNot yet. Done, all green.', min: 45 }, { id: `rp-new${k}`, name: 'A2', text: NEWER, min: 30 }], 'Done, all green.', 45)
     expect(r.his.replyTo).toBeUndefined()
-    expect(r.after).toEqual(r.before)
+    expect(r.after).toEqual([POST])
   })
 
   it('an answer the store cut short is that answer', async () => {
     const whole = `The run is over. ${'Bed after bed is dug and level. '.repeat(400)}`.trim()
     const r = await reply(() => [], (k) => [{ id: `rp-mine${k}`, name: 'A1', text: clipTo(whole, THREAD_REPLY_MAX), min: 45 }, { id: `rp-new${k}`, name: 'A2', text: NEWER, min: 30 }], whole, 45)
     expect(r.his.replyTo?.id).toBe(`rp-mine${r.key}`)
-    expect(r.after).toEqual([POST, `rp-new${r.key}`])
+    expect(r.after).toEqual([POST])
   })
 })

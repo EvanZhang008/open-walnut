@@ -52,17 +52,17 @@ const WAYS: Record<string, (t: OrgThread) => Omit<FileMessageInput, 'threadId'>>
   'a click on "Yes", which reads as a plain reaction': () => ({ text: 'Yes', via: 'follow-up', at: ago(5) }),
   // The decision card's own field on the new Threads screen: its box naming the decision reply (round 3, N2), his own words.
   'his words in the decision card\'s own field': (t) => ({ text: 'The smaller one, by the shed', via: 'follow-up', at: ago(5), re: t.messages[0]!.id, reReplies: ['A1'] }),
+  // Typed in any other box of the Request the decision waits in (request-replied.ts).
+  'the label typed in its own request\'s box': (t) => ({ text: '180 litres', via: 'follow-up', at: ago(0), re: t.messages[0]!.id }),
 }
 /**
- * Words typed in a box of the old card (`re`, no decision reply named), kept or refused: a question
+ * Words typed in a box of the card that names no Request the decision waits in, or refused: a question
  * on that box, never a choice, on both layers (round 4, D1). The old layer keeps the thread waiting
  * on him with its options (threads-model.ts fileMessage keepsDecision), so the request layer keeps
- * the decision open too; only the decision's own field answers it (the last row of WAYS).
+ * the decision open too; only its own field and its Request's boxes answer it (the last rows of WAYS).
  */
 const BOX_QUESTIONS: Record<string, (t: OrgThread) => Omit<FileMessageInput, 'threadId'>> = {
-  // The label typed in the box of the request that holds the decision (his card's box kept).
-  'the label typed in its own request\'s box': (t) => ({ text: '180 litres', via: 'follow-up', at: ago(5), re: t.messages[0]!.id }),
-  // The same box, refused: filed late (a drained send after the node wrote again), so `re` is dropped.
+  // The box of the request that holds the decision, refused: filed late (a drained send after the node wrote again), so `re` is dropped.
   'the label typed in a box, filed late': (t) => ({ text: '180 litres', via: 'follow-up', at: ago(5), re: t.messages[0]!.id, filedLate: { nodeTurnEnd: ago(2) } }),
   // The same box, refused: box input off for this send.
   'the label typed in a box with box input off': (t) => ({ text: '180 litres', via: 'follow-up', at: ago(5), re: t.messages[0]!.id, boxOff: true }),

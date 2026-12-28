@@ -209,9 +209,6 @@ const MARK_DROPS: Record<string, { n: number; why: string }> = {
  * store filing its input whole, evidence for a reflection.
  */
 const NOT_A_BOX_HOP: Record<string, { n: number; why: string }> = {
-  'src/providers/daemon-connection.ts': { n: 1, why: 'answerFollowUp: his words answer the decision a letter or a Board holds; a send from a box says inBox there and never does (thread-box-follow-up.test.ts)' },
-  'src/web/routes/session-send-v1.ts': { n: 1, why: 'answerFollowUp: his words answer the decision a letter or a Board holds; a send from a box says inBox there and never does (thread-box-follow-up.test.ts)' },
-  'src/web/routes/session-chat.ts': { n: 1, why: 'answerFollowUp: his words answer the decision a letter or a Board holds; a send from a box says inBox there and never does (thread-box-follow-up.test.ts)' },
   'src/web/routes/org-threads-v1.ts': { n: 1, why: 'an import of words he pasted (via import), never typed in a box' },
   'src/core/org/threads-store.ts': { n: 2, why: 'fileThreadMessage files its input whole (...input, ...rest): its box goes with it' },
   'src/core/org/card-answer-thread.ts': { n: 1, why: 'names the letter a card answer quotes; nothing is sent' },

@@ -122,7 +122,7 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     await expect(store.patchThread(NODE, q1.thread.id, { ack_replies: [{ req: 1, name: 'A9' }] }, 'node-lead')).rejects.toThrow(/None of the replies named in ack_replies is unread/)
   })
 
-  it.each([['off', false], ['on', true]] as const)('a Reply from one card of the new Threads screen names its reply: filed after that request with its box, that reply alone read, a newer one of the request still his (threads_box_input %s)', async (_, boxInput) => {
+  it.each([['off', false], ['on', true]] as const)('a Reply from one card of the new Threads screen names its reply: filed after that request with its box, and every reply of that request read (threads_box_input %s)', async (_, boxInput) => {
     setExperimentConfigReader(async () => ({ experimental: { threads_box_input: boxInput } }))
     forgetBoxInput()
     // #1 is his two lines in a row: A1 answers the first, A2 the second, both unread.
@@ -150,11 +150,11 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     const sent = t.messages.find((m) => m.text === 'Do the climbers need the same compost?')!
     expect(sent, 'his words name the request they follow, whatever the switch').toMatchObject({ re: 'tm-a1b2c302', reReplies: ['A1'] })
     const reqs = requestsOf(t)
-    expect(reqs.find((r) => r.no === 1)!.replies.map((x) => [x.name, x.acted?.how ?? null])).toEqual([['A1', 'reply'], ['A2', null]])
-    expect(reqs.find((r) => r.no === 1)!.status, 'A2 still waits on him').toBe('fyi')
-    // The old marks follow, as his Acknowledge of A1 by name reads them: A1's answer read, A2's still unread.
+    expect(reqs.find((r) => r.no === 1)!.replies.map((x) => [x.name, x.acted?.how ?? null])).toEqual([['A1', 'reply'], ['A2', 'reply']])
+    expect(reqs.find((r) => r.no === 1)!.status, 'nothing of it waits on him').toBe('done')
+    // The old marks follow, as his Acknowledge of each by name reads them.
     expect(t.messages[0]!.readAt).toBeTruthy()
-    expect(t.messages[1]!.readAt).toBeUndefined()
+    expect(t.messages[1]!.readAt).toBeTruthy()
     setExperimentConfigReader(async () => ({ experimental: {} }))
     forgetBoxInput()
   })

@@ -61,6 +61,7 @@ const READERS: Record<string, string> = {
   'src/core/org/thread-settle-run.ts actsWaitedOut': 'a card holding only his act with no reply, an hour on, settles on the recheck pass',
   'src/core/org/reply-part-answers.ts actsOn': 'the words under his act hold nothing for him (forAct, no holding words)',
   'src/core/org/thread-requests-write.ts reactionOf': 'his act is a reaction, never a numbered request',
+  'src/core/org/request-replied.ts repliedTo': 'his act reads the one box it is in, never its whole Request',
   'src/core/org/thread-ended.ts hisOpenWords': 'his act is no word of his left open (the sweeps and the settled rule hold no card for it)',
   'src/core/org/thread-asks-nothing.ts asksByMarks': 'his act asks no answer, by its mark, so it needs no other',
   'src/core/org/thread-answer-facts.ts asksAnswer': 'his act asks no answer: the card face never draws it as a question with no answer yet',
@@ -70,6 +71,7 @@ const TEXT_READS = /\b(readsAsPlainReaction|readsAsThanks|isPlainReaction|readsA
 /** The readers that keep an older text rule for messages with no mark (read after the mark). */
 const MARK_FIRST: Record<string, RegExp> = {
   'src/core/org/thread-requests-write.ts reactionOf': /\{\s*if \(actMarked\(m\)\) return 'reaction';/,
+  'src/core/org/request-replied.ts repliedTo': /actMarked\(m\) \|\| .*readsAsPlainReaction\(m\.text\)/,
   'src/core/org/thread-ended.ts hisOpenWords': /!actMarked\(m\) && !isPlainReaction\(m\.text\)/,
   'src/core/org/thread-answer-facts.ts asksAnswer': /m\.via !== 'letter' && !actMarked\(m\) && !\(m\.text !== undefined && readsAsPlainReaction\(m\.text\)\)/,
 }

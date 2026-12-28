@@ -750,7 +750,7 @@ drawn as before. The older drawing leaves in one commit once this one is everybo
   first paint and kept for the visit: a new width, a late picture or his reading it cuts nothing anew. What he opened is
   kept by the message's id until he has read it (`usePageViewOf`). Whole from the start: a short one (fewer than 4 lines
   over), a decision, one being written, one he is through with, one long paragraph.
-- **Not opened is not read.** Only a press on that very answer reads it. "Acknowledge N", a Request's mark, Enter and his
+- **Not opened is not read.** Only a press on that very answer reads it, or his words in a box of its Request (next). "Acknowledge N", a Request's mark, Enter and his
   words or choice elsewhere on the card name the others; "Acknowledge all before <day>" sends the ids of the answers that
   stood whole (`whole`), and the server leaves a card holding a long answer that is not among them
   (`src/core/org/long-answer.ts` `holdsUnopened`; a page that sends no `whole` reads as before). A jump lands on the
@@ -758,6 +758,14 @@ drawn as before. The older drawing leaves in one commit once this one is everybo
   less" stands, and what a search opened is not opened by him. The day key sends nothing, and says no number, before the
   server has counted by `whole` (`POST .../older`): one without that route knows nothing of long answers, and the choice
   says it needs its update.
+- **His words in a box reply to the whole Request** (2026-12-28, the user: "everything should auto acknowledge, because I
+  replied already"; until then, only the reply they named). Every message of the Request that box is in, as the card draws it,
+  that stood there when he sent is read as his reply, and every decision waiting there ends with his words (one whose option
+  they name holds that pick; the agent's line names each question that ended). What came after stays his to read, and so does
+  another Request. Words that are only the name of an option are its press: they answer that one question, and the rest stays.
+  An option two questions waiting there offer is the pick of neither (`onQuestion.several`), or, typed in the field of one, of that one alone. "ok, thanks", Acknowledge, and
+  words in no box of a Request do what they did. One place says it: `src/core/org/request-replied.ts` (`handledBy`,
+  `stoodAt`; `tests/core/org/request-replied.test.ts`).
 - **"Reply to thread..."** (`thread-light-reply.tsx`) is a key until he presses it, then a field in the foot's own row,
   under the card's one draft key, so words he began are there however the card is drawn again. On a narrow card it takes
   all of the row, its end where the key ended, and the other keys go under it: opened at the very bottom of a phone, his

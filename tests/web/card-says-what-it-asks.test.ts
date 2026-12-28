@@ -337,11 +337,12 @@ describe('words kept with no reply of their own say their status, as every other
     }
   })
 
-  it('his words to a later reply, or his answer to it given on another card, read that one alone: the words before it stay his', async () => {
+  it('his words to a later reply read the words before it in that Request alone, and his answer given on another card none', async () => {
     await show('list', card({ opener: post({ replies: [reply('A2', NEW, 190)] }), messages: [kept([reply('B1', 'Two boards are left.', 100)], { req: 2, round: 'B', via: 'chat', readsNothing: true })] }))
     await store.fileThreadMessage(NODE, { text: 'Good, keep those two for the shed door.', at: new Date().toISOString(), via: 'follow-up', threadId: ID, re: 'tm-000000000001', reReplies: ['B1'], sid: 'sess-garden-1' } as never)
     await draw()
-    expect([saysOf(POST), saysOf(OLD), saysOf(NEW)]).toEqual([['unread'], ['unread'], ['unread']])
+    expect([saysOf(POST), saysOf(NEW)]).toEqual([['unread'], ['unread']])
+    expect(saysOf(OLD)[0]).toMatch(/Replied$/)
     await wipe()
     await show('list', card({ opener: post({ replies: [reply('A2', WHY, 190, { kind: 'ask', from: 'ask', ask: Q, askId: 'wood', options: ['Larch', 'Oak'], acted: { at: at(50), how: 'choice', pick: { label: 'Oak' }, there: { thread: 'th-000000000002' } } })] }) }))
     expect(saysOf(POST)).toEqual(['unread'])

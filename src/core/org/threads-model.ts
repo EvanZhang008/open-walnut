@@ -137,7 +137,8 @@ import { validAckUndo } from './thread-ack-undo.js';
 import { carriedDecision, shareDecisionId, waitingOn, wayRefusal, type MergeRefusal } from './thread-merge-way.js';
 import { normalizeCompact } from './thread-compact.js';
 import { OUTDATED_WITH_CLOSE, outdatedHolds, outdatedWhyOf, validOutdated } from './organize/outdated.js';
-import { boxAnswersDecision, namesReplyOn, repliedSeen, replyBoxSeen, replyDrawn, replyNamed } from './thread-requests-ack.js';
+import { handledBy } from './request-replied.js';
+import { boxAnswersDecision, namesReplyOn, repliedSeen, replyBoxSeen, replyDrawn, replyNamed, requestSeen } from './thread-requests-ack.js';
 import {
   THREAD_CLOSE_HOWS, THREAD_SOURCES, type OrgThread, type ThreadClosed, type ThreadOpener, type ThreadSource,
   type ThreadWatched, type HandQuoteMark, type QuoteKept, type ThreadRecheck,
@@ -1125,7 +1126,7 @@ export function fileMessage(file: ThreadsFile, input: FileMessageInput): FileMes
   // On a card his words open again the id says it all: the names beside it would answer a decision that card asked.
   if (box && input.reReplies?.length && !(reopened && drawn)) message.reReplies = input.reReplies;
   const boxSeen = !box || !live ? null
-    : drawn ? repliedSeen(named!, drawn.n, sharedAnswers(file.threads))
+    : drawn ? repliedSeen(named!, [drawn.n], sharedAnswers(file.threads))
     : input.reReplies?.length ? replyBoxSeen(named!, box, input.reReplies, sharedAnswers(file.threads))
     : input.reAt !== undefined ? { id: box, at: input.reAt } : null;
   // His words to the letter this thread holds answer the decision there, wherever he typed them (its card, the inbox).
@@ -1190,7 +1191,10 @@ export function fileMessage(file: ThreadsFile, input: FileMessageInput): FileMes
     // answer, so the decision, its options and its state stay (that box read when kept, below), and the
     // node gets his question.
     // Sent to the decision's own box (its card's field, Change answer): his answer to it, never a box question.
-    const answers = !!box && !!input.reReplies?.length && boxAnswersDecision(target, box, input.reReplies);
+    // Any other box of the Request it waits in answers it too: his words there reply to all of it (request-replied.ts).
+    const { reads: its, ends, several } = target === named ? handledBy(target as never, message) : { reads: [], ends: [], several: undefined }, itsOwn = ends.some((w) => w.own);
+    const answers = !!box && ((!!input.reReplies?.length && boxAnswersDecision(target, box, input.reReplies)) || itsOwn);
+    const replied = [...(!boxSeen ? [] : 'id' in boxSeen ? [boxSeen] : boxSeen), ...(its.length ? requestSeen(target, its, input.at, sharedAnswers(file.threads)) : [])];
     const keepsDecision = (beside || ((inBox || other) && !reopened && !answers)) && target.state === 'needs';
     const { snoozed: _s, closed: _c, options: _o, ...unasked } = target;
     // Opened again: its done mark and the status answer's state mark go with the close (thread-closed-by.ts reopened).
@@ -1202,6 +1206,7 @@ export function fileMessage(file: ThreadsFile, input: FileMessageInput): FileMes
       // His bare thanks stands with the question and answers it not: with threads_answer_before_ask on it ends all the same, as any reply ends it.
       message.onQuestion = questionOn(target, !images.length && readsAsThanks(text) && !(said ? said.pick !== undefined : picksChoice(target, text)));
     }
+    if (several) message.onQuestion = { ...message.onQuestion, several };
     if (said && !notHis) {
       const thanks = said.pick === undefined && !images.length && readsAsThanks(text);
       message.onQuestion = { ...(said.waits ? message.onQuestion : {}), ...(said.id ? { askId: said.id } : {}), ...(thanks ? { thanks: true as const } : {}), named: true, ...(said.pick !== undefined ? { pick: said.pick } : {}) };
@@ -1220,16 +1225,16 @@ export function fileMessage(file: ThreadsFile, input: FileMessageInput): FileMes
     // That question is a box of its own: the card's own words are another message.
     const choiceSeen = onDecision && !taskAsks ? decisionBoxSeen(target, sharedAnswers(file.threads), sentAt) : null;
     // With the words that box carries, and nothing else on the card (choice-reads-seen.ts).
-    const read = onDecision ? decisionReadOn(rest, [...(choiceSeen ? [choiceSeen] : []), ...repeatsSeen(target, sharedAnswers(file.threads), sentAt), ...(answerBeforeAskNow() ? heldAskSeen(target) : [])], input.at, sharedAnswers(file.threads)) : readsNothingOnItsThread(message) ? rest : reacted(rest);
+    const read = onDecision ? decisionReadOn(rest, [...(choiceSeen ? [choiceSeen] : []), ...repeatsSeen(target, sharedAnswers(file.threads), sentAt), ...(answerBeforeAskNow() ? heldAskSeen(target) : []), ...replied], input.at, sharedAnswers(file.threads)) : readsNothingOnItsThread(message) ? rest : reacted(rest);
     // Words of his on the task's own question, shown on this card, end it as they end the card's own (thread-return.ts).
     const added: OrgThread = { ...read, ...(named && !notHis && !beside && !keepsDecision && !other && !(inBox && !answers) ? endedReportAsk(target) : {}), messages: [...read.messages, message], updatedAt: input.at, by: writer };
     // From one box (its box kept, or refused on a card that takes box fields no more or never named
     // it): that box read when kept, and the node's turn only once no unread box is left
     // (thread-box-follow-up.ts). His answer to a decision, or words that open a card again, move it as before;
     // his answer in the decision's own field reads the entries its box names too (round 4, D2).
-    const next: OrgThread = answers ? { ...boxFollowUpOn(added, decisionReads(added, boxSeen), input.at, sharedAnswers(file.threads)), state: 'working' as ThreadState }
+    const next: OrgThread = answers ? { ...boxFollowUpOn(added, decisionReads(added, replied), input.at, sharedAnswers(file.threads)), state: 'working' as ThreadState }
       : box || (inBox && !toOldLetter && !reopened && target.state !== 'needs')
-      ? { ...boxFollowUpOn(added, boxSeen, input.at, sharedAnswers(file.threads)), ...(reopened ? { state: 'working' as ThreadState } : {}) }
+      ? { ...boxFollowUpOn(added, replied, input.at, sharedAnswers(file.threads)), ...(reopened ? { state: 'working' as ThreadState } : {}) }
       : keepsDecision ? added
       // He spoke again in it: a thread answered, waiting on him or pending is the node's turn again.
       : { ...added, ...(reopened || target.state === 'answered' || target.state === 'needs' || target.state === 'pending' ? { state: 'working' as ThreadState } : {}) };
