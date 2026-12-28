@@ -16,17 +16,18 @@ import { TIME_FLAGS, TIME_SERVER_ON, at, openRest } from './thread-time-helpers'
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
 const FLAGS = [...TIME_FLAGS, 'threads_request_response', 'threads_conversation_status', 'threads_time_view']
 const HERE = 'th-0fa000000001', THERE = 'th-0fa000000002'
-const Q = 'Wire or willow for the low fence?', CHOICES = ['Wire', 'Willow'], CAME = 'The bean posts came today.'
+// One decision by its id: the same words under another id are another decision, and wait on.
+const ASK = 'ask-0fa1', Q = 'Wire or willow for the low fence?', CHOICES = ['Wire', 'Willow'], CAME = 'The bean posts came today.'
 let look: Look | undefined, release: RestoreServerFlags | undefined
 
 function threads(now: number): object[] {
   const ago = (min: number) => new Date(now - min * 60_000).toISOString()
   const card = (id: string, n: number, title: string, min: number, why: string, more: object, left: object = {}, then: object[] = []) => ({
     id, title, titled: true, createdAt: ago(min), messages: [], watched: { by: 'human', at: ago(250) }, description: `${title}, settled before the frost.`, reply: why, replyAt: ago(min), updatedAt: ago(min),
-    opener: { from: 'node', text: why, at: ago(min), req: n, round: 'A', id: `rp-0fa0000000${n}0`, replies: [{ id: `rp-0fa0000000${n}1`, name: 'A1', kind: 'ask', from: 'ask', text: why, ask: Q, askId: `ask-0fa${n}`, options: CHOICES, at: ago(min), filedAt: ago(min), ...left }, ...then] }, ...more,
+    opener: { from: 'node', text: why, at: ago(min), req: n, round: 'A', id: `rp-0fa0000000${n}0`, replies: [{ id: `rp-0fa0000000${n}1`, name: 'A1', kind: 'ask', from: 'ask', text: why, ask: Q, askId: ASK, options: CHOICES, at: ago(min), filedAt: ago(min), ...left }, ...then] }, ...more,
   })
   return [
-    card(HERE, 1, 'The low fence', 8, 'Wire is quick to set, and willow is kinder to the eye.', { state: 'needs', ask: Q, askId: 'ask-0fa1', needsAt: ago(8), options: CHOICES.map((label, i) => ({ id: `o${i + 1}`, label })) }),
+    card(HERE, 1, 'The low fence', 8, 'Wire is quick to set, and willow is kinder to the eye.', { state: 'needs', ask: Q, askId: ASK, needsAt: ago(8), options: CHOICES.map((label, i) => ({ id: `o${i + 1}`, label })) }),
     // Asked first, then plain words he has read: its question stands open on a card whose result is in.
     card(THERE, 2, 'The bean rows', 30, 'The beans climb on either, and the posts are in.', { state: 'answered', reply: CAME, replyAt: ago(20), updatedAt: ago(20) }, { undecided: true, keptOpen: ago(20) },
       [{ id: 'rp-0fa000000022', name: 'A2', kind: 'answer', from: 'summary', text: CAME, at: ago(20), filedAt: ago(20), acted: { how: 'ack', at: ago(10) } }]),
