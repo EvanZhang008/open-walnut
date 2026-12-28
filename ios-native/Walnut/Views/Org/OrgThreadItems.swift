@@ -364,15 +364,18 @@ enum OrgThreadItems {
         var t = t
         let put = until.map { OrgThread.Snoozed(until: $0, at: now) }
         if t.opener?.id == id { t.opener?.snoozed = put }
+        // The status waits for the end: `t` cannot be written while its replies are lent to `go`.
+        var status: String?
         func go(_ rs: inout OrgThreadReplies?, first: String?) {
             for i in rs?.list.indices ?? 0..<0 where (rs!.list[i].id ?? (rs!.list[i].from == "opener" ? first : nil)) == id {
                 rs!.list[i].snoozed = put
-                t.status5?.messages?[id] = put != nil ? "wait" : rs!.list[i].kind == "ask" ? "decide" : "read"
+                status = put != nil ? "wait" : rs!.list[i].kind == "ask" ? "decide" : "read"
             }
         }
         let first = t.opener?.id
         go(&t.opener.replies, first: first)
         for i in t.messages.indices { go(&t.messages[i].replies, first: nil) }
+        if let status { t.status5?.messages?[id] = status }
         return t
     }
 
