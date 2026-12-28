@@ -203,7 +203,8 @@ describe('each Response of a Request', () => {
   })
 
   it('one marked unread in a line he opened stays where it is, and stands by itself as he shuts the line', async () => {
-    const read = (...names: string[]) => ({ ...ELEVEN, messages: [{ ...his, replies: replies.map((r) => (names.includes(r.name) ? { ...r, ...acted } : r)) }, yes] })
+    // Its own thread: the test before opened every line of ELEVEN, and drawn again before that is let go its line starts open.
+    const read = (...names: string[]) => ({ ...ELEVEN, id: 'th-0b1c2d3e5d17', messages: [{ ...his, replies: replies.map((r) => (names.includes(r.name) ? { ...r, ...acted } : r)) }, yes] })
     await draw(read('E6', 'E7'))
     const line = () => Array.from(host.querySelectorAll('[data-testid="org-request-read"]')).find((el) => words(el).includes('1 update'))!
     expect(words(line())).toMatch(/^Acknowledged \u00b7 4, 1 update, 1 of yours/)
