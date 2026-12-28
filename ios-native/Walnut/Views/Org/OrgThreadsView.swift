@@ -119,7 +119,7 @@ struct OrgThreadsView: View {
     @State private var conversationOpener = OrgThreadConversationOpener()
     @State private var keepingEnd: Task<Void, Never>?
     /// What he took back on this page, by thread: said on its card until the page is opened anew.
-    @State private var changesUndone: [String: [OrgThread.Undoable]] = [:]
+    @State private var changesUndone: [String: OrgThread.Undoable] = [:]
     /// Threads with parents (experiment threads_layers): a branch's card names its parent in one line.
     private var layersOn: Bool { ServerClientSettings.shared.isOn(OrgThreadLayers.experimentID) }
     private var layersAutoOn: Bool { ServerClientSettings.shared.isOn(OrgThreadLayers.autoExperimentID) }
@@ -609,7 +609,7 @@ struct OrgThreadsView: View {
             parent: parent,
             onOpenParent: parent.flatMap { p in OrgThreadLayers.target(p, click: 0) == nil ? nil : { openParent(t, p) } },
             onUndoChange: { undoChange(t, $0) },
-            undoneChanges: changesUndone[t.id] ?? [],
+            undoneChange: changesUndone[t.id],
             ackStayed: stayed,
             ackStayedBoxes: ackStaysOn ? ackStays.greyedBoxes(t.id) : [],
             ackFadingBoxes: ackStaysOn ? boxIDs(ackFadingBoxes) : [],
@@ -1285,7 +1285,7 @@ struct OrgThreadsView: View {
     private func undoChange(_ t: OrgThread, _ c: OrgThread.Undoable) {
         Task {
             let outcome = await store.undoChange(t, c) {
-                changesUndone[t.id, default: []].append(c)
+                changesUndone[t.id] = c
                 feed.acted(t.id)
             }
             // The key he pressed is gone: the reader's focus goes to the card's head.
@@ -1512,8 +1512,7 @@ struct OrgThreadCard: View {
     /// His Undo of what an agent or Walnut did to it (`OrgThreadUndoable`).
     var onUndoChange: (OrgThread.Undoable) -> Void = { _ in }
     /// The one he took back here: its line stays and says what the thread is now.
-    var undoneChanges: [OrgThread.Undoable] = []
-    private var undoneChange: OrgThread.Undoable? { undoneChanges.last }
+    var undoneChange: OrgThread.Undoable? = nil
     /// He acknowledged it and it stays greyed in place until the list's timer (`OrgAckStay`): its
     /// words still read, its controls hidden with their room kept, "Acknowledged" where they were.
     var ackStayed = false
@@ -1843,7 +1842,6 @@ struct OrgThreadCard: View {
                                   choices: b.decision != nil && drawsChoices ? AnyView(optionButtons) : nil, live: live,
                                   stayedBoxes: ackStayedBoxes, fadingBoxes: ackFadingBoxes,
                                   followedBoxes: ackFollowedBoxes, choseWord: choseWhereChoices, below: boxBelow,
-                                  merges: mergesDrawn.map { .init(lines: $0, undone: undoneChanges, busy: busy, onUndo: onUndoChange) },
                                   wrote: sent.compactMap(\.filed))
             } else if let b = boxes ?? (live != nil ? OrgThreadBoxes.Boxes() : nil) {
                 // Its follow-ups as boxes, each answer whole with its own Acknowledge (OrgThreadBoxViews.swift);
@@ -2142,16 +2140,10 @@ struct OrgThreadCard: View {
             .accessibilityIdentifier("org.thread.parent")
     }
 
-    /// The merges this card says on a line among its messages; nil while it draws none of them.
-    var mergesDrawn: [OrgThreadMergedIn]? {
-        guard keysBelow, boxes != nil || live != nil else { return nil }
-        return drawnOpen.mergesDrawn(t.id, OrgThreadMergedIn.lines(t))
-    }
-
     /// Where it hangs, and what an agent or Walnut did to it, each with its Undo (`OrgThreadUndoable`).
     @ViewBuilder
     var changeLines: some View {
-        let l = OrgThreadUndoable.lines(t, parent: parent != nil, undone: undoneChange, merges: mergesDrawn ?? [])
+        let l = OrgThreadUndoable.lines(t, parent: parent != nil, undone: undoneChange)
         if let parent, l.parent { parentLine(parent, l.onParent) }
         if l.undone != nil || l.change != nil {
             OrgThreadChangeSaid(change: l.change, undone: l.undone, nodeTaskId: nodeTaskId, busy: busy, underParent: l.parent, onUndo: onUndoChange)

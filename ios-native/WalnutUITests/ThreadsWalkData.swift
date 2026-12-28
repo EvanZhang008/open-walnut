@@ -12,8 +12,6 @@ final class WalkData: @unchecked Sendable {
     static let boat = "th-7e0000a5", bike = "th-7e0000af"
     /// Asks him with no choices: only his own words answer it.
     static let openQuestion = "th-7e0000b1"
-    /// Merged into the long card.
-    static let felt = "th-7e0000c1"
     /// One question of his in two messages, and one with a title alone.
     static let boatAbout = "Which day the small boat is free, and how many people and dogs it takes"
     static let boatWords = ["Is the small boat free in June?", "How many can sail on it?"], bikeWords = "Why does the blue bike skip gears?"
@@ -22,8 +20,6 @@ final class WalkData: @unchecked Sendable {
     static let essayTitle = "How each bed is watered", essayEnd = "That is all of it: nine beds, about an hour on a dry day."
     static let arrivalTitle = "Deck chairs for the lawn"
     static let boatTitle = "Plan the boat trip in June", bikeTitle = "Blue bike skips gears"
-    /// When they were merged: once for the run, as a server keeps it (a new time each read is another merge).
-    static let mergedAt = (iso(340 - 30 * 6.5), iso(20))
     static let resultWords = "The oak top is ordered"
     static let lateWords = "The shop also has brass hinges"
 
@@ -287,13 +283,6 @@ final class WalkData: @unchecked Sendable {
         if let ask = c.asked.flatMap(\.replies).first(where: { $0.kind == "ask" && $0.acted == nil }) {
             t.merge(["one_card": true, "options": c.options, "ask": ask.text, "reply": ask.text, "replyAt": ask.at]) { $1 }
         }
-        // Two threads were merged into the long card: his eighth and ninth requests came with one, nothing with the other.
-        if c.id == Self.long {
-            let (felt, hinges) = Self.mergedAt
-            t["wasBy"] = [Self.felt: ["by": "task:\(Self.taskID)", "at": felt, "title": "Which roof felt and which door for the shed"],
-                          "th-7e0000c2": ["by": "task:\(Self.taskID)", "at": hinges, "title": "\u{540E}\u{9662}\u{6728}\u{68DA}\u{7684}\u{95E8}\u{8981}\u{7528}\u{4E24}\u{4E2A}\u{8FD8}\u{662F}\u{4E09}\u{4E2A}\u{5408}\u{9875}\u{FF0C}\u{4E0D}\u{9508}\u{94A2}\u{7684}\u{8FD8}\u{662F}\u{9EC4}\u{94DC}\u{7684}\u{FF0C}\u{4E0B}\u{96E8}\u{5929}\u{4F1A}\u{4E0D}\u{4F1A}\u{5F80}\u{4E0B}\u{6389}"]]
-            t["undoable"] = [["kind": "merge", "at": felt, "by": "task:\(Self.taskID)", "thread": Self.felt, "title": "Which roof felt and which door for the shed"]]
-        }
         if !c.requests.isEmpty {
             t["requests"] = c.requests.map { r -> [String: Any] in
                 var one: [String: Any] = ["ids": r.asked.map { c.asked[$0].id }, "title": r.title]
@@ -309,7 +298,6 @@ final class WalkData: @unchecked Sendable {
     private func json(_ m: Asked) -> [String: Any] {
         var out: [String: Any] = ["id": m.id, "at": m.at, "text": m.text, "via": m.re == nil && m.req != nil ? "chat" : "follow-up", "readsNothing": true]
         if let req = m.req { out["req"] = req } else { out["reactsTo"] = ["req": 1] }
-        if m.req == 8 || m.req == 9 { out["mergedFrom"] = Self.felt }
         if let re = m.re { out["re"] = re; out["inBox"] = true }
         if let key = m.key { out["key"] = key }
         if let to = m.replyTo { out["replyTo"] = ["thread": "th", "id": to] }

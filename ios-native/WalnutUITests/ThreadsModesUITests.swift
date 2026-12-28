@@ -197,9 +197,9 @@ final class ThreadsModesUITests: XCTestCase {
         ]
     }()
 
-    /// What the AI did to two of them: one message thread merged into the seedling's, one put under its parent.
+    /// What the AI did to two of them: one message of another thread moved into the seedling's, one put under its parent.
     static let changes: [String: [String: Any]] = [
-        lightID: ["kind": "merge", "at": "2026-11-30T09:30:00.000Z", "by": "agent", "thread": "th-7c0000d1", "title": "Lamp timer"],
+        lightID: ["kind": "take", "at": "2026-11-30T09:30:00.000Z", "by": "agent", "thread": "th-7c0000d1", "title": "Lamp timer"],
         "th-7c0000c1": ["kind": "group", "at": "2026-11-30T09:00:00.000Z", "by": "node", "title": "Kitchen remodel", "via": "said"],
     ]
 
@@ -597,18 +597,18 @@ final class ThreadsModesUITests: XCTestCase {
         let sent = { (id: String) in self.state.changesUndone.filter { $0["on"] == id } }
         let light = element(app, "org.thread.\(Self.lightID)")
         let words = light.descendants(matching: .any)["org.thread.change.words"]
-        XCTAssertTrue(words.waitForExistence(timeout: 5) && bringIntoSight(app, words), "the merge is not said on the card")
-        XCTAssertEqual(words.label, "Walnut merged in \u{201C}Lamp timer\u{201D}")
-        shot(app, "15-merge-said")
+        XCTAssertTrue(words.waitForExistence(timeout: 5) && bringIntoSight(app, words), "the move is not said on the card")
+        XCTAssertEqual(words.label, "Walnut moved 1 message here from \u{201C}Lamp timer\u{201D}")
+        shot(app, "15-move-said")
         let tall = light.frame.height
         light.buttons["org.thread.change.undo"].tap()
         let undone = light.descendants(matching: .any)["org.thread.change.undone"]
         XCTAssertTrue(undone.waitForExistence(timeout: 5), "after its Undo the line says nothing")
-        XCTAssertEqual(undone.label, "\u{201C}Lamp timer\u{201D} is its own thread again")
+        XCTAssertEqual(undone.label, "That message is back in \u{201C}Lamp timer\u{201D}")
         XCTAssertEqual(light.frame.height, tall, accuracy: 1, "his Undo moved the page")
         XCTAssertFalse(light.buttons["org.thread.change.undo"].exists, "the change he took back is offered again")
         XCTAssertEqual(sent(Self.lightID).count, 1)
-        XCTAssertEqual(sent(Self.lightID).first?["kind"], "merge")
+        XCTAssertEqual(sent(Self.lightID).first?["kind"], "take")
         XCTAssertEqual(sent(Self.lightID).first?["at"], "2026-11-30T09:30:00.000Z")
         XCTAssertEqual(sent(Self.lightID).first?["thread"], "th-7c0000d1")
         XCTAssertTrue(light.exists, "Undo lost the thread's own card")

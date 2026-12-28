@@ -115,8 +115,6 @@ struct OrgThreadMessage: Codable, Equatable, Identifiable {
     var reactsTo: OrgThreadPresence? = nil
     /// What he asks, in the node's one plain line (additive, 2026-12-25; server ThreadMessage.asks).
     var asks: String? = nil
-    /// The thread it was in before a merge brought it here (additive, 2026-12-25).
-    var mergedFrom: String? = nil
     /// The question his words answer, and the pick of his on it that this one takes the place of (additive, 2026-12-25;
     /// server thread-repick.ts Repick).
     var onQuestion: OnQuestion? = nil
@@ -381,9 +379,6 @@ struct OrgThread: Codable, Equatable, Identifiable {
         let title: String; var count: Int? = nil; var via: String? = nil
     }
     var undoable: [Undoable]? = nil
-    /// Every thread merged into it, by id: who merged it and when, and its title then (additive, 2026-12-25).
-    struct WasBy: Codable, Equatable { let by: String; let at: String; var title: String? = nil }
-    var wasBy: [String: WasBy]? = nil
     /// It went to another lead's list (a closed pointer here): that list's name.
     struct MovedTo: Codable, Equatable { let title: String }
     var movedTo: MovedTo? = nil

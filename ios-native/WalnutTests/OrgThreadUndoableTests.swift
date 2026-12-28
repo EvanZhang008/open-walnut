@@ -79,6 +79,22 @@ final class OrgThreadUndoableTests: XCTestCase {
         XCTAssertEqual(OrgThreadUndoable.merged(t, undone: nil)?.thread, "th-a1")
     }
 
+    /// The card a thread was merged into says nothing of it under its title and offers no Undo there; the next change still has its
+    /// line, before the merge is taken back on the merged thread's own row and after.
+    func testTheCardAThreadWasMergedIntoHasNoLineForIt() throws {
+        let was = #","was":["th-b1"],"wasBy":{"th-b1":{"by":"task:t1","at":"2026-12-24T09:00:00.000Z","title":"Slugs"}}"#
+        let merge = change("merge", more: #","thread":"th-b1""#)
+        XCTAssertEqual(OrgThreadUndoable.lines(try thread(was + #","undoable":[\#(merge)]"#), parent: false, undone: nil), .init())
+        let t = try thread(was + #","undoable":[\#(merge),\#(change("take", more: #","thread":"th-c1""#))]"#)
+        XCTAssertEqual(OrgThreadUndoable.lines(t, parent: false, undone: nil).change?.kind, "take")
+        XCTAssertNil(OrgThreadUndoable.merged(t, undone: nil))
+        // The merged thread's own row: its Undo till he presses it, then its card says what it is now.
+        let away = try thread(#","closed":{"how":"merged","at":"2026-12-24T09:00:00.000Z","by":"node"},"mergedInto":{"id":"th-z1","at":"2026-12-24T09:00:00.000Z"},"undoable":[\#(change("merge", title: "Beans", more: #","thread":"th-a1""#))]"#)
+        let undo = try XCTUnwrap(OrgThreadUndoable.merged(away, undone: nil))
+        XCTAssertNil(OrgThreadUndoable.merged(away, undone: undo))
+        XCTAssertEqual(OrgThreadUndoable.lines(try thread(), parent: false, undone: undo), .init(undone: undo))
+    }
+
     /// The web's words (ThreadUndoLine.tsx changeWords, closed-reason.ts whoDid).
     func testWhoAndWhat() throws {
         func who(_ by: String) -> String { OrgThreadUndoable.who(by, nodeTaskId: "t1") { ["t1": "Garden VP", "t2": "Seeds"][$0] } }

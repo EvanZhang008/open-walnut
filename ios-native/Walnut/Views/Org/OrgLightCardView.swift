@@ -17,8 +17,8 @@ enum OrgLightAct {
 }
 
 /// The card of the lighter page (`OrgLight`): a title and three dots, one grey line, its tasks folded, every reply as a white
-/// box, and at its foot the ones he is through with and "Reply to thread". The rest of what a card can say (its parent, a
-/// merge, an approval, why a write was refused, a closed card's Reopen) is drawn by the views the other card uses.
+/// box, and at its foot the ones he is through with and "Reply to thread". The rest of what a card can say (its parent, what
+/// an agent did to it, an approval, why a write was refused, a closed card's Reopen) is drawn by the views the other card uses.
 extension OrgThreadCard {
     func lightCard(_ c: OrgLightCard) -> some View {
         VStack(alignment: .leading, spacing: 9) {
@@ -40,8 +40,7 @@ extension OrgThreadCard {
                     OrgThreadApprovals(thread: t, mine: approvals.filter { $0.id == a.id }, keysOf: OrgLight.id(t.id, a.key))
                 }
             }
-            OrgLightRows(thread: t, card: c, name: name, now: now, busy: busy, canReply: canFollowUp, live: live, taskOf: handedTask, acts: lightActs,
-                         merges: mergesDrawn.map { .init(lines: $0, undone: undoneChanges, busy: busy, onUndo: onUndoChange) })
+            OrgLightRows(thread: t, card: c, name: name, now: now, busy: busy, canReply: canFollowUp, live: live, taskOf: handedTask, acts: lightActs)
             if let ack = c.ack {
                 OrgLightPlace(thread: t.id, box: OrgLightCard.ackKey, shows: ack) {
                     OrgLightCardAck(id: OrgLight.id(t.id, OrgLightCard.ackKey), state: ack, busy: busy) { onLight(.ackCard) } onUndo: { onLight(.undo(box: OrgLightCard.ackKey, $0)) }
@@ -243,7 +242,7 @@ struct OrgLightMenu: View {
     }
 }
 
-/// The card's replies in their order, with what is being written now and the threads merged into it.
+/// The card's replies in their order, with what is being written now.
 struct OrgLightRows: View {
     let thread: OrgThread
     let card: OrgLightCard
@@ -254,43 +253,38 @@ struct OrgLightRows: View {
     let live: OrgCardStreamLive.BoxLive?
     let taskOf: (String) -> (title: String, working: Bool)?
     let acts: OrgLightActs
-    let merges: OrgThreadMergedIn.Drawn?
     @Environment(\.orgCardWindow) private var window
     @Environment(\.orgCardWindowKey) private var windowKey
 
+    private struct Drawn: Identifiable {
+        let row: OrgLightCard.Row
+        var live: OrgCardStreamLive.BoxLive? = nil
+        var id: String { row.box.drawnId }
+    }
+
     /// The rows, and the reply being written: in the row of his message it answers, else one of its own at the end.
-    private var rows: [(row: OrgLightCard.Row, live: OrgCardStreamLive.BoxLive?)] {
-        let all = card.rows.map { (row: $0, live: OrgCardStreamLive.BoxLive?.none) }
+    private var rows: [Drawn] {
+        let all = card.rows.map { Drawn(row: $0) }
         guard let live else { return all }
         switch OrgCardStream.liveSlot(open: card.boxes?.open ?? [], shown: card.rows.map(\.box), his: live.his) {
-        case .box(let b): return all.map { $0.row.box.key == b.key ? ($0.row, live) : $0 }
+        case .box(let b): return all.map { $0.row.box.key == b.key ? Drawn(row: $0.row, live: live) : $0 }
         case .own(let key, let messages):
             let box = OrgThreadBoxes.Box(key: key, kind: .answer, messages: messages, text: nil, at: "")
-            return all + [(.init(box: box, state: .plain, titled: OrgThreadRequestTitle.of(box), name: ""), live)]
+            return all + [Drawn(row: .init(box: box, state: .plain, titled: OrgThreadRequestTitle.of(box), name: ""), live: live)]
         }
     }
 
     var body: some View {
-        let rows = rows
-        let by = Dictionary(rows.map { ($0.row.box.key, $0) }) { a, _ in a }
-        ForEach(OrgThreadMergedIn.placed(merges?.lines ?? [], in: rows.map { .one($0.row.box, read: false) })) { r in
-            switch r {
-            case .merged(let m):
-                if let merges { OrgThreadMergedInLine(line: m, thread: thread, drawn: merges, now: now, onShow: nil, undoLast: true) }
-            case .one(let b, _):
-                if let r = by[b.key] {
-                    OrgWindowed(window: window, key: "\(windowKey)\n\(b.key)", thread: thread.id, shows: r.row, held: r.live != nil,
-                                identifier: "org.thread.box.\(b.kind.rawValue)", card: windowKey) {
-                        if r.row.state == .words, r.live == nil {
-                            OrgLightWaiting(row: r.row, now: now, canReply: canReply, acts: acts)
-                        } else {
-                            OrgLightBox(thread: thread, row: r.row, now: now, busy: busy, canReply: canReply,
-                                        canSnooze: ServerClientSettings.shared.isOn(OrgThreadDescriptionRow.experimentID),
-                                        live: r.live, taskOf: taskOf, acts: acts)
-                        }
-                    }
+        ForEach(rows) { r in
+            OrgWindowed(window: window, key: "\(windowKey)\n\(r.row.box.key)", thread: thread.id, shows: r.row, held: r.live != nil,
+                        identifier: "org.thread.box.\(r.row.box.kind.rawValue)", card: windowKey) {
+                if r.row.state == .words, r.live == nil {
+                    OrgLightWaiting(row: r.row, now: now, canReply: canReply, acts: acts)
+                } else {
+                    OrgLightBox(thread: thread, row: r.row, now: now, busy: busy, canReply: canReply,
+                                canSnooze: ServerClientSettings.shared.isOn(OrgThreadDescriptionRow.experimentID),
+                                live: r.live, taskOf: taskOf, acts: acts)
                 }
-            case .run: EmptyView()
             }
         }
     }

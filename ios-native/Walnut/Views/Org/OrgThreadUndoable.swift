@@ -4,10 +4,11 @@ import SwiftUI
 /// user: merging, splitting and moving is done by the AI only, he only undoes). The server decides what
 /// can be taken back and lists it on the row, newest first (`undoable`, src/core/org/thread-undoable.ts);
 /// the card says the newest, who did it, and offers one Undo. Where a thread hangs is said on its Parent
-/// line, so that change's Undo stands there. The words are the web's (ThreadUndoLine.tsx, ThreadParentLine.tsx).
+/// line, so that change's Undo stands there. A merge is an ordinary message of the card it was made into
+/// (2026-12-28), and is taken back on the merged thread's own row (`merged`). The words are the web's (ThreadUndoLine.tsx, ThreadParentLine.tsx).
 enum OrgThreadUndoable {
-    /// The kinds this version can say (a newer server's others are left out).
-    static let kinds: Set<String> = ["merge", "split", "take", "move", "group", "out"]
+    /// The kinds the line under the title says (a newer server's others are left out).
+    static let kinds: Set<String> = ["split", "take", "move", "out"]
 
     /// The split that also put the thread under the one it left: the Parent line says it. Pure.
     static func splitOfParent(_ t: OrgThread) -> OrgThread.Undoable? {
@@ -29,11 +30,9 @@ enum OrgThreadUndoable {
 
     /// `parent`: the thread hangs under one as the list has it. `undone`: the one he took back on this page
     /// (on the list still until its read is in); it is said no more once a newer change of its kind came. Pure.
-    /// `merges`: those a line among the card's messages says, with its Undo.
-    static func lines(_ t: OrgThread, parent: Bool, undone was: OrgThread.Undoable?, merges: [OrgThreadMergedIn] = []) -> Lines {
-        func onItsLine(_ c: OrgThread.Undoable) -> Bool { merges.contains { $0.isIts(c) } }
+    static func lines(_ t: OrgThread, parent: Bool, undone was: OrgThread.Undoable?) -> Lines {
         let split = splitOfParent(t)
-        let undone = was.flatMap { u in onItsLine(u) || (t.undoable ?? []).contains { $0.kind == u.kind && $0.at > u.at } ? nil : u }
+        let undone = was.flatMap { u in (t.undoable ?? []).contains { $0.kind == u.kind && $0.at > u.at } ? nil : u }
         var out = Lines(undone: undone)
         // Its place under the parent taken back: the words stand in the Parent line's place.
         out.parent = parent && !(undone != nil && (undone?.kind == "group" || undone == split))
@@ -43,7 +42,7 @@ enum OrgThreadUndoable {
             if undone?.kind == "out" { out.undone = nil }
         }
         if t.closed == nil {
-            out.change = t.undoable?.first { kinds.contains($0.kind) && $0.kind != "group" && !(parent && $0 == split) && $0 != undone && !onItsLine($0) }
+            out.change = t.undoable?.first { kinds.contains($0.kind) && !(parent && $0 == split) && $0 != undone }
         }
         return out
     }
