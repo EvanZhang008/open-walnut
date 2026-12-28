@@ -49,6 +49,7 @@ test('a lead and its subtask asking the same decision show one Needs you row; an
   // Each task's own line, as its turn-end report would say it (set here as a person: never refused).
   // The lead names the subtask's decision as its own: equal words alone fold nothing.
   await api('PUT', `/api/v1/tasks/${child}/report`, { state: 'needs', ask: 'Create the three alpha test accounts?' })
+  await expect.poll(async () => (await statusOf(child))?.state, { timeout: 30_000 }).toBe('needs')
   await api('PUT', `/api/v1/tasks/${lead}/report`, { state: 'needs', ask: 'Should we create three alpha test accounts?', same_as: child })
   await expect.poll(async () => (await statusOf(lead))?.sameAsk?.id, { timeout: 30_000 }).toBe(child)
   expect((await statusOf(child))?.state).toBe('needs')
