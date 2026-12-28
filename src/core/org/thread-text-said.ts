@@ -17,11 +17,14 @@
  * Nor is one whose card the next ordinary write would change otherwise than without it (thread-step-check.ts). Pure.
  */
 import { answerMark } from './answer-mark.js';
-import { storedReplies, withHeads, type Raw } from './thread-one-shape.js';
+import { withAskKept } from './thread-ask-said.js';
+import { isOpenerCopy } from './thread-message-fields.js';
+import { isRaw, movedAs, repliesIn, storedReplies, withHeads, type Raw } from './thread-one-shape.js';
 import type { ReadBy } from './thread-one-shape-once.js';
 import { answerReply, FIRST_ROUND, isPointerThread, isTold, oldAnswerSays, openerReply, requestKey, requestOn, type RequestFields, type RequestThread } from './thread-requests.js';
 import { Edit } from './thread-requests-edit.js';
-import { opened, outlastsNextWrite, seenAlike, sees } from './thread-step-check.js';
+import { withNumbers, type NumberMarks } from './thread-requests-write.js';
+import { fewerWithAsk, opened, outlastsNextWrite, seenAlike, sees } from './thread-step-check.js';
 import { says, standsIn } from './thread-text-stands.js';
 import { unrecordedOf, type Unrecorded } from './thread-unrecorded.js';
 import { exchangesOf, hisOpener } from './thread-view.js';
@@ -30,11 +33,11 @@ import { newReplyId, type OrgThread } from './threads-model.js';
 /** `opener`, or his message's id: where the text stands. */
 export interface TextPut { reply: string; under: string; unread: boolean; open: boolean; characters: number; /** Counted unread this many times before, once for each message of his it stood under. */ was: number; /** Read with no mark of his own on it: by what came after it (`rule`), by a newer message that took its place (`newer`), or drawn with no status and counted nowhere, under a press of his (`no_status`). */ by?: 'rule' | 'newer' | 'no_status' }
 /**
- * `question_waits`: his question there reads as waiting. `no_number`: his message has none yet, the next write of the node gives it one and
- * files the text. `next_write`: with it filed, the next ordinary write of the node would open the card or change what he sees (thread-step-check.ts). `no_request`: words under a press of his whose Request is not on this thread. `letter`: under his answer to a letter.
+ * `question_waits`: his question there reads as waiting. `no_number`: his message has none yet, and with one he would
+ * see something else. `next_write`: with it filed, the next ordinary write of the node would open the card or change what he sees (thread-step-check.ts). `no_request`: words under a press of his whose Request is not on this thread. `letter`: under his answer to a letter.
  */
 export interface TextLeft { under: string; why: 'question_waits' | 'would_change_more' | 'next_write' | 'no_number' | 'no_request' | 'letter'; length: number }
-export interface TextsSaid { made: Raw; put: TextPut[]; left: TextLeft[] }
+export interface TextsSaid { made: Raw; put: TextPut[]; left: TextLeft[]; /** Its messages that had no number have theirs. */ numbered?: true; /** With them, the decision only its card showed got its message: how long it is, and thread-ask-said.ts `fewer`. */ asked?: { characters: number; fewer: 0 | 1 } }
 
 /** A text no message says; `silent`: the page draws it with no status, so nothing asks him to read it. */
 type Text = Unrecorded & { silent?: true };
@@ -45,9 +48,37 @@ const slotOf = (m: His | undefined): Slot | undefined => m?.answer;
 const OPENER = 'opener', NONE: ReadonlySet<string> = new Set();
 const closedByHim = (t: OrgThread): boolean => t.closed?.by === 'human';
 
-export function textsSaid(kept: Raw, read: ReadBy, now: number): TextsSaid {
+/**
+ * The stored threads of node `node` whose messages have no number yet, each as the node's next write would store it (thread-requests-write.ts
+ * withNumbers): with their numbers, and the texts that stood under them, and a decision only the card showed, as messages; and the marks they leave. Until then such a text can be
+ * filed nowhere, and its Request says no status of its own. `leave`: threads left as they are.
+ */
+export function numbersOf(all: ReadonlyArray<{ kept: Raw; t: OrgThread }>, node: string, marks: NumberMarks, now: number, leave: (id: string) => boolean): { made: Map<Raw, Raw>; marks: NumberMarks } {
+  const { threads: given, marks: next } = withNumbers(all.map((x) => x.t), { node, marks, leave });
+  // The decision only the card shows is filed by the same write, once its Request has a number (thread-ask-said.ts).
+  const threads = given.map((t, i) => (t === all[i]!.t ? t : withAskKept(t, all[i]!.t, now)));
+  const as = (kept: Raw, was: Raw, is: Raw): Raw => {
+    const heads = new Map<unknown, Raw>();
+    withHeads(is, (h) => { heads.set(h.id ?? null, h); return h; });
+    return withHeads(movedAs(kept, was, is), (h) => {
+      const put = repliesIn(h).length ? [] : repliesIn(heads.get(h.id ?? null) ?? {});
+      return put.length ? { ...h, replies: put.map((r) => (isOpenerCopy(r) ? r : { ...r, id: newReplyId(`${String(kept.id)}|${String(h.id)}|${String(r.at)}`) })) } : h;
+    });
+  };
+  return { marks: next, made: new Map(all.flatMap(({ kept, t }, i) => (threads[i] === t ? [] : [[kept, as(kept, t as unknown as Raw, threads[i] as unknown as Raw)] as const]))) };
+}
+/** Whether a message of the stored thread, or the thread, has no number yet. */
+export const lacksNumbers = (kept: Raw): boolean => kept.tno === undefined || (isRaw(kept.opener) && kept.opener.req === undefined) || (Array.isArray(kept.messages) ? kept.messages : []).some((m: unknown) => isRaw(m) && m.req === undefined && m.reactsTo === undefined);
+
+/** `numbered`: the thread with its missing numbers (numbersOf), when it has any. Both are stored, or neither: a number alone could have the next write file a text otherwise. */
+export function textsSaid(kept: Raw, read: ReadBy, now: number, numbered?: Raw): TextsSaid {
   const t = read(kept), out: TextsSaid = { made: kept, put: [], left: [] };
   if (!t || isPointerThread(t)) return out;
+  if (numbered) {
+    const its = textsSaid(numbered, read, now), { put, asked } = withNumber(kept, numbered, t), was = sees(kept, read, now), is = sees(numbered, read, now);
+    const fewer = asked ? fewerWithAsk(was, is, asked.id) : seenAlike(was, is) ? 0 as const : null;
+    if (fewer !== null && outlastsNextWrite(t, read(its.made)!, now)) return { ...its, put: [...put, ...its.put], numbered: true, ...(asked ? { asked: { characters: asked.characters, fewer } } : {}) };
+  }
   // What only his own close of the card read is unread again when that close is undone (thread-ack-undo.ts), as every message it read is.
   const shut = closedByHim(t) ? new Set(unrecordedOf(read(opened(kept)) as unknown as RequestThread).filter((u) => !u.read).map((u) => u.under)) : NONE;
   const leave = (gs: readonly Text[][], why: TextLeft['why']): void => { out.left.push(...gs.flat().map((u) => ({ under: u.under, why, length: u.text.length }))); };
@@ -84,6 +115,22 @@ export function textsSaid(kept: Raw, read: ReadBy, now: number): TextsSaid {
   const is = out.put.length ? read(out.made)! : t, still = out.left.length ? new Set(bare(out.made, is).map((u) => u.under)) : NONE;
   out.left = [...out.left.filter((x) => still.has(x.under)), ...outside(out.made, is)];
   return out;
+}
+
+/** The texts of `t` that got their message with the number of what they stand under, and the decision that got one. */
+function withNumber(kept: Raw, numbered: Raw, t: OrgThread): { put: TextPut[]; asked?: { id: string; characters: number } } {
+  let asked: { id: string; characters: number } | undefined;
+  const had = new Set<unknown>();
+  withHeads(kept, (h) => { if (repliesIn(h).length) had.add(h.id ?? null); return h; });
+  const its = new Map(unrecordedOf(t as unknown as RequestThread).map((u) => [u.under, u])), out: TextPut[] = [];
+  withHeads(numbered, (h) => {
+    const under = h === numbered.opener ? OPENER : String(h.id), u = its.get(under);
+    if (!had.has(h.id ?? null)) for (const r of repliesIn(h)) if (r.kind === 'ask' && r.from === 'ask') asked = { id: String(r.id), characters: String(r.text).length + String(r.ask ?? '').length }; else out.push({
+      reply: String(r.id ?? h.id ?? OPENER), under, unread: !r.acted, open: !t.closed, characters: String(r.text).length, was: r.acted ? 0 : 1, ...(r.acted && u && !markedRead(t, u) ? { by: 'rule' as const } : {}),
+    });
+    return h;
+  });
+  return { put: out, ...(asked ? { asked } : {}) };
 }
 
 /** A mark of his own says he read `u`: on his message or the first post, his Acknowledge or his close of the card since; or the words only tell, and ask nothing of him. */

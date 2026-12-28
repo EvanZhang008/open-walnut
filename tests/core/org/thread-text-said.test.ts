@@ -1,7 +1,7 @@
 /**
  * A first post or an answer that no message says gets a message of its own (src/core/org/thread-text-said.ts, the step
  * `old_texts` of thread-one-shape-run.ts): counted first, read or not as it was, no question of his ends or starts waiting,
- * no word changed, and taken back whole. On both stores, with the switches of daily use. A temp home; invented garden data.
+ * no word changed, and taken back whole; and the step `asks_filed` (thread-ask-said.ts) beside it. On both stores, with the switches of daily use. A temp home; invented garden data.
  */
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import fsp from 'node:fs/promises'
@@ -28,6 +28,8 @@ import { closedKept } from '../../../src/core/org/threads-model.js'
 import { patchThread, readThreads, storedThreads } from '../../../src/core/org/threads-store.js'
 import { refreshPromptInputs } from '../../../src/core/sessions/prompt-inputs.js'
 import { LIVE_THREADS_FLAGS } from '../../helpers/live-threads-flags.js'
+import { unnumbered } from '../../helpers/numbered-threads.js'
+import { _forgetNumberMarks, readNumberMarks, threadNumbersPath } from '../../../src/core/org/thread-numbers.js'
 
 type Raw = Record<string, any>
 const N = 'bed-a', BY = `task:${N}` as const, SID = '5e55104a-0000-4000-8000-0000000b0a01'
@@ -62,12 +64,16 @@ function randomCards(from = 20261227, shut: Raw[] = [{ closed: { how: 'acked', a
   })
 }
 
+/** The random cards as they are, and with every second one from before numbers: no number and no filed reply. */
+const ROWS: Array<[string, (t: Raw, i: number) => Raw]> = [['numbered', (t) => t], ['half with no number', (t, i) => (i % 2 ? unnumbered(t as never) : t)]]
+
 const stored = async (n = 1): Promise<Raw> => (((await storedThreads(N)).stored as Raw).threads as Raw[]).find((t) => t.id === id(n))!
 /** What he sees of a card, a closed one too. */
 const seen = async (n = 1) => { const { read } = await storedThreads(N), s = status5Of(read(await stored(n)) as unknown as Status5Thread, NOW); return { ...s, unread: Object.values(s.messages).filter((m) => m === 'read').length + Object.values(s.unrecorded ?? {}).filter((m) => m === 'read').length } }
-const plan = () => runOneShape({ dryRun: true, step: 'old_texts' })
-const run = async () => { const dry = await plan(); return { dry, wrote: await runOneShape({ dryRun: false, dryRunAt: dry.at, step: 'old_texts' }) } }
-const back = async (written?: string) => { const o = { step: 'old_texts' as const, ...(written ? { written } : {}) }, dry = await takeOneShapeBack('all', { ...o, dryRun: true }); return takeOneShapeBack('all', { ...o, dryRun: false, dryRunAt: dry.at }) }
+type Step = 'old_texts' | 'asks_filed'
+const plan = (step: Step = 'old_texts') => runOneShape({ dryRun: true, step })
+const run = async (step: Step = 'old_texts') => { const dry = await plan(step); return { dry, wrote: await runOneShape({ dryRun: false, dryRunAt: dry.at, step }) } }
+const back = async (written?: string, step: Step = 'old_texts') => { const o = { step, ...(written ? { written } : {}) }, dry = await takeOneShapeBack('all', { ...o, dryRun: true }); return takeOneShapeBack('all', { ...o, dryRun: false, dryRunAt: dry.at }) }
 
 afterAll(async () => { closeThreadsDb(); _resetThreadsBackendForTesting(undefined); await fsp.rm(WALNUT_HOME, { recursive: true, force: true }).catch(() => {}) })
 
@@ -187,15 +193,15 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
     expect((await stored()).messages[0]).toEqual({ ...his(1, 10, { answer: answer(20) }) })
   })
 
-  it('a closed card is counted apart; a text with no number, one under his answer to a letter and one under a press on a Request that is elsewhere are named and stay', async () => {
+  it('a closed card is counted apart; one under his answer to a letter and one under a press on a Request that is elsewhere are named and stay', async () => {
     const pressed = { ...his(5, 50, { answer: answer(60, NEWER) }), req: undefined, reactsTo: { req: 9 } }
     await put(card(1, { closed: { how: 'acked', at: at(100), by: 'human' }, messages: [his(1, 10, { answer: answer(20), replies: [reply(11, 'B1', 30, NEW, READ)] })] }))
     expect((await plan()).texts).toMatchObject({ put: { count: 1 }, open: 0, closed: 1 })
-    await put(card(2, { messages: [his(1, 10, { via: 'letter', answer: answer(20) }), pressed] }), card(3, { messages: [{ ...his(7, 10, { answer: answer(20) }), req: undefined, round: undefined }] }))
-    const was = [await stored(2), await stored(3)], { dry } = await run()
+    await put(card(2, { messages: [his(1, 10, { via: 'letter', answer: answer(20) }), pressed] }))
+    const was = await stored(2), { dry } = await run()
     expect(dry.texts!.put.count).toBe(0)
-    expect(dry.texts!.left.first.map(({ thread, under, why, length }) => [thread, under, why, length])).toEqual([[id(2), tm(1), 'letter', OLD.length], [id(2), tm(5), 'no_request', NEWER.length], [id(3), tm(7), 'no_number', OLD.length]])
-    expect([await stored(2), await stored(3)]).toEqual(was)
+    expect(dry.texts!.left.first.map(({ thread, under, why, length }) => [thread, under, why, length])).toEqual([[id(2), tm(1), 'letter', OLD.length], [id(2), tm(5), 'no_request', NEWER.length]])
+    expect(await stored(2)).toEqual(was)
   })
 
   it('one that only his own close of the card read is his to read again when that close is undone', async () => {
@@ -231,8 +237,32 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
     expect([is.messages[0].replies.map((r: Raw) => r.text), is.opener.replies]).toEqual([[NEW, OLD], undefined])
   })
 
-  it('on random cards nothing he sees changes, and every text has a message or is named', async () => {
-    const cards = randomCards()
+  it('a message with no number gets the one the next write would give it, with its text, and the ones of the node count on from there', async () => {
+    const old = (n: number, min: number, more: Raw = {}): Raw => unnumbered(card(n, { createdAt: at(min), messages: [his(7, min + 10, { id: tm(n * 10), answer: answer(min + 20) })], ...more }) as never)
+    _forgetNumberMarks(); await fsp.rm(threadNumbersPath(), { force: true })
+    await put(old(1, 30), old(2, 5, { opener: post() }), card(9, { messages: [his(1, 10, { answer: answer(20), replies: [reply(11, 'B1', 20, OLD, READ)] })] }), old(3, 40, { messages: [his(7, 50, { id: tm(30) })] }))
+    const was = [await stored(1), await stored(2), await stored(9), await stored(3)], { dry, wrote } = await run()
+    expect(dry.texts).toMatchObject({ numbered: 3, put: { count: 3 }, left: { count: 0 } })
+    const now = [await stored(1), await stored(2), await stored(9), await stored(3)], head = (m: Raw) => [m.req, m.round, (m.replies ?? []).map((r: Raw) => [r.name, r.text])]
+    // Threads and Requests by their own times, after the highest number that stands on the node.
+    expect(now.map((t) => t.tno)).toEqual([11, 10, 9, 12])
+    expect(now.map((t) => [...(t.opener ? [head(t.opener)] : []), ...t.messages.map(head)])).toEqual([
+      [[5, 'A', [['A1', OLD]]]], [[3, 'A', [['A1', POST]]], [4, 'B', [['B1', OLD]]]], [[2, 'B', [['B1', OLD]]]], [[6, 'A', []]],
+    ])
+    expect(now[2]).toEqual(was[2])
+    // The next write of the node gives none of them another, and the number after them to what comes.
+    await patchThread(N, id(9), { title: 'The path' } as never, BY)
+    expect((await Promise.all([1, 2, 3].map((n) => stored(n)))).map((t) => t.messages[0].req)).toEqual([5, 4, 6])
+    expect(await readNumberMarks(N)).toEqual({ req: 7, thread: 13 })
+    await fresh(); await put(...was)
+    const again = await run()
+    expect(again.wrote.texts).toMatchObject({ numbered: 3, put: { count: 3 } })
+    await back(again.wrote.at)
+    expect([await stored(1), await stored(2), await stored(9), await stored(3)]).toEqual(was)
+  })
+
+  it.each<[string, (t: Raw, i: number) => Raw]>(ROWS)('%s: on random cards nothing he sees changes, and every text has a message or is named', async (_how, as) => {
+    const cards = randomCards().map(as)
     await put(...cards)
     // The summaries first: a text he has read must not speak for a summary he has not that says it again.
     const first = await runOneShape({ dryRun: true, step: 'summary_reply' }); await runOneShape({ dryRun: false, dryRunAt: first.at, step: 'summary_reply' })
@@ -245,7 +275,8 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
     for (const c of cards) {
       const [a, b] = [was[c.id]!, is[c.id]!]
       expect([b.thread, b.unanswered], c.id).toEqual([a.thread, a.unanswered])
-      expect(b.messages, c.id).toMatchObject(a.messages)
+      const { decision: _asked, ...messages } = a.messages as Raw
+      expect(b.messages, c.id).toMatchObject(messages)
     }
     // Those with none are named, each, with why.
     const { stored: now, read } = await storedThreads(N), bare = (now as Raw).threads.flatMap((t: Raw) => {
@@ -260,15 +291,15 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
     expect(plain((await storedThreads(N)).stored as Raw)).toEqual(plain(kept))
   })
 
-  it('the next ordinary write of the node opens no closed card after it, and moves nothing it would not move without it', async () => {
+  it.each<[string, (t: Raw, i: number) => Raw]>(ROWS)('%s: the next ordinary write of the node opens no closed card after it, and moves nothing it would not move without it', async (_how, as) => {
     const today = new Date(Date.now() - 3600_000).toISOString(), other = card(900, { title: 'Path' }), quiet = { ...other, messages: [his(3, 10, { id: tm(9001), replies: [reply(9001, 'D1', 20, NEW, READ)] })] }
-    const cards = randomCards(7, [{ closed: { how: 'acked', at: today, by: 'human' } }, { closed: { how: 'acked', at: today, by: BY, why: 'All beds are dug.' } }, { closed: { how: 'dropped', at: today, by: 'task:bed-b' } }])
+    const cards = randomCards(7, [{ closed: { how: 'acked', at: today, by: 'human' } }, { closed: { how: 'acked', at: today, by: BY, why: 'All beds are dug.' } }, { closed: { how: 'dropped', at: today, by: 'task:bed-b' } }]).map(as)
     const all = async () => Object.fromEntries(await Promise.all(cards.map(async (_c, i) => { const s = await seen(i + 1), t = await stored(i + 1); return [id(i + 1), { thread: s.thread, unread: s.unread, waits: s.unanswered?.join() ?? '', closed: t.closed?.at ?? '', again: !!t.openedAgain, decision: JSON.stringify([t.state === 'needs', t.ask, t.options]) }] as const })))
     const asked: number[] = []
     const go = async (step: boolean) => {
       await fresh(); await put(...cards, quiet)
       const was = await all(); let made = 0
-      if (step) { const { wrote } = await run(); made = wrote.texts!.put.count; expect(await all()).toEqual(Object.fromEntries(Object.entries(was).map(([k, v]) => [k, { ...v, unread: expect.any(Number) }]))) }
+      if (step) { const { wrote } = await run(); made = wrote.texts!.put.count; expect((await run('asks_filed')).wrote.asks!.put.count).toBeGreaterThan(5); expect(await all()).toEqual(Object.fromEntries(Object.entries(was).map(([k, v]) => [k, { ...v, unread: expect.any(Number) }]))) }
       await patchThread(N, id(900), { title: 'The path' } as never, BY)
       // And one that says its reply holds what the unread ones say, on each card that asks him something.
       const asks = (await readThreads(N)).threads.filter((t) => t.state === 'needs' && !t.closed)
@@ -284,6 +315,43 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
       expect([is.closed, is.again], k).toEqual([was.closed, false])
       for (const f of ['thread', 'waits', 'decision'] as const) expect([was[f], not[f]], `${k} ${f}`).toContain(is[f])
     }
+  }, 60_000)
+
+  it('a decision only its card shows gets the message that asks it, in the Request it was asked in, and goes back whole', async () => {
+    const wood: Raw = { state: 'needs', needsAt: at(130), askId: 'wood', ask: 'Larch or oak?', options: [{ id: 'a', label: 'Larch' }, { id: 'b', label: 'Oak' }] }
+    await put(card(1, { ...wood, reply: 'Both are in stock.', replyAt: at(130), reply_by: BY, messages: [his(1, 10, { replies: [reply(11, 'B1', 20, NEW, READ)] }), his(2, 40, { text: 'And the lid?' })] }), card(2, { ...wood, opener: post() }), card(3, { messages: [his(1, 10)] }))
+    const was = [await stored(1), await stored(2), await stored(3)], seenWas = [await seen(1), await seen(2)], { dry, wrote } = await run('asks_filed')
+    expect(dry.not_adding_up.count).toBe(0)
+    expect(wrote.asks).toMatchObject({ open: 2, put: { count: 2, first: [{ thread: id(1), under: tm(2), choices: 2 }, { thread: id(2), under: 'opener', choices: 2 }] }, left: { count: 0 } })
+    const [one, two] = [await stored(1), await stored(2)], ask = one.messages[1].replies[0]
+    expect(ask).toMatchObject({ name: 'C1', kind: 'ask', from: 'ask', at: at(130), text: 'Both are in stock.', ask: 'Larch or oak?', askId: 'wood', options: ['Larch', 'Oak'], n: 90, placed: true })
+    expect(two.opener.replies.at(-1)).toMatchObject({ kind: 'ask', text: 'Larch or oak?', askId: 'wood' })
+    expect(await stored(3)).toEqual(was[2])
+    for (const [i, a] of seenWas.entries()) { const b = await seen(i + 1); expect([b.thread, b.unanswered]).toEqual([a.thread, a.unanswered]) }
+    expect((await seen(1)).messages[ask.id]).toBe('decide')
+    expect((await plan('asks_filed')).asks!.put.count).toBe(0)
+    await back(wrote.at, 'asks_filed')
+    expect([await stored(1), await stored(2), await stored(3)].map((t) => ({ ...t, nextN: 90 }))).toEqual(was)
+  })
+
+  it.each<[string, (t: Raw, i: number) => Raw]>(ROWS)('%s: on random cards each decision only its card shows gets its message, and nothing else he sees changes', async (_how, as) => {
+    const cards = randomCards().map(as)
+    await put(...cards)
+    await run()
+    const all = async () => Object.fromEntries(await Promise.all(cards.map(async (_c, i) => [id(i + 1), await seen(i + 1)] as const)))
+    const alone = (t: Raw) => t.state === 'needs' && !t.closed && ![t.opener, ...t.messages].some((h: Raw) => h?.replies?.some((r: Raw) => r.kind === 'ask' && r.askId === t.askId))
+    const before = ((await storedThreads(N)).stored as Raw).threads as Raw[], were = before.filter(alone).map((t) => t.id), was = await all()
+    const { dry, wrote } = await run('asks_filed'), is = await all(), after = ((await storedThreads(N)).stored as Raw).threads as Raw[]
+    expect(dry.not_adding_up).toMatchObject({ count: 0, first: [] })
+    expect([wrote.asks!.put.count + wrote.asks!.left.count, wrote.asks!.left.why]).toEqual([were.length, {}])
+    if (_how === 'numbered') expect(were.length).toBeGreaterThan(10)
+    expect(after.filter(alone)).toEqual([])
+    for (const c of cards) {
+      const [a, b] = [was[c.id]!, is[c.id]!], { decision: _asked, ...messages } = a.messages as Raw
+      expect([b.thread, b.unanswered], c.id).toEqual([a.thread, a.unanswered])
+      expect(b.messages, c.id).toMatchObject(messages)
+    }
+    expect(wrote.before.unread - wrote.after.unread).toBe(wrote.asks!.put.first.reduce((n, x) => n + x.fewer, 0))
   }, 60_000)
 
   it('of two answers of which one holds the other, a card an agent closed is left as it is when filing the first would open it at the next write', async () => {

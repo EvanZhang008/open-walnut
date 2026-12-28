@@ -203,12 +203,7 @@ export function withRequests(cur: ThreadsFile, next: ThreadsFile, o: WithRequest
     if (e.opener?.reqNode === o.node) e.setOpener({ reqNode: undefined });
   }
 
-  const marks = { ...o.marks };
-  for (const e of live) {
-    if (e.t.tno !== undefined) marks.thread = Math.max(marks.thread, e.t.tno + 1);
-    for (const x of [e.opener, ...e.msgs]) if (x?.req !== undefined && (!x.reqNode || x.reqNode === o.node)) marks.req = Math.max(marks.req, x.req + 1);
-  }
-  for (const e of [...live].filter((x) => x.t.tno === undefined).sort((a, b) => a.t.createdAt.localeCompare(b.t.createdAt))) e.setThread({ tno: marks.thread++ });
+  const marks = threadNumbers(live, live, o);
 
   // A write that only moves things files no reply and no act: neither does a thread moved in by any door.
   const acting = (e: Edit) => !o.move && !movedIn.has(e);
@@ -269,6 +264,30 @@ export function withRequests(cur: ThreadsFile, next: ThreadsFile, o: WithRequest
 
   if (!edits.some((e) => e.changed)) return { file: next, marks, refused, answered };
   return { file: { ...next, threads: edits.map((e) => e.t) }, marks, refused, answered };
+}
+
+/** A number for each thread of `those` that has none, the oldest first; the marks the node's next numbers start at, past every one its threads hold. */
+function threadNumbers(live: readonly Edit[], those: readonly Edit[], o: Pick<WithRequestsOpts, 'node' | 'marks'>): NumberMarks {
+  const marks = { ...o.marks };
+  for (const e of live) {
+    if (e.t.tno !== undefined) marks.thread = Math.max(marks.thread, e.t.tno + 1);
+    for (const x of [e.opener, ...e.msgs]) if (x?.req !== undefined && (!x.reqNode || x.reqNode === o.node)) marks.req = Math.max(marks.req, x.req + 1);
+  }
+  for (const e of those.filter((x) => x.t.tno === undefined).sort((a, b) => a.t.createdAt.localeCompare(b.t.createdAt))) e.setThread({ tno: marks.thread++ });
+  return marks;
+}
+
+/**
+ * What the node's next write would make of the messages of these threads that have no number (withRequests): their numbers, and an old
+ * answer or first post under one as the reply it is, read or not as it was. Nothing else of that write, for the step that runs over stored
+ * threads (thread-text-said.ts).
+ * `leave`: threads that get none, whose own numbers count all the same.
+ */
+export function withNumbers(threads: readonly OrgThread[], o: Pick<WithRequestsOpts, 'node' | 'marks'> & { leave?: (id: string) => boolean }): { threads: OrgThread[]; marks: NumberMarks } {
+  const edits = threads.map((t) => new Edit(t)), live = edits.filter((e) => !isPointerThread(e.t)), those = live.filter((e) => !o.leave?.(e.t.id));
+  const marks = threadNumbers(live, those, o), was = new Map(threads.map((t) => [t.id, t]));
+  placeReactions(numberRequests(those, marks, was, () => true), new Set(), () => false, () => new Set(), () => false);
+  return { threads: edits.map((e) => e.t), marks };
 }
 
 /**

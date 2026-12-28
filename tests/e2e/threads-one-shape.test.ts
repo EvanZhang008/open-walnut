@@ -179,7 +179,7 @@ it('counts, writes only what was counted, and takes it back', async () => {
   for (const r of [dry, wrote, back, where, placed, pairOf, oneNow]) expect(r.text).not.toMatch(/pear|plum|ladder|fig|hedge/i)
 })
 
-it('the two repairs of old cards, beside a card that was moved, one that was merged away and one decision asked on two cards', async () => {
+it('the repairs of old cards, beside a card that was moved, one that was merged away and one decision asked on two cards', async () => {
   type Raw = Record<string, any>
   const T = Date.now() - 5 * 3600_000, at = (min: number) => new Date(T + min * 60_000).toISOString(), BY = `task:${task}`, th = (n: number) => `th-0000000009${n}0`
   const OPTIONS = [{ id: 'a', label: 'Larch' }, { id: 'b', label: 'Oak' }], ASK = 'Larch or oak for the frame?'
@@ -194,7 +194,8 @@ it('the two repairs of old cards, beside a card that was moved, one that was mer
     card(3, { state: 'answered', closed: { how: 'dropped', at: at(100), by: BY }, movedTo: { task: 'task-shed-1', title: 'Mend the shed', at: at(100) } }),
     card(4, { closed: { how: 'dropped', at: at(100), by: BY }, mergedInto: { id: th(1), title: 'The frame', at: at(100) }, messages: [his(44, 10, { answer: slot })] }),
     asks(5), asks(6),
-  ]
+    card(7, { tno: undefined, messages: [his(47, 10, { req: undefined, round: undefined, n: undefined, answer: slot })] }),
+  ].map((c) => JSON.parse(JSON.stringify(c)) as Raw)
   await rewriteThreads(task, (stored) => ({ file: { ...(stored as object), threads: [...(stored as { threads: Raw[] }).threads, ...cards] } as never, ids: new Set(cards.map((c) => c.id)) }))
   await readThreads(task)
   const kept = async () => Object.fromEntries(((await storedThreads(task)).stored as { threads: Raw[] }).threads.filter((t) => cards.some((c) => c.id === t.id)).map((t) => { const { nextN: _n, ...x } = t; return [t.id, x] }))
@@ -202,7 +203,7 @@ it('the two repairs of old cards, beside a card that was moved, one that was mer
   const was = await kept(), seen = await drawn()
   expect(Object.keys(was)).toHaveLength(cards.length)
   const writes: string[] = [], said: string[] = []
-  for (const [step, part] of [['old_texts', 'texts'], ['copies_joined', 'copies']] as const) {
+  for (const [step, part] of [['old_texts', 'texts'], ['copies_joined', 'copies'], ['asks_filed', 'asks']] as const) {
     const dry = await call('POST', SHAPE, { dry_run: true, step, nodes: [task] })
     expect([dry.status, dry.body.not_adding_up.count], dry.text).toEqual([200, 0])
     const wrote = await call('POST', SHAPE, { dry_run_at: dry.body.at, step, nodes: [task] })
@@ -215,8 +216,10 @@ it('the two repairs of old cards, beside a card that was moved, one that was mer
   expect([now[th(2)]!.messages[0].answer.text, now[th(2)]!.messages[0].replies[0].text]).toEqual(Array(2).fill(now[th(2)]!.messages[0].replies[0].text))
   // A card that was moved away or merged away is a sign to where it went: it stays as it is.
   expect([now[th(3)], now[th(4)]]).toEqual([was[th(3)], was[th(4)]])
-  for (const n of [5, 6]) expect(now[th(n)]!.messages[0].replies.map((r: Raw) => r.text)).toContain(slot.text)
-  for (const [step, written] of [['copies_joined', writes[1]], ['old_texts', writes[0]]] as const) {
+  for (const n of [5, 6]) expect(now[th(n)]!.messages[0].replies.map((r: Raw) => [r.text, r.askId])).toEqual(expect.arrayContaining([[slot.text, undefined], [ASK, `wood-${n}`]]))
+  // From before numbers: numbered as the next write would, its answer a message.
+  expect(now[th(7)]).toMatchObject({ tno: expect.any(Number), messages: [{ req: expect.any(Number), round: 'A', replies: [{ name: 'A1', text: slot.text }] }] })
+  for (const [step, written] of [['asks_filed', writes[2]], ['copies_joined', writes[1]], ['old_texts', writes[0]]] as const) {
     const o = { restore: 'all', step, written }, dry = await call('POST', SHAPE, { ...o, dry_run: true })
     expect((await call('POST', SHAPE, { ...o, dry_run_at: dry.body.at })).status, dry.text).toBe(200)
   }

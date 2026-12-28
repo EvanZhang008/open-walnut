@@ -35,6 +35,17 @@ export const sees = (kept: Raw, read: ReadBy, now: number): Sees => seesOf(read(
 export const seenAlike = (was: Sees, is: Sees, fewer = 0): boolean =>
   is.unread === was.unread - fewer && is.thread === was.thread && is.closed === was.closed && is.waits.join() === was.waits.join() && Object.entries(was.words).every(([id, w]) => is.words[id] === w);
 
+/** The name of the decision only the card shows, among the words of its messages. */
+export const ASKED = 'decision';
+/**
+ * How many unread fewer he sees where the decision only the card showed has a message now, `id`: none, or one, the card's summary, which is that
+ * decision's own words and was counted beside it. Null: something else he sees is otherwise.
+ */
+export function fewerWithAsk(was: Sees, is: Sees, id: string): 0 | 1 | null {
+  const { [ASKED]: _asked, ...words } = was.words, fewer = was.unread - is.unread;
+  return is.words[id] === 'decide' && (fewer === 0 || fewer === 1) && seenAlike({ ...was, words }, is, fewer) ? fewer : null;
+}
+
 /** `t` after an ordinary write on another card of its node, as the store's write step leaves it (threads-store.ts). */
 export function afterNextWrite(t: OrgThread, now: number): OrgThread {
   const at = new Date(now).toISOString(), node = String(t.by ?? '').replace(/^task:/, '');
@@ -45,7 +56,7 @@ export function afterNextWrite(t: OrgThread, now: number): OrgThread {
   return made.threads.find((x) => x.id === t.id)!;
 }
 
-const ASKED = 'decision', unreadOf = (words: Sees['words'], but: Sees['words']): number => Object.entries(words).filter(([id, w]) => w === 'read' && !(id in but)).length;
+const unreadOf = (words: Sees['words'], but: Sees['words']): number => Object.entries(words).filter(([id, w]) => w === 'read' && !(id in but)).length;
 /**
  * After the next ordinary write `made` is still what he sees now, or what that write makes of `t` without the step's change. By the message, for
  * the same write has work of its own on an old card: it files a decision only the card keeps, and the answers this step has filed already,

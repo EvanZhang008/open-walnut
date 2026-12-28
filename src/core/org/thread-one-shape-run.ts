@@ -33,8 +33,9 @@
  * - `one_request` is named alone too: its dry run is given pairs of his messages, by id, whose two Requests are one question
  *   (thread-one-request.ts), and keeps them there, with what each was called; the write makes the two one, under the first's title.
  * - `old_texts` is named alone too: a first post or an answer that no message says gets a message of its own (thread-text-said.ts). Its
- *   report names, too, the messages two copies of which say other words.
+ *   report names, too, the messages two copies of which say other words. A message with no number yet gets the one the node's next write would give it, in the same change.
  * - `copies_joined` is named alone too: a message kept in two copies that differ is stored as the one text its readers are given (thread-copies-joined.ts).
+ * - `asks_filed` is named alone too: a decision only its card shows gets the message that asks it (thread-ask-said.ts).
  * - A run can be given what it leaves out (`skip`): a task's threads are not read at all, a thread is passed by as it is and in no number. The dry
  *   run keeps the list, and the write that follows it is held to that one.
  * - `asked_time` is named alone too, with nothing to look for: a question put otherwise while he was waited on gets its own time.
@@ -64,7 +65,10 @@ import type { OnePair, PairItem } from './thread-one-of-two.js';
 import { chatAnswerFor, type ChatAnswerFound, type ChatAnswerItem } from './thread-chat-answers.js';
 import type { OnePlaced, PlaceItem } from './thread-placed-list.js';
 import type { CopiesLeft, CopyApart } from './thread-copies-joined.js';
-import type { TextLeft, TextPut } from './thread-text-said.js';
+import { lacksNumbers, numbersOf, type TextLeft, type TextPut } from './thread-text-said.js';
+import type { AskLeft, AskPut } from './thread-ask-said.js';
+import { advanceNumberMarks, keepNumberMarks, loadNumberMarks, numberMarksNow } from './thread-numbers.js';
+import type { NumberMarks } from './thread-requests-write.js';
 import { newStayKept, withTitles, type JoinItem, type OneJoined } from './thread-one-request.js';
 import { mergedLost, type LostInput, type LostOf, type LostReport } from './thread-merged-lost.js';
 import { itemAnswer } from './thread-item-answers.js';
@@ -155,13 +159,15 @@ export interface ShapeReport {
    * he has not read, on open and on closed threads, and how many are read by no mark of his own (`by`: TextPut); the texts left without one, with why and how long; and `copies_apart`, the messages whose two copies are not alike: by kind
    * (thread-text-said.ts ApartKind), on all and on open threads, how long each is stored and how long a reader is given it.
    */
-  texts?: { put: Listed<MessageRef & Pick<TextPut, 'under' | 'characters' | 'by'>>; first_posts: number; answers: number; unread: number; unread_closed: number; open: number; closed: number; by: Record<string, number>; /** Every message made of a text with no mark of his: for a reader to say which of them he should have seen. */ no_mark: { open: Array<MessageRef & Pick<TextPut, 'by'>>; closed: Array<MessageRef & Pick<TextPut, 'by'>> }; left: Listed<ThreadRef & TextLeft> & { why: Record<string, number> }; copies_apart: Listed<ThreadRef & CopyApart> & { places: number; kinds: Record<string, number>; kinds_open: Record<string, number> } };
+  texts?: { /** Threads whose messages had no number and have theirs now; and of those, how many had a decision only the card showed, which got its message too. */ numbered: number; decisions: number; put: Listed<MessageRef & Pick<TextPut, 'under' | 'characters' | 'by'>>; first_posts: number; answers: number; unread: number; unread_closed: number; open: number; closed: number; by: Record<string, number>; /** Every message made of a text with no mark of his: for a reader to say which of them he should have seen. */ no_mark: { open: Array<MessageRef & Pick<TextPut, 'by'>>; closed: Array<MessageRef & Pick<TextPut, 'by'>> }; left: Listed<ThreadRef & TextLeft> & { why: Record<string, number> }; copies_apart: Listed<ThreadRef & CopyApart> & { places: number; kinds: Record<string, number>; kinds_open: Record<string, number> } };
   /**
    * Messages `copies_joined` stored as the one text their readers are given: each with its kind and lengths, and in how many of its places the
    * words were put. `lines`: those of every text replaced; `lost`: how many of them stand nowhere now, always 0. `left`: cards that stay as they
    * are, with why, and how many messages of each are still in two copies.
    */
   copies?: { count: number; threads: number; open: number; places: number; kinds: Record<string, number>; lines: number; lost: number; characters: number; joined: Array<ThreadRef & CopyApart>; left: { count: number; why: Record<string, number>; threads: Array<ThreadRef & { why: CopiesLeft; lost?: number; messages: number }> } };
+  /** Decisions `asks_filed` gave their message (`under`: the first post or his message it is under), on open threads; `left`: those that have none still, with why. */
+  asks?: { put: Listed<ThreadRef & AskPut>; open: number; left: Listed<ThreadRef & { why: AskLeft }> & { why: Record<string, number> } };
   /** What this run was given to leave out: how many it named, and how many tasks and threads were passed by. */
   left_out?: { named: number; tasks: number; threads: number };
   /** What is gone of the decisions he settled, as this run looked for it (the dry run of `questions` alone), and what of it is put on its thread. */
@@ -197,7 +203,7 @@ export interface BackReport {
   unlike: Listed<MessageRef & { what: Unlike }> & { nodes: string[]; what: Record<string, number> };
 }
 
-interface Worked { stored: unknown; hash: string; next: Rewritten; before: ShapeCounts; after: ShapeCounts; made: Array<{ at: ThreadRef; is: InShape }>; faults: NotAdding[]; wrote?: true; /** Threads left out. */ passed: number }
+interface Worked { stored: unknown; hash: string; next: Rewritten; before: ShapeCounts; after: ShapeCounts; made: Array<{ at: ThreadRef; is: InShape }>; faults: NotAdding[]; wrote?: true; /** Threads left out. */ passed: number; /** The numbers it gave: the node's next ones start after them. */ marks?: NumberMarks }
 /** Before each node: a server that stops, or hands its home over, writes no more of it; the next run goes on from there. */
 function notStopping(): void { if (homeWritesStopped()) throw new ShapeRefused(503, 'stopping', 'This server is stopping: run it again when it is back. What was written stays, and is not made twice.'); }
 const threadsIn = (stored: unknown): Raw[] => { const t = (stored as { threads?: unknown } | null)?.threads; return Array.isArray(t) ? t as Raw[] : []; };
@@ -250,6 +256,13 @@ async function work(node: string, now: number, steps: readonly string[], given?:
   const out: Worked = { stored: is.stored, hash: hashOf(is.stored), next: { file: { ...(is.stored as object | null), threads }, ids }, before: NO_COUNTS, after: NO_COUNTS, made: [], faults: [], passed: 0 };
   const threadsNow = threadsIn(is.stored).filter((t) => !inList(skip, idOf(t))), its = { lost: given?.lost?.[node], settle: given?.settle?.[node], questions: given?.questions?.[node], answered: given?.answered?.[node], reword: given?.reword?.[node], pairs: given?.pairs?.[node], chat: given?.chat?.[node], place: given?.place?.[node], join: given?.join?.[node] };
   const on: OnNode = { named: namedOn(threadsNow), ...its, ...(its.lost || its.questions ? { there: new Set(threadsNow.filter(isRaw).flatMap((t) => storedReplies(t).map((r) => r.id)).filter((id) => id !== undefined)) } : {}) };
+  if (steps.includes('old_texts') && threadsNow.some((t) => isRaw(t) && lacksNumbers(t))) {
+    await loadNumberMarks(node);
+    const all: Array<{ kept: Raw; t: OrgThread }> = [];
+    await sliced(threadsIn(is.stored).filter(isRaw), (kept) => { const t = readBy(is.read, kept); if (t) all.push({ kept, t }); });
+    const { made, marks } = numbersOf(all, node, numberMarksNow(node), now, (id) => inList(skip, id));
+    on.numbers = made; out.marks = marks;
+  }
   await sliced(threadsIn(is.stored), (kept) => {
     // An empty place in the list is nobody's: it stays.
     if (!isRaw(kept)) { threads.push(kept); return; }
@@ -307,6 +320,7 @@ async function writeOne(node: string, now: number, todo: readonly string[], give
     await rewriteThreads(node, (stored) => { moved = hashOf(stored) !== w.hash; return moved ? null : w.next; });
     await atWrite?.('after', node);
     if (moved) continue;
+    if (w.marks) { advanceNumberMarks(node, w.marks); await keepNumberMarks(node, w.marks); }
     // Counted from the store again. A thread a session wrote on since is that write's: it was counted as this one left it.
     const { stored, read } = await storedThreads(node);
     const kept = new Map(keyed(threadsIn(stored)));
@@ -481,6 +495,7 @@ export const runOneShape = (o: { dryRun?: boolean; dryRunAt?: string; nodes?: re
   }
   if (asked.includes('old_texts')) out.texts = textsOf(threads);
   if (asked.includes('copies_joined')) out.copies = copiesOf(threads);
+  if (asked.includes('asks_filed')) out.asks = asksOf(threads);
   if (skip) out.left_out = { named: skip.length, tasks: every.length - all.length, threads: passed };
   if (asked.includes('asked_time')) out.timed = threads.flatMap(({ at: on, is }) => (is.timed ? [{ reply: is.timed, ...on }] : []));
   out.not_adding_up = listed(faults); out.no_reader = listed(noReader); out.ms = Date.now() - t0;
@@ -539,11 +554,18 @@ export function textsOf(threads: ReadonlyArray<{ at: ThreadRef; is: Pick<InShape
   const noMark = (open: boolean) => put.flatMap(({ node, thread, reply, by, ...x }) => (by && x.open === open ? [{ node, thread, reply, by }] : []));
   const apart = threads.flatMap(({ at, is }) => (is.apart ?? []).map((x) => ({ ...x, ...at, open: !isRaw(is.made.closed) })));
   return {
+    numbered: threads.filter(({ is }) => is.texts?.numbered).length, decisions: threads.filter(({ is }) => is.texts?.asked).length,
     put: listed(put.map(({ node, thread, reply, under, characters, by }) => ({ node, thread, reply, under, characters, ...(by ? { by } : {}) }))), first_posts: count((x) => x.under === 'opener'), answers: count((x) => x.under !== 'opener'),
     unread: count((x) => x.unread && x.open), unread_closed: count((x) => x.unread && !x.open), open: count((x) => x.open), closed: count((x) => !x.open), by: countOf(put.flatMap((x) => x.by ?? [])), no_mark: { open: noMark(true), closed: noMark(false) },
     left: { ...listed(left), why: whyOf(left) },
     copies_apart: { ...listed(apart.map(({ open: _open, ...x }) => x)), places: apart.reduce((n, x) => n + x.places, 0), kinds: countOf(apart.map((x) => x.kind)), kinds_open: countOf(apart.filter((x) => x.open).map((x) => x.kind)) },
   };
+}
+
+/** The decisions of these threads that got their message. */
+function asksOf(threads: Worked['made']): NonNullable<ShapeReport['asks']> {
+  const put = threads.flatMap(({ at, is }) => (is.asked?.put ? [{ ...at, ...is.asked.put }] : [])), left = threads.flatMap(({ at, is }) => (is.asked?.left ? [{ ...at, why: is.asked.left }] : []));
+  return { put: listed(put), open: threads.filter(({ is }) => is.asked?.put && !isRaw(is.made.closed)).length, left: { ...listed(left), why: whyOf(left) } };
 }
 
 /** What `copies_joined` made one text of on these threads. */

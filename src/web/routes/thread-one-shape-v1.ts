@@ -46,6 +46,8 @@
  *     { step: "copies_joined", dry_run: true }   messages kept in two copies that differ; then with dry_run_at each copy says the
  *                                                one text its readers are given today: the served card is the same to the
  *                                                letter, and `copies.lost`, the lines that stand nowhere after it, is 0
+ *     { step: "asks_filed", dry_run: true }      decisions only their card shows, by the message each gets; then with dry_run_at
+ *                                                each gets the message that asks it. By name alone, again when there are more
  *     { dry_run: true, step?, skip: [ids] }      what the run leaves out, by id or its first 8 characters or more: a task's threads
  *                                                are not read, a thread is passed by. The write keeps to the list of its dry
  *                                                run; `left_out` says how many of each it was. 404 unknown_skip: a
