@@ -7,14 +7,21 @@ import { ICON_ARROW_DOWN } from '@/components/common/Icons';
 import { chatIndexOf, type FiledWords } from '@/components/org/thread-chat-jump';
 import { firstWords } from '@/components/org/card-field-target';
 import { REPLIED_WORD } from '@/components/org/stay-words';
-import { findChatRow, markChatRow, rowMissingText } from '@/utils/chat-row-jump';
+import { findChatRow, markChatRow, rowMissingText, showChatRow } from '@/utils/chat-row-jump';
 import { STAY_LIVE } from '@/utils/stay-live';
 import { useThreadToast } from './ThreadPanelToast';
 
-/** How many words of what he wrote the row says. */
-const SAID_WORDS = 4;
+/** How many letters of what he wrote the row says, in whole words, so the row holds them on the narrowest phone. */
+const SAID_LETTERS = 14;
 
 const flat = (s: string | null): string => (s ?? '').replace(/\s+/g, ' ').trim();
+/** The first words of what he wrote. Pure. */
+export const saidStart = (text: string): string => {
+  const all = flat(firstWords(text, SAID_LETTERS));
+  if (all.length <= SAID_LETTERS + 1) return all;
+  const to = all.lastIndexOf(' ', SAID_LETTERS);
+  return `${all.slice(0, to > 0 ? to : SAID_LETTERS).replace(/[,;:.\s]+$/, '')}\u2026`;
+};
 /** The last row of his in `history` that says `text`: one just sent is drawn before the chat's own record holds it. */
 const drawnRow = (history: Element, text: string): Element | undefined =>
   [...history.querySelectorAll('.session-msg-user')].reverse().find((el) => !el.closest('.chat-thread-card') && flat(el.textContent).includes(flat(text)));
@@ -27,7 +34,10 @@ export function ToSaid({ m, sending }: { m: FiledWords; /** On its way: the chat
   const go = (from: Element) => {
     const history = from.closest('.session-history');
     const show = (row: Element | null | undefined): boolean => {
-      if (row) { jumpTo(row, { block: 'center' }); markChatRow(row); }
+      // One the chat's record holds the chat goes to itself: a chat that follows its end takes any other scroll back.
+      const index = row?.closest('.chat-thread-card') ? undefined : row?.closest<HTMLElement>('[data-msg-index]')?.dataset.msgIndex;
+      if (history && index !== undefined) showChatRow(history, Number(index));
+      else if (row) { jumpTo(row, { block: 'center' }); markChatRow(row); }
       return !!row;
     };
     if (!history || (sending && show(drawnRow(history, m.text)))) return;
@@ -35,7 +45,7 @@ export function ToSaid({ m, sending }: { m: FiledWords; /** On its way: the chat
   };
   return (
     <button type="button" className="btn btn-link btn-sm btn-link-quiet chat-lighter-said" data-testid="chat-thread-card-to-said" title="Go to what you wrote" {...STAY_LIVE} onClick={(e) => { e.stopPropagation(); go(e.currentTarget); }}>
-      <span className="chat-lighter-said-words">{REPLIED_WORD}{flat(m.text) && `: ${firstWords(m.text, SAID_WORDS)}`}</span> <span className="wn-text-icon" aria-hidden="true">{ICON_ARROW_DOWN}</span>
+      <span className="chat-lighter-said-words">{REPLIED_WORD}{flat(m.text) && `: ${saidStart(m.text)}`}</span> <span className="wn-text-icon" aria-hidden="true">{ICON_ARROW_DOWN}</span>
     </button>
   );
 }

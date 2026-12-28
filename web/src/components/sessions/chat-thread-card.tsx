@@ -75,7 +75,7 @@ import type { BoxSays } from './thread-refs-context';
 import { TaskChips } from '@/components/org/ThreadTaskChips';
 import { useWordsEdit, WordsField, WordsPencil } from '@/components/org/thread-words-edit';
 import { CardHeadName, ConversationWord, LineRoom, useCardNames, useConversations, useHeadBadge, useHeadLine, useHeadStatus } from '@/components/org/ConversationStatus';
-import { CardHeadStatus, CardReplyKey, MESSAGE_KEYS } from '@/components/org/message-keys';
+import { CardChoiceSaid, CardHeadStatus, CardReplyKey, MESSAGE_KEYS } from '@/components/org/message-keys';
 import { boxStatusOf, onMessage, STATUS_LOOK } from '@/components/org/conversation-status';
 import { CardIdWordsOf } from '@/components/org/card-id-words';
 import { bodyWithoutHead, bodyWithoutTitle, drawnOnChatCard, sameWords } from '@/components/org/thread-tldr';
@@ -505,7 +505,7 @@ export function ChatThreadCard({ piece, rowAt, rowId, nth, headElsewhere, rowThr
   const rename = useWordsEdit<HTMLButtonElement>();
   const asksHere = decided && asksIt && t && Decision && host?.chat;
   // The decision the card asks, with the room of its own last row for the card's Reply. The lighter card says the status there alone.
-  const decision = asksHere && <CardHeadStatus.Provider value={lighter ? undefined : wordWas ?? headBadge?.label}><CardReplyKey.Provider value={(keyInBox && cardReply) || (lighter && wordsStand) ? <>{wordsStand && <FootStanding>{wordsStand}</FootStanding>}{keyInBox && cardReply}</> : null}><LostChoiceContext.Provider value={lost}><Decision key={takenBack} viewer={host.chat} node={t.owner?.task_id ?? holder!} id={t.id} below={!!t.owner || below} decisionOnly={{ said: saidThen, keep: askKey, ...(past ? { past } : {}), ...(asked ? { asked } : {}), onSays: setBox }} /></LostChoiceContext.Provider></CardReplyKey.Provider></CardHeadStatus.Provider>;
+  const decision = asksHere && <CardChoiceSaid.Provider value={lighter && !lost ? chose : undefined}><CardHeadStatus.Provider value={lighter ? undefined : wordWas ?? headBadge?.label}><CardReplyKey.Provider value={(keyInBox && cardReply) || (lighter && wordsStand) ? <>{wordsStand && <FootStanding>{wordsStand}</FootStanding>}{keyInBox && cardReply}</> : null}><LostChoiceContext.Provider value={lost}><Decision key={takenBack} viewer={host.chat} node={t.owner?.task_id ?? holder!} id={t.id} below={!!t.owner || below} decisionOnly={{ said: saidThen, keep: askKey, ...(past ? { past } : {}), ...(asked ? { asked } : {}), onSays: setBox }} /></LostChoiceContext.Provider></CardReplyKey.Provider></CardHeadStatus.Provider></CardChoiceSaid.Provider>;
   const wordsOf = (text: string, testId: string, at = scope) => <div className="chat-thread-card-words" data-testid={testId}>{text && <RichMarkdown text={text} cwd={md.cwd} host={md.host} inlineImages={md.inlineImages} scope={at} />}</div>;
   const drawLighter = lighter && !rowLook;
   const failure = failed ?? markFailed ? <CardWriteFailure failure={failed ?? markFailed} box={(failed ?? markFailed)?.box} /> : null;

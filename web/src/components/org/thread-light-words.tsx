@@ -9,6 +9,7 @@
  */
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
+import { holdInBox, scrollerOf } from '@/hooks/scroll-jump';
 import { STAY_LIVE } from '@/utils/stay-live';
 import { fullTime } from '@/utils/time';
 import { Bubble } from './thread-bubble';
@@ -43,7 +44,13 @@ export function LightSaid({ m, t, onShow, waits, sent, lead, children }: { /** N
   }, []);
   const toChat = !!waits && !!onShow;
   // Words that are all in sight have nothing to open: a press on them changes nothing.
-  const turn = () => { if (whole || toChat || pictures || ref.current?.hasAttribute('data-cut')) setWhole(!whole); };
+  const turn = () => {
+    if (!whole && !toChat && !pictures && !ref.current?.hasAttribute('data-cut')) return;
+    // What he pressed stays: the list holds these words, not the row at the middle of the view, which they push down.
+    const at = ref.current, box = at && scrollerOf(at);
+    if (at && box) holdInBox(box, { el: at });
+    setWhole(!whole);
+  };
   return (
     <div ref={ref} className="org-request-mine" data-whole={whole ? '' : undefined} data-pictures={pictures || undefined} data-to-chat={toChat ? '' : undefined}>
       <Bubble m={m} t={t} onShow={null} {...(sent ? {} : { onTurn: turn })} lead={lead}>
@@ -53,7 +60,7 @@ export function LightSaid({ m, t, onShow, waits, sent, lead, children }: { /** N
       {/* Open, it is the keyboard's way back alone: a press on the words is the pointer's. */}
       <span className="org-request-more">
         {!whole && says && <>{dots}<span className="org-request-pictures">{says}</span></>}
-        <button type="button" className="btn btn-link btn-sm btn-link-strong" data-testid="org-request-more" aria-expanded={whole} aria-label={whole ? 'Show less of what you wrote' : 'Show all of what you wrote'} {...STAY_LIVE} onClick={() => setWhole(!whole)}>{whole ? 'Less' : <>{!says && dots}More</>}</button>
+        <button type="button" className="btn btn-link btn-sm btn-link-strong" data-testid="org-request-more" aria-expanded={whole} aria-label={whole ? 'Show less of what you wrote' : 'Show all of what you wrote'} {...STAY_LIVE} onClick={turn}>{whole ? 'Less' : <>{!says && dots}More</>}</button>
       </span>
     </div>
   );

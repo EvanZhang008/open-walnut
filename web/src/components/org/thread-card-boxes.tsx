@@ -98,7 +98,7 @@ import { pickPlaceOn } from './pick-change';
 import { eachOf } from './request-each';
 import { useBoxesInSight } from './thread-card-boxes-sight';
 import { useKeysBelow, useKeysFoot } from './keys-below';
-import { CardHeadStatus, MESSAGE_KEYS } from './message-keys';
+import { CardChoiceSaid, CardHeadStatus, MESSAGE_KEYS } from './message-keys';
 import { drawnRun, firstDrawn, foldsOf, HANDLED, useDrawnOpen, type FirstDrawn } from './drawn-open';
 import { CardWriteFailure } from './thread-write-failure';
 import { ackAnswersPatch } from './thread-card-ack';
@@ -117,7 +117,7 @@ import { RunLine, requestLine, requestsName, requestsSay, FoldLate, useFoldAway,
 import { headOfBox, inAskedOrder, looseHead, requestHeads, runOfBox, runsOf, runAt } from './request-runs';
 import { useExperimental } from '@/hooks/useExperimental';
 import { useThreadCompact } from './useThreadCompact';
-import { ConversationWord, ConversationWordKept, useCardNames, useConversations, useStayHeld } from './ConversationStatus';
+import { ChoiceStatus, ConversationWord, ConversationWordKept, useCardNames, useConversations, useStayHeld } from './ConversationStatus';
 import { STATUS_LOOK, boxSnoozeOf, boxSnoozeSoon, cardBoxStatus, doneBox, greyBox, needsHimBy, onMessage, quietBox, restsBox } from './conversation-status';
 import { besideDecided } from './beside-decided';
 import { asksOf, isPast, besidePictures, placeDecided, replyKeyOf, type Decided, type LastDrawn, type Placed } from './thread-decided';
@@ -532,12 +532,13 @@ function BoxesGround({ t, boxes: given, description: described, now, state, leav
   // Each box's own status (cardBoxStatus): none with the switch off, or on a thread with no request data the server served no status for.
   const conv = useConversations(t);
   const readsWith = (b: Box) => (below ? readsWithOf(boxes, b) ?? undefined : undefined);
-  const headSays = useContext(CardHeadStatus);
+  const headSays = useContext(CardHeadStatus), choiceSaid = useContext(CardChoiceSaid);
   // A message his press greyed (its box, or the card whole) keeps its own status word: the server's of it now, its greyed key no longer one to read it by.
   // The decision's box only by his own answer to it (`said`): a card greyed whole by another press leaves its decision standing.
   const stayGreys = useMemo(() => (stay && !placeOnly(stay) ? pressTook(stay) : null), [stay]);
   // `kept`: with no word left, the room of the one it had at his press (ConversationWordKept).
   const wordOf = (b: Box, earlier = false, kept = !!stay && b.kind !== 'decision'): ReactNode => {
+    if (choiceSaid && b.kind === 'decision') return <ChoiceStatus kept={choiceSaid} />;
     // The picture of the decision he answered says that he did, whatever came beside it since (2026-12-25: the result's own "Needs you" stood at the foot of the choice he had made).
     // Words of his that settled nothing leave the question his to read or to decide, as the server says of it: then that word stands.
     const past = b.kind === 'decision' ? placed?.find((x) => x.b === b)?.decided : undefined;

@@ -851,7 +851,7 @@ under, and "Newer reply" at the end of an older card. The words are whole, a dec
 the row at the foot (time, status, `...`, Reply, the seat of `thread-light-seat.tsx`) is there before the thread is
 read; under a decision that row is the decision's own. On a narrow card the Request has a line of its own, whose room
 is kept when the card is drawn before it is known. After his Reply the row says "Replied: <his first words>", a key that goes
-to what he wrote (`chat-card-to-said.tsx`), and after a pick "Replied (Chose ...)". The `...` has Snooze, Copy and Rename (`CardMenuRows`, which a
+to what he wrote (`chat-card-to-said.tsx`), and after a pick "Replied (Chose ...)", on a narrow card "Replied". The `...` has Snooze, Copy and Rename (`CardMenuRows`, which a
 decision's menu takes too). The latest line, Description, tasks and parent thread are on the thread's own page. The
 one-row cards (work going on, folded) are as before.
 

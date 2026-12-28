@@ -13,7 +13,7 @@ import { expect, test, type Locator, type Page } from '@playwright/test'
 import { LIVE_THREADS_FLAGS } from '../../helpers/live-threads-flags'
 import { cardOpenLine } from '../../../src/lib/card-tag'
 import { pickCards } from './chat-cards-mode-helpers'
-import { chatsOf } from './chat-card-news-helpers'
+import { chatsOf, keepsHisLines } from './chat-card-news-helpers'
 import { discoverBrowserFixture } from './codex-test-audit'
 import { loadHome, seedColumns } from './draft-helpers'
 import { MOCK_SESSION_ID, mockSession, open } from './mock-session-harness'
@@ -281,7 +281,7 @@ for (const w of WIDTHS) {
     await field.fill('Thank you for the barrel, put a lid on it')
     await field.press('Enter')
     const said = told.getByTestId('chat-thread-card-to-said')
-    await expect(said).toHaveText(/^Replied: Thank you for the/)
+    await expect(said).toHaveText(/^Replied: Thank you for\u2026/)
     await framesDrawn(page, 40)
     await shot(told, `8-replied-${w}`)
     await oneRow(told.getByTestId('chat-thread-card-foot'))
@@ -291,9 +291,14 @@ for (const w of WIDTHS) {
     await expect(told.locator('.user-messages-highlight')).toContainText('Thank you for the barrel')
 
     await asks.scrollIntoViewIfNeeded()
+    const height = async () => Math.round((await box(asks)).height), was = await height()
     await asks.getByTestId('org-answer-option').nth(1).click()
-    await expect(asks).toContainText(`Replied (Chose ${OPTIONS[1]})`)
+    // A phone's row says that he replied, and the row he marked says which, as on the picked page.
+    await expect(asks.getByTestId('org-conversation-status').getByText('Replied', { exact: false }).first()).toBeVisible()
+    expect((await asks.getByTestId('org-conversation-status').innerText()).trim()).toBe(w === 390 ? 'Replied' : `Replied (Chose ${OPTIONS[1]})`)
     await framesDrawn(page, 40)
+    expect(await asks.locator('.org-thread-entry-meta').last().evaluate((e) => e.scrollWidth - e.clientWidth), 'inside its row').toBeLessThanOrEqual(1)
+    expect(await height(), 'as tall as before his pick').toBe(was)
     await shot(asks, `9-chose-${w}`)
   })
 
@@ -302,15 +307,28 @@ for (const w of WIDTHS) {
     const c = await chatOf(page, `Way ${w}`, ['The parts came this morning.', 'Two of them are the wrong size.'])
     await page.setViewportSize({ width: w, height: 844 })
     const row = (words: string) => c.panel.locator('.session-history .session-msg-user:not(.org-thread-bubble)').filter({ hasText: words })
-    for (const [answered, words] of [['Two of them are the wrong size.', 'Send the wrong ones back please'], ['The parts came this morning.', 'Which crate are they in today']] as const) {
-      const it = c.card(answered), said = it.getByTestId('chat-thread-card-to-said')
+    const said = [['Two of them are the wrong size.', 'Send the wrong ones back please'], ['The parts came this morning.', 'Which crate are they in today']] as const
+    // The mark is on the row, or on what holds it with its thread's line.
+    const marked = (words: string) => c.panel.locator('.session-history .user-messages-highlight').filter({ hasText: words }).first()
+    const way = (answered: string) => c.card(answered).getByTestId('chat-thread-card-to-said')
+    for (const [answered, words] of said) {
+      const it = c.card(answered)
       await key(it, 'Reply').click()
       await it.locator('textarea:visible').first().fill(words)
       await page.keyboard.press('Enter')
-      await expect(said).toHaveText(/^Replied: \w+ \w+ \w+ \w+/)
+      await expect(way(answered)).toHaveText(/^Replied: \w+ \w+/)
       await expect(c.panel.locator('.session-history .session-msg-assistant').filter({ hasText: `processed your message: ${words}` }).first()).toBeAttached({ timeout: 60_000 })
-      await said.click()
-      await expect(row(words)).toHaveClass(/user-messages-highlight/)
+      await way(answered).click()
+      await expect(marked(words), 'just sent').toBeAttached()
+    }
+    // With his lines in the chat's own record, as the real engine keeps them: the chat goes there and stays.
+    await keepsHisLines(page, (await c.thread()).id, said.map(([, words]) => words))
+    await page.reload()
+    for (const [answered, words] of said) {
+      await expect(way(answered)).toBeVisible({ timeout: 60_000 })
+      await way(answered).click()
+      await expect(marked(words)).toBeAttached()
+      await framesDrawn(page, 60)
       await expect(row(words)).toBeInViewport()
       if (w === 1510) await shot(c.panel, `8-row-${words.split(' ')[0]!.toLowerCase()}`)
     }

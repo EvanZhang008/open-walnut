@@ -29,6 +29,11 @@
 .thread-light .chat-lighter.chat-lighter .org-thread-box.is-decision > .org-thread-box-last { margin: 0; }
 .thread-light .chat-lighter.chat-lighter .org-thread-box.is-decision > .org-thread-decision-question { margin: 10px 0 6px; }
 .thread-light .chat-lighter.chat-lighter .org-thread-box.is-decision > .org-thread-entry-meta { margin: 2px calc(10px - var(--light-edge)) 0 0; padding-inline: 0; background: none; }
+/* What he picked, where its status stood: long, it is cut in the row; the marked row over it says all of it. Drawn against
+   thread-keys-below.css, which leaves that word to his answer's label: here the label is read out alone. */
+.thread-light .chat-lighter.chat-lighter .org-thread-box.is-decision > .org-thread-entry-meta > .org-conversation-status[data-says] { display: inline-flex !important; flex: 0 1 auto; min-width: 0; line-height: 20px; }
+.thread-light .chat-lighter.chat-lighter .org-conversation-status[data-says] > .wn-notice-status { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.thread-light .chat-lighter.chat-lighter .org-conversation-status[data-says] > .wn-notice-status > .wn-dot { display: none; }
 
 /* --- the one row at its foot; the same row stands under a decision (thread-light-decision.css). What stands
    in it is as wide before his press as after it, so no press makes it wrap. */
@@ -64,6 +69,7 @@
   .thread-light .chat-lighter-foot.org-request-foot { gap: 0 2px; }
   .thread-light .chat-lighter-foot > .org-request-foot-end { gap: 2px; }
   .chat-lighter-standing { display: none; }
+  .chat-lighter-chose { display: none; }
   /* The words have the room of the time. */
   .org-request-when:has(> .chat-lighter-says > .chat-lighter-said) > .chat-lighter-when { display: none; }
   /* One row at 390 px with the longest time too ("10:54 AM"). */

@@ -19,3 +19,5 @@ export const CardReplyKey = createContext<ReactNode>(null);
 
 /** The status word the head of the chat card a decision stands on says: its box says that word no second time (thread-card-boxes.tsx). */
 export const CardHeadStatus = createContext<string | undefined>(undefined);
+/** What he picked on the lighter chat card's question ("Chose ..."), which its last row says where its status stood; undefined: nothing yet, or not that card. */
+export const CardChoiceSaid = createContext<string | undefined>(undefined);

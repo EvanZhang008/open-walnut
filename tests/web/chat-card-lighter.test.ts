@@ -2,13 +2,16 @@
  * What the lighter chat card says of itself (web/src/components/sessions/chat-card-lighter.tsx, chat-card-request.ts;
  * threads_light_card): the Request its words answer, and the one word at its foot.
  */
+import { renderToStaticMarkup } from '../../web/node_modules/react-dom/server.node.js'
 import { describe, expect, it } from 'vitest'
 import type { OrgThread } from '../../web/src/api/org-threads'
 import { lighterGreyOf, lighterSaysOf } from '../../web/src/components/sessions/chat-card-lighter'
+import { saidStart } from '../../web/src/components/sessions/chat-card-to-said'
 import { requestOfCard, requestTitle } from '../../web/src/components/sessions/chat-card-request'
 
 const at = (min: number) => new Date(Date.UTC(2026, 0, 5, 8) + min * 60_000).toISOString()
 const ASK = 'Tuesday or later?'
+const textOf = (node: unknown) => renderToStaticMarkup(node as never).replace(/<[^>]+>/g, '')
 const reply = (id: string, min: number, extra: object) => ({ id: `rp-${id}`, name: 'A1', at: at(min), filedAt: at(min), placed: true, ...extra })
 const his = (id: string, req: number, min: number, asks: string | undefined, replies: object[]) => ({ id, at: at(min), text: `words ${id}`, via: 'chat', req, round: 'A', ...(asks ? { asks } : {}), readsNothing: true, replies })
 const thread = (asking = true) => ({
@@ -46,7 +49,7 @@ describe('what the row at its foot says', () => {
     expect(lighterSaysOf({ ...none, asks: true, said: { status: 'wait', until: at(70) } }), 'put aside').toMatchObject({ needs: false, aside: true, says: expect.stringMatching(/^Snoozed until \d{1,2}:\d{2} [AP]M$/) })
   })
   it('a pick is said as every other card says it', () => {
-    expect(lighterGreyOf('Chose Tuesday', 'Chose Tuesday')).toBe('Replied (Chose Tuesday)')
+    expect(textOf(lighterGreyOf('Chose Tuesday', 'Chose Tuesday'))).toBe('Replied (Chose Tuesday)')
     expect(lighterGreyOf('Replied', 'Replied')).toBe('Replied')
     expect(lighterGreyOf(undefined, 'Acknowledged')).toBe('Acknowledged')
   })
@@ -56,5 +59,14 @@ describe('what the row at its foot says', () => {
   })
   it('its quiet line where there is nothing to act on', () => {
     expect(lighterSaysOf({ ...none, line: 'Updated' })).toEqual({ needs: false, says: 'Updated', did: false })
+  })
+})
+
+describe('the first words of his Reply', () => {
+  it('are whole words that a narrow row holds, one long word cut', () => {
+    expect(saidStart('Yes please')).toBe('Yes please')
+    expect(saidStart('Thank you, and please put them away')).toBe('Thank you, and\u2026')
+    expect(saidStart('Thank you for the barrel')).toBe('Thank you for\u2026')
+    expect(saidStart('extraordinarily_long')).toBe('extraordinaril\u2026')
   })
 })

@@ -9,6 +9,7 @@ import { useExperimental } from '@/hooks/useExperimental';
 import { NoticeStatus } from '@/components/common/NoticeCard';
 import { pointInTime, pointInTimeBrief } from '@/utils/time';
 import { endedWord, type Ended } from './decision-ended';
+import { REPLIED_WORD } from './stay-words';
 import { useLostMarked } from './undelivered-answers';
 import { boxStatusOf, cardHeadStatus, conversationsOf, headBadgeOf, heldHeadStatus, STATUS_LOOK, withGaveSaid, withSnoozesOf, withWhatCame, type HeadStatus, type ServedStatus5, type ThreadConversations } from './conversation-status';
 import { placeOnly } from './ack-stay-place';
@@ -160,6 +161,11 @@ export function ConversationWord({ now, room, brief, ...s }: BoxStatus & { now: 
     </span>
   );
 }
+
+/** What he picked (`kept`, "Chose ..."; "Replied": words of his own) on a card in the chat: a narrow one says that he replied, and its marked row says which. */
+export const RepliedChose = ({ kept }: { kept: string }) => <>{REPLIED_WORD}{kept !== REPLIED_WORD && <span className="chat-lighter-chose"> ({kept})</span>}</>;
+/** The same in the last row of its decision, in the element every status of a message has. */
+export const ChoiceStatus = ({ kept }: { kept: string }) => <span className="org-conversation-status" data-testid="org-conversation-status" data-says=""><NoticeStatus tone="muted" title={kept}><RepliedChose kept={kept} /></NoticeStatus></span>;
 
 /** `word` without the option he picked: on the head of an open Request, whose option is marked below, a long one took the name's room (2026-12-27, 390 px). */
 export function withoutPick(word: ReactNode): ReactNode {
